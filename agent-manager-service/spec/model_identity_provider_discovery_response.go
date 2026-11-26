@@ -17,7 +17,7 @@ import (
 // checks if the IdentityProviderDiscoveryResponse type satisfies the MappedNullable interface at compile time
 var _ MappedNullable = &IdentityProviderDiscoveryResponse{}
 
-// IdentityProviderDiscoveryResponse The endpoints the document declares that an identity provider may be saved with. One it doesn't declare is left out. When private endpoints are not allowed, so is a token or registration endpoint that is not an https URL on a public address, and an authorization endpoint that is not an https URL; the authorization endpoint is not resolved, since the platform never calls it.
+// IdentityProviderDiscoveryResponse The endpoints the document declares that an identity provider may be saved with. One it doesn't declare is left out. So is an endpoint that saving would refuse, one that is not https unless http endpoints are allowed, or a token or registration endpoint that is not on a public address unless private endpoints are allowed. The authorization endpoint is not resolved, since the platform never calls it.
 type IdentityProviderDiscoveryResponse struct {
 	TokenEndpoint         *string `json:"tokenEndpoint,omitempty"`
 	AuthorizationEndpoint *string `json:"authorizationEndpoint,omitempty"`

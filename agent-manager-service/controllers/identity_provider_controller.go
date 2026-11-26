@@ -165,6 +165,11 @@ func writeIdentityProviderError(w http.ResponseWriter, r *http.Request, err erro
 		httpx.WriteErrorResponse(w, http.StatusNotFound, "Identity provider not found")
 	case errors.Is(err, utils.ErrOrganizationNotFound):
 		httpx.WriteErrorResponse(w, http.StatusNotFound, "Organization not found")
+	case errors.Is(err, utils.ErrIdentityProviderHasOAuth2Keys):
+		httpx.WriteErrorResponse(w, http.StatusConflict, "OAuth2 keys still use this identity provider. Delete them first.")
+	case errors.Is(err, utils.ErrIdentityProviderRegistrationInUse):
+		httpx.WriteErrorResponse(w, http.StatusConflict, "OAuth2 keys on this identity provider are reached through its "+
+			"registration endpoint, so it cannot change while they exist. Delete them first, or add another identity provider.")
 	case errors.Is(err, utils.ErrIdentityProviderHandleTaken):
 		httpx.WriteErrorResponse(w, http.StatusConflict, "An identity provider with that name already exists in this organization.")
 	case errors.Is(err, utils.ErrIdentityProviderImmutable):

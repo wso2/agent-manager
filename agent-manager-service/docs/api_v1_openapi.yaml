@@ -739,6 +739,7 @@ paths:
           schema:
             type: integer
             minimum: 0
+            maximum: 2147483647
       responses:
         "200":
           description: Identity provider list
@@ -746,6 +747,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/IdentityProviderListResponse"
+        "400":
+          description: An invalid limit or offset
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "401":
           description: Unauthorized - invalid or missing authentication
           content:
@@ -768,8 +775,10 @@ paths:
         (RFC 7591) with that type's driver and the `provisioning` credential. On a `provision` one,
         applications are created in the identity server and only their consumer keys are recorded.
 
-        Every endpoint the platform dials must be an `https` URL on a public address
-        (`IDENTITY_PROVIDER_ALLOW_PRIVATE_ENDPOINTS` lifts this for local development).
+        Every endpoint the platform dials must be an `https` URL on a public address.
+        `IDENTITY_PROVIDER_ALLOW_PRIVATE_ENDPOINTS` allows private addresses, such as an identity
+        server inside your network, and `IDENTITY_PROVIDER_ALLOW_HTTP_ENDPOINTS` allows plain http
+        (local development only).
       operationId: createIdentityProvider
       requestBody:
         required: true
@@ -808,6 +817,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+        "503":
+          description: The audit trail is unavailable; the change was not applied
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
 
   /identity-providers/discover:
     post:
@@ -834,7 +849,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/IdentityProviderDiscoveryResponse"
         "400":
-          description: The discovery document could not be read from the URL
+          description: The URL is invalid or not allowed, the document could not be read, or it lists no endpoint an identity provider may be saved with
           content:
             application/json:
               schema:
@@ -889,7 +904,10 @@ paths:
         Replaces the identity provider's spec. `metadata.name` must match the path. Except on a
         `provision` identity provider, `spec.provisioning` left out keeps its stored value, and a
         provisioning secret left out keeps the stored one while the authentication method is
-        unchanged.
+        unchanged and every endpoint that receives the secret, or the token minted with it, stays on
+        the same origin: the token endpoint for a client secret, and the registration endpoint for
+        every method. Moving one of those endpoints to another origin without the secret is refused
+        with 400.
 
         Refused with 409: changing `spec.type`. It is fixed at creation; register a new identity
         provider instead.
@@ -926,7 +944,23 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "409":
-          description: The change touches something fixed at creation
+          description: |
+            The change touches something fixed at creation (register a new identity provider
+            instead); another request updated the identity provider after this one read it (reload
+            it and apply the change again); or it moves the registration endpoint while OAuth2 keys
+            use it (delete them first, or add another identity provider)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "503":
+          description: The audit trail is unavailable; the change was not applied
           content:
             application/json:
               schema:
@@ -948,6 +982,352 @@ paths:
                 $ref: "#/components/schemas/ErrorResponse"
         "404":
           description: Identity provider not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: OAuth2 keys still use the identity provider
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "503":
+          description: The audit trail is unavailable; the change was not applied
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  # ============================================
+  # OAUTH2 KEY ENDPOINTS
+  # ============================================
+
+  /oauth2-keys:
+    get:
+      tags:
+        - OAuth2 Keys
+      summary: List OAuth2 keys
+      description: |
+        Lists the organization's OAuth2 keys: OAuth2 clients registered on, or recorded for, its
+        identity providers. Each item is an OAuth2Key document without `spec.properties`, which only a
+        read of one key fetches from the identity provider. Consumer secrets are never stored, so none is
+        returned.
+      operationId: listOAuth2Keys
+      parameters:
+        - name: identityProvider
+          in: query
+          required: false
+          description: Only keys on this identity provider (its metadata.name).
+          schema:
+            type: string
+            maxLength: 255
+        - name: limit
+          in: query
+          required: false
+          description: Maximum number of items. Left out, every item is returned.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+        - name: offset
+          in: query
+          required: false
+          description: Number of items to skip.
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 2147483647
+      responses:
+        "200":
+          description: OAuth2 key list
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OAuth2KeyListResponse"
+        "400":
+          description: An invalid limit or offset
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Unauthorized - invalid or missing authentication
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    post:
+      tags:
+        - OAuth2 Keys
+      summary: Create an OAuth2 key
+      description: |
+        On an identity provider the platform registers applications on, registers an OAuth2 client
+        over Dynamic Client Registration (RFC 7591), for the grants `grant_types` chooses, and returns
+        its consumer secret in `status.consumerSecret`, this once: it is not stored, and no other
+        response returns it. On a `provision` identity provider, records the consumer key (client
+        ID) of a client created in the identity server (`consumerKey`).
+
+        `spec.identityProvider` is the identity provider's metadata.name. `spec.properties` are the
+        members its `status.keyProperties` declare; any other is refused.
+      operationId: createOAuth2Key
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OAuth2KeyDocument"
+      responses:
+        "201":
+          description: OAuth2 key created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OAuth2KeyDocument"
+        "400":
+          description: Invalid document or properties, or the identity provider rejected them
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Unauthorized - invalid or missing authentication
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Identity provider not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: The name or the client is already taken
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "502":
+          description: The identity provider could not complete the request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /oauth2-keys/{keyName}:
+    parameters:
+      - name: keyName
+        in: path
+        required: true
+        description: The OAuth2 key's metadata.name
+        schema:
+          type: string
+          pattern: "^[a-zA-Z0-9_-]+$"
+          minLength: 1
+          maxLength: 255
+    get:
+      tags:
+        - OAuth2 Keys
+      summary: Get an OAuth2 key
+      description: The key, with spec.properties read back from the identity provider where it supports that.
+      operationId: getOAuth2Key
+      responses:
+        "200":
+          description: OAuth2 key
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OAuth2KeyDocument"
+        "401":
+          description: Unauthorized - invalid or missing authentication
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: OAuth2 key not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "502":
+          description: The identity provider could not complete the request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    put:
+      tags:
+        - OAuth2 Keys
+      summary: Update an OAuth2 key
+      description: |
+        Replaces the client's properties at the identity provider. `metadata.name` must match the
+        path and `spec.identityProvider` must be the key's own. The response carries no consumer
+        secret, although an identity server may return one: the secret is shown only when the key
+        is created. On a `provision` identity provider only `client_name`, the key's name here, can change.
+      operationId: updateOAuth2Key
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OAuth2KeyDocument"
+      responses:
+        "200":
+          description: OAuth2 key updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OAuth2KeyDocument"
+        "400":
+          description: Invalid document or properties, or the identity provider rejected them
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Unauthorized - invalid or missing authentication
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: OAuth2 key not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: The change touches something fixed at creation, turns a public client confidential, or the identity provider cannot update clients
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "502":
+          description: The identity provider could not complete the request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    delete:
+      tags:
+        - OAuth2 Keys
+      summary: Delete an OAuth2 key
+      description: |
+        Deletes the OAuth2 client at the identity provider, then the key. A client already gone from the
+        identity provider is not an error. A `provision` identity provider's client is left in place:
+        the platform did not create it.
+
+        With `keepClient=true`, only the key is deleted and the client stays at the identity provider:
+        the way out when the identity provider cannot confirm a delete (409) or can no longer be
+        reached (502).
+      operationId: deleteOAuth2Key
+      parameters:
+        - name: keepClient
+          in: query
+          required: false
+          description: Delete only the platform's record, leaving the client at the identity provider.
+          schema:
+            type: boolean
+            default: false
+      responses:
+        "204":
+          description: OAuth2 key deleted
+        "400":
+          description: An invalid keepClient parameter
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: |
+            The identity provider refused the delete, and could not confirm whether the client still
+            exists. Delete it at the identity provider, or delete only the key with `keepClient=true`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Unauthorized - invalid or missing authentication
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: OAuth2 key not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "502":
+          description: The identity provider could not complete the request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /oauth2-keys/{keyName}/token:
+    parameters:
+      - name: keyName
+        in: path
+        required: true
+        description: The OAuth2 key's metadata.name
+        schema:
+          type: string
+          pattern: "^[a-zA-Z0-9_-]+$"
+          minLength: 1
+          maxLength: 255
+    post:
+      tags:
+        - OAuth2 Keys
+      summary: Generate an access token
+      description: |
+        Requests an access token from the identity provider with the client credentials grant (RFC 6749
+        §4.4), presenting the key's consumer key and the consumer secret in the request. The secret is
+        used for this request only and never stored. Refused with 409 for a client that is not
+        registered for the client credentials grant, a public client, and a client that
+        authenticates with a private key.
+      operationId: generateOAuth2KeyToken
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OAuth2KeyTokenRequest"
+      responses:
+        "200":
+          description: Access token
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OAuth2KeyTokenResponse"
+        "400":
+          description: The identity provider refused the consumer secret or the scopes
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Unauthorized - invalid or missing authentication
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: OAuth2 key not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: The client cannot get a token here (wrong grant, public client, or private-key client)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "502":
+          description: The identity provider could not complete the request
           content:
             application/json:
               schema:
@@ -5063,7 +5443,10 @@ components:
         How the platform authenticates itself to the identity server to register applications.
         `client_credentials` needs `clientId` and `clientSecret`; `basic` needs `username` and
         `password`; `api_key` needs `apiKey`. Secrets are write-only: on update, one left out keeps
-        the stored one while the method is unchanged.
+        the stored one while the method is unchanged and the endpoints that receive it stay on the
+        same origin (the token endpoint for `clientSecret`, which mints the token sent to the
+        registration endpoint; the registration endpoint for every method). Otherwise the update is
+        refused with 400 until the secret is entered again.
       required:
         - method
       properties:
@@ -5245,7 +5628,7 @@ components:
           example: https://api.asgardeo.io/t/myorg/oauth2/token/.well-known/openid-configuration
     IdentityProviderDiscoveryResponse:
       type: object
-      description: The endpoints the document declares that an identity provider may be saved with. One it doesn't declare is left out. When private endpoints are not allowed, so is a token or registration endpoint that is not an https URL on a public address, and an authorization endpoint that is not an https URL; the authorization endpoint is not resolved, since the platform never calls it.
+      description: The endpoints the document declares that an identity provider may be saved with. One it doesn't declare is left out. So is an endpoint that saving would refuse, one that is not https unless http endpoints are allowed, or a token or registration endpoint that is not on a public address unless private endpoints are allowed. The authorization endpoint is not resolved, since the platform never calls it.
       properties:
         tokenEndpoint:
           type: string
@@ -5253,3 +5636,147 @@ components:
           type: string
         registrationEndpoint:
           type: string
+    OAuth2KeyDocument:
+      type: object
+      description: |
+        An OAuth2 key as a document; metadata.name is its handle, unique in the organization.
+      required:
+        - apiVersion
+        - kind
+        - metadata
+        - spec
+      properties:
+        apiVersion:
+          type: string
+          enum:
+            - ai-control-plane.choreolabs.com/v1
+        kind:
+          type: string
+          description: Must match the route; never ignored.
+          enum:
+            - OAuth2Key
+        metadata:
+          $ref: "#/components/schemas/DocumentMetadata"
+        spec:
+          $ref: "#/components/schemas/OAuth2KeySpec"
+        status:
+          $ref: "#/components/schemas/OAuth2KeyStatus"
+    OAuth2KeySpec:
+      type: object
+      required:
+        - identityProvider
+      properties:
+        identityProvider:
+          type: string
+          maxLength: 255
+          description: The metadata.name of the identity provider the client is on. Fixed at creation.
+        properties:
+          type: object
+          additionalProperties: true
+          description: |
+            The values for the identity provider's `status.keyProperties`. Read back from the identity
+            provider when one key is read; left out of a list.
+          example:
+            client_name: Orders service
+            grant_types: [client_credentials]
+    OAuth2KeyStatus:
+      type: object
+      readOnly: true
+      description: Server-populated and ignored on input.
+      required:
+        - displayName
+        - identityProviderDisplayName
+        - consumerKey
+      properties:
+        createdBy:
+          type: string
+          readOnly: true
+          description: Subject that created the resource, when known.
+        updateTimestamp:
+          type: string
+          format: date-time
+          readOnly: true
+          description: When the resource last changed.
+        displayName:
+          type: string
+          description: The client's name at the identity provider, from `client_name`.
+          example: Orders service
+        identityProviderDisplayName:
+          type: string
+        consumerKey:
+          type: string
+          description: The client's client ID at the identity provider.
+        consumerSecret:
+          type: string
+          description: |
+            Only in the response that registered the client. It is not stored.
+        tokenEndpoint:
+          type: string
+          description: Where the key gets tokens. Returned when the key is created, updated or read.
+    OAuth2KeyListResponse:
+      type: object
+      required:
+        - count
+        - list
+      properties:
+        count:
+          type: integer
+          format: int32
+          description: Number of items in this page.
+        list:
+          type: array
+          items:
+            $ref: "#/components/schemas/OAuth2KeyDocument"
+        pagination:
+          $ref: "#/components/schemas/Pagination"
+    OAuth2KeyTokenRequest:
+      type: object
+      required:
+        - consumerSecret
+      properties:
+        consumerSecret:
+          type: string
+          writeOnly: true
+          minLength: 1
+          maxLength: 4096
+        scopes:
+          type: array
+          description: Scopes to request, each a single word (RFC 6749 §3.3).
+          maxItems: 50
+          items:
+            type: string
+            maxLength: 255
+        resources:
+          type: array
+          description: RFC 8707 resource indicators, the APIs the token is for. Absolute URIs, no fragment.
+          maxItems: 20
+          items:
+            type: string
+            maxLength: 2048
+        validityPeriod:
+          type: integer
+          format: int32
+          minimum: 1
+          description: Requested lifetime in seconds. An identity provider may ignore it.
+    OAuth2KeyTokenResponse:
+      type: object
+      required:
+        - accessToken
+        - tokenType
+        - expiresIn
+        - scopes
+      properties:
+        accessToken:
+          type: string
+        tokenType:
+          type: string
+          example: Bearer
+        expiresIn:
+          type: integer
+          format: int32
+          description: Lifetime in seconds; 0 when the identity provider did not say.
+        scopes:
+          type: array
+          description: The scopes granted, which may be narrower than those requested.
+          items:
+            type: string

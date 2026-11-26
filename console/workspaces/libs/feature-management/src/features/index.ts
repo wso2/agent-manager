@@ -18,3 +18,4 @@
 
 export * from "./managedResources";
 export * from "./idps";
+export * from "./credentials";

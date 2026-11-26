@@ -33,13 +33,14 @@ import { addNewAgentPlugin } from "@agent-management-platform/add-new-agent/plug
 import { settingsPlugin } from "@agent-management-platform/settings/plugin";
 import { externalAgentPlugin } from "@agent-management-platform/external-agent/plugin";
 import { idpsPlugin } from "@agent-management-platform/identity-providers/plugin";
+import { credentialsPlugin } from "@agent-management-platform/credentials/plugin";
 
 export const acpCoreModule: UIModuleManifest = {
   id: "acp-core",
   name: "ACP Core",
   description:
     "Overview, project and agent listings, create flows (including externally-hosted " +
-    "agents), settings, events and identity providers.",
+    "agents), settings, events, identity providers and credentials.",
   apiVersion: PLUGIN_API_VERSION,
   // Always on: the server's UI manifest gates the other modules only.
   core: true,
@@ -51,5 +52,6 @@ export const acpCoreModule: UIModuleManifest = {
     settingsPlugin,
     externalAgentPlugin,
     idpsPlugin,
+    credentialsPlugin,
   ],
 };

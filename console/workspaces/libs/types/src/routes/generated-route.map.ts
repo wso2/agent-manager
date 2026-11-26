@@ -26,11 +26,6 @@ export const generatedRouteMap =  {
           "wildPath": "/org/:orgId/catalog/*",
           "children": {}
         },
-        "credentials": {
-          "path": "/org/:orgId/credentials",
-          "wildPath": "/org/:orgId/credentials/*",
-          "children": {}
-        },
         "analytics": {
           "path": "/org/:orgId/analytics",
           "wildPath": "/org/:orgId/analytics/*",
@@ -183,6 +178,33 @@ export const generatedRouteMap =  {
                 "edit": {
                   "path": "/org/:orgId/identity-providers/view/:idpId/edit",
                   "wildPath": "/org/:orgId/identity-providers/view/:idpId/edit/*",
+                  "children": {}
+                }
+              }
+            }
+          }
+        },
+        "credentials": {
+          "path": "/org/:orgId/credentials",
+          "wildPath": "/org/:orgId/credentials/*",
+          "children": {
+            "oauth2Keys": {
+              "path": "/org/:orgId/credentials/oauth2-keys",
+              "wildPath": "/org/:orgId/credentials/oauth2-keys/*",
+              "children": {
+                "add": {
+                  "path": "/org/:orgId/credentials/oauth2-keys/add",
+                  "wildPath": "/org/:orgId/credentials/oauth2-keys/add/*",
+                  "children": {}
+                },
+                "import": {
+                  "path": "/org/:orgId/credentials/oauth2-keys/import",
+                  "wildPath": "/org/:orgId/credentials/oauth2-keys/import/*",
+                  "children": {}
+                },
+                "edit": {
+                  "path": "/org/:orgId/credentials/oauth2-keys/edit/:keyId",
+                  "wildPath": "/org/:orgId/credentials/oauth2-keys/edit/:keyId/*",
                   "children": {}
                 }
               }

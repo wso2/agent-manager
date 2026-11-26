@@ -45,8 +45,10 @@ Registers an OAuth2 authorization server as an identity provider. On one of a ty
 (RFC 7591) with that type's driver and the `provisioning` credential. On a `provision` one,
 applications are created in the identity server and only their consumer keys are recorded.
 
-Every endpoint the platform dials must be an `https` URL on a public address
-(`IDENTITY_PROVIDER_ALLOW_PRIVATE_ENDPOINTS` lifts this for local development).
+Every endpoint the platform dials must be an `https` URL on a public address.
+`IDENTITY_PROVIDER_ALLOW_PRIVATE_ENDPOINTS` allows private addresses, such as an identity
+server inside your network, and `IDENTITY_PROVIDER_ALLOW_HTTP_ENDPOINTS` allows plain http
+(local development only).
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
 	@return ApiCreateIdentityProviderRequest
@@ -158,6 +160,17 @@ func (a *IdentityProvidersAPIService) CreateIdentityProviderExecute(r ApiCreateI
 			return localVarReturnValue, localVarHTTPResponse, newErr
 		}
 		if localVarHTTPResponse.StatusCode == 500 {
+			var v ErrorResponse
+			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
+			if err != nil {
+				newErr.error = err.Error()
+				return localVarReturnValue, localVarHTTPResponse, newErr
+			}
+			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
+			newErr.model = v
+			return localVarReturnValue, localVarHTTPResponse, newErr
+		}
+		if localVarHTTPResponse.StatusCode == 503 {
 			var v ErrorResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
 			if err != nil {
@@ -286,6 +299,28 @@ func (a *IdentityProvidersAPIService) DeleteIdentityProviderExecute(r ApiDeleteI
 			return localVarHTTPResponse, newErr
 		}
 		if localVarHTTPResponse.StatusCode == 404 {
+			var v ErrorResponse
+			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
+			if err != nil {
+				newErr.error = err.Error()
+				return localVarHTTPResponse, newErr
+			}
+			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
+			newErr.model = v
+			return localVarHTTPResponse, newErr
+		}
+		if localVarHTTPResponse.StatusCode == 409 {
+			var v ErrorResponse
+			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
+			if err != nil {
+				newErr.error = err.Error()
+				return localVarHTTPResponse, newErr
+			}
+			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
+			newErr.model = v
+			return localVarHTTPResponse, newErr
+		}
+		if localVarHTTPResponse.StatusCode == 503 {
 			var v ErrorResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
 			if err != nil {
@@ -672,6 +707,17 @@ func (a *IdentityProvidersAPIService) ListIdentityProvidersExecute(r ApiListIden
 			body:  localVarBody,
 			error: localVarHTTPResponse.Status,
 		}
+		if localVarHTTPResponse.StatusCode == 400 {
+			var v ErrorResponse
+			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
+			if err != nil {
+				newErr.error = err.Error()
+				return localVarReturnValue, localVarHTTPResponse, newErr
+			}
+			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
+			newErr.model = v
+			return localVarReturnValue, localVarHTTPResponse, newErr
+		}
 		if localVarHTTPResponse.StatusCode == 401 {
 			var v ErrorResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
@@ -730,7 +776,10 @@ UpdateIdentityProvider Update an identity provider
 Replaces the identity provider's spec. `metadata.name` must match the path. Except on a
 `provision` identity provider, `spec.provisioning` left out keeps its stored value, and a
 provisioning secret left out keeps the stored one while the authentication method is
-unchanged.
+unchanged and every endpoint that receives the secret, or the token minted with it, stays on
+the same origin: the token endpoint for a client secret, and the registration endpoint for
+every method. Moving one of those endpoints to another origin without the secret is refused
+with 400.
 
 Refused with 409: changing `spec.type`. It is fixed at creation; register a new identity
 provider instead.
@@ -854,6 +903,28 @@ func (a *IdentityProvidersAPIService) UpdateIdentityProviderExecute(r ApiUpdateI
 			return localVarReturnValue, localVarHTTPResponse, newErr
 		}
 		if localVarHTTPResponse.StatusCode == 409 {
+			var v ErrorResponse
+			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
+			if err != nil {
+				newErr.error = err.Error()
+				return localVarReturnValue, localVarHTTPResponse, newErr
+			}
+			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
+			newErr.model = v
+			return localVarReturnValue, localVarHTTPResponse, newErr
+		}
+		if localVarHTTPResponse.StatusCode == 500 {
+			var v ErrorResponse
+			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
+			if err != nil {
+				newErr.error = err.Error()
+				return localVarReturnValue, localVarHTTPResponse, newErr
+			}
+			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
+			newErr.model = v
+			return localVarReturnValue, localVarHTTPResponse, newErr
+		}
+		if localVarHTTPResponse.StatusCode == 503 {
 			var v ErrorResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
 			if err != nil {

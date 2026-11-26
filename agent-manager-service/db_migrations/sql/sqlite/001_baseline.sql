@@ -142,6 +142,28 @@ CREATE TABLE identity_providers (
 );
 CREATE INDEX idx_identity_providers_credential_ref ON identity_providers (credential_ref);
 
+CREATE TABLE oauth2_keys (
+    id TEXT NOT NULL,
+    org_id TEXT NOT NULL,
+    handle TEXT NOT NULL,
+    identity_provider_id TEXT NOT NULL,
+    display_name TEXT NOT NULL,
+    consumer_key TEXT NOT NULL,
+    config TEXT NOT NULL,
+    registration_token_ref TEXT,
+    created_by TEXT,
+    updated_by TEXT,
+    created_at TIMESTAMP NOT NULL,
+    updated_at TIMESTAMP NOT NULL,
+    CONSTRAINT pk_oauth2_keys PRIMARY KEY (id),
+    CONSTRAINT uq_oauth2_keys_org_id_handle UNIQUE (org_id, handle),
+    CONSTRAINT uq_oauth2_keys_org_id_identity_provider_id_consumer_key UNIQUE (org_id, identity_provider_id, consumer_key),
+    CONSTRAINT fk_oauth2_keys_org_id_identity_provider_id FOREIGN KEY (org_id, identity_provider_id) REFERENCES identity_providers (org_id, id),
+    CONSTRAINT fk_oauth2_keys_org_id_registration_token_ref FOREIGN KEY (org_id, registration_token_ref) REFERENCES secrets (org_id, id),
+    CONSTRAINT ck_oauth2_keys_1 CHECK (json_valid(config))
+);
+CREATE INDEX idx_oauth2_keys_registration_token_ref ON oauth2_keys (registration_token_ref);
+
 CREATE TABLE event_destinations (
     id TEXT NOT NULL,
     org_id TEXT NOT NULL,

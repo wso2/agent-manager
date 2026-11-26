@@ -42,6 +42,7 @@ const (
 	PathParamGroupID              = "groupID"
 	PathParamRoleID               = "roleID"
 	PathParamIdentityProviderName = "identityProviderName"
+	PathParamOAuth2KeyName        = "keyName"
 )
 
 // QueryParamProject names the project on a route whose path does not carry it.
@@ -54,6 +55,7 @@ const DocumentGroupVersion = "ai-control-plane.choreolabs.com/v1"
 const (
 	KindAgent            = "Agent"
 	KindIdentityProvider = "IdentityProvider"
+	KindOAuth2Key        = "OAuth2Key"
 )
 
 // Pagination constants

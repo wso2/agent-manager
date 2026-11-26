@@ -115,7 +115,7 @@ The console is split into five **UI modules** under `workspaces/ui-modules/`, ea
 
 | Module | Pages |
 |---|---|
-| `acp-core` | overview, level-resource-listing, add-new-project, add-new-agent (the agent-type picker only), external-agent (Externally-Hosted agent type and its register form), settings (+ events), identities, identity-providers |
+| `acp-core` | overview, level-resource-listing, add-new-project, add-new-agent (the agent-type picker only), external-agent (Externally-Hosted agent type and its register form), settings (+ events), identities, identity-providers, org-credentials (OAuth2 clients and API keys; modules add API key sources) |
 | `ai-gateway` | gateways, llm-providers (+ their API key source on Credentials), mcp-proxies, agent-security (credentials), configure-agent (an agent's LLM, MCP and A2A configuration; serves external agents too) |
 | `ai-observability` | traces, logs, metrics, eval |
 | `agent-identity` | env-thunders (Agent ID, groups, roles) |

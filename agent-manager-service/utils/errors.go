@@ -54,6 +54,22 @@ var (
 	// ErrIdentityProviderImmutable classifies a change to something fixed when the identity provider was created
 	// (its type or provider). Maps to 409.
 	ErrIdentityProviderImmutable = errors.New("identity provider property is fixed at creation")
+	// ErrIdentityProviderHasOAuth2Keys refuses deleting an identity provider that OAuth2 keys still belong to. Maps to 409.
+	ErrIdentityProviderHasOAuth2Keys = errors.New("identity provider has OAuth2 keys")
+	// ErrIdentityProviderRegistrationInUse refuses moving the registration endpoint of an identity provider
+	// OAuth2 keys belong to: their clients are addressed through it. Maps to 409.
+	ErrIdentityProviderRegistrationInUse = errors.New("identity provider registration endpoint is in use")
+
+	// OAuth2 key errors
+	ErrOAuth2KeyNotFound    = errors.New("OAuth2 key not found")                                            // 404
+	ErrOAuth2KeyHandleTaken = errors.New("an OAuth2 key with that name already exists in the organization") // 409
+	// ErrOAuth2KeyImmutable refuses changing what is fixed when a key is created: its identity provider,
+	// or a recorded client's ID. Maps to 409.
+	ErrOAuth2KeyImmutable   = errors.New("OAuth2 key property is fixed at creation")
+	ErrOAuth2KeyClientTaken = errors.New("an OAuth2 key for that client already exists for the identity provider") // 409
+	// ErrOAuth2KeyCannotGetToken classifies a key whose client cannot get a usable token here; the
+	// error's message says why. Maps to 409.
+	ErrOAuth2KeyCannotGetToken = errors.New("the OAuth2 key cannot get a token here")
 
 	// ErrEnvironmentHasNoGateway is returned when an API agent would be created, built, deployed or
 	// promoted into an environment with no ingress gateway. Maps to 409.

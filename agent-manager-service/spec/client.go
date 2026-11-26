@@ -66,6 +66,8 @@ type APIClient struct {
 
 	IdentityUsersAPI *IdentityUsersAPIService
 
+	OAuth2KeysAPI *OAuth2KeysAPIService
+
 	SettingsAPI *SettingsAPIService
 
 	TelemetryAPI *TelemetryAPIService
@@ -96,6 +98,7 @@ func NewAPIClient(cfg *Configuration) *APIClient {
 	c.IdentityProvidersAPI = (*IdentityProvidersAPIService)(&c.common)
 	c.IdentityRolesAPI = (*IdentityRolesAPIService)(&c.common)
 	c.IdentityUsersAPI = (*IdentityUsersAPIService)(&c.common)
+	c.OAuth2KeysAPI = (*OAuth2KeysAPIService)(&c.common)
 	c.SettingsAPI = (*SettingsAPIService)(&c.common)
 	c.TelemetryAPI = (*TelemetryAPIService)(&c.common)
 

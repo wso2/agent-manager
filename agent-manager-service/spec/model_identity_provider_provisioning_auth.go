@@ -17,7 +17,7 @@ import (
 // checks if the IdentityProviderProvisioningAuth type satisfies the MappedNullable interface at compile time
 var _ MappedNullable = &IdentityProviderProvisioningAuth{}
 
-// IdentityProviderProvisioningAuth How the platform authenticates itself to the identity server to register applications. `client_credentials` needs `clientId` and `clientSecret`; `basic` needs `username` and `password`; `api_key` needs `apiKey`. Secrets are write-only: on update, one left out keeps the stored one while the method is unchanged.
+// IdentityProviderProvisioningAuth How the platform authenticates itself to the identity server to register applications. `client_credentials` needs `clientId` and `clientSecret`; `basic` needs `username` and `password`; `api_key` needs `apiKey`. Secrets are write-only: on update, one left out keeps the stored one while the method is unchanged and the endpoints that receive it stay on the same origin (the token endpoint for `clientSecret`, which mints the token sent to the registration endpoint; the registration endpoint for every method). Otherwise the update is refused with 400 until the secret is entered again.
 type IdentityProviderProvisioningAuth struct {
 	Method       string  `json:"method"`
 	ClientId     *string `json:"clientId,omitempty"`

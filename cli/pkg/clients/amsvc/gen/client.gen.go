@@ -292,6 +292,30 @@ type ClientInterface interface {
 
 	UpdateIdentityProvider(ctx context.Context, identityProviderName string, body UpdateIdentityProviderJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// ListOAuth2Keys request
+	ListOAuth2Keys(ctx context.Context, params *ListOAuth2KeysParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CreateOAuth2KeyWithBody request with any body
+	CreateOAuth2KeyWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	CreateOAuth2Key(ctx context.Context, body CreateOAuth2KeyJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// DeleteOAuth2Key request
+	DeleteOAuth2Key(ctx context.Context, keyName string, params *DeleteOAuth2KeyParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetOAuth2Key request
+	GetOAuth2Key(ctx context.Context, keyName string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// UpdateOAuth2KeyWithBody request with any body
+	UpdateOAuth2KeyWithBody(ctx context.Context, keyName string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	UpdateOAuth2Key(ctx context.Context, keyName string, body UpdateOAuth2KeyJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GenerateOAuth2KeyTokenWithBody request with any body
+	GenerateOAuth2KeyTokenWithBody(ctx context.Context, keyName string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	GenerateOAuth2KeyToken(ctx context.Context, keyName string, body GenerateOAuth2KeyTokenJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// ListOrganizations request
 	ListOrganizations(ctx context.Context, params *ListOrganizationsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -1262,6 +1286,114 @@ func (c *Client) UpdateIdentityProviderWithBody(ctx context.Context, identityPro
 
 func (c *Client) UpdateIdentityProvider(ctx context.Context, identityProviderName string, body UpdateIdentityProviderJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewUpdateIdentityProviderRequest(c.Server, identityProviderName, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) ListOAuth2Keys(ctx context.Context, params *ListOAuth2KeysParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListOAuth2KeysRequest(c.Server, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) CreateOAuth2KeyWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateOAuth2KeyRequestWithBody(c.Server, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) CreateOAuth2Key(ctx context.Context, body CreateOAuth2KeyJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateOAuth2KeyRequest(c.Server, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) DeleteOAuth2Key(ctx context.Context, keyName string, params *DeleteOAuth2KeyParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewDeleteOAuth2KeyRequest(c.Server, keyName, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) GetOAuth2Key(ctx context.Context, keyName string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetOAuth2KeyRequest(c.Server, keyName)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) UpdateOAuth2KeyWithBody(ctx context.Context, keyName string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewUpdateOAuth2KeyRequestWithBody(c.Server, keyName, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) UpdateOAuth2Key(ctx context.Context, keyName string, body UpdateOAuth2KeyJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewUpdateOAuth2KeyRequest(c.Server, keyName, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) GenerateOAuth2KeyTokenWithBody(ctx context.Context, keyName string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGenerateOAuth2KeyTokenRequestWithBody(c.Server, keyName, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) GenerateOAuth2KeyToken(ctx context.Context, keyName string, body GenerateOAuth2KeyTokenJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGenerateOAuth2KeyTokenRequest(c.Server, keyName, body)
 	if err != nil {
 		return nil, err
 	}
@@ -4300,6 +4432,311 @@ func NewUpdateIdentityProviderRequestWithBody(server string, identityProviderNam
 	return req, nil
 }
 
+// NewListOAuth2KeysRequest generates requests for ListOAuth2Keys
+func NewListOAuth2KeysRequest(server string, params *ListOAuth2KeysParams) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/oauth2-keys")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		queryValues := queryURL.Query()
+
+		if params.IdentityProvider != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "identityProvider", *params.IdentityProvider, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+				return nil, err
+			} else {
+				for k, v := range parsed {
+					for _, v2 := range v {
+						queryValues.Add(k, v2)
+					}
+				}
+			}
+
+		}
+
+		if params.Limit != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "limit", *params.Limit, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+				return nil, err
+			} else {
+				for k, v := range parsed {
+					for _, v2 := range v {
+						queryValues.Add(k, v2)
+					}
+				}
+			}
+
+		}
+
+		if params.Offset != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "offset", *params.Offset, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+				return nil, err
+			} else {
+				for k, v := range parsed {
+					for _, v2 := range v {
+						queryValues.Add(k, v2)
+					}
+				}
+			}
+
+		}
+
+		queryURL.RawQuery = queryValues.Encode()
+	}
+
+	req, err := http.NewRequest("GET", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewCreateOAuth2KeyRequest calls the generic CreateOAuth2Key builder with application/json body
+func NewCreateOAuth2KeyRequest(server string, body CreateOAuth2KeyJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewCreateOAuth2KeyRequestWithBody(server, "application/json", bodyReader)
+}
+
+// NewCreateOAuth2KeyRequestWithBody generates requests for CreateOAuth2Key with any type of body
+func NewCreateOAuth2KeyRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/oauth2-keys")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("POST", queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewDeleteOAuth2KeyRequest generates requests for DeleteOAuth2Key
+func NewDeleteOAuth2KeyRequest(server string, keyName string, params *DeleteOAuth2KeyParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "keyName", keyName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/oauth2-keys/%s", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		queryValues := queryURL.Query()
+
+		if params.KeepClient != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "keepClient", *params.KeepClient, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "boolean", Format: ""}); err != nil {
+				return nil, err
+			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+				return nil, err
+			} else {
+				for k, v := range parsed {
+					for _, v2 := range v {
+						queryValues.Add(k, v2)
+					}
+				}
+			}
+
+		}
+
+		queryURL.RawQuery = queryValues.Encode()
+	}
+
+	req, err := http.NewRequest("DELETE", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewGetOAuth2KeyRequest generates requests for GetOAuth2Key
+func NewGetOAuth2KeyRequest(server string, keyName string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "keyName", keyName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/oauth2-keys/%s", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("GET", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewUpdateOAuth2KeyRequest calls the generic UpdateOAuth2Key builder with application/json body
+func NewUpdateOAuth2KeyRequest(server string, keyName string, body UpdateOAuth2KeyJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewUpdateOAuth2KeyRequestWithBody(server, keyName, "application/json", bodyReader)
+}
+
+// NewUpdateOAuth2KeyRequestWithBody generates requests for UpdateOAuth2Key with any type of body
+func NewUpdateOAuth2KeyRequestWithBody(server string, keyName string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "keyName", keyName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/oauth2-keys/%s", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("PUT", queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewGenerateOAuth2KeyTokenRequest calls the generic GenerateOAuth2KeyToken builder with application/json body
+func NewGenerateOAuth2KeyTokenRequest(server string, keyName string, body GenerateOAuth2KeyTokenJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewGenerateOAuth2KeyTokenRequestWithBody(server, keyName, "application/json", bodyReader)
+}
+
+// NewGenerateOAuth2KeyTokenRequestWithBody generates requests for GenerateOAuth2KeyToken with any type of body
+func NewGenerateOAuth2KeyTokenRequestWithBody(server string, keyName string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "keyName", keyName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/oauth2-keys/%s/token", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("POST", queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
 // NewListOrganizationsRequest generates requests for ListOrganizations
 func NewListOrganizationsRequest(server string, params *ListOrganizationsParams) (*http.Request, error) {
 	var err error
@@ -5783,6 +6220,30 @@ type ClientWithResponsesInterface interface {
 
 	UpdateIdentityProviderWithResponse(ctx context.Context, identityProviderName string, body UpdateIdentityProviderJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateIdentityProviderResp, error)
 
+	// ListOAuth2KeysWithResponse request
+	ListOAuth2KeysWithResponse(ctx context.Context, params *ListOAuth2KeysParams, reqEditors ...RequestEditorFn) (*ListOAuth2KeysResp, error)
+
+	// CreateOAuth2KeyWithBodyWithResponse request with any body
+	CreateOAuth2KeyWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateOAuth2KeyResp, error)
+
+	CreateOAuth2KeyWithResponse(ctx context.Context, body CreateOAuth2KeyJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateOAuth2KeyResp, error)
+
+	// DeleteOAuth2KeyWithResponse request
+	DeleteOAuth2KeyWithResponse(ctx context.Context, keyName string, params *DeleteOAuth2KeyParams, reqEditors ...RequestEditorFn) (*DeleteOAuth2KeyResp, error)
+
+	// GetOAuth2KeyWithResponse request
+	GetOAuth2KeyWithResponse(ctx context.Context, keyName string, reqEditors ...RequestEditorFn) (*GetOAuth2KeyResp, error)
+
+	// UpdateOAuth2KeyWithBodyWithResponse request with any body
+	UpdateOAuth2KeyWithBodyWithResponse(ctx context.Context, keyName string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UpdateOAuth2KeyResp, error)
+
+	UpdateOAuth2KeyWithResponse(ctx context.Context, keyName string, body UpdateOAuth2KeyJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateOAuth2KeyResp, error)
+
+	// GenerateOAuth2KeyTokenWithBodyWithResponse request with any body
+	GenerateOAuth2KeyTokenWithBodyWithResponse(ctx context.Context, keyName string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*GenerateOAuth2KeyTokenResp, error)
+
+	GenerateOAuth2KeyTokenWithResponse(ctx context.Context, keyName string, body GenerateOAuth2KeyTokenJSONRequestBody, reqEditors ...RequestEditorFn) (*GenerateOAuth2KeyTokenResp, error)
+
 	// ListOrganizationsWithResponse request
 	ListOrganizationsWithResponse(ctx context.Context, params *ListOrganizationsParams, reqEditors ...RequestEditorFn) (*ListOrganizationsResp, error)
 
@@ -7084,6 +7545,7 @@ type ListIdentityProvidersResp struct {
 	Body         []byte
 	HTTPResponse *http.Response
 	JSON200      *IdentityProviderListResponse
+	JSON400      *ErrorResponse
 	JSON401      *ErrorResponse
 	JSON500      *ErrorResponse
 }
@@ -7112,6 +7574,7 @@ type CreateIdentityProviderResp struct {
 	JSON401      *ErrorResponse
 	JSON409      *ErrorResponse
 	JSON500      *ErrorResponse
+	JSON503      *ErrorResponse
 }
 
 // Status returns HTTPResponse.Status
@@ -7159,6 +7622,8 @@ type DeleteIdentityProviderResp struct {
 	HTTPResponse *http.Response
 	JSON401      *ErrorResponse
 	JSON404      *ErrorResponse
+	JSON409      *ErrorResponse
+	JSON503      *ErrorResponse
 }
 
 // Status returns HTTPResponse.Status
@@ -7209,6 +7674,8 @@ type UpdateIdentityProviderResp struct {
 	JSON401      *ErrorResponse
 	JSON404      *ErrorResponse
 	JSON409      *ErrorResponse
+	JSON500      *ErrorResponse
+	JSON503      *ErrorResponse
 }
 
 // Status returns HTTPResponse.Status
@@ -7221,6 +7688,162 @@ func (r UpdateIdentityProviderResp) Status() string {
 
 // StatusCode returns HTTPResponse.StatusCode
 func (r UpdateIdentityProviderResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type ListOAuth2KeysResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *OAuth2KeyListResponse
+	JSON400      *ErrorResponse
+	JSON401      *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r ListOAuth2KeysResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListOAuth2KeysResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type CreateOAuth2KeyResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON201      *OAuth2KeyDocument
+	JSON400      *ErrorResponse
+	JSON401      *ErrorResponse
+	JSON404      *ErrorResponse
+	JSON409      *ErrorResponse
+	JSON502      *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r CreateOAuth2KeyResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r CreateOAuth2KeyResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type DeleteOAuth2KeyResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON400      *ErrorResponse
+	JSON401      *ErrorResponse
+	JSON404      *ErrorResponse
+	JSON409      *ErrorResponse
+	JSON502      *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r DeleteOAuth2KeyResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r DeleteOAuth2KeyResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type GetOAuth2KeyResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *OAuth2KeyDocument
+	JSON401      *ErrorResponse
+	JSON404      *ErrorResponse
+	JSON502      *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r GetOAuth2KeyResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetOAuth2KeyResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type UpdateOAuth2KeyResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *OAuth2KeyDocument
+	JSON400      *ErrorResponse
+	JSON401      *ErrorResponse
+	JSON404      *ErrorResponse
+	JSON409      *ErrorResponse
+	JSON502      *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r UpdateOAuth2KeyResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r UpdateOAuth2KeyResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type GenerateOAuth2KeyTokenResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *OAuth2KeyTokenResponse
+	JSON400      *ErrorResponse
+	JSON401      *ErrorResponse
+	JSON404      *ErrorResponse
+	JSON409      *ErrorResponse
+	JSON502      *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r GenerateOAuth2KeyTokenResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GenerateOAuth2KeyTokenResp) StatusCode() int {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.StatusCode
 	}
@@ -8463,6 +9086,84 @@ func (c *ClientWithResponses) UpdateIdentityProviderWithResponse(ctx context.Con
 		return nil, err
 	}
 	return ParseUpdateIdentityProviderResp(rsp)
+}
+
+// ListOAuth2KeysWithResponse request returning *ListOAuth2KeysResp
+func (c *ClientWithResponses) ListOAuth2KeysWithResponse(ctx context.Context, params *ListOAuth2KeysParams, reqEditors ...RequestEditorFn) (*ListOAuth2KeysResp, error) {
+	rsp, err := c.ListOAuth2Keys(ctx, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListOAuth2KeysResp(rsp)
+}
+
+// CreateOAuth2KeyWithBodyWithResponse request with arbitrary body returning *CreateOAuth2KeyResp
+func (c *ClientWithResponses) CreateOAuth2KeyWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateOAuth2KeyResp, error) {
+	rsp, err := c.CreateOAuth2KeyWithBody(ctx, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateOAuth2KeyResp(rsp)
+}
+
+func (c *ClientWithResponses) CreateOAuth2KeyWithResponse(ctx context.Context, body CreateOAuth2KeyJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateOAuth2KeyResp, error) {
+	rsp, err := c.CreateOAuth2Key(ctx, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateOAuth2KeyResp(rsp)
+}
+
+// DeleteOAuth2KeyWithResponse request returning *DeleteOAuth2KeyResp
+func (c *ClientWithResponses) DeleteOAuth2KeyWithResponse(ctx context.Context, keyName string, params *DeleteOAuth2KeyParams, reqEditors ...RequestEditorFn) (*DeleteOAuth2KeyResp, error) {
+	rsp, err := c.DeleteOAuth2Key(ctx, keyName, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseDeleteOAuth2KeyResp(rsp)
+}
+
+// GetOAuth2KeyWithResponse request returning *GetOAuth2KeyResp
+func (c *ClientWithResponses) GetOAuth2KeyWithResponse(ctx context.Context, keyName string, reqEditors ...RequestEditorFn) (*GetOAuth2KeyResp, error) {
+	rsp, err := c.GetOAuth2Key(ctx, keyName, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetOAuth2KeyResp(rsp)
+}
+
+// UpdateOAuth2KeyWithBodyWithResponse request with arbitrary body returning *UpdateOAuth2KeyResp
+func (c *ClientWithResponses) UpdateOAuth2KeyWithBodyWithResponse(ctx context.Context, keyName string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UpdateOAuth2KeyResp, error) {
+	rsp, err := c.UpdateOAuth2KeyWithBody(ctx, keyName, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseUpdateOAuth2KeyResp(rsp)
+}
+
+func (c *ClientWithResponses) UpdateOAuth2KeyWithResponse(ctx context.Context, keyName string, body UpdateOAuth2KeyJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateOAuth2KeyResp, error) {
+	rsp, err := c.UpdateOAuth2Key(ctx, keyName, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseUpdateOAuth2KeyResp(rsp)
+}
+
+// GenerateOAuth2KeyTokenWithBodyWithResponse request with arbitrary body returning *GenerateOAuth2KeyTokenResp
+func (c *ClientWithResponses) GenerateOAuth2KeyTokenWithBodyWithResponse(ctx context.Context, keyName string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*GenerateOAuth2KeyTokenResp, error) {
+	rsp, err := c.GenerateOAuth2KeyTokenWithBody(ctx, keyName, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGenerateOAuth2KeyTokenResp(rsp)
+}
+
+func (c *ClientWithResponses) GenerateOAuth2KeyTokenWithResponse(ctx context.Context, keyName string, body GenerateOAuth2KeyTokenJSONRequestBody, reqEditors ...RequestEditorFn) (*GenerateOAuth2KeyTokenResp, error) {
+	rsp, err := c.GenerateOAuth2KeyToken(ctx, keyName, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGenerateOAuth2KeyTokenResp(rsp)
 }
 
 // ListOrganizationsWithResponse request returning *ListOrganizationsResp
@@ -10938,6 +11639,13 @@ func ParseListIdentityProvidersResp(rsp *http.Response) (*ListIdentityProvidersR
 		}
 		response.JSON200 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
 		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -11005,6 +11713,13 @@ func ParseCreateIdentityProviderResp(rsp *http.Response) (*CreateIdentityProvide
 			return nil, err
 		}
 		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
 
 	}
 
@@ -11078,6 +11793,20 @@ func ParseDeleteIdentityProviderResp(rsp *http.Response) (*DeleteIdentityProvide
 			return nil, err
 		}
 		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
 
 	}
 
@@ -11172,6 +11901,344 @@ func ParseUpdateIdentityProviderResp(rsp *http.Response) (*UpdateIdentityProvide
 			return nil, err
 		}
 		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseListOAuth2KeysResp parses an HTTP response from a ListOAuth2KeysWithResponse call
+func ParseListOAuth2KeysResp(rsp *http.Response) (*ListOAuth2KeysResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListOAuth2KeysResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest OAuth2KeyListResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseCreateOAuth2KeyResp parses an HTTP response from a CreateOAuth2KeyWithResponse call
+func ParseCreateOAuth2KeyResp(rsp *http.Response) (*CreateOAuth2KeyResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &CreateOAuth2KeyResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 201:
+		var dest OAuth2KeyDocument
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON201 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 502:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON502 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseDeleteOAuth2KeyResp parses an HTTP response from a DeleteOAuth2KeyWithResponse call
+func ParseDeleteOAuth2KeyResp(rsp *http.Response) (*DeleteOAuth2KeyResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &DeleteOAuth2KeyResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 502:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON502 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetOAuth2KeyResp parses an HTTP response from a GetOAuth2KeyWithResponse call
+func ParseGetOAuth2KeyResp(rsp *http.Response) (*GetOAuth2KeyResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetOAuth2KeyResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest OAuth2KeyDocument
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 502:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON502 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseUpdateOAuth2KeyResp parses an HTTP response from a UpdateOAuth2KeyWithResponse call
+func ParseUpdateOAuth2KeyResp(rsp *http.Response) (*UpdateOAuth2KeyResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &UpdateOAuth2KeyResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest OAuth2KeyDocument
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 502:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON502 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGenerateOAuth2KeyTokenResp parses an HTTP response from a GenerateOAuth2KeyTokenWithResponse call
+func ParseGenerateOAuth2KeyTokenResp(rsp *http.Response) (*GenerateOAuth2KeyTokenResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GenerateOAuth2KeyTokenResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest OAuth2KeyTokenResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 502:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON502 = &dest
 
 	}
 

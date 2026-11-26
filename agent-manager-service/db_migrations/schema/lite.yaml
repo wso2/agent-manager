@@ -169,6 +169,31 @@ tables:
       - {columns: [org_id, credential_ref], references: secrets, ref_columns: [org_id, id]}
     indexes: [[credential_ref]]
 
+  # An OAuth2 client registered on, or recorded for, an identity provider; handle is its document's
+  # metadata.name. Its consumer secret is never stored.
+  # registration_token_ref is the secrets row holding the RFC 7592 registration access token, when the
+  # identity provider issued one.
+  - name: oauth2_keys
+    columns:
+      - {name: id, type: id}
+      - {name: org_id, type: id}
+      - {name: handle, type: text, size: 255}
+      - {name: identity_provider_id, type: id}
+      - {name: display_name, type: text, size: 255}
+      - {name: consumer_key, type: text, size: 255}
+      - {name: config, type: json}
+      - {name: registration_token_ref, type: id, nullable: true}
+      - {name: created_by, type: text, size: 255, nullable: true}
+      - {name: updated_by, type: text, size: 255, nullable: true}
+      - {name: created_at, type: time}
+      - {name: updated_at, type: time}
+    primary_key: [id]
+    unique: [[org_id, handle], [org_id, identity_provider_id, consumer_key]]
+    foreign_keys:
+      - {columns: [org_id, identity_provider_id], references: identity_providers, ref_columns: [org_id, id]}
+      - {columns: [org_id, registration_token_ref], references: secrets, ref_columns: [org_id, id]}
+    indexes: [[registration_token_ref]]
+
   # --- Events -------------------------------------------------------------------------------
 
   - name: event_destinations

@@ -241,6 +241,8 @@ var actionOverrides = map[string]Action{
 	// Discovery is gated by identity-provider create or update, since it fills the form for either; it only
 	// reads a document and stores nothing.
 	"POST /identity-providers/discover": "identity_provider:discover",
+	// Gated by read: whoever holds the client secret can get a token from the identity provider directly.
+	"POST /oauth2-keys/{keyName}/token": ActionOAuth2KeyGenerateToken,
 	// Event destinations and subscriptions are gated by the permission of
 	// the scope they belong to (events, project or agent), which says nothing
 	// about the operation.

@@ -132,7 +132,7 @@ A module's actions carry its namespace, the module name in snake_case. Every mod
 
 ### Severity 4 — the events worth alerting on
 
-`authz:org-override`, and everything in `actionClass: credential` or `identity` with a mutating verb — notably `authn:login`, `role:*`, `group:*`, `user:*`, `agent-identity:*`, `agent-token:mint`, `workload-credential:*`, `workload-token:exchange`, `event-destination:create` / `:update` / `:delete` / `:rotate-secret`, `identity_provider:*`, `ai_gateway:api_key:create` / `:rotate` / `:revoke`, `ai_gateway:gateway_token:rotate` / `:revoke`, `ai_gateway:agent:set_a2a_proxy` / `:remove_a2a_proxy`, `ai_gateway:agent_identity:*`, `ai_gateway:scope:*`, and `ai_gateway:gateway:set_identity_provider` / `:remove_identity_provider` (changing which issuer a gateway trusts changes who can mint tokens it accepts). `ai_gateway:api_key:issue_test` is the deliberate exception: console Try-It keys are short-lived, so they rank as a notice.
+`authz:org-override`, and everything in `actionClass: credential` or `identity` with a mutating verb — notably `authn:login`, `role:*`, `group:*`, `user:*`, `agent-identity:*`, `agent-token:mint`, `workload-credential:*`, `workload-token:exchange`, `event-destination:create` / `:update` / `:delete` / `:rotate-secret`, `identity_provider:*`, `oauth2_key:*`, `ai_gateway:api_key:create` / `:rotate` / `:revoke`, `ai_gateway:gateway_token:rotate` / `:revoke`, `ai_gateway:agent:set_a2a_proxy` / `:remove_a2a_proxy`, `ai_gateway:agent_identity:*`, `ai_gateway:scope:*`, and `ai_gateway:gateway:set_identity_provider` / `:remove_identity_provider` (changing which issuer a gateway trusts changes who can mint tokens it accepts). `ai_gateway:api_key:issue_test` is the deliberate exception: console Try-It keys are short-lived, so they rank as a notice.
 
 ## What is never recorded
 
@@ -330,6 +330,7 @@ The operations below emit a record describing what actually changed, not just th
 | Sign-in | `authn:login` (file-based login only; a refusal is fail-open, since it issues nothing) | Fail-closed |
 | Agent tokens | `agent-token:mint` | Fail-closed |
 | Identity providers | `identity_provider:create` / `:update` / `:delete` (stores or removes the client registration credential) | Fail-closed |
+| OAuth2 keys | `oauth2_key:create` / `:update` / `:delete` / `:generate_token` (registers, changes or deletes a client at an identity provider, or issues an access token with one) | Fail-closed |
 | Module workloads | `workload-credential:issue`, `workload-token:exchange` | Fail-closed |
 | Module workloads | `workload-credential:revoke` | Fail-open |
 | Agent OAuth identity | `agent-identity:provision` / `:regenerate-secret` / `:revoke-secret` / `:retry-provisioning` | Fail-closed |
@@ -392,6 +393,10 @@ Core actions (`audit/actions.go`, `audit/actions_domain.go`, plus the shared key
 | `identity_provider:create` | credential | 4 critical | `authMethod`, `displayName`, `registrationEndpoint`, `secretChanged`, `tokenEndpoint`, `identityProviderHandle`, `type` |
 | `identity_provider:delete` | credential | 4 critical | `authMethod`, `displayName`, `registrationEndpoint`, `secretChanged`, `tokenEndpoint`, `identityProviderHandle`, `type` |
 | `identity_provider:update` | credential | 4 critical | `authMethod`, `displayName`, `registrationEndpoint`, `secretChanged`, `tokenEndpoint`, `identityProviderHandle`, `type` |
+| `oauth2_key:create` | credential | 4 critical | `consumerKey`, `displayName`, `keyHandle`, `identityProviderHandle` |
+| `oauth2_key:delete` | credential | 4 critical | `consumerKey`, `displayName`, `keyHandle`, `identityProviderHandle` |
+| `oauth2_key:generate_token` | credential | 4 critical | `consumerKey`, `displayName`, `keyHandle`, `resources`, `scopes`, `identityProviderHandle` |
+| `oauth2_key:update` | credential | 4 critical | `consumerKey`, `displayName`, `keyHandle`, `identityProviderHandle`, `appliedDisplayName` (the saved name, on success) |
 | `project:create` | config | 2 notice | `projectName`, `tool` |
 | `project:delete` | config | 3 warning | `projectName` |
 | `project:read` | read | 1 info | — |

@@ -46,6 +46,7 @@ const mcpServer = gatewayResource('mcp_server');
 const evaluator = resource('evaluator');
 const monitor = resource('monitor');
 const idp = resource('identity_provider');
+const oauth2Key = resource('oauth2_key');
 const members = ['amp:org:invite_member', 'amp:org:remove_member'];
 const roleScopes = ['amp:role:read', ...crud('role')];
 const groupScopes = ['amp:group:read', ...crud('group')];
@@ -67,6 +68,10 @@ export const SCOPE_RULES: Record<keyof FeatureAccessConfig, ScopeRule> = {
   identity_provider_create: { anyOf: ['amp:identity_provider:create'] },
   identity_provider_update: { anyOf: ['amp:identity_provider:update'] },
   identity_provider_delete: { anyOf: ['amp:identity_provider:delete'] },
+  oauth2_key_read: oauth2Key.read,
+  oauth2_key_create: { anyOf: ['amp:oauth2_key:create'] },
+  oauth2_key_update: { anyOf: ['amp:oauth2_key:update'] },
+  oauth2_key_delete: { anyOf: ['amp:oauth2_key:delete'] },
   llm_provider_read: llmProvider.read,
   llm_provider_write: llmProvider.write,
   llm_provider_api_key_manage: { anyOf: [gatewayScope('llm_provider', 'api_key_manage')] },
