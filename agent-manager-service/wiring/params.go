@@ -52,14 +52,16 @@ type AppParams struct {
 	OUHandleLookup middleware.OUHandleLookup
 
 	// Controllers
-	AgentController         controllers.AgentController
-	InfraResourceController controllers.InfraResourceController
-	AgentTokenController    controllers.AgentTokenController
-	EnvironmentController   controllers.EnvironmentController
-	IdentityController      controllers.IdentityController
-	EventsController        controllers.EventsController
-	AgentThunderReconciler  services.AgentThunderReconcilerService
-	SecretJobWorker         services.SecretJobWorker
+	AgentController            controllers.AgentController
+	InfraResourceController    controllers.InfraResourceController
+	AgentTokenController       controllers.AgentTokenController
+	EnvironmentController      controllers.EnvironmentController
+	IdentityProviderController controllers.IdentityProviderController
+	SettingsController         controllers.SettingsController
+	IdentityController         controllers.IdentityController
+	EventsController           controllers.EventsController
+	AgentThunderReconciler     services.AgentThunderReconcilerService
+	SecretJobWorker            services.SecretJobWorker
 
 	// Services
 	InfraResourceManager     services.InfraResourceManager

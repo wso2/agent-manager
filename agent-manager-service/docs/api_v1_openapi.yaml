@@ -47,6 +47,30 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /settings:
+    get:
+      tags:
+        - Settings
+      summary: Get settings
+      description: |
+        Returns the platform's settings: the static configuration forms and options the console
+        builds its pages from, the way the API Portal's admin settings do. `identityProviderConfiguration`
+        lists the identity provider types the platform registers applications on, with the grants
+        each offers.
+      operationId: getSettings
+      responses:
+        "200":
+          description: Settings
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Settings"
+        "401":
+          description: Unauthorized - invalid or missing authentication
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /organizations:
     get:
       summary: List all organizations
@@ -680,6 +704,250 @@ paths:
                 $ref: "#/components/schemas/ErrorResponse"
         "500":
           description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  # ============================================
+  # IDENTITY PROVIDER ENDPOINTS
+  # ============================================
+
+  /identity-providers:
+    get:
+      tags:
+        - Identity Providers
+      summary: List identity providers
+      description: |
+        Lists the organization's identity providers: the OAuth2 authorization servers that issue
+        tokens for its applications. Each item is a full IdentityProvider document. Secrets are never
+        returned; `status.credentialStored` reports whether one is stored.
+      operationId: listIdentityProviders
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          description: Maximum number of items. Left out, every item is returned.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+        - name: offset
+          in: query
+          required: false
+          description: Number of items to skip.
+          schema:
+            type: integer
+            minimum: 0
+      responses:
+        "200":
+          description: Identity provider list
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IdentityProviderListResponse"
+        "401":
+          description: Unauthorized - invalid or missing authentication
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    post:
+      tags:
+        - Identity Providers
+      summary: Register an identity provider
+      description: |
+        Registers an OAuth2 authorization server as an identity provider. On one of a type from
+        `GET /settings`, the platform registers OAuth2 applications over Dynamic Client Registration
+        (RFC 7591) with that type's driver and the `provisioning` credential. On a `provision` one,
+        applications are created in the identity server and only their consumer keys are recorded.
+
+        Every endpoint the platform dials must be an `https` URL on a public address
+        (`IDENTITY_PROVIDER_ALLOW_PRIVATE_ENDPOINTS` lifts this for local development).
+      operationId: createIdentityProvider
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/IdentityProviderDocument"
+      responses:
+        "201":
+          description: Identity provider registered
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IdentityProviderDocument"
+        "400":
+          description: Invalid document, or an endpoint the platform may not dial
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Unauthorized - invalid or missing authentication
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: An identity provider with that name already exists in the organization
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /identity-providers/discover:
+    post:
+      tags:
+        - Identity Providers
+      summary: Discover identity provider endpoints
+      description: |
+        Reads the token, authorization and registration endpoints from an identity server's OpenID Connect
+        discovery document. `url` may be the issuer or the full `.well-known/openid-configuration`
+        URL. Nothing is stored. The document is fetched under the same address policy that applies
+        when the identity provider is saved.
+      operationId: discoverIdentityProviderEndpoints
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/IdentityProviderDiscoveryRequest"
+      responses:
+        "200":
+          description: The endpoints the document declares
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IdentityProviderDiscoveryResponse"
+        "400":
+          description: The discovery document could not be read from the URL
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Unauthorized - invalid or missing authentication
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /identity-providers/{identityProviderName}:
+    parameters:
+      - name: identityProviderName
+        in: path
+        required: true
+        description: The identity provider's metadata.name
+        schema:
+          type: string
+          pattern: "^[a-zA-Z0-9_-]+$"
+          minLength: 1
+          maxLength: 255
+    get:
+      tags:
+        - Identity Providers
+      summary: Get an identity provider
+      operationId: getIdentityProvider
+      responses:
+        "200":
+          description: Identity provider
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IdentityProviderDocument"
+        "401":
+          description: Unauthorized - invalid or missing authentication
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Identity provider not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    put:
+      tags:
+        - Identity Providers
+      summary: Update an identity provider
+      description: |
+        Replaces the identity provider's spec. `metadata.name` must match the path. Except on a
+        `provision` identity provider, `spec.provisioning` left out keeps its stored value, and a
+        provisioning secret left out keeps the stored one while the authentication method is
+        unchanged.
+
+        Refused with 409: changing `spec.type`. It is fixed at creation; register a new identity
+        provider instead.
+      operationId: updateIdentityProvider
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/IdentityProviderDocument"
+      responses:
+        "200":
+          description: Identity provider updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IdentityProviderDocument"
+        "400":
+          description: Invalid document, or an endpoint the platform may not dial
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Unauthorized - invalid or missing authentication
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Identity provider not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: The change touches something fixed at creation
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    delete:
+      tags:
+        - Identity Providers
+      summary: Delete an identity provider
+      description: Deletes the identity provider and its stored provisioning credential.
+      operationId: deleteIdentityProvider
+      responses:
+        "204":
+          description: Identity provider deleted
+        "401":
+          description: Unauthorized - invalid or missing authentication
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Identity provider not found
           content:
             application/json:
               schema:
@@ -4697,3 +4965,291 @@ components:
         total:
           type: integer
           description: Deliveries matching the query, ignoring limit and offset.
+    IdentityProviderDocument:
+      type: object
+      description: |
+        An identity provider as a document; metadata.name is its handle, unique in the organization
+        (`discover` is reserved), and spec.displayName its label.
+      required:
+        - apiVersion
+        - kind
+        - metadata
+        - spec
+      properties:
+        apiVersion:
+          type: string
+          enum:
+            - ai-control-plane.choreolabs.com/v1
+        kind:
+          type: string
+          description: Must match the route; never ignored.
+          enum:
+            - IdentityProvider
+        metadata:
+          $ref: "#/components/schemas/DocumentMetadata"
+        spec:
+          $ref: "#/components/schemas/IdentityProviderSpec"
+        status:
+          $ref: "#/components/schemas/IdentityProviderStatus"
+    IdentityProviderSpec:
+      type: object
+      description: |
+        `type` is the identity server product, as the API Portal's key manager type is. On a type from
+        `identityProviderConfiguration` in `GET /settings`, the platform registers OAuth2 applications
+        over Dynamic Client Registration with that type's driver, and `provisioning` is required. A
+        `provision` identity provider has its applications created in the identity server, and only
+        their consumer keys are recorded here: it has no `provisioning`. `type` is fixed at creation.
+      required:
+        - displayName
+        - type
+        - tokenEndpoint
+      properties:
+        displayName:
+          type: string
+          minLength: 1
+          maxLength: 255
+          example: Asgardeo
+        description:
+          type: string
+          maxLength: 1024
+          description: Shown to developers when they create a key on this identity provider.
+        type:
+          type: string
+          description: |
+            A type from `identityProviderConfiguration` in `GET /settings` (thunderid, wso2is,
+            asgardeo, custom), or `provision` when applications are created in the identity server.
+          example: asgardeo
+        tokenEndpoint:
+          type: string
+          maxLength: 2048
+          example: https://api.asgardeo.io/t/myorg/oauth2/token
+        authorizationEndpoint:
+          type: string
+          maxLength: 2048
+          description: |
+            For applications using the authorization code grant. Shown to developers; the platform
+            never calls it.
+          example: https://api.asgardeo.io/t/myorg/oauth2/authorize
+        provisioning:
+          $ref: "#/components/schemas/IdentityProviderProvisioning"
+    IdentityProviderProvisioning:
+      type: object
+      description: |
+        How the platform registers OAuth2 applications on the identity server over Dynamic Client
+        Registration (RFC 7591), the credential it presents to do so, and which grants those
+        applications may use.
+      required:
+        - registrationEndpoint
+        - auth
+      properties:
+        registrationEndpoint:
+          type: string
+          maxLength: 2048
+          example: https://api.asgardeo.io/t/myorg/api/identity/oauth2/dcr/v1.1/register
+        auth:
+          $ref: "#/components/schemas/IdentityProviderProvisioningAuth"
+        supportedGrantTypes:
+          type: array
+          description: |
+            The grants keys on this identity provider may choose, from the provider's `grantTypes`.
+            Empty or left out allows every grant the provider offers.
+          maxItems: 50
+          items:
+            type: string
+          example: [client_credentials, refresh_token]
+    IdentityProviderProvisioningAuth:
+      type: object
+      description: |
+        How the platform authenticates itself to the identity server to register applications.
+        `client_credentials` needs `clientId` and `clientSecret`; `basic` needs `username` and
+        `password`; `api_key` needs `apiKey`. Secrets are write-only: on update, one left out keeps
+        the stored one while the method is unchanged.
+      required:
+        - method
+      properties:
+        method:
+          type: string
+          enum: [client_credentials, basic, api_key]
+        clientId:
+          type: string
+          maxLength: 255
+        clientSecret:
+          type: string
+          writeOnly: true
+          maxLength: 4096
+        scopes:
+          type: array
+          description: Requested when minting the provisioning token.
+          maxItems: 50
+          items:
+            type: string
+        resource:
+          type: string
+          maxLength: 2048
+          description: RFC 8707 resource indicator for the provisioning token.
+        username:
+          type: string
+          maxLength: 255
+        password:
+          type: string
+          writeOnly: true
+          maxLength: 4096
+        headerName:
+          type: string
+          maxLength: 255
+          description: The header the API key is sent in. Defaults to Authorization.
+        scheme:
+          type: string
+          maxLength: 64
+          description: The word before the API key, such as Bearer. Left out, the key is sent alone.
+        apiKey:
+          type: string
+          writeOnly: true
+          maxLength: 4096
+    IdentityProviderStatus:
+      type: object
+      readOnly: true
+      description: Server-populated and ignored on input.
+      required:
+        - credentialStored
+        - keyProperties
+      properties:
+        createdBy:
+          type: string
+          readOnly: true
+          description: Subject that created the resource, when known.
+        updateTimestamp:
+          type: string
+          format: date-time
+          readOnly: true
+          description: When the resource last changed.
+        credentialStored:
+          type: boolean
+          description: Whether a provisioning secret for `spec.provisioning.auth.method` is stored.
+        keyProperties:
+          type: array
+          description: |
+            The properties an OAuth2 key on this identity provider takes. Its grant types are limited
+            to `spec.provisioning.supportedGrantTypes`.
+          items:
+            $ref: "#/components/schemas/IdentityProviderKeyProperty"
+    IdentityProviderListResponse:
+      type: object
+      required:
+        - count
+        - list
+      properties:
+        count:
+          type: integer
+          format: int32
+          description: Number of items in this page.
+        list:
+          type: array
+          items:
+            $ref: "#/components/schemas/IdentityProviderDocument"
+        pagination:
+          $ref: "#/components/schemas/Pagination"
+    Settings:
+      type: object
+      required:
+        - identityProviderConfiguration
+      properties:
+        identityProviderConfiguration:
+          type: array
+          description: The identity provider types the platform registers applications on.
+          items:
+            $ref: "#/components/schemas/IdentityProviderConfiguration"
+    IdentityProviderConfiguration:
+      type: object
+      description: An identity server product the platform can register applications on.
+      required:
+        - type
+        - displayName
+        - grantTypes
+      properties:
+        type:
+          type: string
+          description: The value `spec.type` takes.
+          example: asgardeo
+        displayName:
+          type: string
+          example: Asgardeo
+        grantTypes:
+          type: array
+          description: The grants its applications can use, for `provisioning.supportedGrantTypes`.
+          items:
+            $ref: "#/components/schemas/IdentityProviderKeyPropertyOption"
+    IdentityProviderKeyProperty:
+      type: object
+      required:
+        - name
+        - label
+        - type
+        - required
+      properties:
+        name:
+          type: string
+          description: The member name, an RFC 7591 client metadata name where one exists.
+          example: client_name
+        label:
+          type: string
+        type:
+          type: string
+          enum: [string, string_list, uri, number, boolean, select, multiselect]
+        description:
+          type: string
+        required:
+          type: boolean
+        options:
+          type: array
+          items:
+            $ref: "#/components/schemas/IdentityProviderKeyPropertyOption"
+        requiredWhen:
+          $ref: "#/components/schemas/IdentityProviderKeyPropertyCondition"
+        default:
+          description: |
+            What a form starts with: a string, or a list of strings for a multiselect. Absent when
+            the identity server's own default applies.
+          example: JWT
+    IdentityProviderKeyPropertyOption:
+      type: object
+      required:
+        - value
+        - label
+      properties:
+        value:
+          type: string
+        label:
+          type: string
+    IdentityProviderKeyPropertyCondition:
+      type: object
+      description: The property is required only when another property holds, or includes, one of these values.
+      required:
+        - property
+        - anyOf
+      properties:
+        property:
+          type: string
+        anyOf:
+          type: array
+          items:
+            type: string
+    IdentityProviderDiscoveryRequest:
+      type: object
+      required:
+        - url
+      properties:
+        url:
+          type: string
+          maxLength: 2048
+          example: https://api.asgardeo.io/t/myorg/oauth2/token/.well-known/openid-configuration
+    IdentityProviderDiscoveryResponse:
+      type: object
+      description: The endpoints the document declares that an identity provider may be saved with. One it doesn't declare is left out. When private endpoints are not allowed, so is a token or registration endpoint that is not an https URL on a public address, and an authorization endpoint that is not an https URL; the authorization endpoint is not resolved, since the platform never calls it.
+      properties:
+        tokenEndpoint:
+          type: string
+        authorizationEndpoint:
+          type: string
+        registrationEndpoint:
+          type: string

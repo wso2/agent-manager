@@ -40,7 +40,7 @@ Build lists with `ResourceListShell` (`@agent-management-platform/shared-compone
 ### Row and card actions
 
 - **Listing cards (`ListingCard`):** delete is an **outlined** button with a label, not an icon button. Make the card clickable with `onClick` and `navigate(...)`. Don't wrap the card in a `<Link>`, because that nests the delete button inside an anchor.
-- **Tables (non-card lists):** row actions are **icon buttons** with a `Tooltip` and `aria-label`.
+- **Tables (non-card lists):** row actions are **icon buttons** with a `Tooltip` and `aria-label`. The exception is Delete in a `ResourceTable` row that uses `RESOURCE_ROW_ACTIONS_SX` (LLM providers, MCP proxies, agents, identity providers, OAuth2 clients): it is an outlined button with its label, revealed with the other actions in place of the timestamp on hover or focus, and always shown on touch screens.
 - Show a "Created" or "Last updated" column only for the timestamp you actually have. If the API only returns `createdAt`, the column is "Created".
 
 ## 4. Resource (view) pages

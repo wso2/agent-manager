@@ -91,6 +91,12 @@ const (
 	ActionAgentDelete   Action = "agent:delete"
 	ActionProjectDelete Action = "project:delete"
 
+	// Identity providers: the OAuth2 authorization servers where the platform registers clients, and the
+	// credential it presents to do so.
+	ActionIdentityProviderCreate Action = "identity_provider:create"
+	ActionIdentityProviderUpdate Action = "identity_provider:update"
+	ActionIdentityProviderDelete Action = "identity_provider:delete"
+
 	// System-initiated work. Recorded when it changes state, not on every tick.
 	ActionSystemAgentIdentityProvisioned Action = "system:agent-identity-provisioned"
 	ActionSystemAgentIdentityExhausted   Action = "system:agent-identity-exhausted"
@@ -113,6 +119,7 @@ const (
 	ResourceAPIKey            = "api-key"
 	ResourceGateway           = "gateway"
 	ResourceGatewayToken      = "gateway-token"
+	ResourceIdentityProvider  = "identity-provider"
 	ResourceAgent             = "agent"
 	ResourceRole              = "role"
 	ResourceGroup             = "group"
@@ -129,6 +136,21 @@ const (
 //nolint:gochecknoinits // The registry is package state; declaring each action's
 func init() {
 	// Credential lifecycle. All critical: these grant or withdraw access.
+	// An identity provider decides where the platform registers OAuth2 clients and with which credential.
+	// secretChanged says whether a new provisioning credential was stored, never its value.
+	identityProviderFields := map[string]FieldKind{
+		"identityProviderHandle": KindIdentifier,
+		"displayName":            KindName,
+		"type":                   KindEnum,
+		"authMethod":             KindEnum,
+		"tokenEndpoint":          KindURL,
+		"registrationEndpoint":   KindURL,
+		"secretChanged":          KindFlag,
+	}
+	registerCredential(ActionIdentityProviderCreate, identityProviderFields)
+	registerCredential(ActionIdentityProviderUpdate, identityProviderFields)
+	registerCredential(ActionIdentityProviderDelete, identityProviderFields)
+
 	// Credential class: a successful login hands back a bearer token carrying
 	// the full scope set of the user's roles.
 	registerCredential(ActionAuthLogin, map[string]FieldKind{

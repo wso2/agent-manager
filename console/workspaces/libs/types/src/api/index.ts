@@ -44,3 +44,5 @@ export * from './agent-identity';
 export * from './events';
 export * from './monitor-alerts';
 export * from './subscription-plans';
+export * from './identity-providers';
+export * from './settings';

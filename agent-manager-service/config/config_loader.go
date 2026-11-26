@@ -300,6 +300,9 @@ func loadSettings(strict bool) {
 		VaultBindLocalRows: r.readOptionalBool("SECRET_VAULT_BIND_LOCAL_ROWS", false),
 	}
 
+	config.IdentityProviderAllowPrivateEndpoints = r.readOptionalBool("IDENTITY_PROVIDER_ALLOW_PRIVATE_ENDPOINTS", false)
+	config.IdentityProviderAllowHTTPEndpoints = r.readOptionalBool("IDENTITY_PROVIDER_ALLOW_HTTP_ENDPOINTS", false)
+
 	// Thunder admin API configuration for provisioning per-org OAuth apps
 	config.Thunder = ThunderConfig{
 		BaseURL:                  r.readOptionalString("THUNDER_BASE_URL", ""),

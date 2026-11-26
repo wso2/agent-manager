@@ -138,6 +138,37 @@ tables:
     primary_key: [id]
     indexes: [[available_at, id], [secret_id], [provider, external_ref]]
 
+  # --- Identity providers ---------------------------------------------------------------------------
+
+  # OAuth2 authorization servers that issue tokens for an org's applications (the API Portal's key
+  # managers). type is the identity server product (thunderid, wso2is, asgardeo, custom: the driver the
+  # platform registers clients with), or provision, whose clients are created in the identity server
+  # and only recorded here, with no registration endpoint or credential. type is fixed at creation and
+  # checked by the service, so a new driver needs no migration. config holds everything else apart
+  # from the credential: the token, authorization
+  # and registration endpoints, the grants keys may use, and how the platform authenticates to
+  # register clients (method, client id, scopes, resource, username, header name, scheme).
+  # credential_ref is the secrets row holding the credential (the client secret, password or API key).
+  - name: identity_providers
+    columns:
+      - {name: id, type: id}
+      - {name: org_id, type: id}
+      - {name: handle, type: text, size: 255}
+      - {name: display_name, type: text, size: 255}
+      - {name: description, type: text, size: 1024, nullable: true}
+      - {name: type, type: text, size: 40}
+      - {name: config, type: json}
+      - {name: credential_ref, type: id, nullable: true}
+      - {name: created_by, type: text, size: 255, nullable: true}
+      - {name: updated_by, type: text, size: 255, nullable: true}
+      - {name: created_at, type: time}
+      - {name: updated_at, type: time}
+    primary_key: [id]
+    unique: [[org_id, handle], [org_id, id]]
+    foreign_keys:
+      - {columns: [org_id, credential_ref], references: secrets, ref_columns: [org_id, id]}
+    indexes: [[credential_ref]]
+
   # --- Events -------------------------------------------------------------------------------
 
   - name: event_destinations

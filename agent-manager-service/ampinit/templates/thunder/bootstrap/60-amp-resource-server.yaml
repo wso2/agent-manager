@@ -74,6 +74,15 @@ resources:
       - { name: Read, handle: read, description: "View environment details" }
       - { name: Update, handle: update, description: "Update an environment" }
       - { name: Delete, handle: delete, description: "Delete an environment" }
+  - name: Identity provider
+    handle: identity_provider
+    parent: amp
+    description: OAuth2 authorization servers registered for the organization
+    actions:
+      - { name: Create, handle: create, description: "Register an identity provider" }
+      - { name: Read, handle: read, description: "View identity providers" }
+      - { name: Update, handle: update, description: "Update an identity provider" }
+      - { name: Delete, handle: delete, description: "Delete an identity provider" }
   - name: Agent
     handle: agent
     parent: amp

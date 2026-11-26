@@ -72,6 +72,10 @@ func InitializeAppParamsWithEnvThunderEndpoints(cfg *config.Config, db *gorm.DB,
 	prober := thundersvc.NewProber()
 	environmentService := services.NewEnvironmentService(logger, platformRepository, prober)
 	environmentController := controllers.NewEnvironmentController(environmentService)
+	identityProviderRepository := repositories.NewIdentityProviderRepository(db, secretStore)
+	identityProviderService := services.NewIdentityProviderService(identityProviderRepository, configConfig, logger)
+	identityProviderController := controllers.NewIdentityProviderController(identityProviderService)
+	settingsController := controllers.NewSettingsController(identityProviderService)
 	identityController := controllers.NewIdentityController(identityClient)
 	registry := ProvideDestinationDrivers(configConfig)
 	eventDestinationService := services.NewEventDestinationService(eventRepository, registry, logger)
@@ -108,6 +112,8 @@ func InitializeAppParamsWithEnvThunderEndpoints(cfg *config.Config, db *gorm.DB,
 		InfraResourceController:      infraResourceController,
 		AgentTokenController:         agentTokenController,
 		EnvironmentController:        environmentController,
+		IdentityProviderController:   identityProviderController,
+		SettingsController:           settingsController,
 		IdentityController:           identityController,
 		EventsController:             eventsController,
 		AgentThunderReconciler:       agentThunderReconcilerService,
@@ -180,6 +186,10 @@ func InitializeTestAppParamsWithClientMocks(cfg *config.Config, db *gorm.DB, aut
 	prober := thundersvc.NewProber()
 	environmentService := services.NewEnvironmentService(logger, platformRepository, prober)
 	environmentController := controllers.NewEnvironmentController(environmentService)
+	identityProviderRepository := repositories.NewIdentityProviderRepository(db, secretStore)
+	identityProviderService := services.NewIdentityProviderService(identityProviderRepository, configConfig, logger)
+	identityProviderController := controllers.NewIdentityProviderController(identityProviderService)
+	settingsController := controllers.NewSettingsController(identityProviderService)
 	identityController := controllers.NewIdentityController(identityClient)
 	registry := ProvideDestinationDrivers(configConfig)
 	eventDestinationService := services.NewEventDestinationService(eventRepository, registry, logger)
@@ -208,6 +218,8 @@ func InitializeTestAppParamsWithClientMocks(cfg *config.Config, db *gorm.DB, aut
 		InfraResourceController:      infraResourceController,
 		AgentTokenController:         agentTokenController,
 		EnvironmentController:        environmentController,
+		IdentityProviderController:   identityProviderController,
+		SettingsController:           settingsController,
 		IdentityController:           identityController,
 		EventsController:             eventsController,
 		AgentThunderReconciler:       agentThunderReconcilerService,
@@ -252,10 +264,10 @@ var clientProviderSet = wire.NewSet(repositories.NewPlatformRepo, ProvideSecretM
 )
 
 var serviceProviderSet = wire.NewSet(services.NewAgentManagerService, services.NewInfraResourceManager, services.NewAgentTokenManagerService, fileauth.NewService, ProvideThunderConfig, services.NewAgentThunderReconcilerService, services.NewSecretJobWorker, services.NewEnvironmentService, ProvideEventBus,
-	ProvideEventPublisher, repositories.NewEventOutboxRepository, ProvideDestinationDrivers, services.NewEventDestinationService, services.NewEventSubscriptionService, wire.Bind(new(services.EventsCleaner), new(services.EventSubscriptionService)), wire.Bind(new(services.DestinationResolver), new(services.EventDestinationService)), services.NewEventDispatcherService,
+	ProvideEventPublisher, repositories.NewEventOutboxRepository, ProvideDestinationDrivers, services.NewEventDestinationService, services.NewIdentityProviderService, services.NewEventSubscriptionService, wire.Bind(new(services.EventsCleaner), new(services.EventSubscriptionService)), wire.Bind(new(services.DestinationResolver), new(services.EventDestinationService)), services.NewEventDispatcherService,
 )
 
-var controllerProviderSet = wire.NewSet(controllers.NewAgentController, controllers.NewInfraResourceController, controllers.NewAgentTokenController, controllers.NewEnvironmentController, controllers.NewIdentityController, controllers.NewEventsController)
+var controllerProviderSet = wire.NewSet(controllers.NewAgentController, controllers.NewInfraResourceController, controllers.NewAgentTokenController, controllers.NewEnvironmentController, controllers.NewIdentityProviderController, controllers.NewSettingsController, controllers.NewIdentityController, controllers.NewEventsController)
 
 var testClientProviderSet = wire.NewSet(
 	ProvideTestPlatformRepository,
@@ -308,7 +320,7 @@ var loggerProviderSet = wire.NewSet(
 )
 
 var repositoryProviderSet = wire.NewSet(
-	ProvideAgentThunderClientRepository, repositories.NewEventRepository,
+	ProvideAgentThunderClientRepository, repositories.NewEventRepository, repositories.NewIdentityProviderRepository,
 )
 
 // Test client providers

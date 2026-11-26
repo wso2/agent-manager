@@ -121,6 +121,27 @@ CREATE INDEX idx_secret_jobs_available_at_id ON secret_jobs (available_at, id);
 CREATE INDEX idx_secret_jobs_secret_id ON secret_jobs (secret_id);
 CREATE INDEX idx_secret_jobs_provider_external_ref ON secret_jobs (provider, external_ref);
 
+CREATE TABLE identity_providers (
+    id TEXT NOT NULL,
+    org_id TEXT NOT NULL,
+    handle TEXT NOT NULL,
+    display_name TEXT NOT NULL,
+    description TEXT,
+    type TEXT NOT NULL,
+    config TEXT NOT NULL,
+    credential_ref TEXT,
+    created_by TEXT,
+    updated_by TEXT,
+    created_at TIMESTAMP NOT NULL,
+    updated_at TIMESTAMP NOT NULL,
+    CONSTRAINT pk_identity_providers PRIMARY KEY (id),
+    CONSTRAINT uq_identity_providers_org_id_handle UNIQUE (org_id, handle),
+    CONSTRAINT uq_identity_providers_org_id_id UNIQUE (org_id, id),
+    CONSTRAINT fk_identity_providers_org_id_credential_ref FOREIGN KEY (org_id, credential_ref) REFERENCES secrets (org_id, id),
+    CONSTRAINT ck_identity_providers_1 CHECK (json_valid(config))
+);
+CREATE INDEX idx_identity_providers_credential_ref ON identity_providers (credential_ref);
+
 CREATE TABLE event_destinations (
     id TEXT NOT NULL,
     org_id TEXT NOT NULL,

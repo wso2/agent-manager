@@ -48,6 +48,13 @@ var (
 	ErrGatewayUnreachable   = errors.New("gateway unreachable")
 	ErrInvalidGatewayConfig = errors.New("invalid gateway configuration")
 
+	// Identity provider errors
+	ErrIdentityProviderNotFound    = errors.New("identity provider not found")                                            // 404
+	ErrIdentityProviderHandleTaken = errors.New("an identity provider with that name already exists in the organization") // 409
+	// ErrIdentityProviderImmutable classifies a change to something fixed when the identity provider was created
+	// (its type or provider). Maps to 409.
+	ErrIdentityProviderImmutable = errors.New("identity provider property is fixed at creation")
+
 	// ErrEnvironmentHasNoGateway is returned when an API agent would be created, built, deployed or
 	// promoted into an environment with no ingress gateway. Maps to 409.
 	ErrEnvironmentHasNoGateway = errors.New("environment has no ingress gateway")

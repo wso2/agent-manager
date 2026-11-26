@@ -36,9 +36,6 @@ const (
 	maxDocumentBytes = 1 << 20
 	// maxAgentListLimit is the largest page an agent list returns; high enough to list a whole org at once.
 	maxAgentListLimit = 500
-	// documentGroupVersion is the apiVersion of every document kind.
-	documentGroupVersion = "ai-control-plane.choreolabs.com/v1"
-	kindAgent            = "Agent"
 )
 
 var (
@@ -70,8 +67,8 @@ func writeDocumentError(w http.ResponseWriter, err error) {
 // agentDocument renders a stored agent as a document.
 func agentDocument(a *models.AgentResponse) spec.AgentDocument {
 	doc := spec.AgentDocument{
-		ApiVersion: documentGroupVersion,
-		Kind:       kindAgent,
+		ApiVersion: utils.DocumentGroupVersion,
+		Kind:       utils.KindAgent,
 		Metadata: spec.DocumentMetadata{
 			Name:        a.Name,
 			Annotations: modkit.ProjectAnnotations(a.ProjectName),
@@ -132,21 +129,11 @@ func agentList(agents []*models.AgentResponse, limit, offset, total int32) spec.
 // decodeAgentDocument decodes a posted Agent document and checks its envelope; it also returns the raw spec.
 func decodeAgentDocument(body []byte) (spec.AgentDocument, map[string]json.RawMessage, error) {
 	var doc spec.AgentDocument
-	if err := json.Unmarshal(body, &doc); err != nil {
-		var syntax *json.SyntaxError
-		if errors.As(err, &syntax) || !json.Valid(body) {
-			return doc, nil, fmt.Errorf("%w: %w", errMalformedBody, err)
-		}
-		return doc, nil, fmt.Errorf("%w: %w", errDocument, err)
+	if err := unmarshalDocument(body, &doc); err != nil {
+		return doc, nil, err
 	}
-	if doc.ApiVersion != documentGroupVersion {
-		return doc, nil, fmt.Errorf("%w: apiVersion must be %q, got %q", errDocument, documentGroupVersion, doc.ApiVersion)
-	}
-	if doc.Kind != kindAgent {
-		return doc, nil, fmt.Errorf("%w: kind must be %q on this route, got %q", errDocument, kindAgent, doc.Kind)
-	}
-	if strings.TrimSpace(doc.Metadata.Name) == "" {
-		return doc, nil, fmt.Errorf("%w: metadata.name is required - it is the agent's handle", errDocument)
+	if err := checkDocumentEnvelope(doc.ApiVersion, doc.Kind, doc.Metadata.Name, utils.KindAgent, "agent"); err != nil {
+		return doc, nil, err
 	}
 	if modkit.ProjectOf(doc.Metadata.Annotations) == "" {
 		return doc, nil, fmt.Errorf("%w: metadata.annotations[%q] is required - it names the agent's project",

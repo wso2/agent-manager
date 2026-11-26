@@ -191,7 +191,7 @@ One row per agent per environment, in the `ai-gateway` module (`mod_ai_gateway_a
 | version | whole number | no | |
 | created_at, updated_at | time | no | |
 
-Index (org_id, owner_kind, owner_id). Core tables reference a secret by `secret_id` (FK, no action) and the service deletes it after the owner (event destination secrets). Modules reach theirs only through `rt.Secrets()` by path: the AI Gateway keeps its LLM provider and LLM proxy upstream auth, MCP endpoint upstream auth and A2A upstream auth there, each written and deleted in its row's transaction, and the row's configuration carries the path as its `secretRef`; its rows hold no secret columns. `amp module uninstall --purge` deletes a module's secrets. Module secrets go through the same vault and jobs as core ones.
+Index (org_id, owner_kind, owner_id). Core tables reference a secret by its id (FK, no action) and the service deletes it after the owner: event destinations by `secret_id` and identity providers by `credential_ref`. Modules reach theirs only through `rt.Secrets()` by path: the AI Gateway keeps its LLM provider and LLM proxy upstream auth, MCP endpoint upstream auth and A2A upstream auth there, each written and deleted in its row's transaction, and the row's configuration carries the path as its `secretRef`; its rows hold no secret columns. `amp module uninstall --purge` deletes a module's secrets. Module secrets go through the same vault and jobs as core ones.
 
 Values go through a vault (`agent-manager-service/vault`), selected by `SECRET_VAULT_PROVIDER`. The built-in `local` vault encrypts into the row. An external vault is a Go package that implements `vault.ExternalVault` and registers itself with `vault.Register`. It reserves a version-specific reference from the promotion job ID before writing. Retrying the job writes the same value under the same reference. Destroying the reference prevents an interrupted attempt from recreating it. Rows are opened by the vault named in `provider`. The local vault stays loaded, and `SECRET_VAULT_READERS` lists previous external providers still needed for reads and cleanup. `ENCRYPTION_KEY_PREVIOUS` keeps values sealed before a key rotation readable. The standalone Compose file sets it from `AMP_ENCRYPTION_KEY_PREVIOUS`.
 
@@ -232,6 +232,13 @@ Common changes to every existing table here: `ou_id` becomes `org_id`, the organ
 - `gateway_identity_providers`: + org_id. Unique (gateway_id, name).
 - `gateway_event_states`, `gateway_events` (were `eventhub_*`): gateway_id becomes a real FK, cascade. event_data is JSON. Index (gateway_id, seq).
 - Gateway deployments don't need an environment column: the gateway sets it.
+
+### Identity providers
+
+OAuth2 authorization servers that issue tokens for an org's applications (the API Portal's key managers). An org has any number; Infrastructure > Identity Providers in the console.
+
+- `identity_providers`: org_id, handle (unique per org; the document's metadata.name), display_name, description, type (the identity server product, the API Portal's key manager type: thunderid, wso2is, asgardeo or custom, whose driver the platform registers clients with, or provision when clients are created in the identity server and only recorded; fixed at creation; checked by the service, not the database, so a new driver needs no migration), config (JSON).
+- config holds everything apart from the secret: the token and authorization endpoints and, unless provision, the registration endpoint, the grants keys may use (supportedGrantTypes, empty for all), and how the platform authenticates to register clients (auth method client_credentials | basic | api_key, client id, scopes, resource, username, header name, scheme). The client secret, password or API key is in `secrets` via credential_ref (FK, no action), deleted by the service after the row. A client's own grants, callback URLs and other properties live at the identity provider, not here.
 
 ### Artifacts and gateway deployments
 
