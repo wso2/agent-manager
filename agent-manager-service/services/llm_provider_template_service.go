@@ -172,6 +172,34 @@ func (s *LLMProviderTemplateService) Get(ouID, templateID string) (*models.LLMPr
 	return template, nil
 }
 
+// GetCustomTemplateManifest renders an organization's custom template as the gateway's LlmProviderTemplate
+// manifest. 
+func (s *LLMProviderTemplateService) GetCustomTemplateManifest(ouID, templateID string) (string, error) {
+	if templateID == "" {
+		return "", utils.ErrInvalidInput
+	}
+	if err := utils.ValidateTemplateHandle(templateID); err != nil {
+		return "", errors.Join(utils.ErrInvalidInput, err)
+	}
+
+	template, err := s.templateRepo.GetByHandle(templateID, ouID)
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return "", utils.ErrLLMProviderTemplateNotFound
+		}
+		return "", fmt.Errorf("failed to get template: %w", err)
+	}
+	if err := s.deserializeConfiguration(template); err != nil {
+		return "", fmt.Errorf("failed to deserialize configuration: %w", err)
+	}
+
+	manifest, err := RenderLLMProviderTemplate(template)
+	if err != nil {
+		return "", fmt.Errorf("failed to render template manifest: %w", err)
+	}
+	return manifest, nil
+}
+
 // Update updates an existing LLM provider template
 func (s *LLMProviderTemplateService) Update(ouID, templateID string, updates *models.LLMProviderTemplate) (*models.LLMProviderTemplate, error) {
 	if templateID == "" || updates == nil {

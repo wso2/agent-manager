@@ -56,6 +56,9 @@ func RegisterGatewayInternalRoutes(rr *middleware.RouteRegistrar, ctrl controlle
 	// LLM Provider endpoints
 	rr.HandleFuncWithValidation("GET /llm-providers/{providerId}", ctrl.GetLLMProvider)
 
+
+	rr.HandleFuncWithValidation("GET /llm-provider-templates/{templateHandle}", ctrl.GetLLMProviderTemplate)
+
 	// LLM Proxy endpoints
 	rr.HandleFuncWithValidation("GET /llm-proxies/{proxyId}", ctrl.GetLLMProxy)
 
