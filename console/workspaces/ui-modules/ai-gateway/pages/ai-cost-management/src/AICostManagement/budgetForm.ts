@@ -41,6 +41,17 @@ export type ScopeKind =
   | "user"
   | "attribute";
 
+/** What each kind is called on the page. */
+export const KIND_LABEL: Record<ScopeKind, string> = {
+  llmProvider: "LLM provider",
+  project: "Project",
+  agent: "Agent",
+  apiKey: "API key",
+  team: "Team",
+  user: "User",
+  attribute: "Custom attribute",
+};
+
 /** The longest CEL expression the API takes: gateways run it on every request. */
 export const MAX_EXPRESSION_LENGTH = 1024;
 
@@ -162,7 +173,7 @@ export function addExpressions(
 }
 
 /** The most filter entries a budget may have in total (every value of a row counts). */
-export const MAX_FILTER_ENTRIES = 20;
+const MAX_FILTER_ENTRIES = 20;
 
 /**
  * An exemption as the form edits it: traffic the budget skips. One row per type, holding
@@ -175,7 +186,7 @@ export interface ExemptionRow {
 }
 
 /** The most exemption entries a budget may have in total (every value of a row counts). */
-export const MAX_EXEMPTION_ENTRIES = 100;
+const MAX_EXEMPTION_ENTRIES = 100;
 
 export interface BudgetFormState {
   displayName: string;
@@ -344,7 +355,7 @@ function entriesOf(r: FilterRow): BudgetFilter[] {
 
 /** A filter as the Budget kind stores it. */
 export type FilterEntry = {
-  type: string;
+  type: BudgetFilter["type"];
   id?: string;
   project?: string;
   expression?: string;

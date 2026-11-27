@@ -195,7 +195,6 @@ function CostManagementPage({ view }: { view: View }) {
       )}
       {quickOpen && start && orgId && (
         <QuickBudgetDialog
-          open
           onClose={() => setQuickOpen(false)}
           orgName={orgId}
           start={start}

@@ -21,6 +21,7 @@ import type {
   CostGroupBy,
   UnpricedRequests,
 } from "@agent-management-platform/types";
+import type { CostChartRow, CostSeries } from "./subComponents/CostChart";
 
 export interface CostDimension {
   key: CostGroupBy;
@@ -28,7 +29,7 @@ export interface CostDimension {
   plural: string;
 }
 
-export const COST_DIMENSIONS: CostDimension[] = [
+const COST_DIMENSIONS: CostDimension[] = [
   { key: "organization", label: "Organization", plural: "Organization" },
   { key: "project", label: "Project", plural: "Projects" },
   { key: "agent", label: "Agent", plural: "Agents" },
@@ -101,7 +102,7 @@ export function monthLabel(month: string, withYear = false): string {
 }
 
 /** Shown for an entry whose requests carried no value (no user, API key or agent). */
-export const UNATTRIBUTED = "Unattributed";
+const UNATTRIBUTED = "Unattributed";
 
 /** An entry's value for the picker; an agent is project/agent, as names are unique per project. */
 export function groupKey(entry: CostByGroup, groupBy: CostGroupBy): string {
@@ -201,4 +202,53 @@ export function zeroCostNote(labels: string[]): string {
       ? `${labels.slice(0, 3).join(", ")} and ${labels.length - 3} more`
       : labels.join(", ");
   return `Not shown (charged $0): ${shown}.`;
+}
+
+/**
+ * The chart's series and rows: the top groups by total, the rest as one "Other" series.
+ * Groups that cost nothing (no price, no usage) have no bar; their names are returned.
+ */
+export function buildCostChart(
+  groups: CostByGroup[],
+  months: string[],
+  groupBy: CostGroupBy,
+  projectScoped: boolean,
+  names: CostNames | undefined,
+  topGroups: number,
+) {
+  const ranked = groups
+    .filter((g) => amount(g.cost) > 0)
+    .sort((a, b) => amount(b.cost) - amount(a.cost));
+  const zeroCost = groups
+    .filter((g) => amount(g.cost) <= 0)
+    .map((g) =>
+      groupLabel(groupKey(g, groupBy), groupBy, projectScoped, names),
+    );
+  const top = ranked.slice(0, topGroups);
+  const rest = ranked.slice(topGroups);
+  const series: (CostSeries & { costs: number[] })[] = top.map((g, i) => ({
+    key: `s${i}`,
+    name: groupLabel(groupKey(g, groupBy), groupBy, projectScoped, names),
+    costs: entryMonthly(g, months),
+  }));
+  if (rest.length) {
+    series.push({
+      key: "other",
+      name: `Other (${rest.length})`,
+      other: true,
+      costs: monthlyTotals(rest, months),
+    });
+  }
+  const rows: CostChartRow[] = months.map((m, i) => {
+    const row: CostChartRow = {
+      month:
+        i === months.length - 1 ? `${monthLabel(m)} (so far)` : monthLabel(m),
+    };
+    series.forEach((s) => {
+      // Exact amounts: the tooltip adds them, and rounds only what it shows.
+      row[s.key] = s.costs[i];
+    });
+    return row;
+  });
+  return { series, rows, zeroCost };
 }

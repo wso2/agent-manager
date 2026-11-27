@@ -70,7 +70,6 @@ import {
 } from "@agent-management-platform/views";
 import {
   type Budget,
-  type BudgetFilterType,
   type BudgetPeriod,
 } from "@agent-management-platform/types";
 import { amount, formatUsdCents, type CostNames } from "../costFormat";
@@ -79,6 +78,7 @@ import {
   splitExpressions,
   isBudgetNotFound,
   wordLabels,
+  KIND_LABEL,
   type FilterEntry,
 } from "../budgetForm";
 import { useConfirmDeleteBudget } from "./useConfirmDeleteBudget";
@@ -129,14 +129,6 @@ function unpricedLink(
   if (!groupBy || !pick) return href;
   return `${href}?${new URLSearchParams({ groupBy, pick }).toString()}`;
 }
-
-const KIND_LABEL: Record<BudgetFilterType, string> = {
-  llmProvider: "LLM provider",
-  project: "Project",
-  agent: "Agent",
-  apiKey: "API key",
-  attribute: "Custom attribute",
-};
 
 /** USD with cents, for limits and spend on this page; under a cent reads "<$0.01". */
 function usd(value: number): string {
@@ -245,6 +237,40 @@ function Figure({
   );
 }
 
+/** The "This period" title with the period and its dates. */
+function PeriodHeader({
+  period,
+  span,
+}: {
+  period: BudgetPeriod;
+  span: ReturnType<typeof periodSpan> | null;
+}) {
+  return (
+    <Stack
+      direction="row"
+      justifyContent="space-between"
+      alignItems="center"
+    >
+      <Typography variant="subtitle1" fontWeight={600}>
+        This period
+      </Typography>
+      {span && (
+        <Stack
+          direction="row"
+          spacing={1}
+          alignItems="center"
+          color="text.secondary"
+        >
+          <CalendarDays size={16} />
+          <Typography variant="body2">
+            {PERIOD_LABELS[period]} · {span.from} – {span.resets} (UTC)
+          </Typography>
+        </Stack>
+      )}
+    </Stack>
+  );
+}
+
 /** This period's spend against the limit. */
 function ThisPeriod({ budget }: { budget: Budget }) {
   if (separateKind(budget)) return <ThisPeriodEach budget={budget} />;
@@ -276,28 +302,7 @@ function ThisPeriod({ budget }: { budget: Budget }) {
   return (
     <Card variant="outlined" sx={{ height: "100%" }}>
       <CardContent sx={{ p: 3 }}>
-        <Stack
-          direction="row"
-          justifyContent="space-between"
-          alignItems="center"
-        >
-          <Typography variant="subtitle1" fontWeight={600}>
-            This period
-          </Typography>
-          {span && (
-            <Stack
-              direction="row"
-              spacing={1}
-              alignItems="center"
-              color="text.secondary"
-            >
-              <CalendarDays size={16} />
-              <Typography variant="body2">
-                {PERIOD_LABELS[lim.period]} · {span.from} – {span.resets} (UTC)
-              </Typography>
-            </Stack>
-          )}
-        </Stack>
+        <PeriodHeader period={lim.period} span={span} />
         <Stack
           direction="row"
           justifyContent="space-between"
@@ -435,28 +440,7 @@ function ThisPeriodEach({ budget }: { budget: Budget }) {
   return (
     <Card variant="outlined" sx={{ height: "100%" }}>
       <CardContent sx={{ p: 3 }}>
-        <Stack
-          direction="row"
-          justifyContent="space-between"
-          alignItems="center"
-        >
-          <Typography variant="subtitle1" fontWeight={600}>
-            This period
-          </Typography>
-          {span && (
-            <Stack
-              direction="row"
-              spacing={1}
-              alignItems="center"
-              color="text.secondary"
-            >
-              <CalendarDays size={16} />
-              <Typography variant="body2">
-                {PERIOD_LABELS[lim.period]} · {span.from} – {span.resets} (UTC)
-              </Typography>
-            </Stack>
-          )}
-        </Stack>
+        <PeriodHeader period={lim.period} span={span} />
         <Divider sx={{ my: 2.5 }} />
         <Stack
           direction={{ xs: "column", sm: "row" }}
@@ -600,13 +584,13 @@ function ScopeRow({
 
 /** A filter or exemption as the page names it: display names where known. */
 function entityText(
-  e: { type: string; id?: string; project?: string; expression?: string },
+  e: FilterEntry,
   names: CostNames,
 ): string {
   if (e.type === "attribute") return e.expression ?? "";
   // A type with no value: "All projects", "All LLM providers", ...
   if ((e.type === "llmProvider" || e.type === "project") && !e.id)
-    return allOfKind(KIND_LABEL[e.type as keyof typeof KIND_LABEL]);
+    return allOfKind(KIND_LABEL[e.type]);
   if (e.type === "llmProvider")
     return names.llmProvider?.[e.id ?? ""] ?? e.id ?? "";
   if (e.type === "project") return names.project?.[e.id ?? ""] ?? e.id ?? "";
@@ -618,8 +602,7 @@ function entityText(
       ? `${names.project?.[e.project] ?? e.project} / ${agent}`
       : agent;
   }
-  if (!e.id)
-    return allOfKind(KIND_LABEL[e.type as keyof typeof KIND_LABEL] ?? e.type);
+  if (!e.id) return allOfKind(KIND_LABEL[e.type]);
   return e.id;
 }
 
@@ -673,8 +656,7 @@ function FilterList({
                   sx={{ display: "inline-flex", flexWrap: "wrap", gap: 0.75 }}
                 >
                   <Box component="span" {...unit}>
-                    {KIND_LABEL[first.type as keyof typeof KIND_LABEL] ??
-                      first.type}
+                    {KIND_LABEL[first.type]}
                   </Box>
                   {items.map((f, k) => (
                     <Box
@@ -817,7 +799,7 @@ function Alerts({ budget, orgName }: { budget: Budget; orgName: string }) {
                     key={i}
                     size="small"
                     variant="outlined"
-                    label={`${KIND_LABEL[e.type as keyof typeof KIND_LABEL] ?? e.type}: ${entityText(e, names)}`}
+                    label={`${KIND_LABEL[e.type]}: ${entityText(e, names)}`}
                   />
                 ))}
               </Stack>

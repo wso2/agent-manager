@@ -28,22 +28,15 @@ import {
 import { useCosts } from "@agent-management-platform/api-client";
 import { NESTED_CARD_SX } from "@agent-management-platform/shared-component";
 import {
-  amount,
+  buildCostChart,
   type CostNames,
   zeroCostNote,
-  entryMonthly,
   formatUsdCents,
-  groupKey,
-  groupLabel,
   keptMonths,
   monthLabel,
   monthlyTotals,
 } from "../AICostManagement/costFormat";
-import {
-  CostChart,
-  type CostChartRow,
-  type CostSeries,
-} from "../AICostManagement/subComponents/CostChart";
+import { CostChart } from "../AICostManagement/subComponents/CostChart";
 import type { CostGroupBy } from "@agent-management-platform/types";
 
 export interface EntityCostPanelProps {
@@ -240,39 +233,14 @@ export function EntityCostChart({
   if (isLoading) return <Skeleton variant="rounded" height={height} />;
   const entries = data?.costByGroup ?? [];
   const months = keptMonths(entries);
-  // Groups that cost nothing (no price, no usage) would only crowd the legend.
-  const ranked = entries
-    .filter((g) => amount(g.cost) > 0)
-    .sort((a, b) => amount(b.cost) - amount(a.cost));
-  const zeroCost = entries
-    .filter((g) => amount(g.cost) <= 0)
-    .map((g) => groupLabel(groupKey(g, groupBy), groupBy, true, names));
-  const top = ranked.slice(0, CHART_GROUPS);
-  const rest = ranked.slice(CHART_GROUPS);
-  const series: (CostSeries & { costs: number[] })[] = top.map((g, i) => ({
-    key: `s${i}`,
-    name: groupLabel(groupKey(g, groupBy), groupBy, true, names),
-    costs: entryMonthly(g, months),
-  }));
-  if (rest.length) {
-    series.push({
-      key: "other",
-      name: `Other (${rest.length})`,
-      other: true,
-      costs: monthlyTotals(rest, months),
-    });
-  }
-  const rows: CostChartRow[] = months.map((m, i) => {
-    const row: CostChartRow = {
-      month:
-        i === months.length - 1 ? `${monthLabel(m)} (so far)` : monthLabel(m),
-    };
-    // Exact amounts: the tooltip adds them, and rounds only what it shows.
-    series.forEach((s) => {
-      row[s.key] = s.costs[i];
-    });
-    return row;
-  });
+  const { series, rows, zeroCost } = buildCostChart(
+    entries,
+    months,
+    groupBy,
+    true,
+    names,
+    CHART_GROUPS,
+  );
   const title = (
     <Typography variant="subtitle2" sx={{ fontWeight: 600, mb: 1 }}>
       Monthly cost by {groupBy === "llmProvider" ? "LLM provider" : groupBy}{" "}

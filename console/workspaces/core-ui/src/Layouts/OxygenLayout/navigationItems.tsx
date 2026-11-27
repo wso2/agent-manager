@@ -20,12 +20,12 @@ import type { ReactNode } from "react";
 import {
   Activity,
   Boxes,
-  Wallet,
   ClipboardCheck as EvaluationOutline,
   GitBranch,
   IdCard,
   Lock,
   Server,
+  Wallet,
 } from "@wso2/oxygen-ui-icons-react";
 import { generatePath, matchPath, useLocation, useParams } from "react-router-dom";
 import { useRouteAgent } from "@agent-management-platform/api-client";

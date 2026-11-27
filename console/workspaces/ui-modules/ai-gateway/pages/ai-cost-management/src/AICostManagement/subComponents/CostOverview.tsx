@@ -26,20 +26,15 @@ import {
   Stack,
   Typography,
 } from "@wso2/oxygen-ui";
-import {
-  ChartColumnStacked,
-  ServerCrash,
-} from "@wso2/oxygen-ui-icons-react";
+import { ChartColumnStacked, ServerCrash } from "@wso2/oxygen-ui-icons-react";
 import { Link as RouterLink } from "react-router-dom";
 import { StateNotice } from "@agent-management-platform/views";
 import {
-  amount,
+  buildCostChart,
   changePercent,
   formatChange,
-  entryMonthly,
   formatUsdCents,
   groupKey,
-  groupLabel,
   keptMonths,
   monthLabel,
   monthlyTotals,
@@ -47,7 +42,7 @@ import {
   zeroCostNote,
 } from "../costFormat";
 import { CostFilterBar, useCostSelection } from "./CostFilters";
-import { CostChart, type CostChartRow, type CostSeries } from "./CostChart";
+import { CostChart } from "./CostChart";
 
 /** Groups shown on their own in the chart; the rest are summed as "Other". */
 const TOP_GROUPS = 5;
@@ -143,43 +138,11 @@ export function CostOverview({
   const { missingPrice: missing, usageUnavailable: unavailable } =
     unpricedTotals(groups);
 
-  // The top groups by total, then everything else as one "Other" series.
-  // Groups that cost nothing (no price, no usage) have no bar; they are named under
-  // the chart instead of crowding the legend.
-  const ranked = groups
-    .filter((g) => amount(g.cost) > 0)
-    .sort((a, b) => amount(b.cost) - amount(a.cost));
-  const zeroCost = groups
-    .filter((g) => amount(g.cost) <= 0)
-    .map((g) =>
-      groupLabel(groupKey(g, groupBy), groupBy, projectScoped, names),
-    );
-  const top = ranked.slice(0, TOP_GROUPS);
-  const rest = ranked.slice(TOP_GROUPS);
-  const series: (CostSeries & { costs: number[] })[] = top.map((g, i) => ({
-    key: `s${i}`,
-    name: groupLabel(groupKey(g, groupBy), groupBy, projectScoped, names),
-    costs: entryMonthly(g, months),
-  }));
-  if (rest.length) {
-    series.push({
-      key: "other",
-      name: `Other (${rest.length})`,
-      other: true,
-      costs: monthlyTotals(rest, months),
-    });
-  }
-  const chartRows: CostChartRow[] = months.map((m, i) => {
-    const row: CostChartRow = {
-      month:
-        i === months.length - 1 ? `${monthLabel(m)} (so far)` : monthLabel(m),
-    };
-    series.forEach((s) => {
-      // Exact amounts: the tooltip adds them, and rounds only what it shows.
-      row[s.key] = s.costs[i];
-    });
-    return row;
-  });
+  const {
+    series,
+    rows: chartRows,
+    zeroCost,
+  } = buildCostChart(groups, months, groupBy, projectScoped, names, TOP_GROUPS);
 
   const thisMonth = months.length ? monthLabel(months[months.length - 1]) : "";
   const lastMonth =

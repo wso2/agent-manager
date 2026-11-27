@@ -109,6 +109,7 @@ import {
   type BudgetFormState,
   type FilterRow,
   type ExemptionRow,
+  KIND_LABEL,
   type ScopeKind,
 } from "../budgetForm";
 import { PERIOD_LABELS, allOfKind, inSentence } from "./budgetLabels";
@@ -158,15 +159,6 @@ function stepOfField(field: string): number {
   return 1;
 }
 
-const KIND_LABEL: Record<ScopeKind, string> = {
-  llmProvider: "LLM provider",
-  project: "Project",
-  agent: "Agent",
-  apiKey: "API key",
-  team: "Team",
-  user: "User",
-  attribute: "Custom attribute",
-};
 /** What a filter or a split can be, in menu order. */
 const FILTER_KINDS: ScopeKind[] = [
   "llmProvider",
@@ -676,7 +668,7 @@ export function ExpressionChips({
 }
 
 /** A rounded "+ Kind" button that adds a condition, a warning or a channel. */
-export function AddChip({
+function AddChip({
   label,
   onClick,
   disabled,

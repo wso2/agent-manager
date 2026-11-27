@@ -32,7 +32,7 @@ import {
 
 const orgNav = absoluteRouteMap.children.org.children;
 
-type AddBudgetProps = Omit<QuickBudgetDialogProps, "open" | "onClose">;
+type AddBudgetProps = Omit<QuickBudgetDialogProps, "onClose">;
 
 /** "Add budget" and its quick form, for users who may create budgets. */
 function AddBudget(props: AddBudgetProps): ReactNode {
@@ -51,7 +51,7 @@ function AddBudget(props: AddBudgetProps): ReactNode {
         Add budget
       </Button>
       {open && (
-        <QuickBudgetDialog {...props} open onClose={() => setOpen(false)} />
+        <QuickBudgetDialog {...props} onClose={() => setOpen(false)} />
       )}
     </>
   );

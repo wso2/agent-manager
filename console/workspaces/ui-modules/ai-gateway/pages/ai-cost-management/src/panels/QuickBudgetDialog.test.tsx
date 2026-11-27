@@ -68,7 +68,6 @@ const renderDialog = (
     <ThemeProvider theme={createTheme()}>
       <MemoryRouter initialEntries={["/org/acme/providers/azure-openai"]}>
         <QuickBudgetDialog
-          open
           onClose={onClose}
           orgName="acme"
           start={{ provider: "azure-openai-eu" }}

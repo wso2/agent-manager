@@ -63,7 +63,6 @@ import { PERIOD_LABELS } from "../AICostManagement/subComponents/budgetLabels";
 import { FORM_SELECT_SX } from "../AICostManagement/controlSizes";
 
 export interface QuickBudgetDialogProps {
-  open: boolean;
   onClose: () => void;
   orgName: string;
   /** What the budget is for, filled in and fixed. */
@@ -83,7 +82,6 @@ export interface QuickBudgetDialogProps {
  * opens the full form with the same entity.
  */
 export function QuickBudgetDialog({
-  open,
   onClose,
   orgName,
   start,
@@ -95,7 +93,7 @@ export function QuickBudgetDialog({
   const navigate = useNavigate();
   const location = useLocation();
   const budgets = useListAllBudgets({ orgName });
-  const destinations = useListEventDestinations(orgName, open);
+  const destinations = useListEventDestinations(orgName, true);
   const create = useCreateBudget();
   const [initialForm] = useState<BudgetFormState>(() => formFor(start));
   const [form, setForm] = useState<BudgetFormState>(initialForm);
@@ -162,7 +160,7 @@ export function QuickBudgetDialog({
   };
 
   return (
-    <Dialog open={open} onClose={closeUnlessDirty} fullWidth maxWidth="sm">
+    <Dialog open onClose={closeUnlessDirty} fullWidth maxWidth="sm">
       <DialogTitle sx={{ pr: 6 }}>
         Add budget for {label}
         <IconButton
