@@ -18,7 +18,6 @@
 
 import { useMemo } from "react";
 import {
-  Button,
   Card,
   CardContent,
   Grid,
@@ -29,12 +28,10 @@ import {
 } from "@wso2/oxygen-ui";
 import {
   ChartColumnStacked,
-  ExternalLink,
   ServerCrash,
 } from "@wso2/oxygen-ui-icons-react";
 import { Link as RouterLink } from "react-router-dom";
 import { StateNotice } from "@agent-management-platform/views";
-import { globalConfig } from "@agent-management-platform/types";
 import {
   amount,
   changePercent,
@@ -105,31 +102,6 @@ function Tile({
         )}
       </CardContent>
     </Card>
-  );
-}
-
-/**
- * "Advanced analytics", opening the deployment's analytics dashboard (Moesif or any
- * other tool) in a new tab; hidden when the deployment names none.
- */
-function AnalyticsLink() {
-  const url = globalConfig?.analyticsDashboardUrl?.trim();
-  if (!url) {
-    return null;
-  }
-  // Leaves the AI Control Plane, as the console's other external links do.
-  return (
-    <Button
-      variant="outlined"
-      size="small"
-      component="a"
-      href={url}
-      target="_blank"
-      rel="noopener noreferrer"
-      endIcon={<ExternalLink size={14} />}
-    >
-      Advanced analytics
-    </Button>
   );
 }
 
@@ -296,15 +268,9 @@ export function CostOverview({
 
       <Card variant="outlined">
         <CardContent>
-          <Stack
-            direction="row"
-            justifyContent="space-between"
-            alignItems="center"
-            sx={{ mb: 1 }}
-          >
-            <Typography variant="subtitle1">Monthly cost (USD)</Typography>
-            <AnalyticsLink />
-          </Stack>
+          <Typography variant="subtitle1" sx={{ mb: 1 }}>
+            Monthly cost (USD)
+          </Typography>
           {isLoading ? (
             <Skeleton variant="rounded" height={396} />
           ) : groups.length === 0 ? (

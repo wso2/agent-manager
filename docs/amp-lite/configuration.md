@@ -160,7 +160,6 @@ A value in `amp.yaml` can be a reference: `${env:NAME}` or `${file:/path}`, opti
 | `CONSOLE_SIGN_OUT_REDIRECT_URL` | `console.sign_out_redirect_url` | `SERVER_PUBLIC_URL/login` | Where sign-out returns. |
 | `CONSOLE_BASE_PATH` | `console.base_path` | `/` | Path the console is served under. |
 | `CONSOLE_DOCS_URL` | `console.docs_url` | `https://wso2.com/agent-platform/docs/next` | Documentation the console links to. |
-| `CONSOLE_ANALYTICS_DASHBOARD_URL` | `console.analytics_dashboard_url` |  | Analytics dashboard the Cost Management "Advanced analytics" link opens; unset hides the link. |
 | `CONSOLE_UI_MODULES_ENABLE` | `console.ui_modules_enable` |  | Console UI modules to turn on besides those the API's modules offer, space-separated. |
 | `CONSOLE_GATEWAY_CONTROL_PLANE_URL` | `console.gateway_control_plane_url` |  | The internal server URL a gateway is told to connect to. |
 | `CONSOLE_GATEWAY_VERSION` | `console.gateway_version` |  | Gateway version shown in setup instructions. |

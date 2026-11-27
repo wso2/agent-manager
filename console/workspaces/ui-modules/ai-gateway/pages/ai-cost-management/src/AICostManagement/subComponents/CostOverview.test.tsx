@@ -30,19 +30,12 @@ const hoisted = vi.hoisted(() => ({
     error: undefined as unknown,
   },
   useCosts: vi.fn(),
-  config: { analyticsDashboardUrl: undefined as string | undefined },
 }));
 
 vi.mock("@agent-management-platform/api-client", () => ({
   useCosts: (...args: unknown[]) => {
     hoisted.useCosts(...args);
     return hoisted.state;
-  },
-}));
-vi.mock("@agent-management-platform/types", async (importOriginal) => ({
-  ...(await importOriginal<object>()),
-  get globalConfig() {
-    return hoisted.config;
   },
 }));
 vi.mock("../useEntityNames", () => ({
@@ -102,7 +95,6 @@ const renderOverview = (
 
 beforeEach(() => {
   hoisted.useCosts.mockClear();
-  hoisted.config = { analyticsDashboardUrl: undefined };
   hoisted.state = {
     data: {
       costByGroup: [
@@ -261,18 +253,5 @@ describe("CostOverview", () => {
       { orgName: "acme" },
       { groupBy: "llmProvider", filter: undefined },
     );
-  });
-
-  it("shows Advanced analytics only when the deployment names a dashboard", () => {
-    const { unmount } = renderOverview();
-    expect(screen.queryByText("Advanced analytics")).toBeNull();
-    unmount();
-    hoisted.config = {
-      analyticsDashboardUrl: " https://app.moesif.com/wso2 ",
-    };
-    renderOverview();
-    expect(
-      screen.getByRole("link", { name: /Advanced analytics/ }),
-    ).toHaveAttribute("href", "https://app.moesif.com/wso2");
   });
 });
