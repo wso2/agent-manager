@@ -392,7 +392,9 @@ func (s *eventDestinationService) Delete(ctx context.Context, ouID string, id uu
 
 // destinationHooks asks the active modules whether a destination may be renamed (to
 // newName) or deleted: a module that names channels refuses while it uses the one asked
-// about. With no module hooked it allows everything.
+// about. With no module hooked it allows everything. This is a best-effort check: it
+// runs before, and outside, the transaction that renames or deletes, so a module can
+// start using the channel in between.
 func destinationHooks(ctx context.Context, action, ouID string, d *models.EventDestination, newName string) error {
 	object := map[string]any{"id": d.ID.String(), "name": d.Name}
 	if newName != "" {

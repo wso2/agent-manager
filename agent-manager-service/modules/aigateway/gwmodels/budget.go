@@ -133,6 +133,10 @@ func (Budget) TableName() string { return "mod_ai_gateway_budgets" }
 // KindBudget is the Budget kind. Budgets are not artifacts: they are not deployed.
 const KindBudget = "Budget"
 
+// BudgetFilterLLMProvider is the type of a budget filter, split or exemption that names
+// an LLM provider.
+const BudgetFilterLLMProvider = "llmProvider"
+
 // BudgetAPIVersion is the Budget kind's apiVersion.
 const BudgetAPIVersion = "gateway.api-platform.wso2.com/v1"
 

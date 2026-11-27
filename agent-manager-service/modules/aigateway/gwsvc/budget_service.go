@@ -45,9 +45,13 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 )
 
+// AnnotationOrgID names the organization that owns a budget, by handle. Every budget
+// carries it; one sent without it gets the organization in the path.
+const AnnotationOrgID = "gateway.api-platform.wso2.com/org-id"
+
 // Budget field values and limits.
 const (
-	budgetAPIVersion      = "gateway.api-platform.wso2.com/v1"
+	budgetAPIVersion      = gwmodels.BudgetAPIVersion
 	budgetStatusActive    = "active"
 	budgetStatusInactive  = "inactive"
 	budgetDefaultPageSize = 20
@@ -56,7 +60,7 @@ const (
 	budgetActionAllow     = "allow"
 	budgetDefaultBlockAt  = 100
 
-	budgetTypeLLMProvider = "llmProvider"
+	budgetTypeLLMProvider = gwmodels.BudgetFilterLLMProvider
 	budgetTypeProject     = "project"
 	budgetTypeAgent       = "agent"
 	budgetTypeAPIKey      = "apiKey"
@@ -333,6 +337,8 @@ func (s *budgetService) create(ctx context.Context, ouID, createdBy string, req 
 		}
 		return nil, err
 	}
+	// Sent after the commit and not retried: a failure is logged, and a gateway that
+	// misses it gets the budget when it next connects.
 	s.gateways.SendBudget(ctx, budget, true)
 	return s.response(ctx, ouID, budget)
 }
@@ -340,11 +346,17 @@ func (s *budgetService) create(ctx context.Context, ouID, createdBy string, req 
 // prepareBudget checks a new budget and every name it refers
 // to, and returns it ready to store; Create and Import share it.
 func (s *budgetService) prepareBudget(ctx context.Context, ouID, createdBy string, req budgetRequest) (*gwmodels.Budget, error) {
+	return s.prepareBudgetWith(ctx, ouID, createdBy, req, func() (string, error) { return s.orgHandle(ctx, ouID) })
+}
+
+// prepareBudgetWith is prepareBudget with the organization's handle supplied, so Import
+// reads it once for all rows. It is asked for after the budget's own fields pass.
+func (s *budgetService) prepareBudgetWith(ctx context.Context, ouID, createdBy string, req budgetRequest, orgHandle func() (string, error)) (*gwmodels.Budget, error) {
 	cfg, err := normalizeBudget(req)
 	if err != nil {
 		return nil, err
 	}
-	orgName, err := s.orgHandle(ctx, ouID)
+	orgName, err := orgHandle()
 	if err != nil {
 		return nil, err
 	}
@@ -698,15 +710,12 @@ func (s *budgetService) update(ctx context.Context, ouID string, b *gwmodels.Bud
 	if err != nil {
 		return nil, err
 	}
-	if req.Description != nil && len([]rune(*req.Description)) > maxBudgetDescription {
-		return nil, invalidBudget("description", "description must be at most %d characters.", maxBudgetDescription)
+	if err := checkBudgetDescription(req.Description); err != nil {
+		return nil, err
 	}
-	status := budgetStatusActive
-	if req.Status != nil {
-		if *req.Status != budgetStatusActive && *req.Status != budgetStatusInactive {
-			return nil, invalidBudget("status", "status must be active or inactive.")
-		}
-		status = *req.Status
+	status, err := budgetStatusOf(req.Status)
+	if err != nil {
+		return nil, err
 	}
 	// Period and splitBy are fixed: the new amount and action keep them.
 	limit, err := normalizeBudgetLimit(gwspec.BudgetLimit{
@@ -742,6 +751,8 @@ func (s *budgetService) update(ctx context.Context, ouID string, b *gwmodels.Bud
 	if err := s.checkEditableReferences(ctx, ouID, &cfg); err != nil {
 		return nil, err
 	}
+	// The read above, the checks and this write are not one transaction: two updates at
+	// the same time both pass and the later write wins.
 	b.Configuration = cfg
 	// A gateway's budget changes only in fields gateways never get: nothing to send.
 	sendToGateways := b.Origin == gwmodels.BudgetOriginControlPlane
@@ -752,6 +763,7 @@ func (s *budgetService) update(ctx context.Context, ouID string, b *gwmodels.Bud
 		return nil, err
 	}
 	if sendToGateways {
+		// After the commit, and not retried: see create.
 		s.gateways.SendBudget(ctx, b, false)
 	}
 	return s.response(ctx, ouID, b)
@@ -832,13 +844,13 @@ func budgetHasLabels(cfg *gwmodels.BudgetConfig, labels []string) bool {
 // ending with a letter or digit; no spaces.
 var budgetLabelPattern = regexp.MustCompile(`^[a-zA-Z0-9]([a-zA-Z0-9._-]{0,61}[a-zA-Z0-9])?$`)
 
-// maxBudgetLabels is the most labels a budget may have.
-const maxBudgetLabels = 10
+// MaxBudgetLabels is the most labels a budget may have; a list takes no more label filters.
+const MaxBudgetLabels = 10
 
 // budgetLabels checks a budget's metadata.labels: at most 10 one-word labels, no repeats.
 func budgetLabels(labels []string) ([]string, error) {
-	if len(labels) > maxBudgetLabels {
-		return nil, invalidBudget("metadata.labels", "A budget can have at most %d labels.", maxBudgetLabels)
+	if len(labels) > MaxBudgetLabels {
+		return nil, invalidBudget("metadata.labels", "A budget can have at most %d labels.", MaxBudgetLabels)
 	}
 	seen := map[string]bool{}
 	for _, l := range labels {
@@ -970,6 +982,25 @@ func budgetDisplayName(in *string, name string) (string, error) {
 	return displayName, nil
 }
 
+// checkBudgetDescription refuses a description that is too long.
+func checkBudgetDescription(in *string) error {
+	if in != nil && len([]rune(*in)) > maxBudgetDescription {
+		return invalidBudget("description", "description must be at most %d characters.", maxBudgetDescription)
+	}
+	return nil
+}
+
+// budgetStatusOf is the status given, or active when none is.
+func budgetStatusOf(in *string) (string, error) {
+	if in == nil {
+		return budgetStatusActive, nil
+	}
+	if *in != budgetStatusActive && *in != budgetStatusInactive {
+		return "", invalidBudget("status", "status must be active or inactive.")
+	}
+	return *in, nil
+}
+
 // normalizeBudget checks the payload and returns the budget's settings
 // with defaults filled in.
 func normalizeBudget(req budgetRequest) (*gwmodels.BudgetConfig, error) {
@@ -980,8 +1011,8 @@ func normalizeBudget(req budgetRequest) (*gwmodels.BudgetConfig, error) {
 	if err != nil {
 		return nil, err
 	}
-	if req.Description != nil && len([]rune(*req.Description)) > maxBudgetDescription {
-		return nil, invalidBudget("description", "description must be at most %d characters.", maxBudgetDescription)
+	if err := checkBudgetDescription(req.Description); err != nil {
+		return nil, err
 	}
 	limit, err := normalizeBudgetLimit(req.Limit)
 	if err != nil {
@@ -1012,12 +1043,9 @@ func normalizeBudget(req budgetRequest) (*gwmodels.BudgetConfig, error) {
 	if err != nil {
 		return nil, err
 	}
-	status := budgetStatusActive
-	if req.Status != nil {
-		if *req.Status != budgetStatusActive && *req.Status != budgetStatusInactive {
-			return nil, invalidBudget("status", "status must be active or inactive.")
-		}
-		status = *req.Status
+	status, err := budgetStatusOf(req.Status)
+	if err != nil {
+		return nil, err
 	}
 	labels, err := budgetLabels(req.Labels)
 	if err != nil {
@@ -1032,10 +1060,12 @@ func normalizeBudget(req budgetRequest) (*gwmodels.BudgetConfig, error) {
 func normalizeBudgetLimit(in gwspec.BudgetLimit) (gwmodels.BudgetLimit, error) {
 	out := gwmodels.BudgetLimit{Amount: in.Amount, Period: in.Period, Action: in.Action}
 	// The pattern goes first: it refuses exponents and long strings before they are parsed.
-	if !budgetAmountPattern.MatchString(in.Amount) {
-		return out, invalidBudget("limit.amount", "limit.amount must be a decimal above zero, with at most 12 whole digits, 2 decimals and no leading zeros, e.g. \"100.00\".")
+	valid := budgetAmountPattern.MatchString(in.Amount)
+	if valid {
+		amount, ok := new(big.Rat).SetString(in.Amount)
+		valid = ok && amount.Sign() > 0
 	}
-	if amount, ok := new(big.Rat).SetString(in.Amount); !ok || amount.Sign() <= 0 {
+	if !valid {
 		return out, invalidBudget("limit.amount", "limit.amount must be a decimal above zero, with at most 12 whole digits, 2 decimals and no leading zeros, e.g. \"100.00\".")
 	}
 	if !slices.Contains(budgetPeriods, in.Period) {

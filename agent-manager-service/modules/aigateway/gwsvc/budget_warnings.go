@@ -175,24 +175,32 @@ func (s *BudgetWarningService) Stop() error {
 }
 
 // HandleUsage takes a gateway's usage message from its connection: coalesced into the
-// pending totals once started (no database work), recorded inline before that.
+// pending totals once started (no database work). Before Start it records inline, so
+// tests and callers without the writer loop still see the totals written.
 func (s *BudgetWarningService) HandleUsage(ctx context.Context, gatewayID string, payload json.RawMessage) {
 	if !s.started.Load() {
 		s.RecordUsage(ctx, gatewayID, payload)
 		return
 	}
-	log := slog.With("gatewayID", gatewayID)
-	var msg GatewayUsageMessage
-	if err := json.Unmarshal(payload, &msg); err != nil {
-		log.Error("Failed to parse budget usage", "error", err)
-		return
-	}
-	ouID, ok := s.orgOf(gatewayID, log)
+	ouID, msg, log, ok := s.parseUsage(gatewayID, payload)
 	if !ok {
 		return
 	}
 	log.Debug("Budget usage received", "usages", len(msg.Usages), "costs", len(msg.Costs))
 	s.coalesce(ouID, msg)
+}
+
+// parseUsage reads a gateway's usage message and finds the gateway's organization;
+// false when either fails (logged).
+func (s *BudgetWarningService) parseUsage(gatewayID string, payload json.RawMessage) (string, GatewayUsageMessage, *slog.Logger, bool) {
+	log := slog.With("gatewayID", gatewayID)
+	var msg GatewayUsageMessage
+	if err := json.Unmarshal(payload, &msg); err != nil {
+		log.Error("Failed to parse budget usage", "error", err)
+		return "", msg, log, false
+	}
+	ouID, ok := s.orgOf(gatewayID, log)
+	return ouID, msg, log, ok
 }
 
 // coalesce merges totals into the organization's pending ones, keeping the higher.
@@ -274,13 +282,7 @@ func (s *BudgetWarningService) writePending(ctx context.Context) {
 
 // RecordUsage parses a gateway's usage message and records it for the gateway's organization.
 func (s *BudgetWarningService) RecordUsage(ctx context.Context, gatewayID string, payload json.RawMessage) {
-	log := slog.With("gatewayID", gatewayID)
-	var msg GatewayUsageMessage
-	if err := json.Unmarshal(payload, &msg); err != nil {
-		log.Error("Failed to parse budget usage", "error", err)
-		return
-	}
-	ouID, ok := s.orgOf(gatewayID, log)
+	ouID, msg, log, ok := s.parseUsage(gatewayID, payload)
 	if !ok {
 		return
 	}

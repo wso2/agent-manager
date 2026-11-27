@@ -292,7 +292,7 @@ func (r *LLMProviderRepo) HasAssociatedProxies(ctx context.Context, providerUUID
 func (r *LLMProviderRepo) BudgetsUsing(ctx context.Context, ouID, handle string) ([]string, error) {
 	return BudgetsUsing(r.db.WithContext(ctx), ouID, func(c gwmodels.BudgetConfig) bool {
 		for _, f := range c.Filters {
-			if f.Type == "llmProvider" && f.ID != nil && *f.ID == handle {
+			if f.Type == gwmodels.BudgetFilterLLMProvider && f.ID != nil && *f.ID == handle {
 				return true
 			}
 		}

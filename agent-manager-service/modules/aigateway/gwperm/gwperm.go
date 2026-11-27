@@ -95,10 +95,9 @@ const (
 
 	// Cost management: costs.read views costs and budgets, costs.write creates,
 	// updates and imports budgets, costs.delete deletes them.
+	CostRead   = "ai-gateway:costs.read"
 	CostWrite  = "ai-gateway:costs.write"
 	CostDelete = "ai-gateway:costs.delete"
-
-	CostRead = "ai-gateway:costs.read"
 
 	// The environment tier is an authorization axis of its own, about where
 	// an action lands rather than what it is. DeployNonProduction is the

@@ -258,9 +258,12 @@ func (d *eventDispatcher) handleEvent(ctx context.Context, msg events.Message) {
 func (d *eventDispatcher) handleDirect(ctx context.Context, msg events.Message, e events.Event, log *slog.Logger) {
 	ids := make([]uuid.UUID, 0, len(e.Destinations))
 	for _, raw := range e.Destinations {
-		if id, err := uuid.Parse(raw); err == nil {
-			ids = append(ids, id)
+		id, err := uuid.Parse(raw)
+		if err != nil {
+			log.Warn("Dropping an event destination with an invalid ID", "destinationId", raw)
+			continue
 		}
+		ids = append(ids, id)
 	}
 	found, err := d.repo.DestinationsByID(ctx, e.OrgID, ids)
 	if err != nil {
@@ -291,8 +294,16 @@ func (d *eventDispatcher) queueDelivery(
 	ctx context.Context, msg events.Message, e events.Event, log *slog.Logger,
 	dest *models.EventDestination, subscriptionIDs []string, event []byte, direct bool,
 ) (retry bool) {
+	// Encoded first, so an event that cannot be encoded leaves no pending row.
+	body, err := json.Marshal(eventDeliveryJob{DestinationID: dest.ID.String(), Event: event, Direct: direct})
+	if err != nil {
+		log.Error("Failed to encode event delivery", "destinationId", dest.ID, "error", err)
+		return false
+	}
 	// Recorded before it is queued: a delivery worker can finish before
 	// this handler continues, and its outcome must not be overwritten.
+	// The insert skips a delivery that exists, so a repeated fan-out of the same event
+	// to the same destination records it once.
 	if err := d.repo.RecordQueuedDelivery(ctx, &models.EventDelivery{
 		OUID:            e.OrgID,
 		DestinationID:   dest.ID,
@@ -308,11 +319,6 @@ func (d *eventDispatcher) queueDelivery(
 		log.Error("Failed to record event delivery; will retry", "destinationId", dest.ID, "error", err)
 		d.retryFanout(msg, log)
 		return true
-	}
-	body, err := json.Marshal(eventDeliveryJob{DestinationID: dest.ID.String(), Event: event, Direct: direct})
-	if err != nil {
-		log.Error("Failed to encode event delivery", "destinationId", dest.ID, "error", err)
-		return false
 	}
 	// The key makes a repeated fan-out of the same event (after a crash
 	// before the ack) a no-op for destinations already queued.

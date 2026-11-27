@@ -123,10 +123,10 @@ func (c *budgetController) ListBudgets(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	labels := query["label"]
-	// A budget has at most 10 labels, so more than that can never match.
-	if len(labels) > maxBudgetLabelFilters {
+	// A budget has at most MaxBudgetLabels labels, so more filters can never match.
+	if len(labels) > gwsvc.MaxBudgetLabels {
 		httpx.WriteErrorResponseWithReason(w, http.StatusBadRequest,
-			fmt.Sprintf("label can be given at most %d times.", maxBudgetLabelFilters), "", httpx.ErrCodeValidation)
+			fmt.Sprintf("label can be given at most %d times.", gwsvc.MaxBudgetLabels), "", httpx.ErrCodeValidation)
 		return
 	}
 	resp, err := c.budgets.List(r.Context(), modkit.OrgID(r.Context()), query["filter"],
@@ -137,9 +137,6 @@ func (c *budgetController) ListBudgets(w http.ResponseWriter, r *http.Request) {
 	}
 	httpx.WriteSuccessResponse(w, http.StatusOK, resp)
 }
-
-// maxBudgetLabelFilters is the most label filters a list takes (a budget has at most 10).
-const maxBudgetLabelFilters = 10
 
 // budgetQueryInt reads an optional integer query parameter; 0 when absent.
 func budgetQueryInt(w http.ResponseWriter, raw, name string, min int64) (int32, bool) {

@@ -149,6 +149,17 @@ func (s *budgetService) Import(ctx context.Context, ouID, createdBy string, file
 	}
 
 	rows := make([]*importRow, 0, len(records))
+	// The organization's handle is read on the first row that needs it, then kept.
+	var orgName string
+	orgHandle := func() (string, error) {
+		if orgName == "" {
+			var err error
+			if orgName, err = s.orgHandle(ctx, ouID); err != nil {
+				return "", err
+			}
+		}
+		return orgName, nil
+	}
 	firstRow := map[string]int32{}
 	for i, record := range records {
 		cells := make(map[string]string, len(header))
@@ -169,7 +180,7 @@ func (s *budgetService) Import(ctx context.Context, ouID, createdBy string, file
 		if len(row.errs) > 0 {
 			continue
 		}
-		budget, err := s.prepareBudget(ctx, ouID, createdBy, row.req)
+		budget, err := s.prepareBudgetWith(ctx, ouID, createdBy, row.req, orgHandle)
 		var be *BudgetError
 		switch {
 		case errors.As(err, &be):

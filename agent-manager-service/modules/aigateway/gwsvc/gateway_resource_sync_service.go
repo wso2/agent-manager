@@ -47,8 +47,10 @@ const maxResourceNameLength = 253
 type GatewayResourceKindSyncer interface {
 	Kind() string
 	// Save stores the resource and returns the control plane's ID for it, or a failure
-	// reason when it cannot be stored.
-	Save(ctx context.Context, gateway *gwmodels.Gateway, name string, item gwmodels.GatewayResourceItem) (id, failure string, err error)
+	// reason when it cannot be stored. gatewayOrg returns the gateway's organization,
+	// read once for the whole push.
+	Save(ctx context.Context, gateway *gwmodels.Gateway, name string, item gwmodels.GatewayResourceItem,
+		gatewayOrg func() (*modkit.Org, error)) (id, failure string, err error)
 	// Delete removes the gateway's resources with the given names.
 	Delete(ctx context.Context, gateway *gwmodels.Gateway, names []string) error
 	// Keep removes the gateway's resources whose name is not in names.
@@ -60,6 +62,7 @@ type GatewayResourceKindSyncer interface {
 type GatewayResourceSyncService struct {
 	gatewayRepo gwrepo.GatewayRepository
 	kinds       map[string]GatewayResourceKindSyncer
+	core        modkit.CoreAPI
 }
 
 // NewGatewayResourceSyncService creates the service with the supported kinds: budgets.
@@ -68,8 +71,8 @@ func NewGatewayResourceSyncService(
 	budgetRepo gwrepo.BudgetRepository,
 	core modkit.CoreAPI,
 ) *GatewayResourceSyncService {
-	s := &GatewayResourceSyncService{gatewayRepo: gatewayRepo, kinds: map[string]GatewayResourceKindSyncer{}}
-	for _, k := range []GatewayResourceKindSyncer{newGatewayBudgetSyncer(budgetRepo, core)} {
+	s := &GatewayResourceSyncService{gatewayRepo: gatewayRepo, kinds: map[string]GatewayResourceKindSyncer{}, core: core}
+	for _, k := range []GatewayResourceKindSyncer{newGatewayBudgetSyncer(budgetRepo)} {
 		s.kinds[k.Kind()] = k
 	}
 	return s
@@ -136,6 +139,17 @@ func (s *GatewayResourceSyncService) Sync(ctx context.Context, gatewayID, ouID s
 		}
 	}
 
+	var org *modkit.Org
+	gatewayOrg := func() (*modkit.Org, error) {
+		if org == nil {
+			var err error
+			if org, err = LookupOrg(ctx, s.core, gateway.OUID); err != nil {
+				return nil, err
+			}
+		}
+		return org, nil
+	}
+
 	// Created or updated resources. A name listed twice for a kind is refused.
 	listed := map[string][]string{}
 	seen := map[string]bool{}
@@ -146,7 +160,7 @@ func (s *GatewayResourceSyncService) Sync(ctx context.Context, gatewayID, ouID s
 		}
 		seen[r.kind+"/"+r.name] = true
 		listed[r.kind] = append(listed[r.kind], r.name)
-		id, failure, err := s.kinds[r.kind].Save(ctx, gateway, r.name, r.item)
+		id, failure, err := s.kinds[r.kind].Save(ctx, gateway, r.name, r.item, gatewayOrg)
 		if err != nil {
 			return nil, fmt.Errorf("failed to store %s %q of gateway %s: %w", r.kind, r.name, gatewayID, err)
 		}
@@ -204,17 +218,16 @@ func sortedKinds[T any](m map[string]T) []string {
 // gateway-origin budgets owned by that gateway.
 type gatewayBudgetSyncer struct {
 	repo gwrepo.BudgetRepository
-	core modkit.CoreAPI
 }
 
-func newGatewayBudgetSyncer(repo gwrepo.BudgetRepository, core modkit.CoreAPI) *gatewayBudgetSyncer {
-	return &gatewayBudgetSyncer{repo: repo, core: core}
+func newGatewayBudgetSyncer(repo gwrepo.BudgetRepository) *gatewayBudgetSyncer {
+	return &gatewayBudgetSyncer{repo: repo}
 }
 
 func (b *gatewayBudgetSyncer) Kind() string { return gwmodels.GatewayResourceKindBudget }
 
 func (b *gatewayBudgetSyncer) Save(ctx context.Context, gateway *gwmodels.Gateway, name string,
-	item gwmodels.GatewayResourceItem,
+	item gwmodels.GatewayResourceItem, gatewayOrg func() (*modkit.Org, error),
 ) (string, string, error) {
 	// Same names as budgets created here (at most 63 characters; lowercase letters, digits
 	// and hyphens), so every budget can be opened, edited and imported by name here.
@@ -228,7 +241,7 @@ func (b *gatewayBudgetSyncer) Save(ctx context.Context, gateway *gwmodels.Gatewa
 	// The org-id annotation, when sent, must name the gateway's own organization; left
 	// out, the budget is the gateway's organization's.
 	if org := gatewayBudgetOrg(item.Configuration); org != "" {
-		owner, err := LookupOrg(ctx, b.core, gateway.OUID)
+		owner, err := gatewayOrg()
 		if err != nil {
 			return "", "", fmt.Errorf("failed to get organization: %w", err)
 		}

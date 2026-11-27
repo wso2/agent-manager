@@ -269,17 +269,9 @@ func BudgetsUsing(tx *gorm.DB, ouID string, uses func(gwmodels.BudgetConfig) boo
 // the channel, sorted: budgets name their channels, so one they name keeps its name and
 // is not deleted.
 func ChannelBudgets(db *gorm.DB, ouID, channel string) ([]string, error) {
-	var budgets []gwmodels.Budget
-	if err := db.Where("org_id = ?", ouID).Order("name").Find(&budgets).Error; err != nil {
-		return nil, fmt.Errorf("failed to read the organization's budgets: %w", err)
-	}
-	var names []string
-	for i := range budgets {
-		if w := budgets[i].Configuration.Warnings; w != nil && slices.Contains(w.Channels, channel) {
-			names = append(names, budgets[i].Name)
-		}
-	}
-	return names, nil
+	return BudgetsUsing(db, ouID, func(c gwmodels.BudgetConfig) bool {
+		return c.Warnings != nil && slices.Contains(c.Warnings.Channels, channel)
+	})
 }
 
 // withOwners fills in the budgets' organization handle.
