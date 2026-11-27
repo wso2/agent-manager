@@ -240,7 +240,7 @@ func readBudgetCSV(file io.Reader) ([]string, [][]string, error) {
 	for i, column := range header {
 		column = strings.TrimSpace(column)
 		header[i] = column
-		if !containsString(budgetImportColumns, column) {
+		if !slices.Contains(budgetImportColumns, column) {
 			return nil, nil, invalidCSV("Unknown column %q. Columns: %s.", column, strings.Join(budgetImportColumns, ", "))
 		}
 		if seen[column] {
@@ -451,7 +451,7 @@ func (s *budgetService) resolveExisting(ctx context.Context, ouID string, rows [
 		return err
 	}
 	for _, row := range rows {
-		if row.budget == nil || !containsString(taken, row.name) {
+		if row.budget == nil || !slices.Contains(taken, row.name) {
 			continue
 		}
 		incoming := row.budget

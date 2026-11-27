@@ -37,9 +37,6 @@ const (
 	// BudgetErrAlreadyExists: the name is taken by another artifact: a control-plane
 	// budget, another gateway's, or another kind.
 	BudgetErrAlreadyExists = "BUDGET_ALREADY_EXISTS"
-	// GatewayResourceErrReferenceNotFound: the project-id annotation names a project the
-	// organization does not have.
-	GatewayResourceErrReferenceNotFound = "REFERENCE_NOT_FOUND"
 )
 
 // maxResourceNameLength matches the gateway's limit on metadata.name.

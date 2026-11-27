@@ -391,10 +391,10 @@ func (s *eventDestinationService) Delete(ctx context.Context, ouID string, id uu
 }
 
 // destinationHooks asks the active modules whether a destination may be renamed (to
-// newName) or deleted: modules that name channels, such as budgets naming their warning
-// channels, refuse while they use it. With no module hooked it allows everything.
+// newName) or deleted: a module that names channels refuses while it uses the one asked
+// about. With no module hooked it allows everything.
 func destinationHooks(ctx context.Context, action, ouID string, d *models.EventDestination, newName string) error {
-	object := map[string]any{"id": d.ID.String(), "orgId": ouID, "name": d.Name}
+	object := map[string]any{"id": d.ID.String(), "name": d.Name}
 	if newName != "" {
 		object["newName"] = newName
 	}

@@ -40,6 +40,7 @@ import {
   httpPUT,
   GATEWAY_BASE,
 } from "../../shared/utils";
+import { readAllPages } from "../../shared/pagination";
 
 export async function listBudgets(
   params: ListBudgetsPathParams,
@@ -58,6 +59,18 @@ export async function listBudgets(
   const res = await httpGET(`${GATEWAY_BASE}/orgs/${org}/budgets`, { searchParams, token });
   if (!res.ok) throw await res.json();
   return res.json();
+}
+
+/** Lists every budget in an org, reading the list page by page. */
+export async function listAllBudgets(
+  params: ListBudgetsPathParams,
+  getToken?: () => Promise<string>,
+): Promise<BudgetListResponse> {
+  const budgets = await readAllPages(async (limit, offset) => {
+    const page = await listBudgets(params, { limit, offset }, getToken);
+    return { items: page.budgets, total: page.total };
+  });
+  return { budgets, total: budgets.length, limit: budgets.length, offset: 0 };
 }
 
 export async function getBudget(
@@ -150,6 +163,7 @@ export async function getCosts(
  * comes back as a 400 that still carries the per-row result, so it is returned like a
  * success; any other failure is thrown.
  */
+// Not httpPOST: the body is CSV, and a 400 must be read for its per-row result.
 export async function importBudgets(
   params: ListBudgetsPathParams,
   csv: string,

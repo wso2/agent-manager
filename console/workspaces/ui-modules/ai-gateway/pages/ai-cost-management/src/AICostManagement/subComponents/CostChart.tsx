@@ -104,7 +104,6 @@ function rankShape(rank: number, colorOfKey: (key: string) => string) {
   return Segment;
 }
 
-/** Compact dollar ticks: $0, $500, $3.5k, $14k, $1.2M. */
 /**
  * Evenly spaced axis ticks from $0: a round step (1, 2, 2.5 or 5 × a power of ten) giving
  * about four intervals, up to the first tick at or above the highest bar ($4.33 → 0, 2, 4,
@@ -223,10 +222,7 @@ export function CostChart({
   maxBarSize = 220,
 }: CostChartProps) {
   const theme = useTheme();
-  // Series colours in a fixed order by the group's rank in the kept months (colour
-  // follows the group): four theme colours, then violet. Nothing white or grey, which
-  // vanishes on one of the two themes; "Other" is teal. Each month is stacked by its own
-  // ranking, so the gap between segments, the legend and the tooltip keep them apart.
+  // Colours follow each group's rank; none white or grey, which vanish on one theme.
   const palette = [
     theme.palette.info.main,
     theme.palette.primary.main,

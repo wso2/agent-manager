@@ -39,6 +39,7 @@ func RegisterGatewayInternalRoutes(rr InternalRouter, ctrl gwctl.GatewayInternal
 
 	// Subscription plans endpoint
 	rr.HandleFuncWithValidation("GET /subscription-plans", ctrl.GetSubscriptionPlans)
+	// Budgets endpoint: the gateway lists the budgets it enforces.
 	rr.HandleFuncWithValidation("GET /budgets", ctrl.GetBudgets)
 
 	// Startup sync: the gateway lists what it should hold, fetches what it is

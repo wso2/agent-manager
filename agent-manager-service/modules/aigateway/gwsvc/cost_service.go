@@ -224,12 +224,6 @@ func parseCostFilters(filters []string) ([]costFilter, error) {
 
 // costValue is a row's value of a type; an agent is project/agent.
 func costValue(r gwmodels.CostUsage, typ string) string {
-	deref := func(p *string) string {
-		if p == nil {
-			return ""
-		}
-		return *p
-	}
 	switch typ {
 	case costByProject:
 		return deref(r.Project)

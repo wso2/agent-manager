@@ -15,7 +15,13 @@
  * under the License.
  */
 
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { ThemeProvider, createTheme } from "@wso2/oxygen-ui";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -37,15 +43,15 @@ vi.mock("@agent-management-platform/api-client", () => ({
   ConsoleAction: {},
   useTrack: () => ({ track: vi.fn() }),
   useGetBudget: () => hoisted.existing,
-  useListBudgets: () => ({ data: { budgets: [] } }),
-  useListLLMProviders: () => ({
+  useListAllBudgets: () => ({ data: { budgets: [] } }),
+  useListAllLLMProviders: () => ({
     data: {
       providers: [
         { id: "openai-production", uuid: "u1", name: "OpenAI Production" },
       ],
     },
   }),
-  useListProjects: () => ({ data: { projects: [] } }),
+  useListAllProjects: () => ({ data: { projects: [] } }),
   useListOrgAgents: () => ({ data: { agents: [] } }),
   useListEventDestinations: () => ({
     data: { destinations: hoisted.destinations },
@@ -229,13 +235,14 @@ describe("BudgetWizard (create)", () => {
     next();
     type("Amount", "50");
     fireEvent.click(screen.getByText("Add filter"));
+    // The label sits on the type's field; the menu opens from the combobox inside it.
+    expect(
+      within(screen.getByLabelText("Filter 1 type")).getByRole("combobox"),
+    ).toBeInTheDocument();
     openSelect("Filter 1 type");
     fireEvent.click(screen.getByRole("option", { name: "Custom attribute" }));
-    // The expression field is the one text input among the comboboxes (the type is a select).
     const box = () =>
-      screen
-        .getAllByRole("combobox")
-        .find((el) => el.tagName === "INPUT") as HTMLElement;
+      screen.getByRole("combobox", { name: "Filter 1 expressions" });
     for (const expr of [
       "request.Path.startsWith('/lt-mini/')",
       "request.Path.startsWith('/lt-claude/')",

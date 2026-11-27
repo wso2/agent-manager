@@ -165,7 +165,7 @@ function periodSpan(
   return { from, resets: utcDate(d) };
 }
 
-/** A rounded square holding an icon, as the reference design's section and row icons. */
+/** A rounded square holding an icon, for section and row icons. */
 function IconTile({
   children,
   accent,
@@ -261,7 +261,6 @@ function ThisPeriod({ budget }: { budget: Budget }) {
       : share >= (blockAt ?? 100) * 0.8
         ? "warning.main"
         : "primary.main";
-  // Ticks where warnings fire and where blocking starts.
   // Ticks for thresholds within the limit; ones above 100% are listed under the bar,
   // since the bar ends at the limit.
   const thresholds = warnings?.thresholds ?? [];

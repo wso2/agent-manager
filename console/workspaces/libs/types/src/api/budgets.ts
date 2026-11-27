@@ -21,8 +21,6 @@ import type { ListQuery, OrgPathParams, PaginationMeta } from "./common";
 // Budgets and AI costs (agent-manager-service/modules/aigateway/api/openapi.yaml).
 
 export const BUDGET_API_VERSION = "gateway.api-platform.wso2.com/v1";
-/** Names the organization that owns a budget, by handle. */
-export const BUDGET_ORG_ANNOTATION = "gateway.api-platform.wso2.com/org-id";
 
 export type BudgetPeriod = "day" | "week" | "month";
 export type BudgetAction = "block" | "allow";
@@ -35,12 +33,7 @@ export type BudgetFilterType =
   | "agent"
   | "apiKey"
   | "attribute";
-export type BudgetExemptionType =
-  | "llmProvider"
-  | "project"
-  | "agent"
-  | "apiKey"
-  | "attribute";
+export type BudgetExemptionType = BudgetFilterType;
 
 /** A separate limit for each value of one dimension. Omitted: one shared limit. */
 export interface BudgetSplit {

@@ -65,12 +65,12 @@ import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import {
   useCreateBudget,
   useGetBudget,
-  useListBudgets,
+  useListAllBudgets,
   useListEventDestinations,
-  useListLLMProviders,
+  useListAllLLMProviders,
   useListLLMProvidersAPIKeys,
   useListOrgAgents,
-  useListProjects,
+  useListAllProjects,
   useUpdateBudget,
 } from "@agent-management-platform/api-client";
 import { useUnsavedChangesGuard } from "@agent-management-platform/shared-component";
@@ -130,11 +130,7 @@ interface BudgetWizardProps {
 }
 
 /** The form's pages, in order. */
-/**
- * What "Separate limit per" offers: the types of the Applies to filters set to "All"
- * (and Team, User, custom attribute), once each, in their order. A filter that picks one
- * value cannot be split, so its type is not offered.
- */
+/** What "Separate limit per" offers: types set to "All" or CEL; one value cannot be split. */
 function splitChoices(filters: FilterRow[]): ScopeKind[] {
   const out: ScopeKind[] = [];
   for (const f of filters) {
@@ -554,6 +550,7 @@ export function ExpressionChips({
   connector,
   draftKey,
   onDraft,
+  label,
 }: {
   values: string[];
   onChange: (v: string[]) => void;
@@ -565,6 +562,8 @@ export function ExpressionChips({
   connector?: "AND" | "OR";
   draftKey: string;
   onDraft: (key: string, text: string) => void;
+  /** The input's accessible name. */
+  label?: string;
 }) {
   const [draft, setDraft] = useState("");
   const [draftError, setDraftError] = useState("");
@@ -652,6 +651,7 @@ export function ExpressionChips({
           slotProps={{
             htmlInput: {
               ...params.inputProps,
+              ...(label ? { "aria-label": label } : {}),
               style: { ...params.inputProps.style, fontFamily: "monospace" },
               onKeyDown: (e: React.KeyboardEvent<HTMLInputElement>) => {
                 params.inputProps.onKeyDown?.(e);
@@ -922,7 +922,6 @@ export function Channels({
   );
 }
 
-/** Create or edit a budget: three parts, six numbered cards (UX 3-4). */
 /**
  * Create or edit a budget, one step at a time, as the console's other wizards do (the
  * evaluation Monitor wizard): a page with a back link, Previous and Next under the
@@ -940,9 +939,9 @@ export function BudgetWizard({
   const existing = useGetBudget({ orgName, budgetName });
   // A budget created on a gateway: only its name, description and warnings change here.
   const fromGateway = existing.data?.status?.origin === "gatewayApi";
-  const budgets = useListBudgets({ orgName }, { limit: 100 });
-  const providers = useListLLMProviders({ orgName });
-  const projects = useListProjects({ orgName }, { limit: 100 });
+  const budgets = useListAllBudgets({ orgName });
+  const providers = useListAllLLMProviders({ orgName });
+  const projects = useListAllProjects({ orgName });
   const orgAgents = useListOrgAgents({ orgName });
   const destinations = useListEventDestinations(orgName);
   const create = useCreateBudget();
@@ -1039,9 +1038,7 @@ export function BudgetWizard({
     key: K,
     value: BudgetFormState[K],
   ) => patch({ [key]: value } as Partial<BudgetFormState>);
-  // Changing what the budget counts clears the exemptions: an exemption must stay
-  // narrower than the filters and the split, and re-adding it is simpler than ruling
-  // types out.
+  // Changing the filters clears the exemptions: they must stay narrower than the filters.
   // The limit is split by one of the filters; it goes back to one shared limit when
   // that filter is removed or picks one value.
   const setFilters = (filters: FilterRow[]) => {
@@ -1141,7 +1138,7 @@ export function BudgetWizard({
   );
   const [exemptionMenu, setExemptionMenu] = useState<HTMLElement | null>(null);
   // "All LLM providers", "All projects", ...: the type without one value, first in the
-  // list (Kong's "is set").
+  // list.
   const anyOption = (kind: ScopeKind): Option[] =>
     isCelKind(kind)
       ? []
@@ -1347,6 +1344,7 @@ export function BudgetWizard({
             error={errors[`filters.${i}`]}
             disabled={editing}
             draftKey={`f${i}`}
+            label={`Filter ${i + 1} expressions`}
             onDraft={setDraftText}
           />
         ) : (
@@ -1542,6 +1540,7 @@ export function BudgetWizard({
                   error={errors[`exemptions.${i}`]}
                   disabled={fromGateway}
                   draftKey={`e${i}`}
+                  label={`Exemption ${i + 1} expressions`}
                   onDraft={setDraftText}
                 />
               ) : (

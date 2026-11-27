@@ -36,7 +36,7 @@ const hoisted = vi.hoisted(() => ({
 vi.mock("@agent-management-platform/api-client", () => ({
   isNetworkError: (e: unknown) =>
     (e as { network?: boolean })?.network === true,
-  useListBudgets: () => ({ data: { budgets: hoisted.budgets } }),
+  useListAllBudgets: () => ({ data: { budgets: hoisted.budgets } }),
   useListEventDestinations: () => ({
     ...hoisted.destinations,
     refetch: hoisted.refetch,

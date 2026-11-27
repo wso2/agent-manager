@@ -66,7 +66,7 @@ export function useCostSelection(
         : "project";
   const picked = searchParams.getAll("pick");
   const dimension = dimensions.find((d) => d.key === groupBy) ?? dimensions[0];
-  // Display names for what cost data names by handle (UX: the names used elsewhere).
+  // Display names for what cost data names by handle (the names used elsewhere).
   const names = useEntityNames(orgName ?? "");
   const { data, isLoading, error } = useCosts(
     { orgName },

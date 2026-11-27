@@ -62,6 +62,12 @@ function useScope() {
         ? org.projects.children.costManagement
         : org.costManagement;
   const params = { orgId, projectId, agentId };
+  const start =
+    projectId && agentId
+      ? { agent: `${projectId}/${agentId}` }
+      : projectId
+        ? { project: projectId }
+        : undefined;
   const budgets = route.children.budgets;
   const orgBudgets = org.costManagement.children.budgets;
   return {
@@ -72,25 +78,13 @@ function useScope() {
     unpriced: generatePath(route.children.unpricedRequests.path, params),
     budgets: generatePath(budgets.path, params),
     // On a project's or agent's page, a new organization budget for it.
-    // On a project's or agent's page, a new organization budget for it.
-    start:
-      projectId && agentId
-        ? { agent: `${projectId}/${agentId}` }
-        : projectId
-          ? { project: projectId }
-          : undefined,
+    start,
     createBase: generatePath(orgBudgets.children.create.path, { orgId }),
     orgBudgetView: (budgetName: string) =>
       generatePath(orgBudgets.children.view.path, { orgId, budgetName }),
     budgetCreate:
       generatePath(orgBudgets.children.create.path, { orgId }) +
-      startQuery(
-        projectId && agentId
-          ? { agent: `${projectId}/${agentId}` }
-          : projectId
-            ? { project: projectId }
-            : {},
-      ),
+      startQuery(start ?? {}),
     budgetView: (budgetName: string) =>
       generatePath(budgets.children.view.path, { ...params, budgetName }),
     budgetEdit: (budgetName: string) =>

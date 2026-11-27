@@ -38,7 +38,7 @@ import { ExternalLink, X } from "@wso2/oxygen-ui-icons-react";
 import { Link as RouterLink, useLocation, useNavigate } from "react-router-dom";
 import {
   useCreateBudget,
-  useListBudgets,
+  useListAllBudgets,
   useListEventDestinations,
 } from "@agent-management-platform/api-client";
 import { returnToState, TextInput } from "@agent-management-platform/views";
@@ -66,7 +66,7 @@ export interface QuickBudgetDialogProps {
   open: boolean;
   onClose: () => void;
   orgName: string;
-  /** What the budget is for, filled in and fixed (UX 2). */
+  /** What the budget is for, filled in and fixed. */
   start: BudgetStart;
   /** "Project", "Agent" or "LLM provider", and the entity's name as shown. */
   kind: string;
@@ -80,7 +80,7 @@ export interface QuickBudgetDialogProps {
 /**
  * The quick form for a budget started from a project, agent or LLM provider page: name,
  * amount, period, action and warnings, with the entity filled in. "Advanced create"
- * opens the full form with the same entity (UX 2).
+ * opens the full form with the same entity.
  */
 export function QuickBudgetDialog({
   open,
@@ -94,7 +94,7 @@ export function QuickBudgetDialog({
 }: QuickBudgetDialogProps) {
   const navigate = useNavigate();
   const location = useLocation();
-  const budgets = useListBudgets({ orgName }, { limit: 100 });
+  const budgets = useListAllBudgets({ orgName });
   const destinations = useListEventDestinations(orgName, open);
   const create = useCreateBudget();
   const [initialForm] = useState<BudgetFormState>(() => formFor(start));

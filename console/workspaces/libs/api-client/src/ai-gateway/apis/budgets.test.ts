@@ -18,7 +18,7 @@
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { httpDELETE, httpGET, httpPOST, httpPUT } from "../../shared/utils";
-import { describeHttpCases, getToken, type HttpMocks } from "../../test-utils/http-cases";
+import { describeHttpCases, getToken, jsonResponse, type HttpMocks } from "../../test-utils/http-cases";
 import {
   createBudget,
   deleteBudget,
@@ -26,6 +26,7 @@ import {
   getBudgetUsage,
   getCosts,
   importBudgets,
+  listAllBudgets,
   listBudgets,
   updateBudget,
 } from "./budgets";
@@ -102,6 +103,25 @@ describeHttpCases("budgets API", httpMocks, [
     searchParams: [["groupBy", "agent"], ["filter", "project:online-shop"], ["filter", "llmProvider:mock-openai"]],
   },
 ]);
+
+describe("listAllBudgets", () => {
+  it("reads pages of 100 with increasing offsets and returns every budget", async () => {
+    vi.mocked(httpGET).mockReset().mockImplementation(async (_url, opts) => {
+      const { limit, offset } = (opts as { searchParams: Record<string, string> }).searchParams;
+      const n = Math.max(0, Math.min(Number(limit), 230 - Number(offset)));
+      const budgets = Array.from({ length: n }, (_, i) => ({ metadata: { name: `b${Number(offset) + i}` } }));
+      return jsonResponse({ budgets, total: 230, limit: Number(limit), offset: Number(offset) });
+    });
+    const all = await listAllBudgets(org, getToken);
+    expect(all.budgets).toHaveLength(230);
+    expect(all).toMatchObject({ total: 230, limit: 230, offset: 0 });
+    const searches = vi.mocked(httpGET).mock.calls
+      .map(([, o]) => (o as { searchParams: unknown }).searchParams);
+    expect(searches).toEqual([
+      { limit: "100", offset: "0" }, { limit: "100", offset: "100" }, { limit: "100", offset: "200" },
+    ]);
+  });
+});
 
 describe("importBudgets", () => {
   afterEach(() => auth.backendFetch.mockReset());

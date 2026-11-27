@@ -65,6 +65,7 @@ const budget = { orgName: "acme", budgetName: "org-daily" };
 const SEEDED = {
   budgets: ["budgets", org],
   budget: ["budget", budget],
+  usage: ["budget-usage", budget],
   costs: ["costs", org],
 } as const;
 
@@ -127,16 +128,22 @@ describe("budget mutations", () => {
     expect(await invalidatedAfter(useCreateBudget, { params: org, body: {} })).toEqual(["budgets"]);
   });
 
-  it("update refreshes the lists and the budget", async () => {
-    expect(await invalidatedAfter(useUpdateBudget, { params: budget, body: {} })).toEqual(["budgets", "budget"]);
+  it("update refreshes the lists, the budget and its usage", async () => {
+    expect(await invalidatedAfter(useUpdateBudget, { params: budget, body: {} })).toEqual(["budgets", "budget", "usage"]);
   });
 
-  it("delete refreshes the lists", async () => {
-    expect(await invalidatedAfter(useDeleteBudget, budget)).toEqual(["budgets"]);
+  it("delete refreshes the lists and drops the deleted budget", async () => {
+    const qc = new QueryClient();
+    qc.setQueryData(SEEDED.budgets, {});
+    qc.setQueryData(SEEDED.budget, {});
+    const { result } = await render(useDeleteBudget, qc);
+    await act(async () => { await result.current.mutateAsync(budget as never); });
+    expect(qc.getQueryState(SEEDED.budgets)?.isInvalidated).toBe(true);
+    expect(qc.getQueryState(SEEDED.budget)).toBeUndefined();
   });
 
-  it("import refreshes the lists and says what changed", async () => {
-    expect(await invalidatedAfter(() => useImportBudgets(org), { csv: "x", onExisting: "update" })).toEqual(["budgets"]);
+  it("import with update refreshes the lists, budgets and usage, and says what changed", async () => {
+    expect(await invalidatedAfter(() => useImportBudgets(org), { csv: "x", onExisting: "update" })).toEqual(["budgets", "budget", "usage"]);
     expect(api.importBudgets).toHaveBeenCalledWith(org, "x", { onExisting: "update" }, expect.any(Function));
     expect(JSON.stringify(snack.pushSnackBar.mock.calls)).toContain("2 created, 1 updated");
   });

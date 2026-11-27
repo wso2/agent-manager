@@ -45,7 +45,7 @@ type PricingQuery struct {
 // PricingService keeps the global model price catalog gateways send, and serves it read-only.
 type PricingService interface {
 	// Save sanitizes a gateway's price file and adds the models not stored yet. It returns
-	// a *PricingError for a file it refuses.
+	// a *BudgetError for a file it refuses.
 	Save(ctx context.Context, body []byte) (PricingSaved, error)
 	// Catalog returns a page of the catalog by model name, with every provider and when
 	// the newest model was added.

@@ -279,9 +279,8 @@ type budgetUpdateLimit struct {
 	BlockAt *int32
 }
 
-// budgetFromKind reads a Budget kind sent to the API: the org-id annotation
-// names the organization, which must be the one in the path (left out, it is that one); the
-// project-id annotation names the owning project.
+// budgetFromKind reads a Budget kind sent to the API; its org-id annotation, if given, must
+// name the organization in the path, and the project-id annotation is rejected.
 func budgetFromKind(kind gwspec.Budget) (budgetRequest, error) {
 	if kind.ApiVersion != budgetAPIVersion {
 		return budgetRequest{}, invalidBudget("apiVersion", "apiVersion must be %s.", budgetAPIVersion)
@@ -442,7 +441,7 @@ func (s *budgetService) List(ctx context.Context, ouID string, filters []string,
 	if err != nil {
 		return nil, err
 	}
-	if status != "" && !containsString(budgetListStatuses, status) {
+	if status != "" && !slices.Contains(budgetListStatuses, status) {
 		return nil, invalidBudget("status", "status must be one of %s.", strings.Join(budgetListStatuses, ", "))
 	}
 	if len([]rune(search)) > maxBudgetSearch {
@@ -883,7 +882,7 @@ func parseBudgetFilters(filters []string) ([]budgetListFilter, error) {
 	out := make([]budgetListFilter, 0, len(filters))
 	for i, f := range filters {
 		typ, id, ok := strings.Cut(f, ":")
-		if !ok || id == "" || !containsString(budgetListFilterTypes, typ) {
+		if !ok || id == "" || !slices.Contains(budgetListFilterTypes, typ) {
 			return nil, invalidBudget(fmt.Sprintf("filter[%d]", i),
 				"filter must be type:id, with type project, agent, apiKey or llmProvider.")
 		}
@@ -1039,7 +1038,7 @@ func normalizeBudgetLimit(in gwspec.BudgetLimit) (gwmodels.BudgetLimit, error) {
 	if amount, ok := new(big.Rat).SetString(in.Amount); !ok || amount.Sign() <= 0 {
 		return out, invalidBudget("limit.amount", "limit.amount must be a decimal above zero, with at most 12 whole digits, 2 decimals and no leading zeros, e.g. \"100.00\".")
 	}
-	if !containsString(budgetPeriods, in.Period) {
+	if !slices.Contains(budgetPeriods, in.Period) {
 		return out, invalidBudget("limit.period", "limit.period must be day, week or month.")
 	}
 	switch in.Action {
@@ -1068,10 +1067,10 @@ func normalizeBudgetSplit(in *gwspec.BudgetSplit) (*gwmodels.BudgetSplit, error)
 		return nil, nil //nolint:nilnil // no split: one shared limit
 	}
 	const field = "limit.splitBy"
-	if !containsString(budgetFilterTypes, in.Type) {
+	if !slices.Contains(budgetFilterTypes, in.Type) {
 		return nil, invalidBudget(field+".type", "limit.splitBy.type must be llmProvider, project, agent, apiKey or attribute.")
 	}
-	if in.Type != budgetTypeLLMProvider && !containsString(gatewayConsumerTypes, in.Type) {
+	if in.Type != budgetTypeLLMProvider && !slices.Contains(gatewayConsumerTypes, in.Type) {
 		return nil, unsupportedConsumer(field+".type", in.Type)
 	}
 	if in.Type != budgetTypeAttribute {
@@ -1107,10 +1106,10 @@ func normalizeBudgetFilters(in []gwspec.BudgetFilter) ([]gwmodels.BudgetFilter, 
 	empty := func(p *string) bool { return p == nil || strings.TrimSpace(*p) == "" }
 	for i, f := range in {
 		field := fmt.Sprintf("filters[%d]", i)
-		if !containsString(budgetFilterTypes, f.Type) {
+		if !slices.Contains(budgetFilterTypes, f.Type) {
 			return nil, invalidBudget(field+".type", "Filter type must be llmProvider, project, agent, apiKey or attribute.")
 		}
-		if f.Type != budgetTypeLLMProvider && !containsString(gatewayConsumerTypes, f.Type) {
+		if f.Type != budgetTypeLLMProvider && !slices.Contains(gatewayConsumerTypes, f.Type) {
 			return nil, unsupportedConsumer(field+".type", f.Type)
 		}
 		if f.Type == budgetTypeAttribute {
@@ -1204,8 +1203,8 @@ func normalizeBudgetExemptions(in []gwspec.BudgetExemption) ([]gwmodels.BudgetEx
 	empty := func(p *string) bool { return p == nil || *p == "" }
 	for i, e := range in {
 		field := fmt.Sprintf("exemptions[%d]", i)
-		if containsString([]string{budgetTypeProject, budgetTypeAgent, budgetTypeAttribute, budgetTypeAPIKey}, e.Type) &&
-			!containsString(gatewayConsumerTypes, e.Type) {
+		if slices.Contains([]string{budgetTypeProject, budgetTypeAgent, budgetTypeAttribute, budgetTypeAPIKey}, e.Type) &&
+			!slices.Contains(gatewayConsumerTypes, e.Type) {
 			return nil, unsupportedConsumer(field+".type", e.Type)
 		}
 		switch e.Type {
@@ -1301,7 +1300,7 @@ func (s *budgetService) checkReferences(ctx context.Context, ouID string, b *gwm
 func budgetProjects(b *gwmodels.BudgetConfig) []string {
 	var projects, agentProjects []string
 	add := func(list []string, p string) []string {
-		if containsString(list, p) {
+		if slices.Contains(list, p) {
 			return list
 		}
 		return append(list, p)
@@ -1424,10 +1423,8 @@ func (s *budgetService) checkAgent(ctx context.Context, ouID, project, name, fie
 	return nil
 }
 
-// BudgetResponse is a stored budget as the API returns it.
 // BudgetAsKind is a stored budget as the API returns it: the Budget kind, with the org-id
-// annotation, the project-id annotation for a project budget and the server's fields in
-// status.
+// annotation and the server's fields in status.
 func BudgetAsKind(b *gwmodels.Budget) *gwspec.Budget {
 	c := b.Configuration
 	filters := make([]gwspec.BudgetFilter, 0, len(c.Filters))
@@ -1466,13 +1463,4 @@ func BudgetAsKind(b *gwmodels.Budget) *gwspec.Budget {
 	kind := gwspec.NewBudget(budgetAPIVersion, gwmodels.KindBudget, metadata, budgetSpec)
 	kind.Status = serverStatus
 	return kind
-}
-
-func containsString(list []string, s string) bool {
-	for _, v := range list {
-		if v == s {
-			return true
-		}
-	}
-	return false
 }

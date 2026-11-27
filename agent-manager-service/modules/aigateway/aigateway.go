@@ -237,7 +237,7 @@ func run(ctx context.Context, gw *gwwire.Gateway) error {
 		{"reconcile worker", gw.ReconcileWorker.Start, gw.ReconcileWorker.Stop},
 	}
 	if gw.BudgetWarnings != nil {
-		// Records the usage gateways report, off their connections.
+		// A worker because it flushes the batched usage gateways report every BUDGET_USAGE_FLUSH_SECONDS.
 		workers = append(workers, worker{"budget usage recording", gw.BudgetWarnings.Start, gw.BudgetWarnings.Stop})
 	}
 	for i, w := range workers {

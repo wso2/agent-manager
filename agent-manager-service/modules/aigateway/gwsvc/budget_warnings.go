@@ -45,8 +45,7 @@ import (
 // dotted like deployment.ack.
 const GatewayMessageBudgetUsage = "budget.usage"
 
-// GatewayUsageMessage is the usage message a gateway sends on its connection
-// : budget usage totals.
+// GatewayUsageMessage is a gateway's usage message: its budget usage totals.
 type GatewayUsageMessage struct {
 	Usages []GatewayUsageEntry `json:"usages"`
 	// Costs are the AI cost stats, from gateways with [ai_cost_management.tracking] on.
@@ -90,9 +89,8 @@ type BudgetWarningService struct {
 	stopOnce sync.Once
 	done     sync.WaitGroup
 
-	// keptFrom is, per budget, the period this replica has already deleted the earlier
-	// ones before: when a budget's new period starts, its first write there deletes the
-	// past periods' usages, not a schedule.
+	// keptFrom is, per budget, the period before which this replica has already deleted
+	// usages; a new period's first write deletes the past ones.
 	periodMu sync.Mutex
 	keptFrom map[uuid.UUID]time.Time
 }
@@ -274,9 +272,7 @@ func (s *BudgetWarningService) writePending(ctx context.Context) {
 	}
 }
 
-// RecordUsage records a gateway's usage message: its costs in one transaction and its
-// usages in another. An usage whose budget is unknown or whose fields are invalid
-// is skipped and logged; the gateway sends totals again.
+// RecordUsage parses a gateway's usage message and records it for the gateway's organization.
 func (s *BudgetWarningService) RecordUsage(ctx context.Context, gatewayID string, payload json.RawMessage) {
 	log := slog.With("gatewayID", gatewayID)
 	var msg GatewayUsageMessage
@@ -291,9 +287,8 @@ func (s *BudgetWarningService) RecordUsage(ctx context.Context, gatewayID string
 	s.recordForOrg(ctx, ouID, msg, log)
 }
 
-// recordForOrg writes an organization's totals: its costs in one transaction and its
-// usages in another. An usage whose budget is unknown or whose fields are invalid
-// is skipped and logged; the gateway sends totals again.
+// recordForOrg writes an organization's costs and usages, each in its own transaction;
+// an usage with an unknown budget or invalid fields is skipped and logged.
 func (s *BudgetWarningService) recordForOrg(ctx context.Context, ouID string, msg GatewayUsageMessage, log *slog.Logger) usageWriteResult {
 	var err error
 	var result usageWriteResult

@@ -49,12 +49,12 @@ vi.mock("@agent-management-platform/api-client", () => ({
     return hoisted.usage;
   },
   useUpdateBudget: () => ({ mutate: hoisted.update, isPending: false }),
-  useListLLMProviders: () => ({
+  useListAllLLMProviders: () => ({
     data: {
       providers: [{ id: "openai-production", name: "OpenAI Production" }],
     },
   }),
-  useListProjects: () => ({ data: { projects: [] } }),
+  useListAllProjects: () => ({ data: { projects: [] } }),
   useListOrgAgents: () => ({ data: { agents: [] } }),
 }));
 vi.mock("@agent-management-platform/feature-management", () => ({

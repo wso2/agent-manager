@@ -18,9 +18,9 @@
 
 import { useMemo } from "react";
 import {
-  useListLLMProviders,
+  useListAllLLMProviders,
   useListOrgAgents,
-  useListProjects,
+  useListAllProjects,
 } from "@agent-management-platform/api-client";
 import type { CostNames } from "./costFormat";
 
@@ -30,8 +30,8 @@ import type { CostNames } from "./costFormat";
  * shown as is.
  */
 export function useEntityNames(orgName: string): CostNames {
-  const providers = useListLLMProviders({ orgName });
-  const projects = useListProjects({ orgName }, { limit: 100 });
+  const providers = useListAllLLMProviders({ orgName });
+  const projects = useListAllProjects({ orgName });
   const agents = useListOrgAgents({ orgName });
   return useMemo<CostNames>(
     () => ({

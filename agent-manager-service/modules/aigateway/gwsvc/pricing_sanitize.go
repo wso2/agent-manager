@@ -51,16 +51,9 @@ const (
 	pricingMaxDecimals = 24
 )
 
-// PricingError is a pushed price file the control plane refuses.
-type PricingError struct{ Message string }
-
-func (e *PricingError) Error() string { return e.Message }
-
-// Code is the error code the push route answers with.
-func (e *PricingError) Code() string { return gwerr.ErrCodeInvalidPricing }
-
+// invalidPricing is a pushed price file the control plane refuses (a 400 with INVALID_PRICING).
 func invalidPricing(format string, args ...any) error {
-	return &PricingError{Message: fmt.Sprintf(format, args...)}
+	return &BudgetError{Code: gwerr.ErrCodeInvalidPricing, Message: fmt.Sprintf(format, args...)}
 }
 
 // SanitizedPricing is what a pushed price file keeps: the stored rows (sorted by model),

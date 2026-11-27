@@ -30,7 +30,7 @@ import { isNetworkError } from "@agent-management-platform/api-client";
 
 /**
  * What a filter, split or exemption is about. Team and User are custom attributes with a
- * CEL expression on a token claim, offered by name as the design does (UX 3).
+ * CEL expression on a token claim, offered by name.
  */
 export type ScopeKind =
   | "llmProvider"
@@ -71,7 +71,7 @@ function kindOfExpression(expression?: string): "team" | "user" | "attribute" {
 }
 
 /** A filter's id meaning "all of them": a project, agent or API key filter without id
- * (usage that has one, Kong's "is set"); for LLM providers, no provider filter at all. */
+ * (any usage that has one); for LLM providers, no provider filter at all. */
 export const ANY = "*";
 
 /**
@@ -81,12 +81,7 @@ export const ANY = "*";
  */
 export interface FilterRow {
   type: ScopeKind;
-  /**
-   * LLM provider, project, agent or API key: [ANY] for all of them, or the values picked:
-   * handles, API key names, or "project/agent" for agents. Team, User and custom
-   * attribute: the CEL expressions entered, any of which may match (OR). Empty until one is
-   * picked.
-   */
+  /** [ANY] or the values picked ("project/agent" for agents); CEL expressions for attributes. */
   values: string[];
 }
 
@@ -326,13 +321,7 @@ export function formFromBudget(budget: Budget): BudgetFormState {
   };
 }
 
-/**
- * The filter entries a row is sent as: one per value picked (repeating the type is how
- * the Budget kind says "or"); a Team, User or custom attribute row is one entry per
- * expression, or none when it has none (it is there to split the limit by); All LLM
- * providers is no entry (every request has a provider); All projects, agents or API keys
- * is the type without an id.
- */
+/** A row as Budget kind entries: a repeated type means "or"; "All LLM providers" is none. */
 function entriesOf(r: FilterRow): BudgetFilter[] {
   if (isCelKind(r.type)) {
     const expression = joinExpressions(r.values);
@@ -361,12 +350,7 @@ export type FilterEntry = {
   expression?: string;
 };
 
-/**
- * The entries of a budget's filters grouped as they are read: several entries of one LLM
- * provider, project, agent or API key type are one group ("or"); a custom attribute stays
- * on its own, as its expressions must all match. Groups keep the order their type first
- * appears in; the groups are joined by "and".
- */
+/** Entries of one type are one "or" group; a custom attribute stays alone (all must match). */
 export function groupFilterEntries(filters: FilterEntry[]): FilterEntry[][] {
   const groups: FilterEntry[][] = [];
   for (const f of filters) {
@@ -497,7 +481,7 @@ export interface BudgetStart {
   provider?: string;
 }
 
-/** The form for a budget started from an entity's page (UX 2: the entity is filled in). */
+/** The form for a budget started from an entity's page (the entity is filled in). */
 export function formFor(start: BudgetStart): BudgetFormState {
   const filters: FilterRow[] = [];
   if (start.provider)

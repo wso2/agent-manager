@@ -19,7 +19,6 @@ package gwctl
 import (
 	"bytes"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"mime"
@@ -33,7 +32,6 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwspec"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsvc"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
-	"github.com/wso2/agent-manager/agent-manager-service/pkg/logger"
 )
 
 // maxBudgetRequestBytes bounds a budget request body.
@@ -71,7 +69,7 @@ func (c *budgetController) CreateBudget(w http.ResponseWriter, r *http.Request) 
 	createdBy := modkit.PrincipalFrom(r.Context()).User
 	resp, err := c.budgets.Create(r.Context(), modkit.OrgID(r.Context()), createdBy, req)
 	if err != nil {
-		writeBudgetError(w, r, err, "Failed to create budget")
+		handleBudgetErrors(w, r, err, "Failed to create budget")
 		return
 	}
 	httpx.WriteSuccessResponse(w, http.StatusCreated, resp)
@@ -96,14 +94,14 @@ func (c *budgetController) ImportBudgets(w http.ResponseWriter, r *http.Request)
 	}
 	file, err := io.ReadAll(http.MaxBytesReader(w, r.Body, gwsvc.MaxBudgetImportBytes))
 	if err != nil {
-		httpx.WriteErrorResponseWithReason(w, http.StatusBadRequest, "The file must be at most 1 MB.", err.Error(), gwerr.ErrCodeInvalidCSV)
+		httpx.WriteErrorResponseWithReason(w, http.StatusBadRequest, fmt.Sprintf("The file must be at most %d MB.", gwsvc.MaxBudgetImportBytes>>20), err.Error(), gwerr.ErrCodeInvalidCSV)
 		return
 	}
 	createdBy := modkit.PrincipalFrom(r.Context()).User
 	result, err := c.budgets.Import(r.Context(), modkit.OrgID(r.Context()), createdBy, bytes.NewReader(file), dryRun,
 		r.URL.Query().Get("onExisting"))
 	if err != nil {
-		writeBudgetError(w, r, err, "Failed to import budgets")
+		handleBudgetErrors(w, r, err, "Failed to import budgets")
 		return
 	}
 	status := http.StatusOK
@@ -134,16 +132,16 @@ func (c *budgetController) ListBudgets(w http.ResponseWriter, r *http.Request) {
 	resp, err := c.budgets.List(r.Context(), modkit.OrgID(r.Context()), query["filter"],
 		labels, query.Get("search"), query.Get("status"), limit, offset)
 	if err != nil {
-		writeBudgetError(w, r, err, "Failed to list budgets")
+		handleBudgetErrors(w, r, err, "Failed to list budgets")
 		return
 	}
 	httpx.WriteSuccessResponse(w, http.StatusOK, resp)
 }
 
-// budgetQueryInt reads an optional integer query parameter; 0 when absent.
 // maxBudgetLabelFilters is the most label filters a list takes (a budget has at most 10).
 const maxBudgetLabelFilters = 10
 
+// budgetQueryInt reads an optional integer query parameter; 0 when absent.
 func budgetQueryInt(w http.ResponseWriter, raw, name string, min int64) (int32, bool) {
 	if raw == "" {
 		return 0, true // not given: the service's default
@@ -165,13 +163,13 @@ func budgetQueryInt(w http.ResponseWriter, raw, name string, min int64) (int32, 
 func (c *budgetController) GetBudget(w http.ResponseWriter, r *http.Request) {
 	resp, err := c.budgets.Get(r.Context(), modkit.OrgID(r.Context()), r.PathValue(PathParamBudgetName))
 	if err != nil {
-		writeBudgetError(w, r, err, "Failed to get budget")
+		handleBudgetErrors(w, r, err, "Failed to get budget")
 		return
 	}
 	httpx.WriteSuccessResponse(w, http.StatusOK, resp)
 }
 
-// GetBudgetUsage handles GET /orgs/{orgName}/budgets/{budgetName}/budget-usage: each
+// GetBudgetUsage handles GET /orgs/{orgName}/budgets/{budgetName}/usage: each
 // usage's spend this period, highest first.
 func (c *budgetController) GetBudgetUsage(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query()
@@ -185,7 +183,7 @@ func (c *budgetController) GetBudgetUsage(w http.ResponseWriter, r *http.Request
 	}
 	resp, err := c.budgets.Usage(r.Context(), modkit.OrgID(r.Context()), r.PathValue(PathParamBudgetName), limit, offset)
 	if err != nil {
-		writeBudgetError(w, r, err, "Failed to read budget usage")
+		handleBudgetErrors(w, r, err, "Failed to read budget usage")
 		return
 	}
 	httpx.WriteSuccessResponse(w, http.StatusOK, resp)
@@ -200,7 +198,7 @@ func (c *budgetController) UpdateBudget(w http.ResponseWriter, r *http.Request) 
 	}
 	resp, err := c.budgets.Update(r.Context(), modkit.OrgID(r.Context()), r.PathValue(PathParamBudgetName), req)
 	if err != nil {
-		writeBudgetError(w, r, err, "Failed to update budget")
+		handleBudgetErrors(w, r, err, "Failed to update budget")
 		return
 	}
 	httpx.WriteSuccessResponse(w, http.StatusOK, resp)
@@ -209,38 +207,10 @@ func (c *budgetController) UpdateBudget(w http.ResponseWriter, r *http.Request) 
 // DeleteBudget handles DELETE /orgs/{orgName}/budgets/{budgetName}.
 func (c *budgetController) DeleteBudget(w http.ResponseWriter, r *http.Request) {
 	if err := c.budgets.Delete(r.Context(), modkit.OrgID(r.Context()), r.PathValue(PathParamBudgetName)); err != nil {
-		writeBudgetError(w, r, err, "Failed to delete budget")
+		handleBudgetErrors(w, r, err, "Failed to delete budget")
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
-}
-
-// writeBudgetError answers a refused request: the error's class sets the status, and
-// its code, message and field (additionalData.field, so a form can show the message
-// beside the field) make the body.
-func writeBudgetError(w http.ResponseWriter, r *http.Request, err error, fallback string) {
-	var be *gwsvc.BudgetError
-	if !errors.As(err, &be) {
-		logger.GetLogger(r.Context()).Error(fallback, "error", err)
-		httpx.WriteErrorResponseWithReason(w, http.StatusInternalServerError, fallback, "", httpx.ErrCodeInternalError)
-		return
-	}
-	status := http.StatusBadRequest
-	switch {
-	case errors.Is(err, gwerr.ErrBudgetConflict):
-		status = http.StatusConflict
-	case errors.Is(err, gwerr.ErrBudgetNotFound):
-		status = http.StatusNotFound
-	}
-	if be.Field == "" {
-		httpx.WriteErrorResponseWithReason(w, status, be.Message, "", be.Code)
-		return
-	}
-	body := gwspec.NewErrorResponse(be.Message, be.Code)
-	body.AdditionalData = map[string]interface{}{"field": be.Field}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(body)
 }
 
 // decodeBudgetKind reads the Budget kind of a create or update, as JSON or, like the

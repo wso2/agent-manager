@@ -22,8 +22,8 @@ import (
 	"github.com/google/uuid"
 )
 
-// BudgetUsage is one budget usage's spend in one period, as gateways report it
-// ; each period keeps its own row. Spent is a decimal string in USD.
+// BudgetUsage is one budget usage's spend in one period, as gateways report it;
+// each period keeps its own row. Spent is a decimal string in USD.
 type BudgetUsage struct {
 	BudgetID         uuid.UUID         `gorm:"column:budget_id;primaryKey"`
 	BudgetUsageID    uuid.UUID         `gorm:"column:budget_usage_id;primaryKey"`

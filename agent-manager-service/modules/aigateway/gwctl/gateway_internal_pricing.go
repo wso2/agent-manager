@@ -70,10 +70,10 @@ func (c *gatewayInternalController) PushPricing(w http.ResponseWriter, r *http.R
 	modkit.AuditDetail(r.Context(), "modelCount", saved.Sent)
 	modkit.AuditDetail(r.Context(), "addedCount", saved.Added)
 	if err != nil {
-		var refused *gwsvc.PricingError
+		var refused *gwsvc.BudgetError
 		if errors.As(err, &refused) {
 			log.Warn("Refused gateway pricing", "gatewayId", gatewayID, "reason", refused.Message)
-			httpx.WriteErrorResponseWithReason(w, http.StatusBadRequest, refused.Message, "", refused.Code())
+			httpx.WriteErrorResponseWithReason(w, http.StatusBadRequest, refused.Message, "", refused.Code)
 			return
 		}
 		log.Error("Failed to store gateway pricing", "gatewayId", gatewayID, "error", err)

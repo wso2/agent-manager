@@ -45,12 +45,12 @@ func (c *costController) GetCosts(w http.ResponseWriter, r *http.Request) {
 	ouID := modkit.OrgID(r.Context())
 	org, err := c.core.GetOrg(r.Context(), ouID)
 	if err != nil {
-		writeBudgetError(w, r, err, "Failed to read costs")
+		handleBudgetErrors(w, r, err, "Failed to read costs")
 		return
 	}
 	resp, err := c.costs.Costs(r.Context(), ouID, org.Handle, query.Get("groupBy"), query["filter"])
 	if err != nil {
-		writeBudgetError(w, r, err, "Failed to read costs")
+		handleBudgetErrors(w, r, err, "Failed to read costs")
 		return
 	}
 	httpx.WriteSuccessResponse(w, http.StatusOK, resp)

@@ -39,6 +39,7 @@ import {
   getBudget,
   getBudgetUsage,
   importBudgets,
+  listAllBudgets,
   listBudgets,
   updateBudget,
 } from "../apis/budgets";
@@ -48,6 +49,7 @@ import {
   useApiMutation,
   useApiQuery,
 } from "../../shared/react-query-notifications";
+import { useUIModulePresent } from "../../shared/useUIModulePresent";
 
 /** True for a request that never reached the server (browser "Failed to fetch"). */
 export function isNetworkError(error: unknown): boolean {
@@ -69,7 +71,6 @@ function budgetErrorMessage(verb: string) {
       : (extractServerErrorMessage(error, { maxReasonLength: MAX_SNACKBAR_REASON_LENGTH }) ??
         `Couldn't ${verb} the budget.`);
 }
-import { useUIModulePresent } from "../../shared/useUIModulePresent";
 
 export function useListBudgets(params: ListBudgetsPathParams, query?: ListBudgetsQuery) {
   const { getToken } = useAuthHooks();
@@ -77,6 +78,17 @@ export function useListBudgets(params: ListBudgetsPathParams, query?: ListBudget
   return useApiQuery<BudgetListResponse>({
     queryKey: ["budgets", params, query],
     queryFn: () => listBudgets(params, query, getToken),
+    enabled: gatewayPresent && !!params.orgName,
+  });
+}
+
+/** Lists every budget in an org, for lookups that must see all of them. */
+export function useListAllBudgets(params: ListBudgetsPathParams) {
+  const { getToken } = useAuthHooks();
+  const gatewayPresent = useUIModulePresent("ai-gateway");
+  return useApiQuery<BudgetListResponse>({
+    queryKey: ["budgets", "all", params],
+    queryFn: () => listAllBudgets(params, getToken),
     enabled: gatewayPresent && !!params.orgName,
   });
 }
@@ -129,9 +141,10 @@ export function useUpdateBudget() {
     action: { verb: "update", target: "budget" },
     errorMessage: budgetErrorMessage("update"),
     mutationFn: ({ params, body }) => updateBudget(params, body, getToken),
-    onSuccess: (_data, { params }) => {
+    onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["budgets"] });
-      queryClient.invalidateQueries({ queryKey: ["budget", params] });
+      queryClient.invalidateQueries({ queryKey: ["budget"] });
+      queryClient.invalidateQueries({ queryKey: ["budget-usage"] });
     },
   });
 }
@@ -143,8 +156,9 @@ export function useDeleteBudget() {
     action: { verb: "delete", target: "budget" },
     errorMessage: budgetErrorMessage("delete"),
     mutationFn: (params) => deleteBudget(params, getToken),
-    onSuccess: () => {
+    onSuccess: (_data, params) => {
       queryClient.invalidateQueries({ queryKey: ["budgets"] });
+      queryClient.removeQueries({ queryKey: ["budget", params] });
     },
   });
 }
@@ -160,7 +174,7 @@ export function useCosts(params: GetCostsPathParams, query?: GetCostsQuery) {
 }
 
 /** A CSV file to import, and what to do with rows naming budgets that exist. */
-export interface BudgetImportRequest {
+interface BudgetImportRequest {
   csv: string;
   onExisting: BudgetImportOnExisting;
 }
@@ -193,8 +207,12 @@ export function useImportBudgets(params: ListBudgetsPathParams) {
     },
     mutationFn: ({ csv, onExisting }) =>
       importBudgets(params, csv, { onExisting }, getToken),
-    onSuccess: () => {
+    onSuccess: (_data, { onExisting }) => {
       queryClient.invalidateQueries({ queryKey: ["budgets"] });
+      if (onExisting === "update") {
+        queryClient.invalidateQueries({ queryKey: ["budget"] });
+        queryClient.invalidateQueries({ queryKey: ["budget-usage"] });
+      }
     },
   });
 }

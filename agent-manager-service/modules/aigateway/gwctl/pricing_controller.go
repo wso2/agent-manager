@@ -17,8 +17,8 @@
 package gwctl
 
 import (
+	"fmt"
 	"net/http"
-	"strconv"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsvc"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
@@ -41,6 +41,7 @@ func NewPricingController(pricing gwsvc.PricingService) PricingController {
 const (
 	pricingMaxSearch   = 255
 	pricingMaxProvider = 64
+	pricingMaxLimit    = 200
 )
 
 // GetPricing handles GET /orgs/{orgName}/pricing: a page of the catalog by model name. The
@@ -59,25 +60,22 @@ func (c *pricingController) GetPricing(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteErrorResponseWithReason(w, http.StatusBadRequest, "sort must be model or provider.", "", httpx.ErrCodeValidation)
 		return
 	}
-	for name, dst := range map[string]*int{"limit": &q.Limit, "offset": &q.Offset} {
-		raw := query.Get(name)
-		if raw == "" {
-			continue
-		}
-		n, err := strconv.Atoi(raw)
-		if err != nil || n < 0 || (name == "limit" && (n < 1 || n > 200)) {
-			msg := "limit must be a whole number from 1 to 200."
-			if name == "offset" {
-				msg = "offset must be a whole number of 0 or more."
-			}
-			httpx.WriteErrorResponseWithReason(w, http.StatusBadRequest, msg, "", httpx.ErrCodeValidation)
-			return
-		}
-		*dst = n
+	limit, ok := budgetQueryInt(w, query.Get("limit"), "limit", 1)
+	if !ok {
+		return
 	}
+	if limit > pricingMaxLimit {
+		httpx.WriteErrorResponseWithReason(w, http.StatusBadRequest, fmt.Sprintf("limit must be at most %d.", pricingMaxLimit), "", httpx.ErrCodeValidation)
+		return
+	}
+	offset, ok := budgetQueryInt(w, query.Get("offset"), "offset", 0)
+	if !ok {
+		return
+	}
+	q.Limit, q.Offset = int(limit), int(offset)
 	resp, err := c.pricing.Catalog(r.Context(), q)
 	if err != nil {
-		writeBudgetError(w, r, err, "Failed to read model prices")
+		handleBudgetErrors(w, r, err, "Failed to read model prices")
 		return
 	}
 	httpx.WriteSuccessResponse(w, http.StatusOK, resp)

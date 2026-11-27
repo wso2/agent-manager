@@ -3530,8 +3530,7 @@ func (s *agentConfigurationService) buildLLMProxyUpdateConfig(
 	return proxyConfig, providerUUID, nil
 }
 
-// agentProxyAnnotations names an agent's hidden LLM proxy's project and agent for the
-// gateway's budget policy.
+// agentProxyAnnotations names the proxy's project and agent for the gateway's budget policy.
 func agentProxyAnnotations(projectName, agentName string) map[string]string {
 	if projectName == "" || agentName == "" {
 		return nil

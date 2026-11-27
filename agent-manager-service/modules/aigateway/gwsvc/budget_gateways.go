@@ -69,19 +69,27 @@ func gatewayPayload(b *gwmodels.Budget) gwmodels.BudgetGatewayPayload {
 // SendBudget sends a created or updated budget to the gateways it covers. A failure is
 // logged: the gateway gets the budget when it next connects (GET /budgets).
 func (g *BudgetGateways) SendBudget(ctx context.Context, b *gwmodels.Budget, created bool) {
-	eventType, action := BudgetEventUpdated, "UPDATE"
+	payload := gatewayPayload(b)
 	if created {
-		eventType, action = BudgetEventCreated, "CREATE"
+		g.send(ctx, b, BudgetEventCreated, func(gatewayID string) error {
+			return g.events.BroadcastBudgetCreatedEvent(gatewayID, &payload)
+		})
+		return
 	}
-	g.send(ctx, b, eventType, action, gatewayPayload(b))
+	g.send(ctx, b, BudgetEventUpdated, func(gatewayID string) error {
+		return g.events.BroadcastBudgetUpdatedEvent(gatewayID, &payload)
+	})
 }
 
 // SendBudgetDeleted tells the gateways a budget covered that it was deleted.
 func (g *BudgetGateways) SendBudgetDeleted(ctx context.Context, b *gwmodels.Budget) {
-	g.send(ctx, b, BudgetEventDeleted, "DELETE", gwmodels.BudgetDeletedPayload{BudgetID: b.ID.String()})
+	payload := gwmodels.BudgetDeletedPayload{BudgetID: b.ID.String()}
+	g.send(ctx, b, BudgetEventDeleted, func(gatewayID string) error {
+		return g.events.BroadcastBudgetDeletedEvent(gatewayID, &payload)
+	})
 }
 
-func (g *BudgetGateways) send(ctx context.Context, b *gwmodels.Budget, eventType, action string, payload any) {
+func (g *BudgetGateways) send(ctx context.Context, b *gwmodels.Budget, eventType string, broadcast func(gatewayID string) error) {
 	if b.Origin != gwmodels.BudgetOriginControlPlane {
 		return
 	}
@@ -92,8 +100,7 @@ func (g *BudgetGateways) send(ctx context.Context, b *gwmodels.Budget, eventType
 		return
 	}
 	for _, gatewayID := range gateways {
-		// Keyed by the budget's ID, so a reconnecting gateway is replayed only its latest state.
-		if err := g.events.broadcastEvent(gatewayID, eventType, action, b.ID.String(), payload); err != nil {
+		if err := broadcast(gatewayID); err != nil {
 			slog.Error("Failed to send a budget to a gateway; it gets it when it next connects",
 				"budget", b.Name, "gatewayID", gatewayID, "event", eventType, "error", err)
 		}

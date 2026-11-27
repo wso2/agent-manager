@@ -49,7 +49,7 @@ func TestPricingSaveSanitizesThenAddsTheMissingModels(t *testing.T) {
 func TestPricingSaveWritesNothingForARefusedFile(t *testing.T) {
 	repo := &gwrepomocks.ModelPriceRepositoryMock{}
 	_, err := NewPricingService(repo).Save(context.Background(), []byte(`[]`))
-	var refused *PricingError
+	var refused *BudgetError
 	require.ErrorAs(t, err, &refused)
 	assert.Empty(t, repo.InsertMissingCalls())
 }
@@ -61,7 +61,7 @@ func TestPricingSavePassesAStorageFailureOn(t *testing.T) {
 	}
 	_, err := NewPricingService(repo).Save(context.Background(), []byte(`{"a": {}}`))
 	require.ErrorIs(t, err, boom)
-	var refused *PricingError
+	var refused *BudgetError
 	assert.False(t, errors.As(err, &refused), "a storage failure is not the file's fault")
 }
 

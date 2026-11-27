@@ -155,9 +155,9 @@ func TestSanitizeRefusesWhatIsNotAUsableFile(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, err := SanitizePricing([]byte(body))
-			var refused *PricingError
+			var refused *BudgetError
 			require.ErrorAs(t, err, &refused)
-			assert.Equal(t, "INVALID_PRICING", refused.Code())
+			assert.Equal(t, "INVALID_PRICING", refused.Code)
 		})
 	}
 }
