@@ -209,6 +209,8 @@ export function useImportBudgets(params: ListBudgetsPathParams) {
       importBudgets(params, csv, { onExisting }, getToken),
     onSuccess: (_data, { onExisting }) => {
       queryClient.invalidateQueries({ queryKey: ["budgets"] });
+      // Invalidating alone left an empty list the page was showing as it was: refetch it now.
+      queryClient.refetchQueries({ queryKey: ["budgets"], type: "all" });
       if (onExisting === "update") {
         queryClient.invalidateQueries({ queryKey: ["budget"] });
         queryClient.invalidateQueries({ queryKey: ["budget-usage"] });

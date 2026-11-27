@@ -104,26 +104,6 @@ export class BudgetWizardPage {
   }
 }
 
-/** The "Import budgets" dialog on the organization's list. */
-export class ImportBudgetsDialog {
-  readonly dialog: Locator;
-  readonly selectFile: Locator;
-  readonly importNow: Locator;
-
-  constructor(readonly page: Page) {
-    this.dialog = page.getByRole('dialog', { name: 'Import budgets' });
-    this.selectFile = this.dialog.getByRole('button', { name: /Select CSV file|Replace file/ });
-    this.importNow = this.dialog.getByRole('button', { name: 'Import budgets' });
-  }
-
-  /** Chooses a CSV file through the file picker. */
-  async choose(name: string, csv: string): Promise<void> {
-    const picker = this.page.waitForEvent('filechooser');
-    await this.selectFile.click();
-    await (await picker).setFiles({ name, mimeType: 'text/csv', buffer: Buffer.from(csv) });
-  }
-}
-
 /** The quick "Add budget for <project>" dialog on a project's Budgets page. */
 export class QuickBudgetDialog {
   readonly dialog: Locator;
@@ -133,7 +113,7 @@ export class QuickBudgetDialog {
 
   constructor(readonly page: Page, entity: string) {
     this.dialog = page.getByRole('dialog', { name: `Add budget for ${entity}` });
-    this.name = this.dialog.getByLabel('Name', { exact: true });
+    this.name = this.dialog.getByLabel(/^Name/);
     this.amount = this.dialog.getByLabel('Amount');
     this.create = this.dialog.getByRole('button', { name: 'Create budget' });
   }
