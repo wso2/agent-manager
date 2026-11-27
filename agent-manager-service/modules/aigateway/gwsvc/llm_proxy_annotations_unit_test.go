@@ -17,17 +17,13 @@
 package gwsvc
 
 import (
-	"context"
 	"testing"
 
-	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"gopkg.in/yaml.v3"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
-	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
-	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo/gwrepomocks"
 )
 
 func TestAgentProxyAnnotations(t *testing.T) {
@@ -59,29 +55,4 @@ func TestRenderLLMProxy_SetsTheAnnotationsOnItsMetadata(t *testing.T) {
 	content, err = renderLLMProxy(proxy, provider, nil)
 	require.NoError(t, err)
 	assert.NotContains(t, read(content), "annotations", "a proxy no single agent uses carries none")
-}
-
-func TestAgentAnnotations_UsesTheStoredAnnotations(t *testing.T) {
-	stored := agentProxyAnnotations("api-platform", "hotel-booking")
-	mappings := &gwrepomocks.EnvAgentModelMappingRepositoryMock{}
-	got, err := agentAnnotations(context.Background(), mappings, &gwmodels.LLMProxy{Configuration: gwmodels.LLMProxyConfig{Annotations: stored}})
-	require.NoError(t, err)
-	assert.Equal(t, stored, got, "stored annotations are used without a lookup")
-	assert.Empty(t, mappings.ListAgentConsumersByProxyUUIDsCalls())
-}
-
-func TestAgentAnnotations_AHiddenProxyWithoutThemNamesItsOneAgent(t *testing.T) {
-	proxy := &gwmodels.LLMProxy{UUID: uuid.New()}
-	consumers := []gwrepo.AgentConsumer{{ProjectName: "api-platform", AgentID: "hotel-booking"}}
-	mappings := &gwrepomocks.EnvAgentModelMappingRepositoryMock{
-		ListAgentConsumersByProxyUUIDsFunc: func(context.Context, []uuid.UUID) ([]gwrepo.AgentConsumer, error) { return consumers, nil },
-	}
-	got, err := agentAnnotations(context.Background(), mappings, proxy)
-	require.NoError(t, err)
-	assert.Equal(t, agentProxyAnnotations("api-platform", "hotel-booking"), got)
-
-	consumers = append(consumers, gwrepo.AgentConsumer{ProjectName: "api-platform", AgentID: "billing"})
-	got, err = agentAnnotations(context.Background(), mappings, proxy)
-	require.NoError(t, err)
-	assert.Nil(t, got, "a proxy several agents use names none")
 }

@@ -161,8 +161,11 @@ func costRow(ouID string, c GatewayCostUsage) (gwmodels.CostUsage, error) {
 	if strings.TrimSpace(c.LLMProvider) == "" {
 		return gwmodels.CostUsage{}, fmt.Errorf("llmProvider is empty")
 	}
-	if _, ok := new(big.Rat).SetString(c.Cost); !ok {
-		return gwmodels.CostUsage{}, fmt.Errorf("cost %q is not a decimal", c.Cost)
+	if cost, ok := new(big.Rat).SetString(c.Cost); !ok || cost.Sign() < 0 {
+		return gwmodels.CostUsage{}, fmt.Errorf("cost %q is not a non-negative decimal", c.Cost)
+	}
+	if c.MissingPriceRequests < 0 || c.UsageUnavailableRequests < 0 {
+		return gwmodels.CostUsage{}, fmt.Errorf("request counts must not be negative")
 	}
 	optional := func(v string) *string {
 		if v = strings.TrimSpace(v); v != "" {

@@ -1233,10 +1233,6 @@ func normalizeBudgetExemptions(in []gwspec.BudgetExemption) ([]gwmodels.BudgetEx
 	empty := func(p *string) bool { return p == nil || *p == "" }
 	for i, e := range in {
 		field := fmt.Sprintf("exemptions[%d]", i)
-		if slices.Contains([]string{budgetTypeProject, budgetTypeAgent, budgetTypeAttribute, budgetTypeAPIKey}, e.Type) &&
-			!slices.Contains(gatewayConsumerTypes, e.Type) {
-			return nil, unsupportedConsumer(field+".type", e.Type)
-		}
 		switch e.Type {
 		case budgetTypeProject:
 			if empty(e.Id) || e.Project != nil || e.Expression != nil {

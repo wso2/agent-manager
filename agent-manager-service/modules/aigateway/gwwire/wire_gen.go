@@ -37,7 +37,7 @@ func Initialize(db *gorm.DB, logger *slog.Logger, coreAPI modkit.CoreAPI, settin
 		return nil, err
 	}
 	llmProviderKind := gwsvc.NewLLMProviderKind(db)
-	llmProxyKind := gwsvc.NewLLMProxyKind(db, coreAPI, gatewayRepository, deploymentRepository)
+	llmProxyKind := gwsvc.NewLLMProxyKind(db, gatewayRepository, deploymentRepository)
 	mcpProxyKind := gwsvc.NewMCPProxyKind(db, gatewayRepository, deploymentRepository)
 	txRunner := ProvideTxRunner(db)
 	platformAgentExposureRepository := ProvidePlatformAgentExposureRepository(db)

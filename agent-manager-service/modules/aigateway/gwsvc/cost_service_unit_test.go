@@ -185,10 +185,12 @@ func TestCostService_RecordsReportsAndSkipsBadOrOldOnes(t *testing.T) {
 		{Month: "2026-11-01", CostKey: "x", LLMProvider: "openai", Cost: "1"},
 		{Month: "2026-11-01", CostKey: uuid.New().String(), Cost: "1"},
 		{Month: "2026-11-01", CostKey: uuid.New().String(), LLMProvider: "openai", Cost: "ten"},
+		{Month: "2026-11-01", CostKey: uuid.New().String(), LLMProvider: "openai", Cost: "-5"},
+		{Month: "2026-11-01", CostKey: uuid.New().String(), LLMProvider: "openai", Cost: "1", MissingPriceRequests: -1},
 	}))
 	calls := repo.RecordCalls()
 	require.Len(t, calls, 1, "one write per message")
-	require.Len(t, calls[0].Rows, 1, "older than the kept months, or unreadable: skipped")
+	require.Len(t, calls[0].Rows, 1, "older than the kept months, unreadable or negative: skipped")
 	row := calls[0].Rows[0]
 	assert.Equal(t, key, row.CostKey.String())
 	assert.Equal(t, "api-platform", *row.Project)
