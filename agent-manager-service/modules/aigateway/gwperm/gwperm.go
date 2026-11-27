@@ -190,6 +190,7 @@ func join(lists ...[]string) []string {
 var RoleGrants = map[string][]string{
 	RoleAdmin: join(gatewayAll, providerAll, templateAll, proxyAll, mcpAll, scopeAll, identityAll, budgetAll,
 		[]string{"catalog.read", "agent-api-keys.manage", "deploy.non-production", "deploy.production"}),
+	// A Developer reads the organization's costs and budgets (costs.read) but cannot change them.
 	RoleDeveloper: join([]string{
 		"gateways.read", "llm-provider-templates.read",
 		"llm-providers.read", "llm-providers.configure-guardrail", "llm-providers.connect",
