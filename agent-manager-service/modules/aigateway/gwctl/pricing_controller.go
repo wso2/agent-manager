@@ -20,6 +20,7 @@ import (
 	"fmt"
 	"net/http"
 
+	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsvc"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 )
@@ -44,8 +45,8 @@ const (
 	pricingMaxLimit    = 200
 )
 
-// GetPricing handles GET /orgs/{orgName}/pricing: a page of the catalog by model name. The
-// catalog is the same for every organization.
+// GetPricing handles GET /orgs/{orgName}/pricing: a page of the caller's organization's
+// catalog by model name.
 func (c *pricingController) GetPricing(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query()
 	q := gwsvc.PricingQuery{Search: query.Get("search"), Provider: query.Get("provider")}
@@ -73,7 +74,7 @@ func (c *pricingController) GetPricing(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	q.Limit, q.Offset = int(limit), int(offset)
-	resp, err := c.pricing.Catalog(r.Context(), q)
+	resp, err := c.pricing.Catalog(r.Context(), modkit.OrgID(r.Context()), q)
 	if err != nil {
 		handleBudgetErrors(w, r, err, "Failed to read model prices")
 		return

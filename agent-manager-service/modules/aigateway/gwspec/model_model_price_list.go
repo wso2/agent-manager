@@ -20,7 +20,7 @@ var _ MappedNullable = &ModelPriceList{}
 
 // ModelPriceList A page of the model price catalog
 type ModelPriceList struct {
-	// When the newest model was added; null with no prices
+	// When a price was last added or changed; null with no prices
 	UpdatedAt NullableTime `json:"updatedAt,omitempty"`
 	// Every provider in the catalog, sorted
 	Providers []string `json:"providers"`

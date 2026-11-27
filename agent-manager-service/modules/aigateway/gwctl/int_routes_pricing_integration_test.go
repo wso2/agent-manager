@@ -35,7 +35,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwtest"
 )
 
-// emptyPriceCatalog clears the global price catalog, now and when the test ends.
+// emptyPriceCatalog clears every organization's price catalog, now and when the test ends.
 func emptyPriceCatalog(t *testing.T) {
 	t.Helper()
 	clear := func() { require.NoError(t, db.GetDB().Exec("DELETE FROM mod_ai_gateway_model_prices").Error) }
@@ -120,12 +120,13 @@ func TestINTRoutesPricingPushIsStoredAndServed(t *testing.T) {
 	assert.EqualValues(t, 1, getPrices(t, a, "?provider=p3&search=model-0003")["total"])
 	assert.EqualValues(t, 57, getPrices(t, a, "?provider=p0")["total"])
 
-	// A second push, with other prices and one more model: the first prices stay.
+	// A second push, with other prices and one more model: the last push wins, and the model
+	// the first file listed that this one does too is updated, not duplicated.
 	again := strings.Replace(priceFile(841, "9e-06"), `"not-an-entry"`, `"extra-model": {"provider": "p0", "input_cost_per_token": 1e-06}, "not-an-entry"`, 1)
 	rec = a.call(http.MethodPost, push, again)
 	require.Equal(t, http.StatusNoContent, rec.Code, rec.Body.String())
 	after := getPrices(t, a, "?search=model-0001")
-	assert.Equal(t, "2.50", pricedModel(t, after, "model-0001")["inputPer1M"], "the first one wins")
+	assert.Equal(t, "9.00", pricedModel(t, after, "model-0001")["inputPer1M"], "the last push wins")
 	assert.EqualValues(t, 842, getPrices(t, a, "")["total"], "the new model is added")
 	assert.Equal(t, "1.00", pricedModel(t, getPrices(t, a, "?search=extra-model"), "extra-model")["inputPer1M"])
 }

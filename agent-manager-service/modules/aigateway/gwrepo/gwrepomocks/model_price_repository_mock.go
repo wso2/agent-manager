@@ -18,17 +18,17 @@ import (
 //
 //		// make and configure a mocked gwrepo.ModelPriceRepository
 //		mockedModelPriceRepository := &ModelPriceRepositoryMock{
-//			InsertMissingFunc: func(ctx context.Context, rows []gwmodels.ModelPrice) (int, error) {
-//				panic("mock out the InsertMissing method")
-//			},
-//			ListFunc: func(ctx context.Context, f gwrepo.ModelPriceFilter) ([]gwmodels.ModelPrice, int64, error) {
+//			ListFunc: func(ctx context.Context, orgID string, f gwrepo.ModelPriceFilter) ([]gwmodels.ModelPrice, int64, error) {
 //				panic("mock out the List method")
 //			},
-//			NewestFunc: func(ctx context.Context) (*time.Time, error) {
+//			NewestFunc: func(ctx context.Context, orgID string) (*time.Time, error) {
 //				panic("mock out the Newest method")
 //			},
-//			ProvidersFunc: func(ctx context.Context) ([]string, error) {
+//			ProvidersFunc: func(ctx context.Context, orgID string) ([]string, error) {
 //				panic("mock out the Providers method")
+//			},
+//			UpsertFunc: func(ctx context.Context, orgID string, rows []gwmodels.ModelPrice) (gwrepo.PriceChanges, error) {
+//				panic("mock out the Upsert method")
 //			},
 //		}
 //
@@ -37,31 +37,26 @@ import (
 //
 //	}
 type ModelPriceRepositoryMock struct {
-	// InsertMissingFunc mocks the InsertMissing method.
-	InsertMissingFunc func(ctx context.Context, rows []gwmodels.ModelPrice) (int, error)
-
 	// ListFunc mocks the List method.
-	ListFunc func(ctx context.Context, f gwrepo.ModelPriceFilter) ([]gwmodels.ModelPrice, int64, error)
+	ListFunc func(ctx context.Context, orgID string, f gwrepo.ModelPriceFilter) ([]gwmodels.ModelPrice, int64, error)
 
 	// NewestFunc mocks the Newest method.
-	NewestFunc func(ctx context.Context) (*time.Time, error)
+	NewestFunc func(ctx context.Context, orgID string) (*time.Time, error)
 
 	// ProvidersFunc mocks the Providers method.
-	ProvidersFunc func(ctx context.Context) ([]string, error)
+	ProvidersFunc func(ctx context.Context, orgID string) ([]string, error)
+
+	// UpsertFunc mocks the Upsert method.
+	UpsertFunc func(ctx context.Context, orgID string, rows []gwmodels.ModelPrice) (gwrepo.PriceChanges, error)
 
 	// calls tracks calls to the methods.
 	calls struct {
-		// InsertMissing holds details about calls to the InsertMissing method.
-		InsertMissing []struct {
-			// Ctx is the ctx argument value.
-			Ctx context.Context
-			// Rows is the rows argument value.
-			Rows []gwmodels.ModelPrice
-		}
 		// List holds details about calls to the List method.
 		List []struct {
 			// Ctx is the ctx argument value.
 			Ctx context.Context
+			// OrgID is the orgID argument value.
+			OrgID string
 			// F is the f argument value.
 			F gwrepo.ModelPriceFilter
 		}
@@ -69,71 +64,50 @@ type ModelPriceRepositoryMock struct {
 		Newest []struct {
 			// Ctx is the ctx argument value.
 			Ctx context.Context
+			// OrgID is the orgID argument value.
+			OrgID string
 		}
 		// Providers holds details about calls to the Providers method.
 		Providers []struct {
 			// Ctx is the ctx argument value.
 			Ctx context.Context
+			// OrgID is the orgID argument value.
+			OrgID string
+		}
+		// Upsert holds details about calls to the Upsert method.
+		Upsert []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// OrgID is the orgID argument value.
+			OrgID string
+			// Rows is the rows argument value.
+			Rows []gwmodels.ModelPrice
 		}
 	}
-	lockInsertMissing sync.RWMutex
-	lockList          sync.RWMutex
-	lockNewest        sync.RWMutex
-	lockProviders     sync.RWMutex
-}
-
-// InsertMissing calls InsertMissingFunc.
-func (mock *ModelPriceRepositoryMock) InsertMissing(ctx context.Context, rows []gwmodels.ModelPrice) (int, error) {
-	if mock.InsertMissingFunc == nil {
-		panic("ModelPriceRepositoryMock.InsertMissingFunc: method is nil but ModelPriceRepository.InsertMissing was just called")
-	}
-	callInfo := struct {
-		Ctx  context.Context
-		Rows []gwmodels.ModelPrice
-	}{
-		Ctx:  ctx,
-		Rows: rows,
-	}
-	mock.lockInsertMissing.Lock()
-	mock.calls.InsertMissing = append(mock.calls.InsertMissing, callInfo)
-	mock.lockInsertMissing.Unlock()
-	return mock.InsertMissingFunc(ctx, rows)
-}
-
-// InsertMissingCalls gets all the calls that were made to InsertMissing.
-// Check the length with:
-//
-//	len(mockedModelPriceRepository.InsertMissingCalls())
-func (mock *ModelPriceRepositoryMock) InsertMissingCalls() []struct {
-	Ctx  context.Context
-	Rows []gwmodels.ModelPrice
-} {
-	var calls []struct {
-		Ctx  context.Context
-		Rows []gwmodels.ModelPrice
-	}
-	mock.lockInsertMissing.RLock()
-	calls = mock.calls.InsertMissing
-	mock.lockInsertMissing.RUnlock()
-	return calls
+	lockList      sync.RWMutex
+	lockNewest    sync.RWMutex
+	lockProviders sync.RWMutex
+	lockUpsert    sync.RWMutex
 }
 
 // List calls ListFunc.
-func (mock *ModelPriceRepositoryMock) List(ctx context.Context, f gwrepo.ModelPriceFilter) ([]gwmodels.ModelPrice, int64, error) {
+func (mock *ModelPriceRepositoryMock) List(ctx context.Context, orgID string, f gwrepo.ModelPriceFilter) ([]gwmodels.ModelPrice, int64, error) {
 	if mock.ListFunc == nil {
 		panic("ModelPriceRepositoryMock.ListFunc: method is nil but ModelPriceRepository.List was just called")
 	}
 	callInfo := struct {
-		Ctx context.Context
-		F   gwrepo.ModelPriceFilter
+		Ctx   context.Context
+		OrgID string
+		F     gwrepo.ModelPriceFilter
 	}{
-		Ctx: ctx,
-		F:   f,
+		Ctx:   ctx,
+		OrgID: orgID,
+		F:     f,
 	}
 	mock.lockList.Lock()
 	mock.calls.List = append(mock.calls.List, callInfo)
 	mock.lockList.Unlock()
-	return mock.ListFunc(ctx, f)
+	return mock.ListFunc(ctx, orgID, f)
 }
 
 // ListCalls gets all the calls that were made to List.
@@ -141,12 +115,14 @@ func (mock *ModelPriceRepositoryMock) List(ctx context.Context, f gwrepo.ModelPr
 //
 //	len(mockedModelPriceRepository.ListCalls())
 func (mock *ModelPriceRepositoryMock) ListCalls() []struct {
-	Ctx context.Context
-	F   gwrepo.ModelPriceFilter
+	Ctx   context.Context
+	OrgID string
+	F     gwrepo.ModelPriceFilter
 } {
 	var calls []struct {
-		Ctx context.Context
-		F   gwrepo.ModelPriceFilter
+		Ctx   context.Context
+		OrgID string
+		F     gwrepo.ModelPriceFilter
 	}
 	mock.lockList.RLock()
 	calls = mock.calls.List
@@ -155,19 +131,21 @@ func (mock *ModelPriceRepositoryMock) ListCalls() []struct {
 }
 
 // Newest calls NewestFunc.
-func (mock *ModelPriceRepositoryMock) Newest(ctx context.Context) (*time.Time, error) {
+func (mock *ModelPriceRepositoryMock) Newest(ctx context.Context, orgID string) (*time.Time, error) {
 	if mock.NewestFunc == nil {
 		panic("ModelPriceRepositoryMock.NewestFunc: method is nil but ModelPriceRepository.Newest was just called")
 	}
 	callInfo := struct {
-		Ctx context.Context
+		Ctx   context.Context
+		OrgID string
 	}{
-		Ctx: ctx,
+		Ctx:   ctx,
+		OrgID: orgID,
 	}
 	mock.lockNewest.Lock()
 	mock.calls.Newest = append(mock.calls.Newest, callInfo)
 	mock.lockNewest.Unlock()
-	return mock.NewestFunc(ctx)
+	return mock.NewestFunc(ctx, orgID)
 }
 
 // NewestCalls gets all the calls that were made to Newest.
@@ -175,10 +153,12 @@ func (mock *ModelPriceRepositoryMock) Newest(ctx context.Context) (*time.Time, e
 //
 //	len(mockedModelPriceRepository.NewestCalls())
 func (mock *ModelPriceRepositoryMock) NewestCalls() []struct {
-	Ctx context.Context
+	Ctx   context.Context
+	OrgID string
 } {
 	var calls []struct {
-		Ctx context.Context
+		Ctx   context.Context
+		OrgID string
 	}
 	mock.lockNewest.RLock()
 	calls = mock.calls.Newest
@@ -187,19 +167,21 @@ func (mock *ModelPriceRepositoryMock) NewestCalls() []struct {
 }
 
 // Providers calls ProvidersFunc.
-func (mock *ModelPriceRepositoryMock) Providers(ctx context.Context) ([]string, error) {
+func (mock *ModelPriceRepositoryMock) Providers(ctx context.Context, orgID string) ([]string, error) {
 	if mock.ProvidersFunc == nil {
 		panic("ModelPriceRepositoryMock.ProvidersFunc: method is nil but ModelPriceRepository.Providers was just called")
 	}
 	callInfo := struct {
-		Ctx context.Context
+		Ctx   context.Context
+		OrgID string
 	}{
-		Ctx: ctx,
+		Ctx:   ctx,
+		OrgID: orgID,
 	}
 	mock.lockProviders.Lock()
 	mock.calls.Providers = append(mock.calls.Providers, callInfo)
 	mock.lockProviders.Unlock()
-	return mock.ProvidersFunc(ctx)
+	return mock.ProvidersFunc(ctx, orgID)
 }
 
 // ProvidersCalls gets all the calls that were made to Providers.
@@ -207,13 +189,55 @@ func (mock *ModelPriceRepositoryMock) Providers(ctx context.Context) ([]string, 
 //
 //	len(mockedModelPriceRepository.ProvidersCalls())
 func (mock *ModelPriceRepositoryMock) ProvidersCalls() []struct {
-	Ctx context.Context
+	Ctx   context.Context
+	OrgID string
 } {
 	var calls []struct {
-		Ctx context.Context
+		Ctx   context.Context
+		OrgID string
 	}
 	mock.lockProviders.RLock()
 	calls = mock.calls.Providers
 	mock.lockProviders.RUnlock()
+	return calls
+}
+
+// Upsert calls UpsertFunc.
+func (mock *ModelPriceRepositoryMock) Upsert(ctx context.Context, orgID string, rows []gwmodels.ModelPrice) (gwrepo.PriceChanges, error) {
+	if mock.UpsertFunc == nil {
+		panic("ModelPriceRepositoryMock.UpsertFunc: method is nil but ModelPriceRepository.Upsert was just called")
+	}
+	callInfo := struct {
+		Ctx   context.Context
+		OrgID string
+		Rows  []gwmodels.ModelPrice
+	}{
+		Ctx:   ctx,
+		OrgID: orgID,
+		Rows:  rows,
+	}
+	mock.lockUpsert.Lock()
+	mock.calls.Upsert = append(mock.calls.Upsert, callInfo)
+	mock.lockUpsert.Unlock()
+	return mock.UpsertFunc(ctx, orgID, rows)
+}
+
+// UpsertCalls gets all the calls that were made to Upsert.
+// Check the length with:
+//
+//	len(mockedModelPriceRepository.UpsertCalls())
+func (mock *ModelPriceRepositoryMock) UpsertCalls() []struct {
+	Ctx   context.Context
+	OrgID string
+	Rows  []gwmodels.ModelPrice
+} {
+	var calls []struct {
+		Ctx   context.Context
+		OrgID string
+		Rows  []gwmodels.ModelPrice
+	}
+	mock.lockUpsert.RLock()
+	calls = mock.calls.Upsert
+	mock.lockUpsert.RUnlock()
 	return calls
 }

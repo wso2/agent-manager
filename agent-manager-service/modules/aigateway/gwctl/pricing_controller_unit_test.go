@@ -27,21 +27,23 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwspec"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsvc"
 )
 
 type fakePricing struct {
 	got gwsvc.PricingQuery
+	org string
 	err error
 }
 
-func (f *fakePricing) Save(context.Context, []byte) (gwsvc.PricingSaved, error) {
+func (f *fakePricing) Save(context.Context, string, []byte) (gwsvc.PricingSaved, error) {
 	return gwsvc.PricingSaved{}, nil
 }
 
-func (f *fakePricing) Catalog(_ context.Context, q gwsvc.PricingQuery) (*gwspec.ModelPriceList, error) {
-	f.got = q
+func (f *fakePricing) Catalog(_ context.Context, orgID string, q gwsvc.PricingQuery) (*gwspec.ModelPriceList, error) {
+	f.got, f.org = q, orgID
 	if f.err != nil {
 		return nil, f.err
 	}
@@ -93,4 +95,13 @@ func TestGetPricingAnswers500WhenTheCatalogCannotBeRead(t *testing.T) {
 	w := getPricing(t, &fakePricing{err: errors.New("database is down")}, "")
 	require.Equal(t, http.StatusInternalServerError, w.Code)
 	assert.NotContains(t, w.Body.String(), "database is down", "internal errors stay out of the response")
+}
+
+func TestGetPricingReadsTheCallersOrganization(t *testing.T) {
+	svc := &fakePricing{}
+	req := httptest.NewRequest(http.MethodGet, "/orgs/acme/pricing", nil).WithContext(modkit.WithOrgID(context.Background(), "org-7"))
+	w := httptest.NewRecorder()
+	NewPricingController(svc).GetPricing(w, req)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	assert.Equal(t, "org-7", svc.org, "the organization comes from the caller, not the path")
 }

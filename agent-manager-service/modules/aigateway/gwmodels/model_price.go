@@ -18,16 +18,18 @@ package gwmodels
 
 import "time"
 
-// ModelPrice is one model's price, as a gateway's price file lists it, sanitized: the
-// catalog is global and read-only, and a stored model is never changed. Prices are exact
-// decimal strings in USD per 1 million tokens; a field the file lacked is nil.
+// ModelPrice is one model's price in an organization's catalog, as a gateway of that
+// organization listed it in its price file, sanitized: read-only through the API, and the
+// last push of a model wins. Prices are exact decimal strings in USD per 1 million tokens;
+// a field the file lacked is nil.
 type ModelPrice struct {
+	OrgID                 string    `gorm:"column:org_id;primaryKey"`
 	Model                 string    `gorm:"column:model;primaryKey"`
 	Provider              *string   `gorm:"column:provider"`
 	InputPerMillion       *string   `gorm:"column:input_per_million"`
 	OutputPerMillion      *string   `gorm:"column:output_per_million"`
 	CachedInputPerMillion *string   `gorm:"column:cached_input_per_million"`
-	CreatedAt             time.Time `gorm:"column:created_at"`
+	UpdatedAt             time.Time `gorm:"column:updated_at"`
 }
 
 func (ModelPrice) TableName() string { return "mod_ai_gateway_model_prices" }

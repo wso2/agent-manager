@@ -29,8 +29,9 @@ import (
 )
 
 // PushPricing handles POST /api/internal/v1/gateways/{gatewayId}/pricing.
-// A gateway sends its model price file (model_prices.json) after it connects; the
-// models not stored yet join the global catalog, and the stored ones are left as they are.
+// A gateway sends its model price file (model_prices.json) after it connects; its
+// organization's catalog takes it: new models are added and changed prices replace the
+// stored ones, so the last push wins.
 func (c *gatewayInternalController) PushPricing(w http.ResponseWriter, r *http.Request) {
 	log := logger.GetLogger(r.Context())
 	gatewayID := r.PathValue("gatewayId")
@@ -65,10 +66,11 @@ func (c *gatewayInternalController) PushPricing(w http.ResponseWriter, r *http.R
 
 	// Recorded after the fact, as the manifest push is: the gateway is a machine client
 	// that retries, so refusing the push when the trail is unavailable gains nothing.
-	saved, err := c.pricingService.Save(r.Context(), body)
+	saved, err := c.pricingService.Save(r.Context(), identity.OUID, body)
 	modkit.AuditResource(r.Context(), gwaudit.ResourceGateway, gatewayID, "")
 	modkit.AuditDetail(r.Context(), "modelCount", saved.Sent)
 	modkit.AuditDetail(r.Context(), "addedCount", saved.Added)
+	modkit.AuditDetail(r.Context(), "updatedCount", saved.Updated)
 	if err != nil {
 		var refused *gwsvc.BudgetError
 		if errors.As(err, &refused) {
@@ -80,6 +82,6 @@ func (c *gatewayInternalController) PushPricing(w http.ResponseWriter, r *http.R
 		http.Error(w, "Failed to store gateway pricing", http.StatusInternalServerError)
 		return
 	}
-	log.Info("Stored gateway pricing", "gatewayId", gatewayID, "models", saved.Sent, "skipped", saved.Skipped, "added", saved.Added)
+	log.Info("Stored gateway pricing", "gatewayId", gatewayID, "models", saved.Sent, "skipped", saved.Skipped, "added", saved.Added, "updated", saved.Updated)
 	w.WriteHeader(http.StatusNoContent)
 }

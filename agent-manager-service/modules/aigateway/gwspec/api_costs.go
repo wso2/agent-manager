@@ -243,7 +243,7 @@ func (r ApiGetModelPricesRequest) Execute() (*ModelPriceList, *http.Response, er
 /*
 GetModelPrices Model prices
 
-The model prices the gateways use, USD per 1M tokens, read-only. One catalog shared by every organization: gateways send their price file after they connect, and a model already stored is kept as it is. Needs costs.read.
+The model prices the gateways use, USD per 1M tokens, read-only. One catalog per organization: gateways send their price file after they connect, new models are added and a changed price replaces the stored one, so the last push wins; models a file no longer lists are kept. Needs costs.read.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
 	@param orgName Organization name

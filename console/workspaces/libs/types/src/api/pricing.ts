@@ -32,7 +32,7 @@ export interface ModelPrice {
 
 /** The pricing catalog, one page of it. */
 export interface PricingResponse {
-  /** When the newest model was added; null with no prices. */
+  /** When a price was last added or changed; null with no prices. */
   updatedAt: string | null;
   /** Every provider in the catalog, sorted (not only those on the page). */
   providers: string[];

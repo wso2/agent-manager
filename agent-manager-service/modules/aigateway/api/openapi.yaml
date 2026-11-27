@@ -7133,9 +7133,10 @@ paths:
     get:
       summary: Model prices
       description: >-
-        The model prices the gateways use, USD per 1M tokens, read-only. One catalog shared by
-        every organization: gateways send their price file after they connect, and a model
-        already stored is kept as it is. Needs costs.read.
+        The model prices the gateways use, USD per 1M tokens, read-only. One catalog per
+        organization: gateways send their price file after they connect, new models are added
+        and a changed price replaces the stored one, so the last push wins; models a file no
+        longer lists are kept. Needs costs.read.
       operationId: getModelPrices
       tags:
         - Costs
@@ -7420,7 +7421,7 @@ components:
           type: string
           format: date-time
           nullable: true
-          description: When the newest model was added; null with no prices
+          description: When a price was last added or changed; null with no prices
         providers:
           type: array
           description: Every provider in the catalog, sorted

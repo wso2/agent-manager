@@ -38,19 +38,24 @@ type ModelPriceFilter struct {
 	Limit, Offset int
 }
 
-// ModelPriceRepository keeps the global model price catalog.
+// PriceChanges is what a push did to an organization's catalog: the models it added and the
+// stored prices it replaced. A model listed with the price it already has is neither.
+type PriceChanges struct{ Added, Updated int }
+
+// ModelPriceRepository keeps each organization's model price catalog.
 //
 //go:generate moq -rm -fmt goimports -skip-ensure -pkg gwrepomocks -out gwrepomocks/model_price_repository_mock.go . ModelPriceRepository:ModelPriceRepositoryMock
 type ModelPriceRepository interface {
-	// InsertMissing stores the models not stored yet and leaves the others as they are,
-	// in one transaction. It returns how many it added.
-	InsertMissing(ctx context.Context, rows []gwmodels.ModelPrice) (int, error)
-	// List returns a page of the catalog and how many models match the filter.
-	List(ctx context.Context, f ModelPriceFilter) ([]gwmodels.ModelPrice, int64, error)
-	// Providers returns the distinct providers of the whole catalog, sorted.
-	Providers(ctx context.Context) ([]string, error)
-	// Newest returns when the newest model was added, or nil with an empty catalog.
-	Newest(ctx context.Context) (*time.Time, error)
+	// Upsert puts rows into the organization's catalog, in one transaction: a model not stored
+	// yet is added and a stored one whose price differs is replaced, so the last push wins.
+	// A model with the price it already has is not written.
+	Upsert(ctx context.Context, orgID string, rows []gwmodels.ModelPrice) (PriceChanges, error)
+	// List returns a page of the organization's catalog and how many models match the filter.
+	List(ctx context.Context, orgID string, f ModelPriceFilter) ([]gwmodels.ModelPrice, int64, error)
+	// Providers returns the distinct providers of the organization's catalog, sorted.
+	Providers(ctx context.Context, orgID string) ([]string, error)
+	// Newest returns when a price was last added or changed, or nil with an empty catalog.
+	Newest(ctx context.Context, orgID string) (*time.Time, error)
 }
 
 type modelPriceRepository struct {
@@ -62,55 +67,78 @@ func NewModelPriceRepository(db *gorm.DB) ModelPriceRepository {
 	return &modelPriceRepository{db: db}
 }
 
-func (r *modelPriceRepository) InsertMissing(ctx context.Context, rows []gwmodels.ModelPrice) (int, error) {
+func (r *modelPriceRepository) Upsert(ctx context.Context, orgID string, rows []gwmodels.ModelPrice) (PriceChanges, error) {
 	if len(rows) == 0 {
-		return 0, nil
+		return PriceChanges{}, nil
 	}
 	now := dbx.Now()
-	added := 0
+	var changes PriceChanges
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		// Most pushes find every model stored: read which are, so those cost no write.
-		stored := make(map[string]bool, len(rows))
+		// Most pushes find every price stored as it is: read what is stored, so those cost no write.
+		stored := make(map[string]gwmodels.ModelPrice, len(rows))
 		names := make([]string, 0, len(rows))
 		for _, row := range rows {
 			names = append(names, row.Model)
 		}
 		for _, chunk := range dbx.Chunks(names) {
-			var found []string
-			if err := tx.Model(&gwmodels.ModelPrice{}).Where("model IN ?", chunk).Pluck("model", &found).Error; err != nil {
+			var found []gwmodels.ModelPrice
+			if err := tx.Where("org_id = ? AND model IN ?", orgID, chunk).Find(&found).Error; err != nil {
 				return fmt.Errorf("failed to read stored model prices: %w", err)
 			}
-			for _, name := range found {
-				stored[name] = true
+			for _, f := range found {
+				stored[f.Model] = f
 			}
 		}
-		// A model another push stored meanwhile is not an error: the first one stays.
 		for _, row := range rows {
-			if stored[row.Model] {
+			row.OrgID, row.UpdatedAt = orgID, now
+			current, exists := stored[row.Model]
+			if exists && samePrice(current, row) {
 				continue
 			}
-			row.CreatedAt = now
-			inserted, err := dbx.InsertIfAbsent(tx, &row)
-			if err != nil {
-				return fmt.Errorf("failed to store model price: %w", err)
+			if !exists {
+				inserted, err := dbx.InsertIfAbsent(tx, &row)
+				if err != nil {
+					return fmt.Errorf("failed to store model price: %w", err)
+				}
+				if inserted {
+					changes.Added++
+					continue
+				}
+				// Another push stored it meanwhile; this one is later, so it replaces it.
 			}
-			if inserted {
-				added++
+			res := tx.Model(&gwmodels.ModelPrice{}).Where("org_id = ? AND model = ?", orgID, row.Model).
+				Select("provider", "input_per_million", "output_per_million", "cached_input_per_million", "updated_at").Updates(&row)
+			if res.Error != nil {
+				return fmt.Errorf("failed to update model price: %w", res.Error)
 			}
+			changes.Updated++
 		}
 		return nil
 	})
 	if err != nil {
-		return 0, err
+		return PriceChanges{}, err
 	}
-	return added, nil
+	return changes, nil
+}
+
+// samePrice reports whether two rows of one model carry the same provider and prices.
+func samePrice(a, b gwmodels.ModelPrice) bool {
+	return equalPtr(a.Provider, b.Provider) && equalPtr(a.InputPerMillion, b.InputPerMillion) &&
+		equalPtr(a.OutputPerMillion, b.OutputPerMillion) && equalPtr(a.CachedInputPerMillion, b.CachedInputPerMillion)
+}
+
+func equalPtr(a, b *string) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return *a == *b
 }
 
 // likeEscape is the escape character of a search's LIKE pattern.
 const likeEscape = "!"
 
-func (r *modelPriceRepository) filtered(ctx context.Context, f ModelPriceFilter) *gorm.DB {
-	q := r.db.WithContext(ctx).Model(&gwmodels.ModelPrice{})
+func (r *modelPriceRepository) filtered(ctx context.Context, orgID string, f ModelPriceFilter) *gorm.DB {
+	q := r.db.WithContext(ctx).Model(&gwmodels.ModelPrice{}).Where("org_id = ?", orgID)
 	if search := strings.ToLower(strings.TrimSpace(f.Search)); search != "" {
 		escaped := strings.NewReplacer(likeEscape, likeEscape+likeEscape, "%", likeEscape+"%", "_", likeEscape+"_").Replace(search)
 		q = q.Where("LOWER(model) LIKE ? ESCAPE '"+likeEscape+"'", "%"+escaped+"%")
@@ -121,13 +149,13 @@ func (r *modelPriceRepository) filtered(ctx context.Context, f ModelPriceFilter)
 	return q
 }
 
-func (r *modelPriceRepository) List(ctx context.Context, f ModelPriceFilter) ([]gwmodels.ModelPrice, int64, error) {
+func (r *modelPriceRepository) List(ctx context.Context, orgID string, f ModelPriceFilter) ([]gwmodels.ModelPrice, int64, error) {
 	var total int64
-	if err := r.filtered(ctx, f).Count(&total).Error; err != nil {
+	if err := r.filtered(ctx, orgID, f).Count(&total).Error; err != nil {
 		return nil, 0, fmt.Errorf("failed to count model prices: %w", err)
 	}
 	var rows []gwmodels.ModelPrice
-	q := r.filtered(ctx, f)
+	q := r.filtered(ctx, orgID, f)
 	if f.ByProvider {
 		q = q.Order("(provider IS NULL OR provider = '') ASC").Order("COALESCE(provider, '') ASC")
 	}
@@ -144,25 +172,25 @@ func (r *modelPriceRepository) List(ctx context.Context, f ModelPriceFilter) ([]
 	return rows, total, nil
 }
 
-func (r *modelPriceRepository) Providers(ctx context.Context) ([]string, error) {
+func (r *modelPriceRepository) Providers(ctx context.Context, orgID string) ([]string, error) {
 	var out []string
 	err := r.db.WithContext(ctx).Model(&gwmodels.ModelPrice{}).
-		Where("provider IS NOT NULL AND provider <> ''").Distinct().Order("provider ASC").Pluck("provider", &out).Error
+		Where("org_id = ? AND provider IS NOT NULL AND provider <> ''", orgID).Distinct().Order("provider ASC").Pluck("provider", &out).Error
 	if err != nil {
 		return nil, fmt.Errorf("failed to list model price providers: %w", err)
 	}
 	return out, nil
 }
 
-func (r *modelPriceRepository) Newest(ctx context.Context) (*time.Time, error) {
+func (r *modelPriceRepository) Newest(ctx context.Context, orgID string) (*time.Time, error) {
 	var row gwmodels.ModelPrice
-	err := r.db.WithContext(ctx).Order("created_at DESC").Limit(1).Take(&row).Error
+	err := r.db.WithContext(ctx).Where("org_id = ?", orgID).Order("updated_at DESC").Limit(1).Take(&row).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, nil //nolint:nilnil // no model price is stored yet
 	}
 	if err != nil {
 		return nil, fmt.Errorf("failed to read the newest model price: %w", err)
 	}
-	t := row.CreatedAt.UTC()
+	t := row.UpdatedAt.UTC()
 	return &t, nil
 }

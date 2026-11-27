@@ -31,16 +31,19 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo/gwrepomocks"
 )
 
-func TestPricingSaveSanitizesThenAddsTheMissingModels(t *testing.T) {
+func TestPricingSaveSanitizesThenPutsTheFileIntoTheOrganizationsCatalog(t *testing.T) {
 	repo := &gwrepomocks.ModelPriceRepositoryMock{
-		InsertMissingFunc: func(_ context.Context, rows []gwmodels.ModelPrice) (int, error) { return len(rows) - 1, nil },
+		UpsertFunc: func(_ context.Context, _ string, rows []gwmodels.ModelPrice) (gwrepo.PriceChanges, error) {
+			return gwrepo.PriceChanges{Added: len(rows) - 1, Updated: 1}, nil
+		},
 	}
-	saved, err := NewPricingService(repo).Save(context.Background(),
+	saved, err := NewPricingService(repo).Save(context.Background(), "org-1",
 		[]byte(`{"a": {"input_cost_per_token": 1e-06}, "b": {}, "c": 3}`))
 	require.NoError(t, err)
-	assert.Equal(t, PricingSaved{Sent: 3, Skipped: 1, Added: 1}, saved)
-	require.Len(t, repo.InsertMissingCalls(), 1)
-	rows := repo.InsertMissingCalls()[0].Rows
+	assert.Equal(t, PricingSaved{Sent: 3, Skipped: 1, Added: 1, Updated: 1}, saved)
+	require.Len(t, repo.UpsertCalls(), 1)
+	assert.Equal(t, "org-1", repo.UpsertCalls()[0].OrgID, "the file goes into the gateway's organization")
+	rows := repo.UpsertCalls()[0].Rows
 	require.Len(t, rows, 2)
 	assert.Equal(t, "a", rows[0].Model)
 	assert.Equal(t, str("1.00"), rows[0].InputPerMillion)
@@ -48,18 +51,20 @@ func TestPricingSaveSanitizesThenAddsTheMissingModels(t *testing.T) {
 
 func TestPricingSaveWritesNothingForARefusedFile(t *testing.T) {
 	repo := &gwrepomocks.ModelPriceRepositoryMock{}
-	_, err := NewPricingService(repo).Save(context.Background(), []byte(`[]`))
+	_, err := NewPricingService(repo).Save(context.Background(), "org-1", []byte(`[]`))
 	var refused *BudgetError
 	require.ErrorAs(t, err, &refused)
-	assert.Empty(t, repo.InsertMissingCalls())
+	assert.Empty(t, repo.UpsertCalls())
 }
 
 func TestPricingSavePassesAStorageFailureOn(t *testing.T) {
 	boom := errors.New("database is down")
 	repo := &gwrepomocks.ModelPriceRepositoryMock{
-		InsertMissingFunc: func(context.Context, []gwmodels.ModelPrice) (int, error) { return 0, boom },
+		UpsertFunc: func(context.Context, string, []gwmodels.ModelPrice) (gwrepo.PriceChanges, error) {
+			return gwrepo.PriceChanges{}, boom
+		},
 	}
-	_, err := NewPricingService(repo).Save(context.Background(), []byte(`{"a": {}}`))
+	_, err := NewPricingService(repo).Save(context.Background(), "org-1", []byte(`{"a": {}}`))
 	require.ErrorIs(t, err, boom)
 	var refused *BudgetError
 	assert.False(t, errors.As(err, &refused), "a storage failure is not the file's fault")
@@ -67,11 +72,11 @@ func TestPricingSavePassesAStorageFailureOn(t *testing.T) {
 
 func catalogRepo(rows []gwmodels.ModelPrice, total int64, newest *time.Time) *gwrepomocks.ModelPriceRepositoryMock {
 	return &gwrepomocks.ModelPriceRepositoryMock{
-		ListFunc: func(context.Context, gwrepo.ModelPriceFilter) ([]gwmodels.ModelPrice, int64, error) {
+		ListFunc: func(context.Context, string, gwrepo.ModelPriceFilter) ([]gwmodels.ModelPrice, int64, error) {
 			return rows, total, nil
 		},
-		ProvidersFunc: func(context.Context) ([]string, error) { return []string{"azure", "openai"}, nil },
-		NewestFunc:    func(context.Context) (*time.Time, error) { return newest, nil },
+		ProvidersFunc: func(context.Context, string) ([]string, error) { return []string{"azure", "openai"}, nil },
+		NewestFunc:    func(context.Context, string) (*time.Time, error) { return newest, nil },
 	}
 }
 
@@ -89,7 +94,7 @@ func TestPricingCatalogPagesAndFilters(t *testing.T) {
 		{"a negative offset", PricingQuery{Limit: 10, Offset: -5}, 10, 0},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			out, err := svc.Catalog(context.Background(), c.in)
+			out, err := svc.Catalog(context.Background(), "org-1", c.in)
 			require.NoError(t, err)
 			assert.EqualValues(t, c.wantLimit, out.Limit)
 			assert.EqualValues(t, c.wantOffset, out.Offset)
@@ -98,7 +103,7 @@ func TestPricingCatalogPagesAndFilters(t *testing.T) {
 			assert.Equal(t, c.wantOffset, calls[len(calls)-1].F.Offset)
 		})
 	}
-	_, err := svc.Catalog(context.Background(), PricingQuery{Search: "gpt", Provider: "openai"})
+	_, err := svc.Catalog(context.Background(), "org-1", PricingQuery{Search: "gpt", Provider: "openai"})
 	require.NoError(t, err)
 	last := repo.ListCalls()[len(repo.ListCalls())-1].F
 	assert.Equal(t, "gpt", last.Search)
@@ -111,7 +116,7 @@ func TestPricingCatalogShowsAMissingPriceAsNull(t *testing.T) {
 		{Model: "gpt-4o", Provider: str("openai"), InputPerMillion: str("2.50"), OutputPerMillion: str("10.00"), CachedInputPerMillion: str("1.25")},
 		{Model: "dall-e-2"},
 	}, 2, &newest)
-	out, err := NewPricingService(repo).Catalog(context.Background(), PricingQuery{})
+	out, err := NewPricingService(repo).Catalog(context.Background(), "org-1", PricingQuery{})
 	require.NoError(t, err)
 	raw, err := json.Marshal(out)
 	require.NoError(t, err)
@@ -133,7 +138,7 @@ func TestPricingCatalogShowsAMissingPriceAsNull(t *testing.T) {
 }
 
 func TestPricingCatalogIsEmptyBeforeAnyGatewaySends(t *testing.T) {
-	out, err := NewPricingService(catalogRepo(nil, 0, nil)).Catalog(context.Background(), PricingQuery{})
+	out, err := NewPricingService(catalogRepo(nil, 0, nil)).Catalog(context.Background(), "org-1", PricingQuery{})
 	require.NoError(t, err)
 	raw, err := json.Marshal(out)
 	require.NoError(t, err)
@@ -141,4 +146,13 @@ func TestPricingCatalogIsEmptyBeforeAnyGatewaySends(t *testing.T) {
 	require.NoError(t, json.Unmarshal(raw, &got))
 	assert.Nil(t, got["updatedAt"])
 	assert.Equal(t, []any{}, got["models"])
+}
+
+func TestPricingCatalogReadsTheCallersOrganization(t *testing.T) {
+	repo := catalogRepo(nil, 0, nil)
+	_, err := NewPricingService(repo).Catalog(context.Background(), "org-7", PricingQuery{})
+	require.NoError(t, err)
+	assert.Equal(t, "org-7", repo.ListCalls()[0].OrgID)
+	assert.Equal(t, "org-7", repo.ProvidersCalls()[0].OrgID)
+	assert.Equal(t, "org-7", repo.NewestCalls()[0].OrgID)
 }

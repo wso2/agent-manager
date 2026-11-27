@@ -30,8 +30,9 @@ const (
 )
 
 // PricingSaved is what a pushed price file did: the entries it listed, the entries it
-// skipped as unusable, and the models it added to the catalog.
-type PricingSaved struct{ Sent, Skipped, Added int }
+// skipped as unusable, the models it added to the organization's catalog and the stored
+// prices it replaced.
+type PricingSaved struct{ Sent, Skipped, Added, Updated int }
 
 // PricingQuery is a page of the catalog: models whose name contains Search, of one Provider.
 // A Limit of 0 is the default page size.
@@ -42,14 +43,16 @@ type PricingQuery struct {
 	Limit, Offset int
 }
 
-// PricingService keeps the global model price catalog gateways send, and serves it read-only.
+// PricingService keeps each organization's model price catalog from the price files its
+// gateways send, and serves it read-only.
 type PricingService interface {
-	// Save sanitizes a gateway's price file and adds the models not stored yet. It returns
-	// a *BudgetError for a file it refuses.
-	Save(ctx context.Context, body []byte) (PricingSaved, error)
-	// Catalog returns a page of the catalog by model name, with every provider and when
-	// the newest model was added.
-	Catalog(ctx context.Context, q PricingQuery) (*gwspec.ModelPriceList, error)
+	// Save sanitizes a gateway's price file and puts it into the organization's catalog: new
+	// models are added and changed prices replace the stored ones, so the last push wins. It
+	// returns a *BudgetError for a file it refuses.
+	Save(ctx context.Context, orgID string, body []byte) (PricingSaved, error)
+	// Catalog returns a page of the organization's catalog by model name, with every provider
+	// and when a price was last added or changed.
+	Catalog(ctx context.Context, orgID string, q PricingQuery) (*gwspec.ModelPriceList, error)
 }
 
 type pricingService struct {
@@ -61,34 +64,34 @@ func NewPricingService(repo gwrepo.ModelPriceRepository) PricingService {
 	return &pricingService{repo: repo}
 }
 
-func (s *pricingService) Save(ctx context.Context, body []byte) (PricingSaved, error) {
+func (s *pricingService) Save(ctx context.Context, orgID string, body []byte) (PricingSaved, error) {
 	clean, err := SanitizePricing(body)
 	if err != nil {
 		return PricingSaved{}, err
 	}
-	added, err := s.repo.InsertMissing(ctx, clean.Rows)
+	changes, err := s.repo.Upsert(ctx, orgID, clean.Rows)
 	if err != nil {
 		return PricingSaved{}, err
 	}
-	return PricingSaved{Sent: clean.Sent, Skipped: clean.Skipped, Added: added}, nil
+	return PricingSaved{Sent: clean.Sent, Skipped: clean.Skipped, Added: changes.Added, Updated: changes.Updated}, nil
 }
 
-func (s *pricingService) Catalog(ctx context.Context, q PricingQuery) (*gwspec.ModelPriceList, error) {
+func (s *pricingService) Catalog(ctx context.Context, orgID string, q PricingQuery) (*gwspec.ModelPriceList, error) {
 	limit := q.Limit
 	if limit <= 0 {
 		limit = pricingDefaultLimit
 	}
 	limit = min(limit, pricingMaxLimit)
 	offset := max(q.Offset, 0)
-	rows, total, err := s.repo.List(ctx, gwrepo.ModelPriceFilter{Search: q.Search, Provider: q.Provider, ByProvider: q.Sort == "provider", Limit: limit, Offset: offset})
+	rows, total, err := s.repo.List(ctx, orgID, gwrepo.ModelPriceFilter{Search: q.Search, Provider: q.Provider, ByProvider: q.Sort == "provider", Limit: limit, Offset: offset})
 	if err != nil {
 		return nil, err
 	}
-	providers, err := s.repo.Providers(ctx)
+	providers, err := s.repo.Providers(ctx, orgID)
 	if err != nil {
 		return nil, err
 	}
-	newest, err := s.repo.Newest(ctx)
+	newest, err := s.repo.Newest(ctx, orgID)
 	if err != nil {
 		return nil, err
 	}

@@ -3334,7 +3334,7 @@ type ModelPriceList struct {
 	// Total Models matching the search and provider
 	Total int `json:"total"`
 
-	// UpdatedAt When the newest model was added; null with no prices
+	// UpdatedAt When a price was last added or changed; null with no prices
 	UpdatedAt *time.Time `json:"updatedAt,omitempty"`
 }
 
