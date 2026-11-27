@@ -33,6 +33,11 @@ export class BudgetsPage {
     await this.createMenu.click();
     await this.page.getByRole('menuitem', { name: /Create manually/ }).click();
   }
+
+  async startImport(): Promise<void> {
+    await this.createMenu.click();
+    await this.page.getByRole('menuitem', { name: /Import from CSV/ }).click();
+  }
 }
 
 export class BudgetWizardPage {
@@ -79,11 +84,7 @@ export class BudgetWizardPage {
 
   /** The select of a filter's type: the label sits on its field, the menu opens from the combobox inside. */
   private filterTypeSelect(position: number): Locator {
-    return this.page
-      .getByLabel(`Filter ${position} type`)
-      .first()
-      .locator('xpath=ancestor-or-self::*[contains(@class,"MuiFormControl-root")][1]')
-      .getByRole('combobox');
+    return this.page.getByLabel(`Filter ${position} type`, { exact: true }).getByRole('combobox');
   }
 
   /** Adds a filter of the given type (filters are numbered from 1). */
@@ -95,15 +96,46 @@ export class BudgetWizardPage {
 
   /** Types CEL expressions into a filter's chip field, each added with Enter. */
   async addExpressions(position: number, ...expressions: string[]): Promise<void> {
-    // The filter's row holds its type select and its chip field.
-    const row = this.filterTypeSelect(position).locator(
-      'xpath=ancestor::*[contains(@class,"MuiStack-root")][1]',
-    );
-    const field = row.locator('input[role="combobox"]');
+    const field = this.page.getByRole('combobox', { name: `Filter ${position} expressions` });
     for (const expression of expressions) {
       await field.fill(expression);
       await field.press('Enter');
     }
+  }
+}
+
+/** The "Import budgets" dialog on the organization's list. */
+export class ImportBudgetsDialog {
+  readonly dialog: Locator;
+  readonly selectFile: Locator;
+  readonly importNow: Locator;
+
+  constructor(readonly page: Page) {
+    this.dialog = page.getByRole('dialog', { name: 'Import budgets' });
+    this.selectFile = this.dialog.getByRole('button', { name: /Select CSV file|Replace file/ });
+    this.importNow = this.dialog.getByRole('button', { name: 'Import budgets' });
+  }
+
+  /** Chooses a CSV file through the file picker. */
+  async choose(name: string, csv: string): Promise<void> {
+    const picker = this.page.waitForEvent('filechooser');
+    await this.selectFile.click();
+    await (await picker).setFiles({ name, mimeType: 'text/csv', buffer: Buffer.from(csv) });
+  }
+}
+
+/** The quick "Add budget for <project>" dialog on a project's Budgets page. */
+export class QuickBudgetDialog {
+  readonly dialog: Locator;
+  readonly name: Locator;
+  readonly amount: Locator;
+  readonly create: Locator;
+
+  constructor(readonly page: Page, entity: string) {
+    this.dialog = page.getByRole('dialog', { name: `Add budget for ${entity}` });
+    this.name = this.dialog.getByLabel('Name', { exact: true });
+    this.amount = this.dialog.getByLabel('Amount');
+    this.create = this.dialog.getByRole('button', { name: 'Create budget' });
   }
 }
 

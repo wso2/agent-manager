@@ -14,6 +14,10 @@ This package has its own `package.json` and lockfile; it is not part of the cons
 | `llm-provider.spec.ts` | Add an organization LLM provider and attach it to an agent; the LLM proxy that creates issues an API key and the provider lists the agent as a consumer |
 | `gateways.spec.ts` | Register a self-hosted gateway, issue and revoke a registration token, remove the gateway |
 | `members.spec.ts` | Invite a user by email; add a user, assign a role, see both in the member list |
+| `budgets.spec.ts` | Create a budget over two CEL expressions, view it, find it in the list, edit, disable and enable, delete; an Allow budget has no block share |
+| `budgets-project.spec.ts` | Add a budget from a project's Budgets page with the quick form; the project lists it read-only, and creating there goes back to the list |
+| `budgets-import.spec.ts` | Import budgets from a CSV file: a file with a bad row is refused and creates nothing; a good file creates the budgets |
+| `budgets-access.spec.ts` | A user with only the Developer role (`costs.read`) sees budgets and has no Create, Edit, Disable or Delete |
 
 The console has no page of its own that creates a project-level LLM proxy; attaching a provider to an agent creates one, so `llm-provider.spec.ts` covers it there.
 

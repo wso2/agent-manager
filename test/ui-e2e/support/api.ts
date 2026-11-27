@@ -100,6 +100,19 @@ export class AmpApi {
     return this.get(`${this.gw}/budgets/${name}`);
   }
 
+  /** Creates an active budget that only counts (never blocks), for a spec to read or manage. */
+  async createBudget(name: string, displayName: string): Promise<void> {
+    const res = await this.ctx.post(`${this.gw}/budgets`, {
+      data: {
+        apiVersion: 'gateway.api-platform.wso2.com/v1',
+        kind: 'Budget',
+        metadata: { name },
+        spec: { displayName, limit: { amount: '100.00', period: 'month', action: 'allow' } },
+      },
+    });
+    expect(res.status(), `create budget ${name}`).toBe(201);
+  }
+
   async deleteBudget(name: string): Promise<number> {
     return this.delete(`${this.gw}/budgets/${name}`);
   }

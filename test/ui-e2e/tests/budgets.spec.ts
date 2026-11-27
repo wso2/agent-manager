@@ -10,9 +10,12 @@ test.describe('budgets', () => {
   const displayName = `UI e2e budget ${id}`;
   // The console names a budget after its display name; the address shows the name.
   let name = '';
+  let allowName = '';
 
   test.afterAll(async ({ api }) => {
-    if (name && (await api.getBudget(name)).status === 200) await api.deleteBudget(name);
+    for (const handle of [name, allowName]) {
+      if (handle && (await api.getBudget(handle)).status === 200) await api.deleteBudget(handle);
+    }
   });
 
   test('create, view, edit, disable, enable and delete a budget', async ({ page, api }) => {
@@ -118,29 +121,24 @@ test.describe('budgets', () => {
   });
 
   test('an Allow budget has no block share', async ({ page, api }) => {
-    const allowName = uniqueName('a');
-    let handle = '';
-    try {
-      const budgets = new BudgetsPage(page);
-      await budgets.goto();
-      await budgets.startCreate();
-      const wizard = new BudgetWizardPage(page);
-      await wizard.name.fill(`UI e2e allow ${allowName}`);
-      await wizard.next.click();
-      await expect(wizard.blockAt).toBeVisible();
-      await wizard.enforcement('Allow requests').check();
-      await expect(wizard.blockAt).toHaveCount(0);
-      await wizard.period('Daily').click();
-      await wizard.amount.fill('3');
-      await wizard.create.click();
-      await expect(page).toHaveURL(/\/cost-management\/budgets\/view\/[^/]+$/);
-      handle = new URL(page.url()).pathname.split('/').pop() ?? '';
-      const got = await api.getBudget(handle);
-      expect(got.body.spec.limit).toMatchObject({ amount: '3.00', period: 'day', action: 'allow' });
-      expect(got.body.spec.limit.blockAt).toBeUndefined();
-      await expect(page.getByText('Only warns.')).toBeVisible();
-    } finally {
-      if (handle) await api.deleteBudget(handle);
-    }
+    const allowId = uniqueName('a');
+    const budgets = new BudgetsPage(page);
+    await budgets.goto();
+    await budgets.startCreate();
+    const wizard = new BudgetWizardPage(page);
+    await wizard.name.fill(`UI e2e allow ${allowId}`);
+    await wizard.next.click();
+    await expect(wizard.blockAt).toBeVisible();
+    await wizard.enforcement('Allow requests').check();
+    await expect(wizard.blockAt).toHaveCount(0);
+    await wizard.period('Daily').click();
+    await wizard.amount.fill('3');
+    await wizard.create.click();
+    await expect(page).toHaveURL(/\/cost-management\/budgets\/view\/[^/]+$/);
+    allowName = new URL(page.url()).pathname.split('/').pop() ?? '';
+    const got = await api.getBudget(allowName);
+    expect(got.body.spec.limit).toMatchObject({ amount: '3.00', period: 'day', action: 'allow' });
+    expect(got.body.spec.limit.blockAt).toBeUndefined();
+    await expect(page.getByText('Only warns.')).toBeVisible();
   });
 });
