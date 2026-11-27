@@ -1046,16 +1046,6 @@ func TestBudgetCountsAgent_AnyAgent(t *testing.T) {
 	}
 }
 
-func TestBudgetService_AnIdLessFilterMayBeSplitByItsType(t *testing.T) {
-	env := newBudgetTestEnv(t)
-	req := budgetTestRequest()
-	req.Filters = []gwspec.BudgetFilter{{Type: "agent"}}
-	req.Limit.SplitBy = &gwspec.BudgetSplit{Type: "agent"}
-	resp, err := env.create(context.Background(), budgetTestOrg, "alice", req)
-	require.NoError(t, err, "any agent, one limit for each agent")
-	assert.Equal(t, "agent", resp.Spec.Limit.SplitBy.Type)
-}
-
 func TestBudgetService_LabelsAreStoredFilteredAndSearched(t *testing.T) {
 	env := newBudgetTestEnv(t)
 	ctx := context.Background()

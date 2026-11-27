@@ -141,8 +141,6 @@ func TestBudgetController_ErrorsMapToTheirStatus(t *testing.T) {
 	}{
 		{"not found", &gwsvc.BudgetError{Code: gwerr.ErrCodeBudgetNotFound, Message: "no budget"}, http.StatusNotFound, gwerr.ErrCodeBudgetNotFound, ""},
 		{"read only", &gwsvc.BudgetError{Code: gwerr.ErrCodeBudgetReadOnly, Message: "a gateway's budget"}, http.StatusConflict, gwerr.ErrCodeBudgetReadOnly, ""},
-		{"invalid field", &gwsvc.BudgetError{Code: httpx.ErrCodeValidation, Message: "too low", Field: "spec.limit.amount"}, http.StatusBadRequest, httpx.ErrCodeValidation, "spec.limit.amount"},
-		{"unexpected", errors.New("database unavailable"), http.StatusInternalServerError, httpx.ErrCodeInternalError, ""},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

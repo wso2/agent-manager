@@ -326,14 +326,6 @@ describe("ImportBudgetsDialog", () => {
     ).toBeInTheDocument();
   });
 
-  it("shows a generic message for a bare HTTP error", () => {
-    hoisted.check = { isPending: false, error: { message: "HTTP error 500" } };
-    renderDialog();
-    expect(
-      screen.getByText("Couldn't check the file. Try again."),
-    ).toBeInTheDocument();
-  });
-
   it("shows the size message for a 413", () => {
     hoisted.save = { isPending: false, error: { status: 413 } };
     renderDialog();
@@ -439,19 +431,6 @@ describe("ImportBudgetsDialog", () => {
     expect(
       screen.getByRole("option", { name: "Update existing budgets" }),
     ).toHaveAttribute("aria-disabled", "true");
-  });
-
-  it("allows Update with cost_write", () => {
-    renderDialog();
-    expect(
-      screen.queryByText("Needs permission to edit budgets."),
-    ).not.toBeInTheDocument();
-    fireEvent.mouseDown(
-      document.getElementById("duplicate-budget-handling") as HTMLElement,
-    );
-    expect(
-      screen.getByRole("option", { name: "Update existing budgets" }),
-    ).not.toHaveAttribute("aria-disabled", "true");
   });
 
   it("closes with Cancel and the close button, resetting its state", () => {

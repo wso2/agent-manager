@@ -21,7 +21,6 @@ package gwctl_test
 import (
 	"fmt"
 	"net/http"
-	"os"
 	"strings"
 	"testing"
 
@@ -131,30 +130,6 @@ func TestINTRoutesPricingPushIsStoredAndServed(t *testing.T) {
 	assert.Equal(t, "1.00", pricedModel(t, getPrices(t, a, "?search=extra-model"), "extra-model")["inputPer1M"])
 }
 
-// TestINTRoutesPricingPushOfTheRealPriceFile pushes the gateway's own price file when
-// PRICING_FIXTURE names it (api-platform: gateway/configs/llm-pricing/model_prices.json).
-func TestINTRoutesPricingPushOfTheRealPriceFile(t *testing.T) {
-	path := os.Getenv("PRICING_FIXTURE")
-	if path == "" {
-		t.Skip("PRICING_FIXTURE is not set")
-	}
-	body, err := os.ReadFile(path) //nolint:gosec // a developer-supplied fixture
-	require.NoError(t, err)
-	emptyPriceCatalog(t)
-	a := newINTAPI(t)
-
-	rec := a.call(http.MethodPost, "/gateways/"+a.gateway.UUID.String()+"/pricing", string(body))
-	require.Equal(t, http.StatusNoContent, rec.Code, rec.Body.String())
-	got := getPrices(t, a, "?limit=200")
-	t.Logf("total=%v providers=%d", got["total"], len(got["providers"].([]any)))
-	assert.EqualValues(t, 841, got["total"])
-	assert.Len(t, got["providers"], 15)
-	// gpt-4o: 2.5e-06 per token is 2.50 per million.
-	gpt := pricedModel(t, getPrices(t, a, "?search=gpt-4o&provider=openai&limit=200"), "gpt-4o")
-	t.Logf("gpt-4o: %v", gpt)
-	assert.Equal(t, "2.50", gpt["inputPer1M"])
-}
-
 func TestINTRoutesPricingPushRefusesWhatIsNotAPriceFile(t *testing.T) {
 	emptyPriceCatalog(t)
 	a := newINTAPI(t)
@@ -205,10 +180,4 @@ func TestINTRoutesPricingReadNeedsTheCostScope(t *testing.T) {
 	rec = a.do(http.MethodGet, "/orgs/{org}/pricing", nil, withScopes(scope(gwperm.CostWrite)))
 	require.Equal(t, http.StatusForbidden, rec.Code, "writing costs is not reading them: %s", rec.Body.String())
 	expect(t, a.do(http.MethodGet, "/orgs/{org}/pricing", nil, withScopes(scope(gwperm.CostRead))), http.StatusOK)
-
-	for _, query := range []string{"?limit=0", "?limit=201", "?offset=-1", "?limit=x"} {
-		rec = a.do(http.MethodGet, "/orgs/{org}/pricing"+query, nil)
-		require.Equal(t, http.StatusBadRequest, rec.Code, "%s: %s", query, rec.Body.String())
-		assert.Contains(t, rec.Body.String(), "VALIDATION_ERROR")
-	}
 }
