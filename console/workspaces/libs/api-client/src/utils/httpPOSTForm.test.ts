@@ -29,9 +29,9 @@ vi.mock("@agent-management-platform/auth", () => ({
 const config = globalConfig as unknown as Record<string, unknown>;
 const saved = { apiBaseUrl: config.apiBaseUrl, maxRequestBodyBytes: config.maxRequestBodyBytes };
 
-const form = (bytes: number) => {
+const form = (bytes: number, name = "agents.csv") => {
   const f = new FormData();
-  f.append("file", new File(["x".repeat(bytes)], "agents.csv"), "agents.csv");
+  f.append("file", new File(["x".repeat(bytes)], name), name);
   return f;
 };
 
@@ -69,6 +69,19 @@ describe("httpPOSTForm", () => {
     expect(isRequestTooLargeError(err)).toBe(true);
     expect((err as { status?: number }).status).toBe(413);
     expect(backendFetch).not.toHaveBeenCalled();
+  });
+
+  it("counts the file name, so a long one cannot push the request over the limit", async () => {
+    // The same 10-byte file: sent with a short name, refused with a long one.
+    config.maxRequestBodyBytes = 1500;
+    const long = `${"a".repeat(300)}.csv`;
+    const err = await httpPOSTForm("/api/v1/upload", form(10, long), {}).catch((e: unknown) => e);
+    expect(isRequestTooLargeError(err)).toBe(true);
+    expect(backendFetch).not.toHaveBeenCalled();
+    const sent = httpPOSTForm("/api/v1/upload", form(10), {});
+    await vi.runAllTimersAsync();
+    await sent;
+    expect(backendFetch).toHaveBeenCalledTimes(1);
   });
 
   it("sends a form whose file and framing fit the limit", async () => {

@@ -94,7 +94,11 @@ var defs = append([]SignalDef{
 	},
 	{
 		Code: SigCustomAgent, Provider: models.ShadowProviderCustom, Name: "Listed in your inventory",
-		Condition: "A row (CSV, Excel) or an object (JSON) with an id and a name in the newest uploaded inventory file",
+		// Neutral about where the listing came from: agents the inventory API
+		// listed, before uploads replaced it, keep this evidence until a file
+		// lists them again or leaves them out.
+		Condition: "An agent with an id and a name in your inventory: a row (CSV, Excel) or an object (JSON) of " +
+			"an uploaded inventory file, or an agent the inventory API listed before uploads replaced it",
 	},
 }, sourceDefs()...)
 

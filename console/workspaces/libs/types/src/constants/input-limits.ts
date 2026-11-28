@@ -62,9 +62,9 @@ const readByteLimit = (
  * MAX_REQUEST_BODY_BYTES.
  */
 /**
- * Room a multipart part takes besides its content: the boundary line and the
- * part's headers (Content-Disposition with the field and file name, and
- * Content-Type). Real parts take a few hundred bytes.
+ * Room a multipart part takes besides its content, its field name and its
+ * file name: the boundary line and the part's header names and quoting.
+ * Real parts take a few hundred bytes.
  */
 export const MULTIPART_PART_FRAMING_BYTES = 1024;
 

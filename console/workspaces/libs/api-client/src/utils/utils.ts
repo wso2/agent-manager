@@ -169,11 +169,13 @@ export async function httpPOSTForm(
     const {token, signal} = params;
     const limit = getMaxRequestBodyBytes();
     if (limit > 0) {
-        // The whole request counts: each part's content and its framing.
+        // The whole request counts: each part's content, its field and file
+        // names (a file name counted three times over, as a browser may
+        // percent-encode it), and its framing.
         let byteLength = 0;
-        form.forEach((v) => {
-            byteLength += MULTIPART_PART_FRAMING_BYTES +
-                (typeof v === 'string' ? utf8ByteLength(v) : v.size);
+        form.forEach((v, key) => {
+            byteLength += MULTIPART_PART_FRAMING_BYTES + utf8ByteLength(key) +
+                (typeof v === 'string' ? utf8ByteLength(v) : 3 * utf8ByteLength(v.name) + v.size);
         });
         if (byteLength > limit) {
             throw requestTooLargeError(
