@@ -89,17 +89,22 @@ func (s *shadowAgentService) UploadInventory(
 		OUID:          ouID,
 		Status:        models.ShadowScanSucceeded,
 		ConnectionIDs: []string{c.ID.String()},
-		Options:       models.ShadowScanOptions{InventoryUpload: true},
+		Options: models.ShadowScanOptions{
+			AIReview: false, LLMJudge: false, DirectUpload: false, InventoryUpload: true,
+		},
 		Results: []models.ShadowScanConnectionResult{{
 			ConnectionID: c.ID.String(), ConnectionName: c.Name, Provider: c.Provider,
 			Outcome: shadowConnectionOK, Calls: []models.ShadowScanCallResult{call},
 			StartedAt: &now, FinishedAt: &now,
 		}},
-		RequestedBy: audit.BuildEvent(ctx, audit.ActionShadowInventoryUpload).ActorID,
-		StartedAt:   &now,
-		FinishedAt:  &now,
-		CreatedAt:   now,
-		UpdatedAt:   now,
+		FindingsCount: 0,
+		RequestedBy:   audit.BuildEvent(ctx, audit.ActionShadowInventoryUpload).ActorID,
+		ClaimedUntil:  nil,
+		Attempts:      0,
+		StartedAt:     &now,
+		FinishedAt:    &now,
+		CreatedAt:     now,
+		UpdatedAt:     now,
 	}
 	// The file lists the complete inventory: like a complete scan, the
 	// connection's agents it does not list are marked as gone.

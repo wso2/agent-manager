@@ -93,7 +93,13 @@ func openXLSX(data []byte) (*xlsxWorkbook, error) {
 		}
 	}
 	wbPath := "xl/workbook.xml"
-	if rels, err := wb.readRels("_rels/.rels"); err == nil {
+	// Without package relationships the workbook is at its usual place; a
+	// relationships part that is there but cannot be read is an error.
+	if _, ok := wb.parts[xlsxPartKey("_rels/.rels")]; ok {
+		rels, err := wb.readRels("_rels/.rels")
+		if err != nil {
+			return nil, err
+		}
 		for _, r := range rels {
 			if strings.HasSuffix(r.Type, "/officeDocument") && r.TargetMode != "External" {
 				wbPath = xlsxResolve("", r.Target)
@@ -558,7 +564,12 @@ func xlsxUnescape(s string) string {
 // (Excel keeps Lotus 1-2-3's leap year bug); in the 1904 system day 0 is
 // 1904-01-01. The time is kept to the millisecond.
 func excelSerialTime(n float64, date1904 bool) (time.Time, bool) {
-	if math.IsNaN(n) || n < 1 || n >= 2958466 {
+	// Day 0 exists only in the 1904 system.
+	minDay := 1.0
+	if date1904 {
+		minDay = 0
+	}
+	if math.IsNaN(n) || n < minDay || n >= 2958466 {
 		return time.Time{}, false
 	}
 	days := math.Floor(n)

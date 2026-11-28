@@ -93,7 +93,7 @@ var defs = append([]SignalDef{
 		Condition: `definition.kind == "external": Foundry stores no endpoint for external agents, so an agent from another connection with the same name is flagged as a possible duplicate`,
 	},
 	{
-		Code: SigCustomAgent, Provider: models.ShadowProviderCustom, Name: "Listed in your inventory file",
+		Code: SigCustomAgent, Provider: models.ShadowProviderCustom, Name: "Listed in your inventory",
 		Condition: "A row (CSV, Excel) or an object (JSON) with an id and a name in the newest uploaded inventory file",
 	},
 }, sourceDefs()...)

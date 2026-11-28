@@ -63,10 +63,19 @@ describe("httpPOSTForm", () => {
   });
 
   it("refuses a form larger than MAX_REQUEST_BODY_BYTES without sending it", async () => {
-    config.maxRequestBodyBytes = 100;
-    const err = await httpPOSTForm("/api/v1/upload", form(101), {}).catch((e: unknown) => e);
+    config.maxRequestBodyBytes = 2000;
+    // 1000 bytes of file and the part's framing are more than 2000 bytes.
+    const err = await httpPOSTForm("/api/v1/upload", form(1000), {}).catch((e: unknown) => e);
     expect(isRequestTooLargeError(err)).toBe(true);
     expect((err as { status?: number }).status).toBe(413);
     expect(backendFetch).not.toHaveBeenCalled();
+  });
+
+  it("sends a form whose file and framing fit the limit", async () => {
+    config.maxRequestBodyBytes = 2000;
+    const sent = httpPOSTForm("/api/v1/upload", form(900), {});
+    await vi.runAllTimersAsync();
+    await sent;
+    expect(backendFetch).toHaveBeenCalledTimes(1);
   });
 });

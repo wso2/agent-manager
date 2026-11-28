@@ -161,11 +161,13 @@ func TestShadowUploadInventory_Refusals(t *testing.T) {
 	_, err = svc.UploadInventory(ctx, shadowTestOU, c.ID, "a.csv", []byte(inventoryCSV))
 	assert.ErrorIs(t, err, utils.ErrShadowConnectionNotFound, "the connection was deleted meanwhile")
 
+	dbDown := errors.New("db down")
 	repo.SaveUploadedScanFunc = func(context.Context, *models.ShadowScan, repositories.ShadowConnectionApply) (int, error) {
-		return 0, errors.New("db down")
+		return 0, dbDown
 	}
 	_, err = svc.UploadInventory(ctx, shadowTestOU, c.ID, "a.csv", []byte(inventoryCSV))
-	require.Error(t, err)
+	require.ErrorIs(t, err, dbDown, "the database error is returned")
+	assert.NotErrorIs(t, err, utils.ErrShadowConnectionNotFound, "a database error is not a missing connection")
 	assert.NotErrorIs(t, err, utils.ErrInvalidInput)
 }
 

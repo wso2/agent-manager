@@ -199,6 +199,7 @@ func TestInventoryExcelDates(t *testing.T) {
 		{"46037.395833333336", excelDates1900, time.Date(2026, 1, 15, 9, 30, 0, 0, time.UTC)},
 		{"4.6037E4", excelDates1900, day(2026, 1, 15)},
 		{"2958465", excelDates1900, day(9999, 12, 31)},
+		{"0", excelDates1904, day(1904, 1, 1)},
 		{"1", excelDates1904, day(1904, 1, 2)},
 		{"44575", excelDates1904, day(2026, 1, 15)},
 		{"44575.75", excelDates1904, time.Date(2026, 1, 15, 18, 0, 0, 0, time.UTC)},
@@ -210,6 +211,8 @@ func TestInventoryExcelDates(t *testing.T) {
 	}
 	_, ok := parseInventoryDate("2958465", excelDates1904)
 	assert.False(t, ok, "after 9999-12-31")
+	_, ok = parseInventoryDate("0", excelDates1900)
+	assert.False(t, ok, "the 1900 system has no day 0")
 }
 
 func TestInventoryRequiredFieldsAndIDs(t *testing.T) {
@@ -223,7 +226,7 @@ func TestInventoryRequiredFieldsAndIDs(t *testing.T) {
 	assert.Equal(t, 5, out.AgentsRead)
 	assert.Equal(t, 3, out.LeftOut)
 	assert.Len(t, out.Findings, 2, "an id of 256 characters is kept")
-	assert.Contains(t, out.Problems[1].Message, "No name")
+	assert.Contains(t, out.Problems[1].Message, "has no name")
 	assert.Contains(t, out.Problems[2].Message, "longer than 256")
 
 	parseFails(t, "a.csv", []byte("name,owner\nBot,Jane\n"), "no id column")
@@ -814,6 +817,10 @@ func TestInventoryXLSXBroken(t *testing.T) {
 	}{
 		{"no workbook", header, func(p map[string]string) { delete(p, "xl/workbook.xml") }, "not a valid Excel workbook"},
 		{
+			"package relationships not XML", header, func(p map[string]string) { p["_rels/.rels"] = "<Relationships" },
+			"not a valid Excel workbook",
+		},
+		{
 			"workbook not XML", header, func(p map[string]string) { p["xl/workbook.xml"] = "<workbook><sheets>" },
 			"not a valid Excel workbook",
 		},
@@ -1061,4 +1068,47 @@ func TestInventoryTemplates(t *testing.T) {
 	require.Error(t, err)
 	assert.True(t, IsInventoryFormat("xlsx"))
 	assert.False(t, IsInventoryFormat("XLSX"))
+}
+
+// A quote that is never closed fails the file instead of taking in the rows
+// after it, which would mark their agents as gone; a closed quote may still
+// span lines.
+func TestInventoryCSVQuotesAreStrict(t *testing.T) {
+	parseFails(t, "a.csv", []byte("id,name\na,\"Alpha\nb,Beta\nc,Gamma\n"), "The CSV file cannot be read")
+	out := parseOK(t, "a.csv", "id,name\na,\"Alpha\nsecond line\"\nb,Beta\n")
+	require.Len(t, out.Findings, 2)
+	assert.Equal(t, "Alpha\nsecond line", findingByID(t, out, "a").DisplayName)
+}
+
+// The delimiter is the one whose parsed header has the id and name columns,
+// so a comma inside a quoted column name of a ";" file does not count.
+func TestInventoryCSVDelimiterFromHeader(t *testing.T) {
+	out := parseOK(t, "a.csv", "id;name;\"Region, optional\"\na;Alpha;eu\n")
+	require.Len(t, out.Findings, 1)
+	assert.Equal(t, "Alpha", findingByID(t, out, "a").DisplayName)
+	assert.Equal(t, []string{"Region, optional"}, out.IgnoredColumns)
+	out = parseOK(t, "a.csv", "id,name,labels\na,Alpha,team=x;env=prod\n")
+	assert.Equal(t, "Alpha", findingByID(t, out, "a").DisplayName, "the template's commas")
+}
+
+// A row with an id and no name names the agent, and says that an agent an
+// earlier file listed is now marked as gone.
+func TestInventoryRowWithoutNameNamesTheAgent(t *testing.T) {
+	out := parseOK(t, "a.csv", "id,name\na,\nb,Beta\n")
+	require.Len(t, out.Problems, 1)
+	assert.Contains(t, out.Problems[0].Message, `"a"`)
+	assert.Contains(t, out.Problems[0].Message, "marked as gone")
+}
+
+// Rows that refer to one long shared string again and again are refused
+// before their text is cleaned or split.
+func TestInventoryXLSXCellTextIsBounded(t *testing.T) {
+	long := strings.Repeat("k=v;", (7<<20)/4)
+	sst := `<si><t>id</t></si><si><t>name</t></si><si><t>labels</t></si><si><t>` + long + `</t></si>`
+	rows := `<row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1" t="s"><v>1</v></c><c r="C1" t="s"><v>2</v></c></row>`
+	for i := 2; i <= 12; i++ {
+		rows += fmt.Sprintf(`<row r="%d"><c r="A%d" t="inlineStr"><is><t>a%d</t></is></c>`+
+			`<c r="B%d" t="inlineStr"><is><t>A</t></is></c><c r="C%d" t="s"><v>3</v></c></row>`, i, i, i, i, i)
+	}
+	parseFails(t, "a.xlsx", rawXLSX(t, sst, rows, ""), "holds more text than an inventory")
 }

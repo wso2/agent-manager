@@ -1334,3 +1334,37 @@ func TestShadowSaveUploadedScan(t *testing.T) {
 	})
 	assert.True(t, IsShadowNotFound(err), "another org's connection")
 }
+
+// Two uploads saved in the same microsecond: the second still marks as gone
+// the agent it does not list, and keeps the evidence of the one it does.
+func TestShadowSaveUploadedScanSameMicrosecond(t *testing.T) {
+	ctx := context.Background()
+	repo := NewShadowAgentRepository(db.GetDB())
+	ou := "ou-" + uuid.NewString()
+	c := newShadowConnection(t, repo, ou, "inventory")
+	t.Cleanup(func() { db.GetDB().Exec("DELETE FROM shadow_scans WHERE ou_id = ?", ou) })
+	at := time.Now().UTC().Truncate(time.Microsecond)
+	first := uploadedScan(ou, c, at)
+	_, err := repo.SaveUploadedScan(ctx, first, ShadowConnectionApply{
+		OUID: ou, ConnectionID: c.ID, ScanID: first.ID, ScanStartedAt: at, Complete: true,
+		Findings: []ShadowFindingInput{agentInput("kept", "Kept", at), agentInput("gone", "Gone", at)},
+	})
+	require.NoError(t, err)
+
+	second := uploadedScan(ou, c, at)
+	_, err = repo.SaveUploadedScan(ctx, second, ShadowConnectionApply{
+		OUID: ou, ConnectionID: c.ID, ScanID: second.ID, ScanStartedAt: at, Complete: true,
+		Findings: []ShadowFindingInput{agentInput("kept", "Kept", at)},
+	})
+	require.NoError(t, err)
+	assert.True(t, second.CreatedAt.After(at), "moved after the first upload")
+
+	rows, _, err := repo.ListFindings(ctx, ou, ShadowFindingFilter{Limit: 10})
+	require.NoError(t, err)
+	require.Len(t, rows, 1, "the agent not in the second file is gone")
+	assert.Equal(t, "kept", rows[0].ExternalID)
+	var signals int64
+	require.NoError(t, db.GetDB().Table("shadow_finding_signals").
+		Where("ou_id = ? AND finding_id = ?", ou, rows[0].ID).Count(&signals).Error)
+	assert.Equal(t, int64(1), signals, "the kept agent keeps its evidence")
+}

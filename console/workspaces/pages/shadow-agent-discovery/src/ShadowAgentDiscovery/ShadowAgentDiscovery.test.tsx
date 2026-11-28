@@ -2227,12 +2227,13 @@ describe("ConnectionEditor (Bring your own inventory)", () => {
     config.maxRequestBodyBytes = 57344;
     try {
       openNew();
-      expect(screen.getByText("Up to 56 KB and 5,000 agents")).toBeInTheDocument();
+      // 56 KB for the whole request, less 1 KB for the multipart framing.
+      expect(screen.getByText("Up to 55 KB and 5,000 agents")).toBeInTheDocument();
       const big = new File(["x"], "agents.json");
-      Object.defineProperty(big, "size", { value: 57345 });
+      Object.defineProperty(big, "size", { value: 56321 });
       choose(big);
       expect(
-        screen.getByText("This file is larger than 56 KB, the most Agent Manager accepts."),
+        screen.getByText("This file is larger than 55 KB, the most Agent Manager accepts."),
       ).toBeInTheDocument();
     } finally {
       config.maxRequestBodyBytes = saved;

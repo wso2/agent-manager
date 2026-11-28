@@ -41,6 +41,7 @@ import {
 import {
   formatBytes,
   getMaxRequestBodyBytes,
+  MULTIPART_PART_FRAMING_BYTES,
   type ShadowInventoryField,
   type ShadowInventoryFormat,
   type ShadowInventoryUploadResponse,
@@ -53,11 +54,14 @@ export const MAX_INVENTORY_BYTES = 5 * 1024 * 1024;
 
 /**
  * The largest file the console sends: 5 MB, or less where the deployment caps
- * request bodies (MAX_REQUEST_BODY_BYTES, for a WAF in front of it).
+ * request bodies (MAX_REQUEST_BODY_BYTES, for a WAF in front of it). The cap
+ * is on the whole request, so the multipart framing around the file is left
+ * out of it.
  */
 export function inventoryMaxBytes(): number {
   const limit = getMaxRequestBodyBytes();
-  return limit > 0 ? Math.min(MAX_INVENTORY_BYTES, limit) : MAX_INVENTORY_BYTES;
+  if (limit <= 0) return MAX_INVENTORY_BYTES;
+  return Math.max(0, Math.min(MAX_INVENTORY_BYTES, limit - MULTIPART_PART_FRAMING_BYTES));
 }
 
 /** A byte limit for people: "5 MB", "64 KB". */

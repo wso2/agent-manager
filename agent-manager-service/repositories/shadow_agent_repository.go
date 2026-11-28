@@ -18,6 +18,7 @@ package repositories
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -753,6 +754,45 @@ func (r *shadowAgentRepository) PublishScanResults(ctx context.Context, in Shado
 	return written, err
 }
 
+// afterLatestSighting moves an upload's times just after the latest time
+// an agent of its connection was seen. An upload marks as gone the agents
+// last seen before it started, so an upload saved in the same microsecond as
+// the one before it would leave that upload's agents present.
+func afterLatestSighting(tx *gorm.DB, scan *models.ShadowScan, in *ShadowConnectionApply) error {
+	var latest sql.NullTime
+	if err := tx.Raw(`SELECT MAX(last_seen_at) FROM shadow_findings WHERE ou_id = ? AND connection_id = ?`,
+		in.OUID, in.ConnectionID).Scan(&latest).Error; err != nil {
+		return fmt.Errorf("reading the latest sighting: %w", err)
+	}
+	if !latest.Valid || in.ScanStartedAt.After(latest.Time) {
+		return nil
+	}
+	shift := latest.Time.Sub(in.ScanStartedAt) + time.Microsecond
+	moved := func(t *time.Time) *time.Time {
+		if t == nil {
+			return nil
+		}
+		m := t.Add(shift)
+		return &m
+	}
+	in.ScanStartedAt = in.ScanStartedAt.Add(shift)
+	// Its evidence too, or the removal of evidence detected before the
+	// upload started would take it.
+	for i := range in.Findings {
+		for j := range in.Findings[i].Signals {
+			in.Findings[i].Signals[j].DetectedAt = in.Findings[i].Signals[j].DetectedAt.Add(shift)
+		}
+	}
+	scan.CreatedAt = scan.CreatedAt.Add(shift)
+	scan.UpdatedAt = scan.UpdatedAt.Add(shift)
+	scan.StartedAt, scan.FinishedAt = moved(scan.StartedAt), moved(scan.FinishedAt)
+	for i := range scan.Results {
+		scan.Results[i].StartedAt = moved(scan.Results[i].StartedAt)
+		scan.Results[i].FinishedAt = moved(scan.Results[i].FinishedAt)
+	}
+	return nil
+}
+
 func (r *shadowAgentRepository) SaveUploadedScan(
 	ctx context.Context, scan *models.ShadowScan, in ShadowConnectionApply,
 ) (int, error) {
@@ -791,6 +831,9 @@ func (r *shadowAgentRepository) SaveUploadedScan(
 		}
 		if newer {
 			return utils.ErrShadowScanSuperseded
+		}
+		if err := afterLatestSighting(tx, scan, &in); err != nil {
+			return err
 		}
 		if scan.Results == nil {
 			scan.Results = []models.ShadowScanConnectionResult{}

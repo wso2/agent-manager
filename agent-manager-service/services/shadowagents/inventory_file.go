@@ -70,6 +70,11 @@ const (
 	// strings part, which rich text multiplies.
 	maxXLSXStrings    = 150000
 	maxXLSXStringTags = 1000000
+	// maxXLSXCellText bounds the text the rows of an Excel file resolve to.
+	// The shared strings are counted once in the file, but every cell that
+	// refers to one is read again, so a small file can repeat one long string
+	// on every row. 10,000 agents with ordinary values use a few megabytes.
+	maxXLSXCellText = 64 << 20
 	// maxXLSXParts bounds the parts of an Excel file; a workbook has a few
 	// dozen.
 	maxXLSXParts = 1000
@@ -430,7 +435,10 @@ func (p *inventoryParser) add(row int, r inventoryRow, dates excelDates) {
 		p.leaveOut(row, "No id; the agent was left out.")
 		return
 	case name == "":
-		p.leaveOut(row, "No name; the agent was left out.")
+		// The file is the whole inventory, so an agent an earlier file listed
+		// is marked as gone; the message says which one.
+		p.leaveOut(row, "The agent %s has no name, so it was left out. If an earlier file listed it, "+
+			"it is now marked as gone; add its name and upload the file again.", quote(id))
 		return
 	case utf8.RuneCountInString(id) > maxInventoryID:
 		p.leaveOut(row, "The id is longer than %d characters; the agent was left out.", maxInventoryID)
@@ -774,6 +782,31 @@ func (p *inventoryParser) row(rowNum int, cols, cells []string, dates excelDates
 	return nil
 }
 
+// csvDelimiter picks "," or ";": the one whose header row, parsed, names
+// both the id and the name column. A comma inside a quoted column name of a
+// ";" file does not count. With neither, it is ",", the template's.
+func csvDelimiter(data []byte) rune {
+	for _, d := range []rune{',', ';'} {
+		r := csv.NewReader(bytes.NewReader(data))
+		r.Comma = d
+		r.FieldsPerRecord = -1
+		header, err := r.Read()
+		if err != nil {
+			continue
+		}
+		has := map[string]bool{}
+		for _, h := range header {
+			if f, ok := inventoryHeaders[normaliseInventoryHeader(h)]; ok {
+				has[f] = true
+			}
+		}
+		if has[InventoryFieldID] && has[InventoryFieldName] {
+			return d
+		}
+	}
+	return ','
+}
+
 func (p *inventoryParser) parseCSV(data []byte) error {
 	data = bytes.TrimPrefix(data, utf8BOM)
 	if !utf8.Valid(data) {
@@ -782,12 +815,11 @@ func (p *inventoryParser) parseCSV(data []byte) error {
 	}
 	r := csv.NewReader(bytes.NewReader(data))
 	// Excel writes ";" between values in locales that use "," in numbers.
-	first, _, _ := bytes.Cut(data, []byte("\n"))
-	if !bytes.Contains(first, []byte(",")) && bytes.Contains(first, []byte(";")) {
-		r.Comma = ';'
-	}
+	r.Comma = csvDelimiter(data)
 	r.FieldsPerRecord = -1
-	r.LazyQuotes = true
+	// Quotes are strict: with lazy quotes a quote that is never closed takes
+	// in every row after it, and since the file is the whole inventory, the
+	// agents on those rows would be marked as gone without a word.
 	header, err := r.Read()
 	if errors.Is(err, io.EOF) {
 		return inventoryFileErr("The file is empty. Download a template, fill in your agents and upload it.")
@@ -925,7 +957,18 @@ func (p *inventoryParser) parseXLSX(data []byte) error {
 		dates = excelDates1904
 	}
 	var cols []string
+	cellText := 0
 	err = wb.eachRow(sst, maxXLSXColumns, func(rowNum int, cells []string) error {
+		// Counted before any cell is cleaned or split, so the limit bounds
+		// that work too.
+		for _, c := range cells {
+			cellText += len(c)
+		}
+		if cellText > maxXLSXCellText {
+			return inventoryFileErr("The Excel file holds more text than an inventory of %d agents needs. "+
+				"Remove the columns that are not in the format, or save it as CSV UTF-8, then upload it again.",
+				MaxInventoryAgents)
+		}
 		if cols == nil {
 			// The header is the sheet's first row: a sheet that does not
 			// start at row 1 has no column names.

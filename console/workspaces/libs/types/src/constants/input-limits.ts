@@ -61,6 +61,13 @@ const readByteLimit = (
  * limit, which is the default; a deployment turns the check on by setting
  * MAX_REQUEST_BODY_BYTES.
  */
+/**
+ * Room a multipart part takes besides its content: the boundary line and the
+ * part's headers (Content-Disposition with the field and file name, and
+ * Content-Type). Real parts take a few hundred bytes.
+ */
+export const MULTIPART_PART_FRAMING_BYTES = 1024;
+
 export const getMaxRequestBodyBytes = (): number =>
   readByteLimit(
     'MAX_REQUEST_BODY_BYTES',

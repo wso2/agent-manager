@@ -21,6 +21,7 @@ import {
     formatBytes,
     getMaxRequestBodyBytes,
     globalConfig,
+    MULTIPART_PART_FRAMING_BYTES,
     utf8ByteLength,
 } from '@agent-management-platform/types';
 
@@ -168,9 +169,11 @@ export async function httpPOSTForm(
     const {token, signal} = params;
     const limit = getMaxRequestBodyBytes();
     if (limit > 0) {
+        // The whole request counts: each part's content and its framing.
         let byteLength = 0;
         form.forEach((v) => {
-            byteLength += typeof v === 'string' ? utf8ByteLength(v) : v.size;
+            byteLength += MULTIPART_PART_FRAMING_BYTES +
+                (typeof v === 'string' ? utf8ByteLength(v) : v.size);
         });
         if (byteLength > limit) {
             throw requestTooLargeError(

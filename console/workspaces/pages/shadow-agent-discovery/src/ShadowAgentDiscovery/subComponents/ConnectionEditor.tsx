@@ -972,8 +972,11 @@ export function ConnectionEditor({
                       ? "Save"
                       : "Add source"}
                 </Button>
+                {/* Not while saving: leaving then would save the source but never
+                    upload the chosen file. */}
                 <Button
                   variant="outlined"
+                  disabled={saving}
                   onClick={() => allowNavigation(() => navigate(returnTo))}
                 >
                   Cancel
