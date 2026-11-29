@@ -27,7 +27,7 @@ Never kept: ``.env`` files in any form, minified bundles, links and other
 non-regular files, and files over the size cap (``DEFAULT_MAX_FILE_BYTES``; a
 Jupyter notebook has its own, ``DEFAULT_MAX_NOTEBOOK_BYTES``, since its outputs
 can hold images: ``scan`` caps the code read out of it like any other file). Lock files are not kept
-either, since no rule matches them. Folders of dependencies, build output,
+either, since no rule matches them. Folders of dependencies (vendored code too), build output,
 caches and virtualenvs are not entered (by name, see ``PRUNED_FOLDERS``), nor
 are hidden folders other than ``.github`` and ``.azure-pipelines``: they hold
 tool state (``.yarn``, ``.terraform``, ``.cache``), not an application's code.
@@ -65,6 +65,14 @@ PRUNED_FOLDERS = frozenset(
         "node_modules",
         "bower_components",
         "vendor",
+        "_vendor",
+        "vendored",
+        "third_party",
+        "third-party",
+        "thirdparty",
+        "3rd_party",
+        "3rd-party",
+        "3rdparty",
         "venv",
         "site-packages",
         "__pycache__",
@@ -76,7 +84,11 @@ PRUNED_FOLDERS = frozenset(
     }
 )
 """Folder names (case-insensitive) never entered: dependencies, build output and caches. Hidden folders are
-pruned separately."""
+pruned separately. Dependencies include copies of other projects kept in the repository (vendored code):
+``vendor``, the third-party names GitHub also counts as vendored (``third_party``, ``3rd-party``, ...), and
+Python's ``_vendor`` and ``vendored`` (pip, setuptools). Names that often hold a project's own code are entered,
+although GitHub counts some of them as vendored: ``vendors`` (a vendor-management module), ``external``,
+``extern``, ``deps`` and ``contrib``."""
 _VISIBLE_DOT_FOLDERS = frozenset({".github", ".azure-pipelines"})
 _TEST_FOLDERS = frozenset(
     {

@@ -118,6 +118,15 @@ PRUNED = [
     "node_modules",
     "bower_components",
     "vendor",
+    "_vendor",
+    "vendored",
+    "third_party",
+    "third-party",
+    "thirdparty",
+    "Third_Party",
+    "3rd_party",
+    "3rd-party",
+    "3rdparty",
     "venv",
     "site-packages",
     "__pycache__",
@@ -146,6 +155,28 @@ PRUNED = [
 def test_prunes_dependency_build_cache_and_hidden_folders(tmp_path: Path) -> None:
     _write(tmp_path, "src/agent.py", *(f"{d}/pkg/index.js" for d in PRUNED), "src/node_modules/x/package.json")
     assert _paths(walk(tmp_path)) == ["src/agent.py"]
+
+
+def test_vendored_copies_are_not_walked_at_any_depth(tmp_path: Path) -> None:
+    _write(tmp_path, "src/agent.py", "third_party/crewai/crew.py", "pkg/_vendor/lib/agent.py", "libs/vendored/a/x.ts")
+    assert _paths(walk(tmp_path)) == ["src/agent.py"]
+
+
+# These names often hold a project's own code (integrations, plug-ins, a vendor-management module), so they
+# are walked.
+def test_folders_that_often_hold_own_code_are_walked(tmp_path: Path) -> None:
+    kept = [
+        "contrib/agent.py",
+        "deps/agent.py",
+        "extern/agent.py",
+        "external/agent.py",
+        "my_third_party_tools/agent.py",
+        "procurement/vendors/agent.py",
+        "samples/third_party_tools/agent.py",
+        "vendor_agents/agent.py",
+    ]
+    _write(tmp_path, *kept)
+    assert _paths(walk(tmp_path)) == sorted(kept)
 
 
 def test_bin_folders_are_walked(tmp_path: Path) -> None:
