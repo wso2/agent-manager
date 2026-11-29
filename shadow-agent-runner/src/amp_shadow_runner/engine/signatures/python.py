@@ -26,9 +26,10 @@ Most signatures always prove an agent. The conditional ones (see ``Condition``):
   call or a ``tools_condition`` reference in its file or one import hop away, or a ``.bind_tools(...)`` call
   in its own file, in a file that imports a ``langchain*`` or ``langgraph*`` module. A plain workflow graph
   may be no agent;
-- an OpenAI Agents SDK ``Agent`` is imported from ``agents``, a name local packages use too, so it is proven
-  only when the nearest manifest declares ``openai-agents``, and is no match when ``agents`` is a module of
-  the repository. ``Runner.run(...)`` only runs an agent, so it is not one;
+- an OpenAI Agents SDK ``Agent``, ``SandboxAgent`` (``agents.sandbox``) or ``RealtimeAgent``
+  (``agents.realtime``) is imported from the ``agents`` package, a name local packages use too, so it is proven
+  only when the nearest manifest declares ``openai-agents``, and is no match when ``agents`` is a module of the
+  repository. ``Runner.run(...)`` only runs an agent, so it is not one;
 - a CrewAI ``Crew`` labels the agents it links with ``crew``; one that links none is Not sure itself.
 
 Left out on purpose:
@@ -205,6 +206,13 @@ PYTHON = RuleSet(
         # OpenAI Agents SDK (the package openai-agents, imported as agents).
         *conditional_calls("openai-agents", "agents", "Agent", condition=Condition.DEPENDENCY),
         *conditional_calls("openai-agents", "agents.agent", "Agent", condition=Condition.DEPENDENCY),
+        # Its sandbox and realtime (voice) agents, exported from their subpackages only, not from agents.
+        *conditional_calls("openai-agents", "agents.sandbox", "SandboxAgent", condition=Condition.DEPENDENCY),
+        *conditional_calls(
+            "openai-agents", "agents.sandbox.sandbox_agent", "SandboxAgent", condition=Condition.DEPENDENCY
+        ),
+        *conditional_calls("openai-agents", "agents.realtime", "RealtimeAgent", condition=Condition.DEPENDENCY),
+        *conditional_calls("openai-agents", "agents.realtime.agent", "RealtimeAgent", condition=Condition.DEPENDENCY),
     ),
     wiring=ToolWiring(
         calls=frozenset({Symbol("langgraph.prebuilt", "ToolNode"), Symbol("langgraph.prebuilt.tool_node", "ToolNode")}),

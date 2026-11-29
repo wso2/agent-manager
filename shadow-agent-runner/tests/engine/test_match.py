@@ -209,6 +209,12 @@ def test_resolves_through_imports(source: str) -> None:
         "from semantic_kernel.agents import AzureAIAgent\nx = AzureAIAgent.create_client(credential=c)",
         # A subpackage that never exported the class.
         "from semantic_kernel.agents.chat_completion import ChatCompletionAgent\nx = ChatCompletionAgent(service=s)",
+        # The OpenAI Agents SDK exports its sandbox and realtime agents from their subpackages only, and a
+        # same-named class of another package or of the file itself is not the SDK's.
+        "from agents import SandboxAgent\nx = SandboxAgent(instructions='i')",
+        "from agents import RealtimeAgent\nx = RealtimeAgent(instructions='i')",
+        "from myapp.sandbox import SandboxAgent\nx = SandboxAgent()",
+        "class RealtimeAgent:\n    pass\nx = RealtimeAgent()",
         # A type-only import is no evidence of running code.
         "from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    from crewai import Agent\nx = Agent()",
         # Using the symbol without calling or deriving from it.
@@ -551,6 +557,8 @@ def test_tool_wiring(source: str, wired: set[Wiring]) -> None:
 
 
 OPENAI_AGENT = "from agents import Agent, Runner\nsupport = Agent(name='Support', instructions='x')\n"
+SANDBOX_AGENT = "from agents.sandbox import SandboxAgent\nx = SandboxAgent(instructions='x')\n"
+REALTIME_AGENT = "from agents.realtime.agent import RealtimeAgent\nx = RealtimeAgent(instructions='x')\n"
 
 
 def test_openai_agent_is_a_conditional_match() -> None:
@@ -565,6 +573,26 @@ def test_openai_agent_is_a_conditional_match() -> None:
 
 
 @pytest.mark.parametrize(
+    "source",
+    [
+        # The SDK's sandbox and realtime agents, from their subpackages and defining modules.
+        "from agents.sandbox import Manifest, SandboxAgent\nx = SandboxAgent(instructions='i')",
+        "from agents.sandbox.sandbox_agent import SandboxAgent\nx = SandboxAgent(instructions='i')",
+        "from agents.realtime import RealtimeAgent\nx = RealtimeAgent(instructions='i')",
+        "from agents.realtime.agent import RealtimeAgent\nx = RealtimeAgent(instructions='i')",
+        "from agents.sandbox import SandboxAgent as SA\nx = SA(instructions='i')",
+        "import agents.sandbox as sb\nx = sb.SandboxAgent(instructions='i')",
+        "import agents.realtime as rt\nx = rt.RealtimeAgent(instructions='i')",
+        "from agents import realtime\nx = realtime.RealtimeAgent(instructions='i')",
+        "import agents\nx = agents.sandbox.SandboxAgent(instructions='i')",
+    ],
+)
+def test_openai_sandbox_and_realtime_agents_are_conditional_matches(source: str) -> None:
+    (match,) = _matches(source)
+    assert (match.framework, match.name, match.signature.condition) == ("openai-agents", "x", Condition.DEPENDENCY)
+
+
+@pytest.mark.parametrize(
     ("source", "local", "matched", "asked"),
     [
         (OPENAI_AGENT, {"agents"}, False, ["agents"]),
@@ -574,6 +602,12 @@ def test_openai_agent_is_a_conditional_match() -> None:
         ("from agents.agent import Agent\nx = Agent(name='x')\n", {"agents"}, False, ["agents"]),
         ("from agents.agent import Agent\nx = Agent(name='x')\n", {"agents.agent"}, False, ["agents", "agents.agent"]),
         ("from agents.agent import Agent\nx = Agent(name='x')\n", set(), True, ["agents", "agents.agent"]),
+        (SANDBOX_AGENT, {"agents"}, False, ["agents"]),
+        (SANDBOX_AGENT, {"agents.sandbox"}, False, ["agents", "agents.sandbox"]),
+        (SANDBOX_AGENT, set(), True, ["agents", "agents.sandbox"]),
+        (REALTIME_AGENT, {"agents"}, False, ["agents"]),
+        (REALTIME_AGENT, {"agents.realtime.agent"}, False, ["agents", "agents.realtime", "agents.realtime.agent"]),
+        (REALTIME_AGENT, set(), True, ["agents", "agents.realtime", "agents.realtime.agent"]),
     ],
 )
 def test_openai_agent_from_a_local_module_is_no_match(

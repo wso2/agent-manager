@@ -392,6 +392,8 @@ def test_graph_is_proven_when_wired_to_tools(
 
 
 OPENAI = "from agents import Agent, Runner\nsupport = Agent(name='Support', instructions='secret')\n"
+SANDBOX = "from agents.sandbox import SandboxAgent\ncoder = SandboxAgent(name='Coder', instructions='i')\n"
+REALTIME = "from agents.realtime import RealtimeAgent\nvoice = RealtimeAgent(name='Voice', instructions='i')\n"
 
 
 @pytest.mark.parametrize(
@@ -429,6 +431,29 @@ OPENAI = "from agents import Agent, Runner\nsupport = Agent(name='Support', inst
         (
             {"requirements.txt": "openai-agents\n", "main.py": OPENAI, "agents/impl.py": "x = 1\n"},
             [("Support", "proven")],
+        ),
+        # The sandbox and realtime agents follow the same rule.
+        (
+            {"requirements.txt": "openai-agents\n", "sandbox.py": SANDBOX, "voice.py": REALTIME},
+            [("Coder", "proven"), ("Voice", "proven")],
+        ),
+        ({"sandbox.py": SANDBOX, "voice.py": REALTIME}, [("Coder", "not_sure"), ("Voice", "not_sure")]),
+        (
+            {
+                "requirements.txt": "openai-agents\n",
+                "sandbox.py": SANDBOX,
+                "voice.py": REALTIME,
+                "agents/__init__.py": "x = 1\n",
+            },
+            [],
+        ),
+        (
+            {
+                "requirements.txt": "openai-agents\n",
+                "voice.py": REALTIME,
+                "agents/realtime.py": "class RealtimeAgent: ...",
+            },
+            [],
         ),
     ],
 )
