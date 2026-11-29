@@ -171,6 +171,27 @@ func (s *GatewayInternalAPIService) GetActiveLLMProviderDeploymentByGateway(ctx 
 	return providerYamlMap, nil
 }
 
+// GetActiveDeploymentByGateway returns the YAML of an artifact's pullable deployment on the gateway, with secret
+// references resolved. The artifact is the organization's, by UUID.
+func (s *GatewayInternalAPIService) GetActiveDeploymentByGateway(ctx context.Context, kind, id, ouID, gatewayID string) (string, error) {
+	artifactUUID, err := uuid.Parse(id)
+	if err != nil {
+		return "", gwerr.ErrDeploymentNotActive
+	}
+	deployment, err := s.deploymentRepo.GetPullable(ctx, ouID, artifactUUID, gatewayID)
+	if err != nil {
+		return "", fmt.Errorf("failed to get deployment: %w", err)
+	}
+	if deployment == nil {
+		return "", gwerr.ErrDeploymentNotActive
+	}
+	resolved, err := s.resolveSecretsFor(ctx, ouID, kind, string(deployment.Content))
+	if err != nil {
+		return "", fmt.Errorf("failed to resolve secrets: %w", err)
+	}
+	return resolved, nil
+}
+
 // GetActiveLLMProxyDeploymentByGateway retrieves the currently deployed LLM proxy artifact
 func (s *GatewayInternalAPIService) GetActiveLLMProxyDeploymentByGateway(ctx context.Context, proxyID, ouID, gatewayID string) (map[string]string, error) {
 	proxy, err := s.proxyRepo.GetByID(proxyID, ouID)

@@ -442,7 +442,7 @@ CREATE TABLE mod_ai_gateway_agent_model_configs (
     CONSTRAINT pk_mod_ai_gateway_agent_model_configs PRIMARY KEY (id),
     CONSTRAINT uq_mod_ai_gateway_agent_model_configs_agent_id_name UNIQUE (agent_id, name),
     CONSTRAINT uq_mod_ai_gateway_agent_model_configs_org_id_id UNIQUE (org_id, id),
-    CONSTRAINT ck_mod_ai_gateway_agent_model_configs_1 CHECK (type IN ('llm', 'mcp', 'agent'))
+    CONSTRAINT ck_mod_ai_gateway_agent_model_configs_1 CHECK (type IN ('llm', 'mcp', 'agent', 'model'))
 );
 
 CREATE TABLE mod_ai_gateway_agent_model_config_llm (
@@ -458,6 +458,21 @@ CREATE TABLE mod_ai_gateway_agent_model_config_llm (
     CONSTRAINT ck_mod_ai_gateway_agent_model_config_llm_1 CHECK (json_valid(policy_configuration))
 );
 CREATE INDEX idx_mod_ai_gateway_agent_model_config_llm_llm_proxy_id ON mod_ai_gateway_agent_model_config_llm (llm_proxy_id);
+
+CREATE TABLE mod_ai_gateway_agent_model_config_model (
+    config_id TEXT NOT NULL,
+    environment_id TEXT NOT NULL,
+    org_id TEXT NOT NULL,
+    model_id TEXT NOT NULL,
+    endpoint_handle TEXT NOT NULL,
+    gateway_id TEXT NOT NULL,
+    key_name TEXT NOT NULL,
+    created_at TIMESTAMP NOT NULL,
+    CONSTRAINT pk_mod_ai_gateway_agent_model_config_model PRIMARY KEY (config_id, environment_id),
+    CONSTRAINT fk_mod_ai_gateway_agent_model_config_model_org_id_config_id FOREIGN KEY (org_id, config_id) REFERENCES mod_ai_gateway_agent_model_configs (org_id, id) ON DELETE CASCADE,
+    CONSTRAINT fk_mod_ai_gateway_agent_model_config_model_org_id_model_id FOREIGN KEY (org_id, model_id) REFERENCES mod_ai_gateway_models (org_id, id)
+);
+CREATE INDEX idx_mod_ai_gateway_agent_model_config_model_org_id_model_id ON mod_ai_gateway_agent_model_config_model (org_id, model_id);
 
 CREATE TABLE mod_ai_gateway_agent_model_config_mcp (
     config_id TEXT NOT NULL,

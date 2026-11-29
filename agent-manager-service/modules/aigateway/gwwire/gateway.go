@@ -72,6 +72,8 @@ type Gateway struct {
 	ModelService                 *gwsvc.ModelService
 	ModelDeploymentService       *gwsvc.ModelDeploymentService
 	ModelKind                    *gwsvc.ModelKind
+	LLMProviderAPIKeyService     *gwsvc.LLMProviderAPIKeyService
+	ModelAPIKeyService           *gwsvc.ModelAPIKeyService
 }
 
 // closeTimeout bounds closing the gateway's WebSockets, within the time the

@@ -1,0 +1,184 @@
+//go:build integration
+
+// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+//
+// WSO2 LLC. licenses this file to you under the Apache License,
+// Version 2.0 (the "License"); you may not use this file except
+// in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing,
+// software distributed under the License is distributed on an
+// "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+// KIND, either express or implied.  See the License for the
+// specific language governing permissions and limitations
+// under the License.
+
+package gwsvc
+
+import (
+	"context"
+	"log/slog"
+	"testing"
+
+	"github.com/google/uuid"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/wso2/agent-manager/agent-manager-service/db"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwerr"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwtest"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/reconcile"
+)
+
+// TestDeployModelToAnEnvironment drives a Model through amp-api the way the console does: a Models-only provider,
+// a Model on the default endpoint, a deploy to an environment, the gateway's fetch, and the delete guards.
+func TestDeployModelToAnEnvironment(t *testing.T) {
+	ctx := context.Background()
+	gormDB := db.GetDB()
+	sync := newSyncFixture(t)
+	ou := sync.ouID
+	env := uuid.New()
+	gateway := gwtest.GatewayIn(t, gormDB, ou, gwmodels.GatewayRoleEgress, env)
+
+	hub := &recordingEventHub{}
+	modelKind := NewModelKind(gormDB)
+	core := reconcile.NewCore(gormDB, sync.repo, hub,
+		reconcile.Kinds{NewLLMProviderKind(gormDB), modelKind, NewModelEndpointKind(gormDB)}, reconcile.Config{},
+		slog.New(slog.DiscardHandler))
+	gateways := gwrepo.NewGatewayRepo(gormDB)
+	providerRepo := gwrepo.NewLLMProviderRepo(gormDB, gwtest.NewSecrets())
+	templates := NewLLMTemplateStore()
+	templates.Load([]*gwmodels.LLMProviderTemplate{{Handle: "openai"}})
+	providers := NewLLMProviderService(gormDB, providerRepo, gwrepo.NewLLMProviderTemplateRepo(gormDB),
+		templates, nil, nil, gateways, sync.repo, nil, nil)
+	providerDeployments := NewLLMProviderDeploymentService(NewTxRunner(gormDB), sync.repo, providerRepo, nil, gateways, nil, core)
+	models := gwrepo.NewModelRepo(gormDB)
+	providerDeployments.SetModelRepo(models)
+	modelSvc := NewModelService(models, sync.repo, gateways, NewTxRunner(gormDB), core)
+	modelDeployments := NewModelDeploymentService(models, sync.repo, gateways, NewTxRunner(gormDB), core)
+
+	provider := goldenProvider()
+	provider.UUID = uuid.Nil
+	provider.Configuration.Handle = "openai-" + uuid.NewString()[:8]
+	provider.Configuration.Upstream.Main.Auth = nil
+	provider.Configuration.Exposure = gwmodels.LLMProviderExposureNone
+	created, err := providers.Create(ctx, ou, "me", provider)
+	require.NoError(t, err)
+
+	view, err := modelSvc.CreateModel(ctx, ou, "me", &ModelInput{
+		Handle: "chat-" + uuid.NewString()[:8], Name: "Chat " + uuid.NewString()[:8], Version: "v1.0",
+		ModelName: "chat-standard-" + uuid.NewString()[:8],
+		Targets:   []ModelTargetInput{{ProviderID: created.UUID.String(), Name: "gpt-4o-mini"}},
+	})
+	require.NoError(t, err)
+	m := view.Model
+	assert.Equal(t, []string{"openai"}, m.Configuration.Endpoints)
+
+	deployment, err := modelDeployments.DeployModel(ctx, ou, m.UUID, env.String(), nil)
+	require.NoError(t, err)
+	require.NotNil(t, deployment)
+
+	// The Models-only provider went to the gateway with the Model.
+	providerPlaced, err := sync.repo.PlacedGateways(ctx, ou, created.UUID)
+	require.NoError(t, err)
+	assert.Equal(t, []string{gateway.UUID.String()}, providerPlaced)
+	var events []string
+	for _, e := range hub.published {
+		events = append(events, string(e.EventType))
+	}
+	assert.Equal(t, []string{"llmprovider.deployed", "model.deployed"}, events)
+
+	// What the gateway fetches.
+	pulled, err := sync.repo.GetPullable(ctx, ou, m.UUID, gateway.UUID.String())
+	require.NoError(t, err)
+	content := string(pulled.Content)
+	assert.Contains(t, content, "kind: Model")
+	assert.Contains(t, content, "provider: "+created.Configuration.Handle)
+	assert.Contains(t, content, "modelName: "+m.ModelName)
+	providerYAML, err := sync.repo.GetPullable(ctx, ou, created.UUID, gateway.UUID.String())
+	require.NoError(t, err)
+	assert.Contains(t, string(providerYAML.Content), "exposure: none")
+	assert.NotContains(t, string(providerYAML.Content), "context:")
+
+	fetched, err := sync.svc.GetActiveDeploymentByGateway(ctx, gwmodels.KindModel, m.UUID.String(), ou, gateway.UUID.String())
+	require.NoError(t, err)
+	assert.Equal(t, content, fetched)
+
+	// The Model is listed for its environment and its provider.
+	inEnv, total, err := modelSvc.ListModels(ctx, ou, gwmodels.ModelListFilter{ProviderID: &created.UUID}, &env, 20, 0)
+	require.NoError(t, err)
+	assert.EqualValues(t, 1, total)
+	assert.Equal(t, []string{gateway.UUID.String()}, inEnv[0].Gateways)
+
+	// The provider can be neither undeployed from that gateway nor deleted while the Model uses it.
+	providerDeployment, err := sync.repo.GetPullable(ctx, ou, created.UUID, gateway.UUID.String())
+	require.NoError(t, err)
+	_, err = providerDeployments.UndeployLLMProviderDeployment(created.UUID.String(), providerDeployment.DeploymentID.String(),
+		gateway.UUID.String(), ou)
+	require.ErrorIs(t, err, gwerr.ErrLLMProviderUsedByModels)
+	err = providers.Delete(ctx, created.UUID.String(), ou, providerDeployments)
+	require.ErrorIs(t, err, gwerr.ErrLLMProviderUsedByModels)
+
+	// Deleting the Model undeploys it and tells the gateway to drop it.
+	require.NoError(t, modelSvc.DeleteModel(ctx, ou, m.UUID))
+	_, err = modelSvc.GetModel(ctx, ou, m.UUID)
+	require.ErrorIs(t, err, gwerr.ErrModelNotFound)
+	last := hub.published[len(hub.published)-1]
+	assert.Equal(t, "model.deleted", string(last.EventType))
+	require.NoError(t, providers.Delete(ctx, created.UUID.String(), ou, providerDeployments))
+}
+
+// TestModelEndpointsAreReservedAndDeployable creates an endpoint, refuses the reserved one, and deploys it.
+func TestModelEndpointsAreReservedAndDeployable(t *testing.T) {
+	ctx := context.Background()
+	gormDB := db.GetDB()
+	sync := newSyncFixture(t)
+	env := uuid.New()
+	gateway := gwtest.GatewayIn(t, gormDB, sync.ouID, gwmodels.GatewayRoleEgress, env)
+	hub := &recordingEventHub{}
+	core := reconcile.NewCore(gormDB, sync.repo, hub, reconcile.Kinds{NewModelEndpointKind(gormDB)}, reconcile.Config{},
+		slog.New(slog.DiscardHandler)).WithGateways(gwrepo.NewGatewayRepo(gormDB))
+	gateways := gwrepo.NewGatewayRepo(gormDB)
+	models := gwrepo.NewModelRepo(gormDB)
+	svc := NewModelService(models, sync.repo, gateways, NewTxRunner(gormDB), core)
+	deployments := NewModelDeploymentService(models, sync.repo, gateways, NewTxRunner(gormDB), core)
+
+	_, err := svc.CreateModelEndpoint(ctx, sync.ouID, "me", &ModelEndpointInput{
+		Handle: "openai", Name: "Mine", Version: "v1.0", Context: "/mine/v1",
+	})
+	require.ErrorIs(t, err, gwerr.ErrModelEndpointReserved)
+	_, err = svc.CreateModelEndpoint(ctx, sync.ouID, "me", &ModelEndpointInput{
+		Handle: "mine", Name: "Mine", Version: "v1.0", Context: "/openai/v1",
+	})
+	require.ErrorIs(t, err, gwerr.ErrModelEndpointReserved)
+
+	handle := "partners-" + uuid.NewString()[:8]
+	v, err := svc.CreateModelEndpoint(ctx, sync.ouID, "me", &ModelEndpointInput{
+		Handle: handle, Name: "Partners " + handle[9:], Version: "v1.0", Context: "/" + handle + "/v1",
+	})
+	require.NoError(t, err)
+	assert.True(t, v.Endpoint.Configuration.Security.Enabled)
+	assert.Len(t, v.Endpoint.Configuration.Transformers, 5)
+
+	_, err = deployments.DeployModelEndpoint(ctx, sync.ouID, handle, env.String(), nil)
+	require.NoError(t, err)
+	pulled, err := sync.repo.GetPullable(ctx, sync.ouID, v.Endpoint.UUID, gateway.UUID.String())
+	require.NoError(t, err)
+	assert.Contains(t, string(pulled.Content), "kind: ModelEndpoint")
+	assert.Contains(t, string(pulled.Content), "api-key-auth")
+	assert.Equal(t, "modelendpoint.deployed", string(hub.published[len(hub.published)-1].EventType))
+
+	listed, total, err := svc.ListModelEndpoints(ctx, sync.ouID, &env, 20, 0)
+	require.NoError(t, err)
+	assert.EqualValues(t, 2, total)
+	require.Nil(t, listed[0].Endpoint, "the reserved endpoint comes first")
+	require.Len(t, listed[0].BaseURLs, 1)
+	assert.Equal(t, "https://gw.example.com/openai/v1", listed[0].BaseURLs[0].URL)
+	require.Len(t, listed[1].BaseURLs, 1)
+	assert.Equal(t, "https://gw.example.com/"+handle+"/v1", listed[1].BaseURLs[0].URL)
+}

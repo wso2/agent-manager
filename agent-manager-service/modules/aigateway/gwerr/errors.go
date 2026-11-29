@@ -152,3 +152,16 @@ var (
 	// ErrModelEndpointInUse means a Model names the endpoint, or a change would stop it serving one.
 	ErrModelEndpointInUse = errors.New("the model endpoint is used by models")
 )
+
+// Provider rules the Model feature adds.
+var (
+	// ErrLLMProviderUsedByModels means Models target the provider, so it can't be deleted or undeployed.
+	ErrLLMProviderUsedByModels = errors.New("the LLM provider is a target of models")
+	// ErrLLMProviderModelsOnly means the provider has exposure none: it has no route, so proxies, agents and API
+	// keys can't use it.
+	ErrLLMProviderModelsOnly = errors.New("the LLM provider is models only (exposure none) and has no API route")
+	// ErrLLMProviderExposureInUse means the provider can't become models only while proxies use its route.
+	// ErrLLMProviderInvalidExposure means exposure is neither route nor none.
+	ErrLLMProviderInvalidExposure = errors.New("exposure must be route or none")
+	ErrLLMProviderExposureInUse   = errors.New("the LLM provider's route is used by LLM proxies; remove it from them before making it models only")
+)

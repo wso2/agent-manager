@@ -127,6 +127,11 @@ func CreateLLMProviderYamlZip(providerYamlMap map[string]string) ([]byte, error)
 	return createYamlZip(llmProviderFilePrefix, providerYamlMap)
 }
 
+// CreateKindYamlZip creates a ZIP file of YAML files named prefix-<id>, for kinds without a helper of their own.
+func CreateKindYamlZip(prefix string, yamlMap map[string]string) ([]byte, error) {
+	return createYamlZip(prefix, yamlMap)
+}
+
 // CreateLLMProxyYamlZip creates a ZIP file containing LLM proxy YAML files
 func CreateLLMProxyYamlZip(proxyYamlMap map[string]string) ([]byte, error) {
 	return createYamlZip(llmProxyFilePrefix, proxyYamlMap)

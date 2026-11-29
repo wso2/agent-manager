@@ -128,7 +128,12 @@ type ModelService struct {
 	core           *reconcile.Core
 	// inUse reports the agent model configurations that use a Model; nil when there are none to check.
 	inUse func(ctx context.Context, ouID string, modelID uuid.UUID) ([]string, error)
+	// targetKeys, when set, revokes the provider keys a Model no longer needs.
+	targetKeys *ModelTargetKeys
 }
+
+// SetTargetKeys sets the keeper of the Models' provider credentials.
+func (s *ModelService) SetTargetKeys(k *ModelTargetKeys) { s.targetKeys = k }
 
 // NewModelService creates the Model service.
 func NewModelService(
@@ -408,6 +413,13 @@ func (s *ModelService) UpdateModel(ctx context.Context, ouID string, modelID uui
 		}
 		return nil, fmt.Errorf("failed to update model: %w", err)
 	}
+	if s.targetKeys != nil {
+		keep := map[uuid.UUID]bool{}
+		for _, t := range targets {
+			keep[t.ProviderID] = true
+		}
+		s.targetKeys.Revoke(ctx, ouID, existing, keep)
+	}
 	if err := s.markStale(ctx, gwmodels.KindModel, ouID, modelID, gateways, "model updated"); err != nil {
 		return nil, err
 	}
@@ -557,7 +569,13 @@ func (s *ModelService) DeleteModel(ctx context.Context, ouID string, modelID uui
 		}
 	}
 	ref := modelPlacement(m, ouID, uuid.Nil).ArtifactRef
-	return s.deleteArtifact(ctx, ref, func(ctx context.Context) error { return s.repo.DeleteModel(ctx, ouID, modelID) })
+	if err := s.deleteArtifact(ctx, ref, func(ctx context.Context) error { return s.repo.DeleteModel(ctx, ouID, modelID) }); err != nil {
+		return err
+	}
+	if s.targetKeys != nil {
+		s.targetKeys.Revoke(ctx, ouID, m, nil)
+	}
+	return nil
 }
 
 // deleteArtifact undeploys an artifact from every gateway it is placed on, then deletes it with its delete events.

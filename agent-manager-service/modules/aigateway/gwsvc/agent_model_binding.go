@@ -1,0 +1,352 @@
+// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+//
+// WSO2 LLC. licenses this file to you under the Apache License,
+// Version 2.0 (the "License"); you may not use this file except
+// in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing,
+// software distributed under the License is distributed on an
+// "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+// KIND, either express or implied.  See the License for the
+// specific language governing permissions and limitations
+// under the License.
+
+package gwsvc
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"regexp"
+	"sort"
+	"strings"
+
+	"github.com/google/uuid"
+	"gorm.io/gorm"
+
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwerr"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/dbx"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
+)
+
+// ModelBinder is implemented by the agent configuration service: it gives agents Models once the Model services
+// are connected.
+type ModelBinder interface {
+	SetModelBinding(models gwrepo.ModelRepository, keys *ModelAPIKeyService, endpoints *ModelService)
+}
+
+// SetModelBinding connects the Model repository, key service and endpoint lookup that type `model`
+// configurations use.
+func (s *agentConfigurationService) SetModelBinding(models gwrepo.ModelRepository, keys *ModelAPIKeyService, endpoints *ModelService) {
+	s.models, s.modelKeys, s.modelEndpoints = models, keys, endpoints
+}
+
+// modelBindingHeader is how an agent sends its Model key: what OpenAI SDKs send.
+const modelBindingHeader = "Authorization"
+
+var keyNameUnsafe = regexp.MustCompile(`[^a-z0-9-]+`)
+
+// modelBindingKeyName names the Model key an agent configuration is issued in an environment.
+func modelBindingKeyName(agentID, configName, envName string) string {
+	name := keyNameUnsafe.ReplaceAllString(strings.ToLower("agent-"+agentID+"-"+configName+"-"+envName), "-")
+	if len(name) > 120 {
+		name = name[:120]
+	}
+	return strings.Trim(name, "-")
+}
+
+// modelBindingTarget is where an agent reaches a Model in one environment.
+type modelBindingTarget struct {
+	model    *gwmodels.Model
+	endpoint string
+	gateway  *gwmodels.Gateway
+	url      string
+}
+
+// resolveModelBinding finds the gateway of the environment the Model is deployed on, and the endpoint URL there.
+func (s *agentConfigurationService) resolveModelBinding(
+	ctx context.Context, ouID string, envUUID uuid.UUID, envMapping gwmodels.EnvModelConfigRequest,
+) (*modelBindingTarget, error) {
+	modelID, err := uuid.Parse(envMapping.ModelID)
+	if err != nil {
+		return nil, fmt.Errorf("%w: modelId must be a model UUID", httpx.ErrInvalidInput)
+	}
+	m, err := s.models.GetModel(ctx, ouID, modelID)
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, gwerr.ErrModelNotFound
+	}
+	if err != nil {
+		return nil, fmt.Errorf("failed to get model: %w", err)
+	}
+	endpoint := envMapping.EndpointID
+	if endpoint == "" {
+		endpoint = gwmodels.DefaultModelEndpointHandle
+	}
+	served := false
+	for _, e := range m.Configuration.Endpoints {
+		if e == endpoint {
+			served = true
+			break
+		}
+	}
+	if !served {
+		return nil, fmt.Errorf("%w: model %s is not served on endpoint %s", httpx.ErrInvalidInput, m.Configuration.Handle, endpoint)
+	}
+	context := gwmodels.DefaultModelEndpointContext
+	if endpoint != gwmodels.DefaultModelEndpointHandle {
+		e, err := s.models.GetEndpointByHandle(ctx, ouID, endpoint)
+		if err != nil {
+			return nil, fmt.Errorf("failed to get endpoint %s: %w", endpoint, err)
+		}
+		if !e.Configuration.Security.Enabled {
+			return nil, fmt.Errorf("%w: endpoint %s does not check API keys, so it can't carry a Model key", httpx.ErrInvalidInput, endpoint)
+		}
+		context = e.Configuration.Context
+	}
+
+	deployments, err := s.modelEndpoints.deploymentRepo.PlacedGateways(ctx, ouID, m.UUID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list the model's gateways: %w", err)
+	}
+	mappings, err := s.gatewayRepo.GetEnvironmentMappingsByEnvironmentID(envUUID.String())
+	if err != nil {
+		return nil, fmt.Errorf("failed to read the environment's gateways: %w", err)
+	}
+	inEnv := map[string]bool{}
+	for _, mp := range mappings {
+		inEnv[mp.GatewayUUID.String()] = true
+	}
+	sort.Strings(deployments)
+	for _, g := range deployments {
+		if !inEnv[g] {
+			continue
+		}
+		gateway, err := s.gatewayRepo.GetByUUID(g)
+		if err != nil || gateway == nil || !gateway.IsEgressCapable() {
+			continue
+		}
+		return &modelBindingTarget{
+			model: m, endpoint: endpoint, gateway: gateway,
+			url: mcpProxyServingBase(gateway, nil) + context,
+		}, nil
+	}
+	return nil, fmt.Errorf("%w: %s", gwerr.ErrModelNotDeployed, m.Configuration.Handle)
+}
+
+// createModelConfig gives an agent a Model in each environment: the endpoint URL on the environment's gateway and
+// a Model key, returned once.
+func (s *agentConfigurationService) createModelConfig(ctx context.Context, ouID, projectName, agentID string,
+	req gwmodels.CreateAgentModelConfigRequest,
+) (*gwmodels.AgentModelConfigResponse, error) {
+	if s.models == nil {
+		return nil, fmt.Errorf("%w: model configurations", httpx.ErrNotImplemented)
+	}
+	if len(req.EnvMappings) == 0 {
+		return nil, fmt.Errorf("%w: at least one environment mapping is required", httpx.ErrInvalidInput)
+	}
+	templates, err := s.buildEnvironmentVariables(req.Name, req.EnvironmentVariables)
+	if err != nil {
+		return nil, errors.Join(httpx.ErrInvalidInput, err)
+	}
+	envs, err := ListEnvironments(ctx, s.ocClient, ouID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list environments: %w", err)
+	}
+	envByName := map[string]uuid.UUID{}
+	for _, e := range envs {
+		if id, err := uuid.Parse(e.ID); err == nil {
+			envByName[e.Name] = id
+		}
+	}
+
+	// Resolve every environment before anything is written.
+	type planned struct {
+		env    string
+		envID  uuid.UUID
+		target *modelBindingTarget
+	}
+	var plan []planned
+	names := make([]string, 0, len(req.EnvMappings))
+	for name := range req.EnvMappings {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		envID, ok := envByName[name]
+		if !ok {
+			return nil, fmt.Errorf("%w: %s", gwerr.ErrEnvironmentNotFound, name)
+		}
+		target, err := s.resolveModelBinding(ctx, ouID, envID, req.EnvMappings[name])
+		if err != nil {
+			return nil, err
+		}
+		plan = append(plan, planned{env: name, envID: envID, target: target})
+	}
+
+	config := &gwmodels.AgentConfiguration{
+		Name: req.Name, Description: req.Description, OUID: ouID, AgentID: agentID, ProjectName: projectName,
+		TypeID: gwmodels.AgentConfigTypeIDModel,
+	}
+	if err := s.db.Transaction(func(tx *gorm.DB) error {
+		return s.agentConfigRepo.Create(ctx, tx, config)
+	}); err != nil {
+		if errors.Is(err, gwerr.ErrAgentConfigAlreadyExists) {
+			return nil, err
+		}
+		return nil, fmt.Errorf("failed to create configuration: %w", err)
+	}
+
+	type issued struct {
+		modelID uuid.UUID
+		key     string
+	}
+	var keys []issued
+	rollback := func() {
+		for _, k := range keys {
+			if err := s.modelKeys.RevokeAPIKey(context.WithoutCancel(ctx), ouID, k.modelID, k.key); err != nil {
+				s.logger.Warn("Failed to revoke a model key while rolling back", "error", err)
+			}
+		}
+		s.compensatingDeleteConfig(ctx, config.UUID, ouID)
+	}
+
+	resp := &gwmodels.AgentModelConfigResponse{
+		UUID: config.UUID.String(), Name: config.Name, Description: config.Description, AgentID: agentID,
+		Type: gwmodels.AgentConfigTypeModel, ProjectName: projectName,
+		EnvModelConfig: map[string]gwmodels.EnvModelConfigResponse{}, CreatedAt: config.CreatedAt, UpdatedAt: config.UpdatedAt,
+	}
+	for _, p := range plan {
+		keyName := modelBindingKeyName(agentID, config.Name, p.env)
+		key, err := s.modelKeys.CreateAPIKey(ctx, ouID, p.target.model.UUID, &gwmodels.CreateAPIKeyRequest{
+			Name: keyName, DisplayName: keyName, Purpose: gwmodels.APIKeyPurposeConsoleManaged,
+		})
+		if err != nil {
+			rollback()
+			return nil, fmt.Errorf("failed to issue a model key for environment %s: %w", p.env, err)
+		}
+		keys = append(keys, issued{modelID: p.target.model.UUID, key: keyName})
+
+		variables := make([]gwmodels.AgentEnvConfigVariable, 0, len(templates))
+		for _, t := range templates {
+			variables = append(variables, gwmodels.AgentEnvConfigVariable{
+				ConfigUUID: config.UUID, EnvironmentUUID: p.envID, VariableName: t.Name, VariableKey: t.Key,
+			})
+		}
+		binding := &gwmodels.AgentModelBinding{
+			ConfigUUID: config.UUID, EnvironmentUUID: p.envID, OrgID: ouID, ModelUUID: p.target.model.UUID,
+			EndpointHandle: p.target.endpoint, GatewayUUID: p.target.gateway.UUID, KeyName: keyName, CreatedAt: dbx.Now(),
+		}
+		if err := s.db.Transaction(func(tx *gorm.DB) error {
+			if err := tx.Create(binding).Error; err != nil {
+				return fmt.Errorf("failed to store the model binding for %s: %w", p.env, err)
+			}
+			return s.envVariableRepo.CreateBatch(ctx, tx, variables)
+		}); err != nil {
+			rollback()
+			return nil, err
+		}
+		resp.EnvModelConfig[p.env] = modelBindingResponse(p.env, p.target.model, p.target.url, &key.APIKey)
+	}
+	for _, t := range templates {
+		resp.EnvironmentVariables = append(resp.EnvironmentVariables, gwmodels.EnvironmentVariableConfig{Key: t.Key, Name: t.Name})
+	}
+	return resp, nil
+}
+
+func modelBindingResponse(env string, m *gwmodels.Model, url string, apiKey *string) gwmodels.EnvModelConfigResponse {
+	id, handle, name, header, in := m.UUID.String(), m.Configuration.Handle, m.ModelName, modelBindingHeader, "header"
+	return gwmodels.EnvModelConfigResponse{
+		EnvironmentName: env,
+		LLMProxy: &gwmodels.LLMProxyInfo{
+			URL: &url, APIKey: apiKey, AuthHeaderName: &header, AuthIn: &in,
+			ProxyUUID: &id, ProviderName: &handle, ModelID: &id, ModelName: &name,
+		},
+	}
+}
+
+// buildModelConfigResponse reads a type `model` configuration back: its Model, URL and variables per environment.
+// The Model key is shown only when it is issued.
+func (s *agentConfigurationService) buildModelConfigResponse(ctx context.Context, config *gwmodels.AgentConfiguration) (*gwmodels.AgentModelConfigResponse, error) {
+	var bindings []gwmodels.AgentModelBinding
+	if err := s.db.WithContext(ctx).Where("config_id = ?", config.UUID).Find(&bindings).Error; err != nil {
+		return nil, fmt.Errorf("failed to read model bindings: %w", err)
+	}
+	envs, err := ListEnvironments(ctx, s.ocClient, config.OUID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list environments: %w", err)
+	}
+	envName := map[string]string{}
+	for _, e := range envs {
+		envName[e.ID] = e.Name
+	}
+	resp := &gwmodels.AgentModelConfigResponse{
+		UUID: config.UUID.String(), Name: config.Name, Description: config.Description, AgentID: config.AgentID,
+		Type: gwmodels.AgentConfigTypeModel, ProjectName: config.ProjectName,
+		EnvModelConfig: map[string]gwmodels.EnvModelConfigResponse{}, CreatedAt: config.CreatedAt, UpdatedAt: config.UpdatedAt,
+	}
+	for _, b := range bindings {
+		m, err := s.models.GetModel(ctx, config.OUID, b.ModelUUID)
+		if err != nil {
+			return nil, fmt.Errorf("failed to get model: %w", err)
+		}
+		url := ""
+		if gateway, err := s.gatewayRepo.GetByUUID(b.GatewayUUID.String()); err == nil && gateway != nil {
+			context := gwmodels.DefaultModelEndpointContext
+			if b.EndpointHandle != gwmodels.DefaultModelEndpointHandle {
+				if e, err := s.models.GetEndpointByHandle(ctx, config.OUID, b.EndpointHandle); err == nil {
+					context = e.Configuration.Context
+				}
+			}
+			url = mcpProxyServingBase(gateway, nil) + context
+		}
+		name := envName[b.EnvironmentUUID.String()]
+		resp.EnvModelConfig[name] = modelBindingResponse(name, m, url, nil)
+	}
+	seen := map[string]bool{}
+	for _, v := range config.EnvVariables {
+		if !seen[v.VariableKey] {
+			seen[v.VariableKey] = true
+			resp.EnvironmentVariables = append(resp.EnvironmentVariables, gwmodels.EnvironmentVariableConfig{Key: v.VariableKey, Name: v.VariableName})
+		}
+	}
+	return resp, nil
+}
+
+// deleteModelConfig revokes the configuration's Model keys and deletes it; its bindings and variables cascade.
+func (s *agentConfigurationService) deleteModelConfig(ctx context.Context, config *gwmodels.AgentConfiguration, ouID string) error {
+	var bindings []gwmodels.AgentModelBinding
+	if err := s.db.WithContext(ctx).Where("config_id = ?", config.UUID).Find(&bindings).Error; err != nil {
+		return fmt.Errorf("failed to read model bindings: %w", err)
+	}
+	for _, b := range bindings {
+		if s.modelKeys == nil {
+			break
+		}
+		if err := s.modelKeys.RevokeAPIKey(ctx, ouID, b.ModelUUID, b.KeyName); err != nil && !errors.Is(err, gwerr.ErrModelNotFound) {
+			s.logger.Warn("Failed to revoke an agent's model key", "config", config.UUID, "model", b.ModelUUID, "error", err)
+		}
+	}
+	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		return s.agentConfigRepo.Delete(ctx, tx, config.UUID, ouID)
+	})
+}
+
+// ModelUsers returns the names of the agent configurations that give an agent the Model.
+func ModelUsers(db *gorm.DB) func(ctx context.Context, ouID string, modelID uuid.UUID) ([]string, error) {
+	return func(ctx context.Context, ouID string, modelID uuid.UUID) ([]string, error) {
+		var names []string
+		err := db.WithContext(ctx).Table("mod_ai_gateway_agent_model_config_model b").
+			Joins("JOIN mod_ai_gateway_agent_model_configs c ON c.id = b.config_id").
+			Where("b.org_id = ? AND b.model_id = ?", ouID, modelID).
+			Distinct("c.name").Order("c.name").Pluck("c.name", &names).Error
+		if err != nil {
+			return nil, fmt.Errorf("failed to list the model's agent configurations: %w", err)
+		}
+		return names, nil
+	}
+}

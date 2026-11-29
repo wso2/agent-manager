@@ -172,6 +172,9 @@ func (c *llmDeploymentController) UndeployLLMProviderDeployment(w http.ResponseW
 
 	_, err := c.deploymentService.UndeployLLMProviderDeployment(providerID, deploymentID, gatewayID, ouID)
 	if err != nil {
+		if writeProviderModelRuleError(w, err) {
+			return
+		}
 		switch {
 		case errors.Is(err, gwerr.ErrLLMProviderNotFound):
 			log.Warn("UndeployLLMProviderDeployment: provider not found", "ouID", ouID, "providerID", providerID)

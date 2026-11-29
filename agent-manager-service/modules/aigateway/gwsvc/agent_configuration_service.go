@@ -127,6 +127,10 @@ type agentConfigurationService struct {
 	aiApplicationService      *AIApplicationService
 	ocClient                  modkit.CoreAPI
 	logger                    *slog.Logger
+	// models, modelKeys and modelEndpoints serve type `model` configurations; set by SetModelBinding.
+	models         gwrepo.ModelRepository
+	modelKeys      *ModelAPIKeyService
+	modelEndpoints *ModelService
 }
 
 // rollbackResource tracks a proxy, its deployment, and API keys for cleanup
@@ -900,6 +904,8 @@ func (s *agentConfigurationService) Create(ctx context.Context, ouID, projectNam
 	switch req.Type {
 	case gwmodels.AgentConfigTypeMCP:
 		return s.createMCPConfig(ctx, ouID, projectName, agentID, req, createdBy, policy)
+	case gwmodels.AgentConfigTypeModel:
+		return s.createModelConfig(ctx, ouID, projectName, agentID, req)
 	default:
 		return s.createLLMConfig(ctx, ouID, projectName, agentID, req, createdBy, policy)
 	}
@@ -2440,6 +2446,9 @@ func (s *agentConfigurationService) Update(ctx context.Context, configUUID uuid.
 	if existingConfig.ProjectName != projectName || existingConfig.AgentID != agentName {
 		return nil, gwerr.ErrAgentConfigNotFound
 	}
+	if existingConfig.TypeID == gwmodels.AgentConfigTypeIDModel {
+		return nil, fmt.Errorf("%w: a model configuration can't be updated; delete it and create a new one", httpx.ErrNotImplemented)
+	}
 
 	agent, err := LookupAgent(ctx, s.ocClient, ouID, projectName, agentName)
 	if err != nil {
@@ -2828,6 +2837,8 @@ func (s *agentConfigurationService) Delete(ctx context.Context, configUUID uuid.
 	switch existingConfig.TypeID {
 	case gwmodels.AgentConfigTypeIDMCP:
 		return s.deleteMCPConfig(ctx, existingConfig, ouID, projectName, agentName)
+	case gwmodels.AgentConfigTypeIDModel:
+		return s.deleteModelConfig(ctx, existingConfig, ouID)
 	default:
 		return s.deleteLLMConfig(ctx, existingConfig, ouID, projectName, agentName)
 	}
@@ -2991,6 +3002,9 @@ func (s *agentConfigurationService) DeleteForAgentDeletion(ctx context.Context, 
 
 	if existingConfig.TypeID == gwmodels.AgentConfigTypeIDMCP {
 		return s.deleteMCPConfigForAgentDeletion(ctx, existingConfig, ouID)
+	}
+	if existingConfig.TypeID == gwmodels.AgentConfigTypeIDModel {
+		return s.deleteModelConfig(ctx, existingConfig, ouID)
 	}
 
 	s.logger.Info("Deleting agent configuration for agent deletion", "configUUID", existingConfig.UUID, "name", existingConfig.Name)
@@ -3424,6 +3438,9 @@ func (s *agentConfigurationService) buildLLMProxyConfig(
 	provider, err := s.llmProviderRepo.GetByHandle(envMapping.ProviderName, config.OUID)
 	if err != nil {
 		return nil, "", "", "", fmt.Errorf("failed to get provider: %w", err)
+	}
+	if err := refuseModelsOnly(provider); err != nil {
+		return nil, "", "", "", fmt.Errorf("%w: %w", httpx.ErrConflict, err)
 	}
 
 	providerHash := sha256.Sum256([]byte(provider.UUID.String()))
@@ -4232,6 +4249,9 @@ func (s *agentConfigurationService) rollbackProxies(ctx context.Context, resourc
 
 // buildConfigResponse builds the full configuration response
 func (s *agentConfigurationService) buildConfigResponse(ctx context.Context, config *gwmodels.AgentConfiguration, policy placementPolicy) (*gwmodels.AgentModelConfigResponse, error) {
+	if config.TypeID == gwmodels.AgentConfigTypeIDModel && s.models != nil {
+		return s.buildModelConfigResponse(ctx, config)
+	}
 	// Get environment names
 	envs, err := ListEnvironments(ctx, s.ocClient, config.OUID)
 	if err != nil {

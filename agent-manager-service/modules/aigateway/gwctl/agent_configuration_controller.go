@@ -122,6 +122,20 @@ func (c *agentConfigurationController) CreateAgentModelConfig(w http.ResponseWri
 	response, err := c.agentConfigService.Create(ctx, ouID, projectName, agentName, req, createdBy)
 	if err != nil {
 		switch {
+		case errors.Is(err, gwerr.ErrModelNotFound):
+			httpx.WriteErrorResponse(w, http.StatusNotFound, err.Error())
+			return
+		case errors.Is(err, gwerr.ErrModelNotDeployed), errors.Is(err, gwerr.ErrLLMProviderModelsOnly):
+			httpx.WriteErrorResponseWithReason(w, http.StatusConflict, err.Error(), "", "MODEL_NOT_AVAILABLE")
+			return
+		case errors.Is(err, gwerr.ErrEnvironmentNotFound):
+			httpx.WriteErrorResponse(w, http.StatusNotFound, err.Error())
+			return
+		case errors.Is(err, httpx.ErrNotImplemented):
+			httpx.WriteErrorResponse(w, http.StatusNotImplemented, err.Error())
+			return
+		}
+		switch {
 		case errors.Is(err, gwerr.ErrAgentConfigAlreadyExists):
 			httpx.WriteErrorResponse(w, http.StatusConflict, "Agent configuration already exists")
 			return
@@ -300,6 +314,10 @@ func (c *agentConfigurationController) UpdateAgentModelConfig(w http.ResponseWri
 
 	response, err := c.agentConfigService.Update(ctx, configUUID, ouID, projectName, agentName, req)
 	if err != nil {
+		if errors.Is(err, httpx.ErrNotImplemented) {
+			httpx.WriteErrorResponse(w, http.StatusNotImplemented, err.Error())
+			return
+		}
 		switch {
 		case errors.Is(err, gwerr.ErrAgentConfigNotFound):
 			httpx.WriteErrorResponse(w, http.StatusNotFound, "Configuration not found")
@@ -666,6 +684,13 @@ func (c *agentConfigurationController) DeleteAgentMCPConfig(w http.ResponseWrite
 func convertCreateAgentModelConfigRequest(specReq gwspec.CreateAgentModelConfigRequest) (gwmodels.CreateAgentModelConfigRequest, error) {
 	envMappings := make(map[string]gwmodels.EnvModelConfigRequest)
 	for envName, envConfig := range specReq.EnvMappings {
+		if specReq.Type == gwmodels.AgentConfigTypeModel {
+			if envConfig.GetModelId() == "" {
+				return gwmodels.CreateAgentModelConfigRequest{}, fmt.Errorf("modelId is required for environment %s", envName)
+			}
+			envMappings[envName] = gwmodels.EnvModelConfigRequest{ModelID: envConfig.GetModelId(), EndpointID: envConfig.GetEndpointId()}
+			continue
+		}
 		proxyName := resolveEnvConfigProxyName(envConfig)
 		if proxyName == "" {
 			return gwmodels.CreateAgentModelConfigRequest{}, fmt.Errorf("providerName or proxyName is required for environment %s", envName)
@@ -760,6 +785,8 @@ func convertAgentModelConfigResponse(modelResp gwmodels.AgentModelConfigResponse
 			if envConfig.LLMProxy.ProviderUUID != nil {
 				modelEnvConfig.SetProviderUuid(*envConfig.LLMProxy.ProviderUUID)
 			}
+			modelEnvConfig.ModelId = envConfig.LLMProxy.ModelID
+			modelEnvConfig.ModelName = envConfig.LLMProxy.ModelName
 			if modelResp.Type == "mcp" {
 				modelEnvConfig.SetProxyName(providerName)
 				modelEnvConfig.SetProxyId(providerName)

@@ -105,7 +105,7 @@ const (
 type DeploymentAck struct {
 	DeploymentID string    `json:"deploymentId"`
 	ArtifactID   string    `json:"artifactId"`
-	ResourceType string    `json:"resourceType"` // "api", "llmprovider", "llmproxy", "mcpproxy", "agentproxy", "Agent"
+	ResourceType string    `json:"resourceType"` // "api", "llmprovider", "llmproxy", "mcpproxy", "agentproxy", "Agent", "model", "modelendpoint"
 	Action       string    `json:"action"`       // "deploy" or "undeploy"
 	Status       string    `json:"status"`       // "success" or "failed"
 	PerformedAt  time.Time `json:"performedAt"`

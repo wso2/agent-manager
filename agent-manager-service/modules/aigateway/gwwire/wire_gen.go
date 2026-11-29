@@ -159,6 +159,8 @@ func Initialize(db *gorm.DB, logger *slog.Logger, coreAPI modkit.CoreAPI, settin
 		ModelService:                 modelService,
 		ModelDeploymentService:       modelDeploymentService,
 		ModelKind:                    modelKind,
+		LLMProviderAPIKeyService:     llmProviderAPIKeyService,
+		ModelAPIKeyService:           modelAPIKeyService,
 	}
 	return gateway, nil
 }

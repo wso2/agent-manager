@@ -33,10 +33,6 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 )
 
-// ModelPrerequisites makes sure a gateway holds what a Model deployed there needs, deploying what AMS may deploy on
-// its own (Models-only providers). Wired in by the provider service; nil means nothing is deployed for the Model.
-type ModelPrerequisites func(ctx context.Context, tx *gorm.DB, ouID string, m *gwmodels.Model, gateway uuid.UUID) error
-
 // ModelDeploymentService deploys Models and model endpoints to an environment's egress gateway.
 type ModelDeploymentService struct {
 	repo           gwrepo.ModelRepository
@@ -44,7 +40,8 @@ type ModelDeploymentService struct {
 	gatewayRepo    gwrepo.GatewayRepository
 	tx             TxRunner
 	core           *reconcile.Core
-	prerequisites  ModelPrerequisites
+	// targetKeys, when set, issues the credentials of targets on secured provider routes before a deploy.
+	targetKeys *ModelTargetKeys
 }
 
 // NewModelDeploymentService creates the Model deployment service.
@@ -58,8 +55,8 @@ func NewModelDeploymentService(
 	return &ModelDeploymentService{repo: repo, deploymentRepo: deploymentRepo, gatewayRepo: gatewayRepo, tx: tx, core: core}
 }
 
-// SetPrerequisites sets what is deployed for a Model before it is.
-func (s *ModelDeploymentService) SetPrerequisites(fn ModelPrerequisites) { s.prerequisites = fn }
+// SetTargetKeys sets the keeper of the Models' provider credentials.
+func (s *ModelDeploymentService) SetTargetKeys(k *ModelTargetKeys) { s.targetKeys = k }
 
 // placementError makes a gateway-selection failure a 409 that names its cause.
 func placementError(err error) error {
@@ -143,8 +140,8 @@ func (s *ModelDeploymentService) DeployModel(ctx context.Context, ouID string, m
 	var missing []string
 	for _, id := range modelProviderIDs(m) {
 		p := providers[id]
-		if s.prerequisites != nil && p.Exposure == gwmodels.LLMProviderExposureNone {
-			continue
+		if p.Exposure == gwmodels.LLMProviderExposureNone {
+			continue // deployed with the Model below
 		}
 		ok, err := s.placedOn(ctx, ouID, id, gw)
 		if err != nil {
@@ -159,12 +156,15 @@ func (s *ModelDeploymentService) DeployModel(ctx context.Context, ouID string, m
 			gwerr.ErrModelNotOnGateway, strings.Join(missing, ", "), gateway.Name)
 	}
 
+	if s.targetKeys != nil {
+		if err := s.targetKeys.Ensure(ctx, ouID, m); err != nil {
+			return nil, err
+		}
+	}
 	var applied *reconcile.Applied
 	err = s.tx(ctx, func(tx *gorm.DB) error {
-		if s.prerequisites != nil {
-			if err := s.prerequisites(ctx, tx, ouID, m, gateway.UUID); err != nil {
-				return err
-			}
+		if err := deployModelsOnlyProviders(ctx, tx, s.core, s.deploymentRepo, ouID, providers, gateway.UUID); err != nil {
+			return err
 		}
 		applied, err = s.core.Deploy(ctx, tx, modelPlacement(m, ouID, gateway.UUID))
 		return err

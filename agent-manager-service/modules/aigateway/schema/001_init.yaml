@@ -449,7 +449,7 @@ tables:
     primary_key: [id]
     unique: [[agent_id, name], [org_id, id]]
     checks:
-      - "type IN ('llm', 'mcp', 'agent')"
+      - "type IN ('llm', 'mcp', 'agent', 'model')"
 
   - name: mod_ai_gateway_agent_model_config_llm
     columns:
@@ -464,6 +464,24 @@ tables:
       - {columns: [org_id, config_id], references: mod_ai_gateway_agent_model_configs, ref_columns: [org_id, id], on_delete: cascade}
       - {columns: [org_id, llm_proxy_id], references: mod_ai_gateway_llm_proxies, ref_columns: [org_id, id]}
     indexes: [[llm_proxy_id]]
+
+  # A type `model` configuration in one environment: the Model the agent calls, on which endpoint and gateway,
+  # and the name of the Model key it was issued.
+  - name: mod_ai_gateway_agent_model_config_model
+    columns:
+      - {name: config_id, type: id}
+      - {name: environment_id, type: id}
+      - {name: org_id, type: id}
+      - {name: model_id, type: id}
+      - {name: endpoint_handle, type: text, size: 255}
+      - {name: gateway_id, type: id}
+      - {name: key_name, type: text, size: 255}
+      - {name: created_at, type: time}
+    primary_key: [config_id, environment_id]
+    foreign_keys:
+      - {columns: [org_id, config_id], references: mod_ai_gateway_agent_model_configs, ref_columns: [org_id, id], on_delete: cascade}
+      - {columns: [org_id, model_id], references: mod_ai_gateway_models, ref_columns: [org_id, id]}
+    indexes: [[org_id, model_id]]
 
   - name: mod_ai_gateway_agent_model_config_mcp
     columns:
