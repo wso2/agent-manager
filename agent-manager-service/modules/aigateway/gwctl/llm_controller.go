@@ -632,6 +632,12 @@ func (c *llmController) UpdateLLMProvider(w http.ResponseWriter, r *http.Request
 	providerReq.Policies = req.Policies
 	providerReq.RateLimiting = req.RateLimiting
 	providerReq.Security = req.Security
+	// An omitted exposure keeps the provider's current one.
+	providerReq.Exposure = req.Exposure
+	if providerReq.Exposure == nil && existing.Configuration.Exposure != "" {
+		exposure := existing.Configuration.Exposure
+		providerReq.Exposure = &exposure
+	}
 	// Resilience is not part of CreateLLMProviderRequest's field set on the request struct
 	// itself (it's applied to the model after conversion) so an omitted value in the update
 	// request preserves the existing setting rather than wiping it.

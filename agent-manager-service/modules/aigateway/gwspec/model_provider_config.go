@@ -19,6 +19,10 @@ var _ MappedNullable = &ProviderConfig{}
 
 // ProviderConfig struct for ProviderConfig
 type ProviderConfig struct {
+	// Model UUID (type model)
+	ModelId *string `json:"modelId,omitempty"`
+	// The name the agent sends in the model field (type model)
+	ModelName *string `json:"modelName,omitempty"`
 	// Name of the llm provider
 	ProviderName string `json:"providerName"`
 	// UUID of the proxy created
@@ -63,6 +67,70 @@ func NewProviderConfig(providerName string, proxyUuid string, url string) *Provi
 func NewProviderConfigWithDefaults() *ProviderConfig {
 	this := ProviderConfig{}
 	return &this
+}
+
+// GetModelId returns the ModelId field value if set, zero value otherwise.
+func (o *ProviderConfig) GetModelId() string {
+	if o == nil || IsNil(o.ModelId) {
+		var ret string
+		return ret
+	}
+	return *o.ModelId
+}
+
+// GetModelIdOk returns a tuple with the ModelId field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *ProviderConfig) GetModelIdOk() (*string, bool) {
+	if o == nil || IsNil(o.ModelId) {
+		return nil, false
+	}
+	return o.ModelId, true
+}
+
+// HasModelId returns a boolean if a field has been set.
+func (o *ProviderConfig) HasModelId() bool {
+	if o != nil && !IsNil(o.ModelId) {
+		return true
+	}
+
+	return false
+}
+
+// SetModelId gets a reference to the given string and assigns it to the ModelId field.
+func (o *ProviderConfig) SetModelId(v string) {
+	o.ModelId = &v
+}
+
+// GetModelName returns the ModelName field value if set, zero value otherwise.
+func (o *ProviderConfig) GetModelName() string {
+	if o == nil || IsNil(o.ModelName) {
+		var ret string
+		return ret
+	}
+	return *o.ModelName
+}
+
+// GetModelNameOk returns a tuple with the ModelName field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *ProviderConfig) GetModelNameOk() (*string, bool) {
+	if o == nil || IsNil(o.ModelName) {
+		return nil, false
+	}
+	return o.ModelName, true
+}
+
+// HasModelName returns a boolean if a field has been set.
+func (o *ProviderConfig) HasModelName() bool {
+	if o != nil && !IsNil(o.ModelName) {
+		return true
+	}
+
+	return false
+}
+
+// SetModelName gets a reference to the given string and assigns it to the ModelName field.
+func (o *ProviderConfig) SetModelName(v string) {
+	o.ModelName = &v
 }
 
 // GetProviderName returns the ProviderName field value
@@ -467,6 +535,12 @@ func (o ProviderConfig) MarshalJSON() ([]byte, error) {
 
 func (o ProviderConfig) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
+	if !IsNil(o.ModelId) {
+		toSerialize["modelId"] = o.ModelId
+	}
+	if !IsNil(o.ModelName) {
+		toSerialize["modelName"] = o.ModelName
+	}
 	toSerialize["providerName"] = o.ProviderName
 	toSerialize["proxyUuid"] = o.ProxyUuid
 	if !IsNil(o.ProviderUuid) {

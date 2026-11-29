@@ -67,6 +67,7 @@ var gatewayControllerConstructors = []any{
 	gwctl.NewAgentIdentityController,
 	gwctl.NewAgentGatewayController,
 	gwctl.NewEnvironmentGatewayController,
+	gwctl.NewModelController,
 	gwctl.NewGatewayInternalController,
 	gwctl.NewWebSocketController,
 }

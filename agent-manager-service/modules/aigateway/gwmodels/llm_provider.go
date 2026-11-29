@@ -60,6 +60,22 @@ type LLMProviderConfig struct {
 	RateLimiting  *LLMRateLimitingConfig `json:"rateLimiting,omitempty"`
 	Policies      []LLMPolicy            `json:"policies,omitempty"`
 	Security      *SecurityConfig        `json:"security,omitempty"`
+	// Exposure is route (the default: its own API route) or none (Models only: no route, policies or keys).
+	Exposure string `json:"exposure,omitempty"`
+}
+
+// LLMProviderExposure values.
+const (
+	LLMProviderExposureRoute = "route"
+	LLMProviderExposureNone  = "none"
+)
+
+// ExposureOrDefault is the provider's exposure, route when unset.
+func (c LLMProviderConfig) ExposureOrDefault() string {
+	if c.Exposure == "" {
+		return LLMProviderExposureRoute
+	}
+	return c.Exposure
 }
 
 // LLMModelProvider represents a model provider

@@ -45,6 +45,7 @@ const (
 	APIKeyOwnerLLMProxy    = "llm-proxy"
 	APIKeyOwnerModelConfig = "model-config"
 	APIKeyOwnerMCPConfig   = "mcp-config"
+	APIKeyOwnerModel       = "model"
 )
 
 // Actions are the module's audit actions, by their manifest names.

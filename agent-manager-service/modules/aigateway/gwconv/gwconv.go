@@ -259,6 +259,7 @@ func ConvertModelToSpecLLMProviderResponse(model *gwmodels.LLMProvider) gwspec.L
 		Resilience:  ConvertModelToSpecResilience(model.Configuration.Resilience),
 		Openapi:     stringToPtr(model.OpenAPISpec),
 		Status:      model.Status,
+		Exposure:    stringToPtr(model.Configuration.ExposureOrDefault()),
 	}
 
 	// Convert optional fields from configuration
@@ -308,6 +309,7 @@ func ConvertSpecToModelLLMProviderConfigFromRequest(req *gwspec.CreateLLMProvide
 		Template:   req.Template,
 		Upstream:   &upstream,
 		Resilience: ConvertSpecToModelResilience(req.Resilience),
+		Exposure:   ptrToString(req.Exposure),
 	}
 
 	if req.AccessControl != nil {
@@ -516,8 +518,9 @@ func ConvertSpecToModelUpstreamConfig(config gwspec.UpstreamConfig) gwmodels.Ups
 
 	if config.Main != nil {
 		main := gwmodels.UpstreamEndpoint{
-			URL: config.Main.GetUrl(),
-			Ref: ptrToString(config.Main.Ref),
+			URL:        config.Main.GetUrl(),
+			Ref:        ptrToString(config.Main.Ref),
+			APIVersion: ptrToString(config.Main.ApiVersion),
 		}
 		if config.Main.Auth != nil {
 			main.Auth = &gwmodels.UpstreamAuth{
@@ -553,8 +556,9 @@ func ConvertModelToSpecUpstreamConfig(config gwmodels.UpstreamConfig) gwspec.Ups
 
 	if config.Main != nil {
 		main := gwspec.UpstreamEndpoint{
-			Url: &config.Main.URL,
-			Ref: stringToPtr(config.Main.Ref),
+			Url:        &config.Main.URL,
+			Ref:        stringToPtr(config.Main.Ref),
+			ApiVersion: stringToPtr(config.Main.APIVersion),
 		}
 		if config.Main.Auth != nil {
 			main.Auth = maskedSpecUpstreamAuth(config.Main.Auth)

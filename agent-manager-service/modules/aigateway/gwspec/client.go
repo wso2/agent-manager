@@ -90,6 +90,16 @@ type APIClient struct {
 
 	MCPProxyScopesAPI *MCPProxyScopesAPIService
 
+	ModelAPIKeysAPI *ModelAPIKeysAPIService
+
+	ModelDeploymentsAPI *ModelDeploymentsAPIService
+
+	ModelEndpointDeploymentsAPI *ModelEndpointDeploymentsAPIService
+
+	ModelEndpointsAPI *ModelEndpointsAPIService
+
+	ModelsAPI *ModelsAPIService
+
 	SelfHostedGatewaysAPI *SelfHostedGatewaysAPIService
 }
 
@@ -130,6 +140,11 @@ func NewAPIClient(cfg *Configuration) *APIClient {
 	c.MCPAPIKeysAPI = (*MCPAPIKeysAPIService)(&c.common)
 	c.MCPProxiesAPI = (*MCPProxiesAPIService)(&c.common)
 	c.MCPProxyScopesAPI = (*MCPProxyScopesAPIService)(&c.common)
+	c.ModelAPIKeysAPI = (*ModelAPIKeysAPIService)(&c.common)
+	c.ModelDeploymentsAPI = (*ModelDeploymentsAPIService)(&c.common)
+	c.ModelEndpointDeploymentsAPI = (*ModelEndpointDeploymentsAPIService)(&c.common)
+	c.ModelEndpointsAPI = (*ModelEndpointsAPIService)(&c.common)
+	c.ModelsAPI = (*ModelsAPIService)(&c.common)
 	c.SelfHostedGatewaysAPI = (*SelfHostedGatewaysAPIService)(&c.common)
 
 	return c

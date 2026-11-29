@@ -1,0 +1,939 @@
+// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+//
+// WSO2 LLC. licenses this file to you under the Apache License,
+// Version 2.0 (the "License"); you may not use this file except
+// in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing,
+// software distributed under the License is distributed on an
+// "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+// KIND, either express or implied.  See the License for the
+// specific language governing permissions and limitations
+// under the License.
+
+package gwsvc
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"regexp"
+	"sort"
+	"strings"
+
+	"github.com/google/uuid"
+	"gorm.io/gorm"
+
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwerr"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwtx"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/reconcile"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/dberr"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
+)
+
+// Model routers the gateway build ships. A Model with two or more targets names one of them.
+var modelRouters = map[string]bool{
+	"model-round-robin":          true,
+	"model-weighted-round-robin": true,
+	"llm-header-router":          true,
+	"typesafe-jev-model-routing": true,
+}
+
+// defaultEndpointTemplates are the provider templates the gateway-provisioned `openai` endpoint can serve: its own
+// format, and the templates its seed transformers cover.
+var defaultEndpointTemplates = map[string]bool{
+	"openai": true, "azure-openai": true, "anthropic": true, "gemini": true, "awsbedrock": true, "mistralai": true,
+}
+
+var (
+	handlePattern  = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
+	versionPattern = regexp.MustCompile(`^v\d+\.\d+$`)
+	namePattern    = regexp.MustCompile(`^[a-zA-Z0-9\-_\. ]{1,100}$`)
+	aliasPattern   = regexp.MustCompile(`^[a-zA-Z0-9\-_]{1,100}$`)
+	majorPattern   = regexp.MustCompile(`^v\d+$`)
+	contextPattern = regexp.MustCompile(`^\/([a-zA-Z0-9_\-\/]*[^\/])?$`)
+)
+
+// ModelInput is a Model as a create or update asks for it.
+type ModelInput struct {
+	Handle        string
+	Name          string
+	Description   string
+	Version       string
+	ModelName     string
+	Endpoints     []string
+	Targets       []ModelTargetInput
+	Routing       *gwmodels.ModelRouting
+	Policies      []gwmodels.GatewayPolicy
+	FaultPolicies []gwmodels.GatewayPolicy
+}
+
+// ModelTargetInput is one target as a request names it.
+type ModelTargetInput struct {
+	ProviderID string
+	Name       string
+	Alias      string
+}
+
+// ModelEndpointInput is a model endpoint as a create or update asks for it.
+type ModelEndpointInput struct {
+	Handle          string
+	Name            string
+	Description     string
+	Version         string
+	Context         string
+	VHost           *string
+	InboundFormat   string
+	SecurityEnabled *bool
+	Transformers    []gwmodels.ModelEndpointTransformer
+	TransformersSet bool
+	Policies        []gwmodels.GatewayPolicy
+}
+
+// ModelView is a Model with what a response shows next to it.
+type ModelView struct {
+	Model     *gwmodels.Model
+	Providers map[uuid.UUID]gwmodels.ModelProviderRef
+	Status    string
+	Gateways  []string
+}
+
+// ModelEndpointView is a model endpoint, or the reserved one (Endpoint nil), with where clients reach it.
+type ModelEndpointView struct {
+	Endpoint  *gwmodels.ModelEndpoint
+	Providers map[uuid.UUID]gwmodels.ModelProviderRef
+	Status    string
+	BaseURLs  []ModelEndpointBaseURL
+}
+
+// ModelEndpointBaseURL is where clients call an endpoint on one gateway.
+type ModelEndpointBaseURL struct {
+	GatewayID      string
+	GatewayName    string
+	EnvironmentIDs []string
+	URL            string
+}
+
+// ModelService manages Models and model endpoints.
+type ModelService struct {
+	repo           gwrepo.ModelRepository
+	deploymentRepo gwrepo.DeploymentRepository
+	gatewayRepo    gwrepo.GatewayRepository
+	tx             TxRunner
+	core           *reconcile.Core
+	// inUse reports the agent model configurations that use a Model; nil when there are none to check.
+	inUse func(ctx context.Context, ouID string, modelID uuid.UUID) ([]string, error)
+}
+
+// NewModelService creates the Model service.
+func NewModelService(
+	repo gwrepo.ModelRepository,
+	deploymentRepo gwrepo.DeploymentRepository,
+	gatewayRepo gwrepo.GatewayRepository,
+	tx TxRunner,
+	core *reconcile.Core,
+) *ModelService {
+	return &ModelService{repo: repo, deploymentRepo: deploymentRepo, gatewayRepo: gatewayRepo, tx: tx, core: core}
+}
+
+// SetInUseCheck sets how a Model delete finds the agent model configurations still using it.
+func (s *ModelService) SetInUseCheck(fn func(ctx context.Context, ouID string, modelID uuid.UUID) ([]string, error)) {
+	s.inUse = fn
+}
+
+func invalid(format string, args ...interface{}) error {
+	return fmt.Errorf("%w: %s", httpx.ErrInvalidInput, fmt.Sprintf(format, args...))
+}
+
+func normalizeModelContext(c string) string {
+	c = strings.TrimRight(strings.TrimSpace(c), "/")
+	if c == "" {
+		return "/"
+	}
+	return c
+}
+
+// IsReservedModelContext reports whether context is the default endpoint's, which no artifact may use.
+func IsReservedModelContext(context string) bool {
+	return normalizeModelContext(context) == gwmodels.DefaultModelEndpointContext
+}
+
+// --- Models ------------------------------------------------------------------------------------------------------
+
+// validateModel checks a Model's own fields, resolves its targets against the org's providers, and checks each
+// endpoint can serve every target's provider. It returns the targets and the providers they name.
+func (s *ModelService) validateModel(
+	ctx context.Context, ouID string, in *ModelInput, self uuid.UUID,
+) ([]gwmodels.ModelTarget, map[uuid.UUID]gwmodels.ModelProviderRef, error) {
+	if !handlePattern.MatchString(in.Handle) {
+		return nil, nil, invalid("id must be lowercase letters, digits and hyphens, at most 63 characters")
+	}
+	if !namePattern.MatchString(in.Name) {
+		return nil, nil, invalid("name must be 1-100 letters, digits, spaces, hyphens, underscores or dots")
+	}
+	if !versionPattern.MatchString(in.Version) {
+		return nil, nil, invalid("version must look like v1.0")
+	}
+	if in.ModelName == "" || len(in.ModelName) > 256 {
+		return nil, nil, invalid("modelName must be 1-256 characters")
+	}
+	if len(in.Endpoints) == 0 {
+		in.Endpoints = []string{gwmodels.DefaultModelEndpointHandle}
+	}
+	if len(in.Endpoints) > 64 {
+		return nil, nil, invalid("a model can name at most 64 endpoints")
+	}
+	if len(in.Targets) == 0 {
+		return nil, nil, invalid("a model needs at least one target")
+	}
+	taken, err := s.repo.ModelNameTaken(ctx, ouID, in.ModelName, self)
+	if err != nil {
+		return nil, nil, err
+	}
+	if taken {
+		return nil, nil, gwerr.ErrModelNameInUse
+	}
+
+	ids := make([]uuid.UUID, 0, len(in.Targets))
+	for i, t := range in.Targets {
+		id, err := uuid.Parse(t.ProviderID)
+		if err != nil {
+			return nil, nil, invalid("targets[%d].providerId must be a provider UUID", i)
+		}
+		ids = append(ids, id)
+	}
+	providers, err := s.repo.Providers(ctx, ouID, ids)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	targets := make([]gwmodels.ModelTarget, 0, len(in.Targets))
+	pairs := map[string]bool{}
+	names := map[string]bool{}
+	for i, t := range in.Targets {
+		if _, ok := providers[ids[i]]; !ok {
+			return nil, nil, invalid("targets[%d]: provider %s not found", i, t.ProviderID)
+		}
+		if t.Name == "" || len(t.Name) > 256 {
+			return nil, nil, invalid("targets[%d].name must be 1-256 characters", i)
+		}
+		pair := ids[i].String() + "/" + t.Name
+		if pairs[pair] {
+			return nil, nil, invalid("targets[%d]: the provider and name pair is already a target", i)
+		}
+		pairs[pair] = true
+		target := gwmodels.ModelTarget{ProviderID: ids[i], UpstreamName: t.Name}
+		if t.Alias != "" {
+			if !aliasPattern.MatchString(t.Alias) {
+				return nil, nil, invalid("targets[%d].alias must be letters, digits, hyphens or underscores", i)
+			}
+			alias := t.Alias
+			target.Alias = &alias
+		}
+		if names[target.RoutingName()] {
+			return nil, nil, invalid("targets[%d]: %q already names a target; give one of them an alias", i, target.RoutingName())
+		}
+		names[target.RoutingName()] = true
+		targets = append(targets, target)
+	}
+
+	if len(targets) > 1 && in.Routing == nil {
+		return nil, nil, invalid("routing is required when a model has more than one target")
+	}
+	if in.Routing != nil {
+		if !modelRouters[in.Routing.Policy.Name] {
+			return nil, nil, invalid("routing.policy.name %q is not a supported model router", in.Routing.Policy.Name)
+		}
+		if !majorPattern.MatchString(in.Routing.Policy.Version) {
+			return nil, nil, invalid("routing.policy.version must be a major version such as v1")
+		}
+		if err := checkRoutingNames(in.Routing.Params, names); err != nil {
+			return nil, nil, err
+		}
+	}
+	for i, p := range append(append([]gwmodels.GatewayPolicy{}, in.Policies...), in.FaultPolicies...) {
+		if p.Name == "" || !majorPattern.MatchString(p.Version) {
+			return nil, nil, invalid("policy %d needs a name and a major version such as v1", i)
+		}
+	}
+
+	seen := map[string]bool{}
+	for _, handle := range in.Endpoints {
+		if seen[handle] {
+			return nil, nil, invalid("endpoint %q is named twice", handle)
+		}
+		seen[handle] = true
+		if err := s.checkEndpointServes(ctx, ouID, handle, targets, providers); err != nil {
+			return nil, nil, err
+		}
+	}
+	return targets, providers, nil
+}
+
+// checkRoutingNames refuses routing params whose model fields name no target: the gateway would silently send
+// those requests to the first target.
+func checkRoutingNames(params map[string]interface{}, names map[string]bool) error {
+	var walk func(v interface{}) error
+	walk = func(v interface{}) error {
+		switch x := v.(type) {
+		case map[string]interface{}:
+			for k, val := range x {
+				if k == "model" || k == "defaultModel" || k == "modelName" {
+					if name, ok := val.(string); ok && !names[name] {
+						return invalid("routing params name %q, which is not a target's alias or name", name)
+					}
+				}
+				if err := walk(val); err != nil {
+					return err
+				}
+			}
+		case []interface{}:
+			for _, item := range x {
+				if err := walk(item); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	}
+	return walk(map[string]interface{}(params))
+}
+
+// checkEndpointServes refuses an endpoint that does not exist, or that has no transformer for a target's provider
+// whose format differs from the endpoint's.
+func (s *ModelService) checkEndpointServes(
+	ctx context.Context, ouID, handle string, targets []gwmodels.ModelTarget, providers map[uuid.UUID]gwmodels.ModelProviderRef,
+) error {
+	if handle == gwmodels.DefaultModelEndpointHandle {
+		for _, t := range targets {
+			if p := providers[t.ProviderID]; !defaultEndpointTemplates[p.Template] {
+				return invalid("endpoint openai has no transformer for provider %s (template %s)", p.Handle, p.Template)
+			}
+		}
+		return nil
+	}
+	e, err := s.repo.GetEndpointByHandle(ctx, ouID, handle)
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return invalid("endpoint %q not found", handle)
+	}
+	if err != nil {
+		return err
+	}
+	return endpointServes(e.Configuration, targets, providers)
+}
+
+// endpointServes checks the endpoint has a transformer for each target's provider whose format differs from it.
+func endpointServes(c gwmodels.ModelEndpointConfig, targets []gwmodels.ModelTarget, providers map[uuid.UUID]gwmodels.ModelProviderRef) error {
+	for _, t := range targets {
+		p := providers[t.ProviderID]
+		if p.Template == c.InboundFormat {
+			continue
+		}
+		covered := false
+		for _, tr := range c.Transformers {
+			if (tr.ProviderID != nil && *tr.ProviderID == p.UUID.String()) || (tr.Template != nil && *tr.Template == p.Template) {
+				covered = true
+				break
+			}
+		}
+		if !covered {
+			return invalid("endpoint %s has no transformer for provider %s (template %s)", c.Handle, p.Handle, p.Template)
+		}
+	}
+	return nil
+}
+
+func modelFromInput(in *ModelInput, targets []gwmodels.ModelTarget) *gwmodels.Model {
+	return &gwmodels.Model{
+		Description: in.Description,
+		ModelName:   in.ModelName,
+		Configuration: gwmodels.ModelConfig{
+			Name: in.Name, Handle: in.Handle, Version: in.Version, Endpoints: in.Endpoints,
+			Routing: in.Routing, Policies: in.Policies, FaultPolicies: in.FaultPolicies,
+		},
+		Targets: targets,
+	}
+}
+
+// CreateModel validates and stores a Model. It is deployed separately.
+func (s *ModelService) CreateModel(ctx context.Context, ouID, createdBy string, in *ModelInput) (*ModelView, error) {
+	targets, providers, err := s.validateModel(ctx, ouID, in, uuid.Nil)
+	if err != nil {
+		return nil, err
+	}
+	m := modelFromInput(in, targets)
+	m.OrgID = ouID
+	m.CreatedBy = createdBy
+	if err := s.repo.CreateModel(ctx, m); err != nil {
+		if dberr.IsDuplicateKey(err) {
+			return nil, gwerr.ErrModelExists
+		}
+		return nil, fmt.Errorf("failed to create model: %w", err)
+	}
+	stored, err := s.repo.GetModel(ctx, ouID, m.UUID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to read back model: %w", err)
+	}
+	return &ModelView{Model: stored, Providers: providers, Status: gwmodels.ModelStatusPending}, nil
+}
+
+// UpdateModel replaces a Model's configuration and redeploys it where it is deployed.
+func (s *ModelService) UpdateModel(ctx context.Context, ouID string, modelID uuid.UUID, in *ModelInput) (*ModelView, error) {
+	existing, err := s.repo.GetModel(ctx, ouID, modelID)
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, gwerr.ErrModelNotFound
+	}
+	if err != nil {
+		return nil, fmt.Errorf("failed to get model: %w", err)
+	}
+	in.Handle = existing.Configuration.Handle
+	targets, _, err := s.validateModel(ctx, ouID, in, modelID)
+	if err != nil {
+		return nil, err
+	}
+	m := modelFromInput(in, targets)
+	m.UUID, m.OrgID = modelID, ouID
+	gateways, err := s.deploymentRepo.PlacedGateways(ctx, ouID, modelID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list the model's gateways: %w", err)
+	}
+	if err := s.repo.UpdateModel(ctx, m); err != nil {
+		if dberr.IsDuplicateKey(err) {
+			return nil, gwerr.ErrModelExists
+		}
+		return nil, fmt.Errorf("failed to update model: %w", err)
+	}
+	if err := s.markStale(ctx, gwmodels.KindModel, ouID, modelID, gateways, "model updated"); err != nil {
+		return nil, err
+	}
+	return s.GetModel(ctx, ouID, modelID)
+}
+
+func (s *ModelService) markStale(ctx context.Context, kind, ouID string, id uuid.UUID, gateways []string, reason string) error {
+	if len(gateways) == 0 || s.core == nil {
+		return nil
+	}
+	ids := make([]uuid.UUID, 0, len(gateways))
+	for _, g := range gateways {
+		if gid, err := uuid.Parse(g); err == nil {
+			ids = append(ids, gid)
+		}
+	}
+	if err := s.core.MarkStale(ctx, kind, ouID, id, ids, reason); err != nil {
+		return fmt.Errorf("failed to redeploy: %w", err)
+	}
+	return nil
+}
+
+// statusOf summarises an artifact's deployment rows: failed when any failed, deployed when any is deployed,
+// otherwise pending. It also returns the gateways it is placed on.
+func (s *ModelService) statusOf(ctx context.Context, ouID string, id uuid.UUID) (string, []string, error) {
+	rows, err := s.deploymentRepo.StatusRecords(ctx, ouID, id)
+	if err != nil {
+		return "", nil, fmt.Errorf("failed to read deployment status: %w", err)
+	}
+	status := gwmodels.ModelStatusPending
+	var gateways []string
+	for _, r := range rows {
+		if r.StatusDesired != gwmodels.DeploymentStatusDeployed {
+			continue
+		}
+		gateways = append(gateways, r.GatewayUUID.String())
+		switch r.Status {
+		case gwmodels.DeploymentStatusFailed:
+			status = gwmodels.ModelStatusFailed
+		case gwmodels.DeploymentStatusDeployed:
+			if status != gwmodels.ModelStatusFailed {
+				status = gwmodels.ModelStatusDeployed
+			}
+		}
+	}
+	sort.Strings(gateways)
+	return status, gateways, nil
+}
+
+// GetModel returns a Model with its providers and deployment status.
+func (s *ModelService) GetModel(ctx context.Context, ouID string, modelID uuid.UUID) (*ModelView, error) {
+	m, err := s.repo.GetModel(ctx, ouID, modelID)
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, gwerr.ErrModelNotFound
+	}
+	if err != nil {
+		return nil, fmt.Errorf("failed to get model: %w", err)
+	}
+	return s.view(ctx, ouID, m)
+}
+
+func (s *ModelService) view(ctx context.Context, ouID string, m *gwmodels.Model) (*ModelView, error) {
+	providers, err := s.repo.Providers(ctx, ouID, modelProviderIDs(m))
+	if err != nil {
+		return nil, err
+	}
+	status, gateways, err := s.statusOf(ctx, ouID, m.UUID)
+	if err != nil {
+		return nil, err
+	}
+	return &ModelView{Model: m, Providers: providers, Status: status, Gateways: gateways}, nil
+}
+
+// ListModels returns a page of the org's Models. environmentID keeps the Models placed on that environment's
+// gateways.
+func (s *ModelService) ListModels(
+	ctx context.Context, ouID string, filter gwmodels.ModelListFilter, environmentID *uuid.UUID, limit, offset int,
+) ([]*ModelView, int64, error) {
+	if environmentID != nil {
+		ids, err := s.modelsInEnvironment(ctx, ouID, *environmentID)
+		if err != nil {
+			return nil, 0, err
+		}
+		filter.ModelIDs = ids
+	}
+	models, total, err := s.repo.ListModels(ctx, ouID, filter, limit, offset)
+	if err != nil {
+		return nil, 0, err
+	}
+	out := make([]*ModelView, 0, len(models))
+	for _, m := range models {
+		v, err := s.view(ctx, ouID, m)
+		if err != nil {
+			return nil, 0, err
+		}
+		out = append(out, v)
+	}
+	return out, total, nil
+}
+
+// modelsInEnvironment is the org's Models placed on a gateway of the environment.
+func (s *ModelService) modelsInEnvironment(ctx context.Context, ouID string, env uuid.UUID) ([]uuid.UUID, error) {
+	mappings, err := s.gatewayRepo.GetEnvironmentMappingsByEnvironmentID(env.String())
+	if err != nil {
+		return nil, fmt.Errorf("failed to read the environment's gateways: %w", err)
+	}
+	inEnv := map[string]bool{}
+	for _, m := range mappings {
+		inEnv[m.GatewayUUID.String()] = true
+	}
+	all, _, err := s.repo.ListModels(ctx, ouID, gwmodels.ModelListFilter{}, 10000, 0)
+	if err != nil {
+		return nil, err
+	}
+	ids := []uuid.UUID{}
+	for _, m := range all {
+		gateways, err := s.deploymentRepo.PlacedGateways(ctx, ouID, m.UUID)
+		if err != nil {
+			return nil, fmt.Errorf("failed to list the model's gateways: %w", err)
+		}
+		for _, g := range gateways {
+			if inEnv[g] {
+				ids = append(ids, m.UUID)
+				break
+			}
+		}
+	}
+	return ids, nil
+}
+
+// DeleteModel undeploys the Model from every gateway and deletes it. The delete event drops its keys too.
+func (s *ModelService) DeleteModel(ctx context.Context, ouID string, modelID uuid.UUID) error {
+	m, err := s.repo.GetModel(ctx, ouID, modelID)
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return gwerr.ErrModelNotFound
+	}
+	if err != nil {
+		return fmt.Errorf("failed to get model: %w", err)
+	}
+	if s.inUse != nil {
+		users, err := s.inUse(ctx, ouID, modelID)
+		if err != nil {
+			return err
+		}
+		if len(users) > 0 {
+			return fmt.Errorf("%w: %s", gwerr.ErrModelInUse, strings.Join(users, ", "))
+		}
+	}
+	ref := modelPlacement(m, ouID, uuid.Nil).ArtifactRef
+	return s.deleteArtifact(ctx, ref, func(ctx context.Context) error { return s.repo.DeleteModel(ctx, ouID, modelID) })
+}
+
+// deleteArtifact undeploys an artifact from every gateway it is placed on, then deletes it with its delete events.
+func (s *ModelService) deleteArtifact(ctx context.Context, ref gwmodels.ArtifactRef, del func(ctx context.Context) error) error {
+	gateways, err := s.deploymentRepo.PlacedGateways(ctx, ref.OUID, ref.ArtifactUUID)
+	if err != nil {
+		return fmt.Errorf("failed to list gateways: %w", err)
+	}
+	return s.tx(ctx, func(tx *gorm.DB) error {
+		for _, g := range gateways {
+			gid, err := uuid.Parse(g)
+			if err != nil {
+				continue
+			}
+			if err := s.core.Undeploy(ctx, tx, gwmodels.Placement{ArtifactRef: ref, GatewayUUID: gid}); err != nil &&
+				!errors.Is(err, gwerr.ErrDeploymentNotActive) {
+				return fmt.Errorf("failed to undeploy from gateway %s: %w", g, err)
+			}
+		}
+		events, err := s.core.PrepareDelete(ctx, tx, ref)
+		if err != nil {
+			return err
+		}
+		if err := del(gwtx.With(ctx, tx)); err != nil {
+			return err
+		}
+		return events.Publish(ctx, tx)
+	})
+}
+
+// ProviderModels is the handles of the Models that use a provider.
+func (s *ModelService) ProviderModels(ctx context.Context, ouID string, providerID uuid.UUID) ([]string, error) {
+	return s.repo.ModelsUsingProvider(ctx, ouID, providerID)
+}
+
+// ProviderModelCounts counts the Models using each provider.
+func (s *ModelService) ProviderModelCounts(ctx context.Context, ouID string, providerIDs []uuid.UUID) (map[uuid.UUID]int, error) {
+	return s.repo.ModelCountsByProvider(ctx, ouID, providerIDs)
+}
+
+// --- Model endpoints ---------------------------------------------------------------------------------------------
+
+var inboundFormats = map[string]bool{
+	gwmodels.ModelInboundOpenAI: true, gwmodels.ModelInboundAnthropic: true, gwmodels.ModelInboundGemini: true,
+}
+
+func (s *ModelService) validateEndpoint(ctx context.Context, ouID string, in *ModelEndpointInput) error {
+	if !handlePattern.MatchString(in.Handle) {
+		return invalid("id must be lowercase letters, digits and hyphens, at most 63 characters")
+	}
+	if in.Handle == gwmodels.DefaultModelEndpointHandle {
+		return gwerr.ErrModelEndpointReserved
+	}
+	if !namePattern.MatchString(in.Name) {
+		return invalid("name must be 1-100 letters, digits, spaces, hyphens, underscores or dots")
+	}
+	if !versionPattern.MatchString(in.Version) {
+		return invalid("version must look like v1.0")
+	}
+	if !contextPattern.MatchString(in.Context) || in.Context == "/" {
+		return invalid("context must start with / and have no trailing slash")
+	}
+	if IsReservedModelContext(in.Context) {
+		return gwerr.ErrModelEndpointReserved
+	}
+	if in.InboundFormat == "" {
+		in.InboundFormat = gwmodels.ModelInboundOpenAI
+	}
+	if !inboundFormats[in.InboundFormat] {
+		return invalid("inboundFormat must be openai, anthropic or gemini")
+	}
+	for i, t := range in.Transformers {
+		if (t.ProviderID == nil) == (t.Template == nil) {
+			return invalid("transformers[%d] must set exactly one of providerId or template", i)
+		}
+		if t.Type == "" {
+			return invalid("transformers[%d].type is required", i)
+		}
+		if t.Type != "none" && (t.Version == nil || !majorPattern.MatchString(*t.Version)) {
+			return invalid("transformers[%d].version must be a major version such as v0", i)
+		}
+		if t.ProviderID != nil {
+			id, err := uuid.Parse(*t.ProviderID)
+			if err != nil {
+				return invalid("transformers[%d].providerId must be a provider UUID", i)
+			}
+			found, err := s.repo.Providers(ctx, ouID, []uuid.UUID{id})
+			if err != nil {
+				return err
+			}
+			if len(found) == 0 {
+				return invalid("transformers[%d]: provider %s not found", i, *t.ProviderID)
+			}
+		}
+	}
+	for i, p := range in.Policies {
+		if p.Name == "" || !majorPattern.MatchString(p.Version) {
+			return invalid("policies[%d] needs a name and a major version such as v1", i)
+		}
+	}
+	return nil
+}
+
+func endpointConfig(in *ModelEndpointInput, existing *gwmodels.ModelEndpointConfig) gwmodels.ModelEndpointConfig {
+	c := gwmodels.ModelEndpointConfig{
+		Name: in.Name, Handle: in.Handle, Version: in.Version, Context: normalizeModelContext(in.Context),
+		VHost: in.VHost, InboundFormat: in.InboundFormat, Policies: in.Policies,
+		Security: gwmodels.ModelEndpointSecurity{Enabled: true},
+	}
+	if existing != nil {
+		c.Security = existing.Security
+		c.Transformers = existing.Transformers
+	}
+	if in.SecurityEnabled != nil {
+		c.Security.Enabled = *in.SecurityEnabled
+	}
+	switch {
+	case in.TransformersSet:
+		c.Transformers = in.Transformers
+	case existing == nil && c.InboundFormat == gwmodels.ModelInboundOpenAI:
+		c.Transformers = DefaultModelEndpointTransformers()
+	}
+	return c
+}
+
+// CreateModelEndpoint validates and stores an endpoint. It is deployed separately.
+func (s *ModelService) CreateModelEndpoint(ctx context.Context, ouID, createdBy string, in *ModelEndpointInput) (*ModelEndpointView, error) {
+	if err := s.validateEndpoint(ctx, ouID, in); err != nil {
+		return nil, err
+	}
+	e := &gwmodels.ModelEndpoint{
+		OrgID: ouID, Description: in.Description, CreatedBy: createdBy, Configuration: endpointConfig(in, nil),
+	}
+	if err := s.repo.CreateEndpoint(ctx, e); err != nil {
+		if dberr.IsDuplicateKey(err) {
+			return nil, gwerr.ErrModelEndpointExists
+		}
+		return nil, fmt.Errorf("failed to create model endpoint: %w", err)
+	}
+	return s.GetModelEndpoint(ctx, ouID, e.UUID.String())
+}
+
+// UpdateModelEndpoint replaces an endpoint's configuration, refusing a change that would stop it serving a Model
+// that names it, and redeploys it where it is deployed.
+func (s *ModelService) UpdateModelEndpoint(ctx context.Context, ouID, endpointID string, in *ModelEndpointInput) (*ModelEndpointView, error) {
+	if endpointID == gwmodels.DefaultModelEndpointHandle {
+		return nil, gwerr.ErrModelEndpointReserved
+	}
+	existing, err := s.getStoredEndpoint(ctx, ouID, endpointID)
+	if err != nil {
+		return nil, err
+	}
+	in.Handle = existing.Configuration.Handle
+	if err := s.validateEndpoint(ctx, ouID, in); err != nil {
+		return nil, err
+	}
+	next := endpointConfig(in, &existing.Configuration)
+	if err := s.checkEndpointStillServes(ctx, ouID, next); err != nil {
+		return nil, err
+	}
+	gateways, err := s.deploymentRepo.PlacedGateways(ctx, ouID, existing.UUID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list the endpoint's gateways: %w", err)
+	}
+	existing.Configuration = next
+	existing.Description = in.Description
+	if err := s.repo.UpdateEndpoint(ctx, existing); err != nil {
+		if dberr.IsDuplicateKey(err) {
+			return nil, gwerr.ErrModelEndpointExists
+		}
+		return nil, fmt.Errorf("failed to update model endpoint: %w", err)
+	}
+	if err := s.markStale(ctx, gwmodels.KindModelEndpoint, ouID, existing.UUID, gateways, "model endpoint updated"); err != nil {
+		return nil, err
+	}
+	return s.GetModelEndpoint(ctx, ouID, existing.UUID.String())
+}
+
+// checkEndpointStillServes re-checks every Model that names the endpoint against its next configuration.
+func (s *ModelService) checkEndpointStillServes(ctx context.Context, ouID string, next gwmodels.ModelEndpointConfig) error {
+	models, _, err := s.repo.ListModels(ctx, ouID, gwmodels.ModelListFilter{Endpoint: next.Handle}, 10000, 0)
+	if err != nil {
+		return err
+	}
+	var broken []string
+	for _, m := range models {
+		providers, err := s.repo.Providers(ctx, ouID, modelProviderIDs(m))
+		if err != nil {
+			return err
+		}
+		if endpointServes(next, m.Targets, providers) != nil {
+			broken = append(broken, m.Configuration.Handle)
+		}
+	}
+	if len(broken) > 0 {
+		return fmt.Errorf("%w: the change would stop it serving %s", gwerr.ErrModelEndpointInUse, strings.Join(broken, ", "))
+	}
+	return nil
+}
+
+func (s *ModelService) getStoredEndpoint(ctx context.Context, ouID, endpointID string) (*gwmodels.ModelEndpoint, error) {
+	var (
+		e   *gwmodels.ModelEndpoint
+		err error
+	)
+	if id, parseErr := uuid.Parse(endpointID); parseErr == nil {
+		e, err = s.repo.GetEndpoint(ctx, ouID, id)
+	} else {
+		e, err = s.repo.GetEndpointByHandle(ctx, ouID, endpointID)
+	}
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, gwerr.ErrModelEndpointNotFound
+	}
+	if err != nil {
+		return nil, fmt.Errorf("failed to get model endpoint: %w", err)
+	}
+	return e, nil
+}
+
+// GetModelEndpoint returns an endpoint by UUID or handle; `openai` is the reserved, gateway-provisioned one.
+func (s *ModelService) GetModelEndpoint(ctx context.Context, ouID, endpointID string) (*ModelEndpointView, error) {
+	if endpointID == gwmodels.DefaultModelEndpointHandle {
+		return s.defaultEndpoint(ctx, ouID, nil)
+	}
+	e, err := s.getStoredEndpoint(ctx, ouID, endpointID)
+	if err != nil {
+		return nil, err
+	}
+	return s.endpointView(ctx, ouID, e, nil)
+}
+
+func (s *ModelService) endpointView(ctx context.Context, ouID string, e *gwmodels.ModelEndpoint, env *uuid.UUID) (*ModelEndpointView, error) {
+	var ids []uuid.UUID
+	for _, t := range e.Configuration.Transformers {
+		if t.ProviderID != nil {
+			if id, err := uuid.Parse(*t.ProviderID); err == nil {
+				ids = append(ids, id)
+			}
+		}
+	}
+	providers, err := s.repo.Providers(ctx, ouID, ids)
+	if err != nil {
+		return nil, err
+	}
+	status, placed, err := s.statusOf(ctx, ouID, e.UUID)
+	if err != nil {
+		return nil, err
+	}
+	gateways, err := s.egressGateways(ctx, ouID, env)
+	if err != nil {
+		return nil, err
+	}
+	onGateway := map[string]bool{}
+	for _, g := range placed {
+		onGateway[g] = true
+	}
+	var urls []ModelEndpointBaseURL
+	for _, g := range gateways {
+		if onGateway[g.GatewayID] {
+			g.URL += e.Configuration.Context
+			urls = append(urls, g)
+		}
+	}
+	return &ModelEndpointView{Endpoint: e, Providers: providers, Status: status, BaseURLs: urls}, nil
+}
+
+// defaultEndpoint is the reserved `openai` endpoint: on every egress gateway of the org, at /openai/v1.
+func (s *ModelService) defaultEndpoint(ctx context.Context, ouID string, env *uuid.UUID) (*ModelEndpointView, error) {
+	gateways, err := s.egressGateways(ctx, ouID, env)
+	if err != nil {
+		return nil, err
+	}
+	for i := range gateways {
+		gateways[i].URL += gwmodels.DefaultModelEndpointContext
+	}
+	return &ModelEndpointView{BaseURLs: gateways, Status: gwmodels.ModelStatusDeployed}, nil
+}
+
+// egressGateways is each of the org's egress-capable gateways (of env, when set) with the base its routes are
+// served on.
+func (s *ModelService) egressGateways(ctx context.Context, ouID string, env *uuid.UUID) ([]ModelEndpointBaseURL, error) {
+	gateways, err := s.gatewayRepo.GetByOrganizationID(ctx, ouID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list gateways: %w", err)
+	}
+	ids := make([]string, 0, len(gateways))
+	for _, g := range gateways {
+		ids = append(ids, g.UUID.String())
+	}
+	mappings, err := s.gatewayRepo.GetEnvironmentMappingsByGatewayIDs(ids)
+	if err != nil {
+		return nil, fmt.Errorf("failed to read gateway environments: %w", err)
+	}
+	var out []ModelEndpointBaseURL
+	for _, g := range gateways {
+		if !g.IsEgressCapable() {
+			continue
+		}
+		var envs []string
+		inEnv := env == nil
+		for _, m := range mappings[g.UUID.String()] {
+			envs = append(envs, m.EnvironmentUUID.String())
+			if env != nil && m.EnvironmentUUID == *env {
+				inEnv = true
+			}
+		}
+		if !inEnv {
+			continue
+		}
+		name := g.DisplayName
+		if name == "" {
+			name = g.Name
+		}
+		out = append(out, ModelEndpointBaseURL{
+			GatewayID: g.UUID.String(), GatewayName: name, EnvironmentIDs: envs, URL: mcpProxyServingBase(g, nil),
+		})
+	}
+	return out, nil
+}
+
+// ListModelEndpoints returns the reserved endpoint first, then a page of the org's stored endpoints.
+func (s *ModelService) ListModelEndpoints(ctx context.Context, ouID string, env *uuid.UUID, limit, offset int) ([]*ModelEndpointView, int64, error) {
+	stored, total, err := s.repo.ListEndpoints(ctx, ouID, limit, offset)
+	if err != nil {
+		return nil, 0, err
+	}
+	out := make([]*ModelEndpointView, 0, len(stored)+1)
+	if offset == 0 {
+		def, err := s.defaultEndpoint(ctx, ouID, env)
+		if err != nil {
+			return nil, 0, err
+		}
+		out = append(out, def)
+	}
+	for _, e := range stored {
+		v, err := s.endpointView(ctx, ouID, e, env)
+		if err != nil {
+			return nil, 0, err
+		}
+		out = append(out, v)
+	}
+	return out, total + 1, nil
+}
+
+// DeleteModelEndpoint undeploys and deletes an endpoint no Model names.
+func (s *ModelService) DeleteModelEndpoint(ctx context.Context, ouID, endpointID string) error {
+	if endpointID == gwmodels.DefaultModelEndpointHandle {
+		return gwerr.ErrModelEndpointReserved
+	}
+	e, err := s.getStoredEndpoint(ctx, ouID, endpointID)
+	if err != nil {
+		return err
+	}
+	users, err := s.repo.ModelsUsingEndpoint(ctx, ouID, e.Configuration.Handle)
+	if err != nil {
+		return err
+	}
+	if len(users) > 0 {
+		return fmt.Errorf("%w: %s", gwerr.ErrModelEndpointInUse, strings.Join(users, ", "))
+	}
+	ref := endpointPlacement(e, ouID, uuid.Nil).ArtifactRef
+	return s.deleteArtifact(ctx, ref, func(ctx context.Context) error { return s.repo.DeleteEndpoint(ctx, ouID, e.UUID) })
+}
+
+func modelPlacement(m *gwmodels.Model, ouID string, gateway uuid.UUID) gwmodels.Placement {
+	return gwmodels.Placement{
+		ArtifactRef: gwmodels.ArtifactRef{OUID: ouID, ArtifactUUID: m.UUID, Kind: gwmodels.KindModel, Handle: m.Configuration.Handle},
+		GatewayUUID: gateway,
+	}
+}
+
+func endpointPlacement(e *gwmodels.ModelEndpoint, ouID string, gateway uuid.UUID) gwmodels.Placement {
+	return gwmodels.Placement{
+		ArtifactRef: gwmodels.ArtifactRef{
+			OUID: ouID, ArtifactUUID: e.UUID, Kind: gwmodels.KindModelEndpoint, Handle: e.Configuration.Handle,
+		},
+		GatewayUUID: gateway,
+	}
+}

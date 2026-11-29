@@ -28,7 +28,11 @@ type EnvModelConfigRequest struct {
 	// Handle/name of the MCP proxy for this environment
 	McpProxyName *string `json:"mcpProxyName,omitempty"`
 	// ID/handle of the MCP proxy for this environment
-	McpProxyId    *string                  `json:"mcpProxyId,omitempty"`
+	McpProxyId *string `json:"mcpProxyId,omitempty"`
+	// Model UUID for this environment (type model). The Model must be deployed in the environment.
+	ModelId *string `json:"modelId,omitempty"`
+	// Model endpoint the agent calls (type model); defaults to openai
+	EndpointId    *string                  `json:"endpointId,omitempty"`
 	Configuration EnvProviderConfiguration `json:"configuration"`
 }
 
@@ -210,6 +214,70 @@ func (o *EnvModelConfigRequest) SetMcpProxyId(v string) {
 	o.McpProxyId = &v
 }
 
+// GetModelId returns the ModelId field value if set, zero value otherwise.
+func (o *EnvModelConfigRequest) GetModelId() string {
+	if o == nil || IsNil(o.ModelId) {
+		var ret string
+		return ret
+	}
+	return *o.ModelId
+}
+
+// GetModelIdOk returns a tuple with the ModelId field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *EnvModelConfigRequest) GetModelIdOk() (*string, bool) {
+	if o == nil || IsNil(o.ModelId) {
+		return nil, false
+	}
+	return o.ModelId, true
+}
+
+// HasModelId returns a boolean if a field has been set.
+func (o *EnvModelConfigRequest) HasModelId() bool {
+	if o != nil && !IsNil(o.ModelId) {
+		return true
+	}
+
+	return false
+}
+
+// SetModelId gets a reference to the given string and assigns it to the ModelId field.
+func (o *EnvModelConfigRequest) SetModelId(v string) {
+	o.ModelId = &v
+}
+
+// GetEndpointId returns the EndpointId field value if set, zero value otherwise.
+func (o *EnvModelConfigRequest) GetEndpointId() string {
+	if o == nil || IsNil(o.EndpointId) {
+		var ret string
+		return ret
+	}
+	return *o.EndpointId
+}
+
+// GetEndpointIdOk returns a tuple with the EndpointId field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *EnvModelConfigRequest) GetEndpointIdOk() (*string, bool) {
+	if o == nil || IsNil(o.EndpointId) {
+		return nil, false
+	}
+	return o.EndpointId, true
+}
+
+// HasEndpointId returns a boolean if a field has been set.
+func (o *EnvModelConfigRequest) HasEndpointId() bool {
+	if o != nil && !IsNil(o.EndpointId) {
+		return true
+	}
+
+	return false
+}
+
+// SetEndpointId gets a reference to the given string and assigns it to the EndpointId field.
+func (o *EnvModelConfigRequest) SetEndpointId(v string) {
+	o.EndpointId = &v
+}
+
 // GetConfiguration returns the Configuration field value
 func (o *EnvModelConfigRequest) GetConfiguration() EnvProviderConfiguration {
 	if o == nil {
@@ -258,6 +326,12 @@ func (o EnvModelConfigRequest) ToMap() (map[string]interface{}, error) {
 	}
 	if !IsNil(o.McpProxyId) {
 		toSerialize["mcpProxyId"] = o.McpProxyId
+	}
+	if !IsNil(o.ModelId) {
+		toSerialize["modelId"] = o.ModelId
+	}
+	if !IsNil(o.EndpointId) {
+		toSerialize["endpointId"] = o.EndpointId
 	}
 	toSerialize["configuration"] = o.Configuration
 	return toSerialize, nil

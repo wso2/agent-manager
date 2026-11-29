@@ -79,6 +79,13 @@ const (
 	MCPServerConnect            = "ai-gateway:mcp-servers.connect"
 	MCPServerAPIKeyManage       = "ai-gateway:mcp-servers.api-key-manage"
 
+	ModelCreate       = "ai-gateway:models.create"
+	ModelRead         = "ai-gateway:models.read"
+	ModelUpdate       = "ai-gateway:models.update"
+	ModelDelete       = "ai-gateway:models.delete"
+	ModelDeploy       = "ai-gateway:models.deploy"
+	ModelAPIKeyManage = "ai-gateway:models.api-key-manage"
+
 	ScopeCreate = "ai-gateway:scopes.create"
 	ScopeRead   = "ai-gateway:scopes.read"
 	ScopeUpdate = "ai-gateway:scopes.update"
@@ -137,6 +144,12 @@ var Actions = []Action{
 	{"mcp-servers.configure-guardrail", "Configure MCP Server Guardrails", "Configure guardrails on an MCP server"},
 	{"mcp-servers.connect", "Connect MCP Servers", "Connect an agent to an MCP server"},
 	{"mcp-servers.api-key-manage", "Manage MCP Server API Keys", "Create, update, and delete MCP server API keys"},
+	{"models.create", "Create Models", "Create a model or model endpoint"},
+	{"models.read", "Read Models", "View models, model endpoints and their deployments"},
+	{"models.update", "Update Models", "Update a model or model endpoint"},
+	{"models.delete", "Delete Models", "Delete a model or model endpoint"},
+	{"models.deploy", "Deploy Models", "Deploy and undeploy a model or model endpoint"},
+	{"models.api-key-manage", "Manage Model API Keys", "Create, rotate, and revoke model API keys"},
 	{"scopes.create", "Create Scopes", "Create a scope"},
 	{"scopes.read", "Read Scopes", "View scopes"},
 	{"scopes.update", "Update Scopes", "Update a scope"},
@@ -161,6 +174,7 @@ var (
 		"mcp-servers.create", "mcp-servers.read", "mcp-servers.update", "mcp-servers.delete",
 		"mcp-servers.configure-guardrail", "mcp-servers.connect", "mcp-servers.api-key-manage",
 	}
+	modelAll    = []string{"models.create", "models.read", "models.update", "models.delete", "models.deploy", "models.api-key-manage"}
 	scopeAll    = []string{"scopes.create", "scopes.read", "scopes.update", "scopes.delete"}
 	proxyAll    = []string{"llm-proxies.create", "llm-proxies.read", "llm-proxies.update", "llm-proxies.delete", "llm-proxies.deploy", "llm-proxies.api-key-manage"}
 	identityAll = []string{"agent-identities.create", "agent-identities.read", "agent-identities.update", "agent-identities.delete"}
@@ -178,16 +192,16 @@ func join(lists ...[]string) []string {
 // RoleGrants is what each predefined role holds, by action name: what the
 // roles held of these permissions under their former names.
 var RoleGrants = map[string][]string{
-	RoleAdmin: join(gatewayAll, providerAll, templateAll, proxyAll, mcpAll, scopeAll, identityAll,
+	RoleAdmin: join(gatewayAll, providerAll, templateAll, proxyAll, mcpAll, scopeAll, identityAll, modelAll,
 		[]string{"catalog.read", "agent-api-keys.manage", "deploy.non-production", "deploy.production"}),
 	RoleDeveloper: join([]string{
 		"gateways.read", "llm-provider-templates.read",
 		"llm-providers.read", "llm-providers.configure-guardrail", "llm-providers.connect",
 		"mcp-servers.read", "mcp-servers.configure-guardrail", "mcp-servers.connect", "mcp-servers.api-key-manage",
-		"scopes.read",
+		"scopes.read", "models.read", "models.api-key-manage",
 	}, proxyAll, []string{"agent-identities.read", "catalog.read", "agent-api-keys.manage", "deploy.non-production"}),
-	RoleAILead: join(providerAll, templateAll, mcpAll, scopeAll,
+	RoleAILead: join(providerAll, templateAll, mcpAll, scopeAll, modelAll,
 		[]string{"catalog.read", "agent-api-keys.manage", "deploy.non-production"}),
-	RolePlatformEngineer: join(gatewayAll, providerAll, templateAll, mcpAll, scopeAll, identityAll,
+	RolePlatformEngineer: join(gatewayAll, providerAll, templateAll, mcpAll, scopeAll, identityAll, modelAll,
 		[]string{"catalog.read", "agent-api-keys.manage", "deploy.non-production", "deploy.production"}),
 }

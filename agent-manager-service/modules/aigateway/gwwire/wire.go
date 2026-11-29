@@ -42,6 +42,7 @@ var repositoryProviderSet = wire.NewSet(
 	gwrepo.NewAgentEnvConfigVariableRepository,
 	ProvideAIApplicationRepository,
 	gwrepo.NewMCPProxyScopeRepository,
+	gwrepo.NewModelRepo,
 )
 
 var serviceProviderSet = wire.NewSet(
@@ -82,6 +83,9 @@ var serviceProviderSet = wire.NewSet(
 	gwsvc.NewAIApplicationService,
 	gwsvc.NewAgentGatewayService,
 	gwsvc.NewEnvironmentGatewayService,
+	gwsvc.NewModelService,
+	gwsvc.NewModelDeploymentService,
+	gwsvc.NewModelAPIKeyService,
 )
 
 var controllerProviderSet = wire.NewSet(
@@ -103,6 +107,7 @@ var controllerProviderSet = wire.NewSet(
 	gwctl.NewAgentIdentityController,
 	gwctl.NewAgentGatewayController,
 	gwctl.NewEnvironmentGatewayController,
+	gwctl.NewModelController,
 )
 
 // Initialize builds the gateway on the module's database handle and logger,
@@ -133,6 +138,8 @@ var reconcileProviderSet = wire.NewSet(
 	gwsvc.NewLLMProviderKind,
 	gwsvc.NewLLMProxyKind,
 	gwsvc.NewMCPProxyKind,
+	gwsvc.NewModelKind,
+	gwsvc.NewModelEndpointKind,
 	gwsvc.NewPlatformAgentExposures,
 	gwsvc.NewA2AAgentKind,
 	ProvideDefaultGatewaySeeder,
@@ -205,9 +212,9 @@ func ProvideDeploymentAckHandler(deploymentRepo gwrepo.DeploymentRepository, cor
 // ProvideReconcileKinds lists the gateway artifact kinds the reconcile core deploys.
 func ProvideReconcileKinds(
 	llmProvider *gwsvc.LLMProviderKind, llmProxy *gwsvc.LLMProxyKind, mcp *gwsvc.MCPProxyKind,
-	agent *gwsvc.A2AAgentKind,
+	agent *gwsvc.A2AAgentKind, model *gwsvc.ModelKind, modelEndpoint *gwsvc.ModelEndpointKind,
 ) reconcile.Kinds {
-	return reconcile.Kinds{llmProvider, llmProxy, mcp, agent}
+	return reconcile.Kinds{llmProvider, llmProxy, mcp, agent, model, modelEndpoint}
 }
 
 // ProvideReconcileCore builds the reconcile core with the worker's intervals, lease and attempt budget from cfg, and

@@ -59,6 +59,8 @@ const ampScopes = "amp:agent:build amp:agent:create amp:agent:delete amp:agent:r
 	"amp:ai-gateway:llm-proxies.deploy amp:ai-gateway:llm-proxies.api-key-manage " +
 	"amp:ai-gateway:mcp-servers.create amp:ai-gateway:mcp-servers.read amp:ai-gateway:mcp-servers.update amp:ai-gateway:mcp-servers.delete " +
 	"amp:ai-gateway:mcp-servers.configure-guardrail amp:ai-gateway:mcp-servers.connect amp:ai-gateway:mcp-servers.api-key-manage " +
+	"amp:ai-gateway:models.create amp:ai-gateway:models.read amp:ai-gateway:models.update amp:ai-gateway:models.delete " +
+	"amp:ai-gateway:models.deploy amp:ai-gateway:models.api-key-manage " +
 	"amp:ai-gateway:scopes.create amp:ai-gateway:scopes.read amp:ai-gateway:scopes.update amp:ai-gateway:scopes.delete " +
 	"amp:ai-gateway:catalog.read " +
 	"amp:ai-gateway:agent-identities.create amp:ai-gateway:agent-identities.read amp:ai-gateway:agent-identities.update amp:ai-gateway:agent-identities.delete " +

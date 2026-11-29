@@ -128,3 +128,27 @@ var (
 	// ErrMCPContextInUse is ErrContextInUse, under the name the MCP proxy routes have used for it.
 	ErrMCPContextInUse = ErrContextInUse
 )
+
+// Models and model endpoints.
+var (
+	ErrModelNotFound = errors.New("model not found")
+	ErrModelExists   = errors.New("a model, provider or other gateway artifact already uses this id, or this name and version")
+	// ErrModelNameInUse means another Model of the organization has the modelName clients send.
+	ErrModelNameInUse = errors.New("another model in the organization already uses this modelName")
+	// ErrModelInUse means an agent model configuration still uses the Model.
+	ErrModelInUse = errors.New("the model is used by agent model configurations")
+	// ErrModelKeyUncheckable means none of the Model's endpoints checks API keys, so a Model key would authenticate
+	// nothing.
+	ErrModelKeyUncheckable = errors.New("none of the model's endpoints checks API keys")
+	// ErrModelNotOnGateway means a Model's provider or endpoint is not deployed on the gateway it is sent to.
+	ErrModelNotOnGateway = errors.New("the gateway lacks something the model needs")
+	// ErrModelNotDeployed means the Model is not deployed in the environment an agent uses it in.
+	ErrModelNotDeployed = errors.New("the model is not deployed in this environment")
+
+	ErrModelEndpointNotFound = errors.New("model endpoint not found")
+	ErrModelEndpointExists   = errors.New("a model endpoint or other gateway artifact already uses this id, or this name and version")
+	// ErrModelEndpointReserved means the request touches the reserved, gateway-provisioned endpoint.
+	ErrModelEndpointReserved = errors.New("the openai model endpoint and its /openai/v1 context are reserved")
+	// ErrModelEndpointInUse means a Model names the endpoint, or a change would stop it serving one.
+	ErrModelEndpointInUse = errors.New("the model endpoint is used by models")
+)

@@ -30,7 +30,9 @@ type CreateLLMProviderRequest struct {
 	// API context path (must start with /, no trailing slash)
 	Context string `json:"context"`
 	// Template identifier being used
-	Template      string            `json:"template"`
+	Template string `json:"template"`
+	// How the provider is used. route (default) gives it its own API route, usable by LLM proxies and agents, and by Models through that route so its policies apply. none makes it Models only: no route, policies, rate limits, guardrails or API keys; Models call the vendor directly with its credential.
+	Exposure      *string           `json:"exposure,omitempty"`
 	Upstream      UpstreamConfig    `json:"upstream"`
 	Resilience    *Resilience       `json:"resilience,omitempty"`
 	AccessControl *LLMAccessControl `json:"accessControl,omitempty"`
@@ -220,6 +222,38 @@ func (o *CreateLLMProviderRequest) GetTemplateOk() (*string, bool) {
 // SetTemplate sets field value
 func (o *CreateLLMProviderRequest) SetTemplate(v string) {
 	o.Template = v
+}
+
+// GetExposure returns the Exposure field value if set, zero value otherwise.
+func (o *CreateLLMProviderRequest) GetExposure() string {
+	if o == nil || IsNil(o.Exposure) {
+		var ret string
+		return ret
+	}
+	return *o.Exposure
+}
+
+// GetExposureOk returns a tuple with the Exposure field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *CreateLLMProviderRequest) GetExposureOk() (*string, bool) {
+	if o == nil || IsNil(o.Exposure) {
+		return nil, false
+	}
+	return o.Exposure, true
+}
+
+// HasExposure returns a boolean if a field has been set.
+func (o *CreateLLMProviderRequest) HasExposure() bool {
+	if o != nil && !IsNil(o.Exposure) {
+		return true
+	}
+
+	return false
+}
+
+// SetExposure gets a reference to the given string and assigns it to the Exposure field.
+func (o *CreateLLMProviderRequest) SetExposure(v string) {
+	o.Exposure = &v
 }
 
 // GetUpstream returns the Upstream field value
@@ -520,6 +554,9 @@ func (o CreateLLMProviderRequest) ToMap() (map[string]interface{}, error) {
 	toSerialize["version"] = o.Version
 	toSerialize["context"] = o.Context
 	toSerialize["template"] = o.Template
+	if !IsNil(o.Exposure) {
+		toSerialize["exposure"] = o.Exposure
+	}
 	toSerialize["upstream"] = o.Upstream
 	if !IsNil(o.Resilience) {
 		toSerialize["resilience"] = o.Resilience
