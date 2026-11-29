@@ -30,3 +30,11 @@ func TestSanitizeErrorForLog(t *testing.T) {
 		t.Fatalf("got %q, want %q", got, want)
 	}
 }
+
+func TestSanitizeAllForLogLeavesInputUnchanged(t *testing.T) {
+	in := []string{"a\nb", "c"}
+	got := SanitizeAllForLog(in)
+	if got[0] != "ab" || got[1] != "c" || in[0] != "a\nb" {
+		t.Fatalf("got %q, input now %q", got, in)
+	}
+}

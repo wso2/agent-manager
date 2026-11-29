@@ -803,20 +803,23 @@ func (s *LLMProviderService) Delete(ctx context.Context, providerID, ouID string
 			successfulUndeployments++
 		}
 
+		// Log a sanitized copy; the returned error keeps the original entries.
+		loggedUndeploymentErrors := utils.SanitizeAllForLog(undeploymentErrors)
+
 		slog.Info("LLMProviderService.Delete: undeployment results", "ouID", utils.SanitizeForLog(ouID), "providerID", utils.SanitizeForLog(providerID), "successfulUndeployments", successfulUndeployments, "totalGateways", len(deployedGatewayIDs), "errorCount", len(undeploymentErrors))
 
 		// If all undeployments failed, return error. Wrapped in a sentinel so the
 		// controller can report an actionable 409 instead of flattening a
 		// caller-fixable condition into an opaque 500.
 		if len(undeploymentErrors) > 0 && successfulUndeployments == 0 {
-			slog.Error("LLMProviderService.Delete: all undeployments failed", "ouID", utils.SanitizeForLog(ouID), "providerID", utils.SanitizeForLog(providerID), "errors", undeploymentErrors)
+			slog.Error("LLMProviderService.Delete: all undeployments failed", "ouID", utils.SanitizeForLog(ouID), "providerID", utils.SanitizeForLog(providerID), "errors", loggedUndeploymentErrors)
 			return fmt.Errorf("%w: %d of %d gateways: %s", utils.ErrLLMProviderUndeployFailed,
 				len(undeploymentErrors), len(deployedGatewayIDs), strings.Join(undeploymentErrors, "; "))
 		}
 
 		// If some undeployments failed, log warning but continue with deletion
 		if len(undeploymentErrors) > 0 {
-			slog.Warn("LLMProviderService.Delete: some undeployments failed, continuing with deletion", "ouID", utils.SanitizeForLog(ouID), "providerID", utils.SanitizeForLog(providerID), "errors", undeploymentErrors)
+			slog.Warn("LLMProviderService.Delete: some undeployments failed, continuing with deletion", "ouID", utils.SanitizeForLog(ouID), "providerID", utils.SanitizeForLog(providerID), "errors", loggedUndeploymentErrors)
 		}
 	}
 
