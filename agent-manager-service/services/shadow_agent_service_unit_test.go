@@ -688,6 +688,58 @@ func TestShadowClearScans(t *testing.T) {
 	assert.ErrorIs(t, err, assert.AnError)
 }
 
+func TestShadowDeleteScan(t *testing.T) {
+	id := uuid.New()
+	repo := &repomocks.ShadowAgentRepositoryMock{
+		DeleteScanFunc: func(context.Context, string, uuid.UUID) error { return nil },
+	}
+	require.NoError(t, newShadowSvc(repo).DeleteScan(context.Background(), shadowTestOU, id))
+	require.Len(t, repo.DeleteScanCalls(), 1)
+	assert.Equal(t, shadowTestOU, repo.DeleteScanCalls()[0].OuID)
+	assert.Equal(t, id, repo.DeleteScanCalls()[0].ID)
+
+	repo.DeleteScanFunc = func(context.Context, string, uuid.UUID) error { return gorm.ErrRecordNotFound }
+	assert.ErrorIs(t, newShadowSvc(repo).DeleteScan(context.Background(), shadowTestOU, id), utils.ErrShadowScanNotFound)
+
+	repo.DeleteScanFunc = func(context.Context, string, uuid.UUID) error { return utils.ErrShadowScanActive }
+	assert.ErrorIs(t, newShadowSvc(repo).DeleteScan(context.Background(), shadowTestOU, id), utils.ErrShadowScanActive)
+
+	repo.DeleteScanFunc = func(context.Context, string, uuid.UUID) error { return assert.AnError }
+	err := newShadowSvc(repo).DeleteScan(context.Background(), shadowTestOU, id)
+	assert.ErrorIs(t, err, assert.AnError)
+	assert.NotErrorIs(t, err, utils.ErrShadowScanNotFound, "a real error is not masked as not found")
+}
+
+func TestShadowListScans(t *testing.T) {
+	scans := []models.ShadowScan{{ID: uuid.New()}}
+	repo := &repomocks.ShadowAgentRepositoryMock{
+		ListScansFunc: func(context.Context, string, int, int) ([]models.ShadowScan, int64, error) {
+			return scans, 31, nil
+		},
+	}
+	list, total, err := newShadowSvc(repo).ListScans(context.Background(), shadowTestOU, 10, 20)
+	require.NoError(t, err)
+	assert.Equal(t, scans, list)
+	assert.Equal(t, 31, total)
+	call := repo.ListScansCalls()[0]
+	assert.Equal(t, shadowTestOU, call.OuID)
+	assert.Equal(t, 10, call.Limit)
+	assert.Equal(t, 20, call.Offset)
+
+	// Out-of-range values fall back to the first page of 20.
+	_, _, err = newShadowSvc(repo).ListScans(context.Background(), shadowTestOU, 0, -5)
+	require.NoError(t, err)
+	call = repo.ListScansCalls()[1]
+	assert.Equal(t, 20, call.Limit)
+	assert.Equal(t, 0, call.Offset)
+
+	repo.ListScansFunc = func(context.Context, string, int, int) ([]models.ShadowScan, int64, error) {
+		return nil, 0, assert.AnError
+	}
+	_, _, err = newShadowSvc(repo).ListScans(context.Background(), shadowTestOU, 10, 0)
+	assert.ErrorIs(t, err, assert.AnError)
+}
+
 // ---- agents ----
 
 func findingRepo(f models.ShadowFinding) *repomocks.ShadowAgentRepositoryMock {

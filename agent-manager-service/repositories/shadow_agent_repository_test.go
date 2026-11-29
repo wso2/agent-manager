@@ -26,6 +26,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
 
 	"github.com/wso2/agent-manager/agent-manager-service/db"
 	"github.com/wso2/agent-manager/agent-manager-service/models"
@@ -737,9 +738,10 @@ func TestShadowDeleteFinishedScans(t *testing.T) {
 	n, err := repo.DeleteFinishedScans(ctx, ou)
 	require.NoError(t, err)
 	assert.EqualValues(t, 1, n)
-	scans, err := repo.ListScans(ctx, ou, 10)
+	scans, scanTotal, err := repo.ListScans(ctx, ou, 10, 0)
 	require.NoError(t, err)
 	require.Len(t, scans, 1)
+	assert.EqualValues(t, 1, scanTotal)
 	assert.Equal(t, running.ID, scans[0].ID, "a running scan is kept")
 
 	rows, total, err := repo.ListFindings(ctx, ou, ShadowFindingFilter{Limit: 10})
@@ -757,6 +759,101 @@ func TestShadowDeleteFinishedScans(t *testing.T) {
 	other, err := repo.DeleteFinishedScans(ctx, "ou-"+uuid.NewString())
 	require.NoError(t, err)
 	assert.Zero(t, other)
+}
+
+// Deleting one scan removes it with its per-scan agent list like clearing
+// does; the agents and their evidence stay. A scan that is not finished is
+// refused, and another org's scan is not found.
+func TestShadowDeleteScan(t *testing.T) {
+	ctx := context.Background()
+	repo := NewShadowAgentRepository(db.GetDB())
+	ou := "ou-" + uuid.NewString()
+	c := newShadowConnection(t, repo, ou, "conn")
+	t.Cleanup(func() { db.GetDB().Exec("DELETE FROM shadow_scans WHERE ou_id = ?", ou) })
+	t0 := time.Now().UTC().Truncate(time.Microsecond)
+	done := newShadowScan(t, repo, ou)
+	kept := newShadowScan(t, repo, ou)
+	_, err := repo.ApplyConnectionResult(ctx, ShadowConnectionApply{
+		OUID: ou, ConnectionID: c.ID, ScanID: done, ScanStartedAt: t0, Complete: true,
+		Findings: []ShadowFindingInput{agentInput("agent_1", "Bot", t0)},
+	})
+	require.NoError(t, err)
+	running := &models.ShadowScan{ID: uuid.New(), OUID: ou, Status: models.ShadowScanRunning, ConnectionIDs: []string{}}
+	require.NoError(t, repo.CreateScan(ctx, running))
+	pending := &models.ShadowScan{ID: uuid.New(), OUID: ou, Status: models.ShadowScanPending, ConnectionIDs: []string{}}
+	require.NoError(t, repo.CreateScan(ctx, pending))
+
+	require.ErrorIs(t, repo.DeleteScan(ctx, "ou-"+uuid.NewString(), done), gorm.ErrRecordNotFound,
+		"another org's scan is not found")
+	require.NoError(t, repo.DeleteScan(ctx, ou, done))
+	require.ErrorIs(t, repo.DeleteScan(ctx, ou, done), gorm.ErrRecordNotFound, "a deleted scan is gone")
+	require.ErrorIs(t, repo.DeleteScan(ctx, ou, running.ID), utils.ErrShadowScanActive)
+	require.ErrorIs(t, repo.DeleteScan(ctx, ou, pending.ID), utils.ErrShadowScanActive)
+
+	scans, scanTotal, err := repo.ListScans(ctx, ou, 10, 0)
+	require.NoError(t, err)
+	assert.EqualValues(t, 3, scanTotal)
+	ids := make([]uuid.UUID, 0, len(scans))
+	for _, sc := range scans {
+		ids = append(ids, sc.ID)
+	}
+	assert.ElementsMatch(t, []uuid.UUID{kept, running.ID, pending.ID}, ids, "only the deleted scan went")
+
+	rows, total, err := repo.ListFindings(ctx, ou, ShadowFindingFilter{Limit: 10})
+	require.NoError(t, err)
+	require.Equal(t, 1, total, "the agent stays")
+	assert.Nil(t, rows[0].LastScanID, "nothing points at the deleted scan")
+	signals, err := repo.ListSignals(ctx, ou, rows[0].ID)
+	require.NoError(t, err)
+	require.Len(t, signals, 1)
+	assert.Nil(t, signals[0].ScanID)
+	_, total, err = repo.ListFindings(ctx, ou, ShadowFindingFilter{ScanID: &done, Limit: 10})
+	require.NoError(t, err)
+	assert.Zero(t, total, "the per-scan list went with the scan")
+}
+
+// The scan list pages newest first with no overlap, even when scans share a
+// creation time, and counts all the org's scans.
+func TestShadowListScansPages(t *testing.T) {
+	ctx := context.Background()
+	repo := NewShadowAgentRepository(db.GetDB())
+	ou := "ou-" + uuid.NewString()
+	for range 5 {
+		newShadowScan(t, repo, ou)
+	}
+	// Two scans with the same creation time are ordered by id.
+	require.NoError(t, db.GetDB().Exec(`UPDATE shadow_scans SET created_at = '2026-01-01T00:00:00Z'
+		WHERE id IN (SELECT id FROM shadow_scans WHERE ou_id = ? ORDER BY created_at LIMIT 2)`, ou).Error)
+
+	all, total, err := repo.ListScans(ctx, ou, 10, 0)
+	require.NoError(t, err)
+	assert.EqualValues(t, 5, total)
+	require.Len(t, all, 5)
+	for i := 1; i < len(all); i++ {
+		assert.False(t, all[i].CreatedAt.After(all[i-1].CreatedAt), "newest first")
+	}
+
+	seen := map[uuid.UUID]bool{}
+	for offset := 0; offset < 5; offset += 2 {
+		page, total, err := repo.ListScans(ctx, ou, 2, offset)
+		require.NoError(t, err)
+		assert.EqualValues(t, 5, total, "the total counts every scan")
+		for i, sc := range page {
+			assert.Equal(t, all[offset+i].ID, sc.ID)
+			assert.False(t, seen[sc.ID], "pages do not overlap")
+			seen[sc.ID] = true
+		}
+	}
+	assert.Len(t, seen, 5)
+
+	page, total, err := repo.ListScans(ctx, ou, 2, 10)
+	require.NoError(t, err)
+	assert.Empty(t, page)
+	assert.EqualValues(t, 5, total)
+
+	_, total, err = repo.ListScans(ctx, "ou-"+uuid.NewString(), 2, 0)
+	require.NoError(t, err)
+	assert.Zero(t, total)
 }
 
 func TestShadowSearchAndConnectionCascade(t *testing.T) {

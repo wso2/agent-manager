@@ -26,6 +26,7 @@ import {
   MenuItem,
   SearchBar,
   Stack,
+  TablePagination,
   Tooltip,
   Typography,
 } from "@wso2/oxygen-ui";
@@ -56,7 +57,8 @@ import {
   unmanagedAgentPath,
 } from "../shadowUi";
 
-const PAGE_SIZE = 50;
+/** The rows per page of the agents; the server returns at most 100. */
+const ROWS_PER_PAGE_OPTIONS = [10, 25, 50, 100];
 
 interface FindingsTabProps {
   orgName: string | undefined;
@@ -104,7 +106,8 @@ export function FindingsTab({
   const [ownProvider, setOwnProvider] = useState("");
   // The agents still to onboard by default; a scan's agents are all shown.
   const [onboarded, setOnboarded] = useState<"" | "true" | "false">(scanId ? "" : "false");
-  const [offset, setOffset] = useState(0);
+  const [page, setPage] = useState(0);
+  const [rowsPerPage, setRowsPerPage] = useState(ROWS_PER_PAGE_OPTIONS[2]);
   const provider = controlledProvider ?? ownProvider;
   const deferredSearch = useDeferredValue(search.trim());
   const query = useMemo<ShadowFindingListQuery>(
@@ -113,14 +116,19 @@ export function FindingsTab({
       search: deferredSearch,
       provider,
       onboarded: onboarded || undefined,
-      limit: PAGE_SIZE,
-      offset,
+      limit: rowsPerPage,
+      offset: page * rowsPerPage,
     }),
-    [scanId, deferredSearch, provider, onboarded, offset],
+    [scanId, deferredSearch, provider, onboarded, page, rowsPerPage],
   );
   const { data, isLoading, error } = useShadowFindings(orgName, query);
   const findings = useMemo(() => data?.findings ?? [], [data]);
   const total = data?.total ?? 0;
+  // A page emptied by a delete goes back to the last page.
+  const lastPage = Math.max(0, Math.ceil(total / rowsPerPage) - 1);
+  if (data && page > lastPage) setPage(lastPage);
+  // An emptied page shows while the page before it loads: it is not an empty list.
+  const loading = isLoading || (findings.length === 0 && total > 0);
   // "Not onboarded" is the default view, not a filter the user chose: with
   // no agents at all the page says to add a platform. When every agent is
   // onboarded (the summary still counts them), it says so instead.
@@ -162,7 +170,7 @@ export function FindingsTab({
       confirmButtonText: "Delete all",
       confirmButtonColor: "error",
       onConfirm: () => {
-        setOffset(0);
+        setPage(0);
         removeAll.mutate();
       },
     });
@@ -170,11 +178,11 @@ export function FindingsTab({
   const setProvider = (v: string) => {
     if (onProviderChange) onProviderChange(v);
     else setOwnProvider(v);
-    setOffset(0);
+    setPage(0);
   };
   const setFilter = (set: (v: string) => void) => (v: string) => {
     set(v);
-    setOffset(0);
+    setPage(0);
   };
 
   const toolbar = (
@@ -198,7 +206,7 @@ export function FindingsTab({
           value={onboarded}
           onChange={(e) => {
             setOnboarded(e.target.value as "" | "true" | "false");
-            setOffset(0);
+            setPage(0);
           }}
           size="small"
           slotProps={{
@@ -251,9 +259,9 @@ export function FindingsTab({
       error={
         error ? new Error("Couldn't load the agents. Reload the page to try again.") : undefined
       }
-      isLoading={isLoading}
-      isEmpty={isListEmpty({ isLoading, count: findings.length, isFiltered })}
-      isSearchEmpty={!isLoading && isFiltered && findings.length === 0}
+      isLoading={loading}
+      isEmpty={isListEmpty({ isLoading: loading, count: total, isFiltered })}
+      isSearchEmpty={!loading && isFiltered && total === 0}
       emptyState={{
         illustration: <ScanSearch size={64} />,
         title:
@@ -365,28 +373,19 @@ export function FindingsTab({
           ))}
         </ListingTable.Body>
       </ListingTable>
-      {total > PAGE_SIZE && (
-        <Stack direction="row" spacing={1} alignItems="center" sx={{ pt: 2 }}>
-          <Button
-            variant="outlined"
-            size="small"
-            disabled={offset === 0}
-            onClick={() => setOffset(Math.max(0, offset - PAGE_SIZE))}
-          >
-            Previous
-          </Button>
-          <Button
-            variant="outlined"
-            size="small"
-            disabled={offset + PAGE_SIZE >= total}
-            onClick={() => setOffset(offset + PAGE_SIZE)}
-          >
-            Next
-          </Button>
-          <Typography variant="body2" color="text.secondary">
-            {offset + 1}–{Math.min(offset + PAGE_SIZE, total)} of {total}
-          </Typography>
-        </Stack>
+      {total > ROWS_PER_PAGE_OPTIONS[0] && (
+        <TablePagination
+          rowsPerPageOptions={ROWS_PER_PAGE_OPTIONS}
+          component="div"
+          count={total}
+          rowsPerPage={rowsPerPage}
+          page={Math.min(page, lastPage)}
+          onPageChange={(_, newPage) => setPage(newPage)}
+          onRowsPerPageChange={(e) => {
+            setRowsPerPage(parseInt(e.target.value, 10));
+            setPage(0);
+          }}
+        />
       )}
     </ResourceListShell>
   );

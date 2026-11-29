@@ -32,7 +32,6 @@ import { FileUp } from "@wso2/oxygen-ui-icons-react";
 import {
   isRequestTooLargeError,
   useCancelShadowScan,
-  useShadowScan,
   useUploadShadowScanResults,
 } from "@agent-management-platform/api-client";
 import {
@@ -156,24 +155,20 @@ function PreviewRow({ label, value }: { label: string; value: string }) {
 }
 
 /**
- * Uploads the results file a scan command saved. Opened for one waiting scan,
- * the file must be that scan's; opened without one, the file's scan ID picks
- * the scan, which must be waiting for results. The file is read in the
- * browser and only its results are sent.
+ * Uploads the results file a scan command saved to the scan it was opened for:
+ * the file must be that scan's, and the scan must be waiting for results. The
+ * file is read in the browser and only its results are sent.
  */
 export function UploadResultsDialog({
   orgName,
   open,
   scan,
-  scans,
   onClose,
 }: {
   orgName: string | undefined;
   open: boolean;
-  /** The scan the dialog was opened for, if any. */
-  scan?: ShadowScanResponse | null;
-  /** The organization's scans, newest first. */
-  scans: ShadowScanResponse[];
+  /** The scan the dialog was opened for, as last read. */
+  scan: ShadowScanResponse | null;
   onClose: () => void;
 }) {
   const upload = useUploadShadowScanResults(orgName);
@@ -207,29 +202,14 @@ export function UploadResultsDialog({
     setDragging(false);
   }, [open, reset]);
 
-  const fileScanId = file?.scanId.toLowerCase();
-  const listed = fileScanId ? scans.find((s) => s.id.toLowerCase() === fileScanId) : undefined;
-  // A scan older than the list is looked up by its ID.
-  const lookup = useShadowScan(orgName, open && !scan && file && !listed ? file.scanId : undefined);
-  const fixed = scan ? (scans.find((s) => s.id === scan.id) ?? scan) : undefined;
-  const target = fixed ?? listed ?? lookup.data;
-
   let scanError: string | null = null;
-  let checking = false;
-  if (file) {
-    if (fixed && fileScanId !== fixed.id.toLowerCase()) {
-      scanError = `This file is for another scan. Choose results-${fixed.id}.json.`;
-    } else if (!target) {
-      if (lookup.isLoading) checking = true;
-      else if (lookup.error && (lookup.error as { status?: number }).status !== 404) {
-        scanError = "Couldn't check the scan of this file. Try again.";
-      } else {
-        scanError = "No scan of this organization has this file's scan ID.";
-      }
-    } else if (target.status !== "pending") {
+  if (file && scan) {
+    if (file.scanId.toLowerCase() !== scan.id.toLowerCase()) {
+      scanError = `This file is for another scan. Choose results-${scan.id}.json.`;
+    } else if (scan.status !== "pending") {
       scanError =
         "This scan is no longer waiting for results. Its status is " +
-        `${SCAN_STATUS_LABELS[target.status] ?? target.status}.`;
+        `${SCAN_STATUS_LABELS[scan.status] ?? scan.status}.`;
     }
   }
 
@@ -267,10 +247,10 @@ export function UploadResultsDialog({
   };
 
   const submit = () => {
-    if (!file || !target || scanError || checking) return;
+    if (!file || !scan || scanError) return;
     setSubmitError(null);
     upload.mutate(
-      { scanId: target.id, results: file.results },
+      { scanId: scan.id, results: file.results },
       {
         onSuccess: () => finish(),
         onError: (e) => setSubmitError(uploadErrorMessage(e)),
@@ -289,7 +269,7 @@ export function UploadResultsDialog({
   const scanned = num(summary?.repositoriesScanned, results?.scannedRepositories);
   const failed = num(summary?.repositoriesFailed, results?.failedRepositories);
   const agents = num(summary?.agents, results?.agents);
-  const started = target ? formatRelativeTime(target.startedAt ?? target.createdAt) : "";
+  const started = scan ? formatRelativeTime(scan.startedAt ?? scan.createdAt) : "";
 
   return (
     <Dialog open={open} onClose={close} maxWidth="sm" fullWidth>
@@ -350,12 +330,7 @@ export function UploadResultsDialog({
           />
           {fileError && <Alert severity="error">{fileError}</Alert>}
           {file && !fileError && scanError && <Alert severity="error">{scanError}</Alert>}
-          {file && checking && (
-            <Typography variant="caption" color="text.secondary">
-              Checking the scan…
-            </Typography>
-          )}
-          {file && target && !scanError && (
+          {file && scan && !scanError && (
             <Stack spacing={1} sx={{ border: 1, borderColor: "divider", borderRadius: 1, p: 2 }}>
               <PreviewRow label="Organization" value={summary?.organization || "Not given"} />
               <PreviewRow label="Scan started" value={started} />
@@ -373,7 +348,7 @@ export function UploadResultsDialog({
         <Button
           variant="contained"
           onClick={submit}
-          disabled={!file || !target || !!scanError || checking || upload.isPending}
+          disabled={!file || !scan || !!scanError || upload.isPending}
         >
           Upload
         </Button>

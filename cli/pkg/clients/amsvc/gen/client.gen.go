@@ -1215,6 +1215,9 @@ type ClientInterface interface {
 
 	CreateShadowScan(ctx context.Context, orgName string, body CreateShadowScanJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// DeleteShadowScan request
+	DeleteShadowScan(ctx context.Context, orgName string, scanId openapi_types.UUID, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// GetShadowScan request
 	GetShadowScan(ctx context.Context, orgName string, scanId openapi_types.UUID, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -6153,6 +6156,18 @@ func (c *Client) CreateShadowScanWithBody(ctx context.Context, orgName string, c
 
 func (c *Client) CreateShadowScan(ctx context.Context, orgName string, body CreateShadowScanJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewCreateShadowScanRequest(c.Server, orgName, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) DeleteShadowScan(ctx context.Context, orgName string, scanId openapi_types.UUID, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewDeleteShadowScanRequest(c.Server, orgName, scanId)
 	if err != nil {
 		return nil, err
 	}
@@ -23860,6 +23875,22 @@ func NewListShadowScansRequest(server string, orgName string, params *ListShadow
 
 		}
 
+		if params.Offset != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "offset", *params.Offset, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+				return nil, err
+			} else {
+				for k, v := range parsed {
+					for _, v2 := range v {
+						queryValues.Add(k, v2)
+					}
+				}
+			}
+
+		}
+
 		queryURL.RawQuery = queryValues.Encode()
 	}
 
@@ -23914,6 +23945,47 @@ func NewCreateShadowScanRequestWithBody(server string, orgName string, contentTy
 	}
 
 	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewDeleteShadowScanRequest generates requests for DeleteShadowScan
+func NewDeleteShadowScanRequest(server string, orgName string, scanId openapi_types.UUID) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "orgName", orgName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "scanId", scanId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/orgs/%s/shadow-agents/scans/%s", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("DELETE", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
 
 	return req, nil
 }
@@ -25394,6 +25466,9 @@ type ClientWithResponsesInterface interface {
 	CreateShadowScanWithBodyWithResponse(ctx context.Context, orgName string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateShadowScanResp, error)
 
 	CreateShadowScanWithResponse(ctx context.Context, orgName string, body CreateShadowScanJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateShadowScanResp, error)
+
+	// DeleteShadowScanWithResponse request
+	DeleteShadowScanWithResponse(ctx context.Context, orgName string, scanId openapi_types.UUID, reqEditors ...RequestEditorFn) (*DeleteShadowScanResp, error)
 
 	// GetShadowScanWithResponse request
 	GetShadowScanWithResponse(ctx context.Context, orgName string, scanId openapi_types.UUID, reqEditors ...RequestEditorFn) (*GetShadowScanResp, error)
@@ -32965,6 +33040,7 @@ type ListShadowScansResp struct {
 	Body         []byte
 	HTTPResponse *http.Response
 	JSON200      *ShadowScanListResponse
+	JSON400      *ErrorResponse
 	JSON500      *ErrorResponse
 }
 
@@ -33003,6 +33079,30 @@ func (r CreateShadowScanResp) Status() string {
 
 // StatusCode returns HTTPResponse.StatusCode
 func (r CreateShadowScanResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type DeleteShadowScanResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON404      *ErrorResponse
+	JSON409      *ErrorResponse
+	JSON500      *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r DeleteShadowScanResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r DeleteShadowScanResp) StatusCode() int {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.StatusCode
 	}
@@ -36768,6 +36868,15 @@ func (c *ClientWithResponses) CreateShadowScanWithResponse(ctx context.Context, 
 		return nil, err
 	}
 	return ParseCreateShadowScanResp(rsp)
+}
+
+// DeleteShadowScanWithResponse request returning *DeleteShadowScanResp
+func (c *ClientWithResponses) DeleteShadowScanWithResponse(ctx context.Context, orgName string, scanId openapi_types.UUID, reqEditors ...RequestEditorFn) (*DeleteShadowScanResp, error) {
+	rsp, err := c.DeleteShadowScan(ctx, orgName, scanId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseDeleteShadowScanResp(rsp)
 }
 
 // GetShadowScanWithResponse request returning *GetShadowScanResp
@@ -50755,6 +50864,13 @@ func ParseListShadowScansResp(rsp *http.Response) (*ListShadowScansResp, error) 
 		}
 		response.JSON200 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
 		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -50794,6 +50910,46 @@ func ParseCreateShadowScanResp(rsp *http.Response) (*CreateShadowScanResp, error
 			return nil, err
 		}
 		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseDeleteShadowScanResp parses an HTTP response from a DeleteShadowScanWithResponse call
+func ParseDeleteShadowScanResp(rsp *http.Response) (*DeleteShadowScanResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &DeleteShadowScanResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
 		var dest ErrorResponse

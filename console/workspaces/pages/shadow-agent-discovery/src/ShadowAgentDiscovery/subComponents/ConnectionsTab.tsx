@@ -32,6 +32,7 @@ import {
   ListingTable,
   SearchBar,
   Stack,
+  TablePagination,
   Tooltip,
   Typography,
 } from "@wso2/oxygen-ui";
@@ -84,6 +85,38 @@ import { RunScanButton } from "./RunScanButton";
 import { scanFindingsPath } from "./ScansTab";
 import { isCancelledScan, progressLine } from "./ScanProgress";
 import { useConfirmCancelScan } from "./UploadResultsDialog";
+
+/** The rows per page of each table. The connectors are all loaded, so paging is in the browser. */
+const ROWS_PER_PAGE_OPTIONS = [10, 25, 50];
+
+/**
+ * One table's page of a list, and its pager (shown only when the list is longer
+ * than the smallest page). The page stays in range when the list shrinks.
+ */
+function useClientPaging<T>(list: T[]) {
+  const [page, setPage] = useState(0);
+  const [rowsPerPage, setRowsPerPage] = useState(ROWS_PER_PAGE_OPTIONS[0]);
+  const safePage = Math.min(page, Math.max(0, Math.ceil(list.length / rowsPerPage) - 1));
+  // Kept, so the list growing back does not jump to the old page.
+  if (page !== safePage) setPage(safePage);
+  const rows = list.slice(safePage * rowsPerPage, (safePage + 1) * rowsPerPage);
+  const pagination =
+    list.length > ROWS_PER_PAGE_OPTIONS[0] ? (
+      <TablePagination
+        rowsPerPageOptions={ROWS_PER_PAGE_OPTIONS}
+        component="div"
+        count={list.length}
+        rowsPerPage={rowsPerPage}
+        page={safePage}
+        onPageChange={(_, newPage) => setPage(newPage)}
+        onRowsPerPageChange={(e) => {
+          setRowsPerPage(parseInt(e.target.value, 10));
+          setPage(0);
+        }}
+      />
+    ) : null;
+  return { rows, pagination, reset: () => setPage(0) };
+}
 
 /** The number of keys an OpenAI or Anthropic platform lists agents with. */
 export function ScopedKeysChip({
@@ -300,6 +333,16 @@ export function ConnectionsTab({ orgName, canManage, onAdd, onEdit }: Connection
   );
   const inventories = filtered.filter((c) => FILE_UPLOAD_SOURCES.includes(c.provider));
   const sourceHosts = filtered.filter((c) => SOURCE_HOSTS.includes(c.provider));
+  const aiPage = useClientPaging(aiPlatforms);
+  const hostPage = useClientPaging(sourceHosts);
+  const inventoryPage = useClientPaging(inventories);
+  // A new search starts each table on its first page.
+  const changeSearch = (v: string) => {
+    setSearch(v);
+    aiPage.reset();
+    hostPage.reset();
+    inventoryPage.reset();
+  };
   // Run scan sits with the connectors a scan calls: the AI platforms only.
   const runScan = canManage ? <RunScanButton orgName={orgName} /> : undefined;
 
@@ -472,7 +515,7 @@ export function ConnectionsTab({ orgName, canManage, onAdd, onEdit }: Connection
           size="small"
           fullWidth
           value={search}
-          onChange={(e: React.ChangeEvent<HTMLInputElement>) => setSearch(e.target.value)}
+          onChange={(e: React.ChangeEvent<HTMLInputElement>) => changeSearch(e.target.value)}
         />
       </Box>
       <Box sx={{ flex: 1 }} />
@@ -486,7 +529,7 @@ export function ConnectionsTab({ orgName, canManage, onAdd, onEdit }: Connection
         resourceName="shadow-agent-platforms"
         disablePaper
         searchValue={search}
-        onSearchChange={setSearch}
+        onSearchChange={changeSearch}
         toolbar={toolbar}
         error={
           error
@@ -537,7 +580,8 @@ export function ConnectionsTab({ orgName, canManage, onAdd, onEdit }: Connection
                 description="Agent Manager reads their agent listings with a read-only credential when you run a scan."
                 action={runScan}
               />
-              {cloudTable(aiPlatforms)}
+              {cloudTable(aiPage.rows)}
+              {aiPage.pagination}
             </Stack>
           )}
           {sourceHosts.length > 0 && (
@@ -557,7 +601,7 @@ export function ConnectionsTab({ orgName, canManage, onAdd, onEdit }: Connection
                   </ListingTable.Row>
                 </ListingTable.Head>
                 <ListingTable.Body>
-                  {sourceHosts.map((c) => (
+                  {hostPage.rows.map((c) => (
                     <ListingTable.Row key={c.id}>
                       <ListingTable.Cell>
                         <Typography variant="body2" fontWeight={500}>
@@ -617,6 +661,7 @@ export function ConnectionsTab({ orgName, canManage, onAdd, onEdit }: Connection
                   ))}
                 </ListingTable.Body>
               </ListingTable>
+              {hostPage.pagination}
             </Stack>
           )}
           {inventories.length > 0 && (
@@ -636,7 +681,7 @@ export function ConnectionsTab({ orgName, canManage, onAdd, onEdit }: Connection
                   </ListingTable.Row>
                 </ListingTable.Head>
                 <ListingTable.Body>
-                  {inventories.map((c) => (
+                  {inventoryPage.rows.map((c) => (
                     <ListingTable.Row key={c.id}>
                       <ListingTable.Cell>
                         <Typography variant="body2" fontWeight={500}>
@@ -698,6 +743,7 @@ export function ConnectionsTab({ orgName, canManage, onAdd, onEdit }: Connection
                   ))}
                 </ListingTable.Body>
               </ListingTable>
+              {inventoryPage.pagination}
             </Stack>
           )}
         </Stack>

@@ -19,6 +19,7 @@ package controllers
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -377,10 +378,14 @@ func TestShadowCancelScan(t *testing.T) {
 	assert.False(t, notCalled.called)
 }
 
-// scanReadService answers GetScan and ListScans with one source code scan.
+// scanReadService answers GetScan and ListScans with one source code scan,
+// and records the page ListScans was asked for.
 type scanReadService struct {
 	services.ShadowAgentService
-	scan models.ShadowScan
+	scan          models.ShadowScan
+	total         int
+	listCalled    bool
+	limit, offset int
 }
 
 func (s *scanReadService) GetScan(context.Context, string, uuid.UUID) (*models.ShadowScan, error) {
@@ -388,8 +393,9 @@ func (s *scanReadService) GetScan(context.Context, string, uuid.UUID) (*models.S
 	return &sc, nil
 }
 
-func (s *scanReadService) ListScans(context.Context, string, int) ([]models.ShadowScan, error) {
-	return []models.ShadowScan{s.scan}, nil
+func (s *scanReadService) ListScans(_ context.Context, _ string, limit, offset int) ([]models.ShadowScan, int, error) {
+	s.listCalled, s.limit, s.offset = true, limit, offset
+	return []models.ShadowScan{s.scan}, s.total, nil
 }
 
 // A running scan shows each connection's progress, with when it started and
@@ -455,6 +461,80 @@ func TestShadowScanRepositoriesOnlyInTheDetail(t *testing.T) {
 	require.Equal(t, http.StatusOK, w.Code)
 	assert.NotContains(t, w.Body.String(), "scannedRepositories")
 	assert.NotContains(t, w.Body.String(), "failedRepositories")
+}
+
+// The scan list is paged with limit and offset, and says how many scans the
+// org has.
+func TestShadowListScansPages(t *testing.T) {
+	list := func(svc *scanReadService, query string) *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		NewShadowAgentController(svc).ListScans(w, httptest.NewRequest(http.MethodGet, "/orgs/acme/shadow-agents/scans"+query, nil))
+		return w
+	}
+
+	svc := &scanReadService{scan: models.ShadowScan{ID: uuid.New(), Status: models.ShadowScanSucceeded}, total: 42}
+	w := list(svc, "?limit=5&offset=10")
+	require.Equal(t, http.StatusOK, w.Code)
+	assert.Equal(t, 5, svc.limit)
+	assert.Equal(t, 10, svc.offset)
+	resp := decodeJSON[spec.ShadowScanListResponse](t, w.Body.Bytes())
+	assert.Len(t, resp.Scans, 1)
+	assert.EqualValues(t, 42, resp.Total)
+	assert.EqualValues(t, 5, resp.Limit)
+	assert.EqualValues(t, 10, resp.Offset)
+
+	svc = &scanReadService{total: 1}
+	require.Equal(t, http.StatusOK, list(svc, "").Code)
+	assert.Equal(t, 20, svc.limit, "the default page size")
+	assert.Equal(t, 0, svc.offset)
+
+	for _, q := range []string{"?offset=-1", "?offset=x", "?offset=2147483648", "?limit=0", "?limit=101"} {
+		svc = &scanReadService{}
+		assert.Equal(t, http.StatusBadRequest, list(svc, q).Code, q)
+		assert.False(t, svc.listCalled, q)
+	}
+}
+
+// deleteScanService answers DeleteScan with err.
+type deleteScanService struct {
+	services.ShadowAgentService
+	err    error
+	called bool
+	id     uuid.UUID
+}
+
+func (s *deleteScanService) DeleteScan(_ context.Context, _ string, id uuid.UUID) error {
+	s.called, s.id = true, id
+	return s.err
+}
+
+// Deleting a scan answers 204; a scan that is not finished must be cancelled
+// first.
+func TestShadowDeleteScan(t *testing.T) {
+	del := func(svc *deleteScanService, scanID string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(http.MethodDelete, "/orgs/acme/shadow-agents/scans/"+scanID, nil)
+		r.SetPathValue(PathParamShadowScanID, scanID)
+		w := httptest.NewRecorder()
+		NewShadowAgentController(svc).DeleteScan(w, r)
+		return w
+	}
+	id := uuid.New()
+
+	ok := &deleteScanService{}
+	w := del(ok, id.String())
+	assert.Equal(t, http.StatusNoContent, w.Code)
+	assert.Empty(t, w.Body.String())
+	assert.Equal(t, id, ok.id)
+
+	assert.Equal(t, http.StatusNotFound, del(&deleteScanService{err: utils.ErrShadowScanNotFound}, id.String()).Code)
+	w = del(&deleteScanService{err: utils.ErrShadowScanActive}, id.String())
+	assert.Equal(t, http.StatusConflict, w.Code)
+	assert.Contains(t, w.Body.String(), "cancel it before deleting it")
+	assert.Equal(t, http.StatusInternalServerError, del(&deleteScanService{err: errors.New("db down")}, id.String()).Code)
+
+	notCalled := &deleteScanService{}
+	assert.Equal(t, http.StatusNotFound, del(notCalled, "nope").Code)
+	assert.False(t, notCalled.called)
 }
 
 // findingListService answers ListFindings only.

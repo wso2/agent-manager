@@ -18,8 +18,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Button, Skeleton, Stack } from "@wso2/oxygen-ui";
-import { SearchX, Upload } from "@wso2/oxygen-ui-icons-react";
-import { useParams } from "react-router-dom";
+import { SearchX, Trash2, Upload } from "@wso2/oxygen-ui-icons-react";
+import { useNavigate, useParams } from "react-router-dom";
 import { PageLayout, StateNotice, useReturnTo } from "@agent-management-platform/views";
 import {
   useRefreshShadowFindings,
@@ -28,7 +28,7 @@ import {
 } from "@agent-management-platform/api-client";
 import { formatRelativeTime } from "@agent-management-platform/shared-component";
 import { FindingsTab } from "./FindingsTab";
-import { isCancellable } from "./ScansTab";
+import { isCancellable, useConfirmDeleteScan } from "./ScansTab";
 import { finishedCount, ScanProgressCard } from "./ScanProgress";
 import { UploadResultsDialog, useConfirmCancelScan } from "./UploadResultsDialog";
 
@@ -40,10 +40,14 @@ export function ScanFindings({
 }: {
   orgName: string | undefined;
   listPath: string;
-  /** May upload results to a scan waiting for results, or cancel a scan that has not finished. */
+  /**
+   * May upload results to a scan waiting for results, cancel a scan that has not
+   * finished, or delete a finished scan.
+   */
   canManage?: boolean;
 }) {
   const { scanId } = useParams<{ scanId: string }>();
+  const navigate = useNavigate();
   const returnTo = useReturnTo(`${listPath}?tab=scans`);
   // Polls while the scan is queued or running.
   const scan = useShadowScan(orgName, scanId);
@@ -51,6 +55,7 @@ export function ScanFindings({
   const connections = useShadowConnections(orgName);
   const [uploadOpen, setUploadOpen] = useState(false);
   const confirmCancel = useConfirmCancelScan(orgName);
+  const { confirmDelete, isPending: deleting } = useConfirmDeleteScan(orgName);
   // Only the scan is polled: refresh its agents (and the summary) when a connector
   // finishes or the scan ends, so they show up below without a reload.
   const refreshFindings = useRefreshShadowFindings(orgName);
@@ -85,6 +90,7 @@ export function ScanFindings({
   const started = formatRelativeTime(s.startedAt ?? s.createdAt);
   const waiting = canManage && s.status === "pending";
   const cancellable = canManage && isCancellable(s);
+  const deletable = canManage && !isCancellable(s);
 
   return (
     <PageLayout
@@ -93,7 +99,7 @@ export function ScanFindings({
       disableIcon
       {...back}
       actions={
-        waiting || cancellable ? (
+        waiting || cancellable || deletable ? (
           <Stack direction="row" spacing={1}>
             {waiting && (
               <Button
@@ -107,6 +113,18 @@ export function ScanFindings({
             {cancellable && (
               <Button variant="outlined" color="error" onClick={() => confirmCancel(s)}>
                 Cancel scan
+              </Button>
+            )}
+            {deletable && (
+              <Button
+                variant="outlined"
+                color="error"
+                startIcon={<Trash2 size={16} />}
+                disabled={deleting}
+                // Back to where the page was opened from, in place of the deleted scan.
+                onClick={() => confirmDelete(s, () => navigate(returnTo, { replace: true }))}
+              >
+                Delete scan
               </Button>
             )}
           </Stack>
@@ -133,7 +151,6 @@ export function ScanFindings({
         orgName={orgName}
         open={uploadOpen}
         scan={s}
-        scans={[s]}
         onClose={() => setUploadOpen(false)}
       />
     </PageLayout>
