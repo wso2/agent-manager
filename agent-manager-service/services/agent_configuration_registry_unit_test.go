@@ -23,7 +23,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"gorm.io/gorm"
 
 	"github.com/wso2/agent-manager/agent-manager-service/models"
 	"github.com/wso2/agent-manager/agent-manager-service/repositories/repomocks"
@@ -48,7 +47,8 @@ func TestListAgentEnvironmentResources_ReadsConfigurationsGuardrailsAndTools(t *
 					},
 					// A provider that was deleted is left out.
 					{EnvironmentUUID: devUUID, LLMProxy: &models.LLMProxy{ProviderUUID: deletedProviderUUID}},
-					// An environment that no longer exists is left out.
+					// An environment that no longer exists keeps its own key, which no deployment
+					// of the agent matches, so the registry never shows it.
 					{EnvironmentUUID: goneEnvUUID, LLMProxy: &models.LLMProxy{ProviderUUID: openaiUUID}},
 				}},
 				// Another configuration with guardrails of its own: none here, and none on its provider.
@@ -57,7 +57,7 @@ func TestListAgentEnvironmentResources_ReadsConfigurationsGuardrailsAndTools(t *
 				}},
 			}, nil
 		},
-		ListMCPConfigsByAgentFunc: func(_ context.Context, _, _, _ string) ([]models.AgentConfiguration, error) {
+		ListMCPServersByAgentFunc: func(_ context.Context, _, _, _ string) ([]models.AgentConfiguration, error) {
 			return []models.AgentConfiguration{{EnvMCPMappings: []models.EnvAgentMCPMapping{{
 				EnvironmentUUID: devUUID,
 				ArtifactUUID:    endpointArtifact,
@@ -73,32 +73,35 @@ func TestListAgentEnvironmentResources_ReadsConfigurationsGuardrailsAndTools(t *
 		},
 	}
 	providerRepo := &repomocks.LLMProviderRepositoryMock{
-		GetByUUIDFunc: func(providerID string, _ string) (*models.LLMProvider, error) {
-			if providerID == deletedProviderUUID.String() {
-				return nil, gorm.ErrRecordNotFound
-			}
-			if providerID == anthropicUUID.String() {
-				return &models.LLMProvider{Artifact: &models.Artifact{Handle: "anthropic", Name: "Anthropic"}}, nil
-			}
-			return &models.LLMProvider{
-				Artifact:      &models.Artifact{Handle: "openai", Name: "OpenAI"},
-				Configuration: models.LLMProviderConfig{Policies: []models.LLMPolicy{{Name: "pii-masking"}, {Name: "content-safety"}}},
+		// One query for every provider the configurations use; a deleted one is not returned.
+		ListByUUIDsFunc: func(_ context.Context, providerIDs []string, _ string) ([]*models.LLMProvider, error) {
+			assert.ElementsMatch(t, []string{openaiUUID.String(), deletedProviderUUID.String(), anthropicUUID.String()}, providerIDs,
+				"each provider is asked for once")
+			return []*models.LLMProvider{
+				{UUID: anthropicUUID, Artifact: &models.Artifact{Handle: "anthropic", Name: "Anthropic"}},
+				{
+					UUID:          openaiUUID,
+					Artifact:      &models.Artifact{Handle: "openai", Name: "OpenAI"},
+					Configuration: models.LLMProviderConfig{Policies: []models.LLMPolicy{{Name: "pii-masking"}, {Name: "content-safety"}}},
+				},
 			}, nil
 		},
 	}
-	svc := &agentConfigurationService{
-		agentConfigRepo: configRepo,
-		llmProviderRepo: providerRepo,
-		infraResourceManager: stubInfraManager{listOrgEnvs: func(context.Context, string) ([]*models.EnvironmentResponse, error) {
-			return []*models.EnvironmentResponse{{UUID: devUUID.String(), Name: "development"}}, nil
-		}},
-	}
+	// No environment list is read: the results are keyed by environment UUID.
+	svc := &agentConfigurationService{agentConfigRepo: configRepo, llmProviderRepo: providerRepo}
 
 	resources, err := svc.ListAgentEnvironmentResources(context.Background(), "acme", "proj1", "notes")
 
 	require.NoError(t, err)
 	assert.Equal(t, map[string]*models.AgentEnvironmentResources{
-		"development": {
+		goneEnvUUID.String(): {
+			LLMConfigurations: []models.AgentRegistryLLMConfiguration{{
+				Name:       "openai-main",
+				Provider:   models.AgentRegistryResourceRef{ID: "openai", DisplayName: "OpenAI"},
+				Guardrails: []string{"pii-masking", "content-safety"},
+			}},
+		},
+		devUUID.String(): {
 			// Each configuration with its own guardrails: the configuration's, then its
 			// provider's, each once.
 			LLMConfigurations: []models.AgentRegistryLLMConfiguration{

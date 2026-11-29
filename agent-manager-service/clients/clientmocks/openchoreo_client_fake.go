@@ -186,7 +186,7 @@ import (
 //			IsSecretSyncRevisionAppliedFunc: func(ctx context.Context, ouID string, componentName string, envName string, revision string) (bool, error) {
 //				panic("mock out the IsSecretSyncRevisionApplied method")
 //			},
-//			ListAgentDeploymentStatesFunc: func(ctx context.Context, ouID string) ([]models.AgentDeploymentState, error) {
+//			ListAgentDeploymentStatesFunc: func(ctx context.Context, ouID string, agentNames []string) ([]models.AgentDeploymentState, error) {
 //				panic("mock out the ListAgentDeploymentStates method")
 //			},
 //			ListBuildsFunc: func(ctx context.Context, ouID string, projectName string, componentName string) ([]*models.BuildResponse, error) {
@@ -473,7 +473,7 @@ type OpenChoreoClientMock struct {
 	IsSecretSyncRevisionAppliedFunc func(ctx context.Context, ouID string, componentName string, envName string, revision string) (bool, error)
 
 	// ListAgentDeploymentStatesFunc mocks the ListAgentDeploymentStates method.
-	ListAgentDeploymentStatesFunc func(ctx context.Context, ouID string) ([]models.AgentDeploymentState, error)
+	ListAgentDeploymentStatesFunc func(ctx context.Context, ouID string, agentNames []string) ([]models.AgentDeploymentState, error)
 
 	// ListBuildsFunc mocks the ListBuilds method.
 	ListBuildsFunc func(ctx context.Context, ouID string, projectName string, componentName string) ([]*models.BuildResponse, error)
@@ -1199,6 +1199,8 @@ type OpenChoreoClientMock struct {
 			Ctx context.Context
 			// OuID is the ouID argument value.
 			OuID string
+			// AgentNames is the agentNames argument value.
+			AgentNames []string
 		}
 		// ListBuilds holds details about calls to the ListBuilds method.
 		ListBuilds []struct {
@@ -4173,21 +4175,23 @@ func (mock *OpenChoreoClientMock) IsSecretSyncRevisionAppliedCalls() []struct {
 }
 
 // ListAgentDeploymentStates calls ListAgentDeploymentStatesFunc.
-func (mock *OpenChoreoClientMock) ListAgentDeploymentStates(ctx context.Context, ouID string) ([]models.AgentDeploymentState, error) {
+func (mock *OpenChoreoClientMock) ListAgentDeploymentStates(ctx context.Context, ouID string, agentNames []string) ([]models.AgentDeploymentState, error) {
 	if mock.ListAgentDeploymentStatesFunc == nil {
 		panic("OpenChoreoClientMock.ListAgentDeploymentStatesFunc: method is nil but OpenChoreoClient.ListAgentDeploymentStates was just called")
 	}
 	callInfo := struct {
-		Ctx  context.Context
-		OuID string
+		Ctx        context.Context
+		OuID       string
+		AgentNames []string
 	}{
-		Ctx:  ctx,
-		OuID: ouID,
+		Ctx:        ctx,
+		OuID:       ouID,
+		AgentNames: agentNames,
 	}
 	mock.lockListAgentDeploymentStates.Lock()
 	mock.calls.ListAgentDeploymentStates = append(mock.calls.ListAgentDeploymentStates, callInfo)
 	mock.lockListAgentDeploymentStates.Unlock()
-	return mock.ListAgentDeploymentStatesFunc(ctx, ouID)
+	return mock.ListAgentDeploymentStatesFunc(ctx, ouID, agentNames)
 }
 
 // ListAgentDeploymentStatesCalls gets all the calls that were made to ListAgentDeploymentStates.
@@ -4195,12 +4199,14 @@ func (mock *OpenChoreoClientMock) ListAgentDeploymentStates(ctx context.Context,
 //
 //	len(mockedOpenChoreoClient.ListAgentDeploymentStatesCalls())
 func (mock *OpenChoreoClientMock) ListAgentDeploymentStatesCalls() []struct {
-	Ctx  context.Context
-	OuID string
+	Ctx        context.Context
+	OuID       string
+	AgentNames []string
 } {
 	var calls []struct {
-		Ctx  context.Context
-		OuID string
+		Ctx        context.Context
+		OuID       string
+		AgentNames []string
 	}
 	mock.lockListAgentDeploymentStates.RLock()
 	calls = mock.calls.ListAgentDeploymentStates

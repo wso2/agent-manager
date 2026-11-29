@@ -44,6 +44,7 @@ type registryFixtures struct {
 	ouIDs       []string
 	artifactIDs []uuid.UUID
 	proxyIDs    []uuid.UUID
+	mcpProxyIDs []uuid.UUID
 }
 
 func newRegistryFixtures(t *testing.T) *registryFixtures {
@@ -133,6 +134,46 @@ func (f *registryFixtures) usesMCP(config, environment, server uuid.UUID) {
 	})
 }
 
+// llmProvider inserts the provider row for an artifact made with artifact().
+func (f *registryFixtures) llmProvider(artifactID uuid.UUID) {
+	f.insert(func(tx *gorm.DB) error {
+		return tx.Exec(`INSERT INTO llm_providers (uuid, template_handle, configuration)
+			VALUES (?, 'openai', '{}')`, artifactID).Error
+	})
+}
+
+// mcpServerWithTool inserts an MCP proxy for an artifact made with artifact(), with one
+// endpoint deployed in the environment and exposing one tool.
+func (f *registryFixtures) mcpServerWithTool(artifactID, environment uuid.UUID, tool string) {
+	endpoint := uuid.New()
+	f.mcpProxyIDs = append(f.mcpProxyIDs, artifactID)
+	f.insert(
+		func(tx *gorm.DB) error {
+			return tx.Exec(`INSERT INTO mcp_proxies (uuid, configuration) VALUES (?, '{}')`, artifactID).Error
+		},
+		func(tx *gorm.DB) error {
+			return tx.Exec(`INSERT INTO mcp_proxy_endpoints (uuid, mcp_proxy_uuid, handle, configuration)
+				VALUES (?, ?, ?, ?)`, endpoint, artifactID, "ep-"+endpoint.String()[:8],
+				`{"capabilities":{"tools":[{"name":"`+tool+`"}]}}`).Error
+		},
+		func(tx *gorm.DB) error {
+			return tx.Exec(`INSERT INTO mcp_proxy_endpoint_environments (mcp_proxy_uuid, endpoint_uuid, environment_uuid, artifact_uuid)
+				VALUES (?, ?, ?, ?)`, artifactID, endpoint, environment, uuid.New()).Error
+		},
+	)
+}
+
+// setConfigurationType marks a configuration as "llm" or "mcp".
+func (f *registryFixtures) setConfigurationType(config uuid.UUID, kind string) {
+	typeID := 1
+	if kind == "mcp" {
+		typeID = 2
+	}
+	f.insert(func(tx *gorm.DB) error {
+		return tx.Exec(`UPDATE agent_configurations SET type_id = ? WHERE uuid = ?`, typeID, config).Error
+	})
+}
+
 func (f *registryFixtures) cleanup() {
 	for _, ouID := range f.ouIDs {
 		configs := f.gdb.Table("agent_configurations").Select("uuid").Where("ou_id = ?", ouID)
@@ -140,6 +181,14 @@ func (f *registryFixtures) cleanup() {
 		f.gdb.Exec("DELETE FROM env_agent_mcp_mapping WHERE config_uuid IN (?)", configs)
 		f.gdb.Exec("DELETE FROM agent_configurations WHERE ou_id = ?", ouID)
 		f.gdb.Exec("DELETE FROM agent_thunder_clients WHERE ou_id = ?", ouID)
+	}
+	if len(f.mcpProxyIDs) > 0 {
+		f.gdb.Exec("DELETE FROM mcp_proxy_endpoint_environments WHERE mcp_proxy_uuid IN ?", f.mcpProxyIDs)
+		f.gdb.Exec("DELETE FROM mcp_proxy_endpoints WHERE mcp_proxy_uuid IN ?", f.mcpProxyIDs)
+		f.gdb.Exec("DELETE FROM mcp_proxies WHERE uuid IN ?", f.mcpProxyIDs)
+	}
+	if len(f.artifactIDs) > 0 {
+		f.gdb.Exec("DELETE FROM llm_providers WHERE uuid IN ?", f.artifactIDs)
 	}
 	if len(f.proxyIDs) > 0 {
 		f.gdb.Exec("DELETE FROM llm_proxies WHERE uuid IN ?", f.proxyIDs)
@@ -227,4 +276,66 @@ func TestListAgentMCPServersByOu(t *testing.T) {
 		{ProjectName: "support", AgentID: "helpdesk", EnvironmentUUID: development, Handle: "calendar-" + org, Name: "Calendar"},
 		{ProjectName: "support", AgentID: "helpdesk", EnvironmentUUID: development, Handle: "notes-" + org, Name: "Notes"},
 	}, servers)
+}
+
+// The overview looks up every LLM provider its configurations use in one query, scoped to the
+// caller's organization.
+func TestLLMProviderListByUUIDs(t *testing.T) {
+	f := newRegistryFixtures(t)
+	org, otherOrg := f.org(), f.org()
+
+	openAI := f.artifact(org, "LlmProvider", "openai-"+org, "OpenAI")
+	anthropic := f.artifact(org, "LlmProvider", "anthropic-"+org, "Anthropic")
+	otherOrgProvider := f.artifact(otherOrg, "LlmProvider", "secret-"+otherOrg, "Other Org Provider")
+	for _, id := range []uuid.UUID{openAI, anthropic, otherOrgProvider} {
+		f.llmProvider(id)
+	}
+
+	providers, err := repositories.NewLLMProviderRepo(f.gdb).ListByUUIDs(context.Background(), []string{
+		openAI.String(), anthropic.String(),
+		otherOrgProvider.String(), // another organization's: never returned
+		uuid.NewString(),          // deleted: not returned
+	}, org)
+
+	require.NoError(t, err)
+	names := map[uuid.UUID]string{}
+	for _, provider := range providers {
+		require.NotNil(t, provider.Artifact, "each provider comes with its artifact")
+		names[provider.UUID] = provider.Artifact.Name
+	}
+	assert.Equal(t, map[uuid.UUID]string{openAI: "OpenAI", anthropic: "Anthropic"}, names)
+}
+
+// The overview's MCP query loads each mapping's server with its name and its endpoints' tools,
+// and only the agent's own MCP configurations.
+func TestListMCPServersByAgent(t *testing.T) {
+	f := newRegistryFixtures(t)
+	org := f.org()
+	development := uuid.New()
+
+	server := f.artifact(org, "Mcp", "github-"+org, "GitHub MCP")
+	f.mcpServerWithTool(server, development, "search_issues")
+	config := f.configuration(org, "support", "helpdesk")
+	f.setConfigurationType(config, "mcp")
+	f.usesMCP(config, development, server)
+	// Another agent's configuration: not returned.
+	other := f.configuration(org, "support", "triage")
+	f.setConfigurationType(other, "mcp")
+	f.usesMCP(other, development, server)
+
+	configs, err := repositories.NewAgentConfigurationRepository(f.gdb).ListMCPServersByAgent(context.Background(), org, "support", "helpdesk")
+
+	require.NoError(t, err)
+	require.Len(t, configs, 1)
+	require.Len(t, configs[0].EnvMCPMappings, 1)
+	proxy := configs[0].EnvMCPMappings[0].MCPProxy
+	require.NotNil(t, proxy)
+	require.NotNil(t, proxy.Artifact)
+	assert.Equal(t, "GitHub MCP", proxy.Artifact.Name)
+	require.Len(t, proxy.Endpoints, 1)
+	require.Len(t, proxy.Endpoints[0].Environments, 1)
+	assert.Equal(t, development, proxy.Endpoints[0].Environments[0].EnvironmentUUID)
+	require.NotNil(t, proxy.Endpoints[0].Configuration.Capabilities)
+	require.NotNil(t, proxy.Endpoints[0].Configuration.Capabilities.Tools)
+	assert.Equal(t, "search_issues", (*proxy.Endpoints[0].Configuration.Capabilities.Tools)[0]["name"])
 }
