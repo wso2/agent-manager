@@ -71,12 +71,14 @@ about one graph: every graph of a file that wires tools counts as wired. A file 
 """
 
 import dataclasses
+import functools
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 
 import tree_sitter
 
 from amp_shadow_runner.engine.branches import branch_table, repeats
+from amp_shadow_runner.engine.budget import WALK_CHECK_EVERY, check
 from amp_shadow_runner.engine.imports import ImportKind, ImportTable, Symbol
 from amp_shadow_runner.engine.signatures import Condition, RuleSet, Shape, Signature, Wiring
 from amp_shadow_runner.engine.signatures.python import PYTHON
@@ -176,7 +178,7 @@ def match_python_file(
     references = look and bool(rules.wiring.references)
     bound = {imp.local for imp in live if imp.local is not None}
     wildcard = any(imp.kind == ImportKind.WILDCARD for imp in live)
-    for node in _walk(tree.root_node):
+    for node, parent in _walk(tree.root_node):
         if node.type == "call":
             item = reader.call(node, path, imports, rules, is_local)
             if look and (kind := reader.wires(node, imports, rules)) is not None:
@@ -188,7 +190,7 @@ def match_python_file(
                 references
                 and Wiring.TOOLS_CONDITION not in wiring
                 and node.type in ("identifier", "attribute")
-                and reader.wiring_reference(node, imports, rules, bound, wildcard)
+                and reader.wiring_reference(node, parent, imports, rules, bound, wildcard)
             ):
                 wiring.add(Wiring.TOOLS_CONDITION)
             continue
@@ -224,13 +226,19 @@ def _outcome(conditional: tree_sitter.Node, child: tree_sitter.Node) -> bool:
     return len(values) == 3 and child.id in (values[0].id, values[2].id)
 
 
-def _walk(root: tree_sitter.Node) -> Iterator[tree_sitter.Node]:
-    """Every node under ``root``, in source order, without recursion."""
-    stack = [root]
+def _walk(root: tree_sitter.Node) -> Iterator[tuple[tree_sitter.Node, tree_sitter.Node | None]]:
+    """Every node under ``root`` with its parent (None for ``root``), in source order, without recursion.
+    The parent is passed on because ``node.parent`` searches down from the root, so asking it of every node
+    of a deeply nested file takes time that grows with the square of its depth."""
+    stack: list[tuple[tree_sitter.Node, tree_sitter.Node | None]] = [(root, None)]
+    steps = 0
     while stack:
-        node = stack.pop()
-        yield node
-        stack.extend(reversed(node.children))
+        steps += 1
+        if steps % WALK_CHECK_EVERY == 0:
+            check()
+        node, parent = stack.pop()
+        yield node, parent
+        stack.extend([(child, node) for child in reversed(node.children)])
 
 
 def _scopes(node: tree_sitter.Node) -> list[tree_sitter.Node]:
@@ -240,6 +248,7 @@ def _scopes(node: tree_sitter.Node) -> list[tree_sitter.Node]:
     while parent is not None:
         if parent.type in _SCOPES:
             scopes.append(parent)
+        check()
         parent = parent.parent
     return scopes[::-1]
 
@@ -250,6 +259,7 @@ def _scope_id(node: tree_sitter.Node) -> int:
     while parent is not None:
         if parent.type in _SCOPES or parent.parent is None:
             return parent.id
+        check()
         parent = parent.parent
     return node.id
 
@@ -259,6 +269,7 @@ def _absorbed(found: list[_Found], reader: "_Reader") -> set[int]:
     by_node = {f.node.id for f in found}
     absorbed: set[int] = set()
     for f in found:
+        check()
         sig = f.match.signature
         if sig.absorbs is None:
             continue
@@ -290,6 +301,7 @@ def _enclosing_scopes(node: tree_sitter.Node) -> list[int]:
     while parent is not None:
         if (parent.type == "function_definition" or parent.parent is None) and parent.id not in ids:
             ids.append(parent.id)
+        check()
         parent = parent.parent
     return ids
 
@@ -300,6 +312,7 @@ def _innermost(node: tree_sitter.Node, kind: str) -> tree_sitter.Node | None:
     while parent is not None:
         if parent.type == kind:
             return parent
+        check()
         parent = parent.parent
     return None
 
@@ -368,12 +381,17 @@ class _Crew:
         """The list or tuple that ``name`` was last assigned, in the crew's own scope, before the crew."""
         scope = self.crew.node.parent
         while scope is not None and scope.type not in _SCOPES and scope.parent is not None:
+            check()
             scope = scope.parent
         if scope is None:
             return None
         latest: tree_sitter.Node | None = None
         stack = list(scope.children)
+        steps = 0
         while stack:
+            steps += 1
+            if steps % WALK_CHECK_EVERY == 0:
+                check()
             node = stack.pop()
             if node.start_byte >= self.crew.node.start_byte or node.type in _SCOPES:
                 continue  # Later code, or a nested function or class: another scope.
@@ -389,9 +407,18 @@ class _Crew:
             stack.extend(node.children)
         return latest if latest is not None and latest.type in ("list", "tuple") else None
 
+    @functools.cached_property
+    def by_node(self) -> dict[int, list[_Found]]:
+        """The agents by the id of their node, to find an agent written in the list in place."""
+        found: dict[int, list[_Found]] = {}
+        for agent in self.agents:
+            found.setdefault(agent.node.id, []).append(agent)
+        return found
+
     def element(self, element: tree_sitter.Node) -> list[_Found]:
         """The agents one element of the ``agents=`` list, or the ``manager_agent=`` value, refers to."""
-        inline = [a for a in self.agents if a.node.id == element.id]
+        check()
+        inline = self.by_node.get(element.id, [])
         if inline:
             return inline
         owner = _innermost(self.crew.node, "class_definition")
@@ -418,6 +445,7 @@ class _Crew:
             return [max(earlier, key=lambda a: a.node.start_byte)]
         root = self.crew.node
         while root.parent is not None:
+            check()
             root = root.parent
         module = [a for a in named if a.scope == root.id]
         return [max(module, key=lambda a: a.node.start_byte)] if module else []
@@ -556,11 +584,17 @@ class _Reader:
         return None
 
     def wiring_reference(
-        self, node: tree_sitter.Node, imports: ImportTable, rules: RuleSet, bound: set[str], wildcard: bool
+        self,
+        node: tree_sitter.Node,
+        parent: tree_sitter.Node | None,
+        imports: ImportTable,
+        rules: RuleSet,
+        bound: set[str],
+        wildcard: bool,
     ) -> bool:
         """Whether a whole name or dotted name (not part of a longer one, nor in an import) refers to a
-        ``wiring.references`` symbol. Only names an import binds, or any with a wildcard import, are resolved."""
-        parent = node.parent
+        ``wiring.references`` symbol. Only names an import binds, or any with a wildcard import, are resolved.
+        ``parent`` is the node's parent, from the walk."""
         if parent is not None and parent.type in ("attribute", *_IMPORT_PARTS):
             return False
         leading = node
@@ -612,6 +646,7 @@ class _Reader:
         while parent is not None and (
             parent.type == "await" or (parent.type == "conditional_expression" and _outcome(parent, node))
         ):
+            check()
             node, parent = parent, parent.parent
         if parent is None or parent.type != "assignment" or parent.child_by_field_name("right") != node:
             return None

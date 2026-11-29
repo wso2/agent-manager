@@ -166,17 +166,21 @@ def _tell_apart(clash: list[Finding], repository: str) -> dict[int, str]:
     while all(len(p) > shared + 1 and p[shared] == parts[0][shared] for p in parts):
         shared += 1
     scopes = [_scope(f, repository) for f in clash]
+    # Counted once, so that thousands of agents with one name are not each compared with every other.
+    paths = Counter(parts)
+    prefixes = Counter(p[:k] for p in parts for k in range(1, len(p) + 1))
+    in_scope = Counter(zip(parts, scopes, strict=True))
     labels: dict[int, str] = {}
     for i, path in enumerate(parts):
-        others = [p for p in parts if p != path]
         label = []
-        if others:
+        if len(parts) > paths[path]:  # Another agent is in another file.
+            # The shortest part of the path that no other file's path starts with.
             k = shared + 1
-            while k < len(path) and any(p[:k] == path[:k] for p in others):
+            while k < len(path) and prefixes[path[:k]] > paths[path]:
                 k += 1
             label.append("/".join(path[shared:k]))
-        siblings = [scopes[j] for j, p in enumerate(parts) if p == path and j != i]
-        if siblings and scopes[i] and scopes[i] not in siblings:
+        # Another agent is in the same file, and none of them is built in the same scope as this one.
+        if paths[path] > 1 and scopes[i] and in_scope[(path, scopes[i])] == 1:
             label.append(scopes[i])
         labels[i] = ", ".join(label)
     return labels

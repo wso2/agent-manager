@@ -26,10 +26,14 @@ then only these clear patterns with that module's prefix (``ai``, ``agent`` for 
 Lines that start with ``//`` are comments and are skipped. The name is the whole qualified name: the
 match is at module level for its external ID, since finding the enclosing function by text is unreliable.
 Nothing else in the file is read.
+
+The file is searched once for each distinct module and prefix that the code uses as ``prefix:``, not once
+for each import line: a file of thousands of repeated imports would otherwise take minutes.
 """
 
 import re
 
+from amp_shadow_runner.engine.budget import check
 from amp_shadow_runner.engine.imports import Import, ImportKind, ImportTable
 from amp_shadow_runner.engine.languages import Language
 from amp_shadow_runner.engine.match import Match
@@ -40,6 +44,7 @@ DEFAULT_NAME = "ballerina-agent"
 
 _IMPORT = re.compile(r"^[ \t]*import\s+([A-Za-z_]\w*)/([A-Za-z_][\w.]*)(?:\s+as\s+([A-Za-z_]\w*))?\s*;", re.MULTILINE)
 _IDENTIFIER = r"[A-Za-z_]\w*"
+_PREFIX = re.compile(rf"\b({_IDENTIFIER}):")
 
 
 class _Lines:
@@ -74,9 +79,16 @@ def match_ballerina_file(path: str, text: str, rules: RuleSet = BALLERINA) -> tu
     imports = ballerina_imports(text)
     code = "\n".join("" if line.lstrip().startswith("//") else line for line in text.split("\n"))
     found: dict[int, Match] = {}
+    used = set(_PREFIX.findall(code))
+    searched: set[tuple[str, str]] = set()
     for imp in imports.imports:
+        # Both patterns need ``prefix:``; the same module and prefix again would find the same matches.
+        if imp.local is None or imp.local not in used or (imp.module, imp.local) in searched:
+            continue
+        searched.add((imp.module, imp.local))
+        check()
         signatures = {s.symbol.name: s for s in rules.signatures if s.symbol.module == imp.module and s.symbol.name}
-        if not signatures or imp.local is None:
+        if not signatures:
             continue
         prefix = re.escape(imp.local)
         classes = "|".join(re.escape(name) for name in sorted(signatures))

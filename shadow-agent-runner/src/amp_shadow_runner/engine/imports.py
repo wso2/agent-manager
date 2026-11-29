@@ -67,6 +67,7 @@ from enum import StrEnum
 
 import tree_sitter
 
+from amp_shadow_runner.engine.budget import WALK_CHECK_EVERY, check
 from amp_shadow_runner.engine.languages import Language
 
 
@@ -229,7 +230,11 @@ def extract_imports(language: Language, tree: tree_sitter.Tree, source: bytes) -
 def _nodes(root: tree_sitter.Node, types: frozenset[str]) -> Iterator[tree_sitter.Node]:
     """The nodes of the given types under ``root``, in source order."""
     stack = [root]
+    steps = 0
     while stack:
+        steps += 1
+        if steps % WALK_CHECK_EVERY == 0:
+            check()
         node = stack.pop()
         if node.type in types:
             yield node
@@ -274,6 +279,7 @@ class _Reader:
         """Whether ``node`` is in the body of ``if TYPE_CHECKING:`` (or ``typing.TYPE_CHECKING``), not elif or else."""
         child, parent = node, node.parent
         while parent is not None:
+            check()
             if parent.type == "if_statement" and parent.child_by_field_name("consequence") == child:
                 condition = parent.child_by_field_name("condition")
                 if condition is not None and condition.type == "attribute":

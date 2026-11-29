@@ -21,7 +21,8 @@ process (``tests/engine/test_purity.py`` checks it).
 
 Python, TypeScript, JavaScript, C# and Ballerina files are matched and count as scanned. A file that cannot
 be read counts as skipped, with the walker's skipped files, as does one too deeply nested to match
-(``RecursionError``): one such file never fails the repository. A file with a syntax error is still matched
+(``RecursionError``) or one whose matching takes longer than ``budget.FILE_SECONDS`` (``FileTooSlow``): one
+such file never fails the repository. A file with a syntax error is still matched
 (tree-sitter recovers) and counts in ``parse_errors``; Ballerina, matched as text, has none.
 
 Every source file with an import is matched, and what wires tools in it (``PythonMatches.wiring``,
@@ -51,6 +52,7 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 
+from amp_shadow_runner.engine.budget import FILE_SECONDS, FileTooSlow, file_limit
 from amp_shadow_runner.engine.classify import FileMatches, Finding, classify
 from amp_shadow_runner.engine.files import FileKind, RepoFile, walk
 from amp_shadow_runner.engine.imports import Import, ImportKind, ImportTable, extract_imports
@@ -97,6 +99,8 @@ class _Scan:
     skipped: int
     scanned: int = 0
     parse_errors: int = 0
+    file_seconds: float = FILE_SECONDS
+    """How long matching one file may take."""
 
 
 @dataclass
@@ -133,12 +137,18 @@ class _CSharp:
             return
         state.scanned += 1
         state.parse_errors += tree.root_node.has_error
-        imports = extract_imports(Language.C_SHARP, tree, data)
+        try:
+            with file_limit(state.file_seconds):
+                imports = extract_imports(Language.C_SHARP, tree, data)
+                types = declared_types(tree, data) if mentions(data) else None
+        except (RecursionError, FileTooSlow):
+            _unmatchable(state)
+            return
         project = self.project(file.path)
         self.usings.setdefault(project, []).extend(i for i in imports.imports if i.global_)
-        if mentions(data):
+        if types is not None:
             self.files.append((file, data, imports))
-            self.types.setdefault(project, set()).update(declared_types(tree, data))
+            self.types.setdefault(project, set()).update(types)
         else:
             self.others.append(file)
 
@@ -169,8 +179,15 @@ class _CSharp:
             if data is None or not mentions(data, aliases=aliases[project]):
                 continue
             tree = parse(Language.C_SHARP, data)
-            if tree is not None:
-                yield file, data, extract_imports(Language.C_SHARP, tree, data)
+            if tree is None:
+                continue
+            try:
+                with file_limit(state.file_seconds):
+                    imports = extract_imports(Language.C_SHARP, tree, data)
+            except (RecursionError, FileTooSlow):
+                _unmatchable(state)
+                continue
+            yield file, data, imports
 
     def matches(self, state: _Scan) -> list[FileMatches]:
         found: list[FileMatches] = []
@@ -181,10 +198,13 @@ class _CSharp:
             tree = parse(Language.C_SHARP, data)
             local_types = frozenset(self.types.get(project, ()))
             try:
-                matched = (
-                    () if tree is None else match_csharp_file(file.path, tree, data, imports, local_types=local_types)
-                )
-            except RecursionError:
+                with file_limit(state.file_seconds):
+                    matched = (
+                        ()
+                        if tree is None
+                        else match_csharp_file(file.path, tree, data, imports, local_types=local_types)
+                    )
+            except (RecursionError, FileTooSlow):
                 _unmatchable(state)
                 continue
             if matched:
@@ -198,14 +218,16 @@ def scan_tree(
     repository: str,
     read_ci: bool = False,
     progress: Callable[[int, int], None] | None = None,
+    file_seconds: float = FILE_SECONDS,
 ) -> ScanResult:
     """Scan the tree at ``root`` (one repository, named ``repository``) and return its findings.
 
     ``progress(done, total)`` is called before each of the walked files and once more when all ``total``
-    are read; it does not change the result. Raises OSError only when ``root`` itself cannot be listed.
+    are read; it does not change the result. Matching one file may take ``file_seconds``: a file that takes
+    longer counts as skipped. Raises OSError only when ``root`` itself cannot be listed.
     """
     walked = walk(root, read_ci=read_ci)
-    state = _Scan(walked.skipped)
+    state = _Scan(walked.skipped, file_seconds=file_seconds)
     manifests: dict[Ecosystem, dict[str, frozenset[str]]] = {e: {} for e in Ecosystem}
     unread: set[str] = set()
     names: dict[str, str] = {}
@@ -280,7 +302,8 @@ def _csproj(path: str) -> bool:
 
 
 def _unmatchable(state: _Scan) -> None:
-    """Count a scanned file that could not be matched (nested too deeply: ``RecursionError``) as skipped."""
+    """Count a scanned file that could not be matched (nested too deeply: ``RecursionError``, or too slow:
+    ``FileTooSlow``) as skipped."""
     state.scanned -= 1
     state.skipped += 1
 
@@ -307,14 +330,15 @@ def _scan_python(
         return
     state.scanned += 1
     state.parse_errors += tree.root_node.has_error
-    imports = extract_imports(Language.PYTHON, tree, data)
-    if not imports.imports:
-        return  # Nothing to match, and wiring tools needs a langchain or langgraph import.
     try:
-        matched = match_python_file(
-            file.path, tree, data, imports, is_local=functools.partial(modules.is_local, file.path)
-        )
-    except RecursionError:
+        with file_limit(state.file_seconds):
+            imports = extract_imports(Language.PYTHON, tree, data)
+            if not imports.imports:
+                return  # Nothing to match, and wiring tools needs a langchain or langgraph import.
+            matched = match_python_file(
+                file.path, tree, data, imports, is_local=functools.partial(modules.is_local, file.path)
+            )
+    except (RecursionError, FileTooSlow):
         _unmatchable(state)
         return
     if matched.wiring:
@@ -331,12 +355,13 @@ def _scan_script(file: RepoFile, state: _Scan, found: list[FileMatches], wiring:
         return
     state.scanned += 1
     state.parse_errors += tree.root_node.has_error
-    imports = extract_imports(language, tree, data)
-    if not imports.imports:
-        return
     try:
-        matched = match_script_file(file.path, tree, data, imports)
-    except RecursionError:
+        with file_limit(state.file_seconds):
+            imports = extract_imports(language, tree, data)
+            if not imports.imports:
+                return
+            matched = match_script_file(file.path, tree, data, imports)
+    except (RecursionError, FileTooSlow):
         _unmatchable(state)
         return
     if matched.wiring:
@@ -350,6 +375,11 @@ def _scan_ballerina(file: RepoFile, state: _Scan, found: list[FileMatches]) -> N
     if data is None:
         return
     state.scanned += 1
-    matched, imports = match_ballerina_file(file.path, data.decode("utf-8-sig", errors="replace"))
+    try:
+        with file_limit(state.file_seconds):
+            matched, imports = match_ballerina_file(file.path, data.decode("utf-8-sig", errors="replace"))
+    except FileTooSlow:
+        _unmatchable(state)
+        return
     if matched:
         found.append(FileMatches(file.path, file.tag, imports, matched))

@@ -50,6 +50,7 @@ from dataclasses import dataclass
 import tree_sitter
 
 from amp_shadow_runner.engine.branches import branch_table, repeats
+from amp_shadow_runner.engine.budget import WALK_CHECK_EVERY, check
 from amp_shadow_runner.engine.imports import ImportKind, ImportTable, Symbol
 from amp_shadow_runner.engine.match import MAX_REFERENCE_PARTS, Match, plain_literal
 from amp_shadow_runner.engine.signatures import Condition, RuleSet, Shape, Signature
@@ -160,7 +161,11 @@ def _extensions(rules: RuleSet, imports: ImportTable) -> dict[str, Signature]:
 
 def _walk(root: tree_sitter.Node) -> Iterator[tree_sitter.Node]:
     stack = [root]
+    steps = 0
     while stack:
+        steps += 1
+        if steps % WALK_CHECK_EVERY == 0:
+            check()
         node = stack.pop()
         yield node
         stack.extend(reversed(node.children))
@@ -171,6 +176,7 @@ def _scopes(node: tree_sitter.Node) -> list[tree_sitter.Node]:
     scopes: list[tree_sitter.Node] = []
     parent = node.parent
     while parent is not None:
+        check()
         if parent.type in _SCOPES:
             scopes.append(parent)
         parent = parent.parent
@@ -181,6 +187,7 @@ def _scope_id(node: tree_sitter.Node) -> int:
     """The id of the nearest type or member enclosing ``node``, else of the file."""
     parent = node.parent
     while parent is not None:
+        check()
         if parent.type in _SCOPES or parent.parent is None:
             return parent.id
         parent = parent.parent
@@ -192,6 +199,7 @@ def _outer(node: tree_sitter.Node) -> tree_sitter.Node:
     while (parent := node.parent) is not None and (
         parent.type in _TRANSPARENT or (parent.type == "conditional_expression" and _BRANCHES(parent, node))
     ):
+        check()
         node = parent
     return node
 
@@ -213,6 +221,7 @@ class _Reader:
         for a path of more than ``MAX_REFERENCE_PARTS`` parts."""
         parts: list[str] = []
         while node is not None:
+            check()
             if node.type in ("qualified_name", "member_access_expression"):
                 tail = self.simple(node.child_by_field_name("name"))
                 if tail is None or len(parts) >= MAX_REFERENCE_PARTS - 1:
