@@ -42,11 +42,18 @@ Provider = Literal["github"]
 DEFAULT_GITHUB_API_URL = "https://api.github.com"
 MAX_REPOSITORIES = 5000
 """The most GitHub repositories ``--repos`` lists (the server's limit on a published repository list)."""
+DEFAULT_AI_CHECKS = 1000
+"""The most AI checks (LLM requests) AI review makes in one scan unless the command says otherwise: as many
+agents as one upload takes."""
+MAX_AI_CHECKS = 10_000
+"""The highest limit ``--max-ai-checks`` and ``AMP_AI_MAX_CHECKS`` take."""
+AI_CHECKS_ENV = "AMP_AI_MAX_CHECKS"
 
 _COPY_AGAIN = "Copy the whole command from Agent Manager again."
 _SCAN_ID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.IGNORECASE)
 _GITHUB_ORG = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9]|-[A-Za-z0-9]){0,38}")
 _GITHUB_REPO = re.compile(r"[A-Za-z0-9._-]{1,100}")
+_WHOLE_NUMBER = re.compile(r"[0-9]{1,10}")
 
 
 class ConfigError(Exception):
@@ -79,6 +86,8 @@ class ScanConfig:
     """The GitHub API address, with no trailing slash."""
     ai_review: bool
     judge: bool
+    max_ai_checks: int = DEFAULT_AI_CHECKS
+    """The most AI checks the scan makes, from ``--max-ai-checks`` or else ``AMP_AI_MAX_CHECKS``."""
 
     def __post_init__(self) -> None:
         if self.provider not in get_args(Provider):
@@ -166,6 +175,14 @@ def _github(args: argparse.Namespace) -> tuple[str, bool, tuple[str, ...], str]:
     return org, all_repos, repos, api_url
 
 
+def _ai_checks(raw: str, label: str) -> int:
+    """``--max-ai-checks`` or ``AMP_AI_MAX_CHECKS`` as a number, or raise ConfigError. The value is never echoed."""
+    value = raw.strip()
+    if not _WHOLE_NUMBER.fullmatch(value) or not 1 <= int(value) <= MAX_AI_CHECKS:
+        raise ConfigError(f"{label} must be a whole number from 1 to {MAX_AI_CHECKS:,}.")
+    return int(value)
+
+
 def check_scan_id(raw: str) -> str:
     """Return ``--scan-id`` trimmed and in lowercase, or raise ConfigError when it is not a scan ID."""
     scan_id = raw.strip()
@@ -222,8 +239,10 @@ def build_scan_config(
     ``env`` defaults to ``os.environ``. Raises ConfigError for an unusable flag
     or variable, and ScanTokenError when a given token cannot be read. Both
     have exit code CONFIG_ERROR. A scan does not check the token's lifetime
-    (see ``scan_agent_manager_env``).
+    (see ``scan_agent_manager_env``). ``AMP_AI_MAX_CHECKS`` is read only with
+    ``--ai-review``, and ``--max-ai-checks`` wins over it.
     """
+    env = os.environ if env is None else env
     scan_id = check_scan_id(args.scan_id)
     provider: Provider = "github"
     org, all_repos, repos, api_url = _github(args)
@@ -231,6 +250,13 @@ def build_scan_config(
     judge: bool = args.judge
     if judge and not ai_review:
         raise ConfigError("--judge needs --ai-review.")
+    max_ai_checks = DEFAULT_AI_CHECKS
+    if args.max_ai_checks is not None:
+        if not ai_review:
+            raise ConfigError("--max-ai-checks needs --ai-review.")
+        max_ai_checks = _ai_checks(args.max_ai_checks, "--max-ai-checks")
+    elif ai_review and env.get(AI_CHECKS_ENV, "").strip():
+        max_ai_checks = _ai_checks(env[AI_CHECKS_ENV], AI_CHECKS_ENV)
 
     amp_url, token, expires_at = scan_agent_manager_env(env)
 
@@ -248,4 +274,5 @@ def build_scan_config(
         api_url=api_url,
         ai_review=ai_review,
         judge=judge,
+        max_ai_checks=max_ai_checks,
     )

@@ -28,7 +28,13 @@ from typing import Any, cast
 import pytest
 
 from amp_shadow_runner.cli import build_parser, main
-from amp_shadow_runner.config import MAX_REPOSITORIES, ConfigError, ScanConfig, build_scan_config
+from amp_shadow_runner.config import (
+    DEFAULT_AI_CHECKS,
+    MAX_REPOSITORIES,
+    ConfigError,
+    ScanConfig,
+    build_scan_config,
+)
 from amp_shadow_runner.exitcodes import ExitCode
 from amp_shadow_runner.scantoken import ScanTokenError
 
@@ -127,6 +133,47 @@ def test_github_repository_list_with_options() -> None:
     assert config.repositories == ("api", "web.app", "_tools")  # Case-insensitive de-duplication keeps the first.
     assert (config.include_private, config.read_ci, config.ai_review, config.judge) == (True, True, True, True)
     assert config.api_url == "https://ghe.acme.test/api/v3"
+
+
+def test_the_ai_check_limit_defaults_to_1000() -> None:
+    assert DEFAULT_AI_CHECKS == 1000
+    assert _config(_scan("--github-org", "o", "--all-repos", "--ai-review")).max_ai_checks == 1000
+    assert _config(_scan("--github-org", "o", "--all-repos")).max_ai_checks == 1000
+
+
+@pytest.mark.parametrize(
+    ("flags", "env", "expected"),
+    [
+        (["--max-ai-checks", "5"], {}, 5),
+        (["--max-ai-checks=10000"], {}, 10_000),
+        (["--max-ai-checks", " 1 "], {}, 1),
+        ([], {"AMP_AI_MAX_CHECKS": "2500"}, 2500),
+        ([], {"AMP_AI_MAX_CHECKS": " "}, 1000),  # Blank is unset.
+        (["--max-ai-checks", "50"], {"AMP_AI_MAX_CHECKS": "2500"}, 50),  # The option wins.
+        (["--max-ai-checks", "50"], {"AMP_AI_MAX_CHECKS": "lots"}, 50),  # Even over an unusable variable.
+    ],
+)
+def test_the_ai_check_limit_from_the_option_or_the_environment(
+    flags: list[str], env: dict[str, str], expected: int
+) -> None:
+    config = _config(_scan("--github-org", "o", "--all-repos", "--ai-review", *flags), {**ENV, **env})
+    assert config.max_ai_checks == expected
+
+
+@pytest.mark.parametrize("value", ["0", "-5", "10001", "1.5", "1e3", "1,000", "+5", "1_000", "\u0665", "", "x" * 20])
+def test_an_unusable_ai_check_limit_is_a_usage_error(value: str) -> None:
+    message = "must be a whole number from 1 to 10,000."
+    flags = ["--github-org", "o", "--all-repos", "--ai-review"]
+    assert _refuse(_scan(*flags, f"--max-ai-checks={value}")) == f"--max-ai-checks {message}"
+    if value.strip():
+        assert _refuse(_scan(*flags), {**ENV, "AMP_AI_MAX_CHECKS": value}) == f"AMP_AI_MAX_CHECKS {message}"
+
+
+def test_the_ai_check_limit_needs_ai_review() -> None:
+    flags = ["--github-org", "o", "--all-repos"]
+    assert _refuse(_scan(*flags, "--max-ai-checks", "5")) == "--max-ai-checks needs --ai-review."
+    # The variable may be set for every scan, so without --ai-review it is not read, even when unusable.
+    assert _config(_scan(*flags), {**ENV, "AMP_AI_MAX_CHECKS": "0"}).max_ai_checks == 1000
 
 
 def test_azure_devops_is_an_unsupported_provider() -> None:
@@ -291,6 +338,12 @@ def test_cli_prints_only_the_message(monkeypatch: pytest.MonkeyPatch, capsys: py
     assert main(_scan("--github-org", "o", "--all-repos", "--judge")) == ExitCode.CONFIG_ERROR
     out, err = capsys.readouterr()
     assert (out, err) == ("", "amp-shadow-runner: --judge needs --ai-review.\n")
+
+    assert (
+        main(_scan("--github-org", "o", "--all-repos", "--ai-review", "--max-ai-checks", "0")) == ExitCode.CONFIG_ERROR
+    )
+    out, err = capsys.readouterr()
+    assert (out, err) == ("", "amp-shadow-runner: --max-ai-checks must be a whole number from 1 to 10,000.\n")
 
     monkeypatch.setenv("AMP_SCAN_TOKEN", "x.y")
     assert main(_scan("--github-org", "o", "--all-repos")) == ExitCode.CONFIG_ERROR

@@ -24,7 +24,10 @@ from pathlib import Path
 
 from amp_shadow_runner._version import __version__
 from amp_shadow_runner.config import (
+    AI_CHECKS_ENV,
+    DEFAULT_AI_CHECKS,
     DEFAULT_GITHUB_API_URL,
+    MAX_AI_CHECKS,
     ConfigError,
     agent_manager_env,
     build_scan_config,
@@ -164,6 +167,14 @@ def _add_scan_arguments(sub: argparse.ArgumentParser) -> None:
     )
     sub.add_argument(
         "--judge", action="store_true", help="Have a second LLM check the AI-enhanced detection (needs --ai-review)."
+    )
+    sub.add_argument(
+        "--max-ai-checks",
+        metavar="N",
+        help=(
+            f"The most AI checks (LLM requests) in the scan, from 1 to {MAX_AI_CHECKS:,} "
+            f"(default {DEFAULT_AI_CHECKS:,}; also {AI_CHECKS_ENV}). Needs --ai-review."
+        ),
     )
     sub.add_argument(
         "--yes",
