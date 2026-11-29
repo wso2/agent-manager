@@ -148,29 +148,52 @@ def read_fresh_line(
     return data.decode(errors="replace")
 
 
+class _Leaving:
+    """How deep ``exit_on_signals`` is nested, and whether a signal is already making the command exit."""
+
+    depth = 0
+    exiting = False
+
+
+_EXIT_SIGNALS = (signal.SIGTERM, signal.SIGHUP)
+
+
 @contextmanager
 def exit_on_signals() -> Iterator[None]:
-    """Inside it, SIGTERM and SIGHUP raise SystemExit(128 + the signal), so the ``finally`` blocks that put the
-    terminal back run, then the command exits as if killed. Only in the main thread; a signal already ignored
-    stays ignored. The old handlers are put back after it."""
+    """Inside it, SIGTERM and SIGHUP raise SystemExit(128 + the signal), so the ``finally`` blocks run (they put
+    the terminal back and delete the downloaded code), then the command exits as if killed. Only in the main
+    thread; a signal already ignored stays ignored. It nests: ``scan`` holds it for the whole scan, and each
+    terminal question again.
+
+    Once one of them arrives, both are ignored until the outermost ``exit_on_signals`` ends, so a second one
+    cannot cut the clean-up short; a nested one leaves them ignored rather than putting the outer handler back.
+    The outermost puts the old handlers back after it."""
     if threading.current_thread() is not threading.main_thread():
         yield
         return
 
     def leave(signum: int, frame: FrameType | None) -> None:
+        _Leaving.exiting = True
+        for sig in _EXIT_SIGNALS:
+            signal.signal(sig, signal.SIG_IGN)
         raise SystemExit(128 + signum)
 
     saved: list[tuple[signal.Signals, Any]] = []
+    _Leaving.depth += 1
     try:
-        for sig in (signal.SIGTERM, signal.SIGHUP):
+        for sig in _EXIT_SIGNALS:
             previous = signal.getsignal(sig)
             if previous is not signal.SIG_IGN:
                 saved.append((sig, previous))
                 signal.signal(sig, leave)
         yield
     finally:
-        for number, previous in saved:
-            signal.signal(number, previous if previous is not None else signal.SIG_DFL)
+        _Leaving.depth -= 1
+        if _Leaving.depth == 0 or not _Leaving.exiting:
+            for number, previous in saved:
+                signal.signal(number, previous if previous is not None else signal.SIG_DFL)
+        if _Leaving.depth == 0:
+            _Leaving.exiting = False
 
 
 def keyboard_for(stream: TextIO | None) -> TtyKeyboard | None:

@@ -19,10 +19,11 @@
 A repository's files are shaped by anyone who can push to it, so an archive is
 treated as hostile. Only regular files and directories are written, with
 modes 0600 and 0700 whatever the archive says. Links, devices, FIFOs and names
-the scan cannot safely write (control characters, too long, too deep) are
-skipped, so nothing written can point outside the tree. A member path with
-``..`` or a leading ``/``, a size or entry count over the caps, or an
-unreadable archive refuses the whole archive.
+the scan cannot safely write or show (control characters, bidirectional text
+controls, too long, too deep) are skipped, so nothing written can point outside
+the tree, and no path in the results can drive a terminal or read as another
+name. A member path with ``..`` or a leading ``/``, a size or entry count over
+the caps, or an unreadable archive refuses the whole archive.
 
 Error messages never contain member names or file contents.
 """
@@ -62,7 +63,10 @@ MAX_DEPTH = 128
 _CHUNK = 1024 * 1024
 _FILE_MODE = 0o600
 _DIR_MODE = 0o700
-_CONTROL = re.compile(r"[\x00-\x1f\x7f]")
+_CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]")
+"""C0 and C1 control characters and DEL, and the Unicode bidirectional controls (marks, embeddings, overrides
+and isolates), which make a path read differently from what it is: ``x``, RIGHT-TO-LEFT OVERRIDE, ``gpj.py``
+shows as ``xyp.jpg``."""
 # Raised by tarfile, gzip and zlib on a corrupt, truncated or unsupported archive.
 _UNREADABLE = (
     tarfile.TarError,
@@ -89,8 +93,8 @@ class ExtractResult:
     files: int
     directories: int
     skipped: int
-    """Links, devices, FIFOs, other non-regular entries, and names with control characters or over the length or
-    depth caps."""
+    """Links, devices, FIFOs, other non-regular entries, and names with control characters, bidirectional text
+    controls, or over the length or depth caps."""
     size: int
     """Bytes written."""
     stripped: bool

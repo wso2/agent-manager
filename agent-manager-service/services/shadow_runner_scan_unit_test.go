@@ -75,7 +75,7 @@ func TestShadowCreateRunnerScan_CreatesPendingScanAndReturnsParts(t *testing.T) 
 	conn := models.ShadowConnection{ID: uuid.New(), OUID: shadowTestOU, Name: "GitHub", Provider: models.ShadowProviderGitHub}
 	repo := shadowRepoWith(conn)
 	var created *models.ShadowScan
-	repo.CreateScanFunc = func(_ context.Context, s *models.ShadowScan) error {
+	repo.CreatePendingScanFunc = func(_ context.Context, s *models.ShadowScan) error {
 		created = s
 		return nil
 	}
@@ -114,7 +114,7 @@ func TestShadowCreateRunnerScan_CreatesPendingScanAndReturnsParts(t *testing.T) 
 
 func TestShadowCreateRunnerScan_RefusesWithoutAuditTrail(t *testing.T) {
 	conn := models.ShadowConnection{ID: uuid.New(), OUID: shadowTestOU, Provider: models.ShadowProviderGitHub}
-	// CreateScanFunc and the issuer are nil: reaching either panics.
+	// CreatePendingScanFunc and the issuer are nil: reaching either panics.
 	svc := newRunnerShadowSvc(shadowRepoWith(conn), shadowRunner(&stubScanTokenIssuer{}))
 	_, err := svc.CreateRunnerScan(context.Background(), shadowTestOU, conn.ID, models.ShadowScanOptions{DirectUpload: true})
 	require.ErrorIs(t, err, audit.ErrRecorderUnavailable)
@@ -127,7 +127,7 @@ func TestShadowCreateRunnerScan_WithoutDirectUploadIssuesNoToken(t *testing.T) {
 	conn := models.ShadowConnection{ID: uuid.New(), OUID: shadowTestOU, Name: "GitHub", Provider: models.ShadowProviderGitHub}
 	repo := shadowRepoWith(conn)
 	var created *models.ShadowScan
-	repo.CreateScanFunc = func(_ context.Context, s *models.ShadowScan) error {
+	repo.CreatePendingScanFunc = func(_ context.Context, s *models.ShadowScan) error {
 		created = s
 		return nil
 	}
@@ -155,7 +155,7 @@ func TestShadowCreateRunnerScan_WithoutDirectUploadIssuesNoToken(t *testing.T) {
 
 func TestShadowCreateRunnerScan_MintFailureLeavesNoScan(t *testing.T) {
 	conn := models.ShadowConnection{ID: uuid.New(), OUID: shadowTestOU, Provider: models.ShadowProviderGitHub}
-	// CreateScanFunc is nil: creating a scan after a failed mint panics.
+	// CreatePendingScanFunc is nil: creating a scan after a failed mint panics.
 	repo := shadowRepoWith(conn)
 	idpDown := fmt.Errorf("%w: token request failed", utils.ErrServiceUnavailable)
 	issuer := &stubScanTokenIssuer{IssueScanTokenFunc: func(context.Context, string) (string, time.Time, error) {
@@ -169,7 +169,7 @@ func TestShadowCreateRunnerScan_MintFailureLeavesNoScan(t *testing.T) {
 	require.Error(t, err)
 	assert.Nil(t, got)
 	assert.ErrorIs(t, err, utils.ErrServiceUnavailable)
-	assert.Empty(t, repo.CreateScanCalls(), "a failed mint leaves no pending scan")
+	assert.Empty(t, repo.CreatePendingScanCalls(), "a failed mint leaves no pending scan")
 	require.Len(t, rec.events, 2)
 	assert.Equal(t, audit.OutcomeFailure, rec.events[1].Outcome)
 }
@@ -177,7 +177,7 @@ func TestShadowCreateRunnerScan_MintFailureLeavesNoScan(t *testing.T) {
 func TestShadowCreateRunnerScan_CreateScanFailureDropsTheToken(t *testing.T) {
 	conn := models.ShadowConnection{ID: uuid.New(), OUID: shadowTestOU, Provider: models.ShadowProviderGitHub}
 	repo := shadowRepoWith(conn)
-	repo.CreateScanFunc = func(context.Context, *models.ShadowScan) error { return errors.New("db down") }
+	repo.CreatePendingScanFunc = func(context.Context, *models.ShadowScan) error { return errors.New("db down") }
 	issuer := &stubScanTokenIssuer{IssueScanTokenFunc: func(context.Context, string) (string, time.Time, error) {
 		return shadowScanTestToken, time.Now().Add(time.Hour), nil
 	}}
@@ -194,6 +194,17 @@ func TestShadowCreateRunnerScan_CreateScanFailureDropsTheToken(t *testing.T) {
 	for _, e := range rec.events {
 		assert.NotContains(t, fmt.Sprint(e), shadowScanTestToken)
 	}
+}
+
+// A platform deleted after it was read but before its scan was created is
+// not found: no pending scan is left waiting for a platform that is gone.
+func TestShadowCreateRunnerScan_PlatformDeletedMeanwhile(t *testing.T) {
+	conn := models.ShadowConnection{ID: uuid.New(), OUID: shadowTestOU, Provider: models.ShadowProviderGitHub}
+	repo := shadowRepoWith(conn)
+	repo.CreatePendingScanFunc = func(context.Context, *models.ShadowScan) error { return gorm.ErrRecordNotFound }
+	_, err := newRunnerShadowSvc(repo, shadowRunner(&stubScanTokenIssuer{})).
+		CreateRunnerScan(auditableCtx(t), shadowTestOU, conn.ID, models.ShadowScanOptions{})
+	require.ErrorIs(t, err, utils.ErrShadowConnectionNotFound)
 }
 
 func TestShadowCreateRunnerScan_RejectsInvalidRequests(t *testing.T) {
@@ -292,7 +303,7 @@ func TestShadowCreateRunnerScan_TurnedOff(t *testing.T) {
 	assert.Nil(t, runner.Issuer, "no identity provider client is built while turned off")
 
 	// Even with an issuer set, a turned-off runner never reaches it (its func
-	// is nil, so a call panics), nor creates a scan (CreateScanFunc is nil).
+	// is nil, so a call panics), nor creates a scan (CreatePendingScanFunc is nil).
 	runner.Issuer = &stubScanTokenIssuer{}
 	_, err := newRunnerShadowSvc(shadowRepoWith(source), runner).
 		CreateRunnerScan(auditableCtx(t), shadowTestOU, source.ID, models.ShadowScanOptions{})

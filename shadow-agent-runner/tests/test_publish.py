@@ -278,7 +278,7 @@ def test_publish_sends_the_body_with_the_token(amp: _Server) -> None:
         (401, ExitCode.AUTH_ERROR, "refused the scan token \\(HTTP 401\\)", True),
         (403, ExitCode.AUTH_ERROR, "refused the scan token \\(HTTP 403\\)", True),
         (404, ExitCode.CONFIG_ERROR, "source code scans are turned off", False),
-        (409, ExitCode.RUNTIME_ERROR, "no longer waiting for results.*cancelled", False),
+        (409, ExitCode.RUNTIME_ERROR, "no longer waiting for results.*cancelled.*platform was deleted", False),
         (400, ExitCode.RUNTIME_ERROR, "refused the results \\(HTTP 400\\). Agent Manager said: bad agent", False),
         (413, ExitCode.RUNTIME_ERROR, "refused the results \\(HTTP 413\\)", False),
         (503, ExitCode.RUNTIME_ERROR, "Could not upload the results .*HTTP 503", True),

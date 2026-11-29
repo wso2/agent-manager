@@ -55,13 +55,20 @@ becomes the project's name). That never changes the ``external_id``.
 
 ``external_id`` is ``<repository>:<path>:<qualified name>`` (see ``Match.qualified``), so it holds no line
 number and code added elsewhere never changes it. Only a real repeat of the same qualified name (two
-unnamed agents in one scope, such as one variable assigned twice in a block) gets ``@2``, ``@3`` and so on,
-numbered in source order; the matchers already keep only the first of one variable's agents written in
-different branches of a conditional, which is one agent. An ID over
+unnamed agents in one scope, such as one variable assigned twice in a block) gets ``@2``, ``@3`` and so on;
+the matchers already keep only the first of one variable's agents written in different branches of a
+conditional, which is one agent. The repeats are numbered by rule age, then source order: the matches of
+the oldest signatures (``Signature.since``, the rule pack that added them) first. So a match a newer rule
+pack finds never takes the ID of an agent an older pack already found, even when it is written above that
+agent: the ordering gives every finding the ID the older pack produced for it, before the newer signature
+existed. A new match of an already-known signature above another of the same age still shifts the numbers,
+as any added code does. A crew that links agents of other files (``Match.linked``) is numbered too, then
+left out, so the crews after it keep the numbers they had before such links were made. An ID over
 MAX_EXTERNAL_ID_CHARS keeps a readable prefix and ends with ``#`` and 12 hex characters of the full ID's
 SHA-256, so it stays stable and unique within Agent Manager's limit.
 """
 
+import dataclasses
 import hashlib
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
@@ -145,6 +152,9 @@ class Finding:
     """The folder of the nearest manifest above the file (``.`` for the root), published as ``projectPath``."""
     named: bool = False
     """True when ``name`` is the agent's own name literal (``Match.named``); not reported or published."""
+    code_line: int | None = None
+    """For a notebook, the line in its joined code (``Match.code_line``), for AI review's snippet; not reported
+    or published."""
 
 
 @dataclass(frozen=True)
@@ -171,8 +181,8 @@ def classify(
     path, what wires tools in each file of the repository that does (``PythonMatches.wiring``)."""
     wiring = wiring or {}
     findings: list[Finding] = []
-    counts: dict[str, int] = {}
-    used: set[str] = set()
+    ages: list[int] = []
+    linked: set[int] = set()
     for file in sorted(files, key=lambda f: f.path):
         for match in sorted(file.matches, key=lambda m: m.line):
             framework = rules.framework(match.framework)
@@ -197,9 +207,12 @@ def classify(
             ):
                 verdict = Verdict.NOT_SURE
             folder = service_folder(file.path, dependencies.paths)
+            if match.linked:
+                linked.add(len(findings))
+            ages.append(match.signature.since)
             findings.append(
                 Finding(
-                    external_id=_unique(f"{repository}:{file.path}:{match.qualified}", counts, used),
+                    external_id=f"{repository}:{file.path}:{match.qualified}",
                     name=name,
                     repository=repository,
                     path=file.path,
@@ -211,9 +224,14 @@ def classify(
                     evidence=tuple(evidence),
                     service_folder=folder,
                     named=match.named,
+                    code_line=match.code_line,
                 )
             )
-    return tuple(findings)
+    counts: dict[str, int] = {}
+    used: set[str] = set()
+    for i in sorted(range(len(findings)), key=lambda i: (ages[i], i)):  # By rule age, then source order.
+        findings[i] = dataclasses.replace(findings[i], external_id=_unique(findings[i].external_id, counts, used))
+    return tuple(f for i, f in enumerate(findings) if i not in linked)
 
 
 def _wired(file: FileMatches, wiring: Mapping[str, frozenset[Wiring]]) -> tuple[str, frozenset[Wiring]] | None:

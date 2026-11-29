@@ -44,6 +44,9 @@ Left out on purpose:
   ``AutoGenConversableAgent``, which wraps an AutoGen agent found on its own; and its ``BedrockAgent`` and
   ``CopilotStudioAgent``, clients of agents hosted elsewhere. The C# rules leave out the same classes. Agents
   built from a YAML spec (``AgentRegistry.create_from_yaml``, ``<Agent>.from_yaml``) are not found either.
+
+Every signature is from rule pack 1 (``Signature.since``) except the Semantic Kernel ones (pack 2) and the
+OpenAI Agents SDK ``SandboxAgent`` and ``RealtimeAgent`` (pack 3).
 """
 
 from amp_shadow_runner.engine.imports import Symbol
@@ -53,6 +56,7 @@ from amp_shadow_runner.engine.signatures import (
     Framework,
     RuleSet,
     ToolWiring,
+    added_in,
     agent_class,
     agent_classes,
     base_classes,
@@ -163,56 +167,66 @@ PYTHON = RuleSet(
         # releases exported the assistants and AzureAIAgent only from semantic_kernel.agents.open_ai and .azure_ai
         # (both empty now), defined the OpenAI assistant in open_ai_assistant_agent, and built the assistants with
         # ``await <Agent>.create(...)``.
-        *agent_classes(
-            "semantic-kernel",
-            "semantic_kernel.agents",
-            "ChatCompletionAgent",
-            "AzureAIAgent",
-            "OpenAIAssistantAgent",
-            "AzureAssistantAgent",
-            "OpenAIResponsesAgent",
-            "AzureResponsesAgent",
-        ),
-        *agent_classes(
-            "semantic-kernel", "semantic_kernel.agents.chat_completion.chat_completion_agent", "ChatCompletionAgent"
-        ),
-        *agent_classes("semantic-kernel", "semantic_kernel.agents.azure_ai", "AzureAIAgent"),
-        *agent_classes("semantic-kernel", "semantic_kernel.agents.azure_ai.azure_ai_agent", "AzureAIAgent"),
-        *agent_class(
-            "semantic-kernel", "semantic_kernel.agents.open_ai", "OpenAIAssistantAgent", factories=("create",)
-        ),
-        *agent_class("semantic-kernel", "semantic_kernel.agents.open_ai", "AzureAssistantAgent", factories=("create",)),
-        *agent_classes(
-            "semantic-kernel", "semantic_kernel.agents.open_ai.openai_assistant_agent", "OpenAIAssistantAgent"
-        ),
-        *agent_class(
-            "semantic-kernel",
-            "semantic_kernel.agents.open_ai.open_ai_assistant_agent",
-            "OpenAIAssistantAgent",
-            factories=("create",),
-        ),
-        *agent_class(
-            "semantic-kernel",
-            "semantic_kernel.agents.open_ai.azure_assistant_agent",
-            "AzureAssistantAgent",
-            factories=("create",),
-        ),
-        *agent_classes(
-            "semantic-kernel", "semantic_kernel.agents.open_ai.openai_responses_agent", "OpenAIResponsesAgent"
-        ),
-        *agent_classes(
-            "semantic-kernel", "semantic_kernel.agents.open_ai.azure_responses_agent", "AzureResponsesAgent"
+        *added_in(
+            2,
+            *agent_classes(
+                "semantic-kernel",
+                "semantic_kernel.agents",
+                "ChatCompletionAgent",
+                "AzureAIAgent",
+                "OpenAIAssistantAgent",
+                "AzureAssistantAgent",
+                "OpenAIResponsesAgent",
+                "AzureResponsesAgent",
+            ),
+            *agent_classes(
+                "semantic-kernel", "semantic_kernel.agents.chat_completion.chat_completion_agent", "ChatCompletionAgent"
+            ),
+            *agent_classes("semantic-kernel", "semantic_kernel.agents.azure_ai", "AzureAIAgent"),
+            *agent_classes("semantic-kernel", "semantic_kernel.agents.azure_ai.azure_ai_agent", "AzureAIAgent"),
+            *agent_class(
+                "semantic-kernel", "semantic_kernel.agents.open_ai", "OpenAIAssistantAgent", factories=("create",)
+            ),
+            *agent_class(
+                "semantic-kernel", "semantic_kernel.agents.open_ai", "AzureAssistantAgent", factories=("create",)
+            ),
+            *agent_classes(
+                "semantic-kernel", "semantic_kernel.agents.open_ai.openai_assistant_agent", "OpenAIAssistantAgent"
+            ),
+            *agent_class(
+                "semantic-kernel",
+                "semantic_kernel.agents.open_ai.open_ai_assistant_agent",
+                "OpenAIAssistantAgent",
+                factories=("create",),
+            ),
+            *agent_class(
+                "semantic-kernel",
+                "semantic_kernel.agents.open_ai.azure_assistant_agent",
+                "AzureAssistantAgent",
+                factories=("create",),
+            ),
+            *agent_classes(
+                "semantic-kernel", "semantic_kernel.agents.open_ai.openai_responses_agent", "OpenAIResponsesAgent"
+            ),
+            *agent_classes(
+                "semantic-kernel", "semantic_kernel.agents.open_ai.azure_responses_agent", "AzureResponsesAgent"
+            ),
         ),
         # OpenAI Agents SDK (the package openai-agents, imported as agents).
         *conditional_calls("openai-agents", "agents", "Agent", condition=Condition.DEPENDENCY),
         *conditional_calls("openai-agents", "agents.agent", "Agent", condition=Condition.DEPENDENCY),
         # Its sandbox and realtime (voice) agents, exported from their subpackages only, not from agents.
-        *conditional_calls("openai-agents", "agents.sandbox", "SandboxAgent", condition=Condition.DEPENDENCY),
-        *conditional_calls(
-            "openai-agents", "agents.sandbox.sandbox_agent", "SandboxAgent", condition=Condition.DEPENDENCY
+        *added_in(
+            3,
+            *conditional_calls("openai-agents", "agents.sandbox", "SandboxAgent", condition=Condition.DEPENDENCY),
+            *conditional_calls(
+                "openai-agents", "agents.sandbox.sandbox_agent", "SandboxAgent", condition=Condition.DEPENDENCY
+            ),
+            *conditional_calls("openai-agents", "agents.realtime", "RealtimeAgent", condition=Condition.DEPENDENCY),
+            *conditional_calls(
+                "openai-agents", "agents.realtime.agent", "RealtimeAgent", condition=Condition.DEPENDENCY
+            ),
         ),
-        *conditional_calls("openai-agents", "agents.realtime", "RealtimeAgent", condition=Condition.DEPENDENCY),
-        *conditional_calls("openai-agents", "agents.realtime.agent", "RealtimeAgent", condition=Condition.DEPENDENCY),
     ),
     wiring=ToolWiring(
         calls=frozenset({Symbol("langgraph.prebuilt", "ToolNode"), Symbol("langgraph.prebuilt.tool_node", "ToolNode")}),
