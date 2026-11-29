@@ -61,7 +61,7 @@ from pathlib import Path
 from typing import Any, Protocol, TextIO
 from urllib.parse import urlsplit
 
-from amp_shadow_runner.config import ConfigError, ScanConfig
+from amp_shadow_runner.config import AI_CHECKS_ENV, MAX_AI_CHECKS, ConfigError, ScanConfig
 from amp_shadow_runner.engine.classify import Finding
 from amp_shadow_runner.engine.scan import ScanResult, scan_tree
 from amp_shadow_runner.exitcodes import ExitCode
@@ -263,7 +263,14 @@ def run_scan(
     try:
         reviewer = None
         if settings is not None:
-            reviewer = Reviewer(make_llm(settings), settings.model, deadline=math.inf, clock=clock, notify=ui.warn)
+            reviewer = Reviewer(
+                make_llm(settings),
+                settings.model,
+                deadline=math.inf,
+                clock=clock,
+                notify=ui.warn,
+                limit=config.max_ai_checks,
+            )
         repositories = _scan_all(config, source, listing.repositories, progress, reviewer)
         if not listing.repositories:
             ui.note("Nothing to scan.")
@@ -291,6 +298,11 @@ def run_scan(
             _print_results(ui, config, report, progress.elapsed())
             if saved.body is not None and (names := left_out(report, saved.body)):
                 _print_left_out(ui, names, listed=not config.all_repositories)
+            if reviewer is not None and reviewer.over_limit:
+                scanned = {r.name for r in report.repositories if r.status == RepositoryStatus.SCANNED}
+                over = {name: n for name, n in reviewer.over_limit.items() if name in scanned}
+                if over:
+                    _print_over_limit(ui, config, over)
             _print_saved(ui, report_path, report_error, saved, direct=config.token is not None)
             code = report_exit_code(report)
             if saved.body is not None and body_exit_code(saved.body) != ExitCode.OK:
@@ -652,6 +664,23 @@ def _print_left_out(ui: Ui, left: tuple[LeftOut, ...], *, listed: bool) -> None:
         f"{number(MAX_AGENTS)} agents in one scan.",
         hint="\n".join(hint),
     )
+
+
+def _print_over_limit(ui: Ui, config: ScanConfig, counts: Mapping[str, int]) -> None:
+    """The not-sure agents left unchecked by the AI check limit, per repository, and how to raise it."""
+    ui.warn(
+        f"{plural(sum(counts.values()), 'not-sure agent')} not checked: the scan reached its limit of "
+        f"{plural(config.max_ai_checks, 'AI check')}."
+    )
+    column = min(max(width(clean(name)) for name in counts), 32) + 3
+    shown, more = _limited(ui, tuple(counts))
+    for name in shown:
+        ui.note(pad(clean(name), column) + number(counts[name]), indent="    ")
+    if more:
+        ui.note(more, indent="    ")
+    if config.max_ai_checks < MAX_AI_CHECKS:
+        hint = f"Raise the limit with --max-ai-checks N or -e {AI_CHECKS_ENV}=N (at most {number(MAX_AI_CHECKS)})."
+        ui.note(hint, indent="    ")
 
 
 def _saved_row(ui: Ui, label: str, path: Path | None) -> None:

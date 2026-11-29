@@ -24,6 +24,7 @@ is replaced by its answer's row once answered::
     ◆ AI-enhanced detection
       Provider   openai · https://api.openai.com/v1
       Model      gpt-4o-mini
+      AI checks  at most 1,000 in this scan
       API key    ✓ received (164 characters)
 
 Without a key-by-key terminal, secrets are read with getpass and the provider is typed. A secret is never
@@ -40,7 +41,7 @@ from urllib.parse import urlsplit
 from amp_shadow_runner.config import ConfigError, ScanConfig, _url
 from amp_shadow_runner.keyboard import Keyboard, choose, keyboard_for, read_secret
 from amp_shadow_runner.llm import DEFAULT_LLM_URLS, LlmProvider, LlmSettings
-from amp_shadow_runner.terminal import Mark, Ui, clean, plural
+from amp_shadow_runner.terminal import Mark, Ui, clean, number, plural
 
 Check = Callable[[str], str | None]
 """Returns an error message to show (never containing the secret), or None when the secret is fine."""
@@ -294,8 +295,8 @@ def llm_settings(
     provider's own; without a terminal ``AMP_LLM_URL`` is required, so a
     gateway's key is never sent to the public API by mistake. The judge model
     (only with ``--judge``) defaults to the review model; the judge uses the
-    same provider, address and key. The provider, address and models are shown
-    before the key is asked for, with a warning when the address is plain http.
+    same provider, address and key. The provider, address, models and the
+    scan's limit of AI checks are shown before the key is asked for, with a warning when the address is plain http.
     ``read`` reads visible answers and ``read_secret`` the key (see
     ``ask_value`` and ``ask_secret``); with neither, a terminal on stdin is read
     key by key (``keyboard``), and the provider is chosen from a menu.
@@ -335,6 +336,7 @@ def llm_settings(
     if config.judge:
         judge_model = ask("Judge model", LLM_JUDGE_MODEL_ENV, "", default=model)
         ui.row("Judge", clean(judge_model))
+    ui.row("AI checks", f"at most {number(config.max_ai_checks)} in this scan")
     _warn_if_plain_http(url, "LLM API key", ui)
     key_need = f"{need} an LLM API key."
     api_key = ask_secret(

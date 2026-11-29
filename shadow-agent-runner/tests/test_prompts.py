@@ -467,6 +467,7 @@ def test_llm_settings_refuse_a_bad_provider_or_address() -> None:
         "  ! The LLM address must start with http:// or https://.\n"
         "  Provider   openai · https://h\n"
         "  Model      m\n"
+        "  AI checks  at most 1,000 in this scan\n"
         "  API key    ✓ received (17 characters)\n"
     )
 
@@ -507,6 +508,7 @@ def test_llm_settings_warn_before_sending_the_key_over_plain_http() -> None:
         "\n◆ AI-enhanced detection\n"
         "  Provider   openai · http://ollama.internal:11434/v1\n"
         "  Model      m\n"
+        "  AI checks  at most 1,000 in this scan\n"
         "  ! ollama.internal:11434 uses plain http, so the LLM API key will be sent to it unencrypted.\n"
         "<prompt>  API key    ✓ received (17 characters)\n"
     )
@@ -543,6 +545,7 @@ def test_llm_settings_rows_are_printed_before_the_key_and_never_hold_it() -> Non
         "  Provider   openai · https://gateway.example.com/llm/v1\n"
         "  Model      gpt-x\n"
         "  Judge      gpt-y\n"
+        "  AI checks  at most 1,000 in this scan\n"
         "<prompt>  API key    ✓ received (17 characters)\n"
     )
     out = Log()
@@ -551,9 +554,16 @@ def test_llm_settings_rows_are_printed_before_the_key_and_never_hold_it() -> Non
         "\n◆ AI-enhanced detection\n"
         "  Provider   anthropic · https://api.anthropic.com\n"
         "  Model      claude-x\n"
+        "  AI checks  at most 1,000 in this scan\n"
         "  API key    ✓ from AMP_LLM_API_KEY\n"
     )
     assert LLM_KEY not in out.getvalue()
+
+
+def test_llm_settings_show_the_scan_limit_of_ai_checks() -> None:
+    out = Log()
+    _llm(replace(AI, max_ai_checks=2500), env=LLM_ENV, tty=False, out=out)
+    assert "  Model      claude-x\n  AI checks  at most 2,500 in this scan\n  API key " in out.getvalue()
 
 
 def test_a_key_that_is_not_ascii_is_refused() -> None:
@@ -595,6 +605,7 @@ def test_on_a_terminal_the_provider_is_a_menu_and_each_answer_replaces_its_quest
         "\n◆ AI-enhanced detection\n"
         "  Provider   anthropic · https://api.anthropic.com\n"  # The refused address is erased too.
         "  Model      claude-x\n"
+        "  AI checks  at most 1,000 in this scan\n"
         "  API key    ✓ received (17 characters)\n"
     )
     assert "  ! The LLM address must start with http:// or https://." in out.getvalue()
