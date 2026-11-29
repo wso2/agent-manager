@@ -43,7 +43,8 @@ export function expiryTime(expiresAt: string | undefined): string {
 export function directUploadHelp(directUpload: boolean): string {
   return directUpload
     ? "When the scan ends, the command asks to upload the results with a one-hour token."
-    : "The command saves a results file on your machine. Upload it from Scans when you're ready.";
+    : "The command saves a results file on your machine. Upload it from the scan's row on " +
+      "the Scans tab, or the scan's page, when you're ready.";
 }
 
 /** The AI-enhanced detection switch, then the Upload results directly switch. */
@@ -112,7 +113,7 @@ export function IssuedNotice({
     return (
       <Alert severity="info">
         Run it in a terminal. The scan shows as Waiting for results until you upload the results
-        file it saves, from Upload results on the Scans tab.
+        file it saves, from the scan&apos;s row on the Scans tab or the scan&apos;s page.
       </Alert>
     );
   }
@@ -120,7 +121,8 @@ export function IssuedNotice({
   return (
     <Alert severity="info">
       Shown once: copy it now. Its token is valid for 1 hour{expires ? `, until ${expires}` : ""};
-      after that, {later}, or upload the results file from the Scans tab.
+      after that, {later}, or upload the results file from the scan&apos;s row on the Scans tab or
+      the scan&apos;s page.
     </Alert>
   );
 }

@@ -55,12 +55,6 @@ const resultsFile = (over: Record<string, unknown> = {}) =>
 
 const hoisted = vi.hoisted(() => ({
   scans: [] as ShadowScanResponse[],
-  lookup: { data: undefined, isLoading: false, error: null } as {
-    data: ShadowScanResponse | undefined;
-    isLoading: boolean;
-    error: unknown;
-  },
-  lookupIds: [] as (string | undefined)[],
   upload: vi.fn(),
   resetUpload: vi.fn(),
   cancel: vi.fn(),
@@ -69,13 +63,14 @@ const hoisted = vi.hoisted(() => ({
 }));
 
 vi.mock("@agent-management-platform/api-client", () => ({
-  useShadowScans: () => ({ data: { scans: hoisted.scans }, isLoading: false, error: null }),
+  useShadowScans: () => ({
+    data: { scans: hoisted.scans, total: hoisted.scans.length, limit: 20, offset: 0 },
+    isLoading: false,
+    error: null,
+  }),
   useShadowConnections: () => ({ data: { connections: [] }, isLoading: false, error: null }),
-  useShadowScan: (_org: string | undefined, id: string | undefined) => {
-    hoisted.lookupIds.push(id);
-    return id ? hoisted.lookup : { data: undefined, isLoading: false, error: null };
-  },
   useClearShadowScans: () => ({ mutate: hoisted.clear, isPending: false }),
+  useDeleteShadowScan: () => ({ mutate: vi.fn(), isPending: false }),
   useCancelShadowScan: () => ({ mutate: hoisted.cancel, isPending: false }),
   useUploadShadowScanResults: () => ({
     mutate: hoisted.upload,
@@ -126,13 +121,12 @@ async function pick(text: string, size?: number) {
   });
 }
 
-function openDialog(props: { scan?: ShadowScanResponse | null; onClose?: () => void } = {}) {
+function openDialog(props: { scan?: ShadowScanResponse; onClose?: () => void } = {}) {
   return render(
     <UploadResultsDialog
       orgName="acme"
       open
-      scan={props.scan}
-      scans={hoisted.scans}
+      scan={props.scan ?? scan()}
       onClose={props.onClose ?? vi.fn()}
     />,
   );
@@ -143,8 +137,6 @@ const uploadButton = () => screen.getByRole("button", { name: "Upload" });
 beforeEach(() => {
   vi.clearAllMocks();
   hoisted.scans = [scan()];
-  hoisted.lookup = { data: undefined, isLoading: false, error: null };
-  hoisted.lookupIds = [];
 });
 
 describe("parseResultsFile", () => {
@@ -268,8 +260,7 @@ describe("UploadResultsDialog", () => {
     expect(uploadButton()).toBeEnabled();
   });
 
-  it("finds the scan by the file's scan ID when opened without one", async () => {
-    hoisted.scans = [scan({ id: OTHER_ID, status: "succeeded" }), scan()];
+  it("matches the file's scan ID whatever its case", async () => {
     openDialog();
     await pick(resultsFile({ scanId: SCAN_ID.toUpperCase() }));
     expect(screen.getByText("12 scanned, 1 failed")).toBeInTheDocument();
@@ -277,28 +268,11 @@ describe("UploadResultsDialog", () => {
     expect(hoisted.upload).toHaveBeenCalledWith({ scanId: SCAN_ID, results }, expect.anything());
   });
 
-  it("requires the scan of the file to be waiting for results", async () => {
-    hoisted.scans = [scan({ status: "failed" })];
-    openDialog();
+  it("requires the scan to be waiting for results", async () => {
+    openDialog({ scan: scan({ status: "failed" }) });
     await pick(resultsFile());
     expect(
       screen.getByText("This scan is no longer waiting for results. Its status is Failed."),
-    ).toBeInTheDocument();
-    expect(uploadButton()).toBeDisabled();
-  });
-
-  it("looks up a scan not in the list, and says when there is none", async () => {
-    hoisted.scans = [];
-    hoisted.lookup = {
-      data: undefined,
-      isLoading: false,
-      error: Object.assign(new Error("x"), { status: 404 }),
-    };
-    openDialog();
-    await pick(resultsFile());
-    expect(hoisted.lookupIds).toContain(SCAN_ID);
-    expect(
-      screen.getByText("No scan of this organization has this file's scan ID."),
     ).toBeInTheDocument();
     expect(uploadButton()).toBeDisabled();
   });
@@ -352,15 +326,6 @@ describe("ScansTab waiting scans", () => {
     expect(screen.getByText(/This file is for another scan/)).toBeInTheDocument();
   });
 
-  it("uploads from the top without picking a scan", async () => {
-    hoisted.scans = [scan({ id: OTHER_ID }), scan()];
-    renderTab();
-    fireEvent.click(screen.getByRole("button", { name: "Upload results" }));
-    await pick(resultsFile());
-    fireEvent.click(uploadButton());
-    expect(hoisted.upload).toHaveBeenCalledWith({ scanId: SCAN_ID, results }, expect.anything());
-  });
-
   it("offers no upload or cancel without manage permission, or for a finished scan", () => {
     const { unmount } = renderTab(false);
     expect(screen.queryByRole("button", { name: /Upload results|Cancel the scan/ })).toBeNull();
@@ -368,8 +333,7 @@ describe("ScansTab waiting scans", () => {
     hoisted.scans = [scan({ status: "succeeded" })];
     renderTab();
     expect(screen.queryByRole("button", { name: /Cancel the scan/ })).toBeNull();
-    expect(screen.queryByRole("button", { name: /Upload results of/ })).toBeNull();
-    // The top button is there without a waiting row.
-    expect(screen.getByRole("button", { name: "Upload results" })).toBeInTheDocument();
+    // Results are uploaded from a waiting scan's row only: there is no button above the table.
+    expect(screen.queryByRole("button", { name: /Upload results/ })).toBeNull();
   });
 });

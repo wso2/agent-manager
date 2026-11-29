@@ -10,10 +10,10 @@ Shadow Agent Discovery finds the agents your organization runs outside Agent Man
 | What | Read | Change |
 |---|---|---|
 | Platforms catalog, connections, scans, unregistered agents | `amp:shadow-agent:read` | — |
-| Add platforms, test, run and clear scans, create scan commands, upload scan results, cancel scans, onboard and delete agents | — | `amp:shadow-agent:manage` |
+| Add platforms, test, run, delete and clear scans, create scan commands, upload scan results, cancel scans, onboard and delete agents | — | `amp:shadow-agent:manage` |
 | Publish the results of a source code scan from the scan command | — | `amp:shadow-agent:publish` |
 
-All three are granted to the Agent Manager Admin role only: connections hold platform credentials. `amp:shadow-agent:publish` is held by the scan token and used by the scan command only: the publish endpoint refuses a user token, even an Admin's. Every change is in the audit trail (`shadow-connection:*` and `shadow-scan-token:issue` are credential operations; `shadow-scan:create`, `shadow-scan:publish`, `shadow-scan:cancel`, `shadow-scan:clear`, `shadow-finding:onboard`, `shadow-finding:hide`, `shadow-finding:delete`, `shadow-finding:clear`). `shadow-scan:publish` covers both the scan command's publish and a console upload, told apart by the actor. `shadow-scan-token:issue` and `shadow-scan:publish` are fail-closed: nothing is issued or saved unrecorded.
+All three are granted to the Agent Manager Admin role only: connections hold platform credentials. `amp:shadow-agent:publish` is held by the scan token and used by the scan command only: the publish endpoint refuses a user token, even an Admin's. Every change is in the audit trail (`shadow-connection:*` and `shadow-scan-token:issue` are credential operations; `shadow-scan:create`, `shadow-scan:publish`, `shadow-scan:cancel`, `shadow-scan:delete`, `shadow-scan:clear`, `shadow-finding:onboard`, `shadow-finding:hide`, `shadow-finding:delete`, `shadow-finding:clear`). `shadow-scan:publish` covers both the scan command's publish and a console upload, told apart by the actor. `shadow-scan-token:issue` and `shadow-scan:publish` are fail-closed: nothing is issued or saved unrecorded.
 
 ## Platforms
 
@@ -56,6 +56,10 @@ The console shows, for each AI platform, what Agent Manager does with each crede
 Each scan records the agents it found, so **Scans** > **View agents** lists one scan's agents (`GET .../findings?scanId=`).
 
 **Scans** > **Clear scans** (`DELETE .../scans`) deletes the finished scans and their per-scan agent lists. A queued, running or pending scan is kept, and the agents and their evidence are not changed.
+
+**Delete** on a scan's row, or **Delete scan** on the scan's page (`DELETE .../scans/{scanId}`), deletes one finished scan the same way. A queued, running or pending scan must be cancelled first.
+
+**Scans** lists the scans newest first, a page at a time (`GET .../scans?limit=&offset=`; `limit` 1 to 100, default 20). The response has `total`, the count of all the organization's scans, with the `limit` and `offset` used.
 
 ## Source code scans
 
@@ -164,7 +168,7 @@ Error messages and failure reasons are scrubbed of anything that looks like a cr
 
 ## API
 
-All under `/api/v1/orgs/{orgName}/shadow-agents` (see `docs/api_v1_openapi.yaml`, tag *Shadow Agent Discovery*): `providers`, `summary`, `connections` (+ `/{id}`, `/{id}/test`, `/{id}/runner-scans`, `/{id}/inventory`), `inventory/template`, `scans` (+ `/{id}`, `/{id}/results`, `/{id}/cancel`; `DELETE` clears the finished scans), `findings` (+ `/{id}`, `/{id}/onboarding`, `/{id}/hidden`).
+All under `/api/v1/orgs/{orgName}/shadow-agents` (see `docs/api_v1_openapi.yaml`, tag *Shadow Agent Discovery*): `providers`, `summary`, `connections` (+ `/{id}`, `/{id}/test`, `/{id}/runner-scans`, `/{id}/inventory`), `inventory/template`, `scans` (+ `/{id}`, `/{id}/results`, `/{id}/cancel`; `GET` takes `limit` and `offset` and returns `total`; `DELETE` clears the finished scans, and `DELETE /{id}` deletes one), `findings` (+ `/{id}`, `/{id}/onboarding`, `/{id}/hidden`).
 
 **`POST .../connections/{connectionId}/runner-scans`** (`amp:shadow-agent:manage`) creates a pending scan of a GitHub connection and, with `directUpload`, its scan token. Request: `{"aiReview": true, "llmJudge": false, "directUpload": false}` (the LLM judge needs AI review; `directUpload` is optional and defaults to `false`, and is stored in the scan's `options`). Response (201, `Cache-Control: no-store`): `{scanId, token, expiresAt, ampUrl, image}`, the parts the console builds the command from; `token` and `expiresAt` only with `directUpload`. Without it no token is obtained, and the scan is recorded as `shadow-scan:create`, not `shadow-scan-token:issue`. 400 for any other platform or the LLM judge without AI review; 404 for an unknown connection; 503 when source code scans are turned off or not set up (the message says what to set), when the identity provider is unavailable, or when the audit trail is unavailable.
 
@@ -197,6 +201,8 @@ Response (200): `{"scanId": "…", "status": "partial", "findingsCount": 1}`, th
 **`POST .../scans/{scanId}/results`** (`amp:shadow-agent:manage`) uploads the `results` object of a results file, as the signed-in user, for a pending source code scan of the organization in the path. The body, limits, checks, response and errors are those of the publish endpoint above; only the authentication differs, and there is no scan token time limit.
 
 **`POST .../scans/{scanId}/cancel`** (`amp:shadow-agent:manage`) cancels a scan and returns it (200). A pending source code scan fails with *cancelled: no results uploaded*; a queued or running scan fails as described in [Scans](#scans). 404 for an unknown scan; 409 when it has already finished.
+
+**`DELETE .../scans/{scanId}`** (`amp:shadow-agent:manage`) deletes a finished scan and its per-scan agent list (204). The agents and their evidence are kept. 404 for an unknown scan; 409 when the scan is pending, queued or running: cancel it first.
 
 ## Configuration
 

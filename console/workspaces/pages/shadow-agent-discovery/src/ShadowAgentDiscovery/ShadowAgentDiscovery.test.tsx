@@ -186,6 +186,8 @@ const uploadResult = () => ({
 const hoisted = vi.hoisted(() => ({
   findings: [] as ShadowFindingSummary[],
   findingsError: null as unknown,
+  /** The agents' total, when not the rows given. */
+  findingsTotal: undefined as number | undefined,
   queries: [] as ShadowFindingListQuery[],
   scopes: new Set<string>(),
   enforced: true,
@@ -196,6 +198,10 @@ const hoisted = vi.hoisted(() => ({
   connectionError: null as unknown,
   projectsError: null as unknown,
   scans: [] as ShadowScanResponse[],
+  /** The scans' total, when not the rows given. */
+  scansTotal: undefined as number | undefined,
+  scanQueries: [] as ({ limit?: number; offset?: number } | undefined)[],
+  deleteScan: vi.fn(),
   scanDetail: null as ShadowScanResponse | null,
   scanIds: [] as (string | undefined)[],
   scanLoading: false,
@@ -227,7 +233,12 @@ vi.mock("@agent-management-platform/api-client", () => ({
   useShadowFindings: (_org: string | undefined, query: ShadowFindingListQuery) => {
     hoisted.queries.push(query);
     return {
-      data: { findings: hoisted.findings, total: hoisted.findings.length, limit: 50, offset: 0 },
+      data: {
+        findings: hoisted.findings,
+        total: hoisted.findingsTotal ?? hoisted.findings.length,
+        limit: query.limit ?? 50,
+        offset: query.offset ?? 0,
+      },
       isLoading: false,
       error: hoisted.findingsError,
     };
@@ -263,7 +274,22 @@ vi.mock("@agent-management-platform/api-client", () => ({
     isLoading: false,
     error: null,
   }),
-  useShadowScans: () => ({ data: { scans: hoisted.scans }, isLoading: false, error: null }),
+  useShadowScans: (
+    _org: string | undefined,
+    query?: { limit?: number; offset?: number },
+  ) => {
+    hoisted.scanQueries.push(query);
+    return {
+      data: {
+        scans: hoisted.scans,
+        total: hoisted.scansTotal ?? hoisted.scans.length,
+        limit: query?.limit ?? 20,
+        offset: query?.offset ?? 0,
+      },
+      isLoading: false,
+      error: null,
+    };
+  },
   useShadowScan: (_org: string | undefined, id: string | undefined) => {
     hoisted.scanIds.push(id);
     const data =
@@ -275,6 +301,7 @@ vi.mock("@agent-management-platform/api-client", () => ({
     };
   },
   useClearShadowScans: () => ({ mutate: hoisted.clear, isPending: false }),
+  useDeleteShadowScan: () => ({ mutate: hoisted.deleteScan, isPending: false }),
   useCancelShadowScan: () => ({ mutate: hoisted.cancel, isPending: false }),
   useRefreshShadowFindings: () => hoisted.refreshFindings,
   useUploadShadowScanResults: () => ({
@@ -386,6 +413,7 @@ const page = (path = "/organizations/acme/shadow-agent-discovery") =>
   );
 
 const lastQuery = () => hoisted.queries[hoisted.queries.length - 1];
+const lastScanQuery = () => hoisted.scanQueries[hoisted.scanQueries.length - 1];
 
 /** Opens a MUI select by its accessible name and returns its option labels. */
 const openSelect = (name: string) => {
@@ -399,6 +427,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   hoisted.findings = [];
   hoisted.findingsError = null;
+  hoisted.findingsTotal = undefined;
   hoisted.queries = [];
   hoisted.scopes = new Set(["amp:shadow-agent:read", "amp:shadow-agent:manage"]);
   hoisted.enforced = true;
@@ -409,6 +438,8 @@ beforeEach(() => {
   hoisted.connectionError = null;
   hoisted.projectsError = null;
   hoisted.scans = [];
+  hoisted.scansTotal = undefined;
+  hoisted.scanQueries = [];
   hoisted.scanDetail = null;
   hoisted.scanIds = [];
   hoisted.scanLoading = false;
@@ -521,6 +552,10 @@ describe("OverviewPanel", () => {
     ]);
     fireEvent.click(screen.getByRole("button", { name: "Amazon Bedrock, 2 agents" }));
     expect(props.onOpenAgents).toHaveBeenCalledWith("bedrock");
+    // The agents themselves are listed in the agent registry, every source at once.
+    props.onOpenAgents.mockClear();
+    fireEvent.click(screen.getByRole("button", { name: "View unmanaged agents" }));
+    expect(props.onOpenAgents).toHaveBeenCalledWith();
     fireEvent.click(screen.getByRole("button", { name: "All scans" }));
     expect(props.onOpenScans).toHaveBeenCalled();
     fireEvent.click(screen.getAllByRole("button", { name: "View agents" })[0]);
@@ -686,6 +721,36 @@ describe("FindingsTab", () => {
     openSelect("Management");
     fireEvent.click(screen.getByRole("option", { name: "Managed" }));
     expect(lastQuery()).toMatchObject({ provider: "foundry", onboarded: "true" });
+  });
+
+  it("pages the agents on the server, back to the first page when a filter changes", () => {
+    hoisted.findings = [finding()];
+    hoisted.findingsTotal = 120;
+    router(<FindingsTab orgName="acme" />);
+    expect(lastQuery()).toMatchObject({ limit: 50, offset: 0 });
+    expect(screen.getByText("1–50 of 120")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Go to next page" }));
+    expect(lastQuery()).toMatchObject({ limit: 50, offset: 50 });
+    openSelect("Source");
+    fireEvent.click(screen.getByRole("option", { name: "OpenAI" }));
+    expect(lastQuery()).toMatchObject({ provider: "openai", offset: 0 });
+    fireEvent.click(screen.getByRole("button", { name: "Go to next page" }));
+    expect(lastQuery()).toMatchObject({ offset: 50 });
+    expect(openSelect("Rows per page:")).toEqual(["10", "25", "50", "100"]);
+    fireEvent.click(screen.getByRole("option", { name: "25" }));
+    expect(lastQuery()).toMatchObject({ limit: 25, offset: 0 });
+  });
+
+  it("does not say there are no agents while an emptied page gives way to the one before", () => {
+    hoisted.findingsTotal = 120;
+    router(<FindingsTab orgName="acme" />);
+    expect(screen.queryByText("No unmanaged agents yet")).not.toBeInTheDocument();
+  });
+
+  it("shows no pager when every agent fits on the smallest page", () => {
+    hoisted.findings = [finding()];
+    router(<FindingsTab orgName="acme" />);
+    expect(screen.queryByRole("button", { name: "Go to next page" })).not.toBeInTheDocument();
   });
 
   it("shows the empty state, not an error, when there are no agents", () => {
@@ -907,6 +972,48 @@ describe("ConnectionsTab (Platforms)", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Generate command for Repos" }));
     expect(screen.getByRole("dialog")).toHaveTextContent("Generate scan command: Repos");
+  });
+
+  it("pages each table in the browser, back to the first page on a search", () => {
+    hoisted.connections = Array.from({ length: 12 }, (_, i) =>
+      connection({ id: `c${i}`, name: `OpenAI ${String(i + 1).padStart(2, "0")}` }),
+    );
+    renderTab();
+    const rowsOf = () => within(screen.getByRole("table")).getAllByRole("row").slice(1);
+    expect(rowsOf()).toHaveLength(10);
+    expect(screen.getByText("1–10 of 12")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Go to next page" }));
+    expect(rowsOf().map((r) => within(r).getByText(/^OpenAI \d+$/).textContent)).toEqual([
+      "OpenAI 11",
+      "OpenAI 12",
+    ]);
+    fireEvent.change(screen.getByPlaceholderText("Search connectors"), {
+      target: { value: "OpenAI" },
+    });
+    expect(rowsOf()).toHaveLength(10);
+    expect(screen.getByText("1–10 of 12")).toBeInTheDocument();
+  });
+
+  it("keeps the page in range when the list shrinks, and hides the pager for a short list", () => {
+    hoisted.connections = Array.from({ length: 12 }, (_, i) =>
+      connection({ id: `c${i}`, name: `OpenAI ${i}` }),
+    );
+    const ui = () => (
+      <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <ConnectionsTab orgName="acme" canManage onAdd={vi.fn()} onEdit={vi.fn()} />
+      </MemoryRouter>
+    );
+    const { rerender } = render(ui());
+    fireEvent.click(screen.getByRole("button", { name: "Go to next page" }));
+    const all = hoisted.connections;
+    hoisted.connections = all.slice(0, 3);
+    rerender(ui());
+    expect(within(screen.getByRole("table")).getAllByRole("row").slice(1)).toHaveLength(3);
+    expect(screen.queryByRole("button", { name: "Go to next page" })).not.toBeInTheDocument();
+    // Growing back stays on the first page, not the page shown before.
+    hoisted.connections = all;
+    rerender(ui());
+    expect(screen.getByText("1–10 of 12")).toBeInTheDocument();
   });
 
   it("shows only the sections that have platforms", () => {
@@ -1198,15 +1305,14 @@ describe("ScansTab", () => {
     );
   });
 
-  it("opens the unmanaged agents in the agent registry, even without the manage permission", () => {
+  it("has no Upload results or View unmanaged agents above the table, nor Clear scans to view", () => {
     hoisted.scans = [scan()];
-    router(<ScansTab orgName="acme" canManage={false} />);
+    const { unmount } = router(<ScansTab orgName="acme" canManage />);
     expect(screen.queryByRole("button", { name: "Upload results" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "View unmanaged agents" })).not.toBeInTheDocument();
+    unmount();
+    router(<ScansTab orgName="acme" canManage={false} />);
     expect(screen.queryByRole("button", { name: "Clear scans" })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "View unmanaged agents" }));
-    expect(screen.getByTestId("location")).toHaveTextContent(
-      "/organizations/acme/agent-registry?management=unmanaged",
-    );
   });
 
   it("puts its actions in the slot the page gives, and no search above the table", () => {
@@ -1215,10 +1321,8 @@ describe("ScansTab", () => {
     document.body.appendChild(slot);
     router(<ScansTab orgName="acme" canManage actionsSlot={slot} />);
     const inSlot = within(slot);
-    expect(inSlot.getByRole("button", { name: "View unmanaged agents" })).toBeInTheDocument();
-    expect(inSlot.getByRole("button", { name: "Upload results" })).toBeInTheDocument();
     expect(inSlot.getByRole("button", { name: "Clear scans" })).toBeInTheDocument();
-    expect(screen.getAllByRole("button", { name: "Upload results" })).toHaveLength(1);
+    expect(screen.getAllByRole("button", { name: "Clear scans" })).toHaveLength(1);
     expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
     slot.remove();
   });
@@ -1234,10 +1338,99 @@ describe("ScansTab", () => {
     expect(hoisted.clear).toHaveBeenCalledTimes(1);
   });
 
-  it("keeps a pending scan when clearing", () => {
+  it("says scans not finished are kept when clearing, whatever the page shows", () => {
+    // Only a page is loaded: Clear scans counts every scan, and the server keeps active ones.
     hoisted.scans = [scan({ id: "s2", status: "pending" })];
     router(<ScansTab orgName="acme" canManage />);
+    fireEvent.click(screen.getByRole("button", { name: "Clear scans" }));
+    expect(hoisted.addConfirmation.mock.calls[0][0].description).toContain(
+      "Scans that are queued, running or waiting for results are kept.",
+    );
+  });
+
+  it("disables Clear scans when there is no scan", () => {
+    router(<ScansTab orgName="acme" canManage />);
     expect(screen.getByRole("button", { name: "Clear scans" })).toBeDisabled();
+  });
+
+  it("deletes a finished scan from its row after confirming, without opening it", () => {
+    hoisted.scans = [scan()];
+    router(<ScansTab orgName="acme" canManage />);
+    fireEvent.click(screen.getByRole("button", { name: "Delete the scan started 2 days ago" }));
+    expect(screen.getByTestId("location")).not.toHaveTextContent("/scans/");
+    const opts = hoisted.addConfirmation.mock.calls[0][0];
+    expect(opts.title).toBe("Delete this scan?");
+    expect(opts.description).toContain("with its call results and its list of agents");
+    expect(opts.description).toContain("Unmanaged Agents and their evidence are kept");
+    expect(opts.description).toContain("This can't be undone.");
+    expect(opts.confirmButtonText).toBe("Delete scan");
+    expect(opts.confirmButtonColor).toBe("error");
+    expect(hoisted.deleteScan).not.toHaveBeenCalled();
+    opts.onConfirm();
+    expect(hoisted.deleteScan).toHaveBeenCalledWith("s1", expect.anything());
+  });
+
+  it("offers Delete only for finished scans, and only with the manage permission", () => {
+    hoisted.scans = [
+      scan({ id: "s2", status: "pending", results: [] }),
+      scan({ id: "s3", status: "queued", results: [] }),
+      runningScan({ id: "s4" }),
+      scan(),
+      cancelledScan(),
+    ];
+    const { unmount } = router(<ScansTab orgName="acme" canManage />);
+    const rows = screen.getAllByRole("row").slice(1);
+    const canDelete = rows.map(
+      (r) => !!within(r).queryByRole("button", { name: /Delete the scan started/ }),
+    );
+    expect(canDelete).toEqual([false, false, false, true, true]);
+    unmount();
+    router(<ScansTab orgName="acme" canManage={false} />);
+    expect(screen.queryByRole("button", { name: /Delete the scan started/ })).toBeNull();
+  });
+
+  it("pages the scans on the server, back to the first page when rows per page change", () => {
+    hoisted.scans = [scan()];
+    hoisted.scansTotal = 45;
+    router(<ScansTab orgName="acme" canManage />);
+    expect(lastScanQuery()).toEqual({ limit: 20, offset: 0 });
+    expect(screen.getByText("1–20 of 45")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Go to next page" }));
+    expect(lastScanQuery()).toEqual({ limit: 20, offset: 20 });
+    expect(openSelect("Rows per page:")).toEqual(["10", "20", "50", "100"]);
+    fireEvent.click(screen.getByRole("option", { name: "50" }));
+    expect(lastScanQuery()).toEqual({ limit: 50, offset: 0 });
+  });
+
+  it("goes back a page when a delete empties the page", () => {
+    hoisted.scans = [scan()];
+    hoisted.scansTotal = 21;
+    const ui = () => (
+      <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <ScansTab orgName="acme" canManage />
+      </MemoryRouter>
+    );
+    const { rerender } = render(ui());
+    fireEvent.click(screen.getByRole("button", { name: "Go to next page" }));
+    expect(lastScanQuery()).toEqual({ limit: 20, offset: 20 });
+    // The only scan of page 2 was deleted.
+    hoisted.scans = [];
+    hoisted.scansTotal = 20;
+    rerender(ui());
+    expect(lastScanQuery()).toEqual({ limit: 20, offset: 0 });
+  });
+
+  it("does not say there are no scans while an emptied page gives way to the one before", () => {
+    hoisted.scans = [];
+    hoisted.scansTotal = 21;
+    router(<ScansTab orgName="acme" canManage />);
+    expect(screen.queryByText("No scans yet")).not.toBeInTheDocument();
+  });
+
+  it("shows no pager when every scan fits on the smallest page", () => {
+    hoisted.scans = [scan()];
+    router(<ScansTab orgName="acme" canManage />);
+    expect(screen.queryByRole("button", { name: "Go to next page" })).not.toBeInTheDocument();
   });
 
   it("shows a running scan's progress and cancels it from its row", () => {
@@ -1512,6 +1705,49 @@ describe("ScanFindings (scan page)", () => {
     ).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Cancel scan" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Scan details" })).not.toBeInTheDocument();
+  });
+
+  it("deletes a finished scan after confirming, then goes back to the scans", () => {
+    hoisted.scanDetail = scan();
+    scanPage();
+    expect(screen.queryByRole("button", { name: "Cancel scan" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Delete scan" }));
+    const opts = hoisted.addConfirmation.mock.calls[0][0];
+    expect(opts.title).toBe("Delete this scan?");
+    expect(opts.confirmButtonText).toBe("Delete scan");
+    expect(hoisted.deleteScan).not.toHaveBeenCalled();
+    opts.onConfirm();
+    expect(hoisted.deleteScan).toHaveBeenCalledWith("s1", expect.anything());
+    // Only a delete that succeeded leaves the page.
+    expect(screen.getByTestId("location")).toHaveTextContent("/scans/s1");
+    act(() => hoisted.deleteScan.mock.calls[0][1].onSuccess());
+    expect(screen.getByTestId("location")).toHaveTextContent(
+      "/organizations/acme/shadow-agent-discovery?tab=scans",
+    );
+  });
+
+  it("goes back to the scans when someone else already deleted the scan, not on other errors", () => {
+    hoisted.scanDetail = scan();
+    scanPage();
+    fireEvent.click(screen.getByRole("button", { name: "Delete scan" }));
+    hoisted.addConfirmation.mock.calls[0][0].onConfirm();
+    const opts = hoisted.deleteScan.mock.calls[0][1];
+    act(() => opts.onError(Object.assign(new Error("x"), { status: 500 })));
+    expect(screen.getByTestId("location")).toHaveTextContent("/scans/s1");
+    act(() => opts.onError(Object.assign(new Error("not found"), { status: 404 })));
+    expect(screen.getByTestId("location")).toHaveTextContent(
+      "/organizations/acme/shadow-agent-discovery?tab=scans",
+    );
+  });
+
+  it("offers Delete scan only for a finished scan, with the manage permission", () => {
+    hoisted.scanDetail = runningScan();
+    const { unmount } = scanPage();
+    expect(screen.queryByRole("button", { name: "Delete scan" })).not.toBeInTheDocument();
+    unmount();
+    hoisted.scanDetail = scan();
+    scanPage(false);
+    expect(screen.queryByRole("button", { name: "Delete scan" })).not.toBeInTheDocument();
   });
 
   it("keeps the pending scan's cancel wording", () => {

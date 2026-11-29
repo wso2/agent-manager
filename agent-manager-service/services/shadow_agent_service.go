@@ -116,11 +116,16 @@ type ShadowAgentService interface {
 	// CreateScan queues a scan of the given connections, or of every
 	// connection when none is given.
 	CreateScan(ctx context.Context, ouID string, connectionIDs []uuid.UUID) (*models.ShadowScan, error)
-	ListScans(ctx context.Context, ouID string, limit int) ([]models.ShadowScan, error)
+	// ListScans returns a page of the org's scans, newest first, and the
+	// count of all its scans.
+	ListScans(ctx context.Context, ouID string, limit, offset int) ([]models.ShadowScan, int, error)
 	GetScan(ctx context.Context, ouID string, id uuid.UUID) (*models.ShadowScan, error)
 	// ClearScans deletes the org's finished scans; a queued or running scan is
 	// kept. Agents are not changed.
 	ClearScans(ctx context.Context, ouID string) (int, error)
+	// DeleteScan deletes one finished scan like ClearScans does. A pending,
+	// queued or running scan fails with utils.ErrShadowScanActive.
+	DeleteScan(ctx context.Context, ouID string, id uuid.UUID) error
 	Summary(ctx context.Context, ouID string) (repositories.ShadowSummary, *models.ShadowScan, error)
 
 	ListFindings(ctx context.Context, ouID string, f repositories.ShadowFindingFilter) ([]repositories.ShadowFindingRow, int, error)
@@ -1188,15 +1193,20 @@ func (s *shadowAgentService) CreateScan(
 	return scan, nil
 }
 
-func (s *shadowAgentService) ListScans(ctx context.Context, ouID string, limit int) ([]models.ShadowScan, error) {
+func (s *shadowAgentService) ListScans(
+	ctx context.Context, ouID string, limit, offset int,
+) ([]models.ShadowScan, int, error) {
 	if limit <= 0 || limit > 100 {
 		limit = 20
 	}
-	list, err := s.repo.ListScans(ctx, ouID, limit)
-	if err != nil {
-		return nil, fmt.Errorf("failed to list scans: %w", err)
+	if offset < 0 {
+		offset = 0
 	}
-	return list, nil
+	list, total, err := s.repo.ListScans(ctx, ouID, limit, offset)
+	if err != nil {
+		return nil, 0, fmt.Errorf("failed to list scans: %w", err)
+	}
+	return list, int(total), nil
 }
 
 func (s *shadowAgentService) ClearScans(ctx context.Context, ouID string) (int, error) {
@@ -1205,6 +1215,20 @@ func (s *shadowAgentService) ClearScans(ctx context.Context, ouID string) (int, 
 		return 0, fmt.Errorf("failed to clear scans: %w", err)
 	}
 	return int(n), nil
+}
+
+func (s *shadowAgentService) DeleteScan(ctx context.Context, ouID string, id uuid.UUID) error {
+	err := s.repo.DeleteScan(ctx, ouID, id)
+	switch {
+	case err == nil:
+		return nil
+	case errors.Is(err, gorm.ErrRecordNotFound):
+		return utils.ErrShadowScanNotFound
+	case errors.Is(err, utils.ErrShadowScanActive):
+		return err
+	default:
+		return fmt.Errorf("failed to delete the scan: %w", err)
+	}
 }
 
 func (s *shadowAgentService) GetScan(ctx context.Context, ouID string, id uuid.UUID) (*models.ShadowScan, error) {

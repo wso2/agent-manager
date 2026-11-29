@@ -28,7 +28,7 @@ import {
   Stack,
   Typography,
 } from "@wso2/oxygen-ui";
-import { CircleCheck, PlugZap } from "@wso2/oxygen-ui-icons-react";
+import { CircleCheck, Library, PlugZap } from "@wso2/oxygen-ui-icons-react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { returnToState, StateNotice } from "@agent-management-platform/views";
 import { useShadowSummary } from "@agent-management-platform/api-client";
@@ -113,7 +113,16 @@ function GettingStarted({ steps }: { steps: Step[] }) {
   );
 }
 
-function Stat({ label, value }: { label: string; value: string }) {
+function Stat({
+  label,
+  value,
+  action,
+}: {
+  label: string;
+  value: string;
+  /** A link under the value, to the list the number counts. */
+  action?: React.ReactNode;
+}) {
   return (
     <Box sx={{ flex: 1, px: { xs: 0, sm: 3 }, py: { xs: 1, sm: 0 }, "&:first-of-type": { pl: 0 } }}>
       <Typography variant="body2" color="text.secondary">
@@ -122,6 +131,7 @@ function Stat({ label, value }: { label: string; value: string }) {
       <Typography variant="h4" sx={{ mt: 0.5 }}>
         {value}
       </Typography>
+      {action && <Box sx={{ mt: 1 }}>{action}</Box>}
     </Box>
   );
 }
@@ -296,7 +306,21 @@ export function OverviewPanel({
               />
             }
           >
-            <Stat label="Unmanaged agents" value={formatCount(unmanaged)} />
+            <Stat
+              label="Unmanaged agents"
+              value={formatCount(unmanaged)}
+              // The agents are listed in the agent registry, not on this page.
+              action={
+                <Button
+                  variant="text"
+                  size="small"
+                  startIcon={<Library size={16} />}
+                  onClick={() => onOpenAgents()}
+                >
+                  View unmanaged agents
+                </Button>
+              }
+            />
             <Stat label="Managed" value={formatCount(onboarded)} />
             <Stat label="Connectors" value={formatCount(s?.connections)} />
           </Stack>

@@ -52,6 +52,9 @@ import (
 //			DeleteFinishedScansFunc: func(ctx context.Context, ouID string) (int64, error) {
 //				panic("mock out the DeleteFinishedScans method")
 //			},
+//			DeleteScanFunc: func(ctx context.Context, ouID string, id uuid.UUID) error {
+//				panic("mock out the DeleteScan method")
+//			},
 //			FinishScanFunc: func(ctx context.Context, s *models.ShadowScan) (bool, error) {
 //				panic("mock out the FinishScan method")
 //			},
@@ -76,7 +79,7 @@ import (
 //			ListOrgFindingsFunc: func(ctx context.Context, ouID string) ([]models.ShadowFinding, error) {
 //				panic("mock out the ListOrgFindings method")
 //			},
-//			ListScansFunc: func(ctx context.Context, ouID string, limit int) ([]models.ShadowScan, error) {
+//			ListScansFunc: func(ctx context.Context, ouID string, limit int, offset int) ([]models.ShadowScan, int64, error) {
 //				panic("mock out the ListScans method")
 //			},
 //			ListSignalsFunc: func(ctx context.Context, ouID string, findingID uuid.UUID) ([]models.ShadowFindingSignal, error) {
@@ -152,6 +155,9 @@ type ShadowAgentRepositoryMock struct {
 	// DeleteFinishedScansFunc mocks the DeleteFinishedScans method.
 	DeleteFinishedScansFunc func(ctx context.Context, ouID string) (int64, error)
 
+	// DeleteScanFunc mocks the DeleteScan method.
+	DeleteScanFunc func(ctx context.Context, ouID string, id uuid.UUID) error
+
 	// FinishScanFunc mocks the FinishScan method.
 	FinishScanFunc func(ctx context.Context, s *models.ShadowScan) (bool, error)
 
@@ -177,7 +183,7 @@ type ShadowAgentRepositoryMock struct {
 	ListOrgFindingsFunc func(ctx context.Context, ouID string) ([]models.ShadowFinding, error)
 
 	// ListScansFunc mocks the ListScans method.
-	ListScansFunc func(ctx context.Context, ouID string, limit int) ([]models.ShadowScan, error)
+	ListScansFunc func(ctx context.Context, ouID string, limit int, offset int) ([]models.ShadowScan, int64, error)
 
 	// ListSignalsFunc mocks the ListSignals method.
 	ListSignalsFunc func(ctx context.Context, ouID string, findingID uuid.UUID) ([]models.ShadowFindingSignal, error)
@@ -311,6 +317,15 @@ type ShadowAgentRepositoryMock struct {
 			// OuID is the ouID argument value.
 			OuID string
 		}
+		// DeleteScan holds details about calls to the DeleteScan method.
+		DeleteScan []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// OuID is the ouID argument value.
+			OuID string
+			// ID is the id argument value.
+			ID uuid.UUID
+		}
 		// FinishScan holds details about calls to the FinishScan method.
 		FinishScan []struct {
 			// Ctx is the ctx argument value.
@@ -383,6 +398,8 @@ type ShadowAgentRepositoryMock struct {
 			OuID string
 			// Limit is the limit argument value.
 			Limit int
+			// Offset is the offset argument value.
+			Offset int
 		}
 		// ListSignals holds details about calls to the ListSignals method.
 		ListSignals []struct {
@@ -505,6 +522,7 @@ type ShadowAgentRepositoryMock struct {
 	lockDeleteFinding         sync.RWMutex
 	lockDeleteFindings        sync.RWMutex
 	lockDeleteFinishedScans   sync.RWMutex
+	lockDeleteScan            sync.RWMutex
 	lockFinishScan            sync.RWMutex
 	lockGetConnection         sync.RWMutex
 	lockGetFinding            sync.RWMutex
@@ -963,6 +981,46 @@ func (mock *ShadowAgentRepositoryMock) DeleteFinishedScansCalls() []struct {
 	return calls
 }
 
+// DeleteScan calls DeleteScanFunc.
+func (mock *ShadowAgentRepositoryMock) DeleteScan(ctx context.Context, ouID string, id uuid.UUID) error {
+	if mock.DeleteScanFunc == nil {
+		panic("ShadowAgentRepositoryMock.DeleteScanFunc: method is nil but ShadowAgentRepository.DeleteScan was just called")
+	}
+	callInfo := struct {
+		Ctx  context.Context
+		OuID string
+		ID   uuid.UUID
+	}{
+		Ctx:  ctx,
+		OuID: ouID,
+		ID:   id,
+	}
+	mock.lockDeleteScan.Lock()
+	mock.calls.DeleteScan = append(mock.calls.DeleteScan, callInfo)
+	mock.lockDeleteScan.Unlock()
+	return mock.DeleteScanFunc(ctx, ouID, id)
+}
+
+// DeleteScanCalls gets all the calls that were made to DeleteScan.
+// Check the length with:
+//
+//	len(mockedShadowAgentRepository.DeleteScanCalls())
+func (mock *ShadowAgentRepositoryMock) DeleteScanCalls() []struct {
+	Ctx  context.Context
+	OuID string
+	ID   uuid.UUID
+} {
+	var calls []struct {
+		Ctx  context.Context
+		OuID string
+		ID   uuid.UUID
+	}
+	mock.lockDeleteScan.RLock()
+	calls = mock.calls.DeleteScan
+	mock.lockDeleteScan.RUnlock()
+	return calls
+}
+
 // FinishScan calls FinishScanFunc.
 func (mock *ShadowAgentRepositoryMock) FinishScan(ctx context.Context, s *models.ShadowScan) (bool, error) {
 	if mock.FinishScanFunc == nil {
@@ -1268,23 +1326,25 @@ func (mock *ShadowAgentRepositoryMock) ListOrgFindingsCalls() []struct {
 }
 
 // ListScans calls ListScansFunc.
-func (mock *ShadowAgentRepositoryMock) ListScans(ctx context.Context, ouID string, limit int) ([]models.ShadowScan, error) {
+func (mock *ShadowAgentRepositoryMock) ListScans(ctx context.Context, ouID string, limit int, offset int) ([]models.ShadowScan, int64, error) {
 	if mock.ListScansFunc == nil {
 		panic("ShadowAgentRepositoryMock.ListScansFunc: method is nil but ShadowAgentRepository.ListScans was just called")
 	}
 	callInfo := struct {
-		Ctx   context.Context
-		OuID  string
-		Limit int
+		Ctx    context.Context
+		OuID   string
+		Limit  int
+		Offset int
 	}{
-		Ctx:   ctx,
-		OuID:  ouID,
-		Limit: limit,
+		Ctx:    ctx,
+		OuID:   ouID,
+		Limit:  limit,
+		Offset: offset,
 	}
 	mock.lockListScans.Lock()
 	mock.calls.ListScans = append(mock.calls.ListScans, callInfo)
 	mock.lockListScans.Unlock()
-	return mock.ListScansFunc(ctx, ouID, limit)
+	return mock.ListScansFunc(ctx, ouID, limit, offset)
 }
 
 // ListScansCalls gets all the calls that were made to ListScans.
@@ -1292,14 +1352,16 @@ func (mock *ShadowAgentRepositoryMock) ListScans(ctx context.Context, ouID strin
 //
 //	len(mockedShadowAgentRepository.ListScansCalls())
 func (mock *ShadowAgentRepositoryMock) ListScansCalls() []struct {
-	Ctx   context.Context
-	OuID  string
-	Limit int
+	Ctx    context.Context
+	OuID   string
+	Limit  int
+	Offset int
 } {
 	var calls []struct {
-		Ctx   context.Context
-		OuID  string
-		Limit int
+		Ctx    context.Context
+		OuID   string
+		Limit  int
+		Offset int
 	}
 	mock.lockListScans.RLock()
 	calls = mock.calls.ListScans

@@ -242,6 +242,7 @@ var actionOverrides = map[string]Action{
 	"POST /orgs/{orgName}/shadow-agents/connections/{connectionId}/inventory":                             "shadow-inventory:upload",
 	"POST /orgs/{orgName}/shadow-agents/scans":                                                            "shadow-scan:create",
 	"DELETE /orgs/{orgName}/shadow-agents/scans":                                                          "shadow-scan:clear",
+	"DELETE /orgs/{orgName}/shadow-agents/scans/{scanId}":                                                 "shadow-scan:delete",
 	"POST /orgs/{orgName}/shadow-agents/scans/{scanId}/results":                                           "shadow-scan:publish",
 	"POST /orgs/{orgName}/shadow-agents/scans/{scanId}/cancel":                                            "shadow-scan:cancel",
 	"POST /orgs/{orgName}/shadow-agents/findings/{findingId}/onboarding":                                  "shadow-finding:onboard",

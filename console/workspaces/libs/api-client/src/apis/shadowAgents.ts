@@ -35,6 +35,7 @@ import type {
   ShadowRunnerScanRequest,
   ShadowRunnerScanResponse,
   ShadowScanClearResponse,
+  ShadowScanListQuery,
   ShadowScanListResponse,
   ShadowScanRequest,
   ShadowScanResponse,
@@ -141,12 +142,17 @@ export async function testShadowConnection(
   return res.json();
 }
 
+/** One page of scans, newest first; without a limit, the server's default page. */
 export async function listShadowScans(
   orgName: string | undefined,
   getToken?: () => Promise<string>,
+  query: ShadowScanListQuery = {},
 ): Promise<ShadowScanListResponse> {
   const token = await tokenOf(getToken);
-  const res = await httpGET(`${shadowBase(orgName)}/scans`, { token });
+  const searchParams: Record<string, string> = {};
+  if (query.limit !== undefined) searchParams.limit = String(query.limit);
+  if (query.offset !== undefined) searchParams.offset = String(query.offset);
+  const res = await httpGET(`${shadowBase(orgName)}/scans`, { searchParams, token });
   return res.json();
 }
 
@@ -218,6 +224,20 @@ export async function cancelShadowScan(
   await httpPOST(`${shadowBase(orgName)}/scans/${encodeURIComponent(scanId)}/cancel`, {}, {
     token,
   });
+}
+
+/**
+ * Deletes one finished scan, with its call results and its list of agents; the
+ * agents found and their evidence are kept. A scan waiting for results, queued
+ * or running gives 409.
+ */
+export async function deleteShadowScan(
+  orgName: string | undefined,
+  scanId: string,
+  getToken?: () => Promise<string>,
+): Promise<void> {
+  const token = await tokenOf(getToken);
+  await httpDELETE(`${shadowBase(orgName)}/scans/${encodeURIComponent(scanId)}`, { token });
 }
 
 /** Deletes the finished scans; a queued or running scan and all findings are kept. */

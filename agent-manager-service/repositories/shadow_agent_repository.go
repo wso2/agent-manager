@@ -147,12 +147,18 @@ type ShadowAgentRepository interface {
 	// CreateScan fails with utils.ErrShadowScanInProgress while another scan
 	// of the org is queued or running.
 	CreateScan(ctx context.Context, s *models.ShadowScan) error
-	ListScans(ctx context.Context, ouID string, limit int) ([]models.ShadowScan, error)
+	// ListScans returns a page of the org's scans, newest first, and the
+	// count of all its scans.
+	ListScans(ctx context.Context, ouID string, limit, offset int) ([]models.ShadowScan, int64, error)
 	GetScan(ctx context.Context, ouID string, id uuid.UUID) (*models.ShadowScan, error)
 	// DeleteFinishedScans deletes the org's scans that are not pending, queued
 	// or running, and returns how many it deleted. Agents and their evidence
 	// are kept; only the scan records and their per-scan lists go.
 	DeleteFinishedScans(ctx context.Context, ouID string) (int64, error)
+	// DeleteScan deletes the org's scan id like DeleteFinishedScans does. It
+	// fails with gorm.ErrRecordNotFound when the org has no scan id, and with
+	// utils.ErrShadowScanActive when the scan is pending, queued or running.
+	DeleteScan(ctx context.Context, ouID string, id uuid.UUID) error
 	// CancelPendingScan fails the org's pending scan id: no results were
 	// published or uploaded for it. Each connection of the scan gets a failed
 	// result saying so. It returns false when the org has no pending scan id.
@@ -338,10 +344,19 @@ func (r *shadowAgentRepository) CreateScan(ctx context.Context, s *models.Shadow
 	return err
 }
 
-func (r *shadowAgentRepository) ListScans(ctx context.Context, ouID string, limit int) ([]models.ShadowScan, error) {
+func (r *shadowAgentRepository) ListScans(
+	ctx context.Context, ouID string, limit, offset int,
+) ([]models.ShadowScan, int64, error) {
+	var total int64
+	if err := r.db.WithContext(ctx).Model(&models.ShadowScan{}).Where("ou_id = ?", ouID).
+		Count(&total).Error; err != nil {
+		return nil, 0, err
+	}
 	var out []models.ShadowScan
-	err := r.db.WithContext(ctx).Where("ou_id = ?", ouID).Order("created_at DESC").Limit(limit).Find(&out).Error
-	return out, err
+	// The id breaks ties so pages do not overlap.
+	err := r.db.WithContext(ctx).Where("ou_id = ?", ouID).Order("created_at DESC, id DESC").
+		Limit(limit).Offset(offset).Find(&out).Error
+	return out, total, err
 }
 
 func (r *shadowAgentRepository) GetScan(ctx context.Context, ouID string, id uuid.UUID) (*models.ShadowScan, error) {
@@ -355,20 +370,36 @@ func (r *shadowAgentRepository) GetScan(ctx context.Context, ouID string, id uui
 func (r *shadowAgentRepository) DeleteFinishedScans(ctx context.Context, ouID string) (int64, error) {
 	var deleted int64
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		finished := `SELECT id FROM shadow_scans WHERE ou_id = ? AND status NOT IN (?, ?, ?)`
-		active := []any{ouID, models.ShadowScanPending, models.ShadowScanQueued, models.ShadowScanRunning}
+		// Lock the finished scans first, as DeleteScan does, so the two never
+		// wait on each other's findings.
+		var ids []uuid.UUID
+		if err := tx.Raw(`SELECT id FROM shadow_scans WHERE ou_id = ? AND status NOT IN (?, ?, ?) ORDER BY id FOR UPDATE`,
+			ouID, models.ShadowScanPending, models.ShadowScanQueued, models.ShadowScanRunning).
+			Scan(&ids).Error; err != nil {
+			return fmt.Errorf("locking the finished scans: %w", err)
+		}
+		if len(ids) == 0 {
+			return nil
+		}
+		// One parameter for every id, however many scans the org has.
+		locked := make([]string, len(ids))
+		for i, id := range ids {
+			locked[i] = id.String()
+		}
+		idList := strings.Join(locked, ",")
 		// last_scan_id and a signal's scan_id have no foreign key: clear them
 		// so nothing points at a deleted scan.
 		if err := tx.Exec(`UPDATE shadow_findings SET last_scan_id = NULL
-			WHERE ou_id = ? AND last_scan_id IN (`+finished+`)`, append([]any{ouID}, active...)...).Error; err != nil {
+			WHERE ou_id = ? AND last_scan_id = ANY(string_to_array(?, ',')::uuid[])`, ouID, idList).Error; err != nil {
 			return fmt.Errorf("clearing last scan of findings: %w", err)
 		}
 		if err := tx.Exec(`UPDATE shadow_finding_signals SET scan_id = NULL
-			WHERE ou_id = ? AND scan_id IN (`+finished+`)`, append([]any{ouID}, active...)...).Error; err != nil {
+			WHERE ou_id = ? AND scan_id = ANY(string_to_array(?, ',')::uuid[])`, ouID, idList).Error; err != nil {
 			return fmt.Errorf("clearing scan of signals: %w", err)
 		}
 		// shadow_scan_findings rows go with their scan (ON DELETE CASCADE).
-		res := tx.Exec(`DELETE FROM shadow_scans WHERE ou_id = ? AND status NOT IN (?, ?, ?)`, active...)
+		res := tx.Exec(`DELETE FROM shadow_scans WHERE ou_id = ? AND id = ANY(string_to_array(?, ',')::uuid[])`,
+			ouID, idList)
 		if res.Error != nil {
 			return fmt.Errorf("deleting scans: %w", res.Error)
 		}
@@ -376,6 +407,40 @@ func (r *shadowAgentRepository) DeleteFinishedScans(ctx context.Context, ouID st
 		return nil
 	})
 	return deleted, err
+}
+
+func (r *shadowAgentRepository) DeleteScan(ctx context.Context, ouID string, id uuid.UUID) error {
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		// The row lock orders the delete with a worker or publish that
+		// changes the scan's status.
+		var status []string
+		if err := tx.Raw(`SELECT status FROM shadow_scans WHERE ou_id = ? AND id = ? FOR UPDATE`,
+			ouID, id).Scan(&status).Error; err != nil {
+			return fmt.Errorf("locking the scan: %w", err)
+		}
+		if len(status) == 0 {
+			return gorm.ErrRecordNotFound
+		}
+		switch status[0] {
+		case models.ShadowScanPending, models.ShadowScanQueued, models.ShadowScanRunning:
+			return utils.ErrShadowScanActive
+		}
+		// last_scan_id and a signal's scan_id have no foreign key: clear them
+		// so nothing points at the deleted scan.
+		if err := tx.Exec(`UPDATE shadow_findings SET last_scan_id = NULL WHERE ou_id = ? AND last_scan_id = ?`,
+			ouID, id).Error; err != nil {
+			return fmt.Errorf("clearing last scan of findings: %w", err)
+		}
+		if err := tx.Exec(`UPDATE shadow_finding_signals SET scan_id = NULL WHERE ou_id = ? AND scan_id = ?`,
+			ouID, id).Error; err != nil {
+			return fmt.Errorf("clearing scan of signals: %w", err)
+		}
+		// shadow_scan_findings rows go with their scan (ON DELETE CASCADE).
+		if err := tx.Exec(`DELETE FROM shadow_scans WHERE ou_id = ? AND id = ?`, ouID, id).Error; err != nil {
+			return fmt.Errorf("deleting the scan: %w", err)
+		}
+		return nil
+	})
 }
 
 func (r *shadowAgentRepository) LatestScan(ctx context.Context, ouID string) (*models.ShadowScan, error) {

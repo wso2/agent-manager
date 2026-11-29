@@ -335,8 +335,19 @@ export interface ShadowScanResponse {
   inventoryUpload?: boolean;
 }
 
+/** GET .../scans: one page of scans, newest first. */
 export interface ShadowScanListResponse {
   scans: ShadowScanResponse[];
+  /** How many scans the organization has. */
+  total: number;
+  limit: number;
+  offset: number;
+}
+
+/** GET .../scans paging: limit 1 to 100 (the server's default is 20), offset from 0. */
+export interface ShadowScanListQuery {
+  limit?: number;
+  offset?: number;
 }
 
 /** DELETE .../scans: how many finished scans were deleted. */

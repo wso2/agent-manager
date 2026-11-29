@@ -23,15 +23,17 @@ import {
   IconButton,
   ListingTable,
   Stack,
+  TablePagination,
   Tooltip,
   Typography,
 } from "@wso2/oxygen-ui";
-import { Ban, History, Library, Trash2, Upload } from "@wso2/oxygen-ui-icons-react";
+import { Ban, History, Trash2, Upload } from "@wso2/oxygen-ui-icons-react";
 import { generatePath, useLocation, useNavigate } from "react-router-dom";
 import { returnToState } from "@agent-management-platform/views";
 import {
   isShadowScanActive,
   useClearShadowScans,
+  useDeleteShadowScan,
   useShadowScans,
 } from "@agent-management-platform/api-client";
 import {
@@ -41,7 +43,7 @@ import {
   useConfirmationDialog,
 } from "@agent-management-platform/shared-component";
 import { absoluteRouteMap, type ShadowScanResponse } from "@agent-management-platform/types";
-import { ScanStatusChip, unmanagedAgentsPath } from "../shadowUi";
+import { ScanStatusChip } from "../shadowUi";
 import { UploadResultsDialog, useConfirmCancelScan } from "./UploadResultsDialog";
 import { finishedCount, isCancelledScan } from "./ScanProgress";
 
@@ -61,6 +63,37 @@ export function isCancellable(s: ShadowScanResponse): boolean {
   return s.status === "pending" || isShadowScanActive(s.status);
 }
 
+/** The rows per page of the scans; the server returns at most 100. */
+const ROWS_PER_PAGE_OPTIONS = [10, 20, 50, 100];
+
+/**
+ * Delete scan: asks to confirm, then deletes one finished scan. Its agents
+ * and their evidence are kept. Returns the function that asks.
+ */
+export function useConfirmDeleteScan(orgName: string | undefined) {
+  const remove = useDeleteShadowScan(orgName);
+  const { addConfirmation } = useConfirmationDialog();
+  const confirmDelete = (scan: ShadowScanResponse, onDone?: () => void) =>
+    addConfirmation({
+      title: "Delete this scan?",
+      description:
+        "The scan is deleted, with its call results and its list of agents. Unmanaged Agents " +
+        "and their evidence are kept, and the next scan updates them as usual. " +
+        "This can't be undone.",
+      confirmButtonText: "Delete scan",
+      confirmButtonColor: "error",
+      // A scan someone else deleted (404) is gone too: the notice says so, and onDone runs.
+      onConfirm: () =>
+        remove.mutate(scan.id, {
+          onSuccess: () => onDone?.(),
+          onError: (e) => {
+            if ((e as { status?: number })?.status === 404) onDone?.();
+          },
+        }),
+    });
+  return { confirmDelete, isPending: remove.isPending };
+}
+
 /**
  * The connectors a scan covered: their names once it ran, else how many. A
  * queued connector may have no name yet.
@@ -74,8 +107,8 @@ function scannedLabel(s: ShadowScanResponse): string {
 }
 
 /**
- * The scan history, newest first. A row opens the scan's page: its progress per
- * connector and the agents it found.
+ * The scan history, newest first, a page at a time. A row opens the scan's page:
+ * its progress per connector and the agents it found.
  */
 export function ScansTab({
   orgName,
@@ -89,70 +122,61 @@ export function ScansTab({
 }) {
   const navigate = useNavigate();
   const location = useLocation();
-  const { data, isLoading, error } = useShadowScans(orgName);
+  const [page, setPage] = useState(0);
+  // 20 rows, the server's default page.
+  const [rowsPerPage, setRowsPerPage] = useState(ROWS_PER_PAGE_OPTIONS[1]);
+  const { data, isLoading, error } = useShadowScans(orgName, {
+    limit: rowsPerPage,
+    offset: page * rowsPerPage,
+  });
   const clear = useClearShadowScans(orgName);
   const { addConfirmation } = useConfirmationDialog();
   const scans = data?.scans ?? [];
+  const total = data?.total ?? 0;
+  // A page emptied by a delete (or scans cleared elsewhere) goes back to the last page.
+  const lastPage = Math.max(0, Math.ceil(total / rowsPerPage) - 1);
+  if (data && page > lastPage) setPage(lastPage);
+  // An emptied page shows while the page before it loads: it is not an empty list.
+  const loading = isLoading || (scans.length === 0 && total > 0);
   const openScan = (s: ShadowScanResponse) =>
     navigate(scanFindingsPath(orgName ?? "", s.id), { state: returnToState(location) });
-  // Clear scans keeps a scan that is queued, running or waiting for results.
-  const finished = scans.filter(
-    (s) => !isShadowScanActive(s.status) && s.status !== "pending",
-  ).length;
-  const active = scans.length - finished;
-  // Upload results: for one scan (a row), or for the scan the file names.
-  const [upload, setUpload] = useState<{ scan: ShadowScanResponse | null } | null>(null);
+  // Upload results of one waiting scan (a row), as the page last read it.
+  const [upload, setUpload] = useState<ShadowScanResponse | null>(null);
+  const uploadScan = upload ? (scans.find((s) => s.id === upload.id) ?? upload) : null;
   const confirmCancel = useConfirmCancelScan(orgName);
+  const { confirmDelete, isPending: deleting } = useConfirmDeleteScan(orgName);
 
+  // Only this page is loaded, so the text does not count the scans it keeps.
   const handleClear = () =>
     addConfirmation({
       title: "Clear all scans?",
       description:
-        `Every finished scan is deleted, with its call results and its list of agents.${
-          active > 0 ? " Scans that are queued, running or waiting for results are kept." : ""
-        } Unmanaged Agents and their evidence are kept, and the next scan updates them as usual. ` +
+        "Every finished scan is deleted, with its call results and its list of agents. " +
+        "Scans that are queued, running or waiting for results are kept. " +
+        "Unmanaged Agents and their evidence are kept, and the next scan updates them as usual. " +
         "This can't be undone.",
       confirmButtonText: "Clear scans",
       confirmButtonColor: "error",
-      onConfirm: () => clear.mutate(),
+      onConfirm: () => clear.mutate(undefined, { onSuccess: () => setPage(0) }),
     });
 
-  // Small actions; Clear scans is quiet (its dialog carries the warning). They sit in the
-  // page's tab row when the page gives a slot for them, else above the table.
-  const actions = (
+  // Clear scans is quiet (its dialog carries the warning). It sits in the page's tab
+  // row when the page gives a slot for it, else above the table.
+  const actions = canManage ? (
     <Stack direction="row" spacing={1} alignItems="center" justifyContent="flex-end">
-      {/* The agents the scans found are listed in the agent registry. */}
       <Button
         variant="text"
         size="small"
-        startIcon={<Library size={16} />}
-        onClick={() => navigate(unmanagedAgentsPath(orgName ?? ""))}
+        startIcon={<Trash2 size={16} />}
+        disabled={total === 0 || clear.isPending}
+        onClick={handleClear}
+        sx={{ color: "text.secondary" }}
       >
-        View unmanaged agents
+        Clear scans
       </Button>
-      {canManage && (
-        <>
-          <Button
-            variant="outlined"
-            size="small"
-            startIcon={<Upload size={16} />}
-            onClick={() => setUpload({ scan: null })}
-          >
-            Upload results
-          </Button>
-          <Button
-            variant="text"
-            size="small"
-            startIcon={<Trash2 size={16} />}
-            disabled={finished === 0 || clear.isPending}
-            onClick={handleClear}
-            sx={{ color: "text.secondary" }}
-          >
-            Clear scans
-          </Button>
-        </>
-      )}
     </Stack>
+  ) : (
+    <></>
   );
   // Not undefined when the actions are in the slot: the list shell would show its search bar.
   const toolbar = actionsSlot ? <></> : actions;
@@ -167,8 +191,8 @@ export function ScansTab({
         onSearchChange={() => undefined}
         toolbar={toolbar}
         error={error ? new Error("Couldn't load scans. Reload the page to try again.") : undefined}
-        isLoading={isLoading}
-        isEmpty={isListEmpty({ isLoading, count: scans.length, isFiltered: false })}
+        isLoading={loading}
+        isEmpty={isListEmpty({ isLoading: loading, count: total, isFiltered: false })}
         emptyState={{
           illustration: <History size={64} />,
           title: "No scans yet",
@@ -231,7 +255,7 @@ export function ScansTab({
                         )}`}
                           onClick={(e) => {
                             e.stopPropagation();
-                            setUpload({ scan: s });
+                            setUpload(s);
                           }}
                         >
                           <Upload size={16} />
@@ -254,6 +278,25 @@ export function ScansTab({
                         </IconButton>
                       </Tooltip>
                     )}
+                    {canManage && !isCancellable(s) && (
+                      <Tooltip title="Delete scan">
+                        <span>
+                          <IconButton
+                            size="small"
+                            aria-label={`Delete the scan started ${formatRelativeTime(
+                              s.startedAt ?? s.createdAt,
+                            )}`}
+                            disabled={deleting}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              confirmDelete(s);
+                            }}
+                          >
+                            <Trash2 size={16} />
+                          </IconButton>
+                        </span>
+                      </Tooltip>
+                    )}
                     <Button
                       variant="outlined"
                       size="small"
@@ -274,13 +317,26 @@ export function ScansTab({
             ))}
           </ListingTable.Body>
         </ListingTable>
+        {total > ROWS_PER_PAGE_OPTIONS[0] && (
+          <TablePagination
+            rowsPerPageOptions={ROWS_PER_PAGE_OPTIONS}
+            component="div"
+            count={total}
+            rowsPerPage={rowsPerPage}
+            page={Math.min(page, lastPage)}
+            onPageChange={(_, newPage) => setPage(newPage)}
+            onRowsPerPageChange={(e) => {
+              setRowsPerPage(parseInt(e.target.value, 10));
+              setPage(0);
+            }}
+          />
+        )}
       </ResourceListShell>
 
       <UploadResultsDialog
         orgName={orgName}
-        open={!!upload}
-        scan={upload?.scan}
-        scans={scans}
+        open={!!uploadScan}
+        scan={uploadScan}
         onClose={() => setUpload(null)}
       />
     </>

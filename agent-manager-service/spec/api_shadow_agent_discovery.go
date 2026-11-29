@@ -1110,6 +1110,136 @@ func (a *ShadowAgentDiscoveryAPIService) DeleteShadowFindingsExecute(r ApiDelete
 	return localVarReturnValue, localVarHTTPResponse, nil
 }
 
+type ApiDeleteShadowScanRequest struct {
+	ctx        context.Context
+	ApiService *ShadowAgentDiscoveryAPIService
+	orgName    string
+	scanId     string
+}
+
+func (r ApiDeleteShadowScanRequest) Execute() (*http.Response, error) {
+	return r.ApiService.DeleteShadowScanExecute(r)
+}
+
+/*
+DeleteShadowScan Delete a scan
+
+Deletes a finished scan and its per-scan agent list. A pending, queued
+or running scan cannot be deleted; cancel it first. The agents and
+their evidence are not changed.
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@param orgName Organization name
+	@param scanId Scan ID
+	@return ApiDeleteShadowScanRequest
+*/
+func (a *ShadowAgentDiscoveryAPIService) DeleteShadowScan(ctx context.Context, orgName string, scanId string) ApiDeleteShadowScanRequest {
+	return ApiDeleteShadowScanRequest{
+		ApiService: a,
+		ctx:        ctx,
+		orgName:    orgName,
+		scanId:     scanId,
+	}
+}
+
+// Execute executes the request
+func (a *ShadowAgentDiscoveryAPIService) DeleteShadowScanExecute(r ApiDeleteShadowScanRequest) (*http.Response, error) {
+	var (
+		localVarHTTPMethod = http.MethodDelete
+		localVarPostBody   interface{}
+		formFiles          []formFile
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "ShadowAgentDiscoveryAPIService.DeleteShadowScan")
+	if err != nil {
+		return nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/orgs/{orgName}/shadow-agents/scans/{scanId}"
+	localVarPath = strings.Replace(localVarPath, "{"+"orgName"+"}", url.PathEscape(parameterValueToString(r.orgName, "orgName")), -1)
+	localVarPath = strings.Replace(localVarPath, "{"+"scanId"+"}", url.PathEscape(parameterValueToString(r.scanId, "scanId")), -1)
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{"application/json"}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		if localVarHTTPResponse.StatusCode == 404 {
+			var v ErrorResponse
+			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
+			if err != nil {
+				newErr.error = err.Error()
+				return localVarHTTPResponse, newErr
+			}
+			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
+			newErr.model = v
+			return localVarHTTPResponse, newErr
+		}
+		if localVarHTTPResponse.StatusCode == 409 {
+			var v ErrorResponse
+			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
+			if err != nil {
+				newErr.error = err.Error()
+				return localVarHTTPResponse, newErr
+			}
+			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
+			newErr.model = v
+			return localVarHTTPResponse, newErr
+		}
+		if localVarHTTPResponse.StatusCode == 500 {
+			var v ErrorResponse
+			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
+			if err != nil {
+				newErr.error = err.Error()
+				return localVarHTTPResponse, newErr
+			}
+			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
+			newErr.model = v
+		}
+		return localVarHTTPResponse, newErr
+	}
+
+	return localVarHTTPResponse, nil
+}
+
 type ApiGetShadowAgentSummaryRequest struct {
 	ctx        context.Context
 	ApiService *ShadowAgentDiscoveryAPIService
@@ -2183,10 +2313,16 @@ type ApiListShadowScansRequest struct {
 	ApiService *ShadowAgentDiscoveryAPIService
 	orgName    string
 	limit      *int32
+	offset     *int32
 }
 
 func (r ApiListShadowScansRequest) Limit(limit int32) ApiListShadowScansRequest {
 	r.limit = &limit
+	return r
+}
+
+func (r ApiListShadowScansRequest) Offset(offset int32) ApiListShadowScansRequest {
+	r.offset = &offset
 	return r
 }
 
@@ -2197,7 +2333,7 @@ func (r ApiListShadowScansRequest) Execute() (*ShadowScanListResponse, *http.Res
 /*
 ListShadowScans List scans
 
-The organization's scans, newest first.
+The organization's scans, newest first, a page at a time.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
 	@param orgName Organization name
@@ -2237,6 +2373,9 @@ func (a *ShadowAgentDiscoveryAPIService) ListShadowScansExecute(r ApiListShadowS
 	if r.limit != nil {
 		parameterAddToHeaderOrQuery(localVarQueryParams, "limit", r.limit, "")
 	}
+	if r.offset != nil {
+		parameterAddToHeaderOrQuery(localVarQueryParams, "offset", r.offset, "")
+	}
 	// to determine the Content-Type header
 	localVarHTTPContentTypes := []string{}
 
@@ -2275,6 +2414,17 @@ func (a *ShadowAgentDiscoveryAPIService) ListShadowScansExecute(r ApiListShadowS
 		newErr := &GenericOpenAPIError{
 			body:  localVarBody,
 			error: localVarHTTPResponse.Status,
+		}
+		if localVarHTTPResponse.StatusCode == 400 {
+			var v ErrorResponse
+			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
+			if err != nil {
+				newErr.error = err.Error()
+				return localVarReturnValue, localVarHTTPResponse, newErr
+			}
+			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
+			newErr.model = v
+			return localVarReturnValue, localVarHTTPResponse, newErr
 		}
 		if localVarHTTPResponse.StatusCode == 500 {
 			var v ErrorResponse

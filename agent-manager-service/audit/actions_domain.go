@@ -74,6 +74,7 @@ const (
 	ActionShadowScanCreate       Action = "shadow-scan:create"
 	ActionShadowScanClear        Action = "shadow-scan:clear"
 	ActionShadowScanCancel       Action = "shadow-scan:cancel"
+	ActionShadowScanDelete       Action = "shadow-scan:delete"
 	ActionShadowFindingOnboard   Action = "shadow-finding:onboard"
 	ActionShadowFindingHide      Action = "shadow-finding:hide"
 	ActionShadowFindingDelete    Action = "shadow-finding:delete"
@@ -358,6 +359,8 @@ func init() {
 	RegisterDetailSchema(ActionShadowScanClear, nil)
 	Register(ActionShadowScanCancel, ClassConfig, SeverityNotice)
 	RegisterDetailSchema(ActionShadowScanCancel, nil)
+	Register(ActionShadowScanDelete, ClassConfig, SeverityNotice)
+	RegisterDetailSchema(ActionShadowScanDelete, nil)
 	Register(ActionShadowFindingOnboard, ClassConfig, SeverityNotice)
 	RegisterDetailSchema(ActionShadowFindingOnboard, nil)
 	Register(ActionShadowFindingHide, ClassConfig, SeverityNotice)

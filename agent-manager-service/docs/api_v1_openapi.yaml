@@ -15156,7 +15156,7 @@ paths:
         - Shadow Agent Discovery
       summary: List scans
       description: |
-        The organization's scans, newest first.
+        The organization's scans, newest first, a page at a time.
       operationId: listShadowScans
       parameters:
       - name: limit
@@ -15167,6 +15167,14 @@ paths:
           minimum: 1
           maximum: 100
           default: 20
+      - name: offset
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 0
+          maximum: 2147483647
+          default: 0
       responses:
         "200":
           description: Scans
@@ -15174,6 +15182,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ShadowScanListResponse"
+        "400":
+          description: Invalid limit or offset
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "500":
           description: Internal server error
           content:
@@ -15274,6 +15288,36 @@ paths:
                 $ref: "#/components/schemas/ShadowScanResponse"
         "404":
           description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    delete:
+      tags:
+        - Shadow Agent Discovery
+      summary: Delete a scan
+      description: |
+        Deletes a finished scan and its per-scan agent list. A pending, queued
+        or running scan cannot be deleted; cancel it first. The agents and
+        their evidence are not changed.
+      operationId: deleteShadowScan
+      responses:
+        "204":
+          description: Scan deleted
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: The scan is pending, queued or running; cancel it first
           content:
             application/json:
               schema:
@@ -25716,12 +25760,19 @@ components:
 
     ShadowScanListResponse:
       type: object
-      required: [scans]
+      required: [scans, total, limit, offset]
       properties:
         scans:
           type: array
           items:
             $ref: "#/components/schemas/ShadowScanResponse"
+        total:
+          type: integer
+          description: All the organization's scans.
+        limit:
+          type: integer
+        offset:
+          type: integer
 
     ShadowFindingClearResponse:
       type: object

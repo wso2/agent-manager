@@ -7411,7 +7411,12 @@ type ShadowScanFailedRepository struct {
 
 // ShadowScanListResponse defines model for ShadowScanListResponse.
 type ShadowScanListResponse struct {
-	Scans []ShadowScanResponse `json:"scans"`
+	Limit  int                  `json:"limit"`
+	Offset int                  `json:"offset"`
+	Scans  []ShadowScanResponse `json:"scans"`
+
+	// Total All the organization's scans.
+	Total int `json:"total"`
 }
 
 // ShadowScanOptions The choices made in Generate command for a source code scan. Cloud scans have none.
@@ -8885,7 +8890,8 @@ type GetShadowInventoryTemplateParamsFormat string
 
 // ListShadowScansParams defines parameters for ListShadowScans.
 type ListShadowScansParams struct {
-	Limit *int `form:"limit,omitempty" json:"limit,omitempty"`
+	Limit  *int `form:"limit,omitempty" json:"limit,omitempty"`
+	Offset *int `form:"offset,omitempty" json:"offset,omitempty"`
 }
 
 // CheckThunderUrlAvailabilityParams defines parameters for CheckThunderUrlAvailability.

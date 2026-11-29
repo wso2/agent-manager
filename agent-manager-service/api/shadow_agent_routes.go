@@ -51,6 +51,7 @@ func registerShadowAgentRoutes(rr *middleware.RouteRegistrar, controller control
 	rr.HandleFuncWithValidationAndAuthz(route("POST", base+"/scans"), rbac.ShadowAgentManage, controller.CreateScan)
 	rr.HandleFuncWithValidationAndAuthz(route("DELETE", base+"/scans"), rbac.ShadowAgentManage, controller.ClearScans)
 	rr.HandleFuncWithValidationAndAuthz(route("GET", base+"/scans/{scanId}"), rbac.ShadowAgentRead, controller.GetScan)
+	rr.HandleFuncWithValidationAndAuthz(route("DELETE", base+"/scans/{scanId}"), rbac.ShadowAgentManage, controller.DeleteScan)
 	// A source code scan's results file, uploaded by a signed-in user: the
 	// same permission as creating the scan command.
 	rr.HandleFuncWithValidationAndAuthz(route("POST", base+"/scans/{scanId}/results"), rbac.ShadowAgentManage, controller.UploadScanResults)

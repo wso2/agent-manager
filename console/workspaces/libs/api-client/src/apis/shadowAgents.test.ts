@@ -17,15 +17,18 @@
  */
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { httpGET, httpPOSTForm } from "../utils";
+import { httpDELETE, httpGET, httpPOSTForm } from "../utils";
 import {
   contentDispositionFileName,
+  deleteShadowScan,
   fetchShadowInventoryTemplate,
+  listShadowScans,
   uploadShadowInventory,
 } from "./shadowAgents";
 
 vi.mock("../utils", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../utils")>()),
+  httpDELETE: vi.fn(),
   httpGET: vi.fn(),
   httpPOSTForm: vi.fn(),
 }));
@@ -34,6 +37,7 @@ const BASE = "/api/v1/orgs/acme/shadow-agents";
 const getToken = async () => "jwt";
 
 beforeEach(() => {
+  vi.mocked(httpDELETE).mockReset();
   vi.mocked(httpGET).mockReset();
   vi.mocked(httpPOSTForm).mockReset();
 });
@@ -82,5 +86,24 @@ describe("Bring your own inventory API", () => {
     expect(
       contentDispositionFileName("attachment; filename=x; filename*=UTF-8''t%C3%A9.xlsx"),
     ).toBe("té.xlsx");
+  });
+});
+
+describe("Scans API", () => {
+  it("lists a page of scans with limit and offset, and the default page without them", async () => {
+    vi.mocked(httpGET).mockImplementation(async () => new Response("{}"));
+    await listShadowScans("acme", getToken, { limit: 10, offset: 30 });
+    expect(httpGET).toHaveBeenLastCalledWith(`${BASE}/scans`, {
+      searchParams: { limit: "10", offset: "30" },
+      token: "jwt",
+    });
+    await listShadowScans("acme", getToken);
+    expect(httpGET).toHaveBeenLastCalledWith(`${BASE}/scans`, { searchParams: {}, token: "jwt" });
+  });
+
+  it("deletes one scan by its ID", async () => {
+    vi.mocked(httpDELETE).mockResolvedValue(new Response(null, { status: 204 }));
+    await deleteShadowScan("acme", "s 1", getToken);
+    expect(httpDELETE).toHaveBeenCalledWith(`${BASE}/scans/s%201`, { token: "jwt" });
   });
 });

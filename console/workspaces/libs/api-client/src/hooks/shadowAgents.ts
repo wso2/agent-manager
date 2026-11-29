@@ -17,7 +17,7 @@
  */
 
 import { useCallback } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useQueryClient, type QueryKey } from "@tanstack/react-query";
 import {
   cancelShadowScan,
   clearShadowScans,
@@ -27,6 +27,7 @@ import {
   deleteShadowConnection,
   deleteShadowFinding,
   deleteShadowFindings,
+  deleteShadowScan,
   downloadShadowInventoryTemplate,
   getShadowConnection,
   getShadowFinding,
@@ -60,6 +61,7 @@ import type {
   ShadowRunnerScanRequest,
   ShadowRunnerScanResponse,
   ShadowScanClearResponse,
+  ShadowScanListQuery,
   ShadowScanListResponse,
   ShadowScanRequest,
   ShadowScanResponse,
@@ -120,15 +122,20 @@ export function useShadowConnection(orgName: string | undefined, connectionId: s
 }
 
 /**
- * Hook to list scans; polls while one is active. A newer scan waiting for
- * results can sit above the running one, so every scan is checked.
+ * Hook to list one page of scans; polls while one on the page is active. A
+ * newer scan waiting for results can sit above the running one, so every scan
+ * is checked. Without a limit, the server's default page.
  */
-export function useShadowScans(orgName: string | undefined) {
+export function useShadowScans(orgName: string | undefined, query: ShadowScanListQuery = {}) {
   const { getToken } = useAuthHooks();
+  const { limit, offset } = query;
   return useApiQuery<ShadowScanListResponse>({
-    queryKey: ["shadow-agents", "scans", orgName],
-    queryFn: () => listShadowScans(orgName, getToken),
+    queryKey: ["shadow-agents", "scans", orgName, { limit, offset }],
+    queryFn: () => listShadowScans(orgName, getToken, { limit, offset }),
     enabled: !!orgName,
+    // Another page keeps the rows on screen until it arrives (not another org's).
+    placeholderData: (prev, prevQuery) =>
+      prevQuery?.queryKey[2] === orgName ? keepPreviousData(prev) : undefined,
     refetchInterval: (q) =>
       q.state.data?.scans?.some((s) => isShadowScanActive(s.status)) ? SHADOW_SCAN_POLL_MS : false,
   });
@@ -355,6 +362,41 @@ export function useCancelShadowScan(orgName: string | undefined) {
     // Refreshes the summary, the scans and the scan detail. A 409 means the
     // scan finished meanwhile: refresh it either way.
     onSettled: () => invalidate(),
+  });
+}
+
+/** Whether a query is of one scan: the scan itself, or the agents it found. */
+function isQueryOfScan(key: QueryKey, orgName: string | undefined, scanId: string): boolean {
+  if (key[0] !== "shadow-agents" || key[2] !== orgName) return false;
+  if (key[1] === "scans") return key[3] === scanId;
+  return key[1] === "findings" && (key[3] as { scanId?: string } | undefined)?.scanId === scanId;
+}
+
+/**
+ * Deletes one finished scan, with its call results and its list of agents.
+ * The agents found and their evidence are kept.
+ */
+export function useDeleteShadowScan(orgName: string | undefined) {
+  const { getToken } = useAuthHooks();
+  const queryClient = useQueryClient();
+  return useApiMutation<void, unknown, string>({
+    successMessage: () => "Scan deleted",
+    errorMessage: (e) => {
+      const status = (e as { status?: number })?.status;
+      if (status === 409) return "The scan has not finished. Cancel it first.";
+      if (status === 404) return "The scan was already deleted.";
+      return "The scan could not be deleted. Try again.";
+    },
+    mutationFn: (scanId) => deleteShadowScan(orgName, scanId, getToken),
+    // Refreshes what Clear scans refreshes. Once the scan is gone, its own page and
+    // agents are left out: they would only fetch a 404 while that page goes back.
+    onSettled: (_data, error, scanId) => {
+      const gone = !error || (error as { status?: number })?.status === 404;
+      return queryClient.invalidateQueries({
+        queryKey: ["shadow-agents"],
+        predicate: (q) => !gone || !isQueryOfScan(q.queryKey, orgName, scanId),
+      });
+    },
   });
 }
 

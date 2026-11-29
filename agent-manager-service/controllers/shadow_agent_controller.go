@@ -21,6 +21,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"strconv"
 	"strings"
@@ -75,6 +76,7 @@ type ShadowAgentController interface {
 	CreateScan(w http.ResponseWriter, r *http.Request)
 	GetScan(w http.ResponseWriter, r *http.Request)
 	ClearScans(w http.ResponseWriter, r *http.Request)
+	DeleteScan(w http.ResponseWriter, r *http.Request)
 	ListFindings(w http.ResponseWriter, r *http.Request)
 	GetFinding(w http.ResponseWriter, r *http.Request)
 	OnboardFinding(w http.ResponseWriter, r *http.Request)
@@ -591,8 +593,9 @@ func decodeShadowScanResults(w http.ResponseWriter, r *http.Request) (uuid.UUID,
 // ---- scans ----
 
 func (c *shadowAgentController) ListScans(w http.ResponseWriter, r *http.Request) {
-	limit := 20
-	if v := r.URL.Query().Get("limit"); v != "" {
+	q := r.URL.Query()
+	limit, offset := 20, 0
+	if v := q.Get("limit"); v != "" {
 		n, err := strconv.Atoi(v)
 		if err != nil || n < 1 || n > 100 {
 			utils.WriteErrorResponse(w, http.StatusBadRequest, "limit must be between 1 and 100")
@@ -600,12 +603,25 @@ func (c *shadowAgentController) ListScans(w http.ResponseWriter, r *http.Request
 		}
 		limit = n
 	}
-	list, err := c.svc.ListScans(r.Context(), middleware.OUIDFromRequest(r), limit)
+	if v := q.Get("offset"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 0 || n > math.MaxInt32 {
+			utils.WriteErrorResponse(w, http.StatusBadRequest, "offset is out of range")
+			return
+		}
+		offset = n
+	}
+	list, total, err := c.svc.ListScans(r.Context(), middleware.OUIDFromRequest(r), limit, offset)
 	if err != nil {
 		writeShadowError(w, r, err, "Failed to list scans")
 		return
 	}
-	resp := spec.ShadowScanListResponse{Scans: make([]spec.ShadowScanResponse, 0, len(list))}
+	resp := spec.ShadowScanListResponse{
+		Scans:  make([]spec.ShadowScanResponse, 0, len(list)),
+		Total:  int32(total),  //nolint:gosec // bounded by row counts
+		Limit:  int32(limit),  //nolint:gosec // validated above
+		Offset: int32(offset), //nolint:gosec // validated above
+	}
 	for i := range list {
 		resp.Scans = append(resp.Scans, toShadowScanResponse(&list[i], false))
 	}
@@ -675,6 +691,21 @@ func (c *shadowAgentController) ClearScans(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	utils.WriteSuccessResponse(w, http.StatusOK, spec.ShadowScanClearResponse{Deleted: int32(n)}) //nolint:gosec // bounded by row counts
+}
+
+// DeleteScan deletes one finished scan. A pending, queued or running scan
+// must be cancelled first, and findings are not changed.
+func (c *shadowAgentController) DeleteScan(w http.ResponseWriter, r *http.Request) {
+	id, err := uuid.Parse(r.PathValue(PathParamShadowScanID))
+	if err != nil {
+		utils.WriteErrorResponse(w, http.StatusNotFound, "Scan not found")
+		return
+	}
+	if err := c.svc.DeleteScan(r.Context(), middleware.OUIDFromRequest(r), id); err != nil {
+		writeShadowError(w, r, err, "Failed to delete the scan")
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // ---- findings ----
@@ -846,7 +877,8 @@ func writeShadowError(w http.ResponseWriter, r *http.Request, err error, fallbac
 	case errors.Is(err, utils.ErrShadowScanInProgress):
 		utils.WriteErrorResponse(w, http.StatusConflict, "A scan is already queued or running")
 	case errors.Is(err, utils.ErrShadowScanNotPending), errors.Is(err, utils.ErrShadowScanSuperseded),
-		errors.Is(err, utils.ErrShadowScanTokenExpired), errors.Is(err, utils.ErrShadowScanFinished):
+		errors.Is(err, utils.ErrShadowScanTokenExpired), errors.Is(err, utils.ErrShadowScanFinished),
+		errors.Is(err, utils.ErrShadowScanActive):
 		utils.WriteErrorResponse(w, http.StatusConflict, err.Error())
 	case errors.Is(err, utils.ErrShadowNoConnections):
 		utils.WriteErrorResponse(w, http.StatusBadRequest, "Add a platform before running a scan")
