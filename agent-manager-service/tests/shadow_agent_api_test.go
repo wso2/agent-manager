@@ -229,13 +229,15 @@ func TestShadowAgentDiscoveryAPI(t *testing.T) {
 	ouID := "ou-" + uuid.NewString()
 	oc := apitestutils.CreateMockOpenChoreoClient()
 	// The registered external agent "default/support-agent" exists; no other.
+	// Like OpenChoreo, the lookup finds the agent by name in any project and
+	// returns its own project.
 	agentLookups := 0
-	oc.GetComponentFunc = func(_ context.Context, _ string, projName, agentName string) (*models.AgentResponse, error) {
+	oc.GetComponentFunc = func(_ context.Context, _ string, _ string, agentName string) (*models.AgentResponse, error) {
 		agentLookups++
-		if projName != "default" || agentName != "support-agent" {
+		if agentName != "support-agent" {
 			return nil, utils.ErrNotFound
 		}
-		return &models.AgentResponse{Name: agentName, ProjectName: projName}, nil
+		return &models.AgentResponse{Name: agentName, ProjectName: "default"}, nil
 	}
 	app := apitestutils.MakeAppClientWithDeps(t, wiring.TestClients{OpenChoreoClient: oc},
 		jwtassertion.NewMockMiddlewareWithOUID(t, ouID))
@@ -397,6 +399,8 @@ func TestShadowAgentDiscoveryAPI(t *testing.T) {
 	// for every platform that found the agent, and once.
 	code, _ = api.do(http.MethodPost, "/findings/"+alpha.Id+"/onboarding", map[string]any{"projectName": "default", "agentName": "missing"})
 	assert.Equal(t, http.StatusNotFound, code, "the registered agent must exist")
+	code, _ = api.do(http.MethodPost, "/findings/"+alpha.Id+"/onboarding", map[string]any{"projectName": "other", "agentName": "support-agent"})
+	assert.Equal(t, http.StatusNotFound, code, "the registered agent must exist in the project named")
 	code, _ = api.do(http.MethodPost, "/findings/"+alpha.Id+"/onboarding", map[string]any{"projectName": "default"})
 	assert.Equal(t, http.StatusBadRequest, code)
 	assert.EqualValues(t, 0, api.agents("?onboarded=true").Total)
