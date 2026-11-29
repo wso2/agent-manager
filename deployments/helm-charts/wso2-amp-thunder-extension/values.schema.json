@@ -1295,6 +1295,7 @@
                 "amp:shadow-agent:read",
                 "amp:shadow-agent:manage",
                 "amp:shadow-agent:publish",
+                "amp:agent-registry:read",
                 "amp:observability:trace-read",
                 "amp:observability:log-read",
                 "amp:observability:build-log-read",

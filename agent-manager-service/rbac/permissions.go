@@ -239,6 +239,15 @@ const (
 	ShadowAgentPublish Permission = "shadow-agent:publish"
 )
 
+// Agent registry permissions — the org-level registry of every agent: each agent's record
+// and its governance (AgentID status, LLM configurations and guardrails, MCP servers and
+// tools, monitors, endpoint security), across all projects. Granted to Admin only, as
+// Shadow Agent Discovery is; it is required on top of agent:read by the registry views
+// (view=registry) of the agent list and of an agent.
+const (
+	AgentRegistryRead Permission = "agent-registry:read"
+)
+
 // Observability permissions — data-read scopes enforced by agent-manager-observer
 const (
 	ObservabilityTraceRead    Permission = "observability:trace-read"

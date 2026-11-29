@@ -175,6 +175,8 @@ export function useNavigationItems(): Array<
       !enforced ||
       scopes.has("amp:shadow-agent:read") ||
       scopes.has("amp:shadow-agent:manage"),
+    // The agent registry has its own scope (organization admins), as Shadow Agent Discovery does.
+    agentRegistry: !enforced || scopes.has("amp:agent-registry:read"),
   };
 
   const defaultEnv =
@@ -895,19 +897,23 @@ export function useNavigationItems(): Array<
           pathname,
         ),
       },
-      {
-        label: "Agent registry",
-        type: "item",
-        icon: <Library size={20} />,
-        href: generatePath(
-          absoluteRouteMap.children.org.children.agentRegistry.path,
-          { orgId },
-        ),
-        isActive: !!matchPath(
-          absoluteRouteMap.children.org.children.agentRegistry.wildPath,
-          pathname,
-        ),
-      },
+      ...(navVisibility.agentRegistry
+        ? [
+            {
+              label: "Agent registry",
+              type: "item" as const,
+              icon: <Library size={20} />,
+              href: generatePath(
+                absoluteRouteMap.children.org.children.agentRegistry.path,
+                { orgId },
+              ),
+              isActive: !!matchPath(
+                absoluteRouteMap.children.org.children.agentRegistry.wildPath,
+                pathname,
+              ),
+            },
+          ]
+        : []),
       ...(navVisibility.shadowAgents
         ? [
             {
