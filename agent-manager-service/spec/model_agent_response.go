@@ -41,7 +41,7 @@ type AgentResponse struct {
 	// User-defined key/value labels. Keys are 1-63 characters of [a-zA-Z0-9._-] starting and ending alphanumeric (not enforceable here as an OpenAPI 3.0 property-name pattern — validated server-side); values follow the same rules but may be empty. At most 10 labels per resource.
 	Labels    *map[string]string   `json:"labels,omitempty"`
 	CreatedBy *AgentCreatedBy      `json:"createdBy,omitempty"`
-	Registry  *AgentRegistryRecord `json:"registry,omitempty"`
+	Registry  *AgentRegistryDetail `json:"registry,omitempty"`
 }
 
 // NewAgentResponse instantiates a new AgentResponse object
@@ -550,9 +550,9 @@ func (o *AgentResponse) SetCreatedBy(v AgentCreatedBy) {
 }
 
 // GetRegistry returns the Registry field value if set, zero value otherwise.
-func (o *AgentResponse) GetRegistry() AgentRegistryRecord {
+func (o *AgentResponse) GetRegistry() AgentRegistryDetail {
 	if o == nil || IsNil(o.Registry) {
-		var ret AgentRegistryRecord
+		var ret AgentRegistryDetail
 		return ret
 	}
 	return *o.Registry
@@ -560,7 +560,7 @@ func (o *AgentResponse) GetRegistry() AgentRegistryRecord {
 
 // GetRegistryOk returns a tuple with the Registry field value if set, nil otherwise
 // and a boolean to check if the value has been set.
-func (o *AgentResponse) GetRegistryOk() (*AgentRegistryRecord, bool) {
+func (o *AgentResponse) GetRegistryOk() (*AgentRegistryDetail, bool) {
 	if o == nil || IsNil(o.Registry) {
 		return nil, false
 	}
@@ -576,8 +576,8 @@ func (o *AgentResponse) HasRegistry() bool {
 	return false
 }
 
-// SetRegistry gets a reference to the given AgentRegistryRecord and assigns it to the Registry field.
-func (o *AgentResponse) SetRegistry(v AgentRegistryRecord) {
+// SetRegistry gets a reference to the given AgentRegistryDetail and assigns it to the Registry field.
+func (o *AgentResponse) SetRegistry(v AgentRegistryDetail) {
 	o.Registry = &v
 }
 

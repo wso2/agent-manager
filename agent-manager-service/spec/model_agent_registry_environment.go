@@ -20,9 +20,10 @@ var _ MappedNullable = &AgentRegistryEnvironment{}
 
 // AgentRegistryEnvironment The agent in one environment.
 type AgentRegistryEnvironment struct {
-	Name             string `json:"name"`
-	DisplayName      string `json:"displayName"`
-	IsProduction     bool   `json:"isProduction"`
+	Name         string `json:"name"`
+	DisplayName  string `json:"displayName"`
+	IsProduction bool   `json:"isProduction"`
+	// On the list (GET /orgs/{org}/agents?view=registry), the status comes from the release binding alone: active means the binding is applied, not that the agent's pods are ready, so an agent that is still starting or fails to start shows as active. The single-agent view (GET .../agents/{agent}?view=registry) also checks the pods and reports in-progress or failed for those.
 	DeploymentStatus string `json:"deploymentStatus"`
 	// Absent when the agent was never deployed here.
 	LastDeployedAt *time.Time                 `json:"lastDeployedAt,omitempty"`

@@ -259,6 +259,14 @@ export interface AgentRegistryApiEnvironment {
   governance?: AgentRegistryApiGovernance;
 }
 
+/**
+ * The registry part of GET agent with view=registry: the agent's deployment and governance in
+ * each environment. What the agent is comes from the agent response itself.
+ */
+export interface AgentRegistryApiDetail {
+  environments: AgentRegistryApiEnvironment[];
+}
+
 export interface AgentRegistryApiRecord {
   description?: string;
   hosting: AgentRegistryHosting;

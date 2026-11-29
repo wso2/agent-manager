@@ -2748,7 +2748,6 @@ func TestGetAgentWithRegistry_FillsGovernancePerEnvironment(t *testing.T) {
 
 	require.NoError(t, err)
 	require.NotNil(t, agent.Registry)
-	assert.Equal(t, "a2a-agent", agent.Registry.Interface)
 	assert.Equal(t, []models.AgentRegistryEnvironment{
 		{
 			Name: "development", DisplayName: "Development", DeploymentStatus: client.DeploymentStatusActive,

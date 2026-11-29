@@ -1630,8 +1630,8 @@ func (s *agentManagerService) GetAgentWithRegistry(ctx context.Context, ouID, pr
 	if err != nil {
 		return nil, err
 	}
-	record := registryRecordFromComponent(agent)
-	record.CreatedBy = agent.CreatedBy
+	isExternal := agent.Provisioning.Type == string(utils.ExternalAgent)
+	record := &models.AgentRegistryDetail{}
 
 	// Step 2: read the agent's deployments and governance in every environment at once.
 	// Environments and deployments are required: without them there is nothing to show, so
@@ -1702,7 +1702,7 @@ func (s *agentManagerService) GetAgentWithRegistry(ctx context.Context, ouID, pr
 		})
 	}
 	// Agent Manager does not serve an external agent's endpoint, so it has no security to show.
-	if record.Hosting != models.AgentRegistryHostingExternal && s.agentConfigRepo != nil {
+	if !isExternal && s.agentConfigRepo != nil {
 		optional(models.AgentRegistrySectionEndpointSecurity, func() (err error) {
 			// Every environment's saved endpoint security in one query.
 			endpoints, err = s.agentConfigRepo.ListByAgent(gctx, ouID, projectName, agentName)

@@ -2393,7 +2393,7 @@ type ApiGetAgentRequest struct {
 	view       *string
 }
 
-// &#x60;registry&#x60; adds the agent&#39;s registry record, with its governance in each environment, for the org-level agent overview. Leave it out for the agent details alone.
+// &#x60;registry&#x60; adds the agent&#39;s deployment and governance in each environment (&#x60;registry&#x60;), for the org-level agent overview. Leave it out for the agent details alone.
 func (r ApiGetAgentRequest) View(view string) ApiGetAgentRequest {
 	r.view = &view
 	return r

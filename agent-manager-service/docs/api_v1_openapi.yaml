@@ -669,8 +669,8 @@ paths:
           in: query
           required: false
           description: >-
-            `registry` adds the agent's registry record, with its governance in
-            each environment, for the org-level agent overview. Leave it out
+            `registry` adds the agent's deployment and governance in each
+            environment (`registry`), for the org-level agent overview. Leave it out
             for the agent details alone.
           schema:
             type: string
@@ -16692,7 +16692,7 @@ components:
         createdBy:
           $ref: "#/components/schemas/AgentCreatedBy"
         registry:
-          $ref: "#/components/schemas/AgentRegistryRecord"
+          $ref: "#/components/schemas/AgentRegistryDetail"
       required:
         - uuid
         - name
@@ -16866,11 +16866,26 @@ components:
         - displayName
         - projectName
         - projectDisplayName
+    AgentRegistryDetail:
+      type: object
+      description: >-
+        The agent's registry details on GET agent with `view=registry`: its
+        deployment and governance in each environment. What the agent is
+        (description, labels, creator, kind, hosting, interface) is in the
+        agent response itself, so it is not repeated here.
+      required:
+        - environments
+      properties:
+        environments:
+          type: array
+          description: The environments of the agent's project pipeline, in pipeline order.
+          items:
+            $ref: "#/components/schemas/AgentRegistryEnvironment"
     AgentRegistryRecord:
       type: object
       description: >-
-        The agent's org-level registry record, returned only with
-        `view=registry`. Read from existing data: the agent's component,
+        The agent's org-level registry record, returned on the org agent list
+        with `view=registry`. Read from existing data: the agent's component,
         its AgentID record and its configurations.
       required:
         - hosting
@@ -16942,6 +16957,12 @@ components:
           type: boolean
         deploymentStatus:
           type: string
+          description: >-
+            On the list (GET /orgs/{org}/agents?view=registry), the status comes from the
+            release binding alone: active means the binding is applied, not that the agent's
+            pods are ready, so an agent that is still starting or fails to start shows as
+            active. The single-agent view (GET .../agents/{agent}?view=registry) also checks
+            the pods and reports in-progress or failed for those.
           enum:
             - not-deployed
             - in-progress

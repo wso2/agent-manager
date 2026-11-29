@@ -50,7 +50,7 @@ type AgentResponse struct {
 	// provisioning wired up, or when the id couldn't be resolved to a user.
 	CreatedBy *AgentCreatedBy `json:"createdBy,omitempty"`
 	// Registry is set only for the registry view (GET agent with view=registry).
-	Registry *AgentRegistryRecord `json:"registry,omitempty"`
+	Registry *AgentRegistryDetail `json:"registry,omitempty"`
 }
 
 // AgentSummary is the lightweight, org-wide agent listing shape: just enough
@@ -83,6 +83,13 @@ type AgentRegistryRecord struct {
 	CreatedBy    *AgentCreatedBy
 	Labels       map[string]string
 	CreatedAt    time.Time
+	Environments []AgentRegistryEnvironment
+}
+
+// AgentRegistryDetail is the registry view of one agent: its deployment and governance in
+// each environment. What the agent is (description, labels, creator, kind) is in the agent
+// response itself, so it is not repeated here.
+type AgentRegistryDetail struct {
 	Environments []AgentRegistryEnvironment
 }
 
