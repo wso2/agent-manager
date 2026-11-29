@@ -25,7 +25,7 @@ import time
 from collections.abc import Callable, Iterable, Mapping
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, SupportsIndex
 
 import pytest
 
@@ -951,18 +951,61 @@ def test_the_results_file_is_saved_when_no_agent_was_found(tmp_path: Path) -> No
     assert [p.name for p in tmp_path.iterdir() if p.name.startswith(".")] == []  # No temporary file left.
 
 
-def test_results_over_the_limits_are_not_saved_but_the_report_is(
+def _left_out_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> "Run":
+    monkeypatch.setattr("amp_shadow_runner.publish.MAX_AGENTS", 1)
+    repos = RepositoryList((_repo("a"), _repo("b"), _repo("c")))
+    return Run(tmp_path, FakeSource(repos, {"a": {"agent.py": AGENT}, "b": {"agent.py": AGENT}}))
+
+
+def test_named_repositories_whose_agents_do_not_fit_are_left_out_with_the_repos_to_scan_again(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr("amp_shadow_runner.publish.MAX_AGENTS", 0)
+    run = _left_out_run(tmp_path, monkeypatch)
+    assert run(_config(all_repositories=False, repositories=("a", "b", "c"))) == ExitCode.PARTIAL_FAILURE
+    assert run.body["scannedRepositories"] == ["a", "c"]
+    assert [f["name"] for f in run.body["failedRepositories"]] == ["b"]
+    assert run.results["results"] == run.body
+    assert run.results["summary"]["repositoriesFailed"] == 1
+    assert "  ! 1 repository not in the results: Agent Manager takes at most" in run.text
+    assert "Agent Manager keeps the agents it already has of them." in run.text
+    assert "\n      --repos=b\n" in run.text
+
+
+def test_a_scan_of_every_repository_does_not_suggest_repos(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # A --repos scan of a platform that scans every repository would mark the others' agents gone.
+    run = _left_out_run(tmp_path, monkeypatch)
+    assert run() == ExitCode.PARTIAL_FAILURE
+    assert [f["name"] for f in run.body["failedRepositories"]] == ["b"]
+    assert "--repos=" not in run.text
+    assert "list fewer repositories in each platform" in run.text
+
+
+def test_all_results_fitting_print_no_left_out_warning(tmp_path: Path) -> None:
     run = Run(tmp_path, FakeSource(RepositoryList((_repo("a"),)), {"a": {"agent.py": AGENT}}))
-    assert run() == ExitCode.RUNTIME_ERROR
+    assert run() == ExitCode.OK
+    assert "not in the results" not in run.text
+
+
+def test_a_token_that_expires_while_the_upload_question_waits_points_to_the_console(tmp_path: Path) -> None:
+    now = [T0]
+
+    class Late(list[str]):
+        """The answers; the hour runs out while the last one, to the upload question, is awaited."""
+
+        def pop(self, index: SupportsIndex = -1) -> str:
+            answer = super().pop(index)
+            if not self:
+                now[0] += 3600
+            return answer
+
+    run = Run(tmp_path, FakeSource(RepositoryList((_repo("a"),)), {"a": {"agent.py": AGENT}}))
+    config = _config(token_expires_at=datetime.fromtimestamp(T0 + 1800, UTC))
+    code = run(config, yes=False, tty=True, answers=Late(["y\n", "y\n"]), clock=lambda: now[0])
+    assert code == ExitCode.OK  # As when the scan outlives the token: the console can take the file.
+    assert UPLOAD_QUESTION in run.text
     assert run.publisher.bodies == []
-    assert read_report(run.report_path).scan_id == SCAN_ID
-    assert not run.results_path.exists()
-    assert "  Results    not saved\n" in run.text
-    assert "  ! The scan found 1 agents to publish, and Agent Manager takes at most 0" in run.text
-    assert UPLOAD_QUESTION not in run.text and "Uploaded" not in run.text
+    assert "! Not uploaded: the scan token has expired.\n" in run.text
+    assert f"  Upload {run.results_path}\n" in run.text
 
 
 @pytest.mark.parametrize(

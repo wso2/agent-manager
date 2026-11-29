@@ -35,10 +35,15 @@ from amp_shadow_runner.engine.files import Tag
 from amp_shadow_runner.exitcodes import ExitCode
 from amp_shadow_runner.httpclient import HttpClient
 from amp_shadow_runner.publish import (
+    LEFT_OUT_REASON,
     PUBLISH_PATH,
+    TOO_MANY_REASON,
+    LeftOut,
     Publisher,
     PublishError,
+    body_exit_code,
     build_body,
+    left_out,
     report_exit_code,
     reviewed_by,
 )
@@ -202,10 +207,45 @@ def test_evidence_is_cut_to_the_first_50() -> None:
     assert [e["source"] for e in evidence] == [f"src/f{i}.py" for i in range(50)]
 
 
-def test_too_many_agents_is_refused() -> None:
-    findings = [dataclasses.replace(_finding("A"), external_id=f"r:p:{i}") for i in range(1001)]
-    with pytest.raises(PublishError, match="1001 agents to publish.*at most 1000.*cannot be uploaded"):
-        build_body(_report(*findings))
+def _agents(repo: str, count: int) -> RepositoryReport:
+    findings = tuple(dataclasses.replace(_finding("A"), external_id=f"{repo}:p:{i}") for i in range(count))
+    return RepositoryReport(repo, RepositoryStatus.SCANNED, findings=findings)
+
+
+def test_repositories_whose_agents_do_not_fit_are_sent_as_failed() -> None:
+    report = dataclasses.replace(
+        _report(),
+        repositories=(_agents("ai", 400), _agents("kernel", 400), _agents("mastra", 300), _agents("crews", 70)),
+    )
+    body = build_body(report)
+    assert body["scannedRepositories"] == ["ai", "kernel", "crews"]  # A later one that fits is still sent.
+    assert body["failedRepositories"] == [{"name": "mastra", "reason": LEFT_OUT_REASON.format(limit=1000)}]
+    assert len(body["agents"]) == 870
+    assert body["complete"] is True
+    assert left_out(report, body) == (LeftOut("mastra", 300),)
+    assert body_exit_code(body) == ExitCode.PARTIAL_FAILURE
+
+
+def test_a_repository_over_the_limit_on_its_own_does_not_stop_the_others() -> None:
+    report = dataclasses.replace(_report(), repositories=(_agents("big", 1001), _agents("bot", 2)))
+    body = build_body(report)
+    assert body["scannedRepositories"] == ["bot"]
+    assert body["failedRepositories"] == [{"name": "big", "reason": TOO_MANY_REASON.format(count=1001, limit=1000)}]
+    assert len(body["agents"]) == 2
+    assert left_out(report, body) == (LeftOut("big", 1001),)
+
+
+def test_exactly_the_limit_is_sent_whole() -> None:
+    report = dataclasses.replace(_report(), repositories=(_agents("a", 600), _agents("b", 400)))
+    body = build_body(report)
+    assert (body["scannedRepositories"], body["failedRepositories"], len(body["agents"])) == (["a", "b"], [], 1000)
+    assert left_out(report, body) == ()
+
+
+def test_a_repository_that_failed_to_scan_is_not_counted_as_left_out() -> None:
+    failed = RepositoryReport("broken", RepositoryStatus.FAILED, reason="could not be downloaded")
+    report = _report(_finding("A"), extra=(failed,))
+    assert left_out(report, build_body(report)) == ()
 
 
 def test_too_many_repository_names_is_refused() -> None:
