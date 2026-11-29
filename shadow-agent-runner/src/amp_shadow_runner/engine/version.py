@@ -19,5 +19,5 @@
 ENGINE_VERSION = "0.1.1"
 """Version of the scan engine. Bump it when matching or classification behaviour changes."""
 
-RULE_PACK_ID = "builtin-2"
+RULE_PACK_ID = "builtin-3"
 """Identity of the bundled signature rule pack. Bump the number when a signature is added, changed or removed."""
