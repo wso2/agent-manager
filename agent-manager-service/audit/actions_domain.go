@@ -377,7 +377,6 @@ func init() {
 		"scanId":   KindIdentifier,
 		"clientId": KindIdentifier,
 		"aiReview": KindFlag,
-		"llmJudge": KindFlag,
 	})
 	// A scan command publishing with its scan token, or a signed-in user
 	// uploading its results file. With a scan token no RBAC user is behind

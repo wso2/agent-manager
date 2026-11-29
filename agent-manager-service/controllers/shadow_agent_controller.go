@@ -337,7 +337,7 @@ func (c *shadowAgentController) CreateRunnerScan(w http.ResponseWriter, r *http.
 		utils.WriteErrorResponse(w, http.StatusBadRequest, "Invalid request body")
 		return
 	}
-	opts := models.ShadowScanOptions{AIReview: req.AiReview, LLMJudge: req.LlmJudge, DirectUpload: req.GetDirectUpload()}
+	opts := models.ShadowScanOptions{AIReview: req.AiReview, DirectUpload: req.GetDirectUpload()}
 	res, err := c.svc.CreateRunnerScan(r.Context(), middleware.OUIDFromRequest(r), id, opts)
 	if err != nil {
 		writeShadowError(w, r, err, "Failed to create the scan command")
@@ -950,7 +950,7 @@ func toShadowScanResponse(s *models.ShadowScan, withRepositories bool) spec.Shad
 		RequestedBy:   s.RequestedBy, StartedAt: s.StartedAt, FinishedAt: s.FinishedAt, CreatedAt: s.CreatedAt,
 		InventoryUpload: s.Options.InventoryUpload,
 		Options: &spec.ShadowScanOptions{
-			AiReview: &s.Options.AIReview, LlmJudge: &s.Options.LLMJudge, DirectUpload: &s.Options.DirectUpload,
+			AiReview: &s.Options.AIReview, DirectUpload: &s.Options.DirectUpload,
 		},
 	}
 	if resp.ConnectionIds == nil {

@@ -209,11 +209,10 @@ export function parseCodeLocation(externalId: string): CodeLocation {
 /** Who confirmed a code agent; agents published before AI review existed are rule-proven. */
 function reviewedByOf(f: ShadowFindingDetail): ShadowReviewedBy {
   const v = f.reviewedBy ?? f.attributes?.reviewedBy;
-  return v === "ai_review" || v === "ai_review_judge" ? v : "rules";
+  return v === "ai_review" ? v : "rules";
 }
 
 export function confirmedByText(reviewedBy: ShadowReviewedBy): string {
-  if (reviewedBy === "ai_review_judge") return "Confirmed by AI review, checked by a second model";
   if (reviewedBy === "ai_review") return "Confirmed by AI review";
   return "Confirmed by detection rules";
 }

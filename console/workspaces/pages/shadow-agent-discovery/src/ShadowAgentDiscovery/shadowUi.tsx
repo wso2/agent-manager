@@ -194,7 +194,7 @@ export function OnboardingChip({ onboarded }: { onboarded: boolean }) {
  * the rules proved.
  */
 export function AiReviewChip({ reviewedBy }: { reviewedBy?: ShadowReviewedBy }) {
-  if (reviewedBy !== "ai_review" && reviewedBy !== "ai_review_judge") return null;
+  if (reviewedBy !== "ai_review") return null;
   // describeChild keeps "AI" as the chip's accessible name.
   return (
     <Tooltip

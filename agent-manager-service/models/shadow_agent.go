@@ -268,8 +268,6 @@ func (ShadowScan) TableName() string { return "shadow_scans" }
 type ShadowScanOptions struct {
 	// AIReview sends the matches the rules cannot prove to the customer's LLM.
 	AIReview bool `json:"aiReview,omitempty"`
-	// LLMJudge makes a second model confirm the reviewer; needs AIReview.
-	LLMJudge bool `json:"llmJudge,omitempty"`
 	// DirectUpload gave the scan command a scan token to publish its results
 	// with. Without it the results file is uploaded from the console.
 	DirectUpload bool `json:"directUpload,omitempty"`

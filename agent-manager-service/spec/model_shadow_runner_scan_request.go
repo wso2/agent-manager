@@ -21,8 +21,6 @@ var _ MappedNullable = &ShadowRunnerScanRequest{}
 type ShadowRunnerScanRequest struct {
 	// Matches the rules cannot prove go to the customer's LLM for review.
 	AiReview bool `json:"aiReview"`
-	// A second model must confirm the reviewer. Only with aiReview.
-	LlmJudge bool `json:"llmJudge"`
 	// Issue a scan token so the scan command can publish its results itself. Without it no token is issued, and the results file is uploaded from the console.
 	DirectUpload *bool `json:"directUpload,omitempty"`
 }
@@ -31,10 +29,9 @@ type ShadowRunnerScanRequest struct {
 // This constructor will assign default values to properties that have it defined,
 // and makes sure properties required by API are set, but the set of arguments
 // will change when the set of required properties is changed
-func NewShadowRunnerScanRequest(aiReview bool, llmJudge bool) *ShadowRunnerScanRequest {
+func NewShadowRunnerScanRequest(aiReview bool) *ShadowRunnerScanRequest {
 	this := ShadowRunnerScanRequest{}
 	this.AiReview = aiReview
-	this.LlmJudge = llmJudge
 	var directUpload bool = false
 	this.DirectUpload = &directUpload
 	return &this
@@ -72,30 +69,6 @@ func (o *ShadowRunnerScanRequest) GetAiReviewOk() (*bool, bool) {
 // SetAiReview sets field value
 func (o *ShadowRunnerScanRequest) SetAiReview(v bool) {
 	o.AiReview = v
-}
-
-// GetLlmJudge returns the LlmJudge field value
-func (o *ShadowRunnerScanRequest) GetLlmJudge() bool {
-	if o == nil {
-		var ret bool
-		return ret
-	}
-
-	return o.LlmJudge
-}
-
-// GetLlmJudgeOk returns a tuple with the LlmJudge field value
-// and a boolean to check if the value has been set.
-func (o *ShadowRunnerScanRequest) GetLlmJudgeOk() (*bool, bool) {
-	if o == nil {
-		return nil, false
-	}
-	return &o.LlmJudge, true
-}
-
-// SetLlmJudge sets field value
-func (o *ShadowRunnerScanRequest) SetLlmJudge(v bool) {
-	o.LlmJudge = v
 }
 
 // GetDirectUpload returns the DirectUpload field value if set, zero value otherwise.
@@ -141,7 +114,6 @@ func (o ShadowRunnerScanRequest) MarshalJSON() ([]byte, error) {
 func (o ShadowRunnerScanRequest) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
 	toSerialize["aiReview"] = o.AiReview
-	toSerialize["llmJudge"] = o.LlmJudge
 	if !IsNil(o.DirectUpload) {
 		toSerialize["directUpload"] = o.DirectUpload
 	}

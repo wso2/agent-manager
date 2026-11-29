@@ -65,7 +65,7 @@ def sleeps() -> list[float]:
 
 
 def _client(server: _Server, provider: LlmProvider, sleeps: list[float], *, path: str = "") -> LlmClient:
-    settings = LlmSettings(provider, server.url(path), "review-model", None, KEY)
+    settings = LlmSettings(provider, server.url(path), "review-model", KEY)
     return LlmClient(settings, http=llm_http_client(timeout=2, sleep=sleeps.append))
 
 
@@ -126,8 +126,8 @@ def test_anthropic_request_and_answer(server: _Server, sleeps: list[float]) -> N
 
 def test_the_model_is_the_one_asked_for(server: _Server, sleeps: list[float]) -> None:
     server.route("/chat/completions", _json(200, {"choices": [{"message": {"content": "ok"}}]}))
-    _client(server, "openai", sleeps).complete(SYSTEM, USER, model="judge-model", max_tokens=10)
-    assert json.loads(server.seen[0].body)["model"] == "judge-model"
+    _client(server, "openai", sleeps).complete(SYSTEM, USER, model="other-model", max_tokens=10)
+    assert json.loads(server.seen[0].body)["model"] == "other-model"
 
 
 def test_429_is_retried(server: _Server, sleeps: list[float]) -> None:
@@ -179,7 +179,7 @@ def test_a_redirect_on_post_is_refused_and_the_key_goes_nowhere_else(
 
 
 def test_a_network_error_is_an_llm_error(sleeps: list[float]) -> None:
-    settings = LlmSettings("openai", "http://127.0.0.1:9", "m", None, KEY)
+    settings = LlmSettings("openai", "http://127.0.0.1:9", "m", KEY)
     client = LlmClient(settings, http=llm_http_client(timeout=1, sleep=sleeps.append))
     exc = _fails(lambda: _complete(client))
     assert exc.status is None
@@ -210,7 +210,7 @@ def test_unexpected_shapes_are_llm_errors(
 
 
 def test_settings_repr_hides_the_key() -> None:
-    assert KEY not in repr(LlmSettings("openai", "https://api.openai.com/v1", "m", "j", KEY))
+    assert KEY not in repr(LlmSettings("openai", "https://api.openai.com/v1", "m", KEY))
 
 
 def test_529_overloaded_is_retried_at_most_three_times(server: _Server, sleeps: list[float]) -> None:
@@ -230,7 +230,7 @@ def test_a_timeout_is_not_retried(server: _Server, sleeps: list[float]) -> None:
         return OK
 
     server.route("/chat/completions", slow)
-    settings = LlmSettings("openai", server.url(""), "m", None, KEY)
+    settings = LlmSettings("openai", server.url(""), "m", KEY)
     client = LlmClient(settings, http=llm_http_client(timeout=0.1, sleep=sleeps.append))
     exc = _fails(lambda: _complete(client))
     assert exc.status is None

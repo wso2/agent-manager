@@ -291,8 +291,6 @@ export interface ShadowScanFailedRepository {
 export interface ShadowRunnerScanRequest {
   /** Send matches the rules cannot prove to the customer's LLM for review. */
   aiReview: boolean;
-  /** A second model must agree with the reviewer; needs aiReview. */
-  llmJudge: boolean;
   /**
    * The command may upload its results with a one-hour scan token. Off, no
    * token is issued and the results file is uploaded from the console.
@@ -424,8 +422,8 @@ export interface ShadowFindingSummary {
   hidden: boolean;
 }
 
-/** Who confirmed a code agent: the scan's rules, AI review, or AI review and the LLM judge. */
-export type ShadowReviewedBy = "rules" | "ai_review" | "ai_review_judge";
+/** Who confirmed a code agent: the scan's rules or AI review. */
+export type ShadowReviewedBy = "rules" | "ai_review";
 
 export interface ShadowFindingListResponse {
   findings: ShadowFindingSummary[];

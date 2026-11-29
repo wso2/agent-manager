@@ -17,8 +17,8 @@
 """Publish a scan's confirmed agents to Agent Manager (``POST .../shadow-agent-publisher/scans/{id}/results``).
 
 Only certain agents are published: a finding the rules prove (``reviewedBy: "rules"``), or a Not-sure finding
-that AI review confirmed, which the review marks with the attribute ``reviewedBy`` ``ai_review`` or
-``ai_review_judge``. Findings in test code are never published. Each agent carries only allow-listed
+that AI review confirmed, which the review marks with the attribute ``reviewedBy`` ``ai_review``.
+Findings in test code are never published. Each agent carries only allow-listed
 attributes and its evidence, with codes prefixed by the provider (``github.``). No
 source code, prompt or secret is ever sent.
 
@@ -60,8 +60,8 @@ MAX_REASON_CHARS = 300
 """Agent Manager keeps this many characters of a failed repository's reason."""
 
 REVIEWED_BY_RULES = "rules"
-REVIEWED_BY_AI = frozenset({"ai_review", "ai_review_judge"})
-"""The ``reviewedBy`` values AI review sets on a Not-sure finding it confirmed."""
+REVIEWED_BY_AI = "ai_review"
+"""The ``reviewedBy`` value AI review sets on a Not-sure finding it confirmed."""
 PUBLISHED_ATTRIBUTES = frozenset({"framework", "model", "tools", "labels", "branch", "projectPath", "language"})
 """Finding attributes that are published, each only when the finding has it; ``reviewedBy`` is added here.
 ``branch``, ``projectPath`` and ``language`` let Agent Manager prefill deploying the agent."""
@@ -116,14 +116,14 @@ def reviewed_by(finding: Finding) -> str | None:
     """Who confirmed ``finding`` (its ``reviewedBy``), or None when it is not published.
 
     A proven finding is confirmed by the rules. A Not-sure finding is published only when AI review set
-    ``reviewedBy`` to ``ai_review`` or ``ai_review_judge`` on it. Test findings are never published.
+    ``reviewedBy`` to ``ai_review`` on it. Test findings are never published.
     """
     if finding.tag == "test":
         return None
     if finding.verdict == Verdict.PROVEN:
         return REVIEWED_BY_RULES
     value = finding.attributes.get("reviewedBy")
-    return value if isinstance(value, str) and value in REVIEWED_BY_AI else None
+    return REVIEWED_BY_AI if value == REVIEWED_BY_AI else None
 
 
 def build_body(report: Report) -> dict[str, Any]:

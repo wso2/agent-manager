@@ -170,9 +170,6 @@ func NewShadowAgentServiceWithScanRunner(
 func (s *shadowAgentService) CreateRunnerScan(
 	ctx context.Context, ouID string, id uuid.UUID, opts models.ShadowScanOptions,
 ) (*ShadowRunnerScan, error) {
-	if opts.LLMJudge && !opts.AIReview {
-		return nil, fmt.Errorf("%w: the LLM judge needs AI review", utils.ErrInvalidInput)
-	}
 	c, err := s.loadConnection(ctx, ouID, id)
 	if err != nil {
 		return nil, err
@@ -213,7 +210,6 @@ func (s *shadowAgentService) CreateRunnerScan(
 		audit.Detail("scanId", scanID.String()),
 		audit.Detail("clientId", s.runner.ClientID),
 		audit.Detail("aiReview", opts.AIReview),
-		audit.Detail("llmJudge", opts.LLMJudge),
 	)
 	if err != nil {
 		return nil, err

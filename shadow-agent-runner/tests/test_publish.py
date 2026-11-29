@@ -142,7 +142,7 @@ def test_body_has_only_publishable_agents_and_the_repository_lists() -> None:
     report = _report(
         _finding("Proven", attributes={"model": "gpt-4o", "tools": [{"type": "function", "name": "s"}]}),
         _finding("Maybe", verdict=Verdict.NOT_SURE),
-        _finding("Reviewed", verdict=Verdict.NOT_SURE, attributes={"reviewedBy": "ai_review_judge"}),
+        _finding("Reviewed", verdict=Verdict.NOT_SURE, attributes={"reviewedBy": "ai_review"}),
         _finding("Forged", verdict=Verdict.NOT_SURE, attributes={"reviewedBy": "rules"}),
         _finding("InTests", tag="test"),
         _finding("Demo", tag="example", attributes={"labels": {"codeArea": "example"}}),
@@ -175,7 +175,7 @@ def test_body_has_only_publishable_agents_and_the_repository_lists() -> None:
             {"code": "github.d2_agent_import", "source": "src/f1.py", "observed": {"imports": 1}},
         ],
     }
-    assert reviewed["attributes"]["reviewedBy"] == "ai_review_judge"
+    assert reviewed["attributes"]["reviewedBy"] == "ai_review"
     assert demo["attributes"]["labels"] == {"codeArea": "example"}
 
 

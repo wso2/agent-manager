@@ -62,13 +62,12 @@ class LlmError(Exception):
 class LlmSettings:
     """The LLM for AI review. ``repr`` never shows the key.
 
-    ``url`` has no trailing slash. ``judge_model`` is None without ``--judge``.
+    ``url`` has no trailing slash.
     """
 
     provider: LlmProvider
     url: str
     model: str
-    judge_model: str | None
     api_key: str = field(repr=False)
 
 
