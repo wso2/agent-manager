@@ -2526,7 +2526,7 @@ func TestListOrgAgentRegistry_FillsRecordFromComponent(t *testing.T) {
 		ListDeploymentPipelinesFunc: func(_ context.Context, _ string) ([]*models.DeploymentPipelineResponse, error) {
 			return nil, nil
 		},
-		ListAgentDeploymentStatesFunc: func(_ context.Context, _ string) ([]models.AgentDeploymentState, error) {
+		ListAgentDeploymentStatesFunc: func(_ context.Context, _ string, _ []string) ([]models.AgentDeploymentState, error) {
 			return nil, nil
 		},
 	}
@@ -2601,7 +2601,9 @@ func TestListOrgAgentRegistry_FillsEnvironmentsAndCreator(t *testing.T) {
 				}},
 			}}, nil
 		},
-		ListAgentDeploymentStatesFunc: func(_ context.Context, _ string) ([]models.AgentDeploymentState, error) {
+		// Only the agents' release bindings are asked for, by name.
+		ListAgentDeploymentStatesFunc: func(_ context.Context, _ string, agentNames []string) ([]models.AgentDeploymentState, error) {
+			assert.ElementsMatch(t, []string{"notes", "outside"}, agentNames)
 			return []models.AgentDeploymentState{{
 				ProjectName: "proj1", AgentName: "notes", EnvironmentName: "development",
 				Status: client.DeploymentStatusActive, LastDeployedAt: &deployedAt,
@@ -2996,7 +2998,7 @@ func TestListOrgAgentRegistry_CreatorLookupFailureKeepsID(t *testing.T) {
 		ListDeploymentPipelinesFunc: func(_ context.Context, _ string) ([]*models.DeploymentPipelineResponse, error) {
 			return nil, nil
 		},
-		ListAgentDeploymentStatesFunc: func(_ context.Context, _ string) ([]models.AgentDeploymentState, error) {
+		ListAgentDeploymentStatesFunc: func(_ context.Context, _ string, _ []string) ([]models.AgentDeploymentState, error) {
 			return nil, nil
 		},
 	}
@@ -3049,7 +3051,7 @@ func TestListOrgAgentRegistry_ManyCreatorsAreLookedUpInParallel(t *testing.T) {
 		ListDeploymentPipelinesFunc: func(_ context.Context, _ string) ([]*models.DeploymentPipelineResponse, error) {
 			return nil, nil
 		},
-		ListAgentDeploymentStatesFunc: func(_ context.Context, _ string) ([]models.AgentDeploymentState, error) {
+		ListAgentDeploymentStatesFunc: func(_ context.Context, _ string, _ []string) ([]models.AgentDeploymentState, error) {
 			return nil, nil
 		},
 	}
@@ -3097,7 +3099,7 @@ func TestListOrgAgentRegistry_DeploymentReadFailureFailsList(t *testing.T) {
 		ListDeploymentPipelinesFunc: func(_ context.Context, _ string) ([]*models.DeploymentPipelineResponse, error) {
 			return nil, nil
 		},
-		ListAgentDeploymentStatesFunc: func(_ context.Context, _ string) ([]models.AgentDeploymentState, error) {
+		ListAgentDeploymentStatesFunc: func(_ context.Context, _ string, _ []string) ([]models.AgentDeploymentState, error) {
 			return nil, errors.New("openchoreo unavailable")
 		},
 	}
@@ -3130,7 +3132,7 @@ func TestListOrgAgentRegistry_ReportsTheRightErrorWhenReadsRunTogether(t *testin
 			ListDeploymentPipelinesFunc: func(_ context.Context, _ string) ([]*models.DeploymentPipelineResponse, error) {
 				return nil, nil
 			},
-			ListAgentDeploymentStatesFunc: func(_ context.Context, _ string) ([]models.AgentDeploymentState, error) {
+			ListAgentDeploymentStatesFunc: func(_ context.Context, _ string, _ []string) ([]models.AgentDeploymentState, error) {
 				return nil, nil
 			},
 		}

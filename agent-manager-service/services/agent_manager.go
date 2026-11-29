@@ -1585,24 +1585,39 @@ func (s *agentManagerService) ListOrgAgentRegistry(ctx context.Context, ouID str
 	s.logger.Info("Listing the agent registry of organization", "ouID", ouID)
 
 	// Step 1: read everything at once. The org-wide reads and the creators do not depend on
-	// the projects, so they do not wait for them.
+	// the projects, so they do not wait for them. The deployments do: only the agents'
+	// release bindings are read, by name.
 	var (
 		projects    []*models.ProjectResponse
 		agents      []*models.AgentResponse
 		projectsErr error
+		deployments []models.AgentDeploymentState
 		orgData     registryOrgData
 		creators    map[string]*models.AgentCreatedBy
 	)
 	g, gctx := errgroup.WithContext(ctx)
 	g.Go(func() error {
 		projects, agents, projectsErr = s.listOrgProjectsAndAgents(gctx, ouID)
-		return projectsErr
+		if projectsErr != nil {
+			return projectsErr
+		}
+		agentNames := make([]string, len(agents))
+		for i, a := range agents {
+			agentNames[i] = a.Name
+		}
+		var err error
+		deployments, err = s.ocClient.ListAgentDeploymentStates(gctx, ouID, agentNames)
+		if err != nil {
+			s.logger.Error("Failed to read agent deployments", "ouID", ouID, "error", err)
+			return fmt.Errorf("failed to list agent deployments: %w", err)
+		}
+		return nil
 	})
 	g.Go(func() error {
 		var err error
 		orgData, err = s.readRegistryOrgData(gctx, ouID)
 		if err != nil {
-			s.logger.Error("Failed to read agent deployments", "ouID", ouID, "error", err)
+			s.logger.Error("Failed to read the organization's environments and agent configurations", "ouID", ouID, "error", err)
 		}
 		return err
 	})
@@ -1619,6 +1634,7 @@ func (s *agentManagerService) ListOrgAgentRegistry(ctx context.Context, ouID str
 		}
 		return nil, err
 	}
+	orgData.deployments = deployments
 	summaries := agentSummaries(projects, agents)
 
 	// Step 2: what each agent is, from its component, and who created it.
@@ -1889,15 +1905,14 @@ func a2aCardSkills(card json.RawMessage) ([]models.AgentRegistryA2ASkill, bool) 
 	return parsed.Skills, true
 }
 
-// readRegistryOrgData reads what the registry list needs about every agent's environments:
-// the status and last deploy time of each release binding, and the LLM providers and MCP
-// servers each agent is configured with. It costs five org-wide reads (environments,
-// pipelines, release bindings, LLM providers, MCP servers), however many agents there are.
+// readRegistryOrgData reads what the registry list needs about the organization's environments
+// and every agent's configuration: the environments, the pipelines, and the LLM providers and
+// MCP servers each agent is configured with. It costs four org-wide reads, however many agents
+// there are. The deployments are read separately, once the agents are known.
 func (s *agentManagerService) readRegistryOrgData(ctx context.Context, ouID string) (registryOrgData, error) {
 	var (
 		environments []*models.EnvironmentResponse
 		pipelines    []*models.DeploymentPipelineResponse
-		deployments  []models.AgentDeploymentState
 		llmProviders []repositories.AgentEnvironmentResource
 		mcpServers   []repositories.AgentEnvironmentResource
 	)
@@ -1915,14 +1930,6 @@ func (s *agentManagerService) readRegistryOrgData(ctx context.Context, ouID stri
 		pipelines, err = s.ocClient.ListDeploymentPipelines(gctx, ouID)
 		if err != nil {
 			return fmt.Errorf("failed to list deployment pipelines: %w", err)
-		}
-		return nil
-	})
-	g.Go(func() error {
-		var err error
-		deployments, err = s.ocClient.ListAgentDeploymentStates(gctx, ouID)
-		if err != nil {
-			return fmt.Errorf("failed to list agent deployments: %w", err)
 		}
 		return nil
 	})
@@ -1948,12 +1955,13 @@ func (s *agentManagerService) readRegistryOrgData(ctx context.Context, ouID stri
 		return registryOrgData{}, err
 	}
 	return registryOrgData{
-		environments: environments, pipelines: pipelines, deployments: deployments,
+		environments: environments, pipelines: pipelines,
 		llmProviders: llmProviders, mcpServers: mcpServers,
 	}, nil
 }
 
-// registryOrgData is the organization-wide data the registry list is built from.
+// registryOrgData is the organization-wide data the registry list is built from; deployments
+// holds the agents' release bindings.
 type registryOrgData struct {
 	environments []*models.EnvironmentResponse
 	pipelines    []*models.DeploymentPipelineResponse
