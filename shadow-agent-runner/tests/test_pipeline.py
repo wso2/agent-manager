@@ -520,6 +520,56 @@ def test_ai_review_with_nothing_to_review(tmp_path: Path) -> None:
     assert "  Agents     1 proven\n  AI         nothing to review\n" in run.text
 
 
+def test_the_ai_check_limit_is_said_once_and_summed_up_per_repository(tmp_path: Path) -> None:
+    files = {name: {f"{name}{i}.bal": BAL_AGENT.format(name=f"{name}{i}") for i in range(3)} for name in "abc"}
+    run = Run(tmp_path, FakeSource(RepositoryList(tuple(_repo(n) for n in files)), files))
+    assert run(_config(ai_review=True, max_ai_checks=4)) == ExitCode.OK
+    assert len(run.llm.users) == 4
+    reached = (
+        "AI-enhanced detection reached the scan's limit of 4 AI checks. The other not-sure agents are not checked."
+    )
+    assert run.text.count(reached) == 1
+    assert (
+        "  ! 5 not-sure agents not checked: the scan reached its limit of 4 AI checks.\n"
+        "    b   2\n"
+        "    c   3\n"
+        "    Raise the limit with --max-ai-checks N or -e AMP_AI_MAX_CHECKS=N (at most 10,000).\n"
+    ) in run.text
+    reasons = {
+        f["attributes"]["aiReview"]["reason"]
+        for r in json.loads(run.report_path.read_text())["repositories"]
+        for f in r["findings"]
+        if f["attributes"]["aiReview"]["outcome"] == "not_reviewed"
+    }
+    assert reasons == {"the scan reached its limit of 4 AI checks"}
+    assert len(run.body["agents"]) == 4
+
+
+def test_a_limit_of_one_ai_check_reads_in_the_singular(tmp_path: Path) -> None:
+    run = _two_repos(tmp_path, FakeLlm())
+    assert run(_config(ai_review=True, max_ai_checks=1)) == ExitCode.OK
+    assert "the scan's limit of 1 AI check. The other" in run.text
+    assert "  ! 1 not-sure agent not checked: the scan reached its limit of 1 AI check.\n" in run.text
+
+
+def test_the_raise_hint_is_left_out_at_the_highest_limit(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from amp_shadow_runner import pipeline
+
+    monkeypatch.setattr(pipeline, "MAX_AI_CHECKS", 1)
+    run = _two_repos(tmp_path, FakeLlm())
+    assert run(_config(ai_review=True, max_ai_checks=1)) == ExitCode.OK
+    assert "not checked: the scan reached its limit of 1 AI check." in run.text
+    assert "Raise the limit" not in run.text
+
+
+def test_nothing_is_said_about_the_ai_check_limit_when_it_is_not_reached(tmp_path: Path) -> None:
+    run = _two_repos(tmp_path, FakeLlm())
+    assert run(_config(ai_review=True, max_ai_checks=2)) == ExitCode.OK  # Exactly the 2 not-sure agents.
+    assert len(run.llm.users) == 2
+    assert "limit" not in run.text
+    assert "max-ai-checks" not in run.text
+
+
 def test_the_judge_is_not_available_yet(tmp_path: Path) -> None:
     run = _two_repos(tmp_path, FakeLlm())
     run(_config(ai_review=True, judge=True))
