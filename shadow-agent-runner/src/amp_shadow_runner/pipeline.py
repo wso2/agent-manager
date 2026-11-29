@@ -73,7 +73,18 @@ from amp_shadow_runner.keyboard import read_fresh_line
 from amp_shadow_runner.llm import LlmClient, LlmSettings
 from amp_shadow_runner.progress import Progress
 from amp_shadow_runner.prompts import git_token, llm_settings
-from amp_shadow_runner.publish import Publisher, PublishError, PublishResult, build_body, encode_body, report_exit_code
+from amp_shadow_runner.publish import (
+    MAX_AGENTS,
+    LeftOut,
+    Publisher,
+    PublishError,
+    PublishResult,
+    body_exit_code,
+    build_body,
+    encode_body,
+    left_out,
+    report_exit_code,
+)
 from amp_shadow_runner.report import (
     DEFAULT_REPORT_PATH,
     Report,
@@ -278,8 +289,12 @@ def run_scan(
                 report_error = exc
             saved = _save_results(report, results_file, report.finished_at)
             _print_results(ui, config, report, progress.elapsed())
+            if saved.body is not None and (names := left_out(report, saved.body)):
+                _print_left_out(ui, names, listed=not config.all_repositories)
             _print_saved(ui, report_path, report_error, saved, direct=config.token is not None)
             code = report_exit_code(report)
+            if saved.body is not None and body_exit_code(saved.body) != ExitCode.OK:
+                code = ExitCode.PARTIAL_FAILURE  # Repositories left out of the results did not finish.
             for error in (report_error, saved.error):
                 if error is not None:
                     code = error.exit_code
@@ -372,6 +387,9 @@ def _upload(
             return None
         if not _confirm(ui, UPLOAD_QUESTION, _fresh_line if reader is None else reader, default=True):
             _not_uploaded(ui, Mark.WARN, "Not uploaded.", saved, console=True)
+            return None
+        if _expired(config, clock):  # The hour ran out while the question waited.
+            _not_uploaded(ui, Mark.WARN, "Not uploaded: the scan token has expired.", saved, console=True)
             return None
     ui.say()
     progress.publishing()
@@ -610,6 +628,30 @@ def _print_results(ui: Ui, config: ScanConfig, report: Report, elapsed: float | 
     if summary.files_skipped:
         files += f", {number(summary.files_skipped)} skipped"
     ui.row("Files", files)
+
+
+def _print_left_out(ui: Ui, left: tuple[LeftOut, ...], *, listed: bool) -> None:
+    """Which scanned repositories the results leave out, since their agents did not fit, and what to do.
+
+    ``--repos=`` is suggested only after a scan of named repositories (``listed``): Agent Manager keeps the
+    agents of a platform's other named repositories when a scan leaves them out, but a platform that scans
+    every repository would have the agents of every repository a ``--repos`` scan leaves out marked gone."""
+    fit = [r.name for r in left if r.agents <= MAX_AGENTS]
+    hint = ["They are sent as failed, so Agent Manager keeps the agents it already has of them."]
+    hint += [
+        f"{r.name} has {number(r.agents)} agents: too many to upload in any scan." for r in left if r.name not in fit
+    ]
+    if fit and listed:
+        hint.append(
+            "Scan " + ("them" if len(fit) == len(left) else "the others") + " again with:\n  --repos=" + ",".join(fit)
+        )
+    elif fit:
+        hint.append("A scan of every repository cannot upload them all: list fewer repositories in each platform.")
+    ui.warn(
+        f"{plural(len(left), 'repository', 'repositories')} not in the results: Agent Manager takes at most "
+        f"{number(MAX_AGENTS)} agents in one scan.",
+        hint="\n".join(hint),
+    )
 
 
 def _saved_row(ui: Ui, label: str, path: Path | None) -> None:
