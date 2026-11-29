@@ -25,6 +25,8 @@ type AgentRegistryGovernance struct {
 	LlmConfigurations []AgentRegistryLLMConfiguration `json:"llmConfigurations"`
 	Monitors          []AgentRegistryMonitor          `json:"monitors"`
 	InboundSecurity   *AgentRegistryInboundSecurity   `json:"inboundSecurity,omitempty"`
+	// The sections that could not be read. Their fields are empty because of that, not because nothing is configured.
+	Unavailable []string `json:"unavailable,omitempty"`
 	// The skills on the agent's stored A2A card here; absent when there is no card.
 	A2aSkills []AgentRegistryA2ASkill `json:"a2aSkills,omitempty"`
 }
@@ -160,6 +162,38 @@ func (o *AgentRegistryGovernance) SetInboundSecurity(v AgentRegistryInboundSecur
 	o.InboundSecurity = &v
 }
 
+// GetUnavailable returns the Unavailable field value if set, zero value otherwise.
+func (o *AgentRegistryGovernance) GetUnavailable() []string {
+	if o == nil || IsNil(o.Unavailable) {
+		var ret []string
+		return ret
+	}
+	return o.Unavailable
+}
+
+// GetUnavailableOk returns a tuple with the Unavailable field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *AgentRegistryGovernance) GetUnavailableOk() ([]string, bool) {
+	if o == nil || IsNil(o.Unavailable) {
+		return nil, false
+	}
+	return o.Unavailable, true
+}
+
+// HasUnavailable returns a boolean if a field has been set.
+func (o *AgentRegistryGovernance) HasUnavailable() bool {
+	if o != nil && !IsNil(o.Unavailable) {
+		return true
+	}
+
+	return false
+}
+
+// SetUnavailable gets a reference to the given []string and assigns it to the Unavailable field.
+func (o *AgentRegistryGovernance) SetUnavailable(v []string) {
+	o.Unavailable = v
+}
+
 // GetA2aSkills returns the A2aSkills field value if set, zero value otherwise.
 func (o *AgentRegistryGovernance) GetA2aSkills() []AgentRegistryA2ASkill {
 	if o == nil || IsNil(o.A2aSkills) {
@@ -209,6 +243,9 @@ func (o AgentRegistryGovernance) ToMap() (map[string]interface{}, error) {
 	toSerialize["monitors"] = o.Monitors
 	if !IsNil(o.InboundSecurity) {
 		toSerialize["inboundSecurity"] = o.InboundSecurity
+	}
+	if !IsNil(o.Unavailable) {
+		toSerialize["unavailable"] = o.Unavailable
 	}
 	if !IsNil(o.A2aSkills) {
 		toSerialize["a2aSkills"] = o.A2aSkills

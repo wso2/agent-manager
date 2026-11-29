@@ -18,11 +18,13 @@
 
 import type {
   AgentRegistryApiAgent,
+  AgentRegistryApiDetail,
   AgentRegistryApiEnvironment,
   AgentRegistryApiListResponse,
   AgentRegistryEntry,
   AgentRegistryEntryDetail,
   AgentRegistryEnvironmentDetail,
+  AgentRegistryInterface,
   AgentRegistryListResponse,
   AgentResponse,
   GetAgentRegistryEntryPathParams,
@@ -178,6 +180,7 @@ function environmentDetail(env: AgentRegistryApiEnvironment): AgentRegistryEnvir
     monitors: governance?.monitors ?? [],
     inboundSecurity: governance?.inboundSecurity ?? null,
     a2aCard: governance?.a2aSkills ? { skills: governance.a2aSkills } : undefined,
+    unavailable: governance?.unavailable ?? [],
   };
 }
 
@@ -197,7 +200,7 @@ export async function getAgentRegistryEntry(
     { searchParams: { view: "registry" }, token },
   );
   const projectRequest = getProject({ orgName, projName }, getToken);
-  let agent: AgentResponse & { registry?: AgentRegistryApiAgent["registry"] };
+  let agent: AgentResponse & { registry?: AgentRegistryApiDetail };
   try {
     agent = await (await agentRequest).json();
   } catch (error) {
@@ -207,12 +210,24 @@ export async function getAgentRegistryEntry(
   }
   const project = await projectRequest;
   if (!agent.registry) return null;
-  const entry = managedEntry({
+  // What the agent is comes from the agent response; the registry part adds its environments.
+  return {
     name: agent.name,
     displayName: agent.displayName || agent.name,
+    description: agent.description || undefined,
+    management: "managed",
     projectName: projName,
     projectDisplayName: project.displayName || projName,
-    registry: agent.registry,
-  });
-  return { ...entry, environments: agent.registry.environments.map(environmentDetail) };
+    hosting: agent.provisioning.type === "external" ? "external" : "platform",
+    interface: (agent.agentType?.subType as AgentRegistryInterface | undefined) ?? null,
+    kindName: agent.kindName,
+    kindVersion: agent.kindVersion,
+    // A creator whose user could not be looked up keeps only the id, as on the agent page.
+    createdBy: agent.createdBy
+      ? { id: agent.createdBy.id, displayName: agent.createdBy.display || agent.createdBy.id }
+      : null,
+    labels: agent.labels ?? {},
+    createdAt: agent.createdAt,
+    environments: agent.registry.environments.map(environmentDetail),
+  };
 }

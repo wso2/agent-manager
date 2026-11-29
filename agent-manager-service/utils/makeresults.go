@@ -92,7 +92,7 @@ func convertToAgentRegistryRecord(record *models.AgentRegistryRecord) spec.Agent
 		Hosting:      record.Hosting,
 		Labels:       record.Labels,
 		CreatedAt:    record.CreatedAt,
-		Environments: make([]spec.AgentRegistryEnvironment, len(record.Environments)),
+		Environments: convertToAgentRegistryEnvironments(record.Environments),
 	}
 	if record.Description != "" {
 		out.Description = &record.Description
@@ -112,8 +112,14 @@ func convertToAgentRegistryRecord(record *models.AgentRegistryRecord) spec.Agent
 			DisplayName: record.CreatedBy.Display,
 		}
 	}
-	for i, env := range record.Environments {
-		out.Environments[i] = spec.AgentRegistryEnvironment{
+	return out
+}
+
+// convertToAgentRegistryEnvironments maps an agent's registry environments to their API shape.
+func convertToAgentRegistryEnvironments(envs []models.AgentRegistryEnvironment) []spec.AgentRegistryEnvironment {
+	out := make([]spec.AgentRegistryEnvironment, len(envs))
+	for i, env := range envs {
+		out[i] = spec.AgentRegistryEnvironment{
 			Name:             env.Name,
 			DisplayName:      env.DisplayName,
 			IsProduction:     env.IsProduction,
@@ -159,6 +165,9 @@ func convertToAgentRegistryGovernance(governance *models.AgentRegistryGovernance
 	if governance.AgentIDStatus != "" {
 		out.AgentIdStatus = &governance.AgentIDStatus
 	}
+	if len(governance.Unavailable) > 0 {
+		out.Unavailable = governance.Unavailable
+	}
 	for i, monitor := range governance.Monitors {
 		out.Monitors[i] = spec.AgentRegistryMonitor{Name: monitor.Name, DisplayName: monitor.DisplayName, Status: monitor.Status}
 	}
@@ -187,8 +196,9 @@ func ConvertToAgentResponse(component *models.AgentResponse) spec.AgentResponse 
 	}
 	// Set only for the registry view (GET agent with view=registry).
 	if component.Registry != nil {
-		registry := convertToAgentRegistryRecord(component.Registry)
-		response.Registry = &registry
+		response.Registry = &spec.AgentRegistryDetail{
+			Environments: convertToAgentRegistryEnvironments(component.Registry.Environments),
+		}
 	}
 	return response
 }

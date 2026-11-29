@@ -84,7 +84,11 @@ export function AboutCard({
             <Typography variant="subtitle2" sx={{ mb: 1.25 }}>
               Skills
             </Typography>
-            {skills.length === 0 ? (
+            {env?.unavailable.includes("a2aSkills") ? (
+              <Typography variant="body2" color="text.secondary">
+                {"Couldn't load the skills. Refresh the page to try again."}
+              </Typography>
+            ) : skills.length === 0 ? (
               <Typography variant="body2" color="text.secondary">
                 No A2A card has been fetched here yet, so no skills are known.
               </Typography>

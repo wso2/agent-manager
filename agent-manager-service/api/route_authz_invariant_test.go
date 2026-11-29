@@ -177,6 +177,11 @@ var declaredButUnenforcedPermissions = map[string]string{
 	// --- Enforced by a different mechanism ---------------------------------
 	"MonitorScorePublish": "the publisher route uses PublisherClientAuthMiddleware (audience check) " +
 		"rather than a scope check; the permission is granted to roles but never consulted",
+	"AgentRegistryRead": "enforced in the handler, not the route table: the agent list and agent routes " +
+		"take agent:read, and their view=registry branch additionally runs middleware.RequirePermission" +
+		"(rbac.AgentRegistryRead) (controllers/agent_controller.go, GetAgent and ListOrgAgents). A query " +
+		"parameter cannot be routed on, so no route can declare it; TestRegistryViewNeedsAgentRegistryRead " +
+		"in controllers pins the check.",
 
 	// --- NOT ENFORCED ANYWHERE ---------------------------------------------
 	// These gate nothing today. Each one is a gap between the role matrix in

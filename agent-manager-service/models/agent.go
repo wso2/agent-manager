@@ -50,7 +50,7 @@ type AgentResponse struct {
 	// provisioning wired up, or when the id couldn't be resolved to a user.
 	CreatedBy *AgentCreatedBy `json:"createdBy,omitempty"`
 	// Registry is set only for the registry view (GET agent with view=registry).
-	Registry *AgentRegistryRecord `json:"registry,omitempty"`
+	Registry *AgentRegistryDetail `json:"registry,omitempty"`
 }
 
 // AgentSummary is the lightweight, org-wide agent listing shape: just enough
@@ -86,6 +86,13 @@ type AgentRegistryRecord struct {
 	Environments []AgentRegistryEnvironment
 }
 
+// AgentRegistryDetail is the registry view of one agent: its deployment and governance in
+// each environment. What the agent is (description, labels, creator, kind) is in the agent
+// response itself, so it is not repeated here.
+type AgentRegistryDetail struct {
+	Environments []AgentRegistryEnvironment
+}
+
 // AgentRegistryEnvironment is the agent in one environment of its project pipeline.
 type AgentRegistryEnvironment struct {
 	Name             string
@@ -111,7 +118,19 @@ type AgentRegistryGovernance struct {
 	InboundSecurity *AgentRegistryInboundSecurity
 	// A2ASkills is nil when no A2A card is stored here.
 	A2ASkills []AgentRegistryA2ASkill
+	// Unavailable names the sections that could not be read (AgentRegistrySection*); their
+	// fields are empty for that reason, not because nothing is configured.
+	Unavailable []string
 }
+
+// The governance sections of an agent's registry record that can be reported unavailable.
+const (
+	AgentRegistrySectionIdentity          = "identity"
+	AgentRegistrySectionEndpointSecurity  = "endpointSecurity"
+	AgentRegistrySectionLLMsAndMCPServers = "llmsAndMcpServers"
+	AgentRegistrySectionMonitors          = "monitors"
+	AgentRegistrySectionA2ASkills         = "a2aSkills"
+)
 
 // AgentRegistryMonitor is an evaluation monitor on the agent in one environment.
 type AgentRegistryMonitor struct {

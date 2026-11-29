@@ -16,10 +16,14 @@
  * under the License.
  */
 
+import { Skeleton } from "@wso2/oxygen-ui";
+import { Lock } from "@wso2/oxygen-ui-icons-react";
 import { generatePath, Navigate, Route, Routes, useParams } from "react-router-dom";
+import { PageLayout, StateNotice } from "@agent-management-platform/views";
 import { absoluteRouteMap, relativeRouteMap } from "@agent-management-platform/types";
 import { AgentRegistry } from "./AgentRegistry/AgentRegistry";
 import { AgentRegistryOverview } from "./AgentRegistryOverview/AgentRegistryOverview";
+import { useAgentRegistryAccess } from "./AgentRegistry/useAgentRegistryAccess";
 import {
   UnmanagedAgentOnboardPage,
   UnmanagedAgentPage,
@@ -42,6 +46,25 @@ function RedirectFromUnregistered() {
  * unmanaged agent's page with onboarding.
  */
 export function AgentRegistryRoutes() {
+  const access = useAgentRegistryAccess();
+  if (!access.resolved) {
+    return (
+      <PageLayout title="Agent Registry" disableIcon>
+        <Skeleton variant="rounded" height={240} />
+      </PageLayout>
+    );
+  }
+  if (!access.canRead) {
+    return (
+      <PageLayout title="Agent Registry" disableIcon>
+        <StateNotice
+          icon={Lock}
+          title="You don't have access to the agent registry"
+          description="Viewing the agent registry needs the agent registry permission. Ask an administrator for access."
+        />
+      </PageLayout>
+    );
+  }
   return (
     <Routes>
       <Route index element={<AgentRegistry />} />

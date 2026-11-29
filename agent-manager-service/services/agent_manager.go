@@ -1630,21 +1630,22 @@ func (s *agentManagerService) GetAgentWithRegistry(ctx context.Context, ouID, pr
 	if err != nil {
 		return nil, err
 	}
-	record := registryRecordFromComponent(agent)
-	record.CreatedBy = agent.CreatedBy
+	isExternal := agent.Provisioning.Type == string(utils.ExternalAgent)
+	record := &models.AgentRegistryDetail{}
 
 	// Step 2: read the agent's deployments and governance in every environment at once.
-	project, err := s.ocClient.GetProject(ctx, ouID, projectName)
-	if err != nil {
-		return nil, translateProjectError(err)
-	}
+	// Environments and deployments are required: without them there is nothing to show, so
+	// their failure fails the request. Governance reads are best-effort: a failure is logged
+	// and its section marked unavailable, so one broken table does not hide the agent.
 	var (
 		environments []*models.EnvironmentResponse
 		deployments  []*models.DeploymentResponse
 		identities   []models.AgentIdentityEnvironmentView
 		resources    map[string]*models.AgentEnvironmentResources
-		monitors     *models.MonitorListResponse
+		monitors     []models.MonitorResponse
 		cards        []models.A2AAgentCard
+		endpoints    []models.AgentConfig
+		unavailable  registryUnavailable
 	)
 	g, gctx := errgroup.WithContext(ctx)
 	g.Go(func() error {
@@ -1657,51 +1658,55 @@ func (s *agentManagerService) GetAgentWithRegistry(ctx context.Context, ouID, pr
 	})
 	g.Go(func() error {
 		var err error
-		// The full deployment status: unlike the registry list, it reads each binding's runtime state.
-		deployments, err = s.ocClient.GetDeployments(gctx, ouID, project.DeploymentPipeline, projectName, agentName)
+		// The full deployment status: unlike the registry list, it reads each binding's runtime
+		// state. GetDeployments reads the project's pipeline itself; its pipeline name argument
+		// is unused, so no project read is needed for it.
+		deployments, err = s.ocClient.GetDeployments(gctx, ouID, "", projectName, agentName)
 		if err != nil {
 			return fmt.Errorf("failed to get deployments: %w", err)
 		}
 		return nil
 	})
-	if s.agentThunderProvisioning != nil {
+	optional := func(section string, read func() error) {
 		g.Go(func() error {
-			var err error
-			identities, err = s.agentThunderProvisioning.GetIdentityViews(gctx, ouID, projectName, agentName)
-			if err != nil {
-				return fmt.Errorf("failed to get agent identities: %w", err)
+			if err := read(); err != nil {
+				s.logger.Warn("Failed to read part of the agent's registry record; showing it as unavailable",
+					"agentName", agentName, "projectName", projectName, "section", section, "error", err)
+				unavailable.mark(section)
 			}
 			return nil
+		})
+	}
+	if s.agentThunderProvisioning != nil {
+		optional(models.AgentRegistrySectionIdentity, func() (err error) {
+			identities, err = s.agentThunderProvisioning.GetIdentityViews(gctx, ouID, projectName, agentName)
+			return err
 		})
 	}
 	if s.agentConfigurationService != nil {
-		g.Go(func() error {
-			var err error
+		optional(models.AgentRegistrySectionLLMsAndMCPServers, func() (err error) {
 			resources, err = s.agentConfigurationService.ListAgentEnvironmentResources(gctx, ouID, projectName, agentName)
-			if err != nil {
-				return fmt.Errorf("failed to list LLM providers and MCP servers: %w", err)
-			}
-			return nil
+			return err
 		})
 	}
 	if s.monitorManagerService != nil {
-		g.Go(func() error {
-			var err error
-			monitors, err = s.monitorManagerService.ListMonitors(gctx, ouID, projectName, agentName, "")
-			if err != nil {
-				return fmt.Errorf("failed to list monitors: %w", err)
-			}
-			return nil
+		optional(models.AgentRegistrySectionMonitors, func() (err error) {
+			monitors, err = s.monitorManagerService.ListMonitorStatuses(gctx, ouID, projectName, agentName)
+			return err
 		})
 	}
 	if s.a2aCardRepo != nil {
-		g.Go(func() error {
-			var err error
+		optional(models.AgentRegistrySectionA2ASkills, func() (err error) {
 			cards, err = s.a2aCardRepo.ListForAgent(gctx, ouID, projectName, agentName)
-			if err != nil {
-				return fmt.Errorf("failed to list A2A cards: %w", err)
-			}
-			return nil
+			return err
+		})
+	}
+	// Agent Manager does not serve an external agent's endpoint, so it has no security to show.
+	if !isExternal && s.agentConfigRepo != nil {
+		optional(models.AgentRegistrySectionEndpointSecurity, func() (err error) {
+			// Every environment's saved endpoint security in one query.
+			endpoints, err = s.agentConfigRepo.ListByAgent(gctx, ouID, projectName, agentName)
+			return err
 		})
 	}
 	if err := g.Wait(); err != nil {
@@ -1718,11 +1723,9 @@ func (s *agentManagerService) GetAgentWithRegistry(ctx context.Context, ouID, pr
 		identityStatusByEnv[identity.EnvironmentName] = string(identity.Status)
 	}
 	monitorsByEnv := make(map[string][]models.AgentRegistryMonitor)
-	if monitors != nil {
-		for _, m := range monitors.Monitors {
-			monitorsByEnv[m.EnvironmentName] = append(monitorsByEnv[m.EnvironmentName],
-				models.AgentRegistryMonitor{Name: m.Name, DisplayName: m.DisplayName, Status: string(m.Status)})
-		}
+	for _, m := range monitors {
+		monitorsByEnv[m.EnvironmentName] = append(monitorsByEnv[m.EnvironmentName],
+			models.AgentRegistryMonitor{Name: m.Name, DisplayName: m.DisplayName, Status: string(m.Status)})
 	}
 	skillsByEnv := make(map[string][]models.AgentRegistryA2ASkill, len(cards))
 	for _, card := range cards {
@@ -1730,11 +1733,20 @@ func (s *agentManagerService) GetAgentWithRegistry(ctx context.Context, ouID, pr
 			skillsByEnv[card.EnvironmentName] = skills
 		}
 	}
+	// Nothing saved for an environment means nothing is shown for it: no assumption.
+	inboundByEnv := make(map[string]*models.AgentRegistryInboundSecurity, len(endpoints))
+	for _, cfg := range endpoints {
+		inboundByEnv[cfg.EnvironmentName] = &models.AgentRegistryInboundSecurity{
+			APIKey: cfg.EnableApiKeySecurity, OAuth: cfg.EnableOAuthSecurity,
+		}
+	}
+	unavailableSections := unavailable.list()
 
 	// Step 3: one entry per environment of the pipeline, in pipeline order.
 	record.Environments = make([]models.AgentRegistryEnvironment, 0, len(deployments))
 	for _, d := range deployments {
-		if d == nil {
+		// A kind-sourced agent with no pipeline is reported with no environment: nothing to show.
+		if d == nil || d.Environment == "" {
 			continue
 		}
 		entry := models.AgentRegistryEnvironment{
@@ -1761,14 +1773,6 @@ func (s *agentManagerService) GetAgentWithRegistry(ctx context.Context, ouID, pr
 				llmConfigurations = r.LLMConfigurations
 			}
 		}
-		// Agent Manager does not serve an external agent's endpoint, so it has no security to show.
-		var inbound *models.AgentRegistryInboundSecurity
-		if record.Hosting != models.AgentRegistryHostingExternal {
-			inbound, err = s.agentInboundSecurity(ctx, ouID, projectName, agentName, d.Environment)
-			if err != nil {
-				return nil, err
-			}
-		}
 		envMonitors := monitorsByEnv[d.Environment]
 		if envMonitors == nil {
 			envMonitors = []models.AgentRegistryMonitor{}
@@ -1777,8 +1781,9 @@ func (s *agentManagerService) GetAgentWithRegistry(ctx context.Context, ouID, pr
 			AgentIDStatus:     identityStatusByEnv[d.Environment],
 			LLMConfigurations: llmConfigurations,
 			Monitors:          envMonitors,
-			InboundSecurity:   inbound,
+			InboundSecurity:   inboundByEnv[d.Environment],
 			A2ASkills:         skillsByEnv[d.Environment],
+			Unavailable:       unavailableSections,
 		}
 		record.Environments = append(record.Environments, entry)
 	}
@@ -1787,23 +1792,30 @@ func (s *agentManagerService) GetAgentWithRegistry(ctx context.Context, ouID, pr
 	return agent, nil
 }
 
-// agentInboundSecurity returns the security saved for the agent's endpoint in one environment,
-// as the agent's own overview reads it (GET configurations?environment=). It is nil when none
-// is saved there: like that page, it assumes nothing.
-func (s *agentManagerService) agentInboundSecurity(
-	ctx context.Context, ouID, projectName, agentName, environmentName string,
-) (*models.AgentRegistryInboundSecurity, error) {
-	if s.agentConfigRepo == nil {
-		return nil, nil //nolint:nilnil // no config store: nothing is saved
+// registryUnavailable collects the governance sections of an agent's registry record that
+// could not be read. The reads run concurrently, so it is guarded by a mutex.
+type registryUnavailable struct {
+	mu       sync.Mutex
+	sections []string
+}
+
+func (u *registryUnavailable) mark(section string) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	u.sections = append(u.sections, section)
+}
+
+// list returns the sections in a fixed order, so the response does not depend on which read
+// finished first; nil when every read succeeded.
+func (u *registryUnavailable) list() []string {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	if len(u.sections) == 0 {
+		return nil
 	}
-	cfg, err := s.agentConfigRepo.Get(ctx, ouID, projectName, agentName, environmentName)
-	if errors.Is(err, repositories.ErrAgentConfigNotFound) {
-		return nil, nil //nolint:nilnil // nothing saved for this environment is a valid state, not an error
-	}
-	if err != nil {
-		return nil, fmt.Errorf("failed to read agent config for environment %q: %w", environmentName, err)
-	}
-	return &models.AgentRegistryInboundSecurity{APIKey: cfg.EnableApiKeySecurity, OAuth: cfg.EnableOAuthSecurity}, nil
+	out := slices.Clone(u.sections)
+	slices.Sort(out)
+	return out
 }
 
 // a2aCardSkills returns the skills on a stored A2A card; false when no card is stored or it
@@ -1974,25 +1986,31 @@ func (s *agentManagerService) attachRegistryCreators(ctx context.Context, ouID s
 		creatorByAgent[c.ProjectName+"/"+c.AgentName] = c.RequestedBy
 	}
 
-	// Look up each distinct user once.
-	displayByUser := make(map[string]string)
+	// Look up each distinct user once. The goroutines write only to their own slot of
+	// displays, so nothing reads a map while another goroutine writes it.
+	userIDs := make([]string, 0, len(creatorByAgent))
+	seenUser := make(map[string]bool, len(creatorByAgent))
 	for _, userID := range creatorByAgent {
-		displayByUser[userID] = ""
+		if !seenUser[userID] {
+			seenUser[userID] = true
+			userIDs = append(userIDs, userID)
+		}
 	}
+	displays := make([]string, len(userIDs))
 	if s.identityClient != nil {
-		var mu sync.Mutex
 		g, gctx := errgroup.WithContext(ctx)
 		g.SetLimit(8)
-		for userID := range displayByUser {
+		for i, userID := range userIDs {
 			g.Go(func() error {
-				display := s.resolveUserDisplay(gctx, userID)
-				mu.Lock()
-				displayByUser[userID] = display
-				mu.Unlock()
+				displays[i] = s.resolveUserDisplay(gctx, userID)
 				return nil
 			})
 		}
 		_ = g.Wait() // the lookups never return an error
+	}
+	displayByUser := make(map[string]string, len(userIDs))
+	for i, userID := range userIDs {
+		displayByUser[userID] = displays[i]
 	}
 
 	for _, summary := range summaries {

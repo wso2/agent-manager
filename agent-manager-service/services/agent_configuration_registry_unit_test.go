@@ -31,36 +31,31 @@ import (
 
 func TestListAgentEnvironmentResources_ReadsConfigurationsGuardrailsAndTools(t *testing.T) {
 	devUUID, goneEnvUUID := uuid.New(), uuid.New()
-	openaiConfigUUID, claudeConfigUUID := uuid.New(), uuid.New()
 	openaiUUID, anthropicUUID, deletedProviderUUID := uuid.New(), uuid.New(), uuid.New()
 	endpointArtifact := uuid.New()
 	tools := []map[string]interface{}{{"name": "search_issues"}, {"name": "get_pull_request"}}
 	proxyTools := []map[string]interface{}{{"name": "only-on-the-proxy"}}
 
 	configRepo := &repomocks.AgentConfigurationRepositoryMock{
-		ListByAgentAndTypeFunc: func(_ context.Context, _, _, _ string, typeID uint, _, _ int) ([]models.AgentConfiguration, error) {
-			assert.Equal(t, models.AgentConfigTypeIDLLM, typeID)
-			return []models.AgentConfiguration{{UUID: openaiConfigUUID}, {UUID: claudeConfigUUID}}, nil
-		},
-		GetByUUIDFunc: func(_ context.Context, configUUID uuid.UUID, _ string) (*models.AgentConfiguration, error) {
-			if configUUID == claudeConfigUUID {
+		// One query returns every LLM configuration with its mappings and proxies.
+		ListLLMConfigsByAgentFunc: func(_ context.Context, _, _, _ string) ([]models.AgentConfiguration, error) {
+			return []models.AgentConfiguration{
+				{Name: "openai-main", EnvMappings: []models.EnvAgentModelMapping{
+					{
+						EnvironmentUUID:     devUUID,
+						LLMProxy:            &models.LLMProxy{ProviderUUID: openaiUUID},
+						PolicyConfiguration: models.LLMPolicies{{Name: "pii-masking"}, {Name: "word-count"}},
+					},
+					// A provider that was deleted is left out.
+					{EnvironmentUUID: devUUID, LLMProxy: &models.LLMProxy{ProviderUUID: deletedProviderUUID}},
+					// An environment that no longer exists is left out.
+					{EnvironmentUUID: goneEnvUUID, LLMProxy: &models.LLMProxy{ProviderUUID: openaiUUID}},
+				}},
 				// Another configuration with guardrails of its own: none here, and none on its provider.
-				return &models.AgentConfiguration{Name: "claude-main", EnvMappings: []models.EnvAgentModelMapping{
+				{Name: "claude-main", EnvMappings: []models.EnvAgentModelMapping{
 					{EnvironmentUUID: devUUID, LLMProxy: &models.LLMProxy{ProviderUUID: anthropicUUID}},
-				}}, nil
-			}
-			require.Equal(t, openaiConfigUUID, configUUID)
-			return &models.AgentConfiguration{Name: "openai-main", EnvMappings: []models.EnvAgentModelMapping{
-				{
-					EnvironmentUUID:     devUUID,
-					LLMProxy:            &models.LLMProxy{ProviderUUID: openaiUUID},
-					PolicyConfiguration: models.LLMPolicies{{Name: "pii-masking"}, {Name: "word-count"}},
-				},
-				// A provider that was deleted is left out.
-				{EnvironmentUUID: devUUID, LLMProxy: &models.LLMProxy{ProviderUUID: deletedProviderUUID}},
-				// An environment that no longer exists is left out.
-				{EnvironmentUUID: goneEnvUUID, LLMProxy: &models.LLMProxy{ProviderUUID: openaiUUID}},
-			}}, nil
+				}},
+			}, nil
 		},
 		ListMCPConfigsByAgentFunc: func(_ context.Context, _, _, _ string) ([]models.AgentConfiguration, error) {
 			return []models.AgentConfiguration{{EnvMCPMappings: []models.EnvAgentMCPMapping{{

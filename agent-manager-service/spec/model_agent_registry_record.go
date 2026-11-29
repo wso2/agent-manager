@@ -18,7 +18,7 @@ import (
 // checks if the AgentRegistryRecord type satisfies the MappedNullable interface at compile time
 var _ MappedNullable = &AgentRegistryRecord{}
 
-// AgentRegistryRecord The agent's org-level registry record, returned only with `view=registry`. Read from existing data: the agent's component, its AgentID record and its configurations.
+// AgentRegistryRecord The agent's org-level registry record, returned on the org agent list with `view=registry`. Read from existing data: the agent's component, its AgentID record and its configurations.
 type AgentRegistryRecord struct {
 	Description *string `json:"description,omitempty"`
 	// Built and deployed by the platform, or registered from outside.
