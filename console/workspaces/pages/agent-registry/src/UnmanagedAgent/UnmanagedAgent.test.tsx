@@ -427,7 +427,6 @@ describe("FindingDetail", () => {
   it.each([
     ["rules", "Confirmed by detection rules", false],
     ["ai_review", "Confirmed by AI review", true],
-    ["ai_review_judge", "Confirmed by AI review, checked by a second model", true],
   ])("words who confirmed a code agent (%s)", (reviewedBy, text, ai) => {
     hoisted.detail = codeAgent(reviewedBy);
     renderDetail();

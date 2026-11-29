@@ -623,13 +623,11 @@ describe("FindingsTab", () => {
     ) => finding({ id, displayName, provider: "github", kind: "code_agent", externalId: id, reviewedBy });
     hoisted.findings = [
       code("a", "triage", "ai_review"),
-      code("b", "planner", "ai_review_judge"),
       code("c", "router", "rules"),
     ];
     router(<FindingsTab orgName="acme" />);
     const row = (name: string) => screen.getByText(name).closest("tr") as HTMLElement;
     expect(within(row("triage")).getByText("AI")).toBeInTheDocument();
-    expect(within(row("planner")).getByText("AI")).toBeInTheDocument();
     expect(within(row("router")).queryByText("AI")).not.toBeInTheDocument();
     expect(screen.queryByText(/can make mistakes/)).not.toBeInTheDocument();
     fireEvent.mouseOver(within(row("triage")).getByText("AI"));
@@ -1903,17 +1901,15 @@ describe("GenerateCommandDialog", () => {
   });
   const spec = sourceHostSpec();
 
-  it("offers AI-enhanced detection with no LLM judge and no AI warning", () => {
+  it("offers AI-enhanced detection with no AI warning", () => {
     render(
       <GenerateCommandDialog orgName="acme" target={target} spec={spec} onClose={vi.fn()} />,
     );
     fireEvent.click(screen.getByRole("switch", { name: /^AI-enhanced detection/ }));
-    expect(screen.queryByRole("switch", { name: /LLM judge/ })).not.toBeInTheDocument();
-    expect(screen.queryByText(/second model/)).not.toBeInTheDocument();
     expect(screen.queryByText(/can make mistakes/)).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Generate" }));
     expect(hoisted.generate).toHaveBeenLastCalledWith(
-      { connectionId: "c2", aiReview: true, llmJudge: false, directUpload: false },
+      { connectionId: "c2", aiReview: true, directUpload: false },
       expect.anything(),
     );
   });
@@ -1924,7 +1920,7 @@ describe("GenerateCommandDialog", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: "Generate" }));
     expect(hoisted.generate).toHaveBeenLastCalledWith(
-      { connectionId: "c2", aiReview: false, llmJudge: false, directUpload: false },
+      { connectionId: "c2", aiReview: false, directUpload: false },
       expect.anything(),
     );
     const opts = hoisted.generate.mock.lastCall?.[1] as MutateOptions;
@@ -1951,7 +1947,7 @@ describe("GenerateCommandDialog", () => {
     expect(screen.getByText(/asks to upload the results with a one-hour/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Generate" }));
     expect(hoisted.generate).toHaveBeenLastCalledWith(
-      { connectionId: "c2", aiReview: false, llmJudge: false, directUpload: true },
+      { connectionId: "c2", aiReview: false, directUpload: true },
       expect.anything(),
     );
     const opts = hoisted.generate.mock.lastCall?.[1] as MutateOptions;
@@ -2110,13 +2106,11 @@ describe("ConnectionEditor (source code repositories)", () => {
     expect(screen.getByRole("textbox", { name: /Name/ })).toHaveValue("OpenAI connector");
   });
 
-  it("adds --ai-review with AI-enhanced detection, and never offers the LLM judge", () => {
+  it("adds --ai-review with AI-enhanced detection", () => {
     openNew();
     const ai = screen.getByRole("switch", { name: /^AI-enhanced detection/ });
     fireEvent.click(ai);
     expect(commandText()).toContain("--ai-review");
-    expect(screen.queryByRole("switch", { name: /LLM judge/ })).not.toBeInTheDocument();
-    expect(commandText()).not.toContain("--judge");
     fireEvent.click(ai);
     expect(commandText()).not.toContain("--ai-review");
   });
@@ -2161,7 +2155,7 @@ describe("ConnectionEditor (source code repositories)", () => {
     };
     act(() => created.onSuccess({ id: "c9", name: "GitHub connection" }));
     expect(hoisted.generate).toHaveBeenLastCalledWith(
-      { connectionId: "c9", aiReview: true, llmJudge: false, directUpload: true },
+      { connectionId: "c9", aiReview: true, directUpload: true },
       expect.anything(),
     );
     const opts = hoisted.generate.mock.lastCall?.[1] as RunnerMutateOptions;
@@ -2198,7 +2192,7 @@ describe("ConnectionEditor (source code repositories)", () => {
     expect(hoisted.createConnection).toHaveBeenCalledTimes(1);
     expect(hoisted.generate).toHaveBeenCalledTimes(2);
     expect(hoisted.generate).toHaveBeenLastCalledWith(
-      { connectionId: "c9", aiReview: false, llmJudge: false, directUpload: false },
+      { connectionId: "c9", aiReview: false, directUpload: false },
       expect.anything(),
     );
   });

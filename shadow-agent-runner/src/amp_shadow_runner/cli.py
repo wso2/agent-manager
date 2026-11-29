@@ -166,9 +166,6 @@ def _add_scan_arguments(sub: argparse.ArgumentParser) -> None:
         help="Use AI-enhanced detection: an LLM checks the agents the rules are not sure of.",
     )
     sub.add_argument(
-        "--judge", action="store_true", help="Have a second LLM check the AI-enhanced detection (needs --ai-review)."
-    )
-    sub.add_argument(
         "--max-ai-checks",
         metavar="N",
         help=(

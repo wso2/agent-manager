@@ -38,7 +38,6 @@ from amp_shadow_runner.pipeline import (
     ANONYMOUS_WARNING,
     DECLINED_NOTE,
     EXPORT_IGNORE_HINT,
-    JUDGE_NOT_AVAILABLE,
     TOKEN_EXPIRED_AT_START,
     UPLOAD_QUESTION,
     PublishInterrupted,
@@ -56,7 +55,7 @@ SCAN_ID = "3f2b6c1e-8d4a-4f5b-9c7e-1a2b3c4d5e6f"
 SCAN_TOKEN = _token(time.time() + 3600)
 GIT_TOKEN = "github_pat_s3cr3t-git-token"
 LLM_KEY = "sk-s3cr3t-llm-key"
-LLM = LlmSettings("openai", "https://api.openai.com/v1", "gpt-x", None, LLM_KEY)
+LLM = LlmSettings("openai", "https://api.openai.com/v1", "gpt-x", LLM_KEY)
 SHA = "0123456789abcdef0123456789abcdef01234567"
 AGENT = "from crewai import Agent\nsupport = Agent(role='support')\n"
 MAYBE = "from crewai import Agent\n"  # No agent: a file that is scanned and matches nothing.
@@ -80,7 +79,6 @@ def _config(**changes: Any) -> ScanConfig:
         read_ci=False,
         api_url="https://api.github.com",
         ai_review=False,
-        judge=False,
     )
     return dataclasses.replace(config, **changes)
 
@@ -559,16 +557,6 @@ def test_nothing_is_said_about_the_ai_check_limit_when_it_is_not_reached(tmp_pat
     assert "max-ai-checks" not in run.text
 
 
-def test_the_judge_is_not_available_yet(tmp_path: Path) -> None:
-    run = _two_repos(tmp_path, FakeLlm())
-    run(_config(ai_review=True, judge=True))
-    assert run.text.count(JUDGE_NOT_AVAILABLE) == 1
-    assert {a["attributes"]["reviewedBy"] for a in run.body["agents"]} == {"ai_review", "rules"}
-    run = _two_repos(tmp_path, FakeLlm())
-    run(_config(ai_review=True))
-    assert JUDGE_NOT_AVAILABLE not in run.text
-
-
 def test_not_sure_agents_in_test_code_are_not_counted_as_unpublished(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -595,7 +583,7 @@ def test_secrets_are_never_printed_or_saved(tmp_path: Path) -> None:
         fail={"b": RepositoryError("b", "GitHub answered HTTP 500")},
     )
     run = Run(tmp_path, source)
-    run(_config(ai_review=True, judge=True))
+    run(_config(ai_review=True))
     assert [name for name, _ in run.asked] == ["ask_token", "ask_llm"]
     saved = run.report_path.read_text() + run.results_path.read_text()
     for secret in (GIT_TOKEN, SCAN_TOKEN, LLM_KEY):

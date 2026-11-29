@@ -85,7 +85,6 @@ class ScanConfig:
     api_url: str
     """The GitHub API address, with no trailing slash."""
     ai_review: bool
-    judge: bool
     max_ai_checks: int = DEFAULT_AI_CHECKS
     """The most AI checks the scan makes, from ``--max-ai-checks`` or else ``AMP_AI_MAX_CHECKS``."""
 
@@ -247,9 +246,6 @@ def build_scan_config(
     provider: Provider = "github"
     org, all_repos, repos, api_url = _github(args)
     ai_review: bool = args.ai_review
-    judge: bool = args.judge
-    if judge and not ai_review:
-        raise ConfigError("--judge needs --ai-review.")
     max_ai_checks = DEFAULT_AI_CHECKS
     if args.max_ai_checks is not None:
         if not ai_review:
@@ -273,6 +269,5 @@ def build_scan_config(
         read_ci=bool(args.read_ci),
         api_url=api_url,
         ai_review=ai_review,
-        judge=judge,
         max_ai_checks=max_ai_checks,
     )

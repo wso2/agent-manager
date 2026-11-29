@@ -112,7 +112,6 @@ def test_github_all_repositories() -> None:
         read_ci=False,
         api_url="https://api.github.com",
         ai_review=False,
-        judge=False,
     )
 
 
@@ -124,14 +123,13 @@ def test_github_repository_list_with_options() -> None:
         "--read-ci",
         "--github-api-url https://ghe.acme.test/api/v3",
         "--ai-review",
-        "--judge",
     )
     config = _config(_console_argv(command))
     assert config.provider == "github"
     assert config.organization == "Acme"
     assert not config.all_repositories
     assert config.repositories == ("api", "web.app", "_tools")  # Case-insensitive de-duplication keeps the first.
-    assert (config.include_private, config.read_ci, config.ai_review, config.judge) == (True, True, True, True)
+    assert (config.include_private, config.read_ci, config.ai_review) == (True, True, True)
     assert config.api_url == "https://ghe.acme.test/api/v3"
 
 
@@ -206,7 +204,6 @@ def test_token_is_not_in_repr() -> None:
 @pytest.mark.parametrize(
     ("flags", "message"),
     [
-        (["--github-org", "o", "--all-repos", "--judge"], "--judge needs --ai-review."),
         (["--github-org", "o"], "Choose what to scan: --all-repos, or --repos"),
         (["--github-org", "bad-", "--all-repos"], "'bad-' is not a GitHub organization or user name"),
         (["--github-org", "a" * 40, "--all-repos"], "is not a GitHub organization or user name"),
@@ -335,10 +332,6 @@ def test_cli_prints_only_the_message(monkeypatch: pytest.MonkeyPatch, capsys: py
     token = _token(time.time() + 3600)
     monkeypatch.setenv("AMP_URL", AMP_URL)
     monkeypatch.setenv("AMP_SCAN_TOKEN", token)
-    assert main(_scan("--github-org", "o", "--all-repos", "--judge")) == ExitCode.CONFIG_ERROR
-    out, err = capsys.readouterr()
-    assert (out, err) == ("", "amp-shadow-runner: --judge needs --ai-review.\n")
-
     assert (
         main(_scan("--github-org", "o", "--all-repos", "--ai-review", "--max-ai-checks", "0")) == ExitCode.CONFIG_ERROR
     )

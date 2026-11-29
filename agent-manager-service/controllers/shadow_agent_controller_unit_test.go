@@ -72,7 +72,7 @@ func TestShadowCreateRunnerScan_ResponseIsNeverCached(t *testing.T) {
 	svc := &runnerScanService{result: &services.ShadowRunnerScan{
 		ScanID: uuid.New(), Token: "tok", ExpiresAt: exp, AMPURL: "https://amp.example.com", Image: "img",
 	}}
-	w := postRunnerScan(t, svc, `{"aiReview":true,"llmJudge":false,"directUpload":true}`)
+	w := postRunnerScan(t, svc, `{"aiReview":true,"directUpload":true}`)
 	require.Equal(t, http.StatusCreated, w.Code)
 	assert.Equal(t, "no-store", w.Header().Get("Cache-Control"))
 	assert.Equal(t, models.ShadowScanOptions{AIReview: true, DirectUpload: true}, svc.opts)
@@ -93,7 +93,7 @@ func TestShadowCreateRunnerScan_WithoutDirectUploadHasNoToken(t *testing.T) {
 	svc := &runnerScanService{result: &services.ShadowRunnerScan{
 		ScanID: uuid.New(), AMPURL: "https://amp.example.com", Image: "img",
 	}}
-	w := postRunnerScan(t, svc, `{"aiReview":false,"llmJudge":false}`)
+	w := postRunnerScan(t, svc, `{"aiReview":false}`)
 	require.Equal(t, http.StatusCreated, w.Code)
 	assert.Equal(t, "no-store", w.Header().Get("Cache-Control"))
 	assert.Equal(t, models.ShadowScanOptions{}, svc.opts)
@@ -118,7 +118,7 @@ func TestShadowCreateRunnerScan_ErrorStatuses(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			w := postRunnerScan(t, &runnerScanService{err: tc.err}, `{"aiReview":false,"llmJudge":false}`)
+			w := postRunnerScan(t, &runnerScanService{err: tc.err}, `{"aiReview":false}`)
 			assert.Equal(t, tc.want, w.Code)
 			assert.Equal(t, "no-store", w.Header().Get("Cache-Control"))
 		})

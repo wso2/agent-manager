@@ -25620,9 +25620,6 @@ components:
         aiReview:
           type: boolean
           description: Matches the rules cannot prove go to the customer's LLM for review.
-        llmJudge:
-          type: boolean
-          description: A second model must confirm the reviewer. Only with aiReview.
         directUpload:
           type: boolean
           description: The scan command was given a scan token to publish its results with.
@@ -25630,14 +25627,11 @@ components:
     ShadowRunnerScanRequest:
       type: object
       description: The choices made in Generate command for a source code scan.
-      required: [aiReview, llmJudge]
+      required: [aiReview]
       properties:
         aiReview:
           type: boolean
           description: Matches the rules cannot prove go to the customer's LLM for review.
-        llmJudge:
-          type: boolean
-          description: A second model must confirm the reviewer. Only with aiReview.
         directUpload:
           type: boolean
           default: false
@@ -25722,7 +25716,7 @@ components:
         attributes:
           type: object
           additionalProperties: true
-          description: Allow-listed attributes; reviewedBy (rules, ai_review or ai_review_judge) is required.
+          description: Allow-listed attributes; reviewedBy (rules or ai_review) is required.
         evidence:
           type: array
           minItems: 1
@@ -25948,8 +25942,8 @@ components:
         reviewedBy:
           type: string
           description: >-
-            For code agents, who confirmed the agent: rules (the scan's rules), ai_review (the customer's LLM)
-            or ai_review_judge (the LLM judge). Absent for other kinds.
+            For code agents, who confirmed the agent: rules (the scan's rules) or ai_review (the customer's
+            LLM). Absent for other kinds.
         hidden:
           type: boolean
           description: >-

@@ -266,9 +266,6 @@ func TestShadowPublishRunnerScan_RejectsInvalidAgents(t *testing.T) {
 		{"AI review not chosen", models.ShadowScanOptions{}, models.PublishShadowScanRequest{
 			Agents: []models.PublishShadowScanAgent{withAttrs(good, map[string]any{"reviewedBy": "ai_review"})},
 		}},
-		{"LLM judge not chosen", models.ShadowScanOptions{AIReview: true}, models.PublishShadowScanRequest{
-			Agents: []models.PublishShadowScanAgent{withAttrs(good, map[string]any{"reviewedBy": "ai_review_judge"})},
-		}},
 		{"a valid agent does not save an invalid one", models.ShadowScanOptions{}, models.PublishShadowScanRequest{
 			Agents: []models.PublishShadowScanAgent{good, noEvidence},
 		}},
@@ -301,10 +298,10 @@ func TestShadowPublishRunnerScan_RejectsInvalidAgents(t *testing.T) {
 
 func TestShadowPublishRunnerScan_AcceptsAIReviewWhenChosen(t *testing.T) {
 	f := newPublishFixture(models.ShadowProviderGitHub, models.ShadowConnectionConfig{AllRepositories: true},
-		models.ShadowScanOptions{AIReview: true, LLMJudge: true})
+		models.ShadowScanOptions{AIReview: true})
 	a := codeAgent("x", "a", "github.d7_tool_calling")
 	b := codeAgent("y", "a", "github.d7_tool_calling")
-	a.Attributes["reviewedBy"], b.Attributes["reviewedBy"] = "ai_review", "ai_review_judge"
+	a.Attributes["reviewedBy"], b.Attributes["reviewedBy"] = "ai_review", "rules"
 	_, err := f.publish(auditableCtx(t), &models.PublishShadowScanRequest{
 		Complete: true, ScannedRepositories: []string{"a"}, Agents: []models.PublishShadowScanAgent{a, b},
 	})

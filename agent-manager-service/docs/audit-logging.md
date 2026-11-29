@@ -419,7 +419,7 @@ The registry is the source of truth (`audit/actions.go`, `audit/actions_domain.g
 | `service-account:configure` | credential | 4 critical | `clientId`, `environment` |
 | `service-account:remove` | credential | 4 critical | `environment` |
 | `shadow-inventory:upload` | config | 2 notice | `agents`, `agentsRead`, `format`, `ignoredColumns`, `leftOut`, `provider`, `scanId` |
-| `shadow-scan-token:issue` | credential | 4 critical | `aiReview`, `clientId`, `llmJudge`, `provider`, `scanId` |
+| `shadow-scan-token:issue` | credential | 4 critical | `aiReview`, `clientId`, `provider`, `scanId` |
 | `shadow-scan:publish` | config | 2 notice | `agents`, `complete`, `failedRepositories`, `provider`, `scanId`, `scannedRepositories` |
 | `system:agent-identity-exhausted` | credential | 3 warning | `agentName`, `environment`, `reason` |
 | `system:agent-identity-provisioned` | credential | 2 notice | `agentName`, `clientId`, `environment` |

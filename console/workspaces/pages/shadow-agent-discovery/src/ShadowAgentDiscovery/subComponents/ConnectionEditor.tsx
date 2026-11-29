@@ -803,7 +803,7 @@ export function ConnectionEditor({
   const issueCommand = (id: string) => {
     setScanError(null);
     runner.mutate(
-      { connectionId: id, aiReview, llmJudge: false, directUpload },
+      { connectionId: id, aiReview, directUpload },
       {
         onSuccess: (r) => {
           setIssued(r);

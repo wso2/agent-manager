@@ -7095,7 +7095,7 @@ type ShadowFindingDetail struct {
 	// Related Agents on other platforms that may be the same agent.
 	Related []ShadowFindingRelation `json:"related"`
 
-	// ReviewedBy For code agents, who confirmed the agent: rules (the scan's rules), ai_review (the customer's LLM) or ai_review_judge (the LLM judge). Absent for other kinds.
+	// ReviewedBy For code agents, who confirmed the agent: rules (the scan's rules) or ai_review (the customer's LLM). Absent for other kinds.
 	ReviewedBy *string `json:"reviewedBy,omitempty"`
 
 	// Scope Where the agent lives at the platform (project, workspace, region or location).
@@ -7191,7 +7191,7 @@ type ShadowFindingSummary struct {
 	Provider          string     `json:"provider"`
 	ProviderCreatedAt *time.Time `json:"providerCreatedAt,omitempty"`
 
-	// ReviewedBy For code agents, who confirmed the agent: rules (the scan's rules), ai_review (the customer's LLM) or ai_review_judge (the LLM judge). Absent for other kinds.
+	// ReviewedBy For code agents, who confirmed the agent: rules (the scan's rules) or ai_review (the customer's LLM). Absent for other kinds.
 	ReviewedBy *string `json:"reviewedBy,omitempty"`
 
 	// Scope Where the agent lives at the platform (project, workspace, region or location).
@@ -7333,9 +7333,6 @@ type ShadowRunnerScanRequest struct {
 
 	// DirectUpload Issue a scan token so the scan command can publish its results itself. Without it no token is issued, and the results file is uploaded from the console.
 	DirectUpload *bool `json:"directUpload,omitempty"`
-
-	// LlmJudge A second model must confirm the reviewer. Only with aiReview.
-	LlmJudge bool `json:"llmJudge"`
 }
 
 // ShadowRunnerScanResponse The pending scan and the parts of the scan command that runs it. The
@@ -7426,9 +7423,6 @@ type ShadowScanOptions struct {
 
 	// DirectUpload The scan command was given a scan token to publish its results with.
 	DirectUpload *bool `json:"directUpload,omitempty"`
-
-	// LlmJudge A second model must confirm the reviewer. Only with aiReview.
-	LlmJudge *bool `json:"llmJudge,omitempty"`
 }
 
 // ShadowScanRequest defines model for ShadowScanRequest.
@@ -7465,7 +7459,7 @@ type ShadowScanResponseStatus string
 
 // ShadowScanResultsAgent defines model for ShadowScanResultsAgent.
 type ShadowScanResultsAgent struct {
-	// Attributes Allow-listed attributes; reviewedBy (rules, ai_review or ai_review_judge) is required.
+	// Attributes Allow-listed attributes; reviewedBy (rules or ai_review) is required.
 	Attributes map[string]interface{}      `json:"attributes"`
 	Evidence   []ShadowScanResultsEvidence `json:"evidence"`
 

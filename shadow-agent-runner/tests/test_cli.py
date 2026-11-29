@@ -110,7 +110,6 @@ def test_scan_help_lists_the_console_flags(capsys: pytest.CaptureFixture[str]) -
         "--github-api-url",
         "--read-ci",
         "--ai-review",
-        "--judge",
         "--max-ai-checks",
         "AMP_AI_MAX_CHECKS",
         "--yes",

@@ -80,7 +80,7 @@ export function GenerateCommandDialog({
     if (!target) return;
     setError(null);
     mutate(
-      { connectionId: target.id, aiReview, llmJudge: false, directUpload },
+      { connectionId: target.id, aiReview, directUpload },
       {
         onSuccess: (r) => {
           setResult(r);

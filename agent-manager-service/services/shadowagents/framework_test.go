@@ -352,7 +352,7 @@ func TestSanitizeAttributesAllowList(t *testing.T) {
 		"models":       []string{"gpt-4.1"},
 		"sessionCount": 4,
 		"apiSources":   []string{"agents_api"},
-		"reviewedBy":   "ai_review_judge",
+		"reviewedBy":   "ai_review",
 	}
 	out := SanitizeAttributes(in)
 	b, err := json.Marshal(out)
@@ -367,7 +367,7 @@ func TestSanitizeAttributesAllowList(t *testing.T) {
 	assert.Equal(t, []MCPServerRef{{Label: "github", Origin: "https://mcp.example.com"}}, out["mcpServers"])
 	assert.Len(t, out["description"], maxAttrString)
 	assert.Equal(t, 3, out["toolCount"])
-	assert.Equal(t, "ai_review_judge", out["reviewedBy"])
+	assert.Equal(t, "ai_review", out["reviewedBy"])
 	for _, k := range []string{"models", "sessionCount", "apiSources"} {
 		assert.NotContains(t, out, k, "%s is no longer kept", k)
 	}

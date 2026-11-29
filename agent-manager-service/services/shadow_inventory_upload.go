@@ -90,7 +90,7 @@ func (s *shadowAgentService) UploadInventory(
 		Status:        models.ShadowScanSucceeded,
 		ConnectionIDs: []string{c.ID.String()},
 		Options: models.ShadowScanOptions{
-			AIReview: false, LLMJudge: false, DirectUpload: false, InventoryUpload: true,
+			AIReview: false, DirectUpload: false, InventoryUpload: true,
 		},
 		Results: []models.ShadowScanConnectionResult{{
 			ConnectionID: c.ID.String(), ConnectionName: c.Name, Provider: c.Provider,

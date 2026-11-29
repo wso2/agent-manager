@@ -119,7 +119,6 @@ describe("buildScanCommand", () => {
     };
     const input = { settings, endpoints: {} };
     const ai = { ...off, aiReview: true };
-    // The LLM judge (--judge) is not offered.
     expect(lastLine(buildScanCommand(github, input, ai))).toBe(
       "--github-org acme --all-repos --include-private --read-ci --ai-review",
     );

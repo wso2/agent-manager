@@ -48,7 +48,7 @@ type ShadowFindingSummary struct {
 	// The name of the external agent it was onboarded as.
 	LinkedAgent *string    `json:"linkedAgent,omitempty"`
 	OnboardedAt *time.Time `json:"onboardedAt,omitempty"`
-	// For code agents, who confirmed the agent: rules (the scan's rules), ai_review (the customer's LLM) or ai_review_judge (the LLM judge). Absent for other kinds.
+	// For code agents, who confirmed the agent: rules (the scan's rules) or ai_review (the customer's LLM). Absent for other kinds.
 	ReviewedBy *string `json:"reviewedBy,omitempty"`
 	// The onboarded agent was removed from the unmanaged agents list. The list leaves it out; it can still be opened by its ID.
 	Hidden bool `json:"hidden"`

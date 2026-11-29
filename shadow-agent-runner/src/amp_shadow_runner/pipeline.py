@@ -46,8 +46,7 @@ scan outlived its token, is not an error: the scan's own code stands.
 
 Not-sure findings are published only after AI review confirms them (``--ai-review``, see ``review``). Each
 repository's findings are reviewed right after its scan, while its files are still on disk; without
-``--ai-review`` they stay in the report and are not in the results. The LLM judge (``--judge``) is not built
-yet: the command says so once and saves the AI-enhanced detection results without it.
+``--ai-review`` they stay in the report and are not in the results.
 """
 
 import math
@@ -114,10 +113,6 @@ DECLINED_NOTE = (
 )
 UPLOAD_QUESTION = "Upload the results to Agent Manager now?"
 TOKEN_EXPIRED_AT_START = "The scan token has expired, so the results will be saved but not uploaded."
-JUDGE_NOT_AVAILABLE = (
-    "The LLM judge is not available in this version of the runner, "
-    "so AI-enhanced detection results are saved without it."
-)
 _EMPTY = ScanResult((), 0, 0, 0)
 
 
@@ -228,8 +223,6 @@ def run_scan(
     try:
         token = ask_token(config, ui)
         settings = ask_llm(config, ui) if config.ai_review else None
-        if settings is not None and config.judge:
-            ui.warn(JUDGE_NOT_AVAILABLE)
         if not yes and not tty_now():
             raise ConfigError(
                 "The scan asks you to confirm the repositories, and there is no terminal to ask in. "

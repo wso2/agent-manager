@@ -93,7 +93,6 @@ export function buildScanCommand(
   if (s.privateRepositories === true) lines.push("--include-private");
   if (s.readCiFiles === true) lines.push("--read-ci");
   if (url) lines.push(`--github-api-url ${shellQuote(url)}`);
-  // The LLM judge (--judge) is not offered until the command runs it.
   if (options.aiReview) lines.push("--ai-review");
   const upload = options.directUpload
     ? [

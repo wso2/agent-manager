@@ -42,9 +42,8 @@ const (
 
 // Who confirmed a code agent (the reviewedBy attribute).
 const (
-	shadowReviewedByRules         = "rules"
-	shadowReviewedByAIReview      = "ai_review"
-	shadowReviewedByAIReviewJudge = "ai_review_judge"
+	shadowReviewedByRules    = "rules"
+	shadowReviewedByAIReview = "ai_review"
 )
 
 // ErrShadowScanPublishDisabled is returned when source code scans are turned
@@ -251,13 +250,8 @@ func checkShadowReviewedBy(attrs map[string]any, opts models.ShadowScanOptions) 
 			return errors.New("was confirmed by AI review, but the scan was created without AI review")
 		}
 		return nil
-	case shadowReviewedByAIReviewJudge:
-		if !opts.LLMJudge {
-			return errors.New("was confirmed by the LLM judge, but the scan was created without the LLM judge")
-		}
-		return nil
 	default:
-		return errors.New("needs attributes.reviewedBy: rules, ai_review or ai_review_judge")
+		return errors.New("needs attributes.reviewedBy: rules or ai_review")
 	}
 }
 

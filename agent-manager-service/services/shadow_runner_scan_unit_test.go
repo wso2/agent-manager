@@ -89,14 +89,14 @@ func TestShadowCreateRunnerScan_CreatesPendingScanAndReturnsParts(t *testing.T) 
 	ctx := audit.WithRecorder(context.Background(), rec)
 
 	got, err := newRunnerShadowSvc(repo, shadowRunner(issuer)).CreateRunnerScan(ctx, shadowTestOU, conn.ID,
-		models.ShadowScanOptions{AIReview: true, LLMJudge: true, DirectUpload: true})
+		models.ShadowScanOptions{AIReview: true, DirectUpload: true})
 	require.NoError(t, err)
 
 	require.NotNil(t, created)
 	assert.Equal(t, models.ShadowScanPending, created.Status)
 	assert.Equal(t, shadowTestOU, created.OUID)
 	assert.Equal(t, []string{conn.ID.String()}, created.ConnectionIDs)
-	assert.Equal(t, models.ShadowScanOptions{AIReview: true, LLMJudge: true, DirectUpload: true}, created.Options)
+	assert.Equal(t, models.ShadowScanOptions{AIReview: true, DirectUpload: true}, created.Options)
 	assert.Equal(t, created.ID, got.ScanID)
 	assert.Equal(t, shadowScanTestToken, got.Token)
 	assert.Equal(t, exp, got.ExpiresAt)
@@ -200,11 +200,6 @@ func TestShadowCreateRunnerScan_RejectsInvalidRequests(t *testing.T) {
 	cloud := models.ShadowConnection{ID: uuid.New(), OUID: shadowTestOU, Provider: models.ShadowProviderOpenAI}
 	source := models.ShadowConnection{ID: uuid.New(), OUID: shadowTestOU, Provider: models.ShadowProviderGitHub}
 
-	t.Run("judge without AI review", func(t *testing.T) {
-		svc := newRunnerShadowSvc(shadowRepoWith(source), shadowRunner(&stubScanTokenIssuer{}))
-		_, err := svc.CreateRunnerScan(auditableCtx(t), shadowTestOU, source.ID, models.ShadowScanOptions{LLMJudge: true})
-		assert.ErrorIs(t, err, utils.ErrInvalidInput)
-	})
 	t.Run("cloud platform", func(t *testing.T) {
 		svc := newRunnerShadowSvc(shadowRepoWith(cloud), shadowRunner(&stubScanTokenIssuer{}))
 		_, err := svc.CreateRunnerScan(auditableCtx(t), shadowTestOU, cloud.ID, models.ShadowScanOptions{})

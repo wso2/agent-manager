@@ -240,7 +240,6 @@ CONFIG = ScanConfig(
     read_ci=False,
     api_url="https://api.github.com",
     ai_review=False,
-    judge=False,
 )
 
 
@@ -405,15 +404,13 @@ def _llm(
 
 
 def test_llm_settings_from_env_ask_nothing() -> None:
-    env = {**LLM_ENV, "AMP_LLM_URL": "https://llm.example.com/", "AMP_LLM_JUDGE_MODEL": "judge-x"}
-    settings, read, read_secret = _llm(replace(AI, judge=True), env=env, tty=False)
-    assert settings == LlmSettings("anthropic", "https://llm.example.com", "claude-x", "judge-x", LLM_KEY)
+    env = {**LLM_ENV, "AMP_LLM_URL": "https://llm.example.com/"}
+    settings, read, read_secret = _llm(env=env, tty=False)
+    assert settings == LlmSettings("anthropic", "https://llm.example.com", "claude-x", LLM_KEY)
     assert read.prompts == read_secret.prompts == []
 
 
-def test_llm_settings_without_a_terminal_default_the_judge_model_but_not_the_address() -> None:
-    settings, _, _ = _llm(replace(AI, judge=True), env=LLM_ENV, tty=False)
-    assert settings.judge_model == "claude-x"
+def test_llm_settings_without_a_terminal_need_the_address() -> None:
     env = {name: value for name, value in LLM_ENV.items() if name != "AMP_LLM_URL"}
     with pytest.raises(ConfigError) as info:
         _llm(env=env, tty=False)
@@ -424,23 +421,24 @@ def test_llm_settings_without_a_terminal_default_the_judge_model_but_not_the_add
 
 
 def test_llm_settings_questions_with_defaults() -> None:
-    settings, read, read_secret = _llm(
-        replace(AI, judge=True), answers=("openai", "", "gpt-x", ""), secret=(f" {LLM_KEY} ",)
-    )
-    assert settings == LlmSettings("openai", "https://api.openai.com/v1", "gpt-x", "gpt-x", LLM_KEY)
+    settings, read, read_secret = _llm(answers=("openai", "", "gpt-x"), secret=(f" {LLM_KEY} ",))
+    assert settings == LlmSettings("openai", "https://api.openai.com/v1", "gpt-x", LLM_KEY)
     assert read.prompts == [
         "  ? LLM provider (openai or anthropic) ",
         "  ? LLM address (https://api.openai.com/v1) ",
         "  ? LLM model ",
-        "  ? Judge model (gpt-x) ",
     ]
     assert read_secret.prompts == ["  ? LLM API key "]
 
 
-def test_llm_settings_without_judge_do_not_ask_for_a_judge_model() -> None:
+def test_llm_settings_questions_with_an_address() -> None:
     settings, read, _ = _llm(answers=("anthropic", "https://proxy.example.com/llm/", "claude-x"), secret=(LLM_KEY,))
-    assert (settings.url, settings.judge_model) == ("https://proxy.example.com/llm", None)
-    assert len(read.prompts) == 3
+    assert settings == LlmSettings("anthropic", "https://proxy.example.com/llm", "claude-x", LLM_KEY)
+    assert read.prompts == [
+        "  ? LLM provider (openai or anthropic) ",
+        "  ? LLM address (https://api.anthropic.com) ",
+        "  ? LLM model ",
+    ]
 
 
 def test_llm_settings_refuse_a_bad_provider_or_address() -> None:
@@ -533,9 +531,9 @@ def test_llm_settings_rows_are_printed_before_the_key_and_never_hold_it() -> Non
 
     env = {"AMP_LLM_PROVIDER": "openai", "AMP_LLM_URL": "https://gateway.example.com/llm/v1", "AMP_LLM_MODEL": "gpt-x"}
     llm_settings(
-        replace(AI, judge=True),
+        AI,
         _ui(out),
-        env={**env, "AMP_LLM_JUDGE_MODEL": "gpt-y"},
+        env=env,
         is_tty=True,
         read=Reader(),
         read_secret=read_secret,
@@ -544,7 +542,6 @@ def test_llm_settings_rows_are_printed_before_the_key_and_never_hold_it() -> Non
         "\n◆ AI-enhanced detection\n"
         "  Provider   openai · https://gateway.example.com/llm/v1\n"
         "  Model      gpt-x\n"
-        "  Judge      gpt-y\n"
         "  AI checks  at most 1,000 in this scan\n"
         "<prompt>  API key    ✓ received (17 characters)\n"
     )
@@ -600,7 +597,7 @@ def test_on_a_terminal_the_provider_is_a_menu_and_each_answer_replaces_its_quest
     keys = Keys("\x1b[B", "\r", f" {LLM_KEY} \r")
     read = _typed(out, "ftp://wrong\n", "\n", "claude-x\n")
     settings = llm_settings(AI, ui, env={}, is_tty=True, read=read, keyboard=keys)
-    assert settings == LlmSettings("anthropic", "https://api.anthropic.com", "claude-x", None, LLM_KEY)
+    assert settings == LlmSettings("anthropic", "https://api.anthropic.com", "claude-x", LLM_KEY)
     assert screen(out.getvalue()) == (
         "\n◆ AI-enhanced detection\n"
         "  Provider   anthropic · https://api.anthropic.com\n"  # The refused address is erased too.

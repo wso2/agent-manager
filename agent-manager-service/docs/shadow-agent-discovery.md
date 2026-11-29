@@ -65,10 +65,7 @@ Each scan records the agents it found, so **Scans** > **View agents** lists one 
 
 **1. The platform form.** On the add or edit page of a GitHub platform, enter the organization and the repositories, one per line, or tick **Scan every repository** (unticked at first). There is also **Include private repositories**. **Also read CI pipeline definitions** reads pipeline definitions only. A GitHub repository can be given as `owner/name` of the connection's owner; it is stored as the name. **How it works**, next to the platform name, opens the whole flow and the token guidance in a dialog.
 
-**2. The Scan command panel.** Next to the form, the panel builds the command as you type, with two switches above it:
-
-- **AI review**: the customer's LLM checks the matches the rules cannot prove. The command asks for an LLM API key.
-- **LLM judge**: a second, smaller model must agree before an agent is published. Needs AI review.
+**2. The Scan command panel.** Next to the form, the panel builds the command as you type, with the **AI-enhanced detection** and **Upload results directly** switches above it. AI-enhanced detection has the customer's LLM check the matches the rules cannot prove, and the command asks for an LLM API key.
 
 The choices are stored with the scan (`options`). Without AI review, only the agents the rules prove are published.
 
@@ -88,14 +85,13 @@ docker run --rm -it \
   --repos=<repositories> \
   --include-private \
   --read-ci \
-  --ai-review \
-  --judge
+  --ai-review
 ```
 
 | Platform | Options |
 |---|---|
 | GitHub | `--github-org <organization>`; `--all-repos` or `--repos=a,b`; `--include-private`; `--read-ci`; `--github-api-url <url>` only when it is not the default |
-| Any | `--ai-review` with AI review; `--judge` with the LLM judge |
+| Any | `--ai-review` with AI review |
 
 The scan command's image (`AMP_SHADOW_RUNNER_IMAGE`) is not released yet, so the command cannot be run until it is.
 
@@ -149,7 +145,7 @@ Each piece of a code agent's evidence has one of twelve codes, `github.d1_agent_
 
 These are evidence codes only: an agent is published because the rules proved it or AI review confirmed it, never by a score.
 
-**Details.** An agent shows what its listing reports, through an allow-list: model, framework, kind, version, status, tools and MCP servers (type and name; server label and URL origin), skills, image, source repository, region or location, project or workspace, execution role, protocol, labels and the platform's short description. Owner details are shown only when the agent listing reports who created the agent. A code agent also has the `reviewedBy` attribute in the API: who confirmed it (`rules`, `ai_review` or `ai_review_judge`). It can also have what deploying it needs: `branch` (the default branch scanned), `projectPath` (its project folder from the repository root, such as `/` or `/samples/support-agent`) and `language` (`python`, `typescript`, `javascript`, `csharp` or `ballerina`). The console shows it as **Confirmed by**: Rules, AI review, or AI review and LLM judge. With AI review, the agent detail page notes that AI review can make mistakes.
+**Details.** An agent shows what its listing reports, through an allow-list: model, framework, kind, version, status, tools and MCP servers (type and name; server label and URL origin), skills, image, source repository, region or location, project or workspace, execution role, protocol, labels and the platform's short description. Owner details are shown only when the agent listing reports who created the agent. A code agent also has the `reviewedBy` attribute in the API: who confirmed it (`rules` or `ai_review`). It can also have what deploying it needs: `branch` (the default branch scanned), `projectPath` (its project folder from the repository root, such as `/` or `/samples/support-agent`) and `language` (`python`, `typescript`, `javascript`, `csharp` or `ballerina`). The console shows it as **Confirmed by**: Rules or AI review. With AI review, the agent detail page notes that AI review can make mistakes.
 
 ## Data retention
 
@@ -170,7 +166,7 @@ Error messages and failure reasons are scrubbed of anything that looks like a cr
 
 All under `/api/v1/orgs/{orgName}/shadow-agents` (see `docs/api_v1_openapi.yaml`, tag *Shadow Agent Discovery*): `providers`, `summary`, `connections` (+ `/{id}`, `/{id}/test`, `/{id}/runner-scans`, `/{id}/inventory`), `inventory/template`, `scans` (+ `/{id}`, `/{id}/results`, `/{id}/cancel`; `GET` takes `limit` and `offset` and returns `total`; `DELETE` clears the finished scans, and `DELETE /{id}` deletes one), `findings` (+ `/{id}`, `/{id}/onboarding`, `/{id}/hidden`).
 
-**`POST .../connections/{connectionId}/runner-scans`** (`amp:shadow-agent:manage`) creates a pending scan of a GitHub connection and, with `directUpload`, its scan token. Request: `{"aiReview": true, "llmJudge": false, "directUpload": false}` (the LLM judge needs AI review; `directUpload` is optional and defaults to `false`, and is stored in the scan's `options`). Response (201, `Cache-Control: no-store`): `{scanId, token, expiresAt, ampUrl, image}`, the parts the console builds the command from; `token` and `expiresAt` only with `directUpload`. Without it no token is obtained, and the scan is recorded as `shadow-scan:create`, not `shadow-scan-token:issue`. 400 for any other platform or the LLM judge without AI review; 404 for an unknown connection; 503 when source code scans are turned off or not set up (the message says what to set), when the identity provider is unavailable, or when the audit trail is unavailable.
+**`POST .../connections/{connectionId}/runner-scans`** (`amp:shadow-agent:manage`) creates a pending scan of a GitHub connection and, with `directUpload`, its scan token. Request: `{"aiReview": true, "directUpload": false}` (`directUpload` is optional and defaults to `false`, and is stored in the scan's `options`). Response (201, `Cache-Control: no-store`): `{scanId, token, expiresAt, ampUrl, image}`, the parts the console builds the command from; `token` and `expiresAt` only with `directUpload`. Without it no token is obtained, and the scan is recorded as `shadow-scan:create`, not `shadow-scan-token:issue`. 400 for any other platform; 404 for an unknown connection; 503 when source code scans are turned off or not set up (the message says what to set), when the identity provider is unavailable, or when the audit trail is unavailable.
 
 **`POST .../connections/{connectionId}/inventory`** (`amp:shadow-agent:manage`) saves a Bring your own inventory file: `multipart/form-data` with the file in a part named `file`. Response (200): `{scan, agentsRead, agentsSaved, leftOut, problems: [{row, message, leftOut}], problemCount, ignoredColumns}`, where `scan` is the finished scan the upload created. 400 when the file cannot be used (its message is plain, for the user); 404 for an unknown connection or one that is not Bring your own inventory; 409 when a newer upload of the connection was saved meanwhile (a cancelled or expired newer scan does not count); 503 when the audit trail is unavailable (the upload is recorded fail-closed as `shadow-inventory:upload`). The route allows 2 minutes to read the request and 5 minutes to answer, longer than the server's `HTTP_READ_TIMEOUT_SECONDS` and `HTTP_WRITE_TIMEOUT_SECONDS`; behind the Helm chart's gateway, the HTTPRoute request timeout (`agentManagerService.ocIngress.requestTimeout`, 60 s by default, `templates/oc-ingress.yaml`) still caps the whole upload. **`GET .../inventory/template?format=json|csv|xlsx`** (`amp:shadow-agent:read`) downloads `agent-inventory-template.<format>`.
 
@@ -194,7 +190,7 @@ All under `/api/v1/orgs/{orgName}/shadow-agents` (see `docs/api_v1_openapi.yaml`
 - `complete`: the command could list every repository the connection's settings name.
 - Repository names are GitHub repository names.
 - Limits: a body of at most 8 MiB (413 above it); at most 1000 agents, 50 pieces of evidence per agent and 5000 names in each repository list (400 above them).
-- The whole publish is rejected (400) when one agent is invalid: no `externalId`, an `externalId` repeated, no `repository`, no evidence, an evidence code that is not one of the connection's platform's codes, or `attributes.reviewedBy` missing or not allowed (`ai_review` needs a scan created with AI review, `ai_review_judge` one created with the LLM judge). Attributes outside the allow-list are dropped, and so is an attribute of the wrong shape: `tools` is a list of `{type, name}`, `mcpServers` a list of `{label, origin}`, `skills` and `protocolType` lists of strings, `labels` an object of strings, and every other attribute a single value. `branch`, `projectPath` and `language` are kept only when valid: `branch` at most 255 characters of `A-Z a-z 0-9 . _ / -`, with no `..`, no leading `-`, and no empty or dot-led part; `projectPath` `/` or a path of at most 1024 such characters that starts with `/`, with no `.`, `..` or empty segment and no trailing `/`; `language` one of `python`, `typescript`, `javascript`, `csharp` and `ballerina`. Unknown request fields are ignored.
+- The whole publish is rejected (400) when one agent is invalid: no `externalId`, an `externalId` repeated, no `repository`, no evidence, an evidence code that is not one of the connection's platform's codes, or `attributes.reviewedBy` missing or not allowed (`ai_review` needs a scan created with AI review). Attributes outside the allow-list are dropped, and so is an attribute of the wrong shape: `tools` is a list of `{type, name}`, `mcpServers` a list of `{label, origin}`, `skills` and `protocolType` lists of strings, `labels` an object of strings, and every other attribute a single value. `branch`, `projectPath` and `language` are kept only when valid: `branch` at most 255 characters of `A-Z a-z 0-9 . _ / -`, with no `..`, no leading `-`, and no empty or dot-led part; `projectPath` `/` or a path of at most 1024 such characters that starts with `/`, with no `.`, `..` or empty segment and no trailing `/`; `language` one of `python`, `typescript`, `javascript`, `csharp` and `ballerina`. Unknown request fields are ignored.
 
 Response (200): `{"scanId": "…", "status": "partial", "findingsCount": 1}`, the scan's new status and the number of agents saved. 404 when the scan is not a source code scan of the token's organization or source code scans are turned off; 409 under the publish rules above; 503 when the audit trail is unavailable.
 
@@ -224,5 +220,5 @@ Source code scans need the settings below. While `AMP_SHADOW_RUNNER_ENABLED` is 
 - Agent Manager cannot tell which OpenAI projects or Anthropic workspaces have no key: add a key for each one to scan.
 - Some platform fields (such as the AWS Agent Registry provenance and the Google `RuntimeReference`) are not documented exhaustively; connectors parse them leniently and record a call as `unsupported_response` when a response no longer has the documented shape.
 - A code agent is found only in the repositories the scan command scanned, and only when it runs: Agent Manager does not scan repositories on its own.
-- AI review and the LLM judge can make mistakes.
+- AI review can make mistakes.
 - A scan token is valid for 1 hour, and each scan accepts one publish or upload: run each command once, and get a new one with **Generate command**.
