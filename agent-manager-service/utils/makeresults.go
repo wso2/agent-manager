@@ -159,6 +159,9 @@ func convertToAgentRegistryGovernance(governance *models.AgentRegistryGovernance
 	if governance.AgentIDStatus != "" {
 		out.AgentIdStatus = &governance.AgentIDStatus
 	}
+	if len(governance.Unavailable) > 0 {
+		out.Unavailable = governance.Unavailable
+	}
 	for i, monitor := range governance.Monitors {
 		out.Monitors[i] = spec.AgentRegistryMonitor{Name: monitor.Name, DisplayName: monitor.DisplayName, Status: monitor.Status}
 	}

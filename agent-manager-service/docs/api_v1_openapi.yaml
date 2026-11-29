@@ -17011,6 +17011,19 @@ components:
           description: >-
             Absent for an external agent, whose endpoint Agent Manager does not
             serve, and when no endpoint security is saved for the environment.
+        unavailable:
+          type: array
+          description: >-
+            The sections that could not be read. Their fields are empty because
+            of that, not because nothing is configured.
+          items:
+            type: string
+            enum:
+              - identity
+              - endpointSecurity
+              - llmsAndMcpServers
+              - monitors
+              - a2aSkills
         a2aSkills:
           type: array
           description: The skills on the agent's stored A2A card here; absent when there is no card.

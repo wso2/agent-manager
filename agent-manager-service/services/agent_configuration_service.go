@@ -1003,9 +1003,6 @@ func (s *agentConfigurationService) compensatingDeleteConfig(ctx context.Context
 	}
 }
 
-// ValidateProvidersInCatalog verifies each handle resolves to an existing provider
-// that is in catalog. Returns ErrLLMProviderNotFound (missing) or ErrInvalidInput
-// (empty handle / not in catalog). Handles are deduped.
 func (s *agentConfigurationService) ListOrgAgentLLMProviders(ctx context.Context, ouID string) ([]repositories.AgentEnvironmentResource, error) {
 	return s.envMappingRepo.ListAgentLLMProvidersByOu(ctx, ouID)
 }
@@ -1013,9 +1010,6 @@ func (s *agentConfigurationService) ListOrgAgentLLMProviders(ctx context.Context
 func (s *agentConfigurationService) ListOrgAgentMCPServers(ctx context.Context, ouID string) ([]repositories.AgentEnvironmentResource, error) {
 	return s.envMCPMappingRepo.ListAgentMCPServersByOu(ctx, ouID)
 }
-
-// maxAgentConfigsPerType bounds how many configurations of one type are read for one agent.
-const maxAgentConfigsPerType = 100
 
 func (s *agentConfigurationService) ListAgentEnvironmentResources(
 	ctx context.Context, ouID, projectName, agentName string,
@@ -1043,16 +1037,13 @@ func (s *agentConfigurationService) ListAgentEnvironmentResources(
 
 	// Step 1: each LLM configuration, with its provider and the guardrails on the configuration
 	// and on the provider.
-	llmConfigs, err := s.agentConfigRepo.ListByAgentAndType(ctx, ouID, projectName, agentName, models.AgentConfigTypeIDLLM, maxAgentConfigsPerType, 0)
+	// One query for all of them, with their mappings and proxies; no cap, so none is left out.
+	llmConfigs, err := s.agentConfigRepo.ListLLMConfigsByAgent(ctx, ouID, projectName, agentName)
 	if err != nil {
 		return nil, fmt.Errorf("failed to list LLM configurations: %w", err)
 	}
 	providers := make(map[uuid.UUID]*models.LLMProvider)
-	for _, listed := range llmConfigs {
-		config, err := s.agentConfigRepo.GetByUUID(ctx, listed.UUID, ouID)
-		if err != nil {
-			return nil, fmt.Errorf("failed to get LLM configuration: %w", err)
-		}
+	for _, config := range llmConfigs {
 		for _, mapping := range config.EnvMappings {
 			resources := resourcesIn(mapping.EnvironmentUUID)
 			if resources == nil || mapping.LLMProxy == nil {
@@ -1163,6 +1154,9 @@ func appendUnique(values []string, value string) []string {
 	return append(values, value)
 }
 
+// ValidateProvidersInCatalog verifies each handle resolves to an existing provider
+// that is in catalog. Returns ErrLLMProviderNotFound (missing) or ErrInvalidInput
+// (empty handle / not in catalog). Handles are deduped.
 func (s *agentConfigurationService) ValidateProvidersInCatalog(
 	_ context.Context, ouID string, providerHandles []string,
 ) error {

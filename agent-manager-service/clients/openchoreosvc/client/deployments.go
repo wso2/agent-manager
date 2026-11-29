@@ -1469,10 +1469,6 @@ func FindFirstEnvironment(promotionPaths []models.PromotionPath) string {
 	return order[0]
 }
 
-// PipelineEnvironments returns every environment the deployment pipeline covers, in
-// promotion order (first/dev first). Callers that must provision an agent for the whole
-// pipeline rather than just its entry point use this — configuring only the first
-// environment leaves the higher ones with no configuration to promote into.
 // ListAgentDeploymentStates lists every release binding in the organization's namespace,
 // following the cursor, and turns each into the agent's status and last deploy time in
 // that environment. The status comes from the binding alone (no runtime state lookup),
@@ -1543,6 +1539,10 @@ func (c *openChoreoClient) ListAgentDeploymentStates(ctx context.Context, ouID s
 	return nil, fmt.Errorf("failed to list release bindings: more than %d pages", maxListPages)
 }
 
+// PipelineEnvironments returns every environment the deployment pipeline covers, in
+// promotion order (first/dev first). Callers that must provision an agent for the whole
+// pipeline rather than just its entry point use this — configuring only the first
+// environment leaves the higher ones with no configuration to promote into.
 func PipelineEnvironments(promotionPaths []models.PromotionPath) []string {
 	return buildEnvironmentOrder(promotionPaths)
 }
