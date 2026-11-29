@@ -96,6 +96,76 @@ SIGNATURE_CASES = [
     ("from pydantic_ai import Agent\nx = Agent[None, str]('openai:gpt-4o')", "pydantic-ai"),
     ("from smolagents import CodeAgent\nx = CodeAgent(tools=[], model=m)", "smolagents"),
     ("from smolagents import ToolCallingAgent\nx = ToolCallingAgent(tools=[], model=m)", "smolagents"),
+    ("from semantic_kernel.agents import ChatCompletionAgent\nx = ChatCompletionAgent(service=s)", "semantic-kernel"),
+    ("from semantic_kernel.agents import AzureAIAgent\nx = AzureAIAgent(client=c, definition=d)", "semantic-kernel"),
+    (
+        "from semantic_kernel.agents import OpenAIAssistantAgent\nx = OpenAIAssistantAgent(client=c, definition=d)",
+        "semantic-kernel",
+    ),
+    (
+        "from semantic_kernel.agents import AzureAssistantAgent\nx = AzureAssistantAgent(client=c, definition=d)",
+        "semantic-kernel",
+    ),
+    (
+        "from semantic_kernel.agents import OpenAIResponsesAgent\nx = OpenAIResponsesAgent(ai_model_id=m, client=c)",
+        "semantic-kernel",
+    ),
+    (
+        "from semantic_kernel.agents import AzureResponsesAgent\nx = AzureResponsesAgent(ai_model_id=m, client=c)",
+        "semantic-kernel",
+    ),
+    (
+        "from semantic_kernel.agents.chat_completion.chat_completion_agent import ChatCompletionAgent\n"
+        "x = ChatCompletionAgent(service=s)",
+        "semantic-kernel",
+    ),
+    (
+        "from semantic_kernel.agents.azure_ai.azure_ai_agent import AzureAIAgent\nx = AzureAIAgent(client=c)",
+        "semantic-kernel",
+    ),
+    (
+        "from semantic_kernel.agents.open_ai.openai_responses_agent import OpenAIResponsesAgent\n"
+        "x = OpenAIResponsesAgent(client=c)",
+        "semantic-kernel",
+    ),
+    (
+        "from semantic_kernel.agents.open_ai.azure_responses_agent import AzureResponsesAgent\n"
+        "x = AzureResponsesAgent(client=c)",
+        "semantic-kernel",
+    ),
+    (
+        "from semantic_kernel.agents.open_ai.openai_assistant_agent import OpenAIAssistantAgent\n"
+        "x = OpenAIAssistantAgent(client=c)",
+        "semantic-kernel",
+    ),
+    (
+        "from semantic_kernel.agents.open_ai.azure_assistant_agent import AzureAssistantAgent\n"
+        "x = AzureAssistantAgent(client=c)",
+        "semantic-kernel",
+    ),
+    ("import semantic_kernel.agents as sk\nx = sk.ChatCompletionAgent(service=s)", "semantic-kernel"),
+    # The import paths and the factory of Semantic Kernel 1.2x.
+    (
+        "from semantic_kernel.agents.open_ai import OpenAIAssistantAgent\nx = OpenAIAssistantAgent(client=c)",
+        "semantic-kernel",
+    ),
+    (
+        "from semantic_kernel.agents.open_ai import AzureAssistantAgent\nx = await AzureAssistantAgent.create(kernel=k)",
+        "semantic-kernel",
+    ),
+    (
+        "from semantic_kernel.agents.open_ai.open_ai_assistant_agent import OpenAIAssistantAgent\n"
+        "x = await OpenAIAssistantAgent.create(kernel=k)",
+        "semantic-kernel",
+    ),
+    (
+        "from semantic_kernel.agents.azure_ai import AzureAIAgent\nx = AzureAIAgent(client=c, definition=d)",
+        "semantic-kernel",
+    ),
+    (
+        "from semantic_kernel.agents import ChatCompletionAgent\nclass x(ChatCompletionAgent):\n    pass",
+        "semantic-kernel",
+    ),
 ]
 
 
@@ -129,6 +199,16 @@ def test_resolves_through_imports(source: str) -> None:
         "def create_react_agent():\n    pass\nx = create_react_agent()",
         "from myapp.agents import Agent\nx = Agent()",
         "from .agents import Agent\nx = Agent()",
+        # Semantic Kernel classes left out on purpose: orchestration, wrappers and remote agent clients, and
+        # the client helpers of its agent classes.
+        "from semantic_kernel.agents import AgentGroupChat\nx = AgentGroupChat(agents=[a, b])",
+        "from semantic_kernel.agents import SequentialOrchestration\nx = SequentialOrchestration(members=[a])",
+        "from semantic_kernel.agents import BedrockAgent\nx = BedrockAgent(agent_model=m)",
+        "from semantic_kernel.agents import CopilotStudioAgent\nx = CopilotStudioAgent(client=c)",
+        "from semantic_kernel.agents import AutoGenConversableAgent\nx = AutoGenConversableAgent(conversable_agent=a)",
+        "from semantic_kernel.agents import AzureAIAgent\nx = AzureAIAgent.create_client(credential=c)",
+        # A subpackage that never exported the class.
+        "from semantic_kernel.agents.chat_completion import ChatCompletionAgent\nx = ChatCompletionAgent(service=s)",
         # A type-only import is no evidence of running code.
         "from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    from crewai import Agent\nx = Agent()",
         # Using the symbol without calling or deriving from it.

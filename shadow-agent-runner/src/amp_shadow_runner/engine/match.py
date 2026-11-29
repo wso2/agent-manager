@@ -607,9 +607,11 @@ class _Reader:
 
     def assigned_target(self, call: tree_sitter.Node) -> str | None:
         """What ``call`` is assigned to, as written: ``x`` or an attribute chain such as ``self.x``, also as a
-        value of a conditional expression (``x = call if test else other``)."""
+        value of a conditional expression (``x = call if test else other``) and awaited (``x = await call``)."""
         node, parent = call, call.parent
-        while parent is not None and parent.type == "conditional_expression" and _outcome(parent, node):
+        while parent is not None and (
+            parent.type == "await" or (parent.type == "conditional_expression" and _outcome(parent, node))
+        ):
             node, parent = parent, parent.parent
         if parent is None or parent.type != "assignment" or parent.child_by_field_name("right") != node:
             return None

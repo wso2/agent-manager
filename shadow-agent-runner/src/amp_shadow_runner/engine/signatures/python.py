@@ -38,7 +38,11 @@ Left out on purpose:
 - orchestrators whose sub-agents are found on their own: ADK ``SequentialAgent``, ``ParallelAgent`` and
   ``LoopAgent``, and the LlamaIndex ``AgentWorkflow`` constructor. ``AgentWorkflow.from_tools_or_functions``
   stays: it builds its own agent from the tools and an LLM;
-- the LangChain ``create_*_agent`` functions other than the common ones.
+- the LangChain ``create_*_agent`` functions other than the common ones;
+- Semantic Kernel's orchestrations and group chats, whose agents are found on their own; its
+  ``AutoGenConversableAgent``, which wraps an AutoGen agent found on its own; and its ``BedrockAgent`` and
+  ``CopilotStudioAgent``, clients of agents hosted elsewhere. The C# rules leave out the same classes. Agents
+  built from a YAML spec (``AgentRegistry.create_from_yaml``, ``<Agent>.from_yaml``) are not found either.
 """
 
 from amp_shadow_runner.engine.imports import Symbol
@@ -79,6 +83,7 @@ PYTHON = RuleSet(
         Framework("llama-index", ("llama_index",), ("llama-index", "llama-index-core", "llama-index-agent-openai")),
         Framework("pydantic-ai", ("pydantic_ai",), ("pydantic-ai", "pydantic-ai-slim")),
         Framework("smolagents", ("smolagents",), ("smolagents",)),
+        Framework("semantic-kernel", ("semantic_kernel",), ("semantic-kernel",)),
         Framework("openai-agents", ("agents",), ("openai-agents",)),
     ),
     signatures=(
@@ -153,6 +158,50 @@ PYTHON = RuleSet(
         # smolagents
         *agent_classes("smolagents", "smolagents", "CodeAgent", "ToolCallingAgent"),
         *agent_classes("smolagents", "smolagents.agents", "CodeAgent", "ToolCallingAgent"),
+        # Semantic Kernel agents: exported from semantic_kernel.agents, and the modules that define them. The 1.2x
+        # releases exported the assistants and AzureAIAgent only from semantic_kernel.agents.open_ai and .azure_ai
+        # (both empty now), defined the OpenAI assistant in open_ai_assistant_agent, and built the assistants with
+        # ``await <Agent>.create(...)``.
+        *agent_classes(
+            "semantic-kernel",
+            "semantic_kernel.agents",
+            "ChatCompletionAgent",
+            "AzureAIAgent",
+            "OpenAIAssistantAgent",
+            "AzureAssistantAgent",
+            "OpenAIResponsesAgent",
+            "AzureResponsesAgent",
+        ),
+        *agent_classes(
+            "semantic-kernel", "semantic_kernel.agents.chat_completion.chat_completion_agent", "ChatCompletionAgent"
+        ),
+        *agent_classes("semantic-kernel", "semantic_kernel.agents.azure_ai", "AzureAIAgent"),
+        *agent_classes("semantic-kernel", "semantic_kernel.agents.azure_ai.azure_ai_agent", "AzureAIAgent"),
+        *agent_class(
+            "semantic-kernel", "semantic_kernel.agents.open_ai", "OpenAIAssistantAgent", factories=("create",)
+        ),
+        *agent_class("semantic-kernel", "semantic_kernel.agents.open_ai", "AzureAssistantAgent", factories=("create",)),
+        *agent_classes(
+            "semantic-kernel", "semantic_kernel.agents.open_ai.openai_assistant_agent", "OpenAIAssistantAgent"
+        ),
+        *agent_class(
+            "semantic-kernel",
+            "semantic_kernel.agents.open_ai.open_ai_assistant_agent",
+            "OpenAIAssistantAgent",
+            factories=("create",),
+        ),
+        *agent_class(
+            "semantic-kernel",
+            "semantic_kernel.agents.open_ai.azure_assistant_agent",
+            "AzureAssistantAgent",
+            factories=("create",),
+        ),
+        *agent_classes(
+            "semantic-kernel", "semantic_kernel.agents.open_ai.openai_responses_agent", "OpenAIResponsesAgent"
+        ),
+        *agent_classes(
+            "semantic-kernel", "semantic_kernel.agents.open_ai.azure_responses_agent", "AzureResponsesAgent"
+        ),
         # OpenAI Agents SDK (the package openai-agents, imported as agents).
         *conditional_calls("openai-agents", "agents", "Agent", condition=Condition.DEPENDENCY),
         *conditional_calls("openai-agents", "agents.agent", "Agent", condition=Condition.DEPENDENCY),
