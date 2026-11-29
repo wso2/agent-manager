@@ -23,7 +23,7 @@ from pathlib import Path
 
 import pytest
 
-from amp_shadow_runner.engine.files import FileKind, RepoFile, SkipReason, WalkResult, walk
+from amp_shadow_runner.engine.files import DEFAULT_MAX_NOTEBOOK_BYTES, FileKind, RepoFile, SkipReason, WalkResult, walk
 from amp_shadow_runner.engine.languages import Language
 
 
@@ -118,6 +118,15 @@ PRUNED = [
     "node_modules",
     "bower_components",
     "vendor",
+    "_vendor",
+    "vendored",
+    "third_party",
+    "third-party",
+    "thirdparty",
+    "Third_Party",
+    "3rd_party",
+    "3rd-party",
+    "3rdparty",
     "venv",
     "site-packages",
     "__pycache__",
@@ -146,6 +155,28 @@ PRUNED = [
 def test_prunes_dependency_build_cache_and_hidden_folders(tmp_path: Path) -> None:
     _write(tmp_path, "src/agent.py", *(f"{d}/pkg/index.js" for d in PRUNED), "src/node_modules/x/package.json")
     assert _paths(walk(tmp_path)) == ["src/agent.py"]
+
+
+def test_vendored_copies_are_not_walked_at_any_depth(tmp_path: Path) -> None:
+    _write(tmp_path, "src/agent.py", "third_party/crewai/crew.py", "pkg/_vendor/lib/agent.py", "libs/vendored/a/x.ts")
+    assert _paths(walk(tmp_path)) == ["src/agent.py"]
+
+
+# These names often hold a project's own code (integrations, plug-ins, a vendor-management module), so they
+# are walked.
+def test_folders_that_often_hold_own_code_are_walked(tmp_path: Path) -> None:
+    kept = [
+        "contrib/agent.py",
+        "deps/agent.py",
+        "extern/agent.py",
+        "external/agent.py",
+        "my_third_party_tools/agent.py",
+        "procurement/vendors/agent.py",
+        "samples/third_party_tools/agent.py",
+        "vendor_agents/agent.py",
+    ]
+    _write(tmp_path, *kept)
+    assert _paths(walk(tmp_path)) == sorted(kept)
 
 
 def test_bin_folders_are_walked(tmp_path: Path) -> None:
@@ -183,6 +214,16 @@ def test_default_size_cap_is_one_mib(tmp_path: Path) -> None:
     result = walk(tmp_path)
     assert _paths(result) == ["ok.py"]
     assert result.skipped_by_reason == {SkipReason.TOO_LARGE: 1}
+
+
+def test_a_notebook_has_its_own_size_cap(tmp_path: Path) -> None:
+    _write(tmp_path, "ok.ipynb", data=b"x" * 100)
+    _write(tmp_path, "big.ipynb", "big.py", data=b"x" * 101)
+    _write(tmp_path, "small.py", data=b"x" * 10)
+    result = walk(tmp_path, max_file_bytes=64, max_notebook_bytes=100)
+    assert _paths(result) == ["ok.ipynb", "small.py"]
+    assert result.skipped_by_reason == {SkipReason.TOO_LARGE: 2}
+    assert DEFAULT_MAX_NOTEBOOK_BYTES == 16 * 1024 * 1024
 
 
 def test_links_are_never_followed_or_kept(tmp_path: Path) -> None:
@@ -262,6 +303,13 @@ def test_missing_root_raises(tmp_path: Path) -> None:
         ("app/tests.py", "test"),
         ("app/test.py", "test"),
         ("conftest.py", "test"),
+        # Notebooks are named like tests the way Python files are.
+        ("nbs/test_agents.ipynb", "test"),
+        ("nbs/agents_test.ipynb", "test"),
+        ("nbs/tests.ipynb", "test"),
+        ("nbs/agents.ipynb", None),
+        ("nbs/latest.ipynb", None),
+        ("examples/demo.ipynb", "example"),
         ("contest/agent.py", None),
         ("latest/agent.py", None),
         ("src/attest.py", None),

@@ -18,6 +18,7 @@ package services
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -25,6 +26,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"gorm.io/gorm"
 
 	"github.com/wso2/agent-manager/agent-manager-service/audit"
 	"github.com/wso2/agent-manager/agent-manager-service/clients/requests"
@@ -246,7 +248,11 @@ func (s *shadowAgentService) createPendingRunnerScan(
 		Results:       []models.ShadowScanConnectionResult{},
 		RequestedBy:   audit.BuildEvent(ctx, audit.ActionShadowScanTokenIssue).ActorID,
 	}
-	if err := s.repo.CreateScan(ctx, scan); err != nil {
+	if err := s.repo.CreatePendingScan(ctx, scan); err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			// The platform was deleted after it was read.
+			return nil, utils.ErrShadowConnectionNotFound
+		}
 		return nil, fmt.Errorf("failed to create the scan: %w", err)
 	}
 	return &ShadowRunnerScan{
@@ -320,11 +326,11 @@ func (s *shadowAgentService) cancelActiveScan(ctx context.Context, ouID string, 
 }
 
 // shadowScanFinishedError is the error for cancelling a scan that has
-// finished. A pending scan that was cancelled or expired says so, as a
-// publish to it does.
+// finished. A pending scan that ended with no results (cancelled, expired,
+// superseded, or its platform deleted) says so, as a publish to it does.
 func shadowScanFinishedError(scan *models.ShadowScan) error {
 	for _, r := range scan.Results {
-		if r.Message == models.ShadowScanExpiredMessage || r.Message == models.ShadowScanCancelledMessage {
+		if models.ShadowScanEndedWithoutResults(r.Message) {
 			return repositories.ShadowScanNotPendingError(scan)
 		}
 	}

@@ -311,3 +311,8 @@ def test_other_400s_are_not_sent_again(server: _Server, sleeps: list[float]) -> 
     server.route("/chat/completions", _json(400, {"error": {"message": "context too long"}}))
     _fails(lambda: _complete(_client(server, "openai", sleeps)))
     assert len(server.seen) == 1
+
+
+def test_the_llm_timeout_bounds_each_attempt_as_a_whole() -> None:
+    # A per-read timeout alone lets a model that sends its answer slowly run far past the review allowance.
+    assert llm_http_client(timeout=7)._deadline == 7

@@ -64,6 +64,19 @@ Conditional signatures (see ``Condition``) still give a ``Match``, with the sign
   for the template's ``@crew def crew(self)``), else the enclosing function, else the enclosing class,
   else ``<framework>-crew``.
 
+  An element that links no agent of the file may name one in another file of the repository, one import
+  hop away (``PythonMatches.crews``): an imported name (``from agents import researcher``, or
+  ``agents.researcher`` after ``import agents``), a call of an imported function (``researcher()``), or a
+  call of a method on an imported class or an instance of it (``ResearchAgents().researcher()``, or
+  ``agents.researcher()`` after ``agents = ResearchAgents()``). The element may be a variable (its nearest
+  earlier assignment in the crew's scope, else in an enclosing function or the module) or ``self.x`` (its
+  last assignment in the crew's class) holding one of these, and the instance may be such a variable too.
+  Each is kept as a ``CrewMember``: the module as imported, and the place of the agent in it, which an
+  agent states in ``Match.places``. ``scan_tree`` links them once every Python file is matched, with the
+  same rules: the agent gets the crew's name unless a crew already labels it, and a crew that links an
+  agent this way is not a finding (``Match.linked``). A crew in test code links only agents in test code,
+  and a crew outside it only agents outside it.
+
 ``match_python_file`` also tells what in the file wires a graph to tools (``RuleSet.wiring``), which
 ``Condition.TOOLS`` needs from the file and from the files it imports. That is a fact about the file, not
 about one graph: every graph of a file that wires tools counts as wired. A file that imports no module
@@ -94,6 +107,7 @@ recursion, so a generated chain of thousands of parts cannot exhaust the stack).
 _CALL_SHAPES = (Shape.CALL, Shape.FACTORY)
 _CLASS_SHAPES = (Shape.SUBCLASS,)
 _SCOPES = frozenset({"function_definition", "class_definition"})
+_SPLATS = ("list_splat_pattern", "dictionary_splat_pattern")
 _IMPORT_PARTS = frozenset({"dotted_name", "aliased_import"})
 """Parents of the identifiers an import statement names; such an identifier is no reference."""
 _BRANCHES = branch_table(
@@ -130,10 +144,40 @@ class Match:
     ``Condition.NAMESPACE``), whether it holds; None for every other match."""
     named: bool = False
     """True when ``name`` is the agent's own name literal (``name=`` and the like), which ``naming`` keeps."""
+    places: tuple[str, ...] = ()
+    """How a crew in another file can name this agent (see ``CrewMember``): the module-level variable it is
+    assigned to (``researcher``), and the function or method it is built in, or for a subclass the class
+    itself, with ``()`` (``ResearchAgents.researcher()``). Empty for a crew, and outside Python."""
+    linked: bool = False
+    """For a crew: it links agents of other files (set by ``scan_tree``), so it is no finding. It is still
+    numbered with the others of its external ID (see ``classify``), as it was before such links were made."""
+    code_line: int | None = None
+    """For a match in a notebook: its 1-based line in the notebook's joined code (``notebooks``), where
+    ``line`` is the notebook file's. Never reported or published."""
 
     @property
     def framework(self) -> str:
         return self.signature.framework
+
+
+@dataclass(frozen=True)
+class CrewMember:
+    """An agent a crew names from another module: the agent with ``place`` (see ``Match.places``) in
+    ``module``, as an import resolves it (``Symbol.module``: a relative import keeps its leading dots)."""
+
+    module: str
+    place: str
+
+
+@dataclass(frozen=True)
+class ImportedCrew:
+    """A crew that names agents from other modules (see the module docstring)."""
+
+    name: str
+    members: tuple[CrewMember, ...]
+    match: int | None
+    """The index of the crew's own match in ``PythonMatches.matches``, or None when it links an agent of its
+    own file (it is then no match)."""
 
 
 @dataclass(frozen=True)
@@ -143,6 +187,8 @@ class PythonMatches:
     matches: tuple[Match, ...]
     wiring: frozenset[Wiring] = frozenset()
     """What in the file wires a graph to tools (``RuleSet.wiring``); empty when nothing does."""
+    crews: tuple[ImportedCrew, ...] = ()
+    """The crews that name agents from other modules, in source order."""
 
 
 @dataclass(frozen=True)
@@ -199,8 +245,26 @@ def match_python_file(
     repeated = repeats([(f.node, _repeat_key(f)) for f in found], _branch)
     found = [f for f in found if f.node.id not in repeated]
     absorbed = _absorbed(found, reader)
-    kept = [f for f in found if f.node.id not in absorbed]
-    return PythonMatches(tuple(f.match for f in _link_crews(kept, reader, imports, rules)), frozenset(wiring))
+    kept, imported = _link_crews([f for f in found if f.node.id not in absorbed], reader, imports, rules)
+    index = {f.node.id: i for i, f in enumerate(kept)}
+    crews = tuple(ImportedCrew(crew.match.name, members, index.get(crew.node.id)) for crew, members in imported)
+    matches = tuple(_placed(f, reader, tree.root_node) for f in kept)
+    return PythonMatches(matches, frozenset(wiring), crews)
+
+
+def _placed(f: _Found, reader: "_Reader", root: tree_sitter.Node) -> Match:
+    """``f``'s match with its ``places``."""
+    if f.match.signature.condition == Condition.CREW:
+        return f.match
+    places: list[str] = []
+    if f.variable is not None and "." not in f.variable and f.scope == root.id:
+        places.append(f.variable)
+    scopes = _scopes(f.node)
+    if f.node.type == "class_definition":
+        places.append(f"{f.match.qualified}()")
+    elif functions := [i for i, s in enumerate(scopes) if s.type == "function_definition"]:
+        places.append(".".join(reader.scope_names(scopes[: functions[-1] + 1])) + "()")
+    return dataclasses.replace(f.match, places=tuple(places)) if places else f.match
 
 
 def _repeat_key(f: _Found) -> tuple[str, int, str] | None:
@@ -327,25 +391,32 @@ def _owner(function: tree_sitter.Node) -> tree_sitter.Node | None:
     return parent if parent is not None and parent.type == "class_definition" else None
 
 
-def _link_crews(found: list[_Found], reader: "_Reader", imports: ImportTable, rules: RuleSet) -> list[_Found]:
-    """``found`` with each linked agent given its crew, and the crews that link an agent left out."""
+def _link_crews(
+    found: list[_Found], reader: "_Reader", imports: ImportTable, rules: RuleSet
+) -> tuple[list[_Found], list[tuple[_Found, tuple[CrewMember, ...]]]]:
+    """``found`` with each linked agent given its crew, and the crews that link an agent left out; and the
+    crews that name agents from other modules, with those agents."""
     crews = [f for f in found if f.match.signature.condition == Condition.CREW]
     if not crews:
-        return found
+        return found, []
     agents = [f for f in found if f.match.signature.condition != Condition.CREW]
     labels: dict[int, str] = {}
     linking: set[int] = set()
+    imported: list[tuple[_Found, tuple[CrewMember, ...]]] = []
     for crew in crews:
-        members = _Crew(reader, imports, rules, agents, crew).members()
+        members, elsewhere = _Crew(reader, imports, rules, agents, crew).members()
         if members:
             linking.add(crew.node.id)
             for member in members:
                 labels.setdefault(member.node.id, crew.match.name)
-    return [
+        if elsewhere:
+            imported.append((crew, elsewhere))
+    kept = [
         dataclasses.replace(f, match=dataclasses.replace(f.match, crew=labels[f.node.id])) if f.node.id in labels else f
         for f in found
         if f.node.id not in linking
     ]
+    return kept, imported
 
 
 @dataclass(frozen=True)
@@ -358,24 +429,30 @@ class _Crew:
     agents: list[_Found]
     crew: _Found
 
-    def members(self) -> list[_Found]:
+    def members(self) -> tuple[list[_Found], tuple[CrewMember, ...]]:
+        """The agents of the file the crew links, and those it names from other modules."""
         linked: dict[int, _Found] = {}
+        elsewhere: dict[CrewMember, None] = {}
+        elements: list[tree_sitter.Node] = []
         value = self.reader.keyword(self.crew.node, "agents")
         if value is not None and value.type == "identifier":
             value = self.assigned_list(self.reader.text(value)) or value
         if value is not None and value.type in ("list", "tuple"):
-            for element in value.named_children:
-                for agent in self.element(element):
-                    linked.setdefault(agent.node.id, agent)
+            elements.extend(value.named_children)
         elif value is not None and self.reader.reference_part(value) == "self.agents":
             owner = _innermost(self.crew.node, "class_definition")
             if owner is not None and self.is_project(owner):
                 linked.update((a.node.id, a) for a in self.agents if self.agent_method(a, owner) is not None)
         manager = self.reader.keyword(self.crew.node, "manager_agent")
         if manager is not None:
-            for agent in self.element(manager):
+            elements.append(manager)
+        for element in elements:
+            agents = self.element(element)
+            for agent in agents:
                 linked.setdefault(agent.node.id, agent)
-        return list(linked.values())
+            if not agents:
+                elsewhere.update(dict.fromkeys(self.imported(element)))
+        return list(linked.values()), tuple(elsewhere)
 
     def assigned_list(self, name: str) -> tree_sitter.Node | None:
         """The list or tuple that ``name`` was last assigned, in the crew's own scope, before the crew."""
@@ -385,27 +462,64 @@ class _Crew:
             scope = scope.parent
         if scope is None:
             return None
-        latest: tree_sitter.Node | None = None
-        stack = list(scope.children)
-        steps = 0
-        while stack:
-            steps += 1
-            if steps % WALK_CHECK_EVERY == 0:
-                check()
-            node = stack.pop()
-            if node.start_byte >= self.crew.node.start_byte or node.type in _SCOPES:
-                continue  # Later code, or a nested function or class: another scope.
-            if node.type == "assignment":
-                left, right = node.child_by_field_name("left"), node.child_by_field_name("right")
-                if (
-                    left is not None
-                    and left.type == "identifier"
-                    and self.reader.text(left) == name
-                    and (latest is None or node.start_byte > latest.start_byte)
-                ):
-                    latest = right
-            stack.extend(node.children)
+        latest = _last_assignment(self.reader, scope, name, self.crew.node.start_byte)
         return latest if latest is not None and latest.type in ("list", "tuple") else None
+
+    def imported(self, element: tree_sitter.Node) -> list[CrewMember]:
+        """The agents of other modules one element of the ``agents=`` list, or ``manager_agent=``, names."""
+        reference = self.reader.reference_part(element)
+        value = element if reference is None else (self.value(reference, element) or element)
+        if value.type != "call":
+            return self.resolved(self.reader.reference_part(value), "", value)
+        function = value.child_by_field_name("function")
+        if function is not None and function.type == "attribute":
+            instance, method = function.child_by_field_name("object"), function.child_by_field_name("attribute")
+            reference = self.reader.reference_part(instance)
+            if reference is not None and instance is not None:
+                instance = self.value(reference, instance) or instance
+            if instance is not None and method is not None and instance.type == "call":
+                found = self.resolved(self.reader.reference(instance.child_by_field_name("function")), "", instance)
+                return [CrewMember(m.module, f"{m.place}.{self.reader.text(method)}()") for m in found]
+        return self.resolved(self.reader.reference(function), "()", value)
+
+    def resolved(self, reference: str | None, suffix: str, at: tree_sitter.Node) -> list[CrewMember]:
+        """What an imported name or dotted name, used at ``at``, stands for, as places in modules (``suffix``
+        added). Nothing when its first name is a variable or parameter there, which hides the import."""
+        if reference is None or self.binding(reference.split(".", 1)[0], at)[0]:
+            return []
+        return [CrewMember(s.module, f"{s.name}{suffix}") for s in self.imports.resolve(reference) if s.name]
+
+    def value(self, reference: str, at: tree_sitter.Node) -> tree_sitter.Node | None:
+        """What a variable (``x``) or attribute (``self.x``) used at ``at`` was assigned (see ``binding``); the
+        last assignment of ``self.x`` in ``at``'s class. None when there is none, or for a parameter."""
+        if reference.startswith("self.") and reference.count(".") == 1:
+            owner = _innermost(at, "class_definition")
+            return None if owner is None else _last_assignment(self.reader, owner, reference, None, methods=True)
+        return None if "." in reference else self.binding(reference, at)[1]
+
+    def binding(self, name: str, at: tree_sitter.Node) -> tuple[bool, tree_sitter.Node | None]:
+        """Whether ``name``, used at ``at``, is a variable or parameter, and the value it was last assigned.
+        The scopes are looked in from ``at``'s own outwards (its enclosing functions, then the module); the
+        first that assigns it (before ``at`` in ``at``'s own scope) or has it as a parameter binds it. A
+        parameter has no value (None)."""
+        scope = at.parent
+        while scope is not None and scope.type not in _SCOPES and scope.parent is not None:
+            check()
+            scope = scope.parent
+        outer: list[tree_sitter.Node] = []
+        parent = None if scope is None else scope.parent
+        while parent is not None:
+            if parent.type == "function_definition" or parent.parent is None:
+                outer.append(parent)
+            check()
+            parent = parent.parent
+        for i, candidate in enumerate([] if scope is None else [scope, *outer]):
+            value = _last_assignment(self.reader, candidate, name, at.start_byte if i == 0 else None)
+            if value is not None:
+                return True, value
+            if candidate.type == "function_definition" and name in self.reader.parameters(candidate):
+                return True, None
+        return False, None
 
     @functools.cached_property
     def by_node(self) -> dict[int, list[_Found]]:
@@ -480,6 +594,38 @@ class _Crew:
             if reference is not None and any(s in decorators for s in self.imports.resolve(reference)):
                 return True
         return False
+
+
+def _last_assignment(
+    reader: "_Reader", scope: tree_sitter.Node, target: str, before: int | None, *, methods: bool = False
+) -> tree_sitter.Node | None:
+    """The value of the last assignment to ``target`` (a name, or an attribute chain such as ``self.x``) in
+    ``scope``, before byte ``before`` when given. Nested functions and classes are other scopes, not looked
+    in, except the methods of a class ``scope`` with ``methods``."""
+    latest: tree_sitter.Node | None = None
+    latest_start = -1
+    stack = list(scope.children)
+    steps = 0
+    while stack:
+        steps += 1
+        if steps % WALK_CHECK_EVERY == 0:
+            check()
+        node = stack.pop()
+        if before is not None and node.start_byte >= before:
+            continue  # Later code.
+        if node.type in _SCOPES and not (methods and node.type == "function_definition" and _owner(node) == scope):
+            continue  # A nested function or class: another scope.
+        if node.type == "assignment":
+            left, right = node.child_by_field_name("left"), node.child_by_field_name("right")
+            if (
+                left is not None
+                and left.type in ("identifier", "attribute")
+                and reader.reference_part(left) == target
+                and node.start_byte > latest_start
+            ):
+                latest, latest_start = right, node.start_byte
+        stack.extend(node.children)
+    return latest
 
 
 @dataclass(frozen=True)
@@ -618,6 +764,20 @@ class _Reader:
                 qualified = ".".join([*self.scope_names(_scopes(node)), name])
                 return _Found(node, Match(sig, path, node.start_point[0] + 1, name, qualified), _scope_id(node))
         return None
+
+    def parameters(self, function: tree_sitter.Node) -> set[str]:
+        """The names of a function definition's parameters (``x``, ``x: T``, ``x=1``, ``*args``, ``**kw``)."""
+        names: set[str] = set()
+        parameters = function.child_by_field_name("parameters")
+        for parameter in parameters.named_children if parameters is not None else ():
+            node: tree_sitter.Node | None = parameter
+            while node is not None and node.type != "identifier":
+                node = node.child_by_field_name("name") or next(
+                    (c for c in node.named_children if c.type in ("identifier", *_SPLATS)), None
+                )
+            if node is not None:
+                names.add(self.text(node))
+        return names
 
     def keyword(self, call: tree_sitter.Node, name: str) -> tree_sitter.Node | None:
         """The value of keyword argument ``name`` in a call, or None."""

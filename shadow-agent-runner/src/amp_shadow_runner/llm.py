@@ -75,8 +75,12 @@ def llm_http_client(*, timeout: float = LLM_TIMEOUT, sleep: Callable[[float], No
     """The HTTP client for LLM calls: at most 3 attempts, and a timeout or network error is not retried.
 
     A request that timed out may still be running at the LLM, so sending it again would only pile up work.
+    ``timeout`` bounds each attempt as a whole, not only each read, so a model that streams its answer slowly
+    cannot hold the review past ``review.REVIEW_ALLOWANCE_SECONDS``.
     """
-    return HttpClient(timeout=timeout, max_attempts=LLM_MAX_ATTEMPTS, retry_network_errors=False, sleep=sleep)
+    return HttpClient(
+        timeout=timeout, deadline=timeout, max_attempts=LLM_MAX_ATTEMPTS, retry_network_errors=False, sleep=sleep
+    )
 
 
 class LlmClient:

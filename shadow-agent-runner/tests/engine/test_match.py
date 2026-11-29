@@ -23,7 +23,7 @@ import pytest
 
 from amp_shadow_runner.engine.imports import Symbol, extract_imports
 from amp_shadow_runner.engine.languages import Language, parse
-from amp_shadow_runner.engine.match import MAX_TOOLS, Match, PythonMatches, match_python_file
+from amp_shadow_runner.engine.match import MAX_TOOLS, CrewMember, ImportedCrew, Match, PythonMatches, match_python_file
 from amp_shadow_runner.engine.signatures import Condition, Framework, RuleSet, Shape, Signature, Wiring, agent_class
 from amp_shadow_runner.engine.signatures.python import PYTHON
 
@@ -901,3 +901,102 @@ def test_crews_in_branches_are_never_merged() -> None:
         "if fast:\n    crew = Crew(agents=[researcher])\nelse:\n    crew = Crew(agents=[writer])\n"
     )
     assert _crews(source) == [("crewai", "researcher", "crew"), ("crewai", "writer", "crew")]
+
+
+@pytest.mark.parametrize(
+    ("code", "places"),
+    [
+        ("researcher = Agent(role='r')", [("researcher",)]),
+        ("researcher = Agent(name='Researcher')", [("researcher",)]),
+        ("def build():\n    return Agent(role='r')", [("build()",)]),
+        ("def build():\n    a = Agent(role='r')\n    return a", [("build()",)]),
+        ("class Agents:\n    def researcher(self):\n        return Agent(role='r')", [("Agents.researcher()",)]),
+        ("class Agents:\n    def __init__(self):\n        self.a = Agent(role='r')", [("Agents.__init__()",)]),
+        ("class Researcher(Agent):\n    pass", [("Researcher()",)]),
+        ("if x:\n    researcher = Agent(role='r')", [("researcher",)]),
+        ("team = Crew(agents=[x])", [()]),
+    ],
+)
+def test_places_an_agent_can_be_named_by(code: str, places: list[tuple[str, ...]]) -> None:
+    assert [m.places for m in _matches(f"from crewai import Agent, Crew\n{code}\n")] == places
+
+
+def test_same_file_crews_name_no_imported_agents() -> None:
+    source = "from crewai import Agent, Crew\nresearcher = Agent(role='r')\nteam = Crew(agents=[researcher])\n"
+    assert _file(source).crews == ()
+
+
+@pytest.mark.parametrize(
+    ("code", "members"),
+    [
+        ("from agents import researcher\nteam = Crew(agents=[researcher])", [("agents", "researcher")]),
+        ("from .agents import researcher as r\nteam = Crew(agents=[r])", [(".agents", "researcher")]),
+        ("import agents\nteam = Crew(agents=[agents.researcher])", [("agents", "researcher")]),
+        ("from . import agents\nteam = Crew(agents=[agents.researcher])", [(".agents", "researcher")]),
+        ("from agents import build\nteam = Crew(agents=[build()])", [("agents", "build()")]),
+        ("from agents import researcher\nteam = [researcher]\ncrew = Crew(agents=team)", [("agents", "researcher")]),
+        ("from agents import boss\nteam = Crew(agents=make(), manager_agent=boss)", [("agents", "boss")]),
+        # Methods of an imported agent factory class, called on an instance or straight on the class.
+        (
+            "from agents import Agents\nagents = Agents()\nr = agents.researcher()\nteam = Crew(agents=[r])",
+            [("agents", "Agents.researcher()")],
+        ),
+        ("from agents import Agents\nteam = Crew(agents=[Agents().researcher()])", [("agents", "Agents.researcher()")]),
+        (
+            "from agents import Agents\ndef run():\n    a = Agents()\n    r = a.researcher()\n"
+            "    return Crew(agents=[r, a.writer()])",
+            [("agents", "Agents.researcher()"), ("agents", "Agents.writer()")],
+        ),
+        (
+            "from .agents import Agents\nclass Team:\n    def __init__(self):\n        agents = Agents()\n"
+            "        self.r = agents.researcher()\n    def kickoff(self):\n        return Crew(agents=[self.r])",
+            [(".agents", "Agents.researcher()")],
+        ),
+        # A local variable is what it was assigned, not the import of the same name.
+        ("from agents import r\nr = build()\nteam = Crew(agents=[r])", []),
+        # Nothing an import names.
+        ("team = Crew(agents=[researcher])", []),
+        ("from agents import Agents\nteam = Crew(agents=[x.researcher()])", []),
+    ],
+)
+def test_crew_names_agents_of_other_modules(code: str, members: list[tuple[str, str]]) -> None:
+    found = _file(f"from crewai import Crew\n{code}\n")
+    assert [(m.module, m.place) for crew in found.crews for m in crew.members] == members
+    if members:
+        (crew,) = found.crews
+        assert crew.match is not None and found.matches[crew.match].signature.condition == Condition.CREW
+
+
+def test_a_crew_linking_an_agent_of_its_file_still_names_the_imported_ones() -> None:
+    source = (
+        "from crewai import Agent, Crew\nfrom agents import writer\n"
+        "researcher = Agent(role='r')\nteam = Crew(agents=[researcher, writer])\n"
+    )
+    found = _file(source)
+    assert found.crews == (ImportedCrew("team", (CrewMember("agents", "writer"),), None),)
+    assert [(m.name, m.crew) for m in found.matches] == [("researcher", "team")]
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "def mk(researcher):\n    return Crew(agents=[researcher])",
+        "def mk(*, researcher=None):\n    return Crew(agents=[researcher])",
+        "def mk(researcher: Agent):\n    return Crew(agents=[researcher])",
+        "def mk(*researcher):\n    return Crew(agents=[researcher])",
+        "def mk(agents_mod):\n    return Crew(agents=[agents_mod.researcher])",
+        "def mk(build):\n    return Crew(agents=[build()])",
+        "def mk(researcher):\n    def inner():\n        return Crew(agents=[researcher])\n    return inner",
+    ],
+)
+def test_a_parameter_hides_the_import_of_its_name(code: str) -> None:
+    source = f"from crewai import Agent, Crew\nimport agents_mod\nfrom agents_mod import researcher, build\n{code}\n"
+    assert _file(source).crews == ()
+
+
+def test_a_parameter_of_another_function_hides_nothing() -> None:
+    source = (
+        "from crewai import Crew\nfrom agents_mod import researcher\n"
+        "def other(researcher):\n    pass\ndef mk():\n    return Crew(agents=[researcher])\n"
+    )
+    assert [m.place for crew in _file(source).crews for m in crew.members] == ["researcher"]

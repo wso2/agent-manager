@@ -82,6 +82,27 @@ const ShadowScanExpiredMessage = "expired: no results within 1 hour"
 // cancelled before any results were published or uploaded.
 const ShadowScanCancelledMessage = "cancelled: no results uploaded"
 
+// ShadowScanSupersededMessage is the result of a pending scan that a newer
+// scan of the same connection made out of date by publishing its results:
+// its own results would be refused.
+const ShadowScanSupersededMessage = "superseded: a newer scan published results"
+
+// ShadowScanPlatformDeletedMessage is the result of a pending scan whose
+// connection was deleted before any results were published or uploaded.
+const ShadowScanPlatformDeletedMessage = "platform deleted: no results uploaded"
+
+// ShadowScanEndedWithoutResults reports whether message is the result of a
+// pending scan that ended with no results: it expired, was cancelled, was
+// superseded, or its connection was deleted.
+func ShadowScanEndedWithoutResults(message string) bool {
+	switch message {
+	case ShadowScanExpiredMessage, ShadowScanCancelledMessage, ShadowScanSupersededMessage,
+		ShadowScanPlatformDeletedMessage:
+		return true
+	}
+	return false
+}
+
 // ShadowConnectionCancelledMessage is the result of a connection of a queued
 // or running cloud scan the user cancelled before the connection finished.
 const ShadowConnectionCancelledMessage = "cancelled"

@@ -773,7 +773,10 @@ func (r ApiDeleteShadowConnectionRequest) Execute() (*http.Response, error) {
 /*
 DeleteShadowConnection Delete a platform connection
 
-Deletes the connection and everything its scans found.
+Deletes the connection and everything its scans found. Its scans are
+kept. A pending source code scan of the connection fails with the
+message "platform deleted: no results uploaded", and results
+published or uploaded for it later are refused.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
 	@param orgName Organization name

@@ -1027,7 +1027,7 @@ func newPendingScan(t *testing.T, repo ShadowAgentRepository, ouID string, connI
 	s := &models.ShadowScan{
 		ID: uuid.New(), OUID: ouID, Status: models.ShadowScanPending, ConnectionIDs: []string{connID.String()},
 	}
-	require.NoError(t, repo.CreateScan(context.Background(), s))
+	require.NoError(t, repo.CreatePendingScan(context.Background(), s))
 	t.Cleanup(func() { db.GetDB().Exec("DELETE FROM shadow_scans WHERE id = ?", s.ID) })
 	return s
 }
@@ -1117,10 +1117,14 @@ func TestShadowPublishScanResultsFinishesThePendingScan(t *testing.T) {
 	assert.True(t, IsShadowNotFound(err), "another org's scan")
 }
 
-// A cancelled scan, or one an earlier version expired, takes no publish, and
-// does not stop an older pending scan of the same connection from publishing.
+// A cancelled or superseded scan, or one an earlier version expired, takes
+// no publish, and does not stop an older pending scan of the same connection
+// from publishing.
 func TestShadowPublishScanResultsRefusesACancelledOrExpiredScan(t *testing.T) {
-	for _, msg := range []string{models.ShadowScanCancelledMessage, models.ShadowScanExpiredMessage} {
+	for _, msg := range []string{
+		models.ShadowScanCancelledMessage, models.ShadowScanExpiredMessage,
+		models.ShadowScanSupersededMessage,
+	} {
 		t.Run(msg, func(t *testing.T) {
 			ctx := context.Background()
 			repo := NewShadowAgentRepository(db.GetDB())
@@ -1131,15 +1135,19 @@ func TestShadowPublishScanResultsRefusesACancelledOrExpiredScan(t *testing.T) {
 			cancelled, err := repo.CancelPendingScan(ctx, ou, ended.ID, now)
 			require.NoError(t, err)
 			require.True(t, cancelled)
-			if msg == models.ShadowScanExpiredMessage {
-				// As the scan worker of an earlier version left it.
+			if msg != models.ShadowScanCancelledMessage {
+				// As the scan worker of an earlier version, or a newer publish, left it.
 				require.NoError(t, db.GetDB().Exec(`UPDATE shadow_scans SET results = jsonb_set(results, '{0,message}', to_jsonb(?::text))
 					WHERE id = ?`, msg, ended.ID).Error)
 			}
 
 			_, err = repo.PublishScanResults(ctx, scanPublish(ended, c, nil, []string{"a"}, nil))
-			require.ErrorIs(t, err, utils.ErrShadowScanNotPending)
-			assert.Contains(t, err.Error(), msg)
+			if msg == models.ShadowScanSupersededMessage {
+				require.ErrorIs(t, err, utils.ErrShadowScanSuperseded)
+			} else {
+				require.ErrorIs(t, err, utils.ErrShadowScanNotPending)
+				assert.Contains(t, err.Error(), msg)
+			}
 			got, err := repo.GetScan(ctx, ou, ended.ID)
 			require.NoError(t, err)
 			assert.Equal(t, models.ShadowScanFailed, got.Status, "the result is kept")
@@ -1157,7 +1165,8 @@ func TestShadowPublishScanResultsRefusesACancelledOrExpiredScan(t *testing.T) {
 }
 
 // An older scan cannot publish after a newer scan of the same connection
-// did; it writes nothing and stays pending.
+// did: the newer publish fails it as superseded, and a publish of it writes
+// nothing.
 func TestShadowPublishScanResultsRefusesAfterANewerScan(t *testing.T) {
 	ctx := context.Background()
 	repo := NewShadowAgentRepository(db.GetDB())
@@ -1178,7 +1187,18 @@ func TestShadowPublishScanResultsRefusesAfterANewerScan(t *testing.T) {
 	require.ErrorIs(t, err, utils.ErrShadowScanSuperseded)
 	got, err := repo.GetScan(ctx, ou, older.ID)
 	require.NoError(t, err)
-	assert.Equal(t, models.ShadowScanPending, got.Status)
+	assert.Equal(t, models.ShadowScanFailed, got.Status)
+
+	// The newer-scan rule refuses it too while it is still pending (a scan
+	// recorded after the newer publish with an older time).
+	require.NoError(t, db.GetDB().Exec(`UPDATE shadow_scans SET status = ?, results = '[]'::jsonb, finished_at = NULL
+		WHERE id = ?`, models.ShadowScanPending, older.ID).Error)
+	_, err = repo.PublishScanResults(ctx, scanPublish(older, c, []ShadowFindingInput{codeAgentInput("a:old", "a", now)},
+		[]string{"a"}, nil))
+	require.ErrorIs(t, err, utils.ErrShadowScanSuperseded)
+	got, err = repo.GetScan(ctx, ou, older.ID)
+	require.NoError(t, err)
+	assert.Equal(t, models.ShadowScanPending, got.Status, "a refused publish changes nothing")
 	rows, _, err := repo.ListFindings(ctx, ou, ShadowFindingFilter{Limit: 10})
 	require.NoError(t, err)
 	require.Len(t, rows, 1)
@@ -1186,6 +1206,115 @@ func TestShadowPublishScanResultsRefusesAfterANewerScan(t *testing.T) {
 
 	_, err = repo.PublishScanResults(ctx, scanPublish(otherScan, other, nil, []string{"x"}, nil))
 	require.NoError(t, err, "a newer scan of another connection does not count")
+}
+
+// A publish fails every older pending scan of its connection as superseded,
+// in the same transaction: their own publish would be refused. A newer
+// pending scan and other connections' scans keep waiting.
+func TestShadowPublishScanResultsSupersedesOlderPendingScans(t *testing.T) {
+	ctx := context.Background()
+	repo := NewShadowAgentRepository(db.GetDB())
+	ou := "ou-" + uuid.NewString()
+	c := newSourceConnection(t, repo, ou, "repos")
+	other := newSourceConnection(t, repo, ou, "other repos")
+	oldest := newPendingScan(t, repo, ou, c.ID)
+	older := newPendingScan(t, repo, ou, c.ID)
+	otherScan := newPendingScan(t, repo, ou, other.ID)
+	publishing := newPendingScan(t, repo, ou, c.ID)
+	newer := newPendingScan(t, repo, ou, c.ID)
+	base := time.Now().UTC().Add(-time.Hour).Truncate(time.Microsecond)
+	for i, s := range []*models.ShadowScan{oldest, older, otherScan, publishing, newer} {
+		s.CreatedAt = base.Add(time.Duration(i) * time.Minute)
+		require.NoError(t, db.GetDB().Exec("UPDATE shadow_scans SET created_at = ? WHERE id = ?", s.CreatedAt, s.ID).Error)
+	}
+
+	in := scanPublish(publishing, c, nil, []string{"a"}, nil)
+	_, err := repo.PublishScanResults(ctx, in)
+	require.NoError(t, err)
+
+	for _, s := range []*models.ShadowScan{oldest, older} {
+		got, err := repo.GetScan(ctx, ou, s.ID)
+		require.NoError(t, err)
+		assert.Equal(t, models.ShadowScanFailed, got.Status)
+		require.NotNil(t, got.FinishedAt)
+		assert.True(t, got.FinishedAt.Equal(in.FinishedAt), "it ended when the newer scan published")
+		require.Len(t, got.Results, 1)
+		assert.Equal(t, models.ShadowScanConnectionResult{
+			ConnectionID: c.ID.String(), ConnectionName: "repos", Provider: models.ShadowProviderGitHub,
+			Outcome: models.ShadowScanFailed, Message: models.ShadowScanSupersededMessage,
+			Calls: []models.ShadowScanCallResult{},
+		}, got.Results[0])
+
+		_, err = repo.PublishScanResults(ctx, scanPublish(s, c, nil, []string{"a"}, nil))
+		require.ErrorIs(t, err, utils.ErrShadowScanSuperseded)
+		cancelled, err := repo.CancelPendingScan(ctx, ou, s.ID, time.Now().UTC())
+		require.NoError(t, err)
+		assert.False(t, cancelled, "it is no longer pending")
+	}
+	for _, s := range []*models.ShadowScan{otherScan, newer} {
+		got, err := repo.GetScan(ctx, ou, s.ID)
+		require.NoError(t, err)
+		assert.Equal(t, models.ShadowScanPending, got.Status)
+	}
+	_, err = repo.PublishScanResults(ctx, scanPublish(newer, c, nil, []string{"a"}, nil))
+	require.NoError(t, err, "a superseded scan does not stop a newer one")
+}
+
+// Deleting a connection fails its pending scans, which could never get
+// results; the result keeps the connection's name. Its finished scans and
+// other connections' pending scans are not changed.
+func TestShadowDeleteConnectionEndsItsPendingScans(t *testing.T) {
+	ctx := context.Background()
+	repo := NewShadowAgentRepository(db.GetDB())
+	ou := "ou-" + uuid.NewString()
+	c := newSourceConnection(t, repo, ou, "repos")
+	other := newSourceConnection(t, repo, ou, "other repos")
+	published := newPendingScan(t, repo, ou, c.ID)
+	_, err := repo.PublishScanResults(ctx, scanPublish(published, c, nil, []string{"a"}, nil))
+	require.NoError(t, err)
+	pending := newPendingScan(t, repo, ou, c.ID)
+	otherScan := newPendingScan(t, repo, ou, other.ID)
+
+	deleted, err := repo.DeleteConnection(ctx, ou, c.ID)
+	require.NoError(t, err)
+	require.True(t, deleted)
+
+	got, err := repo.GetScan(ctx, ou, pending.ID)
+	require.NoError(t, err)
+	assert.Equal(t, models.ShadowScanFailed, got.Status)
+	require.NotNil(t, got.FinishedAt)
+	require.Len(t, got.Results, 1)
+	assert.Equal(t, models.ShadowScanConnectionResult{
+		ConnectionID: c.ID.String(), ConnectionName: "repos", Provider: models.ShadowProviderGitHub,
+		Outcome: models.ShadowScanFailed, Message: models.ShadowScanPlatformDeletedMessage,
+		Calls: []models.ShadowScanCallResult{},
+	}, got.Results[0])
+	got, err = repo.GetScan(ctx, ou, published.ID)
+	require.NoError(t, err)
+	assert.Equal(t, models.ShadowScanSucceeded, got.Status, "a finished scan keeps its result")
+	got, err = repo.GetScan(ctx, ou, otherScan.ID)
+	require.NoError(t, err)
+	assert.Equal(t, models.ShadowScanPending, got.Status)
+
+	// A publish that reaches the repository after the delete is told the
+	// scan ended, not that it is unknown.
+	_, err = repo.PublishScanResults(ctx, scanPublish(pending, c, nil, []string{"a"}, nil))
+	require.ErrorIs(t, err, utils.ErrShadowScanNotPending)
+	assert.Contains(t, err.Error(), models.ShadowScanPlatformDeletedMessage)
+	unknown := scanPublish(pending, c, nil, []string{"a"}, nil)
+	unknown.Apply.ScanID = uuid.New()
+	_, err = repo.PublishScanResults(ctx, unknown)
+	assert.True(t, IsShadowNotFound(err), "an unknown scan of a deleted connection")
+
+	deleted, err = repo.DeleteConnection(ctx, ou, c.ID)
+	require.NoError(t, err)
+	assert.False(t, deleted, "deleted already")
+	deleted, err = repo.DeleteConnection(ctx, "ou-"+uuid.NewString(), other.ID)
+	require.NoError(t, err)
+	assert.False(t, deleted, "another org's connection")
+	got, err = repo.GetScan(ctx, ou, otherScan.ID)
+	require.NoError(t, err)
+	assert.Equal(t, models.ShadowScanPending, got.Status)
 }
 
 // A pending scan older than the life of its token takes no publish with a
@@ -1464,4 +1593,58 @@ func TestShadowSaveUploadedScanSameMicrosecond(t *testing.T) {
 	require.NoError(t, db.GetDB().Table("shadow_finding_signals").
 		Where("ou_id = ? AND finding_id = ?", ou, rows[0].ID).Count(&signals).Error)
 	assert.Equal(t, int64(1), signals, "the kept agent keeps its evidence")
+}
+
+// A pending scan is created only while its connection exists. One created
+// while a delete of the connection holds it waits for the delete, and then
+// finds no connection, so no pending scan is left for a deleted platform.
+func TestShadowCreatePendingScan(t *testing.T) {
+	ctx := context.Background()
+	repo := NewShadowAgentRepository(db.GetDB())
+	ou := "ou-" + uuid.NewString()
+	c := newSourceConnection(t, repo, ou, "repos")
+
+	s := newPendingScan(t, repo, ou, c.ID)
+	got, err := repo.GetScan(ctx, ou, s.ID)
+	require.NoError(t, err)
+	assert.Equal(t, models.ShadowScanPending, got.Status)
+	assert.False(t, got.CreatedAt.IsZero())
+
+	other := &models.ShadowScan{
+		ID: uuid.New(), OUID: "ou-" + uuid.NewString(), Status: models.ShadowScanPending,
+		ConnectionIDs: []string{c.ID.String()},
+	}
+	assert.True(t, IsShadowNotFound(repo.CreatePendingScan(ctx, other)), "another org's connection")
+	missing := &models.ShadowScan{
+		ID: uuid.New(), OUID: ou, Status: models.ShadowScanPending,
+		ConnectionIDs: []string{uuid.NewString()},
+	}
+	assert.True(t, IsShadowNotFound(repo.CreatePendingScan(ctx, missing)), "an unknown connection")
+
+	// A delete holds the connection, as DeleteConnection does.
+	tx := db.GetDB().Begin()
+	require.NoError(t, tx.Error)
+	defer tx.Rollback()
+	require.NoError(t, tx.Exec(`SELECT 1 FROM shadow_connections WHERE id = ? FOR UPDATE`, c.ID).Error)
+	racing := &models.ShadowScan{
+		ID: uuid.New(), OUID: ou, Status: models.ShadowScanPending,
+		ConnectionIDs: []string{c.ID.String()},
+	}
+	done := make(chan error, 1)
+	go func() { done <- repo.CreatePendingScan(ctx, racing) }()
+	select {
+	case err := <-done:
+		t.Fatalf("the create did not wait for the delete: %v", err)
+	case <-time.After(200 * time.Millisecond):
+	}
+	require.NoError(t, tx.Exec(`DELETE FROM shadow_connections WHERE id = ?`, c.ID).Error)
+	require.NoError(t, tx.Commit().Error)
+	select {
+	case err := <-done:
+		assert.True(t, IsShadowNotFound(err), "the connection was deleted meanwhile: %v", err)
+	case <-time.After(10 * time.Second):
+		t.Fatal("the create never finished")
+	}
+	_, err = repo.GetScan(ctx, ou, racing.ID)
+	assert.True(t, IsShadowNotFound(err), "no pending scan was left")
 }

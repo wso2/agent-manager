@@ -17,7 +17,8 @@
 """The languages the engine scans, their file extensions, and their tree-sitter parsers.
 
 Ballerina has no pinned grammar, so it is scanned as text only: ``parser_for``
-and ``parse`` return None for it.
+and ``parse`` return None for it. A Jupyter notebook (``.ipynb``) is Python: its
+code cells are read out of the notebook (see ``notebooks``) and parsed as Python.
 """
 
 import functools
@@ -47,6 +48,7 @@ class Language(StrEnum):
 EXTENSIONS: Mapping[str, Language] = MappingProxyType(
     {
         ".py": Language.PYTHON,
+        ".ipynb": Language.PYTHON,  # Its code cells (see ``notebooks``).
         # The javascript grammar parses JSX too.
         ".js": Language.JAVASCRIPT,
         ".mjs": Language.JAVASCRIPT,

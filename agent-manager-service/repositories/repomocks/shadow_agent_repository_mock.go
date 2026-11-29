@@ -37,6 +37,9 @@ import (
 //			CreateConnectionFunc: func(ctx context.Context, c *models.ShadowConnection) error {
 //				panic("mock out the CreateConnection method")
 //			},
+//			CreatePendingScanFunc: func(ctx context.Context, s *models.ShadowScan) error {
+//				panic("mock out the CreatePendingScan method")
+//			},
 //			CreateScanFunc: func(ctx context.Context, s *models.ShadowScan) error {
 //				panic("mock out the CreateScan method")
 //			},
@@ -139,6 +142,9 @@ type ShadowAgentRepositoryMock struct {
 
 	// CreateConnectionFunc mocks the CreateConnection method.
 	CreateConnectionFunc func(ctx context.Context, c *models.ShadowConnection) error
+
+	// CreatePendingScanFunc mocks the CreatePendingScan method.
+	CreatePendingScanFunc func(ctx context.Context, s *models.ShadowScan) error
 
 	// CreateScanFunc mocks the CreateScan method.
 	CreateScanFunc func(ctx context.Context, s *models.ShadowScan) error
@@ -277,6 +283,13 @@ type ShadowAgentRepositoryMock struct {
 			Ctx context.Context
 			// C is the c argument value.
 			C *models.ShadowConnection
+		}
+		// CreatePendingScan holds details about calls to the CreatePendingScan method.
+		CreatePendingScan []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// S is the s argument value.
+			S *models.ShadowScan
 		}
 		// CreateScan holds details about calls to the CreateScan method.
 		CreateScan []struct {
@@ -517,6 +530,7 @@ type ShadowAgentRepositoryMock struct {
 	lockCancelPendingScan     sync.RWMutex
 	lockClaimDueScans         sync.RWMutex
 	lockCreateConnection      sync.RWMutex
+	lockCreatePendingScan     sync.RWMutex
 	lockCreateScan            sync.RWMutex
 	lockDeleteConnection      sync.RWMutex
 	lockDeleteFinding         sync.RWMutex
@@ -790,6 +804,42 @@ func (mock *ShadowAgentRepositoryMock) CreateConnectionCalls() []struct {
 	mock.lockCreateConnection.RLock()
 	calls = mock.calls.CreateConnection
 	mock.lockCreateConnection.RUnlock()
+	return calls
+}
+
+// CreatePendingScan calls CreatePendingScanFunc.
+func (mock *ShadowAgentRepositoryMock) CreatePendingScan(ctx context.Context, s *models.ShadowScan) error {
+	if mock.CreatePendingScanFunc == nil {
+		panic("ShadowAgentRepositoryMock.CreatePendingScanFunc: method is nil but ShadowAgentRepository.CreatePendingScan was just called")
+	}
+	callInfo := struct {
+		Ctx context.Context
+		S   *models.ShadowScan
+	}{
+		Ctx: ctx,
+		S:   s,
+	}
+	mock.lockCreatePendingScan.Lock()
+	mock.calls.CreatePendingScan = append(mock.calls.CreatePendingScan, callInfo)
+	mock.lockCreatePendingScan.Unlock()
+	return mock.CreatePendingScanFunc(ctx, s)
+}
+
+// CreatePendingScanCalls gets all the calls that were made to CreatePendingScan.
+// Check the length with:
+//
+//	len(mockedShadowAgentRepository.CreatePendingScanCalls())
+func (mock *ShadowAgentRepositoryMock) CreatePendingScanCalls() []struct {
+	Ctx context.Context
+	S   *models.ShadowScan
+} {
+	var calls []struct {
+		Ctx context.Context
+		S   *models.ShadowScan
+	}
+	mock.lockCreatePendingScan.RLock()
+	calls = mock.calls.CreatePendingScan
+	mock.lockCreatePendingScan.RUnlock()
 	return calls
 }
 

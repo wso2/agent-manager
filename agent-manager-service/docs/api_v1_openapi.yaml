@@ -14870,7 +14870,10 @@ paths:
         - Shadow Agent Discovery
       summary: Delete a platform connection
       description: |
-        Deletes the connection and everything its scans found.
+        Deletes the connection and everything its scans found. Its scans are
+        kept. A pending source code scan of the connection fails with the
+        message "platform deleted: no results uploaded", and results
+        published or uploaded for it later are refused.
       operationId: deleteShadowConnection
       responses:
         "204":
@@ -15453,7 +15456,10 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "409":
-          description: The scan has already finished (succeeded, partial or failed, cancelled or expired)
+          description: >-
+            The scan has already finished (succeeded, partial or failed, cancelled or expired), or it
+            was a pending scan that ended without results: a newer scan of its platform published
+            results first (superseded), or its platform was deleted
           content:
             application/json:
               schema:

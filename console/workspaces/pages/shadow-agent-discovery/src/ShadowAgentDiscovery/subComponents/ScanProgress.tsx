@@ -59,6 +59,14 @@ export function isCancelledResult(r: Pick<ShadowScanConnectionResult, "outcome" 
   return r.outcome === "failed" && /^cancelled(:|$)/.test(r.message ?? "");
 }
 
+/**
+ * Whether a scan command's scan ended with no results: it expired, a newer scan of
+ * its platform published first ("superseded"), or its platform was deleted.
+ */
+export function isEndedWithoutResults(r: Pick<ShadowScanConnectionResult, "outcome" | "message">) {
+  return r.outcome === "failed" && /^(expired|superseded|platform deleted):/.test(r.message ?? "");
+}
+
 /** Whether the user cancelled the scan (the API reports it as Failed). */
 export function isCancelledScan(s: Pick<ShadowScanResponse, "status" | "results">): boolean {
   return s.status === "failed" && s.results.some(isCancelledResult);
@@ -314,6 +322,7 @@ function ConnectorRow({ row, pending }: { row: ConnectorProgress; pending: boole
   const last = calls[calls.length - 1];
   const found = r?.findingsCount ?? 0;
   const cancelled = !!r && isCancelledResult(r);
+  const ended = !!r && isEndedWithoutResults(r);
   let detail = providerLabel(row.provider);
   if (row.state === "waiting") {
     detail += pending ? " · Waiting for the scan command's results" : " · Not started";
@@ -322,9 +331,9 @@ function ConnectorRow({ row, pending }: { row: ConnectorProgress; pending: boole
     detail += ` · Started ${relTime(r.startedAt)}`;
   }
   if (row.state === "done") {
-    detail += cancelled
-      ? " · Cancelled before it finished"
-      : ` · Done · ${found} ${found === 1 ? "agent" : "agents"} found`;
+    if (cancelled) detail += " · Cancelled before it finished";
+    else if (ended) detail += " · Ended without results";
+    else detail += ` · Done · ${found} ${found === 1 ? "agent" : "agents"} found`;
   }
   return (
     <Box component="li" sx={{ px: 2, py: 1.5 }} aria-label={row.name}>
@@ -389,6 +398,9 @@ function summaryLine(scan: ShadowScanResponse, rows: ConnectorProgress[]): strin
   if (scan.inventoryUpload) return `Inventory file uploaded · ${agents}.`;
   if (isCancelledScan(scan)) {
     return `${finishedCount(scan)} of ${connectors} finished before the scan was cancelled · ${agents}.`;
+  }
+  if (scan.status === "failed" && scan.results.some(isEndedWithoutResults)) {
+    return "No results were published or uploaded for this scan.";
   }
   return `${connectors} scanned · ${agents}.`;
 }

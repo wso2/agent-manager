@@ -171,6 +171,65 @@ func TestShadowPublishRunnerScan_AllRepositoriesLeavesOnlyFailedUnfinished(t *te
 	assert.True(t, f.published.Apply.Complete)
 	assert.Equal(t, models.ShadowScanSucceeded, f.published.Status)
 	assert.Equal(t, "ok", f.published.Result.Outcome)
+	assert.Empty(t, f.published.Result.Message, "a connection of every repository lists none, so none was left out")
+}
+
+// A scan of fewer repositories than the connection lists stays succeeded,
+// with a note on how many were left out; with a failure both are said.
+func TestShadowPublishRunnerScan_ListedRepositoriesLeftOut(t *testing.T) {
+	cfg := models.ShadowConnectionConfig{Organization: "acme", Repositories: []string{"a", "B", "acme/c", "b", " "}}
+	for _, tc := range []struct {
+		name    string
+		req     models.PublishShadowScanRequest
+		status  string
+		outcome string
+		message string
+	}{
+		{
+			name: "two left out", req: models.PublishShadowScanRequest{Complete: true, ScannedRepositories: []string{"a"}},
+			status: models.ShadowScanSucceeded, outcome: "ok",
+			message: "2 of 3 listed repositories were not in this scan; their agents were kept",
+		},
+		{
+			name: "one left out", req: models.PublishShadowScanRequest{Complete: true, ScannedRepositories: []string{"acme/A", "b"}},
+			status: models.ShadowScanSucceeded, outcome: "ok",
+			message: "1 of 3 listed repositories was not in this scan; its agents were kept",
+		},
+		{
+			name: "none left out", req: models.PublishShadowScanRequest{Complete: true, ScannedRepositories: []string{"a", "b", "c"}},
+			status: models.ShadowScanSucceeded, outcome: "ok",
+		},
+		{
+			name: "a failed one is not left out",
+			req: models.PublishShadowScanRequest{
+				Complete: true, ScannedRepositories: []string{"a"},
+				FailedRepositories: []models.PublishShadowScanFailedRepository{{Name: "c", Reason: "x"}},
+			},
+			status: models.ShadowScanPartial, outcome: "partial",
+			message: "1 of 2 repositories could not be scanned; 1 of 3 listed repositories was not in this scan; " +
+				"its agents were kept",
+		},
+		{
+			name: "every scanned one failed",
+			req: models.PublishShadowScanRequest{
+				Complete:           true,
+				FailedRepositories: []models.PublishShadowScanFailedRepository{{Name: "a", Reason: "x"}},
+			},
+			status: models.ShadowScanFailed, outcome: "failed",
+			message: "1 repository could not be scanned; 2 of 3 listed repositories were not in this scan; " +
+				"their agents were kept",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newPublishFixture(models.ShadowProviderGitHub, cfg, models.ShadowScanOptions{})
+			req := tc.req
+			resp, err := f.publish(auditableCtx(t), &req)
+			require.NoError(t, err)
+			assert.Equal(t, tc.status, resp.Status)
+			assert.Equal(t, tc.outcome, f.published.Result.Outcome)
+			assert.Equal(t, tc.message, f.published.Result.Message)
+		})
+	}
 }
 
 func TestShadowPublishRunnerScan_IncompleteListing(t *testing.T) {
@@ -426,7 +485,10 @@ func TestShadowUploadRunnerScanResults_Refusals(t *testing.T) {
 	_, err = f.upload(auditableCtx(t), req)
 	require.ErrorIs(t, err, utils.ErrShadowScanNotFound, "a cloud platform has no source code scan")
 
-	for _, msg := range []string{models.ShadowScanCancelledMessage, models.ShadowScanExpiredMessage} {
+	for _, msg := range []string{
+		models.ShadowScanCancelledMessage, models.ShadowScanExpiredMessage,
+		models.ShadowScanPlatformDeletedMessage,
+	} {
 		f = newPublishFixture(models.ShadowProviderGitHub, models.ShadowConnectionConfig{}, models.ShadowScanOptions{})
 		f.scan.Status = models.ShadowScanFailed
 		f.scan.Results = []models.ShadowScanConnectionResult{{Outcome: "failed", Message: msg}}
@@ -435,6 +497,15 @@ func TestShadowUploadRunnerScanResults_Refusals(t *testing.T) {
 		require.ErrorIs(t, err, utils.ErrShadowScanNotPending)
 		assert.Contains(t, err.Error(), msg)
 	}
+
+	// A scan a newer one superseded is refused as the newer-scan rule
+	// refuses it, before any change.
+	f = newPublishFixture(models.ShadowProviderGitHub, models.ShadowConnectionConfig{}, models.ShadowScanOptions{})
+	f.scan.Status = models.ShadowScanFailed
+	f.scan.Results = []models.ShadowScanConnectionResult{{Outcome: "failed", Message: models.ShadowScanSupersededMessage}}
+	f.repo.PublishScanResultsFunc = nil
+	_, err = f.upload(auditableCtx(t), req)
+	require.ErrorIs(t, err, utils.ErrShadowScanSuperseded)
 
 	f = newPublishFixture(models.ShadowProviderGitHub, models.ShadowConnectionConfig{}, models.ShadowScanOptions{})
 	f.repo.PublishScanResultsFunc = func(context.Context, repositories.ShadowScanPublish) (int, error) {
@@ -483,6 +554,15 @@ func TestShadowCancelRunnerScan(t *testing.T) {
 
 	_, err = newPublishSvc(f.repo).CancelRunnerScan(context.Background(), "ou-other", f.scan.ID)
 	require.ErrorIs(t, err, utils.ErrShadowScanNotFound, "another org's scan is not found")
+
+	// A scan that ended without results says why, not that it finished.
+	f.scan.Results = []models.ShadowScanConnectionResult{{Outcome: "failed", Message: models.ShadowScanSupersededMessage}}
+	_, err = newPublishSvc(f.repo).CancelRunnerScan(context.Background(), shadowTestOU, f.scan.ID)
+	require.ErrorIs(t, err, utils.ErrShadowScanSuperseded)
+	f.scan.Results = []models.ShadowScanConnectionResult{{Outcome: "failed", Message: models.ShadowScanPlatformDeletedMessage}}
+	_, err = newPublishSvc(f.repo).CancelRunnerScan(context.Background(), shadowTestOU, f.scan.ID)
+	require.ErrorIs(t, err, utils.ErrShadowScanNotPending)
+	assert.Contains(t, err.Error(), models.ShadowScanPlatformDeletedMessage)
 
 	// Its results arrived between the read and the cancel.
 	f = newPublishFixture(models.ShadowProviderGitHub, models.ShadowConnectionConfig{}, models.ShadowScanOptions{})

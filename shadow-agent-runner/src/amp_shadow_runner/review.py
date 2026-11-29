@@ -48,6 +48,7 @@ from amp_shadow_runner.config import DEFAULT_AI_CHECKS
 from amp_shadow_runner.engine.classify import Finding, Verdict
 from amp_shadow_runner.engine.languages import Language, language_for, parse
 from amp_shadow_runner.engine.match_bal import ballerina_imports
+from amp_shadow_runner.engine.notebooks import is_notebook, notebook_code
 from amp_shadow_runner.httpclient import DEFAULT_MAX_RETRY_AFTER
 from amp_shadow_runner.llm import LLM_MAX_ATTEMPTS, LLM_TIMEOUT, LlmError
 
@@ -167,6 +168,20 @@ def review_counts(findings: Iterable[Finding]) -> dict[ReviewOutcome, int]:
 def clean(text: str, limit: int = MAX_REASON_CHARS) -> str:
     """``text`` on one line, with other non-printable characters as ``?``, at most ``limit`` characters."""
     return "".join(c if c.isprintable() else "?" for c in " ".join(text.split()))[:limit]
+
+
+def file_snippet(data: bytes, path: str, line: int, code_line: int | None = None) -> str:
+    """``snippet`` for a file as the engine read it: for a notebook, its joined code cells (never the JSON or its
+    outputs), around ``code_line`` of that code (``Finding.code_line``). Without it, around the first code line
+    written at notebook file ``line`` (a cell whose source is one string has all its lines there)."""
+    if not is_notebook(path):
+        return snippet(data, path, line)
+    code = notebook_code(data)
+    if code is None:
+        raise ValueError("the notebook cannot be read")
+    if code_line is None:
+        code_line = code.lines.index(line) + 1 if line in code.lines else 1
+    return snippet(code.source, path, code_line)
 
 
 def snippet(data: bytes, path: str, line: int) -> str:
@@ -311,7 +326,7 @@ class Reviewer:
 
     def _review(self, finding: Finding, root: Path) -> Finding:
         try:
-            code = snippet((root / finding.path).read_bytes(), finding.path, finding.line)
+            code = file_snippet((root / finding.path).read_bytes(), finding.path, finding.line, finding.code_line)
         except Exception:  # An unreadable file or a bug here fails only this review; no code is shown.
             return _with(finding, ReviewOutcome.FAILED, "the runner could not read the code around it")
         system, user = build_prompt(finding, code, self._nonce())
