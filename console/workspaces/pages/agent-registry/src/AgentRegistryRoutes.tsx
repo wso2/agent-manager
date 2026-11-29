@@ -60,7 +60,7 @@ export function AgentRegistryRoutes() {
         <StateNotice
           icon={Lock}
           title="You don't have access to the agent registry"
-          description="It shows every agent in the organization and its governance, so it is available to organization administrators."
+          description="Viewing the agent registry needs the agent registry permission. Ask an administrator for access."
         />
       </PageLayout>
     );
