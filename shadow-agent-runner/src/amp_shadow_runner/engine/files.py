@@ -90,13 +90,16 @@ _TEST_FOLDERS = frozenset(
         "testutils",
     }
 )
-_TEST_FOLDER = re.compile(r"(^|[._-])(unit|integration)?tests?$|\.[a-z0-9]*tests$")
-"""Lower-case folder names such as ``tests``, ``Agents.Tests``, ``MyApp.UnitTests``, ``integration_tests`` and
-any .NET test project ``MyApp.<Kind>Tests`` (``FunctionalTests``, ``E2ETests``). The ``<Kind>Tests`` form is
-plural only, so ``Foo.Latest`` and ``Foo.Manifest`` are not tests."""
+_TEST_FOLDER = re.compile(r"(^|[._-])((unit|integration)?tests?|testing)([._-]|$)|\.[a-z0-9]*tests$")
+"""Lower-case folder names with ``test``, ``tests``, ``unittest(s)``, ``integrationtest(s)`` or ``testing`` as a
+whole word, split on ``.``, ``_`` and ``-``: ``tests``, ``Agents.Tests``, ``integration_tests``, and test helpers
+such as ``test_utils``, ``_test-utils``, ``test-fixtures``, ``testing_utils`` and ``server-test-suite``. Also any
+.NET test project ``MyApp.<Kind>Tests`` (``FunctionalTests``, ``E2ETests``); that form is plural only, so
+``Foo.Latest`` and ``Foo.Manifest`` are not tests. A word that only contains test (``latest``, ``contest``,
+``attestation``) is not one."""
 _EXAMPLE_FOLDERS = frozenset({"example", "examples", "sample", "samples", "demo", "demos"})
 _TEST_FILE = re.compile(
-    r"^test_.*\.py$|_test\.py$|^(tests?|conftest)\.py$|\.(test|spec|cy|e2e-spec)\.(js|jsx|mjs|cjs|ts|tsx|mts|cts)$|Tests?\.cs$"
+    r"^test_.*\.py$|_test\.py$|^(tests?|conftest)\.py$|\.(test|test-d|spec|cy|e2e-spec)\.(js|jsx|mjs|cjs|ts|tsx|mts|cts)$|Tests?\.cs$"
 )
 _MINIFIED = re.compile(r"\.min\.(js|mjs|cjs)$|\.bundle\.js$")
 _MANIFEST_NAMES = frozenset(

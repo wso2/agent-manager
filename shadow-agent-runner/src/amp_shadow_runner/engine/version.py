@@ -16,7 +16,7 @@
 
 """Engine and rule-pack identity reported with every scan result."""
 
-ENGINE_VERSION = "0.1.0"
+ENGINE_VERSION = "0.1.1"
 """Version of the scan engine. Bump it when matching or classification behaviour changes."""
 
 RULE_PACK_ID = "builtin-2"
