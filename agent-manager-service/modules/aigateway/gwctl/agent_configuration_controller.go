@@ -104,9 +104,9 @@ func (c *agentConfigurationController) CreateAgentModelConfig(w http.ResponseWri
 		return
 	}
 
-	if specReq.Type != gwmodels.AgentConfigTypeLLM {
+	if specReq.Type != gwmodels.AgentConfigTypeLLM && specReq.Type != gwmodels.AgentConfigTypeModel {
 		log.Warn("CreateAgentModelConfig: invalid type", "type", specReq.Type)
-		httpx.WriteErrorResponse(w, http.StatusBadRequest, "Type must be llm")
+		httpx.WriteErrorResponse(w, http.StatusBadRequest, "Type must be llm or model")
 		return
 	}
 
@@ -206,7 +206,7 @@ func (c *agentConfigurationController) GetAgentModelConfig(w http.ResponseWriter
 		return
 	}
 
-	if response.Type != gwmodels.AgentConfigTypeLLM {
+	if response.Type != gwmodels.AgentConfigTypeLLM && response.Type != gwmodels.AgentConfigTypeModel {
 		httpx.WriteErrorResponse(w, http.StatusNotFound, "Configuration not found")
 		return
 	}
@@ -307,7 +307,7 @@ func (c *agentConfigurationController) UpdateAgentModelConfig(w http.ResponseWri
 		httpx.WriteErrorResponse(w, http.StatusInternalServerError, "Failed to update configuration")
 		return
 	}
-	if existing.Type != gwmodels.AgentConfigTypeLLM {
+	if existing.Type != gwmodels.AgentConfigTypeLLM && existing.Type != gwmodels.AgentConfigTypeModel {
 		httpx.WriteErrorResponse(w, http.StatusNotFound, "Configuration not found")
 		return
 	}
@@ -388,7 +388,7 @@ func (c *agentConfigurationController) DeleteAgentModelConfig(w http.ResponseWri
 		httpx.WriteErrorResponse(w, http.StatusInternalServerError, "Failed to delete configuration")
 		return
 	}
-	if existing.Type != gwmodels.AgentConfigTypeLLM {
+	if existing.Type != gwmodels.AgentConfigTypeLLM && existing.Type != gwmodels.AgentConfigTypeModel {
 		httpx.WriteErrorResponse(w, http.StatusNotFound, "Configuration not found")
 		return
 	}

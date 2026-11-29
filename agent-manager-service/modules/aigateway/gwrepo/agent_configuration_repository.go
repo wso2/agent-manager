@@ -336,7 +336,7 @@ func (r *agentConfigurationRepository) ListByAgentAndType(
 ) ([]gwmodels.AgentConfiguration, error) {
 	var configs []gwmodels.AgentConfiguration
 	err := r.byAgent(r.db.WithContext(ctx), ouID, projectName, agentName).
-		Where("type = ?", gwmodels.AgentConfigTypeFromID(typeID)).
+		Where("type IN ?", configTypesFor(typeID)).
 		Order("created_at DESC, id").
 		Limit(limit).
 		Offset(offset).
@@ -349,7 +349,7 @@ func (r *agentConfigurationRepository) CountByAgentAndType(
 ) (int64, error) {
 	var count int64
 	err := r.byAgent(r.db.WithContext(ctx).Model(&gwmodels.AgentConfiguration{}), ouID, projectName, agentName).
-		Where("type = ?", gwmodels.AgentConfigTypeFromID(typeID)).
+		Where("type IN ?", configTypesFor(typeID)).
 		Count(&count).Error
 	return count, err
 }
@@ -374,4 +374,13 @@ func (r *agentConfigurationRepository) Exists(ctx context.Context, configUUID uu
 		Where("id = ? AND org_id = ?", configUUID, ouID).
 		Count(&count).Error
 	return count > 0, err
+}
+
+// configTypesFor is the stored types a typed listing returns: the model-configs routes list LLM and Model
+// configurations together.
+func configTypesFor(typeID uint) []string {
+	if typeID == gwmodels.AgentConfigTypeIDLLM {
+		return []string{gwmodels.AgentConfigTypeLLM, gwmodels.AgentConfigTypeModel}
+	}
+	return []string{gwmodels.AgentConfigTypeFromID(typeID)}
 }
