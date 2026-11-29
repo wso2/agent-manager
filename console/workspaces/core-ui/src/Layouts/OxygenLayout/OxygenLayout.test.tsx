@@ -279,14 +279,16 @@ describe("OxygenLayout navigation", () => {
     expect(screen.queryByText("Overview")).not.toBeInTheDocument();
   });
 
-  it("shows the agent menu with the first environment in its links", () => {
+  it("keeps the project menu on an agent's pages", () => {
     mocks.agent = { data: { provisioning: { type: "internal" } }, isLoading: false };
     renderAt("/org/acme/project/p1/agents/a1");
-    expect(screen.getByText("Agent lifecycle")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Deploy" })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: "Agents" })).toHaveAttribute(
       "href",
-      "/org/acme/project/p1/agents/a1/env/dev",
+      "/org/acme/project/p1/agents",
     );
+    // The agent's own pages are tabs on the page, not sidebar items.
+    expect(screen.queryByText("Agent lifecycle")).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Deploy" })).not.toBeInTheDocument();
   });
 
   it("falls back to the project menu for an internal agent with no environment", () => {
@@ -297,11 +299,12 @@ describe("OxygenLayout navigation", () => {
     expect(screen.queryByText("Deploy")).not.toBeInTheDocument();
   });
 
-  it("gives external agents the agent menu without an environment", () => {
+  it("keeps the project menu for external agents too", () => {
     mocks.agent = { data: { provisioning: { type: "external" } }, isLoading: false };
     mocks.envs = { environments: [], isLoading: false };
     renderAt("/org/acme/project/p1/agents/a1");
-    expect(screen.getByText("Agent overview")).toBeInTheDocument();
+    expect(screen.getByText("Agents")).toBeInTheDocument();
+    expect(screen.queryByText("Agent overview")).not.toBeInTheDocument();
   });
 
   it("shows no menu while the agent loads", () => {

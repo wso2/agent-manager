@@ -30,6 +30,11 @@ export const rootRouteMap: AppRoute = {
             path: '/org/:orgId',
             index: true,
             children: {
+                home: {
+                    path: 'home',
+                    index: true,
+                    children: {},
+                },
                 profile: {
                     path: 'profile',
                     index: true,

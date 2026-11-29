@@ -41,6 +41,22 @@ export const configureAgentPlugin: PluginManifest = {
   apiVersion: PLUGIN_API_VERSION,
   contributions: [
     {
+      // Agent overview, per environment: "View API key" above the sections once set up.
+      type: "panel",
+      id: "overview-api-key-action",
+      mountPoint: PLUGIN_MOUNT_POINTS.agentOverviewEnvironment,
+      order: 5,
+      load: () => import("./index").then((m) => ({ default: m.AgentApiKeyAction as ComponentType })),
+    },
+    {
+      // Agent overview, per environment: first-run checklist while nothing is configured.
+      type: "panel",
+      id: "overview-setup-checklist",
+      mountPoint: PLUGIN_MOUNT_POINTS.agentOverviewEnvironment,
+      order: 10,
+      load: () => import("./index").then((m) => ({ default: m.AgentSetupChecklist as ComponentType })),
+    },
+    {
       // Agent overview, per environment: the A2A agent card.
       type: "panel",
       id: "overview-agent-card",

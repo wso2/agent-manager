@@ -145,42 +145,6 @@ beforeEach(() => {
 
 // Renders the real page layout and environment tabs, which is slow under load.
 describe("AgentOverview", { timeout: 30000 }, () => {
-  it("shows the agent's name, type, description, tags and creator", () => {
-    renderPage();
-
-    expect(screen.getByText("Support Bot")).toBeInTheDocument();
-    expect(screen.getByText("External")).toBeInTheDocument();
-    expect(screen.getByText("Answers support tickets")).toBeInTheDocument();
-    expect(screen.getByLabelText("Custom tags")).toBeInTheDocument();
-    expect(screen.getByText("jdoe")).toBeInTheDocument();
-  });
-
-  it("prefers the creator's resolved profile name", () => {
-    hoisted.displayName = "Jane Doe";
-    renderPage();
-
-    expect(screen.getByText("Jane Doe")).toBeInTheDocument();
-    expect(screen.queryByText("jdoe")).not.toBeInTheDocument();
-  });
-
-  it("opens the edit page from Edit agent", () => {
-    renderPage();
-
-    fireEvent.click(screen.getByRole("button", { name: "Edit agent" }));
-
-    expect(
-      screen.getByText("at /org/acme/project/shop/agents/support-bot/edit"),
-    ).toBeInTheDocument();
-  });
-
-  it("offers no Edit agent without write access", () => {
-    hoisted.canWrite = false;
-    renderPage();
-
-    expect(screen.getByText("Support Bot")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Edit agent" })).not.toBeInTheDocument();
-  });
-
   it("shows no environments for a platform-hosted agent", () => {
     hoisted.agent = {
       data: {
@@ -193,8 +157,6 @@ describe("AgentOverview", { timeout: 30000 }, () => {
     };
     renderPage();
 
-    expect(screen.getByText("Chat")).toBeInTheDocument();
-    expect(screen.queryByLabelText("Custom tags")).not.toBeInTheDocument();
     expect(screen.queryByText(/^environment /)).not.toBeInTheDocument();
   });
 
@@ -248,18 +210,15 @@ describe("AgentOverview", { timeout: 30000 }, () => {
     expect(screen.getByText("No environments found")).toBeInTheDocument();
   });
 
-  it("opens and closes the setup drawer for the selected environment", () => {
-    renderPage();
-
-    fireEvent.click(screen.getByRole("button", { name: "Set up agent" }));
+  it("closes the setup drawer and drops setup from the URL", () => {
+    renderPage("/org/acme/project/shop/agents/support-bot?setup=true");
 
     expect(screen.getByText("setup drawer for production")).toBeInTheDocument();
-    expect(screen.getByTestId("location")).toHaveTextContent("env=production&setup=true");
 
     fireEvent.click(screen.getByRole("button", { name: "close setup" }));
 
     expect(screen.queryByText("setup drawer for production")).not.toBeInTheDocument();
-    expect(screen.getByTestId("location")).toHaveTextContent("?env=production");
+    expect(screen.getByTestId("location")).not.toHaveTextContent("setup=true");
   });
 
   it("opens the setup drawer straight away from ?setup=true", () => {

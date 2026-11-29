@@ -17,18 +17,20 @@
  */
 
 import {
-    OverviewPanels,
-    type AgentOverviewPanelProps,
+  OverviewPanels,
+  type AgentOverviewPanelProps,
 } from "@agent-management-platform/shared-component";
 import { PLUGIN_MOUNT_POINTS } from "@agent-management-platform/types";
 import { Divider } from "@wso2/oxygen-ui";
 
 interface EnvironmentSectionsContentProps {
-    orgId: string;
-    projectId: string;
-    agentId: string;
-    envId: string;
-    external?: boolean;
+  orgId: string;
+  projectId: string;
+  agentId: string;
+  envId: string;
+  external?: boolean;
+  /** Separates the sections from the environment tabs above them; off when there are none. */
+  showDivider?: boolean;
 }
 
 /**
@@ -38,15 +40,20 @@ interface EnvironmentSectionsContentProps {
  * panels at agentOverviewEnvironment.
  */
 export function EnvironmentSectionsContent({
-    orgId, projectId, agentId, envId, external,
+  orgId,
+  projectId,
+  agentId,
+  envId,
+  external,
+  showDivider = true,
 }: EnvironmentSectionsContentProps) {
-    return (
-        <>
-            <Divider sx={{ my: 1.5, mt: 0 }} />
-            <OverviewPanels<AgentOverviewPanelProps>
-                mountPoint={PLUGIN_MOUNT_POINTS.agentOverviewEnvironment}
-                props={{ orgId, projectId, agentId, envId, external }}
-            />
-        </>
-    );
+  return (
+    <>
+      {showDivider && <Divider sx={{ my: 1.5, mt: 0 }} />}
+      <OverviewPanels<AgentOverviewPanelProps>
+        mountPoint={PLUGIN_MOUNT_POINTS.agentOverviewEnvironment}
+        props={{ orgId, projectId, agentId, envId, external }}
+      />
+    </>
+  );
 }

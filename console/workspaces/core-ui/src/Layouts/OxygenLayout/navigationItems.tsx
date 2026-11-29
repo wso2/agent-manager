@@ -133,8 +133,11 @@ export function useNavigationItems(): Array<
     ...(item.pinBottom ? { pinBottom: true } : {}),
   });
 
-  const items = pluginItems[level];
-  const layout = NAV_LAYOUT[level];
+  // On an agent's pages the sidebar keeps the project menu; the agent's own
+  // pages are tabs on the page itself (see useAgentTabs).
+  const menuLevel: PluginLevel = level === "agent" ? "project" : level;
+  const items = pluginItems[menuLevel];
+  const layout = NAV_LAYOUT[menuLevel];
   const navigation: Array<NavigationSection | NavigationItem> = [];
   for (const slot of layout) {
     const slotItems = items.filter((item) => item.section === slot.key).map(toNavItem);
@@ -161,7 +164,7 @@ export function useNavigationItems(): Array<
   // Nav items passed to CoreUI the legacy way (externalPageModules).
   navigation.push(
     ...externalNavItems
-      .filter((item) => item.level === LEGACY_LEVEL[level])
+      .filter((item) => item.level === LEGACY_LEVEL[menuLevel])
       .map((item) => ({
         label: item.title,
         type: "item" as const,
@@ -171,4 +174,51 @@ export function useNavigationItems(): Array<
       })),
   );
   return navigation;
+}
+
+export interface AgentTab {
+  key: string;
+  label: string;
+  icon: ReactNode;
+  href: string;
+  isActive: boolean;
+}
+
+/**
+ * The tabs of an agent's pages: every active agent-level nav item, in sidebar
+ * slot order and then item order. Empty outside an agent's pages.
+ */
+export function useAgentTabs(): AgentTab[] {
+  const { orgId, projectId, agentId, envId } = useParams();
+  const { data: agent } = useRouteAgent();
+  const { environments } = useOrgEnvironmentsState(orgId);
+  const { pathname } = useLocation();
+  const items = usePluginNavItemsForLevel("agent");
+
+  const defaultEnv =
+    envId ?? (environments.length > 0 ? environments[0]?.name : "");
+  if (
+    !(orgId && projectId && agentId) ||
+    !(agent?.provisioning.type === "external" || defaultEnv)
+  ) {
+    return [];
+  }
+
+  const params = { orgId, projectId, agentId, envId: defaultEnv };
+  const slotOrder = NAV_LAYOUT.agent.map((slot) => slot.key);
+  const rank = (section?: string) => {
+    const index = slotOrder.indexOf(section ?? "");
+    return index === -1 ? slotOrder.length : index;
+  };
+  return [...items]
+    .sort((a, b) => rank(a.section) - rank(b.section))
+    .map((item) => ({
+      key: item.key,
+      label: item.label,
+      icon: <item.icon size={16} />,
+      href: generatePath(item.route.path, params),
+      isActive: [item.route.wildPath, ...(item.activePaths ?? [])].some(
+        (pattern) => !!matchPath(pattern, pathname),
+      ),
+    }));
 }

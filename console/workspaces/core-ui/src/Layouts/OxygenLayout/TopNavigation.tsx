@@ -1,6 +1,5 @@
 import {
   orgRouteId,
-  useListAgents,
   useListOrganizations,
   useListProjects,
 } from "@agent-management-platform/api-client";
@@ -11,10 +10,10 @@ import {
   type HeaderBreadcrumbsItem,
   type HeaderBreadcrumbsLevel,
 } from "@wso2/oxygen-ui";
-import { AppWindow, Box, Building2 } from "@wso2/oxygen-ui-icons-react";
+import { Box, Building2 } from "@wso2/oxygen-ui-icons-react";
 import { forwardRef, useMemo, type ComponentPropsWithoutRef } from "react";
 import { generatePath, Link, useLocation, useNavigate, useParams } from "react-router-dom";
-import { useActiveAgentPage, useActiveOrgPage, useActiveProjectPage } from "./path-map";
+import { useActiveOrgPage, useActiveProjectPage } from "./path-map";
 import { useAuthHooks } from "@agent-management-platform/auth";
 import { returnToState } from "@agent-management-platform/views";
 
@@ -47,15 +46,13 @@ export function TopNavigation() {
   const { userInfo } = useAuthHooks();
   const navigate = useNavigate();
   const location = useLocation();
-  const { orgId, projectId, agentId } = useParams<{
+  const { orgId, projectId } = useParams<{
     orgId: string;
     projectId: string;
-    agentId: string;
   }>();
 
   const commonOrgPages = useActiveOrgPage();
   const commonProjectPages = useActiveProjectPage();
-  const commonAgentPages = useActiveAgentPage();
 
   const { data: organizations } = useListOrganizations();
   const selectedOrganization = useMemo(
@@ -76,15 +73,6 @@ export function TopNavigation() {
   const selectedProject = useMemo(
     () => projects?.list?.find((project) => project.metadata.name === projectId),
     [projects, projectId],
-  );
-
-  const { data: agents } = useListAgents({
-    orgName: orgId,
-    projName: projectId,
-  });
-  const selectedAgent = useMemo(
-    () => agents?.agents?.find((agent) => agent.name === agentId),
-    [agents, agentId],
   );
 
   const levels = useMemo(() => {
@@ -158,38 +146,6 @@ export function TopNavigation() {
       });
     }
 
-    if (agents?.agents && orgId && projectId) {
-      const newAgentPath = generatePath(
-        absoluteRouteMap.children.org.children.projects.children.newAgent.path,
-        { orgId, projectId },
-      );
-      result.push({
-        id: "agent",
-        label: "Agent",
-        icon: <AppWindow size={20} />,
-        items: agents.agents.map((agent) => ({
-          id: agent.name,
-          name: agent.displayName,
-          href: withSuffix(
-            generatePath(
-              absoluteRouteMap.children.org.children.projects.children.agents
-                .path,
-              { orgId, projectId, agentId: agent.name },
-            ),
-            commonAgentPages,
-          ),
-        })),
-        selectedId: selectedAgent?.name,
-        openLabel: "Select or create an agent",
-        createAction: {
-          label: "Create an Agent",
-          href: newAgentPath,
-          onClick: openCreatePage(newAgentPath),
-        },
-        manageAction: false,
-      });
-    }
-
     return result;
   }, [
     organizations,
@@ -198,13 +154,9 @@ export function TopNavigation() {
     soloOrgFallbackName,
     projects,
     selectedProject,
-    agents,
-    selectedAgent,
     orgId,
-    projectId,
     commonOrgPages,
     commonProjectPages,
-    commonAgentPages,
     navigate,
     location,
   ]);

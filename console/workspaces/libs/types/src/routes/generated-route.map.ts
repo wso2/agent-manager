@@ -11,6 +11,11 @@ export const generatedRouteMap =  {
       "path": "/org/:orgId",
       "wildPath": "/org/:orgId/*",
       "children": {
+        "home": {
+          "path": "/org/:orgId/home",
+          "wildPath": "/org/:orgId/home/*",
+          "children": {}
+        },
         "profile": {
           "path": "/org/:orgId/profile",
           "wildPath": "/org/:orgId/profile/*",

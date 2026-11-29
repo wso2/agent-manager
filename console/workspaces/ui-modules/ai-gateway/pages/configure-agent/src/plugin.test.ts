@@ -47,6 +47,8 @@ describe("configureAgentPlugin", () => {
   });
 
   it.each([
+    ["overview-api-key-action", pages.AgentApiKeyAction],
+    ["overview-setup-checklist", pages.AgentSetupChecklist],
     ["overview-agent-card", pages.EnvAgentCardSummary],
     ["overview-configs", pages.EnvConfigsSection],
   ])("mounts the %s panel on the agent overview", async (id, component) => {

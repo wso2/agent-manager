@@ -235,6 +235,8 @@ export const AgentList: React.FC<AgentListProps> = ({ showCreateAction = false }
                         projectId: agent.projectName,
                         agentId: agent.name,
                       }),
+                      // The agent page's first breadcrumb leads back here.
+                      { state: returnToState(location) },
                     )
                   }
                 >

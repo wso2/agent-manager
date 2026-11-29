@@ -20,7 +20,7 @@
 // the page components: they are reached only through the dynamic import() in
 // each `load`, which keeps them in the package's own chunk.
 import type { ComponentType } from "react";
-import { Home, LayoutDashboard } from "@wso2/oxygen-ui-icons-react";
+import { Home, House, LayoutDashboard } from "@wso2/oxygen-ui-icons-react";
 import {
   absoluteRouteMap,
   PLUGIN_API_VERSION,
@@ -44,6 +44,16 @@ export const overviewPlugin: PluginManifest = {
       load: () =>
         import("./index").then((m) => ({
           default: m.metaData.levels!.organization as ComponentType,
+        })),
+    },
+    {
+      type: "route",
+      id: "home-page",
+      level: "org",
+      path: orgNav.home.path,
+      load: () =>
+        import("./index").then((m) => ({
+          default: m.HomePage as ComponentType,
         })),
     },
     {
@@ -85,6 +95,16 @@ export const overviewPlugin: PluginManifest = {
         import("./index").then((m) => ({
           default: m.EditAgent as ComponentType,
         })),
+    },
+    {
+      type: "nav-item",
+      id: "home-nav",
+      level: "org",
+      section: "main",
+      order: 5,
+      label: "Home",
+      icon: House,
+      route: orgNav.home,
     },
     {
       type: "nav-item",

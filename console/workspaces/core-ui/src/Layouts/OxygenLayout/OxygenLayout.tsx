@@ -29,10 +29,11 @@ import { generatePath, Outlet, useNavigate, useParams } from "react-router-dom";
 import { Boxes, LogOut, Settings } from "@wso2/oxygen-ui-icons-react";
 import { ProfileDrawer } from "./ProfileDrawer";
 import { useAuthHooks } from "@agent-management-platform/auth";
-import { Logo, PageFooterProvider, useExternalComponentModules } from "@agent-management-platform/views";
+import { AgentFrameProvider, Logo, PageFooterProvider, useExternalComponentModules } from "@agent-management-platform/views";
 import { globalConfig, absoluteRouteMap } from "@agent-management-platform/types";
 import { LeftNavigation, combineNavItems, flattenWithChildren } from "./LeftNavigation";
-import { useNavigationItems } from "./navigationItems";
+import { useAgentTabs, useNavigationItems } from "./navigationItems";
+import { AgentFrameHeader, AgentTabsContext } from "./AgentFrame";
 import { TopNavigation } from "./TopNavigation";
 import { orgRouteId, useGetUserProfile, useListOrganizations } from "@agent-management-platform/api-client";
 import { MountPoints } from "../../types";
@@ -96,6 +97,14 @@ export function OxygenLayout() {
     (typeof picture === "string" && picture) || getUserAvatarInitials(user.primaryLine);
 
   const navigationItems = useNavigationItems();
+  const agentTabs = useAgentTabs();
+  const agentFrame = useMemo(
+    () =>
+      agentTabs.length > 0
+        ? { tabPaths: agentTabs.map((tab) => tab.href), Header: AgentFrameHeader }
+        : null,
+    [agentTabs],
+  );
   const mainItems = navigationItems.filter((item) => item.type === "item");
   const groupedItems = navigationItems.filter(
     (item) => item.type === "section",
@@ -265,7 +274,11 @@ export function OxygenLayout() {
 
         <AppShell.Main>
           <PageFooterProvider value={footer}>
-            <Outlet />
+            <AgentTabsContext.Provider value={agentTabs}>
+              <AgentFrameProvider value={agentFrame}>
+                <Outlet />
+              </AgentFrameProvider>
+            </AgentTabsContext.Provider>
           </PageFooterProvider>
         </AppShell.Main>
 
