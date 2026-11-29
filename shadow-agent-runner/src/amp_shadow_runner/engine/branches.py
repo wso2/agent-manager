@@ -28,6 +28,8 @@ from collections.abc import Callable, Hashable, Mapping, Sequence
 
 import tree_sitter
 
+from amp_shadow_runner.engine.budget import check
+
 MAX_REPEATS = 32
 """The most matches of one key in a file that are merged; with more, none of them is (a duplicate row is
 the safe side, and merging stays cheap)."""
@@ -56,10 +58,12 @@ def exclusive(a: tree_sitter.Node, b: tree_sitter.Node, branch: Branch) -> bool:
     toward_a: dict[int, tree_sitter.Node] = {}
     child, parent = a, a.parent
     while parent is not None:
+        check()
         toward_a[parent.id] = child
         child, parent = parent, parent.parent
     child, parent = b, b.parent
     while parent is not None:
+        check()
         other = toward_a.get(parent.id)
         if other is not None:
             return other.id != child.id and branch(parent, other) and branch(parent, child)
