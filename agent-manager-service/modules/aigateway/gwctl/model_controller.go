@@ -92,6 +92,8 @@ func writeModelError(w http.ResponseWriter, r *http.Request, op string, err erro
 		httpx.WriteErrorResponseWithReason(w, http.StatusConflict, err.Error(), "", "MODEL_KEY_UNCHECKABLE")
 	case errors.Is(err, gwerr.ErrModelNotOnGateway):
 		httpx.WriteErrorResponseWithReason(w, http.StatusConflict, err.Error(), "", "MODEL_PREREQUISITE_MISSING")
+	case errors.Is(err, gwerr.ErrModelProviderRouteClosed):
+		httpx.WriteErrorResponseWithReason(w, http.StatusConflict, err.Error(), "", "PROVIDER_ROUTE_CLOSED")
 	case errors.Is(err, gwerr.ErrModelEndpointExists):
 		httpx.WriteErrorResponseWithReason(w, http.StatusConflict, err.Error(), "", "ENDPOINT_EXISTS")
 	case errors.Is(err, gwerr.ErrModelEndpointReserved):

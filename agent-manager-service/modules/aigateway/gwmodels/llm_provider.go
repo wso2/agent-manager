@@ -98,6 +98,12 @@ type LLMAccessControl struct {
 	Exceptions []RouteException `json:"exceptions,omitempty"`
 }
 
+// AllowsNothing reports whether the access control lets no request through: no access control (rendered as
+// deny_all), or any mode but allow_all with no exceptions.
+func (a *LLMAccessControl) AllowsNothing() bool {
+	return a == nil || (a.Mode != "allow_all" && len(a.Exceptions) == 0)
+}
+
 // RouteException represents a route exception
 type RouteException struct {
 	Path    string   `json:"path"`

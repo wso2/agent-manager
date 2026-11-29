@@ -142,6 +142,9 @@ var (
 	ErrModelKeyUncheckable = errors.New("none of the model's endpoints checks API keys")
 	// ErrModelNotOnGateway means a Model's provider or endpoint is not deployed on the gateway it is sent to.
 	ErrModelNotOnGateway = errors.New("the gateway lacks something the model needs")
+	// ErrModelProviderRouteClosed means a target provider is reached through its own route, and that route's access
+	// control lets no request through, so the gateway would refuse the Model.
+	ErrModelProviderRouteClosed = errors.New("a target provider's route lets no request through")
 	// ErrModelNotDeployed means the Model is not deployed in the environment an agent uses it in.
 	ErrModelNotDeployed = errors.New("the model is not deployed in this environment")
 

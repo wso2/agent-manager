@@ -352,6 +352,7 @@ func (r *ModelRepo) Providers(ctx context.Context, ouID string, providerIDs []uu
 			UUID: p.UUID, Exposure: p.Configuration.ExposureOrDefault(), Template: p.TemplateHandle,
 			Handle: p.Configuration.Handle, Name: p.Configuration.Name,
 		}
+		ref.RouteClosed = ref.Exposure != gwmodels.LLMProviderExposureNone && p.Configuration.AccessControl.AllowsNothing()
 		if p.Artifact != nil {
 			ref.Handle, ref.Name = p.Artifact.Handle, p.Artifact.Name
 		}

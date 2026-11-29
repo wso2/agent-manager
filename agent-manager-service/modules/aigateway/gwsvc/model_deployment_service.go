@@ -137,9 +137,12 @@ func (s *ModelDeploymentService) DeployModel(ctx context.Context, ouID string, m
 	if err != nil {
 		return nil, err
 	}
-	var missing []string
+	var missing, closed []string
 	for _, id := range modelProviderIDs(m) {
 		p := providers[id]
+		if p.RouteClosed {
+			closed = append(closed, p.Handle)
+		}
 		if p.Exposure == gwmodels.LLMProviderExposureNone {
 			continue // deployed with the Model below
 		}
@@ -150,6 +153,11 @@ func (s *ModelDeploymentService) DeployModel(ctx context.Context, ouID string, m
 		if !ok {
 			missing = append(missing, p.Handle)
 		}
+	}
+	if len(closed) > 0 {
+		return nil, fmt.Errorf("%w: providers %s deny every path (accessControl deny_all with no exceptions); "+
+			"allow the paths the Model calls, such as POST /chat/completions, or make them Models-only (exposure none)",
+			gwerr.ErrModelProviderRouteClosed, strings.Join(closed, ", "))
 	}
 	if len(missing) > 0 {
 		return nil, fmt.Errorf("%w: providers %s are not deployed on gateway %s; deploy them first",

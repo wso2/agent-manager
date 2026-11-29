@@ -196,4 +196,7 @@ type ModelProviderRef struct {
 	Name     string
 	Exposure string
 	Template string
+	// RouteClosed is true for a routed provider whose access control lets no request through; the gateway refuses
+	// a Model that calls a target through such a route.
+	RouteClosed bool
 }
