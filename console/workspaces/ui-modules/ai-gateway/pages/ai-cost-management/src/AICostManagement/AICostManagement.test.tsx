@@ -71,17 +71,26 @@ vi.mock("./subComponents/CostOverview", () => ({
     </div>
   ),
 }));
+vi.mock("./subComponents/ImportBudgetsDialog", () => ({
+  ImportBudgetsDialog: ({ open }: { open: boolean }) =>
+    open ? <div role="dialog">import dialog</div> : null,
+}));
 vi.mock("./subComponents/BudgetsTab", () => ({
   BudgetCreateAction: ({
     projectName,
     onCreate,
+    onImport,
   }: {
     projectName?: string;
     onCreate: () => void;
+    onImport: () => void;
   }) => (
-    <button onClick={onCreate}>
-      {projectName ? "Add budget" : "Create budget"}
-    </button>
+    <>
+      <button onClick={onCreate}>
+        {projectName ? "Add budget" : "Create budget"}
+      </button>
+      <button onClick={onImport}>import budgets</button>
+    </>
   ),
   BudgetsTab: ({
     onOpen,
@@ -265,6 +274,14 @@ describe("AICostManagement", () => {
     expect(
       screen.getAllByRole("button", { name: "Create budget" }),
     ).toHaveLength(1);
+  });
+
+  it("keeps the import dialog open when the create action moves", () => {
+    renderAt(`${ORG}/budgets`);
+    fireEvent.click(screen.getAllByText("import budgets")[0]);
+    expect(screen.getByText("import dialog")).toBeInTheDocument();
+    fireEvent.click(screen.getByText("report empty"));
+    expect(screen.getByText("import dialog")).toBeInTheDocument();
   });
 
   it("describes project and agent budgets", () => {

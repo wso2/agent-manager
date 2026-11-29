@@ -266,37 +266,6 @@ func TestBudgetService_AnAgentFilterGetsNoProjectFilter(t *testing.T) {
 	assert.Equal(t, "60", updated.Spec.Limit.Amount)
 }
 
-// A budget belongs to the organization: the project-id annotation, which would make a
-// project its owner, is refused on create and on update, whatever it names. To limit a
-// project, a budget lists it as a filter.
-func TestBudgetService_RefusesTheProjectIDAnnotation(t *testing.T) {
-	env := newBudgetTestEnv(t)
-	ctx := context.Background()
-	annotate := func(k gwspec.Budget, project string) gwspec.Budget {
-		annotations := map[string]string{AnnotationProjectID: project}
-		k.Metadata.Annotations = &annotations
-		return k
-	}
-	for _, project := range []string{"api-platform", "nowhere", " "} {
-		_, err := env.svc.Create(ctx, budgetTestOrg, "alice", annotate(asKind(budgetTestRequest()), project))
-		var be *BudgetError
-		require.ErrorAs(t, err, &be, project)
-		assert.Equal(t, httpx.ErrCodeValidation, be.Code)
-		assert.Equal(t, "metadata.annotations", be.Field)
-		assert.Contains(t, be.Message, "add a project filter")
-	}
-	assert.Empty(t, env.created, "nothing is stored")
-
-	created, err := env.create(ctx, budgetTestOrg, "alice", budgetTestRequest())
-	require.NoError(t, err)
-	kind := annotate(*created, "api-platform")
-	kind.Status = nil
-	_, err = env.svc.Update(ctx, budgetTestOrg, created.Metadata.Name, kind)
-	var be *BudgetError
-	require.ErrorAs(t, err, &be)
-	assert.Equal(t, "metadata.annotations", be.Field)
-}
-
 // A gateway's budget may carry the gateway's own project-id annotation (the gateway adds
 // the project filter itself): here it is no owner. The budget is stored as the
 // organization's, with its filters as the gateway sent them, and no project is looked up.

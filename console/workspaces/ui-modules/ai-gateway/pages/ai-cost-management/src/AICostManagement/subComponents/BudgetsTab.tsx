@@ -49,7 +49,6 @@ import { useConfirmDeleteBudget } from "./useConfirmDeleteBudget";
 import { type Budget } from "@agent-management-platform/types";
 import { amount, formatUsd } from "../costFormat";
 import { PERIOD_LABELS } from "./budgetLabels";
-import { ImportBudgetsDialog } from "./ImportBudgetsDialog";
 import { TOOLBAR_FIELD_SX } from "../controlSizes";
 
 /** Delete shows on hover or focus, as in the console's other lists; touch shows it always. */
@@ -435,16 +434,15 @@ export function BudgetsTab({
  * it. Nothing without budgets.create.
  */
 export function BudgetCreateAction({
-  orgName,
   projectName,
   onCreate,
+  onImport,
 }: {
-  orgName?: string;
   projectName?: string;
   onCreate: () => void;
+  onImport: () => void;
 }) {
   const canCreate = useFeatureManagement().hasAccess("cost_write");
-  const [importing, setImporting] = useState(false);
   if (!canCreate) return null;
   if (projectName) {
     return (
@@ -458,19 +456,7 @@ export function BudgetCreateAction({
       </Button>
     );
   }
-  return (
-    <>
-      <CreateBudgetMenu
-        onCreate={onCreate}
-        onImport={() => setImporting(true)}
-      />
-      <ImportBudgetsDialog
-        open={importing}
-        orgName={orgName}
-        onClose={() => setImporting(false)}
-      />
-    </>
-  );
+  return <CreateBudgetMenu onCreate={onCreate} onImport={onImport} />;
 }
 
 /** Create budget, with a menu right under it: the form, or an import from a CSV file. */

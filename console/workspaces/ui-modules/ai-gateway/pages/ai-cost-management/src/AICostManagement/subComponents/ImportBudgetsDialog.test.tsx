@@ -298,6 +298,27 @@ describe("ImportBudgetsDialog", () => {
     expect(importButton()).toBeDisabled();
   });
 
+  it("keeps the second file when the first is still being read", async () => {
+    renderDialog();
+    let finishFirst: (csv: string) => void = () => {};
+    const slow = new File(["first"], "first.csv", { type: "text/csv" });
+    Object.defineProperty(slow, "text", {
+      value: () => new Promise<string>((resolve) => (finishFirst = resolve)),
+    });
+    fireEvent.change(fileInput(), { target: { files: [slow] } });
+    await pick(csvFile("second.csv", CSV));
+    finishFirst("first");
+
+    expect(await screen.findByText("second.csv")).toBeInTheDocument();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(screen.queryByText("first.csv")).not.toBeInTheDocument();
+    expect(hoisted.checkMutate).toHaveBeenCalledTimes(1);
+    expect(hoisted.checkMutate).toHaveBeenCalledWith({
+      csv: CSV,
+      onExisting: "fail",
+    });
+  });
+
   it("ignores a cancelled file chooser", () => {
     renderDialog();
     fireEvent.change(fileInput(), { target: { files: [] } });

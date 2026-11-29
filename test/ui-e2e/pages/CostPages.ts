@@ -29,12 +29,23 @@ export class BudgetsPage {
     return this.page.getByRole('row').filter({ hasText: displayName });
   }
 
+  /** The list has loaded: the create action moves into the empty state once it is known to be empty. */
+  async loaded(): Promise<void> {
+    await this.page
+      .getByText('No budgets yet')
+      .or(this.page.getByRole('columnheader', { name: 'Budget' }))
+      .first()
+      .waitFor();
+  }
+
   async startCreate(): Promise<void> {
+    await this.loaded();
     await this.createMenu.click();
     await this.page.getByRole('menuitem', { name: /Create manually/ }).click();
   }
 
   async startImport(): Promise<void> {
+    await this.loaded();
     await this.createMenu.click();
     await this.page.getByRole('menuitem', { name: /Import from CSV/ }).click();
   }
@@ -101,6 +112,26 @@ export class BudgetWizardPage {
       await field.fill(expression);
       await field.press('Enter');
     }
+  }
+}
+
+/** The "Import budgets" dialog on the organization's list. */
+export class ImportBudgetsDialog {
+  readonly dialog: Locator;
+  readonly selectFile: Locator;
+  readonly importNow: Locator;
+
+  constructor(readonly page: Page) {
+    this.dialog = page.getByRole('dialog', { name: 'Import budgets' });
+    this.selectFile = this.dialog.getByRole('button', { name: /Select CSV file|Replace file/ });
+    this.importNow = this.dialog.getByRole('button', { name: 'Import budgets' });
+  }
+
+  /** Chooses a CSV file through the file picker. */
+  async choose(name: string, csv: string): Promise<void> {
+    const picker = this.page.waitForEvent('filechooser');
+    await this.selectFile.click();
+    await (await picker).setFiles({ name, mimeType: 'text/csv', buffer: Buffer.from(csv) });
   }
 }
 

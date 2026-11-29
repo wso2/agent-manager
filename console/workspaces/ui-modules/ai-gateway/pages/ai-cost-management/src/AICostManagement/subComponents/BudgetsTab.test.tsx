@@ -60,7 +60,6 @@ vi.mock("./useConfirmDeleteBudget", () => ({
     isDeleting: false,
   }),
 }));
-vi.mock("./ImportBudgetsDialog", () => ({ ImportBudgetsDialog: () => null }));
 
 import { BudgetsTab } from "./BudgetsTab";
 

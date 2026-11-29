@@ -284,7 +284,7 @@ type budgetUpdateLimit struct {
 }
 
 // budgetFromKind reads a Budget kind sent to the API; its org-id annotation, if given, must
-// name the organization in the path, and the project-id annotation is rejected.
+// name the organization in the path; other annotations are ignored.
 func budgetFromKind(kind gwspec.Budget) (budgetRequest, error) {
 	if kind.ApiVersion != budgetAPIVersion {
 		return budgetRequest{}, invalidBudget("apiVersion", "apiVersion must be %s.", budgetAPIVersion)
@@ -306,10 +306,6 @@ func budgetFromKind(kind gwspec.Budget) (budgetRequest, error) {
 					"%s must name the organization; leave it out for the organization in the path.", AnnotationOrgID)
 			}
 			req.OrgId = &org
-		}
-		if _, ok := (*kind.Metadata.Annotations)[AnnotationProjectID]; ok {
-			return budgetRequest{}, invalidBudget("metadata.annotations",
-				"Budgets belong to the organization, so %s is not accepted. To limit a project, add a project filter.", AnnotationProjectID)
 		}
 	}
 	return req, nil

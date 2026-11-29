@@ -86,12 +86,16 @@ export function ImportBudgetsDialog({
   const check = useCheckBudgetImport({ orgName });
   const save = useImportBudgets({ orgName });
   const input = useRef<HTMLInputElement>(null);
+  // Only the latest file or mode may show its result: a slower, earlier check must not
+  // replace it, nor an earlier file be read after a later one was chosen.
+  const latest = useRef(0);
   const [file, setFile] = useState<{ name: string; csv: string } | null>(null);
   const [fileError, setFileError] = useState("");
   const [onExisting, setOnExisting] = useState<BudgetImportOnExisting>("fail");
   const [result, setResult] = useState<BudgetImportResult | null>(null);
 
   const reset = () => {
+    latest.current += 1;
     setFile(null);
     setFileError("");
     setResult(null);
@@ -105,14 +109,22 @@ export function ImportBudgetsDialog({
     onClose();
   };
 
-  const runCheck = (csv: string, mode: BudgetImportOnExisting) => {
+  const runCheck = (csv: string, mode: BudgetImportOnExisting, id: number) => {
     setResult(null);
     save.reset();
-    check.mutate({ csv, onExisting: mode }, { onSuccess: setResult });
+    check.mutate(
+      { csv, onExisting: mode },
+      {
+        onSuccess: (r) => {
+          if (id === latest.current) setResult(r);
+        },
+      },
+    );
   };
 
   const choose = async (chosen: File | undefined) => {
     if (!chosen) return;
+    const id = ++latest.current;
     setResult(null);
     check.reset();
     if (chosen.size > IMPORT_MAX_BYTES) {
@@ -121,9 +133,10 @@ export function ImportBudgetsDialog({
       return;
     }
     const csv = await chosen.text();
+    if (id !== latest.current) return;
     setFileError("");
     setFile({ name: chosen.name, csv });
-    runCheck(csv, onExisting);
+    runCheck(csv, onExisting, id);
   };
 
   const importNow = () => {
@@ -237,7 +250,7 @@ export function ImportBudgetsDialog({
               onChange={(e) => {
                 const mode = e.target.value as BudgetImportOnExisting;
                 setOnExisting(mode);
-                if (file) runCheck(file.csv, mode);
+                if (file) runCheck(file.csv, mode, ++latest.current);
               }}
               SelectProps={{ id: "duplicate-budget-handling" }}
               helperText={

@@ -102,7 +102,7 @@ A value in `amp.yaml` can be a reference: `${env:NAME}` or `${file:/path}`, opti
 | `AMP_THUNDER_SYSTEM_RESOURCE_IDENTIFIER` | `amp.thunder_system_resource_identifier` | `THUNDER_BASE_URL/mcp` | Resource server administrative tokens are requested for. |
 | `PLATFORM_ADMIN_OU_ID` | `platform.admin_ou_id` | `01900000-0000-7000-8000-000000000001` | The platform organization; cross-organization routes accept only its tokens. |
 | `ROOT_OU_HANDLE` | `root.ou_handle` | `admin` | Handle of ThunderID's root organization unit. |
-| `DEFAULT_ORG_OU_ID` | `default.org_ou_id` | `01900000-0000-7000-8000-000000000001` | The default organization's unit id. |
+| `DEFAULT_ORG_OU_ID` | `default.org_ou_id` | `01900000-0000-7000-8000-000000000001` | The default organization's unit id; PLATFORM_ADMIN_OU_ID unless set. |
 | `DEFAULT_ORG_HANDLE` | `default.org_handle` | `default` | The default organization's handle. |
 | `AMP_ORG_NAMESPACE` | `amp.org_namespace` | `default` | The organization ThunderID instances are addressed by. |
 
@@ -244,7 +244,7 @@ modules:
 | `default_gateway_display_name` | `MODULE_AI_GATEWAY_DEFAULT_GATEWAY_DISPLAY_NAME` | `Default AI Gateway` | The registered gateway's display name. |
 | `default_gateway_vhost` | `MODULE_AI_GATEWAY_DEFAULT_GATEWAY_VHOST` |  | The registered gateway's virtual host, the URL agents reach it at. |
 | `default_gateway_type` | `MODULE_AI_GATEWAY_DEFAULT_GATEWAY_TYPE` | `BOTH` | What the registered gateway handles: INGRESS, EGRESS or BOTH. |
-| `default_gateway_org_ou_id` | `MODULE_AI_GATEWAY_DEFAULT_GATEWAY_ORG_OU_ID` | `01900000-0000-7000-8000-000000000001` | The organization unit the registered gateway belongs to. |
+| `default_gateway_org_ou_id` | `MODULE_AI_GATEWAY_DEFAULT_GATEWAY_ORG_OU_ID` | `01900000-0000-7000-8000-000000000001` | The organization unit the registered gateway belongs to; the default organization's unless set. |
 | `default_gateway_token` | `MODULE_AI_GATEWAY_DEFAULT_GATEWAY_TOKEN` |  | The registered gateway's registration token; generated and kept by amp init when unset. **Secret.** |
 | `default_gateway_token_file` | `MODULE_AI_GATEWAY_DEFAULT_GATEWAY_TOKEN_FILE` |  | A file holding the registration token, read when DEFAULT_GATEWAY_TOKEN is unset. |
 | `a2a_card_fetch_dial_addr` | `MODULE_AI_GATEWAY_A2A_CARD_FETCH_DIAL_ADDR` |  | host:port every A2A agent card fetch dials instead of the card URL's host. |

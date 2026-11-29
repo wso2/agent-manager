@@ -148,6 +148,24 @@ describe("budget mutations", () => {
     expect(JSON.stringify(snack.pushSnackBar.mock.calls)).toContain("2 created, 1 updated");
   });
 
+  it("import drops a list request still loading, which predates the new budgets", async () => {
+    const qc = new QueryClient();
+    let release: (list: unknown) => void = () => undefined;
+    const loading = qc
+      .fetchQuery({
+        queryKey: SEEDED.budgets,
+        queryFn: () => new Promise((resolve) => (release = resolve)),
+      })
+      .catch(() => undefined);
+    const { result } = await render(() => useImportBudgets(org), qc);
+    await act(async () => {
+      await result.current.mutateAsync({ csv: "x", onExisting: "fail" } as never);
+    });
+    release({ budgets: [], total: 0 });
+    await loading;
+    expect(qc.getQueryState(SEEDED.budgets)?.data).toBeUndefined();
+  });
+
   it("a check of the file is a dry run and saves nothing", async () => {
     const { result } = await render(() => useCheckBudgetImport(org));
     await act(async () => { await result.current.mutateAsync({ csv: "x", onExisting: "fail" }); });

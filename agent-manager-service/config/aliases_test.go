@@ -71,6 +71,33 @@ func TestAliasFallback(t *testing.T) {
 	assert.Empty(t, unknownKeys(map[string]string{"THUNDER_PUBLIC_URL": "x"}), "an old name is not a typo")
 }
 
+// The deployment's one organization: naming the platform organization is enough, and each setting
+// can still be named on its own.
+func TestOrganizationUnitFollowsThePlatformOrganization(t *testing.T) {
+	reloadAfter(t)
+	keys := []string{"PLATFORM_ADMIN_OU_ID", "DEFAULT_ORG_OU_ID", "MODULE_AI_GATEWAY_DEFAULT_GATEWAY_ORG_OU_ID"}
+	unset(t, keys...)
+	t.Setenv("THUNDER_CLIENT_SECRET", "s")
+	const acme = "019236d5-0000-7000-8000-000000000002"
+
+	require.NoError(t, loadWith(t, "log_level: INFO\n"))
+	assert.Equal(t, "01900000-0000-7000-8000-000000000001", GetConfig().DefaultOrg.OUID, "the stock default")
+	assert.Empty(t, Value("MODULE_AI_GATEWAY_DEFAULT_GATEWAY_ORG_OU_ID"), "left to the module's own default")
+
+	t.Setenv("PLATFORM_ADMIN_OU_ID", acme)
+	require.NoError(t, loadWith(t, "log_level: INFO\n"))
+	assert.Equal(t, acme, GetConfig().DefaultOrg.OUID)
+	assert.Equal(t, acme, Value("MODULE_AI_GATEWAY_DEFAULT_GATEWAY_ORG_OU_ID"))
+
+	t.Setenv("DEFAULT_ORG_OU_ID", "other-org")
+	require.NoError(t, loadWith(t, "log_level: INFO\n"))
+	assert.Equal(t, "other-org", GetConfig().DefaultOrg.OUID, "named on its own, it wins")
+	assert.Equal(t, "other-org", Value("MODULE_AI_GATEWAY_DEFAULT_GATEWAY_ORG_OU_ID"))
+
+	t.Setenv("MODULE_AI_GATEWAY_DEFAULT_GATEWAY_ORG_OU_ID", "gateway-org")
+	assert.Equal(t, "gateway-org", Value("MODULE_AI_GATEWAY_DEFAULT_GATEWAY_ORG_OU_ID"))
+}
+
 func TestDerivedDefaults(t *testing.T) {
 	reloadAfter(t)
 	unset(t, "KEY_MANAGER_JWKS_URL", "KEY_MANAGER_ISSUER", "KEY_MANAGER_AUDIENCE", "IDP_TOKEN_URL",

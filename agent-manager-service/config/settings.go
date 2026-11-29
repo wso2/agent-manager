@@ -109,7 +109,7 @@ var Settings = []Setting{
 	{Key: "AMP_THUNDER_SYSTEM_RESOURCE_IDENTIFIER", Group: "Identity provider (ThunderID)", Default: "THUNDER_BASE_URL/mcp", Description: "Resource server administrative tokens are requested for."},
 	{Key: "PLATFORM_ADMIN_OU_ID", Group: "Identity provider (ThunderID)", Default: "01900000-0000-7000-8000-000000000001", Description: "The platform organization; cross-organization routes accept only its tokens."},
 	{Key: "ROOT_OU_HANDLE", Group: "Identity provider (ThunderID)", Default: "admin", Description: "Handle of ThunderID's root organization unit."},
-	{Key: "DEFAULT_ORG_OU_ID", Group: "Identity provider (ThunderID)", Default: "01900000-0000-7000-8000-000000000001", Description: "The default organization's unit id."},
+	{Key: "DEFAULT_ORG_OU_ID", Group: "Identity provider (ThunderID)", Default: "01900000-0000-7000-8000-000000000001", Description: "The default organization's unit id; PLATFORM_ADMIN_OU_ID unless set."},
 	{Key: "DEFAULT_ORG_HANDLE", Group: "Identity provider (ThunderID)", Default: "default", Description: "The default organization's handle."},
 	{Key: "AMP_ORG_NAMESPACE", Group: "Identity provider (ThunderID)", Default: "default", Description: "The organization ThunderID instances are addressed by."},
 	{Key: "AMP_DATA_DIR", Group: "Secrets and state", Default: "data (/var/lib/agent-manager in the image)", Description: "Where state lives: the SQLite file, certificates and generated secrets."},

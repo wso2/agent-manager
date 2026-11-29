@@ -39,6 +39,7 @@ import { CostOverview } from "./subComponents/CostOverview";
 import { BudgetCreateAction, BudgetsTab } from "./subComponents/BudgetsTab";
 import { BudgetDetail } from "./subComponents/BudgetDetail";
 import { BudgetWizard } from "./subComponents/BudgetForm";
+import { ImportBudgetsDialog } from "./subComponents/ImportBudgetsDialog";
 import { startQuery } from "./budgetForm";
 import { UnpricedRequests } from "./subComponents/UnpricedRequests";
 import { QuickBudgetDialog } from "../panels/QuickBudgetDialog";
@@ -149,6 +150,9 @@ function CostManagementPage({ view }: { view: View }) {
   // On a project's or agent's page "Add budget" opens the quick form with it filled in;
   // its "Advanced create" opens the full form.
   const [quickOpen, setQuickOpen] = useState(false);
+  // The import dialog lives here, not in the create action: that action moves between the
+  // header and the empty state as the list fills, which would close the dialog.
+  const [importOpen, setImportOpen] = useState(false);
   // The header has the create action only while the list has budgets; an empty list
   // shows it in its empty state.
   const [budgetsEmpty, setBudgetsEmpty] = useState(false);
@@ -159,9 +163,9 @@ function CostManagementPage({ view }: { view: View }) {
       : navigate(budgetCreate, { state: returnToState(location) });
   const createAction = (
     <BudgetCreateAction
-      orgName={orgId}
       projectName={projectId}
       onCreate={onCreate}
+      onImport={() => setImportOpen(true)}
     />
   );
   const names = useEntityNames(orgId ?? "");
@@ -191,6 +195,13 @@ function CostManagementPage({ view }: { view: View }) {
           onOpen={(name) => navigate(budgetView(name))}
           createAction={createAction}
           onEmptyChange={setBudgetsEmpty}
+        />
+      )}
+      {orgId && !projectId && (
+        <ImportBudgetsDialog
+          open={importOpen}
+          orgName={orgId}
+          onClose={() => setImportOpen(false)}
         />
       )}
       {quickOpen && start && orgId && (

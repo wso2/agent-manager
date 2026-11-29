@@ -207,10 +207,11 @@ export function useImportBudgets(params: ListBudgetsPathParams) {
     },
     mutationFn: ({ csv, onExisting }) =>
       importBudgets(params, csv, { onExisting }, getToken),
-    onSuccess: (_data, { onExisting }) => {
+    onSuccess: async (_data, { onExisting }) => {
+      // A list request still loading started before the import and would answer without
+      // the new budgets; invalidating reuses it, so it is cancelled first.
+      await queryClient.cancelQueries({ queryKey: ["budgets"] });
       queryClient.invalidateQueries({ queryKey: ["budgets"] });
-      // Invalidating alone left an empty list the page was showing as it was: refetch it now.
-      queryClient.refetchQueries({ queryKey: ["budgets"], type: "all" });
       if (onExisting === "update") {
         queryClient.invalidateQueries({ queryKey: ["budget"] });
         queryClient.invalidateQueries({ queryKey: ["budget-usage"] });

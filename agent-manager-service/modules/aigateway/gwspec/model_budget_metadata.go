@@ -21,7 +21,7 @@ var _ MappedNullable = &BudgetMetadata{}
 type BudgetMetadata struct {
 	// Handle, unique in the organization; cannot change
 	Name string `json:"name"`
-	// gateway.api-platform.wso2.com/org-id is the handle of the organization that owns the budget: it must be the organization in the path, and is added when left out, so every returned budget has it. A budget belongs to the organization: gateway.api-platform.wso2.com/project-id is refused (VALIDATION_ERROR); to limit a project, list a project filter. Other annotations are ignored.
+	// gateway.api-platform.wso2.com/org-id is the handle of the organization that owns the budget: it must be the organization in the path, and is added when left out, so every returned budget has it. A budget belongs to the organization; to limit a project, list a project filter. Other annotations are ignored.
 	Annotations *map[string]string `json:"annotations,omitempty"`
 	// One-word labels to organize and find budgets: each 1-63 characters of letters, digits, '.', '_' or '-', starting and ending with a letter or digit (no spaces); no repeats. Can change. Not sent to gateways.
 	Labels []string `json:"labels,omitempty"`

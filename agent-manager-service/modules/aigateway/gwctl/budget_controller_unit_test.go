@@ -50,8 +50,6 @@ const budgetKindYAML = `apiVersion: gateway.api-platform.wso2.com/v1
 kind: Budget
 metadata:
   name: api-platform-agents
-  annotations:
-    gateway.api-platform.wso2.com/project-id: api-platform
 spec:
   limit:
     amount: "100.00"

@@ -16,6 +16,7 @@ This package has its own `package.json` and lockfile; it is not part of the cons
 | `members.spec.ts` | Invite a user by email; add a user, assign a role, see both in the member list |
 | `budgets.spec.ts` | Create a budget over two CEL expressions, view it, find it in the list, edit, disable and enable, delete; an Allow budget has no block share |
 | `budgets-project.spec.ts` | Add a budget from a project's Budgets page with the quick form; the project lists it read-only, and creating there goes back to the list |
+| `budgets-import.spec.ts` | Import budgets from a CSV file: a file with a bad row is refused and creates nothing; a good file creates the budgets |
 
 The console has no page of its own that creates a project-level LLM proxy; attaching a provider to an agent creates one, so `llm-provider.spec.ts` covers it there.
 
