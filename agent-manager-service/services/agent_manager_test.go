@@ -2883,9 +2883,6 @@ func TestGetAgentWithRegistry_ExternalAgentHasNoEndpointSecurity(t *testing.T) {
 				Provisioning: models.Provisioning{Type: string(utils.ExternalAgent)},
 			}, nil
 		},
-		GetProjectDeploymentPipelineFunc: func(_ context.Context, _, _ string) (*models.DeploymentPipelineResponse, error) {
-			return nil, errors.New("no pipeline needed for GetAgent's config in this test")
-		},
 		ListEnvironmentsFunc: func(_ context.Context, _ string) ([]*models.EnvironmentResponse, error) {
 			return []*models.EnvironmentResponse{{Name: "development"}}, nil
 		},
@@ -2895,16 +2892,91 @@ func TestGetAgentWithRegistry_ExternalAgentHasNoEndpointSecurity(t *testing.T) {
 			}, nil
 		},
 	}
-	// Agent Manager does not serve an external agent's endpoint, so its saved config is not read.
-	envConfigs := &repomocks.AgentConfigRepositoryMock{}
-	s := &agentManagerService{ocClient: ocClient, agentConfigRepo: envConfigs, logger: discardLogger()}
+	// Agent Manager does not serve an external agent's endpoint. Its saved config is read at the
+	// same time as the component, then dropped: whether it was saved or its read failed, the
+	// overview shows no endpoint security and does not report the section as unavailable.
+	cases := map[string]func(context.Context, string, string, string) ([]models.AgentConfig, error){
+		"saved config is dropped": func(context.Context, string, string, string) ([]models.AgentConfig, error) {
+			return []models.AgentConfig{{EnvironmentName: "development", EnableApiKeySecurity: true}}, nil
+		},
+		"failed read is not reported": func(context.Context, string, string, string) ([]models.AgentConfig, error) {
+			return nil, errors.New("database unavailable")
+		},
+	}
+	for name, listByAgent := range cases {
+		t.Run(name, func(t *testing.T) {
+			envConfigs := &repomocks.AgentConfigRepositoryMock{ListByAgentFunc: listByAgent}
+			s := &agentManagerService{ocClient: ocClient, agentConfigRepo: envConfigs, logger: discardLogger()}
 
-	agent, err := s.GetAgentWithRegistry(context.Background(), "acme", "proj1", "outside")
+			agent, err := s.GetAgentWithRegistry(context.Background(), "acme", "proj1", "outside")
 
-	require.NoError(t, err)
-	require.Len(t, agent.Registry.Environments, 1)
-	assert.Nil(t, agent.Registry.Environments[0].Governance.InboundSecurity)
-	assert.Empty(t, envConfigs.ListByAgentCalls())
+			require.NoError(t, err)
+			require.Len(t, agent.Registry.Environments, 1)
+			governance := agent.Registry.Environments[0].Governance
+			assert.Nil(t, governance.InboundSecurity)
+			assert.NotContains(t, governance.Unavailable, models.AgentRegistrySectionEndpointSecurity)
+		})
+	}
+}
+
+// The overview reads the organization, the component and everything else at the same time. A
+// missing organization or agent is still reported as such, even when another read fails first;
+// any other failure is reported as itself, not as the cancellation it caused.
+func TestGetAgentWithRegistry_ReportsTheRightErrorWhenReadsRunTogether(t *testing.T) {
+	waitThen := func(err error) func(ctx context.Context) error {
+		return func(ctx context.Context) error {
+			<-ctx.Done() // answer after the deployments read has already failed
+			if err != nil {
+				return err
+			}
+			return ctx.Err()
+		}
+	}
+	cases := []struct {
+		name      string
+		org       func(context.Context) error
+		component func(context.Context) error
+		want      error
+		wantText  string
+	}{
+		{name: "missing organization", org: waitThen(utils.ErrNotFound), component: waitThen(utils.ErrNotFound), want: utils.ErrOrganizationNotFound},
+		{name: "missing agent", org: func(context.Context) error { return nil }, component: waitThen(utils.ErrNotFound), want: utils.ErrAgentNotFound},
+		{name: "another failure", org: waitThen(nil), component: waitThen(nil), wantText: "openchoreo unavailable"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			ocClient := &clientmocks.OpenChoreoClientMock{
+				GetOrganizationFunc: func(ctx context.Context, _ string) (*models.OrganizationResponse, error) {
+					if err := tc.org(ctx); err != nil {
+						return nil, err
+					}
+					return &models.OrganizationResponse{}, nil
+				},
+				GetComponentFunc: func(ctx context.Context, _, _, _ string) (*models.AgentResponse, error) {
+					if err := tc.component(ctx); err != nil {
+						return nil, err
+					}
+					return &models.AgentResponse{Name: "notes"}, nil
+				},
+				ListEnvironmentsFunc: func(_ context.Context, _ string) ([]*models.EnvironmentResponse, error) {
+					return nil, nil
+				},
+				GetDeploymentsFunc: func(_ context.Context, _, _, _, _ string) ([]*models.DeploymentResponse, error) {
+					return nil, errors.New("openchoreo unavailable")
+				},
+			}
+			s := &agentManagerService{ocClient: ocClient, logger: discardLogger()}
+
+			_, err := s.GetAgentWithRegistry(context.Background(), "acme", "proj1", "notes")
+
+			require.Error(t, err)
+			if tc.want != nil {
+				assert.ErrorIs(t, err, tc.want)
+			} else {
+				assert.Contains(t, err.Error(), tc.wantText)
+			}
+		})
+	}
 }
 
 func TestListOrgAgentRegistry_CreatorLookupFailureKeepsID(t *testing.T) {

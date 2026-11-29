@@ -31,6 +31,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"golang.org/x/sync/errgroup"
 	"gorm.io/gorm"
 
 	"github.com/wso2/agent-manager/agent-manager-service/audit"
@@ -1026,28 +1027,54 @@ func (s *agentConfigurationService) ListAgentEnvironmentResources(
 		return byEnv[key]
 	}
 
-	// Step 1: each LLM configuration, with its provider and the guardrails on the configuration
-	// and on the provider.
-	// One query for all of them, with their mappings and proxies; no cap, so none is left out.
-	llmConfigs, err := s.agentConfigRepo.ListLLMConfigsByAgent(ctx, ouID, projectName, agentName)
-	if err != nil {
-		return nil, fmt.Errorf("failed to list LLM configurations: %w", err)
-	}
-	// Every provider those configurations use, in one query.
-	var providerIDs []string
-	seenProvider := make(map[uuid.UUID]bool)
-	for _, config := range llmConfigs {
-		for _, mapping := range config.EnvMappings {
-			if mapping.LLMProxy != nil && !seenProvider[mapping.LLMProxy.ProviderUUID] {
-				seenProvider[mapping.LLMProxy.ProviderUUID] = true
-				providerIDs = append(providerIDs, mapping.LLMProxy.ProviderUUID.String())
+	// Step 1: read the LLM configurations (then their providers) and the MCP servers at the
+	// same time; the two do not depend on each other.
+	var (
+		llmConfigs   []models.AgentConfiguration
+		providerList []*models.LLMProvider
+		mcpConfigs   []models.AgentConfiguration
+	)
+	g, gctx := errgroup.WithContext(ctx)
+	g.Go(func() error {
+		// One query for every LLM configuration, with its mappings and proxies; no cap, so none
+		// is left out.
+		var err error
+		llmConfigs, err = s.agentConfigRepo.ListLLMConfigsByAgent(gctx, ouID, projectName, agentName)
+		if err != nil {
+			return fmt.Errorf("failed to list LLM configurations: %w", err)
+		}
+		// Every provider those configurations use, in one query.
+		var providerIDs []string
+		seenProvider := make(map[uuid.UUID]bool)
+		for _, config := range llmConfigs {
+			for _, mapping := range config.EnvMappings {
+				if mapping.LLMProxy != nil && !seenProvider[mapping.LLMProxy.ProviderUUID] {
+					seenProvider[mapping.LLMProxy.ProviderUUID] = true
+					providerIDs = append(providerIDs, mapping.LLMProxy.ProviderUUID.String())
+				}
 			}
 		}
+		providerList, err = s.llmProviderRepo.ListByUUIDs(gctx, providerIDs, ouID)
+		if err != nil {
+			return fmt.Errorf("failed to list LLM providers: %w", err)
+		}
+		return nil
+	})
+	g.Go(func() error {
+		// Only the relations shown here: proxy, its name, and its endpoints' tools.
+		var err error
+		mcpConfigs, err = s.agentConfigRepo.ListMCPServersByAgent(gctx, ouID, projectName, agentName)
+		if err != nil {
+			return fmt.Errorf("failed to list MCP configurations: %w", err)
+		}
+		return nil
+	})
+	if err := g.Wait(); err != nil {
+		return nil, err
 	}
-	providerList, err := s.llmProviderRepo.ListByUUIDs(ctx, providerIDs, ouID)
-	if err != nil {
-		return nil, fmt.Errorf("failed to list LLM providers: %w", err)
-	}
+
+	// Step 2: each LLM configuration, with its provider and the guardrails on the configuration
+	// and on the provider.
 	providers := make(map[uuid.UUID]*models.LLMProvider, len(providerList))
 	for _, provider := range providerList {
 		providers[provider.UUID] = provider
@@ -1077,12 +1104,7 @@ func (s *agentConfigurationService) ListAgentEnvironmentResources(
 		}
 	}
 
-	// Step 2: MCP servers, and the tools discovered on each.
-	// Only the relations shown here: proxy, its name, and its endpoints' tools.
-	mcpConfigs, err := s.agentConfigRepo.ListMCPServersByAgent(ctx, ouID, projectName, agentName)
-	if err != nil {
-		return nil, fmt.Errorf("failed to list MCP configurations: %w", err)
-	}
+	// Step 3: MCP servers, and the tools discovered on each.
 	for _, config := range mcpConfigs {
 		for _, mapping := range config.EnvMCPMappings {
 			if mapping.MCPProxy == nil || mapping.MCPProxy.Artifact == nil {

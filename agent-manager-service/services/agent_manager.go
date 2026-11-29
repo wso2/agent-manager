@@ -1635,25 +1635,19 @@ func (s *agentManagerService) ListOrgAgentRegistry(ctx context.Context, ouID str
 }
 
 func (s *agentManagerService) GetAgentWithRegistry(ctx context.Context, ouID, projectName, agentName string) (*models.AgentResponse, error) {
-	// Step 1: the agent's component, which is what it is. Not GetAgent: the registry does not
-	// show the agent page's configuration, and the creator is read with the identities below.
-	if _, err := s.ocClient.GetOrganization(ctx, ouID); err != nil {
-		s.logger.Error("Failed to find organization", "ouID", ouID, "error", err)
-		return nil, translateOrgError(err)
-	}
-	agent, err := s.ocClient.GetComponent(ctx, ouID, projectName, agentName)
-	if err != nil {
-		s.logger.Error("Failed to fetch agent from OpenChoreo", "agentName", agentName, "ouID", ouID, "projectName", projectName, "error", err)
-		return nil, translateAgentError(err)
-	}
-	isExternal := agent.Provisioning.Type == string(utils.ExternalAgent)
-	record := &models.AgentRegistryDetail{}
-
-	// Step 2: read the agent's deployments and governance in every environment at once.
-	// Environments and deployments are required: without them there is nothing to show, so
-	// their failure fails the request. Governance reads are best-effort: a failure is logged
-	// and its section marked unavailable, so one broken table does not hide the agent.
+	// Step 1: read everything at once: the organization and the agent's component (what it
+	// is), its deployments, and its governance in every environment. Not GetAgent: the
+	// registry does not show the agent page's configuration, and the creator is read with the
+	// identities below.
+	// The organization, component, environments and deployments are required: without them
+	// there is nothing to show, so their failure fails the request. Governance reads are
+	// best-effort: a failure is logged and its section marked unavailable, so one broken table
+	// does not hide the agent.
 	var (
+		agent        *models.AgentResponse
+		orgErr       error
+		agentErr     error
+		creator      *models.AgentCreatedBy
 		environments []*models.EnvironmentResponse
 		deployments  []*models.DeploymentResponse
 		identities   []models.AgentIdentityEnvironmentView
@@ -1664,6 +1658,22 @@ func (s *agentManagerService) GetAgentWithRegistry(ctx context.Context, ouID, pr
 		unavailable  registryUnavailable
 	)
 	g, gctx := errgroup.WithContext(ctx)
+	g.Go(func() error {
+		if _, err := s.ocClient.GetOrganization(gctx, ouID); err != nil {
+			orgErr = translateOrgError(err)
+			return orgErr
+		}
+		return nil
+	})
+	g.Go(func() error {
+		var err error
+		agent, err = s.ocClient.GetComponent(gctx, ouID, projectName, agentName)
+		if err != nil {
+			agentErr = translateAgentError(err)
+			return agentErr
+		}
+		return nil
+	})
 	g.Go(func() error {
 		var err error
 		environments, err = s.ocClient.ListEnvironments(gctx, ouID)
@@ -1701,7 +1711,7 @@ func (s *agentManagerService) GetAgentWithRegistry(ctx context.Context, ouID, pr
 			}
 			// Who created the agent, from the same records. Best-effort, like GetAgent's createdBy.
 			if s.identityClient != nil {
-				agent.CreatedBy = s.agentCreator(gctx, identities)
+				creator = s.agentCreator(gctx, identities)
 			}
 			return nil
 		})
@@ -1724,8 +1734,9 @@ func (s *agentManagerService) GetAgentWithRegistry(ctx context.Context, ouID, pr
 			return err
 		})
 	}
-	// Agent Manager does not serve an external agent's endpoint, so it has no security to show.
-	if !isExternal && s.agentConfigRepo != nil {
+	// Read for every agent, so the read need not wait for the component; an external agent's
+	// is dropped below.
+	if s.agentConfigRepo != nil {
 		optional(models.AgentRegistrySectionEndpointSecurity, func() (err error) {
 			// Every environment's saved endpoint security in one query.
 			endpoints, err = s.agentConfigRepo.ListByAgent(gctx, ouID, projectName, agentName)
@@ -1734,7 +1745,22 @@ func (s *agentManagerService) GetAgentWithRegistry(ctx context.Context, ouID, pr
 	}
 	if err := g.Wait(); err != nil {
 		s.logger.Error("Failed to read the agent's registry record", "agentName", agentName, "projectName", projectName, "error", err)
+		// A missing organization or agent is reported as such, whichever read failed first.
+		// Any other error is the first one: a later read may only have been cancelled by it.
+		switch {
+		case errors.Is(orgErr, utils.ErrOrganizationNotFound):
+			return nil, orgErr
+		case errors.Is(agentErr, utils.ErrAgentNotFound):
+			return nil, agentErr
+		}
 		return nil, err
+	}
+	record := &models.AgentRegistryDetail{}
+	agent.CreatedBy = creator
+	// Agent Manager does not serve an external agent's endpoint, so it has no security to show.
+	if agent.Provisioning.Type == string(utils.ExternalAgent) {
+		endpoints = nil
+		unavailable.unmark(models.AgentRegistrySectionEndpointSecurity)
 	}
 
 	environmentByName := make(map[string]*models.EnvironmentResponse, len(environments))
@@ -1826,6 +1852,13 @@ func (u *registryUnavailable) mark(section string) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	u.sections = append(u.sections, section)
+}
+
+// unmark removes a section that turned out not to apply to the agent.
+func (u *registryUnavailable) unmark(section string) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	u.sections = slices.DeleteFunc(u.sections, func(s string) bool { return s == section })
 }
 
 // list returns the sections in a fixed order, so the response does not depend on which read
