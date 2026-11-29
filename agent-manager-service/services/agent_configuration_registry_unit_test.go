@@ -48,7 +48,8 @@ func TestListAgentEnvironmentResources_ReadsConfigurationsGuardrailsAndTools(t *
 					},
 					// A provider that was deleted is left out.
 					{EnvironmentUUID: devUUID, LLMProxy: &models.LLMProxy{ProviderUUID: deletedProviderUUID}},
-					// An environment that no longer exists is left out.
+					// An environment that no longer exists keeps its own key, which no deployment
+					// of the agent matches, so the registry never shows it.
 					{EnvironmentUUID: goneEnvUUID, LLMProxy: &models.LLMProxy{ProviderUUID: openaiUUID}},
 				}},
 				// Another configuration with guardrails of its own: none here, and none on its provider.
@@ -86,19 +87,21 @@ func TestListAgentEnvironmentResources_ReadsConfigurationsGuardrailsAndTools(t *
 			}, nil
 		},
 	}
-	svc := &agentConfigurationService{
-		agentConfigRepo: configRepo,
-		llmProviderRepo: providerRepo,
-		infraResourceManager: stubInfraManager{listOrgEnvs: func(context.Context, string) ([]*models.EnvironmentResponse, error) {
-			return []*models.EnvironmentResponse{{UUID: devUUID.String(), Name: "development"}}, nil
-		}},
-	}
+	// No environment list is read: the results are keyed by environment UUID.
+	svc := &agentConfigurationService{agentConfigRepo: configRepo, llmProviderRepo: providerRepo}
 
 	resources, err := svc.ListAgentEnvironmentResources(context.Background(), "acme", "proj1", "notes")
 
 	require.NoError(t, err)
 	assert.Equal(t, map[string]*models.AgentEnvironmentResources{
-		"development": {
+		goneEnvUUID.String(): {
+			LLMConfigurations: []models.AgentRegistryLLMConfiguration{{
+				Name:       "openai-main",
+				Provider:   models.AgentRegistryResourceRef{ID: "openai", DisplayName: "OpenAI"},
+				Guardrails: []string{"pii-masking", "content-safety"},
+			}},
+		},
+		devUUID.String(): {
 			// Each configuration with its own guardrails: the configuration's, then its
 			// provider's, each once.
 			LLMConfigurations: []models.AgentRegistryLLMConfiguration{

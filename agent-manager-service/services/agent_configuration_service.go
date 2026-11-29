@@ -65,8 +65,9 @@ type AgentConfigurationService interface {
 	// ListOrgAgentMCPServers returns the MCP proxies every agent in the organization is
 	// configured with, per environment.
 	ListOrgAgentMCPServers(ctx context.Context, ouID string) ([]repositories.AgentEnvironmentResource, error)
-	// ListAgentEnvironmentResources returns, keyed by environment name, the LLM configurations
+	// ListAgentEnvironmentResources returns, keyed by environment UUID, the LLM configurations
 	// (each with its provider and guardrails) and MCP servers (with their tools) of one agent.
+	// The caller matches the keys to the environments it already read.
 	ListAgentEnvironmentResources(ctx context.Context, ouID, projectName, agentName string) (map[string]*models.AgentEnvironmentResources, error)
 	// ProviderEnvironments returns, in org order, the environments where the agent can use the LLM
 	// provider: those where the provider is placed on a gateway this kind of agent may use. It is the
@@ -1014,25 +1015,15 @@ func (s *agentConfigurationService) ListOrgAgentMCPServers(ctx context.Context, 
 func (s *agentConfigurationService) ListAgentEnvironmentResources(
 	ctx context.Context, ouID, projectName, agentName string,
 ) (map[string]*models.AgentEnvironmentResources, error) {
-	envs, err := s.infraResourceManager.ListOrgEnvironments(ctx, ouID)
-	if err != nil {
-		return nil, fmt.Errorf("failed to list environments: %w", err)
-	}
-	envNameByUUID := make(map[string]string, len(envs))
-	for _, env := range envs {
-		envNameByUUID[env.UUID] = env.Name
-	}
 	byEnv := make(map[string]*models.AgentEnvironmentResources)
-	// resourcesIn returns the environment's entry, or nil for an environment that no longer exists.
+	// resourcesIn returns the environment's entry. An environment that no longer exists gets an
+	// entry too; no deployment matches it, so the caller never shows it.
 	resourcesIn := func(envUUID uuid.UUID) *models.AgentEnvironmentResources {
-		name, ok := envNameByUUID[envUUID.String()]
-		if !ok {
-			return nil
+		key := envUUID.String()
+		if byEnv[key] == nil {
+			byEnv[key] = &models.AgentEnvironmentResources{}
 		}
-		if byEnv[name] == nil {
-			byEnv[name] = &models.AgentEnvironmentResources{}
-		}
-		return byEnv[name]
+		return byEnv[key]
 	}
 
 	// Step 1: each LLM configuration, with its provider and the guardrails on the configuration
@@ -1045,8 +1036,7 @@ func (s *agentConfigurationService) ListAgentEnvironmentResources(
 	providers := make(map[uuid.UUID]*models.LLMProvider)
 	for _, config := range llmConfigs {
 		for _, mapping := range config.EnvMappings {
-			resources := resourcesIn(mapping.EnvironmentUUID)
-			if resources == nil || mapping.LLMProxy == nil {
+			if mapping.LLMProxy == nil {
 				continue
 			}
 			providerUUID := mapping.LLMProxy.ProviderUUID
@@ -1068,6 +1058,7 @@ func (s *agentConfigurationService) ListAgentEnvironmentResources(
 			for _, policy := range provider.Configuration.Policies {
 				guardrails = appendUnique(guardrails, policy.Name)
 			}
+			resources := resourcesIn(mapping.EnvironmentUUID)
 			resources.LLMConfigurations = append(resources.LLMConfigurations, models.AgentRegistryLLMConfiguration{
 				Name:       config.Name,
 				Provider:   models.AgentRegistryResourceRef{ID: provider.Artifact.Handle, DisplayName: provider.Artifact.Name},
@@ -1083,10 +1074,10 @@ func (s *agentConfigurationService) ListAgentEnvironmentResources(
 	}
 	for _, config := range mcpConfigs {
 		for _, mapping := range config.EnvMCPMappings {
-			resources := resourcesIn(mapping.EnvironmentUUID)
-			if resources == nil || mapping.MCPProxy == nil || mapping.MCPProxy.Artifact == nil {
+			if mapping.MCPProxy == nil || mapping.MCPProxy.Artifact == nil {
 				continue
 			}
+			resources := resourcesIn(mapping.EnvironmentUUID)
 			resources.MCPServers = appendResourceRef(resources.MCPServers, models.AgentRegistryResourceRef{
 				ID:          mapping.MCPProxy.Artifact.Handle,
 				DisplayName: mapping.MCPProxy.Artifact.Name,
