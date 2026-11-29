@@ -22,6 +22,7 @@ import { CircleCheck, TriangleAlert } from "@wso2/oxygen-ui-icons-react";
 import type {
   AgentRegistryEnvironmentDetail,
   AgentRegistryHosting,
+  AgentRegistrySection,
   AgentThunderStatus,
   MonitorStatus,
 } from "@agent-management-platform/types";
@@ -193,6 +194,23 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
+/** True when the backend could not read this section here. */
+function failed(env: AgentRegistryEnvironmentDetail, section: AgentRegistrySection): boolean {
+  return env.unavailable.includes(section);
+}
+
+/**
+ * Shown in place of a section the backend could not read, so a failed read is not mistaken
+ * for "nothing configured".
+ */
+function CouldNotLoad({ what }: { what: string }) {
+  return (
+    <Line tone="gap" muted>
+      {`Couldn't load ${what}. Refresh the page to try again.`}
+    </Line>
+  );
+}
+
 const AGENT_ID_TEXT: Record<AgentThunderStatus, string> = {
   completed: "Agent ID issued",
   in_progress: "Agent ID being issued",
@@ -222,6 +240,9 @@ function CallersLine({
   if (env.deploymentStatus === "not-deployed") {
     return <Line muted>No endpoint: not deployed here</Line>;
   }
+  if (failed(env, "endpointSecurity")) {
+    return <CouldNotLoad what="the endpoint security" />;
+  }
   if (!env.inboundSecurity) {
     return <Line tone="gap">Endpoint security not set</Line>;
   }
@@ -244,7 +265,9 @@ function IdentityRow({
   const status = env.agentIdStatus;
   return (
     <Row label="Identity">
-      {status ? (
+      {failed(env, "identity") ? (
+        <CouldNotLoad what="the Agent ID" />
+      ) : status ? (
         <Line tone={status === "completed" ? "ok" : status === "failed" ? "gap" : undefined}>
           {AGENT_ID_TEXT[status]}
         </Line>
@@ -260,7 +283,10 @@ function IdentityRow({
 function LlmsRow({ env }: { env: AgentRegistryEnvironmentDetail }) {
   return (
     <Row label="LLMs">
-      {env.llmConfigurations.length === 0 && <Line muted>None configured</Line>}
+      {failed(env, "llmsAndMcpServers") && <CouldNotLoad what="the LLMs" />}
+      {!failed(env, "llmsAndMcpServers") && env.llmConfigurations.length === 0 && (
+        <Line muted>None configured</Line>
+      )}
       {env.llmConfigurations.map((config) => (
         <Box key={config.name}>
           <Line>
@@ -288,7 +314,10 @@ function LlmsRow({ env }: { env: AgentRegistryEnvironmentDetail }) {
 function McpServersRow({ env }: { env: AgentRegistryEnvironmentDetail }) {
   return (
     <Row label="MCP servers">
-      {env.mcpServers.length === 0 && <Line muted>None configured</Line>}
+      {failed(env, "llmsAndMcpServers") && <CouldNotLoad what="the MCP servers" />}
+      {!failed(env, "llmsAndMcpServers") && env.mcpServers.length === 0 && (
+        <Line muted>None configured</Line>
+      )}
       {env.mcpServers.map((server) => (
         <Box key={server.id}>
           <Line>{server.displayName}</Line>
@@ -315,7 +344,9 @@ const MONITOR_DOT_COLORS: Record<MonitorStatus, string> = {
 function MonitorsRow({ env }: { env: AgentRegistryEnvironmentDetail }) {
   return (
     <Row label="Monitors">
-      {env.monitors.length === 0 ? (
+      {failed(env, "monitors") ? (
+        <CouldNotLoad what="the monitors" />
+      ) : env.monitors.length === 0 ? (
         <Line tone="gap">None</Line>
       ) : (
         // Two columns, names then statuses, so the statuses line up whatever the names' length.

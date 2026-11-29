@@ -178,6 +178,7 @@ function environmentDetail(env: AgentRegistryApiEnvironment): AgentRegistryEnvir
     monitors: governance?.monitors ?? [],
     inboundSecurity: governance?.inboundSecurity ?? null,
     a2aCard: governance?.a2aSkills ? { skills: governance.a2aSkills } : undefined,
+    unavailable: governance?.unavailable ?? [],
   };
 }
 

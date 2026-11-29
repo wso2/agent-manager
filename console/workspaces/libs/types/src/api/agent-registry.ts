@@ -107,7 +107,20 @@ export interface AgentRegistryEnvironmentDetail extends AgentRegistryEnvironment
   inboundSecurity: { apiKey: boolean; oauth: boolean } | null;
   /** The A2A card stored for this environment (#65); A2A agents only, once fetched. */
   a2aCard?: { skills: AgentRegistryA2ASkill[] };
+  /**
+   * The sections the backend could not read here. Their fields are empty because of that,
+   * not because nothing is configured.
+   */
+  unavailable: AgentRegistrySection[];
 }
+
+/** A governance section the backend reads separately, and may fail to read. */
+export type AgentRegistrySection =
+  | "identity"
+  | "endpointSecurity"
+  | "llmsAndMcpServers"
+  | "monitors"
+  | "a2aSkills";
 
 /** One skill from an A2A agent card. */
 export interface AgentRegistryA2ASkill {
@@ -230,6 +243,8 @@ export interface AgentRegistryApiGovernance {
   inboundSecurity?: { apiKey: boolean; oauth: boolean };
   /** Absent when no A2A card is stored here. */
   a2aSkills?: AgentRegistryA2ASkill[];
+  /** The sections that could not be read; absent when every section was read. */
+  unavailable?: AgentRegistrySection[];
 }
 
 export interface AgentRegistryApiEnvironment {
