@@ -1178,7 +1178,7 @@ func (s *LLMProviderService) SyncDependentProxyAuthHeaders(
 			case syncErr != nil:
 				failed++
 				slog.Error("LLMProviderService.SyncDependentProxyAuthHeaders: proxy sync failed",
-					"providerUUID", providerUUID, "proxyHandle", proxy.Handle, "error", syncErr)
+					"providerUUID", providerUUID, "proxyHandle", utils.SanitizeForLog(proxy.Handle), "error", utils.SanitizeErrorForLog(syncErr))
 			case changed:
 				synced++
 			}
@@ -1300,7 +1300,7 @@ func (s *LLMProviderService) nextProxyUpstreamAuth(
 		if err != nil {
 			if revokeErr := s.apiKeyService.RevokeAPIKey(ctx, ouID, provider.UUID.String(), keyName); revokeErr != nil {
 				slog.Error("nextProxyUpstreamAuth: failed to revoke api key after encryption failure",
-					"proxyHandle", proxy.Handle, "providerUUID", provider.UUID.String(), "error", revokeErr)
+					"proxyHandle", utils.SanitizeForLog(proxy.Handle), "providerUUID", provider.UUID.String(), "error", utils.SanitizeErrorForLog(revokeErr))
 			}
 			return nil, fmt.Errorf("failed to encrypt upstream api key for proxy %s: %w", proxy.Handle, err)
 		}
@@ -1351,7 +1351,7 @@ func (s *LLMProviderService) syncProxyAuthHeader(
 		}
 		if err := s.apiKeyService.RevokeAPIKey(ctx, ouID, provider.UUID.String(), mintedKeyName); err != nil {
 			slog.Error("syncProxyAuthHeader: failed to revoke orphaned upstream key",
-				"proxyHandle", proxy.Handle, "keyName", mintedKeyName, "error", utils.SanitizeErrorForLog(err))
+				"proxyHandle", utils.SanitizeForLog(proxy.Handle), "keyName", utils.SanitizeForLog(mintedKeyName), "error", utils.SanitizeErrorForLog(err))
 		}
 	}
 
