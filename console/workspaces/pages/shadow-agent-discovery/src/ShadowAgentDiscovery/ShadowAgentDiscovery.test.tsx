@@ -1581,6 +1581,37 @@ describe("ScanProgressCard", () => {
     ).toBeInTheDocument();
   });
 
+  it.each([
+    "superseded: a newer scan published results",
+    "platform deleted: no results uploaded",
+    "expired: no results within 1 hour",
+  ])("says a scan command's scan ended without results (%s)", (message) => {
+    const ended = scan({
+      status: "failed",
+      connectionIds: ["c2"],
+      findingsCount: 0,
+      results: [
+        {
+          connectionId: "c2",
+          connectionName: "GitHub acme",
+          provider: "github",
+          outcome: "failed",
+          message,
+          findingsCount: 0,
+          calls: [],
+        },
+      ],
+    });
+    render(<ScanProgressCard scan={ended} connections={[]} />);
+    expect(
+      screen.getByText("No results were published or uploaded for this scan."),
+    ).toBeInTheDocument();
+    expect(screen.getByText("GitHub · Ended without results")).toBeInTheDocument();
+    expect(screen.getByText(message)).toBeInTheDocument();
+    expect(screen.queryByText(/Done · 0 agents found/)).not.toBeInTheDocument();
+    expect(screen.queryByText("Cancelled")).not.toBeInTheDocument();
+  });
+
   it("shows no repositories for an AI platform", () => {
     render(<ScanProgressCard scan={scan()} connections={[]} />);
     expect(screen.getByText("OpenAI prod")).toBeInTheDocument();

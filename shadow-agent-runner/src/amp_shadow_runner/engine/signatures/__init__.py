@@ -35,8 +35,13 @@ The symbols are matched only through imports, so a local class with the same nam
 A signature with a ``Condition`` proves an agent only when the condition holds; otherwise its match is
 "Not sure" (see ``Condition``). The ``RuleSet`` also holds what those conditions look for: ``ToolWiring``
 (what wires a graph to tools) and ``CrewLinking`` (the decorators of a CrewAI project class).
+
+``Signature.since`` is the number of the rule pack (``version.RULE_PACK_ID``, ``builtin-<n>``) that added the
+signature. It keeps external IDs stable when a pack adds a signature (see ``classify``): when adding a
+signature in a new pack, wrap it in ``added_in(<that pack's number>, ...)``.
 """
 
+import dataclasses
 import functools
 from collections.abc import Iterable
 from dataclasses import dataclass
@@ -112,6 +117,8 @@ class Signature:
     runs: bool = False
     """The call runs the agent loop and returns its result (AI SDK ``generateText``), so the variable it is
     assigned to names a result, not the agent: the name comes from the enclosing function instead."""
+    since: int = 1
+    """The number of the rule pack that added the signature (``builtin-1`` is 1); see ``added_in``."""
 
 
 def agent_class(
@@ -130,6 +137,11 @@ def agent_class(
             for method in factories
         ),
     )
+
+
+def added_in(pack: int, *signatures: Signature) -> tuple[Signature, ...]:
+    """``signatures``, marked as added in rule pack ``pack`` (``Signature.since``)."""
+    return tuple(dataclasses.replace(sig, since=pack) for sig in signatures)
 
 
 def classmethod_factories(framework: str, module: str, name: str, *methods: str) -> tuple[Signature, ...]:
@@ -250,6 +262,7 @@ __all__ = [
     "Signature",
     "ToolWiring",
     "Wiring",
+    "added_in",
     "agent_class",
     "agent_classes",
     "base_classes",

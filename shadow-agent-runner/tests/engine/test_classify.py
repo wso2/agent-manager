@@ -16,11 +16,14 @@
 
 """amp_shadow_runner.engine.classify and scan: findings, evidence, external ids and scanning a tree."""
 
+import dataclasses
+import functools
 import hashlib
 from pathlib import Path
 
 import pytest
 
+from amp_shadow_runner.engine import scan
 from amp_shadow_runner.engine.classify import (
     MAX_EXTERNAL_ID_CHARS,
     FileMatches,
@@ -544,3 +547,227 @@ def test_no_project_path_without_a_manifest_above() -> None:
 )
 def test_project_path(folder: str, path: str) -> None:
     assert project_path(folder) == path
+
+
+AGENTS = "from crewai import Agent\nresearcher = Agent(role='r')\nwriter = Agent(role='w')\n"
+
+
+@pytest.mark.parametrize(
+    "files",
+    [
+        {"agents.py": AGENTS, "crew.py": "from crewai import Crew\nfrom agents import researcher, writer\n"},
+        {"agents.py": AGENTS, "crew.py": "from crewai import Crew\nimport agents\nresearcher, writer = 1, 2\n"},
+        {
+            "app/__init__.py": "",
+            "app/agents.py": AGENTS,
+            "app/crew.py": "from crewai import Crew\nfrom .agents import researcher, writer\n",
+        },
+        {
+            "app/__init__.py": "",
+            "app/agents.py": AGENTS,
+            "app/crew.py": "from crewai import Crew\nfrom app.agents import researcher as researcher, writer\n",
+        },
+    ],
+)
+def test_a_crew_links_agents_imported_from_another_file(tmp_path: Path, files: dict[str, str]) -> None:
+    crew_path = next(p for p in files if p.endswith("crew.py"))
+    members = "agents.researcher, agents.writer" if "import agents\n" in files[crew_path] else "researcher, writer"
+    files = {**files, crew_path: files[crew_path] + f"team = Crew(agents=[{members}], tasks=[])\n"}
+    _write(tmp_path, files)
+    findings = scan_tree(tmp_path, repository="r").findings
+    agents_path = crew_path.replace("crew.py", "agents.py")
+    assert [(f.external_id, f.verdict, f.attributes.get("labels")) for f in findings] == [
+        (f"r:{agents_path}:researcher", Verdict.PROVEN, {"crew": "team"}),
+        (f"r:{agents_path}:writer", Verdict.PROVEN, {"crew": "team"}),
+    ]
+
+
+FACTORY = (
+    "from crewai import Agent\nclass TripAgents:\n"
+    "    def city_selection_agent(self):\n        return Agent(role='c')\n"
+    "    def local_expert(self):\n        return Agent(role='l')\n"
+    "    def unused(self):\n        return Agent(role='u')\n"
+)
+
+
+def test_a_crew_links_the_agents_of_an_imported_factory_class(tmp_path: Path) -> None:
+    """The crewAI-examples layout: an agents module with a class of agent methods, used by main.py."""
+    _write(
+        tmp_path,
+        {
+            "trip_agents.py": FACTORY,
+            "main.py": "from crewai import Crew\nfrom trip_agents import TripAgents\nclass TripCrew:\n"
+            "    def run(self):\n        agents = TripAgents()\n        city = agents.city_selection_agent()\n"
+            "        crew = Crew(agents=[city, agents.local_expert()], tasks=[])\n        return crew.kickoff()\n",
+        },
+    )
+    findings = scan_tree(tmp_path, repository="r").findings
+    assert [(f.external_id, f.attributes.get("labels")) for f in findings] == [
+        ("r:trip_agents.py:TripAgents.city_selection_agent", {"crew": "crew"}),
+        ("r:trip_agents.py:TripAgents.local_expert", {"crew": "crew"}),
+        ("r:trip_agents.py:TripAgents.unused", None),
+    ]
+
+
+def test_an_agent_of_another_file_keeps_the_first_crew(tmp_path: Path) -> None:
+    _write(
+        tmp_path,
+        {
+            "agents.py": AGENTS + "from crewai import Crew\nown = Crew(agents=[writer])\n",
+            "a_crew.py": "from crewai import Crew\nfrom agents import researcher, writer\n"
+            "first = Crew(agents=[researcher, writer])\n",
+            "b_crew.py": "from crewai import Crew\nfrom agents import researcher\nsecond = Crew(agents=[researcher])\n",
+        },
+    )
+    findings = scan_tree(tmp_path, repository="r").findings
+    assert [(f.external_id, f.attributes.get("labels")) for f in findings] == [
+        ("r:agents.py:researcher", {"crew": "first"}),
+        ("r:agents.py:writer", {"crew": "own"}),
+    ]
+
+
+@pytest.mark.parametrize(
+    "crew",
+    [
+        "from agents import nobody\nteam = Crew(agents=[nobody])",
+        "from crewai import Agent\nteam = Crew(agents=[Agent])",  # A framework import, not a repository module.
+        "from elsewhere import researcher\nteam = Crew(agents=[researcher])",
+        "from agents import researcher\nresearcher = make()\nteam = Crew(agents=[researcher])",
+    ],
+)
+def test_a_crew_naming_no_agent_of_another_file_stays_not_sure(tmp_path: Path, crew: str) -> None:
+    _write(tmp_path, {"agents.py": AGENTS, "crew.py": f"from crewai import Crew\n{crew}\n"})
+    findings = scan_tree(tmp_path, repository="r").findings
+    assert [(f.external_id, f.verdict, f.attributes.get("labels")) for f in findings] == [
+        ("r:agents.py:researcher", Verdict.PROVEN, None),
+        ("r:agents.py:writer", Verdict.PROVEN, None),
+        ("r:crew.py:team", Verdict.NOT_SURE, None),
+    ]
+
+
+def test_a_variable_assigned_twice_links_its_last_agent(tmp_path: Path) -> None:
+    _write(
+        tmp_path,
+        {
+            "agents.py": "from crewai import Agent\nresearcher = Agent(role='a')\nresearcher = Agent(role='b')\n",
+            "crew.py": "from crewai import Crew\nfrom agents import researcher\nteam = Crew(agents=[researcher])\n",
+        },
+    )
+    findings = scan_tree(tmp_path, repository="r").findings
+    assert [(f.external_id, f.line, f.attributes.get("labels")) for f in findings] == [
+        ("r:agents.py:researcher", 2, None),
+        ("r:agents.py:researcher@2", 3, {"crew": "team"}),
+    ]
+
+
+def test_cross_file_linking_leaves_same_file_crews_as_they_were(tmp_path: Path) -> None:
+    files = {
+        "requirements.txt": "crewai\n",
+        "crew.py": "from crewai import Agent, Crew\nresearcher = Agent(role='r')\nteam = Crew(agents=[researcher])\n"
+        "lonely = Crew(agents=build())\n",
+        "project.py": CREW_BASE,
+    }
+    _write(tmp_path, files)
+    findings = scan_tree(tmp_path, repository="r").findings
+    assert [(f.external_id, f.verdict, f.attributes.get("labels")) for f in findings] == [
+        ("r:crew.py:researcher", Verdict.PROVEN, {"crew": "team"}),
+        ("r:crew.py:lonely", Verdict.NOT_SURE, None),
+        ("r:project.py:ResearchCrew.researcher", Verdict.PROVEN, {"crew": "ResearchCrew"}),
+    ]
+
+
+SANDBOX_ABOVE = (
+    "from agents import Agent\nfrom agents.sandbox import SandboxAgent\n"
+    "def build():\n    a = SandboxAgent(name_hint='x')\n    a = Agent(role='y')\n"
+)
+
+
+def test_a_newer_rule_never_takes_the_id_of_an_older_rules_agent(tmp_path: Path) -> None:
+    _write(tmp_path, {"requirements.txt": "openai-agents\n", "main.py": SANDBOX_ABOVE})
+    findings = scan_tree(tmp_path, repository="r").findings
+    assert [(f.external_id, f.line) for f in findings] == [("r:main.py:build.a@2", 4), ("r:main.py:build.a", 5)]
+
+
+def test_the_older_rules_agent_keeps_the_id_it_had_before_the_newer_rule(tmp_path: Path) -> None:
+    """Without the SandboxAgent signature (rule pack 3), the Agent was ``build.a``; it still is."""
+    _write(tmp_path, {"requirements.txt": "openai-agents\n", "main.py": SANDBOX_ABOVE})
+    older = dataclasses.replace(PYTHON, signatures=tuple(s for s in PYTHON.signatures if s.since < 3))
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(scan, "PYTHON", older)
+        patch.setattr(scan, "match_python_file", functools.partial(match_python_file, rules=older))
+        (before,) = scan_tree(tmp_path, repository="r").findings
+    after = {f.line: f.external_id for f in scan_tree(tmp_path, repository="r").findings}
+    assert after[5] == before.external_id == "r:main.py:build.a"
+
+
+@pytest.mark.parametrize(
+    ("code", "ids"),
+    [
+        # One class: numbered in source order, as before.
+        ("a = Agent(role='1')\n    a = Agent(role='2')\n    a = Agent(role='3')", ["a", "a@2", "a@3"]),
+        # Several classes of the same rule pack: still source order.
+        ("a = CodeAgent(tools=[])\n    a = Agent(role='2')\n    a = CodeAgent(tools=[])", ["a", "a@2", "a@3"]),
+        # A newer class above an older one: the older keeps the first number.
+        ("a = ChatCompletionAgent(name_x=1)\n    a = Agent(role='2')", ["a@2", "a"]),
+        ("a = Agent(role='1')\n    a = ChatCompletionAgent(x=1)\n    a = Agent(role='3')", ["a", "a@3", "a@2"]),
+    ],
+)
+def test_repeats_are_numbered_by_rule_age_then_source_order(code: str, ids: list[str]) -> None:
+    source = (
+        "from crewai import Agent\nfrom smolagents import CodeAgent\n"
+        f"from semantic_kernel.agents import ChatCompletionAgent\ndef build():\n    {code}\n"
+    )
+    assert [f.external_id for f in _classify(_file("m.py", source))] == [f"support-bot:m.py:build.{i}" for i in ids]
+
+
+def test_a_crew_linked_to_another_file_keeps_its_number_for_the_crews_after_it(tmp_path: Path) -> None:
+    """The crew it links away is numbered, then left out: the next crew keeps ``crew@2``, as before such links."""
+    _write(
+        tmp_path,
+        {
+            "agents_mod.py": "from crewai import Agent\nresearcher = Agent(role='r')\n",
+            "main.py": "from crewai import Crew\nfrom agents_mod import researcher\n"
+            "crew = Crew(agents=[researcher])\ncrew = Crew(agents=get_agents())\n",
+        },
+    )
+    findings = scan_tree(tmp_path, repository="r").findings
+    assert [(f.external_id, f.line, f.attributes.get("labels")) for f in findings] == [
+        ("r:agents_mod.py:researcher", 2, {"crew": "crew"}),
+        ("r:main.py:crew@2", 4, None),
+    ]
+
+
+def test_a_crew_in_test_code_never_labels_an_agent_outside_it(tmp_path: Path) -> None:
+    _write(
+        tmp_path,
+        {
+            "agents_mod.py": AGENTS,
+            "crew_test.py": "from crewai import Crew\nfrom agents_mod import researcher, writer\n"
+            "test_crew = Crew(agents=[researcher, writer])\n",
+            "main.py": "from crewai import Crew\nfrom agents_mod import writer\nprod_crew = Crew(agents=[writer])\n",
+        },
+    )
+    findings = scan_tree(tmp_path, repository="r").findings
+    assert [(f.external_id, f.tag, f.attributes.get("labels")) for f in findings] == [
+        ("r:agents_mod.py:researcher", None, None),
+        ("r:agents_mod.py:writer", None, {"crew": "prod_crew"}),
+        ("r:crew_test.py:test_crew", "test", None),
+    ]
+
+
+def test_a_crew_outside_test_code_does_not_link_an_agent_in_it(tmp_path: Path) -> None:
+    _write(
+        tmp_path,
+        {
+            "tests/__init__.py": "",
+            "tests/fixtures.py": "from crewai import Agent\nresearcher = Agent(role='r')\n",
+            "tests/test_crew.py": "from crewai import Crew\nfrom tests.fixtures import researcher\n"
+            "crew = Crew(agents=[researcher])\n",
+            "main.py": "from crewai import Crew\nfrom tests.fixtures import researcher\ncrew = Crew(agents=[researcher])\n",
+        },
+    )
+    findings = scan_tree(tmp_path, repository="r").findings
+    assert [(f.external_id, f.tag, f.verdict, f.attributes.get("labels")) for f in findings] == [
+        ("r:main.py:crew", None, Verdict.NOT_SURE, None),
+        ("r:tests/fixtures.py:researcher", "test", Verdict.PROVEN, {"crew": "crew"}),
+    ]

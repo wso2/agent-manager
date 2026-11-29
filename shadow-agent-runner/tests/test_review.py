@@ -16,7 +16,9 @@
 
 """amp_shadow_runner.review: snippets, prompts, reply parsing and the reviewer, with a fake LLM (no network)."""
 
+import json
 import re
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -35,6 +37,7 @@ from amp_shadow_runner.review import (
     Reviewer,
     ReviewOutcome,
     build_prompt,
+    file_snippet,
     parse_reply,
     review_counts,
     review_outcome,
@@ -380,3 +383,45 @@ def test_an_unknown_outcome_in_a_report_is_none() -> None:
     assert review_outcome(finding) is None
     odd = Finding(**{**finding.__dict__, "attributes": {AI_REVIEW_ATTRIBUTE: {"outcome": "maybe"}}})
     assert review_outcome(odd) is None
+
+
+def test_a_notebook_is_shown_as_its_code_not_its_json() -> None:
+    cells = [
+        {"cell_type": "markdown", "metadata": {}, "source": ["# Title"]},
+        {
+            "cell_type": "code",
+            "metadata": {},
+            "outputs": [{"text": "SECRET OUTPUT"}],
+            "execution_count": 1,
+            "source": ["from crewai import Agent\n", "%pip install crewai\n", 'researcher = Agent(role="r")\n'],
+        },
+    ]
+    data = json.dumps({"cells": cells, "metadata": {}, "nbformat": 4, "nbformat_minor": 5}, indent=1).encode()
+    line = next(i for i, text in enumerate(data.decode().splitlines(), 1) if "researcher = Agent" in text)
+    text = file_snippet(data, "nb/agents.ipynb", line)
+    assert text.splitlines() == [
+        "       1 | from crewai import Agent",
+        "       2 | ",  # The %pip line is not Python.
+        '>>     3 | researcher = Agent(role="r")',
+    ]
+
+
+def test_a_notebook_snippet_is_centred_on_the_code_line_of_its_finding() -> None:
+    """A cell written as one string has all its code on one notebook line: the finding's code line picks it."""
+    source = "from crewai import Agent\n" + "".join(f"x{i} = {i}\n" for i in range(300)) + 'bot = Agent(role="r")\n'
+    cells = [{"cell_type": "code", "metadata": {}, "outputs": [], "source": source}]
+    data = json.dumps({"cells": cells, "metadata": {}, "nbformat": 4}, indent=1).encode()
+    line = next(i for i, text in enumerate(data.decode().splitlines(), 1) if "bot = Agent" in text)
+    text = file_snippet(data, "nb/agents.ipynb", line, code_line=302)
+    assert '>>   302 | bot = Agent(role="r")' in text.splitlines()
+    assert "       1 | from crewai import Agent" in text.splitlines()
+
+
+def test_the_reviewer_shows_a_notebook_finding_from_its_code_line(tmp_path: Path) -> None:
+    source = "from crewai import Agent\n" + "".join(f"x{i} = {i}\n" for i in range(300)) + "bot = Agent()\n"
+    cells = [{"cell_type": "code", "metadata": {}, "outputs": [], "source": source}]
+    (tmp_path / "a.ipynb").write_text(json.dumps({"cells": cells, "metadata": {}, "nbformat": 4}, indent=1))
+    finding = replace(_finding("a.ipynb", line=5), code_line=302)
+    llm = FakeLlm(YES)
+    _reviewer(llm).review([finding], tmp_path)
+    assert ">>   302 | bot = Agent()" in llm.calls[0][1]

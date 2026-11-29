@@ -32,6 +32,7 @@ from amp_shadow_runner.config import (
 )
 from amp_shadow_runner.engine import ENGINE_VERSION, RULE_PACK_ID
 from amp_shadow_runner.exitcodes import ExitCode
+from amp_shadow_runner.keyboard import exit_on_signals
 from amp_shadow_runner.pipeline import YES_ENV, PublishInterrupted, UploadCancelled, assume_yes, run_scan
 from amp_shadow_runner.publish import Publisher, PublishError, body_exit_code, build_body, published_line
 from amp_shadow_runner.report import DEFAULT_REPORT_PATH, Report, ReportError, read_json
@@ -68,7 +69,10 @@ def _cmd_version(args: argparse.Namespace) -> int:
 def _cmd_scan(args: argparse.Namespace) -> int:
     try:
         config = build_scan_config(args)
-        return run_scan(config, yes=assume_yes(args.yes))
+        # SIGTERM (docker stop) and SIGHUP exit 128 + the signal through the finally blocks, which delete the
+        # downloaded code: as PID 1 in a container the runner would otherwise ignore SIGTERM until SIGKILL.
+        with exit_on_signals():
+            return run_scan(config, yes=assume_yes(args.yes))
     except (ConfigError, ScanTokenError, ReportError) as exc:  # Their messages never contain a token.
         print(f"{PROG}: {exc}", file=sys.stderr)
         return exc.exit_code

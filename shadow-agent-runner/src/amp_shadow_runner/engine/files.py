@@ -24,7 +24,9 @@ anywhere or any ``*.yml`` at any depth under a root ``.azure-pipelines/``
 folder).
 
 Never kept: ``.env`` files in any form, minified bundles, links and other
-non-regular files, and files over the size cap. Lock files are not kept
+non-regular files, and files over the size cap (``DEFAULT_MAX_FILE_BYTES``; a
+Jupyter notebook has its own, ``DEFAULT_MAX_NOTEBOOK_BYTES``, since its outputs
+can hold images: ``scan`` caps the code read out of it like any other file). Lock files are not kept
 either, since no rule matches them. Folders of dependencies, build output,
 caches and virtualenvs are not entered (by name, see ``PRUNED_FOLDERS``), nor
 are hidden folders other than ``.github`` and ``.azure-pipelines``: they hold
@@ -52,6 +54,9 @@ from amp_shadow_runner.engine.languages import Language, language_for
 
 DEFAULT_MAX_FILE_BYTES = 1024 * 1024
 """The largest file kept (1 MiB). Hand-written source is far smaller; bigger files are generated or data."""
+
+DEFAULT_MAX_NOTEBOOK_BYTES = 16 * 1024 * 1024
+"""The largest notebook (``.ipynb``) kept (16 MiB): its outputs (images, tables) make it far bigger than its code."""
 
 Tag = Literal["test", "example"]
 
@@ -99,7 +104,7 @@ such as ``test_utils``, ``_test-utils``, ``test-fixtures``, ``testing_utils`` an
 ``attestation``) is not one."""
 _EXAMPLE_FOLDERS = frozenset({"example", "examples", "sample", "samples", "demo", "demos"})
 _TEST_FILE = re.compile(
-    r"^test_.*\.py$|_test\.py$|^(tests?|conftest)\.py$|\.(test|test-d|spec|cy|e2e-spec)\.(js|jsx|mjs|cjs|ts|tsx|mts|cts)$|Tests?\.cs$"
+    r"^test_.*\.(py|ipynb)$|_test\.(py|ipynb)$|^(tests?|conftest)\.(py|ipynb)$|\.(test|test-d|spec|cy|e2e-spec)\.(js|jsx|mjs|cjs|ts|tsx|mts|cts)$|Tests?\.cs$"
 )
 _MINIFIED = re.compile(r"\.min\.(js|mjs|cjs)$|\.bundle\.js$")
 _MANIFEST_NAMES = frozenset(
@@ -162,7 +167,13 @@ class WalkResult:
         return sum(self.skipped_by_reason.values())
 
 
-def walk(root: Path, *, read_ci: bool = False, max_file_bytes: int = DEFAULT_MAX_FILE_BYTES) -> WalkResult:
+def walk(
+    root: Path,
+    *,
+    read_ci: bool = False,
+    max_file_bytes: int = DEFAULT_MAX_FILE_BYTES,
+    max_notebook_bytes: int = DEFAULT_MAX_NOTEBOOK_BYTES,
+) -> WalkResult:
     """List the files under ``root`` that the scan reads. Links are never followed.
 
     The walk is iterative, so a deep tree cannot exhaust the stack. An error
@@ -197,7 +208,9 @@ def walk(root: Path, *, read_ci: bool = False, max_file_bytes: int = DEFAULT_MAX
                     continue
                 elif not entry.is_file(follow_symlinks=False):
                     skipped[SkipReason.NOT_REGULAR] += 1
-                elif entry.stat(follow_symlinks=False).st_size > max_file_bytes:
+                elif entry.stat(follow_symlinks=False).st_size > (
+                    max_notebook_bytes if entry.name.lower().endswith(".ipynb") else max_file_bytes
+                ):
                     skipped[SkipReason.TOO_LARGE] += 1
                 else:
                     language = language_for(entry.name) if kind is FileKind.SOURCE else None

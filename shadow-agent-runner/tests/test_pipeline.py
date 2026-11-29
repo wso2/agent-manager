@@ -357,6 +357,17 @@ def test_skipped_count_includes_the_archive_entries_left_out(tmp_path: Path) -> 
     assert "  Files      1 scanned, 1 skipped\n" in run.text
 
 
+def test_files_with_control_or_bidi_characters_in_their_paths_are_skipped_not_published(tmp_path: Path) -> None:
+    files = {"agent.py": AGENT, "c1\x85\x9bpath.py": AGENT, "dir\u202egpj.py": AGENT, "src\u2066/agent.py": AGENT}
+    run = Run(tmp_path, FakeSource(RepositoryList((_repo("a"),)), {"a": files}))
+    assert run() == ExitCode.OK
+    published = json.dumps(run.body, ensure_ascii=False)
+    for character in ("\x85", "\x9b", "\u202e", "\u2066"):
+        assert character not in published
+    assert [agent["externalId"] for agent in run.body["agents"]] == ["a:agent.py:support"]
+    assert "  Files      1 scanned, 3 skipped\n" in run.text
+
+
 def test_declining_publishes_nothing(tmp_path: Path) -> None:
     run = Run(tmp_path, FakeSource(RepositoryList((_repo("a"),)), {"a": {"agent.py": AGENT}}))
     assert run(yes=False, tty=True, answer="n\n") == ExitCode.OK

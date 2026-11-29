@@ -310,8 +310,8 @@ def _error(exc: HttpError) -> PublishError:
     if status == 409:
         return PublishError(
             "The scan is no longer waiting for results (HTTP 409): it already has results, it was cancelled, "
-            "or a newer scan of this platform uploaded first. If an earlier attempt reached Agent Manager, "
-            f"the results are already saved there.{said}"
+            "its platform was deleted, or a newer scan of this platform uploaded first. If an earlier attempt "
+            f"reached Agent Manager, the results are already saved there.{said}"
         )
     if status in (400, 413):
         return PublishError(f"Agent Manager refused the results (HTTP {status}).{said}")

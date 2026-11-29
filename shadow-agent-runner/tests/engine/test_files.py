@@ -23,7 +23,7 @@ from pathlib import Path
 
 import pytest
 
-from amp_shadow_runner.engine.files import FileKind, RepoFile, SkipReason, WalkResult, walk
+from amp_shadow_runner.engine.files import DEFAULT_MAX_NOTEBOOK_BYTES, FileKind, RepoFile, SkipReason, WalkResult, walk
 from amp_shadow_runner.engine.languages import Language
 
 
@@ -185,6 +185,16 @@ def test_default_size_cap_is_one_mib(tmp_path: Path) -> None:
     assert result.skipped_by_reason == {SkipReason.TOO_LARGE: 1}
 
 
+def test_a_notebook_has_its_own_size_cap(tmp_path: Path) -> None:
+    _write(tmp_path, "ok.ipynb", data=b"x" * 100)
+    _write(tmp_path, "big.ipynb", "big.py", data=b"x" * 101)
+    _write(tmp_path, "small.py", data=b"x" * 10)
+    result = walk(tmp_path, max_file_bytes=64, max_notebook_bytes=100)
+    assert _paths(result) == ["ok.ipynb", "small.py"]
+    assert result.skipped_by_reason == {SkipReason.TOO_LARGE: 2}
+    assert DEFAULT_MAX_NOTEBOOK_BYTES == 16 * 1024 * 1024
+
+
 def test_links_are_never_followed_or_kept(tmp_path: Path) -> None:
     outside = tmp_path / "outside"
     _write(outside, "secret.py", "pkg/agent.py")
@@ -262,6 +272,13 @@ def test_missing_root_raises(tmp_path: Path) -> None:
         ("app/tests.py", "test"),
         ("app/test.py", "test"),
         ("conftest.py", "test"),
+        # Notebooks are named like tests the way Python files are.
+        ("nbs/test_agents.ipynb", "test"),
+        ("nbs/agents_test.ipynb", "test"),
+        ("nbs/tests.ipynb", "test"),
+        ("nbs/agents.ipynb", None),
+        ("nbs/latest.ipynb", None),
+        ("examples/demo.ipynb", "example"),
         ("contest/agent.py", None),
         ("latest/agent.py", None),
         ("src/attest.py", None),

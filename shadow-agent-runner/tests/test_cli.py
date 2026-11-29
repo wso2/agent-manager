@@ -18,6 +18,8 @@
 
 import io
 import json
+import os
+import signal
 import subprocess
 import sys
 import time
@@ -212,3 +214,82 @@ def test_scan_without_agent_manager_variables_saves_only(monkeypatch: pytest.Mon
     assert main(argv) == ExitCode.OK
     [(config, yes)] = seen
     assert (config.amp_url, config.token, yes) == (None, None, True)
+
+
+_STOPPED_SCAN = """
+import os, sys, time
+from pathlib import Path
+import amp_shadow_runner.fetch as fetch
+import amp_shadow_runner.pipeline as pipeline
+from amp_shadow_runner.cli import main
+from amp_shadow_runner.gitsource import RepositoryList
+from amp_shadow_runner.gitsource.github import GitHubSource
+from tests.test_pipeline import AGENT, FakeSource, _repo
+
+out, marker, again = Path(sys.argv[1]), Path(sys.argv[2]), int(sys.argv[3])
+source = FakeSource(RepositoryList((_repo("svc"),)), {"svc": {"agent.py": AGENT}})
+GitHubSource.from_config = lambda config, token, **kwargs: source
+pipeline.DEFAULT_REPORT_PATH = out / "report.json"
+
+def stuck(tree, **kwargs):
+    marker.write_text("\\n".join(str(p) for p in tree.rglob("*")))
+    time.sleep(60)
+
+def remove_tree(root, delete=fetch.remove_tree):
+    if again:  # The same signal again, while the code is being deleted.
+        os.kill(os.getpid(), again)
+    delete(root)
+
+pipeline.scan_tree = stuck
+pipeline.remove_tree = fetch.remove_tree = remove_tree
+sys.exit(main(["scan", "--scan-id", "3f2b6c1e-8d4a-4f5b-9c7e-1a2b3c4d5e6f", "--github-org", "acme", "--all-repos"]))
+"""
+
+
+@pytest.mark.parametrize(
+    ("sig", "code"),
+    [(signal.SIGTERM, 128 + signal.SIGTERM), (signal.SIGHUP, 128 + signal.SIGHUP), (signal.SIGINT, 1)],
+    ids=["SIGTERM", "SIGHUP", "Ctrl-C"],
+)
+def test_a_signal_during_the_scan_deletes_the_downloaded_code(tmp_path: Path, sig: int, code: int) -> None:
+    """``docker stop`` sends SIGTERM to the runner, PID 1, then SIGKILL: the code must be gone before that, even
+    when the signal comes again while it is being deleted."""
+    temp, out, marker = tmp_path / "tmp", tmp_path / "out", tmp_path / "scanning"
+    temp.mkdir()
+    out.mkdir()
+    runner = Path(__file__).resolve().parents[1]
+    env = {
+        **os.environ,
+        "TMPDIR": str(temp),
+        "PYTHONPATH": os.pathsep.join([str(runner / "src"), str(runner)]),
+        "AMP_SHADOW_YES": "1",
+    }
+    for name in ("AMP_URL", "AMP_SCAN_TOKEN", "GITHUB_TOKEN"):
+        env.pop(name, None)
+    process = subprocess.Popen(
+        [sys.executable, "-c", _STOPPED_SCAN, str(out), str(marker), str(0 if sig == signal.SIGINT else sig)],
+        cwd=runner,
+        env=env,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    try:
+        deadline = time.monotonic() + 30
+        while not marker.exists() and process.poll() is None and time.monotonic() < deadline:
+            time.sleep(0.05)
+        assert marker.exists(), process.communicate(timeout=5)
+        [workspace] = temp.iterdir()
+        assert workspace.name.startswith("amp-scan-")
+        assert any(line.endswith("agent.py") for line in marker.read_text().splitlines())  # The code is there.
+        process.send_signal(sig)
+        _, stderr = process.communicate(timeout=20)
+    finally:
+        if process.poll() is None:
+            process.kill()
+            process.wait()
+    assert process.returncode == code, stderr
+    assert list(temp.iterdir()) == []  # The workspace and the code in it are deleted.
+    assert list(out.iterdir()) == []  # Nothing was saved.
+    assert "Traceback" not in stderr
