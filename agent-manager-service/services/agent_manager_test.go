@@ -3402,3 +3402,35 @@ func TestPromoteAgent_DoesNotBlockOnMissingMCPConfigAlone(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, *promoteCalled)
 }
+
+// An org-wide listing reads its projects at most maxConcurrentProjectReads at a time, and still
+// returns every project's agents, in project order.
+func TestFetchAcrossOrgProjects_CapsConcurrentReads(t *testing.T) {
+	projects := make([]*models.ProjectResponse, 30)
+	for i := range projects {
+		projects[i] = &models.ProjectResponse{Name: fmt.Sprintf("proj%02d", i)}
+	}
+	var running, maxRunning atomic.Int32
+	fetch := func(_ context.Context, _, projectName string) ([]*models.AgentResponse, error) {
+		now := running.Add(1)
+		for {
+			seen := maxRunning.Load()
+			if now <= seen || maxRunning.CompareAndSwap(seen, now) {
+				break
+			}
+		}
+		time.Sleep(5 * time.Millisecond) // long enough for reads to overlap
+		running.Add(-1)
+		return []*models.AgentResponse{{Name: "agent-of-" + projectName}}, nil
+	}
+
+	agents, err := fetchAcrossOrgProjects(context.Background(), projects, "acme", fetch)
+
+	require.NoError(t, err)
+	require.Len(t, agents, len(projects))
+	for i, agent := range agents {
+		assert.Equal(t, "agent-of-"+projects[i].Name, agent.Name)
+	}
+	assert.LessOrEqual(t, maxRunning.Load(), int32(maxConcurrentProjectReads))
+	assert.Greater(t, maxRunning.Load(), int32(1), "the projects are still read in parallel")
+}

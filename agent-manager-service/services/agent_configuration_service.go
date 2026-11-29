@@ -1033,21 +1033,31 @@ func (s *agentConfigurationService) ListAgentEnvironmentResources(
 	if err != nil {
 		return nil, fmt.Errorf("failed to list LLM configurations: %w", err)
 	}
-	providers := make(map[uuid.UUID]*models.LLMProvider)
+	// Every provider those configurations use, in one query.
+	var providerIDs []string
+	seenProvider := make(map[uuid.UUID]bool)
+	for _, config := range llmConfigs {
+		for _, mapping := range config.EnvMappings {
+			if mapping.LLMProxy != nil && !seenProvider[mapping.LLMProxy.ProviderUUID] {
+				seenProvider[mapping.LLMProxy.ProviderUUID] = true
+				providerIDs = append(providerIDs, mapping.LLMProxy.ProviderUUID.String())
+			}
+		}
+	}
+	providerList, err := s.llmProviderRepo.ListByUUIDs(ctx, providerIDs, ouID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list LLM providers: %w", err)
+	}
+	providers := make(map[uuid.UUID]*models.LLMProvider, len(providerList))
+	for _, provider := range providerList {
+		providers[provider.UUID] = provider
+	}
 	for _, config := range llmConfigs {
 		for _, mapping := range config.EnvMappings {
 			if mapping.LLMProxy == nil {
 				continue
 			}
-			providerUUID := mapping.LLMProxy.ProviderUUID
-			provider, seen := providers[providerUUID]
-			if !seen {
-				provider, err = s.llmProviderRepo.GetByUUID(providerUUID.String(), ouID)
-				if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
-					return nil, fmt.Errorf("failed to get LLM provider: %w", err)
-				}
-				providers[providerUUID] = provider
-			}
+			provider := providers[mapping.LLMProxy.ProviderUUID]
 			if provider == nil || provider.Artifact == nil {
 				continue // the provider was deleted
 			}
@@ -1068,7 +1078,8 @@ func (s *agentConfigurationService) ListAgentEnvironmentResources(
 	}
 
 	// Step 2: MCP servers, and the tools discovered on each.
-	mcpConfigs, err := s.agentConfigRepo.ListMCPConfigsByAgent(ctx, ouID, projectName, agentName)
+	// Only the relations shown here: proxy, its name, and its endpoints' tools.
+	mcpConfigs, err := s.agentConfigRepo.ListMCPServersByAgent(ctx, ouID, projectName, agentName)
 	if err != nil {
 		return nil, fmt.Errorf("failed to list MCP configurations: %w", err)
 	}

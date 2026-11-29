@@ -62,6 +62,11 @@ type AgentConfigurationRepository interface {
 	// environment mappings and their LLM proxies preloaded, in one query per relation.
 	ListLLMConfigsByAgent(ctx context.Context, ouID, projectName, agentID string) ([]models.AgentConfiguration, error)
 
+	// ListMCPServersByAgent returns every MCP-type AgentConfiguration of one agent with only
+	// what the agent registry shows: each environment mapping's MCP proxy, the proxy's artifact
+	// (its name) and its endpoints with their environments (the discovered tools).
+	ListMCPServersByAgent(ctx context.Context, ouID, projectName, agentID string) ([]models.AgentConfiguration, error)
+
 	// ListMCPConfigsByProxy returns every MCP-type AgentConfiguration row in the
 	// organization whose agent_mcp_config_proxy reference names proxyUUID, preloaded with
 	// the mapping and env var rows a binding reconcile reads.
@@ -201,6 +206,22 @@ func (r *agentConfigurationRepository) ListMCPConfigsByAgent(ctx context.Context
 		Where("ou_id = ? AND project_name = ? AND agent_id = ? AND type_id = ?", ouID, projectName, agentID, models.AgentConfigTypeIDMCP).
 		Find(&configs).Error
 	return configs, err
+}
+
+func (r *agentConfigurationRepository) ListMCPServersByAgent(ctx context.Context, ouID, projectName, agentID string) ([]models.AgentConfiguration, error) {
+	var configs []models.AgentConfiguration
+	err := r.db.WithContext(ctx).
+		Preload("EnvMCPMappings").
+		Preload("EnvMCPMappings.MCPProxy").
+		Preload("EnvMCPMappings.MCPProxy.Artifact").
+		Preload("EnvMCPMappings.MCPProxy.Endpoints").
+		Preload("EnvMCPMappings.MCPProxy.Endpoints.Environments").
+		Where("ou_id = ? AND project_name = ? AND agent_id = ? AND type_id = ?", ouID, projectName, agentID, models.AgentConfigTypeIDMCP).
+		Find(&configs).Error
+	if err != nil {
+		return nil, fmt.Errorf("list MCP servers of agent: %w", err)
+	}
+	return configs, nil
 }
 
 func (r *agentConfigurationRepository) ListLLMConfigsByAgent(ctx context.Context, ouID, projectName, agentID string) ([]models.AgentConfiguration, error) {

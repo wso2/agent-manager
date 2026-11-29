@@ -2164,9 +2164,13 @@ func listOrgProjects(ctx context.Context, ocClient client.OpenChoreoClient, ouID
 	return projects, nil
 }
 
-// fetchAcrossOrgProjects concurrently invokes fetch for each of the given projects and
-// aggregates the results. Shared by any org-wide listing that fans out per-project (see
-// also AgentKindService.ListKindAgents).
+// maxConcurrentProjectReads caps how many projects an org-wide listing reads at once, so an
+// organization with many projects does not send OpenChoreo a call per project all at once.
+const maxConcurrentProjectReads = 10
+
+// fetchAcrossOrgProjects concurrently invokes fetch for each of the given projects, at most
+// maxConcurrentProjectReads at a time, and aggregates the results. Shared by any org-wide
+// listing that fans out per-project (see also AgentKindService.ListKindAgents).
 func fetchAcrossOrgProjects(
 	ctx context.Context,
 	projects []*models.ProjectResponse,
@@ -2175,6 +2179,7 @@ func fetchAcrossOrgProjects(
 ) ([]*models.AgentResponse, error) {
 	results := make([][]*models.AgentResponse, len(projects))
 	g, gctx := errgroup.WithContext(ctx)
+	g.SetLimit(maxConcurrentProjectReads)
 	for i, p := range projects {
 		i, projectName := i, p.Name
 		g.Go(func() error {

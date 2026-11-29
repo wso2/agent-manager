@@ -23,7 +23,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"gorm.io/gorm"
 
 	"github.com/wso2/agent-manager/agent-manager-service/models"
 	"github.com/wso2/agent-manager/agent-manager-service/repositories/repomocks"
@@ -58,7 +57,7 @@ func TestListAgentEnvironmentResources_ReadsConfigurationsGuardrailsAndTools(t *
 				}},
 			}, nil
 		},
-		ListMCPConfigsByAgentFunc: func(_ context.Context, _, _, _ string) ([]models.AgentConfiguration, error) {
+		ListMCPServersByAgentFunc: func(_ context.Context, _, _, _ string) ([]models.AgentConfiguration, error) {
 			return []models.AgentConfiguration{{EnvMCPMappings: []models.EnvAgentMCPMapping{{
 				EnvironmentUUID: devUUID,
 				ArtifactUUID:    endpointArtifact,
@@ -74,16 +73,17 @@ func TestListAgentEnvironmentResources_ReadsConfigurationsGuardrailsAndTools(t *
 		},
 	}
 	providerRepo := &repomocks.LLMProviderRepositoryMock{
-		GetByUUIDFunc: func(providerID string, _ string) (*models.LLMProvider, error) {
-			if providerID == deletedProviderUUID.String() {
-				return nil, gorm.ErrRecordNotFound
-			}
-			if providerID == anthropicUUID.String() {
-				return &models.LLMProvider{Artifact: &models.Artifact{Handle: "anthropic", Name: "Anthropic"}}, nil
-			}
-			return &models.LLMProvider{
-				Artifact:      &models.Artifact{Handle: "openai", Name: "OpenAI"},
-				Configuration: models.LLMProviderConfig{Policies: []models.LLMPolicy{{Name: "pii-masking"}, {Name: "content-safety"}}},
+		// One query for every provider the configurations use; a deleted one is not returned.
+		ListByUUIDsFunc: func(_ context.Context, providerIDs []string, _ string) ([]*models.LLMProvider, error) {
+			assert.ElementsMatch(t, []string{openaiUUID.String(), deletedProviderUUID.String(), anthropicUUID.String()}, providerIDs,
+				"each provider is asked for once")
+			return []*models.LLMProvider{
+				{UUID: anthropicUUID, Artifact: &models.Artifact{Handle: "anthropic", Name: "Anthropic"}},
+				{
+					UUID:          openaiUUID,
+					Artifact:      &models.Artifact{Handle: "openai", Name: "OpenAI"},
+					Configuration: models.LLMProviderConfig{Policies: []models.LLMPolicy{{Name: "pii-masking"}, {Name: "content-safety"}}},
+				},
 			}, nil
 		},
 	}

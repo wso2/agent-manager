@@ -63,6 +63,9 @@ import (
 //			ListMCPConfigsByProxyFunc: func(ctx context.Context, ouID string, proxyUUID uuid.UUID) ([]models.AgentConfiguration, error) {
 //				panic("mock out the ListMCPConfigsByProxy method")
 //			},
+//			ListMCPServersByAgentFunc: func(ctx context.Context, ouID string, projectName string, agentID string) ([]models.AgentConfiguration, error) {
+//				panic("mock out the ListMCPServersByAgent method")
+//			},
 //			SetMCPEnvScopeFunc: func(ctx context.Context, tx *gorm.DB, configUUID uuid.UUID, exclude []uuid.UUID, include []uuid.UUID) error {
 //				panic("mock out the SetMCPEnvScope method")
 //			},
@@ -123,6 +126,9 @@ type AgentConfigurationRepositoryMock struct {
 
 	// ListMCPConfigsByProxyFunc mocks the ListMCPConfigsByProxy method.
 	ListMCPConfigsByProxyFunc func(ctx context.Context, ouID string, proxyUUID uuid.UUID) ([]models.AgentConfiguration, error)
+
+	// ListMCPServersByAgentFunc mocks the ListMCPServersByAgent method.
+	ListMCPServersByAgentFunc func(ctx context.Context, ouID string, projectName string, agentID string) ([]models.AgentConfiguration, error)
 
 	// SetMCPEnvScopeFunc mocks the SetMCPEnvScope method.
 	SetMCPEnvScopeFunc func(ctx context.Context, tx *gorm.DB, configUUID uuid.UUID, exclude []uuid.UUID, include []uuid.UUID) error
@@ -296,6 +302,17 @@ type AgentConfigurationRepositoryMock struct {
 			// ProxyUUID is the proxyUUID argument value.
 			ProxyUUID uuid.UUID
 		}
+		// ListMCPServersByAgent holds details about calls to the ListMCPServersByAgent method.
+		ListMCPServersByAgent []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// OuID is the ouID argument value.
+			OuID string
+			// ProjectName is the projectName argument value.
+			ProjectName string
+			// AgentID is the agentID argument value.
+			AgentID string
+		}
 		// SetMCPEnvScope holds details about calls to the SetMCPEnvScope method.
 		SetMCPEnvScope []struct {
 			// Ctx is the ctx argument value.
@@ -345,6 +362,7 @@ type AgentConfigurationRepositoryMock struct {
 	lockListLLMConfigsByAgent sync.RWMutex
 	lockListMCPConfigsByAgent sync.RWMutex
 	lockListMCPConfigsByProxy sync.RWMutex
+	lockListMCPServersByAgent sync.RWMutex
 	lockSetMCPEnvScope        sync.RWMutex
 	lockSetMCPProxyRef        sync.RWMutex
 	lockUpdate                sync.RWMutex
@@ -999,6 +1017,50 @@ func (mock *AgentConfigurationRepositoryMock) ListMCPConfigsByProxyCalls() []str
 	mock.lockListMCPConfigsByProxy.RLock()
 	calls = mock.calls.ListMCPConfigsByProxy
 	mock.lockListMCPConfigsByProxy.RUnlock()
+	return calls
+}
+
+// ListMCPServersByAgent calls ListMCPServersByAgentFunc.
+func (mock *AgentConfigurationRepositoryMock) ListMCPServersByAgent(ctx context.Context, ouID string, projectName string, agentID string) ([]models.AgentConfiguration, error) {
+	if mock.ListMCPServersByAgentFunc == nil {
+		panic("AgentConfigurationRepositoryMock.ListMCPServersByAgentFunc: method is nil but AgentConfigurationRepository.ListMCPServersByAgent was just called")
+	}
+	callInfo := struct {
+		Ctx         context.Context
+		OuID        string
+		ProjectName string
+		AgentID     string
+	}{
+		Ctx:         ctx,
+		OuID:        ouID,
+		ProjectName: projectName,
+		AgentID:     agentID,
+	}
+	mock.lockListMCPServersByAgent.Lock()
+	mock.calls.ListMCPServersByAgent = append(mock.calls.ListMCPServersByAgent, callInfo)
+	mock.lockListMCPServersByAgent.Unlock()
+	return mock.ListMCPServersByAgentFunc(ctx, ouID, projectName, agentID)
+}
+
+// ListMCPServersByAgentCalls gets all the calls that were made to ListMCPServersByAgent.
+// Check the length with:
+//
+//	len(mockedAgentConfigurationRepository.ListMCPServersByAgentCalls())
+func (mock *AgentConfigurationRepositoryMock) ListMCPServersByAgentCalls() []struct {
+	Ctx         context.Context
+	OuID        string
+	ProjectName string
+	AgentID     string
+} {
+	var calls []struct {
+		Ctx         context.Context
+		OuID        string
+		ProjectName string
+		AgentID     string
+	}
+	mock.lockListMCPServersByAgent.RLock()
+	calls = mock.calls.ListMCPServersByAgent
+	mock.lockListMCPServersByAgent.RUnlock()
 	return calls
 }
 
