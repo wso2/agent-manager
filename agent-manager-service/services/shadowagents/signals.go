@@ -93,8 +93,12 @@ var defs = append([]SignalDef{
 		Condition: `definition.kind == "external": Foundry stores no endpoint for external agents, so an agent from another connection with the same name is flagged as a possible duplicate`,
 	},
 	{
-		Code: SigCustomAgent, Provider: models.ShadowProviderCustom, Name: "Listed by your inventory",
-		Condition: `GET {Agents URL}?limit=100 (Authorization: Bearer <API key>): an item in agents with an id and a name`,
+		Code: SigCustomAgent, Provider: models.ShadowProviderCustom, Name: "Listed in your inventory",
+		// Neutral about where the listing came from: agents the inventory API
+		// listed, before uploads replaced it, keep this evidence until a file
+		// lists them again or leaves them out.
+		Condition: "An agent with an id and a name in your inventory: a row (CSV, Excel) or an object (JSON) of " +
+			"an uploaded inventory file, or an agent the inventory API listed before uploads replaced it",
 	},
 }, sourceDefs()...)
 
