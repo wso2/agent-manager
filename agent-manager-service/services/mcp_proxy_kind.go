@@ -209,10 +209,14 @@ func (k *MCPProxyKind) Drifted(ctx context.Context, p models.Placement) (string,
 	if err != nil {
 		return "", false, err
 	}
-	// A caller-authored policy can keep grouped scopes. Re-render only if it will remove the old rules.
+	// A caller-authored policy can keep grouped scopes. Re-render only if it will remove the old rules,
+	// or if the audience changed, which the retained grouped rules must not hide.
 	grouped, err := hasGroupedMCPIdentityScopes(rendered.Content)
-	if err != nil || grouped {
+	if err != nil {
 		return "", false, err
+	}
+	if grouped {
+		return audienceChanged(deployment.Content, rendered.Content)
 	}
 	return "MCP tool scope enforcement changed", true, nil
 }
@@ -529,7 +533,16 @@ func (k *MCPProxyKind) audienceDrifted(ctx context.Context, p models.Placement, 
 	if err != nil {
 		return "", false, err
 	}
-	want, err := storedMCPAudiences(rendered.Content)
+	return audienceChanged(stored, rendered.Content)
+}
+
+// audienceChanged compares the audiences of the stored and the freshly rendered deployment.
+func audienceChanged(stored, rendered []byte) (string, bool, error) {
+	have, err := storedMCPAudiences(stored)
+	if err != nil {
+		return "", false, err
+	}
+	want, err := storedMCPAudiences(rendered)
 	if err != nil {
 		return "", false, err
 	}

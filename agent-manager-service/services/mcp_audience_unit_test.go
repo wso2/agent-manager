@@ -94,3 +94,22 @@ func TestMCPIdentifierFor_IsCanonical(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, canon, got, "identifier must already be canonical")
 }
+
+func TestAudienceChanged(t *testing.T) {
+	marshal := func(aud ...string) []byte {
+		var d MCPProxyDeploymentYAML
+		d.Spec.Policies = appendMCPIdentityAuthPolicies(nil, identityEnabledSecurity(), "p", nil, aud...)
+		raw, err := yaml.Marshal(d)
+		require.NoError(t, err)
+		return raw
+	}
+	_, drifted, err := audienceChanged(marshal(), marshal("https://gw/p/mcp"))
+	require.NoError(t, err)
+	assert.True(t, drifted, "audience added")
+	_, drifted, err = audienceChanged(marshal("https://gw/p/mcp"), marshal())
+	require.NoError(t, err)
+	assert.True(t, drifted, "audience removed")
+	_, drifted, err = audienceChanged(marshal("https://gw/p/mcp"), marshal("https://gw/p/mcp"))
+	require.NoError(t, err)
+	assert.False(t, drifted, "unchanged")
+}
