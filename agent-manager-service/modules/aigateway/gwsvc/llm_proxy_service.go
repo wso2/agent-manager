@@ -164,6 +164,9 @@ func (s *LLMProxyService) List(ouID string, projectID *string, limit, offset int
 		}
 	}
 
+	if err := s.fillOrigins(ouID, proxies); err != nil {
+		return nil, 0, err
+	}
 	return proxies, totalCount, nil
 }
 
@@ -184,7 +187,35 @@ func (s *LLMProxyService) Get(proxyID, ouID string) (*gwmodels.LLMProxy, error) 
 		return nil, gwerr.ErrLLMProxyNotFound
 	}
 
+	if err := s.fillOrigins(ouID, []*gwmodels.LLMProxy{proxy}); err != nil {
+		return nil, err
+	}
 	return proxy, nil
+}
+
+// FillOrigin sets where proxy was created, unless a read already did.
+func (s *LLMProxyService) FillOrigin(ouID string, proxy *gwmodels.LLMProxy) error {
+	if proxy.Origin != "" {
+		return nil
+	}
+	return s.fillOrigins(ouID, []*gwmodels.LLMProxy{proxy})
+}
+
+// fillOrigins sets where each of proxies was created, with one lookup for all of them.
+func (s *LLMProxyService) fillOrigins(ouID string, proxies []*gwmodels.LLMProxy) error {
+	ids := make([]uuid.UUID, len(proxies))
+	for i, p := range proxies {
+		ids[i] = p.UUID
+	}
+	origins, err := s.imports.Origins(context.Background(), ouID, ids)
+	if err != nil {
+		return fmt.Errorf("failed to read where proxies were created: %w", err)
+	}
+	for _, p := range proxies {
+		o := origins[p.UUID]
+		p.Origin, p.SourceGatewayID, p.SourceGatewayName = o.Origin, o.SourceGatewayID, o.SourceGatewayName
+	}
+	return nil
 }
 
 // Update updates an existing LLM proxy
@@ -392,6 +423,10 @@ func (s *LLMProxyService) ListByProvider(ouID, providerID string, limit, offset 
 	totalCount, err := s.proxyRepo.CountByProvider(ouID, provider.UUID.String())
 	if err != nil {
 		return nil, 0, fmt.Errorf("failed to count proxies by provider: %w", err)
+	}
+
+	if err := s.fillOrigins(ouID, proxies); err != nil {
+		return nil, 0, err
 	}
 
 	return proxies, totalCount, nil

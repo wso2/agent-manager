@@ -21,16 +21,16 @@ var _ MappedNullable = &McpProxyDocument{}
 type McpProxyDocument struct {
 	ApiVersion string `json:"apiVersion"`
 	// Must match the route; never ignored.
-	Kind     string           `json:"kind"`
-	Metadata DocumentMetadata `json:"metadata"`
-	Spec     McpProxySpec     `json:"spec"`
+	Kind     string                 `json:"kind"`
+	Metadata OriginDocumentMetadata `json:"metadata"`
+	Spec     McpProxySpec           `json:"spec"`
 }
 
 // NewMcpProxyDocument instantiates a new McpProxyDocument object
 // This constructor will assign default values to properties that have it defined,
 // and makes sure properties required by API are set, but the set of arguments
 // will change when the set of required properties is changed
-func NewMcpProxyDocument(apiVersion string, kind string, metadata DocumentMetadata, spec McpProxySpec) *McpProxyDocument {
+func NewMcpProxyDocument(apiVersion string, kind string, metadata OriginDocumentMetadata, spec McpProxySpec) *McpProxyDocument {
 	this := McpProxyDocument{}
 	this.ApiVersion = apiVersion
 	this.Kind = kind
@@ -96,9 +96,9 @@ func (o *McpProxyDocument) SetKind(v string) {
 }
 
 // GetMetadata returns the Metadata field value
-func (o *McpProxyDocument) GetMetadata() DocumentMetadata {
+func (o *McpProxyDocument) GetMetadata() OriginDocumentMetadata {
 	if o == nil {
-		var ret DocumentMetadata
+		var ret OriginDocumentMetadata
 		return ret
 	}
 
@@ -107,7 +107,7 @@ func (o *McpProxyDocument) GetMetadata() DocumentMetadata {
 
 // GetMetadataOk returns a tuple with the Metadata field value
 // and a boolean to check if the value has been set.
-func (o *McpProxyDocument) GetMetadataOk() (*DocumentMetadata, bool) {
+func (o *McpProxyDocument) GetMetadataOk() (*OriginDocumentMetadata, bool) {
 	if o == nil {
 		return nil, false
 	}
@@ -115,7 +115,7 @@ func (o *McpProxyDocument) GetMetadataOk() (*DocumentMetadata, bool) {
 }
 
 // SetMetadata sets field value
-func (o *McpProxyDocument) SetMetadata(v DocumentMetadata) {
+func (o *McpProxyDocument) SetMetadata(v OriginDocumentMetadata) {
 	o.Metadata = v
 }
 

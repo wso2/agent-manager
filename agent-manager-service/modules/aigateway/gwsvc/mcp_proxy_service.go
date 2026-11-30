@@ -334,7 +334,7 @@ func (s *MCPProxyService) Create(ctx context.Context, orgUUID, createdBy string,
 	}
 
 	go s.ensureResourceServersForCurrentScopes(context.WithoutCancel(ctx), orgUUID, created)
-	return convertModelMCPProxyToSpec(created), nil
+	return s.proxyDTO(ctx, orgUUID, created)
 }
 
 // importFromGateway saves, in tx, an MCP proxy a gateway created itself as an organization proxy whose one endpoint is
@@ -474,7 +474,7 @@ func (s *MCPProxyService) updateImportedProxyDescription(
 		}
 		return nil, fmt.Errorf("failed to retrieve MCP proxy: %w", err)
 	}
-	return convertModelMCPProxyToSpec(updated), nil
+	return s.proxyDTO(ctx, orgUUID, updated)
 }
 
 // mcpRuntimeUnchanged reports whether an update with req would store the proxy's configuration, offered plans,
@@ -540,8 +540,19 @@ func (s *MCPProxyService) List(ctx context.Context, orgUUID string, projectUUID 
 			Offset: offset,
 		},
 	}
+	ids := make([]uuid.UUID, len(proxies))
+	for i, proxy := range proxies {
+		ids[i] = proxy.UUID
+	}
+	origins, err := s.imports.Origins(ctx, orgUUID, ids)
+	if err != nil {
+		return nil, fmt.Errorf("failed to read where MCP proxies were created: %w", err)
+	}
 	for _, proxy := range proxies {
-		resp.List = append(resp.List, convertModelMCPProxyToListItem(proxy))
+		item := convertModelMCPProxyToListItem(proxy)
+		o := origins[proxy.UUID]
+		item.Origin, item.SourceGatewayID, item.SourceGatewayName = o.Origin, o.SourceGatewayID, o.SourceGatewayName
+		resp.List = append(resp.List, item)
 	}
 	return resp, nil
 }
@@ -607,6 +618,18 @@ func (s *MCPProxyService) ListAvailableMCPPolicies(ctx context.Context, orgUUID 
 	}, nil
 }
 
+// proxyDTO is proxy as the API shows it, with where it was created.
+func (s *MCPProxyService) proxyDTO(ctx context.Context, orgUUID string, proxy *gwmodels.MCPProxy) (*gwmodels.MCPProxyDTO, error) {
+	dto := convertModelMCPProxyToSpec(proxy)
+	origins, err := s.imports.Origins(ctx, orgUUID, []uuid.UUID{proxy.UUID})
+	if err != nil {
+		return nil, fmt.Errorf("failed to read where the MCP proxy was created: %w", err)
+	}
+	o := origins[proxy.UUID]
+	dto.Origin, dto.SourceGatewayID, dto.SourceGatewayName = o.Origin, o.SourceGatewayID, o.SourceGatewayName
+	return dto, nil
+}
+
 // Get retrieves an MCP proxy by handle.
 func (s *MCPProxyService) Get(ctx context.Context, orgUUID, proxyID string) (*gwmodels.MCPProxyDTO, error) {
 	handle := strings.TrimSpace(proxyID)
@@ -622,7 +645,10 @@ func (s *MCPProxyService) Get(ctx context.Context, orgUUID, proxyID string) (*gw
 		return nil, fmt.Errorf("failed to get MCP proxy: %w", err)
 	}
 
-	dto := convertModelMCPProxyToSpec(proxy)
+	dto, err := s.proxyDTO(ctx, orgUUID, proxy)
+	if err != nil {
+		return nil, err
+	}
 	if dto != nil && proxy.ProjectUUID != nil {
 		// A project proxy is read-only here: report its owner. Its endpoint rows are its
 		// environment bindings, an internal storage shape, so they are left out below; the
@@ -889,7 +915,7 @@ func (s *MCPProxyService) Update(ctx context.Context, orgUUID, proxyID string, r
 	// Re-ensure resource servers now that bindings are live.
 	go s.ensureResourceServersForCurrentScopes(context.WithoutCancel(ctx), orgUUID, updated)
 
-	return convertModelMCPProxyToSpec(updated), nil
+	return s.proxyDTO(ctx, orgUUID, updated)
 }
 
 // Delete removes an MCP proxy by handle. MCP proxy mappings are deployable artifacts
@@ -1503,6 +1529,7 @@ func convertModelMCPProxyToSpec(proxy *gwmodels.MCPProxy) *gwmodels.MCPProxyDTO 
 		Vhost:          proxy.Configuration.Vhost,
 		// Project proxies are published from a component and offer no plans.
 		SubscriptionPlans: offeredPlansDTO(proxy.Configuration.SubscriptionPlans),
+		Origin:            gwmodels.OriginControlPlane,
 	}
 }
 
@@ -1540,6 +1567,7 @@ func convertModelMCPProxyToListItem(proxy *gwmodels.MCPProxy) gwmodels.MCPProxyL
 		Status:         stringPtrIfNotEmpty(status),
 		UpdatedAt:      timePtrIfNotZero(updatedAt),
 		Version:        stringPtrIfNotEmpty(version),
+		Origin:         gwmodels.OriginControlPlane,
 	}
 }
 

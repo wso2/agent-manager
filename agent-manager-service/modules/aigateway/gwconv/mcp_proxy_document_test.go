@@ -102,6 +102,33 @@ func TestMCPProxyDocumentMetadata(t *testing.T) {
 	assert.Equal(t, time.Date(2026, 1, 15, 11, 30, 0, 0, time.UTC), *doc.Metadata.UpdateTimestamp)
 }
 
+// Where a proxy was created is in its metadata, on a read and in a list row, and never in its spec.
+func TestMCPProxyDocumentOrigin(t *testing.T) {
+	doc, err := gwconv.MCPProxyDocument(mcpProxy())
+	require.NoError(t, err)
+	require.NotNil(t, doc.Metadata.Origin)
+	assert.Equal(t, gwmodels.OriginControlPlane, *doc.Metadata.Origin)
+	assert.Nil(t, doc.Metadata.SourceGatewayId)
+
+	imported := mcpProxy()
+	imported.Origin, imported.SourceGatewayID, imported.SourceGatewayName = gwmodels.OriginGateway, "gw-1", "Edge"
+	doc, err = gwconv.MCPProxyDocument(imported)
+	require.NoError(t, err)
+	assert.Equal(t, gwmodels.OriginGateway, *doc.Metadata.Origin)
+	assert.Equal(t, "gw-1", *doc.Metadata.SourceGatewayId)
+	assert.Equal(t, "Edge", *doc.Metadata.SourceGatewayName)
+	raw, err := json.Marshal(doc.Spec)
+	require.NoError(t, err)
+	assert.NotContains(t, string(raw), "origin")
+
+	page, err := gwconv.MCPProxyList(&gwmodels.MCPProxyListResponse{List: []gwmodels.MCPProxyListItem{{
+		ID: ptr("github-mcp"), Origin: gwmodels.OriginGateway, SourceGatewayID: "gw-1", SourceGatewayName: "Edge",
+	}}})
+	require.NoError(t, err)
+	assert.Equal(t, gwmodels.OriginGateway, *page.List[0].Metadata.Origin)
+	assert.Equal(t, "Edge", *page.List[0].Metadata.SourceGatewayName)
+}
+
 // Every spec key the document declares must arrive, or the bridge dropped one silently.
 func TestMCPProxyDocumentCarriesEverySpecKey(t *testing.T) {
 	doc, err := gwconv.MCPProxyDocument(mcpProxy())

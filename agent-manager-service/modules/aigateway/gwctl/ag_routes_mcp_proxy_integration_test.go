@@ -254,3 +254,49 @@ func TestAGRoutesImportedMCPProxyRoundTrip(t *testing.T) {
 	require.Equal(t, "round trip", *got.Spec.Description)
 	require.Equal(t, "/github", *got.Spec.Context)
 }
+
+// An MCP proxy shows where it was created in its metadata, on a read and in the list.
+func TestMCPRoutesProxyOrigin(t *testing.T) {
+	a := newINTAPI(t)
+	agCreateMCPProxy(t, a.routeAPI, "weather")
+	a.importArtifact(gatewayArtifactItem("Mcp", "github-tools", map[string]any{
+		"displayName": "GitHub Tools", "version": "v1.0", "context": "/github", "specVersions": []any{"2025-06-18"},
+		"upstream": map[string]any{"url": "https://api.githubcopilot.com/mcp"},
+	}, nil))
+	gwID, gwName := a.gateway.UUID.String(), a.gateway.DisplayName
+
+	origin, srcID, srcName := originOf(metadataOf(t, expect(t, a.do(http.MethodGet, "/mcp-proxies/weather", nil), http.StatusOK)))
+	require.Equal(t, "control_plane", origin)
+	require.Nil(t, srcID)
+	require.Nil(t, srcName)
+	origin, srcID, srcName = originOf(metadataOf(t, expect(t, a.do(http.MethodGet, "/mcp-proxies/github-tools", nil), http.StatusOK)))
+	require.Equal(t, "gateway", origin)
+	require.Equal(t, gwID, srcID)
+	require.Equal(t, gwName, srcName)
+
+	list := expect(t, a.do(http.MethodGet, "/mcp-proxies", nil), http.StatusOK)
+	byName := map[any]any{}
+	for _, item := range list["list"].([]any) {
+		meta := metadataOf(t, item.(map[string]any))
+		o, id, _ := originOf(meta)
+		byName[meta["name"]] = []any{o, id}
+	}
+	require.Equal(t, []any{"control_plane", nil}, byName["weather"])
+	require.Equal(t, []any{"gateway", gwID}, byName["github-tools"])
+}
+
+// Editing the description of an MCP proxy a gateway created answers with the gateway that created it.
+func TestMCPRoutesImportedProxyUpdateOrigin(t *testing.T) {
+	a := newINTAPI(t)
+	a.importArtifact(gatewayArtifactItem("Mcp", "github-tools", map[string]any{
+		"displayName": "GitHub Tools", "version": "v1.0", "context": "/github", "specVersions": []any{"2025-06-18"},
+		"upstream": map[string]any{"url": "https://api.githubcopilot.com/mcp"},
+	}, nil))
+
+	rec := a.roundTrip("/mcp-proxies/github-tools", func(doc map[string]any) { specOf(t, doc)["description"] = "edited" })
+
+	origin, srcID, srcName := originOf(metadataOf(t, expect(t, rec, http.StatusOK)))
+	require.Equal(t, "gateway", origin)
+	require.Equal(t, a.gateway.UUID.String(), srcID)
+	require.Equal(t, a.gateway.DisplayName, srcName)
+}

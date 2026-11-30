@@ -179,3 +179,54 @@ func TestLLMRoutesImportedProxyRoundTrip(t *testing.T) {
 	got := expectInto[gwspec.LLMProxyResponse](t, rec, http.StatusOK)
 	require.Equal(t, "round trip", *got.Description)
 }
+
+// A proxy shows where it was created, on a read and in the list.
+func TestLLMRoutesProxyOrigin(t *testing.T) {
+	a := newINTAPI(t)
+	project := unique("proj")
+	dbtest.EnsureProject(t, a.db, a.org, project)
+	own := unique("px")
+	llmCreateProxy(t, a.routeAPI, project, *llmCreateProvider(t, a.routeAPI, unique("prov")).Metadata.Uid, own)
+	a.importArtifact(importProviderItem("p1"))
+	a.importArtifact(gatewayArtifactItem("LlmProxy", "x1", map[string]any{
+		"displayName": "Proxy x1", "version": "v1.0", "context": "/x1",
+		"provider": map[string]any{"id": "p1"},
+	}, map[string]any{"gateway.api-platform.wso2.com/project-id": project}))
+	gwID, gwName := a.gateway.UUID.String(), a.gateway.DisplayName
+
+	origin, srcID, srcName := originOf(expect(t, a.do(http.MethodGet, llmProxiesPath(project)+"/"+own, nil), http.StatusOK))
+	require.Equal(t, "control_plane", origin)
+	require.Nil(t, srcID)
+	require.Nil(t, srcName)
+	origin, srcID, srcName = originOf(expect(t, a.do(http.MethodGet, llmProxiesPath(project)+"/x1", nil), http.StatusOK))
+	require.Equal(t, "gateway", origin)
+	require.Equal(t, gwID, srcID)
+	require.Equal(t, gwName, srcName)
+
+	list := expectInto[struct{ Proxies []map[string]any }](t, a.do(http.MethodGet, llmProxiesPath(project), nil), http.StatusOK)
+	require.Len(t, list.Proxies, 2)
+	byOrigin := map[any]any{}
+	for _, p := range list.Proxies {
+		o, id, _ := originOf(p)
+		byOrigin[o] = id
+	}
+	require.Equal(t, map[any]any{"control_plane": nil, "gateway": gwID}, byOrigin)
+}
+
+// Editing the description of a proxy a gateway created answers with the gateway that created it.
+func TestLLMRoutesImportedProxyUpdateOrigin(t *testing.T) {
+	a := newINTAPI(t)
+	project := unique("proj")
+	dbtest.EnsureProject(t, a.db, a.org, project)
+	a.importArtifact(importProviderItem("p1"))
+	a.importArtifact(gatewayArtifactItem("LlmProxy", "x1", map[string]any{
+		"displayName": "Proxy x1", "version": "v1.0", "context": "/x1", "provider": map[string]any{"id": "p1"},
+	}, map[string]any{"gateway.api-platform.wso2.com/project-id": project}))
+
+	rec := a.roundTrip(llmProxiesPath(project)+"/x1", func(doc map[string]any) { doc["description"] = "edited" })
+
+	origin, srcID, srcName := originOf(expect(t, rec, http.StatusOK))
+	require.Equal(t, "gateway", origin)
+	require.Equal(t, a.gateway.UUID.String(), srcID)
+	require.Equal(t, a.gateway.DisplayName, srcName)
+}

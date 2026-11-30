@@ -444,10 +444,78 @@ func TestLLMRoutesImportedProviderRoundTrip(t *testing.T) {
 	require.Equal(t, before, a.gatewayStatus(id), "the provider stays as its gateway placed it")
 }
 
+// originOf reads the origin fields of m, a flat resource or a document's metadata.
+func originOf(m map[string]any) (origin, gatewayID, gatewayName any) {
+	return m["origin"], m["sourceGatewayId"], m["sourceGatewayName"]
+}
+
+// metadataOf is doc's metadata.
+func metadataOf(t *testing.T, doc map[string]any) map[string]any {
+	t.Helper()
+	meta, _ := doc["metadata"].(map[string]any)
+	require.NotNil(t, meta, "the document has metadata: %v", doc)
+	return meta
+}
+
 // specOf is doc's spec.
 func specOf(t *testing.T, doc map[string]any) map[string]any {
 	t.Helper()
 	spec, _ := doc["spec"].(map[string]any)
 	require.NotNil(t, spec, "the document has a spec: %v", doc)
 	return spec
+}
+
+// A provider shows where it was created in its metadata, on a read and in the list: AMP-created ones name no
+// gateway, one a gateway created names that gateway.
+func TestLLMRoutesProviderOrigin(t *testing.T) {
+	a := newINTAPI(t)
+	own := unique("own")
+	llmCreateProvider(t, a.routeAPI, own)
+	imported := a.importArtifact(importProviderItem("gemini-on-gw"))
+	gwID, gwName := a.gateway.UUID.String(), a.gateway.DisplayName
+
+	origin, srcID, srcName := originOf(metadataOf(t, expect(t, a.do(http.MethodGet, "/llm-providers/"+own, nil), http.StatusOK)))
+	require.Equal(t, "control_plane", origin)
+	require.Nil(t, srcID)
+	require.Nil(t, srcName)
+
+	origin, srcID, srcName = originOf(metadataOf(t, expect(t, a.do(http.MethodGet, "/llm-providers/"+imported, nil), http.StatusOK)))
+	require.Equal(t, "gateway", origin)
+	require.Equal(t, gwID, srcID)
+	require.Equal(t, gwName, srcName)
+
+	list := expect(t, a.do(http.MethodGet, "/llm-providers", nil), http.StatusOK)
+	seen := map[string]bool{}
+	for _, item := range list["list"].([]any) {
+		meta := metadataOf(t, item.(map[string]any))
+		name := meta["name"].(string)
+		origin, srcID, srcName = originOf(meta)
+		switch name {
+		case own:
+			require.Equal(t, "control_plane", origin)
+			require.Nil(t, srcID)
+		case "gemini-on-gw":
+			require.Equal(t, "gateway", origin)
+			require.Equal(t, gwID, srcID)
+			require.Equal(t, gwName, srcName)
+		default:
+			continue
+		}
+		seen[name] = true
+	}
+	require.Len(t, seen, 2, "both providers are listed")
+}
+
+// Editing the description of a provider a gateway created answers with the gateway that created it.
+func TestLLMRoutesImportedProviderUpdateOrigin(t *testing.T) {
+	a := newINTAPI(t)
+	id := a.importArtifact(importProviderItem("gemini-upd"))
+
+	doc := expect(t, a.do(http.MethodPut, "/llm-providers/"+id, llmProviderUpdate("gemini-upd",
+		map[string]any{"displayName": "Gemini on GW", "description": "edited"})), http.StatusOK)
+
+	origin, srcID, srcName := originOf(metadataOf(t, doc))
+	require.Equal(t, "gateway", origin)
+	require.Equal(t, a.gateway.UUID.String(), srcID)
+	require.Equal(t, a.gateway.DisplayName, srcName)
 }

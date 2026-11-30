@@ -73,7 +73,7 @@ func LLMProviderDocument(
 		spec.Gateways = gateways
 	}
 
-	meta := gwspec.DocumentMetadata{Name: model.Artifact.Handle}
+	meta := gwspec.OriginDocumentMetadata{Name: model.Artifact.Handle}
 	if uid := model.UUID.String(); uid != "" {
 		meta.Uid = &uid
 	}
@@ -89,6 +89,7 @@ func LLMProviderDocument(
 		by := model.CreatedBy
 		meta.CreatedBy = &by
 	}
+	setOrigin(&meta, model.Origin, model.SourceGatewayID, model.SourceGatewayName)
 
 	return gwspec.LlmProviderDocument{
 		ApiVersion: GroupVersion,

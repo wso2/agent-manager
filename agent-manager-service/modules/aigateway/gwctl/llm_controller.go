@@ -157,6 +157,11 @@ func (c *llmController) CreateLLMProviderTemplate(w http.ResponseWriter, r *http
 		return
 	}
 
+	if err := c.templateService.FillOrigin(ouID, created); err != nil {
+		log.Error("failed to read the origin of the template", "ouID", ouID, "error", err)
+		httpx.WriteErrorResponse(w, http.StatusInternalServerError, "Failed to read the template")
+		return
+	}
 	httpx.WriteSuccessResponse(w, http.StatusCreated, gwconv.LLMProviderTemplateDocument(created))
 }
 
@@ -251,6 +256,11 @@ func (c *llmController) UpdateLLMProviderTemplate(w http.ResponseWriter, r *http
 		}
 	}
 
+	if err := c.templateService.FillOrigin(ouID, updated); err != nil {
+		log.Error("failed to read the origin of the template", "ouID", ouID, "error", err)
+		httpx.WriteErrorResponse(w, http.StatusInternalServerError, "Failed to read the template")
+		return
+	}
 	httpx.WriteSuccessResponse(w, http.StatusOK, gwconv.LLMProviderTemplateDocument(updated))
 }
 
@@ -822,6 +832,12 @@ func (c *llmController) renderLLMProvider(
 		return gwspec.LlmProviderDocument{}, false
 	}
 
+	if err := c.providerService.FillOrigin(ctx, ouID, provider); err != nil {
+		log.Error(op+": failed to read the origin", "ouID", ouID, "providerID", provider.UUID, "error", err)
+		httpx.WriteErrorResponse(w, http.StatusInternalServerError, "Failed to render LLM provider")
+		return gwspec.LlmProviderDocument{}, false
+	}
+
 	doc, err := gwconv.LLMProviderDocument(provider, placement[provider.UUID])
 	if err != nil {
 		log.Error(op+": failed to render the document", "ouID", ouID, "providerID", provider.UUID, "error", err)
@@ -986,6 +1002,11 @@ func (c *llmController) CreateLLMProxy(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Convert model to spec response
+	if err := c.proxyService.FillOrigin(ouID, created); err != nil {
+		log.Error("failed to read the origin of the proxy", "ouID", ouID, "error", err)
+		httpx.WriteErrorResponse(w, http.StatusInternalServerError, "Failed to read the proxy")
+		return
+	}
 	response := gwconv.ConvertModelToSpecLLMProxyResponse(created)
 	httpx.WriteSuccessResponse(w, http.StatusCreated, response)
 }
@@ -1160,6 +1181,11 @@ func (c *llmController) UpdateLLMProxy(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Convert model to spec response
+	if err := c.proxyService.FillOrigin(ouID, updated); err != nil {
+		log.Error("failed to read the origin of the proxy", "ouID", ouID, "error", err)
+		httpx.WriteErrorResponse(w, http.StatusInternalServerError, "Failed to read the proxy")
+		return
+	}
 	response := gwconv.ConvertModelToSpecLLMProxyResponse(updated)
 	httpx.WriteSuccessResponse(w, http.StatusOK, response)
 }

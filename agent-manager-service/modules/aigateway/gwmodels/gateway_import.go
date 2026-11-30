@@ -44,3 +44,9 @@ type GatewayImport struct {
 
 // TableName returns the table name.
 func (GatewayImport) TableName() string { return "mod_ai_gateway_gateway_imports" }
+
+// ImportOrigin is where an artifact or template was created and, for one a gateway created, that gateway. The name
+// is empty when the gateway no longer exists.
+type ImportOrigin struct {
+	Origin, SourceGatewayID, SourceGatewayName string
+}

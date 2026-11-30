@@ -444,6 +444,20 @@ func (s *LLMProviderService) List(ouID string, limit, offset int) ([]*gwmodels.L
 		}
 	}
 
+	ids := make([]uuid.UUID, len(providers))
+	for i, p := range providers {
+		ids[i] = p.UUID
+	}
+	origins, err := s.imports.Origins(context.Background(), ouID, ids)
+	if err != nil {
+		slog.Error("LLMProviderService.List: failed to read the origins", "ouID", ouID, "error", err)
+		return nil, 0, fmt.Errorf("failed to read where providers were created: %w", err)
+	}
+	for _, p := range providers {
+		o := origins[p.UUID]
+		p.Origin, p.SourceGatewayID, p.SourceGatewayName = o.Origin, o.SourceGatewayID, o.SourceGatewayName
+	}
+
 	totalCount, err := s.providerRepo.Count(ouID)
 	if err != nil {
 		slog.Error("LLMProviderService.List: failed to count providers", "ouID", ouID, "error", err)
@@ -452,6 +466,20 @@ func (s *LLMProviderService) List(ouID string, limit, offset int) ([]*gwmodels.L
 
 	slog.Info("LLMProviderService.List: completed successfully", "ouID", ouID, "count", len(providers), "total", totalCount)
 	return providers, totalCount, nil
+}
+
+// FillOrigin sets where provider was created, unless a read already did.
+func (s *LLMProviderService) FillOrigin(ctx context.Context, ouID string, provider *gwmodels.LLMProvider) error {
+	if provider.Origin != "" {
+		return nil
+	}
+	origins, err := s.imports.Origins(ctx, ouID, []uuid.UUID{provider.UUID})
+	if err != nil {
+		return fmt.Errorf("failed to read where the provider was created: %w", err)
+	}
+	o := origins[provider.UUID]
+	provider.Origin, provider.SourceGatewayID, provider.SourceGatewayName = o.Origin, o.SourceGatewayID, o.SourceGatewayName
+	return nil
 }
 
 // ListAvailableLLMPolicies returns full guardrail policy definitions reported by active
@@ -531,6 +559,14 @@ func (s *LLMProviderService) Get(providerID, ouID string) (*gwmodels.LLMProvider
 			return nil, fmt.Errorf("failed to parse model providers: %w", err)
 		}
 	}
+
+	origins, err := s.imports.Origins(context.Background(), ouID, []uuid.UUID{provider.UUID})
+	if err != nil {
+		slog.Error("LLMProviderService.Get: failed to read the origin", "ouID", ouID, "providerID", providerID, "error", err)
+		return nil, fmt.Errorf("failed to read where the provider was created: %w", err)
+	}
+	o := origins[provider.UUID]
+	provider.Origin, provider.SourceGatewayID, provider.SourceGatewayName = o.Origin, o.SourceGatewayID, o.SourceGatewayName
 
 	slog.Info("LLMProviderService.Get: completed successfully", "ouID", ouID, "providerID", providerID, "providerUUID", provider.UUID)
 	return provider, nil

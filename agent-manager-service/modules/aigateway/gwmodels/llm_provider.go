@@ -39,6 +39,11 @@ type LLMProvider struct {
 	Artifact       *Artifact          `gorm:"foreignKey:UUID;references:UUID" json:"artifact,omitempty"`
 	ModelProviders []LLMModelProvider `gorm:"-" json:"modelProviders,omitempty"` // Parsed from ModelList
 	InCatalog      bool               `gorm:"-" json:"inCatalog"`                // Populated from Artifact.InCatalog via join
+
+	// Where it was created; filled on reads, an empty Origin means the control plane.
+	Origin            string `gorm:"-" json:"origin"`
+	SourceGatewayID   string `gorm:"-" json:"sourceGatewayId,omitempty"`
+	SourceGatewayName string `gorm:"-" json:"sourceGatewayName,omitempty"`
 }
 
 // TableName returns the table name for the LLMProvider model

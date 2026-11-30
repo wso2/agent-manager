@@ -262,6 +262,11 @@ type MCPProxyDTO struct {
 	// SubscriptionPlans are the handles of the plans the proxy offers. On update, leaving it out keeps
 	// the stored list and an empty list offers none.
 	SubscriptionPlans *[]string `json:"subscriptionPlans,omitempty"`
+
+	// Where it was created; filled on reads, an empty Origin means the control plane.
+	Origin            string `json:"origin"`
+	SourceGatewayID   string `json:"sourceGatewayId,omitempty"`
+	SourceGatewayName string `json:"sourceGatewayName,omitempty"`
 }
 
 // MCPProxyEndpointDTO is one endpoint in an MCP proxy request/response body. On write,
@@ -316,6 +321,10 @@ type MCPProxyListItem struct {
 	Status         *string    `json:"status,omitempty"`
 	UpdatedAt      *time.Time `json:"updatedAt,omitempty"`
 	Version        *string    `json:"version,omitempty"`
+
+	Origin            string `json:"origin"`
+	SourceGatewayID   string `json:"sourceGatewayId,omitempty"`
+	SourceGatewayName string `json:"sourceGatewayName,omitempty"`
 }
 
 // MCPProxyListResponse is the response body for listing MCP proxies.

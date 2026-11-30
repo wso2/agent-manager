@@ -25,6 +25,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwerr"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwutil"
 
+	"github.com/google/uuid"
 	"gorm.io/gorm"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
@@ -130,6 +131,10 @@ func (s *LLMProviderTemplateService) List(ouID string, limit, offset int) ([]*gw
 		}
 	}
 
+	if err := s.fillOrigins(ouID, userTemplates); err != nil {
+		return nil, 0, err
+	}
+
 	// Merge built-in and user templates
 	// Built-in templates first, then user templates
 	allTemplates := make([]*gwmodels.LLMProviderTemplate, 0, len(builtInTemplates)+len(userTemplates))
@@ -176,7 +181,36 @@ func (s *LLMProviderTemplateService) Get(ouID, templateID string) (*gwmodels.LLM
 		return nil, fmt.Errorf("failed to deserialize configuration: %w", err)
 	}
 
+	if err := s.fillOrigins(ouID, []*gwmodels.LLMProviderTemplate{template}); err != nil {
+		return nil, err
+	}
 	return template, nil
+}
+
+// FillOrigin sets where template was created, unless a read already did.
+func (s *LLMProviderTemplateService) FillOrigin(ouID string, template *gwmodels.LLMProviderTemplate) error {
+	if template.Origin != "" {
+		return nil
+	}
+	return s.fillOrigins(ouID, []*gwmodels.LLMProviderTemplate{template})
+}
+
+// fillOrigins sets where each of templates was created, with one lookup for all of them. Built-in templates are
+// never passed: they are AMP's own and report the control plane by default.
+func (s *LLMProviderTemplateService) fillOrigins(ouID string, templates []*gwmodels.LLMProviderTemplate) error {
+	ids := make([]uuid.UUID, len(templates))
+	for i, t := range templates {
+		ids[i] = t.UUID
+	}
+	origins, err := s.imports.Origins(context.Background(), ouID, ids)
+	if err != nil {
+		return fmt.Errorf("failed to read where templates were created: %w", err)
+	}
+	for _, t := range templates {
+		o := origins[t.UUID]
+		t.Origin, t.SourceGatewayID, t.SourceGatewayName = o.Origin, o.SourceGatewayID, o.SourceGatewayName
+	}
+	return nil
 }
 
 // Update updates an existing LLM provider template

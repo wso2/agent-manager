@@ -439,7 +439,7 @@ func buildCreateRequest(
 	doc := aigateway.LlmProviderDocument{
 		ApiVersion: aigateway.LlmProviderDocumentApiVersion("ai-control-plane.choreolabs.com/v1"),
 		Kind:       aigateway.LlmProviderDocumentKindLlmProvider,
-		Metadata:   aigateway.DocumentMetadata{Name: o.ID},
+		Metadata:   aigateway.OriginDocumentMetadata{Name: o.ID},
 	}
 	req := &doc.Spec
 	req.DisplayName = o.DisplayName

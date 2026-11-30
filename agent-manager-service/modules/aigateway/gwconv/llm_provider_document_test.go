@@ -112,6 +112,27 @@ func TestLLMProviderDocumentMetadata(t *testing.T) {
 		"updateTimestamp tracks spec edits and is distinct from creationTimestamp")
 }
 
+// Where a provider was created is in its metadata: the control plane unless a gateway created it.
+func TestLLMProviderDocumentOrigin(t *testing.T) {
+	doc, err := gwconv.LLMProviderDocument(provider(), []gwmodels.DeploymentSummary{})
+	require.NoError(t, err)
+	require.NotNil(t, doc.Metadata.Origin)
+	assert.Equal(t, gwmodels.OriginControlPlane, *doc.Metadata.Origin)
+	assert.Nil(t, doc.Metadata.SourceGatewayId)
+	assert.Nil(t, doc.Metadata.SourceGatewayName)
+
+	imported := provider()
+	imported.Origin, imported.SourceGatewayID, imported.SourceGatewayName = gwmodels.OriginGateway, "gw-1", "Edge"
+	doc, err = gwconv.LLMProviderDocument(imported, []gwmodels.DeploymentSummary{})
+	require.NoError(t, err)
+	assert.Equal(t, gwmodels.OriginGateway, *doc.Metadata.Origin)
+	assert.Equal(t, "gw-1", *doc.Metadata.SourceGatewayId)
+	assert.Equal(t, "Edge", *doc.Metadata.SourceGatewayName)
+	raw, err := json.Marshal(doc.Status)
+	require.NoError(t, err)
+	assert.NotContains(t, string(raw), "origin", "status reports placement only")
+}
+
 // TestLLMProviderDocumentCarriesTheSpecBody checks the JSON bridge actually
 // moves the shared fields. Without this the bridge could silently produce an
 // empty spec and the envelope tests above would still pass.
@@ -284,7 +305,7 @@ func postedDoc() gwspec.LlmProviderDocument {
 	return gwspec.LlmProviderDocument{
 		ApiVersion: "ai-control-plane.choreolabs.com/v1",
 		Kind:       "LlmProvider",
-		Metadata:   gwspec.DocumentMetadata{Name: "openai-provider"},
+		Metadata:   gwspec.OriginDocumentMetadata{Name: "openai-provider"},
 		Spec: gwspec.LlmProviderSpec{
 			DisplayName: "OpenAI Provider",
 			Version:     "v1.0",

@@ -22,7 +22,7 @@ type LlmProviderTemplateDocument struct {
 	ApiVersion string `json:"apiVersion"`
 	// Must match the route; never ignored.
 	Kind     string                  `json:"kind"`
-	Metadata DocumentMetadata        `json:"metadata"`
+	Metadata OriginDocumentMetadata  `json:"metadata"`
 	Spec     LlmProviderTemplateSpec `json:"spec"`
 }
 
@@ -30,7 +30,7 @@ type LlmProviderTemplateDocument struct {
 // This constructor will assign default values to properties that have it defined,
 // and makes sure properties required by API are set, but the set of arguments
 // will change when the set of required properties is changed
-func NewLlmProviderTemplateDocument(apiVersion string, kind string, metadata DocumentMetadata, spec LlmProviderTemplateSpec) *LlmProviderTemplateDocument {
+func NewLlmProviderTemplateDocument(apiVersion string, kind string, metadata OriginDocumentMetadata, spec LlmProviderTemplateSpec) *LlmProviderTemplateDocument {
 	this := LlmProviderTemplateDocument{}
 	this.ApiVersion = apiVersion
 	this.Kind = kind
@@ -96,9 +96,9 @@ func (o *LlmProviderTemplateDocument) SetKind(v string) {
 }
 
 // GetMetadata returns the Metadata field value
-func (o *LlmProviderTemplateDocument) GetMetadata() DocumentMetadata {
+func (o *LlmProviderTemplateDocument) GetMetadata() OriginDocumentMetadata {
 	if o == nil {
-		var ret DocumentMetadata
+		var ret OriginDocumentMetadata
 		return ret
 	}
 
@@ -107,7 +107,7 @@ func (o *LlmProviderTemplateDocument) GetMetadata() DocumentMetadata {
 
 // GetMetadataOk returns a tuple with the Metadata field value
 // and a boolean to check if the value has been set.
-func (o *LlmProviderTemplateDocument) GetMetadataOk() (*DocumentMetadata, bool) {
+func (o *LlmProviderTemplateDocument) GetMetadataOk() (*OriginDocumentMetadata, bool) {
 	if o == nil {
 		return nil, false
 	}
@@ -115,7 +115,7 @@ func (o *LlmProviderTemplateDocument) GetMetadataOk() (*DocumentMetadata, bool) 
 }
 
 // SetMetadata sets field value
-func (o *LlmProviderTemplateDocument) SetMetadata(v DocumentMetadata) {
+func (o *LlmProviderTemplateDocument) SetMetadata(v OriginDocumentMetadata) {
 	o.Metadata = v
 }
 

@@ -7012,7 +7012,7 @@ components:
           enum:
             - LlmProviderTemplate
         metadata:
-          $ref: "#/components/schemas/DocumentMetadata"
+          $ref: "#/components/schemas/OriginDocumentMetadata"
         spec:
           $ref: "#/components/schemas/LlmProviderTemplateSpec"
 
@@ -7318,7 +7318,24 @@ components:
         - providerUuid
         - status
         - configuration
+        - origin
       properties:
+        origin:
+          type: string
+          enum:
+            - control_plane
+            - gateway
+          description: Where the resource was first created, by Agent Manager (control_plane) or by an API Platform gateway (gateway)
+          readOnly: true
+        sourceGatewayId:
+          type: string
+          format: uuid
+          description: Gateway that created the resource; absent when Agent Manager created it
+          readOnly: true
+        sourceGatewayName:
+          type: string
+          description: Display name of the gateway that created the resource; absent when Agent Manager created it or the gateway no longer exists
+          readOnly: true
         uuid:
           type: string
           format: uuid
@@ -7489,7 +7506,7 @@ components:
           enum:
             - McpProxy
         metadata:
-          $ref: "#/components/schemas/DocumentMetadata"
+          $ref: "#/components/schemas/OriginDocumentMetadata"
         spec:
           $ref: "#/components/schemas/McpProxySpec"
 
@@ -8767,7 +8784,7 @@ components:
             - LlmProvider
           type: string
         metadata:
-          $ref: '#/components/schemas/DocumentMetadata'
+          $ref: '#/components/schemas/OriginDocumentMetadata'
         spec:
           $ref: '#/components/schemas/LlmProviderSpec'
         status:
@@ -8883,6 +8900,28 @@ components:
       required:
         - name
       type: object
+    OriginDocumentMetadata:
+      description: DocumentMetadata plus where the resource was first created, for the kinds an API Platform gateway can also create. The server sets the origin fields on every response and ignores them on input.
+      allOf:
+        - $ref: '#/components/schemas/DocumentMetadata'
+        - properties:
+            origin:
+              description: Where the resource was first created, by Agent Manager (control_plane) or by an API Platform gateway (gateway)
+              enum:
+                - control_plane
+                - gateway
+              readOnly: true
+              type: string
+            sourceGatewayId:
+              description: Gateway that created the resource; absent when Agent Manager created it
+              format: uuid
+              readOnly: true
+              type: string
+            sourceGatewayName:
+              description: Display name of the gateway that created the resource; absent when Agent Manager created it or the gateway no longer exists
+              readOnly: true
+              type: string
+          type: object
     ResourceStatus:
       additionalProperties: true
       description: |-

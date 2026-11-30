@@ -42,6 +42,11 @@ type LLMProxy struct {
 	Version          string    `gorm:"-" json:"version,omitempty"`
 	CreatedAt        time.Time `gorm:"-" json:"createdAt,omitempty"`
 	UpdatedAt        time.Time `gorm:"-" json:"updatedAt,omitempty"`
+
+	// Where it was created; filled on reads, an empty Origin means the control plane.
+	Origin            string `gorm:"-" json:"origin"`
+	SourceGatewayID   string `gorm:"-" json:"sourceGatewayId,omitempty"`
+	SourceGatewayName string `gorm:"-" json:"sourceGatewayName,omitempty"`
 }
 
 // TableName returns the table name for the LLMProxy model

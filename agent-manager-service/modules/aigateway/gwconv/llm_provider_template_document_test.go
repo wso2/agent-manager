@@ -32,7 +32,7 @@ import (
 func templateDoc(name string, spec gwspec.LlmProviderTemplateSpec) gwspec.LlmProviderTemplateDocument {
 	return gwspec.LlmProviderTemplateDocument{
 		ApiVersion: GroupVersion, Kind: KindLlmProviderTemplate,
-		Metadata: gwspec.DocumentMetadata{Name: name}, Spec: spec,
+		Metadata: gwspec.OriginDocumentMetadata{Name: name}, Spec: spec,
 	}
 }
 
@@ -74,6 +74,21 @@ func TestLLMProviderTemplateDocumentRoundTrips(t *testing.T) {
 	assert.Equal(t, time.Unix(100, 0), *doc.Metadata.CreationTimestamp)
 	assert.Equal(t, time.Unix(200, 0), *doc.Metadata.UpdateTimestamp)
 	assert.Equal(t, spec, doc.Spec)
+}
+
+// Where a template was created is in its metadata: the control plane unless a gateway created it.
+func TestLLMProviderTemplateDocumentOrigin(t *testing.T) {
+	doc := LLMProviderTemplateDocument(&gwmodels.LLMProviderTemplate{Handle: "openai", Name: "OpenAI"})
+	require.NotNil(t, doc.Metadata.Origin)
+	assert.Equal(t, gwmodels.OriginControlPlane, *doc.Metadata.Origin)
+	assert.Nil(t, doc.Metadata.SourceGatewayId)
+
+	doc = LLMProviderTemplateDocument(&gwmodels.LLMProviderTemplate{
+		Handle: "acme", Name: "Acme", Origin: gwmodels.OriginGateway, SourceGatewayID: "gw-1", SourceGatewayName: "Edge",
+	})
+	assert.Equal(t, gwmodels.OriginGateway, *doc.Metadata.Origin)
+	assert.Equal(t, "gw-1", *doc.Metadata.SourceGatewayId)
+	assert.Equal(t, "Edge", *doc.Metadata.SourceGatewayName)
 }
 
 // A bare template has no metadata timestamps, optional blocks or extraction identifiers.

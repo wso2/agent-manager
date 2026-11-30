@@ -44,10 +44,11 @@ func MCPProxyDocument(dto *gwmodels.MCPProxyDTO) (gwspec.McpProxyDocument, error
 	}
 	spec.DisplayName = dto.Name
 
-	meta := gwspec.DocumentMetadata{Name: dto.ID}
+	meta := gwspec.OriginDocumentMetadata{Name: dto.ID}
 	meta.CreatedBy = dto.CreatedBy
 	meta.CreationTimestamp = dto.CreatedAt
 	meta.UpdateTimestamp = dto.UpdatedAt
+	setOrigin(&meta, dto.Origin, dto.SourceGatewayID, dto.SourceGatewayName)
 
 	return gwspec.McpProxyDocument{
 		ApiVersion: GroupVersion,
@@ -113,10 +114,11 @@ func mcpProxyListItemDocument(item gwmodels.MCPProxyListItem) (gwspec.McpProxyDo
 		spec.DisplayName = *item.Name
 	}
 
-	meta := gwspec.DocumentMetadata{Name: *item.ID}
+	meta := gwspec.OriginDocumentMetadata{Name: *item.ID}
 	meta.CreatedBy = item.CreatedBy
 	meta.CreationTimestamp = item.CreatedAt
 	meta.UpdateTimestamp = item.UpdatedAt
+	setOrigin(&meta, item.Origin, item.SourceGatewayID, item.SourceGatewayName)
 
 	return gwspec.McpProxyDocument{
 		ApiVersion: GroupVersion,

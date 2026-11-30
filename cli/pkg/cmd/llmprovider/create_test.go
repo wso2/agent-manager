@@ -31,7 +31,7 @@ func sampleProviderResponse() aigateway.LlmProviderDocument {
 	return aigateway.LlmProviderDocument{
 		ApiVersion: aigateway.LlmProviderDocumentApiVersion("ai-control-plane.choreolabs.com/v1"),
 		Kind:       aigateway.LlmProviderDocumentKindLlmProvider,
-		Metadata:   aigateway.DocumentMetadata{Name: "openai"},
+		Metadata:   aigateway.OriginDocumentMetadata{Name: "openai"},
 		Spec: aigateway.LlmProviderSpec{
 			DisplayName: "OpenAI", Version: "v1.0", Context: "/", Template: "openai",
 		},

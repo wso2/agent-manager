@@ -397,7 +397,29 @@ func TestAMPArtifactsUnaffected(t *testing.T) {
 	require.NoError(t, svc.templates.Delete(gw.OUID, "house"))
 }
 
-// A record whose gateway is gone still refuses, naming the gateway by its id.
+func TestGatewayImportsOrigins(t *testing.T) {
+	svc, gdb, gw, secrets := newImportServiceWithSecrets(t)
+	imported := importGemini(t, svc, gw)
+	require.Empty(t, importOne(t, svc, gw, importItem(t, kindLLMProviderTemplate, "acme-llm",
+		map[string]any{"displayName": "Acme LLM"}, ImportStatusDeployed)).Error)
+	tpl := orgTemplate(t, gdb, gw.OUID, "acme-llm")
+	amp := ampProvider(t, gdb, secrets, gw.OUID, "amp-gemini")
+	imports := newGatewayImports(gdb)
+
+	got, err := imports.Origins(context.Background(), gw.OUID, []uuid.UUID{imported.UUID, amp.UUID, tpl.UUID})
+
+	require.NoError(t, err)
+	fromGateway := gwmodels.ImportOrigin{
+		Origin: gwmodels.OriginGateway, SourceGatewayID: gw.UUID.String(), SourceGatewayName: "Test gateway",
+	}
+	assert.Equal(t, map[uuid.UUID]gwmodels.ImportOrigin{
+		imported.UUID: fromGateway,
+		amp.UUID:      {Origin: gwmodels.OriginControlPlane},
+		tpl.UUID:      fromGateway,
+	}, got)
+}
+
+// A record whose gateway is gone still refuses, naming the gateway by its id, and reports no gateway name.
 func TestGatewayImportsMissingGateway(t *testing.T) {
 	_, gdb, gw, secrets := newImportServiceWithSecrets(t)
 	p := ampProvider(t, gdb, secrets, gw.OUID, "orphaned")
@@ -411,6 +433,10 @@ func TestGatewayImportsMissingGateway(t *testing.T) {
 	err := imports.RefuseIfImported(context.Background(), gw.OUID, p.UUID)
 	require.ErrorIs(t, err, gwerr.ErrManagedByGateway)
 	assert.Equal(t, gwerr.ErrManagedByGateway.Error()+" (gateway "+gone.String()+")", err.Error())
+
+	got, err := imports.Origins(context.Background(), gw.OUID, []uuid.UUID{p.UUID})
+	require.NoError(t, err)
+	assert.Equal(t, gwmodels.ImportOrigin{Origin: gwmodels.OriginGateway, SourceGatewayID: gone.String()}, got[p.UUID])
 }
 
 // A scope change re-renders the proxy, so on an imported proxy it is refused before the scope is written.

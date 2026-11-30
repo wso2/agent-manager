@@ -21,17 +21,17 @@ var _ MappedNullable = &LlmProviderDocument{}
 type LlmProviderDocument struct {
 	ApiVersion string `json:"apiVersion"`
 	// Must match the route; never ignored.
-	Kind     string           `json:"kind"`
-	Metadata DocumentMetadata `json:"metadata"`
-	Spec     LlmProviderSpec  `json:"spec"`
-	Status   *ResourceStatus  `json:"status,omitempty"`
+	Kind     string                 `json:"kind"`
+	Metadata OriginDocumentMetadata `json:"metadata"`
+	Spec     LlmProviderSpec        `json:"spec"`
+	Status   *ResourceStatus        `json:"status,omitempty"`
 }
 
 // NewLlmProviderDocument instantiates a new LlmProviderDocument object
 // This constructor will assign default values to properties that have it defined,
 // and makes sure properties required by API are set, but the set of arguments
 // will change when the set of required properties is changed
-func NewLlmProviderDocument(apiVersion string, kind string, metadata DocumentMetadata, spec LlmProviderSpec) *LlmProviderDocument {
+func NewLlmProviderDocument(apiVersion string, kind string, metadata OriginDocumentMetadata, spec LlmProviderSpec) *LlmProviderDocument {
 	this := LlmProviderDocument{}
 	this.ApiVersion = apiVersion
 	this.Kind = kind
@@ -97,9 +97,9 @@ func (o *LlmProviderDocument) SetKind(v string) {
 }
 
 // GetMetadata returns the Metadata field value
-func (o *LlmProviderDocument) GetMetadata() DocumentMetadata {
+func (o *LlmProviderDocument) GetMetadata() OriginDocumentMetadata {
 	if o == nil {
-		var ret DocumentMetadata
+		var ret OriginDocumentMetadata
 		return ret
 	}
 
@@ -108,7 +108,7 @@ func (o *LlmProviderDocument) GetMetadata() DocumentMetadata {
 
 // GetMetadataOk returns a tuple with the Metadata field value
 // and a boolean to check if the value has been set.
-func (o *LlmProviderDocument) GetMetadataOk() (*DocumentMetadata, bool) {
+func (o *LlmProviderDocument) GetMetadataOk() (*OriginDocumentMetadata, bool) {
 	if o == nil {
 		return nil, false
 	}
@@ -116,7 +116,7 @@ func (o *LlmProviderDocument) GetMetadataOk() (*DocumentMetadata, bool) {
 }
 
 // SetMetadata sets field value
-func (o *LlmProviderDocument) SetMetadata(v DocumentMetadata) {
+func (o *LlmProviderDocument) SetMetadata(v OriginDocumentMetadata) {
 	o.Metadata = v
 }
 

@@ -209,3 +209,35 @@ func TestLLMRoutesTemplateNeedsScope(t *testing.T) {
 		require.Equal(t, http.StatusForbidden, rec.Code, "%s %s: %s", tc.method, tc.path, rec.Body.String())
 	}
 }
+
+// A template shows where it was created in its metadata, on a read and in the list; built-in templates are AMP's
+// own.
+func TestTemplateOrigin(t *testing.T) {
+	a := newINTAPI(t)
+	own := unique("own-tpl")
+	expect(t, a.do(http.MethodPost, llmTemplatesPath, llmTemplateDoc(own, map[string]any{"displayName": "Own"})), http.StatusCreated)
+	a.importArtifact(gatewayArtifactItem("LlmProviderTemplate", "acme-llm", map[string]any{"displayName": "Acme LLM"}, nil))
+	gwID, gwName := a.gateway.UUID.String(), a.gateway.DisplayName
+
+	for _, handle := range []string{"openai", own} {
+		origin, srcID, srcName := originOf(metadataOf(t, expect(t, a.do(http.MethodGet, llmTemplatesPath+"/"+handle, nil), http.StatusOK)))
+		require.Equal(t, "control_plane", origin, handle)
+		require.Nil(t, srcID)
+		require.Nil(t, srcName)
+	}
+	origin, srcID, srcName := originOf(metadataOf(t, expect(t, a.do(http.MethodGet, llmTemplatesPath+"/acme-llm", nil), http.StatusOK)))
+	require.Equal(t, "gateway", origin)
+	require.Equal(t, gwID, srcID)
+	require.Equal(t, gwName, srcName)
+
+	list := expect(t, a.do(http.MethodGet, llmTemplatesPath+"?limit=100", nil), http.StatusOK)
+	origins := map[any]any{}
+	for _, item := range list["list"].([]any) {
+		meta := metadataOf(t, item.(map[string]any))
+		o, id, _ := originOf(meta)
+		origins[meta["name"]] = []any{o, id}
+	}
+	require.Equal(t, []any{"control_plane", nil}, origins["openai"])
+	require.Equal(t, []any{"control_plane", nil}, origins[own])
+	require.Equal(t, []any{"gateway", gwID}, origins["acme-llm"])
+}

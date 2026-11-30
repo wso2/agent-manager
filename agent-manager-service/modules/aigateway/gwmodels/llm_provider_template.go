@@ -45,6 +45,11 @@ type LLMProviderTemplate struct {
 	RemainingTokens  *ExtractionIdentifier        `gorm:"-" json:"remainingTokens,omitempty"`
 	RequestModel     *ExtractionIdentifier        `gorm:"-" json:"requestModel,omitempty"`
 	ResponseModel    *ExtractionIdentifier        `gorm:"-" json:"responseModel,omitempty"`
+
+	// Where it was created; filled on reads, an empty Origin means the control plane.
+	Origin            string `gorm:"-" json:"origin"`
+	SourceGatewayID   string `gorm:"-" json:"sourceGatewayId,omitempty"`
+	SourceGatewayName string `gorm:"-" json:"sourceGatewayName,omitempty"`
 }
 
 // TableName returns the table name for the LLMProviderTemplate model

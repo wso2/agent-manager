@@ -177,6 +177,36 @@ func (g *GatewayImports) running(
 	return false, nil
 }
 
+// Origins is where each of ids was created: by the control plane when no record names it, else by the gateway the
+// record names, whose name is empty when the gateway no longer exists.
+func (g *GatewayImports) Origins(ctx context.Context, ouID string, ids []uuid.UUID) (map[uuid.UUID]gwmodels.ImportOrigin, error) {
+	out := make(map[uuid.UUID]gwmodels.ImportOrigin, len(ids))
+	for _, id := range ids {
+		out[id] = gwmodels.ImportOrigin{Origin: gwmodels.OriginControlPlane}
+	}
+	if g == nil || len(ids) == 0 {
+		return out, nil
+	}
+	recs, err := g.imports.ListByArtifacts(ctx, ouID, ids)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list gateway imports: %w", err)
+	}
+	names := map[uuid.UUID]string{}
+	for id, rec := range recs {
+		name, seen := names[rec.GatewayID]
+		if !seen {
+			if name, _, err = g.gatewayName(ouID, rec.GatewayID); err != nil {
+				return nil, err
+			}
+			names[rec.GatewayID] = name
+		}
+		out[id] = gwmodels.ImportOrigin{
+			Origin: gwmodels.OriginGateway, SourceGatewayID: rec.GatewayID.String(), SourceGatewayName: name,
+		}
+	}
+	return out, nil
+}
+
 // gatewayName is the display name of the organization's gateway id, or its name when it has none. found is false
 // when the organization has no such gateway.
 func (g *GatewayImports) gatewayName(ouID string, id uuid.UUID) (name string, found bool, err error) {

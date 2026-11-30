@@ -19,6 +19,12 @@ var _ MappedNullable = &LLMProxyResponse{}
 
 // LLMProxyResponse struct for LLMProxyResponse
 type LLMProxyResponse struct {
+	// Where the resource was first created, by Agent Manager (control_plane) or by an API Platform gateway (gateway)
+	Origin string `json:"origin"`
+	// Gateway that created the resource; absent when Agent Manager created it
+	SourceGatewayId *string `json:"sourceGatewayId,omitempty"`
+	// Display name of the gateway that created the resource; absent when Agent Manager created it or the gateway no longer exists
+	SourceGatewayName *string `json:"sourceGatewayName,omitempty"`
 	// UUID of the proxy
 	Uuid string `json:"uuid"`
 	// Project UUID
@@ -40,8 +46,9 @@ type LLMProxyResponse struct {
 // This constructor will assign default values to properties that have it defined,
 // and makes sure properties required by API are set, but the set of arguments
 // will change when the set of required properties is changed
-func NewLLMProxyResponse(uuid string, projectId string, providerUuid string, status string, configuration LLMProxyConfig) *LLMProxyResponse {
+func NewLLMProxyResponse(origin string, uuid string, projectId string, providerUuid string, status string, configuration LLMProxyConfig) *LLMProxyResponse {
 	this := LLMProxyResponse{}
+	this.Origin = origin
 	this.Uuid = uuid
 	this.ProjectId = projectId
 	this.ProviderUuid = providerUuid
@@ -56,6 +63,94 @@ func NewLLMProxyResponse(uuid string, projectId string, providerUuid string, sta
 func NewLLMProxyResponseWithDefaults() *LLMProxyResponse {
 	this := LLMProxyResponse{}
 	return &this
+}
+
+// GetOrigin returns the Origin field value
+func (o *LLMProxyResponse) GetOrigin() string {
+	if o == nil {
+		var ret string
+		return ret
+	}
+
+	return o.Origin
+}
+
+// GetOriginOk returns a tuple with the Origin field value
+// and a boolean to check if the value has been set.
+func (o *LLMProxyResponse) GetOriginOk() (*string, bool) {
+	if o == nil {
+		return nil, false
+	}
+	return &o.Origin, true
+}
+
+// SetOrigin sets field value
+func (o *LLMProxyResponse) SetOrigin(v string) {
+	o.Origin = v
+}
+
+// GetSourceGatewayId returns the SourceGatewayId field value if set, zero value otherwise.
+func (o *LLMProxyResponse) GetSourceGatewayId() string {
+	if o == nil || IsNil(o.SourceGatewayId) {
+		var ret string
+		return ret
+	}
+	return *o.SourceGatewayId
+}
+
+// GetSourceGatewayIdOk returns a tuple with the SourceGatewayId field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *LLMProxyResponse) GetSourceGatewayIdOk() (*string, bool) {
+	if o == nil || IsNil(o.SourceGatewayId) {
+		return nil, false
+	}
+	return o.SourceGatewayId, true
+}
+
+// HasSourceGatewayId returns a boolean if a field has been set.
+func (o *LLMProxyResponse) HasSourceGatewayId() bool {
+	if o != nil && !IsNil(o.SourceGatewayId) {
+		return true
+	}
+
+	return false
+}
+
+// SetSourceGatewayId gets a reference to the given string and assigns it to the SourceGatewayId field.
+func (o *LLMProxyResponse) SetSourceGatewayId(v string) {
+	o.SourceGatewayId = &v
+}
+
+// GetSourceGatewayName returns the SourceGatewayName field value if set, zero value otherwise.
+func (o *LLMProxyResponse) GetSourceGatewayName() string {
+	if o == nil || IsNil(o.SourceGatewayName) {
+		var ret string
+		return ret
+	}
+	return *o.SourceGatewayName
+}
+
+// GetSourceGatewayNameOk returns a tuple with the SourceGatewayName field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *LLMProxyResponse) GetSourceGatewayNameOk() (*string, bool) {
+	if o == nil || IsNil(o.SourceGatewayName) {
+		return nil, false
+	}
+	return o.SourceGatewayName, true
+}
+
+// HasSourceGatewayName returns a boolean if a field has been set.
+func (o *LLMProxyResponse) HasSourceGatewayName() bool {
+	if o != nil && !IsNil(o.SourceGatewayName) {
+		return true
+	}
+
+	return false
+}
+
+// SetSourceGatewayName gets a reference to the given string and assigns it to the SourceGatewayName field.
+func (o *LLMProxyResponse) SetSourceGatewayName(v string) {
+	o.SourceGatewayName = &v
 }
 
 // GetUuid returns the Uuid field value
@@ -284,6 +379,13 @@ func (o LLMProxyResponse) MarshalJSON() ([]byte, error) {
 
 func (o LLMProxyResponse) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
+	toSerialize["origin"] = o.Origin
+	if !IsNil(o.SourceGatewayId) {
+		toSerialize["sourceGatewayId"] = o.SourceGatewayId
+	}
+	if !IsNil(o.SourceGatewayName) {
+		toSerialize["sourceGatewayName"] = o.SourceGatewayName
+	}
 	toSerialize["uuid"] = o.Uuid
 	toSerialize["projectId"] = o.ProjectId
 	if !IsNil(o.Description) {

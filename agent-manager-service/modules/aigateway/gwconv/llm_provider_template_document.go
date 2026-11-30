@@ -31,7 +31,7 @@ const KindLlmProviderTemplate = "LlmProviderTemplate"
 
 // LLMProviderTemplateDocument renders a template as its document.
 func LLMProviderTemplateDocument(model *gwmodels.LLMProviderTemplate) gwspec.LlmProviderTemplateDocument {
-	meta := gwspec.DocumentMetadata{Name: model.Handle}
+	meta := gwspec.OriginDocumentMetadata{Name: model.Handle}
 	if model.UUID != uuid.Nil {
 		uid := model.UUID.String()
 		meta.Uid = &uid
@@ -48,6 +48,7 @@ func LLMProviderTemplateDocument(model *gwmodels.LLMProviderTemplate) gwspec.Llm
 		by := model.CreatedBy
 		meta.CreatedBy = &by
 	}
+	setOrigin(&meta, model.Origin, model.SourceGatewayID, model.SourceGatewayName)
 
 	return gwspec.LlmProviderTemplateDocument{
 		ApiVersion: GroupVersion,

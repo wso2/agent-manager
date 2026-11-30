@@ -278,6 +278,10 @@ func ConvertModelToSpecLLMProxyResponse(model *gwmodels.LLMProxy) gwspec.LLMProx
 		CreatedBy:     stringToPtr(model.CreatedBy),
 		Openapi:       stringToPtr(model.OpenAPISpec),
 		Configuration: ConvertModelToSpecLLMProxyConfig(model.Configuration),
+
+		Origin:            originOrControlPlane(model.Origin),
+		SourceGatewayId:   stringToPtr(model.SourceGatewayID),
+		SourceGatewayName: stringToPtr(model.SourceGatewayName),
 	}
 
 	return *resp
@@ -887,4 +891,21 @@ func PopulateAgentConfiguration(resp *gwspec.AgentConfigurationResponse, cfg *gw
 		AllowHeaders:     card.AllowHeaders,
 		AllowCredentials: gwspec.PtrBool(card.AllowCredentials),
 	}
+}
+
+// originOrControlPlane is origin, or the control plane when it was not filled in: the artifact was just written
+// through this API.
+func originOrControlPlane(origin string) string {
+	if origin == "" {
+		return gwmodels.OriginControlPlane
+	}
+	return origin
+}
+
+// setOrigin fills in where the resource was created; an empty origin is the control plane.
+func setOrigin(meta *gwspec.OriginDocumentMetadata, origin, sourceGatewayID, sourceGatewayName string) {
+	o := originOrControlPlane(origin)
+	meta.Origin = &o
+	meta.SourceGatewayId = stringToPtr(sourceGatewayID)
+	meta.SourceGatewayName = stringToPtr(sourceGatewayName)
 }

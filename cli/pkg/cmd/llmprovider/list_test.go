@@ -32,7 +32,7 @@ func sampleListResponse() aigateway.LLMProviderListResponse {
 	doc := aigateway.LlmProviderDocument{
 		ApiVersion: aigateway.LlmProviderDocumentApiVersion("ai-control-plane.choreolabs.com/v1"),
 		Kind:       aigateway.LlmProviderDocumentKindLlmProvider,
-		Metadata:   aigateway.DocumentMetadata{Name: "openai", CreationTimestamp: &created},
+		Metadata:   aigateway.OriginDocumentMetadata{Name: "openai", CreationTimestamp: &created},
 		Spec:       aigateway.LlmProviderSpec{DisplayName: "OpenAI", Template: "openai"},
 		Status:     &aigateway.ResourceStatus{Gateways: &gateways},
 	}

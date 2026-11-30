@@ -755,6 +755,24 @@ func (e LLMProviderConsumerItemConsumerType) Valid() bool {
 	}
 }
 
+// Defines values for LLMProxyResponseOrigin.
+const (
+	LLMProxyResponseOriginControlPlane LLMProxyResponseOrigin = "control_plane"
+	LLMProxyResponseOriginGateway      LLMProxyResponseOrigin = "gateway"
+)
+
+// Valid indicates whether the value is a known member of the LLMProxyResponseOrigin enum.
+func (e LLMProxyResponseOrigin) Valid() bool {
+	switch e {
+	case LLMProxyResponseOriginControlPlane:
+		return true
+	case LLMProxyResponseOriginGateway:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for LlmProviderDocumentApiVersion.
 const (
 	LlmProviderDocumentApiVersionAiControlPlaneChoreolabsComv1 LlmProviderDocumentApiVersion = "ai-control-plane.choreolabs.com/v1"
@@ -896,6 +914,24 @@ const (
 func (e McpProxyScopeDocumentKind) Valid() bool {
 	switch e {
 	case McpProxyScope:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for OriginDocumentMetadataOrigin.
+const (
+	OriginDocumentMetadataOriginControlPlane OriginDocumentMetadataOrigin = "control_plane"
+	OriginDocumentMetadataOriginGateway      OriginDocumentMetadataOrigin = "gateway"
+)
+
+// Valid indicates whether the value is a known member of the OriginDocumentMetadataOrigin enum.
+func (e OriginDocumentMetadataOrigin) Valid() bool {
+	switch e {
+	case OriginDocumentMetadataOriginControlPlane:
+		return true
+	case OriginDocumentMetadataOriginGateway:
 		return true
 	default:
 		return false
@@ -2445,11 +2481,20 @@ type LLMProxyResponse struct {
 	// Openapi OpenAPI specification
 	Openapi *string `json:"openapi,omitempty"`
 
+	// Origin Where the resource was first created, by Agent Manager (control_plane) or by an API Platform gateway (gateway)
+	Origin *LLMProxyResponseOrigin `json:"origin,omitempty"`
+
 	// ProjectId Project UUID
 	ProjectId openapi_types.UUID `json:"projectId"`
 
 	// ProviderUuid Provider UUID
 	ProviderUuid openapi_types.UUID `json:"providerUuid"`
+
+	// SourceGatewayId Gateway that created the resource; absent when Agent Manager created it
+	SourceGatewayId *openapi_types.UUID `json:"sourceGatewayId,omitempty"`
+
+	// SourceGatewayName Display name of the gateway that created the resource; absent when Agent Manager created it or the gateway no longer exists
+	SourceGatewayName *string `json:"sourceGatewayName,omitempty"`
 
 	// Status Proxy status
 	Status string `json:"status"`
@@ -2457,6 +2502,9 @@ type LLMProxyResponse struct {
 	// Uuid UUID of the proxy
 	Uuid openapi_types.UUID `json:"uuid"`
 }
+
+// LLMProxyResponseOrigin Where the resource was first created, by Agent Manager (control_plane) or by an API Platform gateway (gateway)
+type LLMProxyResponseOrigin string
 
 // LLMRateLimitingConfig defines model for LLMRateLimitingConfig.
 type LLMRateLimitingConfig struct {
@@ -2478,9 +2526,11 @@ type LlmProviderDocument struct {
 	ApiVersion LlmProviderDocumentApiVersion `json:"apiVersion"`
 
 	// Kind Must match the route; never ignored.
-	Kind     LlmProviderDocumentKind `json:"kind"`
-	Metadata DocumentMetadata        `json:"metadata"`
-	Spec     LlmProviderSpec         `json:"spec"`
+	Kind LlmProviderDocumentKind `json:"kind"`
+
+	// Metadata DocumentMetadata plus where the resource was first created, for the kinds an API Platform gateway can also create. The server sets the origin fields on every response and ignores them on input.
+	Metadata OriginDocumentMetadata `json:"metadata"`
+	Spec     LlmProviderSpec        `json:"spec"`
 
 	// Status Observed state. Server-populated and ignored on input.
 	//
@@ -2540,9 +2590,11 @@ type LlmProviderTemplateDocument struct {
 	ApiVersion LlmProviderTemplateDocumentApiVersion `json:"apiVersion"`
 
 	// Kind Must match the route; never ignored.
-	Kind     LlmProviderTemplateDocumentKind `json:"kind"`
-	Metadata DocumentMetadata                `json:"metadata"`
-	Spec     LlmProviderTemplateSpec         `json:"spec"`
+	Kind LlmProviderTemplateDocumentKind `json:"kind"`
+
+	// Metadata DocumentMetadata plus where the resource was first created, for the kinds an API Platform gateway can also create. The server sets the origin fields on every response and ignores them on input.
+	Metadata OriginDocumentMetadata  `json:"metadata"`
+	Spec     LlmProviderTemplateSpec `json:"spec"`
 }
 
 // LlmProviderTemplateDocumentApiVersion defines model for LlmProviderTemplateDocument.ApiVersion.
@@ -2698,8 +2750,10 @@ type McpProxyDocument struct {
 	ApiVersion McpProxyDocumentApiVersion `json:"apiVersion"`
 
 	// Kind Must match the route; never ignored.
-	Kind     McpProxyDocumentKind `json:"kind"`
-	Metadata DocumentMetadata     `json:"metadata"`
+	Kind McpProxyDocumentKind `json:"kind"`
+
+	// Metadata DocumentMetadata plus where the resource was first created, for the kinds an API Platform gateway can also create. The server sets the origin fields on every response and ignores them on input.
+	Metadata OriginDocumentMetadata `json:"metadata"`
 
 	// Spec Desired state of an MCP proxy. displayName, version, context, vhost and mcpSpecVersion are shared metadata; the deployable configuration lives on each endpoint, and the proxy itself deploys nothing to any gateway.
 	Spec McpProxySpec `json:"spec"`
@@ -2807,6 +2861,36 @@ type OidcDiscoveryResponse struct {
 	// JwksUri The `jwks_uri` value from the discovery document.
 	JwksUri string `json:"jwksUri"`
 }
+
+// OriginDocumentMetadata defines model for OriginDocumentMetadata.
+type OriginDocumentMetadata struct {
+	// CreatedBy Subject that created the resource.
+	CreatedBy *string `json:"createdBy,omitempty"`
+
+	// CreationTimestamp When the resource was created (the flat body's `createdAt`).
+	CreationTimestamp *time.Time `json:"creationTimestamp,omitempty"`
+
+	// Name The artifact handle (the flat body's `id`).
+	Name string `json:"name"`
+
+	// Origin Where the resource was first created, by Agent Manager (control_plane) or by an API Platform gateway (gateway)
+	Origin *OriginDocumentMetadataOrigin `json:"origin,omitempty"`
+
+	// SourceGatewayId Gateway that created the resource; absent when Agent Manager created it
+	SourceGatewayId *openapi_types.UUID `json:"sourceGatewayId,omitempty"`
+
+	// SourceGatewayName Display name of the gateway that created the resource; absent when Agent Manager created it or the gateway no longer exists
+	SourceGatewayName *string `json:"sourceGatewayName,omitempty"`
+
+	// Uid Server-assigned UUID (the flat body's `uuid`).
+	Uid *openapi_types.UUID `json:"uid,omitempty"`
+
+	// UpdateTimestamp When the resource last changed (the flat body's `updatedAt`).
+	UpdateTimestamp *time.Time `json:"updateTimestamp,omitempty"`
+}
+
+// OriginDocumentMetadataOrigin Where the resource was first created, by Agent Manager (control_plane) or by an API Platform gateway (gateway)
+type OriginDocumentMetadataOrigin string
 
 // Pagination Where this page sits in the collection.
 type Pagination struct {
