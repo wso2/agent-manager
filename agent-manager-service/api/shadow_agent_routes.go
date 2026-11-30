@@ -21,6 +21,7 @@ import (
 
 	"github.com/wso2/agent-manager/agent-manager-service/controllers"
 	"github.com/wso2/agent-manager/agent-manager-service/middleware"
+	"github.com/wso2/agent-manager/agent-manager-service/middleware/growthanalytics"
 	"github.com/wso2/agent-manager/agent-manager-service/middleware/jwtassertion"
 	"github.com/wso2/agent-manager/agent-manager-service/rbac"
 )
@@ -37,32 +38,32 @@ func registerShadowAgentRoutes(rr *middleware.RouteRegistrar, controller control
 	rr.HandleFuncWithValidationAndAuthz(route("GET", base+"/inventory/template"), rbac.ShadowAgentRead, controller.GetInventoryTemplate)
 
 	rr.HandleFuncWithValidationAndAuthz(route("GET", base+"/connections"), rbac.ShadowAgentRead, controller.ListConnections)
-	rr.HandleFuncWithValidationAndAuthz(route("POST", base+"/connections"), rbac.ShadowAgentManage, controller.CreateConnection)
+	rr.HandleFuncWithValidationAndAuthz(route("POST", base+"/connections"), rbac.ShadowAgentManage, growthanalytics.Track("amp.discovery.manage-shadow-source", actionDims("created-shadow-source"), controller.CreateConnection))
 	rr.HandleFuncWithValidationAndAuthz(route("GET", base+"/connections/{connectionId}"), rbac.ShadowAgentRead, controller.GetConnection)
-	rr.HandleFuncWithValidationAndAuthz(route("PUT", base+"/connections/{connectionId}"), rbac.ShadowAgentManage, controller.UpdateConnection)
-	rr.HandleFuncWithValidationAndAuthz(route("DELETE", base+"/connections/{connectionId}"), rbac.ShadowAgentManage, controller.DeleteConnection)
-	rr.HandleFuncWithValidationAndAuthz(route("POST", base+"/connections/{connectionId}/test"), rbac.ShadowAgentManage, controller.TestConnection)
-	rr.HandleFuncWithValidationAndAuthz(route("POST", base+"/connections/{connectionId}/runner-scans"), rbac.ShadowAgentManage, controller.CreateRunnerScan)
+	rr.HandleFuncWithValidationAndAuthz(route("PUT", base+"/connections/{connectionId}"), rbac.ShadowAgentManage, growthanalytics.Track("amp.discovery.manage-shadow-source", actionDims("updated-shadow-source"), controller.UpdateConnection))
+	rr.HandleFuncWithValidationAndAuthz(route("DELETE", base+"/connections/{connectionId}"), rbac.ShadowAgentManage, growthanalytics.Track("amp.discovery.manage-shadow-source", actionDims("deleted-shadow-source"), controller.DeleteConnection))
+	rr.HandleFuncWithValidationAndAuthz(route("POST", base+"/connections/{connectionId}/test"), rbac.ShadowAgentManage, growthanalytics.Track("amp.discovery.manage-shadow-source", actionDims("tested-shadow-source"), controller.TestConnection))
+	rr.HandleFuncWithValidationAndAuthz(route("POST", base+"/connections/{connectionId}/runner-scans"), rbac.ShadowAgentManage, growthanalytics.Track("amp.discovery.run-shadow-scan", actionDims("generated-shadow-scan-command"), controller.CreateRunnerScan))
 	// A Bring your own inventory file, uploaded by a signed-in user: the same
 	// permission as uploading a source code scan's results file.
-	rr.HandleFuncWithValidationAndAuthz(route("POST", base+"/connections/{connectionId}/inventory"), rbac.ShadowAgentManage, controller.UploadInventory)
+	rr.HandleFuncWithValidationAndAuthz(route("POST", base+"/connections/{connectionId}/inventory"), rbac.ShadowAgentManage, growthanalytics.Track("amp.discovery.run-shadow-scan", actionDims("uploaded-shadow-inventory"), controller.UploadInventory))
 
 	rr.HandleFuncWithValidationAndAuthz(route("GET", base+"/scans"), rbac.ShadowAgentRead, controller.ListScans)
-	rr.HandleFuncWithValidationAndAuthz(route("POST", base+"/scans"), rbac.ShadowAgentManage, controller.CreateScan)
-	rr.HandleFuncWithValidationAndAuthz(route("DELETE", base+"/scans"), rbac.ShadowAgentManage, controller.ClearScans)
+	rr.HandleFuncWithValidationAndAuthz(route("POST", base+"/scans"), rbac.ShadowAgentManage, growthanalytics.Track("amp.discovery.run-shadow-scan", actionDims("started-shadow-scan"), controller.CreateScan))
+	rr.HandleFuncWithValidationAndAuthz(route("DELETE", base+"/scans"), rbac.ShadowAgentManage, growthanalytics.Track("amp.discovery.run-shadow-scan", actionDims("cleared-shadow-scans"), controller.ClearScans))
 	rr.HandleFuncWithValidationAndAuthz(route("GET", base+"/scans/{scanId}"), rbac.ShadowAgentRead, controller.GetScan)
-	rr.HandleFuncWithValidationAndAuthz(route("DELETE", base+"/scans/{scanId}"), rbac.ShadowAgentManage, controller.DeleteScan)
+	rr.HandleFuncWithValidationAndAuthz(route("DELETE", base+"/scans/{scanId}"), rbac.ShadowAgentManage, growthanalytics.Track("amp.discovery.run-shadow-scan", actionDims("deleted-shadow-scan"), controller.DeleteScan))
 	// A source code scan's results file, uploaded by a signed-in user: the
 	// same permission as creating the scan command.
-	rr.HandleFuncWithValidationAndAuthz(route("POST", base+"/scans/{scanId}/results"), rbac.ShadowAgentManage, controller.UploadScanResults)
-	rr.HandleFuncWithValidationAndAuthz(route("POST", base+"/scans/{scanId}/cancel"), rbac.ShadowAgentManage, controller.CancelScan)
+	rr.HandleFuncWithValidationAndAuthz(route("POST", base+"/scans/{scanId}/results"), rbac.ShadowAgentManage, growthanalytics.Track("amp.discovery.run-shadow-scan", actionDims("uploaded-shadow-scan-results"), controller.UploadScanResults))
+	rr.HandleFuncWithValidationAndAuthz(route("POST", base+"/scans/{scanId}/cancel"), rbac.ShadowAgentManage, growthanalytics.Track("amp.discovery.run-shadow-scan", actionDims("cancelled-shadow-scan"), controller.CancelScan))
 
 	rr.HandleFuncWithValidationAndAuthz(route("GET", base+"/findings"), rbac.ShadowAgentRead, controller.ListFindings)
-	rr.HandleFuncWithValidationAndAuthz(route("DELETE", base+"/findings"), rbac.ShadowAgentManage, controller.DeleteFindings)
+	rr.HandleFuncWithValidationAndAuthz(route("DELETE", base+"/findings"), rbac.ShadowAgentManage, growthanalytics.Track("amp.discovery.manage-shadow-agent", actionDims("deleted-all-shadow-agents"), controller.DeleteFindings))
 	rr.HandleFuncWithValidationAndAuthz(route("GET", base+"/findings/{findingId}"), rbac.ShadowAgentRead, controller.GetFinding)
-	rr.HandleFuncWithValidationAndAuthz(route("POST", base+"/findings/{findingId}/onboarding"), rbac.ShadowAgentManage, controller.OnboardFinding)
-	rr.HandleFuncWithValidationAndAuthz(route("PUT", base+"/findings/{findingId}/hidden"), rbac.ShadowAgentManage, controller.SetFindingHidden)
-	rr.HandleFuncWithValidationAndAuthz(route("DELETE", base+"/findings/{findingId}"), rbac.ShadowAgentManage, controller.DeleteFinding)
+	rr.HandleFuncWithValidationAndAuthz(route("POST", base+"/findings/{findingId}/onboarding"), rbac.ShadowAgentManage, growthanalytics.Track("amp.discovery.manage-shadow-agent", actionDims("onboarded-shadow-agent"), controller.OnboardFinding))
+	rr.HandleFuncWithValidationAndAuthz(route("PUT", base+"/findings/{findingId}/hidden"), rbac.ShadowAgentManage, growthanalytics.Track("amp.discovery.manage-shadow-agent", actionDims("changed-shadow-agent-visibility"), controller.SetFindingHidden))
+	rr.HandleFuncWithValidationAndAuthz(route("DELETE", base+"/findings/{findingId}"), rbac.ShadowAgentManage, growthanalytics.Track("amp.discovery.manage-shadow-agent", actionDims("deleted-shadow-agent"), controller.DeleteFinding))
 
 	// POST /shadow-agent-publisher/scans/{scanId}/results - a source code scan
 	// command publishes what it found, with its scan token. The token names
