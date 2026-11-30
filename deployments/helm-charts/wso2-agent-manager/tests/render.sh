@@ -571,6 +571,18 @@ else
   FAILURES=$((FAILURES + 1))
 fi
 
+# --- shadow runner image -----------------------------------------------------
+# The scan command must name the runner built with this release, not a tag that
+# is never published, and follow a private registry like the other images.
+assert_cm "the scan command uses the chart's runner image" AMP_SHADOW_RUNNER_IMAGE \
+  "ghcr.io/wso2/amp-shadow-runner:0.0.0-dev"
+assert_cm "the runner image follows global.ampImageRegistry" AMP_SHADOW_RUNNER_IMAGE \
+  "registry.example.com/my-org/amp-shadow-runner:0.0.0-dev" \
+  --set global.ampImageRegistry=registry.example.com/my-org
+assert_cm "the runner image tag can be set" AMP_SHADOW_RUNNER_IMAGE \
+  "ghcr.io/wso2/amp-shadow-runner:v1.2.3" \
+  --set agentManagerService.config.shadowRunner.image.tag=v1.2.3
+
 if ((FAILURES > 0)); then
   printf '\n%d assertion(s) failed\n' "$FAILURES"
   exit 1
