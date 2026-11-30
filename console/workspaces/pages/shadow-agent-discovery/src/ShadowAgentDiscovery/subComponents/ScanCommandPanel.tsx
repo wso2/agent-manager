@@ -39,14 +39,6 @@ export function expiryTime(expiresAt: string | undefined): string {
   return d && !Number.isNaN(d.getTime()) ? d.toLocaleTimeString() : "";
 }
 
-/** The helper text of the Upload results directly switch. */
-export function directUploadHelp(directUpload: boolean): string {
-  return directUpload
-    ? "When the scan ends, the command asks to upload the results with a one-hour token."
-    : "The command saves a results file on your machine. Upload it from the scan's row on " +
-      "the Scans tab, or the scan's page, when you're ready.";
-}
-
 /** The AI-enhanced detection switch, then the Upload results directly switch. */
 export function ScanOptions({
   aiReview,
@@ -89,7 +81,7 @@ export function ScanOptions({
           <Stack>
             <Typography variant="body2">Upload results directly</Typography>
             <Typography variant="caption" color="text.secondary">
-              {directUploadHelp(directUpload)}
+              When the scan ends, the command asks to upload the results with a one-hour token.
             </Typography>
           </Stack>
         }
