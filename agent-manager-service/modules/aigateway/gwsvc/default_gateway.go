@@ -24,6 +24,7 @@ import (
 	"log/slog"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwerr"
@@ -100,7 +101,10 @@ func (s *DefaultGatewaySeeder) Seed(ctx context.Context) error {
 	if err := s.ensureSecretDelivery(gateway); err != nil {
 		return err
 	}
-	return s.ensureToken(ctx, gateway, token, prefix)
+	if err := s.ensureToken(ctx, gateway, token, prefix); err != nil {
+		return err
+	}
+	return s.ensureThunderKeyManager(gateway)
 }
 
 // registerProperties are the properties the default gateway is registered with.
@@ -168,5 +172,44 @@ func (s *DefaultGatewaySeeder) ensureToken(ctx context.Context, gateway *gwmodel
 	}
 	s.gateways.InvalidateGatewayTokensCache(gateway.UUID)
 	s.logger.Info("Stored the default gateway's registration token", "name", s.cfg.Name, "gatewayID", gateway.UUID)
+	return nil
+}
+
+// ensureThunderKeyManager records the platform identity provider that "amp init ai-gateway"
+// writes into the gateway's config.toml, so agent OAuth, which accepts only recorded issuers,
+// accepts the one the gateway trusts. A managed gateway refuses identity providers through the
+// API, so nothing else would record it. Without a configured issuer it does nothing, and a
+// record that already matches is left as it is.
+func (s *DefaultGatewaySeeder) ensureThunderKeyManager(gateway *gwmodels.Gateway) error {
+	if s.cfg.ThunderIssuer == "" {
+		return nil
+	}
+	name := gwmodels.ThunderKeyManagerIdentityProviderName
+	existing, err := s.repo.ListIdentityProvidersByGateway(gateway.UUID.String())
+	if err != nil {
+		return fmt.Errorf("default gateway: list its identity providers: %w", err)
+	}
+	for _, p := range existing {
+		if p.Name == name && p.Type == gwmodels.IdentityProviderTypeSystem &&
+			p.Issuer == s.cfg.ThunderIssuer && p.JWKSUri == s.cfg.ThunderJWKSURL {
+			return nil
+		}
+	}
+	now := time.Now()
+	if err := s.repo.UpsertIdentityProvider(&gwmodels.GatewayIdentityProvider{
+		UUID:        uuid.New(),
+		GatewayUUID: gateway.UUID,
+		Name:        name,
+		Issuer:      s.cfg.ThunderIssuer,
+		JWKSUri:     s.cfg.ThunderJWKSURL,
+		Description: "The platform identity provider, from the gateway's configuration",
+		Type:        gwmodels.IdentityProviderTypeSystem,
+		CreatedAt:   now,
+		UpdatedAt:   now,
+	}); err != nil {
+		return fmt.Errorf("default gateway: record its %s identity provider: %w", name, err)
+	}
+	s.logger.Info("Recorded the default gateway's platform identity provider",
+		"name", s.cfg.Name, "gatewayID", gateway.UUID, "issuer", s.cfg.ThunderIssuer)
 	return nil
 }
