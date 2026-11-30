@@ -487,6 +487,31 @@ describe("ShadowAgentDiscovery page", () => {
     fireEvent.click(screen.getByRole("tab", { name: "Scans" }));
     expect(screen.getByTestId("location")).toHaveTextContent("?tab=scans");
   });
+
+  it("shows View unmanaged agents in the tab row on the Overview tab only", () => {
+    hoisted.summary = {
+      totalFindings: 5,
+      byProvider: { openai: 3, bedrock: 2 },
+      onboarded: 1,
+      connections: 2,
+      latestScan: scan({ connectionIds: ["c1", "c2"] }),
+    };
+    page();
+    const button = screen.getByRole("button", { name: "View unmanaged agents" });
+    // The slot sits right after the tabs, in the same row.
+    expect(button.parentElement?.previousElementSibling).toContainElement(
+      screen.getByRole("tablist"),
+    );
+    expect(screen.getAllByRole("button", { name: "View unmanaged agents" })).toHaveLength(1);
+    fireEvent.click(screen.getByRole("tab", { name: "Sources" }));
+    expect(
+      screen.queryByRole("button", { name: "View unmanaged agents" }),
+    ).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("tab", { name: "Scans" }));
+    expect(
+      screen.queryByRole("button", { name: "View unmanaged agents" }),
+    ).not.toBeInTheDocument();
+  });
 });
 
 describe("OverviewPanel", () => {
@@ -521,6 +546,42 @@ describe("OverviewPanel", () => {
     expect(screen.getByText("No scan yet.")).toBeInTheDocument();
     expect(screen.getByText("Get started")).toBeInTheDocument();
     expect(screen.queryByText("Agents by source")).not.toBeInTheDocument();
+    expect(screen.queryByText(/^All from /)).not.toBeInTheDocument();
+  });
+
+  it("has no View unmanaged agents before a source is added", () => {
+    hoisted.summary = { totalFindings: 0, byProvider: {}, onboarded: 0, connections: 0 };
+    router(<OverviewPanel {...props} />);
+    expect(
+      screen.queryByRole("button", { name: "View unmanaged agents" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("names the one source under the count instead of a breakdown", () => {
+    hoisted.summary = {
+      totalFindings: 3,
+      byProvider: { github: 3 },
+      onboarded: 0,
+      connections: 1,
+      latestScan: scan(),
+    };
+    router(<OverviewPanel {...props} />);
+    expect(screen.getByText("All from GitHub")).toBeInTheDocument();
+    expect(screen.queryByText("Agents by source")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /\d+ agents?$/ })).not.toBeInTheDocument();
+  });
+
+  it("names no source under a count of 0, when every agent is managed", () => {
+    hoisted.summary = {
+      totalFindings: 3,
+      byProvider: { github: 3 },
+      onboarded: 3,
+      connections: 1,
+      latestScan: scan(),
+    };
+    router(<OverviewPanel {...props} />);
+    expect(screen.queryByText(/^All from /)).not.toBeInTheDocument();
+    expect(screen.queryByText("Agents by source")).not.toBeInTheDocument();
   });
 
   it("finishes Get started when the only agents came from an uploaded file", () => {
@@ -534,7 +595,9 @@ describe("OverviewPanel", () => {
       ),
     ).toBeInTheDocument();
     expect(screen.queryByText("Get started")).not.toBeInTheDocument();
-    expect(screen.getByText("Agents by source")).toBeInTheDocument();
+    // One source: its name under the count, not a breakdown of one row.
+    expect(screen.queryByText("Agents by source")).not.toBeInTheDocument();
+    expect(screen.getByText("All from your inventory")).toBeInTheDocument();
   });
 
   it("shows the agents found, by platform, and the latest scan, without scores", () => {
@@ -560,11 +623,16 @@ describe("OverviewPanel", () => {
       "OpenAI, 3 agents",
       "Amazon Bedrock, 2 agents",
     ]);
+    expect(screen.getByText("Agents by source")).toBeInTheDocument();
+    expect(screen.queryByText(/^All from /)).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Amazon Bedrock, 2 agents" }));
     expect(props.onOpenAgents).toHaveBeenCalledWith("bedrock");
     // The agents themselves are listed in the agent registry, every source at once.
+    // Rendered alone, the panel shows the button above the stats, with no icon.
     props.onOpenAgents.mockClear();
-    fireEvent.click(screen.getByRole("button", { name: "View unmanaged agents" }));
+    const viewAgents = screen.getByRole("button", { name: "View unmanaged agents" });
+    expect(viewAgents.querySelector("svg")).toBeNull();
+    fireEvent.click(viewAgents);
     expect(props.onOpenAgents).toHaveBeenCalledWith();
     fireEvent.click(screen.getByRole("button", { name: "All scans" }));
     expect(props.onOpenScans).toHaveBeenCalled();
