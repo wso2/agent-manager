@@ -19,6 +19,7 @@ package gwsvc
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"slices"
 	"testing"
 	"time"
@@ -374,4 +375,72 @@ func TestPlanChangeHandler(t *testing.T) {
 		handler := PlanChangeHandler(func() (subplanv1.Source, bool) { return planList{gold}, true }, fakeDeployments{}, &subscriptionRecorder{})
 		require.Error(t, handler(context.Background(), modkit.Event{Type: "ai-hub.plan_changed", Data: []byte("{")}))
 	})
+}
+
+// failingPlanSource fails the reads PlanChangeHandler makes, or reports the plan gone.
+type failingPlanSource struct {
+	subscriptionSource
+	listErr, getErr error
+	gone            bool
+}
+
+func (s failingPlanSource) ListSubscriptions(ctx context.Context, org, kind, handle string) ([]subplanv1.Subscription, error) {
+	if s.listErr != nil {
+		return nil, s.listErr
+	}
+	return s.subscriptionSource.ListSubscriptions(ctx, org, kind, handle)
+}
+
+func (s failingPlanSource) GetPlan(ctx context.Context, org, id string) (subplanv1.Plan, bool, error) {
+	if s.getErr != nil {
+		return subplanv1.Plan{}, false, s.getErr
+	}
+	if s.gone {
+		return subplanv1.Plan{}, false, nil
+	}
+	return s.subscriptionSource.GetPlan(ctx, org, id)
+}
+
+// failingDeployments fails to list the deployed proxies.
+type failingDeployments struct{ fakeDeployments }
+
+func (failingDeployments) DeployedProxies(context.Context, string) ([]string, error) {
+	return nil, errors.New("database is down")
+}
+
+// A failed read is returned, so the event is delivered again; a plan gone meanwhile is not sent; an event
+// without its organization takes the event's.
+func TestPlanChangeHandlerFailuresAndOrganization(t *testing.T) {
+	gold := subplanv1.Plan{ID: "plan-1", Handle: "gold", Name: "Gold"}
+	sub := &subplanv1.Subscription{ID: "sub-1", ArtifactKind: subplanv1.ArtifactKindMCP, ArtifactHandle: "weather",
+		PlanID: "plan-1", Status: subplanv1.SubscriptionActive}
+	base := subscriptionSource{planList: planList{gold}, sub: sub}
+	deployed := fakeDeployments{"weather": {"api-1"}}
+	event := func(t *testing.T, org string) modkit.Event {
+		t.Helper()
+		data, err := json.Marshal(subplanv1.PlanChange{OrgID: org, PlanID: "plan-1", Action: subplanv1.PlanUpdated})
+		require.NoError(t, err)
+		return modkit.Event{Type: "ai-hub.plan_changed", OrgID: "org-from-event", Data: data}
+	}
+	run := func(source subplanv1.Source, deployments SubscriptionArtifacts, org string) (*subscriptionRecorder, error) {
+		rec := &subscriptionRecorder{}
+		err := PlanChangeHandler(func() (subplanv1.Source, bool) { return source, true }, deployments, rec)(
+			context.Background(), event(t, org))
+		return rec, err
+	}
+
+	_, err := run(base, failingDeployments{deployed}, "org-1")
+	require.Error(t, err, "deployed proxies can't be read")
+	_, err = run(failingPlanSource{subscriptionSource: base, listErr: errors.New("down")}, deployed, "org-1")
+	require.Error(t, err, "subscriptions can't be read")
+	_, err = run(failingPlanSource{subscriptionSource: base, getErr: errors.New("down")}, deployed, "org-1")
+	require.Error(t, err, "the plan can't be read")
+	rec, err := run(failingPlanSource{subscriptionSource: base, gone: true}, deployed, "org-1")
+	require.NoError(t, err)
+	require.Empty(t, rec.plans, "a plan gone meanwhile is not sent")
+
+	rec, err = run(base, deployed, "")
+	require.NoError(t, err)
+	require.Len(t, rec.plans, 1)
+	require.Equal(t, "org-from-event", rec.plans[0].org)
 }
