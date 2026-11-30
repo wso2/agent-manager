@@ -337,14 +337,18 @@ vi.mock("@agent-management-platform/shared-component", async () => {
   return {
     ResourceListShell: ({
       isEmpty,
+      isSearchEmpty,
       error,
       emptyState,
+      searchEmptyState,
       toolbar,
       children,
     }: {
       isEmpty?: boolean;
+      isSearchEmpty?: boolean;
       error?: Error;
       emptyState: { title: string };
+      searchEmptyState?: { title: string };
       toolbar?: React.ReactNode;
       children: React.ReactNode;
     }) =>
@@ -352,7 +356,13 @@ vi.mock("@agent-management-platform/shared-component", async () => {
         "div",
         null,
         toolbar,
-        error ? error.message : isEmpty ? emptyState.title : children,
+        error
+          ? error.message
+          : isEmpty
+            ? emptyState.title
+            : isSearchEmpty
+              ? (searchEmptyState?.title ?? "No results match your search")
+              : children,
       ),
     isListEmpty: ({ isLoading, count }: { isLoading: boolean; count: number }) =>
       !isLoading && count === 0,
@@ -849,10 +859,14 @@ describe("RunScanButton", () => {
 });
 
 describe("ConnectionsTab (Platforms)", () => {
-  const renderTab = () =>
-    router(<ConnectionsTab orgName="acme" canManage onAdd={vi.fn()} onEdit={vi.fn()} />);
+  const renderTab = (path?: string) =>
+    router(<ConnectionsTab orgName="acme" canManage onAdd={vi.fn()} onEdit={vi.fn()} />, path);
+  const subTabs = () =>
+    within(screen.getByRole("tablist", { name: "Source types" }))
+      .getAllByRole("tab")
+      .map((t) => t.textContent);
 
-  it("lists AI platforms and source code repositories in their own sections", () => {
+  it("lists AI platforms and source code repositories on their own sub-tabs", () => {
     hoisted.connections = [
       connection(),
       connection({
@@ -864,9 +878,13 @@ describe("ConnectionsTab (Platforms)", () => {
     ];
     renderTab();
     expect(screen.getByRole("button", { name: "Add source" })).toBeInTheDocument();
-    expect(screen.getByText("AI platforms")).toBeInTheDocument();
-    expect(screen.getByText("Source code repositories")).toBeInTheDocument();
-    const [ai, source] = screen.getAllByRole("table");
+    expect(subTabs()).toEqual(["AI platforms (1)", "Source code (1)", "Inventory (0)"]);
+    expect(screen.getByRole("tab", { name: "AI platforms (1)" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    // One table at a time: the AI platforms', not the repositories'.
+    const ai = screen.getByRole("table");
     expect(within(ai).getAllByRole("columnheader").map((h) => h.textContent)).toEqual([
       "Name",
       "Source",
@@ -874,6 +892,16 @@ describe("ConnectionsTab (Platforms)", () => {
       "Created",
       "",
     ]);
+    expect(screen.queryByText("Repos")).not.toBeInTheDocument();
+    // Run scan is on the AI platforms sub-tab only.
+    const runScan = screen.getByRole("button", { name: "Run scan" });
+    expect(runScan.compareDocumentPosition(ai) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getAllByRole("button", { name: "Run scan" })).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button", { name: "Scan OpenAI prod" }));
+    expect(hoisted.start).toHaveBeenCalledWith({ connectionIds: ["c1"] }, expect.anything());
+
+    fireEvent.click(screen.getByRole("tab", { name: "Source code (1)" }));
+    const source = screen.getByRole("table");
     expect(within(source).getAllByRole("columnheader").map((h) => h.textContent)).toEqual([
       "Name",
       "Source",
@@ -882,19 +910,168 @@ describe("ConnectionsTab (Platforms)", () => {
       "",
     ]);
     expect(within(source).getByText("acme · All repositories · Private and public")).toBeInTheDocument();
-    // Run scan is in the AI platforms section only.
-    const runScan = screen.getByRole("button", { name: "Run scan" });
-    expect(runScan.compareDocumentPosition(ai) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(screen.getAllByRole("button", { name: "Run scan" })).toHaveLength(1);
-    fireEvent.click(screen.getByRole("button", { name: "Scan OpenAI prod" }));
-    expect(hoisted.start).toHaveBeenCalledWith({ connectionIds: ["c1"] }, expect.anything());
+    expect(
+      screen.getByText(
+        "Scanned by a command you run on your machine. No token is stored in Agent Manager.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("OpenAI prod")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Run scan" })).not.toBeInTheDocument();
     // A source host has no credential to test and no cloud scan.
     expect(screen.queryByRole("button", { name: "Scan Repos" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Test Repos" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Edit Repos" })).toBeInTheDocument();
   });
 
-  it("lists Bring your own inventory sources in their own section, with Upload file", async () => {
+  it("keeps the chosen sub-tab in the URL, with the page's other params", () => {
+    hoisted.connections = [
+      connection(),
+      connection({ id: "c2", name: "Repos", provider: "github" }),
+      connection({ id: "c3", name: "Inventory", provider: "custom" }),
+    ];
+    const { unmount } = renderTab("/organizations/acme/shadow-agent-discovery?tab=platforms");
+    // The default sub-tab is not written to the URL.
+    expect(screen.getByTestId("location")).not.toHaveTextContent("type=");
+    fireEvent.click(screen.getByRole("tab", { name: "Source code (1)" }));
+    expect(screen.getByTestId("location")).toHaveTextContent("?tab=platforms&type=code");
+    fireEvent.click(screen.getByRole("tab", { name: "Inventory (1)" }));
+    expect(screen.getByTestId("location")).toHaveTextContent("?tab=platforms&type=inventory");
+    expect(within(screen.getByRole("table")).getByText("Inventory")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("tab", { name: "AI platforms (1)" }));
+    expect(screen.getByTestId("location")).toHaveTextContent("?tab=platforms&type=ai");
+    expect(within(screen.getByRole("table")).getByText("OpenAI prod")).toBeInTheDocument();
+    unmount();
+    // A link to a sub-tab opens it.
+    renderTab("/organizations/acme/shadow-agent-discovery?tab=platforms&type=inventory");
+    expect(screen.getByRole("tab", { name: "Inventory (1)" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    expect(within(screen.getByRole("table")).getByText("Inventory")).toBeInTheDocument();
+  });
+
+  it("opens the first sub-tab that has sources when the URL names none, or an unknown one", () => {
+    hoisted.connections = [
+      connection({ id: "c2", name: "Repos", provider: "github" }),
+      connection({ id: "c3", name: "Inventory", provider: "custom" }),
+    ];
+    const { unmount } = renderTab();
+    expect(screen.getByRole("tab", { name: "Source code (1)" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    expect(within(screen.getByRole("table")).getByText("Repos")).toBeInTheDocument();
+    unmount();
+    const unknown = renderTab(
+      "/organizations/acme/shadow-agent-discovery?tab=platforms&type=agents",
+    );
+    expect(screen.getByRole("tab", { name: "Source code (1)" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    unknown.unmount();
+    hoisted.connections = [connection({ id: "c3", name: "Inventory", provider: "custom" })];
+    renderTab();
+    expect(screen.getByRole("tab", { name: "Inventory (1)" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+  });
+
+  it("keeps the sub-tab it opened when a source is deleted", () => {
+    hoisted.connections = [connection(), connection({ id: "c2", name: "Repos", provider: "github" })];
+    const tree = () => (
+      <MemoryRouter
+        initialEntries={["/organizations/acme/shadow-agent-discovery?tab=platforms"]}
+        future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
+      >
+        <ConnectionsTab orgName="acme" canManage onAdd={vi.fn()} onEdit={vi.fn()} />
+      </MemoryRouter>
+    );
+    const { rerender } = render(tree());
+    expect(screen.getByRole("tab", { name: "AI platforms (1)" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    // The only AI platform is deleted: the view stays on AI platforms, now empty.
+    hoisted.connections = [connection({ id: "c2", name: "Repos", provider: "github" })];
+    rerender(tree());
+    expect(screen.getByRole("tab", { name: "AI platforms (0)" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    expect(screen.getByText("No AI platforms added")).toBeInTheDocument();
+  });
+
+  it("keeps Add source in the toolbar when a search on an empty sub-tab matches nothing", () => {
+    hoisted.connections = [connection()];
+    renderTab("/organizations/acme/shadow-agent-discovery?tab=platforms&type=code");
+    fireEvent.change(screen.getByPlaceholderText("Search connectors"), {
+      target: { value: "zzz" },
+    });
+    expect(screen.getByText("No connectors match your search")).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "Add source" })).toHaveLength(1);
+  });
+
+  it("shows all three sub-tabs, with an empty state and Add source on an empty one", () => {
+    hoisted.connections = [connection()];
+    const onAdd = vi.fn();
+    const { unmount } = router(
+      <ConnectionsTab orgName="acme" canManage onAdd={onAdd} onEdit={vi.fn()} />,
+    );
+    expect(subTabs()).toEqual(["AI platforms (1)", "Source code (0)", "Inventory (0)"]);
+    fireEvent.click(screen.getByRole("tab", { name: "Source code (0)" }));
+    expect(screen.queryByRole("table")).not.toBeInTheDocument();
+    expect(screen.getByText("No source code repositories added")).toBeInTheDocument();
+    // One create button on screen: the empty state's, not the toolbar's.
+    expect(screen.getAllByRole("button", { name: "Add source" })).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button", { name: "Add source" }));
+    expect(onAdd).toHaveBeenCalledTimes(1);
+    // The search stays: it finds the sources of the other sub-tabs.
+    expect(screen.getByPlaceholderText("Search connectors")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("tab", { name: "Inventory (0)" }));
+    expect(screen.getByText("No inventory files added")).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "Add source" })).toHaveLength(1);
+    // A sub-tab with sources has Add source in the toolbar again.
+    fireEvent.click(screen.getByRole("tab", { name: "AI platforms (1)" }));
+    expect(screen.getByRole("table")).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "Add source" })).toHaveLength(1);
+    unmount();
+    // Without the manage permission, the empty state offers nothing to add.
+    router(
+      <ConnectionsTab orgName="acme" canManage={false} onAdd={vi.fn()} onEdit={vi.fn()} />,
+      "/organizations/acme/shadow-agent-discovery?type=code",
+    );
+    expect(screen.getByText("No source code repositories added")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Add source" })).not.toBeInTheDocument();
+  });
+
+  it("counts the search's matches on each sub-tab, and says when the open one has none", () => {
+    hoisted.connections = [
+      connection(),
+      connection({ id: "c2", name: "AWS prod", provider: "bedrock" }),
+      connection({ id: "c3", name: "Prod repos", provider: "github" }),
+      connection({ id: "c4", name: "HR inventory", provider: "custom" }),
+    ];
+    renderTab();
+    expect(subTabs()).toEqual(["AI platforms (2)", "Source code (1)", "Inventory (1)"]);
+    const search = screen.getByPlaceholderText("Search connectors");
+    fireEvent.change(search, { target: { value: "prod" } });
+    expect(subTabs()).toEqual(["AI platforms (2)", "Source code (1)", "Inventory (0)"]);
+    fireEvent.change(search, { target: { value: "repos" } });
+    expect(subTabs()).toEqual(["AI platforms (0)", "Source code (1)", "Inventory (0)"]);
+    expect(screen.queryByRole("table")).not.toBeInTheDocument();
+    expect(screen.getByText("No AI platforms match your search")).toBeInTheDocument();
+    expect(screen.getByText("Your search matches sources on the other tabs.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("tab", { name: "Source code (1)" }));
+    expect(within(screen.getByRole("table")).getByText("Prod repos")).toBeInTheDocument();
+    // No match anywhere: the search's own empty state, with no sub-tabs.
+    fireEvent.change(search, { target: { value: "nothing like it" } });
+    expect(screen.getByText("No connectors match your search")).toBeInTheDocument();
+    expect(screen.queryByRole("tablist", { name: "Source types" })).not.toBeInTheDocument();
+  });
+
+  it("lists Bring your own inventory sources on their own sub-tab, with Upload file", async () => {
     hoisted.connections = [
       connection(),
       connection({
@@ -909,12 +1086,15 @@ describe("ConnectionsTab (Platforms)", () => {
     ];
     hoisted.providers = [inventorySpec()];
     renderTab();
-    const headings = screen
-      .getAllByText(/^(AI platforms|Bring your own inventory|Source code repositories)$/)
-      .map((h) => h.textContent);
-    expect(headings).toEqual(["AI platforms", "Source code repositories", "Bring your own inventory"]);
-    const [ai, , custom] = screen.getAllByRole("table");
-    expect(within(ai).queryByText("Inventory")).not.toBeInTheDocument();
+    expect(subTabs()).toEqual(["AI platforms (1)", "Source code (1)", "Inventory (2)"]);
+    expect(within(screen.getByRole("table")).queryByText("Inventory")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("tab", { name: "Inventory (2)" }));
+    const custom = screen.getByRole("table");
+    expect(
+      screen.getByText(
+        "Agents from the files you upload, in the Agent Manager format (JSON, CSV or Excel).",
+      ),
+    ).toBeInTheDocument();
     expect(within(custom).getAllByRole("columnheader").map((h) => h.textContent)).toEqual([
       "Name",
       "Source",
@@ -961,6 +1141,12 @@ describe("ConnectionsTab (Platforms)", () => {
       connection({ id: "c3", name: "Inventory", provider: "custom" }),
     ];
     renderTab();
+    expect(screen.queryByRole("button", { name: "Run scan" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("tab", { name: "Inventory (1)" }));
+    expect(screen.queryByRole("button", { name: "Run scan" })).not.toBeInTheDocument();
+    // No AI platform: nothing to scan, so the empty sub-tab has no Run scan either.
+    fireEvent.click(screen.getByRole("tab", { name: "AI platforms (0)" }));
+    expect(screen.getByText("No AI platforms added")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Run scan" })).not.toBeInTheDocument();
   });
 
@@ -1014,13 +1200,6 @@ describe("ConnectionsTab (Platforms)", () => {
     expect(screen.getByText("1–10 of 12")).toBeInTheDocument();
   });
 
-  it("shows only the sections that have platforms", () => {
-    hoisted.connections = [connection()];
-    renderTab();
-    expect(screen.getByText("AI platforms")).toBeInTheDocument();
-    expect(screen.queryByText("Source code repositories")).not.toBeInTheDocument();
-  });
-
   it("disables Scan while a scan runs", () => {
     hoisted.connections = [connection()];
     hoisted.summary = {
@@ -1047,6 +1226,13 @@ describe("ConnectionsTab (Platforms)", () => {
     const notice = screen.getByRole("alert");
     expect(notice).toHaveTextContent(/^Scanning OpenAI prod, started/);
     expect(screen.getAllByText("Scanning")).toHaveLength(1);
+    // Above the sub-tabs, so it shows on each of them.
+    const subTabBar = screen.getByRole("tablist", { name: "Source types" });
+    expect(
+      notice.compareDocumentPosition(subTabBar) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    fireEvent.click(screen.getByRole("tab", { name: "Inventory (0)" }));
+    expect(screen.getByRole("alert")).toHaveTextContent(/^Scanning OpenAI prod, started/);
     fireEvent.click(within(notice).getByRole("button", { name: "View scan" }));
     expect(screen.getByTestId("location")).toHaveTextContent(
       "/organizations/acme/shadow-agent-discovery/scans/s1",
@@ -1122,6 +1308,7 @@ describe("ConnectionsTab (Platforms)", () => {
         description: expect.stringContaining("every agent this connector found"),
       }),
     );
+    fireEvent.click(screen.getByRole("tab", { name: "Source code (1)" }));
     fireEvent.click(screen.getByRole("button", { name: "Delete Repos" }));
     expect(hoisted.addConfirmation).toHaveBeenLastCalledWith(
       expect.objectContaining({

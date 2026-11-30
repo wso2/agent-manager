@@ -17,7 +17,7 @@
  */
 
 import { useEffect, useMemo, useState } from "react";
-import { useLocation, useNavigate } from "react-router-dom";
+import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import {
   Alert,
   Box,
@@ -28,20 +28,26 @@ import {
   DialogActions,
   DialogContent,
   DialogTitle,
+  Divider,
   IconButton,
   ListingTable,
   SearchBar,
   Stack,
+  Tab,
   TablePagination,
+  Tabs,
   Tooltip,
   Typography,
 } from "@wso2/oxygen-ui";
 import {
+  FileText,
   FileUp,
+  FolderGit2,
   Pencil,
   PlugZap,
   Plus,
   Radar,
+  Search,
   SquareTerminal,
   Trash2,
   TriangleAlert,
@@ -136,20 +142,62 @@ export function ScopedKeysChip({
   );
 }
 
-/** A section of the Platforms tab, with what scans that kind of platform. */
+/** The kinds of source, one sub-tab each, in the order the sub-tabs show them. */
+type SourceType = "ai" | "code" | "inventory";
+const SOURCE_TYPES: SourceType[] = ["ai", "code", "inventory"];
+
+/** Each sub-tab's label, and what it holds in the empty and no-match messages. */
+const SOURCE_TYPE_TEXT: Record<
+  SourceType,
+  { label: string; noun: string; emptyDescription: string; illustration: React.ReactNode }
+> = {
+  ai: {
+    label: "AI platforms",
+    noun: "AI platforms",
+    emptyDescription:
+      "Connect OpenAI, Anthropic, Amazon Bedrock, Google Agent Platform or Microsoft Foundry with a read-only credential, and a scan reads their agent listings.",
+    illustration: <PlugZap size={48} />,
+  },
+  code: {
+    label: "Source code",
+    noun: "source code repositories",
+    emptyDescription:
+      "Add a GitHub organization, and a command you run on your machine scans its repositories. No token is stored in Agent Manager.",
+    illustration: <FolderGit2 size={48} />,
+  },
+  inventory: {
+    label: "Inventory",
+    noun: "inventory files",
+    emptyDescription:
+      "Add a Bring your own inventory source, then upload a file that lists your agents in the Agent Manager format (JSON, CSV or Excel).",
+    illustration: <FileText size={48} />,
+  },
+};
+
+/** The connectors of each sub-tab: AI platforms, source code repositories and inventories. */
+function groupByType(
+  list: ShadowConnectionResponse[],
+): Record<SourceType, ShadowConnectionResponse[]> {
+  return {
+    ai: list.filter(
+      (c) => !SOURCE_HOSTS.includes(c.provider) && !FILE_UPLOAD_SOURCES.includes(c.provider),
+    ),
+    code: list.filter((c) => SOURCE_HOSTS.includes(c.provider)),
+    inventory: list.filter((c) => FILE_UPLOAD_SOURCES.includes(c.provider)),
+  };
+}
+
+/** What a sub-tab of the Sources tab holds, with what scans that kind of source. */
 function SectionHeading({
-  title,
   description,
   action,
 }: {
-  title: string;
   description: string;
   action?: React.ReactNode;
 }) {
   return (
     <Stack direction="row" spacing={2} alignItems="flex-end">
       <Box sx={{ flex: 1, minWidth: 0 }}>
-        <Typography variant="subtitle1">{title}</Typography>
         <Typography variant="body2" color="text.secondary">
           {description}
         </Typography>
@@ -261,10 +309,11 @@ interface ConnectionsTabProps {
 }
 
 /**
- * The sources, in three sections: the AI platforms Agent Manager scans (how
- * their last test went, and a Scan action to scan one on its own), the source
- * code repositories a scan command scans on the customer's machine, and the
- * Bring your own inventory sources whose agents come from uploaded files.
+ * The sources, one kind per sub-tab (kept in the URL as `type`): the AI platforms
+ * Agent Manager scans (how their last test went, and a Scan action to scan one on
+ * its own), the source code repositories a scan command scans on the customer's
+ * machine, and the Bring your own inventory sources whose agents come from uploaded
+ * files. Each sub-tab's label counts the sources the search matches.
  */
 export function ConnectionsTab({ orgName, canManage, onAdd, onEdit }: ConnectionsTabProps) {
   const [search, setSearch] = useState("");
@@ -305,6 +354,7 @@ export function ConnectionsTab({ orgName, canManage, onAdd, onEdit }: Connection
   const scanning = new Set([...unfinished, ...(starting ?? [])]);
   const navigate = useNavigate();
   const location = useLocation();
+  const [searchParams, setSearchParams] = useSearchParams();
   const providers = useShadowProviders(orgName);
   const signalNames = useMemo(
     () => new Map((providers.data?.signals ?? []).map((d) => [d.code, d.name])),
@@ -322,17 +372,41 @@ export function ConnectionsTab({ orgName, canManage, onAdd, onEdit }: Connection
     );
   }, [connections, search]);
 
+  const all = useMemo(() => groupByType(connections), [connections]);
+  const shown = useMemo(() => groupByType(filtered), [filtered]);
+  // A missing or unknown type opens the first sub-tab that has sources. It is chosen once,
+  // when the list first loads, so deleting a source never moves the view to another sub-tab.
+  const firstWithSources = SOURCE_TYPES.find((t) => all[t].length > 0) ?? "ai";
+  const [defaultType, setDefaultType] = useState<SourceType | null>(null);
+  useEffect(() => {
+    if (data && defaultType === null) setDefaultType(firstWithSources);
+  }, [data, defaultType, firstWithSources]);
+  const requestedType = searchParams.get("type") as SourceType | null;
+  const type: SourceType =
+    requestedType && SOURCE_TYPES.includes(requestedType)
+      ? requestedType
+      : (defaultType ?? firstWithSources);
+  const setType = (t: SourceType) =>
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        next.set("type", t);
+        return next;
+      },
+      { replace: true },
+    );
+  // An empty sub-tab offers Add source in its empty state, so the toolbar hides
+  // its own: one create button on screen. When the search matches nothing at all, the
+  // sub-tabs and that empty state are not shown, so the toolbar keeps its button.
+  const typeEmpty = !isLoading && filtered.length > 0 && all[type].length === 0;
+
   const addButton = canManage ? (
     <Button variant="outlined" startIcon={<Plus size={16} />} onClick={onAdd}>
       Add source
     </Button>
   ) : undefined;
 
-  const aiPlatforms = filtered.filter(
-    (c) => !SOURCE_HOSTS.includes(c.provider) && !FILE_UPLOAD_SOURCES.includes(c.provider),
-  );
-  const inventories = filtered.filter((c) => FILE_UPLOAD_SOURCES.includes(c.provider));
-  const sourceHosts = filtered.filter((c) => SOURCE_HOSTS.includes(c.provider));
+  const { ai: aiPlatforms, code: sourceHosts, inventory: inventories } = shown;
   const aiPage = useClientPaging(aiPlatforms);
   const hostPage = useClientPaging(sourceHosts);
   const inventoryPage = useClientPaging(inventories);
@@ -519,9 +593,11 @@ export function ConnectionsTab({ orgName, canManage, onAdd, onEdit }: Connection
         />
       </Box>
       <Box sx={{ flex: 1 }} />
-      {addButton}
+      {!typeEmpty && addButton}
     </Stack>
   );
+
+  const typeText = SOURCE_TYPE_TEXT[type];
 
   return (
     <>
@@ -552,7 +628,7 @@ export function ConnectionsTab({ orgName, canManage, onAdd, onEdit }: Connection
           description: "Try another name or source.",
         }}
       >
-        <Stack spacing={4}>
+        <Stack spacing={2.5}>
           {starting && !scanRunning ? (
             <Alert severity="info" icon={<CircularProgress size={18} color="inherit" />}>
               Starting a scan of {scanTargets(starting, connections)}…
@@ -573,10 +649,46 @@ export function ConnectionsTab({ orgName, canManage, onAdd, onEdit }: Connection
               />
             )
           )}
-          {aiPlatforms.length > 0 && (
+          <Box>
+            <Tabs
+              value={type}
+              onChange={(_, v: SourceType) => setType(v)}
+              variant="scrollable"
+              allowScrollButtonsMobile
+              aria-label="Source types"
+            >
+              {SOURCE_TYPES.map((t) => (
+                <Tab
+                  key={t}
+                  value={t}
+                  label={`${SOURCE_TYPE_TEXT[t].label} (${shown[t].length})`}
+                />
+              ))}
+            </Tabs>
+            <Divider />
+          </Box>
+          {all[type].length === 0 ? (
+            <ListingTable.EmptyState
+              minHeight={200}
+              illustration={typeText.illustration}
+              title={`No ${typeText.noun} added`}
+              description={typeText.emptyDescription}
+              action={addButton}
+            />
+          ) : (
+            shown[type].length === 0 && (
+              // The search matches sources of another kind: the sub-tab counts show where.
+              <ListingTable.EmptyState
+                minHeight={200}
+                illustration={<Search size={48} />}
+                title={`No ${typeText.noun} match your search`}
+                description="Your search matches sources on the other tabs."
+              />
+            )
+          )}
+          {type === "ai" && aiPlatforms.length > 0 && (
             <Stack spacing={1.5}>
               <SectionHeading
-                title="AI platforms"
                 description="Agent Manager reads their agent listings with a read-only credential when you run a scan."
                 action={runScan}
               />
@@ -584,10 +696,9 @@ export function ConnectionsTab({ orgName, canManage, onAdd, onEdit }: Connection
               {aiPage.pagination}
             </Stack>
           )}
-          {sourceHosts.length > 0 && (
+          {type === "code" && sourceHosts.length > 0 && (
             <Stack spacing={1.5}>
               <SectionHeading
-                title="Source code repositories"
                 description="Scanned by a command you run on your machine. No token is stored in Agent Manager."
               />
               <ListingTable>
@@ -664,10 +775,9 @@ export function ConnectionsTab({ orgName, canManage, onAdd, onEdit }: Connection
               {hostPage.pagination}
             </Stack>
           )}
-          {inventories.length > 0 && (
+          {type === "inventory" && inventories.length > 0 && (
             <Stack spacing={1.5}>
               <SectionHeading
-                title="Bring your own inventory"
                 description="Agents from the files you upload, in the Agent Manager format (JSON, CSV or Excel)."
               />
               <ListingTable>
