@@ -18,7 +18,8 @@
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
-import { MemoryRouter, Route, Routes, useLocation, useParams } from "react-router-dom";
+import { Link, MemoryRouter, Route, Routes, useLocation, useParams } from "react-router-dom";
+import { useState } from "react";
 import {
   FeatureManagementProvider,
   type FeatureAccessConfig,
@@ -28,6 +29,7 @@ import { GatewaysOrganization } from "./Gateways.Organization";
 
 const hoisted = vi.hoisted(() => ({
   gateways: [] as Array<{ uuid: string }>,
+  addPages: 0,
 }));
 
 // MUI renders are slow on a busy machine; leave headroom over the 5s default.
@@ -76,12 +78,16 @@ vi.mock("./subComponents/EditGateway", () => ({
 }));
 
 vi.mock("./subComponents/AddGateway", () => ({
-  AddGateway: () => (
-    <div>
-      add gateway for {useParams().orgId} from{" "}
-      {(useLocation().state as { from?: string } | null)?.from ?? "nowhere"}
-    </div>
-  ),
+  AddGateway: () => {
+    // Which mount of the page this is: a remount starts a new one.
+    const [page] = useState(() => ++hoisted.addPages);
+    return (
+      <div>
+        add gateway for {useParams().orgId} from{" "}
+        {(useLocation().state as { from?: string } | null)?.from ?? "nowhere"} (page {page})
+      </div>
+    );
+  },
 }));
 
 vi.mock("./subComponents/SetupGateway", () => ({
@@ -108,12 +114,14 @@ const renderAt = (
           <Route path="*" element={null} />
         </Routes>
         <Location />
+        <Link to="/org/other/gateways/add">other organization</Link>
       </MemoryRouter>
     </FeatureManagementProvider>,
   );
 
 beforeEach(() => {
   hoisted.gateways = [{ uuid: "gw-1" }];
+  hoisted.addPages = 0;
 });
 
 describe("GatewaysOrganization", () => {
@@ -126,7 +134,7 @@ describe("GatewaysOrganization", () => {
     fireEvent.click(screen.getByRole("button", { name: "Add gateway" }));
     expect(screen.getByTestId("location")).toHaveTextContent(/^\/org\/acme\/gateways\/add$/);
     // The add page can return to the list that opened it.
-    expect(screen.getByText("add gateway for acme from /org/acme/gateways")).toBeInTheDocument();
+    expect(screen.getByText(/^add gateway for acme from \/org\/acme\/gateways /)).toBeInTheDocument();
   });
 
   it("leaves adding to the table's empty state when there are no gateways", () => {
@@ -135,7 +143,7 @@ describe("GatewaysOrganization", () => {
 
     expect(screen.queryByRole("button", { name: "Add gateway" })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "empty state add" }));
-    expect(screen.getByText("add gateway for acme from /org/acme/gateways")).toBeInTheDocument();
+    expect(screen.getByText(/^add gateway for acme from \/org\/acme\/gateways /)).toBeInTheDocument();
   });
 
   it("hides Add gateway when self-hosted gateways are off", () => {
@@ -158,6 +166,15 @@ describe("GatewaysOrganization", () => {
     renderAt("/org/acme/gateways/add", { access: { gateway_token_write: false } });
     expect(screen.queryByText(/add gateway for/)).not.toBeInTheDocument();
     expect(screen.getByTestId("location")).toHaveTextContent(/^\/org\/acme\/gateways$/);
+  });
+
+  it("starts a new add page when the organization changes", () => {
+    renderAt("/org/acme/gateways/add");
+    expect(screen.getByText(/add gateway for acme .*\(page 1\)/)).toBeInTheDocument();
+
+    // A submit still pending on the first page cannot redirect from the new one.
+    fireEvent.click(screen.getByRole("link", { name: "other organization" }));
+    expect(screen.getByText(/add gateway for other .*\(page 2\)/)).toBeInTheDocument();
   });
 
   it("routes to the setup page for a writer", () => {

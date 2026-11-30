@@ -72,7 +72,9 @@ export const GatewaysOrganization: React.FC = () => {
           </PageLayout>
         }
       />
-      {canAdd && <Route path="add" element={<AddGateway />} />}
+      {/* Keyed by organization: a submit still pending when the organization changes
+          belongs to the unmounted page, so it does not redirect from the new one. */}
+      {canAdd && <Route path="add" element={<AddGateway key={orgId} />} />}
       {canWrite && <Route path="setup/:gatewayId" element={<SetupGateway />} />}
       <Route path="view/:gatewayId" element={<ViewGateway />} />
       {canWrite && <Route path="edit/:gatewayId" element={<EditGateway />} />}
