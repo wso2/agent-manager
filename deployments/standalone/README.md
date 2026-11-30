@@ -1,6 +1,6 @@
 # AMP Lite with Docker Compose
 
-Runs AMP Lite with no Kubernetes, Helm or ingress controller. Every service publishes its own port, and the AI Gateway fronts agent traffic.
+Runs AMP Lite with no Kubernetes, Helm or ingress controller. Every service publishes its own port, and the AI Gateway fronts agent traffic. To run `amp` as a service on a VM or a Mac instead, with only the gateway in Docker, use the installer in [deployments/vm](../vm).
 
 | Service | What it is | Default URL |
 |---|---|---|

@@ -12,6 +12,7 @@ How to run AMP Lite from source, change it and test it. To install and use a rel
 | [cli](../cli) | `amctl`, the command-line client (Go) |
 | [libs/amp-instrumentation](../libs/amp-instrumentation) | Python auto-instrumentation for agents |
 | [deployments/standalone](../deployments/standalone) | The Docker Compose stack, which is also the release bundle |
+| [deployments/vm](../deployments/vm) | `install.sh`, which installs `amp` as a service with the AI Gateway in Docker; attached to each release |
 | [test/e2e](../test/e2e) | End-to-end and live security tests (Ginkgo) |
 | [samples](../samples) | Example agents to run as external agents |
 | [docs/amp-lite](amp-lite) | Architecture, database schema and data model, with their generators |

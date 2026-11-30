@@ -42,7 +42,10 @@ The API is one binary with a module host. It comes in two distributions built fr
 
 ## Deployment
 
-AMP Lite runs on Docker Compose; there is no Kubernetes or Helm. [deployments/standalone](deployments/standalone) holds the stack: ThunderID, the Agent Manager API (which also serves the console) and the AI Gateway (controller and runtime). There is no trace store. Each release attaches the same files as `wso2-agent-manager-standalone-<version>.tar.gz`, pinned to that release's images.
+AMP Lite installs two ways; there is no Kubernetes or Helm yet. Both run the AI Gateway (controller and runtime) in Docker, and there is no trace store.
+
+- **Installer** ([deployments/vm](deployments/vm)): `install.sh` installs `amp` as a service on a Linux VM, a Mac or Windows through WSL2, with the gateway next to it. Each release attaches it with `amp` archives for Linux, macOS and Windows.
+- **Docker Compose** ([deployments/standalone](deployments/standalone)): ThunderID, the Agent Manager API (which also serves the console) and the gateway, all in containers. Each release attaches the same files as `wso2-agent-manager-standalone-<version>.tar.gz`, pinned to that release's images.
 
 ## Getting Started
 
@@ -52,9 +55,9 @@ Run AMP Lite from this checkout with Docker:
 make up
 ```
 
-This builds the images and starts the stack; the console and the API are at http://localhost:9000, or the port set as `AMP_API_PORT` in `deployments/standalone/.env` (sign in as `admin`, password `AMP_ADMIN_PASSWORD` in `deployments/standalone/.env`). `make up-core` starts the `amp-core` distribution instead, without the AI Gateway. For development, `make dev-up` runs the API from source with hot reload and the console with Vite. Run `make help` for the rest.
+This builds the images and starts the stack; the console and the API are at http://localhost:9000, or the port set as `AMP_API_PORT` in `deployments/standalone/.env`. Sign in as `admin` with the password generated on the first start, which `make up` prints the command for (`amp secret show admin-password`). `make up-core` starts the `amp-core` distribution instead, without the AI Gateway. For development, `make dev-up` runs the API from source with hot reload and the console with Vite. Run `make help` for the rest.
 
-- [User guide](docs/user-guide.md): install a release and register agents
+- [User guide](docs/user-guide.md): install a release (with the installer or Docker Compose) and register agents
 - [Developer guide](docs/developer-guide.md): run from source, change the code and run the tests
 
 For the released Agent Manager, which runs on OpenChoreo, see the [Quick Start Guide](https://wso2.com/agent-platform/docs/latest/get-started/quick-start/).
