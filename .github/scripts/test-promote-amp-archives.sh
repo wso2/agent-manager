@@ -29,6 +29,12 @@ if grep -q 'rc' "$out/checksums.txt"; then fail "checksums.txt names a source fi
 (cd "$out" && sha_check checksums.txt) || fail "checksums do not verify"
 echo "ok: promoted"
 
+# An archive the checksums list but the download lacks must stop the promotion.
+mv "$src/amp_v1.0.0-rc1_darwin_amd64.tar.gz" "$work/held-back"
+if bash "$SCRIPT" 1.0.0-rc1 1.0.0 "$src" "$work/out-missing" 2>/dev/null; then fail "an incomplete set was promoted"; fi
+mv "$work/held-back" "$src/amp_v1.0.0-rc1_darwin_amd64.tar.gz"
+echo "ok: incomplete set refused"
+
 # A tampered source archive must stop the promotion.
 echo "tampered" > "$src/amp_v1.0.0-rc1_linux_amd64.tar.gz"
 if bash "$SCRIPT" 1.0.0-rc1 1.0.0 "$src" "$work/out2" 2>/dev/null; then fail "a tampered archive was promoted"; fi

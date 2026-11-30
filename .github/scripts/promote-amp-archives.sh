@@ -34,6 +34,13 @@ for f in "${archives[@]}"; do
 	got="$(sha "$f" | awk '{ print $1 }')"
 	[ "$got" = "$want" ] || { echo "$name does not match its checksum" >&2; exit 1; }
 done
+# Every archive the source release lists must have been downloaded.
+while read -r _ listed; do
+	listed="${listed#\*}"
+	case "$listed" in
+		amp_v"${SRC}"_*) [ -f "$SRC_DIR/$listed" ] || { echo "$listed is listed in checksums.txt but missing" >&2; exit 1; } ;;
+	esac
+done < "$SRC_DIR/checksums.txt"
 
 mkdir -p "$OUT_DIR"
 for f in "${archives[@]}"; do

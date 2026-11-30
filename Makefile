@@ -53,6 +53,7 @@ help:
 	@echo ""
 	@echo "amp release archives:"
 	@echo "  make amp-release-dry-run     - Build the amp archives a release attaches into dist/"
+	@echo ""
 	@echo "🧪 E2E Tests:"
 	@echo "  make e2e-test           - Run E2E tests (stack must be running)"
 	@echo ""
