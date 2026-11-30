@@ -47,10 +47,14 @@ const (
 	maxResponseBytes = (MaxValueBytes+2)/3*4 + 64<<10
 )
 
-var mountName = regexp.MustCompile(`^[a-zA-Z0-9_-]+$`)
+var (
+	mountName     = regexp.MustCompile(`^[a-zA-Z0-9_-]+$`)
+	authMountName = regexp.MustCompile(`^[a-zA-Z0-9_-]+(/[a-zA-Z0-9_-]+)*$`)
+)
 
 func init() {
-	config.RegisterKeys("OPENBAO_ADDR", "OPENBAO_TOKEN", "OPENBAO_KV_MOUNT", "OPENBAO_ALLOW_INSECURE_HTTP")
+	config.RegisterKeys("OPENBAO_ADDR", "OPENBAO_AUTH_METHOD", "OPENBAO_TOKEN", "OPENBAO_APPROLE_MOUNT",
+		"OPENBAO_APPROLE_ROLE_ID", "OPENBAO_APPROLE_SECRET_ID_FILE", "OPENBAO_KV_MOUNT", "OPENBAO_ALLOW_INSECURE_HTTP")
 	vault.Register(Provider, func(vault.Config) (vault.Vault, error) {
 		var opts []Option
 		if raw := strings.TrimSpace(config.Value("OPENBAO_ALLOW_INSECURE_HTTP")); raw != "" {
@@ -62,8 +66,39 @@ func init() {
 				opts = append(opts, AllowInsecureHTTP())
 			}
 		}
-		return New(config.Value("OPENBAO_ADDR"), config.Value("OPENBAO_TOKEN"), config.Value("OPENBAO_KV_MOUNT"), opts...)
+		auth, err := authFromConfig()
+		if err != nil {
+			return nil, err
+		}
+		return New(config.Value("OPENBAO_ADDR"), auth, config.Value("OPENBAO_KV_MOUNT"), opts...)
 	})
+}
+
+// authFromConfig builds the Auth OPENBAO_AUTH_METHOD selects. Settings for the
+// method not selected must be empty, so a half-switched configuration fails at
+// startup rather than silently using the other method.
+func authFromConfig() (Auth, error) {
+	method := strings.ToLower(strings.TrimSpace(config.Value("OPENBAO_AUTH_METHOD")))
+	appRoleSet := strings.TrimSpace(config.Value("OPENBAO_APPROLE_ROLE_ID")) != "" ||
+		strings.TrimSpace(config.Value("OPENBAO_APPROLE_SECRET_ID_FILE")) != ""
+	switch method {
+	case "", AuthToken:
+		if appRoleSet {
+			return nil, errors.New("OPENBAO_APPROLE_* settings need OPENBAO_AUTH_METHOD=approle")
+		}
+		return StaticToken(config.Value("OPENBAO_TOKEN"))
+	case AuthAppRole:
+		if strings.TrimSpace(config.Value("OPENBAO_TOKEN")) != "" {
+			return nil, errors.New("OPENBAO_TOKEN must be empty with OPENBAO_AUTH_METHOD=approle")
+		}
+		return AppRole(AppRoleConfig{
+			Mount:        config.Value("OPENBAO_APPROLE_MOUNT"),
+			RoleID:       config.Value("OPENBAO_APPROLE_ROLE_ID"),
+			SecretIDFile: config.Value("OPENBAO_APPROLE_SECRET_ID_FILE"),
+		})
+	default:
+		return nil, errors.New("OPENBAO_AUTH_METHOD must be token or approle")
+	}
 }
 
 // Option adjusts how New validates its configuration.
@@ -90,16 +125,17 @@ func isLoopback(host string) bool {
 // Vault uses a separate KV path for each write, so a failed SQL transaction
 // cannot overwrite the value referenced by a committed row.
 type Vault struct {
-	endpoint string
-	token    string
-	client   *http.Client
+	base   string // the server origin followed by /v1
+	mount  string
+	auth   Auth
+	client *http.Client
 }
 
 var _ vault.ReferenceVault = (*Vault)(nil)
 
 // New returns a vault for the OpenBao server at address. It accepts https://
 // origins, and http:// only on a loopback host unless AllowInsecureHTTP is given.
-func New(address, token, mount string, opts ...Option) (*Vault, error) {
+func New(address string, auth Auth, mount string, opts ...Option) (*Vault, error) {
 	var o options
 	for _, opt := range opts {
 		opt(&o)
@@ -111,8 +147,8 @@ func New(address, token, mount string, opts ...Option) (*Vault, error) {
 	if u.Scheme == "http" && !isLoopback(u.Hostname()) && !o.allowInsecureHTTP {
 		return nil, errors.New("OPENBAO_ADDR must use HTTPS unless it is a loopback address; set OPENBAO_ALLOW_INSECURE_HTTP=true only for a disposable development or test server")
 	}
-	if strings.TrimSpace(token) == "" || strings.ContainsAny(token, "\r\n") {
-		return nil, errors.New("OPENBAO_TOKEN must be a valid nonempty token")
+	if auth == nil {
+		return nil, errors.New("OpenBao vault needs an auth method")
 	}
 	mount = strings.TrimSpace(mount)
 	if mount == "" {
@@ -122,9 +158,10 @@ func New(address, token, mount string, opts ...Option) (*Vault, error) {
 		return nil, errors.New("OPENBAO_KV_MOUNT must be a single KV v2 mount name")
 	}
 	return &Vault{
-		endpoint: strings.TrimRight(u.String(), "/") + "/v1/" + mount,
-		token:    strings.TrimSpace(token),
-		client:   &http.Client{Timeout: requestTimeout, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
+		base:   strings.TrimRight(u.String(), "/") + "/v1",
+		mount:  mount,
+		auth:   auth,
+		client: &http.Client{Timeout: requestTimeout, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
 	}, nil
 }
 
@@ -297,7 +334,43 @@ func (e requestError) Error() string {
 	return fmt.Sprintf("OpenBao %s returned HTTP %d", e.method, e.code)
 }
 
+// request sends a KV request for path under the mount with the current token.
+// A 403 can mean the token expired or was revoked, or that the policy denies
+// this operation; Abandon and Check rely on the second. When the auth method
+// can get a new token, the token itself is checked: only if it is no longer
+// valid is a new one obtained and the request retried, once.
 func (v *Vault) request(ctx context.Context, method, path string, body, out any) error {
+	tok, err := v.auth.token(ctx, v)
+	if err != nil {
+		return err
+	}
+	err = v.call(ctx, method, "/"+v.mount+path, tok, body, out)
+	var status requestError
+	if !errors.As(err, &status) || status.code != http.StatusForbidden || !v.tokenRevoked(ctx, tok) {
+		return err
+	}
+	if !v.auth.invalidate(tok) {
+		return err
+	}
+	if tok, err = v.auth.token(ctx, v); err != nil {
+		return err
+	}
+	return v.call(ctx, method, "/"+v.mount+path, tok, body, out)
+}
+
+// tokenRevoked reports whether OpenBao no longer accepts tok at all. A token
+// can always look itself up, so a 403 there means it expired or was revoked.
+func (v *Vault) tokenRevoked(ctx context.Context, tok string) bool {
+	if v.auth.method() == AuthToken {
+		return false
+	}
+	err := v.call(ctx, http.MethodGet, "/auth/token/lookup-self", tok, nil, nil)
+	var status requestError
+	return errors.As(err, &status) && status.code == http.StatusForbidden
+}
+
+// call sends one request to path under /v1, with tok unless it is empty.
+func (v *Vault) call(ctx context.Context, method, path, tok string, body, out any) error {
 	var source io.Reader
 	if body != nil {
 		encoded, err := json.Marshal(body)
@@ -306,11 +379,13 @@ func (v *Vault) request(ctx context.Context, method, path string, body, out any)
 		}
 		source = bytes.NewReader(encoded)
 	}
-	req, err := http.NewRequestWithContext(ctx, method, v.endpoint+path, source)
+	req, err := http.NewRequestWithContext(ctx, method, v.base+path, source)
 	if err != nil {
 		return fmt.Errorf("build OpenBao request: %w", err)
 	}
-	req.Header.Set("X-Vault-Token", v.token)
+	if tok != "" {
+		req.Header.Set("X-Vault-Token", tok)
+	}
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}

@@ -97,27 +97,42 @@ SQLite is the default database. To use PostgreSQL, run `make up DB=postgres`, or
 
 Stored secrets are sealed into the database by default. To keep them in a standalone OpenBao server instead:
 
-1. On OpenBao, enable a KV v2 mount for this deployment and create a token limited to the policy in `agent-manager-service/vault/openbao/policy.hcl`.
-2. Put the token in `secrets/openbao-token` next to `amp.yaml`. The folder is git-ignored and mounted read-only into `amp-init` and `amp-api` at `/run/secrets`; the API runs as UID 1000, which must be able to read the file:
+1. On OpenBao, enable a KV v2 mount for this deployment, install the policy in `agent-manager-service/vault/openbao/policy.hcl`, and create an AppRole whose tokens carry it. Keep the token TTLs short; AMP renews the token and logs in again before it expires:
 
    ```bash
-   mkdir -p secrets && printf '%s' 'YOUR_OPENBAO_TOKEN' > secrets/openbao-token && chmod 644 secrets/openbao-token
+   bao secrets enable -path=secret kv-v2
+   bao policy write amp-api agent-manager-service/vault/openbao/policy.hcl
+   bao auth enable approle
+   bao write auth/approle/role/amp-api token_policies=amp-api token_ttl=1h token_max_ttl=24h secret_id_num_uses=0
+   bao read -field=role_id auth/approle/role/amp-api/role-id
    ```
 
-3. Uncomment the OpenBao block in `amp.yaml` and set the address and mount:
+2. Put a secret ID in `secrets/openbao-secret-id` next to `amp.yaml`. The folder is git-ignored and mounted read-only into `amp-init` and `amp-api` at `/run/secrets`; the API runs as UID 1000, which must be able to read the file:
+
+   ```bash
+   mkdir -p secrets && bao write -f -field=secret_id auth/approle/role/amp-api/secret-id > secrets/openbao-secret-id && chmod 644 secrets/openbao-secret-id
+   ```
+
+3. Uncomment the OpenBao block in `amp.yaml` and set the address, role ID and mount:
 
    ```yaml
    secret:
      vault_provider: openbao
    openbao:
      addr: https://openbao.example.com:8200
-     token: "${file:/run/secrets/openbao-token}"
+     auth_method: approle
+     approle_role_id: YOUR_ROLE_ID
+     approle_secret_id_file: /run/secrets/openbao-secret-id
      kv_mount: secret
    ```
 
-4. Run `docker compose up -d`. `/healthz` reports 503 while OpenBao is unreachable, sealed, refuses the token, or the mount is not KV v2.
+4. Run `docker compose up -d`. `/healthz` reports 503 while OpenBao is unreachable, sealed, refuses the login or token, or the mount is not KV v2.
 
-`addr` must be reachable from inside the container and use `https://`; plain `http://` is accepted only for `localhost`. For a disposable development server on the host (`http://host.docker.internal:8200`), also set `allow_insecure_http: true` under `openbao:`; it sends the token unencrypted. To rotate the token, replace the file and restart `amp-api`. [database-schema.md](../../docs/amp-lite/database-schema.md#standalone-openbao) covers how values are stored and switching back to the local vault.
+`addr` must be reachable from inside the container and use `https://`; plain `http://` is accepted only for `localhost`. For a disposable development server on the host (`http://host.docker.internal:8200`), also set `allow_insecure_http: true` under `openbao:`; it sends credentials unencrypted.
+
+AMP reads the secret ID file on every login. To rotate it, write a new secret ID to the file, wait for the next login (at most two thirds of `token_ttl`, or `token_max_ttl`), then destroy the old one with `bao write auth/approle/role/amp-api/secret-id/destroy secret_id=...`. A secret ID with a TTL or use limit must be replaced before it runs out, or logins fail and `/healthz` reports 503 once the current token expires.
+
+For development you can use a fixed token instead: leave out `auth_method` and the `approle_*` keys and set `token: "${file:/run/secrets/openbao-token}"`. AMP never renews a fixed token, so when it expires, replace the file and restart `amp-api`. [database-schema.md](../../docs/amp-lite/database-schema.md#standalone-openbao) covers how values are stored and switching back to the local vault.
 
 On macOS with Colima, keep this folder inside your home folder: Colima shares only that with its VM, and the bind mounts come up empty anywhere else.
 

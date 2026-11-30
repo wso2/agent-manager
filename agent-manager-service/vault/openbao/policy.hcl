@@ -7,3 +7,9 @@ path "secret/destroy/amp/*" {
 path "secret/metadata/amp/*" {
   capabilities = ["delete"]
 }
+path "auth/token/lookup-self" {
+  capabilities = ["read"]
+}
+path "auth/token/renew-self" {
+  capabilities = ["update"]
+}
