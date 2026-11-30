@@ -79,7 +79,7 @@ import {
   useUnsavedChangesGuard,
 } from "@agent-management-platform/shared-component";
 import { useAssignmentDelta } from "../subComponents/agentIdentity/useAssignmentDelta";
-import { DelegatedAccessSection } from "./DelegatedAccessSection";
+import { DelegatedAccessSection, resolveBaseUrl } from "./DelegatedAccessSection";
 
 type IdentityItem = {
   id: string;
@@ -634,14 +634,34 @@ const AgentIdentitySection: React.FC<AgentIdentitySectionProps> = ({
               </Typography>
             </Alert>
           )}
-          <DelegatedAccessSection
-            enabled={runtimeConfig?.identityControlPlaneEnabled === true}
-            consoleUrl={globalConfig.identityPlatformConsoleUrl}
-            orgName={orgId}
-            projectName={projectId}
-            identityId={provisioned ? binding.agentId : undefined}
-            isExternal={isExternal}
-          />
+          {/* Wait for the runtime config before choosing a target: guessing
+              while it loads would briefly link a CP_MANAGED (SaaS) agent to
+              its environment's ThunderID console instead of Identity Platform.
+              The ThunderID target is on-prem only: a deployment that has an
+              Identity Platform console configured (SaaS) but is still on
+              LEGACY_DIRECT keeps the section hidden, since its users have no
+              access to the per-environment ThunderID consoles. */}
+          {runtimeConfig && (
+            runtimeConfig.identityControlPlaneEnabled === true ? (
+              <DelegatedAccessSection
+                target="identityPlatform"
+                consoleUrl={globalConfig.identityPlatformConsoleUrl}
+                orgName={orgId}
+                projectName={projectId}
+                identityId={provisioned ? binding.agentId : undefined}
+                isExternal={isExternal}
+              />
+            ) : !resolveBaseUrl(globalConfig.identityPlatformConsoleUrl) && (
+              <DelegatedAccessSection
+                target="thunder"
+                consoleUrl={thunderInstance?.issuerUrl}
+                orgName={orgId}
+                projectName={projectId}
+                identityId={provisioned ? binding.agentId : undefined}
+                isExternal={isExternal}
+              />
+            )
+          )}
         </Stack>
       </TabPanel>
 
