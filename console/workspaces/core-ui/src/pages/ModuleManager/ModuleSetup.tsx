@@ -76,6 +76,7 @@ function IncludedCard({ module }: { module: UIModuleStatus }) {
             const contents = [
               plugin.pages ? countLabel(plugin.pages, "page") : null,
               plugin.navItems ? countLabel(plugin.navItems, "menu item") : null,
+              plugin.agentTabs ? countLabel(plugin.agentTabs, "agent tab") : null,
               plugin.panels ? countLabel(plugin.panels, "panel") : null,
             ].filter(Boolean);
             return (

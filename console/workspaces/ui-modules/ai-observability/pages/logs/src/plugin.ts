@@ -58,10 +58,9 @@ export const logsPlugin: PluginManifest = {
         import("./Logs.Component").then((m) => ({ default: m.LogsComponent })),
     },
     {
-      type: "nav-item",
+      type: "agent-tab",
       id: "nav",
-      level: "agent",
-      section: "observability",
+      group: "observability",
       order: 20,
       label: "Runtime logs",
       icon: Logs,

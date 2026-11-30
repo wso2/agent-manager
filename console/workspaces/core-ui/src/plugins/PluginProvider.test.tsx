@@ -282,7 +282,7 @@ describe("PluginProvider catalog", () => {
     const { modules: listed } = snapshot();
     expect(listed.map((m: { id: string }) => m.id)).toEqual(["core", "mixed"]);
     expect(listed[0].plugins).toEqual([
-      { id: "core-pages", name: "Core pages", pages: 4, navItems: 2, panels: 0 },
+      { id: "core-pages", name: "Core pages", pages: 4, navItems: 2, agentTabs: 0, panels: 0 },
     ]);
     expect(listed[1].plugins.map((p: { id: string }) => p.id)).toEqual(["ok"]);
     const messages = warn.mock.calls.map((c) => String(c[0]));

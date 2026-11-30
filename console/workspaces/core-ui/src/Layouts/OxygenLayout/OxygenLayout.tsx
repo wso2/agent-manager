@@ -54,7 +54,7 @@ export function OxygenLayout() {
   const [profileOpen, setProfileOpen] = useState(false);
   const { userInfo, logout } = useAuthHooks();
   const navigate = useNavigate();
-  const { orgId, projectId, agentId } = useParams();
+  const { orgId } = useParams();
   const profileManagementEnabled = useFeatureFlag("enableProfileManagement");
   // Only for the avatar's picture: a missing profile keeps the initial rather
   // than popping an error over a page that loaded fine.
@@ -98,22 +98,15 @@ export function OxygenLayout() {
 
   const navigationItems = useNavigationItems();
   const agentTabs = useAgentTabs();
-  // On an agent's pages the agent header frames them. Without tabs (an internal agent
-  // with no environment yet) it still frames the overview, so its Edit and details stay.
-  const agentOverviewPath =
-    orgId && projectId && agentId
-      ? generatePath(absoluteRouteMap.children.org.children.projects.children.agents.path, {
-          orgId,
-          projectId,
-          agentId,
-        })
-      : null;
-  const agentFrame = useMemo(() => {
-    if (agentTabs.length > 0) {
-      return { tabPaths: agentTabs.map((tab) => tab.href), Header: AgentFrameHeader };
-    }
-    return agentOverviewPath ? { tabPaths: [agentOverviewPath], Header: AgentFrameHeader } : null;
-  }, [agentTabs, agentOverviewPath]);
+  // On an agent's pages the agent header frames its tab pages; while the tabs load, the
+  // pages they will link to (see useAgentTabs), so a deep link never swaps headers.
+  const agentFrame = useMemo(
+    () =>
+      agentTabs.framedPaths.length > 0
+        ? { tabPaths: agentTabs.framedPaths, Header: AgentFrameHeader }
+        : null,
+    [agentTabs.framedPaths],
+  );
   const mainItems = navigationItems.filter((item) => item.type === "item");
   const groupedItems = navigationItems.filter(
     (item) => item.type === "section",
@@ -283,7 +276,7 @@ export function OxygenLayout() {
 
         <AppShell.Main>
           <PageFooterProvider value={footer}>
-            <AgentTabsContext.Provider value={agentTabs}>
+            <AgentTabsContext.Provider value={agentTabs.tabs}>
               <AgentFrameProvider value={agentFrame}>
                 <Outlet />
               </AgentFrameProvider>

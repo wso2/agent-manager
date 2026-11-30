@@ -55,7 +55,7 @@ describe("configureAgentPlugin", () => {
     await expect(panel.load?.()).resolves.toEqual({ default: component });
   });
 
-  it("adds a Configure nav item", () => {
-    expect(byId("nav")).toMatchObject({ type: "nav-item", label: "Configure", route: configure });
+  it("adds a Configure agent tab", () => {
+    expect(byId("nav")).toMatchObject({ type: "agent-tab", label: "Configure", route: configure });
   });
 });

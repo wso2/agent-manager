@@ -54,10 +54,9 @@ export const tracesPlugin: PluginManifest = {
         import("./Traces.Component").then((m) => ({ default: m.TracesComponent })),
     },
     {
-      type: "nav-item",
+      type: "agent-tab",
       id: "nav",
-      level: "agent",
-      section: "observability",
+      group: "observability",
       order: 10,
       label: "Traces",
       icon: Workflow,

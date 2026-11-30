@@ -29,7 +29,7 @@ vi.mock("./SecurityPage", () => ({ SecurityPage: () => null }));
 
 import { agentSecurityPlugin } from "./plugin";
 
-const navItem = agentSecurityPlugin.contributions.find((c) => c.type === "nav-item");
+const navItem = agentSecurityPlugin.contributions.find((c) => c.type === "agent-tab");
 const useActivation = (navItem as { useActivation: () => boolean | undefined }).useActivation;
 
 const activationFor = (result: { data?: unknown; isLoading: boolean }) => {

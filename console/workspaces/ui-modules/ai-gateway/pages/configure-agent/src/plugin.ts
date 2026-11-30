@@ -108,10 +108,9 @@ export const configureAgentPlugin: PluginManifest = {
         })),
     },
     {
-      type: "nav-item",
+      type: "agent-tab",
       id: "nav",
-      level: "agent",
-      section: "lifecycle",
+      group: "lifecycle",
       order: 10,
       label: "Configure",
       icon: Settings,

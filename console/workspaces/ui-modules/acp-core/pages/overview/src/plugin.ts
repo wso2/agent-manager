@@ -243,10 +243,9 @@ export const overviewPlugin: PluginManifest = {
     ...comingSoonContributions,
     ...moduleItemContributions,
     {
-      type: "nav-item",
+      type: "agent-tab",
       id: "agent-nav",
-      level: "agent",
-      section: "main",
+      group: "main",
       order: 10,
       label: "Overview",
       icon: LayoutDashboard,

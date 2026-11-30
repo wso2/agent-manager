@@ -58,10 +58,9 @@ export const metricsPlugin: PluginManifest = {
         import("./Metrics.Component").then((m) => ({ default: m.MetricsComponent })),
     },
     {
-      type: "nav-item",
+      type: "agent-tab",
       id: "nav",
-      level: "agent",
-      section: "observability",
+      group: "observability",
       order: 30,
       label: "System metrics",
       icon: Gauge,

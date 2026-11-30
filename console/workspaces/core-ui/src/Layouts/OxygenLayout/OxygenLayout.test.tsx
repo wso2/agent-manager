@@ -21,6 +21,7 @@ import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { OxygenUIThemeProvider, PageContent } from "@wso2/oxygen-ui";
 import {
   PLUGIN_API_VERSION,
+  type PluginAgentTabContribution,
   type PluginNavItemContribution,
   type UIModuleManifest,
 } from "@agent-management-platform/types";
@@ -103,6 +104,14 @@ function nav(
   };
 }
 
+function tab(
+  id: string,
+  path: string,
+  group: PluginAgentTabContribution["group"],
+): PluginAgentTabContribution {
+  return { type: "agent-tab", id, label: id, icon: Icon, route: { path, wildPath: path }, group };
+}
+
 const coreModule: UIModuleManifest = {
   id: "core",
   name: "Core",
@@ -152,13 +161,9 @@ const coreModule: UIModuleManifest = {
           section: "footer",
         }),
         nav("Agents", "project", "/org/:orgId/project/:projectId/agents", { section: "main" }),
-        nav("Deploy", "agent", "/org/:orgId/project/:projectId/agents/:agentId/env/:envId", {
-          section: "lifecycle",
-        }),
-        nav("Agent overview", "agent", "/org/:orgId/project/:projectId/agents/:agentId", {
-          section: "main",
-          activePaths: ["/org/:orgId/project/:projectId/agents/:agentId"],
-        }),
+        // Listed out of order: tabs sort by group, then order.
+        tab("Deploy", "/org/:orgId/project/:projectId/agents/:agentId/env/:envId", "lifecycle"),
+        tab("Agent overview", "/org/:orgId/project/:projectId/agents/:agentId", "main"),
       ],
     },
   ],
@@ -400,6 +405,36 @@ describe("OxygenLayout navigation", () => {
     mocks.envs = { environments: [], isLoading: false };
     renderAt("/org/acme/project/p1/agents/a1");
     expect(screen.getByTestId("framed")).toHaveTextContent("/org/acme/project/p1/agents/a1");
+  });
+
+  it("frames an agent's tab pages, in group order, with old-style agent pages after them", () => {
+    mocks.agent = { data: { provisioning: { type: "external" } }, isLoading: false };
+    renderAt("/org/acme/project/p1/agents/a1", [
+      {
+        kind: "nav-item",
+        mountPoint: "nav",
+        moduleName: "legacy-agent",
+        level: "component",
+        title: "Legacy agent page",
+        route: "/org/:orgId/project/:projectId/agents/:agentId/legacy",
+        icon: <Icon />,
+      },
+    ]);
+    expect(screen.getByTestId("framed")).toHaveTextContent(
+      [
+        "/org/acme/project/p1/agents/a1",
+        "/org/acme/project/p1/agents/a1/env/dev",
+        "/org/acme/project/p1/agents/a1/legacy",
+      ].join(","),
+    );
+  });
+
+  it("frames a tab page deep-linked while the agent loads, so its header doesn't swap", () => {
+    mocks.agent = { isLoading: true };
+    renderAt("/org/acme/project/p1/agents/a1/env/dev");
+    expect(screen.getByTestId("framed").textContent).toContain(
+      "/org/acme/project/p1/agents/a1/env/dev",
+    );
   });
 
   it("frames no page outside an agent", () => {

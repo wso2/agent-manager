@@ -152,10 +152,9 @@ export const agentIdentityPlugin: PluginManifest = {
       useActivation: useAgentIdentitiesNav,
     },
     {
-      type: "nav-item",
+      type: "agent-tab",
       id: "agent-id-nav",
-      level: "agent",
-      section: "security",
+      group: "security",
       // Before Credentials (10).
       order: 0,
       label: "Agent ID",

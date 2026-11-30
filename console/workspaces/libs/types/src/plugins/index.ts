@@ -139,10 +139,13 @@ export type PluginNavRequirement =
       module: string;
     };
 
-/** A left-navigation entry. */
+/**
+ * A left-navigation entry, at org or project level. An agent's own pages are tabs,
+ * contributed as `agent-tab` instead.
+ */
 export interface PluginNavItemContribution extends PluginContributionBase {
   type: "nav-item";
-  level: PluginLevel;
+  level: Exclude<PluginLevel, "agent">;
   label: string;
   icon: IconType;
   route: PluginNavRoute;
@@ -158,10 +161,6 @@ export interface PluginNavItemContribution extends PluginContributionBase {
    * "observability", "evaluation", "cost", "infrastructure" and "manage".
    * A project-level item shows only inside a project, and replaces an
    * org-level item with the same label there.
-   *
-   * Agent-level items are the tabs of an agent's pages instead; their slots,
-   * which set the tab order, are "main", "lifecycle", "security",
-   * "observability", "evaluation" and "footer".
    *
    * Items without a known section are appended after everything else.
    */
@@ -188,6 +187,35 @@ export interface PluginNavItemContribution extends PluginContributionBase {
   dividerBefore?: boolean;
   /** Pin the item to the bottom of the navigation (e.g. Settings). */
   pinBottom?: boolean;
+}
+
+/** Where an agent tab sits: groups set the tab order, in this order. */
+export const AGENT_TAB_GROUPS = [
+  "main",
+  "lifecycle",
+  "security",
+  "observability",
+  "evaluation",
+  "footer",
+] as const;
+export type AgentTabGroup = (typeof AGENT_TAB_GROUPS)[number];
+
+/**
+ * A tab on an agent's pages (Overview, Configure, Credentials, ...), shown under the
+ * agent's header. Tabs are ordered by `group`, then `order`.
+ */
+export interface PluginAgentTabContribution extends PluginContributionBase {
+  type: "agent-tab";
+  label: string;
+  icon: IconType;
+  /** The tab's page; an `:envId` in it is filled with the environment in scope. */
+  route: PluginNavRoute;
+  /** Extra URL patterns that also select the tab (e.g. a page under it). */
+  activePaths?: string[];
+  /** Defaults to "main". */
+  group?: AgentTabGroup;
+  /** Sort key within the group; lower comes first. Defaults to 0. */
+  order?: number;
 }
 
 /**
@@ -293,6 +321,7 @@ export const PLUGIN_MOUNT_POINTS = {
 export type PluginContribution =
   | PluginRouteContribution
   | PluginNavItemContribution
+  | PluginAgentTabContribution
   | PluginPanelContribution
   | PluginAgentTypeContribution
   | PluginResourceSummaryContribution;

@@ -44,6 +44,7 @@ import {
 } from "react";
 import {
   absoluteRouteMap,
+  AGENT_TAB_GROUPS,
   globalConfig,
   PLUGIN_API_VERSION,
   PLUGIN_MOUNT_POINTS,
@@ -53,6 +54,7 @@ import {
   type PluginLevel,
   type PluginManifest,
   type PluginNavItemContribution,
+  type PluginAgentTabContribution,
   type PluginPanelContribution,
   type UIModuleInstallPhase,
   type UIModuleManifest,
@@ -82,6 +84,11 @@ export interface ActivePluginRoute {
 }
 
 export interface ActivePluginNavItem extends PluginNavItemContribution {
+  key: string;
+  pluginId: string;
+}
+
+export interface ActivePluginAgentTab extends PluginAgentTabContribution {
   key: string;
   pluginId: string;
 }
@@ -754,7 +761,9 @@ export function usePluginRoutes(level: PluginLevel): ActivePluginRoute[] {
  * Every active plugin nav item for one level, in any section, sorted by
  * `order`. Pending items are hidden until their activation settles.
  */
-export function usePluginNavItemsForLevel(level: PluginLevel): ActivePluginNavItem[] {
+export function usePluginNavItemsForLevel(
+  level: PluginNavItemContribution["level"],
+): ActivePluginNavItem[] {
   const contributions = useContributions();
   return useMemo(() => {
     const items: ActivePluginNavItem[] = [];
@@ -767,6 +776,24 @@ export function usePluginNavItemsForLevel(level: PluginLevel): ActivePluginNavIt
   }, [contributions, level]);
 }
 
+/**
+ * Every active agent tab, in group order (AGENT_TAB_GROUPS) and then by `order`.
+ * Pending tabs are hidden until their activation settles.
+ */
+export function usePluginAgentTabs(): ActivePluginAgentTab[] {
+  const contributions = useContributions();
+  return useMemo(() => {
+    const tabs: ActivePluginAgentTab[] = [];
+    for (const { plugin, contribution, key, state } of contributions) {
+      if (contribution.type === "agent-tab" && state === true) {
+        tabs.push({ ...contribution, key, pluginId: plugin.id });
+      }
+    }
+    const rank = (tab: ActivePluginAgentTab) => AGENT_TAB_GROUPS.indexOf(tab.group ?? "main");
+    return tabs.sort((a, b) => rank(a) - rank(b) || (a.order ?? 0) - (b.order ?? 0));
+  }, [contributions]);
+}
+
 // ---------------------------------------------------------------------------
 // Module manager
 
@@ -775,6 +802,7 @@ export interface UIModulePluginStatus {
   name: string;
   pages: number;
   navItems: number;
+  agentTabs: number;
   panels: number;
 }
 
@@ -820,6 +848,7 @@ export function useUIModuleManager() {
           name: plugin.name,
           pages: count("route"),
           navItems: count("nav-item"),
+          agentTabs: count("agent-tab"),
           panels: count("panel"),
         };
       }),

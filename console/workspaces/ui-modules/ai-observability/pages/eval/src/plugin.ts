@@ -140,10 +140,9 @@ export const evalPlugin: PluginManifest = {
       useActivation: () => useFeatureAccess("evaluator_read"),
     },
     {
-      type: "nav-item",
+      type: "agent-tab",
       id: "monitors-nav",
-      level: "agent",
-      section: "evaluation",
+      group: "evaluation",
       order: 10,
       label: "Monitors",
       icon: MonitorCheck,

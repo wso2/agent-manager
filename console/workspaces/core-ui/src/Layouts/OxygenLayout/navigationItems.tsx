@@ -33,8 +33,10 @@ import {
 } from "@agent-management-platform/api-client";
 import { useOrgEnvironmentsState } from "@agent-management-platform/shared-component";
 import { useExternalNavItems } from "@agent-management-platform/views";
+import { absoluteRouteMap } from "@agent-management-platform/types";
 import type { NavigationItem, NavigationSection } from "./LeftNavigation";
 import {
+  usePluginAgentTabs,
   usePluginNavItemsForLevel,
   type ActivePluginNavItem,
 } from "../../plugins";
@@ -51,7 +53,7 @@ import {
 // plugin cannot get lost.
 //
 // Agent-level items are not in the menu: they are the tabs of an agent's pages
-// (see useAgentTabs), ordered by AGENT_TAB_SLOTS.
+// (see useAgentTabs), contributed as `agent-tab`.
 interface NavSlot {
   key: string;
   title?: string;
@@ -81,14 +83,10 @@ const NAV_LAYOUT: NavSlot[] = [
   { key: "footer" },
 ];
 
-const AGENT_TAB_SLOTS = [
-  "main",
-  "lifecycle",
-  "security",
-  "observability",
-  "evaluation",
-  "footer",
-];
+/** Agent-level nav items passed the legacy way (externalPageModules) become agent tabs. */
+const LEGACY_AGENT_LEVEL = "component";
+
+const AGENT_OVERVIEW_PATH = absoluteRouteMap.children.org.children.projects.children.agents.path;
 
 /** Legacy (externalPageModules) nav items shown in the fixed menu. */
 const LEGACY_MENU_LEVELS = new Set(["org", "project"]);
@@ -210,40 +208,85 @@ export interface AgentTab {
   isActive: boolean;
 }
 
-/**
- * The tabs of an agent's pages: every active agent-level nav item, in sidebar
- * slot order and then item order. Empty outside an agent's pages.
- */
-export function useAgentTabs(): AgentTab[] {
-  const { orgId, projectId, agentId, envId } = useParams();
-  const { data: agent } = useRouteAgent();
-  const { environments } = useOrgEnvironmentsState(orgId);
-  const { pathname } = useLocation();
-  const items = usePluginNavItemsForLevel("agent");
+export interface AgentTabsState {
+  /** The tabs, once the agent (and, for an internal agent, its environments) has loaded. */
+  tabs: AgentTab[];
+  /**
+   * The pages the agent header frames (see AgentFrame). While the tabs are still
+   * loading these are the pages the tabs will link to, so a deep link to a tab never
+   * shows its own header first and then swaps. With no tabs, the overview alone.
+   */
+  framedPaths: string[];
+}
 
-  const defaultEnv =
-    envId ?? (environments.length > 0 ? environments[0]?.name : "");
-  if (
-    !(orgId && projectId && agentId) ||
-    !(agent?.provisioning.type === "external" || defaultEnv)
-  ) {
-    return [];
+const NO_AGENT: AgentTabsState = { tabs: [], framedPaths: [] };
+
+/**
+ * The tabs of an agent's pages: every active agent tab, in group order and then by
+ * `order`, followed by agent-level nav items passed to CoreUI the legacy way
+ * (externalPageModules, level "component"). Nothing outside an agent's pages.
+ */
+export function useAgentTabs(): AgentTabsState {
+  const { orgId, projectId, agentId, envId } = useParams();
+  const { data: agent, isLoading: isLoadingAgent } = useRouteAgent();
+  const { environments, isLoading: isLoadingEnvironments } = useOrgEnvironmentsState(orgId);
+  const { pathname } = useLocation();
+  const pluginTabs = usePluginAgentTabs();
+  const externalNavItems = useExternalNavItems();
+
+  if (!(orgId && projectId && agentId)) return NO_AGENT;
+
+  const legacyTabs = externalNavItems.filter((item) => item.level === LEGACY_AGENT_LEVEL);
+  const overviewPath = generatePath(AGENT_OVERVIEW_PATH, { orgId, projectId, agentId });
+  const isExternal = agent?.provisioning.type === "external";
+  const loading = isLoadingAgent || (!isExternal && isLoadingEnvironments);
+
+  if (loading) {
+    // The current page, when it is one of the tabs' pages: matched by pattern, since the
+    // layout doesn't see a child route's params (an environment page's :envId).
+    const patterns = [
+      ...pluginTabs.flatMap((tab) => [tab.route.path, tab.route.wildPath]),
+      ...legacyTabs.map((item) => item.route),
+    ];
+    const current = pathname.replace(/\/+$/, "");
+    const onTabPage = patterns.some((pattern) => !!matchPath(pattern, current));
+    return {
+      tabs: [],
+      framedPaths: onTabPage && current !== overviewPath ? [overviewPath, current] : [overviewPath],
+    };
   }
 
+  const defaultEnv = envId ?? (environments.length > 0 ? environments[0]?.name : "");
+  // An internal agent's pages need an environment; without one it has no tabs.
+  if (!(isExternal || defaultEnv)) return { tabs: [], framedPaths: [overviewPath] };
+
   const params = { orgId, projectId, agentId, envId: defaultEnv };
-  const rank = (section?: string) => {
-    const index = AGENT_TAB_SLOTS.indexOf(section ?? "");
-    return index === -1 ? AGENT_TAB_SLOTS.length : index;
-  };
-  return [...items]
-    .sort((a, b) => rank(a.section) - rank(b.section))
-    .map((item) => ({
-      key: item.key,
-      label: item.label,
-      icon: <item.icon size={16} />,
-      href: generatePath(item.route.path, params),
-      isActive: [item.route.wildPath, ...(item.activePaths ?? [])].some(
-        (pattern) => !!matchPath(pattern, pathname),
-      ),
-    }));
+  const isActive = (patterns: string[]) => patterns.some((p) => !!matchPath(p, pathname));
+  const tabs: AgentTab[] = [
+    ...pluginTabs.flatMap((tab): AgentTab[] => {
+      const href = tryGeneratePath(tab.route.path, params);
+      return href
+        ? [{
+            key: tab.key,
+            label: tab.label,
+            icon: <tab.icon size={16} />,
+            href,
+            isActive: isActive([tab.route.wildPath, ...(tab.activePaths ?? [])]),
+          }]
+        : [];
+    }),
+    ...legacyTabs.flatMap((item): AgentTab[] => {
+      const href = tryGeneratePath(item.route, params);
+      return href
+        ? [{
+            key: `legacy:${item.moduleName}:${item.route}`,
+            label: item.title,
+            icon: item.icon,
+            href,
+            isActive: isActive([item.route]),
+          }]
+        : [];
+    }),
+  ];
+  return { tabs, framedPaths: tabs.length ? tabs.map((tab) => tab.href) : [overviewPath] };
 }

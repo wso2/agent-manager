@@ -26,7 +26,6 @@ import {
   Chip,
   Divider,
   Form,
-  MenuItem,
   PageContent,
   Skeleton,
   Stack,
@@ -35,6 +34,7 @@ import {
 import { Bot, Cpu, Lock, Network, Plug } from "@wso2/oxygen-ui-icons-react";
 import { useAuthHooks } from "@agent-management-platform/auth";
 import { HostingDiagram, type HostingVariant } from "./HostingDiagram";
+import { ProjectPickerDialog } from "./ProjectPickerDialog";
 import { useListAllProjects, useListOrgAgents } from "@agent-management-platform/api-client";
 import { useResourceAccess } from "@agent-management-platform/feature-management";
 import {
@@ -44,7 +44,6 @@ import {
 import {
   ModuleRequiredDialog,
   RadioMark,
-  TextInput,
   returnToState,
   useAgentTypesState,
   usePageFooter,
@@ -274,7 +273,7 @@ export const Home: React.FC = () => {
 
   const [kind, setKind] = useState<ResourceKind>("agent");
   const [agentTypeKey, setAgentTypeKey] = useState<string>();
-  const [projectChoice, setProjectChoice] = useState<string>();
+  const [projectPickerOpen, setProjectPickerOpen] = useState(false);
   const [runtimeDialogOpen, setRuntimeDialogOpen] = useState(false);
 
   const summaryOf = (pluginId: string) => {
@@ -336,12 +335,23 @@ export const Home: React.FC = () => {
   // Only once the agent types have settled: while the runtime module activates the list
   // can hold just the external type, and the lock would be wrong.
   const showLockedHosting = !agentTypesPending && agentTypes.length < 2;
-  // A choice made in another organization (the page stays mounted across orgs) is
-  // dropped rather than linking to a project this one doesn't have.
-  const projectName =
-    (projectChoice && projectList.some((p) => p.metadata.name === projectChoice)
-      ? projectChoice
-      : undefined) ?? projectList[0]?.metadata.name;
+  // With one project the agent goes straight there; with more, the user picks one when
+  // they continue (ProjectPickerDialog).
+  const projectName = projectList[0]?.metadata.name;
+  const projectOptions = useMemo(
+    () =>
+      projectList.map((p) => ({
+        name: p.metadata.name,
+        displayName: p.spec.displayName || p.metadata.name,
+      })),
+    [projectList],
+  );
+  const openAgentForm = (project: string) => {
+    if (!agentType) return;
+    navigate(generatePath(agentType.route.path, { orgId, projectId: project }), {
+      state: returnToState(location),
+    });
+  };
   // Whether the org has projects is only known once the list has loaded.
   const projectsKnown = !isLoadingProjects && !projectsFailed;
 
@@ -355,17 +365,22 @@ export const Home: React.FC = () => {
   if (kind === "agent") {
     summaryLine = `Agent${agentType ? ` · ${hostingTitle(agentType.title)}` : ""}`;
     ctaLabel = agentType?.ctaLabel ?? "Create agent";
-    if (!projectsKnown || (!canWriteProject && projectList.length === 0)) ctaDisabled = true;
+    // Wait for the projects. With a project, the agent needs a settled agent type to
+    // create; without one, the user starts with a new project, which only a writer can.
+    const noAgentType = agentTypesPending || !agentType;
+    if (!projectsKnown || (projectName ? noAgentType : !canWriteProject)) {
+      ctaDisabled = true;
+    }
     onCreate = () => {
-      if (projectName && agentType) {
-        navigate(generatePath(agentType.route.path, { orgId, projectId: projectName }), {
-          state: returnToState(location),
-        });
-      } else {
+      if (!projectName) {
         // An agent lives in a project, so an organization without one starts there.
         navigate(generatePath(orgRoutes.children.newProject.path, { orgId }), {
           state: returnToState(location),
         });
+      } else if (projectList.length > 1) {
+        setProjectPickerOpen(true);
+      } else {
+        openAgentForm(projectName);
       }
     };
     if (isLoadingProjects) ctaLabel = "Loading projects…";
@@ -389,6 +404,16 @@ export const Home: React.FC = () => {
 
   return (
     <PageContent fullWidth footer={footer}>
+      <ProjectPickerDialog
+        open={projectPickerOpen}
+        projects={projectOptions}
+        actionLabel={agentType?.ctaLabel ?? "Create agent"}
+        onContinue={(project) => {
+          setProjectPickerOpen(false);
+          openAgentForm(project);
+        }}
+        onClose={() => setProjectPickerOpen(false)}
+      />
       <ModuleRequiredDialog
         itemLabel={runtimeDialogOpen ? "Platform-hosted agent" : null}
         module="Agent Runtime"
@@ -487,22 +512,6 @@ export const Home: React.FC = () => {
                     />
                   )}
                 </Box>
-                {projectList.length > 1 && (
-                  <Box sx={{ maxWidth: 320 }}>
-                    <TextInput
-                      select
-                      label="Project"
-                      value={projectName ?? ""}
-                      onChange={(event) => setProjectChoice(event.target.value)}
-                    >
-                      {projectList.map((project) => (
-                        <MenuItem key={project.metadata.name} value={project.metadata.name}>
-                          {project.spec.displayName || project.metadata.name}
-                        </MenuItem>
-                      ))}
-                    </TextInput>
-                  </Box>
-                )}
               </Stack>
             )}
           </Stack>

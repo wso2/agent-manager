@@ -80,13 +80,9 @@ export const resourceListingPlugin: PluginManifest = {
         path: orgNav.projectListing.path,
         wildPath: orgNav.projectListing.path,
       },
-      // Also a project's overview and edit pages; its agents highlight Agents
-      // and its events highlight Events.
-      activePaths: [
-        orgNav.newProject.path,
-        orgNav.projects.path,
-        orgNav.projects.children.edit.path,
-      ],
+      // Also the new-project page. A project's own pages can't highlight it: it is hidden
+      // inside a project (orgOnly).
+      activePaths: [orgNav.newProject.path],
     },
     {
       type: "nav-item",

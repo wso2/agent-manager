@@ -63,10 +63,9 @@ export const agentSecurityPlugin: PluginManifest = {
         import("./SecurityPage").then((m) => ({ default: m.SecurityPage })),
     },
     {
-      type: "nav-item",
+      type: "agent-tab",
       id: "credentials-nav",
-      level: "agent",
-      section: "security",
+      group: "security",
       order: 10,
       label: "Credentials",
       icon: ShieldCheck,
