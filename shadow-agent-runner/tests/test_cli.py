@@ -218,7 +218,9 @@ def test_scan_without_agent_manager_variables_saves_only(monkeypatch: pytest.Mon
 
 
 _STOPPED_SCAN = """
-import os, sys, time
+import os, signal, sys, time
+# A CI runner can start the tests with Ctrl-C ignored; a terminal's Ctrl-C reaches the runner as it would here.
+signal.signal(signal.SIGINT, signal.default_int_handler)
 from pathlib import Path
 import amp_shadow_runner.fetch as fetch
 import amp_shadow_runner.pipeline as pipeline
