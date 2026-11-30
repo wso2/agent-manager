@@ -496,6 +496,15 @@ agentManagerService:
       existingSecret: ""
       # checkov:skip=CKV_SECRET_6:Kubernetes Secret data key
       existingSecretKey: "thunder-client-secret"
+    # Token audience check for identity-secured MCP servers. When enabled, the
+    # gateway accepts an MCP access token only if it was issued for that MCP
+    # server's URL, so a token for one MCP server is rejected on another.
+    # Agents must request their token with the MCP server's URL as the RFC 8707
+    # resource parameter (the console's token snippet already does this).
+    # Gateways whose mcp-auth policy is older than v1.3.0 skip the check.
+    # Boolean, not a quoted string, so setting it to false actually disables it.
+    mcpAudienceValidation:
+      enabled: true
   # Certificate configuration
   certificates:
     # REQUIRED: Kubernetes secret name containing TLS certificates
