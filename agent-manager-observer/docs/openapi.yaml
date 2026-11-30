@@ -1185,7 +1185,6 @@ components:
             - type: string
             - type: object
             - type: array
-              maxItems: 1000
               items: {}
         output:
           description: Output data (type varies by kind)
@@ -1194,7 +1193,6 @@ components:
             - type: string
             - type: object
             - type: array
-              maxItems: 1000
               items: {}
         status:
           $ref: "#/components/schemas/SpanStatus"
