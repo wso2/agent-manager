@@ -163,7 +163,10 @@ func TestDeleteAgentWithoutImageCleaner(t *testing.T) {
 func imageOwningAgentOC(deleteComponent func(context.Context) error) *clientmocks.OpenChoreoClientMock {
 	oc := deletableAgentOC(deleteComponent)
 	oc.GetComponentFunc = func(context.Context, string, string, string) (*models.AgentResponse, error) {
-		return &models.AgentResponse{HasBuildWorkflow: true}, nil
+		return &models.AgentResponse{
+			Provisioning:     models.Provisioning{Type: string(utils.InternalAgent)},
+			HasBuildWorkflow: true,
+		}, nil
 	}
 	return oc
 }
@@ -174,9 +177,18 @@ func TestDeleteAgentDoesNotDeleteSharedOrUnknownImages(t *testing.T) {
 		agent     *models.AgentResponse
 		lookupErr error
 	}{
-		{name: "kind with source build settings", agent: &models.AgentResponse{KindName: "shared", Build: &models.Build{Type: "docker"}}},
-		{name: "legacy kind without kind label", agent: &models.AgentResponse{Build: &models.Build{Type: "docker"}}},
-		{name: "no workflow", agent: &models.AgentResponse{}},
+		{name: "kind with source build settings", agent: &models.AgentResponse{
+			Provisioning: models.Provisioning{Type: string(utils.InternalAgent)},
+			KindName:     "shared", Build: &models.Build{Type: "docker"}, HasBuildWorkflow: true,
+		}},
+		{name: "legacy kind without kind label", agent: &models.AgentResponse{
+			Provisioning: models.Provisioning{Type: string(utils.InternalAgent)}, Build: &models.Build{Type: "docker"},
+		}},
+		{name: "no workflow", agent: &models.AgentResponse{Provisioning: models.Provisioning{Type: string(utils.InternalAgent)}}},
+		{name: "build workflow without provisioning label", agent: &models.AgentResponse{HasBuildWorkflow: true}},
+		{name: "build workflow with unknown provisioning type", agent: &models.AgentResponse{
+			Provisioning: models.Provisioning{Type: "unknown"}, HasBuildWorkflow: true,
+		}},
 		{name: "missing component on retry", lookupErr: utils.ErrNotFound},
 		{name: "transient lookup failure", lookupErr: errors.New("read unavailable")},
 	} {

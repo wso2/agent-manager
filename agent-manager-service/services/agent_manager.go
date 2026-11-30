@@ -1859,9 +1859,11 @@ func (s *agentManagerService) SetComponentImageCleaner(cleaner ComponentImageCle
 // delete is accepted: a registry cleanup that finds images through the component's Workload
 // can still see it while OpenChoreo is removing the component.
 //
-// Only a component with its own build workflow owns build images. Kind instances
-// use their source agent's repository. If the component cannot be read (including
-// an already-gone retry), leave images for operator cleanup rather than guessing.
+// Only an internal agent's component with its own build workflow owns build images. Kind
+// instances use their source agent's repository, and a component without Agent Manager's
+// internal provisioning label (another product's component, or an unknown type) is not
+// known to be built by Agent Manager. If the component cannot be read (including an
+// already-gone retry), leave images for operator cleanup rather than guessing.
 func (s *agentManagerService) cleanupAgentImagesAsync(ctx context.Context, ouID, projectName, agentName string, ownsBuildImages bool) {
 	if s.imageCleaner == nil || !ownsBuildImages {
 		return
@@ -3395,7 +3397,8 @@ func (s *agentManagerService) deleteAgent(ctx context.Context, ouID string, proj
 	} else {
 		isExternalAgent = isExternalProvisioned(agentComp)
 		isA2AAgent = a2aCapable(agentComp)
-		ownsBuildImages = !isExternalAgent && agentComp.KindName == "" && agentComp.HasBuildWorkflow
+		ownsBuildImages = agentComp.Provisioning.Type == string(utils.InternalAgent) &&
+			agentComp.KindName == "" && agentComp.HasBuildWorkflow
 	}
 
 	// Recheck immediately before the actual delete call (the commit point) rather
