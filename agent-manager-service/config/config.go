@@ -139,6 +139,11 @@ type Config struct {
 	// IdentityManagementMode controls project AgentID creation. Existing
 	// installations remain on direct environment-Thunder management.
 	IdentityManagementMode string
+	// MCPAudienceValidationEnabled makes the gateway check the token audience on
+	// Agent Identity MCP proxies (mcp-auth "audiences" = the proxy's public URL).
+	// Off by default so released behaviour is unchanged; only takes effect on
+	// gateways that report mcp-auth v1.3.0 or newer.
+	MCPAudienceValidationEnabled bool
 
 	// RootOUHandle identifies the root/admin Organization Unit in Thunder.
 	// Client-credentials tokens issued to this OU are allowed to access any

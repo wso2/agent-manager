@@ -89,10 +89,16 @@ func (s *MCPProxyService) MCPResourceServerIdentifier(ctx context.Context, ouID 
 		return "", err
 	}
 
+	return mcpIdentifierFor(gateway, proxy)
+}
+
+// mcpIdentifierFor is the canonical public URL of proxy on gateway. Resource-server registration
+// (both identity modes) and the gateway audience policy all use it, so they always compare equal.
+func mcpIdentifierFor(gateway *models.Gateway, proxy *models.MCPProxy) (string, error) {
 	cfg := proxy.Configuration
 	gatewayContext := mcpGatewayContext(proxy, "")
 	cfg.Context = &gatewayContext
-	return buildMCPProxyURL(gateway, cfg), nil
+	return thundersvc.CanonicalMCPResourceIdentifier(buildMCPProxyURL(gateway, cfg))
 }
 
 // EnsureResourceServer ensures proxy's resource server and given actions
