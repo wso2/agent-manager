@@ -27,6 +27,7 @@ import (
 
 	"github.com/wso2/agent-manager/agent-manager-service/config"
 	"github.com/wso2/agent-manager/agent-manager-service/models"
+	"github.com/wso2/agent-manager/agent-manager-service/reconcile"
 )
 
 func setAudienceFlag(t *testing.T, on bool) {
@@ -53,6 +54,13 @@ func audienceGateway(t *testing.T, authVersion string) *models.Gateway {
 // already on the gateway (nil for an empty one).
 func identityKind(t *testing.T, gw *models.Gateway, stored []byte) (*MCPProxyKind, models.ArtifactRef) {
 	t.Helper()
+	return identityKindIn(t, []*models.Gateway{gw}, []string{gw.UUID.String()}, stored)
+}
+
+// identityKindIn is identityKind for an environment holding gateways, with the binding placed on placed
+// (none on a first deploy).
+func identityKindIn(t *testing.T, gateways []*models.Gateway, placed []string, stored []byte) (*MCPProxyKind, models.ArtifactRef) {
+	t.Helper()
 	ctxPath := "/default/weather"
 	proxy := &models.MCPProxy{
 		Handle: "weather",
@@ -62,26 +70,26 @@ func identityKind(t *testing.T, gw *models.Gateway, stored []byte) (*MCPProxyKin
 			Security: identityEnabledSecurity(),
 		},
 	}
-	envUUID := uuid.MustParse(testMCPEnvUUID)
 	ref := models.ArtifactRef{OUID: "org", ArtifactUUID: uuid.New()}
-	deployments := deployedTo(gw.UUID.String())
+	deployments := deployedTo(placed...)
 	deployments.GetPullableFunc = func(context.Context, string, uuid.UUID, string) (*models.Deployment, error) {
 		return &models.Deployment{Content: stored}, nil
 	}
 	return &MCPProxyKind{
-		gatewayRepo:    gatewayFixtureRepo(t, testMCPEnvUUID, []*models.Gateway{gw}),
+		gatewayRepo:    gatewayFixtureRepo(t, testMCPEnvUUID, gateways),
 		deploymentRepo: deployments,
 		load: func(context.Context, models.ArtifactRef) (*mcpArtifact, error) {
 			return &mcpArtifact{
-				deployable: proxy, proxyHandle: "weather", environmentUUID: envUUID, source: proxy,
+				deployable: proxy, proxyHandle: "weather", source: proxy,
 			}, nil
 		},
 	}, ref
 }
 
-func renderedAudiences(t *testing.T, kind *MCPProxyKind, ref models.ArtifactRef) []string {
+// renderedAudiences renders ref the way the core does when the content is deployed on gw.
+func renderedAudiences(t *testing.T, kind *MCPProxyKind, ref models.ArtifactRef, gw *models.Gateway) []string {
 	t.Helper()
-	rendered, err := kind.Render(context.Background(), ref)
+	rendered, err := kind.Render(reconcile.WithRenderGateway(context.Background(), gw.UUID), ref)
 	require.NoError(t, err)
 	got, err := storedMCPAudiences(rendered.Content)
 	require.NoError(t, err)
@@ -93,29 +101,67 @@ func TestMCPProxyKindRender_AudienceMatrix(t *testing.T) {
 
 	t.Run("flag off: nothing emitted, even on a new gateway", func(t *testing.T) {
 		setAudienceFlag(t, false)
-		kind, ref := identityKind(t, audienceGateway(t, "v1.3.0"), nil)
-		assert.Empty(t, renderedAudiences(t, kind, ref))
+		gw := audienceGateway(t, "v1.3.0")
+		kind, ref := identityKind(t, gw, nil)
+		assert.Empty(t, renderedAudiences(t, kind, ref, gw))
 	})
 	t.Run("flag on, supported gateway: the proxy URL", func(t *testing.T) {
 		setAudienceFlag(t, true)
-		kind, ref := identityKind(t, audienceGateway(t, "v1.3.0"), nil)
-		assert.Equal(t, []string{url}, renderedAudiences(t, kind, ref))
+		gw := audienceGateway(t, "v1.3.0")
+		kind, ref := identityKind(t, gw, nil)
+		assert.Equal(t, []string{url}, renderedAudiences(t, kind, ref, gw))
 	})
 	t.Run("flag on, old gateway: nothing emitted", func(t *testing.T) {
 		setAudienceFlag(t, true)
-		kind, ref := identityKind(t, audienceGateway(t, "v1.2.1"), nil)
-		assert.Empty(t, renderedAudiences(t, kind, ref))
+		gw := audienceGateway(t, "v1.2.1")
+		kind, ref := identityKind(t, gw, nil)
+		assert.Empty(t, renderedAudiences(t, kind, ref, gw))
 	})
 	t.Run("flag on, manifest not reported, nothing deployed: nothing emitted", func(t *testing.T) {
 		setAudienceFlag(t, true)
-		kind, ref := identityKind(t, audienceGateway(t, ""), nil)
-		assert.Empty(t, renderedAudiences(t, kind, ref))
+		gw := audienceGateway(t, "")
+		kind, ref := identityKind(t, gw, nil)
+		assert.Empty(t, renderedAudiences(t, kind, ref, gw))
 	})
 	t.Run("flag on, manifest not reported, audience deployed: kept", func(t *testing.T) {
 		setAudienceFlag(t, true)
 		stored := mustRenderWithAudience(t, url)
-		kind, ref := identityKind(t, audienceGateway(t, ""), stored)
-		assert.Equal(t, []string{url}, renderedAudiences(t, kind, ref), "a cold manifest must not switch enforcement off")
+		gw := audienceGateway(t, "")
+		kind, ref := identityKind(t, gw, stored)
+		assert.Equal(t, []string{url}, renderedAudiences(t, kind, ref, gw), "a cold manifest must not switch enforcement off")
+	})
+	t.Run("flag on, validation render with no gateway: nothing emitted", func(t *testing.T) {
+		setAudienceFlag(t, true)
+		kind, ref := identityKind(t, audienceGateway(t, "v1.3.0"), nil)
+		rendered, err := kind.Render(context.Background(), ref)
+		require.NoError(t, err)
+		got, err := storedMCPAudiences(rendered.Content)
+		require.NoError(t, err)
+		assert.Empty(t, got)
+	})
+}
+
+// A first deploy renders before its deployment row exists, so nothing is placed yet. The audience must come
+// from the gateway the binding is deployed on, not from guessing the environment's gateway.
+func TestMCPProxyKindRender_AudienceOnFirstDeploy(t *testing.T) {
+	setAudienceFlag(t, true)
+
+	t.Run("two managed egress gateways: the named one, no ambiguity error", func(t *testing.T) {
+		first, second := audienceGateway(t, "v1.3.0"), audienceGateway(t, "v1.3.0")
+		second.Vhost = "gw2.example.com:19080"
+		kind, ref := identityKindIn(t, []*models.Gateway{first, second}, nil, nil)
+		assert.Equal(t, []string{"https://gw2.example.com:19080/default/weather/mcp"}, renderedAudiences(t, kind, ref, second))
+	})
+	t.Run("self-hosted gateway: the audience is emitted", func(t *testing.T) {
+		gw := audienceGateway(t, "v1.3.0")
+		gw.Hosting = models.GatewayHostingSelfHosted
+		kind, ref := identityKindIn(t, []*models.Gateway{gw}, nil, nil)
+		assert.Equal(t, []string{"https://gw.example.com:19080/default/weather/mcp"}, renderedAudiences(t, kind, ref, gw))
+	})
+	t.Run("gateway lookup fails: the error is returned", func(t *testing.T) {
+		kind, ref := identityKindIn(t, []*models.Gateway{audienceGateway(t, "v1.3.0")}, nil, nil)
+		_, err := kind.Render(reconcile.WithRenderGateway(context.Background(), uuid.New()), ref)
+		require.Error(t, err, "a missing gateway must not become no audience")
 	})
 }
 

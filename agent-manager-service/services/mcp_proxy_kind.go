@@ -51,8 +51,6 @@ type mcpArtifact struct {
 	// resolvedUpstream: the binding of a project proxy with a source, whose in-cluster upstream AMS resolved
 	// itself. A project proxy registered by URL calls a caller-supplied URL, checked as any other.
 	resolvedUpstream bool
-	// environmentUUID is the environment the binding is deployed to.
-	environmentUUID uuid.UUID
 	// source is the proxy the deployable was flattened from (its context/vhost give the public URL).
 	source *models.MCPProxy
 }
@@ -68,7 +66,6 @@ func newMCPArtifact(
 		scopes:           scopes,
 		projectScoped:    proxy.ProjectUUID != nil,
 		resolvedUpstream: proxy.ProjectUUID != nil && proxy.Configuration.Source != nil,
-		environmentUUID:  ee.EnvironmentUUID,
 		source:           proxy,
 	}
 }
@@ -202,7 +199,7 @@ func (k *MCPProxyKind) Drifted(ctx context.Context, p models.Placement) (string,
 		return k.audienceDrifted(ctx, p, deployment.Content)
 	}
 
-	rendered, err := k.Render(ctx, p.ArtifactRef)
+	rendered, err := k.Render(reconcile.WithRenderGateway(ctx, p.GatewayUUID), p.ArtifactRef)
 	if errors.Is(err, reconcile.ErrRecordGone) {
 		return "", false, nil
 	}
@@ -399,24 +396,24 @@ func (k *MCPProxyKind) upstreamIsPublic(ctx context.Context, record reconcile.Re
 // Older releases ignore it (v1.0 to v1.1) or reject it (v1.1.2 to v1.2.x), so it is never sent to them.
 var mcpAudienceMinAuthVersion = [3]int{1, 3, 0}
 
-// audiencesFor is the token audience the gateway must enforce for a binding. It returns nil, nil for a
-// deliberate "none": the flag is off, identity is off, the binding has no gateway yet, or the gateway's
-// mcp-auth is too old. A real failure (database, canonicalization, stored content) is returned, never
-// turned into "no audience", so a fault cannot silently switch enforcement off.
+// audiencesFor is the token audience the gateway the binding is deployed on must enforce. It returns nil, nil
+// for a deliberate "none": the flag is off, identity is off, the gateway's mcp-auth is too old, or the render
+// is a save's validation render, which has no gateway yet and is never deployed. The gateway is the one the
+// render is for (reconcile.RenderGateway), never re-resolved here, so a first deploy uses the gateway the
+// caller named or the environment's target, managed or self-hosted. A real failure (database,
+// canonicalization, stored content) is returned, never turned into "no audience", so a fault cannot
+// silently switch enforcement off.
 func (k *MCPProxyKind) audiencesFor(ctx context.Context, artifact models.ArtifactRef, a *mcpArtifact) ([]string, error) {
 	if !mcpAudienceValidationEnabled() || !mcpIdentityEnabled(a.deployable.Configuration.Security) || a.source == nil {
 		return nil, nil
 	}
-	placed, err := k.deploymentRepo.PlacedGateways(ctx, artifact.OUID, artifact.ArtifactUUID)
-	if err != nil {
-		return nil, fmt.Errorf("failed to list placed gateways for MCP audience: %w", err)
-	}
-	gateway, err := resolveEgressGatewayForArtifact(k.gatewayRepo, artifact.OUID, a.environmentUUID, placed, nil)
-	if errors.Is(err, errNoGatewayForEnvironment) || errors.Is(err, errNoEgressGatewayForEnvironment) {
+	gatewayID, ok := reconcile.RenderGateway(ctx)
+	if !ok {
 		return nil, nil
 	}
+	gateway, err := gatewaysIn(ctx, k.gatewayRepo).GetByUUID(gatewayID.String())
 	if err != nil {
-		return nil, fmt.Errorf("failed to resolve gateway for MCP audience: %w", err)
+		return nil, fmt.Errorf("failed to load gateway %s for MCP audience: %w", gatewayID, err)
 	}
 	supported, reported := gatewaySupportsMCPAudiences(gateway)
 	if !reported {
@@ -531,7 +528,7 @@ func (k *MCPProxyKind) audienceDrifted(ctx context.Context, p models.Placement, 
 	if len(have) == 0 && !mcpAudienceValidationEnabled() {
 		return "", false, nil
 	}
-	rendered, err := k.Render(ctx, p.ArtifactRef)
+	rendered, err := k.Render(reconcile.WithRenderGateway(ctx, p.GatewayUUID), p.ArtifactRef)
 	if errors.Is(err, reconcile.ErrRecordGone) {
 		return "", false, nil
 	}
