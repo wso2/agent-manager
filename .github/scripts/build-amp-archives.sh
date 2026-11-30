@@ -83,7 +83,9 @@ for target in $TARGETS; do
 	if [ "$os" = windows ]; then
 		(cd "$staging" && zip -q "$OUTPUT_DIR/$base.zip" "$bin" LICENSE)
 	else
-		(cd "$staging" && tar -czf "$OUTPUT_DIR/$base.tar.gz" "$bin" LICENSE)
+		# No extended attributes: a macOS build would otherwise carry Apple
+		# ones that GNU tar warns about on every extract.
+		(cd "$staging" && COPYFILE_DISABLE=1 tar --no-xattrs -czf "$OUTPUT_DIR/$base.tar.gz" "$bin" LICENSE)
 	fi
 done
 
