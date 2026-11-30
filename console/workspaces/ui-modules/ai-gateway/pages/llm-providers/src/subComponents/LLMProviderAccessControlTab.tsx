@@ -86,6 +86,8 @@ function buildOperationSpec(
 }
 
 export type LLMProviderAccessControlTabProps = {
+  /** Locks every runtime setting, for a provider whose gateway owns them. */
+  readOnly?: boolean;
   providerData: LLMProviderResponse | null | undefined;
   openapiSpecUrl: string | undefined;
   isLoading?: boolean;
@@ -99,8 +101,10 @@ export function LLMProviderAccessControlTab({
   isLoading = false,
   onUpdate,
   isUpdating,
+  readOnly = false,
 }: LLMProviderAccessControlTabProps) {
   const { canWrite } = useResourceAccess("llm_provider");
+  const locked = !canWrite || readOnly;
   const lastSavedRef = useRef<{
     mode: AccessControlMode;
     exceptionKeys: string[];
@@ -305,7 +309,7 @@ export function LLMProviderAccessControlTab({
       onExceptionKeysChange={setExceptionKeys}
       isLoading={isLoading || specLoading}
       isSaving={isUpdating}
-      readOnly={!canWrite}
+      readOnly={locked}
       isDirty={isDirty}
       onSave={() => void updateAccessControl()}
       onDiscard={handleDiscard}

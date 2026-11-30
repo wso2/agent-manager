@@ -464,6 +464,8 @@ function CriteriaBlock({
 // ─── Main component ───────────────────────────────────────────────────────────
 
 export type LLMProviderRateLimitingTabProps = {
+  /** Locks every runtime setting, for a provider whose gateway owns them. */
+  readOnly?: boolean;
   providerData: LLMProviderResponse | null | undefined;
   openapiSpecUrl?: string;
   isLoading?: boolean;
@@ -477,8 +479,10 @@ export function LLMProviderRateLimitingTab({
   isLoading = false,
   onUpdate,
   isUpdating,
+  readOnly = false,
 }: LLMProviderRateLimitingTabProps) {
   const { canWrite } = useResourceAccess("llm_provider");
+  const locked = !canWrite || readOnly;
   const [searchParams, setSearchParams] = useSearchParams();
 
   // Inner tab: 0 = Provider Level, 1 = Consumer Level
@@ -650,7 +654,7 @@ export function LLMProviderRateLimitingTab({
   );
 
   // Read-only users have no Save/Discard, so their edits must never trap navigation.
-  const { allowNavigation } = useUnsavedChangesGuard(canWrite && isDirty);
+  const { allowNavigation } = useUnsavedChangesGuard(!locked && isDirty);
 
   const handleSave = useCallback(async () => {
     if (!providerData || isLoading) return;
@@ -807,7 +811,7 @@ export function LLMProviderRateLimitingTab({
                   <ToggleButton
                     value="global"
                     sx={{ textTransform: "none" }}
-                    disabled={isDirty || (providerMode === "resourceWise" && hasProviderResourceWiseConfig)}
+                    disabled={locked || isDirty || (providerMode === "resourceWise" && hasProviderResourceWiseConfig)}
                   >
                     Provider-wide
                   </ToggleButton>
@@ -824,7 +828,7 @@ export function LLMProviderRateLimitingTab({
                   <ToggleButton
                     value="resourceWise"
                     sx={{ textTransform: "none" }}
-                    disabled={isDirty || (providerMode === "global" && hasProviderGlobalConfig)}
+                    disabled={locked || isDirty || (providerMode === "global" && hasProviderGlobalConfig)}
                   >
                     Per resource
                   </ToggleButton>
@@ -835,7 +839,7 @@ export function LLMProviderRateLimitingTab({
 
           {providerMode === "global" && (
             <CriteriaBlock
-              disabled={!canWrite}
+              disabled={locked}
               criteria={providerGlobalCriteria}
               onChange={setProviderGlobalCriteria}
               fieldErrors={criteriaFieldErrors["global"]}
@@ -856,7 +860,7 @@ export function LLMProviderRateLimitingTab({
                   </AccordionSummary>
                   <AccordionDetails sx={{ px: 2, pb: 2 }}>
                     <CriteriaBlock
-                      disabled={!canWrite}
+                      disabled={locked}
                       criteria={providerResourceWiseDefault}
                       onChange={setProviderResourceWiseDefault}
                       fieldErrors={criteriaFieldErrors["resourceWise-default"]}
@@ -940,7 +944,7 @@ export function LLMProviderRateLimitingTab({
                           {isExpanded && (
                             <AccordionDetails sx={{ px: 2, pb: 2 }}>
                               <CriteriaBlock
-                                disabled={!canWrite}
+                                disabled={locked}
                                 criteria={criteria}
                                 onChange={(c) =>
                                   setProviderResourceWiseMap((m) => ({ ...m, [key]: c }))
@@ -979,7 +983,7 @@ export function LLMProviderRateLimitingTab({
             shared provider limit.
           </Typography>
           <CriteriaBlock
-            disabled={!canWrite}
+            disabled={locked}
             criteria={consumerGlobalCriteria}
             onChange={setConsumerGlobalCriteria}
             fieldErrors={criteriaFieldErrors["consumer-global"]}
@@ -998,10 +1002,10 @@ export function LLMProviderRateLimitingTab({
         </Collapse>
         {canWrite && (
         <Stack direction="row" spacing={1.5} justifyContent="flex-end">
-          <Button variant="outlined" onClick={handleDiscard} disabled={!isDirty || isUpdating}>
+          <Button variant="outlined" onClick={handleDiscard} disabled={!isDirty || isUpdating || readOnly}>
             Discard
           </Button>
-          <Button variant="contained" onClick={() => void handleSave()} disabled={!isDirty || isUpdating}>
+          <Button variant="contained" onClick={() => void handleSave()} disabled={!isDirty || isUpdating || readOnly}>
             {isUpdating ? "Saving..." : "Save"}
           </Button>
         </Stack>

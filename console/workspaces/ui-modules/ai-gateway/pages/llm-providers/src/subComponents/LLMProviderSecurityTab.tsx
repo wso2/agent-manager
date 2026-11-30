@@ -75,6 +75,8 @@ const securityFormSchema = z
   );
 
 export type LLMProviderSecurityTabProps = {
+  /** Locks every runtime setting, for a provider whose gateway owns them. */
+  readOnly?: boolean;
   providerData: LLMProviderResponse | null | undefined;
   isLoading?: boolean;
   onUpdate: (fields: UpdateLLMProviderRequest) => Promise<LLMProviderResponse>;
@@ -86,8 +88,10 @@ export function LLMProviderSecurityTab({
   isLoading = false,
   onUpdate,
   isUpdating,
+  readOnly = false,
 }: LLMProviderSecurityTabProps) {
   const { canWrite } = useResourceAccess("llm_provider");
+  const locked = !canWrite || readOnly;
 
   const [authenticationType, setAuthenticationType] = useState<
     "apiKey" | "none"
@@ -182,7 +186,7 @@ export function LLMProviderSecurityTab({
     onUpdate,
   ]);
 
-  const isDisabled = isLoading || !providerData || !canWrite;
+  const isDisabled = isLoading || !providerData || locked;
 
   if (isLoading) {
     return (
@@ -272,14 +276,14 @@ export function LLMProviderSecurityTab({
           <Button
             variant="outlined"
             onClick={handleDiscard}
-            disabled={!isDirty || isUpdating}
+            disabled={!isDirty || isUpdating || readOnly}
           >
             Discard
           </Button>
           <Button
             variant="contained"
             onClick={() => void handleSave()}
-            disabled={isUpdating || !isDirty}
+            disabled={isUpdating || readOnly || !isDirty}
           >
             {isUpdating ? "Saving..." : "Save"}
           </Button>

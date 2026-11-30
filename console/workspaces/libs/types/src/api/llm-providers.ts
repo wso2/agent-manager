@@ -46,7 +46,7 @@ export interface LLMProviderTemplateAuth {
   valuePrefix?: string;
 }
 
-export interface LLMProviderTemplateResponse {
+export interface LLMProviderTemplateResponse extends ResourceOriginFields {
   uuid: string;
   id: string;
   name: string;
@@ -100,7 +100,7 @@ export interface LLMProviderTemplateSpec {
 export interface LLMProviderTemplateDocument {
   apiVersion: "ai-control-plane.choreolabs.com/v1";
   kind: "LlmProviderTemplate";
-  metadata: DocumentMetadata;
+  metadata: OriginDocumentMetadata;
   spec: LLMProviderTemplateSpec;
 }
 
@@ -351,7 +351,7 @@ export interface UpdateLLMProviderRequest {
   gateways?: string[];
 }
 
-export interface LLMProviderListItem {
+export interface LLMProviderListItem extends ResourceOriginFields {
   uuid: string;
   id: string;
   name: string;
@@ -363,7 +363,7 @@ export interface LLMProviderListItem {
   updatedAt?: string;
 }
 
-export interface LLMProviderResponse {
+export interface LLMProviderResponse extends ResourceOriginFields {
   uuid: string;
   id: string;
   name: string;
@@ -414,10 +414,23 @@ export interface GatewayPlacement {
   vhost?: string;
 }
 
+/** Where a resource was created: in AMP, or on a gateway that pushed it. */
+export type ResourceOrigin = "control_plane" | "gateway";
+
+export interface ResourceOriginFields {
+  origin?: ResourceOrigin;
+  /** Set when a gateway created the resource. */
+  sourceGatewayId?: string;
+  sourceGatewayName?: string;
+}
+
+/** Metadata of the kinds a gateway can also create; the server sets where it was created. */
+export type OriginDocumentMetadata = DocumentMetadata & ResourceOriginFields;
+
 export interface LLMProviderDocument<S = LLMProviderSpec> {
   apiVersion: "ai-control-plane.choreolabs.com/v1";
   kind: "LlmProvider";
-  metadata: DocumentMetadata;
+  metadata: OriginDocumentMetadata;
   spec: S;
   status?: { gateways?: GatewayPlacement[] };
 }
@@ -471,7 +484,7 @@ export interface UpdateLLMProxyRequest {
   configuration?: LLMProxyConfig;
 }
 
-export interface LLMProxyResponse {
+export interface LLMProxyResponse extends ResourceOriginFields {
   uuid: string;
   projectId: string;
   providerUuid: string;

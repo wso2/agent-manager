@@ -64,6 +64,8 @@ const AUTH_TYPE_OPTIONS: { value: UpstreamAuthType; label: string }[] = [
 ];
 
 export type LLMProviderConnectionTabProps = {
+  /** Locks every runtime setting, for a provider whose gateway owns them. */
+  readOnly?: boolean;
   providerData: LLMProviderResponse | null | undefined;
   valuePrefix?: string;
   isLoading?: boolean;
@@ -77,8 +79,10 @@ export function LLMProviderConnectionTab({
   isLoading = false,
   onUpdate,
   isUpdating,
+  readOnly = false,
 }: LLMProviderConnectionTabProps) {
   const { canWrite } = useResourceAccess("llm_provider");
+  const locked = !canWrite || readOnly;
   const initializedProviderIdRef = useRef<string | null>(null);
   const userActuallyTypedCredentialRef = useRef(false);
 
@@ -203,7 +207,7 @@ export function LLMProviderConnectionTab({
   }, [providerData]);
 
   // Read-only users have no Save/Discard, so their edits must never trap navigation.
-  useUnsavedChangesGuard(canWrite && isDirty);
+  useUnsavedChangesGuard(!locked && isDirty);
 
   const handleSave = useCallback(async () => {
     if (!providerData) return;
@@ -340,7 +344,7 @@ export function LLMProviderConnectionTab({
           <Grid size={{ xs: 12, md: 12, xl: 8 }}>
             <TextInput
               label="Provider Endpoint"
-              disabled={!canWrite}
+              disabled={locked}
               maxLength={INPUT_LIMITS.URL}
               hideCharacterCount={providerEndpoint.length < INPUT_LIMITS.URL}
               size="small"
@@ -365,6 +369,7 @@ export function LLMProviderConnectionTab({
             <TextInput
               select
               label="Authentication"
+              disabled={locked}
                 size="small"
                 value={authenticationType || AUTH_TYPE_API_KEY}
                 onChange={(e) =>
@@ -381,7 +386,7 @@ export function LLMProviderConnectionTab({
           <Grid size={{ xs: 12, md: 6, xl: 4 }}>
             <TextInput
               label="Authentication Header"
-              disabled={!canWrite}
+              disabled={locked}
               maxLength={INPUT_LIMITS.KEY}
               hideCharacterCount={authenticationHeader.length < INPUT_LIMITS.KEY}
               size="small"
@@ -393,6 +398,7 @@ export function LLMProviderConnectionTab({
           <Grid size={{ xs: 12, md: 12, xl: 8 }}>
             <TextInput
               label="Credentials"
+              disabled={locked}
               maxLength={INPUT_LIMITS.SECRET}
               hideCharacterCount
               size="small"
@@ -419,7 +425,7 @@ export function LLMProviderConnectionTab({
           </Grid>
           <Grid size={{ xs: 12 }}>
             <ResilienceTimeoutFields
-              disabled={!canWrite}
+              disabled={locked}
               requestTimeout={resilienceTimeout}
               onRequestTimeoutChange={(value) => {
                 setResilienceTimeout(value);
@@ -454,7 +460,7 @@ export function LLMProviderConnectionTab({
                 <Button
                   variant="outlined"
                   onClick={handleDiscard}
-                  disabled={!isDirty || isUpdating}
+                  disabled={!isDirty || isUpdating || readOnly}
                 >
                   Discard
                 </Button>
@@ -463,6 +469,7 @@ export function LLMProviderConnectionTab({
                   onClick={() => void handleSave()}
                   disabled={
                     isUpdating ||
+                    readOnly ||
                     !isDirty ||
                     !!endpointError ||
                     !!resilienceTimeoutError ||

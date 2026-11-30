@@ -42,7 +42,7 @@ const openai: LLMModelProvider = {
 
 const renderTab = (
   providerData: LLMProviderResponse | null | undefined,
-  { error = null as Error | null, isLoading = false } = {},
+  { error = null as Error | null, isLoading = false, readOnly = false } = {},
 ) =>
   render(
     <LLMProviderModelsTab
@@ -51,6 +51,7 @@ const renderTab = (
       isLoading={isLoading}
       onUpdate={onUpdate}
       isUpdating={false}
+      readOnly={readOnly}
     />,
   );
 
@@ -62,6 +63,11 @@ beforeEach(() => {
 });
 
 describe("LLMProviderModelsTab", () => {
+  it("cannot add a model provider when read-only", () => {
+    renderTab(provider([]), { readOnly: true });
+    expect(screen.getByRole("button", { name: "Add model provider" })).toBeDisabled();
+  });
+
   it("adds a model provider from the drawer", async () => {
     renderTab(provider([]));
     expect(screen.getByText("No providers added yet")).toBeInTheDocument();

@@ -167,6 +167,14 @@ describe("provider document conversion", () => {
     });
   });
 
+  it("carries where a provider was created across from the document's metadata", () => {
+    const p = providerFromDocument({
+      ...doc,
+      metadata: { ...doc.metadata, origin: "gateway", sourceGatewayId: "gw-9", sourceGatewayName: "edge-9" },
+    });
+    expect(p).toMatchObject({ origin: "gateway", sourceGatewayId: "gw-9", sourceGatewayName: "edge-9" });
+  });
+
   it("carries every spec field across, so none is dropped on the way to the UI", () => {
     const p = providerFromDocument(doc) as unknown as Record<string, unknown>;
     const renamed: Record<string, string> = { displayName: "name" };
@@ -260,6 +268,14 @@ describe("template document conversion", () => {
       createdAt: "2026-11-01T10:00:00Z",
       updatedAt: "2026-11-02T10:00:00Z",
     });
+  });
+
+  it("carries where a template was created across from the document's metadata", () => {
+    const t = templateFromDocument({
+      ...tdoc,
+      metadata: { ...tdoc.metadata, origin: "gateway", sourceGatewayId: "gw-9", sourceGatewayName: "edge-9" },
+    });
+    expect(t).toMatchObject({ origin: "gateway", sourceGatewayId: "gw-9", sourceGatewayName: "edge-9" });
   });
 
   it("falls back to empty server fields when the document leaves them out", () => {

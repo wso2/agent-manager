@@ -81,6 +81,27 @@ describe("EditLLMProvider", () => {
     });
   });
 
+  it("keeps the name read-only but the description editable for a discovered provider", async () => {
+    hoisted.provider.data = makeProvider({
+      description: "Main provider",
+      origin: "gateway",
+      sourceGatewayName: "edge-1",
+    });
+    renderPage();
+    expect(nameInput()).toBeDisabled();
+    expect(descriptionInput()).toBeEnabled();
+
+    fireEvent.change(descriptionInput(), { target: { value: "Edge provider" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(hoisted.update.mutateAsync).toHaveBeenCalledWith(
+        expect.objectContaining({
+          body: expect.objectContaining({ name: "OpenAI Prod", description: "Edge provider" }),
+        }),
+      ),
+    );
+  });
+
   it("validates the name as it is typed and on submit", async () => {
     renderPage();
     fireEvent.change(nameInput(), { target: { value: "A" } });

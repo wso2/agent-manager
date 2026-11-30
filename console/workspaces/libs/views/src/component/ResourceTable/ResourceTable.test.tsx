@@ -70,6 +70,14 @@ describe('ResourceTable', () => {
     expect(screen.getByRole('img', { name: 'logo' })).toBeInTheDocument();
     expect(screen.queryByText('OP')).not.toBeInTheDocument();
   });
+
+  it('shows the end adornment after the name', () => {
+    renderWithProviders(
+      <ResourceTable.Name name="OpenAI" endAdornment={<span>Discovered</span>} />,
+    );
+    expect(screen.getByText('OpenAI')).toBeInTheDocument();
+    expect(screen.getByText('Discovered')).toBeInTheDocument();
+  });
 });
 
 describe('resourceInitials', () => {

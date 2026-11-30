@@ -108,6 +108,8 @@ type EditingContext = {
 };
 
 export type LLMProviderGuardrailsTabProps = {
+  /** Locks every runtime setting, for a provider whose gateway owns them. */
+  readOnly?: boolean;
   providerData: LLMProviderResponse | null | undefined;
   openapiSpecUrl?: string;
   isLoading?: boolean;
@@ -123,8 +125,10 @@ export function LLMProviderGuardrailsTab({
   error: providerError = null,
   onUpdate,
   isUpdating,
+  readOnly = false,
 }: LLMProviderGuardrailsTabProps) {
   const { canWrite } = useResourceAccess("llm_provider");
+  const locked = !canWrite || readOnly;
   const { orgId } = useParams<{ orgId: string }>();
   const { data: catalogData } = useLLMPoliciesCatalog(
     orgId,
@@ -490,17 +494,17 @@ export function LLMProviderGuardrailsTab({
                     label={`${getDisplayName(entry.policy)} (${formatPolicyVersion(entry.policy.version)})`}
                     color="warning"
                     variant="outlined"
-                    onClick={canWrite ? () => handleOpenEditDrawer(entry) : undefined}
+                    onClick={!locked ? () => handleOpenEditDrawer(entry) : undefined}
                     onDelete={
-                      canWrite
+                      !locked
                         ? () => handleRemoveGuardrail(entry.policyIndex, entry.pathIndex)
                         : undefined
                     }
                     disabled={isUpdating}
-                    sx={{ cursor: canWrite ? "pointer" : undefined }}
+                    sx={{ cursor: !locked ? "pointer" : undefined }}
                   />
                 ))}
-                {canWrite && (
+                {!locked && (
                 <Button
                   variant="contained"
                   size="small"
@@ -610,10 +614,10 @@ export function LLMProviderGuardrailsTab({
                                     color="warning"
                                     variant="outlined"
                                     onClick={
-                                      canWrite ? () => handleOpenEditDrawer(entry) : undefined
+                                      !locked ? () => handleOpenEditDrawer(entry) : undefined
                                     }
                                     onDelete={
-                                      canWrite
+                                      !locked
                                         ? () =>
                                             handleRemoveGuardrail(
                                               entry.policyIndex,
@@ -622,12 +626,12 @@ export function LLMProviderGuardrailsTab({
                                         : undefined
                                     }
                                     disabled={isUpdating}
-                                    sx={{ cursor: canWrite ? "pointer" : undefined }}
+                                    sx={{ cursor: !locked ? "pointer" : undefined }}
                                   />
                                 ))
                               )}
                             </Stack>
-                            {canWrite && (
+                            {!locked && (
                             <Button
                               variant="outlined"
                               size="small"
@@ -674,14 +678,14 @@ export function LLMProviderGuardrailsTab({
         <Button
           variant="outlined"
           onClick={handleDiscard}
-          disabled={!isDirty || isUpdating}
+          disabled={!isDirty || isUpdating || readOnly}
         >
           Discard
         </Button>
         <Button
           variant="contained"
           onClick={() => void handleSave()}
-          disabled={!isDirty || isUpdating}
+          disabled={!isDirty || isUpdating || readOnly}
         >
           {isUpdating ? "Saving..." : "Save"}
         </Button>
@@ -690,7 +694,7 @@ export function LLMProviderGuardrailsTab({
       )}
 
       <PolicySelectorDrawer
-        open={canWrite && drawerOpen}
+        open={!locked && drawerOpen}
         onClose={handleCloseDrawer}
         onSubmit={handleDrawerSubmit}
         providerId={providerData?.uuid}

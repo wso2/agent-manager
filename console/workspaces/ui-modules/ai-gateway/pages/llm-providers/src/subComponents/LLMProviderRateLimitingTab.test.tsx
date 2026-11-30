@@ -42,7 +42,12 @@ const onUpdate = vi.fn();
 
 const renderTab = (
   providerData: LLMProviderResponse | null | undefined,
-  { path = "/org/acme/llm-providers/view/p-1", access = {} as Record<string, boolean>, isLoading = false } = {},
+  {
+    path = "/org/acme/llm-providers/view/p-1",
+    access = {} as Record<string, boolean>,
+    isLoading = false,
+    readOnly = false,
+  } = {},
 ) =>
   renderWithProviders(
     <LLMProviderRateLimitingTab
@@ -50,6 +55,7 @@ const renderTab = (
       isLoading={isLoading}
       onUpdate={onUpdate}
       isUpdating={false}
+      readOnly={readOnly}
     />,
     { path, access },
   );
@@ -274,6 +280,14 @@ describe("LLMProviderRateLimitingTab", () => {
     renderTab(makeProvider(), { access: { llm_provider_write: false } });
     expect(switches()[0]).toBeDisabled();
     expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
+  });
+
+  it("locks the mode toggle, switches and fields for a discovered provider", () => {
+    renderTab(makeProvider(), { readOnly: true });
+    expect(screen.getByRole("button", { name: "Provider-wide" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Per resource" })).toBeDisabled();
+    for (const sw of switches()) expect(sw).toBeDisabled();
+    expect(save()).toBeDisabled();
   });
 
   it("renders nothing without a provider and placeholders while loading", () => {

@@ -227,6 +227,19 @@ describe("LLMProviderOverviewTab", () => {
       ).toBeInTheDocument();
     });
 
+    it("keeps the spec read-only for a provider created on a gateway", () => {
+      renderTab(makeProvider(), {
+        openapiSpecUrl: "https://specs.example.com/openai.yaml",
+        readOnly: true,
+      });
+      const input = screen.getByPlaceholderText("https://example.com/openapi.json");
+      expect(input).toHaveAttribute("readonly");
+      expect(input).toHaveValue("https://specs.example.com/openai.yaml");
+      expect(screen.getByText("Managed on the gateway this provider was created on.")).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Download" })).toBeEnabled();
+    });
+
     it("shows a save error", async () => {
       onUpdate.mockRejectedValue(new Error("save failed"));
       renderTab(makeProvider());

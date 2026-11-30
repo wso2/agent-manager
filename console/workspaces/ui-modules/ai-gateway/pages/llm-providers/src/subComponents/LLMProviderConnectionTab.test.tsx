@@ -32,7 +32,12 @@ const onUpdate = vi.fn();
 
 const renderTab = (
   providerData: LLMProviderResponse | null | undefined = makeProvider(),
-  { valuePrefix = "", isLoading = false, access = {} as Record<string, boolean> } = {},
+  {
+    valuePrefix = "",
+    isLoading = false,
+    readOnly = false,
+    access = {} as Record<string, boolean>,
+  } = {},
 ) =>
   renderWithProviders(
     <LLMProviderConnectionTab
@@ -41,6 +46,7 @@ const renderTab = (
       isLoading={isLoading}
       onUpdate={onUpdate}
       isUpdating={false}
+      readOnly={readOnly}
     />,
     { access },
   );
@@ -163,6 +169,16 @@ describe("LLMProviderConnectionTab", () => {
     fireEvent.click(screen.getByRole("button", { name: "Discard" }));
     expect(endpoint()).toHaveValue("https://api.openai.com/v1");
     expect(save()).toBeDisabled();
+  });
+
+  it("locks the connection tab for a discovered provider", () => {
+    renderTab(makeProvider(), { readOnly: true });
+    expect(endpoint()).toBeDisabled();
+    expect(screen.getByLabelText("Authentication Header")).toBeDisabled();
+    expect(screen.getByRole("combobox")).toHaveAttribute("aria-disabled", "true");
+    expect(screen.getByLabelText("Credentials")).toBeDisabled();
+    expect(save()).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Discard" })).toBeDisabled();
   });
 
   it("hides Save and Discard without write access", () => {

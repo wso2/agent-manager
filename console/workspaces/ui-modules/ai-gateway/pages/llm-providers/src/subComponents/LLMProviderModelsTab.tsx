@@ -80,6 +80,8 @@ const PROVIDER_OPTIONS: { id: string; name: string; description?: string }[] = [
 const MAX_MODEL_PROVIDERS = 1;
 
 export type LLMProviderModelsTabProps = {
+  /** Locks the models, for a provider whose gateway owns them. */
+  readOnly?: boolean;
   providerData: LLMProviderResponse | null | undefined;
   isLoading?: boolean;
   error?: Error | null;
@@ -93,6 +95,7 @@ export function LLMProviderModelsTab({
   error: providerError = null,
   onUpdate,
   isUpdating,
+  readOnly = false,
 }: LLMProviderModelsTabProps) {
 
   const [status, setStatus] = useState<{
@@ -363,6 +366,7 @@ export function LLMProviderModelsTab({
   };
 
   const isSaving = isUpdating;
+  const locked = isSaving || readOnly;
   const atMaxProviders = modelProviders.length >= MAX_MODEL_PROVIDERS;
   const addedProviderIds = new Set(modelProviders.map((mp) => mp.id));
 
@@ -418,7 +422,7 @@ export function LLMProviderModelsTab({
                     variant="contained"
                     startIcon={<Plus size={16} />}
                     onClick={() => setDrawerOpen(true)}
-                    disabled={isSaving}
+                    disabled={locked}
                   >
                     Add model provider
                   </Button>
@@ -460,7 +464,7 @@ export function LLMProviderModelsTab({
                       e.stopPropagation();
                       void handleRemoveProvider(index);
                     }}
-                    disabled={isSaving}
+                    disabled={locked}
                     aria-label="Remove provider"
                   >
                     <X size={16} />
@@ -479,7 +483,7 @@ export function LLMProviderModelsTab({
                     variant="outlined"
                     startIcon={<Plus size={16} />}
                     onClick={() => setDrawerOpen(true)}
-                    disabled={atMaxProviders || isSaving}
+                    disabled={atMaxProviders || locked}
                     fullWidth
                   >
                     Add model provider
@@ -520,7 +524,7 @@ export function LLMProviderModelsTab({
                   onKeyDown={handleAddModelKeyDown}
                   error={!!addModelError}
                   helperText={addModelError}
-                  disabled={isSaving}
+                  disabled={locked}
                 />
               </FormControl>
 
@@ -543,7 +547,7 @@ export function LLMProviderModelsTab({
                       key={model.id}
                       label={model.name ?? model.id}
                       onDelete={() => void handleRemoveModel(model.id)}
-                      disabled={isSaving}
+                      disabled={locked}
                       size="small"
                       variant="outlined"
                     />
@@ -635,7 +639,7 @@ export function LLMProviderModelsTab({
             onClick={handleAddProvider}
             disabled={
               !drawerSelectedOption ||
-              isSaving ||
+              locked ||
               addedProviderIds.has(drawerSelectedOption)
             }
           >

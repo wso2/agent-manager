@@ -287,6 +287,9 @@ export function providerFromDocument(doc: LLMProviderDocument): LLMProviderRespo
     inCatalog: spec.inCatalog,
     createdAt: metadata.creationTimestamp,
     updatedAt: metadata.updateTimestamp,
+    origin: metadata.origin,
+    sourceGatewayId: metadata.sourceGatewayId,
+    sourceGatewayName: metadata.sourceGatewayName,
   };
 }
 
@@ -355,6 +358,9 @@ export function templateFromDocument(
     createdBy: metadata.createdBy,
     createdAt: metadata.creationTimestamp ?? "",
     updatedAt: metadata.updateTimestamp ?? "",
+    origin: metadata.origin,
+    sourceGatewayId: metadata.sourceGatewayId,
+    sourceGatewayName: metadata.sourceGatewayName,
   };
 }
 

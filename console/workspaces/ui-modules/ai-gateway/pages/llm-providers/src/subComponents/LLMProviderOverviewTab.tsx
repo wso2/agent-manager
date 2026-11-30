@@ -81,6 +81,8 @@ export type LLMProviderOverviewTabProps = {
   onUpdate: (fields: UpdateLLMProviderRequest) => Promise<LLMProviderResponse>;
   isUpdating: boolean;
   onGoToDeploymentTab?: () => void;
+  /** Locks the OpenAPI resources, as for a provider created on a gateway. */
+  readOnly?: boolean;
 };
 
 function buildInvokeUrl(vhost: string, context: string): string {
@@ -99,6 +101,7 @@ export function LLMProviderOverviewTab({
   onUpdate,
   isUpdating,
   onGoToDeploymentTab,
+  readOnly = false,
 }: LLMProviderOverviewTabProps) {
   const theme = useTheme();
   const { canWrite } = useResourceAccess("llm_provider");
@@ -588,12 +591,13 @@ export function LLMProviderOverviewTab({
           OpenAPI Resources
         </Typography>
         <Typography variant="body2" color="text.secondary">
-          Enter a URL and Click Save to
-          persist changes to the provider.
+          {readOnly
+            ? "Managed on the gateway this provider was created on."
+            : "Enter a URL and Click Save to persist changes to the provider."}
         </Typography>
         <Stack direction="row" spacing={1} alignItems="flex-start">
           <TextField
-            slotProps={{ htmlInput: { maxLength: INPUT_LIMITS.URL } }}
+            slotProps={{ htmlInput: { maxLength: INPUT_LIMITS.URL, readOnly } }}
             size="small"
             fullWidth
             value={openapiValue}
@@ -612,7 +616,7 @@ export function LLMProviderOverviewTab({
             }}
           />
           <Stack direction="row" spacing={1} flexShrink={0}>
-            {canWrite && (
+            {canWrite && !readOnly && (
             <Button
               variant="contained"
               size="medium"

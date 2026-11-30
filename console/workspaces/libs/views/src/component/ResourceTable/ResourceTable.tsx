@@ -161,10 +161,12 @@ export interface ResourceTableNameProps {
   name: string;
   /** Replaces the initials tile, e.g. a logo. */
   avatar?: ReactNode;
+  /** Shown after the name, e.g. a chip that marks the resource. */
+  endAdornment?: ReactNode;
 }
 
 /** The name cell: a tinted initials tile and the name in bold. */
-function ResourceTableName({ name, avatar }: ResourceTableNameProps) {
+function ResourceTableName({ name, avatar, endAdornment }: ResourceTableNameProps) {
   return (
     <Stack direction="row" alignItems="center" spacing={2} sx={{ minWidth: 0 }}>
       {avatar ?? (
@@ -187,6 +189,7 @@ function ResourceTableName({ name, avatar }: ResourceTableNameProps) {
       <Typography variant="body1" fontWeight={600} noWrap>
         {name}
       </Typography>
+      {endAdornment}
     </Stack>
   );
 }

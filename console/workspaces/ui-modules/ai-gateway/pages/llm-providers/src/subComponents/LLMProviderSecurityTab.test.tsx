@@ -32,7 +32,7 @@ const onUpdate = vi.fn();
 
 const renderTab = (
   providerData: LLMProviderResponse | null | undefined,
-  { isLoading = false, access = {} as Record<string, boolean> } = {},
+  { isLoading = false, readOnly = false, access = {} as Record<string, boolean> } = {},
 ) =>
   renderWithProviders(
     <LLMProviderSecurityTab
@@ -40,6 +40,7 @@ const renderTab = (
       isLoading={isLoading}
       onUpdate={onUpdate}
       isUpdating={false}
+      readOnly={readOnly}
     />,
     { access },
   );
@@ -66,6 +67,13 @@ describe("LLMProviderSecurityTab", () => {
     expect(screen.getByLabelText("Header Key")).toHaveValue("X-API-Key");
     expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Discard" })).toBeDisabled();
+  });
+
+  it("locks the method and header for a discovered provider", () => {
+    renderTab(withApiKey(), { readOnly: true });
+    expect(screen.getByRole("combobox")).toHaveAttribute("aria-disabled", "true");
+    expect(screen.getByLabelText("Header Key")).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
   });
 
   it("reads a provider without an API key as method None and hides the header field", () => {

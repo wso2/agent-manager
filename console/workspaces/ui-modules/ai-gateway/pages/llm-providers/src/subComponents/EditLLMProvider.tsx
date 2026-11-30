@@ -60,6 +60,8 @@ function EditLLMProviderForm({
   viewHref,
 }: EditLLMProviderFormProps) {
   const navigate = useNavigate();
+  // The name is part of the runtime configuration a gateway owns.
+  const isDiscovered = provider.origin === "gateway";
   const [formData, setFormData] = useState<EditLLMProviderFormValues>({
     name: provider.name ?? "",
     description: provider.description ?? "",
@@ -168,8 +170,11 @@ function EditLLMProviderForm({
                 onChange={(e) => handleFieldChange("name", e.target.value)}
                 placeholder="e.g., Production OpenAI"
                 error={Boolean(errors.name)}
-                helperText={errors.name}
-                disabled={isUpdating}
+                helperText={
+                  errors.name ??
+                  (isDiscovered ? "Managed on the gateway this provider was created on." : undefined)
+                }
+                disabled={isUpdating || isDiscovered}
               />
             </Grid>
             <Grid size={{ xs: 12, md: 12, xl: 8 }}>

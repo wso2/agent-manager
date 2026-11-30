@@ -30,9 +30,10 @@ import {
   absoluteRouteMap,
   type UpdateLLMProviderRequest,
 } from "@agent-management-platform/types";
-import { CreatedMetadata, PageLayout } from "@agent-management-platform/views";
+import { CreatedMetadata, DiscoveredChip, PageLayout } from "@agent-management-platform/views";
 import { useResourceAccess } from "@agent-management-platform/feature-management";
 import {
+  Alert,
   Box,
   Button,
   Card,
@@ -44,6 +45,7 @@ import {
 } from "@wso2/oxygen-ui";
 import { Edit } from "@wso2/oxygen-ui-icons-react";
 import { generatePath, useNavigate, useParams } from "react-router-dom";
+import { discoveredNotice } from "../utils/discoveredNotice";
 import { LLMProviderAccessControlTab } from "./LLMProviderAccessControlTab";
 import { LLMProviderAPIKeysTab } from "./LLMProviderAPIKeysTab";
 import { LLMProviderConnectionTab } from "./LLMProviderConnectionTab";
@@ -147,6 +149,9 @@ export const ViewLLMProvider: React.FC = () => {
   const openapiSpecUrl = template?.metadata?.openapiSpecUrl;
   const authValuePrefix = template?.metadata?.auth?.valuePrefix ?? "";
 
+  // A gateway owns a discovered provider's runtime; AMP keeps its own fields.
+  const isDiscovered = providerData?.origin === "gateway";
+  const gatewayName = providerData?.sourceGatewayName;
   const providerName = providerData?.name ?? providerId ?? "";
   const version = providerData?.version;
   const description = providerData?.description?.trim();
@@ -191,6 +196,7 @@ export const ViewLLMProvider: React.FC = () => {
       }
       titleTail={
         <Stack direction="row" spacing={1} alignItems="center" sx={{ ml: 1 }}>
+          {isDiscovered && <DiscoveredChip gatewayName={gatewayName} />}
           {templateDisplayName && (
             <Chip
               label={templateDisplayName}
@@ -221,6 +227,11 @@ export const ViewLLMProvider: React.FC = () => {
       meta={<CreatedMetadata createdAt={providerData?.createdAt} />}
     >
       <Stack spacing={3}>
+        {isDiscovered && (
+          <Alert severity="info">
+            {discoveredNotice(gatewayName)}
+          </Alert>
+        )}
         {/* Tabbed content card */}
         <Card variant="outlined">
           <Tabs
@@ -251,12 +262,14 @@ export const ViewLLMProvider: React.FC = () => {
                 onGoToDeploymentTab={() =>
                   setTabIndex(TABS.indexOf("Deployment"))
                 }
+                readOnly={isDiscovered}
               />
             </TabPanel>
 
             {/* Connection tab */}
             <TabPanel value={tabIndex} index={1}>
               <LLMProviderConnectionTab
+                readOnly={isDiscovered}
                 providerData={providerData}
                 valuePrefix={authValuePrefix}
                 isLoading={isLoading}
@@ -268,6 +281,7 @@ export const ViewLLMProvider: React.FC = () => {
             {/* Deployment tab */}
             <TabPanel value={tabIndex} index={2}>
               <LLMProviderDeploymentTab
+                readOnly={isDiscovered}
                 providerData={providerData}
                 orgName={orgId}
                 providerId={providerId}
@@ -280,6 +294,7 @@ export const ViewLLMProvider: React.FC = () => {
             {/* Access Control tab */}
             <TabPanel value={tabIndex} index={3}>
               <LLMProviderAccessControlTab
+                readOnly={isDiscovered}
                 providerData={providerData}
                 openapiSpecUrl={openapiSpecUrl}
                 isLoading={isLoading}
@@ -291,6 +306,7 @@ export const ViewLLMProvider: React.FC = () => {
             {/* Security tab */}
             <TabPanel value={tabIndex} index={4}>
               <LLMProviderSecurityTab
+                readOnly={isDiscovered}
                 providerData={providerData}
                 isLoading={isLoading}
                 onUpdate={updateProvider}
@@ -314,6 +330,7 @@ export const ViewLLMProvider: React.FC = () => {
             {/* Rate Limiting tab */}
             <TabPanel value={tabIndex} index={6}>
               <LLMProviderRateLimitingTab
+                readOnly={isDiscovered}
                 providerData={providerData}
                 openapiSpecUrl={openapiSpecUrl}
                 isLoading={isLoading}
@@ -325,6 +342,7 @@ export const ViewLLMProvider: React.FC = () => {
             {/* Guardrails tab */}
             <TabPanel value={tabIndex} index={7}>
               <LLMProviderGuardrailsTab
+                readOnly={isDiscovered}
                 providerData={providerData}
                 openapiSpecUrl={openapiSpecUrl}
                 isLoading={isLoading}

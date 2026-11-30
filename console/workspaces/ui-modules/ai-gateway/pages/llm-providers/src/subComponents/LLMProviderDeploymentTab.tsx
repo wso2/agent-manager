@@ -32,6 +32,8 @@ import { useResourceAccess } from "@agent-management-platform/feature-management
 import { requestedGatewayStatuses } from "./gatewayDeploymentStatus";
 
 export type LLMProviderDeploymentTabProps = {
+  /** Locks every runtime setting, for a provider whose gateway owns them. */
+  readOnly?: boolean;
   providerData: LLMProviderResponse | null | undefined;
   orgName: string | undefined;
   providerId: string | undefined;
@@ -53,8 +55,10 @@ export function LLMProviderDeploymentTab({
   isLoading = false,
   onUpdate,
   isUpdating,
+  readOnly = false,
 }: LLMProviderDeploymentTabProps) {
   const { canWrite } = useResourceAccess("llm_provider");
+  const locked = !canWrite || readOnly;
   const seededRef = useRef<{ uuid: string; gateways: string[] } | null>(null);
   const [selectedGatewayIds, setSelectedGatewayIds] = useState<string[]>([]);
   const [isSelectionValid, setIsSelectionValid] = useState(true);
@@ -195,7 +199,7 @@ export function LLMProviderDeploymentTab({
         lockedGatewayIds={lockedGatewayIds}
         gatewayStatuses={gatewayStatuses}
         onValidityChange={setIsSelectionValid}
-        disabled={isUpdating || !canWrite}
+        disabled={isUpdating || locked}
       />
       <Stack spacing={1.5} width="100%">
         <Collapse in={!!status} timeout={300}>
@@ -214,14 +218,14 @@ export function LLMProviderDeploymentTab({
           <Button
             variant="outlined"
             onClick={handleDiscard}
-            disabled={!isDirty || isUpdating}
+            disabled={!isDirty || isUpdating || readOnly}
           >
             Discard
           </Button>
           <Button
             variant="contained"
             onClick={handleSave}
-            disabled={!isDirty || isUpdating || !isSelectionValid}
+            disabled={!isDirty || isUpdating || readOnly || !isSelectionValid}
           >
             {isUpdating ? "Saving..." : "Save"}
           </Button>

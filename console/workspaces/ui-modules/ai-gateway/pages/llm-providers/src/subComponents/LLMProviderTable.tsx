@@ -23,6 +23,7 @@ import {
   Chip,
   Stack,
   TablePagination,
+  Tooltip,
 } from "@wso2/oxygen-ui";
 import { ServerCog, Trash } from "@wso2/oxygen-ui-icons-react";
 import { generatePath, useNavigate, useParams } from "react-router-dom";
@@ -38,12 +39,15 @@ import {
 } from "@agent-management-platform/shared-component";
 import { absoluteRouteMap } from "@agent-management-platform/types";
 import {
+  DiscoveredChip,
   RESOURCE_ROW_ACTIONS,
   RESOURCE_ROW_ACTIONS_SX,
   RESOURCE_ROW_TIME,
   ResourceTable,
 } from "@agent-management-platform/views";
 import { useResourceAccess } from "@agent-management-platform/feature-management";
+
+import { discoveredNotice } from "../utils/discoveredNotice";
 
 interface LLMProviderTableProps {
   /** CTA shown in the empty state; the page owns how a provider gets created. */
@@ -172,6 +176,10 @@ export function LLMProviderTable({ createAction }: LLMProviderTableProps) {
                 provider.uuid;
               const templateDisplayName =
                 templateDisplayNameMap[provider.template] ?? provider.template;
+              const isDiscovered = provider.origin === "gateway";
+              // A discovered provider runs on its gateway until it lists none;
+              // unknown counts as running.
+              const runsOnGateway = isDiscovered && (provider.gateways?.length ?? 1) > 0;
               return (
                 <ResourceTable.Row
                   key={provider.uuid}
@@ -190,7 +198,14 @@ export function LLMProviderTable({ createAction }: LLMProviderTableProps) {
                 >
                   {/* Name */}
                   <ResourceTable.Cell>
-                    <ResourceTable.Name name={displayName} />
+                    <ResourceTable.Name
+                      name={displayName}
+                      endAdornment={
+                        isDiscovered ? (
+                          <DiscoveredChip gatewayName={provider.sourceGatewayName} />
+                        ) : undefined
+                      }
+                    />
                   </ResourceTable.Cell>
 
                   <ResourceTable.Cell align="left">
@@ -237,30 +252,40 @@ export function LLMProviderTable({ createAction }: LLMProviderTableProps) {
                       {/* In the tab order even while hidden: tabbing to it reveals it. */}
                       {canWrite && (
                         <Box className={RESOURCE_ROW_ACTIONS}>
-                          <Button
-                              variant="outlined"
-                              color="error"
-                              size="small"
-                              startIcon={<Trash size={14} />}
-                              onClick={() =>
-                                addConfirmation({
-                                  analytics: { entity: "llm-provider", action: "delete" },
-                                  title: "Delete LLM Provider",
-                                  description:
-                                    "Are you sure you want to delete this provider? This action cannot be undone.",
-                                  confirmButtonText: "Delete",
-                                  confirmButtonColor: "error",
-                                  confirmButtonIcon: <Trash size={16} />,
-                                  onConfirm: () =>
-                                    deleteProvider({
-                                      orgName: orgId,
-                                      providerId: provider.uuid,
-                                    }),
-                                })
-                              }
-                            >
-                              Delete
-                            </Button>
+                          <Tooltip
+                            title={runsOnGateway ? discoveredNotice(provider.sourceGatewayName) : ""}
+                          >
+                            <span>
+                              <Button
+                                variant="outlined"
+                                color="error"
+                                size="small"
+                                startIcon={<Trash size={14} />}
+                                disabled={runsOnGateway}
+                                onClick={() =>
+                                  addConfirmation({
+                                    analytics: { entity: "llm-provider", action: "delete" },
+                                    title: "Delete LLM Provider",
+                                    description:
+                                      "Are you sure you want to delete this provider? This action cannot be undone." +
+                                      (isDiscovered
+                                        ? " It is removed from Agent Manager only; the gateway is not changed."
+                                        : ""),
+                                    confirmButtonText: "Delete",
+                                    confirmButtonColor: "error",
+                                    confirmButtonIcon: <Trash size={16} />,
+                                    onConfirm: () =>
+                                      deleteProvider({
+                                        orgName: orgId,
+                                        providerId: provider.uuid,
+                                      }),
+                                  })
+                                }
+                              >
+                                Delete
+                              </Button>
+                            </span>
+                          </Tooltip>
                         </Box>
                       )}
                     </Stack>
