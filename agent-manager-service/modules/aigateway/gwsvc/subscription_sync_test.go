@@ -195,6 +195,16 @@ func TestSubscriptionChangeHandler(t *testing.T) {
 		}
 	})
 
+	t.Run("a plan that changes while it is sent is sent again, before the subscription", func(t *testing.T) {
+		plans := planList{plan}
+		gw := &changingGateways{plans: plans, changes: 1}
+		changing := func() (subplanv1.Source, bool) { return subscriptionSource{planList: plans, sub: &sub}, true }
+		require.NoError(t, SubscriptionChangeHandler(changing, artifacts, gw, gw)(ctx, subscriptionEvent(t, change("docs-mcp", subplanv1.Created))))
+		require.Len(t, gw.subscriptionRecorder.plans, 2)
+		assert.Equal(t, "INACTIVE", gw.subscriptionRecorder.plans[1].plan.Status, "the newer plan is sent last")
+		assert.Equal(t, []string{"plan:p-1", "plan:p-1", "sub:" + deployA, "sub:" + deployB}, gw.order)
+	})
+
 	t.Run("a subscription whose plan is gone is sent without it", func(t *testing.T) {
 		rec := &subscriptionRecorder{}
 		noPlan := func() (subplanv1.Source, bool) { return subscriptionSource{sub: &sub}, true }

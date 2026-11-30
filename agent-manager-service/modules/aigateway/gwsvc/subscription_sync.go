@@ -252,7 +252,8 @@ func PlanChangeHandler(plans func() (subplanv1.Source, bool), artifacts Subscrip
 		if err != nil || !active {
 			return err
 		}
-		return sendLatestPlan(ctx, source, planGateways, orgID, ch.PlanID)
+		_, err = sendLatestPlan(ctx, source, planGateways, orgID, ch.PlanID)
+		return err
 	}
 }
 
@@ -260,25 +261,26 @@ func PlanChangeHandler(plans func() (subplanv1.Source, bool), artifacts Subscrip
 const maxPlanResends = 3
 
 // sendLatestPlan sends the plan, then reads it again, and sends it again while it changed meanwhile. Handlers
-// for the same plan can run at once, so an older copy can reach the gateways after a newer one; a gateway
-// stores or replaces what it gets. It returns nil only once a read after its last send finds the plan it sent,
-// so a handler that sent an older copy also sends the newer one. A plan still changing after maxPlanResends
-// sends is an error, so the event is delivered again.
-func sendLatestPlan(ctx context.Context, source subplanv1.Source, planGateways PlanGateways, orgID, planID string) error {
+// for the same plan (plan changes and subscription changes) can run at once, so an older copy can reach the
+// gateways after a newer one; a gateway stores or replaces what it gets. It returns no error only once a read
+// after its last send finds the plan it sent, so a handler that sent an older copy also sends the newer one. A
+// plan still changing after maxPlanResends sends is an error, so the event is delivered again. It reports
+// whether the plan was found and sent.
+func sendLatestPlan(ctx context.Context, source subplanv1.Source, planGateways PlanGateways, orgID, planID string) (bool, error) {
 	var sent *subplanv1.Plan
 	for sends := 0; ; sends++ {
 		p, found, err := source.GetPlan(ctx, orgID, planID)
 		if err != nil {
-			return fmt.Errorf("reading plan %s: %w", planID, err)
+			return sent != nil, fmt.Errorf("reading plan %s: %w", planID, err)
 		}
 		if !found || (sent != nil && reflect.DeepEqual(p, *sent)) {
-			return nil
+			return sent != nil, nil
 		}
 		if sends == maxPlanResends {
-			return fmt.Errorf("plan %s kept changing while it was sent to the gateways", planID)
+			return true, fmt.Errorf("plan %s kept changing while it was sent to the gateways", planID)
 		}
 		if err := planGateways.PlanChanged(ctx, orgID, subplanv1.Created, p); err != nil {
-			return err
+			return sent != nil, err
 		}
 		sent = &p
 	}
@@ -308,23 +310,23 @@ func hasActiveSubscriptions(ctx context.Context, source subplanv1.Source, artifa
 }
 
 // sendPlanOf sends the subscription's plan to the organization's gateways, as subscriptionPlan.created: a
-// gateway stores it, or replaces the one it has. A plan that is gone is not sent; the subscription still is.
+// gateway stores it, or replaces the one it has. It sends the plan again if it changed meanwhile
+// (sendLatestPlan). A plan that is gone is not sent; the subscription still is.
 func sendPlanOf(ctx context.Context, source subplanv1.Source, planGateways PlanGateways, orgID string,
 	sub subplanv1.Subscription,
 ) error {
 	if sub.PlanID == "" {
 		return nil
 	}
-	p, found, err := source.GetPlan(ctx, orgID, sub.PlanID)
+	sent, err := sendLatestPlan(ctx, source, planGateways, orgID, sub.PlanID)
 	if err != nil {
-		return fmt.Errorf("reading plan %s of subscription %s: %w", sub.PlanID, sub.ID, err)
+		return fmt.Errorf("sending plan %s of subscription %s: %w", sub.PlanID, sub.ID, err)
 	}
-	if !found {
+	if !sent {
 		slog.WarnContext(ctx, "The plan of a subscription is gone; the subscription is sent without it",
 			"orgId", orgID, "planId", sub.PlanID, "subscriptionId", sub.ID)
-		return nil
 	}
-	return planGateways.PlanChanged(ctx, orgID, subplanv1.Created, p)
+	return nil
 }
 
 // SubscribedPlans keeps the plans that a subscription to one of the organization's deployed MCP proxies is
