@@ -536,6 +536,13 @@ func (s *LLMProviderService) Update(ctx context.Context, providerID, ouID string
 		slog.Error("LLMProviderService.Update: invalid input", "ouID", ouID, "providerID", providerID, "updatesIsNil", updates == nil)
 		return nil, httpx.ErrInvalidInput
 	}
+	// An empty version keeps the stored one; a new one must have the form create requires.
+	if v := updates.Configuration.Version; v != "" {
+		if err := validateProviderVersion(v); err != nil {
+			slog.Warn("LLMProviderService.Update: invalid version", "ouID", ouID, "providerID", providerID, "version", v)
+			return nil, err
+		}
+	}
 
 	// Validate template exists (check both built-in and user templates)
 	template := updates.Configuration.Template
@@ -605,6 +612,8 @@ func (s *LLMProviderService) Update(ctx context.Context, providerID, ouID string
 		return nil, err
 	}
 	apiKeyAuthWasEnabled := isAPIKeyAuthEnabled(existing.Configuration.Security)
+	// The caller may name the provider by handle; the row is keyed by UUID.
+	providerID = existing.UUID.String()
 
 	// Only vet the location when the update touches security — a legacy row stored with
 	// an unsupported one would otherwise be uneditable.
@@ -826,6 +835,7 @@ var ErrAllGatewayDeploymentsFailed = errors.New("all gateway deployments failed"
 // UpdateAndSync updates an LLM provider and syncs its gateway deployments
 func (s *LLMProviderService) UpdateAndSync(ctx context.Context, providerID, ouID string, updates *gwmodels.LLMProvider, gatewayIDs []string, deploymentService *LLMProviderDeploymentService) (*UpdateAndSyncResponse, error) {
 	slog.Info("LLMProviderService.UpdateAndSync: starting", "providerID", providerID, "ouID", ouID, "gatewayCount", len(gatewayIDs))
+	gatewayIDs = uniqueGatewayIDs(gatewayIDs)
 
 	// First, update the provider using the existing Update method
 	updated, err := s.Update(ctx, providerID, ouID, updates)
@@ -836,12 +846,9 @@ func (s *LLMProviderService) UpdateAndSync(ctx context.Context, providerID, ouID
 
 	slog.Info("LLMProviderService.UpdateAndSync: provider updated successfully", "providerID", providerID, "providerUUID", updated.UUID)
 
-	// Parse UUIDs
-	providerUUID, err := uuid.Parse(providerID)
-	if err != nil {
-		slog.Error("LLMProviderService.UpdateAndSync: invalid provider UUID", "providerID", providerID, "error", err)
-		return nil, fmt.Errorf("invalid provider UUID: %w", err)
-	}
+	// The caller may name the provider by handle.
+	providerUUID := updated.UUID
+	providerID = providerUUID.String()
 
 	// Convert gateway IDs to UUIDs and track invalid ones
 	gatewayUUIDs := make([]uuid.UUID, 0, len(gatewayIDs))
@@ -950,6 +957,7 @@ func (s *LLMProviderService) UpdateAndSync(ctx context.Context, providerID, ouID
 				deploymentResults = append(deploymentResults, DeploymentResult{
 					GatewayID: gatewayID,
 					Success:   true,
+					Placed:    true,
 				})
 			}
 		} else {
@@ -1357,38 +1365,30 @@ func (s *LLMProviderService) syncProxyAuthHeader(
 	return true, nil
 }
 
-// ListProxiesByProvider lists all LLM proxies for a provider
-func (s *LLMProviderService) ListProxiesByProvider(providerID, ouID string, limit, offset int) ([]*gwmodels.LLMProxy, int, error) {
-	if providerID == "" {
-		return nil, 0, httpx.ErrInvalidInput
+// uniqueGatewayIDs canonicalizes valid UUIDs and drops repeats, so each gateway is placed at most once.
+func uniqueGatewayIDs(ids []string) []string {
+	if ids == nil {
+		return nil
 	}
-
-	// Get provider to get its UUID
-	provider, err := s.resolveProvider(providerID, ouID)
-	if err != nil {
-		return nil, 0, fmt.Errorf("failed to get provider: %w", err)
+	seen := make(map[string]bool, len(ids))
+	out := make([]string, 0, len(ids))
+	for _, id := range ids {
+		if u, err := uuid.Parse(id); err == nil {
+			id = u.String()
+		}
+		if seen[id] {
+			continue
+		}
+		seen[id] = true
+		out = append(out, id)
 	}
-	if provider == nil {
-		return nil, 0, gwerr.ErrLLMProviderNotFound
-	}
-
-	// List proxies by provider UUID
-	proxies, err := s.proxyRepo.ListByProvider(ouID, provider.UUID.String(), limit, offset)
-	if err != nil {
-		return nil, 0, fmt.Errorf("failed to list proxies by provider: %w", err)
-	}
-
-	totalCount, err := s.proxyRepo.CountByProvider(ouID, provider.UUID.String())
-	if err != nil {
-		return nil, 0, fmt.Errorf("failed to count proxies by provider: %w", err)
-	}
-
-	return proxies, totalCount, nil
+	return out
 }
 
 // CreateAndDeploy creates an LLM provider and deploys it to the specified gateways
 func (s *LLMProviderService) CreateAndDeploy(ctx context.Context, ouID, createdBy string, provider *gwmodels.LLMProvider, gatewayIDs []string, deploymentService *LLMProviderDeploymentService) (*CreateAndDeployResponse, error) {
 	slog.Info("LLMProviderService.CreateAndDeploy: starting", "ouID", ouID, "createdBy", createdBy, "gatewayCount", len(gatewayIDs))
+	gatewayIDs = uniqueGatewayIDs(gatewayIDs)
 
 	// Validate gateway UUIDs
 	deploymentResults := make([]DeploymentResult, 0, len(gatewayIDs))
@@ -1470,7 +1470,7 @@ func (s *LLMProviderService) CreateAndDeploy(ctx context.Context, ouID, createdB
 				continue
 			}
 			successfulDeployments++
-			deploymentResults = append(deploymentResults, DeploymentResult{GatewayID: gatewayID, Success: true})
+			deploymentResults = append(deploymentResults, DeploymentResult{GatewayID: gatewayID, Success: true, Placed: true})
 		}
 		if len(validGatewayIDs) > 0 && successfulDeployments == 0 {
 			return &providerDeployFailure{message: fmt.Sprintf("all %d gateway deployments failed: %s",
@@ -1566,6 +1566,9 @@ func (s *LLMProviderService) UpdateCatalogStatus(providerID, ouID string, inCata
 
 	// Update InCatalog field to reflect the committed change
 	provider.InCatalog = inCatalog
+	if provider.Artifact != nil {
+		provider.Artifact.InCatalog = inCatalog
+	}
 
 	slog.Info("LLMProviderService.UpdateCatalogStatus: completed successfully", "providerID", providerID, "inCatalog", inCatalog)
 	return provider, nil

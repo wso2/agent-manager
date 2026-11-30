@@ -20,10 +20,12 @@ import "context"
 
 // AuditScope is the audit record of one API request, MCP tool call or
 // internal-route request. The core puts it on the request's context; a module
-// adds to it with AuditDetail, AuditResource and AuditInternalCaller.
+// adds to it with AuditDetail, AuditResource, AuditEnvironment and
+// AuditInternalCaller.
 type AuditScope interface {
 	AuditDetail(key string, value any)
 	AuditResource(kind, id, name string)
+	AuditEnvironment(name string)
 	AuditInternalCaller(ctx context.Context, c InternalCaller)
 }
 
@@ -59,8 +61,16 @@ func AuditResource(ctx context.Context, kind, id, name string) {
 	}
 }
 
-// InternalCaller is the caller of a HandleInternalAt route, which the handler
-// authenticates itself.
+// AuditEnvironment names the environment the current request or tool call
+// acted on, when its path does not name it. Outside a request it does nothing.
+func AuditEnvironment(ctx context.Context, name string) {
+	if s := auditScope(ctx); s != nil {
+		s.AuditEnvironment(name)
+	}
+}
+
+// InternalCaller is the caller of a HandleInternalAt or HandleWebhook route,
+// which the handler authenticates itself.
 type InternalCaller struct {
 	// Kind is the kind of caller ("gateway"), ID its id once known.
 	Kind string
@@ -74,11 +84,10 @@ type InternalCaller struct {
 	CredentialPresent bool
 }
 
-// AuditInternalCaller names the caller of a HandleInternalAt route once the
-// handler authenticated it, so the route's record names it; a refused caller
-// is recorded as an authentication failure, at most once a minute per source
-// and reason. It goes away with HandleInternalAt, when workloads reach their
-// routes with core-issued tokens.
+// AuditInternalCaller names the caller of a HandleInternalAt or HandleWebhook
+// route once the handler authenticated it, so the route's record names it; a
+// refused caller is recorded as an authentication failure, at most once a
+// minute per source and reason.
 func AuditInternalCaller(ctx context.Context, c InternalCaller) {
 	if s := auditScope(ctx); s != nil {
 		s.AuditInternalCaller(ctx, c)

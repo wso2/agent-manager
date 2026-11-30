@@ -22,9 +22,31 @@ import (
 	"testing"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
-	_ "github.com/wso2/agent-manager/agent-manager-service/modules/aigateway" // declares ai-gateway:*
+	_ "github.com/wso2/agent-manager/agent-manager-service/modules/aigateway"     // declares ai-gateway:*
+	_ "github.com/wso2/agent-manager/agent-manager-service/modules/observability" // declares observability:*
 	"github.com/wso2/agent-manager/agent-manager-service/rbac"
 )
+
+// manifestOnlyModules are linked modules whose routes name their manifest's
+// permissions by short name, with no permission package for this walk:
+// TestAIHubPermissionsGateRoutes holds the AI Hub's to the same rules on its
+// mounted routes.
+var manifestOnlyModules = map[string]bool{"ai-hub": true}
+
+// manifestOnlyScopes are the scopes of the manifest-only modules' permissions ("amp:ai-hub:plan-read").
+func manifestOnlyScopes() map[string]bool {
+	scopes := map[string]bool{}
+	for _, m := range modkit.Registered() {
+		mf := m.Manifest()
+		if !manifestOnlyModules[mf.Name] {
+			continue
+		}
+		for _, p := range mf.Permissions {
+			scopes["amp:"+mf.PermissionName(p.Name)] = true
+		}
+	}
+	return scopes
+}
 
 // manifestRegistry is the permission registry of the core plus the linked
 // modules, which together declare every permission of the full distribution.
@@ -33,6 +55,9 @@ func manifestRegistry(t *testing.T) *rbac.Registry {
 	reg := rbac.NewRegistry()
 	for _, m := range modkit.Registered() {
 		mf := m.Manifest()
+		if manifestOnlyModules[mf.Name] {
+			continue
+		}
 		perms := make([]rbac.Permission, 0, len(mf.Permissions))
 		for _, p := range mf.Permissions {
 			perms = append(perms, rbac.Permission(mf.PermissionName(p.Name)))

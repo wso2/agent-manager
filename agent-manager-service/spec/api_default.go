@@ -24,48 +24,44 @@ import (
 type DefaultAPIService service
 
 type ApiCreateAgentRequest struct {
-	ctx                context.Context
-	ApiService         *DefaultAPIService
-	orgName            string
-	projName           string
-	createAgentRequest *CreateAgentRequest
+	ctx           context.Context
+	ApiService    *DefaultAPIService
+	agentDocument *AgentDocument
 }
 
-func (r ApiCreateAgentRequest) CreateAgentRequest(createAgentRequest CreateAgentRequest) ApiCreateAgentRequest {
-	r.createAgentRequest = &createAgentRequest
+func (r ApiCreateAgentRequest) AgentDocument(agentDocument AgentDocument) ApiCreateAgentRequest {
+	r.agentDocument = &agentDocument
 	return r
 }
 
-func (r ApiCreateAgentRequest) Execute() (*AgentResponse, *http.Response, error) {
+func (r ApiCreateAgentRequest) Execute() (*AgentDocument, *http.Response, error) {
 	return r.ApiService.CreateAgentExecute(r)
 }
 
 /*
 CreateAgent Create a new agent
 
+The project is metadata.project.
+
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
-	@param orgName
-	@param projName
 	@return ApiCreateAgentRequest
 */
-func (a *DefaultAPIService) CreateAgent(ctx context.Context, orgName string, projName string) ApiCreateAgentRequest {
+func (a *DefaultAPIService) CreateAgent(ctx context.Context) ApiCreateAgentRequest {
 	return ApiCreateAgentRequest{
 		ApiService: a,
 		ctx:        ctx,
-		orgName:    orgName,
-		projName:   projName,
 	}
 }
 
 // Execute executes the request
 //
-//	@return AgentResponse
-func (a *DefaultAPIService) CreateAgentExecute(r ApiCreateAgentRequest) (*AgentResponse, *http.Response, error) {
+//	@return AgentDocument
+func (a *DefaultAPIService) CreateAgentExecute(r ApiCreateAgentRequest) (*AgentDocument, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodPost
 		localVarPostBody    interface{}
 		formFiles           []formFile
-		localVarReturnValue *AgentResponse
+		localVarReturnValue *AgentDocument
 	)
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "DefaultAPIService.CreateAgent")
@@ -73,15 +69,13 @@ func (a *DefaultAPIService) CreateAgentExecute(r ApiCreateAgentRequest) (*AgentR
 		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
-	localVarPath := localBasePath + "/orgs/{orgName}/projects/{projName}/agents"
-	localVarPath = strings.Replace(localVarPath, "{"+"orgName"+"}", url.PathEscape(parameterValueToString(r.orgName, "orgName")), -1)
-	localVarPath = strings.Replace(localVarPath, "{"+"projName"+"}", url.PathEscape(parameterValueToString(r.projName, "projName")), -1)
+	localVarPath := localBasePath + "/agents"
 
 	localVarHeaderParams := make(map[string]string)
 	localVarQueryParams := url.Values{}
 	localVarFormParams := url.Values{}
-	if r.createAgentRequest == nil {
-		return localVarReturnValue, nil, reportError("createAgentRequest is required and must be specified")
+	if r.agentDocument == nil {
+		return localVarReturnValue, nil, reportError("agentDocument is required and must be specified")
 	}
 
 	// to determine the Content-Type header
@@ -102,7 +96,7 @@ func (a *DefaultAPIService) CreateAgentExecute(r ApiCreateAgentRequest) (*AgentR
 		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
 	}
 	// body params
-	localVarPostBody = r.createAgentRequest
+	localVarPostBody = r.agentDocument
 	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
 	if err != nil {
 		return localVarReturnValue, nil, err
@@ -183,149 +177,18 @@ func (a *DefaultAPIService) CreateAgentExecute(r ApiCreateAgentRequest) (*AgentR
 	return localVarReturnValue, localVarHTTPResponse, nil
 }
 
-type ApiCreateOrganizationRequest struct {
-	ctx                       context.Context
-	ApiService                *DefaultAPIService
-	createOrganizationRequest *CreateOrganizationRequest
-}
-
-func (r ApiCreateOrganizationRequest) CreateOrganizationRequest(createOrganizationRequest CreateOrganizationRequest) ApiCreateOrganizationRequest {
-	r.createOrganizationRequest = &createOrganizationRequest
-	return r
-}
-
-func (r ApiCreateOrganizationRequest) Execute() (*OrganizationResponse, *http.Response, error) {
-	return r.ApiService.CreateOrganizationExecute(r)
-}
-
-/*
-CreateOrganization Create a new organization
-
-	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
-	@return ApiCreateOrganizationRequest
-*/
-func (a *DefaultAPIService) CreateOrganization(ctx context.Context) ApiCreateOrganizationRequest {
-	return ApiCreateOrganizationRequest{
-		ApiService: a,
-		ctx:        ctx,
-	}
-}
-
-// Execute executes the request
-//
-//	@return OrganizationResponse
-func (a *DefaultAPIService) CreateOrganizationExecute(r ApiCreateOrganizationRequest) (*OrganizationResponse, *http.Response, error) {
-	var (
-		localVarHTTPMethod  = http.MethodPost
-		localVarPostBody    interface{}
-		formFiles           []formFile
-		localVarReturnValue *OrganizationResponse
-	)
-
-	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "DefaultAPIService.CreateOrganization")
-	if err != nil {
-		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
-	}
-
-	localVarPath := localBasePath + "/orgs"
-
-	localVarHeaderParams := make(map[string]string)
-	localVarQueryParams := url.Values{}
-	localVarFormParams := url.Values{}
-	if r.createOrganizationRequest == nil {
-		return localVarReturnValue, nil, reportError("createOrganizationRequest is required and must be specified")
-	}
-
-	// to determine the Content-Type header
-	localVarHTTPContentTypes := []string{"application/json"}
-
-	// set Content-Type header
-	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
-	if localVarHTTPContentType != "" {
-		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
-	}
-
-	// to determine the Accept header
-	localVarHTTPHeaderAccepts := []string{"application/json"}
-
-	// set Accept header
-	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
-	if localVarHTTPHeaderAccept != "" {
-		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
-	}
-	// body params
-	localVarPostBody = r.createOrganizationRequest
-	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
-	if err != nil {
-		return localVarReturnValue, nil, err
-	}
-
-	localVarHTTPResponse, err := a.client.callAPI(req)
-	if err != nil || localVarHTTPResponse == nil {
-		return localVarReturnValue, localVarHTTPResponse, err
-	}
-
-	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
-	localVarHTTPResponse.Body.Close()
-	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
-	if err != nil {
-		return localVarReturnValue, localVarHTTPResponse, err
-	}
-
-	if localVarHTTPResponse.StatusCode >= 300 {
-		newErr := &GenericOpenAPIError{
-			body:  localVarBody,
-			error: localVarHTTPResponse.Status,
-		}
-		if localVarHTTPResponse.StatusCode == 400 {
-			var v ErrorResponse
-			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
-			if err != nil {
-				newErr.error = err.Error()
-				return localVarReturnValue, localVarHTTPResponse, newErr
-			}
-			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
-			newErr.model = v
-			return localVarReturnValue, localVarHTTPResponse, newErr
-		}
-		if localVarHTTPResponse.StatusCode == 500 {
-			var v ErrorResponse
-			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
-			if err != nil {
-				newErr.error = err.Error()
-				return localVarReturnValue, localVarHTTPResponse, newErr
-			}
-			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
-			newErr.model = v
-		}
-		return localVarReturnValue, localVarHTTPResponse, newErr
-	}
-
-	err = a.client.decode(&localVarReturnValue, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
-	if err != nil {
-		newErr := &GenericOpenAPIError{
-			body:  localVarBody,
-			error: err.Error(),
-		}
-		return localVarReturnValue, localVarHTTPResponse, newErr
-	}
-
-	return localVarReturnValue, localVarHTTPResponse, nil
-}
-
 type ApiCreateProjectRequest struct {
-	ctx                  context.Context
-	ApiService           *DefaultAPIService
-	orgName              string
-	createProjectRequest *CreateProjectRequest
+	ctx             context.Context
+	ApiService      *DefaultAPIService
+	projectDocument *ProjectDocument
 }
 
-func (r ApiCreateProjectRequest) CreateProjectRequest(createProjectRequest CreateProjectRequest) ApiCreateProjectRequest {
-	r.createProjectRequest = &createProjectRequest
+func (r ApiCreateProjectRequest) ProjectDocument(projectDocument ProjectDocument) ApiCreateProjectRequest {
+	r.projectDocument = &projectDocument
 	return r
 }
 
-func (r ApiCreateProjectRequest) Execute() (*ProjectResponse, *http.Response, error) {
+func (r ApiCreateProjectRequest) Execute() (*ProjectDocument, *http.Response, error) {
 	return r.ApiService.CreateProjectExecute(r)
 }
 
@@ -333,26 +196,24 @@ func (r ApiCreateProjectRequest) Execute() (*ProjectResponse, *http.Response, er
 CreateProject Create a new project
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
-	@param orgName
 	@return ApiCreateProjectRequest
 */
-func (a *DefaultAPIService) CreateProject(ctx context.Context, orgName string) ApiCreateProjectRequest {
+func (a *DefaultAPIService) CreateProject(ctx context.Context) ApiCreateProjectRequest {
 	return ApiCreateProjectRequest{
 		ApiService: a,
 		ctx:        ctx,
-		orgName:    orgName,
 	}
 }
 
 // Execute executes the request
 //
-//	@return ProjectResponse
-func (a *DefaultAPIService) CreateProjectExecute(r ApiCreateProjectRequest) (*ProjectResponse, *http.Response, error) {
+//	@return ProjectDocument
+func (a *DefaultAPIService) CreateProjectExecute(r ApiCreateProjectRequest) (*ProjectDocument, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodPost
 		localVarPostBody    interface{}
 		formFiles           []formFile
-		localVarReturnValue *ProjectResponse
+		localVarReturnValue *ProjectDocument
 	)
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "DefaultAPIService.CreateProject")
@@ -360,14 +221,13 @@ func (a *DefaultAPIService) CreateProjectExecute(r ApiCreateProjectRequest) (*Pr
 		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
-	localVarPath := localBasePath + "/orgs/{orgName}/projects"
-	localVarPath = strings.Replace(localVarPath, "{"+"orgName"+"}", url.PathEscape(parameterValueToString(r.orgName, "orgName")), -1)
+	localVarPath := localBasePath + "/projects"
 
 	localVarHeaderParams := make(map[string]string)
 	localVarQueryParams := url.Values{}
 	localVarFormParams := url.Values{}
-	if r.createProjectRequest == nil {
-		return localVarReturnValue, nil, reportError("createProjectRequest is required and must be specified")
+	if r.projectDocument == nil {
+		return localVarReturnValue, nil, reportError("projectDocument is required and must be specified")
 	}
 
 	// to determine the Content-Type header
@@ -388,7 +248,7 @@ func (a *DefaultAPIService) CreateProjectExecute(r ApiCreateProjectRequest) (*Pr
 		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
 	}
 	// body params
-	localVarPostBody = r.createProjectRequest
+	localVarPostBody = r.projectDocument
 	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
 	if err != nil {
 		return localVarReturnValue, nil, err
@@ -473,8 +333,13 @@ type ApiDeleteAgentRequest struct {
 	ctx        context.Context
 	ApiService *DefaultAPIService
 	agentName  string
-	orgName    string
-	projName   string
+	project    *string
+}
+
+// Project handle.
+func (r ApiDeleteAgentRequest) Project(project string) ApiDeleteAgentRequest {
+	r.project = &project
+	return r
 }
 
 func (r ApiDeleteAgentRequest) Execute() (*http.Response, error) {
@@ -486,17 +351,13 @@ DeleteAgent Delete agent
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
 	@param agentName
-	@param orgName
-	@param projName
 	@return ApiDeleteAgentRequest
 */
-func (a *DefaultAPIService) DeleteAgent(ctx context.Context, agentName string, orgName string, projName string) ApiDeleteAgentRequest {
+func (a *DefaultAPIService) DeleteAgent(ctx context.Context, agentName string) ApiDeleteAgentRequest {
 	return ApiDeleteAgentRequest{
 		ApiService: a,
 		ctx:        ctx,
 		agentName:  agentName,
-		orgName:    orgName,
-		projName:   projName,
 	}
 }
 
@@ -513,15 +374,17 @@ func (a *DefaultAPIService) DeleteAgentExecute(r ApiDeleteAgentRequest) (*http.R
 		return nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
-	localVarPath := localBasePath + "/orgs/{orgName}/projects/{projName}/agents/{agentName}"
+	localVarPath := localBasePath + "/agents/{agentName}"
 	localVarPath = strings.Replace(localVarPath, "{"+"agentName"+"}", url.PathEscape(parameterValueToString(r.agentName, "agentName")), -1)
-	localVarPath = strings.Replace(localVarPath, "{"+"orgName"+"}", url.PathEscape(parameterValueToString(r.orgName, "orgName")), -1)
-	localVarPath = strings.Replace(localVarPath, "{"+"projName"+"}", url.PathEscape(parameterValueToString(r.projName, "projName")), -1)
 
 	localVarHeaderParams := make(map[string]string)
 	localVarQueryParams := url.Values{}
 	localVarFormParams := url.Values{}
+	if r.project == nil {
+		return nil, reportError("project is required and must be specified")
+	}
 
+	parameterAddToHeaderOrQuery(localVarQueryParams, "project", r.project, "")
 	// to determine the Content-Type header
 	localVarHTTPContentTypes := []string{}
 
@@ -591,7 +454,6 @@ func (a *DefaultAPIService) DeleteAgentExecute(r ApiDeleteAgentRequest) (*http.R
 type ApiDeleteProjectRequest struct {
 	ctx        context.Context
 	ApiService *DefaultAPIService
-	orgName    string
 	projName   string
 }
 
@@ -603,15 +465,13 @@ func (r ApiDeleteProjectRequest) Execute() (*http.Response, error) {
 DeleteProject Delete a project
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
-	@param orgName
 	@param projName
 	@return ApiDeleteProjectRequest
 */
-func (a *DefaultAPIService) DeleteProject(ctx context.Context, orgName string, projName string) ApiDeleteProjectRequest {
+func (a *DefaultAPIService) DeleteProject(ctx context.Context, projName string) ApiDeleteProjectRequest {
 	return ApiDeleteProjectRequest{
 		ApiService: a,
 		ctx:        ctx,
-		orgName:    orgName,
 		projName:   projName,
 	}
 }
@@ -629,8 +489,7 @@ func (a *DefaultAPIService) DeleteProjectExecute(r ApiDeleteProjectRequest) (*ht
 		return nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
-	localVarPath := localBasePath + "/orgs/{orgName}/projects/{projName}"
-	localVarPath = strings.Replace(localVarPath, "{"+"orgName"+"}", url.PathEscape(parameterValueToString(r.orgName, "orgName")), -1)
+	localVarPath := localBasePath + "/projects/{projName}"
 	localVarPath = strings.Replace(localVarPath, "{"+"projName"+"}", url.PathEscape(parameterValueToString(r.projName, "projName")), -1)
 
 	localVarHeaderParams := make(map[string]string)
@@ -706,11 +565,16 @@ func (a *DefaultAPIService) DeleteProjectExecute(r ApiDeleteProjectRequest) (*ht
 type ApiGenerateAgentTokenRequest struct {
 	ctx          context.Context
 	ApiService   *DefaultAPIService
-	orgName      string
-	projName     string
 	agentName    string
+	project      *string
 	environment  *string
 	tokenRequest *TokenRequest
+}
+
+// Project handle.
+func (r ApiGenerateAgentTokenRequest) Project(project string) ApiGenerateAgentTokenRequest {
+	r.project = &project
+	return r
 }
 
 // Environment name (defaults to configured default if not provided)
@@ -735,17 +599,13 @@ Generates a signed JWT token for an external agent to authenticate API requests.
 The token includes claims for component, environment, organization, and project identifiers.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
-	@param orgName Organization name
-	@param projName Project name
 	@param agentName Agent name
 	@return ApiGenerateAgentTokenRequest
 */
-func (a *DefaultAPIService) GenerateAgentToken(ctx context.Context, orgName string, projName string, agentName string) ApiGenerateAgentTokenRequest {
+func (a *DefaultAPIService) GenerateAgentToken(ctx context.Context, agentName string) ApiGenerateAgentTokenRequest {
 	return ApiGenerateAgentTokenRequest{
 		ApiService: a,
 		ctx:        ctx,
-		orgName:    orgName,
-		projName:   projName,
 		agentName:  agentName,
 	}
 }
@@ -766,15 +626,17 @@ func (a *DefaultAPIService) GenerateAgentTokenExecute(r ApiGenerateAgentTokenReq
 		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
-	localVarPath := localBasePath + "/orgs/{orgName}/projects/{projName}/agents/{agentName}/token"
-	localVarPath = strings.Replace(localVarPath, "{"+"orgName"+"}", url.PathEscape(parameterValueToString(r.orgName, "orgName")), -1)
-	localVarPath = strings.Replace(localVarPath, "{"+"projName"+"}", url.PathEscape(parameterValueToString(r.projName, "projName")), -1)
+	localVarPath := localBasePath + "/agents/{agentName}/token"
 	localVarPath = strings.Replace(localVarPath, "{"+"agentName"+"}", url.PathEscape(parameterValueToString(r.agentName, "agentName")), -1)
 
 	localVarHeaderParams := make(map[string]string)
 	localVarQueryParams := url.Values{}
 	localVarFormParams := url.Values{}
+	if r.project == nil {
+		return localVarReturnValue, nil, reportError("project is required and must be specified")
+	}
 
+	parameterAddToHeaderOrQuery(localVarQueryParams, "project", r.project, "")
 	if r.environment != nil {
 		parameterAddToHeaderOrQuery(localVarQueryParams, "environment", r.environment, "")
 	}
@@ -870,11 +732,16 @@ type ApiGetAgentRequest struct {
 	ctx        context.Context
 	ApiService *DefaultAPIService
 	agentName  string
-	orgName    string
-	projName   string
+	project    *string
 }
 
-func (r ApiGetAgentRequest) Execute() (*AgentResponse, *http.Response, error) {
+// Project handle.
+func (r ApiGetAgentRequest) Project(project string) ApiGetAgentRequest {
+	r.project = &project
+	return r
+}
+
+func (r ApiGetAgentRequest) Execute() (*AgentDocument, *http.Response, error) {
 	return r.ApiService.GetAgentExecute(r)
 }
 
@@ -883,29 +750,25 @@ GetAgent Get agent details
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
 	@param agentName
-	@param orgName
-	@param projName
 	@return ApiGetAgentRequest
 */
-func (a *DefaultAPIService) GetAgent(ctx context.Context, agentName string, orgName string, projName string) ApiGetAgentRequest {
+func (a *DefaultAPIService) GetAgent(ctx context.Context, agentName string) ApiGetAgentRequest {
 	return ApiGetAgentRequest{
 		ApiService: a,
 		ctx:        ctx,
 		agentName:  agentName,
-		orgName:    orgName,
-		projName:   projName,
 	}
 }
 
 // Execute executes the request
 //
-//	@return AgentResponse
-func (a *DefaultAPIService) GetAgentExecute(r ApiGetAgentRequest) (*AgentResponse, *http.Response, error) {
+//	@return AgentDocument
+func (a *DefaultAPIService) GetAgentExecute(r ApiGetAgentRequest) (*AgentDocument, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodGet
 		localVarPostBody    interface{}
 		formFiles           []formFile
-		localVarReturnValue *AgentResponse
+		localVarReturnValue *AgentDocument
 	)
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "DefaultAPIService.GetAgent")
@@ -913,15 +776,17 @@ func (a *DefaultAPIService) GetAgentExecute(r ApiGetAgentRequest) (*AgentRespons
 		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
-	localVarPath := localBasePath + "/orgs/{orgName}/projects/{projName}/agents/{agentName}"
+	localVarPath := localBasePath + "/agents/{agentName}"
 	localVarPath = strings.Replace(localVarPath, "{"+"agentName"+"}", url.PathEscape(parameterValueToString(r.agentName, "agentName")), -1)
-	localVarPath = strings.Replace(localVarPath, "{"+"orgName"+"}", url.PathEscape(parameterValueToString(r.orgName, "orgName")), -1)
-	localVarPath = strings.Replace(localVarPath, "{"+"projName"+"}", url.PathEscape(parameterValueToString(r.projName, "projName")), -1)
 
 	localVarHeaderParams := make(map[string]string)
 	localVarQueryParams := url.Values{}
 	localVarFormParams := url.Values{}
+	if r.project == nil {
+		return localVarReturnValue, nil, reportError("project is required and must be specified")
+	}
 
+	parameterAddToHeaderOrQuery(localVarQueryParams, "project", r.project, "")
 	// to determine the Content-Type header
 	localVarHTTPContentTypes := []string{}
 
@@ -1112,7 +977,6 @@ func (a *DefaultAPIService) GetJWKSExecute(r ApiGetJWKSRequest) (*JWKS, *http.Re
 type ApiGetNameByDisplayNameRequest struct {
 	ctx                 context.Context
 	ApiService          *DefaultAPIService
-	orgName             string
 	resourceNameRequest *ResourceNameRequest
 }
 
@@ -1131,14 +995,12 @@ GetNameByDisplayName Get name by display name
 Retrieve name using display name for a specific resource
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
-	@param orgName Organization name
 	@return ApiGetNameByDisplayNameRequest
 */
-func (a *DefaultAPIService) GetNameByDisplayName(ctx context.Context, orgName string) ApiGetNameByDisplayNameRequest {
+func (a *DefaultAPIService) GetNameByDisplayName(ctx context.Context) ApiGetNameByDisplayNameRequest {
 	return ApiGetNameByDisplayNameRequest{
 		ApiService: a,
 		ctx:        ctx,
-		orgName:    orgName,
 	}
 }
 
@@ -1158,8 +1020,7 @@ func (a *DefaultAPIService) GetNameByDisplayNameExecute(r ApiGetNameByDisplayNam
 		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
-	localVarPath := localBasePath + "/orgs/{orgName}/utils/generate-name"
-	localVarPath = strings.Replace(localVarPath, "{"+"orgName"+"}", url.PathEscape(parameterValueToString(r.orgName, "orgName")), -1)
+	localVarPath := localBasePath + "/utils/generate-name"
 
 	localVarHeaderParams := make(map[string]string)
 	localVarQueryParams := url.Values{}
@@ -1248,7 +1109,6 @@ func (a *DefaultAPIService) GetNameByDisplayNameExecute(r ApiGetNameByDisplayNam
 type ApiGetOrganizationRequest struct {
 	ctx        context.Context
 	ApiService *DefaultAPIService
-	orgName    string
 }
 
 func (r ApiGetOrganizationRequest) Execute() (*OrganizationResponse, *http.Response, error) {
@@ -1259,14 +1119,12 @@ func (r ApiGetOrganizationRequest) Execute() (*OrganizationResponse, *http.Respo
 GetOrganization Get organization details
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
-	@param orgName
 	@return ApiGetOrganizationRequest
 */
-func (a *DefaultAPIService) GetOrganization(ctx context.Context, orgName string) ApiGetOrganizationRequest {
+func (a *DefaultAPIService) GetOrganization(ctx context.Context) ApiGetOrganizationRequest {
 	return ApiGetOrganizationRequest{
 		ApiService: a,
 		ctx:        ctx,
-		orgName:    orgName,
 	}
 }
 
@@ -1286,8 +1144,7 @@ func (a *DefaultAPIService) GetOrganizationExecute(r ApiGetOrganizationRequest) 
 		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
-	localVarPath := localBasePath + "/orgs/{orgName}"
-	localVarPath = strings.Replace(localVarPath, "{"+"orgName"+"}", url.PathEscape(parameterValueToString(r.orgName, "orgName")), -1)
+	localVarPath := localBasePath + "/organizations/current"
 
 	localVarHeaderParams := make(map[string]string)
 	localVarQueryParams := url.Values{}
@@ -1371,11 +1228,10 @@ func (a *DefaultAPIService) GetOrganizationExecute(r ApiGetOrganizationRequest) 
 type ApiGetProjectRequest struct {
 	ctx        context.Context
 	ApiService *DefaultAPIService
-	orgName    string
 	projName   string
 }
 
-func (r ApiGetProjectRequest) Execute() (*ProjectResponse, *http.Response, error) {
+func (r ApiGetProjectRequest) Execute() (*ProjectDocument, *http.Response, error) {
 	return r.ApiService.GetProjectExecute(r)
 }
 
@@ -1383,28 +1239,26 @@ func (r ApiGetProjectRequest) Execute() (*ProjectResponse, *http.Response, error
 GetProject Get project details
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
-	@param orgName
 	@param projName
 	@return ApiGetProjectRequest
 */
-func (a *DefaultAPIService) GetProject(ctx context.Context, orgName string, projName string) ApiGetProjectRequest {
+func (a *DefaultAPIService) GetProject(ctx context.Context, projName string) ApiGetProjectRequest {
 	return ApiGetProjectRequest{
 		ApiService: a,
 		ctx:        ctx,
-		orgName:    orgName,
 		projName:   projName,
 	}
 }
 
 // Execute executes the request
 //
-//	@return ProjectResponse
-func (a *DefaultAPIService) GetProjectExecute(r ApiGetProjectRequest) (*ProjectResponse, *http.Response, error) {
+//	@return ProjectDocument
+func (a *DefaultAPIService) GetProjectExecute(r ApiGetProjectRequest) (*ProjectDocument, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodGet
 		localVarPostBody    interface{}
 		formFiles           []formFile
-		localVarReturnValue *ProjectResponse
+		localVarReturnValue *ProjectDocument
 	)
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "DefaultAPIService.GetProject")
@@ -1412,8 +1266,7 @@ func (a *DefaultAPIService) GetProjectExecute(r ApiGetProjectRequest) (*ProjectR
 		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
-	localVarPath := localBasePath + "/orgs/{orgName}/projects/{projName}"
-	localVarPath = strings.Replace(localVarPath, "{"+"orgName"+"}", url.PathEscape(parameterValueToString(r.orgName, "orgName")), -1)
+	localVarPath := localBasePath + "/projects/{projName}"
 	localVarPath = strings.Replace(localVarPath, "{"+"projName"+"}", url.PathEscape(parameterValueToString(r.projName, "projName")), -1)
 
 	localVarHeaderParams := make(map[string]string)
@@ -1498,11 +1351,16 @@ func (a *DefaultAPIService) GetProjectExecute(r ApiGetProjectRequest) (*ProjectR
 type ApiListAgentsRequest struct {
 	ctx        context.Context
 	ApiService *DefaultAPIService
-	orgName    string
-	projName   string
+	project    *string
 	limit      *int32
 	offset     *int32
 	label      *[]string
+}
+
+// Project handle. Omit it to list every project&#39;s agents.
+func (r ApiListAgentsRequest) Project(project string) ApiListAgentsRequest {
+	r.project = &project
+	return r
 }
 
 // Maximum number of results to return
@@ -1528,19 +1386,17 @@ func (r ApiListAgentsRequest) Execute() (*AgentListResponse, *http.Response, err
 }
 
 /*
-ListAgents List all agents in a project of an organization
+ListAgents List agents
+
+Lists the agents of one project, or of every project in the organization when project is omitted. Each item is a full Agent document.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
-	@param orgName
-	@param projName
 	@return ApiListAgentsRequest
 */
-func (a *DefaultAPIService) ListAgents(ctx context.Context, orgName string, projName string) ApiListAgentsRequest {
+func (a *DefaultAPIService) ListAgents(ctx context.Context) ApiListAgentsRequest {
 	return ApiListAgentsRequest{
 		ApiService: a,
 		ctx:        ctx,
-		orgName:    orgName,
-		projName:   projName,
 	}
 }
 
@@ -1560,14 +1416,15 @@ func (a *DefaultAPIService) ListAgentsExecute(r ApiListAgentsRequest) (*AgentLis
 		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
-	localVarPath := localBasePath + "/orgs/{orgName}/projects/{projName}/agents"
-	localVarPath = strings.Replace(localVarPath, "{"+"orgName"+"}", url.PathEscape(parameterValueToString(r.orgName, "orgName")), -1)
-	localVarPath = strings.Replace(localVarPath, "{"+"projName"+"}", url.PathEscape(parameterValueToString(r.projName, "projName")), -1)
+	localVarPath := localBasePath + "/agents"
 
 	localVarHeaderParams := make(map[string]string)
 	localVarQueryParams := url.Values{}
 	localVarFormParams := url.Values{}
 
+	if r.project != nil {
+		parameterAddToHeaderOrQuery(localVarQueryParams, "project", r.project, "")
+	}
 	if r.limit != nil {
 		parameterAddToHeaderOrQuery(localVarQueryParams, "limit", r.limit, "")
 	}
@@ -1634,120 +1491,6 @@ func (a *DefaultAPIService) ListAgentsExecute(r ApiListAgentsRequest) (*AgentLis
 			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
 			newErr.model = v
 			return localVarReturnValue, localVarHTTPResponse, newErr
-		}
-		if localVarHTTPResponse.StatusCode == 500 {
-			var v ErrorResponse
-			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
-			if err != nil {
-				newErr.error = err.Error()
-				return localVarReturnValue, localVarHTTPResponse, newErr
-			}
-			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
-			newErr.model = v
-		}
-		return localVarReturnValue, localVarHTTPResponse, newErr
-	}
-
-	err = a.client.decode(&localVarReturnValue, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
-	if err != nil {
-		newErr := &GenericOpenAPIError{
-			body:  localVarBody,
-			error: err.Error(),
-		}
-		return localVarReturnValue, localVarHTTPResponse, newErr
-	}
-
-	return localVarReturnValue, localVarHTTPResponse, nil
-}
-
-type ApiListOrgAgentsRequest struct {
-	ctx        context.Context
-	ApiService *DefaultAPIService
-	orgName    string
-}
-
-func (r ApiListOrgAgentsRequest) Execute() (*AgentSummaryListResponse, *http.Response, error) {
-	return r.ApiService.ListOrgAgentsExecute(r)
-}
-
-/*
-ListOrgAgents List all agents in an organization
-
-Returns a lightweight, unpaginated list of every agent in the organization across all projects, containing each agent's name, display name, and the name and display name of the project it belongs to.
-
-	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
-	@param orgName
-	@return ApiListOrgAgentsRequest
-*/
-func (a *DefaultAPIService) ListOrgAgents(ctx context.Context, orgName string) ApiListOrgAgentsRequest {
-	return ApiListOrgAgentsRequest{
-		ApiService: a,
-		ctx:        ctx,
-		orgName:    orgName,
-	}
-}
-
-// Execute executes the request
-//
-//	@return AgentSummaryListResponse
-func (a *DefaultAPIService) ListOrgAgentsExecute(r ApiListOrgAgentsRequest) (*AgentSummaryListResponse, *http.Response, error) {
-	var (
-		localVarHTTPMethod  = http.MethodGet
-		localVarPostBody    interface{}
-		formFiles           []formFile
-		localVarReturnValue *AgentSummaryListResponse
-	)
-
-	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "DefaultAPIService.ListOrgAgents")
-	if err != nil {
-		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
-	}
-
-	localVarPath := localBasePath + "/orgs/{orgName}/agents"
-	localVarPath = strings.Replace(localVarPath, "{"+"orgName"+"}", url.PathEscape(parameterValueToString(r.orgName, "orgName")), -1)
-
-	localVarHeaderParams := make(map[string]string)
-	localVarQueryParams := url.Values{}
-	localVarFormParams := url.Values{}
-
-	// to determine the Content-Type header
-	localVarHTTPContentTypes := []string{}
-
-	// set Content-Type header
-	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
-	if localVarHTTPContentType != "" {
-		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
-	}
-
-	// to determine the Accept header
-	localVarHTTPHeaderAccepts := []string{"application/json"}
-
-	// set Accept header
-	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
-	if localVarHTTPHeaderAccept != "" {
-		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
-	}
-	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
-	if err != nil {
-		return localVarReturnValue, nil, err
-	}
-
-	localVarHTTPResponse, err := a.client.callAPI(req)
-	if err != nil || localVarHTTPResponse == nil {
-		return localVarReturnValue, localVarHTTPResponse, err
-	}
-
-	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
-	localVarHTTPResponse.Body.Close()
-	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
-	if err != nil {
-		return localVarReturnValue, localVarHTTPResponse, err
-	}
-
-	if localVarHTTPResponse.StatusCode >= 300 {
-		newErr := &GenericOpenAPIError{
-			body:  localVarBody,
-			error: localVarHTTPResponse.Status,
 		}
 		if localVarHTTPResponse.StatusCode == 404 {
 			var v ErrorResponse
@@ -1837,7 +1580,7 @@ func (a *DefaultAPIService) ListOrganizationsExecute(r ApiListOrganizationsReque
 		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
-	localVarPath := localBasePath + "/orgs"
+	localVarPath := localBasePath + "/organizations"
 
 	localVarHeaderParams := make(map[string]string)
 	localVarQueryParams := url.Values{}
@@ -1927,7 +1670,6 @@ func (a *DefaultAPIService) ListOrganizationsExecute(r ApiListOrganizationsReque
 type ApiListProjectsRequest struct {
 	ctx        context.Context
 	ApiService *DefaultAPIService
-	orgName    string
 	limit      *int32
 	offset     *int32
 }
@@ -1949,17 +1691,15 @@ func (r ApiListProjectsRequest) Execute() (*ProjectListResponse, *http.Response,
 }
 
 /*
-ListProjects List all projects in an organization
+ListProjects List the projects of the organization
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
-	@param orgName
 	@return ApiListProjectsRequest
 */
-func (a *DefaultAPIService) ListProjects(ctx context.Context, orgName string) ApiListProjectsRequest {
+func (a *DefaultAPIService) ListProjects(ctx context.Context) ApiListProjectsRequest {
 	return ApiListProjectsRequest{
 		ApiService: a,
 		ctx:        ctx,
-		orgName:    orgName,
 	}
 }
 
@@ -1979,8 +1719,7 @@ func (a *DefaultAPIService) ListProjectsExecute(r ApiListProjectsRequest) (*Proj
 		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
-	localVarPath := localBasePath + "/orgs/{orgName}/projects"
-	localVarPath = strings.Replace(localVarPath, "{"+"orgName"+"}", url.PathEscape(parameterValueToString(r.orgName, "orgName")), -1)
+	localVarPath := localBasePath + "/projects"
 
 	localVarHeaderParams := make(map[string]string)
 	localVarQueryParams := url.Values{}
@@ -2079,51 +1818,54 @@ func (a *DefaultAPIService) ListProjectsExecute(r ApiListProjectsRequest) (*Proj
 }
 
 type ApiUpdateAgentRequest struct {
-	ctx                         context.Context
-	ApiService                  *DefaultAPIService
-	agentName                   string
-	orgName                     string
-	projName                    string
-	updateAgentBasicInfoRequest *UpdateAgentBasicInfoRequest
+	ctx           context.Context
+	ApiService    *DefaultAPIService
+	agentName     string
+	project       *string
+	agentDocument *AgentDocument
 }
 
-func (r ApiUpdateAgentRequest) UpdateAgentBasicInfoRequest(updateAgentBasicInfoRequest UpdateAgentBasicInfoRequest) ApiUpdateAgentRequest {
-	r.updateAgentBasicInfoRequest = &updateAgentBasicInfoRequest
+// Project handle.
+func (r ApiUpdateAgentRequest) Project(project string) ApiUpdateAgentRequest {
+	r.project = &project
 	return r
 }
 
-func (r ApiUpdateAgentRequest) Execute() (*AgentResponse, *http.Response, error) {
+func (r ApiUpdateAgentRequest) AgentDocument(agentDocument AgentDocument) ApiUpdateAgentRequest {
+	r.agentDocument = &agentDocument
+	return r
+}
+
+func (r ApiUpdateAgentRequest) Execute() (*AgentDocument, *http.Response, error) {
 	return r.ApiService.UpdateAgentExecute(r)
 }
 
 /*
-UpdateAgent Update agent basic information
+UpdateAgent Update an agent
+
+Changes spec.displayName, spec.description, spec.labels and spec.extensions. metadata.name and metadata.project must name the agent addressed; a changed agentType or provisioning is rejected with 400. An absent labels or extensions keeps its stored value.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
 	@param agentName
-	@param orgName
-	@param projName
 	@return ApiUpdateAgentRequest
 */
-func (a *DefaultAPIService) UpdateAgent(ctx context.Context, agentName string, orgName string, projName string) ApiUpdateAgentRequest {
+func (a *DefaultAPIService) UpdateAgent(ctx context.Context, agentName string) ApiUpdateAgentRequest {
 	return ApiUpdateAgentRequest{
 		ApiService: a,
 		ctx:        ctx,
 		agentName:  agentName,
-		orgName:    orgName,
-		projName:   projName,
 	}
 }
 
 // Execute executes the request
 //
-//	@return AgentResponse
-func (a *DefaultAPIService) UpdateAgentExecute(r ApiUpdateAgentRequest) (*AgentResponse, *http.Response, error) {
+//	@return AgentDocument
+func (a *DefaultAPIService) UpdateAgentExecute(r ApiUpdateAgentRequest) (*AgentDocument, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodPut
 		localVarPostBody    interface{}
 		formFiles           []formFile
-		localVarReturnValue *AgentResponse
+		localVarReturnValue *AgentDocument
 	)
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "DefaultAPIService.UpdateAgent")
@@ -2131,18 +1873,20 @@ func (a *DefaultAPIService) UpdateAgentExecute(r ApiUpdateAgentRequest) (*AgentR
 		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
-	localVarPath := localBasePath + "/orgs/{orgName}/projects/{projName}/agents/{agentName}"
+	localVarPath := localBasePath + "/agents/{agentName}"
 	localVarPath = strings.Replace(localVarPath, "{"+"agentName"+"}", url.PathEscape(parameterValueToString(r.agentName, "agentName")), -1)
-	localVarPath = strings.Replace(localVarPath, "{"+"orgName"+"}", url.PathEscape(parameterValueToString(r.orgName, "orgName")), -1)
-	localVarPath = strings.Replace(localVarPath, "{"+"projName"+"}", url.PathEscape(parameterValueToString(r.projName, "projName")), -1)
 
 	localVarHeaderParams := make(map[string]string)
 	localVarQueryParams := url.Values{}
 	localVarFormParams := url.Values{}
-	if r.updateAgentBasicInfoRequest == nil {
-		return localVarReturnValue, nil, reportError("updateAgentBasicInfoRequest is required and must be specified")
+	if r.project == nil {
+		return localVarReturnValue, nil, reportError("project is required and must be specified")
+	}
+	if r.agentDocument == nil {
+		return localVarReturnValue, nil, reportError("agentDocument is required and must be specified")
 	}
 
+	parameterAddToHeaderOrQuery(localVarQueryParams, "project", r.project, "")
 	// to determine the Content-Type header
 	localVarHTTPContentTypes := []string{"application/json"}
 
@@ -2161,7 +1905,7 @@ func (a *DefaultAPIService) UpdateAgentExecute(r ApiUpdateAgentRequest) (*AgentR
 		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
 	}
 	// body params
-	localVarPostBody = r.updateAgentBasicInfoRequest
+	localVarPostBody = r.agentDocument
 	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
 	if err != nil {
 		return localVarReturnValue, nil, err
@@ -2232,48 +1976,47 @@ func (a *DefaultAPIService) UpdateAgentExecute(r ApiUpdateAgentRequest) (*AgentR
 }
 
 type ApiUpdateProjectRequest struct {
-	ctx                  context.Context
-	ApiService           *DefaultAPIService
-	orgName              string
-	projName             string
-	updateProjectRequest *UpdateProjectRequest
+	ctx             context.Context
+	ApiService      *DefaultAPIService
+	projName        string
+	projectDocument *ProjectDocument
 }
 
-func (r ApiUpdateProjectRequest) UpdateProjectRequest(updateProjectRequest UpdateProjectRequest) ApiUpdateProjectRequest {
-	r.updateProjectRequest = &updateProjectRequest
+func (r ApiUpdateProjectRequest) ProjectDocument(projectDocument ProjectDocument) ApiUpdateProjectRequest {
+	r.projectDocument = &projectDocument
 	return r
 }
 
-func (r ApiUpdateProjectRequest) Execute() (*ProjectResponse, *http.Response, error) {
+func (r ApiUpdateProjectRequest) Execute() (*ProjectDocument, *http.Response, error) {
 	return r.ApiService.UpdateProjectExecute(r)
 }
 
 /*
-UpdateProject Update project
+UpdateProject Update a project
+
+Changes spec.displayName and spec.description. metadata.name must name the project addressed. An absent description keeps its stored value.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
-	@param orgName
 	@param projName
 	@return ApiUpdateProjectRequest
 */
-func (a *DefaultAPIService) UpdateProject(ctx context.Context, orgName string, projName string) ApiUpdateProjectRequest {
+func (a *DefaultAPIService) UpdateProject(ctx context.Context, projName string) ApiUpdateProjectRequest {
 	return ApiUpdateProjectRequest{
 		ApiService: a,
 		ctx:        ctx,
-		orgName:    orgName,
 		projName:   projName,
 	}
 }
 
 // Execute executes the request
 //
-//	@return ProjectResponse
-func (a *DefaultAPIService) UpdateProjectExecute(r ApiUpdateProjectRequest) (*ProjectResponse, *http.Response, error) {
+//	@return ProjectDocument
+func (a *DefaultAPIService) UpdateProjectExecute(r ApiUpdateProjectRequest) (*ProjectDocument, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodPut
 		localVarPostBody    interface{}
 		formFiles           []formFile
-		localVarReturnValue *ProjectResponse
+		localVarReturnValue *ProjectDocument
 	)
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "DefaultAPIService.UpdateProject")
@@ -2281,15 +2024,14 @@ func (a *DefaultAPIService) UpdateProjectExecute(r ApiUpdateProjectRequest) (*Pr
 		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
-	localVarPath := localBasePath + "/orgs/{orgName}/projects/{projName}"
-	localVarPath = strings.Replace(localVarPath, "{"+"orgName"+"}", url.PathEscape(parameterValueToString(r.orgName, "orgName")), -1)
+	localVarPath := localBasePath + "/projects/{projName}"
 	localVarPath = strings.Replace(localVarPath, "{"+"projName"+"}", url.PathEscape(parameterValueToString(r.projName, "projName")), -1)
 
 	localVarHeaderParams := make(map[string]string)
 	localVarQueryParams := url.Values{}
 	localVarFormParams := url.Values{}
-	if r.updateProjectRequest == nil {
-		return localVarReturnValue, nil, reportError("updateProjectRequest is required and must be specified")
+	if r.projectDocument == nil {
+		return localVarReturnValue, nil, reportError("projectDocument is required and must be specified")
 	}
 
 	// to determine the Content-Type header
@@ -2310,7 +2052,7 @@ func (a *DefaultAPIService) UpdateProjectExecute(r ApiUpdateProjectRequest) (*Pr
 		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
 	}
 	// body params
-	localVarPostBody = r.updateProjectRequest
+	localVarPostBody = r.projectDocument
 	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
 	if err != nil {
 		return localVarReturnValue, nil, err

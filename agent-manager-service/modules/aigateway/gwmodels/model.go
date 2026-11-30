@@ -60,7 +60,7 @@ type Model struct {
 	Configuration ModelConfig `gorm:"column:configuration;serializer:json"`
 	CreatedBy     string      `gorm:"column:created_by"`
 
-	Artifact *Artifact    `gorm:"foreignKey:UUID;references:UUID"`
+	Artifact *Artifact     `gorm:"foreignKey:UUID;references:UUID"`
 	Targets  []ModelTarget `gorm:"-"`
 }
 

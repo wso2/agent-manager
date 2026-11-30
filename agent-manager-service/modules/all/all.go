@@ -19,5 +19,7 @@
 package all
 
 import (
-	_ "github.com/wso2/agent-manager/agent-manager-service/modules/aigateway" // the AI Gateway
+	_ "github.com/wso2/agent-manager/agent-manager-service/modules/aigateway"     // the AI Gateway
+	_ "github.com/wso2/agent-manager/agent-manager-service/modules/aihub"         // the AI Hub: subscription plans
+	_ "github.com/wso2/agent-manager/agent-manager-service/modules/observability" // traces
 )

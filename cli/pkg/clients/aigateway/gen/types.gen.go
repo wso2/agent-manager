@@ -6,6 +6,7 @@ package gen
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/oapi-codegen/runtime"
@@ -196,6 +197,93 @@ func (e AgentKindVersionResponseAgentSubType) Valid() bool {
 	}
 }
 
+// Defines values for AgentMcpConfigDocumentApiVersion.
+const (
+	AgentMcpConfigDocumentApiVersionAiControlPlaneChoreolabsComv1 AgentMcpConfigDocumentApiVersion = "ai-control-plane.choreolabs.com/v1"
+)
+
+// Valid indicates whether the value is a known member of the AgentMcpConfigDocumentApiVersion enum.
+func (e AgentMcpConfigDocumentApiVersion) Valid() bool {
+	switch e {
+	case AgentMcpConfigDocumentApiVersionAiControlPlaneChoreolabsComv1:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AgentMcpConfigDocumentKind.
+const (
+	AgentMcpConfig AgentMcpConfigDocumentKind = "AgentMcpConfig"
+)
+
+// Valid indicates whether the value is a known member of the AgentMcpConfigDocumentKind enum.
+func (e AgentMcpConfigDocumentKind) Valid() bool {
+	switch e {
+	case AgentMcpConfig:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AgentModelConfigDocumentApiVersion.
+const (
+	AgentModelConfigDocumentApiVersionAiControlPlaneChoreolabsComv1 AgentModelConfigDocumentApiVersion = "ai-control-plane.choreolabs.com/v1"
+)
+
+// Valid indicates whether the value is a known member of the AgentModelConfigDocumentApiVersion enum.
+func (e AgentModelConfigDocumentApiVersion) Valid() bool {
+	switch e {
+	case AgentModelConfigDocumentApiVersionAiControlPlaneChoreolabsComv1:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AgentModelConfigDocumentKind.
+const (
+	AgentModelConfig AgentModelConfigDocumentKind = "AgentModelConfig"
+)
+
+// Valid indicates whether the value is a known member of the AgentModelConfigDocumentKind enum.
+func (e AgentModelConfigDocumentKind) Valid() bool {
+	switch e {
+	case AgentModelConfig:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for CatalogDeploymentSummaryStatus.
+const (
+	CatalogDeploymentSummaryStatusDEPLOYED    CatalogDeploymentSummaryStatus = "DEPLOYED"
+	CatalogDeploymentSummaryStatusDEPLOYING   CatalogDeploymentSummaryStatus = "DEPLOYING"
+	CatalogDeploymentSummaryStatusFAILED      CatalogDeploymentSummaryStatus = "FAILED"
+	CatalogDeploymentSummaryStatusUNDEPLOYED  CatalogDeploymentSummaryStatus = "UNDEPLOYED"
+	CatalogDeploymentSummaryStatusUNDEPLOYING CatalogDeploymentSummaryStatus = "UNDEPLOYING"
+)
+
+// Valid indicates whether the value is a known member of the CatalogDeploymentSummaryStatus enum.
+func (e CatalogDeploymentSummaryStatus) Valid() bool {
+	switch e {
+	case CatalogDeploymentSummaryStatusDEPLOYED:
+		return true
+	case CatalogDeploymentSummaryStatusDEPLOYING:
+		return true
+	case CatalogDeploymentSummaryStatusFAILED:
+		return true
+	case CatalogDeploymentSummaryStatusUNDEPLOYED:
+		return true
+	case CatalogDeploymentSummaryStatusUNDEPLOYING:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for CatalogEntryKind.
 const (
 	CatalogEntryKindAgent       CatalogEntryKind = "agent"
@@ -219,34 +307,13 @@ func (e CatalogEntryKind) Valid() bool {
 
 // Defines values for CatalogLLMProviderEntryKind.
 const (
-	LlmProvider CatalogLLMProviderEntryKind = "LlmProvider"
+	CatalogLLMProviderEntryKindLlmProvider CatalogLLMProviderEntryKind = "LlmProvider"
 )
 
 // Valid indicates whether the value is a known member of the CatalogLLMProviderEntryKind enum.
 func (e CatalogLLMProviderEntryKind) Valid() bool {
 	switch e {
-	case LlmProvider:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for CreateAgentModelConfigRequestType.
-const (
-	Llm   CreateAgentModelConfigRequestType = "llm"
-	Mcp   CreateAgentModelConfigRequestType = "mcp"
-	Other CreateAgentModelConfigRequestType = "other"
-)
-
-// Valid indicates whether the value is a known member of the CreateAgentModelConfigRequestType enum.
-func (e CreateAgentModelConfigRequestType) Valid() bool {
-	switch e {
-	case Llm:
-		return true
-	case Mcp:
-		return true
-	case Other:
+	case CatalogLLMProviderEntryKindLlmProvider:
 		return true
 	default:
 		return false
@@ -352,18 +419,30 @@ func (e ExtractionIdentifierLocation) Valid() bool {
 	}
 }
 
-// Defines values for GatewayEnvironmentResponseIsolationTier.
+// Defines values for GatewayDocumentApiVersion.
 const (
-	Gvisor GatewayEnvironmentResponseIsolationTier = "gvisor"
-	Kata   GatewayEnvironmentResponseIsolationTier = "kata"
+	GatewayDocumentApiVersionAiControlPlaneChoreolabsComv1 GatewayDocumentApiVersion = "ai-control-plane.choreolabs.com/v1"
 )
 
-// Valid indicates whether the value is a known member of the GatewayEnvironmentResponseIsolationTier enum.
-func (e GatewayEnvironmentResponseIsolationTier) Valid() bool {
+// Valid indicates whether the value is a known member of the GatewayDocumentApiVersion enum.
+func (e GatewayDocumentApiVersion) Valid() bool {
 	switch e {
-	case Gvisor:
+	case GatewayDocumentApiVersionAiControlPlaneChoreolabsComv1:
 		return true
-	case Kata:
+	default:
+		return false
+	}
+}
+
+// Defines values for GatewayDocumentKind.
+const (
+	GatewayDocumentKindGateway GatewayDocumentKind = "Gateway"
+)
+
+// Valid indicates whether the value is a known member of the GatewayDocumentKind enum.
+func (e GatewayDocumentKind) Valid() bool {
+	switch e {
+	case GatewayDocumentKindGateway:
 		return true
 	default:
 		return false
@@ -388,12 +467,40 @@ func (e GatewayHosting) Valid() bool {
 	}
 }
 
+// Defines values for GatewayRegistrationDocumentApiVersion.
+const (
+	GatewayRegistrationDocumentApiVersionAiControlPlaneChoreolabsComv1 GatewayRegistrationDocumentApiVersion = "ai-control-plane.choreolabs.com/v1"
+)
+
+// Valid indicates whether the value is a known member of the GatewayRegistrationDocumentApiVersion enum.
+func (e GatewayRegistrationDocumentApiVersion) Valid() bool {
+	switch e {
+	case GatewayRegistrationDocumentApiVersionAiControlPlaneChoreolabsComv1:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GatewayRegistrationDocumentKind.
+const (
+	GatewayRegistrationDocumentKindGateway GatewayRegistrationDocumentKind = "Gateway"
+)
+
+// Valid indicates whether the value is a known member of the GatewayRegistrationDocumentKind enum.
+func (e GatewayRegistrationDocumentKind) Valid() bool {
+	switch e {
+	case GatewayRegistrationDocumentKindGateway:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for GatewayStatus.
 const (
-	GatewayStatusACTIVE       GatewayStatus = "ACTIVE"
-	GatewayStatusERROR        GatewayStatus = "ERROR"
-	GatewayStatusINACTIVE     GatewayStatus = "INACTIVE"
-	GatewayStatusPROVISIONING GatewayStatus = "PROVISIONING"
+	GatewayStatusACTIVE   GatewayStatus = "ACTIVE"
+	GatewayStatusINACTIVE GatewayStatus = "INACTIVE"
 )
 
 // Valid indicates whether the value is a known member of the GatewayStatus enum.
@@ -401,11 +508,7 @@ func (e GatewayStatus) Valid() bool {
 	switch e {
 	case GatewayStatusACTIVE:
 		return true
-	case GatewayStatusERROR:
-		return true
 	case GatewayStatusINACTIVE:
-		return true
-	case GatewayStatusPROVISIONING:
 		return true
 	default:
 		return false
@@ -631,42 +734,60 @@ func (e LLMProviderConsumerItemConsumerType) Valid() bool {
 	}
 }
 
-// Defines values for LLMProviderListItemStatus.
+// Defines values for LlmProviderDocumentApiVersion.
 const (
-	LLMProviderListItemStatusDeployed LLMProviderListItemStatus = "deployed"
-	LLMProviderListItemStatusFailed   LLMProviderListItemStatus = "failed"
-	LLMProviderListItemStatusPending  LLMProviderListItemStatus = "pending"
+	LlmProviderDocumentApiVersionAiControlPlaneChoreolabsComv1 LlmProviderDocumentApiVersion = "ai-control-plane.choreolabs.com/v1"
 )
 
-// Valid indicates whether the value is a known member of the LLMProviderListItemStatus enum.
-func (e LLMProviderListItemStatus) Valid() bool {
+// Valid indicates whether the value is a known member of the LlmProviderDocumentApiVersion enum.
+func (e LlmProviderDocumentApiVersion) Valid() bool {
 	switch e {
-	case LLMProviderListItemStatusDeployed:
-		return true
-	case LLMProviderListItemStatusFailed:
-		return true
-	case LLMProviderListItemStatusPending:
+	case LlmProviderDocumentApiVersionAiControlPlaneChoreolabsComv1:
 		return true
 	default:
 		return false
 	}
 }
 
-// Defines values for LLMProviderResponseStatus.
+// Defines values for LlmProviderDocumentKind.
 const (
-	LLMProviderResponseStatusDeployed LLMProviderResponseStatus = "deployed"
-	LLMProviderResponseStatusFailed   LLMProviderResponseStatus = "failed"
-	LLMProviderResponseStatusPending  LLMProviderResponseStatus = "pending"
+	LlmProviderDocumentKindLlmProvider LlmProviderDocumentKind = "LlmProvider"
 )
 
-// Valid indicates whether the value is a known member of the LLMProviderResponseStatus enum.
-func (e LLMProviderResponseStatus) Valid() bool {
+// Valid indicates whether the value is a known member of the LlmProviderDocumentKind enum.
+func (e LlmProviderDocumentKind) Valid() bool {
 	switch e {
-	case LLMProviderResponseStatusDeployed:
+	case LlmProviderDocumentKindLlmProvider:
 		return true
-	case LLMProviderResponseStatusFailed:
+	default:
+		return false
+	}
+}
+
+// Defines values for LlmProviderTemplateDocumentApiVersion.
+const (
+	LlmProviderTemplateDocumentApiVersionAiControlPlaneChoreolabsComv1 LlmProviderTemplateDocumentApiVersion = "ai-control-plane.choreolabs.com/v1"
+)
+
+// Valid indicates whether the value is a known member of the LlmProviderTemplateDocumentApiVersion enum.
+func (e LlmProviderTemplateDocumentApiVersion) Valid() bool {
+	switch e {
+	case LlmProviderTemplateDocumentApiVersionAiControlPlaneChoreolabsComv1:
 		return true
-	case LLMProviderResponseStatusPending:
+	default:
+		return false
+	}
+}
+
+// Defines values for LlmProviderTemplateDocumentKind.
+const (
+	LlmProviderTemplate LlmProviderTemplateDocumentKind = "LlmProviderTemplate"
+)
+
+// Valid indicates whether the value is a known member of the LlmProviderTemplateDocumentKind enum.
+func (e LlmProviderTemplateDocumentKind) Valid() bool {
+	switch e {
+	case LlmProviderTemplate:
 		return true
 	default:
 		return false
@@ -694,6 +815,66 @@ func (e MCPEndpointEnvironmentDeploymentStatus) Valid() bool {
 	case Undeployed:
 		return true
 	case Undeploying:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for McpProxyDocumentApiVersion.
+const (
+	McpProxyDocumentApiVersionAiControlPlaneChoreolabsComv1 McpProxyDocumentApiVersion = "ai-control-plane.choreolabs.com/v1"
+)
+
+// Valid indicates whether the value is a known member of the McpProxyDocumentApiVersion enum.
+func (e McpProxyDocumentApiVersion) Valid() bool {
+	switch e {
+	case McpProxyDocumentApiVersionAiControlPlaneChoreolabsComv1:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for McpProxyDocumentKind.
+const (
+	McpProxy McpProxyDocumentKind = "McpProxy"
+)
+
+// Valid indicates whether the value is a known member of the McpProxyDocumentKind enum.
+func (e McpProxyDocumentKind) Valid() bool {
+	switch e {
+	case McpProxy:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for McpProxyScopeDocumentApiVersion.
+const (
+	McpProxyScopeDocumentApiVersionAiControlPlaneChoreolabsComv1 McpProxyScopeDocumentApiVersion = "ai-control-plane.choreolabs.com/v1"
+)
+
+// Valid indicates whether the value is a known member of the McpProxyScopeDocumentApiVersion enum.
+func (e McpProxyScopeDocumentApiVersion) Valid() bool {
+	switch e {
+	case McpProxyScopeDocumentApiVersionAiControlPlaneChoreolabsComv1:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for McpProxyScopeDocumentKind.
+const (
+	McpProxyScope McpProxyScopeDocumentKind = "McpProxyScope"
+)
+
+// Valid indicates whether the value is a known member of the McpProxyScopeDocumentKind enum.
+func (e McpProxyScopeDocumentKind) Valid() bool {
+	switch e {
+	case McpProxyScope:
 		return true
 	default:
 		return false
@@ -745,21 +926,6 @@ func (e RateLimitResetWindowUnit) Valid() bool {
 	}
 }
 
-// Defines values for SelfHostedGatewayRequestFunctionalityType.
-const (
-	Ai SelfHostedGatewayRequestFunctionalityType = "ai"
-)
-
-// Valid indicates whether the value is a known member of the SelfHostedGatewayRequestFunctionalityType enum.
-func (e SelfHostedGatewayRequestFunctionalityType) Valid() bool {
-	switch e {
-	case Ai:
-		return true
-	default:
-		return false
-	}
-}
-
 // Defines values for UpstreamAuthType.
 const (
 	ApiKey UpstreamAuthType = "api-key"
@@ -778,36 +944,10 @@ func (e UpstreamAuthType) Valid() bool {
 	}
 }
 
-// Defines values for ListCatalogResourcesParamsKind.
-const (
-	ListCatalogResourcesParamsKindAgent       ListCatalogResourcesParamsKind = "agent"
-	ListCatalogResourcesParamsKindAgentKind   ListCatalogResourcesParamsKind = "AgentKind"
-	ListCatalogResourcesParamsKindLlmProvider ListCatalogResourcesParamsKind = "LlmProvider"
-	ListCatalogResourcesParamsKindMcp         ListCatalogResourcesParamsKind = "mcp"
-)
-
-// Valid indicates whether the value is a known member of the ListCatalogResourcesParamsKind enum.
-func (e ListCatalogResourcesParamsKind) Valid() bool {
-	switch e {
-	case ListCatalogResourcesParamsKindAgent:
-		return true
-	case ListCatalogResourcesParamsKindAgentKind:
-		return true
-	case ListCatalogResourcesParamsKindLlmProvider:
-		return true
-	case ListCatalogResourcesParamsKindMcp:
-		return true
-	default:
-		return false
-	}
-}
-
 // Defines values for ListGatewaysParamsStatus.
 const (
-	ListGatewaysParamsStatusACTIVE       ListGatewaysParamsStatus = "ACTIVE"
-	ListGatewaysParamsStatusERROR        ListGatewaysParamsStatus = "ERROR"
-	ListGatewaysParamsStatusINACTIVE     ListGatewaysParamsStatus = "INACTIVE"
-	ListGatewaysParamsStatusPROVISIONING ListGatewaysParamsStatus = "PROVISIONING"
+	ListGatewaysParamsStatusACTIVE   ListGatewaysParamsStatus = "ACTIVE"
+	ListGatewaysParamsStatusINACTIVE ListGatewaysParamsStatus = "INACTIVE"
 )
 
 // Valid indicates whether the value is a known member of the ListGatewaysParamsStatus enum.
@@ -815,11 +955,7 @@ func (e ListGatewaysParamsStatus) Valid() bool {
 	switch e {
 	case ListGatewaysParamsStatusACTIVE:
 		return true
-	case ListGatewaysParamsStatusERROR:
-		return true
 	case ListGatewaysParamsStatusINACTIVE:
-		return true
-	case ListGatewaysParamsStatusPROVISIONING:
 		return true
 	default:
 		return false
@@ -856,30 +992,54 @@ func (e GetLLMProviderDeploymentsParamsStatus) Valid() bool {
 	}
 }
 
+// Defines values for ListCatalogResourcesParamsKind.
+const (
+	ListCatalogResourcesParamsKindAgent       ListCatalogResourcesParamsKind = "agent"
+	ListCatalogResourcesParamsKindAgentKind   ListCatalogResourcesParamsKind = "AgentKind"
+	ListCatalogResourcesParamsKindLlmProvider ListCatalogResourcesParamsKind = "LlmProvider"
+	ListCatalogResourcesParamsKindMcp         ListCatalogResourcesParamsKind = "mcp"
+)
+
+// Valid indicates whether the value is a known member of the ListCatalogResourcesParamsKind enum.
+func (e ListCatalogResourcesParamsKind) Valid() bool {
+	switch e {
+	case ListCatalogResourcesParamsKindAgent:
+		return true
+	case ListCatalogResourcesParamsKindAgentKind:
+		return true
+	case ListCatalogResourcesParamsKindLlmProvider:
+		return true
+	case ListCatalogResourcesParamsKindMcp:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for GetLLMProxyDeploymentsParamsStatus.
 const (
-	ARCHIVED    GetLLMProxyDeploymentsParamsStatus = "ARCHIVED"
-	DEPLOYED    GetLLMProxyDeploymentsParamsStatus = "DEPLOYED"
-	DEPLOYING   GetLLMProxyDeploymentsParamsStatus = "DEPLOYING"
-	FAILED      GetLLMProxyDeploymentsParamsStatus = "FAILED"
-	UNDEPLOYED  GetLLMProxyDeploymentsParamsStatus = "UNDEPLOYED"
-	UNDEPLOYING GetLLMProxyDeploymentsParamsStatus = "UNDEPLOYING"
+	GetLLMProxyDeploymentsParamsStatusARCHIVED    GetLLMProxyDeploymentsParamsStatus = "ARCHIVED"
+	GetLLMProxyDeploymentsParamsStatusDEPLOYED    GetLLMProxyDeploymentsParamsStatus = "DEPLOYED"
+	GetLLMProxyDeploymentsParamsStatusDEPLOYING   GetLLMProxyDeploymentsParamsStatus = "DEPLOYING"
+	GetLLMProxyDeploymentsParamsStatusFAILED      GetLLMProxyDeploymentsParamsStatus = "FAILED"
+	GetLLMProxyDeploymentsParamsStatusUNDEPLOYED  GetLLMProxyDeploymentsParamsStatus = "UNDEPLOYED"
+	GetLLMProxyDeploymentsParamsStatusUNDEPLOYING GetLLMProxyDeploymentsParamsStatus = "UNDEPLOYING"
 )
 
 // Valid indicates whether the value is a known member of the GetLLMProxyDeploymentsParamsStatus enum.
 func (e GetLLMProxyDeploymentsParamsStatus) Valid() bool {
 	switch e {
-	case ARCHIVED:
+	case GetLLMProxyDeploymentsParamsStatusARCHIVED:
 		return true
-	case DEPLOYED:
+	case GetLLMProxyDeploymentsParamsStatusDEPLOYED:
 		return true
-	case DEPLOYING:
+	case GetLLMProxyDeploymentsParamsStatusDEPLOYING:
 		return true
-	case FAILED:
+	case GetLLMProxyDeploymentsParamsStatusFAILED:
 		return true
-	case UNDEPLOYED:
+	case GetLLMProxyDeploymentsParamsStatusUNDEPLOYED:
 		return true
-	case UNDEPLOYING:
+	case GetLLMProxyDeploymentsParamsStatusUNDEPLOYING:
 		return true
 	default:
 		return false
@@ -1016,6 +1176,29 @@ type AgentCardResponseSource string
 
 // AgentCardResponseStatus pending while a fetch is due or retrying; failed once the retry budget ran out.
 type AgentCardResponseStatus string
+
+// AgentConfigEnvironmentVariables Names of the environment variables the agent reads the binding from. If omitted on create, names are generated from the configuration name. On update, entries are merged by key. Duplicate keys are rejected with 400.
+type AgentConfigEnvironmentVariables = []EnvironmentVariableConfig
+
+// AgentConfigStatus How the agent reaches the binding through the gateway.
+type AgentConfigStatus struct {
+	AuthInfo *AuthInfo `json:"authInfo,omitempty"`
+
+	// ProviderPolicies Guardrails set on the provider itself, applied with spec.configuration.policies.
+	ProviderPolicies *[]LLMPolicy `json:"providerPolicies,omitempty"`
+
+	// ProviderUuid UUID of the bound provider or MCP proxy.
+	ProviderUuid *string `json:"providerUuid,omitempty"`
+
+	// ProxyName Handle of the gateway proxy that serves the binding.
+	ProxyName *string `json:"proxyName,omitempty"`
+
+	// ProxyUuid UUID of the gateway proxy that serves the binding.
+	ProxyUuid *string `json:"proxyUuid,omitempty"`
+
+	// Url Gateway URL the agent calls.
+	Url *string `json:"url,omitempty"`
+}
 
 // AgentConfigurationResponse defines model for AgentConfigurationResponse.
 type AgentConfigurationResponse struct {
@@ -1191,68 +1374,90 @@ type AgentKindVersionResponse struct {
 // AgentKindVersionResponseAgentSubType Agent sub-type (chat-api, custom-api or a2a-agent)
 type AgentKindVersionResponseAgentSubType string
 
-// AgentModelConfigListItem defines model for AgentModelConfigListItem.
-type AgentModelConfigListItem struct {
-	// AgentId Agent identifier
-	AgentId string `json:"agentId"`
+// AgentMcpConfigDocument An agent's binding to an MCP proxy, as a document. metadata.name is the configuration's name; metadata.uid is the configId in the path. It applies to the default environment.
+type AgentMcpConfigDocument struct {
+	ApiVersion AgentMcpConfigDocumentApiVersion `json:"apiVersion"`
 
-	// CreatedAt Creation timestamp
-	CreatedAt time.Time `json:"createdAt"`
+	// Kind Must match the route; never ignored.
+	Kind AgentMcpConfigDocumentKind `json:"kind"`
 
-	// Description Configuration description
+	// Metadata Metadata of a kind that lives inside a project.
+	Metadata ProjectScopedDocumentMetadata `json:"metadata"`
+	Spec     AgentMcpConfigSpec            `json:"spec"`
+
+	// Status How the agent reaches the binding through the gateway.
+	Status *AgentConfigStatus `json:"status,omitempty"`
+}
+
+// AgentMcpConfigDocumentApiVersion defines model for AgentMcpConfigDocument.ApiVersion.
+type AgentMcpConfigDocumentApiVersion string
+
+// AgentMcpConfigDocumentKind Must match the route; never ignored.
+type AgentMcpConfigDocumentKind string
+
+// AgentMcpConfigListResponse defines model for AgentMcpConfigListResponse.
+type AgentMcpConfigListResponse struct {
+	// Count Number of items in this page.
+	Count      int32                    `json:"count"`
+	List       []AgentMcpConfigDocument `json:"list"`
+	Pagination PaginationInfo           `json:"pagination"`
+}
+
+// AgentMcpConfigSpec defines model for AgentMcpConfigSpec.
+type AgentMcpConfigSpec struct {
+	Configuration *EnvProviderConfiguration `json:"configuration,omitempty"`
+
+	// Description Description of the configuration.
 	Description *string `json:"description,omitempty"`
 
-	// Name Configuration name
-	Name string `json:"name"`
+	// EnvironmentVariables Names of the environment variables the agent reads the binding from. If omitted on create, names are generated from the configuration name. On update, entries are merged by key. Duplicate keys are rejected with 400.
+	EnvironmentVariables *AgentConfigEnvironmentVariables `json:"environmentVariables,omitempty"`
 
-	// ProjectName Project name
-	ProjectName string `json:"projectName"`
-
-	// Type Configuration type
-	Type string `json:"type"`
-
-	// Uuid Configuration UUID
-	Uuid openapi_types.UUID `json:"uuid"`
+	// ProxyName Handle of the MCP proxy this configuration binds to.
+	ProxyName string `json:"proxyName"`
 }
+
+// AgentModelConfigDocument An agent's binding to an LLM provider, as a document. metadata.name is the configuration's name; metadata.uid is the configId in the path. It applies to the default environment.
+type AgentModelConfigDocument struct {
+	ApiVersion AgentModelConfigDocumentApiVersion `json:"apiVersion"`
+
+	// Kind Must match the route; never ignored.
+	Kind AgentModelConfigDocumentKind `json:"kind"`
+
+	// Metadata Metadata of a kind that lives inside a project.
+	Metadata ProjectScopedDocumentMetadata `json:"metadata"`
+	Spec     AgentModelConfigSpec          `json:"spec"`
+
+	// Status How the agent reaches the binding through the gateway.
+	Status *AgentConfigStatus `json:"status,omitempty"`
+}
+
+// AgentModelConfigDocumentApiVersion defines model for AgentModelConfigDocument.ApiVersion.
+type AgentModelConfigDocumentApiVersion string
+
+// AgentModelConfigDocumentKind Must match the route; never ignored.
+type AgentModelConfigDocumentKind string
 
 // AgentModelConfigListResponse defines model for AgentModelConfigListResponse.
 type AgentModelConfigListResponse struct {
-	// Configs List of agent model configurations
-	Configs    []AgentModelConfigListItem `json:"configs"`
+	// Count Number of items in this page.
+	Count      int32                      `json:"count"`
+	List       []AgentModelConfigDocument `json:"list"`
 	Pagination PaginationInfo             `json:"pagination"`
 }
 
-// AgentModelConfigResponse defines model for AgentModelConfigResponse.
-type AgentModelConfigResponse struct {
-	// AgentId Agent identifier
-	AgentId string `json:"agentId"`
+// AgentModelConfigSpec defines model for AgentModelConfigSpec.
+type AgentModelConfigSpec struct {
+	Configuration *EnvProviderConfiguration `json:"configuration,omitempty"`
 
-	// CreatedAt Configuration creation timestamp
-	CreatedAt time.Time `json:"createdAt"`
-
-	// Description Description of the configuration
+	// Description Description of the configuration.
 	Description *string `json:"description,omitempty"`
 
-	// EnvMappings Environment-specific model configurations
-	EnvMappings map[string]EnvProviderConfigMappings `json:"envMappings"`
+	// EnvironmentVariables Names of the environment variables the agent reads the binding from. If omitted on create, names are generated from the configuration name. On update, entries are merged by key. Duplicate keys are rejected with 400.
+	EnvironmentVariables *AgentConfigEnvironmentVariables `json:"environmentVariables,omitempty"`
 
-	// EnvironmentVariables Environment variables configured for the agent
-	EnvironmentVariables []EnvironmentVariableConfig `json:"environmentVariables"`
-
-	// Name Name of the configuration
-	Name string `json:"name"`
-
-	// ProjectName Project name
-	ProjectName string `json:"projectName"`
-
-	// Type Type of configuration
-	Type string `json:"type"`
-
-	// UpdatedAt Configuration last updated timestamp
-	UpdatedAt time.Time `json:"updatedAt"`
-
-	// Uuid Unique identifier for the configuration
-	Uuid openapi_types.UUID `json:"uuid"`
+	// ProviderName Handle of the LLM provider this configuration binds to.
+	ProviderName string `json:"providerName"`
 }
 
 // AuthInfo defines model for AuthInfo.
@@ -1287,6 +1492,30 @@ type CORSConfig struct {
 	// Enabled Enable or disable CORS for this agent endpoint
 	Enabled *bool `json:"enabled,omitempty"`
 }
+
+// CatalogDeploymentSummary defines model for CatalogDeploymentSummary.
+type CatalogDeploymentSummary struct {
+	// DeployedAt Timestamp when the resource was deployed
+	DeployedAt *time.Time `json:"deployedAt,omitempty"`
+
+	// EnvironmentName Environment name (from gateway name or properties)
+	EnvironmentName *string `json:"environmentName,omitempty"`
+
+	// GatewayId Gateway UUID
+	GatewayId openapi_types.UUID `json:"gatewayId"`
+
+	// GatewayName Gateway name/identifier
+	GatewayName string `json:"gatewayName"`
+
+	// Status The status a user is shown for the provider on the gateway. In the catalog, which lists live deployments only, DEPLOYING means the provider is live and a redeploy is queued.
+	Status CatalogDeploymentSummaryStatus `json:"status"`
+
+	// Vhost Gateway virtual host
+	Vhost *string `json:"vhost,omitempty"`
+}
+
+// CatalogDeploymentSummaryStatus The status a user is shown for the provider on the gateway. In the catalog, which lists live deployments only, DEPLOYING means the provider is live and a redeploy is queued.
+type CatalogDeploymentSummaryStatus string
 
 // CatalogEntry defines model for CatalogEntry.
 type CatalogEntry struct {
@@ -1327,7 +1556,7 @@ type CatalogLLMProviderEntry struct {
 	CreatedBy *string `json:"createdBy,omitempty"`
 
 	// Deployments The provider's live deployments, one per gateway currently serving it. Gateways it is only owed a deploy to are not listed.
-	Deployments *[]DeploymentSummary `json:"deployments,omitempty"`
+	Deployments *[]CatalogDeploymentSummary `json:"deployments,omitempty"`
 
 	// Description Provider description
 	Description *string `json:"description,omitempty"`
@@ -1403,60 +1632,6 @@ type CostRateLimit struct {
 	Reset   RateLimitResetWindow `json:"reset"`
 }
 
-// CreateAgentModelConfigRequest defines model for CreateAgentModelConfigRequest.
-type CreateAgentModelConfigRequest struct {
-	// Description Optional description of the configuration
-	Description *string `json:"description,omitempty"`
-
-	// EnvMappings Map of environment names to their model configurations
-	EnvMappings map[string]EnvModelConfigRequest `json:"envMappings"`
-
-	// EnvironmentVariables Optional custom environment variable names. If omitted, names are auto-generated from the config name. Duplicate keys are rejected with 400.
-	EnvironmentVariables *[]EnvironmentVariableConfig `json:"environmentVariables,omitempty"`
-
-	// Name Name of the model configuration
-	Name string `json:"name"`
-
-	// Type Type of configuration
-	Type CreateAgentModelConfigRequestType `json:"type"`
-}
-
-// CreateAgentModelConfigRequestType Type of configuration
-type CreateAgentModelConfigRequestType string
-
-// CreateGatewayRequest defines model for CreateGatewayRequest.
-type CreateGatewayRequest struct {
-	// DisplayName Human-readable display name
-	DisplayName string `json:"displayName"`
-
-	// EnvironmentIds The environment UUID to assign the gateway to during creation. A gateway serves exactly one environment, so at most one is allowed.
-	EnvironmentIds *[]string `json:"environmentIds,omitempty"`
-
-	// GatewayType Gateway placement role accepted on input. `REGULAR` and `AI` are deprecated
-	// aliases kept for gateway charts pinned to an older version (REGULAR -> BOTH,
-	// AI -> EGRESS); prefer INGRESS/EGRESS/BOTH. Responses and the canonical
-	// `GatewayType` schema never emit REGULAR/AI.
-	GatewayType GatewayTypeInput `json:"gatewayType"`
-
-	// IsCritical Flag indicating if this is a critical production gateway
-	IsCritical *bool `json:"isCritical,omitempty"`
-
-	// Name Unique gateway name (lowercase, alphanumeric with hyphens)
-	Name string `json:"name"`
-
-	// OrgId Optional. OU ID of the caller's organization. The organization always comes from the token; a different value is refused with 403.
-	OrgId *string `json:"orgId,omitempty"`
-
-	// Region Deployment region (optional)
-	Region *string `json:"region,omitempty"`
-
-	// RuntimeUrl In-cluster base URL of the gateway runtime, used by sandboxed platform-hosted agents. Empty means no internal address is registered and the vhost is used instead. Must carry an explicit port other than 80 or 443 and a cluster-local host.
-	RuntimeUrl *string `json:"runtimeUrl,omitempty"`
-
-	// Vhost Virtual host for the gateway (FQDN or IP)
-	Vhost string `json:"vhost"`
-}
-
 // CreateLLMAPIKeyRequest defines model for CreateLLMAPIKeyRequest.
 type CreateLLMAPIKeyRequest struct {
 	// DisplayName Human-readable display name for the API key. When name is omitted, the name generated from it (lowercase letters, digits and hyphens) must be at least 3 characters long.
@@ -1488,67 +1663,6 @@ type CreateLLMAPIKeyResponse struct {
 
 	// Status Result of the operation ("success" or "error").
 	Status string `json:"status"`
-}
-
-// CreateLLMProviderRequest defines model for CreateLLMProviderRequest.
-type CreateLLMProviderRequest struct {
-	AccessControl *LLMAccessControl `json:"accessControl,omitempty"`
-
-	// Context API context path (must start with /, no trailing slash)
-	Context string `json:"context"`
-
-	// Description Description of the LLM provider
-	Description *string               `json:"description,omitempty"`
-	Gateways    *[]openapi_types.UUID `json:"gateways,omitempty"`
-
-	// Id Unique identifier for the LLM provider
-	Id string `json:"id"`
-
-	// ModelProviders List of model providers and their models
-	ModelProviders *[]LLMModelProvider `json:"modelProviders,omitempty"`
-
-	// Name Human-readable name of the LLM provider
-	Name string `json:"name"`
-
-	// Openapi Custom OpenAPI specification (YAML or JSON)
-	Openapi *string `json:"openapi,omitempty"`
-
-	// Policies List of policies applied to this provider
-	Policies     *[]LLMPolicy           `json:"policies,omitempty"`
-	RateLimiting *LLMRateLimitingConfig `json:"rateLimiting,omitempty"`
-
-	// Resilience Route-level request/idle timeouts applied at the API level (no per-operation override for LLM providers, LLM proxies, or MCP proxies).
-	Resilience *Resilience `json:"resilience,omitempty"`
-
-	// Security Security configuration. Exactly one variant is active: apiKey or identity (both omitted / enabled=false means no security).
-	Security *SecurityConfig `json:"security,omitempty"`
-
-	// Template Template identifier being used
-	Template string         `json:"template"`
-	Upstream UpstreamConfig `json:"upstream"`
-
-	// Version Version of the LLM provider
-	Version string `json:"version"`
-}
-
-// CreateLLMProviderTemplateRequest defines model for CreateLLMProviderTemplateRequest.
-type CreateLLMProviderTemplateRequest struct {
-	CompletionTokens *ExtractionIdentifier `json:"completionTokens,omitempty"`
-
-	// Description Description of the LLM provider template
-	Description *string `json:"description,omitempty"`
-
-	// Id Unique handle for the template
-	Id       string                       `json:"id"`
-	Metadata *LLMProviderTemplateMetadata `json:"metadata,omitempty"`
-
-	// Name Human-readable LLM Template name
-	Name            string                `json:"name"`
-	PromptTokens    *ExtractionIdentifier `json:"promptTokens,omitempty"`
-	RemainingTokens *ExtractionIdentifier `json:"remainingTokens,omitempty"`
-	RequestModel    *ExtractionIdentifier `json:"requestModel,omitempty"`
-	ResponseModel   *ExtractionIdentifier `json:"responseModel,omitempty"`
-	TotalTokens     *ExtractionIdentifier `json:"totalTokens,omitempty"`
 }
 
 // CreateLLMProxyRequest defines model for CreateLLMProxyRequest.
@@ -1630,9 +1744,6 @@ type DeploymentSummary struct {
 	// DeployedAt Timestamp when the resource was deployed
 	DeployedAt *time.Time `json:"deployedAt,omitempty"`
 
-	// EnvironmentName Environment name (from gateway name or properties)
-	EnvironmentName *string `json:"environmentName,omitempty"`
-
 	// GatewayId Gateway UUID
 	GatewayId openapi_types.UUID `json:"gatewayId"`
 
@@ -1649,32 +1760,22 @@ type DeploymentSummary struct {
 // DeploymentSummaryStatus The status a user is shown for the provider on the gateway. In the catalog, which lists live deployments only, DEPLOYING means the provider is live and a redeploy is queued.
 type DeploymentSummaryStatus string
 
-// EnvModelConfigRequest defines model for EnvModelConfigRequest.
-type EnvModelConfigRequest struct {
-	Configuration EnvProviderConfiguration `json:"configuration"`
+// DocumentMetadata defines model for DocumentMetadata.
+type DocumentMetadata struct {
+	// CreatedBy Subject that created the resource.
+	CreatedBy *string `json:"createdBy,omitempty"`
 
-	// McpProxyId ID/handle of the MCP proxy for this environment
-	McpProxyId *string `json:"mcpProxyId,omitempty"`
+	// CreationTimestamp When the resource was created (the flat body's `createdAt`).
+	CreationTimestamp *time.Time `json:"creationTimestamp,omitempty"`
 
-	// McpProxyName Handle/name of the MCP proxy for this environment
-	McpProxyName *string `json:"mcpProxyName,omitempty"`
+	// Name The artifact handle (the flat body's `id`).
+	Name string `json:"name"`
 
-	// ProviderName Handle of the LLM provider for this environment. For MCP configs, proxyName/proxyId may be used instead.
-	ProviderName *string `json:"providerName,omitempty"`
+	// Uid Server-assigned UUID (the flat body's `uuid`).
+	Uid *openapi_types.UUID `json:"uid,omitempty"`
 
-	// ProxyId ID/handle of the MCP proxy for this environment
-	ProxyId *string `json:"proxyId,omitempty"`
-
-	// ProxyName Handle/name of the MCP proxy for this environment
-	ProxyName *string `json:"proxyName,omitempty"`
-}
-
-// EnvProviderConfigMappings defines model for EnvProviderConfigMappings.
-type EnvProviderConfigMappings struct {
-	Configuration *ProviderConfig `json:"configuration,omitempty"`
-
-	// EnvironmentName Name of the environment
-	EnvironmentName string `json:"environmentName"`
+	// UpdateTimestamp When the resource last changed (the flat body's `updatedAt`).
+	UpdateTimestamp *time.Time `json:"updateTimestamp,omitempty"`
 }
 
 // EnvProviderConfiguration defines model for EnvProviderConfiguration.
@@ -1720,56 +1821,32 @@ type ExtractionIdentifier struct {
 // ExtractionIdentifierLocation Where to find the token information
 type ExtractionIdentifierLocation string
 
-// GatewayEndpointSpec Gateway resource endpoint configuration
-type GatewayEndpointSpec struct {
-	// Http Gateway listener configuration
-	Http *GatewayListenerSpec `json:"http,omitempty"`
+// GatewayDocument A gateway as a document; metadata.name is its name, spec.displayName its label.
+type GatewayDocument struct {
+	ApiVersion GatewayDocumentApiVersion `json:"apiVersion"`
 
-	// Https Gateway listener configuration
-	Https *GatewayListenerSpec `json:"https,omitempty"`
+	// Kind Must match the route; never ignored.
+	Kind     GatewayDocumentKind `json:"kind"`
+	Metadata DocumentMetadata    `json:"metadata"`
+	Spec     GatewaySpec         `json:"spec"`
 
-	// Tls Gateway listener configuration
-	Tls *GatewayListenerSpec `json:"tls,omitempty"`
+	// Status Observed state. Server-populated and ignored on input.
+	Status *GatewayDocumentStatus `json:"status,omitempty"`
 }
 
-// GatewayEnvironmentResponse defines model for GatewayEnvironmentResponse.
-type GatewayEnvironmentResponse struct {
-	// CreatedAt Timestamp when the environment was created
-	CreatedAt time.Time `json:"createdAt"`
+// GatewayDocumentApiVersion defines model for GatewayDocument.ApiVersion.
+type GatewayDocumentApiVersion string
 
-	// DataplaneRef Reference to the dataplane
-	DataplaneRef string `json:"dataplaneRef"`
+// GatewayDocumentKind Must match the route; never ignored.
+type GatewayDocumentKind string
 
-	// Description Optional description of the environment
-	Description *string `json:"description,omitempty"`
-
-	// DisplayName Human-readable display name
-	DisplayName string `json:"displayName"`
-
-	// DnsPrefix DNS prefix for the environment
-	DnsPrefix string `json:"dnsPrefix"`
-
-	// Gateway Gateway configuration with ingress and egress network specs
-	Gateway *GatewaySpec `json:"gateway,omitempty"`
-
-	// Id Unique identifier for the environment
-	Id string `json:"id"`
-
-	// IsProduction Whether this is a production environment
-	IsProduction bool `json:"isProduction"`
-
-	// IsolationTier Pod runtime isolation tier for agents. Use "gvisor" for runsc kernel isolation or "kata" for Kata Containers VM isolation (rendered as the kata-qemu RuntimeClass); omit for the default runc runtime.
-	IsolationTier *GatewayEnvironmentResponseIsolationTier `json:"isolationTier,omitempty"`
-
-	// Name Unique environment name (lowercase, alphanumeric with hyphens)
-	Name string `json:"name"`
-
-	// UpdatedAt Timestamp when the environment was last updated
-	UpdatedAt time.Time `json:"updatedAt"`
+// GatewayDocumentStatus Observed state. Server-populated and ignored on input.
+type GatewayDocumentStatus struct {
+	// State Gateway operational status:
+	// - ACTIVE: the gateway is connected and ready
+	// - INACTIVE: the gateway is registered but not connected
+	State *GatewayStatus `json:"state,omitempty"`
 }
-
-// GatewayEnvironmentResponseIsolationTier Pod runtime isolation tier for agents. Use "gvisor" for runsc kernel isolation or "kata" for Kata Containers VM isolation (rendered as the kata-qemu RuntimeClass); omit for the default runc runtime.
-type GatewayEnvironmentResponseIsolationTier string
 
 // GatewayHosting Who runs the gateway runtime.
 // - MANAGED: the platform provisions and runs it.
@@ -1778,48 +1855,58 @@ type GatewayHosting string
 
 // GatewayListResponse defines model for GatewayListResponse.
 type GatewayListResponse struct {
-	Gateways []GatewayResponse `json:"gateways"`
+	// Count Number of items in this page.
+	Count *int32            `json:"count,omitempty"`
+	List  []GatewayDocument `json:"list"`
 
-	// Limit Number of results per page
-	Limit int32 `json:"limit"`
-
-	// Offset Number of results skipped
-	Offset int32 `json:"offset"`
-
-	// Total Total number of gateways matching the filter
-	Total int32 `json:"total"`
+	// Pagination Where this page sits in the collection.
+	Pagination *Pagination `json:"pagination,omitempty"`
 }
 
-// GatewayListenerSpec Gateway listener configuration
-type GatewayListenerSpec struct {
-	// Host Virtual host for the listener
-	Host *string `json:"host,omitempty"`
+// GatewayRegistrationDocument A gateway to register; as GatewayDocument, with spec.endpoint required.
+type GatewayRegistrationDocument struct {
+	ApiVersion GatewayRegistrationDocumentApiVersion `json:"apiVersion"`
 
-	// Port Port number
-	Port *int32 `json:"port,omitempty"`
+	// Kind Must match the route; never ignored.
+	Kind     GatewayRegistrationDocumentKind `json:"kind"`
+	Metadata DocumentMetadata                `json:"metadata"`
+
+	// Spec The spec of a gateway to register; spec.endpoint is required.
+	Spec GatewayRegistrationSpec `json:"spec"`
 }
 
-// GatewayNetworkSpec External and internal gateway endpoints
-type GatewayNetworkSpec struct {
-	// External Gateway resource endpoint configuration
-	External *GatewayEndpointSpec `json:"external,omitempty"`
+// GatewayRegistrationDocumentApiVersion defines model for GatewayRegistrationDocument.ApiVersion.
+type GatewayRegistrationDocumentApiVersion string
 
-	// Internal Gateway resource endpoint configuration
-	Internal *GatewayEndpointSpec `json:"internal,omitempty"`
-}
+// GatewayRegistrationDocumentKind Must match the route; never ignored.
+type GatewayRegistrationDocumentKind string
 
-// GatewayResponse defines model for GatewayResponse.
-type GatewayResponse struct {
-	// CreatedAt Timestamp when the gateway was registered
-	CreatedAt time.Time `json:"createdAt"`
+// GatewayRegistrationSpec defines model for GatewayRegistrationSpec.
+type GatewayRegistrationSpec struct {
+	// Description What the gateway is for
+	Description *string `json:"description,omitempty"`
 
 	// DisplayName Human-readable display name
 	DisplayName string `json:"displayName"`
 
-	// Environments List of environments mapped to this gateway
-	Environments *[]GatewayEnvironmentResponse `json:"environments,omitempty"`
+	// Endpoint Where the gateway is reached: the base http or https URL of a self-hosted gateway, or the virtual host of a managed one. Required to register a gateway; fixed once registered.
+	Endpoint string `json:"endpoint"`
 
-	// GatewayType Gateway placement role. Naming and placement policy, not capability — every
+	// Hosting Who runs the gateway runtime.
+	// - MANAGED: the platform provisions and runs it.
+	// - SELF_HOSTED: the customer runs it and connects it to the platform.
+	Hosting *GatewayHosting `json:"hosting,omitempty"`
+
+	// IsCritical Flag indicating if this is a critical production gateway
+	IsCritical *bool `json:"isCritical,omitempty"`
+
+	// Properties Free-form properties of a self-hosted gateway
+	Properties *map[string]interface{} `json:"properties,omitempty"`
+
+	// RuntimeUrl In-cluster base URL of a managed gateway's runtime, used by sandboxed platform-hosted agents. Absent when none is registered.
+	RuntimeUrl *string `json:"runtimeUrl,omitempty"`
+
+	// Type Gateway placement role. Naming and placement policy, not capability — every
 	// gateway has identical runtime capabilities regardless of role.
 	// - INGRESS: handles inbound agent traffic. At most one per environment.
 	// - EGRESS: hosts outbound LLM/MCP artifacts. Uncapped per environment.
@@ -1828,56 +1915,49 @@ type GatewayResponse struct {
 	// Immutable once registered. `REGULAR` and `AI` are accepted on input as
 	// deprecated aliases (REGULAR -> BOTH, AI -> EGRESS) so gateway charts pinned to
 	// an older version keep registering; responses always emit canonical values.
-	GatewayType GatewayType `json:"gatewayType"`
+	Type *GatewayType `json:"type,omitempty"`
+}
+
+// GatewaySpec defines model for GatewaySpec.
+type GatewaySpec struct {
+	// Description What the gateway is for
+	Description *string `json:"description,omitempty"`
+
+	// DisplayName Human-readable display name
+	DisplayName string `json:"displayName"`
+
+	// Endpoint Where the gateway is reached: the base http or https URL of a self-hosted gateway, or the virtual host of a managed one. Required to register a gateway; fixed once registered.
+	Endpoint *string `json:"endpoint,omitempty"`
 
 	// Hosting Who runs the gateway runtime.
 	// - MANAGED: the platform provisions and runs it.
 	// - SELF_HOSTED: the customer runs it and connects it to the platform.
-	Hosting GatewayHosting `json:"hosting"`
+	Hosting *GatewayHosting `json:"hosting,omitempty"`
 
 	// IsCritical Flag indicating if this is a critical production gateway
-	IsCritical bool `json:"isCritical"`
+	IsCritical *bool `json:"isCritical,omitempty"`
 
-	// Name Unique gateway name (lowercase, alphanumeric with hyphens)
-	Name string `json:"name"`
+	// Properties Free-form properties of a self-hosted gateway
+	Properties *map[string]interface{} `json:"properties,omitempty"`
 
-	// Region Deployment region
-	Region *string `json:"region,omitempty"`
-
-	// RuntimeUrl In-cluster base URL of the gateway runtime, used by sandboxed platform-hosted agents. Empty means no internal address is registered and the vhost is used instead. Must carry an explicit port other than 80 or 443 and a cluster-local host.
+	// RuntimeUrl In-cluster base URL of a managed gateway's runtime, used by sandboxed platform-hosted agents. Absent when none is registered.
 	RuntimeUrl *string `json:"runtimeUrl,omitempty"`
 
-	// Status Gateway operational status:
-	// - ACTIVE: Gateway is operational and ready
-	// - INACTIVE: Gateway is registered but not active
-	// - PROVISIONING: Gateway is being set up
-	// - ERROR: Gateway has encountered an error
-	Status GatewayStatus `json:"status"`
-
-	// UpdatedAt Timestamp when the gateway was last updated
-	UpdatedAt time.Time `json:"updatedAt"`
-
-	// Uuid Unique identifier for the gateway
-	Uuid string `json:"uuid"`
-
-	// Vhost Virtual host for the gateway
-	Vhost string `json:"vhost"`
-}
-
-// GatewaySpec Gateway configuration with ingress and egress network specs
-type GatewaySpec struct {
-	// Egress External and internal gateway endpoints
-	Egress *GatewayNetworkSpec `json:"egress,omitempty"`
-
-	// Ingress External and internal gateway endpoints
-	Ingress *GatewayNetworkSpec `json:"ingress,omitempty"`
+	// Type Gateway placement role. Naming and placement policy, not capability — every
+	// gateway has identical runtime capabilities regardless of role.
+	// - INGRESS: handles inbound agent traffic. At most one per environment.
+	// - EGRESS: hosts outbound LLM/MCP artifacts. Uncapped per environment.
+	// - BOTH: does both. Counts against the ingress cap.
+	//
+	// Immutable once registered. `REGULAR` and `AI` are accepted on input as
+	// deprecated aliases (REGULAR -> BOTH, AI -> EGRESS) so gateway charts pinned to
+	// an older version keep registering; responses always emit canonical values.
+	Type *GatewayType `json:"type,omitempty"`
 }
 
 // GatewayStatus Gateway operational status:
-// - ACTIVE: Gateway is operational and ready
-// - INACTIVE: Gateway is registered but not active
-// - PROVISIONING: Gateway is being set up
-// - ERROR: Gateway has encountered an error
+// - ACTIVE: the gateway is connected and ready
+// - INACTIVE: the gateway is registered but not connected
 type GatewayStatus string
 
 // GatewayTokenInfo defines model for GatewayTokenInfo.
@@ -2035,13 +2115,13 @@ type IdentityProvider struct {
 
 	// Type Provenance of the identity provider. `system` providers (e.g.
 	// ThunderKeyManager) are seeded with the platform and cannot be deleted;
-	// `custom` providers are added by operators via the management script.
+	// `custom` providers are added by operators.
 	Type *IdentityProviderType `json:"type,omitempty"`
 }
 
 // IdentityProviderType Provenance of the identity provider. `system` providers (e.g.
 // ThunderKeyManager) are seeded with the platform and cannot be deleted;
-// `custom` providers are added by operators via the management script.
+// `custom` providers are added by operators.
 type IdentityProviderType string
 
 // IdentityProviderListResponse defines model for IdentityProviderListResponse.
@@ -2230,106 +2310,15 @@ type LLMProviderConsumerListResponse struct {
 	Total int32 `json:"total"`
 }
 
-// LLMProviderListItem defines model for LLMProviderListItem.
-type LLMProviderListItem struct {
-	// CreatedAt Timestamp when the resource was created
-	CreatedAt *time.Time `json:"createdAt,omitempty"`
-
-	// CreatedBy User who created the provider
-	CreatedBy *string               `json:"createdBy,omitempty"`
-	Gateways  *[]openapi_types.UUID `json:"gateways,omitempty"`
-
-	// Id Unique identifier for the LLM provider
-	Id string `json:"id"`
-
-	// Name Human-readable name of the LLM provider
-	Name string `json:"name"`
-
-	// Status Provider status
-	Status LLMProviderListItemStatus `json:"status"`
-
-	// Template Template identifier
-	Template string `json:"template"`
-
-	// UpdatedAt Timestamp when the resource was last updated
-	UpdatedAt *time.Time `json:"updatedAt,omitempty"`
-
-	// Uuid Provider UUID
-	Uuid string `json:"uuid"`
-}
-
-// LLMProviderListItemStatus Provider status
-type LLMProviderListItemStatus string
-
 // LLMProviderListResponse defines model for LLMProviderListResponse.
 type LLMProviderListResponse struct {
-	Limit     int32                 `json:"limit"`
-	Offset    int32                 `json:"offset"`
-	Providers []LLMProviderListItem `json:"providers"`
-	Total     int32                 `json:"total"`
+	// Count Number of items in this page.
+	Count *int32                `json:"count,omitempty"`
+	List  []LlmProviderDocument `json:"list"`
+
+	// Pagination Where this page sits in the collection.
+	Pagination *Pagination `json:"pagination,omitempty"`
 }
-
-// LLMProviderResponse defines model for LLMProviderResponse.
-type LLMProviderResponse struct {
-	AccessControl *LLMAccessControl `json:"accessControl,omitempty"`
-
-	// Context API context path
-	Context string `json:"context"`
-
-	// CreatedAt Timestamp when the resource was created
-	CreatedAt *time.Time `json:"createdAt,omitempty"`
-
-	// CreatedBy User who created the provider
-	CreatedBy *string `json:"createdBy,omitempty"`
-
-	// Description Provider description
-	Description *string               `json:"description,omitempty"`
-	Gateways    *[]openapi_types.UUID `json:"gateways,omitempty"`
-
-	// Id Unique identifier for the LLM provider
-	Id string `json:"id"`
-
-	// InCatalog Whether the provider is available in the catalog
-	InCatalog *bool `json:"inCatalog,omitempty"`
-
-	// ModelProviders List of model providers
-	ModelProviders *[]LLMModelProvider `json:"modelProviders,omitempty"`
-
-	// Name Human-readable name of the LLM provider
-	Name string `json:"name"`
-
-	// Openapi OpenAPI specification
-	Openapi *string `json:"openapi,omitempty"`
-
-	// Policies List of policies applied to this provider
-	Policies     *[]LLMPolicy           `json:"policies,omitempty"`
-	RateLimiting *LLMRateLimitingConfig `json:"rateLimiting,omitempty"`
-
-	// Resilience Route-level request/idle timeouts applied at the API level (no per-operation override for LLM providers, LLM proxies, or MCP proxies).
-	Resilience *Resilience `json:"resilience,omitempty"`
-
-	// Security Security configuration. Exactly one variant is active: apiKey or identity (both omitted / enabled=false means no security).
-	Security *SecurityConfig `json:"security,omitempty"`
-
-	// Status Provider status
-	Status LLMProviderResponseStatus `json:"status"`
-
-	// Template Template identifier
-	Template string `json:"template"`
-
-	// UpdatedAt Timestamp when the resource was last updated
-	UpdatedAt *time.Time     `json:"updatedAt,omitempty"`
-	Upstream  UpstreamConfig `json:"upstream"`
-
-	// Uuid UUID of the llm provider
-	Uuid string `json:"uuid"`
-
-	// Version Version of the LLM provider
-	Version string `json:"version"`
-}
-
-// LLMProviderResponseStatus Provider status
-type LLMProviderResponseStatus string
 
 // LLMProviderTemplateAuth defines model for LLMProviderTemplateAuth.
 type LLMProviderTemplateAuth struct {
@@ -2345,15 +2334,12 @@ type LLMProviderTemplateAuth struct {
 
 // LLMProviderTemplateListResponse defines model for LLMProviderTemplateListResponse.
 type LLMProviderTemplateListResponse struct {
-	// Limit Number of results per page
-	Limit int32 `json:"limit"`
+	// Count Number of items in this page.
+	Count *int32                        `json:"count,omitempty"`
+	List  []LlmProviderTemplateDocument `json:"list"`
 
-	// Offset Number of results skipped
-	Offset    int32                         `json:"offset"`
-	Templates []LLMProviderTemplateResponse `json:"templates"`
-
-	// Total Total number of templates
-	Total int32 `json:"total"`
+	// Pagination Where this page sits in the collection.
+	Pagination *Pagination `json:"pagination,omitempty"`
 }
 
 // LLMProviderTemplateMetadata defines model for LLMProviderTemplateMetadata.
@@ -2368,38 +2354,6 @@ type LLMProviderTemplateMetadata struct {
 
 	// OpenapiSpecUrl URL to the OpenAPI specification for the provider
 	OpenapiSpecUrl *string `json:"openapiSpecUrl,omitempty"`
-}
-
-// LLMProviderTemplateResponse defines model for LLMProviderTemplateResponse.
-type LLMProviderTemplateResponse struct {
-	CompletionTokens *ExtractionIdentifier `json:"completionTokens,omitempty"`
-
-	// CreatedAt Timestamp when the resource was created
-	CreatedAt *time.Time `json:"createdAt,omitempty"`
-
-	// CreatedBy Username of the creator
-	CreatedBy *string `json:"createdBy,omitempty"`
-
-	// Description Description of the LLM provider template
-	Description *string `json:"description,omitempty"`
-
-	// Id Unique handle for the template
-	Id       string                       `json:"id"`
-	Metadata *LLMProviderTemplateMetadata `json:"metadata,omitempty"`
-
-	// Name Human-readable LLM Template name
-	Name            string                `json:"name"`
-	PromptTokens    *ExtractionIdentifier `json:"promptTokens,omitempty"`
-	RemainingTokens *ExtractionIdentifier `json:"remainingTokens,omitempty"`
-	RequestModel    *ExtractionIdentifier `json:"requestModel,omitempty"`
-	ResponseModel   *ExtractionIdentifier `json:"responseModel,omitempty"`
-	TotalTokens     *ExtractionIdentifier `json:"totalTokens,omitempty"`
-
-	// UpdatedAt Timestamp when the resource was last updated
-	UpdatedAt *time.Time `json:"updatedAt,omitempty"`
-
-	// Uuid UUID of the template
-	Uuid *openapi_types.UUID `json:"uuid,omitempty"`
 }
 
 // LLMProxyConfig defines model for LLMProxyConfig.
@@ -2474,6 +2428,101 @@ type Labels map[string]string
 type ListAPIKeysResponse struct {
 	// Keys List of masked API keys.
 	Keys []APIKeyInfo `json:"keys"`
+}
+
+// LlmProviderDocument An LLM provider as a document; metadata.name is its handle, spec.displayName its label.
+type LlmProviderDocument struct {
+	ApiVersion LlmProviderDocumentApiVersion `json:"apiVersion"`
+
+	// Kind Must match the route; never ignored.
+	Kind     LlmProviderDocumentKind `json:"kind"`
+	Metadata DocumentMetadata        `json:"metadata"`
+	Spec     LlmProviderSpec         `json:"spec"`
+
+	// Status Observed state. Server-populated and ignored on input.
+	//
+	// `gateways` is the authoritative placement report: one entry per gateway the resource is placed on, so a client renders a row without joining against the deployments endpoint. There is deliberately NO aggregate status field - the rule for collapsing several gateway states into one badge is a product decision, not a transport one, so a caller that wants a single badge derives it from this array.
+	Status *ResourceStatus `json:"status,omitempty"`
+}
+
+// LlmProviderDocumentApiVersion defines model for LlmProviderDocument.ApiVersion.
+type LlmProviderDocumentApiVersion string
+
+// LlmProviderDocumentKind Must match the route; never ignored.
+type LlmProviderDocumentKind string
+
+// LlmProviderSpec defines model for LlmProviderSpec.
+type LlmProviderSpec struct {
+	AccessControl *LLMAccessControl `json:"accessControl,omitempty"`
+
+	// Context API context path (must start with /, no trailing slash)
+	Context string `json:"context"`
+
+	// Description Description of the LLM provider
+	Description *string `json:"description,omitempty"`
+
+	// DisplayName Display name for the LLM provider
+	DisplayName string                `json:"displayName"`
+	Gateways    *[]openapi_types.UUID `json:"gateways,omitempty"`
+
+	// InCatalog Whether the provider is published to the catalog. Replaces the removed PUT /llm-providers/{providerId}/catalog endpoint: catalog membership is declared here and reconciled, not toggled by a side call.
+	InCatalog *bool `json:"inCatalog,omitempty"`
+
+	// ModelProviders List of model providers and their models
+	ModelProviders *[]LLMModelProvider `json:"modelProviders,omitempty"`
+
+	// Openapi Custom OpenAPI specification (YAML or JSON)
+	Openapi *string `json:"openapi,omitempty"`
+
+	// Policies List of policies applied to this provider
+	Policies     *[]LLMPolicy           `json:"policies,omitempty"`
+	RateLimiting *LLMRateLimitingConfig `json:"rateLimiting,omitempty"`
+
+	// Resilience Route-level request/idle timeouts applied at the API level (no per-operation override for LLM providers, LLM proxies, or MCP proxies).
+	Resilience *Resilience `json:"resilience,omitempty"`
+
+	// Security Security configuration. Exactly one variant is active: apiKey or identity (both omitted / enabled=false means no security).
+	Security *SecurityConfig `json:"security,omitempty"`
+
+	// Template Template identifier being used
+	Template string         `json:"template"`
+	Upstream UpstreamConfig `json:"upstream"`
+
+	// Version Version of the LLM provider
+	Version string `json:"version"`
+}
+
+// LlmProviderTemplateDocument An LLM provider template as a document; metadata.name is its handle, spec.displayName its label.
+type LlmProviderTemplateDocument struct {
+	ApiVersion LlmProviderTemplateDocumentApiVersion `json:"apiVersion"`
+
+	// Kind Must match the route; never ignored.
+	Kind     LlmProviderTemplateDocumentKind `json:"kind"`
+	Metadata DocumentMetadata                `json:"metadata"`
+	Spec     LlmProviderTemplateSpec         `json:"spec"`
+}
+
+// LlmProviderTemplateDocumentApiVersion defines model for LlmProviderTemplateDocument.ApiVersion.
+type LlmProviderTemplateDocumentApiVersion string
+
+// LlmProviderTemplateDocumentKind Must match the route; never ignored.
+type LlmProviderTemplateDocumentKind string
+
+// LlmProviderTemplateSpec defines model for LlmProviderTemplateSpec.
+type LlmProviderTemplateSpec struct {
+	CompletionTokens *ExtractionIdentifier `json:"completionTokens,omitempty"`
+
+	// Description Description of the LLM provider template
+	Description *string `json:"description,omitempty"`
+
+	// DisplayName Human-readable template name
+	DisplayName     string                       `json:"displayName"`
+	Metadata        *LLMProviderTemplateMetadata `json:"metadata,omitempty"`
+	PromptTokens    *ExtractionIdentifier        `json:"promptTokens,omitempty"`
+	RemainingTokens *ExtractionIdentifier        `json:"remainingTokens,omitempty"`
+	RequestModel    *ExtractionIdentifier        `json:"requestModel,omitempty"`
+	ResponseModel   *ExtractionIdentifier        `json:"responseModel,omitempty"`
+	TotalTokens     *ExtractionIdentifier        `json:"totalTokens,omitempty"`
 }
 
 // MCPEndpointEnvironment One endpoint→environment binding.
@@ -2560,163 +2609,21 @@ type MCPProxyEndpoint struct {
 	Upstream UpstreamConfig  `json:"upstream"`
 }
 
-// MCPProxyListItem defines model for MCPProxyListItem.
-type MCPProxyListItem struct {
-	// Context MCP proxy context path
-	Context *string `json:"context,omitempty"`
-
-	// CreatedAt Timestamp when the resource was created
-	CreatedAt *time.Time `json:"createdAt,omitempty"`
-
-	// CreatedBy User who created the MCP proxy
-	CreatedBy *string `json:"createdBy,omitempty"`
-
-	// Description Description of the MCP proxy
-	Description *string `json:"description,omitempty"`
-
-	// Id Unique handle for the MCP proxy
-	Id *string `json:"id,omitempty"`
-
-	// McpSpecVersion MCP specification version implemented by the upstream server
-	McpSpecVersion *string `json:"mcpSpecVersion,omitempty"`
-
-	// Name Human-readable name of the MCP proxy
-	Name *string `json:"name,omitempty"`
-
-	// ProjectName Set for a project-owned proxy; absent for an org-level one
-	ProjectName *string `json:"projectName,omitempty"`
-
-	// Status MCP proxy status
-	Status *string `json:"status,omitempty"`
-
-	// UpdatedAt Timestamp when the resource was last updated
-	UpdatedAt *time.Time `json:"updatedAt,omitempty"`
-
-	// Version Version of the MCP proxy
-	Version *string `json:"version,omitempty"`
-}
-
 // MCPProxyListResponse defines model for MCPProxyListResponse.
 type MCPProxyListResponse struct {
-	Count      int32              `json:"count"`
-	List       []MCPProxyListItem `json:"list"`
-	Pagination PaginationInfo     `json:"pagination"`
-}
+	// Count Number of items in this page.
+	Count *int32             `json:"count,omitempty"`
+	List  []McpProxyDocument `json:"list"`
 
-// MCPProxyRequest defines model for MCPProxyRequest.
-type MCPProxyRequest struct {
-	// Context MCP proxy context path
-	Context *string `json:"context,omitempty"`
-
-	// Description Description of the MCP proxy
-	Description *string `json:"description,omitempty"`
-
-	// Endpoints Deployable endpoint definitions of the MCP proxy. Each endpoint is deployed to one or more environments; within a proxy an environment maps to at most one endpoint. At least one endpoint is required.
-	Endpoints *[]MCPProxyEndpoint `json:"endpoints,omitempty"`
-
-	// Gateways Deprecated and never implemented. Deployment is per (endpoint, environment),
-	// so this proxy-wide field is at the wrong granularity — use
-	// MCPEndpointEnvironment.gatewayId. Populated on read only.
-	// Deprecated: this property has been marked as deprecated upstream, but no `x-deprecated-reason` was set
-	Gateways *[]openapi_types.UUID `json:"gateways,omitempty"`
-
-	// Id Unique handle for the MCP proxy
-	Id string `json:"id"`
-
-	// InCatalog Whether the MCP proxy is available in the catalog
-	InCatalog *bool `json:"inCatalog,omitempty"`
-
-	// McpSpecVersion MCP specification version implemented by the upstream server
-	McpSpecVersion *string `json:"mcpSpecVersion,omitempty"`
-
-	// Name Human-readable name of the MCP proxy
-	Name string `json:"name"`
-
-	// Version Version of the MCP proxy
-	Version string `json:"version"`
-
-	// Vhost Virtual host assigned to the MCP proxy
-	Vhost *string `json:"vhost,omitempty"`
-}
-
-// MCPProxyResponse defines model for MCPProxyResponse.
-type MCPProxyResponse struct {
-	// Context MCP proxy context path
-	Context *string `json:"context,omitempty"`
-
-	// CreatedAt Timestamp when the resource was created
-	CreatedAt *time.Time `json:"createdAt,omitempty"`
-
-	// CreatedBy User who created the MCP proxy
-	CreatedBy *string `json:"createdBy,omitempty"`
-
-	// Description Description of the MCP proxy
-	Description *string `json:"description,omitempty"`
-
-	// Endpoints Deployable endpoint definitions of the MCP proxy. Each endpoint reports its per-environment deployment status. Absent for a project-owned proxy.
-	Endpoints *[]MCPProxyEndpoint `json:"endpoints,omitempty"`
-
-	// Gateways Gateway UUIDs associated with the MCP proxy
-	Gateways *[]openapi_types.UUID `json:"gateways,omitempty"`
-
-	// Id Unique handle for the MCP proxy
-	Id string `json:"id"`
-
-	// InCatalog Whether the MCP proxy is available in the catalog
-	InCatalog *bool `json:"inCatalog,omitempty"`
-
-	// McpSpecVersion MCP specification version implemented by the upstream server
-	McpSpecVersion *string `json:"mcpSpecVersion,omitempty"`
-
-	// Name Human-readable name of the MCP proxy
-	Name string `json:"name"`
-
-	// ProjectName Set for a project-owned proxy; absent for an org-level one
-	ProjectName *string `json:"projectName,omitempty"`
-
-	// UpdatedAt Timestamp when the resource was last updated
-	UpdatedAt *time.Time `json:"updatedAt,omitempty"`
-
-	// Version Version of the MCP proxy
-	Version string `json:"version"`
-
-	// Vhost Virtual host assigned to the MCP proxy
-	Vhost *string `json:"vhost,omitempty"`
+	// Pagination Where this page sits in the collection.
+	Pagination *Pagination `json:"pagination,omitempty"`
 }
 
 // MCPProxyScopeListResponse defines model for MCPProxyScopeListResponse.
 type MCPProxyScopeListResponse struct {
-	Scopes []MCPProxyScopeResponse `json:"scopes"`
-}
-
-// MCPProxyScopeRequest defines model for MCPProxyScopeRequest.
-type MCPProxyScopeRequest struct {
-	// Action Action name on the proxy's resource server; the token scope is "<proxy-handle>:<action>".
-	Action      string  `json:"action"`
-	Description *string `json:"description,omitempty"`
-
-	// Tools MCP tool names this scope authorizes. May be omitted or empty to declare a scope before binding it to any tool; such a scope is grantable to roles but enforced on no tool.
-	Tools *[]string `json:"tools,omitempty"`
-}
-
-// MCPProxyScopeResponse defines model for MCPProxyScopeResponse.
-type MCPProxyScopeResponse struct {
-	Action      string     `json:"action"`
-	CreatedAt   *time.Time `json:"createdAt,omitempty"`
-	Description *string    `json:"description,omitempty"`
-
-	// Scope Derived token scope string ("<proxy-handle>:<action>").
-	Scope     string     `json:"scope"`
-	Tools     []string   `json:"tools"`
-	UpdatedAt *time.Time `json:"updatedAt,omitempty"`
-}
-
-// MCPProxyScopeUpdateRequest defines model for MCPProxyScopeUpdateRequest.
-type MCPProxyScopeUpdateRequest struct {
-	Description *string `json:"description,omitempty"`
-
-	// Tools Replaces the scope's tool list. Omit to leave it unchanged; send an empty array to unbind the scope from every tool.
-	Tools *[]string `json:"tools,omitempty"`
+	// Count Number of items in this page.
+	Count *int32                  `json:"count,omitempty"`
+	List  []McpProxyScopeDocument `json:"list"`
 }
 
 // MCPServerInfoFetchRequest defines model for MCPServerInfoFetchRequest.
@@ -2741,6 +2648,93 @@ type MCPServerInfoFetchResponse struct {
 	// SupportedVersions MCP specification versions the upstream server supports. For a server that answers server/discover (MCP 2026-07-28 and later), the versions it reported; for an earlier server, the version agreed in the initialize handshake.
 	SupportedVersions *[]string                 `json:"supportedVersions,omitempty"`
 	Tools             *[]map[string]interface{} `json:"tools,omitempty"`
+}
+
+// McpProxyDocument An MCP proxy as a document; metadata.name is its handle, spec.displayName its label. There is no status block: a proxy is placed per (endpoint, environment), and each binding reports its own state under spec.endpoints.
+type McpProxyDocument struct {
+	ApiVersion McpProxyDocumentApiVersion `json:"apiVersion"`
+
+	// Kind Must match the route; never ignored.
+	Kind     McpProxyDocumentKind `json:"kind"`
+	Metadata DocumentMetadata     `json:"metadata"`
+
+	// Spec Desired state of an MCP proxy. displayName, version, context, vhost and mcpSpecVersion are shared metadata; the deployable configuration lives on each endpoint, and the proxy itself deploys nothing to any gateway.
+	Spec McpProxySpec `json:"spec"`
+}
+
+// McpProxyDocumentApiVersion defines model for McpProxyDocument.ApiVersion.
+type McpProxyDocumentApiVersion string
+
+// McpProxyDocumentKind Must match the route; never ignored.
+type McpProxyDocumentKind string
+
+// McpProxyScopeDocument An MCP proxy scope as a document; metadata.name is its action.
+type McpProxyScopeDocument struct {
+	ApiVersion McpProxyScopeDocumentApiVersion `json:"apiVersion"`
+
+	// Kind Must match the route; never ignored.
+	Kind     McpProxyScopeDocumentKind `json:"kind"`
+	Metadata DocumentMetadata          `json:"metadata"`
+
+	// Spec Desired state of one scope on an MCP proxy. The action is metadata.name; renaming it means delete + create.
+	Spec McpProxyScopeSpec `json:"spec"`
+}
+
+// McpProxyScopeDocumentApiVersion defines model for McpProxyScopeDocument.ApiVersion.
+type McpProxyScopeDocumentApiVersion string
+
+// McpProxyScopeDocumentKind Must match the route; never ignored.
+type McpProxyScopeDocumentKind string
+
+// McpProxyScopeSpec Desired state of one scope on an MCP proxy. The action is metadata.name; renaming it means delete + create.
+type McpProxyScopeSpec struct {
+	Description *string `json:"description,omitempty"`
+
+	// Scope Derived token scope string ("<proxy-handle>:<action>").
+	Scope *string `json:"scope,omitempty"`
+
+	// Tools MCP tool names this scope authorizes. On create it may be omitted or empty to declare a scope before binding it to any tool; such a scope is grantable to roles but enforced on no tool. On update it replaces the list, and omitting it leaves the list unchanged.
+	Tools *[]string `json:"tools,omitempty"`
+}
+
+// McpProxySpec Desired state of an MCP proxy. displayName, version, context, vhost and mcpSpecVersion are shared metadata; the deployable configuration lives on each endpoint, and the proxy itself deploys nothing to any gateway.
+type McpProxySpec struct {
+	// Context MCP proxy context path
+	Context *string `json:"context,omitempty"`
+
+	// Description Description of the MCP proxy
+	Description *string `json:"description,omitempty"`
+
+	// DisplayName Human-readable name of the MCP proxy
+	DisplayName string `json:"displayName"`
+
+	// Endpoints Deployable endpoint definitions of the MCP proxy. Each endpoint is deployed to one or more environments; within a proxy an environment maps to at most one endpoint. On read each entry reports its per-environment deployment status. Omitted from list rows, and absent for a project-owned proxy.
+	Endpoints *[]MCPProxyEndpoint `json:"endpoints,omitempty"`
+
+	// InCatalog Whether the MCP proxy is available in the catalog
+	InCatalog *bool `json:"inCatalog,omitempty"`
+
+	// McpSpecVersion MCP specification version implemented by the upstream server
+	McpSpecVersion *string `json:"mcpSpecVersion,omitempty"`
+
+	// ProjectName Set for a project-owned proxy, which these routes serve read only; absent for an org-level one.
+	ProjectName *string `json:"projectName,omitempty"`
+
+	// SubscriptionPlans Handles of the subscription plans the MCP proxy offers, for every endpoint. Each added plan must be an
+	// active plan of the organization that isn't deprecated. A plan the proxy already offers stays after it is
+	// deactivated or deprecated while the list is sent back unchanged; a deprecated one must be removed before
+	// the list can change otherwise. On
+	// update, leaving it out keeps the offered plans and an empty list offers none. Needs the ai-hub module.
+	// A plan is enforced only where subscription-validation v2 (and subscription-tool-ratelimit for tool-call
+	// limits) are attached to the endpoint; once they are, calls without an active subscription get 403.
+	// Omitted from list rows.
+	SubscriptionPlans *[]string `json:"subscriptionPlans,omitempty"`
+
+	// Version Version of the MCP proxy
+	Version string `json:"version"`
+
+	// Vhost Virtual host assigned to the MCP proxy
+	Vhost *string `json:"vhost,omitempty"`
 }
 
 // OAuthConfig OAuth security configuration for the agent endpoint. Callers authenticate with a standard Authorization Bearer token validated by the gateway.
@@ -2771,6 +2765,18 @@ type OidcDiscoveryResponse struct {
 	JwksUri string `json:"jwksUri"`
 }
 
+// Pagination Where this page sits in the collection.
+type Pagination struct {
+	// Limit Maximum items requested for this page.
+	Limit *int32 `json:"limit,omitempty"`
+
+	// Offset Items skipped before this page.
+	Offset *int32 `json:"offset,omitempty"`
+
+	// Total Total items in the collection, across all pages.
+	Total *int32 `json:"total,omitempty"`
+}
+
 // PaginationInfo defines model for PaginationInfo.
 type PaginationInfo struct {
 	// Count Number of items in current response
@@ -2783,45 +2789,25 @@ type PaginationInfo struct {
 	Offset int `json:"offset"`
 }
 
-// ProviderConfig defines model for ProviderConfig.
-type ProviderConfig struct {
-	AuthInfo *AuthInfo `json:"authInfo,omitempty"`
+// ProjectScopedDocumentMetadata Metadata of a kind that lives inside a project.
+type ProjectScopedDocumentMetadata struct {
+	// CreatedBy Subject that created the resource.
+	CreatedBy *string `json:"createdBy,omitempty"`
 
-	// McpProxyId ID/handle of the MCP proxy
-	McpProxyId *string `json:"mcpProxyId,omitempty"`
+	// CreationTimestamp When the resource was created.
+	CreationTimestamp *time.Time `json:"creationTimestamp,omitempty"`
 
-	// McpProxyName Name/handle of the MCP proxy
-	McpProxyName *string `json:"mcpProxyName,omitempty"`
+	// Name The resource's name.
+	Name string `json:"name"`
 
-	// Policies Provider-specific policy configurations
-	Policies *[]LLMPolicy `json:"policies,omitempty"`
+	// Project Handle of the project the resource belongs to.
+	Project string `json:"project"`
 
-	// ProviderName Name of the llm provider
-	ProviderName string `json:"providerName"`
+	// Uid Server-assigned UUID.
+	Uid *openapi_types.UUID `json:"uid,omitempty"`
 
-	// ProviderPolicies Guardrails configured on the org-level LLM provider this config is based on; applied in addition to the config's own policies
-	ProviderPolicies *[]LLMPolicy `json:"providerPolicies,omitempty"`
-
-	// ProviderUuid UUID of the org-level LLM provider this config is based on
-	ProviderUuid *openapi_types.UUID `json:"providerUuid,omitempty"`
-
-	// ProxyId ID/handle of the MCP proxy
-	ProxyId *string `json:"proxyId,omitempty"`
-
-	// ProxyName Name/handle of the MCP proxy
-	ProxyName *string `json:"proxyName,omitempty"`
-
-	// ProxyUuid UUID of the proxy created
-	ProxyUuid openapi_types.UUID `json:"proxyUuid"`
-
-	// Resilience Route-level request/idle timeouts applied at the API level (no per-operation override for LLM providers, LLM proxies, or MCP proxies).
-	Resilience *Resilience `json:"resilience,omitempty"`
-
-	// Status Status of the proxy
-	Status *string `json:"status,omitempty"`
-
-	// Url url of the created proxy
-	Url string `json:"url"`
+	// UpdateTimestamp When the resource last changed.
+	UpdateTimestamp *time.Time `json:"updateTimestamp,omitempty"`
 }
 
 // RateLimitEntry defines model for RateLimitEntry.
@@ -2913,6 +2899,21 @@ type Resilience struct {
 	Timeout *string `json:"timeout,omitempty"`
 }
 
+// ResourceStatus Observed state. Server-populated and ignored on input.
+//
+// `gateways` is the authoritative placement report: one entry per gateway the resource is placed on, so a client renders a row without joining against the deployments endpoint. There is deliberately NO aggregate status field - the rule for collapsing several gateway states into one badge is a product decision, not a transport one, so a caller that wants a single badge derives it from this array.
+type ResourceStatus struct {
+	// DeployedAt When the resource was last successfully placed on any gateway. Distinct from metadata.updateTimestamp, which tracks spec edits.
+	DeployedAt *time.Time `json:"deployedAt,omitempty"`
+
+	// Gateways Per-gateway placement and state. Reuses DeploymentSummary, which is already the shape the deployments endpoints report.
+	Gateways *[]DeploymentSummary `json:"gateways,omitempty"`
+
+	// Warnings Non-fatal findings from the last reconcile - the resource is live, but something about it is worth surfacing. Empty or absent means none.
+	Warnings             *[]string              `json:"warnings,omitempty"`
+	AdditionalProperties map[string]interface{} `json:"-"`
+}
+
 // ResourceWiseRateLimitingConfig defines model for ResourceWiseRateLimitingConfig.
 type ResourceWiseRateLimitingConfig struct {
 	Default   RateLimitingLimitConfig     `json:"default"`
@@ -2987,40 +2988,6 @@ type SecuritySummary struct {
 	Enabled *bool `json:"enabled,omitempty"`
 }
 
-// SelfHostedGatewayRequest defines model for SelfHostedGatewayRequest.
-type SelfHostedGatewayRequest struct {
-	Description *string `json:"description,omitempty"`
-
-	// DisplayName Human-readable display name
-	DisplayName string `json:"displayName"`
-
-	// Endpoints At least one http(s) endpoint URL. The first is the gateway's address.
-	Endpoints []string `json:"endpoints"`
-
-	// Environment Name of the environment to bind the gateway to. Must exist.
-	Environment       string                                     `json:"environment"`
-	FunctionalityType *SelfHostedGatewayRequestFunctionalityType `json:"functionalityType,omitempty"`
-
-	// Handle The gateway's name, unique in the organization and fixed once created. Lowercase letters, numbers and hyphens, not starting or ending with a hyphen.
-	Handle     string                  `json:"handle"`
-	IsCritical *bool                   `json:"isCritical,omitempty"`
-	Properties *map[string]interface{} `json:"properties,omitempty"`
-
-	// Version Gateway version, `major.minor` or CalVer `YYYY.MM.DD`.
-	Version *string `json:"version,omitempty"`
-}
-
-// SelfHostedGatewayRequestFunctionalityType defines model for SelfHostedGatewayRequest.FunctionalityType.
-type SelfHostedGatewayRequestFunctionalityType string
-
-// SelfHostedGatewayUpdateRequest defines model for SelfHostedGatewayUpdateRequest.
-type SelfHostedGatewayUpdateRequest struct {
-	Description *string                 `json:"description,omitempty"`
-	DisplayName *string                 `json:"displayName,omitempty"`
-	IsCritical  *bool                   `json:"isCritical,omitempty"`
-	Properties  *map[string]interface{} `json:"properties,omitempty"`
-}
-
 // SetA2AProxyRequest defines model for SetA2AProxyRequest.
 type SetA2AProxyRequest struct {
 	// UpstreamAuth A static header the gateway adds to every call to the agent, card fetch included.
@@ -3072,7 +3039,7 @@ type TokenRateLimit struct {
 	Reset   RateLimitResetWindow `json:"reset"`
 }
 
-// UpdateAgentDeploySettingsRequest defines model for UpdateAgentDeploySettingsRequest.
+// UpdateAgentDeploySettingsRequest Deploy settings of the agent in the default environment.
 type UpdateAgentDeploySettingsRequest struct {
 	// AgentCardCorsConfig CORS for the public Agent Card route (/.well-known/agent-card.json) of an A2A agent. The card route sits outside the agent-wide policy chain, so it has its own CORS. Methods are always GET and OPTIONS. Applies only to A2A agents.
 	AgentCardCorsConfig *AgentCardCORSConfig `json:"agentCardCorsConfig,omitempty"`
@@ -3086,9 +3053,6 @@ type UpdateAgentDeploySettingsRequest struct {
 
 	// EnableOAuthSecurity Enable OAuth security for the agent endpoint in this environment. Mutually exclusive with enableApiKeySecurity. Omit to keep the current value.
 	EnableOAuthSecurity *bool `json:"enableOAuthSecurity,omitempty"`
-
-	// EnvironmentName Name of the environment whose deploy settings to update.
-	EnvironmentName string `json:"environmentName"`
 
 	// InstrumentationVersion AMP instrumentation version to pin for this agent. Selects the
 	// pre-built init-container image
@@ -3104,103 +3068,6 @@ type UpdateAgentDeploySettingsRequest struct {
 
 	// ResilienceTimeoutSeconds Max duration (seconds) the gateway keeps a response open between the agent and the client before cutting it off, for this agent's endpoint in this environment. Omit to keep the current value.
 	ResilienceTimeoutSeconds *int `json:"resilienceTimeoutSeconds,omitempty"`
-}
-
-// UpdateAgentModelConfigRequest defines model for UpdateAgentModelConfigRequest.
-type UpdateAgentModelConfigRequest struct {
-	// Description Updated description
-	Description *string `json:"description,omitempty"`
-
-	// EnvMappings Updated map of environment names to their model configurations
-	EnvMappings *map[string]EnvModelConfigRequest `json:"envMappings,omitempty"`
-
-	// EnvironmentVariables Optional updated environment variable names. Partial updates are supported: entries are merged by key, so only the keys included in the payload will be renamed and omitted keys retain their existing names. Changes apply globally across all environments. If omitted entirely, all existing names are left unchanged.
-	EnvironmentVariables *[]EnvironmentVariableConfig `json:"environmentVariables,omitempty"`
-
-	// Name Updated name of the model configuration
-	Name *string `json:"name,omitempty"`
-}
-
-// UpdateGatewayRequest Update request for gateway properties (all fields optional, but at least one must be provided)
-type UpdateGatewayRequest struct {
-	// DisplayName Updated display name
-	DisplayName *string `json:"displayName,omitempty"`
-
-	// IsCritical Updated critical flag
-	IsCritical *bool `json:"isCritical,omitempty"`
-
-	// RuntimeUrl In-cluster base URL of the gateway runtime, used by sandboxed platform-hosted agents. Empty means no internal address is registered and the vhost is used instead. Must carry an explicit port other than 80 or 443 and a cluster-local host.
-	RuntimeUrl *string `json:"runtimeUrl,omitempty"`
-
-	// Status Gateway operational status:
-	// - ACTIVE: Gateway is operational and ready
-	// - INACTIVE: Gateway is registered but not active
-	// - PROVISIONING: Gateway is being set up
-	// - ERROR: Gateway has encountered an error
-	Status *GatewayStatus `json:"status,omitempty"`
-}
-
-// UpdateLLMProviderCatalogRequest defines model for UpdateLLMProviderCatalogRequest.
-type UpdateLLMProviderCatalogRequest struct {
-	// InCatalog Whether the provider should be available in the catalog.
-	// - true: Add to catalog (makes it discoverable for agent configurations)
-	// - false: Remove from catalog (hides from catalog queries)
-	InCatalog bool `json:"inCatalog"`
-}
-
-// UpdateLLMProviderRequest defines model for UpdateLLMProviderRequest.
-type UpdateLLMProviderRequest struct {
-	AccessControl *LLMAccessControl `json:"accessControl,omitempty"`
-
-	// Context Updated API context path
-	Context *string `json:"context,omitempty"`
-
-	// Description Updated description
-	Description *string               `json:"description,omitempty"`
-	Gateways    *[]openapi_types.UUID `json:"gateways,omitempty"`
-
-	// ModelProviders Updated model providers list
-	ModelProviders *[]LLMModelProvider `json:"modelProviders,omitempty"`
-
-	// Name Updated human-readable name
-	Name *string `json:"name,omitempty"`
-
-	// Openapi Updated OpenAPI specification
-	Openapi *string `json:"openapi,omitempty"`
-
-	// Policies Updated list of policies
-	Policies     *[]LLMPolicy           `json:"policies,omitempty"`
-	RateLimiting *LLMRateLimitingConfig `json:"rateLimiting,omitempty"`
-
-	// Resilience Route-level request/idle timeouts applied at the API level (no per-operation override for LLM providers, LLM proxies, or MCP proxies).
-	Resilience *Resilience `json:"resilience,omitempty"`
-
-	// Security Security configuration. Exactly one variant is active: apiKey or identity (both omitted / enabled=false means no security).
-	Security *SecurityConfig `json:"security,omitempty"`
-
-	// Template Updated template identifier
-	Template *string         `json:"template,omitempty"`
-	Upstream *UpstreamConfig `json:"upstream,omitempty"`
-
-	// Version Updated version
-	Version *string `json:"version,omitempty"`
-}
-
-// UpdateLLMProviderTemplateRequest defines model for UpdateLLMProviderTemplateRequest.
-type UpdateLLMProviderTemplateRequest struct {
-	CompletionTokens *ExtractionIdentifier `json:"completionTokens,omitempty"`
-
-	// Description Updated description
-	Description *string                      `json:"description,omitempty"`
-	Metadata    *LLMProviderTemplateMetadata `json:"metadata,omitempty"`
-
-	// Name Updated name of the template
-	Name            *string               `json:"name,omitempty"`
-	PromptTokens    *ExtractionIdentifier `json:"promptTokens,omitempty"`
-	RemainingTokens *ExtractionIdentifier `json:"remainingTokens,omitempty"`
-	RequestModel    *ExtractionIdentifier `json:"requestModel,omitempty"`
-	ResponseModel   *ExtractionIdentifier `json:"responseModel,omitempty"`
-	TotalTokens     *ExtractionIdentifier `json:"totalTokens,omitempty"`
 }
 
 // UpdateLLMProxyRequest defines model for UpdateLLMProxyRequest.
@@ -3282,53 +3149,220 @@ type AgentIdentityOrgName = string
 // AgentIdentityRoleID defines model for AgentIdentityRoleID.
 type AgentIdentityRoleID = string
 
-// ListCatalogResourcesParams defines parameters for ListCatalogResources.
-type ListCatalogResourcesParams struct {
-	// Kind Filter by resource type
-	Kind *ListCatalogResourcesParamsKind `form:"kind,omitempty" json:"kind,omitempty"`
-
-	// EnvironmentId Filter by environment UUID (only applicable for LlmProvider kind)
-	EnvironmentId *openapi_types.UUID `form:"environmentId,omitempty" json:"environmentId,omitempty"`
-
-	// GatewayHosting With `environmentId`, count only deployments on gateways with this hosting. Monitors and
-	// platform-hosted agents can only use LLM providers deployed to `MANAGED` gateways.
-	GatewayHosting *GatewayHosting `form:"gatewayHosting,omitempty" json:"gatewayHosting,omitempty"`
-
-	// Limit Maximum number of results to return
-	Limit *int32 `form:"limit,omitempty" json:"limit,omitempty"`
-
-	// Offset Number of results to skip
-	Offset *int32 `form:"offset,omitempty" json:"offset,omitempty"`
+// DeleteA2AProxyParams defines parameters for DeleteA2AProxy.
+type DeleteA2AProxyParams struct {
+	// Project Handle of the project the agent belongs to.
+	Project string `form:"project" json:"project"`
 }
 
-// ListCatalogResourcesParamsKind defines parameters for ListCatalogResources.
-type ListCatalogResourcesParamsKind string
-
-// ListAgentIdentityGroupsParams defines parameters for ListAgentIdentityGroups.
-type ListAgentIdentityGroupsParams struct {
-	// Offset Number of results to skip
-	Offset *AgentIdentityOffset `form:"offset,omitempty" json:"offset,omitempty"`
-
-	// Limit Maximum number of results to return
-	Limit *AgentIdentityLimit `form:"limit,omitempty" json:"limit,omitempty"`
+// GetA2AProxyParams defines parameters for GetA2AProxy.
+type GetA2AProxyParams struct {
+	// Project Handle of the project the agent belongs to.
+	Project string `form:"project" json:"project"`
 }
 
-// GetAgentIdentityGroupMembersParams defines parameters for GetAgentIdentityGroupMembers.
-type GetAgentIdentityGroupMembersParams struct {
-	// Offset Number of results to skip
-	Offset *AgentIdentityOffset `form:"offset,omitempty" json:"offset,omitempty"`
-
-	// Limit Maximum number of results to return
-	Limit *AgentIdentityLimit `form:"limit,omitempty" json:"limit,omitempty"`
+// SetA2AProxyParams defines parameters for SetA2AProxy.
+type SetA2AProxyParams struct {
+	// Project Handle of the project the agent belongs to.
+	Project string `form:"project" json:"project"`
 }
 
-// ListAgentIdentityRolesParams defines parameters for ListAgentIdentityRoles.
-type ListAgentIdentityRolesParams struct {
-	// Offset Number of results to skip
-	Offset *AgentIdentityOffset `form:"offset,omitempty" json:"offset,omitempty"`
+// RefreshA2AProxyParams defines parameters for RefreshA2AProxy.
+type RefreshA2AProxyParams struct {
+	// Project Handle of the project the agent belongs to.
+	Project string `form:"project" json:"project"`
+}
+
+// GetAgentCardParams defines parameters for GetAgentCard.
+type GetAgentCardParams struct {
+	// Project Handle of the project the agent belongs to.
+	Project string `form:"project" json:"project"`
+}
+
+// RefreshAgentCardParams defines parameters for RefreshAgentCard.
+type RefreshAgentCardParams struct {
+	// Project Handle of the project the agent belongs to.
+	Project string `form:"project" json:"project"`
+}
+
+// DeleteAgentCardSourceParams defines parameters for DeleteAgentCardSource.
+type DeleteAgentCardSourceParams struct {
+	// Project Handle of the project the agent belongs to.
+	Project string `form:"project" json:"project"`
+}
+
+// SetAgentCardSourceParams defines parameters for SetAgentCardSource.
+type SetAgentCardSourceParams struct {
+	// Project Handle of the project the agent belongs to.
+	Project string `form:"project" json:"project"`
+}
+
+// ListAgentAPIKeysParams defines parameters for ListAgentAPIKeys.
+type ListAgentAPIKeysParams struct {
+	// Project Handle of the project the agent belongs to.
+	Project string `form:"project" json:"project"`
+}
+
+// CreateAgentAPIKeyParams defines parameters for CreateAgentAPIKey.
+type CreateAgentAPIKeyParams struct {
+	// Project Handle of the project the agent belongs to.
+	Project string `form:"project" json:"project"`
+}
+
+// IssueTestAgentAPIKeyParams defines parameters for IssueTestAgentAPIKey.
+type IssueTestAgentAPIKeyParams struct {
+	// Project Handle of the project the agent belongs to.
+	Project string `form:"project" json:"project"`
+}
+
+// RevokeAgentAPIKeyParams defines parameters for RevokeAgentAPIKey.
+type RevokeAgentAPIKeyParams struct {
+	// Project Handle of the project the agent belongs to.
+	Project string `form:"project" json:"project"`
+}
+
+// RotateAgentAPIKeyParams defines parameters for RotateAgentAPIKey.
+type RotateAgentAPIKeyParams struct {
+	// Project Handle of the project the agent belongs to.
+	Project string `form:"project" json:"project"`
+}
+
+// GetAgentConfigurationsParams defines parameters for GetAgentConfigurations.
+type GetAgentConfigurationsParams struct {
+	// Project Handle of the project the agent belongs to.
+	Project string `form:"project" json:"project"`
+}
+
+// UpdateAgentDeploySettingsParams defines parameters for UpdateAgentDeploySettings.
+type UpdateAgentDeploySettingsParams struct {
+	// Project Handle of the project the agent belongs to.
+	Project string `form:"project" json:"project"`
+}
+
+// ListAgentDeploymentsParams defines parameters for ListAgentDeployments.
+type ListAgentDeploymentsParams struct {
+	// Project Handle of the project the agent belongs to.
+	Project string `form:"project" json:"project"`
+}
+
+// ListAgentMCPConfigsParams defines parameters for ListAgentMCPConfigs.
+type ListAgentMCPConfigsParams struct {
+	// Project Handle of the project the agent belongs to.
+	Project string `form:"project" json:"project"`
 
 	// Limit Maximum number of results to return
-	Limit *AgentIdentityLimit `form:"limit,omitempty" json:"limit,omitempty"`
+	Limit *int `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Offset Number of results to skip
+	Offset *int `form:"offset,omitempty" json:"offset,omitempty"`
+}
+
+// CreateAgentMCPConfigParams defines parameters for CreateAgentMCPConfig.
+type CreateAgentMCPConfigParams struct {
+	// Project Handle of the project the agent belongs to.
+	Project string `form:"project" json:"project"`
+}
+
+// DeleteAgentMCPConfigParams defines parameters for DeleteAgentMCPConfig.
+type DeleteAgentMCPConfigParams struct {
+	// Project Handle of the project the agent belongs to.
+	Project string `form:"project" json:"project"`
+}
+
+// GetAgentMCPConfigParams defines parameters for GetAgentMCPConfig.
+type GetAgentMCPConfigParams struct {
+	// Project Handle of the project the agent belongs to.
+	Project string `form:"project" json:"project"`
+}
+
+// UpdateAgentMCPConfigParams defines parameters for UpdateAgentMCPConfig.
+type UpdateAgentMCPConfigParams struct {
+	// Project Handle of the project the agent belongs to.
+	Project string `form:"project" json:"project"`
+}
+
+// ListMCPConfigAPIKeysParams defines parameters for ListMCPConfigAPIKeys.
+type ListMCPConfigAPIKeysParams struct {
+	// Project Handle of the project the agent belongs to.
+	Project string `form:"project" json:"project"`
+}
+
+// CreateMCPConfigAPIKeyParams defines parameters for CreateMCPConfigAPIKey.
+type CreateMCPConfigAPIKeyParams struct {
+	// Project Handle of the project the agent belongs to.
+	Project string `form:"project" json:"project"`
+}
+
+// RevokeMCPConfigAPIKeyParams defines parameters for RevokeMCPConfigAPIKey.
+type RevokeMCPConfigAPIKeyParams struct {
+	// Project Handle of the project the agent belongs to.
+	Project string `form:"project" json:"project"`
+}
+
+// RotateMCPConfigAPIKeyParams defines parameters for RotateMCPConfigAPIKey.
+type RotateMCPConfigAPIKeyParams struct {
+	// Project Handle of the project the agent belongs to.
+	Project string `form:"project" json:"project"`
+}
+
+// ListAgentModelConfigsParams defines parameters for ListAgentModelConfigs.
+type ListAgentModelConfigsParams struct {
+	// Project Handle of the project the agent belongs to.
+	Project string `form:"project" json:"project"`
+
+	// Limit Maximum number of results to return
+	Limit *int `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Offset Number of results to skip
+	Offset *int `form:"offset,omitempty" json:"offset,omitempty"`
+}
+
+// CreateAgentModelConfigParams defines parameters for CreateAgentModelConfig.
+type CreateAgentModelConfigParams struct {
+	// Project Handle of the project the agent belongs to.
+	Project string `form:"project" json:"project"`
+}
+
+// DeleteAgentModelConfigParams defines parameters for DeleteAgentModelConfig.
+type DeleteAgentModelConfigParams struct {
+	// Project Handle of the project the agent belongs to.
+	Project string `form:"project" json:"project"`
+}
+
+// GetAgentModelConfigParams defines parameters for GetAgentModelConfig.
+type GetAgentModelConfigParams struct {
+	// Project Handle of the project the agent belongs to.
+	Project string `form:"project" json:"project"`
+}
+
+// UpdateAgentModelConfigParams defines parameters for UpdateAgentModelConfig.
+type UpdateAgentModelConfigParams struct {
+	// Project Handle of the project the agent belongs to.
+	Project string `form:"project" json:"project"`
+}
+
+// ListLLMConfigAPIKeysParams defines parameters for ListLLMConfigAPIKeys.
+type ListLLMConfigAPIKeysParams struct {
+	// Project Handle of the project the agent belongs to.
+	Project string `form:"project" json:"project"`
+}
+
+// CreateLLMConfigAPIKeyParams defines parameters for CreateLLMConfigAPIKey.
+type CreateLLMConfigAPIKeyParams struct {
+	// Project Handle of the project the agent belongs to.
+	Project string `form:"project" json:"project"`
+}
+
+// RevokeLLMConfigAPIKeyParams defines parameters for RevokeLLMConfigAPIKey.
+type RevokeLLMConfigAPIKeyParams struct {
+	// Project Handle of the project the agent belongs to.
+	Project string `form:"project" json:"project"`
+}
+
+// RotateLLMConfigAPIKeyParams defines parameters for RotateLLMConfigAPIKey.
+type RotateLLMConfigAPIKeyParams struct {
+	// Project Handle of the project the agent belongs to.
+	Project string `form:"project" json:"project"`
 }
 
 // ListGatewaysParams defines parameters for ListGateways.
@@ -3346,8 +3380,8 @@ type ListGatewaysParams struct {
 	// Status Filter by gateway status
 	Status *ListGatewaysParamsStatus `form:"status,omitempty" json:"status,omitempty"`
 
-	// Environment Filter by environment name
-	Environment *string `form:"environment,omitempty" json:"environment,omitempty"`
+	// Hosting Filter by who runs the gateway.
+	Hosting *GatewayHosting `form:"hosting,omitempty" json:"hosting,omitempty"`
 }
 
 // ListGatewaysParamsStatus defines parameters for ListGateways.
@@ -3410,24 +3444,6 @@ type RestoreLLMProviderDeploymentParams struct {
 	GatewayId string `form:"gatewayId" json:"gatewayId"`
 }
 
-// UndeployLLMProviderDeploymentParams defines parameters for UndeployLLMProviderDeployment.
-type UndeployLLMProviderDeploymentParams struct {
-	// DeploymentId Deployment UUID to undeploy
-	DeploymentId string `form:"deploymentId" json:"deploymentId"`
-
-	// GatewayId Gateway UUID
-	GatewayId string `form:"gatewayId" json:"gatewayId"`
-}
-
-// ListLLMProxiesByProviderParams defines parameters for ListLLMProxiesByProvider.
-type ListLLMProxiesByProviderParams struct {
-	// Limit Maximum number of results to return
-	Limit *int32 `form:"limit,omitempty" json:"limit,omitempty"`
-
-	// Offset Number of results to skip
-	Offset *int32 `form:"offset,omitempty" json:"offset,omitempty"`
-}
-
 // ListMCPProxiesParams defines parameters for ListMCPProxies.
 type ListMCPProxiesParams struct {
 	// Project Also include this project's proxies, read only. Without it only org-level proxies are returned. Unknown project returns 404 PROJECT_NOT_FOUND. The agent Tools picker passes the agent's project.
@@ -3440,28 +3456,53 @@ type ListMCPProxiesParams struct {
 	Offset *int32 `form:"offset,omitempty" json:"offset,omitempty"`
 }
 
-// GetAgentConfigurationsParams defines parameters for GetAgentConfigurations.
-type GetAgentConfigurationsParams struct {
-	// Environment Environment name
-	Environment string `form:"environment" json:"environment"`
-}
+// ListCatalogResourcesParams defines parameters for ListCatalogResources.
+type ListCatalogResourcesParams struct {
+	// Kind Filter by resource type
+	Kind *ListCatalogResourcesParamsKind `form:"kind,omitempty" json:"kind,omitempty"`
 
-// ListAgentMCPConfigsParams defines parameters for ListAgentMCPConfigs.
-type ListAgentMCPConfigsParams struct {
+	// EnvironmentId Filter by environment UUID (only applicable for LlmProvider kind)
+	EnvironmentId *openapi_types.UUID `form:"environmentId,omitempty" json:"environmentId,omitempty"`
+
+	// GatewayHosting With `environmentId`, count only deployments on gateways with this hosting. Monitors and
+	// platform-hosted agents can only use LLM providers deployed to `MANAGED` gateways.
+	GatewayHosting *GatewayHosting `form:"gatewayHosting,omitempty" json:"gatewayHosting,omitempty"`
+
 	// Limit Maximum number of results to return
-	Limit *int `form:"limit,omitempty" json:"limit,omitempty"`
+	Limit *int32 `form:"limit,omitempty" json:"limit,omitempty"`
 
 	// Offset Number of results to skip
-	Offset *int `form:"offset,omitempty" json:"offset,omitempty"`
+	Offset *int32 `form:"offset,omitempty" json:"offset,omitempty"`
 }
 
-// ListAgentModelConfigsParams defines parameters for ListAgentModelConfigs.
-type ListAgentModelConfigsParams struct {
-	// Limit Maximum number of results to return
-	Limit *int `form:"limit,omitempty" json:"limit,omitempty"`
+// ListCatalogResourcesParamsKind defines parameters for ListCatalogResources.
+type ListCatalogResourcesParamsKind string
 
+// ListAgentIdentityGroupsParams defines parameters for ListAgentIdentityGroups.
+type ListAgentIdentityGroupsParams struct {
 	// Offset Number of results to skip
-	Offset *int `form:"offset,omitempty" json:"offset,omitempty"`
+	Offset *AgentIdentityOffset `form:"offset,omitempty" json:"offset,omitempty"`
+
+	// Limit Maximum number of results to return
+	Limit *AgentIdentityLimit `form:"limit,omitempty" json:"limit,omitempty"`
+}
+
+// GetAgentIdentityGroupMembersParams defines parameters for GetAgentIdentityGroupMembers.
+type GetAgentIdentityGroupMembersParams struct {
+	// Offset Number of results to skip
+	Offset *AgentIdentityOffset `form:"offset,omitempty" json:"offset,omitempty"`
+
+	// Limit Maximum number of results to return
+	Limit *AgentIdentityLimit `form:"limit,omitempty" json:"limit,omitempty"`
+}
+
+// ListAgentIdentityRolesParams defines parameters for ListAgentIdentityRoles.
+type ListAgentIdentityRolesParams struct {
+	// Offset Number of results to skip
+	Offset *AgentIdentityOffset `form:"offset,omitempty" json:"offset,omitempty"`
+
+	// Limit Maximum number of results to return
+	Limit *AgentIdentityLimit `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
 // ListLLMProxiesParams defines parameters for ListLLMProxies.
@@ -3503,14 +3544,89 @@ type UndeployLLMProxyDeploymentParams struct {
 	GatewayId string `form:"gatewayId" json:"gatewayId"`
 }
 
-// ListSelfHostedGatewaysParams defines parameters for ListSelfHostedGateways.
-type ListSelfHostedGatewaysParams struct {
-	// Limit Maximum number of results to return
-	Limit *int32 `form:"limit,omitempty" json:"limit,omitempty"`
+// SetA2AProxyJSONRequestBody defines body for SetA2AProxy for application/json ContentType.
+type SetA2AProxyJSONRequestBody = SetA2AProxyRequest
 
-	// Offset Number of results to skip
-	Offset *int32 `form:"offset,omitempty" json:"offset,omitempty"`
-}
+// SetAgentCardSourceJSONRequestBody defines body for SetAgentCardSource for application/json ContentType.
+type SetAgentCardSourceJSONRequestBody = SetAgentCardSourceRequest
+
+// CreateAgentAPIKeyJSONRequestBody defines body for CreateAgentAPIKey for application/json ContentType.
+type CreateAgentAPIKeyJSONRequestBody = CreateLLMAPIKeyRequest
+
+// RotateAgentAPIKeyJSONRequestBody defines body for RotateAgentAPIKey for application/json ContentType.
+type RotateAgentAPIKeyJSONRequestBody = RotateLLMAPIKeyRequest
+
+// UpdateAgentDeploySettingsJSONRequestBody defines body for UpdateAgentDeploySettings for application/json ContentType.
+type UpdateAgentDeploySettingsJSONRequestBody = UpdateAgentDeploySettingsRequest
+
+// CreateAgentMCPConfigJSONRequestBody defines body for CreateAgentMCPConfig for application/json ContentType.
+type CreateAgentMCPConfigJSONRequestBody = AgentMcpConfigDocument
+
+// UpdateAgentMCPConfigJSONRequestBody defines body for UpdateAgentMCPConfig for application/json ContentType.
+type UpdateAgentMCPConfigJSONRequestBody = AgentMcpConfigDocument
+
+// CreateMCPConfigAPIKeyJSONRequestBody defines body for CreateMCPConfigAPIKey for application/json ContentType.
+type CreateMCPConfigAPIKeyJSONRequestBody = CreateLLMAPIKeyRequest
+
+// RotateMCPConfigAPIKeyJSONRequestBody defines body for RotateMCPConfigAPIKey for application/json ContentType.
+type RotateMCPConfigAPIKeyJSONRequestBody = RotateLLMAPIKeyRequest
+
+// CreateAgentModelConfigJSONRequestBody defines body for CreateAgentModelConfig for application/json ContentType.
+type CreateAgentModelConfigJSONRequestBody = AgentModelConfigDocument
+
+// UpdateAgentModelConfigJSONRequestBody defines body for UpdateAgentModelConfig for application/json ContentType.
+type UpdateAgentModelConfigJSONRequestBody = AgentModelConfigDocument
+
+// CreateLLMConfigAPIKeyJSONRequestBody defines body for CreateLLMConfigAPIKey for application/json ContentType.
+type CreateLLMConfigAPIKeyJSONRequestBody = CreateLLMAPIKeyRequest
+
+// RotateLLMConfigAPIKeyJSONRequestBody defines body for RotateLLMConfigAPIKey for application/json ContentType.
+type RotateLLMConfigAPIKeyJSONRequestBody = RotateLLMAPIKeyRequest
+
+// RegisterGatewayJSONRequestBody defines body for RegisterGateway for application/json ContentType.
+type RegisterGatewayJSONRequestBody = GatewayRegistrationDocument
+
+// UpdateGatewayJSONRequestBody defines body for UpdateGateway for application/json ContentType.
+type UpdateGatewayJSONRequestBody = GatewayDocument
+
+// UpsertGatewayIdentityProviderJSONRequestBody defines body for UpsertGatewayIdentityProvider for application/json ContentType.
+type UpsertGatewayIdentityProviderJSONRequestBody = UpsertIdentityProviderRequest
+
+// RotateGatewayTokenJSONRequestBody defines body for RotateGatewayToken for application/json ContentType.
+type RotateGatewayTokenJSONRequestBody = RotateGatewayTokenRequest
+
+// CreateLLMProviderTemplateJSONRequestBody defines body for CreateLLMProviderTemplate for application/json ContentType.
+type CreateLLMProviderTemplateJSONRequestBody = LlmProviderTemplateDocument
+
+// UpdateLLMProviderTemplateJSONRequestBody defines body for UpdateLLMProviderTemplate for application/json ContentType.
+type UpdateLLMProviderTemplateJSONRequestBody = LlmProviderTemplateDocument
+
+// CreateLLMProviderJSONRequestBody defines body for CreateLLMProvider for application/json ContentType.
+type CreateLLMProviderJSONRequestBody = LlmProviderDocument
+
+// UpdateLLMProviderJSONRequestBody defines body for UpdateLLMProvider for application/json ContentType.
+type UpdateLLMProviderJSONRequestBody = LlmProviderDocument
+
+// CreateLLMProviderAPIKeyJSONRequestBody defines body for CreateLLMProviderAPIKey for application/json ContentType.
+type CreateLLMProviderAPIKeyJSONRequestBody = CreateLLMAPIKeyRequest
+
+// RotateLLMProviderAPIKeyJSONRequestBody defines body for RotateLLMProviderAPIKey for application/json ContentType.
+type RotateLLMProviderAPIKeyJSONRequestBody = RotateLLMAPIKeyRequest
+
+// CreateMCPProxyJSONRequestBody defines body for CreateMCPProxy for application/json ContentType.
+type CreateMCPProxyJSONRequestBody = McpProxyDocument
+
+// FetchMCPProxyServerInfoJSONRequestBody defines body for FetchMCPProxyServerInfo for application/json ContentType.
+type FetchMCPProxyServerInfoJSONRequestBody = MCPServerInfoFetchRequest
+
+// UpdateMCPProxyJSONRequestBody defines body for UpdateMCPProxy for application/json ContentType.
+type UpdateMCPProxyJSONRequestBody = McpProxyDocument
+
+// CreateMCPProxyScopeJSONRequestBody defines body for CreateMCPProxyScope for application/json ContentType.
+type CreateMCPProxyScopeJSONRequestBody = McpProxyScopeDocument
+
+// UpdateMCPProxyScopeJSONRequestBody defines body for UpdateMCPProxyScope for application/json ContentType.
+type UpdateMCPProxyScopeJSONRequestBody = McpProxyScopeDocument
 
 // CreateAgentIdentityGroupJSONRequestBody defines body for CreateAgentIdentityGroup for application/json ContentType.
 type CreateAgentIdentityGroupJSONRequestBody = AgentIdentityGroupRequest
@@ -3536,96 +3652,6 @@ type AddAgentIdentityRoleAssigneesJSONRequestBody = AgentIdentityAssignmentsRequ
 // RemoveAgentIdentityRoleAssigneesJSONRequestBody defines body for RemoveAgentIdentityRoleAssignees for application/json ContentType.
 type RemoveAgentIdentityRoleAssigneesJSONRequestBody = AgentIdentityAssignmentsRequest
 
-// RegisterGatewayJSONRequestBody defines body for RegisterGateway for application/json ContentType.
-type RegisterGatewayJSONRequestBody = CreateGatewayRequest
-
-// UpdateGatewayJSONRequestBody defines body for UpdateGateway for application/json ContentType.
-type UpdateGatewayJSONRequestBody = UpdateGatewayRequest
-
-// UpsertGatewayIdentityProviderJSONRequestBody defines body for UpsertGatewayIdentityProvider for application/json ContentType.
-type UpsertGatewayIdentityProviderJSONRequestBody = UpsertIdentityProviderRequest
-
-// RotateGatewayTokenJSONRequestBody defines body for RotateGatewayToken for application/json ContentType.
-type RotateGatewayTokenJSONRequestBody = RotateGatewayTokenRequest
-
-// CreateLLMProviderTemplateJSONRequestBody defines body for CreateLLMProviderTemplate for application/json ContentType.
-type CreateLLMProviderTemplateJSONRequestBody = CreateLLMProviderTemplateRequest
-
-// UpdateLLMProviderTemplateJSONRequestBody defines body for UpdateLLMProviderTemplate for application/json ContentType.
-type UpdateLLMProviderTemplateJSONRequestBody = UpdateLLMProviderTemplateRequest
-
-// CreateLLMProviderJSONRequestBody defines body for CreateLLMProvider for application/json ContentType.
-type CreateLLMProviderJSONRequestBody = CreateLLMProviderRequest
-
-// CreateLLMProviderAPIKeyJSONRequestBody defines body for CreateLLMProviderAPIKey for application/json ContentType.
-type CreateLLMProviderAPIKeyJSONRequestBody = CreateLLMAPIKeyRequest
-
-// RotateLLMProviderAPIKeyJSONRequestBody defines body for RotateLLMProviderAPIKey for application/json ContentType.
-type RotateLLMProviderAPIKeyJSONRequestBody = RotateLLMAPIKeyRequest
-
-// UpdateLLMProviderJSONRequestBody defines body for UpdateLLMProvider for application/json ContentType.
-type UpdateLLMProviderJSONRequestBody = UpdateLLMProviderRequest
-
-// UpdateLLMProviderCatalogStatusJSONRequestBody defines body for UpdateLLMProviderCatalogStatus for application/json ContentType.
-type UpdateLLMProviderCatalogStatusJSONRequestBody = UpdateLLMProviderCatalogRequest
-
-// DeployLLMProviderJSONRequestBody defines body for DeployLLMProvider for application/json ContentType.
-type DeployLLMProviderJSONRequestBody = LLMDeployRequest
-
-// CreateMCPProxyJSONRequestBody defines body for CreateMCPProxy for application/json ContentType.
-type CreateMCPProxyJSONRequestBody = MCPProxyRequest
-
-// FetchMCPProxyServerInfoJSONRequestBody defines body for FetchMCPProxyServerInfo for application/json ContentType.
-type FetchMCPProxyServerInfoJSONRequestBody = MCPServerInfoFetchRequest
-
-// UpdateMCPProxyJSONRequestBody defines body for UpdateMCPProxy for application/json ContentType.
-type UpdateMCPProxyJSONRequestBody = MCPProxyRequest
-
-// CreateMCPProxyScopeJSONRequestBody defines body for CreateMCPProxyScope for application/json ContentType.
-type CreateMCPProxyScopeJSONRequestBody = MCPProxyScopeRequest
-
-// UpdateMCPProxyScopeJSONRequestBody defines body for UpdateMCPProxyScope for application/json ContentType.
-type UpdateMCPProxyScopeJSONRequestBody = MCPProxyScopeUpdateRequest
-
-// UpdateAgentDeploySettingsJSONRequestBody defines body for UpdateAgentDeploySettings for application/json ContentType.
-type UpdateAgentDeploySettingsJSONRequestBody = UpdateAgentDeploySettingsRequest
-
-// SetA2AProxyJSONRequestBody defines body for SetA2AProxy for application/json ContentType.
-type SetA2AProxyJSONRequestBody = SetA2AProxyRequest
-
-// SetAgentCardSourceJSONRequestBody defines body for SetAgentCardSource for application/json ContentType.
-type SetAgentCardSourceJSONRequestBody = SetAgentCardSourceRequest
-
-// CreateAgentAPIKeyJSONRequestBody defines body for CreateAgentAPIKey for application/json ContentType.
-type CreateAgentAPIKeyJSONRequestBody = CreateLLMAPIKeyRequest
-
-// RotateAgentAPIKeyJSONRequestBody defines body for RotateAgentAPIKey for application/json ContentType.
-type RotateAgentAPIKeyJSONRequestBody = RotateLLMAPIKeyRequest
-
-// CreateAgentMCPConfigJSONRequestBody defines body for CreateAgentMCPConfig for application/json ContentType.
-type CreateAgentMCPConfigJSONRequestBody = CreateAgentModelConfigRequest
-
-// UpdateAgentMCPConfigJSONRequestBody defines body for UpdateAgentMCPConfig for application/json ContentType.
-type UpdateAgentMCPConfigJSONRequestBody = UpdateAgentModelConfigRequest
-
-// CreateMCPConfigAPIKeyJSONRequestBody defines body for CreateMCPConfigAPIKey for application/json ContentType.
-type CreateMCPConfigAPIKeyJSONRequestBody = CreateLLMAPIKeyRequest
-
-// RotateMCPConfigAPIKeyJSONRequestBody defines body for RotateMCPConfigAPIKey for application/json ContentType.
-type RotateMCPConfigAPIKeyJSONRequestBody = RotateLLMAPIKeyRequest
-
-// CreateAgentModelConfigJSONRequestBody defines body for CreateAgentModelConfig for application/json ContentType.
-type CreateAgentModelConfigJSONRequestBody = CreateAgentModelConfigRequest
-
-// UpdateAgentModelConfigJSONRequestBody defines body for UpdateAgentModelConfig for application/json ContentType.
-type UpdateAgentModelConfigJSONRequestBody = UpdateAgentModelConfigRequest
-
-// CreateLLMConfigAPIKeyJSONRequestBody defines body for CreateLLMConfigAPIKey for application/json ContentType.
-type CreateLLMConfigAPIKeyJSONRequestBody = CreateLLMAPIKeyRequest
-
-// RotateLLMConfigAPIKeyJSONRequestBody defines body for RotateLLMConfigAPIKey for application/json ContentType.
-type RotateLLMConfigAPIKeyJSONRequestBody = RotateLLMAPIKeyRequest
-
 // CreateLLMProxyJSONRequestBody defines body for CreateLLMProxy for application/json ContentType.
 type CreateLLMProxyJSONRequestBody = CreateLLMProxyRequest
 
@@ -3641,11 +3667,103 @@ type DeployLLMProxyJSONRequestBody = LLMDeployRequest
 // UpdateLLMProxyJSONRequestBody defines body for UpdateLLMProxy for application/json ContentType.
 type UpdateLLMProxyJSONRequestBody = UpdateLLMProxyRequest
 
-// RegisterSelfHostedGatewayJSONRequestBody defines body for RegisterSelfHostedGateway for application/json ContentType.
-type RegisterSelfHostedGatewayJSONRequestBody = SelfHostedGatewayRequest
+// Getter for additional properties for ResourceStatus. Returns the specified
+// element and whether it was found
+func (a ResourceStatus) Get(fieldName string) (value interface{}, found bool) {
+	if a.AdditionalProperties != nil {
+		value, found = a.AdditionalProperties[fieldName]
+	}
+	return
+}
 
-// UpdateSelfHostedGatewayJSONRequestBody defines body for UpdateSelfHostedGateway for application/json ContentType.
-type UpdateSelfHostedGatewayJSONRequestBody = SelfHostedGatewayUpdateRequest
+// Setter for additional properties for ResourceStatus
+func (a *ResourceStatus) Set(fieldName string, value interface{}) {
+	if a.AdditionalProperties == nil {
+		a.AdditionalProperties = make(map[string]interface{})
+	}
+	a.AdditionalProperties[fieldName] = value
+}
+
+// Override default JSON handling for ResourceStatus to handle AdditionalProperties
+func (a *ResourceStatus) UnmarshalJSON(b []byte) error {
+	object := make(map[string]json.RawMessage)
+	err := json.Unmarshal(b, &object)
+	if err != nil {
+		return err
+	}
+
+	if raw, found := object["deployedAt"]; found {
+		err = json.Unmarshal(raw, &a.DeployedAt)
+		if err != nil {
+			return fmt.Errorf("error reading 'deployedAt': %w", err)
+		}
+		delete(object, "deployedAt")
+	}
+
+	if raw, found := object["gateways"]; found {
+		err = json.Unmarshal(raw, &a.Gateways)
+		if err != nil {
+			return fmt.Errorf("error reading 'gateways': %w", err)
+		}
+		delete(object, "gateways")
+	}
+
+	if raw, found := object["warnings"]; found {
+		err = json.Unmarshal(raw, &a.Warnings)
+		if err != nil {
+			return fmt.Errorf("error reading 'warnings': %w", err)
+		}
+		delete(object, "warnings")
+	}
+
+	if len(object) != 0 {
+		a.AdditionalProperties = make(map[string]interface{})
+		for fieldName, fieldBuf := range object {
+			var fieldVal interface{}
+			err := json.Unmarshal(fieldBuf, &fieldVal)
+			if err != nil {
+				return fmt.Errorf("error unmarshaling field %s: %w", fieldName, err)
+			}
+			a.AdditionalProperties[fieldName] = fieldVal
+		}
+	}
+	return nil
+}
+
+// Override default JSON handling for ResourceStatus to handle AdditionalProperties
+func (a ResourceStatus) MarshalJSON() ([]byte, error) {
+	var err error
+	object := make(map[string]json.RawMessage)
+
+	if a.DeployedAt != nil {
+		object["deployedAt"], err = json.Marshal(a.DeployedAt)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'deployedAt': %w", err)
+		}
+	}
+
+	if a.Gateways != nil {
+		object["gateways"], err = json.Marshal(a.Gateways)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'gateways': %w", err)
+		}
+	}
+
+	if a.Warnings != nil {
+		object["warnings"], err = json.Marshal(a.Warnings)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'warnings': %w", err)
+		}
+	}
+
+	for fieldName, field := range a.AdditionalProperties {
+		object[fieldName], err = json.Marshal(field)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling '%s': %w", fieldName, err)
+		}
+	}
+	return json.Marshal(object)
+}
 
 // AsCatalogEntry returns the union data inside the CatalogListResponse_Entries_Item as a CatalogEntry
 func (t CatalogListResponse_Entries_Item) AsCatalogEntry() (CatalogEntry, error) {

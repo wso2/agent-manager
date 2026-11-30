@@ -88,15 +88,21 @@ func TestValidateModel(t *testing.T) {
 	}{
 		{name: "valid two-target model on the default endpoint", mutate: func(*ModelInput) {}},
 		{name: "modelName already used in the org", taken: true, mutate: func(*ModelInput) {}, wantErr: gwerr.ErrModelNameInUse},
-		{name: "two targets need routing", mutate: func(in *ModelInput) { in.Routing = nil },
-			wantErr: httpx.ErrInvalidInput, wantMsg: "routing is required"},
-		{name: "unknown router", mutate: func(in *ModelInput) { in.Routing.Policy.Name = "semantic-router" },
-			wantErr: httpx.ErrInvalidInput, wantMsg: "not a supported model router"},
+		{
+			name: "two targets need routing", mutate: func(in *ModelInput) { in.Routing = nil },
+			wantErr: httpx.ErrInvalidInput, wantMsg: "routing is required",
+		},
+		{
+			name: "unknown router", mutate: func(in *ModelInput) { in.Routing.Policy.Name = "semantic-router" },
+			wantErr: httpx.ErrInvalidInput, wantMsg: "not a supported model router",
+		},
 		{name: "routing names no target", mutate: func(in *ModelInput) {
 			in.Routing.Params = map[string]interface{}{"models": []interface{}{map[string]interface{}{"model": "nope"}}}
 		}, wantErr: httpx.ErrInvalidInput, wantMsg: `"nope"`},
-		{name: "unknown provider", mutate: func(in *ModelInput) { in.Targets[0].ProviderID = uuid.NewString() },
-			wantErr: httpx.ErrInvalidInput, wantMsg: "not found"},
+		{
+			name: "unknown provider", mutate: func(in *ModelInput) { in.Targets[0].ProviderID = uuid.NewString() },
+			wantErr: httpx.ErrInvalidInput, wantMsg: "not found",
+		},
 		{name: "same routing name twice", mutate: func(in *ModelInput) {
 			in.Targets[1].Alias = "primary"
 		}, wantErr: httpx.ErrInvalidInput, wantMsg: "give one of them an alias"},
@@ -104,10 +110,14 @@ func TestValidateModel(t *testing.T) {
 			in.Targets = []ModelTargetInput{{ProviderID: testFoundry.String(), Name: "gpt"}}
 			in.Routing = nil
 		}, wantErr: httpx.ErrInvalidInput, wantMsg: "no transformer"},
-		{name: "unknown endpoint", mutate: func(in *ModelInput) { in.Endpoints = []string{"partners"} },
-			wantErr: httpx.ErrInvalidInput, wantMsg: `"partners" not found`},
-		{name: "bad version", mutate: func(in *ModelInput) { in.Version = "1.0" },
-			wantErr: httpx.ErrInvalidInput, wantMsg: "version"},
+		{
+			name: "unknown endpoint", mutate: func(in *ModelInput) { in.Endpoints = []string{"partners"} },
+			wantErr: httpx.ErrInvalidInput, wantMsg: `"partners" not found`,
+		},
+		{
+			name: "bad version", mutate: func(in *ModelInput) { in.Version = "1.0" },
+			wantErr: httpx.ErrInvalidInput, wantMsg: "version",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -137,7 +147,7 @@ func TestValidateModel(t *testing.T) {
 func TestRenderModelNamesProvidersByHandle(t *testing.T) {
 	alias := "primary"
 	m := &gwmodels.Model{
-		ModelName: "chat-standard",
+		ModelName:     "chat-standard",
 		Configuration: gwmodels.ModelConfig{Name: "Chat Standard", Handle: "chat-standard", Version: "v1.0"},
 		Targets: []gwmodels.ModelTarget{
 			{Position: 0, ProviderID: testOpenAIProvider, UpstreamName: "gpt-4o-mini", Alias: &alias},

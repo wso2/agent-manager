@@ -21,6 +21,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -36,8 +37,7 @@ import (
 const cutoff = 1 * time.Hour
 
 func CleanupStaleE2EResources(client *framework.AMPClient, orgName string) {
-
-	path := fmt.Sprintf("/api/v1/orgs/%s/projects", orgName)
+	path := "/api/v1/projects"
 	resp, err := client.Get(path)
 	if err != nil {
 		ginkgo.GinkgoWriter.Printf("stale cleanup: failed to list projects: %v\n", err)
@@ -62,46 +62,47 @@ func CleanupStaleE2EResources(client *framework.AMPClient, orgName string) {
 		return
 	}
 
-	for _, proj := range projects.Projects {
+	for _, proj := range projects.List {
+		name := proj.Metadata.Name
 		// e2e-cli-* is the CLI suite's own project, swept here as a backstop
 		// when a run dies before its teardown.
-		if !strings.HasPrefix(proj.Name, framework.E2EProjectPrefix) &&
-			!strings.HasPrefix(proj.Name, framework.E2ECLIProjectPrefix) {
+		if !strings.HasPrefix(name, framework.E2EProjectPrefix) &&
+			!strings.HasPrefix(name, framework.E2ECLIProjectPrefix) {
 			continue
 		}
-		if time.Since(proj.CreatedAt) < cutoff {
+		if proj.Metadata.CreationTimestamp == nil || time.Since(*proj.Metadata.CreationTimestamp) < cutoff {
 			continue
 		}
 
 		ginkgo.GinkgoWriter.Printf("stale cleanup: removing stale project %q (created %s)\n",
-			proj.Name, proj.CreatedAt.Format(time.RFC3339))
+			name, proj.Metadata.CreationTimestamp.Format(time.RFC3339))
 
-		deleteAgentsInProject(client, orgName, proj.Name)
+		deleteAgentsInProject(client, orgName, name)
 
 		// Retry project deletion — agent cleanup is async, project may still
 		// report associated agents briefly after agent DELETE returns 204.
-		projPath := fmt.Sprintf("/api/v1/orgs/%s/projects/%s", orgName, proj.Name)
+		projPath := "/api/v1/projects/" + name
 		for attempt := 0; attempt < 5; attempt++ {
 			if attempt > 0 {
 				time.Sleep(3 * time.Second)
 			}
 			delResp, err := client.Delete(projPath)
 			if err != nil {
-				ginkgo.GinkgoWriter.Printf("stale cleanup: failed to delete project %s: %v\n", proj.Name, err)
+				ginkgo.GinkgoWriter.Printf("stale cleanup: failed to delete project %s: %v\n", name, err)
 				break
 			}
 			delResp.Body.Close()
 			if delResp.StatusCode == http.StatusNoContent || delResp.StatusCode == http.StatusNotFound {
 				ginkgo.GinkgoWriter.Printf("stale cleanup: deleted project %s (status %d)\n",
-					proj.Name, delResp.StatusCode)
+					name, delResp.StatusCode)
 				break
 			}
 			if delResp.StatusCode == http.StatusConflict && attempt < 4 {
-				ginkgo.GinkgoWriter.Printf("stale cleanup: project %s still has resources, retrying...\n", proj.Name)
+				ginkgo.GinkgoWriter.Printf("stale cleanup: project %s still has resources, retrying...\n", name)
 				continue
 			}
 			ginkgo.GinkgoWriter.Printf("stale cleanup: delete project %s returned status %d\n",
-				proj.Name, delResp.StatusCode)
+				name, delResp.StatusCode)
 			break
 		}
 	}
@@ -111,8 +112,8 @@ func CleanupStaleE2EResources(client *framework.AMPClient, orgName string) {
 	// project references it) → LLM providers → environments (an environment refuses
 	// deletion while a pipeline references it).
 	cleanupStaleDeploymentPipelines(client, orgName)
-	cleanupStaleLLMProviders(client, orgName)
-	cleanupStaleMCPProxies(client, orgName)
+	cleanupStaleLLMProviders(client)
+	cleanupStaleMCPProxies(client)
 }
 
 // logDeleteResult reports a stale-cleanup DELETE outcome without misreporting a
@@ -135,7 +136,6 @@ func logDeleteResult(kind, name string, status int) {
 // deletion, so they orphan unless removed explicitly. Runs after project cleanup so
 // the platform's "pipeline referenced by a project" guard does not block deletion.
 func cleanupStaleDeploymentPipelines(client *framework.AMPClient, orgName string) {
-
 	path := fmt.Sprintf("/api/v1/orgs/%s/deployment-pipelines", orgName)
 	resp, err := client.Get(path)
 	if err != nil {
@@ -183,10 +183,8 @@ func cleanupStaleDeploymentPipelines(client *framework.AMPClient, orgName string
 // cleanupStaleLLMProviders deletes e2e-created LLM providers (name prefixed with
 // "e2e", case-insensitive) created more than the cutoff ago. These are org-scoped and
 // are not cascaded by project or environment deletion.
-func cleanupStaleLLMProviders(client *framework.AMPClient, orgName string) {
-
-	path := fmt.Sprintf("/m/ai-gateway/orgs/%s/llm-providers", orgName)
-	resp, err := client.Get(path)
+func cleanupStaleLLMProviders(client *framework.AMPClient) {
+	resp, err := client.Get("/m/ai-gateway/llm-providers?limit=100")
 	if err != nil {
 		ginkgo.GinkgoWriter.Printf("stale cleanup: failed to list LLM providers: %v\n", err)
 		return
@@ -210,34 +208,31 @@ func cleanupStaleLLMProviders(client *framework.AMPClient, orgName string) {
 		return
 	}
 
-	for _, p := range providers.Providers {
-		// e2e providers are named/identified "E2E ..." / "e2e-..."; match either ID or Name.
-		if !strings.HasPrefix(strings.ToLower(p.Name), "e2e") && !strings.HasPrefix(strings.ToLower(p.ID), "e2e") {
+	for _, p := range providers.List {
+		// e2e providers are named/identified "E2E ..." / "e2e-..."; match either handle or display name.
+		handle := p.Metadata.Name
+		if !strings.HasPrefix(strings.ToLower(p.Spec.DisplayName), "e2e") && !strings.HasPrefix(strings.ToLower(handle), "e2e") {
 			continue
 		}
-		if p.CreatedAt != nil && time.Since(*p.CreatedAt) < cutoff {
+		if p.Metadata.CreationTimestamp != nil && time.Since(*p.Metadata.CreationTimestamp) < cutoff {
 			continue
 		}
 
-		providerPath := fmt.Sprintf("/m/ai-gateway/orgs/%s/llm-providers/%s", orgName, p.ID)
-		delResp, err := client.Delete(providerPath)
+		delResp, err := client.Delete(fmt.Sprintf("/m/ai-gateway/llm-providers/%s", handle))
 		if err != nil {
-			ginkgo.GinkgoWriter.Printf("stale cleanup: failed to delete LLM provider %s: %v\n", p.ID, err)
+			ginkgo.GinkgoWriter.Printf("stale cleanup: failed to delete LLM provider %s: %v\n", handle, err)
 			continue
 		}
 		delResp.Body.Close()
-		logDeleteResult("LLM provider", p.ID, delResp.StatusCode)
+		logDeleteResult("LLM provider", handle, delResp.StatusCode)
 	}
 }
 
 // cleanupStaleMCPProxies deletes e2e-created MCP proxies (handle prefixed with
 // E2EMCPProxyPrefix) created more than the cutoff ago. These are org-scoped and
-// are not cascaded by project or environment deletion. The list payload omits
-// createdAt, so each candidate is fetched by handle to read its age.
-func cleanupStaleMCPProxies(client *framework.AMPClient, orgName string) {
-
-	path := fmt.Sprintf("/m/ai-gateway/orgs/%s/mcp-proxies", orgName)
-	resp, err := client.Get(path)
+// are not cascaded by project or environment deletion.
+func cleanupStaleMCPProxies(client *framework.AMPClient) {
+	resp, err := client.Get("/m/ai-gateway/mcp-proxies")
 	if err != nil {
 		ginkgo.GinkgoWriter.Printf("stale cleanup: failed to list MCP proxies: %v\n", err)
 		return
@@ -262,56 +257,30 @@ func cleanupStaleMCPProxies(client *framework.AMPClient, orgName string) {
 	}
 
 	for _, p := range proxies.List {
-		if p.ID == nil || !strings.HasPrefix(*p.ID, framework.E2EMCPProxyPrefix) {
+		handle := p.Metadata.Name
+		if !strings.HasPrefix(handle, framework.E2EMCPProxyPrefix) {
 			continue
 		}
-		if !mcpProxyOlderThanCutoff(client, orgName, *p.ID) {
+		// A row whose age cannot be read is left alone rather than deleted out from
+		// under a concurrent run.
+		created := p.Metadata.CreationTimestamp
+		if created == nil || time.Since(*created) < cutoff {
 			continue
 		}
 
-		proxyPath := fmt.Sprintf("/m/ai-gateway/orgs/%s/mcp-proxies/%s", orgName, *p.ID)
-		delResp, err := client.Delete(proxyPath)
+		delResp, err := client.Delete(fmt.Sprintf("/m/ai-gateway/mcp-proxies/%s", handle))
 		if err != nil {
-			ginkgo.GinkgoWriter.Printf("stale cleanup: failed to delete MCP proxy %s: %v\n", *p.ID, err)
+			ginkgo.GinkgoWriter.Printf("stale cleanup: failed to delete MCP proxy %s: %v\n", handle, err)
 			continue
 		}
 		delResp.Body.Close()
-		logDeleteResult("MCP proxy", *p.ID, delResp.StatusCode)
+		logDeleteResult("MCP proxy", handle, delResp.StatusCode)
 	}
-}
-
-// mcpProxyOlderThanCutoff fetches a proxy by handle and reports whether it was
-// created more than the cutoff ago. On any fetch/decode error (or missing
-// createdAt) it returns false, leaving an unreadable proxy alone rather than
-// deleting one out from under a concurrent run.
-func mcpProxyOlderThanCutoff(client *framework.AMPClient, orgName, handle string) bool {
-	path := fmt.Sprintf("/m/ai-gateway/orgs/%s/mcp-proxies/%s", orgName, handle)
-	resp, err := client.Get(path)
-	if err != nil {
-		return false
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return false
-	}
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return false
-	}
-	var proxy framework.MCPProxyResponse
-	if err := json.Unmarshal(body, &proxy); err != nil {
-		return false
-	}
-	if proxy.CreatedAt == nil {
-		return false
-	}
-	return time.Since(*proxy.CreatedAt) >= cutoff
 }
 
 // deleteAgentsInProject deletes all agents within a project.
 func deleteAgentsInProject(client *framework.AMPClient, orgName, projName string) {
-	path := fmt.Sprintf("/api/v1/orgs/%s/projects/%s/agents", orgName, projName)
-	resp, err := client.Get(path)
+	resp, err := client.Get("/api/v1/agents?" + url.Values{"project": {projName}, "limit": {"500"}}.Encode())
 	if err != nil {
 		ginkgo.GinkgoWriter.Printf("stale cleanup: failed to list agents in %s: %v\n", projName, err)
 		return
@@ -332,15 +301,15 @@ func deleteAgentsInProject(client *framework.AMPClient, orgName, projName string
 		return
 	}
 
-	for _, ag := range agents.Agents {
-		agentPath := fmt.Sprintf("%s/%s", path, ag.Name)
-		delResp, err := client.Delete(agentPath)
+	for _, ag := range agents.List {
+		name := ag.Metadata.Name
+		delResp, err := client.Delete(fmt.Sprintf("/api/v1/agents/%s?%s", url.PathEscape(name), url.Values{"project": {projName}}.Encode()))
 		if err != nil {
-			ginkgo.GinkgoWriter.Printf("stale cleanup: failed to delete agent %s: %v\n", ag.Name, err)
+			ginkgo.GinkgoWriter.Printf("stale cleanup: failed to delete agent %s: %v\n", name, err)
 			continue
 		}
 		delResp.Body.Close()
 		ginkgo.GinkgoWriter.Printf("stale cleanup: deleted agent %s/%s (status %d)\n",
-			projName, ag.Name, delResp.StatusCode)
+			projName, name, delResp.StatusCode)
 	}
 }

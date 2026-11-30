@@ -161,8 +161,10 @@ func TestAccessControlAllowsNothing(t *testing.T) {
 		{name: "none set renders deny_all", ac: nil, want: true},
 		{name: "deny_all without exceptions", ac: &gwmodels.LLMAccessControl{Mode: "deny_all"}, want: true},
 		{name: "unknown mode renders deny_all", ac: &gwmodels.LLMAccessControl{Mode: "open"}, want: true},
-		{name: "deny_all with an exception", ac: &gwmodels.LLMAccessControl{Mode: "deny_all",
-			Exceptions: []gwmodels.RouteException{{Path: "/chat/completions", Methods: []string{"POST"}}}}},
+		{name: "deny_all with an exception", ac: &gwmodels.LLMAccessControl{
+			Mode:       "deny_all",
+			Exceptions: []gwmodels.RouteException{{Path: "/chat/completions", Methods: []string{"POST"}}},
+		}},
 		{name: "allow_all", ac: &gwmodels.LLMAccessControl{Mode: "allow_all"}},
 	}
 	for _, tt := range tests {

@@ -28,7 +28,15 @@ import (
 // environment when it arrives in the request body, or extra details.
 type annotations struct {
 	environment string
+	project     string
 	data        map[string]any
+	also        []Extra
+}
+
+// Extra is one more event a handler raised next to its route's event.
+type Extra struct {
+	Type string
+	Data map[string]any
 }
 
 type annotationsKey struct{}
@@ -55,6 +63,14 @@ func SetEnvironment(ctx context.Context, env string) {
 	}
 }
 
+// SetProject records the project the request acted on, when its path and query do not name it. A
+// no-op outside an event-emitting route.
+func SetProject(ctx context.Context, project string) {
+	if a := annotationsFrom(ctx); a != nil {
+		a.project = project
+	}
+}
+
 // AddData adds a field to the event's data. A no-op outside an
 // event-emitting route.
 func AddData(ctx context.Context, key string, value any) {
@@ -76,12 +92,33 @@ func (a *annotations) EventData(key string, value any) {
 	a.data[key] = value
 }
 
+// EventAlso implements modkit.EventScope.
+func (a *annotations) EventAlso(eventType string, data map[string]any) {
+	a.also = append(a.also, Extra{Type: eventType, Data: data})
+}
+
+// Also returns the extra events, in the order they were raised.
+func (a *annotations) Also() []Extra {
+	if a == nil {
+		return nil
+	}
+	return a.also
+}
+
 // Environment returns the annotated environment.
 func (a *annotations) Environment() string {
 	if a == nil {
 		return ""
 	}
 	return a.environment
+}
+
+// Project returns the annotated project.
+func (a *annotations) Project() string {
+	if a == nil {
+		return ""
+	}
+	return a.project
 }
 
 // Data returns the annotated data.

@@ -9,11 +9,57 @@ import (
 	"time"
 
 	"github.com/oapi-codegen/runtime"
+	openapi_types "github.com/oapi-codegen/runtime/types"
 )
 
 const (
 	BearerAuthScopes = "bearerAuth.Scopes"
 )
+
+// Defines values for AgentDocumentApiVersion.
+const (
+	AgentDocumentApiVersionAiControlPlaneChoreolabsComv1 AgentDocumentApiVersion = "ai-control-plane.choreolabs.com/v1"
+)
+
+// Valid indicates whether the value is a known member of the AgentDocumentApiVersion enum.
+func (e AgentDocumentApiVersion) Valid() bool {
+	switch e {
+	case AgentDocumentApiVersionAiControlPlaneChoreolabsComv1:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AgentDocumentKind.
+const (
+	AgentDocumentKindAgent AgentDocumentKind = "Agent"
+)
+
+// Valid indicates whether the value is a known member of the AgentDocumentKind enum.
+func (e AgentDocumentKind) Valid() bool {
+	switch e {
+	case AgentDocumentKindAgent:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AgentProvisioningKind.
+const (
+	AgentProvisioningKindExternal AgentProvisioningKind = "external"
+)
+
+// Valid indicates whether the value is a known member of the AgentProvisioningKind enum.
+func (e AgentProvisioningKind) Valid() bool {
+	switch e {
+	case AgentProvisioningKindExternal:
+		return true
+	default:
+		return false
+	}
+}
 
 // Defines values for AgentThunderStatus.
 const (
@@ -276,18 +322,48 @@ func (e HealthCheckType) Valid() bool {
 	}
 }
 
+// Defines values for ProjectDocumentApiVersion.
+const (
+	ProjectDocumentApiVersionAiControlPlaneChoreolabsComv1 ProjectDocumentApiVersion = "ai-control-plane.choreolabs.com/v1"
+)
+
+// Valid indicates whether the value is a known member of the ProjectDocumentApiVersion enum.
+func (e ProjectDocumentApiVersion) Valid() bool {
+	switch e {
+	case ProjectDocumentApiVersionAiControlPlaneChoreolabsComv1:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ProjectDocumentKind.
+const (
+	ProjectDocumentKindProject ProjectDocumentKind = "Project"
+)
+
+// Valid indicates whether the value is a known member of the ProjectDocumentKind enum.
+func (e ProjectDocumentKind) Valid() bool {
+	switch e {
+	case ProjectDocumentKindProject:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ProvisioningType.
 const (
-	External ProvisioningType = "external"
-	Internal ProvisioningType = "internal"
+	ProvisioningTypeExternal ProvisioningType = "external"
+	ProvisioningTypeInternal ProvisioningType = "internal"
 )
 
 // Valid indicates whether the value is a known member of the ProvisioningType enum.
 func (e ProvisioningType) Valid() bool {
 	switch e {
-	case External:
+	case ProvisioningTypeExternal:
 		return true
-	case Internal:
+	case ProvisioningTypeInternal:
 		return true
 	default:
 		return false
@@ -400,10 +476,29 @@ type AgentCreatedBy struct {
 	Id string `json:"id"`
 }
 
+// AgentDocument An agent as a document; metadata.name is its handle, spec.displayName its label.
+type AgentDocument struct {
+	ApiVersion AgentDocumentApiVersion `json:"apiVersion"`
+
+	// Kind Must match the route; never ignored.
+	Kind AgentDocumentKind `json:"kind"`
+
+	// Metadata Metadata of a kind that lives inside a project.
+	Metadata ProjectScopedDocumentMetadata `json:"metadata"`
+	Spec     AgentSpec                     `json:"spec"`
+	Status   *AgentStatus                  `json:"status,omitempty"`
+}
+
+// AgentDocumentApiVersion defines model for AgentDocument.ApiVersion.
+type AgentDocumentApiVersion string
+
+// AgentDocumentKind Must match the route; never ignored.
+type AgentDocumentKind string
+
 // AgentIdentityActionRequest Request body for regenerating an AgentID secret
 type AgentIdentityActionRequest struct {
-	// Environment Environment name to regenerate the AgentID secret in
-	Environment string `json:"environment"`
+	// Environment Environment name; omitted means the organization's only environment
+	Environment *string `json:"environment,omitempty"`
 }
 
 // AgentIdentityEnvironmentView One environment's AgentID binding. This is a safe view that never
@@ -438,13 +533,22 @@ type AgentIdentityEnvironmentView struct {
 
 // AgentListResponse defines model for AgentListResponse.
 type AgentListResponse struct {
-	Agents []AgentResponse `json:"agents"`
-	Limit  int             `json:"limit"`
-	Offset int             `json:"offset"`
+	// Count Number of items in this page.
+	Count int32           `json:"count"`
+	List  []AgentDocument `json:"list"`
 
-	// Total Total number of agents matching the query
-	Total int `json:"total"`
+	// Pagination Where this page sits in the collection.
+	Pagination Pagination `json:"pagination"`
 }
+
+// AgentProvisioning How the agent runs. Fixed at creation.
+type AgentProvisioning struct {
+	// Type Type of provisioning; only externally hosted agents are supported.
+	Type AgentProvisioningKind `json:"type"`
+}
+
+// AgentProvisioningKind Type of provisioning; only externally hosted agents are supported.
+type AgentProvisioningKind string
 
 // AgentProvisioningType Whether the agent runs on the platform (`internal`) or outside it (`external`)
 type AgentProvisioningType = string
@@ -518,17 +622,30 @@ type AgentRevokeSecretResponse struct {
 	WorkloadRefreshWarning *string `json:"workloadRefreshWarning,omitempty"`
 }
 
-// AgentSummary defines model for AgentSummary.
-type AgentSummary struct {
-	DisplayName        string `json:"displayName"`
-	Name               string `json:"name"`
-	ProjectDisplayName string `json:"projectDisplayName"`
-	ProjectName        string `json:"projectName"`
+// AgentSpec defines model for AgentSpec.
+type AgentSpec struct {
+	AgentType AgentType `json:"agentType"`
+
+	// Description Description of the agent
+	Description *string `json:"description,omitempty"`
+
+	// DisplayName Display name of the agent
+	DisplayName string `json:"displayName"`
+
+	// Extensions Settings for the modules that extend this resource, keyed by module name. Each module sees only its own block. A block for a module that is not active, or that does not extend this resource, is rejected with 400.
+	Extensions *Extensions `json:"extensions,omitempty"`
+
+	// Labels User-defined key/value labels. Keys are 1-63 characters of [a-zA-Z0-9._-] starting and ending alphanumeric (not enforceable here as an OpenAPI 3.0 property-name pattern — validated server-side); values follow the same rules but may be empty. At most 10 labels per resource.
+	Labels *Labels `json:"labels,omitempty"`
+
+	// Provisioning How the agent runs. Fixed at creation.
+	Provisioning AgentProvisioning `json:"provisioning"`
 }
 
-// AgentSummaryListResponse defines model for AgentSummaryListResponse.
-type AgentSummaryListResponse struct {
-	Agents []AgentSummary `json:"agents"`
+// AgentStatus defines model for AgentStatus.
+type AgentStatus struct {
+	// State Current status of the agent
+	State *string `json:"state,omitempty"`
 }
 
 // AgentThunderStatus Provisioning status of one AgentID binding. Goes from `pending` to
@@ -678,16 +795,8 @@ type CreateGroupRequest struct {
 	Name string `json:"name"`
 }
 
-// CreateOrganizationRequest defines model for CreateOrganizationRequest.
-type CreateOrganizationRequest struct {
-	// Name Name of the organization
-	Name string `json:"name"`
-}
-
-// CreateProjectRequest defines model for CreateProjectRequest.
+// CreateProjectRequest The create input a Project document maps to.
 type CreateProjectRequest struct {
-	DeploymentPipeline *string `json:"deploymentPipeline,omitempty"`
-
 	// Description Description of the project
 	Description *string `json:"description,omitempty"`
 
@@ -731,6 +840,24 @@ type DockerBuildType string
 type DockerConfig struct {
 	// DockerfilePath Path to the Dockerfile relative to the app path (e.g. "Dockerfile" or "docker/Dockerfile")
 	DockerfilePath string `json:"dockerfilePath"`
+}
+
+// DocumentMetadata Metadata of a kind that lives directly in the organization.
+type DocumentMetadata struct {
+	// CreatedBy User ID of the creator, when known.
+	CreatedBy *string `json:"createdBy,omitempty"`
+
+	// CreationTimestamp When the resource was created.
+	CreationTimestamp *time.Time `json:"creationTimestamp,omitempty"`
+
+	// Name The resource's handle.
+	Name string `json:"name"`
+
+	// Uid Server-assigned UUID.
+	Uid *openapi_types.UUID `json:"uid,omitempty"`
+
+	// UpdateTimestamp When the resource last changed.
+	UpdateTimestamp *time.Time `json:"updateTimestamp,omitempty"`
 }
 
 // Environment defines model for Environment.
@@ -1233,8 +1360,8 @@ type Labels map[string]string
 
 // OrganizationListItem defines model for OrganizationListItem.
 type OrganizationListItem struct {
-	// CreatedAt Timestamp when the organization was created
-	CreatedAt time.Time `json:"createdAt"`
+	// CreatedAt When the organization was created. Not recorded, so omitted.
+	CreatedAt *time.Time `json:"createdAt,omitempty"`
 
 	// DisplayName Display name of the organization
 	DisplayName string `json:"displayName"`
@@ -1258,8 +1385,8 @@ type OrganizationListResponse struct {
 
 // OrganizationResponse defines model for OrganizationResponse.
 type OrganizationResponse struct {
-	// CreatedAt Timestamp when the organization was created
-	CreatedAt time.Time `json:"createdAt"`
+	// CreatedAt When the organization was created. Not recorded, so omitted.
+	CreatedAt *time.Time `json:"createdAt,omitempty"`
 
 	// Description Description of the organization
 	Description string `json:"description"`
@@ -1274,52 +1401,74 @@ type OrganizationResponse struct {
 	Name string `json:"name"`
 }
 
-// ProjectListItem defines model for ProjectListItem.
-type ProjectListItem struct {
-	// CreatedAt Timestamp when the project was created
-	CreatedAt time.Time `json:"createdAt"`
+// Pagination Where this page sits in the collection.
+type Pagination struct {
+	// Limit Maximum items requested for this page.
+	Limit *int32 `json:"limit,omitempty"`
 
-	// DeploymentPipeline Name of the deployment pipeline associated with the project
-	DeploymentPipeline *string `json:"deploymentPipeline,omitempty"`
+	// Offset Items skipped before this page.
+	Offset *int32 `json:"offset,omitempty"`
 
+	// Total Total items in the collection, across all pages.
+	Total *int32 `json:"total,omitempty"`
+}
+
+// ProjectDocument A project as a document; metadata.name is its handle, spec.displayName its label.
+type ProjectDocument struct {
+	ApiVersion ProjectDocumentApiVersion `json:"apiVersion"`
+
+	// Kind Must match the route; never ignored.
+	Kind ProjectDocumentKind `json:"kind"`
+
+	// Metadata Metadata of a kind that lives directly in the organization.
+	Metadata DocumentMetadata `json:"metadata"`
+	Spec     ProjectSpec      `json:"spec"`
+}
+
+// ProjectDocumentApiVersion defines model for ProjectDocument.ApiVersion.
+type ProjectDocumentApiVersion string
+
+// ProjectDocumentKind Must match the route; never ignored.
+type ProjectDocumentKind string
+
+// ProjectListResponse defines model for ProjectListResponse.
+type ProjectListResponse struct {
+	// Count Number of items in this page.
+	Count int32             `json:"count"`
+	List  []ProjectDocument `json:"list"`
+
+	// Pagination Where this page sits in the collection.
+	Pagination Pagination `json:"pagination"`
+}
+
+// ProjectScopedDocumentMetadata Metadata of a kind that lives inside a project.
+type ProjectScopedDocumentMetadata struct {
+	// CreatedBy User ID of the creator, when known.
+	CreatedBy *string `json:"createdBy,omitempty"`
+
+	// CreationTimestamp When the resource was created.
+	CreationTimestamp *time.Time `json:"creationTimestamp,omitempty"`
+
+	// Name The resource's handle.
+	Name string `json:"name"`
+
+	// Project Handle of the project the resource belongs to.
+	Project string `json:"project"`
+
+	// Uid Server-assigned UUID.
+	Uid *openapi_types.UUID `json:"uid,omitempty"`
+
+	// UpdateTimestamp When the resource last changed.
+	UpdateTimestamp *time.Time `json:"updateTimestamp,omitempty"`
+}
+
+// ProjectSpec defines model for ProjectSpec.
+type ProjectSpec struct {
 	// Description Description of the project
 	Description *string `json:"description,omitempty"`
 
 	// DisplayName Display name of the project
 	DisplayName string `json:"displayName"`
-
-	// Name Name of the project
-	Name string `json:"name"`
-	Uuid string `json:"uuid"`
-}
-
-// ProjectListResponse defines model for ProjectListResponse.
-type ProjectListResponse struct {
-	Limit    int               `json:"limit"`
-	Offset   int               `json:"offset"`
-	Projects []ProjectListItem `json:"projects"`
-
-	// Total Total number of projects matching the query
-	Total int `json:"total"`
-}
-
-// ProjectResponse defines model for ProjectResponse.
-type ProjectResponse struct {
-	// CreatedAt Timestamp when the project was created
-	CreatedAt time.Time `json:"createdAt"`
-
-	// DeploymentPipeline Deployment pipeline associated with the project
-	DeploymentPipeline string `json:"deploymentPipeline"`
-
-	// Description Description of the project
-	Description string `json:"description"`
-
-	// DisplayName Display name of the project
-	DisplayName string `json:"displayName"`
-
-	// Name Name of the project
-	Name string `json:"name"`
-	Uuid string `json:"uuid"`
 }
 
 // Provisioning defines model for Provisioning.
@@ -1497,12 +1646,10 @@ type UpdateGroupRequest struct {
 	Name *string `json:"name,omitempty"`
 }
 
-// UpdateProjectRequest defines model for UpdateProjectRequest.
+// UpdateProjectRequest The update input a Project document maps to.
 type UpdateProjectRequest struct {
-	DeploymentPipeline *string `json:"deploymentPipeline,omitempty"`
-
-	// Description Description of the project
-	Description string `json:"description"`
+	// Description Description of the project; absent keeps the stored value
+	Description *string `json:"description,omitempty"`
 
 	// DisplayName Display name of the project
 	DisplayName string `json:"displayName"`
@@ -1551,13 +1698,103 @@ type UserResponse struct {
 	OuId *string `json:"ouId,omitempty"`
 }
 
-// ListOrganizationsParams defines parameters for ListOrganizations.
-type ListOrganizationsParams struct {
+// ListAgentsParams defines parameters for ListAgents.
+type ListAgentsParams struct {
+	// Project Project handle. Omit it to list every project's agents.
+	Project *string `form:"project,omitempty" json:"project,omitempty"`
+
 	// Limit Maximum number of results to return
 	Limit *int `form:"limit,omitempty" json:"limit,omitempty"`
 
 	// Offset Number of results to skip
 	Offset *int `form:"offset,omitempty" json:"offset,omitempty"`
+
+	// Label Filter by label as key:value. Repeat the parameter to require multiple labels (AND semantics).
+	Label *[]string `form:"label,omitempty" json:"label,omitempty"`
+}
+
+// DeleteAgentParams defines parameters for DeleteAgent.
+type DeleteAgentParams struct {
+	// Project Project handle.
+	Project string `form:"project" json:"project"`
+}
+
+// GetAgentParams defines parameters for GetAgent.
+type GetAgentParams struct {
+	// Project Project handle.
+	Project string `form:"project" json:"project"`
+}
+
+// UpdateAgentParams defines parameters for UpdateAgent.
+type UpdateAgentParams struct {
+	// Project Project handle.
+	Project string `form:"project" json:"project"`
+}
+
+// GetAgentGroupsParams defines parameters for GetAgentGroups.
+type GetAgentGroupsParams struct {
+	// Environment Environment name to read the agent's groups for
+	Environment *string `form:"environment,omitempty" json:"environment,omitempty"`
+
+	// Project Project handle.
+	Project string `form:"project" json:"project"`
+}
+
+// RevokeAgentIdentitySecretParams defines parameters for RevokeAgentIdentitySecret.
+type RevokeAgentIdentitySecretParams struct {
+	// Environment Environment name to revoke the AgentID secret in
+	Environment *string `form:"environment,omitempty" json:"environment,omitempty"`
+
+	// Project Project handle.
+	Project string `form:"project" json:"project"`
+}
+
+// GetAgentIdentityParams defines parameters for GetAgentIdentity.
+type GetAgentIdentityParams struct {
+	// Environment Environment name to filter the result to a single binding
+	Environment *string `form:"environment,omitempty" json:"environment,omitempty"`
+
+	// Project Project handle.
+	Project string `form:"project" json:"project"`
+}
+
+// RegenerateAgentIdentitySecretParams defines parameters for RegenerateAgentIdentitySecret.
+type RegenerateAgentIdentitySecretParams struct {
+	// Project Project handle.
+	Project string `form:"project" json:"project"`
+}
+
+// ProvisionAgentIdentityParams defines parameters for ProvisionAgentIdentity.
+type ProvisionAgentIdentityParams struct {
+	// Environment Environment name to provision the AgentID in
+	Environment *string `form:"environment,omitempty" json:"environment,omitempty"`
+
+	// Project Project handle.
+	Project string `form:"project" json:"project"`
+}
+
+// RetryAgentIdentityProvisioningParams defines parameters for RetryAgentIdentityProvisioning.
+type RetryAgentIdentityProvisioningParams struct {
+	// Project Project handle.
+	Project string `form:"project" json:"project"`
+}
+
+// GetAgentRolesParams defines parameters for GetAgentRoles.
+type GetAgentRolesParams struct {
+	// Environment Environment name to read the agent's roles for
+	Environment *string `form:"environment,omitempty" json:"environment,omitempty"`
+
+	// Project Project handle.
+	Project string `form:"project" json:"project"`
+}
+
+// GenerateAgentTokenParams defines parameters for GenerateAgentToken.
+type GenerateAgentTokenParams struct {
+	// Project Project handle.
+	Project string `form:"project" json:"project"`
+
+	// Environment Environment name (defaults to configured default if not provided)
+	Environment *string `form:"environment,omitempty" json:"environment,omitempty"`
 }
 
 // ListEnvironmentsParams defines parameters for ListEnvironments.
@@ -1628,8 +1865,8 @@ type ListUsersParams struct {
 	Limit *int `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
-// ListProjectsParams defines parameters for ListProjects.
-type ListProjectsParams struct {
+// ListOrganizationsParams defines parameters for ListOrganizations.
+type ListOrganizationsParams struct {
 	// Limit Maximum number of results to return
 	Limit *int `form:"limit,omitempty" json:"limit,omitempty"`
 
@@ -1637,16 +1874,13 @@ type ListProjectsParams struct {
 	Offset *int `form:"offset,omitempty" json:"offset,omitempty"`
 }
 
-// ListAgentsParams defines parameters for ListAgents.
-type ListAgentsParams struct {
+// ListProjectsParams defines parameters for ListProjects.
+type ListProjectsParams struct {
 	// Limit Maximum number of results to return
 	Limit *int `form:"limit,omitempty" json:"limit,omitempty"`
 
 	// Offset Number of results to skip
 	Offset *int `form:"offset,omitempty" json:"offset,omitempty"`
-
-	// Label Filter by label as key:value. Repeat the parameter to require multiple labels (AND semantics).
-	Label *[]string `form:"label,omitempty" json:"label,omitempty"`
 }
 
 // ListAgentEventDeliveriesParams defines parameters for ListAgentEventDeliveries.
@@ -1670,42 +1904,6 @@ type ListAgentEventDeliveriesParams struct {
 // ListAgentEventDeliveriesParamsStatus defines parameters for ListAgentEventDeliveries.
 type ListAgentEventDeliveriesParamsStatus string
 
-// GetAgentGroupsParams defines parameters for GetAgentGroups.
-type GetAgentGroupsParams struct {
-	// Environment Environment name to read the agent's groups for
-	Environment string `form:"environment" json:"environment"`
-}
-
-// RevokeAgentIdentitySecretParams defines parameters for RevokeAgentIdentitySecret.
-type RevokeAgentIdentitySecretParams struct {
-	// Environment Environment name to revoke the AgentID secret in
-	Environment string `form:"environment" json:"environment"`
-}
-
-// GetAgentIdentityParams defines parameters for GetAgentIdentity.
-type GetAgentIdentityParams struct {
-	// Environment Environment name to filter the result to a single binding
-	Environment *string `form:"environment,omitempty" json:"environment,omitempty"`
-}
-
-// ProvisionAgentIdentityParams defines parameters for ProvisionAgentIdentity.
-type ProvisionAgentIdentityParams struct {
-	// Environment Environment name to provision the AgentID in
-	Environment string `form:"environment" json:"environment"`
-}
-
-// GetAgentRolesParams defines parameters for GetAgentRoles.
-type GetAgentRolesParams struct {
-	// Environment Environment name to read the agent's roles for
-	Environment string `form:"environment" json:"environment"`
-}
-
-// GenerateAgentTokenParams defines parameters for GenerateAgentToken.
-type GenerateAgentTokenParams struct {
-	// Environment Environment name (defaults to configured default if not provided)
-	Environment *string `form:"environment,omitempty" json:"environment,omitempty"`
-}
-
 // ListProjectEventDeliveriesParams defines parameters for ListProjectEventDeliveries.
 type ListProjectEventDeliveriesParams struct {
 	// DestinationId Only deliveries to this destination.
@@ -1727,8 +1925,20 @@ type ListProjectEventDeliveriesParams struct {
 // ListProjectEventDeliveriesParamsStatus defines parameters for ListProjectEventDeliveries.
 type ListProjectEventDeliveriesParamsStatus string
 
-// CreateOrganizationJSONRequestBody defines body for CreateOrganization for application/json ContentType.
-type CreateOrganizationJSONRequestBody = CreateOrganizationRequest
+// CreateAgentJSONRequestBody defines body for CreateAgent for application/json ContentType.
+type CreateAgentJSONRequestBody = AgentDocument
+
+// UpdateAgentJSONRequestBody defines body for UpdateAgent for application/json ContentType.
+type UpdateAgentJSONRequestBody = AgentDocument
+
+// RegenerateAgentIdentitySecretJSONRequestBody defines body for RegenerateAgentIdentitySecret for application/json ContentType.
+type RegenerateAgentIdentitySecretJSONRequestBody = AgentIdentityActionRequest
+
+// RetryAgentIdentityProvisioningJSONRequestBody defines body for RetryAgentIdentityProvisioning for application/json ContentType.
+type RetryAgentIdentityProvisioningJSONRequestBody = AgentIdentityActionRequest
+
+// GenerateAgentTokenJSONRequestBody defines body for GenerateAgentToken for application/json ContentType.
+type GenerateAgentTokenJSONRequestBody = TokenRequest
 
 // CreateEventDestinationJSONRequestBody defines body for CreateEventDestination for application/json ContentType.
 type CreateEventDestinationJSONRequestBody = EventDestinationRequest
@@ -1764,16 +1974,10 @@ type UpdateUserJSONRequestBody = UpdateUserRequest
 type UpdateUserProfileJSONRequestBody = UpdateUserRequest
 
 // CreateProjectJSONRequestBody defines body for CreateProject for application/json ContentType.
-type CreateProjectJSONRequestBody = CreateProjectRequest
+type CreateProjectJSONRequestBody = ProjectDocument
 
 // UpdateProjectJSONRequestBody defines body for UpdateProject for application/json ContentType.
-type UpdateProjectJSONRequestBody = UpdateProjectRequest
-
-// CreateAgentJSONRequestBody defines body for CreateAgent for application/json ContentType.
-type CreateAgentJSONRequestBody = CreateAgentRequest
-
-// UpdateAgentJSONRequestBody defines body for UpdateAgent for application/json ContentType.
-type UpdateAgentJSONRequestBody = UpdateAgentBasicInfoRequest
+type UpdateProjectJSONRequestBody = ProjectDocument
 
 // CreateAgentEventSubscriptionJSONRequestBody defines body for CreateAgentEventSubscription for application/json ContentType.
 type CreateAgentEventSubscriptionJSONRequestBody = EventSubscriptionRequest
@@ -1781,26 +1985,17 @@ type CreateAgentEventSubscriptionJSONRequestBody = EventSubscriptionRequest
 // UpdateAgentEventSubscriptionJSONRequestBody defines body for UpdateAgentEventSubscription for application/json ContentType.
 type UpdateAgentEventSubscriptionJSONRequestBody = EventSubscriptionRequest
 
-// RegenerateAgentIdentitySecretJSONRequestBody defines body for RegenerateAgentIdentitySecret for application/json ContentType.
-type RegenerateAgentIdentitySecretJSONRequestBody = AgentIdentityActionRequest
-
-// RetryAgentIdentityProvisioningJSONRequestBody defines body for RetryAgentIdentityProvisioning for application/json ContentType.
-type RetryAgentIdentityProvisioningJSONRequestBody = AgentIdentityActionRequest
-
-// GenerateAgentTokenJSONRequestBody defines body for GenerateAgentToken for application/json ContentType.
-type GenerateAgentTokenJSONRequestBody = TokenRequest
-
 // CreateProjectEventSubscriptionJSONRequestBody defines body for CreateProjectEventSubscription for application/json ContentType.
 type CreateProjectEventSubscriptionJSONRequestBody = EventSubscriptionRequest
 
 // UpdateProjectEventSubscriptionJSONRequestBody defines body for UpdateProjectEventSubscription for application/json ContentType.
 type UpdateProjectEventSubscriptionJSONRequestBody = EventSubscriptionRequest
 
-// GetNameByDisplayNameJSONRequestBody defines body for GetNameByDisplayName for application/json ContentType.
-type GetNameByDisplayNameJSONRequestBody = ResourceNameRequest
-
 // ReportConsoleActionsJSONRequestBody defines body for ReportConsoleActions for application/json ContentType.
 type ReportConsoleActionsJSONRequestBody = ConsoleActionBatchRequest
+
+// GetNameByDisplayNameJSONRequestBody defines body for GetNameByDisplayName for application/json ContentType.
+type GetNameByDisplayNameJSONRequestBody = ResourceNameRequest
 
 // AsBuildpackBuild returns the union data inside the Build as a BuildpackBuild
 func (t Build) AsBuildpackBuild() (BuildpackBuild, error) {

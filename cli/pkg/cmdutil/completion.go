@@ -110,7 +110,7 @@ func CompleteProjects(cmd *cobra.Command, f *Factory) []string {
 		logCompletionErr("CompleteProjects", map[string]string{"org": org}, err)
 		return nil
 	}
-	resp, err := client.ListProjectsWithResponse(ctx, org, &amsvc.ListProjectsParams{})
+	resp, err := client.ListProjectsWithResponse(ctx, &amsvc.ListProjectsParams{})
 	if err != nil {
 		logCompletionErr("CompleteProjects", map[string]string{"org": org}, err)
 		return nil
@@ -119,9 +119,9 @@ func CompleteProjects(cmd *cobra.Command, f *Factory) []string {
 		logCompletionErr("CompleteProjects", map[string]string{"org": org}, fmt.Errorf("status %d", resp.StatusCode()))
 		return nil
 	}
-	out := make([]string, 0, len(resp.JSON200.Projects))
-	for _, p := range resp.JSON200.Projects {
-		out = append(out, p.Name)
+	out := make([]string, 0, len(resp.JSON200.List))
+	for _, p := range resp.JSON200.List {
+		out = append(out, p.Metadata.Name)
 	}
 	sort.Strings(out)
 	return out
@@ -129,8 +129,8 @@ func CompleteProjects(cmd *cobra.Command, f *Factory) []string {
 
 // IsRuntimeManaged returns true if the platform runs the agent, that is, the
 // agent is internally provisioned.
-func IsRuntimeManaged(agent amsvc.AgentResponse) bool {
-	return agent.Provisioning.Type == amsvc.Internal
+func IsRuntimeManaged(agent amsvc.AgentDocument) bool {
+	return string(agent.Spec.Provisioning.Type) == string(amsvc.ProvisioningTypeInternal)
 }
 
 // CompleteAgents returns sorted agent names in the resolved (org, project).
@@ -151,7 +151,7 @@ func CompleteAgents(cmd *cobra.Command, f *Factory) []string {
 		logCompletionErr(op, map[string]string{"org": org, "project": proj}, err)
 		return nil
 	}
-	resp, err := client.ListAgentsWithResponse(ctx, org, proj, &amsvc.ListAgentsParams{})
+	resp, err := client.ListAgentsWithResponse(ctx, &amsvc.ListAgentsParams{Project: &proj})
 	if err != nil {
 		logCompletionErr(op, map[string]string{"org": org, "project": proj}, err)
 		return nil
@@ -160,9 +160,9 @@ func CompleteAgents(cmd *cobra.Command, f *Factory) []string {
 		logCompletionErr(op, map[string]string{"org": org, "project": proj}, fmt.Errorf("status %d", resp.StatusCode()))
 		return nil
 	}
-	out := make([]string, 0, len(resp.JSON200.Agents))
-	for _, a := range resp.JSON200.Agents {
-		out = append(out, a.Name)
+	out := make([]string, 0, len(resp.JSON200.List))
+	for _, a := range resp.JSON200.List {
+		out = append(out, a.Metadata.Name)
 	}
 	sort.Strings(out)
 	return out
@@ -187,7 +187,7 @@ func CompleteLLMProviders(cmd *cobra.Command, f *Factory) []string {
 		logCompletionErr(op, map[string]string{"org": org}, err)
 		return nil
 	}
-	resp, err := client.ListLLMProvidersWithResponse(ctx, org, &aigateway.ListLLMProvidersParams{})
+	resp, err := client.ListLLMProvidersWithResponse(ctx, &aigateway.ListLLMProvidersParams{})
 	if err != nil {
 		logCompletionErr(op, map[string]string{"org": org}, err)
 		return nil
@@ -196,9 +196,9 @@ func CompleteLLMProviders(cmd *cobra.Command, f *Factory) []string {
 		logCompletionErr(op, map[string]string{"org": org}, fmt.Errorf("status %d", resp.StatusCode()))
 		return nil
 	}
-	out := make([]string, 0, len(resp.JSON200.Providers))
-	for _, p := range resp.JSON200.Providers {
-		out = append(out, p.Id)
+	out := make([]string, 0, len(resp.JSON200.List))
+	for _, p := range resp.JSON200.List {
+		out = append(out, p.Metadata.Name)
 	}
 	sort.Strings(out)
 	return out
@@ -223,7 +223,7 @@ func CompleteLLMProviderTemplates(cmd *cobra.Command, f *Factory) []string {
 		logCompletionErr(op, map[string]string{"org": org}, err)
 		return nil
 	}
-	resp, err := client.ListLLMProviderTemplatesWithResponse(ctx, org, &aigateway.ListLLMProviderTemplatesParams{})
+	resp, err := client.ListLLMProviderTemplatesWithResponse(ctx, &aigateway.ListLLMProviderTemplatesParams{})
 	if err != nil {
 		logCompletionErr(op, map[string]string{"org": org}, err)
 		return nil
@@ -232,9 +232,9 @@ func CompleteLLMProviderTemplates(cmd *cobra.Command, f *Factory) []string {
 		logCompletionErr(op, map[string]string{"org": org}, fmt.Errorf("status %d", resp.StatusCode()))
 		return nil
 	}
-	out := make([]string, 0, len(resp.JSON200.Templates))
-	for _, t := range resp.JSON200.Templates {
-		out = append(out, t.Id)
+	out := make([]string, 0, len(resp.JSON200.List))
+	for _, t := range resp.JSON200.List {
+		out = append(out, t.Metadata.Name)
 	}
 	sort.Strings(out)
 	return out
@@ -275,7 +275,11 @@ func CompleteGateways(cmd *cobra.Command, f *Factory) []string {
 	}
 	out := make([]string, 0, len(gateways))
 	for _, g := range gateways {
-		out = append(out, fmt.Sprintf("%s\t%s (%s)", g.Name, g.Uuid, g.GatewayType))
+		gwType := ""
+		if g.Spec.Type != nil {
+			gwType = string(*g.Spec.Type)
+		}
+		out = append(out, fmt.Sprintf("%s\t%s (%s)", g.Metadata.Name, g.Spec.DisplayName, gwType))
 	}
 	sort.Strings(out)
 	return out

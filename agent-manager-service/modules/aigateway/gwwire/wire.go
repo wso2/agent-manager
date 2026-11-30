@@ -66,6 +66,8 @@ var serviceProviderSet = wire.NewSet(
 	gwsvc.NewLLMProxyDeploymentService,
 	gwsvc.NewMCPProxyService,
 	gwsvc.NewIdentityDirectory,
+	gwsvc.NewSubscriptionPlans,
+	gwsvc.NewSubscriptionArtifacts,
 	gwsvc.NewPermissions,
 	gwsecret.NewStore,
 	wire.Bind(new(identityv1.Directory), new(*gwsvc.IdentityDirectory)),
@@ -82,7 +84,6 @@ var serviceProviderSet = wire.NewSet(
 	gwsvc.NewLLMTemplateStore,
 	gwsvc.NewAIApplicationService,
 	gwsvc.NewAgentGatewayService,
-	gwsvc.NewEnvironmentGatewayService,
 	gwsvc.NewModelService,
 	gwsvc.NewModelDeploymentService,
 	gwsvc.NewModelAPIKeyService,
@@ -106,7 +107,6 @@ var controllerProviderSet = wire.NewSet(
 	gwctl.NewMCPProxyScopeController,
 	gwctl.NewAgentIdentityController,
 	gwctl.NewAgentGatewayController,
-	gwctl.NewEnvironmentGatewayController,
 	gwctl.NewModelController,
 )
 

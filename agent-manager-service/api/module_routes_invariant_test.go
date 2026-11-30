@@ -26,6 +26,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -45,6 +46,9 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsecret"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsvc"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwwire"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aihub"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/observability"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/store/memory"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/sqlitedialect"
 	"github.com/wso2/agent-manager/agent-manager-service/rbac"
 	"github.com/wso2/agent-manager/agent-manager-service/tests/modules/testmod"
@@ -68,12 +72,16 @@ func mountedModule(t *testing.T, m modkit.Module) (*modhost.Host, []audit.RouteM
 	require.NoError(t, dbmigrations.MigrateBaseline(g, "sqlite"))
 	host := modhost.NewWith(g, "sqlite", slog.New(slog.DiscardHandler), []modkit.Module{m})
 	// Every activation (the trial one included) mounts afresh, as the host
-	// does; the ledgers keep each pattern's last registration.
+	// does; the ledgers keep each pattern's last registration. The host's
+	// follow loop can re-mount while Install does, so the ledgers are locked.
+	var mu sync.Mutex
 	public, internal := map[string]audit.RouteMeta{}, map[string]audit.RouteMeta{}
 	host.Attach(modhost.Deps{
 		Mount: func(mux *http.ServeMux, r modhost.Route) {
 			rr := middleware.NewRouteRegistrar(mux, nil, nil)
 			mountModuleRoute(rr, r, func(context.Context, string) (string, error) { return "", nil })
+			mu.Lock()
+			defer mu.Unlock()
 			for _, meta := range rr.Routes() {
 				public[meta.Pattern] = meta
 			}
@@ -81,6 +89,8 @@ func mountedModule(t *testing.T, m modkit.Module) (*modhost.Host, []audit.RouteM
 		MountInternal: func(mux *http.ServeMux, r modhost.Route) {
 			rr := middleware.NewInternalRouteRegistrar(mux, nil)
 			rr.HandleModuleInternalRoute(r.Pattern(), modulePolicy(r), r.Handler)
+			mu.Lock()
+			defer mu.Unlock()
 			for _, meta := range rr.Routes() {
 				internal[meta.Pattern] = meta
 			}
@@ -93,6 +103,8 @@ func mountedModule(t *testing.T, m modkit.Module) (*modhost.Host, []audit.RouteM
 	require.NoError(t, err)
 	require.Equal(t, []string{m.Manifest().Name}, host.Active())
 	values := func(m map[string]audit.RouteMeta) []audit.RouteMeta {
+		mu.Lock()
+		defer mu.Unlock()
 		out := make([]audit.RouteMeta, 0, len(m))
 		for _, v := range m {
 			out = append(out, v)
@@ -139,6 +151,40 @@ func TestGatewayRoutesAreAudited(t *testing.T) {
 	for _, meta := range internal {
 		// Below /api/internal/v1, where the released controllers call them.
 		assert.False(t, strings.HasPrefix(meta.Path, "/m/"), "%s is a workload route", meta.Pattern)
+	}
+}
+
+// TestAIHubRoutesAreAudited holds the AI Hub's routes to the same invariant: its plans API under /m/ai-hub,
+// and the developer portal's plan webhook on the internal server, recorded as ai-hub:portal-sync.
+func TestAIHubRoutesAreAudited(t *testing.T) {
+	m := aihub.Module()
+	_, public, internal := mountedModule(t, m)
+	checkModuleAudited(t, m.Manifest(), public, internal)
+	for _, meta := range public {
+		assert.True(t, strings.HasPrefix(meta.Path, "/m/ai-hub/"), "%s is outside /m/ai-hub", meta.Pattern)
+	}
+	require.Len(t, internal, 1)
+	// The webhook is the module's own (HandleWebhook), not one at a fixed core path.
+	assert.Equal(t, "POST "+aihub.WebhookRoutePath, internal[0].Pattern)
+	assert.Equal(t, "POST /m/ai-hub/webhooks/events", internal[0].Pattern)
+	assert.Equal(t, audit.Action("ai-hub:portal-sync"), internal[0].Action)
+}
+
+// TestAIHubPermissionsGateRoutes checks that every plans route names one of the module's permissions and that
+// each permission gates a route, so none is declared, granted to roles, and never checked.
+func TestAIHubPermissionsGateRoutes(t *testing.T) {
+	m := aihub.Module()
+	host, _, _ := mountedModule(t, m)
+	routes := host.Routes(aihub.Name)
+	require.NotEmpty(t, routes)
+	used := map[string]bool{}
+	for _, r := range routes {
+		require.NotEmpty(t, r.Permission, "%s names no permission", r.Pattern())
+		used[string(r.Permission)] = true
+	}
+	mf := m.Manifest()
+	for _, p := range mf.Permissions {
+		assert.True(t, used[mf.PermissionName(p.Name)], "%s gates no route", mf.PermissionName(p.Name))
 	}
 }
 
@@ -212,6 +258,12 @@ func TestModuleSpecMatchesRoutes(t *testing.T) {
 	checkModuleSpec(t, m, host.Routes(testmod.Name))
 }
 
+func TestAIHubSpecMatchesRoutes(t *testing.T) {
+	m := aihub.Module()
+	host, _, _ := mountedModule(t, m)
+	checkModuleSpec(t, m, host.Routes(aihub.Name))
+}
+
 func TestGatewaySpecMatchesRoutes(t *testing.T) {
 	host, _, _ := mountedGateway(t)
 	for _, m := range modkit.Registered() {
@@ -219,6 +271,26 @@ func TestGatewaySpecMatchesRoutes(t *testing.T) {
 			checkModuleSpec(t, m, host.Routes(gwperm.Module))
 		}
 	}
+}
+
+// TestObservabilityRoutesAreAuthorized checks that every observability route
+// is a read under /m/observability that requires traces-read.
+func TestObservabilityRoutesAreAuthorized(t *testing.T) {
+	host, public, internal := mountedModule(t, observability.New(memory.New()))
+	require.NotEmpty(t, host.Routes(observability.Name))
+	require.NotEmpty(t, public)
+	assert.Empty(t, internal)
+	for _, meta := range public {
+		assert.Equal(t, http.MethodGet, meta.Method, meta.Pattern)
+		assert.True(t, strings.HasPrefix(meta.Path, "/m/observability/"), "%s is outside /m/observability", meta.Pattern)
+		assert.Equal(t, []rbac.Permission{observability.TracesRead}, meta.Perms, meta.Pattern)
+	}
+}
+
+func TestObservabilitySpecMatchesRoutes(t *testing.T) {
+	m := observability.New(memory.New())
+	host, _, _ := mountedModule(t, m)
+	checkModuleSpec(t, m, host.Routes(observability.Name))
 }
 
 // TestCoreSpecHasNoModulePaths keeps module APIs out of the core's document:
@@ -252,7 +324,7 @@ func TestCoreSpecHasNoModulePaths(t *testing.T) {
 // never called, and returns its ledgers.
 func mountedGateway(t *testing.T) (*modhost.Host, []audit.RouteMeta, []audit.RouteMeta) {
 	t.Helper()
-	gw := &gwwire.Gateway{IdentityDirectory: gwsvc.NewIdentityDirectory(), Permissions: gwsvc.NewPermissions(), Secrets: gwsecret.NewStore()}
+	gw := &gwwire.Gateway{IdentityDirectory: gwsvc.NewIdentityDirectory(), SubscriptionPlans: gwsvc.NewSubscriptionPlans(), Permissions: gwsvc.NewPermissions(), Secrets: gwsecret.NewStore()}
 	fillControllers(t, reflect.ValueOf(gw).Elem(), gatewayControllerConstructors)
 	prev := aigateway.Current()
 	aigateway.SetCurrent(gw)

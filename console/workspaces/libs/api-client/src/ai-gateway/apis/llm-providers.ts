@@ -19,8 +19,6 @@
 import type {
   CreateLLMAPIKeyRequest,
   CreateLLMAPIKeyResponse,
-  CreateLLMDeploymentPathParams,
-  DeployLLMProviderRequest,
   CreateLLMProviderAPIKeyPathParams,
   CreateLLMProviderPathParams,
   CreateLLMProviderRequest,
@@ -29,11 +27,9 @@ import type {
   CreateLLMProxyAPIKeyPathParams,
   CreateLLMProxyPathParams,
   CreateLLMProxyRequest,
-  DeleteLLMDeploymentPathParams,
   DeleteLLMProviderPathParams,
   DeleteLLMProviderTemplatePathParams,
   DeleteLLMProxyPathParams,
-  GetLLMDeploymentPathParams,
   GetLLMProviderPathParams,
   GetLLMProviderTemplatePathParams,
   GetLLMProxyPathParams,
@@ -43,7 +39,6 @@ import type {
   ListLLMProviderAPIKeysPathParams,
   ListLLMProxyAPIKeysPathParams,
   ListLLMProviderConsumersPathParams,
-  ListLLMProviderProxiesPathParams,
   ListLLMProviderTemplatesPathParams,
   ListLLMProvidersPathParams,
   ListLLMProxiesPathParams,
@@ -51,8 +46,13 @@ import type {
   LLMDeploymentResponse,
   LLMPolicyAvailabilityResponse,
   LLMProviderConsumerListResponse,
+  LLMProviderDocument,
+  LLMProviderDocumentList,
+  LLMProviderUpdateSpec,
   LLMProviderListResponse,
   LLMProviderResponse,
+  LLMProviderTemplateDocument,
+  LLMProviderTemplateDocumentList,
   LLMProviderTemplateListResponse,
   LLMProviderTemplateResponse,
   LLMProxyListResponse,
@@ -65,18 +65,18 @@ import type {
   RotateLLMAPIKeyResponse,
   RotateLLMProviderAPIKeyPathParams,
   RotateLLMProxyAPIKeyPathParams,
-  UndeployLLMProviderPathParams,
-  UndeployLLMProviderQuery,
-  UpdateLLMProviderCatalogPathParams,
-  UpdateLLMProviderCatalogRequest,
   UpdateLLMProviderPathParams,
   UpdateLLMProviderRequest,
   UpdateLLMProviderTemplatePathParams,
-  UpdateLLMProviderTemplateRequest,
   UpdateLLMProxyPathParams,
   UpdateLLMProxyRequest,
 } from "@agent-management-platform/types";
 import { encodeRequired, httpDELETE, httpGET, httpPOST, httpPUT, GATEWAY_BASE } from "../../shared/utils";
+
+const PROVIDERS = `${GATEWAY_BASE}/llm-providers`;
+const TEMPLATES = `${GATEWAY_BASE}/llm-provider-templates`;
+const API_VERSION = "ai-control-plane.choreolabs.com/v1";
+const KIND = "LlmProvider";
 
 interface PaginationQuery {
   limit?: number;
@@ -84,11 +84,10 @@ interface PaginationQuery {
 }
 
 export async function listLLMProviderTemplates(
-  params: ListLLMProviderTemplatesPathParams,
+  _params: ListLLMProviderTemplatesPathParams,
   query?: PaginationQuery,
   getToken?: () => Promise<string>,
-): Promise<LLMProviderTemplateListResponse> {
-  const org = encodeRequired(params.orgName, "orgName");
+): Promise<LLMProviderTemplateDocumentList> {
   const token = getToken ? await getToken() : undefined;
 
   const searchParams: Record<string, string> = {};
@@ -100,7 +99,7 @@ export async function listLLMProviderTemplates(
   }
 
   const res = await httpGET(
-    `${GATEWAY_BASE}/orgs/${org}/llm-provider-templates`,
+    `${TEMPLATES}`,
     {
       token,
       searchParams: Object.keys(searchParams).length ? searchParams : undefined,
@@ -111,15 +110,14 @@ export async function listLLMProviderTemplates(
 }
 
 export async function createLLMProviderTemplate(
-  params: CreateLLMProviderTemplatePathParams,
-  body: CreateLLMProviderTemplateRequest,
+  _params: CreateLLMProviderTemplatePathParams,
+  body: LLMProviderTemplateDocument,
   getToken?: () => Promise<string>,
-): Promise<LLMProviderTemplateResponse> {
-  const org = encodeRequired(params.orgName, "orgName");
+): Promise<LLMProviderTemplateDocument> {
   const token = getToken ? await getToken() : undefined;
 
   const res = await httpPOST(
-    `${GATEWAY_BASE}/orgs/${org}/llm-provider-templates`,
+    `${TEMPLATES}`,
     body,
     { token },
   );
@@ -130,13 +128,12 @@ export async function createLLMProviderTemplate(
 export async function getLLMProviderTemplate(
   params: GetLLMProviderTemplatePathParams,
   getToken?: () => Promise<string>,
-): Promise<LLMProviderTemplateResponse> {
-  const org = encodeRequired(params.orgName, "orgName");
+): Promise<LLMProviderTemplateDocument> {
   const id = encodeRequired(params.templateId, "templateId");
   const token = getToken ? await getToken() : undefined;
 
   const res = await httpGET(
-    `${GATEWAY_BASE}/orgs/${org}/llm-provider-templates/${id}`,
+    `${TEMPLATES}/${id}`,
     { token },
   );
   if (!res.ok) throw await res.json();
@@ -145,15 +142,14 @@ export async function getLLMProviderTemplate(
 
 export async function updateLLMProviderTemplate(
   params: UpdateLLMProviderTemplatePathParams,
-  body: UpdateLLMProviderTemplateRequest,
+  body: LLMProviderTemplateDocument,
   getToken?: () => Promise<string>,
-): Promise<LLMProviderTemplateResponse> {
-  const org = encodeRequired(params.orgName, "orgName");
+): Promise<LLMProviderTemplateDocument> {
   const id = encodeRequired(params.templateId, "templateId");
   const token = getToken ? await getToken() : undefined;
 
   const res = await httpPUT(
-    `${GATEWAY_BASE}/orgs/${org}/llm-provider-templates/${id}`,
+    `${TEMPLATES}/${id}`,
     body,
     { token },
   );
@@ -165,23 +161,21 @@ export async function deleteLLMProviderTemplate(
   params: DeleteLLMProviderTemplatePathParams,
   getToken?: () => Promise<string>,
 ): Promise<void> {
-  const org = encodeRequired(params.orgName, "orgName");
   const id = encodeRequired(params.templateId, "templateId");
   const token = getToken ? await getToken() : undefined;
 
   const res = await httpDELETE(
-    `${GATEWAY_BASE}/orgs/${org}/llm-provider-templates/${id}`,
+    `${TEMPLATES}/${id}`,
     { token },
   );
   if (!res.ok) throw await res.json();
 }
 
 export async function listLLMProviders(
-  params: ListLLMProvidersPathParams,
+  _params: ListLLMProvidersPathParams,
   query?: PaginationQuery,
   getToken?: () => Promise<string>,
-): Promise<LLMProviderListResponse> {
-  const org = encodeRequired(params.orgName, "orgName");
+): Promise<LLMProviderDocumentList> {
   const token = getToken ? await getToken() : undefined;
 
   const searchParams: Record<string, string> = {};
@@ -192,7 +186,7 @@ export async function listLLMProviders(
     searchParams.offset = String(query.offset);
   }
 
-  const res = await httpGET(`${GATEWAY_BASE}/orgs/${org}/llm-providers`, {
+  const res = await httpGET(PROVIDERS, {
     token,
     searchParams: Object.keys(searchParams).length ? searchParams : undefined,
   });
@@ -201,11 +195,10 @@ export async function listLLMProviders(
 }
 
 export async function listAvailableLLMPolicies(
-  params: ListAvailableLLMPoliciesPathParams,
+  _params: ListAvailableLLMPoliciesPathParams,
   query?: { providerId?: string },
   getToken?: () => Promise<string>,
 ): Promise<LLMPolicyAvailabilityResponse> {
-  const org = encodeRequired(params.orgName, "orgName");
   const token = getToken ? await getToken() : undefined;
 
   const searchParams: Record<string, string> = {};
@@ -214,7 +207,7 @@ export async function listAvailableLLMPolicies(
   }
 
   // httpGET already throws on a non-OK response, so no !res.ok branch is needed.
-  const res = await httpGET(`${GATEWAY_BASE}/orgs/${org}/llm-providers/policies`, {
+  const res = await httpGET(`${PROVIDERS}/policies`, {
     token,
     searchParams: Object.keys(searchParams).length ? searchParams : undefined,
   });
@@ -222,16 +215,13 @@ export async function listAvailableLLMPolicies(
 }
 
 export async function createLLMProvider(
-  params: CreateLLMProviderPathParams,
-  body: CreateLLMProviderRequest,
+  _params: CreateLLMProviderPathParams,
+  body: LLMProviderDocument,
   getToken?: () => Promise<string>,
-): Promise<LLMProviderResponse> {
-  const org = encodeRequired(params.orgName, "orgName");
+): Promise<LLMProviderDocument> {
   const token = getToken ? await getToken() : undefined;
 
-  const res = await httpPOST(`${GATEWAY_BASE}/orgs/${org}/llm-providers`, body, {
-    token,
-  });
+  const res = await httpPOST(PROVIDERS, body, { token });
   if (!res.ok) throw await res.json();
   return res.json();
 }
@@ -239,32 +229,24 @@ export async function createLLMProvider(
 export async function getLLMProvider(
   params: GetLLMProviderPathParams,
   getToken?: () => Promise<string>,
-): Promise<LLMProviderResponse> {
-  const org = encodeRequired(params.orgName, "orgName");
+): Promise<LLMProviderDocument> {
   const id = encodeRequired(params.providerId, "providerId");
   const token = getToken ? await getToken() : undefined;
 
-  const res = await httpGET(`${GATEWAY_BASE}/orgs/${org}/llm-providers/${id}`, {
-    token,
-  });
+  const res = await httpGET(`${PROVIDERS}/${id}`, { token });
   if (!res.ok) throw await res.json();
   return res.json();
 }
 
 export async function updateLLMProvider(
   params: UpdateLLMProviderPathParams,
-  body: UpdateLLMProviderRequest,
+  body: LLMProviderDocument<LLMProviderUpdateSpec>,
   getToken?: () => Promise<string>,
-): Promise<LLMProviderResponse> {
-  const org = encodeRequired(params.orgName, "orgName");
+): Promise<LLMProviderDocument> {
   const id = encodeRequired(params.providerId, "providerId");
   const token = getToken ? await getToken() : undefined;
 
-  const res = await httpPUT(
-    `${GATEWAY_BASE}/orgs/${org}/llm-providers/${id}`,
-    body,
-    { token },
-  );
+  const res = await httpPUT(`${PROVIDERS}/${id}`, body, { token });
   if (!res.ok) throw await res.json();
   return res.json();
 }
@@ -273,59 +255,131 @@ export async function deleteLLMProvider(
   params: DeleteLLMProviderPathParams,
   getToken?: () => Promise<string>,
 ): Promise<void> {
-  const org = encodeRequired(params.orgName, "orgName");
   const id = encodeRequired(params.providerId, "providerId");
   const token = getToken ? await getToken() : undefined;
 
-  const res = await httpDELETE(`${GATEWAY_BASE}/orgs/${org}/llm-providers/${id}`, {
-    token,
-  });
+  const res = await httpDELETE(`${PROVIDERS}/${id}`, { token });
   if (!res.ok) throw await res.json();
 }
 
-export async function updateLLMProviderCatalog(
-  params: UpdateLLMProviderCatalogPathParams,
-  body: UpdateLLMProviderCatalogRequest,
-  getToken?: () => Promise<string>,
-): Promise<void> {
-  const org = encodeRequired(params.orgName, "orgName");
-  const id = encodeRequired(params.providerId, "providerId");
-  const token = getToken ? await getToken() : undefined;
+// The UI works on a flat provider; these convert it to and from the document the API serves.
 
-  const res = await httpPUT(
-    `${GATEWAY_BASE}/orgs/${org}/llm-providers/${id}/catalog`,
-    body,
-    { token },
-  );
-  if (!res.ok) throw await res.json();
+export function providerFromDocument(doc: LLMProviderDocument): LLMProviderResponse {
+  const { metadata, spec } = doc;
+  return {
+    uuid: metadata.uid ?? "",
+    id: metadata.name,
+    name: spec.displayName,
+    version: spec.version,
+    context: spec.context,
+    template: spec.template,
+    upstream: spec.upstream,
+    resilience: spec.resilience,
+    description: spec.description,
+    createdBy: metadata.createdBy,
+    accessControl: spec.accessControl,
+    policies: spec.policies,
+    openapi: spec.openapi,
+    modelProviders: spec.modelProviders,
+    rateLimiting: spec.rateLimiting,
+    security: spec.security,
+    gateways: spec.gateways,
+    inCatalog: spec.inCatalog,
+    createdAt: metadata.creationTimestamp,
+    updatedAt: metadata.updateTimestamp,
+  };
 }
 
-export async function listLLMProviderProxies(
-  params: ListLLMProviderProxiesPathParams,
-  query?: PaginationQuery,
-  getToken?: () => Promise<string>,
-): Promise<LLMProxyListResponse> {
-  const org = encodeRequired(params.orgName, "orgName");
-  const id = encodeRequired(params.providerId, "providerId");
-  const token = getToken ? await getToken() : undefined;
+export function providerListFromDocuments(list: LLMProviderDocumentList): LLMProviderListResponse {
+  const providers = list.list.map(providerFromDocument);
+  return {
+    providers,
+    total: list.pagination?.total ?? providers.length,
+    limit: list.pagination?.limit ?? providers.length,
+    offset: list.pagination?.offset ?? 0,
+  };
+}
 
-  const searchParams: Record<string, string> = {};
-  if (query?.limit !== undefined) {
-    searchParams.limit = String(query.limit);
-  }
-  if (query?.offset !== undefined) {
-    searchParams.offset = String(query.offset);
-  }
+export function documentFromCreateRequest(body: CreateLLMProviderRequest): LLMProviderDocument {
+  const { id, name, ...spec } = body;
+  return {
+    apiVersion: API_VERSION,
+    kind: KIND,
+    metadata: { name: id },
+    spec: { ...spec, displayName: name },
+  };
+}
 
-  const res = await httpGET(
-    `${GATEWAY_BASE}/orgs/${org}/llm-providers/${id}/llm-proxies`,
-    {
-      token,
-      searchParams: Object.keys(searchParams).length ? searchParams : undefined,
-    },
-  );
-  if (!res.ok) throw await res.json();
-  return res.json();
+// Leaves catalog membership out so an edit never changes it; absent fields keep stored values.
+export function documentFromUpdateRequest(
+  handle: string,
+  body: UpdateLLMProviderRequest,
+): LLMProviderDocument<LLMProviderUpdateSpec> {
+  const { name, ...rest } = body;
+  const spec: LLMProviderUpdateSpec = {
+    displayName: name ?? "",
+    description: rest.description,
+    version: rest.version,
+    context: rest.context,
+    template: rest.template,
+    upstream: rest.upstream,
+    resilience: rest.resilience,
+    accessControl: rest.accessControl,
+    policies: rest.policies,
+    openapi: rest.openapi,
+    modelProviders: rest.modelProviders,
+    rateLimiting: rest.rateLimiting,
+    security: rest.security,
+    gateways: rest.gateways,
+  };
+  return {
+    apiVersion: API_VERSION,
+    kind: KIND,
+    metadata: { name: handle },
+    spec,
+  };
+}
+
+// The UI works on a flat template; these convert it to and from the document the API serves.
+
+export function templateFromDocument(
+  doc: LLMProviderTemplateDocument,
+): LLMProviderTemplateResponse {
+  const { metadata, spec } = doc;
+  const { displayName, ...rest } = spec;
+  return {
+    ...rest,
+    uuid: metadata.uid ?? "",
+    id: metadata.name,
+    name: displayName,
+    createdBy: metadata.createdBy,
+    createdAt: metadata.creationTimestamp ?? "",
+    updatedAt: metadata.updateTimestamp ?? "",
+  };
+}
+
+export function templateListFromDocuments(
+  list: LLMProviderTemplateDocumentList,
+): LLMProviderTemplateListResponse {
+  const templates = list.list.map(templateFromDocument);
+  return {
+    templates,
+    total: list.pagination?.total ?? templates.length,
+    limit: list.pagination?.limit ?? templates.length,
+    offset: list.pagination?.offset ?? 0,
+  };
+}
+
+export function templateDocumentFromRequest(
+  body: CreateLLMProviderTemplateRequest,
+): LLMProviderTemplateDocument {
+  const { id, name, ...spec } = body;
+  return {
+    apiVersion: API_VERSION,
+    kind: "LlmProviderTemplate",
+    metadata: { name: id },
+    spec: { ...spec, displayName: name },
+  };
 }
 
 export async function listLLMProxies(
@@ -431,7 +485,6 @@ export async function listLLMDeployments(
   query?: { gatewayId?: string; status?: string },
   getToken?: () => Promise<string>,
 ): Promise<LLMDeploymentListResponse> {
-  const org = encodeRequired(params.orgName, "orgName");
   const id = encodeRequired(params.providerId, "providerId");
   const token = getToken ? await getToken() : undefined;
 
@@ -444,7 +497,7 @@ export async function listLLMDeployments(
   }
 
   const res = await httpGET(
-    `${GATEWAY_BASE}/orgs/${org}/llm-providers/${id}/deployments`,
+    `${PROVIDERS}/${id}/deployments`,
     {
       token,
       searchParams: Object.keys(searchParams).length ? searchParams : undefined,
@@ -454,52 +507,11 @@ export async function listLLMDeployments(
   return res.json();
 }
 
-export async function createLLMDeployment(
-  params: CreateLLMDeploymentPathParams,
-  body: DeployLLMProviderRequest,
-  getToken?: () => Promise<string>,
-): Promise<LLMDeploymentResponse> {
-  const org = encodeRequired(params.orgName, "orgName");
-  const id = encodeRequired(params.providerId, "providerId");
-  const token = getToken ? await getToken() : undefined;
-
-  const res = await httpPOST(
-    `${GATEWAY_BASE}/orgs/${org}/llm-providers/${id}/deployments`,
-    body,
-    { token },
-  );
-  if (!res.ok) throw await res.json();
-  return res.json();
-}
-
-export async function undeployLLMProvider(
-  params: UndeployLLMProviderPathParams,
-  query: UndeployLLMProviderQuery,
-  getToken?: () => Promise<string>,
-): Promise<void> {
-  const org = encodeRequired(params.orgName, "orgName");
-  const id = encodeRequired(params.providerId, "providerId");
-  const token = getToken ? await getToken() : undefined;
-
-  const searchParams: Record<string, string> = {
-    deploymentId: query.deploymentId,
-    gatewayId: query.gatewayId,
-  };
-
-  const res = await httpPOST(
-    `${GATEWAY_BASE}/orgs/${org}/llm-providers/${id}/deployments/undeploy`,
-    {},
-    { token, searchParams },
-  );
-  if (!res.ok) throw await res.json();
-}
-
 export async function restoreLLMDeployment(
   params: RestoreLLMDeploymentPathParams,
   query: RestoreLLMDeploymentQuery,
   getToken?: () => Promise<string>,
 ): Promise<LLMDeploymentResponse> {
-  const org = encodeRequired(params.orgName, "orgName");
   const id = encodeRequired(params.providerId, "providerId");
   const token = getToken ? await getToken() : undefined;
 
@@ -509,45 +521,12 @@ export async function restoreLLMDeployment(
   };
 
   const res = await httpPOST(
-    `${GATEWAY_BASE}/orgs/${org}/llm-providers/${id}/deployments/restore`,
+    `${PROVIDERS}/${id}/deployments/restore`,
     {},
     { token, searchParams },
   );
   if (!res.ok) throw await res.json();
   return res.json();
-}
-
-export async function getLLMDeployment(
-  params: GetLLMDeploymentPathParams,
-  getToken?: () => Promise<string>,
-): Promise<LLMDeploymentResponse> {
-  const org = encodeRequired(params.orgName, "orgName");
-  const id = encodeRequired(params.providerId, "providerId");
-  const deploymentId = encodeRequired(params.deploymentId, "deploymentId");
-  const token = getToken ? await getToken() : undefined;
-
-  const res = await httpGET(
-    `${GATEWAY_BASE}/orgs/${org}/llm-providers/${id}/deployments/${deploymentId}`,
-    { token },
-  );
-  if (!res.ok) throw await res.json();
-  return res.json();
-}
-
-export async function deleteLLMDeployment(
-  params: DeleteLLMDeploymentPathParams,
-  getToken?: () => Promise<string>,
-): Promise<void> {
-  const org = encodeRequired(params.orgName, "orgName");
-  const id = encodeRequired(params.providerId, "providerId");
-  const deploymentId = encodeRequired(params.deploymentId, "deploymentId");
-  const token = getToken ? await getToken() : undefined;
-
-  const res = await httpDELETE(
-    `${GATEWAY_BASE}/orgs/${org}/llm-providers/${id}/deployments/${deploymentId}`,
-    { token },
-  );
-  if (!res.ok) throw await res.json();
 }
 
 // -----------------------------------------------------------------------------
@@ -558,12 +537,11 @@ export async function listLLMProviderAPIKeys(
   params: ListLLMProviderAPIKeysPathParams,
   getToken?: () => Promise<string>,
 ): Promise<ListAPIKeysResponse> {
-  const org = encodeRequired(params.orgName, "orgName");
   const id = encodeRequired(params.providerId, "providerId");
   const token = getToken ? await getToken() : undefined;
 
   const res = await httpGET(
-    `${GATEWAY_BASE}/orgs/${org}/llm-providers/${id}/api-keys`,
+    `${PROVIDERS}/${id}/api-keys`,
     { token },
   );
   if (!res.ok) throw await res.json();
@@ -575,12 +553,11 @@ export async function createLLMProviderAPIKey(
   body: CreateLLMAPIKeyRequest,
   getToken?: () => Promise<string>,
 ): Promise<CreateLLMAPIKeyResponse> {
-  const org = encodeRequired(params.orgName, "orgName");
   const id = encodeRequired(params.providerId, "providerId");
   const token = getToken ? await getToken() : undefined;
 
   const res = await httpPOST(
-    `${GATEWAY_BASE}/orgs/${org}/llm-providers/${id}/api-keys`,
+    `${PROVIDERS}/${id}/api-keys`,
     body,
     { token },
   );
@@ -593,13 +570,12 @@ export async function rotateLLMProviderAPIKey(
   body: RotateLLMAPIKeyRequest,
   getToken?: () => Promise<string>,
 ): Promise<RotateLLMAPIKeyResponse> {
-  const org = encodeRequired(params.orgName, "orgName");
   const id = encodeRequired(params.providerId, "providerId");
   const keyName = encodeRequired(params.keyName, "keyName");
   const token = getToken ? await getToken() : undefined;
 
   const res = await httpPUT(
-    `${GATEWAY_BASE}/orgs/${org}/llm-providers/${id}/api-keys/${keyName}`,
+    `${PROVIDERS}/${id}/api-keys/${keyName}`,
     body,
     { token },
   );
@@ -611,13 +587,12 @@ export async function revokeLLMProviderAPIKey(
   params: RevokeLLMProviderAPIKeyPathParams,
   getToken?: () => Promise<string>,
 ): Promise<void> {
-  const org = encodeRequired(params.orgName, "orgName");
   const id = encodeRequired(params.providerId, "providerId");
   const keyName = encodeRequired(params.keyName, "keyName");
   const token = getToken ? await getToken() : undefined;
 
   const res = await httpDELETE(
-    `${GATEWAY_BASE}/orgs/${org}/llm-providers/${id}/api-keys/${keyName}`,
+    `${PROVIDERS}/${id}/api-keys/${keyName}`,
     { token },
   );
   if (!res.ok) throw await res.json();
@@ -704,12 +679,11 @@ export async function listLLMProviderConsumers(
   params: ListLLMProviderConsumersPathParams,
   getToken?: () => Promise<string>,
 ): Promise<LLMProviderConsumerListResponse> {
-  const org = encodeRequired(params.orgName, "orgName");
   const id = encodeRequired(params.providerId, "providerId");
   const token = getToken ? await getToken() : undefined;
 
   const res = await httpGET(
-    `${GATEWAY_BASE}/orgs/${org}/llm-providers/${id}/consumers`,
+    `${PROVIDERS}/${id}/consumers`,
     { token },
   );
   if (!res.ok) throw await res.json();

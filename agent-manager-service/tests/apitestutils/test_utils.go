@@ -20,6 +20,7 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
+	"slices"
 	"testing"
 
 	"github.com/wso2/agent-manager/agent-manager-service/api"
@@ -40,8 +41,29 @@ func MakeAppClientWithDeps(t *testing.T, testClients wiring.TestClients, authMid
 }
 
 // MakeAppClientWithHost is MakeAppClientWithDeps that also returns the module
-// host, for tests that change modules.
+// host. The modules' background workers do not run: they act on every
+// organization, and on PostgreSQL other packages' tests share the database
+// in parallel, so a worker started here would place and render their rows
+// mid-test.
 func MakeAppClientWithHost(t *testing.T, testClients wiring.TestClients, authMiddleware jwtassertion.Middleware) (http.Handler, *modhost.Host) {
+	return makeAppClient(t, testClients, authMiddleware, false)
+}
+
+// MakeAppClientWithModules is MakeAppClientWithHost with more of the linked modules on the host (by name),
+// beside the AI Gateway, for tests of how modules work together. A module is installed only when the test
+// installs it.
+func MakeAppClientWithModules(t *testing.T, testClients wiring.TestClients, authMiddleware jwtassertion.Middleware, names ...string) (http.Handler, *modhost.Host) {
+	return makeAppClient(t, testClients, authMiddleware, false, names...)
+}
+
+// MakeAppClientWithWorkers is MakeAppClientWithHost with the modules'
+// background workers running, for tests of a module's lifecycle. Such a test
+// should run only where packages do not share the database in parallel.
+func MakeAppClientWithWorkers(t *testing.T, testClients wiring.TestClients, authMiddleware jwtassertion.Middleware) (http.Handler, *modhost.Host) {
+	return makeAppClient(t, testClients, authMiddleware, true)
+}
+
+func makeAppClient(t *testing.T, testClients wiring.TestClients, authMiddleware jwtassertion.Middleware, workers bool, also ...string) (http.Handler, *modhost.Host) {
 	// Use wire to initialize the app parameters with test clients. The plain
 	// handle, as the server uses: db.DB(ctx) carries an operation timeout
 	// that starts now, which would expire under the module host's workers.
@@ -55,11 +77,12 @@ func MakeAppClientWithHost(t *testing.T, testClients wiring.TestClients, authMid
 	// (its finalize hooks remove its rows of a deleted agent).
 	var mods []modkit.Module
 	for _, m := range modkit.Registered() {
-		if m.Manifest().Name == aigateway.Name {
+		if name := m.Manifest().Name; name == aigateway.Name || slices.Contains(also, name) {
 			mods = append(mods, m)
 		}
 	}
 	host := modhost.NewWith(db, config.GetConfig().Database.Driver, slog.Default(), mods)
+	host.NoWorkers = !workers
 	// The host follows module changes until the test ends.
 	ctx, cancel := context.WithCancel(context.Background())
 	stop, err := app.StartModules(ctx, host, db, appParams)

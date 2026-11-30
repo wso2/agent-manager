@@ -16,7 +16,7 @@
  * under the License.
  */
 
-import type { EnvironmentVariable, OrgPathParams, OrgProjPathParams } from "./common";
+import type { DocumentMetadata, OrgPathParams, OrgProjPathParams } from "./common";
 
 // -----------------------------------------------------------------------------
 // ExtractionIdentifier — used for token/model extraction in templates
@@ -83,8 +83,10 @@ export interface CreateLLMProviderTemplateRequest {
   responseModel?: ExtractionIdentifier;
 }
 
-export interface UpdateLLMProviderTemplateRequest {
-  name?: string;
+
+/** The spec of an LLM provider template document; displayName is the flat body's `name`. */
+export interface LLMProviderTemplateSpec {
+  displayName: string;
   description?: string;
   metadata?: LLMProviderTemplateMetadata;
   promptTokens?: ExtractionIdentifier;
@@ -93,6 +95,19 @@ export interface UpdateLLMProviderTemplateRequest {
   remainingTokens?: ExtractionIdentifier;
   requestModel?: ExtractionIdentifier;
   responseModel?: ExtractionIdentifier;
+}
+
+export interface LLMProviderTemplateDocument {
+  apiVersion: "ai-control-plane.choreolabs.com/v1";
+  kind: "LlmProviderTemplate";
+  metadata: DocumentMetadata;
+  spec: LLMProviderTemplateSpec;
+}
+
+export interface LLMProviderTemplateDocumentList {
+  count?: number;
+  list: LLMProviderTemplateDocument[];
+  pagination?: { limit?: number; offset?: number; total?: number };
 }
 
 export type ListLLMProviderTemplatesPathParams = OrgPathParams;
@@ -318,6 +333,8 @@ export interface CreateLLMProviderRequest {
 }
 
 export interface UpdateLLMProviderRequest {
+  /** The provider's handle, sent as the document's metadata.name. */
+  id?: string;
   name?: string;
   description?: string;
   version?: string;
@@ -339,7 +356,7 @@ export interface LLMProviderListItem {
   id: string;
   name: string;
   template: string;
-  status: "pending" | "deployed" | "failed";
+  status?: "pending" | "deployed" | "failed";
   createdBy?: string;
   gateways?: string[];
   createdAt?: string;
@@ -355,7 +372,7 @@ export interface LLMProviderResponse {
   template: string;
   upstream: UpstreamConfig;
   resilience?: Resilience;
-  status: "pending" | "deployed" | "failed";
+  status?: "pending" | "deployed" | "failed";
   description?: string;
   createdBy?: string;
   accessControl?: LLMAccessControl;
@@ -377,8 +394,38 @@ export interface LLMProviderListResponse {
   offset: number;
 }
 
-export interface UpdateLLMProviderCatalogRequest {
-  inCatalog: boolean;
+// -----------------------------------------------------------------------------
+// LLM provider documents — the wire format at /m/ai-gateway/llm-providers
+// -----------------------------------------------------------------------------
+
+export interface LLMProviderSpec extends Omit<CreateLLMProviderRequest, "id" | "name"> {
+  displayName: string;
+  inCatalog?: boolean;
+}
+
+/** A PUT keeps any spec field it leaves out, so only displayName is required. */
+export type LLMProviderUpdateSpec = Partial<LLMProviderSpec> & { displayName: string };
+
+export interface GatewayPlacement {
+  gatewayId: string;
+  gatewayName: string;
+  status: string;
+  deployedAt?: string;
+  vhost?: string;
+}
+
+export interface LLMProviderDocument<S = LLMProviderSpec> {
+  apiVersion: "ai-control-plane.choreolabs.com/v1";
+  kind: "LlmProvider";
+  metadata: DocumentMetadata;
+  spec: S;
+  status?: { gateways?: GatewayPlacement[] };
+}
+
+export interface LLMProviderDocumentList {
+  count?: number;
+  list: LLMProviderDocument[];
+  pagination?: { limit?: number; offset?: number; total?: number };
 }
 
 export type ListLLMProvidersPathParams = OrgPathParams;
@@ -394,8 +441,6 @@ export interface LLMProviderPathParams extends OrgPathParams {
 export type GetLLMProviderPathParams = LLMProviderPathParams;
 export type UpdateLLMProviderPathParams = LLMProviderPathParams;
 export type DeleteLLMProviderPathParams = LLMProviderPathParams;
-export type UpdateLLMProviderCatalogPathParams = LLMProviderPathParams;
-export type ListLLMProviderProxiesPathParams = LLMProviderPathParams;
 
 // -----------------------------------------------------------------------------
 // LLM proxies
@@ -495,41 +540,13 @@ export type GatewayDeploymentStatus = {
 
 export type LLMDeploymentListResponse = LLMDeploymentResponse[];
 
-/** @deprecated Use DeployLLMProviderRequest for LLM provider deployments */
-export interface CreateLLMDeploymentRequest {
-  imageId: string;
-  env?: EnvironmentVariable[];
-  enableAutoInstrumentation?: boolean;
-}
-
-/** Request body for deploying an LLM provider to a gateway */
-export interface DeployLLMProviderRequest {
-  name: string;
-  gatewayId: string;
-  base?: string;
-}
-
-export interface UndeployLLMProviderQuery {
-  deploymentId: string;
-  gatewayId: string;
-}
-
 export interface RestoreLLMDeploymentQuery {
   deploymentId: string;
   gatewayId: string;
 }
 
 export type ListLLMDeploymentsPathParams = LLMProviderPathParams;
-export type CreateLLMDeploymentPathParams = LLMProviderPathParams;
-export type UndeployLLMProviderPathParams = LLMProviderPathParams;
 export type RestoreLLMDeploymentPathParams = LLMProviderPathParams;
-
-export interface LLMDeploymentPathParams extends LLMProviderPathParams {
-  deploymentId: string | undefined;
-}
-
-export type GetLLMDeploymentPathParams = LLMDeploymentPathParams;
-export type DeleteLLMDeploymentPathParams = LLMDeploymentPathParams;
 
 // -----------------------------------------------------------------------------
 // LLM API keys (provider)

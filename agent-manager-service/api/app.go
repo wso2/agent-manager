@@ -83,15 +83,18 @@ func ModuleMounter(params *wiring.AppParams) func(*http.ServeMux, modhost.Route)
 	return func(mux *http.ServeMux, r modhost.Route) {
 		rr := middleware.NewRouteRegistrar(mux, params.OrgResolver, params.AuditRecorder)
 		rr.SetEventPublisher(params.EventPublisher)
+		rr.SetModule(r.Module)
 		mountModuleRoute(rr, r, params.OUHandleLookup)
 	}
 }
 
-// ModuleInternalMounter registers a module's route at a fixed internal path
-// (HandleInternalAt) behind the internal server's audit middleware.
+// ModuleInternalMounter registers a module's route on the internal server
+// that authenticates its own callers (HandleInternalAt, HandleWebhook) behind
+// the internal server's audit middleware.
 func ModuleInternalMounter(params *wiring.AppParams) func(*http.ServeMux, modhost.Route) {
 	return func(mux *http.ServeMux, r modhost.Route) {
 		rr := middleware.NewInternalRouteRegistrar(mux, params.AuditRecorder)
+		rr.SetModule(r.Module)
 		rr.HandleModuleInternalRoute(r.Pattern(), modulePolicy(r), r.Handler)
 	}
 }
@@ -210,6 +213,8 @@ func signedIn(params *wiring.AppParams, apiMux *http.ServeMux, apiMiddleware fun
 	if apiMiddleware != nil {
 		h = apiMiddleware(apiMux)
 	}
+	// After authentication, so an unauthenticated request still gets 401 first.
+	h = middleware.RequireIdentityProvider(config.GetConfig().AuthMode)(h)
 	h = params.AuthMiddleware(h)
 	h = logger.RequestLogger()(h)
 	h = middleware.AddCorrelationID()(h)
@@ -260,7 +265,8 @@ func MakeInternalHTTPHandlerWithModules(params *wiring.AppParams, modules Module
 	}
 	mux.Handle("/api/internal/v1/", http.StripPrefix("/api/internal/v1", internalChain(params, internalMux)))
 	if modules != nil {
-		// Module workload routes, at /m/<module>/internal/...
+		// Module workload routes and webhooks, at /m/<module>/internal/... and
+		// /m/<module>/webhooks/...
 		moduleMux := http.NewServeMux()
 		moduleMux.Handle("/m/", modules.ServeInternal())
 		mux.Handle("/m/", internalChain(params, moduleMux))

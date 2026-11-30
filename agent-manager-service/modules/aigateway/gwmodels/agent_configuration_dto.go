@@ -89,12 +89,12 @@ type LLMProxyInfo struct {
 	// AuthIn is where AuthHeaderName's credential is carried: "header" or "query".
 	// Reported alongside the name rather than assumed, since a proxy's api-key
 	// security can be configured either way.
-	AuthIn       *string     `json:"authIn,omitempty"`
-	ProxyUUID    *string     `json:"proxyUuid"`
-	ProxyName    *string     `json:"proxyName,omitempty"` // Handle of the LLM proxy (used to manage proxy API keys)
+	AuthIn    *string `json:"authIn,omitempty"`
+	ProxyUUID *string `json:"proxyUuid"`
+	ProxyName *string `json:"proxyName,omitempty"` // Handle of the LLM proxy (used to manage proxy API keys)
 	// ModelID and ModelName describe the bound Model of a type `model` configuration.
-	ModelID   *string `json:"modelId,omitempty"`
-	ModelName *string `json:"modelName,omitempty"`
+	ModelID      *string     `json:"modelId,omitempty"`
+	ModelName    *string     `json:"modelName,omitempty"`
 	ProviderUUID *string     `json:"providerUuid,omitempty"`
 	ProviderName *string     `json:"providerName"` // Handle/name of the provider
 	Policies     []LLMPolicy `json:"policies,omitempty"`

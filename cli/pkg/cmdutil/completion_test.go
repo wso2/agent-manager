@@ -124,7 +124,7 @@ func newOrgServer(t *testing.T, status int, names []string) (*Factory, func()) {
 		if status == http.StatusOK {
 			items := make([]amsvc.OrganizationListItem, 0, len(names))
 			for _, n := range names {
-				items = append(items, amsvc.OrganizationListItem{Name: n, CreatedAt: time.Now().UTC()})
+				items = append(items, amsvc.OrganizationListItem{Name: n})
 			}
 			_ = json.NewEncoder(w).Encode(amsvc.OrganizationListResponse{
 				Organizations: items, Limit: 20, Offset: 0, Total: len(items),
@@ -186,20 +186,18 @@ func TestCompleteOrgs_ClientFactoryErrorReturnsNil(t *testing.T) {
 func newProjectServer(t *testing.T, expectedOrg string, status int, names []string) (*Factory, func()) {
 	t.Helper()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// generated client builds paths like /orgs/<org>/projects — assert the org is present.
-		if !strings.Contains(r.URL.Path, expectedOrg) {
-			t.Errorf("path = %q, want to contain org %q", r.URL.Path, expectedOrg)
+		// The organization comes from the token, so it is never in the path.
+		if r.URL.Path != "/projects" {
+			t.Errorf("path = %q, want /projects", r.URL.Path)
 		}
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(status)
 		if status == http.StatusOK {
-			items := make([]amsvc.ProjectListItem, 0, len(names))
+			items := make([]amsvc.ProjectDocument, 0, len(names))
 			for _, n := range names {
-				items = append(items, amsvc.ProjectListItem{Name: n, DisplayName: n, CreatedAt: time.Now().UTC()})
+				items = append(items, amsvc.ProjectDocument{Metadata: amsvc.DocumentMetadata{Name: n}, Spec: amsvc.ProjectSpec{DisplayName: n}})
 			}
-			_ = json.NewEncoder(w).Encode(amsvc.ProjectListResponse{
-				Projects: items, Limit: 20, Offset: 0, Total: len(items),
-			})
+			_ = json.NewEncoder(w).Encode(amsvc.ProjectListResponse{Count: int32(len(items)), List: items})
 		}
 	}))
 	client, err := amsvc.NewClientWithResponses(server.URL)
@@ -280,19 +278,21 @@ func TestCompleteProjects_NoOrgReturnsNil(t *testing.T) {
 func newAgentServer(t *testing.T, expectedOrg, expectedProj string, status int, names []string) (*Factory, func()) {
 	t.Helper()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !strings.Contains(r.URL.Path, expectedOrg) || !strings.Contains(r.URL.Path, expectedProj) {
-			t.Errorf("path = %q, want to contain org %q and proj %q", r.URL.Path, expectedOrg, expectedProj)
+		if got := r.URL.Query().Get("project"); got != expectedProj {
+			t.Errorf("project = %q, want %q", got, expectedProj)
 		}
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(status)
 		if status == http.StatusOK {
-			agents := make([]amsvc.AgentResponse, 0, len(names))
+			agents := make([]amsvc.AgentDocument, 0, len(names))
 			for _, n := range names {
-				agents = append(agents, amsvc.AgentResponse{Name: n, DisplayName: n, ProjectName: expectedProj, CreatedAt: time.Now().UTC()})
+				created := time.Now().UTC()
+				agents = append(agents, amsvc.AgentDocument{
+					Metadata: amsvc.ProjectScopedDocumentMetadata{Name: n, Project: expectedProj, CreationTimestamp: &created},
+					Spec:     amsvc.AgentSpec{DisplayName: n},
+				})
 			}
-			_ = json.NewEncoder(w).Encode(amsvc.AgentListResponse{
-				Agents: agents, Limit: 20, Offset: 0, Total: len(agents),
-			})
+			_ = json.NewEncoder(w).Encode(amsvc.AgentListResponse{Count: int32(len(agents)), List: agents})
 		}
 	}))
 	client, err := amsvc.NewClientWithResponses(server.URL)
@@ -349,9 +349,9 @@ func TestCompleteAgents_MissingProjectReturnsNil(t *testing.T) {
 }
 
 func TestIsRuntimeManaged_InternalIsTrue(t *testing.T) {
-	agent := amsvc.AgentResponse{
-		Name:         "my-agent",
-		Provisioning: amsvc.Provisioning{Type: amsvc.Internal},
+	agent := amsvc.AgentDocument{
+		Metadata: amsvc.ProjectScopedDocumentMetadata{Name: "my-agent"},
+		Spec:     amsvc.AgentSpec{Provisioning: amsvc.AgentProvisioning{Type: amsvc.AgentProvisioningKind(amsvc.ProvisioningTypeInternal)}},
 	}
 	if !IsRuntimeManaged(agent) {
 		t.Error("IsRuntimeManaged = false for internal agent, want true")
@@ -359,9 +359,9 @@ func TestIsRuntimeManaged_InternalIsTrue(t *testing.T) {
 }
 
 func TestIsRuntimeManaged_ExternalIsFalse(t *testing.T) {
-	agent := amsvc.AgentResponse{
-		Name:         "ext-agent",
-		Provisioning: amsvc.Provisioning{Type: "external"},
+	agent := amsvc.AgentDocument{
+		Metadata: amsvc.ProjectScopedDocumentMetadata{Name: "ext-agent"},
+		Spec:     amsvc.AgentSpec{Provisioning: amsvc.AgentProvisioning{Type: amsvc.AgentProvisioningKindExternal}},
 	}
 	if IsRuntimeManaged(agent) {
 		t.Error("IsRuntimeManaged = true for external agent, want false")

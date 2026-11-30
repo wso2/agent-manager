@@ -62,10 +62,6 @@ type APIClient struct {
 
 	DefaultAPI *DefaultAPIService
 
-	EnvironmentsAPI *EnvironmentsAPIService
-
-	GatewayEnvironmentMappingsAPI *GatewayEnvironmentMappingsAPIService
-
 	GatewayIdentityProvidersAPI *GatewayIdentityProvidersAPIService
 
 	GatewayTokensAPI *GatewayTokensAPIService
@@ -99,8 +95,6 @@ type APIClient struct {
 	ModelEndpointsAPI *ModelEndpointsAPIService
 
 	ModelsAPI *ModelsAPIService
-
-	SelfHostedGatewaysAPI *SelfHostedGatewaysAPIService
 }
 
 type service struct {
@@ -126,8 +120,6 @@ func NewAPIClient(cfg *Configuration) *APIClient {
 	c.AgentIdentityAPI = (*AgentIdentityAPIService)(&c.common)
 	c.CatalogAPI = (*CatalogAPIService)(&c.common)
 	c.DefaultAPI = (*DefaultAPIService)(&c.common)
-	c.EnvironmentsAPI = (*EnvironmentsAPIService)(&c.common)
-	c.GatewayEnvironmentMappingsAPI = (*GatewayEnvironmentMappingsAPIService)(&c.common)
 	c.GatewayIdentityProvidersAPI = (*GatewayIdentityProvidersAPIService)(&c.common)
 	c.GatewayTokensAPI = (*GatewayTokensAPIService)(&c.common)
 	c.GatewaysAPI = (*GatewaysAPIService)(&c.common)
@@ -145,7 +137,6 @@ func NewAPIClient(cfg *Configuration) *APIClient {
 	c.ModelEndpointDeploymentsAPI = (*ModelEndpointDeploymentsAPIService)(&c.common)
 	c.ModelEndpointsAPI = (*ModelEndpointsAPIService)(&c.common)
 	c.ModelsAPI = (*ModelsAPIService)(&c.common)
-	c.SelfHostedGatewaysAPI = (*SelfHostedGatewaysAPIService)(&c.common)
 
 	return c
 }

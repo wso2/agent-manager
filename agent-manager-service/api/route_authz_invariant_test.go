@@ -32,8 +32,8 @@ import (
 
 	"github.com/wso2/agent-manager/agent-manager-service/ampinit"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
-	_ "github.com/wso2/agent-manager/agent-manager-service/modules/aigateway" // the full distribution's routes
-	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwperm"
+	_ "github.com/wso2/agent-manager/agent-manager-service/modules/aigateway"     // the full distribution's routes
+	_ "github.com/wso2/agent-manager/agent-manager-service/modules/observability" // the full distribution's routes
 	"github.com/wso2/agent-manager/agent-manager-service/rbac"
 )
 
@@ -54,7 +54,6 @@ import (
 // authenticated caller.
 var authzBearingRegistrars = map[string]bool{
 	"HandleFuncWithValidationAndAuthz":               true,
-	"HandleFuncWithValidationAndAuthzAllowRootOU":    true,
 	"HandleFuncWithValidationAndAuthzAndOrgOverride": true,
 	"HandleFuncWithValidationAndAnyAuthz":            true,
 	"HandleFuncWithValidationAndAllAuthz":            true,
@@ -92,6 +91,8 @@ var unguardedRouteAllowlist = map[routeKey]string{
 		"AI Gateway and authenticates the gateway with an api-key header verified in the handler (gatewayService.VerifyToken), not a user JWT.",
 	{"handle", "Handle", "method"}: "the AI Gateway's adapter onto modkit.Runtime.Handle: the module host registers each route through " +
 		"RouteRegistrar.HandleModuleRoute, which applies the permission the route names.",
+	{"Activate", "Handle", "http.MethodGet"}: "the observability module's routes, mounted with modkit.Runtime.Handle: the module host registers each " +
+		"route through RouteRegistrar.HandleModuleRoute, which applies the permission the route names.",
 	{"registerJWKSRoute", "HandleFunc", "GET /auth/external/jwks.json"}: "publishes public signing keys and must be unauthenticated.",
 	{"registerFileAuthRoutes", "Handle", "POST /auth/login"}: "file-mode sign-in: this is where a caller goes to obtain a token, so it cannot " +
 		"require one. It verifies a bcrypt password against the configured user file and answers 404 when file mode is off; both outcomes are " +
@@ -116,8 +117,10 @@ var unguardedRouteAllowlist = map[routeKey]string{
 	{"MakeInternalHTTPHandlerWithModules", "Handle", "/api/internal/v1/"}: "mount point for the separately exposed internal API sub-router.",
 	{"MakeHTTPHandlerWithModules", "Handle", "/m/"}: "mount point for module routes; the module host registers each one through " +
 		"RouteRegistrar.HandleModuleRoute, which applies the permission check.",
-	{"MakeInternalHTTPHandlerWithModules", "Handle", "/m/"}: "mount point for module workload routes; the module host requires a " +
-		"workload token issued for that module and carrying the route's scope.",
+	{"MakeInternalHTTPHandlerWithModules", "Handle", "/m/"}: "mount point for module workload routes and webhooks; the module host " +
+		"requires a workload token issued for that module and carrying the route's scope on its workload routes " +
+		"(/m/<module>/internal/...), while a webhook (/m/<module>/webhooks/..., Runtime.HandleWebhook) authenticates " +
+		"its sender itself and is allowed only for the modules TestHandleWebhookUsers lists.",
 	{"MakeInternalHTTPHandlerWithModules", "Handle", "/"}: "routes modules mount at fixed internal paths with " +
 		"HandleInternalAt (time-boxed to wso2/agent-manager#2493); each authenticates its callers itself, as the " +
 		"gateway's internal routes do, and is audited through the internal route registrar.",
@@ -135,6 +138,7 @@ var gatewayInternalRoutes = []string{
 	"GET /models/{modelId}",
 	"GET /model-endpoints/{endpointId}",
 	"GET /apis/{apiId}",
+	"GET /apis/{apiId}/subscriptions",
 	"GET /subscription-plans",
 	"GET /deployments",
 	"POST /deployments/fetch-batch",
@@ -207,6 +211,12 @@ var declaredButUnenforcedPermissions = map[string]string{
 	"gwperm.LLMProviderConnect":            "NOT ENFORCED: no route consults it",
 	"gwperm.MCPServerConfigureGuardrail":   "NOT ENFORCED: no route consults it",
 	"gwperm.MCPServerAPIKeyManage":         "NOT ENFORCED: no route consults it",
+
+	// --- ENFORCED BY THE MODULE HOST ---------------------------------------
+	// Routes mounted with modkit.Runtime.Handle name their permission there;
+	// the walk above cannot see it.
+	"observability.TracesRead": "ENFORCED BY THE MODULE HOST: each trace route passes PermTracesRead to " +
+		"modkit.Runtime.Handle, and TestObservabilityRoutesAreAuthorized checks the mounted routes require it.",
 
 	// --- NOT SERVED --------------------------------------------------------
 	// Lite does not serve these features; their placeholder routes are gone.
@@ -284,13 +294,16 @@ func TestSecurityInvariantPermissionsReachRolesAndIDP(t *testing.T) {
 		}
 	}
 
+	// The manifest-only modules have no permission package to walk; their scopes are those of their manifest,
+	// which TestAIHubPermissionsGateRoutes holds to the same rules.
+	manifestScopes := manifestOnlyScopes()
 	for scope := range idpScopes {
-		if !containsMapValue(declared, scope) {
+		if !containsMapValue(declared, scope) && !manifestScopes[scope] {
 			t.Errorf("Thunder bootstrap ampScopes contains stale or unknown AMP scope %q", scope)
 		}
 	}
 	for scope := range e2eScopes {
-		if !containsMapValue(declared, scope) {
+		if !containsMapValue(declared, scope) && !manifestScopes[scope] {
 			t.Errorf("E2E client scope catalog contains stale or unknown scope %q", scope)
 		}
 	}
@@ -465,11 +478,15 @@ func TestSecurityInvariantHandlersNeverReadOrgFromPath(t *testing.T) {
 var routePackages = []string{
 	".", filepath.Join("..", "mcp"),
 	filepath.Join("..", "modules", "aigateway", "gwapi"),
+	filepath.Join("..", "modules", "observability"),
 }
 
 // modulePermissionPackages declare the modules' permissions, as
 // <package>.<Name> string constants.
-var modulePermissionPackages = []string{filepath.Join("..", "modules", "aigateway", "gwperm")}
+var modulePermissionPackages = []string{
+	filepath.Join("..", "modules", "aigateway", "gwperm"),
+	filepath.Join("..", "modules", "observability"),
+}
 
 // forEachRouteRegistration walks every production Go file in routePackages and
 // invokes fn for every net/http or RouteRegistrar registration call. Permission
@@ -540,7 +557,7 @@ func registrarPermissions(call *ast.CallExpr) []string {
 
 	var args []ast.Expr
 	switch sel.Sel.Name {
-	case "HandleFuncWithValidationAndAuthz", "HandleFuncWithValidationAndAuthzAllowRootOU":
+	case "HandleFuncWithValidationAndAuthz":
 		if len(call.Args) > 1 {
 			args = call.Args[1:2]
 		}
@@ -822,18 +839,17 @@ func predefinedRoleScopesByHandle(t *testing.T) map[string]map[string]bool {
 			t.Errorf("reviewed role mapping %s -> %s has no entry in rbac.PredefinedRolePermissions", roleConstant, handle)
 		}
 	}
-	// The AI Gateway module grants its own permissions, as the bootstrap
+	// The linked modules grant their own permissions, as the bootstrap
 	// renders them (see thunderBootstrap).
 	byName := map[string]string{
 		rbac.RoleAdmin: "admin", rbac.RoleDeveloper: "developer",
 		rbac.RoleAILead: "ai-lead", rbac.RolePlatformEngineer: "platform-engineer",
 	}
 	for _, m := range modkit.Registered() {
-		if mf := m.Manifest(); mf.Name == gwperm.Module {
-			for role, names := range mf.RoleGrants {
-				for _, n := range names {
-					roles[byName[role]][rbac.Permission(mf.PermissionName(n)).Scope()] = true
-				}
+		mf := m.Manifest()
+		for role, names := range mf.RoleGrants {
+			for _, n := range names {
+				roles[byName[role]][rbac.Permission(mf.PermissionName(n)).Scope()] = true
 			}
 		}
 	}
@@ -844,13 +860,11 @@ func predefinedRoleScopesByHandle(t *testing.T) map[string]map[string]bool {
 // install generates.
 func thunderBootstrap(t *testing.T) map[string][]byte {
 	t.Helper()
-	// The full distribution's bootstrap: the core's resources and the AI
-	// Gateway module's.
+	// The full distribution's bootstrap: the core's resources and every
+	// linked module's.
 	cfg := ampinit.SampleThunderConfig()
 	for _, m := range modkit.Registered() {
-		if m.Manifest().Name == gwperm.Module {
-			cfg.Modules = append(cfg.Modules, m.Manifest())
-		}
+		cfg.Modules = append(cfg.Modules, m.Manifest())
 	}
 	files, err := ampinit.RenderThunder(cfg)
 	if err != nil {
@@ -992,7 +1006,16 @@ func forEachFile(t *testing.T, dir string, fn func(*token.FileSet, *ast.File)) {
 	}
 
 	for _, entry := range entries {
-		if entry.IsDir() || filepath.Ext(entry.Name()) != ".go" || strings.HasSuffix(entry.Name(), "_test.go") {
+		// Recurse, so routes in a sub-package stay covered by these invariants.
+		if entry.IsDir() {
+			name := entry.Name()
+			if strings.HasPrefix(name, ".") || name == "testdata" || name == "vendor" {
+				continue
+			}
+			forEachFile(t, filepath.Join(dir, name), fn)
+			continue
+		}
+		if filepath.Ext(entry.Name()) != ".go" || strings.HasSuffix(entry.Name(), "_test.go") {
 			continue
 		}
 
