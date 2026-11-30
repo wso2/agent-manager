@@ -227,6 +227,8 @@ const hoisted = vi.hoisted(() => ({
   uploadInventory: vi.fn(),
   resetInventory: vi.fn(),
   downloadTemplate: vi.fn(),
+  /** What the form last told the unsaved-changes guard: true would ask before leaving. */
+  guardDirty: false,
 }));
 
 vi.mock("@agent-management-platform/api-client", () => ({
@@ -369,7 +371,10 @@ vi.mock("@agent-management-platform/shared-component", async () => {
     formatRelativeTime: () => "2 days ago",
     CodeBlock: ({ code }: { code: string }) => React.createElement("pre", null, code),
     useConfirmationDialog: () => ({ addConfirmation: hoisted.addConfirmation }),
-    useUnsavedChangesGuard: () => ({ allowNavigation: (fn: () => void) => fn() }),
+    useUnsavedChangesGuard: (isDirty: boolean) => {
+      hoisted.guardDirty = isDirty;
+      return { allowNavigation: (fn: () => void) => fn() };
+    },
   };
 });
 
@@ -455,6 +460,7 @@ beforeEach(() => {
   hoisted.scanLoading = false;
   hoisted.scanError = null;
   hoisted.providers = [];
+  hoisted.guardDirty = false;
 });
 
 describe("ShadowAgentDiscovery page", () => {
@@ -486,6 +492,31 @@ describe("ShadowAgentDiscovery page", () => {
     expect(screen.getByTestId("location")).toHaveTextContent("?tab=platforms");
     fireEvent.click(screen.getByRole("tab", { name: "Scans" }));
     expect(screen.getByTestId("location")).toHaveTextContent("?tab=scans");
+  });
+
+  it("shows View unmanaged agents in the tab row on the Overview tab only", () => {
+    hoisted.summary = {
+      totalFindings: 5,
+      byProvider: { openai: 3, bedrock: 2 },
+      onboarded: 1,
+      connections: 2,
+      latestScan: scan({ connectionIds: ["c1", "c2"] }),
+    };
+    page();
+    const button = screen.getByRole("button", { name: "View unmanaged agents" });
+    // The slot sits right after the tabs, in the same row.
+    expect(button.parentElement?.previousElementSibling).toContainElement(
+      screen.getByRole("tablist"),
+    );
+    expect(screen.getAllByRole("button", { name: "View unmanaged agents" })).toHaveLength(1);
+    fireEvent.click(screen.getByRole("tab", { name: "Sources" }));
+    expect(
+      screen.queryByRole("button", { name: "View unmanaged agents" }),
+    ).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("tab", { name: "Scans" }));
+    expect(
+      screen.queryByRole("button", { name: "View unmanaged agents" }),
+    ).not.toBeInTheDocument();
   });
 });
 
@@ -521,6 +552,42 @@ describe("OverviewPanel", () => {
     expect(screen.getByText("No scan yet.")).toBeInTheDocument();
     expect(screen.getByText("Get started")).toBeInTheDocument();
     expect(screen.queryByText("Agents by source")).not.toBeInTheDocument();
+    expect(screen.queryByText(/^All from /)).not.toBeInTheDocument();
+  });
+
+  it("has no View unmanaged agents before a source is added", () => {
+    hoisted.summary = { totalFindings: 0, byProvider: {}, onboarded: 0, connections: 0 };
+    router(<OverviewPanel {...props} />);
+    expect(
+      screen.queryByRole("button", { name: "View unmanaged agents" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("names the one source under the count instead of a breakdown", () => {
+    hoisted.summary = {
+      totalFindings: 3,
+      byProvider: { github: 3 },
+      onboarded: 0,
+      connections: 1,
+      latestScan: scan(),
+    };
+    router(<OverviewPanel {...props} />);
+    expect(screen.getByText("All from GitHub")).toBeInTheDocument();
+    expect(screen.queryByText("Agents by source")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /\d+ agents?$/ })).not.toBeInTheDocument();
+  });
+
+  it("names no source under a count of 0, when every agent is managed", () => {
+    hoisted.summary = {
+      totalFindings: 3,
+      byProvider: { github: 3 },
+      onboarded: 3,
+      connections: 1,
+      latestScan: scan(),
+    };
+    router(<OverviewPanel {...props} />);
+    expect(screen.queryByText(/^All from /)).not.toBeInTheDocument();
+    expect(screen.queryByText("Agents by source")).not.toBeInTheDocument();
   });
 
   it("finishes Get started when the only agents came from an uploaded file", () => {
@@ -534,7 +601,9 @@ describe("OverviewPanel", () => {
       ),
     ).toBeInTheDocument();
     expect(screen.queryByText("Get started")).not.toBeInTheDocument();
-    expect(screen.getByText("Agents by source")).toBeInTheDocument();
+    // One source: its name under the count, not a breakdown of one row.
+    expect(screen.queryByText("Agents by source")).not.toBeInTheDocument();
+    expect(screen.getByText("All from your inventory")).toBeInTheDocument();
   });
 
   it("shows the agents found, by platform, and the latest scan, without scores", () => {
@@ -560,11 +629,16 @@ describe("OverviewPanel", () => {
       "OpenAI, 3 agents",
       "Amazon Bedrock, 2 agents",
     ]);
+    expect(screen.getByText("Agents by source")).toBeInTheDocument();
+    expect(screen.queryByText(/^All from /)).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Amazon Bedrock, 2 agents" }));
     expect(props.onOpenAgents).toHaveBeenCalledWith("bedrock");
     // The agents themselves are listed in the agent registry, every source at once.
+    // Rendered alone, the panel shows the button above the stats, with no icon.
     props.onOpenAgents.mockClear();
-    fireEvent.click(screen.getByRole("button", { name: "View unmanaged agents" }));
+    const viewAgents = screen.getByRole("button", { name: "View unmanaged agents" });
+    expect(viewAgents.querySelector("svg")).toBeNull();
+    fireEvent.click(viewAgents);
     expect(props.onOpenAgents).toHaveBeenCalledWith();
     fireEvent.click(screen.getByRole("button", { name: "All scans" }));
     expect(props.onOpenScans).toHaveBeenCalled();
@@ -2322,6 +2396,179 @@ describe("ConnectionEditor (source code repositories)", () => {
     fireEvent.keyUp(card, { key: " " });
     expect(screen.queryByRole("button", { name: "Connect OpenAI" })).not.toBeInTheDocument();
     expect(screen.getByRole("textbox", { name: /Name/ })).toHaveValue("OpenAI connector");
+  });
+
+  it("puts the chosen source in the URL and shows its form", () => {
+    openPicker([githubSpec(), aiPlatform("openai", "OpenAI")]);
+    expect(screen.getByTestId("location")).toHaveTextContent(/^\/new$/);
+    fireEvent.click(screen.getByRole("button", { name: "Connect GitHub" }));
+    expect(screen.getByTestId("location")).toHaveTextContent(/^\/new\?source=github$/);
+    expect(screen.getByText("Scan command")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Connect OpenAI" })).not.toBeInTheDocument();
+  });
+
+  it("opens the form of the source in the URL on a direct visit", () => {
+    hoisted.providers = [githubSpec()];
+    router(
+      <Routes>
+        <Route path="/new" element={<ConnectionEditor orgName="acme" listPath="/list" />} />
+      </Routes>,
+      "/new?source=github",
+    );
+    expect(screen.getByText("Scan command")).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: /Name/ })).toHaveValue("GitHub connector");
+    expect(screen.queryByRole("button", { name: "Connect GitHub" })).not.toBeInTheDocument();
+  });
+
+  it("shows the picker for an unknown source in the URL", () => {
+    hoisted.providers = [githubSpec()];
+    router(
+      <Routes>
+        <Route path="/new" element={<ConnectionEditor orgName="acme" listPath="/list" />} />
+      </Routes>,
+      "/new?source=nope",
+    );
+    expect(screen.getByRole("button", { name: "Connect GitHub" })).toBeInTheDocument();
+  });
+
+  it("goes back to the picker from the form's back link, keeping where the user came from", () => {
+    hoisted.providers = [githubSpec()];
+    render(
+      <MemoryRouter
+        initialEntries={[{ pathname: "/new", state: { from: "/list?tab=platforms&type=code" } }]}
+        future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
+      >
+        <Routes>
+          <Route path="/new" element={<ConnectionEditor orgName="acme" listPath="/list" />} />
+        </Routes>
+        <ShowLocation />
+      </MemoryRouter>,
+    );
+    expect(screen.getByRole("link", { name: /Back to Shadow Agent Discovery/ })).toHaveAttribute(
+      "href",
+      "/list?tab=platforms&type=code",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Connect GitHub" }));
+    const back = screen.getByRole("link", { name: /Back to Add a source/ });
+    expect(back).toHaveAttribute("href", "/new");
+    fireEvent.click(back);
+    expect(screen.getByTestId("location")).toHaveTextContent(/^\/new$/);
+    expect(screen.getByRole("button", { name: "Connect GitHub" })).toBeInTheDocument();
+    // The state came along: the picker's back link still returns to the filtered list.
+    expect(screen.getByRole("link", { name: /Back to Shadow Agent Discovery/ })).toHaveAttribute(
+      "href",
+      "/list?tab=platforms&type=code",
+    );
+  });
+
+  it("is not an unsaved change to choose a source; Cancel returns to the picker", () => {
+    openNew();
+    expect(hoisted.guardDirty).toBe(false);
+    fireEvent.change(screen.getByRole("textbox", { name: /Organization or user account/ }), {
+      target: { value: "acme" },
+    });
+    expect(hoisted.guardDirty).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.getByTestId("location")).toHaveTextContent(/^\/new$/);
+    expect(screen.getByRole("button", { name: "Connect GitHub" })).toBeInTheDocument();
+    expect(hoisted.guardDirty).toBe(false);
+    // Choosing again starts a fresh form.
+    fireEvent.click(screen.getByRole("button", { name: "Connect GitHub" }));
+    expect(screen.getByRole("textbox", { name: /Organization or user account/ })).toHaveValue("");
+    expect(hoisted.guardDirty).toBe(false);
+  });
+
+  it("drops the issued command when the user goes back to the picker", () => {
+    openNew();
+    fireEvent.change(screen.getByRole("textbox", { name: /Organization or user account/ }), {
+      target: { value: "acme" },
+    });
+    fireEvent.click(screen.getByRole("checkbox", { name: "Scan every repository" }));
+    fireEvent.click(screen.getByRole("switch", { name: /^Upload results directly/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Add source and get command" }));
+    const created = hoisted.createConnection.mock.lastCall?.[1] as {
+      onSuccess: (c: { id: string; name: string }) => void;
+    };
+    act(() => created.onSuccess({ id: "c9", name: "GitHub connection" }));
+    const opts = hoisted.generate.mock.lastCall?.[1] as RunnerMutateOptions;
+    act(() => opts.onSuccess(issuedScan()));
+    expect(commandText()).toContain("-e AMP_SCAN_TOKEN=tok-1");
+    fireEvent.click(screen.getByRole("link", { name: /Back to Add a source/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Connect GitHub" }));
+    expect(commandText()).not.toMatch(/tok-1|s9/);
+    expect(screen.getByRole("switch", { name: /^Upload results directly/ })).not.toBeChecked();
+    expect(screen.getByRole("button", { name: "Add source and get command" })).toBeEnabled();
+  });
+
+  it("keeps a command that arrives after going back off the next form", () => {
+    openNew();
+    fireEvent.change(screen.getByRole("textbox", { name: /Organization or user account/ }), {
+      target: { value: "acme" },
+    });
+    fireEvent.click(screen.getByRole("checkbox", { name: "Scan every repository" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add source and get command" }));
+    const created = hoisted.createConnection.mock.lastCall?.[1] as {
+      onSuccess: (c: { id: string; name: string }) => void;
+    };
+    act(() => created.onSuccess({ id: "c9", name: "GitHub connection" }));
+    const opts = hoisted.generate.mock.lastCall?.[1] as RunnerMutateOptions;
+    // Back to the picker and GitHub again before the command comes back.
+    fireEvent.click(screen.getByRole("link", { name: /Back to Add a source/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Connect GitHub" }));
+    act(() => opts.onSuccess(issuedScan()));
+    expect(commandText()).not.toMatch(/tok-1|s9/);
+    expect(screen.getByRole("button", { name: "Add source and get command" })).toBeEnabled();
+  });
+
+  it("keeps a save that finishes after going back off the next form of the same source", () => {
+    openNew();
+    fireEvent.change(screen.getByRole("textbox", { name: /Organization or user account/ }), {
+      target: { value: "acme" },
+    });
+    fireEvent.click(screen.getByRole("checkbox", { name: "Scan every repository" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add source and get command" }));
+    const created = hoisted.createConnection.mock.lastCall?.[1] as {
+      onSuccess: (c: { id: string; name: string }) => void;
+    };
+    fireEvent.click(screen.getByRole("link", { name: /Back to Add a source/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Connect GitHub" }));
+    hoisted.generate.mockClear();
+    act(() => created.onSuccess({ id: "c9", name: "GitHub connection" }));
+    expect(hoisted.generate).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Add source and get command" })).toBeEnabled();
+    expect(hoisted.guardDirty).toBe(false);
+  });
+
+  it("editing: Cancel and the back link still return to where the user came from", () => {
+    hoisted.providers = [githubSpec()];
+    hoisted.connection = connection({
+      id: "c7",
+      name: "Acme repos",
+      provider: "github",
+      settings: { organization: "acme", allRepositories: true },
+    });
+    render(
+      <MemoryRouter
+        initialEntries={[{ pathname: "/c7/edit", state: { from: "/list?tab=platforms" } }]}
+        future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
+      >
+        <Routes>
+          <Route
+            path="/:connectionId/edit"
+            element={<ConnectionEditor orgName="acme" listPath="/list" />}
+          />
+          <Route path="/list" element={<div>Sources list</div>} />
+        </Routes>
+        <ShowLocation />
+      </MemoryRouter>,
+    );
+    expect(screen.getByRole("link", { name: /Back to Shadow Agent Discovery/ })).toHaveAttribute(
+      "href",
+      "/list?tab=platforms",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.getByTestId("location")).toHaveTextContent("/list?tab=platforms");
+    expect(screen.getByText("Sources list")).toBeInTheDocument();
   });
 
   it("adds --ai-review with AI-enhanced detection", () => {

@@ -16,6 +16,7 @@
  * under the License.
  */
 
+import { createPortal } from "react-dom";
 import {
   Box,
   Button,
@@ -28,7 +29,7 @@ import {
   Stack,
   Typography,
 } from "@wso2/oxygen-ui";
-import { CircleCheck, Library, PlugZap } from "@wso2/oxygen-ui-icons-react";
+import { CircleCheck, PlugZap } from "@wso2/oxygen-ui-icons-react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { returnToState, StateNotice } from "@agent-management-platform/views";
 import { useShadowSummary } from "@agent-management-platform/api-client";
@@ -38,6 +39,7 @@ import {
   CUSTOM_PLATFORM,
   formatCount,
   latestCloudScan,
+  providerInSentence,
   providerLabel,
   ScanStatusChip,
 } from "../shadowUi";
@@ -53,6 +55,8 @@ interface OverviewPanelProps {
   onOpenPlatforms: () => void;
   /** Opens Unmanaged Agents, filtered to one platform when given. */
   onOpenAgents: (provider?: string) => void;
+  /** Where the tab's actions go (the page's tab row); without it they sit above the stats. */
+  actionsSlot?: HTMLElement | null;
 }
 
 interface Step {
@@ -116,12 +120,12 @@ function GettingStarted({ steps }: { steps: Step[] }) {
 function Stat({
   label,
   value,
-  action,
+  caption,
 }: {
   label: string;
   value: string;
-  /** A link under the value, to the list the number counts. */
-  action?: React.ReactNode;
+  /** A note under the value. */
+  caption?: string;
 }) {
   return (
     <Box sx={{ flex: 1, px: { xs: 0, sm: 3 }, py: { xs: 1, sm: 0 }, "&:first-of-type": { pl: 0 } }}>
@@ -131,7 +135,11 @@ function Stat({
       <Typography variant="h4" sx={{ mt: 0.5 }}>
         {value}
       </Typography>
-      {action && <Box sx={{ mt: 1 }}>{action}</Box>}
+      {caption && (
+        <Typography variant="caption" component="p" color="text.secondary" sx={{ mt: 0.5 }}>
+          {caption}
+        </Typography>
+      )}
     </Box>
   );
 }
@@ -174,11 +182,18 @@ function PlatformBreakdown({
             <Typography variant="body2" noWrap sx={{ width: { xs: 120, sm: 180 }, flexShrink: 0 }}>
               {providerLabel(p)}
             </Typography>
+            {/* Neutral bars on a faint track: orange is kept for buttons and links. */}
             <LinearProgress
               variant="determinate"
+              color="secondary"
               value={Math.max(2, (n / max) * 100)}
               aria-hidden
-              sx={{ flex: 1, height: 6, borderRadius: 3 }}
+              sx={{
+                flex: 1,
+                height: 6,
+                borderRadius: 3,
+                "&.MuiLinearProgress-colorSecondary": { bgcolor: "action.hover" },
+              }}
             />
             <Typography
               variant="body2"
@@ -201,6 +216,7 @@ export function OverviewPanel({
   onOpenScans,
   onOpenPlatforms,
   onOpenAgents,
+  actionsSlot,
 }: OverviewPanelProps) {
   const navigate = useNavigate();
   const location = useLocation();
@@ -292,8 +308,25 @@ export function OverviewPanel({
     .filter(([, n]) => n > 0)
     .sort(([, a], [, b]) => b - a);
   const platformCount = latest?.connectionIds.length ?? 0;
+  // The agents are listed in the agent registry, not on this page. The button sits in
+  // the page's tab row when the page gives a slot for it, else above the stats.
+  const viewAgents = (
+    <Button variant="outlined" size="small" onClick={() => onOpenAgents()}>
+      View unmanaged agents
+    </Button>
+  );
+  // With one source, a breakdown of one row says no more than its name. The counts
+  // include managed agents, so with none unmanaged there is nothing to attribute.
+  const onlySource =
+    byPlatform.length === 1 && unmanaged > 0 ? byPlatform[0][0] : undefined;
   return (
     <Stack spacing={3}>
+      {/* Portalled, it adds nothing here, so the Stack spacing is unchanged. */}
+      {actionsSlot ? (
+        createPortal(viewAgents, actionsSlot)
+      ) : (
+        <Box sx={{ display: "flex", justifyContent: "flex-end" }}>{viewAgents}</Box>
+      )}
       <Card variant="outlined">
         <CardContent>
           <Stack
@@ -309,17 +342,7 @@ export function OverviewPanel({
             <Stat
               label="Unmanaged agents"
               value={formatCount(unmanaged)}
-              // The agents are listed in the agent registry, not on this page.
-              action={
-                <Button
-                  variant="text"
-                  size="small"
-                  startIcon={<Library size={16} />}
-                  onClick={() => onOpenAgents()}
-                >
-                  View unmanaged agents
-                </Button>
-              }
+              caption={onlySource ? `All from ${providerInSentence(onlySource)}` : undefined}
             />
             <Stat label="Managed" value={formatCount(onboarded)} />
             <Stat label="Connectors" value={formatCount(s?.connections)} />
@@ -371,7 +394,7 @@ export function OverviewPanel({
         </CardContent>
       </Card>
 
-      {byPlatform.length > 0 && <PlatformBreakdown rows={byPlatform} onOpen={onOpenAgents} />}
+      {byPlatform.length > 1 && <PlatformBreakdown rows={byPlatform} onOpen={onOpenAgents} />}
 
       {!scanned && <GettingStarted steps={steps} />}
     </Stack>
