@@ -5450,7 +5450,8 @@ paths:
       description: |
         Creates a key that calls this Model only, on every endpoint that serves it and checks API keys. amp-api stores
         a hash and sends apikey.created to the gateways the Model is placed on; the value is returned once. A key with
-        the same name is replaced (shared behaviour; see the open question in the feature doc).
+        the same name is replaced: the new value is sent as apikey.updated, which the gateways apply by name, and the
+        old value stops working.
 
         Refused with 409 MODEL_KEY_UNCHECKABLE when none of the Model's endpoints checks API keys.
       operationId: createModelAPIKey
