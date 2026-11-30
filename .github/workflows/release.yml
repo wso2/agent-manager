@@ -471,14 +471,12 @@ jobs:
       - name: Setup Go
         uses: ./.github/actions/setup-go
 
-      - name: Setup Node
-        uses: actions/setup-node@v6
-        with:
-          node-version: 24
+      - name: Setup Node.js and pnpm
+        uses: ./.github/actions/setup-console-node
 
+      # Runs the release tag's own copy of the script, as the bundle step does.
       - name: Build the amp archives
         run: |
-          corepack enable
           bash .github/scripts/build-amp-archives.sh \
             --version "$TARGET_RELEASE" \
             --output-dir dist/
