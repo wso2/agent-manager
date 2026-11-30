@@ -90,9 +90,19 @@ export function AgentRegistry() {
   );
   const filterOptions = useMemo(() => buildFilterOptions(agents), [agents]);
   const shownAgents = useMemo(() => filterAgents(agents, filters), [agents, filters]);
-  const counts = useMemo(() => countByManagement(agents), [agents]);
-  // With nothing filtered, an empty Unmanaged list means discovery found nothing.
+  // Each tab's count, or null while its list is loading or when it failed to load, so a
+  // failed list does not read as "0 agents".
+  const counts = useMemo(() => {
+    const all = countByManagement(agents);
+    return {
+      managed: managed.data ? all.managed : null,
+      unmanaged: unmanaged.data ? all.unmanaged : null,
+    };
+  }, [agents, managed.data, unmanaged.data]);
+  // With nothing filtered, an empty tab means that kind of agent does not exist yet; the page
+  // is "empty" only when both are, because an empty page hides the tabs.
   const noShadowAgents = filters.management === "unmanaged" && !isFiltered(filters);
+  const noManagedAgents = filters.management === "managed" && !isFiltered(filters);
 
   return (
     <PageLayout
@@ -131,6 +141,12 @@ export function AgentRegistry() {
                 title: "No unmanaged agents",
                 description:
                   "Shadow Agent Discovery has not found any agents outside Agent Manager.",
+              }
+            : noManagedAgents
+            ? {
+                illustration: <Bot size={64} />,
+                title: "No managed agents yet",
+                description: "Agents created or registered in any project of this organization appear here.",
               }
             : {
                 illustration: <Bot size={64} />,

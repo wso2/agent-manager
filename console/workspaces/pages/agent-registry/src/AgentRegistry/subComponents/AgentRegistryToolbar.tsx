@@ -67,9 +67,14 @@ function panelFiltersOf(filters: AgentRegistryFilters): PanelFilters {
   };
 }
 
+/** " (3)" after a tab's name, or nothing while its count is unknown (loading or failed). */
+function countLabel(count: number | null): string {
+  return count === null ? "" : ` (${count})`;
+}
+
 interface ManagementToggleProps {
   value: AgentRegistryManagement;
-  counts: Record<AgentRegistryManagement, number>;
+  counts: Record<AgentRegistryManagement, number | null>;
   onChange: (value: AgentRegistryManagement) => void;
 }
 
@@ -89,9 +94,9 @@ function ManagementToggle({ value, counts, onChange }: ManagementToggleProps) {
       }}
       sx={{ "& .MuiToggleButton-root": { px: 1.75, textTransform: "none" } }}
     >
-      <ToggleButton value="managed">Managed ({counts.managed})</ToggleButton>
+      <ToggleButton value="managed">Managed{countLabel(counts.managed)}</ToggleButton>
       <Tooltip title="Shadow agents: found outside Agent Manager and not onboarded yet">
-        <ToggleButton value="unmanaged">Unmanaged ({counts.unmanaged})</ToggleButton>
+        <ToggleButton value="unmanaged">Unmanaged{countLabel(counts.unmanaged)}</ToggleButton>
       </Tooltip>
     </ToggleButtonGroup>
   );
@@ -180,7 +185,7 @@ export interface AgentRegistryToolbarProps {
   onChange: (filters: AgentRegistryFilters) => void;
   view: AgentRegistryView;
   onViewChange: (view: AgentRegistryView) => void;
-  counts: Record<AgentRegistryManagement, number>;
+  counts: Record<AgentRegistryManagement, number | null>;
   shownCount: number;
 }
 
@@ -292,7 +297,7 @@ export function AgentRegistryToolbar({
           </Button>
           <Box sx={{ flexGrow: 1 }} />
           <Typography variant="body2" color="text.secondary">
-            Showing {shownCount} of {total} agents
+            {total === null ? `Showing ${shownCount} agents` : `Showing ${shownCount} of ${total} agents`}
           </Typography>
         </Stack>
       )}
