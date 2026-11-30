@@ -177,7 +177,11 @@ func (k *MCPProxyKind) Render(ctx context.Context, artifact models.ArtifactRef) 
 	if err != nil {
 		return reconcile.Rendered{}, err
 	}
-	content, err := renderMCPProxy(a.deployable, a.proxyHandle, a.scopes, k.audiencesFor(ctx, artifact, a)...)
+	audiences, err := k.audiencesFor(ctx, artifact, a)
+	if err != nil {
+		return reconcile.Rendered{}, err
+	}
+	content, err := renderMCPProxy(a.deployable, a.proxyHandle, a.scopes, audiences...)
 	if err != nil {
 		return reconcile.Rendered{}, reconcile.Permanent(fmt.Errorf("%w: invalid MCP proxy configuration: %w", utils.ErrInvalidInput, err))
 	}
@@ -391,39 +395,46 @@ func (k *MCPProxyKind) upstreamIsPublic(ctx context.Context, record reconcile.Re
 // Older releases ignore it (v1.0 to v1.1) or reject it (v1.1.2 to v1.2.x), so it is never sent to them.
 var mcpAudienceMinAuthVersion = [3]int{1, 3, 0}
 
-// audiencesFor is the token audience the gateway must enforce for a binding, or nil to enforce none.
-// Nothing is emitted unless MCP_AUDIENCE_VALIDATION_ENABLED is set and the egress gateway reports an
-// mcp-auth release that supports it, so existing deployments render exactly as before.
-func (k *MCPProxyKind) audiencesFor(ctx context.Context, artifact models.ArtifactRef, a *mcpArtifact) []string {
+// audiencesFor is the token audience the gateway must enforce for a binding. It returns nil, nil for a
+// deliberate "none": the flag is off, identity is off, the binding has no gateway yet, or the gateway's
+// mcp-auth is too old. A real failure (database, canonicalization, stored content) is returned, never
+// turned into "no audience", so a fault cannot silently switch enforcement off.
+func (k *MCPProxyKind) audiencesFor(ctx context.Context, artifact models.ArtifactRef, a *mcpArtifact) ([]string, error) {
 	if !mcpAudienceValidationEnabled() || !mcpIdentityEnabled(a.deployable.Configuration.Security) || a.source == nil {
-		return nil
+		return nil, nil
 	}
 	placed, err := k.deploymentRepo.PlacedGateways(ctx, artifact.OUID, artifact.ArtifactUUID)
 	if err != nil {
-		return nil
+		return nil, fmt.Errorf("failed to list placed gateways for MCP audience: %w", err)
 	}
 	gateway, err := resolveEgressGatewayForArtifact(k.gatewayRepo, artifact.OUID, a.environmentUUID, placed, nil)
+	if errors.Is(err, errNoGatewayForEnvironment) || errors.Is(err, errNoEgressGatewayForEnvironment) {
+		return nil, nil
+	}
 	if err != nil {
-		return nil
+		return nil, fmt.Errorf("failed to resolve gateway for MCP audience: %w", err)
 	}
 	supported, reported := gatewaySupportsMCPAudiences(gateway)
 	if !reported {
 		// The manifest cache is empty after a restart until the gateway reconnects. Keep what is
 		// already deployed instead of guessing, so a cold cache never switches enforcement off.
-		if deployment, err := k.deploymentRepo.GetPullable(ctx, artifact.OUID, artifact.ArtifactUUID, gateway.UUID.String()); err == nil && deployment != nil {
-			kept, _ := storedMCPAudiences(deployment.Content)
-			return kept
+		deployment, err := k.deploymentRepo.GetPullable(ctx, artifact.OUID, artifact.ArtifactUUID, gateway.UUID.String())
+		if err != nil {
+			return nil, fmt.Errorf("failed to read the deployed MCP audience: %w", err)
 		}
-		return nil
+		if deployment == nil {
+			return nil, nil
+		}
+		return storedMCPAudiences(deployment.Content)
 	}
 	if !supported {
-		return nil
+		return nil, nil
 	}
 	aud, err := mcpIdentifierFor(gateway, a.source)
 	if err != nil {
-		return nil
+		return nil, fmt.Errorf("failed to derive the MCP audience: %w", err)
 	}
-	return []string{aud}
+	return []string{aud}, nil
 }
 
 // gatewaySupportsMCPAudiences reports whether the gateway's manifest has mcp-auth >= v1.3.0, and
@@ -452,7 +463,9 @@ func parseSemver(raw string) ([3]int, bool) {
 	}
 	for i, part := range parts {
 		if i == 2 {
-			part = strings.FieldsFunc(part, func(r rune) bool { return r == '-' || r == '+' })[0]
+			// Drop a pre-release or build suffix ("3-rc1", "3+meta"); an empty patch is malformed.
+			part, _, _ = strings.Cut(part, "-")
+			part, _, _ = strings.Cut(part, "+")
 		}
 		n, err := strconv.Atoi(part)
 		if err != nil || n < 0 {

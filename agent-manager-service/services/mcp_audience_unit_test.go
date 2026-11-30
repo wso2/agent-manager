@@ -59,6 +59,7 @@ func TestParseSemverAndGate(t *testing.T) {
 	cases := map[string]bool{
 		"v1.3.0": true, "v1.3.1": true, "v1.10.0": true, "v2.0.0": true, "1.3.0": true,
 		"v1.2.9": false, "v1.1.2": false, "v1.0.3": false, "v1": false, "": false, "vx.y.z": false,
+		"1.3.": false, "1.3.+": false, "1.3.-rc": false, "v1.3.0-rc1": true, "v1.3.0+build": true,
 	}
 	for in, want := range cases {
 		v, ok := parseSemver(in)
