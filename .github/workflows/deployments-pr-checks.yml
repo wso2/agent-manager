@@ -34,6 +34,10 @@ jobs:
             .github/scripts/*.sh
         shell: bash
 
+      - name: Test carrying amp archives over in a promotion
+        run: bash .github/scripts/test-promote-amp-archives.sh
+        shell: bash
+
       - name: Validate the compose files
         working-directory: deployments/standalone
         run: |

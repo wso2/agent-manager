@@ -534,6 +534,16 @@ jobs:
             echo "tar xzf wso2-agent-manager-standalone-${VERSION}.tar.gz && cd standalone"
             echo "cp .env.example .env && docker compose up -d --wait"
             echo '```'
+            echo ""
+            echo "### Binaries"
+            echo "The \`amp\` binaries published for \`amp/v${SOURCE_VERSION}\`, renamed and not rebuilt, so"
+            echo "\`amp version\` reports ${SOURCE_VERSION}. A source release without binaries has none here."
+            echo ""
+            for t in linux_amd64.tar.gz linux_arm64.tar.gz darwin_amd64.tar.gz darwin_arm64.tar.gz windows_amd64.zip; do
+              echo "- \`amp_v${VERSION}_${t}\`"
+            done
+            echo ""
+            echo "Verify a download with \`sha256sum -c --ignore-missing checksums.txt\`."
           } > /tmp/release-body.md
 
           {
@@ -560,6 +570,26 @@ jobs:
             "$TARGET_RELEASE" \
             dist/
         env:
+          TARGET_RELEASE: ${{ inputs.target_version }}
+        shell: bash
+
+      # The source release's binaries, verified and renamed, not rebuilt.
+      - name: Carry over the amp archives
+        run: |
+          mkdir -p src-archives
+          # A source release from before archives were published matches no
+          # assets; any other download failure stops the promotion.
+          if ! gh release download "amp/v${SOURCE_VERSION}" \
+              --pattern 'amp_v*' --pattern checksums.txt \
+              --dir src-archives 2> download.err; then
+            cat download.err >&2
+            grep -qi 'no assets match' download.err || exit 1
+          fi
+          bash .promotion-tools/.github/scripts/promote-amp-archives.sh \
+            "$SOURCE_VERSION" "$TARGET_RELEASE" src-archives dist/
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SOURCE_VERSION: ${{ inputs.source_version }}
           TARGET_RELEASE: ${{ inputs.target_version }}
         shell: bash
 

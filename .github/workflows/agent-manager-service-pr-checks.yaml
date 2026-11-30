@@ -8,6 +8,8 @@ on:
       - "scripts/coverage/**"
       - ".github/actions/coverage-exception-label/**"
       - ".github/workflows/agent-manager-service-pr-checks.yaml"
+      - ".github/scripts/build-amp-archives.sh"
+      - ".github/scripts/test-build-amp-archives.sh"
 
 # Default token scope is read-only; jobs that publish, push or deploy
 # request the extra scopes they need at job level.
@@ -15,6 +17,23 @@ permissions:
   contents: read
 
 jobs:
+  # Every platform a release ships amp for must still build (no console:
+  # the release builds that once).
+  cross-compile:
+    name: Cross-compile amp
+    runs-on:
+      - codebuild-wso2_agent-manager-${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Setup Go
+        uses: ./.github/actions/setup-go
+
+      - name: Build and check the release archives
+        run: ALL_TARGETS=1 bash .github/scripts/test-build-amp-archives.sh
+        shell: bash
+
   lint:
     name: Lint
     runs-on:
