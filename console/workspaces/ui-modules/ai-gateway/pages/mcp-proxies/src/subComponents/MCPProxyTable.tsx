@@ -31,18 +31,12 @@ import {
   type MCPProxyListItem,
 } from "@agent-management-platform/types";
 import { useResourceAccess } from "@agent-management-platform/feature-management";
-import { ResourceTable } from "@agent-management-platform/views";
-
-/** As on the agents table: the timestamp swaps for Delete on hover/focus; touch shows both. */
-const ROW_HOVER_SX = {
-  "& .mcp-actions": { display: "none" },
-  "&:hover .mcp-updated, &:focus-within .mcp-updated": { display: "none" },
-  "&:hover .mcp-actions, &:focus-within .mcp-actions": { display: "flex" },
-  "@media (hover: none)": {
-    "& .mcp-updated": { display: "flex", mr: 1 },
-    "& .mcp-actions": { display: "flex" },
-  },
-} as const;
+import {
+  RESOURCE_ROW_ACTIONS,
+  RESOURCE_ROW_ACTIONS_SX,
+  RESOURCE_ROW_TIME,
+  ResourceTable,
+} from "@agent-management-platform/views";
 
 interface MCPProxyTableProps {
   /** CTA shown in the empty state; the page owns how a server gets registered. */
@@ -119,7 +113,7 @@ export function MCPProxyTable({ createAction }: MCPProxyTableProps) {
                 key={proxyId ?? displayName}
                 hover
                 clickable={!!proxyId}
-                sx={proxyId && canWrite ? ROW_HOVER_SX : undefined}
+                sx={proxyId && canWrite ? RESOURCE_ROW_ACTIONS_SX : undefined}
                 onClick={() => {
                   if (!proxyId) return;
                   navigate(
@@ -139,11 +133,11 @@ export function MCPProxyTable({ createAction }: MCPProxyTableProps) {
                 </ResourceTable.Cell>
                 <ResourceTable.Cell align="right">
                   <Stack direction="row" alignItems="center" justifyContent="flex-end">
-                    <ResourceTable.Time className="mcp-updated">
+                    <ResourceTable.Time className={RESOURCE_ROW_TIME}>
                       {formatRelativeTime(proxy.updatedAt)}
                     </ResourceTable.Time>
                     {proxyId && canWrite ? (
-                      <Box className="mcp-actions">
+                      <Box className={RESOURCE_ROW_ACTIONS}>
                         <Button
                           variant="outlined"
                           color="error"

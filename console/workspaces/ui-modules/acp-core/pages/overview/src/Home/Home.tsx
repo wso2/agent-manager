@@ -35,7 +35,7 @@ import {
 import { Bot, Cpu, Lock, Network, Plug } from "@wso2/oxygen-ui-icons-react";
 import { useAuthHooks } from "@agent-management-platform/auth";
 import { HostingDiagram, type HostingVariant } from "./HostingDiagram";
-import { useListOrgAgents, useListProjects } from "@agent-management-platform/api-client";
+import { useListAllProjects, useListOrgAgents } from "@agent-management-platform/api-client";
 import { useResourceAccess } from "@agent-management-platform/feature-management";
 import {
   absoluteRouteMap,
@@ -46,7 +46,7 @@ import {
   RadioMark,
   TextInput,
   returnToState,
-  useAgentTypes,
+  useAgentTypesState,
   usePageFooter,
   useResourceSummaries,
   type AgentTypeOption,
@@ -248,7 +248,7 @@ export const Home: React.FC = () => {
   // Greeted by first name, else the sign-in username; with neither, just "Hello".
   const userName = userInfo?.givenName?.trim() || userInfo?.username?.trim();
   const summaries = useResourceSummaries();
-  const agentTypes = useAgentTypes();
+  const { agentTypes, isPending: agentTypesPending } = useAgentTypesState();
   const { canWrite: canWriteProject } = useResourceAccess("project");
 
   const [summaryStates, setSummaryStates] = useState<Record<string, ResourceSummaryState>>({});
@@ -260,8 +260,16 @@ export const Home: React.FC = () => {
     setFailed((prev) => new Set(prev).add(key));
   }, []);
 
-  const { data: agents, isLoading: isLoadingAgents } = useListOrgAgents({ orgName: orgId });
-  const { data: projects } = useListProjects({ orgName: orgId });
+  const {
+    data: agents,
+    isLoading: isLoadingAgents,
+    isError: agentsFailed,
+  } = useListOrgAgents({ orgName: orgId });
+  const {
+    data: projects,
+    isLoading: isLoadingProjects,
+    isError: projectsFailed,
+  } = useListAllProjects({ orgName: orgId });
   const projectList = useMemo(() => projects?.list ?? [], [projects]);
 
   const [kind, setKind] = useState<ResourceKind>("agent");
@@ -285,7 +293,8 @@ export const Home: React.FC = () => {
       description: "Build or register an agent and give it model and tool access.",
       icon: <Bot size={24} />,
       accent: "primary",
-      count: isLoadingAgents ? undefined : agents?.agents.length ?? 0,
+      // A failed request shows no count (as for zero) rather than claiming there are none.
+      count: isLoadingAgents ? undefined : agentsFailed ? 0 : agents?.agents.length ?? 0,
       suggested: true,
     },
     ...(mcp
@@ -324,8 +333,17 @@ export const Home: React.FC = () => {
     agentTypes.find((t) => t.key === agentTypeKey) ?? agentTypes[0];
   // Only the external type exists without the agent runtime module, so a
   // locked "platform-hosted" card shows what installing it would add.
-  const showLockedHosting = agentTypes.length < 2;
-  const projectName = projectChoice ?? projectList[0]?.metadata.name;
+  // Only once the agent types have settled: while the runtime module activates the list
+  // can hold just the external type, and the lock would be wrong.
+  const showLockedHosting = !agentTypesPending && agentTypes.length < 2;
+  // A choice made in another organization (the page stays mounted across orgs) is
+  // dropped rather than linking to a project this one doesn't have.
+  const projectName =
+    (projectChoice && projectList.some((p) => p.metadata.name === projectChoice)
+      ? projectChoice
+      : undefined) ?? projectList[0]?.metadata.name;
+  // Whether the org has projects is only known once the list has loaded.
+  const projectsKnown = !isLoadingProjects && !projectsFailed;
 
   const selectedOption = options.find((o) => o.kind === kind) ?? options[0];
 
@@ -337,7 +355,7 @@ export const Home: React.FC = () => {
   if (kind === "agent") {
     summaryLine = `Agent${agentType ? ` · ${hostingTitle(agentType.title)}` : ""}`;
     ctaLabel = agentType?.ctaLabel ?? "Create agent";
-    if (!canWriteProject && projectList.length === 0) ctaDisabled = true;
+    if (!projectsKnown || (!canWriteProject && projectList.length === 0)) ctaDisabled = true;
     onCreate = () => {
       if (projectName && agentType) {
         navigate(generatePath(agentType.route.path, { orgId, projectId: projectName }), {
@@ -350,7 +368,9 @@ export const Home: React.FC = () => {
         });
       }
     };
-    if (!projectName) ctaLabel = "Create a project first";
+    if (isLoadingProjects) ctaLabel = "Loading projects…";
+    else if (projectsFailed) ctaLabel = "Unable to load projects";
+    else if (!projectName) ctaLabel = "Create a project first";
   } else if (kind === "model") {
     // Models are coming soon: Continue opens their page, which says so.
     ctaLabel = "Continue";

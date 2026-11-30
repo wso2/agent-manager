@@ -20,7 +20,7 @@ import { useState } from "react";
 import { generatePath, useLocation, useNavigate, useParams } from "react-router-dom";
 import { Alert, Box, Button, Card, MenuItem, Skeleton, Stack, Typography } from "@wso2/oxygen-ui";
 import { Box as ProjectIcon, Plus } from "@wso2/oxygen-ui-icons-react";
-import { useListProjects } from "@agent-management-platform/api-client";
+import { useListAllProjects } from "@agent-management-platform/api-client";
 import { useResourceAccess } from "@agent-management-platform/feature-management";
 import { getErrorMessage } from "@agent-management-platform/shared-component";
 import { absoluteRouteMap } from "@agent-management-platform/types";
@@ -42,11 +42,16 @@ export function AgentProjectPicker() {
   const { orgId = "" } = useParams<{ orgId: string }>();
   const navigate = useNavigate();
   const location = useLocation();
-  const { data, isLoading, error } = useListProjects({ orgName: orgId });
+  // Every project, not just the first page: the picker must offer all of them.
+  const { data, isLoading, error } = useListAllProjects({ orgName: orgId });
   const { canWrite: canCreateProject } = useResourceAccess("project");
   const projects = data?.list ?? [];
   const [choice, setChoice] = useState<string>();
-  const projectId = choice ?? projects[0]?.metadata.name;
+  // A choice made in another organization (the page stays mounted when switching) is
+  // dropped rather than opening a project this one doesn't have.
+  const projectId =
+    (choice && projects.some((p) => p.metadata.name === choice) ? choice : undefined) ??
+    projects[0]?.metadata.name;
 
   const openAgents = () => {
     if (!projectId) return;

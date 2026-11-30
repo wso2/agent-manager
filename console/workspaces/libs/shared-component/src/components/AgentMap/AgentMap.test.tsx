@@ -127,6 +127,25 @@ describe("AgentMap", () => {
     expect(writeText).toHaveBeenCalledWith("http://localhost:9199/rpc");
   });
 
+  it("says when the URL could not be copied", async () => {
+    const writeText = vi.fn().mockRejectedValue(new Error("denied"));
+    vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
+    renderMap();
+    fireEvent.click(screen.getByRole("button", { name: "Copy http://localhost:9199/rpc" }));
+    expect(
+      await screen.findByRole("button", { name: "Couldn't copy http://localhost:9199/rpc" }),
+    ).toBeInTheDocument();
+  });
+
+  it("says so when there is no clipboard to copy to", async () => {
+    vi.stubGlobal("navigator", { ...navigator, clipboard: undefined });
+    renderMap();
+    fireEvent.click(screen.getByRole("button", { name: "Copy http://localhost:9199/rpc" }));
+    expect(
+      await screen.findByRole("button", { name: "Couldn't copy http://localhost:9199/rpc" }),
+    ).toBeInTheDocument();
+  });
+
   it("shows no React Flow attribution link", () => {
     renderMap();
     expect(screen.queryByRole("link", { name: "React Flow" })).not.toBeInTheDocument();

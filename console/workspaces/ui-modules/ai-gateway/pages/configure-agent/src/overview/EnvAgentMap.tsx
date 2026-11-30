@@ -21,13 +21,13 @@ import { useNavigate } from "react-router-dom";
 import {
   useGetAgent,
   useGetAgentCard,
-  useListAgentMCPConfigs,
-  useListAgentModelConfigs,
+  useListAllAgentMCPConfigs,
+  useListAllAgentModelConfigs,
   useListCatalogLLMProviders,
   useListLLMProviderTemplates,
 } from "@agent-management-platform/api-client";
 import { useResourceAccess } from "@agent-management-platform/feature-management";
-import { Alert, Stack } from "@wso2/oxygen-ui";
+import { Alert, Skeleton, Stack } from "@wso2/oxygen-ui";
 import {
   AgentMap,
   NESTED_CARD_SX,
@@ -48,7 +48,6 @@ import { summarizeAgentCard } from "./agentCardSummary";
 import { buildLLMProviderViewHref, buildMCPProxyViewHref } from "./configureTabLink";
 import { getProviderAvatarColor } from "./providerAvatar";
 import { useAgentSetupState } from "./useAgentSetupState";
-import { useAllConfigs } from "./useAllConfigs";
 import { ViewApiKeyButton } from "./ViewApiKeyButton";
 
 interface EnvAgentMapProps {
@@ -84,16 +83,18 @@ export function EnvAgentMap({ orgId, projectId, agentId, envId, external }: EnvA
   const { status } = useAgentSetupState(orgId, projectId, agentId, envId);
   const { data: agent } = useGetAgent({ orgName: orgId, projName: projectId, agentName: agentId });
   const isA2A = servesA2A(agent);
-  const { data: cardData } = useGetAgentCard(
+  const { data: cardData, isError: cardFailed } = useGetAgentCard(
     { orgName: orgId, projName: projectId, agentName: agentId, envId },
     { enabled: isA2A },
   );
-  const { data: modelList, isError: modelsFailed } = useAllConfigs(
-    useListAgentModelConfigs, orgId, projectId, agentId,
-  );
-  const { data: mcpList, isError: mcpFailed } = useAllConfigs(
-    useListAgentMCPConfigs, orgId, projectId, agentId,
-  );
+  // Every config, every page: a binding for this environment can be anywhere in the list.
+  const listParams = { orgName: orgId, projName: projectId, agentName: agentId };
+  const { data: modelList, isError: modelsFailed } = useListAllAgentModelConfigs(listParams);
+  const { data: mcpList, isError: mcpFailed } = useListAllAgentMCPConfigs(listParams);
+  // Still loading: no data yet and no failure. Shown as loading, never as an empty list.
+  const modelsLoading = !modelList && !modelsFailed;
+  const mcpLoading = !mcpList && !mcpFailed;
+  const cardLoading = isA2A && cardData === undefined && !cardFailed;
   // The provider's logo: the catalog entry (providerName is its handle) names a template,
   // whose metadata carries the logo, as on the LLM provider's own page. One request each,
   // shared by every provider.
@@ -171,11 +172,20 @@ export function EnvAgentMap({ orgId, projectId, agentId, envId, external }: EnvA
   }
   // An A2A agent can add an interface from the map: in the interfaces' place while it has no
   // card yet (registering one), else below them.
-  const canAddInterface = canWrite && isA2A;
+  // Only once the card is known: registering is for an agent with no card yet.
+  const canAddInterface = canWrite && isA2A && !cardLoading && !cardFailed;
 
   // A list that failed to load is not an empty one: say so, and offer no Add for it, so
   // nobody creates a duplicate of a config the map couldn't show.
-  const failed = [modelsFailed && "LLM providers", mcpFailed && "MCP servers"].filter(Boolean);
+  const failed = [
+    isA2A && cardFailed && "agent card",
+    modelsFailed && "LLM providers",
+    mcpFailed && "MCP servers",
+  ].filter(Boolean);
+
+  if (modelsLoading || mcpLoading || cardLoading) {
+    return <Skeleton variant="rounded" height={720} aria-label="Loading the agent map" />;
+  }
 
   return (
     <Stack spacing={2}>

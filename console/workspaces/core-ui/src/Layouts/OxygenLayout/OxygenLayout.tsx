@@ -54,7 +54,7 @@ export function OxygenLayout() {
   const [profileOpen, setProfileOpen] = useState(false);
   const { userInfo, logout } = useAuthHooks();
   const navigate = useNavigate();
-  const { orgId } = useParams();
+  const { orgId, projectId, agentId } = useParams();
   const profileManagementEnabled = useFeatureFlag("enableProfileManagement");
   // Only for the avatar's picture: a missing profile keeps the initial rather
   // than popping an error over a page that loaded fine.
@@ -98,13 +98,22 @@ export function OxygenLayout() {
 
   const navigationItems = useNavigationItems();
   const agentTabs = useAgentTabs();
-  const agentFrame = useMemo(
-    () =>
-      agentTabs.length > 0
-        ? { tabPaths: agentTabs.map((tab) => tab.href), Header: AgentFrameHeader }
-        : null,
-    [agentTabs],
-  );
+  // On an agent's pages the agent header frames them. Without tabs (an internal agent
+  // with no environment yet) it still frames the overview, so its Edit and details stay.
+  const agentOverviewPath =
+    orgId && projectId && agentId
+      ? generatePath(absoluteRouteMap.children.org.children.projects.children.agents.path, {
+          orgId,
+          projectId,
+          agentId,
+        })
+      : null;
+  const agentFrame = useMemo(() => {
+    if (agentTabs.length > 0) {
+      return { tabPaths: agentTabs.map((tab) => tab.href), Header: AgentFrameHeader };
+    }
+    return agentOverviewPath ? { tabPaths: [agentOverviewPath], Header: AgentFrameHeader } : null;
+  }, [agentTabs, agentOverviewPath]);
   const mainItems = navigationItems.filter((item) => item.type === "item");
   const groupedItems = navigationItems.filter(
     (item) => item.type === "section",

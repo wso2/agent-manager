@@ -26,7 +26,7 @@ const hoisted = vi.hoisted(() => ({
 }));
 
 vi.mock("@agent-management-platform/api-client", () => ({
-  useListProjects: () => hoisted.projects,
+  useListAllProjects: () => hoisted.projects,
 }));
 vi.mock("@agent-management-platform/feature-management", () => ({
   useResourceAccess: () => ({ canRead: true, canWrite: hoisted.canWrite }),
@@ -78,6 +78,24 @@ describe("AgentProjectPicker", () => {
     fireEvent.click(within(screen.getByRole("listbox")).getByText("Support"));
     fireEvent.click(screen.getByRole("button", { name: "Go to agents" }));
     expect(screen.getByText("at /org/acme/project/support/agents")).toBeInTheDocument();
+  });
+
+  it("drops a choice the current organization doesn't have", () => {
+    const { rerender } = renderPicker();
+    fireEvent.mouseDown(screen.getByRole("combobox", { name: "Project" }));
+    fireEvent.click(within(screen.getByRole("listbox")).getByText("Support"));
+    // Another organization, with other projects, on the same mounted page.
+    hoisted.projects = { data: { list: [project("billing", "Billing")] }, isLoading: false, error: null };
+    rerender(
+      <MemoryRouter initialEntries={["/org/acme/agents"]}>
+        <Routes>
+          <Route path="/org/:orgId/agents" element={<AgentProjectPicker />} />
+          <Route path="*" element={<Destination />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Go to agents" }));
+    expect(screen.getByText("at /org/acme/project/billing/agents")).toBeInTheDocument();
   });
 
   it("offers to create a project when there is none", () => {

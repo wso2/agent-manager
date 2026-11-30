@@ -37,7 +37,12 @@ import {
   useConfirmationDialog,
 } from "@agent-management-platform/shared-component";
 import { absoluteRouteMap } from "@agent-management-platform/types";
-import { FadeIn, ResourceTable } from "@agent-management-platform/views";
+import {
+  RESOURCE_ROW_ACTIONS,
+  RESOURCE_ROW_ACTIONS_SX,
+  RESOURCE_ROW_TIME,
+  ResourceTable,
+} from "@agent-management-platform/views";
 import { useResourceAccess } from "@agent-management-platform/feature-management";
 
 interface LLMProviderTableProps {
@@ -51,7 +56,6 @@ export function LLMProviderTable({ createAction }: LLMProviderTableProps) {
   const [searchValue, setSearchValue] = useState("");
   const [page, setPage] = useState(0);
   const [rowsPerPage, setRowsPerPage] = useState(5);
-  const [hoveredId, setHoveredId] = useState<string | null>(null);
   const { addConfirmation } = useConfirmationDialog();
   const { canWrite } = useResourceAccess("llm_provider");
 
@@ -182,10 +186,7 @@ export function LLMProviderTable({ createAction }: LLMProviderTableProps) {
                       ),
                     )
                   }
-                  onMouseEnter={() => setHoveredId(provider.uuid)}
-                  onMouseLeave={() => setHoveredId(null)}
-                  onFocus={() => setHoveredId(provider.uuid)}
-                  onBlur={() => setHoveredId(null)}
+                  sx={canWrite ? RESOURCE_ROW_ACTIONS_SX : undefined}
                 >
                   {/* Name */}
                   <ResourceTable.Cell>
@@ -228,8 +229,14 @@ export function LLMProviderTable({ createAction }: LLMProviderTableProps) {
                       spacing={1}
                       justifyContent="flex-end"
                     >
-                      {hoveredId === provider.uuid && canWrite ? (
-                        <FadeIn>
+                      {provider.createdAt && (
+                        <ResourceTable.Time className={RESOURCE_ROW_TIME}>
+                          {formatRelativeTime(provider.createdAt)}
+                        </ResourceTable.Time>
+                      )}
+                      {/* In the tab order even while hidden: tabbing to it reveals it. */}
+                      {canWrite && (
+                        <Box className={RESOURCE_ROW_ACTIONS}>
                           <Button
                               variant="outlined"
                               color="error"
@@ -254,12 +261,8 @@ export function LLMProviderTable({ createAction }: LLMProviderTableProps) {
                             >
                               Delete
                             </Button>
-                        </FadeIn>
-                      ) : provider.createdAt ? (
-                        <ResourceTable.Time>
-                          {formatRelativeTime(provider.createdAt)}
-                        </ResourceTable.Time>
-                      ) : null}
+                        </Box>
+                      )}
                     </Stack>
                   </ResourceTable.Cell>
                 </ResourceTable.Row>

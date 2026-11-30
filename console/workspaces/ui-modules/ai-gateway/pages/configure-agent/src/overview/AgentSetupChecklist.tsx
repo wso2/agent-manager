@@ -17,10 +17,14 @@
  */
 
 import type { ReactNode } from "react";
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import { Box, Button, Divider, Stack, Typography } from "@wso2/oxygen-ui";
 import { Cpu, Network, Wrench } from "@wso2/oxygen-ui-icons-react";
-import { buildConfigureTabHref, SecondaryText } from "@agent-management-platform/views";
+import {
+  buildConfigureTabHref,
+  returnToState,
+  SecondaryText,
+} from "@agent-management-platform/views";
 import { buildAddLLMProviderHref } from "./configureTabLink";
 import { useAgentSetupState } from "./useAgentSetupState";
 import { ViewApiKeyButton } from "./ViewApiKeyButton";
@@ -47,6 +51,7 @@ interface StepProps {
 function SetupStep({
   icon, title, optional, description, actionLabel, href, primary, last,
 }: StepProps) {
+  const location = useLocation();
   return (
     <Stack direction="row" alignItems="center" spacing={2} sx={{ pt: 2, pb: last ? 0 : 2 }}>
       <Box
@@ -76,6 +81,8 @@ function SetupStep({
       <Button
         component={Link}
         to={href}
+        // Create pages return to the overview they were opened from.
+        state={returnToState(location)}
         variant={primary ? "contained" : "outlined"}
         sx={{ borderRadius: 999, flexShrink: 0 }}
       >

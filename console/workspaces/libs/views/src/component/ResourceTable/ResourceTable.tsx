@@ -72,6 +72,45 @@ const tableSx: SxProps<Theme> = (theme) => {
   };
 };
 
+/** Class of a row's timestamp, which gives way to the row's actions on hover or focus. */
+export const RESOURCE_ROW_TIME = 'resource-row-time';
+/** Class of a row's actions (e.g. Delete), shown in place of the timestamp. */
+export const RESOURCE_ROW_ACTIONS = 'resource-row-actions';
+
+/**
+ * Row `sx` that swaps the timestamp for the actions while the row is hovered or holds
+ * focus. The actions are only visually hidden otherwise, never `display: none`, so they
+ * stay in the tab order: tabbing to Delete reveals it. Touch screens show both.
+ */
+export const RESOURCE_ROW_ACTIONS_SX = {
+  [`& .${RESOURCE_ROW_ACTIONS}`]: {
+    position: 'absolute',
+    width: 1,
+    height: 1,
+    overflow: 'hidden',
+    clipPath: 'inset(50%)',
+    whiteSpace: 'nowrap',
+  },
+  [`&:hover .${RESOURCE_ROW_ACTIONS}, &:focus-within .${RESOURCE_ROW_ACTIONS}`]: {
+    position: 'static',
+    width: 'auto',
+    height: 'auto',
+    overflow: 'visible',
+    clipPath: 'none',
+  },
+  [`&:hover .${RESOURCE_ROW_TIME}, &:focus-within .${RESOURCE_ROW_TIME}`]: { display: 'none' },
+  '@media (hover: none)': {
+    [`& .${RESOURCE_ROW_TIME}`]: { display: 'flex', mr: 1 },
+    [`& .${RESOURCE_ROW_ACTIONS}`]: {
+      position: 'static',
+      width: 'auto',
+      height: 'auto',
+      overflow: 'visible',
+      clipPath: 'none',
+    },
+  },
+} as const;
+
 export interface ResourceTableProps {
   children: ReactNode;
   /** Keeps the columns readable on narrow screens; the page scrolls sideways below it. */

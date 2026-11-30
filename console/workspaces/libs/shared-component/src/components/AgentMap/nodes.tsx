@@ -27,7 +27,7 @@ import {
   type NodeProps,
 } from "@xyflow/react";
 import { Avatar, Box, Chip, IconButton, Stack, Tooltip, Typography } from "@wso2/oxygen-ui";
-import { Check, Copy, Cpu, Plus, Sparkles, Wrench } from "@wso2/oxygen-ui-icons-react";
+import { Check, Copy, Cpu, Plus, Sparkles, Wrench, X } from "@wso2/oxygen-ui-icons-react";
 import { getAvatarInitials, SecondaryText } from "@agent-management-platform/views";
 import type { AgentMapResource } from "./types";
 import {
@@ -103,19 +103,41 @@ function RowFrame({ children, dashed, onClick, ariaLabel }: {
   );
 }
 
-/** Copies an interface URL; shows a tick for a moment once it is on the clipboard. */
+/**
+ * Copies an interface URL. A tick shows for a moment once it is on the clipboard; if the
+ * clipboard is unavailable (e.g. an insecure origin) or the write is refused, it says so.
+ */
 export function CopyUrlButton({ url }: { url: string }) {
-  const [copied, setCopied] = useState(false);
-  const copy = () => {
-    void navigator.clipboard?.writeText(url).then(() => {
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1500);
-    });
+  const [result, setResult] = useState<"copied" | "failed" | null>(null);
+  const show = (next: "copied" | "failed") => {
+    setResult(next);
+    setTimeout(() => setResult(null), next === "copied" ? 1500 : 3000);
   };
+  const copy = async () => {
+    try {
+      if (!navigator.clipboard?.writeText) throw new Error("Clipboard unavailable");
+      await navigator.clipboard.writeText(url);
+      show("copied");
+    } catch {
+      show("failed");
+    }
+  };
+  let title = "Copy URL";
+  if (result === "copied") title = "Copied";
+  if (result === "failed") title = "Couldn't copy. Select the URL and copy it instead.";
   return (
-    <Tooltip title={copied ? "Copied" : "Copy URL"}>
-      <IconButton size="small" className="nodrag nopan" aria-label={`Copy ${url}`} onClick={copy}>
-        {copied ? <Check size={14} /> : <Copy size={14} />}
+    <Tooltip title={title} open={result === "failed" ? true : undefined}>
+      <IconButton
+        size="small"
+        className="nodrag nopan"
+        // Says the copy failed to screen readers too, not only in the tooltip.
+        aria-label={result === "failed" ? `Couldn't copy ${url}` : `Copy ${url}`}
+        color={result === "failed" ? "error" : "default"}
+        onClick={() => void copy()}
+      >
+        {result === "copied" && <Check size={14} />}
+        {result === "failed" && <X size={14} />}
+        {result === null && <Copy size={14} />}
       </IconButton>
     </Tooltip>
   );

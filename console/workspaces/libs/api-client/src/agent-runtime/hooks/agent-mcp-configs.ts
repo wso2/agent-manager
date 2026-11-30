@@ -35,6 +35,7 @@ import {
   agentConfigDocumentFromUpdateRequest,
   agentConfigFromDocument,
   agentConfigListFromDocuments,
+  listAllConfigDocuments,
 } from "../apis/agent-config-documents";
 import type {
   AgentMCPConfigListResponse,
@@ -71,6 +72,20 @@ export function useListAgentMCPConfigs(
     queryKey: [QUERY_KEY, "list", params, query],
     queryFn: async () =>
       agentConfigListFromDocuments(await listAgentMCPConfigs(params, query, getToken), params.agentName ?? ""),
+    enabled: !!params.orgName && !!params.projName && !!params.agentName,
+  });
+}
+
+/** Every config of the agent, every page: for views that must show all of them. */
+export function useListAllAgentMCPConfigs(params: ListAgentMCPConfigsPathParams) {
+  const { getToken } = useAuthHooks();
+  return useApiQuery<AgentMCPConfigListResponse>({
+    queryKey: [QUERY_KEY, "list-all", params],
+    queryFn: async () =>
+      agentConfigListFromDocuments(
+        await listAllConfigDocuments(listAgentMCPConfigs, params, getToken),
+        params.agentName ?? "",
+      ),
     enabled: !!params.orgName && !!params.projName && !!params.agentName,
   });
 }

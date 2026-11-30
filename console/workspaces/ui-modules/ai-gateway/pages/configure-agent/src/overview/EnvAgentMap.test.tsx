@@ -34,6 +34,7 @@ const state = vi.hoisted(() => ({
   card: { data: undefined as unknown, isLoading: false, isError: false },
   llmList: { data: undefined as unknown, isError: false },
   mcpList: { data: undefined as unknown, isError: false },
+  fullListsPending: false,
   mapProps: undefined as undefined | Record<string, unknown>,
 }));
 
@@ -42,8 +43,13 @@ vi.mock("@agent-management-platform/api-client", () => ({
   // Like the real hook, a disabled query (not an A2A agent) has no data.
   useGetAgentCard: (_params: unknown, options?: { enabled?: boolean }) =>
     options?.enabled === false ? { data: undefined, isLoading: false, isError: false } : state.card,
+  // The setup state checks for any config with a one-item page; the map lists every page.
   useListAgentModelConfigs: () => state.llmList,
   useListAgentMCPConfigs: () => state.mcpList,
+  // The map's full lists can still be loading after the setup state's one-item pages land.
+  useListAllAgentModelConfigs: () =>
+    state.fullListsPending ? { data: undefined, isError: false } : state.llmList,
+  useListAllAgentMCPConfigs: () => state.mcpList,
   useListCatalogLLMProviders: () => ({
     data: { entries: [{ handle: "openai-prov", template: "openai" }] },
   }),
@@ -130,6 +136,7 @@ beforeEach(() => {
   state.llmList = list([llm("l1", "chat")]);
   state.mcpList = list([]);
   state.mapProps = undefined;
+  state.fullListsPending = false;
 });
 
 describe("EnvAgentMap", () => {
@@ -206,6 +213,20 @@ describe("EnvAgentMap", () => {
     expect(screen.getByRole("alert")).toHaveTextContent("Unable to load the agent's LLM providers");
     expect(map().onAddModel).toBeUndefined();
     expect(map().onAddMcpServer).toBeDefined();
+  });
+
+  it("shows the map as loading, not empty, until the config lists arrive", () => {
+    state.fullListsPending = true;
+    renderPanel();
+    expect(screen.getByLabelText("Loading the agent map")).toBeInTheDocument();
+    expect(screen.queryByTestId("agent-map")).not.toBeInTheDocument();
+  });
+
+  it("says when the agent card fails, and offers no registration while it is unknown", () => {
+    state.card = { data: undefined, isLoading: false, isError: true };
+    renderPanel();
+    expect(screen.getByRole("alert")).toHaveTextContent("Unable to load the agent's agent card");
+    expect(map().onAddInterface).toBeUndefined();
   });
 
   it("offers nothing to add without write access", () => {

@@ -24,7 +24,11 @@ import {
   type PluginNavItemContribution,
   type UIModuleManifest,
 } from "@agent-management-platform/types";
-import { usePageFooter, type ExternalModule } from "@agent-management-platform/views";
+import {
+  useAgentFrame,
+  usePageFooter,
+  type ExternalModule,
+} from "@agent-management-platform/views";
 import { PluginActivators, PluginProvider } from "../../plugins";
 import { MountPoints } from "../../types";
 import { OxygenLayout } from "./OxygenLayout";
@@ -189,9 +193,12 @@ const runtimeConfig = (window as unknown as { __RUNTIME_CONFIG__: Record<string,
 // Pages render the layout footer through PageContent (as PageLayout does).
 function Where() {
   const footer = usePageFooter();
+  const frame = useAgentFrame();
   return (
     <PageContent footer={footer}>
       <div data-testid="where">{useLocation().pathname}</div>
+      {/* The pages the agent header frames, for the agent-frame tests. */}
+      <div data-testid="framed">{frame ? frame.tabPaths.join(",") : "none"}</div>
     </PageContent>
   );
 }
@@ -385,6 +392,19 @@ describe("OxygenLayout navigation", () => {
       "href",
       "/org/acme/projects",
     );
+  });
+
+  it("keeps the agent header on the overview of an agent with no tabs", () => {
+    // An internal agent with no environment yet has no agent pages to tab between.
+    mocks.agent = { data: { provisioning: { type: "internal" } }, isLoading: false };
+    mocks.envs = { environments: [], isLoading: false };
+    renderAt("/org/acme/project/p1/agents/a1");
+    expect(screen.getByTestId("framed")).toHaveTextContent("/org/acme/project/p1/agents/a1");
+  });
+
+  it("frames no page outside an agent", () => {
+    renderAt("/org/acme/overview");
+    expect(screen.getByTestId("framed")).toHaveTextContent("none");
   });
 
   it("shows no menu outside an org", () => {

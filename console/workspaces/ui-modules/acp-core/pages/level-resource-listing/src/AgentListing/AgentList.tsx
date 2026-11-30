@@ -32,6 +32,9 @@ import {
   User,
 } from "@wso2/oxygen-ui-icons-react";
 import {
+  RESOURCE_ROW_ACTIONS,
+  RESOURCE_ROW_ACTIONS_SX,
+  RESOURCE_ROW_TIME,
   ResourceTable,
   displayAgentSubType,
   displayProvisionTypes,
@@ -54,16 +57,6 @@ import {
 const projectRoutes = absoluteRouteMap.children.org.children.projects;
 const ROWS_PER_PAGE_OPTIONS = [5, 10, 25];
 
-/** Timestamp swaps for the Delete button on hover/focus; touch shows both. */
-const ROW_HOVER_SX = {
-  "& .agent-actions": { display: "none" },
-  "&:hover .agent-updated, &:focus-within .agent-updated": { display: "none" },
-  "&:hover .agent-actions, &:focus-within .agent-actions": { display: "flex" },
-  "@media (hover: none)": {
-    "& .agent-updated": { display: "flex", mr: 1 },
-    "& .agent-actions": { display: "flex" },
-  },
-} as const;
 
 function AgentListSkeleton() {
   return (
@@ -225,7 +218,7 @@ export const AgentList: React.FC<AgentListProps> = ({ showCreateAction = false }
                   key={agent.name}
                   hover
                   clickable
-                  sx={canDelete ? ROW_HOVER_SX : undefined}
+                  sx={canDelete ? RESOURCE_ROW_ACTIONS_SX : undefined}
                   onClick={() =>
                     navigate(
                       generatePath(projectRoutes.children.agents.path, {
@@ -258,11 +251,11 @@ export const AgentList: React.FC<AgentListProps> = ({ showCreateAction = false }
                       justifyContent="flex-end"
                       sx={{ minWidth: 150 }}
                     >
-                      <ResourceTable.Time className="agent-updated">
+                      <ResourceTable.Time className={RESOURCE_ROW_TIME}>
                         {formatRelativeTime(agent.createdAt, { fallback: "—" })}
                       </ResourceTable.Time>
                       {canDelete && (
-                        <Box className="agent-actions">
+                        <Box className={RESOURCE_ROW_ACTIONS}>
                           <Button
                             variant="outlined"
                             color="error"

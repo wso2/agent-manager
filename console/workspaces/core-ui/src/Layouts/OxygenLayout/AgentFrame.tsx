@@ -44,6 +44,7 @@ import {
   getAvatarInitials,
   PageMetaItem,
   SecondaryText,
+  returnToState,
   type ReturnToState,
 } from "@agent-management-platform/views";
 import type { AgentTab } from "./navigationItems";
@@ -222,6 +223,8 @@ export function AgentFrameHeader({ actions }: AgentFrameHeaderProps) {
                         projectId,
                         agentId,
                       }),
+                      // The edit page returns to the tab it was opened from.
+                      { state: returnToState(location) },
                     )
                   }
                   sx={(theme) => ({
