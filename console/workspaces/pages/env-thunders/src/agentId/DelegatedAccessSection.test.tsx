@@ -17,7 +17,10 @@
 
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
-import { DelegatedAccessSection } from "./DelegatedAccessSection";
+import {
+  DelegatedAccessSection,
+  chooseDelegatedAccessTarget,
+} from "./DelegatedAccessSection";
 
 const agent = {
   orgName: "agent-manager-team",
@@ -80,6 +83,7 @@ describe("DelegatedAccessSection", () => {
       ["https://default-dev.thunder.amp.example.com", "https://default-dev.thunder.amp.example.com"],
       ["https://default-dev.thunder.amp.example.com/", "https://default-dev.thunder.amp.example.com"],
       ["http://default-default.thunder.amp.localhost:8080", "http://default-default.thunder.amp.localhost:8080"],
+      ["https://thunder.example.com/oauth2/token", "https://thunder.example.com"],
     ])(
       "opens the agent in the environment's ThunderID console for issuer %s",
       (issuerUrl, expectedBase) => {
@@ -91,7 +95,7 @@ describe("DelegatedAccessSection", () => {
             isExternal={false}
           />,
         );
-        const link = screen.getByRole("link", { name: "Open in ThunderID Console" });
+        const link = screen.getByRole("link", { name: "Open in ThunderID console" });
         expect(link).toHaveAttribute("href", `${expectedBase}/console/agents/identity-1`);
         expect(link).toHaveAttribute("rel", "noopener noreferrer");
         expect(screen.getByText(/Delegated mode/)).toBeInTheDocument();
@@ -167,4 +171,34 @@ describe("DelegatedAccessSection", () => {
       }
     },
   );
+
+  describe("chooseDelegatedAccessTarget", () => {
+    const ipConsole = "https://console.example.com/iam/";
+
+    it("waits for the runtime config", () => {
+      expect(chooseDelegatedAccessTarget(undefined, ipConsole)).toBeUndefined();
+      expect(chooseDelegatedAccessTarget(undefined, undefined)).toBeUndefined();
+    });
+
+    it("uses Identity Platform in CP_MANAGED mode", () => {
+      expect(
+        chooseDelegatedAccessTarget({ identityControlPlaneEnabled: true }, ipConsole),
+      ).toBe("identityPlatform");
+    });
+
+    it.each([{ identityControlPlaneEnabled: false }, {}])(
+      "uses ThunderID on-prem in legacy mode (%o)",
+      (runtimeConfig) => {
+        for (const consoleUrl of [undefined, "$IDENTITY_PLATFORM_URL"]) {
+          expect(chooseDelegatedAccessTarget(runtimeConfig, consoleUrl)).toBe("thunder");
+        }
+      },
+    );
+
+    it("hides the section in legacy mode when an Identity Platform console is configured", () => {
+      expect(
+        chooseDelegatedAccessTarget({ identityControlPlaneEnabled: false }, ipConsole),
+      ).toBeUndefined();
+    });
+  });
 });

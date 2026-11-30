@@ -18,14 +18,8 @@
 import { Button, Divider, Stack, Typography } from "@wso2/oxygen-ui";
 import { ExternalLink } from "@wso2/oxygen-ui-icons-react";
 
-/**
- * Where the agent's delegated access is configured:
- * - "identityPlatform": CP_MANAGED mode, the agent lives in Identity Platform
- *   and consoleUrl is the Identity Platform console.
- * - "thunder": LEGACY_DIRECT mode, the agent lives directly in this
- *   environment's own ThunderID instance and consoleUrl is that instance's
- *   issuer URL; its native console is served under `/console`.
- */
+// The console the agent's delegated access is set up in: Identity Platform
+// (CP_MANAGED) or the environment's own ThunderID instance (LEGACY_DIRECT).
 export type DelegatedAccessTarget = "identityPlatform" | "thunder";
 
 interface DelegatedAccessSectionProps {
@@ -65,6 +59,20 @@ export function resolveBaseUrl(consoleUrl?: string): URL | undefined {
   return destination;
 }
 
+/**
+ * Picks the console to link to, or undefined to hide the section. Waits for the
+ * runtime config so a CP_MANAGED agent is never briefly linked to ThunderID, and
+ * hides the ThunderID target on SaaS, whose users can't reach those consoles.
+ */
+export function chooseDelegatedAccessTarget(
+  runtimeConfig: { identityControlPlaneEnabled?: boolean } | undefined,
+  identityPlatformConsoleUrl?: string,
+): DelegatedAccessTarget | undefined {
+  if (!runtimeConfig) return undefined;
+  if (runtimeConfig.identityControlPlaneEnabled === true) return "identityPlatform";
+  return resolveBaseUrl(identityPlatformConsoleUrl) ? undefined : "thunder";
+}
+
 const isSafeSegment = (value?: string) =>
   Boolean(value) && value !== "." && value !== "..";
 
@@ -85,7 +93,8 @@ export function DelegatedAccessSection({
   let href: string | undefined;
   if (identityId && isSafeSegment(identityId)) {
     if (isThunder) {
-      href = `${basePath}/console/agents/${encodeURIComponent(identityId)}`;
+      // ThunderID serves its console at the host root, whatever the issuer's path.
+      href = `${destination.origin}/console/agents/${encodeURIComponent(identityId)}`;
     } else if (isSafeSegment(orgName) && isSafeSegment(projectName)) {
       href = `${basePath}/organizations/${encodeURIComponent(orgName)}/projects/${encodeURIComponent(projectName)}/agents/${encodeURIComponent(identityId)}`;
     }
@@ -144,7 +153,7 @@ export function DelegatedAccessSection({
             startIcon={<ExternalLink size={16} />}
             sx={{ alignSelf: "flex-start" }}
           >
-            {isThunder ? "Open in ThunderID Console" : "Configure in Identity Platform"}
+            {isThunder ? "Open in ThunderID console" : "Configure in Identity Platform"}
           </Button>
         ) : (
           <Typography variant="body2" color="text.secondary">

@@ -79,7 +79,7 @@ import {
   useUnsavedChangesGuard,
 } from "@agent-management-platform/shared-component";
 import { useAssignmentDelta } from "../subComponents/agentIdentity/useAssignmentDelta";
-import { DelegatedAccessSection, resolveBaseUrl } from "./DelegatedAccessSection";
+import { DelegatedAccessSection, chooseDelegatedAccessTarget } from "./DelegatedAccessSection";
 
 type IdentityItem = {
   id: string;
@@ -269,7 +269,11 @@ const AgentIdentitySection: React.FC<AgentIdentitySectionProps> = ({
 
   const { data: identityAgentsData, isLoading: isLoadingIdentityAgents } =
     useListAgentIdentityAgents({ orgName: orgId, envName: envId });
-  const { data: runtimeConfig } = useRuntimeConfig();
+  const { data: runtimeConfig, isError: isRuntimeConfigError } = useRuntimeConfig();
+  const delegatedAccessTarget = chooseDelegatedAccessTarget(
+    runtimeConfig,
+    globalConfig.identityPlatformConsoleUrl,
+  );
   const { data: allRolesData, isLoading: isLoadingAllRoles } = useListAgentIdentityRoles(
     { orgName: orgId, envName: envId },
     { offset: 0, limit: CATALOG_PAGE_SIZE },
@@ -634,33 +638,28 @@ const AgentIdentitySection: React.FC<AgentIdentitySectionProps> = ({
               </Typography>
             </Alert>
           )}
-          {/* Wait for the runtime config before choosing a target: guessing
-              while it loads would briefly link a CP_MANAGED (SaaS) agent to
-              its environment's ThunderID console instead of Identity Platform.
-              The ThunderID target is on-prem only: a deployment that has an
-              Identity Platform console configured (SaaS) but is still on
-              LEGACY_DIRECT keeps the section hidden, since its users have no
-              access to the per-environment ThunderID consoles. */}
-          {runtimeConfig && (
-            runtimeConfig.identityControlPlaneEnabled === true ? (
-              <DelegatedAccessSection
-                target="identityPlatform"
-                consoleUrl={globalConfig.identityPlatformConsoleUrl}
-                orgName={orgId}
-                projectName={projectId}
-                identityId={provisioned ? binding.agentId : undefined}
-                isExternal={isExternal}
-              />
-            ) : !resolveBaseUrl(globalConfig.identityPlatformConsoleUrl) && (
-              <DelegatedAccessSection
-                target="thunder"
-                consoleUrl={thunderInstance?.issuerUrl}
-                orgName={orgId}
-                projectName={projectId}
-                identityId={provisioned ? binding.agentId : undefined}
-                isExternal={isExternal}
-              />
-            )
+          {/* A ThunderID lookup error is already shown above; only a failed
+              runtime config needs its own note, or the section just vanishes. */}
+          {isRuntimeConfigError ? (
+            <Alert severity="warning">
+              <Typography variant="body2">
+                Delegated access (OBO) setup is unavailable because the console
+                configuration failed to load. Refresh the page to try again.
+              </Typography>
+            </Alert>
+          ) : delegatedAccessTarget && (
+            <DelegatedAccessSection
+              target={delegatedAccessTarget}
+              consoleUrl={
+                delegatedAccessTarget === "identityPlatform"
+                  ? globalConfig.identityPlatformConsoleUrl
+                  : thunderInstance?.issuerUrl
+              }
+              orgName={orgId}
+              projectName={projectId}
+              identityId={provisioned ? binding.agentId : undefined}
+              isExternal={isExternal}
+            />
           )}
         </Stack>
       </TabPanel>
