@@ -189,6 +189,9 @@ func TestShadowAgentDiscoveryAPI_Catalog(t *testing.T) {
 		case "bedrock":
 			require.NotNil(t, p.CredentialChoice, "Bedrock needs at least one service")
 			assert.Equal(t, []string{"scanAgentCore", "scanAgentRegistry", "scanClassicAgents"}, p.CredentialChoice.Fields)
+		case "google":
+			require.NotNil(t, p.CredentialChoice, "Google needs at least one service")
+			assert.Equal(t, []string{"scanAgentRuntime", "scanAgentRegistry"}, p.CredentialChoice.Fields)
 		}
 	}
 	assert.Equal(t, []string{"openai", "anthropic", "bedrock", "google", "foundry", "custom", "github"}, names)

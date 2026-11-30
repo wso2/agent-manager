@@ -455,15 +455,27 @@ func TestShadowServiceOptions(t *testing.T) {
 	require.ErrorIs(t, err, utils.ErrInvalidInput)
 	assert.Contains(t, err.Error(), "Select at least one Bedrock service to scan.")
 
-	// Google: the engines are always listed, so the registry can be unticked.
-	_, err = svc.CreateConnection(auditableCtx(t), shadowTestOU, ShadowConnectionInput{
-		Name: "g", Provider: models.ShadowProviderGoogle, Settings: map[string]any{
+	// Google: either service can be unticked, but not both.
+	google := func(name string, off ...string) ShadowConnectionInput {
+		settings := map[string]any{
 			"projectIds": []any{"my-agents-project"}, "locations": []any{"us-central1"}, "serviceAccountJson": `{"type":"service_account"}`,
-			sa.OptGoogleRegistry: false,
-		},
-	})
+		}
+		for _, k := range off {
+			settings[k] = false
+		}
+		return ShadowConnectionInput{Name: name, Provider: models.ShadowProviderGoogle, Settings: settings}
+	}
+	_, err = svc.CreateConnection(auditableCtx(t), shadowTestOU, google("g", sa.OptGoogleRegistry))
 	require.NoError(t, err)
 	assert.Equal(t, []string{sa.OptGoogleRegistry}, stored.Config.DisabledServices)
+	_, err = svc.CreateConnection(auditableCtx(t), shadowTestOU, google("g-runtime-off", sa.OptGoogleRuntime))
+	require.NoError(t, err)
+	assert.Equal(t, []string{sa.OptGoogleRuntime}, stored.Config.DisabledServices)
+	_, err = svc.CreateConnection(auditableCtx(t), shadowTestOU, google("g-none", sa.OptGoogleRuntime, sa.OptGoogleRegistry))
+	require.ErrorIs(t, err, utils.ErrInvalidInput)
+	assert.Contains(t, err.Error(), "Select at least one Google service to scan.")
+	legacyGoogle := shadowSettingsOf(models.ShadowProviderGoogle, models.ShadowConnectionConfig{ProjectIDs: []string{"p-1"}})
+	assert.Equal(t, true, legacyGoogle[sa.OptGoogleRuntime], "a connection stored before the option scans Agent Runtime")
 	for _, k := range []string{"readMonitoring", "readAuditLogs"} {
 		_, err = svc.CreateConnection(auditableCtx(t), shadowTestOU, ShadowConnectionInput{
 			Name: "g-" + k, Provider: models.ShadowProviderGoogle, Settings: map[string]any{

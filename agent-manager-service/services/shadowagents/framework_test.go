@@ -271,17 +271,29 @@ func TestFoundryRoleListsAgentsOnly(t *testing.T) {
 	}
 }
 
-func TestGoogleRegistryIsTheOnlyService(t *testing.T) {
+func TestGoogleServices(t *testing.T) {
 	p, ok := Provider(models.ShadowProviderGoogle)
 	require.True(t, ok)
 	var services []string
 	for _, f := range p.Fields {
 		if f.Section == SectionServices {
 			services = append(services, f.Key)
+			assert.True(t, IsServiceOption(f.Key), f.Key)
+			assert.True(t, f.DefaultBool, f.Key)
 		}
 	}
-	assert.Equal(t, []string{OptGoogleRegistry}, services)
-	assert.True(t, IsServiceOption(OptGoogleRegistry))
+	assert.Equal(t, []string{OptGoogleRuntime, OptGoogleRegistry}, services)
+	choice, ok := CredentialChoiceOf(models.ShadowProviderGoogle)
+	require.True(t, ok, "a Google connection needs at least one service")
+	assert.Equal(t, services, choice.Fields)
+	for _, e := range p.Endpoints {
+		switch e.Key {
+		case EPGoogleAIPlatform, EPGoogleAIPlatformRep:
+			assert.Equal(t, OptGoogleRuntime, e.Option, e.Key)
+		case EPGoogleRegistry:
+			assert.Equal(t, OptGoogleRegistry, e.Option, e.Key)
+		}
+	}
 	for _, e := range p.Endpoints {
 		assert.NotContains(t, []string{"monitoring", "logging"}, e.Key)
 	}

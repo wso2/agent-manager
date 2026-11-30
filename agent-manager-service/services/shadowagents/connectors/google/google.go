@@ -176,8 +176,14 @@ func readSettings(conn sa.Connection) (settings, []string) {
 	if len(st.projects) == 0 {
 		problems = append(problems, "no valid Google Cloud project ID is configured")
 	}
-	if len(st.runtimeLocations) == 0 {
-		problems = append(problems, "no Agent Runtime location is configured")
+	// Agent Runtime has no global location: a connection that scans it
+	// needs a regional or multi-region location.
+	if sa.ServiceEnabled(conn.Config, sa.OptGoogleRuntime) {
+		if len(st.runtimeLocations) == 0 {
+			problems = append(problems, "no Agent Runtime location is configured")
+		}
+	} else if len(st.registryLocations) == 0 {
+		problems = append(problems, "no location is configured")
 	}
 	return st, problems
 }

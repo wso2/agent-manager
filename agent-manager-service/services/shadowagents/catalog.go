@@ -192,6 +192,7 @@ const (
 	OptBedrockRegistry      = "scanAgentRegistry"
 	OptBedrockClassicAgents = "scanClassicAgents"
 
+	OptGoogleRuntime  = "scanAgentRuntime"
 	OptGoogleRegistry = "scanAgentRegistry"
 )
 
@@ -203,6 +204,7 @@ const OptGoogleAllLocations = "allLocations"
 // (OptGoogleRegistry is the same key as OptBedrockRegistry).
 var serviceOptions = map[string]bool{
 	OptBedrockAgentCore: true, OptBedrockRegistry: true, OptBedrockClassicAgents: true,
+	OptGoogleRuntime: true,
 }
 
 // IsServiceOption reports whether an option key turns a service on or off.
@@ -383,8 +385,8 @@ var providerSpecs = []ProviderSpec{
 		Endpoints: []EndpointSpec{
 			{Key: EPGoogleToken, Label: "OAuth token endpoint", Default: "https://oauth2.googleapis.com/token", OfficialHostSuffixes: []string{"oauth2.googleapis.com"}, Advanced: true},
 			// Agent Runtime has no global location, and us/eu use the multi-region endpoint.
-			{Key: EPGoogleAIPlatform, Label: "Agent Runtime (regional)", Default: "https://{location}-aiplatform.googleapis.com", Placeholders: []string{"location"}, OfficialHostSuffixes: []string{"aiplatform.googleapis.com"}, FillFrom: "locations", FillExclude: []string{"global", "us", "eu"}},
-			{Key: EPGoogleAIPlatformRep, Label: "Agent Runtime (us/eu multi-region)", Default: "https://aiplatform.{location}.rep.googleapis.com", Placeholders: []string{"location"}, OfficialHostSuffixes: []string{".rep.googleapis.com"}, FillValues: []string{"us", "eu"}},
+			{Key: EPGoogleAIPlatform, Label: "Agent Runtime (regional)", Default: "https://{location}-aiplatform.googleapis.com", Placeholders: []string{"location"}, OfficialHostSuffixes: []string{"aiplatform.googleapis.com"}, FillFrom: "locations", FillExclude: []string{"global", "us", "eu"}, Option: OptGoogleRuntime},
+			{Key: EPGoogleAIPlatformRep, Label: "Agent Runtime (us/eu multi-region)", Default: "https://aiplatform.{location}.rep.googleapis.com", Placeholders: []string{"location"}, OfficialHostSuffixes: []string{".rep.googleapis.com"}, FillValues: []string{"us", "eu"}, Option: OptGoogleRuntime},
 			{Key: EPGoogleRegistry, Label: "Agent Registry", Default: "https://agentregistry.googleapis.com", OfficialHostSuffixes: []string{"agentregistry.googleapis.com"}, Option: OptGoogleRegistry},
 		},
 		Fields: []FieldSpec{
@@ -396,6 +398,7 @@ var providerSpecs = []ProviderSpec{
 			{Key: "locations", Label: "Locations", Kind: FieldList, Required: true, Option: "!" + OptGoogleAllLocations, Placeholder: "e.g. us-central1"},
 			{Key: "serviceAccountJson", Label: "Service account key (JSON)", Kind: FieldSecret, Required: true, Placeholder: "{\"type\": \"service_account\", ...}"},
 			{Key: OptGlobalMulti, Label: "Include the global Agent Registry location and the us/eu multi-regions", Kind: FieldCheckbox, DefaultBool: true, Advanced: true, Option: "!" + OptGoogleAllLocations},
+			serviceField(OptGoogleRuntime, "Scan Agent Runtime engines", "Deployed agents (reasoning engines)."),
 			serviceField(OptGoogleRegistry, "Scan the Agent Registry", "Registered agents."),
 		},
 		Permissions: []PermissionSpec{
@@ -410,7 +413,7 @@ var providerSpecs = []ProviderSpec{
 				Title:   "Read-only roles",
 				Summary: "Grant only the roles of what you scan.",
 				Items: []string{
-					"roles/aiplatform.viewer: list Agent Runtime engines (always needed).",
+					"roles/aiplatform.viewer: Agent Runtime engines.",
 					"roles/agentregistry.viewer: Agent Registry agents (roles/dialogflow.viewer is not enough).",
 				},
 			},
