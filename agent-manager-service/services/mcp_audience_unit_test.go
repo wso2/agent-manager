@@ -113,3 +113,36 @@ func TestAudienceChanged(t *testing.T) {
 	require.NoError(t, err)
 	assert.False(t, drifted, "unchanged")
 }
+
+// One tool can need several scopes and one scope can cover several tools. The audience goes only on
+// mcp-auth, so the per-tool scope rules in mcp-authz must be identical with and without it.
+func TestAppendMCPIdentityAuthPolicies_AudienceDoesNotChangeScopeRules(t *testing.T) {
+	scopes := []models.MCPProxyScope{
+		{Action: "read", Tools: []string{"get_repo", "list_repos"}},
+		{Action: "admin", Tools: []string{"delete_repo", "get_repo"}},
+	}
+	without := appendMCPIdentityAuthPolicies(nil, identityEnabledSecurity(), "gh-proxy", scopes)
+	with := appendMCPIdentityAuthPolicies(nil, identityEnabledSecurity(), "gh-proxy", scopes, "https://gw.example.com/gh/mcp")
+
+	authzWithout := findMCPPolicy(without, mcpAuthzPolicyName)
+	authzWith := findMCPPolicy(with, mcpAuthzPolicyName)
+	require.NotNil(t, authzWithout)
+	require.NotNil(t, authzWith)
+	assert.Equal(t, authzWithout.Params, authzWith.Params, "tool scope rules must not change")
+	assert.NotContains(t, authzWith.Params, "audiences")
+
+	authWithout := findMCPPolicy(without, mcpAuthPolicyName)
+	authWith := findMCPPolicy(with, mcpAuthPolicyName)
+	assert.Equal(t, authWithout.Params["requiredScopes"], authWith.Params["requiredScopes"])
+	assert.Contains(t, authWith.Params, "audiences")
+
+	// get_repo needs both scopes, so a caller must hold read and admin.
+	rules := authzWith.Params["tools"].([]map[string]interface{})
+	var getRepo [][]string
+	for _, r := range rules {
+		if r["name"] == "get_repo" {
+			getRepo = append(getRepo, r["requiredScopes"].([]string))
+		}
+	}
+	assert.Equal(t, [][]string{{"gh-proxy:admin"}, {"gh-proxy:read"}}, getRepo)
+}
