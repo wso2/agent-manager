@@ -23,14 +23,16 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// The search matches names case-insensitively beyond ASCII, as stored in display_name_folded, and takes LIKE
-// wildcards literally.
-func TestSearchFoldsUnicodeAndEscapesWildcards(t *testing.T) {
-	assert.Equal(t, foldName("équipe"), foldName("ÉQUIPE"))
-	assert.Equal(t, foldName("équipe"), foldName("équipe"), "one normal form")
-	clause, args := searchClause(" ÉQUIPE_1% ")
-	assert.Contains(t, clause, "display_name_folded LIKE ?")
-	assert.Equal(t, []any{"%équipe\\_1\\%%", "%équipe\\_1\\%%"}, args)
+// The search matches the name or handle case-insensitively, with the database lowering the stored values, and
+// takes LIKE wildcards literally.
+func TestSearchLowersAndEscapesWildcards(t *testing.T) {
+	clause, args := searchClause(" GOLD_1% ")
+	assert.Contains(t, clause, "LOWER(display_name) LIKE ?")
+	assert.Contains(t, clause, "LOWER(handle) LIKE ?")
+	assert.Equal(t, []any{"%gold\\_1\\%%", "%gold\\_1\\%%"}, args)
+	clause, args = searchClause("  ")
+	assert.Empty(t, clause)
+	assert.Nil(t, args)
 }
 
 // A plan in use keeps its expiry: setting another one or clearing it is a change, sending the same one back is not.

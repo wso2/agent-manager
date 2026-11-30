@@ -590,26 +590,23 @@ func TestSubscriptionPlansModule(t *testing.T) {
 		assert.Equal(t, http.StatusNotFound, code)
 	})
 
-	t.Run("search folds case beyond ASCII, even where folding lengthens the name", func(t *testing.T) {
-		long := strings.Repeat("ß", 200) // folds to 400 characters
-		code, body := w.call(t, w.full, http.MethodPost, plansPath, planDoc("strasse", map[string]any{"displayName": long}))
+	t.Run("search matches the name or handle in any case, with wildcards taken literally", func(t *testing.T) {
+		code, body := w.call(t, w.full, http.MethodPost, plansPath, planDoc("partner-gold", map[string]any{"displayName": "Partner Gold_1%"}))
 		require.Equal(t, http.StatusCreated, code, string(body))
-		code, body = w.call(t, w.full, http.MethodPost, plansPath, planDoc("equipe", map[string]any{"displayName": "Équipe"}))
-		require.Equal(t, http.StatusCreated, code, string(body))
-		for query, want := range map[string]string{"SSSS": "strasse", "%C3%A9QUIPE": "equipe"} {
+		for query, want := range map[string]int{"PARTNER": 1, "gold_1%25": 1, "PARTNER-GOLD": 1, "gold%25x": 0} {
 			code, body = w.call(t, w.full, http.MethodGet, plansPath+"?query="+query, nil)
 			require.Equal(t, http.StatusOK, code, string(body))
 			var found struct {
 				List []planBody `json:"list"`
 			}
 			require.NoError(t, json.Unmarshal(body, &found))
-			require.Len(t, found.List, 1, query)
-			assert.Equal(t, want, found.List[0].ID, query)
+			require.Len(t, found.List, want, query)
+			if want == 1 {
+				assert.Equal(t, "partner-gold", found.List[0].ID, query)
+			}
 		}
-		for _, id := range []string{"strasse", "equipe"} {
-			code, _ = w.call(t, w.full, http.MethodDelete, plansPath+"/"+id, nil)
-			require.Equal(t, http.StatusOK, code)
-		}
+		code, _ = w.call(t, w.full, http.MethodDelete, plansPath+"/partner-gold", nil)
+		require.Equal(t, http.StatusOK, code)
 	})
 
 	t.Run("deprecate keeps the plan, read only, and closes its handle", func(t *testing.T) {

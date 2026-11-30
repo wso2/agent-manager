@@ -29,8 +29,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/google/uuid"
-	"golang.org/x/text/cases"
-	"golang.org/x/text/unicode/norm"
 	"gorm.io/gorm"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/subplanv1"
@@ -186,10 +184,6 @@ type conditionRow struct {
 const planColumns = `id, org_id, handle, display_name, description, status, expiry_time, created_by, updated_by, ` +
 	`created_at, updated_at, source_changed_at, origin, deprecated_at`
 
-// foldName is how names are compared in a search: Unicode case-folded, in one normal form. It is stored with each
-// plan (display_name_folded), since SQLite's LOWER folds ASCII only.
-func foldName(s string) string { return cases.Fold().String(norm.NFC.String(s)) }
-
 // listOptions pages and filters a plan list (GET /subscription-plans).
 type listOptions struct {
 	Limit  int
@@ -198,16 +192,15 @@ type listOptions struct {
 	Status string // "" for any
 }
 
-// searchClause matches the name or handle, case-insensitively, with LIKE wildcards in the search taken literally.
+// searchClause matches the name or handle, case-insensitively, with LIKE wildcards in the search taken literally,
+// as the other control planes' lists do. The database lowers the stored name: SQLite's LOWER folds ASCII only.
 func searchClause(search string) (string, []any) {
 	s := strings.TrimSpace(search)
 	if s == "" {
 		return "", nil
 	}
-	escape := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace
-	// A handle is ASCII, so LOWER folds it on every database.
-	return ` AND (display_name_folded LIKE ? ESCAPE '\' OR LOWER(handle) LIKE ? ESCAPE '\')`,
-		[]any{"%" + escape(foldName(s)) + "%", "%" + escape(strings.ToLower(s)) + "%"}
+	pattern := "%" + strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(strings.ToLower(s)) + "%"
+	return ` AND (LOWER(display_name) LIKE ? ESCAPE '\' OR LOWER(handle) LIKE ? ESCAPE '\')`, []any{pattern, pattern}
 }
 
 func listFilter(orgID string, opts listOptions) (string, []any) {
@@ -427,10 +420,10 @@ func (s *planService) create(ctx context.Context, orgID, actor string, p *plan) 
 		// Only a taken handle is a conflict; any other error is returned as it is. The insert runs in a
 		// savepoint, since a failed statement aborts the transaction on PostgreSQL.
 		err := tx.Transaction(func(sp *gorm.DB) error {
-			return sp.Exec(`INSERT INTO mod_ai_hub_subscription_plans (`+planColumns+`, display_name_folded) `+
-				`VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			return sp.Exec(`INSERT INTO mod_ai_hub_subscription_plans (`+planColumns+`) `+
+				`VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 				id.String(), orgID, p.Handle, p.Name, nullable(p.Description), p.Status, p.ExpiryTime,
-				nullable(actor), nullable(actor), createdAt, now, p.SourceChangedAt, p.Origin, nil, foldName(p.Name)).Error
+				nullable(actor), nullable(actor), createdAt, now, p.SourceChangedAt, p.Origin, nil).Error
 		})
 		if dberr.IsDuplicateKey(err) {
 			return errPlanExists
@@ -516,10 +509,10 @@ func (s *planService) update(ctx context.Context, orgID, handle, actor string, u
 			}
 		}
 		now := s.now().UTC()
-		if err := tx.Exec(`UPDATE mod_ai_hub_subscription_plans SET display_name = ?, display_name_folded = ?, `+
+		if err := tx.Exec(`UPDATE mod_ai_hub_subscription_plans SET display_name = ?, `+
 			`description = ?, status = ?, expiry_time = ?, updated_by = ?, updated_at = ?, source_changed_at = ? `+
 			`WHERE org_id = ? AND id = ?`,
-			existing.Name, foldName(existing.Name), nullable(existing.Description), existing.Status, existing.ExpiryTime,
+			existing.Name, nullable(existing.Description), existing.Status, existing.ExpiryTime,
 			nullable(actor), now, existing.SourceChangedAt, orgID, existing.UUID).Error; err != nil {
 			return fmt.Errorf("update plan %s: %w", handle, err)
 		}
