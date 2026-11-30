@@ -238,8 +238,9 @@ EOF
 	return 0
 }
 
-# amp init generates the secrets (kept on later runs) and the gateway's config.toml,
-# keys and registration token. It runs with its own settings: the token-file
+# amp init generates the secrets (kept on later runs), the gateway's config.toml,
+# keys and registration token, and the sign-in users file from amp.yaml (rewritten
+# on every run, so users added to amp.yaml take effect when this runs again). It runs with its own settings: the token-file
 # setting amp serve uses must not be set, because init is what creates that file.
 run_init() {
 	log "Generating secrets and the gateway configuration"
@@ -259,7 +260,7 @@ run_init() {
 		MODULE_AI_GATEWAY_AMP_JWKS_URL="http://host.docker.internal:$API_PORT/auth/external/jwks.json" \
 		MODULE_AI_GATEWAY_HOST="$gw_host" \
 		MODULE_AI_GATEWAY_LISTENER_PORT=19080 \
-		"$AMP" init secrets "$DATA_DIR/secrets" ai-gateway "$GATEWAY_DIR" >"$TMP/init.log" 2>&1 ||
+		"$AMP" init secrets "$DATA_DIR/secrets" ai-gateway "$GATEWAY_DIR" fileauth "$DATA_DIR/fileauth" >"$TMP/init.log" 2>&1 ||
 		{ cat "$TMP/init.log" >&2; fail "amp init failed"; }
 }
 
