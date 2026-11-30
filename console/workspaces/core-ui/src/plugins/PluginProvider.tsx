@@ -417,13 +417,20 @@ export function PluginProvider({
     return result;
   }, [catalog, states, installOverrides, manifestPending]);
 
-  // Install status for pages in other modules (useIsUIModuleInstalled). A module
-  // the UI manifest leaves out counts as not installed.
+  // Install status for pages in other modules (useIsUIModuleInstalled), and of each
+  // page by "<module>/<plugin>" (useIsUIPageInstalled): a module can be on with only some
+  // of its pages listed. A module or page the UI manifest leaves out counts as not
+  // installed.
   const moduleStatus = useMemo<UIModuleStatusMap>(() => {
     const result: UIModuleStatusMap = {};
-    for (const { module } of catalog) {
+    for (const { module, plugins } of catalog) {
       const enabled = !!module.core || moduleEnabledByConfig(disabled, module.id);
-      result[module.id] = enabled ? phases[module.id] ?? "installed" : "not-installed";
+      const phase = enabled ? phases[module.id] ?? "installed" : "not-installed";
+      result[module.id] = phase;
+      for (const plugin of plugins) {
+        result[pluginKey(module.id, plugin.id)] =
+          enabled && pluginEnabledByConfig(disabled, module.id, plugin.id) ? phase : "not-installed";
+      }
     }
     return result;
   }, [catalog, phases, disabled]);

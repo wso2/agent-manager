@@ -89,13 +89,20 @@ const list = (items: Item[]) => ({
   data: { configs: items, pagination: { count: items.length } },
   isError: false,
 });
-const llm = (uuid: string, name: string, env = "dev", providerName = "openai-prov"): Item => ({
+// Bindings as the real list converter writes them: under the org's one environment,
+// "default", whatever environment the overview is showing.
+const llm = (uuid: string, name: string, env = "default", providerName = "openai-prov"): Item => ({
   uuid,
   name,
   type: "llm",
   envMappings: { [env]: { configuration: { providerName } } },
 });
-const mcp = (uuid: string, name: string, configuration: Record<string, string>, env = "dev"): Item => ({
+const mcp = (
+  uuid: string,
+  name: string,
+  configuration: Record<string, string>,
+  env = "default",
+): Item => ({
   uuid,
   name,
   type: "mcp",
@@ -149,12 +156,8 @@ describe("EnvAgentMap", () => {
     expect(map().skills).toEqual([{ name: "Summarize notes" }]);
   });
 
-  it("shows only the LLM providers deployed to this environment, with their logos", () => {
-    state.llmList = list([
-      llm("l1", "chat"),
-      llm("l2", "prod-only", "prod"),
-      { uuid: "l3", name: "unbound", type: "llm" },
-    ]);
+  it("shows the bound LLM providers with their logos, and leaves out an unbound one", () => {
+    state.llmList = list([llm("l1", "chat"), { uuid: "l3", name: "unbound", type: "llm" }]);
     renderPanel();
     expect(map().models.map((m) => [m.name, m.subtitle, m.avatarSrc])).toEqual([
       ["chat", "OpenAI", "/openai.svg"],
@@ -170,7 +173,7 @@ describe("EnvAgentMap", () => {
   });
 
   it("names a provider that isn't in the catalog by its handle", () => {
-    state.llmList = list([llm("l1", "chat", "dev", "custom-prov")]);
+    state.llmList = list([llm("l1", "chat", "default", "custom-prov")]);
     renderPanel();
     expect(map().models.map((m) => [m.name, m.subtitle, m.avatarSrc])).toEqual([
       ["chat", "custom-prov", undefined],
@@ -181,7 +184,7 @@ describe("EnvAgentMap", () => {
     state.mcpList = list([
       mcp("m1", "notes-mcp", { proxyName: "multi-agent-notes-mcp" }),
       mcp("m2", "github-mcp", { proxyId: "multi-agent-github-mcp" }),
-      mcp("m3", "prod-only", { proxyName: "x" }, "prod"),
+      { uuid: "m3", name: "unbound", type: "mcp" },
     ]);
     renderPanel();
     expect(map().mcpServers.map((m) => [m.name, m.subtitle])).toEqual([
@@ -190,6 +193,39 @@ describe("EnvAgentMap", () => {
     ]);
     // MCP servers have no logo: a plain initial, no brand colour.
     expect(map().mcpServers[0]).not.toHaveProperty("avatarColor");
+  });
+
+  it("lists the bindings the real list converter produces, whatever the environment's name", async () => {
+    // The real converter, not hand-built fixtures: it keys every binding by "default", while
+    // the overview passes the environment it shows (here "dev", as renderPanel does).
+    const { agentConfigListFromDocuments } = await vi.importActual<
+      typeof import("@agent-management-platform/api-client")
+    >("@agent-management-platform/api-client");
+    const doc = (kind: "AgentModelConfig" | "AgentMcpConfig", name: string, spec: object) => ({
+      apiVersion: "ai-control-plane.choreolabs.com/v1",
+      kind,
+      metadata: { name, uid: `uid-${name}` },
+      spec,
+    });
+    state.llmList = {
+      data: agentConfigListFromDocuments(
+        { count: 1, list: [doc("AgentModelConfig", "chat", { providerName: "openai-prov" })], pagination: { count: 1, limit: 100, offset: 0 } } as never,
+        "a",
+      ),
+      isError: false,
+    };
+    state.mcpList = {
+      data: agentConfigListFromDocuments(
+        { count: 1, list: [doc("AgentMcpConfig", "notes-mcp", { proxyName: "notes-proxy" })], pagination: { count: 1, limit: 100, offset: 0 } } as never,
+        "a",
+      ),
+      isError: false,
+    };
+    renderPanel();
+    expect(map().models.map((m) => [m.name, m.subtitle])).toEqual([["chat", "OpenAI"]]);
+    expect(map().mcpServers.map((m) => [m.name, m.subtitle])).toEqual([
+      ["notes-mcp", "notes-proxy"],
+    ]);
   });
 
   it("opens an MCP server from the map", () => {

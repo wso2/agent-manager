@@ -55,6 +55,25 @@ describe("ProjectPickerDialog", () => {
     expect(onContinue).toHaveBeenCalledWith("support");
   });
 
+  it("keeps the user's choice when the project list refreshes while open", () => {
+    const onContinue = vi.fn();
+    const { rerender } = renderDialog(onContinue);
+    fireEvent.mouseDown(screen.getByRole("combobox", { name: "Project" }));
+    fireEvent.click(within(screen.getByRole("listbox")).getByText("Support"));
+    // A refetch hands over a new list with the same projects.
+    rerender(
+      <ProjectPickerDialog
+        open
+        projects={projects.map((p) => ({ ...p }))}
+        actionLabel="Register an agent"
+        onContinue={onContinue}
+        onClose={vi.fn()}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Register an agent" }));
+    expect(onContinue).toHaveBeenCalledWith("support");
+  });
+
   it("closes without choosing on Cancel", () => {
     const onContinue = vi.fn();
     const onClose = vi.fn();

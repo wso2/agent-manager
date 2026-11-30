@@ -68,9 +68,18 @@ function getMCPProxyName(config?: ProviderConfig): string | undefined {
     ?? config?.providerName;
 }
 
-/** The configs bound in `envId`: the map never shows another environment's configuration. */
-const inEnvironment = (configs: AgentModelConfigListItem[], envId: string) =>
-  configs.filter((config) => !!config.envMappings?.[envId]);
+/**
+ * What a config is bound to. An organization has a single environment ("default": the
+ * server rewrites any environment a request names to it), and a list item carries its
+ * binding as that environment's one mapping, so the binding is read without matching an
+ * environment name. A config bound to nothing has no mapping and stays off the map.
+ */
+const bindingOf = (config: AgentModelConfigListItem) =>
+  Object.values(config.envMappings ?? {})[0];
+
+/** The configs that are bound to something. */
+const bound = (configs: AgentModelConfigListItem[]) =>
+  configs.filter((config) => !!bindingOf(config));
 
 /**
  * The agent's overview, per environment, as a map (see AgentMap): the A2A interfaces and
@@ -105,8 +114,8 @@ export function EnvAgentMap({ orgId, projectId, agentId, envId, external }: EnvA
   // config is bound to, so there is no request per config.
   const models = useMemo(
     () =>
-      inEnvironment(modelList?.configs ?? [], envId).map((config): AgentMapResource => {
-        const providerName = config.envMappings?.[envId]?.configuration?.providerName;
+      bound(modelList?.configs ?? []).map((config): AgentMapResource => {
+        const providerName = bindingOf(config)?.configuration?.providerName;
         const entry = providerCatalog?.entries.find((e) => e.handle === providerName);
         const template = templatesData?.templates.find((t) => t.id === entry?.template);
         const href = buildLLMProviderViewHref(orgId, projectId, agentId, config.uuid);
@@ -119,21 +128,21 @@ export function EnvAgentMap({ orgId, projectId, agentId, envId, external }: EnvA
           onClick: () => navigate(href),
         };
       }),
-    [modelList, envId, providerCatalog, templatesData, orgId, projectId, agentId, navigate],
+    [modelList, providerCatalog, templatesData, orgId, projectId, agentId, navigate],
   );
   const mcpServers = useMemo(
     () =>
-      inEnvironment(mcpList?.configs ?? [], envId).map((config): AgentMapResource => {
+      bound(mcpList?.configs ?? []).map((config): AgentMapResource => {
         const href = buildMCPProxyViewHref(orgId, projectId, agentId, config.uuid);
         return {
           id: config.uuid,
           name: config.name,
           // The MCP server it binds to. MCP servers have no logo: a plain initial.
-          subtitle: getMCPProxyName(config.envMappings?.[envId]?.configuration),
+          subtitle: getMCPProxyName(bindingOf(config)?.configuration),
           onClick: () => navigate(href),
         };
       }),
-    [mcpList, envId, orgId, projectId, agentId, navigate],
+    [mcpList, orgId, projectId, agentId, navigate],
   );
 
   const card = useMemo(() => summarizeAgentCard(cardData?.card), [cardData]);

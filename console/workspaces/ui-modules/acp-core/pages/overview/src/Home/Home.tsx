@@ -417,6 +417,8 @@ export const Home: React.FC = () => {
       <ModuleRequiredDialog
         itemLabel={runtimeDialogOpen ? "Platform-hosted agent" : null}
         module="Agent Runtime"
+        // TODO(docs): pass docsPath to the docs page on turning the runtime module on, once
+        // the docs site publishes one; until then "How to enable" opens the docs home.
         adds={["Platform-hosted agents", "Built-in CI/CD", "Scaling"]}
         onClose={() => setRuntimeDialogOpen(false)}
       />

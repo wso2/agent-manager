@@ -29,6 +29,7 @@ import {
   useAgentTypesState,
   useExternalComponentModules,
   useIsUIModuleInstalled,
+  useIsUIPageInstalled,
   useResourceSummaries,
   type ExternalModule,
 } from "@agent-management-platform/views";
@@ -181,6 +182,8 @@ function Snapshot({ withPanels = false }: { withPanels?: boolean }) {
   const manager = useUIModuleManager();
   const panels = useExternalComponentModules("top-right");
   const gatewayInstalled = useIsUIModuleInstalled("gateway");
+  const gatewayPagesInstalled = useIsUIPageInstalled("gateway/gw-pages");
+  const gatewayExtraInstalled = useIsUIPageInstalled("gateway/gw-extra");
   const agentTypes = useAgentTypesState();
   const summaries = useResourceSummaries();
   const data = {
@@ -198,6 +201,8 @@ function Snapshot({ withPanels = false }: { withPanels?: boolean }) {
     hasChanges: manager.hasChanges,
     panels: panels.map((p) => p.moduleName),
     gatewayInstalled: gatewayInstalled ?? "pending",
+    gatewayPagesInstalled: gatewayPagesInstalled ?? "pending",
+    gatewayExtraInstalled: gatewayExtraInstalled ?? "pending",
     agentTypes: agentTypes.agentTypes.map((t) => t.key),
     agentTypesPending: agentTypes.isPending,
     summaries: summaries.map((s) => s.key),
@@ -477,6 +482,24 @@ describe("install detection and the module manager", () => {
     snap = snapshot();
     expect(phaseOf(snap)).toBe("installed");
     expect(snap.nav).toContain("Gateways");
+  });
+
+  it("reports each page of a module, which can be on with only some of its pages", () => {
+    // The deployment lists the gateway's pages plugin but not its extra one.
+    runtimeConfig.uiModules = { enable: ["gateway/gw-pages"] };
+    const base = gatewayModule();
+    const gateway = {
+      ...base,
+      plugins: [
+        ...base.plugins,
+        { id: "gw-extra", name: "Extra", apiVersion: PLUGIN_API_VERSION, contributions: [] },
+      ],
+    };
+    render(<Host modules={[coreModule(), gateway]} />);
+    const snap = snapshot();
+    expect(snap.gatewayInstalled).toBe(true);
+    expect(snap.gatewayPagesInstalled).toBe(true);
+    expect(snap.gatewayExtraInstalled).toBe(false);
   });
 
   it("overrides the install phase in memory and resets it", () => {

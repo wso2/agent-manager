@@ -23,7 +23,7 @@ import type { PluginNavItemContribution } from "@agent-management-platform/types
 const installed = vi.hoisted(() => ({ value: {} as Record<string, boolean | undefined> }));
 vi.mock("@agent-management-platform/views", async (importOriginal) => ({
   ...(await importOriginal<object>()),
-  useIsUIModuleInstalled: (moduleId: string) => installed.value[moduleId],
+  useIsUIPageInstalled: (pageKey: string) => installed.value[pageKey],
 }));
 
 import { overviewPlugin } from "../plugin";
@@ -47,24 +47,33 @@ describe("items of modules that aren't installed", () => {
     }
   });
 
-  it("shows them only while their module is not installed", () => {
+  it("shows them only while the page that provides them is not on", () => {
     const useActivation = navItem("groups-unavailable-nav").useActivation!;
-    installed.value = { "agent-identity": false };
+    installed.value = { "agent-identity/agent-identity": false };
     expect(renderHook(() => useActivation()).result.current).toBe(true);
-    installed.value = { "agent-identity": true };
+    installed.value = { "agent-identity/agent-identity": true };
     expect(renderHook(() => useActivation()).result.current).toBe(false);
-    installed.value = { "agent-identity": undefined };
+    installed.value = { "agent-identity/agent-identity": undefined };
     expect(renderHook(() => useActivation()).result.current).toBeUndefined();
+  });
+
+  it("checks the Evaluators page itself, not the whole observability UI module", () => {
+    const useActivation = navItem("evaluators-unavailable-nav").useActivation!;
+    // Observability is on (its traces page is listed) but evaluators is not.
+    installed.value = { "ai-observability": true, "ai-observability/eval": false };
+    expect(renderHook(() => useActivation()).result.current).toBe(true);
+    installed.value = { "ai-observability": true, "ai-observability/eval": true };
+    expect(renderHook(() => useActivation()).result.current).toBe(false);
   });
 
   it("ask for their server module instead of opening a page", () => {
     expect(navItem("groups-unavailable-nav").requires).toEqual({
       type: "config-module",
-      module: "Agent Identity",
+      module: "ai-gateway",
     });
     expect(navItem("evaluators-unavailable-nav").requires).toEqual({
       type: "config-module",
-      module: "AI Observability",
+      module: "observability",
     });
     // No stand-in pages: the dialog explains instead.
     expect(overviewPlugin.contributions.some((c) => c.id.endsWith("-unavailable-page"))).toBe(false);

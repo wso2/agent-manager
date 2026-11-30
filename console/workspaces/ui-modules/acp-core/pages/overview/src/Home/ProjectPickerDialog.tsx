@@ -54,10 +54,12 @@ export function ProjectPickerDialog({
 }: ProjectPickerDialogProps) {
   const titleId = useId();
   const [choice, setChoice] = useState<string>();
-  // Each opening starts from the first project, so a choice can't outlive its org.
+  // Each opening starts from the first project, so a choice can't outlive its org. Only on
+  // opening: a list refetch while the dialog is open must keep the user's choice. Clearing
+  // is enough, since `selected` falls back to the first project.
   useEffect(() => {
-    if (open) setChoice(projects[0]?.name);
-  }, [open, projects]);
+    if (open) setChoice(undefined);
+  }, [open]);
   const selected = projects.some((p) => p.name === choice) ? choice : projects[0]?.name;
 
   return (

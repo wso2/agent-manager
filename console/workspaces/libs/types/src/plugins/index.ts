@@ -121,6 +121,11 @@ export interface PluginNavRoute {
  *   the environment), e.g. Agent Identity. The item opens a dialog saying so.
  * - "ui-module": a console UI module installed from the AI module manager. Reserved: not
  *   acted on yet.
+ *
+ * TODO(per-org modules): modules an org admin switches on per organization will need a
+ * third kind that sends the user to that org's Settings page instead of the docs. Ideally
+ * the server's module list says which kind each module is, so placeholders don't hardcode
+ * it.
  */
 export type PluginNavRequirement =
   | {

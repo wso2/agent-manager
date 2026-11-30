@@ -93,9 +93,12 @@ export function ModuleRequiredDialog(props: ModuleRequiredDialogProps) {
               {itemLabel} needs the {module} module
             </Typography>
             <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
-              {module} is turned on in the server&apos;s configuration. Ask your
-              administrator to enable it for your organization; once it&apos;s on,{" "}
-              {itemLabel} opens straight away.
+              {/* A server-wide module: the step is the server's configuration, which the
+                  docs link explains. A module an org admin turns on would instead point to
+                  the org's Settings page (see PluginNavRequirement). */}
+              The {module} module is turned on in the server&apos;s configuration, which an
+              administrator of this deployment manages. Once it&apos;s on, {itemLabel} opens
+              straight away.
             </Typography>
           </Box>
           <IconButton aria-label="Close" onClick={onClose} size="small" sx={{ mt: -0.5 }}>
