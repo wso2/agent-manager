@@ -48,6 +48,7 @@ import {
   documentFromCreateRequest,
   documentFromUpdateRequest,
   getLLMProvider,
+  listAllLLMProviders,
   listLLMProviders,
   providerFromDocument,
   providerListFromDocuments,
@@ -147,6 +148,27 @@ describe("LLM provider API", () => {
     await expect(getLLMProvider({ orgName: "acme", providerId: "x" }, getToken)).rejects.toEqual({
       message: "LLM provider not found",
     });
+  });
+});
+
+describe("listAllLLMProviders", () => {
+  it("reads pages of 100 with increasing offsets and returns every provider", async () => {
+    vi.mocked(httpGET).mockImplementation(async (_url, opts) => {
+      const { limit, offset } = (opts as { searchParams: Record<string, string> }).searchParams;
+      const n = Math.max(0, Math.min(Number(limit), 130 - Number(offset)));
+      return json({
+        list: Array.from({ length: n }, (_, i) => ({ ...doc, metadata: { name: `p${Number(offset) + i}` } })),
+        pagination: { total: 130, limit: Number(limit), offset: Number(offset) },
+      });
+    });
+    const all = await listAllLLMProviders({ orgName: "acme" }, getToken);
+    expect(all.list).toHaveLength(130);
+    expect(all.pagination).toEqual({ limit: 130, offset: 0, total: 130 });
+    const searches = vi.mocked(httpGET).mock.calls
+      .map(([, o]) => (o as { searchParams: unknown }).searchParams);
+    expect(searches).toEqual([
+      { limit: "100", offset: "0" }, { limit: "100", offset: "100" },
+    ]);
   });
 });
 

@@ -17,6 +17,7 @@
 package gwctl
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -24,7 +25,10 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/identityv1"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwerr"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwspec"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsvc"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/logger"
 )
 
 // handleCommonErrors writes the response for an error the gateway's services
@@ -90,6 +94,49 @@ func handleEnvironmentErrors(w http.ResponseWriter, err error, fallbackMsg strin
 	default:
 		httpx.WriteErrorResponse(w, http.StatusInternalServerError, fallbackMsg)
 	}
+}
+
+// handleBudgetErrors writes the response for a budget, cost or pricing request's error: a
+// refusal (*gwsvc.BudgetError) sets the status by its class and gives its code, message and
+// field (additionalData.field, so a form can show the message beside the field); anything
+// else goes through handleCommonErrors, and a 500 is logged.
+func handleBudgetErrors(w http.ResponseWriter, r *http.Request, err error, fallbackMsg string) {
+	var be *gwsvc.BudgetError
+	if !errors.As(err, &be) {
+		rec := &statusRecorder{ResponseWriter: w}
+		handleCommonErrors(rec, err, fallbackMsg)
+		if rec.status == http.StatusInternalServerError {
+			logger.GetLogger(r.Context()).Error(fallbackMsg, "error", err)
+		}
+		return
+	}
+	status := http.StatusBadRequest
+	switch {
+	case errors.Is(err, gwerr.ErrBudgetConflict):
+		status = http.StatusConflict
+	case errors.Is(err, gwerr.ErrBudgetNotFound):
+		status = http.StatusNotFound
+	}
+	if be.Field == "" {
+		httpx.WriteErrorResponseWithReason(w, status, be.Message, "", be.Code)
+		return
+	}
+	body := gwspec.NewErrorResponse(be.Message, be.Code)
+	body.AdditionalData = map[string]interface{}{"field": be.Field}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(body)
+}
+
+// statusRecorder remembers the status written, so a 500 can be logged.
+type statusRecorder struct {
+	http.ResponseWriter
+	status int
+}
+
+func (s *statusRecorder) WriteHeader(code int) {
+	s.status = code
+	s.ResponseWriter.WriteHeader(code)
 }
 
 // validateSystemGroup hides the identity provider's administrators group.

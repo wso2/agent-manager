@@ -99,3 +99,17 @@ func (s *GatewayEventsService) BroadcastAPIKeyUpdatedEvent(gatewayID string, eve
 func (s *GatewayEventsService) BroadcastApplicationUpdatedEvent(gatewayID string, event *gwmodels.ApplicationUpdatedEvent) error {
 	return s.broadcastEvent(gatewayID, "application.updated", "UPDATE", event.ApplicationUUID, event)
 }
+
+// Budget events are keyed by the budget's ID, so a reconnecting gateway is replayed only
+// the latest state of each budget.
+func (s *GatewayEventsService) BroadcastBudgetCreatedEvent(gatewayID string, event *gwmodels.BudgetGatewayPayload) error {
+	return s.broadcastEvent(gatewayID, BudgetEventCreated, "CREATE", event.BudgetID, event)
+}
+
+func (s *GatewayEventsService) BroadcastBudgetUpdatedEvent(gatewayID string, event *gwmodels.BudgetGatewayPayload) error {
+	return s.broadcastEvent(gatewayID, BudgetEventUpdated, "UPDATE", event.BudgetID, event)
+}
+
+func (s *GatewayEventsService) BroadcastBudgetDeletedEvent(gatewayID string, event *gwmodels.BudgetDeletedPayload) error {
+	return s.broadcastEvent(gatewayID, BudgetEventDeleted, "DELETE", event.BudgetID, event)
+}

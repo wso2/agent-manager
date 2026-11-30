@@ -26,6 +26,7 @@ import {
   Lock,
   Server,
   Settings2,
+  Wallet,
 } from "@wso2/oxygen-ui-icons-react";
 import { generatePath, matchPath, useLocation, useParams } from "react-router-dom";
 import { useRouteAgent } from "@agent-management-platform/api-client";
@@ -62,14 +63,20 @@ const NAV_LAYOUT: Record<PluginLevel, NavSlot[]> = {
     { key: "agent-identities", title: "Agent identities", icon: <IdCard /> },
     // Organization-wide settings that modules contribute, such as subscription plans.
     { key: "manage", title: "Manage", icon: <Settings2 /> },
+    { key: "cost-management", title: "Cost management", icon: <Wallet /> },
   ],
-  project: [{ key: "main" }, { key: "footer" }],
+  project: [
+    { key: "main" },
+    { key: "footer" },
+    { key: "cost-management", title: "Cost management", icon: <Wallet /> },
+  ],
   agent: [
     { key: "main" },
     { key: "lifecycle", title: "Agent lifecycle", icon: <GitBranch /> },
     { key: "security", title: "Security", icon: <Lock /> },
     { key: "observability", title: "Observability", icon: <Activity /> },
     { key: "evaluation", title: "Evaluation", icon: <EvaluationOutline /> },
+    { key: "cost-management", title: "Cost management", icon: <Wallet /> },
     { key: "footer" },
   ],
 };

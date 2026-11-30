@@ -275,6 +275,7 @@ modules:
 | `agent_cors_allowed_methods` | `MODULE_AI_GATEWAY_AGENT_CORS_ALLOWED_METHODS` | `GET,POST,PUT,DELETE,PATCH,OPTIONS` | CORS methods an agent's gateway route allows. |
 | `agent_cors_allowed_headers` | `MODULE_AI_GATEWAY_AGENT_CORS_ALLOWED_HEADERS` | `authorization,Content-Type,Origin,X-API-Key` | CORS headers an agent's gateway route allows. |
 | `agent_cors_allow_credentials` | `MODULE_AI_GATEWAY_AGENT_CORS_ALLOW_CREDENTIALS` | `false` | Whether an agent's gateway route allows credentials. |
+| `budget_usage_flush_seconds` | `MODULE_AI_GATEWAY_BUDGET_USAGE_FLUSH_SECONDS` | `2` | How often gateways' budget and cost totals are written to the database. |
 | `controlplane_host` | `MODULE_AI_GATEWAY_CONTROLPLANE_HOST` |  | amp init: host:port of Agent Manager's gateway listener, written into the gateway's config.toml. |
 | `admin_password` | `MODULE_AI_GATEWAY_ADMIN_PASSWORD` |  | amp init: the gateway's admin password; generated and kept when unset. **Secret.** |
 | `amp_jwks_url` | `MODULE_AI_GATEWAY_AMP_JWKS_URL` |  | amp init: Agent Manager's key set, which the gateway validates agent tokens with. |

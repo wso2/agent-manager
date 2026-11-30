@@ -42,6 +42,8 @@ describe("dockerCommands", () => {
     expect(configure).toContain("api-platform.env");
     expect(configure).toContain(`APIP_GW_CONTROLLER_CONTROLPLANE_HOST=${HOST}`);
     expect(configure).toContain(`APIP_GW_CONTROLLER_CONTROLPLANE_TOKEN=${TOKEN}`);
+    expect(configure).toContain("APIP_GW_AI_COST_MANAGEMENT_TRACKING_ENABLED=true");
+    expect(configure).toContain("APIP_GW_AI_COST_MANAGEMENT_BUDGETS_ENABLED=true");
   });
 
   it("runs setup.sh before the configure step", () => {

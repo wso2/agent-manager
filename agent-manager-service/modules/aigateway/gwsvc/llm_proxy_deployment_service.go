@@ -518,11 +518,18 @@ func (s *LLMProxyDeploymentService) generateLLMProxyDeploymentYAML(proxy *gwmode
 	if err != nil {
 		return "", fmt.Errorf("failed to get provider: %w", err)
 	}
-	return renderLLMProxy(proxy, provider)
+	return renderLLMProxy(proxy, provider, proxy.Configuration.Annotations)
 }
 
-// renderLLMProxy is the proxy's gateway configuration; provider is the one it fronts.
-func renderLLMProxy(proxy *gwmodels.LLMProxy, provider *gwmodels.LLMProvider) (string, error) {
+// Annotations naming an agent's hidden LLM proxy's project and agent, which the gateway's budget policy matches consumers by.
+const (
+	AnnotationProjectID = "gateway.api-platform.wso2.com/project-id"
+	AnnotationAgentID   = "gateway.api-platform.wso2.com/agent-id"
+)
+
+// renderLLMProxy renders an LLM proxy's deployment; annotations, when given, are set on
+// its metadata.
+func renderLLMProxy(proxy *gwmodels.LLMProxy, provider *gwmodels.LLMProvider, annotations map[string]string) (string, error) {
 	if provider == nil {
 		return "", gwerr.ErrLLMProviderNotFound
 	}
@@ -601,7 +608,8 @@ func renderLLMProxy(proxy *gwmodels.LLMProxy, provider *gwmodels.LLMProvider) (s
 		ApiVersion: apiVersionLLMProxy,
 		Kind:       kindLLMProxy,
 		Metadata: DeploymentMetadata{
-			Name: proxy.Handle, // Use handle (artifact identifier) for metadata.name
+			Name:        proxy.Handle, // Use handle (artifact identifier) for metadata.name
+			Annotations: annotations,
 		},
 		Spec: LLMProxyDeploymentSpec{
 			DisplayName: proxy.Configuration.Name,

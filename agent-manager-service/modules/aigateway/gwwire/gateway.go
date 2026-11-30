@@ -49,11 +49,15 @@ type Gateway struct {
 	MCPProxyScopeController      gwctl.MCPProxyScopeController
 	AgentIdentityController      gwctl.AgentIdentityController
 	AgentGatewayController       *gwctl.AgentGatewayController
+	BudgetController             gwctl.BudgetController
+	CostController               gwctl.CostController
+	PricingController            gwctl.PricingController
 
 	A2ACardReconciler        gwsvc.A2ACardReconcilerService
 	DeploymentTimeoutSweeper gwsvc.DeploymentTimeoutSweeper
 	ReconcileWorker          *reconcile.Worker
 	DefaultGatewaySeeder     *gwsvc.DefaultGatewaySeeder
+	BudgetWarnings           *gwsvc.BudgetWarningService
 	LLMTemplateStore         *gwsvc.LLMTemplateStore
 	WebSocketManager         *websocket.Manager
 	EventHub                 eventhub.EventHub
@@ -65,6 +69,7 @@ type Gateway struct {
 	AgentConfigurationService    gwsvc.AgentConfigurationService
 	AgentGateway                 *gwsvc.AgentGatewayService
 	IdentityDirectory            *gwsvc.IdentityDirectory
+	Notifications                *gwsvc.Notifications
 	SubscriptionPlans            *gwsvc.SubscriptionPlans
 	Permissions                  *gwsvc.Permissions
 	Secrets                      *gwsecret.Store

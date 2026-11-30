@@ -49,12 +49,13 @@ type LLMProxyKind struct {
 
 // NewLLMProxyKind reads proxies and their providers through the request's transaction when there is one.
 func NewLLMProxyKind(db *gorm.DB, gatewayRepo gwrepo.GatewayRepository, deploymentRepo gwrepo.DeploymentRepository) *LLMProxyKind {
-	return &LLMProxyKind{
+	k := &LLMProxyKind{
 		db: db, gatewayRepo: gatewayRepo, deploymentRepo: deploymentRepo, vhostOf: proxyEventVhost,
 		load: func(ctx context.Context, a gwmodels.ArtifactRef) (*gwmodels.LLMProxy, *gwmodels.LLMProvider, error) {
 			return loadLLMProxy(ctx, gwtx.Or(ctx, db), a)
 		},
 	}
+	return k
 }
 
 func loadLLMProxy(ctx context.Context, tx *gorm.DB, artifact gwmodels.ArtifactRef) (*gwmodels.LLMProxy, *gwmodels.LLMProvider, error) {
@@ -89,7 +90,7 @@ func (k *LLMProxyKind) Render(ctx context.Context, artifact gwmodels.ArtifactRef
 	if err != nil {
 		return reconcile.Rendered{}, err
 	}
-	content, err := renderLLMProxy(proxy, provider)
+	content, err := renderLLMProxy(proxy, provider, proxy.Configuration.Annotations)
 	if err != nil {
 		return reconcile.Rendered{}, reconcile.Permanent(fmt.Errorf("%w: invalid LLM proxy configuration: %w", httpx.ErrInvalidInput, err))
 	}
