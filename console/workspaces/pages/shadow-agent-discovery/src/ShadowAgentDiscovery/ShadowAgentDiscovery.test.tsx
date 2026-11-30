@@ -2234,9 +2234,11 @@ describe("GenerateCommandDialog", () => {
     );
     const direct = screen.getByRole("switch", { name: /^Upload results directly/ });
     expect(direct).not.toBeChecked();
-    expect(screen.getByText(/saves a results file on your machine/)).toBeInTheDocument();
+    // Like AI-enhanced detection, it always says what the option does when it is on.
+    const help = /When the scan ends, the command asks to upload the results with a one-hour/;
+    expect(screen.getByText(help)).toBeInTheDocument();
     fireEvent.click(direct);
-    expect(screen.getByText(/asks to upload the results with a one-hour/)).toBeInTheDocument();
+    expect(screen.getByText(help)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Generate" }));
     expect(hoisted.generate).toHaveBeenLastCalledWith(
       { connectionId: "c2", aiReview: false, directUpload: true },
