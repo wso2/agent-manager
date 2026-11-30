@@ -278,13 +278,17 @@ func TestStaticTokenIsNeverReplaced(t *testing.T) {
 }
 
 func TestAppRoleConfigValidation(t *testing.T) {
-	_, err := AppRole(AppRoleConfig{RoleID: "", SecretIDFile: "/f"})
+	secretFile := filepath.Join(t.TempDir(), "secret-id")
+	require.NoError(t, os.WriteFile(secretFile, []byte("sid"), 0o600))
+	_, err := AppRole(AppRoleConfig{RoleID: "", SecretIDFile: secretFile})
 	require.ErrorContains(t, err, "ROLE_ID")
 	_, err = AppRole(AppRoleConfig{RoleID: "role", SecretIDFile: ""})
 	require.ErrorContains(t, err, "SECRET_ID_FILE")
-	_, err = AppRole(AppRoleConfig{Mount: "bad mount", RoleID: "role", SecretIDFile: "/f"})
+	_, err = AppRole(AppRoleConfig{Mount: "bad mount", RoleID: "role", SecretIDFile: secretFile})
 	require.ErrorContains(t, err, "MOUNT")
-	auth, err := AppRole(AppRoleConfig{Mount: "/team/approle/", RoleID: "role", SecretIDFile: "/f"})
+	_, err = AppRole(AppRoleConfig{RoleID: "role", SecretIDFile: filepath.Join(t.TempDir(), "missing")})
+	require.ErrorContains(t, err, "readable file")
+	auth, err := AppRole(AppRoleConfig{Mount: "/team/approle/", RoleID: "role", SecretIDFile: secretFile})
 	require.NoError(t, err)
 	assert.Equal(t, "team/approle", auth.(*appRole).cfg.Mount)
 	_, err = New("http://127.0.0.1:8200", nil, "")
@@ -292,6 +296,8 @@ func TestAppRoleConfigValidation(t *testing.T) {
 }
 
 func TestAuthFromConfig(t *testing.T) {
+	secretFile := filepath.Join(t.TempDir(), "secret-id")
+	require.NoError(t, os.WriteFile(secretFile, []byte("sid"), 0o600))
 	for _, tt := range []struct {
 		name               string
 		method, token, rid string
@@ -307,7 +313,7 @@ func TestAuthFromConfig(t *testing.T) {
 			t.Setenv("OPENBAO_AUTH_METHOD", tt.method)
 			t.Setenv("OPENBAO_TOKEN", tt.token)
 			t.Setenv("OPENBAO_APPROLE_ROLE_ID", tt.rid)
-			t.Setenv("OPENBAO_APPROLE_SECRET_ID_FILE", map[bool]string{true: "/run/secrets/id"}[tt.rid != ""])
+			t.Setenv("OPENBAO_APPROLE_SECRET_ID_FILE", map[bool]string{true: secretFile}[tt.rid != ""])
 			auth, err := authFromConfig()
 			if tt.errSub != "" {
 				require.ErrorContains(t, err, tt.errSub)

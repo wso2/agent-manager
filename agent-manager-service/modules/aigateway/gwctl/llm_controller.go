@@ -1122,7 +1122,7 @@ func (c *llmController) UpdateLLMProxy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	updated, err := c.proxyService.Update(proxyID, ouID, proxy)
+	updated, err := c.proxyService.Update(r.Context(), proxyID, ouID, proxy)
 	if err != nil {
 		switch {
 		case errors.Is(err, gwerr.ErrLLMProxyNotFound):

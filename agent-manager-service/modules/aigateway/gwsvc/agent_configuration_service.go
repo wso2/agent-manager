@@ -1707,7 +1707,7 @@ func (s *agentConfigurationService) processEnvProxyUpdate(
 	proxyConfig.CreatedBy = existingMapping.LLMProxy.CreatedBy
 	proxyConfig.Status = existingMapping.LLMProxy.Status
 
-	updatedProxy, err := s.llmProxyService.Update(proxyHandle, ouID, proxyConfig)
+	updatedProxy, err := s.llmProxyService.Update(ctx, proxyHandle, ouID, proxyConfig)
 	if err != nil {
 		return rollbackResource{}, fmt.Errorf("failed to update proxy for environment %s: %w", envName, err)
 	}
@@ -4169,7 +4169,7 @@ func (s *agentConfigurationService) rollbackProxies(ctx context.Context, resourc
 		// the old deployment without undeploying — the generic full-proxy teardown below
 		// assumes the proxy was newly created.
 		if res.priorProxyConfig != nil {
-			if _, err := s.llmProxyService.Update(res.proxyHandle, ouID, res.priorProxyConfig); err != nil {
+			if _, err := s.llmProxyService.Update(ctx, res.proxyHandle, ouID, res.priorProxyConfig); err != nil {
 				s.logger.Error("Failed to restore prior proxy configuration during rollback",
 					"proxyHandle", res.proxyHandle, "error", err)
 			} else {

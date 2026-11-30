@@ -50,7 +50,7 @@ type LLMProxyRepository interface {
 	Count(ouID string) (int, error)
 	CountByProject(ouID, projectUUID string) (int, error)
 	CountByProvider(ouID, providerUUID string) (int, error)
-	Update(p *gwmodels.LLMProxy, handle string, ouID string) error
+	Update(ctx context.Context, p *gwmodels.LLMProxy, handle string, ouID string) error
 	Delete(proxyID, ouID string) error
 	DeleteInProject(ctx context.Context, proxyID, ouID, projectUUID string) error
 	DeleteInProjectTx(ctx context.Context, tx *gorm.DB, proxyID, ouID, projectUUID string) error
@@ -324,12 +324,12 @@ func (r *LLMProxyRepo) CountByProvider(ouID, providerUUID string) (int, error) {
 }
 
 // Update modifies an existing LLM proxy
-func (r *LLMProxyRepo) Update(p *gwmodels.LLMProxy, handle string, ouID string) error {
-	proxyUUID, err := r.getProxyUUIDByHandle(r.db, handle, ouID)
+func (r *LLMProxyRepo) Update(ctx context.Context, p *gwmodels.LLMProxy, handle string, ouID string) error {
+	proxyUUID, err := r.getProxyUUIDByHandle(r.db.WithContext(ctx), handle, ouID)
 	if err != nil {
 		return err
 	}
-	ctx, err := gwsecret.Prepare(r.db.Statement.Context, r.secrets, ouID, gwsecret.LLMProxy(proxyUUID), p.Configuration.UpstreamAuth)
+	ctx, err = gwsecret.Prepare(ctx, r.secrets, ouID, gwsecret.LLMProxy(proxyUUID), p.Configuration.UpstreamAuth)
 	if err != nil {
 		return err
 	}

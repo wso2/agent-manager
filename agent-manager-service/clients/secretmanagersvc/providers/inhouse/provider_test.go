@@ -267,14 +267,14 @@ func TestPatchingAPromotedSecretKeepsEveryKey(t *testing.T) {
 		Secrets:  repositories.NewSecretStore(vaults),
 	}, inhouse.NewProvider())
 	require.NoError(t, err)
-	runner := repositories.NewSecretJobRunner(db.GetDB(), vaults, slog.New(slog.DiscardHandler))
+	org := dbtest.Org(t, db.GetDB())
+	runner := repositories.NewSecretJobRunner(db.GetDB(), vaults, slog.New(slog.DiscardHandler)).ForOrg(org)
 	promote := func() {
 		t.Helper()
 		_, failed, err := runner.RunOnce(ctx, time.Now().UTC())
 		require.NoError(t, err)
 		require.Zero(t, failed)
 	}
-	org := dbtest.Org(t, db.GetDB())
 	loc := secretmanagersvc.SecretLocation{OrgName: org, EntityName: "promoted"}
 	ref, err := client.CreateSecret(ctx, loc, map[string]string{"a": "1"})
 	require.NoError(t, err)
@@ -304,14 +304,14 @@ func TestPatchingAnExternalSecretAfterMovingBackToLocalReadsOutsideTheLock(t *te
 		return client
 	}
 	client := newClientOf(vaults)
-	runner := repositories.NewSecretJobRunner(db.GetDB(), vaults, slog.New(slog.DiscardHandler))
+	org := dbtest.Org(t, db.GetDB())
+	runner := repositories.NewSecretJobRunner(db.GetDB(), vaults, slog.New(slog.DiscardHandler)).ForOrg(org)
 	promote := func() {
 		t.Helper()
 		_, failed, err := runner.RunOnce(ctx, time.Now().UTC())
 		require.NoError(t, err)
 		require.Zero(t, failed)
 	}
-	org := dbtest.Org(t, db.GetDB())
 	loc := secretmanagersvc.SecretLocation{OrgName: org, EntityName: "moved-back"}
 	ref, err := client.CreateSecret(ctx, loc, map[string]string{"a": "1"})
 	require.NoError(t, err)

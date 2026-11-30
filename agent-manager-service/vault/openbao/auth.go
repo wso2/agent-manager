@@ -112,6 +112,11 @@ func AppRole(cfg AppRoleConfig) (Auth, error) {
 	if strings.TrimSpace(cfg.SecretIDFile) == "" {
 		return nil, errors.New("OPENBAO_APPROLE_SECRET_ID_FILE must name the file holding the secret ID")
 	}
+	f, err := os.Open(cfg.SecretIDFile)
+	if err != nil {
+		return nil, fmt.Errorf("OPENBAO_APPROLE_SECRET_ID_FILE must name a readable file: %w", err)
+	}
+	_ = f.Close()
 	return &appRole{cfg: cfg, now: time.Now, lock: make(chan struct{}, 1)}, nil
 }
 

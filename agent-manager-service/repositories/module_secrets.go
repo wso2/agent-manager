@@ -128,16 +128,22 @@ func (s *ModuleSecretStore) Create(ctx context.Context, tx *gorm.DB, orgID, kind
 			return "", err
 		}
 	}
+	var inserted bool
 	err = s.conn(ctx, tx).Transaction(func(db *gorm.DB) error {
 		id, err := s.writeID(db, org.String(), kind, owner)
 		if err != nil {
 			return err
 		}
-		_, err = s.secrets.create(ctx, db, org.String(), kind, owner, id, []byte(value))
+		inserted, err = s.secrets.create(ctx, db, org.String(), kind, owner, id, []byte(value))
 		return err
 	})
 	if err != nil {
 		return "", err
+	}
+	// The row this call inserted holds value; reading it back would hold the caller's transaction open across a vault
+	// call. Only a Create that lost the race reads back the winner's value.
+	if inserted {
+		return value, nil
 	}
 	stored, ok, err := s.Get(ctx, tx, org.String(), kind, owner)
 	if err == nil && !ok {

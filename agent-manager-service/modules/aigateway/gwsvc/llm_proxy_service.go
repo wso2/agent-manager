@@ -184,7 +184,7 @@ func (s *LLMProxyService) Get(proxyID, ouID string) (*gwmodels.LLMProxy, error) 
 }
 
 // Update updates an existing LLM proxy
-func (s *LLMProxyService) Update(proxyID, ouID string, updates *gwmodels.LLMProxy) (*gwmodels.LLMProxy, error) {
+func (s *LLMProxyService) Update(ctx context.Context, proxyID, ouID string, updates *gwmodels.LLMProxy) (*gwmodels.LLMProxy, error) {
 	if proxyID == "" || updates == nil {
 		return nil, httpx.ErrInvalidInput
 	}
@@ -236,7 +236,7 @@ func (s *LLMProxyService) Update(proxyID, ouID string, updates *gwmodels.LLMProx
 	}
 
 	// Update proxy; the repository stores a new upstream auth value in the secret store.
-	if err := s.proxyRepo.Update(updates, proxyID, ouID); err != nil {
+	if err := s.proxyRepo.Update(ctx, updates, proxyID, ouID); err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, gwerr.ErrLLMProxyNotFound
 		}

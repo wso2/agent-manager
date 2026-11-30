@@ -113,7 +113,7 @@ func TestLLMProxyRepo_EmptyUpstreamAuth(t *testing.T) {
 	require.Zero(t, secrets.Len())
 
 	update := func(auth *gwmodels.UpstreamAuth) {
-		require.NoError(t, repo.Update(&gwmodels.LLMProxy{
+		require.NoError(t, repo.Update(context.Background(), &gwmodels.LLMProxy{
 			ProjectUUID: base.ProjectUUID, ProviderUUID: base.ProviderUUID,
 			Configuration: gwmodels.LLMProxyConfig{Name: "p", Version: "v1", UpstreamAuth: auth},
 		}, handle, org))

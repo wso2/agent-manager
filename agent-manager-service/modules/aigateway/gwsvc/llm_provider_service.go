@@ -1340,7 +1340,7 @@ func (s *LLMProviderService) syncProxyAuthHeader(
 	if len(proxy.Configuration.AuthRolloutPendingGateways) > 0 {
 		proxy.Configuration.AuthRolloutPendingGateways = []string{}
 	}
-	if _, err := proxyService.Update(proxy.Handle, ouID, proxy); err != nil {
+	if _, err := proxyService.Update(ctx, proxy.Handle, ouID, proxy); err != nil {
 		revokeMintedKey()
 		return false, fmt.Errorf("failed to update proxy %s: %w", proxy.Handle, err)
 	}
