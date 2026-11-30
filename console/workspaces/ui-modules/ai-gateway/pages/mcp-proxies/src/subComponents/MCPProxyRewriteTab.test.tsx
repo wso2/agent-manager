@@ -81,7 +81,10 @@ const configWithRewrite = {
   ],
 } as unknown as MCPEndpointConfig;
 
-const renderTab = (tabConfig: MCPEndpointConfig | undefined = config) =>
+const renderTab = (
+  tabConfig: MCPEndpointConfig | undefined = config,
+  readOnly?: boolean,
+) =>
   render(
     <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
       <MCPProxyRewriteTab
@@ -90,6 +93,7 @@ const renderTab = (tabConfig: MCPEndpointConfig | undefined = config) =>
         orgName="acme"
         onUpdate={onUpdate}
         isUpdating={false}
+        readOnly={readOnly}
       />
     </MemoryRouter>,
   );
@@ -262,6 +266,14 @@ describe("MCPProxyRewriteTab", () => {
   it("is read-only without write access", () => {
     hoisted.canWrite = false;
     renderTab(configWithRewrite);
+
+    expect(screen.getByLabelText("Name")).toBeDisabled();
+    expect(toggle()).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
+  });
+
+  it("is read-only when a gateway owns the server, despite write access", () => {
+    renderTab(configWithRewrite, true);
 
     expect(screen.getByLabelText("Name")).toBeDisabled();
     expect(toggle()).toBeDisabled();

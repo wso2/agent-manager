@@ -216,6 +216,13 @@ describe("MCPProxySecurityTab with API key security", () => {
     expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
   });
 
+  it("is read-only when a gateway owns the server, despite write access", () => {
+    renderTab(apiKeyConfig, { readOnly: true });
+
+    expect(screen.getByLabelText("Header Key")).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
+  });
+
   it("shows only the heading while loading", () => {
     renderTab(apiKeyConfig, { isLoading: true });
 

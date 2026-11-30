@@ -121,6 +121,8 @@ function buildAclPolicyParams(
 }
 
 export type MCPProxyManageToolsTabProps = {
+  /** Locks every setting, for an MCP server whose gateway owns them. */
+  readOnly?: boolean;
   config: MCPEndpointConfig | undefined;
   selectedEndpointId: string;
   orgName: string | undefined;
@@ -130,6 +132,7 @@ export type MCPProxyManageToolsTabProps = {
 };
 
 export function MCPProxyManageToolsTab({
+  readOnly = false,
   config,
   selectedEndpointId,
   orgName,
@@ -137,7 +140,9 @@ export function MCPProxyManageToolsTab({
   onUpdate,
   isUpdating,
 }: MCPProxyManageToolsTabProps) {
-  const { canWrite } = useResourceAccess("mcp_server");
+  const { canWrite: hasWriteAccess } = useResourceAccess("mcp_server");
+  // A gateway owns a discovered server's runtime settings, so they stay read-only.
+  const canWrite = hasWriteAccess && !readOnly;
   const lastSavedRef = useRef<{
     mode: AccessControlMode;
     exceptionKeys: string[];

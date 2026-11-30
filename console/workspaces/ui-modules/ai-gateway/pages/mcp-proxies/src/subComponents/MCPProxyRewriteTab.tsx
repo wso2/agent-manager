@@ -339,6 +339,8 @@ function buildPolicyParams(
 }
 
 export type MCPProxyRewriteTabProps = {
+  /** Locks every setting, for an MCP server whose gateway owns them. */
+  readOnly?: boolean;
   config: MCPEndpointConfig | undefined;
   selectedEndpointId: string;
   orgName: string | undefined;
@@ -348,6 +350,7 @@ export type MCPProxyRewriteTabProps = {
 };
 
 export function MCPProxyRewriteTab({
+  readOnly = false,
   config,
   selectedEndpointId,
   orgName,
@@ -355,7 +358,9 @@ export function MCPProxyRewriteTab({
   onUpdate,
   isUpdating,
 }: MCPProxyRewriteTabProps) {
-  const { canWrite } = useResourceAccess("mcp_server");
+  const { canWrite: hasWriteAccess } = useResourceAccess("mcp_server");
+  // A gateway owns a discovered server's runtime settings, so they stay read-only.
+  const canWrite = hasWriteAccess && !readOnly;
   const lastSavedRef = useRef<{
     enabled: boolean;
     state: RewriteState;

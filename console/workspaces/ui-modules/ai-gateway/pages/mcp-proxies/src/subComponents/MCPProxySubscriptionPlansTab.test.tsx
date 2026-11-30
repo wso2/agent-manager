@@ -271,6 +271,23 @@ describe("MCPProxySubscriptionPlansTab", () => {
     expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
   });
 
+  it("read only, shows only the offered plans and can't save", () => {
+    render(
+      <MemoryRouter>
+        <MCPProxySubscriptionPlansTab
+          proxy={proxy(["gold"], allPolicies)}
+          orgName="default"
+          onSave={vi.fn()}
+          isSaving={false}
+          readOnly
+        />
+      </MemoryRouter>,
+    );
+    expect(screen.getByRole("checkbox", { name: "Gold" })).toHaveAttribute("aria-disabled", "true");
+    expect(screen.queryByRole("checkbox", { name: "Silver" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
+  });
+
   it("says when there is nothing to offer", () => {
     state.plans = [];
     renderTab(proxy([]));

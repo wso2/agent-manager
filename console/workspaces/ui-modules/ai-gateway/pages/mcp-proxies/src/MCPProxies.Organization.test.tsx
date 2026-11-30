@@ -248,3 +248,59 @@ describe("MCPProxiesOrganization routes", () => {
     expect(screen.getByText("GitHub MCP")).toBeInTheDocument();
   });
 });
+
+describe("MCPProxiesOrganization discovered servers", () => {
+  const NOTICE =
+    "This MCP server was created on gateway edge-1. Change its endpoint and policies on that gateway.";
+
+  beforeEach(() => {
+    hoisted.list = {
+      data: {
+        list: [
+          ...proxies,
+          {
+            id: "found",
+            name: "Found MCP",
+            version: "3.0.0",
+            origin: "gateway",
+            sourceGatewayId: "gw-1",
+            sourceGatewayName: "edge-1",
+          },
+        ],
+      },
+      isLoading: false,
+      error: null,
+    };
+  });
+
+  it("shows the Discovered chip for an MCP server created on a gateway", () => {
+    renderAt("/org/acme/mcp-proxies");
+
+    expect(screen.getAllByText("Discovered")).toHaveLength(1);
+    expect(screen.getByText("Found MCP")).toBeInTheDocument();
+  });
+
+  it("disables Delete for a discovered MCP server and keeps it for the others", () => {
+    renderAt("/org/acme/mcp-proxies");
+
+    const buttons = screen.getAllByRole("button", { name: "Delete", hidden: true });
+    expect(buttons).toHaveLength(3);
+    expect(buttons[0]).toBeEnabled();
+    expect(buttons[1]).toBeEnabled();
+    expect(buttons[2]).toBeDisabled();
+
+    fireEvent.click(buttons[2].parentElement as HTMLElement);
+    expect(hoisted.addConfirmation).not.toHaveBeenCalled();
+    // The click on a disabled Delete must not open the row either.
+    expect(screen.getByTestId("location")).toHaveTextContent(/^\/org\/acme\/mcp-proxies$/);
+  });
+
+  it("explains in a tooltip why Delete is disabled", async () => {
+    renderAt("/org/acme/mcp-proxies");
+
+    const button = screen.getAllByRole("button", { name: "Delete", hidden: true })[2];
+    fireEvent.mouseOver(button.parentElement as HTMLElement);
+    expect(await screen.findByText(NOTICE)).toBeInTheDocument();
+  });
+});
+

@@ -323,6 +323,8 @@ export type MCPProxySubscriptionPlansTabProps = {
   /** Saves the proxy with these plans, and the endpoints when their policies changed. */
   onSave: (subscriptionPlans: string[], endpoints?: MCPProxyEndpoint[]) => Promise<unknown>;
   isSaving: boolean;
+  /** Shows the offered plans without letting them change. */
+  readOnly?: boolean;
 };
 
 type AttachPrompt = { plan: string; policies: MCPProxyPolicy[] } | null;
@@ -333,6 +335,7 @@ export function MCPProxySubscriptionPlansTab({
   orgName,
   onSave,
   isSaving,
+  readOnly = false,
 }: MCPProxySubscriptionPlansTabProps) {
   const { canWrite } = useResourceAccess("mcp_server");
   const canReadPlans = useFeatureAccess("subscription_plan_read");
@@ -354,7 +357,7 @@ export function MCPProxySubscriptionPlansTab({
   const plansOf = (ids: string[]) =>
     ids.flatMap((id) => byId.get(id) ?? []).map((o) => ({ conditions: o.conditions ?? [] }));
 
-  const editable = canWrite && canReadPlans && !proxy.projectName;
+  const editable = canWrite && canReadPlans && !proxy.projectName && !readOnly;
   const shown = editable ? options : options.filter((o) => offered.includes(o.id));
   const policiesChanged = endpoints !== savedEndpoints;
   const dirty = !samePlans(selected, offered) || policiesChanged;

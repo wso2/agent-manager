@@ -32,6 +32,7 @@ const hoisted = vi.hoisted(() => ({
   copyToClipboard: vi.fn(),
   securityProps: [] as Record<string, unknown>[],
   aihub: false,
+  readOnly: {} as Record<string, boolean | undefined>,
 }));
 
 vi.mock("@agent-management-platform/api-client", async (orig) => ({
@@ -58,6 +59,7 @@ type TabProps = {
   config?: { id?: string; name?: string };
   envChips?: { label: string; status?: string }[];
   onUpdate?: (fields: unknown) => Promise<unknown>;
+  readOnly?: boolean;
   onDirtyChange?: (dirty: boolean) => void;
   isOnSelfHostedGateway?: boolean;
   otherEndpointTools?: readonly string[];
@@ -73,42 +75,60 @@ vi.mock("./MCPProxyOverviewTab", () => ({
   ),
 }));
 vi.mock("./MCPProxyConnectionTab", () => ({
-  MCPProxyConnectionTab: ({ onUpdate }: TabProps) => (
-    <button onClick={() => void onUpdate?.({ resilience: { timeout: "5s" } })}>
-      save connection
-    </button>
-  ),
+  MCPProxyConnectionTab: ({ onUpdate, readOnly }: TabProps) => {
+    hoisted.readOnly.connection = readOnly;
+    return (
+      <button onClick={() => void onUpdate?.({ resilience: { timeout: "5s" } })}>
+        save connection
+      </button>
+    );
+  },
 }));
 vi.mock("./MCPProxyManageToolsTab", () => ({
-  MCPProxyManageToolsTab: () => <div>manage tools tab</div>,
+  MCPProxyManageToolsTab: ({ readOnly }: TabProps) => {
+    hoisted.readOnly.tools = readOnly;
+    return <div>manage tools tab</div>;
+  },
 }));
 vi.mock("./MCPProxySecurityTab", () => ({
   MCPProxySecurityTab: (props: TabProps) => {
     hoisted.securityProps.push(props as Record<string, unknown>);
+    hoisted.readOnly.security = props.readOnly;
     return (
       <button onClick={() => props.onDirtyChange?.(true)}>edit security</button>
     );
   },
 }));
 vi.mock("./MCPProxyRewriteTab", () => ({
-  MCPProxyRewriteTab: () => <div>rewrite tab</div>,
+  MCPProxyRewriteTab: ({ readOnly }: TabProps) => {
+    hoisted.readOnly.rewrite = readOnly;
+    return <div>rewrite tab</div>;
+  },
 }));
 vi.mock("./MCPProxySubscriptionPlansTab", () => ({
   MCPProxySubscriptionPlansTab: ({
     onSave,
+    readOnly,
   }: {
     onSave: (plans: string[], endpoints?: unknown[]) => Promise<unknown>;
-  }) => (
-    <div>
-      <button onClick={() => void onSave(["gold"])}>save plans</button>
-      <button onClick={() => void onSave(["gold"], [{ id: "primary", policies: [] }])}>
-        save plans and policies
-      </button>
-    </div>
-  ),
+    readOnly?: boolean;
+  }) => {
+    hoisted.readOnly.plans = readOnly;
+    return (
+      <div>
+        <button onClick={() => void onSave(["gold"])}>save plans</button>
+        <button onClick={() => void onSave(["gold"], [{ id: "primary", policies: [] }])}>
+          save plans and policies
+        </button>
+      </div>
+    );
+  },
 }));
 vi.mock("./MCPProxyPoliciesTab", () => ({
-  MCPProxyPoliciesTab: () => <div>policies tab</div>,
+  MCPProxyPoliciesTab: ({ readOnly }: TabProps) => {
+    hoisted.readOnly.policies = readOnly;
+    return <div>policies tab</div>;
+  },
 }));
 
 import { ViewMCPProxy } from "./ViewMCPProxy";
@@ -184,6 +204,7 @@ beforeEach(() => {
   hoisted.pushSnackBar.mockReset();
   hoisted.copyToClipboard.mockReset().mockResolvedValue(true);
   hoisted.securityProps = [];
+  hoisted.readOnly = {};
 });
 
 describe("ViewMCPProxy", () => {
@@ -379,5 +400,59 @@ describe("ViewMCPProxy", () => {
         { id: "primary", policies: [] },
       ]),
     );
+  });
+
+  describe("for a server created on a gateway", () => {
+    const discovered = {
+      ...proxy,
+      origin: "gateway",
+      sourceGatewayId: "gw-1",
+      sourceGatewayName: "edge-1",
+    };
+
+    it("shows the Discovered chip and the notice, and keeps Edit for the description", () => {
+      hoisted.proxy = { data: discovered, isLoading: false, error: null };
+      renderPage();
+
+      expect(screen.getByText("Discovered")).toBeInTheDocument();
+      expect(
+        screen.getByText(
+          "This MCP server was created on gateway edge-1. Change its endpoint and policies on that gateway.",
+        ),
+      ).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Edit MCP server" })).toBeEnabled();
+    });
+
+    it("locks the runtime tabs", async () => {
+      hoisted.aihub = true;
+      hoisted.proxy = { data: discovered, isLoading: false, error: null };
+      renderPage("?tab=connection");
+      await screen.findByRole("button", { name: "save connection" });
+      for (const tab of ["Manage Tools", "Security", "Rewrite", "Subscription Plans", "Policies"]) {
+        fireEvent.click(screen.getByRole("tab", { name: tab }));
+      }
+
+      expect(hoisted.readOnly).toEqual({
+        connection: true,
+        tools: true,
+        security: true,
+        rewrite: true,
+        plans: true,
+        policies: true,
+      });
+    });
+
+    it("leaves a control-plane server unmarked and editable", async () => {
+      renderPage("?tab=connection");
+      await screen.findByRole("button", { name: "save connection" });
+      for (const tab of ["Manage Tools", "Security", "Rewrite", "Policies"]) {
+        fireEvent.click(screen.getByRole("tab", { name: tab }));
+      }
+
+      expect(screen.queryByText("Discovered")).not.toBeInTheDocument();
+      expect(screen.queryByText(/was created on gateway/)).not.toBeInTheDocument();
+      expect(Object.values(hoisted.readOnly)).toHaveLength(5);
+      expect(Object.values(hoisted.readOnly).every((v) => !v)).toBe(true);
+    });
   });
 });

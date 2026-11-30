@@ -49,6 +49,8 @@ export interface EndpointsEditorSectionProps {
   onEndpointAdded?: (draft: Omit<EndpointDraft, "id">) => void;
   // Whether the open add/edit form holds edits not yet applied to `endpoints`.
   onEndpointFormDirtyChange?: (dirty: boolean) => void;
+  // Lists the endpoints without add, edit or remove, for a server a gateway owns.
+  readOnly?: boolean;
 }
 
 // Shared by AddMCPProxyForm and EditMCPProxy: renders the endpoint list with
@@ -68,6 +70,7 @@ export function EndpointsEditorSection({
   emptyStateText,
   onEndpointAdded,
   onEndpointFormDirtyChange,
+  readOnly = false,
 }: EndpointsEditorSectionProps) {
   const environmentLabels = useMemo(() => {
     const labels = new Map<string, string>();
@@ -168,11 +171,13 @@ export function EndpointsEditorSection({
                 // hide every other row's Edit action while one is in progress
                 // rather than letting a second form open on top of it.
                 onEdit={
-                  addOpen || editingId !== null
+                  readOnly || addOpen || editingId !== null
                     ? undefined
                     : () => onEditingIdChange(endpoint.id)
                 }
-                onRemove={() => handleRemoveEndpoint(endpoint.id)}
+                onRemove={
+                  readOnly ? undefined : () => handleRemoveEndpoint(endpoint.id)
+                }
               />
             ),
           )}
@@ -213,7 +218,7 @@ export function EndpointsEditorSection({
         </Box>
       )}
 
-      {!addOpen && editingId === null && (
+      {!readOnly && !addOpen && editingId === null && (
         <Box>
           <Tooltip
             title={

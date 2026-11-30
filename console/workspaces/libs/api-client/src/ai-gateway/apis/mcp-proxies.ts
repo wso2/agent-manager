@@ -183,6 +183,9 @@ export function proxyFromDocument(doc: MCPProxyDocument): MCPProxy {
     createdBy: metadata.createdBy,
     createdAt: metadata.creationTimestamp,
     updatedAt: metadata.updateTimestamp,
+    origin: metadata.origin,
+    sourceGatewayId: metadata.sourceGatewayId,
+    sourceGatewayName: metadata.sourceGatewayName,
   };
 }
 
@@ -201,6 +204,9 @@ export function proxyListFromDocuments(list: MCPProxyDocumentList): MCPProxyList
       createdBy: proxy.createdBy,
       createdAt: proxy.createdAt,
       updatedAt: proxy.updatedAt,
+      origin: proxy.origin,
+      sourceGatewayId: proxy.sourceGatewayId,
+      sourceGatewayName: proxy.sourceGatewayName,
     };
   });
   return {

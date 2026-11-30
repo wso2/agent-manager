@@ -48,6 +48,7 @@ import { generatePath, useNavigate, useParams } from "react-router-dom";
 import { z } from "zod";
 import { type EndpointDraft } from "./EndpointFormFields";
 import { EndpointsEditorSection } from "./EndpointsEditorSection";
+import { discoveredNotice } from "../utils/discoveredNotice";
 import { draftToEndpoint, endpointToDraft } from "./mcpEndpoints";
 
 interface EditMCPProxyFormValues {
@@ -78,6 +79,8 @@ function EditMCPProxyForm({
   viewHref,
 }: EditMCPProxyFormProps) {
   const navigate = useNavigate();
+  // A gateway owns a discovered server's runtime; only its description changes here.
+  const isDiscovered = proxy.origin === "gateway";
   const [formData, setFormData] = useState<EditMCPProxyFormValues>({
     name: proxy.name,
     version: proxy.version,
@@ -129,6 +132,20 @@ function EditMCPProxyForm({
       e.preventDefault();
       if (!validateForm(formData)) return;
 
+      if (isDiscovered) {
+        // The server compares the runtime settings, so they go back as loaded.
+        try {
+          await updateMCPProxy({
+            params: { orgName: orgId, proxyId: proxy.id },
+            body: { ...proxy, description: formData.description?.trim() || undefined },
+          });
+          allowNavigation(() => navigate(viewHref));
+        } catch {
+          // Error is surfaced via updateError below.
+        }
+        return;
+      }
+
       // Match each draft back to its source endpoint by handle so an edited endpoint
       // keeps its policies, security and tool-scope bindings; drafts added this session
       // have no match and get freshly derived handles + default security.
@@ -163,7 +180,7 @@ function EditMCPProxyForm({
       }
     },
     [
-      formData, validateForm, endpoints, updateMCPProxy, orgId, proxy,
+      formData, validateForm, endpoints, updateMCPProxy, orgId, proxy, isDiscovered,
       allowNavigation, navigate, viewHref,
     ],
   );
@@ -182,6 +199,9 @@ function EditMCPProxyForm({
   return (
     <form onSubmit={handleSubmit}>
       <Stack spacing={3}>
+        {isDiscovered && (
+          <Alert severity="info">{discoveredNotice(proxy.sourceGatewayName)}</Alert>
+        )}
         {errorMessage && (
           <Alert severity="error">
             <Typography variant="body2">{errorMessage}</Typography>
@@ -199,7 +219,7 @@ function EditMCPProxyForm({
                 onChange={(e) => handleFieldChange("name", e.target.value)}
                 error={Boolean(errors.name)}
                 helperText={errors.name}
-                disabled={isPending}
+                disabled={isPending || isDiscovered}
               />
             </Grid>
             <Grid size={{ xs: 12, md: 6, xl: 4 }}>
@@ -225,7 +245,7 @@ function EditMCPProxyForm({
                 onChange={(e) => handleFieldChange("version", e.target.value)}
                 error={Boolean(errors.version)}
                 helperText={errors.version}
-                disabled={isPending}
+                disabled={isPending || isDiscovered}
               />
             </Grid>
             <Grid size={{ xs: 12, md: 6, xl: 4 }}>
@@ -240,7 +260,7 @@ function EditMCPProxyForm({
                 onChange={(e) => handleFieldChange("context", e.target.value)}
                 error={Boolean(errors.context)}
                 helperText={errors.context}
-                disabled={isPending}
+                disabled={isPending || isDiscovered}
               />
             </Grid>
             <Grid
@@ -285,6 +305,7 @@ function EditMCPProxyForm({
               editingId={editingId}
               onEditingIdChange={setEditingId}
               emptyStateText="No endpoints configured yet."
+              readOnly={isDiscovered}
               onEndpointFormDirtyChange={setIsEndpointFormDirty}
             />
           </Stack>

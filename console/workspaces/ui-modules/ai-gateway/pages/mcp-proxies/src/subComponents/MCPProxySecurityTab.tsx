@@ -122,6 +122,8 @@ const serializeToolScopeRows = (rows: ToolScopeRow[]) =>
 const NO_TOOLS: readonly string[] = [];
 
 export type MCPProxySecurityTabProps = {
+  /** Locks every setting, for an MCP server whose gateway owns them. */
+  readOnly?: boolean;
   config: MCPEndpointConfig | undefined;
   selectedEndpointId: string;
   orgName: string | undefined;
@@ -146,6 +148,7 @@ export type MCPProxySecurityTabProps = {
 };
 
 export function MCPProxySecurityTab({
+  readOnly = false,
   config,
   selectedEndpointId,
   orgName,
@@ -158,7 +161,9 @@ export function MCPProxySecurityTab({
   isUpdating,
   onDirtyChange,
 }: MCPProxySecurityTabProps) {
-  const { canWrite } = useResourceAccess("mcp_server");
+  const { canWrite: hasWriteAccess } = useResourceAccess("mcp_server");
+  // A gateway owns a discovered server's runtime settings, so they stay read-only.
+  const canWrite = hasWriteAccess && !readOnly;
   // OAuth (AgentID) security issues tokens through Agent Identity. Only a
   // module known to be off blocks it; while it is still being detected the
   // option stays as it was.

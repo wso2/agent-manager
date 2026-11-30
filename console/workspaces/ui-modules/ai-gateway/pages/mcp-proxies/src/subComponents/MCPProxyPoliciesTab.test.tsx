@@ -78,7 +78,7 @@ const rateLimit = {
 };
 const pii = { name: "pii-mask", version: "v2", displayName: "PII mask", params: {} };
 
-const renderTab = () =>
+const renderTab = (readOnly?: boolean) =>
   render(
     <MCPProxyPoliciesTab
       config={{ id: "primary", policies: [rateLimit, acl, pii] } as unknown as MCPEndpointConfig}
@@ -86,6 +86,7 @@ const renderTab = () =>
       orgName="acme"
       onUpdate={onUpdate}
       isUpdating={false}
+      readOnly={readOnly}
     />,
   );
 
@@ -103,6 +104,12 @@ describe("MCPProxyPoliciesTab", () => {
     expect(screen.getByText("PII mask")).toBeInTheDocument();
     expect(screen.queryByText("mcp-acl-list")).not.toBeInTheDocument();
     expect(hoisted.section!.readOnly).toBe(false);
+  });
+
+  it("is read-only when a gateway owns the server, despite write access", () => {
+    renderTab(true);
+
+    expect(hoisted.section!.readOnly).toBe(true);
   });
 
   it("hides managed policies from the catalog and prefers the hub version", () => {

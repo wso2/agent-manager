@@ -51,6 +51,7 @@ const config = {
 const renderTab = (
   tabConfig: MCPEndpointConfig | undefined,
   isLoading = false,
+  readOnly?: boolean,
 ) =>
   render(
     <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
@@ -60,6 +61,7 @@ const renderTab = (
         isLoading={isLoading}
         onUpdate={onUpdate}
         isUpdating={false}
+        readOnly={readOnly}
       />
     </MemoryRouter>,
   );
@@ -181,6 +183,16 @@ describe("MCPProxyConnectionTab", () => {
     renderTab(config);
 
     expect(urlField()).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
+  });
+
+  it("keeps every connection control read-only when a gateway owns the server", () => {
+    renderTab(config, false, true);
+
+    expect(urlField()).toBeDisabled();
+    expect(screen.getByPlaceholderText("Key")).toBeDisabled();
+    expect(screen.getByPlaceholderText("Value")).toBeDisabled();
+    expect(screen.getByLabelText("Request Timeout")).toBeDisabled();
     expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
   });
 

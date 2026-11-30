@@ -49,6 +49,8 @@ const MASKED_CREDENTIAL_VALUE = "••••••••••••";
 const DURATION_PATTERN = /^\d+(\.\d+)?(ms|s|m|h)$/;
 
 export type MCPProxyConnectionTabProps = {
+  /** Locks every setting, for an MCP server whose gateway owns them. */
+  readOnly?: boolean;
   config: MCPEndpointConfig | undefined;
   selectedEndpointId: string;
   isLoading?: boolean;
@@ -57,13 +59,16 @@ export type MCPProxyConnectionTabProps = {
 };
 
 export function MCPProxyConnectionTab({
+  readOnly = false,
   config,
   selectedEndpointId,
   isLoading = false,
   onUpdate,
   isUpdating,
 }: MCPProxyConnectionTabProps) {
-  const { canWrite } = useResourceAccess("mcp_server");
+  const { canWrite: hasWriteAccess } = useResourceAccess("mcp_server");
+  // A gateway owns a discovered server's runtime settings, so they stay read-only.
+  const canWrite = hasWriteAccess && !readOnly;
   const theme = useTheme();
   const initializedEnvIdRef = useRef<string | null>(null);
 
@@ -350,6 +355,7 @@ export function MCPProxyConnectionTab({
                 }
                 monospaceValue
                 iconButtonSize="small"
+                disabled={readOnly}
               />
             </AccordionDetails>
           </Accordion>

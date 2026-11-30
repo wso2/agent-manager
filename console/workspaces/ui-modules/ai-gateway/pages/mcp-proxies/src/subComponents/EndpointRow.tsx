@@ -30,7 +30,7 @@ import type { EndpointDraft } from "./EndpointFormFields";
 interface EndpointRowProps {
   endpoint: EndpointDraft;
   environmentLabels: Map<string, string>;
-  onRemove: () => void;
+  onRemove?: () => void;
   onEdit?: () => void;
 }
 
@@ -131,15 +131,17 @@ export function EndpointRow({
               </IconButton>
             </Tooltip>
           ) : null}
-          <Tooltip title="Remove endpoint">
-            <IconButton
-              size="small"
-              onClick={onRemove}
-              aria-label="Remove endpoint"
-            >
-              <Trash2 size={16} />
-            </IconButton>
-          </Tooltip>
+          {onRemove ? (
+            <Tooltip title="Remove endpoint">
+              <IconButton
+                size="small"
+                onClick={onRemove}
+                aria-label="Remove endpoint"
+              >
+                <Trash2 size={16} />
+              </IconButton>
+            </Tooltip>
+          ) : null}
         </Stack>
       </Stack>
     </Box>

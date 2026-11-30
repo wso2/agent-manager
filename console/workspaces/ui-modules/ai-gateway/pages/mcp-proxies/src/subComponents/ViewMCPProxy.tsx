@@ -76,9 +76,11 @@ import {
 } from "@agent-management-platform/shared-component";
 import {
   CreatedMetadata,
+  DiscoveredChip,
   PageLayout,
   useIsUIModuleInstalled,
 } from "@agent-management-platform/views";
+import { discoveredNotice } from "../utils/discoveredNotice";
 import { MCPProxyManageToolsTab } from "./MCPProxyManageToolsTab";
 import { MCPProxyConnectionTab } from "./MCPProxyConnectionTab";
 import { MCPProxyOverviewTab } from "./MCPProxyOverviewTab";
@@ -406,6 +408,8 @@ export function ViewMCPProxy() {
     [orgId, proxy, updateMCPProxy],
   );
 
+  // A gateway owns a discovered server's runtime; AMP keeps its description.
+  const isDiscovered = proxy?.origin === "gateway";
   const displayName = proxy?.name ?? proxy?.id ?? proxyId ?? "MCP Server";
   const hasEndpoints = endpoints.length > 0;
   // The proxy fetch's own isLoading flips to false as soon as `proxy` arrives,
@@ -431,13 +435,19 @@ export function ViewMCPProxy() {
         backLabel="Back to MCP servers"
         isLoading={isLoading}
         titleTail={
-          proxy?.version ? (
-            <Chip
-              label={normalizeVersion(proxy.version)}
-              size="small"
-              variant="outlined"
-              sx={{ ml: 1 }}
-            />
+          proxy?.version || isDiscovered ? (
+            <Stack direction="row" spacing={1} alignItems="center" sx={{ ml: 1 }}>
+              {isDiscovered && (
+                <DiscoveredChip gatewayName={proxy?.sourceGatewayName} />
+              )}
+              {proxy?.version && (
+                <Chip
+                  label={normalizeVersion(proxy.version)}
+                  size="small"
+                  variant="outlined"
+                />
+              )}
+            </Stack>
           ) : undefined
         }
         description={
@@ -488,6 +498,9 @@ export function ViewMCPProxy() {
 
         {proxy && !error && (
           <Stack spacing={4}>
+            {isDiscovered && (
+              <Alert severity="info">{discoveredNotice(proxy.sourceGatewayName)}</Alert>
+            )}
             {endpoints.length > 1 && (
               <Stack
                 direction="row"
@@ -621,6 +634,7 @@ export function ViewMCPProxy() {
                   )}
                   {activeTabSlug === "connection" && (
                     <MCPProxyConnectionTab
+                      readOnly={isDiscovered}
                       config={selectedConfig}
                       selectedEndpointId={selectedEndpointId}
                       isLoading={isTabContentLoading}
@@ -630,6 +644,7 @@ export function ViewMCPProxy() {
                   )}
                   {activeTabSlug === "manage-tools" && (
                     <MCPProxyManageToolsTab
+                      readOnly={isDiscovered}
                       config={selectedConfig}
                       selectedEndpointId={selectedEndpointId}
                       orgName={orgId}
@@ -640,6 +655,7 @@ export function ViewMCPProxy() {
                   )}
                   {activeTabSlug === "security" && (
                     <MCPProxySecurityTab
+                      readOnly={isDiscovered}
                       config={selectedConfig}
                       selectedEndpointId={selectedEndpointId}
                       orgName={orgId}
@@ -655,6 +671,7 @@ export function ViewMCPProxy() {
                   )}
                   {activeTabSlug === "rewrite" && (
                     <MCPProxyRewriteTab
+                      readOnly={isDiscovered}
                       config={selectedConfig}
                       selectedEndpointId={selectedEndpointId}
                       orgName={orgId}
@@ -665,6 +682,7 @@ export function ViewMCPProxy() {
                   )}
                   {activeTabSlug === "subscription-plans" && proxy && (
                     <MCPProxySubscriptionPlansTab
+                      readOnly={isDiscovered}
                       proxy={proxy}
                       orgName={orgId}
                       onSave={saveSubscriptionPlans}
@@ -673,6 +691,7 @@ export function ViewMCPProxy() {
                   )}
                   {activeTabSlug === "policies" && (
                     <MCPProxyPoliciesTab
+                      readOnly={isDiscovered}
                       config={selectedConfig}
                       selectedEndpointId={selectedEndpointId}
                       orgName={orgId}

@@ -101,7 +101,10 @@ const config = {
   policies: [otherPolicy],
 } as unknown as MCPEndpointConfig;
 
-const renderTab = (tabConfig: MCPEndpointConfig | undefined = config) =>
+const renderTab = (
+  tabConfig: MCPEndpointConfig | undefined = config,
+  readOnly?: boolean,
+) =>
   render(
     <MCPProxyManageToolsTab
       config={tabConfig}
@@ -109,6 +112,7 @@ const renderTab = (tabConfig: MCPEndpointConfig | undefined = config) =>
       orgName="acme"
       onUpdate={onUpdate}
       isUpdating={false}
+      readOnly={readOnly}
     />,
   );
 
@@ -245,6 +249,12 @@ describe("MCPProxyManageToolsTab", () => {
     renderTab({ id: "primary", capabilities: { tools: [] } } as unknown as MCPEndpointConfig);
 
     expect(screen.getByText("No Capabilities Available")).toBeInTheDocument();
+  });
+
+  it("passes read-only to the panel when a gateway owns the server", () => {
+    renderTab(config, true);
+
+    expect(screen.getByText("read only: true")).toBeInTheDocument();
   });
 
   it("passes read-only to the panel without write access", () => {

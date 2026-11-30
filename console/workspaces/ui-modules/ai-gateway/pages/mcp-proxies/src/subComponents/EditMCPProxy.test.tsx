@@ -323,4 +323,50 @@ describe("EditMCPProxy", () => {
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(screen.getByRole("button", { name: "Save" })).toBeInTheDocument();
   });
+
+  describe("for a server created on a gateway", () => {
+    const discovered = {
+      ...proxy,
+      origin: "gateway",
+      sourceGatewayId: "gw-1",
+      sourceGatewayName: "edge-1",
+    };
+
+    beforeEach(() => {
+      hoisted.proxy = { data: discovered, isLoading: false, error: null, refetch: vi.fn() };
+    });
+
+    it("keeps endpoints and runtime fields read-only and the description editable", () => {
+      renderPage();
+
+      expect(
+        screen.getByText(
+          "This MCP server was created on gateway edge-1. Change its endpoint and policies on that gateway.",
+        ),
+      ).toBeInTheDocument();
+      expect(screen.getByLabelText("Name")).toBeDisabled();
+      expect(screen.getByLabelText("Version")).toBeDisabled();
+      expect(screen.getByLabelText("Context (optional)")).toBeDisabled();
+      expect(screen.getByLabelText("Description (optional)")).toBeEnabled();
+      expect(screen.getByText("https://mcp.example.com/mcp")).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Edit endpoint" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Remove endpoint" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Add endpoint" })).not.toBeInTheDocument();
+    });
+
+    it("sends the stored runtime values unchanged and only the new description", async () => {
+      renderPage();
+
+      fireEvent.change(screen.getByLabelText("Description (optional)"), {
+        target: { value: "  Better description  " },
+      });
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+      await waitFor(() => expect(hoisted.update.mutateAsync).toHaveBeenCalledTimes(1));
+      const { body } = hoisted.update.mutateAsync.mock.calls[0][0];
+      expect(body).toEqual({ ...discovered, description: "Better description" });
+      expect(body.endpoints).toEqual(discovered.endpoints);
+      expect(body.context).toBe("/default/github");
+    });
+  });
 });

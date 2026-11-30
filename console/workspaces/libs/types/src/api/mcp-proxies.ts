@@ -15,10 +15,12 @@
  * under the License.
  */
 
-import type { DocumentMetadata, ListQuery, OrgPathParams, OrgProjPathParams } from "./common";
+import type { ListQuery, OrgPathParams, OrgProjPathParams } from "./common";
 import type {
   APIKeySecurity,
+  OriginDocumentMetadata,
   Resilience,
+  ResourceOriginFields,
   SecurityConfig,
   UpstreamAuth,
   UpstreamConfig,
@@ -99,7 +101,7 @@ export interface MCPProxyEndpoint extends MCPEndpointConfig {
  * metadata; the deployable config lives on each endpoint in endpoints. The proxy itself
  * deploys nothing to any gateway.
  */
-export interface MCPProxy {
+export interface MCPProxy extends ResourceOriginFields {
   id: string;
   inCatalog?: boolean;
   name: string;
@@ -166,7 +168,7 @@ export interface ProjectMCPProxy {
   updatedAt?: string;
 }
 
-export interface MCPProxyListItem {
+export interface MCPProxyListItem extends ResourceOriginFields {
   id?: string;
   name?: string;
   version?: string;
@@ -185,7 +187,10 @@ export interface MCPProxyListItem {
  * The proxy's desired state. metadata.name carries the handle and spec.displayName the label,
  * so neither `id` nor `name` appears here; the record fields live on metadata.
  */
-export type MCPProxySpec = Omit<MCPProxy, "id" | "name" | "createdBy" | "createdAt" | "updatedAt"> & {
+export type MCPProxySpec = Omit<
+  MCPProxy,
+  "id" | "name" | "createdBy" | "createdAt" | "updatedAt" | keyof ResourceOriginFields
+> & {
   displayName: string;
 };
 
@@ -195,7 +200,7 @@ export type MCPProxyUpdateSpec = Partial<MCPProxySpec> & { displayName: string }
 export interface MCPProxyDocument<S = MCPProxySpec> {
   apiVersion: "ai-control-plane.choreolabs.com/v1";
   kind: "McpProxy";
-  metadata: DocumentMetadata;
+  metadata: OriginDocumentMetadata;
   spec: S;
 }
 

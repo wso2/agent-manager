@@ -182,6 +182,16 @@ describe("MCP proxy document conversions", () => {
     expect(proxyFromDocument(documentFromProxy(full as never))).toEqual(full);
   });
 
+  it("reads where a proxy was created from the metadata, and never sends it in the spec", () => {
+    const origin = { origin: "gateway" as const, sourceGatewayId: "gw-9", sourceGatewayName: "edge-9" };
+    const document = documentFromProxy({ ...full, ...origin } as never);
+    expect(document.spec).not.toHaveProperty("origin");
+    expect(document.spec).not.toHaveProperty("sourceGatewayId");
+    const fetched = { ...document, metadata: { ...document.metadata, ...origin } };
+    expect(proxyFromDocument(fetched)).toMatchObject(origin);
+    expect(proxyListFromDocuments({ list: [fetched] }).list[0]).toMatchObject(origin);
+  });
+
   it("names the update document after the path's proxy, not the body", () => {
     const document = updateDocumentFromProxy("orders-v2", full as never);
     expect(document.metadata.name).toBe("orders-v2");
