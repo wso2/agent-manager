@@ -436,6 +436,15 @@ jobs:
             echo "tar xzf wso2-agent-manager-standalone-${VERSION}.tar.gz && cd standalone"
             echo "cp .env.example .env && docker compose up -d --wait"
             echo '```'
+            echo ""
+            echo "### Binaries"
+            echo "\`amp\` with the console embedded, for running without Docker:"
+            echo ""
+            for t in linux_amd64.tar.gz linux_arm64.tar.gz darwin_amd64.tar.gz darwin_arm64.tar.gz windows_amd64.zip; do
+              echo "- \`amp_v${VERSION}_${t}\`"
+            done
+            echo ""
+            echo "Verify a download with \`sha256sum -c --ignore-missing checksums.txt\`."
           } > /tmp/release-body.md
 
           {
@@ -455,6 +464,24 @@ jobs:
           bash .github/scripts/build-standalone-bundle.sh \
             "$TARGET_RELEASE" \
             dist/
+        env:
+          TARGET_RELEASE: ${{ inputs.target_version }}
+        shell: bash
+
+      - name: Setup Go
+        uses: ./.github/actions/setup-go
+
+      - name: Setup Node
+        uses: actions/setup-node@v6
+        with:
+          node-version: 24
+
+      - name: Build the amp archives
+        run: |
+          corepack enable
+          bash .github/scripts/build-amp-archives.sh \
+            --version "$TARGET_RELEASE" \
+            --output-dir dist/
         env:
           TARGET_RELEASE: ${{ inputs.target_version }}
         shell: bash
