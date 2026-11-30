@@ -2330,8 +2330,7 @@ func TestPopulateCreatedBy_ResolvesUsernameFromAttributes(t *testing.T) {
 	stub := &stubAgentThunderProvisioning{
 		GetIdentityViewsFunc: func(_ context.Context, _, _, _ string) ([]models.AgentIdentityEnvironmentView, error) {
 			return []models.AgentIdentityEnvironmentView{
-				{EnvironmentName: "dev", RequestedBy: ""},
-				{EnvironmentName: "staging", RequestedBy: "user-123"},
+				{EnvironmentName: "dev", RequestedBy: "user-123", CreatedAt: time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)},
 			}, nil
 		},
 	}
@@ -2356,6 +2355,66 @@ func TestPopulateCreatedBy_ResolvesUsernameFromAttributes(t *testing.T) {
 	require.NotNil(t, agent.CreatedBy)
 	assert.Equal(t, "user-123", agent.CreatedBy.ID)
 	assert.Equal(t, "john.doe", agent.CreatedBy.Display)
+}
+
+// The creator is the requester of the agent's oldest identity record, written when it was
+// created. A later record (someone promoting it to another environment) must not be credited,
+// whichever environment sorts first and whatever order the records come back in.
+func TestPopulateCreatedBy_TakesTheOldestRecordNotALaterPromoter(t *testing.T) {
+	created := time.Date(2026, 11, 1, 10, 0, 0, 0, time.UTC)
+	stub := &stubAgentThunderProvisioning{
+		GetIdentityViewsFunc: func(_ context.Context, _, _, _ string) ([]models.AgentIdentityEnvironmentView, error) {
+			return []models.AgentIdentityEnvironmentView{
+				// "a-test" sorts first, and was written later, by the promoter.
+				{EnvironmentName: "a-test", RequestedBy: "bob", CreatedAt: created.Add(48 * time.Hour)},
+				{EnvironmentName: "development", RequestedBy: "alice", CreatedAt: created},
+			}, nil
+		},
+	}
+	s := &agentManagerService{
+		agentThunderProvisioning: stub,
+		identityClient: &clientmocks.IdentityClientMock{
+			GetUserFunc: func(_ context.Context, userID string) (*thundersvc.ThunderUser, error) {
+				return &thundersvc.ThunderUser{ID: userID}, nil
+			},
+		},
+		logger: discardLogger(),
+	}
+	agent := &models.AgentResponse{}
+
+	s.populateCreatedBy(context.Background(), "acme", "proj1", "my-agent", agent)
+
+	require.NotNil(t, agent.CreatedBy)
+	assert.Equal(t, "alice", agent.CreatedBy.ID)
+}
+
+// An agent whose oldest record has no requester (created by a system) has no known creator. A
+// later requester (who promoted it) is not credited instead.
+func TestPopulateCreatedBy_OldestRecordWithoutRequesterLeavesItUnknown(t *testing.T) {
+	created := time.Date(2026, 11, 1, 10, 0, 0, 0, time.UTC)
+	stub := &stubAgentThunderProvisioning{
+		GetIdentityViewsFunc: func(_ context.Context, _, _, _ string) ([]models.AgentIdentityEnvironmentView, error) {
+			return []models.AgentIdentityEnvironmentView{
+				{EnvironmentName: "development", RequestedBy: "", CreatedAt: created},
+				{EnvironmentName: "production", RequestedBy: "bob", CreatedAt: created.Add(time.Hour)},
+			}, nil
+		},
+	}
+	s := &agentManagerService{
+		agentThunderProvisioning: stub,
+		identityClient: &clientmocks.IdentityClientMock{
+			GetUserFunc: func(_ context.Context, _ string) (*thundersvc.ThunderUser, error) {
+				t.Fatal("must not look up a later requester")
+				return &thundersvc.ThunderUser{}, nil
+			},
+		},
+		logger: discardLogger(),
+	}
+	agent := &models.AgentResponse{}
+
+	s.populateCreatedBy(context.Background(), "acme", "proj1", "my-agent", agent)
+
+	assert.Nil(t, agent.CreatedBy)
 }
 
 func TestPopulateCreatedBy_FallsBackToDisplayWhenNoUsernameAttribute(t *testing.T) {
@@ -2933,6 +2992,35 @@ func TestGetAgentWithRegistry_ExternalAgentHasNoEndpointSecurity(t *testing.T) {
 			assert.NotContains(t, governance.Unavailable, models.AgentRegistrySectionEndpointSecurity)
 		})
 	}
+}
+
+// The component is found by name across the organization, so a URL naming another project would
+// otherwise show this agent with that project's (empty) governance. It is not found instead.
+func TestGetAgentWithRegistry_AgentInAnotherProjectIsNotFound(t *testing.T) {
+	ocClient := &clientmocks.OpenChoreoClientMock{
+		GetOrganizationFunc: func(_ context.Context, _ string) (*models.OrganizationResponse, error) {
+			return &models.OrganizationResponse{}, nil
+		},
+		GetProjectFunc: func(_ context.Context, _, _ string) (*models.ProjectResponse, error) {
+			return &models.ProjectResponse{Name: "proj-b"}, nil
+		},
+		// The agent lives in proj-a; the URL names proj-b.
+		GetComponentFunc: func(_ context.Context, _, _, _ string) (*models.AgentResponse, error) {
+			return &models.AgentResponse{Name: "notes", ProjectName: "proj-a"}, nil
+		},
+		ListEnvironmentsFunc: func(_ context.Context, _ string) ([]*models.EnvironmentResponse, error) {
+			return nil, nil
+		},
+		GetDeploymentsFunc: func(_ context.Context, _, _, _, _ string) ([]*models.DeploymentResponse, error) {
+			return nil, nil
+		},
+	}
+	s := &agentManagerService{ocClient: ocClient, logger: discardLogger()}
+
+	agent, err := s.GetAgentWithRegistry(context.Background(), "acme", "proj-b", "notes")
+
+	assert.ErrorIs(t, err, utils.ErrAgentNotFound)
+	assert.Nil(t, agent)
 }
 
 // The overview reads the organization, the component and everything else at the same time. A

@@ -516,7 +516,7 @@ data:
         parent: amp
         description: The org-level registry of every agent, with each agent's governance across projects
         actions:
-          - { name: Read, handle: read, description: "View the agent registry: every agent in the organization and its governance" }
+          - { name: Read, handle: read, description: "View the agent registry: one org-wide view of every agent and its governance" }
       - name: Observability
         handle: observability
         parent: amp

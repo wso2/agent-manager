@@ -1592,6 +1592,7 @@ func (s *agentThunderProvisioningService) GetIdentityViews(ctx context.Context, 
 			ClientID:         b.ThunderClientID,
 			LastError:        b.LastError,
 			RequestedBy:      b.RequestedBy,
+			CreatedAt:        b.CreatedAt,
 		})
 	}
 

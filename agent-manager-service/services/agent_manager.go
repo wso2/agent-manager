@@ -1516,17 +1516,26 @@ func (s *agentManagerService) populateCreatedBy(ctx context.Context, ouID, proje
 	agent.CreatedBy = s.agentCreator(ctx, views)
 }
 
-// agentCreator returns who created the agent, from its identity records: the requester recorded
-// on them, with the user's name when it can be looked up. Nil when no requester is recorded.
+// agentCreator returns who created the agent, from its identity records: the requester of the
+// oldest one, which is written when the agent is created, with the user's name when it can be
+// looked up. A later record, written when someone promotes the agent to another environment or
+// repairs its identity, carries that person instead, who must not be shown as the creator; this
+// is the same rule the identity provisioning uses for the agent's owner. Nil when the oldest
+// record has no requester (for example, an agent created by a system).
 func (s *agentManagerService) agentCreator(ctx context.Context, views []models.AgentIdentityEnvironmentView) *models.AgentCreatedBy {
-	// requestedBy is captured once at creation time and copied to every
-	// environment's binding, so any non-empty value is equivalent.
-	for _, v := range views {
-		if v.RequestedBy != "" {
-			return &models.AgentCreatedBy{ID: v.RequestedBy, Display: s.resolveUserDisplay(ctx, v.RequestedBy)}
+	if len(views) == 0 {
+		return nil
+	}
+	oldest := views[0]
+	for _, v := range views[1:] {
+		if v.CreatedAt.Before(oldest.CreatedAt) {
+			oldest = v
 		}
 	}
-	return nil
+	if oldest.RequestedBy == "" {
+		return nil
+	}
+	return &models.AgentCreatedBy{ID: oldest.RequestedBy, Display: s.resolveUserDisplay(ctx, oldest.RequestedBy)}
 }
 
 func (s *agentManagerService) ListAgents(ctx context.Context, ouID string, projName string, labelFilter map[string]string, limit int32, offset int32) ([]*models.AgentResponse, int32, error) {
@@ -1781,6 +1790,12 @@ func (s *agentManagerService) GetAgentWithRegistry(ctx context.Context, ouID, pr
 			return nil, agentErr
 		}
 		return nil, err
+	}
+	// The component is looked up by name across the organization, so a URL naming another
+	// project still finds it. Its project must be the one asked for: otherwise the page would show
+	// this agent with the other project's (empty) governance.
+	if agent.ProjectName != projectName {
+		return nil, utils.ErrAgentNotFound
 	}
 	record := &models.AgentRegistryDetail{}
 	if project != nil {

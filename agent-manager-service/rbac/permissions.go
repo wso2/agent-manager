@@ -239,11 +239,12 @@ const (
 	ShadowAgentPublish Permission = "shadow-agent:publish"
 )
 
-// Agent registry permissions — the org-level registry of every agent: each agent's record
-// and its governance (AgentID status, LLM configurations and guardrails, MCP servers and
-// tools, monitors, endpoint security), across all projects. Granted to Admin only, as
-// Shadow Agent Discovery is; it is required on top of agent:read by the registry views
-// (view=registry) of the agent list and of an agent.
+// Agent registry permissions — the org-level registry: one view of every agent across all
+// projects, with its governance (AgentID status, LLM configurations and guardrails, MCP servers
+// and tools, monitors, endpoint security). Granted to Admin only, as Shadow Agent Discovery is;
+// it is required on top of agent:read by the registry views (view=registry) of the agent list
+// and of an agent. It gates this aggregated view, not the data in it: most of it can also be read
+// agent by agent through routes that need agent:read (and monitor:read for monitors).
 const (
 	AgentRegistryRead Permission = "agent-registry:read"
 )
