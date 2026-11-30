@@ -24,18 +24,25 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 
 	"github.com/wso2/agent-manager/agent-manager-service/api"
+	"github.com/wso2/agent-manager/agent-manager-service/app"
+	"github.com/wso2/agent-manager/agent-manager-service/audit"
 	"github.com/wso2/agent-manager/agent-manager-service/config"
 	"github.com/wso2/agent-manager/agent-manager-service/db"
 	"github.com/wso2/agent-manager/agent-manager-service/db/dbtest"
+	"github.com/wso2/agent-manager/agent-manager-service/internal/modhost"
+	"github.com/wso2/agent-manager/agent-manager-service/modkit"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwtest"
@@ -54,7 +61,10 @@ type intAPI struct {
 
 // newINTAPI serves the public and internal servers for a fresh organization
 // that has one gateway, mapped to the default environment, with a token.
-func newINTAPI(t *testing.T) *intAPI {
+func newINTAPI(t *testing.T) *intAPI { return newINTAPIAudited(t, nil) }
+
+// newINTAPIAudited is newINTAPI that records the internal server's audit events in sink, unless it is nil.
+func newINTAPIAudited(t *testing.T, sink audit.Sink) *intAPI {
 	t.Helper()
 	gdb := db.GetDB()
 	org := dbtest.Org(t, gdb)
@@ -66,6 +76,13 @@ func newINTAPI(t *testing.T) *intAPI {
 	h, host := apitestutils.MakeAppClientWithHost(t, clients, tokenFor(org))
 	params, err := wiring.InitializeTestAppParamsWithClientMocks(config.GetConfig(), gdb, tokenFor(org), clients)
 	require.NoError(t, err)
+	if sink != nil {
+		rec := audit.NewRecorder(sink, slog.Default(), audit.Config{FlushInterval: 10 * time.Millisecond})
+		t.Cleanup(func() { require.NoError(t, rec.Close(context.Background())) })
+		params.AuditRecorder = rec
+		// The host mounts the module's internal routes with the recorder of the params it starts on.
+		host = intAuditedHost(t, params)
+	}
 	a := &intAPI{
 		routeAPI: &routeAPI{t: t, h: h, db: gdb, org: org, handle: handle},
 		internal: api.MakeInternalHTTPHandlerWithModules(params, host),
@@ -73,6 +90,27 @@ func newINTAPI(t *testing.T) *intAPI {
 	}
 	a.token, _ = a.intNewToken(a.gateway.UUID)
 	return a
+}
+
+// intAuditedHost starts the AI Gateway module on params, so its internal routes record audit events with
+// params.AuditRecorder.
+func intAuditedHost(t *testing.T, params *wiring.AppParams) *modhost.Host {
+	t.Helper()
+	var mods []modkit.Module
+	for _, m := range modkit.Registered() {
+		if m.Manifest().Name == aigateway.Name {
+			mods = append(mods, m)
+		}
+	}
+	host := modhost.NewWith(db.GetDB(), config.GetConfig().Database.Driver, slog.Default(), mods)
+	host.NoWorkers = true
+	ctx, cancel := context.WithCancel(context.Background())
+	stop, err := app.StartModules(ctx, host, db.GetDB(), params)
+	require.NoError(t, err)
+	t.Cleanup(func() { stop(); cancel() })
+	_, err = host.InstallDefaults(ctx, []string{aigateway.Name})
+	require.NoError(t, err)
+	return host
 }
 
 // intNewToken issues a token for gateway through the public route, and returns it and its id.
@@ -191,6 +229,7 @@ func intAllRoutes(gateway uuid.UUID) []intRoute {
 		{http.MethodGet, "/llm-proxies/" + id, nil},
 		{http.MethodGet, "/mcp-proxies/" + id, nil},
 		{http.MethodGet, "/agents/" + id, nil},
+		{http.MethodPost, "/artifacts/import-gateway-artifacts", nil},
 	}
 }
 

@@ -41,6 +41,7 @@ var repositoryProviderSet = wire.NewSet(
 	gwrepo.NewEnvAgentMCPMappingRepository,
 	gwrepo.NewAgentEnvConfigVariableRepository,
 	ProvideAIApplicationRepository,
+	gwrepo.NewGatewayImportRepo,
 	gwrepo.NewMCPProxyScopeRepository,
 )
 
@@ -78,6 +79,7 @@ var serviceProviderSet = wire.NewSet(
 	// The agent-identity controller needs only the identifier-derivation surface.
 	wire.Bind(new(gwctl.MCPResourceServerIdentifierResolver), new(*gwsvc.MCPProxyService)),
 	gwsvc.NewGatewayInternalAPIService,
+	gwsvc.NewArtifactImportService,
 	gwsvc.NewCatalogService,
 	gwsvc.NewAgentConfigurationService,
 	gwsvc.NewLLMTemplateStore,

@@ -54,6 +54,9 @@ func RegisterGatewayInternalRoutes(rr InternalRouter, ctrl gwctl.GatewayInternal
 	// Gateway manifest endpoint
 	rr.HandleFuncWithValidation("POST /gateways/{gatewayId}/manifest", ctrl.PushGatewayManifest)
 
+	// Artifacts a gateway created itself, pushed as a zip.
+	rr.HandleFuncWithValidation("POST /artifacts/import-gateway-artifacts", ctrl.ImportGatewayArtifacts)
+
 	// LLM Provider endpoints
 	rr.HandleFuncWithValidation("GET /llm-providers/{providerId}", ctrl.GetLLMProvider)
 
