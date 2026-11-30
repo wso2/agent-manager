@@ -5,7 +5,6 @@ CREATE TABLE mod_ai_hub_subscription_plans (
     org_id TEXT NOT NULL,
     handle TEXT NOT NULL,
     display_name TEXT NOT NULL,
-    display_name_folded TEXT NOT NULL,
     description TEXT,
     status TEXT NOT NULL,
     expiry_time TIMESTAMP,

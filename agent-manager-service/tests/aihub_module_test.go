@@ -590,23 +590,30 @@ func TestSubscriptionPlansModule(t *testing.T) {
 		assert.Equal(t, http.StatusNotFound, code)
 	})
 
-	t.Run("search folds case beyond ASCII, even where folding lengthens the name", func(t *testing.T) {
-		long := strings.Repeat("ß", 200) // folds to 400 characters
-		code, body := w.call(t, w.full, http.MethodPost, plansPath, planDoc("strasse", map[string]any{"displayName": long}))
+	t.Run("search matches the name or handle in any case, with wildcards taken literally", func(t *testing.T) {
+		code, body := w.call(t, w.full, http.MethodPost, plansPath, planDoc("partner-gold", map[string]any{"displayName": "Partner Gold_1%"}))
 		require.Equal(t, http.StatusCreated, code, string(body))
 		code, body = w.call(t, w.full, http.MethodPost, plansPath, planDoc("equipe", map[string]any{"displayName": "Équipe"}))
 		require.Equal(t, http.StatusCreated, code, string(body))
-		for query, want := range map[string]string{"SSSS": "strasse", "%C3%A9QUIPE": "equipe"} {
+		// A name with a non-ASCII capital is found as it is stored, on every database ("%C3%89" is "É").
+		for query, want := range map[string]string{
+			"PARTNER": "partner-gold", "gold_1%25": "partner-gold", "PARTNER-GOLD": "partner-gold", "gold%25x": "",
+			"%C3%89quipe": "equipe", "QUIPE": "equipe",
+		} {
 			code, body = w.call(t, w.full, http.MethodGet, plansPath+"?query="+query, nil)
 			require.Equal(t, http.StatusOK, code, string(body))
 			var found struct {
 				List []planBody `json:"list"`
 			}
 			require.NoError(t, json.Unmarshal(body, &found))
+			if want == "" {
+				assert.Empty(t, found.List, query)
+				continue
+			}
 			require.Len(t, found.List, 1, query)
 			assert.Equal(t, want, found.List[0].ID, query)
 		}
-		for _, id := range []string{"strasse", "equipe"} {
+		for _, id := range []string{"partner-gold", "equipe"} {
 			code, _ = w.call(t, w.full, http.MethodDelete, plansPath+"/"+id, nil)
 			require.Equal(t, http.StatusOK, code)
 		}
