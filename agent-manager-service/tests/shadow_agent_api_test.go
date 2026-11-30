@@ -229,13 +229,15 @@ func TestShadowAgentDiscoveryAPI(t *testing.T) {
 	ouID := "ou-" + uuid.NewString()
 	oc := apitestutils.CreateMockOpenChoreoClient()
 	// The registered external agent "default/support-agent" exists; no other.
+	// Like OpenChoreo, the lookup finds the agent by name in any project and
+	// returns its own project.
 	agentLookups := 0
-	oc.GetComponentFunc = func(_ context.Context, _ string, projName, agentName string) (*models.AgentResponse, error) {
+	oc.GetComponentFunc = func(_ context.Context, _ string, _ string, agentName string) (*models.AgentResponse, error) {
 		agentLookups++
-		if projName != "default" || agentName != "support-agent" {
+		if agentName != "support-agent" {
 			return nil, utils.ErrNotFound
 		}
-		return &models.AgentResponse{Name: agentName, ProjectName: projName}, nil
+		return &models.AgentResponse{Name: agentName, ProjectName: "default"}, nil
 	}
 	app := apitestutils.MakeAppClientWithDeps(t, wiring.TestClients{OpenChoreoClient: oc},
 		jwtassertion.NewMockMiddlewareWithOUID(t, ouID))
@@ -397,6 +399,8 @@ func TestShadowAgentDiscoveryAPI(t *testing.T) {
 	// for every platform that found the agent, and once.
 	code, _ = api.do(http.MethodPost, "/findings/"+alpha.Id+"/onboarding", map[string]any{"projectName": "default", "agentName": "missing"})
 	assert.Equal(t, http.StatusNotFound, code, "the registered agent must exist")
+	code, _ = api.do(http.MethodPost, "/findings/"+alpha.Id+"/onboarding", map[string]any{"projectName": "other", "agentName": "support-agent"})
+	assert.Equal(t, http.StatusNotFound, code, "the registered agent must exist in the project named")
 	code, _ = api.do(http.MethodPost, "/findings/"+alpha.Id+"/onboarding", map[string]any{"projectName": "default"})
 	assert.Equal(t, http.StatusBadRequest, code)
 	assert.EqualValues(t, 0, api.agents("?onboarded=true").Total)
@@ -435,6 +439,10 @@ func TestShadowAgentDiscoveryAPI(t *testing.T) {
 	require.Equal(t, http.StatusOK, code, string(body))
 	code, body = api.do(http.MethodPost, "/scans", map[string]any{"connectionIds": []string{conn1.Id}})
 	require.Equal(t, http.StatusAccepted, code, string(body))
+	queued := decodeInto[spec.ShadowScanResponse](t, body)
+	code, body = api.do(http.MethodDelete, "/scans/"+queued.Id, nil)
+	assert.Equal(t, http.StatusConflict, code, "a queued scan must be cancelled first")
+	assert.Contains(t, string(body), "cancel it before deleting it")
 	runShadowScans(t, ctx, logs)
 	list = api.agents("")
 	assert.EqualValues(t, 1, list.Total)
@@ -446,10 +454,28 @@ func TestShadowAgentDiscoveryAPI(t *testing.T) {
 		assert.Equal(t, id == "agent_alpha", a.Present, id)
 	}
 
+	// Page the scans, and delete one: the agents stay.
+	code, body = api.do(http.MethodGet, "/scans?limit=1&offset=1", nil)
+	require.Equal(t, http.StatusOK, code, string(body))
+	page := decodeInto[spec.ShadowScanListResponse](t, body)
+	require.Len(t, page.Scans, 1)
+	assert.EqualValues(t, 3, page.Total)
+	assert.EqualValues(t, 1, page.Limit)
+	assert.EqualValues(t, 1, page.Offset)
+	code, _ = api.do(http.MethodGet, "/scans?offset=-1", nil)
+	assert.Equal(t, http.StatusBadRequest, code)
+	code, body = api.do(http.MethodDelete, "/scans/"+page.Scans[0].Id, nil)
+	require.Equal(t, http.StatusNoContent, code, string(body))
+	code, _ = api.do(http.MethodGet, "/scans/"+page.Scans[0].Id, nil)
+	assert.Equal(t, http.StatusNotFound, code)
+	code, _ = api.do(http.MethodDelete, "/scans/"+page.Scans[0].Id, nil)
+	assert.Equal(t, http.StatusNotFound, code)
+	assert.EqualValues(t, 1, api.agents("").Total)
+
 	// Clear the scans: the agents stay.
 	code, body = api.do(http.MethodDelete, "/scans", nil)
 	require.Equal(t, http.StatusOK, code, string(body))
-	assert.EqualValues(t, 3, decodeInto[spec.ShadowScanClearResponse](t, body).Deleted)
+	assert.EqualValues(t, 2, decodeInto[spec.ShadowScanClearResponse](t, body).Deleted)
 	code, body = api.do(http.MethodGet, "/scans", nil)
 	require.Equal(t, http.StatusOK, code)
 	assert.Empty(t, decodeInto[spec.ShadowScanListResponse](t, body).Scans)

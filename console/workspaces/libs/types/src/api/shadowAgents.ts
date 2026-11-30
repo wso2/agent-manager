@@ -26,7 +26,7 @@ export type ShadowProvider =
   | "bedrock"
   | "google"
   | "foundry"
-  /** The customer's own agent inventory: a REST API built to the published contract. */
+  /** The customer's own agent inventory: files in the Agent Manager format, uploaded. */
   | "custom"
   /** Source repository host: scanned by the scan command on the customer's machine. */
   | "github";
@@ -139,10 +139,53 @@ export interface ShadowProviderSpec {
   capabilities: ShadowCapabilitySpec[];
   /** What a scan of the platform never reads or lists. */
   notListed?: string[];
-  /** The steps to make the platform listable (Custom platform). */
+  /** The steps to make the platform listable (Bring your own inventory). */
   setupSteps?: string[];
-  /** The OpenAPI document (YAML) the customer implements (Custom platform). */
-  apiContract?: string;
+  /**
+   * Bring your own inventory: no credential is stored, the source is never
+   * scanned or tested, and its agents come from uploaded inventory files.
+   */
+  fileUpload?: boolean;
+  /** The inventory file's fields, in order (with fileUpload). */
+  inventoryFields?: ShadowInventoryField[];
+}
+
+/**
+ * One field of the inventory file: the CSV/Excel column name and the JSON key.
+ * labels is "team=support; region=eu" in CSV/Excel and an object in JSON.
+ */
+export interface ShadowInventoryField {
+  name: string;
+  required: boolean;
+  description: string;
+  example: string;
+}
+
+/** The inventory file formats Agent Manager reads and offers templates in. */
+export type ShadowInventoryFormat = "json" | "csv" | "xlsx";
+
+/** A problem with a row of an uploaded inventory file. */
+export interface ShadowInventoryProblem {
+  /** The spreadsheet row (the header is row 1), or the 1-based JSON array position. */
+  row: number;
+  message: string;
+  /** True: the row was left out; false: the agent was saved with a warning. */
+  leftOut: boolean;
+}
+
+/** POST .../connections/{connectionId}/inventory: what the uploaded file gave. */
+export interface ShadowInventoryUploadResponse {
+  /** The scan that recorded the upload; its agents are the file's. */
+  scan: ShadowScanResponse;
+  agentsRead: number;
+  agentsSaved: number;
+  leftOut: number;
+  /** At most 50. */
+  problems: ShadowInventoryProblem[];
+  /** How many problems there were, before the 50 cap. */
+  problemCount: number;
+  /** Columns or keys not in the format; they are not stored. */
+  ignoredColumns: string[];
 }
 
 /** One kind of evidence that a platform lists an agent. */
@@ -192,6 +235,8 @@ export interface ShadowConnectionResponse {
   endpointWarnings: string[];
   lastTestedAt?: string;
   lastTest?: ShadowConnectionTest;
+  /** Bring your own inventory: when a file was last uploaded successfully. */
+  lastUploadAt?: string;
   createdBy: string;
   createdAt: string;
   updatedAt: string;
@@ -210,12 +255,26 @@ export interface ShadowScanCallResult {
 
 export interface ShadowScanConnectionResult {
   connectionId: string;
+  /** May be empty while the connection is queued. */
   connectionName: string;
+  /** May be empty while the connection is queued. */
   provider: string;
+  /**
+   * While the scan is queued or running: "queued" (not started) or "running";
+   * otherwise how the connection's scan ended (ok, partial, failed...).
+   */
   outcome: string;
   message?: string;
   findingsCount: number;
+  /**
+   * The provider calls finished so far. While the connection is being scanned
+   * (outcome "running") the last one is the latest step done.
+   */
   calls: ShadowScanCallResult[];
+  /** When the scan of this connection started. */
+  startedAt?: string;
+  /** When the scan of this connection finished. */
+  finishedAt?: string;
   /** Repositories a source code scan scanned. Only on GET a scan, never the list. */
   scannedRepositories?: string[];
   /** Repositories a source code scan could not scan. Only on GET a scan, never the list. */
@@ -232,8 +291,6 @@ export interface ShadowScanFailedRepository {
 export interface ShadowRunnerScanRequest {
   /** Send matches the rules cannot prove to the customer's LLM for review. */
   aiReview: boolean;
-  /** A second model must agree with the reviewer; needs aiReview. */
-  llmJudge: boolean;
   /**
    * The command may upload its results with a one-hour scan token. Off, no
    * token is issued and the results file is uploaded from the console.
@@ -272,10 +329,23 @@ export interface ShadowScanResponse {
   startedAt?: string;
   finishedAt?: string;
   createdAt: string;
+  /** Recorded by an inventory file upload, not a scan; summary.latestScan excludes these. */
+  inventoryUpload?: boolean;
 }
 
+/** GET .../scans: one page of scans, newest first. */
 export interface ShadowScanListResponse {
   scans: ShadowScanResponse[];
+  /** How many scans the organization has. */
+  total: number;
+  limit: number;
+  offset: number;
+}
+
+/** GET .../scans paging: limit 1 to 100 (the server's default is 20), offset from 0. */
+export interface ShadowScanListQuery {
+  limit?: number;
+  offset?: number;
 }
 
 /** DELETE .../scans: how many finished scans were deleted. */
@@ -352,8 +422,8 @@ export interface ShadowFindingSummary {
   hidden: boolean;
 }
 
-/** Who confirmed a code agent: the scan's rules, AI review, or AI review and the LLM judge. */
-export type ShadowReviewedBy = "rules" | "ai_review" | "ai_review_judge";
+/** Who confirmed a code agent: the scan's rules or AI review. */
+export type ShadowReviewedBy = "rules" | "ai_review";
 
 export interface ShadowFindingListResponse {
   findings: ShadowFindingSummary[];

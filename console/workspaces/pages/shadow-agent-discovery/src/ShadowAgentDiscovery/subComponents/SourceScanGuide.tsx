@@ -71,10 +71,10 @@ export function SourceScanGuide({ spec }: { spec: ShadowProviderSpec }) {
                   in the folder you ran it from.
                 </Typography>
                 <Typography component="li" variant="body2" color="text.secondary">
-                  Upload the results file from Upload results on the Scans tab, whenever you are
-                  ready. With Upload results directly on, the command offers to upload it for you
-                  when the scan ends, with a token valid for one hour. Until results arrive, the
-                  scan shows as Waiting for results.
+                  Upload the results file from the scan&apos;s row on the Scans tab, or the
+                  scan&apos;s page, whenever you are ready. With Upload results directly on, the
+                  command offers to upload it for you when the scan ends, with a token valid for
+                  one hour. Until results arrive, the scan shows as Waiting for results.
                 </Typography>
               </Box>
             </Box>

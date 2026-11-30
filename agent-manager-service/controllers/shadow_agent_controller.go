@@ -19,8 +19,14 @@ package controllers
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
+	"math"
 	"net/http"
 	"strconv"
+	"strings"
+	"sync"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -55,6 +61,10 @@ type ShadowAgentController interface {
 	DeleteConnection(w http.ResponseWriter, r *http.Request)
 	TestConnection(w http.ResponseWriter, r *http.Request)
 	CreateRunnerScan(w http.ResponseWriter, r *http.Request)
+	// GetInventoryTemplate downloads a Bring your own inventory file
+	// template; UploadInventory saves an inventory file's agents.
+	GetInventoryTemplate(w http.ResponseWriter, r *http.Request)
+	UploadInventory(w http.ResponseWriter, r *http.Request)
 	// PublishScanResults is the scan publisher endpoint a source code scan
 	// command calls with its scan token.
 	PublishScanResults(w http.ResponseWriter, r *http.Request)
@@ -66,6 +76,7 @@ type ShadowAgentController interface {
 	CreateScan(w http.ResponseWriter, r *http.Request)
 	GetScan(w http.ResponseWriter, r *http.Request)
 	ClearScans(w http.ResponseWriter, r *http.Request)
+	DeleteScan(w http.ResponseWriter, r *http.Request)
 	ListFindings(w http.ResponseWriter, r *http.Request)
 	GetFinding(w http.ResponseWriter, r *http.Request)
 	OnboardFinding(w http.ResponseWriter, r *http.Request)
@@ -102,9 +113,14 @@ func (c *shadowAgentController) ListProviders(w http.ResponseWriter, _ *http.Req
 		if len(p.SetupSteps) > 0 {
 			ps.SetupSteps = append([]string{}, p.SetupSteps...)
 		}
-		if p.APIContract != "" {
-			contract := p.APIContract
-			ps.ApiContract = &contract
+		if p.FileUpload {
+			upload := true
+			ps.FileUpload = &upload
+		}
+		for _, f := range p.InventoryFields {
+			ps.InventoryFields = append(ps.InventoryFields, spec.ShadowInventoryField{
+				Name: f.Name, Required: f.Required, Description: f.Description, Example: f.Example,
+			})
 		}
 		if p.SourceHost {
 			src := true
@@ -321,7 +337,7 @@ func (c *shadowAgentController) CreateRunnerScan(w http.ResponseWriter, r *http.
 		utils.WriteErrorResponse(w, http.StatusBadRequest, "Invalid request body")
 		return
 	}
-	opts := models.ShadowScanOptions{AIReview: req.AiReview, LLMJudge: req.LlmJudge, DirectUpload: req.GetDirectUpload()}
+	opts := models.ShadowScanOptions{AIReview: req.AiReview, DirectUpload: req.GetDirectUpload()}
 	res, err := c.svc.CreateRunnerScan(r.Context(), middleware.OUIDFromRequest(r), id, opts)
 	if err != nil {
 		writeShadowError(w, r, err, "Failed to create the scan command")
@@ -336,6 +352,176 @@ func (c *shadowAgentController) CreateRunnerScan(w http.ResponseWriter, r *http.
 		resp.Token, resp.ExpiresAt = &res.Token, &res.ExpiresAt
 	}
 	utils.WriteSuccessResponse(w, http.StatusCreated, resp)
+}
+
+// maxShadowInventoryRequestBytes bounds an inventory file upload: the file
+// and the multipart framing around it.
+const maxShadowInventoryRequestBytes = sa.MaxInventoryFileBytes + 64<<10
+
+const msgShadowInventoryTooLarge = "The file is larger than 5 MB. Remove the columns that are not in the format, " +
+	"then upload it again."
+
+const msgShadowInventorySuperseded = "A newer file was uploaded to this source while this one was being saved. " +
+	"Upload it again if it is the one you want."
+
+// Deadlines of an inventory upload, longer than the server's defaults: a
+// 5 MB file can take a while to send on a slow link, and saving up to
+// sa.MaxInventoryAgents agents takes a while too.
+const (
+	shadowInventoryReadTimeout  = 2 * time.Minute
+	shadowInventoryWriteTimeout = 5 * time.Minute
+)
+
+// GetInventoryTemplate handles GET /orgs/{orgName}/shadow-agents/inventory/template:
+// a template file in the format the format query parameter names (json,
+// csv or xlsx), as an attachment.
+func (c *shadowAgentController) GetInventoryTemplate(w http.ResponseWriter, r *http.Request) {
+	format := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("format")))
+	if !sa.IsInventoryFormat(format) {
+		utils.WriteErrorResponse(w, http.StatusBadRequest, "format must be json, csv or xlsx")
+		return
+	}
+	body, err := sa.InventoryTemplate(format)
+	if err != nil {
+		logger.GetLogger(r.Context()).Error("Failed to write the inventory template", "format", format, "error", err)
+		utils.WriteErrorResponse(w, http.StatusInternalServerError, "Failed to create the template")
+		return
+	}
+	w.Header().Set("Content-Type", sa.InventoryContentType(format))
+	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename=%q`, sa.InventoryTemplateFileName(format)))
+	w.Header().Set("Content-Length", strconv.Itoa(len(body)))
+	w.WriteHeader(http.StatusOK)
+	if _, err := w.Write(body); err != nil {
+		logger.GetLogger(r.Context()).Warn("Failed to send the inventory template", "error", err)
+	}
+}
+
+// UploadInventory handles POST /orgs/{orgName}/shadow-agents/connections/{connectionId}/inventory:
+// a Bring your own inventory file in the multipart part named file.
+func (c *shadowAgentController) UploadInventory(w http.ResponseWriter, r *http.Request) {
+	id, ok := shadowConnectionID(w, r)
+	if !ok {
+		return
+	}
+	extendShadowInventoryDeadlines(w, r)
+	name, data, ok := readShadowInventoryFile(w, r)
+	if !ok {
+		return
+	}
+	res, err := c.svc.UploadInventory(r.Context(), middleware.OUIDFromRequest(r), id, name, data)
+	var bad *sa.InventoryFileError
+	if errors.As(err, &bad) {
+		// A plain message the console shows as it is.
+		utils.WriteErrorResponse(w, http.StatusBadRequest, bad.Message)
+		return
+	}
+	if errors.Is(err, utils.ErrShadowScanSuperseded) {
+		utils.WriteErrorResponse(w, http.StatusConflict, msgShadowInventorySuperseded)
+		return
+	}
+	if err != nil {
+		writeShadowError(w, r, err, "Failed to save the inventory file")
+		return
+	}
+	resp := spec.ShadowInventoryUploadResponse{
+		Scan:           toShadowScanResponse(res.Scan, false),
+		AgentsRead:     int32(res.AgentsRead),  //nolint:gosec // bounded by sa.MaxInventoryAgents
+		AgentsSaved:    int32(res.AgentsSaved), //nolint:gosec // bounded by sa.MaxInventoryAgents
+		LeftOut:        int32(res.LeftOut),     //nolint:gosec // bounded by sa.MaxInventoryAgents
+		Problems:       make([]spec.ShadowInventoryProblem, 0, len(res.Problems)),
+		ProblemCount:   int32(res.ProblemCount), //nolint:gosec // bounded by the rows of a 5 MB file
+		IgnoredColumns: append([]string{}, res.IgnoredColumns...),
+	}
+	for _, p := range res.Problems {
+		resp.Problems = append(resp.Problems, spec.ShadowInventoryProblem{
+			Row: int32(p.Row), Message: p.Message, LeftOut: p.LeftOut, //nolint:gosec // a row number of a 5 MB file
+		})
+	}
+	utils.WriteSuccessResponse(w, http.StatusOK, resp)
+}
+
+// shadowInventoryDeadlinesUnsupported warns once that the response writer
+// cannot set deadlines.
+var shadowInventoryDeadlinesUnsupported sync.Once
+
+// extendShadowInventoryDeadlines gives an inventory upload longer than the
+// server's read and write timeouts. A writer that cannot set deadlines keeps
+// the server's, logged once, as it means a wrapper of the writer has no
+// Unwrap (test recorders cannot set deadlines either).
+func extendShadowInventoryDeadlines(w http.ResponseWriter, r *http.Request) {
+	rc := http.NewResponseController(w)
+	now := time.Now()
+	for _, d := range []struct {
+		name string
+		set  func(time.Time) error
+		at   time.Time
+	}{
+		{"read", rc.SetReadDeadline, now.Add(shadowInventoryReadTimeout)},
+		{"write", rc.SetWriteDeadline, now.Add(shadowInventoryWriteTimeout)},
+	} {
+		err := d.set(d.at)
+		switch {
+		case err == nil:
+		case errors.Is(err, http.ErrNotSupported):
+			shadowInventoryDeadlinesUnsupported.Do(func() {
+				logger.GetLogger(r.Context()).Warn("The response writer cannot set deadlines; inventory uploads "+
+					"keep the server's read and write timeouts", "writer", fmt.Sprintf("%T", w))
+			})
+		default:
+			logger.GetLogger(r.Context()).Warn("Failed to extend the inventory upload's deadline", "deadline", d.name,
+				"error", err)
+		}
+	}
+}
+
+// readShadowInventoryFile reads the part named file of a multipart request,
+// with its file name, and writes the error response when there is none or it
+// is too large. Other parts are skipped.
+func readShadowInventoryFile(w http.ResponseWriter, r *http.Request) (string, []byte, bool) {
+	r.Body = http.MaxBytesReader(w, r.Body, maxShadowInventoryRequestBytes)
+	mr, err := r.MultipartReader()
+	if err != nil {
+		utils.WriteErrorResponse(w, http.StatusBadRequest, "Choose a file to upload. It must be sent as multipart/form-data in a part named file.")
+		return "", nil, false
+	}
+	fail := func(err error) (string, []byte, bool) {
+		var tooLarge *http.MaxBytesError
+		if errors.As(err, &tooLarge) {
+			utils.WriteErrorResponse(w, http.StatusBadRequest, msgShadowInventoryTooLarge)
+		} else {
+			utils.WriteErrorResponse(w, http.StatusBadRequest, "The upload could not be read; try again")
+		}
+		return "", nil, false
+	}
+	for {
+		part, err := mr.NextPart()
+		if errors.Is(err, io.EOF) {
+			utils.WriteErrorResponse(w, http.StatusBadRequest, "Choose a file to upload. It must be sent in a part named file.")
+			return "", nil, false
+		}
+		if err != nil {
+			return fail(err)
+		}
+		if part.FormName() != "file" {
+			_, err := io.Copy(io.Discard, part)
+			_ = part.Close()
+			if err != nil {
+				return fail(err)
+			}
+			continue
+		}
+		data, err := io.ReadAll(io.LimitReader(part, sa.MaxInventoryFileBytes+1))
+		name := part.FileName()
+		_ = part.Close()
+		if err != nil {
+			return fail(err)
+		}
+		if len(data) > sa.MaxInventoryFileBytes {
+			utils.WriteErrorResponse(w, http.StatusBadRequest, msgShadowInventoryTooLarge)
+			return "", nil, false
+		}
+		return name, data, true
+	}
 }
 
 // maxShadowPublishBodyBytes bounds a source code scan publish: up to 1000
@@ -407,8 +593,9 @@ func decodeShadowScanResults(w http.ResponseWriter, r *http.Request) (uuid.UUID,
 // ---- scans ----
 
 func (c *shadowAgentController) ListScans(w http.ResponseWriter, r *http.Request) {
-	limit := 20
-	if v := r.URL.Query().Get("limit"); v != "" {
+	q := r.URL.Query()
+	limit, offset := 20, 0
+	if v := q.Get("limit"); v != "" {
 		n, err := strconv.Atoi(v)
 		if err != nil || n < 1 || n > 100 {
 			utils.WriteErrorResponse(w, http.StatusBadRequest, "limit must be between 1 and 100")
@@ -416,12 +603,25 @@ func (c *shadowAgentController) ListScans(w http.ResponseWriter, r *http.Request
 		}
 		limit = n
 	}
-	list, err := c.svc.ListScans(r.Context(), middleware.OUIDFromRequest(r), limit)
+	if v := q.Get("offset"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 0 || n > math.MaxInt32 {
+			utils.WriteErrorResponse(w, http.StatusBadRequest, "offset is out of range")
+			return
+		}
+		offset = n
+	}
+	list, total, err := c.svc.ListScans(r.Context(), middleware.OUIDFromRequest(r), limit, offset)
 	if err != nil {
 		writeShadowError(w, r, err, "Failed to list scans")
 		return
 	}
-	resp := spec.ShadowScanListResponse{Scans: make([]spec.ShadowScanResponse, 0, len(list))}
+	resp := spec.ShadowScanListResponse{
+		Scans:  make([]spec.ShadowScanResponse, 0, len(list)),
+		Total:  int32(total),  //nolint:gosec // bounded by row counts
+		Limit:  int32(limit),  //nolint:gosec // validated above
+		Offset: int32(offset), //nolint:gosec // validated above
+	}
 	for i := range list {
 		resp.Scans = append(resp.Scans, toShadowScanResponse(&list[i], false))
 	}
@@ -467,7 +667,7 @@ func (c *shadowAgentController) GetScan(w http.ResponseWriter, r *http.Request) 
 	utils.WriteSuccessResponse(w, http.StatusOK, toShadowScanResponse(scan, true))
 }
 
-// CancelScan fails a pending source code scan that will get no results.
+// CancelScan cancels a pending, queued or running scan.
 func (c *shadowAgentController) CancelScan(w http.ResponseWriter, r *http.Request) {
 	id, err := uuid.Parse(r.PathValue(PathParamShadowScanID))
 	if err != nil {
@@ -491,6 +691,21 @@ func (c *shadowAgentController) ClearScans(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	utils.WriteSuccessResponse(w, http.StatusOK, spec.ShadowScanClearResponse{Deleted: int32(n)}) //nolint:gosec // bounded by row counts
+}
+
+// DeleteScan deletes one finished scan. A pending, queued or running scan
+// must be cancelled first, and findings are not changed.
+func (c *shadowAgentController) DeleteScan(w http.ResponseWriter, r *http.Request) {
+	id, err := uuid.Parse(r.PathValue(PathParamShadowScanID))
+	if err != nil {
+		utils.WriteErrorResponse(w, http.StatusNotFound, "Scan not found")
+		return
+	}
+	if err := c.svc.DeleteScan(r.Context(), middleware.OUIDFromRequest(r), id); err != nil {
+		writeShadowError(w, r, err, "Failed to delete the scan")
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // ---- findings ----
@@ -662,7 +877,8 @@ func writeShadowError(w http.ResponseWriter, r *http.Request, err error, fallbac
 	case errors.Is(err, utils.ErrShadowScanInProgress):
 		utils.WriteErrorResponse(w, http.StatusConflict, "A scan is already queued or running")
 	case errors.Is(err, utils.ErrShadowScanNotPending), errors.Is(err, utils.ErrShadowScanSuperseded),
-		errors.Is(err, utils.ErrShadowScanTokenExpired):
+		errors.Is(err, utils.ErrShadowScanTokenExpired), errors.Is(err, utils.ErrShadowScanFinished),
+		errors.Is(err, utils.ErrShadowScanActive):
 		utils.WriteErrorResponse(w, http.StatusConflict, err.Error())
 	case errors.Is(err, utils.ErrShadowNoConnections):
 		utils.WriteErrorResponse(w, http.StatusBadRequest, "Add a platform before running a scan")
@@ -697,7 +913,7 @@ func toShadowConnectionResponse(v *services.ShadowConnectionView) spec.ShadowCon
 	resp := spec.ShadowConnectionResponse{
 		Id: c.ID.String(), Name: c.Name, Provider: c.Provider,
 		Endpoints: c.Config.Endpoints, Settings: v.Settings, SecretHints: c.SecretHints,
-		EndpointWarnings: v.EndpointWarnings, LastTestedAt: c.LastTestedAt,
+		EndpointWarnings: v.EndpointWarnings, LastTestedAt: c.LastTestedAt, LastUploadAt: c.LastUploadAt,
 		CreatedBy: c.CreatedBy, CreatedAt: c.CreatedAt, UpdatedAt: c.UpdatedAt,
 	}
 	if resp.Endpoints == nil {
@@ -732,8 +948,9 @@ func toShadowScanResponse(s *models.ShadowScan, withRepositories bool) spec.Shad
 		ConnectionIds: s.ConnectionIDs, Results: make([]spec.ShadowScanConnectionResult, 0, len(s.Results)),
 		FindingsCount: int32(s.FindingsCount), //nolint:gosec // bounded by row counts
 		RequestedBy:   s.RequestedBy, StartedAt: s.StartedAt, FinishedAt: s.FinishedAt, CreatedAt: s.CreatedAt,
+		InventoryUpload: s.Options.InventoryUpload,
 		Options: &spec.ShadowScanOptions{
-			AiReview: &s.Options.AIReview, LlmJudge: &s.Options.LLMJudge, DirectUpload: &s.Options.DirectUpload,
+			AiReview: &s.Options.AIReview, DirectUpload: &s.Options.DirectUpload,
 		},
 	}
 	if resp.ConnectionIds == nil {
@@ -745,6 +962,7 @@ func toShadowScanResponse(s *models.ShadowScan, withRepositories bool) spec.Shad
 			Outcome: r.Outcome, Message: optionalString(r.Message),
 			FindingsCount: int32(r.FindingsCount), //nolint:gosec // bounded by row counts
 			Calls:         make([]spec.ShadowScanCallResult, 0, len(r.Calls)),
+			StartedAt:     r.StartedAt, FinishedAt: r.FinishedAt,
 		}
 		if withRepositories {
 			if len(r.ScannedRepositories) > 0 {

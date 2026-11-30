@@ -16,11 +16,14 @@
  * under the License.
  */
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
 import {
+  Alert,
   Box,
   Button,
   Chip,
+  CircularProgress,
   Dialog,
   DialogActions,
   DialogContent,
@@ -29,10 +32,12 @@ import {
   ListingTable,
   SearchBar,
   Stack,
+  TablePagination,
   Tooltip,
   Typography,
 } from "@wso2/oxygen-ui";
 import {
+  FileUp,
   Pencil,
   PlugZap,
   Plus,
@@ -40,6 +45,7 @@ import {
   SquareTerminal,
   Trash2,
   TriangleAlert,
+  X,
 } from "@wso2/oxygen-ui-icons-react";
 import {
   isShadowScanActive,
@@ -56,12 +62,15 @@ import {
   ResourceListShell,
   useConfirmationDialog,
 } from "@agent-management-platform/shared-component";
+import { returnToState } from "@agent-management-platform/views";
 import type {
   ShadowConnectionResponse,
   ShadowConnectionTest,
+  ShadowScanResponse,
 } from "@agent-management-platform/types";
 import {
-  CUSTOM_PLATFORM,
+  FILE_UPLOAD_SOURCES,
+  latestCloudScan,
   OutcomeChip,
   providerLabel,
   SOURCE_HOSTS,
@@ -71,6 +80,43 @@ import {
 import { scopedKeyCount } from "../capabilities";
 import { ProviderLogo } from "../providerLogos";
 import { GenerateCommandDialog } from "./GenerateCommandDialog";
+import { InventoryUploadDialog } from "./InventoryUploadDialog";
+import { RunScanButton } from "./RunScanButton";
+import { scanFindingsPath } from "./ScansTab";
+import { isCancelledScan, progressLine } from "./ScanProgress";
+import { useConfirmCancelScan } from "./UploadResultsDialog";
+
+/** The rows per page of each table. The connectors are all loaded, so paging is in the browser. */
+const ROWS_PER_PAGE_OPTIONS = [10, 25, 50];
+
+/**
+ * One table's page of a list, and its pager (shown only when the list is longer
+ * than the smallest page). The page stays in range when the list shrinks.
+ */
+function useClientPaging<T>(list: T[]) {
+  const [page, setPage] = useState(0);
+  const [rowsPerPage, setRowsPerPage] = useState(ROWS_PER_PAGE_OPTIONS[0]);
+  const safePage = Math.min(page, Math.max(0, Math.ceil(list.length / rowsPerPage) - 1));
+  // Kept, so the list growing back does not jump to the old page.
+  if (page !== safePage) setPage(safePage);
+  const rows = list.slice(safePage * rowsPerPage, (safePage + 1) * rowsPerPage);
+  const pagination =
+    list.length > ROWS_PER_PAGE_OPTIONS[0] ? (
+      <TablePagination
+        rowsPerPageOptions={ROWS_PER_PAGE_OPTIONS}
+        component="div"
+        count={list.length}
+        rowsPerPage={rowsPerPage}
+        page={safePage}
+        onPageChange={(_, newPage) => setPage(newPage)}
+        onRowsPerPageChange={(e) => {
+          setRowsPerPage(parseInt(e.target.value, 10));
+          setPage(0);
+        }}
+      />
+    ) : null;
+  return { rows, pagination, reset: () => setPage(0) };
+}
 
 /** The number of keys an OpenAI or Anthropic platform lists agents with. */
 export function ScopedKeysChip({
@@ -91,14 +137,119 @@ export function ScopedKeysChip({
 }
 
 /** A section of the Platforms tab, with what scans that kind of platform. */
-function SectionHeading({ title, description }: { title: string; description: string }) {
+function SectionHeading({
+  title,
+  description,
+  action,
+}: {
+  title: string;
+  description: string;
+  action?: React.ReactNode;
+}) {
   return (
-    <Box>
-      <Typography variant="subtitle1">{title}</Typography>
-      <Typography variant="body2" color="text.secondary">
-        {description}
-      </Typography>
-    </Box>
+    <Stack direction="row" spacing={2} alignItems="flex-end">
+      <Box sx={{ flex: 1, minWidth: 0 }}>
+        <Typography variant="subtitle1">{title}</Typography>
+        <Typography variant="body2" color="text.secondary">
+          {description}
+        </Typography>
+      </Box>
+      {action && <Box sx={{ flexShrink: 0 }}>{action}</Box>}
+    </Stack>
+  );
+}
+
+/** The connectors a scan covers: their names when there are few, else how many. */
+function scanTargets(ids: string[], connections: ShadowConnectionResponse[]): string {
+  const names = ids
+    .map((id) => connections.find((c) => c.id === id)?.name)
+    .filter((n): n is string => !!n);
+  const n = ids.length;
+  if (names.length === n && n > 0 && n <= 2) return names.join(" and ");
+  return `${n} ${n === 1 ? "connector" : "connectors"}`;
+}
+
+/**
+ * Above the tables while a scan runs, so a disabled Scan button is explained: what is
+ * being scanned, since when, how far it got, and a way to the scan or to cancel it.
+ * Once a scan seen running here finishes, it says how it went until dismissed.
+ */
+function ScanProgressNotice({
+  scan,
+  running,
+  connections,
+  onView,
+  onCancel,
+  onDismiss,
+}: {
+  scan: ShadowScanResponse;
+  running: boolean;
+  connections: ShadowConnectionResponse[];
+  onView: () => void;
+  /** Set when the user may cancel the scan. */
+  onCancel?: () => void;
+  onDismiss: () => void;
+}) {
+  const view = (
+    <Button color="inherit" size="small" onClick={onView}>
+      View scan
+    </Button>
+  );
+  const targets = scanTargets(scan.connectionIds, connections);
+  if (running) {
+    return (
+      <Alert
+        severity="info"
+        icon={<CircularProgress size={18} color="inherit" />}
+        action={
+          <Stack direction="row" spacing={0.5} alignItems="center">
+            {view}
+            {onCancel && (
+              <Button color="error" size="small" onClick={onCancel}>
+                Cancel scan
+              </Button>
+            )}
+          </Stack>
+        }
+      >
+        Scanning {targets}, started{" "}
+        {formatRelativeTime(scan.startedAt ?? scan.createdAt).replace(/^Just now$/, "just now")}.
+        {/* Inline, so it shares the line when it fits and wraps only when it doesn't. */}{" "}
+        {progressLine(scan, connections)}
+      </Alert>
+    );
+  }
+  const found = `${scan.findingsCount} ${scan.findingsCount === 1 ? "agent" : "agents"} found`;
+  const outcome = isCancelledScan(scan)
+    ? {
+        severity: "info" as const,
+        text:
+          scan.findingsCount > 0
+            ? `Scan of ${targets} cancelled: ${found} before it stopped.`
+            : `Scan of ${targets} cancelled.`,
+      }
+    : scan.status === "succeeded"
+      ? { severity: "success" as const, text: `Scan of ${targets} finished: ${found}.` }
+      : scan.status === "partial"
+        ? {
+            severity: "warning" as const,
+            text: `Scan of ${targets} finished, but some calls failed: ${found}.`,
+          }
+        : { severity: "error" as const, text: `Scan of ${targets} failed.` };
+  return (
+    <Alert
+      severity={outcome.severity}
+      action={
+        <Stack direction="row" spacing={0.5} alignItems="center">
+          {view}
+          <IconButton size="small" color="inherit" aria-label="Dismiss" onClick={onDismiss}>
+            <X size={16} />
+          </IconButton>
+        </Stack>
+      }
+    >
+      {outcome.text}
+    </Alert>
   );
 }
 
@@ -110,13 +261,15 @@ interface ConnectionsTabProps {
 }
 
 /**
- * The platforms, in two sections: the AI platforms Agent Manager scans (how
- * their last test went, and a Scan action to scan one on its own), and the
- * source code repositories a scan command scans on the customer's machine.
+ * The sources, in three sections: the AI platforms Agent Manager scans (how
+ * their last test went, and a Scan action to scan one on its own), the source
+ * code repositories a scan command scans on the customer's machine, and the
+ * Bring your own inventory sources whose agents come from uploaded files.
  */
 export function ConnectionsTab({ orgName, canManage, onAdd, onEdit }: ConnectionsTabProps) {
   const [search, setSearch] = useState("");
   const [commandFor, setCommandFor] = useState<ShadowConnectionResponse | null>(null);
+  const [uploadFor, setUploadFor] = useState<ShadowConnectionResponse | null>(null);
   const [testResult, setTestResult] = useState<{
     name: string;
     result: ShadowConnectionTest;
@@ -126,13 +279,39 @@ export function ConnectionsTab({ orgName, canManage, onAdd, onEdit }: Connection
   const test = useTestShadowConnection(orgName);
   const scan = useStartShadowScan(orgName);
   const summary = useShadowSummary(orgName);
-  const scanActive = isShadowScanActive(summary.data?.latestScan?.status);
+  const latestScan = latestCloudScan(summary.data);
+  const scanActive = isShadowScanActive(latestScan?.status);
+  // A scan started or seen running on this tab: the notice follows it until it ends,
+  // then says how it went. Until the summary catches up, it is the scan just started.
+  const [watchedScan, setWatchedScan] = useState<ShadowScanResponse | null>(null);
+  useEffect(() => {
+    if (scanActive && latestScan) setWatchedScan((w) => (w?.id === latestScan.id ? w : latestScan));
+  }, [scanActive, latestScan]);
+  const showScan = scanActive
+    ? latestScan
+    : watchedScan && latestScan?.id === watchedScan.id
+      ? latestScan
+      : (watchedScan ?? undefined);
+  const scanRunning = !!showScan && isShadowScanActive(showScan.status);
+  // The connectors of a scan this tab is starting, until the request returns.
+  const [starting, setStarting] = useState<string[] | null>(null);
+  // Only the connectors still waiting or being scanned: a finished one loses its chip.
+  const unfinished = scanRunning
+    ? showScan.connectionIds.filter((id) => {
+        const o = showScan.results.find((r) => r.connectionId === id)?.outcome;
+        return !o || o === "queued" || o === "running";
+      })
+    : [];
+  const scanning = new Set([...unfinished, ...(starting ?? [])]);
+  const navigate = useNavigate();
+  const location = useLocation();
   const providers = useShadowProviders(orgName);
   const signalNames = useMemo(
     () => new Map((providers.data?.signals ?? []).map((d) => [d.code, d.name])),
     [providers.data],
   );
   const { addConfirmation } = useConfirmationDialog();
+  const confirmCancel = useConfirmCancelScan(orgName);
   const connections = useMemo(() => data?.connections ?? [], [data]);
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -145,22 +324,36 @@ export function ConnectionsTab({ orgName, canManage, onAdd, onEdit }: Connection
 
   const addButton = canManage ? (
     <Button variant="outlined" startIcon={<Plus size={16} />} onClick={onAdd}>
-      Add platform
+      Add source
     </Button>
   ) : undefined;
 
   const aiPlatforms = filtered.filter(
-    (c) => !SOURCE_HOSTS.includes(c.provider) && c.provider !== CUSTOM_PLATFORM,
+    (c) => !SOURCE_HOSTS.includes(c.provider) && !FILE_UPLOAD_SOURCES.includes(c.provider),
   );
-  const customPlatforms = filtered.filter((c) => c.provider === CUSTOM_PLATFORM);
+  const inventories = filtered.filter((c) => FILE_UPLOAD_SOURCES.includes(c.provider));
   const sourceHosts = filtered.filter((c) => SOURCE_HOSTS.includes(c.provider));
+  const aiPage = useClientPaging(aiPlatforms);
+  const hostPage = useClientPaging(sourceHosts);
+  const inventoryPage = useClientPaging(inventories);
+  // A new search starts each table on its first page.
+  const changeSearch = (v: string) => {
+    setSearch(v);
+    aiPage.reset();
+    hostPage.reset();
+    inventoryPage.reset();
+  };
+  // Run scan sits with the connectors a scan calls: the AI platforms only.
+  const runScan = canManage ? <RunScanButton orgName={orgName} /> : undefined;
 
   const handleDelete = (c: ShadowConnectionResponse) =>
     addConfirmation({
       title: `Delete ${c.name}?`,
       description: SOURCE_HOSTS.includes(c.provider)
         ? "Every agent found in these repositories is deleted from Agent Manager. The repositories are not changed."
-        : "The stored credential and every agent this platform found are deleted from Agent Manager. The platform account is not changed.",
+        : FILE_UPLOAD_SOURCES.includes(c.provider)
+          ? "Every agent from its uploaded files is deleted from Agent Manager."
+          : "The stored credential and every agent this connector found are deleted from Agent Manager. The platform account is not changed.",
       confirmButtonText: "Delete",
       confirmButtonColor: "error",
       onConfirm: () => remove.mutate(c.id),
@@ -169,14 +362,13 @@ export function ConnectionsTab({ orgName, canManage, onAdd, onEdit }: Connection
   const handleTest = (c: ShadowConnectionResponse) =>
     test.mutate(c.id, { onSuccess: (result) => setTestResult({ name: c.name, result }) });
 
-  // The table of platforms a scan calls (AI platforms and Bring your own inventory):
-  // Scan, Test connection, Edit and Delete on each row.
+  // The table of AI platforms: Scan, Test connector, Edit and Delete on each row.
   const cloudTable = (list: ShadowConnectionResponse[]) => (
       <ListingTable>
         <ListingTable.Head>
           <ListingTable.Row>
             <ListingTable.Cell>Name</ListingTable.Cell>
-            <ListingTable.Cell>Platform</ListingTable.Cell>
+            <ListingTable.Cell>Source</ListingTable.Cell>
             <ListingTable.Cell>Last test</ListingTable.Cell>
             <ListingTable.Cell>Created</ListingTable.Cell>
             <ListingTable.Cell align="right" />
@@ -190,6 +382,15 @@ export function ConnectionsTab({ orgName, canManage, onAdd, onEdit }: Connection
                   <Typography variant="body2" fontWeight={500}>
                     {c.name}
                   </Typography>
+                  {scanning.has(c.id) && (
+                    <Chip
+                      size="small"
+                      variant="outlined"
+                      color="info"
+                      icon={<CircularProgress size={12} color="inherit" />}
+                      label="Scanning"
+                    />
+                  )}
                   {c.endpointWarnings.length > 0 && (
                     <Tooltip title={c.endpointWarnings.join(". ")}>
                       <Box
@@ -239,20 +440,35 @@ export function ConnectionsTab({ orgName, canManage, onAdd, onEdit }: Connection
                 {canManage && (
                   <Stack direction="row" spacing={0.5} justifyContent="flex-end">
                     <Tooltip
-                      title={scanActive ? "A scan is running" : "Scan this platform"}
+                      title={
+                        scanning.has(c.id)
+                          ? "Scanning this connector"
+                          : scanRunning
+                            ? "Another scan is running. Wait for it to finish."
+                            : "Scan this connector"
+                      }
                     >
                       <span>
                         <IconButton
                           size="small"
                           aria-label={`Scan ${c.name}`}
-                          disabled={scanActive || scan.isPending}
-                          onClick={() => scan.mutate({ connectionIds: [c.id] })}
+                          disabled={scanRunning || scan.isPending}
+                          onClick={() => {
+                            setStarting([c.id]);
+                            scan.mutate(
+                              { connectionIds: [c.id] },
+                              {
+                                onSuccess: (started) => setWatchedScan(started),
+                                onSettled: () => setStarting(null),
+                              },
+                            );
+                          }}
                         >
                           <Radar size={18} />
                         </IconButton>
                       </span>
                     </Tooltip>
-                    <Tooltip title="Test connection">
+                    <Tooltip title="Test connector">
                       <span>
                         <IconButton
                           size="small"
@@ -295,11 +511,11 @@ export function ConnectionsTab({ orgName, canManage, onAdd, onEdit }: Connection
     <Stack direction={{ xs: "column", sm: "row" }} spacing={1.5} alignItems={{ sm: "center" }}>
       <Box sx={{ width: { xs: "100%", sm: 400 } }}>
         <SearchBar
-          placeholder="Search platforms"
+          placeholder="Search connectors"
           size="small"
           fullWidth
           value={search}
-          onChange={(e: React.ChangeEvent<HTMLInputElement>) => setSearch(e.target.value)}
+          onChange={(e: React.ChangeEvent<HTMLInputElement>) => changeSearch(e.target.value)}
         />
       </Box>
       <Box sx={{ flex: 1 }} />
@@ -313,11 +529,11 @@ export function ConnectionsTab({ orgName, canManage, onAdd, onEdit }: Connection
         resourceName="shadow-agent-platforms"
         disablePaper
         searchValue={search}
-        onSearchChange={setSearch}
+        onSearchChange={changeSearch}
         toolbar={toolbar}
         error={
           error
-            ? new Error("Couldn't load the platforms. Reload the page to try again.")
+            ? new Error("Couldn't load the connectors. Reload the page to try again.")
             : undefined
         }
         isLoading={isLoading}
@@ -325,25 +541,47 @@ export function ConnectionsTab({ orgName, canManage, onAdd, onEdit }: Connection
         isSearchEmpty={!isLoading && connections.length > 0 && filtered.length === 0}
         emptyState={{
           illustration: <PlugZap size={64} />,
-          title: "No platforms added",
+          title: "No sources added",
           description:
-            "Connect an AI platform (OpenAI, Anthropic, Amazon Bedrock, Google Agent Platform, Microsoft Foundry) with a read-only credential, your own agent inventory with Bring your own inventory, or a GitHub organization to scan its source code.",
+            "Connect an AI platform (OpenAI, Anthropic, Amazon Bedrock, Google Agent Platform, Microsoft Foundry) with a read-only credential, a GitHub organization to scan its source code, or upload a file that lists your agents with Bring your own inventory.",
           action: addButton,
         }}
         searchEmptyState={{
           illustration: <PlugZap size={64} />,
-          title: "No platforms match your search",
-          description: "Try another name or platform.",
+          title: "No connectors match your search",
+          description: "Try another name or source.",
         }}
       >
         <Stack spacing={4}>
+          {starting && !scanRunning ? (
+            <Alert severity="info" icon={<CircularProgress size={18} color="inherit" />}>
+              Starting a scan of {scanTargets(starting, connections)}…
+            </Alert>
+          ) : (
+            showScan && (
+              <ScanProgressNotice
+                scan={showScan}
+                running={scanRunning}
+                connections={connections}
+                onView={() =>
+                  navigate(scanFindingsPath(orgName ?? "", showScan.id), {
+                    state: returnToState(location),
+                  })
+                }
+                onCancel={canManage && scanRunning ? () => confirmCancel(showScan) : undefined}
+                onDismiss={() => setWatchedScan(null)}
+              />
+            )
+          )}
           {aiPlatforms.length > 0 && (
             <Stack spacing={1.5}>
               <SectionHeading
                 title="AI platforms"
                 description="Agent Manager reads their agent listings with a read-only credential when you run a scan."
+                action={runScan}
               />
-              {cloudTable(aiPlatforms)}
+              {cloudTable(aiPage.rows)}
+              {aiPage.pagination}
             </Stack>
           )}
           {sourceHosts.length > 0 && (
@@ -356,14 +594,14 @@ export function ConnectionsTab({ orgName, canManage, onAdd, onEdit }: Connection
                 <ListingTable.Head>
                   <ListingTable.Row>
                     <ListingTable.Cell>Name</ListingTable.Cell>
-                    <ListingTable.Cell>Host</ListingTable.Cell>
+                    <ListingTable.Cell>Source</ListingTable.Cell>
                     <ListingTable.Cell>What it scans</ListingTable.Cell>
                     <ListingTable.Cell>Created</ListingTable.Cell>
                     <ListingTable.Cell align="right" />
                   </ListingTable.Row>
                 </ListingTable.Head>
                 <ListingTable.Body>
-                  {sourceHosts.map((c) => (
+                  {hostPage.rows.map((c) => (
                     <ListingTable.Row key={c.id}>
                       <ListingTable.Cell>
                         <Typography variant="body2" fontWeight={500}>
@@ -423,19 +661,100 @@ export function ConnectionsTab({ orgName, canManage, onAdd, onEdit }: Connection
                   ))}
                 </ListingTable.Body>
               </ListingTable>
+              {hostPage.pagination}
             </Stack>
           )}
-          {customPlatforms.length > 0 && (
+          {inventories.length > 0 && (
             <Stack spacing={1.5}>
               <SectionHeading
                 title="Bring your own inventory"
-                description="Your own agent inventory APIs. Agent Manager calls each one's Agents URL with its API key when you run a scan."
+                description="Agents from the files you upload, in the Agent Manager format (JSON, CSV or Excel)."
               />
-              {cloudTable(customPlatforms)}
+              <ListingTable>
+                <ListingTable.Head>
+                  <ListingTable.Row>
+                    <ListingTable.Cell>Name</ListingTable.Cell>
+                    <ListingTable.Cell>Source</ListingTable.Cell>
+                    <ListingTable.Cell>Agents updated</ListingTable.Cell>
+                    <ListingTable.Cell>Created</ListingTable.Cell>
+                    <ListingTable.Cell align="right" />
+                  </ListingTable.Row>
+                </ListingTable.Head>
+                <ListingTable.Body>
+                  {inventoryPage.rows.map((c) => (
+                    <ListingTable.Row key={c.id}>
+                      <ListingTable.Cell>
+                        <Typography variant="body2" fontWeight={500}>
+                          {c.name}
+                        </Typography>
+                      </ListingTable.Cell>
+                      <ListingTable.Cell>
+                        <Stack direction="row" spacing={1} alignItems="center">
+                          <ProviderLogo provider={c.provider} size={18} />
+                          <Typography variant="body2">{providerLabel(c.provider)}</Typography>
+                        </Stack>
+                      </ListingTable.Cell>
+                      <ListingTable.Cell>
+                        <Typography variant="body2" color="text.secondary">
+                          {c.lastUploadAt
+                            ? formatRelativeTime(c.lastUploadAt)
+                            : "No file uploaded yet"}
+                        </Typography>
+                      </ListingTable.Cell>
+                      <ListingTable.Cell>
+                        <Typography variant="body2" color="text.secondary">
+                          {formatRelativeTime(c.createdAt)}
+                        </Typography>
+                      </ListingTable.Cell>
+                      <ListingTable.Cell align="right">
+                        {canManage && (
+                          <Stack direction="row" spacing={0.5} justifyContent="flex-end">
+                            <Tooltip title="Upload file">
+                              <IconButton
+                                size="small"
+                                aria-label={`Upload a file to ${c.name}`}
+                                onClick={() => setUploadFor(c)}
+                              >
+                                <FileUp size={18} />
+                              </IconButton>
+                            </Tooltip>
+                            <Tooltip title="Edit">
+                              <IconButton
+                                size="small"
+                                aria-label={`Edit ${c.name}`}
+                                onClick={() => onEdit(c)}
+                              >
+                                <Pencil size={18} />
+                              </IconButton>
+                            </Tooltip>
+                            <Tooltip title="Delete">
+                              <IconButton
+                                size="small"
+                                aria-label={`Delete ${c.name}`}
+                                onClick={() => handleDelete(c)}
+                              >
+                                <Trash2 size={18} />
+                              </IconButton>
+                            </Tooltip>
+                          </Stack>
+                        )}
+                      </ListingTable.Cell>
+                    </ListingTable.Row>
+                  ))}
+                </ListingTable.Body>
+              </ListingTable>
+              {inventoryPage.pagination}
             </Stack>
           )}
         </Stack>
       </ResourceListShell>
+
+      <InventoryUploadDialog
+        orgName={orgName}
+        target={uploadFor}
+        spec={providers.data?.providers.find((p) => p.provider === uploadFor?.provider)}
+        onClose={() => setUploadFor(null)}
+      />
 
       <GenerateCommandDialog
         orgName={orgName}

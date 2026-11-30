@@ -23,7 +23,7 @@ import pytest
 
 from amp_shadow_runner.engine.imports import Symbol, extract_imports
 from amp_shadow_runner.engine.languages import Language, parse
-from amp_shadow_runner.engine.match import MAX_TOOLS, Match, PythonMatches, match_python_file
+from amp_shadow_runner.engine.match import MAX_TOOLS, CrewMember, ImportedCrew, Match, PythonMatches, match_python_file
 from amp_shadow_runner.engine.signatures import Condition, Framework, RuleSet, Shape, Signature, Wiring, agent_class
 from amp_shadow_runner.engine.signatures.python import PYTHON
 
@@ -96,6 +96,76 @@ SIGNATURE_CASES = [
     ("from pydantic_ai import Agent\nx = Agent[None, str]('openai:gpt-4o')", "pydantic-ai"),
     ("from smolagents import CodeAgent\nx = CodeAgent(tools=[], model=m)", "smolagents"),
     ("from smolagents import ToolCallingAgent\nx = ToolCallingAgent(tools=[], model=m)", "smolagents"),
+    ("from semantic_kernel.agents import ChatCompletionAgent\nx = ChatCompletionAgent(service=s)", "semantic-kernel"),
+    ("from semantic_kernel.agents import AzureAIAgent\nx = AzureAIAgent(client=c, definition=d)", "semantic-kernel"),
+    (
+        "from semantic_kernel.agents import OpenAIAssistantAgent\nx = OpenAIAssistantAgent(client=c, definition=d)",
+        "semantic-kernel",
+    ),
+    (
+        "from semantic_kernel.agents import AzureAssistantAgent\nx = AzureAssistantAgent(client=c, definition=d)",
+        "semantic-kernel",
+    ),
+    (
+        "from semantic_kernel.agents import OpenAIResponsesAgent\nx = OpenAIResponsesAgent(ai_model_id=m, client=c)",
+        "semantic-kernel",
+    ),
+    (
+        "from semantic_kernel.agents import AzureResponsesAgent\nx = AzureResponsesAgent(ai_model_id=m, client=c)",
+        "semantic-kernel",
+    ),
+    (
+        "from semantic_kernel.agents.chat_completion.chat_completion_agent import ChatCompletionAgent\n"
+        "x = ChatCompletionAgent(service=s)",
+        "semantic-kernel",
+    ),
+    (
+        "from semantic_kernel.agents.azure_ai.azure_ai_agent import AzureAIAgent\nx = AzureAIAgent(client=c)",
+        "semantic-kernel",
+    ),
+    (
+        "from semantic_kernel.agents.open_ai.openai_responses_agent import OpenAIResponsesAgent\n"
+        "x = OpenAIResponsesAgent(client=c)",
+        "semantic-kernel",
+    ),
+    (
+        "from semantic_kernel.agents.open_ai.azure_responses_agent import AzureResponsesAgent\n"
+        "x = AzureResponsesAgent(client=c)",
+        "semantic-kernel",
+    ),
+    (
+        "from semantic_kernel.agents.open_ai.openai_assistant_agent import OpenAIAssistantAgent\n"
+        "x = OpenAIAssistantAgent(client=c)",
+        "semantic-kernel",
+    ),
+    (
+        "from semantic_kernel.agents.open_ai.azure_assistant_agent import AzureAssistantAgent\n"
+        "x = AzureAssistantAgent(client=c)",
+        "semantic-kernel",
+    ),
+    ("import semantic_kernel.agents as sk\nx = sk.ChatCompletionAgent(service=s)", "semantic-kernel"),
+    # The import paths and the factory of Semantic Kernel 1.2x.
+    (
+        "from semantic_kernel.agents.open_ai import OpenAIAssistantAgent\nx = OpenAIAssistantAgent(client=c)",
+        "semantic-kernel",
+    ),
+    (
+        "from semantic_kernel.agents.open_ai import AzureAssistantAgent\nx = await AzureAssistantAgent.create(kernel=k)",
+        "semantic-kernel",
+    ),
+    (
+        "from semantic_kernel.agents.open_ai.open_ai_assistant_agent import OpenAIAssistantAgent\n"
+        "x = await OpenAIAssistantAgent.create(kernel=k)",
+        "semantic-kernel",
+    ),
+    (
+        "from semantic_kernel.agents.azure_ai import AzureAIAgent\nx = AzureAIAgent(client=c, definition=d)",
+        "semantic-kernel",
+    ),
+    (
+        "from semantic_kernel.agents import ChatCompletionAgent\nclass x(ChatCompletionAgent):\n    pass",
+        "semantic-kernel",
+    ),
 ]
 
 
@@ -129,6 +199,22 @@ def test_resolves_through_imports(source: str) -> None:
         "def create_react_agent():\n    pass\nx = create_react_agent()",
         "from myapp.agents import Agent\nx = Agent()",
         "from .agents import Agent\nx = Agent()",
+        # Semantic Kernel classes left out on purpose: orchestration, wrappers and remote agent clients, and
+        # the client helpers of its agent classes.
+        "from semantic_kernel.agents import AgentGroupChat\nx = AgentGroupChat(agents=[a, b])",
+        "from semantic_kernel.agents import SequentialOrchestration\nx = SequentialOrchestration(members=[a])",
+        "from semantic_kernel.agents import BedrockAgent\nx = BedrockAgent(agent_model=m)",
+        "from semantic_kernel.agents import CopilotStudioAgent\nx = CopilotStudioAgent(client=c)",
+        "from semantic_kernel.agents import AutoGenConversableAgent\nx = AutoGenConversableAgent(conversable_agent=a)",
+        "from semantic_kernel.agents import AzureAIAgent\nx = AzureAIAgent.create_client(credential=c)",
+        # A subpackage that never exported the class.
+        "from semantic_kernel.agents.chat_completion import ChatCompletionAgent\nx = ChatCompletionAgent(service=s)",
+        # The OpenAI Agents SDK exports its sandbox and realtime agents from their subpackages only, and a
+        # same-named class of another package or of the file itself is not the SDK's.
+        "from agents import SandboxAgent\nx = SandboxAgent(instructions='i')",
+        "from agents import RealtimeAgent\nx = RealtimeAgent(instructions='i')",
+        "from myapp.sandbox import SandboxAgent\nx = SandboxAgent()",
+        "class RealtimeAgent:\n    pass\nx = RealtimeAgent()",
         # A type-only import is no evidence of running code.
         "from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    from crewai import Agent\nx = Agent()",
         # Using the symbol without calling or deriving from it.
@@ -471,6 +557,8 @@ def test_tool_wiring(source: str, wired: set[Wiring]) -> None:
 
 
 OPENAI_AGENT = "from agents import Agent, Runner\nsupport = Agent(name='Support', instructions='x')\n"
+SANDBOX_AGENT = "from agents.sandbox import SandboxAgent\nx = SandboxAgent(instructions='x')\n"
+REALTIME_AGENT = "from agents.realtime.agent import RealtimeAgent\nx = RealtimeAgent(instructions='x')\n"
 
 
 def test_openai_agent_is_a_conditional_match() -> None:
@@ -485,6 +573,26 @@ def test_openai_agent_is_a_conditional_match() -> None:
 
 
 @pytest.mark.parametrize(
+    "source",
+    [
+        # The SDK's sandbox and realtime agents, from their subpackages and defining modules.
+        "from agents.sandbox import Manifest, SandboxAgent\nx = SandboxAgent(instructions='i')",
+        "from agents.sandbox.sandbox_agent import SandboxAgent\nx = SandboxAgent(instructions='i')",
+        "from agents.realtime import RealtimeAgent\nx = RealtimeAgent(instructions='i')",
+        "from agents.realtime.agent import RealtimeAgent\nx = RealtimeAgent(instructions='i')",
+        "from agents.sandbox import SandboxAgent as SA\nx = SA(instructions='i')",
+        "import agents.sandbox as sb\nx = sb.SandboxAgent(instructions='i')",
+        "import agents.realtime as rt\nx = rt.RealtimeAgent(instructions='i')",
+        "from agents import realtime\nx = realtime.RealtimeAgent(instructions='i')",
+        "import agents\nx = agents.sandbox.SandboxAgent(instructions='i')",
+    ],
+)
+def test_openai_sandbox_and_realtime_agents_are_conditional_matches(source: str) -> None:
+    (match,) = _matches(source)
+    assert (match.framework, match.name, match.signature.condition) == ("openai-agents", "x", Condition.DEPENDENCY)
+
+
+@pytest.mark.parametrize(
     ("source", "local", "matched", "asked"),
     [
         (OPENAI_AGENT, {"agents"}, False, ["agents"]),
@@ -494,6 +602,12 @@ def test_openai_agent_is_a_conditional_match() -> None:
         ("from agents.agent import Agent\nx = Agent(name='x')\n", {"agents"}, False, ["agents"]),
         ("from agents.agent import Agent\nx = Agent(name='x')\n", {"agents.agent"}, False, ["agents", "agents.agent"]),
         ("from agents.agent import Agent\nx = Agent(name='x')\n", set(), True, ["agents", "agents.agent"]),
+        (SANDBOX_AGENT, {"agents"}, False, ["agents"]),
+        (SANDBOX_AGENT, {"agents.sandbox"}, False, ["agents", "agents.sandbox"]),
+        (SANDBOX_AGENT, set(), True, ["agents", "agents.sandbox"]),
+        (REALTIME_AGENT, {"agents"}, False, ["agents"]),
+        (REALTIME_AGENT, {"agents.realtime.agent"}, False, ["agents", "agents.realtime", "agents.realtime.agent"]),
+        (REALTIME_AGENT, set(), True, ["agents", "agents.realtime", "agents.realtime.agent"]),
     ],
 )
 def test_openai_agent_from_a_local_module_is_no_match(
@@ -787,3 +901,102 @@ def test_crews_in_branches_are_never_merged() -> None:
         "if fast:\n    crew = Crew(agents=[researcher])\nelse:\n    crew = Crew(agents=[writer])\n"
     )
     assert _crews(source) == [("crewai", "researcher", "crew"), ("crewai", "writer", "crew")]
+
+
+@pytest.mark.parametrize(
+    ("code", "places"),
+    [
+        ("researcher = Agent(role='r')", [("researcher",)]),
+        ("researcher = Agent(name='Researcher')", [("researcher",)]),
+        ("def build():\n    return Agent(role='r')", [("build()",)]),
+        ("def build():\n    a = Agent(role='r')\n    return a", [("build()",)]),
+        ("class Agents:\n    def researcher(self):\n        return Agent(role='r')", [("Agents.researcher()",)]),
+        ("class Agents:\n    def __init__(self):\n        self.a = Agent(role='r')", [("Agents.__init__()",)]),
+        ("class Researcher(Agent):\n    pass", [("Researcher()",)]),
+        ("if x:\n    researcher = Agent(role='r')", [("researcher",)]),
+        ("team = Crew(agents=[x])", [()]),
+    ],
+)
+def test_places_an_agent_can_be_named_by(code: str, places: list[tuple[str, ...]]) -> None:
+    assert [m.places for m in _matches(f"from crewai import Agent, Crew\n{code}\n")] == places
+
+
+def test_same_file_crews_name_no_imported_agents() -> None:
+    source = "from crewai import Agent, Crew\nresearcher = Agent(role='r')\nteam = Crew(agents=[researcher])\n"
+    assert _file(source).crews == ()
+
+
+@pytest.mark.parametrize(
+    ("code", "members"),
+    [
+        ("from agents import researcher\nteam = Crew(agents=[researcher])", [("agents", "researcher")]),
+        ("from .agents import researcher as r\nteam = Crew(agents=[r])", [(".agents", "researcher")]),
+        ("import agents\nteam = Crew(agents=[agents.researcher])", [("agents", "researcher")]),
+        ("from . import agents\nteam = Crew(agents=[agents.researcher])", [(".agents", "researcher")]),
+        ("from agents import build\nteam = Crew(agents=[build()])", [("agents", "build()")]),
+        ("from agents import researcher\nteam = [researcher]\ncrew = Crew(agents=team)", [("agents", "researcher")]),
+        ("from agents import boss\nteam = Crew(agents=make(), manager_agent=boss)", [("agents", "boss")]),
+        # Methods of an imported agent factory class, called on an instance or straight on the class.
+        (
+            "from agents import Agents\nagents = Agents()\nr = agents.researcher()\nteam = Crew(agents=[r])",
+            [("agents", "Agents.researcher()")],
+        ),
+        ("from agents import Agents\nteam = Crew(agents=[Agents().researcher()])", [("agents", "Agents.researcher()")]),
+        (
+            "from agents import Agents\ndef run():\n    a = Agents()\n    r = a.researcher()\n"
+            "    return Crew(agents=[r, a.writer()])",
+            [("agents", "Agents.researcher()"), ("agents", "Agents.writer()")],
+        ),
+        (
+            "from .agents import Agents\nclass Team:\n    def __init__(self):\n        agents = Agents()\n"
+            "        self.r = agents.researcher()\n    def kickoff(self):\n        return Crew(agents=[self.r])",
+            [(".agents", "Agents.researcher()")],
+        ),
+        # A local variable is what it was assigned, not the import of the same name.
+        ("from agents import r\nr = build()\nteam = Crew(agents=[r])", []),
+        # Nothing an import names.
+        ("team = Crew(agents=[researcher])", []),
+        ("from agents import Agents\nteam = Crew(agents=[x.researcher()])", []),
+    ],
+)
+def test_crew_names_agents_of_other_modules(code: str, members: list[tuple[str, str]]) -> None:
+    found = _file(f"from crewai import Crew\n{code}\n")
+    assert [(m.module, m.place) for crew in found.crews for m in crew.members] == members
+    if members:
+        (crew,) = found.crews
+        assert crew.match is not None and found.matches[crew.match].signature.condition == Condition.CREW
+
+
+def test_a_crew_linking_an_agent_of_its_file_still_names_the_imported_ones() -> None:
+    source = (
+        "from crewai import Agent, Crew\nfrom agents import writer\n"
+        "researcher = Agent(role='r')\nteam = Crew(agents=[researcher, writer])\n"
+    )
+    found = _file(source)
+    assert found.crews == (ImportedCrew("team", (CrewMember("agents", "writer"),), None),)
+    assert [(m.name, m.crew) for m in found.matches] == [("researcher", "team")]
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "def mk(researcher):\n    return Crew(agents=[researcher])",
+        "def mk(*, researcher=None):\n    return Crew(agents=[researcher])",
+        "def mk(researcher: Agent):\n    return Crew(agents=[researcher])",
+        "def mk(*researcher):\n    return Crew(agents=[researcher])",
+        "def mk(agents_mod):\n    return Crew(agents=[agents_mod.researcher])",
+        "def mk(build):\n    return Crew(agents=[build()])",
+        "def mk(researcher):\n    def inner():\n        return Crew(agents=[researcher])\n    return inner",
+    ],
+)
+def test_a_parameter_hides_the_import_of_its_name(code: str) -> None:
+    source = f"from crewai import Agent, Crew\nimport agents_mod\nfrom agents_mod import researcher, build\n{code}\n"
+    assert _file(source).crews == ()
+
+
+def test_a_parameter_of_another_function_hides_nothing() -> None:
+    source = (
+        "from crewai import Crew\nfrom agents_mod import researcher\n"
+        "def other(researcher):\n    pass\ndef mk():\n    return Crew(agents=[researcher])\n"
+    )
+    assert [m.place for crew in _file(source).crews for m in crew.members] == ["researcher"]

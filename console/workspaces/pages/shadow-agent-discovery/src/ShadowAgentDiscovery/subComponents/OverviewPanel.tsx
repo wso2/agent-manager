@@ -28,13 +28,20 @@ import {
   Stack,
   Typography,
 } from "@wso2/oxygen-ui";
-import { CircleCheck, PlugZap } from "@wso2/oxygen-ui-icons-react";
+import { CircleCheck, Library, PlugZap } from "@wso2/oxygen-ui-icons-react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { returnToState, StateNotice } from "@agent-management-platform/views";
 import { useShadowSummary } from "@agent-management-platform/api-client";
 import { formatRelativeTime } from "@agent-management-platform/shared-component";
 import { ProviderLogo } from "../providerLogos";
-import { formatCount, providerLabel, ScanStatusChip } from "../shadowUi";
+import {
+  CUSTOM_PLATFORM,
+  formatCount,
+  latestCloudScan,
+  providerLabel,
+  ScanStatusChip,
+} from "../shadowUi";
+import { isCancelledScan } from "./ScanProgress";
 import { RunScanButton } from "./RunScanButton";
 import { scanFindingsPath } from "./ScansTab";
 
@@ -106,7 +113,16 @@ function GettingStarted({ steps }: { steps: Step[] }) {
   );
 }
 
-function Stat({ label, value }: { label: string; value: string }) {
+function Stat({
+  label,
+  value,
+  action,
+}: {
+  label: string;
+  value: string;
+  /** A link under the value, to the list the number counts. */
+  action?: React.ReactNode;
+}) {
   return (
     <Box sx={{ flex: 1, px: { xs: 0, sm: 3 }, py: { xs: 1, sm: 0 }, "&:first-of-type": { pl: 0 } }}>
       <Typography variant="body2" color="text.secondary">
@@ -115,6 +131,7 @@ function Stat({ label, value }: { label: string; value: string }) {
       <Typography variant="h4" sx={{ mt: 0.5 }}>
         {value}
       </Typography>
+      {action && <Box sx={{ mt: 1 }}>{action}</Box>}
     </Box>
   );
 }
@@ -131,7 +148,7 @@ function PlatformBreakdown({
   return (
     <Box>
       <Typography variant="subtitle1" sx={{ mb: 1 }}>
-        Agents by platform
+        Agents by source
       </Typography>
       <Stack spacing={0.5}>
         {rows.map(([p, n]) => (
@@ -190,37 +207,42 @@ export function OverviewPanel({
   const summary = useShadowSummary(orgName);
   const s = summary.data;
   const connected = (s?.connections ?? 0) > 0;
-  const latest = s?.latestScan;
-  // The steps stay until a scan finishes with results; a failed scan keeps them.
-  const scanned = latest?.status === "succeeded" || latest?.status === "partial";
+  const latest = latestCloudScan(s);
   const total = s?.totalFindings ?? 0;
+  // The steps stay until a scan finishes with results, or agents arrive another way
+  // (an uploaded inventory file is not a scan); a failed scan keeps them.
+  const scanned = latest?.status === "succeeded" || latest?.status === "partial" || total > 0;
   const onboarded = s?.onboarded ?? 0;
   const unmanaged = Math.max(0, total - onboarded);
   const steps: Step[] = [
     {
-      title: "Add a platform",
-      description: "Connect an AI platform or a source code repository host.",
+      title: "Add a source",
+      description:
+        "Add a connector for an AI platform or a source code repository host, or upload a file " +
+        "that lists your agents.",
       done: connected,
-      // With no platform, the empty state above already has Add platform.
+      // With no connector, the empty state above already has Add source.
       action: canManage && connected ? (
         <Button size="small" variant="outlined" onClick={onConnect}>
-          Add platform
+          Add source
         </Button>
       ) : undefined,
     },
     {
-      title: "Test the connection",
+      title: "Test the connector",
       description: "Check that Agent Manager can read the agent listings.",
       done: false,
       action: connected ? (
         <Button size="small" variant="text" onClick={onOpenPlatforms}>
-          Open platforms
+          Open sources
         </Button>
       ) : undefined,
     },
     {
       title: "Run a scan",
-      description: "Scan all platforms or the ones you choose.",
+      description:
+        "Scan your AI platform connectors. Source code repositories are scanned by a command " +
+        "you run, and inventory files are read when you upload them.",
       done: scanned,
       action: canManage && connected ? <RunScanButton orgName={orgName} /> : undefined,
     },
@@ -251,12 +273,12 @@ export function OverviewPanel({
       <Stack spacing={3}>
         <StateNotice
           icon={PlugZap}
-          title="Add a platform to start"
+          title="Add a source to start"
           description="Shadow Agent Discovery finds agents that run outside Agent Manager."
           actions={
             canManage ? (
               <Button variant="contained" onClick={onConnect}>
-                Add platform
+                Add source
               </Button>
             ) : undefined
           }
@@ -284,9 +306,23 @@ export function OverviewPanel({
               />
             }
           >
-            <Stat label="Unmanaged agents" value={formatCount(unmanaged)} />
-            <Stat label="Onboarded" value={formatCount(onboarded)} />
-            <Stat label="Platforms connected" value={formatCount(s?.connections)} />
+            <Stat
+              label="Unmanaged agents"
+              value={formatCount(unmanaged)}
+              // The agents are listed in the agent registry, not on this page.
+              action={
+                <Button
+                  variant="text"
+                  size="small"
+                  startIcon={<Library size={16} />}
+                  onClick={() => onOpenAgents()}
+                >
+                  View unmanaged agents
+                </Button>
+              }
+            />
+            <Stat label="Managed" value={formatCount(onboarded)} />
+            <Stat label="Connectors" value={formatCount(s?.connections)} />
           </Stack>
         </CardContent>
         <Divider />
@@ -298,10 +334,10 @@ export function OverviewPanel({
               alignItems={{ sm: "center" }}
             >
               <Stack direction="row" spacing={1} alignItems="center" sx={{ flex: 1 }}>
-                <ScanStatusChip status={latest.status} />
+                <ScanStatusChip status={latest.status} cancelled={isCancelledScan(latest)} />
                 <Typography variant="body2" color="text.secondary">
                   Latest scan {formatRelativeTime(latest.startedAt ?? latest.createdAt)} ·{" "}
-                  {platformCount} {platformCount === 1 ? "platform" : "platforms"}
+                  {platformCount} {platformCount === 1 ? "connector" : "connectors"}
                 </Typography>
               </Stack>
               <Stack direction="row" spacing={1}>
@@ -323,7 +359,12 @@ export function OverviewPanel({
           ) : (
             <Stack direction="row" spacing={2} alignItems="center">
               <Typography variant="body2" color="text.secondary" sx={{ flex: 1 }}>
-                No scan yet.
+                {total === 0
+                  ? "No scan yet."
+                  : (s?.byProvider[CUSTOM_PLATFORM] ?? 0) > 0
+                    ? "No platform scan yet. The agents below include those from uploaded " +
+                      "inventory files."
+                    : "No recent scan. The agents found earlier are below."}
               </Typography>
             </Stack>
           )}

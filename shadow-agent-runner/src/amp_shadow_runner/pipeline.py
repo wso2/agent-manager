@@ -46,8 +46,7 @@ scan outlived its token, is not an error: the scan's own code stands.
 
 Not-sure findings are published only after AI review confirms them (``--ai-review``, see ``review``). Each
 repository's findings are reviewed right after its scan, while its files are still on disk; without
-``--ai-review`` they stay in the report and are not in the results. The LLM judge (``--judge``) is not built
-yet: the command says so once and saves the AI-enhanced detection results without it.
+``--ai-review`` they stay in the report and are not in the results.
 """
 
 import math
@@ -61,7 +60,7 @@ from pathlib import Path
 from typing import Any, Protocol, TextIO
 from urllib.parse import urlsplit
 
-from amp_shadow_runner.config import ConfigError, ScanConfig
+from amp_shadow_runner.config import AI_CHECKS_ENV, MAX_AI_CHECKS, ConfigError, ScanConfig
 from amp_shadow_runner.engine.classify import Finding
 from amp_shadow_runner.engine.scan import ScanResult, scan_tree
 from amp_shadow_runner.exitcodes import ExitCode
@@ -73,7 +72,18 @@ from amp_shadow_runner.keyboard import read_fresh_line
 from amp_shadow_runner.llm import LlmClient, LlmSettings
 from amp_shadow_runner.progress import Progress
 from amp_shadow_runner.prompts import git_token, llm_settings
-from amp_shadow_runner.publish import Publisher, PublishError, PublishResult, build_body, encode_body, report_exit_code
+from amp_shadow_runner.publish import (
+    MAX_AGENTS,
+    LeftOut,
+    Publisher,
+    PublishError,
+    PublishResult,
+    body_exit_code,
+    build_body,
+    encode_body,
+    left_out,
+    report_exit_code,
+)
 from amp_shadow_runner.report import (
     DEFAULT_REPORT_PATH,
     Report,
@@ -103,10 +113,6 @@ DECLINED_NOTE = (
 )
 UPLOAD_QUESTION = "Upload the results to Agent Manager now?"
 TOKEN_EXPIRED_AT_START = "The scan token has expired, so the results will be saved but not uploaded."
-JUDGE_NOT_AVAILABLE = (
-    "The LLM judge is not available in this version of the runner, "
-    "so AI-enhanced detection results are saved without it."
-)
 _EMPTY = ScanResult((), 0, 0, 0)
 
 
@@ -217,8 +223,6 @@ def run_scan(
     try:
         token = ask_token(config, ui)
         settings = ask_llm(config, ui) if config.ai_review else None
-        if settings is not None and config.judge:
-            ui.warn(JUDGE_NOT_AVAILABLE)
         if not yes and not tty_now():
             raise ConfigError(
                 "The scan asks you to confirm the repositories, and there is no terminal to ask in. "
@@ -252,7 +256,14 @@ def run_scan(
     try:
         reviewer = None
         if settings is not None:
-            reviewer = Reviewer(make_llm(settings), settings.model, deadline=math.inf, clock=clock, notify=ui.warn)
+            reviewer = Reviewer(
+                make_llm(settings),
+                settings.model,
+                deadline=math.inf,
+                clock=clock,
+                notify=ui.warn,
+                limit=config.max_ai_checks,
+            )
         repositories = _scan_all(config, source, listing.repositories, progress, reviewer)
         if not listing.repositories:
             ui.note("Nothing to scan.")
@@ -278,8 +289,17 @@ def run_scan(
                 report_error = exc
             saved = _save_results(report, results_file, report.finished_at)
             _print_results(ui, config, report, progress.elapsed())
+            if saved.body is not None and (names := left_out(report, saved.body)):
+                _print_left_out(ui, names, listed=not config.all_repositories)
+            if reviewer is not None and reviewer.over_limit:
+                scanned = {r.name for r in report.repositories if r.status == RepositoryStatus.SCANNED}
+                over = {name: n for name, n in reviewer.over_limit.items() if name in scanned}
+                if over:
+                    _print_over_limit(ui, config, over)
             _print_saved(ui, report_path, report_error, saved, direct=config.token is not None)
             code = report_exit_code(report)
+            if saved.body is not None and body_exit_code(saved.body) != ExitCode.OK:
+                code = ExitCode.PARTIAL_FAILURE  # Repositories left out of the results did not finish.
             for error in (report_error, saved.error):
                 if error is not None:
                     code = error.exit_code
@@ -372,6 +392,9 @@ def _upload(
             return None
         if not _confirm(ui, UPLOAD_QUESTION, _fresh_line if reader is None else reader, default=True):
             _not_uploaded(ui, Mark.WARN, "Not uploaded.", saved, console=True)
+            return None
+        if _expired(config, clock):  # The hour ran out while the question waited.
+            _not_uploaded(ui, Mark.WARN, "Not uploaded: the scan token has expired.", saved, console=True)
             return None
     ui.say()
     progress.publishing()
@@ -610,6 +633,47 @@ def _print_results(ui: Ui, config: ScanConfig, report: Report, elapsed: float | 
     if summary.files_skipped:
         files += f", {number(summary.files_skipped)} skipped"
     ui.row("Files", files)
+
+
+def _print_left_out(ui: Ui, left: tuple[LeftOut, ...], *, listed: bool) -> None:
+    """Which scanned repositories the results leave out, since their agents did not fit, and what to do.
+
+    ``--repos=`` is suggested only after a scan of named repositories (``listed``): Agent Manager keeps the
+    agents of a platform's other named repositories when a scan leaves them out, but a platform that scans
+    every repository would have the agents of every repository a ``--repos`` scan leaves out marked gone."""
+    fit = [r.name for r in left if r.agents <= MAX_AGENTS]
+    hint = ["They are sent as failed, so Agent Manager keeps the agents it already has of them."]
+    hint += [
+        f"{r.name} has {number(r.agents)} agents: too many to upload in any scan." for r in left if r.name not in fit
+    ]
+    if fit and listed:
+        hint.append(
+            "Scan " + ("them" if len(fit) == len(left) else "the others") + " again with:\n  --repos=" + ",".join(fit)
+        )
+    elif fit:
+        hint.append("A scan of every repository cannot upload them all: list fewer repositories in each platform.")
+    ui.warn(
+        f"{plural(len(left), 'repository', 'repositories')} not in the results: Agent Manager takes at most "
+        f"{number(MAX_AGENTS)} agents in one scan.",
+        hint="\n".join(hint),
+    )
+
+
+def _print_over_limit(ui: Ui, config: ScanConfig, counts: Mapping[str, int]) -> None:
+    """The not-sure agents left unchecked by the AI check limit, per repository, and how to raise it."""
+    ui.warn(
+        f"{plural(sum(counts.values()), 'not-sure agent')} not checked: the scan reached its limit of "
+        f"{plural(config.max_ai_checks, 'AI check')}."
+    )
+    column = min(max(width(clean(name)) for name in counts), 32) + 3
+    shown, more = _limited(ui, tuple(counts))
+    for name in shown:
+        ui.note(pad(clean(name), column) + number(counts[name]), indent="    ")
+    if more:
+        ui.note(more, indent="    ")
+    if config.max_ai_checks < MAX_AI_CHECKS:
+        hint = f"Raise the limit with --max-ai-checks N or -e {AI_CHECKS_ENV}=N (at most {number(MAX_AI_CHECKS)})."
+        ui.note(hint, indent="    ")
 
 
 def _saved_row(ui: Ui, label: str, path: Path | None) -> None:

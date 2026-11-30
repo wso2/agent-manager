@@ -321,3 +321,27 @@ def test_a_real_sigterm_exits_and_an_ignored_signal_stays_ignored() -> None:
             assert signal.getsignal(signal.SIGHUP) is signal.SIG_IGN
     finally:
         signal.signal(signal.SIGHUP, before)
+
+
+@pytest.mark.parametrize("nested", [False, True], ids=["during the scan", "at a terminal question"])
+def test_a_second_signal_cannot_cut_the_clean_up_short(nested: bool) -> None:
+    before = {sig: signal.getsignal(sig) for sig in (signal.SIGTERM, signal.SIGHUP)}
+    cleaned: list[str] = []
+    with pytest.raises(SystemExit) as raised, exit_on_signals():
+        try:
+            if nested:
+                with exit_on_signals():
+                    os.kill(os.getpid(), signal.SIGTERM)
+            else:
+                os.kill(os.getpid(), signal.SIGTERM)
+        finally:
+            for sig in (signal.SIGTERM, signal.SIGHUP):
+                assert signal.getsignal(sig) is signal.SIG_IGN  # Not the outer handler put back.
+                os.kill(os.getpid(), sig)
+            cleaned.append("deleted")
+    assert raised.value.code == 128 + signal.SIGTERM
+    assert cleaned == ["deleted"]
+    assert {sig: signal.getsignal(sig) for sig in before} == before  # The outermost puts them back.
+
+    with pytest.raises(SystemExit), exit_on_signals():  # And the next use exits again.
+        os.kill(os.getpid(), signal.SIGHUP)

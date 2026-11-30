@@ -63,6 +63,7 @@ from dataclasses import dataclass
 import tree_sitter
 
 from amp_shadow_runner.engine.branches import branch_table, repeats
+from amp_shadow_runner.engine.budget import WALK_CHECK_EVERY, check
 from amp_shadow_runner.engine.imports import ImportTable, Symbol, package_root
 from amp_shadow_runner.engine.match import MAX_REFERENCE_PARTS, MAX_TOOLS, Match, plain_literal
 from amp_shadow_runner.engine.signatures import Condition, RuleSet, Shape, Signature, Wiring
@@ -170,7 +171,11 @@ def _repeat_key(f: _Found) -> tuple[str, int, str] | None:
 def _walk(root: tree_sitter.Node) -> Iterator[tree_sitter.Node]:
     """Every node under ``root``, in source order, without recursion."""
     stack = [root]
+    steps = 0
     while stack:
+        steps += 1
+        if steps % WALK_CHECK_EVERY == 0:
+            check()
         node = stack.pop()
         yield node
         stack.extend(reversed(node.children))
@@ -181,6 +186,7 @@ def _scopes(node: tree_sitter.Node) -> list[tree_sitter.Node]:
     scopes: list[tree_sitter.Node] = []
     parent = node.parent
     while parent is not None:
+        check()
         if parent.type in _SCOPES:
             scopes.append(parent)
         parent = parent.parent
@@ -190,6 +196,7 @@ def _scopes(node: tree_sitter.Node) -> list[tree_sitter.Node]:
 def _scope_id(node: tree_sitter.Node) -> int:
     parent = node.parent
     while parent is not None:
+        check()
         if parent.type in _SCOPES or parent.parent is None:
             return parent.id
         parent = parent.parent
@@ -200,6 +207,7 @@ def _outer(node: tree_sitter.Node) -> tree_sitter.Node:
     """The outermost expression that is still ``node``'s object: through ``await``, parentheses, ``as``, method
     chains (``new StateGraph(s).addNode(...).compile()``) and the values of ``c ? a : b``."""
     while (parent := node.parent) is not None:
+        check()
         if parent.type in _TRANSPARENT or (parent.type == "ternary_expression" and _BRANCHES(parent, node)):
             node = parent
         elif (
@@ -218,6 +226,7 @@ def _outer(node: tree_sitter.Node) -> tree_sitter.Node:
 def _inner(node: tree_sitter.Node) -> tree_sitter.Node:
     """``node`` without the ``await``, parentheses or ``as`` around it."""
     while node.type in _TRANSPARENT:
+        check()
         value = next((c for c in node.named_children if c.type != "comment"), None)
         if value is None:
             return node
@@ -258,6 +267,7 @@ def _enclosing_scopes(node: tree_sitter.Node) -> list[int]:
     ids = [_scope_id(node)]
     parent = node.parent
     while parent is not None:
+        check()
         if (parent.type in _FUNCTIONS or parent.parent is None) and parent.id not in ids:
             ids.append(parent.id)
         parent = parent.parent
@@ -291,6 +301,7 @@ class _Reader:
         ``MAX_REFERENCE_PARTS`` parts."""
         parts: list[str] = []
         while node is not None and node.type == "member_expression":
+            check()
             prop = node.child_by_field_name("property")
             if prop is None or prop.type != "property_identifier" or len(parts) >= MAX_REFERENCE_PARTS - 1:
                 return None
@@ -306,6 +317,7 @@ class _Reader:
         class, function or catch parameter), other than by an import: then ``name`` there is not the import."""
         parent = node.parent
         while parent is not None:
+            check()
             if (parent.type in _SCOPES or parent.parent is None) and name in self.bound(parent):
                 return True
             parent = parent.parent
@@ -326,7 +338,11 @@ class _Reader:
         parameters = scope.child_by_field_name("parameters")
         patterns.extend(parameters.named_children if parameters is not None else ())
         stack = list(scope.children)
+        steps = 0
         while stack:
+            steps += 1
+            if steps % WALK_CHECK_EVERY == 0:
+                check()
             node = stack.pop()
             if node.type in _DECLARATIONS and (declared := node.child_by_field_name("name")) is not None:
                 names.add(self.text(declared))
@@ -340,6 +356,7 @@ class _Reader:
                 patterns.append(node.child_by_field_name("left"))
             stack.extend(node.children)
         while patterns:
+            check()
             pattern = patterns.pop()
             if pattern is None:
                 continue

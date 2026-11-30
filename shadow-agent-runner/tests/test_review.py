@@ -16,7 +16,10 @@
 
 """amp_shadow_runner.review: snippets, prompts, reply parsing and the reviewer, with a fake LLM (no network)."""
 
+import dataclasses
+import json
 import re
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -35,6 +38,7 @@ from amp_shadow_runner.review import (
     Reviewer,
     ReviewOutcome,
     build_prompt,
+    file_snippet,
     parse_reply,
     review_counts,
     review_outcome,
@@ -337,17 +341,45 @@ def test_replies_in_the_wrong_format_in_a_row_stop_review(tmp_path: Path) -> Non
 
 
 def test_at_most_the_limit_of_reviews_across_repositories(tmp_path: Path) -> None:
-    assert MAX_AI_REVIEWS == 200
+    assert MAX_AI_REVIEWS == 1000
     llm = FakeLlm(YES)
-    reviewer = _reviewer(llm, limit=3)
-    findings = _tree(tmp_path, 5)
-    reviewed = reviewer.review(findings[:2], tmp_path) + reviewer.review(findings[2:], tmp_path)
-    assert _outcomes(reviewed) == [ReviewOutcome.CONFIRMED] * 3 + [ReviewOutcome.NOT_REVIEWED] * 2
+    notes: list[str] = []
+    reviewer = _reviewer(llm, limit=3, notes=notes)
+    findings = _tree(tmp_path, 7)
+    findings[5:] = [dataclasses.replace(f, repository="other") for f in findings[5:]]
+    reviewed = (
+        reviewer.review(findings[:2], tmp_path)
+        + reviewer.review(findings[2:5], tmp_path)
+        + reviewer.review(findings[5:], tmp_path)
+    )
+    assert _outcomes(reviewed) == [ReviewOutcome.CONFIRMED] * 3 + [ReviewOutcome.NOT_REVIEWED] * 4
+    assert len(llm.calls) == reviewer.requests == 3
     assert reviewed[3].attributes[AI_REVIEW_ATTRIBUTE] == {
         "outcome": "not_reviewed",
         "reason": "the scan reached its limit of 3 AI checks",
     }
-    assert review_counts(reviewed)[ReviewOutcome.NOT_REVIEWED] == 2
+    assert review_counts(reviewed)[ReviewOutcome.NOT_REVIEWED] == 4
+    assert reviewer.over_limit == {findings[0].repository: 2, "other": 2}
+    assert notes == [
+        "AI-enhanced detection reached the scan's limit of 3 AI checks. The other not-sure agents are not checked."
+    ]
+
+
+def test_reaching_the_limit_with_nothing_left_says_nothing(tmp_path: Path) -> None:
+    notes: list[str] = []
+    reviewer = _reviewer(FakeLlm(YES), limit=2, notes=notes)
+    findings = _tree(tmp_path, 3)
+    findings[2] = _finding("a2.py", verdict=Verdict.PROVEN)  # Not up for review, so not over the limit.
+    assert _outcomes(reviewer.review(findings, tmp_path)) == [ReviewOutcome.CONFIRMED] * 2 + [None]
+    assert (reviewer.over_limit, notes) == ({}, [])
+
+
+def test_a_stopped_review_is_not_counted_as_over_the_limit(tmp_path: Path) -> None:
+    llm = FakeLlm(LlmError("The LLM at api.example.com answered HTTP 401.", status=401))
+    reviewer = _reviewer(llm, limit=1)
+    reviewer.review(_tree(tmp_path, 3), tmp_path)
+    assert reviewer.stopped is not None
+    assert reviewer.over_limit == {}
 
 
 def test_no_review_starts_after_the_deadline(tmp_path: Path) -> None:
@@ -380,3 +412,45 @@ def test_an_unknown_outcome_in_a_report_is_none() -> None:
     assert review_outcome(finding) is None
     odd = Finding(**{**finding.__dict__, "attributes": {AI_REVIEW_ATTRIBUTE: {"outcome": "maybe"}}})
     assert review_outcome(odd) is None
+
+
+def test_a_notebook_is_shown_as_its_code_not_its_json() -> None:
+    cells = [
+        {"cell_type": "markdown", "metadata": {}, "source": ["# Title"]},
+        {
+            "cell_type": "code",
+            "metadata": {},
+            "outputs": [{"text": "SECRET OUTPUT"}],
+            "execution_count": 1,
+            "source": ["from crewai import Agent\n", "%pip install crewai\n", 'researcher = Agent(role="r")\n'],
+        },
+    ]
+    data = json.dumps({"cells": cells, "metadata": {}, "nbformat": 4, "nbformat_minor": 5}, indent=1).encode()
+    line = next(i for i, text in enumerate(data.decode().splitlines(), 1) if "researcher = Agent" in text)
+    text = file_snippet(data, "nb/agents.ipynb", line)
+    assert text.splitlines() == [
+        "       1 | from crewai import Agent",
+        "       2 | ",  # The %pip line is not Python.
+        '>>     3 | researcher = Agent(role="r")',
+    ]
+
+
+def test_a_notebook_snippet_is_centred_on_the_code_line_of_its_finding() -> None:
+    """A cell written as one string has all its code on one notebook line: the finding's code line picks it."""
+    source = "from crewai import Agent\n" + "".join(f"x{i} = {i}\n" for i in range(300)) + 'bot = Agent(role="r")\n'
+    cells = [{"cell_type": "code", "metadata": {}, "outputs": [], "source": source}]
+    data = json.dumps({"cells": cells, "metadata": {}, "nbformat": 4}, indent=1).encode()
+    line = next(i for i, text in enumerate(data.decode().splitlines(), 1) if "bot = Agent" in text)
+    text = file_snippet(data, "nb/agents.ipynb", line, code_line=302)
+    assert '>>   302 | bot = Agent(role="r")' in text.splitlines()
+    assert "       1 | from crewai import Agent" in text.splitlines()
+
+
+def test_the_reviewer_shows_a_notebook_finding_from_its_code_line(tmp_path: Path) -> None:
+    source = "from crewai import Agent\n" + "".join(f"x{i} = {i}\n" for i in range(300)) + "bot = Agent()\n"
+    cells = [{"cell_type": "code", "metadata": {}, "outputs": [], "source": source}]
+    (tmp_path / "a.ipynb").write_text(json.dumps({"cells": cells, "metadata": {}, "nbformat": 4}, indent=1))
+    finding = replace(_finding("a.ipynb", line=5), code_line=302)
+    llm = FakeLlm(YES)
+    _reviewer(llm).review([finding], tmp_path)
+    assert ">>   302 | bot = Agent()" in llm.calls[0][1]

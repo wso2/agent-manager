@@ -49,18 +49,21 @@ const (
 
 var shadowTestKey = bytes.Repeat([]byte{7}, 32)
 
-// fakeAgentLookup finds the agents it lists ("project/agent").
-type fakeAgentLookup map[string]bool
+// fakeAgentLookup finds the agents it lists (agent name to project). Like
+// the real lookup, it finds an agent by name whatever project is asked for,
+// and returns the agent's own project.
+type fakeAgentLookup map[string]string
 
-func (f fakeAgentLookup) GetAgent(_ context.Context, _ string, project, agent string) (*models.AgentResponse, error) {
-	if !f[project+"/"+agent] {
+func (f fakeAgentLookup) GetAgent(_ context.Context, _ string, _, agent string) (*models.AgentResponse, error) {
+	project, ok := f[agent]
+	if !ok {
 		return nil, utils.ErrAgentNotFound
 	}
 	return &models.AgentResponse{Name: agent, ProjectName: project}, nil
 }
 
 func newShadowSvc(repo *repomocks.ShadowAgentRepositoryMock) *shadowAgentService {
-	return NewShadowAgentService(repo, ShadowConnectors{}, fakeAgentLookup{"default/support-agent": true},
+	return NewShadowAgentService(repo, ShadowConnectors{}, fakeAgentLookup{"support-agent": "default"},
 		shadowTestKey, discardLogger()).(*shadowAgentService)
 }
 
@@ -536,10 +539,11 @@ func TestShadowCreateScan(t *testing.T) {
 func TestShadowCreateScan_SkipsSourceHosts(t *testing.T) {
 	cloud := models.ShadowConnection{ID: uuid.New(), Provider: models.ShadowProviderFoundry}
 	gh := models.ShadowConnection{ID: uuid.New(), Provider: models.ShadowProviderGitHub}
+	inventory := models.ShadowConnection{ID: uuid.New(), Provider: models.ShadowProviderCustom}
 	var created *models.ShadowScan
 	repo := &repomocks.ShadowAgentRepositoryMock{
 		ListConnectionsFunc: func(context.Context, string) ([]models.ShadowConnection, error) {
-			return []models.ShadowConnection{gh, cloud}, nil
+			return []models.ShadowConnection{gh, cloud, inventory}, nil
 		},
 		CreateScanFunc: func(_ context.Context, s *models.ShadowScan) error {
 			created = s
@@ -553,9 +557,11 @@ func TestShadowCreateScan_SkipsSourceHosts(t *testing.T) {
 
 	_, err = svc.CreateScan(auditableCtx(t), shadowTestOU, []uuid.UUID{gh.ID})
 	assert.ErrorIs(t, err, utils.ErrInvalidInput)
+	_, err = svc.CreateScan(auditableCtx(t), shadowTestOU, []uuid.UUID{inventory.ID})
+	assert.ErrorIs(t, err, utils.ErrInvalidInput, "an uploaded inventory is never scanned")
 
 	repo.ListConnectionsFunc = func(context.Context, string) ([]models.ShadowConnection, error) {
-		return []models.ShadowConnection{gh}, nil
+		return []models.ShadowConnection{gh, inventory}, nil
 	}
 	_, err = svc.CreateScan(auditableCtx(t), shadowTestOU, nil)
 	assert.ErrorIs(t, err, utils.ErrShadowNoConnections)
@@ -682,6 +688,58 @@ func TestShadowClearScans(t *testing.T) {
 
 	repo.DeleteFinishedScansFunc = func(context.Context, string) (int64, error) { return 0, assert.AnError }
 	_, err = newShadowSvc(repo).ClearScans(context.Background(), shadowTestOU)
+	assert.ErrorIs(t, err, assert.AnError)
+}
+
+func TestShadowDeleteScan(t *testing.T) {
+	id := uuid.New()
+	repo := &repomocks.ShadowAgentRepositoryMock{
+		DeleteScanFunc: func(context.Context, string, uuid.UUID) error { return nil },
+	}
+	require.NoError(t, newShadowSvc(repo).DeleteScan(context.Background(), shadowTestOU, id))
+	require.Len(t, repo.DeleteScanCalls(), 1)
+	assert.Equal(t, shadowTestOU, repo.DeleteScanCalls()[0].OuID)
+	assert.Equal(t, id, repo.DeleteScanCalls()[0].ID)
+
+	repo.DeleteScanFunc = func(context.Context, string, uuid.UUID) error { return gorm.ErrRecordNotFound }
+	assert.ErrorIs(t, newShadowSvc(repo).DeleteScan(context.Background(), shadowTestOU, id), utils.ErrShadowScanNotFound)
+
+	repo.DeleteScanFunc = func(context.Context, string, uuid.UUID) error { return utils.ErrShadowScanActive }
+	assert.ErrorIs(t, newShadowSvc(repo).DeleteScan(context.Background(), shadowTestOU, id), utils.ErrShadowScanActive)
+
+	repo.DeleteScanFunc = func(context.Context, string, uuid.UUID) error { return assert.AnError }
+	err := newShadowSvc(repo).DeleteScan(context.Background(), shadowTestOU, id)
+	assert.ErrorIs(t, err, assert.AnError)
+	assert.NotErrorIs(t, err, utils.ErrShadowScanNotFound, "a real error is not masked as not found")
+}
+
+func TestShadowListScans(t *testing.T) {
+	scans := []models.ShadowScan{{ID: uuid.New()}}
+	repo := &repomocks.ShadowAgentRepositoryMock{
+		ListScansFunc: func(context.Context, string, int, int) ([]models.ShadowScan, int64, error) {
+			return scans, 31, nil
+		},
+	}
+	list, total, err := newShadowSvc(repo).ListScans(context.Background(), shadowTestOU, 10, 20)
+	require.NoError(t, err)
+	assert.Equal(t, scans, list)
+	assert.Equal(t, 31, total)
+	call := repo.ListScansCalls()[0]
+	assert.Equal(t, shadowTestOU, call.OuID)
+	assert.Equal(t, 10, call.Limit)
+	assert.Equal(t, 20, call.Offset)
+
+	// Out-of-range values fall back to the first page of 20.
+	_, _, err = newShadowSvc(repo).ListScans(context.Background(), shadowTestOU, 0, -5)
+	require.NoError(t, err)
+	call = repo.ListScansCalls()[1]
+	assert.Equal(t, 20, call.Limit)
+	assert.Equal(t, 0, call.Offset)
+
+	repo.ListScansFunc = func(context.Context, string, int, int) ([]models.ShadowScan, int64, error) {
+		return nil, 0, assert.AnError
+	}
+	_, _, err = newShadowSvc(repo).ListScans(context.Background(), shadowTestOU, 10, 0)
 	assert.ErrorIs(t, err, assert.AnError)
 }
 
@@ -931,10 +989,15 @@ func TestConnectionOutcome(t *testing.T) {
 type fakeShadowConnector struct {
 	provider string
 	scan     func(conn sa.Connection) *sa.Result
+	// scanCtx, when set, is used instead of scan.
+	scanCtx func(ctx context.Context, conn sa.Connection) *sa.Result
 }
 
 func (f *fakeShadowConnector) Provider() string { return f.provider }
-func (f *fakeShadowConnector) Scan(_ context.Context, conn sa.Connection) *sa.Result {
+func (f *fakeShadowConnector) Scan(ctx context.Context, conn sa.Connection) *sa.Result {
+	if f.scanCtx != nil {
+		return f.scanCtx(ctx, conn)
+	}
 	return f.scan(conn)
 }
 
@@ -946,7 +1009,17 @@ type shadowScannerHarness struct {
 	mu       sync.Mutex
 	applied  map[string]repositories.ShadowConnectionApply
 	finished *models.ShadowScan
-	repo     *repomocks.ShadowAgentRepositoryMock
+	// progress is every progress write, in order.
+	progress [][]models.ShadowScanConnectionResult
+	// cancelled makes the scan no longer running, as a user's cancel does.
+	cancelled bool
+	repo      *repomocks.ShadowAgentRepositoryMock
+}
+
+func (h *shadowScannerHarness) cancel() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.cancelled = true
 }
 
 // newShadowScannerHarness runs one claimed scan over conns with an in-memory
@@ -969,9 +1042,17 @@ func newShadowScannerHarness(scan models.ShadowScan, conns ...models.ShadowConne
 			return &c, nil
 		},
 		// Connections run concurrently, so the mock's callbacks are too.
+		ListConnectionsFunc: func(context.Context, string) ([]models.ShadowConnection, error) {
+			return conns, nil
+		},
+		// As the repository does, a result of a scan no longer running is
+		// refused and nothing is written.
 		ApplyConnectionResultFunc: func(_ context.Context, in repositories.ShadowConnectionApply) (int, error) {
 			h.mu.Lock()
 			defer h.mu.Unlock()
+			if in.Result != nil && h.cancelled {
+				return 0, utils.ErrShadowScanNotRunning
+			}
 			h.applied[in.ConnectionID.String()] = in
 			return len(in.Findings), nil
 		},
@@ -981,11 +1062,30 @@ func newShadowScannerHarness(scan models.ShadowScan, conns ...models.ShadowConne
 		) error {
 			return nil
 		},
-		FinishScanFunc: func(_ context.Context, s *models.ShadowScan) error {
+		FinishScanFunc: func(_ context.Context, s *models.ShadowScan) (bool, error) {
+			h.mu.Lock()
+			defer h.mu.Unlock()
+			if h.cancelled {
+				return false, nil
+			}
 			h.finished = s
-			return nil
+			return true, nil
 		},
 		RenewScanLeaseFunc: func(context.Context, uuid.UUID, time.Time) error { return nil },
+		UpdateScanProgressFunc: func(_ context.Context, _ uuid.UUID, results []models.ShadowScanConnectionResult) (bool, error) {
+			h.mu.Lock()
+			defer h.mu.Unlock()
+			if h.cancelled {
+				return false, nil
+			}
+			h.progress = append(h.progress, results)
+			return true, nil
+		},
+		ScanRunningFunc: func(context.Context, uuid.UUID) (bool, error) {
+			h.mu.Lock()
+			defer h.mu.Unlock()
+			return !h.cancelled, nil
+		},
 	}
 	return h
 }
@@ -1081,9 +1181,12 @@ func TestShadowScannerGivesUpAfterMaxAttempts(t *testing.T) {
 		ClaimDueScansFunc: func(context.Context, time.Time, time.Duration, int) ([]models.ShadowScan, error) {
 			return []models.ShadowScan{scan}, nil
 		},
-		FinishScanFunc: func(_ context.Context, s *models.ShadowScan) error {
+		FinishScanFunc: func(_ context.Context, s *models.ShadowScan) (bool, error) {
 			finished = s
-			return nil
+			return true, nil
+		},
+		ListConnectionsFunc: func(context.Context, string) ([]models.ShadowConnection, error) {
+			return []models.ShadowConnection{}, nil
 		},
 	}
 	NewShadowAgentScanner(repo, ShadowConnectors{}, shadowTestKey, discardLogger()).RunOnce(context.Background())
@@ -1133,7 +1236,7 @@ func TestShadowDeleteAgents(t *testing.T) {
 }
 
 // Onboarding links the agent to a registered external agent that exists in
-// the org, once.
+// the project named, once.
 func TestShadowOnboardAgent(t *testing.T) {
 	id := uuid.New()
 	row := &repositories.ShadowFindingRow{ShadowFinding: models.ShadowFinding{
@@ -1165,6 +1268,8 @@ func TestShadowOnboardAgent(t *testing.T) {
 	assert.ErrorIs(t, err, utils.ErrInvalidInput, "a project is required")
 	_, err = svc.Onboard(ctx, shadowTestOU, id, "default", "missing-agent")
 	assert.ErrorIs(t, err, utils.ErrAgentNotFound, "only an agent that exists can be linked")
+	_, err = svc.Onboard(ctx, shadowTestOU, id, "other-project", "support-agent")
+	assert.ErrorIs(t, err, utils.ErrAgentNotFound, "an agent of another project is not linked")
 	_, err = svc.Onboard(ctx, shadowTestOU, uuid.New(), "default", "support-agent")
 	assert.ErrorIs(t, err, utils.ErrShadowFindingNotFound)
 	assert.Empty(t, repo.OnboardFindingCalls(), "nothing is linked before the checks pass")
@@ -1173,6 +1278,7 @@ func TestShadowOnboardAgent(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "default", v.Row.LinkedProject)
 	assert.Equal(t, "support-agent", v.Row.LinkedAgent)
+	assert.Len(t, repo.OnboardFindingCalls(), 1, "only the matching project is linked")
 	_, err = svc.Onboard(ctx, shadowTestOU, id, "default", "support-agent")
 	assert.ErrorIs(t, err, utils.ErrShadowAlreadyOnboarded)
 }
@@ -1253,9 +1359,9 @@ func TestShadowSetFindingHidden(t *testing.T) {
 	assert.Nil(t, v.Row.HiddenAt, "back in the list")
 }
 
-// A Custom platform is saved with an http(s) Agents URL without a query
-// string, and an API key that is stored as a secret, never in the config.
-func TestShadowCustomPlatformSettings(t *testing.T) {
+// Bring your own inventory is saved with no setting and no secret: its
+// agents come from uploaded files. An Agents URL or API key is refused.
+func TestShadowCustomInventoryStoresNoSecret(t *testing.T) {
 	var saved *models.ShadowConnection
 	repo := &repomocks.ShadowAgentRepositoryMock{
 		ListConnectionsFunc: func(context.Context, string) ([]models.ShadowConnection, error) {
@@ -1267,30 +1373,20 @@ func TestShadowCustomPlatformSettings(t *testing.T) {
 		},
 	}
 	svc := newShadowSvc(repo)
-	create := func(name, agentsURL, key string) error {
-		settings := map[string]any{"agentsUrl": agentsURL}
-		if key != "" {
-			settings["apiKey"] = key
-		}
-		_, err := svc.CreateConnection(auditableCtx(t), shadowTestOU, ShadowConnectionInput{
-			Name: name, Provider: models.ShadowProviderCustom, Settings: settings,
-		})
-		return err
-	}
-	for _, bad := range []string{
-		"ftp://agents.example.com/agents", "https://agents.example.com/agents?team=a",
-		"https://agents.example.com/agents#x", "https://user:pw@agents.example.com/agents", "agents.example.com/agents",
+	for _, old := range []map[string]any{
+		{"agentsUrl": "https://agents.example.com/v1/agents"}, {"apiKey": "x"},
 	} {
-		assert.ErrorIs(t, create("bad", bad, "k-123"), utils.ErrInvalidInput, bad)
+		_, err := svc.CreateConnection(auditableCtx(t), shadowTestOU, ShadowConnectionInput{
+			Name: "old", Provider: models.ShadowProviderCustom, Settings: old,
+		})
+		assert.ErrorIs(t, err, utils.ErrInvalidInput, "the HTTP inventory settings are gone")
 	}
-	assert.ErrorIs(t, create("no key", "https://agents.example.com/agents", ""), utils.ErrInvalidInput,
-		"the API key is required")
-
-	require.NoError(t, create("inventory", " https://agents.example.com/v1/agents ", "k-1234567890"))
+	v, err := svc.CreateConnection(auditableCtx(t), shadowTestOU, ShadowConnectionInput{
+		Name: "inventory", Provider: models.ShadowProviderCustom,
+	})
+	require.NoError(t, err)
 	require.NotNil(t, saved)
-	assert.Equal(t, "https://agents.example.com/v1/agents", saved.Config.AgentsURL)
-	cfg, _ := json.Marshal(saved.Config)
-	assert.NotContains(t, string(cfg), "k-1234567890", "the key is not in the config")
-	assert.NotEmpty(t, saved.SecretEncrypted, "the key is stored encrypted")
-	assert.Contains(t, saved.SecretHints, "apiKey")
+	assert.Nil(t, saved.SecretEncrypted, "no secret is stored")
+	assert.Empty(t, saved.SecretHints)
+	assert.Empty(t, v.Settings)
 }

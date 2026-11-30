@@ -99,11 +99,18 @@ func TestCatalogIsConsistent(t *testing.T) {
 	}
 	for _, p := range Providers() {
 		assert.True(t, providers[p.Provider], p.Provider)
-		// A Custom platform has no official endpoint: its Agents URL is a field.
-		if p.Provider != models.ShadowProviderCustom {
+		// Bring your own inventory calls nothing and holds no credential: it
+		// has no endpoint and no permission.
+		if p.FileUpload {
+			assert.Empty(t, p.Endpoints, p.Provider)
+			assert.Empty(t, p.Fields, p.Provider)
+			assert.Empty(t, p.Permissions, p.Provider)
+			assert.NotEmpty(t, p.InventoryFields, p.Provider)
+			assert.False(t, p.CloudScanned(), p.Provider)
+		} else {
 			assert.NotEmpty(t, p.Endpoints, p.Provider)
+			assert.NotEmpty(t, p.Permissions, p.Provider)
 		}
-		assert.NotEmpty(t, p.Permissions, p.Provider)
 		fields := map[string]FieldSpec{}
 		for _, f := range p.Fields {
 			assert.NotContains(t, fields, f.Key, "%s: duplicate field %s", p.Provider, f.Key)
@@ -345,7 +352,7 @@ func TestSanitizeAttributesAllowList(t *testing.T) {
 		"models":       []string{"gpt-4.1"},
 		"sessionCount": 4,
 		"apiSources":   []string{"agents_api"},
-		"reviewedBy":   "ai_review_judge",
+		"reviewedBy":   "ai_review",
 	}
 	out := SanitizeAttributes(in)
 	b, err := json.Marshal(out)
@@ -360,7 +367,7 @@ func TestSanitizeAttributesAllowList(t *testing.T) {
 	assert.Equal(t, []MCPServerRef{{Label: "github", Origin: "https://mcp.example.com"}}, out["mcpServers"])
 	assert.Len(t, out["description"], maxAttrString)
 	assert.Equal(t, 3, out["toolCount"])
-	assert.Equal(t, "ai_review_judge", out["reviewedBy"])
+	assert.Equal(t, "ai_review", out["reviewedBy"])
 	for _, k := range []string{"models", "sessionCount", "apiSources"} {
 		assert.NotContains(t, out, k, "%s is no longer kept", k)
 	}
@@ -528,6 +535,28 @@ func TestAuthorizeErrorIsAuthFailed(t *testing.T) {
 }
 
 // ---- calls, findings, usage ----
+
+// A recorder made for a context with an observer reports a copy of its
+// calls after each change; without one it records as NewCalls does.
+func TestCallsReportToTheObserver(t *testing.T) {
+	var seen [][]models.ShadowScanCallResult
+	c := NewCallsFor(WithCallObserver(context.Background(), func(calls []models.ShadowScanCallResult) {
+		seen = append(seen, calls)
+	}))
+	c.Record("GET /x", 1, nil)
+	c.Record("GET /x", 2, nil)
+	c.Skip("GET /y", ReasonServiceOff)
+	c.Note("GET /x", "first page only")
+	require.Len(t, seen, 4)
+	assert.Len(t, seen[0], 1)
+	assert.Equal(t, 1, seen[0][0].Items, "each report is a copy")
+	assert.Len(t, seen[2], 2)
+	assert.Equal(t, "first page only", seen[3][0].Message)
+
+	plain := NewCallsFor(context.Background())
+	plain.Record("GET /x", 1, nil)
+	assert.Len(t, plain.Results(), 1)
+}
 
 func TestCallsMergeScopesWorstOutcome(t *testing.T) {
 	c := NewCalls()

@@ -42,9 +42,8 @@ const (
 
 // Who confirmed a code agent (the reviewedBy attribute).
 const (
-	shadowReviewedByRules         = "rules"
-	shadowReviewedByAIReview      = "ai_review"
-	shadowReviewedByAIReviewJudge = "ai_review_judge"
+	shadowReviewedByRules    = "rules"
+	shadowReviewedByAIReview = "ai_review"
 )
 
 // ErrShadowScanPublishDisabled is returned when source code scans are turned
@@ -251,13 +250,8 @@ func checkShadowReviewedBy(attrs map[string]any, opts models.ShadowScanOptions) 
 			return errors.New("was confirmed by AI review, but the scan was created without AI review")
 		}
 		return nil
-	case shadowReviewedByAIReviewJudge:
-		if !opts.LLMJudge {
-			return errors.New("was confirmed by the LLM judge, but the scan was created without the LLM judge")
-		}
-		return nil
 	default:
-		return errors.New("needs attributes.reviewedBy: rules, ai_review or ai_review_judge")
+		return errors.New("needs attributes.reviewedBy: rules or ai_review")
 	}
 }
 
@@ -439,6 +433,8 @@ func shadowPublishCoverage(
 // shadowPublishOutcome is the connection's result and the scan's status:
 // failed when every repository failed, partial when some failed or the
 // listing was not complete (no agent was marked gone), succeeded otherwise.
+// A note says how many listed repositories the scan left out (a narrower
+// scan is the user's choice, so it alone keeps the scan succeeded).
 func shadowPublishOutcome(
 	c *models.ShadowConnection, scanned []string, failed []models.ShadowScanFailedRepository, complete bool,
 ) (models.ShadowScanConnectionResult, string) {
@@ -447,9 +443,12 @@ func shadowPublishOutcome(
 		Outcome: shadowConnectionOK, Calls: []models.ShadowScanCallResult{},
 		ScannedRepositories: scanned, FailedRepositories: failed,
 	}
+	leftOut := shadowListedNotScanned(c, scanned, failed)
 	if len(failed) > 0 && len(scanned) == 0 {
 		res.Outcome = shadowConnectionFailed
-		res.Message = sa.Plural(len(failed), "repository", "repositories") + " could not be scanned"
+		res.Message = strings.Join(append([]string{
+			sa.Plural(len(failed), "repository", "repositories") + " could not be scanned",
+		}, leftOut...), "; ")
 		return res, models.ShadowScanFailed
 	}
 	var notes []string
@@ -460,8 +459,48 @@ func shadowPublishOutcome(
 		notes = append(notes, "could not list every repository; no agents were marked gone")
 	}
 	if len(notes) == 0 {
+		res.Message = strings.Join(leftOut, "; ")
 		return res, models.ShadowScanSucceeded
 	}
-	res.Outcome, res.Message = shadowConnectionPartial, strings.Join(notes, "; ")
+	res.Outcome, res.Message = shadowConnectionPartial, strings.Join(append(notes, leftOut...), "; ")
 	return res, models.ShadowScanPartial
+}
+
+// shadowListedNotScanned is a note, or none, on the repositories a GitHub
+// connection lists that the scan neither scanned nor failed (the command
+// was run on fewer). Their agents are kept (see shadowPublishCoverage). A
+// connection of every repository lists none.
+func shadowListedNotScanned(
+	c *models.ShadowConnection, scanned []string, failed []models.ShadowScanFailedRepository,
+) []string {
+	if c.Provider != models.ShadowProviderGitHub || c.Config.AllRepositories {
+		return nil
+	}
+	reported := make(map[string]bool, len(scanned)+len(failed))
+	for _, n := range scanned {
+		reported[n] = true
+	}
+	for _, f := range failed {
+		reported[f.Name] = true
+	}
+	listed := map[string]bool{}
+	left := 0
+	for _, r := range c.Config.Repositories {
+		n := sa.NormaliseScope(c.Provider, c.Config.Organization, r)
+		if n == "" || listed[n] {
+			continue
+		}
+		listed[n] = true
+		if !reported[n] {
+			left++
+		}
+	}
+	if left == 0 {
+		return nil
+	}
+	if left == 1 {
+		return []string{fmt.Sprintf("1 of %d listed repositories was not in this scan; its agents were kept", len(listed))}
+	}
+	return []string{fmt.Sprintf("%d of %d listed repositories were not in this scan; their agents were kept",
+		left, len(listed))}
 }

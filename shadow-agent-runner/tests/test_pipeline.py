@@ -25,7 +25,7 @@ import time
 from collections.abc import Callable, Iterable, Mapping
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, SupportsIndex
 
 import pytest
 
@@ -38,7 +38,6 @@ from amp_shadow_runner.pipeline import (
     ANONYMOUS_WARNING,
     DECLINED_NOTE,
     EXPORT_IGNORE_HINT,
-    JUDGE_NOT_AVAILABLE,
     TOKEN_EXPIRED_AT_START,
     UPLOAD_QUESTION,
     PublishInterrupted,
@@ -56,7 +55,7 @@ SCAN_ID = "3f2b6c1e-8d4a-4f5b-9c7e-1a2b3c4d5e6f"
 SCAN_TOKEN = _token(time.time() + 3600)
 GIT_TOKEN = "github_pat_s3cr3t-git-token"
 LLM_KEY = "sk-s3cr3t-llm-key"
-LLM = LlmSettings("openai", "https://api.openai.com/v1", "gpt-x", None, LLM_KEY)
+LLM = LlmSettings("openai", "https://api.openai.com/v1", "gpt-x", LLM_KEY)
 SHA = "0123456789abcdef0123456789abcdef01234567"
 AGENT = "from crewai import Agent\nsupport = Agent(role='support')\n"
 MAYBE = "from crewai import Agent\n"  # No agent: a file that is scanned and matches nothing.
@@ -80,7 +79,6 @@ def _config(**changes: Any) -> ScanConfig:
         read_ci=False,
         api_url="https://api.github.com",
         ai_review=False,
-        judge=False,
     )
     return dataclasses.replace(config, **changes)
 
@@ -357,6 +355,17 @@ def test_skipped_count_includes_the_archive_entries_left_out(tmp_path: Path) -> 
     assert "  Files      1 scanned, 1 skipped\n" in run.text
 
 
+def test_files_with_control_or_bidi_characters_in_their_paths_are_skipped_not_published(tmp_path: Path) -> None:
+    files = {"agent.py": AGENT, "c1\x85\x9bpath.py": AGENT, "dir\u202egpj.py": AGENT, "src\u2066/agent.py": AGENT}
+    run = Run(tmp_path, FakeSource(RepositoryList((_repo("a"),)), {"a": files}))
+    assert run() == ExitCode.OK
+    published = json.dumps(run.body, ensure_ascii=False)
+    for character in ("\x85", "\x9b", "\u202e", "\u2066"):
+        assert character not in published
+    assert [agent["externalId"] for agent in run.body["agents"]] == ["a:agent.py:support"]
+    assert "  Files      1 scanned, 3 skipped\n" in run.text
+
+
 def test_declining_publishes_nothing(tmp_path: Path) -> None:
     run = Run(tmp_path, FakeSource(RepositoryList((_repo("a"),)), {"a": {"agent.py": AGENT}}))
     assert run(yes=False, tty=True, answer="n\n") == ExitCode.OK
@@ -509,14 +518,54 @@ def test_ai_review_with_nothing_to_review(tmp_path: Path) -> None:
     assert "  Agents     1 proven\n  AI         nothing to review\n" in run.text
 
 
-def test_the_judge_is_not_available_yet(tmp_path: Path) -> None:
+def test_the_ai_check_limit_is_said_once_and_summed_up_per_repository(tmp_path: Path) -> None:
+    files = {name: {f"{name}{i}.bal": BAL_AGENT.format(name=f"{name}{i}") for i in range(3)} for name in "abc"}
+    run = Run(tmp_path, FakeSource(RepositoryList(tuple(_repo(n) for n in files)), files))
+    assert run(_config(ai_review=True, max_ai_checks=4)) == ExitCode.OK
+    assert len(run.llm.users) == 4
+    reached = (
+        "AI-enhanced detection reached the scan's limit of 4 AI checks. The other not-sure agents are not checked."
+    )
+    assert run.text.count(reached) == 1
+    assert (
+        "  ! 5 not-sure agents not checked: the scan reached its limit of 4 AI checks.\n"
+        "    b   2\n"
+        "    c   3\n"
+        "    Raise the limit with --max-ai-checks N or -e AMP_AI_MAX_CHECKS=N (at most 10,000).\n"
+    ) in run.text
+    reasons = {
+        f["attributes"]["aiReview"]["reason"]
+        for r in json.loads(run.report_path.read_text())["repositories"]
+        for f in r["findings"]
+        if f["attributes"]["aiReview"]["outcome"] == "not_reviewed"
+    }
+    assert reasons == {"the scan reached its limit of 4 AI checks"}
+    assert len(run.body["agents"]) == 4
+
+
+def test_a_limit_of_one_ai_check_reads_in_the_singular(tmp_path: Path) -> None:
     run = _two_repos(tmp_path, FakeLlm())
-    run(_config(ai_review=True, judge=True))
-    assert run.text.count(JUDGE_NOT_AVAILABLE) == 1
-    assert {a["attributes"]["reviewedBy"] for a in run.body["agents"]} == {"ai_review", "rules"}
+    assert run(_config(ai_review=True, max_ai_checks=1)) == ExitCode.OK
+    assert "the scan's limit of 1 AI check. The other" in run.text
+    assert "  ! 1 not-sure agent not checked: the scan reached its limit of 1 AI check.\n" in run.text
+
+
+def test_the_raise_hint_is_left_out_at_the_highest_limit(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from amp_shadow_runner import pipeline
+
+    monkeypatch.setattr(pipeline, "MAX_AI_CHECKS", 1)
     run = _two_repos(tmp_path, FakeLlm())
-    run(_config(ai_review=True))
-    assert JUDGE_NOT_AVAILABLE not in run.text
+    assert run(_config(ai_review=True, max_ai_checks=1)) == ExitCode.OK
+    assert "not checked: the scan reached its limit of 1 AI check." in run.text
+    assert "Raise the limit" not in run.text
+
+
+def test_nothing_is_said_about_the_ai_check_limit_when_it_is_not_reached(tmp_path: Path) -> None:
+    run = _two_repos(tmp_path, FakeLlm())
+    assert run(_config(ai_review=True, max_ai_checks=2)) == ExitCode.OK  # Exactly the 2 not-sure agents.
+    assert len(run.llm.users) == 2
+    assert "limit" not in run.text
+    assert "max-ai-checks" not in run.text
 
 
 def test_not_sure_agents_in_test_code_are_not_counted_as_unpublished(
@@ -545,7 +594,7 @@ def test_secrets_are_never_printed_or_saved(tmp_path: Path) -> None:
         fail={"b": RepositoryError("b", "GitHub answered HTTP 500")},
     )
     run = Run(tmp_path, source)
-    run(_config(ai_review=True, judge=True))
+    run(_config(ai_review=True))
     assert [name for name, _ in run.asked] == ["ask_token", "ask_llm"]
     saved = run.report_path.read_text() + run.results_path.read_text()
     for secret in (GIT_TOKEN, SCAN_TOKEN, LLM_KEY):
@@ -951,18 +1000,61 @@ def test_the_results_file_is_saved_when_no_agent_was_found(tmp_path: Path) -> No
     assert [p.name for p in tmp_path.iterdir() if p.name.startswith(".")] == []  # No temporary file left.
 
 
-def test_results_over_the_limits_are_not_saved_but_the_report_is(
+def _left_out_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> "Run":
+    monkeypatch.setattr("amp_shadow_runner.publish.MAX_AGENTS", 1)
+    repos = RepositoryList((_repo("a"), _repo("b"), _repo("c")))
+    return Run(tmp_path, FakeSource(repos, {"a": {"agent.py": AGENT}, "b": {"agent.py": AGENT}}))
+
+
+def test_named_repositories_whose_agents_do_not_fit_are_left_out_with_the_repos_to_scan_again(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr("amp_shadow_runner.publish.MAX_AGENTS", 0)
+    run = _left_out_run(tmp_path, monkeypatch)
+    assert run(_config(all_repositories=False, repositories=("a", "b", "c"))) == ExitCode.PARTIAL_FAILURE
+    assert run.body["scannedRepositories"] == ["a", "c"]
+    assert [f["name"] for f in run.body["failedRepositories"]] == ["b"]
+    assert run.results["results"] == run.body
+    assert run.results["summary"]["repositoriesFailed"] == 1
+    assert "  ! 1 repository not in the results: Agent Manager takes at most" in run.text
+    assert "Agent Manager keeps the agents it already has of them." in run.text
+    assert "\n      --repos=b\n" in run.text
+
+
+def test_a_scan_of_every_repository_does_not_suggest_repos(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # A --repos scan of a platform that scans every repository would mark the others' agents gone.
+    run = _left_out_run(tmp_path, monkeypatch)
+    assert run() == ExitCode.PARTIAL_FAILURE
+    assert [f["name"] for f in run.body["failedRepositories"]] == ["b"]
+    assert "--repos=" not in run.text
+    assert "list fewer repositories in each platform" in run.text
+
+
+def test_all_results_fitting_print_no_left_out_warning(tmp_path: Path) -> None:
     run = Run(tmp_path, FakeSource(RepositoryList((_repo("a"),)), {"a": {"agent.py": AGENT}}))
-    assert run() == ExitCode.RUNTIME_ERROR
+    assert run() == ExitCode.OK
+    assert "not in the results" not in run.text
+
+
+def test_a_token_that_expires_while_the_upload_question_waits_points_to_the_console(tmp_path: Path) -> None:
+    now = [T0]
+
+    class Late(list[str]):
+        """The answers; the hour runs out while the last one, to the upload question, is awaited."""
+
+        def pop(self, index: SupportsIndex = -1) -> str:
+            answer = super().pop(index)
+            if not self:
+                now[0] += 3600
+            return answer
+
+    run = Run(tmp_path, FakeSource(RepositoryList((_repo("a"),)), {"a": {"agent.py": AGENT}}))
+    config = _config(token_expires_at=datetime.fromtimestamp(T0 + 1800, UTC))
+    code = run(config, yes=False, tty=True, answers=Late(["y\n", "y\n"]), clock=lambda: now[0])
+    assert code == ExitCode.OK  # As when the scan outlives the token: the console can take the file.
+    assert UPLOAD_QUESTION in run.text
     assert run.publisher.bodies == []
-    assert read_report(run.report_path).scan_id == SCAN_ID
-    assert not run.results_path.exists()
-    assert "  Results    not saved\n" in run.text
-    assert "  ! The scan found 1 agents to publish, and Agent Manager takes at most 0" in run.text
-    assert UPLOAD_QUESTION not in run.text and "Uploaded" not in run.text
+    assert "! Not uploaded: the scan token has expired.\n" in run.text
+    assert f"  Upload {run.results_path}\n" in run.text
 
 
 @pytest.mark.parametrize(

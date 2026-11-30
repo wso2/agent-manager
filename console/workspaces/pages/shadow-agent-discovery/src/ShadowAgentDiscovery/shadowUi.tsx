@@ -19,6 +19,7 @@
 import { useState } from "react";
 import { Box, Chip, IconButton, Tooltip } from "@wso2/oxygen-ui";
 import {
+  Ban,
   Check,
   CircleCheck,
   CircleDashed,
@@ -35,6 +36,7 @@ import {
   type ShadowOwnerHint,
   type ShadowProvider,
   type ShadowReviewedBy,
+  type ShadowScanResponse,
   type ShadowScanStatus,
 } from "@agent-management-platform/types";
 
@@ -67,8 +69,26 @@ export const PROVIDER_LABELS: Record<ShadowProvider, string> = {
 /** Source repository hosts: scanned by the scan command on the customer's machine. */
 export const SOURCE_HOSTS: string[] = ["github"];
 
-/** The customer's own agent inventory API: neither an AI platform nor a source host. */
+/**
+ * Bring your own inventory: agents from files the customer uploads. Neither an AI
+ * platform nor a source host, and never scanned or tested.
+ */
 export const CUSTOM_PLATFORM = "custom";
+
+/** Sources whose agents come from uploaded inventory files. */
+export const FILE_UPLOAD_SOURCES: string[] = [CUSTOM_PLATFORM];
+
+/**
+ * The summary's latest scan when it is a cloud scan. An inventory upload records an
+ * already-finished scan; the server leaves it out of latestScan, and it is never
+ * the scan to show as running or as the last scan.
+ */
+export function latestCloudScan(
+  summary: { latestScan?: ShadowScanResponse } | undefined,
+): ShadowScanResponse | undefined {
+  const s = summary?.latestScan;
+  return s && !s.inventoryUpload ? s : undefined;
+}
 
 /** The platforms whose agent listings a scan reads, in display order. */
 export const AGENT_PLATFORMS: ShadowProvider[] = [
@@ -87,8 +107,7 @@ export const DISCOVERS: Record<string, string> = {
   bedrock: "Bedrock agents and AgentCore runtimes",
   google: "Agent Runtime engines and Agent Registry agents",
   foundry: "Agents in your Foundry projects",
-  custom:
-    "Your own API that lists your agents. Implement the Agent Manager contract, then add its URL and an API key.",
+  custom: "Agents listed in a JSON, CSV or Excel file you upload, in the Agent Manager format",
   github: "Agents in your repositories' code",
 };
 
@@ -133,10 +152,13 @@ export const KIND_LABELS: Record<ShadowFindingKind, string> = {
   code_agent: "Agent in code",
 };
 
-/** What an agent is at its platform, in the platform's own words. */
+/**
+ * What an agent is at its platform. Anthropic's is a "Claude agent", not its product name
+ * "Managed Agent", which would read as Agent Manager's Managed status.
+ */
 const PLATFORM_KIND_LABELS: Record<string, Partial<Record<ShadowFindingKind, string>>> = {
   openai: { platform_agent: "Agent" },
-  anthropic: { platform_agent: "Managed Agent" },
+  anthropic: { platform_agent: "Claude agent" },
   bedrock: { runtime: "AgentCore runtime", platform_agent: "Bedrock agent" },
   google: { runtime: "Agent Runtime engine", platform_agent: "Agent Registry agent" },
   foundry: { platform_agent: "Foundry agent" },
@@ -152,7 +174,7 @@ export function kindLabel(k: string, provider?: string): string {
   );
 }
 
-/** Whether an agent is onboarded as an external agent. */
+/** Whether an agent is managed: onboarded into Agent Manager as an external agent. */
 export function OnboardingChip({ onboarded }: { onboarded: boolean }) {
   return onboarded ? (
     <Chip
@@ -160,10 +182,10 @@ export function OnboardingChip({ onboarded }: { onboarded: boolean }) {
       color="success"
       variant="outlined"
       icon={<CircleCheck size={14} />}
-      label="Onboarded"
+      label="Managed"
     />
   ) : (
-    <Chip size="small" variant="outlined" icon={<CircleDashed size={14} />} label="Not onboarded" />
+    <Chip size="small" variant="outlined" icon={<CircleDashed size={14} />} label="Unmanaged" />
   );
 }
 
@@ -172,7 +194,7 @@ export function OnboardingChip({ onboarded }: { onboarded: boolean }) {
  * the rules proved.
  */
 export function AiReviewChip({ reviewedBy }: { reviewedBy?: ShadowReviewedBy }) {
-  if (reviewedBy !== "ai_review" && reviewedBy !== "ai_review_judge") return null;
+  if (reviewedBy !== "ai_review") return null;
   // describeChild keeps "AI" as the chip's accessible name.
   return (
     <Tooltip
@@ -252,7 +274,20 @@ export const SCAN_STATUS_LABELS: Record<ShadowScanStatus, string> = {
   failed: "Failed",
 };
 
-export function ScanStatusChip({ status }: { status: ShadowScanStatus }) {
+/**
+ * A scan's status. A cancelled scan is Failed in the API; `cancelled` shows it
+ * as Cancelled, since the user stopped it.
+ */
+export function ScanStatusChip({
+  status,
+  cancelled = false,
+}: {
+  status: ShadowScanStatus;
+  cancelled?: boolean;
+}) {
+  if (cancelled) {
+    return <Chip size="small" variant="outlined" icon={<Ban size={14} />} label="Cancelled" />;
+  }
   const color =
     status === "succeeded"
       ? "success"
@@ -296,6 +331,13 @@ const OUTCOME_LABELS: Record<ShadowCallOutcome, string> = {
   failed: "Failed",
 };
 
+/** The label of a call's or a connection's outcome. */
+export function outcomeLabel(outcome: string): string {
+  return outcome === "partial"
+    ? "Partly failed"
+    : (OUTCOME_LABELS[outcome as ShadowCallOutcome] ?? outcome);
+}
+
 export function OutcomeChip({ outcome }: { outcome: string }) {
   const color =
     outcome === "ok"
@@ -305,11 +347,7 @@ export function OutcomeChip({ outcome }: { outcome: string }) {
         : outcome === "partial" || outcome === "rate_limited" || outcome === "not_found"
           ? "warning"
           : "error";
-  const label =
-    outcome === "partial"
-      ? "Partly failed"
-      : (OUTCOME_LABELS[outcome as ShadowCallOutcome] ?? outcome);
-  return <Chip size="small" variant="outlined" color={color} label={label} />;
+  return <Chip size="small" variant="outlined" color={color} label={outcomeLabel(outcome)} />;
 }
 
 /** The best single line to name who created an agent. */

@@ -30,7 +30,15 @@ from typing import Any
 import pytest
 
 from amp_shadow_runner import __version__
-from amp_shadow_runner.httpclient import HttpClient, HttpError, origin, redirect_target, safe_url
+from amp_shadow_runner.httpclient import (
+    HttpClient,
+    HttpError,
+    _Deadline,
+    _watched_connector,
+    origin,
+    redirect_target,
+    safe_url,
+)
 
 NOW = 1_800_000_000.0
 TOKEN = "Bearer s3cr3t-scan-token-value"
@@ -439,3 +447,137 @@ def test_timeout_is_applied(server: _Server, sleeps: list[float]) -> None:
     assert time.monotonic() - started < 1.5
     assert str(exc) == f"GET {url} failed: timed out"
     assert len(server.seen) == 2
+
+
+class _Drip:
+    """A server that sends ``head`` (one byte at a time when ``slow_head``), then a space every 50 ms: each
+    read is well within the timeout, so only the deadline can end the request."""
+
+    def __init__(self, head: bytes, *, slow_head: bool = False) -> None:
+        self.head, self.slow_head = head, slow_head
+        self.connections = 0
+        self._listener = socket.create_server(("127.0.0.1", 0))
+        self._stop = threading.Event()
+        threading.Thread(target=self._accept, daemon=True).start()
+
+    def url(self, path: str) -> str:
+        return f"http://127.0.0.1:{self._listener.getsockname()[1]}{path}"
+
+    def close(self) -> None:
+        self._stop.set()
+        self._listener.close()
+
+    def _accept(self) -> None:
+        while not self._stop.is_set():
+            try:
+                conn, _ = self._listener.accept()
+            except OSError:
+                return
+            self.connections += 1
+            threading.Thread(target=self._serve, args=(conn,), daemon=True).start()
+
+    def _serve(self, conn: socket.socket) -> None:
+        with conn:
+            try:
+                conn.recv(65536)
+                if self.slow_head:
+                    for byte in self.head:
+                        conn.sendall(bytes([byte]))
+                        time.sleep(0.05)
+                else:
+                    conn.sendall(self.head)
+                while not self._stop.is_set():
+                    conn.sendall(b" ")
+                    time.sleep(0.05)
+            except OSError:
+                pass
+
+
+@pytest.fixture
+def drip() -> Iterator[Callable[..., _Drip]]:
+    servers: list[_Drip] = []
+
+    def start(head: bytes, *, slow_head: bool = False) -> _Drip:
+        servers.append(_Drip(head, slow_head=slow_head))
+        return servers[-1]
+
+    yield start
+    for server in servers:
+        server.close()
+
+
+_DRIP_HEAD = b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 1000000\r\n\r\n"
+
+
+@pytest.mark.parametrize("slow_head", [False, True], ids=["slow body", "slow headers"])
+def test_a_json_request_ends_at_its_deadline(drip: Callable[..., _Drip], sleeps: list[float], slow_head: bool) -> None:
+    server = drip(_DRIP_HEAD, slow_head=slow_head)
+    client = HttpClient(timeout=1, deadline=0.2, sleep=sleeps.append)
+    for method, call in (
+        ("GET", lambda: client.get_json(server.url("/x"))),
+        ("POST", lambda: client.post_json(server.url("/x"), {"a": 1})),
+    ):
+        started = time.monotonic()
+        exc = _fails(call)
+        elapsed = time.monotonic() - started
+        assert str(exc) == f"{method} {server.url('/x')} failed: timed out"
+        assert (exc.status, exc.retryable) == (None, True)  # As a socket timeout.
+        assert elapsed < 0.2 * 4 + 1  # Each attempt ends at its deadline.
+    assert server.connections == 4 + 1  # A GET is retried as after a timeout; the POST is not.
+
+
+@pytest.mark.parametrize(
+    "head",
+    [b"HTTP/1.1 200 OK\r\nContent-Length: 300\r\n\r\n", b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n"],
+    ids=["content-length", "until the connection closes"],
+)
+def test_a_download_ends_at_its_deadline_and_leaves_no_file(
+    drip: Callable[..., _Drip], tmp_path: Path, monkeypatch: pytest.MonkeyPatch, head: bytes
+) -> None:
+    """A body that ends with the connection would look complete when the deadline shuts it: it must not."""
+    monkeypatch.setattr("amp_shadow_runner.httpclient.DOWNLOAD_MIN_RATE", 1000)
+    server = drip(head)
+    client = HttpClient(timeout=1, deadline=0.2, max_attempts=1)
+    started = time.monotonic()
+    exc = _fails(lambda: client.download(server.url("/t.tgz"), tmp_path / "t.tgz", max_bytes=400))
+    elapsed = time.monotonic() - started
+    assert str(exc) == f"GET {server.url('/t.tgz')} failed: timed out"
+    assert 0.6 <= elapsed < 2  # 0.2 s, plus 400 bytes at 1000 bytes a second.
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_a_fast_request_leaves_no_deadline_running(server: _Server, client: HttpClient) -> None:
+    url = server.route("/ok", _json(200, {"ok": True}))
+    for _ in range(3):
+        assert client.get_json(url).data == {"ok": True}
+    timers = [t for t in threading.enumerate() if isinstance(t, threading.Timer)]
+    for timer in timers:
+        timer.join(1)
+    assert not any(t.is_alive() for t in timers)
+
+
+def test_connecting_takes_at_most_what_is_left_of_the_deadline(monkeypatch: pytest.MonkeyPatch) -> None:
+    """An address that never answers (a black hole) is given the deadline, not the longer timeout."""
+    waits: list[float | None] = []
+
+    def black_hole(sock: socket.socket, address: object) -> None:
+        waits.append(sock.gettimeout())
+        time.sleep(sock.gettimeout() or 0)
+        raise TimeoutError("timed out")
+
+    monkeypatch.setattr(socket.socket, "connect", black_hole)
+    started = time.monotonic()
+    exc = _fails(lambda: HttpClient(timeout=6, deadline=0.3, max_attempts=1).get_json("http://127.0.0.1:9/x"))
+    assert time.monotonic() - started < 1.5
+    assert str(exc) == "GET http://127.0.0.1:9/x failed: timed out"
+    assert waits and all(w is not None and w <= 0.3 for w in waits)
+
+
+def test_a_connected_socket_gets_the_timeout_back(server: _Server) -> None:
+    deadline = _Deadline(60, server.url("/"))
+    try:
+        sock = _watched_connector(deadline)(("127.0.0.1", server.server_address[1]), 2.0)
+        with sock:
+            assert sock.gettimeout() == 2.0
+    finally:
+        deadline.close()

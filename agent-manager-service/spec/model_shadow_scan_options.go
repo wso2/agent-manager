@@ -21,8 +21,6 @@ var _ MappedNullable = &ShadowScanOptions{}
 type ShadowScanOptions struct {
 	// Matches the rules cannot prove go to the customer's LLM for review.
 	AiReview *bool `json:"aiReview,omitempty"`
-	// A second model must confirm the reviewer. Only with aiReview.
-	LlmJudge *bool `json:"llmJudge,omitempty"`
 	// The scan command was given a scan token to publish its results with.
 	DirectUpload *bool `json:"directUpload,omitempty"`
 }
@@ -76,38 +74,6 @@ func (o *ShadowScanOptions) SetAiReview(v bool) {
 	o.AiReview = &v
 }
 
-// GetLlmJudge returns the LlmJudge field value if set, zero value otherwise.
-func (o *ShadowScanOptions) GetLlmJudge() bool {
-	if o == nil || IsNil(o.LlmJudge) {
-		var ret bool
-		return ret
-	}
-	return *o.LlmJudge
-}
-
-// GetLlmJudgeOk returns a tuple with the LlmJudge field value if set, nil otherwise
-// and a boolean to check if the value has been set.
-func (o *ShadowScanOptions) GetLlmJudgeOk() (*bool, bool) {
-	if o == nil || IsNil(o.LlmJudge) {
-		return nil, false
-	}
-	return o.LlmJudge, true
-}
-
-// HasLlmJudge returns a boolean if a field has been set.
-func (o *ShadowScanOptions) HasLlmJudge() bool {
-	if o != nil && !IsNil(o.LlmJudge) {
-		return true
-	}
-
-	return false
-}
-
-// SetLlmJudge gets a reference to the given bool and assigns it to the LlmJudge field.
-func (o *ShadowScanOptions) SetLlmJudge(v bool) {
-	o.LlmJudge = &v
-}
-
 // GetDirectUpload returns the DirectUpload field value if set, zero value otherwise.
 func (o *ShadowScanOptions) GetDirectUpload() bool {
 	if o == nil || IsNil(o.DirectUpload) {
@@ -152,9 +118,6 @@ func (o ShadowScanOptions) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
 	if !IsNil(o.AiReview) {
 		toSerialize["aiReview"] = o.AiReview
-	}
-	if !IsNil(o.LlmJudge) {
-		toSerialize["llmJudge"] = o.LlmJudge
 	}
 	if !IsNil(o.DirectUpload) {
 		toSerialize["directUpload"] = o.DirectUpload

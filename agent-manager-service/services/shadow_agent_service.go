@@ -104,18 +104,28 @@ type ShadowAgentService interface {
 	// uploaded by a signed-in user, as PublishRunnerScan saves a publish.
 	UploadRunnerScanResults(ctx context.Context, ouID string, scanID uuid.UUID,
 		req *models.PublishShadowScanRequest) (*models.PublishShadowScanResponse, error)
-	// CancelRunnerScan fails a pending source code scan that will get no
-	// results.
+	// UploadInventory saves the agents of a Bring your own inventory file
+	// (JSON, CSV or Excel) for the connection, as a finished scan of it. The
+	// file is the complete inventory: the connection's agents not in it are
+	// marked as gone.
+	UploadInventory(ctx context.Context, ouID string, id uuid.UUID, fileName string, data []byte) (*ShadowInventoryUpload, error)
+	// CancelRunnerScan cancels a pending source code scan that will get no
+	// results, or a queued or running cloud scan.
 	CancelRunnerScan(ctx context.Context, ouID string, scanID uuid.UUID) (*models.ShadowScan, error)
 
 	// CreateScan queues a scan of the given connections, or of every
 	// connection when none is given.
 	CreateScan(ctx context.Context, ouID string, connectionIDs []uuid.UUID) (*models.ShadowScan, error)
-	ListScans(ctx context.Context, ouID string, limit int) ([]models.ShadowScan, error)
+	// ListScans returns a page of the org's scans, newest first, and the
+	// count of all its scans.
+	ListScans(ctx context.Context, ouID string, limit, offset int) ([]models.ShadowScan, int, error)
 	GetScan(ctx context.Context, ouID string, id uuid.UUID) (*models.ShadowScan, error)
 	// ClearScans deletes the org's finished scans; a queued or running scan is
 	// kept. Agents are not changed.
 	ClearScans(ctx context.Context, ouID string) (int, error)
+	// DeleteScan deletes one finished scan like ClearScans does. A pending,
+	// queued or running scan fails with utils.ErrShadowScanActive.
+	DeleteScan(ctx context.Context, ouID string, id uuid.UUID) error
 	Summary(ctx context.Context, ouID string) (repositories.ShadowSummary, *models.ShadowScan, error)
 
 	ListFindings(ctx context.Context, ouID string, f repositories.ShadowFindingFilter) ([]repositories.ShadowFindingRow, int, error)
@@ -134,7 +144,7 @@ type ShadowAgentService interface {
 }
 
 // ShadowAgentLookup finds an agent, so onboarding links only to an agent
-// that exists in the org.
+// that exists in the project named.
 type ShadowAgentLookup interface {
 	GetAgent(ctx context.Context, ouID string, projectName string, agentName string) (*models.AgentResponse, error)
 }
@@ -238,8 +248,10 @@ func (s *shadowAgentService) CreateConnection(ctx context.Context, ouID string, 
 		SecretHints:     secretHints(secret),
 		CreatedBy:       audit.BuildEvent(ctx, audit.ActionShadowConnectionCreate).ActorID,
 	}
-	// A source host stores no secret, so creating one changes none.
-	attempt, err := audit.Begin(ctx, audit.ActionShadowConnectionCreate, connectionAuditOpts(ouID, c, !spec.SourceHost)...)
+	// A source host or an uploaded inventory stores no secret, so creating
+	// one changes none.
+	attempt, err := audit.Begin(ctx, audit.ActionShadowConnectionCreate,
+		connectionAuditOpts(ouID, c, spec.HoldsCredential())...)
 	if err != nil {
 		return nil, err
 	}
@@ -357,9 +369,13 @@ func (s *shadowAgentService) TestConnection(ctx context.Context, ouID string, id
 	if err != nil {
 		return nil, err
 	}
-	if spec, ok := sa.Provider(c.Provider); ok && spec.SourceHost {
-		return nil, fmt.Errorf("%w: %s connections have no credential to test; the scan command checks the token when it runs",
-			utils.ErrInvalidInput, spec.DisplayName)
+	if spec, ok := sa.Provider(c.Provider); ok && !spec.CloudScanned() {
+		instead := "the scan command checks the token when it runs"
+		if spec.FileUpload {
+			instead = "its agents come from the inventory files you upload"
+		}
+		return nil, fmt.Errorf("%w: %s connections have no credential to test; %s",
+			utils.ErrInvalidInput, spec.DisplayName, instead)
 	}
 	conn, err := s.runtimeConnection(c)
 	if err != nil {
@@ -408,10 +424,11 @@ func (s *shadowAgentService) encryptSecret(secret models.ShadowConnectionSecret)
 }
 
 // sealSecret encrypts a connection's secret for storage. A source host
-// (GitHub) stores none: its form has no secret field, and the
-// source code scan asks for the Git token on the customer's machine.
+// (GitHub) stores none: its form has no secret field, and the source code
+// scan asks for the Git token on the customer's machine. Nor does Bring your
+// own inventory, whose agents come from uploaded files.
 func (s *shadowAgentService) sealSecret(spec sa.ProviderSpec, secret models.ShadowConnectionSecret) ([]byte, error) {
-	if spec.SourceHost {
+	if !spec.HoldsCredential() {
 		return nil, nil
 	}
 	return s.encryptSecret(secret)
@@ -424,7 +441,7 @@ func (s *shadowAgentService) decryptSecret(encrypted []byte) (models.ShadowConne
 func decryptShadowSecret(encrypted, key []byte) (models.ShadowConnectionSecret, error) {
 	var secret models.ShadowConnectionSecret
 	if len(encrypted) == 0 {
-		// A source host stores no secret.
+		// A source host or an uploaded inventory stores no secret.
 		return secret, nil
 	}
 	plain, err := utils.DecryptBytes(encrypted, key)
@@ -625,7 +642,6 @@ func secretHints(secret models.ShadowConnectionSecret) map[string]string {
 		}
 	}
 	add("clientSecret", secret.ClientSecret)
-	add(sa.FieldAPIKey, secret.APIKey)
 	add("secretAccessKey", secret.SecretAccessKey)
 	add("sessionToken", secret.SessionToken)
 	if strings.TrimSpace(secret.ServiceAccountJSON) != "" {
@@ -738,8 +754,6 @@ func shadowSecretHas(secret models.ShadowConnectionSecret, key string) bool {
 		return false
 	case "clientSecret":
 		return strings.TrimSpace(secret.ClientSecret) != ""
-	case sa.FieldAPIKey:
-		return strings.TrimSpace(secret.APIKey) != ""
 	case "secretAccessKey":
 		return strings.TrimSpace(secret.SecretAccessKey) != ""
 	case "sessionToken":
@@ -917,10 +931,6 @@ func validateSourceHostSettings(spec sa.ProviderSpec, cfg *models.ShadowConnecti
 				return fmt.Errorf("%w: %q is not an AWS region code, such as us-east-1", utils.ErrInvalidInput, r)
 			}
 		}
-	case models.ShadowProviderCustom:
-		if err := sa.ValidateAgentsURL(cfg.AgentsURL); err != nil {
-			return fmt.Errorf("%w: %s", utils.ErrInvalidInput, err.Error())
-		}
 	case models.ShadowProviderGitHub:
 		if !githubOwnerPattern.MatchString(cfg.Organization) {
 			return fmt.Errorf("%w: Organization or user account must be a GitHub account name, such as my-org", utils.ErrInvalidInput)
@@ -1024,8 +1034,6 @@ func setShadowText(cfg *models.ShadowConnectionConfig, key, v string) {
 		cfg.AccessKeyID = v
 	case "organization":
 		cfg.Organization = v
-	case sa.FieldAgentsURL:
-		cfg.AgentsURL = v
 	}
 }
 
@@ -1048,8 +1056,6 @@ func setShadowSecret(secret *models.ShadowConnectionSecret, key, v string) {
 	switch key {
 	case "clientSecret":
 		secret.ClientSecret = v
-	case sa.FieldAPIKey:
-		secret.APIKey = v
 	case "secretAccessKey":
 		secret.SecretAccessKey = v
 	case "sessionToken":
@@ -1069,7 +1075,7 @@ func shadowSettingsOf(provider string, cfg models.ShadowConnectionConfig) map[st
 	}
 	text := map[string]string{
 		"tenantId": cfg.TenantID, "clientId": cfg.ClientID, "roleArn": cfg.RoleARN, "externalId": cfg.ExternalID,
-		"accessKeyId": cfg.AccessKeyID, "organization": cfg.Organization, sa.FieldAgentsURL: cfg.AgentsURL,
+		"accessKeyId": cfg.AccessKeyID, "organization": cfg.Organization,
 	}
 	lists := map[string][]string{
 		"subscriptionIds": cfg.SubscriptionIDs, "regions": cfg.Regions, "projectIds": cfg.ProjectIDs,
@@ -1128,13 +1134,16 @@ func (s *shadowAgentService) CreateScan(
 	if err != nil {
 		return nil, fmt.Errorf("failed to list connections: %w", err)
 	}
-	// A source host (GitHub) is never part of a cloud scan:
-	// its repositories are scanned by the scan command on the customer's
-	// machine.
+	// A source host (GitHub) is never part of a cloud scan: its
+	// repositories are scanned by the scan command on the customer's
+	// machine. Nor is Bring your own inventory: its agents come from
+	// uploaded files.
 	scannable := map[uuid.UUID]bool{}
+	fileUpload := map[uuid.UUID]bool{}
 	for i := range all {
 		spec, ok := sa.Provider(all[i].Provider)
-		scannable[all[i].ID] = !ok || !spec.SourceHost
+		scannable[all[i].ID] = !ok || spec.CloudScanned()
+		fileUpload[all[i].ID] = ok && spec.FileUpload
 	}
 	ids := []string{}
 	if len(connectionIDs) == 0 {
@@ -1149,6 +1158,10 @@ func (s *shadowAgentService) CreateScan(
 			ok, found := scannable[id]
 			if !found {
 				return nil, fmt.Errorf("%w: connection %s not found", utils.ErrInvalidInput, id)
+			}
+			if !ok && fileUpload[id] {
+				return nil, fmt.Errorf("%w: connection %s lists the agents of uploaded inventory files; upload a file instead",
+					utils.ErrInvalidInput, id)
 			}
 			if !ok {
 				return nil, fmt.Errorf("%w: connection %s is a source repository host; run its scan command instead", utils.ErrInvalidInput, id)
@@ -1180,15 +1193,20 @@ func (s *shadowAgentService) CreateScan(
 	return scan, nil
 }
 
-func (s *shadowAgentService) ListScans(ctx context.Context, ouID string, limit int) ([]models.ShadowScan, error) {
+func (s *shadowAgentService) ListScans(
+	ctx context.Context, ouID string, limit, offset int,
+) ([]models.ShadowScan, int, error) {
 	if limit <= 0 || limit > 100 {
 		limit = 20
 	}
-	list, err := s.repo.ListScans(ctx, ouID, limit)
-	if err != nil {
-		return nil, fmt.Errorf("failed to list scans: %w", err)
+	if offset < 0 {
+		offset = 0
 	}
-	return list, nil
+	list, total, err := s.repo.ListScans(ctx, ouID, limit, offset)
+	if err != nil {
+		return nil, 0, fmt.Errorf("failed to list scans: %w", err)
+	}
+	return list, int(total), nil
 }
 
 func (s *shadowAgentService) ClearScans(ctx context.Context, ouID string) (int, error) {
@@ -1197,6 +1215,20 @@ func (s *shadowAgentService) ClearScans(ctx context.Context, ouID string) (int, 
 		return 0, fmt.Errorf("failed to clear scans: %w", err)
 	}
 	return int(n), nil
+}
+
+func (s *shadowAgentService) DeleteScan(ctx context.Context, ouID string, id uuid.UUID) error {
+	err := s.repo.DeleteScan(ctx, ouID, id)
+	switch {
+	case err == nil:
+		return nil
+	case errors.Is(err, gorm.ErrRecordNotFound):
+		return utils.ErrShadowScanNotFound
+	case errors.Is(err, utils.ErrShadowScanActive):
+		return err
+	default:
+		return fmt.Errorf("failed to delete the scan: %w", err)
+	}
 }
 
 func (s *shadowAgentService) GetScan(ctx context.Context, ouID string, id uuid.UUID) (*models.ShadowScan, error) {
@@ -1328,7 +1360,7 @@ func (s *shadowAgentService) DeleteFindings(ctx context.Context, ouID string) (i
 }
 
 // Onboard links the agent, on every connection that found it, to the
-// externally-hosted agent registered for it in the org.
+// externally-hosted agent registered for it in the project named.
 func (s *shadowAgentService) Onboard(
 	ctx context.Context, ouID string, id uuid.UUID, projectName, agentName string,
 ) (*ShadowFindingView, error) {
@@ -1340,9 +1372,17 @@ func (s *shadowAgentService) Onboard(
 		return nil, err
 	}
 	// The agent must exist in the caller's org (the org comes from the
-	// token, never from the request).
-	if _, err := s.agents.GetAgent(ctx, ouID, projectName, agentName); err != nil {
-		return nil, err
+	// token, never from the request) and in the project named.
+	agent, lookupErr := s.agents.GetAgent(ctx, ouID, projectName, agentName)
+	if lookupErr != nil {
+		return nil, lookupErr
+	}
+	// GetAgent finds the agent by org and name only, so it also returns an
+	// agent of another project. Compare the project here so the link never
+	// names a project the agent is not in. Project names are lowercase
+	// identifiers, so the match is exact.
+	if agent == nil || agent.ProjectName != projectName {
+		return nil, utils.ErrAgentNotFound
 	}
 	by := audit.BuildEvent(ctx, audit.ActionShadowFindingOnboard).ActorID
 	if err := s.repo.OnboardFinding(ctx, ouID, id, projectName, agentName, by, s.now().UTC()); err != nil {

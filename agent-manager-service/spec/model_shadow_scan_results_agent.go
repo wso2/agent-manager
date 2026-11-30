@@ -24,7 +24,7 @@ type ShadowScanResultsAgent struct {
 	Name       string `json:"name"`
 	// The repository the agent is in.
 	Repository string `json:"repository"`
-	// Allow-listed attributes; reviewedBy (rules, ai_review or ai_review_judge) is required.
+	// Allow-listed attributes; reviewedBy (rules or ai_review) is required.
 	Attributes map[string]interface{}      `json:"attributes"`
 	Evidence   []ShadowScanResultsEvidence `json:"evidence"`
 }

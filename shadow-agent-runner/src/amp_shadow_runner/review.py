@@ -26,7 +26,8 @@ of ``ReviewOutcome`` and a short, printable reason (the LLM's own words when it 
 finding also gets ``reviewedBy: "ai_review"``, so it is published (``publish.reviewed_by``); ``aiReview`` is
 reported but never published.
 
-A finding is not reviewed once the scan has made MAX_AI_REVIEWS requests, once too little scan token time
+A finding is not reviewed once the scan has made its limit of requests (MAX_AI_REVIEWS unless the command
+sets another), which is said once when it first leaves a finding unreviewed, once too little scan token time
 is left (the deadline the pipeline passes), or once review has stopped: the LLM refused the key (HTTP 401
 or 403), does not know the model or address (404), or failed MAX_FAILURES_IN_A_ROW times in a row. Any
 other LLM error, or an answer that is not the JSON asked for, fails only that finding. Nothing here ever
@@ -43,14 +44,16 @@ from typing import Protocol
 
 import tree_sitter
 
+from amp_shadow_runner.config import DEFAULT_AI_CHECKS
 from amp_shadow_runner.engine.classify import Finding, Verdict
 from amp_shadow_runner.engine.languages import Language, language_for, parse
 from amp_shadow_runner.engine.match_bal import ballerina_imports
+from amp_shadow_runner.engine.notebooks import is_notebook, notebook_code
 from amp_shadow_runner.httpclient import DEFAULT_MAX_RETRY_AFTER
 from amp_shadow_runner.llm import LLM_MAX_ATTEMPTS, LLM_TIMEOUT, LlmError
 
-MAX_AI_REVIEWS = 200
-"""The most LLM requests AI review makes in one scan; the findings after them are not reviewed."""
+MAX_AI_REVIEWS = DEFAULT_AI_CHECKS
+"""The most LLM requests AI review makes in one scan by default; the findings after them are not reviewed."""
 MAX_SNIPPET_LINES = 200
 """About how many lines of code the LLM sees for one finding, imports included."""
 MAX_IMPORT_LINES = 50
@@ -167,6 +170,20 @@ def clean(text: str, limit: int = MAX_REASON_CHARS) -> str:
     return "".join(c if c.isprintable() else "?" for c in " ".join(text.split()))[:limit]
 
 
+def file_snippet(data: bytes, path: str, line: int, code_line: int | None = None) -> str:
+    """``snippet`` for a file as the engine read it: for a notebook, its joined code cells (never the JSON or its
+    outputs), around ``code_line`` of that code (``Finding.code_line``). Without it, around the first code line
+    written at notebook file ``line`` (a cell whose source is one string has all its lines there)."""
+    if not is_notebook(path):
+        return snippet(data, path, line)
+    code = notebook_code(data)
+    if code is None:
+        raise ValueError("the notebook cannot be read")
+    if code_line is None:
+        code_line = code.lines.index(line) + 1 if line in code.lines else 1
+    return snippet(code.source, path, code_line)
+
+
 def snippet(data: bytes, path: str, line: int) -> str:
     """The code the LLM sees for a match at ``line`` (1-based) of the file at ``path``, whose bytes are ``data``.
 
@@ -238,7 +255,7 @@ class Reviewer:
     """Reviews the Not-sure findings of each repository in turn, across one scan.
 
     ``deadline`` is the clock time after which no review is started. ``notify`` prints the one line that
-    says review has stopped.
+    says review has stopped, or that the scan reached its ``limit`` of requests.
     """
 
     def __init__(
@@ -263,6 +280,8 @@ class Reviewer:
         """LLM requests made so far in the scan."""
         self.stopped: str | None = None
         """Why review stopped for the rest of the scan, or None."""
+        self.over_limit: dict[str, int] = {}
+        """How many findings of each repository were not reviewed because the scan reached its limit."""
         self._failures_in_a_row = 0
 
     def review(
@@ -275,6 +294,8 @@ class Reviewer:
         for n, i in enumerate(due, 1):
             skip = self._skip_reason()
             if skip is not None:
+                if skip == self._limit_reason:
+                    self._over_limit(findings[i].repository)
                 reviewed[i] = _with(findings[i], ReviewOutcome.NOT_REVIEWED, skip)
                 continue
             if progress is not None:
@@ -286,14 +307,26 @@ class Reviewer:
         if self.stopped is not None:
             return f"AI-enhanced detection stopped: {self.stopped}"
         if self.requests >= self._limit:
-            return f"the scan reached its limit of {self._limit} AI checks"
+            return self._limit_reason
         if self._clock() >= self._deadline:
             return "too little scan token time was left to review it"
         return None
 
+    @property
+    def _limit_reason(self) -> str:
+        return f"the scan reached its limit of {self._limit} AI check{'' if self._limit == 1 else 's'}"
+
+    def _over_limit(self, repository: str) -> None:
+        if not self.over_limit:
+            self._notify(
+                f"AI-enhanced detection reached the scan's limit of {self._limit:,} AI check{'' if self._limit == 1 else 's'}. "
+                "The other not-sure agents are not checked."
+            )
+        self.over_limit[repository] = self.over_limit.get(repository, 0) + 1
+
     def _review(self, finding: Finding, root: Path) -> Finding:
         try:
-            code = snippet((root / finding.path).read_bytes(), finding.path, finding.line)
+            code = file_snippet((root / finding.path).read_bytes(), finding.path, finding.line, finding.code_line)
         except Exception:  # An unreadable file or a bug here fails only this review; no code is shown.
             return _with(finding, ReviewOutcome.FAILED, "the runner could not read the code around it")
         system, user = build_prompt(finding, code, self._nonce())

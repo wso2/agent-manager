@@ -159,11 +159,28 @@ def test_backslash_and_drive_letter_names_are_ordinary_on_posix(tmp_path: Path) 
     "name",
     [
         f"{TOP}/Icon\r",
+        f"{TOP}/del\x7f.py",
+        f"{TOP}/c1\x85\x9bpath.py",
+        f"{TOP}/dir\u202egpj.py",
+        f"{TOP}/mark\u200e.py",
+        f"{TOP}/arabic\u061cmark.py",
+        f"{TOP}/isolate\u2066x\u2069.py",
         f"{TOP}/{'a' * 256}",
         f"{TOP}/" + "/".join(["d" * 200] * 21) + "/x",
         f"{TOP}/" + "d/" * 128 + "x",
     ],
-    ids=["control character", "long component", "long path", "too deep"],
+    ids=[
+        "control character",
+        "delete",
+        "C1 control characters",
+        "right-to-left override",
+        "left-to-right mark",
+        "arabic letter mark",
+        "isolates",
+        "long component",
+        "long path",
+        "too deep",
+    ],
 )
 def test_names_the_scan_cannot_write_are_skipped(tmp_path: Path, name: str) -> None:
     archive = _tar(tmp_path / "repo.tar.gz", [_file(f"{TOP}/ok.txt"), _file(name)])
@@ -172,6 +189,28 @@ def test_names_the_scan_cannot_write_are_skipped(tmp_path: Path, name: str) -> N
 
     assert result.skipped == 1
     assert _tree(tmp_path / "out") == {"ok.txt": b"x"}
+
+
+def test_a_folder_with_a_bidi_control_is_skipped_with_everything_in_it(tmp_path: Path) -> None:
+    archive = _tar(
+        tmp_path / "repo.tar.gz",
+        [_file(f"{TOP}/ok.txt"), _special(f"{TOP}/src\u202e", tarfile.DIRTYPE), _file(f"{TOP}/src\u202e/agent.py")],
+    )
+
+    result = extract(archive, tmp_path / "out")
+
+    assert result.skipped == 2
+    assert _tree(tmp_path / "out") == {"ok.txt": b"x"}
+
+
+def test_other_non_ascii_names_are_kept(tmp_path: Path) -> None:
+    names = ["café.py", "日本語/agent.py", "emoji\U0001f600.py", "nbsp\u00a0.py"]
+    archive = _tar(tmp_path / "repo.tar.gz", [_file(f"{TOP}/{n}") for n in names])
+
+    result = extract(archive, tmp_path / "out")
+
+    assert result.skipped == 0
+    assert set(_tree(tmp_path / "out")) == {*names, "日本語"}
 
 
 def test_tar_links_devices_and_fifos_are_skipped(tmp_path: Path) -> None:

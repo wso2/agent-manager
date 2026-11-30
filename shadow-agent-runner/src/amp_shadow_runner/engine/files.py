@@ -24,8 +24,10 @@ anywhere or any ``*.yml`` at any depth under a root ``.azure-pipelines/``
 folder).
 
 Never kept: ``.env`` files in any form, minified bundles, links and other
-non-regular files, and files over the size cap. Lock files are not kept
-either, since no rule matches them. Folders of dependencies, build output,
+non-regular files, and files over the size cap (``DEFAULT_MAX_FILE_BYTES``; a
+Jupyter notebook has its own, ``DEFAULT_MAX_NOTEBOOK_BYTES``, since its outputs
+can hold images: ``scan`` caps the code read out of it like any other file). Lock files are not kept
+either, since no rule matches them. Folders of dependencies (vendored code too), build output,
 caches and virtualenvs are not entered (by name, see ``PRUNED_FOLDERS``), nor
 are hidden folders other than ``.github`` and ``.azure-pipelines``: they hold
 tool state (``.yarn``, ``.terraform``, ``.cache``), not an application's code.
@@ -53,6 +55,9 @@ from amp_shadow_runner.engine.languages import Language, language_for
 DEFAULT_MAX_FILE_BYTES = 1024 * 1024
 """The largest file kept (1 MiB). Hand-written source is far smaller; bigger files are generated or data."""
 
+DEFAULT_MAX_NOTEBOOK_BYTES = 16 * 1024 * 1024
+"""The largest notebook (``.ipynb``) kept (16 MiB): its outputs (images, tables) make it far bigger than its code."""
+
 Tag = Literal["test", "example"]
 
 PRUNED_FOLDERS = frozenset(
@@ -60,6 +65,14 @@ PRUNED_FOLDERS = frozenset(
         "node_modules",
         "bower_components",
         "vendor",
+        "_vendor",
+        "vendored",
+        "third_party",
+        "third-party",
+        "thirdparty",
+        "3rd_party",
+        "3rd-party",
+        "3rdparty",
         "venv",
         "site-packages",
         "__pycache__",
@@ -71,7 +84,11 @@ PRUNED_FOLDERS = frozenset(
     }
 )
 """Folder names (case-insensitive) never entered: dependencies, build output and caches. Hidden folders are
-pruned separately."""
+pruned separately. Dependencies include copies of other projects kept in the repository (vendored code):
+``vendor``, the third-party names GitHub also counts as vendored (``third_party``, ``3rd-party``, ...), and
+Python's ``_vendor`` and ``vendored`` (pip, setuptools). Names that often hold a project's own code are entered,
+although GitHub counts some of them as vendored: ``vendors`` (a vendor-management module), ``external``,
+``extern``, ``deps`` and ``contrib``."""
 _VISIBLE_DOT_FOLDERS = frozenset({".github", ".azure-pipelines"})
 _TEST_FOLDERS = frozenset(
     {
@@ -90,13 +107,16 @@ _TEST_FOLDERS = frozenset(
         "testutils",
     }
 )
-_TEST_FOLDER = re.compile(r"(^|[._-])(unit|integration)?tests?$|\.[a-z0-9]*tests$")
-"""Lower-case folder names such as ``tests``, ``Agents.Tests``, ``MyApp.UnitTests``, ``integration_tests`` and
-any .NET test project ``MyApp.<Kind>Tests`` (``FunctionalTests``, ``E2ETests``). The ``<Kind>Tests`` form is
-plural only, so ``Foo.Latest`` and ``Foo.Manifest`` are not tests."""
+_TEST_FOLDER = re.compile(r"(^|[._-])((unit|integration)?tests?|testing)([._-]|$)|\.[a-z0-9]*tests$")
+"""Lower-case folder names with ``test``, ``tests``, ``unittest(s)``, ``integrationtest(s)`` or ``testing`` as a
+whole word, split on ``.``, ``_`` and ``-``: ``tests``, ``Agents.Tests``, ``integration_tests``, and test helpers
+such as ``test_utils``, ``_test-utils``, ``test-fixtures``, ``testing_utils`` and ``server-test-suite``. Also any
+.NET test project ``MyApp.<Kind>Tests`` (``FunctionalTests``, ``E2ETests``); that form is plural only, so
+``Foo.Latest`` and ``Foo.Manifest`` are not tests. A word that only contains test (``latest``, ``contest``,
+``attestation``) is not one."""
 _EXAMPLE_FOLDERS = frozenset({"example", "examples", "sample", "samples", "demo", "demos"})
 _TEST_FILE = re.compile(
-    r"^test_.*\.py$|_test\.py$|^(tests?|conftest)\.py$|\.(test|spec|cy|e2e-spec)\.(js|jsx|mjs|cjs|ts|tsx|mts|cts)$|Tests?\.cs$"
+    r"^test_.*\.(py|ipynb)$|_test\.(py|ipynb)$|^(tests?|conftest)\.(py|ipynb)$|\.(test|test-d|spec|cy|e2e-spec)\.(js|jsx|mjs|cjs|ts|tsx|mts|cts)$|Tests?\.cs$"
 )
 _MINIFIED = re.compile(r"\.min\.(js|mjs|cjs)$|\.bundle\.js$")
 _MANIFEST_NAMES = frozenset(
@@ -159,7 +179,13 @@ class WalkResult:
         return sum(self.skipped_by_reason.values())
 
 
-def walk(root: Path, *, read_ci: bool = False, max_file_bytes: int = DEFAULT_MAX_FILE_BYTES) -> WalkResult:
+def walk(
+    root: Path,
+    *,
+    read_ci: bool = False,
+    max_file_bytes: int = DEFAULT_MAX_FILE_BYTES,
+    max_notebook_bytes: int = DEFAULT_MAX_NOTEBOOK_BYTES,
+) -> WalkResult:
     """List the files under ``root`` that the scan reads. Links are never followed.
 
     The walk is iterative, so a deep tree cannot exhaust the stack. An error
@@ -194,7 +220,9 @@ def walk(root: Path, *, read_ci: bool = False, max_file_bytes: int = DEFAULT_MAX
                     continue
                 elif not entry.is_file(follow_symlinks=False):
                     skipped[SkipReason.NOT_REGULAR] += 1
-                elif entry.stat(follow_symlinks=False).st_size > max_file_bytes:
+                elif entry.stat(follow_symlinks=False).st_size > (
+                    max_notebook_bytes if entry.name.lower().endswith(".ipynb") else max_file_bytes
+                ):
                     skipped[SkipReason.TOO_LARGE] += 1
                 else:
                     language = language_for(entry.name) if kind is FileKind.SOURCE else None

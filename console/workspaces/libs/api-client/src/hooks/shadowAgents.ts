@@ -16,7 +16,8 @@
  * under the License.
  */
 
-import { useQueryClient } from "@tanstack/react-query";
+import { useCallback } from "react";
+import { keepPreviousData, useQueryClient, type QueryKey } from "@tanstack/react-query";
 import {
   cancelShadowScan,
   clearShadowScans,
@@ -26,6 +27,8 @@ import {
   deleteShadowConnection,
   deleteShadowFinding,
   deleteShadowFindings,
+  deleteShadowScan,
+  downloadShadowInventoryTemplate,
   getShadowConnection,
   getShadowFinding,
   getShadowScan,
@@ -38,6 +41,7 @@ import {
   setShadowFindingHidden,
   testShadowConnection,
   updateShadowConnection,
+  uploadShadowInventory,
   uploadShadowScanResults,
 } from "../apis";
 import type {
@@ -49,12 +53,15 @@ import type {
   ShadowFindingDetail,
   ShadowFindingListQuery,
   ShadowFindingListResponse,
+  ShadowInventoryFormat,
+  ShadowInventoryUploadResponse,
   ShadowOnboardingRequest,
   ShadowProviderListResponse,
   ShadowFindingClearResponse,
   ShadowRunnerScanRequest,
   ShadowRunnerScanResponse,
   ShadowScanClearResponse,
+  ShadowScanListQuery,
   ShadowScanListResponse,
   ShadowScanRequest,
   ShadowScanResponse,
@@ -114,18 +121,27 @@ export function useShadowConnection(orgName: string | undefined, connectionId: s
   });
 }
 
-/** Hook to list scans; polls while the newest one is active. */
-export function useShadowScans(orgName: string | undefined) {
+/**
+ * Hook to list one page of scans; polls while one on the page is active. A
+ * newer scan waiting for results can sit above the running one, so every scan
+ * is checked. Without a limit, the server's default page.
+ */
+export function useShadowScans(orgName: string | undefined, query: ShadowScanListQuery = {}) {
   const { getToken } = useAuthHooks();
+  const { limit, offset } = query;
   return useApiQuery<ShadowScanListResponse>({
-    queryKey: ["shadow-agents", "scans", orgName],
-    queryFn: () => listShadowScans(orgName, getToken),
+    queryKey: ["shadow-agents", "scans", orgName, { limit, offset }],
+    queryFn: () => listShadowScans(orgName, getToken, { limit, offset }),
     enabled: !!orgName,
+    // Another page keeps the rows on screen until it arrives (not another org's).
+    placeholderData: (prev, prevQuery) =>
+      prevQuery?.queryKey[2] === orgName ? keepPreviousData(prev) : undefined,
     refetchInterval: (q) =>
-      isShadowScanActive(q.state.data?.scans?.[0]?.status) ? SHADOW_SCAN_POLL_MS : false,
+      q.state.data?.scans?.some((s) => isShadowScanActive(s.status)) ? SHADOW_SCAN_POLL_MS : false,
   });
 }
 
+/** Hook to read one scan; polls while it is queued or running, for its progress. */
 export function useShadowScan(orgName: string | undefined, scanId: string | undefined) {
   const { getToken } = useAuthHooks();
   return useApiQuery<ShadowScanResponse>({
@@ -161,11 +177,25 @@ function useInvalidateShadow() {
   return () => queryClient.invalidateQueries({ queryKey: ["shadow-agents"] });
 }
 
+/**
+ * Refreshes the agents lists and the summary. A running scan's page calls it as
+ * each connector finishes, since only the scan itself is polled.
+ */
+export function useRefreshShadowFindings(orgName: string | undefined) {
+  const queryClient = useQueryClient();
+  return useCallback(() => {
+    void queryClient.invalidateQueries({ queryKey: ["shadow-agents", "findings", orgName] });
+    void queryClient.invalidateQueries({ queryKey: ["shadow-agents", "summary", orgName] });
+  }, [queryClient, orgName]);
+}
+
 export function useCreateShadowConnection(orgName: string | undefined) {
   const { getToken } = useAuthHooks();
   const invalidate = useInvalidateShadow();
   return useApiMutation<ShadowConnectionResponse, unknown, ShadowConnectionRequest>({
+    // "platform" keeps the telemetry operation name (create:platform); the notice says Source.
     action: { verb: "create", target: "platform" },
+    successMessage: () => "Source created successfully",
     mutationFn: (body) => createShadowConnection(orgName, body, getToken),
     onSuccess: () => invalidate(),
   });
@@ -178,7 +208,9 @@ export function useUpdateShadowConnection(
   const { getToken } = useAuthHooks();
   const invalidate = useInvalidateShadow();
   return useApiMutation<ShadowConnectionResponse, unknown, ShadowConnectionRequest>({
+    // "platform" keeps the telemetry operation name (update:platform); the notice says Source.
     action: { verb: "update", target: "platform" },
+    successMessage: () => "Source updated successfully",
     mutationFn: (body) => updateShadowConnection(orgName, connectionId ?? "", body, getToken),
     onSuccess: () => invalidate(),
   });
@@ -189,7 +221,9 @@ export function useDeleteShadowConnection(orgName: string | undefined) {
   const queryClient = useQueryClient();
   const invalidate = useInvalidateShadow();
   return useApiMutation<void, unknown, string>({
+    // "platform" keeps the telemetry operation name (delete:platform); the notice says Source.
     action: { verb: "delete", target: "platform" },
+    successMessage: () => "Source deleted successfully",
     mutationFn: (connectionId) => deleteShadowConnection(orgName, connectionId, getToken),
     onSuccess: (_data, connectionId) => {
       // Drop the row at once: the refetch below can take a moment, and a row
@@ -274,7 +308,47 @@ export function useUploadShadowScanResults(orgName: string | undefined) {
   });
 }
 
-/** Cancels a source code scan that is waiting for results. */
+/**
+ * Uploads an inventory file to a Bring your own inventory connection. The
+ * panel shows the result and the error itself.
+ */
+export function useUploadShadowInventory(orgName: string | undefined) {
+  const { getToken } = useAuthHooks();
+  const queryClient = useQueryClient();
+  return useApiMutation<
+    ShadowInventoryUploadResponse,
+    unknown,
+    { connectionId: string; file: File }
+  >({
+    showSuccess: false,
+    showError: false,
+    // The variables hold the whole file: drop them from the cache at once.
+    gcTime: 0,
+    mutationFn: ({ connectionId, file }) =>
+      uploadShadowInventory(orgName, connectionId, file, getToken),
+    onSuccess: () =>
+      Promise.all(
+        ["connections", "scans", "findings", "summary"].map((k) =>
+          queryClient.invalidateQueries({ queryKey: ["shadow-agents", k, orgName] }),
+        ),
+      ),
+  });
+}
+
+/** Downloads the inventory template in a format; the error shows as a notice. */
+export function useDownloadShadowInventoryTemplate(orgName: string | undefined) {
+  const { getToken } = useAuthHooks();
+  return useApiMutation<void, unknown, ShadowInventoryFormat>({
+    showSuccess: false,
+    errorMessage: () => "The template could not be downloaded. Try again.",
+    mutationFn: (format) => downloadShadowInventoryTemplate(orgName, format, getToken),
+  });
+}
+
+/**
+ * Cancels a scan that is waiting for results, queued or running. The agents
+ * already found stay; unfinished connections are not scanned.
+ */
 export function useCancelShadowScan(orgName: string | undefined) {
   const { getToken } = useAuthHooks();
   const invalidate = useInvalidateShadow();
@@ -282,11 +356,47 @@ export function useCancelShadowScan(orgName: string | undefined) {
     successMessage: () => "Scan cancelled",
     errorMessage: (e) =>
       (e as { status?: number })?.status === 409
-        ? "The scan is no longer waiting for results."
+        ? "The scan has already finished."
         : "The scan could not be cancelled. Try again.",
     mutationFn: (scanId) => cancelShadowScan(orgName, scanId, getToken),
-    // A 409 means the scan changed meanwhile: refresh it either way.
+    // Refreshes the summary, the scans and the scan detail. A 409 means the
+    // scan finished meanwhile: refresh it either way.
     onSettled: () => invalidate(),
+  });
+}
+
+/** Whether a query is of one scan: the scan itself, or the agents it found. */
+function isQueryOfScan(key: QueryKey, orgName: string | undefined, scanId: string): boolean {
+  if (key[0] !== "shadow-agents" || key[2] !== orgName) return false;
+  if (key[1] === "scans") return key[3] === scanId;
+  return key[1] === "findings" && (key[3] as { scanId?: string } | undefined)?.scanId === scanId;
+}
+
+/**
+ * Deletes one finished scan, with its call results and its list of agents.
+ * The agents found and their evidence are kept.
+ */
+export function useDeleteShadowScan(orgName: string | undefined) {
+  const { getToken } = useAuthHooks();
+  const queryClient = useQueryClient();
+  return useApiMutation<void, unknown, string>({
+    successMessage: () => "Scan deleted",
+    errorMessage: (e) => {
+      const status = (e as { status?: number })?.status;
+      if (status === 409) return "The scan has not finished. Cancel it first.";
+      if (status === 404) return "The scan was already deleted.";
+      return "The scan could not be deleted. Try again.";
+    },
+    mutationFn: (scanId) => deleteShadowScan(orgName, scanId, getToken),
+    // Refreshes what Clear scans refreshes. Once the scan is gone, its own page and
+    // agents are left out: they would only fetch a 404 while that page goes back.
+    onSettled: (_data, error, scanId) => {
+      const gone = !error || (error as { status?: number })?.status === 404;
+      return queryClient.invalidateQueries({
+        queryKey: ["shadow-agents"],
+        predicate: (q) => !gone || !isQueryOfScan(q.queryKey, orgName, scanId),
+      });
+    },
   });
 }
 
