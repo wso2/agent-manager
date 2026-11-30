@@ -19,22 +19,20 @@ var _ MappedNullable = &ModelEndpointListResponse{}
 
 // ModelEndpointListResponse struct for ModelEndpointListResponse
 type ModelEndpointListResponse struct {
-	Endpoints []ModelEndpointResponse `json:"endpoints"`
-	Total     int32                   `json:"total"`
-	Limit     int32                   `json:"limit"`
-	Offset    int32                   `json:"offset"`
+	Count      int32                   `json:"count"`
+	List       []ModelEndpointDocument `json:"list"`
+	Pagination Pagination              `json:"pagination"`
 }
 
 // NewModelEndpointListResponse instantiates a new ModelEndpointListResponse object
 // This constructor will assign default values to properties that have it defined,
 // and makes sure properties required by API are set, but the set of arguments
 // will change when the set of required properties is changed
-func NewModelEndpointListResponse(endpoints []ModelEndpointResponse, total int32, limit int32, offset int32) *ModelEndpointListResponse {
+func NewModelEndpointListResponse(count int32, list []ModelEndpointDocument, pagination Pagination) *ModelEndpointListResponse {
 	this := ModelEndpointListResponse{}
-	this.Endpoints = endpoints
-	this.Total = total
-	this.Limit = limit
-	this.Offset = offset
+	this.Count = count
+	this.List = list
+	this.Pagination = pagination
 	return &this
 }
 
@@ -46,100 +44,76 @@ func NewModelEndpointListResponseWithDefaults() *ModelEndpointListResponse {
 	return &this
 }
 
-// GetEndpoints returns the Endpoints field value
-func (o *ModelEndpointListResponse) GetEndpoints() []ModelEndpointResponse {
-	if o == nil {
-		var ret []ModelEndpointResponse
-		return ret
-	}
-
-	return o.Endpoints
-}
-
-// GetEndpointsOk returns a tuple with the Endpoints field value
-// and a boolean to check if the value has been set.
-func (o *ModelEndpointListResponse) GetEndpointsOk() ([]ModelEndpointResponse, bool) {
-	if o == nil {
-		return nil, false
-	}
-	return o.Endpoints, true
-}
-
-// SetEndpoints sets field value
-func (o *ModelEndpointListResponse) SetEndpoints(v []ModelEndpointResponse) {
-	o.Endpoints = v
-}
-
-// GetTotal returns the Total field value
-func (o *ModelEndpointListResponse) GetTotal() int32 {
+// GetCount returns the Count field value
+func (o *ModelEndpointListResponse) GetCount() int32 {
 	if o == nil {
 		var ret int32
 		return ret
 	}
 
-	return o.Total
+	return o.Count
 }
 
-// GetTotalOk returns a tuple with the Total field value
+// GetCountOk returns a tuple with the Count field value
 // and a boolean to check if the value has been set.
-func (o *ModelEndpointListResponse) GetTotalOk() (*int32, bool) {
+func (o *ModelEndpointListResponse) GetCountOk() (*int32, bool) {
 	if o == nil {
 		return nil, false
 	}
-	return &o.Total, true
+	return &o.Count, true
 }
 
-// SetTotal sets field value
-func (o *ModelEndpointListResponse) SetTotal(v int32) {
-	o.Total = v
+// SetCount sets field value
+func (o *ModelEndpointListResponse) SetCount(v int32) {
+	o.Count = v
 }
 
-// GetLimit returns the Limit field value
-func (o *ModelEndpointListResponse) GetLimit() int32 {
+// GetList returns the List field value
+func (o *ModelEndpointListResponse) GetList() []ModelEndpointDocument {
 	if o == nil {
-		var ret int32
+		var ret []ModelEndpointDocument
 		return ret
 	}
 
-	return o.Limit
+	return o.List
 }
 
-// GetLimitOk returns a tuple with the Limit field value
+// GetListOk returns a tuple with the List field value
 // and a boolean to check if the value has been set.
-func (o *ModelEndpointListResponse) GetLimitOk() (*int32, bool) {
+func (o *ModelEndpointListResponse) GetListOk() ([]ModelEndpointDocument, bool) {
 	if o == nil {
 		return nil, false
 	}
-	return &o.Limit, true
+	return o.List, true
 }
 
-// SetLimit sets field value
-func (o *ModelEndpointListResponse) SetLimit(v int32) {
-	o.Limit = v
+// SetList sets field value
+func (o *ModelEndpointListResponse) SetList(v []ModelEndpointDocument) {
+	o.List = v
 }
 
-// GetOffset returns the Offset field value
-func (o *ModelEndpointListResponse) GetOffset() int32 {
+// GetPagination returns the Pagination field value
+func (o *ModelEndpointListResponse) GetPagination() Pagination {
 	if o == nil {
-		var ret int32
+		var ret Pagination
 		return ret
 	}
 
-	return o.Offset
+	return o.Pagination
 }
 
-// GetOffsetOk returns a tuple with the Offset field value
+// GetPaginationOk returns a tuple with the Pagination field value
 // and a boolean to check if the value has been set.
-func (o *ModelEndpointListResponse) GetOffsetOk() (*int32, bool) {
+func (o *ModelEndpointListResponse) GetPaginationOk() (*Pagination, bool) {
 	if o == nil {
 		return nil, false
 	}
-	return &o.Offset, true
+	return &o.Pagination, true
 }
 
-// SetOffset sets field value
-func (o *ModelEndpointListResponse) SetOffset(v int32) {
-	o.Offset = v
+// SetPagination sets field value
+func (o *ModelEndpointListResponse) SetPagination(v Pagination) {
+	o.Pagination = v
 }
 
 func (o ModelEndpointListResponse) MarshalJSON() ([]byte, error) {
@@ -152,10 +126,9 @@ func (o ModelEndpointListResponse) MarshalJSON() ([]byte, error) {
 
 func (o ModelEndpointListResponse) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
-	toSerialize["endpoints"] = o.Endpoints
-	toSerialize["total"] = o.Total
-	toSerialize["limit"] = o.Limit
-	toSerialize["offset"] = o.Offset
+	toSerialize["count"] = o.Count
+	toSerialize["list"] = o.List
+	toSerialize["pagination"] = o.Pagination
 	return toSerialize, nil
 }
 

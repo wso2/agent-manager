@@ -17,7 +17,7 @@ import (
 // checks if the ModelEndpointSecurity type satisfies the MappedNullable interface at compile time
 var _ MappedNullable = &ModelEndpointSecurity{}
 
-// ModelEndpointSecurity On by default. When enabled the endpoint checks API keys sent as `Authorization: Bearer <key>`, what OpenAI SDKs send. Off serves the endpoint without authentication: the console warns, and Models served only on open endpoints get no Model keys or agent binding (G13). amp-api always renders an explicit policy list.
+// ModelEndpointSecurity On by default. When enabled the endpoint checks API keys sent as `Authorization: Bearer <key>`, what OpenAI SDKs send. Off serves the endpoint without authentication, and Models served only on open endpoints get no Model keys or agent binding.
 type ModelEndpointSecurity struct {
 	Enabled *bool `json:"enabled,omitempty"`
 }

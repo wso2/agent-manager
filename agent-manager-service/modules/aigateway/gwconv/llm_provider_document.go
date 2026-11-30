@@ -102,6 +102,11 @@ func LLMProviderDocument(
 // resourceStatus renders one entry per gateway, replacing v1's single status string plus flat ID
 // list, which could not say which gateway had failed. nil means "not reported" and leaves status
 // absent; an empty array means "reported, placed nowhere".
+func ResourceStatus(placement []gwmodels.DeploymentSummary) *gwspec.ResourceStatus {
+	return resourceStatus(placement)
+}
+
+// resourceStatus is ResourceStatus.
 func resourceStatus(placement []gwmodels.DeploymentSummary) *gwspec.ResourceStatus {
 	if placement == nil {
 		return nil
@@ -116,6 +121,10 @@ func resourceStatus(placement []gwmodels.DeploymentSummary) *gwspec.ResourceStat
 		if p.VHost != "" {
 			vhost := p.VHost
 			entry.Vhost = &vhost
+		}
+		if p.Reason != "" {
+			reason := p.Reason
+			entry.Reason = &reason
 		}
 		gateways = append(gateways, entry)
 	}

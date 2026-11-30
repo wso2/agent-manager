@@ -19,10 +19,9 @@ var _ MappedNullable = &ModelEndpointBaseUrl{}
 
 // ModelEndpointBaseUrl struct for ModelEndpointBaseUrl
 type ModelEndpointBaseUrl struct {
-	GatewayId      string   `json:"gatewayId"`
-	GatewayName    *string  `json:"gatewayName,omitempty"`
-	EnvironmentIds []string `json:"environmentIds,omitempty"`
-	Url            string   `json:"url"`
+	GatewayId   string  `json:"gatewayId"`
+	GatewayName *string `json:"gatewayName,omitempty"`
+	Url         string  `json:"url"`
 }
 
 // NewModelEndpointBaseUrl instantiates a new ModelEndpointBaseUrl object
@@ -100,38 +99,6 @@ func (o *ModelEndpointBaseUrl) SetGatewayName(v string) {
 	o.GatewayName = &v
 }
 
-// GetEnvironmentIds returns the EnvironmentIds field value if set, zero value otherwise.
-func (o *ModelEndpointBaseUrl) GetEnvironmentIds() []string {
-	if o == nil || IsNil(o.EnvironmentIds) {
-		var ret []string
-		return ret
-	}
-	return o.EnvironmentIds
-}
-
-// GetEnvironmentIdsOk returns a tuple with the EnvironmentIds field value if set, nil otherwise
-// and a boolean to check if the value has been set.
-func (o *ModelEndpointBaseUrl) GetEnvironmentIdsOk() ([]string, bool) {
-	if o == nil || IsNil(o.EnvironmentIds) {
-		return nil, false
-	}
-	return o.EnvironmentIds, true
-}
-
-// HasEnvironmentIds returns a boolean if a field has been set.
-func (o *ModelEndpointBaseUrl) HasEnvironmentIds() bool {
-	if o != nil && !IsNil(o.EnvironmentIds) {
-		return true
-	}
-
-	return false
-}
-
-// SetEnvironmentIds gets a reference to the given []string and assigns it to the EnvironmentIds field.
-func (o *ModelEndpointBaseUrl) SetEnvironmentIds(v []string) {
-	o.EnvironmentIds = v
-}
-
 // GetUrl returns the Url field value
 func (o *ModelEndpointBaseUrl) GetUrl() string {
 	if o == nil {
@@ -169,9 +136,6 @@ func (o ModelEndpointBaseUrl) ToMap() (map[string]interface{}, error) {
 	toSerialize["gatewayId"] = o.GatewayId
 	if !IsNil(o.GatewayName) {
 		toSerialize["gatewayName"] = o.GatewayName
-	}
-	if !IsNil(o.EnvironmentIds) {
-		toSerialize["environmentIds"] = o.EnvironmentIds
 	}
 	toSerialize["url"] = o.Url
 	return toSerialize, nil

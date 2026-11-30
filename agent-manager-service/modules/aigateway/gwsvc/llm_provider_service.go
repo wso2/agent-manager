@@ -930,6 +930,15 @@ func (s *LLMProviderService) UpdateAndSync(ctx context.Context, providerID, ouID
 		newGatewayMap[gw.String()] = true
 	}
 
+	// A gateway being dropped must not still run a Model that targets this provider.
+	for _, gatewayID := range currentGateways {
+		if !newGatewayMap[gatewayID] {
+			if err := deploymentService.modelsOnGateway(ctx, ouID, providerUUID, gatewayID); err != nil {
+				return nil, err
+			}
+		}
+	}
+
 	// Deploy to newly added gateways and track results
 	deploymentResults := make([]DeploymentResult, 0)
 	deploymentResults = append(deploymentResults, invalidGatewayResults...)

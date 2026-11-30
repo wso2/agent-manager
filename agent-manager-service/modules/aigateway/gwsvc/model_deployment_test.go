@@ -35,9 +35,10 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/reconcile"
 )
 
-// TestDeployModelToAnEnvironment drives a Model through amp-api the way the console does: a Models-only provider,
-// a Model on the default endpoint, a deploy to an environment, the gateway's fetch, and the delete guards.
-func TestDeployModelToAnEnvironment(t *testing.T) {
+// TestPlaceModelOnAGateway drives a Model through amp-api the way the console does: a Models-only provider, a Model
+// on the default endpoint named by the provider's handle, placement on a gateway, the gateway's fetch, and the
+// undeploy and delete guards.
+func TestPlaceModelOnAGateway(t *testing.T) {
 	ctx := context.Background()
 	gormDB := db.GetDB()
 	sync := newSyncFixture(t)
@@ -73,15 +74,17 @@ func TestDeployModelToAnEnvironment(t *testing.T) {
 	view, err := modelSvc.CreateModel(ctx, ou, "me", &ModelInput{
 		Handle: "chat-" + uuid.NewString()[:8], Name: "Chat " + uuid.NewString()[:8], Version: "v1.0",
 		ModelName: "chat-standard-" + uuid.NewString()[:8],
-		Targets:   []ModelTargetInput{{ProviderID: created.UUID.String(), Name: "gpt-4o-mini"}},
+		Targets:   []ModelTargetInput{{ProviderID: created.Configuration.Handle, Name: "gpt-4o-mini"}},
 	})
 	require.NoError(t, err)
 	m := view.Model
 	assert.Equal(t, []string{"openai"}, m.Configuration.Endpoints)
 
-	deployment, err := modelDeployments.DeployModel(ctx, ou, m.UUID, env.String(), nil)
+	results, err := modelDeployments.PlaceModel(ctx, ou, m.UUID, []string{gateway.UUID.String()})
 	require.NoError(t, err)
-	require.NotNil(t, deployment)
+	require.Len(t, results, 1)
+	require.NoError(t, results[0].Err)
+	assert.True(t, results[0].Placed)
 
 	// The Models-only provider went to the gateway with the Model.
 	providerPlaced, err := sync.repo.PlacedGateways(ctx, ou, created.UUID)
@@ -110,17 +113,26 @@ func TestDeployModelToAnEnvironment(t *testing.T) {
 	assert.Equal(t, content, fetched)
 
 	// The Model is listed for its environment and its provider.
-	inEnv, total, err := modelSvc.ListModels(ctx, ou, gwmodels.ModelListFilter{ProviderID: &created.UUID}, &env, 20, 0)
+	onGateway := gateway.UUID.String()
+	inEnv, total, err := modelSvc.ListModels(ctx, ou, gwmodels.ModelListFilter{ProviderID: &created.UUID}, &onGateway, 20, 0)
 	require.NoError(t, err)
 	assert.EqualValues(t, 1, total)
 	assert.Equal(t, []string{gateway.UUID.String()}, inEnv[0].Gateways)
 
 	// The provider can be neither undeployed from that gateway nor deleted while the Model uses it.
-	providerDeployment, err := sync.repo.GetPullable(ctx, ou, created.UUID, gateway.UUID.String())
-	require.NoError(t, err)
-	_, err = providerDeployments.UndeployLLMProviderDeployment(created.UUID.String(), providerDeployment.DeploymentID.String(),
-		gateway.UUID.String(), ou)
+	err = providerDeployments.modelsOnGateway(ctx, ou, created.UUID, gateway.UUID.String())
 	require.ErrorIs(t, err, gwerr.ErrLLMProviderUsedByModels)
+
+	// The view reports the placement per gateway.
+	view, err = modelSvc.GetModel(ctx, ou, m.UUID)
+	require.NoError(t, err)
+	require.Len(t, view.Placement, 1)
+	assert.Equal(t, gateway.UUID, view.Placement[0].GatewayID)
+
+	// Placing it nowhere undeploys it; the provider is then free to leave the gateway.
+	_, err = modelDeployments.PlaceModel(ctx, ou, m.UUID, []string{})
+	require.NoError(t, err)
+	require.NoError(t, providerDeployments.modelsOnGateway(ctx, ou, created.UUID, gateway.UUID.String()))
 	err = providers.Delete(ctx, created.UUID.String(), ou, providerDeployments)
 	require.ErrorIs(t, err, gwerr.ErrLLMProviderUsedByModels)
 
@@ -165,7 +177,7 @@ func TestModelEndpointsAreReservedAndDeployable(t *testing.T) {
 	assert.True(t, v.Endpoint.Configuration.Security.Enabled)
 	assert.Len(t, v.Endpoint.Configuration.Transformers, 5)
 
-	_, err = deployments.DeployModelEndpoint(ctx, sync.ouID, handle, env.String(), nil)
+	_, err = deployments.PlaceModelEndpoint(ctx, sync.ouID, handle, []string{gateway.UUID.String()})
 	require.NoError(t, err)
 	pulled, err := sync.repo.GetPullable(ctx, sync.ouID, v.Endpoint.UUID, gateway.UUID.String())
 	require.NoError(t, err)
@@ -173,12 +185,21 @@ func TestModelEndpointsAreReservedAndDeployable(t *testing.T) {
 	assert.Contains(t, string(pulled.Content), "api-key-auth")
 	assert.Equal(t, "modelendpoint.deployed", string(hub.published[len(hub.published)-1].EventType))
 
-	listed, total, err := svc.ListModelEndpoints(ctx, sync.ouID, &env, 20, 0)
+	listed, total, err := svc.ListModelEndpoints(ctx, sync.ouID, nil, 20, 0)
 	require.NoError(t, err)
 	assert.EqualValues(t, 2, total)
 	require.Nil(t, listed[0].Endpoint, "the reserved endpoint comes first")
-	require.Len(t, listed[0].BaseURLs, 1)
-	assert.Equal(t, "https://gw.example.com/openai/v1", listed[0].BaseURLs[0].URL)
+	// The reserved endpoint is on every egress gateway of the org.
+	var onThisGateway []string
+	for _, b := range listed[0].BaseURLs {
+		if b.GatewayID == gateway.UUID.String() {
+			onThisGateway = append(onThisGateway, b.URL)
+		}
+	}
+	assert.Equal(t, []string{"https://gw.example.com/openai/v1"}, onThisGateway)
+	// A stored endpoint shows only the gateways it is placed on.
 	require.Len(t, listed[1].BaseURLs, 1)
+	require.Len(t, listed[1].Placement, 1)
+	assert.Equal(t, gateway.UUID, listed[1].Placement[0].GatewayID)
 	assert.Equal(t, "https://gw.example.com/"+handle+"/v1", listed[1].BaseURLs[0].URL)
 }

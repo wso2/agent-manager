@@ -14,20 +14,17 @@ import (
 	"encoding/json"
 )
 
-// checks if the CreateModelRequest type satisfies the MappedNullable interface at compile time
-var _ MappedNullable = &CreateModelRequest{}
+// checks if the ModelSpec type satisfies the MappedNullable interface at compile time
+var _ MappedNullable = &ModelSpec{}
 
-// CreateModelRequest struct for CreateModelRequest
-type CreateModelRequest struct {
-	// Handle, unique in the organization. Also the gateway resource name.
-	Id string `json:"id"`
-	// Display name
-	Name        string  `json:"name"`
+// ModelSpec struct for ModelSpec
+type ModelSpec struct {
+	DisplayName string  `json:"displayName"`
 	Description *string `json:"description,omitempty"`
 	Version     string  `json:"version"`
 	// The name clients send in `model`. Unique in the organization; case-sensitive.
 	ModelName string `json:"modelName"`
-	// Endpoint handles that serve this Model. Defaults to [\"openai\"].
+	// Model endpoint names that serve this Model. Defaults to [\"openai\"].
 	Endpoints []string `json:"endpoints,omitempty"`
 	// The first target is the default.
 	Targets []ModelTarget `json:"targets"`
@@ -36,80 +33,57 @@ type CreateModelRequest struct {
 	Policies []GatewayPolicy `json:"policies,omitempty"`
 	// Run only when a request for this Model fails.
 	FaultPolicies []GatewayPolicy `json:"faultPolicies,omitempty"`
+	// Gateway UUIDs to place the Model on. Absent on update keeps the current placement; [] undeploys it. Reported back on read so a read-edit-write round trip keeps it.
+	Gateways []string `json:"gateways,omitempty"`
 }
 
-// NewCreateModelRequest instantiates a new CreateModelRequest object
+// NewModelSpec instantiates a new ModelSpec object
 // This constructor will assign default values to properties that have it defined,
 // and makes sure properties required by API are set, but the set of arguments
 // will change when the set of required properties is changed
-func NewCreateModelRequest(id string, name string, version string, modelName string, targets []ModelTarget) *CreateModelRequest {
-	this := CreateModelRequest{}
-	this.Id = id
-	this.Name = name
+func NewModelSpec(displayName string, version string, modelName string, targets []ModelTarget) *ModelSpec {
+	this := ModelSpec{}
+	this.DisplayName = displayName
 	this.Version = version
 	this.ModelName = modelName
 	this.Targets = targets
 	return &this
 }
 
-// NewCreateModelRequestWithDefaults instantiates a new CreateModelRequest object
+// NewModelSpecWithDefaults instantiates a new ModelSpec object
 // This constructor will only assign default values to properties that have it defined,
 // but it doesn't guarantee that properties required by API are set
-func NewCreateModelRequestWithDefaults() *CreateModelRequest {
-	this := CreateModelRequest{}
+func NewModelSpecWithDefaults() *ModelSpec {
+	this := ModelSpec{}
 	return &this
 }
 
-// GetId returns the Id field value
-func (o *CreateModelRequest) GetId() string {
+// GetDisplayName returns the DisplayName field value
+func (o *ModelSpec) GetDisplayName() string {
 	if o == nil {
 		var ret string
 		return ret
 	}
 
-	return o.Id
+	return o.DisplayName
 }
 
-// GetIdOk returns a tuple with the Id field value
+// GetDisplayNameOk returns a tuple with the DisplayName field value
 // and a boolean to check if the value has been set.
-func (o *CreateModelRequest) GetIdOk() (*string, bool) {
+func (o *ModelSpec) GetDisplayNameOk() (*string, bool) {
 	if o == nil {
 		return nil, false
 	}
-	return &o.Id, true
+	return &o.DisplayName, true
 }
 
-// SetId sets field value
-func (o *CreateModelRequest) SetId(v string) {
-	o.Id = v
-}
-
-// GetName returns the Name field value
-func (o *CreateModelRequest) GetName() string {
-	if o == nil {
-		var ret string
-		return ret
-	}
-
-	return o.Name
-}
-
-// GetNameOk returns a tuple with the Name field value
-// and a boolean to check if the value has been set.
-func (o *CreateModelRequest) GetNameOk() (*string, bool) {
-	if o == nil {
-		return nil, false
-	}
-	return &o.Name, true
-}
-
-// SetName sets field value
-func (o *CreateModelRequest) SetName(v string) {
-	o.Name = v
+// SetDisplayName sets field value
+func (o *ModelSpec) SetDisplayName(v string) {
+	o.DisplayName = v
 }
 
 // GetDescription returns the Description field value if set, zero value otherwise.
-func (o *CreateModelRequest) GetDescription() string {
+func (o *ModelSpec) GetDescription() string {
 	if o == nil || IsNil(o.Description) {
 		var ret string
 		return ret
@@ -119,7 +93,7 @@ func (o *CreateModelRequest) GetDescription() string {
 
 // GetDescriptionOk returns a tuple with the Description field value if set, nil otherwise
 // and a boolean to check if the value has been set.
-func (o *CreateModelRequest) GetDescriptionOk() (*string, bool) {
+func (o *ModelSpec) GetDescriptionOk() (*string, bool) {
 	if o == nil || IsNil(o.Description) {
 		return nil, false
 	}
@@ -127,7 +101,7 @@ func (o *CreateModelRequest) GetDescriptionOk() (*string, bool) {
 }
 
 // HasDescription returns a boolean if a field has been set.
-func (o *CreateModelRequest) HasDescription() bool {
+func (o *ModelSpec) HasDescription() bool {
 	if o != nil && !IsNil(o.Description) {
 		return true
 	}
@@ -136,12 +110,12 @@ func (o *CreateModelRequest) HasDescription() bool {
 }
 
 // SetDescription gets a reference to the given string and assigns it to the Description field.
-func (o *CreateModelRequest) SetDescription(v string) {
+func (o *ModelSpec) SetDescription(v string) {
 	o.Description = &v
 }
 
 // GetVersion returns the Version field value
-func (o *CreateModelRequest) GetVersion() string {
+func (o *ModelSpec) GetVersion() string {
 	if o == nil {
 		var ret string
 		return ret
@@ -152,7 +126,7 @@ func (o *CreateModelRequest) GetVersion() string {
 
 // GetVersionOk returns a tuple with the Version field value
 // and a boolean to check if the value has been set.
-func (o *CreateModelRequest) GetVersionOk() (*string, bool) {
+func (o *ModelSpec) GetVersionOk() (*string, bool) {
 	if o == nil {
 		return nil, false
 	}
@@ -160,12 +134,12 @@ func (o *CreateModelRequest) GetVersionOk() (*string, bool) {
 }
 
 // SetVersion sets field value
-func (o *CreateModelRequest) SetVersion(v string) {
+func (o *ModelSpec) SetVersion(v string) {
 	o.Version = v
 }
 
 // GetModelName returns the ModelName field value
-func (o *CreateModelRequest) GetModelName() string {
+func (o *ModelSpec) GetModelName() string {
 	if o == nil {
 		var ret string
 		return ret
@@ -176,7 +150,7 @@ func (o *CreateModelRequest) GetModelName() string {
 
 // GetModelNameOk returns a tuple with the ModelName field value
 // and a boolean to check if the value has been set.
-func (o *CreateModelRequest) GetModelNameOk() (*string, bool) {
+func (o *ModelSpec) GetModelNameOk() (*string, bool) {
 	if o == nil {
 		return nil, false
 	}
@@ -184,12 +158,12 @@ func (o *CreateModelRequest) GetModelNameOk() (*string, bool) {
 }
 
 // SetModelName sets field value
-func (o *CreateModelRequest) SetModelName(v string) {
+func (o *ModelSpec) SetModelName(v string) {
 	o.ModelName = v
 }
 
 // GetEndpoints returns the Endpoints field value if set, zero value otherwise.
-func (o *CreateModelRequest) GetEndpoints() []string {
+func (o *ModelSpec) GetEndpoints() []string {
 	if o == nil || IsNil(o.Endpoints) {
 		var ret []string
 		return ret
@@ -199,7 +173,7 @@ func (o *CreateModelRequest) GetEndpoints() []string {
 
 // GetEndpointsOk returns a tuple with the Endpoints field value if set, nil otherwise
 // and a boolean to check if the value has been set.
-func (o *CreateModelRequest) GetEndpointsOk() ([]string, bool) {
+func (o *ModelSpec) GetEndpointsOk() ([]string, bool) {
 	if o == nil || IsNil(o.Endpoints) {
 		return nil, false
 	}
@@ -207,7 +181,7 @@ func (o *CreateModelRequest) GetEndpointsOk() ([]string, bool) {
 }
 
 // HasEndpoints returns a boolean if a field has been set.
-func (o *CreateModelRequest) HasEndpoints() bool {
+func (o *ModelSpec) HasEndpoints() bool {
 	if o != nil && !IsNil(o.Endpoints) {
 		return true
 	}
@@ -216,12 +190,12 @@ func (o *CreateModelRequest) HasEndpoints() bool {
 }
 
 // SetEndpoints gets a reference to the given []string and assigns it to the Endpoints field.
-func (o *CreateModelRequest) SetEndpoints(v []string) {
+func (o *ModelSpec) SetEndpoints(v []string) {
 	o.Endpoints = v
 }
 
 // GetTargets returns the Targets field value
-func (o *CreateModelRequest) GetTargets() []ModelTarget {
+func (o *ModelSpec) GetTargets() []ModelTarget {
 	if o == nil {
 		var ret []ModelTarget
 		return ret
@@ -232,7 +206,7 @@ func (o *CreateModelRequest) GetTargets() []ModelTarget {
 
 // GetTargetsOk returns a tuple with the Targets field value
 // and a boolean to check if the value has been set.
-func (o *CreateModelRequest) GetTargetsOk() ([]ModelTarget, bool) {
+func (o *ModelSpec) GetTargetsOk() ([]ModelTarget, bool) {
 	if o == nil {
 		return nil, false
 	}
@@ -240,12 +214,12 @@ func (o *CreateModelRequest) GetTargetsOk() ([]ModelTarget, bool) {
 }
 
 // SetTargets sets field value
-func (o *CreateModelRequest) SetTargets(v []ModelTarget) {
+func (o *ModelSpec) SetTargets(v []ModelTarget) {
 	o.Targets = v
 }
 
 // GetRouting returns the Routing field value if set, zero value otherwise.
-func (o *CreateModelRequest) GetRouting() ModelRouting {
+func (o *ModelSpec) GetRouting() ModelRouting {
 	if o == nil || IsNil(o.Routing) {
 		var ret ModelRouting
 		return ret
@@ -255,7 +229,7 @@ func (o *CreateModelRequest) GetRouting() ModelRouting {
 
 // GetRoutingOk returns a tuple with the Routing field value if set, nil otherwise
 // and a boolean to check if the value has been set.
-func (o *CreateModelRequest) GetRoutingOk() (*ModelRouting, bool) {
+func (o *ModelSpec) GetRoutingOk() (*ModelRouting, bool) {
 	if o == nil || IsNil(o.Routing) {
 		return nil, false
 	}
@@ -263,7 +237,7 @@ func (o *CreateModelRequest) GetRoutingOk() (*ModelRouting, bool) {
 }
 
 // HasRouting returns a boolean if a field has been set.
-func (o *CreateModelRequest) HasRouting() bool {
+func (o *ModelSpec) HasRouting() bool {
 	if o != nil && !IsNil(o.Routing) {
 		return true
 	}
@@ -272,12 +246,12 @@ func (o *CreateModelRequest) HasRouting() bool {
 }
 
 // SetRouting gets a reference to the given ModelRouting and assigns it to the Routing field.
-func (o *CreateModelRequest) SetRouting(v ModelRouting) {
+func (o *ModelSpec) SetRouting(v ModelRouting) {
 	o.Routing = &v
 }
 
 // GetPolicies returns the Policies field value if set, zero value otherwise.
-func (o *CreateModelRequest) GetPolicies() []GatewayPolicy {
+func (o *ModelSpec) GetPolicies() []GatewayPolicy {
 	if o == nil || IsNil(o.Policies) {
 		var ret []GatewayPolicy
 		return ret
@@ -287,7 +261,7 @@ func (o *CreateModelRequest) GetPolicies() []GatewayPolicy {
 
 // GetPoliciesOk returns a tuple with the Policies field value if set, nil otherwise
 // and a boolean to check if the value has been set.
-func (o *CreateModelRequest) GetPoliciesOk() ([]GatewayPolicy, bool) {
+func (o *ModelSpec) GetPoliciesOk() ([]GatewayPolicy, bool) {
 	if o == nil || IsNil(o.Policies) {
 		return nil, false
 	}
@@ -295,7 +269,7 @@ func (o *CreateModelRequest) GetPoliciesOk() ([]GatewayPolicy, bool) {
 }
 
 // HasPolicies returns a boolean if a field has been set.
-func (o *CreateModelRequest) HasPolicies() bool {
+func (o *ModelSpec) HasPolicies() bool {
 	if o != nil && !IsNil(o.Policies) {
 		return true
 	}
@@ -304,12 +278,12 @@ func (o *CreateModelRequest) HasPolicies() bool {
 }
 
 // SetPolicies gets a reference to the given []GatewayPolicy and assigns it to the Policies field.
-func (o *CreateModelRequest) SetPolicies(v []GatewayPolicy) {
+func (o *ModelSpec) SetPolicies(v []GatewayPolicy) {
 	o.Policies = v
 }
 
 // GetFaultPolicies returns the FaultPolicies field value if set, zero value otherwise.
-func (o *CreateModelRequest) GetFaultPolicies() []GatewayPolicy {
+func (o *ModelSpec) GetFaultPolicies() []GatewayPolicy {
 	if o == nil || IsNil(o.FaultPolicies) {
 		var ret []GatewayPolicy
 		return ret
@@ -319,7 +293,7 @@ func (o *CreateModelRequest) GetFaultPolicies() []GatewayPolicy {
 
 // GetFaultPoliciesOk returns a tuple with the FaultPolicies field value if set, nil otherwise
 // and a boolean to check if the value has been set.
-func (o *CreateModelRequest) GetFaultPoliciesOk() ([]GatewayPolicy, bool) {
+func (o *ModelSpec) GetFaultPoliciesOk() ([]GatewayPolicy, bool) {
 	if o == nil || IsNil(o.FaultPolicies) {
 		return nil, false
 	}
@@ -327,7 +301,7 @@ func (o *CreateModelRequest) GetFaultPoliciesOk() ([]GatewayPolicy, bool) {
 }
 
 // HasFaultPolicies returns a boolean if a field has been set.
-func (o *CreateModelRequest) HasFaultPolicies() bool {
+func (o *ModelSpec) HasFaultPolicies() bool {
 	if o != nil && !IsNil(o.FaultPolicies) {
 		return true
 	}
@@ -336,11 +310,43 @@ func (o *CreateModelRequest) HasFaultPolicies() bool {
 }
 
 // SetFaultPolicies gets a reference to the given []GatewayPolicy and assigns it to the FaultPolicies field.
-func (o *CreateModelRequest) SetFaultPolicies(v []GatewayPolicy) {
+func (o *ModelSpec) SetFaultPolicies(v []GatewayPolicy) {
 	o.FaultPolicies = v
 }
 
-func (o CreateModelRequest) MarshalJSON() ([]byte, error) {
+// GetGateways returns the Gateways field value if set, zero value otherwise.
+func (o *ModelSpec) GetGateways() []string {
+	if o == nil || IsNil(o.Gateways) {
+		var ret []string
+		return ret
+	}
+	return o.Gateways
+}
+
+// GetGatewaysOk returns a tuple with the Gateways field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *ModelSpec) GetGatewaysOk() ([]string, bool) {
+	if o == nil || IsNil(o.Gateways) {
+		return nil, false
+	}
+	return o.Gateways, true
+}
+
+// HasGateways returns a boolean if a field has been set.
+func (o *ModelSpec) HasGateways() bool {
+	if o != nil && !IsNil(o.Gateways) {
+		return true
+	}
+
+	return false
+}
+
+// SetGateways gets a reference to the given []string and assigns it to the Gateways field.
+func (o *ModelSpec) SetGateways(v []string) {
+	o.Gateways = v
+}
+
+func (o ModelSpec) MarshalJSON() ([]byte, error) {
 	toSerialize, err := o.ToMap()
 	if err != nil {
 		return []byte{}, err
@@ -348,10 +354,9 @@ func (o CreateModelRequest) MarshalJSON() ([]byte, error) {
 	return json.Marshal(toSerialize)
 }
 
-func (o CreateModelRequest) ToMap() (map[string]interface{}, error) {
+func (o ModelSpec) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
-	toSerialize["id"] = o.Id
-	toSerialize["name"] = o.Name
+	toSerialize["displayName"] = o.DisplayName
 	if !IsNil(o.Description) {
 		toSerialize["description"] = o.Description
 	}
@@ -370,41 +375,44 @@ func (o CreateModelRequest) ToMap() (map[string]interface{}, error) {
 	if !IsNil(o.FaultPolicies) {
 		toSerialize["faultPolicies"] = o.FaultPolicies
 	}
+	if !IsNil(o.Gateways) {
+		toSerialize["gateways"] = o.Gateways
+	}
 	return toSerialize, nil
 }
 
-type NullableCreateModelRequest struct {
-	value *CreateModelRequest
+type NullableModelSpec struct {
+	value *ModelSpec
 	isSet bool
 }
 
-func (v NullableCreateModelRequest) Get() *CreateModelRequest {
+func (v NullableModelSpec) Get() *ModelSpec {
 	return v.value
 }
 
-func (v *NullableCreateModelRequest) Set(val *CreateModelRequest) {
+func (v *NullableModelSpec) Set(val *ModelSpec) {
 	v.value = val
 	v.isSet = true
 }
 
-func (v NullableCreateModelRequest) IsSet() bool {
+func (v NullableModelSpec) IsSet() bool {
 	return v.isSet
 }
 
-func (v *NullableCreateModelRequest) Unset() {
+func (v *NullableModelSpec) Unset() {
 	v.value = nil
 	v.isSet = false
 }
 
-func NewNullableCreateModelRequest(val *CreateModelRequest) *NullableCreateModelRequest {
-	return &NullableCreateModelRequest{value: val, isSet: true}
+func NewNullableModelSpec(val *ModelSpec) *NullableModelSpec {
+	return &NullableModelSpec{value: val, isSet: true}
 }
 
-func (v NullableCreateModelRequest) MarshalJSON() ([]byte, error) {
+func (v NullableModelSpec) MarshalJSON() ([]byte, error) {
 	return json.Marshal(v.value)
 }
 
-func (v *NullableCreateModelRequest) UnmarshalJSON(src []byte) error {
+func (v *NullableModelSpec) UnmarshalJSON(src []byte) error {
 	v.isSet = true
 	return json.Unmarshal(src, &v.value)
 }

@@ -23,59 +23,49 @@ import (
 type ModelsAPIService service
 
 type ApiCreateModelRequest struct {
-	ctx                context.Context
-	ApiService         *ModelsAPIService
-	orgName            string
-	createModelRequest *CreateModelRequest
+	ctx           context.Context
+	ApiService    *ModelsAPIService
+	modelDocument *ModelDocument
 }
 
-func (r ApiCreateModelRequest) CreateModelRequest(createModelRequest CreateModelRequest) ApiCreateModelRequest {
-	r.createModelRequest = &createModelRequest
+func (r ApiCreateModelRequest) ModelDocument(modelDocument ModelDocument) ApiCreateModelRequest {
+	r.modelDocument = &modelDocument
 	return r
 }
 
-func (r ApiCreateModelRequest) Execute() (*ModelResponse, *http.Response, error) {
+func (r ApiCreateModelRequest) Execute() (*ModelDocument, *http.Response, error) {
 	return r.ApiService.CreateModelExecute(r)
 }
 
 /*
 CreateModel Create a Model
 
-Creates a Model. It is not deployed until a deployment is created.
+Creates a Model. A non-empty `spec.gateways` also deploys it to those gateways in the same call; any
+Models-only provider it targets goes to each of those gateways with it.
 
-Validated on save (G16), each failure a 400 naming the field:
+Refused with 409 MODEL_EXISTS (name taken), MODEL_NAME_TAKEN (spec.modelName used by another Model),
+PROVIDER_ROUTE_CLOSED (a target's provider route lets nothing through), or PROVIDER_NOT_DEPLOYED (a target's
+provider has its own route and is not on a gateway in spec.gateways). 400 names the invalid field.
 
-  - every target names an existing LLM provider in the organization;
-
-  - (provider, name) is unique among the targets, and alias is unique;
-
-  - routing is set when there are 2+ targets, names a supported router,
-    and its params name targets by alias or name;
-
-  - every endpoint exists; a provider whose template differs from the
-    endpoint's inbound format has a transformer on that endpoint.
-
-    @param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
-    @param orgName Organization name/handle
-    @return ApiCreateModelRequest
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@return ApiCreateModelRequest
 */
-func (a *ModelsAPIService) CreateModel(ctx context.Context, orgName string) ApiCreateModelRequest {
+func (a *ModelsAPIService) CreateModel(ctx context.Context) ApiCreateModelRequest {
 	return ApiCreateModelRequest{
 		ApiService: a,
 		ctx:        ctx,
-		orgName:    orgName,
 	}
 }
 
 // Execute executes the request
 //
-//	@return ModelResponse
-func (a *ModelsAPIService) CreateModelExecute(r ApiCreateModelRequest) (*ModelResponse, *http.Response, error) {
+//	@return ModelDocument
+func (a *ModelsAPIService) CreateModelExecute(r ApiCreateModelRequest) (*ModelDocument, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodPost
 		localVarPostBody    interface{}
 		formFiles           []formFile
-		localVarReturnValue *ModelResponse
+		localVarReturnValue *ModelDocument
 	)
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "ModelsAPIService.CreateModel")
@@ -83,14 +73,13 @@ func (a *ModelsAPIService) CreateModelExecute(r ApiCreateModelRequest) (*ModelRe
 		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
-	localVarPath := localBasePath + "/orgs/{orgName}/models"
-	localVarPath = strings.Replace(localVarPath, "{"+"orgName"+"}", url.PathEscape(parameterValueToString(r.orgName, "orgName")), -1)
+	localVarPath := localBasePath + "/models"
 
 	localVarHeaderParams := make(map[string]string)
 	localVarQueryParams := url.Values{}
 	localVarFormParams := url.Values{}
-	if r.createModelRequest == nil {
-		return localVarReturnValue, nil, reportError("createModelRequest is required and must be specified")
+	if r.modelDocument == nil {
+		return localVarReturnValue, nil, reportError("modelDocument is required and must be specified")
 	}
 
 	// to determine the Content-Type header
@@ -111,7 +100,7 @@ func (a *ModelsAPIService) CreateModelExecute(r ApiCreateModelRequest) (*ModelRe
 		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
 	}
 	// body params
-	localVarPostBody = r.createModelRequest
+	localVarPostBody = r.modelDocument
 	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
 	if err != nil {
 		return localVarReturnValue, nil, err
@@ -192,10 +181,182 @@ func (a *ModelsAPIService) CreateModelExecute(r ApiCreateModelRequest) (*ModelRe
 	return localVarReturnValue, localVarHTTPResponse, nil
 }
 
+type ApiCreateModelAPIKeyRequest struct {
+	ctx                    context.Context
+	ApiService             *ModelsAPIService
+	modelId                string
+	createLLMAPIKeyRequest *CreateLLMAPIKeyRequest
+}
+
+func (r ApiCreateModelAPIKeyRequest) CreateLLMAPIKeyRequest(createLLMAPIKeyRequest CreateLLMAPIKeyRequest) ApiCreateModelAPIKeyRequest {
+	r.createLLMAPIKeyRequest = &createLLMAPIKeyRequest
+	return r
+}
+
+func (r ApiCreateModelAPIKeyRequest) Execute() (*CreateLLMAPIKeyResponse, *http.Response, error) {
+	return r.ApiService.CreateModelAPIKeyExecute(r)
+}
+
+/*
+CreateModelAPIKey Create a Model API key
+
+Creates a key that calls this Model only, on every endpoint that serves it and checks API keys. amp-api stores
+a hash and sends apikey.created to the gateways the Model is placed on; the value is returned once. A key with
+the same name is replaced (shared behaviour; see the open question in the feature doc).
+
+Refused with 409 MODEL_KEY_UNCHECKABLE when none of the Model's endpoints checks API keys.
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@param modelId The Model's name (metadata.name) or UUID (metadata.uid)
+	@return ApiCreateModelAPIKeyRequest
+*/
+func (a *ModelsAPIService) CreateModelAPIKey(ctx context.Context, modelId string) ApiCreateModelAPIKeyRequest {
+	return ApiCreateModelAPIKeyRequest{
+		ApiService: a,
+		ctx:        ctx,
+		modelId:    modelId,
+	}
+}
+
+// Execute executes the request
+//
+//	@return CreateLLMAPIKeyResponse
+func (a *ModelsAPIService) CreateModelAPIKeyExecute(r ApiCreateModelAPIKeyRequest) (*CreateLLMAPIKeyResponse, *http.Response, error) {
+	var (
+		localVarHTTPMethod  = http.MethodPost
+		localVarPostBody    interface{}
+		formFiles           []formFile
+		localVarReturnValue *CreateLLMAPIKeyResponse
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "ModelsAPIService.CreateModelAPIKey")
+	if err != nil {
+		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/models/{modelId}/api-keys"
+	localVarPath = strings.Replace(localVarPath, "{"+"modelId"+"}", url.PathEscape(parameterValueToString(r.modelId, "modelId")), -1)
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+	if r.createLLMAPIKeyRequest == nil {
+		return localVarReturnValue, nil, reportError("createLLMAPIKeyRequest is required and must be specified")
+	}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{"application/json"}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{"application/json"}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	// body params
+	localVarPostBody = r.createLLMAPIKeyRequest
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return localVarReturnValue, nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarReturnValue, localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarReturnValue, localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		if localVarHTTPResponse.StatusCode == 400 {
+			var v ErrorResponse
+			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
+			if err != nil {
+				newErr.error = err.Error()
+				return localVarReturnValue, localVarHTTPResponse, newErr
+			}
+			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
+			newErr.model = v
+			return localVarReturnValue, localVarHTTPResponse, newErr
+		}
+		if localVarHTTPResponse.StatusCode == 401 {
+			var v ErrorResponse
+			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
+			if err != nil {
+				newErr.error = err.Error()
+				return localVarReturnValue, localVarHTTPResponse, newErr
+			}
+			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
+			newErr.model = v
+			return localVarReturnValue, localVarHTTPResponse, newErr
+		}
+		if localVarHTTPResponse.StatusCode == 404 {
+			var v ErrorResponse
+			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
+			if err != nil {
+				newErr.error = err.Error()
+				return localVarReturnValue, localVarHTTPResponse, newErr
+			}
+			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
+			newErr.model = v
+			return localVarReturnValue, localVarHTTPResponse, newErr
+		}
+		if localVarHTTPResponse.StatusCode == 409 {
+			var v ErrorResponse
+			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
+			if err != nil {
+				newErr.error = err.Error()
+				return localVarReturnValue, localVarHTTPResponse, newErr
+			}
+			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
+			newErr.model = v
+			return localVarReturnValue, localVarHTTPResponse, newErr
+		}
+		if localVarHTTPResponse.StatusCode == 500 {
+			var v ErrorResponse
+			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
+			if err != nil {
+				newErr.error = err.Error()
+				return localVarReturnValue, localVarHTTPResponse, newErr
+			}
+			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
+			newErr.model = v
+		}
+		return localVarReturnValue, localVarHTTPResponse, newErr
+	}
+
+	err = a.client.decode(&localVarReturnValue, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
+	if err != nil {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: err.Error(),
+		}
+		return localVarReturnValue, localVarHTTPResponse, newErr
+	}
+
+	return localVarReturnValue, localVarHTTPResponse, nil
+}
+
 type ApiDeleteModelRequest struct {
 	ctx        context.Context
 	ApiService *ModelsAPIService
-	orgName    string
 	modelId    string
 }
 
@@ -206,18 +367,17 @@ func (r ApiDeleteModelRequest) Execute() (*http.Response, error) {
 /*
 DeleteModel Delete a Model
 
-Undeploys the Model from every gateway, revokes its Model keys and the target credentials amp-api created for it, then deletes it. Refused with 409 while an agent model config uses it.
+Undeploys the Model from every gateway, revokes its API keys and removes it. Refused with 409 MODEL_IN_USE while
+an agent's model configuration binds it.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
-	@param orgName Organization name/handle
-	@param modelId Model UUID
+	@param modelId The Model's name (metadata.name) or UUID (metadata.uid)
 	@return ApiDeleteModelRequest
 */
-func (a *ModelsAPIService) DeleteModel(ctx context.Context, orgName string, modelId string) ApiDeleteModelRequest {
+func (a *ModelsAPIService) DeleteModel(ctx context.Context, modelId string) ApiDeleteModelRequest {
 	return ApiDeleteModelRequest{
 		ApiService: a,
 		ctx:        ctx,
-		orgName:    orgName,
 		modelId:    modelId,
 	}
 }
@@ -235,8 +395,7 @@ func (a *ModelsAPIService) DeleteModelExecute(r ApiDeleteModelRequest) (*http.Re
 		return nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
-	localVarPath := localBasePath + "/orgs/{orgName}/models/{modelId}"
-	localVarPath = strings.Replace(localVarPath, "{"+"orgName"+"}", url.PathEscape(parameterValueToString(r.orgName, "orgName")), -1)
+	localVarPath := localBasePath + "/models/{modelId}"
 	localVarPath = strings.Replace(localVarPath, "{"+"modelId"+"}", url.PathEscape(parameterValueToString(r.modelId, "modelId")), -1)
 
 	localVarHeaderParams := make(map[string]string)
@@ -334,40 +493,39 @@ func (a *ModelsAPIService) DeleteModelExecute(r ApiDeleteModelRequest) (*http.Re
 type ApiGetModelRequest struct {
 	ctx        context.Context
 	ApiService *ModelsAPIService
-	orgName    string
 	modelId    string
 }
 
-func (r ApiGetModelRequest) Execute() (*ModelResponse, *http.Response, error) {
+func (r ApiGetModelRequest) Execute() (*ModelDocument, *http.Response, error) {
 	return r.ApiService.GetModelExecute(r)
 }
 
 /*
 GetModel Get a Model
 
+The Model document, with its placement in status.gateways.
+
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
-	@param orgName Organization name/handle
-	@param modelId Model UUID
+	@param modelId The Model's name (metadata.name) or UUID (metadata.uid)
 	@return ApiGetModelRequest
 */
-func (a *ModelsAPIService) GetModel(ctx context.Context, orgName string, modelId string) ApiGetModelRequest {
+func (a *ModelsAPIService) GetModel(ctx context.Context, modelId string) ApiGetModelRequest {
 	return ApiGetModelRequest{
 		ApiService: a,
 		ctx:        ctx,
-		orgName:    orgName,
 		modelId:    modelId,
 	}
 }
 
 // Execute executes the request
 //
-//	@return ModelResponse
-func (a *ModelsAPIService) GetModelExecute(r ApiGetModelRequest) (*ModelResponse, *http.Response, error) {
+//	@return ModelDocument
+func (a *ModelsAPIService) GetModelExecute(r ApiGetModelRequest) (*ModelDocument, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodGet
 		localVarPostBody    interface{}
 		formFiles           []formFile
-		localVarReturnValue *ModelResponse
+		localVarReturnValue *ModelDocument
 	)
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "ModelsAPIService.GetModel")
@@ -375,8 +533,143 @@ func (a *ModelsAPIService) GetModelExecute(r ApiGetModelRequest) (*ModelResponse
 		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
-	localVarPath := localBasePath + "/orgs/{orgName}/models/{modelId}"
-	localVarPath = strings.Replace(localVarPath, "{"+"orgName"+"}", url.PathEscape(parameterValueToString(r.orgName, "orgName")), -1)
+	localVarPath := localBasePath + "/models/{modelId}"
+	localVarPath = strings.Replace(localVarPath, "{"+"modelId"+"}", url.PathEscape(parameterValueToString(r.modelId, "modelId")), -1)
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{"application/json"}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return localVarReturnValue, nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarReturnValue, localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarReturnValue, localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		if localVarHTTPResponse.StatusCode == 401 {
+			var v ErrorResponse
+			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
+			if err != nil {
+				newErr.error = err.Error()
+				return localVarReturnValue, localVarHTTPResponse, newErr
+			}
+			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
+			newErr.model = v
+			return localVarReturnValue, localVarHTTPResponse, newErr
+		}
+		if localVarHTTPResponse.StatusCode == 404 {
+			var v ErrorResponse
+			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
+			if err != nil {
+				newErr.error = err.Error()
+				return localVarReturnValue, localVarHTTPResponse, newErr
+			}
+			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
+			newErr.model = v
+			return localVarReturnValue, localVarHTTPResponse, newErr
+		}
+		if localVarHTTPResponse.StatusCode == 500 {
+			var v ErrorResponse
+			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
+			if err != nil {
+				newErr.error = err.Error()
+				return localVarReturnValue, localVarHTTPResponse, newErr
+			}
+			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
+			newErr.model = v
+		}
+		return localVarReturnValue, localVarHTTPResponse, newErr
+	}
+
+	err = a.client.decode(&localVarReturnValue, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
+	if err != nil {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: err.Error(),
+		}
+		return localVarReturnValue, localVarHTTPResponse, newErr
+	}
+
+	return localVarReturnValue, localVarHTTPResponse, nil
+}
+
+type ApiListModelAPIKeysRequest struct {
+	ctx        context.Context
+	ApiService *ModelsAPIService
+	modelId    string
+}
+
+func (r ApiListModelAPIKeysRequest) Execute() (*ListAPIKeysResponse, *http.Response, error) {
+	return r.ApiService.ListModelAPIKeysExecute(r)
+}
+
+/*
+ListModelAPIKeys List a Model's API keys
+
+Masked values only. Keys AMP issued to agents are included; their names start with `agent-`.
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@param modelId The Model's name (metadata.name) or UUID (metadata.uid)
+	@return ApiListModelAPIKeysRequest
+*/
+func (a *ModelsAPIService) ListModelAPIKeys(ctx context.Context, modelId string) ApiListModelAPIKeysRequest {
+	return ApiListModelAPIKeysRequest{
+		ApiService: a,
+		ctx:        ctx,
+		modelId:    modelId,
+	}
+}
+
+// Execute executes the request
+//
+//	@return ListAPIKeysResponse
+func (a *ModelsAPIService) ListModelAPIKeysExecute(r ApiListModelAPIKeysRequest) (*ListAPIKeysResponse, *http.Response, error) {
+	var (
+		localVarHTTPMethod  = http.MethodGet
+		localVarPostBody    interface{}
+		formFiles           []formFile
+		localVarReturnValue *ListAPIKeysResponse
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "ModelsAPIService.ListModelAPIKeys")
+	if err != nil {
+		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/models/{modelId}/api-keys"
 	localVarPath = strings.Replace(localVarPath, "{"+"modelId"+"}", url.PathEscape(parameterValueToString(r.modelId, "modelId")), -1)
 
 	localVarHeaderParams := make(map[string]string)
@@ -470,14 +763,13 @@ func (a *ModelsAPIService) GetModelExecute(r ApiGetModelRequest) (*ModelResponse
 }
 
 type ApiListModelsRequest struct {
-	ctx           context.Context
-	ApiService    *ModelsAPIService
-	orgName       string
-	limit         *int32
-	offset        *int32
-	providerId    *string
-	endpointId    *string
-	environmentId *string
+	ctx        context.Context
+	ApiService *ModelsAPIService
+	limit      *int32
+	offset     *int32
+	provider   *string
+	endpoint   *string
+	gateway    *string
 }
 
 func (r ApiListModelsRequest) Limit(limit int32) ApiListModelsRequest {
@@ -490,21 +782,21 @@ func (r ApiListModelsRequest) Offset(offset int32) ApiListModelsRequest {
 	return r
 }
 
-// Only Models with a target on this LLM provider (UUID)
-func (r ApiListModelsRequest) ProviderId(providerId string) ApiListModelsRequest {
-	r.providerId = &providerId
+// Only Models with a target on this LLM provider (name or UUID)
+func (r ApiListModelsRequest) Provider(provider string) ApiListModelsRequest {
+	r.provider = &provider
 	return r
 }
 
-// Only Models served on this Model endpoint (handle, e.g. openai)
-func (r ApiListModelsRequest) EndpointId(endpointId string) ApiListModelsRequest {
-	r.endpointId = &endpointId
+// Only Models served on this model endpoint (name)
+func (r ApiListModelsRequest) Endpoint(endpoint string) ApiListModelsRequest {
+	r.endpoint = &endpoint
 	return r
 }
 
-// Only Models deployed in this environment
-func (r ApiListModelsRequest) EnvironmentId(environmentId string) ApiListModelsRequest {
-	r.environmentId = &environmentId
+// Only Models placed on this gateway (UUID)
+func (r ApiListModelsRequest) Gateway(gateway string) ApiListModelsRequest {
+	r.gateway = &gateway
 	return r
 }
 
@@ -515,17 +807,15 @@ func (r ApiListModelsRequest) Execute() (*ModelListResponse, *http.Response, err
 /*
 ListModels List Models
 
-Paginated list of the organization's Models. With providerId, only the Models with a target on that provider (G24; answered from amp-api's Model-target mapping, not from the gateway).
+Each item is a Model document. `status.gateways` reports where it is placed and the state on each gateway.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
-	@param orgName Organization name/handle
 	@return ApiListModelsRequest
 */
-func (a *ModelsAPIService) ListModels(ctx context.Context, orgName string) ApiListModelsRequest {
+func (a *ModelsAPIService) ListModels(ctx context.Context) ApiListModelsRequest {
 	return ApiListModelsRequest{
 		ApiService: a,
 		ctx:        ctx,
-		orgName:    orgName,
 	}
 }
 
@@ -545,8 +835,7 @@ func (a *ModelsAPIService) ListModelsExecute(r ApiListModelsRequest) (*ModelList
 		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
-	localVarPath := localBasePath + "/orgs/{orgName}/models"
-	localVarPath = strings.Replace(localVarPath, "{"+"orgName"+"}", url.PathEscape(parameterValueToString(r.orgName, "orgName")), -1)
+	localVarPath := localBasePath + "/models"
 
 	localVarHeaderParams := make(map[string]string)
 	localVarQueryParams := url.Values{}
@@ -558,14 +847,14 @@ func (a *ModelsAPIService) ListModelsExecute(r ApiListModelsRequest) (*ModelList
 	if r.offset != nil {
 		parameterAddToHeaderOrQuery(localVarQueryParams, "offset", r.offset, "")
 	}
-	if r.providerId != nil {
-		parameterAddToHeaderOrQuery(localVarQueryParams, "providerId", r.providerId, "")
+	if r.provider != nil {
+		parameterAddToHeaderOrQuery(localVarQueryParams, "provider", r.provider, "")
 	}
-	if r.endpointId != nil {
-		parameterAddToHeaderOrQuery(localVarQueryParams, "endpointId", r.endpointId, "")
+	if r.endpoint != nil {
+		parameterAddToHeaderOrQuery(localVarQueryParams, "endpoint", r.endpoint, "")
 	}
-	if r.environmentId != nil {
-		parameterAddToHeaderOrQuery(localVarQueryParams, "environmentId", r.environmentId, "")
+	if r.gateway != nil {
+		parameterAddToHeaderOrQuery(localVarQueryParams, "gateway", r.gateway, "")
 	}
 	// to determine the Content-Type header
 	localVarHTTPContentTypes := []string{}
@@ -653,51 +942,326 @@ func (a *ModelsAPIService) ListModelsExecute(r ApiListModelsRequest) (*ModelList
 	return localVarReturnValue, localVarHTTPResponse, nil
 }
 
-type ApiUpdateModelRequest struct {
-	ctx                context.Context
-	ApiService         *ModelsAPIService
-	orgName            string
-	modelId            string
-	updateModelRequest *UpdateModelRequest
+type ApiRevokeModelAPIKeyRequest struct {
+	ctx        context.Context
+	ApiService *ModelsAPIService
+	modelId    string
+	keyName    string
 }
 
-func (r ApiUpdateModelRequest) UpdateModelRequest(updateModelRequest UpdateModelRequest) ApiUpdateModelRequest {
-	r.updateModelRequest = &updateModelRequest
+func (r ApiRevokeModelAPIKeyRequest) Execute() (*http.Response, error) {
+	return r.ApiService.RevokeModelAPIKeyExecute(r)
+}
+
+/*
+RevokeModelAPIKey Revoke a Model API key
+
+apikey.revoked is sent to the gateways.
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@param modelId The Model's name (metadata.name) or UUID (metadata.uid)
+	@param keyName
+	@return ApiRevokeModelAPIKeyRequest
+*/
+func (a *ModelsAPIService) RevokeModelAPIKey(ctx context.Context, modelId string, keyName string) ApiRevokeModelAPIKeyRequest {
+	return ApiRevokeModelAPIKeyRequest{
+		ApiService: a,
+		ctx:        ctx,
+		modelId:    modelId,
+		keyName:    keyName,
+	}
+}
+
+// Execute executes the request
+func (a *ModelsAPIService) RevokeModelAPIKeyExecute(r ApiRevokeModelAPIKeyRequest) (*http.Response, error) {
+	var (
+		localVarHTTPMethod = http.MethodDelete
+		localVarPostBody   interface{}
+		formFiles          []formFile
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "ModelsAPIService.RevokeModelAPIKey")
+	if err != nil {
+		return nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/models/{modelId}/api-keys/{keyName}"
+	localVarPath = strings.Replace(localVarPath, "{"+"modelId"+"}", url.PathEscape(parameterValueToString(r.modelId, "modelId")), -1)
+	localVarPath = strings.Replace(localVarPath, "{"+"keyName"+"}", url.PathEscape(parameterValueToString(r.keyName, "keyName")), -1)
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{"application/json"}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		if localVarHTTPResponse.StatusCode == 401 {
+			var v ErrorResponse
+			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
+			if err != nil {
+				newErr.error = err.Error()
+				return localVarHTTPResponse, newErr
+			}
+			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
+			newErr.model = v
+			return localVarHTTPResponse, newErr
+		}
+		if localVarHTTPResponse.StatusCode == 404 {
+			var v ErrorResponse
+			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
+			if err != nil {
+				newErr.error = err.Error()
+				return localVarHTTPResponse, newErr
+			}
+			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
+			newErr.model = v
+			return localVarHTTPResponse, newErr
+		}
+		if localVarHTTPResponse.StatusCode == 500 {
+			var v ErrorResponse
+			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
+			if err != nil {
+				newErr.error = err.Error()
+				return localVarHTTPResponse, newErr
+			}
+			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
+			newErr.model = v
+		}
+		return localVarHTTPResponse, newErr
+	}
+
+	return localVarHTTPResponse, nil
+}
+
+type ApiRotateModelAPIKeyRequest struct {
+	ctx                    context.Context
+	ApiService             *ModelsAPIService
+	modelId                string
+	keyName                string
+	rotateLLMAPIKeyRequest *RotateLLMAPIKeyRequest
+}
+
+func (r ApiRotateModelAPIKeyRequest) RotateLLMAPIKeyRequest(rotateLLMAPIKeyRequest RotateLLMAPIKeyRequest) ApiRotateModelAPIKeyRequest {
+	r.rotateLLMAPIKeyRequest = &rotateLLMAPIKeyRequest
 	return r
 }
 
-func (r ApiUpdateModelRequest) Execute() (*ModelResponse, *http.Response, error) {
+func (r ApiRotateModelAPIKeyRequest) Execute() (*CreateLLMAPIKeyResponse, *http.Response, error) {
+	return r.ApiService.RotateModelAPIKeyExecute(r)
+}
+
+/*
+RotateModelAPIKey Rotate a Model API key
+
+The new value is returned once; apikey.updated is sent to the gateways.
+
+	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
+	@param modelId The Model's name (metadata.name) or UUID (metadata.uid)
+	@param keyName
+	@return ApiRotateModelAPIKeyRequest
+*/
+func (a *ModelsAPIService) RotateModelAPIKey(ctx context.Context, modelId string, keyName string) ApiRotateModelAPIKeyRequest {
+	return ApiRotateModelAPIKeyRequest{
+		ApiService: a,
+		ctx:        ctx,
+		modelId:    modelId,
+		keyName:    keyName,
+	}
+}
+
+// Execute executes the request
+//
+//	@return CreateLLMAPIKeyResponse
+func (a *ModelsAPIService) RotateModelAPIKeyExecute(r ApiRotateModelAPIKeyRequest) (*CreateLLMAPIKeyResponse, *http.Response, error) {
+	var (
+		localVarHTTPMethod  = http.MethodPut
+		localVarPostBody    interface{}
+		formFiles           []formFile
+		localVarReturnValue *CreateLLMAPIKeyResponse
+	)
+
+	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "ModelsAPIService.RotateModelAPIKey")
+	if err != nil {
+		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+	}
+
+	localVarPath := localBasePath + "/models/{modelId}/api-keys/{keyName}"
+	localVarPath = strings.Replace(localVarPath, "{"+"modelId"+"}", url.PathEscape(parameterValueToString(r.modelId, "modelId")), -1)
+	localVarPath = strings.Replace(localVarPath, "{"+"keyName"+"}", url.PathEscape(parameterValueToString(r.keyName, "keyName")), -1)
+
+	localVarHeaderParams := make(map[string]string)
+	localVarQueryParams := url.Values{}
+	localVarFormParams := url.Values{}
+
+	// to determine the Content-Type header
+	localVarHTTPContentTypes := []string{"application/json"}
+
+	// set Content-Type header
+	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
+	if localVarHTTPContentType != "" {
+		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
+	}
+
+	// to determine the Accept header
+	localVarHTTPHeaderAccepts := []string{"application/json"}
+
+	// set Accept header
+	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
+	if localVarHTTPHeaderAccept != "" {
+		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	// body params
+	localVarPostBody = r.rotateLLMAPIKeyRequest
+	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
+	if err != nil {
+		return localVarReturnValue, nil, err
+	}
+
+	localVarHTTPResponse, err := a.client.callAPI(req)
+	if err != nil || localVarHTTPResponse == nil {
+		return localVarReturnValue, localVarHTTPResponse, err
+	}
+
+	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
+	localVarHTTPResponse.Body.Close()
+	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
+	if err != nil {
+		return localVarReturnValue, localVarHTTPResponse, err
+	}
+
+	if localVarHTTPResponse.StatusCode >= 300 {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: localVarHTTPResponse.Status,
+		}
+		if localVarHTTPResponse.StatusCode == 401 {
+			var v ErrorResponse
+			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
+			if err != nil {
+				newErr.error = err.Error()
+				return localVarReturnValue, localVarHTTPResponse, newErr
+			}
+			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
+			newErr.model = v
+			return localVarReturnValue, localVarHTTPResponse, newErr
+		}
+		if localVarHTTPResponse.StatusCode == 404 {
+			var v ErrorResponse
+			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
+			if err != nil {
+				newErr.error = err.Error()
+				return localVarReturnValue, localVarHTTPResponse, newErr
+			}
+			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
+			newErr.model = v
+			return localVarReturnValue, localVarHTTPResponse, newErr
+		}
+		if localVarHTTPResponse.StatusCode == 500 {
+			var v ErrorResponse
+			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
+			if err != nil {
+				newErr.error = err.Error()
+				return localVarReturnValue, localVarHTTPResponse, newErr
+			}
+			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
+			newErr.model = v
+		}
+		return localVarReturnValue, localVarHTTPResponse, newErr
+	}
+
+	err = a.client.decode(&localVarReturnValue, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
+	if err != nil {
+		newErr := &GenericOpenAPIError{
+			body:  localVarBody,
+			error: err.Error(),
+		}
+		return localVarReturnValue, localVarHTTPResponse, newErr
+	}
+
+	return localVarReturnValue, localVarHTTPResponse, nil
+}
+
+type ApiUpdateModelRequest struct {
+	ctx           context.Context
+	ApiService    *ModelsAPIService
+	modelId       string
+	modelDocument *ModelDocument
+}
+
+func (r ApiUpdateModelRequest) ModelDocument(modelDocument ModelDocument) ApiUpdateModelRequest {
+	r.modelDocument = &modelDocument
+	return r
+}
+
+func (r ApiUpdateModelRequest) Execute() (*ModelDocument, *http.Response, error) {
 	return r.ApiService.UpdateModelExecute(r)
 }
 
 /*
 UpdateModel Update a Model
 
-Replaces the Model's configuration, with the same validation as create. Gateways where the Model is deployed are redeployed with the new configuration. Target credentials amp-api created are kept, created or revoked to match the new targets.
+Replaces the Model's spec. metadata.name must match the Model in the path. An absent `spec.gateways` keeps the
+current placement; a list places it on exactly those gateways, deploying to new ones and undeploying from the
+rest; `[]` undeploys it everywhere. A changed spec is redeployed to every gateway it stays on.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
-	@param orgName Organization name/handle
-	@param modelId Model UUID
+	@param modelId The Model's name (metadata.name) or UUID (metadata.uid)
 	@return ApiUpdateModelRequest
 */
-func (a *ModelsAPIService) UpdateModel(ctx context.Context, orgName string, modelId string) ApiUpdateModelRequest {
+func (a *ModelsAPIService) UpdateModel(ctx context.Context, modelId string) ApiUpdateModelRequest {
 	return ApiUpdateModelRequest{
 		ApiService: a,
 		ctx:        ctx,
-		orgName:    orgName,
 		modelId:    modelId,
 	}
 }
 
 // Execute executes the request
 //
-//	@return ModelResponse
-func (a *ModelsAPIService) UpdateModelExecute(r ApiUpdateModelRequest) (*ModelResponse, *http.Response, error) {
+//	@return ModelDocument
+func (a *ModelsAPIService) UpdateModelExecute(r ApiUpdateModelRequest) (*ModelDocument, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodPut
 		localVarPostBody    interface{}
 		formFiles           []formFile
-		localVarReturnValue *ModelResponse
+		localVarReturnValue *ModelDocument
 	)
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "ModelsAPIService.UpdateModel")
@@ -705,15 +1269,14 @@ func (a *ModelsAPIService) UpdateModelExecute(r ApiUpdateModelRequest) (*ModelRe
 		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
-	localVarPath := localBasePath + "/orgs/{orgName}/models/{modelId}"
-	localVarPath = strings.Replace(localVarPath, "{"+"orgName"+"}", url.PathEscape(parameterValueToString(r.orgName, "orgName")), -1)
+	localVarPath := localBasePath + "/models/{modelId}"
 	localVarPath = strings.Replace(localVarPath, "{"+"modelId"+"}", url.PathEscape(parameterValueToString(r.modelId, "modelId")), -1)
 
 	localVarHeaderParams := make(map[string]string)
 	localVarQueryParams := url.Values{}
 	localVarFormParams := url.Values{}
-	if r.updateModelRequest == nil {
-		return localVarReturnValue, nil, reportError("updateModelRequest is required and must be specified")
+	if r.modelDocument == nil {
+		return localVarReturnValue, nil, reportError("modelDocument is required and must be specified")
 	}
 
 	// to determine the Content-Type header
@@ -734,7 +1297,7 @@ func (a *ModelsAPIService) UpdateModelExecute(r ApiUpdateModelRequest) (*ModelRe
 		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
 	}
 	// body params
-	localVarPostBody = r.updateModelRequest
+	localVarPostBody = r.modelDocument
 	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
 	if err != nil {
 		return localVarReturnValue, nil, err

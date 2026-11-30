@@ -19,8 +19,9 @@ package gwctl
 import (
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
-	"sort"
+	"strings"
 
 	"github.com/google/uuid"
 
@@ -28,22 +29,20 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwconv"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwerr"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwperm"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwspec"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsvc"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/logger"
 )
 
-// ModelController serves Models, model endpoints, their deployments and Model API keys.
+// ModelController serves Models, model endpoints and Model API keys as documents.
 type ModelController interface {
 	ListModels(w http.ResponseWriter, r *http.Request)
 	CreateModel(w http.ResponseWriter, r *http.Request)
 	GetModel(w http.ResponseWriter, r *http.Request)
 	UpdateModel(w http.ResponseWriter, r *http.Request)
 	DeleteModel(w http.ResponseWriter, r *http.Request)
-	DeployModel(w http.ResponseWriter, r *http.Request)
-	ListModelDeployments(w http.ResponseWriter, r *http.Request)
-	UndeployModel(w http.ResponseWriter, r *http.Request)
 	ListModelAPIKeys(w http.ResponseWriter, r *http.Request)
 	CreateModelAPIKey(w http.ResponseWriter, r *http.Request)
 	RotateModelAPIKey(w http.ResponseWriter, r *http.Request)
@@ -54,22 +53,33 @@ type ModelController interface {
 	GetModelEndpoint(w http.ResponseWriter, r *http.Request)
 	UpdateModelEndpoint(w http.ResponseWriter, r *http.Request)
 	DeleteModelEndpoint(w http.ResponseWriter, r *http.Request)
-	DeployModelEndpoint(w http.ResponseWriter, r *http.Request)
-	ListModelEndpointDeployments(w http.ResponseWriter, r *http.Request)
-	UndeployModelEndpoint(w http.ResponseWriter, r *http.Request)
 }
 
 type modelController struct {
 	models      *gwsvc.ModelService
 	deployments *gwsvc.ModelDeploymentService
 	keys        *gwsvc.ModelAPIKeyService
+	perms       *gwsvc.Permissions
 }
 
 // NewModelController creates the Model controller.
 func NewModelController(
 	models *gwsvc.ModelService, deployments *gwsvc.ModelDeploymentService, keys *gwsvc.ModelAPIKeyService,
+	perms *gwsvc.Permissions,
 ) ModelController {
-	return &modelController{models: models, deployments: deployments, keys: keys}
+	return &modelController{models: models, deployments: deployments, keys: keys, perms: perms}
+}
+
+// canDeploy refuses a create or update that places the artifact on gateways when the caller lacks models.deploy.
+// Placement rides on the document (spec.gateways), so no route can declare the permission.
+func (c *modelController) canDeploy(w http.ResponseWriter, r *http.Request) bool {
+	if c.perms == nil || c.perms.Can(r.Context(), strings.TrimPrefix(gwperm.ModelDeploy, gwperm.Module+":")) {
+		return true
+	}
+	modkit.AuditDetail(r.Context(), "reason", "missing-deploy-scope")
+	httpx.WriteErrorResponseWithReason(w, http.StatusForbidden,
+		"Placing it on gateways (spec.gateways) needs the "+gwperm.Scope(gwperm.ModelDeploy)+" permission", "", "FORBIDDEN")
+	return false
 }
 
 // writeModelError maps a Model service error to its status. Messages of caller errors are the error's own text,
@@ -85,27 +95,27 @@ func writeModelError(w http.ResponseWriter, r *http.Request, op string, err erro
 	case errors.Is(err, gwerr.ErrModelExists):
 		httpx.WriteErrorResponseWithReason(w, http.StatusConflict, err.Error(), "", "MODEL_EXISTS")
 	case errors.Is(err, gwerr.ErrModelNameInUse):
-		httpx.WriteErrorResponseWithReason(w, http.StatusConflict, err.Error(), "", "MODEL_NAME_IN_USE")
+		httpx.WriteErrorResponseWithReason(w, http.StatusConflict, err.Error(), "", "MODEL_NAME_TAKEN")
 	case errors.Is(err, gwerr.ErrModelInUse):
 		httpx.WriteErrorResponseWithReason(w, http.StatusConflict, err.Error(), "", "MODEL_IN_USE")
 	case errors.Is(err, gwerr.ErrModelKeyUncheckable):
 		httpx.WriteErrorResponseWithReason(w, http.StatusConflict, err.Error(), "", "MODEL_KEY_UNCHECKABLE")
 	case errors.Is(err, gwerr.ErrModelNotOnGateway):
-		httpx.WriteErrorResponseWithReason(w, http.StatusConflict, err.Error(), "", "MODEL_PREREQUISITE_MISSING")
+		httpx.WriteErrorResponseWithReason(w, http.StatusConflict, err.Error(), "", "PREREQUISITE_NOT_DEPLOYED")
 	case errors.Is(err, gwerr.ErrModelProviderRouteClosed):
 		httpx.WriteErrorResponseWithReason(w, http.StatusConflict, err.Error(), "", "PROVIDER_ROUTE_CLOSED")
 	case errors.Is(err, gwerr.ErrModelEndpointExists):
-		httpx.WriteErrorResponseWithReason(w, http.StatusConflict, err.Error(), "", "ENDPOINT_EXISTS")
+		httpx.WriteErrorResponseWithReason(w, http.StatusConflict, err.Error(), "", "MODEL_ENDPOINT_EXISTS")
 	case errors.Is(err, gwerr.ErrModelEndpointReserved):
-		httpx.WriteErrorResponseWithReason(w, http.StatusConflict, err.Error(), "", "RESERVED_ENDPOINT")
+		httpx.WriteErrorResponseWithReason(w, http.StatusBadRequest, err.Error(), "", "RESERVED_ENDPOINT")
 	case errors.Is(err, gwerr.ErrModelEndpointInUse):
-		httpx.WriteErrorResponseWithReason(w, http.StatusConflict, err.Error(), "", "ENDPOINT_IN_USE")
+		httpx.WriteErrorResponseWithReason(w, http.StatusConflict, err.Error(), "", "MODEL_ENDPOINT_IN_USE")
 	case errors.Is(err, gwerr.ErrContextInUse):
 		httpx.WriteErrorResponseWithReason(w, http.StatusConflict, err.Error(), "", "CONTEXT_IN_USE")
 	case errors.Is(err, gwerr.ErrDeploymentNotActive):
 		httpx.WriteErrorResponse(w, http.StatusConflict, err.Error())
 	case errors.Is(err, httpx.ErrConflict):
-		httpx.WriteErrorResponseWithReason(w, http.StatusConflict, err.Error(), "", "GATEWAY_SELECTION")
+		httpx.WriteErrorResponseWithReason(w, http.StatusConflict, err.Error(), "", "GATEWAY_PLACEMENT")
 	default:
 		logger.GetLogger(r.Context()).Error(op+": failed", "error", err)
 		httpx.WriteErrorResponse(w, http.StatusInternalServerError, "Failed to "+op)
@@ -113,11 +123,28 @@ func writeModelError(w http.ResponseWriter, r *http.Request, op string, err erro
 }
 
 func decode[T any](w http.ResponseWriter, r *http.Request, into *T) bool {
-	if err := json.NewDecoder(r.Body).Decode(into); err != nil {
+	if err := json.NewDecoder(io.LimitReader(r.Body, maxDocumentBytes)).Decode(into); err != nil {
 		httpx.WriteErrorResponseWithReason(w, http.StatusBadRequest, "Invalid request body: "+err.Error(), "", httpx.ErrCodeValidation)
 		return false
 	}
 	return true
+}
+
+func readDocument(w http.ResponseWriter, r *http.Request) ([]byte, bool) {
+	body, err := io.ReadAll(io.LimitReader(r.Body, maxDocumentBytes))
+	if err != nil {
+		httpx.WriteErrorResponse(w, http.StatusBadRequest, "Invalid request body")
+		return nil, false
+	}
+	return body, true
+}
+
+func writeModelDocumentError(w http.ResponseWriter, r *http.Request, op string, err error) {
+	if errors.Is(err, gwconv.ErrDocument) {
+		httpx.WriteErrorResponseWithReason(w, http.StatusBadRequest, err.Error(), "", httpx.ErrCodeValidation)
+		return
+	}
+	writeModelError(w, r, op, err)
 }
 
 func pageParams(r *http.Request) (int, int) {
@@ -135,20 +162,9 @@ func pageParams(r *http.Request) (int, int) {
 	return limit, offset
 }
 
-func optionalQuery(r *http.Request, key string) *string {
-	if v := r.URL.Query().Get(key); v != "" {
-		return &v
-	}
-	return nil
-}
-
-func modelIDParam(w http.ResponseWriter, r *http.Request) (uuid.UUID, bool) {
-	id, err := uuid.Parse(r.PathValue("modelId"))
-	if err != nil {
-		httpx.WriteErrorResponse(w, http.StatusNotFound, gwerr.ErrModelNotFound.Error())
-		return uuid.Nil, false
-	}
-	return id, true
+func pagination(limit, offset int, total int64) gwspec.Pagination {
+	lim, off, tot := int32(limit), int32(offset), int32(total)
+	return gwspec.Pagination{Limit: &lim, Offset: &off, Total: &tot}
 }
 
 func deref(s *string) string {
@@ -156,6 +172,13 @@ func deref(s *string) string {
 		return ""
 	}
 	return *s
+}
+
+func strPtr(s string) *string {
+	if s == "" {
+		return nil
+	}
+	return &s
 }
 
 func routingFromSpec(r *gwspec.ModelRouting) *gwmodels.ModelRouting {
@@ -183,129 +206,95 @@ func policiesToSpec(in []gwmodels.GatewayPolicy) []gwspec.GatewayPolicy {
 	return out
 }
 
-func modelInput(id, name string, description *string, version, modelName string, endpoints []string,
-	targets []gwspec.ModelTarget, routing *gwspec.ModelRouting, policies, faultPolicies []gwspec.GatewayPolicy,
-) *gwsvc.ModelInput {
-	in := &gwsvc.ModelInput{
-		Handle: id, Name: name, Description: deref(description), Version: version, ModelName: modelName,
-		Endpoints: endpoints, Routing: routingFromSpec(routing),
-		Policies: policiesFromSpec(policies), FaultPolicies: policiesFromSpec(faultPolicies),
+// modelID resolves the {modelId} path value, a Model's name or UUID.
+func (c *modelController) modelID(w http.ResponseWriter, r *http.Request, op string) (uuid.UUID, bool) {
+	id, err := c.models.ResolveModel(r.Context(), modkit.OrgID(r.Context()), r.PathValue("modelId"))
+	if err != nil {
+		writeModelError(w, r, op, err)
+		return uuid.Nil, false
 	}
-	for _, t := range targets {
-		in.Targets = append(in.Targets, gwsvc.ModelTargetInput{ProviderID: t.ProviderId, Name: t.Name, Alias: deref(t.Alias)})
-	}
-	return in
+	return id, true
 }
 
-func strPtr(s string) *string {
-	if s == "" {
-		return nil
-	}
-	return &s
-}
-
-func modelResponse(v *gwsvc.ModelView) gwspec.ModelResponse {
-	m := v.Model
-	resp := gwspec.ModelResponse{
-		Uuid: m.UUID.String(), Id: m.Configuration.Handle, Name: m.Configuration.Name,
-		Description: strPtr(m.Description), Version: m.Configuration.Version, ModelName: m.ModelName,
-		Endpoints: m.Configuration.Endpoints, Policies: policiesToSpec(m.Configuration.Policies),
-		FaultPolicies: policiesToSpec(m.Configuration.FaultPolicies), Status: v.Status, Gateways: v.Gateways,
-		CreatedBy: strPtr(m.CreatedBy), CreatedAt: m.CreatedAt(), UpdatedAt: m.UpdatedAt(),
-		Targets: []gwspec.ModelTargetResponse{},
-	}
-	if r := m.Configuration.Routing; r != nil {
-		resp.Routing = &gwspec.ModelRouting{Policy: gwspec.ModelRoutingPolicy{Name: r.Policy.Name, Version: r.Policy.Version}, Params: r.Params}
-	}
-	for _, t := range m.Targets {
-		p := v.Providers[t.ProviderID]
-		resp.Targets = append(resp.Targets, gwspec.ModelTargetResponse{
-			ProviderId: t.ProviderID.String(), Name: t.UpstreamName, Alias: t.Alias,
-			ProviderHandle: strPtr(p.Handle), ProviderName: strPtr(p.Name), ProviderExposure: strPtr(p.Exposure),
-		})
-	}
-	return resp
-}
-
-func modelListItem(v *gwsvc.ModelView) gwspec.ModelListItem {
-	m := v.Model
-	created, updated := m.CreatedAt(), m.UpdatedAt()
-	item := gwspec.ModelListItem{
-		Uuid: m.UUID.String(), Id: m.Configuration.Handle, Name: m.Configuration.Name, ModelName: m.ModelName,
-		Endpoints: m.Configuration.Endpoints, Status: v.Status, Gateways: v.Gateways,
-		CreatedAt: &created, UpdatedAt: &updated,
-	}
-	if m.Configuration.Routing != nil {
-		item.Routing = &m.Configuration.Routing.Policy.Name
-	}
-	seen := map[uuid.UUID]bool{}
-	for _, t := range m.Targets {
-		if seen[t.ProviderID] {
-			continue
-		}
-		seen[t.ProviderID] = true
-		p := v.Providers[t.ProviderID]
-		id := p.UUID.String()
-		item.Providers = append(item.Providers, gwspec.ModelListItemProvidersInner{Uuid: &id, Id: strPtr(p.Handle), Name: strPtr(p.Name)})
-	}
-	return item
-}
+// --- Models --------------------------------------------------------------------------------------------------------
 
 func (c *modelController) ListModels(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	ouID := modkit.OrgID(ctx)
 	limit, offset := pageParams(r)
+	q := r.URL.Query()
 	var filter gwmodels.ModelListFilter
-	if p := r.URL.Query().Get("providerId"); p != "" {
-		id, err := uuid.Parse(p)
+	if p := q.Get("provider"); p != "" {
+		id, err := c.models.ProviderID(ctx, ouID, p)
 		if err != nil {
-			httpx.WriteErrorResponseWithReason(w, http.StatusBadRequest, "providerId must be a UUID", "", httpx.ErrCodeValidation)
+			writeModelError(w, r, "list models", err)
 			return
 		}
 		filter.ProviderID = &id
 	}
-	filter.Endpoint = r.URL.Query().Get("endpointId")
-	var env *uuid.UUID
-	if e := r.URL.Query().Get("environmentId"); e != "" {
-		id, err := uuid.Parse(e)
-		if err != nil {
-			httpx.WriteErrorResponseWithReason(w, http.StatusBadRequest, "environmentId must be a UUID", "", httpx.ErrCodeValidation)
-			return
-		}
-		env = &id
+	filter.Endpoint = q.Get("endpoint")
+	var gateway *string
+	if g := q.Get("gateway"); g != "" {
+		gateway = &g
 	}
-	views, total, err := c.models.ListModels(ctx, ouID, filter, env, limit, offset)
+	views, total, err := c.models.ListModels(ctx, ouID, filter, gateway, limit, offset)
 	if err != nil {
 		writeModelError(w, r, "list models", err)
 		return
 	}
-	items := make([]gwspec.ModelListItem, 0, len(views))
+	docs := make([]gwspec.ModelDocument, 0, len(views))
 	for _, v := range views {
-		items = append(items, modelListItem(v))
+		docs = append(docs, modelDocument(v))
 	}
 	httpx.WriteSuccessResponse(w, http.StatusOK, gwspec.ModelListResponse{
-		Models: items, Total: int32(total), Limit: int32(limit), Offset: int32(offset),
+		Count: int32(len(docs)), List: docs, Pagination: pagination(limit, offset, total),
 	})
 }
 
+// CreateModel creates a Model and, when spec.gateways names any, places it there. A gateway it could not be
+// deployed to does not undo the create: it is reported in status.warnings, as an LLM provider's create does.
 func (c *modelController) CreateModel(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	var req gwspec.CreateModelRequest
-	if !decode(w, r, &req) {
+	ouID := modkit.OrgID(ctx)
+	body, ok := readDocument(w, r)
+	if !ok {
 		return
 	}
-	in := modelInput(req.Id, req.Name, req.Description, req.Version, req.ModelName, req.Endpoints, req.Targets,
-		req.Routing, req.Policies, req.FaultPolicies)
-	v, err := c.models.CreateModel(ctx, modkit.OrgID(ctx), "system", in)
+	doc, _, err := decodeModelDocument(body)
+	if err != nil {
+		writeModelDocumentError(w, r, "create model", err)
+		return
+	}
+	if len(doc.Spec.Gateways) > 0 && !c.canDeploy(w, r) {
+		return
+	}
+	v, err := c.models.CreateModel(ctx, ouID, callerSubject(ctx), modelInputFromDocument(doc))
 	if err != nil {
 		writeModelError(w, r, "create model", err)
 		return
 	}
-	httpx.WriteSuccessResponse(w, http.StatusCreated, modelResponse(v))
+	var warnings []string
+	if len(doc.Spec.Gateways) > 0 {
+		results, err := c.deployments.PlaceModel(ctx, ouID, v.Model.UUID, doc.Spec.Gateways)
+		warnings = placementWarnings(results)
+		if err != nil && len(warnings) == 0 {
+			warnings = []string{"not deployed: " + err.Error()}
+		}
+		if v, err = c.models.GetModel(ctx, ouID, v.Model.UUID); err != nil {
+			writeModelError(w, r, "create model", err)
+			return
+		}
+	}
+	out := modelDocument(v)
+	if len(warnings) > 0 {
+		out.Status.Warnings = warnings
+	}
+	modkit.AuditResource(ctx, "model", v.Model.UUID.String(), v.Model.Configuration.Handle)
+	httpx.WriteSuccessResponse(w, http.StatusCreated, out)
 }
 
 func (c *modelController) GetModel(w http.ResponseWriter, r *http.Request) {
-	id, ok := modelIDParam(w, r)
+	id, ok := c.modelID(w, r, "get model")
 	if !ok {
 		return
 	}
@@ -314,30 +303,71 @@ func (c *modelController) GetModel(w http.ResponseWriter, r *http.Request) {
 		writeModelError(w, r, "get model", err)
 		return
 	}
-	httpx.WriteSuccessResponse(w, http.StatusOK, modelResponse(v))
+	httpx.WriteSuccessResponse(w, http.StatusOK, modelDocument(v))
 }
 
+// UpdateModel replaces a Model's spec. A declared spec.gateways places it on exactly those gateways; the call
+// fails when none of them could be reached, and reports the others in status.warnings.
 func (c *modelController) UpdateModel(w http.ResponseWriter, r *http.Request) {
-	id, ok := modelIDParam(w, r)
+	ctx := r.Context()
+	ouID := modkit.OrgID(ctx)
+	id, ok := c.modelID(w, r, "update model")
 	if !ok {
 		return
 	}
-	var req gwspec.UpdateModelRequest
-	if !decode(w, r, &req) {
+	body, ok := readDocument(w, r)
+	if !ok {
 		return
 	}
-	in := modelInput(req.Id, req.Name, req.Description, req.Version, req.ModelName, req.Endpoints, req.Targets,
-		req.Routing, req.Policies, req.FaultPolicies)
-	v, err := c.models.UpdateModel(r.Context(), modkit.OrgID(r.Context()), id, in)
+	doc, d, err := decodeModelDocument(body)
+	if err != nil {
+		writeModelDocumentError(w, r, "update model", err)
+		return
+	}
+	if d.gatewaysDeclared && !c.canDeploy(w, r) {
+		return
+	}
+	current, err := c.models.GetModel(ctx, ouID, id)
 	if err != nil {
 		writeModelError(w, r, "update model", err)
 		return
 	}
-	httpx.WriteSuccessResponse(w, http.StatusOK, modelResponse(v))
+	if doc.Metadata.Name != current.Model.Configuration.Handle {
+		httpx.WriteErrorResponseWithReason(w, http.StatusBadRequest, "metadata.name does not match the Model in the path", "", httpx.ErrCodeValidation)
+		return
+	}
+	v, err := c.models.UpdateModel(ctx, ouID, id, modelInputFromDocument(doc))
+	if err != nil {
+		writeModelError(w, r, "update model", err)
+		return
+	}
+	var warnings []string
+	if d.gatewaysDeclared {
+		gateways := doc.Spec.Gateways
+		if gateways == nil {
+			gateways = []string{}
+		}
+		results, err := c.deployments.PlaceModel(ctx, ouID, id, gateways)
+		if err != nil {
+			writeModelError(w, r, "update model", err)
+			return
+		}
+		warnings = placementWarnings(results)
+		if v, err = c.models.GetModel(ctx, ouID, id); err != nil {
+			writeModelError(w, r, "update model", err)
+			return
+		}
+	}
+	out := modelDocument(v)
+	if len(warnings) > 0 {
+		out.Status.Warnings = warnings
+	}
+	modkit.AuditResource(ctx, "model", id.String(), v.Model.Configuration.Handle)
+	httpx.WriteSuccessResponse(w, http.StatusOK, out)
 }
 
 func (c *modelController) DeleteModel(w http.ResponseWriter, r *http.Request) {
-	id, ok := modelIDParam(w, r)
+	id, ok := c.modelID(w, r, "delete model")
 	if !ok {
 		return
 	}
@@ -348,63 +378,10 @@ func (c *modelController) DeleteModel(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func (c *modelController) DeployModel(w http.ResponseWriter, r *http.Request) {
-	id, ok := modelIDParam(w, r)
-	if !ok {
-		return
-	}
-	var req gwspec.ModelDeployRequest
-	if !decode(w, r, &req) {
-		return
-	}
-	d, err := c.deployments.DeployModel(r.Context(), modkit.OrgID(r.Context()), id, req.EnvironmentId, req.GatewayId)
-	if err != nil {
-		writeModelError(w, r, "deploy model", err)
-		return
-	}
-	httpx.WriteSuccessResponse(w, http.StatusCreated, gwconv.ConvertModelToSpecLLMDeploymentResponse(d))
-}
-
-func (c *modelController) ListModelDeployments(w http.ResponseWriter, r *http.Request) {
-	id, ok := modelIDParam(w, r)
-	if !ok {
-		return
-	}
-	ctx := r.Context()
-	ouID := modkit.OrgID(ctx)
-	if _, err := c.deployments.ModelID(ctx, ouID, id); err != nil {
-		writeModelError(w, r, "list model deployments", err)
-		return
-	}
-	c.listDeployments(w, r, ouID, id)
-}
-
-func (c *modelController) listDeployments(w http.ResponseWriter, r *http.Request, ouID string, id uuid.UUID) {
-	ds, err := c.deployments.ListDeployments(r.Context(), ouID, id,
-		optionalQuery(r, "environmentId"), optionalQuery(r, "gatewayId"), optionalQuery(r, "status"))
-	if err != nil {
-		writeModelError(w, r, "list deployments", err)
-		return
-	}
-	httpx.WriteSuccessResponse(w, http.StatusOK, gwconv.ConvertModelToSpecLLMDeploymentResponses(ds))
-}
-
-func (c *modelController) UndeployModel(w http.ResponseWriter, r *http.Request) {
-	id, ok := modelIDParam(w, r)
-	if !ok {
-		return
-	}
-	q := r.URL.Query()
-	d, err := c.deployments.UndeployModel(r.Context(), modkit.OrgID(r.Context()), id, q.Get("deploymentId"), q.Get("gatewayId"))
-	if err != nil {
-		writeModelError(w, r, "undeploy model", err)
-		return
-	}
-	httpx.WriteSuccessResponse(w, http.StatusOK, gwconv.ConvertModelToSpecLLMDeploymentResponse(d))
-}
+// --- Model API keys ------------------------------------------------------------------------------------------------
 
 func (c *modelController) ListModelAPIKeys(w http.ResponseWriter, r *http.Request) {
-	id, ok := modelIDParam(w, r)
+	id, ok := c.modelID(w, r, "list model API keys")
 	if !ok {
 		return
 	}
@@ -417,7 +394,7 @@ func (c *modelController) ListModelAPIKeys(w http.ResponseWriter, r *http.Reques
 }
 
 func (c *modelController) CreateModelAPIKey(w http.ResponseWriter, r *http.Request) {
-	id, ok := modelIDParam(w, r)
+	id, ok := c.modelID(w, r, "create model API key")
 	if !ok {
 		return
 	}
@@ -440,7 +417,7 @@ func (c *modelController) CreateModelAPIKey(w http.ResponseWriter, r *http.Reque
 }
 
 func (c *modelController) RotateModelAPIKey(w http.ResponseWriter, r *http.Request) {
-	id, ok := modelIDParam(w, r)
+	id, ok := c.modelID(w, r, "rotate model API key")
 	if !ok {
 		return
 	}
@@ -458,7 +435,7 @@ func (c *modelController) RotateModelAPIKey(w http.ResponseWriter, r *http.Reque
 }
 
 func (c *modelController) RevokeModelAPIKey(w http.ResponseWriter, r *http.Request) {
-	id, ok := modelIDParam(w, r)
+	id, ok := c.modelID(w, r, "revoke model API key")
 	if !ok {
 		return
 	}
@@ -469,103 +446,74 @@ func (c *modelController) RevokeModelAPIKey(w http.ResponseWriter, r *http.Reque
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// --- Model endpoints ---------------------------------------------------------------------------------------------
+// --- Model endpoints -----------------------------------------------------------------------------------------------
 
-func endpointInput(id, name string, description *string, version, context string, vhost, format *string,
-	security *gwspec.ModelEndpointSecurity, transformers []gwspec.ModelEndpointTransformer, policies []gwspec.GatewayPolicy,
-) *gwsvc.ModelEndpointInput {
-	in := &gwsvc.ModelEndpointInput{
-		Handle: id, Name: name, Description: deref(description), Version: version, Context: context, VHost: vhost,
-		InboundFormat: deref(format), Policies: policiesFromSpec(policies), TransformersSet: transformers != nil,
+// refuseReserved answers 403 for a write to the reserved `openai` endpoint, which each gateway provisions.
+func refuseReserved(w http.ResponseWriter, r *http.Request) bool {
+	if r.PathValue("endpointId") != gwmodels.DefaultModelEndpointHandle {
+		return false
 	}
-	if security != nil {
-		in.SecurityEnabled = security.Enabled
-	}
-	for _, t := range transformers {
-		in.Transformers = append(in.Transformers, gwmodels.ModelEndpointTransformer{
-			ProviderID: t.ProviderId, Template: t.Template, Type: t.Type, Version: t.Version, Params: t.Params,
-		})
-	}
-	return in
-}
-
-func endpointResponse(v *gwsvc.ModelEndpointView) gwspec.ModelEndpointResponse {
-	resp := gwspec.ModelEndpointResponse{Status: strPtr(v.Status)}
-	for _, b := range v.BaseURLs {
-		resp.BaseUrls = append(resp.BaseUrls, gwspec.ModelEndpointBaseUrl{
-			GatewayId: b.GatewayID, GatewayName: strPtr(b.GatewayName), EnvironmentIds: b.EnvironmentIDs, Url: b.URL,
-		})
-	}
-	sort.Slice(resp.BaseUrls, func(i, j int) bool { return resp.BaseUrls[i].Url < resp.BaseUrls[j].Url })
-	if v.Endpoint == nil {
-		enabled := true
-		resp.Id = gwmodels.DefaultModelEndpointHandle
-		resp.Name = gwmodels.DefaultModelEndpointName
-		resp.Context = gwmodels.DefaultModelEndpointContext
-		resp.InboundFormat = gwmodels.ModelInboundOpenAI
-		resp.Security = &gwspec.ModelEndpointSecurity{Enabled: &enabled}
-		resp.Reserved = true
-		return resp
-	}
-	e := v.Endpoint
-	c := e.Configuration
-	enabled := c.Security.Enabled
-	id := e.UUID.String()
-	resp.Uuid = &id
-	resp.Id, resp.Name, resp.Context, resp.InboundFormat = c.Handle, c.Name, c.Context, c.InboundFormat
-	resp.Version, resp.Vhost, resp.Description = strPtr(c.Version), c.VHost, strPtr(e.Description)
-	resp.Security = &gwspec.ModelEndpointSecurity{Enabled: &enabled}
-	resp.Policies = policiesToSpec(c.Policies)
-	for _, t := range c.Transformers {
-		resp.Transformers = append(resp.Transformers, gwspec.ModelEndpointTransformer{
-			ProviderId: t.ProviderID, Template: t.Template, Type: t.Type, Version: t.Version, Params: t.Params,
-		})
-	}
-	if e.Artifact != nil {
-		resp.CreatedAt, resp.UpdatedAt = &e.Artifact.CreatedAt, &e.Artifact.UpdatedAt
-	}
-	return resp
+	httpx.WriteErrorResponseWithReason(w, http.StatusForbidden,
+		"The openai model endpoint is provisioned by each gateway and is read-only here", "", "RESERVED_ENDPOINT")
+	return true
 }
 
 func (c *modelController) ListModelEndpoints(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	limit, offset := pageParams(r)
-	var env *uuid.UUID
-	if e := r.URL.Query().Get("environmentId"); e != "" {
-		id, err := uuid.Parse(e)
-		if err != nil {
-			httpx.WriteErrorResponseWithReason(w, http.StatusBadRequest, "environmentId must be a UUID", "", httpx.ErrCodeValidation)
-			return
-		}
-		env = &id
-	}
-	views, total, err := c.models.ListModelEndpoints(ctx, modkit.OrgID(ctx), env, limit, offset)
+	views, total, err := c.models.ListModelEndpoints(ctx, modkit.OrgID(ctx), nil, limit, offset)
 	if err != nil {
 		writeModelError(w, r, "list model endpoints", err)
 		return
 	}
-	out := make([]gwspec.ModelEndpointResponse, 0, len(views))
+	docs := make([]gwspec.ModelEndpointDocument, 0, len(views))
 	for _, v := range views {
-		out = append(out, endpointResponse(v))
+		docs = append(docs, modelEndpointDocument(v))
 	}
 	httpx.WriteSuccessResponse(w, http.StatusOK, gwspec.ModelEndpointListResponse{
-		Endpoints: out, Total: int32(total), Limit: int32(limit), Offset: int32(offset),
+		Count: int32(len(docs)), List: docs, Pagination: pagination(limit, offset, total),
 	})
 }
 
 func (c *modelController) CreateModelEndpoint(w http.ResponseWriter, r *http.Request) {
-	var req gwspec.CreateModelEndpointRequest
-	if !decode(w, r, &req) {
+	ctx := r.Context()
+	ouID := modkit.OrgID(ctx)
+	body, ok := readDocument(w, r)
+	if !ok {
 		return
 	}
-	in := endpointInput(req.Id, req.Name, req.Description, req.Version, req.Context, req.Vhost, req.InboundFormat,
-		req.Security, req.Transformers, req.Policies)
-	v, err := c.models.CreateModelEndpoint(r.Context(), modkit.OrgID(r.Context()), "system", in)
+	doc, _, err := decodeModelEndpointDocument(body)
+	if err != nil {
+		writeModelDocumentError(w, r, "create model endpoint", err)
+		return
+	}
+	if len(doc.Spec.Gateways) > 0 && !c.canDeploy(w, r) {
+		return
+	}
+	v, err := c.models.CreateModelEndpoint(ctx, ouID, callerSubject(ctx), endpointInputFromDocument(doc))
 	if err != nil {
 		writeModelError(w, r, "create model endpoint", err)
 		return
 	}
-	httpx.WriteSuccessResponse(w, http.StatusCreated, endpointResponse(v))
+	var warnings []string
+	if len(doc.Spec.Gateways) > 0 {
+		handle := v.Endpoint.Configuration.Handle
+		results, err := c.deployments.PlaceModelEndpoint(ctx, ouID, handle, doc.Spec.Gateways)
+		warnings = placementWarnings(results)
+		if err != nil && len(warnings) == 0 {
+			warnings = []string{"not deployed: " + err.Error()}
+		}
+		if v, err = c.models.GetModelEndpoint(ctx, ouID, handle); err != nil {
+			writeModelError(w, r, "create model endpoint", err)
+			return
+		}
+	}
+	out := modelEndpointDocument(v)
+	if len(warnings) > 0 {
+		out.Status.Warnings = warnings
+	}
+	modkit.AuditResource(ctx, "model-endpoint", v.Endpoint.UUID.String(), v.Endpoint.Configuration.Handle)
+	httpx.WriteSuccessResponse(w, http.StatusCreated, out)
 }
 
 func (c *modelController) GetModelEndpoint(w http.ResponseWriter, r *http.Request) {
@@ -574,62 +522,74 @@ func (c *modelController) GetModelEndpoint(w http.ResponseWriter, r *http.Reques
 		writeModelError(w, r, "get model endpoint", err)
 		return
 	}
-	httpx.WriteSuccessResponse(w, http.StatusOK, endpointResponse(v))
+	httpx.WriteSuccessResponse(w, http.StatusOK, modelEndpointDocument(v))
 }
 
 func (c *modelController) UpdateModelEndpoint(w http.ResponseWriter, r *http.Request) {
-	var req gwspec.UpdateModelEndpointRequest
-	if !decode(w, r, &req) {
+	if refuseReserved(w, r) {
 		return
 	}
-	in := endpointInput(req.Id, req.Name, req.Description, req.Version, req.Context, req.Vhost, req.InboundFormat,
-		req.Security, req.Transformers, req.Policies)
-	v, err := c.models.UpdateModelEndpoint(r.Context(), modkit.OrgID(r.Context()), r.PathValue("endpointId"), in)
+	ctx := r.Context()
+	ouID := modkit.OrgID(ctx)
+	ref := r.PathValue("endpointId")
+	body, ok := readDocument(w, r)
+	if !ok {
+		return
+	}
+	doc, d, err := decodeModelEndpointDocument(body)
+	if err != nil {
+		writeModelDocumentError(w, r, "update model endpoint", err)
+		return
+	}
+	if d.gatewaysDeclared && !c.canDeploy(w, r) {
+		return
+	}
+	current, err := c.models.GetModelEndpoint(ctx, ouID, ref)
 	if err != nil {
 		writeModelError(w, r, "update model endpoint", err)
 		return
 	}
-	httpx.WriteSuccessResponse(w, http.StatusOK, endpointResponse(v))
+	if doc.Metadata.Name != current.Endpoint.Configuration.Handle {
+		httpx.WriteErrorResponseWithReason(w, http.StatusBadRequest, "metadata.name does not match the model endpoint in the path", "", httpx.ErrCodeValidation)
+		return
+	}
+	v, err := c.models.UpdateModelEndpoint(ctx, ouID, ref, endpointInputFromDocument(doc))
+	if err != nil {
+		writeModelError(w, r, "update model endpoint", err)
+		return
+	}
+	var warnings []string
+	if d.gatewaysDeclared {
+		gateways := doc.Spec.Gateways
+		if gateways == nil {
+			gateways = []string{}
+		}
+		results, err := c.deployments.PlaceModelEndpoint(ctx, ouID, ref, gateways)
+		if err != nil {
+			writeModelError(w, r, "update model endpoint", err)
+			return
+		}
+		warnings = placementWarnings(results)
+		if v, err = c.models.GetModelEndpoint(ctx, ouID, ref); err != nil {
+			writeModelError(w, r, "update model endpoint", err)
+			return
+		}
+	}
+	out := modelEndpointDocument(v)
+	if len(warnings) > 0 {
+		out.Status.Warnings = warnings
+	}
+	modkit.AuditResource(ctx, "model-endpoint", v.Endpoint.UUID.String(), v.Endpoint.Configuration.Handle)
+	httpx.WriteSuccessResponse(w, http.StatusOK, out)
 }
 
 func (c *modelController) DeleteModelEndpoint(w http.ResponseWriter, r *http.Request) {
+	if refuseReserved(w, r) {
+		return
+	}
 	if err := c.models.DeleteModelEndpoint(r.Context(), modkit.OrgID(r.Context()), r.PathValue("endpointId")); err != nil {
 		writeModelError(w, r, "delete model endpoint", err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
-}
-
-func (c *modelController) DeployModelEndpoint(w http.ResponseWriter, r *http.Request) {
-	var req gwspec.ModelDeployRequest
-	if !decode(w, r, &req) {
-		return
-	}
-	d, err := c.deployments.DeployModelEndpoint(r.Context(), modkit.OrgID(r.Context()), r.PathValue("endpointId"), req.EnvironmentId, req.GatewayId)
-	if err != nil {
-		writeModelError(w, r, "deploy model endpoint", err)
-		return
-	}
-	httpx.WriteSuccessResponse(w, http.StatusCreated, gwconv.ConvertModelToSpecLLMDeploymentResponse(d))
-}
-
-func (c *modelController) ListModelEndpointDeployments(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	ouID := modkit.OrgID(ctx)
-	id, err := c.deployments.EndpointID(ctx, ouID, r.PathValue("endpointId"))
-	if err != nil {
-		writeModelError(w, r, "list model endpoint deployments", err)
-		return
-	}
-	c.listDeployments(w, r, ouID, id)
-}
-
-func (c *modelController) UndeployModelEndpoint(w http.ResponseWriter, r *http.Request) {
-	q := r.URL.Query()
-	d, err := c.deployments.UndeployModelEndpoint(r.Context(), modkit.OrgID(r.Context()), r.PathValue("endpointId"), q.Get("deploymentId"), q.Get("gatewayId"))
-	if err != nil {
-		writeModelError(w, r, "undeploy model endpoint", err)
-		return
-	}
-	httpx.WriteSuccessResponse(w, http.StatusOK, gwconv.ConvertModelToSpecLLMDeploymentResponse(d))
 }

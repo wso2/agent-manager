@@ -46,6 +46,18 @@ func modelTestRepo(nameTaken bool) *gwrepomocks.ModelRepositoryMock {
 	}
 	return &gwrepomocks.ModelRepositoryMock{
 		ModelNameTakenFunc: func(context.Context, string, string, uuid.UUID) (bool, error) { return nameTaken, nil },
+		// Providers resolve by UUID or by handle, as the repository does.
+		ArtifactIDFunc: func(_ context.Context, _, _ string, ref string) (uuid.UUID, error) {
+			if id, err := uuid.Parse(ref); err == nil {
+				return id, nil
+			}
+			for id, p := range providers {
+				if p.Handle == ref {
+					return id, nil
+				}
+			}
+			return uuid.Nil, gorm.ErrRecordNotFound
+		},
 		ProvidersFunc: func(_ context.Context, _ string, ids []uuid.UUID) (map[uuid.UUID]gwmodels.ModelProviderRef, error) {
 			out := map[uuid.UUID]gwmodels.ModelProviderRef{}
 			for _, id := range ids {

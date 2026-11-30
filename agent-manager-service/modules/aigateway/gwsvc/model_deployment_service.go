@@ -33,7 +33,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 )
 
-// ModelDeploymentService deploys Models and model endpoints to an environment's egress gateway.
+// ModelDeploymentService places Models and model endpoints on egress gateways.
 type ModelDeploymentService struct {
 	repo           gwrepo.ModelRepository
 	deploymentRepo gwrepo.DeploymentRepository
@@ -58,34 +58,61 @@ func NewModelDeploymentService(
 // SetTargetKeys sets the keeper of the Models' provider credentials.
 func (s *ModelDeploymentService) SetTargetKeys(k *ModelTargetKeys) { s.targetKeys = k }
 
+// PlacementResult is how placing an artifact on one gateway went.
+type PlacementResult struct {
+	GatewayID string
+	// Placed is true when the gateway was newly added, false when the artifact was already there and was
+	// redeployed, or was removed.
+	Placed  bool
+	Removed bool
+	Err     error
+}
+
+// placementGateway resolves a gateway the org owns that may host an egress artifact.
+func (s *ModelDeploymentService) placementGateway(ref string) (*gwmodels.Gateway, error) {
+	if _, err := uuid.Parse(ref); err != nil {
+		return nil, invalid("gateways: %q is not a gateway UUID", ref)
+	}
+	gateway, err := s.gatewayRepo.GetByUUID(ref)
+	if err != nil || gateway == nil {
+		return nil, fmt.Errorf("%w: %s", gwerr.ErrGatewayNotFound, ref)
+	}
+	return gateway, nil
+}
+
+// checkGateways validates a requested placement before anything changes: every gateway must exist in the org and
+// be egress-capable, and the artifact keeps one gateway per environment (the same rule LLM providers follow).
+func (s *ModelDeploymentService) checkGateways(ouID string, requested []string) ([]*gwmodels.Gateway, error) {
+	out := make([]*gwmodels.Gateway, 0, len(requested))
+	seen := map[string]bool{}
+	var accepted []string
+	for _, ref := range requested {
+		if seen[ref] {
+			continue
+		}
+		seen[ref] = true
+		gateway, err := s.placementGateway(ref)
+		if err != nil {
+			return nil, err
+		}
+		if gateway.OUID != ouID {
+			return nil, fmt.Errorf("%w: %s", gwerr.ErrGatewayNotFound, ref)
+		}
+		if err := validateEgressPlacement(s.gatewayRepo, gateway, accepted); err != nil {
+			return nil, placementError(err)
+		}
+		accepted = append(accepted, gateway.UUID.String())
+		out = append(out, gateway)
+	}
+	return out, nil
+}
+
 // placementError makes a gateway-selection failure a 409 that names its cause.
 func placementError(err error) error {
-	if errors.Is(err, errNoGatewayForEnvironment) || errors.Is(err, errNoEgressGatewayForEnvironment) ||
-		errors.Is(err, errAmbiguousEgressGateway) || errors.Is(err, errInvalidEgressGateway) ||
-		errors.Is(err, errPlacementFixed) {
+	if errors.Is(err, errInvalidEgressGateway) || errors.Is(err, errPlacementFixed) {
 		return fmt.Errorf("%w: %w", httpx.ErrConflict, err)
 	}
 	return err
-}
-
-// target picks the environment's egress gateway for an artifact, keeping it on the gateway it is already placed on.
-func (s *ModelDeploymentService) target(ctx context.Context, ouID string, artifact uuid.UUID, envID string, gatewayID *string) (*gwmodels.Gateway, error) {
-	env, err := uuid.Parse(envID)
-	if err != nil {
-		return nil, invalid("environmentId must be a UUID")
-	}
-	placed, err := s.deploymentRepo.PlacedGateways(ctx, ouID, artifact)
-	if err != nil {
-		return nil, fmt.Errorf("failed to list placed gateways: %w", err)
-	}
-	gateway, err := resolveEgressGatewayForArtifact(s.gatewayRepo, ouID, env, placed, gatewayID)
-	if err != nil {
-		return nil, placementError(err)
-	}
-	if gateway.OUID != ouID {
-		return nil, gwerr.ErrGatewayNotFound
-	}
-	return gateway, nil
 }
 
 func (s *ModelDeploymentService) placedOn(ctx context.Context, ouID string, artifact uuid.UUID, gateway string) (bool, error) {
@@ -101,9 +128,11 @@ func (s *ModelDeploymentService) placedOn(ctx context.Context, ouID string, arti
 	return false, nil
 }
 
-// DeployModel deploys a Model's current configuration to an environment's egress gateway. Its providers and
-// endpoints must be on that gateway; Models-only providers are deployed with it.
-func (s *ModelDeploymentService) DeployModel(ctx context.Context, ouID string, modelID uuid.UUID, envID string, gatewayID *string) (*gwmodels.Deployment, error) {
+// PlaceModel puts a Model on exactly the requested gateways: it deploys to each of them (a redeploy where it is
+// already placed) and undeploys from the rest. The request is checked as a whole first, so a bad gateway changes
+// nothing. Prerequisite failures on one gateway (a provider or endpoint missing there, a closed provider route)
+// are returned for that gateway and stop the whole call when no gateway could be placed.
+func (s *ModelDeploymentService) PlaceModel(ctx context.Context, ouID string, modelID uuid.UUID, requested []string) ([]PlacementResult, error) {
 	m, err := s.repo.GetModel(ctx, ouID, modelID)
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, gwerr.ErrModelNotFound
@@ -111,10 +140,104 @@ func (s *ModelDeploymentService) DeployModel(ctx context.Context, ouID string, m
 	if err != nil {
 		return nil, fmt.Errorf("failed to get model: %w", err)
 	}
-	gateway, err := s.target(ctx, ouID, m.UUID, envID, gatewayID)
+	gateways, err := s.checkGateways(ouID, requested)
 	if err != nil {
 		return nil, err
 	}
+	current, err := s.deploymentRepo.PlacedGateways(ctx, ouID, m.UUID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list placed gateways: %w", err)
+	}
+	return s.place(ctx, current, gateways,
+		func(g *gwmodels.Gateway) error { return s.deployModelOn(ctx, ouID, m, g) },
+		func(g uuid.UUID) error { return s.undeployFrom(ctx, modelPlacement(m, ouID, g)) })
+}
+
+// PlaceModelEndpoint puts an endpoint on exactly the requested gateways. Removing it from a gateway is refused while
+// a Model placed there is served on it.
+func (s *ModelDeploymentService) PlaceModelEndpoint(ctx context.Context, ouID, endpointID string, requested []string) ([]PlacementResult, error) {
+	if endpointID == gwmodels.DefaultModelEndpointHandle {
+		return nil, gwerr.ErrModelEndpointReserved
+	}
+	e, err := s.getEndpoint(ctx, ouID, endpointID)
+	if err != nil {
+		return nil, err
+	}
+	gateways, err := s.checkGateways(ouID, requested)
+	if err != nil {
+		return nil, err
+	}
+	current, err := s.deploymentRepo.PlacedGateways(ctx, ouID, e.UUID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list placed gateways: %w", err)
+	}
+	return s.place(ctx, current, gateways,
+		func(g *gwmodels.Gateway) error {
+			return s.tx(ctx, func(tx *gorm.DB) error {
+				_, err := s.core.Deploy(ctx, tx, endpointPlacement(e, ouID, g.UUID))
+				return err
+			})
+		},
+		func(g uuid.UUID) error {
+			if err := s.endpointFreeOn(ctx, ouID, e, g.String()); err != nil {
+				return err
+			}
+			return s.undeployFrom(ctx, endpointPlacement(e, ouID, g))
+		})
+}
+
+// place runs the deploys and undeploys of a placement change. A caller error (4xx) on every requested gateway is
+// returned as the call's error; otherwise per-gateway failures are reported in the results.
+func (s *ModelDeploymentService) place(
+	ctx context.Context, current []string, gateways []*gwmodels.Gateway,
+	deploy func(*gwmodels.Gateway) error, undeploy func(uuid.UUID) error,
+) ([]PlacementResult, error) {
+	wanted := map[string]bool{}
+	was := map[string]bool{}
+	for _, g := range current {
+		was[g] = true
+	}
+	var results []PlacementResult
+	var firstErr error
+	failed := 0
+	for _, g := range gateways {
+		id := g.UUID.String()
+		wanted[id] = true
+		err := deploy(g)
+		results = append(results, PlacementResult{GatewayID: id, Placed: !was[id], Err: err})
+		if err != nil {
+			failed++
+			if firstErr == nil {
+				firstErr = err
+			}
+		}
+	}
+	if len(gateways) > 0 && failed == len(gateways) {
+		return results, firstErr
+	}
+	for _, id := range current {
+		if wanted[id] {
+			continue
+		}
+		gid, err := uuid.Parse(id)
+		if err != nil {
+			continue
+		}
+		err = undeploy(gid)
+		results = append(results, PlacementResult{GatewayID: id, Removed: true, Err: err})
+		if err != nil && len(gateways) == 0 && firstErr == nil {
+			firstErr = err
+		}
+	}
+	if len(gateways) == 0 && firstErr != nil {
+		return results, firstErr
+	}
+	return results, nil
+}
+
+// deployModelOn deploys a Model's current configuration to a gateway. Its endpoints and routed providers must be on
+// that gateway; Models-only providers are deployed with it.
+func (s *ModelDeploymentService) deployModelOn(ctx context.Context, ouID string, m *gwmodels.Model, gateway *gwmodels.Gateway) error {
 	gw := gateway.UUID.String()
 	for _, handle := range m.Configuration.Endpoints {
 		if handle == gwmodels.DefaultModelEndpointHandle {
@@ -122,20 +245,20 @@ func (s *ModelDeploymentService) DeployModel(ctx context.Context, ouID string, m
 		}
 		e, err := s.repo.GetEndpointByHandle(ctx, ouID, handle)
 		if err != nil {
-			return nil, fmt.Errorf("failed to get endpoint %s: %w", handle, err)
+			return fmt.Errorf("failed to get endpoint %s: %w", handle, err)
 		}
 		ok, err := s.placedOn(ctx, ouID, e.UUID, gw)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		if !ok {
-			return nil, fmt.Errorf("%w: endpoint %s is not deployed on gateway %s; deploy it to this environment first",
+			return fmt.Errorf("%w: endpoint %s is not deployed on gateway %s; add the gateway to its spec.gateways first",
 				gwerr.ErrModelNotOnGateway, handle, gateway.Name)
 		}
 	}
 	providers, err := s.repo.Providers(ctx, ouID, modelProviderIDs(m))
 	if err != nil {
-		return nil, err
+		return err
 	}
 	var missing, closed []string
 	for _, id := range modelProviderIDs(m) {
@@ -148,63 +271,69 @@ func (s *ModelDeploymentService) DeployModel(ctx context.Context, ouID string, m
 		}
 		ok, err := s.placedOn(ctx, ouID, id, gw)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		if !ok {
 			missing = append(missing, p.Handle)
 		}
 	}
 	if len(closed) > 0 {
-		return nil, fmt.Errorf("%w: providers %s deny every path (accessControl deny_all with no exceptions); "+
+		return fmt.Errorf("%w: providers %s deny every path (accessControl deny_all with no exceptions); "+
 			"allow the paths the Model calls, such as POST /chat/completions, or make them Models-only (exposure none)",
 			gwerr.ErrModelProviderRouteClosed, strings.Join(closed, ", "))
 	}
 	if len(missing) > 0 {
-		return nil, fmt.Errorf("%w: providers %s are not deployed on gateway %s; deploy them first",
+		return fmt.Errorf("%w: providers %s are not deployed on gateway %s; deploy them first",
 			gwerr.ErrModelNotOnGateway, strings.Join(missing, ", "), gateway.Name)
 	}
 
 	if s.targetKeys != nil {
 		if err := s.targetKeys.Ensure(ctx, ouID, m); err != nil {
-			return nil, err
+			return err
 		}
 	}
-	var applied *reconcile.Applied
 	err = s.tx(ctx, func(tx *gorm.DB) error {
 		if err := deployModelsOnlyProviders(ctx, tx, s.core, s.deploymentRepo, ouID, providers, gateway.UUID); err != nil {
 			return err
 		}
-		applied, err = s.core.Deploy(ctx, tx, modelPlacement(m, ouID, gateway.UUID))
+		_, err := s.core.Deploy(ctx, tx, modelPlacement(m, ouID, gateway.UUID))
 		return err
 	})
 	if err != nil {
-		return nil, fmt.Errorf("failed to deploy model: %w", err)
+		return fmt.Errorf("failed to deploy model: %w", err)
 	}
-	return applied.Deployment, nil
+	return nil
 }
 
-// DeployModelEndpoint deploys an endpoint to an environment's egress gateway.
-func (s *ModelDeploymentService) DeployModelEndpoint(ctx context.Context, ouID, endpointID, envID string, gatewayID *string) (*gwmodels.Deployment, error) {
-	if endpointID == gwmodels.DefaultModelEndpointHandle {
-		return nil, gwerr.ErrModelEndpointReserved
-	}
-	e, err := s.getEndpoint(ctx, ouID, endpointID)
+// endpointFreeOn refuses while a Model placed on the gateway is served on the endpoint.
+func (s *ModelDeploymentService) endpointFreeOn(ctx context.Context, ouID string, e *gwmodels.ModelEndpoint, gatewayID string) error {
+	users, _, err := s.repo.ListModels(ctx, ouID, gwmodels.ModelListFilter{Endpoint: e.Configuration.Handle}, 10000, 0)
 	if err != nil {
-		return nil, err
-	}
-	gateway, err := s.target(ctx, ouID, e.UUID, envID, gatewayID)
-	if err != nil {
-		return nil, err
-	}
-	var applied *reconcile.Applied
-	err = s.tx(ctx, func(tx *gorm.DB) error {
-		applied, err = s.core.Deploy(ctx, tx, endpointPlacement(e, ouID, gateway.UUID))
 		return err
-	})
-	if err != nil {
-		return nil, fmt.Errorf("failed to deploy model endpoint: %w", err)
 	}
-	return applied.Deployment, nil
+	var onGateway []string
+	for _, m := range users {
+		ok, err := s.placedOn(ctx, ouID, m.UUID, gatewayID)
+		if err != nil {
+			return err
+		}
+		if ok {
+			onGateway = append(onGateway, m.Configuration.Handle)
+		}
+	}
+	if len(onGateway) > 0 {
+		return fmt.Errorf("%w: %s are deployed on this gateway", gwerr.ErrModelEndpointInUse, strings.Join(onGateway, ", "))
+	}
+	return nil
+}
+
+// undeployFrom undeploys the artifact from one gateway.
+func (s *ModelDeploymentService) undeployFrom(ctx context.Context, p gwmodels.Placement) error {
+	_, err := undeployAndRead(ctx, s.tx, s.core, s.deploymentRepo, p)
+	if errors.Is(err, gwerr.ErrDeploymentNotActive) {
+		return nil
+	}
+	return err
 }
 
 func (s *ModelDeploymentService) getEndpoint(ctx context.Context, ouID, endpointID string) (*gwmodels.ModelEndpoint, error) {
@@ -224,122 +353,6 @@ func (s *ModelDeploymentService) getEndpoint(ctx context.Context, ouID, endpoint
 		return nil, fmt.Errorf("failed to get model endpoint: %w", err)
 	}
 	return e, nil
-}
-
-// undeploy undeploys the artifact's current deployment on a gateway.
-func (s *ModelDeploymentService) undeploy(ctx context.Context, p gwmodels.Placement, deploymentID, gatewayID string) (*gwmodels.Deployment, error) {
-	deployment, err := s.deploymentRepo.GetWithState(deploymentID, p.ArtifactUUID.String(), p.OUID)
-	if err != nil {
-		return nil, fmt.Errorf("failed to get deployment: %w", err)
-	}
-	if deployment == nil {
-		return nil, gwerr.ErrDeploymentNotFound
-	}
-	if deployment.GatewayUUID.String() != gatewayID {
-		return nil, gwerr.ErrGatewayIDMismatch
-	}
-	if deployment.Status == nil || *deployment.Status == gwmodels.DeploymentStatusArchived {
-		return nil, gwerr.ErrDeploymentNotActive
-	}
-	p.GatewayUUID = deployment.GatewayUUID
-	row, err := undeployAndRead(ctx, s.tx, s.core, s.deploymentRepo, p)
-	if err != nil {
-		return nil, err
-	}
-	deployment.SetStatusRow(row)
-	deployment.UpdatedAt = &row.PerformedAt
-	return deployment, nil
-}
-
-// UndeployModel undeploys a Model's deployment on a gateway.
-func (s *ModelDeploymentService) UndeployModel(ctx context.Context, ouID string, modelID uuid.UUID, deploymentID, gatewayID string) (*gwmodels.Deployment, error) {
-	m, err := s.repo.GetModel(ctx, ouID, modelID)
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return nil, gwerr.ErrModelNotFound
-	}
-	if err != nil {
-		return nil, fmt.Errorf("failed to get model: %w", err)
-	}
-	return s.undeploy(ctx, modelPlacement(m, ouID, uuid.Nil), deploymentID, gatewayID)
-}
-
-// UndeployModelEndpoint undeploys an endpoint from a gateway, refusing while a Model deployed there names it.
-func (s *ModelDeploymentService) UndeployModelEndpoint(ctx context.Context, ouID, endpointID, deploymentID, gatewayID string) (*gwmodels.Deployment, error) {
-	e, err := s.getEndpoint(ctx, ouID, endpointID)
-	if err != nil {
-		return nil, err
-	}
-	users, _, err := s.repo.ListModels(ctx, ouID, gwmodels.ModelListFilter{Endpoint: e.Configuration.Handle}, 10000, 0)
-	if err != nil {
-		return nil, err
-	}
-	var onGateway []string
-	for _, m := range users {
-		ok, err := s.placedOn(ctx, ouID, m.UUID, gatewayID)
-		if err != nil {
-			return nil, err
-		}
-		if ok {
-			onGateway = append(onGateway, m.Configuration.Handle)
-		}
-	}
-	if len(onGateway) > 0 {
-		return nil, fmt.Errorf("%w: %s are deployed on this gateway", gwerr.ErrModelEndpointInUse, strings.Join(onGateway, ", "))
-	}
-	return s.undeploy(ctx, endpointPlacement(e, ouID, uuid.Nil), deploymentID, gatewayID)
-}
-
-// ListDeployments lists an artifact's deployments; environmentID keeps those on the environment's gateways.
-func (s *ModelDeploymentService) ListDeployments(
-	ctx context.Context, ouID string, artifact uuid.UUID, environmentID, gatewayID, status *string,
-) ([]*gwmodels.Deployment, error) {
-	if status != nil && !gwmodels.IsDeploymentStatusFilter(*status) {
-		return nil, gwerr.ErrInvalidDeploymentStatus
-	}
-	deployments, err := s.deploymentRepo.GetDeploymentsWithState(artifact.String(), ouID, gatewayID, status, maxDeploymentsPerAPI)
-	if err != nil {
-		return nil, fmt.Errorf("failed to get deployments: %w", err)
-	}
-	if environmentID == nil {
-		return deployments, nil
-	}
-	mappings, err := s.gatewayRepo.GetEnvironmentMappingsByEnvironmentID(*environmentID)
-	if err != nil {
-		return nil, fmt.Errorf("failed to read the environment's gateways: %w", err)
-	}
-	inEnv := map[uuid.UUID]bool{}
-	for _, m := range mappings {
-		inEnv[m.GatewayUUID] = true
-	}
-	kept := deployments[:0]
-	for _, d := range deployments {
-		if inEnv[d.GatewayUUID] {
-			kept = append(kept, d)
-		}
-	}
-	return kept, nil
-}
-
-// ModelID resolves a Model the caller may see.
-func (s *ModelDeploymentService) ModelID(ctx context.Context, ouID string, modelID uuid.UUID) (uuid.UUID, error) {
-	if _, err := s.repo.GetModel(ctx, ouID, modelID); errors.Is(err, gorm.ErrRecordNotFound) {
-		return uuid.Nil, gwerr.ErrModelNotFound
-	} else if err != nil {
-		return uuid.Nil, fmt.Errorf("failed to get model: %w", err)
-	}
-	return modelID, nil
-}
-
-// EndpointID resolves an endpoint the caller may see to its UUID.
-func (s *ModelDeploymentService) EndpointID(ctx context.Context, ouID, endpointID string) (uuid.UUID, error) {
-	if endpointID == gwmodels.DefaultModelEndpointHandle {
-		return uuid.Nil, gwerr.ErrModelEndpointReserved
-	}
-	e, err := s.getEndpoint(ctx, ouID, endpointID)
-	if err != nil {
-		return uuid.Nil, err
-	}
-	return e.UUID, nil
 }
 
 // ModelAPIKeyService manages the keys that call one Model, on every endpoint that serves it.

@@ -19,11 +19,11 @@ var _ MappedNullable = &ModelEndpointTransformer{}
 
 // ModelEndpointTransformer Converts the endpoint's inbound format to a provider's. Exactly one of provider or template. A provider whose template is the inbound format needs none.
 type ModelEndpointTransformer struct {
-	// Applies to this provider (wins over a template entry)
-	ProviderId *string `json:"providerId,omitempty"`
+	// Applies to this LLM provider, by name or UUID (wins over a template entry)
+	Provider *string `json:"provider,omitempty"`
 	// Applies to providers on this template
 	Template *string `json:"template,omitempty"`
-	// Transformer policy, or `none` (the five openai-to-* transformers)
+	// Transformer policy, or `none`
 	Type string `json:"type"`
 	// Required unless type is none
 	Version *string                `json:"version,omitempty"`
@@ -48,36 +48,36 @@ func NewModelEndpointTransformerWithDefaults() *ModelEndpointTransformer {
 	return &this
 }
 
-// GetProviderId returns the ProviderId field value if set, zero value otherwise.
-func (o *ModelEndpointTransformer) GetProviderId() string {
-	if o == nil || IsNil(o.ProviderId) {
+// GetProvider returns the Provider field value if set, zero value otherwise.
+func (o *ModelEndpointTransformer) GetProvider() string {
+	if o == nil || IsNil(o.Provider) {
 		var ret string
 		return ret
 	}
-	return *o.ProviderId
+	return *o.Provider
 }
 
-// GetProviderIdOk returns a tuple with the ProviderId field value if set, nil otherwise
+// GetProviderOk returns a tuple with the Provider field value if set, nil otherwise
 // and a boolean to check if the value has been set.
-func (o *ModelEndpointTransformer) GetProviderIdOk() (*string, bool) {
-	if o == nil || IsNil(o.ProviderId) {
+func (o *ModelEndpointTransformer) GetProviderOk() (*string, bool) {
+	if o == nil || IsNil(o.Provider) {
 		return nil, false
 	}
-	return o.ProviderId, true
+	return o.Provider, true
 }
 
-// HasProviderId returns a boolean if a field has been set.
-func (o *ModelEndpointTransformer) HasProviderId() bool {
-	if o != nil && !IsNil(o.ProviderId) {
+// HasProvider returns a boolean if a field has been set.
+func (o *ModelEndpointTransformer) HasProvider() bool {
+	if o != nil && !IsNil(o.Provider) {
 		return true
 	}
 
 	return false
 }
 
-// SetProviderId gets a reference to the given string and assigns it to the ProviderId field.
-func (o *ModelEndpointTransformer) SetProviderId(v string) {
-	o.ProviderId = &v
+// SetProvider gets a reference to the given string and assigns it to the Provider field.
+func (o *ModelEndpointTransformer) SetProvider(v string) {
+	o.Provider = &v
 }
 
 // GetTemplate returns the Template field value if set, zero value otherwise.
@@ -210,8 +210,8 @@ func (o ModelEndpointTransformer) MarshalJSON() ([]byte, error) {
 
 func (o ModelEndpointTransformer) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
-	if !IsNil(o.ProviderId) {
-		toSerialize["providerId"] = o.ProviderId
+	if !IsNil(o.Provider) {
+		toSerialize["provider"] = o.Provider
 	}
 	if !IsNil(o.Template) {
 		toSerialize["template"] = o.Template

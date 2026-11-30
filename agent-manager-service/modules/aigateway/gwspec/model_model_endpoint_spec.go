@@ -14,14 +14,12 @@ import (
 	"encoding/json"
 )
 
-// checks if the UpdateModelEndpointRequest type satisfies the MappedNullable interface at compile time
-var _ MappedNullable = &UpdateModelEndpointRequest{}
+// checks if the ModelEndpointSpec type satisfies the MappedNullable interface at compile time
+var _ MappedNullable = &ModelEndpointSpec{}
 
-// UpdateModelEndpointRequest Same as create; `id` cannot change and is ignored.
-type UpdateModelEndpointRequest struct {
-	// Handle; `openai` is reserved
-	Id          string  `json:"id"`
-	Name        string  `json:"name"`
+// ModelEndpointSpec struct for ModelEndpointSpec
+type ModelEndpointSpec struct {
+	DisplayName string  `json:"displayName"`
 	Description *string `json:"description,omitempty"`
 	Version     string  `json:"version"`
 	// Base path; /openai/v1 is reserved
@@ -35,16 +33,17 @@ type UpdateModelEndpointRequest struct {
 	Transformers []ModelEndpointTransformer `json:"transformers,omitempty"`
 	// Endpoint-wide policies (rate limits shared by every Model), after authentication
 	Policies []GatewayPolicy `json:"policies,omitempty"`
+	// Gateway UUIDs to place the endpoint on; works as on a Model.
+	Gateways []string `json:"gateways,omitempty"`
 }
 
-// NewUpdateModelEndpointRequest instantiates a new UpdateModelEndpointRequest object
+// NewModelEndpointSpec instantiates a new ModelEndpointSpec object
 // This constructor will assign default values to properties that have it defined,
 // and makes sure properties required by API are set, but the set of arguments
 // will change when the set of required properties is changed
-func NewUpdateModelEndpointRequest(id string, name string, version string, context string) *UpdateModelEndpointRequest {
-	this := UpdateModelEndpointRequest{}
-	this.Id = id
-	this.Name = name
+func NewModelEndpointSpec(displayName string, version string, context string) *ModelEndpointSpec {
+	this := ModelEndpointSpec{}
+	this.DisplayName = displayName
 	this.Version = version
 	this.Context = context
 	var inboundFormat string = "openai"
@@ -52,66 +51,42 @@ func NewUpdateModelEndpointRequest(id string, name string, version string, conte
 	return &this
 }
 
-// NewUpdateModelEndpointRequestWithDefaults instantiates a new UpdateModelEndpointRequest object
+// NewModelEndpointSpecWithDefaults instantiates a new ModelEndpointSpec object
 // This constructor will only assign default values to properties that have it defined,
 // but it doesn't guarantee that properties required by API are set
-func NewUpdateModelEndpointRequestWithDefaults() *UpdateModelEndpointRequest {
-	this := UpdateModelEndpointRequest{}
+func NewModelEndpointSpecWithDefaults() *ModelEndpointSpec {
+	this := ModelEndpointSpec{}
 	var inboundFormat string = "openai"
 	this.InboundFormat = &inboundFormat
 	return &this
 }
 
-// GetId returns the Id field value
-func (o *UpdateModelEndpointRequest) GetId() string {
+// GetDisplayName returns the DisplayName field value
+func (o *ModelEndpointSpec) GetDisplayName() string {
 	if o == nil {
 		var ret string
 		return ret
 	}
 
-	return o.Id
+	return o.DisplayName
 }
 
-// GetIdOk returns a tuple with the Id field value
+// GetDisplayNameOk returns a tuple with the DisplayName field value
 // and a boolean to check if the value has been set.
-func (o *UpdateModelEndpointRequest) GetIdOk() (*string, bool) {
+func (o *ModelEndpointSpec) GetDisplayNameOk() (*string, bool) {
 	if o == nil {
 		return nil, false
 	}
-	return &o.Id, true
+	return &o.DisplayName, true
 }
 
-// SetId sets field value
-func (o *UpdateModelEndpointRequest) SetId(v string) {
-	o.Id = v
-}
-
-// GetName returns the Name field value
-func (o *UpdateModelEndpointRequest) GetName() string {
-	if o == nil {
-		var ret string
-		return ret
-	}
-
-	return o.Name
-}
-
-// GetNameOk returns a tuple with the Name field value
-// and a boolean to check if the value has been set.
-func (o *UpdateModelEndpointRequest) GetNameOk() (*string, bool) {
-	if o == nil {
-		return nil, false
-	}
-	return &o.Name, true
-}
-
-// SetName sets field value
-func (o *UpdateModelEndpointRequest) SetName(v string) {
-	o.Name = v
+// SetDisplayName sets field value
+func (o *ModelEndpointSpec) SetDisplayName(v string) {
+	o.DisplayName = v
 }
 
 // GetDescription returns the Description field value if set, zero value otherwise.
-func (o *UpdateModelEndpointRequest) GetDescription() string {
+func (o *ModelEndpointSpec) GetDescription() string {
 	if o == nil || IsNil(o.Description) {
 		var ret string
 		return ret
@@ -121,7 +96,7 @@ func (o *UpdateModelEndpointRequest) GetDescription() string {
 
 // GetDescriptionOk returns a tuple with the Description field value if set, nil otherwise
 // and a boolean to check if the value has been set.
-func (o *UpdateModelEndpointRequest) GetDescriptionOk() (*string, bool) {
+func (o *ModelEndpointSpec) GetDescriptionOk() (*string, bool) {
 	if o == nil || IsNil(o.Description) {
 		return nil, false
 	}
@@ -129,7 +104,7 @@ func (o *UpdateModelEndpointRequest) GetDescriptionOk() (*string, bool) {
 }
 
 // HasDescription returns a boolean if a field has been set.
-func (o *UpdateModelEndpointRequest) HasDescription() bool {
+func (o *ModelEndpointSpec) HasDescription() bool {
 	if o != nil && !IsNil(o.Description) {
 		return true
 	}
@@ -138,12 +113,12 @@ func (o *UpdateModelEndpointRequest) HasDescription() bool {
 }
 
 // SetDescription gets a reference to the given string and assigns it to the Description field.
-func (o *UpdateModelEndpointRequest) SetDescription(v string) {
+func (o *ModelEndpointSpec) SetDescription(v string) {
 	o.Description = &v
 }
 
 // GetVersion returns the Version field value
-func (o *UpdateModelEndpointRequest) GetVersion() string {
+func (o *ModelEndpointSpec) GetVersion() string {
 	if o == nil {
 		var ret string
 		return ret
@@ -154,7 +129,7 @@ func (o *UpdateModelEndpointRequest) GetVersion() string {
 
 // GetVersionOk returns a tuple with the Version field value
 // and a boolean to check if the value has been set.
-func (o *UpdateModelEndpointRequest) GetVersionOk() (*string, bool) {
+func (o *ModelEndpointSpec) GetVersionOk() (*string, bool) {
 	if o == nil {
 		return nil, false
 	}
@@ -162,12 +137,12 @@ func (o *UpdateModelEndpointRequest) GetVersionOk() (*string, bool) {
 }
 
 // SetVersion sets field value
-func (o *UpdateModelEndpointRequest) SetVersion(v string) {
+func (o *ModelEndpointSpec) SetVersion(v string) {
 	o.Version = v
 }
 
 // GetContext returns the Context field value
-func (o *UpdateModelEndpointRequest) GetContext() string {
+func (o *ModelEndpointSpec) GetContext() string {
 	if o == nil {
 		var ret string
 		return ret
@@ -178,7 +153,7 @@ func (o *UpdateModelEndpointRequest) GetContext() string {
 
 // GetContextOk returns a tuple with the Context field value
 // and a boolean to check if the value has been set.
-func (o *UpdateModelEndpointRequest) GetContextOk() (*string, bool) {
+func (o *ModelEndpointSpec) GetContextOk() (*string, bool) {
 	if o == nil {
 		return nil, false
 	}
@@ -186,12 +161,12 @@ func (o *UpdateModelEndpointRequest) GetContextOk() (*string, bool) {
 }
 
 // SetContext sets field value
-func (o *UpdateModelEndpointRequest) SetContext(v string) {
+func (o *ModelEndpointSpec) SetContext(v string) {
 	o.Context = v
 }
 
 // GetVhost returns the Vhost field value if set, zero value otherwise.
-func (o *UpdateModelEndpointRequest) GetVhost() string {
+func (o *ModelEndpointSpec) GetVhost() string {
 	if o == nil || IsNil(o.Vhost) {
 		var ret string
 		return ret
@@ -201,7 +176,7 @@ func (o *UpdateModelEndpointRequest) GetVhost() string {
 
 // GetVhostOk returns a tuple with the Vhost field value if set, nil otherwise
 // and a boolean to check if the value has been set.
-func (o *UpdateModelEndpointRequest) GetVhostOk() (*string, bool) {
+func (o *ModelEndpointSpec) GetVhostOk() (*string, bool) {
 	if o == nil || IsNil(o.Vhost) {
 		return nil, false
 	}
@@ -209,7 +184,7 @@ func (o *UpdateModelEndpointRequest) GetVhostOk() (*string, bool) {
 }
 
 // HasVhost returns a boolean if a field has been set.
-func (o *UpdateModelEndpointRequest) HasVhost() bool {
+func (o *ModelEndpointSpec) HasVhost() bool {
 	if o != nil && !IsNil(o.Vhost) {
 		return true
 	}
@@ -218,12 +193,12 @@ func (o *UpdateModelEndpointRequest) HasVhost() bool {
 }
 
 // SetVhost gets a reference to the given string and assigns it to the Vhost field.
-func (o *UpdateModelEndpointRequest) SetVhost(v string) {
+func (o *ModelEndpointSpec) SetVhost(v string) {
 	o.Vhost = &v
 }
 
 // GetInboundFormat returns the InboundFormat field value if set, zero value otherwise.
-func (o *UpdateModelEndpointRequest) GetInboundFormat() string {
+func (o *ModelEndpointSpec) GetInboundFormat() string {
 	if o == nil || IsNil(o.InboundFormat) {
 		var ret string
 		return ret
@@ -233,7 +208,7 @@ func (o *UpdateModelEndpointRequest) GetInboundFormat() string {
 
 // GetInboundFormatOk returns a tuple with the InboundFormat field value if set, nil otherwise
 // and a boolean to check if the value has been set.
-func (o *UpdateModelEndpointRequest) GetInboundFormatOk() (*string, bool) {
+func (o *ModelEndpointSpec) GetInboundFormatOk() (*string, bool) {
 	if o == nil || IsNil(o.InboundFormat) {
 		return nil, false
 	}
@@ -241,7 +216,7 @@ func (o *UpdateModelEndpointRequest) GetInboundFormatOk() (*string, bool) {
 }
 
 // HasInboundFormat returns a boolean if a field has been set.
-func (o *UpdateModelEndpointRequest) HasInboundFormat() bool {
+func (o *ModelEndpointSpec) HasInboundFormat() bool {
 	if o != nil && !IsNil(o.InboundFormat) {
 		return true
 	}
@@ -250,12 +225,12 @@ func (o *UpdateModelEndpointRequest) HasInboundFormat() bool {
 }
 
 // SetInboundFormat gets a reference to the given string and assigns it to the InboundFormat field.
-func (o *UpdateModelEndpointRequest) SetInboundFormat(v string) {
+func (o *ModelEndpointSpec) SetInboundFormat(v string) {
 	o.InboundFormat = &v
 }
 
 // GetSecurity returns the Security field value if set, zero value otherwise.
-func (o *UpdateModelEndpointRequest) GetSecurity() ModelEndpointSecurity {
+func (o *ModelEndpointSpec) GetSecurity() ModelEndpointSecurity {
 	if o == nil || IsNil(o.Security) {
 		var ret ModelEndpointSecurity
 		return ret
@@ -265,7 +240,7 @@ func (o *UpdateModelEndpointRequest) GetSecurity() ModelEndpointSecurity {
 
 // GetSecurityOk returns a tuple with the Security field value if set, nil otherwise
 // and a boolean to check if the value has been set.
-func (o *UpdateModelEndpointRequest) GetSecurityOk() (*ModelEndpointSecurity, bool) {
+func (o *ModelEndpointSpec) GetSecurityOk() (*ModelEndpointSecurity, bool) {
 	if o == nil || IsNil(o.Security) {
 		return nil, false
 	}
@@ -273,7 +248,7 @@ func (o *UpdateModelEndpointRequest) GetSecurityOk() (*ModelEndpointSecurity, bo
 }
 
 // HasSecurity returns a boolean if a field has been set.
-func (o *UpdateModelEndpointRequest) HasSecurity() bool {
+func (o *ModelEndpointSpec) HasSecurity() bool {
 	if o != nil && !IsNil(o.Security) {
 		return true
 	}
@@ -282,12 +257,12 @@ func (o *UpdateModelEndpointRequest) HasSecurity() bool {
 }
 
 // SetSecurity gets a reference to the given ModelEndpointSecurity and assigns it to the Security field.
-func (o *UpdateModelEndpointRequest) SetSecurity(v ModelEndpointSecurity) {
+func (o *ModelEndpointSpec) SetSecurity(v ModelEndpointSecurity) {
 	o.Security = &v
 }
 
 // GetTransformers returns the Transformers field value if set, zero value otherwise.
-func (o *UpdateModelEndpointRequest) GetTransformers() []ModelEndpointTransformer {
+func (o *ModelEndpointSpec) GetTransformers() []ModelEndpointTransformer {
 	if o == nil || IsNil(o.Transformers) {
 		var ret []ModelEndpointTransformer
 		return ret
@@ -297,7 +272,7 @@ func (o *UpdateModelEndpointRequest) GetTransformers() []ModelEndpointTransforme
 
 // GetTransformersOk returns a tuple with the Transformers field value if set, nil otherwise
 // and a boolean to check if the value has been set.
-func (o *UpdateModelEndpointRequest) GetTransformersOk() ([]ModelEndpointTransformer, bool) {
+func (o *ModelEndpointSpec) GetTransformersOk() ([]ModelEndpointTransformer, bool) {
 	if o == nil || IsNil(o.Transformers) {
 		return nil, false
 	}
@@ -305,7 +280,7 @@ func (o *UpdateModelEndpointRequest) GetTransformersOk() ([]ModelEndpointTransfo
 }
 
 // HasTransformers returns a boolean if a field has been set.
-func (o *UpdateModelEndpointRequest) HasTransformers() bool {
+func (o *ModelEndpointSpec) HasTransformers() bool {
 	if o != nil && !IsNil(o.Transformers) {
 		return true
 	}
@@ -314,12 +289,12 @@ func (o *UpdateModelEndpointRequest) HasTransformers() bool {
 }
 
 // SetTransformers gets a reference to the given []ModelEndpointTransformer and assigns it to the Transformers field.
-func (o *UpdateModelEndpointRequest) SetTransformers(v []ModelEndpointTransformer) {
+func (o *ModelEndpointSpec) SetTransformers(v []ModelEndpointTransformer) {
 	o.Transformers = v
 }
 
 // GetPolicies returns the Policies field value if set, zero value otherwise.
-func (o *UpdateModelEndpointRequest) GetPolicies() []GatewayPolicy {
+func (o *ModelEndpointSpec) GetPolicies() []GatewayPolicy {
 	if o == nil || IsNil(o.Policies) {
 		var ret []GatewayPolicy
 		return ret
@@ -329,7 +304,7 @@ func (o *UpdateModelEndpointRequest) GetPolicies() []GatewayPolicy {
 
 // GetPoliciesOk returns a tuple with the Policies field value if set, nil otherwise
 // and a boolean to check if the value has been set.
-func (o *UpdateModelEndpointRequest) GetPoliciesOk() ([]GatewayPolicy, bool) {
+func (o *ModelEndpointSpec) GetPoliciesOk() ([]GatewayPolicy, bool) {
 	if o == nil || IsNil(o.Policies) {
 		return nil, false
 	}
@@ -337,7 +312,7 @@ func (o *UpdateModelEndpointRequest) GetPoliciesOk() ([]GatewayPolicy, bool) {
 }
 
 // HasPolicies returns a boolean if a field has been set.
-func (o *UpdateModelEndpointRequest) HasPolicies() bool {
+func (o *ModelEndpointSpec) HasPolicies() bool {
 	if o != nil && !IsNil(o.Policies) {
 		return true
 	}
@@ -346,11 +321,43 @@ func (o *UpdateModelEndpointRequest) HasPolicies() bool {
 }
 
 // SetPolicies gets a reference to the given []GatewayPolicy and assigns it to the Policies field.
-func (o *UpdateModelEndpointRequest) SetPolicies(v []GatewayPolicy) {
+func (o *ModelEndpointSpec) SetPolicies(v []GatewayPolicy) {
 	o.Policies = v
 }
 
-func (o UpdateModelEndpointRequest) MarshalJSON() ([]byte, error) {
+// GetGateways returns the Gateways field value if set, zero value otherwise.
+func (o *ModelEndpointSpec) GetGateways() []string {
+	if o == nil || IsNil(o.Gateways) {
+		var ret []string
+		return ret
+	}
+	return o.Gateways
+}
+
+// GetGatewaysOk returns a tuple with the Gateways field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *ModelEndpointSpec) GetGatewaysOk() ([]string, bool) {
+	if o == nil || IsNil(o.Gateways) {
+		return nil, false
+	}
+	return o.Gateways, true
+}
+
+// HasGateways returns a boolean if a field has been set.
+func (o *ModelEndpointSpec) HasGateways() bool {
+	if o != nil && !IsNil(o.Gateways) {
+		return true
+	}
+
+	return false
+}
+
+// SetGateways gets a reference to the given []string and assigns it to the Gateways field.
+func (o *ModelEndpointSpec) SetGateways(v []string) {
+	o.Gateways = v
+}
+
+func (o ModelEndpointSpec) MarshalJSON() ([]byte, error) {
 	toSerialize, err := o.ToMap()
 	if err != nil {
 		return []byte{}, err
@@ -358,10 +365,9 @@ func (o UpdateModelEndpointRequest) MarshalJSON() ([]byte, error) {
 	return json.Marshal(toSerialize)
 }
 
-func (o UpdateModelEndpointRequest) ToMap() (map[string]interface{}, error) {
+func (o ModelEndpointSpec) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
-	toSerialize["id"] = o.Id
-	toSerialize["name"] = o.Name
+	toSerialize["displayName"] = o.DisplayName
 	if !IsNil(o.Description) {
 		toSerialize["description"] = o.Description
 	}
@@ -382,41 +388,44 @@ func (o UpdateModelEndpointRequest) ToMap() (map[string]interface{}, error) {
 	if !IsNil(o.Policies) {
 		toSerialize["policies"] = o.Policies
 	}
+	if !IsNil(o.Gateways) {
+		toSerialize["gateways"] = o.Gateways
+	}
 	return toSerialize, nil
 }
 
-type NullableUpdateModelEndpointRequest struct {
-	value *UpdateModelEndpointRequest
+type NullableModelEndpointSpec struct {
+	value *ModelEndpointSpec
 	isSet bool
 }
 
-func (v NullableUpdateModelEndpointRequest) Get() *UpdateModelEndpointRequest {
+func (v NullableModelEndpointSpec) Get() *ModelEndpointSpec {
 	return v.value
 }
 
-func (v *NullableUpdateModelEndpointRequest) Set(val *UpdateModelEndpointRequest) {
+func (v *NullableModelEndpointSpec) Set(val *ModelEndpointSpec) {
 	v.value = val
 	v.isSet = true
 }
 
-func (v NullableUpdateModelEndpointRequest) IsSet() bool {
+func (v NullableModelEndpointSpec) IsSet() bool {
 	return v.isSet
 }
 
-func (v *NullableUpdateModelEndpointRequest) Unset() {
+func (v *NullableModelEndpointSpec) Unset() {
 	v.value = nil
 	v.isSet = false
 }
 
-func NewNullableUpdateModelEndpointRequest(val *UpdateModelEndpointRequest) *NullableUpdateModelEndpointRequest {
-	return &NullableUpdateModelEndpointRequest{value: val, isSet: true}
+func NewNullableModelEndpointSpec(val *ModelEndpointSpec) *NullableModelEndpointSpec {
+	return &NullableModelEndpointSpec{value: val, isSet: true}
 }
 
-func (v NullableUpdateModelEndpointRequest) MarshalJSON() ([]byte, error) {
+func (v NullableModelEndpointSpec) MarshalJSON() ([]byte, error) {
 	return json.Marshal(v.value)
 }
 
-func (v *NullableUpdateModelEndpointRequest) UnmarshalJSON(src []byte) error {
+func (v *NullableModelEndpointSpec) UnmarshalJSON(src []byte) error {
 	v.isSet = true
 	return json.Unmarshal(src, &v.value)
 }

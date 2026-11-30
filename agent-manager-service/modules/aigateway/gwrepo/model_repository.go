@@ -53,6 +53,9 @@ type ModelRepository interface {
 	ModelsUsingEndpoint(ctx context.Context, ouID, endpointHandle string) ([]string, error)
 	// Providers returns the providers the targets name, keyed by UUID.
 	Providers(ctx context.Context, ouID string, providerIDs []uuid.UUID) (map[uuid.UUID]gwmodels.ModelProviderRef, error)
+	// ArtifactID resolves an artifact of a kind in the org from its handle or UUID; gorm.ErrRecordNotFound when
+	// there is none.
+	ArtifactID(ctx context.Context, ouID, kind, ref string) (uuid.UUID, error)
 
 	CreateEndpoint(ctx context.Context, e *gwmodels.ModelEndpoint) error
 	UpdateEndpoint(ctx context.Context, e *gwmodels.ModelEndpoint) error
@@ -453,4 +456,19 @@ func (r *ModelRepo) DeleteEndpoint(ctx context.Context, ouID string, endpointID 
 		}
 		return nil
 	})
+}
+
+// ArtifactID resolves an artifact of a kind in the org from its handle or UUID.
+func (r *ModelRepo) ArtifactID(ctx context.Context, ouID, kind, ref string) (uuid.UUID, error) {
+	q := r.conn(ctx).Model(&gwmodels.Artifact{}).Where("org_id = ? AND kind = ?", ouID, kind)
+	if id, err := uuid.Parse(ref); err == nil {
+		q = q.Where("id = ?", id)
+	} else {
+		q = q.Where("handle = ?", ref)
+	}
+	var a gwmodels.Artifact
+	if err := q.Select("id").First(&a).Error; err != nil {
+		return uuid.Nil, err
+	}
+	return a.UUID, nil
 }

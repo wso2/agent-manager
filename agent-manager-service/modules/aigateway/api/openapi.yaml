@@ -5136,21 +5136,15 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
   # ============================================
-  # MODELS AND MODEL ENDPOINTS
+  # MODELS AND MODEL ENDPOINTS (documents)
   # ============================================
-  "/orgs/{orgName}/models":
-    parameters:
-    - name: orgName
-      in: path
-      required: true
-      description: Organization name/handle
-      schema:
-        type: string
+  /models:
     get:
       tags:
       - Models
       summary: List Models
-      description: Paginated list of the organization's Models. With providerId, only the Models with a target on that provider (G24; answered from amp-api's Model-target mapping, not from the gateway).
+      description: |
+        Each item is a Model document. `status.gateways` reports where it is placed and the state on each gateway.
       operationId: listModels
       parameters:
       - name: limit
@@ -5158,42 +5152,40 @@ paths:
         schema:
           type: integer
           format: int32
+          default: 20
           minimum: 1
           maximum: 100
-          default: 20
       - name: offset
         in: query
         schema:
           type: integer
           format: int32
-          minimum: 0
           default: 0
-      - name: providerId
+          minimum: 0
+      - name: provider
         in: query
-        description: Only Models with a target on this LLM provider (UUID)
+        description: Only Models with a target on this LLM provider (name or UUID)
         schema:
           type: string
-          format: uuid
-      - name: endpointId
+      - name: endpoint
         in: query
-        description: Only Models served on this Model endpoint (handle, e.g. openai)
+        description: Only Models served on this model endpoint (name)
         schema:
           type: string
-      - name: environmentId
+      - name: gateway
         in: query
-        description: Only Models deployed in this environment
+        description: Only Models placed on this gateway (UUID)
         schema:
           type: string
-          format: uuid
       responses:
         '200':
-          description: Models
+          description: A page of Models
           content:
             application/json:
               schema:
                 "$ref": "#/components/schemas/ModelListResponse"
         '400':
-          description: Invalid request; the message names the field
+          description: Invalid query parameter
           content:
             application/json:
               schema:
@@ -5215,43 +5207,40 @@ paths:
       - Models
       summary: Create a Model
       description: |
-        Creates a Model. It is not deployed until a deployment is created.
+        Creates a Model. A non-empty `spec.gateways` also deploys it to those gateways in the same call; any
+        Models-only provider it targets goes to each of those gateways with it.
 
-        Validated on save (G16), each failure a 400 naming the field:
-        - every target names an existing LLM provider in the organization;
-        - (provider, name) is unique among the targets, and alias is unique;
-        - routing is set when there are 2+ targets, names a supported router,
-          and its params name targets by alias or name;
-        - every endpoint exists; a provider whose template differs from the
-          endpoint's inbound format has a transformer on that endpoint.
+        Refused with 409 MODEL_EXISTS (name taken), MODEL_NAME_TAKEN (spec.modelName used by another Model),
+        PROVIDER_ROUTE_CLOSED (a target's provider route lets nothing through), or PROVIDER_NOT_DEPLOYED (a target's
+        provider has its own route and is not on a gateway in spec.gateways). 400 names the invalid field.
       operationId: createModel
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              "$ref": "#/components/schemas/CreateModelRequest"
+              "$ref": "#/components/schemas/ModelDocument"
       responses:
         '201':
-          description: Model created
+          description: The created Model
           content:
             application/json:
               schema:
-                "$ref": "#/components/schemas/ModelResponse"
+                "$ref": "#/components/schemas/ModelDocument"
         '400':
-          description: Invalid request; the message names the field
+          description: Invalid document
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+        '409':
+          description: Conflict; the code says which
           content:
             application/json:
               schema:
                 "$ref": "#/components/schemas/ErrorResponse"
         '401':
           description: Unauthorized
-          content:
-            application/json:
-              schema:
-                "$ref": "#/components/schemas/ErrorResponse"
-        '409':
-          description: MODEL_EXISTS (the id, or the name and version, is taken) or MODEL_NAME_IN_USE (another Model in the organization has this modelName; DEFAULT D1)
           content:
             application/json:
               schema:
@@ -5262,25 +5251,20 @@ paths:
             application/json:
               schema:
                 "$ref": "#/components/schemas/ErrorResponse"
-  "/orgs/{orgName}/models/{modelId}":
+  /models/{modelId}:
     parameters:
-    - name: orgName
-      in: path
-      required: true
-      description: Organization name/handle
-      schema:
-        type: string
     - name: modelId
       in: path
       required: true
-      description: Model UUID
+      description: The Model's name (metadata.name) or UUID (metadata.uid)
       schema:
         type: string
-        format: uuid
     get:
       tags:
       - Models
       summary: Get a Model
+      description: |
+        The Model document, with its placement in status.gateways.
       operationId: getModel
       responses:
         '200':
@@ -5288,15 +5272,15 @@ paths:
           content:
             application/json:
               schema:
-                "$ref": "#/components/schemas/ModelResponse"
-        '401':
-          description: Unauthorized
+                "$ref": "#/components/schemas/ModelDocument"
+        '404':
+          description: Not found
           content:
             application/json:
               schema:
                 "$ref": "#/components/schemas/ErrorResponse"
-        '404':
-          description: Not found
+        '401':
+          description: Unauthorized
           content:
             application/json:
               schema:
@@ -5311,29 +5295,26 @@ paths:
       tags:
       - Models
       summary: Update a Model
-      description: Replaces the Model's configuration, with the same validation as create. Gateways where the Model is deployed are redeployed with the new configuration. Target credentials amp-api created are kept, created or revoked to match the new targets.
+      description: |
+        Replaces the Model's spec. metadata.name must match the Model in the path. An absent `spec.gateways` keeps the
+        current placement; a list places it on exactly those gateways, deploying to new ones and undeploying from the
+        rest; `[]` undeploys it everywhere. A changed spec is redeployed to every gateway it stays on.
       operationId: updateModel
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              "$ref": "#/components/schemas/UpdateModelRequest"
+              "$ref": "#/components/schemas/ModelDocument"
       responses:
         '200':
-          description: Model updated
+          description: The updated Model
           content:
             application/json:
               schema:
-                "$ref": "#/components/schemas/ModelResponse"
+                "$ref": "#/components/schemas/ModelDocument"
         '400':
-          description: Invalid request; the message names the field
-          content:
-            application/json:
-              schema:
-                "$ref": "#/components/schemas/ErrorResponse"
-        '401':
-          description: Unauthorized
+          description: Invalid document
           content:
             application/json:
               schema:
@@ -5345,7 +5326,13 @@ paths:
               schema:
                 "$ref": "#/components/schemas/ErrorResponse"
         '409':
-          description: MODEL_NAME_IN_USE
+          description: Conflict; the code says which
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+        '401':
+          description: Unauthorized
           content:
             application/json:
               schema:
@@ -5360,17 +5347,13 @@ paths:
       tags:
       - Models
       summary: Delete a Model
-      description: Undeploys the Model from every gateway, revokes its Model keys and the target credentials amp-api created for it, then deletes it. Refused with 409 while an agent model config uses it.
+      description: |
+        Undeploys the Model from every gateway, revokes its API keys and removes it. Refused with 409 MODEL_IN_USE while
+        an agent's model configuration binds it.
       operationId: deleteModel
       responses:
         '204':
-          description: Model deleted
-        '401':
-          description: Unauthorized
-          content:
-            application/json:
-              schema:
-                "$ref": "#/components/schemas/ErrorResponse"
+          description: Deleted
         '404':
           description: Not found
           content:
@@ -5378,63 +5361,7 @@ paths:
               schema:
                 "$ref": "#/components/schemas/ErrorResponse"
         '409':
-          description: MODEL_IN_USE. The message names the agent model configs that use it.
-          content:
-            application/json:
-              schema:
-                "$ref": "#/components/schemas/ErrorResponse"
-        '500':
-          description: Internal server error
-          content:
-            application/json:
-              schema:
-                "$ref": "#/components/schemas/ErrorResponse"
-  "/orgs/{orgName}/models/{modelId}/deployments":
-    parameters:
-    - name: orgName
-      in: path
-      required: true
-      description: Organization name/handle
-      schema:
-        type: string
-    - name: modelId
-      in: path
-      required: true
-      description: Model UUID
-      schema:
-        type: string
-        format: uuid
-    post:
-      tags:
-      - Model Deployments
-      summary: Deploy a Model to an environment
-      description: |
-        Deploys the Model's current configuration to the environment's egress
-        gateway. The deployment starts DEPLOYING and becomes
-        DEPLOYED when the gateway acknowledges it; the request does not wait.
-
-        Before sending the Model, amp-api makes sure the gateway has what it
-        needs, or refuses with 409 naming what is missing:
-        - every target's provider is deployed on that gateway (a provider with
-          exposure none is deployed along with the Model);
-        - every endpoint the Model names is on that gateway (the reserved
-          `openai` endpoint is on every gateway that supports Models).
-      operationId: deployModel
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              "$ref": "#/components/schemas/ModelDeployRequest"
-      responses:
-        '201':
-          description: Deployment started
-          content:
-            application/json:
-              schema:
-                "$ref": "#/components/schemas/LLMDeploymentResponse"
-        '400':
-          description: Invalid request; the message names the field
+          description: In use by agent model configurations
           content:
             application/json:
               schema:
@@ -5445,157 +5372,26 @@ paths:
             application/json:
               schema:
                 "$ref": "#/components/schemas/ErrorResponse"
-        '404':
-          description: Model, environment or gateway not found
-          content:
-            application/json:
-              schema:
-                "$ref": "#/components/schemas/ErrorResponse"
-        '409':
-          description: NO_EGRESS_GATEWAY, AMBIGUOUS_EGRESS_GATEWAY (pass gatewayId), PROVIDER_NOT_ON_GATEWAY or ENDPOINT_NOT_ON_GATEWAY. The message names the blocker.
-          content:
-            application/json:
-              schema:
-                "$ref": "#/components/schemas/ErrorResponse"
         '500':
           description: Internal server error
           content:
             application/json:
               schema:
                 "$ref": "#/components/schemas/ErrorResponse"
+  /models/{modelId}/api-keys:
+    parameters:
+    - name: modelId
+      in: path
+      required: true
+      description: The Model's name (metadata.name) or UUID (metadata.uid)
+      schema:
+        type: string
     get:
       tags:
-      - Model Deployments
-      summary: List a Model's deployments
-      operationId: listModelDeployments
-      parameters:
-      - name: environmentId
-        in: query
-        schema:
-          type: string
-          format: uuid
-      - name: gatewayId
-        in: query
-        schema:
-          type: string
-          format: uuid
-      - name: status
-        in: query
-        schema:
-          type: string
-          enum:
-          - DEPLOYING
-          - DEPLOYED
-          - UNDEPLOYING
-          - UNDEPLOYED
-          - FAILED
-          - ARCHIVED
-      responses:
-        '200':
-          description: Deployments
-          content:
-            application/json:
-              schema:
-                type: array
-                items:
-                  "$ref": "#/components/schemas/LLMDeploymentResponse"
-        '401':
-          description: Unauthorized
-          content:
-            application/json:
-              schema:
-                "$ref": "#/components/schemas/ErrorResponse"
-        '404':
-          description: Not found
-          content:
-            application/json:
-              schema:
-                "$ref": "#/components/schemas/ErrorResponse"
-        '500':
-          description: Internal server error
-          content:
-            application/json:
-              schema:
-                "$ref": "#/components/schemas/ErrorResponse"
-  "/orgs/{orgName}/models/{modelId}/deployments/undeploy":
-    parameters:
-    - name: orgName
-      in: path
-      required: true
-      description: Organization name/handle
-      schema:
-        type: string
-    - name: modelId
-      in: path
-      required: true
-      description: Model UUID
-      schema:
-        type: string
-        format: uuid
-    post:
-      tags:
-      - Model Deployments
-      summary: Undeploy a Model from a gateway
-      description: Undeploys the Model's current deployment on a gateway. It goes UNDEPLOYING until the gateway acknowledges. Agents using the Model on that gateway stop working; the Model, its keys and its configs are kept.
-      operationId: undeployModel
-      parameters:
-      - name: deploymentId
-        in: query
-        required: true
-        schema:
-          type: string
-          format: uuid
-      - name: gatewayId
-        in: query
-        required: true
-        schema:
-          type: string
-          format: uuid
-      responses:
-        '200':
-          description: Undeploy started
-          content:
-            application/json:
-              schema:
-                "$ref": "#/components/schemas/LLMDeploymentResponse"
-        '401':
-          description: Unauthorized
-          content:
-            application/json:
-              schema:
-                "$ref": "#/components/schemas/ErrorResponse"
-        '404':
-          description: Not found
-          content:
-            application/json:
-              schema:
-                "$ref": "#/components/schemas/ErrorResponse"
-        '500':
-          description: Internal server error
-          content:
-            application/json:
-              schema:
-                "$ref": "#/components/schemas/ErrorResponse"
-  "/orgs/{orgName}/models/{modelId}/api-keys":
-    parameters:
-    - name: orgName
-      in: path
-      required: true
-      description: Organization name/handle
-      schema:
-        type: string
-    - name: modelId
-      in: path
-      required: true
-      description: Model UUID
-      schema:
-        type: string
-        format: uuid
-    get:
-      tags:
-      - Model API Keys
+      - Models
       summary: List a Model's API keys
-      description: Masked values only.
+      description: |
+        Masked values only. Keys AMP issued to agents are included; their names start with `agent-`.
       operationId: listModelAPIKeys
       responses:
         '200':
@@ -5604,14 +5400,14 @@ paths:
             application/json:
               schema:
                 "$ref": "#/components/schemas/ListAPIKeysResponse"
-        '401':
-          description: Unauthorized
+        '404':
+          description: Not found
           content:
             application/json:
               schema:
                 "$ref": "#/components/schemas/ErrorResponse"
-        '404':
-          description: Not found
+        '401':
+          description: Unauthorized
           content:
             application/json:
               schema:
@@ -5624,16 +5420,14 @@ paths:
                 "$ref": "#/components/schemas/ErrorResponse"
     post:
       tags:
-      - Model API Keys
+      - Models
       summary: Create a Model API key
       description: |
-        Creates a key that works for this Model only, on every endpoint that
-        serves it. amp-api stores a hash and sends apikey.created to the
-        gateways the Model is deployed on; the value is returned once.
+        Creates a key that calls this Model only, on every endpoint that serves it and checks API keys. amp-api stores
+        a hash and sends apikey.created to the gateways the Model is placed on; the value is returned once. A key with
+        the same name is replaced (shared behaviour; see the open question in the feature doc).
 
-        Refused with 409 MODEL_KEY_UNCHECKABLE when none of the Model's
-        endpoints checks API keys (an open endpoint), because the gateway
-        would refuse the key.
+        Refused with 409 MODEL_KEY_UNCHECKABLE when none of the Model's endpoints checks API keys.
       operationId: createModelAPIKey
       requestBody:
         required: true
@@ -5649,13 +5443,7 @@ paths:
               schema:
                 "$ref": "#/components/schemas/CreateLLMAPIKeyResponse"
         '400':
-          description: Invalid request; the message names the field
-          content:
-            application/json:
-              schema:
-                "$ref": "#/components/schemas/ErrorResponse"
-        '401':
-          description: Unauthorized
+          description: Invalid request
           content:
             application/json:
               schema:
@@ -5667,7 +5455,13 @@ paths:
               schema:
                 "$ref": "#/components/schemas/ErrorResponse"
         '409':
-          description: KEY_EXISTS or MODEL_KEY_UNCHECKABLE
+          description: MODEL_KEY_UNCHECKABLE
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+        '401':
+          description: Unauthorized
           content:
             application/json:
               schema:
@@ -5678,21 +5472,14 @@ paths:
             application/json:
               schema:
                 "$ref": "#/components/schemas/ErrorResponse"
-  "/orgs/{orgName}/models/{modelId}/api-keys/{keyName}":
+  /models/{modelId}/api-keys/{keyName}:
     parameters:
-    - name: orgName
-      in: path
-      required: true
-      description: Organization name/handle
-      schema:
-        type: string
     - name: modelId
       in: path
       required: true
-      description: Model UUID
+      description: The Model's name (metadata.name) or UUID (metadata.uid)
       schema:
         type: string
-        format: uuid
     - name: keyName
       in: path
       required: true
@@ -5700,9 +5487,10 @@ paths:
         type: string
     put:
       tags:
-      - Model API Keys
+      - Models
       summary: Rotate a Model API key
-      description: New value returned once; apikey.updated sent to the gateways.
+      description: |
+        The new value is returned once; apikey.updated is sent to the gateways.
       operationId: rotateModelAPIKey
       requestBody:
         required: false
@@ -5717,14 +5505,14 @@ paths:
             application/json:
               schema:
                 "$ref": "#/components/schemas/CreateLLMAPIKeyResponse"
-        '401':
-          description: Unauthorized
+        '404':
+          description: Not found
           content:
             application/json:
               schema:
                 "$ref": "#/components/schemas/ErrorResponse"
-        '404':
-          description: Not found
+        '401':
+          description: Unauthorized
           content:
             application/json:
               schema:
@@ -5737,21 +5525,22 @@ paths:
                 "$ref": "#/components/schemas/ErrorResponse"
     delete:
       tags:
-      - Model API Keys
+      - Models
       summary: Revoke a Model API key
-      description: apikey.revoked sent to the gateways.
+      description: |
+        apikey.revoked is sent to the gateways.
       operationId: revokeModelAPIKey
       responses:
         '204':
-          description: Key revoked
-        '401':
-          description: Unauthorized
+          description: Revoked
+        '404':
+          description: Not found
           content:
             application/json:
               schema:
                 "$ref": "#/components/schemas/ErrorResponse"
-        '404':
-          description: Not found
+        '401':
+          description: Unauthorized
           content:
             application/json:
               schema:
@@ -5762,19 +5551,15 @@ paths:
             application/json:
               schema:
                 "$ref": "#/components/schemas/ErrorResponse"
-  "/orgs/{orgName}/model-endpoints":
-    parameters:
-    - name: orgName
-      in: path
-      required: true
-      description: Organization name/handle
-      schema:
-        type: string
+  /model-endpoints:
     get:
       tags:
       - Model Endpoints
-      summary: List Model endpoints
-      description: 'The organization''s endpoints, with the reserved `openai` endpoint first. `openai` is not stored by amp-api: every gateway that supports Models provisions it, so it is listed with its base URL on each of the organization''s egress gateways (from the gateway''s runtime URL plus /openai/v1).'
+      summary: List model endpoints
+      description: |
+        The reserved `openai` endpoint comes first: every gateway provisions it, so it is read-only here
+        (status.reserved) and has no uid. Then the organization's own endpoints. status.baseUrls says where clients
+        call each one, per gateway.
       operationId: listModelEndpoints
       parameters:
       - name: limit
@@ -5782,29 +5567,29 @@ paths:
         schema:
           type: integer
           format: int32
+          default: 20
           minimum: 1
           maximum: 100
-          default: 20
       - name: offset
         in: query
         schema:
           type: integer
           format: int32
-          minimum: 0
           default: 0
-      - name: environmentId
-        in: query
-        description: Only base URLs on this environment's gateways
-        schema:
-          type: string
-          format: uuid
+          minimum: 0
       responses:
         '200':
-          description: Endpoints
+          description: A page of model endpoints
           content:
             application/json:
               schema:
                 "$ref": "#/components/schemas/ModelEndpointListResponse"
+        '400':
+          description: Invalid query parameter
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
         '401':
           description: Unauthorized
           content:
@@ -5820,36 +5605,38 @@ paths:
     post:
       tags:
       - Model Endpoints
-      summary: Create a Model endpoint
-      description: Creates an endpoint. The handle `openai` and the context /openai/v1 are reserved (409 RESERVED_ENDPOINT). The context must not clash with an LLM provider, proxy or MCP proxy on the same vhost; this is checked again on deploy (409 CONTEXT_IN_USE).
+      summary: Create a model endpoint
+      description: |
+        Creates a model endpoint. A non-empty `spec.gateways` also deploys it. `openai` and the context `/openai/v1` are
+        reserved (400). An OpenAI-format endpoint without `spec.transformers` gets the five openai-to-* entries.
       operationId: createModelEndpoint
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              "$ref": "#/components/schemas/CreateModelEndpointRequest"
+              "$ref": "#/components/schemas/ModelEndpointDocument"
       responses:
         '201':
-          description: Endpoint created
+          description: The created endpoint
           content:
             application/json:
               schema:
-                "$ref": "#/components/schemas/ModelEndpointResponse"
+                "$ref": "#/components/schemas/ModelEndpointDocument"
         '400':
-          description: Invalid request; the message names the field
+          description: Invalid document
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+        '409':
+          description: Name taken (MODEL_ENDPOINT_EXISTS) or context in use on a gateway (CONTEXT_IN_USE)
           content:
             application/json:
               schema:
                 "$ref": "#/components/schemas/ErrorResponse"
         '401':
           description: Unauthorized
-          content:
-            application/json:
-              schema:
-                "$ref": "#/components/schemas/ErrorResponse"
-        '409':
-          description: ENDPOINT_EXISTS or RESERVED_ENDPOINT
           content:
             application/json:
               schema:
@@ -5860,25 +5647,20 @@ paths:
             application/json:
               schema:
                 "$ref": "#/components/schemas/ErrorResponse"
-  "/orgs/{orgName}/model-endpoints/{endpointId}":
+  /model-endpoints/{endpointId}:
     parameters:
-    - name: orgName
-      in: path
-      required: true
-      description: Organization name/handle
-      schema:
-        type: string
     - name: endpointId
       in: path
       required: true
-      description: Model endpoint UUID, or `openai` for the reserved endpoint
+      description: The model endpoint's name (metadata.name) or UUID (metadata.uid)
       schema:
         type: string
     get:
       tags:
       - Model Endpoints
-      summary: Get a Model endpoint
-      description: "`openai` may be used as the endpointId for the reserved endpoint."
+      summary: Get a model endpoint
+      description: |
+        `openai` returns the reserved endpoint.
       operationId: getModelEndpoint
       responses:
         '200':
@@ -5886,15 +5668,15 @@ paths:
           content:
             application/json:
               schema:
-                "$ref": "#/components/schemas/ModelEndpointResponse"
-        '401':
-          description: Unauthorized
+                "$ref": "#/components/schemas/ModelEndpointDocument"
+        '404':
+          description: Not found
           content:
             application/json:
               schema:
                 "$ref": "#/components/schemas/ErrorResponse"
-        '404':
-          description: Not found
+        '401':
+          description: Unauthorized
           content:
             application/json:
               schema:
@@ -5908,30 +5690,32 @@ paths:
     put:
       tags:
       - Model Endpoints
-      summary: Update a Model endpoint
-      description: Replaces the endpoint's configuration and redeploys it where it is deployed. Refused with 409 RESERVED_ENDPOINT for `openai` (read-only in the first cut), and with 409 ENDPOINT_IN_USE when the change would stop it serving a deployed Model (for example, removing the transformer a Model's provider needs); the message names the Models.
+      summary: Update a model endpoint
+      description: |
+        Replaces the endpoint's spec; `spec.gateways` works as on a Model. Refused with 409 MODEL_ENDPOINT_IN_USE when
+        the change would stop a deployed Model being served, and 403 for the reserved `openai` endpoint.
       operationId: updateModelEndpoint
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              "$ref": "#/components/schemas/UpdateModelEndpointRequest"
+              "$ref": "#/components/schemas/ModelEndpointDocument"
       responses:
         '200':
-          description: Endpoint updated
+          description: The updated endpoint
           content:
             application/json:
               schema:
-                "$ref": "#/components/schemas/ModelEndpointResponse"
+                "$ref": "#/components/schemas/ModelEndpointDocument"
         '400':
-          description: Invalid request; the message names the field
+          description: Invalid document
           content:
             application/json:
               schema:
                 "$ref": "#/components/schemas/ErrorResponse"
-        '401':
-          description: Unauthorized
+        '403':
+          description: The reserved endpoint is read-only
           content:
             application/json:
               schema:
@@ -5943,7 +5727,13 @@ paths:
               schema:
                 "$ref": "#/components/schemas/ErrorResponse"
         '409':
-          description: RESERVED_ENDPOINT or ENDPOINT_IN_USE
+          description: Conflict; the code says which
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+        '401':
+          description: Unauthorized
           content:
             application/json:
               schema:
@@ -5957,14 +5747,16 @@ paths:
     delete:
       tags:
       - Model Endpoints
-      summary: Delete a Model endpoint
-      description: Undeploys and deletes the endpoint. Refused with 409 while a Model names it (ENDPOINT_IN_USE, naming the Models) and for `openai` (RESERVED_ENDPOINT).
+      summary: Delete a model endpoint
+      description: |
+        Undeploys and removes the endpoint. Refused with 409 MODEL_ENDPOINT_IN_USE while a Model names it, and 403 for
+        the reserved `openai` endpoint.
       operationId: deleteModelEndpoint
       responses:
         '204':
-          description: Endpoint deleted
-        '401':
-          description: Unauthorized
+          description: Deleted
+        '403':
+          description: The reserved endpoint is read-only
           content:
             application/json:
               schema:
@@ -5976,52 +5768,7 @@ paths:
               schema:
                 "$ref": "#/components/schemas/ErrorResponse"
         '409':
-          description: ENDPOINT_IN_USE or RESERVED_ENDPOINT
-          content:
-            application/json:
-              schema:
-                "$ref": "#/components/schemas/ErrorResponse"
-        '500':
-          description: Internal server error
-          content:
-            application/json:
-              schema:
-                "$ref": "#/components/schemas/ErrorResponse"
-  "/orgs/{orgName}/model-endpoints/{endpointId}/deployments":
-    parameters:
-    - name: orgName
-      in: path
-      required: true
-      description: Organization name/handle
-      schema:
-        type: string
-    - name: endpointId
-      in: path
-      required: true
-      description: Model endpoint UUID, or `openai` for the reserved endpoint
-      schema:
-        type: string
-    post:
-      tags:
-      - Model Endpoint Deployments
-      summary: Deploy a Model endpoint to an environment
-      description: Same rules as deploying a Model. Not allowed for `openai`, which the gateway provisions itself.
-      operationId: deployModelEndpoint
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              "$ref": "#/components/schemas/ModelDeployRequest"
-      responses:
-        '201':
-          description: Deployment started
-          content:
-            application/json:
-              schema:
-                "$ref": "#/components/schemas/LLMDeploymentResponse"
-        '400':
-          description: Invalid request; the message names the field
+          description: MODEL_ENDPOINT_IN_USE
           content:
             application/json:
               schema:
@@ -6032,138 +5779,12 @@ paths:
             application/json:
               schema:
                 "$ref": "#/components/schemas/ErrorResponse"
-        '404':
-          description: Not found
-          content:
-            application/json:
-              schema:
-                "$ref": "#/components/schemas/ErrorResponse"
-        '409':
-          description: RESERVED_ENDPOINT, NO_EGRESS_GATEWAY, AMBIGUOUS_EGRESS_GATEWAY or CONTEXT_IN_USE
-          content:
-            application/json:
-              schema:
-                "$ref": "#/components/schemas/ErrorResponse"
         '500':
           description: Internal server error
           content:
             application/json:
               schema:
                 "$ref": "#/components/schemas/ErrorResponse"
-    get:
-      tags:
-      - Model Endpoint Deployments
-      summary: List an endpoint's deployments
-      operationId: listModelEndpointDeployments
-      parameters:
-      - name: environmentId
-        in: query
-        schema:
-          type: string
-          format: uuid
-      - name: status
-        in: query
-        schema:
-          type: string
-          enum:
-          - DEPLOYING
-          - DEPLOYED
-          - UNDEPLOYING
-          - UNDEPLOYED
-          - FAILED
-          - ARCHIVED
-      responses:
-        '200':
-          description: Deployments
-          content:
-            application/json:
-              schema:
-                type: array
-                items:
-                  "$ref": "#/components/schemas/LLMDeploymentResponse"
-        '401':
-          description: Unauthorized
-          content:
-            application/json:
-              schema:
-                "$ref": "#/components/schemas/ErrorResponse"
-        '404':
-          description: Not found
-          content:
-            application/json:
-              schema:
-                "$ref": "#/components/schemas/ErrorResponse"
-        '500':
-          description: Internal server error
-          content:
-            application/json:
-              schema:
-                "$ref": "#/components/schemas/ErrorResponse"
-  "/orgs/{orgName}/model-endpoints/{endpointId}/deployments/undeploy":
-    parameters:
-    - name: orgName
-      in: path
-      required: true
-      description: Organization name/handle
-      schema:
-        type: string
-    - name: endpointId
-      in: path
-      required: true
-      description: Model endpoint UUID, or `openai` for the reserved endpoint
-      schema:
-        type: string
-    post:
-      tags:
-      - Model Endpoint Deployments
-      summary: Undeploy a Model endpoint from a gateway
-      description: Refused with 409 ENDPOINT_IN_USE while a Model deployed on that gateway names it.
-      operationId: undeployModelEndpoint
-      parameters:
-      - name: deploymentId
-        in: query
-        required: true
-        schema:
-          type: string
-          format: uuid
-      - name: gatewayId
-        in: query
-        required: true
-        schema:
-          type: string
-          format: uuid
-      responses:
-        '200':
-          description: Undeploy started
-          content:
-            application/json:
-              schema:
-                "$ref": "#/components/schemas/LLMDeploymentResponse"
-        '401':
-          description: Unauthorized
-          content:
-            application/json:
-              schema:
-                "$ref": "#/components/schemas/ErrorResponse"
-        '404':
-          description: Not found
-          content:
-            application/json:
-              schema:
-                "$ref": "#/components/schemas/ErrorResponse"
-        '409':
-          description: ENDPOINT_IN_USE
-          content:
-            application/json:
-              schema:
-                "$ref": "#/components/schemas/ErrorResponse"
-        '500':
-          description: Internal server error
-          content:
-            application/json:
-              schema:
-                "$ref": "#/components/schemas/ErrorResponse"
-
   /llm-providers:
     get:
       description: |-
@@ -6463,19 +6084,106 @@ components:
         maximum: 100
   schemas:
     # ============================================
-    # MODEL SCHEMAS
+    # MODEL SCHEMAS (documents)
     # ============================================
+    ModelDocument:
+      type: object
+      description: A Model as a document. metadata.name is its handle (also the gateway resource name), spec.displayName its label.
+      required:
+      - apiVersion
+      - kind
+      - metadata
+      - spec
+      properties:
+        apiVersion:
+          type: string
+          enum:
+          - ai-control-plane.choreolabs.com/v1
+        kind:
+          type: string
+          description: Must match the route; never ignored.
+          enum:
+          - Model
+        metadata:
+          "$ref": "#/components/schemas/DocumentMetadata"
+        spec:
+          "$ref": "#/components/schemas/ModelSpec"
+        status:
+          "$ref": "#/components/schemas/ResourceStatus"
+    ModelSpec:
+      type: object
+      required:
+      - displayName
+      - version
+      - modelName
+      - targets
+      properties:
+        displayName:
+          type: string
+          minLength: 1
+          maxLength: 100
+          pattern: "^[a-zA-Z0-9\\-_\\. ]+$"
+          example: Chat Standard
+        description:
+          type: string
+          maxLength: 1000
+        version:
+          type: string
+          pattern: "^v\\d+\\.\\d+$"
+          example: v1.0
+        modelName:
+          type: string
+          minLength: 1
+          maxLength: 256
+          description: The name clients send in `model`. Unique in the organization; case-sensitive.
+          example: chat-standard
+        endpoints:
+          type: array
+          description: Model endpoint names that serve this Model. Defaults to ["openai"].
+          minItems: 1
+          maxItems: 64
+          uniqueItems: true
+          items:
+            type: string
+          default:
+          - openai
+        targets:
+          type: array
+          minItems: 1
+          description: The first target is the default.
+          items:
+            "$ref": "#/components/schemas/ModelTarget"
+        routing:
+          "$ref": "#/components/schemas/ModelRouting"
+        policies:
+          type: array
+          description: Run after the endpoint's policies, before routing (guardrails, token limits).
+          items:
+            "$ref": "#/components/schemas/GatewayPolicy"
+        faultPolicies:
+          type: array
+          description: Run only when a request for this Model fails.
+          items:
+            "$ref": "#/components/schemas/GatewayPolicy"
+        gateways:
+          type: array
+          description: >-
+            Gateway UUIDs to place the Model on. Absent on update keeps the current placement; [] undeploys it.
+            Reported back on read so a read-edit-write round trip keeps it.
+          uniqueItems: true
+          items:
+            type: string
     ModelTarget:
       type: object
-      description: One provider plus the model name it knows. The credential for a provider with its own secured route is created by amp-api and is not part of this API.
+      description: One LLM provider plus the model name it knows. The credential for a provider with its own secured route is created by amp-api and is not part of this API.
       required:
-      - providerId
+      - provider
       - name
       properties:
-        providerId:
+        provider:
           type: string
-          format: uuid
-          description: LLM provider UUID. Rendered to the gateway as the provider's handle.
+          description: The LLM provider's name (metadata.name) or UUID. Rendered back as its name.
+          example: openai-prod
         name:
           type: string
           minLength: 1
@@ -6541,299 +6249,58 @@ components:
           additionalProperties: true
         executionCondition:
           type: string
-    CreateModelRequest:
-      type: object
-      required:
-      - id
-      - name
-      - version
-      - modelName
-      - targets
-      properties:
-        id:
-          type: string
-          description: Handle, unique in the organization. Also the gateway resource name.
-          pattern: "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$"
-          example: chat-standard
-        name:
-          type: string
-          description: Display name
-          minLength: 1
-          maxLength: 100
-          pattern: "^[a-zA-Z0-9\\-_\\. ]+$"
-          example: Chat Standard
-        description:
-          type: string
-          maxLength: 1000
-        version:
-          type: string
-          pattern: "^v\\d+\\.\\d+$"
-          example: v1.0
-        modelName:
-          type: string
-          minLength: 1
-          maxLength: 256
-          description: The name clients send in `model`. Unique in the organization; case-sensitive.
-          example: chat-standard
-        endpoints:
-          type: array
-          description: Endpoint handles that serve this Model. Defaults to ["openai"].
-          minItems: 1
-          maxItems: 64
-          uniqueItems: true
-          items:
-            type: string
-          default:
-          - openai
-        targets:
-          type: array
-          minItems: 1
-          description: The first target is the default.
-          items:
-            "$ref": "#/components/schemas/ModelTarget"
-        routing:
-          "$ref": "#/components/schemas/ModelRouting"
-        policies:
-          type: array
-          description: Run after the endpoint's policies, before routing (guardrails, token limits).
-          items:
-            "$ref": "#/components/schemas/GatewayPolicy"
-        faultPolicies:
-          type: array
-          description: Run only when a request for this Model fails.
-          items:
-            "$ref": "#/components/schemas/GatewayPolicy"
-    UpdateModelRequest:
-      description: Same as create; `id` cannot change and is ignored.
-      allOf:
-      - "$ref": "#/components/schemas/CreateModelRequest"
-    ModelTargetResponse:
-      allOf:
-      - "$ref": "#/components/schemas/ModelTarget"
-      - type: object
-        properties:
-          providerHandle:
-            type: string
-            readOnly: true
-            example: openai-prod
-          providerName:
-            type: string
-            readOnly: true
-          providerExposure:
-            type: string
-            enum:
-            - route
-            - none
-            readOnly: true
-            description: route = through the provider's own route (its policies apply, 2 hops); none = direct (1 hop)
-    ModelResponse:
-      type: object
-      required:
-      - uuid
-      - id
-      - name
-      - version
-      - modelName
-      - endpoints
-      - targets
-      - status
-      - createdAt
-      - updatedAt
-      properties:
-        uuid:
-          type: string
-          format: uuid
-        id:
-          type: string
-        name:
-          type: string
-        description:
-          type: string
-        version:
-          type: string
-        modelName:
-          type: string
-        endpoints:
-          type: array
-          items:
-            type: string
-        targets:
-          type: array
-          items:
-            "$ref": "#/components/schemas/ModelTargetResponse"
-        routing:
-          "$ref": "#/components/schemas/ModelRouting"
-        policies:
-          type: array
-          items:
-            "$ref": "#/components/schemas/GatewayPolicy"
-        faultPolicies:
-          type: array
-          items:
-            "$ref": "#/components/schemas/GatewayPolicy"
-        status:
-          type: string
-          description: 'Summary across gateways: pending (not deployed), deployed, failed. Status is deployed/undeployed only; no per-endpoint status (G7).'
-          enum:
-          - pending
-          - deployed
-          - failed
-        gateways:
-          type: array
-          description: Gateways the Model is deployed on
-          items:
-            type: string
-            format: uuid
-        createdBy:
-          type: string
-          readOnly: true
-        createdAt:
-          type: string
-          format: date-time
-          readOnly: true
-        updatedAt:
-          type: string
-          format: date-time
-          readOnly: true
-    ModelListItem:
-      type: object
-      required:
-      - uuid
-      - id
-      - name
-      - modelName
-      - status
-      properties:
-        uuid:
-          type: string
-          format: uuid
-        id:
-          type: string
-        name:
-          type: string
-        modelName:
-          type: string
-        providers:
-          type: array
-          description: The distinct providers the targets use, for the Providers column (G24)
-          items:
-            type: object
-            properties:
-              uuid:
-                type: string
-                format: uuid
-              id:
-                type: string
-              name:
-                type: string
-        routing:
-          type: string
-          description: Routing policy name, absent with one target
-        endpoints:
-          type: array
-          items:
-            type: string
-        status:
-          type: string
-          enum:
-          - pending
-          - deployed
-          - failed
-        gateways:
-          type: array
-          items:
-            type: string
-            format: uuid
-        createdAt:
-          type: string
-          format: date-time
-        updatedAt:
-          type: string
-          format: date-time
     ModelListResponse:
       type: object
       required:
-      - models
-      - total
-      - limit
-      - offset
+      - count
+      - list
+      - pagination
       properties:
-        models:
+        count:
+          type: integer
+          format: int32
+        list:
           type: array
           items:
-            "$ref": "#/components/schemas/ModelListItem"
-        total:
-          type: integer
-          format: int32
-        limit:
-          type: integer
-          format: int32
-        offset:
-          type: integer
-          format: int32
-    ModelDeployRequest:
+            "$ref": "#/components/schemas/ModelDocument"
+        pagination:
+          "$ref": "#/components/schemas/Pagination"
+    ModelEndpointDocument:
+      type: object
+      description: A model endpoint as a document. metadata.name is its handle; `openai` is the reserved endpoint every gateway provisions.
+      required:
+      - apiVersion
+      - kind
+      - metadata
+      - spec
+      properties:
+        apiVersion:
+          type: string
+          enum:
+          - ai-control-plane.choreolabs.com/v1
+        kind:
+          type: string
+          description: Must match the route; never ignored.
+          enum:
+          - ModelEndpoint
+        metadata:
+          "$ref": "#/components/schemas/DocumentMetadata"
+        spec:
+          "$ref": "#/components/schemas/ModelEndpointSpec"
+        status:
+          "$ref": "#/components/schemas/ModelEndpointStatus"
+    ModelEndpointSpec:
       type: object
       required:
-      - environmentId
-      properties:
-        environmentId:
-          type: string
-          format: uuid
-          description: Deploys to this environment's egress gateway
-        gatewayId:
-          type: string
-          format: uuid
-          description: Which egress gateway, when the environment has more than one
-    ModelEndpointTransformer:
-      type: object
-      description: Converts the endpoint's inbound format to a provider's. Exactly one of provider or template. A provider whose template is the inbound format needs none.
-      required:
-      - type
-      properties:
-        providerId:
-          type: string
-          format: uuid
-          description: Applies to this provider (wins over a template entry)
-        template:
-          type: string
-          description: Applies to providers on this template
-          example: anthropic
-        type:
-          type: string
-          description: Transformer policy, or `none` (the five openai-to-* transformers)
-          example: openai-to-anthropic-transformer
-        version:
-          type: string
-          pattern: "^v\\d+$"
-          description: Required unless type is none
-        params:
-          type: object
-          additionalProperties: true
-    ModelEndpointSecurity:
-      type: object
-      description: 'On by default. When enabled the endpoint checks API keys sent as `Authorization: Bearer <key>`, what OpenAI SDKs send. Off serves the endpoint without authentication: the console warns, and Models served only on open endpoints get no Model keys or agent binding (G13). amp-api always renders an explicit policy list.'
-      properties:
-        enabled:
-          type: boolean
-          default: true
-    CreateModelEndpointRequest:
-      type: object
-      required:
-      - id
-      - name
+      - displayName
       - version
       - context
       properties:
-        id:
-          type: string
-          description: Handle; `openai` is reserved
-          pattern: "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$"
-          example: partners
-        name:
+        displayName:
           type: string
           maxLength: 100
           pattern: "^[a-zA-Z0-9\\-_\\. ]+$"
-          example: Partners
+          example: Partner Model Endpoint
         description:
           type: string
         version:
@@ -6844,7 +6311,7 @@ components:
           type: string
           description: Base path; /openai/v1 is reserved
           pattern: "^\\/([a-zA-Z0-9_\\-\\/]*[^\\/])?$"
-          example: "/partners/v1"
+          example: /partners/v1
         vhost:
           type: string
           description: Gateway's default vhost when absent
@@ -6869,10 +6336,58 @@ components:
           description: Endpoint-wide policies (rate limits shared by every Model), after authentication
           items:
             "$ref": "#/components/schemas/GatewayPolicy"
-    UpdateModelEndpointRequest:
-      description: Same as create; `id` cannot change and is ignored.
+        gateways:
+          type: array
+          description: Gateway UUIDs to place the endpoint on; works as on a Model.
+          uniqueItems: true
+          items:
+            type: string
+    ModelEndpointTransformer:
+      type: object
+      description: Converts the endpoint's inbound format to a provider's. Exactly one of provider or template. A provider whose template is the inbound format needs none.
+      required:
+      - type
+      properties:
+        provider:
+          type: string
+          description: Applies to this LLM provider, by name or UUID (wins over a template entry)
+        template:
+          type: string
+          description: Applies to providers on this template
+          example: anthropic
+        type:
+          type: string
+          description: Transformer policy, or `none`
+          example: openai-to-anthropic-transformer
+        version:
+          type: string
+          pattern: "^v\\d+$"
+          description: Required unless type is none
+        params:
+          type: object
+          additionalProperties: true
+    ModelEndpointSecurity:
+      type: object
+      description: 'On by default. When enabled the endpoint checks API keys sent as `Authorization: Bearer <key>`, what OpenAI SDKs send. Off serves the endpoint without authentication, and Models served only on open endpoints get no Model keys or agent binding.'
+      properties:
+        enabled:
+          type: boolean
+          default: true
+    ModelEndpointStatus:
+      readOnly: true
+      description: ResourceStatus plus where clients call the endpoint.
       allOf:
-      - "$ref": "#/components/schemas/CreateModelEndpointRequest"
+      - "$ref": "#/components/schemas/ResourceStatus"
+      - type: object
+        properties:
+          reserved:
+            type: boolean
+            description: True for `openai`, provisioned by each gateway and read-only here
+          baseUrls:
+            type: array
+            description: Where clients call the endpoint, per gateway
+            items:
+              "$ref": "#/components/schemas/ModelEndpointBaseUrl"
     ModelEndpointBaseUrl:
       type: object
       required:
@@ -6881,101 +6396,27 @@ components:
       properties:
         gatewayId:
           type: string
-          format: uuid
         gatewayName:
           type: string
-        environmentIds:
-          type: array
-          items:
-            type: string
-            format: uuid
         url:
           type: string
-          example: http://default-default.gateway.localhost:19080/openai/v1
-    ModelEndpointResponse:
-      type: object
-      required:
-      - id
-      - name
-      - context
-      - inboundFormat
-      - reserved
-      properties:
-        uuid:
-          type: string
-          format: uuid
-          description: Absent for the reserved `openai` endpoint
-        id:
-          type: string
-        name:
-          type: string
-        description:
-          type: string
-        version:
-          type: string
-        context:
-          type: string
-        vhost:
-          type: string
-        inboundFormat:
-          type: string
-          enum:
-          - openai
-          - anthropic
-          - gemini
-        security:
-          "$ref": "#/components/schemas/ModelEndpointSecurity"
-        transformers:
-          type: array
-          description: Absent for `openai` until bottom-up import (G4) provides it
-          items:
-            "$ref": "#/components/schemas/ModelEndpointTransformer"
-        policies:
-          type: array
-          items:
-            "$ref": "#/components/schemas/GatewayPolicy"
-        reserved:
-          type: boolean
-          description: True for `openai`, provisioned by each gateway and read-only here
-        baseUrls:
-          type: array
-          description: Where clients call it, per gateway
-          items:
-            "$ref": "#/components/schemas/ModelEndpointBaseUrl"
-        status:
-          type: string
-          enum:
-          - pending
-          - deployed
-          - failed
-        createdAt:
-          type: string
-          format: date-time
-        updatedAt:
-          type: string
-          format: date-time
+          example: https://gw.example.com/openai/v1
     ModelEndpointListResponse:
       type: object
       required:
-      - endpoints
-      - total
-      - limit
-      - offset
+      - count
+      - list
+      - pagination
       properties:
-        endpoints:
+        count:
+          type: integer
+          format: int32
+        list:
           type: array
           items:
-            "$ref": "#/components/schemas/ModelEndpointResponse"
-        total:
-          type: integer
-          format: int32
-        limit:
-          type: integer
-          format: int32
-        offset:
-          type: integer
-          format: int32
-
+            "$ref": "#/components/schemas/ModelEndpointDocument"
+        pagination:
+          "$ref": "#/components/schemas/Pagination"
     ProjectScopedDocumentMetadata:
       type: object
       description: Metadata of a kind that lives inside a project.
@@ -7038,8 +6479,7 @@ components:
           $ref: "#/components/schemas/AgentConfigStatus"
     AgentModelConfigSpec:
       type: object
-      required:
-        - providerName
+      description: Binds either an LLM provider (providerName) or a Model (modelName); exactly one.
       properties:
         description:
           type: string
@@ -7048,6 +6488,16 @@ components:
           type: string
           description: Handle of the LLM provider this configuration binds to.
           example: openai-gpt4
+        modelName:
+          type: string
+          description: >-
+            Name (metadata.name) of the Model this configuration binds to. The Model must be placed on a gateway the
+            agent can reach. AMP issues the agent a Model key; the agent sends the Model's spec.modelName in `model`.
+          example: chat-standard
+        endpointName:
+          type: string
+          description: With modelName, the model endpoint the agent calls. Defaults to openai.
+          example: openai
         configuration:
           $ref: "#/components/schemas/EnvProviderConfiguration"
         environmentVariables:
@@ -10471,6 +9921,9 @@ components:
         vhost:
           description: Gateway virtual host
           example: api.prod.example.com
+          type: string
+        reason:
+          description: Why the status is what it is, when there is something to say - the gateway's error code for FAILED (for a Model, MODEL_ROUTE_ACCESS_DENIED or MODEL_VALIDATION_FAILED), DEPLOYMENT_TIMEOUT, or why a redeploy is waiting.
           type: string
       required:
         - gatewayId

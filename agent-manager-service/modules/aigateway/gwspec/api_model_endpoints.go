@@ -23,47 +23,45 @@ import (
 type ModelEndpointsAPIService service
 
 type ApiCreateModelEndpointRequest struct {
-	ctx                        context.Context
-	ApiService                 *ModelEndpointsAPIService
-	orgName                    string
-	createModelEndpointRequest *CreateModelEndpointRequest
+	ctx                   context.Context
+	ApiService            *ModelEndpointsAPIService
+	modelEndpointDocument *ModelEndpointDocument
 }
 
-func (r ApiCreateModelEndpointRequest) CreateModelEndpointRequest(createModelEndpointRequest CreateModelEndpointRequest) ApiCreateModelEndpointRequest {
-	r.createModelEndpointRequest = &createModelEndpointRequest
+func (r ApiCreateModelEndpointRequest) ModelEndpointDocument(modelEndpointDocument ModelEndpointDocument) ApiCreateModelEndpointRequest {
+	r.modelEndpointDocument = &modelEndpointDocument
 	return r
 }
 
-func (r ApiCreateModelEndpointRequest) Execute() (*ModelEndpointResponse, *http.Response, error) {
+func (r ApiCreateModelEndpointRequest) Execute() (*ModelEndpointDocument, *http.Response, error) {
 	return r.ApiService.CreateModelEndpointExecute(r)
 }
 
 /*
-CreateModelEndpoint Create a Model endpoint
+CreateModelEndpoint Create a model endpoint
 
-Creates an endpoint. The handle `openai` and the context /openai/v1 are reserved (409 RESERVED_ENDPOINT). The context must not clash with an LLM provider, proxy or MCP proxy on the same vhost; this is checked again on deploy (409 CONTEXT_IN_USE).
+Creates a model endpoint. A non-empty `spec.gateways` also deploys it. `openai` and the context `/openai/v1` are
+reserved (400). An OpenAI-format endpoint without `spec.transformers` gets the five openai-to-* entries.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
-	@param orgName Organization name/handle
 	@return ApiCreateModelEndpointRequest
 */
-func (a *ModelEndpointsAPIService) CreateModelEndpoint(ctx context.Context, orgName string) ApiCreateModelEndpointRequest {
+func (a *ModelEndpointsAPIService) CreateModelEndpoint(ctx context.Context) ApiCreateModelEndpointRequest {
 	return ApiCreateModelEndpointRequest{
 		ApiService: a,
 		ctx:        ctx,
-		orgName:    orgName,
 	}
 }
 
 // Execute executes the request
 //
-//	@return ModelEndpointResponse
-func (a *ModelEndpointsAPIService) CreateModelEndpointExecute(r ApiCreateModelEndpointRequest) (*ModelEndpointResponse, *http.Response, error) {
+//	@return ModelEndpointDocument
+func (a *ModelEndpointsAPIService) CreateModelEndpointExecute(r ApiCreateModelEndpointRequest) (*ModelEndpointDocument, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodPost
 		localVarPostBody    interface{}
 		formFiles           []formFile
-		localVarReturnValue *ModelEndpointResponse
+		localVarReturnValue *ModelEndpointDocument
 	)
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "ModelEndpointsAPIService.CreateModelEndpoint")
@@ -71,14 +69,13 @@ func (a *ModelEndpointsAPIService) CreateModelEndpointExecute(r ApiCreateModelEn
 		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
-	localVarPath := localBasePath + "/orgs/{orgName}/model-endpoints"
-	localVarPath = strings.Replace(localVarPath, "{"+"orgName"+"}", url.PathEscape(parameterValueToString(r.orgName, "orgName")), -1)
+	localVarPath := localBasePath + "/model-endpoints"
 
 	localVarHeaderParams := make(map[string]string)
 	localVarQueryParams := url.Values{}
 	localVarFormParams := url.Values{}
-	if r.createModelEndpointRequest == nil {
-		return localVarReturnValue, nil, reportError("createModelEndpointRequest is required and must be specified")
+	if r.modelEndpointDocument == nil {
+		return localVarReturnValue, nil, reportError("modelEndpointDocument is required and must be specified")
 	}
 
 	// to determine the Content-Type header
@@ -99,7 +96,7 @@ func (a *ModelEndpointsAPIService) CreateModelEndpointExecute(r ApiCreateModelEn
 		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
 	}
 	// body params
-	localVarPostBody = r.createModelEndpointRequest
+	localVarPostBody = r.modelEndpointDocument
 	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
 	if err != nil {
 		return localVarReturnValue, nil, err
@@ -183,7 +180,6 @@ func (a *ModelEndpointsAPIService) CreateModelEndpointExecute(r ApiCreateModelEn
 type ApiDeleteModelEndpointRequest struct {
 	ctx        context.Context
 	ApiService *ModelEndpointsAPIService
-	orgName    string
 	endpointId string
 }
 
@@ -192,20 +188,19 @@ func (r ApiDeleteModelEndpointRequest) Execute() (*http.Response, error) {
 }
 
 /*
-DeleteModelEndpoint Delete a Model endpoint
+DeleteModelEndpoint Delete a model endpoint
 
-Undeploys and deletes the endpoint. Refused with 409 while a Model names it (ENDPOINT_IN_USE, naming the Models) and for `openai` (RESERVED_ENDPOINT).
+Undeploys and removes the endpoint. Refused with 409 MODEL_ENDPOINT_IN_USE while a Model names it, and 403 for
+the reserved `openai` endpoint.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
-	@param orgName Organization name/handle
-	@param endpointId Model endpoint UUID, or `openai` for the reserved endpoint
+	@param endpointId The model endpoint's name (metadata.name) or UUID (metadata.uid)
 	@return ApiDeleteModelEndpointRequest
 */
-func (a *ModelEndpointsAPIService) DeleteModelEndpoint(ctx context.Context, orgName string, endpointId string) ApiDeleteModelEndpointRequest {
+func (a *ModelEndpointsAPIService) DeleteModelEndpoint(ctx context.Context, endpointId string) ApiDeleteModelEndpointRequest {
 	return ApiDeleteModelEndpointRequest{
 		ApiService: a,
 		ctx:        ctx,
-		orgName:    orgName,
 		endpointId: endpointId,
 	}
 }
@@ -223,8 +218,7 @@ func (a *ModelEndpointsAPIService) DeleteModelEndpointExecute(r ApiDeleteModelEn
 		return nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
-	localVarPath := localBasePath + "/orgs/{orgName}/model-endpoints/{endpointId}"
-	localVarPath = strings.Replace(localVarPath, "{"+"orgName"+"}", url.PathEscape(parameterValueToString(r.orgName, "orgName")), -1)
+	localVarPath := localBasePath + "/model-endpoints/{endpointId}"
 	localVarPath = strings.Replace(localVarPath, "{"+"endpointId"+"}", url.PathEscape(parameterValueToString(r.endpointId, "endpointId")), -1)
 
 	localVarHeaderParams := make(map[string]string)
@@ -281,6 +275,17 @@ func (a *ModelEndpointsAPIService) DeleteModelEndpointExecute(r ApiDeleteModelEn
 			newErr.model = v
 			return localVarHTTPResponse, newErr
 		}
+		if localVarHTTPResponse.StatusCode == 403 {
+			var v ErrorResponse
+			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
+			if err != nil {
+				newErr.error = err.Error()
+				return localVarHTTPResponse, newErr
+			}
+			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
+			newErr.model = v
+			return localVarHTTPResponse, newErr
+		}
 		if localVarHTTPResponse.StatusCode == 404 {
 			var v ErrorResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
@@ -322,42 +327,39 @@ func (a *ModelEndpointsAPIService) DeleteModelEndpointExecute(r ApiDeleteModelEn
 type ApiGetModelEndpointRequest struct {
 	ctx        context.Context
 	ApiService *ModelEndpointsAPIService
-	orgName    string
 	endpointId string
 }
 
-func (r ApiGetModelEndpointRequest) Execute() (*ModelEndpointResponse, *http.Response, error) {
+func (r ApiGetModelEndpointRequest) Execute() (*ModelEndpointDocument, *http.Response, error) {
 	return r.ApiService.GetModelEndpointExecute(r)
 }
 
 /*
-GetModelEndpoint Get a Model endpoint
+GetModelEndpoint Get a model endpoint
 
-`openai` may be used as the endpointId for the reserved endpoint.
+`openai` returns the reserved endpoint.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
-	@param orgName Organization name/handle
-	@param endpointId Model endpoint UUID, or `openai` for the reserved endpoint
+	@param endpointId The model endpoint's name (metadata.name) or UUID (metadata.uid)
 	@return ApiGetModelEndpointRequest
 */
-func (a *ModelEndpointsAPIService) GetModelEndpoint(ctx context.Context, orgName string, endpointId string) ApiGetModelEndpointRequest {
+func (a *ModelEndpointsAPIService) GetModelEndpoint(ctx context.Context, endpointId string) ApiGetModelEndpointRequest {
 	return ApiGetModelEndpointRequest{
 		ApiService: a,
 		ctx:        ctx,
-		orgName:    orgName,
 		endpointId: endpointId,
 	}
 }
 
 // Execute executes the request
 //
-//	@return ModelEndpointResponse
-func (a *ModelEndpointsAPIService) GetModelEndpointExecute(r ApiGetModelEndpointRequest) (*ModelEndpointResponse, *http.Response, error) {
+//	@return ModelEndpointDocument
+func (a *ModelEndpointsAPIService) GetModelEndpointExecute(r ApiGetModelEndpointRequest) (*ModelEndpointDocument, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodGet
 		localVarPostBody    interface{}
 		formFiles           []formFile
-		localVarReturnValue *ModelEndpointResponse
+		localVarReturnValue *ModelEndpointDocument
 	)
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "ModelEndpointsAPIService.GetModelEndpoint")
@@ -365,8 +367,7 @@ func (a *ModelEndpointsAPIService) GetModelEndpointExecute(r ApiGetModelEndpoint
 		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
-	localVarPath := localBasePath + "/orgs/{orgName}/model-endpoints/{endpointId}"
-	localVarPath = strings.Replace(localVarPath, "{"+"orgName"+"}", url.PathEscape(parameterValueToString(r.orgName, "orgName")), -1)
+	localVarPath := localBasePath + "/model-endpoints/{endpointId}"
 	localVarPath = strings.Replace(localVarPath, "{"+"endpointId"+"}", url.PathEscape(parameterValueToString(r.endpointId, "endpointId")), -1)
 
 	localVarHeaderParams := make(map[string]string)
@@ -460,12 +461,10 @@ func (a *ModelEndpointsAPIService) GetModelEndpointExecute(r ApiGetModelEndpoint
 }
 
 type ApiListModelEndpointsRequest struct {
-	ctx           context.Context
-	ApiService    *ModelEndpointsAPIService
-	orgName       string
-	limit         *int32
-	offset        *int32
-	environmentId *string
+	ctx        context.Context
+	ApiService *ModelEndpointsAPIService
+	limit      *int32
+	offset     *int32
 }
 
 func (r ApiListModelEndpointsRequest) Limit(limit int32) ApiListModelEndpointsRequest {
@@ -478,30 +477,24 @@ func (r ApiListModelEndpointsRequest) Offset(offset int32) ApiListModelEndpoints
 	return r
 }
 
-// Only base URLs on this environment&#39;s gateways
-func (r ApiListModelEndpointsRequest) EnvironmentId(environmentId string) ApiListModelEndpointsRequest {
-	r.environmentId = &environmentId
-	return r
-}
-
 func (r ApiListModelEndpointsRequest) Execute() (*ModelEndpointListResponse, *http.Response, error) {
 	return r.ApiService.ListModelEndpointsExecute(r)
 }
 
 /*
-ListModelEndpoints List Model endpoints
+ListModelEndpoints List model endpoints
 
-The organization's endpoints, with the reserved `openai` endpoint first. `openai` is not stored by amp-api: every gateway that supports Models provisions it, so it is listed with its base URL on each of the organization's egress gateways (from the gateway's runtime URL plus /openai/v1).
+The reserved `openai` endpoint comes first: every gateway provisions it, so it is read-only here
+(status.reserved) and has no uid. Then the organization's own endpoints. status.baseUrls says where clients
+call each one, per gateway.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
-	@param orgName Organization name/handle
 	@return ApiListModelEndpointsRequest
 */
-func (a *ModelEndpointsAPIService) ListModelEndpoints(ctx context.Context, orgName string) ApiListModelEndpointsRequest {
+func (a *ModelEndpointsAPIService) ListModelEndpoints(ctx context.Context) ApiListModelEndpointsRequest {
 	return ApiListModelEndpointsRequest{
 		ApiService: a,
 		ctx:        ctx,
-		orgName:    orgName,
 	}
 }
 
@@ -521,8 +514,7 @@ func (a *ModelEndpointsAPIService) ListModelEndpointsExecute(r ApiListModelEndpo
 		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
-	localVarPath := localBasePath + "/orgs/{orgName}/model-endpoints"
-	localVarPath = strings.Replace(localVarPath, "{"+"orgName"+"}", url.PathEscape(parameterValueToString(r.orgName, "orgName")), -1)
+	localVarPath := localBasePath + "/model-endpoints"
 
 	localVarHeaderParams := make(map[string]string)
 	localVarQueryParams := url.Values{}
@@ -533,9 +525,6 @@ func (a *ModelEndpointsAPIService) ListModelEndpointsExecute(r ApiListModelEndpo
 	}
 	if r.offset != nil {
 		parameterAddToHeaderOrQuery(localVarQueryParams, "offset", r.offset, "")
-	}
-	if r.environmentId != nil {
-		parameterAddToHeaderOrQuery(localVarQueryParams, "environmentId", r.environmentId, "")
 	}
 	// to determine the Content-Type header
 	localVarHTTPContentTypes := []string{}
@@ -576,6 +565,17 @@ func (a *ModelEndpointsAPIService) ListModelEndpointsExecute(r ApiListModelEndpo
 			body:  localVarBody,
 			error: localVarHTTPResponse.Status,
 		}
+		if localVarHTTPResponse.StatusCode == 400 {
+			var v ErrorResponse
+			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
+			if err != nil {
+				newErr.error = err.Error()
+				return localVarReturnValue, localVarHTTPResponse, newErr
+			}
+			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
+			newErr.model = v
+			return localVarReturnValue, localVarHTTPResponse, newErr
+		}
 		if localVarHTTPResponse.StatusCode == 401 {
 			var v ErrorResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
@@ -613,50 +613,48 @@ func (a *ModelEndpointsAPIService) ListModelEndpointsExecute(r ApiListModelEndpo
 }
 
 type ApiUpdateModelEndpointRequest struct {
-	ctx                        context.Context
-	ApiService                 *ModelEndpointsAPIService
-	orgName                    string
-	endpointId                 string
-	updateModelEndpointRequest *UpdateModelEndpointRequest
+	ctx                   context.Context
+	ApiService            *ModelEndpointsAPIService
+	endpointId            string
+	modelEndpointDocument *ModelEndpointDocument
 }
 
-func (r ApiUpdateModelEndpointRequest) UpdateModelEndpointRequest(updateModelEndpointRequest UpdateModelEndpointRequest) ApiUpdateModelEndpointRequest {
-	r.updateModelEndpointRequest = &updateModelEndpointRequest
+func (r ApiUpdateModelEndpointRequest) ModelEndpointDocument(modelEndpointDocument ModelEndpointDocument) ApiUpdateModelEndpointRequest {
+	r.modelEndpointDocument = &modelEndpointDocument
 	return r
 }
 
-func (r ApiUpdateModelEndpointRequest) Execute() (*ModelEndpointResponse, *http.Response, error) {
+func (r ApiUpdateModelEndpointRequest) Execute() (*ModelEndpointDocument, *http.Response, error) {
 	return r.ApiService.UpdateModelEndpointExecute(r)
 }
 
 /*
-UpdateModelEndpoint Update a Model endpoint
+UpdateModelEndpoint Update a model endpoint
 
-Replaces the endpoint's configuration and redeploys it where it is deployed. Refused with 409 RESERVED_ENDPOINT for `openai` (read-only in the first cut), and with 409 ENDPOINT_IN_USE when the change would stop it serving a deployed Model (for example, removing the transformer a Model's provider needs); the message names the Models.
+Replaces the endpoint's spec; `spec.gateways` works as on a Model. Refused with 409 MODEL_ENDPOINT_IN_USE when
+the change would stop a deployed Model being served, and 403 for the reserved `openai` endpoint.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
-	@param orgName Organization name/handle
-	@param endpointId Model endpoint UUID, or `openai` for the reserved endpoint
+	@param endpointId The model endpoint's name (metadata.name) or UUID (metadata.uid)
 	@return ApiUpdateModelEndpointRequest
 */
-func (a *ModelEndpointsAPIService) UpdateModelEndpoint(ctx context.Context, orgName string, endpointId string) ApiUpdateModelEndpointRequest {
+func (a *ModelEndpointsAPIService) UpdateModelEndpoint(ctx context.Context, endpointId string) ApiUpdateModelEndpointRequest {
 	return ApiUpdateModelEndpointRequest{
 		ApiService: a,
 		ctx:        ctx,
-		orgName:    orgName,
 		endpointId: endpointId,
 	}
 }
 
 // Execute executes the request
 //
-//	@return ModelEndpointResponse
-func (a *ModelEndpointsAPIService) UpdateModelEndpointExecute(r ApiUpdateModelEndpointRequest) (*ModelEndpointResponse, *http.Response, error) {
+//	@return ModelEndpointDocument
+func (a *ModelEndpointsAPIService) UpdateModelEndpointExecute(r ApiUpdateModelEndpointRequest) (*ModelEndpointDocument, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodPut
 		localVarPostBody    interface{}
 		formFiles           []formFile
-		localVarReturnValue *ModelEndpointResponse
+		localVarReturnValue *ModelEndpointDocument
 	)
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "ModelEndpointsAPIService.UpdateModelEndpoint")
@@ -664,15 +662,14 @@ func (a *ModelEndpointsAPIService) UpdateModelEndpointExecute(r ApiUpdateModelEn
 		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
-	localVarPath := localBasePath + "/orgs/{orgName}/model-endpoints/{endpointId}"
-	localVarPath = strings.Replace(localVarPath, "{"+"orgName"+"}", url.PathEscape(parameterValueToString(r.orgName, "orgName")), -1)
+	localVarPath := localBasePath + "/model-endpoints/{endpointId}"
 	localVarPath = strings.Replace(localVarPath, "{"+"endpointId"+"}", url.PathEscape(parameterValueToString(r.endpointId, "endpointId")), -1)
 
 	localVarHeaderParams := make(map[string]string)
 	localVarQueryParams := url.Values{}
 	localVarFormParams := url.Values{}
-	if r.updateModelEndpointRequest == nil {
-		return localVarReturnValue, nil, reportError("updateModelEndpointRequest is required and must be specified")
+	if r.modelEndpointDocument == nil {
+		return localVarReturnValue, nil, reportError("modelEndpointDocument is required and must be specified")
 	}
 
 	// to determine the Content-Type header
@@ -693,7 +690,7 @@ func (a *ModelEndpointsAPIService) UpdateModelEndpointExecute(r ApiUpdateModelEn
 		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
 	}
 	// body params
-	localVarPostBody = r.updateModelEndpointRequest
+	localVarPostBody = r.modelEndpointDocument
 	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
 	if err != nil {
 		return localVarReturnValue, nil, err
@@ -728,6 +725,17 @@ func (a *ModelEndpointsAPIService) UpdateModelEndpointExecute(r ApiUpdateModelEn
 			return localVarReturnValue, localVarHTTPResponse, newErr
 		}
 		if localVarHTTPResponse.StatusCode == 401 {
+			var v ErrorResponse
+			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
+			if err != nil {
+				newErr.error = err.Error()
+				return localVarReturnValue, localVarHTTPResponse, newErr
+			}
+			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
+			newErr.model = v
+			return localVarReturnValue, localVarHTTPResponse, newErr
+		}
+		if localVarHTTPResponse.StatusCode == 403 {
 			var v ErrorResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
 			if err != nil {

@@ -111,6 +111,9 @@ type ModelRepositoryMock struct {
 	// ModelsUsingProviderFunc mocks the ModelsUsingProvider method.
 	ModelsUsingProviderFunc func(ctx context.Context, ouID string, providerID uuid.UUID) ([]string, error)
 
+	// ArtifactIDFunc mocks the ArtifactID method.
+	ArtifactIDFunc func(ctx context.Context, ouID string, kind string, ref string) (uuid.UUID, error)
+
 	// ProvidersFunc mocks the Providers method.
 	ProvidersFunc func(ctx context.Context, ouID string, providerIDs []uuid.UUID) (map[uuid.UUID]gwmodels.ModelProviderRef, error)
 
@@ -122,6 +125,13 @@ type ModelRepositoryMock struct {
 
 	// calls tracks calls to the methods.
 	calls struct {
+		// ArtifactID holds details about calls to the ArtifactID method.
+		ArtifactID []struct {
+			Ctx  context.Context
+			OuID string
+			Kind string
+			Ref  string
+		}
 		// CreateEndpoint holds details about calls to the CreateEndpoint method.
 		CreateEndpoint []struct {
 			// Ctx is the ctx argument value.
@@ -281,6 +291,7 @@ type ModelRepositoryMock struct {
 	lockModelsUsingEndpoint   sync.RWMutex
 	lockModelsUsingProvider   sync.RWMutex
 	lockProviders             sync.RWMutex
+	lockArtifactID            sync.RWMutex
 	lockUpdateEndpoint        sync.RWMutex
 	lockUpdateModel           sync.RWMutex
 }
@@ -922,5 +933,49 @@ func (mock *ModelRepositoryMock) UpdateModelCalls() []struct {
 	mock.lockUpdateModel.RLock()
 	calls = mock.calls.UpdateModel
 	mock.lockUpdateModel.RUnlock()
+	return calls
+}
+
+// ArtifactID calls ArtifactIDFunc.
+func (mock *ModelRepositoryMock) ArtifactID(ctx context.Context, ouID string, kind string, ref string) (uuid.UUID, error) {
+	if mock.ArtifactIDFunc == nil {
+		panic("ModelRepositoryMock.ArtifactIDFunc: method is nil but ModelRepository.ArtifactID was just called")
+	}
+	callInfo := struct {
+		Ctx  context.Context
+		OuID string
+		Kind string
+		Ref  string
+	}{
+		Ctx:  ctx,
+		OuID: ouID,
+		Kind: kind,
+		Ref:  ref,
+	}
+	mock.lockArtifactID.Lock()
+	mock.calls.ArtifactID = append(mock.calls.ArtifactID, callInfo)
+	mock.lockArtifactID.Unlock()
+	return mock.ArtifactIDFunc(ctx, ouID, kind, ref)
+}
+
+// ArtifactIDCalls gets all the calls that were made to ArtifactID.
+// Check the length with:
+//
+//	len(mockedModelRepository.ArtifactIDCalls())
+func (mock *ModelRepositoryMock) ArtifactIDCalls() []struct {
+	Ctx  context.Context
+	OuID string
+	Kind string
+	Ref  string
+} {
+	var calls []struct {
+		Ctx  context.Context
+		OuID string
+		Kind string
+		Ref  string
+	}
+	mock.lockArtifactID.RLock()
+	calls = mock.calls.ArtifactID
+	mock.lockArtifactID.RUnlock()
 	return calls
 }

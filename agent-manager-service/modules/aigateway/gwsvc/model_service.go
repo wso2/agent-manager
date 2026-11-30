@@ -101,6 +101,8 @@ type ModelView struct {
 	Providers map[uuid.UUID]gwmodels.ModelProviderRef
 	Status    string
 	Gateways  []string
+	// Placement is each gateway the Model is placed on, with its status there.
+	Placement []gwmodels.DeploymentSummary
 }
 
 // ModelEndpointView is a model endpoint, or the reserved one (Endpoint nil), with where clients reach it.
@@ -109,6 +111,8 @@ type ModelEndpointView struct {
 	Providers map[uuid.UUID]gwmodels.ModelProviderRef
 	Status    string
 	BaseURLs  []ModelEndpointBaseURL
+	// Placement is each gateway a stored endpoint is placed on, with its status there; nil for the reserved one.
+	Placement []gwmodels.DeploymentSummary
 }
 
 // ModelEndpointBaseURL is where clients call an endpoint on one gateway.
@@ -206,9 +210,9 @@ func (s *ModelService) validateModel(
 
 	ids := make([]uuid.UUID, 0, len(in.Targets))
 	for i, t := range in.Targets {
-		id, err := uuid.Parse(t.ProviderID)
+		id, err := s.providerRef(ctx, ouID, t.ProviderID)
 		if err != nil {
-			return nil, nil, invalid("targets[%d].providerId must be a provider UUID", i)
+			return nil, nil, invalid("targets[%d].provider: %s", i, err.Error())
 		}
 		ids = append(ids, id)
 	}
@@ -490,16 +494,55 @@ func (s *ModelService) view(ctx context.Context, ouID string, m *gwmodels.Model)
 	if err != nil {
 		return nil, err
 	}
-	return &ModelView{Model: m, Providers: providers, Status: status, Gateways: gateways}, nil
+	placement, err := artifactPlacement(ctx, s.gatewayRepo, s.deploymentRepo, ouID, []uuid.UUID{m.UUID})
+	if err != nil {
+		return nil, err
+	}
+	return &ModelView{Model: m, Providers: providers, Status: status, Gateways: gateways, Placement: placement[m.UUID]}, nil
 }
 
-// ListModels returns a page of the org's Models. environmentID keeps the Models placed on that environment's
-// gateways.
+// ProviderID resolves an LLM provider of the org from its name or UUID.
+func (s *ModelService) ProviderID(ctx context.Context, ouID, ref string) (uuid.UUID, error) {
+	id, err := s.providerRef(ctx, ouID, ref)
+	if err != nil {
+		return uuid.Nil, fmt.Errorf("%w: provider: %w", httpx.ErrInvalidInput, err)
+	}
+	return id, nil
+}
+
+// providerRef resolves an LLM provider of the org from its name or UUID.
+func (s *ModelService) providerRef(ctx context.Context, ouID, ref string) (uuid.UUID, error) {
+	if ref == "" {
+		return uuid.Nil, errors.New("required")
+	}
+	id, err := s.repo.ArtifactID(ctx, ouID, gwmodels.KindLLMProvider, ref)
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return uuid.Nil, fmt.Errorf("LLM provider %s not found", ref)
+	}
+	if err != nil {
+		return uuid.Nil, fmt.Errorf("failed to resolve LLM provider %s: %w", ref, err)
+	}
+	return id, nil
+}
+
+// ResolveModel resolves a Model of the org from its name or UUID.
+func (s *ModelService) ResolveModel(ctx context.Context, ouID, ref string) (uuid.UUID, error) {
+	id, err := s.repo.ArtifactID(ctx, ouID, gwmodels.KindModel, ref)
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return uuid.Nil, gwerr.ErrModelNotFound
+	}
+	if err != nil {
+		return uuid.Nil, fmt.Errorf("failed to resolve model: %w", err)
+	}
+	return id, nil
+}
+
+// ListModels returns a page of the org's Models. gatewayID keeps the Models placed on that gateway.
 func (s *ModelService) ListModels(
-	ctx context.Context, ouID string, filter gwmodels.ModelListFilter, environmentID *uuid.UUID, limit, offset int,
+	ctx context.Context, ouID string, filter gwmodels.ModelListFilter, gatewayID *string, limit, offset int,
 ) ([]*ModelView, int64, error) {
-	if environmentID != nil {
-		ids, err := s.modelsInEnvironment(ctx, ouID, *environmentID)
+	if gatewayID != nil {
+		ids, err := s.modelsOnGateway(ctx, ouID, *gatewayID)
 		if err != nil {
 			return nil, 0, err
 		}
@@ -520,16 +563,8 @@ func (s *ModelService) ListModels(
 	return out, total, nil
 }
 
-// modelsInEnvironment is the org's Models placed on a gateway of the environment.
-func (s *ModelService) modelsInEnvironment(ctx context.Context, ouID string, env uuid.UUID) ([]uuid.UUID, error) {
-	mappings, err := s.gatewayRepo.GetEnvironmentMappingsByEnvironmentID(env.String())
-	if err != nil {
-		return nil, fmt.Errorf("failed to read the environment's gateways: %w", err)
-	}
-	inEnv := map[string]bool{}
-	for _, m := range mappings {
-		inEnv[m.GatewayUUID.String()] = true
-	}
+// modelsOnGateway is the org's Models placed on the gateway.
+func (s *ModelService) modelsOnGateway(ctx context.Context, ouID, gatewayID string) ([]uuid.UUID, error) {
 	all, _, err := s.repo.ListModels(ctx, ouID, gwmodels.ModelListFilter{}, 10000, 0)
 	if err != nil {
 		return nil, err
@@ -541,7 +576,7 @@ func (s *ModelService) modelsInEnvironment(ctx context.Context, ouID string, env
 			return nil, fmt.Errorf("failed to list the model's gateways: %w", err)
 		}
 		for _, g := range gateways {
-			if inEnv[g] {
+			if g == gatewayID {
 				ids = append(ids, m.UUID)
 				break
 			}
@@ -649,7 +684,7 @@ func (s *ModelService) validateEndpoint(ctx context.Context, ouID string, in *Mo
 	}
 	for i, t := range in.Transformers {
 		if (t.ProviderID == nil) == (t.Template == nil) {
-			return invalid("transformers[%d] must set exactly one of providerId or template", i)
+			return invalid("transformers[%d] must set exactly one of provider or template", i)
 		}
 		if t.Type == "" {
 			return invalid("transformers[%d].type is required", i)
@@ -658,17 +693,12 @@ func (s *ModelService) validateEndpoint(ctx context.Context, ouID string, in *Mo
 			return invalid("transformers[%d].version must be a major version such as v0", i)
 		}
 		if t.ProviderID != nil {
-			id, err := uuid.Parse(*t.ProviderID)
+			id, err := s.providerRef(ctx, ouID, *t.ProviderID)
 			if err != nil {
-				return invalid("transformers[%d].providerId must be a provider UUID", i)
+				return invalid("transformers[%d].provider: %s", i, err.Error())
 			}
-			found, err := s.repo.Providers(ctx, ouID, []uuid.UUID{id})
-			if err != nil {
-				return err
-			}
-			if len(found) == 0 {
-				return invalid("transformers[%d]: provider %s not found", i, *t.ProviderID)
-			}
+			resolved := id.String()
+			in.Transformers[i].ProviderID = &resolved
 		}
 	}
 	for i, p := range in.Policies {
@@ -839,7 +869,11 @@ func (s *ModelService) endpointView(ctx context.Context, ouID string, e *gwmodel
 			urls = append(urls, g)
 		}
 	}
-	return &ModelEndpointView{Endpoint: e, Providers: providers, Status: status, BaseURLs: urls}, nil
+	placement, err := artifactPlacement(ctx, s.gatewayRepo, s.deploymentRepo, ouID, []uuid.UUID{e.UUID})
+	if err != nil {
+		return nil, err
+	}
+	return &ModelEndpointView{Endpoint: e, Providers: providers, Status: status, BaseURLs: urls, Placement: placement[e.UUID]}, nil
 }
 
 // defaultEndpoint is the reserved `openai` endpoint: on every egress gateway of the org, at /openai/v1.

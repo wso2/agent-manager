@@ -21,30 +21,24 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwperm"
 )
 
-// RegisterModelRoutes registers the Model and model endpoint routes.
+// RegisterModelRoutes registers the Model and model endpoint routes. They serve documents; the organization comes
+// from the token. Placement is spec.gateways on create and update, so there are no deployment routes.
 func RegisterModelRoutes(rr Router, ctrl gwctl.ModelController) {
-	rr.HandleFuncWithValidationAndAuthz("GET /orgs/{orgName}/models", gwperm.ModelRead, ctrl.ListModels)
-	rr.HandleFuncWithValidationAndAuthz("POST /orgs/{orgName}/models", gwperm.ModelCreate, ctrl.CreateModel)
-	rr.HandleFuncWithValidationAndAuthz("GET /orgs/{orgName}/models/{modelId}", gwperm.ModelRead, ctrl.GetModel)
-	rr.HandleFuncWithValidationAndAuthz("PUT /orgs/{orgName}/models/{modelId}", gwperm.ModelUpdate, ctrl.UpdateModel)
-	rr.HandleFuncWithValidationAndAuthz("DELETE /orgs/{orgName}/models/{modelId}", gwperm.ModelDelete, ctrl.DeleteModel)
+	rr.HandleFuncWithValidationAndAuthz("GET /models", gwperm.ModelRead, ctrl.ListModels)
+	rr.HandleFuncWithValidationAndAuthz("POST /models", gwperm.ModelCreate, ctrl.CreateModel)
+	rr.HandleFuncWithValidationAndAuthz("GET /models/{modelId}", gwperm.ModelRead, ctrl.GetModel)
+	rr.HandleFuncWithValidationAndAuthz("PUT /models/{modelId}", gwperm.ModelUpdate, ctrl.UpdateModel)
+	rr.HandleFuncWithValidationAndAuthz("DELETE /models/{modelId}", gwperm.ModelDelete, ctrl.DeleteModel)
 
-	rr.HandleFuncWithValidationAndAuthz("POST /orgs/{orgName}/models/{modelId}/deployments", gwperm.ModelDeploy, ctrl.DeployModel)
-	rr.HandleFuncWithValidationAndAuthz("GET /orgs/{orgName}/models/{modelId}/deployments", gwperm.ModelRead, ctrl.ListModelDeployments)
-	rr.HandleFuncWithValidationAndAuthz("POST /orgs/{orgName}/models/{modelId}/deployments/undeploy", gwperm.ModelDeploy, ctrl.UndeployModel)
-
-	rr.HandleFuncWithValidationAndAuthz("GET /orgs/{orgName}/models/{modelId}/api-keys", gwperm.ModelRead, ctrl.ListModelAPIKeys)
-	rr.HandleFuncWithValidationAndAuthz("POST /orgs/{orgName}/models/{modelId}/api-keys", gwperm.ModelAPIKeyManage, ctrl.CreateModelAPIKey)
-	rr.HandleFuncWithValidationAndAuthz("PUT /orgs/{orgName}/models/{modelId}/api-keys/{keyName}", gwperm.ModelAPIKeyManage, ctrl.RotateModelAPIKey)
-	rr.HandleFuncWithValidationAndAuthz("DELETE /orgs/{orgName}/models/{modelId}/api-keys/{keyName}", gwperm.ModelAPIKeyManage, ctrl.RevokeModelAPIKey)
+	rr.HandleFuncWithValidationAndAuthz("GET /models/{modelId}/api-keys", gwperm.ModelRead, ctrl.ListModelAPIKeys)
+	rr.HandleFuncWithValidationAndAuthz("POST /models/{modelId}/api-keys", gwperm.ModelAPIKeyManage, ctrl.CreateModelAPIKey)
+	rr.HandleFuncWithValidationAndAuthz("PUT /models/{modelId}/api-keys/{keyName}", gwperm.ModelAPIKeyManage, ctrl.RotateModelAPIKey)
+	rr.HandleFuncWithValidationAndAuthz("DELETE /models/{modelId}/api-keys/{keyName}", gwperm.ModelAPIKeyManage, ctrl.RevokeModelAPIKey)
 
 	// Model endpoints live in the Models section and share its permissions.
-	rr.HandleFuncWithValidationAndAuthz("GET /orgs/{orgName}/model-endpoints", gwperm.ModelRead, ctrl.ListModelEndpoints)
-	rr.HandleFuncWithValidationAndAuthz("POST /orgs/{orgName}/model-endpoints", gwperm.ModelCreate, ctrl.CreateModelEndpoint)
-	rr.HandleFuncWithValidationAndAuthz("GET /orgs/{orgName}/model-endpoints/{endpointId}", gwperm.ModelRead, ctrl.GetModelEndpoint)
-	rr.HandleFuncWithValidationAndAuthz("PUT /orgs/{orgName}/model-endpoints/{endpointId}", gwperm.ModelUpdate, ctrl.UpdateModelEndpoint)
-	rr.HandleFuncWithValidationAndAuthz("DELETE /orgs/{orgName}/model-endpoints/{endpointId}", gwperm.ModelDelete, ctrl.DeleteModelEndpoint)
-	rr.HandleFuncWithValidationAndAuthz("POST /orgs/{orgName}/model-endpoints/{endpointId}/deployments", gwperm.ModelDeploy, ctrl.DeployModelEndpoint)
-	rr.HandleFuncWithValidationAndAuthz("GET /orgs/{orgName}/model-endpoints/{endpointId}/deployments", gwperm.ModelRead, ctrl.ListModelEndpointDeployments)
-	rr.HandleFuncWithValidationAndAuthz("POST /orgs/{orgName}/model-endpoints/{endpointId}/deployments/undeploy", gwperm.ModelDeploy, ctrl.UndeployModelEndpoint)
+	rr.HandleFuncWithValidationAndAuthz("GET /model-endpoints", gwperm.ModelRead, ctrl.ListModelEndpoints)
+	rr.HandleFuncWithValidationAndAuthz("POST /model-endpoints", gwperm.ModelCreate, ctrl.CreateModelEndpoint)
+	rr.HandleFuncWithValidationAndAuthz("GET /model-endpoints/{endpointId}", gwperm.ModelRead, ctrl.GetModelEndpoint)
+	rr.HandleFuncWithValidationAndAuthz("PUT /model-endpoints/{endpointId}", gwperm.ModelUpdate, ctrl.UpdateModelEndpoint)
+	rr.HandleFuncWithValidationAndAuthz("DELETE /model-endpoints/{endpointId}", gwperm.ModelDelete, ctrl.DeleteModelEndpoint)
 }

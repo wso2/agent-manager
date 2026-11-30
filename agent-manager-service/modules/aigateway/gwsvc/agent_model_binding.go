@@ -72,9 +72,12 @@ type modelBindingTarget struct {
 func (s *agentConfigurationService) resolveModelBinding(
 	ctx context.Context, ouID string, envUUID uuid.UUID, envMapping gwmodels.EnvModelConfigRequest,
 ) (*modelBindingTarget, error) {
-	modelID, err := uuid.Parse(envMapping.ModelID)
+	modelID, err := s.models.ArtifactID(ctx, ouID, gwmodels.KindModel, envMapping.ModelID)
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, gwerr.ErrModelNotFound
+	}
 	if err != nil {
-		return nil, fmt.Errorf("%w: modelId must be a model UUID", httpx.ErrInvalidInput)
+		return nil, fmt.Errorf("failed to resolve model %s: %w", envMapping.ModelID, err)
 	}
 	m, err := s.models.GetModel(ctx, ouID, modelID)
 	if errors.Is(err, gorm.ErrRecordNotFound) {

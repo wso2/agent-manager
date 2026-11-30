@@ -17,10 +17,10 @@ import (
 // checks if the ModelTarget type satisfies the MappedNullable interface at compile time
 var _ MappedNullable = &ModelTarget{}
 
-// ModelTarget One provider plus the model name it knows. The credential for a provider with its own secured route is created by amp-api and is not part of this API.
+// ModelTarget One LLM provider plus the model name it knows. The credential for a provider with its own secured route is created by amp-api and is not part of this API.
 type ModelTarget struct {
-	// LLM provider UUID. Rendered to the gateway as the provider's handle.
-	ProviderId string `json:"providerId"`
+	// The LLM provider's name (metadata.name) or UUID. Rendered back as its name.
+	Provider string `json:"provider"`
 	// Model name sent to the provider. For Azure OpenAI, the deployment name.
 	Name string `json:"name"`
 	// Short name routing params use for this target; defaults to name. Required on at least one of two targets that share a name.
@@ -31,9 +31,9 @@ type ModelTarget struct {
 // This constructor will assign default values to properties that have it defined,
 // and makes sure properties required by API are set, but the set of arguments
 // will change when the set of required properties is changed
-func NewModelTarget(providerId string, name string) *ModelTarget {
+func NewModelTarget(provider string, name string) *ModelTarget {
 	this := ModelTarget{}
-	this.ProviderId = providerId
+	this.Provider = provider
 	this.Name = name
 	return &this
 }
@@ -46,28 +46,28 @@ func NewModelTargetWithDefaults() *ModelTarget {
 	return &this
 }
 
-// GetProviderId returns the ProviderId field value
-func (o *ModelTarget) GetProviderId() string {
+// GetProvider returns the Provider field value
+func (o *ModelTarget) GetProvider() string {
 	if o == nil {
 		var ret string
 		return ret
 	}
 
-	return o.ProviderId
+	return o.Provider
 }
 
-// GetProviderIdOk returns a tuple with the ProviderId field value
+// GetProviderOk returns a tuple with the Provider field value
 // and a boolean to check if the value has been set.
-func (o *ModelTarget) GetProviderIdOk() (*string, bool) {
+func (o *ModelTarget) GetProviderOk() (*string, bool) {
 	if o == nil {
 		return nil, false
 	}
-	return &o.ProviderId, true
+	return &o.Provider, true
 }
 
-// SetProviderId sets field value
-func (o *ModelTarget) SetProviderId(v string) {
-	o.ProviderId = v
+// SetProvider sets field value
+func (o *ModelTarget) SetProvider(v string) {
+	o.Provider = v
 }
 
 // GetName returns the Name field value
@@ -136,7 +136,7 @@ func (o ModelTarget) MarshalJSON() ([]byte, error) {
 
 func (o ModelTarget) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
-	toSerialize["providerId"] = o.ProviderId
+	toSerialize["provider"] = o.Provider
 	toSerialize["name"] = o.Name
 	if !IsNil(o.Alias) {
 		toSerialize["alias"] = o.Alias

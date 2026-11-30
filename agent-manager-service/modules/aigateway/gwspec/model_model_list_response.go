@@ -19,22 +19,20 @@ var _ MappedNullable = &ModelListResponse{}
 
 // ModelListResponse struct for ModelListResponse
 type ModelListResponse struct {
-	Models []ModelListItem `json:"models"`
-	Total  int32           `json:"total"`
-	Limit  int32           `json:"limit"`
-	Offset int32           `json:"offset"`
+	Count      int32           `json:"count"`
+	List       []ModelDocument `json:"list"`
+	Pagination Pagination      `json:"pagination"`
 }
 
 // NewModelListResponse instantiates a new ModelListResponse object
 // This constructor will assign default values to properties that have it defined,
 // and makes sure properties required by API are set, but the set of arguments
 // will change when the set of required properties is changed
-func NewModelListResponse(models []ModelListItem, total int32, limit int32, offset int32) *ModelListResponse {
+func NewModelListResponse(count int32, list []ModelDocument, pagination Pagination) *ModelListResponse {
 	this := ModelListResponse{}
-	this.Models = models
-	this.Total = total
-	this.Limit = limit
-	this.Offset = offset
+	this.Count = count
+	this.List = list
+	this.Pagination = pagination
 	return &this
 }
 
@@ -46,100 +44,76 @@ func NewModelListResponseWithDefaults() *ModelListResponse {
 	return &this
 }
 
-// GetModels returns the Models field value
-func (o *ModelListResponse) GetModels() []ModelListItem {
-	if o == nil {
-		var ret []ModelListItem
-		return ret
-	}
-
-	return o.Models
-}
-
-// GetModelsOk returns a tuple with the Models field value
-// and a boolean to check if the value has been set.
-func (o *ModelListResponse) GetModelsOk() ([]ModelListItem, bool) {
-	if o == nil {
-		return nil, false
-	}
-	return o.Models, true
-}
-
-// SetModels sets field value
-func (o *ModelListResponse) SetModels(v []ModelListItem) {
-	o.Models = v
-}
-
-// GetTotal returns the Total field value
-func (o *ModelListResponse) GetTotal() int32 {
+// GetCount returns the Count field value
+func (o *ModelListResponse) GetCount() int32 {
 	if o == nil {
 		var ret int32
 		return ret
 	}
 
-	return o.Total
+	return o.Count
 }
 
-// GetTotalOk returns a tuple with the Total field value
+// GetCountOk returns a tuple with the Count field value
 // and a boolean to check if the value has been set.
-func (o *ModelListResponse) GetTotalOk() (*int32, bool) {
+func (o *ModelListResponse) GetCountOk() (*int32, bool) {
 	if o == nil {
 		return nil, false
 	}
-	return &o.Total, true
+	return &o.Count, true
 }
 
-// SetTotal sets field value
-func (o *ModelListResponse) SetTotal(v int32) {
-	o.Total = v
+// SetCount sets field value
+func (o *ModelListResponse) SetCount(v int32) {
+	o.Count = v
 }
 
-// GetLimit returns the Limit field value
-func (o *ModelListResponse) GetLimit() int32 {
+// GetList returns the List field value
+func (o *ModelListResponse) GetList() []ModelDocument {
 	if o == nil {
-		var ret int32
+		var ret []ModelDocument
 		return ret
 	}
 
-	return o.Limit
+	return o.List
 }
 
-// GetLimitOk returns a tuple with the Limit field value
+// GetListOk returns a tuple with the List field value
 // and a boolean to check if the value has been set.
-func (o *ModelListResponse) GetLimitOk() (*int32, bool) {
+func (o *ModelListResponse) GetListOk() ([]ModelDocument, bool) {
 	if o == nil {
 		return nil, false
 	}
-	return &o.Limit, true
+	return o.List, true
 }
 
-// SetLimit sets field value
-func (o *ModelListResponse) SetLimit(v int32) {
-	o.Limit = v
+// SetList sets field value
+func (o *ModelListResponse) SetList(v []ModelDocument) {
+	o.List = v
 }
 
-// GetOffset returns the Offset field value
-func (o *ModelListResponse) GetOffset() int32 {
+// GetPagination returns the Pagination field value
+func (o *ModelListResponse) GetPagination() Pagination {
 	if o == nil {
-		var ret int32
+		var ret Pagination
 		return ret
 	}
 
-	return o.Offset
+	return o.Pagination
 }
 
-// GetOffsetOk returns a tuple with the Offset field value
+// GetPaginationOk returns a tuple with the Pagination field value
 // and a boolean to check if the value has been set.
-func (o *ModelListResponse) GetOffsetOk() (*int32, bool) {
+func (o *ModelListResponse) GetPaginationOk() (*Pagination, bool) {
 	if o == nil {
 		return nil, false
 	}
-	return &o.Offset, true
+	return &o.Pagination, true
 }
 
-// SetOffset sets field value
-func (o *ModelListResponse) SetOffset(v int32) {
-	o.Offset = v
+// SetPagination sets field value
+func (o *ModelListResponse) SetPagination(v Pagination) {
+	o.Pagination = v
 }
 
 func (o ModelListResponse) MarshalJSON() ([]byte, error) {
@@ -152,10 +126,9 @@ func (o ModelListResponse) MarshalJSON() ([]byte, error) {
 
 func (o ModelListResponse) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
-	toSerialize["models"] = o.Models
-	toSerialize["total"] = o.Total
-	toSerialize["limit"] = o.Limit
-	toSerialize["offset"] = o.Offset
+	toSerialize["count"] = o.Count
+	toSerialize["list"] = o.List
+	toSerialize["pagination"] = o.Pagination
 	return toSerialize, nil
 }
 

@@ -116,7 +116,7 @@ func Initialize(db *gorm.DB, logger *slog.Logger, coreAPI modkit.CoreAPI, settin
 	modelService := gwsvc.NewModelService(modelRepository, deploymentRepository, gatewayRepository, txRunner, core)
 	modelDeploymentService := gwsvc.NewModelDeploymentService(modelRepository, deploymentRepository, gatewayRepository, txRunner, core)
 	modelAPIKeyService := gwsvc.NewModelAPIKeyService(modelRepository, gatewayRepository, gatewayEventsService, apiKeyRepository)
-	modelController := gwctl.NewModelController(modelService, modelDeploymentService, modelAPIKeyService)
+	modelController := gwctl.NewModelController(modelService, modelDeploymentService, modelAPIKeyService, permissions)
 	a2ACardReconcilerService := gwsvc.NewA2ACardReconcilerService(a2AAgentCardRepository, a2AProxyRepository, gatewayRepository, a2ACardFetcher, coreAPI, logger)
 	deploymentTimeoutSweeper := gwsvc.NewConfiguredDeploymentTimeoutSweeper(deploymentRepository, logger, settings)
 	defaultGatewaySeeder := ProvideDefaultGatewaySeeder(settings, platformGatewayService, gatewayRepository, coreAPI, logger)
