@@ -96,8 +96,7 @@ const (
 // webhookSigner is a secret a delivery may be signed with, as the receiver uses it.
 type webhookSigner struct {
 	Secret string
-	// OrgID and OrgRef are the organization the secret is for and the reference its portal sends. Both empty
-	// for the module's own webhook_secret, which is for any organization a delivery names by its id.
+	// OrgID and OrgRef are the organization the secret is for and the reference its portal sends.
 	OrgID  string
 	OrgRef string
 }
