@@ -137,3 +137,19 @@ func TestPlacementWarnings(t *testing.T) {
 	})
 	assert.Equal(t, []string{"not deployed to gateway b: providers p deny every path", "not undeployed from gateway c: in use"}, warnings)
 }
+
+func TestAgentModelConfigSpecEchoesTheEndpoint(t *testing.T) {
+	endpoint, handle := "partners", "support-router"
+	m := &gwmodels.AgentModelConfigResponse{
+		Type: gwmodels.AgentConfigTypeModel,
+		EnvModelConfig: map[string]gwmodels.EnvModelConfigResponse{
+			gwmodels.DefaultEnvironmentName: {LLMProxy: &gwmodels.LLMProxyInfo{ProviderName: &handle, EndpointName: &endpoint}},
+		},
+	}
+	spec := agentModelConfigSpec(m, handle, nil)
+	require.NotNil(t, spec.ModelName)
+	assert.Equal(t, "support-router", *spec.ModelName)
+	require.NotNil(t, spec.EndpointName, "a read must echo the endpoint, or a round trip moves the agent to openai")
+	assert.Equal(t, "partners", *spec.EndpointName)
+	assert.Nil(t, spec.ProviderName)
+}

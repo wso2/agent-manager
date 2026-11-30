@@ -275,6 +275,10 @@ func agentModelConfigSpec(m *gwmodels.AgentModelConfigResponse, target string, c
 	if m.Type == gwmodels.AgentConfigTypeModel {
 		spec.ModelName = getStringPtr(target)
 		spec.Configuration = nil
+		// Echo the endpoint, so a read-edit-write round trip keeps it instead of falling back to openai.
+		if proxy := defaultEnvProxy(m); proxy != nil && proxy.EndpointName != nil {
+			spec.EndpointName = getStringPtr(*proxy.EndpointName)
+		}
 		return spec
 	}
 	spec.ProviderName = getStringPtr(target)

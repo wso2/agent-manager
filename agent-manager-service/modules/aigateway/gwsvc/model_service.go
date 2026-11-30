@@ -919,12 +919,9 @@ func (s *ModelService) egressGateways(ctx context.Context, ouID string, env *uui
 		if !inEnv {
 			continue
 		}
-		name := g.DisplayName
-		if name == "" {
-			name = g.Name
-		}
+		// The gateway's handle (metadata.name), as status.gateways names it.
 		out = append(out, ModelEndpointBaseURL{
-			GatewayID: g.UUID.String(), GatewayName: name, EnvironmentIDs: envs, URL: mcpProxyServingBase(g, nil),
+			GatewayID: g.UUID.String(), GatewayName: g.Name, EnvironmentIDs: envs, URL: mcpProxyServingBase(g, nil),
 		})
 	}
 	return out, nil

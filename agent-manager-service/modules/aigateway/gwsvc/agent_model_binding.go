@@ -253,7 +253,7 @@ func (s *agentConfigurationService) createModelConfig(ctx context.Context, ouID,
 			rollback()
 			return nil, err
 		}
-		resp.EnvModelConfig[p.env] = modelBindingResponse(p.env, p.target.model, p.target.url, &key.APIKey)
+		resp.EnvModelConfig[p.env] = modelBindingResponse(p.env, p.target.model, p.target.endpoint, p.target.url, &key.APIKey)
 	}
 	for _, t := range templates {
 		resp.EnvironmentVariables = append(resp.EnvironmentVariables, gwmodels.EnvironmentVariableConfig{Key: t.Key, Name: t.Name})
@@ -261,13 +261,13 @@ func (s *agentConfigurationService) createModelConfig(ctx context.Context, ouID,
 	return resp, nil
 }
 
-func modelBindingResponse(env string, m *gwmodels.Model, url string, apiKey *string) gwmodels.EnvModelConfigResponse {
+func modelBindingResponse(env string, m *gwmodels.Model, endpoint, url string, apiKey *string) gwmodels.EnvModelConfigResponse {
 	id, handle, name, header, in := m.UUID.String(), m.Configuration.Handle, m.ModelName, modelBindingHeader, "header"
 	return gwmodels.EnvModelConfigResponse{
 		EnvironmentName: env,
 		LLMProxy: &gwmodels.LLMProxyInfo{
 			URL: &url, APIKey: apiKey, AuthHeaderName: &header, AuthIn: &in,
-			ProxyUUID: &id, ProviderName: &handle, ModelID: &id, ModelName: &name,
+			ProxyUUID: &id, ProviderName: &handle, ModelID: &id, ModelName: &name, EndpointName: &endpoint,
 		},
 	}
 }
@@ -308,7 +308,7 @@ func (s *agentConfigurationService) buildModelConfigResponse(ctx context.Context
 			url = mcpProxyServingBase(gateway, nil) + context
 		}
 		name := envName[b.EnvironmentUUID.String()]
-		resp.EnvModelConfig[name] = modelBindingResponse(name, m, url, nil)
+		resp.EnvModelConfig[name] = modelBindingResponse(name, m, b.EndpointHandle, url, nil)
 	}
 	seen := map[string]bool{}
 	for _, v := range config.EnvVariables {

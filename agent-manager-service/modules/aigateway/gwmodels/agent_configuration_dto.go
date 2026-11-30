@@ -95,6 +95,8 @@ type LLMProxyInfo struct {
 	// ModelID and ModelName describe the bound Model of a type `model` configuration.
 	ModelID      *string     `json:"modelId,omitempty"`
 	ModelName    *string     `json:"modelName,omitempty"`
+	// EndpointName is the model endpoint a type `model` configuration calls.
+	EndpointName *string `json:"endpointName,omitempty"`
 	ProviderUUID *string     `json:"providerUuid,omitempty"`
 	ProviderName *string     `json:"providerName"` // Handle/name of the provider
 	Policies     []LLMPolicy `json:"policies,omitempty"`
