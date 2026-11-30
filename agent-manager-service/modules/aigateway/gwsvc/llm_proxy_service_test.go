@@ -50,7 +50,7 @@ func TestLLMProxyService_Create_PropagatesProviderBeingDeletedFromRepo(t *testin
 			return gwerr.ErrLLMProviderBeingDeleted
 		},
 	}
-	svc := NewLLMProxyService(proxyRepo, providerRepo)
+	svc := NewLLMProxyService(proxyRepo, providerRepo, nil)
 
 	proxy := &gwmodels.LLMProxy{
 		ProjectUUID: uuid.New(),

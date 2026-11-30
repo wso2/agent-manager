@@ -26,6 +26,7 @@ import (
 	"log/slog"
 	"maps"
 	"net/http"
+	"reflect"
 	"regexp"
 	"slices"
 	"sort"
@@ -110,6 +111,7 @@ type MCPProxyService struct {
 	core            *reconcile.Core
 	kind            *MCPProxyKind
 	isExternalAgent externalAgentLookup
+	imports         *GatewayImports
 	// getProject resolves a project by name; nil treats every project as existing.
 	getProject func(ctx context.Context, ouID, projectName string) (*modkit.Project, error)
 }
@@ -137,6 +139,7 @@ func NewMCPProxyService(
 	kind *MCPProxyKind,
 	ocClient modkit.CoreAPI,
 	plans *SubscriptionPlans,
+	imports *GatewayImports,
 ) *MCPProxyService {
 	var getProject func(ctx context.Context, ouID, projectName string) (*modkit.Project, error)
 	if ocClient != nil {
@@ -146,6 +149,7 @@ func NewMCPProxyService(
 	}
 	return &MCPProxyService{
 		coreAPI:              ocClient,
+		imports:              imports,
 		isExternalAgent:      externalAgentLookupFrom(ocClient),
 		getProject:           getProject,
 		core:                 core,
@@ -435,6 +439,83 @@ func (s *MCPProxyService) removeImportedDeployment(ctx context.Context, tx *gorm
 	return nil
 }
 
+// updateImportedProxyDescription saves req's description on a proxy a gateway created; nothing is redeployed. The
+// gateway owns everything else, so a request that would change any of it is answered with refusal.
+func (s *MCPProxyService) updateImportedProxyDescription(
+	ctx context.Context, orgUUID, handle string, existing *gwmodels.MCPProxy, req *gwmodels.MCPProxyDTO, refusal error,
+) (*gwmodels.MCPProxyDTO, error) {
+	unchanged, err := s.mcpRuntimeUnchanged(existing, req)
+	if err != nil {
+		return nil, err
+	}
+	if !unchanged {
+		return nil, refusal
+	}
+	if err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		proxy, err := s.repo.GetByHandleForUpdate(ctx, tx, handle, orgUUID)
+		if err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return gwerr.ErrMCPProxyNotFound
+			}
+			return fmt.Errorf("failed to get MCP proxy before update: %w", err)
+		}
+		proxy.Description = valueOrEmpty(req.Description)
+		return s.repo.Update(ctx, tx, proxy, orgUUID)
+	}); err != nil {
+		if errors.Is(err, gwerr.ErrMCPProxyNotFound) {
+			return nil, err
+		}
+		return nil, fmt.Errorf("failed to update MCP proxy: %w", err)
+	}
+	updated, err := s.repo.GetByHandle(ctx, handle, orgUUID)
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, gwerr.ErrMCPProxyNotFound
+		}
+		return nil, fmt.Errorf("failed to retrieve MCP proxy: %w", err)
+	}
+	return convertModelMCPProxyToSpec(updated), nil
+}
+
+// mcpRuntimeUnchanged reports whether an update with req would store the proxy's configuration, offered plans,
+// endpoints and environment bindings as they are.
+func (s *MCPProxyService) mcpRuntimeUnchanged(existing *gwmodels.MCPProxy, req *gwmodels.MCPProxyDTO) (bool, error) {
+	config := gwmodels.MCPProxyConfig{
+		Name: strings.TrimSpace(req.Name), Version: strings.TrimSpace(req.Version), Context: req.Context, Vhost: req.Vhost,
+		SpecVersion: valueOrEmpty(req.McpSpecVersion), SubscriptionPlans: existing.Configuration.SubscriptionPlans,
+	}
+	// Plans go to the gateway with its subscriptions, so changing them changes its runtime.
+	if req.SubscriptionPlans != nil && !slices.Equal(*req.SubscriptionPlans, existing.Configuration.SubscriptionPlans) {
+		return false, nil
+	}
+	if !reflect.DeepEqual(config, existing.Configuration) || len(req.Endpoints) != len(existing.Endpoints) {
+		return false, nil
+	}
+	index := indexExistingMCPEndpoints(existing.Endpoints)
+	endpoints, err := s.buildMCPEndpointsForStorage(req.Endpoints, &index)
+	if err != nil {
+		return false, err
+	}
+	stored := make(map[string]gwmodels.MCPProxyEndpoint, len(existing.Endpoints))
+	for _, endpoint := range existing.Endpoints {
+		stored[endpoint.Handle] = endpoint
+	}
+	for _, endpoint := range endpoints {
+		current, ok := stored[endpoint.handle]
+		if !ok || endpoint.name != current.Name || !reflect.DeepEqual(endpoint.config, current.Configuration) ||
+			len(endpoint.envArtifacts) != len(current.Environments) {
+			return false, nil
+		}
+		// A binding keeps its artifact only when the environment stays bound.
+		for _, ee := range current.Environments {
+			if endpoint.envArtifacts[ee.EnvironmentUUID.String()] != ee.ArtifactUUID {
+				return false, nil
+			}
+		}
+	}
+	return true, nil
+}
+
 // List retrieves MCP proxies for an organization. With a nil projectUUID it returns
 // org-level proxies only; with one, it also includes that project's proxies (the agent
 // Tools picker). Callers resolve the project to its UUID first.
@@ -623,9 +704,22 @@ func (s *MCPProxyService) Update(ctx context.Context, orgUUID, proxyID string, r
 	}
 
 	// Refuse a project proxy before any validation or network work; it is re-checked on
-	// the locked row below.
-	if existing, err := s.repo.GetByHandle(ctx, handle, orgUUID); err == nil && existing != nil && existing.ProjectUUID != nil {
-		return nil, gwerr.ErrMCPProxyProjectOwned
+	// the locked row below. A failed lookup is returned, so the import guard never fails open.
+	existing, err := s.repo.GetByHandle(ctx, handle, orgUUID)
+	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, fmt.Errorf("failed to get MCP proxy before update: %w", err)
+	}
+	if err == nil && existing != nil {
+		if existing.ProjectUUID != nil {
+			return nil, gwerr.ErrMCPProxyProjectOwned
+		}
+		// A gateway owns an imported proxy's runtime, so only its description is saved.
+		if refusal := s.imports.RefuseIfImported(ctx, orgUUID, existing.UUID); refusal != nil {
+			if !errors.Is(refusal, gwerr.ErrManagedByGateway) {
+				return nil, refusal
+			}
+			return s.updateImportedProxyDescription(ctx, orgUUID, handle, existing, req, refusal)
+		}
 	}
 
 	// Validate the endpoints outside the transaction so the placement check's DB reads and
@@ -815,6 +909,10 @@ func (s *MCPProxyService) Delete(ctx context.Context, orgUUID, proxyID string) e
 		}
 		return fmt.Errorf("failed to get MCP proxy before delete: %w", err)
 	}
+	imported, err := s.imports.Imported(ctx, orgUUID, proxy.UUID)
+	if err != nil {
+		return err
+	}
 	if proxy.ProjectUUID != nil {
 		// A project proxy is removed through its project's routes, unless the project is gone:
 		// then the org route is the way to remove what it left.
@@ -827,10 +925,46 @@ func (s *MCPProxyService) Delete(ctx context.Context, orgUUID, proxyID string) e
 		}
 	}
 
+	var artifacts []uuid.UUID
+	for _, artifact := range mcpProxyArtifacts(proxy, orgUUID) {
+		artifacts = append(artifacts, artifact.ArtifactUUID)
+	}
+	if imported {
+		if err := s.imports.RefuseWhileRunning(ctx, orgUUID, proxy.UUID, artifacts); err != nil {
+			return err
+		}
+	}
 	if err := s.ensureMCPProxyNotInUse(ctx, orgUUID, proxy); err != nil {
 		return err
 	}
+	if imported {
+		return s.forgetImported(ctx, orgUUID, handle, proxy, artifacts)
+	}
 	return s.deleteLoadedMCPProxy(ctx, orgUUID, handle, proxy)
+}
+
+// forgetImported deletes a proxy a gateway created once the gateway no longer runs it, with its bindings' artifacts,
+// in one transaction and sending nothing: the gateway owns its runtime.
+func (s *MCPProxyService) forgetImported(
+	ctx context.Context, orgUUID, handle string, proxy *gwmodels.MCPProxy, artifacts []uuid.UUID,
+) error {
+	scopes, _ := s.mcpProxyScopeRepo.ListByProxy(ctx, proxy.UUID)
+	err := s.imports.Forget(ctx, orgUUID, proxy.UUID, artifacts, func(tx *gorm.DB) error {
+		for _, artifactUUID := range artifacts {
+			if err := deleteMCPArtifactRows(tx, artifactUUID, orgUUID); err != nil {
+				return fmt.Errorf("failed to delete MCP proxy artifact %s: %w", artifactUUID, err)
+			}
+		}
+		return gwrepo.NewMCPProxyRepo(tx, s.coreAPI, s.secrets).Delete(ctx, handle, orgUUID)
+	})
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return gwerr.ErrMCPProxyNotFound
+	}
+	if err != nil {
+		return err
+	}
+	s.cleanupProxyResourceServers(ctx, orgUUID, proxy, scopes)
+	return nil
 }
 
 // projectGone reports whether the platform store no longer has the project a project proxy was published by, looked up
@@ -985,6 +1119,10 @@ func (s *MCPProxyService) cleanupProxyResourceServers(ctx context.Context, ouID 
 func (s *MCPProxyService) RemoveEnvironmentFromEndpoints(ctx context.Context, proxy *gwmodels.MCPProxy, envUUID uuid.UUID, orgUUID string) error {
 	if proxy == nil {
 		return nil
+	}
+	// An imported proxy's binding is its gateway's to remove, so it is left as it is.
+	if imported, err := s.imports.Imported(ctx, orgUUID, proxy.UUID); err != nil || imported {
+		return err
 	}
 	var errs []error
 	for i := range proxy.Endpoints {

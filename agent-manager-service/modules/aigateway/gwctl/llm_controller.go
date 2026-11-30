@@ -231,6 +231,9 @@ func (c *llmController) UpdateLLMProviderTemplate(w http.ResponseWriter, r *http
 
 	updated, err := c.templateService.Update(ouID, templateID, modelTemplate)
 	if err != nil {
+		if writeManagedByGateway(w, err) {
+			return
+		}
 		switch {
 		case errors.Is(err, gwerr.ErrSystemTemplateImmutable):
 			httpx.WriteErrorResponse(w, http.StatusForbidden, "System templates cannot be modified")
@@ -259,6 +262,9 @@ func (c *llmController) DeleteLLMProviderTemplate(w http.ResponseWriter, r *http
 	templateID := r.PathValue(gwutil.PathParamTemplateId)
 
 	if err := c.templateService.Delete(ouID, templateID); err != nil {
+		if writeManagedByGateway(w, err) {
+			return
+		}
 		switch {
 		case errors.Is(err, gwerr.ErrSystemTemplateImmutable):
 			httpx.WriteErrorResponse(w, http.StatusForbidden, "System templates cannot be deleted")
@@ -629,6 +635,9 @@ func (c *llmController) UpdateLLMProvider(w http.ResponseWriter, r *http.Request
 		log.Info("UpdateLLMProvider: updating and syncing deployments to gateways", "ouID", ouID, "gatewayCount", len(req.Gateways))
 		resp, err := c.providerService.UpdateAndSync(ctx, providerID, ouID, provider, req.Gateways, c.deploymentService)
 		if err != nil {
+			if writeManagedByGateway(w, err) {
+				return
+			}
 			switch {
 			case errors.Is(err, gwerr.ErrLLMProviderExists):
 				log.Warn("UpdateLLMProvider: provider name and version already exist", "ouID", ouID, "providerID", providerID)
@@ -686,6 +695,9 @@ func (c *llmController) UpdateLLMProvider(w http.ResponseWriter, r *http.Request
 		var err error
 		updated, err = c.providerService.Update(ctx, providerID, ouID, provider)
 		if err != nil {
+			if writeManagedByGateway(w, err) {
+				return
+			}
 			switch {
 			case errors.Is(err, gwerr.ErrLLMProviderExists):
 				log.Warn("UpdateLLMProvider: provider name and version already exist", "ouID", ouID, "providerID", providerID)
@@ -766,6 +778,9 @@ func (c *llmController) DeleteLLMProvider(w http.ResponseWriter, r *http.Request
 	}
 
 	if err := c.providerService.Delete(ctx, providerID, ouID, c.deploymentService); err != nil {
+		if writeManagedByGateway(w, err) {
+			return
+		}
 		switch {
 		case errors.Is(err, gwerr.ErrLLMProviderNotFound):
 			log.Warn("DeleteLLMProvider: provider not found", "ouID", ouID, "providerID", providerID)
@@ -1124,6 +1139,9 @@ func (c *llmController) UpdateLLMProxy(w http.ResponseWriter, r *http.Request) {
 
 	updated, err := c.proxyService.Update(proxyID, ouID, proxy)
 	if err != nil {
+		if writeManagedByGateway(w, err) {
+			return
+		}
 		switch {
 		case errors.Is(err, gwerr.ErrLLMProxyNotFound):
 			httpx.WriteErrorResponse(w, http.StatusNotFound, "LLM proxy not found")
@@ -1172,6 +1190,9 @@ func (c *llmController) DeleteLLMProxy(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := c.proxyService.DeleteInProject(ctx, proxyID, ouID, projectUUID, c.proxyDeploymentService); err != nil {
+		if writeManagedByGateway(w, err) {
+			return
+		}
 		switch {
 		case errors.Is(err, gwerr.ErrLLMProxyNotFound):
 			httpx.WriteErrorResponse(w, http.StatusNotFound, "LLM proxy not found")

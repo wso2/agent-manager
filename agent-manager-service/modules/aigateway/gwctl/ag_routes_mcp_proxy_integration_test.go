@@ -234,3 +234,23 @@ func TestAGRoutesMCPProxyPoliciesAndProbe(t *testing.T) {
 		})
 	}
 }
+
+// The console's edit page puts back the whole MCP proxy; on one a gateway created, a description edit goes through.
+func TestAGRoutesImportedMCPProxyRoundTrip(t *testing.T) {
+	a := newINTAPI(t)
+	a.importArtifact(gatewayArtifactItem("Mcp", "github-tools", map[string]any{
+		"displayName": "GitHub Tools", "version": "v1.0", "context": "/github", "specVersions": []any{"2025-06-18"},
+		"upstream": map[string]any{
+			"url":  "https://api.githubcopilot.com/mcp",
+			"auth": map[string]any{"type": "api-key", "header": "Authorization", "value": "Bearer ghp-secret"},
+		},
+		"resilience": map[string]any{"timeout": "30s"},
+		"policies":   []any{map[string]any{"name": "log-message", "version": "v1"}},
+	}, nil))
+
+	rec := a.roundTrip("/mcp-proxies/github-tools", func(doc map[string]any) { specOf(t, doc)["description"] = "round trip" })
+
+	got := expectInto[gwspec.McpProxyDocument](t, rec, http.StatusOK)
+	require.Equal(t, "round trip", *got.Spec.Description)
+	require.Equal(t, "/github", *got.Spec.Context)
+}

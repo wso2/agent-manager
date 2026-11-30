@@ -314,8 +314,14 @@ func (s *ArtifactImportService) attempt(
 					p.handle)
 			}
 			if in.Record != nil && in.Record.GatewayID != gw.UUID {
-				id, err = otherGatewayPush(p, in.Record)
-				return err
+				var adopted bool
+				if adopted, err = s.adopt(ctx, tx, ouID, gw, in.Record); err != nil {
+					return err
+				}
+				if !adopted {
+					id, err = otherGatewayPush(p, in.Record)
+					return err
+				}
 			}
 		}
 		switch {
@@ -353,6 +359,25 @@ func (s *ArtifactImportService) existing(tx *gorm.DB, ouID, kind, handle string)
 		return uuid.Nil, "", false, fmt.Errorf("failed to get artifact: %w", err)
 	}
 	return art.UUID, art.Kind, true, nil
+}
+
+// adopt passes rec to gw, which then owns the object, when the gateway rec names is no longer in the organization,
+// and reports whether it did. A deleted gateway's objects would otherwise fail every push of its replacement.
+func (s *ArtifactImportService) adopt(
+	ctx context.Context, tx *gorm.DB, ouID string, gw *gwmodels.Gateway, rec *gwmodels.GatewayImport,
+) (bool, error) {
+	owner, err := s.gateways.WithTx(tx).GetByUUID(rec.GatewayID.String())
+	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+		return false, fmt.Errorf("failed to get the gateway that created %s: %w", rec.TargetID, err)
+	}
+	if err == nil && owner != nil && owner.OUID == ouID {
+		return false, nil
+	}
+	rec.GatewayID = gw.UUID
+	if err := s.imports.WithTx(tx).Save(ctx, rec); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 // otherGatewayPush answers a push for an object another gateway of the organization created, writing nothing: that

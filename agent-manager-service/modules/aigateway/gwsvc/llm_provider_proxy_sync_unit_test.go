@@ -62,6 +62,7 @@ type proxySyncFixture struct {
 	provider     *gwmodels.LLMProvider
 	proxyRepo    *gwrepomocks.LLMProxyRepositoryMock
 	deployRepo   *gwrepomocks.DeploymentRepositoryMock
+	mintedKeys   int
 	revokedKeys  []string
 	writtenBack  []uuid.UUID
 	savedConfigs []gwmodels.LLMProxyConfig
@@ -96,7 +97,10 @@ func newProxySyncFixture(t *testing.T) *proxySyncFixture {
 		},
 	}
 	apiKeyRepo := &gwrepomocks.APIKeyRepositoryMock{
-		UpsertFunc: func(*gwmodels.StoredAPIKey) error { return nil },
+		UpsertFunc: func(*gwmodels.StoredAPIKey) error {
+			f.mintedKeys++
+			return nil
+		},
 		DeleteFunc: func(_, name string) error {
 			f.revokedKeys = append(f.revokedKeys, name)
 			return nil
@@ -112,9 +116,9 @@ func newProxySyncFixture(t *testing.T) *proxySyncFixture {
 
 	apiKeySvc := NewLLMProviderAPIKeyService(providerRepo, gatewayRepo, NewGatewayEventsService(&stubEventHub{}), apiKeyRepo)
 	f.svc = NewLLMProviderService(nil, providerRepo, nil, nil, f.proxyRepo, nil, gatewayRepo, f.deployRepo,
-		nil, apiKeySvc)
-	f.proxySvc = NewLLMProxyService(f.proxyRepo, providerRepo)
-	f.deploySvc = NewLLMProxyDeploymentService(nil, f.deployRepo, f.proxyRepo, providerRepo, gatewayRepo, nil, core, kind)
+		nil, apiKeySvc, nil)
+	f.proxySvc = NewLLMProxyService(f.proxyRepo, providerRepo, nil)
+	f.deploySvc = NewLLMProxyDeploymentService(nil, f.deployRepo, f.proxyRepo, providerRepo, gatewayRepo, nil, core, kind, nil)
 	return f
 }
 
@@ -222,4 +226,26 @@ func TestSyncProxyAuthHeaderClearsPendingGatewaysInTheSave(t *testing.T) {
 	require.Len(t, f.savedConfigs, 1)
 	assert.NotNil(t, f.savedConfigs[0].AuthRolloutPendingGateways)
 	assert.Empty(t, f.savedConfigs[0].AuthRolloutPendingGateways)
+}
+
+// A proxy a gateway created runs the gateway's own auth settings, so the sync leaves it alone: no key is minted, and
+// nothing is saved or queued.
+func TestSyncProxyAuthHeaderSkipsAnImportedProxy(t *testing.T) {
+	f := newProxySyncFixture(t)
+	imports := &gwrepomocks.GatewayImportRepositoryMock{
+		GetByArtifactFunc: func(_ context.Context, ouID string, id uuid.UUID) (*gwmodels.GatewayImport, error) {
+			return &gwmodels.GatewayImport{OrgID: ouID, TargetKind: gwmodels.ImportTargetArtifact, TargetID: id}, nil
+		},
+	}
+	f.svc.imports = NewGatewayImports(nil, imports, nil, nil)
+	// QueueRenderFunc is nil: queueing a redeploy panics.
+
+	changed, err := f.sync(t)
+
+	require.NoError(t, err)
+	assert.False(t, changed)
+	assert.Zero(t, f.mintedKeys)
+	assert.Empty(t, f.savedConfigs)
+	require.Len(t, imports.GetByArtifactCalls(), 1)
+	assert.Equal(t, f.proxy.UUID, imports.GetByArtifactCalls()[0].ID)
 }

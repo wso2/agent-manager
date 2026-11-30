@@ -116,7 +116,8 @@ func newImportFixture(t *testing.T) importFixture {
 	gateways := gwrepo.NewGatewayRepo(gdb)
 	tplStore := NewLLMTemplateStore()
 	tplStore.Load(resources.BuiltInLLMProviderTemplates)
-	templates := NewLLMProviderTemplateService(gwrepo.NewLLMProviderTemplateRepo(gdb), tplStore)
+	imports := newGatewayImports(gdb)
+	templates := NewLLMProviderTemplateService(gwrepo.NewLLMProviderTemplateRepo(gdb), tplStore, imports)
 	mcpKind := NewMCPProxyKind(gdb, gateways, deployments, nil, nil)
 	hub := &recordingEventHub{}
 	// The organization has no identity provider, as in a fresh install.
@@ -128,12 +129,17 @@ func newImportFixture(t *testing.T) importFixture {
 		reconcile.Config{}, discardLogger())
 	mcp := NewMCPProxyService(gdb, gwrepo.NewMCPProxyRepo(gdb, coreAPI, secrets), gwrepo.NewMCPProxyEndpointRepository(gdb),
 		deployments, gateways, gwrepo.NewEnvAgentMCPMappingRepository(gdb), gwrepo.NewAgentConfigurationRepository(gdb),
-		nil, nil, discardLogger(), secrets, gwrepo.NewMCPProxyScopeRepository(gdb), resolver, core, mcpKind, coreAPI, nil)
+		nil, nil, discardLogger(), secrets, gwrepo.NewMCPProxyScopeRepository(gdb), resolver, core, mcpKind, coreAPI, nil, imports)
 	store := gwsecret.NewStore()
 	store.Use(secrets)
 	svc := NewArtifactImportService(gdb, gwrepo.NewGatewayImportRepo(gdb), deployments, gwrepo.NewArtifactRepo(gdb, secrets),
 		gateways, core, templates, gwrepo.NewLLMProviderRepo(gdb, secrets), gwrepo.NewLLMProxyRepo(gdb, secrets), mcp, coreAPI, store)
 	return importFixture{svc: svc, gdb: gdb, gw: gw, secrets: secrets, mcp: mcp, mcpKind: mcpKind, core: core, hub: hub}
+}
+
+// newGatewayImports reads the import records of the test database.
+func newGatewayImports(gdb *gorm.DB) *GatewayImports {
+	return NewGatewayImports(gdb, gwrepo.NewGatewayImportRepo(gdb), gwrepo.NewGatewayRepo(gdb), gwrepo.NewDeploymentRepo(gdb))
 }
 
 // importCtx is a context whose logger writes into the returned buffer, so a test reads what an import logs.
@@ -788,6 +794,57 @@ func TestImportArtifactFromAnotherGateway(t *testing.T) {
 	assert.Zero(t, fake.removed)
 	assert.Equal(t, before, importRecord(t, gdb, gw.OUID, art.UUID), "the record still names the first gateway")
 	assert.Equal(t, rowBefore, statusRow(t, gdb, gw, art.UUID), "the first gateway's status row is untouched")
+}
+
+// A record whose gateway was deleted passes to the next gateway of the organization that pushes the object, which
+// then owns it: its push is applied and recorded on it, for a template, a provider and an MCP proxy alike.
+func TestImportAdoptsADeletedGatewaysImports(t *testing.T) {
+	f := newImportFixture(t)
+	ctx, ouID := context.Background(), f.gw.OUID
+	template := importItem(t, kindLLMProviderTemplate, "acme-llm", map[string]any{"displayName": "Acme LLM"}, ImportStatusDeployed)
+	provider := importItem(t, kindLLMProvider, "gemini-on-gw", providerSpec("/gemini-on-gw"), ImportStatusDeployed)
+	mcp := mcpItem(t, mcpSpec(), ImportStatusDeployed)
+	f.svc.Import(ctx, ouID, f.gw.UUID.String(), []ImportArtifactRequest{template, provider, mcp})
+	tpl := orgTemplate(t, f.gdb, ouID, "acme-llm")
+	p := importedProvider(t, f.gdb, ouID, "gemini-on-gw")
+	mcpProxy := importedMCP(t, f.gdb, ouID)
+	replacement := gwtest.Gateway(t, f.gdb, ouID, gwmodels.GatewayRoleEgress)
+	require.NoError(t, NewPlatformGatewayService(gwrepo.NewGatewayRepo(f.gdb)).DeleteGateway(f.gw.UUID.String(), ouID))
+
+	template = importItem(t, kindLLMProviderTemplate, "acme-llm", map[string]any{"displayName": "Acme LLM v2"}, ImportStatusDeployed)
+	provider = importItem(t, kindLLMProvider, "gemini-on-gw", providerSpec("/moved"), ImportStatusDeployed)
+	mcp = mcpItem(t, mcpSpec(), ImportStatusDeployed)
+	resp := f.svc.Import(ctx, ouID, replacement.UUID.String(), []ImportArtifactRequest{template, provider, mcp})
+
+	require.Equal(t, 3, resp.Success, "response: %+v", resp)
+	assert.Equal(t, "Acme LLM v2", orgTemplate(t, f.gdb, ouID, "acme-llm").Name)
+	assert.Equal(t, "/moved", providerContext(importedProvider(t, f.gdb, ouID, "gemini-on-gw")))
+	assert.Equal(t, gwmodels.DeploymentStatusDeployed, statusRow(t, f.gdb, replacement, p.UUID).Status)
+	moved := importedMCP(t, f.gdb, ouID)
+	assert.Equal(t, mcpProxy.UUID, moved.UUID)
+	assert.Equal(t, gatewayEnv(t, f.gdb, replacement), mcpBinding(t, moved).EnvironmentUUID, "it follows its new gateway")
+	assert.Equal(t, gwmodels.DeploymentStatusDeployed, statusRow(t, f.gdb, replacement, mcpBinding(t, moved).ArtifactUUID).Status)
+	for _, id := range []uuid.UUID{tpl.UUID, p.UUID, mcpProxy.UUID} {
+		assert.Equal(t, replacement.UUID, importRecord(t, f.gdb, ouID, id).GatewayID)
+	}
+	assert.Equal(t, int64(3), orgRows(t, f.gdb, "mod_ai_gateway_gateway_imports", ouID))
+	assert.Empty(t, f.hub.published)
+}
+
+// A deleted gateway's removed object passes to the gateway that pushes its removal too.
+func TestImportAdoptsADeletedGatewaysRemoval(t *testing.T) {
+	f := newImportFixture(t)
+	ouID := f.gw.OUID
+	deployed := importItem(t, kindLLMProvider, "gemini-on-gw", providerSpec("/gemini-on-gw"), ImportStatusDeployed)
+	require.Empty(t, importOne(t, f.svc, f.gw, deployed).Error)
+	p := importedProvider(t, f.gdb, ouID, "gemini-on-gw")
+	replacement := gwtest.Gateway(t, f.gdb, ouID, gwmodels.GatewayRoleEgress)
+	require.NoError(t, NewPlatformGatewayService(gwrepo.NewGatewayRepo(f.gdb)).DeleteGateway(f.gw.UUID.String(), ouID))
+
+	res := importOne(t, f.svc, replacement, removedItem(deployed))
+
+	assert.Equal(t, ImportArtifactResult{ID: p.UUID.String(), Status: ImportStatusUndeployed}, res)
+	assert.Equal(t, replacement.UUID, importRecord(t, f.gdb, ouID, p.UUID).GatewayID)
 }
 
 // providerSpec is the spec of a gateway's own provider on the gemini template.
@@ -1538,6 +1595,24 @@ func TestImportMCPSealsKey(t *testing.T) {
 	failed := importOne(t, svc, gw, mcpItem(t, bad, ImportStatusDeployed))
 	assert.Equal(t, importStatusFailed, failed.Status)
 	assert.NotContains(t, failed.Error, "ghp-secret")
+}
+
+// A scope change re-renders a proxy's placed artifacts, but an imported proxy's mapping is the gateway's: the
+// redeploy is refused before rendering, nothing is queued, and its status row keeps the gateway's deployment.
+func TestImportedMCPNotQueuedByRedeploy(t *testing.T) {
+	svc, gdb, gw, _, mcp := newImportServiceWithMCP(t)
+	require.Empty(t, importOne(t, svc, gw, mcpItem(t, mcpSpec(), ImportStatusDeployed)).Error)
+	p := importedMCP(t, gdb, gw.OUID)
+	mapping := mcpBinding(t, p).ArtifactUUID
+	before := statusRow(t, gdb, gw, mapping)
+
+	require.ErrorIs(t, mcp.RedeployMCPProxy(context.Background(), p, gw.OUID), gwerr.ErrManagedByGateway)
+
+	assert.Equal(t, before, statusRow(t, gdb, gw, mapping), "the status row is untouched")
+	queued, err := gwrepo.NewDeploymentRepo(gdb).QueueRender(context.Background(), nil, gw.OUID, mapping, nil,
+		"the proxy's scopes changed", gwrepo.QueueScopePlaced)
+	require.NoError(t, err)
+	assert.Zero(t, queued)
 }
 
 func TestImportHashKeyCreatedOnce(t *testing.T) {

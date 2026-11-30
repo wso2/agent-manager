@@ -147,7 +147,7 @@ func (f *statusPathFixture) providerService(provider *gwmodels.LLMProvider) *LLM
 	return NewLLMProviderDeploymentService(sentinelTx, f.repo, &gwrepomocks.LLMProviderRepositoryMock{
 		GetByUUIDFunc:   func(string, string) (*gwmodels.LLMProvider, error) { return provider, nil },
 		GetByHandleFunc: func(string, string) (*gwmodels.LLMProvider, error) { return provider, nil },
-	}, nil, f.gatewayRepo(), NewGatewayEventsService(f.hub), f.core(providerKindOf(provider)))
+	}, nil, f.gatewayRepo(), NewGatewayEventsService(f.hub), f.core(providerKindOf(provider)), nil)
 }
 
 // proxyKindOf renders proxy, fronting a renderable provider, whatever artifact it is asked for.
@@ -165,7 +165,7 @@ func (f *statusPathFixture) proxyService(proxy *gwmodels.LLMProxy) *LLMProxyDepl
 	return NewLLMProxyDeploymentService(sentinelTx, f.repo, &gwrepomocks.LLMProxyRepositoryMock{
 		GetByIDFunc:    func(string, string) (*gwmodels.LLMProxy, error) { return proxy, nil },
 		GetByIDCtxFunc: func(context.Context, string, string) (*gwmodels.LLMProxy, error) { return proxy, nil },
-	}, nil, f.gatewayRepo(), NewGatewayEventsService(f.hub), f.core(kind), kind)
+	}, nil, f.gatewayRepo(), NewGatewayEventsService(f.hub), f.core(kind), kind, nil)
 }
 
 func assertPerformedAt(t *testing.T, want time.Time, payload map[string]any) {

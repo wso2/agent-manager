@@ -1564,3 +1564,23 @@ func TestValidateMCPEndpointPlacement_RefusesIdentityOnSelfHosted(t *testing.T) 
 		})
 	}
 }
+
+// A failed lookup before an update is returned, so a transient error never takes a proxy a gateway created past the
+// guard that keeps its runtime the gateway's.
+func TestMCPProxyUpdate_LookupErrorFailsClosed(t *testing.T) {
+	lookupErr := errors.New("connection reset")
+	pastGuard := errors.New("read past the guard")
+	proxyRepo := &gwrepomocks.MCPProxyRepositoryMock{}
+	proxyRepo.GetByHandleFunc = func(context.Context, string, string) (*gwmodels.MCPProxy, error) {
+		if len(proxyRepo.GetByHandleCalls()) == 1 {
+			return nil, lookupErr
+		}
+		return nil, pastGuard
+	}
+	svc := &MCPProxyService{repo: proxyRepo, logger: discardLogger()}
+
+	_, err := svc.Update(context.Background(), "org-uuid", "github-tools", &gwmodels.MCPProxyDTO{Name: "GitHub Tools", Version: "v1.0"})
+
+	require.ErrorIs(t, err, lookupErr)
+	assert.Len(t, proxyRepo.GetByHandleCalls(), 1, "nothing runs after the failed lookup")
+}

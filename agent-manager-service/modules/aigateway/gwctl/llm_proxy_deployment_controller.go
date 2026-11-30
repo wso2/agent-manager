@@ -98,6 +98,9 @@ func (c *llmProxyDeploymentController) DeployLLMProxy(w http.ResponseWriter, r *
 
 	deployment, err := c.deploymentService.DeployLLMProxy(proxyID, &req, ouID)
 	if err != nil {
+		if writeManagedByGateway(w, err) {
+			return
+		}
 		switch {
 		case errors.Is(err, gwerr.ErrContextInUse):
 			log.Warn("DeployLLMProxy: context in use on the gateway", "ouID", ouID, "error", err)
@@ -182,6 +185,9 @@ func (c *llmProxyDeploymentController) UndeployLLMProxyDeployment(w http.Respons
 
 	_, err := c.deploymentService.UndeployLLMProxyDeployment(r.Context(), proxyID, deploymentID, gatewayID, ouID)
 	if err != nil {
+		if writeManagedByGateway(w, err) {
+			return
+		}
 		switch {
 		case errors.Is(err, gwerr.ErrLLMProxyNotFound):
 			log.Warn("UndeployLLMProxyDeployment: proxy not found", "ouID", ouID, "proxyID", proxyID)
@@ -257,6 +263,9 @@ func (c *llmProxyDeploymentController) RestoreLLMProxyDeployment(w http.Response
 
 	deployment, err := c.deploymentService.RestoreLLMProxyDeployment(proxyID, deploymentID, gatewayID, ouID)
 	if err != nil {
+		if writeManagedByGateway(w, err) {
+			return
+		}
 		switch {
 		case errors.Is(err, gwerr.ErrContextInUse):
 			log.Warn("RestoreLLMProxyDeployment: context in use on the gateway", "ouID", ouID, "error", err)

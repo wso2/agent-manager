@@ -139,4 +139,6 @@ var (
 	ErrContextInUse = errors.New("the context is already in use on the gateway")
 	// ErrMCPContextInUse is ErrContextInUse, under the name the MCP proxy routes have used for it.
 	ErrMCPContextInUse = ErrContextInUse
+	// ErrManagedByGateway means a gateway created the artifact or template and owns its runtime. Maps to 409.
+	ErrManagedByGateway = errors.New("this resource was created on a gateway and its runtime settings can only be changed there")
 )

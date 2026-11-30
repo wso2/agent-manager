@@ -80,6 +80,7 @@ var serviceProviderSet = wire.NewSet(
 	wire.Bind(new(gwctl.MCPResourceServerIdentifierResolver), new(*gwsvc.MCPProxyService)),
 	gwsvc.NewGatewayInternalAPIService,
 	gwsvc.NewArtifactImportService,
+	gwsvc.NewGatewayImports,
 	gwsvc.NewCatalogService,
 	gwsvc.NewAgentConfigurationService,
 	gwsvc.NewLLMTemplateStore,

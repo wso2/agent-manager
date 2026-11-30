@@ -25,6 +25,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwerr"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwperm"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwspec"
@@ -380,4 +381,73 @@ func TestLLMRoutesProviderUpdateDeploysAndDeleteUndeploys(t *testing.T) {
 	require.Equal(t, http.StatusNoContent, rec.Code, rec.Body.String())
 	rec = a.do(http.MethodGet, "/llm-providers/"+uid, nil)
 	require.Equal(t, http.StatusNotFound, rec.Code, rec.Body.String())
+}
+
+// A provider a gateway created keeps its runtime and placement there: a PUT that changes either, and a DELETE, are
+// 409s naming the gateway, while a description edit goes through.
+func TestLLMRoutesImportedProviderUpdateIs409(t *testing.T) {
+	a := newINTAPI(t)
+	id := a.importArtifact(importProviderItem("gemini-on-gw"))
+	path := "/llm-providers/" + id
+	before := a.gatewayStatus(id)
+	refused := gwerr.ErrManagedByGateway.Error() + " (gateway Test gateway)"
+	own, other := a.gateway.UUID.String(), gwtest.Gateway(t, a.db, a.org, gwmodels.GatewayRoleEgress).UUID.String()
+
+	for name, spec := range map[string]map[string]any{
+		"runtime change":                 {"displayName": "Gemini on GW", "context": "/moved"},
+		"runtime change on its gateways": {"displayName": "Gemini on GW", "context": "/moved", "gateways": []string{own}},
+		"another gateway":                {"displayName": "Gemini on GW", "gateways": []string{other}},
+		"an added gateway":               {"displayName": "Gemini on GW", "gateways": []string{own, other}},
+		"no gateways":                    {"displayName": "Gemini on GW", "gateways": []string{}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			rec := a.do(http.MethodPut, path, llmProviderUpdate("gemini-on-gw", spec))
+			require.Equal(t, http.StatusConflict, rec.Code, rec.Body.String())
+			require.Equal(t, refused, errorMessage(t, rec))
+		})
+	}
+	rec := a.do(http.MethodDelete, path, nil)
+	require.Equal(t, http.StatusConflict, rec.Code, rec.Body.String())
+	require.Equal(t, refused, errorMessage(t, rec))
+
+	updated := expectInto[gwspec.LlmProviderDocument](t, a.do(http.MethodPut, path, llmProviderUpdate("gemini-on-gw",
+		map[string]any{"displayName": "Gemini on GW", "description": "served by the gateway"})), http.StatusOK)
+	require.Equal(t, "served by the gateway", *updated.Spec.Description)
+	require.Equal(t, "/gemini-on-gw", updated.Spec.Context, "the refused updates changed nothing")
+	require.Equal(t, before, a.gatewayStatus(id), "the provider stays as its gateway placed it")
+}
+
+// The console's edit page puts back the whole provider, its gateways included. On an imported provider that edits
+// what AMP owns, and the gateway it is placed on is left as it is: nothing is deployed, undeployed or queued.
+func TestLLMRoutesImportedProviderRoundTrip(t *testing.T) {
+	a := newINTAPI(t)
+	id := a.importArtifact(importProviderItem("gemini-rt"))
+	path := "/llm-providers/" + id
+	before := a.gatewayStatus(id)
+
+	rec := a.roundTrip(path, func(doc map[string]any) {
+		spec, _ := doc["spec"].(map[string]any)
+		require.Equal(t, []any{a.gateway.UUID.String()}, spec["gateways"], "the document names the provider's gateway")
+		spec["description"] = "round trip"
+	})
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	rec = a.roundTrip(path, func(doc map[string]any) {
+		spec, _ := doc["spec"].(map[string]any)
+		spec["inCatalog"] = false
+	})
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+
+	got := expectInto[gwspec.LlmProviderDocument](t, a.do(http.MethodGet, path, nil), http.StatusOK)
+	require.Equal(t, "round trip", *got.Spec.Description)
+	require.False(t, *got.Spec.InCatalog)
+	require.Equal(t, "/gemini-rt", got.Spec.Context)
+	require.Equal(t, before, a.gatewayStatus(id), "the provider stays as its gateway placed it")
+}
+
+// specOf is doc's spec.
+func specOf(t *testing.T, doc map[string]any) map[string]any {
+	t.Helper()
+	spec, _ := doc["spec"].(map[string]any)
+	require.NotNil(t, spec, "the document has a spec: %v", doc)
+	return spec
 }

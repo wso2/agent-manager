@@ -339,6 +339,9 @@ func gatewayOrderKey(gateway *uuid.UUID) string {
 // changed (its scopes). Inline: the gateways get the new policies before the request returns. Every artifact is
 // rendered first, so a configuration that doesn't render is returned before any redeploy is queued.
 func (s *MCPProxyService) RedeployMCPProxy(ctx context.Context, proxy *gwmodels.MCPProxy, ouID string) error {
+	if err := s.imports.RefuseIfImported(ctx, ouID, proxy.UUID); err != nil {
+		return err
+	}
 	artifacts := mcpProxyArtifacts(proxy, ouID)
 	for _, artifact := range artifacts {
 		if _, err := s.kind.Render(ctx, artifact); err != nil && !errors.Is(err, reconcile.ErrRecordGone) {

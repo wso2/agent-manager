@@ -160,3 +160,22 @@ func TestLLMRoutesProxyNeedsScope(t *testing.T) {
 		require.Equal(t, http.StatusForbidden, rec.Code, "GET %s: %s", p, rec.Body.String())
 	}
 }
+
+// The console's edit page puts back the whole proxy; on one a gateway created, a description edit goes through.
+func TestLLMRoutesImportedProxyRoundTrip(t *testing.T) {
+	a := newINTAPI(t)
+	dbtest.EnsureProject(t, a.db, a.org, "Test")
+	a.importArtifact(importProviderItem("p1"))
+	a.importArtifact(gatewayArtifactItem("LlmProxy", "x1", map[string]any{
+		"displayName": "Proxy x1", "version": "v1.0", "context": "/x1",
+		"provider": map[string]any{
+			"id":   "p1",
+			"auth": map[string]any{"type": "api-key", "header": "x-api-key", "value": "sk-proxy-secret"},
+		},
+	}, map[string]any{"gateway.api-platform.wso2.com/project-id": "Test"}))
+
+	rec := a.roundTrip(llmProxiesPath("Test")+"/x1", func(doc map[string]any) { doc["description"] = "round trip" })
+
+	got := expectInto[gwspec.LLMProxyResponse](t, rec, http.StatusOK)
+	require.Equal(t, "round trip", *got.Description)
+}

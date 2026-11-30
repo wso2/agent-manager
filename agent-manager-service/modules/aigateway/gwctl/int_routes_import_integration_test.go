@@ -34,6 +34,12 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/wso2/agent-manager/agent-manager-service/audit"
+	"github.com/wso2/agent-manager/agent-manager-service/db/dbtest"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
+	"github.com/wso2/agent-manager/agent-manager-service/repositories"
+	"github.com/wso2/agent-manager/agent-manager-service/tests/apitestutils"
+	"github.com/wso2/agent-manager/agent-manager-service/wiring"
 )
 
 const importPath = "/artifacts/import-gateway-artifacts"
@@ -79,6 +85,36 @@ func importProviderItem(handle string) map[string]any {
 			"auth": map[string]any{"type": "api-key", "header": "x-goog-api-key", "value": "sk-secret"},
 		},
 	}, nil)
+}
+
+// importArtifact pushes item from the test's gateway and returns the id the gateway records for it.
+func (a *intAPI) importArtifact(item map[string]any) string {
+	a.t.Helper()
+	dpid, _ := item["dpid"].(string)
+	resp := expectInto[struct {
+		Artifacts map[string]struct{ ID, Error string }
+	}](a.t, intMultipart(a.t, a, importArchive(a.t, []any{item})), http.StatusOK)
+	require.Empty(a.t, resp.Artifacts[dpid].Error)
+	return resp.Artifacts[dpid].ID
+}
+
+// gatewayStatus is the status row of the artifact id on the test's gateway.
+func (a *intAPI) gatewayStatus(id string) *gwmodels.DeploymentStatusRecord {
+	a.t.Helper()
+	row, err := gwrepo.NewDeploymentRepo(a.db).GetStatusRecord(context.Background(), gwmodels.Placement{
+		ArtifactRef: gwmodels.ArtifactRef{OUID: a.org, ArtifactUUID: uuid.MustParse(id)}, GatewayUUID: a.gateway.UUID,
+	})
+	require.NoError(a.t, err)
+	require.NotNil(a.t, row)
+	return row
+}
+
+// roundTrip reads path, lets edit change the document, and puts all of it back, as the console's edit pages do.
+func (a *routeAPI) roundTrip(path string, edit func(doc map[string]any)) *httptest.ResponseRecorder {
+	a.t.Helper()
+	doc := expect(a.t, a.do(http.MethodGet, path, nil), http.StatusOK)
+	edit(doc)
+	return a.do(http.MethodPut, path, doc)
 }
 
 // intMultipart posts the multipart form a gateway sends, with archive as the artifacts file and a total field.
@@ -198,4 +234,45 @@ func TestINTImportIsAudited(t *testing.T) {
 	require.EqualValues(t, 1, event.Details["artifactCount"])
 	require.EqualValues(t, 0, event.Details["failedCount"])
 	require.NotContains(t, event.Details, "configuration")
+}
+
+// A proxy a gateway created holds its project while the gateway runs it. Once the gateway removed it, deleting the
+// proxy forgets it, and the project can be deleted.
+func TestINTForgottenProxyReleasesItsProject(t *testing.T) {
+	a := newINTAPI(t)
+	project := unique("proj")
+	dbtest.EnsureProject(t, a.db, a.org, project)
+	a.importArtifact(importProviderItem("p1"))
+	proxy := gatewayArtifactItem("LlmProxy", "x1", map[string]any{
+		"displayName": "Proxy x1", "version": "v1.0", "context": "/x1", "provider": map[string]any{"id": "p1"},
+	}, map[string]any{"gateway.api-platform.wso2.com/project-id": project})
+	a.importArtifact(proxy)
+	core := a.realCore()
+	projectPath, proxyPath := "/api/v1/projects/"+project, llmProxiesPath(project)+"/x1"
+
+	rec := core.raw(http.MethodDelete, projectPath, nil)
+	require.Equal(t, http.StatusConflict, rec.Code, "the proxy holds the project: %s", rec.Body.String())
+	rec = a.do(http.MethodDelete, proxyPath, nil)
+	require.Equal(t, http.StatusConflict, rec.Code, "the gateway still runs the proxy: %s", rec.Body.String())
+
+	proxy["status"] = "undeployed"
+	a.importArtifact(proxy)
+	rec = a.do(http.MethodDelete, proxyPath, nil)
+	require.Equal(t, http.StatusNoContent, rec.Code, rec.Body.String())
+	rec = core.raw(http.MethodDelete, projectPath, nil)
+	require.Equal(t, http.StatusNoContent, rec.Code, rec.Body.String())
+	var left int64
+	require.NoError(t, a.db.Raw(`SELECT COUNT(*) FROM projects WHERE org_id = ? AND name = ?`, a.org, project).Scan(&left).Error)
+	require.Zero(t, left, "the project is deleted")
+}
+
+// realCore serves a's organization with the core's platform repository on the test database, whose project delete
+// runs the gateway's finalize hook.
+func (a *intAPI) realCore() *routeAPI {
+	a.t.Helper()
+	h := apitestutils.MakeAppClientWithDeps(a.t, wiring.TestClients{
+		PlatformRepository: repositories.NewPlatformRepo(a.db),
+		SecretMgmtClient:   apitestutils.CreateMockSecretManagementClient(),
+	}, tokenFor(a.org))
+	return &routeAPI{t: a.t, h: h, db: a.db, org: a.org, handle: a.handle}
 }

@@ -81,7 +81,7 @@ func newScopeSvcForTest(scopeRepo gwrepo.MCPProxyScopeRepository, proxy *gwmodel
 			return nil, gorm.ErrRecordNotFound
 		},
 	}
-	return NewMCPProxyScopeService(scopeRepo, proxyRepo, nil, nil, noopRedeployer{}, slog.Default())
+	return NewMCPProxyScopeService(scopeRepo, proxyRepo, nil, nil, noopRedeployer{}, slog.Default(), nil)
 }
 
 // newScopeSvcForTestWithRedeployer is newScopeSvcForTest with an injectable
@@ -100,7 +100,7 @@ func newScopeSvcForTestWithRedeployer(scopeRepo gwrepo.MCPProxyScopeRepository, 
 			return nil, gorm.ErrRecordNotFound
 		},
 	}
-	return NewMCPProxyScopeService(scopeRepo, proxyRepo, nil, nil, redeployer, slog.Default())
+	return NewMCPProxyScopeService(scopeRepo, proxyRepo, nil, nil, redeployer, slog.Default(), nil)
 }
 
 // noopRedeployer is the default MCPProxyRedeployer stub for tests that don't
@@ -347,7 +347,7 @@ func TestMCPProxyScopeDelete_CleansThunderBestEffort(t *testing.T) {
 		},
 	}
 	redeployer := &recordingRedeployer{}
-	svc := NewMCPProxyScopeService(scopeRepo, proxyRepo, infra, resolver, redeployer, slog.Default())
+	svc := NewMCPProxyScopeService(scopeRepo, proxyRepo, infra, resolver, redeployer, slog.Default(), nil)
 
 	err := svc.Delete(context.Background(), "org-uuid", "gh-proxy", "read")
 
@@ -385,7 +385,7 @@ func TestMCPProxyScopeDelete_BestEffortSurvivesResolverError(t *testing.T) {
 		},
 	}
 	redeployer := &recordingRedeployer{}
-	svc := NewMCPProxyScopeService(scopeRepo, proxyRepo, infra, resolver, redeployer, slog.Default())
+	svc := NewMCPProxyScopeService(scopeRepo, proxyRepo, infra, resolver, redeployer, slog.Default(), nil)
 
 	err := svc.Delete(context.Background(), "org-uuid", "gh-proxy", "read")
 
@@ -446,7 +446,7 @@ func TestListEnvironmentScopes_IncludesUndeployedIdentityProxies(t *testing.T) {
 	infra := &gwtest.Core{ListEnvironmentsFunc: func(ctx context.Context, ouID string) ([]*modkit.Environment, error) {
 		return []*modkit.Environment{{Name: "dev", ID: envUUID.String()}}, nil
 	}}
-	svc := NewMCPProxyScopeService(scopeRepo, proxyRepo, infra, nil, nil, slog.Default())
+	svc := NewMCPProxyScopeService(scopeRepo, proxyRepo, infra, nil, nil, slog.Default(), nil)
 	entries, err := svc.ListEnvironmentScopes(context.Background(), "org-uuid", "dev")
 	assert.NoError(t, err)
 	assert.Equal(t, []gwmodels.EnvironmentScopeEntry{

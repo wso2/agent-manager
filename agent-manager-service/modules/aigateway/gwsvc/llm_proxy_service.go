@@ -21,6 +21,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"reflect"
 	"time"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwerr"
@@ -38,16 +39,19 @@ import (
 type LLMProxyService struct {
 	proxyRepo    gwrepo.LLMProxyRepository
 	providerRepo gwrepo.LLMProviderRepository
+	imports      *GatewayImports
 }
 
 // NewLLMProxyService creates a new LLM proxy service
 func NewLLMProxyService(
 	proxyRepo gwrepo.LLMProxyRepository,
 	providerRepo gwrepo.LLMProviderRepository,
+	imports *GatewayImports,
 ) *LLMProxyService {
 	return &LLMProxyService{
 		proxyRepo:    proxyRepo,
 		providerRepo: providerRepo,
+		imports:      imports,
 	}
 }
 
@@ -234,6 +238,12 @@ func (s *LLMProxyService) Update(proxyID, ouID string, updates *gwmodels.LLMProx
 	if updates.Configuration.AuthRolloutPendingGateways == nil {
 		updates.Configuration.AuthRolloutPendingGateways = existing.Configuration.AuthRolloutPendingGateways
 	}
+	// A gateway owns an imported proxy's runtime, so an update may change only what AMP owns.
+	if !reflect.DeepEqual(updates.Configuration, existing.Configuration) {
+		if err := s.imports.RefuseIfImported(context.Background(), ouID, existing.UUID); err != nil {
+			return nil, err
+		}
+	}
 
 	// Update proxy; the repository stores a new upstream auth value in the secret store.
 	if err := s.proxyRepo.Update(updates, proxyID, ouID); err != nil {
@@ -311,6 +321,13 @@ func (s *LLMProxyService) deleteProxy(ctx context.Context, proxyID, ouID, projec
 	if projectUUID != "" && proxy.ProjectUUID.String() != projectUUID {
 		return gwerr.ErrLLMProxyNotFound
 	}
+	imported, err := s.imports.Imported(ctx, ouID, proxy.UUID)
+	if err != nil {
+		return err
+	}
+	if imported {
+		return s.forget(ctx, proxy, proxyID, ouID)
+	}
 	if deploymentService == nil {
 		return proxyDeleteError(s.proxyRepo.DeleteInProject(ctx, proxyID, ouID, proxy.ProjectUUID.String()))
 	}
@@ -327,6 +344,18 @@ func (s *LLMProxyService) deleteProxy(ctx context.Context, proxyID, ouID, projec
 		}
 		return events.Publish(ctx, tx)
 	}))
+}
+
+// forget deletes a proxy a gateway created once the gateway no longer runs it, sending nothing: the gateway owns its
+// runtime.
+func (s *LLMProxyService) forget(ctx context.Context, proxy *gwmodels.LLMProxy, proxyID, ouID string) error {
+	err := s.imports.Forget(ctx, ouID, proxy.UUID, nil, func(tx *gorm.DB) error {
+		return s.proxyRepo.DeleteInProjectTx(ctx, tx, proxyID, ouID, proxy.ProjectUUID.String())
+	})
+	if errors.Is(err, gwerr.ErrManagedByGateway) {
+		return err
+	}
+	return proxyDeleteError(err)
 }
 
 func proxyDeleteError(err error) error {

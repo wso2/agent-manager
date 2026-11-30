@@ -17,6 +17,7 @@
 package gwsvc
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -35,16 +36,19 @@ import (
 type LLMProviderTemplateService struct {
 	templateRepo  gwrepo.LLMProviderTemplateRepository
 	templateStore *LLMTemplateStore
+	imports       *GatewayImports
 }
 
 // NewLLMProviderTemplateService creates a new LLM provider template service
 func NewLLMProviderTemplateService(
 	templateRepo gwrepo.LLMProviderTemplateRepository,
 	templateStore *LLMTemplateStore,
+	imports *GatewayImports,
 ) *LLMProviderTemplateService {
 	return &LLMProviderTemplateService{
 		templateRepo:  templateRepo,
 		templateStore: templateStore,
+		imports:       imports,
 	}
 }
 
@@ -193,6 +197,9 @@ func (s *LLMProviderTemplateService) Update(ouID, templateID string, updates *gw
 	if s.templateStore.Exists(templateID) {
 		return nil, gwerr.ErrSystemTemplateImmutable
 	}
+	if err := s.refuseImported(ouID, templateID); err != nil {
+		return nil, err
+	}
 
 	// Set metadata for update
 	updates.Handle = templateID
@@ -244,8 +251,19 @@ func (s *LLMProviderTemplateService) Delete(ouID, templateID string) error {
 	if s.templateStore.Exists(templateID) {
 		return gwerr.ErrSystemTemplateImmutable
 	}
-
-	if err := s.templateRepo.Delete(templateID, ouID); err != nil {
+	imported, err := s.importedTemplate(ouID, templateID)
+	if err != nil {
+		return err
+	}
+	if imported != nil {
+		// A gateway's template is forgotten with nothing sent; the gateway keeps its copy.
+		err = s.imports.Forget(context.Background(), ouID, imported.UUID, nil, func(tx *gorm.DB) error {
+			return s.templateRepo.WithTx(tx).Delete(templateID, ouID)
+		})
+	} else {
+		err = s.templateRepo.Delete(templateID, ouID)
+	}
+	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return gwerr.ErrLLMProviderTemplateNotFound
 		}
@@ -253,6 +271,36 @@ func (s *LLMProviderTemplateService) Delete(ouID, templateID string) error {
 	}
 
 	return nil
+}
+
+// refuseImported refuses any change to the organization's template when a gateway created it. A missing template is
+// left for the write to report.
+func (s *LLMProviderTemplateService) refuseImported(ouID, handle string) error {
+	tpl, err := s.templateRepo.GetByHandle(handle, ouID)
+	if errors.Is(err, gorm.ErrRecordNotFound) || (err == nil && tpl == nil) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("failed to get template: %w", err)
+	}
+	return s.imports.RefuseIfImported(context.Background(), ouID, tpl.UUID)
+}
+
+// importedTemplate is the organization's template when a gateway created it, else nil. A missing template is left
+// for the write to report.
+func (s *LLMProviderTemplateService) importedTemplate(ouID, handle string) (*gwmodels.LLMProviderTemplate, error) {
+	tpl, err := s.templateRepo.GetByHandle(handle, ouID)
+	if errors.Is(err, gorm.ErrRecordNotFound) || (err == nil && tpl == nil) {
+		return nil, nil //nolint:nilnil // no template means nothing was imported
+	}
+	if err != nil {
+		return nil, fmt.Errorf("failed to get template: %w", err)
+	}
+	imported, err := s.imports.Imported(context.Background(), ouID, tpl.UUID)
+	if err != nil || !imported {
+		return nil, err
+	}
+	return tpl, nil
 }
 
 // serializeConfiguration serializes the template configuration fields into the Configuration JSON field

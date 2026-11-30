@@ -50,6 +50,7 @@ type LLMProxyDeploymentService struct {
 	gatewayEventsService *GatewayEventsService
 	core                 *reconcile.Core
 	kind                 *LLMProxyKind
+	imports              *GatewayImports
 }
 
 // NewLLMProxyDeploymentService creates a new LLM proxy deployment service
@@ -62,10 +63,12 @@ func NewLLMProxyDeploymentService(
 	gatewayEventsService *GatewayEventsService,
 	core *reconcile.Core,
 	kind *LLMProxyKind,
+	imports *GatewayImports,
 ) *LLMProxyDeploymentService {
 	return &LLMProxyDeploymentService{
 		core:                 core,
 		kind:                 kind,
+		imports:              imports,
 		tx:                   tx,
 		deploymentRepo:       deploymentRepo,
 		proxyRepo:            proxyRepo,
@@ -152,6 +155,9 @@ func (s *LLMProxyDeploymentService) DeployLLMProxy(proxyID string, req *gwmodels
 	slog.Info("LLMProxyDeploymentService.DeployLLMProxy: proxy retrieved", "proxyID", proxyID, "proxyUUID", proxy.UUID)
 
 	ctx := context.Background()
+	if err := s.imports.RefuseIfImported(ctx, ouID, proxy.UUID); err != nil {
+		return nil, err
+	}
 	existing, err := s.deploymentRepo.PlacedGateways(ctx, ouID, proxy.UUID)
 	if err != nil {
 		return nil, fmt.Errorf("failed to list the gateways the proxy is placed on: %w", err)
@@ -267,6 +273,9 @@ func (s *LLMProxyDeploymentService) UndeployLLMProxyDeployment(ctx context.Conte
 		slog.Warn("LLMProxyDeploymentService.UndeployLLMProxyDeployment: proxy not found", "proxyID", proxyID)
 		return nil, gwerr.ErrLLMProxyNotFound
 	}
+	if err := s.imports.RefuseIfImported(ctx, ouID, proxy.UUID); err != nil {
+		return nil, err
+	}
 
 	// Get deployment
 	slog.Info("LLMProxyDeploymentService.UndeployLLMProxyDeployment: getting deployment", "proxyID", proxyID, "deploymentID", deploymentID)
@@ -321,6 +330,10 @@ func (s *LLMProxyDeploymentService) RestoreLLMProxyDeployment(proxyID, deploymen
 	if proxy == nil {
 		return nil, gwerr.ErrLLMProxyNotFound
 	}
+	ctx := context.Background()
+	if err := s.imports.RefuseIfImported(ctx, ouID, proxy.UUID); err != nil {
+		return nil, err
+	}
 
 	deployment, err := getRestorableDeployment(s.deploymentRepo, deploymentID, proxy.UUID.String(), ouID)
 	if err != nil {
@@ -330,7 +343,6 @@ func (s *LLMProxyDeploymentService) RestoreLLMProxyDeployment(proxyID, deploymen
 		return nil, gwerr.ErrGatewayIDMismatch
 	}
 
-	ctx := context.Background()
 	placement := proxyPlacement(proxy, proxyID, ouID, deployment.GatewayUUID)
 	current, err := s.deploymentRepo.GetStatusRecord(ctx, placement)
 	if err != nil {

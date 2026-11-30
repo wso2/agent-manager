@@ -51,11 +51,11 @@ func newProviderFixture(t *testing.T) *providerFixture {
 		slog.New(slog.DiscardHandler))
 	gateways := gwrepo.NewGatewayRepo(gormDB)
 	providerRepo := gwrepo.NewLLMProviderRepo(gormDB, gwtest.NewSecrets())
-	f.deployment = NewLLMProviderDeploymentService(NewTxRunner(gormDB), f.sync.repo, providerRepo, nil, gateways, nil, core)
+	f.deployment = NewLLMProviderDeploymentService(NewTxRunner(gormDB), f.sync.repo, providerRepo, nil, gateways, nil, core, nil)
 	templates := NewLLMTemplateStore()
 	templates.Load([]*gwmodels.LLMProviderTemplate{{Handle: "openai"}})
 	f.providers = NewLLMProviderService(gormDB, providerRepo, gwrepo.NewLLMProviderTemplateRepo(gormDB),
-		templates, nil, nil, gateways, f.sync.repo, nil, nil)
+		templates, nil, nil, gateways, f.sync.repo, nil, nil, nil)
 	return f
 }
 

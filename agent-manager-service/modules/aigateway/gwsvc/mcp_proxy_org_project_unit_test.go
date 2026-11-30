@@ -197,7 +197,7 @@ func TestListEnvironmentScopesExcludesProjectProxies(t *testing.T) {
 	infra := &gwtest.Core{ListEnvironmentsFunc: func(context.Context, string) ([]*modkit.Environment, error) {
 		return []*modkit.Environment{{Name: "dev", ID: envUUID.String()}}, nil
 	}}
-	svc := NewMCPProxyScopeService(&gwrepomocks.MCPProxyScopeRepositoryMock{}, proxyRepo, infra, nil, nil, slog.Default())
+	svc := NewMCPProxyScopeService(&gwrepomocks.MCPProxyScopeRepositoryMock{}, proxyRepo, infra, nil, nil, slog.Default(), nil)
 
 	_, err := svc.ListEnvironmentScopes(context.Background(), "org", "dev")
 	require.NoError(t, err)

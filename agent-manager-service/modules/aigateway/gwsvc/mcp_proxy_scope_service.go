@@ -65,6 +65,7 @@ type mcpProxyScopeService struct {
 	resolver     identityv1.Directory
 	proxySvc     MCPProxyRedeployer
 	logger       *slog.Logger
+	imports      *GatewayImports
 }
 
 // NewMCPProxyScopeService creates a new per-proxy MCP scope service.
@@ -75,6 +76,7 @@ func NewMCPProxyScopeService(
 	resolver identityv1.Directory,
 	proxySvc MCPProxyRedeployer,
 	logger *slog.Logger,
+	imports *GatewayImports,
 ) MCPProxyScopeService {
 	return &mcpProxyScopeService{
 		scopeRepo:    scopeRepo,
@@ -83,6 +85,7 @@ func NewMCPProxyScopeService(
 		resolver:     resolver,
 		proxySvc:     proxySvc,
 		logger:       logger,
+		imports:      imports,
 	}
 }
 
@@ -112,7 +115,8 @@ func (s *mcpProxyScopeService) resolveProxy(ctx context.Context, ouID, proxyHand
 }
 
 // resolveOrgOwnedProxy is resolveProxy for mutations: a project-scoped proxy is managed
-// only through the project routes, so it yields gwerr.ErrMCPProxyProjectOwned.
+// only through the project routes, so it yields gwerr.ErrMCPProxyProjectOwned, and a scope
+// change re-renders the proxy, so one a gateway created yields gwerr.ErrManagedByGateway.
 func (s *mcpProxyScopeService) resolveOrgOwnedProxy(ctx context.Context, ouID, proxyHandle string) (*gwmodels.MCPProxy, error) {
 	proxy, err := s.resolveProxy(ctx, ouID, proxyHandle)
 	if err != nil {
@@ -120,6 +124,9 @@ func (s *mcpProxyScopeService) resolveOrgOwnedProxy(ctx context.Context, ouID, p
 	}
 	if proxy.ProjectUUID != nil {
 		return nil, gwerr.ErrMCPProxyProjectOwned
+	}
+	if err := s.imports.RefuseIfImported(ctx, ouID, proxy.UUID); err != nil {
+		return nil, err
 	}
 	return proxy, nil
 }

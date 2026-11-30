@@ -61,6 +61,7 @@ type LLMProviderDeploymentService struct {
 	gatewayRepo          gwrepo.GatewayRepository
 	gatewayEventsService *GatewayEventsService
 	core                 *reconcile.Core
+	imports              *GatewayImports
 }
 
 // NewLLMProviderDeploymentService creates a new LLM deployment service
@@ -72,9 +73,11 @@ func NewLLMProviderDeploymentService(
 	gatewayRepo gwrepo.GatewayRepository,
 	gatewayEventsService *GatewayEventsService,
 	core *reconcile.Core,
+	imports *GatewayImports,
 ) *LLMProviderDeploymentService {
 	return &LLMProviderDeploymentService{
 		core:                 core,
+		imports:              imports,
 		tx:                   tx,
 		deploymentRepo:       deploymentRepo,
 		providerRepo:         providerRepo,
@@ -178,6 +181,9 @@ func (s *LLMProviderDeploymentService) DeployLLMProvider(providerID string, req 
 	}
 
 	ctx := context.Background()
+	if err := s.imports.RefuseIfImported(ctx, ouID, provider.UUID); err != nil {
+		return nil, err
+	}
 	existing, err := s.deploymentRepo.PlacedGateways(ctx, ouID, provider.UUID)
 	if err != nil {
 		return nil, fmt.Errorf("failed to list the gateways the provider is placed on: %w", err)
@@ -285,6 +291,10 @@ func (s *LLMProviderDeploymentService) RestoreLLMProviderDeployment(providerID, 
 	if provider == nil {
 		return nil, gwerr.ErrLLMProviderNotFound
 	}
+	ctx := context.Background()
+	if err := s.imports.RefuseIfImported(ctx, ouID, provider.UUID); err != nil {
+		return nil, err
+	}
 
 	deployment, err := s.restorableDeployment(deploymentID, provider.UUID.String(), ouID)
 	if err != nil {
@@ -294,7 +304,6 @@ func (s *LLMProviderDeploymentService) RestoreLLMProviderDeployment(providerID, 
 		return nil, gwerr.ErrGatewayIDMismatch
 	}
 
-	ctx := context.Background()
 	placement := providerPlacement(provider, ouID, deployment.GatewayUUID)
 	current, err := s.deploymentRepo.GetStatusRecord(ctx, placement)
 	if err != nil {

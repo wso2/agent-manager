@@ -22,6 +22,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -68,6 +69,7 @@ type LLMProviderService struct {
 	deploymentRepo   gwrepo.DeploymentRepository
 	agentMappingRepo gwrepo.EnvAgentModelMappingRepository
 	apiKeyService    *LLMProviderAPIKeyService
+	imports          *GatewayImports
 
 	// proxySyncLocks serialises dependent-proxy syncs per provider. Zero value is
 	// usable, so it needs no wiring in the constructor.
@@ -98,6 +100,7 @@ func NewLLMProviderService(
 	deploymentRepo gwrepo.DeploymentRepository,
 	agentMappingRepo gwrepo.EnvAgentModelMappingRepository,
 	apiKeyService *LLMProviderAPIKeyService,
+	imports *GatewayImports,
 ) *LLMProviderService {
 	return &LLMProviderService{
 		db:               db,
@@ -110,6 +113,7 @@ func NewLLMProviderService(
 		deploymentRepo:   deploymentRepo,
 		agentMappingRepo: agentMappingRepo,
 		apiKeyService:    apiKeyService,
+		imports:          imports,
 	}
 }
 
@@ -534,6 +538,20 @@ func (s *LLMProviderService) Get(providerID, ouID string) (*gwmodels.LLMProvider
 
 // Update updates an existing LLM provider
 func (s *LLMProviderService) Update(ctx context.Context, providerID, ouID string, updates *gwmodels.LLMProvider) (*gwmodels.LLMProvider, error) {
+	return s.update(ctx, providerID, ouID, updates, nil)
+}
+
+// gatewaySync is the gateway set UpdateAndSync places a provider on. update sets keep when a gateway created the
+// provider and the set is the one it is placed on now, so nothing is to be deployed or undeployed.
+type gatewaySync struct {
+	gatewayIDs []string
+	keep       bool
+}
+
+// update is Update, and with sync the update UpdateAndSync makes before placing the provider.
+func (s *LLMProviderService) update(
+	ctx context.Context, providerID, ouID string, updates *gwmodels.LLMProvider, sync *gatewaySync,
+) (*gwmodels.LLMProvider, error) {
 	slog.Info("LLMProviderService.Update: starting", "ouID", ouID, "providerID", providerID)
 
 	if providerID == "" || updates == nil {
@@ -622,6 +640,13 @@ func (s *LLMProviderService) Update(ctx context.Context, providerID, ouID string
 		}
 	}
 	applyDefaultProxyAPIKeyHeader(updates)
+	keep, err := s.refuseRuntimeChange(ctx, ouID, existing, updates, sync)
+	if err != nil {
+		return nil, err
+	}
+	if sync != nil {
+		sync.keep = keep
+	}
 
 	// Update provider
 	slog.Info("LLMProviderService.Update: updating provider in database", "ouID", ouID, "providerID", providerID)
@@ -696,6 +721,13 @@ func (s *LLMProviderService) Delete(ctx context.Context, providerID, ouID string
 	if provider == nil {
 		slog.Warn("LLMProviderService.Delete: provider not found", "ouID", ouID, "providerID", providerID)
 		return gwerr.ErrLLMProviderNotFound
+	}
+	imported, err := s.imports.Imported(ctx, ouID, provider.UUID)
+	if err != nil {
+		return err
+	}
+	if imported {
+		return s.forget(ctx, provider, ouID)
 	}
 
 	// Get all deployed gateways for this provider. providerID may be a handle, so
@@ -823,6 +855,73 @@ func (s *LLMProviderService) Delete(ctx context.Context, providerID, ouID string
 	return nil
 }
 
+// forget deletes a provider a gateway created once the gateway no longer runs it, sending nothing: the gateway owns
+// its runtime. A provider a proxy still uses stays, as with any delete.
+func (s *LLMProviderService) forget(ctx context.Context, provider *gwmodels.LLMProvider, ouID string) error {
+	err := s.imports.Forget(ctx, ouID, provider.UUID, nil, func(tx *gorm.DB) error {
+		repo := s.providerRepo.WithTx(tx)
+		hasProxies, err := repo.HasAssociatedProxies(ctx, provider.UUID)
+		if err != nil {
+			return fmt.Errorf("failed to check associated proxies: %w", err)
+		}
+		if hasProxies {
+			return gwerr.ErrLLMProviderHasProxies
+		}
+		return repo.DeleteTx(ctx, tx, provider.UUID.String(), ouID)
+	})
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return gwerr.ErrLLMProviderNotFound
+	}
+	return err
+}
+
+// refuseRuntimeChange refuses an update to a provider a gateway created that changes its runtime or, with sync, names
+// other gateways than those it is placed on. keep reports an imported provider whose sync is to place nothing.
+func (s *LLMProviderService) refuseRuntimeChange(
+	ctx context.Context, ouID string, existing, updates *gwmodels.LLMProvider, sync *gatewaySync,
+) (keep bool, err error) {
+	// The OpenAPI definition lists the resources the gateway serves, so it counts as runtime.
+	changed := updates.TemplateHandle != existing.TemplateHandle ||
+		updates.OpenAPISpec != existing.OpenAPISpec ||
+		!reflect.DeepEqual(updates.Configuration, existing.Configuration)
+	if !changed && sync == nil {
+		return false, nil
+	}
+	refusal := s.imports.RefuseIfImported(ctx, ouID, existing.UUID)
+	if refusal == nil || changed || !errors.Is(refusal, gwerr.ErrManagedByGateway) {
+		return false, refusal
+	}
+	placed, err := s.deploymentRepo.PlacedGateways(ctx, ouID, existing.UUID)
+	if err != nil {
+		return false, fmt.Errorf("failed to list the gateways the provider is placed on: %w", err)
+	}
+	if !sameGateways(placed, sync.gatewayIDs) {
+		return false, refusal
+	}
+	return true, nil
+}
+
+// sameGateways reports whether requested names exactly the placed gateways. An id that is not a UUID never matches.
+func sameGateways(placed, requested []string) bool {
+	want := make(map[uuid.UUID]bool, len(placed))
+	for _, id := range placed {
+		gateway, err := uuid.Parse(id)
+		if err != nil {
+			return false
+		}
+		want[gateway] = true
+	}
+	got := make(map[uuid.UUID]bool, len(requested))
+	for _, id := range requested {
+		gateway, err := uuid.Parse(id)
+		if err != nil || !want[gateway] {
+			return false
+		}
+		got[gateway] = true
+	}
+	return len(got) == len(want)
+}
+
 // ErrAllGatewayDeploymentsFailed is returned by UpdateAndSync when every gateway deployment it attempted failed. The
 // provider update is already saved by then: gateways it was deployed to keep serving the previous configuration.
 var ErrAllGatewayDeploymentsFailed = errors.New("all gateway deployments failed")
@@ -832,11 +931,16 @@ func (s *LLMProviderService) UpdateAndSync(ctx context.Context, providerID, ouID
 	slog.Info("LLMProviderService.UpdateAndSync: starting", "providerID", providerID, "ouID", ouID, "gatewayCount", len(gatewayIDs))
 	gatewayIDs = uniqueGatewayIDs(gatewayIDs)
 
-	// First, update the provider using the existing Update method
-	updated, err := s.Update(ctx, providerID, ouID, updates)
+	// First, update the provider; an imported one is refused before anything is saved unless it keeps its placement.
+	sync := &gatewaySync{gatewayIDs: gatewayIDs}
+	updated, err := s.update(ctx, providerID, ouID, updates, sync)
 	if err != nil {
 		slog.Error("LLMProviderService.UpdateAndSync: failed to update provider", "providerID", providerID, "ouID", ouID, "error", err)
 		return nil, err
+	}
+	// The provider's own gateway placed it, and the update keeps that placement.
+	if sync.keep {
+		return &UpdateAndSyncResponse{Provider: updated, Deployments: []DeploymentResult{}, Undeployments: []DeploymentResult{}}, nil
 	}
 
 	slog.Info("LLMProviderService.UpdateAndSync: provider updated successfully", "providerID", providerID, "providerUUID", updated.UUID)
@@ -1291,6 +1395,10 @@ func (s *LLMProviderService) syncProxyAuthHeader(
 	upstreamAction := proxyUpstreamAuthAction(proxy, upstreamHeader)
 	if !ingressStale && upstreamAction == upstreamAuthUnchanged {
 		return false, nil
+	}
+	// An imported proxy runs its gateway's own auth settings, so the sync leaves it alone.
+	if imported, err := s.imports.Imported(ctx, ouID, proxy.UUID); err != nil || imported {
+		return false, err
 	}
 
 	// Store moves first, since a redeploy regenerates gateway config from it. The prior
