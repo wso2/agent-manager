@@ -96,6 +96,7 @@ var providerCapabilities = map[string][]CapabilitySpec{
 			Description: "Lists the reasoning engines in each project and location via the Vertex AI API " +
 				"(GET /v1/projects/{project}/locations/{location}/reasoningEngines).",
 			Signals: []string{SigGoogleAgentEngine},
+			Needs:   []string{OptGoogleRuntime},
 		},
 		{
 			Key: "google.registry", Title: "Agent Registry agents",
@@ -141,6 +142,10 @@ var providerCredentialChoices = map[string]CredentialChoice{
 	models.ShadowProviderBedrock: {
 		Fields:  []string{OptBedrockAgentCore, OptBedrockRegistry, OptBedrockClassicAgents},
 		Message: "Select at least one Bedrock service to scan.",
+	},
+	models.ShadowProviderGoogle: {
+		Fields:  []string{OptGoogleRuntime, OptGoogleRegistry},
+		Message: "Select at least one Google service to scan.",
 	},
 }
 

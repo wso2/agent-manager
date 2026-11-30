@@ -648,6 +648,77 @@ func TestConnectionTestUnselectedServices(t *testing.T) {
 	assert.Empty(t, f.requests("agents"))
 }
 
+// TestScanRuntimeUnselected: with Agent Runtime unticked, no engine (or
+// runtime location) is read, and every registry agent is its own agent,
+// including those that run on an engine.
+func TestScanRuntimeUnselected(t *testing.T) {
+	f := newFakeGoogle(t)
+	conn := f.conn(t)
+	conn.Config.DisabledServices = []string{sa.OptGoogleRuntime}
+	res := newTestConnector(f).Scan(t.Context(), conn)
+
+	assert.Empty(t, f.requests("engines"), "Agent Runtime must not be called")
+	r := callResult(t, res, callEngines)
+	assert.Equal(t, models.ShadowCallSkipped, r.Outcome)
+	assert.Equal(t, sa.ReasonServiceOff, r.Message)
+	assert.Equal(t, models.ShadowCallOK, callResult(t, res, callAgents).Outcome)
+	require.Len(t, res.Findings, 3)
+	for _, fd := range res.Findings {
+		assert.Equal(t, models.ShadowKindPlatformAgent, fd.Kind, fd.ExternalID)
+		assert.Equal(t, []string{sa.SigGoogleRegistryAgent}, codes(fd), fd.ExternalID)
+	}
+	findingOf(t, res, models.ShadowKindPlatformAgent,
+		"urn:agent:projects-123456789012:projects:123456789012:locations:us-central1:run:services:helpdesk-bot")
+
+	t.Run("every location found automatically: only the registry locations are listed", func(t *testing.T) {
+		f := newFakeGoogle(t)
+		f.setOverride("locations", func(w http.ResponseWriter, _ *http.Request) {
+			writeJSONBody(w, `{"locations":[{"locationId":"global"}]}`)
+		})
+		f.setOverride("agents", func(w http.ResponseWriter, _ *http.Request) { writeJSONBody(w, `{"agents":[]}`) })
+		conn := f.conn(t)
+		conn.Config.AllLocations, conn.Config.Locations = true, nil
+		conn.Config.DisabledServices = []string{sa.OptGoogleRuntime}
+		res := newTestConnector(f).Scan(t.Context(), conn)
+		require.Len(t, f.requests("locations"), 1)
+		assert.NotContains(t, f.requests("locations")[0].Path, "/regional/")
+		assert.Empty(t, f.requests("engines"))
+		assert.Len(t, f.requests("agents"), 1)
+		for _, c := range res.Calls {
+			assert.NotEqual(t, callRuntimeLocations, c.Call)
+		}
+		assert.Equal(t, models.ShadowCallSkipped, callResult(t, res, callEngines).Outcome)
+	})
+
+	t.Run("global alone is enough without Agent Runtime", func(t *testing.T) {
+		cfg := models.ShadowConnectionConfig{ProjectIDs: []string{"p-1"}, Locations: []string{"global"}}
+		_, problems := readSettings(sa.Connection{Config: cfg})
+		assert.Equal(t, []string{"no Agent Runtime location is configured"}, problems)
+		cfg.DisabledServices = []string{sa.OptGoogleRuntime}
+		st, problems := readSettings(sa.Connection{Config: cfg})
+		assert.Empty(t, problems)
+		assert.Equal(t, []string{"global"}, st.registryLocations)
+	})
+}
+
+func TestConnectionTestRuntimeUnselected(t *testing.T) {
+	f := newFakeGoogle(t)
+	f.setOverride("agents", func(w http.ResponseWriter, _ *http.Request) { writeJSONBody(w, `{"agents":[]}`) })
+	conn := f.conn(t)
+	conn.Config.Locations, conn.Config.IncludeGlobalAndMultiRegion = []string{"global"}, false
+	conn.Config.DisabledServices = []string{sa.OptGoogleRuntime}
+	info := newTestConnector(f).Test(t.Context(), conn)
+	require.True(t, info.OK, "%+v", info)
+	require.Len(t, info.Checks, 2)
+	assert.Equal(t, checkEngines, info.Checks[0].Name)
+	assert.Equal(t, models.ShadowCallSkipped, info.Checks[0].Outcome)
+	assert.Equal(t, sa.ReasonServiceOff, info.Checks[0].Message)
+	assert.Equal(t, models.ShadowCallOK, info.Checks[1].Outcome)
+	assert.Empty(t, f.requests("engines"))
+	require.Len(t, f.requests("agents"), 1)
+	assert.Contains(t, f.requests("agents")[0].Path, "/locations/global/")
+}
+
 // TestScanFindsEveryLocation: with "Find every location automatically" the
 // scan lists each project's locations and reads every one; a location that
 // is not available to the project is noted, not failed.

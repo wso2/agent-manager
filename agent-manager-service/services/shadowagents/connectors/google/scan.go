@@ -95,24 +95,32 @@ func (c *Connector) Scan(ctx context.Context, conn sa.Connection) *sa.Result {
 	}
 	s.api = api
 
+	runtime := sa.ServiceEnabled(conn.Config, sa.OptGoogleRuntime)
 	registry := sa.ServiceEnabled(conn.Config, sa.OptGoogleRegistry)
 	runtimeLocs, registryLocs := map[string][]string{}, map[string][]string{}
 	for _, p := range st.projects {
 		runtimeLocs[p], registryLocs[p] = st.runtimeLocations, st.registryLocations
 		if st.discover {
-			runtimeLocs[p] = s.listLocations(ctx, p, callRuntimeLocations)
+			if runtime {
+				runtimeLocs[p] = s.listLocations(ctx, p, callRuntimeLocations)
+			}
 			if registry {
 				registryLocs[p] = s.listLocations(ctx, p, callRegistryLocations)
 			}
 		}
 	}
 	s.tolerant = st.discover
-	// Engines first: registry agents are merged into the engines they run on.
-	for _, p := range st.projects {
-		for _, l := range runtimeLocs[p] {
-			s.location = l
-			s.listEngines(ctx, p, l)
+	// Engines first: registry agents are merged into the engines they run
+	// on. With Agent Runtime unticked, every registry agent is its own agent.
+	if runtime {
+		for _, p := range st.projects {
+			for _, l := range runtimeLocs[p] {
+				s.location = l
+				s.listEngines(ctx, p, l)
+			}
 		}
+	} else {
+		s.calls.Skip(callEngines, sa.ReasonServiceOff)
 	}
 	if registry {
 		for _, p := range st.projects {

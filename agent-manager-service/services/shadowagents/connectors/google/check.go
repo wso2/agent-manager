@@ -45,7 +45,9 @@ type probe struct {
 // selected listing works.
 func (c *Connector) Test(ctx context.Context, conn sa.Connection) models.ShadowConnectionTestInfo {
 	st, problems := readSettings(conn)
-	if len(st.projects) == 0 || (!st.discover && len(st.runtimeLocations) == 0) {
+	runtime := sa.ServiceEnabled(conn.Config, sa.OptGoogleRuntime)
+	noLocation := !st.discover && ((runtime && len(st.runtimeLocations) == 0) || len(st.registryLocations) == 0)
+	if len(st.projects) == 0 || noLocation {
 		return models.ShadowConnectionTestInfo{OK: false, Checks: []models.ShadowConnectionCheck{{
 			Name: checkSettings, Outcome: models.ShadowCallFailed, Message: sa.ScrubText(strings.Join(problems, "; ")),
 		}}}
@@ -62,12 +64,15 @@ func (c *Connector) Test(ctx context.Context, conn sa.Connection) models.ShadowC
 	// locations every project has: us-central1 and the global registry.
 	runtimeLoc, registryLoc := discoveryHost, globalLocation
 	if !st.discover {
-		runtimeLoc, registryLoc = st.runtimeLocations[0], st.runtimeLocations[0]
+		registryLoc = st.registryLocations[0]
+		if len(st.runtimeLocations) > 0 {
+			runtimeLoc, registryLoc = st.runtimeLocations[0], st.runtimeLocations[0]
+		}
 	}
 	one := url.Values{"pageSize": {"1"}}
 
 	probes := []probe{
-		{checkEngines, "", []string{sa.SigGoogleAgentEngine}, func(ctx context.Context) error {
+		{checkEngines, sa.OptGoogleRuntime, []string{sa.SigGoogleAgentEngine}, func(ctx context.Context) error {
 			base, err := runtimeBase(conn, runtimeLoc)
 			if err != nil {
 				return &sa.CallError{Outcome: models.ShadowCallFailed, Message: err.Error()}
