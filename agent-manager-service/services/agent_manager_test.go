@@ -2994,6 +2994,35 @@ func TestGetAgentWithRegistry_ExternalAgentHasNoEndpointSecurity(t *testing.T) {
 	}
 }
 
+// The component is found by name across the organization, so a URL naming another project would
+// otherwise show this agent with that project's (empty) governance. It is not found instead.
+func TestGetAgentWithRegistry_AgentInAnotherProjectIsNotFound(t *testing.T) {
+	ocClient := &clientmocks.OpenChoreoClientMock{
+		GetOrganizationFunc: func(_ context.Context, _ string) (*models.OrganizationResponse, error) {
+			return &models.OrganizationResponse{}, nil
+		},
+		GetProjectFunc: func(_ context.Context, _, _ string) (*models.ProjectResponse, error) {
+			return &models.ProjectResponse{Name: "proj-b"}, nil
+		},
+		// The agent lives in proj-a; the URL names proj-b.
+		GetComponentFunc: func(_ context.Context, _, _, _ string) (*models.AgentResponse, error) {
+			return &models.AgentResponse{Name: "notes", ProjectName: "proj-a"}, nil
+		},
+		ListEnvironmentsFunc: func(_ context.Context, _ string) ([]*models.EnvironmentResponse, error) {
+			return nil, nil
+		},
+		GetDeploymentsFunc: func(_ context.Context, _, _, _, _ string) ([]*models.DeploymentResponse, error) {
+			return nil, nil
+		},
+	}
+	s := &agentManagerService{ocClient: ocClient, logger: discardLogger()}
+
+	agent, err := s.GetAgentWithRegistry(context.Background(), "acme", "proj-b", "notes")
+
+	assert.ErrorIs(t, err, utils.ErrAgentNotFound)
+	assert.Nil(t, agent)
+}
+
 // The overview reads the organization, the component and everything else at the same time. A
 // missing organization or agent is still reported as such, even when another read fails first;
 // any other failure is reported as itself, not as the cancellation it caused.

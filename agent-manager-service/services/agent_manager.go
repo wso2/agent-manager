@@ -1791,6 +1791,12 @@ func (s *agentManagerService) GetAgentWithRegistry(ctx context.Context, ouID, pr
 		}
 		return nil, err
 	}
+	// The component is looked up by name across the organization, so a URL naming another
+	// project still finds it. Its project must be the one asked for: otherwise the page would show
+	// this agent with the other project's (empty) governance.
+	if agent.ProjectName != projectName {
+		return nil, utils.ErrAgentNotFound
+	}
 	record := &models.AgentRegistryDetail{}
 	if project != nil {
 		record.ProjectDisplayName = project.DisplayName
