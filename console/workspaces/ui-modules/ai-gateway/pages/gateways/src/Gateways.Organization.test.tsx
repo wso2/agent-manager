@@ -134,7 +134,8 @@ describe("GatewaysOrganization", () => {
     fireEvent.click(screen.getByRole("button", { name: "Add gateway" }));
     expect(screen.getByTestId("location")).toHaveTextContent(/^\/org\/acme\/gateways\/add$/);
     // The add page can return to the list that opened it.
-    expect(screen.getByText(/^add gateway for acme from \/org\/acme\/gateways /)).toBeInTheDocument();
+    expect(screen.getByText(/^add gateway for acme from \/org\/acme\/gateways /))
+      .toBeInTheDocument();
   });
 
   it("leaves adding to the table's empty state when there are no gateways", () => {
@@ -143,7 +144,8 @@ describe("GatewaysOrganization", () => {
 
     expect(screen.queryByRole("button", { name: "Add gateway" })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "empty state add" }));
-    expect(screen.getByText(/^add gateway for acme from \/org\/acme\/gateways /)).toBeInTheDocument();
+    expect(screen.getByText(/^add gateway for acme from \/org\/acme\/gateways /))
+      .toBeInTheDocument();
   });
 
   it("hides Add gateway when self-hosted gateways are off", () => {

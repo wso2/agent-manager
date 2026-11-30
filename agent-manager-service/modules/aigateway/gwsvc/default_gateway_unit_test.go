@@ -163,7 +163,8 @@ func hexOf(b []byte) string { return hex.EncodeToString(b) }
 // thunderSeedRepo is a repository holding the default gateway, its token and the given
 // identity providers, recording what the seeder upserts.
 func thunderSeedRepo(gw *gwmodels.Gateway, providers []gwmodels.GatewayIdentityProvider,
-	upserted *[]*gwmodels.GatewayIdentityProvider) *gwrepomocks.GatewayRepositoryMock {
+	upserted *[]*gwmodels.GatewayIdentityProvider,
+) *gwrepomocks.GatewayRepositoryMock {
 	return &gwrepomocks.GatewayRepositoryMock{
 		GetByNameAndOrgIDFunc: func(name, ouID string) (*gwmodels.Gateway, error) { return gw, nil },
 		GetActiveTokenByPrefixFunc: func(ctx context.Context, prefix string) (*gwmodels.GatewayToken, error) {
