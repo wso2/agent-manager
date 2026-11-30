@@ -54,6 +54,8 @@ func TestInvalidSettings(t *testing.T) {
 		"credentials for any origin":  {map[string]string{"AGENT_CORS_ALLOW_CREDENTIALS": "true"}, "AGENT_CORS_ALLOW_CREDENTIALS"},
 		"default gateway with no url": {map[string]string{"DEFAULT_GATEWAY_NAME": "default"}, "DEFAULT_GATEWAY_VHOST"},
 		"dial address without a port": {map[string]string{"A2A_CARD_FETCH_DIAL_ADDR": "gateway-runtime"}, "A2A_CARD_FETCH_DIAL_ADDR"},
+		"issuer without a key set":    {map[string]string{"THUNDER_ISSUER": "http://idp"}, "THUNDER_JWKS_URL must be set together"},
+		"key set without an issuer":   {map[string]string{"THUNDER_JWKS_URL": "http://idp/jwks"}, "THUNDER_ISSUER and"},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -62,4 +64,13 @@ func TestInvalidSettings(t *testing.T) {
 			assert.Contains(t, err.Error(), tc.want)
 		})
 	}
+}
+
+func TestDefaultGatewayThunderIssuer(t *testing.T) {
+	s, err := Load(from(map[string]string{
+		"THUNDER_ISSUER": " http://thunder.localhost:8080/ ", "THUNDER_JWKS_URL": "http://thunder:8080/oauth2/jwks",
+	}))
+	require.NoError(t, err)
+	assert.Equal(t, "http://thunder.localhost:8080", s.DefaultGateway.ThunderIssuer, "trimmed as amp init writes it")
+	assert.Equal(t, "http://thunder:8080/oauth2/jwks", s.DefaultGateway.ThunderJWKSURL)
 }

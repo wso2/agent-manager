@@ -93,10 +93,10 @@ type LLMProxyInfo struct {
 	ProxyUUID *string `json:"proxyUuid"`
 	ProxyName *string `json:"proxyName,omitempty"` // Handle of the LLM proxy (used to manage proxy API keys)
 	// ModelID and ModelName describe the bound Model of a type `model` configuration.
-	ModelID      *string     `json:"modelId,omitempty"`
-	ModelName    *string     `json:"modelName,omitempty"`
+	ModelID   *string `json:"modelId,omitempty"`
+	ModelName *string `json:"modelName,omitempty"`
 	// EndpointName is the model endpoint a type `model` configuration calls.
-	EndpointName *string `json:"endpointName,omitempty"`
+	EndpointName *string     `json:"endpointName,omitempty"`
 	ProviderUUID *string     `json:"providerUuid,omitempty"`
 	ProviderName *string     `json:"providerName"` // Handle/name of the provider
 	Policies     []LLMPolicy `json:"policies,omitempty"`
