@@ -1,0 +1,98 @@
+# Installs AMP Lite on a bare Ubuntu runner with deployments/vm/install.sh, from
+# an amp archive and a release bundle built from this checkout, then runs
+# deployments/standalone/scripts/smoke.sh against it: sign-in, the core API and
+# the AI Gateway connection. It installs a second time, as an upgrade, and runs
+# the smoke test again, which shows the settings and secrets are kept.
+name: VM install smoke
+
+on:
+  pull_request:
+    branches:
+      - amp-2.x
+    paths:
+      - 'deployments/vm/**'
+      - 'deployments/standalone/**'
+      - 'agent-manager-service/**'
+      - '.github/scripts/build-amp-archives.sh'
+      - '.github/workflows/vm-install-smoke.yaml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vm-install-smoke-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  install:
+    name: Install and smoke
+    # A GitHub-hosted runner: systemd, Docker with Compose v2, and sudo.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      VERSION: 0.0.0-ci
+      RELEASE_DIR: /tmp/amp-release
+      # The console is reached at localhost here, which is what smoke.sh checks.
+      AMP_PUBLIC_URL: http://localhost:9000
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Setup Go
+        uses: ./.github/actions/setup-go
+
+      # The console embed is covered by the console checks; without it the build
+      # takes a minute.
+      - name: Build the amp archive
+        run: |
+          bash .github/scripts/build-amp-archives.sh \
+            --version "$VERSION" --single-target --skip-console --output-dir "$RELEASE_DIR"
+        shell: bash
+
+      # The installer takes the gateway's pricing data from the release bundle.
+      - name: Build the release bundle
+        run: |
+          work="$(mktemp -d)"
+          git archive HEAD | tar -x -C "$work"
+          cd "$work"
+          bash .github/scripts/pin-standalone-images.sh "v$VERSION" ghcr.io/wso2
+          bash .github/scripts/build-standalone-bundle.sh "$VERSION" "$RELEASE_DIR"
+        shell: bash
+
+      - name: Install
+        run: |
+          sudo env AMP_DOWNLOAD_BASE="$RELEASE_DIR" AMP_VERSION="$VERSION" AMP_PUBLIC_URL="$AMP_PUBLIC_URL" \
+            sh deployments/vm/install.sh
+        shell: bash
+
+      - name: Smoke test
+        run: |
+          password="$(sudo -u amp env AMP_CONFIG=/etc/amp/amp.yaml AMP_DATA_DIR=/var/lib/amp \
+            /usr/local/bin/amp secret show admin-password 2>/dev/null)"
+          echo "::add-mask::$password"
+          AMP_ADMIN_PASSWORD="$password" bash deployments/standalone/scripts/smoke.sh amp --no-console
+        shell: bash
+
+      - name: Install again (upgrade)
+        run: |
+          sudo env AMP_DOWNLOAD_BASE="$RELEASE_DIR" AMP_VERSION="$VERSION" AMP_PUBLIC_URL="$AMP_PUBLIC_URL" \
+            sh deployments/vm/install.sh
+        shell: bash
+
+      - name: Smoke test after the upgrade
+        run: |
+          password="$(sudo -u amp env AMP_CONFIG=/etc/amp/amp.yaml AMP_DATA_DIR=/var/lib/amp \
+            /usr/local/bin/amp secret show admin-password 2>/dev/null)"
+          echo "::add-mask::$password"
+          AMP_ADMIN_PASSWORD="$password" bash deployments/standalone/scripts/smoke.sh amp --no-console
+        shell: bash
+
+      - name: Collect logs on failure
+        if: failure()
+        run: |
+          sudo systemctl status amp --no-pager || true
+          sudo journalctl -u amp --no-pager -n 300 || true
+          sudo docker compose -f /var/lib/amp/gateway/compose.yaml ps -a || true
+          sudo docker compose -f /var/lib/amp/gateway/compose.yaml logs --no-color --tail 200 || true
+        shell: bash
