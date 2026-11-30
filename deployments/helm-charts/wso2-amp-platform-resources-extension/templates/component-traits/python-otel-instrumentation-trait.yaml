@@ -66,6 +66,15 @@ spec:
             name: setup-instrumentation
             image: "${has(environmentConfigs.instrumentationImage) ? environmentConfigs.instrumentationImage : parameters.instrumentationImage}"
             imagePullPolicy: Always
+            # PodSecurity "restricted" checks every container, init containers
+            # included, so these must be set here and not only on the main one.
+            securityContext:
+              allowPrivilegeEscalation: false
+              capabilities:
+                drop:
+                  - ALL
+              seccompProfile:
+                type: RuntimeDefault
             volumeMounts:
               - name: ${parameters.sdkVolumeName}
                 mountPath: ${parameters.sdkMountPath}
