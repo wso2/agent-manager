@@ -473,7 +473,7 @@ func TestPlanChangeHandlerSendsTheNewestPlanLast(t *testing.T) {
 	}
 	data, err := json.Marshal(subplanv1.PlanChange{OrgID: "org-1", PlanID: "plan-1", Action: subplanv1.PlanUpdated})
 	require.NoError(t, err)
-	run := func(changes int) *changingGateways {
+	run := func(changes int) (*changingGateways, error) {
 		plans := planList{{
 			ID: "plan-1", Handle: "gold", Name: "Gold", Status: "ACTIVE",
 			UpdatedAt: time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC),
@@ -482,17 +482,19 @@ func TestPlanChangeHandlerSendsTheNewestPlanLast(t *testing.T) {
 		source := subscriptionSource{planList: plans, sub: sub}
 		err := PlanChangeHandler(func() (subplanv1.Source, bool) { return source, true },
 			fakeDeployments{"weather": {"api-1"}}, gw)(context.Background(), modkit.Event{Type: "ai-hub.plan_changed", Data: data})
-		require.NoError(t, err)
-		return gw
+		return gw, err
 	}
 
-	gw := run(0)
+	gw, err := run(0)
+	require.NoError(t, err)
 	require.Len(t, gw.subscriptionRecorder.plans, 1, "an unchanged plan is sent once")
 
-	gw = run(1)
+	gw, err = run(1)
+	require.NoError(t, err)
 	require.Len(t, gw.subscriptionRecorder.plans, 2, "a plan changed during the send is sent again")
 	require.Equal(t, "INACTIVE", gw.subscriptionRecorder.plans[1].plan.Status)
 
-	gw = run(10)
+	gw, err = run(10)
+	require.Error(t, err, "a plan still changing after the last send is delivered again, not reported sent")
 	require.Len(t, gw.subscriptionRecorder.plans, maxPlanResends, "a plan that keeps changing is sent a bounded number of times")
 }

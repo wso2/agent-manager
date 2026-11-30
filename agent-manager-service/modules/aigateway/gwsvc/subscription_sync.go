@@ -259,12 +259,14 @@ func PlanChangeHandler(plans func() (subplanv1.Source, bool), artifacts Subscrip
 // maxPlanResends bounds how often sendLatestPlan sends a plan that keeps changing while it is sent.
 const maxPlanResends = 3
 
-// sendLatestPlan sends the plan, then reads it again and sends it again if it changed meanwhile. Handlers for
-// the same plan can run at once, so an older copy can reach the gateways after a newer one; a gateway stores
-// or replaces what it gets, and the copy sent last is the plan as it was read last.
+// sendLatestPlan sends the plan, then reads it again, and sends it again while it changed meanwhile. Handlers
+// for the same plan can run at once, so an older copy can reach the gateways after a newer one; a gateway
+// stores or replaces what it gets. It returns nil only once a read after its last send finds the plan it sent,
+// so a handler that sent an older copy also sends the newer one. A plan still changing after maxPlanResends
+// sends is an error, so the event is delivered again.
 func sendLatestPlan(ctx context.Context, source subplanv1.Source, planGateways PlanGateways, orgID, planID string) error {
 	var sent *subplanv1.Plan
-	for range maxPlanResends {
+	for sends := 0; ; sends++ {
 		p, found, err := source.GetPlan(ctx, orgID, planID)
 		if err != nil {
 			return fmt.Errorf("reading plan %s: %w", planID, err)
@@ -272,12 +274,14 @@ func sendLatestPlan(ctx context.Context, source subplanv1.Source, planGateways P
 		if !found || (sent != nil && reflect.DeepEqual(p, *sent)) {
 			return nil
 		}
+		if sends == maxPlanResends {
+			return fmt.Errorf("plan %s kept changing while it was sent to the gateways", planID)
+		}
 		if err := planGateways.PlanChanged(ctx, orgID, subplanv1.Created, p); err != nil {
 			return err
 		}
 		sent = &p
 	}
-	return nil
 }
 
 // hasActiveSubscriptions reports whether an ACTIVE subscription to one of the organization's deployed MCP
