@@ -40,6 +40,18 @@ echo "tampered" > "$src/amp_v1.0.0-rc1_linux_amd64.tar.gz"
 if bash "$SCRIPT" 1.0.0-rc1 1.0.0 "$src" "$work/out2" 2>/dev/null; then fail "a tampered archive was promoted"; fi
 echo "ok: tampered source refused"
 
+# A checksums.txt that lists archives none of which were downloaded must stop it.
+mkdir -p "$work/lost"
+cp "$src/checksums.txt" "$work/lost/checksums.txt"
+if bash "$SCRIPT" 1.0.0-rc1 1.0.0 "$work/lost" "$work/out-lost" 2>/dev/null; then fail "listed archives that are all missing were ignored"; fi
+echo "ok: all listed archives missing refused"
+
+# A checksums.txt with no amp archives in it (another tool's) is not a manifest of ours.
+mkdir -p "$work/other"
+printf '%s  amctl_v1.0.0_linux_amd64.tar.gz\n' 0123456789abcdef > "$work/other/checksums.txt"
+bash "$SCRIPT" 1.0.0-rc1 1.0.0 "$work/other" "$work/out-other" 2>/dev/null || fail "a checksums.txt without amp archives should not fail"
+echo "ok: unrelated checksums.txt"
+
 # A source release from before archives existed: nothing to carry over.
 mkdir -p "$work/empty"
 bash "$SCRIPT" 1.0.0-rc1 1.0.0 "$work/empty" "$work/out3" 2>/dev/null || fail "an empty source should not fail"
