@@ -63,10 +63,14 @@ type AgentManagerService interface {
 	// SetEntitlementChecker installs an optional subscription check for agent
 	// creates. It is called once during startup, before the HTTP server begins serving.
 	SetEntitlementChecker(checker EntitlementChecker)
+	// SetComponentImageCleaner installs an optional cleanup of a deleted agent's build
+	// images. It is called once during startup, before the HTTP server begins serving.
+	SetComponentImageCleaner(cleaner ComponentImageCleaner)
 	UpdateAgentBasicInfo(ctx context.Context, ouID string, projectName string, agentName string, req *spec.UpdateAgentBasicInfoRequest) (*models.AgentResponse, error)
 	UpdateAgentBuildParameters(ctx context.Context, ouID string, projectName string, agentName string, req *spec.UpdateAgentBuildParametersRequest) (*models.AgentResponse, error)
 	BuildAgent(ctx context.Context, ouID string, projectName string, agentName string, commitId string) (*models.BuildResponse, error)
-	DeleteAgent(ctx context.Context, ouID string, projectName string, agentName string) error
+	// DeleteAgent returns warnings for follow-up the user must do after a successful delete.
+	DeleteAgent(ctx context.Context, ouID string, projectName string, agentName string) ([]AgentDeleteWarning, error)
 	DeployAgent(ctx context.Context, ouID string, projectName string, agentName string, req *spec.DeployAgentRequest) (string, error)
 	GetAgent(ctx context.Context, ouID string, projectName string, agentName string) (*models.AgentResponse, error)
 	ListAgentBuilds(ctx context.Context, ouID string, projectName string, agentName string, limit int32, offset int32) ([]*models.BuildResponse, int32, error)
@@ -111,6 +115,7 @@ type agentManagerService struct {
 	identityClient            thundersvc.IdentityClient
 	buildSecretProvisioner    BuildSecretProvisioner
 	entitlementChecker        EntitlementChecker
+	imageCleaner              ComponentImageCleaner
 	buildTokens               BuildTokenIssuer
 	a2aPublisher              *A2APublisher
 	a2aCardRepo               repositories.A2AAgentCardRepository
@@ -431,6 +436,18 @@ func mapHealthChecks(specHealthChecks *spec.HealthChecks) *client.HealthChecksCo
 		Startup:   mapHealthCheck(specHealthChecks.Startup),
 		Readiness: mapHealthCheck(specHealthChecks.Readiness),
 		Liveness:  mapHealthCheck(specHealthChecks.Liveness),
+	}
+}
+
+// mapImageScan converts the request's image scan setting for the client, which saves it in
+// the build parameters. Nil stays nil, keeping the saved setting.
+func mapImageScan(specImageScan *spec.ImageScan) *client.ImageScanConfig {
+	if specImageScan == nil {
+		return nil
+	}
+	return &client.ImageScanConfig{
+		FailBuild: specImageScan.FailBuild,
+		Severity:  specImageScan.Severity,
 	}
 }
 
@@ -2444,6 +2461,38 @@ func (s *agentManagerService) SetEntitlementChecker(checker EntitlementChecker) 
 	s.entitlementChecker = checker
 }
 
+func (s *agentManagerService) SetComponentImageCleaner(cleaner ComponentImageCleaner) {
+	s.imageCleaner = cleaner
+}
+
+// cleanupAgentImagesAsync asks the installed ComponentImageCleaner to delete a deleted agent's
+// build images. It runs in the background on a context detached from the request, so the
+// agent delete neither waits for it nor fails with it. It starts right after the component
+// delete is accepted: a registry cleanup that finds images through the component's Workload
+// can still see it while OpenChoreo is removing the component.
+//
+// Only an internal agent's component with its own build workflow owns build images. Kind
+// instances use their source agent's repository, and a component without Agent Manager's
+// internal provisioning label (another product's component, or an unknown type) is not
+// known to be built by Agent Manager. If the component cannot be read (including an
+// already-gone retry), leave images for operator cleanup rather than guessing.
+func (s *agentManagerService) cleanupAgentImagesAsync(ctx context.Context, ouID, projectName, agentName string, ownsBuildImages bool) {
+	if s.imageCleaner == nil || !ownsBuildImages {
+		return
+	}
+
+	go func() {
+		cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), componentImageCleanupTimeout)
+		defer cancel()
+		if err := s.imageCleaner.DeleteComponentImages(cleanupCtx, ouID, projectName, agentName); err != nil {
+			s.logger.Warn("Failed to delete agent build images; they stay in the registry",
+				"ouID", ouID, "projectName", projectName, "agentName", agentName, "error", err)
+			return
+		}
+		s.logger.Info("Agent build image cleanup completed", "ouID", ouID, "projectName", projectName, "agentName", agentName)
+	}()
+}
+
 // checkAgentEntitlement asks the installed EntitlementChecker whether the
 // organization may create one more agent of the requested kind. Internal and
 // external agents are separate component types, so each is limited on its own.
@@ -2465,6 +2514,26 @@ func (s *agentManagerService) checkAgentEntitlement(ctx context.Context, ouID st
 	default:
 		s.logger.Error("Entitlement check failed", "agentName", req.Name, "ouID", ouID, "componentType", componentType, "error", err)
 		return fmt.Errorf("entitlement check for %s: %w", componentType, err)
+	}
+}
+
+// checkBuildEntitlement asks the installed checker, when it also checks builds,
+// whether the organization may start another build.
+func (s *agentManagerService) checkBuildEntitlement(ctx context.Context, ouID, agentName string) error {
+	checker, ok := s.entitlementChecker.(BuildEntitlementChecker)
+	if !ok {
+		return nil
+	}
+	err := checker.CheckBuild(ctx, ouID)
+	switch {
+	case err == nil:
+		return nil
+	case errors.Is(err, utils.ErrEntitlementDenied):
+		s.logger.Info("Build refused by entitlement check", "agentName", agentName, "ouID", ouID, "error", err)
+		return err
+	default:
+		s.logger.Error("Build entitlement check failed", "agentName", agentName, "ouID", ouID, "error", err)
+		return fmt.Errorf("build entitlement check: %w", err)
 	}
 }
 
@@ -2552,6 +2621,14 @@ func (s *agentManagerService) createComponentAgent(ctx context.Context, ouID, pr
 	if err := s.checkAgentEntitlement(ctx, ouID, req); err != nil {
 		return err
 	}
+	// An agent built from source starts its first build in the background once
+	// it exists, so whether it may build is asked now, while a refusal leaves
+	// nothing to roll back.
+	if imageID == "" && req.Provisioning.Type == string(utils.InternalAgent) {
+		if err := s.checkBuildEntitlement(ctx, ouID, req.Name); err != nil {
+			return err
+		}
+	}
 
 	secretLocation := agentConfigSecretLocation(ouID, projectName, req.Name, firstEnv)
 
@@ -2609,8 +2686,18 @@ func (s *agentManagerService) createComponentAgent(ctx context.Context, ouID, pr
 		if hasSecrets {
 			s.cleanupSecretsOnRollback(ctx, secretLocation)
 		}
-		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		// A cancellation or deadline hides whether the create reached OpenChoreo, so a component
+		// it made may exist. An error raised before the create was sent leaves none, and any
+		// component found would be another request's.
+		interrupted := errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
+		if interrupted && !errors.Is(err, client.ErrComponentCreateNotSent) {
 			s.deleteComponentCreatedSince(ctx, ouID, projectName, req.Name, createStartedAt)
+		}
+		if errors.Is(err, utils.ErrConflict) {
+			// Component names are per organization, not per project: the name may be taken in
+			// another project.
+			return fmt.Errorf("%w: agent name %q is already used in this organization; choose another name: %w",
+				utils.ErrAgentAlreadyExists, req.Name, err)
 		}
 		return err
 	}
@@ -3673,6 +3760,7 @@ func buildUpdateBuildParametersRequest(req *spec.UpdateAgentBuildParametersReque
 		Build:          mapBuildConfig(&req.Build),
 		InputInterface: mapInputInterface(&req.InputInterface),
 		HealthChecks:   mapHealthChecks(req.HealthChecks),
+		ImageScan:      mapImageScan(req.ImageScan),
 		AgentType: client.AgentTypeConfig{
 			Type:    req.AgentType.Type,
 			SubType: subType,
@@ -3866,7 +3954,15 @@ func (s *agentManagerService) generateUniqueAgentName(ctx context.Context, ouID 
 // rows, API artifacts and monitors. The component delete is the commit point: a failure before
 // it leaves the agent intact, and cleanup after it is best-effort, so deleting the agent again
 // retries what was left. An agent that is the source of an agent kind cannot be deleted.
-func (s *agentManagerService) DeleteAgent(ctx context.Context, ouID string, projectName string, agentName string) error {
+func (s *agentManagerService) DeleteAgent(ctx context.Context, ouID string, projectName string, agentName string) ([]AgentDeleteWarning, error) {
+	var warnings []AgentDeleteWarning
+	if err := s.deleteAgent(ctx, ouID, projectName, agentName, &warnings); err != nil {
+		return nil, err
+	}
+	return warnings, nil
+}
+
+func (s *agentManagerService) deleteAgent(ctx context.Context, ouID string, projectName string, agentName string, warnings *[]AgentDeleteWarning) error {
 	s.logger.Info("Deleting agent", "agentName", agentName, "ouID", ouID, "projectName", projectName)
 	// Validate organization exists
 	_, err := s.ocClient.GetOrganization(ctx, ouID)
@@ -3905,13 +4001,16 @@ func (s *agentManagerService) DeleteAgent(ctx context.Context, ouID string, proj
 	// to call GetComponent after the component is gone.
 	isExternalAgent := false
 	isA2AAgent := false
+	ownsBuildImages := false
 	agentComp, compErr := s.ocClient.GetComponent(ctx, ouID, projectName, agentName)
 	if compErr != nil {
-		s.logger.Warn("Failed to determine agent type before deletion, assuming internal",
+		s.logger.Warn("Failed to determine agent type before deletion; treating it as internal, without build image cleanup",
 			"agentName", agentName, "error", compErr)
 	} else {
 		isExternalAgent = isExternalProvisioned(agentComp)
 		isA2AAgent = a2aCapable(agentComp)
+		ownsBuildImages = agentComp.Provisioning.Type == string(utils.InternalAgent) &&
+			agentComp.KindName == "" && agentComp.HasBuildWorkflow
 	}
 
 	// Recheck immediately before the actual delete call (the commit point) rather
@@ -3938,6 +4037,14 @@ func (s *agentManagerService) DeleteAgent(ctx context.Context, ouID string, proj
 	// failure leaves the system fully intact and the delete can be retried cleanly.
 	s.logger.Debug("Deleting oc agent", "agentName", agentName, "ouID", ouID, "projectName", projectName)
 
+	// From here the delete runs to completion even if the caller stops waiting. The AgentID
+	// cleanup below can queue behind an in-flight provisioning attempt on the identity lock and
+	// then spend most of a minute on identity platform calls, so a client or edge that gives up
+	// first (a 30s HTTP client, the gateway's upstream cut) would otherwise cancel it halfway and
+	// leave the agent behind, with nothing left to retry it.
+	ctx, cancelDelete := detachedDeleteContext(ctx)
+	defer cancelDelete()
+
 	// Deletion is irreversible and cascades into configs, identities and
 	// monitors, so it is refused when it cannot be recorded.
 	deleteAttempt, auditErr := audit.Begin(
@@ -3953,12 +4060,40 @@ func (s *agentManagerService) DeleteAgent(ctx context.Context, ouID string, proj
 		return auditErr
 	}
 
-	err = s.ocClient.DeleteComponent(ctx, ouID, projectName, agentName)
+	identityCleanupHandled := false
+	var outsidePipeline []string
+	if cleanup, ok := s.agentThunderProvisioning.(ProjectAgentIdentityCleanup); ok {
+		identityCleanupHandled, outsidePipeline, err = cleanup.DeleteAgentWithIdentityCleanup(ctx, ouID, projectName, agentName, func(deleteCtx context.Context) error {
+			deleteErr := s.ocClient.DeleteComponent(deleteCtx, ouID, projectName, agentName)
+			if errors.Is(translateAgentError(deleteErr), utils.ErrAgentNotFound) {
+				return nil
+			}
+			return deleteErr
+		})
+	}
+	if !identityCleanupHandled && err == nil {
+		err = s.ocClient.DeleteComponent(ctx, ouID, projectName, agentName)
+	}
 	deleteAttempt.Complete(ctx, err)
+	if err == nil && len(outsidePipeline) > 0 {
+		s.logger.Warn("Agent deleted; AgentID may remain outside the project pipeline", "ouID", ouID,
+			"projectName", projectName, "agentName", agentName, "environments", outsidePipeline)
+		*warnings = append(*warnings, outsidePipelineWarning(outsidePipeline))
+	}
+	if identityCleanupHandled && err != nil {
+		if errors.Is(err, utils.ErrConflict) {
+			return err
+		}
+		s.logger.Error("CP-managed agent deletion incomplete; retry deletion", "ouID", ouID,
+			"projectName", projectName, "agentName", agentName, "error", err)
+		return fmt.Errorf("%w: AgentID cleanup or agent deletion did not complete; retry deletion", utils.ErrServiceUnavailable)
+	}
 	if err != nil {
 		translatedErr := translateAgentError(err)
 		if errors.Is(translatedErr, utils.ErrAgentNotFound) {
 			s.logger.Warn("Agent not found during deletion, delete is idempotent", "agentName", agentName, "ouID", ouID, "projectName", projectName)
+			// Retry cleanup only when this request still has positive ownership evidence.
+			s.cleanupAgentImagesAsync(ctx, ouID, projectName, agentName, ownsBuildImages)
 			s.cleanupGitHubAppSource(ctx, ouID, projectName, agentName)
 			// A previous delete, or a create rollback, may have removed the component
 			// without its secrets.
@@ -3975,7 +4110,7 @@ func (s *agentManagerService) DeleteAgent(ctx context.Context, ouID string, proj
 				s.logger.Warn("Failed to delete agent configs from database", "agentName", agentName, "error", configErr)
 			}
 			artifactErr := s.deleteAgentAPIArtifact(ctx, ouID, projectName, agentName, isA2AAgent)
-			if s.agentThunderProvisioning != nil {
+			if s.agentThunderProvisioning != nil && !identityCleanupHandled {
 				go s.agentThunderProvisioning.DeleteAllBindings(context.WithoutCancel(ctx), ouID, projectName, agentName)
 			}
 			s.cleanupAgentMonitors(ctx, ouID, projectName, agentName)
@@ -3985,6 +4120,9 @@ func (s *agentManagerService) DeleteAgent(ctx context.Context, ouID string, proj
 		return translatedErr
 	}
 
+	// First, while OpenChoreo may still hold the component's Workload.
+	s.cleanupAgentImagesAsync(ctx, ouID, projectName, agentName, ownsBuildImages)
+
 	// Component confirmed deleted — clean up LLM proxy resources and DB records in the
 	// background, on a context that outlives the request but is still bounded
 	// (see detachedCleanupContext).
@@ -3993,7 +4131,7 @@ func (s *agentManagerService) DeleteAgent(ctx context.Context, ouID string, proj
 		defer cancel()
 		s.deleteAgentLLMConfigurations(cleanupCtx, ouID, projectName, agentName, isExternalAgent)
 	}()
-	if s.agentThunderProvisioning != nil {
+	if s.agentThunderProvisioning != nil && !identityCleanupHandled {
 		go s.agentThunderProvisioning.DeleteAllBindings(context.WithoutCancel(ctx), ouID, projectName, agentName)
 	}
 	s.cleanupGitHubAppSource(ctx, ouID, projectName, agentName)
@@ -4065,6 +4203,19 @@ const agentCleanupTimeout = 10 * time.Minute
 // work is not cancelled when the HTTP handler returns; the timeout then puts a ceiling back on.
 func detachedCleanupContext(ctx context.Context) (context.Context, context.CancelFunc) {
 	return context.WithTimeout(context.WithoutCancel(ctx), agentCleanupTimeout)
+}
+
+// agentDeleteCommitTimeout bounds the committed part of an agent delete once it no longer
+// follows the request (see detachedDeleteContext): waiting out one provisioning attempt on the
+// identity lock, then removing the AgentID along the pipeline and deleting the component.
+const agentDeleteCommitTimeout = 5 * time.Minute
+
+// detachedDeleteContext returns the context for the committed part of an agent delete: the
+// request's values (audit recorder, trace IDs, logger) without its cancellation, so a caller
+// that stops waiting does not abort the delete halfway, and with agentDeleteCommitTimeout as
+// the ceiling.
+func detachedDeleteContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithoutCancel(ctx), agentDeleteCommitTimeout)
 }
 
 // cleanupRetry bounds the retries of an idempotent cleanup step; delay is the wait after 0-based failed attempt n.
@@ -4389,6 +4540,9 @@ func (s *agentManagerService) BuildAgent(ctx context.Context, ouID string, proje
 			return nil, err
 		}
 	}
+	if err := s.checkBuildEntitlement(ctx, ouID, agentName); err != nil {
+		return nil, err
+	}
 	workflowRunName, err := s.prepareBuild(ctx, ouID, projectName, agentName)
 	if err != nil {
 		return nil, translateBuildError(err)
@@ -4464,6 +4618,10 @@ func (s *agentManagerService) DeployAgent(ctx context.Context, ouID string, proj
 	targetEnv, err := s.requireEnvTier(ctx, ouID, lowestEnv)
 	if err != nil {
 		return "", err
+	}
+	// The caller read the pipeline separately, and its env vars and files are meant for the environment it expected.
+	if expected := req.GetExpectedEnvironment(); expected != "" && expected != lowestEnv {
+		return "", fmt.Errorf("%w: it is %q, not %q", utils.ErrDeployEnvironmentMismatch, lowestEnv, expected)
 	}
 	if agent.Type.Type == string(utils.AgentTypeAPI) {
 		if err := s.requireIngressGateway(ouID, targetEnv); err != nil {
@@ -5473,6 +5631,12 @@ func (s *agentManagerService) RegenerateAgentIdentitySecret(ctx context.Context,
 	if s.agentThunderProvisioning == nil {
 		return nil, utils.ErrAgentIdentityNotProvisioned
 	}
+	// AgentIDs are bound across every org environment, so the caller's project
+	// scope has to be enforced here: rotate and return a secret only for an
+	// environment the project's pipeline can see.
+	if err := s.requireVisibleEnvironment(ctx, ouID, projectName, environmentName); err != nil {
+		return nil, err
+	}
 	ownership, clientID, newSecret, err := s.agentThunderProvisioning.RegenerateSecret(ctx, ouID, projectName, agentName, environmentName)
 	if err != nil {
 		return nil, err
@@ -5513,6 +5677,9 @@ func (s *agentManagerService) RegenerateAgentIdentitySecret(ctx context.Context,
 func (s *agentManagerService) RevokeAgentIdentitySecret(ctx context.Context, ouID string, projectName string, agentName string, environmentName string) (models.AgentRevokeSecretResponse, error) {
 	if s.agentThunderProvisioning == nil {
 		return models.AgentRevokeSecretResponse{}, utils.ErrAgentIdentityNotProvisioned
+	}
+	if err := s.requireVisibleEnvironment(ctx, ouID, projectName, environmentName); err != nil {
+		return models.AgentRevokeSecretResponse{}, err
 	}
 	clientID, err := s.agentThunderProvisioning.RevokeSecret(ctx, ouID, projectName, agentName, environmentName)
 	if err != nil {
@@ -5588,6 +5755,9 @@ func (s *agentManagerService) ProvisionAgentIdentity(ctx context.Context, ouID s
 	if s.agentThunderProvisioning == nil {
 		return models.AgentIdentityEnvironmentView{}, false, utils.ErrAgentIdentityNotProvisioned
 	}
+	if err := s.requireVisibleEnvironment(ctx, ouID, projectName, environmentName); err != nil {
+		return models.AgentIdentityEnvironmentView{}, false, err
+	}
 	agent, err := s.ocClient.GetComponent(ctx, ouID, projectName, agentName)
 	if err != nil {
 		s.logger.Error("Failed to fetch agent for identity provisioning", "agentName", agentName, "error", err)
@@ -5642,6 +5812,9 @@ func (s *agentManagerService) ProvisionAgentIdentity(ctx context.Context, ouID s
 func (s *agentManagerService) RetryAgentIdentityProvisioning(ctx context.Context, ouID string, projectName string, agentName string, environmentName string) (models.AgentIdentityEnvironmentView, error) {
 	if s.agentThunderProvisioning == nil {
 		return models.AgentIdentityEnvironmentView{}, utils.ErrAgentIdentityNotProvisioned
+	}
+	if err := s.requireVisibleEnvironment(ctx, ouID, projectName, environmentName); err != nil {
+		return models.AgentIdentityEnvironmentView{}, err
 	}
 	return s.agentThunderProvisioning.RetryProvisioning(ctx, ouID, projectName, agentName, environmentName)
 }
@@ -6461,11 +6634,13 @@ func mcpPromotionBlockText(names []string, targetEnv string) (message, reason st
 // so the full text goes to the log instead.
 const maxBriefUIDetail = 40
 
+var uiDetailSeparators = strings.NewReplacer("\u2028", " ", "\u2029", " ")
+
 // briefUIDetail bounds an opaque upstream string for display. The value is
 // sanitised first because it originates outside this service, matching how
 // every other untrusted string is clamped (see audit.clean).
 func briefUIDetail(detail string) string {
-	return utils.TruncateForLog(utils.SanitizeForLog(detail), maxBriefUIDetail)
+	return utils.TruncateForLog(utils.SanitizeForLog(uiDetailSeparators.Replace(detail)), maxBriefUIDetail)
 }
 
 // maxBriefConnectionList budgets the connection names a blocked promotion puts

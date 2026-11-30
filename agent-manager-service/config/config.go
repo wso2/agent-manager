@@ -142,6 +142,11 @@ type Config struct {
 	// IdentityManagementMode controls project AgentID creation. Existing
 	// installations remain on direct environment-Thunder management.
 	IdentityManagementMode string
+	// MCPAudienceValidationEnabled makes the gateway check the token audience on
+	// Agent Identity MCP proxies (mcp-auth "audiences" = the proxy's public URL).
+	// Off by default so released behaviour is unchanged; only takes effect on
+	// gateways that report mcp-auth v1.3.0 or newer.
+	MCPAudienceValidationEnabled bool
 
 	// RootOUHandle identifies the root/admin Organization Unit in Thunder.
 	// Client-credentials tokens issued to this OU are allowed to access any
@@ -223,6 +228,9 @@ type Config struct {
 	// inconsistent across replicas — set Backend to "redis" in HA deployments.
 	GatewayManifestCache GatewayManifestCacheConfig
 
+	// PolicyHub configures the public WSO2 policy hub the policy catalog reads.
+	PolicyHub PolicyHubConfig
+
 	// GatewayPublicVhostFallback hands a platform-hosted agent the gateway's
 	// public vhost for its LLM proxy URL when the gateway registered no
 	// in-cluster runtimeUrl. Off by default: on-premises gateways always
@@ -260,6 +268,12 @@ type ReconcileConfig struct {
 	RenderLeaseSeconds int
 	// RenderAttemptBudget is how many failed renders give up a deploy. Waiting for an input never counts.
 	RenderAttemptBudget int
+}
+
+// PolicyHubConfig configures the public policy hub client.
+type PolicyHubConfig struct {
+	// BaseURL is the hub's policies endpoint. Empty disables the hub.
+	BaseURL string
 }
 
 // GatewayManifestCacheConfig selects and configures the backend for the

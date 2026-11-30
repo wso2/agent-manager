@@ -67,7 +67,7 @@ type EnvironmentToolsetHandler interface {
 
 type LLMProviderToolsetHandler interface {
 	ListLLMProviders(ctx context.Context, ouID string, limit int, offset int) ([]*models.LLMProvider, int, error)
-	ListLLMGuardrails(ctx context.Context, ouID string, providerID string) (*models.LLMPolicyAvailabilityResponse, error)
+	ListLLMGuardrails(ctx context.Context, ouID string, providerID string) (*models.PolicyCatalogResponse, error)
 	// AddLLMProviderToCatalog puts a provider back in the catalog.
 	AddLLMProviderToCatalog(ctx context.Context, ouID string, providerID string) (*models.LLMProvider, error)
 	// GatewayEnvironmentIDs returns the UUIDs of the environments each gateway serves.
@@ -79,8 +79,11 @@ type LLMProviderToolsetHandler interface {
 }
 
 type MCPProxyToolsetHandler interface {
-	ListMCPProxies(ctx context.Context, ouID string, limit int, offset int) (*models.MCPProxyListResponse, error)
+	// ListMCPProxies lists the org-level proxies, and with a projectName that project's proxies too.
+	ListMCPProxies(ctx context.Context, ouID string, projectName string, limit int, offset int) (*models.MCPProxyListResponse, error)
 	GetMCPProxy(ctx context.Context, ouID string, proxyID string) (*models.MCPProxyDTO, error)
+	// GetProjectMCPProxy returns a project proxy with its environment bindings.
+	GetProjectMCPProxy(ctx context.Context, ouID string, projectName string, proxyID string) (*models.ProjectMCPProxyResponse, error)
 }
 
 type AgentConfigToolsetHandler interface {

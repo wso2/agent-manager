@@ -1243,6 +1243,12 @@ func canonicalMCPResourceIdentifier(raw string) (string, error) {
 	return u.Scheme + "://" + host + strings.TrimRight(u.EscapedPath(), "/"), nil
 }
 
+// CanonicalMCPResourceIdentifier is the RFC 8707 canonical form of an MCP resource URL, the form the
+// environment Thunder registers. The gateway audience check accepts it alongside the URL as registered.
+func CanonicalMCPResourceIdentifier(raw string) (string, error) {
+	return canonicalMCPResourceIdentifier(raw)
+}
+
 // defaultPortForScheme is the port an http(s) URI omits in canonical form.
 func defaultPortForScheme(scheme string) string {
 	if scheme == "https" {
@@ -1884,7 +1890,7 @@ func (c *thunderClient) doRequest(ctx context.Context, method, url, token string
 		req.Header.Set("Content-Type", "application/json")
 	}
 
-	resp, err := c.httpClient.Do(req)
+	resp, err := c.doAuthorized(req)
 	if err != nil {
 		return nil, err
 	}

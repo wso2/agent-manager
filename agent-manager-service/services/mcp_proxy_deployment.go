@@ -20,6 +20,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -428,14 +429,14 @@ func (s *MCPProxyService) prepareMCPArtifactDeletes(
 	return events, nil
 }
 
-func (s *MCPProxyService) generateMCPProxyDeploymentYAML(proxy *models.MCPProxy, proxyHandle string, scopes []models.MCPProxyScope) (string, error) {
-	return renderMCPProxy(proxy, proxyHandle, scopes)
+func (s *MCPProxyService) generateMCPProxyDeploymentYAML(proxy *models.MCPProxy, proxyHandle string, scopes []models.MCPProxyScope, audiences ...string) (string, error) {
+	return renderMCPProxy(proxy, proxyHandle, scopes, audiences...)
 }
 
 // renderMCPProxy is one (endpoint, environment) artifact's gateway configuration; proxyHandle is the source proxy's
 // handle the scope policies are prefixed with.
-func renderMCPProxy(proxy *models.MCPProxy, proxyHandle string, scopes []models.MCPProxyScope) (string, error) {
-	deployment, err := buildMCPProxyDeploymentYAML(proxy, proxyHandle, scopes)
+func renderMCPProxy(proxy *models.MCPProxy, proxyHandle string, scopes []models.MCPProxyScope, audiences ...string) (string, error) {
+	deployment, err := buildMCPProxyDeploymentYAML(proxy, proxyHandle, scopes, audiences...)
 	if err != nil {
 		return "", err
 	}
@@ -446,7 +447,7 @@ func renderMCPProxy(proxy *models.MCPProxy, proxyHandle string, scopes []models.
 	return string(yamlBytes), nil
 }
 
-func buildMCPProxyDeploymentYAML(proxy *models.MCPProxy, proxyHandle string, scopes []models.MCPProxyScope) (*MCPProxyDeploymentYAML, error) {
+func buildMCPProxyDeploymentYAML(proxy *models.MCPProxy, proxyHandle string, scopes []models.MCPProxyScope, audiences ...string) (*MCPProxyDeploymentYAML, error) {
 	contextValue := "/"
 	if proxy.Configuration.Context != nil && strings.TrimSpace(*proxy.Configuration.Context) != "" {
 		contextValue = *proxy.Configuration.Context
@@ -474,7 +475,7 @@ func buildMCPProxyDeploymentYAML(proxy *models.MCPProxy, proxyHandle string, sco
 	if err != nil {
 		return nil, err
 	}
-	policies = appendMCPIdentityAuthPolicies(policies, proxy.Configuration.Security, proxyHandle, scopes)
+	policies = appendMCPIdentityAuthPolicies(policies, proxy.Configuration.Security, proxyHandle, scopes, audiences...)
 	policies = appendMCPBackendAuthPolicy(policies, upstreamAuth)
 	policies = mergeMCPPoliciesForDeployment(normalizeMCPPoliciesForDeployment(policies))
 	handle := proxy.Handle
@@ -583,19 +584,14 @@ func appendMCPAPIKeyAuthPolicy(policies []models.MCPPolicy, security *models.Sec
 // it before delegating to jwt-auth (wso2/gateway-controllers commit 7045133,
 // mcp-auth v1.1.1). Tools with no covering scope get no mcp-authz rule — gateway
 // default-permit means authenticated-only.
-func appendMCPIdentityAuthPolicies(policies []models.MCPPolicy, security *models.SecurityConfig, proxyHandle string, scopes []models.MCPProxyScope) []models.MCPPolicy {
+func appendMCPIdentityAuthPolicies(policies []models.MCPPolicy, security *models.SecurityConfig, proxyHandle string, scopes []models.MCPProxyScope, audiences ...string) []models.MCPPolicy {
 	if !mcpIdentityEnabled(security) {
 		return policies
 	}
 
-	// Invert scope->tools into one mcp-authz rule per tool. ONE rule per tool is
-	// load-bearing: the gateway ANDs multiple matching rules together but ORs the
-	// scopes inside a rule (checkScopes in wso2/gateway-controllers
-	// policies/mcp-authz/mcp-authz.go:515 passes on the FIRST matching token
-	// scope). A tool covered by several scopes must therefore carry them all in
-	// a single rule's requiredScopes. NOTE: that policy's definition YAML
-	// *describes* all-of semantics; the shipped code is any-of. Re-verify on any
-	// gateway policy version bump.
+	// The v1 gateway policy requires every matching rule to pass and accepts any
+	// listed scope within a rule. Emit one rule per tool and scope so a caller
+	// must hold every scope assigned to the tool.
 	toolScopes := map[string][]string{}
 	scopeSet := map[string]struct{}{}
 	for _, sc := range scopes {
@@ -614,11 +610,21 @@ func appendMCPIdentityAuthPolicies(policies []models.MCPPolicy, security *models
 	for _, tool := range toolNames {
 		reqs := toolScopes[tool]
 		sort.Strings(reqs)
-		toolRules = append(toolRules, map[string]interface{}{"name": tool, "requiredScopes": reqs})
+		for _, scope := range slices.Compact(reqs) {
+			toolRules = append(toolRules, map[string]interface{}{"name": tool, "requiredScopes": []string{scope}})
+		}
 	}
 
 	authParams := map[string]interface{}{
 		"issuers": []interface{}{mcpIdentityIssuerKeyManager},
+	}
+	// audiences, when given, make mcp-auth (jwt-auth) reject tokens minted for another resource.
+	if len(audiences) > 0 {
+		aud := make([]interface{}, 0, len(audiences))
+		for _, a := range audiences {
+			aud = append(aud, a)
+		}
+		authParams["audiences"] = aud
 	}
 	// Every scope of the proxy, including ones covering no tool: the union is what
 	// a client should ask for, not what any single call enforces.

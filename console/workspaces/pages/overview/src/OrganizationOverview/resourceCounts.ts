@@ -1,5 +1,5 @@
 /**
- * Copyright (c) 2025, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
  *
  * WSO2 LLC. licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
@@ -16,24 +16,11 @@
  * under the License.
  */
 
-export function extractBuildIdFromImageId(imageId?: string | null): string {
-  if (!imageId) {
-    return "";
-  }
+import type { MCPProxyListResponse } from "@agent-management-platform/types";
 
-  const normalized = imageId.trim();
-  if (!normalized) {
-    return "";
-  }
-
-  const lastSegment = normalized.split("/").pop() ?? "";
-  const withoutTag = lastSegment.split(":")[0] ?? "";
-  if (!withoutTag) {
-    return "";
-  }
-
-  const suffix = "-image";
-  return withoutTag.endsWith(suffix)
-    ? withoutTag.slice(0, -suffix.length)
-    : withoutTag;
-}
+/**
+ * The org-wide number of MCP servers. The backend sets `pagination.count` to the
+ * total (the spec describes it as the page size), so prefer it over `count`.
+ */
+export const mcpServerTotal = (response?: MCPProxyListResponse) =>
+  response?.pagination?.count ?? response?.count;

@@ -68,6 +68,11 @@ assert_cm "platform Thunder can use its configured default resource server" \
 assert_cm "platform Thunder accepts a custom System resource identifier" \
   AMP_THUNDER_SYSTEM_RESOURCE_IDENTIFIER "urn:example:thunder-system" \
   --set agentManagerService.config.thunder.systemResourceIdentifier=urn:example:thunder-system
+assert_cm "MCP token audience check is on by default" \
+  MCP_AUDIENCE_VALIDATION_ENABLED "true"
+assert_cm "MCP token audience check can be turned off" \
+  MCP_AUDIENCE_VALIDATION_ENABLED "false" \
+  --set agentManagerService.config.mcpAudienceValidation.enabled=false
 
 # Issue #1424: one issuer override has to move the advertised authorization
 # server too, or MCP clients discover an authorization server whose tokens this

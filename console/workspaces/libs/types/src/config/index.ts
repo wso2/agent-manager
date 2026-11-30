@@ -112,13 +112,6 @@ export interface AppConfig {
    * provisions the matching scheme.
    */
   tlsEnabled?: boolean;
-  guardrailsCatalogUrl: string;
-  guardrailsDefinitionBaseUrl: string;
-  /**
-   * Capability flags that unlock guardrail policies requiring external system configuration.
-   * OOTB policies are always shown regardless of these flags.
-   */
-  guardrailCapabilities?: GuardrailCapabilities;
   /**
    * Largest request body, in bytes, the console will send on a write. Unset or
    * "0" means no limit (the default). Set it on deployments behind a WAF that
@@ -135,13 +128,24 @@ export interface AppConfig {
   /**
    * Host of an external app that owns project management (e.g.
    * "https://console.example.com"). When set, projects are managed there: the
-   * console hides project deletion, and "Manage project" sends the user to
+   * console hides project deletion, and the project overview's Settings sends the user to
    * `<externalProjectManagementUrl>/projects/<projectHandle>/settings`. Empty
    * (the default) manages projects in this console.
    */
   externalProjectManagementUrl?: string;
+  /**
+   * Product name shown in the UI. `brand` is the leading word set in bold in the logo
+   * ("Choreo"), `name` the rest ("AI & Agent Management"). Read it via getProductBrand(),
+   * getProductName() and getProductFullName(), which fall back to the defaults.
+   */
+  product?: {
+    brand?: string;
+    name?: string;
+  };
   /** URL for the product documentation. Shown as a "Docs" link in the footer. */
   docsUrl?: string;
+  /** Base URL of the Identity Platform console for configuring agent delegation. */
+  identityPlatformConsoleUrl?: string;
   /** URLs rendered in the footer. */
   footerLinks?: {
     privacyPolicyUrl?: string;
@@ -159,19 +163,6 @@ export interface AppConfig {
   featureFlags?: Partial<FeatureFlags>;
 }
 
-export type GuardrailCapabilities = {
-  /** Unlocks: aws-bedrock-guardrail */
-  awsBedrock?: boolean;
-  /** Unlocks: azure-content-safety-content-moderation */
-  azureContentSafety?: boolean;
-  /** Unlocks: granite-guardian-prompt-injection */
-  graniteGuardian?: boolean;
-  /** Unlocks: nvidia-nemoguard-content-safety */
-  nemoGuard?: boolean;
-  /** Unlocks: semantic-prompt-guard, semantic-cache */
-  semanticGuardrails?: boolean;
-};
-
 // Extend the Window interface to include our config
 declare global {
   interface Window {
@@ -180,6 +171,20 @@ declare global {
 }
 
 export const globalConfig: AppConfig = window.__RUNTIME_CONFIG__;
+
+const DEFAULT_PRODUCT_BRAND = "Choreo";
+const DEFAULT_PRODUCT_NAME = "AI & Agent Management";
+
+/** The brand word of the product name, e.g. "Choreo". */
+export const getProductBrand = (): string =>
+  globalConfig?.product?.brand?.trim() || DEFAULT_PRODUCT_BRAND;
+
+/** The product name without the brand, e.g. "AI & Agent Management", as used in running text. */
+export const getProductName = (): string =>
+  globalConfig?.product?.name?.trim() || DEFAULT_PRODUCT_NAME;
+
+/** The full product name, e.g. "Choreo AI & Agent Management". */
+export const getProductFullName = (): string => `${getProductBrand()} ${getProductName()}`;
 
 /**
  * Normalised base path: no trailing slash, leading slash when non-empty.

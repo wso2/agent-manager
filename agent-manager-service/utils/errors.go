@@ -152,15 +152,16 @@ var (
 	// with the old image and env. Both operations are refused up front rather than reporting a
 	// success that did nothing. The wording says "deployed" for both, since a promote is the
 	// deploy of an existing release into the next environment.
-	ErrComponentNotReconcilable  = errors.New("agent cannot be deployed in its current state")
-	ErrMonitorNotFound           = errors.New("monitor not found")
-	ErrMonitorAlreadyExists      = errors.New("monitor already exists")
-	ErrMonitorRunNotFound        = errors.New("monitor run not found")
-	ErrMonitorAlreadyStopped     = errors.New("monitor already stopped")
-	ErrMonitorAlreadyActive      = errors.New("monitor already active")
-	ErrEventDestinationNotFound  = errors.New("event destination not found")
-	ErrEventDestinationInUse     = errors.New("event destination is used by one or more subscriptions")
-	ErrEventDestinationNameTaken = errors.New("an event destination with this name already exists")
+	ErrComponentNotReconcilable     = errors.New("agent cannot be deployed in its current state")
+	ErrMonitorNotFound              = errors.New("monitor not found")
+	ErrMonitorAlreadyExists         = errors.New("monitor already exists")
+	ErrMonitorRunNotFound           = errors.New("monitor run not found")
+	ErrMonitorAlreadyStopped        = errors.New("monitor already stopped")
+	ErrMonitorAlreadyActive         = errors.New("monitor already active")
+	ErrEventDestinationNotFound     = errors.New("event destination not found")
+	ErrEventDestinationInUse        = errors.New("event destination is used by one or more subscriptions")
+	ErrEventDestinationNameTaken    = errors.New("an event destination with this name already exists")
+	ErrEventDestinationLimitReached = errors.New("event destination limit reached")
 
 	ErrShadowConnectionNotFound       = errors.New("shadow agent discovery connection not found")
 	ErrShadowConnectionNameTaken      = errors.New("a connection with this name already exists")
@@ -273,6 +274,10 @@ var (
 	// promoted into an environment with no ingress gateway. Maps to 409.
 	ErrEnvironmentHasNoGateway = errors.New("environment has no ingress gateway")
 
+	// ErrDeployEnvironmentMismatch is returned when a deploy expects another environment than the
+	// deployment pipeline's first, the one it would land in. Maps to 409.
+	ErrDeployEnvironmentMismatch = errors.New("the deployment pipeline's first environment is not the one expected")
+
 	// ErrGatewayServesEnvironment is returned when unmapping a gateway from an environment whose
 	// agents, MCP proxies or LLM proxies are still placed on it. Maps to 409.
 	ErrGatewayServesEnvironment = errors.New("gateway still serves the environment's artifacts")
@@ -298,6 +303,7 @@ var (
 	ErrLLMProviderTemplateExists   = errors.New("LLM provider template already exists")
 	ErrLLMProviderNotFound         = errors.New("LLM provider not found")
 	ErrLLMProviderExists           = errors.New("LLM provider already exists")
+	ErrLLMIdentityUnsupported      = errors.New("agent identity authentication is unavailable for LLM providers and proxies")
 	ErrLLMProviderHasProxies       = errors.New("cannot delete LLM provider: it has associated LLM proxies. Please delete all proxies before deleting the provider")
 	ErrLLMProviderUndeployFailed   = errors.New("cannot delete LLM provider: undeploying it from its gateways failed. Retry, or undeploy manually before deleting")
 	ErrLLMProviderDeleteInProgress = errors.New("cannot delete LLM provider: a delete is already in progress for it")

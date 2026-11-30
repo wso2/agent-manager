@@ -205,6 +205,33 @@ func (e AgentRegistryGovernanceAgentIdStatus) Valid() bool {
 	}
 }
 
+// Defines values for AgentRegistryGovernanceUnavailable.
+const (
+	A2aSkills         AgentRegistryGovernanceUnavailable = "a2aSkills"
+	EndpointSecurity  AgentRegistryGovernanceUnavailable = "endpointSecurity"
+	Identity          AgentRegistryGovernanceUnavailable = "identity"
+	LlmsAndMcpServers AgentRegistryGovernanceUnavailable = "llmsAndMcpServers"
+	Monitors          AgentRegistryGovernanceUnavailable = "monitors"
+)
+
+// Valid indicates whether the value is a known member of the AgentRegistryGovernanceUnavailable enum.
+func (e AgentRegistryGovernanceUnavailable) Valid() bool {
+	switch e {
+	case A2aSkills:
+		return true
+	case EndpointSecurity:
+		return true
+	case Identity:
+		return true
+	case LlmsAndMcpServers:
+		return true
+	case Monitors:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for AgentRegistryRecordHosting.
 const (
 	AgentRegistryRecordHostingExternal AgentRegistryRecordHosting = "external"
@@ -1141,6 +1168,27 @@ func (e IdentityProviderType) Valid() bool {
 	}
 }
 
+// Defines values for ImageScanSeverity.
+const (
+	CRITICAL ImageScanSeverity = "CRITICAL"
+	HIGH     ImageScanSeverity = "HIGH"
+	MEDIUM   ImageScanSeverity = "MEDIUM"
+)
+
+// Valid indicates whether the value is a known member of the ImageScanSeverity enum.
+func (e ImageScanSeverity) Valid() bool {
+	switch e {
+	case CRITICAL:
+		return true
+	case HIGH:
+		return true
+	case MEDIUM:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for LLMAccessControlMode.
 const (
 	AllowAll LLMAccessControlMode = "allow_all"
@@ -1528,6 +1576,60 @@ func (e MonitorScoreThresholdOperator) Valid() bool {
 	}
 }
 
+// Defines values for PolicyCatalogItemSource.
+const (
+	PolicyCatalogItemSourceCustom PolicyCatalogItemSource = "custom"
+	PolicyCatalogItemSourceHub    PolicyCatalogItemSource = "hub"
+)
+
+// Valid indicates whether the value is a known member of the PolicyCatalogItemSource enum.
+func (e PolicyCatalogItemSource) Valid() bool {
+	switch e {
+	case PolicyCatalogItemSourceCustom:
+		return true
+	case PolicyCatalogItemSourceHub:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PolicyCatalogItemStatus.
+const (
+	Installed    PolicyCatalogItemStatus = "installed"
+	NotInstalled PolicyCatalogItemStatus = "not_installed"
+)
+
+// Valid indicates whether the value is a known member of the PolicyCatalogItemStatus enum.
+func (e PolicyCatalogItemStatus) Valid() bool {
+	switch e {
+	case Installed:
+		return true
+	case NotInstalled:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PolicyCatalogResponseAvailabilityScope.
+const (
+	Deployed   PolicyCatalogResponseAvailabilityScope = "deployed"
+	OrgManaged PolicyCatalogResponseAvailabilityScope = "org_managed"
+)
+
+// Valid indicates whether the value is a known member of the PolicyCatalogResponseAvailabilityScope enum.
+func (e PolicyCatalogResponseAvailabilityScope) Valid() bool {
+	switch e {
+	case Deployed:
+		return true
+	case OrgManaged:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ProvisioningType.
 const (
 	External ProvisioningType = "external"
@@ -1713,31 +1815,31 @@ func (e ShadowFindingSummaryKind) Valid() bool {
 
 // Defines values for ShadowProviderSpecProvider.
 const (
-	Anthropic ShadowProviderSpecProvider = "anthropic"
-	Bedrock   ShadowProviderSpecProvider = "bedrock"
-	Custom    ShadowProviderSpecProvider = "custom"
-	Foundry   ShadowProviderSpecProvider = "foundry"
-	Github    ShadowProviderSpecProvider = "github"
-	Google    ShadowProviderSpecProvider = "google"
-	Openai    ShadowProviderSpecProvider = "openai"
+	ShadowProviderSpecProviderAnthropic ShadowProviderSpecProvider = "anthropic"
+	ShadowProviderSpecProviderBedrock   ShadowProviderSpecProvider = "bedrock"
+	ShadowProviderSpecProviderCustom    ShadowProviderSpecProvider = "custom"
+	ShadowProviderSpecProviderFoundry   ShadowProviderSpecProvider = "foundry"
+	ShadowProviderSpecProviderGithub    ShadowProviderSpecProvider = "github"
+	ShadowProviderSpecProviderGoogle    ShadowProviderSpecProvider = "google"
+	ShadowProviderSpecProviderOpenai    ShadowProviderSpecProvider = "openai"
 )
 
 // Valid indicates whether the value is a known member of the ShadowProviderSpecProvider enum.
 func (e ShadowProviderSpecProvider) Valid() bool {
 	switch e {
-	case Anthropic:
+	case ShadowProviderSpecProviderAnthropic:
 		return true
-	case Bedrock:
+	case ShadowProviderSpecProviderBedrock:
 		return true
-	case Custom:
+	case ShadowProviderSpecProviderCustom:
 		return true
-	case Foundry:
+	case ShadowProviderSpecProviderFoundry:
 		return true
-	case Github:
+	case ShadowProviderSpecProviderGithub:
 		return true
-	case Google:
+	case ShadowProviderSpecProviderGoogle:
 		return true
-	case Openai:
+	case ShadowProviderSpecProviderOpenai:
 		return true
 	default:
 		return false
@@ -2393,6 +2495,23 @@ type AgentCreatedBy struct {
 	Id string `json:"id"`
 }
 
+// AgentDeleteResponse defines model for AgentDeleteResponse.
+type AgentDeleteResponse struct {
+	Warnings []AgentDeleteWarning `json:"warnings"`
+}
+
+// AgentDeleteWarning defines model for AgentDeleteWarning.
+type AgentDeleteWarning struct {
+	// Code Machine-readable warning code, for example AGENT_IDENTITY_OUTSIDE_PIPELINE
+	Code string `json:"code"`
+
+	// Environments Environments the warning concerns
+	Environments []string `json:"environments"`
+
+	// Message What the user must do next
+	Message string `json:"message"`
+}
+
 // AgentIdentityActionRequest Request body for regenerating an AgentID secret
 type AgentIdentityActionRequest struct {
 	// Environment Environment name to regenerate the AgentID secret in
@@ -2701,8 +2820,18 @@ type AgentRegistryCreatedBy struct {
 	Id          string `json:"id"`
 }
 
+// AgentRegistryDetail The agent's registry details on GET agent with `view=registry`: its deployment and governance in each environment. What the agent is (description, labels, creator, kind, hosting, interface) is in the agent response itself, so it is not repeated here.
+type AgentRegistryDetail struct {
+	// Environments The environments of the agent's project pipeline, in pipeline order.
+	Environments []AgentRegistryEnvironment `json:"environments"`
+
+	// ProjectDisplayName The display name of the agent's project. Absent when the project could not be read; show its name instead.
+	ProjectDisplayName *string `json:"projectDisplayName,omitempty"`
+}
+
 // AgentRegistryEnvironment The agent in one environment.
 type AgentRegistryEnvironment struct {
+	// DeploymentStatus On the list (GET /orgs/{org}/agents?view=registry), the status comes from the release binding alone: active means the binding is applied, not that the agent's pods are ready, so an agent that is still starting or fails to start shows as active. The single-agent view (GET .../agents/{agent}?view=registry) also checks the pods and reports in-progress or failed for those.
 	DeploymentStatus AgentRegistryEnvironmentDeploymentStatus `json:"deploymentStatus"`
 	DisplayName      string                                   `json:"displayName"`
 
@@ -2717,7 +2846,7 @@ type AgentRegistryEnvironment struct {
 	Name           string                     `json:"name"`
 }
 
-// AgentRegistryEnvironmentDeploymentStatus defines model for AgentRegistryEnvironment.DeploymentStatus.
+// AgentRegistryEnvironmentDeploymentStatus On the list (GET /orgs/{org}/agents?view=registry), the status comes from the release binding alone: active means the binding is applied, not that the agent's pods are ready, so an agent that is still starting or fails to start shows as active. The single-agent view (GET .../agents/{agent}?view=registry) also checks the pods and reports in-progress or failed for those.
 type AgentRegistryEnvironmentDeploymentStatus string
 
 // AgentRegistryGovernance The agent's governance in one environment, read from existing config. Returned on the single-agent view (GET agent with `view=registry`) only.
@@ -2734,10 +2863,16 @@ type AgentRegistryGovernance struct {
 	// LlmConfigurations The agent's LLM configurations here, each with its provider and guardrails.
 	LlmConfigurations []AgentRegistryLLMConfiguration `json:"llmConfigurations"`
 	Monitors          []AgentRegistryMonitor          `json:"monitors"`
+
+	// Unavailable The sections that could not be read. Their fields are empty because of that, not because nothing is configured.
+	Unavailable *[]AgentRegistryGovernanceUnavailable `json:"unavailable,omitempty"`
 }
 
 // AgentRegistryGovernanceAgentIdStatus The agent's AgentID here; absent when none was requested.
 type AgentRegistryGovernanceAgentIdStatus string
+
+// AgentRegistryGovernanceUnavailable defines model for AgentRegistryGovernance.Unavailable.
+type AgentRegistryGovernanceUnavailable string
 
 // AgentRegistryInboundSecurity Who may call the agent here, from the security on its endpoint.
 type AgentRegistryInboundSecurity struct {
@@ -2764,7 +2899,7 @@ type AgentRegistryMonitor struct {
 	Status      string `json:"status"`
 }
 
-// AgentRegistryRecord The agent's org-level registry record, returned only with `view=registry`. Read from existing data: the agent's component, its AgentID record and its configurations.
+// AgentRegistryRecord The agent's org-level registry record, returned on the org agent list with `view=registry`. Read from existing data: the agent's component, its AgentID record and its configurations.
 type AgentRegistryRecord struct {
 	CreatedAt time.Time `json:"createdAt"`
 
@@ -2831,6 +2966,9 @@ type AgentResponse struct {
 	// HealthChecks Startup, readiness and liveness checks for the agent's container. A check that is not set uses the default: startup and readiness are TCP checks on the agent's port, and there is no liveness check.
 	HealthChecks *HealthChecks `json:"healthChecks,omitempty"`
 
+	// ImageScan How the build's vulnerability scan treats what it finds, saved for the build workflow to read. Only a workflow that scans the image and declares the imageScan parameter applies it. The update is refused unless the agent's build workflow declares imageScan, so it is refused for an agent on the workflows this service installs, which don't scan. A ClusterWorkflow is checked only where the API in front of OpenChoreo lets it be read; where it can't be, the setting is saved unchecked, and reading it back doesn't mean the agent's builds apply it. Sending imageScan replaces the whole saved object: a field left out falls back to that workflow's default, not to the saved value. To change one field, send the other as read.
+	ImageScan *ImageScan `json:"imageScan,omitempty"`
+
 	// InputInterface Endpoint configurations
 	InputInterface *InputInterface `json:"inputInterface,omitempty"`
 
@@ -2846,8 +2984,8 @@ type AgentResponse struct {
 	ProjectName  string       `json:"projectName"`
 	Provisioning Provisioning `json:"provisioning"`
 
-	// Registry The agent's org-level registry record, returned only with `view=registry`. Read from existing data: the agent's component, its AgentID record and its configurations.
-	Registry *AgentRegistryRecord `json:"registry,omitempty"`
+	// Registry The agent's registry details on GET agent with `view=registry`: its deployment and governance in each environment. What the agent is (description, labels, creator, kind, hosting, interface) is in the agent response itself, so it is not repeated here.
+	Registry *AgentRegistryDetail `json:"registry,omitempty"`
 
 	// Status Current status of the agent
 	Status *string `json:"status,omitempty"`
@@ -2875,7 +3013,7 @@ type AgentSummary struct {
 	ProjectDisplayName string `json:"projectDisplayName"`
 	ProjectName        string `json:"projectName"`
 
-	// Registry The agent's org-level registry record, returned only with `view=registry`. Read from existing data: the agent's component, its AgentID record and its configurations.
+	// Registry The agent's org-level registry record, returned on the org agent list with `view=registry`. Read from existing data: the agent's component, its AgentID record and its configurations.
 	Registry *AgentRegistryRecord `json:"registry,omitempty"`
 }
 
@@ -3281,6 +3419,9 @@ type ConfigResponse struct {
 	// not off). The console hides Events when false. Absent is treated as
 	// false.
 	EventsEnabled *bool `json:"eventsEnabled,omitempty"`
+
+	// IdentityControlPlaneEnabled Whether this deployment manages agent identities through the identity control plane. Absent is treated as false.
+	IdentityControlPlaneEnabled *bool `json:"identityControlPlaneEnabled,omitempty"`
 
 	// ObserverBaseUrl Base URL for the agent-manager-observer service
 	ObserverBaseUrl string `json:"observerBaseUrl"`
@@ -3847,6 +3988,9 @@ type DeployAgentRequest struct {
 
 	// Env Environment variables
 	Env *[]EnvironmentVariable `json:"env,omitempty"`
+
+	// ExpectedEnvironment The environment the caller expects the deploy to land in, the deployment pipeline's first. If the pipeline's first environment is another, the deploy is refused with 409 before anything is written.
+	ExpectedEnvironment *string `json:"expectedEnvironment,omitempty"`
 
 	// Files File mounts
 	Files *[]FileMount `json:"files,omitempty"`
@@ -4963,6 +5107,18 @@ type IdentitySecurity struct {
 	Enabled *bool `json:"enabled,omitempty"`
 }
 
+// ImageScan How the build's vulnerability scan treats what it finds, saved for the build workflow to read. Only a workflow that scans the image and declares the imageScan parameter applies it. The update is refused unless the agent's build workflow declares imageScan, so it is refused for an agent on the workflows this service installs, which don't scan. A ClusterWorkflow is checked only where the API in front of OpenChoreo lets it be read; where it can't be, the setting is saved unchecked, and reading it back doesn't mean the agent's builds apply it. Sending imageScan replaces the whole saved object: a field left out falls back to that workflow's default, not to the saved value. To change one field, send the other as read.
+type ImageScan struct {
+	// FailBuild Whether what the scan finds fails the build. When false, the scan still reports it and the image is published.
+	FailBuild *bool `json:"failBuild,omitempty"`
+
+	// Severity The lowest severity the scan reports and fails on.
+	Severity *ImageScanSeverity `json:"severity,omitempty"`
+}
+
+// ImageScanSeverity The lowest severity the scan reports and fails on.
+type ImageScanSeverity string
+
 // InputInterface Endpoint configurations
 type InputInterface struct {
 	// BasePath Base path for the endpoint
@@ -5120,33 +5276,6 @@ type LLMPolicy struct {
 	// Name Policy name
 	Name  string          `json:"name"`
 	Paths []LLMPolicyPath `json:"paths"`
-
-	// Version Policy version
-	Version string `json:"version"`
-}
-
-// LLMPolicyAvailabilityResponse defines model for LLMPolicyAvailabilityResponse.
-type LLMPolicyAvailabilityResponse struct {
-	Count int32                 `json:"count"`
-	List  []LLMPolicyDefinition `json:"list"`
-}
-
-// LLMPolicyDefinition defines model for LLMPolicyDefinition.
-type LLMPolicyDefinition struct {
-	// Description Policy description
-	Description *string `json:"description,omitempty"`
-
-	// DisplayName Human-readable policy name
-	DisplayName *string `json:"displayName,omitempty"`
-
-	// Name Policy name
-	Name string `json:"name"`
-
-	// Parameters JSON-Schema describing the user-configurable parameters
-	Parameters *map[string]interface{} `json:"parameters,omitempty"`
-
-	// SystemParameters JSON-Schema describing operator-level (gateway config) parameters
-	SystemParameters *map[string]interface{} `json:"systemParameters,omitempty"`
 
 	// Version Policy version
 	Version string `json:"version"`
@@ -5602,21 +5731,6 @@ type MCPPolicy struct {
 
 	// Params Policy-specific parameters
 	Params *map[string]interface{} `json:"params,omitempty"`
-
-	// Version Policy version
-	Version string `json:"version"`
-}
-
-// MCPPolicyAvailabilityResponse defines model for MCPPolicyAvailabilityResponse.
-type MCPPolicyAvailabilityResponse struct {
-	Count int32                    `json:"count"`
-	List  []MCPPolicyAvailableItem `json:"list"`
-}
-
-// MCPPolicyAvailableItem defines model for MCPPolicyAvailableItem.
-type MCPPolicyAvailableItem struct {
-	// Name Policy name
-	Name string `json:"name"`
 
 	// Version Policy version
 	Version string `json:"version"`
@@ -6275,6 +6389,71 @@ type PaginationInfo struct {
 	// Offset Number of items skipped
 	Offset int `json:"offset"`
 }
+
+// PolicyCatalogGatewayRef defines model for PolicyCatalogGatewayRef.
+type PolicyCatalogGatewayRef struct {
+	// Id Gateway ID
+	Id string `json:"id"`
+
+	// Name Gateway name
+	Name string `json:"name"`
+}
+
+// PolicyCatalogItem defines model for PolicyCatalogItem.
+type PolicyCatalogItem struct {
+	// Categories Policy categories
+	Categories []string `json:"categories"`
+
+	// Description Policy description
+	Description *string `json:"description,omitempty"`
+
+	// DisplayName Human-readable policy name
+	DisplayName *string `json:"displayName,omitempty"`
+
+	// MissingOn Checked gateways that do not have the policy installed
+	MissingOn *[]PolicyCatalogGatewayRef `json:"missingOn,omitempty"`
+
+	// Name Policy name
+	Name string `json:"name"`
+
+	// Parameters JSON-Schema describing the user-configurable parameters
+	Parameters *map[string]interface{} `json:"parameters,omitempty"`
+
+	// Source Where the definition comes from. "hub" is published in the policy hub; "custom" is an organization-managed policy reported by a gateway.
+	Source PolicyCatalogItemSource `json:"source"`
+
+	// Status Whether the policy is installed on every checked gateway.
+	Status PolicyCatalogItemStatus `json:"status"`
+
+	// SystemParameters JSON-Schema describing operator-level (gateway config) parameters
+	SystemParameters *map[string]interface{} `json:"systemParameters,omitempty"`
+
+	// Version Policy version
+	Version string `json:"version"`
+}
+
+// PolicyCatalogItemSource Where the definition comes from. "hub" is published in the policy hub; "custom" is an organization-managed policy reported by a gateway.
+type PolicyCatalogItemSource string
+
+// PolicyCatalogItemStatus Whether the policy is installed on every checked gateway.
+type PolicyCatalogItemStatus string
+
+// PolicyCatalogResponse defines model for PolicyCatalogResponse.
+type PolicyCatalogResponse struct {
+	// AvailabilityKnown False when none of the checked gateways has reported its policies yet, so installed/not_installed is not known
+	AvailabilityKnown bool `json:"availabilityKnown"`
+
+	// AvailabilityScope Which gateways availability was checked against. "deployed" is the gateways the resource is deployed to; "org_managed" is the organization's active managed gateways.
+	AvailabilityScope PolicyCatalogResponseAvailabilityScope `json:"availabilityScope"`
+	Count             int32                                  `json:"count"`
+
+	// HubAvailable Whether the policy hub was reachable (or cached) when the catalog was built
+	HubAvailable bool                `json:"hubAvailable"`
+	List         []PolicyCatalogItem `json:"list"`
+}
+
+// PolicyCatalogResponseAvailabilityScope Which gateways availability was checked against. "deployed" is the gateways the resource is deployed to; "org_managed" is the organization's active managed gateways.
+type PolicyCatalogResponseAvailabilityScope string
 
 // ProjectListItem defines model for ProjectListItem.
 type ProjectListItem struct {
@@ -7775,6 +7954,9 @@ type UpdateAgentBuildParametersRequest struct {
 	// HealthChecks Startup, readiness and liveness checks for the agent's container. A check that is not set uses the default: startup and readiness are TCP checks on the agent's port, and there is no liveness check.
 	HealthChecks *HealthChecks `json:"healthChecks,omitempty"`
 
+	// ImageScan How the build's vulnerability scan treats what it finds, saved for the build workflow to read. Only a workflow that scans the image and declares the imageScan parameter applies it. The update is refused unless the agent's build workflow declares imageScan, so it is refused for an agent on the workflows this service installs, which don't scan. A ClusterWorkflow is checked only where the API in front of OpenChoreo lets it be read; where it can't be, the setting is saved unchecked, and reading it back doesn't mean the agent's builds apply it. Sending imageScan replaces the whole saved object: a field left out falls back to that workflow's default, not to the saved value. To change one field, send the other as read.
+	ImageScan *ImageScan `json:"imageScan,omitempty"`
+
 	// InputInterface Endpoint configurations
 	InputInterface InputInterface `json:"inputInterface"`
 	Provisioning   Provisioning   `json:"provisioning"`
@@ -8449,6 +8631,15 @@ type ListMCPProxiesParams struct {
 	Offset *int32 `form:"offset,omitempty" json:"offset,omitempty"`
 }
 
+// ListAvailableMCPPoliciesParams defines parameters for ListAvailableMCPPolicies.
+type ListAvailableMCPPoliciesParams struct {
+	// ProxyId MCP proxy handle (same identifier as /mcp-proxies/{proxyId}). When set, scope the result to the gateways this MCP proxy is deployed to, instead of every active managed gateway in the organization.
+	ProxyId *string `form:"proxyId,omitempty" json:"proxyId,omitempty"`
+
+	// EnvironmentUuid Environment UUID; with proxyId, availability is checked only against the gateways of the proxy's binding in this environment.
+	EnvironmentUuid *openapi_types.UUID `form:"environmentUuid,omitempty" json:"environmentUuid,omitempty"`
+}
+
 // ListProjectsParams defines parameters for ListProjects.
 type ListProjectsParams struct {
 	// Limit Maximum number of results to return
@@ -8472,7 +8663,7 @@ type ListAgentsParams struct {
 
 // GetAgentParams defines parameters for GetAgent.
 type GetAgentParams struct {
-	// View `registry` adds the agent's registry record, with its governance in each environment, for the org-level agent overview. Leave it out for the agent details alone.
+	// View `registry` adds the agent's deployment and governance in each environment (`registry`), for the org-level agent overview. Leave it out for the agent details alone.
 	View *GetAgentParamsView `form:"view,omitempty" json:"view,omitempty"`
 }
 

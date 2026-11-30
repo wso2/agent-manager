@@ -80,6 +80,11 @@ type Options struct {
 	// ExtraAPIRoutes registers additional routes onto the authenticated /api/v1 sub-mux.
 	// Use this to inject deployment-specific routes without modifying the core handler.
 	ExtraAPIRoutes func(mux *http.ServeMux, params *wiring.AppParams)
+	// ExtraAuthorizedAPIRoutes registers additional /api/v1 routes through the core
+	// route registrar, so they carry a permission check, audit policy and event
+	// publishing exactly like core routes. Prefer it over ExtraAPIRoutes for any
+	// route that reads or changes an organization's resources.
+	ExtraAuthorizedAPIRoutes api.AuthorizedAPIRoutes
 	// GatewayConfigApplier patches the gateway runtime config when an identity provider
 	// changes, keeping the gateway and the AMS mirror in sync. nil (the open-source
 	// default) preserves the script-driven behavior; cloud deployments inject an
@@ -143,6 +148,10 @@ type Options struct {
 	// deployments inject a check against their billing system. See
 	// services.EntitlementChecker.
 	EntitlementChecker services.EntitlementChecker
+	// ComponentImageCleaner deletes a deleted agent's build images from the image
+	// registry. nil (the open-source default) leaves them in the registry. See
+	// services.ComponentImageCleaner.
+	ComponentImageCleaner services.ComponentImageCleaner
 	// ResourceLabels are stamped on every Component and ReleaseBinding Agent
 	// Manager writes to OpenChoreo. nil (the open-source default) stamps none;
 	// cloud deployments inject their own, e.g. the product label WSO2 Cloud's
@@ -215,6 +224,9 @@ func Run(authProvider occlient.AuthProvider, secretProvider secretmanagersvc.Pro
 
 	// Get the raw DB instance without context - repositories will add context per-operation
 	database := db.GetDB()
+	// Open the advisory lock pool now, so an unreachable database fails startup
+	// rather than the first lock (see db.GetLockDB).
+	db.GetLockDB()
 
 	// Select the gateway-manifest cache backend before anything reads or writes it —
 	// see services.SetGatewayManifestCacheBackend's doc comment for why this is a
@@ -288,6 +300,7 @@ func Run(authProvider occlient.AuthProvider, secretProvider secretmanagersvc.Pro
 	}
 	dependencies.RepositoryService.SetCommitProvider(opts.RepositoryCommitProvider)
 	dependencies.AgentManagerService.SetEntitlementChecker(opts.EntitlementChecker)
+	dependencies.AgentManagerService.SetComponentImageCleaner(opts.ComponentImageCleaner)
 
 	// Background workers have no request behind them, so nothing installs a
 	// recorder on their contexts the way the HTTP middleware does. Install one
@@ -397,7 +410,7 @@ func Run(authProvider occlient.AuthProvider, secretProvider secretmanagersvc.Pro
 	recordStartupPosture(dependencies.AuditRecorder)
 
 	// Create main API server handler
-	handler := api.MakeHTTPHandlerWithPolicy(dependencies, opts.ExtraAPIRoutes, opts.APIMiddleware, opts.WorkloadGuard)
+	handler := api.MakeHTTPHandlerWithPolicy(dependencies, opts.ExtraAPIRoutes, opts.APIMiddleware, opts.WorkloadGuard, opts.ExtraAuthorizedAPIRoutes)
 	mainServer := &http.Server{
 		Addr:           fmt.Sprintf("%s:%d", cfg.ServerHost, cfg.ServerPort),
 		Handler:        handler,

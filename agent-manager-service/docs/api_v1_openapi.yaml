@@ -765,10 +765,36 @@ paths:
           schema:
             type: string
       responses:
+        "200":
+          description: >-
+            Agent deleted, with follow-up for the user. In CP-managed identity
+            mode, an AGENT_IDENTITY_OUTSIDE_PIPELINE warning names environments
+            outside the current project deployment pipeline where the agent's
+            AgentID may remain. It is removed there through the identity
+            provider, since the agent no longer exists to retry from.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgentDeleteResponse"
         "204":
           description: Agent deleted successfully
         "404":
           description: Agent not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: >-
+            Agent deletion is blocked, for example because the project's
+            identity source changed and must be reconciled in the identity
+            provider first.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "503":
+          description: Identity cleanup or agent deletion did not complete; retry deletion.
           content:
             application/json:
               schema:
@@ -786,7 +812,10 @@ paths:
       description: >-
         Saves the agent's build parameters. They take effect with the next build.
         healthChecks replaces the saved health checks when sent (an empty object
-        goes back to the defaults) and keeps them when omitted.
+        goes back to the defaults) and keeps them when omitted. imageScan works
+        the same way: when sent it replaces the whole saved object, so a field
+        left out falls back to the build workflow's default, not to the saved
+        value.
       operationId: updateAgentBuildParameters
       parameters:
         - name: agentName
@@ -1317,7 +1346,8 @@ paths:
         "409":
           description: >-
             The agent is an API agent and the target environment has no ingress gateway to serve it (code
-            `ENVIRONMENT_HAS_NO_GATEWAY`)
+            `ENVIRONMENT_HAS_NO_GATEWAY`), or the deployment pipeline's first environment is not
+            `expectedEnvironment` (code `DEPLOY_ENVIRONMENT_MISMATCH`)
           content:
             application/json:
               schema:
@@ -4219,6 +4249,7 @@ paths:
             application/json:
               schema:
                 type: array
+                maxItems: 1000
                 items:
                   $ref: "#/components/schemas/AgentIdentityEnvironmentView"
         "401":
@@ -6181,7 +6212,7 @@ paths:
       tags:
         - LLM Providers
       summary: List available LLM guardrail policies
-      description: Returns full guardrail policy definitions (including parameter schemas) reported by active gateways in the organization. When providerId is given, the result is scoped to the gateways that provider is currently deployed to; otherwise it covers every active gateway in the organization.
+      description: Returns the merged LLM guardrail policy catalog (policy hub plus gateway-reported policies, including parameter schemas) with per-gateway installation status. When providerId is given, availability is checked against the gateways that provider is currently deployed to; otherwise against the organization's active managed gateways.
       operationId: listAvailableLLMPolicies
       parameters:
         - name: providerId
@@ -6193,11 +6224,11 @@ paths:
             format: uuid
       responses:
         "200":
-          description: Available LLM guardrail policies
+          description: Merged LLM guardrail policy catalog
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/LLMPolicyAvailabilityResponse"
+                $ref: "#/components/schemas/PolicyCatalogResponse"
         "401":
           description: Unauthorized
           content:
@@ -7001,17 +7032,43 @@ paths:
       tags:
         - MCP Proxies
       summary: List available MCP policies
-      description: Returns MCP policy names and versions reported by active gateways.
+      description: Returns the merged MCP policy catalog (policy hub plus gateway-reported policies) with per-gateway installation status.
       operationId: listAvailableMCPPolicies
+      parameters:
+        - name: proxyId
+          in: query
+          required: false
+          description: MCP proxy handle (same identifier as /mcp-proxies/{proxyId}). When set, scope the result to the gateways this MCP proxy is deployed to, instead of every active managed gateway in the organization.
+          schema:
+            type: string
+        - name: environmentUuid
+          in: query
+          required: false
+          description: Environment UUID; with proxyId, availability is checked only against the gateways of the proxy's binding in this environment.
+          schema:
+            type: string
+            format: uuid
       responses:
         "200":
-          description: Available MCP policies
+          description: Merged MCP policy catalog
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/MCPPolicyAvailabilityResponse"
+                $ref: "#/components/schemas/PolicyCatalogResponse"
+        "400":
+          description: Invalid environmentUuid
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "401":
           description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: MCP proxy not found
           content:
             application/json:
               schema:
@@ -8640,7 +8697,9 @@ paths:
               - ARCHIVED
       responses:
         "200":
-          description: Successfully retrieved deployments
+          description: >-
+            Successfully retrieved deployments. Each gateway contributes at most 20 deployments, so without a
+            gatewayId filter the list can hold up to 20 per gateway.
           content:
             application/json:
               schema:
@@ -9241,6 +9300,8 @@ paths:
             application/json:
               schema:
                 type: array
+                # The service returns at most 20 deployments (maxDeploymentsPerAPI).
+                maxItems: 20
                 items:
                   $ref: "#/components/schemas/LLMDeploymentResponse"
         "400":
@@ -16037,6 +16098,9 @@ components:
             destinations, that is, whether it runs an event bus (EVENTS_MODE is
             not off). The console hides Events when false. Absent is treated as
             false.
+        identityControlPlaneEnabled:
+          type: boolean
+          description: Whether this deployment manages agent identities through the identity control plane. Absent is treated as false.
 
     CreateLLMAPIKeyRequest:
       type: object
@@ -16555,6 +16619,8 @@ components:
           $ref: "#/components/schemas/InputInterface"
         healthChecks:
           $ref: "#/components/schemas/HealthChecks"
+        imageScan:
+          $ref: "#/components/schemas/ImageScan"
         configurations:
           $ref: "#/components/schemas/Configurations"
 
@@ -16879,6 +16945,8 @@ components:
           $ref: "#/components/schemas/InputInterface"
         healthChecks:
           $ref: "#/components/schemas/HealthChecks"
+        imageScan:
+          $ref: "#/components/schemas/ImageScan"
         build:
           $ref: "#/components/schemas/Build"
         kindName:
@@ -17554,6 +17622,12 @@ components:
         imageId:
           type: string
           description: Container image ID to deploy
+        expectedEnvironment:
+          type: string
+          description: >-
+            The environment the caller expects the deploy to land in, the deployment pipeline's first.
+            If the pipeline's first environment is another, the deploy is refused with 409 before
+            anything is written.
         env:
           type: array
           description: Environment variables
@@ -17793,6 +17867,35 @@ components:
           type: integer
           minimum: 1
           description: Failed checks in a row before the check is treated as failed.
+    ImageScan:
+      type: object
+      description: >-
+        How the build's vulnerability scan treats what it finds, saved for the
+        build workflow to read. Only a workflow that scans the image and
+        declares the imageScan parameter applies it. The update is refused
+        unless the agent's build workflow declares imageScan, so it is refused
+        for an agent on the workflows this service installs, which don't
+        scan. A ClusterWorkflow
+        is checked only where the API in front of OpenChoreo lets it be read;
+        where it can't be, the setting is saved unchecked, and reading it back
+        doesn't mean the agent's builds apply it. Sending
+        imageScan replaces the whole saved object: a field left out falls back
+        to that workflow's default, not to the saved value. To change one
+        field, send the other as read.
+      properties:
+        failBuild:
+          type: boolean
+          description: >-
+            Whether what the scan finds fails the build. When false, the scan
+            still reports it and the image is published.
+        severity:
+          type: string
+          enum:
+            - CRITICAL
+            - HIGH
+            - MEDIUM
+          description: >-
+            The lowest severity the scan reports and fails on.
     InputInterfaceSchema:
       type: object
       properties:
@@ -18977,6 +19080,35 @@ components:
       required:
         - message
         - code
+
+    AgentDeleteResponse:
+      type: object
+      properties:
+        warnings:
+          type: array
+          items:
+            $ref: "#/components/schemas/AgentDeleteWarning"
+      required:
+        - warnings
+
+    AgentDeleteWarning:
+      type: object
+      properties:
+        code:
+          type: string
+          description: Machine-readable warning code, for example AGENT_IDENTITY_OUTSIDE_PIPELINE
+        message:
+          type: string
+          description: What the user must do next
+        environments:
+          type: array
+          items:
+            type: string
+          description: Environments the warning concerns
+      required:
+        - code
+        - message
+        - environments
 
     AgentTypeSubtype:
       type: object
@@ -22046,33 +22178,6 @@ components:
             type: object
             additionalProperties: true
 
-    MCPPolicyAvailabilityResponse:
-      type: object
-      required:
-        - count
-        - list
-      properties:
-        count:
-          type: integer
-          format: int32
-        list:
-          type: array
-          items:
-            $ref: "#/components/schemas/MCPPolicyAvailableItem"
-
-    MCPPolicyAvailableItem:
-      type: object
-      required:
-        - name
-        - version
-      properties:
-        name:
-          type: string
-          description: Policy name
-        version:
-          type: string
-          description: Policy version
-
     MCPServerInfoFetchRequest:
       type: object
       properties:
@@ -22355,25 +22460,27 @@ components:
           additionalProperties: true
           description: Policy parameters
 
-    LLMPolicyAvailabilityResponse:
+    PolicyCatalogGatewayRef:
       type: object
       required:
-        - count
-        - list
+        - id
+        - name
       properties:
-        count:
-          type: integer
-          format: int32
-        list:
-          type: array
-          items:
-            $ref: "#/components/schemas/LLMPolicyDefinition"
+        id:
+          type: string
+          description: Gateway ID
+        name:
+          type: string
+          description: Gateway name
 
-    LLMPolicyDefinition:
+    PolicyCatalogItem:
       type: object
       required:
         - name
         - version
+        - source
+        - status
+        - categories
       properties:
         name:
           type: string
@@ -22390,6 +22497,28 @@ components:
         description:
           type: string
           description: Policy description
+        source:
+          type: string
+          enum:
+            - hub
+            - custom
+          description: Where the definition comes from. "hub" is published in the policy hub; "custom" is an organization-managed policy reported by a gateway.
+        status:
+          type: string
+          enum:
+            - installed
+            - not_installed
+          description: Whether the policy is installed on every checked gateway.
+        missingOn:
+          type: array
+          items:
+            $ref: "#/components/schemas/PolicyCatalogGatewayRef"
+          description: Checked gateways that do not have the policy installed
+        categories:
+          type: array
+          items:
+            type: string
+          description: Policy categories
         parameters:
           type: object
           additionalProperties: true
@@ -22398,6 +22527,35 @@ components:
           type: object
           additionalProperties: true
           description: JSON-Schema describing operator-level (gateway config) parameters
+
+    PolicyCatalogResponse:
+      type: object
+      required:
+        - count
+        - list
+        - hubAvailable
+        - availabilityScope
+        - availabilityKnown
+      properties:
+        count:
+          type: integer
+          format: int32
+        list:
+          type: array
+          items:
+            $ref: "#/components/schemas/PolicyCatalogItem"
+        hubAvailable:
+          type: boolean
+          description: Whether the policy hub was reachable (or cached) when the catalog was built
+        availabilityScope:
+          type: string
+          enum:
+            - deployed
+            - org_managed
+          description: Which gateways availability was checked against. "deployed" is the gateways the resource is deployed to; "org_managed" is the organization's active managed gateways.
+        availabilityKnown:
+          type: boolean
+          description: False when none of the checked gateways has reported its policies yet, so installed/not_installed is not known
 
     LLMRateLimitingConfig:
       type: object

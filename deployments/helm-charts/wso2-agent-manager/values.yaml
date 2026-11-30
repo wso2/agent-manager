@@ -342,14 +342,17 @@ agentManagerService:
 
     # OIDC configuration for Thunder integration
     oidc:
+      # checkov:skip=CKV_SECRET_6:OAuth endpoint URL
       tokenUrl: "http://amp-thunder-extension-service.amp-thunder.svc.cluster.local:8090/oauth2/token"
       clientId: "amp-api-client"
-      # Set existingSecret to read the client credential from an existing Secret.
+      # Defaults to amp-platform-oauth in this namespace when no inline secret is supplied.
+      # Set existingSecret to read the client credential from another Secret.
       # After updating that Secret, restart the Agent Manager service Deployment
       # so its pods read the new value.
       existingSecret: ""
+      # checkov:skip=CKV_SECRET_6:Kubernetes Secret data key
       existingSecretKey: "idp-client-secret"
-      clientSecret: "amp-api-client-secret"
+      clientSecret: ""
       # Request organization tokens (build token, source code scan token) from
       # /ou/{ouId}/oauth2/token. On-prem runs a single organization, and its
       # Thunder 1.x has no such endpoint, so this stays false. Set true only for
@@ -467,6 +470,10 @@ agentManagerService:
         # checkov:skip=CKV_SECRET_6:Kubernetes Secret data key
         existingSecretKey: "gateway-manifest-cache-redis-password"
 
+    # Public WSO2 policy hub the policy catalog reads. Set baseUrl to "" to disable.
+    policyHub:
+      baseUrl: "https://db720294-98fd-40f4-85a1-cc6a3b65bc9a-prod.e1-us-east-azure.choreoapis.dev/api-platform/policy-hub-api/policy-hub-public/v1.0/policies"
+
     # Agent resource limits — operator-configured upper bounds enforced on PUT /resource-configs
     perAgentResourceLimits:
       maxReplicas: 10
@@ -509,12 +516,21 @@ agentManagerService:
       systemResourceIdentifier: ""
       # OAuth2 client ID of the system app (with Administrator role)
       clientId: "amp-system-client"
-      # OAuth2 client secret of the system app
-      clientSecret: "amp-system-client-secret"
+      # Defaults to amp-platform-oauth in this namespace when no inline secret is supplied.
+      clientSecret: ""
       # Reference to an existing secret containing the Thunder client secret
       existingSecret: ""
       # checkov:skip=CKV_SECRET_6:Kubernetes Secret data key
       existingSecretKey: "thunder-client-secret"
+    # Token audience check for identity-secured MCP servers. When enabled, the
+    # gateway accepts an MCP access token only if it was issued for that MCP
+    # server's URL, so a token for one MCP server is rejected on another.
+    # Agents must request their token with the MCP server's URL as the RFC 8707
+    # resource parameter (the console's token snippet already does this).
+    # Gateways whose mcp-auth policy is older than v1.3.0 skip the check.
+    # Boolean, not a quoted string, so setting it to false actually disables it.
+    mcpAudienceValidation:
+      enabled: true
   # Certificate configuration
   certificates:
     # REQUIRED: Kubernetes secret name containing TLS certificates
@@ -676,18 +692,6 @@ console:
     # When maxRequestBodyBytes is set, the console also holds it under that value
     # (less 8 KB for the rest of the save), e.g. 48 KB with a 56 KB limit.
     fileMountMaxFileBytes: 0
-    # Guardrails catalog URL for fetching available guardrail policies
-    guardrailsCatalogUrl: "https://db720294-98fd-40f4-85a1-cc6a3b65bc9a-prod.e1-us-east-azure.choreoapis.dev/api-platform/policy-hub-api/policy-hub-public/v1.0/policies?categories=AI,Guardrails&limit=50"
-    # Guardrails definition base URL for fetching policy definitions
-    guardrailsDefinitionBaseUrl: "https://db720294-98fd-40f4-85a1-cc6a3b65bc9a-prod.e1-us-east-azure.choreoapis.dev/api-platform/policy-hub-api/policy-hub-public/v1.0/policies"
-    # Guardrail capability flags — enable policies that require external system configuration.
-    # OOTB policies are always shown regardless of these flags.
-    guardrailCapabilities:
-      awsBedrock: false          # Unlocks: aws-bedrock-guardrail
-      azureContentSafety: false  # Unlocks: azure-content-safety-content-moderation
-      graniteGuardian: false     # Unlocks: granite-guardian-prompt-injection
-      nemoGuard: false           # Unlocks: nvidia-nemoguard-content-safety
-      semanticGuardrails: false  # Unlocks: semantic-prompt-guard, semantic-cache
     # Feature flags.
     featureFlags:
       # Shows the private Git repository option when building agents from source.

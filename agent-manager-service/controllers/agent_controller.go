@@ -261,6 +261,9 @@ func handleCommonErrors(w http.ResponseWriter, err error, fallbackMsg string) {
 	case errors.Is(err, utils.ErrEnvironmentHasNoGateway):
 		utils.WriteErrorResponseWithReason(w, http.StatusConflict,
 			"Environment has no ingress gateway", err.Error(), utils.ErrCodeEnvironmentHasNoGateway)
+	case errors.Is(err, utils.ErrDeployEnvironmentMismatch):
+		utils.WriteErrorResponseWithReason(w, http.StatusConflict,
+			"The agent would deploy to another environment than expected", err.Error(), utils.ErrCodeDeployEnvironmentMismatch)
 
 	// Authorization errors
 	case errors.Is(err, utils.ErrUnauthorized):
@@ -640,7 +643,7 @@ func (c *agentController) DeleteAgent(w http.ResponseWriter, r *http.Request) {
 	projName := r.PathValue(utils.PathParamProjName)
 	agentName := r.PathValue(utils.PathParamAgentName)
 
-	err := c.agentService.DeleteAgent(ctx, ouID, projName, agentName)
+	warnings, err := c.agentService.DeleteAgent(ctx, ouID, projName, agentName)
 	if err != nil {
 		log.Error("DeleteAgent: failed to delete agent", "error", err)
 		handleCommonErrors(w, err, "Failed to delete agent")
@@ -648,6 +651,16 @@ func (c *agentController) DeleteAgent(w http.ResponseWriter, r *http.Request) {
 	}
 	if c.eventsCleaner != nil {
 		c.eventsCleaner.RemoveForAgent(ctx, ouID, projName, agentName)
+	}
+	if len(warnings) > 0 {
+		response := spec.AgentDeleteResponse{Warnings: make([]spec.AgentDeleteWarning, 0, len(warnings))}
+		for _, warning := range warnings {
+			response.Warnings = append(response.Warnings, spec.AgentDeleteWarning{
+				Code: warning.Code, Message: warning.Message, Environments: warning.Environments,
+			})
+		}
+		utils.WriteSuccessResponse(w, http.StatusOK, response)
+		return
 	}
 	utils.WriteSuccessResponse(w, http.StatusNoContent, "")
 }
@@ -1030,6 +1043,12 @@ func (c *agentController) UpdateDeploymentState(w http.ResponseWriter, r *http.R
 		log.Error("UpdateDeploymentState: invalid state value", "state", payload.State)
 		utils.WriteErrorResponse(w, http.StatusBadRequest, "Invalid state value: must be 'Active' or 'Undeploy'")
 		return
+	}
+
+	if payload.State == utils.DeploymentStateActive {
+		growthanalytics.SetDimension(ctx, "action", "resumed-agent-deployment")
+	} else {
+		growthanalytics.SetDimension(ctx, "action", "suspended-agent-deployment")
 	}
 
 	// The gating permission is agent:suspend, but this route also resumes and

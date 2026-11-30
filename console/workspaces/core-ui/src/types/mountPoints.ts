@@ -24,8 +24,15 @@ export enum MountPoints {
     TopLeftPanel = "top-left-panel",
     TopRightPanel = "top-right-panel",
     TopLogo = "top-logo",
+    // Deprecated, and never rendered: the footer only keeps its own subcomponents,
+    // so a component placed in it is dropped. The console logs a warning for any
+    // module registered here. Use FooterLinks.
     BottomLeftPanel = "bottom-left-panel",
     BottomRightPanel = "bottom-right-panel",
+    // A deployment can add links to the console footer, such as Cookie Settings, by
+    // injecting a component here that reports them (see FooterLinksProps). When
+    // nothing is injected, the footer shows only the built-in links.
+    FooterLinks = "footer-links",
     LeftNavItem = "left-nav-item",
     // A deployment can inject its own environment create/delete drawer components
     // at these mount points. When nothing is injected, the built-in script-based
@@ -47,4 +54,15 @@ export enum MountPoints {
     // injected, or it reports nothing, the header lists the organizations the API
     // returns (the self-hosted default).
     OrganizationSwitcher = "organization-switcher",
+    // A deployment whose projects are managed in another app can inject the project
+    // overview's Settings action (see ProjectSettingsActionProps), for example a link
+    // that brings the user back to this page. When nothing is injected, the built-in
+    // Settings button opens the project's settings here, or in the app named by
+    // externalProjectManagementUrl (the self-hosted default).
+    ProjectSettingsAction = "project-settings-action",
+    // A deployment can add sections to a managed gateway's page, below the token
+    // issuers (see GatewayDetailsSectionProps), for example a way to configure the
+    // gateway's policies. When nothing is injected, the page shows only the built-in
+    // sections (the self-hosted default).
+    GatewayDetailsSection = "gateway-details-section",
 }
