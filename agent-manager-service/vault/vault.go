@@ -234,11 +234,27 @@ type Checker interface {
 	Check(ctx context.Context) error
 }
 
-// Check returns the first error of a loaded vault that can check itself.
+// WriteChecker is a Checker that can also tell whether new values can be
+// written and cleaned up, which only the writer needs.
+type WriteChecker interface {
+	Checker
+	CheckWrite(ctx context.Context) error
+}
+
+// Check returns the first error of a loaded vault that can check itself. The
+// writer is checked for everything writes and cleanup need; reader-only vaults
+// only for reads.
 func (s *Vaults) Check(ctx context.Context) error {
 	names := slices.Sorted(maps.Keys(s.byName))
 	for _, name := range names {
-		if c, ok := s.byName[name].(Checker); ok {
+		v := s.byName[name]
+		if w, ok := v.(WriteChecker); ok && name == s.writer.Provider() {
+			if err := w.CheckWrite(ctx); err != nil {
+				return fmt.Errorf("secret vault %q: %w", name, err)
+			}
+			continue
+		}
+		if c, ok := v.(Checker); ok {
 			if err := c.Check(ctx); err != nil {
 				return fmt.Errorf("secret vault %q: %w", name, err)
 			}

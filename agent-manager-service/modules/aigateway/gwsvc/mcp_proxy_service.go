@@ -1012,6 +1012,14 @@ func firstMapValue(values map[string]interface{}, keys ...string) interface{} {
 }
 
 func (s *MCPProxyService) prepareMCPUpstreamAuthForStorage(existing, updated *gwmodels.UpstreamAuth) (*gwmodels.UpstreamAuth, error) {
+	// An explicitly empty value clears the credential. Decide that before the
+	// stored reference is inherited below, or the old credential would stay.
+	if updated != nil && updated.Value != nil && *updated.Value == "" {
+		if updated.Header != nil && strings.TrimSpace(*updated.Header) != "" {
+			return nil, fmt.Errorf("%w: authentication header and value must be provided together", httpx.ErrInvalidInput)
+		}
+		return nil, nil //nolint:nilnil // Clearing the credential removes upstream auth.
+	}
 	auth := preserveUpstreamAuthCredential(existing, updated)
 	if auth == nil {
 		return nil, nil //nolint:nilnil // A nil auth value is valid when upstream auth is omitted.

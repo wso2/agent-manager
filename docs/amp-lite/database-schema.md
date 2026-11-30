@@ -210,9 +210,9 @@ openbao:
   kv_mount: secret
 ```
 
-For a server on the host, `OPENBAO_ADDR` must be reachable from inside the API container. The API accepts an `https://` origin, or plain `http://` only on a loopback host (`localhost`, `127.0.0.1`, `[::1]`); certificates are verified and redirects are refused. A dev server on the host reached from the container (for example `http://host.docker.internal:8200`) or on a Docker bridge IP is not loopback: set `OPENBAO_ALLOW_INSECURE_HTTP=true` only for such a disposable development or test server, since it sends the token unencrypted. Use HTTPS and a trusted CA outside local development. The health check creates one nonsecret probe value at `amp/healthz` in the mount and reads it back, and reports unhealthy unless the mount answers as KV v2. Give the token as a `${file:...}` or `${env:...}` reference rather than writing it into `amp.yaml`, and use a separate mount per AMP deployment.
+For a server on the host, `OPENBAO_ADDR` must be reachable from inside the API container. The API accepts an `https://` origin, or plain `http://` only on a loopback host (`localhost`, `127.0.0.1`, `[::1]`); certificates are verified and redirects are refused. A dev server on the host reached from the container (for example `http://host.docker.internal:8200`) or on a Docker bridge IP is not loopback: set `OPENBAO_ALLOW_INSECURE_HTTP=true` only for such a disposable development or test server, since it sends the token unencrypted. Use HTTPS and a trusted CA outside local development. The health check creates one nonsecret probe value at `amp/healthz` in the mount and reads it back, and reports unhealthy unless the mount answers as KV v2 and the token may create, read, destroy and delete values under `amp/`. Give the token as a `${file:...}` or `${env:...}` reference rather than writing it into `amp.yaml`, and use a separate mount per AMP deployment.
 
-For a mount named `secret`, the API token needs this OpenBao policy. The last two paths let an AppRole token renew itself and let AMP tell an expired token from a denied operation; tokens normally get them from OpenBao's `default` policy (kept in `agent-manager-service/vault/openbao/policy.hcl`; CI runs the OpenBao test with a token limited to it):
+For a mount named `secret`, the API token needs this OpenBao policy. It is kept in `agent-manager-service/vault/openbao/policy.hcl`, and the standalone bundle ships a copy as `openbao-policy.hcl`; CI runs the OpenBao tests with tokens limited to it. The last three paths let an AppRole token renew itself, let AMP tell an expired token from a denied operation, and let `/healthz` confirm the token may write and clean up values; tokens otherwise get them from OpenBao's `default` policy:
 
 ```hcl
 path "secret/data/amp/*" {
@@ -228,6 +228,9 @@ path "auth/token/lookup-self" {
   capabilities = ["read"]
 }
 path "auth/token/renew-self" {
+  capabilities = ["update"]
+}
+path "sys/capabilities-self" {
   capabilities = ["update"]
 }
 ```

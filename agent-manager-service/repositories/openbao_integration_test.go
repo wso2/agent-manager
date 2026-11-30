@@ -149,6 +149,20 @@ func TestStandaloneOpenBaoReferenceOnly(t *testing.T) {
 	// The health check passes on the configured mount and fails on one that does not exist, even for a token that
 	// may read anywhere: OpenBao answers 404 for both a missing key and a missing mount.
 	require.NoError(t, writer.(vault.Checker).Check(ctx))
+	require.NoError(t, writer.(vault.WriteChecker).CheckWrite(ctx), "the documented policy is enough to write and clean up")
+	require.NoError(t, vaults.Check(ctx))
+
+	// A token that can only read passes the read check once the probe exists, but not the writer's check.
+	kvMount := os.Getenv("OPENBAO_KV_MOUNT")
+	if kvMount == "" {
+		kvMount = "secret"
+	}
+	readOnly, err := openbao.New(os.Getenv("OPENBAO_ADDR"), staticOpenBaoToken(t, tokenWithPolicy(t, adminToken, "amp-api-read-only",
+		`path "`+kvMount+`/data/amp/*" { capabilities = ["read"] }
+path "sys/capabilities-self" { capabilities = ["update"] }`)), os.Getenv("OPENBAO_KV_MOUNT"), openBaoOptions()...)
+	require.NoError(t, err)
+	require.NoError(t, readOnly.Check(ctx))
+	require.ErrorContains(t, readOnly.CheckWrite(ctx), "lacks create on data, update on destroy, delete on metadata")
 	wrongMount, err := openbao.New(os.Getenv("OPENBAO_ADDR"), staticOpenBaoToken(t, adminToken), "amp-no-such-mount", openBaoOptions()...)
 	require.NoError(t, err)
 	require.ErrorContains(t, wrongMount.Check(ctx), "mount does not exist")
@@ -212,6 +226,9 @@ func tokenWithDocumentedPolicy(t *testing.T) string {
 	docs, err := os.ReadFile("../../docs/amp-lite/database-schema.md")
 	require.NoError(t, err)
 	require.Contains(t, string(docs), "```hcl\n"+string(policy)+"```", "the documented OpenBao policy must match vault/openbao/policy.hcl")
+	bundled, err := os.ReadFile("../../deployments/standalone/openbao-policy.hcl")
+	require.NoError(t, err)
+	require.Equal(t, string(policy), string(bundled), "the standalone bundle's openbao-policy.hcl must match vault/openbao/policy.hcl")
 	if mount := os.Getenv("OPENBAO_KV_MOUNT"); mount != "" && mount != "secret" {
 		policy = []byte(strings.ReplaceAll(string(policy), `"secret/`, `"`+mount+`/`))
 	}
@@ -238,6 +255,28 @@ func tokenWithDocumentedPolicy(t *testing.T) string {
 		} `json:"auth"`
 	}
 	call(http.MethodPost, "auth/token/create", map[string]any{"policies": []string{"amp-api-test"}, "no_default_policy": true, "ttl": "15m"}, &created)
+	require.NotEmpty(t, created.Auth.ClientToken)
+	return created.Auth.ClientToken
+}
+
+// tokenWithPolicy installs policy as name and returns a short-lived token limited to it.
+func tokenWithPolicy(t *testing.T, adminToken, name, policy string) string {
+	t.Helper()
+	adminCall(t, t.Context(), adminToken, http.MethodPut, "sys/policies/acl/"+name, map[string]string{"policy": policy})
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, strings.TrimRight(os.Getenv("OPENBAO_ADDR"), "/")+"/v1/auth/token/create",
+		strings.NewReader(`{"policies":["`+name+`"],"no_default_policy":true,"ttl":"5m"}`))
+	require.NoError(t, err)
+	req.Header.Set("X-Vault-Token", adminToken)
+	res, err := openBaoAdminClient.Do(req)
+	require.NoError(t, err)
+	defer func() { _ = res.Body.Close() }()
+	require.Less(t, res.StatusCode, 300)
+	var created struct {
+		Auth struct {
+			ClientToken string `json:"client_token"`
+		} `json:"auth"`
+	}
+	require.NoError(t, json.NewDecoder(res.Body).Decode(&created))
 	require.NotEmpty(t, created.Auth.ClientToken)
 	return created.Auth.ClientToken
 }

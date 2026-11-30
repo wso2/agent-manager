@@ -57,6 +57,8 @@ jobs:
           mkdir unpacked && tar xzf dist/wso2-agent-manager-standalone-0.0.0-check.tar.gz -C unpacked
           cd unpacked/standalone
           test ! -e docker-compose.build.yml && test ! -e docker-compose.dev.yml && test ! -e docker-compose.core.yml
+          # The OpenBao setup guide installs this policy from the bundle.
+          cmp openbao-policy.hcl "$work/agent-manager-service/vault/openbao/policy.hcl"
           cp .env.example .env
           docker compose config -q
           grep -q '^AMP_API_IMAGE=ghcr.io/wso2/amp-api:v0.0.0-check$' .env

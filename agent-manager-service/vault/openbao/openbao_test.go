@@ -336,3 +336,75 @@ func TestCheckReportsMissingMountAndProbeFailures(t *testing.T) {
 	})
 	require.ErrorContains(t, v.Check(context.Background()), "create the OpenBao health probe")
 }
+
+// capabilitiesServer is a KV v2 server that answers sys/capabilities-self with caps for each kind of path.
+func capabilitiesServer(t *testing.T, caps map[string][]string) http.HandlerFunc {
+	kv := kvServer(t, true)
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/sys/capabilities-self" {
+			kv(w, r)
+			return
+		}
+		var body struct {
+			Paths []string `json:"paths"`
+		}
+		require.NoError(t, json.NewDecoder(r.Body).Decode(&body))
+		out := map[string][]string{}
+		for _, p := range body.Paths {
+			for kind, granted := range caps {
+				if p == "secret/"+kind+"/"+healthPath {
+					out[p] = granted
+				}
+			}
+			if _, ok := out[p]; !ok {
+				out[p] = []string{"deny"}
+			}
+		}
+		require.NoError(t, json.NewEncoder(w).Encode(out))
+	}
+}
+
+func TestCheckWriteNeedsEveryWriteCapability(t *testing.T) {
+	full := map[string][]string{"data": {"create", "read"}, "destroy": {"update"}, "metadata": {"delete"}}
+	v, _ := newTestVault(t, capabilitiesServer(t, full))
+	require.NoError(t, v.CheckWrite(context.Background()))
+
+	v, _ = newTestVault(t, capabilitiesServer(t, map[string][]string{"data": {"root"}, "destroy": {"root"}, "metadata": {"root"}}))
+	require.NoError(t, v.CheckWrite(context.Background()), "root grants everything")
+
+	// The probe exists and reads back, so Check passes, but saves and cleanup would fail.
+	readOnly := map[string][]string{"data": {"create", "read"}}
+	v, _ = newTestVault(t, capabilitiesServer(t, readOnly))
+	require.NoError(t, v.Check(context.Background()))
+	err := v.CheckWrite(context.Background())
+	require.ErrorContains(t, err, "lacks update on destroy, delete on metadata")
+
+	v, _ = newTestVault(t, capabilitiesServer(t, map[string][]string{"data": {"read"}, "destroy": {"update"}, "metadata": {"delete"}}))
+	require.NoError(t, v.Check(context.Background()))
+	require.ErrorContains(t, v.CheckWrite(context.Background()), "lacks create on data")
+}
+
+func TestCheckWriteFailures(t *testing.T) {
+	denied := kvServer(t, true)
+	v, _ := newTestVault(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/sys/capabilities-self" {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		denied(w, r)
+	})
+	require.ErrorContains(t, v.CheckWrite(context.Background()), "capabilities")
+
+	kv := kvServer(t, true)
+	v, _ = newTestVault(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/sys/capabilities-self" {
+			_, _ = w.Write([]byte(`{"capabilities":["deny"]}`))
+			return
+		}
+		kv(w, r)
+	})
+	require.ErrorContains(t, v.CheckWrite(context.Background()), "does not cover")
+
+	v, _ = newTestVault(t, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusServiceUnavailable) })
+	require.ErrorContains(t, v.CheckWrite(context.Background()), "HTTP 503", "a failed read check comes first")
+}

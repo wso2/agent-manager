@@ -40,7 +40,8 @@ events:
 
 # Stored secrets are sealed into the database with ENCRYPTION_KEY. To keep
 # them in a standalone OpenBao KV v2 server instead, put an AppRole secret ID
-# in secrets/openbao-secret-id next to this file, then uncomment and fill in
+# in secrets/openbao-secret-id next to this file (mode 0600, never
+# world-readable), then uncomment and fill in
 # (README: Store secrets in OpenBao):
 # secret:
 #   vault_provider: openbao

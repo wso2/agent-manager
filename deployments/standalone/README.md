@@ -97,21 +97,30 @@ SQLite is the default database. To use PostgreSQL, run `make up DB=postgres`, or
 
 Stored secrets are sealed into the database by default. To keep them in a standalone OpenBao server instead:
 
-1. On OpenBao, enable a KV v2 mount for this deployment, install the policy in `agent-manager-service/vault/openbao/policy.hcl`, and create an AppRole whose tokens carry it. Keep the token TTLs short; AMP renews the token and logs in again before it expires:
+1. On OpenBao, enable a KV v2 mount for this deployment, install the policy in `openbao-policy.hcl` next to this README, and create an AppRole whose tokens carry it. Keep the token TTLs short; AMP renews the token and logs in again before it expires:
 
    ```bash
    bao secrets enable -path=secret kv-v2
-   bao policy write amp-api agent-manager-service/vault/openbao/policy.hcl
+   bao policy write amp-api openbao-policy.hcl
    bao auth enable approle
    bao write auth/approle/role/amp-api token_policies=amp-api token_ttl=1h token_max_ttl=24h secret_id_num_uses=0
    bao read -field=role_id auth/approle/role/amp-api/role-id
    ```
 
-2. Put a secret ID in `secrets/openbao-secret-id` next to `amp.yaml`. The folder is git-ignored and mounted read-only into `amp-init` and `amp-api` at `/run/secrets`; the API runs as UID 1000, which must be able to read the file:
+2. Put a secret ID in `secrets/openbao-secret-id` next to `amp.yaml`. The secret ID lets anyone who reads it log in to OpenBao as AMP, so create the file readable by its owner only (`0600`) from the start, never world-readable. The folder is git-ignored and mounted read-only into `amp-init` and `amp-api` at `/run/secrets`; a read-only mount does not restrict who can read the file on the host.
 
    ```bash
-   mkdir -p secrets && bao write -f -field=secret_id auth/approle/role/amp-api/secret-id > secrets/openbao-secret-id && chmod 644 secrets/openbao-secret-id
+   mkdir -p secrets && chmod 700 secrets
+   (umask 077 && bao write -f -field=secret_id auth/approle/role/amp-api/secret-id > secrets/openbao-secret-id)
    ```
+
+   The API runs as UID 1000. On Linux, give that UID the file, keeping mode `0600`:
+
+   ```bash
+   sudo chown 1000:1000 secrets/openbao-secret-id
+   ```
+
+   On macOS with Colima or Docker Desktop, files you own appear as owned by the container user, so no `chown` is needed.
 
 3. Uncomment the OpenBao block in `amp.yaml` and set the address, role ID and mount:
 
@@ -126,13 +135,21 @@ Stored secrets are sealed into the database by default. To keep them in a standa
      kv_mount: secret
    ```
 
-4. Run `docker compose up -d`. `/healthz` reports 503 while OpenBao is unreachable, sealed, refuses the login or token, or the mount is not KV v2.
+4. Run `docker compose up -d`. `/healthz` reports 503 while OpenBao is unreachable, sealed, refuses the login or token, the token lacks a capability in the policy, or the mount is not KV v2.
 
 `addr` must be reachable from inside the container and use `https://`; plain `http://` is accepted only for `localhost`. For a disposable development server on the host (`http://host.docker.internal:8200`), also set `allow_insecure_http: true` under `openbao:`; it sends credentials unencrypted.
 
-AMP reads the secret ID file on every login. To rotate it, write a new secret ID to the file, wait for the next login (at most two thirds of `token_ttl`, or `token_max_ttl`), then destroy the old one with `bao write auth/approle/role/amp-api/secret-id/destroy secret_id=...`. A secret ID with a TTL or use limit must be replaced before it runs out, or logins fail and `/healthz` reports 503 once the current token expires.
+AMP reads the secret ID file on every login. To rotate it, write the new secret ID to a file created with the same permissions, move it over the old one, wait for the next login (at most `token_max_ttl`), then destroy the old secret ID:
 
-For development you can use a fixed token instead: leave out `auth_method` and the `approle_*` keys and set `token: "${file:/run/secrets/openbao-token}"`. AMP never renews a fixed token, so when it expires, replace the file and restart `amp-api`. [database-schema.md](../../docs/amp-lite/database-schema.md#standalone-openbao) covers how values are stored and switching back to the local vault.
+```bash
+(umask 077 && bao write -f -field=secret_id auth/approle/role/amp-api/secret-id > secrets/openbao-secret-id.new)
+sudo chown 1000:1000 secrets/openbao-secret-id.new   # Linux only
+mv secrets/openbao-secret-id.new secrets/openbao-secret-id
+bao write auth/approle/role/amp-api/secret-id/destroy secret_id=OLD_SECRET_ID
+```
+ A secret ID with a TTL or use limit must be replaced before it runs out, or logins fail and `/healthz` reports 503 once the current token expires.
+
+For development you can use a fixed token instead: leave out `auth_method` and the `approle_*` keys and set `token: "${file:/run/secrets/openbao-token}"`, creating that file with the same permissions. AMP never renews a fixed token, so when it expires, replace the file and restart `amp-api`. [database-schema.md](../../docs/amp-lite/database-schema.md#standalone-openbao) covers how values are stored and switching back to the local vault.
 
 On macOS with Colima, keep this folder inside your home folder: Colima shares only that with its VM, and the bind mounts come up empty anywhere else.
 
