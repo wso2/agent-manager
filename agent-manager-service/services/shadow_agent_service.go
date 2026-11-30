@@ -144,7 +144,7 @@ type ShadowAgentService interface {
 }
 
 // ShadowAgentLookup finds an agent, so onboarding links only to an agent
-// that exists in the org.
+// that exists in the project named.
 type ShadowAgentLookup interface {
 	GetAgent(ctx context.Context, ouID string, projectName string, agentName string) (*models.AgentResponse, error)
 }
@@ -1360,7 +1360,7 @@ func (s *shadowAgentService) DeleteFindings(ctx context.Context, ouID string) (i
 }
 
 // Onboard links the agent, on every connection that found it, to the
-// externally-hosted agent registered for it in the org.
+// externally-hosted agent registered for it in the project named.
 func (s *shadowAgentService) Onboard(
 	ctx context.Context, ouID string, id uuid.UUID, projectName, agentName string,
 ) (*ShadowFindingView, error) {
@@ -1372,9 +1372,17 @@ func (s *shadowAgentService) Onboard(
 		return nil, err
 	}
 	// The agent must exist in the caller's org (the org comes from the
-	// token, never from the request).
-	if _, err := s.agents.GetAgent(ctx, ouID, projectName, agentName); err != nil {
-		return nil, err
+	// token, never from the request) and in the project named.
+	agent, lookupErr := s.agents.GetAgent(ctx, ouID, projectName, agentName)
+	if lookupErr != nil {
+		return nil, lookupErr
+	}
+	// GetAgent finds the agent by org and name only, so it also returns an
+	// agent of another project. Compare the project here so the link never
+	// names a project the agent is not in. Project names are lowercase
+	// identifiers, so the match is exact.
+	if agent == nil || agent.ProjectName != projectName {
+		return nil, utils.ErrAgentNotFound
 	}
 	by := audit.BuildEvent(ctx, audit.ActionShadowFindingOnboard).ActorID
 	if err := s.repo.OnboardFinding(ctx, ouID, id, projectName, agentName, by, s.now().UTC()); err != nil {

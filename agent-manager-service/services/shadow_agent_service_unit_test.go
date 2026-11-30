@@ -49,18 +49,21 @@ const (
 
 var shadowTestKey = bytes.Repeat([]byte{7}, 32)
 
-// fakeAgentLookup finds the agents it lists ("project/agent").
-type fakeAgentLookup map[string]bool
+// fakeAgentLookup finds the agents it lists (agent name to project). Like
+// the real lookup, it finds an agent by name whatever project is asked for,
+// and returns the agent's own project.
+type fakeAgentLookup map[string]string
 
-func (f fakeAgentLookup) GetAgent(_ context.Context, _ string, project, agent string) (*models.AgentResponse, error) {
-	if !f[project+"/"+agent] {
+func (f fakeAgentLookup) GetAgent(_ context.Context, _ string, _, agent string) (*models.AgentResponse, error) {
+	project, ok := f[agent]
+	if !ok {
 		return nil, utils.ErrAgentNotFound
 	}
 	return &models.AgentResponse{Name: agent, ProjectName: project}, nil
 }
 
 func newShadowSvc(repo *repomocks.ShadowAgentRepositoryMock) *shadowAgentService {
-	return NewShadowAgentService(repo, ShadowConnectors{}, fakeAgentLookup{"default/support-agent": true},
+	return NewShadowAgentService(repo, ShadowConnectors{}, fakeAgentLookup{"support-agent": "default"},
 		shadowTestKey, discardLogger()).(*shadowAgentService)
 }
 
@@ -1233,7 +1236,7 @@ func TestShadowDeleteAgents(t *testing.T) {
 }
 
 // Onboarding links the agent to a registered external agent that exists in
-// the org, once.
+// the project named, once.
 func TestShadowOnboardAgent(t *testing.T) {
 	id := uuid.New()
 	row := &repositories.ShadowFindingRow{ShadowFinding: models.ShadowFinding{
@@ -1265,6 +1268,8 @@ func TestShadowOnboardAgent(t *testing.T) {
 	assert.ErrorIs(t, err, utils.ErrInvalidInput, "a project is required")
 	_, err = svc.Onboard(ctx, shadowTestOU, id, "default", "missing-agent")
 	assert.ErrorIs(t, err, utils.ErrAgentNotFound, "only an agent that exists can be linked")
+	_, err = svc.Onboard(ctx, shadowTestOU, id, "other-project", "support-agent")
+	assert.ErrorIs(t, err, utils.ErrAgentNotFound, "an agent of another project is not linked")
 	_, err = svc.Onboard(ctx, shadowTestOU, uuid.New(), "default", "support-agent")
 	assert.ErrorIs(t, err, utils.ErrShadowFindingNotFound)
 	assert.Empty(t, repo.OnboardFindingCalls(), "nothing is linked before the checks pass")
@@ -1273,6 +1278,7 @@ func TestShadowOnboardAgent(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "default", v.Row.LinkedProject)
 	assert.Equal(t, "support-agent", v.Row.LinkedAgent)
+	assert.Len(t, repo.OnboardFindingCalls(), 1, "only the matching project is linked")
 	_, err = svc.Onboard(ctx, shadowTestOU, id, "default", "support-agent")
 	assert.ErrorIs(t, err, utils.ErrShadowAlreadyOnboarded)
 }
