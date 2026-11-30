@@ -41,12 +41,14 @@ func (r ApiCreateModelRequest) Execute() (*ModelDocument, *http.Response, error)
 CreateModel Create a Model
 
 Creates a Model. A non-empty `spec.gateways` also deploys it to those gateways in the same call; any
-Models-only provider it targets goes to each of those gateways with it. The Model is created even when a
-gateway cannot take it (a target's provider route lets nothing through, or a routed provider or endpoint is
-not on that gateway): the response is 201 and status.warnings names each gateway and why.
+Models-only provider it targets goes to each of those gateways with it. The placement is checked before
+anything is saved, as on an update: when no requested gateway can take the Model (a target's provider route
+lets nothing through, or a routed provider or endpoint is not on that gateway), nothing is created and the call
+fails with 409 PROVIDER_ROUTE_CLOSED or PREREQUISITE_NOT_DEPLOYED. A gateway that passes the check but fails
+during the deploy is named in status.warnings of the 201.
 
-Refused with 409 MODEL_EXISTS (name taken; display name plus version is also unique across the org's gateway
-artifacts) or MODEL_NAME_TAKEN (spec.modelName used by another Model). 400 names the invalid field.
+Also refused with 409 MODEL_EXISTS (name taken; display name plus version is also unique across the org's
+gateway artifacts) or MODEL_NAME_TAKEN (spec.modelName used by another Model). 400 names the invalid field.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
 	@return ApiCreateModelRequest

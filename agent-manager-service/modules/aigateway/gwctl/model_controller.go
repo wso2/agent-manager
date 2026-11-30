@@ -251,8 +251,9 @@ func (c *modelController) ListModels(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// CreateModel creates a Model and, when spec.gateways names any, places it there. A gateway it could not be
-// deployed to does not undo the create: it is reported in status.warnings, as an LLM provider's create does.
+// CreateModel creates a Model and, when spec.gateways names any, places it there. The placement is checked first,
+// as on an update: when no requested gateway can take the Model, nothing is created and the call fails. A gateway
+// that still fails during the deploy is reported in status.warnings.
 func (c *modelController) CreateModel(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	ouID := modkit.OrgID(ctx)
@@ -267,6 +268,13 @@ func (c *modelController) CreateModel(w http.ResponseWriter, r *http.Request) {
 	}
 	if len(doc.Spec.Gateways) > 0 && !c.canDeploy(w, r) {
 		return
+	}
+	// A placement that would be refused creates nothing: check it before saving, as an update does.
+	if len(doc.Spec.Gateways) > 0 {
+		if err := c.checkPlacement(r, ouID, doc); err != nil {
+			writeModelError(w, r, "create model", err)
+			return
+		}
 	}
 	v, err := c.models.CreateModel(ctx, ouID, callerSubject(ctx), modelInputFromDocument(doc))
 	if err != nil {
