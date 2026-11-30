@@ -56,8 +56,10 @@ func TestStoredMCPAudiences_RoundTrip(t *testing.T) {
 }
 
 func TestParseSemverAndGate(t *testing.T) {
-	cases := map[string]bool{"v1.3.0": true, "v1.3.1": true, "v1.10.0": true, "v2.0.0": true, "1.3.0": true,
-		"v1.2.9": false, "v1.1.2": false, "v1.0.3": false, "v1": false, "": false, "vx.y.z": false}
+	cases := map[string]bool{
+		"v1.3.0": true, "v1.3.1": true, "v1.10.0": true, "v2.0.0": true, "1.3.0": true,
+		"v1.2.9": false, "v1.1.2": false, "v1.0.3": false, "v1": false, "": false, "vx.y.z": false,
+	}
 	for in, want := range cases {
 		v, ok := parseSemver(in)
 		assert.Equal(t, want, ok && !semverLess(v, mcpAudienceMinAuthVersion), in)
