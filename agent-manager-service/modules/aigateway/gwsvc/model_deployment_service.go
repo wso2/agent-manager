@@ -42,6 +42,39 @@ type ModelDeploymentService struct {
 	core           *reconcile.Core
 	// targetKeys, when set, issues the credentials of targets on secured provider routes before a deploy.
 	targetKeys *ModelTargetKeys
+	// boundOn reports the agent configurations that reach a Model on a gateway; nil when there are none to check.
+	boundOn func(ctx context.Context, ouID string, modelID uuid.UUID, gatewayID string) ([]string, error)
+}
+
+// SetBindingCheck sets the lookup of the agents bound to a Model on a gateway.
+func (s *ModelDeploymentService) SetBindingCheck(fn func(ctx context.Context, ouID string, modelID uuid.UUID, gatewayID string) ([]string, error)) {
+	s.boundOn = fn
+}
+
+// refuseBoundRemoval refuses taking a Model off gateways that agents reach it on: their binding, URL and key are tied
+// to that gateway. It runs before anything changes.
+func (s *ModelDeploymentService) refuseBoundRemoval(ctx context.Context, ouID string, modelID uuid.UUID, current []string, gateways []*gwmodels.Gateway) error {
+	if s.boundOn == nil {
+		return nil
+	}
+	keep := map[string]bool{}
+	for _, g := range gateways {
+		keep[g.UUID.String()] = true
+	}
+	for _, id := range current {
+		if keep[id] {
+			continue
+		}
+		agents, err := s.boundOn(ctx, ouID, modelID, id)
+		if err != nil {
+			return err
+		}
+		if len(agents) > 0 {
+			return fmt.Errorf("%w: agent configurations %s reach it on gateway %s; delete them first, then move or undeploy the model",
+				gwerr.ErrModelInUse, strings.Join(agents, ", "), id)
+		}
+	}
+	return nil
 }
 
 // NewModelDeploymentService creates the Model deployment service.
@@ -147,6 +180,9 @@ func (s *ModelDeploymentService) PlaceModel(ctx context.Context, ouID string, mo
 	current, err := s.deploymentRepo.PlacedGateways(ctx, ouID, m.UUID)
 	if err != nil {
 		return nil, fmt.Errorf("failed to list placed gateways: %w", err)
+	}
+	if err := s.refuseBoundRemoval(ctx, ouID, m.UUID, current, gateways); err != nil {
+		return nil, err
 	}
 	return s.place(ctx, current, gateways,
 		func(g *gwmodels.Gateway) error { return s.deployModelOn(ctx, ouID, m, g) },
@@ -254,6 +290,20 @@ func (s *ModelDeploymentService) CheckModelPlacement(
 		}
 	}
 	return firstErr
+}
+
+// CheckModelRemoval refuses, without changing anything, a placement that would take a Model off a gateway agents
+// reach it on. An update runs it before saving.
+func (s *ModelDeploymentService) CheckModelRemoval(ctx context.Context, ouID string, modelID uuid.UUID, requested []string) error {
+	gateways, err := s.checkGateways(ouID, requested)
+	if err != nil {
+		return err
+	}
+	current, err := s.deploymentRepo.PlacedGateways(ctx, ouID, modelID)
+	if err != nil {
+		return fmt.Errorf("failed to list placed gateways: %w", err)
+	}
+	return s.refuseBoundRemoval(ctx, ouID, modelID, current, gateways)
 }
 
 // prerequisites checks that a Model's endpoints and routed providers are on the gateway and that no routed

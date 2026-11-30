@@ -2424,6 +2424,84 @@ func (s *agentConfigurationService) UpdateMCP(ctx context.Context, configUUID uu
 	return s.updateMCPConfig(ctx, config, ouID, projectName, agentName, req)
 }
 
+// updateNameAndVariables applies the parts of an update every configuration type shares: the name and description
+// (phase 1) and the environment variable names (phase 1b).
+func (s *agentConfigurationService) updateNameAndVariables(ctx context.Context, existingConfig *gwmodels.AgentConfiguration,
+	req gwmodels.UpdateAgentModelConfigRequest,
+) error {
+	// Phase 1 — Short TX: update name/description only.
+	if req.Name != "" {
+		existingConfig.Name = req.Name
+	}
+	if req.Description != "" {
+		existingConfig.Description = req.Description
+	}
+	if req.Name != "" || req.Description != "" {
+		if err := s.db.Transaction(func(tx *gorm.DB) error {
+			return s.agentConfigRepo.Update(ctx, tx, existingConfig)
+		}); err != nil {
+			return fmt.Errorf("failed to update configuration: %w", err)
+		}
+	}
+
+	// Phase 1b — Update env var names if provided (global rename across all environments).
+	// Read, validate, and write happen inside a single transaction with a row-level lock to
+	// prevent concurrent rename requests from bypassing uniqueness checks.
+	if len(req.EnvironmentVariables) > 0 {
+		if err := s.db.Transaction(func(tx *gorm.DB) error {
+			// Lock the rows so concurrent renames on the same config are serialised.
+			vars, err := s.envVariableRepo.ListByConfigForUpdate(ctx, tx, existingConfig.UUID)
+			if err != nil {
+				return fmt.Errorf("failed to load existing variable names: %w", err)
+			}
+			// Build key→name map from locked rows (first-occurrence wins per key).
+			persistedVarNames := make(map[string]string)
+			for _, v := range vars {
+				if _, already := persistedVarNames[v.VariableKey]; !already {
+					persistedVarNames[v.VariableKey] = v.VariableName
+				}
+			}
+			// Merge requested renames over persisted names.
+			mergedOverrides := make([]gwmodels.EnvironmentVariableConfig, 0, len(persistedVarNames))
+			for key, name := range persistedVarNames {
+				mergedOverrides = append(mergedOverrides, gwmodels.EnvironmentVariableConfig{Key: key, Name: name})
+			}
+			for _, ev := range req.EnvironmentVariables {
+				found := false
+				for i, mo := range mergedOverrides {
+					if mo.Key == ev.Key {
+						mergedOverrides[i].Name = ev.Name
+						found = true
+						break
+					}
+				}
+				if !found {
+					mergedOverrides = append(mergedOverrides, ev)
+				}
+			}
+			// Validate using the merged result (catches uniqueness and format errors against locked names).
+			var validateErr error
+			if existingConfig.TypeID == gwmodels.AgentConfigTypeIDMCP {
+				_, validateErr = s.buildMCPMappingEnvironmentVariables(existingConfig.Name, mergedOverrides)
+			} else {
+				_, validateErr = s.buildEnvironmentVariables(existingConfig.Name, mergedOverrides)
+			}
+			if validateErr != nil {
+				return errors.Join(httpx.ErrInvalidInput, validateErr)
+			}
+			keyNameMap := make(map[string]string, len(req.EnvironmentVariables))
+			for _, ev := range req.EnvironmentVariables {
+				keyNameMap[ev.Key] = ev.Name
+			}
+			return s.envVariableRepo.UpdateVariableNames(ctx, tx, existingConfig.UUID, keyNameMap)
+		}); err != nil {
+			return fmt.Errorf("failed to update environment variable names: %w", err)
+		}
+	}
+
+	return nil
+}
+
 // Update updates an existing configuration with project and agent scoping validation.
 // External network calls (proxy create/update/deploy, API key generation) are performed outside
 // transactions. Only pure DB writes use short, focused transactions.
@@ -2446,10 +2524,6 @@ func (s *agentConfigurationService) Update(ctx context.Context, configUUID uuid.
 	if existingConfig.ProjectName != projectName || existingConfig.AgentID != agentName {
 		return nil, gwerr.ErrAgentConfigNotFound
 	}
-	if existingConfig.TypeID == gwmodels.AgentConfigTypeIDModel {
-		return nil, fmt.Errorf("%w: a model configuration can't be updated; delete it and create a new one", httpx.ErrNotImplemented)
-	}
-
 	agent, err := LookupAgent(ctx, s.ocClient, ouID, projectName, agentName)
 	if err != nil {
 		return nil, fmt.Errorf("failed to validate agent: %w", err)
@@ -2462,6 +2536,15 @@ func (s *agentConfigurationService) Update(ctx context.Context, configUUID uuid.
 
 	if existingConfig.TypeID == gwmodels.AgentConfigTypeIDMCP {
 		return s.updateMCPConfig(ctx, existingConfig, ouID, projectName, agentName, req)
+	}
+	if existingConfig.TypeID == gwmodels.AgentConfigTypeIDModel {
+		return s.updateModelConfig(ctx, existingConfig, ouID, projectName, agentName, req)
+	}
+	// An LLM provider configuration can't become a Model one: they are backed by different resources.
+	for envName, m := range req.EnvMappings {
+		if m.ModelID != "" {
+			return nil, fmt.Errorf("%w: environment %s: this configuration binds an LLM provider; to bind a Model, delete it and create a new configuration with spec.modelName", httpx.ErrInvalidInput, envName)
+		}
 	}
 
 	// Load environments once; used to key existingEnvMap by name and to validate request envs.
@@ -2512,74 +2595,8 @@ func (s *agentConfigurationService) Update(ctx context.Context, configUUID uuid.
 		return nil, err
 	}
 
-	// Phase 1 — Short TX: update name/description only.
-	if req.Name != "" {
-		existingConfig.Name = req.Name
-	}
-	if req.Description != "" {
-		existingConfig.Description = req.Description
-	}
-	if req.Name != "" || req.Description != "" {
-		if err := s.db.Transaction(func(tx *gorm.DB) error {
-			return s.agentConfigRepo.Update(ctx, tx, existingConfig)
-		}); err != nil {
-			return nil, fmt.Errorf("failed to update configuration: %w", err)
-		}
-	}
-
-	// Phase 1b — Update env var names if provided (global rename across all environments).
-	// Read, validate, and write happen inside a single transaction with a row-level lock to
-	// prevent concurrent rename requests from bypassing uniqueness checks.
-	if len(req.EnvironmentVariables) > 0 {
-		if err := s.db.Transaction(func(tx *gorm.DB) error {
-			// Lock the rows so concurrent renames on the same config are serialised.
-			vars, err := s.envVariableRepo.ListByConfigForUpdate(ctx, tx, configUUID)
-			if err != nil {
-				return fmt.Errorf("failed to load existing variable names: %w", err)
-			}
-			// Build key→name map from locked rows (first-occurrence wins per key).
-			persistedVarNames := make(map[string]string)
-			for _, v := range vars {
-				if _, already := persistedVarNames[v.VariableKey]; !already {
-					persistedVarNames[v.VariableKey] = v.VariableName
-				}
-			}
-			// Merge requested renames over persisted names.
-			mergedOverrides := make([]gwmodels.EnvironmentVariableConfig, 0, len(persistedVarNames))
-			for key, name := range persistedVarNames {
-				mergedOverrides = append(mergedOverrides, gwmodels.EnvironmentVariableConfig{Key: key, Name: name})
-			}
-			for _, ev := range req.EnvironmentVariables {
-				found := false
-				for i, mo := range mergedOverrides {
-					if mo.Key == ev.Key {
-						mergedOverrides[i].Name = ev.Name
-						found = true
-						break
-					}
-				}
-				if !found {
-					mergedOverrides = append(mergedOverrides, ev)
-				}
-			}
-			// Validate using the merged result (catches uniqueness and format errors against locked names).
-			var validateErr error
-			if existingConfig.TypeID == gwmodels.AgentConfigTypeIDMCP {
-				_, validateErr = s.buildMCPMappingEnvironmentVariables(existingConfig.Name, mergedOverrides)
-			} else {
-				_, validateErr = s.buildEnvironmentVariables(existingConfig.Name, mergedOverrides)
-			}
-			if validateErr != nil {
-				return errors.Join(httpx.ErrInvalidInput, validateErr)
-			}
-			keyNameMap := make(map[string]string, len(req.EnvironmentVariables))
-			for _, ev := range req.EnvironmentVariables {
-				keyNameMap[ev.Key] = ev.Name
-			}
-			return s.envVariableRepo.UpdateVariableNames(ctx, tx, configUUID, keyNameMap)
-		}); err != nil {
-			return nil, fmt.Errorf("failed to update environment variable names: %w", err)
-		}
+	if err := s.updateNameAndVariables(ctx, existingConfig, req); err != nil {
+		return nil, err
 	}
 
 	// If no envMappings provided, return the updated config immediately.

@@ -353,3 +353,137 @@ func ModelUsers(db *gorm.DB) func(ctx context.Context, ouID string, modelID uuid
 		return names, nil
 	}
 }
+
+// ModelBindingsOnGateway returns the agent configurations that reach the Model on a gateway, as "agent/config".
+func ModelBindingsOnGateway(db *gorm.DB) func(ctx context.Context, ouID string, modelID uuid.UUID, gatewayID string) ([]string, error) {
+	return func(ctx context.Context, ouID string, modelID uuid.UUID, gatewayID string) ([]string, error) {
+		var rows []struct{ AgentID, Name string }
+		err := db.WithContext(ctx).Table("mod_ai_gateway_agent_model_config_model b").
+			Joins("JOIN mod_ai_gateway_agent_model_configs c ON c.id = b.config_id").
+			Where("b.org_id = ? AND b.model_id = ? AND b.gateway_id = ?", ouID, modelID, gatewayID).
+			Select("c.agent_id, c.name").Order("c.agent_id, c.name").Scan(&rows).Error
+		if err != nil {
+			return nil, fmt.Errorf("failed to list the agents bound to the model: %w", err)
+		}
+		out := make([]string, 0, len(rows))
+		for _, r := range rows {
+			out = append(out, r.AgentID+"/"+r.Name)
+		}
+		return out, nil
+	}
+}
+
+// updateModelConfig updates a type `model` configuration of an external agent. The name, description and variable
+// names change in place. Per environment, the binding can move to another endpoint of the same Model, which keeps
+// its key (a Model key works on every endpoint that serves the Model), or to another Model, which issues a key on the
+// new Model, rebinds, and then revokes the old key; the new key is returned once. A binding can't become an LLM
+// provider binding, and environments the configuration doesn't bind yet are refused.
+func (s *agentConfigurationService) updateModelConfig(ctx context.Context, config *gwmodels.AgentConfiguration,
+	ouID, projectName, agentName string, req gwmodels.UpdateAgentModelConfigRequest,
+) (*gwmodels.AgentModelConfigResponse, error) {
+	if s.models == nil {
+		return nil, fmt.Errorf("%w: model configurations", httpx.ErrNotImplemented)
+	}
+	for envName, m := range req.EnvMappings {
+		if m.ModelID == "" {
+			return nil, fmt.Errorf("%w: environment %s: this configuration binds a Model; to bind an LLM provider, delete it and create a new configuration with spec.providerName", httpx.ErrInvalidInput, envName)
+		}
+	}
+
+	// Resolve every environment before anything is written.
+	var bindings []gwmodels.AgentModelBinding
+	if err := s.db.WithContext(ctx).Where("config_id = ?", config.UUID).Find(&bindings).Error; err != nil {
+		return nil, fmt.Errorf("failed to read model bindings: %w", err)
+	}
+	byEnv := map[uuid.UUID]*gwmodels.AgentModelBinding{}
+	for i := range bindings {
+		byEnv[bindings[i].EnvironmentUUID] = &bindings[i]
+	}
+	envs, err := ListEnvironments(ctx, s.ocClient, ouID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list environments: %w", err)
+	}
+	envByName := map[string]uuid.UUID{}
+	for _, e := range envs {
+		if id, err := uuid.Parse(e.ID); err == nil {
+			envByName[e.Name] = id
+		}
+	}
+	type planned struct {
+		env     string
+		binding *gwmodels.AgentModelBinding
+		target  *modelBindingTarget
+	}
+	var plan []planned
+	names := make([]string, 0, len(req.EnvMappings))
+	for name := range req.EnvMappings {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		envID, ok := envByName[name]
+		if !ok {
+			return nil, fmt.Errorf("%w: %s", gwerr.ErrEnvironmentNotFound, name)
+		}
+		binding := byEnv[envID]
+		if binding == nil {
+			return nil, fmt.Errorf("%w: this configuration doesn't bind a Model in environment %s", httpx.ErrInvalidInput, name)
+		}
+		target, err := s.resolveModelBinding(ctx, ouID, envID, req.EnvMappings[name])
+		if err != nil {
+			return nil, err
+		}
+		plan = append(plan, planned{env: name, binding: binding, target: target})
+	}
+
+	if err := s.updateNameAndVariables(ctx, config, req); err != nil {
+		return nil, err
+	}
+
+	issuedKeys := map[string]string{} // environment → new key value, returned once
+	for _, p := range plan {
+		b, t := p.binding, p.target
+		if t.model.UUID == b.ModelUUID {
+			// Same Model: its key already works on the new endpoint and gateway.
+			if err := s.db.WithContext(ctx).Model(&gwmodels.AgentModelBinding{}).
+				Where("config_id = ? AND environment_id = ?", b.ConfigUUID, b.EnvironmentUUID).
+				Updates(map[string]any{"endpoint_handle": t.endpoint, "gateway_id": t.gateway.UUID}).Error; err != nil {
+				return nil, fmt.Errorf("failed to update the model binding for %s: %w", p.env, err)
+			}
+			continue
+		}
+		// Another Model: issue its key first, rebind, then revoke the old key, so a failure leaves the old binding.
+		key, err := s.modelKeys.CreateAPIKey(ctx, ouID, t.model.UUID, &gwmodels.CreateAPIKeyRequest{
+			Name: b.KeyName, DisplayName: b.KeyName, Purpose: gwmodels.APIKeyPurposeConsoleManaged,
+		})
+		if err != nil {
+			return nil, fmt.Errorf("failed to issue a model key for environment %s: %w", p.env, err)
+		}
+		if err := s.db.WithContext(ctx).Model(&gwmodels.AgentModelBinding{}).
+			Where("config_id = ? AND environment_id = ?", b.ConfigUUID, b.EnvironmentUUID).
+			Updates(map[string]any{"model_id": t.model.UUID, "endpoint_handle": t.endpoint, "gateway_id": t.gateway.UUID}).Error; err != nil {
+			if rerr := s.modelKeys.RevokeAPIKey(context.WithoutCancel(ctx), ouID, t.model.UUID, b.KeyName); rerr != nil {
+				s.logger.Warn("Failed to revoke a model key while rolling back", "error", rerr)
+			}
+			return nil, fmt.Errorf("failed to update the model binding for %s: %w", p.env, err)
+		}
+		if err := s.modelKeys.RevokeAPIKey(ctx, ouID, b.ModelUUID, b.KeyName); err != nil && !errors.Is(err, gwerr.ErrModelNotFound) {
+			s.logger.Warn("Failed to revoke the agent's previous model key", "config", config.UUID, "model", b.ModelUUID, "error", err)
+		}
+		issuedKeys[p.env] = key.APIKey
+	}
+
+	s.recordConfigUpdate(ctx, config.UUID, ouID, projectName, agentName, config, req)
+	resp, err := s.Get(ctx, config.UUID, ouID, projectName, agentName)
+	if err != nil {
+		return nil, err
+	}
+	for env, value := range issuedKeys {
+		if e, ok := resp.EnvModelConfig[env]; ok && e.LLMProxy != nil {
+			v := value
+			e.LLMProxy.APIKey = &v
+			resp.EnvModelConfig[env] = e
+		}
+	}
+	return resp, nil
+}

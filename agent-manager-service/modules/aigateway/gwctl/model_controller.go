@@ -344,7 +344,14 @@ func (c *modelController) UpdateModel(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteErrorResponseWithReason(w, http.StatusBadRequest, "metadata.name does not match the Model in the path", "", httpx.ErrCodeValidation)
 		return
 	}
-	// A placement that would be refused saves nothing: check it against the new spec first.
+	// A placement that would be refused saves nothing: check it against the new spec first, including that it
+	// doesn't take the Model off a gateway agents are bound to it on.
+	if d.gatewaysDeclared {
+		if err := c.deployments.CheckModelRemoval(ctx, ouID, id, doc.Spec.Gateways); err != nil {
+			writeModelError(w, r, "update model", err)
+			return
+		}
+	}
 	if d.gatewaysDeclared && len(doc.Spec.Gateways) > 0 {
 		if err := c.checkPlacement(r, ouID, doc); err != nil {
 			writeModelError(w, r, "update model", err)

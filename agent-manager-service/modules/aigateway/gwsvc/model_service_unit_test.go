@@ -250,3 +250,30 @@ func TestReservedModelContext(t *testing.T) {
 		}
 	}
 }
+
+func TestRefuseBoundRemoval(t *testing.T) {
+	model, kept, dropped := uuid.New(), uuid.New(), uuid.New()
+	s := &ModelDeploymentService{}
+	s.SetBindingCheck(func(_ context.Context, _ string, _ uuid.UUID, gatewayID string) ([]string, error) {
+		if gatewayID == dropped.String() {
+			return []string{"support-agent/support-llm"}, nil
+		}
+		return nil, nil
+	})
+	ctx := context.Background()
+	current := []string{kept.String(), dropped.String()}
+
+	if err := s.refuseBoundRemoval(ctx, "org", model, current, []*gwmodels.Gateway{{UUID: kept}, {UUID: dropped}}); err != nil {
+		t.Fatalf("keeping both gateways: %v", err)
+	}
+	err := s.refuseBoundRemoval(ctx, "org", model, current, []*gwmodels.Gateway{{UUID: kept}})
+	if !errors.Is(err, gwerr.ErrModelInUse) || !strings.Contains(err.Error(), "support-agent/support-llm") {
+		t.Fatalf("dropping the bound gateway: got %v, want ErrModelInUse naming the agent", err)
+	}
+	if err := s.refuseBoundRemoval(ctx, "org", model, current, nil); !errors.Is(err, gwerr.ErrModelInUse) {
+		t.Fatalf("undeploying everywhere: got %v, want ErrModelInUse", err)
+	}
+	if err := (&ModelDeploymentService{}).refuseBoundRemoval(ctx, "org", model, current, nil); err != nil {
+		t.Fatalf("without a binding check: %v", err)
+	}
+}
