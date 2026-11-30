@@ -37,16 +37,18 @@ import (
 var costTestNow = time.Date(2026, 11, 16, 10, 0, 0, 0, time.UTC)
 
 func costRowFor(month time.Month, project, agent, apiKey, user, provider, model, cost string, missing int64) gwmodels.CostUsage {
-	opt := func(v string) *string {
-		if v == "" {
-			return nil
+	dims := map[string]string{}
+	for k, v := range map[string]string{
+		gwmodels.CostDimProject: project, gwmodels.CostDimAgent: agent, gwmodels.CostDimAPIKey: apiKey,
+		gwmodels.CostDimUser: user, gwmodels.CostDimLLMProvider: provider, gwmodels.CostDimModel: model,
+	} {
+		if v != "" {
+			dims[k] = v
 		}
-		return &v
 	}
 	return gwmodels.CostUsage{
 		OUID: budgetTestOrg, Month: time.Date(2026, month, 1, 0, 0, 0, 0, time.UTC), CostKey: uuid.New(),
-		Project: opt(project), Agent: opt(agent), APIKey: opt(apiKey), UserID: opt(user),
-		LLMProvider: provider, Model: opt(model), Cost: cost, MissingPriceRequests: missing,
+		Dimensions: dims, Cost: cost, MissingPriceRequests: missing,
 	}
 }
 
@@ -193,8 +195,9 @@ func TestCostService_RecordsReportsAndSkipsBadOrOldOnes(t *testing.T) {
 	require.Len(t, calls[0].Rows, 1, "older than the kept months, unreadable or negative: skipped")
 	row := calls[0].Rows[0]
 	assert.Equal(t, key, row.CostKey.String())
-	assert.Equal(t, "api-platform", *row.Project)
-	assert.Nil(t, row.APIKey, "empty values are stored as none")
+	assert.Equal(t, map[string]string{
+		"project": "api-platform", "agent": "support-agent", "llmProvider": "openai", "model": "gpt-4o",
+	}, row.Dimensions, "known keys only; empty values leave their key out")
 	assert.Equal(t, int64(3), row.MissingPriceRequests)
 }
 
@@ -237,4 +240,51 @@ func TestParseCostFilters_AgentNeedsItsProject(t *testing.T) {
 	got, err := parseCostFilters([]string{"agent:api-platform/support-agent,api-platform/billing"})
 	require.NoError(t, err)
 	assert.Equal(t, []string{"api-platform/support-agent", "api-platform/billing"}, got[0].values)
+}
+
+func TestCostRow_PacksFixedFieldsIntoDimensions(t *testing.T) {
+	row, err := costRow(budgetTestOrg, GatewayCostUsage{
+		Month: "2026-11-01", CostKey: uuid.New().String(), Project: " api-platform ", Agent: "support-agent",
+		APIKey: "k1", User: "alice@wso2.com", LLMProvider: "openai", Model: "  ", Cost: "1",
+	})
+	require.NoError(t, err)
+	assert.Equal(t, map[string]string{
+		"project": "api-platform", "agent": "support-agent", "apiKey": "k1", "user": "alice@wso2.com", "llmProvider": "openai",
+	}, row.Dimensions, "blank model is dropped, values are trimmed")
+	assert.LessOrEqual(t, len(row.Dimensions), gwmodels.MaxCostDimensions)
+	for k := range row.Dimensions {
+		assert.Contains(t, gwmodels.CostDimensionKeys, k)
+	}
+
+	_, err = costRow(budgetTestOrg, GatewayCostUsage{Month: "2026-11-01", CostKey: uuid.New().String(), LLMProvider: " ", Cost: "1"})
+	assert.Error(t, err, "a row needs a provider")
+}
+
+func TestCostDimension_WhitelistCoversEveryGroupType(t *testing.T) {
+	for _, typ := range costGroupTypes {
+		if typ == costByOrganization {
+			continue
+		}
+		assert.Contains(t, gwmodels.CostDimensionKeys, costDimension[typ], typ)
+		assert.Equal(t, typ, costDimension[typ], "the JSON key is the REST name")
+	}
+	assert.Equal(t, "", costValue(gwmodels.CostUsage{Dimensions: map[string]string{"x": "y"}}, "x"))
+}
+
+func TestCostService_AgentWithoutProjectKeyAndAbsentGroupID(t *testing.T) {
+	rows := []gwmodels.CostUsage{
+		costRowFor(time.November, "", "solo", "", "", "openai", "", "2", 0),
+		costRowFor(time.November, "p", "", "", "", "openai", "", "1", 0),
+	}
+	s, _ := newCostTestService(rows)
+	report, err := s.Costs(context.Background(), budgetTestOrg, "acme", "agent", nil)
+	require.NoError(t, err)
+	require.Len(t, report.CostByGroup, 2)
+	assert.Equal(t, "solo", *report.CostByGroup[0].Id.Get())
+	assert.Nil(t, report.CostByGroup[0].Project)
+	assert.Nil(t, report.CostByGroup[1].Id.Get(), "no agent key: id null")
+	report, err = s.Costs(context.Background(), budgetTestOrg, "acme", "model", nil)
+	require.NoError(t, err)
+	require.Len(t, report.CostByGroup, 1)
+	assert.Nil(t, report.CostByGroup[0].Id.Get())
 }

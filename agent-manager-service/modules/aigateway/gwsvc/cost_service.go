@@ -167,16 +167,18 @@ func costRow(ouID string, c GatewayCostUsage) (gwmodels.CostUsage, error) {
 	if c.MissingPriceRequests < 0 || c.UsageUnavailableRequests < 0 {
 		return gwmodels.CostUsage{}, fmt.Errorf("request counts must not be negative")
 	}
-	optional := func(v string) *string {
+	dims := map[string]string{}
+	for key, v := range map[string]string{
+		gwmodels.CostDimProject: c.Project, gwmodels.CostDimAgent: c.Agent, gwmodels.CostDimAPIKey: c.APIKey,
+		gwmodels.CostDimUser: c.User, gwmodels.CostDimLLMProvider: c.LLMProvider, gwmodels.CostDimModel: c.Model,
+	} {
+		// An unknown value leaves its key out.
 		if v = strings.TrimSpace(v); v != "" {
-			return &v
+			dims[key] = v
 		}
-		return nil
 	}
 	return gwmodels.CostUsage{
-		OUID: ouID, Month: monthOf(month), CostKey: key,
-		Project: optional(c.Project), Agent: optional(c.Agent), APIKey: optional(c.APIKey), UserID: optional(c.User),
-		LLMProvider: c.LLMProvider, Model: optional(c.Model), Cost: c.Cost,
+		OUID: ouID, Month: monthOf(month), CostKey: key, Dimensions: dims, Cost: c.Cost,
 		MissingPriceRequests: c.MissingPriceRequests, UsageUnavailableRequests: c.UsageUnavailableRequests,
 	}, nil
 }
@@ -225,26 +227,27 @@ func parseCostFilters(filters []string) ([]costFilter, error) {
 	return out, nil
 }
 
+// costDimension maps a REST groupBy or filter type to its key in a row's dimensions: a
+// fixed whitelist chosen here, never built from user input.
+var costDimension = map[string]string{
+	costByProject: gwmodels.CostDimProject, costByAgent: gwmodels.CostDimAgent, costByAPIKey: gwmodels.CostDimAPIKey,
+	costByUser: gwmodels.CostDimUser, costByLLMProvider: gwmodels.CostDimLLMProvider, costByModel: gwmodels.CostDimModel,
+}
+
 // costValue is a row's value of a type; an agent is project/agent.
 func costValue(r gwmodels.CostUsage, typ string) string {
-	switch typ {
-	case costByProject:
-		return deref(r.Project)
-	case costByAgent:
-		if r.Agent == nil {
+	key, ok := costDimension[typ]
+	if !ok {
+		return ""
+	}
+	if typ == costByAgent {
+		agent, ok := r.Dimensions[key]
+		if !ok {
 			return ""
 		}
-		return deref(r.Project) + "/" + *r.Agent
-	case costByAPIKey:
-		return deref(r.APIKey)
-	case costByUser:
-		return deref(r.UserID)
-	case costByLLMProvider:
-		return r.LLMProvider
-	case costByModel:
-		return deref(r.Model)
+		return r.Dimensions[gwmodels.CostDimProject] + "/" + agent
 	}
-	return ""
+	return r.Dimensions[key]
 }
 
 type costTotals struct {
@@ -352,28 +355,20 @@ func costMatches(r gwmodels.CostUsage, filters []costFilter) bool {
 // costGroupOf returns a row's groupBy value (nil when the request carried none) and, for an
 // agent, its project; grouped by organization, the value is the organization's handle.
 func costGroupOf(r gwmodels.CostUsage, groupBy, orgName string) (id, project *string) {
-	copyOf := func(v *string) *string {
-		if v == nil {
-			return nil
+	dim := func(typ string) *string {
+		if v, ok := r.Dimensions[costDimension[typ]]; ok {
+			return &v
 		}
-		value := *v
-		return &value
+		return nil
 	}
-	switch groupBy {
-	case costByOrganization:
+	if groupBy == costByOrganization {
 		return &orgName, nil
-	case costByProject:
-		return copyOf(r.Project), nil
-	case costByAgent:
-		return copyOf(r.Agent), copyOf(r.Project)
-	case costByAPIKey:
-		return copyOf(r.APIKey), nil
-	case costByUser:
-		return copyOf(r.UserID), nil
-	case costByLLMProvider:
-		return copyOf(&r.LLMProvider), nil
-	case costByModel:
-		return copyOf(r.Model), nil
+	}
+	if groupBy == costByAgent {
+		return dim(costByAgent), dim(costByProject)
+	}
+	if _, ok := costDimension[groupBy]; ok {
+		return dim(groupBy), nil
 	}
 	return nil, nil
 }

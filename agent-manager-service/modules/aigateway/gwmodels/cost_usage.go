@@ -22,24 +22,37 @@ import (
 	"github.com/google/uuid"
 )
 
-// CostUsage is what one combination of project, agent, API key, user, LLM provider and
-// model cost in one month, as gateways report it (AI cost stats). The
-// values are the names gateways report, empty when unknown; Cost is a decimal string in
-// USD.
+// Keys of CostUsage.Dimensions: the REST groupBy and filter names. A future dimension
+// is added by extending this set (ingest, the groupBy and filter whitelist, the REST
+// enum and the console list); the column is JSON, so there is no migration.
+const (
+	CostDimProject     = "project"
+	CostDimAgent       = "agent"
+	CostDimAPIKey      = "apiKey"
+	CostDimUser        = "user"
+	CostDimLLMProvider = "llmProvider"
+	CostDimModel       = "model"
+)
+
+// CostDimensionKeys are the known keys of CostUsage.Dimensions, in a fixed order.
+var CostDimensionKeys = []string{CostDimProject, CostDimAgent, CostDimAPIKey, CostDimUser, CostDimLLMProvider, CostDimModel}
+
+// MaxCostDimensions is the most keys a Dimensions object may have.
+const MaxCostDimensions = 16
+
+// CostUsage is what one combination of dimensions (project, agent, API key, user, LLM
+// provider and model) cost in one month, as gateways report it (AI cost stats).
+// Dimensions holds the names gateways report under the Cost* keys; a key is absent when
+// the value is unknown, and llmProvider is always present. Cost is a decimal string in USD.
 type CostUsage struct {
-	OUID                     string    `gorm:"column:org_id;primaryKey"`
-	Month                    time.Time `gorm:"column:month;primaryKey"`
-	CostKey                  uuid.UUID `gorm:"column:cost_key;primaryKey"`
-	Project                  *string   `gorm:"column:project"`
-	Agent                    *string   `gorm:"column:agent"`
-	APIKey                   *string   `gorm:"column:api_key"`
-	UserID                   *string   `gorm:"column:user_id"`
-	LLMProvider              string    `gorm:"column:llm_provider"`
-	Model                    *string   `gorm:"column:model"`
-	Cost                     string    `gorm:"column:cost"`
-	MissingPriceRequests     int64     `gorm:"column:missing_price_requests"`
-	UsageUnavailableRequests int64     `gorm:"column:usage_unavailable_requests"`
-	UpdatedAt                time.Time `gorm:"column:updated_at"`
+	OUID                     string            `gorm:"column:org_id;primaryKey"`
+	Month                    time.Time         `gorm:"column:month;primaryKey"`
+	CostKey                  uuid.UUID         `gorm:"column:cost_key;primaryKey"`
+	Dimensions               map[string]string `gorm:"column:dimensions;serializer:json"`
+	Cost                     string            `gorm:"column:cost"`
+	MissingPriceRequests     int64             `gorm:"column:missing_price_requests"`
+	UsageUnavailableRequests int64             `gorm:"column:usage_unavailable_requests"`
+	UpdatedAt                time.Time         `gorm:"column:updated_at"`
 }
 
 // TableName names the table.

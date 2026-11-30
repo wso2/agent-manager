@@ -40,12 +40,11 @@ func TestCostUsageRepository_RecordSinceAndDeleteBefore(t *testing.T) {
 	ctx := context.Background()
 	ou, other := dbtest.Org(t, gdb), dbtest.Org(t, gdb)
 	repo := NewCostUsageRepository(gdb)
-	project, model := "api-platform", "gpt-4o"
 	key := uuid.New()
 	november := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
 	row := func(org string, month time.Time, cost string, missing int64) gwmodels.CostUsage {
 		return gwmodels.CostUsage{
-			OUID: org, Month: month, CostKey: key, Project: &project, LLMProvider: "openai", Model: &model,
+			OUID: org, Month: month, CostKey: key, Dimensions: map[string]string{"project": "api-platform", "llmProvider": "openai", "model": "gpt-4o"},
 			Cost: cost, MissingPriceRequests: missing,
 		}
 	}
@@ -65,7 +64,7 @@ func TestCostUsageRepository_RecordSinceAndDeleteBefore(t *testing.T) {
 	}
 	assert.Equal(t, "80.14", byMonth[time.November].Cost, "the higher cost is kept")
 	assert.Equal(t, int64(4), byMonth[time.November].MissingPriceRequests, "the higher count is kept")
-	assert.Equal(t, "api-platform", *byMonth[time.November].Project)
+	assert.Equal(t, map[string]string{"project": "api-platform", "llmProvider": "openai", "model": "gpt-4o"}, byMonth[time.November].Dimensions)
 	assert.Equal(t, "10", byMonth[time.October].Cost)
 
 	deleted, err := repo.DeleteBefore(ctx, ou, november.AddDate(0, -2, 0))
@@ -86,7 +85,7 @@ func TestCostUsageRepository_ABatchSpansOrganizationsAndMonths(t *testing.T) {
 	gpt, claude := uuid.New(), uuid.New()
 	row := func(ou string, month time.Time, key uuid.UUID, model, cost string) gwmodels.CostUsage {
 		return gwmodels.CostUsage{
-			OUID: ou, Month: month, CostKey: key, LLMProvider: "openai", Model: &model, Cost: cost,
+			OUID: ou, Month: month, CostKey: key, Dimensions: map[string]string{"llmProvider": "openai", "model": model}, Cost: cost,
 		}
 	}
 	// Out of key order, across organizations and months, in one batch.
@@ -122,7 +121,7 @@ func TestCostUsageRepository_ARowWrittenFirstByAnotherWriterIsMergedInto(t *test
 	key := uuid.New()
 	row := func(cost string, missing, unavailable int64) gwmodels.CostUsage {
 		return gwmodels.CostUsage{
-			OUID: ou, Month: november, CostKey: key, LLMProvider: "openai", Cost: cost,
+			OUID: ou, Month: november, CostKey: key, Dimensions: map[string]string{"llmProvider": "openai"}, Cost: cost,
 			MissingPriceRequests: missing, UsageUnavailableRequests: unavailable,
 		}
 	}
@@ -150,4 +149,34 @@ func TestCostUsageRepository_ARowWrittenFirstByAnotherWriterIsMergedInto(t *test
 	got, err = repo.Since(ctx, ou, november)
 	require.NoError(t, err)
 	assert.Equal(t, "9.00", got[0].Cost)
+}
+
+func TestCostUsageRepository_DimensionsAreKeptAsReportedAndNeverChanged(t *testing.T) {
+	gdb := db.GetDB()
+	ctx := context.Background()
+	repo := NewCostUsageRepository(gdb)
+	ou := dbtest.Org(t, gdb)
+	november := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
+	key := uuid.New()
+	first := map[string]string{"llmProvider": "openai", "project": "api-platform", "agent": "support-agent"}
+	require.NoError(t, repo.Record(ctx, []gwmodels.CostUsage{{
+		OUID: ou, Month: november, CostKey: key, Dimensions: first, Cost: "1.00", MissingPriceRequests: 2,
+	}}))
+	// A later report of the same key with other dimensions and higher totals raises the
+	// totals only.
+	require.NoError(t, repo.Record(ctx, []gwmodels.CostUsage{{
+		OUID: ou, Month: november, CostKey: key, Dimensions: map[string]string{"llmProvider": "anthropic", "model": "x"},
+		Cost: "3.00", MissingPriceRequests: 1,
+	}}))
+	got, err := repo.Since(ctx, ou, november)
+	require.NoError(t, err)
+	require.Len(t, got, 1)
+	assert.Equal(t, first, got[0].Dimensions)
+	assert.Equal(t, "3.00", got[0].Cost)
+	assert.EqualValues(t, 2, got[0].MissingPriceRequests)
+
+	// The stored JSON has exactly the reported keys; an unknown one is absent, not null.
+	var raw string
+	require.NoError(t, gdb.Raw("SELECT dimensions FROM mod_ai_gateway_cost_usage WHERE org_id = ? AND cost_key = ?", ou, key).Scan(&raw).Error)
+	assert.JSONEq(t, `{"llmProvider":"openai","project":"api-platform","agent":"support-agent"}`, raw)
 }

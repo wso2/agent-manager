@@ -46,20 +46,16 @@ tables:
       - {columns: [org_id, budget_id], references: mod_ai_gateway_budgets, ref_columns: [org_id, id], on_delete: cascade}
     indexes: [[org_id, budget_id, period_start]]
 
-  # What LLM traffic cost per month and combination of project, agent, API key,
-  # user, provider and model, as gateways report it. Values are the names
-  # gateways report; a row is kept 3 months. Cost is a decimal string in USD.
+  # What LLM traffic cost per month and combination of dimensions, as gateways
+  # report it. dimensions is a JSON object of the names gateways report, keyed
+  # project, agent, apiKey, user, llmProvider and model; a key is absent when
+  # the value is unknown. A row is kept 3 months. Cost is a decimal string in USD.
   - name: mod_ai_gateway_cost_usage
     columns:
       - {name: org_id, type: id}
       - {name: month, type: time}
       - {name: cost_key, type: id}
-      - {name: project, type: text, size: 63, nullable: true}
-      - {name: agent, type: text, size: 63, nullable: true}
-      - {name: api_key, type: text, size: 255, nullable: true}
-      - {name: user_id, type: text, size: 255, nullable: true}
-      - {name: llm_provider, type: text, size: 255}
-      - {name: model, type: text, size: 255, nullable: true}
+      - {name: dimensions, type: json}
       - {name: cost, type: text, size: 32}
       - {name: missing_price_requests, type: bigint}
       - {name: usage_unavailable_requests, type: bigint}

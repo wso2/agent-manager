@@ -39,16 +39,12 @@ CREATE TABLE mod_ai_gateway_cost_usage (
     org_id TEXT NOT NULL,
     month TIMESTAMP NOT NULL,
     cost_key TEXT NOT NULL,
-    project TEXT,
-    agent TEXT,
-    api_key TEXT,
-    user_id TEXT,
-    llm_provider TEXT NOT NULL,
-    model TEXT,
+    dimensions TEXT NOT NULL,
     cost TEXT NOT NULL,
     missing_price_requests INTEGER NOT NULL,
     usage_unavailable_requests INTEGER NOT NULL,
     updated_at TIMESTAMP NOT NULL,
-    CONSTRAINT pk_mod_ai_gateway_cost_usage PRIMARY KEY (org_id, month, cost_key)
+    CONSTRAINT pk_mod_ai_gateway_cost_usage PRIMARY KEY (org_id, month, cost_key),
+    CONSTRAINT ck_mod_ai_gateway_cost_usage_1 CHECK (json_valid(dimensions))
 );
 CREATE INDEX idx_mod_ai_gateway_cost_usage_month ON mod_ai_gateway_cost_usage (month);
