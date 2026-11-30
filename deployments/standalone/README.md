@@ -114,10 +114,11 @@ Stored secrets are sealed into the database by default. To keep them in a standa
    (umask 077 && bao write -f -field=secret_id auth/approle/role/amp-api/secret-id > secrets/openbao-secret-id)
    ```
 
-   The API runs as UID 1000. On Linux, give that UID the file, keeping mode `0600`:
+   The API runs as UID 1000. On Linux, give that UID the file, keeping mode `0600`, and let it traverse the `0700` folder with an ACL so you keep ownership of the folder to rotate the file:
 
    ```bash
    sudo chown 1000:1000 secrets/openbao-secret-id
+   setfacl -m u:1000:x secrets
    ```
 
    On macOS with Colima or Docker Desktop, files you own appear as owned by the container user, so no `chown` is needed.
