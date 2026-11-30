@@ -307,34 +307,62 @@ func (c *openChoreoClient) DeleteEnvironment(ctx context.Context, ouID, environm
 	})
 }
 
+// ListEnvironments returns every environment in the organization, following the cursor:
+// OpenChoreo pages the list (20 per page unless asked for more), and reading only the first
+// page would silently drop every environment past it. Fails rather than return part of it.
 func (c *openChoreoClient) ListEnvironments(ctx context.Context, ouID string) ([]*models.EnvironmentResponse, error) {
 	namespaceName := c.NamespaceFor(ouID)
-	resp, err := c.ocClient.ListEnvironmentsWithResponse(ctx, namespaceName, nil)
-	if err != nil {
-		return nil, fmt.Errorf("failed to list environments: %w", err)
-	}
-
-	if resp.StatusCode() != http.StatusOK {
-		return nil, handleErrorResponse(resp.StatusCode(), ErrorResponses{
-			JSON401: resp.JSON401,
-			JSON403: resp.JSON403,
-			JSON500: resp.JSON500,
+	envs := []*models.EnvironmentResponse{}
+	var cursor *ocapi.CursorParam
+	seen := map[string]bool{}
+	for page := 0; page < maxListPages; page++ {
+		resp, err := c.ocClient.ListEnvironmentsWithResponse(ctx, namespaceName, &ocapi.ListEnvironmentsParams{
+			Limit:  &defaultListLimit,
+			Cursor: cursor,
 		})
-	}
-
-	if resp.JSON200 == nil || len(resp.JSON200.Items) == 0 {
-		return []*models.EnvironmentResponse{}, nil
-	}
-
-	envs := make([]*models.EnvironmentResponse, 0, len(resp.JSON200.Items))
-	for i := range resp.JSON200.Items {
-		if isTerminating(resp.JSON200.Items[i].Metadata) {
-			// Deleted but not yet finalized — see isTerminating.
-			continue
+		if err != nil {
+			return nil, fmt.Errorf("failed to list environments: %w", err)
 		}
-		envs = append(envs, convertEnvironmentToResponse(&resp.JSON200.Items[i]))
+
+		if resp.StatusCode() != http.StatusOK {
+			return nil, handleErrorResponse(resp.StatusCode(), ErrorResponses{
+				JSON401: resp.JSON401,
+				JSON403: resp.JSON403,
+				JSON500: resp.JSON500,
+			})
+		}
+
+		if resp.JSON200 == nil {
+			// No list body means no environments only on the first page; on a later one the
+			// list was cut short.
+			if page == 0 {
+				return envs, nil
+			}
+			return nil, fmt.Errorf("failed to list environments: page %d returned no environment list", page+1)
+		}
+
+		for i := range resp.JSON200.Items {
+			if isTerminating(resp.JSON200.Items[i].Metadata) {
+				// Deleted but not yet finalized — see isTerminating.
+				continue
+			}
+			envs = append(envs, convertEnvironmentToResponse(&resp.JSON200.Items[i]))
+		}
+
+		nextCursor := resp.JSON200.Pagination.NextCursor
+		if nextCursor == nil || *nextCursor == "" {
+			return envs, nil
+		}
+		// A cursor already followed would list the same environments again, round and round.
+		if seen[*nextCursor] {
+			return nil, fmt.Errorf("failed to list environments: pagination cursor %q repeated", *nextCursor)
+		}
+		seen[*nextCursor] = true
+		next := ocapi.CursorParam(*nextCursor)
+		cursor = &next
 	}
-	return envs, nil
+	// Still more pages after the cap: the set is incomplete, so fail rather than return part of it.
+	return nil, fmt.Errorf("failed to list environments: more than %d pages", maxListPages)
 }
 
 // -----------------------------------------------------------------------------
@@ -593,34 +621,62 @@ func (c *openChoreoClient) DeleteOrgDeploymentPipeline(ctx context.Context, ouID
 	return nil
 }
 
+// ListDeploymentPipelines returns every deployment pipeline in the organization, following
+// the cursor: OpenChoreo pages the list (20 per page unless asked for more), and reading only
+// the first page would silently drop every pipeline past it. Fails rather than return part of it.
 func (c *openChoreoClient) ListDeploymentPipelines(ctx context.Context, ouID string) ([]*models.DeploymentPipelineResponse, error) {
 	namespaceName := c.NamespaceFor(ouID)
-	resp, err := c.ocClient.ListDeploymentPipelinesWithResponse(ctx, namespaceName, nil)
-	if err != nil {
-		return nil, fmt.Errorf("failed to list deployment pipelines: %w", err)
-	}
-
-	if resp.StatusCode() != http.StatusOK {
-		return nil, handleErrorResponse(resp.StatusCode(), ErrorResponses{
-			JSON401: resp.JSON401,
-			JSON403: resp.JSON403,
-			JSON500: resp.JSON500,
+	pipelines := []*models.DeploymentPipelineResponse{}
+	var cursor *ocapi.CursorParam
+	seen := map[string]bool{}
+	for page := 0; page < maxListPages; page++ {
+		resp, err := c.ocClient.ListDeploymentPipelinesWithResponse(ctx, namespaceName, &ocapi.ListDeploymentPipelinesParams{
+			Limit:  &defaultListLimit,
+			Cursor: cursor,
 		})
-	}
-
-	if resp.JSON200 == nil || len(resp.JSON200.Items) == 0 {
-		return []*models.DeploymentPipelineResponse{}, nil
-	}
-
-	pipelines := make([]*models.DeploymentPipelineResponse, 0, len(resp.JSON200.Items))
-	for i := range resp.JSON200.Items {
-		if isTerminating(resp.JSON200.Items[i].Metadata) {
-			// Deleted but not yet finalized — see isTerminating.
-			continue
+		if err != nil {
+			return nil, fmt.Errorf("failed to list deployment pipelines: %w", err)
 		}
-		pipelines = append(pipelines, convertDeploymentPipeline(&resp.JSON200.Items[i], namespaceName))
+
+		if resp.StatusCode() != http.StatusOK {
+			return nil, handleErrorResponse(resp.StatusCode(), ErrorResponses{
+				JSON401: resp.JSON401,
+				JSON403: resp.JSON403,
+				JSON500: resp.JSON500,
+			})
+		}
+
+		if resp.JSON200 == nil {
+			// No list body means no pipelines only on the first page; on a later one the list
+			// was cut short.
+			if page == 0 {
+				return pipelines, nil
+			}
+			return nil, fmt.Errorf("failed to list deployment pipelines: page %d returned no pipeline list", page+1)
+		}
+
+		for i := range resp.JSON200.Items {
+			if isTerminating(resp.JSON200.Items[i].Metadata) {
+				// Deleted but not yet finalized — see isTerminating.
+				continue
+			}
+			pipelines = append(pipelines, convertDeploymentPipeline(&resp.JSON200.Items[i], namespaceName))
+		}
+
+		nextCursor := resp.JSON200.Pagination.NextCursor
+		if nextCursor == nil || *nextCursor == "" {
+			return pipelines, nil
+		}
+		// A cursor already followed would list the same pipelines again, round and round.
+		if seen[*nextCursor] {
+			return nil, fmt.Errorf("failed to list deployment pipelines: pagination cursor %q repeated", *nextCursor)
+		}
+		seen[*nextCursor] = true
+		next := ocapi.CursorParam(*nextCursor)
+		cursor = &next
 	}
-	return pipelines, nil
+	// Still more pages after the cap: the set is incomplete, so fail rather than return part of it.
+	return nil, fmt.Errorf("failed to list deployment pipelines: more than %d pages", maxListPages)
 }
 
 // -----------------------------------------------------------------------------
