@@ -83,7 +83,13 @@ function ShadowOverview({
       <ListingTable.Container>
         <Stack spacing={2.5}>
           <Box>
-            <Stack direction="row" alignItems="center" spacing={2} sx={{ pr: 2 }}>
+            {/* On a phone the actions go under the tabs, so the tabs keep their width. */}
+            <Stack
+              direction={{ xs: "column", sm: "row" }}
+              alignItems={{ xs: "stretch", sm: "center" }}
+              spacing={{ xs: 0, sm: 2 }}
+              sx={{ pr: { sm: 2 } }}
+            >
               <Tabs
                 value={tab}
                 onChange={(_, v: ShadowTab) => setTab(v)}
@@ -95,8 +101,16 @@ function ShadowOverview({
                 <Tab value="platforms" label="Sources" />
                 <Tab value="scans" label="Scans" />
               </Tabs>
-              {/* The open tab's actions, in line with the tabs (the Scans tab fills it). */}
-              <Box ref={setTabActions} sx={{ flexShrink: 0 }} />
+              {/* The open tab's actions, in line with the tabs (Overview and Scans fill it). */}
+              <Box
+                ref={setTabActions}
+                sx={{
+                  flexShrink: 0,
+                  px: { xs: 2, sm: 0 },
+                  pb: { xs: 1, sm: 0 },
+                  "&:empty": { display: "none" },
+                }}
+              />
             </Stack>
             <Divider />
           </Box>
@@ -109,6 +123,7 @@ function ShadowOverview({
                 onOpenScans={() => setTab("scans")}
                 onOpenPlatforms={() => setTab("platforms")}
                 onOpenAgents={openAgents}
+                actionsSlot={tabActions}
               />
             )}
             {tab === "scans" && (
