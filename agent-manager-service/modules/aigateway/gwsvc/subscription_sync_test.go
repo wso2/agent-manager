@@ -412,8 +412,10 @@ func (failingDeployments) DeployedProxies(context.Context, string) ([]string, er
 // without its organization takes the event's.
 func TestPlanChangeHandlerFailuresAndOrganization(t *testing.T) {
 	gold := subplanv1.Plan{ID: "plan-1", Handle: "gold", Name: "Gold"}
-	sub := &subplanv1.Subscription{ID: "sub-1", ArtifactKind: subplanv1.ArtifactKindMCP, ArtifactHandle: "weather",
-		PlanID: "plan-1", Status: subplanv1.SubscriptionActive}
+	sub := &subplanv1.Subscription{
+		ID: "sub-1", ArtifactKind: subplanv1.ArtifactKindMCP, ArtifactHandle: "weather",
+		PlanID: "plan-1", Status: subplanv1.SubscriptionActive,
+	}
 	base := subscriptionSource{planList: planList{gold}, sub: sub}
 	deployed := fakeDeployments{"weather": {"api-1"}}
 	event := func(t *testing.T, org string) modkit.Event {
