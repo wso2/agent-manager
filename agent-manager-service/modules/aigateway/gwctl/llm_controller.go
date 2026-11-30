@@ -23,6 +23,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strings"
 
 	"github.com/google/uuid"
 
@@ -36,6 +37,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwaudit"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwconv"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwperm"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwspec"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsvc"
@@ -81,6 +83,7 @@ type llmController struct {
 	proxyDeploymentService *gwsvc.LLMProxyDeploymentService
 	artifactRepo           gwrepo.ArtifactRepository
 	ocClient               modkit.CoreAPI
+	permissions            *gwsvc.Permissions
 }
 
 // NewLLMController creates a new LLM controller
@@ -92,6 +95,7 @@ func NewLLMController(
 	proxyDeploymentService *gwsvc.LLMProxyDeploymentService,
 	artifactRepo gwrepo.ArtifactRepository,
 	ocClient modkit.CoreAPI,
+	permissions *gwsvc.Permissions,
 ) LLMController {
 	return &llmController{
 		templateService:        templateService,
@@ -101,7 +105,20 @@ func NewLLMController(
 		proxyDeploymentService: proxyDeploymentService,
 		artifactRepo:           artifactRepo,
 		ocClient:               ocClient,
+		permissions:            permissions,
 	}
+}
+
+// requireDeployForPlacement refuses a request that changes placement without the deploy permission; the
+// route's own permission only covers the write, so a request that leaves spec.gateways alone needs no more.
+func (c *llmController) requireDeployForPlacement(w http.ResponseWriter, ctx context.Context, perm string, changes bool) bool {
+	if !changes || c.permissions.Can(ctx, strings.TrimPrefix(perm, gwperm.Module+":")) {
+		return true
+	}
+	modkit.AuditDetail(ctx, "reason", "missing-deploy-scope")
+	modkit.AuditDetail(ctx, "missingScope", gwperm.Scope(perm))
+	httpx.WriteErrorResponse(w, http.StatusForbidden, gwperm.Scope(perm)+" is required to change spec.gateways")
+	return false
 }
 
 // resolveProjectUUID resolves project name to UUID using the platform repository
@@ -461,10 +478,14 @@ func (c *llmController) CreateLLMProvider(w http.ResponseWriter, r *http.Request
 		gwtrack.Set(ctx, "provider_type", req.Template)
 	}
 
+	if !c.requireDeployForPlacement(w, ctx, gwperm.LLMProviderDeploy, len(req.Gateways) > 0) {
+		return
+	}
 	provider := gwconv.ConvertSpecToModelLLMProvider(&req, ouID)
 
 	// spec.gateways deploys the provider as part of the create.
 	var created *gwmodels.LLMProvider
+	var warnings []string
 	if len(req.Gateways) > 0 {
 		resp, err := c.providerService.CreateAndDeploy(ctx, ouID, "system", provider, req.Gateways, c.deploymentService)
 		if err != nil {
@@ -479,6 +500,7 @@ func (c *llmController) CreateLLMProvider(w http.ResponseWriter, r *http.Request
 			}
 		}
 		emitPlacementEvents(ctx, created, resp.Deployments, nil)
+		warnings = gwconv.PlacementWarnings(resp.Deployments, nil)
 	} else {
 		created, err = c.providerService.Create(ctx, ouID, "system", provider)
 		if err != nil {
@@ -499,6 +521,7 @@ func (c *llmController) CreateLLMProvider(w http.ResponseWriter, r *http.Request
 	if !ok {
 		return
 	}
+	out.Status = gwconv.WithWarnings(out.Status, warnings)
 
 	modkit.AuditResource(ctx, "llm-provider", created.UUID.String(), created.Artifact.Handle)
 	httpx.WriteSuccessResponse(w, http.StatusCreated, out)
@@ -523,6 +546,9 @@ func (c *llmController) UpdateLLMProvider(w http.ResponseWriter, r *http.Request
 		return
 	}
 	req := &update
+	if !c.requireDeployForPlacement(w, ctx, gwperm.LLMProviderDeploy, req.Gateways != nil) {
+		return
+	}
 
 	log.Info("UpdateLLMProvider: starting", "ouID", ouID, "providerID", providerID,
 		"templateHandle", gwconv.GetOrDefault(req.Template, ""),
@@ -623,6 +649,7 @@ func (c *llmController) UpdateLLMProvider(w http.ResponseWriter, r *http.Request
 	log.Info("UpdateLLMProvider: calling service layer", "ouID", ouID, "providerID", providerID)
 
 	var updated *gwmodels.LLMProvider
+	var warnings []string
 
 	// Check if gateways list is present (not nil), if so use UpdateAndSync
 	if req.Gateways != nil {
@@ -675,6 +702,7 @@ func (c *llmController) UpdateLLMProvider(w http.ResponseWriter, r *http.Request
 			}
 		}
 		emitPlacementEvents(ctx, updated, resp.Deployments, resp.Undeployments)
+		warnings = gwconv.PlacementWarnings(resp.Deployments, resp.Undeployments)
 		log.Info("UpdateLLMProvider: sync results",
 			"ouID", ouID,
 			"successfulDeployments", successDeployCount,
@@ -748,6 +776,7 @@ func (c *llmController) UpdateLLMProvider(w http.ResponseWriter, r *http.Request
 	if !ok {
 		return
 	}
+	out.Status = gwconv.WithWarnings(out.Status, warnings)
 
 	modkit.AuditResource(ctx, "llm-provider", updated.UUID.String(), updated.Artifact.Handle)
 	httpx.WriteSuccessResponse(w, http.StatusOK, out)

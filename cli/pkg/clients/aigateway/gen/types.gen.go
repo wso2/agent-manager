@@ -2399,8 +2399,10 @@ type LlmProviderSpec struct {
 	Description *string `json:"description,omitempty"`
 
 	// DisplayName Display name for the LLM provider
-	DisplayName string                `json:"displayName"`
-	Gateways    *[]openapi_types.UUID `json:"gateways,omitempty"`
+	DisplayName string `json:"displayName"`
+
+	// Gateways UUIDs of the gateways the provider is placed on. Absent on a PUT leaves the placement alone; an empty list undeploys it everywhere. Declaring it needs ai-gateway:llm-providers.deploy as well as the permission of the write. A gateway that fails to deploy or undeploy is reported in status.warnings, and the resource is still saved.
+	Gateways *[]openapi_types.UUID `json:"gateways,omitempty"`
 
 	// InCatalog Whether the provider is published to the catalog. Replaces the removed PUT /llm-providers/{providerId}/catalog endpoint: catalog membership is declared here and reconciled, not toggled by a side call.
 	InCatalog *bool `json:"inCatalog,omitempty"`
@@ -2493,7 +2495,7 @@ type LlmProxySpec struct {
 	// Description Description of the LLM proxy.
 	Description *string `json:"description,omitempty"`
 
-	// Gateways UUIDs of the gateways the proxy is placed on. Absent on a PUT leaves the placement alone; an empty list undeploys it everywhere.
+	// Gateways UUIDs of the gateways the proxy is placed on. Absent on a PUT leaves the placement alone; an empty list undeploys it everywhere. Declaring it needs ai-gateway:llm-proxies.deploy as well as the permission of the write. An unknown gateway, or two gateways of one environment, is refused with 400 before anything is written. A gateway that then fails to deploy or undeploy is reported in status.warnings, the resource is still saved, and the old placement is kept if any deploy failed. If every new gateway fails, the call returns 502: a POST then deletes the proxy again so the request can be repeated, and a PUT keeps its saved changes. A PUT also re-renders the proxy on the gateways that keep it.
 	Gateways *[]openapi_types.UUID `json:"gateways,omitempty"`
 
 	// Openapi Custom OpenAPI specification.

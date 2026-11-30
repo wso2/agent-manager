@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC. licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -25,6 +25,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwspec"
 )
 
 func proxyBody(t *testing.T, mutate func(map[string]any)) []byte {
@@ -83,6 +84,10 @@ func TestLLMProxyUpdateFromDocumentGateways(t *testing.T) {
 	require.NotNil(t, doc.Spec.Gateways)
 	require.Empty(t, doc.Spec.Gateways)
 
+	// An explicit null is refused rather than read as an undeploy.
+	_, _, err = LLMProxyUpdateFromDocument(proxyBody(t, func(d map[string]any) { d["spec"].(map[string]any)["gateways"] = nil }))
+	require.ErrorIs(t, err, ErrDocument)
+
 	gw := uuid.NewString()
 	doc, _, err = LLMProxyUpdateFromDocument(proxyBody(t, func(d map[string]any) { d["spec"].(map[string]any)["gateways"] = []string{gw} }))
 	require.NoError(t, err)
@@ -128,4 +133,41 @@ func TestLLMProxyDocumentAndList(t *testing.T) {
 
 	_, err = LLMProxyList([]*gwmodels.LLMProxy{{}}, "p", nil, nil, 20, 0, 1)
 	require.Error(t, err)
+}
+
+func TestPlacementWarnings(t *testing.T) {
+	require.Nil(t, PlacementWarnings(nil, nil))
+	require.Nil(t, PlacementWarnings(
+		[]gwmodels.GatewayDeploymentResult{{GatewayID: "a", Success: true, Error: "", Placed: true}},
+		[]gwmodels.GatewayDeploymentResult{{GatewayID: "b", Success: true, Error: "", Placed: false}}), "success is not a warning")
+
+	got := PlacementWarnings(
+		[]gwmodels.GatewayDeploymentResult{{GatewayID: "a", Success: false, Error: "boom", Placed: false}},
+		[]gwmodels.GatewayDeploymentResult{{GatewayID: "b", Success: false, Error: "bang", Placed: false}})
+	require.Equal(t, []string{
+		"could not deploy to gateway a: boom",
+		"could not undeploy from gateway b: bang",
+	}, got)
+}
+
+func TestWithWarnings(t *testing.T) {
+	require.Nil(t, WithWarnings(nil, nil), "no warnings leaves the status absent")
+
+	created := WithWarnings(nil, []string{"w"})
+	require.Equal(t, []string{"w"}, created.Warnings)
+
+	existing := &gwspec.ResourceStatus{}
+	require.Same(t, existing, WithWarnings(existing, []string{"w"}))
+	require.Equal(t, []string{"w"}, existing.Warnings)
+}
+
+func TestAllFailed(t *testing.T) {
+	failed := gwmodels.GatewayDeploymentResult{GatewayID: "a", Success: false, Error: "boom", Placed: false}
+	took := gwmodels.GatewayDeploymentResult{GatewayID: "b", Success: true, Error: "", Placed: true}
+
+	require.False(t, AllFailed(nil), "nothing attempted is not a failure")
+	require.True(t, AllFailed([]gwmodels.GatewayDeploymentResult{failed}))
+	require.True(t, AllFailed([]gwmodels.GatewayDeploymentResult{failed, failed}))
+	require.False(t, AllFailed([]gwmodels.GatewayDeploymentResult{failed, took}), "a partial failure is a warning")
+	require.False(t, AllFailed([]gwmodels.GatewayDeploymentResult{took}))
 }

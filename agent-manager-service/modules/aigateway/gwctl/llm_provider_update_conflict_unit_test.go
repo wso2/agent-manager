@@ -115,7 +115,7 @@ func TestUpdateLLMProvider_UpdateErrors(t *testing.T) {
 				}
 				svc := gwsvc.NewLLMProviderService(nil, repo, nil, nil, nil, nil, nil, nil, nil, nil)
 				// A nil deployment service deliberately makes any attempted gateway I/O fail.
-				ctrl := NewLLMController(nil, svc, nil, nil, nil, nil, nil)
+				ctrl := NewLLMController(nil, svc, nil, nil, nil, nil, nil, allowAll())
 				body := `{"apiVersion":"ai-control-plane.choreolabs.com/v1","kind":"LlmProvider","metadata":{"name":"provider-b"},` +
 					`"spec":{"displayName":"Provider A"` + gateways.json + `}}`
 				req := httptest.NewRequest(http.MethodPut, "/llm-providers/"+providerUUID.String(), strings.NewReader(body))
@@ -152,7 +152,7 @@ func TestUpdateLLMProvider_RejectsAMismatchedName(t *testing.T) {
 	repo := &gwrepomocks.LLMProviderRepositoryMock{
 		GetByUUIDFunc: func(string, string) (*gwmodels.LLMProvider, error) { return existing, nil },
 	}
-	ctrl := NewLLMController(nil, gwsvc.NewLLMProviderService(nil, repo, nil, nil, nil, nil, nil, nil, nil, nil), nil, nil, nil, nil, nil)
+	ctrl := NewLLMController(nil, gwsvc.NewLLMProviderService(nil, repo, nil, nil, nil, nil, nil, nil, nil, nil), nil, nil, nil, nil, nil, allowAll())
 	body := `{"apiVersion":"ai-control-plane.choreolabs.com/v1","kind":"LlmProvider","metadata":{"name":"provider-a"},` +
 		`"spec":{"displayName":"Provider A"}}`
 	req := httptest.NewRequest(http.MethodPut, "/llm-providers/"+providerUUID.String(), strings.NewReader(body))
@@ -165,4 +165,11 @@ func TestUpdateLLMProvider_RejectsAMismatchedName(t *testing.T) {
 	require.Equal(t, http.StatusBadRequest, recorder.Code, recorder.Body.String())
 	require.Contains(t, recorder.Body.String(), "metadata.name does not match")
 	require.Empty(t, repo.UpdateCalls())
+}
+
+// allowAll is a permission checker that holds every permission, for tests that exercise the handler past its checks.
+func allowAll() *gwsvc.Permissions {
+	perms := gwsvc.NewPermissions()
+	perms.Use(func(context.Context, string) bool { return true })
+	return perms
 }

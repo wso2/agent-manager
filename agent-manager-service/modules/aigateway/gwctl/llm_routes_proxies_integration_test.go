@@ -200,3 +200,117 @@ func TestLLMRoutesProxyNeedsScope(t *testing.T) {
 		require.Equal(t, http.StatusForbidden, rec.Code, "GET %s: %s", p, rec.Body.String())
 	}
 }
+
+// A request that changes spec.gateways needs the deploy permission on top of create or update.
+func TestLLMRoutesProxyPlacementNeedsDeployScope(t *testing.T) {
+	a := newRouteAPI(t)
+	project := unique("proj")
+	dbtest.EnsureProject(t, a.db, a.org, project)
+	gw := gwtest.Gateway(t, a.db, a.org, gwmodels.GatewayRoleEgress).UUID.String()
+	providerUID := *llmCreateProvider(t, a, unique("prov")).Metadata.Uid
+	name := unique("px")
+	llmCreateProxy(t, a, project, providerUID, name, gw)
+
+	writeOnly := withScopes(scope(gwperm.LLMProxyCreate), scope(gwperm.LLMProxyUpdate), scope(gwperm.LLMProxyRead))
+	url := llmProxyURL(project, "/"+name, "")
+
+	rec := a.do(http.MethodPut, url, llmProxyDoc(project, providerUID, name, []string{}), writeOnly)
+	require.Equal(t, http.StatusForbidden, rec.Code, rec.Body.String())
+	require.Contains(t, errorMessage(t, rec), "llm-proxies.deploy")
+	rec = a.do(http.MethodPost, "/llm-proxies", llmProxyDoc(project, providerUID, unique("px"), []string{gw}), writeOnly)
+	require.Equal(t, http.StatusForbidden, rec.Code, rec.Body.String())
+
+	got := expectInto[gwspec.LlmProxyDocument](t, a.do(http.MethodGet, url, nil), http.StatusOK)
+	require.Equal(t, []string{gw}, got.Spec.Gateways, "a refused change leaves the placement alone")
+
+	// Without spec.gateways the write needs no deploy permission.
+	expect(t, a.do(http.MethodPut, url, llmProxyDoc(project, providerUID, name, nil), writeOnly), http.StatusOK)
+	plain := unique("px")
+	expect(t, a.do(http.MethodPost, "/llm-proxies", llmProxyDoc(project, providerUID, plain, nil), writeOnly), http.StatusCreated)
+
+	// With it, the same change goes through.
+	withDeploy := withScopes(scope(gwperm.LLMProxyUpdate), scope(gwperm.LLMProxyRead), scope(gwperm.LLMProxyDeploy))
+	cleared := expectInto[gwspec.LlmProxyDocument](t,
+		a.do(http.MethodPut, url, llmProxyDoc(project, providerUID, name, []string{}), withDeploy), http.StatusOK)
+	require.Empty(t, cleared.Spec.Gateways)
+}
+
+// A gateway that does not exist is refused before anything is written, so a create leaves no proxy behind and an
+// update leaves the placement alone.
+func TestLLMRoutesProxyUnknownGatewayChangesNothing(t *testing.T) {
+	a := newRouteAPI(t)
+	project := unique("proj")
+	dbtest.EnsureProject(t, a.db, a.org, project)
+	gw := gwtest.Gateway(t, a.db, a.org, gwmodels.GatewayRoleEgress).UUID.String()
+	providerUID := *llmCreateProvider(t, a, unique("prov")).Metadata.Uid
+	unknown := uuid.NewString()
+
+	name := unique("px")
+	rec := a.do(http.MethodPost, "/llm-proxies", llmProxyDoc(project, providerUID, name, []string{gw, unknown}))
+	require.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
+	require.Contains(t, errorMessage(t, rec), "not found")
+	rec = a.do(http.MethodGet, llmProxyURL(project, "/"+name, ""), nil)
+	require.Equal(t, http.StatusNotFound, rec.Code, "a refused create stores nothing: "+rec.Body.String())
+	rec = a.do(http.MethodPost, "/llm-proxies", llmProxyDoc(project, providerUID, name, []string{"bad-id"}))
+	require.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
+	expect(t, a.do(http.MethodPost, "/llm-proxies", llmProxyDoc(project, providerUID, name, []string{gw})), http.StatusCreated)
+
+	changed := llmProxyDoc(project, providerUID, name, []string{unknown})
+	changed["spec"].(map[string]any)["description"] = "changed"
+	rec = a.do(http.MethodPut, llmProxyURL(project, "/"+name, ""), changed)
+	require.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
+	got := expectInto[gwspec.LlmProxyDocument](t, a.do(http.MethodGet, llmProxyURL(project, "/"+name, ""), nil), http.StatusOK)
+	require.Equal(t, []string{gw}, got.Spec.Gateways, "the placement is unchanged")
+	require.NotEqual(t, "changed", *got.Spec.Description, "a refused update is not stored")
+}
+
+// Replacing a gateway with another one in the same environment is allowed.
+func TestLLMRoutesProxyReplacesAGatewayInItsEnvironment(t *testing.T) {
+	a := newRouteAPI(t)
+	project := unique("proj")
+	dbtest.EnsureProject(t, a.db, a.org, project)
+	first := gwtest.Gateway(t, a.db, a.org, gwmodels.GatewayRoleEgress).UUID.String()
+	second := gwtest.Gateway(t, a.db, a.org, gwmodels.GatewayRoleEgress).UUID.String()
+	providerUID := *llmCreateProvider(t, a, unique("prov")).Metadata.Uid
+	name := unique("px")
+	llmCreateProxy(t, a, project, providerUID, name, first)
+
+	swapped := expectInto[gwspec.LlmProxyDocument](t,
+		a.do(http.MethodPut, llmProxyURL(project, "/"+name, ""), llmProxyDoc(project, providerUID, name, []string{second})), http.StatusOK)
+	require.Equal(t, []string{second}, swapped.Spec.Gateways)
+	require.Empty(t, swapped.Status.Warnings)
+
+	both := a.do(http.MethodPut, llmProxyURL(project, "/"+name, ""), llmProxyDoc(project, providerUID, name, []string{first, second}))
+	require.Equal(t, http.StatusBadRequest, both.Code, "two gateways of one environment stay refused: "+both.Body.String())
+}
+
+// A replace reaches the gateways that keep the proxy: each gets a new deployment, whether or not spec.gateways is sent.
+func TestLLMRoutesProxyUpdateRerendersPlacedGateways(t *testing.T) {
+	a := newRouteAPI(t)
+	project := unique("proj")
+	dbtest.EnsureProject(t, a.db, a.org, project)
+	gw := gwtest.Gateway(t, a.db, a.org, gwmodels.GatewayRoleEgress).UUID.String()
+	providerUID := *llmCreateProvider(t, a, unique("prov")).Metadata.Uid
+	name := unique("px")
+	llmCreateProxy(t, a, project, providerUID, name, gw)
+
+	deployments := func() map[string]bool {
+		list := expectInto[[]gwspec.LLMDeploymentResponse](t,
+			a.do(http.MethodGet, llmProxyURL(project, "/"+name+"/deployments", ""), nil), http.StatusOK)
+		ids := map[string]bool{}
+		for _, d := range list {
+			ids[d.DeploymentId] = true
+		}
+		return ids
+	}
+	before := deployments()
+	require.NotEmpty(t, before)
+
+	for _, gateways := range [][]string{nil, {gw}} {
+		prev := deployments()
+		doc := llmProxyDoc(project, providerUID, name, gateways)
+		doc["spec"].(map[string]any)["description"] = unique("edited")
+		expectInto[gwspec.LlmProxyDocument](t, a.do(http.MethodPut, llmProxyURL(project, "/"+name, ""), doc), http.StatusOK)
+		require.Greater(t, len(deployments()), len(prev), "the edit is deployed to the gateway that keeps the proxy")
+	}
+}

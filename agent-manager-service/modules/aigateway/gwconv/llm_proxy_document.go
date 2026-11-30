@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC. licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -66,7 +66,9 @@ func LLMProxyDocument(
 		spec.Gateways = gateways
 	}
 
-	meta := gwspec.ProjectScopedDocumentMetadata{Name: model.Handle, Project: project}
+	meta := gwspec.ProjectScopedDocumentMetadata{
+		Name: model.Handle, Project: project, Uid: nil, CreationTimestamp: nil, UpdateTimestamp: nil, CreatedBy: nil,
+	}
 	if uid := model.UUID.String(); uid != "" {
 		meta.Uid = &uid
 	}
@@ -135,7 +137,8 @@ func LLMProxyUpdateFromDocument(body []byte) (gwspec.LlmProxyDocument, gwspec.Cr
 	if !declares(rawSpec, "gateways") {
 		doc.Spec.Gateways = nil
 	} else if doc.Spec.Gateways == nil {
-		doc.Spec.Gateways = []string{}
+		return doc, gwspec.CreateLLMProxyRequest{}, fmt.Errorf(
+			"%w: spec.gateways must be an array; use [] to undeploy everywhere", ErrDocument)
 	}
 	return doc, llmProxyRequest(doc, rawSpec), nil
 }
@@ -150,6 +153,7 @@ func llmProxyRequest(doc gwspec.LlmProxyDocument, rawSpec json.RawMessage) gwspe
 
 	return gwspec.CreateLLMProxyRequest{
 		Description:   doc.Spec.Description,
+		ProviderUuid:  "",
 		Openapi:       doc.Spec.Openapi,
 		Configuration: config,
 	}
