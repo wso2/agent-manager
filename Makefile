@@ -1,4 +1,4 @@
-.PHONY: help tools setup setup-colima up-core down-core reset-core smoke smoke-core setup-console-local setup-console-local-force up down logs reset dev-up dev-down dev-restart dev-rebuild dev-logs dev-migrate thunder-restart thunder-reset teardown db-connect service-logs service-shell console-logs console stop-console gen-instrumentation-contract check-contract-drift e2e-test security-test security-test-static security-test-live
+.PHONY: help amp-release-dry-run tools setup setup-colima up-core down-core reset-core smoke smoke-core setup-console-local setup-console-local-force up down logs reset dev-up dev-down dev-restart dev-rebuild dev-logs dev-migrate thunder-restart thunder-reset teardown db-connect service-logs service-shell console-logs console stop-console gen-instrumentation-contract check-contract-drift e2e-test security-test security-test-static security-test-live
 
 # Default target
 help:
@@ -50,6 +50,9 @@ help:
 	@echo "  make amctl-release-dry-run   - Cross-compile all targets without publishing"
 	@echo "  make amctl-test              - Run amctl tests"
 	@echo "  make amctl-coverage-check    - Run amctl tests and report coverage against cli/coverage-gate.json"
+	@echo ""
+	@echo "amp release archives:"
+	@echo "  make amp-release-dry-run     - Build the amp archives a release attaches into dist/"
 	@echo "🧪 E2E Tests:"
 	@echo "  make e2e-test           - Run E2E tests (stack must be running)"
 	@echo ""
@@ -247,6 +250,10 @@ amctl-release-dry-run:
 
 amctl-test:
 	cd cli && go test ./... -v
+
+# The amp binary archives a release attaches (console embedded, five targets).
+amp-release-dry-run:
+	bash .github/scripts/build-amp-archives.sh --output-dir dist/
 
 amctl-coverage-summary: | .make
 	cd cli && go test -coverprofile=../.make/amctl-coverage.out ./...
