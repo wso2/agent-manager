@@ -37,12 +37,7 @@ func RegisterLLMRoutes(rr Router, ctrl gwctl.LLMController) {
 	rr.HandleFuncWithValidationAndAuthz("GET /llm-providers/policies", gwperm.LLMProviderRead, ctrl.ListAvailableLLMPolicies)
 	rr.HandleFuncWithValidationAndAuthz("GET /llm-providers/{providerId}/consumers", gwperm.LLMProviderRead, ctrl.ListLLMProviderConsumers)
 
-	// LLM Proxies
-	rr.HandleFuncWithValidationAndAuthz("POST /orgs/{orgName}/projects/{projName}/llm-proxies", gwperm.LLMProxyCreate, ctrl.CreateLLMProxy)
-	rr.HandleFuncWithValidationAndAuthz("GET /orgs/{orgName}/projects/{projName}/llm-proxies", gwperm.LLMProxyRead, ctrl.ListLLMProxies)
-	rr.HandleFuncWithValidationAndAuthz("GET /orgs/{orgName}/projects/{projName}/llm-proxies/{proxyId}", gwperm.LLMProxyRead, ctrl.GetLLMProxy)
-	rr.HandleFuncWithValidationAndAuthz("PUT /orgs/{orgName}/projects/{projName}/llm-proxies/{proxyId}", gwperm.LLMProxyUpdate, ctrl.UpdateLLMProxy)
-	rr.HandleFuncWithValidationAndAuthz("DELETE /orgs/{orgName}/projects/{projName}/llm-proxies/{proxyId}", gwperm.LLMProxyDelete, ctrl.DeleteLLMProxy)
+	registerLLMProxyRoutes(rr, ctrl)
 }
 
 // registerLLMProviderRoutes mounts the provider documents. Catalog membership is spec.inCatalog on the PUT.
@@ -55,4 +50,13 @@ func registerLLMProviderRoutes(rr Router, ctrl gwctl.LLMController) {
 		rr.Track("amp.connections.create-llm-provider", actionDims("updated-llm-provider"), ctrl.UpdateLLMProvider))
 	rr.HandleFuncWithValidationAndAuthz("DELETE /llm-providers/{providerId}", gwperm.LLMProviderDelete,
 		rr.Track("amp.connections.create-llm-provider", actionDims("deleted-llm-provider"), ctrl.DeleteLLMProvider))
+}
+
+// registerLLMProxyRoutes mounts the proxy documents; a create takes its project from metadata.project, the rest from ?project=.
+func registerLLMProxyRoutes(rr Router, ctrl gwctl.LLMController) {
+	rr.HandleFuncWithValidationAndAuthz("POST /llm-proxies", gwperm.LLMProxyCreate, ctrl.CreateLLMProxy)
+	rr.HandleFuncWithValidationAndAuthz("GET /llm-proxies", gwperm.LLMProxyRead, inProject(ctrl.ListLLMProxies))
+	rr.HandleFuncWithValidationAndAuthz("GET /llm-proxies/{proxyId}", gwperm.LLMProxyRead, inProject(ctrl.GetLLMProxy))
+	rr.HandleFuncWithValidationAndAuthz("PUT /llm-proxies/{proxyId}", gwperm.LLMProxyUpdate, inProject(ctrl.UpdateLLMProxy))
+	rr.HandleFuncWithValidationAndAuthz("DELETE /llm-proxies/{proxyId}", gwperm.LLMProxyDelete, inProject(ctrl.DeleteLLMProxy))
 }

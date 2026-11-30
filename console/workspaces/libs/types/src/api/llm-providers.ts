@@ -16,7 +16,7 @@
  * under the License.
  */
 
-import type { DocumentMetadata, OrgPathParams, OrgProjPathParams } from "./common";
+import type { DocumentMetadata, OrgPathParams, ProjectScopedDocumentMetadata } from "./common";
 
 // -----------------------------------------------------------------------------
 // ExtractionIdentifier — used for token/model extraction in templates
@@ -446,53 +446,52 @@ export type DeleteLLMProviderPathParams = LLMProviderPathParams;
 // LLM proxies
 // -----------------------------------------------------------------------------
 
-export interface LLMProxyConfig {
-  name?: string;
-  version?: string;
+/** One deployment of a proxy on a gateway, as the document's status reports it. */
+export interface LlmProxyGatewayStatus {
+  gatewayId: string;
+  gatewayName?: string;
+  status: string;
+  deployedAt?: string;
+  vhost?: string;
+}
+
+export interface LlmProxySpec {
+  description?: string;
+  /** Handle of the LLM provider the proxy fronts. */
+  provider: string;
+  version: string;
   context?: string;
   vhost?: string;
-  provider?: string;
+  openapi?: string;
   resilience?: Resilience;
   policies?: LLMPolicy[];
   security?: SecurityConfig;
+  /** UUIDs of the gateways the proxy is placed on; absent on a PUT leaves the placement alone. */
+  gateways?: string[];
 }
 
-export interface CreateLLMProxyRequest {
-  description?: string;
-  providerUuid: string;
-  openapi?: string;
-  configuration: LLMProxyConfig;
-}
-
-export interface UpdateLLMProxyRequest {
-  description?: string;
-  providerUuid?: string;
-  openapi?: string;
-  configuration?: LLMProxyConfig;
-}
-
-export interface LLMProxyResponse {
-  uuid: string;
-  projectId: string;
-  providerUuid: string;
-  status: string;
-  description?: string;
-  createdBy?: string;
-  openapi?: string;
-  configuration: LLMProxyConfig;
+export interface LlmProxyDocument {
+  apiVersion: string;
+  kind: "LlmProxy";
+  metadata: ProjectScopedDocumentMetadata;
+  spec: LlmProxySpec;
+  status?: { gateways?: LlmProxyGatewayStatus[] };
 }
 
 export interface LLMProxyListResponse {
-  proxies: LLMProxyResponse[];
-  total: number;
-  limit: number;
-  offset: number;
+  count?: number;
+  list: LlmProxyDocument[];
+  pagination?: { limit?: number; offset?: number; total?: number };
 }
 
-export type ListLLMProxiesPathParams = OrgProjPathParams;
-export type CreateLLMProxyPathParams = OrgProjPathParams;
+/** A proxy route names its project in the query, not the path. */
+export interface LLMProxyProjectParams {
+  projName: string | undefined;
+}
 
-export interface LLMProxyPathParams extends OrgProjPathParams {
+export type ListLLMProxiesPathParams = LLMProxyProjectParams;
+
+export interface LLMProxyPathParams extends LLMProxyProjectParams {
   proxyId: string | undefined;
 }
 

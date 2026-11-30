@@ -22,341 +22,6 @@ import (
 // LLMDeploymentsAPIService LLMDeploymentsAPI service
 type LLMDeploymentsAPIService service
 
-type ApiDeleteLLMProxyDeploymentRequest struct {
-	ctx          context.Context
-	ApiService   *LLMDeploymentsAPIService
-	orgName      string
-	projName     string
-	id           string
-	deploymentId string
-}
-
-func (r ApiDeleteLLMProxyDeploymentRequest) Execute() (*http.Response, error) {
-	return r.ApiService.DeleteLLMProxyDeploymentExecute(r)
-}
-
-/*
-DeleteLLMProxyDeployment Delete LLM proxy deployment
-
-Delete a deployment the gateway doesn't hold. The gateway's current deployment must be undeployed first, and the undeploy must have completed (UNDEPLOYED).
-
-	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
-	@param orgName Organization name/handle
-	@param projName Project name
-	@param id Proxy handle
-	@param deploymentId Deployment UUID
-	@return ApiDeleteLLMProxyDeploymentRequest
-*/
-func (a *LLMDeploymentsAPIService) DeleteLLMProxyDeployment(ctx context.Context, orgName string, projName string, id string, deploymentId string) ApiDeleteLLMProxyDeploymentRequest {
-	return ApiDeleteLLMProxyDeploymentRequest{
-		ApiService:   a,
-		ctx:          ctx,
-		orgName:      orgName,
-		projName:     projName,
-		id:           id,
-		deploymentId: deploymentId,
-	}
-}
-
-// Execute executes the request
-func (a *LLMDeploymentsAPIService) DeleteLLMProxyDeploymentExecute(r ApiDeleteLLMProxyDeploymentRequest) (*http.Response, error) {
-	var (
-		localVarHTTPMethod = http.MethodDelete
-		localVarPostBody   interface{}
-		formFiles          []formFile
-	)
-
-	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "LLMDeploymentsAPIService.DeleteLLMProxyDeployment")
-	if err != nil {
-		return nil, &GenericOpenAPIError{error: err.Error()}
-	}
-
-	localVarPath := localBasePath + "/orgs/{orgName}/projects/{projName}/llm-proxies/{id}/deployments/{deploymentId}"
-	localVarPath = strings.Replace(localVarPath, "{"+"orgName"+"}", url.PathEscape(parameterValueToString(r.orgName, "orgName")), -1)
-	localVarPath = strings.Replace(localVarPath, "{"+"projName"+"}", url.PathEscape(parameterValueToString(r.projName, "projName")), -1)
-	localVarPath = strings.Replace(localVarPath, "{"+"id"+"}", url.PathEscape(parameterValueToString(r.id, "id")), -1)
-	localVarPath = strings.Replace(localVarPath, "{"+"deploymentId"+"}", url.PathEscape(parameterValueToString(r.deploymentId, "deploymentId")), -1)
-
-	localVarHeaderParams := make(map[string]string)
-	localVarQueryParams := url.Values{}
-	localVarFormParams := url.Values{}
-
-	// to determine the Content-Type header
-	localVarHTTPContentTypes := []string{}
-
-	// set Content-Type header
-	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
-	if localVarHTTPContentType != "" {
-		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
-	}
-
-	// to determine the Accept header
-	localVarHTTPHeaderAccepts := []string{"application/json"}
-
-	// set Accept header
-	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
-	if localVarHTTPHeaderAccept != "" {
-		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
-	}
-	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
-	if err != nil {
-		return nil, err
-	}
-
-	localVarHTTPResponse, err := a.client.callAPI(req)
-	if err != nil || localVarHTTPResponse == nil {
-		return localVarHTTPResponse, err
-	}
-
-	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
-	localVarHTTPResponse.Body.Close()
-	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
-	if err != nil {
-		return localVarHTTPResponse, err
-	}
-
-	if localVarHTTPResponse.StatusCode >= 300 {
-		newErr := &GenericOpenAPIError{
-			body:  localVarBody,
-			error: localVarHTTPResponse.Status,
-		}
-		if localVarHTTPResponse.StatusCode == 400 {
-			var v ErrorResponse
-			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
-			if err != nil {
-				newErr.error = err.Error()
-				return localVarHTTPResponse, newErr
-			}
-			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
-			newErr.model = v
-			return localVarHTTPResponse, newErr
-		}
-		if localVarHTTPResponse.StatusCode == 401 {
-			var v ErrorResponse
-			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
-			if err != nil {
-				newErr.error = err.Error()
-				return localVarHTTPResponse, newErr
-			}
-			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
-			newErr.model = v
-			return localVarHTTPResponse, newErr
-		}
-		if localVarHTTPResponse.StatusCode == 404 {
-			var v ErrorResponse
-			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
-			if err != nil {
-				newErr.error = err.Error()
-				return localVarHTTPResponse, newErr
-			}
-			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
-			newErr.model = v
-			return localVarHTTPResponse, newErr
-		}
-		if localVarHTTPResponse.StatusCode == 409 {
-			var v ErrorResponse
-			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
-			if err != nil {
-				newErr.error = err.Error()
-				return localVarHTTPResponse, newErr
-			}
-			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
-			newErr.model = v
-			return localVarHTTPResponse, newErr
-		}
-		if localVarHTTPResponse.StatusCode == 500 {
-			var v ErrorResponse
-			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
-			if err != nil {
-				newErr.error = err.Error()
-				return localVarHTTPResponse, newErr
-			}
-			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
-			newErr.model = v
-		}
-		return localVarHTTPResponse, newErr
-	}
-
-	return localVarHTTPResponse, nil
-}
-
-type ApiDeployLLMProxyRequest struct {
-	ctx              context.Context
-	ApiService       *LLMDeploymentsAPIService
-	orgName          string
-	projName         string
-	id               string
-	lLMDeployRequest *LLMDeployRequest
-}
-
-func (r ApiDeployLLMProxyRequest) LLMDeployRequest(lLMDeployRequest LLMDeployRequest) ApiDeployLLMProxyRequest {
-	r.lLMDeployRequest = &lLMDeployRequest
-	return r
-}
-
-func (r ApiDeployLLMProxyRequest) Execute() (*LLMDeploymentResponse, *http.Response, error) {
-	return r.ApiService.DeployLLMProxyExecute(r)
-}
-
-/*
-DeployLLMProxy Deploy an LLM proxy
-
-Deploy the LLM proxy's current configuration to a gateway. The deployment starts DEPLOYING and becomes DEPLOYED when the gateway acknowledges it; the request does not wait for the gateway. To redeploy an earlier deployment, restore it.
-
-	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
-	@param orgName Organization name/handle
-	@param projName Project name
-	@param id Proxy handle
-	@return ApiDeployLLMProxyRequest
-*/
-func (a *LLMDeploymentsAPIService) DeployLLMProxy(ctx context.Context, orgName string, projName string, id string) ApiDeployLLMProxyRequest {
-	return ApiDeployLLMProxyRequest{
-		ApiService: a,
-		ctx:        ctx,
-		orgName:    orgName,
-		projName:   projName,
-		id:         id,
-	}
-}
-
-// Execute executes the request
-//
-//	@return LLMDeploymentResponse
-func (a *LLMDeploymentsAPIService) DeployLLMProxyExecute(r ApiDeployLLMProxyRequest) (*LLMDeploymentResponse, *http.Response, error) {
-	var (
-		localVarHTTPMethod  = http.MethodPost
-		localVarPostBody    interface{}
-		formFiles           []formFile
-		localVarReturnValue *LLMDeploymentResponse
-	)
-
-	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "LLMDeploymentsAPIService.DeployLLMProxy")
-	if err != nil {
-		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
-	}
-
-	localVarPath := localBasePath + "/orgs/{orgName}/projects/{projName}/llm-proxies/{id}/deployments"
-	localVarPath = strings.Replace(localVarPath, "{"+"orgName"+"}", url.PathEscape(parameterValueToString(r.orgName, "orgName")), -1)
-	localVarPath = strings.Replace(localVarPath, "{"+"projName"+"}", url.PathEscape(parameterValueToString(r.projName, "projName")), -1)
-	localVarPath = strings.Replace(localVarPath, "{"+"id"+"}", url.PathEscape(parameterValueToString(r.id, "id")), -1)
-
-	localVarHeaderParams := make(map[string]string)
-	localVarQueryParams := url.Values{}
-	localVarFormParams := url.Values{}
-	if r.lLMDeployRequest == nil {
-		return localVarReturnValue, nil, reportError("lLMDeployRequest is required and must be specified")
-	}
-
-	// to determine the Content-Type header
-	localVarHTTPContentTypes := []string{"application/json"}
-
-	// set Content-Type header
-	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
-	if localVarHTTPContentType != "" {
-		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
-	}
-
-	// to determine the Accept header
-	localVarHTTPHeaderAccepts := []string{"application/json"}
-
-	// set Accept header
-	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
-	if localVarHTTPHeaderAccept != "" {
-		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
-	}
-	// body params
-	localVarPostBody = r.lLMDeployRequest
-	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
-	if err != nil {
-		return localVarReturnValue, nil, err
-	}
-
-	localVarHTTPResponse, err := a.client.callAPI(req)
-	if err != nil || localVarHTTPResponse == nil {
-		return localVarReturnValue, localVarHTTPResponse, err
-	}
-
-	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
-	localVarHTTPResponse.Body.Close()
-	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
-	if err != nil {
-		return localVarReturnValue, localVarHTTPResponse, err
-	}
-
-	if localVarHTTPResponse.StatusCode >= 300 {
-		newErr := &GenericOpenAPIError{
-			body:  localVarBody,
-			error: localVarHTTPResponse.Status,
-		}
-		if localVarHTTPResponse.StatusCode == 400 {
-			var v ErrorResponse
-			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
-			if err != nil {
-				newErr.error = err.Error()
-				return localVarReturnValue, localVarHTTPResponse, newErr
-			}
-			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
-			newErr.model = v
-			return localVarReturnValue, localVarHTTPResponse, newErr
-		}
-		if localVarHTTPResponse.StatusCode == 401 {
-			var v ErrorResponse
-			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
-			if err != nil {
-				newErr.error = err.Error()
-				return localVarReturnValue, localVarHTTPResponse, newErr
-			}
-			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
-			newErr.model = v
-			return localVarReturnValue, localVarHTTPResponse, newErr
-		}
-		if localVarHTTPResponse.StatusCode == 404 {
-			var v ErrorResponse
-			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
-			if err != nil {
-				newErr.error = err.Error()
-				return localVarReturnValue, localVarHTTPResponse, newErr
-			}
-			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
-			newErr.model = v
-			return localVarReturnValue, localVarHTTPResponse, newErr
-		}
-		if localVarHTTPResponse.StatusCode == 409 {
-			var v ErrorResponse
-			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
-			if err != nil {
-				newErr.error = err.Error()
-				return localVarReturnValue, localVarHTTPResponse, newErr
-			}
-			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
-			newErr.model = v
-			return localVarReturnValue, localVarHTTPResponse, newErr
-		}
-		if localVarHTTPResponse.StatusCode == 500 {
-			var v ErrorResponse
-			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
-			if err != nil {
-				newErr.error = err.Error()
-				return localVarReturnValue, localVarHTTPResponse, newErr
-			}
-			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
-			newErr.model = v
-		}
-		return localVarReturnValue, localVarHTTPResponse, newErr
-	}
-
-	err = a.client.decode(&localVarReturnValue, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
-	if err != nil {
-		newErr := &GenericOpenAPIError{
-			body:  localVarBody,
-			error: err.Error(),
-		}
-		return localVarReturnValue, localVarHTTPResponse, newErr
-	}
-
-	return localVarReturnValue, localVarHTTPResponse, nil
-}
-
 type ApiGetLLMProviderDeploymentsRequest struct {
 	ctx        context.Context
 	ApiService *LLMDeploymentsAPIService
@@ -524,173 +189,19 @@ func (a *LLMDeploymentsAPIService) GetLLMProviderDeploymentsExecute(r ApiGetLLMP
 	return localVarReturnValue, localVarHTTPResponse, nil
 }
 
-type ApiGetLLMProxyDeploymentRequest struct {
-	ctx          context.Context
-	ApiService   *LLMDeploymentsAPIService
-	orgName      string
-	projName     string
-	id           string
-	deploymentId string
-}
-
-func (r ApiGetLLMProxyDeploymentRequest) Execute() (*LLMDeploymentResponse, *http.Response, error) {
-	return r.ApiService.GetLLMProxyDeploymentExecute(r)
-}
-
-/*
-GetLLMProxyDeployment Get LLM proxy deployment details
-
-Retrieve detailed information about a specific deployment
-
-	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
-	@param orgName Organization name/handle
-	@param projName Project name
-	@param id Proxy handle
-	@param deploymentId Deployment UUID
-	@return ApiGetLLMProxyDeploymentRequest
-*/
-func (a *LLMDeploymentsAPIService) GetLLMProxyDeployment(ctx context.Context, orgName string, projName string, id string, deploymentId string) ApiGetLLMProxyDeploymentRequest {
-	return ApiGetLLMProxyDeploymentRequest{
-		ApiService:   a,
-		ctx:          ctx,
-		orgName:      orgName,
-		projName:     projName,
-		id:           id,
-		deploymentId: deploymentId,
-	}
-}
-
-// Execute executes the request
-//
-//	@return LLMDeploymentResponse
-func (a *LLMDeploymentsAPIService) GetLLMProxyDeploymentExecute(r ApiGetLLMProxyDeploymentRequest) (*LLMDeploymentResponse, *http.Response, error) {
-	var (
-		localVarHTTPMethod  = http.MethodGet
-		localVarPostBody    interface{}
-		formFiles           []formFile
-		localVarReturnValue *LLMDeploymentResponse
-	)
-
-	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "LLMDeploymentsAPIService.GetLLMProxyDeployment")
-	if err != nil {
-		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
-	}
-
-	localVarPath := localBasePath + "/orgs/{orgName}/projects/{projName}/llm-proxies/{id}/deployments/{deploymentId}"
-	localVarPath = strings.Replace(localVarPath, "{"+"orgName"+"}", url.PathEscape(parameterValueToString(r.orgName, "orgName")), -1)
-	localVarPath = strings.Replace(localVarPath, "{"+"projName"+"}", url.PathEscape(parameterValueToString(r.projName, "projName")), -1)
-	localVarPath = strings.Replace(localVarPath, "{"+"id"+"}", url.PathEscape(parameterValueToString(r.id, "id")), -1)
-	localVarPath = strings.Replace(localVarPath, "{"+"deploymentId"+"}", url.PathEscape(parameterValueToString(r.deploymentId, "deploymentId")), -1)
-
-	localVarHeaderParams := make(map[string]string)
-	localVarQueryParams := url.Values{}
-	localVarFormParams := url.Values{}
-
-	// to determine the Content-Type header
-	localVarHTTPContentTypes := []string{}
-
-	// set Content-Type header
-	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
-	if localVarHTTPContentType != "" {
-		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
-	}
-
-	// to determine the Accept header
-	localVarHTTPHeaderAccepts := []string{"application/json"}
-
-	// set Accept header
-	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
-	if localVarHTTPHeaderAccept != "" {
-		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
-	}
-	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
-	if err != nil {
-		return localVarReturnValue, nil, err
-	}
-
-	localVarHTTPResponse, err := a.client.callAPI(req)
-	if err != nil || localVarHTTPResponse == nil {
-		return localVarReturnValue, localVarHTTPResponse, err
-	}
-
-	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
-	localVarHTTPResponse.Body.Close()
-	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
-	if err != nil {
-		return localVarReturnValue, localVarHTTPResponse, err
-	}
-
-	if localVarHTTPResponse.StatusCode >= 300 {
-		newErr := &GenericOpenAPIError{
-			body:  localVarBody,
-			error: localVarHTTPResponse.Status,
-		}
-		if localVarHTTPResponse.StatusCode == 400 {
-			var v ErrorResponse
-			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
-			if err != nil {
-				newErr.error = err.Error()
-				return localVarReturnValue, localVarHTTPResponse, newErr
-			}
-			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
-			newErr.model = v
-			return localVarReturnValue, localVarHTTPResponse, newErr
-		}
-		if localVarHTTPResponse.StatusCode == 401 {
-			var v ErrorResponse
-			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
-			if err != nil {
-				newErr.error = err.Error()
-				return localVarReturnValue, localVarHTTPResponse, newErr
-			}
-			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
-			newErr.model = v
-			return localVarReturnValue, localVarHTTPResponse, newErr
-		}
-		if localVarHTTPResponse.StatusCode == 404 {
-			var v ErrorResponse
-			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
-			if err != nil {
-				newErr.error = err.Error()
-				return localVarReturnValue, localVarHTTPResponse, newErr
-			}
-			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
-			newErr.model = v
-			return localVarReturnValue, localVarHTTPResponse, newErr
-		}
-		if localVarHTTPResponse.StatusCode == 500 {
-			var v ErrorResponse
-			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
-			if err != nil {
-				newErr.error = err.Error()
-				return localVarReturnValue, localVarHTTPResponse, newErr
-			}
-			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
-			newErr.model = v
-		}
-		return localVarReturnValue, localVarHTTPResponse, newErr
-	}
-
-	err = a.client.decode(&localVarReturnValue, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
-	if err != nil {
-		newErr := &GenericOpenAPIError{
-			body:  localVarBody,
-			error: err.Error(),
-		}
-		return localVarReturnValue, localVarHTTPResponse, newErr
-	}
-
-	return localVarReturnValue, localVarHTTPResponse, nil
-}
-
 type ApiGetLLMProxyDeploymentsRequest struct {
 	ctx        context.Context
 	ApiService *LLMDeploymentsAPIService
-	orgName    string
-	projName   string
 	id         string
+	project    *string
 	gatewayId  *string
 	status     *string
+}
+
+// Handle of the project the proxy belongs to.
+func (r ApiGetLLMProxyDeploymentsRequest) Project(project string) ApiGetLLMProxyDeploymentsRequest {
+	r.project = &project
+	return r
 }
 
 // Filter by gateway ID
@@ -715,17 +226,13 @@ GetLLMProxyDeployments Get LLM proxy deployments
 Retrieve all deployments for an LLM proxy
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
-	@param orgName Organization name/handle
-	@param projName Project name
 	@param id Proxy handle
 	@return ApiGetLLMProxyDeploymentsRequest
 */
-func (a *LLMDeploymentsAPIService) GetLLMProxyDeployments(ctx context.Context, orgName string, projName string, id string) ApiGetLLMProxyDeploymentsRequest {
+func (a *LLMDeploymentsAPIService) GetLLMProxyDeployments(ctx context.Context, id string) ApiGetLLMProxyDeploymentsRequest {
 	return ApiGetLLMProxyDeploymentsRequest{
 		ApiService: a,
 		ctx:        ctx,
-		orgName:    orgName,
-		projName:   projName,
 		id:         id,
 	}
 }
@@ -746,15 +253,17 @@ func (a *LLMDeploymentsAPIService) GetLLMProxyDeploymentsExecute(r ApiGetLLMProx
 		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
-	localVarPath := localBasePath + "/orgs/{orgName}/projects/{projName}/llm-proxies/{id}/deployments"
-	localVarPath = strings.Replace(localVarPath, "{"+"orgName"+"}", url.PathEscape(parameterValueToString(r.orgName, "orgName")), -1)
-	localVarPath = strings.Replace(localVarPath, "{"+"projName"+"}", url.PathEscape(parameterValueToString(r.projName, "projName")), -1)
+	localVarPath := localBasePath + "/llm-proxies/{id}/deployments"
 	localVarPath = strings.Replace(localVarPath, "{"+"id"+"}", url.PathEscape(parameterValueToString(r.id, "id")), -1)
 
 	localVarHeaderParams := make(map[string]string)
 	localVarQueryParams := url.Values{}
 	localVarFormParams := url.Values{}
+	if r.project == nil {
+		return localVarReturnValue, nil, reportError("project is required and must be specified")
+	}
 
+	parameterAddToHeaderOrQuery(localVarQueryParams, "project", r.project, "")
 	if r.gatewayId != nil {
 		parameterAddToHeaderOrQuery(localVarQueryParams, "gatewayId", r.gatewayId, "")
 	}
@@ -1041,11 +550,16 @@ func (a *LLMDeploymentsAPIService) RestoreLLMProviderDeploymentExecute(r ApiRest
 type ApiRestoreLLMProxyDeploymentRequest struct {
 	ctx          context.Context
 	ApiService   *LLMDeploymentsAPIService
-	orgName      string
-	projName     string
 	id           string
+	project      *string
 	deploymentId *string
 	gatewayId    *string
+}
+
+// Handle of the project the proxy belongs to.
+func (r ApiRestoreLLMProxyDeploymentRequest) Project(project string) ApiRestoreLLMProxyDeploymentRequest {
+	r.project = &project
+	return r
 }
 
 // Deployment UUID to restore
@@ -1070,17 +584,13 @@ RestoreLLMProxyDeployment Restore an LLM proxy deployment
 Point the gateway back at an earlier deployment, whatever the current deployment's status. It cancels a redeploy that is still owed.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
-	@param orgName Organization name/handle
-	@param projName Project name
 	@param id Proxy handle
 	@return ApiRestoreLLMProxyDeploymentRequest
 */
-func (a *LLMDeploymentsAPIService) RestoreLLMProxyDeployment(ctx context.Context, orgName string, projName string, id string) ApiRestoreLLMProxyDeploymentRequest {
+func (a *LLMDeploymentsAPIService) RestoreLLMProxyDeployment(ctx context.Context, id string) ApiRestoreLLMProxyDeploymentRequest {
 	return ApiRestoreLLMProxyDeploymentRequest{
 		ApiService: a,
 		ctx:        ctx,
-		orgName:    orgName,
-		projName:   projName,
 		id:         id,
 	}
 }
@@ -1101,14 +611,15 @@ func (a *LLMDeploymentsAPIService) RestoreLLMProxyDeploymentExecute(r ApiRestore
 		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
-	localVarPath := localBasePath + "/orgs/{orgName}/projects/{projName}/llm-proxies/{id}/deployments/restore"
-	localVarPath = strings.Replace(localVarPath, "{"+"orgName"+"}", url.PathEscape(parameterValueToString(r.orgName, "orgName")), -1)
-	localVarPath = strings.Replace(localVarPath, "{"+"projName"+"}", url.PathEscape(parameterValueToString(r.projName, "projName")), -1)
+	localVarPath := localBasePath + "/llm-proxies/{id}/deployments/restore"
 	localVarPath = strings.Replace(localVarPath, "{"+"id"+"}", url.PathEscape(parameterValueToString(r.id, "id")), -1)
 
 	localVarHeaderParams := make(map[string]string)
 	localVarQueryParams := url.Values{}
 	localVarFormParams := url.Values{}
+	if r.project == nil {
+		return localVarReturnValue, nil, reportError("project is required and must be specified")
+	}
 	if r.deploymentId == nil {
 		return localVarReturnValue, nil, reportError("deploymentId is required and must be specified")
 	}
@@ -1116,194 +627,7 @@ func (a *LLMDeploymentsAPIService) RestoreLLMProxyDeploymentExecute(r ApiRestore
 		return localVarReturnValue, nil, reportError("gatewayId is required and must be specified")
 	}
 
-	parameterAddToHeaderOrQuery(localVarQueryParams, "deploymentId", r.deploymentId, "")
-	parameterAddToHeaderOrQuery(localVarQueryParams, "gatewayId", r.gatewayId, "")
-	// to determine the Content-Type header
-	localVarHTTPContentTypes := []string{}
-
-	// set Content-Type header
-	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
-	if localVarHTTPContentType != "" {
-		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
-	}
-
-	// to determine the Accept header
-	localVarHTTPHeaderAccepts := []string{"application/json"}
-
-	// set Accept header
-	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
-	if localVarHTTPHeaderAccept != "" {
-		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
-	}
-	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
-	if err != nil {
-		return localVarReturnValue, nil, err
-	}
-
-	localVarHTTPResponse, err := a.client.callAPI(req)
-	if err != nil || localVarHTTPResponse == nil {
-		return localVarReturnValue, localVarHTTPResponse, err
-	}
-
-	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
-	localVarHTTPResponse.Body.Close()
-	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
-	if err != nil {
-		return localVarReturnValue, localVarHTTPResponse, err
-	}
-
-	if localVarHTTPResponse.StatusCode >= 300 {
-		newErr := &GenericOpenAPIError{
-			body:  localVarBody,
-			error: localVarHTTPResponse.Status,
-		}
-		if localVarHTTPResponse.StatusCode == 400 {
-			var v ErrorResponse
-			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
-			if err != nil {
-				newErr.error = err.Error()
-				return localVarReturnValue, localVarHTTPResponse, newErr
-			}
-			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
-			newErr.model = v
-			return localVarReturnValue, localVarHTTPResponse, newErr
-		}
-		if localVarHTTPResponse.StatusCode == 401 {
-			var v ErrorResponse
-			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
-			if err != nil {
-				newErr.error = err.Error()
-				return localVarReturnValue, localVarHTTPResponse, newErr
-			}
-			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
-			newErr.model = v
-			return localVarReturnValue, localVarHTTPResponse, newErr
-		}
-		if localVarHTTPResponse.StatusCode == 404 {
-			var v ErrorResponse
-			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
-			if err != nil {
-				newErr.error = err.Error()
-				return localVarReturnValue, localVarHTTPResponse, newErr
-			}
-			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
-			newErr.model = v
-			return localVarReturnValue, localVarHTTPResponse, newErr
-		}
-		if localVarHTTPResponse.StatusCode == 409 {
-			var v ErrorResponse
-			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
-			if err != nil {
-				newErr.error = err.Error()
-				return localVarReturnValue, localVarHTTPResponse, newErr
-			}
-			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
-			newErr.model = v
-			return localVarReturnValue, localVarHTTPResponse, newErr
-		}
-		if localVarHTTPResponse.StatusCode == 500 {
-			var v ErrorResponse
-			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
-			if err != nil {
-				newErr.error = err.Error()
-				return localVarReturnValue, localVarHTTPResponse, newErr
-			}
-			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
-			newErr.model = v
-		}
-		return localVarReturnValue, localVarHTTPResponse, newErr
-	}
-
-	err = a.client.decode(&localVarReturnValue, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
-	if err != nil {
-		newErr := &GenericOpenAPIError{
-			body:  localVarBody,
-			error: err.Error(),
-		}
-		return localVarReturnValue, localVarHTTPResponse, newErr
-	}
-
-	return localVarReturnValue, localVarHTTPResponse, nil
-}
-
-type ApiUndeployLLMProxyDeploymentRequest struct {
-	ctx          context.Context
-	ApiService   *LLMDeploymentsAPIService
-	orgName      string
-	projName     string
-	id           string
-	deploymentId *string
-	gatewayId    *string
-}
-
-// Deployment UUID to undeploy
-func (r ApiUndeployLLMProxyDeploymentRequest) DeploymentId(deploymentId string) ApiUndeployLLMProxyDeploymentRequest {
-	r.deploymentId = &deploymentId
-	return r
-}
-
-// Gateway UUID
-func (r ApiUndeployLLMProxyDeploymentRequest) GatewayId(gatewayId string) ApiUndeployLLMProxyDeploymentRequest {
-	r.gatewayId = &gatewayId
-	return r
-}
-
-func (r ApiUndeployLLMProxyDeploymentRequest) Execute() (*UndeployLLMProxyDeployment200Response, *http.Response, error) {
-	return r.ApiService.UndeployLLMProxyDeploymentExecute(r)
-}
-
-/*
-UndeployLLMProxyDeployment Undeploy an LLM proxy deployment
-
-Undeploy the proxy's current deployment on a gateway, whether it is DEPLOYING, DEPLOYED or failed to deploy. The deployment goes UNDEPLOYING until the gateway acknowledges it. A failed undeploy can be retried by undeploying again.
-
-	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
-	@param orgName Organization name/handle
-	@param projName Project name
-	@param id Proxy handle
-	@return ApiUndeployLLMProxyDeploymentRequest
-*/
-func (a *LLMDeploymentsAPIService) UndeployLLMProxyDeployment(ctx context.Context, orgName string, projName string, id string) ApiUndeployLLMProxyDeploymentRequest {
-	return ApiUndeployLLMProxyDeploymentRequest{
-		ApiService: a,
-		ctx:        ctx,
-		orgName:    orgName,
-		projName:   projName,
-		id:         id,
-	}
-}
-
-// Execute executes the request
-//
-//	@return UndeployLLMProxyDeployment200Response
-func (a *LLMDeploymentsAPIService) UndeployLLMProxyDeploymentExecute(r ApiUndeployLLMProxyDeploymentRequest) (*UndeployLLMProxyDeployment200Response, *http.Response, error) {
-	var (
-		localVarHTTPMethod  = http.MethodPost
-		localVarPostBody    interface{}
-		formFiles           []formFile
-		localVarReturnValue *UndeployLLMProxyDeployment200Response
-	)
-
-	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "LLMDeploymentsAPIService.UndeployLLMProxyDeployment")
-	if err != nil {
-		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
-	}
-
-	localVarPath := localBasePath + "/orgs/{orgName}/projects/{projName}/llm-proxies/{id}/deployments/undeploy"
-	localVarPath = strings.Replace(localVarPath, "{"+"orgName"+"}", url.PathEscape(parameterValueToString(r.orgName, "orgName")), -1)
-	localVarPath = strings.Replace(localVarPath, "{"+"projName"+"}", url.PathEscape(parameterValueToString(r.projName, "projName")), -1)
-	localVarPath = strings.Replace(localVarPath, "{"+"id"+"}", url.PathEscape(parameterValueToString(r.id, "id")), -1)
-
-	localVarHeaderParams := make(map[string]string)
-	localVarQueryParams := url.Values{}
-	localVarFormParams := url.Values{}
-	if r.deploymentId == nil {
-		return localVarReturnValue, nil, reportError("deploymentId is required and must be specified")
-	}
-	if r.gatewayId == nil {
-		return localVarReturnValue, nil, reportError("gatewayId is required and must be specified")
-	}
-
+	parameterAddToHeaderOrQuery(localVarQueryParams, "project", r.project, "")
 	parameterAddToHeaderOrQuery(localVarQueryParams, "deploymentId", r.deploymentId, "")
 	parameterAddToHeaderOrQuery(localVarQueryParams, "gatewayId", r.gatewayId, "")
 	// to determine the Content-Type header

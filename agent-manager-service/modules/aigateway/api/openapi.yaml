@@ -2205,40 +2205,26 @@ paths:
   # LLM PROXY ENDPOINTS
   # ============================================
 
-  /orgs/{orgName}/projects/{projName}/llm-proxies:
-    parameters:
-      - name: orgName
-        in: path
-        required: true
-        description: Organization name/handle
-        schema:
-          type: string
-      - name: projName
-        in: path
-        required: true
-        description: Project name
-        schema:
-          type: string
-
+  /llm-proxies:
     post:
       tags:
         - LLM Proxies
       summary: Create a new LLM proxy
-      description: Create a new LLM proxy for a project
+      description: Create a new LLM proxy in the project named by metadata.project.
       operationId: createLLMProxy
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/CreateLLMProxyRequest"
+              $ref: "#/components/schemas/LlmProxyDocument"
       responses:
         "201":
           description: Proxy created successfully
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/LLMProxyResponse"
+                $ref: "#/components/schemas/LlmProxyDocument"
         "400":
           description: Invalid request
           content:
@@ -2277,6 +2263,12 @@ paths:
       description: Retrieve a paginated list of LLM proxies for a project
       operationId: listLLMProxies
       parameters:
+        - name: project
+          in: query
+          required: true
+          description: Handle of the project the proxy belongs to.
+          schema:
+            type: string
         - name: limit
           in: query
           description: Maximum number of results to return
@@ -2326,24 +2318,18 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
 
-  /orgs/{orgName}/projects/{projName}/llm-proxies/{proxyId}:
+  /llm-proxies/{proxyId}:
     parameters:
-      - name: orgName
-        in: path
-        required: true
-        description: Organization name/handle
-        schema:
-          type: string
-      - name: projName
-        in: path
-        required: true
-        description: Project name
-        schema:
-          type: string
       - name: proxyId
         in: path
         required: true
         description: Proxy UUID
+        schema:
+          type: string
+      - name: project
+        in: query
+        required: true
+        description: Handle of the project the proxy belongs to.
         schema:
           type: string
 
@@ -2359,7 +2345,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/LLMProxyResponse"
+                $ref: "#/components/schemas/LlmProxyDocument"
         "400":
           description: Invalid proxy ID
           content:
@@ -2396,14 +2382,14 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/UpdateLLMProxyRequest"
+              $ref: "#/components/schemas/LlmProxyDocument"
       responses:
         "200":
           description: Proxy updated successfully
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/LLMProxyResponse"
+                $ref: "#/components/schemas/LlmProxyDocument"
         "400":
           description: Invalid request
           content:
@@ -3268,79 +3254,20 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
 
-  /orgs/{orgName}/projects/{projName}/llm-proxies/{id}/deployments:
+  /llm-proxies/{id}/deployments:
     parameters:
-      - name: orgName
-        in: path
-        required: true
-        description: Organization name/handle
-        schema:
-          type: string
-      - name: projName
-        in: path
-        required: true
-        description: Project name
-        schema:
-          type: string
       - name: id
         in: path
         required: true
         description: Proxy handle
         schema:
           type: string
-
-    post:
-      tags:
-        - LLM Deployments
-      summary: Deploy an LLM proxy
-      description: >-
-        Deploy the LLM proxy's current configuration to a gateway. The deployment starts DEPLOYING and becomes
-        DEPLOYED when the gateway acknowledges it; the request does not wait for the gateway. To redeploy an earlier
-        deployment, restore it.
-      operationId: deployLLMProxy
-      requestBody:
+      - name: project
+        in: query
         required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/LLMDeployRequest"
-      responses:
-        "201":
-          description: Deployment started
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/LLMDeploymentResponse"
-        "400":
-          description: Invalid request
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
-        "401":
-          description: Unauthorized
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
-        "404":
-          description: Proxy or gateway not found
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
-        "409":
-          description: "CONTEXT_IN_USE. The context equals, contains or sits under another artifact's context on the same vhost of the gateway"
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
-        "500":
-          description: Internal server error
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
+        description: Handle of the project the proxy belongs to.
+        schema:
+          type: string
 
     get:
       tags:
@@ -3402,111 +3329,18 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
 
-  /orgs/{orgName}/projects/{projName}/llm-proxies/{id}/deployments/undeploy:
+  /llm-proxies/{id}/deployments/restore:
     parameters:
-      - name: orgName
-        in: path
-        required: true
-        description: Organization name/handle
-        schema:
-          type: string
-      - name: projName
-        in: path
-        required: true
-        description: Project name
-        schema:
-          type: string
       - name: id
         in: path
         required: true
         description: Proxy handle
         schema:
           type: string
-
-    post:
-      tags:
-        - LLM Deployments
-      summary: Undeploy an LLM proxy deployment
-      description: >-
-        Undeploy the proxy's current deployment on a gateway, whether it is DEPLOYING, DEPLOYED or failed to
-        deploy. The deployment goes UNDEPLOYING until the gateway acknowledges it. A failed undeploy can be
-        retried by undeploying again.
-      operationId: undeployLLMProxyDeployment
-      parameters:
-        - name: deploymentId
-          in: query
-          required: true
-          description: Deployment UUID to undeploy
-          schema:
-            type: string
-        - name: gatewayId
-          in: query
-          required: true
-          description: Gateway UUID
-          schema:
-            type: string
-      responses:
-        "200":
-          description: Proxy undeployed successfully
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  message:
-                    type: string
-                    example: LLM proxy undeployed successfully
-        "400":
-          description: Invalid request
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
-        "401":
-          description: Unauthorized
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
-        "404":
-          description: Proxy, deployment, or gateway not found
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
-        "409":
-          description: >-
-            The deployment isn't the gateway's current deployment, or it is already undeployed or being
-            undeployed.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
-        "500":
-          description: Internal server error
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
-
-  /orgs/{orgName}/projects/{projName}/llm-proxies/{id}/deployments/restore:
-    parameters:
-      - name: orgName
-        in: path
+      - name: project
+        in: query
         required: true
-        description: Organization name/handle
-        schema:
-          type: string
-      - name: projName
-        in: path
-        required: true
-        description: Project name
-        schema:
-          type: string
-      - name: id
-        in: path
-        required: true
-        description: Proxy handle
+        description: Handle of the project the proxy belongs to.
         schema:
           type: string
 
@@ -3569,131 +3403,18 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
 
-  /orgs/{orgName}/projects/{projName}/llm-proxies/{id}/deployments/{deploymentId}:
+  /llm-proxies/{id}/api-keys:
     parameters:
-      - name: orgName
-        in: path
-        required: true
-        description: Organization name/handle
-        schema:
-          type: string
-      - name: projName
-        in: path
-        required: true
-        description: Project name
-        schema:
-          type: string
-      - name: id
-        in: path
-        required: true
-        description: Proxy handle
-        schema:
-          type: string
-      - name: deploymentId
-        in: path
-        required: true
-        description: Deployment UUID
-        schema:
-          type: string
-
-    get:
-      tags:
-        - LLM Deployments
-      summary: Get LLM proxy deployment details
-      description: Retrieve detailed information about a specific deployment
-      operationId: getLLMProxyDeployment
-      responses:
-        "200":
-          description: Successfully retrieved deployment
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/LLMDeploymentResponse"
-        "400":
-          description: Invalid deployment ID
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
-        "401":
-          description: Unauthorized
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
-        "404":
-          description: Deployment not found
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
-        "500":
-          description: Internal server error
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
-
-    delete:
-      tags:
-        - LLM Deployments
-      summary: Delete LLM proxy deployment
-      description: >-
-        Delete a deployment the gateway doesn't hold. The gateway's current deployment must be undeployed first, and
-        the undeploy must have completed (UNDEPLOYED).
-      operationId: deleteLLMProxyDeployment
-      responses:
-        "204":
-          description: Deployment deleted successfully
-        "400":
-          description: Invalid deployment ID
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
-        "401":
-          description: Unauthorized
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
-        "404":
-          description: Deployment not found
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
-        "409":
-          description: The deployment is the gateway's current deployment and isn't UNDEPLOYED; undeploy it first
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
-        "500":
-          description: Internal server error
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
-
-  /orgs/{orgName}/projects/{projName}/llm-proxies/{id}/api-keys:
-    parameters:
-      - name: orgName
-        in: path
-        required: true
-        description: Organization name/handle
-        schema:
-          type: string
-      - name: projName
-        in: path
-        required: true
-        description: Project name
-        schema:
-          type: string
       - name: id
         in: path
         required: true
         description: LLM proxy UUID or handle
+        schema:
+          type: string
+      - name: project
+        in: query
+        required: true
+        description: Handle of the project the proxy belongs to.
         schema:
           type: string
 
@@ -3779,20 +3500,8 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
 
-  /orgs/{orgName}/projects/{projName}/llm-proxies/{id}/api-keys/{keyName}:
+  /llm-proxies/{id}/api-keys/{keyName}:
     parameters:
-      - name: orgName
-        in: path
-        required: true
-        description: Organization name/handle
-        schema:
-          type: string
-      - name: projName
-        in: path
-        required: true
-        description: Project name
-        schema:
-          type: string
       - name: id
         in: path
         required: true
@@ -3803,6 +3512,12 @@ paths:
         in: path
         required: true
         description: API key name/identifier
+        schema:
+          type: string
+      - name: project
+        in: query
+        required: true
+        description: Handle of the project the proxy belongs to.
         schema:
           type: string
 
@@ -7296,24 +7011,88 @@ components:
     LLMProxyListResponse:
       type: object
       required:
-        - proxies
-        - total
-        - limit
-        - offset
+        - list
       properties:
-        proxies:
+        count:
+          type: integer
+          format: int32
+          description: Number of items in this page.
+        list:
           type: array
           items:
-            $ref: "#/components/schemas/LLMProxyResponse"
-        total:
-          type: integer
-          format: int32
-        limit:
-          type: integer
-          format: int32
-        offset:
-          type: integer
-          format: int32
+            $ref: "#/components/schemas/LlmProxyDocument"
+        pagination:
+          $ref: "#/components/schemas/Pagination"
+
+    LlmProxyDocument:
+      type: object
+      description: >-
+        An LLM proxy in a project, as a document. metadata.name is the proxy's handle. A proxy
+        fronts one LLM provider, named by spec.provider.
+      required:
+        - apiVersion
+        - kind
+        - metadata
+        - spec
+      properties:
+        apiVersion:
+          type: string
+          enum:
+            - ai-control-plane.choreolabs.com/v1
+        kind:
+          type: string
+          description: Must match the route; never ignored.
+          enum:
+            - LlmProxy
+        metadata:
+          $ref: "#/components/schemas/ProjectScopedDocumentMetadata"
+        spec:
+          $ref: "#/components/schemas/LlmProxySpec"
+        status:
+          $ref: "#/components/schemas/ResourceStatus"
+
+    LlmProxySpec:
+      type: object
+      required:
+        - provider
+        - version
+      properties:
+        description:
+          type: string
+          description: Description of the LLM proxy.
+        provider:
+          type: string
+          description: Handle of the LLM provider the proxy fronts.
+          example: openai-gpt4
+        version:
+          type: string
+          description: Proxy version.
+          example: v1.0
+        context:
+          type: string
+          description: API context path.
+        vhost:
+          type: string
+          description: Virtual host.
+        openapi:
+          type: string
+          description: Custom OpenAPI specification.
+        resilience:
+          $ref: "#/components/schemas/Resilience"
+        policies:
+          type: array
+          items:
+            $ref: "#/components/schemas/LLMPolicy"
+        security:
+          $ref: "#/components/schemas/SecurityConfig"
+        gateways:
+          type: array
+          description: >-
+            UUIDs of the gateways the proxy is placed on. Absent on a PUT leaves the placement alone; an
+            empty list undeploys it everywhere.
+          items:
+            type: string
+            format: uuid
 
     LLMProxyConfig:
       type: object

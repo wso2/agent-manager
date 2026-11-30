@@ -27,9 +27,11 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwerr"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwtest"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwutil"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
 	"github.com/wso2/agent-manager/agent-manager-service/middleware"
@@ -44,7 +46,7 @@ func TestLLMProxyMutatingRoutes_RefuseAgentOrMonitorProxy(t *testing.T) {
 		ouID        = "ou-acme"
 		proxyHandle = "agent-llm-proxy"
 	)
-	deploymentQuery := "?deploymentId=00000000-0000-0000-0000-000000000002&gatewayId=00000000-0000-0000-0000-000000000001"
+	deploymentQuery := "&deploymentId=00000000-0000-0000-0000-000000000002&gatewayId=00000000-0000-0000-0000-000000000001"
 	tests := []struct {
 		name   string
 		method string
@@ -53,32 +55,15 @@ func TestLLMProxyMutatingRoutes_RefuseAgentOrMonitorProxy(t *testing.T) {
 		call   func(deployments LLMProxyDeploymentController, llm LLMController, w http.ResponseWriter, r *http.Request)
 	}{
 		{
-			name: "deploy", method: http.MethodPost,
-			body: `{"name":"d1","base":"current","gatewayId":"00000000-0000-0000-0000-000000000001"}`,
-			call: func(d LLMProxyDeploymentController, _ LLMController, w http.ResponseWriter, r *http.Request) {
-				d.DeployLLMProxy(w, r)
-			},
-		},
-		{
-			name: "undeploy", method: http.MethodPost, query: deploymentQuery,
-			call: func(d LLMProxyDeploymentController, _ LLMController, w http.ResponseWriter, r *http.Request) {
-				d.UndeployLLMProxyDeployment(w, r)
-			},
-		},
-		{
 			name: "restore", method: http.MethodPost, query: deploymentQuery,
 			call: func(d LLMProxyDeploymentController, _ LLMController, w http.ResponseWriter, r *http.Request) {
 				d.RestoreLLMProxyDeployment(w, r)
 			},
 		},
 		{
-			name: "delete deployment", method: http.MethodDelete,
-			call: func(d LLMProxyDeploymentController, _ LLMController, w http.ResponseWriter, r *http.Request) {
-				d.DeleteLLMProxyDeployment(w, r)
-			},
-		},
-		{
-			name: "update", method: http.MethodPut, body: `{"description":"changed"}`,
+			name: "update", method: http.MethodPut,
+			body: `{"apiVersion":"ai-control-plane.choreolabs.com/v1","kind":"LlmProxy",` +
+				`"metadata":{"name":"agent-llm-proxy","project":"checkout"},"spec":{"provider":"p","version":"v1"}}`,
 			call: func(_ LLMProxyDeploymentController, l LLMController, w http.ResponseWriter, r *http.Request) {
 				l.UpdateLLMProxy(w, r)
 			},
@@ -93,6 +78,11 @@ func TestLLMProxyMutatingRoutes_RefuseAgentOrMonitorProxy(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			proxyRepo := &gwrepomocks.LLMProxyRepositoryMock{
+				GetByIDFunc: func(_, _ string) (*gwmodels.LLMProxy, error) {
+					return &gwmodels.LLMProxy{
+						ProjectUUID: uuid.MustParse("00000000-0000-0000-0000-000000000003"), Handle: proxyHandle,
+					}, nil
+				},
 				IsAgentOrMonitorProxyFunc: func(_ context.Context, handle, org string) (bool, error) {
 					require.Equal(t, proxyHandle, handle)
 					require.Equal(t, ouID, org)
@@ -108,7 +98,7 @@ func TestLLMProxyMutatingRoutes_RefuseAgentOrMonitorProxy(t *testing.T) {
 			deployments := NewLLMProxyDeploymentController(proxyDeployments)
 			llm := NewLLMController(nil, nil, gwsvc.NewLLMProxyService(proxyRepo, nil), nil, proxyDeployments, nil, ocClient)
 
-			req := httptest.NewRequest(tt.method, "/llm-proxies/"+proxyHandle+tt.query, strings.NewReader(tt.body))
+			req := httptest.NewRequest(tt.method, "/llm-proxies/"+proxyHandle+"?project=checkout"+tt.query, strings.NewReader(tt.body))
 			req.SetPathValue("id", proxyHandle)
 			req.SetPathValue("deploymentId", "00000000-0000-0000-0000-000000000002")
 			req.SetPathValue(gwutil.PathParamProxyId, proxyHandle)

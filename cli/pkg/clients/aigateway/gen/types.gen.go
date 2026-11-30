@@ -656,21 +656,6 @@ func (e LLMAccessControlMode) Valid() bool {
 	}
 }
 
-// Defines values for LLMDeployRequestBase.
-const (
-	Current LLMDeployRequestBase = "current"
-)
-
-// Valid indicates whether the value is a known member of the LLMDeployRequestBase enum.
-func (e LLMDeployRequestBase) Valid() bool {
-	switch e {
-	case Current:
-		return true
-	default:
-		return false
-	}
-}
-
 // Defines values for LLMDeploymentResponseStatus.
 const (
 	LLMDeploymentResponseStatusARCHIVED    LLMDeploymentResponseStatus = "ARCHIVED"
@@ -794,6 +779,36 @@ func (e LlmProviderTemplateDocumentKind) Valid() bool {
 	}
 }
 
+// Defines values for LlmProxyDocumentApiVersion.
+const (
+	LlmProxyDocumentApiVersionAiControlPlaneChoreolabsComv1 LlmProxyDocumentApiVersion = "ai-control-plane.choreolabs.com/v1"
+)
+
+// Valid indicates whether the value is a known member of the LlmProxyDocumentApiVersion enum.
+func (e LlmProxyDocumentApiVersion) Valid() bool {
+	switch e {
+	case LlmProxyDocumentApiVersionAiControlPlaneChoreolabsComv1:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for LlmProxyDocumentKind.
+const (
+	LlmProxy LlmProxyDocumentKind = "LlmProxy"
+)
+
+// Valid indicates whether the value is a known member of the LlmProxyDocumentKind enum.
+func (e LlmProxyDocumentKind) Valid() bool {
+	switch e {
+	case LlmProxy:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for MCPEndpointEnvironmentDeploymentStatus.
 const (
 	Deployed    MCPEndpointEnvironmentDeploymentStatus = "Deployed"
@@ -853,13 +868,13 @@ func (e McpProxyDocumentKind) Valid() bool {
 
 // Defines values for McpProxyScopeDocumentApiVersion.
 const (
-	McpProxyScopeDocumentApiVersionAiControlPlaneChoreolabsComv1 McpProxyScopeDocumentApiVersion = "ai-control-plane.choreolabs.com/v1"
+	AiControlPlaneChoreolabsComv1 McpProxyScopeDocumentApiVersion = "ai-control-plane.choreolabs.com/v1"
 )
 
 // Valid indicates whether the value is a known member of the McpProxyScopeDocumentApiVersion enum.
 func (e McpProxyScopeDocumentApiVersion) Valid() bool {
 	switch e {
-	case McpProxyScopeDocumentApiVersionAiControlPlaneChoreolabsComv1:
+	case AiControlPlaneChoreolabsComv1:
 		return true
 	default:
 		return false
@@ -944,6 +959,30 @@ func (e UpstreamAuthType) Valid() bool {
 	}
 }
 
+// Defines values for ListCatalogResourcesParamsKind.
+const (
+	ListCatalogResourcesParamsKindAgent       ListCatalogResourcesParamsKind = "agent"
+	ListCatalogResourcesParamsKindAgentKind   ListCatalogResourcesParamsKind = "AgentKind"
+	ListCatalogResourcesParamsKindLlmProvider ListCatalogResourcesParamsKind = "LlmProvider"
+	ListCatalogResourcesParamsKindMcp         ListCatalogResourcesParamsKind = "mcp"
+)
+
+// Valid indicates whether the value is a known member of the ListCatalogResourcesParamsKind enum.
+func (e ListCatalogResourcesParamsKind) Valid() bool {
+	switch e {
+	case ListCatalogResourcesParamsKindAgent:
+		return true
+	case ListCatalogResourcesParamsKindAgentKind:
+		return true
+	case ListCatalogResourcesParamsKindLlmProvider:
+		return true
+	case ListCatalogResourcesParamsKindMcp:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ListGatewaysParamsStatus.
 const (
 	ListGatewaysParamsStatusACTIVE   ListGatewaysParamsStatus = "ACTIVE"
@@ -986,30 +1025,6 @@ func (e GetLLMProviderDeploymentsParamsStatus) Valid() bool {
 	case GetLLMProviderDeploymentsParamsStatusUNDEPLOYED:
 		return true
 	case GetLLMProviderDeploymentsParamsStatusUNDEPLOYING:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for ListCatalogResourcesParamsKind.
-const (
-	ListCatalogResourcesParamsKindAgent       ListCatalogResourcesParamsKind = "agent"
-	ListCatalogResourcesParamsKindAgentKind   ListCatalogResourcesParamsKind = "AgentKind"
-	ListCatalogResourcesParamsKindLlmProvider ListCatalogResourcesParamsKind = "LlmProvider"
-	ListCatalogResourcesParamsKindMcp         ListCatalogResourcesParamsKind = "mcp"
-)
-
-// Valid indicates whether the value is a known member of the ListCatalogResourcesParamsKind enum.
-func (e ListCatalogResourcesParamsKind) Valid() bool {
-	switch e {
-	case ListCatalogResourcesParamsKindAgent:
-		return true
-	case ListCatalogResourcesParamsKindAgentKind:
-		return true
-	case ListCatalogResourcesParamsKindLlmProvider:
-		return true
-	case ListCatalogResourcesParamsKindMcp:
 		return true
 	default:
 		return false
@@ -1604,21 +1619,18 @@ type CatalogLLMProviderEntryKind string
 
 // CatalogListResponse defines model for CatalogListResponse.
 type CatalogListResponse struct {
-	// Entries List of catalog entries
-	Entries []CatalogListResponse_Entries_Item `json:"entries"`
+	// Count Number of items in this page.
+	Count *int32 `json:"count,omitempty"`
 
-	// Limit Maximum number of results returned
-	Limit int `json:"limit"`
+	// List List of catalog entries
+	List []CatalogListResponse_List_Item `json:"list"`
 
-	// Offset Number of results skipped
-	Offset int `json:"offset"`
-
-	// Total Total number of entries matching the filter
-	Total int `json:"total"`
+	// Pagination Where this page sits in the collection.
+	Pagination *Pagination `json:"pagination,omitempty"`
 }
 
-// CatalogListResponse_Entries_Item defines model for CatalogListResponse.entries.Item.
-type CatalogListResponse_Entries_Item struct {
+// CatalogListResponse_List_Item defines model for CatalogListResponse.list.Item.
+type CatalogListResponse_List_Item struct {
 	union json.RawMessage
 }
 
@@ -1663,20 +1675,6 @@ type CreateLLMAPIKeyResponse struct {
 
 	// Status Result of the operation ("success" or "error").
 	Status string `json:"status"`
-}
-
-// CreateLLMProxyRequest defines model for CreateLLMProxyRequest.
-type CreateLLMProxyRequest struct {
-	Configuration LLMProxyConfig `json:"configuration"`
-
-	// Description Description of the LLM proxy
-	Description *string `json:"description,omitempty"`
-
-	// Openapi Custom OpenAPI specification
-	Openapi *string `json:"openapi,omitempty"`
-
-	// ProviderUuid UUID of the LLM provider
-	ProviderUuid openapi_types.UUID `json:"providerUuid"`
 }
 
 // DeploymentDetailsResponse defines model for DeploymentDetailsResponse.
@@ -2170,18 +2168,6 @@ type LLMAccessControl struct {
 // LLMAccessControlMode Access control mode
 type LLMAccessControlMode string
 
-// LLMDeployRequest Deploys the artifact's current configuration to a gateway. The deployment is named by the server; a client's name or metadata is ignored.
-type LLMDeployRequest struct {
-	// Base Omit, or "current", to deploy the current configuration. Any other value is rejected with 400: to redeploy an earlier deployment, restore it.
-	Base *LLMDeployRequestBase `json:"base,omitempty"`
-
-	// GatewayId Gateway UUID to deploy to
-	GatewayId openapi_types.UUID `json:"gatewayId"`
-}
-
-// LLMDeployRequestBase Omit, or "current", to deploy the current configuration. Any other value is rejected with 400: to redeploy an earlier deployment, restore it.
-type LLMDeployRequestBase string
-
 // LLMDeploymentResponse One deployment of an LLM provider or proxy to a gateway, with the status a user is shown for it on that gateway.
 type LLMDeploymentResponse struct {
 	// ArtifactId The provider's or proxy's UUID
@@ -2356,63 +2342,14 @@ type LLMProviderTemplateMetadata struct {
 	OpenapiSpecUrl *string `json:"openapiSpecUrl,omitempty"`
 }
 
-// LLMProxyConfig defines model for LLMProxyConfig.
-type LLMProxyConfig struct {
-	// Context API context path
-	Context *string `json:"context,omitempty"`
-
-	// Name Proxy name
-	Name     *string      `json:"name,omitempty"`
-	Policies *[]LLMPolicy `json:"policies,omitempty"`
-
-	// Provider Provider reference
-	Provider *string `json:"provider,omitempty"`
-
-	// Resilience Route-level request/idle timeouts applied at the API level (no per-operation override for LLM providers, LLM proxies, or MCP proxies).
-	Resilience *Resilience `json:"resilience,omitempty"`
-
-	// Security Security configuration. Exactly one variant is active: apiKey or identity (both omitted / enabled=false means no security).
-	Security *SecurityConfig `json:"security,omitempty"`
-
-	// Version Proxy version
-	Version *string `json:"version,omitempty"`
-
-	// Vhost Virtual host
-	Vhost *string `json:"vhost,omitempty"`
-}
-
 // LLMProxyListResponse defines model for LLMProxyListResponse.
 type LLMProxyListResponse struct {
-	Limit   int32              `json:"limit"`
-	Offset  int32              `json:"offset"`
-	Proxies []LLMProxyResponse `json:"proxies"`
-	Total   int32              `json:"total"`
-}
+	// Count Number of items in this page.
+	Count *int32             `json:"count,omitempty"`
+	List  []LlmProxyDocument `json:"list"`
 
-// LLMProxyResponse defines model for LLMProxyResponse.
-type LLMProxyResponse struct {
-	Configuration LLMProxyConfig `json:"configuration"`
-
-	// CreatedBy User who created the proxy
-	CreatedBy *string `json:"createdBy,omitempty"`
-
-	// Description Proxy description
-	Description *string `json:"description,omitempty"`
-
-	// Openapi OpenAPI specification
-	Openapi *string `json:"openapi,omitempty"`
-
-	// ProjectId Project UUID
-	ProjectId openapi_types.UUID `json:"projectId"`
-
-	// ProviderUuid Provider UUID
-	ProviderUuid openapi_types.UUID `json:"providerUuid"`
-
-	// Status Proxy status
-	Status string `json:"status"`
-
-	// Uuid UUID of the proxy
-	Uuid openapi_types.UUID `json:"uuid"`
+	// Pagination Where this page sits in the collection.
+	Pagination *Pagination `json:"pagination,omitempty"`
 }
 
 // LLMRateLimitingConfig defines model for LLMRateLimitingConfig.
@@ -2523,6 +2460,60 @@ type LlmProviderTemplateSpec struct {
 	RequestModel    *ExtractionIdentifier        `json:"requestModel,omitempty"`
 	ResponseModel   *ExtractionIdentifier        `json:"responseModel,omitempty"`
 	TotalTokens     *ExtractionIdentifier        `json:"totalTokens,omitempty"`
+}
+
+// LlmProxyDocument An LLM proxy in a project, as a document. metadata.name is the proxy's handle. A proxy fronts one LLM provider, named by spec.provider.
+type LlmProxyDocument struct {
+	ApiVersion LlmProxyDocumentApiVersion `json:"apiVersion"`
+
+	// Kind Must match the route; never ignored.
+	Kind LlmProxyDocumentKind `json:"kind"`
+
+	// Metadata Metadata of a kind that lives inside a project.
+	Metadata ProjectScopedDocumentMetadata `json:"metadata"`
+	Spec     LlmProxySpec                  `json:"spec"`
+
+	// Status Observed state. Server-populated and ignored on input.
+	//
+	// `gateways` is the authoritative placement report: one entry per gateway the resource is placed on, so a client renders a row without joining against the deployments endpoint. There is deliberately NO aggregate status field - the rule for collapsing several gateway states into one badge is a product decision, not a transport one, so a caller that wants a single badge derives it from this array.
+	Status *ResourceStatus `json:"status,omitempty"`
+}
+
+// LlmProxyDocumentApiVersion defines model for LlmProxyDocument.ApiVersion.
+type LlmProxyDocumentApiVersion string
+
+// LlmProxyDocumentKind Must match the route; never ignored.
+type LlmProxyDocumentKind string
+
+// LlmProxySpec defines model for LlmProxySpec.
+type LlmProxySpec struct {
+	// Context API context path.
+	Context *string `json:"context,omitempty"`
+
+	// Description Description of the LLM proxy.
+	Description *string `json:"description,omitempty"`
+
+	// Gateways UUIDs of the gateways the proxy is placed on. Absent on a PUT leaves the placement alone; an empty list undeploys it everywhere.
+	Gateways *[]openapi_types.UUID `json:"gateways,omitempty"`
+
+	// Openapi Custom OpenAPI specification.
+	Openapi  *string      `json:"openapi,omitempty"`
+	Policies *[]LLMPolicy `json:"policies,omitempty"`
+
+	// Provider Handle of the LLM provider the proxy fronts.
+	Provider string `json:"provider"`
+
+	// Resilience Route-level request/idle timeouts applied at the API level (no per-operation override for LLM providers, LLM proxies, or MCP proxies).
+	Resilience *Resilience `json:"resilience,omitempty"`
+
+	// Security Security configuration. Exactly one variant is active: apiKey or identity (both omitted / enabled=false means no security).
+	Security *SecurityConfig `json:"security,omitempty"`
+
+	// Version Proxy version.
+	Version string `json:"version"`
+
+	// Vhost Virtual host.
+	Vhost *string `json:"vhost,omitempty"`
 }
 
 // MCPEndpointEnvironment One endpoint→environment binding.
@@ -3070,20 +3061,6 @@ type UpdateAgentDeploySettingsRequest struct {
 	ResilienceTimeoutSeconds *int `json:"resilienceTimeoutSeconds,omitempty"`
 }
 
-// UpdateLLMProxyRequest defines model for UpdateLLMProxyRequest.
-type UpdateLLMProxyRequest struct {
-	Configuration *LLMProxyConfig `json:"configuration,omitempty"`
-
-	// Description Updated description
-	Description *string `json:"description,omitempty"`
-
-	// Openapi Updated OpenAPI specification
-	Openapi *string `json:"openapi,omitempty"`
-
-	// ProviderUuid Updated provider UUID
-	ProviderUuid *openapi_types.UUID `json:"providerUuid,omitempty"`
-}
-
 // UpsertIdentityProviderRequest Request body for creating or updating a gateway identity provider (name is taken from the path).
 type UpsertIdentityProviderRequest struct {
 	// Description Optional human-readable description (mirror-only).
@@ -3365,6 +3342,28 @@ type RotateLLMConfigAPIKeyParams struct {
 	Project string `form:"project" json:"project"`
 }
 
+// ListCatalogResourcesParams defines parameters for ListCatalogResources.
+type ListCatalogResourcesParams struct {
+	// Kind Filter by resource type
+	Kind *ListCatalogResourcesParamsKind `form:"kind,omitempty" json:"kind,omitempty"`
+
+	// EnvironmentId Filter by environment UUID (only applicable for LlmProvider kind)
+	EnvironmentId *openapi_types.UUID `form:"environmentId,omitempty" json:"environmentId,omitempty"`
+
+	// GatewayHosting With `environmentId`, count only deployments on gateways with this hosting. Monitors and
+	// platform-hosted agents can only use LLM providers deployed to `MANAGED` gateways.
+	GatewayHosting *GatewayHosting `form:"gatewayHosting,omitempty" json:"gatewayHosting,omitempty"`
+
+	// Limit Maximum number of results to return
+	Limit *int32 `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Offset Number of results to skip
+	Offset *int32 `form:"offset,omitempty" json:"offset,omitempty"`
+}
+
+// ListCatalogResourcesParamsKind defines parameters for ListCatalogResources.
+type ListCatalogResourcesParamsKind string
+
 // ListGatewaysParams defines parameters for ListGateways.
 type ListGatewaysParams struct {
 	// Limit Maximum number of results to return
@@ -3444,6 +3443,87 @@ type RestoreLLMProviderDeploymentParams struct {
 	GatewayId string `form:"gatewayId" json:"gatewayId"`
 }
 
+// ListLLMProxiesParams defines parameters for ListLLMProxies.
+type ListLLMProxiesParams struct {
+	// Project Handle of the project the proxy belongs to.
+	Project string `form:"project" json:"project"`
+
+	// Limit Maximum number of results to return
+	Limit *int32 `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Offset Number of results to skip
+	Offset *int32 `form:"offset,omitempty" json:"offset,omitempty"`
+}
+
+// ListLLMProxyAPIKeysParams defines parameters for ListLLMProxyAPIKeys.
+type ListLLMProxyAPIKeysParams struct {
+	// Project Handle of the project the proxy belongs to.
+	Project string `form:"project" json:"project"`
+}
+
+// CreateLLMProxyAPIKeyParams defines parameters for CreateLLMProxyAPIKey.
+type CreateLLMProxyAPIKeyParams struct {
+	// Project Handle of the project the proxy belongs to.
+	Project string `form:"project" json:"project"`
+}
+
+// RevokeLLMProxyAPIKeyParams defines parameters for RevokeLLMProxyAPIKey.
+type RevokeLLMProxyAPIKeyParams struct {
+	// Project Handle of the project the proxy belongs to.
+	Project string `form:"project" json:"project"`
+}
+
+// RotateLLMProxyAPIKeyParams defines parameters for RotateLLMProxyAPIKey.
+type RotateLLMProxyAPIKeyParams struct {
+	// Project Handle of the project the proxy belongs to.
+	Project string `form:"project" json:"project"`
+}
+
+// GetLLMProxyDeploymentsParams defines parameters for GetLLMProxyDeployments.
+type GetLLMProxyDeploymentsParams struct {
+	// GatewayId Filter by gateway ID
+	GatewayId *string `form:"gatewayId,omitempty" json:"gatewayId,omitempty"`
+
+	// Status Filter by the gateway's stored deployment status. A deployment whose redeploy is owed is shown DEPLOYING but filtered by the status the gateway holds.
+	Status *GetLLMProxyDeploymentsParamsStatus `form:"status,omitempty" json:"status,omitempty"`
+
+	// Project Handle of the project the proxy belongs to.
+	Project string `form:"project" json:"project"`
+}
+
+// GetLLMProxyDeploymentsParamsStatus defines parameters for GetLLMProxyDeployments.
+type GetLLMProxyDeploymentsParamsStatus string
+
+// RestoreLLMProxyDeploymentParams defines parameters for RestoreLLMProxyDeployment.
+type RestoreLLMProxyDeploymentParams struct {
+	// DeploymentId Deployment UUID to restore
+	DeploymentId string `form:"deploymentId" json:"deploymentId"`
+
+	// GatewayId Gateway UUID
+	GatewayId string `form:"gatewayId" json:"gatewayId"`
+
+	// Project Handle of the project the proxy belongs to.
+	Project string `form:"project" json:"project"`
+}
+
+// DeleteLLMProxyParams defines parameters for DeleteLLMProxy.
+type DeleteLLMProxyParams struct {
+	// Project Handle of the project the proxy belongs to.
+	Project string `form:"project" json:"project"`
+}
+
+// GetLLMProxyParams defines parameters for GetLLMProxy.
+type GetLLMProxyParams struct {
+	// Project Handle of the project the proxy belongs to.
+	Project string `form:"project" json:"project"`
+}
+
+// UpdateLLMProxyParams defines parameters for UpdateLLMProxy.
+type UpdateLLMProxyParams struct {
+	// Project Handle of the project the proxy belongs to.
+	Project string `form:"project" json:"project"`
+}
+
 // ListMCPProxiesParams defines parameters for ListMCPProxies.
 type ListMCPProxiesParams struct {
 	// Project Also include this project's proxies, read only. Without it only org-level proxies are returned. Unknown project returns 404 PROJECT_NOT_FOUND. The agent Tools picker passes the agent's project.
@@ -3455,28 +3535,6 @@ type ListMCPProxiesParams struct {
 	// Offset Number of results to skip
 	Offset *int32 `form:"offset,omitempty" json:"offset,omitempty"`
 }
-
-// ListCatalogResourcesParams defines parameters for ListCatalogResources.
-type ListCatalogResourcesParams struct {
-	// Kind Filter by resource type
-	Kind *ListCatalogResourcesParamsKind `form:"kind,omitempty" json:"kind,omitempty"`
-
-	// EnvironmentId Filter by environment UUID (only applicable for LlmProvider kind)
-	EnvironmentId *openapi_types.UUID `form:"environmentId,omitempty" json:"environmentId,omitempty"`
-
-	// GatewayHosting With `environmentId`, count only deployments on gateways with this hosting. Monitors and
-	// platform-hosted agents can only use LLM providers deployed to `MANAGED` gateways.
-	GatewayHosting *GatewayHosting `form:"gatewayHosting,omitempty" json:"gatewayHosting,omitempty"`
-
-	// Limit Maximum number of results to return
-	Limit *int32 `form:"limit,omitempty" json:"limit,omitempty"`
-
-	// Offset Number of results to skip
-	Offset *int32 `form:"offset,omitempty" json:"offset,omitempty"`
-}
-
-// ListCatalogResourcesParamsKind defines parameters for ListCatalogResources.
-type ListCatalogResourcesParamsKind string
 
 // ListAgentIdentityGroupsParams defines parameters for ListAgentIdentityGroups.
 type ListAgentIdentityGroupsParams struct {
@@ -3503,45 +3561,6 @@ type ListAgentIdentityRolesParams struct {
 
 	// Limit Maximum number of results to return
 	Limit *AgentIdentityLimit `form:"limit,omitempty" json:"limit,omitempty"`
-}
-
-// ListLLMProxiesParams defines parameters for ListLLMProxies.
-type ListLLMProxiesParams struct {
-	// Limit Maximum number of results to return
-	Limit *int32 `form:"limit,omitempty" json:"limit,omitempty"`
-
-	// Offset Number of results to skip
-	Offset *int32 `form:"offset,omitempty" json:"offset,omitempty"`
-}
-
-// GetLLMProxyDeploymentsParams defines parameters for GetLLMProxyDeployments.
-type GetLLMProxyDeploymentsParams struct {
-	// GatewayId Filter by gateway ID
-	GatewayId *string `form:"gatewayId,omitempty" json:"gatewayId,omitempty"`
-
-	// Status Filter by the gateway's stored deployment status. A deployment whose redeploy is owed is shown DEPLOYING but filtered by the status the gateway holds.
-	Status *GetLLMProxyDeploymentsParamsStatus `form:"status,omitempty" json:"status,omitempty"`
-}
-
-// GetLLMProxyDeploymentsParamsStatus defines parameters for GetLLMProxyDeployments.
-type GetLLMProxyDeploymentsParamsStatus string
-
-// RestoreLLMProxyDeploymentParams defines parameters for RestoreLLMProxyDeployment.
-type RestoreLLMProxyDeploymentParams struct {
-	// DeploymentId Deployment UUID to restore
-	DeploymentId string `form:"deploymentId" json:"deploymentId"`
-
-	// GatewayId Gateway UUID
-	GatewayId string `form:"gatewayId" json:"gatewayId"`
-}
-
-// UndeployLLMProxyDeploymentParams defines parameters for UndeployLLMProxyDeployment.
-type UndeployLLMProxyDeploymentParams struct {
-	// DeploymentId Deployment UUID to undeploy
-	DeploymentId string `form:"deploymentId" json:"deploymentId"`
-
-	// GatewayId Gateway UUID
-	GatewayId string `form:"gatewayId" json:"gatewayId"`
 }
 
 // SetA2AProxyJSONRequestBody defines body for SetA2AProxy for application/json ContentType.
@@ -3613,6 +3632,18 @@ type CreateLLMProviderAPIKeyJSONRequestBody = CreateLLMAPIKeyRequest
 // RotateLLMProviderAPIKeyJSONRequestBody defines body for RotateLLMProviderAPIKey for application/json ContentType.
 type RotateLLMProviderAPIKeyJSONRequestBody = RotateLLMAPIKeyRequest
 
+// CreateLLMProxyJSONRequestBody defines body for CreateLLMProxy for application/json ContentType.
+type CreateLLMProxyJSONRequestBody = LlmProxyDocument
+
+// CreateLLMProxyAPIKeyJSONRequestBody defines body for CreateLLMProxyAPIKey for application/json ContentType.
+type CreateLLMProxyAPIKeyJSONRequestBody = CreateLLMAPIKeyRequest
+
+// RotateLLMProxyAPIKeyJSONRequestBody defines body for RotateLLMProxyAPIKey for application/json ContentType.
+type RotateLLMProxyAPIKeyJSONRequestBody = RotateLLMAPIKeyRequest
+
+// UpdateLLMProxyJSONRequestBody defines body for UpdateLLMProxy for application/json ContentType.
+type UpdateLLMProxyJSONRequestBody = LlmProxyDocument
+
 // CreateMCPProxyJSONRequestBody defines body for CreateMCPProxy for application/json ContentType.
 type CreateMCPProxyJSONRequestBody = McpProxyDocument
 
@@ -3651,21 +3682,6 @@ type AddAgentIdentityRoleAssigneesJSONRequestBody = AgentIdentityAssignmentsRequ
 
 // RemoveAgentIdentityRoleAssigneesJSONRequestBody defines body for RemoveAgentIdentityRoleAssignees for application/json ContentType.
 type RemoveAgentIdentityRoleAssigneesJSONRequestBody = AgentIdentityAssignmentsRequest
-
-// CreateLLMProxyJSONRequestBody defines body for CreateLLMProxy for application/json ContentType.
-type CreateLLMProxyJSONRequestBody = CreateLLMProxyRequest
-
-// CreateLLMProxyAPIKeyJSONRequestBody defines body for CreateLLMProxyAPIKey for application/json ContentType.
-type CreateLLMProxyAPIKeyJSONRequestBody = CreateLLMAPIKeyRequest
-
-// RotateLLMProxyAPIKeyJSONRequestBody defines body for RotateLLMProxyAPIKey for application/json ContentType.
-type RotateLLMProxyAPIKeyJSONRequestBody = RotateLLMAPIKeyRequest
-
-// DeployLLMProxyJSONRequestBody defines body for DeployLLMProxy for application/json ContentType.
-type DeployLLMProxyJSONRequestBody = LLMDeployRequest
-
-// UpdateLLMProxyJSONRequestBody defines body for UpdateLLMProxy for application/json ContentType.
-type UpdateLLMProxyJSONRequestBody = UpdateLLMProxyRequest
 
 // Getter for additional properties for ResourceStatus. Returns the specified
 // element and whether it was found
@@ -3765,22 +3781,22 @@ func (a ResourceStatus) MarshalJSON() ([]byte, error) {
 	return json.Marshal(object)
 }
 
-// AsCatalogEntry returns the union data inside the CatalogListResponse_Entries_Item as a CatalogEntry
-func (t CatalogListResponse_Entries_Item) AsCatalogEntry() (CatalogEntry, error) {
+// AsCatalogEntry returns the union data inside the CatalogListResponse_List_Item as a CatalogEntry
+func (t CatalogListResponse_List_Item) AsCatalogEntry() (CatalogEntry, error) {
 	var body CatalogEntry
 	err := json.Unmarshal(t.union, &body)
 	return body, err
 }
 
-// FromCatalogEntry overwrites any union data inside the CatalogListResponse_Entries_Item as the provided CatalogEntry
-func (t *CatalogListResponse_Entries_Item) FromCatalogEntry(v CatalogEntry) error {
+// FromCatalogEntry overwrites any union data inside the CatalogListResponse_List_Item as the provided CatalogEntry
+func (t *CatalogListResponse_List_Item) FromCatalogEntry(v CatalogEntry) error {
 	b, err := json.Marshal(v)
 	t.union = b
 	return err
 }
 
-// MergeCatalogEntry performs a merge with any union data inside the CatalogListResponse_Entries_Item, using the provided CatalogEntry
-func (t *CatalogListResponse_Entries_Item) MergeCatalogEntry(v CatalogEntry) error {
+// MergeCatalogEntry performs a merge with any union data inside the CatalogListResponse_List_Item, using the provided CatalogEntry
+func (t *CatalogListResponse_List_Item) MergeCatalogEntry(v CatalogEntry) error {
 	b, err := json.Marshal(v)
 	if err != nil {
 		return err
@@ -3791,22 +3807,22 @@ func (t *CatalogListResponse_Entries_Item) MergeCatalogEntry(v CatalogEntry) err
 	return err
 }
 
-// AsCatalogLLMProviderEntry returns the union data inside the CatalogListResponse_Entries_Item as a CatalogLLMProviderEntry
-func (t CatalogListResponse_Entries_Item) AsCatalogLLMProviderEntry() (CatalogLLMProviderEntry, error) {
+// AsCatalogLLMProviderEntry returns the union data inside the CatalogListResponse_List_Item as a CatalogLLMProviderEntry
+func (t CatalogListResponse_List_Item) AsCatalogLLMProviderEntry() (CatalogLLMProviderEntry, error) {
 	var body CatalogLLMProviderEntry
 	err := json.Unmarshal(t.union, &body)
 	return body, err
 }
 
-// FromCatalogLLMProviderEntry overwrites any union data inside the CatalogListResponse_Entries_Item as the provided CatalogLLMProviderEntry
-func (t *CatalogListResponse_Entries_Item) FromCatalogLLMProviderEntry(v CatalogLLMProviderEntry) error {
+// FromCatalogLLMProviderEntry overwrites any union data inside the CatalogListResponse_List_Item as the provided CatalogLLMProviderEntry
+func (t *CatalogListResponse_List_Item) FromCatalogLLMProviderEntry(v CatalogLLMProviderEntry) error {
 	b, err := json.Marshal(v)
 	t.union = b
 	return err
 }
 
-// MergeCatalogLLMProviderEntry performs a merge with any union data inside the CatalogListResponse_Entries_Item, using the provided CatalogLLMProviderEntry
-func (t *CatalogListResponse_Entries_Item) MergeCatalogLLMProviderEntry(v CatalogLLMProviderEntry) error {
+// MergeCatalogLLMProviderEntry performs a merge with any union data inside the CatalogListResponse_List_Item, using the provided CatalogLLMProviderEntry
+func (t *CatalogListResponse_List_Item) MergeCatalogLLMProviderEntry(v CatalogLLMProviderEntry) error {
 	b, err := json.Marshal(v)
 	if err != nil {
 		return err
@@ -3817,22 +3833,22 @@ func (t *CatalogListResponse_Entries_Item) MergeCatalogLLMProviderEntry(v Catalo
 	return err
 }
 
-// AsAgentKindResponse returns the union data inside the CatalogListResponse_Entries_Item as a AgentKindResponse
-func (t CatalogListResponse_Entries_Item) AsAgentKindResponse() (AgentKindResponse, error) {
+// AsAgentKindResponse returns the union data inside the CatalogListResponse_List_Item as a AgentKindResponse
+func (t CatalogListResponse_List_Item) AsAgentKindResponse() (AgentKindResponse, error) {
 	var body AgentKindResponse
 	err := json.Unmarshal(t.union, &body)
 	return body, err
 }
 
-// FromAgentKindResponse overwrites any union data inside the CatalogListResponse_Entries_Item as the provided AgentKindResponse
-func (t *CatalogListResponse_Entries_Item) FromAgentKindResponse(v AgentKindResponse) error {
+// FromAgentKindResponse overwrites any union data inside the CatalogListResponse_List_Item as the provided AgentKindResponse
+func (t *CatalogListResponse_List_Item) FromAgentKindResponse(v AgentKindResponse) error {
 	b, err := json.Marshal(v)
 	t.union = b
 	return err
 }
 
-// MergeAgentKindResponse performs a merge with any union data inside the CatalogListResponse_Entries_Item, using the provided AgentKindResponse
-func (t *CatalogListResponse_Entries_Item) MergeAgentKindResponse(v AgentKindResponse) error {
+// MergeAgentKindResponse performs a merge with any union data inside the CatalogListResponse_List_Item, using the provided AgentKindResponse
+func (t *CatalogListResponse_List_Item) MergeAgentKindResponse(v AgentKindResponse) error {
 	b, err := json.Marshal(v)
 	if err != nil {
 		return err
@@ -3843,7 +3859,7 @@ func (t *CatalogListResponse_Entries_Item) MergeAgentKindResponse(v AgentKindRes
 	return err
 }
 
-func (t CatalogListResponse_Entries_Item) Discriminator() (string, error) {
+func (t CatalogListResponse_List_Item) Discriminator() (string, error) {
 	var discriminator struct {
 		Discriminator string `json:"kind"`
 	}
@@ -3851,7 +3867,7 @@ func (t CatalogListResponse_Entries_Item) Discriminator() (string, error) {
 	return discriminator.Discriminator, err
 }
 
-func (t CatalogListResponse_Entries_Item) ValueByDiscriminator() (interface{}, error) {
+func (t CatalogListResponse_List_Item) ValueByDiscriminator() (interface{}, error) {
 	discriminator, err := t.Discriminator()
 	if err != nil {
 		return nil, err
@@ -3870,12 +3886,12 @@ func (t CatalogListResponse_Entries_Item) ValueByDiscriminator() (interface{}, e
 	}
 }
 
-func (t CatalogListResponse_Entries_Item) MarshalJSON() ([]byte, error) {
+func (t CatalogListResponse_List_Item) MarshalJSON() ([]byte, error) {
 	b, err := t.union.MarshalJSON()
 	return b, err
 }
 
-func (t *CatalogListResponse_Entries_Item) UnmarshalJSON(b []byte) error {
+func (t *CatalogListResponse_List_Item) UnmarshalJSON(b []byte) error {
 	err := t.union.UnmarshalJSON(b)
 	return err
 }
