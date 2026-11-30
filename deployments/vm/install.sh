@@ -214,19 +214,25 @@ EOF
 }
 
 # Settings the installer owns: rewritten on every run. The systemd unit reads it as
-# an EnvironmentFile; the launchd agent sources it.
+# an EnvironmentFile; the launchd agent sources it. Values are double-quoted, which
+# both accept, because macOS paths have spaces (Application Support).
 write_env() {
 	gw_host="$(public_url | sed -E 's#^[a-z]+://##; s#[:/].*$##')"
 	cat > "$ENV_FILE" <<EOF
-AMP_CONFIG=$CONFIG
-AMP_DATA_DIR=$DATA_DIR
-SERVER_PORT=$API_PORT
-INTERNAL_SERVER_PORT=$INTERNAL_PORT
-SECRET_MANAGER_PROVIDER=unsupported
-MODULE_AI_GATEWAY_DEFAULT_GATEWAY_NAME=default
-MODULE_AI_GATEWAY_DEFAULT_GATEWAY_VHOST=http://$gw_host:$GATEWAY_PORT
-MODULE_AI_GATEWAY_DEFAULT_GATEWAY_TOKEN_FILE=$GATEWAY_DIR/registration-token
-MODULE_AI_GATEWAY_A2A_CARD_FETCH_DIAL_ADDR=localhost:$GATEWAY_PORT
+AMP_CONFIG="$CONFIG"
+AMP_DATA_DIR="$DATA_DIR"
+SERVER_PORT="$API_PORT"
+INTERNAL_SERVER_PORT="$INTERNAL_PORT"
+SECRET_MANAGER_PROVIDER="unsupported"
+MODULE_AI_GATEWAY_DEFAULT_GATEWAY_NAME="default"
+MODULE_AI_GATEWAY_DEFAULT_GATEWAY_VHOST="http://$gw_host:$GATEWAY_PORT"
+MODULE_AI_GATEWAY_DEFAULT_GATEWAY_TOKEN_FILE="$GATEWAY_DIR/registration-token"
+MODULE_AI_GATEWAY_A2A_CARD_FETCH_DIAL_ADDR="localhost:$GATEWAY_PORT"
+CONSOLE_GATEWAY_VERSION="v$GATEWAY_VERSION"
+CONSOLE_GATEWAY_CONTROL_PLANE_URL="https://$gw_host:$INTERNAL_PORT"
+CONSOLE_FEATURE_FLAG_ENABLE_PROFILE_MANAGEMENT="true"
+CONSOLE_FEATURE_FLAG_ENABLE_USER_MANAGEMENT="true"
+CONSOLE_FEATURE_FLAG_ENABLE_SELF_HOSTED_GATEWAYS="true"
 EOF
 	[ "$OS" = linux ] && chmod 644 "$ENV_FILE"
 	return 0
