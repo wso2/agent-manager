@@ -23,7 +23,6 @@ import (
 	"github.com/stretchr/testify/require"
 	"gopkg.in/yaml.v3"
 
-	"github.com/wso2/agent-manager/agent-manager-service/clients/thundersvc"
 	"github.com/wso2/agent-manager/agent-manager-service/models"
 )
 
@@ -84,15 +83,25 @@ func TestGatewaySupportsMCPAudiences(t *testing.T) {
 	assert.False(t, supported || reported)
 }
 
-func TestMCPIdentifierFor_IsCanonical(t *testing.T) {
+func TestMCPAudiencesFor(t *testing.T) {
 	ctxPath := "/Weather/"
 	proxy := &models.MCPProxy{Handle: "weather", Configuration: models.MCPProxyConfig{Context: &ctxPath}}
-	gateway := &models.Gateway{Vhost: "GW.Example.com"}
-	got, err := mcpIdentifierFor(gateway, proxy)
+
+	plain, err := mcpAudiencesFor(&models.Gateway{Vhost: "gw.example.com:8443"}, proxy)
 	require.NoError(t, err)
-	canon, err := thundersvc.CanonicalMCPResourceIdentifier(got)
+	assert.Equal(t, []string{"https://gw.example.com:8443/Weather/mcp"}, plain, "already canonical: one audience")
+
+	// Registered form and canonical form both name this proxy, so both are accepted.
+	odd, err := mcpAudiencesFor(&models.Gateway{Vhost: "GW.Example.com:443"}, proxy)
 	require.NoError(t, err)
-	assert.Equal(t, canon, got, "identifier must already be canonical")
+	assert.Equal(t, []string{"https://GW.Example.com:443/Weather/mcp", "https://gw.example.com/Weather/mcp"}, odd)
+}
+
+func TestMCPPublicURL_UnchangedFromRegistration(t *testing.T) {
+	ctxPath := "/Weather/"
+	proxy := &models.MCPProxy{Handle: "weather", Configuration: models.MCPProxyConfig{Context: &ctxPath}}
+	got := mcpPublicURL(&models.Gateway{Vhost: "GW.Example.com:443"}, proxy)
+	assert.Equal(t, "https://GW.Example.com:443/Weather/mcp", got, "registration value must stay as before")
 }
 
 func TestAudienceChanged(t *testing.T) {

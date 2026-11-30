@@ -89,16 +89,30 @@ func (s *MCPProxyService) MCPResourceServerIdentifier(ctx context.Context, ouID 
 		return "", err
 	}
 
-	return mcpIdentifierFor(gateway, proxy)
+	return mcpPublicURL(gateway, proxy), nil
 }
 
-// mcpIdentifierFor is the canonical public URL of proxy on gateway. Resource-server registration
-// (both identity modes) and the gateway audience policy all use it, so they always compare equal.
-func mcpIdentifierFor(gateway *models.Gateway, proxy *models.MCPProxy) (string, error) {
+// mcpPublicURL is the public URL of proxy on gateway, exactly as registered with the identity provider.
+func mcpPublicURL(gateway *models.Gateway, proxy *models.MCPProxy) string {
 	cfg := proxy.Configuration
 	gatewayContext := mcpGatewayContext(proxy, "")
 	cfg.Context = &gatewayContext
-	return thundersvc.CanonicalMCPResourceIdentifier(buildMCPProxyURL(gateway, cfg))
+	return buildMCPProxyURL(gateway, cfg)
+}
+
+// mcpAudiencesFor are the audiences a token for proxy on gateway may carry: the URL as registered, and
+// its RFC 8707 canonical form (what the legacy environment Thunder registers). Both name this proxy only,
+// so accepting either keeps a valid token working in every identity mode without widening access.
+func mcpAudiencesFor(gateway *models.Gateway, proxy *models.MCPProxy) ([]string, error) {
+	raw := mcpPublicURL(gateway, proxy)
+	canonical, err := thundersvc.CanonicalMCPResourceIdentifier(raw)
+	if err != nil {
+		return nil, err
+	}
+	if canonical == raw {
+		return []string{raw}, nil
+	}
+	return []string{raw, canonical}, nil
 }
 
 // EnsureResourceServer ensures proxy's resource server and given actions

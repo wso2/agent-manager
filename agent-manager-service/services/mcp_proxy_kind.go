@@ -434,11 +434,11 @@ func (k *MCPProxyKind) audiencesFor(ctx context.Context, artifact models.Artifac
 	if !supported {
 		return nil, nil
 	}
-	aud, err := mcpIdentifierFor(gateway, a.source)
+	audiences, err := mcpAudiencesFor(gateway, a.source)
 	if err != nil {
 		return nil, fmt.Errorf("failed to derive the MCP audience: %w", err)
 	}
-	return []string{aud}, nil
+	return audiences, nil
 }
 
 // gatewaySupportsMCPAudiences reports whether the gateway's manifest has mcp-auth >= v1.3.0, and
