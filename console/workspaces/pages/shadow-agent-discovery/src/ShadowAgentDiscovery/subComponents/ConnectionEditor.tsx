@@ -16,7 +16,7 @@
  * under the License.
  */
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Alert,
   Box,
@@ -32,7 +32,13 @@ import {
   Typography,
 } from "@wso2/oxygen-ui";
 import { ChevronDown, ChevronRight, Plus, Trash2 } from "@wso2/oxygen-ui-icons-react";
-import { generatePath, useNavigate, useParams } from "react-router-dom";
+import {
+  generatePath,
+  useLocation,
+  useNavigate,
+  useParams,
+  useSearchParams,
+} from "react-router-dom";
 import { PageLayout, TextInput, useReturnTo } from "@agent-management-platform/views";
 import {
   useCreateShadowConnection,
@@ -717,6 +723,8 @@ export function ConnectionEditor({
 }) {
   const { connectionId } = useParams<{ connectionId?: string }>();
   const navigate = useNavigate();
+  const location = useLocation();
+  const [searchParams] = useSearchParams();
   const returnTo = useReturnTo(`${listPath}?tab=platforms`);
   const providers = useShadowProviders(orgName);
   const existing = useShadowConnection(orgName, connectionId);
@@ -745,6 +753,52 @@ export function ConnectionEditor({
   const inventoryFile = useInventoryFile();
   const [uploaded, setUploaded] = useState<ShadowInventoryUploadResponse | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
+  // Creating: the chosen source is in the URL (?source=), so browser Back, the back link and
+  // Cancel return to the picker. No or an unknown source shows the picker.
+  const chosen = isEdit
+    ? undefined
+    : providers.data?.providers.find((p) => p.provider === searchParams.get("source"));
+  const chosenKey = chosen?.provider ?? "";
+  // The source the form's state below was set up for ("" for the picker), and a count that
+  // goes up with each fresh form, so a late reply can tell it belongs to an earlier one.
+  const [form, setForm] = useState<{ key: string; gen: number } | null>(null);
+  const formGen = form?.gen ?? 0;
+
+  // A new source (or back to the picker) starts afresh. Set while rendering, not in an effect,
+  // so the form never shows the previous source's state. Choosing is not an unsaved change:
+  // initial is the fresh draft. The issued scan token is dropped with the rest.
+  if (!isEdit && providers.data && form?.key !== chosenKey) {
+    const d = initialDraft(chosen, undefined);
+    if (chosen) {
+      d.name =
+        chosen.provider === CUSTOM_PLATFORM
+          ? "My agent inventory"
+          : `${chosen.displayName} connector`;
+    }
+    setForm({ key: chosenKey, gen: formGen + 1 });
+    setDraft(d);
+    setInitial(JSON.stringify(d));
+    setErrors({});
+    setServerError(null);
+    setAdvancedOpen(null);
+    setAiReview(false);
+    setDirectUpload(false);
+    setSavedId(null);
+    setIssued(null);
+    setSavedInput(null);
+    setScanError(null);
+    inventoryFile.reset();
+    setUploaded(null);
+    setUploadError(null);
+  }
+
+  // The form shown now. A save, scan command or upload that finishes after the user went back
+  // to the picker belongs to an earlier form: it must not lock, or show a command on, this one.
+  const shownGen = useRef(formGen);
+  useEffect(() => {
+    shownGen.current = formGen;
+  }, [formGen]);
+  const stillShown = (gen: number) => shownGen.current === gen;
 
   const spec = useMemo(
     () =>
@@ -761,7 +815,8 @@ export function ConnectionEditor({
   );
 
   useEffect(() => {
-    if (draft || !providers.data) return;
+    // Creating is set up from the URL above.
+    if (!isEdit || draft || !providers.data) return;
     if (isEdit && !existing.data) return;
     const s = isEdit
       ? providers.data.providers.find((p) => p.provider === existing.data?.provider)
@@ -790,27 +845,37 @@ export function ConnectionEditor({
   const uploading = inventoryUpload.isPending;
   const locked = !!savedId || saving;
 
-  const choose = (p: ShadowProviderSpec) => {
-    const d = initialDraft(p, undefined);
-    d.name =
-      draft?.name ||
-      (p.provider === CUSTOM_PLATFORM ? "My agent inventory" : `${p.displayName} connector`);
-    setDraft(d);
-    setErrors({});
-  };
+  // Keeps location.state so useReturnTo still knows where the user came from, and marks the
+  // form as opened from the picker.
+  const choose = (p: ShadowProviderSpec) =>
+    navigate(`${location.pathname}?source=${encodeURIComponent(p.provider)}`, {
+      state: { ...(location.state as object | null), fromPicker: true },
+    });
+  // Cancel discards the form: editing returns to where the user came from, creating to the
+  // picker. Opened from the picker, it steps back to it, so browser Back from the picker
+  // then leaves rather than reopening the form.
+  const cancel = () =>
+    allowNavigation(() => {
+      if (isEdit) navigate(returnTo);
+      else if ((location.state as { fromPicker?: boolean } | null)?.fromPicker) navigate(-1);
+      else navigate(location.pathname, { state: location.state });
+    });
 
   // Issues the scan command of the saved platform; Try again repeats only this.
   const issueCommand = (id: string) => {
+    const gen = formGen;
     setScanError(null);
     runner.mutate(
       { connectionId: id, aiReview, directUpload },
       {
         onSuccess: (r) => {
-          setIssued(r);
-          // The response holds a token: keep it only in this page's state.
+          // The response holds a token: keep it only in this page's state, and only for the
+          // form it was issued for.
+          if (stillShown(gen)) setIssued(r);
           runner.reset();
         },
         onError: (e) =>
+          stillShown(gen) &&
           setScanError(
             (e as { message?: string })?.message ??
               "The connector is saved, but the scan command could not be generated.",
@@ -823,15 +888,17 @@ export function ConnectionEditor({
   const uploadInventory = (id: string) => {
     const file = inventoryFile.file;
     if (!file) return;
+    const gen = formGen;
     setUploadError(null);
     inventoryUpload.mutate(
       { connectionId: id, file },
       {
         onSuccess: (r) => {
-          setUploaded(r);
+          if (stillShown(gen)) setUploaded(r);
           inventoryUpload.reset();
         },
         onError: (e) =>
+          stillShown(gen) &&
           setUploadError(`The source is saved. ${inventoryUploadErrorMessage(e)}`),
       },
     );
@@ -850,8 +917,10 @@ export function ConnectionEditor({
       settings: toSettings(spec, draft),
       ...(isEdit && draft.removed.length > 0 ? { removeSecrets: draft.removed } : {}),
     };
+    const gen = formGen;
     const onSuccess = () => allowNavigation(() => navigate(returnTo));
     const onError = (e: unknown) =>
+      stillShown(gen) &&
       setServerError(
         (e as { message?: string })?.message ??
           "The connector could not be saved. Check the values and try again.",
@@ -859,6 +928,7 @@ export function ConnectionEditor({
     if (spec.fileUpload && inventoryFile.file) {
       // Saved: lock the form, then upload the file to it.
       const onSaved = (id: string) => {
+        if (!stillShown(gen)) return;
         setInitial(JSON.stringify(draft));
         setSavedId(id);
         uploadInventory(id);
@@ -871,6 +941,7 @@ export function ConnectionEditor({
     if (spec.sourceHost) {
       // Saved: lock the form, then issue the scan command for it.
       const onSaved = (id: string) => {
+        if (!stillShown(gen)) return;
         setInitial(JSON.stringify(draft));
         setSavedInput({ settings: body.settings, endpoints: body.endpoints });
         setSavedId(id);
@@ -886,7 +957,10 @@ export function ConnectionEditor({
   };
 
   const title = isEdit ? `Edit ${existing.data?.name ?? "connector"}` : "Add a source";
-  const back = { backHref: returnTo, backLabel: "Back to Shadow Agent Discovery" };
+  // The create form's back link returns to the picker; through the unsaved-changes guard.
+  const back = chosen
+    ? { backHref: location.pathname, backState: location.state, backLabel: "Back to Add a source" }
+    : { backHref: returnTo, backLabel: "Back to Shadow Agent Discovery" };
 
   if (providers.isLoading || (isEdit && existing.isLoading) || !draft) {
     return (
@@ -974,11 +1048,7 @@ export function ConnectionEditor({
                 </Button>
                 {/* Not while saving: leaving then would save the source but never
                     upload the chosen file. */}
-                <Button
-                  variant="outlined"
-                  disabled={saving}
-                  onClick={() => allowNavigation(() => navigate(returnTo))}
-                >
+                <Button variant="outlined" disabled={saving} onClick={cancel}>
                   Cancel
                 </Button>
               </>
@@ -1198,10 +1268,8 @@ export function ConnectionEditor({
                           ? "Save"
                           : "Add source"}
                     </Button>
-                    <Button
-                      variant="outlined"
-                      onClick={() => allowNavigation(() => navigate(returnTo))}
-                    >
+                    {/* Not while saving, like the inventory form. */}
+                    <Button variant="outlined" disabled={saving} onClick={cancel}>
                       Cancel
                     </Button>
                   </>
