@@ -218,3 +218,121 @@ func TestHTTPSKeepsVerificationAndRefusesRedirects(t *testing.T) {
 	require.Error(t, err, "a redirect is an error, not followed")
 	require.Zero(t, targetHits.Load(), "the redirect target must not be contacted")
 }
+
+func TestNewRejectsBadTokenAndMount(t *testing.T) {
+	_, err := New("http://127.0.0.1:8200", " ", "")
+	require.Error(t, err)
+	_, err = New("http://127.0.0.1:8200", "a\nb", "")
+	require.Error(t, err)
+	_, err = New("http://127.0.0.1:8200", "token", "kv/nested")
+	require.Error(t, err)
+	v, err := New("http://127.0.0.1:8200", "token", "kv")
+	require.NoError(t, err)
+	assert.Equal(t, Provider, v.Provider())
+}
+
+func TestReferencesMustMatchTheSecret(t *testing.T) {
+	v, calls := newTestVault(t, func(http.ResponseWriter, *http.Request) {})
+	ctx := context.Background()
+	ref := testRef()
+
+	bad := ref
+	bad.OrgID = "not-a-uuid"
+	_, err := v.Reserve(bad)
+	require.Error(t, err)
+	noOp := ref
+	noOp.OperationID = uuid.Nil
+	_, err = v.Reserve(noOp)
+	require.Error(t, err)
+	_, err = v.Seal(ctx, bad, []byte("x"), nil)
+	require.Error(t, err)
+
+	other, err := v.Reserve(testRef())
+	require.NoError(t, err)
+	_, err = v.Open(ctx, ref, vault.Sealed{Ciphertext: nil, KeyID: "", ExternalRef: other})
+	require.Error(t, err)
+	require.Error(t, v.Destroy(ctx, ref, vault.Sealed{Ciphertext: nil, KeyID: "", ExternalRef: other}))
+	require.Error(t, v.Abandon(ctx, ref, other))
+	_, err = v.Open(ctx, bad, vault.Sealed{Ciphertext: nil, KeyID: "", ExternalRef: other})
+	require.Error(t, err)
+	require.Empty(t, *calls, "a mismatched reference must not reach OpenBao")
+}
+
+func TestSealOpenDestroyRoundTrip(t *testing.T) {
+	stored := map[string][]byte{}
+	v, calls := newTestVault(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case http.MethodPost:
+			var body writeRequest
+			require.NoError(t, json.NewDecoder(r.Body).Decode(&body))
+			stored[r.URL.Path] = body.Data.Value
+		case http.MethodGet:
+			require.NoError(t, json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"data": secretData{Value: stored[r.URL.Path]}}}))
+		}
+	})
+	ctx := context.Background()
+	ref := testRef()
+	_, err := v.Seal(ctx, ref, nil, nil)
+	require.ErrorIs(t, err, vault.ErrEmptyValue)
+
+	sealed, err := v.Seal(ctx, ref, []byte("secret"), nil)
+	require.NoError(t, err)
+	got, err := v.Open(ctx, ref, sealed)
+	require.NoError(t, err)
+	assert.Equal(t, []byte("secret"), got)
+	require.NoError(t, v.Destroy(ctx, ref, sealed))
+	assert.Equal(t, "DELETE /v1/secret/metadata/"+sealed.ExternalRef, (*calls)[len(*calls)-1])
+}
+
+func TestOpenAndSealFailures(t *testing.T) {
+	ctx := context.Background()
+	ref := testRef()
+	path, err := (&Vault{}).Reserve(ref)
+	require.NoError(t, err)
+
+	cases := map[string]http.HandlerFunc{
+		"server error": func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusInternalServerError) },
+		"bad json":     func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "{") },
+		"no value":     func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, `{"data":{"data":{}}}`) },
+	}
+	for name, handler := range cases {
+		t.Run(name, func(t *testing.T) {
+			v, _ := newTestVault(t, handler)
+			_, err := v.Open(ctx, ref, vault.Sealed{Ciphertext: nil, KeyID: "", ExternalRef: path})
+			require.Error(t, err)
+		})
+	}
+
+	v, _ := newTestVault(t, cases["server error"])
+	_, err = v.Seal(ctx, ref, []byte("x"), nil)
+	require.Error(t, err)
+	require.Error(t, v.Abandon(ctx, ref, path), "a write failure other than 400 or 403 is returned")
+}
+
+func TestRequestReportsTransportErrors(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	v, err := New(server.URL, "token", "")
+	require.NoError(t, err)
+	server.Close()
+	require.Error(t, v.Check(context.Background()))
+	require.Error(t, v.request(context.Background(), "BAD METHOD", "/x", nil, nil))
+	require.Error(t, v.request(context.Background(), http.MethodPost, "/x", func() {}, nil))
+}
+
+func TestCheckReportsMissingMountAndProbeFailures(t *testing.T) {
+	v, _ := newTestVault(t, func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNotFound)
+		_, _ = io.WriteString(w, `{"errors":["no handler for route"]}`)
+	})
+	require.ErrorContains(t, v.Check(context.Background()), "mount does not exist")
+
+	v, _ = newTestVault(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet {
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = io.WriteString(w, `{"errors":[]}`)
+			return
+		}
+		w.WriteHeader(http.StatusInternalServerError)
+	})
+	require.ErrorContains(t, v.Check(context.Background()), "create the OpenBao health probe")
+}
