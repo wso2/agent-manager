@@ -858,10 +858,25 @@
                   "type": "boolean"
                 },
                 "image": {
-                  "default": "",
-                  "description": "The scan command's container image (AMP_SHADOW_RUNNER_IMAGE). Empty: ghcr.io/wso2/amp-shadow-runner:latest.",
+                  "additionalProperties": false,
+                  "description": "The scan command's container image (AMP_SHADOW_RUNNER_IMAGE). The customer's machine pulls it, not the cluster. A release sets the tag to the runner built with it, and global.ampImageRegistry applies.",
+                  "properties": {
+                    "repository": {
+                      "default": "ghcr.io/wso2/amp-shadow-runner",
+                      "description": "Container image repository",
+                      "title": "repository",
+                      "type": "string"
+                    },
+                    "tag": {
+                      "default": "0.0.0-dev",
+                      "description": "Container image tag. Defaults to the chart's appVersion when empty",
+                      "title": "tag",
+                      "type": "string"
+                    }
+                  },
+                  "required": [],
                   "title": "image",
-                  "type": "string"
+                  "type": "object"
                 },
                 "resource": {
                   "default": "",

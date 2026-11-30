@@ -294,9 +294,12 @@ agentManagerService:
       # the customer for an hour, so turn it on only where that client may be
       # handed out that way.
       enabled: false
-      # The scan command's container image (AMP_SHADOW_RUNNER_IMAGE).
-      # Empty: ghcr.io/wso2/amp-shadow-runner:latest.
-      image: ""
+      # The scan command's container image (AMP_SHADOW_RUNNER_IMAGE). The
+      # customer's machine pulls it, not the cluster. A release sets the tag
+      # to the runner built with it, and global.ampImageRegistry applies.
+      image:
+        repository: ghcr.io/wso2/amp-shadow-runner
+        tag: "0.0.0-dev"
       # RFC 8707 resource indicator the scan token is requested for
       # (AMP_SHADOW_RUNNER_RESOURCE). Empty requests none. When set,
       # keyManager.audience must admit it.
