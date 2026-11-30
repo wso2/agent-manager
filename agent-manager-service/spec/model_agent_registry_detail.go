@@ -19,6 +19,8 @@ var _ MappedNullable = &AgentRegistryDetail{}
 
 // AgentRegistryDetail The agent's registry details on GET agent with `view=registry`: its deployment and governance in each environment. What the agent is (description, labels, creator, kind, hosting, interface) is in the agent response itself, so it is not repeated here.
 type AgentRegistryDetail struct {
+	// The display name of the agent's project. Absent when the project could not be read; show its name instead.
+	ProjectDisplayName *string `json:"projectDisplayName,omitempty"`
 	// The environments of the agent's project pipeline, in pipeline order.
 	Environments []AgentRegistryEnvironment `json:"environments"`
 }
@@ -39,6 +41,38 @@ func NewAgentRegistryDetail(environments []AgentRegistryEnvironment) *AgentRegis
 func NewAgentRegistryDetailWithDefaults() *AgentRegistryDetail {
 	this := AgentRegistryDetail{}
 	return &this
+}
+
+// GetProjectDisplayName returns the ProjectDisplayName field value if set, zero value otherwise.
+func (o *AgentRegistryDetail) GetProjectDisplayName() string {
+	if o == nil || IsNil(o.ProjectDisplayName) {
+		var ret string
+		return ret
+	}
+	return *o.ProjectDisplayName
+}
+
+// GetProjectDisplayNameOk returns a tuple with the ProjectDisplayName field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *AgentRegistryDetail) GetProjectDisplayNameOk() (*string, bool) {
+	if o == nil || IsNil(o.ProjectDisplayName) {
+		return nil, false
+	}
+	return o.ProjectDisplayName, true
+}
+
+// HasProjectDisplayName returns a boolean if a field has been set.
+func (o *AgentRegistryDetail) HasProjectDisplayName() bool {
+	if o != nil && !IsNil(o.ProjectDisplayName) {
+		return true
+	}
+
+	return false
+}
+
+// SetProjectDisplayName gets a reference to the given string and assigns it to the ProjectDisplayName field.
+func (o *AgentRegistryDetail) SetProjectDisplayName(v string) {
+	o.ProjectDisplayName = &v
 }
 
 // GetEnvironments returns the Environments field value
@@ -75,6 +109,9 @@ func (o AgentRegistryDetail) MarshalJSON() ([]byte, error) {
 
 func (o AgentRegistryDetail) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
+	if !IsNil(o.ProjectDisplayName) {
+		toSerialize["projectDisplayName"] = o.ProjectDisplayName
+	}
 	toSerialize["environments"] = o.Environments
 	return toSerialize, nil
 }

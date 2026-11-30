@@ -264,6 +264,8 @@ export interface AgentRegistryApiEnvironment {
  * each environment. What the agent is comes from the agent response itself.
  */
 export interface AgentRegistryApiDetail {
+  /** Absent when the project could not be read; show its name instead. */
+  projectDisplayName?: string;
   environments: AgentRegistryApiEnvironment[];
 }
 

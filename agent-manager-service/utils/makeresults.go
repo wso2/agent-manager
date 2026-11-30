@@ -199,6 +199,9 @@ func ConvertToAgentResponse(component *models.AgentResponse) spec.AgentResponse 
 		response.Registry = &spec.AgentRegistryDetail{
 			Environments: convertToAgentRegistryEnvironments(component.Registry.Environments),
 		}
+		if component.Registry.ProjectDisplayName != "" {
+			response.Registry.ProjectDisplayName = &component.Registry.ProjectDisplayName
+		}
 	}
 	return response
 }

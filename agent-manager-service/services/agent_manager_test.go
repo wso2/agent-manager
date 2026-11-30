@@ -2686,6 +2686,9 @@ func TestGetAgentWithRegistry_FillsGovernancePerEnvironment(t *testing.T) {
 		GetOrganizationFunc: func(_ context.Context, _ string) (*models.OrganizationResponse, error) {
 			return &models.OrganizationResponse{}, nil
 		},
+		GetProjectFunc: func(_ context.Context, _, _ string) (*models.ProjectResponse, error) {
+			return &models.ProjectResponse{Name: "proj1", DisplayName: "Project One"}, nil
+		},
 		GetComponentFunc: func(_ context.Context, _, _, _ string) (*models.AgentResponse, error) {
 			return &models.AgentResponse{
 				Name: "notes", ProjectName: "proj1",
@@ -2762,6 +2765,7 @@ func TestGetAgentWithRegistry_FillsGovernancePerEnvironment(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Equal(t, &models.AgentCreatedBy{ID: "user-1", Display: "Alice"}, agent.CreatedBy)
+	assert.Equal(t, "Project One", agent.Registry.ProjectDisplayName, "the project's display name comes with the overview")
 	assert.Equal(t, int32(1), identityReads.Load(), "the identity records are read once")
 	require.NotNil(t, agent.Registry)
 	assert.Equal(t, []models.AgentRegistryEnvironment{
@@ -2802,6 +2806,9 @@ func TestGetAgentWithRegistry_FailedGovernanceReadIsUnavailableNotAnError(t *tes
 		GetOrganizationFunc: func(_ context.Context, _ string) (*models.OrganizationResponse, error) {
 			return &models.OrganizationResponse{}, nil
 		},
+		GetProjectFunc: func(_ context.Context, _, _ string) (*models.ProjectResponse, error) {
+			return nil, errors.New("project read failed")
+		},
 		GetComponentFunc: func(_ context.Context, _, _, _ string) (*models.AgentResponse, error) {
 			return &models.AgentResponse{
 				Name: "notes", ProjectName: "proj1",
@@ -2841,6 +2848,7 @@ func TestGetAgentWithRegistry_FailedGovernanceReadIsUnavailableNotAnError(t *tes
 	agent, err := s.GetAgentWithRegistry(context.Background(), "acme", "proj1", "notes")
 
 	require.NoError(t, err, "a failed governance read must not fail the overview")
+	assert.Empty(t, agent.Registry.ProjectDisplayName, "a failed project read leaves the display name out, not the overview")
 	require.Len(t, agent.Registry.Environments, 1, "the environment with no name is left out")
 	governance := agent.Registry.Environments[0].Governance
 	assert.Equal(t, []string{models.AgentRegistrySectionA2ASkills, models.AgentRegistrySectionMonitors}, governance.Unavailable)
@@ -2852,6 +2860,9 @@ func TestGetAgentWithRegistry_DeploymentReadFailureFailsTheOverview(t *testing.T
 	ocClient := &clientmocks.OpenChoreoClientMock{
 		GetOrganizationFunc: func(_ context.Context, _ string) (*models.OrganizationResponse, error) {
 			return &models.OrganizationResponse{}, nil
+		},
+		GetProjectFunc: func(_ context.Context, _, _ string) (*models.ProjectResponse, error) {
+			return &models.ProjectResponse{Name: "proj1"}, nil
 		},
 		GetComponentFunc: func(_ context.Context, _, _, _ string) (*models.AgentResponse, error) {
 			return &models.AgentResponse{Name: "notes", ProjectName: "proj1"}, nil
@@ -2878,6 +2889,9 @@ func TestGetAgentWithRegistry_ExternalAgentHasNoEndpointSecurity(t *testing.T) {
 	ocClient := &clientmocks.OpenChoreoClientMock{
 		GetOrganizationFunc: func(_ context.Context, _ string) (*models.OrganizationResponse, error) {
 			return &models.OrganizationResponse{}, nil
+		},
+		GetProjectFunc: func(_ context.Context, _, _ string) (*models.ProjectResponse, error) {
+			return &models.ProjectResponse{Name: "proj1"}, nil
 		},
 		GetComponentFunc: func(_ context.Context, _, _, _ string) (*models.AgentResponse, error) {
 			return &models.AgentResponse{
@@ -2953,6 +2967,9 @@ func TestGetAgentWithRegistry_ReportsTheRightErrorWhenReadsRunTogether(t *testin
 						return nil, err
 					}
 					return &models.OrganizationResponse{}, nil
+				},
+				GetProjectFunc: func(_ context.Context, _, _ string) (*models.ProjectResponse, error) {
+					return &models.ProjectResponse{Name: "proj1"}, nil
 				},
 				GetComponentFunc: func(ctx context.Context, _, _, _ string) (*models.AgentResponse, error) {
 					if err := tc.component(ctx); err != nil {
