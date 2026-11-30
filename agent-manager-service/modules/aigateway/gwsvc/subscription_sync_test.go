@@ -62,6 +62,8 @@ func (planList) GetSubscription(context.Context, string, string) (subplanv1.Subs
 
 func (planList) SubscriptionChangeEvent() string { return "ai-hub.subscription_changed" }
 
+func (planList) PlanChangeEvent() string { return "ai-hub.plan_changed" }
+
 type sentChange struct {
 	org    string
 	action subplanv1.Action
@@ -311,5 +313,65 @@ func TestReplaySubscriptionsAfterADeployment(t *testing.T) {
 		require.NoError(t, kind.AfterLive(ctx, tx, p, uuid.New()))
 		assert.Empty(t, hub.published)
 		require.NoError(t, NewMCPProxyKind(nil, nil, nil, nil, nil).AfterLive(ctx, tx, p, uuid.New()))
+	})
+}
+
+// A changed plan reaches the organization's gateways, stored or replaced, only while it has an ACTIVE
+// subscription to a deployed MCP proxy; a plan just made, a plan without active subscriptions and a plan on
+// a proxy that isn't deployed are not sent.
+func TestPlanChangeHandler(t *testing.T) {
+	gold := subplanv1.Plan{ID: "plan-1", Handle: "gold", Name: "Gold"}
+	event := func(t *testing.T, action string) modkit.Event {
+		t.Helper()
+		data, err := json.Marshal(subplanv1.PlanChange{OrgID: "org-1", PlanID: "plan-1", Action: action})
+		require.NoError(t, err)
+		return modkit.Event{Type: "ai-hub.plan_changed", OrgID: "org-1", Data: data}
+	}
+	active := &subplanv1.Subscription{
+		ID: "sub-1", ArtifactKind: subplanv1.ArtifactKindMCP, ArtifactHandle: "weather",
+		PlanID: "plan-1", Status: subplanv1.SubscriptionActive,
+	}
+	inactive := *active
+	inactive.Status = subplanv1.SubscriptionInactive
+	otherPlan := *active
+	otherPlan.PlanID = "plan-2"
+
+	for _, tc := range []struct {
+		name        string
+		action      string
+		sub         *subplanv1.Subscription
+		deployments fakeDeployments
+		sent        bool
+	}{
+		{"updated, active subscription on a deployed proxy", subplanv1.PlanUpdated, active, fakeDeployments{"weather": {"api-1"}}, true},
+		{"created", subplanv1.PlanCreated, active, fakeDeployments{"weather": {"api-1"}}, false},
+		{"updated, inactive subscription only", subplanv1.PlanUpdated, &inactive, fakeDeployments{"weather": {"api-1"}}, false},
+		{"updated, subscriptions on another plan", subplanv1.PlanUpdated, &otherPlan, fakeDeployments{"weather": {"api-1"}}, false},
+		{"updated, proxy not deployed", subplanv1.PlanUpdated, active, fakeDeployments{}, false},
+		{"updated, no subscriptions", subplanv1.PlanUpdated, nil, fakeDeployments{"weather": {"api-1"}}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rec := &subscriptionRecorder{}
+			source := subscriptionSource{planList: planList{gold}, sub: tc.sub}
+			handler := PlanChangeHandler(func() (subplanv1.Source, bool) { return source, true }, tc.deployments, rec)
+			require.NoError(t, handler(context.Background(), event(t, tc.action)))
+			if !tc.sent {
+				require.Empty(t, rec.plans)
+				return
+			}
+			require.Len(t, rec.plans, 1)
+			require.Equal(t, sentChange{"org-1", subplanv1.Created, gold}, rec.plans[0])
+		})
+	}
+
+	t.Run("without the plans module nothing is sent", func(t *testing.T) {
+		rec := &subscriptionRecorder{}
+		handler := PlanChangeHandler(func() (subplanv1.Source, bool) { return nil, false }, fakeDeployments{}, rec)
+		require.NoError(t, handler(context.Background(), event(t, subplanv1.PlanUpdated)))
+		require.Empty(t, rec.plans)
+	})
+	t.Run("a malformed event is an error", func(t *testing.T) {
+		handler := PlanChangeHandler(func() (subplanv1.Source, bool) { return planList{gold}, true }, fakeDeployments{}, &subscriptionRecorder{})
+		require.Error(t, handler(context.Background(), modkit.Event{Type: "ai-hub.plan_changed", Data: []byte("{")}))
 	})
 }

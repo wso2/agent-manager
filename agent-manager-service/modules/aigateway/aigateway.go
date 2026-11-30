@@ -171,8 +171,9 @@ func (module) Activate(_ context.Context, rt modkit.Runtime) error {
 	})
 	// Subscription changes are pushed while the plans module is active, on the event it names. Activate runs
 	// again whenever the set of active modules changes (providers first), so enabling that module later
-	// subscribes then; meanwhile gateways pull when they reconnect. A plan made or changed here is not pushed:
-	// plans are subscribed to in the developer portal, so a plan reaches the gateways with its subscriptions.
+	// subscribes then; meanwhile gateways pull when they reconnect. A plan made here is not pushed: plans are
+	// subscribed to in the developer portal, so a plan reaches the gateways with its subscriptions. A changed
+	// plan is pushed only while it has active subscriptions to a deployed MCP proxy.
 	if source, ok := gw.SubscriptionPlans.Source(); ok {
 		// The plans module reports how many MCP proxies offer a plan (offering doesn't lock it): it asks this module.
 		source.CountOffersWith(gwsvc.NewPlanOffers(rt.DB()).ProxiesOffering)
@@ -181,6 +182,8 @@ func (module) Activate(_ context.Context, rt modkit.Runtime) error {
 		// Each change is pushed to the organization's gateways, for the MCP proxy it is to, after its plan.
 		rt.Subscribe(source.SubscriptionChangeEvent(), gwsvc.SubscriptionChangeHandler(gw.SubscriptionPlans.Source,
 			gwsvc.NewSubscriptionArtifacts(rt.DB()), broadcaster, broadcaster))
+		rt.Subscribe(source.PlanChangeEvent(), gwsvc.PlanChangeHandler(gw.SubscriptionPlans.Source,
+			gwsvc.NewSubscriptionArtifacts(rt.DB()), broadcaster))
 	}
 	registerHooks(rt, gw.AgentGateway)
 	gwapi.RegisterRoutes(gwapi.NewModuleRouter(rt), gw)

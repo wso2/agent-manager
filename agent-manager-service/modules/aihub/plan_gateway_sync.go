@@ -73,6 +73,8 @@ func (s planSource) GetSubscription(ctx context.Context, orgID, id string) (subp
 // SubscriptionChangeEvent is the event the module publishes when a subscription changes.
 func (planSource) SubscriptionChangeEvent() string { return EventSubscriptionChanged }
 
+func (planSource) PlanChangeEvent() string { return EventPlanChanged }
+
 // pageSize bounds one read of the plans; ListPlans reads them all, page by page.
 const pageSize = 500
 

@@ -89,7 +89,24 @@ type Source interface {
 	// SubscriptionChangeEvent is the event the provider publishes, with a SubscriptionChange, whenever a
 	// subscription is created, changed or deleted.
 	SubscriptionChangeEvent() string
+	// PlanChangeEvent is the event the provider publishes, with a PlanChange, whenever a plan is created,
+	// changed or deprecated.
+	PlanChangeEvent() string
 }
+
+// PlanChange is what the provider's plan event carries: the plan, by its ID, and what happened to it
+// (PlanCreated or PlanUpdated; a deprecation is an update). Read the plan back with GetPlan.
+type PlanChange struct {
+	OrgID  string `json:"orgId"`
+	PlanID string `json:"planId"`
+	Action string `json:"action"`
+}
+
+// Plan change actions (PlanChange.Action).
+const (
+	PlanCreated = "created"
+	PlanUpdated = "updated"
+)
 
 // ArtifactKindMCP is the kind of an MCP proxy in a subscription, as developer portals and gateways name it.
 const ArtifactKindMCP = "Mcp"

@@ -153,6 +153,19 @@ func (g *planGateways) PlanChanged(_ context.Context, orgID string, action subpl
 	return nil
 }
 
+// count returns how many changes were sent for the plan handle with the action.
+func (g *planGateways) count(handle string, action subplanv1.Action) int {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	n := 0
+	for _, s := range g.sent {
+		if s.plan.Handle == handle && s.action == action {
+			n++
+		}
+	}
+	return n
+}
+
 // find returns the last change sent for the plan handle with the action, if any.
 func (g *planGateways) find(handle string, action subplanv1.Action) (sentPlan, bool) {
 	g.mu.Lock()
@@ -190,6 +203,7 @@ func (m planGatewayModule) Activate(_ context.Context, rt modkit.Runtime) error 
 	// As the AI Gateway does: subscribe to the event the plans module names, while it is active.
 	if source, ok := plans(); ok {
 		rt.Subscribe(source.SubscriptionChangeEvent(), m.gateways.subscriptionChanged(plans))
+		rt.Subscribe(source.PlanChangeEvent(), gwsvc.PlanChangeHandler(plans, standInDeployments{}, m.gateways))
 		source.CountOffersWith(m.gateways.offering)
 	}
 	return nil
@@ -951,6 +965,18 @@ func TestSubscriptionPlanGatewaySync(t *testing.T) {
 		assert.Equal(t, "HOUR", got.plan.ThrottleLimitUnit)
 		assert.True(t, got.plan.StopOnQuotaReach)
 		assert.Len(t, got.plan.Conditions, 2)
+	})
+
+	t.Run("a changed plan with an active subscription is sent to the gateways again", func(t *testing.T) {
+		before := w.gateways.count(handle, subplanv1.Created)
+		code, resp := w.call(t, w.full, http.MethodPut, plansPath+"/"+handle,
+			planDoc(handle, map[string]any{"displayName": "Gateway Gold", "description": "Now described"}))
+		require.Equal(t, http.StatusOK, code, string(resp))
+		eventually(t, "the changed plan to reach the gateways", func() bool {
+			return w.gateways.count(handle, subplanv1.Created) > before
+		})
+		got, _ := w.gateways.find(handle, subplanv1.Created)
+		assert.Equal(t, "Gateway Gold", got.plan.Name)
 	})
 
 	t.Run("gateways that connect pull only the plans subscribed to", func(t *testing.T) {

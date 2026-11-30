@@ -223,6 +223,68 @@ func SubscriptionChangeHandler(plans func() (subplanv1.Source, bool), artifacts 
 	}
 }
 
+// PlanChangeHandler sends a changed plan (the event the plans module names with subplanv1.Source.PlanChangeEvent)
+// to the organization's gateways, as subscriptionPlan.created (a gateway stores or replaces it), but only when
+// the plan has ACTIVE subscriptions to a deployed MCP proxy: a plan reaches the gateways with its
+// subscriptions, so a plan without any, or a plan just made, isn't sent. A deprecation is sent too while the
+// plan has active subscriptions: gateways keep the plan for them.
+func PlanChangeHandler(plans func() (subplanv1.Source, bool), artifacts SubscriptionArtifacts,
+	planGateways PlanGateways,
+) modkit.EventHandler {
+	return func(ctx context.Context, e modkit.Event) error {
+		var ch subplanv1.PlanChange
+		if err := json.Unmarshal(e.Data, &ch); err != nil {
+			return fmt.Errorf("decoding %s: %w", e.Type, err)
+		}
+		if ch.Action != subplanv1.PlanUpdated {
+			return nil
+		}
+		orgID := ch.OrgID
+		if orgID == "" {
+			orgID = e.OrgID
+		}
+		source, ok := plans()
+		if !ok {
+			return nil
+		}
+		active, err := hasActiveSubscriptions(ctx, source, artifacts, orgID, ch.PlanID)
+		if err != nil || !active {
+			return err
+		}
+		p, found, err := source.GetPlan(ctx, orgID, ch.PlanID)
+		if err != nil {
+			return fmt.Errorf("reading plan %s: %w", ch.PlanID, err)
+		}
+		if !found {
+			return nil
+		}
+		return planGateways.PlanChanged(ctx, orgID, subplanv1.Created, p)
+	}
+}
+
+// hasActiveSubscriptions reports whether an ACTIVE subscription to one of the organization's deployed MCP
+// proxies is on the plan.
+func hasActiveSubscriptions(ctx context.Context, source subplanv1.Source, artifacts SubscriptionArtifacts,
+	orgID, planID string,
+) (bool, error) {
+	proxies, err := artifacts.DeployedProxies(ctx, orgID)
+	if err != nil {
+		return false, err
+	}
+	for _, handle := range proxies {
+		subs, err := source.ListSubscriptions(ctx, orgID, subplanv1.ArtifactKindMCP, handle)
+		if err != nil {
+			return false, fmt.Errorf("listing the subscriptions to %s: %w", handle, err)
+		}
+		for _, sub := range subs {
+			if sub.PlanID == planID && sub.Status == subplanv1.SubscriptionActive {
+				return true, nil
+			}
+		}
+	}
+	return false, nil
+}
+
 // sendPlanOf sends the subscription's plan to the organization's gateways, as subscriptionPlan.created: a
 // gateway stores it, or replaces the one it has. A plan that is gone is not sent; the subscription still is.
 func sendPlanOf(ctx context.Context, source subplanv1.Source, planGateways PlanGateways, orgID string,

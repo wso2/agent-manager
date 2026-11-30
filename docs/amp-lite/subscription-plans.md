@@ -67,7 +67,7 @@ status:                      # observed by the server, ignored on input
  agent ── tools/call with Subscription-Key ─────────────────────────────────────────▶ 200, then 429 over the limit
 ```
 
-1. **The plan.** Make it in the ACP, or in the developer portal, which copies it in by webhook (the portal plan's `refId` is the ACP plan's handle). A plan doesn't reach the gateways when it is made or changed: it reaches them with its first subscription.
+1. **The plan.** Make it in the ACP, or in the developer portal, which copies it in by webhook (the portal plan's `refId` is the ACP plan's handle). A plan doesn't reach the gateways when it is made: it reaches them with its first subscription. A change to a plan reaches them only while it has active subscriptions to a deployed MCP server.
 2. **The offer.** On the MCP server, tick the plans it offers. Only an active plan that isn't deprecated can be added; the tab marks an offered plan that has since been deactivated or deprecated.
 3. **The policies.** Attach `subscription-validation` v2 and `subscription-tool-ratelimit` v1 to every endpoint (the tab offers to when a plan is ticked), and save to deploy them.
 4. **The portal's MCP server.** Its `referenceId` is the ACP MCP proxy's handle, and it offers the same plans (by the portal plan's id). The portal lets only one MCP server use a `referenceId`.
@@ -111,6 +111,7 @@ The console lists an MCP server's policies from the policy hub, keeping those ev
 |---|---|---|
 | Subscription created or changed (plan, status, key) | Its plan first, as `subscriptionPlan.created` (a gateway stores it, or replaces the one it has); then `subscription.created` or `.updated`, once for each deployment of the MCP proxy | Plans: `GET /api/internal/v1/subscription-plans`, only those a subscription to a deployed MCP proxy is on. Subscriptions: `GET /api/internal/v1/apis/{deployment id}/subscriptions` |
 | Subscription deleted | `subscription.deleted`, once for each deployment; the plan stays until the gateway next connects | |
-| Plan created, changed or deprecated, here or in the developer portal | Nothing: plans are subscribed to in the developer portal, so a plan reaches the gateways with its subscriptions. A deprecated plan still does, for the subscriptions on it | |
+| Plan created, here or in the developer portal | Nothing: plans are subscribed to in the developer portal, so a plan reaches the gateways with its subscriptions | |
+| Plan changed or deprecated, here or in the developer portal | `subscriptionPlan.created` (a gateway stores it, or replaces the one it has), only while the plan has an active subscription to a deployed MCP proxy; otherwise nothing. A deprecated plan stays on the gateways for the subscriptions on it | |
 
 A gateway holds an MCP proxy as one deployed artifact per endpoint and environment, so a subscription is sent for each. Each copy has its own ID, derived from the subscription's, so a gateway holding two deployments of one proxy keeps both.
