@@ -519,6 +519,11 @@ func storedMCPAudiences(content []byte) ([]string, error) {
 // audienceDrifted flags a stored deployment whose audience differs from what would be rendered now, so
 // turning the flag on (or off), or a gateway upgrade, rolls out through the normal redeploy path.
 func (k *MCPProxyKind) audienceDrifted(ctx context.Context, p models.Placement, stored []byte) (string, bool, error) {
+	// With the flag off and no audience deployed there is nothing to roll out or back: skip the parse,
+	// so the drift scan does exactly what it did before this setting existed.
+	if !mcpAudienceValidationEnabled() && !bytes.Contains(stored, []byte("audiences")) {
+		return "", false, nil
+	}
 	have, err := storedMCPAudiences(stored)
 	if err != nil {
 		return "", false, err

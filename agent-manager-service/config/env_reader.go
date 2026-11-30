@@ -117,6 +117,21 @@ func (c *configReader) readNullableInt64(envVarName string) *int64 {
 	return &value
 }
 
+// readStrictOptionalBool is readOptionalBool for a security setting: an unset value uses the default,
+// but a value that does not parse is a startup error instead of a silent fallback.
+func (c *configReader) readStrictOptionalBool(envVarName string, defaultValue bool) bool {
+	v := strings.TrimSpace(os.Getenv(envVarName))
+	if v == "" {
+		return defaultValue
+	}
+	value, err := strconv.ParseBool(v)
+	if err != nil {
+		c.errors = append(c.errors, fmt.Errorf("optional environment variable %s is not a valid boolean [%w]", envVarName, err))
+		return defaultValue
+	}
+	return value
+}
+
 func (c *configReader) readOptionalBool(envVarName string, defaultValue bool) bool {
 	raw := os.Getenv(envVarName)
 	v := strings.TrimSpace(raw)

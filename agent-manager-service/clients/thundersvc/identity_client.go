@@ -1243,8 +1243,8 @@ func canonicalMCPResourceIdentifier(raw string) (string, error) {
 	return u.Scheme + "://" + host + strings.TrimRight(u.EscapedPath(), "/"), nil
 }
 
-// CanonicalMCPResourceIdentifier is the RFC 8707 canonical form of an MCP resource URL. Registration
-// of the resource server and the gateway audience check must both use it so they compare equal.
+// CanonicalMCPResourceIdentifier is the RFC 8707 canonical form of an MCP resource URL, the form the
+// environment Thunder registers. The gateway audience check accepts it alongside the URL as registered.
 func CanonicalMCPResourceIdentifier(raw string) (string, error) {
 	return canonicalMCPResourceIdentifier(raw)
 }

@@ -50,7 +50,7 @@ func audienceGateway(t *testing.T, authVersion string) *models.Gateway {
 }
 
 // identityKind is a kind that renders one identity-secured proxy placed on gw. stored is the deployment
-// already on the gateway (nil for none).
+// already on the gateway (nil for an empty one).
 func identityKind(t *testing.T, gw *models.Gateway, stored []byte) (*MCPProxyKind, models.ArtifactRef) {
 	t.Helper()
 	ctxPath := "/default/weather"
@@ -66,9 +66,6 @@ func identityKind(t *testing.T, gw *models.Gateway, stored []byte) (*MCPProxyKin
 	ref := models.ArtifactRef{OUID: "org", ArtifactUUID: uuid.New()}
 	deployments := deployedTo(gw.UUID.String())
 	deployments.GetPullableFunc = func(context.Context, string, uuid.UUID, string) (*models.Deployment, error) {
-		if stored == nil {
-			return nil, nil
-		}
 		return &models.Deployment{Content: stored}, nil
 	}
 	return &MCPProxyKind{
