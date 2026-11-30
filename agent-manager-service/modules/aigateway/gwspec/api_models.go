@@ -41,11 +41,12 @@ func (r ApiCreateModelRequest) Execute() (*ModelDocument, *http.Response, error)
 CreateModel Create a Model
 
 Creates a Model. A non-empty `spec.gateways` also deploys it to those gateways in the same call; any
-Models-only provider it targets goes to each of those gateways with it.
+Models-only provider it targets goes to each of those gateways with it. The Model is created even when a
+gateway cannot take it (a target's provider route lets nothing through, or a routed provider or endpoint is
+not on that gateway): the response is 201 and status.warnings names each gateway and why.
 
-Refused with 409 MODEL_EXISTS (name taken), MODEL_NAME_TAKEN (spec.modelName used by another Model),
-PROVIDER_ROUTE_CLOSED (a target's provider route lets nothing through), or PROVIDER_NOT_DEPLOYED (a target's
-provider has its own route and is not on a gateway in spec.gateways). 400 names the invalid field.
+Refused with 409 MODEL_EXISTS (name taken; display name plus version is also unique across the org's gateway
+artifacts) or MODEL_NAME_TAKEN (spec.modelName used by another Model). 400 names the invalid field.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
 	@return ApiCreateModelRequest
@@ -1240,6 +1241,8 @@ UpdateModel Update a Model
 Replaces the Model's spec. metadata.name must match the Model in the path. An absent `spec.gateways` keeps the
 current placement; a list places it on exactly those gateways, deploying to new ones and undeploying from the
 rest; `[]` undeploys it everywhere. A changed spec is redeployed to every gateway it stays on.
+The placement is checked against the new spec before anything is saved: when no requested gateway can take
+the Model, nothing changes and the call fails with 409 PROVIDER_ROUTE_CLOSED or PREREQUISITE_NOT_DEPLOYED.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
 	@param modelId The Model's name (metadata.name) or UUID (metadata.uid)

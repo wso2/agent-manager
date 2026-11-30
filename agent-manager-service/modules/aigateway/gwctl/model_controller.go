@@ -336,6 +336,13 @@ func (c *modelController) UpdateModel(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteErrorResponseWithReason(w, http.StatusBadRequest, "metadata.name does not match the Model in the path", "", httpx.ErrCodeValidation)
 		return
 	}
+	// A placement that would be refused saves nothing: check it against the new spec first.
+	if d.gatewaysDeclared && len(doc.Spec.Gateways) > 0 {
+		if err := c.checkPlacement(r, ouID, doc); err != nil {
+			writeModelError(w, r, "update model", err)
+			return
+		}
+	}
 	v, err := c.models.UpdateModel(ctx, ouID, id, modelInputFromDocument(doc))
 	if err != nil {
 		writeModelError(w, r, "update model", err)
@@ -364,6 +371,27 @@ func (c *modelController) UpdateModel(w http.ResponseWriter, r *http.Request) {
 	}
 	modkit.AuditResource(ctx, "model", id.String(), v.Model.Configuration.Handle)
 	httpx.WriteSuccessResponse(w, http.StatusOK, out)
+}
+
+// checkPlacement checks a Model document's spec.gateways against its own endpoints and targets.
+func (c *modelController) checkPlacement(r *http.Request, ouID string, doc gwspec.ModelDocument) error {
+	providers := make([]uuid.UUID, 0, len(doc.Spec.Targets))
+	seen := map[uuid.UUID]bool{}
+	for _, t := range doc.Spec.Targets {
+		id, err := c.models.ProviderID(r.Context(), ouID, t.Provider)
+		if err != nil {
+			return err
+		}
+		if !seen[id] {
+			seen[id] = true
+			providers = append(providers, id)
+		}
+	}
+	endpoints := doc.Spec.Endpoints
+	if len(endpoints) == 0 {
+		endpoints = []string{gwmodels.DefaultModelEndpointHandle}
+	}
+	return c.deployments.CheckModelPlacement(r.Context(), ouID, endpoints, providers, doc.Spec.Gateways)
 }
 
 func (c *modelController) DeleteModel(w http.ResponseWriter, r *http.Request) {

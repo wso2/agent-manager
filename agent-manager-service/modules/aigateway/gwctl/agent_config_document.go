@@ -340,6 +340,10 @@ func writeAgentConfigError(w http.ResponseWriter, log *slog.Logger, k agentConfi
 		httpx.WriteErrorResponse(w, http.StatusNotFound, "LLM provider not found")
 	case errors.Is(err, gwerr.ErrMCPProxyNotFound):
 		httpx.WriteErrorResponse(w, http.StatusNotFound, "MCP proxy not found")
+	case errors.Is(err, gwerr.ErrModelNotFound):
+		httpx.WriteErrorResponseWithReason(w, http.StatusNotFound, "Model not found", "", "MODEL_NOT_FOUND")
+	case errors.Is(err, gwerr.ErrModelNotDeployed), errors.Is(err, gwerr.ErrLLMProviderModelsOnly):
+		httpx.WriteErrorResponseWithReason(w, http.StatusConflict, err.Error(), "", "MODEL_NOT_AVAILABLE")
 	case errors.Is(err, httpx.ErrInvalidInput):
 		httpx.WriteErrorResponse(w, http.StatusBadRequest, err.Error())
 	case errors.Is(err, httpx.ErrUnauthorized):

@@ -24,6 +24,8 @@ type LlmProviderSpec struct {
 	Context string `json:"context"`
 	// Description of the LLM provider
 	Description *string `json:"description,omitempty"`
+	// How the provider is used. route (default) gives it its own API route, usable by LLM proxies and agents, and by Models through that route so its policies apply. none makes it Models only: no route, policies, rate limits, guardrails or API keys; Models call the vendor directly with its credential.
+	Exposure *string `json:"exposure,omitempty"`
 	// Display name for the LLM provider
 	DisplayName string   `json:"displayName"`
 	Gateways    []string `json:"gateways,omitempty"`
@@ -155,6 +157,38 @@ func (o *LlmProviderSpec) HasDescription() bool {
 // SetDescription gets a reference to the given string and assigns it to the Description field.
 func (o *LlmProviderSpec) SetDescription(v string) {
 	o.Description = &v
+}
+
+// GetExposure returns the Exposure field value if set, zero value otherwise.
+func (o *LlmProviderSpec) GetExposure() string {
+	if o == nil || IsNil(o.Exposure) {
+		var ret string
+		return ret
+	}
+	return *o.Exposure
+}
+
+// GetExposureOk returns a tuple with the Exposure field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *LlmProviderSpec) GetExposureOk() (*string, bool) {
+	if o == nil || IsNil(o.Exposure) {
+		return nil, false
+	}
+	return o.Exposure, true
+}
+
+// HasExposure returns a boolean if a field has been set.
+func (o *LlmProviderSpec) HasExposure() bool {
+	if o != nil && !IsNil(o.Exposure) {
+		return true
+	}
+
+	return false
+}
+
+// SetExposure gets a reference to the given string and assigns it to the Exposure field.
+func (o *LlmProviderSpec) SetExposure(v string) {
+	o.Exposure = &v
 }
 
 // GetDisplayName returns the DisplayName field value
@@ -525,6 +559,9 @@ func (o LlmProviderSpec) ToMap() (map[string]interface{}, error) {
 	toSerialize["context"] = o.Context
 	if !IsNil(o.Description) {
 		toSerialize["description"] = o.Description
+	}
+	if !IsNil(o.Exposure) {
+		toSerialize["exposure"] = o.Exposure
 	}
 	toSerialize["displayName"] = o.DisplayName
 	if !IsNil(o.Gateways) {

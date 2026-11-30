@@ -17,6 +17,7 @@
 package gwmodels
 
 import (
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -138,9 +139,21 @@ type ListAPIKeysResponse struct {
 // representation. Only user-managed keys are surfaced; console-managed and test
 // keys are hidden. Timestamps are formatted as RFC3339.
 func ToUserManagedAPIKeyInfos(stored []StoredAPIKey) []APIKeyInfo {
+	return toAPIKeyInfos(stored, func(k StoredAPIKey) bool { return k.Purpose == APIKeyPurposeUserManaged })
+}
+
+// ToModelAPIKeyInfos is ToUserManagedAPIKeyInfos plus the keys AMP issued to agents for a Model, so a Model's key
+// list shows every key that can call it. Agent keys are named agent-<agent>-<config>-<env>.
+func ToModelAPIKeyInfos(stored []StoredAPIKey) []APIKeyInfo {
+	return toAPIKeyInfos(stored, func(k StoredAPIKey) bool {
+		return k.Purpose == APIKeyPurposeUserManaged || strings.HasPrefix(k.Name, "agent-")
+	})
+}
+
+func toAPIKeyInfos(stored []StoredAPIKey, keep func(StoredAPIKey) bool) []APIKeyInfo {
 	keys := make([]APIKeyInfo, 0, len(stored))
 	for _, k := range stored {
-		if k.Purpose != APIKeyPurposeUserManaged {
+		if !keep(k) {
 			continue
 		}
 		info := APIKeyInfo{

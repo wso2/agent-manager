@@ -80,6 +80,12 @@ func TestPlaceModelOnAGateway(t *testing.T) {
 	m := view.Model
 	assert.Equal(t, []string{"openai"}, m.Configuration.Endpoints)
 
+	// The pre-check an update runs: a Models-only provider needs nothing on the gateway, an unknown gateway is refused.
+	require.NoError(t, modelDeployments.CheckModelPlacement(ctx, ou, []string{"openai"}, []uuid.UUID{created.UUID},
+		[]string{gateway.UUID.String()}))
+	require.ErrorIs(t, modelDeployments.CheckModelPlacement(ctx, ou, []string{"openai"}, []uuid.UUID{created.UUID},
+		[]string{uuid.NewString()}), gwerr.ErrGatewayNotFound)
+
 	results, err := modelDeployments.PlaceModel(ctx, ou, m.UUID, []string{gateway.UUID.String()})
 	require.NoError(t, err)
 	require.Len(t, results, 1)

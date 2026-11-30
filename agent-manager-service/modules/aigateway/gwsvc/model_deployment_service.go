@@ -235,58 +235,90 @@ func (s *ModelDeploymentService) place(
 	return results, nil
 }
 
-// deployModelOn deploys a Model's current configuration to a gateway. Its endpoints and routed providers must be on
-// that gateway; Models-only providers are deployed with it.
-func (s *ModelDeploymentService) deployModelOn(ctx context.Context, ouID string, m *gwmodels.Model, gateway *gwmodels.Gateway) error {
+// CheckModelPlacement checks, without changing anything, that a Model with these endpoints and target providers
+// could be placed on the requested gateways: every gateway must be valid, and at least one must already have the
+// Model's endpoints and routed providers. An update runs it before saving, so a refused placement saves nothing.
+func (s *ModelDeploymentService) CheckModelPlacement(
+	ctx context.Context, ouID string, endpoints []string, providerIDs []uuid.UUID, requested []string,
+) error {
+	gateways, err := s.checkGateways(ouID, requested)
+	if err != nil || len(gateways) == 0 {
+		return err
+	}
+	var firstErr error
+	for _, g := range gateways {
+		if _, err := s.prerequisites(ctx, ouID, endpoints, providerIDs, g); err == nil {
+			return nil
+		} else if firstErr == nil {
+			firstErr = err
+		}
+	}
+	return firstErr
+}
+
+// prerequisites checks that a Model's endpoints and routed providers are on the gateway and that no routed
+// provider's route lets nothing through. It returns the providers, for the deploy.
+func (s *ModelDeploymentService) prerequisites(
+	ctx context.Context, ouID string, endpoints []string, providerIDs []uuid.UUID, gateway *gwmodels.Gateway,
+) (map[uuid.UUID]gwmodels.ModelProviderRef, error) {
 	gw := gateway.UUID.String()
-	for _, handle := range m.Configuration.Endpoints {
+	for _, handle := range endpoints {
 		if handle == gwmodels.DefaultModelEndpointHandle {
 			continue
 		}
 		e, err := s.repo.GetEndpointByHandle(ctx, ouID, handle)
 		if err != nil {
-			return fmt.Errorf("failed to get endpoint %s: %w", handle, err)
+			return nil, fmt.Errorf("failed to get endpoint %s: %w", handle, err)
 		}
 		ok, err := s.placedOn(ctx, ouID, e.UUID, gw)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		if !ok {
-			return fmt.Errorf("%w: endpoint %s is not deployed on gateway %s; add the gateway to its spec.gateways first",
+			return nil, fmt.Errorf("%w: endpoint %s is not deployed on gateway %s; add the gateway to its spec.gateways first",
 				gwerr.ErrModelNotOnGateway, handle, gateway.Name)
 		}
 	}
-	providers, err := s.repo.Providers(ctx, ouID, modelProviderIDs(m))
+	providers, err := s.repo.Providers(ctx, ouID, providerIDs)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	var missing, closed []string
-	for _, id := range modelProviderIDs(m) {
+	for _, id := range providerIDs {
 		p := providers[id]
 		if p.RouteClosed {
 			closed = append(closed, p.Handle)
 		}
 		if p.Exposure == gwmodels.LLMProviderExposureNone {
-			continue // deployed with the Model below
+			continue // deployed with the Model
 		}
 		ok, err := s.placedOn(ctx, ouID, id, gw)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		if !ok {
 			missing = append(missing, p.Handle)
 		}
 	}
 	if len(closed) > 0 {
-		return fmt.Errorf("%w: providers %s deny every path (accessControl deny_all with no exceptions); "+
+		return nil, fmt.Errorf("%w: providers %s deny every path (accessControl deny_all with no exceptions); "+
 			"allow the paths the Model calls, such as POST /chat/completions, or make them Models-only (exposure none)",
 			gwerr.ErrModelProviderRouteClosed, strings.Join(closed, ", "))
 	}
 	if len(missing) > 0 {
-		return fmt.Errorf("%w: providers %s are not deployed on gateway %s; deploy them first",
+		return nil, fmt.Errorf("%w: providers %s are not deployed on gateway %s; deploy them first",
 			gwerr.ErrModelNotOnGateway, strings.Join(missing, ", "), gateway.Name)
 	}
+	return providers, nil
+}
 
+// deployModelOn deploys a Model's current configuration to a gateway. Its endpoints and routed providers must be on
+// that gateway; Models-only providers are deployed with it.
+func (s *ModelDeploymentService) deployModelOn(ctx context.Context, ouID string, m *gwmodels.Model, gateway *gwmodels.Gateway) error {
+	providers, err := s.prerequisites(ctx, ouID, m.Configuration.Endpoints, modelProviderIDs(m), gateway)
+	if err != nil {
+		return err
+	}
 	if s.targetKeys != nil {
 		if err := s.targetKeys.Ensure(ctx, ouID, m); err != nil {
 			return err
@@ -418,7 +450,7 @@ func (s *ModelAPIKeyService) ListAPIKeys(ctx context.Context, ouID string, model
 	if err != nil {
 		return nil, fmt.Errorf("failed to list API keys: %w", err)
 	}
-	return &gwmodels.ListAPIKeysResponse{Keys: gwmodels.ToUserManagedAPIKeyInfos(stored)}, nil
+	return &gwmodels.ListAPIKeysResponse{Keys: gwmodels.ToModelAPIKeyInfos(stored)}, nil
 }
 
 // CreateAPIKey creates a Model key and sends it to the gateways.
