@@ -49,6 +49,9 @@ func MCPEndpoint(proxyID uuid.UUID, handle string) string {
 	return "mcp-proxies/" + proxyID.String() + "/endpoints/" + hex.EncodeToString(sum[:16]) + "/upstream-auth"
 }
 
+// ImportHashKey is the path of an organization's key for the configuration hashes of imported artifacts.
+func ImportHashKey() string { return "gateway-imports/config-hash-key" }
+
 var errNoStore = errors.New("ai-gateway: the secret store is not available before the module is activated")
 
 // Store is the module's secret store, set when the module is activated.

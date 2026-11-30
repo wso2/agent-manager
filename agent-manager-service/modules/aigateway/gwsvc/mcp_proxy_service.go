@@ -333,6 +333,108 @@ func (s *MCPProxyService) Create(ctx context.Context, orgUUID, createdBy string,
 	return convertModelMCPProxyToSpec(created), nil
 }
 
+// importFromGateway saves, in tx, an MCP proxy a gateway created itself as an organization proxy whose one endpoint is
+// bound to envID, and returns the proxy and that binding's artifact. Nothing is deployed: the gateway already runs it.
+// existing is the proxy's import record, nil on its first import.
+func (s *MCPProxyService) importFromGateway(
+	ctx context.Context, tx *gorm.DB, ouID string, envID uuid.UUID, doc MCPProxyDeploymentYAML, existing *gwmodels.GatewayImport,
+) (proxyID, mappingArtifactID uuid.UUID, mappingHandle string, err error) {
+	handle, spec := doc.Metadata.Name, doc.Spec
+	securityOff := false
+	endpoint := gwmodels.MCPProxyEndpointDTO{
+		ID: mcpImportEndpointHandle,
+		Upstream: gwmodels.UpstreamConfig{
+			Main: &gwmodels.UpstreamEndpoint{URL: spec.Upstream.URL, Ref: spec.Upstream.Ref, Auth: spec.Upstream.Auth},
+		},
+		Resilience: spec.Resilience, Policies: &spec.Policies, McpSpecVersions: &spec.SpecVersions,
+		// The gateway's own policies secure the proxy, so AMP's default API-key security is not added.
+		Security:     &gwmodels.SecurityConfig{Enabled: &securityOff},
+		Environments: []gwmodels.MCPEndpointEnvironmentDTO{{EnvironmentUUID: envID.String()}},
+	}
+	config := gwmodels.MCPProxyConfig{Name: spec.DisplayName, Version: spec.Version, Vhost: spec.Vhost}
+	if spec.Context != "" {
+		config.Context = &spec.Context
+	}
+	if len(spec.SpecVersions) > 0 {
+		config.SpecVersion = spec.SpecVersions[0]
+	}
+
+	var proxy *gwmodels.MCPProxy
+	var index *existingMCPEndpointIndex
+	if existing != nil {
+		if proxy, err = s.repo.GetByHandleForUpdate(ctx, tx, handle, ouID); err != nil {
+			return uuid.Nil, uuid.Nil, "", fmt.Errorf("failed to get the imported MCP proxy: %w", err)
+		}
+		idx := indexExistingMCPEndpoints(proxy.Endpoints)
+		// The push is the gateway's whole configuration, so a credential it leaves out is not kept.
+		idx.authByEndpointHandle = nil
+		index = &idx
+	}
+	endpoints, err := s.buildMCPEndpointsForStorage([]gwmodels.MCPProxyEndpointDTO{endpoint}, index)
+	if err != nil {
+		return uuid.Nil, uuid.Nil, "", err
+	}
+	if proxy == nil {
+		proxy = &gwmodels.MCPProxy{CreatedBy: importedBy, Status: gwmodels.StatusCreated, Configuration: config}
+		if err := s.repo.Create(ctx, tx, proxy, handle, spec.DisplayName, spec.Version, ouID, nil, nil); err != nil {
+			return uuid.Nil, uuid.Nil, "", fmt.Errorf("failed to create the imported MCP proxy: %w", err)
+		}
+	} else if err := s.updateImportedProxy(ctx, tx, proxy, config, envID, index.artifactByEnv, ouID); err != nil {
+		return uuid.Nil, uuid.Nil, "", err
+	}
+	if err := s.persistMCPEndpoints(ctx, tx, proxy.UUID, handle, spec.Version, endpoints, ouID); err != nil {
+		return uuid.Nil, uuid.Nil, "", err
+	}
+
+	saved, err := s.repo.GetByHandleForUpdate(ctx, tx, handle, ouID)
+	if err != nil {
+		return uuid.Nil, uuid.Nil, "", fmt.Errorf("failed to read the imported MCP proxy: %w", err)
+	}
+	if len(saved.Endpoints) != 1 || len(saved.Endpoints[0].Environments) != 1 {
+		return uuid.Nil, uuid.Nil, "", fmt.Errorf("imported MCP proxy %q is not bound to one environment", handle)
+	}
+	artifact := buildMCPProxyEnvArtifact(saved, &saved.Endpoints[0], &saved.Endpoints[0].Environments[0])
+	if err := s.ensureMCPProxyEnvArtifactRow(tx, artifact, ouID); err != nil {
+		return uuid.Nil, uuid.Nil, "", err
+	}
+	return saved.UUID, artifact.UUID, artifact.Handle, nil
+}
+
+// updateImportedProxy saves config on an imported proxy and deletes its endpoints, in tx, for the push to write them
+// again. An artifact bound to an environment other than envID is deleted: the gateway has moved.
+func (s *MCPProxyService) updateImportedProxy(
+	ctx context.Context, tx *gorm.DB, proxy *gwmodels.MCPProxy, config gwmodels.MCPProxyConfig, envID uuid.UUID,
+	artifactByEnv map[string]uuid.UUID, ouID string,
+) error {
+	proxy.Configuration = config
+	if err := s.repo.Update(ctx, tx, proxy, ouID); err != nil {
+		return fmt.Errorf("failed to update the imported MCP proxy: %w", err)
+	}
+	for _, endpoint := range proxy.Endpoints {
+		if err := s.endpointRepo.DeleteEndpoint(ctx, tx, endpoint.UUID); err != nil {
+			return err
+		}
+	}
+	for env, artifactUUID := range artifactByEnv {
+		if env == envID.String() {
+			continue
+		}
+		if err := deleteMCPArtifactRows(tx.WithContext(ctx), artifactUUID, ouID); err != nil {
+			return fmt.Errorf("failed to delete the MCP proxy artifact of environment %s: %w", env, err)
+		}
+	}
+	return nil
+}
+
+// removeImportedDeployment deletes, in tx, the artifact the gateway removed and its binding, with no event: the
+// gateway already removed it. The proxy and its endpoint stay for the gateway's next deploy.
+func (s *MCPProxyService) removeImportedDeployment(ctx context.Context, tx *gorm.DB, ouID string, mappingArtifactID uuid.UUID) error {
+	if err := deleteMCPArtifactRows(tx.WithContext(ctx), mappingArtifactID, ouID); err != nil {
+		return fmt.Errorf("failed to delete the removed MCP proxy artifact: %w", err)
+	}
+	return nil
+}
+
 // List retrieves MCP proxies for an organization. With a nil projectUUID it returns
 // org-level proxies only; with one, it also includes that project's proxies (the agent
 // Tools picker). Callers resolve the project to its UUID first.

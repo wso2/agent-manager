@@ -86,6 +86,8 @@ type MCPProxyDeploymentSpec struct {
 type MCPProxyUpstream struct {
 	URL string `yaml:"url,omitempty" json:"url,omitempty"`
 	Ref string `yaml:"ref,omitempty" json:"ref,omitempty"`
+	// Auth is read from a gateway's own MCP proxy; AMP renders its credential as a policy instead.
+	Auth *gwmodels.UpstreamAuth `yaml:"auth,omitempty" json:"auth,omitempty"`
 }
 
 // deployMCPArtifact deploys one (endpoint, environment) artifact, saved in its binding in tx, on gateway, or, with

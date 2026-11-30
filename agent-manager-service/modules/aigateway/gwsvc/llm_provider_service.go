@@ -144,11 +144,18 @@ func summarizeDeploymentFailures(results []DeploymentResult) string {
 
 // resolveTemplate returns the built-in or org-owned template behind handle.
 func (s *LLMProviderService) resolveTemplate(handle, ouID string) (*gwmodels.LLMProviderTemplate, error) {
-	if builtin := s.templateStore.Get(handle); builtin != nil {
+	return resolveLLMTemplate(s.templateStore, s.templateRepo, handle, ouID)
+}
+
+// resolveLLMTemplate returns the built-in template behind handle, else the organization's own, read through repo.
+func resolveLLMTemplate(
+	store *LLMTemplateStore, repo gwrepo.LLMProviderTemplateRepository, handle, ouID string,
+) (*gwmodels.LLMProviderTemplate, error) {
+	if builtin := store.Get(handle); builtin != nil {
 		return builtin, nil
 	}
 
-	userTemplate, err := s.templateRepo.GetByHandle(handle, ouID)
+	userTemplate, err := repo.GetByHandle(handle, ouID)
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, gwerr.ErrLLMProviderTemplateNotFound

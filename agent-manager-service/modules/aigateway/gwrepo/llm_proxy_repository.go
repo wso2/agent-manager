@@ -57,6 +57,8 @@ type LLMProxyRepository interface {
 	Exists(proxyID, ouID string) (bool, error)
 	// IsAgentOrMonitorProxy reports whether AMS created the proxy for an agent's LLM configuration or a monitor.
 	IsAgentOrMonitorProxy(ctx context.Context, proxyHandle, ouID string) (bool, error)
+	// WithTx returns the repository bound to tx.
+	WithTx(tx *gorm.DB) LLMProxyRepository
 }
 
 // LLMProxyRepo implements LLMProxyRepository using GORM
@@ -75,6 +77,16 @@ func NewLLMProxyRepo(db *gorm.DB, secrets modkit.Secrets) LLMProxyRepository {
 		artifactRepo: NewArtifactRepo(db, nil),
 		providerRepo: NewLLMProviderRepo(db, nil),
 		secrets:      secrets,
+	}
+}
+
+// WithTx returns the repository bound to tx.
+func (r *LLMProxyRepo) WithTx(tx *gorm.DB) LLMProxyRepository {
+	return &LLMProxyRepo{
+		db:           tx,
+		artifactRepo: r.artifactRepo.WithTx(tx),
+		providerRepo: r.providerRepo.WithTx(tx),
+		secrets:      r.secrets,
 	}
 }
 

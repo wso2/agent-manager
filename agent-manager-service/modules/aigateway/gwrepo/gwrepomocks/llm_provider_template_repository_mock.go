@@ -7,6 +7,8 @@ import (
 	"sync"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
+	"gorm.io/gorm"
 )
 
 // LLMProviderTemplateRepositoryMock is a mock implementation of gwrepo.LLMProviderTemplateRepository.
@@ -39,6 +41,9 @@ import (
 //			UpdateFunc: func(t *gwmodels.LLMProviderTemplate) error {
 //				panic("mock out the Update method")
 //			},
+//			WithTxFunc: func(tx *gorm.DB) gwrepo.LLMProviderTemplateRepository {
+//				panic("mock out the WithTx method")
+//			},
 //		}
 //
 //		// use mockedLLMProviderTemplateRepository in code that requires gwrepo.LLMProviderTemplateRepository
@@ -69,6 +74,9 @@ type LLMProviderTemplateRepositoryMock struct {
 
 	// UpdateFunc mocks the Update method.
 	UpdateFunc func(t *gwmodels.LLMProviderTemplate) error
+
+	// WithTxFunc mocks the WithTx method.
+	WithTxFunc func(tx *gorm.DB) gwrepo.LLMProviderTemplateRepository
 
 	// calls tracks calls to the methods.
 	calls struct {
@@ -124,6 +132,11 @@ type LLMProviderTemplateRepositoryMock struct {
 			// T is the t argument value.
 			T *gwmodels.LLMProviderTemplate
 		}
+		// WithTx holds details about calls to the WithTx method.
+		WithTx []struct {
+			// Tx is the tx argument value.
+			Tx *gorm.DB
+		}
 	}
 	lockCount       sync.RWMutex
 	lockCreate      sync.RWMutex
@@ -133,6 +146,7 @@ type LLMProviderTemplateRepositoryMock struct {
 	lockGetByUUID   sync.RWMutex
 	lockList        sync.RWMutex
 	lockUpdate      sync.RWMutex
+	lockWithTx      sync.RWMutex
 }
 
 // Count calls CountFunc.
@@ -412,5 +426,37 @@ func (mock *LLMProviderTemplateRepositoryMock) UpdateCalls() []struct {
 	mock.lockUpdate.RLock()
 	calls = mock.calls.Update
 	mock.lockUpdate.RUnlock()
+	return calls
+}
+
+// WithTx calls WithTxFunc.
+func (mock *LLMProviderTemplateRepositoryMock) WithTx(tx *gorm.DB) gwrepo.LLMProviderTemplateRepository {
+	if mock.WithTxFunc == nil {
+		panic("LLMProviderTemplateRepositoryMock.WithTxFunc: method is nil but LLMProviderTemplateRepository.WithTx was just called")
+	}
+	callInfo := struct {
+		Tx *gorm.DB
+	}{
+		Tx: tx,
+	}
+	mock.lockWithTx.Lock()
+	mock.calls.WithTx = append(mock.calls.WithTx, callInfo)
+	mock.lockWithTx.Unlock()
+	return mock.WithTxFunc(tx)
+}
+
+// WithTxCalls gets all the calls that were made to WithTx.
+// Check the length with:
+//
+//	len(mockedLLMProviderTemplateRepository.WithTxCalls())
+func (mock *LLMProviderTemplateRepositoryMock) WithTxCalls() []struct {
+	Tx *gorm.DB
+} {
+	var calls []struct {
+		Tx *gorm.DB
+	}
+	mock.lockWithTx.RLock()
+	calls = mock.calls.WithTx
+	mock.lockWithTx.RUnlock()
 	return calls
 }

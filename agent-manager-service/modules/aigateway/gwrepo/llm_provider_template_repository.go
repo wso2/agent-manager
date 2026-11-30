@@ -51,6 +51,8 @@ type LLMProviderTemplateRepository interface {
 	Update(t *gwmodels.LLMProviderTemplate) error
 	Delete(templateID, orgUUID string) error
 	Exists(templateID, orgUUID string) (bool, error)
+	// WithTx returns the repository bound to tx.
+	WithTx(tx *gorm.DB) LLMProviderTemplateRepository
 }
 
 // LLMProviderTemplateRepo implements LLMProviderTemplateRepository using GORM
@@ -61,6 +63,11 @@ type LLMProviderTemplateRepo struct {
 // NewLLMProviderTemplateRepo creates a new LLM provider template repository
 func NewLLMProviderTemplateRepo(db *gorm.DB) LLMProviderTemplateRepository {
 	return &LLMProviderTemplateRepo{db: db}
+}
+
+// WithTx returns the repository bound to tx.
+func (r *LLMProviderTemplateRepo) WithTx(tx *gorm.DB) LLMProviderTemplateRepository {
+	return &LLMProviderTemplateRepo{db: tx}
 }
 
 // unmarshalConfig unmarshals the Configuration JSON into the template's parsed fields

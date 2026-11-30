@@ -46,6 +46,9 @@ type ArtifactRepository interface {
 	GetByUUID(artifactUUID, orgUUID string) (*gwmodels.Artifact, error)
 	ListByHandlePrefix(ctx context.Context, kinds []string, handlePrefix, orgUUID string) ([]*gwmodels.Artifact, error)
 	CountByKindAndOrg(kind, orgUUID string) (int, error)
+	// NameVersionTaken reports whether an artifact of any kind in the organization holds the name and version, other
+	// than the one with the id except, when it is set.
+	NameVersionTaken(ouID, name, version string, except *uuid.UUID) (bool, error)
 	// WithTx returns the repository bound to tx.
 	WithTx(tx *gorm.DB) ArtifactRepository
 }
@@ -155,6 +158,19 @@ func (r *ArtifactRepo) Exists(kind, handle, orgUUID string) (bool, error) {
 		Count(&count).Error
 	if err != nil {
 		return false, err
+	}
+	return count > 0, nil
+}
+
+// NameVersionTaken reports whether an artifact of the organization holds the name and version, ignoring except.
+func (r *ArtifactRepo) NameVersionTaken(ouID, name, version string, except *uuid.UUID) (bool, error) {
+	q := r.db.Model(&gwmodels.Artifact{}).Where("org_id = ? AND name = ? AND version = ?", ouID, name, version)
+	if except != nil {
+		q = q.Where("id <> ?", *except)
+	}
+	var count int64
+	if err := q.Count(&count).Error; err != nil {
+		return false, fmt.Errorf("failed to check the artifact name: %w", err)
 	}
 	return count > 0, nil
 }

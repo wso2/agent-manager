@@ -43,6 +43,9 @@ import (
 //			ListExistingFunc: func(ctx context.Context, ouID string, uuids []uuid.UUID, llmProxyHandles []string) ([]gwmodels.ArtifactRef, error) {
 //				panic("mock out the ListExisting method")
 //			},
+//			NameVersionTakenFunc: func(ouID string, name string, version string, except *uuid.UUID) (bool, error) {
+//				panic("mock out the NameVersionTaken method")
+//			},
 //			UpdateFunc: func(tx *gorm.DB, artifact *gwmodels.Artifact) error {
 //				panic("mock out the Update method")
 //			},
@@ -82,6 +85,9 @@ type ArtifactRepositoryMock struct {
 
 	// ListExistingFunc mocks the ListExisting method.
 	ListExistingFunc func(ctx context.Context, ouID string, uuids []uuid.UUID, llmProxyHandles []string) ([]gwmodels.ArtifactRef, error)
+
+	// NameVersionTakenFunc mocks the NameVersionTaken method.
+	NameVersionTakenFunc func(ouID string, name string, version string, except *uuid.UUID) (bool, error)
 
 	// UpdateFunc mocks the Update method.
 	UpdateFunc func(tx *gorm.DB, artifact *gwmodels.Artifact) error
@@ -160,6 +166,17 @@ type ArtifactRepositoryMock struct {
 			// LlmProxyHandles is the llmProxyHandles argument value.
 			LlmProxyHandles []string
 		}
+		// NameVersionTaken holds details about calls to the NameVersionTaken method.
+		NameVersionTaken []struct {
+			// OuID is the ouID argument value.
+			OuID string
+			// Name is the name argument value.
+			Name string
+			// Version is the version argument value.
+			Version string
+			// Except is the except argument value.
+			Except *uuid.UUID
+		}
 		// Update holds details about calls to the Update method.
 		Update []struct {
 			// Tx is the tx argument value.
@@ -192,6 +209,7 @@ type ArtifactRepositoryMock struct {
 	lockGetByUUID           sync.RWMutex
 	lockListByHandlePrefix  sync.RWMutex
 	lockListExisting        sync.RWMutex
+	lockNameVersionTaken    sync.RWMutex
 	lockUpdate              sync.RWMutex
 	lockUpdateCatalogStatus sync.RWMutex
 	lockWithTx              sync.RWMutex
@@ -502,6 +520,50 @@ func (mock *ArtifactRepositoryMock) ListExistingCalls() []struct {
 	mock.lockListExisting.RLock()
 	calls = mock.calls.ListExisting
 	mock.lockListExisting.RUnlock()
+	return calls
+}
+
+// NameVersionTaken calls NameVersionTakenFunc.
+func (mock *ArtifactRepositoryMock) NameVersionTaken(ouID string, name string, version string, except *uuid.UUID) (bool, error) {
+	if mock.NameVersionTakenFunc == nil {
+		panic("ArtifactRepositoryMock.NameVersionTakenFunc: method is nil but ArtifactRepository.NameVersionTaken was just called")
+	}
+	callInfo := struct {
+		OuID    string
+		Name    string
+		Version string
+		Except  *uuid.UUID
+	}{
+		OuID:    ouID,
+		Name:    name,
+		Version: version,
+		Except:  except,
+	}
+	mock.lockNameVersionTaken.Lock()
+	mock.calls.NameVersionTaken = append(mock.calls.NameVersionTaken, callInfo)
+	mock.lockNameVersionTaken.Unlock()
+	return mock.NameVersionTakenFunc(ouID, name, version, except)
+}
+
+// NameVersionTakenCalls gets all the calls that were made to NameVersionTaken.
+// Check the length with:
+//
+//	len(mockedArtifactRepository.NameVersionTakenCalls())
+func (mock *ArtifactRepositoryMock) NameVersionTakenCalls() []struct {
+	OuID    string
+	Name    string
+	Version string
+	Except  *uuid.UUID
+} {
+	var calls []struct {
+		OuID    string
+		Name    string
+		Version string
+		Except  *uuid.UUID
+	}
+	mock.lockNameVersionTaken.RLock()
+	calls = mock.calls.NameVersionTaken
+	mock.lockNameVersionTaken.RUnlock()
 	return calls
 }
 

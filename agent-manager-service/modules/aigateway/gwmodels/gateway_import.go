@@ -18,6 +18,12 @@ package gwmodels
 
 import "github.com/google/uuid"
 
+// Where an artifact or template was first created.
+const (
+	OriginControlPlane = "control_plane"
+	OriginGateway      = "gateway"
+)
+
 // What a GatewayImport's TargetID names.
 const (
 	ImportTargetArtifact = "artifact"
