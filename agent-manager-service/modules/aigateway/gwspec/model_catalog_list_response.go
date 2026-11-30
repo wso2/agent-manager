@@ -19,26 +19,20 @@ var _ MappedNullable = &CatalogListResponse{}
 
 // CatalogListResponse struct for CatalogListResponse
 type CatalogListResponse struct {
+	// Number of items in this page.
+	Count *int32 `json:"count,omitempty"`
 	// List of catalog entries
-	Entries []CatalogListResponseEntriesInner `json:"entries"`
-	// Total number of entries matching the filter
-	Total int32 `json:"total"`
-	// Maximum number of results returned
-	Limit int32 `json:"limit"`
-	// Number of results skipped
-	Offset int32 `json:"offset"`
+	List       []CatalogListResponseListInner `json:"list"`
+	Pagination *Pagination                    `json:"pagination,omitempty"`
 }
 
 // NewCatalogListResponse instantiates a new CatalogListResponse object
 // This constructor will assign default values to properties that have it defined,
 // and makes sure properties required by API are set, but the set of arguments
 // will change when the set of required properties is changed
-func NewCatalogListResponse(entries []CatalogListResponseEntriesInner, total int32, limit int32, offset int32) *CatalogListResponse {
+func NewCatalogListResponse(list []CatalogListResponseListInner) *CatalogListResponse {
 	this := CatalogListResponse{}
-	this.Entries = entries
-	this.Total = total
-	this.Limit = limit
-	this.Offset = offset
+	this.List = list
 	return &this
 }
 
@@ -50,100 +44,92 @@ func NewCatalogListResponseWithDefaults() *CatalogListResponse {
 	return &this
 }
 
-// GetEntries returns the Entries field value
-func (o *CatalogListResponse) GetEntries() []CatalogListResponseEntriesInner {
-	if o == nil {
-		var ret []CatalogListResponseEntriesInner
-		return ret
-	}
-
-	return o.Entries
-}
-
-// GetEntriesOk returns a tuple with the Entries field value
-// and a boolean to check if the value has been set.
-func (o *CatalogListResponse) GetEntriesOk() ([]CatalogListResponseEntriesInner, bool) {
-	if o == nil {
-		return nil, false
-	}
-	return o.Entries, true
-}
-
-// SetEntries sets field value
-func (o *CatalogListResponse) SetEntries(v []CatalogListResponseEntriesInner) {
-	o.Entries = v
-}
-
-// GetTotal returns the Total field value
-func (o *CatalogListResponse) GetTotal() int32 {
-	if o == nil {
+// GetCount returns the Count field value if set, zero value otherwise.
+func (o *CatalogListResponse) GetCount() int32 {
+	if o == nil || IsNil(o.Count) {
 		var ret int32
 		return ret
 	}
-
-	return o.Total
+	return *o.Count
 }
 
-// GetTotalOk returns a tuple with the Total field value
+// GetCountOk returns a tuple with the Count field value if set, nil otherwise
 // and a boolean to check if the value has been set.
-func (o *CatalogListResponse) GetTotalOk() (*int32, bool) {
-	if o == nil {
+func (o *CatalogListResponse) GetCountOk() (*int32, bool) {
+	if o == nil || IsNil(o.Count) {
 		return nil, false
 	}
-	return &o.Total, true
+	return o.Count, true
 }
 
-// SetTotal sets field value
-func (o *CatalogListResponse) SetTotal(v int32) {
-	o.Total = v
+// HasCount returns a boolean if a field has been set.
+func (o *CatalogListResponse) HasCount() bool {
+	if o != nil && !IsNil(o.Count) {
+		return true
+	}
+
+	return false
 }
 
-// GetLimit returns the Limit field value
-func (o *CatalogListResponse) GetLimit() int32 {
+// SetCount gets a reference to the given int32 and assigns it to the Count field.
+func (o *CatalogListResponse) SetCount(v int32) {
+	o.Count = &v
+}
+
+// GetList returns the List field value
+func (o *CatalogListResponse) GetList() []CatalogListResponseListInner {
 	if o == nil {
-		var ret int32
+		var ret []CatalogListResponseListInner
 		return ret
 	}
 
-	return o.Limit
+	return o.List
 }
 
-// GetLimitOk returns a tuple with the Limit field value
+// GetListOk returns a tuple with the List field value
 // and a boolean to check if the value has been set.
-func (o *CatalogListResponse) GetLimitOk() (*int32, bool) {
+func (o *CatalogListResponse) GetListOk() ([]CatalogListResponseListInner, bool) {
 	if o == nil {
 		return nil, false
 	}
-	return &o.Limit, true
+	return o.List, true
 }
 
-// SetLimit sets field value
-func (o *CatalogListResponse) SetLimit(v int32) {
-	o.Limit = v
+// SetList sets field value
+func (o *CatalogListResponse) SetList(v []CatalogListResponseListInner) {
+	o.List = v
 }
 
-// GetOffset returns the Offset field value
-func (o *CatalogListResponse) GetOffset() int32 {
-	if o == nil {
-		var ret int32
+// GetPagination returns the Pagination field value if set, zero value otherwise.
+func (o *CatalogListResponse) GetPagination() Pagination {
+	if o == nil || IsNil(o.Pagination) {
+		var ret Pagination
 		return ret
 	}
-
-	return o.Offset
+	return *o.Pagination
 }
 
-// GetOffsetOk returns a tuple with the Offset field value
+// GetPaginationOk returns a tuple with the Pagination field value if set, nil otherwise
 // and a boolean to check if the value has been set.
-func (o *CatalogListResponse) GetOffsetOk() (*int32, bool) {
-	if o == nil {
+func (o *CatalogListResponse) GetPaginationOk() (*Pagination, bool) {
+	if o == nil || IsNil(o.Pagination) {
 		return nil, false
 	}
-	return &o.Offset, true
+	return o.Pagination, true
 }
 
-// SetOffset sets field value
-func (o *CatalogListResponse) SetOffset(v int32) {
-	o.Offset = v
+// HasPagination returns a boolean if a field has been set.
+func (o *CatalogListResponse) HasPagination() bool {
+	if o != nil && !IsNil(o.Pagination) {
+		return true
+	}
+
+	return false
+}
+
+// SetPagination gets a reference to the given Pagination and assigns it to the Pagination field.
+func (o *CatalogListResponse) SetPagination(v Pagination) {
+	o.Pagination = &v
 }
 
 func (o CatalogListResponse) MarshalJSON() ([]byte, error) {
@@ -156,10 +142,13 @@ func (o CatalogListResponse) MarshalJSON() ([]byte, error) {
 
 func (o CatalogListResponse) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
-	toSerialize["entries"] = o.Entries
-	toSerialize["total"] = o.Total
-	toSerialize["limit"] = o.Limit
-	toSerialize["offset"] = o.Offset
+	if !IsNil(o.Count) {
+		toSerialize["count"] = o.Count
+	}
+	toSerialize["list"] = o.List
+	if !IsNil(o.Pagination) {
+		toSerialize["pagination"] = o.Pagination
+	}
 	return toSerialize, nil
 }
 

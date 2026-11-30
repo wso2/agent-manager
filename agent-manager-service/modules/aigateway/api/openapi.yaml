@@ -1773,24 +1773,13 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
 
-  /orgs/{orgName}/catalog:
-    parameters:
-      - name: orgName
-        in: path
-        required: true
-        description: Organization name/handle
-        schema:
-          type: string
-          pattern: "^[a-z0-9-]+$"
-          minLength: 1
-          maxLength: 64
-
+  /catalog:
     get:
       tags:
         - Catalog
       summary: List catalog resources
       description: |
-        Retrieve a paginated list of resources available in the organization's catalog.
+        Retrieve a paginated list of resources available in the caller's organization catalog.
 
         **Resource Types:**
         - LlmProvider: LLM providers marked as available in catalog (in_catalog = TRUE)
@@ -8230,12 +8219,13 @@ components:
     CatalogListResponse:
       type: object
       required:
-        - entries
-        - total
-        - limit
-        - offset
+        - list
       properties:
-        entries:
+        count:
+          type: integer
+          format: int32
+          description: Number of items in this page.
+        list:
           type: array
           description: List of catalog entries
           items:
@@ -8250,18 +8240,8 @@ components:
                 agent: "#/components/schemas/CatalogEntry"
                 mcp: "#/components/schemas/CatalogEntry"
                 AgentKind: "#/components/schemas/AgentKindResponse"
-        total:
-          type: integer
-          description: Total number of entries matching the filter
-          example: 42
-        limit:
-          type: integer
-          description: Maximum number of results returned
-          example: 20
-        offset:
-          type: integer
-          description: Number of results skipped
-          example: 0
+        pagination:
+          $ref: "#/components/schemas/Pagination"
 
     CatalogLLMProviderEntry:
       type: object
