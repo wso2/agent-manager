@@ -547,6 +547,18 @@ jobs:
           TARGET_RELEASE: ${{ inputs.target_version }}
         shell: bash
 
+      # The target tag's own installer, stamped with the promoted version.
+      - name: Attach the installer
+        run: |
+          if [ -f deployments/vm/install.sh ]; then
+            sed "s/^AMP_DEFAULT_VERSION=\"\"$/AMP_DEFAULT_VERSION=\"${TARGET_RELEASE}\"/" \
+              deployments/vm/install.sh > dist/install.sh
+            grep -q "^AMP_DEFAULT_VERSION=\"${TARGET_RELEASE}\"$" dist/install.sh
+          fi
+        env:
+          TARGET_RELEASE: ${{ inputs.target_version }}
+        shell: bash
+
       - name: Generate release body
         id: release-body
         run: |
@@ -585,6 +597,15 @@ jobs:
               done
               echo ""
               echo "Verify a download with \`sha256sum -c --ignore-missing checksums.txt\` (on macOS, \`shasum -a 256 -c --ignore-missing checksums.txt\`)."
+              if [ -f dist/install.sh ]; then
+                echo ""
+                echo "### Install on a VM or a Mac"
+                echo "Installs \`amp\` as a service with the AI Gateway next to it (needs Docker):"
+                echo '```'
+                echo "curl -fsSL https://github.com/${REPO_OWNER}/agent-manager/releases/download/amp/v${VERSION}/install.sh | sudo sh   # Linux, WSL2"
+                echo "curl -fsSL https://github.com/${REPO_OWNER}/agent-manager/releases/download/amp/v${VERSION}/install.sh | sh        # macOS"
+                echo '```'
+              fi
             fi
           } > /tmp/release-body.md
 

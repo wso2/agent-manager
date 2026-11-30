@@ -31,11 +31,21 @@ jobs:
             deployments/setup/*.sh \
             deployments/standalone/thunder/entrypoint.sh \
             deployments/standalone/scripts/*.sh \
+            deployments/vm/*.sh \
             .github/scripts/*.sh
         shell: bash
 
       - name: Test carrying amp archives over in a promotion
         run: bash .github/scripts/test-promote-amp-archives.sh
+        shell: bash
+
+      # The installer runs the same gateway images as the Compose stack.
+      - name: Check the installer's gateway version
+        run: |
+          stack=$(sed -n 's#.*ghcr.io/wso2/api-platform/gateway-controller:\([^}]*\)}.*#\1#p' deployments/standalone/docker-compose.yml)
+          installer=$(sed -n 's/^GATEWAY_VERSION="\(.*\)"$/\1/p' deployments/vm/install.sh)
+          echo "stack=$stack installer=$installer"
+          test -n "$stack" && test "$stack" = "$installer"
         shell: bash
 
       - name: Validate the compose files

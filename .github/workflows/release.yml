@@ -447,6 +447,15 @@ jobs:
               echo ""
               echo "Verify a download with \`sha256sum -c --ignore-missing checksums.txt\` (on macOS, \`shasum -a 256 -c --ignore-missing checksums.txt\`)."
             fi
+            if [ -f deployments/vm/install.sh ]; then
+              echo ""
+              echo "### Install on a VM or a Mac"
+              echo "Installs \`amp\` as a service with the AI Gateway next to it (needs Docker):"
+              echo '```'
+              echo "curl -fsSL https://github.com/${REPO_OWNER}/agent-manager/releases/download/amp/v${VERSION}/install.sh | sudo sh   # Linux, WSL2"
+              echo "curl -fsSL https://github.com/${REPO_OWNER}/agent-manager/releases/download/amp/v${VERSION}/install.sh | sh        # macOS"
+              echo '```'
+            fi
           } > /tmp/release-body.md
 
           {
@@ -489,6 +498,16 @@ jobs:
           bash .github/scripts/build-amp-archives.sh \
             --version "$TARGET_RELEASE" \
             --output-dir dist/
+        env:
+          TARGET_RELEASE: ${{ inputs.target_version }}
+        shell: bash
+
+      # Stamped with this release, so its install.sh installs this version.
+      - name: Attach the installer
+        run: |
+          sed "s/^AMP_DEFAULT_VERSION=\"\"$/AMP_DEFAULT_VERSION=\"${TARGET_RELEASE}\"/" \
+            deployments/vm/install.sh > dist/install.sh
+          grep -q "^AMP_DEFAULT_VERSION=\"${TARGET_RELEASE}\"$" dist/install.sh
         env:
           TARGET_RELEASE: ${{ inputs.target_version }}
         shell: bash
