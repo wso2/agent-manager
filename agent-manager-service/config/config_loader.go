@@ -23,7 +23,6 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -140,9 +139,14 @@ func loadSettings(strict bool) {
 
 	config.IsLocalDevEnv = r.readOptionalBool("IS_LOCAL_DEV_ENV", false)
 
+	// Trimmed before the default applies, so a blank value is unset, as amp init reads it.
+	defaultOrgOUID := strings.TrimSpace(r.readOptionalString("DEFAULT_ORG_OU_ID", ""))
+	if defaultOrgOUID == "" {
+		defaultOrgOUID = DefaultTrialOrgOUID
+	}
 	config.DefaultOrg = DefaultOrgConfig{
-		OUID:   strings.TrimSpace(r.readOptionalString("DEFAULT_ORG_OU_ID", "01900000-0000-7000-8000-000000000001")),
-		Handle: r.readOptionalString("DEFAULT_ORG_HANDLE", "default"),
+		OUID:   defaultOrgOUID,
+		Handle: NormaliseOrgHandle(r.readOptionalString("DEFAULT_ORG_HANDLE", "")),
 	}
 	d := derivedDefaults(config.ServerPort)
 	config.KeyManagerConfigurations = KeyManagerConfigurations{
@@ -163,12 +167,11 @@ func loadSettings(strict bool) {
 		DeploymentModel:           r.readOptionalString("AMP_DEPLOYMENT_MODEL", "on-prem"),
 		Environment:               r.readOptionalString("AMP_ENVIRONMENT", ""),
 	}
-	config.OAuthAuthorizationServers = r.readOptionalStringList("OAUTH_AUTHORIZATION_SERVERS", d.thunderURL)
+	config.OAuthAuthorizationServers = r.readOptionalStringList("OAUTH_AUTHORIZATION_SERVERS", d.idpIssuer)
 	config.OAuthScopesSupported = r.readOptionalStringList("OAUTH_SCOPES_SUPPORTED", "")
 
 	// IDP OAuth2 client credentials for service-to-service auth
 	config.IDP = IDPConfig{
-		TokenURL:     r.readOptionalString("IDP_TOKEN_URL", d.tokenURL),
 		ClientID:     r.readOptionalString("IDP_CLIENT_ID", "amp-api-client"),
 		ClientSecret: r.readOptionalString("IDP_CLIENT_SECRET", ""),
 	}
@@ -215,6 +218,23 @@ func loadSettings(strict bool) {
 		default:
 			config.FileAuth.TokenTTL = ttl
 		}
+	}
+	// The identity provider. IDP_ISSUER names any OpenID Connect provider;
+	// left unset, it is the bundled ThunderID (THUNDER_BASE_URL), whose
+	// clients and key set path AMP knows. Read here as well as in
+	// derivedDefaults so a configuration file that sets them is not warned
+	// about.
+	idpIssuer := strings.TrimSpace(r.readOptionalString("IDP_ISSUER", ""))
+	idpAudience := strings.TrimSpace(r.readOptionalString("IDP_AUDIENCE", ""))
+	config.IdentityProvider = IdentityProviderConfig{Issuer: d.idpIssuer, Bundled: d.bundledIdP}
+	if config.AuthMode == AuthModeIDP && !d.bundledIdP {
+		// Another provider's key set is found through its discovery document,
+		// unless KEY_MANAGER_JWKS_URL names it.
+		if strings.TrimSpace(config.KeyManagerConfigurations.JWKSUrl) == "" {
+			config.KeyManagerConfigurations.DiscoveryIssuer = idpIssuer
+		}
+		validateIdentityProviderAudience(idpIssuer, idpAudience, Value("KEY_MANAGER_AUDIENCE"),
+			config.KeyManagerConfigurations.Audience, r)
 	}
 	if config.AuthMode == AuthModeFile {
 		// Checked here rather than at login time: a deployment that cannot
@@ -308,14 +328,24 @@ func loadSettings(strict bool) {
 		EnableTLS: r.readOptionalBool("TLS_ENABLED", false),
 	}
 
-	config.RootOUHandle = r.readOptionalString("ROOT_OU_HANDLE", "admin")
-
-	// Cross-organization platform routes. Deliberately no default: an unset
-	// PLATFORM_ADMIN_OU_ID leaves the routes registered but refusing every
-	// caller, which is the safe end of the failure mode. Warned about rather
-	// than fatal so open-source and local-dev deployments — which have no
-	// platform-admin org at all — still start.
-	config.PlatformAdminOUID = strings.TrimSpace(r.readOptionalString("PLATFORM_ADMIN_OU_ID", DefaultPlatformAdminOUID))
+	// Cross-organization platform routes accept only the platform organization's
+	// tokens. Left unset, it is the trial organization with file sign-in (the
+	// only one there is) and the bundled ThunderID's built-in one with that
+	// identity provider; another provider's organization ids are not known, so
+	// with one it must be set. Unset or empty, the routes stay registered but
+	// refuse every caller, the safe end of the failure mode; warned about
+	// rather than fatal so a deployment with no platform-admin org still starts.
+	platformAdminDefault := ""
+	switch {
+	case config.AuthMode == AuthModeFile:
+		platformAdminDefault = config.DefaultOrg.OUID
+	case config.IdentityProvider.Bundled:
+		platformAdminDefault = DefaultPlatformAdminOUID
+	}
+	config.PlatformAdminOUID = platformAdminDefault
+	if v, set := Lookup("PLATFORM_ADMIN_OU_ID"); set {
+		config.PlatformAdminOUID = strings.TrimSpace(v)
+	}
 	if config.PlatformAdminOUID == "" {
 		slog.Warn("PLATFORM_ADMIN_OU_ID is not set; cross-organization platform routes will deny every request")
 	}
@@ -512,44 +542,23 @@ func validateThunderConfig(cfg *Config, r *configReader) {
 	}
 }
 
-// organizationTokenPathSuffix is the token endpoint path an organization token
-// endpoint is derived from.
-const organizationTokenPathSuffix = "/oauth2/token"
-
-// organizationIDPattern is what an organization (organization unit) ID may look
-// like in an organization token endpoint path: one path segment of letters,
-// digits, '.', '_' and '-' (identity provider OU IDs are UUIDs), so it never needs
-// escaping and can never add or climb a path segment.
-var organizationIDPattern = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
-
-// OrganizationTokenURL returns the identity provider's token endpoint for one
-// organization: tokenURL, an absolute http(s) URL whose path ends in
-// /oauth2/token, with /ou/<ouID> inserted before that suffix. A token issued there
-// is scoped to that organization (its ouId claim names it).
-func OrganizationTokenURL(tokenURL, ouID string) (string, error) {
-	if !organizationIDPattern.MatchString(ouID) || ouID == "." || ouID == ".." {
-		return "", fmt.Errorf("invalid organization ID %q", ouID)
+// validateIdentityProviderAudience requires the audience an identity provider
+// other than the bundled ThunderID names in its tokens for AMP: it cannot be
+// guessed, since AMP's own client ids are the bundled ThunderID's. The
+// audiences the token check ends up with (effective) must not be empty either:
+// a value of only commas or spaces leaves none, and every token would then be
+// refused.
+func validateIdentityProviderAudience(issuer, idpAudience, keyManagerAudience string, effective []string, r *configReader) {
+	switch {
+	case strings.TrimSpace(idpAudience) == "" && strings.TrimSpace(keyManagerAudience) == "":
+		r.errors = append(r.errors, fmt.Errorf(
+			"IDP_AUDIENCE is required when IDP_ISSUER (%q) is not the bundled ThunderID: the audience its tokens name for AMP", issuer,
+		))
+	case len(effective) == 0:
+		r.errors = append(r.errors, fmt.Errorf(
+			"IDP_AUDIENCE and KEY_MANAGER_AUDIENCE name no audience for IDP_ISSUER (%q): give at least one", issuer,
+		))
 	}
-	parsed, err := url.Parse(strings.TrimSpace(tokenURL))
-	if err != nil {
-		return "", fmt.Errorf("invalid token URL: %w", err)
-	}
-	if (parsed.Scheme != "https" && parsed.Scheme != "http") || parsed.Host == "" {
-		return "", fmt.Errorf("token URL must be an absolute http(s) URL")
-	}
-	if parsed.RawQuery != "" || parsed.Fragment != "" {
-		return "", fmt.Errorf("token URL must not carry a query or fragment")
-	}
-	prefix, ok := strings.CutSuffix(parsed.Path, organizationTokenPathSuffix)
-	if !ok {
-		return "", fmt.Errorf("token URL path must end with %s", organizationTokenPathSuffix)
-	}
-	if strings.Contains(prefix+"/", "/ou/") {
-		return "", fmt.Errorf("token URL must be the identity provider's own token endpoint, not an organization's")
-	}
-	parsed.Path = prefix + "/ou/" + ouID + organizationTokenPathSuffix
-	parsed.RawPath = ""
-	return parsed.String(), nil
 }
 
 func validateServerPublicURL(cfg *Config, r *configReader) {
@@ -760,14 +769,36 @@ func validateEventsConfig(cfg EventsConfig) []error {
 	return errs
 }
 
-// DefaultPlatformAdminOUID is the organization a single-organization install
-// (file sign-in, amp init's ThunderID bootstrap) uses.
+// DefaultPlatformAdminOUID is the platform organization with an identity
+// provider: ThunderID's built-in organization unit, the one amp init's
+// bootstrap puts every client in.
 const DefaultPlatformAdminOUID = "01900000-0000-7000-8000-000000000001"
+
+// DefaultTrialOrgHandle is the trial organization's handle when none is configured.
+const DefaultTrialOrgHandle = "default"
+
+// NormaliseOrgHandle is an organization handle as file sign-in names it: trimmed and lowercased, the default when
+// empty. amp init writes it into users.yaml this way, and the server reads it the same way, so both name the trial
+// organization alike (traces are found by handle).
+func NormaliseOrgHandle(handle string) string {
+	handle = strings.ToLower(strings.TrimSpace(handle))
+	if handle == "" {
+		return DefaultTrialOrgHandle
+	}
+	return handle
+}
+
+// DefaultTrialOrgOUID is the organization file sign-in names, a trial one:
+// connecting an identity provider starts afresh in the provider's own.
+const DefaultTrialOrgOUID = "00000000-0000-0000-0000-000000000001"
 
 // defaults are the settings worked out from the public URLs and sign-in mode
 // when they are not set themselves.
 type defaults struct {
-	thunderURL, tokenURL, jwksURL, issuer, audience string
+	idpIssuer, jwksURL, issuer, audience string
+	// bundledIdP reports that the identity provider is the bundled ThunderID:
+	// IDP_ISSUER is unset or names THUNDER_BASE_URL.
+	bundledIdP bool
 }
 
 func derivedDefaults(serverPort int) defaults {
@@ -781,23 +812,38 @@ func derivedDefaults(serverPort int) defaults {
 			thunderDial = u.Scheme + "://" + h
 		}
 	}
+	// The issuer is kept as given: it is compared with the tokens' iss claim
+	// exactly, and some providers end it with a slash.
+	idpIssuer := strings.TrimSpace(Value("IDP_ISSUER"))
+	bundled := idpIssuer == "" || strings.TrimRight(idpIssuer, "/") == thunderURL
+	if idpIssuer == "" {
+		idpIssuer = thunderURL
+	}
 	d := defaults{
-		thunderURL: thunderURL,
-		tokenURL:   "http://thunder.amp.localhost:8080/oauth2/token",
+		idpIssuer:  idpIssuer,
+		bundledIdP: bundled,
 		issuer:     "Agent Management Platform Local",
 	}
-	if thunderURL != "" {
-		d.tokenURL = thunderDial + "/oauth2/token"
-		d.issuer += "," + thunderURL
+	if idpIssuer != "" {
+		d.issuer += "," + idpIssuer
 	}
+	// Another identity provider's key set is found from its discovery
+	// document when a token is first checked (KeyManagerConfigurations.DiscoveryIssuer).
 	if strings.EqualFold(strings.TrimSpace(Value("AUTH_MODE")), AuthModeFile) {
 		d.jwksURL = fmt.Sprintf("http://127.0.0.1:%d/auth/external/jwks.json", serverPort)
-	} else if thunderURL != "" {
+	} else if bundled && thunderURL != "" {
 		d.jwksURL = thunderDial + "/oauth2/jwks"
 	}
-	audience := []string{
-		"urn:wso2:amp", "localhost", valueOr("IDP_CLIENT_ID", "amp-api-client"),
-		valueOr("AMP_CONSOLE_CLIENT_ID", "amp-console-client"), "amctl", "am-mcp",
+	var audience []string
+	switch {
+	case strings.TrimSpace(Value("IDP_AUDIENCE")) != "":
+		audience = []string{strings.TrimSpace(Value("IDP_AUDIENCE"))}
+	case bundled:
+		// The bundled ThunderID's resource server and the clients amp init registers there.
+		audience = []string{
+			"urn:wso2:amp", "localhost", valueOr("IDP_CLIENT_ID", "amp-api-client"),
+			valueOr("AMP_CONSOLE_CLIENT_ID", "amp-console-client"), "amctl", "am-mcp",
+		}
 	}
 	if publicURL != "" {
 		audience = append(audience, publicURL+"/mcp")

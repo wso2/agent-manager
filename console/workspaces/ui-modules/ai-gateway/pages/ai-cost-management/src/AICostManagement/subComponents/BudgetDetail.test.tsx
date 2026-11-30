@@ -54,7 +54,7 @@ vi.mock("@agent-management-platform/api-client", () => ({
       providers: [{ id: "openai-production", name: "OpenAI Production" }],
     },
   }),
-  useListAllProjects: () => ({ data: { projects: [] } }),
+  useListAllProjects: () => ({ data: { list: [] } }),
   useListOrgAgents: () => ({ data: { agents: [] } }),
 }));
 vi.mock("@agent-management-platform/feature-management", () => ({

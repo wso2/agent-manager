@@ -128,50 +128,6 @@ var (
 	validKidPattern = regexp.MustCompile(`^[a-zA-Z0-9._:=+/~-]{1,256}$`)
 )
 
-// BuildClientAuthMiddleware admits only a build token: a token this service
-// obtained for one organization from the identity provider's organization token
-// endpoint with its own client (IDP_CLIENT_ID) and handed to that organization's
-// build. The token must have been issued to that client (client_id) and carry the
-// organization it was issued for (ouId); the organization is taken from the
-// token alone, so a build can act only for the organization its token names. A
-// token issued to any other client, without an organization, or naming the
-// platform admin organization (PLATFORM_ADMIN_OU_ID, which this service's own
-// token minted on the plain token endpoint carries) is refused.
-// Must be applied after JWTAuthMiddleware so that claims are already in context.
-func BuildClientAuthMiddleware() func(http.Handler) http.Handler {
-	return func(next http.Handler) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if BuildClientOrg(r.Context()) == "" {
-				httpx.WriteErrorResponse(w, http.StatusForbidden, "insufficient permissions")
-				return
-			}
-			next.ServeHTTP(w, r)
-		})
-	}
-}
-
-// BuildClientOrg returns the organization a build token acts for, or "" when
-// the request's token is not a build token (see BuildClientAuthMiddleware).
-func BuildClientOrg(ctx context.Context) string {
-	claims := GetTokenClaims(ctx)
-	if claims == nil {
-		return ""
-	}
-	cfg := config.GetConfig()
-	if cfg == nil {
-		return ""
-	}
-	issuingClient := strings.TrimSpace(cfg.IDP.ClientID)
-	if issuingClient == "" || strings.TrimSpace(claims.ClientID) != issuingClient {
-		return ""
-	}
-	ouID := strings.TrimSpace(claims.OuId)
-	if adminOU := strings.TrimSpace(cfg.PlatformAdminOUID); adminOU != "" && strings.EqualFold(ouID, adminOU) {
-		return ""
-	}
-	return ouID
-}
-
 // AuthFailureHook is notified when a request is rejected at the edge. The
 // reason is a classified label (see classifyAuthFailure), never the token or
 // any fragment of it.
@@ -474,8 +430,13 @@ func validateJWTWithJWKS(tokenString string) (*TokenClaims, error) {
 
 	var claims *TokenClaims
 
-	// If JWKS URL is configured, validate signature with JWKS
-	if cfg.KeyManagerConfigurations.JWKSUrl != "" {
+	jwksURL, err := keySetURL(cfg.KeyManagerConfigurations)
+	if err != nil {
+		return nil, err
+	}
+
+	// If a key set is configured, validate signature with JWKS
+	if jwksURL != "" {
 		// Perform full JWKS validation with signature verification
 		token, err := jwt.ParseWithClaims(tokenString, &TokenClaims{}, func(token *jwt.Token) (interface{}, error) {
 			// Verify signing method is RSA
@@ -490,7 +451,7 @@ func validateJWTWithJWKS(tokenString string) (*TokenClaims, error) {
 			}
 
 			// Fetch JWKS and get the public key
-			jwks, err := fetchJWKS(cfg.KeyManagerConfigurations.JWKSUrl)
+			jwks, err := fetchJWKS(jwksURL)
 			if err != nil {
 				return nil, fmt.Errorf("%w: failed to fetch JWKS: %w", ErrKeySetUnavailable, err)
 			}
@@ -510,7 +471,7 @@ func validateJWTWithJWKS(tokenString string) (*TokenClaims, error) {
 			}
 
 			slog.Warn("kid not found in JWKS, attempting refresh", slog.String("kid", kid))
-			refreshed, err := refreshJWKS(cfg.KeyManagerConfigurations.JWKSUrl)
+			refreshed, err := refreshJWKS(jwksURL)
 			if err != nil {
 				return nil, fmt.Errorf("%w: failed to refresh JWKS: %w", ErrKeySetUnavailable, err)
 			}
@@ -548,7 +509,7 @@ func validateJWTWithJWKS(tokenString string) (*TokenClaims, error) {
 			return nil, fmt.Errorf("%w", ErrTokenExpired)
 		}
 	} else {
-		return nil, fmt.Errorf("%w: KEY_MANAGER_JWKS_URL must be configured for JWT validation", ErrAuthNotConfigured)
+		return nil, fmt.Errorf("%w: KEY_MANAGER_JWKS_URL or IDP_ISSUER must be configured for JWT validation", ErrAuthNotConfigured)
 	}
 
 	if err := validateIssuer(claims.Issuer, cfg.KeyManagerConfigurations.Issuer); err != nil {

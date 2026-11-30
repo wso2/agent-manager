@@ -39,9 +39,9 @@ export function useEntityNames(orgName: string): CostNames {
         (providers.data?.providers ?? []).map((p) => [p.id, p.name || p.id]),
       ),
       project: Object.fromEntries(
-        (projects.data?.projects ?? []).map((p) => [
-          p.name,
-          p.displayName || p.name,
+        (projects.data?.list ?? []).map((p) => [
+          p.metadata.name,
+          p.spec.displayName || p.metadata.name,
         ]),
       ),
       agent: Object.fromEntries(

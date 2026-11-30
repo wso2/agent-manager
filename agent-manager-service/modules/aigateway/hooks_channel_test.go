@@ -38,8 +38,6 @@ func TestChannelInUseHook(t *testing.T) {
 	ctx := context.Background()
 	now := time.Now().UTC()
 	org := uuid.Must(uuid.NewV7()).String()
-	require.NoError(t, g.Exec(`INSERT INTO organizations (id, handle, display_name, created_at, updated_at) VALUES (?, 'o', 'O', ?, ?)`,
-		org, now, now).Error)
 	for _, b := range []struct{ name, channel string }{{"b-two", "finance"}, {"b-one", "finance"}, {"b-other", "ops"}} {
 		require.NoError(t, g.Create(&gwmodels.Budget{
 			ID: uuid.New(), OrgID: org, Name: b.name, Origin: gwmodels.BudgetOriginControlPlane, CreatedAt: now, UpdatedAt: now,

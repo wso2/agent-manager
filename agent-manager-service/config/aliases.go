@@ -38,11 +38,3 @@ func IsOldName(key string) bool {
 	}
 	return false
 }
-
-// inherits maps a setting to the one whose value it takes when it is not set itself: the
-// organization a deployment has is one, so the default organization and the bundled gateway's
-// follow the platform organization unless named. Changing PLATFORM_ADMIN_OU_ID is then enough.
-var inherits = map[string]string{
-	"DEFAULT_ORG_OU_ID":                           "PLATFORM_ADMIN_OU_ID",
-	"MODULE_AI_GATEWAY_DEFAULT_GATEWAY_ORG_OU_ID": "DEFAULT_ORG_OU_ID",
-}

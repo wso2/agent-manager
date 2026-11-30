@@ -132,10 +132,11 @@ func (c *gatewayController) ListGatewayIdentityProviders(w http.ResponseWriter, 
 }
 
 // UpsertGatewayIdentityProvider creates or updates an identity provider mirror row.
-// This touches only the AMS mirror, not the gateway ConfigMap (the runtime source of
-// truth). Writing here without patching the gateway lets the two diverge: agent OAuth
+// This touches only the AMS mirror, not the gateway's config.toml (the runtime source
+// of truth). Writing here without changing the gateway lets the two diverge: agent OAuth
 // deploy-time validation checks the mirror, so a mirror-only issuer passes validation
-// while the gateway rejects its tokens at runtime. Use manage-identity-provider.sh.
+// while the gateway rejects its tokens at runtime. The operator adds the key manager
+// entry the console generates to the gateway's config.toml.
 func (c *gatewayController) UpsertGatewayIdentityProvider(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	log := logger.GetLogger(ctx)
@@ -176,9 +177,8 @@ func (c *gatewayController) UpsertGatewayIdentityProvider(w http.ResponseWriter,
 
 // DeleteGatewayIdentityProvider removes an identity provider mirror row. System
 // providers cannot be deleted. Like the upsert, this touches only the AMS mirror, not
-// the gateway ConfigMap (the runtime source of truth); deleting here alone leaves the
-// issuer trusted by the gateway at runtime. Use manage-identity-provider.sh to keep
-// the mirror and the gateway runtime in sync.
+// the gateway's config.toml (the runtime source of truth); deleting here alone leaves
+// the issuer trusted by the gateway at runtime until its entry is removed there too.
 func (c *gatewayController) DeleteGatewayIdentityProvider(w http.ResponseWriter, r *http.Request) {
 	log := logger.GetLogger(r.Context())
 	ouID := modkit.OrgID(r.Context())
@@ -195,35 +195,6 @@ func (c *gatewayController) DeleteGatewayIdentityProvider(w http.ResponseWriter,
 		return
 	}
 	httpx.WriteSuccessResponse(w, http.StatusNoContent, struct{}{})
-}
-
-// ListEnvironmentIdentityProviders lists the identity providers available in an
-// environment (union over the environment's gateways) — the agent OAuth options.
-func (c *gatewayController) ListEnvironmentIdentityProviders(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	log := logger.GetLogger(ctx)
-	ouID := modkit.OrgID(r.Context())
-	environmentID := strings.TrimSpace(r.PathValue("environmentId"))
-
-	envUUID, err := c.resolveEnvironmentUUID(ctx, ouID, environmentID)
-	if err != nil {
-		log.Error("ListEnvironmentIdentityProviders: failed to resolve environment", "error", err)
-		httpx.WriteErrorResponse(w, http.StatusNotFound, "Environment not found")
-		return
-	}
-
-	providers, err := c.gatewayService.ListIdentityProvidersByEnvironment(envUUID)
-	if err != nil {
-		log.Error("ListEnvironmentIdentityProviders: failed to list", "error", err)
-		httpx.WriteErrorResponse(w, http.StatusInternalServerError, "Failed to list environment identity providers")
-		return
-	}
-
-	specProviders := make([]gwspec.IdentityProvider, 0, len(providers))
-	for _, p := range providers {
-		specProviders = append(specProviders, toSpecIdentityProvider(p))
-	}
-	httpx.WriteSuccessResponse(w, http.StatusOK, identityProviderListResponse(specProviders))
 }
 
 // DiscoverOidcConfiguration fetches an OpenID Connect discovery document for the

@@ -49,7 +49,6 @@ type Gateway struct {
 	MCPProxyScopeController      gwctl.MCPProxyScopeController
 	AgentIdentityController      gwctl.AgentIdentityController
 	AgentGatewayController       *gwctl.AgentGatewayController
-	EnvironmentGatewayController *gwctl.EnvironmentGatewayController
 	BudgetController             gwctl.BudgetController
 	CostController               gwctl.CostController
 	PricingController            gwctl.PricingController
@@ -71,6 +70,7 @@ type Gateway struct {
 	AgentGateway                 *gwsvc.AgentGatewayService
 	IdentityDirectory            *gwsvc.IdentityDirectory
 	Notifications                *gwsvc.Notifications
+	SubscriptionPlans            *gwsvc.SubscriptionPlans
 	Permissions                  *gwsvc.Permissions
 	Secrets                      *gwsecret.Store
 }

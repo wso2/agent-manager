@@ -1,19 +1,15 @@
 import { APIRequestContext, expect, request } from '@playwright/test';
-import { adminPassword, adminUser, baseURL, orgName } from './env';
+import { adminPassword, adminUser, authMode, baseURL, orgName } from './env';
+import { idpToken } from './idp';
 
 // A thin API client the specs use to set up their own resources and to read
-// back what the UI did, through a second channel.
+// back what the UI did, through a second channel. With file sign-in it signs in
+// as the admin; with an identity provider it is the API's machine client.
 export class AmpApi {
   private constructor(readonly ctx: APIRequestContext, readonly token: string) {}
 
   static async signIn(): Promise<AmpApi> {
-    const anon = await request.newContext({ baseURL });
-    const res = await anon.post('/auth/login', {
-      data: { username: adminUser, password: adminPassword() },
-    });
-    expect(res.status(), 'admin sign-in through the API').toBe(200);
-    const { access_token: token } = await res.json();
-    await anon.dispose();
+    const token = authMode === 'idp' ? await idpToken() : await fileToken();
     const ctx = await request.newContext({
       baseURL,
       extraHTTPHeaders: { Authorization: `Bearer ${token}` },
@@ -21,8 +17,14 @@ export class AmpApi {
     return new AmpApi(ctx, token);
   }
 
-  get org(): string {
-    return `/api/v1/orgs/${orgName}`;
+  /** Path of the identities API; the organization comes from the token. */
+  get identities(): string {
+    return '/api/v1/identities';
+  }
+
+  /** Path of the projects collection, or of one project. */
+  projectPath(name?: string): string {
+    return name ? `/api/v1/projects/${encodeURIComponent(name)}` : '/api/v1/projects';
   }
 
   /** Path of one agent, its project in the query. */
@@ -30,17 +32,25 @@ export class AmpApi {
     return `/api/v1/agents/${encodeURIComponent(name)}?project=${encodeURIComponent(project)}`;
   }
 
-  get gw(): string {
-    return `/m/ai-gateway/orgs/${orgName}`;
+  /** Path of one AI Gateway gateway, by name or UUID. */
+  gatewayPath(ref: string): string {
+    return `/m/ai-gateway/gateways/${encodeURIComponent(ref)}`;
   }
 
   async createProject(name: string, displayName = name): Promise<void> {
-    const res = await this.ctx.post(`${this.org}/projects`, { data: { name, displayName } });
+    const res = await this.ctx.post(this.projectPath(), {
+      data: {
+        apiVersion: 'ai-control-plane.choreolabs.com/v1',
+        kind: 'Project',
+        metadata: { name },
+        spec: { displayName },
+      },
+    });
     expect(res.status(), await res.text()).toBe(202);
   }
 
   async getProject(name: string): Promise<{ status: number; body: any }> {
-    const res = await this.ctx.get(`${this.org}/projects/${name}`);
+    const res = await this.ctx.get(this.projectPath(name));
     return { status: res.status(), body: res.ok() ? await res.json() : undefined };
   }
 
@@ -58,8 +68,8 @@ export class AmpApi {
     await expect
       .poll(
         async () => {
-          await this.ctx.delete(`${this.org}/projects/${name}`);
-          return (await this.ctx.get(`${this.org}/projects/${name}`)).status();
+          await this.ctx.delete(this.projectPath(name));
+          return (await this.ctx.get(this.projectPath(name))).status();
         },
         { timeout: 60_000, intervals: [1_000, 2_000, 5_000] },
       )
@@ -68,10 +78,10 @@ export class AmpApi {
 
   /** Removes a user found by username, if it exists. */
   async deleteUser(username: string): Promise<void> {
-    const res = await this.ctx.get(`${this.org}/identities/users`, { params: { limit: 200 } });
+    const res = await this.ctx.get(`${this.identities}/users`, { params: { limit: 200 } });
     const users: any[] = res.ok() ? (await res.json()).users ?? [] : [];
     const user = users.find((u) => u.attributes?.username === username);
-    if (user) await this.ctx.delete(`${this.org}/identities/users/${user.id}`);
+    if (user) await this.ctx.delete(`${this.identities}/users/${user.id}`);
   }
 
   async createExternalAgent(project: string, name: string, displayName = name): Promise<void> {
@@ -93,6 +103,11 @@ export class AmpApi {
   async getAgent(project: string, name: string): Promise<{ status: number; body: any }> {
     const res = await this.ctx.get(this.agentPath(project, name));
     return { status: res.status(), body: res.ok() ? await res.json() : undefined };
+  }
+
+  /** Path of the AI Gateway's budgets API, which still names the organization. */
+  get gw(): string {
+    return `/m/ai-gateway/orgs/${orgName}`;
   }
 
   /** A budget by name, as the Budget kind (404 when there is none). */
@@ -132,7 +147,79 @@ export class AmpApi {
     return (await this.ctx.delete(path)).status();
   }
 
+  async post(path: string, data: unknown): Promise<{ status: number; body: any }> {
+    const res = await this.ctx.post(path, { data });
+    return { status: res.status(), body: await res.json().catch(() => undefined) };
+  }
+
+  /** Subscription plans (the AI Hub module): served while the module is installed. */
+  readonly plans = '/m/ai-hub/subscription-plans';
+
+  /** Creates a plan through the API, as a document; metadata.name is its handle. */
+  async createPlan(handle: string, spec: Record<string, unknown>): Promise<void> {
+    const res = await this.post(this.plans, {
+      apiVersion: 'ai-control-plane.choreolabs.com/v1',
+      kind: 'SubscriptionPlan',
+      metadata: { name: handle },
+      spec,
+    });
+    expect(res.status, JSON.stringify(res.body)).toBe(201);
+  }
+
+  /**
+   * An active gateway with the environment's UUID, or undefined when there is no such environment
+   * or no active gateway. Every gateway serves the organization's one environment; a proxy names the
+   * gateway. Any other API failure fails the caller.
+   */
+  async activeGateway(envName = 'default'): Promise<{ envUuid: string; gatewayId: string } | undefined> {
+    const env = await this.get(`/api/v1/environments/${encodeURIComponent(envName)}`);
+    if (env.status === 404) return undefined;
+    expect(env.status, JSON.stringify(env.body)).toBe(200);
+    const gateways = await this.get('/m/ai-gateway/gateways');
+    expect(gateways.status, JSON.stringify(gateways.body)).toBe(200);
+    const gw = (gateways.body?.list ?? []).find((g: any) => g.status?.state === 'ACTIVE');
+    return gw ? { envUuid: env.body.id, gatewayId: gw.metadata.uid } : undefined;
+  }
+
+  /** Creates an org MCP proxy with one endpoint on the gateway, offering the plans. */
+  async createMcpProxy(
+    handle: string,
+    target: { envUuid: string; gatewayId: string },
+    plans: string[],
+  ): Promise<void> {
+    const res = await this.post('/m/ai-gateway/mcp-proxies', {
+      apiVersion: 'ai-control-plane.choreolabs.com/v1',
+      kind: 'McpProxy',
+      metadata: { name: handle },
+      spec: {
+        displayName: `UI e2e ${handle}`,
+        version: 'v1.0',
+        context: `/${handle}`,
+        endpoints: [{
+          id: 'primary',
+          // An address, not a name: the server checks that the upstream host resolves. Nothing calls it.
+          upstream: { main: { url: 'https://1.1.1.1/mcp' } },
+          environments: [{ environmentUuid: target.envUuid, gatewayId: target.gatewayId }],
+        }],
+        subscriptionPlans: plans,
+      },
+    });
+    expect(res.status, JSON.stringify(res.body)).toBe(201);
+  }
+
   async dispose(): Promise<void> {
     await this.ctx.dispose();
   }
+}
+
+/** The admin's token from file sign-in, through the API. */
+async function fileToken(): Promise<string> {
+  const anon = await request.newContext({ baseURL });
+  const res = await anon.post('/auth/login', {
+    data: { username: adminUser, password: adminPassword() },
+  });
+  expect(res.status(), 'admin sign-in through the API').toBe(200);
+  const { access_token: token } = await res.json();
+  await anon.dispose();
+  return token;
 }

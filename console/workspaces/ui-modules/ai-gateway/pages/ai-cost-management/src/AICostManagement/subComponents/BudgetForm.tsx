@@ -1067,9 +1067,9 @@ export function BudgetWizard({
     noun: "API keys",
     loading: providerKeys.isLoading,
   };
-  const projectOptions: Option[] = (projects.data?.projects ?? []).map((p) => ({
-    value: p.name,
-    label: p.displayName || p.name,
+  const projectOptions: Option[] = (projects.data?.list ?? []).map((p) => ({
+    value: p.metadata.name,
+    label: p.spec.displayName || p.metadata.name,
   }));
   // Agents keyed project/agent: names are unique only within a project.
   const agentOptions: Option[] = (orgAgents.data?.agents ?? []).map((a) => ({

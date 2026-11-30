@@ -153,9 +153,6 @@ func lookup(key string) (value string, found, failed bool) {
 	if old, ok := aliases[key]; ok {
 		return lookup(old)
 	}
-	if from, ok := inherits[key]; ok {
-		return lookup(from)
-	}
 	return "", false, false
 }
 

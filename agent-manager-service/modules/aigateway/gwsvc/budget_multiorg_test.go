@@ -120,9 +120,8 @@ func newMOEnv(t *testing.T) *moEnv {
 	gdb := db.GetDB()
 	mk := func() moOrg {
 		id := dbtest.Org(t, gdb)
-		var handle string
-		require.NoError(t, gdb.Raw(`SELECT handle FROM organizations WHERE id = ?`, id).Scan(&handle).Error)
-		return moOrg{id: id, handle: handle, gateway: gwtest.Gateway(t, gdb, id, gwmodels.GatewayRoleBoth)}
+		// The core has no organization rows: outside a request an organization's handle is its id.
+		return moOrg{id: id, handle: id, gateway: gwtest.Gateway(t, gdb, id, gwmodels.GatewayRoleBoth)}
 	}
 	e := &moEnv{gdb: gdb, a: mk(), b: mk(), sender: &moSender{}}
 	e.notifier = &moNotifier{channels: map[string]map[string]bool{
@@ -131,12 +130,7 @@ func newMOEnv(t *testing.T) *moEnv {
 	}}
 	core := &gwtest.Core{
 		GetOrgFunc: func(_ context.Context, id string) (modkit.Org, error) {
-			var org modkit.Org
-			err := gdb.Table("organizations").Select("id, handle").Where("id = ?", id).Take(&org).Error
-			if err != nil {
-				return org, modkit.ErrNotFound
-			}
-			return org, nil
+			return modkit.Org{ID: id, Handle: id}, nil
 		},
 	}
 	e.core = core

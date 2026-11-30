@@ -52,13 +52,11 @@ func budgetConfig(displayName, amount string) gwmodels.BudgetConfig {
 	}
 }
 
-// coreOwners reads the core's organizations, as the core API does.
+// coreOwners answers as the core API does outside a request: the handle is the id.
 type coreOwners struct{ db *gorm.DB }
 
 func (o coreOwners) GetOrg(ctx context.Context, orgID string) (modkit.Org, error) {
-	var org modkit.Org
-	err := o.db.WithContext(ctx).Table("organizations").Select("id, handle").Where("id = ?", orgID).Take(&org).Error
-	return org, err
+	return modkit.Org{ID: orgID, Handle: orgID}, nil
 }
 
 func newBudgetRepo(gdb *gorm.DB) BudgetRepository { return NewBudgetRepository(gdb, coreOwners{gdb}) }
@@ -221,7 +219,7 @@ func TestBudgetRepository_BudgetsBelongToTheOrganization(t *testing.T) {
 	gdb := db.GetDB()
 	ctx := context.Background()
 	ou := dbtest.Org(t, gdb)
-	orgHandle := "org-" + ou[len(ou)-12:]
+	orgHandle := ou // the core names an organization by its id outside a request
 	repo := newBudgetRepo(gdb)
 
 	orgBudget := gwmodels.Budget{OrgID: ou, Origin: gwmodels.BudgetOriginControlPlane, Configuration: budgetConfig("Org", "5000")}

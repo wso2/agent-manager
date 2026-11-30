@@ -51,7 +51,7 @@ vi.mock("@agent-management-platform/api-client", () => ({
       ],
     },
   }),
-  useListAllProjects: () => ({ data: { projects: [] } }),
+  useListAllProjects: () => ({ data: { list: [] } }),
   useListOrgAgents: () => ({ data: { agents: [] } }),
   useListEventDestinations: () => ({
     data: { destinations: hoisted.destinations },

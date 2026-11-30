@@ -18,7 +18,7 @@ A value in `amp.yaml` can be a reference: `${env:NAME}` or `${file:/path}`, opti
 | Setting | amp.yaml | Default | Description |
 |---|---|---|---|
 | `SERVER_PUBLIC_URL` | `server.public_url` |  | Where browsers and clients reach the API and the console. Several defaults are worked out from it. Also read as `AMP_PUBLIC_URL`. |
-| `THUNDER_BASE_URL` | `thunder.base_url` |  | ThunderID as browsers see it; the issuer of its tokens. Also read as `THUNDER_PUBLIC_URL`. |
+| `THUNDER_BASE_URL` | `thunder.base_url` |  | The bundled ThunderID as browsers see it; the issuer of its tokens, and the identity provider when IDP_ISSUER is unset. Also read as `THUNDER_PUBLIC_URL`. |
 | `INTERNAL_SERVER_PUBLIC_URL` | `internal.server_public_url` |  | The origin module workloads reach the internal server at; empty means each request's own origin. |
 | `CORS_ALLOWED_ORIGIN` | `cors.allowed_origin` | `http://localhost:3000` | Origin allowed to call the API from a browser (the dev console). |
 
@@ -68,16 +68,16 @@ A value in `amp.yaml` can be a reference: `${env:NAME}` or `${file:/path}`, opti
 
 | Setting | amp.yaml | Default | Description |
 |---|---|---|---|
-| `AUTH_MODE` | `auth.mode` | `idp` | How operators sign in: file (accounts in FILE_AUTH_USERS_PATH, the API issues tokens) or idp (ThunderID). |
+| `AUTH_MODE` | `auth.mode` | `idp` | How operators sign in: file (accounts in FILE_AUTH_USERS_PATH, the API issues tokens; no identity provider, so no users, groups, roles or agent identities) or idp (an OpenID Connect identity provider, IDP_ISSUER). |
 | `FILE_AUTH_USERS_PATH` | `file.auth_users_path` | `<data dir>/fileauth/users.yaml` | The file sign-in accounts; written on first start from the admin password and AMP_DEFAULT_USERS. |
 | `FILE_AUTH_ISSUER` | `file.auth_issuer` | `amp-file-auth` | Issuer of file sign-in tokens. |
 | `FILE_AUTH_AUDIENCE` | `file.auth_audience` | `urn:wso2:amp` | Audience of file sign-in tokens. |
 | `FILE_AUTH_TOKEN_TTL` | `file.auth_token_ttl` | `8h` | How long a file sign-in session lasts; it is not renewed. |
-| `KEY_MANAGER_JWKS_URL` | `key.manager_jwks_url` | `the API's own keys (file), ThunderID's (idp)` | Key set the API validates sign-in tokens with. |
-| `KEY_MANAGER_ISSUER` | `key.manager_issuer` | `Agent Management Platform Local and THUNDER_BASE_URL` | Accepted token issuers, comma-separated. |
-| `KEY_MANAGER_AUDIENCE` | `key.manager_audience` | `the platform's clients and SERVER_PUBLIC_URL/mcp` | Accepted token audiences, comma-separated. |
+| `KEY_MANAGER_JWKS_URL` | `key.manager_jwks_url` | `the API's own keys (file); the bundled ThunderID's, or the jwks_uri of IDP_ISSUER's discovery document (idp)` | Key set the API validates sign-in tokens with. |
+| `KEY_MANAGER_ISSUER` | `key.manager_issuer` | `Agent Management Platform Local and IDP_ISSUER` | Accepted token issuers, comma-separated. |
+| `KEY_MANAGER_AUDIENCE` | `key.manager_audience` | `IDP_AUDIENCE (the bundled ThunderID's clients when unset) and SERVER_PUBLIC_URL/mcp` | Accepted token audiences, comma-separated. |
 | `AUTH_HEADER` | `auth.header` | `Authorization` | Header the API reads the bearer token from. |
-| `OAUTH_AUTHORIZATION_SERVERS` | `oauth.authorization_servers` | `THUNDER_BASE_URL` | Authorization servers the MCP endpoint advertises. |
+| `OAUTH_AUTHORIZATION_SERVERS` | `oauth.authorization_servers` | `IDP_ISSUER` | Authorization servers the MCP endpoint advertises. |
 | `OAUTH_SCOPES_SUPPORTED` | `oauth.scopes_supported` | `the scopes of the active modules` | Scopes the MCP endpoint advertises, comma-separated. |
 | `JWT_SIGNING_PRIVATE_KEY_PATH` | `jwt.signing_private_key_path` | `<secrets dir>/jwt/private.pem` | Key agent tokens are signed with; generated on first start. **Secret.** |
 | `JWT_SIGNING_PUBLIC_KEYS_CONFIG` | `jwt.signing_public_keys_config` | `<secrets dir>/jwt/public-keys-config.json` | The public keys agent tokens are checked with. |
@@ -85,25 +85,30 @@ A value in `amp.yaml` can be a reference: `${env:NAME}` or `${file:/path}`, opti
 | `JWT_SIGNING_DEFAULT_EXPIRY` | `jwt.signing_default_expiry` | `2160h` | Lifetime of an agent token. |
 | `JWT_SIGNING_ISSUER` | `jwt.signing_issuer` | `agent-manager-service` | Issuer of agent tokens. |
 | `JWT_SIGNING_DEFAULT_ENVIRONMENT` | `jwt.signing_default_environment` | `default` | Environment an agent token names when none is given. |
+| `DEFAULT_ORG_OU_ID` | `default.org_ou_id` | `00000000-0000-0000-0000-000000000001` | The trial organization file sign-in tokens name. Connecting an identity provider starts in its own organization. Change it together with the AI Gateway's default_gateway_org_ou_id. |
+| `DEFAULT_ORG_HANDLE` | `default.org_handle` | `default` | The trial organization's handle. Do not change it once in use: traces are found by it. |
 
-## Identity provider (ThunderID)
+## Identity provider
+
+| Setting | amp.yaml | Default | Description |
+|---|---|---|---|
+| `IDP_ISSUER` | `idp.issuer` | `THUNDER_BASE_URL` | Issuer URL of the OpenID Connect identity provider operators sign in through, exactly as its tokens name it. Its tokens must carry ouId (a UUID) and ouHandle. Unset, it is the bundled ThunderID. |
+| `IDP_AUDIENCE` | `idp.audience` | `the bundled ThunderID's clients` | Audiences the identity provider's tokens name for AMP, comma-separated; required when IDP_ISSUER is another identity provider. |
+| `PLATFORM_ADMIN_OU_ID` | `platform.admin_ou_id` | `DEFAULT_ORG_OU_ID (file), 01900000-0000-7000-8000-000000000001 (the bundled ThunderID), none (another identity provider)` | The platform organization (its tokens' ouId); cross-organization routes accept only its tokens, and none when it is empty. |
+
+## Bundled ThunderID
 
 | Setting | amp.yaml | Default | Description |
 |---|---|---|---|
 | `THUNDER_RESOLVE_TO_HOST` | `thunder.resolve_to_host` |  | host:port the API dials ThunderID at (a container name), while THUNDER_BASE_URL stays the issuer. |
 | `THUNDER_CLIENT_ID` | `thunder.client_id` | `amp-system-client` | ThunderID client the API administers it with. Also read as `AMP_SYSTEM_CLIENT_ID`. |
 | `THUNDER_CLIENT_SECRET` | `thunder.client_secret` | `generated` | Its secret. Also read as `AMP_SYSTEM_CLIENT_SECRET`. **Secret.** |
-| `IDP_TOKEN_URL` | `idp.token_url` | `THUNDER_BASE_URL/oauth2/token` | Token endpoint for the API's own client credentials. |
-| `IDP_CLIENT_ID` | `idp.client_id` | `amp-api-client` | The API's client. Also read as `AMP_API_CLIENT_ID`. |
+| `IDP_CLIENT_ID` | `idp.client_id` | `amp-api-client` | The client amp init registers for API automation (client credentials). Also read as `AMP_API_CLIENT_ID`. |
 | `IDP_CLIENT_SECRET` | `idp.client_secret` | `generated` | Its secret. Also read as `AMP_API_CLIENT_SECRET`. **Secret.** |
-| `AMP_CONSOLE_CLIENT_ID` | `amp.console_client_id` | `amp-console-client` | The console's client. |
+| `AMP_CONSOLE_CLIENT_ID` | `amp.console_client_id` | `amp-console-client` | The console client amp init registers. |
 | `AMP_CONSOLE_CLIENT_SECRET` | `amp.console_client_secret` | `generated` | Its secret. **Secret.** |
 | `AMP_USE_THUNDER_DEFAULT_RESOURCE_SERVER` | `amp.use_thunder_default_resource_server` | `false` | Request administrative tokens for ThunderID's default resource server. |
 | `AMP_THUNDER_SYSTEM_RESOURCE_IDENTIFIER` | `amp.thunder_system_resource_identifier` | `THUNDER_BASE_URL/mcp` | Resource server administrative tokens are requested for. |
-| `PLATFORM_ADMIN_OU_ID` | `platform.admin_ou_id` | `01900000-0000-7000-8000-000000000001` | The platform organization; cross-organization routes accept only its tokens. |
-| `ROOT_OU_HANDLE` | `root.ou_handle` | `admin` | Handle of ThunderID's root organization unit. |
-| `DEFAULT_ORG_OU_ID` | `default.org_ou_id` | `01900000-0000-7000-8000-000000000001` | The default organization's unit id; PLATFORM_ADMIN_OU_ID unless set. |
-| `DEFAULT_ORG_HANDLE` | `default.org_handle` | `default` | The default organization's handle. |
 | `AMP_ORG_NAMESPACE` | `amp.org_namespace` | `default` | The organization ThunderID instances are addressed by. |
 
 ## Secrets and state
@@ -150,7 +155,7 @@ A value in `amp.yaml` can be a reference: `${env:NAME}` or `${file:/path}`, opti
 | `CONSOLE_ENABLED` | `console.enabled` | `true` | Serve the console on the API port. |
 | `CONSOLE_ANALYTICS_ENABLED` | `console.analytics_enabled` | `false` | Feature-usage tracking in the console. |
 | `CONSOLE_API_BASE_URL` | `console.api_base_url` | `SERVER_PUBLIC_URL` | The API the console calls. |
-| `CONSOLE_AUTH_BASE_URL` | `console.auth_base_url` | `THUNDER_BASE_URL` | ThunderID, for idp sign-in. |
+| `CONSOLE_AUTH_BASE_URL` | `console.auth_base_url` | `IDP_ISSUER` | The identity provider, for idp sign-in. |
 | `CONSOLE_AUTH_CLIENT_ID` | `console.auth_client_id` | `amp-console-client` | The console's client. |
 | `CONSOLE_AUTH_MODE` | `console.auth_mode` | `AUTH_MODE` | file or idp; must match the API. |
 | `CONSOLE_AUTH_SCOPES` | `console.auth_scopes` | `the active modules' scopes` | Scopes the console asks for. |
@@ -194,7 +199,6 @@ A value in `amp.yaml` can be a reference: `${env:NAME}` or `${file:/path}`, opti
 | `AMP_ADMIN_USERNAME` | `amp.admin_username` | `admin` | The console admin account. |
 | `AMP_ADMIN_PASSWORD` | `amp.admin_password` | `generated` | Its password, for file sign-in and ThunderID alike. **Secret.** |
 | `AMP_DEFAULT_USERS` | `amp.default_users` |  | More console users: name:password[:admin], comma-separated. **Secret.** |
-| `AMP_DEFAULT_ORG_HANDLE` | `amp.default_org_handle` | `default` | Handle of the organization file sign-in tokens name. |
 | `CONSOLE_URL` | `console.url` | `SERVER_PUBLIC_URL` | Where the console runs, for its sign-in client. |
 | `CONSOLE_REDIRECT_URIS` | `console.redirect_uris` | `CONSOLE_URL/login` | More sign-in redirects for the console client, comma-separated; CONSOLE_URL/login is always one. |
 | `AMCTL_CLIENT_ID` | `amctl.client_id` | `amctl` | The CLI's client. |
@@ -244,7 +248,7 @@ modules:
 | `default_gateway_display_name` | `MODULE_AI_GATEWAY_DEFAULT_GATEWAY_DISPLAY_NAME` | `Default AI Gateway` | The registered gateway's display name. |
 | `default_gateway_vhost` | `MODULE_AI_GATEWAY_DEFAULT_GATEWAY_VHOST` |  | The registered gateway's virtual host, the URL agents reach it at. |
 | `default_gateway_type` | `MODULE_AI_GATEWAY_DEFAULT_GATEWAY_TYPE` | `BOTH` | What the registered gateway handles: INGRESS, EGRESS or BOTH. |
-| `default_gateway_org_ou_id` | `MODULE_AI_GATEWAY_DEFAULT_GATEWAY_ORG_OU_ID` | `01900000-0000-7000-8000-000000000001` | The organization unit the registered gateway belongs to; the default organization's unless set. |
+| `default_gateway_org_ou_id` | `MODULE_AI_GATEWAY_DEFAULT_GATEWAY_ORG_OU_ID` | `00000000-0000-0000-0000-000000000001` | The organization the registered gateway belongs to: by default the trial organization file sign-in names. Change it together with the core's default.org_ou_id; with an identity provider, set it to that provider's organization (its tokens' ouId). |
 | `default_gateway_token` | `MODULE_AI_GATEWAY_DEFAULT_GATEWAY_TOKEN` |  | The registered gateway's registration token; generated and kept by amp init when unset. **Secret.** |
 | `default_gateway_token_file` | `MODULE_AI_GATEWAY_DEFAULT_GATEWAY_TOKEN_FILE` |  | A file holding the registration token, read when DEFAULT_GATEWAY_TOKEN is unset. |
 | `a2a_card_fetch_dial_addr` | `MODULE_AI_GATEWAY_A2A_CARD_FETCH_DIAL_ADDR` |  | host:port every A2A agent card fetch dials instead of the card URL's host. |
@@ -275,8 +279,31 @@ modules:
 | `controlplane_host` | `MODULE_AI_GATEWAY_CONTROLPLANE_HOST` |  | amp init: host:port of Agent Manager's gateway listener, written into the gateway's config.toml. |
 | `admin_password` | `MODULE_AI_GATEWAY_ADMIN_PASSWORD` |  | amp init: the gateway's admin password; generated and kept when unset. **Secret.** |
 | `amp_jwks_url` | `MODULE_AI_GATEWAY_AMP_JWKS_URL` |  | amp init: Agent Manager's key set, which the gateway validates agent tokens with. |
-| `thunder_issuer` | `MODULE_AI_GATEWAY_THUNDER_ISSUER` |  | amp init: ThunderID's token issuer, as the gateway checks it. |
-| `thunder_jwks_url` | `MODULE_AI_GATEWAY_THUNDER_JWKS_URL` |  | amp init: ThunderID's key set URL, as the gateway dials it. |
+| `thunder_issuer` | `MODULE_AI_GATEWAY_THUNDER_ISSUER` |  | amp init: the platform identity provider's token issuer, seeded as the gateway's ThunderKeyManager; optional, set together with THUNDER_JWKS_URL. |
+| `thunder_jwks_url` | `MODULE_AI_GATEWAY_THUNDER_JWKS_URL` |  | amp init: that identity provider's key set URL, as the gateway dials it. |
 | `host` | `MODULE_AI_GATEWAY_HOST` |  | amp init: the gateway's public host name, for MCP auth metadata and its listener certificate. |
 | `listener_port` | `MODULE_AI_GATEWAY_LISTENER_PORT` | `19080` | amp init: the gateway's listener port. |
 | `file_owner` | `MODULE_AI_GATEWAY_FILE_OWNER` |  | amp init: uid:gid the gateway's files are given. |
+
+## Module: observability
+
+Set as `MODULE_OBSERVABILITY_<KEY>`, or under `config:` in the module's `modules:` entry in `amp.yaml`:
+
+```yaml
+modules:
+  - name: observability
+    config:
+      clickhouse.url: ...
+```
+
+| Key | Variable | Default | Description |
+|---|---|---|---|
+| `clickhouse.url` | `MODULE_OBSERVABILITY_CLICKHOUSE_URL` |  | ClickHouse HTTP URL traces are read from; unset, traces come from an empty in-memory store. |
+| `clickhouse.database` | `MODULE_OBSERVABILITY_CLICKHOUSE_DATABASE` | `otel` | The database the span table is in. users.xml grants on otel; edit its grants for another name. |
+| `clickhouse.user` | `MODULE_OBSERVABILITY_CLICKHOUSE_USER` |  | The reader login; required with url. |
+| `clickhouse.password` | `MODULE_OBSERVABILITY_CLICKHOUSE_PASSWORD` |  | The reader login's password. **Secret.** |
+| `clickhouse.cleaner-user` | `MODULE_OBSERVABILITY_CLICKHOUSE_CLEANER_USER` |  | The login that deletes a deleted agent's spans; unset, they are kept until the TTL. |
+| `clickhouse.cleaner-password` | `MODULE_OBSERVABILITY_CLICKHOUSE_CLEANER_PASSWORD` |  | The cleaner login's password. **Secret.** |
+| `clickhouse.migrator-user` | `MODULE_OBSERVABILITY_CLICKHOUSE_MIGRATOR_USER` |  | The login that applies the schema; used only by `amp migrate`. |
+| `clickhouse.migrator-password` | `MODULE_OBSERVABILITY_CLICKHOUSE_MIGRATOR_PASSWORD` |  | The migrator login's password. **Secret.** |
+| `clickhouse.ttl-days` | `MODULE_OBSERVABILITY_CLICKHOUSE_TTL_DAYS` | `30` | Days ClickHouse keeps spans; applied by `amp migrate`. A change applies only to spans written or merged after the next `amp migrate`. |
