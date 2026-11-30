@@ -59,7 +59,8 @@ type AgentConfigurationRepository interface {
 	ListMCPConfigsByAgent(ctx context.Context, ouID, projectName, agentID string) ([]models.AgentConfiguration, error)
 
 	// ListLLMConfigsByAgent returns every LLM-type AgentConfiguration of one agent with its
-	// environment mappings and their LLM proxies preloaded, in one query per relation.
+	// environment mappings and their LLM proxies preloaded, in one query per relation. The
+	// proxies' OpenAPI specs are not read (the agent registry, its only caller, does not use them).
 	ListLLMConfigsByAgent(ctx context.Context, ouID, projectName, agentID string) ([]models.AgentConfiguration, error)
 
 	// ListMCPServersByAgent returns every MCP-type AgentConfiguration of one agent with only
@@ -228,7 +229,8 @@ func (r *agentConfigurationRepository) ListLLMConfigsByAgent(ctx context.Context
 	var configs []models.AgentConfiguration
 	err := r.db.WithContext(ctx).
 		Preload("EnvMappings").
-		Preload("EnvMappings.LLMProxy").
+		// Only the proxy's provider is used; its OpenAPI spec is a large text column, not read.
+		Preload("EnvMappings.LLMProxy", func(db *gorm.DB) *gorm.DB { return db.Omit("openapi_spec") }).
 		Where("ou_id = ? AND project_name = ? AND agent_id = ? AND type_id = ?", ouID, projectName, agentID, models.AgentConfigTypeIDLLM).
 		Order("created_at").
 		Find(&configs).Error

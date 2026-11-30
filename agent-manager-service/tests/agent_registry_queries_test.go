@@ -102,8 +102,8 @@ func (f *registryFixtures) llmProxy(providerID uuid.UUID) uuid.UUID {
 	id := uuid.New()
 	f.proxyIDs = append(f.proxyIDs, id)
 	f.insert(func(tx *gorm.DB) error {
-		return tx.Exec(`INSERT INTO llm_proxies (uuid, project_uuid, provider_uuid, configuration)
-			VALUES (?, ?, ?, '{}')`, id, uuid.New(), providerID).Error
+		return tx.Exec(`INSERT INTO llm_proxies (uuid, project_uuid, provider_uuid, configuration, openapi_spec)
+			VALUES (?, ?, ?, '{}', 'a large OpenAPI spec')`, id, uuid.New(), providerID).Error
 	})
 	return id
 }
@@ -137,8 +137,8 @@ func (f *registryFixtures) usesMCP(config, environment, server uuid.UUID) {
 // llmProvider inserts the provider row for an artifact made with artifact().
 func (f *registryFixtures) llmProvider(artifactID uuid.UUID) {
 	f.insert(func(tx *gorm.DB) error {
-		return tx.Exec(`INSERT INTO llm_providers (uuid, template_handle, configuration)
-			VALUES (?, 'openai', '{}')`, artifactID).Error
+		return tx.Exec(`INSERT INTO llm_providers (uuid, template_handle, configuration, openapi_spec, model_list)
+			VALUES (?, 'openai', '{}', 'a large OpenAPI spec', 'a long model list')`, artifactID).Error
 	})
 }
 
@@ -302,6 +302,8 @@ func TestLLMProviderListByUUIDs(t *testing.T) {
 	for _, provider := range providers {
 		require.NotNil(t, provider.Artifact, "each provider comes with its artifact")
 		names[provider.UUID] = provider.Artifact.Name
+		assert.Empty(t, provider.OpenAPISpec, "the OpenAPI spec is not read")
+		assert.Empty(t, provider.ModelList, "the model list is not read")
 	}
 	assert.Equal(t, map[uuid.UUID]string{openAI: "OpenAI", anthropic: "Anthropic"}, names)
 }
@@ -338,4 +340,28 @@ func TestListMCPServersByAgent(t *testing.T) {
 	require.NotNil(t, proxy.Endpoints[0].Configuration.Capabilities)
 	require.NotNil(t, proxy.Endpoints[0].Configuration.Capabilities.Tools)
 	assert.Equal(t, "search_issues", (*proxy.Endpoints[0].Configuration.Capabilities.Tools)[0]["name"])
+}
+
+// The overview's LLM query loads each configuration's mappings and their proxies, without the
+// proxies' OpenAPI specs.
+func TestListLLMConfigsByAgent(t *testing.T) {
+	f := newRegistryFixtures(t)
+	org := f.org()
+	development := uuid.New()
+
+	provider := f.artifact(org, "LlmProvider", "openai-"+org, "OpenAI")
+	proxy := f.llmProxy(provider)
+	f.usesLLM(f.configuration(org, "support", "helpdesk"), development, proxy)
+	// Another agent's configuration: not returned.
+	f.usesLLM(f.configuration(org, "support", "triage"), development, proxy)
+
+	configs, err := repositories.NewAgentConfigurationRepository(f.gdb).ListLLMConfigsByAgent(context.Background(), org, "support", "helpdesk")
+
+	require.NoError(t, err)
+	require.Len(t, configs, 1)
+	require.Len(t, configs[0].EnvMappings, 1)
+	llmProxy := configs[0].EnvMappings[0].LLMProxy
+	require.NotNil(t, llmProxy)
+	assert.Equal(t, provider, llmProxy.ProviderUUID)
+	assert.Empty(t, llmProxy.OpenAPISpec, "the proxy's OpenAPI spec is not read")
 }
