@@ -1,0 +1,201 @@
+/**
+ * Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+ *
+ * WSO2 LLC. licenses this file to you under the Apache License,
+ * Version 2.0 (the "License"); you may not use this file except
+ * in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing,
+ * software distributed under the License is distributed on an
+ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+ * KIND, either express or implied.  See the License for the
+ * specific language governing permissions and limitations
+ * under the License.
+ */
+
+import { useCallback, useMemo } from "react";
+import { useNavigate } from "react-router-dom";
+import {
+  useGetAgent,
+  useGetAgentCard,
+  useListAgentMCPConfigs,
+  useListAgentModelConfigs,
+  useListCatalogLLMProviders,
+  useListLLMProviderTemplates,
+} from "@agent-management-platform/api-client";
+import { useResourceAccess } from "@agent-management-platform/feature-management";
+import { Alert, Stack } from "@wso2/oxygen-ui";
+import {
+  AgentMap,
+  NESTED_CARD_SX,
+  type AgentMapResource,
+} from "@agent-management-platform/shared-component";
+import type {
+  AgentModelConfigListItem,
+  ProviderConfig,
+} from "@agent-management-platform/types";
+import {
+  buildConfigureTabHref,
+  displayAgentSubType,
+  displayProvisionTypes,
+  isExternalAgent,
+  servesA2A,
+} from "@agent-management-platform/views";
+import { summarizeAgentCard } from "./agentCardSummary";
+import { buildLLMProviderViewHref, buildMCPProxyViewHref } from "./configureTabLink";
+import { getProviderAvatarColor } from "./providerAvatar";
+import { useAgentSetupState } from "./useAgentSetupState";
+import { useAllConfigs } from "./useAllConfigs";
+import { ViewApiKeyButton } from "./ViewApiKeyButton";
+
+interface EnvAgentMapProps {
+  orgId: string;
+  projectId: string;
+  agentId: string;
+  envId: string;
+  external?: boolean;
+}
+
+// An MCP config's env mapping names its proxy in one of these, depending on when
+// it was saved.
+function getMCPProxyName(config?: ProviderConfig): string | undefined {
+  return config?.proxyName
+    ?? config?.proxyId
+    ?? config?.mcpProxyName
+    ?? config?.mcpProxyId
+    ?? config?.providerName;
+}
+
+/** The configs bound in `envId`: the map never shows another environment's configuration. */
+const inEnvironment = (configs: AgentModelConfigListItem[], envId: string) =>
+  configs.filter((config) => !!config.envMappings?.[envId]);
+
+/**
+ * The agent's overview, per environment, as a map (see AgentMap): the A2A interfaces and
+ * skills from its agent card, and the LLM providers and MCP servers deployed to this
+ * environment. Stays out of the way while the first-run checklist is showing.
+ */
+export function EnvAgentMap({ orgId, projectId, agentId, envId, external }: EnvAgentMapProps) {
+  const navigate = useNavigate();
+  const { canWrite } = useResourceAccess("agent");
+  const { status } = useAgentSetupState(orgId, projectId, agentId, envId);
+  const { data: agent } = useGetAgent({ orgName: orgId, projName: projectId, agentName: agentId });
+  const isA2A = servesA2A(agent);
+  const { data: cardData } = useGetAgentCard(
+    { orgName: orgId, projName: projectId, agentName: agentId, envId },
+    { enabled: isA2A },
+  );
+  const { data: modelList, isError: modelsFailed } = useAllConfigs(
+    useListAgentModelConfigs, orgId, projectId, agentId,
+  );
+  const { data: mcpList, isError: mcpFailed } = useAllConfigs(
+    useListAgentMCPConfigs, orgId, projectId, agentId,
+  );
+  // The provider's logo: the catalog entry (providerName is its handle) names a template,
+  // whose metadata carries the logo, as on the LLM provider's own page. One request each,
+  // shared by every provider.
+  const { data: providerCatalog } = useListCatalogLLMProviders({ orgName: orgId }, { limit: 50 });
+  const { data: templatesData } = useListLLMProviderTemplates({ orgName: orgId });
+
+  // Built from the two config lists alone: each list document already says what the
+  // config is bound to, so there is no request per config.
+  const models = useMemo(
+    () =>
+      inEnvironment(modelList?.configs ?? [], envId).map((config): AgentMapResource => {
+        const providerName = config.envMappings?.[envId]?.configuration?.providerName;
+        const entry = providerCatalog?.entries.find((e) => e.handle === providerName);
+        const template = templatesData?.templates.find((t) => t.id === entry?.template);
+        const href = buildLLMProviderViewHref(orgId, projectId, agentId, config.uuid);
+        return {
+          id: config.uuid,
+          name: config.name,
+          subtitle: template?.name ?? providerName,
+          avatarSrc: template?.metadata?.logoUrl,
+          avatarColor: getProviderAvatarColor(providerName ?? config.name),
+          onClick: () => navigate(href),
+        };
+      }),
+    [modelList, envId, providerCatalog, templatesData, orgId, projectId, agentId, navigate],
+  );
+  const mcpServers = useMemo(
+    () =>
+      inEnvironment(mcpList?.configs ?? [], envId).map((config): AgentMapResource => {
+        const href = buildMCPProxyViewHref(orgId, projectId, agentId, config.uuid);
+        return {
+          id: config.uuid,
+          name: config.name,
+          // The MCP server it binds to. MCP servers have no logo: a plain initial.
+          subtitle: getMCPProxyName(config.envMappings?.[envId]?.configuration),
+          onClick: () => navigate(href),
+        };
+      }),
+    [mcpList, envId, orgId, projectId, agentId, navigate],
+  );
+
+  const card = useMemo(() => summarizeAgentCard(cardData?.card), [cardData]);
+  const interfaces = useMemo(
+    () => card.interfaces.map(({ url, binding }) => ({ url, binding })),
+    [card],
+  );
+  const skills = useMemo(() => card.skillNames.map((name) => ({ name })), [card]);
+  const mapAgent = useMemo(() => {
+    const provisioning = agent?.provisioning?.type;
+    const kind = provisioning ? displayProvisionTypes(provisioning) : undefined;
+    const subType = isExternalAgent(agent) && isA2A
+      ? "A2A"
+      : displayAgentSubType(agent?.agentType?.subType);
+    return {
+      name: agent?.displayName ?? agentId,
+      subtitle: [kind, subType].filter(Boolean).join(" · ") || undefined,
+    };
+  }, [agent, agentId, isA2A]);
+
+  const onAddModel = useCallback(
+    () => navigate(buildConfigureTabHref(orgId, projectId, agentId, "llm")),
+    [navigate, orgId, projectId, agentId],
+  );
+  const onAddMcpServer = useCallback(
+    () => navigate(buildConfigureTabHref(orgId, projectId, agentId, "tools")),
+    [navigate, orgId, projectId, agentId],
+  );
+  const onAddInterface = useCallback(
+    () => navigate(buildConfigureTabHref(orgId, projectId, agentId, "a2a", envId)),
+    [navigate, orgId, projectId, agentId, envId],
+  );
+
+  if (status !== "done") {
+    return null;
+  }
+  // An A2A agent can add an interface from the map: in the interfaces' place while it has no
+  // card yet (registering one), else below them.
+  const canAddInterface = canWrite && isA2A;
+
+  // A list that failed to load is not an empty one: say so, and offer no Add for it, so
+  // nobody creates a duplicate of a config the map couldn't show.
+  const failed = [modelsFailed && "LLM providers", mcpFailed && "MCP servers"].filter(Boolean);
+
+  return (
+    <Stack spacing={2}>
+      {failed.length > 0 && (
+        <Alert severity="error" variant="outlined">
+          Unable to load the agent&apos;s {failed.join(" and ")}. Try again later.
+        </Alert>
+      )}
+      <AgentMap
+        agent={mapAgent}
+        interfaces={interfaces}
+        skills={skills}
+        models={models}
+        mcpServers={mcpServers}
+        onAddModel={canWrite && !modelsFailed ? onAddModel : undefined}
+        onAddMcpServer={canWrite && !mcpFailed ? onAddMcpServer : undefined}
+        onAddInterface={canAddInterface ? onAddInterface : undefined}
+        actions={external ? <ViewApiKeyButton variant="outlined" /> : undefined}
+        sx={NESTED_CARD_SX}
+      />
+    </Stack>
+  );
+}

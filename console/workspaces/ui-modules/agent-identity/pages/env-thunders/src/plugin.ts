@@ -30,7 +30,7 @@ import {
   type ResourceSummaryState,
 } from "@agent-management-platform/types";
 import { generatePath, useParams } from "react-router-dom";
-import { Shield, Users } from "@wso2/oxygen-ui-icons-react";
+import { IdCard, Shield, Users } from "@wso2/oxygen-ui-icons-react";
 
 // Route-map shorthands (absolute paths, used for both routes and links).
 const orgNav = absoluteRouteMap.children.org.children;
@@ -117,6 +117,17 @@ export const agentIdentityPlugin: PluginManifest = {
         import("./index").then((m) => ({
           default: m.agentIdMetaData.component as ComponentType,
         })),
+    },
+    {
+      type: "nav-item",
+      id: "agent-identities-nav",
+      level: "org",
+      section: "agent-identities",
+      order: 5,
+      label: "Agent identities",
+      icon: IdCard,
+      route: thunderInstances.children.agents,
+      useActivation: useAgentIdentitiesNav,
     },
     {
       type: "nav-item",

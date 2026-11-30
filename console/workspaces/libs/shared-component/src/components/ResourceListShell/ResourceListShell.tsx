@@ -48,6 +48,8 @@ export interface ResourceListShellProps {
   searchDisabled?: boolean;
   /** A render override for the toolbar — when provided, replaces the default toolbar entirely. */
   toolbar?: React.ReactNode;
+  /** Space above the list, below the toolbar, in theme spacing units. Defaults to 4. */
+  contentSpacing?: number;
 
   /** Mutually exclusive states evaluated top-down. */
   error?: unknown;
@@ -110,6 +112,7 @@ export const ResourceListShell: React.FC<ResourceListShellProps> = ({
   searchPlaceholder = "Search",
   searchDisabled,
   toolbar,
+  contentSpacing = 4,
   error,
   isLoading,
   isEmpty,
@@ -223,7 +226,7 @@ export const ResourceListShell: React.FC<ResourceListShellProps> = ({
 
     return (
       <ListingTable.Container disablePaper>
-        <Stack pt={4}>{children}</Stack>
+        <Stack pt={contentSpacing}>{children}</Stack>
       </ListingTable.Container>
     );
   };

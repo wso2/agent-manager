@@ -21,7 +21,6 @@
 // each `load`, which keeps them in the package's own chunk.
 import type { ComponentType } from "react";
 import { useFeatureManagement, useResourceAccess } from "@agent-management-platform/feature-management";
-import { MCPLogo } from "@agent-management-platform/shared-component";
 import {
   absoluteRouteMap,
   PLUGIN_API_VERSION,
@@ -30,7 +29,7 @@ import {
 } from "@agent-management-platform/types";
 import { generatePath, useParams } from "react-router-dom";
 import { useListMCPProxies } from "@agent-management-platform/api-client";
-import { Server } from "@wso2/oxygen-ui-icons-react";
+import { Plug, Server } from "@wso2/oxygen-ui-icons-react";
 
 // Route-map shorthands (absolute paths, used for both routes and links).
 const orgNav = absoluteRouteMap.children.org.children;
@@ -94,7 +93,7 @@ export const mcpProxiesPlugin: PluginManifest = {
       section: "resources",
       order: 20,
       label: "MCP servers",
-      icon: MCPLogo,
+      icon: Plug,
       route: orgNav.mcpProxies,
       useActivation: useResourcesNav,
     },

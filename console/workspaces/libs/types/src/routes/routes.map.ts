@@ -35,6 +35,66 @@ export const rootRouteMap: AppRoute = {
                     index: true,
                     children: {},
                 },
+                models: {
+                    path: 'models',
+                    index: true,
+                    children: {},
+                },
+                catalog: {
+                    path: 'catalog',
+                    index: true,
+                    children: {},
+                },
+                credentials: {
+                    path: 'credentials',
+                    index: true,
+                    children: {},
+                },
+                analytics: {
+                    path: 'analytics',
+                    index: true,
+                    children: {},
+                },
+                traces: {
+                    path: 'traces',
+                    index: true,
+                    children: {},
+                },
+                logs: {
+                    path: 'logs',
+                    index: true,
+                    children: {},
+                },
+                metrics: {
+                    path: 'metrics',
+                    index: true,
+                    children: {},
+                },
+                monitors: {
+                    path: 'monitors',
+                    index: true,
+                    children: {},
+                },
+                tokenIdpConfigs: {
+                    path: 'token-idp-configs',
+                    index: true,
+                    children: {},
+                },
+                budgets: {
+                    path: 'budgets',
+                    index: true,
+                    children: {},
+                },
+                priceCatalog: {
+                    path: 'price-catalog',
+                    index: true,
+                    children: {},
+                },
+                apiPortal: {
+                    path: 'api-portal',
+                    index: true,
+                    children: {},
+                },
                 profile: {
                     path: 'profile',
                     index: true,
@@ -243,6 +303,11 @@ export const rootRouteMap: AppRoute = {
                 },
                 newProject: {
                     path: 'newProject',
+                    index: true,
+                    children: {},
+                },
+                orgAgents: {
+                    path: 'agents',
                     index: true,
                     children: {},
                 },

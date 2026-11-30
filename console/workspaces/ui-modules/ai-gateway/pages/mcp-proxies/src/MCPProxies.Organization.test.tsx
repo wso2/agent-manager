@@ -145,7 +145,8 @@ describe("MCPProxiesOrganization list", () => {
   it("asks for confirmation and deletes the server on confirm", () => {
     renderAt("/org/acme/mcp-proxies");
 
-    fireEvent.click(screen.getAllByRole("button", { name: "Delete MCP Server" })[0]);
+    // The row reveals Delete on hover, so the button is in the DOM but CSS-hidden.
+    fireEvent.click(screen.getAllByRole("button", { name: "Delete", hidden: true })[0]);
 
     expect(hoisted.addConfirmation).toHaveBeenCalledTimes(1);
     const confirmation = hoisted.addConfirmation.mock.calls[0][0];
@@ -158,7 +159,7 @@ describe("MCPProxiesOrganization list", () => {
       orgName: "acme",
       proxyId: "github",
     });
-    // The click on the delete cell must not also open the row.
+    // The click on Delete must not also open the row.
     expect(screen.getByTestId("location")).toHaveTextContent(
       "/org/acme/mcp-proxies",
     );
@@ -196,7 +197,7 @@ describe("MCPProxiesOrganization list", () => {
       screen.queryByRole("link", { name: "Register MCP server" }),
     ).not.toBeInTheDocument();
     expect(
-      screen.queryByRole("button", { name: "Delete MCP Server" }),
+      screen.queryByRole("button", { name: "Delete", hidden: true }),
     ).not.toBeInTheDocument();
   });
 });

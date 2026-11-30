@@ -32,6 +32,4 @@ export { AddLLMProviderComponent, ProviderDisplay } from './AddLLMProvider.Compo
 export { ViewLLMProviderComponent } from './ViewLLMProvider.Component';
 export { ViewMCPServerComponent } from './ViewMCPServer.Component';
 export { AgentSetupChecklist } from './overview/AgentSetupChecklist';
-export { AgentApiKeyAction } from './overview/ViewApiKeyButton';
-export { EnvAgentCardSummary } from './overview/EnvAgentCardSummary';
-export { EnvConfigsSection } from './overview/EnvConfigsSection';
+export { EnvAgentMap } from './overview/EnvAgentMap';

@@ -19,7 +19,7 @@
 // Plugin manifest. The shell imports this module eagerly, so it must not import
 // the page components: they are reached only through the dynamic import() in
 // `load`, which keeps them in their own chunk.
-import { Network } from "@wso2/oxygen-ui-icons-react";
+import { Waypoints } from "@wso2/oxygen-ui-icons-react";
 import {
   absoluteRouteMap,
   PLUGIN_API_VERSION,
@@ -52,7 +52,7 @@ export const gatewaysPlugin: PluginManifest = {
       section: "infrastructure",
       order: 10,
       label: "Gateways",
-      icon: Network,
+      icon: Waypoints,
       route: absoluteRouteMap.children.org.children.gateways,
     },
   ],

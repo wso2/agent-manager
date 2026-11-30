@@ -41,14 +41,6 @@ export const configureAgentPlugin: PluginManifest = {
   apiVersion: PLUGIN_API_VERSION,
   contributions: [
     {
-      // Agent overview, per environment: "View API key" above the sections once set up.
-      type: "panel",
-      id: "overview-api-key-action",
-      mountPoint: PLUGIN_MOUNT_POINTS.agentOverviewEnvironment,
-      order: 5,
-      load: () => import("./index").then((m) => ({ default: m.AgentApiKeyAction as ComponentType })),
-    },
-    {
       // Agent overview, per environment: first-run checklist while nothing is configured.
       type: "panel",
       id: "overview-setup-checklist",
@@ -57,20 +49,13 @@ export const configureAgentPlugin: PluginManifest = {
       load: () => import("./index").then((m) => ({ default: m.AgentSetupChecklist as ComponentType })),
     },
     {
-      // Agent overview, per environment: the A2A agent card.
+      // Agent overview, per environment: the agent map (interfaces, skills, LLM providers,
+      // MCP servers), once the first-run checklist is done.
       type: "panel",
-      id: "overview-agent-card",
+      id: "overview-agent-map",
       mountPoint: PLUGIN_MOUNT_POINTS.agentOverviewEnvironment,
       order: 20,
-      load: () => import("./index").then((m) => ({ default: m.EnvAgentCardSummary as ComponentType })),
-    },
-    {
-      // Agent overview, per environment: LLM provider and MCP server configs.
-      type: "panel",
-      id: "overview-configs",
-      mountPoint: PLUGIN_MOUNT_POINTS.agentOverviewEnvironment,
-      order: 50,
-      load: () => import("./index").then((m) => ({ default: m.EnvConfigsSection as ComponentType })),
+      load: () => import("./index").then((m) => ({ default: m.EnvAgentMap as ComponentType })),
     },
     {
       type: "route",

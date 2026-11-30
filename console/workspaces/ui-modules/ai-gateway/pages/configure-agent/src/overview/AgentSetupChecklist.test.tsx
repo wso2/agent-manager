@@ -39,7 +39,6 @@ import {
   useListAgentModelConfigs,
 } from "@agent-management-platform/api-client";
 import { AgentSetupChecklist } from "./AgentSetupChecklist";
-import { AgentApiKeyAction } from "./ViewApiKeyButton";
 
 const BASE = "/org/org/project/proj/agents/agent";
 
@@ -74,20 +73,6 @@ const renderChecklist = () =>
   render(
     <MemoryRouter initialEntries={[BASE]}>
       <AgentSetupChecklist orgId="org" projectId="proj" agentId="agent" envId="dev" />
-      <Where />
-    </MemoryRouter>,
-  );
-
-const renderApiKeyAction = (external = true) =>
-  render(
-    <MemoryRouter initialEntries={[BASE]}>
-      <AgentApiKeyAction
-        orgId="org"
-        projectId="proj"
-        agentId="agent"
-        envId="dev"
-        external={external}
-      />
       <Where />
     </MemoryRouter>,
   );
@@ -166,50 +151,5 @@ describe("AgentSetupChecklist", () => {
     renderChecklist();
 
     expect(screen.queryByText("Set up your agent")).not.toBeInTheDocument();
-  });
-});
-
-describe("AgentApiKeyAction", () => {
-  it("offers View API key once the agent is set up", () => {
-    setup({ models: list(1) });
-    renderApiKeyAction();
-
-    fireEvent.click(screen.getByRole("button", { name: "View API key" }));
-
-    expect(screen.getByTestId("where")).toHaveTextContent(`${BASE}?setup=true`);
-  });
-
-  it("leaves the button to the checklist while the checklist is showing", () => {
-    setup();
-    renderApiKeyAction();
-
-    expect(screen.queryByRole("button", { name: "View API key" })).not.toBeInTheDocument();
-  });
-
-  it("waits until the setup state is known", () => {
-    setup({ models: { data: undefined, isError: false } });
-    renderApiKeyAction();
-
-    expect(screen.queryByRole("button", { name: "View API key" })).not.toBeInTheDocument();
-  });
-
-  it("is only for externally hosted agents", () => {
-    setup({ models: list(1) });
-    renderApiKeyAction(false);
-
-    expect(screen.queryByRole("button", { name: "View API key" })).not.toBeInTheDocument();
-  });
-
-  it("still offers View API key when a list fails to load", () => {
-    setup({ mcps: list(0, true) });
-    renderApiKeyAction();
-    expect(screen.getByRole("button", { name: "View API key" })).toBeInTheDocument();
-  });
-
-  it("offers View API key without write access", () => {
-    mocks.canWrite = false;
-    setup();
-    renderApiKeyAction();
-    expect(screen.getByRole("button", { name: "View API key" })).toBeInTheDocument();
   });
 });

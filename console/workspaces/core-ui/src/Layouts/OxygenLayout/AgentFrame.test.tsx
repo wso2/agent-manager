@@ -145,7 +145,7 @@ describe("AgentFrameHeader", { timeout: 30000 }, () => {
     expect(document.querySelectorAll(".MuiDivider-root")).toHaveLength(1);
   });
 
-  it("breadcrumbs Agents / name / active tab", () => {
+  it("breadcrumbs Agents / name, without the active tab", () => {
     renderHeader();
     const crumbs = screen.getByRole("navigation", { name: "Breadcrumb" });
     expect(within(crumbs).getByRole("link", { name: "Agents" })).toHaveAttribute(
@@ -153,7 +153,7 @@ describe("AgentFrameHeader", { timeout: 30000 }, () => {
       "/org/acme/project/shop/agents",
     );
     expect(within(crumbs).getByText("Support Bot")).toBeInTheDocument();
-    expect(within(crumbs).getByText("Overview")).toBeInTheDocument();
+    expect(within(crumbs).queryByText("Overview")).not.toBeInTheDocument();
   });
 
   it("starts the breadcrumb at Overview when the agent was opened from the project overview", () => {

@@ -16,20 +16,12 @@
  */
 
 import { useMemo, useState, type ReactNode } from "react";
-import {
-  Avatar,
-  IconButton,
-  ListingTable,
-  Stack,
-  Tooltip,
-  Typography,
-} from "@wso2/oxygen-ui";
+import { Box, Button, Stack } from "@wso2/oxygen-ui";
 import { Plus, Trash } from "@wso2/oxygen-ui-icons-react";
 import { generatePath, useNavigate, useParams } from "react-router-dom";
 import { useDeleteMCPProxy, useListMCPProxies } from "@agent-management-platform/api-client";
 import {
   formatRelativeTime,
-  getAvatarInitials,
   ResourceListShell,
   useConfirmationDialog,
   MCPLogo,
@@ -39,6 +31,18 @@ import {
   type MCPProxyListItem,
 } from "@agent-management-platform/types";
 import { useResourceAccess } from "@agent-management-platform/feature-management";
+import { ResourceTable } from "@agent-management-platform/views";
+
+/** As on the agents table: the timestamp swaps for Delete on hover/focus; touch shows both. */
+const ROW_HOVER_SX = {
+  "& .mcp-actions": { display: "none" },
+  "&:hover .mcp-updated, &:focus-within .mcp-updated": { display: "none" },
+  "&:hover .mcp-actions, &:focus-within .mcp-actions": { display: "flex" },
+  "@media (hover: none)": {
+    "& .mcp-updated": { display: "flex", mr: 1 },
+    "& .mcp-actions": { display: "flex" },
+  },
+} as const;
 
 interface MCPProxyTableProps {
   /** CTA shown in the empty state; the page owns how a server gets registered. */
@@ -76,6 +80,7 @@ export function MCPProxyTable({ createAction }: MCPProxyTableProps) {
   return (
     <ResourceListShell
       resourceName="mcp-proxies"
+      contentSpacing={1}
       searchValue={searchValue}
       onSearchChange={setSearchValue}
       searchPlaceholder="Search MCP servers"
@@ -95,29 +100,26 @@ export function MCPProxyTable({ createAction }: MCPProxyTableProps) {
         description: "Try a different keyword or clear the search filter.",
       }}
     >
-      <ListingTable variant="card">
-        <ListingTable.Head>
-          <ListingTable.Row>
-            <ListingTable.Cell>Name</ListingTable.Cell>
-            <ListingTable.Cell width="160px">Version</ListingTable.Cell>
-            <ListingTable.Cell width="140px" align="right">
+      <ResourceTable>
+        <ResourceTable.Head>
+          <ResourceTable.Row variant="table">
+            <ResourceTable.Cell>Name</ResourceTable.Cell>
+            <ResourceTable.Cell width="160px">Version</ResourceTable.Cell>
+            <ResourceTable.Cell width="160px" align="right">
               Last Updated
-            </ListingTable.Cell>
-            <ListingTable.Cell width="96px" align="right">
-              Actions
-            </ListingTable.Cell>
-          </ListingTable.Row>
-        </ListingTable.Head>
-        <ListingTable.Body>
+            </ResourceTable.Cell>
+          </ResourceTable.Row>
+        </ResourceTable.Head>
+        <ResourceTable.Body>
           {filteredProxies.map((proxy: MCPProxyListItem) => {
             const displayName = proxy.name ?? proxy.id ?? "MCP Server";
             const proxyId = proxy.id;
             return (
-              <ListingTable.Row
+              <ResourceTable.Row
                 key={proxyId ?? displayName}
-                variant="card"
                 hover
                 clickable={!!proxyId}
+                sx={proxyId && canWrite ? ROW_HOVER_SX : undefined}
                 onClick={() => {
                   if (!proxyId) return;
                   navigate(
@@ -129,70 +131,52 @@ export function MCPProxyTable({ createAction }: MCPProxyTableProps) {
                   );
                 }}
               >
-                <ListingTable.Cell>
-                  <Stack direction="row" alignItems="center" spacing={2}>
-                    <Avatar
-                      sx={{
-                        bgcolor: "primary.main",
-                        color: "primary.contrastText",
-                        fontSize: 16,
-                        height: 36,
-                        width: 36,
-                        flexShrink: 0,
-                      }}
-                    >
-                      {getAvatarInitials(displayName, { fallback: "MS" })}
-                    </Avatar>
-                    <Typography variant="body2" fontWeight={500} noWrap>
-                      {displayName}
-                    </Typography>
+                <ResourceTable.Cell>
+                  <ResourceTable.Name name={displayName} />
+                </ResourceTable.Cell>
+                <ResourceTable.Cell>
+                  <ResourceTable.Text>{proxy.version ?? "-"}</ResourceTable.Text>
+                </ResourceTable.Cell>
+                <ResourceTable.Cell align="right">
+                  <Stack direction="row" alignItems="center" justifyContent="flex-end">
+                    <ResourceTable.Time className="mcp-updated">
+                      {formatRelativeTime(proxy.updatedAt)}
+                    </ResourceTable.Time>
+                    {proxyId && canWrite ? (
+                      <Box className="mcp-actions">
+                        <Button
+                          variant="outlined"
+                          color="error"
+                          size="small"
+                          startIcon={<Trash size={14} />}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            addConfirmation({
+                              analytics: { entity: "mcp-proxy", action: "delete" },
+                              title: "Delete MCP Server",
+                              description: `Are you sure you want to delete ${displayName}? This action cannot be undone.`,
+                              confirmButtonText: "Delete",
+                              confirmButtonColor: "error",
+                              confirmButtonIcon: <Trash size={16} />,
+                              onConfirm: () =>
+                                deleteMCPProxy({
+                                  orgName: orgId,
+                                  proxyId,
+                                }),
+                            });
+                          }}
+                        >
+                          Delete
+                        </Button>
+                      </Box>
+                    ) : null}
                   </Stack>
-                </ListingTable.Cell>
-                <ListingTable.Cell>
-                  <Typography variant="body2">
-                    {proxy.version ?? "-"}
-                  </Typography>
-                </ListingTable.Cell>
-                <ListingTable.Cell align="right">
-                  <Typography variant="caption" color="text.secondary">
-                    {formatRelativeTime(proxy.updatedAt)}
-                  </Typography>
-                </ListingTable.Cell>
-                <ListingTable.Cell
-                  align="right"
-                  onClick={(event) => event.stopPropagation()}
-                >
-                  {proxyId && canWrite ? (
-                    <Tooltip title="Delete MCP Server">
-                      <IconButton
-                        color="error"
-                        size="small"
-                        onClick={() =>
-                          addConfirmation({
-                            analytics: { entity: "mcp-proxy", action: "delete" },
-                            title: "Delete MCP Server",
-                            description: `Are you sure you want to delete ${displayName}? This action cannot be undone.`,
-                            confirmButtonText: "Delete",
-                            confirmButtonColor: "error",
-                            confirmButtonIcon: <Trash size={16} />,
-                            onConfirm: () =>
-                              deleteMCPProxy({
-                                orgName: orgId,
-                                proxyId,
-                              }),
-                          })
-                        }
-                      >
-                        <Trash size={16} />
-                      </IconButton>
-                    </Tooltip>
-                  ) : null}
-                </ListingTable.Cell>
-              </ListingTable.Row>
+                </ResourceTable.Cell>
+              </ResourceTable.Row>
             );
           })}
-        </ListingTable.Body>
-      </ListingTable>
+        </ResourceTable.Body>
+      </ResourceTable>
     </ResourceListShell>
   );
 }

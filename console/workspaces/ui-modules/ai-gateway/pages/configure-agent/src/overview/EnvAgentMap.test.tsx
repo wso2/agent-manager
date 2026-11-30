@@ -1,0 +1,260 @@
+/**
+ * Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+ *
+ * WSO2 LLC. licenses this file to you under the Apache License,
+ * Version 2.0 (the "License"); you may not use this file except
+ * in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing,
+ * software distributed under the License is distributed on an
+ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+ * KIND, either express or implied.  See the License for the
+ * specific language governing permissions and limitations
+ * under the License.
+ */
+
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import { MemoryRouter, useLocation } from "react-router-dom";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { ReactNode } from "react";
+
+type Item = {
+  uuid: string;
+  name: string;
+  type: string;
+  envMappings?: Record<string, { configuration: Record<string, string> }>;
+};
+
+const state = vi.hoisted(() => ({
+  canWrite: true,
+  agent: {} as Record<string, unknown>,
+  card: { data: undefined as unknown, isLoading: false, isError: false },
+  llmList: { data: undefined as unknown, isError: false },
+  mcpList: { data: undefined as unknown, isError: false },
+  mapProps: undefined as undefined | Record<string, unknown>,
+}));
+
+vi.mock("@agent-management-platform/api-client", () => ({
+  useGetAgent: () => ({ data: state.agent }),
+  // Like the real hook, a disabled query (not an A2A agent) has no data.
+  useGetAgentCard: (_params: unknown, options?: { enabled?: boolean }) =>
+    options?.enabled === false ? { data: undefined, isLoading: false, isError: false } : state.card,
+  useListAgentModelConfigs: () => state.llmList,
+  useListAgentMCPConfigs: () => state.mcpList,
+  useListCatalogLLMProviders: () => ({
+    data: { entries: [{ handle: "openai-prov", template: "openai" }] },
+  }),
+  useListLLMProviderTemplates: () => ({
+    data: { templates: [{ id: "openai", name: "OpenAI", metadata: { logoUrl: "/openai.svg" } }] },
+  }),
+  // No per-config hooks (config details, MCP proxies): the map is built from the two
+  // config lists, and calling anything else would fail here.
+}));
+vi.mock("@agent-management-platform/feature-management", () => ({
+  useResourceAccess: () => ({ canWrite: state.canWrite }),
+}));
+// The map itself is tested in shared-component; here, what the panel hands it.
+vi.mock("@agent-management-platform/shared-component", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  AgentMap: (props: Record<string, unknown> & { actions?: ReactNode }) => {
+    state.mapProps = props;
+    return <div data-testid="agent-map">{props.actions}</div>;
+  },
+}));
+
+import { EnvAgentMap } from "./EnvAgentMap";
+
+const BASE = "/org/o/project/p/agents/a";
+const EXTERNAL = {
+  displayName: "Notes Agent",
+  provisioning: { type: "external" },
+  agentType: { type: "external-agent-api" },
+};
+const PLATFORM_CHAT = {
+  displayName: "Chat Bot",
+  provisioning: { type: "internal" },
+  agentType: { type: "agent-api", subType: "chat-api" },
+};
+
+const list = (items: Item[]) => ({
+  data: { configs: items, pagination: { count: items.length } },
+  isError: false,
+});
+const llm = (uuid: string, name: string, env = "dev", providerName = "openai-prov"): Item => ({
+  uuid,
+  name,
+  type: "llm",
+  envMappings: { [env]: { configuration: { providerName } } },
+});
+const mcp = (uuid: string, name: string, configuration: Record<string, string>, env = "dev"): Item => ({
+  uuid,
+  name,
+  type: "mcp",
+  envMappings: { [env]: { configuration } },
+});
+
+const Where = () => {
+  const location = useLocation();
+  return <div data-testid="where">{`${location.pathname}${location.search}`}</div>;
+};
+
+const renderPanel = (external = true) =>
+  render(
+    <MemoryRouter initialEntries={[BASE]}>
+      <EnvAgentMap orgId="o" projectId="p" agentId="a" envId="dev" external={external} />
+      <Where />
+    </MemoryRouter>,
+  );
+
+const map = () => state.mapProps as Record<string, never> & {
+  models: { name: string; subtitle?: string; avatarSrc?: string; onClick?: () => void }[];
+  mcpServers: { name: string; subtitle?: string; onClick?: () => void }[];
+};
+
+beforeEach(() => {
+  state.canWrite = true;
+  state.agent = EXTERNAL;
+  state.card = {
+    data: {
+      card: {
+        supportedInterfaces: [{ url: "http://localhost:9199/rpc", protocolBinding: "JSONRPC" }],
+        skills: [{ name: "Summarize notes" }],
+      },
+    },
+    isLoading: false,
+    isError: false,
+  };
+  state.llmList = list([llm("l1", "chat")]);
+  state.mcpList = list([]);
+  state.mapProps = undefined;
+});
+
+describe("EnvAgentMap", () => {
+  it("draws the agent with its card's interfaces and skills", () => {
+    renderPanel();
+    expect(map().agent).toEqual({ name: "Notes Agent", subtitle: "External · A2A" });
+    expect(map().interfaces).toEqual([
+      { url: "http://localhost:9199/rpc", binding: "JSONRPC" },
+    ]);
+    expect(map().skills).toEqual([{ name: "Summarize notes" }]);
+  });
+
+  it("shows only the LLM providers deployed to this environment, with their logos", () => {
+    state.llmList = list([
+      llm("l1", "chat"),
+      llm("l2", "prod-only", "prod"),
+      { uuid: "l3", name: "unbound", type: "llm" },
+    ]);
+    renderPanel();
+    expect(map().models.map((m) => [m.name, m.subtitle, m.avatarSrc])).toEqual([
+      ["chat", "OpenAI", "/openai.svg"],
+    ]);
+  });
+
+  it("opens an LLM provider from the map", () => {
+    renderPanel();
+    act(() => map().models[0].onClick?.());
+    expect(screen.getByTestId("where")).toHaveTextContent(
+      `${BASE}/configure/llm-providers/view/l1`,
+    );
+  });
+
+  it("names a provider that isn't in the catalog by its handle", () => {
+    state.llmList = list([llm("l1", "chat", "dev", "custom-prov")]);
+    renderPanel();
+    expect(map().models.map((m) => [m.name, m.subtitle, m.avatarSrc])).toEqual([
+      ["chat", "custom-prov", undefined],
+    ]);
+  });
+
+  it("shows every MCP server from the list, with the server it binds to", () => {
+    state.mcpList = list([
+      mcp("m1", "notes-mcp", { proxyName: "multi-agent-notes-mcp" }),
+      mcp("m2", "github-mcp", { proxyId: "multi-agent-github-mcp" }),
+      mcp("m3", "prod-only", { proxyName: "x" }, "prod"),
+    ]);
+    renderPanel();
+    expect(map().mcpServers.map((m) => [m.name, m.subtitle])).toEqual([
+      ["notes-mcp", "multi-agent-notes-mcp"],
+      ["github-mcp", "multi-agent-github-mcp"],
+    ]);
+    // MCP servers have no logo: a plain initial, no brand colour.
+    expect(map().mcpServers[0]).not.toHaveProperty("avatarColor");
+  });
+
+  it("opens an MCP server from the map", () => {
+    state.mcpList = list([mcp("m1", "notes-mcp", { proxyName: "p" })]);
+    renderPanel();
+    act(() => map().mcpServers[0].onClick?.());
+    expect(screen.getByTestId("where")).toHaveTextContent(`${BASE}/configure/mcp-proxies/view/m1`);
+  });
+
+  it("adds LLM providers and MCP servers from the map", () => {
+    renderPanel();
+    act(() => (map().onAddModel as () => void)());
+    expect(screen.getByTestId("where")).toHaveTextContent(`${BASE}/configure?tab=llm`);
+    act(() => (map().onAddMcpServer as () => void)());
+    expect(screen.getByTestId("where")).toHaveTextContent(`${BASE}/configure?tab=tools`);
+  });
+
+  it("says when a config list fails, and offers no Add for it", () => {
+    state.llmList = { data: undefined, isError: true };
+    renderPanel();
+    expect(screen.getByRole("alert")).toHaveTextContent("Unable to load the agent's LLM providers");
+    expect(map().onAddModel).toBeUndefined();
+    expect(map().onAddMcpServer).toBeDefined();
+  });
+
+  it("offers nothing to add without write access", () => {
+    state.canWrite = false;
+    renderPanel();
+    expect(map().onAddModel).toBeUndefined();
+    expect(map().onAddMcpServer).toBeUndefined();
+    expect(map().onAddInterface).toBeUndefined();
+  });
+
+  it("offers to register the agent card in the interfaces' place when there is none", () => {
+    state.card = { data: null, isLoading: false, isError: false };
+    renderPanel();
+    expect(map().interfaces).toEqual([]);
+    act(() => (map().onAddInterface as () => void)());
+    expect(screen.getByTestId("where")).toHaveTextContent(`${BASE}/configure?tab=a2a&env=dev`);
+  });
+
+  it("offers to add an interface beside the card's existing ones", () => {
+    renderPanel();
+    expect(map().interfaces).toHaveLength(1);
+    act(() => (map().onAddInterface as () => void)());
+    expect(screen.getByTestId("where")).toHaveTextContent(`${BASE}/configure?tab=a2a&env=dev`);
+  });
+
+  it("draws a platform chat agent without A2A interfaces or skills", () => {
+    state.agent = PLATFORM_CHAT;
+    renderPanel(false);
+    expect(map().agent).toEqual({ name: "Chat Bot", subtitle: "Platform · Chat" });
+    expect(map().interfaces).toEqual([]);
+    expect(map().onAddInterface).toBeUndefined();
+  });
+
+  it("puts View API key in the map's header for an external agent", () => {
+    renderPanel();
+    fireEvent.click(screen.getByRole("button", { name: "View API key" }));
+    expect(screen.getByTestId("where")).toHaveTextContent(`${BASE}?setup=true`);
+  });
+
+  it("has no View API key for a platform-hosted agent", () => {
+    state.agent = PLATFORM_CHAT;
+    renderPanel(false);
+    expect(screen.queryByRole("button", { name: "View API key" })).not.toBeInTheDocument();
+  });
+
+  it("leaves the page to the setup checklist while nothing is configured", () => {
+    state.llmList = list([]);
+    state.card = { data: null, isLoading: false, isError: false };
+    renderPanel();
+    expect(screen.queryByTestId("agent-map")).not.toBeInTheDocument();
+  });
+});

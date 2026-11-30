@@ -156,6 +156,7 @@ export function agentConfigListFromDocuments(
         projectName: c.projectName,
         createdAt: c.createdAt,
         updatedAt: c.updatedAt,
+        envMappings: c.envMappings,
       };
     }),
     pagination: page.pagination,

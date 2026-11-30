@@ -16,13 +16,13 @@
  * under the License.
  */
 
-import { Box, Button } from "@wso2/oxygen-ui";
+import { Button } from "@wso2/oxygen-ui";
 import { KeyRound } from "@wso2/oxygen-ui-icons-react";
 import { useSearchParams } from "react-router-dom";
-import { SETUP_SEARCH_PARAM, useAgentSetupState } from "./useAgentSetupState";
+import { SETUP_SEARCH_PARAM } from "./useAgentSetupState";
 
 /** Opens the agent setup drawer, which the agent overview shows for `?setup=true`. */
-export function ViewApiKeyButton() {
+export function ViewApiKeyButton({ variant = "text" }: { variant?: "text" | "outlined" }) {
   const [, setSearchParams] = useSearchParams();
   const open = () =>
     setSearchParams(
@@ -34,35 +34,14 @@ export function ViewApiKeyButton() {
       { replace: true },
     );
   return (
-    <Button variant="text" size="small" startIcon={<KeyRound size={16} />} onClick={open}>
+    <Button
+      variant={variant}
+      size="small"
+      startIcon={<KeyRound size={16} />}
+      onClick={open}
+      sx={variant === "outlined" ? { borderRadius: 999 } : undefined}
+    >
       View API key
     </Button>
-  );
-}
-
-interface AgentApiKeyActionProps {
-  orgId: string;
-  projectId: string;
-  agentId: string;
-  envId: string;
-  external?: boolean;
-}
-
-/**
- * Overview panel: "View API key" at the top right, above the agent's sections. Only for
- * externally hosted agents, and only once the first-run checklist is gone (the checklist
- * carries its own button in its title row), so there is one button at a time.
- */
-export function AgentApiKeyAction({
-  orgId, projectId, agentId, envId, external,
-}: AgentApiKeyActionProps) {
-  const { status } = useAgentSetupState(orgId, projectId, agentId, envId);
-  if (!external || status !== "done") {
-    return null;
-  }
-  return (
-    <Box display="flex" justifyContent="flex-end" sx={{ mb: 1.5 }}>
-      <ViewApiKeyButton />
-    </Box>
   );
 }

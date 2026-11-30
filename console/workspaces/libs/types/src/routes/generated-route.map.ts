@@ -16,6 +16,66 @@ export const generatedRouteMap =  {
           "wildPath": "/org/:orgId/home/*",
           "children": {}
         },
+        "models": {
+          "path": "/org/:orgId/models",
+          "wildPath": "/org/:orgId/models/*",
+          "children": {}
+        },
+        "catalog": {
+          "path": "/org/:orgId/catalog",
+          "wildPath": "/org/:orgId/catalog/*",
+          "children": {}
+        },
+        "credentials": {
+          "path": "/org/:orgId/credentials",
+          "wildPath": "/org/:orgId/credentials/*",
+          "children": {}
+        },
+        "analytics": {
+          "path": "/org/:orgId/analytics",
+          "wildPath": "/org/:orgId/analytics/*",
+          "children": {}
+        },
+        "traces": {
+          "path": "/org/:orgId/traces",
+          "wildPath": "/org/:orgId/traces/*",
+          "children": {}
+        },
+        "logs": {
+          "path": "/org/:orgId/logs",
+          "wildPath": "/org/:orgId/logs/*",
+          "children": {}
+        },
+        "metrics": {
+          "path": "/org/:orgId/metrics",
+          "wildPath": "/org/:orgId/metrics/*",
+          "children": {}
+        },
+        "monitors": {
+          "path": "/org/:orgId/monitors",
+          "wildPath": "/org/:orgId/monitors/*",
+          "children": {}
+        },
+        "tokenIdpConfigs": {
+          "path": "/org/:orgId/token-idp-configs",
+          "wildPath": "/org/:orgId/token-idp-configs/*",
+          "children": {}
+        },
+        "budgets": {
+          "path": "/org/:orgId/budgets",
+          "wildPath": "/org/:orgId/budgets/*",
+          "children": {}
+        },
+        "priceCatalog": {
+          "path": "/org/:orgId/price-catalog",
+          "wildPath": "/org/:orgId/price-catalog/*",
+          "children": {}
+        },
+        "apiPortal": {
+          "path": "/org/:orgId/api-portal",
+          "wildPath": "/org/:orgId/api-portal/*",
+          "children": {}
+        },
         "profile": {
           "path": "/org/:orgId/profile",
           "wildPath": "/org/:orgId/profile/*",
@@ -225,6 +285,11 @@ export const generatedRouteMap =  {
         "newProject": {
           "path": "/org/:orgId/newProject",
           "wildPath": "/org/:orgId/newProject/*",
+          "children": {}
+        },
+        "orgAgents": {
+          "path": "/org/:orgId/agents",
+          "wildPath": "/org/:orgId/agents/*",
           "children": {}
         },
         "projectListing": {

@@ -17,6 +17,7 @@
  */
 
 export * from "./AgentTypeChips";
+export * from "./AgentMap";
 export * from "./CodeBlock";
 export * from "./CollapsibleSection";
 export * from "./EnvironmentVariable";

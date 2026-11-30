@@ -18,14 +18,11 @@
 
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import {
-  Avatar,
   Box,
   Button,
   Chip,
-  ListingTable,
   Stack,
   TablePagination,
-  Typography,
 } from "@wso2/oxygen-ui";
 import { ServerCog, Trash } from "@wso2/oxygen-ui-icons-react";
 import { generatePath, useNavigate, useParams } from "react-router-dom";
@@ -40,7 +37,7 @@ import {
   useConfirmationDialog,
 } from "@agent-management-platform/shared-component";
 import { absoluteRouteMap } from "@agent-management-platform/types";
-import { FadeIn } from "@agent-management-platform/views";
+import { FadeIn, ResourceTable } from "@agent-management-platform/views";
 import { useResourceAccess } from "@agent-management-platform/feature-management";
 
 interface LLMProviderTableProps {
@@ -129,6 +126,7 @@ export function LLMProviderTable({ createAction }: LLMProviderTableProps) {
   return (
     <ResourceListShell
       resourceName="llm-providers"
+      contentSpacing={1}
       searchValue={searchValue}
       onSearchChange={setSearchValue}
       searchPlaceholder="Search providers"
@@ -150,19 +148,19 @@ export function LLMProviderTable({ createAction }: LLMProviderTableProps) {
       }}
     >
       <Stack>
-        <ListingTable variant="card">
-          <ListingTable.Head>
-            <ListingTable.Row>
-              <ListingTable.Cell width="300px">Name</ListingTable.Cell>
-              <ListingTable.Cell align="left" width="120px">
+        <ResourceTable>
+          <ResourceTable.Head>
+            <ResourceTable.Row variant="table">
+              <ResourceTable.Cell width="300px">Name</ResourceTable.Cell>
+              <ResourceTable.Cell align="left" width="120px">
                 Template
-              </ListingTable.Cell>
-              <ListingTable.Cell width="140px" align="right">
+              </ResourceTable.Cell>
+              <ResourceTable.Cell width="140px" align="right">
                 Last Updated
-              </ListingTable.Cell>
-            </ListingTable.Row>
-          </ListingTable.Head>
-          <ListingTable.Body>
+              </ResourceTable.Cell>
+            </ResourceTable.Row>
+          </ResourceTable.Head>
+          <ResourceTable.Body>
             {paginated.map((provider) => {
               const displayName =
                 provider.name ??
@@ -171,9 +169,8 @@ export function LLMProviderTable({ createAction }: LLMProviderTableProps) {
               const templateDisplayName =
                 templateDisplayNameMap[provider.template] ?? provider.template;
               return (
-                <ListingTable.Row
+                <ResourceTable.Row
                   key={provider.uuid}
-                  variant="card"
                   hover
                   clickable
                   onClick={() =>
@@ -191,27 +188,11 @@ export function LLMProviderTable({ createAction }: LLMProviderTableProps) {
                   onBlur={() => setHoveredId(null)}
                 >
                   {/* Name */}
-                  <ListingTable.Cell>
-                    <Stack direction="row" alignItems="center" spacing={2}>
-                      <Avatar
-                        sx={{
-                          bgcolor: "primary.main",
-                          color: "primary.contrastText",
-                          fontSize: 16,
-                          height: 36,
-                          width: 36,
-                          flexShrink: 0,
-                        }}
-                      >
-                        {displayName.charAt(0).toUpperCase()}
-                      </Avatar>
-                      <Typography variant="body2" fontWeight={500}>
-                        {displayName}
-                      </Typography>
-                    </Stack>
-                  </ListingTable.Cell>
+                  <ResourceTable.Cell>
+                    <ResourceTable.Name name={displayName} />
+                  </ResourceTable.Cell>
 
-                  <ListingTable.Cell align="left">
+                  <ResourceTable.Cell align="left">
                     <Chip
                       label={templateDisplayName}
                       size="small"
@@ -235,9 +216,9 @@ export function LLMProviderTable({ createAction }: LLMProviderTableProps) {
                       variant="outlined"
                       sx={{ maxWidth: 130 }}
                     />
-                  </ListingTable.Cell>
+                  </ResourceTable.Cell>
                   {/* Status + hover actions */}
-                  <ListingTable.Cell
+                  <ResourceTable.Cell
                     align="right"
                     onClick={(e) => e.stopPropagation()}
                   >
@@ -275,17 +256,17 @@ export function LLMProviderTable({ createAction }: LLMProviderTableProps) {
                             </Button>
                         </FadeIn>
                       ) : provider.createdAt ? (
-                        <Typography variant="caption" color="text.secondary">
+                        <ResourceTable.Time>
                           {formatRelativeTime(provider.createdAt)}
-                        </Typography>
+                        </ResourceTable.Time>
                       ) : null}
                     </Stack>
-                  </ListingTable.Cell>
-                </ListingTable.Row>
+                  </ResourceTable.Cell>
+                </ResourceTable.Row>
               );
             })}
-          </ListingTable.Body>
-        </ListingTable>
+          </ResourceTable.Body>
+        </ResourceTable>
       </Stack>
       {filteredProviders.length > 5 && (
         <TablePagination

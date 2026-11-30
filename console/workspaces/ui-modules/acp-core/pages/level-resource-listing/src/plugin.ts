@@ -47,6 +47,17 @@ export const resourceListingPlugin: PluginManifest = {
     },
     {
       type: "route",
+      id: "org-agents-page",
+      level: "org",
+      // Agents outside a project: pick the project first.
+      path: orgNav.orgAgents.path,
+      load: () =>
+        import("./index").then((m) => ({
+          default: m.AgentProjectPicker as ComponentType,
+        })),
+    },
+    {
+      type: "route",
       id: "agents-page",
       level: "project",
       path: orgNav.projects.children.agentListing.path,
@@ -63,17 +74,29 @@ export const resourceListingPlugin: PluginManifest = {
       order: 20,
       label: "Projects",
       icon: Box,
+      // Hidden inside a project: the header's project switcher is the way out there.
+      orgOnly: true,
       route: {
         path: orgNav.projectListing.path,
         wildPath: orgNav.projectListing.path,
       },
+      // Also a project's overview and edit pages; its agents highlight Agents
+      // and its events highlight Events.
+      activePaths: [
+        orgNav.newProject.path,
+        orgNav.projects.path,
+        orgNav.projects.children.edit.path,
+      ],
     },
     {
       type: "nav-item",
       id: "agents-nav",
-      level: "project",
-      section: "main",
-      order: 20,
+      // In the fixed org menu: the agents of the project in scope; outside any project,
+      // a page that asks which project.
+      level: "org",
+      section: "resources",
+      order: 10,
+      fallbackPath: orgNav.orgAgents.path,
       label: "Agents",
       icon: Bot,
       route: {
@@ -81,7 +104,7 @@ export const resourceListingPlugin: PluginManifest = {
         wildPath: orgNav.projects.children.agentListing.path,
       },
       // Stays highlighted inside any agent of the project.
-      activePaths: [orgNav.projects.children.agents.wildPath],
+      activePaths: [orgNav.projects.children.agents.wildPath, orgNav.orgAgents.path],
     },
   ],
 };

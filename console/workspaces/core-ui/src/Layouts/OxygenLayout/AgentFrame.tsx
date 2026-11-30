@@ -148,8 +148,8 @@ export function AgentFrameHeader({ actions }: AgentFrameHeaderProps) {
         >
           {firstCrumb.label}
         </Link>
-        <Typography color={activeTab ? "inherit" : "text.primary"}>{agentName}</Typography>
-        {activeTab && <Typography color="text.primary">{activeTab.label}</Typography>}
+        {/* Two levels: the tabs below already show which page of the agent this is. */}
+        <Typography color="text.primary">{agentName}</Typography>
       </Breadcrumbs>
 
       <Stack direction="row" alignItems="flex-start" spacing={2}>

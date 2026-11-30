@@ -20,7 +20,7 @@
 // the page components: they are reached only through the dynamic import() in
 // each `load`, which keeps them in the package's own chunk.
 import type { ComponentType } from "react";
-import { BrainCircuit, Brain } from "@wso2/oxygen-ui-icons-react";
+import { Brain, Network } from "@wso2/oxygen-ui-icons-react";
 import { useFeatureManagement, useResourceAccess } from "@agent-management-platform/feature-management";
 import {
   absoluteRouteMap,
@@ -111,9 +111,9 @@ export const llmProvidersPlugin: PluginManifest = {
       id: "nav",
       level: "org",
       section: "resources",
-      order: 10,
-      label: "LLM service providers",
-      icon: BrainCircuit,
+      order: 30,
+      label: "LLM providers",
+      icon: Network,
       route: orgNav.llmProviders,
       useActivation: useResourcesNav,
     },

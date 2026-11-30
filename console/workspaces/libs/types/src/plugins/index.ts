@@ -114,6 +114,31 @@ export interface PluginNavRoute {
   wildPath: string;
 }
 
+/**
+ * What a nav item's feature needs before it can be used.
+ *
+ * - "config-module": a server module turned on in the server's configuration (amp.yaml or
+ *   the environment), e.g. Agent Identity. The item opens a dialog saying so.
+ * - "ui-module": a console UI module installed from the AI module manager. Reserved: not
+ *   acted on yet.
+ */
+export type PluginNavRequirement =
+  | {
+      type: "config-module";
+      /** The module's display name, e.g. "Agent Identity". */
+      module: string;
+      /**
+       * Docs page on enabling it, appended to the runtime config's docsUrl;
+       * the docs home if unset.
+       */
+      docsPath?: string;
+    }
+  | {
+      type: "ui-module";
+      /** The UI module's id, e.g. "ai-observability". */
+      module: string;
+    };
+
 /** A left-navigation entry. */
 export interface PluginNavItemContribution extends PluginContributionBase {
   type: "nav-item";
@@ -124,13 +149,39 @@ export interface PluginNavItemContribution extends PluginContributionBase {
   /** Extra URL patterns that also highlight the item (e.g. an edit page). */
   activePaths?: string[];
   /**
-   * Shell-defined slot to place the item in. Each level has flat slots ("main"
-   * at the top, "footer" after the sections) and collapsible sections:
-   * - org: "resources", "evaluation", "infrastructure", "agent-identities"
-   * - agent: "lifecycle", "security", "observability", "evaluation"
-   * Items without a section are appended after everything else.
+   * Shell-defined slot to place the item in.
+   *
+   * The left navigation is one fixed menu that does not change with the
+   * org/project scope. Org- and project-level items share it: flat slots
+   * ("main" at the top, "footer" after the sections) and collapsible
+   * sections "resources", "agent-identities" (Identity & access),
+   * "observability", "evaluation", "cost", "infrastructure" and "manage".
+   * A project-level item shows only inside a project, and replaces an
+   * org-level item with the same label there.
+   *
+   * Agent-level items are the tabs of an agent's pages instead; their slots,
+   * which set the tab order, are "main", "lifecycle", "security",
+   * "observability", "evaluation" and "footer".
+   *
+   * Items without a known section are appended after everything else.
    */
   section?: string;
+  /**
+   * Where a project-scoped item links outside any project, e.g. a page that asks which
+   * project. Without one, the shell fills a missing `:projectId` with the org's first
+   * project, and hides the item when there is none.
+   */
+  fallbackPath?: string;
+  /** Show a lock beside the item, e.g. for a feature not available yet. */
+  locked?: boolean;
+  /** Show the item only outside a project (e.g. Projects), not on a project's or agent's pages. */
+  orgOnly?: boolean;
+  /**
+   * A module the item's feature needs. With a "config-module" requirement, choosing the
+   * item opens a dialog explaining that the module is turned on in the server's
+   * configuration (with a link to its docs) instead of opening the item's page.
+   */
+  requires?: PluginNavRequirement;
   /** Sort key within the slot; lower comes first. Defaults to 0. */
   order?: number;
   /** Draw a divider above the item. */

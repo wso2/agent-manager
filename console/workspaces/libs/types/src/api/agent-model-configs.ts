@@ -138,6 +138,11 @@ export interface AgentModelConfigListItem {
   projectName: string;
   createdAt: string;
   updatedAt?: string;
+  /**
+   * What the config is bound to in each environment it applies to, as on the
+   * single config. The list documents carry it, so the list keeps it too.
+   */
+  envMappings?: Record<string, EnvProviderConfigMappings>;
 }
 
 export interface AgentModelConfigListResponse {
