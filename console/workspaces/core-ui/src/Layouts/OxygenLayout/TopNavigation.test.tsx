@@ -1,7 +1,7 @@
 /**
- * Copyright (c) 2025, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) (2025-2026), Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs LLC licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
  * in compliance with the License.
  * You may obtain a copy of the License at
@@ -181,51 +181,18 @@ describe("TopNavigation", () => {
     );
   });
 
-  it("shows the selected agent and switches agents on the same page", () => {
+  it("does not offer an agent switcher; an agent's pages are tabs on the page", () => {
     mocks.projects = { list: [{ metadata: { name: "p1" }, spec: { displayName: "Project One" } }] };
-    mocks.agents = {
-      agents: [
-        { name: "a1", displayName: "Agent One" },
-        { name: "a2", displayName: "Agent Two" },
-      ],
-    };
+    mocks.agents = { agents: [{ name: "a1", displayName: "Agent One" }] };
     renderAt("/org/acme/project/p1/agents/a1/builds");
-    expect(screen.getByRole("button", { name: "Agent One", hidden: true })).toHaveAttribute(
-      "href",
-      "/org/acme/project/p1/agents/a1/builds",
-    );
+    expect(screen.queryByRole("button", { name: "Agent One", hidden: true })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Select or create an agent", hidden: true }),
+    ).not.toBeInTheDocument();
     // Agent-detail pages are not carried over to the project link.
     expect(screen.getByRole("button", { name: "Project One", hidden: true })).toHaveAttribute(
       "href",
       "/org/acme/project/p1",
     );
-    fireEvent.click(screen.getByRole("button", { name: "Switch agent", hidden: true }));
-    const menu = screen.getAllByRole("menu", { hidden: true })[0];
-    const actions = screen.getAllByRole("menu", { hidden: true })[1];
-    expect(within(actions).getByRole("menuitem", { name: /Create an Agent/, hidden: true })).toHaveAttribute(
-      "href",
-      "/org/acme/project/p1/newAgent",
-    );
-    expect(within(menu).getByRole("menuitemradio", { name: "Agent Two", hidden: true })).toHaveAttribute(
-      "href",
-      "/org/acme/project/p1/agents/a2/builds",
-    );
-  });
-
-  it("does not carry environment pages over when switching agents", () => {
-    mocks.projects = { list: [{ metadata: { name: "p1" }, spec: { displayName: "Project One" } }] };
-    mocks.agents = { agents: [{ name: "a1", displayName: "Agent One" }] };
-    renderAt("/org/acme/project/p1/agents/a1/environment/dev");
-    expect(screen.getByRole("button", { name: "Agent One", hidden: true })).toHaveAttribute(
-      "href",
-      "/org/acme/project/p1/agents/a1",
-    );
-  });
-
-  it("offers to select or create an agent when none is selected", () => {
-    mocks.projects = { list: [{ metadata: { name: "p1" }, spec: { displayName: "Project One" } }] };
-    mocks.agents = { agents: [{ name: "a1", displayName: "Agent One" }] };
-    renderAt("/org/acme/project/p1");
-    expect(screen.getByRole("button", { name: "Select or create an agent", hidden: true })).toBeInTheDocument();
   });
 });

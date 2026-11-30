@@ -1,7 +1,7 @@
 /**
- * Copyright (c) 2025, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) (2025-2026), Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs LLC licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
  * in compliance with the License.
  * You may obtain a copy of the License at
@@ -16,15 +16,20 @@
  * under the License.
  */
 
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { OxygenUIThemeProvider, PageContent } from "@wso2/oxygen-ui";
 import {
   PLUGIN_API_VERSION,
+  type PluginAgentTabContribution,
   type PluginNavItemContribution,
   type UIModuleManifest,
 } from "@agent-management-platform/types";
-import { usePageFooter, type ExternalModule } from "@agent-management-platform/views";
+import {
+  useAgentFrame,
+  usePageFooter,
+  type ExternalModule,
+} from "@agent-management-platform/views";
 import { PluginActivators, PluginProvider } from "../../plugins";
 import { MountPoints } from "../../types";
 import { OxygenLayout } from "./OxygenLayout";
@@ -38,6 +43,7 @@ const mocks = vi.hoisted(() => ({
   profile: undefined as unknown,
   profileOptions: [] as unknown[],
   canManageSecrets: true,
+  projects: undefined as unknown,
 }));
 
 vi.mock("@agent-management-platform/auth", async (importOriginal) => ({
@@ -75,7 +81,7 @@ vi.mock("@agent-management-platform/api-client", async (importOriginal) => ({
   useListOrganizations: () => ({
     data: { organizations: [{ name: "ns-acme", handle: "acme", displayName: "Acme" }], total: 1 },
   }),
-  useListProjects: () => ({ data: undefined }),
+  useListProjects: () => ({ data: mocks.projects }),
   useListAgents: () => ({ data: undefined }),
 }));
 
@@ -98,6 +104,14 @@ function nav(
   };
 }
 
+function tab(
+  id: string,
+  path: string,
+  group: PluginAgentTabContribution["group"],
+): PluginAgentTabContribution {
+  return { type: "agent-tab", id, label: id, icon: Icon, route: { path, wildPath: path }, group };
+}
+
 const coreModule: UIModuleManifest = {
   id: "core",
   name: "Core",
@@ -111,7 +125,7 @@ const coreModule: UIModuleManifest = {
       apiVersion: PLUGIN_API_VERSION,
       contributions: [
         nav("Overview", "org", "/org/:orgId/overview", { section: "main", order: 1 }),
-        nav("Projects", "org", "/org/:orgId/projects", { section: "main", order: 2 }),
+        nav("Projects", "org", "/org/:orgId/projects", { section: "main", order: 2, orgOnly: true }),
         nav("Settings", "org", "/org/:orgId/settings", { section: "footer", pinBottom: true }),
         nav("Help", "org", "/org/:orgId/help", { section: "footer", dividerBefore: true }),
         nav("Gateways", "org", "/org/:orgId/gateways", { section: "resources" }),
@@ -121,14 +135,35 @@ const coreModule: UIModuleManifest = {
           // Stands in for a permission check: hidden when the user lacks it.
           useActivation: () => mocks.canManageSecrets,
         }),
+        nav("Budgets", "org", "/org/:orgId/budgets", { section: "cost", locked: true }),
+        nav("Groups", "org", "/org/:orgId/groups", {
+          section: "agent-identities",
+          locked: true,
+          requires: { type: "config-module", module: "Agent Identity", docsPath: "/identity/" },
+        }),
+        nav("Roles", "org", "/org/:orgId/roles", {
+          section: "agent-identities",
+          locked: true,
+          requires: { type: "config-module", module: "Agent Identity" },
+        }),
+        nav("Agent list", "org", "/org/:orgId/project/:projectId/agents", {
+          label: "All agents",
+          section: "resources",
+          fallbackPath: "/org/:orgId/projects",
+        }),
+        nav("Project deploys", "org", "/org/:orgId/project/:projectId/deploys", {
+          label: "Deploys",
+          section: "resources",
+        }),
+        nav("Org events", "org", "/org/:orgId/events", { label: "Events", section: "footer" }),
+        nav("Project events", "project", "/org/:orgId/project/:projectId/events", {
+          label: "Events",
+          section: "footer",
+        }),
         nav("Agents", "project", "/org/:orgId/project/:projectId/agents", { section: "main" }),
-        nav("Deploy", "agent", "/org/:orgId/project/:projectId/agents/:agentId/env/:envId", {
-          section: "lifecycle",
-        }),
-        nav("Agent overview", "agent", "/org/:orgId/project/:projectId/agents/:agentId", {
-          section: "main",
-          activePaths: ["/org/:orgId/project/:projectId/agents/:agentId"],
-        }),
+        // Listed out of order: tabs sort by group, then order.
+        tab("Deploy", "/org/:orgId/project/:projectId/agents/:agentId/env/:envId", "lifecycle"),
+        tab("Agent overview", "/org/:orgId/project/:projectId/agents/:agentId", "main"),
       ],
     },
   ],
@@ -163,9 +198,12 @@ const runtimeConfig = (window as unknown as { __RUNTIME_CONFIG__: Record<string,
 // Pages render the layout footer through PageContent (as PageLayout does).
 function Where() {
   const footer = usePageFooter();
+  const frame = useAgentFrame();
   return (
     <PageContent footer={footer}>
       <div data-testid="where">{useLocation().pathname}</div>
+      {/* The pages the agent header frames, for the agent-frame tests. */}
+      <div data-testid="framed">{frame ? frame.tabPaths.join(",") : "none"}</div>
     </PageContent>
   );
 }
@@ -204,6 +242,7 @@ beforeEach(() => {
   mocks.envs = { environments: [{ name: "dev" }], isLoading: false };
   mocks.profile = undefined;
   mocks.canManageSecrets = true;
+  mocks.projects = undefined;
   delete runtimeConfig.uiModules;
   delete runtimeConfig.ampVersion;
   delete runtimeConfig.docsUrl;
@@ -270,45 +309,137 @@ describe("OxygenLayout navigation", () => {
     expect(screen.queryByText("Traces")).not.toBeInTheDocument();
   });
 
-  it("shows the project menu inside a project", () => {
+  it("keeps the same menu inside a project, adding its project items", () => {
     renderAt("/org/acme/project/p1/agents");
+    // Budgets is in the Cost section, which starts closed: its title is there.
+    for (const label of ["Overview", "Gateways", "Cost", "Settings"]) {
+      expect(screen.getByText(label)).toBeInTheDocument();
+    }
     expect(screen.getByRole("link", { name: "Agents" })).toHaveAttribute(
       "href",
       "/org/acme/project/p1/agents",
     );
-    expect(screen.queryByText("Overview")).not.toBeInTheDocument();
   });
 
-  it("shows the agent menu with the first environment in its links", () => {
+  it("shows an org-only item (Projects) only outside a project", () => {
+    const { unmount } = renderAt("/org/acme/overview");
+    expect(screen.getByRole("link", { name: "Projects" })).toBeInTheDocument();
+    unmount();
+    renderAt("/org/acme/project/p1/agents");
+    expect(screen.queryByText("Projects")).not.toBeInTheDocument();
+  });
+
+  it("keeps the same menu on an agent's pages, without the agent's own pages", () => {
     mocks.agent = { data: { provisioning: { type: "internal" } }, isLoading: false };
     renderAt("/org/acme/project/p1/agents/a1");
-    expect(screen.getByText("Agent lifecycle")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Deploy" })).toHaveAttribute(
+    expect(screen.getByText("Gateways")).toBeInTheDocument();
+    expect(screen.queryByText("Projects")).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Agents" })).toHaveAttribute(
       "href",
+      "/org/acme/project/p1/agents",
+    );
+    // The agent's own pages are tabs on the page, not sidebar items.
+    expect(screen.queryByText("Agent lifecycle")).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Deploy" })).not.toBeInTheDocument();
+    expect(screen.queryByText("Agent overview")).not.toBeInTheDocument();
+  });
+
+  it("shows the menu while the agent loads", () => {
+    mocks.agent = { isLoading: true };
+    renderAt("/org/acme/project/p1/agents/a1");
+    expect(screen.getByText("Gateways")).toBeInTheDocument();
+    expect(screen.getByText("Agents")).toBeInTheDocument();
+  });
+
+  it("swaps an org item for the project's item with the same label inside a project", () => {
+    const { unmount } = renderAt("/org/acme/overview");
+    expect(screen.getByRole("link", { name: "Events" })).toHaveAttribute(
+      "href",
+      "/org/acme/events",
+    );
+    unmount();
+    renderAt("/org/acme/project/p1/agents");
+    const events = screen.getAllByRole("link", { name: "Events" });
+    expect(events).toHaveLength(1);
+    expect(events[0]).toHaveAttribute("href", "/org/acme/project/p1/events");
+  });
+
+  it("points project-scoped links at the current project", () => {
+    renderAt("/org/acme/project/p1/edit");
+    expect(screen.getByRole("link", { name: "All agents" })).toHaveAttribute(
+      "href",
+      "/org/acme/project/p1/agents",
+    );
+  });
+
+  it("outside a project, links an item with a fallback there and others to the first project", () => {
+    mocks.projects = {
+      list: [
+        { metadata: { name: "first" }, spec: { displayName: "First" } },
+        { metadata: { name: "second" }, spec: { displayName: "Second" } },
+      ],
+    };
+    renderAt("/org/acme/overview");
+    // e.g. Agents: a page that asks which project.
+    expect(screen.getByRole("link", { name: "All agents" })).toHaveAttribute(
+      "href",
+      "/org/acme/projects",
+    );
+    expect(screen.getByRole("link", { name: "Deploys" })).toHaveAttribute(
+      "href",
+      "/org/acme/project/first/deploys",
+    );
+  });
+
+  it("uses the fallback link when the org has no project", () => {
+    renderAt("/org/acme/overview");
+    expect(screen.getByRole("link", { name: "All agents" })).toHaveAttribute(
+      "href",
+      "/org/acme/projects",
+    );
+  });
+
+  it("keeps the agent header on the overview of an agent with no tabs", () => {
+    // An internal agent with no environment yet has no agent pages to tab between.
+    mocks.agent = { data: { provisioning: { type: "internal" } }, isLoading: false };
+    mocks.envs = { environments: [], isLoading: false };
+    renderAt("/org/acme/project/p1/agents/a1");
+    expect(screen.getByTestId("framed")).toHaveTextContent("/org/acme/project/p1/agents/a1");
+  });
+
+  it("frames an agent's tab pages, in group order, with old-style agent pages after them", () => {
+    mocks.agent = { data: { provisioning: { type: "external" } }, isLoading: false };
+    renderAt("/org/acme/project/p1/agents/a1", [
+      {
+        kind: "nav-item",
+        mountPoint: "nav",
+        moduleName: "legacy-agent",
+        level: "component",
+        title: "Legacy agent page",
+        route: "/org/:orgId/project/:projectId/agents/:agentId/legacy",
+        icon: <Icon />,
+      },
+    ]);
+    expect(screen.getByTestId("framed")).toHaveTextContent(
+      [
+        "/org/acme/project/p1/agents/a1",
+        "/org/acme/project/p1/agents/a1/env/dev",
+        "/org/acme/project/p1/agents/a1/legacy",
+      ].join(","),
+    );
+  });
+
+  it("frames a tab page deep-linked while the agent loads, so its header doesn't swap", () => {
+    mocks.agent = { isLoading: true };
+    renderAt("/org/acme/project/p1/agents/a1/env/dev");
+    expect(screen.getByTestId("framed").textContent).toContain(
       "/org/acme/project/p1/agents/a1/env/dev",
     );
   });
 
-  it("falls back to the project menu for an internal agent with no environment", () => {
-    mocks.agent = { data: { provisioning: { type: "internal" } }, isLoading: false };
-    mocks.envs = { environments: [], isLoading: false };
-    renderAt("/org/acme/project/p1/agents/a1");
-    expect(screen.getByText("Agents")).toBeInTheDocument();
-    expect(screen.queryByText("Deploy")).not.toBeInTheDocument();
-  });
-
-  it("gives external agents the agent menu without an environment", () => {
-    mocks.agent = { data: { provisioning: { type: "external" } }, isLoading: false };
-    mocks.envs = { environments: [], isLoading: false };
-    renderAt("/org/acme/project/p1/agents/a1");
-    expect(screen.getByText("Agent overview")).toBeInTheDocument();
-  });
-
-  it("shows no menu while the agent loads", () => {
-    mocks.agent = { isLoading: true };
-    renderAt("/org/acme/project/p1/agents/a1");
-    expect(screen.queryByText("Agent overview")).not.toBeInTheDocument();
-    expect(screen.queryByText("Agents")).not.toBeInTheDocument();
+  it("frames no page outside an agent", () => {
+    renderAt("/org/acme/overview");
+    expect(screen.getByTestId("framed")).toHaveTextContent("none");
   });
 
   it("shows no menu outside an org", () => {
@@ -324,15 +455,83 @@ describe("OxygenLayout navigation", () => {
     expect(screen.getByText("Collapse")).toBeInTheDocument();
   });
 
-  it("toggles a collapsible section", () => {
+  it("starts collapsible sections closed and toggles them from the title", () => {
     renderAt("/org/acme/overview");
-    const section = screen.getByText("Resources").closest("[aria-expanded]");
-    expect(section).toHaveAttribute("aria-expanded", "true");
-    fireEvent.click(screen.getByText("Resources"));
-    expect(screen.getByText("Resources").closest("[aria-expanded]")).toHaveAttribute(
-      "aria-expanded",
-      "false",
-    );
+    const cost = screen.getByRole("button", { name: "Cost" });
+    expect(cost).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByText("Budgets")).not.toBeInTheDocument();
+    fireEvent.click(cost);
+    expect(cost).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByText("Budgets")).toBeInTheDocument();
+    fireEvent.click(cost);
+    expect(screen.queryByText("Budgets")).not.toBeInTheDocument();
+  });
+
+  it("opens the section holding the current page", () => {
+    renderAt("/org/acme/budgets");
+    expect(screen.getByRole("button", { name: "Cost" })).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByRole("link", { name: /Budgets/ })).toBeInTheDocument();
+  });
+
+  it("draws a divider above Resources only", () => {
+    renderAt("/org/acme/overview");
+    const resources = screen.getByText("Resources");
+    const category = resources.closest(".MuiBox-root")!;
+    expect(category.previousElementSibling).toHaveClass("MuiDivider-root");
+    const cost = screen.getByRole("button", { name: "Cost" }).closest(".MuiBox-root")!;
+    expect(cost.previousElementSibling).not.toHaveClass("MuiDivider-root");
+  });
+
+  it("shows Resources as a plain title that always stays open", () => {
+    renderAt("/org/acme/overview");
+    expect(screen.getByText("Resources")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Resources" })).not.toBeInTheDocument();
+  });
+
+  it("explains a server module an item needs instead of opening its page", async () => {
+    runtimeConfig.docsUrl = "https://docs.example.com/";
+    renderAt("/org/acme/overview");
+    fireEvent.click(screen.getByRole("button", { name: "Identity & access" }));
+    // Not a link: the item opens the dialog, not /groups.
+    expect(screen.queryByRole("link", { name: /Groups/ })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByText("Groups"));
+
+    const dialog = await screen.findByRole("dialog", {
+      name: "Groups needs the Agent Identity module",
+    });
+    expect(screen.getByTestId("where")).toHaveTextContent("/org/acme/overview");
+    expect(within(dialog).getByText(/turned on in the server's configuration/)).toBeInTheDocument();
+    // Everything the module adds.
+    expect(within(dialog).getByText("Agent Identity adds")).toBeInTheDocument();
+    for (const label of ["Groups", "Roles"]) {
+      expect(within(dialog).getByText(label, { selector: ".MuiChip-label" })).toBeInTheDocument();
+    }
+    const docs = within(dialog).getByRole("link", { name: /How to enable Agent Identity/ });
+    expect(docs).toHaveAttribute("href", "https://docs.example.com/identity/");
+    expect(docs).toHaveAttribute("target", "_blank");
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Got it" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
+
+  it("leaves out the docs link when no docs URL is configured", async () => {
+    renderAt("/org/acme/overview");
+    fireEvent.click(screen.getByRole("button", { name: "Identity & access" }));
+    fireEvent.click(screen.getByText("Roles"));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).queryByRole("link")).not.toBeInTheDocument();
+  });
+
+  it("marks a locked item with a lock", () => {
+    renderAt("/org/acme/overview");
+    fireEvent.click(screen.getByRole("button", { name: "Cost" }));
+    const budgets = screen.getByRole("link", { name: /Budgets/ });
+    expect(within(budgets).getByRole("img", { name: "Locked" })).toBeInTheDocument();
+    // Dimmed: icon, label and lock alike.
+    expect(getComputedStyle(within(budgets).getByRole("button")).opacity).toBe("0.5");
+    const gateways = screen.getByRole("link", { name: /Gateways/ });
+    expect(within(gateways).queryByRole("img", { name: "Locked" })).not.toBeInTheDocument();
+    expect(getComputedStyle(within(gateways).getByRole("button")).opacity).not.toBe("0.5");
   });
 });
 

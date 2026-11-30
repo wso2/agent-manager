@@ -1,7 +1,7 @@
 /**
- * Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs LLC licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
  * in compliance with the License.
  * You may obtain a copy of the License at
@@ -114,29 +114,113 @@ export interface PluginNavRoute {
   wildPath: string;
 }
 
-/** A left-navigation entry. */
+/**
+ * What a nav item's feature needs before it can be used.
+ *
+ * - "config-module": a server module turned on in the server's configuration (amp.yaml or
+ *   the environment), e.g. Agent Identity. The item opens a dialog saying so.
+ * - "ui-module": a console UI module installed from the AI module manager. Reserved: not
+ *   acted on yet.
+ *
+ * TODO(per-org modules): modules an org admin switches on per organization will need a
+ * third kind that sends the user to that org's Settings page instead of the docs. Ideally
+ * the server's module list says which kind each module is, so placeholders don't hardcode
+ * it.
+ */
+export type PluginNavRequirement =
+  | {
+      type: "config-module";
+      /** The module's display name, e.g. "Agent Identity". */
+      module: string;
+      /**
+       * Docs page on enabling it, appended to the runtime config's docsUrl;
+       * the docs home if unset.
+       */
+      docsPath?: string;
+    }
+  | {
+      type: "ui-module";
+      /** The UI module's id, e.g. "ai-observability". */
+      module: string;
+    };
+
+/**
+ * A left-navigation entry, at org or project level. An agent's own pages are tabs,
+ * contributed as `agent-tab` instead.
+ */
 export interface PluginNavItemContribution extends PluginContributionBase {
   type: "nav-item";
-  level: PluginLevel;
+  level: Exclude<PluginLevel, "agent">;
   label: string;
   icon: IconType;
   route: PluginNavRoute;
   /** Extra URL patterns that also highlight the item (e.g. an edit page). */
   activePaths?: string[];
   /**
-   * Shell-defined slot to place the item in. Each level has flat slots ("main"
-   * at the top, "footer" after the sections) and collapsible sections:
-   * - org: "resources", "evaluation", "infrastructure", "agent-identities"
-   * - agent: "lifecycle", "security", "observability", "evaluation"
-   * Items without a section are appended after everything else.
+   * Shell-defined slot to place the item in.
+   *
+   * The left navigation is one fixed menu that does not change with the
+   * org/project scope. Org- and project-level items share it: flat slots
+   * ("main" at the top, "footer" after the sections) and collapsible
+   * sections "resources", "agent-identities" (Identity & access),
+   * "observability", "evaluation", "cost", "infrastructure" and "manage".
+   * A project-level item shows only inside a project, and replaces an
+   * org-level item with the same label there.
+   *
+   * Items without a known section are appended after everything else.
    */
   section?: string;
+  /**
+   * Where a project-scoped item links outside any project, e.g. a page that asks which
+   * project. Without one, the shell fills a missing `:projectId` with the org's first
+   * project, and hides the item when there is none.
+   */
+  fallbackPath?: string;
+  /** Show a lock beside the item, e.g. for a feature not available yet. */
+  locked?: boolean;
+  /** Show the item only outside a project (e.g. Projects), not on a project's or agent's pages. */
+  orgOnly?: boolean;
+  /**
+   * A module the item's feature needs. With a "config-module" requirement, choosing the
+   * item opens a dialog explaining that the module is turned on in the server's
+   * configuration (with a link to its docs) instead of opening the item's page.
+   */
+  requires?: PluginNavRequirement;
   /** Sort key within the slot; lower comes first. Defaults to 0. */
   order?: number;
   /** Draw a divider above the item. */
   dividerBefore?: boolean;
   /** Pin the item to the bottom of the navigation (e.g. Settings). */
   pinBottom?: boolean;
+}
+
+/** Where an agent tab sits: groups set the tab order, in this order. */
+export const AGENT_TAB_GROUPS = [
+  "main",
+  "lifecycle",
+  "security",
+  "observability",
+  "evaluation",
+  "footer",
+] as const;
+export type AgentTabGroup = (typeof AGENT_TAB_GROUPS)[number];
+
+/**
+ * A tab on an agent's pages (Overview, Configure, Credentials, ...), shown under the
+ * agent's header. Tabs are ordered by `group`, then `order`.
+ */
+export interface PluginAgentTabContribution extends PluginContributionBase {
+  type: "agent-tab";
+  label: string;
+  icon: IconType;
+  /** The tab's page; an `:envId` in it is filled with the environment in scope. */
+  route: PluginNavRoute;
+  /** Extra URL patterns that also select the tab (e.g. a page under it). */
+  activePaths?: string[];
+  /** Defaults to "main". */
+  group?: AgentTabGroup;
+  /** Sort key within the group; lower comes first. Defaults to 0. */
+  order?: number;
 }
 
 /**
@@ -242,6 +326,7 @@ export const PLUGIN_MOUNT_POINTS = {
 export type PluginContribution =
   | PluginRouteContribution
   | PluginNavItemContribution
+  | PluginAgentTabContribution
   | PluginPanelContribution
   | PluginAgentTypeContribution
   | PluginResourceSummaryContribution;

@@ -1,7 +1,7 @@
 /**
- * Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs LLC licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
  * in compliance with the License. You may obtain a copy of the License at
  *
@@ -48,6 +48,8 @@ export interface ResourceListShellProps {
   searchDisabled?: boolean;
   /** A render override for the toolbar — when provided, replaces the default toolbar entirely. */
   toolbar?: React.ReactNode;
+  /** Space above the list, below the toolbar, in theme spacing units. Defaults to 4. */
+  contentSpacing?: number;
 
   /** Mutually exclusive states evaluated top-down. */
   error?: unknown;
@@ -110,6 +112,7 @@ export const ResourceListShell: React.FC<ResourceListShellProps> = ({
   searchPlaceholder = "Search",
   searchDisabled,
   toolbar,
+  contentSpacing = 4,
   error,
   isLoading,
   isEmpty,
@@ -223,7 +226,7 @@ export const ResourceListShell: React.FC<ResourceListShellProps> = ({
 
     return (
       <ListingTable.Container disablePaper>
-        <Stack pt={4}>{children}</Stack>
+        <Stack pt={contentSpacing}>{children}</Stack>
       </ListingTable.Container>
     );
   };

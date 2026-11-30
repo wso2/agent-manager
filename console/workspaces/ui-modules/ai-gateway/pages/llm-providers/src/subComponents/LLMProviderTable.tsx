@@ -1,7 +1,7 @@
 /**
- * Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs LLC licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
  * in compliance with the License.
  * You may obtain a copy of the License at
@@ -18,14 +18,11 @@
 
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import {
-  Avatar,
   Box,
   Button,
   Chip,
-  ListingTable,
   Stack,
   TablePagination,
-  Typography,
 } from "@wso2/oxygen-ui";
 import { ServerCog, Trash } from "@wso2/oxygen-ui-icons-react";
 import { generatePath, useNavigate, useParams } from "react-router-dom";
@@ -40,7 +37,12 @@ import {
   useConfirmationDialog,
 } from "@agent-management-platform/shared-component";
 import { absoluteRouteMap } from "@agent-management-platform/types";
-import { FadeIn } from "@agent-management-platform/views";
+import {
+  RESOURCE_ROW_ACTIONS,
+  RESOURCE_ROW_ACTIONS_SX,
+  RESOURCE_ROW_TIME,
+  ResourceTable,
+} from "@agent-management-platform/views";
 import { useResourceAccess } from "@agent-management-platform/feature-management";
 
 interface LLMProviderTableProps {
@@ -54,7 +56,6 @@ export function LLMProviderTable({ createAction }: LLMProviderTableProps) {
   const [searchValue, setSearchValue] = useState("");
   const [page, setPage] = useState(0);
   const [rowsPerPage, setRowsPerPage] = useState(5);
-  const [hoveredId, setHoveredId] = useState<string | null>(null);
   const { addConfirmation } = useConfirmationDialog();
   const { canWrite } = useResourceAccess("llm_provider");
 
@@ -129,6 +130,7 @@ export function LLMProviderTable({ createAction }: LLMProviderTableProps) {
   return (
     <ResourceListShell
       resourceName="llm-providers"
+      contentSpacing={1}
       searchValue={searchValue}
       onSearchChange={setSearchValue}
       searchPlaceholder="Search providers"
@@ -150,19 +152,19 @@ export function LLMProviderTable({ createAction }: LLMProviderTableProps) {
       }}
     >
       <Stack>
-        <ListingTable variant="card">
-          <ListingTable.Head>
-            <ListingTable.Row>
-              <ListingTable.Cell width="300px">Name</ListingTable.Cell>
-              <ListingTable.Cell align="left" width="120px">
+        <ResourceTable>
+          <ResourceTable.Head>
+            <ResourceTable.Row variant="table">
+              <ResourceTable.Cell width="300px">Name</ResourceTable.Cell>
+              <ResourceTable.Cell align="left" width="120px">
                 Template
-              </ListingTable.Cell>
-              <ListingTable.Cell width="140px" align="right">
+              </ResourceTable.Cell>
+              <ResourceTable.Cell width="140px" align="right">
                 Last Updated
-              </ListingTable.Cell>
-            </ListingTable.Row>
-          </ListingTable.Head>
-          <ListingTable.Body>
+              </ResourceTable.Cell>
+            </ResourceTable.Row>
+          </ResourceTable.Head>
+          <ResourceTable.Body>
             {paginated.map((provider) => {
               const displayName =
                 provider.name ??
@@ -171,9 +173,8 @@ export function LLMProviderTable({ createAction }: LLMProviderTableProps) {
               const templateDisplayName =
                 templateDisplayNameMap[provider.template] ?? provider.template;
               return (
-                <ListingTable.Row
+                <ResourceTable.Row
                   key={provider.uuid}
-                  variant="card"
                   hover
                   clickable
                   onClick={() =>
@@ -185,33 +186,14 @@ export function LLMProviderTable({ createAction }: LLMProviderTableProps) {
                       ),
                     )
                   }
-                  onMouseEnter={() => setHoveredId(provider.uuid)}
-                  onMouseLeave={() => setHoveredId(null)}
-                  onFocus={() => setHoveredId(provider.uuid)}
-                  onBlur={() => setHoveredId(null)}
+                  sx={canWrite ? RESOURCE_ROW_ACTIONS_SX : undefined}
                 >
                   {/* Name */}
-                  <ListingTable.Cell>
-                    <Stack direction="row" alignItems="center" spacing={2}>
-                      <Avatar
-                        sx={{
-                          bgcolor: "primary.main",
-                          color: "primary.contrastText",
-                          fontSize: 16,
-                          height: 36,
-                          width: 36,
-                          flexShrink: 0,
-                        }}
-                      >
-                        {displayName.charAt(0).toUpperCase()}
-                      </Avatar>
-                      <Typography variant="body2" fontWeight={500}>
-                        {displayName}
-                      </Typography>
-                    </Stack>
-                  </ListingTable.Cell>
+                  <ResourceTable.Cell>
+                    <ResourceTable.Name name={displayName} />
+                  </ResourceTable.Cell>
 
-                  <ListingTable.Cell align="left">
+                  <ResourceTable.Cell align="left">
                     <Chip
                       label={templateDisplayName}
                       size="small"
@@ -235,9 +217,9 @@ export function LLMProviderTable({ createAction }: LLMProviderTableProps) {
                       variant="outlined"
                       sx={{ maxWidth: 130 }}
                     />
-                  </ListingTable.Cell>
+                  </ResourceTable.Cell>
                   {/* Status + hover actions */}
-                  <ListingTable.Cell
+                  <ResourceTable.Cell
                     align="right"
                     onClick={(e) => e.stopPropagation()}
                   >
@@ -247,8 +229,14 @@ export function LLMProviderTable({ createAction }: LLMProviderTableProps) {
                       spacing={1}
                       justifyContent="flex-end"
                     >
-                      {hoveredId === provider.uuid && canWrite ? (
-                        <FadeIn>
+                      {provider.createdAt && (
+                        <ResourceTable.Time className={RESOURCE_ROW_TIME}>
+                          {formatRelativeTime(provider.createdAt)}
+                        </ResourceTable.Time>
+                      )}
+                      {/* In the tab order even while hidden: tabbing to it reveals it. */}
+                      {canWrite && (
+                        <Box className={RESOURCE_ROW_ACTIONS}>
                           <Button
                               variant="outlined"
                               color="error"
@@ -273,19 +261,15 @@ export function LLMProviderTable({ createAction }: LLMProviderTableProps) {
                             >
                               Delete
                             </Button>
-                        </FadeIn>
-                      ) : provider.createdAt ? (
-                        <Typography variant="caption" color="text.secondary">
-                          {formatRelativeTime(provider.createdAt)}
-                        </Typography>
-                      ) : null}
+                        </Box>
+                      )}
                     </Stack>
-                  </ListingTable.Cell>
-                </ListingTable.Row>
+                  </ResourceTable.Cell>
+                </ResourceTable.Row>
               );
             })}
-          </ListingTable.Body>
-        </ListingTable>
+          </ResourceTable.Body>
+        </ResourceTable>
       </Stack>
       {filteredProviders.length > 5 && (
         <TablePagination

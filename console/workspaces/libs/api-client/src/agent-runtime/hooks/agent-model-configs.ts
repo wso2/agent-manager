@@ -1,7 +1,7 @@
 /**
- * Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs LLC licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
  * in compliance with the License.
  * You may obtain a copy of the License at
@@ -35,6 +35,7 @@ import {
   agentConfigDocumentFromUpdateRequest,
   agentConfigFromDocument,
   agentConfigListFromDocuments,
+  listAllConfigDocuments,
 } from "../apis/agent-config-documents";
 import type {
   AgentModelConfigListResponse,
@@ -71,6 +72,20 @@ export function useListAgentModelConfigs(
       agentConfigListFromDocuments(await listAgentModelConfigs(params, query, getToken), params.agentName ?? ""),
     enabled:
       !!params.orgName && !!params.projName && !!params.agentName,
+  });
+}
+
+/** Every config of the agent, every page: for views that must show all of them. */
+export function useListAllAgentModelConfigs(params: ListAgentModelConfigsPathParams) {
+  const { getToken } = useAuthHooks();
+  return useApiQuery<AgentModelConfigListResponse>({
+    queryKey: [QUERY_KEY, "list-all", params],
+    queryFn: async () =>
+      agentConfigListFromDocuments(
+        await listAllConfigDocuments(listAgentModelConfigs, params, getToken),
+        params.agentName ?? "",
+      ),
+    enabled: !!params.orgName && !!params.projName && !!params.agentName,
   });
 }
 

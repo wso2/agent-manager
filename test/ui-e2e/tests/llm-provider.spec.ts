@@ -60,7 +60,7 @@ test.describe.serial('LLM providers and proxies', () => {
     await test.step('attach it to the agent', async () => {
       const configure = new ConfigureAgentPage(page);
       await configure.goto(workerProject, agent);
-      await expect(configure.heading).toBeVisible();
+      await expect(configure.tab).toBeVisible();
       await configure.addConfig.click();
 
       const add = new AddLlmConfigPage(page);

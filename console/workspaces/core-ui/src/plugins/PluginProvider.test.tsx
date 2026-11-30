@@ -1,7 +1,7 @@
 /**
- * Copyright (c) 2025, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) (2025-2026), Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs LLC licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
  * in compliance with the License.
  * You may obtain a copy of the License at
@@ -29,6 +29,7 @@ import {
   useAgentTypesState,
   useExternalComponentModules,
   useIsUIModuleInstalled,
+  useIsUIPageInstalled,
   useResourceSummaries,
   type ExternalModule,
 } from "@agent-management-platform/views";
@@ -181,6 +182,8 @@ function Snapshot({ withPanels = false }: { withPanels?: boolean }) {
   const manager = useUIModuleManager();
   const panels = useExternalComponentModules("top-right");
   const gatewayInstalled = useIsUIModuleInstalled("gateway");
+  const gatewayPagesInstalled = useIsUIPageInstalled("gateway/gw-pages");
+  const gatewayExtraInstalled = useIsUIPageInstalled("gateway/gw-extra");
   const agentTypes = useAgentTypesState();
   const summaries = useResourceSummaries();
   const data = {
@@ -198,6 +201,8 @@ function Snapshot({ withPanels = false }: { withPanels?: boolean }) {
     hasChanges: manager.hasChanges,
     panels: panels.map((p) => p.moduleName),
     gatewayInstalled: gatewayInstalled ?? "pending",
+    gatewayPagesInstalled: gatewayPagesInstalled ?? "pending",
+    gatewayExtraInstalled: gatewayExtraInstalled ?? "pending",
     agentTypes: agentTypes.agentTypes.map((t) => t.key),
     agentTypesPending: agentTypes.isPending,
     summaries: summaries.map((s) => s.key),
@@ -282,7 +287,7 @@ describe("PluginProvider catalog", () => {
     const { modules: listed } = snapshot();
     expect(listed.map((m: { id: string }) => m.id)).toEqual(["core", "mixed"]);
     expect(listed[0].plugins).toEqual([
-      { id: "core-pages", name: "Core pages", pages: 4, navItems: 2, panels: 0 },
+      { id: "core-pages", name: "Core pages", pages: 4, navItems: 2, agentTabs: 0, panels: 0 },
     ]);
     expect(listed[1].plugins.map((p: { id: string }) => p.id)).toEqual(["ok"]);
     const messages = warn.mock.calls.map((c) => String(c[0]));
@@ -477,6 +482,24 @@ describe("install detection and the module manager", () => {
     snap = snapshot();
     expect(phaseOf(snap)).toBe("installed");
     expect(snap.nav).toContain("Gateways");
+  });
+
+  it("reports each page of a module, which can be on with only some of its pages", () => {
+    // The deployment lists the gateway's pages plugin but not its extra one.
+    runtimeConfig.uiModules = { enable: ["gateway/gw-pages"] };
+    const base = gatewayModule();
+    const gateway = {
+      ...base,
+      plugins: [
+        ...base.plugins,
+        { id: "gw-extra", name: "Extra", apiVersion: PLUGIN_API_VERSION, contributions: [] },
+      ],
+    };
+    render(<Host modules={[coreModule(), gateway]} />);
+    const snap = snapshot();
+    expect(snap.gatewayInstalled).toBe(true);
+    expect(snap.gatewayPagesInstalled).toBe(true);
+    expect(snap.gatewayExtraInstalled).toBe(false);
   });
 
   it("overrides the install phase in memory and resets it", () => {

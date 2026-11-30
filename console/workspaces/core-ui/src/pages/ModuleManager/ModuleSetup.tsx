@@ -1,7 +1,7 @@
 /**
- * Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs LLC licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
  * in compliance with the License.
  * You may obtain a copy of the License at
@@ -76,6 +76,7 @@ function IncludedCard({ module }: { module: UIModuleStatus }) {
             const contents = [
               plugin.pages ? countLabel(plugin.pages, "page") : null,
               plugin.navItems ? countLabel(plugin.navItems, "menu item") : null,
+              plugin.agentTabs ? countLabel(plugin.agentTabs, "agent tab") : null,
               plugin.panels ? countLabel(plugin.panels, "panel") : null,
             ].filter(Boolean);
             return (

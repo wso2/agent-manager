@@ -1,7 +1,7 @@
 /**
- * Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs LLC licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
  * in compliance with the License.
  * You may obtain a copy of the License at
@@ -16,12 +16,14 @@
  * under the License.
  */
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import type { AgentConfigDocumentList } from "@agent-management-platform/types";
 import {
   agentConfigDocumentFromCreateRequest,
   agentConfigDocumentFromUpdateRequest,
   agentConfigFromDocument,
   agentConfigListFromDocuments,
+  listAllConfigDocuments,
 } from "./agent-config-documents";
 
 const policies = [{ name: "retry", version: "v1", paths: [] }];
@@ -101,5 +103,46 @@ describe("agentConfigFromDocument", () => {
     const page = agentConfigListFromDocuments({ count: 1, list: [modelDoc], pagination: { count: 1, offset: 0, limit: 20 } }, "bot");
     expect(page.pagination).toEqual({ count: 1, offset: 0, limit: 20 });
     expect(page.configs).toEqual([expect.objectContaining({ uuid: "u1", name: "chat", type: "llm", agentId: "bot" })]);
+  });
+});
+
+describe("listAllConfigDocuments", () => {
+  const doc = (i: number) => ({
+    apiVersion: "v1",
+    kind: "AgentModelConfig" as const,
+    metadata: { name: `c${i}`, uid: `u${i}` },
+    spec: {},
+  });
+  // A server holding `total` configs that answers pages of up to `limit`.
+  const server = (total: number) =>
+    vi.fn(async (_params: unknown, { limit, offset }: { limit: number; offset: number }) => {
+      const list = Array.from({ length: Math.max(0, Math.min(limit, total - offset)) }, (_, i) =>
+        doc(offset + i),
+      );
+      return {
+        count: list.length,
+        list,
+        pagination: { count: list.length, limit, offset },
+      } as AgentConfigDocumentList;
+    });
+
+  it("reads pages of 100 until a short one, so nothing past the first page is lost", async () => {
+    const listPage = server(250);
+    const all = await listAllConfigDocuments(listPage, {});
+    expect(all.list).toHaveLength(250);
+    expect(all.list[249].metadata.name).toBe("c249");
+    expect(listPage.mock.calls.map(([, q]) => q.offset)).toEqual([0, 100, 200]);
+  });
+
+  it("makes one request when everything fits", async () => {
+    const listPage = server(7);
+    expect((await listAllConfigDocuments(listPage, {})).list).toHaveLength(7);
+    expect(listPage).toHaveBeenCalledTimes(1);
+  });
+
+  it("stops at an empty page after an exact multiple of the page size", async () => {
+    const listPage = server(200);
+    expect((await listAllConfigDocuments(listPage, {})).list).toHaveLength(200);
+    expect(listPage).toHaveBeenCalledTimes(3);
   });
 });

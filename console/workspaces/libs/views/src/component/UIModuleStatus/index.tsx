@@ -20,8 +20,9 @@ import { createContext, useContext } from "react";
 import type { UIModuleInstallPhase } from "@agent-management-platform/types";
 
 /**
- * Install phase of each UI module, by module id, as the shell's module host sees
- * it. A module turned off by the deployment (the server UI manifest leaves it out) reports
+ * Install phase of each UI module, by module id, and of each of its pages, by
+ * "<module>/<page plugin>", as the shell's module host sees it. A module or page
+ * turned off by the deployment (the server UI manifest leaves it out) reports
  * "not-installed". Lets a page in one module adapt to whether another is
  * present without importing the shell.
  */
@@ -46,4 +47,13 @@ export function useIsUIModuleInstalled(moduleId: string): boolean | undefined {
   if (phase === "installed") return true;
   if (phase === "checking") return undefined;
   return false;
+}
+
+/**
+ * Whether one page of a UI module is installed, by "<module>/<page plugin>" (e.g.
+ * "ai-observability/eval"). A module can be on with only some of its pages: the server
+ * lists pages, not modules. Same answers as useIsUIModuleInstalled.
+ */
+export function useIsUIPageInstalled(pageKey: string): boolean | undefined {
+  return useIsUIModuleInstalled(pageKey);
 }

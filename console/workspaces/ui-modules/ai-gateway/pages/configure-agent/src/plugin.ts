@@ -1,7 +1,7 @@
 /**
- * Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs LLC licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
  * in compliance with the License.
  * You may obtain a copy of the License at
@@ -41,20 +41,21 @@ export const configureAgentPlugin: PluginManifest = {
   apiVersion: PLUGIN_API_VERSION,
   contributions: [
     {
-      // Agent overview, per environment: the A2A agent card.
+      // Agent overview, per environment: first-run checklist while nothing is configured.
       type: "panel",
-      id: "overview-agent-card",
+      id: "overview-setup-checklist",
       mountPoint: PLUGIN_MOUNT_POINTS.agentOverviewEnvironment,
-      order: 20,
-      load: () => import("./index").then((m) => ({ default: m.EnvAgentCardSummary as ComponentType })),
+      order: 10,
+      load: () => import("./index").then((m) => ({ default: m.AgentSetupChecklist as ComponentType })),
     },
     {
-      // Agent overview, per environment: LLM provider and MCP server configs.
+      // Agent overview, per environment: the agent map (interfaces, skills, LLM providers,
+      // MCP servers), once the first-run checklist is done.
       type: "panel",
-      id: "overview-configs",
+      id: "overview-agent-map",
       mountPoint: PLUGIN_MOUNT_POINTS.agentOverviewEnvironment,
-      order: 50,
-      load: () => import("./index").then((m) => ({ default: m.EnvConfigsSection as ComponentType })),
+      order: 20,
+      load: () => import("./index").then((m) => ({ default: m.EnvAgentMap as ComponentType })),
     },
     {
       type: "route",
@@ -107,10 +108,9 @@ export const configureAgentPlugin: PluginManifest = {
         })),
     },
     {
-      type: "nav-item",
+      type: "agent-tab",
       id: "nav",
-      level: "agent",
-      section: "lifecycle",
+      group: "lifecycle",
       order: 10,
       label: "Configure",
       icon: Settings,
