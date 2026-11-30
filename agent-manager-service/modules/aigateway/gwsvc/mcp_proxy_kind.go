@@ -187,7 +187,7 @@ func (k *MCPProxyKind) DeleteEvent(artifact gwmodels.ArtifactRef) eventhub.Event
 }
 
 // UnplacedRecords are the (endpoint, environment) bindings with no row yet,
-// in environments with a gateway of the kind's role.
+// in environments with a gateway of the kind's role. An imported binding is its gateway's and is never placed.
 func (k *MCPProxyKind) UnplacedRecords(
 	ctx context.Context, ouID string, env *uuid.UUID, afterKey string, limit int,
 ) ([]reconcile.Record, error) {
@@ -204,7 +204,8 @@ func (k *MCPProxyKind) UnplacedRecords(
 	q := gwtx.Or(ctx, k.db).Table("mod_ai_gateway_mcp_proxy_endpoint_environments b").
 		Select("a.org_id, a.id AS artifact_id, a.kind, a.handle, b.environment_id").
 		Joins("JOIN mod_ai_gateway_artifacts a ON a.id = b.artifact_id").
-		Where(condition, args...)
+		Where(condition, args...).
+		Where(gwrepo.NotImported("a.id"))
 	if afterKey != "" {
 		q = q.Where("a.id > ?", afterKey)
 	}
@@ -223,13 +224,14 @@ func (k *MCPProxyKind) UnplacedRecords(
 	return records, nil
 }
 
-// PlacedOn: an (endpoint, environment) binding in env whose artifact is placed on gateway.
+// PlacedOn: an (endpoint, environment) binding in env whose artifact is placed on gateway. An imported binding is
+// the gateway's own and doesn't count.
 func (k *MCPProxyKind) PlacedOn(ctx context.Context, tx *gorm.DB, env, gateway uuid.UUID) (bool, error) {
 	condition, args := reconcile.PlacedCondition(reconcile.RecordColumns{
 		OUID: "a.org_id", ArtifactUUID: "a.id", EnvironmentUUID: "b.environment_id",
 	}, env, gateway)
 	return placedOn(ctx, tx, `SELECT 1 AS placed FROM mod_ai_gateway_mcp_proxy_endpoint_environments b JOIN mod_ai_gateway_artifacts a ON a.id = b.artifact_id
-		WHERE `+condition, args)
+		WHERE `+condition+` AND `+gwrepo.NotImported("a.id"), args)
 }
 
 // Targets is the environment's egress gateway, anchored on where the artifact is already placed. A managed

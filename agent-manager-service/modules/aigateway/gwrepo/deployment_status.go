@@ -482,6 +482,7 @@ func (r *DeploymentRepo) ListForGatewaySync(ctx context.Context, ouID, gatewayID
 		Select("s.artifact_id, s.org_id, a.kind, a.handle, s.deployment_id, s.status_desired, s.performed_at").
 		Joins("INNER JOIN mod_ai_gateway_artifacts a ON a.id = s.artifact_id").
 		Where("s.gateway_id = ? AND s.org_id = ? AND s.deployment_id IS NOT NULL", gatewayID, ouID).
+		Where(NotImported("s.artifact_id")).
 		Scan(&rows).Error
 	if err != nil {
 		return nil, fmt.Errorf("failed to list deployments for gateway sync: %w", err)

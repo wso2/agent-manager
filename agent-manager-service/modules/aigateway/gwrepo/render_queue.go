@@ -86,7 +86,8 @@ func (r *DeploymentRepo) QueueRender(
 	ctx context.Context, tx *gorm.DB, ouID string, artifactUUID uuid.UUID, gateways []uuid.UUID, reason string, scope QueueScope,
 ) (int64, error) {
 	query := r.on(ctx, tx).Model(&gwmodels.DeploymentStatusRecord{}).
-		Where("artifact_id = ? AND org_id = ?", artifactUUID, ouID)
+		Where("artifact_id = ? AND org_id = ?", artifactUUID, ouID).
+		Where(NotImported("mod_ai_gateway_artifact_gateway_status.artifact_id"))
 	if len(gateways) > 0 {
 		query = query.Where("gateway_id IN ?", gateways)
 	}
@@ -245,7 +246,8 @@ func (r *DeploymentRepo) ListDeployedForDrift(ctx context.Context, kind string, 
 	if slices.Contains(gwmodels.AgentArtifactKinds, kind) {
 		query = query.Joins("INNER JOIN mod_ai_gateway_agent_exposures e ON e.artifact_id = s.artifact_id")
 	}
-	query = query.Where("a.kind = ? AND s.status = ? AND s.next_attempt_at IS NULL", kind, gwmodels.DeploymentStatusDeployed)
+	query = query.Where("a.kind = ? AND s.status = ? AND s.next_attempt_at IS NULL", kind, gwmodels.DeploymentStatusDeployed).
+		Where(NotImported("s.artifact_id"))
 	if artifact, gateway, ok := strings.Cut(afterKey, "/"); ok {
 		query = dbx.After(query, []string{"s.artifact_id", "s.gateway_id"}, []any{artifact, gateway})
 	}

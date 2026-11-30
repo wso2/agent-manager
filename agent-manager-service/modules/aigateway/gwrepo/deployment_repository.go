@@ -52,6 +52,10 @@ type DeploymentRepository interface {
 	StartDeploy(ctx context.Context, tx *gorm.DB, placement gwmodels.Placement, deployment *gwmodels.Deployment) error
 	StartRestore(ctx context.Context, tx *gorm.DB, placement gwmodels.Placement, deploymentID uuid.UUID) error
 	BeginUndeploy(ctx context.Context, tx *gorm.DB, placement gwmodels.Placement) (sendEvent bool, err error)
+	// RecordImported records the content a gateway already runs and marks the placement DEPLOYED without sending
+	// anything; RecordImportRemoved marks it UNDEPLOYED. Neither queues a render.
+	RecordImported(ctx context.Context, tx *gorm.DB, placement gwmodels.Placement, deployment *gwmodels.Deployment, performedAt time.Time) error
+	RecordImportRemoved(ctx context.Context, tx *gorm.DB, placement gwmodels.Placement, performedAt time.Time) error
 	LockStatusRows(ctx context.Context, tx *gorm.DB, ouID string, artifactUUIDs []uuid.UUID) error
 	// LockEnvironmentMapping holds the gateway's mapping to the environment FOR SHARE until tx commits, so a
 	// placement on the gateway and the mapping's removal serialise; mapped is false when there is no mapping.
