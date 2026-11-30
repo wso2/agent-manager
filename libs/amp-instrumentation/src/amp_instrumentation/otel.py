@@ -18,7 +18,7 @@
 Manual-instrumentation helper.
 
 ``init_otel()`` configures the global OpenTelemetry tracer provider to export
-spans over OTLP/HTTP to the AMP gateway, using the ``AMP_OTEL_ENDPOINT`` and
+spans over OTLP/HTTP to AMP's trace endpoint, using the ``AMP_OTEL_ENDPOINT`` and
 ``AMP_AGENT_API_KEY`` environment variables (the same ones AMP injects into
 platform-hosted agents). It does *no* instrumentation itself — it only wires up
 the exporter so a customer emitting their own OpenTelemetry GenAI spans does not
@@ -36,6 +36,7 @@ from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import BatchSpanProcessor
 
 from ._bootstrap import constants as env_vars
+from ._bootstrap.initialization import agent_key_headers
 from .conversation import add_conversation_id_processor
 
 logger = logging.getLogger(__name__)
@@ -69,8 +70,8 @@ def init_otel() -> None:
     Reads ``AMP_OTEL_ENDPOINT`` and ``AMP_AGENT_API_KEY`` from the environment,
     sets up a :class:`~opentelemetry.sdk.trace.TracerProvider` with a
     :class:`~opentelemetry.sdk.trace.export.BatchSpanProcessor` feeding an
-    OTLP/HTTP exporter (``<AMP_OTEL_ENDPOINT>/v1/traces`` with the
-    ``x-amp-api-key`` header), and installs it via
+    OTLP/HTTP exporter (``<AMP_OTEL_ENDPOINT>/v1/traces``, with the key as
+    ``authorization: Bearer <key>`` and as ``x-amp-api-key``), and installs it via
     :func:`opentelemetry.trace.set_tracer_provider`. It also adds a processor that
     copies the conversation ID onto each trace's root span (see
     :mod:`amp_instrumentation.conversation`).
@@ -96,7 +97,7 @@ def init_otel() -> None:
             BatchSpanProcessor(
                 OTLPSpanExporter(
                     endpoint=_traces_endpoint(endpoint),
-                    headers={"x-amp-api-key": api_key},
+                    headers=agent_key_headers(api_key),
                 )
             )
         )

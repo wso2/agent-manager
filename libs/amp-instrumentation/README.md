@@ -39,6 +39,8 @@ export AMP_OTEL_ENDPOINT="https://amp-otel-endpoint.com" # AMP OTEL endpoint
 export AMP_AGENT_API_KEY="your-agent-api-key" # Agent-specific key generated after registration
 ```
 
+The agent key is sent in two headers: `authorization: Bearer <key>`, which Agent Manager Lite's OTel collector checks, and `x-amp-api-key`, which the cloud gateway checks. Spans go over OTLP/HTTP (protobuf) to `<AMP_OTEL_ENDPOINT>/v1/traces`.
+
 Optional: prompt and completion content is captured by default. To suppress it, set `TRACELOOP_TRACE_CONTENT=false`.
 
 ### 3. Run Your Application
@@ -102,4 +104,4 @@ with tracer.start_as_current_span("chat") as span:
 
 Spans that follow AMP's instrumentation contract — the OpenTelemetry GenAI semantic conventions — render with the full trace view in the Agent Manager and run through evaluators; spans that don't still appear, just without the rich view. The contract and the full supported-attribute reference are published in the WSO2 Agent Manager documentation: see [Manual instrumentation](https://wso2.com/agent-platform/docs/latest/guides/amp-instrumentation/#manual-instrumentation) on the WSO2 Agent Manager Instrumentation page.
 
-`init_otel()` is idempotent and is roughly ten lines of vanilla OpenTelemetry SDK setup (`TracerProvider` + `BatchSpanProcessor` + an OTLP/HTTP exporter to `<AMP_OTEL_ENDPOINT>/v1/traces` with the `x-amp-api-key` header) — use it so you don't have to write that yourself.
+`init_otel()` is idempotent and is roughly ten lines of vanilla OpenTelemetry SDK setup (`TracerProvider` + `BatchSpanProcessor` + an OTLP/HTTP exporter to `<AMP_OTEL_ENDPOINT>/v1/traces` with the agent key in the `authorization: Bearer` and `x-amp-api-key` headers) — use it so you don't have to write that yourself.
