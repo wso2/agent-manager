@@ -23,13 +23,13 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// The search matches the name or handle case-insensitively, with the database lowering the stored values, and
-// takes LIKE wildcards literally.
+// The search matches the name or handle case-insensitively, with the database lowering the stored values and the
+// search alike, and takes LIKE wildcards literally.
 func TestSearchLowersAndEscapesWildcards(t *testing.T) {
 	clause, args := searchClause(" GOLD_1% ")
-	assert.Contains(t, clause, "LOWER(display_name) LIKE ?")
-	assert.Contains(t, clause, "LOWER(handle) LIKE ?")
-	assert.Equal(t, []any{"%gold\\_1\\%%", "%gold\\_1\\%%"}, args)
+	assert.Contains(t, clause, "LOWER(display_name) LIKE LOWER(?)")
+	assert.Contains(t, clause, "LOWER(handle) LIKE LOWER(?)")
+	assert.Equal(t, []any{"%GOLD\\_1\\%%", "%GOLD\\_1\\%%"}, args)
 	clause, args = searchClause("  ")
 	assert.Empty(t, clause)
 	assert.Nil(t, args)

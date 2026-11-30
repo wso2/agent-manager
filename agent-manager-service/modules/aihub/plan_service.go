@@ -193,14 +193,16 @@ type listOptions struct {
 }
 
 // searchClause matches the name or handle, case-insensitively, with LIKE wildcards in the search taken literally,
-// as the other control planes' lists do. The database lowers the stored name: SQLite's LOWER folds ASCII only.
+// as the other control planes' lists do. The database lowers both the stored values and the search, so they are
+// lowered alike: SQLite's LOWER folds ASCII only, and a name is still found in the case it is stored in.
 func searchClause(search string) (string, []any) {
 	s := strings.TrimSpace(search)
 	if s == "" {
 		return "", nil
 	}
-	pattern := "%" + strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(strings.ToLower(s)) + "%"
-	return ` AND (LOWER(display_name) LIKE ? ESCAPE '\' OR LOWER(handle) LIKE ? ESCAPE '\')`, []any{pattern, pattern}
+	pattern := "%" + strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(s) + "%"
+	return ` AND (LOWER(display_name) LIKE LOWER(?) ESCAPE '\' OR LOWER(handle) LIKE LOWER(?) ESCAPE '\')`,
+		[]any{pattern, pattern}
 }
 
 func listFilter(orgID string, opts listOptions) (string, []any) {
