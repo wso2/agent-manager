@@ -41,9 +41,13 @@ const (
 // agent OAuth issuer.
 const ReservedIdentityProviderName = "agent-manager-service"
 
+// ThunderKeyManagerIdentityProviderName is the platform identity provider's key
+// manager in a gateway's config.toml.
+const ThunderKeyManagerIdentityProviderName = "ThunderKeyManager"
+
 // systemIdentityProviderNames are the identity providers seeded with every
 // gateway's config. They are mirrored with type=system and cannot be deleted.
-var systemIdentityProviderNames = map[string]bool{"ThunderKeyManager": true}
+var systemIdentityProviderNames = map[string]bool{ThunderKeyManagerIdentityProviderName: true}
 
 // IsWellKnownSystemIdentityProvider reports whether the name is one of the fixed
 // identity providers every gateway is seeded with. Other system providers (the

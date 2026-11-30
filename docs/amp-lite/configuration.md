@@ -271,8 +271,8 @@ modules:
 | `controlplane_host` | `MODULE_AI_GATEWAY_CONTROLPLANE_HOST` |  | amp init: host:port of Agent Manager's gateway listener, written into the gateway's config.toml. |
 | `admin_password` | `MODULE_AI_GATEWAY_ADMIN_PASSWORD` |  | amp init: the gateway's admin password; generated and kept when unset. **Secret.** |
 | `amp_jwks_url` | `MODULE_AI_GATEWAY_AMP_JWKS_URL` |  | amp init: Agent Manager's key set, which the gateway validates agent tokens with. |
-| `thunder_issuer` | `MODULE_AI_GATEWAY_THUNDER_ISSUER` |  | amp init: the platform identity provider's token issuer, seeded as the gateway's ThunderKeyManager; optional, set together with THUNDER_JWKS_URL. |
-| `thunder_jwks_url` | `MODULE_AI_GATEWAY_THUNDER_JWKS_URL` |  | amp init: that identity provider's key set URL, as the gateway dials it. |
+| `thunder_issuer` | `MODULE_AI_GATEWAY_THUNDER_ISSUER` |  | amp init: the platform identity provider's token issuer, seeded as the gateway's ThunderKeyManager; optional, set together with THUNDER_JWKS_URL. Give the server the same value: it records ThunderKeyManager for the default gateway, so agent OAuth accepts the issuer. |
+| `thunder_jwks_url` | `MODULE_AI_GATEWAY_THUNDER_JWKS_URL` |  | amp init: that identity provider's key set URL, as the gateway dials it. The server records it with ThunderKeyManager. |
 | `host` | `MODULE_AI_GATEWAY_HOST` |  | amp init: the gateway's public host name, for MCP auth metadata and its listener certificate. |
 | `listener_port` | `MODULE_AI_GATEWAY_LISTENER_PORT` | `19080` | amp init: the gateway's listener port. |
 | `file_owner` | `MODULE_AI_GATEWAY_FILE_OWNER` |  | amp init: uid:gid the gateway's files are given. |
