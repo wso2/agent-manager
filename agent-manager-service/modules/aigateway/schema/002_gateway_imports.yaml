@@ -1,0 +1,19 @@
+module: ai-gateway
+# Marks an artifact or template as created on a gateway and imported into the control plane.
+# No foreign keys: target_id names an artifact or a template, and the service deletes rows it no longer needs.
+tables:
+
+  - name: mod_ai_gateway_gateway_imports
+    columns:
+      - {name: id, type: id}
+      - {name: org_id, type: id}
+      - {name: target_kind, type: text, size: 16}
+      - {name: target_id, type: id}
+      - {name: deployed_artifact_id, type: id, nullable: true}
+      - {name: gateway_id, type: id}
+      - {name: config_hash, type: text, size: 64}
+    primary_key: [id]
+    unique: [[org_id, target_id]]
+    checks:
+      - "target_kind IN ('artifact', 'template')"
+    indexes: [[deployed_artifact_id], [gateway_id]]
