@@ -37,6 +37,9 @@ vi.mock("@agent-management-platform/api-client", () => ({
     hoisted.linkArgs = args;
     return { mutate: hoisted.linkFinding, isPending: false };
   },
+  // The flow records an abandoned wizard; these tests do not check analytics.
+  ConsoleAction: { WizardAbandoned: "amp.console.wizard-abandoned" },
+  useTrack: () => ({ track: vi.fn() }),
 }));
 
 vi.mock("@agent-management-platform/shared-component", () => ({

@@ -617,7 +617,7 @@ func toShadowApply(
 				Provider:          c.Provider,
 				Kind:              f.Kind,
 				ExternalID:        sa.Truncate(f.ExternalID, 1024),
-				DisplayName:       sa.SanitizeName(firstNonEmpty(f.DisplayName, f.ExternalID)),
+				DisplayName:       sa.SanitizeName(firstNonBlank(f.DisplayName, f.ExternalID)),
 				Scope:             sa.NormaliseScope(c.Provider, c.Config.Organization, f.Scope),
 				State:             sa.Truncate(f.State, 64),
 				OwnerHint:         sa.MinimiseOwnerHint(f.OwnerHint),
@@ -633,7 +633,7 @@ func toShadowApply(
 			}
 			fi.Signals = append(fi.Signals, models.ShadowFindingSignal{
 				Code:       d.Code,
-				Source:     sa.Truncate(firstNonEmpty(sig.Source, "scan"), 200),
+				Source:     sa.Truncate(firstNonBlank(sig.Source, "scan"), 200),
 				Observed:   sanitizeObserved(sig.Observed),
 				DetectedAt: now,
 			})
@@ -782,7 +782,8 @@ func normalizeShadowName(s string) string {
 	return b.String()
 }
 
-func firstNonEmpty(vals ...string) string {
+// firstNonBlank returns the first value that is not empty or only whitespace, or "".
+func firstNonBlank(vals ...string) string {
 	for _, v := range vals {
 		if strings.TrimSpace(v) != "" {
 			return v
