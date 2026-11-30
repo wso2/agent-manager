@@ -145,6 +145,8 @@ fi
 check gateways-old-path 404 "$(code "${A[@]}" "$B/gateways")"
 check mcp-endpoint 401 "$(code -X POST "$API/mcp" -d '{}')"
 check ws-internal "$(pick 401 404)" "$(code -k "$INT/api/internal/v1/ws/gateways/connect")"
+# Where a gateway pushes the artifacts it created itself; it needs the gateway's api-key.
+check gateway-import "$(pick 401 404)" "$(code -k -X POST "$INT/api/internal/v1/artifacts/import-gateway-artifacts")"
 # Routes of features Lite does not serve are absent from both distributions.
 check agent-kinds 404 "$(code "${A[@]}" "$B/agent-kinds")"
 # Evaluation is not part of either distribution.
