@@ -21,6 +21,7 @@ package tests
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
@@ -83,6 +84,15 @@ func (f *registryFixtures) creator(ouID, project, agent, environment, requestedB
 		return tx.Exec(`INSERT INTO agent_thunder_clients
 			(ou_id, project_name, agent_name, environment_name, provisioning_type, requested_by)
 			VALUES (?, ?, ?, ?, 'internal', ?)`, ouID, project, agent, environment, requestedBy).Error
+	})
+}
+
+// creatorAt records a binding for the agent in one environment, written at the given time.
+func (f *registryFixtures) creatorAt(ouID, project, agent, environment, requestedBy string, createdAt time.Time) {
+	f.insert(func(tx *gorm.DB) error {
+		return tx.Exec(`INSERT INTO agent_thunder_clients
+			(ou_id, project_name, agent_name, environment_name, provisioning_type, requested_by, created_at)
+			VALUES (?, ?, ?, ?, 'internal', ?, ?)`, ouID, project, agent, environment, requestedBy, createdAt).Error
 	})
 }
 
@@ -211,6 +221,15 @@ func TestListCreatorsByOu(t *testing.T) {
 	f.creator(org, "support", "triage", "development", "")
 	// Another organization's agent: never returned.
 	f.creator(otherOrg, "support", "intruder", "development", "user-eve")
+	created := time.Date(2026, 11, 1, 10, 0, 0, 0, time.UTC)
+	// Promoted later by someone else, into an environment that sorts first: the creator is the
+	// requester of the oldest binding, not the promoter.
+	f.creatorAt(org, "support", "notes", "development", "user-carol", created)
+	f.creatorAt(org, "support", "notes", "a-test", "user-dave", created.Add(48*time.Hour))
+	// Created by a system (no requester), promoted later by someone: no known creator, so left
+	// out rather than credited to the promoter.
+	f.creatorAt(org, "support", "reporter", "development", "", created)
+	f.creatorAt(org, "support", "reporter", "production", "user-dave", created.Add(time.Hour))
 
 	creators, err := repositories.NewAgentThunderClientRepo(f.gdb).ListCreatorsByOu(context.Background(), org)
 
@@ -218,6 +237,7 @@ func TestListCreatorsByOu(t *testing.T) {
 	assert.Equal(t, []repositories.AgentRef{
 		{OUID: org, ProjectName: "sales", AgentName: "helpdesk", RequestedBy: "user-bob"},
 		{OUID: org, ProjectName: "support", AgentName: "helpdesk", RequestedBy: "user-alice"},
+		{OUID: org, ProjectName: "support", AgentName: "notes", RequestedBy: "user-carol"},
 	}, creators)
 }
 
