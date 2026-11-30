@@ -21,6 +21,8 @@ import {
   Alert,
   Box,
   Button,
+  Card,
+  CardContent,
   Chip,
   Collapse,
   Divider,
@@ -39,12 +41,14 @@ import {
   Copy,
   ExternalLink,
   SearchX,
+  Trash2,
   TriangleAlert,
   UserPlus,
 } from "@wso2/oxygen-ui-icons-react";
-import { generatePath, Link as RouterLink, useParams } from "react-router-dom";
+import { generatePath, Link as RouterLink, useNavigate, useParams } from "react-router-dom";
 import { PageLayout, StateNotice, useReturnTo } from "@agent-management-platform/views";
-import { useShadowFinding } from "@agent-management-platform/api-client";
+import { useDeleteUnmanagedAgent, useShadowFinding } from "@agent-management-platform/api-client";
+import { useConfirmationDialog } from "@agent-management-platform/shared-component";
 import {
   absoluteRouteMap,
   type ShadowFindingDetail,
@@ -62,6 +66,7 @@ import {
 } from "@agent-management-platform/shadow-agent-discovery";
 import { ClampedText, SectionCard, SidebarHeading, TimeAgo } from "../AgentPage/AgentPageParts";
 import { CodeAgentOnboardActions } from "./OnboardActions";
+import { deleteAgentConfirmation } from "./deleteConfirmation";
 
 /** A related agent's relation, as a short label. */
 export function relationLabel(relation: string): string {
@@ -852,9 +857,71 @@ function Sidebar({ f, orgName }: { f: ShadowFindingDetail; orgName: string }) {
 }
 
 /**
+ * The danger zone: deletes the agent from Agent Manager, then goes back to where the page was
+ * opened from. An onboarded agent has none, as it is managed now.
+ */
+function DeleteAgentCard({
+  f,
+  orgName,
+  onDeleted,
+}: {
+  f: ShadowFindingDetail;
+  orgName: string | undefined;
+  onDeleted: () => void;
+}) {
+  const { addConfirmation } = useConfirmationDialog();
+  // Its notices report the outcome; on an error the page stays as it is. An agent another
+  // admin already deleted counts as deleted. The page, not this card, goes back: a refetch
+  // during the delete can re-render the page without the card, and a mutate callback would
+  // then never run.
+  const remove = useDeleteUnmanagedAgent(orgName);
+  const confirmDelete = () =>
+    addConfirmation(
+      deleteAgentConfirmation(f.displayName, () => {
+        remove.mutateAsync(f.id).then(onDeleted, () => undefined);
+      }),
+    );
+  return (
+    <Card variant="outlined" sx={{ borderColor: "error.main" }}>
+      <CardContent
+        sx={{
+          display: "flex",
+          flexDirection: { xs: "column", sm: "row" },
+          alignItems: { sm: "center" },
+          justifyContent: "space-between",
+          gap: 2,
+          "&:last-child": { pb: 2 },
+        }}
+      >
+        <Box>
+          <Typography variant="body2" fontWeight={500}>
+            Delete this agent
+          </Typography>
+          <Typography variant="body2" color="text.secondary">
+            Deletes the agent and its evidence from Agent Manager. Nothing changes on the
+            platform or repository.
+          </Typography>
+        </Box>
+        <Button
+          variant="outlined"
+          color="error"
+          startIcon={<Trash2 size={16} />}
+          disabled={remove.isPending}
+          onClick={confirmDelete}
+          sx={{ flexShrink: 0 }}
+        >
+          {remove.isPending ? "Deleting..." : "Delete agent"}
+        </Button>
+      </CardContent>
+    </Card>
+  );
+}
+
+/**
  * One unmanaged agent: a Summary first, then why it is an agent and what it uses,
  * with the connectors that found it and its IDs beside them, and onboarding it (a code
- * agent can also be deployed as a platform-hosted agent).
+ * agent can also be deployed as a platform-hosted agent). A manager can delete an agent
+ * that is not onboarded.
  */
 export function FindingDetail({
   orgName,
@@ -867,6 +934,7 @@ export function FindingDetail({
 }) {
   const { findingId } = useParams<{ findingId: string }>();
   const returnTo = useReturnTo(listPath);
+  const navigate = useNavigate();
   const { data: f, isLoading, error } = useShadowFinding(orgName, findingId);
   const back = { backHref: returnTo, backLabel: "Back" };
 
@@ -979,6 +1047,14 @@ export function FindingDetail({
             <Sidebar f={f} orgName={orgName ?? ""} />
           </Grid>
         </Grid>
+        {canManage && !f.onboarded && (
+          <DeleteAgentCard
+            f={f}
+            orgName={orgName}
+            // Replace, so Back does not open the deleted agent.
+            onDeleted={() => navigate(returnTo, { replace: true })}
+          />
+        )}
       </Stack>
     </PageLayout>
   );

@@ -16,15 +16,20 @@
  * under the License.
  */
 
-import { useMemo } from "react";
-import { Skeleton, Stack } from "@wso2/oxygen-ui";
-import { Bot } from "@wso2/oxygen-ui-icons-react";
+import { useEffect, useMemo, useState } from "react";
+import { Button, Skeleton, Stack } from "@wso2/oxygen-ui";
+import { Bot, Trash2 } from "@wso2/oxygen-ui-icons-react";
 import { PageLayout } from "@agent-management-platform/views";
 import {
+  useDeleteShadowFindingSelection,
   useListAgentRegistry,
   useListUnmanagedAgents,
 } from "@agent-management-platform/api-client";
-import { ResourceListShell } from "@agent-management-platform/shared-component";
+import {
+  ResourceListShell,
+  useConfirmationDialog,
+} from "@agent-management-platform/shared-component";
+import { useShadowAccess } from "@agent-management-platform/shadow-agent-discovery";
 import { useParams, useSearchParams } from "react-router-dom";
 import {
   type AgentRegistryFilters,
@@ -41,6 +46,7 @@ import {
   AgentRegistryToolbar,
   type AgentRegistryView,
 } from "./subComponents/AgentRegistryToolbar";
+import { deleteAgentsConfirmation } from "../UnmanagedAgent/deleteConfirmation";
 
 const VIEW_PARAM = "view";
 
@@ -104,6 +110,33 @@ export function AgentRegistry() {
   const noShadowAgents = filters.management === "unmanaged" && !isFiltered(filters);
   const noManagedAgents = filters.management === "managed" && !isFiltered(filters);
 
+  // Shadow Agent Discovery managers can delete unmanaged agents: one row, or the rows they
+  // select in the table. Tiles and the Managed tab have no selection, so switching clears it.
+  // So does a list with no rows shown (no match, or it failed to load): the table, which
+  // drops hidden agents from the selection, is not shown then, and Delete must never act on
+  // agents the user cannot see.
+  const canDelete = useShadowAccess().canManage;
+  const selecting =
+    canDelete &&
+    view === "table" &&
+    filters.management === "unmanaged" &&
+    shownAgents.length > 0 &&
+    !shownList.error;
+  const [selected, setSelected] = useState<string[]>([]);
+  useEffect(() => {
+    if (!selecting) setSelected([]);
+  }, [selecting]);
+  const deleteSelected = useDeleteShadowFindingSelection(orgId);
+  const { addConfirmation } = useConfirmationDialog();
+  const confirmDeleteSelected = () => {
+    const ids = selected;
+    addConfirmation(
+      deleteAgentsConfirmation(ids.length, () =>
+        deleteSelected.mutate(ids, { onSettled: () => setSelected([]) }),
+      ),
+    );
+  };
+
   return (
     <PageLayout
       title="Agent Registry"
@@ -122,6 +155,22 @@ export function AgentRegistry() {
             onViewChange={setView}
             counts={counts}
             shownCount={shownAgents.length}
+            selectionAction={
+              // Stays while it deletes: the refresh at the end can drop rows from the selection.
+              selecting && (selected.length > 0 || deleteSelected.isPending) ? (
+                <Button
+                  variant="outlined"
+                  color="error"
+                  startIcon={<Trash2 size={16} />}
+                  disabled={deleteSelected.isPending}
+                  onClick={confirmDeleteSelected}
+                >
+                  {deleteSelected.isPending
+                    ? `Deleting ${deleteSelected.variables?.length ?? selected.length}…`
+                    : `Delete (${selected.length})`}
+                </Button>
+              ) : undefined
+            }
           />
         }
         error={shownList.error}
@@ -162,6 +211,10 @@ export function AgentRegistry() {
             orgId={orgId}
             management={filters.management}
             agents={shownAgents}
+            canDelete={canDelete}
+            selected={selecting ? selected : []}
+            onSelectedChange={setSelected}
+            busy={deleteSelected.isPending}
           />
         )}
       </ResourceListShell>

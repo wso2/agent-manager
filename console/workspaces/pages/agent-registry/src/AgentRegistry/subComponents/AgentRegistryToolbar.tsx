@@ -16,7 +16,7 @@
  * under the License.
  */
 
-import React, { useState } from "react";
+import React, { type ReactNode, useState } from "react";
 import {
   Box,
   Button,
@@ -187,6 +187,8 @@ export interface AgentRegistryToolbarProps {
   onViewChange: (view: AgentRegistryView) => void;
   counts: Record<AgentRegistryManagement, number | null>;
   shownCount: number;
+  /** An action on the selected rows (Delete), before Filters. */
+  selectionAction?: ReactNode;
 }
 
 /**
@@ -201,6 +203,7 @@ export function AgentRegistryToolbar({
   onViewChange,
   counts,
   shownCount,
+  selectionAction,
 }: AgentRegistryToolbarProps) {
   const [panelOpen, setPanelOpen] = useState(false);
   const [draft, setDraft] = useState<PanelFilters>(() => panelFiltersOf(filters));
@@ -267,6 +270,7 @@ export function AgentRegistryToolbar({
           onChange={switchRegistration}
         />
         <Box sx={{ flexGrow: 1 }} />
+        {selectionAction}
         <Button
           ref={setFiltersButton}
           variant="outlined"

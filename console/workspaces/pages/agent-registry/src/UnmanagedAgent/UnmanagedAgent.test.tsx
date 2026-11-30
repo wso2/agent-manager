@@ -18,7 +18,7 @@
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
-import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
+import { MemoryRouter, Route, Routes, useLocation, useNavigationType } from "react-router-dom";
 import type {
   ShadowAgentSummary,
   ShadowConnectionResponse,
@@ -106,6 +106,7 @@ const hoisted = vi.hoisted(() => ({
   upload: vi.fn(),
   resetUpload: vi.fn(),
   deleteAgent: vi.fn(),
+  deleteAgentAsync: vi.fn(),
   deleteAll: vi.fn(),
   test: vi.fn(),
   generate: vi.fn(),
@@ -137,6 +138,7 @@ vi.mock("@agent-management-platform/api-client", () => ({
     error: hoisted.projectsError,
   }),
   useDeleteShadowFinding: () => ({ mutate: hoisted.deleteAgent, isPending: false }),
+  useDeleteUnmanagedAgent: () => ({ mutateAsync: hoisted.deleteAgentAsync, isPending: false }),
   useDeleteShadowFindings: () => ({ mutate: hoisted.deleteAll, isPending: false }),
   useTokenScopes: () => ({ enforced: hoisted.enforced, resolved: true, scopes: hoisted.scopes }),
   useShadowSummary: () => ({ data: hoisted.summary, isLoading: false, error: null }),
@@ -226,7 +228,10 @@ import { buildAgentSourceSeed, folderAppPath, seedAppPath, seedLanguage } from "
 
 function ShowLocation() {
   const l = useLocation();
-  return <div data-testid="location">{`${l.pathname}${l.search}`}</div>;
+  const navigation = useNavigationType();
+  return (
+    <div data-testid="location" data-navigation={navigation}>{`${l.pathname}${l.search}`}</div>
+  );
 }
 
 const router = (ui: React.ReactNode, path = "/organizations/acme/shadow-agent-discovery") =>
@@ -263,22 +268,22 @@ beforeEach(() => {
 
 
 describe("FindingDetail", () => {
+  const detailRoutes = (canManage = true) => (
+    <Routes>
+      <Route
+        path="/organizations/:orgId/agent-registry/unmanaged/:findingId"
+        element={
+          <FindingDetail
+            orgName="acme"
+            canManage={canManage}
+            listPath="/organizations/acme/agent-registry?management=unmanaged"
+          />
+        }
+      />
+    </Routes>
+  );
   const renderDetail = (canManage = true) =>
-    router(
-      <Routes>
-        <Route
-          path="/organizations/:orgId/agent-registry/unmanaged/:findingId"
-          element={
-            <FindingDetail
-              orgName="acme"
-              canManage={canManage}
-              listPath="/organizations/acme/agent-registry?management=unmanaged"
-            />
-          }
-        />
-      </Routes>,
-      "/organizations/acme/agent-registry/unmanaged/f1",
-    );
+    router(detailRoutes(canManage), "/organizations/acme/agent-registry/unmanaged/f1");
   const sidebar = () => screen.getByRole("complementary", { name: "Properties" });
   const summary = () => screen.getByRole("region", { name: "Summary" });
 
@@ -617,6 +622,99 @@ describe("FindingDetail", () => {
     expect(
       screen.queryByRole("link", { name: "Manage as external agent" }),
     ).not.toBeInTheDocument();
+  });
+
+  /** A delete that ends when the test says so. */
+  const pendingDelete = () => {
+    let end!: (ok: boolean) => void;
+    hoisted.deleteAgentAsync.mockReturnValue(
+      new Promise<void>((resolve, reject) => {
+        end = (ok) => (ok ? resolve() : reject(new Error("500")));
+      }),
+    );
+    return async (ok: boolean) => {
+      await act(async () => end(ok));
+    };
+  };
+
+  it("deletes an agent that is not onboarded after confirming, then goes back", async () => {
+    hoisted.detail = detail();
+    const end = pendingDelete();
+    renderDetail();
+    fireEvent.click(screen.getByRole("button", { name: "Delete agent" }));
+    expect(hoisted.deleteAgentAsync).not.toHaveBeenCalled();
+    const confirmation = hoisted.addConfirmation.mock.lastCall?.[0];
+    expect(confirmation).toMatchObject({
+      title: "Delete Support Bot?",
+      confirmButtonText: "Delete",
+      confirmButtonColor: "error",
+    });
+    expect(confirmation.description).toContain(
+      "The agent and its evidence are deleted from Agent Manager.",
+    );
+    expect(confirmation.description).toContain("Nothing changes on the platform or repository");
+    expect(confirmation.description).toContain("a later scan lists the agent again");
+
+    act(() => confirmation.onConfirm());
+    expect(hoisted.deleteAgentAsync).toHaveBeenCalledWith("f1");
+    // Still on the page until the delete succeeds.
+    expect(screen.getByTestId("location")).toHaveTextContent(
+      "/organizations/acme/agent-registry/unmanaged/f1",
+    );
+    await end(true);
+    expect(screen.getByTestId("location")).toHaveTextContent(
+      "/organizations/acme/agent-registry?management=unmanaged",
+    );
+    // Replaced, so Back does not land on the deleted agent's page.
+    expect(screen.getByTestId("location")).toHaveAttribute("data-navigation", "REPLACE");
+  });
+
+  it("goes back even when the page drops the Delete card while it deletes", async () => {
+    hoisted.detail = detail();
+    const end = pendingDelete();
+    const view = renderDetail();
+    fireEvent.click(screen.getByRole("button", { name: "Delete agent" }));
+    act(() => hoisted.addConfirmation.mock.lastCall?.[0].onConfirm());
+    // A refetch while it deletes re-renders the page without the card.
+    hoisted.detail = detail({ onboarded: true, linkedProject: "default", linkedAgent: "a" });
+    view.rerender(
+      <MemoryRouter
+        initialEntries={["/organizations/acme/agent-registry/unmanaged/f1"]}
+        future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
+      >
+        {detailRoutes()}
+        <ShowLocation />
+      </MemoryRouter>,
+    );
+    expect(screen.queryByRole("button", { name: "Delete agent" })).not.toBeInTheDocument();
+    await end(true);
+    expect(screen.getByTestId("location")).toHaveTextContent(
+      "/organizations/acme/agent-registry?management=unmanaged",
+    );
+  });
+
+  it("stays on the page when the delete fails", async () => {
+    hoisted.detail = detail();
+    const end = pendingDelete();
+    renderDetail();
+    fireEvent.click(screen.getByRole("button", { name: "Delete agent" }));
+    act(() => hoisted.addConfirmation.mock.lastCall?.[0].onConfirm());
+    // Only success goes back; the hook counts an agent already gone (404) as a success.
+    await end(false);
+    expect(screen.getByTestId("location")).toHaveTextContent(
+      "/organizations/acme/agent-registry/unmanaged/f1",
+    );
+    expect(screen.getByTestId("location")).toHaveAttribute("data-navigation", "POP");
+  });
+
+  it("offers no Delete for an onboarded agent or a read-only user", () => {
+    hoisted.detail = detail({ onboarded: true, linkedProject: "default", linkedAgent: "a" });
+    const { unmount } = renderDetail();
+    expect(screen.queryByRole("button", { name: "Delete agent" })).not.toBeInTheDocument();
+    unmount();
+    hoisted.detail = detail();
+    renderDetail(false);
+    expect(screen.queryByRole("button", { name: "Delete agent" })).not.toBeInTheDocument();
   });
 });
 

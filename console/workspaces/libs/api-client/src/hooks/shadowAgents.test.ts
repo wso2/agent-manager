@@ -21,19 +21,26 @@ import { createRoot } from "react-dom/client";
 import { describe, expect, it, vi } from "vitest";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
+const { pushSnackBar, logout, track, markSessionExpired } = vi.hoisted(() => ({
+  pushSnackBar: vi.fn(),
+  logout: vi.fn(),
+  track: vi.fn(),
+  markSessionExpired: vi.fn(),
+}));
 vi.mock("@agent-management-platform/views", () => ({
-  useSnackBar: () => ({ pushSnackBar: vi.fn() }),
+  useSnackBar: () => ({ pushSnackBar }),
 }));
 vi.mock("@agent-management-platform/auth", () => ({
-  useAuthHooks: () => ({ getToken: async () => "t", isAuthenticated: true, logout: vi.fn() }),
+  useAuthHooks: () => ({ getToken: async () => "t", isAuthenticated: true, logout }),
 }));
 vi.mock("./telemetry", () => ({
-  ConsoleAction: {},
-  markSessionExpired: vi.fn(),
-  useTrack: () => ({ track: vi.fn() }),
+  ConsoleAction: { ErrorShown: "error-shown" },
+  markSessionExpired,
+  useTrack: () => ({ track }),
 }));
 vi.mock("../apis/shadowAgents", () => ({
   deleteShadowConnection: vi.fn(async () => undefined),
+  deleteShadowFinding: vi.fn(async () => undefined),
   deleteShadowScan: vi.fn(async () => undefined),
   listShadowScans: vi.fn(async () => ({ scans: [], total: 0, limit: 10, offset: 20 })),
   uploadShadowScanResults: vi.fn(async () => {
@@ -41,10 +48,18 @@ vi.mock("../apis/shadowAgents", () => ({
   }),
 }));
 
-import { deleteShadowConnection, deleteShadowScan, listShadowScans } from "../apis/shadowAgents";
 import {
+  deleteShadowConnection,
+  deleteShadowFinding,
+  deleteShadowScan,
+  listShadowScans,
+} from "../apis/shadowAgents";
+import {
+  selectionDeleteMessage,
   useDeleteShadowConnection,
+  useDeleteShadowFindingSelection,
   useDeleteShadowScan,
+  useDeleteUnmanagedAgent,
   useShadowScans,
   useUploadShadowScanResults,
 } from "./shadowAgents";
@@ -161,5 +176,184 @@ describe("useDeleteShadowScan", () => {
     expect(refreshed(["shadow-agents", "scans", "o", "s1"])).toBe(false);
     expect(refreshed(["shadow-agents", "findings", "o", { scanId: "s1" }])).toBe(false);
     act(() => root.unmount());
+  });
+});
+
+describe("useDeleteUnmanagedAgent", () => {
+  const run = async (fail?: Error) => {
+    vi.mocked(deleteShadowFinding).mockReset().mockImplementation(async () => {
+      if (fail) throw fail;
+    });
+    pushSnackBar.mockClear();
+    const qc = new QueryClient();
+    const invalidate = vi.spyOn(qc, "invalidateQueries").mockImplementation(async () => undefined);
+    const result = {} as { current: ReturnType<typeof useDeleteUnmanagedAgent> };
+    const Probe = () => {
+      result.current = useDeleteUnmanagedAgent("o");
+      return null;
+    };
+    const root = createRoot(document.createElement("div"));
+    await act(async () =>
+      root.render(createElement(QueryClientProvider, { client: qc }, createElement(Probe))),
+    );
+    let error: unknown;
+    await act(async () => {
+      await result.current.mutateAsync("f1").catch((e: unknown) => {
+        error = e;
+      });
+    });
+    act(() => root.unmount());
+    const filters = invalidate.mock.lastCall?.[0] as unknown as {
+      queryKey: unknown[];
+      predicate: (q: { queryKey: unknown[] }) => boolean;
+    };
+    return { error, filters, refreshed: (queryKey: unknown[]) => filters.predicate({ queryKey }) };
+  };
+  const status = (s: number) => Object.assign(new Error(`status ${s}`), { status: s });
+
+  it("deletes the agent and refreshes the lists, but not the deleted agent's page", async () => {
+    const { error, filters, refreshed } = await run();
+    expect(error).toBeUndefined();
+    expect(deleteShadowFinding).toHaveBeenCalledWith("o", "f1", expect.any(Function));
+    expect(filters.queryKey).toEqual(["shadow-agents"]);
+    expect(refreshed(["shadow-agents", "findings", "o", { management: "unmanaged" }])).toBe(true);
+    expect(refreshed(["shadow-agents", "summary", "o"])).toBe(true);
+    expect(refreshed(["shadow-agents", "findings", "o", "one", "f2"])).toBe(true);
+    expect(refreshed(["shadow-agents", "findings", "o", "one", "f1"])).toBe(false);
+    expect(pushSnackBar).toHaveBeenCalledWith({
+      message: "Agent deleted successfully",
+      type: "success",
+    });
+  });
+
+  it("counts an agent already deleted (404) as deleted, with no error", async () => {
+    const { error, refreshed } = await run(status(404));
+    expect(error).toBeUndefined();
+    expect(refreshed(["shadow-agents", "findings", "o", { management: "unmanaged" }])).toBe(true);
+    expect(refreshed(["shadow-agents", "findings", "o", "one", "f1"])).toBe(false);
+    expect(pushSnackBar).not.toHaveBeenCalledWith(expect.objectContaining({ type: "error" }));
+  });
+
+  it("reports any other failure and refreshes the agent's page too", async () => {
+    const { error, refreshed } = await run(status(500));
+    expect(error).toMatchObject({ status: 500 });
+    expect(refreshed(["shadow-agents", "findings", "o", "one", "f1"])).toBe(true);
+    expect(pushSnackBar).toHaveBeenCalledWith(expect.objectContaining({ type: "error" }));
+  });
+});
+
+describe("useDeleteShadowFindingSelection", () => {
+  const run = async (ids: string[]) => {
+    pushSnackBar.mockClear();
+    track.mockClear();
+    logout.mockClear();
+    markSessionExpired.mockClear();
+    const qc = new QueryClient();
+    const invalidate = vi.spyOn(qc, "invalidateQueries").mockImplementation(async () => undefined);
+    const result = {} as { current: ReturnType<typeof useDeleteShadowFindingSelection> };
+    const Probe = () => {
+      result.current = useDeleteShadowFindingSelection("o");
+      return null;
+    };
+    const root = createRoot(document.createElement("div"));
+    await act(async () =>
+      root.render(createElement(QueryClientProvider, { client: qc }, createElement(Probe))),
+    );
+    let outcome: Awaited<ReturnType<typeof result.current.mutateAsync>> | undefined;
+    let error: unknown;
+    await act(async () => {
+      outcome = await result.current.mutateAsync(ids).catch((e: unknown) => {
+        error = e;
+        return undefined;
+      });
+    });
+    act(() => root.unmount());
+    return { outcome, error, invalidate };
+  };
+  const status = (s: number) => Object.assign(new Error(`status ${s}`), { status: s });
+  const ids = Array.from({ length: 12 }, (_, i) => `f${i}`);
+
+  it("deletes each agent at most 5 at a time and refreshes once at the end", async () => {
+    let running = 0;
+    let most = 0;
+    vi.mocked(deleteShadowFinding).mockReset().mockImplementation(async () => {
+      running += 1;
+      most = Math.max(most, running);
+      await new Promise((r) => setTimeout(r, 1));
+      running -= 1;
+    });
+    const { outcome, invalidate } = await run(ids);
+
+    expect(deleteShadowFinding).toHaveBeenCalledTimes(12);
+    for (const id of ids) {
+      expect(deleteShadowFinding).toHaveBeenCalledWith("o", id, expect.any(Function));
+    }
+    expect(most).toBe(5);
+    expect(outcome?.deleted).toHaveLength(12);
+    expect(invalidate).toHaveBeenCalledTimes(1);
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["shadow-agents"] });
+    expect(pushSnackBar).toHaveBeenCalledWith({ message: "Deleted 12 agents", type: "success" });
+  });
+
+  it("counts an agent already gone as deleted, and reports the failures as an error", async () => {
+    vi.mocked(deleteShadowFinding)
+      .mockReset()
+      .mockImplementation(async (_org, id) => {
+        if (id === "gone") throw status(404);
+        if (id === "bad1" || id === "bad2") throw status(500);
+      });
+    const { error, invalidate } = await run(["a", "gone", "bad1", "b", "bad2"]);
+
+    const result = (error as { result: { deleted: string[]; failed: string[] } }).result;
+    expect(result.deleted.sort()).toEqual(["a", "b", "gone"]);
+    expect(result.failed.sort()).toEqual(["bad1", "bad2"]);
+    expect(invalidate).toHaveBeenCalledTimes(1);
+    // The wrapper's own error notice, so it is also counted as an error shown.
+    expect(pushSnackBar).toHaveBeenCalledTimes(1);
+    expect(pushSnackBar).toHaveBeenCalledWith({
+      message: "Deleted 3 of 5 agents. 2 could not be deleted.",
+      type: "error",
+    });
+    expect(track).toHaveBeenCalledWith("error-shown", { operation: "delete:agents", status: 0 });
+  });
+
+  it("stops on an ended session and leaves it to the session handling", async () => {
+    vi.mocked(deleteShadowFinding)
+      .mockReset()
+      .mockImplementation(async (_org, id) => {
+        if (id === "f2") throw status(401);
+        await new Promise((r) => setTimeout(r, 1));
+      });
+    const { error, invalidate } = await run(ids);
+
+    expect(error).toMatchObject({ status: 401 });
+    // The 5 already sent finish; no new one starts.
+    expect(deleteShadowFinding).toHaveBeenCalledTimes(5);
+    // The lists still refresh for the agents deleted before it.
+    expect(invalidate).toHaveBeenCalledTimes(1);
+    expect(markSessionExpired).toHaveBeenCalledTimes(1);
+    expect(pushSnackBar).not.toHaveBeenCalled();
+    expect(track).not.toHaveBeenCalled();
+  });
+
+  it("stops when no token can be had, and lets the wrapper log out", async () => {
+    const tokenError = Object.assign(new Error("invalid"), { code: "SPA-AUTH_CLIENT-VM-IV02" });
+    vi.mocked(deleteShadowFinding)
+      .mockReset()
+      .mockImplementation(async (_org, id) => {
+        if (id === "f0") throw tokenError;
+        await new Promise((r) => setTimeout(r, 1));
+      });
+    const { error, invalidate } = await run(ids);
+
+    expect(error).toBe(tokenError);
+    expect(deleteShadowFinding).toHaveBeenCalledTimes(5);
+    expect(invalidate).toHaveBeenCalledTimes(1);
+    expect(logout).toHaveBeenCalledTimes(1);
+    expect(pushSnackBar).not.toHaveBeenCalled();
+  });
+
+  it("words one agent in the singular", () => {
+    expect(selectionDeleteMessage({ deleted: ["a"], failed: [] })).toBe("Deleted 1 agent");
   });
 });
