@@ -116,6 +116,15 @@ func (k *ModelTargetKeys) Ensure(ctx context.Context, ouID string, m *gwmodels.M
 			return fmt.Errorf("failed to read the model's credential for provider %s: %w", p.Configuration.Handle, err)
 		}
 		name := modelTargetKeyName(m)
+		// No credential is kept, but a key of this name may be left on the provider (a credential that was never
+		// stored, or was removed). Revoke it first, so the create below isn't a same-name replace the gateways refuse.
+		if _, err := gwrepo.NewAPIKeyRepo(k.db).GetByArtifactAndName(id.String(), name); err == nil {
+			if err := k.providerKeys.RevokeAPIKey(ctx, ouID, id.String(), name); err != nil {
+				return fmt.Errorf("failed to clear a stale key on provider %s for the model: %w", p.Configuration.Handle, err)
+			}
+		} else if !errors.Is(err, gorm.ErrRecordNotFound) {
+			return fmt.Errorf("failed to look up the model's key on provider %s: %w", p.Configuration.Handle, err)
+		}
 		key, err := k.providerKeys.CreateAPIKey(ctx, ouID, id.String(), &gwmodels.CreateAPIKeyRequest{
 			Name: name, DisplayName: name, Purpose: gwmodels.APIKeyPurposeConsoleManaged,
 		})

@@ -29,6 +29,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwerr"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwutil"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/reconcile"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 )
@@ -513,7 +514,40 @@ func (s *ModelAPIKeyService) CreateAPIKey(ctx context.Context, ouID string, mode
 		return nil, err
 	}
 	s.annotate(ctx, m, keyNameOf(req))
+	// A key with this name already exists: replace its value as a rotate does. The gateways apply the
+	// apikey.updated by name; an apikey.created would be refused there, as the name is taken by the stored key,
+	// leaving the gateway on the old value while amp-api reports the new one.
+	if name := createdKeyName(req); name != "" {
+		_, err := s.apiKeyRepo.GetByArtifactAndName(modelID.String(), name)
+		switch {
+		case err == nil:
+			rotate := &gwmodels.RotateAPIKeyRequest{ExpiresAt: req.ExpiresAt}
+			if req.DisplayName != "" {
+				displayName := req.DisplayName
+				rotate.DisplayName = &displayName
+			}
+			return s.broadcaster.broadcastRotate(ctx, ouID, modelID.String(), modelID.String(), name, rotate)
+		case !errors.Is(err, gorm.ErrRecordNotFound):
+			return nil, fmt.Errorf("failed to look up API key %s: %w", name, err)
+		}
+	}
 	return s.broadcaster.broadcastCreate(ctx, ouID, modelID.String(), modelID.String(), req)
+}
+
+// createdKeyName is the name a create gives the key: the requested one, else one generated from the display name,
+// as the create itself does. Empty when none can be made; the create then reports it.
+func createdKeyName(req *gwmodels.CreateAPIKeyRequest) string {
+	if req == nil {
+		return ""
+	}
+	if req.Name != "" {
+		return req.Name
+	}
+	name, err := gwutil.GenerateHandle(req.DisplayName)
+	if err != nil {
+		return ""
+	}
+	return name
 }
 
 // RotateAPIKey gives a Model key a new value and sends it to the gateways.
