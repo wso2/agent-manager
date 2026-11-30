@@ -3108,9 +3108,6 @@ type UpstreamEndpoint struct {
 	Url *string `json:"url,omitempty"`
 }
 
-// AgentIdentityEnvName defines model for AgentIdentityEnvName.
-type AgentIdentityEnvName = string
-
 // AgentIdentityGroupID defines model for AgentIdentityGroupID.
 type AgentIdentityGroupID = string
 
@@ -3120,11 +3117,35 @@ type AgentIdentityLimit = int
 // AgentIdentityOffset defines model for AgentIdentityOffset.
 type AgentIdentityOffset = int
 
-// AgentIdentityOrgName defines model for AgentIdentityOrgName.
-type AgentIdentityOrgName = string
-
 // AgentIdentityRoleID defines model for AgentIdentityRoleID.
 type AgentIdentityRoleID = string
+
+// ListAgentIdentityGroupsParams defines parameters for ListAgentIdentityGroups.
+type ListAgentIdentityGroupsParams struct {
+	// Offset Number of results to skip
+	Offset *AgentIdentityOffset `form:"offset,omitempty" json:"offset,omitempty"`
+
+	// Limit Maximum number of results to return
+	Limit *AgentIdentityLimit `form:"limit,omitempty" json:"limit,omitempty"`
+}
+
+// GetAgentIdentityGroupMembersParams defines parameters for GetAgentIdentityGroupMembers.
+type GetAgentIdentityGroupMembersParams struct {
+	// Offset Number of results to skip
+	Offset *AgentIdentityOffset `form:"offset,omitempty" json:"offset,omitempty"`
+
+	// Limit Maximum number of results to return
+	Limit *AgentIdentityLimit `form:"limit,omitempty" json:"limit,omitempty"`
+}
+
+// ListAgentIdentityRolesParams defines parameters for ListAgentIdentityRoles.
+type ListAgentIdentityRolesParams struct {
+	// Offset Number of results to skip
+	Offset *AgentIdentityOffset `form:"offset,omitempty" json:"offset,omitempty"`
+
+	// Limit Maximum number of results to return
+	Limit *AgentIdentityLimit `form:"limit,omitempty" json:"limit,omitempty"`
+}
 
 // DeleteA2AProxyParams defines parameters for DeleteA2AProxy.
 type DeleteA2AProxyParams struct {
@@ -3536,32 +3557,29 @@ type ListMCPProxiesParams struct {
 	Offset *int32 `form:"offset,omitempty" json:"offset,omitempty"`
 }
 
-// ListAgentIdentityGroupsParams defines parameters for ListAgentIdentityGroups.
-type ListAgentIdentityGroupsParams struct {
-	// Offset Number of results to skip
-	Offset *AgentIdentityOffset `form:"offset,omitempty" json:"offset,omitempty"`
+// CreateAgentIdentityGroupJSONRequestBody defines body for CreateAgentIdentityGroup for application/json ContentType.
+type CreateAgentIdentityGroupJSONRequestBody = AgentIdentityGroupRequest
 
-	// Limit Maximum number of results to return
-	Limit *AgentIdentityLimit `form:"limit,omitempty" json:"limit,omitempty"`
-}
+// UpdateAgentIdentityGroupJSONRequestBody defines body for UpdateAgentIdentityGroup for application/json ContentType.
+type UpdateAgentIdentityGroupJSONRequestBody = AgentIdentityGroupRequest
 
-// GetAgentIdentityGroupMembersParams defines parameters for GetAgentIdentityGroupMembers.
-type GetAgentIdentityGroupMembersParams struct {
-	// Offset Number of results to skip
-	Offset *AgentIdentityOffset `form:"offset,omitempty" json:"offset,omitempty"`
+// AddAgentIdentityGroupMembersJSONRequestBody defines body for AddAgentIdentityGroupMembers for application/json ContentType.
+type AddAgentIdentityGroupMembersJSONRequestBody = AgentIdentityMembersRequest
 
-	// Limit Maximum number of results to return
-	Limit *AgentIdentityLimit `form:"limit,omitempty" json:"limit,omitempty"`
-}
+// RemoveAgentIdentityGroupMembersJSONRequestBody defines body for RemoveAgentIdentityGroupMembers for application/json ContentType.
+type RemoveAgentIdentityGroupMembersJSONRequestBody = AgentIdentityMembersRequest
 
-// ListAgentIdentityRolesParams defines parameters for ListAgentIdentityRoles.
-type ListAgentIdentityRolesParams struct {
-	// Offset Number of results to skip
-	Offset *AgentIdentityOffset `form:"offset,omitempty" json:"offset,omitempty"`
+// CreateAgentIdentityRoleJSONRequestBody defines body for CreateAgentIdentityRole for application/json ContentType.
+type CreateAgentIdentityRoleJSONRequestBody = AgentIdentityRoleRequest
 
-	// Limit Maximum number of results to return
-	Limit *AgentIdentityLimit `form:"limit,omitempty" json:"limit,omitempty"`
-}
+// UpdateAgentIdentityRoleJSONRequestBody defines body for UpdateAgentIdentityRole for application/json ContentType.
+type UpdateAgentIdentityRoleJSONRequestBody = AgentIdentityRoleRequest
+
+// AddAgentIdentityRoleAssigneesJSONRequestBody defines body for AddAgentIdentityRoleAssignees for application/json ContentType.
+type AddAgentIdentityRoleAssigneesJSONRequestBody = AgentIdentityAssignmentsRequest
+
+// RemoveAgentIdentityRoleAssigneesJSONRequestBody defines body for RemoveAgentIdentityRoleAssignees for application/json ContentType.
+type RemoveAgentIdentityRoleAssigneesJSONRequestBody = AgentIdentityAssignmentsRequest
 
 // SetA2AProxyJSONRequestBody defines body for SetA2AProxy for application/json ContentType.
 type SetA2AProxyJSONRequestBody = SetA2AProxyRequest
@@ -3658,30 +3676,6 @@ type CreateMCPProxyScopeJSONRequestBody = McpProxyScopeDocument
 
 // UpdateMCPProxyScopeJSONRequestBody defines body for UpdateMCPProxyScope for application/json ContentType.
 type UpdateMCPProxyScopeJSONRequestBody = McpProxyScopeDocument
-
-// CreateAgentIdentityGroupJSONRequestBody defines body for CreateAgentIdentityGroup for application/json ContentType.
-type CreateAgentIdentityGroupJSONRequestBody = AgentIdentityGroupRequest
-
-// UpdateAgentIdentityGroupJSONRequestBody defines body for UpdateAgentIdentityGroup for application/json ContentType.
-type UpdateAgentIdentityGroupJSONRequestBody = AgentIdentityGroupRequest
-
-// AddAgentIdentityGroupMembersJSONRequestBody defines body for AddAgentIdentityGroupMembers for application/json ContentType.
-type AddAgentIdentityGroupMembersJSONRequestBody = AgentIdentityMembersRequest
-
-// RemoveAgentIdentityGroupMembersJSONRequestBody defines body for RemoveAgentIdentityGroupMembers for application/json ContentType.
-type RemoveAgentIdentityGroupMembersJSONRequestBody = AgentIdentityMembersRequest
-
-// CreateAgentIdentityRoleJSONRequestBody defines body for CreateAgentIdentityRole for application/json ContentType.
-type CreateAgentIdentityRoleJSONRequestBody = AgentIdentityRoleRequest
-
-// UpdateAgentIdentityRoleJSONRequestBody defines body for UpdateAgentIdentityRole for application/json ContentType.
-type UpdateAgentIdentityRoleJSONRequestBody = AgentIdentityRoleRequest
-
-// AddAgentIdentityRoleAssigneesJSONRequestBody defines body for AddAgentIdentityRoleAssignees for application/json ContentType.
-type AddAgentIdentityRoleAssigneesJSONRequestBody = AgentIdentityAssignmentsRequest
-
-// RemoveAgentIdentityRoleAssigneesJSONRequestBody defines body for RemoveAgentIdentityRoleAssignees for application/json ContentType.
-type RemoveAgentIdentityRoleAssigneesJSONRequestBody = AgentIdentityAssignmentsRequest
 
 // Getter for additional properties for ResourceStatus. Returns the specified
 // element and whether it was found

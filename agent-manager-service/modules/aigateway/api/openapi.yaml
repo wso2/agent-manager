@@ -4206,15 +4206,12 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
 
-  /orgs/{orgName}/environments/{envName}/agent-identities/groups:
-    parameters:
-      - $ref: "#/components/parameters/AgentIdentityOrgName"
-      - $ref: "#/components/parameters/AgentIdentityEnvName"
+  /agent-identities/groups:
     get:
       tags:
         - Agent Identity
       summary: List agent identity groups
-      description: Lists the environment Thunder groups used to grant scopes to agent identities.
+      description: Lists the Thunder groups used to grant scopes to agent identities.
       operationId: listAgentIdentityGroups
       parameters:
         - $ref: "#/components/parameters/AgentIdentityOffset"
@@ -4275,10 +4272,8 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
 
-  /orgs/{orgName}/environments/{envName}/agent-identities/groups/{groupID}:
+  /agent-identities/groups/{groupID}:
     parameters:
-      - $ref: "#/components/parameters/AgentIdentityOrgName"
-      - $ref: "#/components/parameters/AgentIdentityEnvName"
       - $ref: "#/components/parameters/AgentIdentityGroupID"
     get:
       tags:
@@ -4355,10 +4350,8 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
 
-  /orgs/{orgName}/environments/{envName}/agent-identities/groups/{groupID}/members:
+  /agent-identities/groups/{groupID}/members:
     parameters:
-      - $ref: "#/components/parameters/AgentIdentityOrgName"
-      - $ref: "#/components/parameters/AgentIdentityEnvName"
       - $ref: "#/components/parameters/AgentIdentityGroupID"
     get:
       tags:
@@ -4382,10 +4375,8 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
 
-  /orgs/{orgName}/environments/{envName}/agent-identities/groups/{groupID}/members/add:
+  /agent-identities/groups/{groupID}/members/add:
     parameters:
-      - $ref: "#/components/parameters/AgentIdentityOrgName"
-      - $ref: "#/components/parameters/AgentIdentityEnvName"
       - $ref: "#/components/parameters/AgentIdentityGroupID"
     post:
       tags:
@@ -4418,10 +4409,8 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
 
-  /orgs/{orgName}/environments/{envName}/agent-identities/groups/{groupID}/members/remove:
+  /agent-identities/groups/{groupID}/members/remove:
     parameters:
-      - $ref: "#/components/parameters/AgentIdentityOrgName"
-      - $ref: "#/components/parameters/AgentIdentityEnvName"
       - $ref: "#/components/parameters/AgentIdentityGroupID"
     post:
       tags:
@@ -4454,10 +4443,8 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
 
-  /orgs/{orgName}/environments/{envName}/agent-identities/groups/{groupID}/roles:
+  /agent-identities/groups/{groupID}/roles:
     parameters:
-      - $ref: "#/components/parameters/AgentIdentityOrgName"
-      - $ref: "#/components/parameters/AgentIdentityEnvName"
       - $ref: "#/components/parameters/AgentIdentityGroupID"
     get:
       tags:
@@ -4478,10 +4465,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
 
-  /orgs/{orgName}/environments/{envName}/agent-identities/roles:
-    parameters:
-      - $ref: "#/components/parameters/AgentIdentityOrgName"
-      - $ref: "#/components/parameters/AgentIdentityEnvName"
+  /agent-identities/roles:
     get:
       tags:
         - Agent Identity
@@ -4541,10 +4525,8 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
 
-  /orgs/{orgName}/environments/{envName}/agent-identities/roles/{roleID}:
+  /agent-identities/roles/{roleID}:
     parameters:
-      - $ref: "#/components/parameters/AgentIdentityOrgName"
-      - $ref: "#/components/parameters/AgentIdentityEnvName"
       - $ref: "#/components/parameters/AgentIdentityRoleID"
     get:
       tags:
@@ -4634,10 +4616,8 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
 
-  /orgs/{orgName}/environments/{envName}/agent-identities/roles/{roleID}/assignments:
+  /agent-identities/roles/{roleID}/assignments:
     parameters:
-      - $ref: "#/components/parameters/AgentIdentityOrgName"
-      - $ref: "#/components/parameters/AgentIdentityEnvName"
       - $ref: "#/components/parameters/AgentIdentityRoleID"
     get:
       tags:
@@ -4659,10 +4639,8 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
 
-  /orgs/{orgName}/environments/{envName}/agent-identities/roles/{roleID}/assignments/add:
+  /agent-identities/roles/{roleID}/assignments/add:
     parameters:
-      - $ref: "#/components/parameters/AgentIdentityOrgName"
-      - $ref: "#/components/parameters/AgentIdentityEnvName"
       - $ref: "#/components/parameters/AgentIdentityRoleID"
     post:
       tags:
@@ -4695,10 +4673,8 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
 
-  /orgs/{orgName}/environments/{envName}/agent-identities/roles/{roleID}/assignments/remove:
+  /agent-identities/roles/{roleID}/assignments/remove:
     parameters:
-      - $ref: "#/components/parameters/AgentIdentityOrgName"
-      - $ref: "#/components/parameters/AgentIdentityEnvName"
       - $ref: "#/components/parameters/AgentIdentityRoleID"
     post:
       tags:
@@ -4731,10 +4707,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
 
-  /orgs/{orgName}/environments/{envName}/agent-identities/agents:
-    parameters:
-      - $ref: "#/components/parameters/AgentIdentityOrgName"
-      - $ref: "#/components/parameters/AgentIdentityEnvName"
+  /agent-identities/agents:
     get:
       tags:
         - Agent Identity
@@ -4755,23 +4728,12 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
 
-  /orgs/{orgName}/environments/{envName}/agent-identities/scopes:
+  /agent-identities/scopes:
     get:
-      summary: List grantable agent-identity scopes for an environment
-      description: Aggregates scopes from MCP proxies that target this environment with identity security enabled. Read-only; powers role building.
+      summary: List grantable agent-identity scopes
+      description: Aggregates scopes from MCP proxies with identity security enabled. Read-only; powers role building.
       operationId: listAgentIdentityScopes
       tags: [AgentIdentities]
-      parameters:
-        - name: orgName
-          in: path
-          required: true
-          schema:
-            type: string
-        - name: envName
-          in: path
-          required: true
-          schema:
-            type: string
       responses:
         "200":
           description: Grantable scopes
@@ -4781,6 +4743,7 @@ paths:
                 $ref: "#/components/schemas/AgentIdentityScopeListResponse"
         "404":
           description: Environment not found
+
   /gateways/status:
     get:
       summary: Get the connection status of the organization's gateways
@@ -5089,20 +5052,6 @@ components:
       scheme: bearer
       bearerFormat: JWT
   parameters:
-    AgentIdentityOrgName:
-      name: orgName
-      in: path
-      required: true
-      description: Organization name/handle
-      schema:
-        type: string
-    AgentIdentityEnvName:
-      name: envName
-      in: path
-      required: true
-      description: Environment name
-      schema:
-        type: string
     AgentIdentityGroupID:
       name: groupID
       in: path
