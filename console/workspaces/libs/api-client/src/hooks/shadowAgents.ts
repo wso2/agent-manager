@@ -70,6 +70,7 @@ import type {
   ShadowScanStatus,
 } from "@agent-management-platform/types";
 import { useAuthHooks } from "@agent-management-platform/auth";
+import { isNotFoundError } from "../utils";
 import { useApiMutation, useApiQuery } from "./react-query-notifications";
 
 /** How often an active scan is polled. */
@@ -457,6 +458,125 @@ export function useDeleteShadowFinding(orgName: string | undefined) {
     action: { verb: "delete", target: "agent" },
     mutationFn: (findingId) => deleteShadowFinding(orgName, findingId, getToken),
     onSuccess: () => invalidate(),
+  });
+}
+
+/** Whether the key is the one agent's own page query. */
+function isQueryOfFinding(key: QueryKey, orgName: string | undefined, findingId: string): boolean {
+  return key[0] === "shadow-agents" && key[1] === "findings" && key[2] === orgName &&
+    key[3] === "one" && key[4] === findingId;
+}
+
+/**
+ * Deletes an agent from the agent registry: its page or its row. An agent already gone (404,
+ * another admin deleted it) counts as deleted. Its own page is not refetched once it is gone,
+ * as that page goes back to the list.
+ */
+export function useDeleteUnmanagedAgent(orgName: string | undefined) {
+  const { getToken } = useAuthHooks();
+  const queryClient = useQueryClient();
+  return useApiMutation<void, unknown, string>({
+    action: { verb: "delete", target: "agent" },
+    mutationFn: async (findingId) => {
+      try {
+        await deleteShadowFinding(orgName, findingId, getToken);
+      } catch (e) {
+        if (!isNotFoundError(e)) throw e;
+      }
+    },
+    onSettled: (_data, error, findingId) =>
+      queryClient.invalidateQueries({
+        queryKey: ["shadow-agents"],
+        predicate: (q) => !!error || !isQueryOfFinding(q.queryKey, orgName, findingId),
+      }),
+  });
+}
+
+/** How many deletes a selection delete sends at once. */
+const SELECTION_DELETE_CONCURRENCY = 5;
+
+/** The agents a selection delete removed (or found already gone) and those it could not. */
+export interface ShadowFindingSelectionDeleteResult {
+  deleted: string[];
+  failed: string[];
+}
+
+/** "Deleted 12 agents", or "Deleted 10 of 12 agents. 2 could not be deleted." */
+export function selectionDeleteMessage({ deleted, failed }: ShadowFindingSelectionDeleteResult) {
+  const total = deleted.length + failed.length;
+  const agents = (n: number) => (n === 1 ? "agent" : "agents");
+  if (failed.length === 0) return `Deleted ${total} ${agents(total)}`;
+  return `Deleted ${deleted.length} of ${total} ${agents(total)}. ` +
+    `${failed.length} could not be deleted.`;
+}
+
+/** Some of a selection could not be deleted. Thrown so the error notice goes the usual way. */
+export class ShadowFindingSelectionDeleteError extends Error {
+  readonly result: ShadowFindingSelectionDeleteResult;
+  constructor(result: ShadowFindingSelectionDeleteResult) {
+    super(selectionDeleteMessage(result));
+    this.name = "ShadowFindingSelectionDeleteError";
+    this.result = result;
+  }
+}
+
+/**
+ * An ended session (401) or a token that could not be had: the request wrapper logs out or
+ * marks the session expired, so it must reach the wrapper rather than count as a failed agent.
+ */
+function isAuthError(e: unknown): boolean {
+  const err = e as { status?: number; response?: { status?: number }; code?: unknown } | null;
+  if ((err?.status ?? err?.response?.status) === 401) return true;
+  return typeof err?.code === "string" && err.code.startsWith("SPA-AUTH_CLIENT");
+}
+
+/**
+ * Deletes the chosen agents, each on every connection that found it. The only bulk endpoint
+ * deletes every agent of the organization, so this sends one delete per agent, a few at a
+ * time. An agent already gone (404) counts as deleted. One notice and one refresh at the end:
+ * the success notice, or an error naming how many could not be deleted. A session or token
+ * error stops the deletes and is rethrown, for the wrapper's auth handling.
+ */
+export function useDeleteShadowFindingSelection(orgName: string | undefined) {
+  const { getToken } = useAuthHooks();
+  const invalidate = useInvalidateShadow();
+  return useApiMutation<ShadowFindingSelectionDeleteResult, unknown, readonly string[]>({
+    action: { verb: "delete", target: "agents" },
+    successMessage: (result) => selectionDeleteMessage(result),
+    errorMessage: (e) =>
+      e instanceof ShadowFindingSelectionDeleteError
+        ? e.message
+        : "The agents could not be deleted. Try again.",
+    mutationFn: async (ids) => {
+      const result: ShadowFindingSelectionDeleteResult = { deleted: [], failed: [] };
+      let authError: unknown;
+      let next = 0;
+      const worker = async () => {
+        while (next < ids.length && authError === undefined) {
+          const id = ids[next];
+          next += 1;
+          try {
+            await deleteShadowFinding(orgName, id, getToken);
+            result.deleted.push(id);
+          } catch (e) {
+            if (isAuthError(e)) {
+              authError ??= e;
+            } else {
+              (isNotFoundError(e) ? result.deleted : result.failed).push(id);
+            }
+          }
+        }
+      };
+      const workers = Math.min(SELECTION_DELETE_CONCURRENCY, ids.length);
+      // Every worker finishes its request in flight before this settles, so the refresh
+      // below sees every delete that went through.
+      await Promise.all(Array.from({ length: workers }, worker));
+      if (authError !== undefined) throw authError;
+      if (result.failed.length > 0) throw new ShadowFindingSelectionDeleteError(result);
+      return result;
+    },
+    // Also after an error: the agents deleted before it are gone from the lists.
+    onSettled: () => invalidate(),
   });
 }
 
