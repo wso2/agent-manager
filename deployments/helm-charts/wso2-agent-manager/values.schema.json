@@ -1315,6 +1315,21 @@
               "title": "thunder",
               "type": "object"
             },
+            "mcpAudienceValidation": {
+              "additionalProperties": false,
+              "description": "Token audience check for identity-secured MCP servers. When enabled, the gateway accepts an MCP access token only if it was issued for that MCP server's URL, so a token for one MCP server is rejected on another. Agents must request their token with the MCP server's URL as the RFC 8707 resource parameter. Gateways whose mcp-auth policy is older than v1.3.0 skip the check.",
+              "properties": {
+                "enabled": {
+                  "default": true,
+                  "description": "Boolean, not a quoted string, so setting it to false actually disables it.",
+                  "title": "enabled",
+                  "type": "boolean"
+                }
+              },
+              "required": [],
+              "title": "mcpAudienceValidation",
+              "type": "object"
+            },
             "growthAnalytics": {
               "additionalProperties": false,
               "description": "Growth analytics (Moesif) export. Off unless enabled.",
