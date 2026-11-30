@@ -71,7 +71,7 @@ func (s *ModelDeploymentService) refuseBoundRemoval(ctx context.Context, ouID st
 			return err
 		}
 		if len(agents) > 0 {
-			return fmt.Errorf("%w: agent configurations %s reach it on gateway %s; delete them first, then move or undeploy the model",
+			return fmt.Errorf("%w: agent configurations %s reach it on gateway %s; delete them, or switch them to another Model, first",
 				gwerr.ErrModelInUse, strings.Join(agents, ", "), id)
 		}
 	}
