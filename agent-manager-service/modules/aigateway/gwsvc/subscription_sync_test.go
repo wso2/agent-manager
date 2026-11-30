@@ -446,3 +446,53 @@ func TestPlanChangeHandlerFailuresAndOrganization(t *testing.T) {
 	require.Len(t, rec.plans, 1)
 	require.Equal(t, "org-from-event", rec.plans[0].org)
 }
+
+// changingGateways records the plans sent and changes the plan in plans while the first changes sends are on
+// their way, as a handler for a newer change would.
+type changingGateways struct {
+	subscriptionRecorder
+	plans   planList
+	changes int
+}
+
+func (g *changingGateways) PlanChanged(ctx context.Context, org string, a subplanv1.Action, p subplanv1.Plan) error {
+	if g.changes > 0 {
+		g.changes--
+		g.plans[0].Status = "INACTIVE"
+		g.plans[0].UpdatedAt = g.plans[0].UpdatedAt.Add(time.Second)
+	}
+	return g.subscriptionRecorder.PlanChanged(ctx, org, a, p)
+}
+
+// A plan that changes while it is sent is sent again, so the copy the gateways get last is the newest; a plan
+// that keeps changing is sent a bounded number of times.
+func TestPlanChangeHandlerSendsTheNewestPlanLast(t *testing.T) {
+	sub := &subplanv1.Subscription{
+		ID: "sub-1", ArtifactKind: subplanv1.ArtifactKindMCP, ArtifactHandle: "weather",
+		PlanID: "plan-1", Status: subplanv1.SubscriptionActive,
+	}
+	data, err := json.Marshal(subplanv1.PlanChange{OrgID: "org-1", PlanID: "plan-1", Action: subplanv1.PlanUpdated})
+	require.NoError(t, err)
+	run := func(changes int) *changingGateways {
+		plans := planList{{
+			ID: "plan-1", Handle: "gold", Name: "Gold", Status: "ACTIVE",
+			UpdatedAt: time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC),
+		}}
+		gw := &changingGateways{plans: plans, changes: changes}
+		source := subscriptionSource{planList: plans, sub: sub}
+		err := PlanChangeHandler(func() (subplanv1.Source, bool) { return source, true },
+			fakeDeployments{"weather": {"api-1"}}, gw)(context.Background(), modkit.Event{Type: "ai-hub.plan_changed", Data: data})
+		require.NoError(t, err)
+		return gw
+	}
+
+	gw := run(0)
+	require.Len(t, gw.subscriptionRecorder.plans, 1, "an unchanged plan is sent once")
+
+	gw = run(1)
+	require.Len(t, gw.subscriptionRecorder.plans, 2, "a plan changed during the send is sent again")
+	require.Equal(t, "INACTIVE", gw.subscriptionRecorder.plans[1].plan.Status)
+
+	gw = run(10)
+	require.Len(t, gw.subscriptionRecorder.plans, maxPlanResends, "a plan that keeps changing is sent a bounded number of times")
+}

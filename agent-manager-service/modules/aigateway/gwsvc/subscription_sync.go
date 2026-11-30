@@ -22,6 +22,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"reflect"
 	"time"
 
 	"github.com/google/uuid"
@@ -251,15 +252,32 @@ func PlanChangeHandler(plans func() (subplanv1.Source, bool), artifacts Subscrip
 		if err != nil || !active {
 			return err
 		}
-		p, found, err := source.GetPlan(ctx, orgID, ch.PlanID)
+		return sendLatestPlan(ctx, source, planGateways, orgID, ch.PlanID)
+	}
+}
+
+// maxPlanResends bounds how often sendLatestPlan sends a plan that keeps changing while it is sent.
+const maxPlanResends = 3
+
+// sendLatestPlan sends the plan, then reads it again and sends it again if it changed meanwhile. Handlers for
+// the same plan can run at once, so an older copy can reach the gateways after a newer one; a gateway stores
+// or replaces what it gets, and the copy sent last is the plan as it was read last.
+func sendLatestPlan(ctx context.Context, source subplanv1.Source, planGateways PlanGateways, orgID, planID string) error {
+	var sent *subplanv1.Plan
+	for range maxPlanResends {
+		p, found, err := source.GetPlan(ctx, orgID, planID)
 		if err != nil {
-			return fmt.Errorf("reading plan %s: %w", ch.PlanID, err)
+			return fmt.Errorf("reading plan %s: %w", planID, err)
 		}
-		if !found {
+		if !found || (sent != nil && reflect.DeepEqual(p, *sent)) {
 			return nil
 		}
-		return planGateways.PlanChanged(ctx, orgID, subplanv1.Created, p)
+		if err := planGateways.PlanChanged(ctx, orgID, subplanv1.Created, p); err != nil {
+			return err
+		}
+		sent = &p
 	}
+	return nil
 }
 
 // hasActiveSubscriptions reports whether an ACTIVE subscription to one of the organization's deployed MCP

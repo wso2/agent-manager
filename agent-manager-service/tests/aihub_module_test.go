@@ -970,13 +970,21 @@ func TestSubscriptionPlanGatewaySync(t *testing.T) {
 	t.Run("a changed plan with an active subscription is sent to the gateways again", func(t *testing.T) {
 		before := w.gateways.count(handle, subplanv1.Created)
 		code, resp := w.call(t, w.full, http.MethodPut, plansPath+"/"+handle,
-			planDoc(handle, map[string]any{"displayName": "Gateway Gold", "description": "Now described"}))
+			planDoc(handle, map[string]any{"displayName": "Gateway Gold", "status": "INACTIVE"}))
 		require.Equal(t, http.StatusOK, code, string(resp))
 		eventually(t, "the changed plan to reach the gateways", func() bool {
-			return w.gateways.count(handle, subplanv1.Created) > before
+			got, _ := w.gateways.find(handle, subplanv1.Created)
+			return w.gateways.count(handle, subplanv1.Created) > before && got.plan.Status == "INACTIVE"
 		})
-		got, _ := w.gateways.find(handle, subplanv1.Created)
-		assert.Equal(t, "Gateway Gold", got.plan.Name)
+
+		before = w.gateways.count(handle, subplanv1.Created)
+		code, resp = w.call(t, w.full, http.MethodPut, plansPath+"/"+handle,
+			planDoc(handle, map[string]any{"displayName": "Gateway Gold", "status": "ACTIVE"}))
+		require.Equal(t, http.StatusOK, code, string(resp))
+		eventually(t, "the plan, active again, to reach the gateways", func() bool {
+			got, _ := w.gateways.find(handle, subplanv1.Created)
+			return w.gateways.count(handle, subplanv1.Created) > before && got.plan.Status == "ACTIVE"
+		})
 	})
 
 	t.Run("gateways that connect pull only the plans subscribed to", func(t *testing.T) {

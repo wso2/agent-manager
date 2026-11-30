@@ -44,7 +44,7 @@ status:                      # observed by the server, ignored on input
 
 ## Changing and deprecating a plan
 
-- **In use.** A plan with subscriptions is in use: it keeps its name, conditions and expiry (`409 SUBSCRIPTION_PLAN_IN_USE`); its description and status (`ACTIVE`/`INACTIVE`) can still change, and are only saved here. Offering a plan on an MCP server doesn't put it in use. To change what subscribers get, make a new plan.
+- **In use.** A plan with subscriptions is in use: it keeps its name, conditions and expiry (`409 SUBSCRIPTION_PLAN_IN_USE`); its description and status (`ACTIVE`/`INACTIVE`) can still change. The description stays here; a status change reaches gateways while the plan has an active subscription to a deployed MCP proxy. Offering a plan on an MCP server doesn't put it in use. To change what subscribers get, make a new plan.
 - **No delete, only deprecate.** `DELETE /subscription-plans/{name}` (the console's **Deprecate**) is a soft delete, allowed in use or not, and answers with the deprecated plan. A deprecated plan stays, read only, for the subscriptions on it:
   - it can't be changed, its status included (`409 SUBSCRIPTION_PLAN_DEPRECATED`), and its handle can't be used again;
   - it can't be offered on an MCP server. An MCP server that already offers it keeps it, but its plans can't change otherwise until it is removed (unticked); saving the server's other settings still works;
