@@ -6496,6 +6496,7 @@ components:
           description: >-
             Name (metadata.name) of the Model this configuration binds to. The Model must be placed on a gateway the
             agent can reach. AMP issues the agent a Model key; the agent sends the Model's spec.modelName in `model`.
+            An unknown Model is 404 MODEL_NOT_FOUND; a Model on no gateway is 409 MODEL_NOT_AVAILABLE.
           example: chat-standard
         endpointName:
           type: string
