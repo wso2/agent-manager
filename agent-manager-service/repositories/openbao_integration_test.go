@@ -23,10 +23,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -147,11 +149,11 @@ func TestStandaloneOpenBaoReferenceOnly(t *testing.T) {
 	// The health check passes on the configured mount and fails on one that does not exist, even for a token that
 	// may read anywhere: OpenBao answers 404 for both a missing key and a missing mount.
 	require.NoError(t, writer.(vault.Checker).Check(ctx))
-	wrongMount, err := openbao.New(os.Getenv("OPENBAO_ADDR"), adminToken, "amp-no-such-mount", openBaoOptions()...)
+	wrongMount, err := openbao.New(os.Getenv("OPENBAO_ADDR"), staticOpenBaoToken(t, adminToken), "amp-no-such-mount", openBaoOptions()...)
 	require.NoError(t, err)
 	require.ErrorContains(t, wrongMount.Check(ctx), "mount does not exist")
 
-	bad, err := openbao.New(os.Getenv("OPENBAO_ADDR"), "invalid-test-token", os.Getenv("OPENBAO_KV_MOUNT"), openBaoOptions()...)
+	bad, err := openbao.New(os.Getenv("OPENBAO_ADDR"), staticOpenBaoToken(t, "invalid-test-token"), os.Getenv("OPENBAO_KV_MOUNT"), openBaoOptions()...)
 	require.NoError(t, err)
 	badStore := NewSecretStore(vault.Of(bad))
 	require.Error(t, badStore.Write(ctx, gdb, org, "test_owner", id, id, []byte("unavailable")))
@@ -187,10 +189,17 @@ func TestStandaloneOpenBaoReferenceOnly(t *testing.T) {
 	// Last: the policy installed here replaces the one the token above runs under.
 	t.Setenv("OPENBAO_KV_MOUNT", kv1)
 	t.Setenv("OPENBAO_TOKEN", adminToken)
-	kv1Vault, err := openbao.New(os.Getenv("OPENBAO_ADDR"), tokenWithDocumentedPolicy(t), kv1, openBaoOptions()...)
+	kv1Vault, err := openbao.New(os.Getenv("OPENBAO_ADDR"), staticOpenBaoToken(t, tokenWithDocumentedPolicy(t)), kv1, openBaoOptions()...)
 	require.NoError(t, err)
 	require.ErrorContains(t, kv1Vault.Check(ctx), "not KV v2")
 	require.ErrorContains(t, kv1Vault.Check(ctx), "not KV v2", "the probe an earlier check left changes nothing")
+}
+
+func staticOpenBaoToken(t *testing.T, token string) openbao.Auth {
+	t.Helper()
+	auth, err := openbao.StaticToken(token)
+	require.NoError(t, err)
+	return auth
 }
 
 // tokenWithDocumentedPolicy installs the policy the deployment docs give the API
@@ -251,4 +260,91 @@ func adminCall(t *testing.T, ctx context.Context, token, method, path string, bo
 	defer func() { _ = res.Body.Close() }()
 	_, _ = io.Copy(io.Discard, res.Body)
 	require.Less(t, res.StatusCode, 300, "%s %s", method, path)
+}
+
+// TestStandaloneOpenBaoAppRole runs the vault on AppRole tokens that expire
+// within seconds: it must renew them, log in again at their maximum TTL, pick
+// up a rotated secret ID, and fail once no valid secret ID or token is left.
+func TestStandaloneOpenBaoAppRole(t *testing.T) {
+	if os.Getenv("OPENBAO_ADDR") == "" {
+		t.Skip("set OPENBAO_ADDR and OPENBAO_TOKEN to test a standalone OpenBao KV v2 server")
+	}
+	adminToken := os.Getenv("OPENBAO_TOKEN")
+	ctx := t.Context()
+	tokenWithDocumentedPolicy(t) // installs the amp-api-test policy
+
+	mount := "amp-approle-" + strings.ReplaceAll(NewID().String(), "-", "")[:8]
+	adminCall(t, ctx, adminToken, http.MethodPost, "sys/auth/"+mount, map[string]any{"type": "approle"})
+	t.Cleanup(func() {
+		cleanupCtx, cancel := context.WithTimeout(context.Background(), openBaoAdminClient.Timeout)
+		defer cancel()
+		adminCall(t, cleanupCtx, adminToken, http.MethodDelete, "sys/auth/"+mount, nil)
+	})
+	role := "auth/" + mount + "/role/amp-api"
+	adminCall(t, ctx, adminToken, http.MethodPost, role, map[string]any{
+		"token_policies": []string{"amp-api-test"}, "token_no_default_policy": true,
+		"token_ttl": "6s", "token_max_ttl": "15s", "secret_id_num_uses": 0,
+	})
+	adminRead := func(method, path string) map[string]any {
+		t.Helper()
+		req, err := http.NewRequestWithContext(ctx, method, strings.TrimRight(os.Getenv("OPENBAO_ADDR"), "/")+"/v1/"+path, strings.NewReader("{}"))
+		require.NoError(t, err)
+		req.Header.Set("X-Vault-Token", adminToken)
+		res, err := openBaoAdminClient.Do(req)
+		require.NoError(t, err)
+		defer func() { _ = res.Body.Close() }()
+		require.Less(t, res.StatusCode, 300, "%s %s", method, path)
+		var out struct {
+			Data map[string]any `json:"data"`
+		}
+		require.NoError(t, json.NewDecoder(res.Body).Decode(&out))
+		return out.Data
+	}
+	roleID, _ := adminRead(http.MethodGet, role+"/role-id")["role_id"].(string)
+	require.NotEmpty(t, roleID)
+	newSecretID := func() string {
+		id, _ := adminRead(http.MethodPost, role+"/secret-id")["secret_id"].(string)
+		require.NotEmpty(t, id)
+		return id
+	}
+	secretFile := filepath.Join(t.TempDir(), "secret-id")
+	first := newSecretID()
+	require.NoError(t, os.WriteFile(secretFile, []byte(first), 0o600))
+
+	auth, err := openbao.AppRole(openbao.AppRoleConfig{Mount: mount, RoleID: roleID, SecretIDFile: secretFile})
+	require.NoError(t, err)
+	v, err := openbao.New(os.Getenv("OPENBAO_ADDR"), auth, os.Getenv("OPENBAO_KV_MOUNT"), openBaoOptions()...)
+	require.NoError(t, err)
+
+	org := NewID().String()
+	roundTrip := func(value string) {
+		t.Helper()
+		ref := vault.Ref{OperationID: NewID(), OrgID: org, SecretID: NewID(), OwnerKind: "test_owner"}
+		sealed, err := v.Seal(ctx, ref, []byte(value), nil)
+		require.NoError(t, err)
+		got, err := v.Open(ctx, ref, sealed)
+		require.NoError(t, err)
+		require.Equal(t, value, string(got))
+		require.NoError(t, v.Destroy(ctx, ref, sealed))
+	}
+
+	// Run past twice the maximum TTL, rotating the secret ID part way.
+	start := time.Now()
+	rotated := false
+	for i := 0; time.Since(start) < 35*time.Second; i++ {
+		require.NoError(t, v.Check(ctx), "after %s", time.Since(start))
+		roundTrip(fmt.Sprintf("value-%d", i))
+		if !rotated && time.Since(start) > 10*time.Second {
+			require.NoError(t, os.WriteFile(secretFile, []byte(newSecretID()), 0o600))
+			adminCall(t, ctx, adminToken, http.MethodPost, role+"/secret-id/destroy", map[string]string{"secret_id": first})
+			rotated = true
+		}
+		time.Sleep(1500 * time.Millisecond)
+	}
+	require.True(t, rotated)
+
+	// With the secret ID gone, the vault keeps working until its token's lease ends, then fails.
+	require.NoError(t, os.WriteFile(secretFile, []byte("not-a-secret-id"), 0o600))
+	require.Eventually(t, func() bool { return v.Check(ctx) != nil }, 20*time.Second, time.Second)
+	require.ErrorContains(t, v.Check(ctx), "AppRole login")
 }

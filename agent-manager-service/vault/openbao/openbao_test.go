@@ -42,7 +42,7 @@ func newTestVault(t *testing.T, handler http.HandlerFunc) (*Vault, *[]string) {
 		handler(w, r)
 	}))
 	t.Cleanup(server.Close)
-	v, err := New(server.URL, "token", "")
+	v, err := New(server.URL, staticToken("token"), "")
 	require.NoError(t, err)
 	return v, &calls
 }
@@ -187,7 +187,7 @@ func TestNewTransportRules(t *testing.T) {
 		{addr: "http://172.17.0.2:8200", opts: []Option{AllowInsecureHTTP()}, allow: true},
 		{addr: "http://host.docker.internal:8200", opts: []Option{AllowInsecureHTTP()}, allow: true},
 	} {
-		_, err := New(tt.addr, "token", "", tt.opts...)
+		_, err := New(tt.addr, staticToken("token"), "", tt.opts...)
 		if tt.allow {
 			assert.NoError(t, err, tt.addr)
 		} else {
@@ -208,7 +208,7 @@ func TestHTTPSKeepsVerificationAndRefusesRedirects(t *testing.T) {
 		http.Redirect(w, r, target.URL, http.StatusTemporaryRedirect)
 	}))
 	t.Cleanup(server.Close)
-	v, err := New(server.URL, "token", "")
+	v, err := New(server.URL, staticToken("token"), "")
 	require.NoError(t, err)
 	err = v.Check(context.Background())
 	require.Error(t, err, "the test server's certificate is not trusted")
@@ -220,13 +220,13 @@ func TestHTTPSKeepsVerificationAndRefusesRedirects(t *testing.T) {
 }
 
 func TestNewRejectsBadTokenAndMount(t *testing.T) {
-	_, err := New("http://127.0.0.1:8200", " ", "")
+	_, err := StaticToken(" ")
 	require.Error(t, err)
-	_, err = New("http://127.0.0.1:8200", "a\nb", "")
+	_, err = StaticToken("a\nb")
 	require.Error(t, err)
-	_, err = New("http://127.0.0.1:8200", "token", "kv/nested")
+	_, err = New("http://127.0.0.1:8200", staticToken("token"), "kv/nested")
 	require.Error(t, err)
-	v, err := New("http://127.0.0.1:8200", "token", "kv")
+	v, err := New("http://127.0.0.1:8200", staticToken("token"), "kv")
 	require.NoError(t, err)
 	assert.Equal(t, Provider, v.Provider())
 }
@@ -311,7 +311,7 @@ func TestOpenAndSealFailures(t *testing.T) {
 
 func TestRequestReportsTransportErrors(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
-	v, err := New(server.URL, "token", "")
+	v, err := New(server.URL, staticToken("token"), "")
 	require.NoError(t, err)
 	server.Close()
 	require.Error(t, v.Check(context.Background()))
