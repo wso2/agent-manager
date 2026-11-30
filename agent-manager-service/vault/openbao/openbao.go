@@ -28,6 +28,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -284,6 +285,55 @@ func (v *Vault) Check(ctx context.Context) error {
 	return nil
 }
 
+var _ vault.WriteChecker = (*Vault)(nil)
+
+// writeCapabilities are what saves and cleanup need on each kind of path under
+// amp/, as granted by vault/openbao/policy.hcl.
+var writeCapabilities = []struct {
+	kind string
+	need []string
+}{
+	{kind: "data", need: []string{"create", "read"}},
+	{kind: "destroy", need: []string{"update"}},
+	{kind: "metadata", need: []string{"delete"}},
+}
+
+// CheckWrite runs Check, then asks OpenBao whether the token may create,
+// destroy and delete values under amp/. Check alone passes once the probe
+// exists for a token that can only read it, while saves and cleanup fail.
+func (v *Vault) CheckWrite(ctx context.Context) error {
+	if err := v.Check(ctx); err != nil {
+		return err
+	}
+	paths := make([]string, len(writeCapabilities))
+	for i, c := range writeCapabilities {
+		paths[i] = v.mount + "/" + c.kind + "/" + healthPath
+	}
+	var out map[string]json.RawMessage
+	if err := v.send(ctx, http.MethodPost, "/sys/capabilities-self", map[string][]string{"paths": paths}, &out); err != nil {
+		return fmt.Errorf("check the OpenBao token's capabilities: %w", err)
+	}
+	var missing []string
+	for i, c := range writeCapabilities {
+		var granted []string
+		if raw, ok := out[paths[i]]; !ok || json.Unmarshal(raw, &granted) != nil {
+			return errors.New("OpenBao capabilities response does not cover the checked paths")
+		}
+		if slices.Contains(granted, "root") {
+			continue
+		}
+		for _, need := range c.need {
+			if !slices.Contains(granted, need) {
+				missing = append(missing, need+" on "+c.kind)
+			}
+		}
+	}
+	if len(missing) > 0 {
+		return fmt.Errorf("OpenBao token lacks %s for amp/ paths; give it the policy in vault/openbao/policy.hcl", strings.Join(missing, ", "))
+	}
+	return nil
+}
+
 func (v *Vault) Seal(ctx context.Context, ref vault.Ref, value []byte, _ *vault.Sealed) (vault.Sealed, error) {
 	if len(value) == 0 {
 		return vault.Sealed{}, vault.ErrEmptyValue
@@ -334,17 +384,22 @@ func (e requestError) Error() string {
 	return fmt.Sprintf("OpenBao %s returned HTTP %d", e.method, e.code)
 }
 
-// request sends a KV request for path under the mount with the current token.
+// request sends a KV request for path under the mount.
+func (v *Vault) request(ctx context.Context, method, path string, body, out any) error {
+	return v.send(ctx, method, "/"+v.mount+path, body, out)
+}
+
+// send sends a request for path under /v1 with the current token.
 // A 403 can mean the token expired or was revoked, or that the policy denies
 // this operation; Abandon and Check rely on the second. When the auth method
 // can get a new token, the token itself is checked: only if it is no longer
 // valid is a new one obtained and the request retried, once.
-func (v *Vault) request(ctx context.Context, method, path string, body, out any) error {
+func (v *Vault) send(ctx context.Context, method, path string, body, out any) error {
 	tok, err := v.auth.token(ctx, v)
 	if err != nil {
 		return err
 	}
-	err = v.call(ctx, method, "/"+v.mount+path, tok, body, out)
+	err = v.call(ctx, method, path, tok, body, out)
 	var status requestError
 	if !errors.As(err, &status) || status.code != http.StatusForbidden || !v.tokenRevoked(ctx, tok) {
 		return err
@@ -355,7 +410,7 @@ func (v *Vault) request(ctx context.Context, method, path string, body, out any)
 	if tok, err = v.auth.token(ctx, v); err != nil {
 		return err
 	}
-	return v.call(ctx, method, "/"+v.mount+path, tok, body, out)
+	return v.call(ctx, method, path, tok, body, out)
 }
 
 // tokenRevoked reports whether OpenBao no longer accepts tok at all. A token

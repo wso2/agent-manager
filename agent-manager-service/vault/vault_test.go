@@ -240,3 +240,21 @@ func TestCheckReportsTheFirstFailingVault(t *testing.T) {
 	err := Of(ok, bad).Check(context.Background())
 	require.ErrorContains(t, err, `secret vault "b": sealed`)
 }
+
+type writeCheckingVault struct {
+	checkingVault
+	writeErr error
+}
+
+func (c writeCheckingVault) CheckWrite(context.Context) error { return c.writeErr }
+
+// Only the writer is checked for writes; a reader that could not write is still healthy.
+func TestCheckTestsWritesOnlyOnTheWriter(t *testing.T) {
+	denied := errors.New("lacks create")
+	writer := writeCheckingVault{checkingVault: checkingVault{memoryVault: &memoryVault{name: "a"}}, writeErr: denied}
+	reader := writeCheckingVault{checkingVault: checkingVault{memoryVault: &memoryVault{name: "b"}}, writeErr: denied}
+	healthy := writeCheckingVault{checkingVault: checkingVault{memoryVault: &memoryVault{name: "c"}}}
+
+	require.ErrorIs(t, Of(writer).Check(context.Background()), denied)
+	require.NoError(t, Of(healthy, reader).Check(context.Background()))
+}
