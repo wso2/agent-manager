@@ -17076,6 +17076,11 @@ components:
       required:
         - environments
       properties:
+        projectDisplayName:
+          type: string
+          description: >-
+            The display name of the agent's project. Absent when the project
+            could not be read; show its name instead.
         environments:
           type: array
           description: The environments of the agent's project pipeline, in pipeline order.

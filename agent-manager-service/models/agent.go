@@ -90,7 +90,9 @@ type AgentRegistryRecord struct {
 // each environment. What the agent is (description, labels, creator, kind) is in the agent
 // response itself, so it is not repeated here.
 type AgentRegistryDetail struct {
-	Environments []AgentRegistryEnvironment
+	// ProjectDisplayName is empty when the project could not be read.
+	ProjectDisplayName string
+	Environments       []AgentRegistryEnvironment
 }
 
 // AgentRegistryEnvironment is the agent in one environment of its project pipeline.

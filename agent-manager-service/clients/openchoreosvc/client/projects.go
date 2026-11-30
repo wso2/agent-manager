@@ -187,36 +187,65 @@ func (c *openChoreoClient) DeleteProject(ctx context.Context, ouID, projectName 
 	return nil
 }
 
+// ListProjects returns every project in the organization. OpenChoreo pages the list (20 per
+// page unless asked for more), so reading only the first page would silently drop every
+// project past it. Follow the cursor so callers always see the complete set, and fail rather
+// than return part of it.
 func (c *openChoreoClient) ListProjects(ctx context.Context, ouID string) ([]*models.ProjectResponse, error) {
 	namespaceName := c.NamespaceFor(ouID)
-	resp, err := c.ocClient.ListProjectsWithResponse(ctx, namespaceName, nil)
-	if err != nil {
-		return nil, fmt.Errorf("failed to list projects: %w", err)
-	}
-
-	if resp.StatusCode() != http.StatusOK {
-		return nil, handleErrorResponse(resp.StatusCode(), ErrorResponses{
-			JSON401: resp.JSON401,
-			JSON403: resp.JSON403,
-			JSON404: resp.JSON404,
-			JSON500: resp.JSON500,
+	projects := []*models.ProjectResponse{}
+	var cursor *ocapi.CursorParam
+	seen := map[string]bool{}
+	for page := 0; page < maxListPages; page++ {
+		resp, err := c.ocClient.ListProjectsWithResponse(ctx, namespaceName, &ocapi.ListProjectsParams{
+			Limit:  &defaultListLimit,
+			Cursor: cursor,
 		})
-	}
-
-	if resp.JSON200 == nil {
-		return []*models.ProjectResponse{}, nil
-	}
-
-	items := resp.JSON200.Items
-	projects := make([]*models.ProjectResponse, 0, len(items))
-	for i := range items {
-		if isTerminating(items[i].Metadata) {
-			// Deleted, still held by its project-cleanup finalizer — see isTerminating.
-			continue
+		if err != nil {
+			return nil, fmt.Errorf("failed to list projects: %w", err)
 		}
-		projects = append(projects, convertProjectToResponse(&items[i]))
+
+		if resp.StatusCode() != http.StatusOK {
+			return nil, handleErrorResponse(resp.StatusCode(), ErrorResponses{
+				JSON401: resp.JSON401,
+				JSON403: resp.JSON403,
+				JSON404: resp.JSON404,
+				JSON500: resp.JSON500,
+			})
+		}
+
+		if resp.JSON200 == nil {
+			// No list body is an empty organization only on the first page; on a later one
+			// the list was cut short, and returning the earlier pages would hide projects.
+			if page == 0 {
+				return projects, nil
+			}
+			return nil, fmt.Errorf("failed to list projects: page %d returned no project list", page+1)
+		}
+
+		items := resp.JSON200.Items
+		for i := range items {
+			if isTerminating(items[i].Metadata) {
+				// Deleted, still held by its project-cleanup finalizer — see isTerminating.
+				continue
+			}
+			projects = append(projects, convertProjectToResponse(&items[i]))
+		}
+
+		nextCursor := resp.JSON200.Pagination.NextCursor
+		if nextCursor == nil || *nextCursor == "" {
+			return projects, nil
+		}
+		// A cursor already followed would list the same projects again, round and round.
+		if seen[*nextCursor] {
+			return nil, fmt.Errorf("failed to list projects: pagination cursor %q repeated", *nextCursor)
+		}
+		seen[*nextCursor] = true
+		next := ocapi.CursorParam(*nextCursor)
+		cursor = &next
 	}
-	return projects, nil
+	// Still more pages after the cap: the set is incomplete, so fail rather than return part of it.
+	return nil, fmt.Errorf("failed to list projects: more than %d pages", maxListPages)
 }
 
 func convertProjectToResponse(p *ocapi.Project) *models.ProjectResponse {

@@ -39,7 +39,8 @@ type LLMProviderRepository interface {
 	Create(tx *gorm.DB, p *models.LLMProvider, handle, name, version string, orgUUID string) error
 	GetByUUID(providerID, orgUUID string) (*models.LLMProvider, error)
 	// ListByUUIDs returns the organization's LLM providers with the given ids, with their
-	// artifacts, in one query. A provider that does not exist (deleted) is not returned.
+	// artifacts, in one query, without their OpenAPI spec and model list. A provider that does
+	// not exist (deleted) is not returned.
 	ListByUUIDs(ctx context.Context, providerIDs []string, orgUUID string) ([]*models.LLMProvider, error)
 	GetByHandle(handle, orgUUID string) (*models.LLMProvider, error)
 	List(orgUUID string, limit, offset int) ([]*models.LLMProvider, error)
@@ -145,7 +146,10 @@ func (r *LLMProviderRepo) ListByUUIDs(ctx context.Context, providerIDs []string,
 		return []*models.LLMProvider{}, nil
 	}
 	var providers []*models.LLMProvider
+	// The registry shows the provider's name and guardrails; its OpenAPI spec and model list
+	// are large text columns it never uses, so they are not read.
 	err := r.db.WithContext(ctx).
+		Omit("openapi_spec", "model_list").
 		Preload("Artifact").
 		Joins("JOIN artifacts a ON llm_providers.uuid = a.uuid").
 		Where("a.uuid IN ? AND a.ou_id = ? AND a.kind = ?", providerIDs, orgUUID, models.KindLLMProvider).

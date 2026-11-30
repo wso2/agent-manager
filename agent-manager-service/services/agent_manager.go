@@ -1664,6 +1664,7 @@ func (s *agentManagerService) GetAgentWithRegistry(ctx context.Context, ouID, pr
 		orgErr       error
 		agentErr     error
 		creator      *models.AgentCreatedBy
+		project      *models.ProjectResponse
 		environments []*models.EnvironmentResponse
 		deployments  []*models.DeploymentResponse
 		identities   []models.AgentIdentityEnvironmentView
@@ -1678,6 +1679,16 @@ func (s *agentManagerService) GetAgentWithRegistry(ctx context.Context, ouID, pr
 		if _, err := s.ocClient.GetOrganization(gctx, ouID); err != nil {
 			orgErr = translateOrgError(err)
 			return orgErr
+		}
+		return nil
+	})
+	g.Go(func() error {
+		// Only for the project's display name, so the console needs no separate request.
+		// Best-effort: without it the page shows the project's name.
+		var err error
+		project, err = s.ocClient.GetProject(gctx, ouID, projectName)
+		if err != nil && !errors.Is(err, context.Canceled) {
+			s.logger.Warn("Failed to read the agent's project for its display name", "projectName", projectName, "error", err)
 		}
 		return nil
 	})
@@ -1772,6 +1783,9 @@ func (s *agentManagerService) GetAgentWithRegistry(ctx context.Context, ouID, pr
 		return nil, err
 	}
 	record := &models.AgentRegistryDetail{}
+	if project != nil {
+		record.ProjectDisplayName = project.DisplayName
+	}
 	agent.CreatedBy = creator
 	// Agent Manager does not serve an external agent's endpoint, so it has no security to show.
 	if agent.Provisioning.Type == string(utils.ExternalAgent) {

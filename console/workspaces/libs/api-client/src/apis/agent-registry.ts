@@ -33,7 +33,6 @@ import type {
   ShadowProviderListResponse,
 } from "@agent-management-platform/types";
 import { httpGET, SERVICE_BASE } from "../utils";
-import { getProject } from "./projects";
 import { listShadowFindings, listShadowProviders } from "./shadowAgents";
 
 // "createdBy" stands in for the owner: owners do not exist yet.
@@ -186,7 +185,8 @@ function environmentDetail(env: AgentRegistryApiEnvironment): AgentRegistryEnvir
 
 /**
  * One managed agent's registry record, with its governance in each environment, or null
- * when there is no such agent. Reads GET agent with view=registry, and the project for its name.
+ * when there is no such agent. Reads GET agent with view=registry, which also carries the
+ * project's display name.
  */
 export async function getAgentRegistryEntry(
   params: GetAgentRegistryEntryPathParams,
@@ -194,21 +194,18 @@ export async function getAgentRegistryEntry(
 ): Promise<AgentRegistryEntryDetail | null> {
   const { orgName = "", projName = "", agentName = "" } = params;
   const token = getToken ? await getToken() : undefined;
-  const agentRequest = httpGET(
-    `${SERVICE_BASE}/orgs/${encodeURIComponent(orgName)}/projects/${encodeURIComponent(projName)}` +
-      `/agents/${encodeURIComponent(agentName)}`,
-    { searchParams: { view: "registry" }, token },
-  );
-  const projectRequest = getProject({ orgName, projName }, getToken);
   let agent: AgentResponse & { registry?: AgentRegistryApiDetail };
   try {
-    agent = await (await agentRequest).json();
+    const response = await httpGET(
+      `${SERVICE_BASE}/orgs/${encodeURIComponent(orgName)}/projects/${encodeURIComponent(projName)}` +
+        `/agents/${encodeURIComponent(agentName)}`,
+      { searchParams: { view: "registry" }, token },
+    );
+    agent = await response.json();
   } catch (error) {
-    projectRequest.catch(() => undefined);
     if (isNotFound(error)) return null;
     throw error;
   }
-  const project = await projectRequest;
   if (!agent.registry) return null;
   // What the agent is comes from the agent response; the registry part adds its environments.
   return {
@@ -217,7 +214,7 @@ export async function getAgentRegistryEntry(
     description: agent.description || undefined,
     management: "managed",
     projectName: projName,
-    projectDisplayName: project.displayName || projName,
+    projectDisplayName: agent.registry.projectDisplayName || projName,
     hosting: agent.provisioning.type === "external" ? "external" : "platform",
     interface: (agent.agentType?.subType as AgentRegistryInterface | undefined) ?? null,
     kindName: agent.kindName,
