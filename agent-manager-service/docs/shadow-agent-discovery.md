@@ -215,6 +215,25 @@ Source code scans need the settings below. While `AMP_SHADOW_RUNNER_ENABLED` is 
 | `AMP_SHADOW_RUNNER_AMP_URL` | (environment only) | Optional. The Agent Manager address in the command (`AMP_URL`) when the command's container reaches this service elsewhere than `SERVER_PUBLIC_URL`. Local Docker Compose sets `http://host.docker.internal:9000`, because `localhost` inside the container is not the host. Empty uses `SERVER_PUBLIC_URL` |
 | `AMP_SHADOW_RUNNER_RESOURCE` | `shadowRunner.resource` | Optional RFC 8707 resource indicator the token is requested for. It becomes the token's audience, so `KEY_MANAGER_AUDIENCE` (`keyManager.audience`) must admit it; startup checks. Empty requests none, and the audience is `IDP_CLIENT_ID` |
 
+## Upgrading an existing installation
+
+An installation upgraded from a release without Shadow Agent Discovery and the Agent Registry needs one manual step in the bundled Thunder identity provider. Everything else is applied by the upgrade:
+
+- The database migrations (060 to 068) run with the chart's migration job.
+- The new Helm values (`shadowRunner`, `oidc.orgTokenEndpointEnabled`) have defaults.
+- The console requests the new scopes once its configuration is upgraded.
+
+**The manual step: add the new scopes to Thunder.** The Thunder bootstrap (`amp-thunder-bootstrap` in the `wso2-amp-thunder-extension` chart) runs only on a fresh install, so `helm upgrade` does not add them. Without them, Admins do not see Shadow Agent Discovery or the Agent Registry, and their API calls answer 403. In Thunder, change these four objects, as the bootstrap does on a fresh install:
+
+| Thunder object | Add |
+|---|---|
+| Resource server **Agent Manager API** (`amp-resource-server`) | A resource **Shadow Agent Discovery** (handle `shadow-agent`, parent `amp`) with the actions `read`, `manage` and `publish`, and a resource **Agent Registry** (handle `agent-registry`, parent `amp`) with the action `read` |
+| Role **Agent Manager Admin** (`amp-role-admin`) | The permissions `amp:shadow-agent:read`, `amp:shadow-agent:manage`, `amp:shadow-agent:publish` and `amp:agent-registry:read` |
+| Application **amp-console-client** (the console) | The same four scopes |
+| Application **amp-api-client** (the service client that obtains the scan token) | The same four scopes |
+
+Then sign out of the console and sign in again, so the new token carries the scopes.
+
 ## Limits
 
 - An agent is found only where the connection can list it: an OpenAI project or Anthropic workspace without a key, a region or location not configured, or an unticked service is not listed.
