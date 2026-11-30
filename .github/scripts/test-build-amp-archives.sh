@@ -11,6 +11,12 @@ DIST_DIR="$REPO_ROOT/agent-manager-service/webconsole/dist"
 VERSION=0.0.0-test
 OS="$(go env GOOS)"
 ARCH="$(go env GOARCH)"
+# The single-target checks unpack a tarball and run amp; the Windows archive is
+# cross-compiled and checked (as a zip holding amp.exe) by ALL_TARGETS=1.
+if [ "$OS" = windows ]; then
+	echo "Run this test on Linux or macOS; ALL_TARGETS=1 checks the Windows archive from there." >&2
+	exit 1
+fi
 
 work="$(mktemp -d)"
 moved=""
@@ -45,7 +51,6 @@ echo "bundle" > "$out/wso2-agent-manager-standalone-x.tar.gz"
 (cd /tmp && bash "$SCRIPT" --version "$VERSION" --single-target --skip-console --output-dir "$out")
 
 archive="amp_v${VERSION}_${OS}_${ARCH}.tar.gz"
-[ "$OS" = windows ] && archive="amp_v${VERSION}_${OS}_${ARCH}.zip"
 [ -f "$out/$archive" ] || fail "missing $archive"
 [ "$(find "$out" -name 'amp_v*' | wc -l | tr -d ' ')" = 1 ] || fail "expected one archive"
 

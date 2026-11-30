@@ -523,18 +523,21 @@ jobs:
           TARGET_RELEASE: ${{ inputs.target_version }}
         shell: bash
 
-      # The source release's binaries, verified and renamed, not rebuilt. A source
-      # release from before archives were published has none: its asset list, not
-      # gh's error text, decides that, and any gh failure stops the promotion.
+      # The source release's binaries, verified and renamed, not rebuilt. Its asset
+      # list, not gh's error text, decides what to download, and any gh failure
+      # stops the promotion. checksums.txt comes down on its own too, so a release
+      # that lists archives it no longer has fails the promotion instead of
+      # passing as one from before archives were published.
       - name: Carry over the amp archives
         run: |
           set -euo pipefail
           mkdir -p src-archives
           assets="$(gh release view "amp/v${SOURCE_VERSION}" --json assets -q '.assets[].name')"
+          if printf '%s\n' "$assets" | grep -qx 'checksums.txt'; then
+            gh release download "amp/v${SOURCE_VERSION}" --pattern checksums.txt --dir src-archives
+          fi
           if printf '%s\n' "$assets" | awk -v p="amp_v${SOURCE_VERSION}_" 'index($0, p) == 1 { found = 1 } END { exit !found }'; then
-            gh release download "amp/v${SOURCE_VERSION}" \
-              --pattern "amp_v${SOURCE_VERSION}_*" --pattern checksums.txt \
-              --dir src-archives
+            gh release download "amp/v${SOURCE_VERSION}" --pattern "amp_v${SOURCE_VERSION}_*" --dir src-archives
           fi
           bash .promotion-tools/.github/scripts/promote-amp-archives.sh \
             "$SOURCE_VERSION" "$TARGET_RELEASE" src-archives dist/

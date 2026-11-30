@@ -22,6 +22,13 @@ shopt -s nullglob
 archives=("$SRC_DIR"/amp_v"${SRC}"_*)
 shopt -u nullglob
 if [ ${#archives[@]} -eq 0 ]; then
+	# A checksums.txt that lists this version's archives means they were published
+	# and are now missing; one that lists none (or no file) is a release from
+	# before archives existed.
+	if [ -f "$SRC_DIR/checksums.txt" ] && awk -v p="amp_v${SRC}_" '{ sub(/^\*/, "", $2) } index($2, p) == 1 { found = 1 } END { exit !found }' "$SRC_DIR/checksums.txt"; then
+		echo "amp/v${SRC}'s checksums.txt lists amp archives, but none were downloaded" >&2
+		exit 1
+	fi
 	echo "amp/v${SRC} has no amp archives; none are carried over to ${DST}" >&2
 	exit 0
 fi
