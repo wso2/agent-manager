@@ -23,7 +23,7 @@ type AgentModelConfigSpec struct {
 	Description *string `json:"description,omitempty"`
 	// Handle of the LLM provider this configuration binds to.
 	ProviderName *string `json:"providerName,omitempty"`
-	// Name (metadata.name) of the Model this configuration binds to. The Model must be placed on a gateway the agent can reach. AMP issues the agent a Model key; the agent sends the Model's spec.modelName in `model`. An unknown Model is 404 MODEL_NOT_FOUND; a Model on no gateway is 409 MODEL_NOT_AVAILABLE.
+	// Name (metadata.name) of the Model this configuration binds to. The Model must be placed on a gateway the agent can reach. AMP issues the agent a Model key; the agent sends the Model's spec.modelName in `model`. An unknown Model is 404 MODEL_NOT_FOUND; a Model on no gateway is 409 MODEL_NOT_AVAILABLE. On update (external agents), another endpoint of the same Model keeps the agent's key; another Model gets a new key, returned once in status.authInfo, and the old key is revoked. A Model binding can't become a providerName binding, or the reverse (400): delete and create instead.
 	ModelName *string `json:"modelName,omitempty"`
 	// With modelName, the model endpoint the agent calls. Defaults to openai.
 	EndpointName  *string                   `json:"endpointName,omitempty"`
