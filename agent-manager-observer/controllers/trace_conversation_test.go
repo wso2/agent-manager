@@ -331,7 +331,8 @@ func TestGetTraceOverviews_ConversationIDFilterUnreadLeaves(t *testing.T) {
 }
 
 // fillLeafCap gives trace 3 enough leaves without an ID, starting first, to
-// fill the leaf cap.
+// fill the leaf cap, and one more after its original leaves, which the cap
+// keeps as the final leaf.
 func fillLeafCap(fake *fakeObserverClient) {
 	info := &fake.traces[3]
 	extra := make([]observer.SpanInfo, maxLLMLeavesPerTrace)
@@ -344,6 +345,19 @@ func fillLeafCap(fake *fakeObserverClient) {
 		}
 	}
 	spans := append(extra, fake.spansByTrace[info.TraceID]...)
+	// The cap keeps the final leaf, so one more empty leaf after the original ones leaves those past the cap.
+	last := spans[0].StartTime
+	for _, s := range spans {
+		if s.StartTime.After(last) {
+			last = s.StartTime
+		}
+	}
+	final := observer.SpanInfo{SpanID: "leaf-final-0003", SpanName: "ChatOpenAI.chat", ParentSpanID: "chain-0003",
+		StartTime: last.Add(time.Millisecond), Attributes: map[string]interface{}{}}
+	fake.spanDetails[final.SpanID] = &observer.SpanDetailsResponse{
+		SpanID: final.SpanID, SpanName: final.SpanName, ParentSpanID: final.ParentSpanID, Attributes: final.Attributes,
+	}
+	spans = append(spans, final)
 	fake.spansByTrace[info.TraceID] = spans
 	info.SpanCount = len(spans)
 }

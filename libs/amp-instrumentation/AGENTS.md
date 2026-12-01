@@ -37,10 +37,12 @@ LangGraph via Traceloop puts the thread on its own spans, so a wrapping server s
 |---|---|
 | `AMP_OTEL_ENDPOINT` | OTLP/HTTP collector base URL (required) |
 | `AMP_AGENT_API_KEY` | agent API key → sent as `x-amp-api-key` (required) |
-| `AMP_TRACE_CONTENT` | capture prompt/completion content |
+| `AMP_TRACE_CONTENT` | capture prompt/completion content (default `true`). `false` here or in `TRACELOOP_TRACE_CONTENT` turns it off |
 | `AMP_DEBUG` | `1` → debug logging to stderr |
 
 Missing required vars raise a `ConfigurationError` at init.
+
+The bootstrap runs inside the customer's process, so it never overrides what the app already set: it defaults `TRACELOOP_METRICS_ENABLED=false` only when unset, and leaves `OTEL_EXPORTER_OTLP_*` alone (Traceloop picks TLS from the endpoint scheme).
 
 ## Commands
 

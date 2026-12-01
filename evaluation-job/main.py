@@ -42,7 +42,7 @@ import signal
 import sys
 import time
 from datetime import datetime
-from typing import Any, Dict, List
+from typing import Any, Dict, Iterator, List
 
 import requests
 from amp_evaluation import Monitor, builtin
@@ -56,6 +56,12 @@ logger = logging.getLogger(__name__)
 # Maximum number of retries for publishing scores
 PUBLISH_MAX_RETRIES = 3
 PUBLISH_INITIAL_BACKOFF = 2  # seconds
+# Individual scores per publish request, to stay well under agent-manager's body cap.
+PUBLISH_BATCH_SIZE = 500
+# Largest JSON body of one publish request. agent-manager refuses bodies over 16 MiB with 413.
+PUBLISH_MAX_BODY_BYTES = 8 * 1024 * 1024
+# Longest explanation or skip reason published for one score, so any single score fits in a request.
+MAX_SCORE_TEXT_CHARS = 10_000
 
 # Max traces per /traces/export page. Kept small and deliberate -- each page is fully
 # parsed into memory at once, so this bounds peak memory regardless of how many traces
@@ -309,11 +315,11 @@ def publish_scores(
             if score.is_successful and score.score is not None:
                 item["score"] = score.score
             elif score.skip_reason:
-                item["skipReason"] = score.skip_reason
+                item["skipReason"] = _cap_score_text(score.skip_reason)
             else:
                 item["skipReason"] = "Evaluation did not produce a score"
             if score.explanation:
-                item["explanation"] = score.explanation
+                item["explanation"] = _cap_score_text(score.explanation)
             if score.trace_start_time:
                 item["traceStartTime"] = score.trace_start_time.isoformat()
             # Span context (enriched by the framework)
@@ -332,12 +338,8 @@ def publish_scores(
 
             individual_scores.append(item)
 
-    payload = {
-        "individualScores": individual_scores,
-        "aggregatedScores": aggregated_scores,
-    }
-
-    # Publish scores to agent-manager API
+    # Publish scores to agent-manager API. Every batch carries the aggregated scores,
+    # which agent-manager upserts, so each batch's scores find their evaluators.
     url = f"{api_endpoint}/api/v1/publisher/monitors/{monitor_id}/runs/{run_id}/scores"
 
     logger.debug(
@@ -348,6 +350,46 @@ def publish_scores(
         len(individual_scores),
     )
 
+    for payload in _score_batches(individual_scores, aggregated_scores):
+        if not _post_scores(url, payload, token_manager):
+            return False
+
+    logger.debug("Successfully published scores to agent-manager")
+    return True
+
+
+def _cap_score_text(text: str) -> str:
+    """Cut a score's explanation or skip reason to MAX_SCORE_TEXT_CHARS, noting how much was cut."""
+    if len(text) <= MAX_SCORE_TEXT_CHARS:
+        return text
+    return f"{text[:MAX_SCORE_TEXT_CHARS]}\n[truncated {len(text) - MAX_SCORE_TEXT_CHARS} characters]"
+
+
+def _score_batches(
+    individual_scores: List[Dict[str, Any]], aggregated_scores: List[Dict[str, Any]]
+) -> Iterator[Dict[str, Any]]:
+    """
+    Split a run's scores into publish payloads of at most PUBLISH_BATCH_SIZE individual scores and
+    PUBLISH_MAX_BODY_BYTES of JSON, each carrying every aggregated score. Sizes are measured as
+    requests encodes the body. A run with no individual scores gives one payload.
+    """
+    base = len(json.dumps({"individualScores": [], "aggregatedScores": aggregated_scores}))
+    batch: List[Dict[str, Any]] = []
+    size = base
+    for item in individual_scores:
+        item_size = len(json.dumps(item))
+        separator = 2 if batch else 0  # ", " between list items
+        if batch and (len(batch) >= PUBLISH_BATCH_SIZE or size + separator + item_size > PUBLISH_MAX_BODY_BYTES):
+            yield {"individualScores": batch, "aggregatedScores": aggregated_scores}
+            batch, size, separator = [], base, 0
+        batch.append(item)
+        size += separator + item_size
+    if batch or not individual_scores:
+        yield {"individualScores": batch, "aggregatedScores": aggregated_scores}
+
+
+def _post_scores(url: str, payload: Dict[str, Any], token_manager: OAuth2TokenManager) -> bool:
+    """POST one batch of scores, retrying server and network errors."""
     for attempt in range(PUBLISH_MAX_RETRIES):
         try:
             headers = {
@@ -356,8 +398,6 @@ def publish_scores(
             }
             response = requests.post(url, json=payload, headers=headers, timeout=30)
             response.raise_for_status()
-
-            logger.debug("Successfully published scores to agent-manager")
             return True
 
         except requests.exceptions.RequestException as e:
@@ -799,7 +839,7 @@ def main() -> None:
         )
 
         if not publish_success:
-            logger.error("Failed to publish scores - evaluation results not persisted")
+            logger.error("Failed to publish scores - some or all evaluation results were not persisted")
             sys.exit(1)
 
         # Exit with appropriate code

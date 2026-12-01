@@ -92,6 +92,13 @@ type Config struct {
 	// single shared rate limit rather than breaking.
 	ThunderAskSecret string
 
+	// TrustedProxyHops is how many proxies in front of the service each append the
+	// address they received a request from to X-Forwarded-For; the OpenChoreo
+	// ingress the gateways connect through is one. The client's address is the
+	// entry that many from the right, and the entries further left are set by
+	// the caller. 0 trusts no entry and takes the connection's peer address.
+	TrustedProxyHops int
+
 	// OAuthAuthorizationServers is the list of OAuth 2.0 authorization server URLs
 	// advertised in the RFC 9728 protected resource metadata document. Each entry
 	// MUST be an absolute http/https URL (validated at config load). Required for

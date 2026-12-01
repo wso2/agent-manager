@@ -624,6 +624,13 @@
               "title": "healthCheckTimeout",
               "type": "integer"
             },
+            "trustedProxyHops": {
+              "default": 1,
+              "description": "Proxies in front of the service that each append the address they received a request from to X-Forwarded-For. Gateway authentication failures are recorded per client address: the entry this many from the right. 0 uses the peer address.",
+              "minimum": 0,
+              "title": "trustedProxyHops",
+              "type": "integer"
+            },
             "corsAllowedOrigin": {
               "default": "*",
               "description": "Origins allowed to call the API from a browser. Narrow this in production.",

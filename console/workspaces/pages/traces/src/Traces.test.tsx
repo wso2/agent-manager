@@ -1005,7 +1005,9 @@ describe("TracesComponent columns and cap notice", () => {
 describe("TracesComponent export warning", () => {
   const LOOKED_BACK_TO = "2026-10-01T08:14:00Z";
   const SPANS_TEXT =
-    "Some traces have more than 10,000 spans. The file has the first 10,000 spans of each.";
+    "Some traces have more than 1,000 spans. The file has the first 1,000 spans of each.";
+  const OMITTED_TEXT =
+    "The export holds at most 50,000 spans, so some traces were left out. Narrow the time range to export the rest.";
   const FAILED_3_TEXT =
     "3 traces couldn't be read, so the file may be missing them. Export again to retry.";
   const exportTraces = vi.fn<(params: unknown) => Promise<TraceExportResponse>>();
@@ -1072,6 +1074,35 @@ describe("TracesComponent export warning", () => {
     expect(createObjectURL).toHaveBeenCalledTimes(1);
   });
 
+  it.each([
+    { filter: "", spansTruncated: false },
+    { filter: "", spansTruncated: true },
+    { filter: "?status=error", spansTruncated: false },
+    { filter: "?status=error", spansTruncated: true },
+  ])("warns about every truncated export: $filter $spansTruncated", async ({ filter, spansTruncated }) => {
+    exportTraces.mockResolvedValue(exportResponse({ truncated: true, spansTruncated }));
+    renderPage(filter);
+
+    clickExport();
+
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    expect(createObjectURL).toHaveBeenCalledTimes(1);
+  });
+
+  it("says an unfiltered export stopped early", async () => {
+    exportTraces.mockResolvedValue(exportResponse({ truncated: true }));
+    renderPage();
+
+    clickExport();
+
+    expect(
+      await screen.findByText(
+        "The export stopped before the end of the time range. Narrow the time range to export the rest.",
+      ),
+    ).toBeInTheDocument();
+    expect(createObjectURL).toHaveBeenCalledTimes(1);
+  });
+
   it("says spans were cut, without a search line when no filter is set", async () => {
     exportTraces.mockResolvedValue(exportResponse({ truncated: true, spansTruncated: true }));
     renderPage();
@@ -1092,6 +1123,49 @@ describe("TracesComponent export warning", () => {
     clickExport();
 
     expect(await screen.findByText(SPANS_TEXT)).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        `The search may also have stopped early: it searched as far as ${formatStartTime(LOOKED_BACK_TO)}.`,
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/export stopped before/)).not.toBeInTheDocument();
+    expect(createObjectURL).toHaveBeenCalledTimes(1);
+  });
+
+  it("says traces were left out when the span budget ran out", async () => {
+    exportTraces.mockResolvedValue(exportResponse({ truncated: true, tracesOmitted: true }));
+    renderPage();
+
+    clickExport();
+
+    expect(await screen.findByText(OMITTED_TEXT)).toBeInTheDocument();
+    expect(screen.queryByText(SPANS_TEXT)).not.toBeInTheDocument();
+    expect(screen.queryByText(/stopped/)).not.toBeInTheDocument();
+    expect(createObjectURL).toHaveBeenCalledTimes(1);
+  });
+
+  it("says both that spans were cut and that traces were left out", async () => {
+    exportTraces.mockResolvedValue(
+      exportResponse({ truncated: true, tracesOmitted: true, spansTruncated: true }),
+    );
+    renderPage();
+
+    clickExport();
+
+    expect(await screen.findByText(SPANS_TEXT)).toBeInTheDocument();
+    expect(screen.getByText(OMITTED_TEXT)).toBeInTheDocument();
+    expect(createObjectURL).toHaveBeenCalledTimes(1);
+  });
+
+  it("says traces were left out and the search may also have stopped early with a filter set", async () => {
+    exportTraces.mockResolvedValue(
+      exportResponse({ truncated: true, tracesOmitted: true, lookedBackTo: LOOKED_BACK_TO }),
+    );
+    renderPage("?status=error");
+
+    clickExport();
+
+    expect(await screen.findByText(OMITTED_TEXT)).toBeInTheDocument();
     expect(
       screen.getByText(
         `The search may also have stopped early: it searched as far as ${formatStartTime(LOOKED_BACK_TO)}.`,

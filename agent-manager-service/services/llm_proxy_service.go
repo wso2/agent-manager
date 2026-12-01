@@ -75,6 +75,10 @@ func (s *LLMProxyService) Create(ctx context.Context, ouID, createdBy string, pr
 			"nameMissing", name == "", "versionMissing", version == "", "providerMissing", provider == "")
 		return nil, utils.ErrInvalidInput
 	}
+	if err := utils.ValidateLLMProxyName(name); err != nil {
+		logger.GetLogger(ctx).Warn("Rejected an LLM proxy name that is not a single path element", "ouID", ouID, "error", err)
+		return nil, fmt.Errorf("%w: %w", utils.ErrInvalidInput, err)
+	}
 
 	if proxy.ProjectUUID == uuid.Nil {
 		slog.Error("project uuid is nil")
