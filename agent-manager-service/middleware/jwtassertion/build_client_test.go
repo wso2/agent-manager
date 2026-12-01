@@ -181,23 +181,6 @@ func TestHasOnlyScope(t *testing.T) {
 	}
 }
 
-// A token of the scan client is never a build token, even with the build
-// scope alone: build tokens come from IDP_CLIENT_ID only.
-func TestBuildClientOrgRefusesTheScanClient(t *testing.T) {
-	withIssuingClient(t, buildTestClient)
-	withScanClient(t, shadowScanTestClient)
-	ctx := ContextWithTokenClaims(context.Background(),
-		&TokenClaims{OuId: buildTestOrg, ClientID: shadowScanTestClient, Scope: buildTestScope})
-	if got := BuildClientOrg(ctx); got != "" {
-		t.Errorf("BuildClientOrg(scan client token) = %q, want \"\"", got)
-	}
-	ctx = ContextWithTokenClaims(context.Background(),
-		&TokenClaims{OuId: buildTestOrg, ClientID: buildTestClient, Scope: buildTestScope})
-	if got := BuildClientOrg(ctx); got != buildTestOrg {
-		t.Errorf("BuildClientOrg(build token) = %q, want %q", got, buildTestOrg)
-	}
-}
-
 func TestBuildClientOrgWithoutIssuingClient(t *testing.T) {
 	// With no client configured, no token can be a build token, not even one
 	// that carries no client ID either.

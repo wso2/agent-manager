@@ -145,8 +145,9 @@ func PublisherClientAuthMiddleware() func(http.Handler) http.Handler {
 }
 
 // BuildClientAuthMiddleware admits only a build token: a token this service
-// obtained for one organization from the identity provider with its own client
-// (IDP_CLIENT_ID) and handed to that organization's build. The token must have been issued to that client (client_id) and carry the
+// obtained for one organization from the identity provider's organization token
+// endpoint with its own client (IDP_CLIENT_ID) and handed to that organization's
+// build. The token must have been issued to that client (client_id) and carry the
 // organization it was issued for (ouId), and carry the build scope
 // (BuildTokenScope) and no other scope; the organization is taken from the token
 // alone, so a build can act only for the organization its token names. A token
@@ -171,11 +172,22 @@ func BuildClientAuthMiddleware() func(http.Handler) http.Handler {
 // BuildClientOrg returns the organization a build token acts for, or "" when
 // the request's token is not a build token (see BuildClientAuthMiddleware).
 func BuildClientOrg(ctx context.Context) string {
+	claims := GetTokenClaims(ctx)
+	if claims == nil {
+		return ""
+	}
 	cfg := config.GetConfig()
 	if cfg == nil {
 		return ""
 	}
-	return issuingClientOrg(ctx, cfg.IDP.ClientID, BuildTokenScope())
+	issuingClient := strings.TrimSpace(cfg.IDP.ClientID)
+	if issuingClient == "" || strings.TrimSpace(claims.ClientID) != issuingClient {
+		return ""
+	}
+	if !HasOnlyScope(claims.Scope, BuildTokenScope()) {
+		return ""
+	}
+	return strings.TrimSpace(claims.OuId)
 }
 
 // ShadowPublisherAuthMiddleware admits only a scan token: a token this
@@ -214,22 +226,21 @@ func ShadowPublisherOrg(ctx context.Context) string {
 		// No fallback: the service's own client never issues scan tokens.
 		return ""
 	}
-	return issuingClientOrg(ctx, scanClient, rbac.ShadowAgentPublish.Scope())
+	return scanClientOrg(ctx, scanClient)
 }
 
-// issuingClientOrg returns the organization of a token issuingClient obtained
-// for one organization with scope and no other scope, or "" for any other
-// token, and for every token when issuingClient is empty.
-func issuingClientOrg(ctx context.Context, issuingClient, scope string) string {
+// scanClientOrg returns the organization of a token scanClient obtained for
+// one organization with the scan publish scope and no other scope, or "" for
+// any other token, and for every token when scanClient is empty.
+func scanClientOrg(ctx context.Context, scanClient string) string {
 	claims := GetTokenClaims(ctx)
 	if claims == nil {
 		return ""
 	}
-	issuingClient = strings.TrimSpace(issuingClient)
-	if issuingClient == "" || strings.TrimSpace(claims.ClientID) != issuingClient {
+	if scanClient == "" || strings.TrimSpace(claims.ClientID) != scanClient {
 		return ""
 	}
-	if !HasOnlyScope(claims.Scope, scope) {
+	if !HasOnlyScope(claims.Scope, rbac.ShadowAgentPublish.Scope()) {
 		return ""
 	}
 	return strings.TrimSpace(claims.OuId)

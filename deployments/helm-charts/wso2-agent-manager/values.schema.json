@@ -905,6 +905,12 @@
                   "description": "RFC 8707 resource indicator the scan token is requested for (AMP_SHADOW_RUNNER_RESOURCE). Empty requests none. When set, keyManager.audience must admit it.",
                   "title": "resource",
                   "type": "string"
+                },
+                "orgTokenEndpointEnabled": {
+                  "default": false,
+                  "description": "Request the scan token from /ou/{ouId}/oauth2/token (AMP_SHADOW_RUNNER_ORG_TOKEN_ENDPOINT_ENABLED). Applies to the scan token only. Keep false for a single-organization install; set true only for a multi-org identity provider that serves that endpoint.",
+                  "title": "orgTokenEndpointEnabled",
+                  "type": "boolean"
                 }
               },
               "required": [],
@@ -994,12 +1000,6 @@
                 "existingSecretKey": {
                   "description": "Data key in the existing Kubernetes Secret. Defaults to idp-client-secret.",
                   "type": "string"
-                },
-                "orgTokenEndpointEnabled": {
-                  "default": false,
-                  "description": "Request organization tokens from /ou/{ouId}/oauth2/token. Keep false for a single-organization install; set true only for a multi-org identity provider that serves that endpoint.",
-                  "title": "orgTokenEndpointEnabled",
-                  "type": "boolean"
                 }
               },
               "required": [],

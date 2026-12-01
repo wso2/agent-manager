@@ -33,17 +33,18 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/utils"
 )
 
-// orgClientTokenMinter obtains access tokens for an organization with one
-// client: this service's own client (IDP_CLIENT_ID / IDP_CLIENT_SECRET) for the
-// build token, or the scan client (AMP_SHADOW_RUNNER_CLIENT_ID /
-// AMP_SHADOW_RUNNER_CLIENT_SECRET) for the scan token. With orgTokenEndpoint
-// (IDP_ORG_TOKEN_ENDPOINT_ENABLED) it asks the identity provider's organization
-// token endpoint (<IDP_TOKEN_URL without /oauth2/token>/ou/<ouId>/oauth2/token),
-// for multi-org deployments; without it, it asks IDP_TOKEN_URL itself, whose
-// tokens name the client's own organization, so only that organization can be
-// issued tokens (single-org on-prem). Each token names the organization in its
-// ouId claim and that client in its client_id claim, and carries exactly the one
-// scope it was requested for.
+// orgClientTokenMinter obtains source code scan tokens for an organization with
+// the scan client (AMP_SHADOW_RUNNER_CLIENT_ID / AMP_SHADOW_RUNNER_CLIENT_SECRET).
+// It is used for the scan token only; the build token has its own issuer
+// (buildTokenIssuer). With orgTokenEndpoint
+// (AMP_SHADOW_RUNNER_ORG_TOKEN_ENDPOINT_ENABLED) it asks the identity provider's
+// organization token endpoint
+// (<IDP_TOKEN_URL without /oauth2/token>/ou/<ouId>/oauth2/token), for multi-org
+// deployments; without it, it asks IDP_TOKEN_URL itself, whose tokens name the
+// client's own organization, so only that organization can be issued tokens
+// (single-org on-prem). Each token names the organization in its ouId claim and
+// that client in its client_id claim, and carries exactly the one scope it was
+// requested for.
 type orgClientTokenMinter struct {
 	idpTokenURL  string
 	clientID     string
@@ -149,8 +150,7 @@ func (m *orgClientTokenMinter) requestToken(ctx context.Context, tokenURL, scope
 }
 
 // checkToken refuses a token that is not exactly the token requested: issued to
-// the minter's client (IDP_CLIENT_ID for a build token, the scan client for a
-// scan token), naming the organization, carrying scope and nothing
+// the minter's client (the scan client), naming the organization, carrying scope and nothing
 // else, and valid for at least minValidity. It returns the token's expiry. The
 // token comes straight from the identity provider, so its claims are read
 // without verifying its signature (the endpoint the token is presented to
@@ -170,7 +170,8 @@ func (m *orgClientTokenMinter) checkToken(
 	if got := claims.OuId; strings.TrimSpace(got) != ouID {
 		if !m.orgTokenEndpoint {
 			return time.Time{}, fmt.Errorf("the token was issued for organization %q, not %q; "+
-				"IDP_ORG_TOKEN_ENDPOINT_ENABLED is false, so tokens can only be issued for the client's own organization",
+				"AMP_SHADOW_RUNNER_ORG_TOKEN_ENDPOINT_ENABLED is false, "+
+				"so tokens can only be issued for the client's own organization",
 				got, ouID)
 		}
 		return time.Time{}, fmt.Errorf("the token was issued for organization %q, not %q", got, ouID)

@@ -98,10 +98,11 @@ services:
       - AM_OBSERVER_PUBLIC_URL=http://localhost:9098
       # checkov:skip=CKV_SECRET_6:OAuth endpoint URL
       - IDP_TOKEN_URL=http://thunder.amp.localhost:8080/oauth2/token
-      # Single-org local Thunder 1.x has no /ou/{ouId}/oauth2/token endpoint.
-      - IDP_ORG_TOKEN_ENDPOINT_ENABLED=false
       # Local development turns the Shadow Agent Discovery source code scan on.
       - AMP_SHADOW_RUNNER_ENABLED=true
+      # Single-org local Thunder 1.x has no /ou/{ouId}/oauth2/token endpoint, so
+      # the scan token comes from IDP_TOKEN_URL itself.
+      - AMP_SHADOW_RUNNER_ORG_TOKEN_ENDPOINT_ENABLED=false
       # The scan command runs in its own container, where localhost is not this
       # machine, so it publishes to the host's address instead of SERVER_PUBLIC_URL.
       - AMP_SHADOW_RUNNER_AMP_URL=http://host.docker.internal:9000

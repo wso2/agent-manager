@@ -370,7 +370,7 @@ func TestNewShadowScanRunner(t *testing.T) {
 	cfg.IDP.TokenURL = "https://idp.example.com/oauth2/token"
 	cfg.IDP.ClientID = btClientID
 	cfg.IDP.ClientSecret = btClientSecret
-	cfg.IDP.OrgTokenEndpointEnabled = true
+	cfg.ShadowRunner.OrgTokenEndpointEnabled = true
 	cfg.KeyManagerConfigurations.Audience = []string{btClientID, ssClientID}
 
 	runner := NewShadowScanRunner(cfg, discardLogger())

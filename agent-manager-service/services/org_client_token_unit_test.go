@@ -102,6 +102,6 @@ func TestOrgClientTokenMinter_WithoutTheOrgEndpointRefusesAnotherOrganization(t 
 	assert.Empty(t, got)
 	assert.True(t, expiresAt.IsZero())
 	assert.Contains(t, err.Error(), `issued for organization "other-org", not "`+btOrg+`"`)
-	assert.Contains(t, err.Error(), "IDP_ORG_TOKEN_ENDPOINT_ENABLED is false")
+	assert.Contains(t, err.Error(), "AMP_SHADOW_RUNNER_ORG_TOKEN_ENDPOINT_ENABLED is false")
 	assert.NotContains(t, err.Error(), token, "the token must never appear in an error")
 }

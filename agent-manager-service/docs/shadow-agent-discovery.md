@@ -211,14 +211,14 @@ The scan token is printed in the customer's terminal and is valid for an hour, s
 | Setting | Helm value (`agentManagerService.config.`) | Use |
 |---|---|---|
 | `SERVER_PUBLIC_URL` | `serverPublicURL` | Required. The Agent Manager address in the command (`AMP_URL`) |
-| `IDP_TOKEN_URL` | `oidc.tokenUrl` | Required. The token endpoint the scan token is obtained from, as for the build token |
+| `IDP_TOKEN_URL` | `oidc.tokenUrl` | Required. The token endpoint the scan token is obtained from |
 | `AMP_SHADOW_RUNNER_CLIENT_ID` | `shadowRunner.clientId` (chart default `amp-shadow-scan-client`) | Required. The scan client the scan token is issued to. The identity provider must grant it `amp:shadow-agent:publish` and nothing else (the bundled Thunder chart creates `amp-shadow-scan-client` with a role of its own). It must not be `IDP_CLIENT_ID`. Without a resource, `KEY_MANAGER_AUDIENCE` must admit it; the chart's default `keyManager.audience` does |
 | `AMP_SHADOW_RUNNER_CLIENT_SECRET` | Secret `amp-platform-oauth`, key `AMP_SHADOW_SCAN_CLIENT_SECRET` (optional) | Required. The scan client's secret. The installer generates it with the other client secrets. The reference is optional, so an install without the key starts with scan commands off |
-| `IDP_ORG_TOKEN_ENDPOINT_ENABLED` | `oidc.orgTokenEndpointEnabled` (chart default `false`) | Where the scan token (and the build token) is requested. Default `true`: from the organization token endpoint (`IDP_TOKEN_URL` with `/ou/<ouId>` inserted before `/oauth2/token`), for multi-org deployments such as WSO2 Cloud; the identity provider must serve it. The on-prem Helm chart sets `false`, since it runs a single organization and Thunder 1.x has no such endpoint: tokens then come from `IDP_TOKEN_URL` itself and name the client's own organization only |
 | `AMP_SHADOW_RUNNER_ENABLED` | `shadowRunner.enabled` | Turns on scan commands and result publishing. Default `false`: while off, Generate command (`runner-scans`) answers 503 and publishing answers 404 |
 | `AMP_SHADOW_RUNNER_IMAGE` | `shadowRunner.image.repository`, `shadowRunner.image.tag` | The command's image. The chart gives the runner built with its release, and `global.ampImageRegistry` applies. Without the chart it defaults to `ghcr.io/wso2/amp-shadow-runner:latest` |
 | `AMP_SHADOW_RUNNER_AMP_URL` | (environment only) | Optional. The Agent Manager address in the command (`AMP_URL`) when the command's container reaches this service elsewhere than `SERVER_PUBLIC_URL`. Local Docker Compose sets `http://host.docker.internal:9000`, because `localhost` inside the container is not the host. Empty uses `SERVER_PUBLIC_URL` |
 | `AMP_SHADOW_RUNNER_RESOURCE` | `shadowRunner.resource` | Optional RFC 8707 resource indicator the token is requested for. It becomes the token's audience, so `KEY_MANAGER_AUDIENCE` (`keyManager.audience`) must admit it; startup checks. Empty requests none, and the audience is `AMP_SHADOW_RUNNER_CLIENT_ID` |
+| `AMP_SHADOW_RUNNER_ORG_TOKEN_ENDPOINT_ENABLED` | `shadowRunner.orgTokenEndpointEnabled` (chart default `false`) | Where the scan token is requested. It applies to the scan token only. Default `true`: from the organization token endpoint (`IDP_TOKEN_URL` with `/ou/<ouId>` inserted before `/oauth2/token`), for multi-org deployments such as WSO2 Cloud; the identity provider must serve it. The on-prem Helm chart sets `false`, since it runs a single organization and Thunder 1.x has no such endpoint: the token then comes from `IDP_TOKEN_URL` itself and names the scan client's own organization only |
 | `SHADOW_AGENTS_ALLOW_PRIVATE_ENDPOINTS` | `shadowAgents.allowPrivateEndpoints` | For AI platform connections, not source code scans. Lets their endpoints reach private, loopback or link-local addresses, and use plain `http://`. Default `false`, so an organization admin cannot point a connection at this service's own network. The connections' client also ignores `HTTPS_PROXY`, so turn it on where a platform is reached through a private gateway or an egress proxy |
 
 ## Upgrading an existing installation
@@ -226,7 +226,7 @@ The scan token is printed in the customer's terminal and is valid for an hour, s
 An installation upgraded from a release without Shadow Agent Discovery and the Agent Registry needs manual steps in the bundled Thunder identity provider. Everything else is applied by the upgrade:
 
 - The database migration (060) runs with the chart's migration job.
-- The new Helm values (`shadowRunner`, `oidc.orgTokenEndpointEnabled`) have defaults.
+- The new Helm values (`shadowRunner`, including `shadowRunner.orgTokenEndpointEnabled`) have defaults.
 - The console requests the new scopes once its configuration is upgraded.
 
 **The manual step: add the new scopes to Thunder.** The Thunder bootstrap (`amp-thunder-bootstrap` in the `wso2-amp-thunder-extension` chart) runs only on a fresh install, so `helm upgrade` does not add them. Without them, Admins do not see Shadow Agent Discovery or the Agent Registry, and their API calls answer 403. In Thunder, change these four objects, as the bootstrap does on a fresh install:

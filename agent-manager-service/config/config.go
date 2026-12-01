@@ -447,15 +447,6 @@ type IDPConfig struct {
 	TokenURL     string
 	ClientID     string
 	ClientSecret string `json:"-"`
-	// OrgTokenEndpointEnabled (IDP_ORG_TOKEN_ENDPOINT_ENABLED) says where
-	// organization tokens (the build token and the source code scan token) are
-	// requested. True (the default) requests them from the organization token
-	// endpoint <IDP_TOKEN_URL without /oauth2/token>/ou/<ouId>/oauth2/token, for
-	// multi-org deployments such as WSO2 Cloud; the identity provider must serve
-	// that route. False requests them from IDP_TOKEN_URL itself, where the token
-	// names the client's own organization, so only that organization can be
-	// issued tokens. Single-org on-prem installs set it to false.
-	OrgTokenEndpointEnabled bool
 }
 
 type KeyManagerConfigurations struct {
@@ -660,13 +651,11 @@ type InternalServerConfig struct {
 //
 // When Enabled, every source build of an agent whose build workflow is listed in
 // Workflows carries an access token for its organization. This service obtains it
-// from the identity provider with its own client (IDP_CLIENT_ID /
-// IDP_CLIENT_SECRET): from the organization token endpoint
-// (<IDP_TOKEN_URL without /oauth2/token>/ou/<ouId>/oauth2/token) when
-// IDP_ORG_TOKEN_ENDPOINT_ENABLED is true, otherwise from IDP_TOKEN_URL itself,
-// which only issues tokens for the client's own organization. It stores the
-// token in the secret store and passes the run only the name of the
-// SecretReference holding it, as the run's ampBuild parameter. The build's workload step hands the generated Workload,
+// from the identity provider's organization token endpoint
+// (<IDP_TOKEN_URL without /oauth2/token>/ou/<ouId>/oauth2/token) with its own
+// client (IDP_CLIENT_ID / IDP_CLIENT_SECRET), stores it in the secret store and
+// passes the run only the name of the SecretReference holding it, as the run's
+// ampBuild parameter. The build's workload step hands the generated Workload,
 // with that token, to this service's build publisher endpoint, which performs the
 // OpenChoreo writes for that organization only. The build never holds a client
 // secret and needs no OpenChoreo credential of its own.
@@ -676,9 +665,8 @@ type InternalServerConfig struct {
 // declare it is not given the parameter, and its build keeps its previous path. A
 // ClusterWorkflow is not read: listing it in Workflows is taken to mean it
 // declares ampBuild (and ampBuild.secretStore when SecretStore is set), so list
-// only ClusterWorkflows that are installed that way. With
-// IDP_ORG_TOKEN_ENDPOINT_ENABLED the identity provider must support the
-// organization token endpoint. KEY_MANAGER_AUDIENCE must admit
+// only ClusterWorkflows that are installed that way. The identity provider must
+// support the organization token endpoint, and KEY_MANAGER_AUDIENCE must admit
 // IDP_CLIENT_ID, the audience of the tokens it issues.
 type BuildClientConfig struct {
 	// Enabled turns on build tokens and the build publisher endpoint
@@ -710,10 +698,9 @@ type BuildClientConfig struct {
 // ShadowRunnerConfig controls the source code scan command of Shadow Agent
 // Discovery, which a customer runs on their own machine for a GitHub or Azure
 // DevOps connection. The command publishes its results to SERVER_PUBLIC_URL with
-// an organization-scoped scan token this service obtains, like the build token,
-// from the identity provider at IDP_TOKEN_URL (see
-// IDPConfig.OrgTokenEndpointEnabled), but with a client of its own
-// (AMP_SHADOW_RUNNER_CLIENT_ID and AMP_SHADOW_RUNNER_CLIENT_SECRET), never
+// an organization-scoped scan token this service obtains from the identity
+// provider at IDP_TOKEN_URL (see OrgTokenEndpointEnabled) with a client of its
+// own (AMP_SHADOW_RUNNER_CLIENT_ID and AMP_SHADOW_RUNNER_CLIENT_SECRET), never
 // IDP_CLIENT_ID. While it is off, or without SERVER_PUBLIC_URL or that client,
 // creating a scan command is refused (503); the rest of the service is
 // unaffected.
@@ -751,6 +738,16 @@ type ShadowRunnerConfig struct {
 	// AMP_SHADOW_RUNNER_CLIENT_ID, which KEY_MANAGER_AUDIENCE must then admit
 	// (scan commands stay off while it does not).
 	Resource string
+	// OrgTokenEndpointEnabled (AMP_SHADOW_RUNNER_ORG_TOKEN_ENDPOINT_ENABLED)
+	// says where the scan token is requested. True (the default) requests it
+	// from the organization token endpoint
+	// <IDP_TOKEN_URL without /oauth2/token>/ou/<ouId>/oauth2/token, for
+	// multi-org deployments such as WSO2 Cloud; the identity provider must serve
+	// that route. False requests it from IDP_TOKEN_URL itself, where the token
+	// names the scan client's own organization, so only that organization can be
+	// issued scan tokens. Single-org on-prem installs set it to false. It applies
+	// to the scan token only.
+	OrgTokenEndpointEnabled bool
 }
 
 // ThunderConfig holds Thunder admin API configuration for provisioning OAuth apps

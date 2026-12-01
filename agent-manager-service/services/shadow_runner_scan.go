@@ -143,7 +143,7 @@ func NewShadowScanRunner(cfg config.Config, logger *slog.Logger) ShadowScanRunne
 	}
 	runner.Issuer = &shadowScanTokenIssuer{
 		minter: newOrgClientTokenMinter(cfg.IDP.TokenURL, runner.ClientID, cfg.ShadowRunner.ClientSecret,
-			cfg.ShadowRunner.Resource, cfg.IDP.OrgTokenEndpointEnabled,
+			cfg.ShadowRunner.Resource, cfg.ShadowRunner.OrgTokenEndpointEnabled,
 			requests.NewRetryableHTTPClient(&http.Client{})),
 	}
 	return runner

@@ -608,6 +608,15 @@ else
   FAILURES=$((FAILURES + 1))
 fi
 
+# --- shadow scan token endpoint ----------------------------------------------
+# On-prem runs one organization on Thunder 1.x, which has no /ou/ token route,
+# so the scan token comes from IDP_TOKEN_URL itself unless the value is set.
+assert_cm "the scan token comes from the plain token endpoint by default" \
+  AMP_SHADOW_RUNNER_ORG_TOKEN_ENDPOINT_ENABLED "false"
+assert_cm "the scan token can come from the organization token endpoint" \
+  AMP_SHADOW_RUNNER_ORG_TOKEN_ENDPOINT_ENABLED "true" \
+  --set agentManagerService.config.shadowRunner.orgTokenEndpointEnabled=true
+
 # --- shadow platform endpoints ------------------------------------------------
 # Connections reach only public addresses unless the install opts in.
 assert_cm "platform connections reach only public addresses by default" \
