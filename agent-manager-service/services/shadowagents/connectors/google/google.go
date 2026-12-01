@@ -90,7 +90,8 @@ type Connector struct {
 }
 
 // New returns the Google Agent Platform connector. httpClient must be the
-// redirect-guarded client from sa.NewHTTPClient.
+// shared client of ProvideShadowConnectors (sa.NewPublicHTTPClient unless
+// private endpoints are allowed).
 func New(httpClient *http.Client, logger *slog.Logger) sa.Connector {
 	if logger == nil {
 		logger = slog.New(slog.NewTextHandler(io.Discard, nil))

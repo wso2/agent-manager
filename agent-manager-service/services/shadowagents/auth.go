@@ -209,6 +209,9 @@ func entraSignInMessage(text string) string {
 }
 
 func azureError(err error) error {
+	if ce := NotPublicCallError(err); ce != nil {
+		return ce
+	}
 	var authErr *azidentity.AuthenticationFailedError
 	if errors.As(err, &authErr) {
 		status := 0
@@ -247,6 +250,9 @@ func GoogleTokenSource(ctx context.Context, httpClient *http.Client, serviceAcco
 func BearerAuthorizer(ts oauth2.TokenSource) func(ctx context.Context, req *http.Request, body []byte) error {
 	return func(_ context.Context, req *http.Request, _ []byte) error {
 		tok, err := ts.Token()
+		if ce := NotPublicCallError(err); ce != nil {
+			return ce
+		}
 		if err != nil {
 			return errors.New("the token endpoint refused the service account")
 		}

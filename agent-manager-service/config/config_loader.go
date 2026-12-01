@@ -332,6 +332,7 @@ func loadEnvs() {
 		Resource: strings.TrimSpace(r.readOptionalString("AMP_SHADOW_RUNNER_RESOURCE", "")),
 	}
 	validateShadowRunnerConfig(config, r)
+	config.ShadowAgentsAllowPrivateEndpoints = r.readOptionalBool("SHADOW_AGENTS_ALLOW_PRIVATE_ENDPOINTS", false)
 
 	config.TLSConfig = TLSConfig{
 		EnableTLS: r.readOptionalBool("TLS_ENABLED", false),

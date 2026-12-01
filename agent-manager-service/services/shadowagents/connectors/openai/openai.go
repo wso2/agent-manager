@@ -58,11 +58,13 @@ type Connector struct {
 	logger     *slog.Logger
 }
 
-// New returns the OpenAI connector. httpClient is the redirect-guarded
-// client (sa.NewHTTPClient); logger receives sanitized summaries only.
+// New returns the OpenAI connector. httpClient is the shared client of
+// ProvideShadowConnectors (sa.NewPublicHTTPClient unless private endpoints are
+// allowed); without one it uses sa.NewPublicHTTPClient. logger receives
+// sanitized summaries only.
 func New(httpClient *http.Client, logger *slog.Logger) sa.Connector {
 	if httpClient == nil {
-		httpClient = sa.NewHTTPClient(nil)
+		httpClient = sa.NewPublicHTTPClient()
 	}
 	if logger == nil {
 		logger = slog.New(slog.DiscardHandler)

@@ -61,8 +61,9 @@ type Connector struct {
 	sleep func(ctx context.Context, d time.Duration) error
 }
 
-// New returns the Anthropic connector. httpClient is the redirect-guarded
-// client of sa.NewHTTPClient.
+// New returns the Anthropic connector. httpClient is the shared client of
+// ProvideShadowConnectors (sa.NewPublicHTTPClient unless private endpoints are
+// allowed).
 func New(httpClient *http.Client, logger *slog.Logger) sa.Connector {
 	if logger == nil {
 		logger = slog.New(slog.DiscardHandler)

@@ -220,7 +220,7 @@ func InitializeAppParamsWithEnvThunderEndpoints(cfg *config.Config, db *gorm.DB,
 	eventDestinationService := services.NewEventDestinationService(eventRepository, registry, v, logger)
 	eventsController := controllers.NewEventsController(eventDestinationService, eventSubscriptionService)
 	shadowAgentRepository := repositories.NewShadowAgentRepository(db)
-	shadowConnectors := ProvideShadowConnectors(logger)
+	shadowConnectors := ProvideShadowConnectors(configConfig, logger)
 	shadowScanRunner := services.NewShadowScanRunner(configConfig, logger)
 	shadowAgentService := services.NewShadowAgentServiceWithScanRunner(shadowAgentRepository, shadowConnectors, agentManagerService, v, logger, shadowScanRunner)
 	shadowAgentController := controllers.NewShadowAgentController(shadowAgentService)
@@ -483,7 +483,7 @@ func InitializeTestAppParamsWithClientMocks(cfg *config.Config, db *gorm.DB, aut
 	eventDestinationService := services.NewEventDestinationService(eventRepository, registry, v, logger)
 	eventsController := controllers.NewEventsController(eventDestinationService, eventSubscriptionService)
 	shadowAgentRepository := repositories.NewShadowAgentRepository(db)
-	shadowConnectors := ProvideShadowConnectors(logger)
+	shadowConnectors := ProvideShadowConnectors(configConfig, logger)
 	shadowScanRunner := services.NewShadowScanRunner(configConfig, logger)
 	shadowAgentService := services.NewShadowAgentServiceWithScanRunner(shadowAgentRepository, shadowConnectors, agentManagerService, v, logger, shadowScanRunner)
 	shadowAgentController := controllers.NewShadowAgentController(shadowAgentService)
@@ -1141,9 +1141,13 @@ func ProvideAgentIdentityInjectionServiceWithEndpointResolver(
 // inventory, whose agents come from uploaded files). They
 // share one HTTP client that follows a
 // redirect only to the same origin, so a stored credential never leaves the
-// endpoint the org configured.
-func ProvideShadowConnectors(logger *slog.Logger) services.ShadowConnectors {
-	httpClient := shadowagents.NewHTTPClient(nil)
+// endpoint the org configured, and that reaches only public addresses unless
+// SHADOW_AGENTS_ALLOW_PRIVATE_ENDPOINTS is set.
+func ProvideShadowConnectors(cfg config.Config, logger *slog.Logger) services.ShadowConnectors {
+	httpClient := shadowagents.NewPublicHTTPClient()
+	if cfg.ShadowAgentsAllowPrivateEndpoints {
+		httpClient = shadowagents.NewHTTPClient(nil)
+	}
 	all := []shadowagents.Connector{openai.New(httpClient, logger), anthropic.New(httpClient, logger), bedrock.New(httpClient, logger), google.New(httpClient, logger), azure.NewFoundry(httpClient, logger)}
 	out := make(services.ShadowConnectors, len(all))
 	for _, c := range all {

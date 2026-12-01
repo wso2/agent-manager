@@ -103,3 +103,30 @@ func TestLoadEnvs_ShadowRunnerEnabled(t *testing.T) {
 		t.Errorf("ShadowRunner.Enabled = false, want true with AMP_SHADOW_RUNNER_ENABLED=true")
 	}
 }
+
+func TestLoadEnvs_ShadowAgentsAllowPrivateEndpoints(t *testing.T) {
+	// loadEnvs replaces the package-level config; put it back afterwards.
+	prevConfig, prevWorkload := config, agentWorkloadConfig
+	t.Cleanup(func() { config, agentWorkloadConfig = prevConfig, prevWorkload })
+
+	for k, v := range map[string]string{
+		"OPEN_CHOREO_BASE_URL": "http://localhost/api/v1",
+		"DB_HOST":              "localhost",
+		"DB_USER":              "unit",
+		"DB_PASSWORD":          "unit",
+		"DB_NAME":              "unit",
+	} {
+		t.Setenv(k, v)
+	}
+	t.Setenv("SHADOW_AGENTS_ALLOW_PRIVATE_ENDPOINTS", "")
+	loadEnvs()
+	if config.ShadowAgentsAllowPrivateEndpoints {
+		t.Errorf("ShadowAgentsAllowPrivateEndpoints = true, want false by default")
+	}
+
+	t.Setenv("SHADOW_AGENTS_ALLOW_PRIVATE_ENDPOINTS", "true")
+	loadEnvs()
+	if !config.ShadowAgentsAllowPrivateEndpoints {
+		t.Errorf("ShadowAgentsAllowPrivateEndpoints = false, want true with SHADOW_AGENTS_ALLOW_PRIVATE_ENDPOINTS=true")
+	}
+}

@@ -46,7 +46,8 @@ type Foundry struct {
 }
 
 // NewFoundry returns the Microsoft Foundry Agent Service connector.
-// httpClient must be the redirect-guarded client from sa.NewHTTPClient.
+// httpClient must be the shared client of ProvideShadowConnectors
+// (sa.NewPublicHTTPClient unless private endpoints are allowed).
 func NewFoundry(httpClient *http.Client, logger *slog.Logger) sa.Connector {
 	return &Foundry{base: newBase(httpClient, logger)}
 }

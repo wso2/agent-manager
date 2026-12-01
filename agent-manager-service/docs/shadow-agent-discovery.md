@@ -35,7 +35,7 @@ What is left out, because it is not an agent: an AgentCore runtime whose `server
 
 The console shows, for each AI platform, what Agent Manager does with each credential, the least privilege to grant (with ready-to-use role and policy documents), the official endpoints, and which evidence each listing provides (**Test connection**). A source code repository has no credential to test: the scan command checks the token when it runs.
 
-**Endpoints.** Each AI platform connection stores the base URL of every endpoint it calls, prefilled with the official URL or URL pattern (`{region}`, `{location}`). An endpoint can be changed, for example to reach the platform through a proxy; the console warns when a host is not an official one, because the stored credential is sent to it. The HTTP client never follows a redirect to another host. A source code repository's server URL is under the collapsed **Self-hosted server** section and has no official-host warning, because a self-hosted server can be on any host.
+**Endpoints.** Each AI platform connection stores the base URL of every endpoint it calls, prefilled with the official URL or URL pattern (`{region}`, `{location}`). An endpoint can be changed, for example to reach the platform through a proxy; the console warns when a host is not an official one, because the stored credential is sent to it. The HTTP client never follows a redirect to another host, and it connects only to public addresses: a host that is or resolves to a private, loopback or link-local address fails with an error saying the host is not publicly reachable, unless `SHADOW_AGENTS_ALLOW_PRIVATE_ENDPOINTS` is on (see [Configuration](#configuration)). A source code repository's server URL is under the collapsed **Self-hosted server** section and has no official-host warning, because a self-hosted server can be on any host.
 
 **Coverage options** (checkboxes, on by default): every Azure subscription the app can read; the Google `global` Agent Registry location and `us`/`eu` multi-regions; Foundry classic agents.
 
@@ -203,7 +203,7 @@ Response (200): `{"scanId": "…", "status": "partial", "findingsCount": 1}`, th
 
 ## Configuration
 
-Source code scans need the settings below. While `AMP_SHADOW_RUNNER_ENABLED` is off, or without `SERVER_PUBLIC_URL` or the identity provider client, `runner-scans` answers 503 and the rest of Shadow Agent Discovery works.
+Source code scans need the settings below (the last row is for AI platform connections). While `AMP_SHADOW_RUNNER_ENABLED` is off, or without `SERVER_PUBLIC_URL` or the identity provider client, `runner-scans` answers 503 and the rest of Shadow Agent Discovery works.
 
 | Setting | Helm value (`agentManagerService.config.`) | Use |
 |---|---|---|
@@ -214,6 +214,7 @@ Source code scans need the settings below. While `AMP_SHADOW_RUNNER_ENABLED` is 
 | `AMP_SHADOW_RUNNER_IMAGE` | `shadowRunner.image.repository`, `shadowRunner.image.tag` | The command's image. The chart gives the runner built with its release, and `global.ampImageRegistry` applies. Without the chart it defaults to `ghcr.io/wso2/amp-shadow-runner:latest` |
 | `AMP_SHADOW_RUNNER_AMP_URL` | (environment only) | Optional. The Agent Manager address in the command (`AMP_URL`) when the command's container reaches this service elsewhere than `SERVER_PUBLIC_URL`. Local Docker Compose sets `http://host.docker.internal:9000`, because `localhost` inside the container is not the host. Empty uses `SERVER_PUBLIC_URL` |
 | `AMP_SHADOW_RUNNER_RESOURCE` | `shadowRunner.resource` | Optional RFC 8707 resource indicator the token is requested for. It becomes the token's audience, so `KEY_MANAGER_AUDIENCE` (`keyManager.audience`) must admit it; startup checks. Empty requests none, and the audience is `IDP_CLIENT_ID` |
+| `SHADOW_AGENTS_ALLOW_PRIVATE_ENDPOINTS` | `shadowAgents.allowPrivateEndpoints` | For AI platform connections, not source code scans. Lets their endpoints reach private, loopback or link-local addresses. Default `false`, so an organization admin cannot point a connection at this service's own network. The connections' client also ignores `HTTPS_PROXY`, so turn it on where a platform is reached through a private gateway or an egress proxy |
 
 ## Upgrading an existing installation
 

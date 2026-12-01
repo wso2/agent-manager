@@ -140,7 +140,17 @@ func runShadowScans(t *testing.T, ctx context.Context, logs *bytes.Buffer) {
 	require.NoError(t, err)
 	repo := repositories.NewShadowAgentRepository(db.GetDB())
 	logger := slog.New(slog.NewTextHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
-	services.NewShadowAgentScanner(repo, wiring.ProvideShadowConnectors(logger), key, logger).RunOnce(ctx)
+	services.NewShadowAgentScanner(repo, wiring.ProvideShadowConnectors(*config.GetConfig(), logger), key, logger).RunOnce(ctx)
+}
+
+// allowPrivateShadowEndpoints lets connections reach the fake platforms, which
+// listen on loopback; by default they reach only public addresses.
+func allowPrivateShadowEndpoints(t *testing.T) {
+	t.Helper()
+	cfg := config.GetConfig()
+	prev := cfg.ShadowAgentsAllowPrivateEndpoints
+	cfg.ShadowAgentsAllowPrivateEndpoints = true
+	t.Cleanup(func() { cfg.ShadowAgentsAllowPrivateEndpoints = prev })
 }
 
 func (a shadowAPI) agents(query string) spec.ShadowFindingListResponse {
@@ -227,6 +237,7 @@ func TestShadowAgentDiscoveryAPI_Catalog(t *testing.T) {
 // agent, agents no longer listed, deleting, clearing scans, retention and
 // isolation.
 func TestShadowAgentDiscoveryAPI(t *testing.T) {
+	allowPrivateShadowEndpoints(t)
 	ctx := context.Background()
 	org := "shadow-org-" + uuid.NewString()[:6]
 	ouID := "ou-" + uuid.NewString()

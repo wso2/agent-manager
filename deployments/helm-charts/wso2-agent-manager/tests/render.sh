@@ -588,6 +588,14 @@ assert_cm "the runner image tag can be set" AMP_SHADOW_RUNNER_IMAGE \
   "ghcr.io/wso2/amp-shadow-runner:v1.2.3" \
   --set agentManagerService.config.shadowRunner.image.tag=v1.2.3
 
+# --- shadow platform endpoints ------------------------------------------------
+# Connections reach only public addresses unless the install opts in.
+assert_cm "platform connections reach only public addresses by default" \
+  SHADOW_AGENTS_ALLOW_PRIVATE_ENDPOINTS "false"
+assert_cm "an install can let platform connections reach private addresses" \
+  SHADOW_AGENTS_ALLOW_PRIVATE_ENDPOINTS "true" \
+  --set agentManagerService.config.shadowAgents.allowPrivateEndpoints=true
+
 if ((FAILURES > 0)); then
   printf '\n%d assertion(s) failed\n' "$FAILURES"
   exit 1

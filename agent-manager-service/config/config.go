@@ -139,6 +139,13 @@ type Config struct {
 	// ShadowRunner configures the source code scan command of Shadow Agent
 	// Discovery. See ShadowRunnerConfig.
 	ShadowRunner ShadowRunnerConfig
+	// ShadowAgentsAllowPrivateEndpoints lets Shadow Agent Discovery's platform
+	// connections reach private, loopback or link-local addresses
+	// (SHADOW_AGENTS_ALLOW_PRIVATE_ENDPOINTS). Off by default so an org admin
+	// cannot point a connection at this service's own network; turn it on only
+	// where a platform is reached through a private gateway or proxy, or for
+	// local development.
+	ShadowAgentsAllowPrivateEndpoints bool
 	// IdentityManagementMode controls project AgentID creation. Existing
 	// installations remain on direct environment-Thunder management.
 	IdentityManagementMode string

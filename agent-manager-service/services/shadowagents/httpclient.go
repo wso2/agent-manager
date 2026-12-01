@@ -26,6 +26,7 @@ import (
 	"io"
 	"log/slog"
 	"math/rand/v2"
+	"net"
 	"net/http"
 	"net/url"
 	"sort"
@@ -34,6 +35,7 @@ import (
 	"time"
 
 	"github.com/wso2/agent-manager/agent-manager-service/models"
+	"github.com/wso2/agent-manager/agent-manager-service/utils/ssrf"
 )
 
 // HTTP limits.
@@ -63,6 +65,54 @@ func NewHTTPClient(rt http.RoundTripper) *http.Client {
 		Timeout:       DefaultRequestTimeout,
 		CheckRedirect: sameOriginRedirect,
 	}
+}
+
+// NewPublicHTTPClient is NewHTTPClient restricted to public addresses: every
+// connection is checked at dial time, so an endpoint an org admin sets cannot
+// reach this service's own network (loopback, private, link-local or cluster
+// addresses). Redirects must stay on the same origin and reach a public
+// address too. A refused host fails with ssrf.ErrHostNotPublic alone, without
+// the resolver's detail, since connectors show call errors to the org admin and
+// the detail would tell an internal host that exists from one that does not.
+func NewPublicHTTPClient() *http.Client {
+	client := ssrf.NewClient(DefaultRequestTimeout)
+	if transport, ok := client.Transport.(*http.Transport); ok {
+		dial := transport.DialContext
+		transport.DialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
+			conn, err := dial(ctx, network, address)
+			return conn, withoutHostDetail(err)
+		}
+	}
+	publicRedirect := client.CheckRedirect
+	client.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+		if err := sameOriginRedirect(req, via); err != nil {
+			return err
+		}
+		return withoutHostDetail(publicRedirect(req, via))
+	}
+	return client
+}
+
+// NotPublicCallError returns the call error for an endpoint the public-only
+// client refused, or nil when err is not that. Some SDKs keep only the text of
+// the error they wrap (Microsoft Entra sign-in, the Google token exchange), so
+// the text is matched as well. Without this, those paths would report a refused
+// host as a credential problem.
+func NotPublicCallError(err error) *CallError {
+	if err == nil {
+		return nil
+	}
+	if errors.Is(err, ssrf.ErrHostNotPublic) || strings.Contains(err.Error(), ssrf.ErrHostNotPublic.Error()) {
+		return &CallError{Outcome: models.ShadowCallFailed, Message: "the endpoint host is not publicly reachable"}
+	}
+	return nil
+}
+
+func withoutHostDetail(err error) error {
+	if errors.Is(err, ssrf.ErrHostNotPublic) {
+		return ssrf.ErrHostNotPublic
+	}
+	return err
 }
 
 func sameOriginRedirect(req *http.Request, via []*http.Request) error {
@@ -270,6 +320,10 @@ func (a *API) Do(ctx context.Context, r Request) (*http.Response, error) {
 		}
 		if a.Authorize != nil {
 			if aerr := a.Authorize(ctx, req, payload); aerr != nil {
+				var ce *CallError
+				if errors.As(aerr, &ce) {
+					return nil, ce
+				}
 				return nil, &CallError{Outcome: models.ShadowCallAuthFailed, Message: ScrubText("getting credentials: " + aerr.Error())}
 			}
 		}

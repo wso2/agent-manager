@@ -757,9 +757,13 @@ func ProvideAgentIdentityInjectionServiceWithEndpointResolver(
 // inventory, whose agents come from uploaded files). They
 // share one HTTP client that follows a
 // redirect only to the same origin, so a stored credential never leaves the
-// endpoint the org configured.
-func ProvideShadowConnectors(logger *slog.Logger) services.ShadowConnectors {
-	httpClient := shadowagents.NewHTTPClient(nil)
+// endpoint the org configured, and that reaches only public addresses unless
+// SHADOW_AGENTS_ALLOW_PRIVATE_ENDPOINTS is set.
+func ProvideShadowConnectors(cfg config.Config, logger *slog.Logger) services.ShadowConnectors {
+	httpClient := shadowagents.NewPublicHTTPClient()
+	if cfg.ShadowAgentsAllowPrivateEndpoints {
+		httpClient = shadowagents.NewHTTPClient(nil)
+	}
 	all := []shadowagents.Connector{
 		shadowopenai.New(httpClient, logger),
 		shadowanthropic.New(httpClient, logger),

@@ -76,7 +76,7 @@ type base struct {
 
 func newBase(httpClient *http.Client, logger *slog.Logger) base {
 	if httpClient == nil {
-		httpClient = sa.NewHTTPClient(nil)
+		httpClient = sa.NewPublicHTTPClient()
 	}
 	if logger == nil {
 		logger = slog.New(slog.DiscardHandler)

@@ -284,6 +284,15 @@ agentManagerService:
     # here silently advertises the wrong issuer. Set only if it must differ.
     oauthAuthorizationServers: ""
 
+    # Shadow Agent Discovery platform connections.
+    shadowAgents:
+      # Lets connection endpoints reach private, loopback or link-local
+      # addresses (SHADOW_AGENTS_ALLOW_PRIVATE_ENDPOINTS). Off by default so an
+      # organization admin cannot point a connection at the cluster network.
+      # The connections' client also ignores HTTPS_PROXY. Turn on only where a
+      # platform is reached through a private gateway or an egress proxy.
+      allowPrivateEndpoints: false
+
     # Shadow Agent Discovery source code scans: the scan command a customer
     # runs for a GitHub platform publishes its results to
     # serverPublicURL with an organization-scoped token obtained with

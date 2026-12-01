@@ -62,8 +62,9 @@ type Connector struct {
 	retryer func() aws.Retryer
 }
 
-// New returns the Bedrock connector. httpClient is the redirect-guarded
-// client every SDK client uses.
+// New returns the Bedrock connector. httpClient is the shared client of
+// ProvideShadowConnectors (sa.NewPublicHTTPClient unless private endpoints are
+// allowed), which every SDK client uses.
 func New(httpClient *http.Client, logger *slog.Logger) sa.Connector {
 	if logger == nil {
 		logger = slog.New(slog.DiscardHandler)

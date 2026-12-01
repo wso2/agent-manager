@@ -20,6 +20,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"net/url"
 	"sort"
@@ -30,12 +31,14 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/aws/ratelimit"
 	"github.com/aws/aws-sdk-go-v2/aws/retry"
+	"github.com/aws/smithy-go"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/wso2/agent-manager/agent-manager-service/models"
 	sa "github.com/wso2/agent-manager/agent-manager-service/services/shadowagents"
+	"github.com/wso2/agent-manager/agent-manager-service/utils/ssrf"
 )
 
 const (
@@ -577,6 +580,22 @@ func TestAWSErrorScrubsURLs(t *testing.T) {
 	err := awsError(&url.Error{Op: "Post", URL: "https://bedrock-agentcore-control.us-east-1.amazonaws.com/runtimes/?nextToken=abc123", Err: context.DeadlineExceeded})
 	assert.NotContains(t, sa.MessageOf(err), "nextToken")
 	assert.True(t, strings.HasPrefix(sa.OutcomeOf(err), "failed"))
+}
+
+func TestAWSErrorReportsARefusedHostPlainly(t *testing.T) {
+	// The role's STS call to a private endpoint: the credentials step fails, but
+	// the credentials themselves are not the problem.
+	sts := &smithy.OperationError{
+		ServiceID: "STS", OperationName: "AssumeRole",
+		Err: &url.Error{Op: "Post", URL: "http://10.0.0.1/", Err: ssrf.ErrHostNotPublic},
+	}
+	err := awsError(&smithy.OperationError{
+		ServiceID: "Bedrock Agent", OperationName: "ListAgents",
+		Err: fmt.Errorf("get identity: %w", sts),
+	})
+	assert.Equal(t, models.ShadowCallFailed, sa.OutcomeOf(err))
+	assert.Contains(t, sa.MessageOf(err), "not publicly reachable")
+	assert.NotContains(t, sa.MessageOf(err), "AWS credentials")
 }
 
 func TestArnHelpers(t *testing.T) {
