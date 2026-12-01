@@ -436,15 +436,17 @@ jobs:
             echo "tar xzf wso2-agent-manager-standalone-${VERSION}.tar.gz && cd standalone"
             echo "cp .env.example .env && docker compose up -d --wait"
             echo '```'
-            echo ""
-            echo "### Binaries"
-            echo "\`amp\` with the console embedded, for running without Docker:"
-            echo ""
-            for t in linux_amd64.tar.gz linux_arm64.tar.gz darwin_amd64.tar.gz darwin_arm64.tar.gz windows_amd64.zip; do
-              echo "- \`amp_v${VERSION}_${t}\`"
-            done
-            echo ""
-            echo "Verify a download with \`sha256sum -c --ignore-missing checksums.txt\`."
+            if [ -f .github/scripts/build-amp-archives.sh ]; then
+              echo ""
+              echo "### Binaries"
+              echo "\`amp\` with the console embedded, for running without Docker:"
+              echo ""
+              for t in linux_amd64.tar.gz linux_arm64.tar.gz darwin_amd64.tar.gz darwin_arm64.tar.gz windows_amd64.zip; do
+                echo "- \`amp_v${VERSION}_${t}\`"
+              done
+              echo ""
+              echo "Verify a download with \`sha256sum -c --ignore-missing checksums.txt\`."
+            fi
           } > /tmp/release-body.md
 
           {
@@ -474,9 +476,16 @@ jobs:
       - name: Setup Node.js and pnpm
         uses: ./.github/actions/setup-console-node
 
-      # Runs the release tag's own copy of the script, as the bundle step does.
+      # Runs the release tag's own copy of the script, as the bundle step does. A
+      # release cut from a ref older than the archives has no script: by now its
+      # tag and images are published, so it gets a release without binaries
+      # rather than none.
       - name: Build the amp archives
         run: |
+          if [ ! -f .github/scripts/build-amp-archives.sh ]; then
+            echo "::notice::This ref predates the amp archives; the release has none."
+            exit 0
+          fi
           bash .github/scripts/build-amp-archives.sh \
             --version "$TARGET_RELEASE" \
             --output-dir dist/
