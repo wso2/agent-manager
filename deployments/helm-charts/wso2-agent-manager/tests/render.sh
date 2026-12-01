@@ -659,7 +659,10 @@ assert_rendered "a new Thunder sync Job replaces the last one" yes \
   '    "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded'
 assert_rendered "the Thunder sync Job runs the sync mode" yes "            - -thunder-sync"
 assert_rendered "the Thunder sync Job retries a few times" yes "  backoffLimit: 3"
-assert_rendered "the Thunder sync Job has a deadline" yes "  activeDeadlineSeconds: 300"
+assert_rendered "the Thunder sync Job's deadline covers every retry" yes "  activeDeadlineSeconds: 285"
+assert_rendered "the Thunder sync Job's deadline follows its retries" yes "  activeDeadlineSeconds: 125" \
+  --set thunderSync.backoffLimit=1
+assert_rendered "a refusal from Thunder fails the sync Job at once" yes "          values: [3]"
 assert_rendered "the Thunder sync Job can be turned off" no "  name: amp-thunder-sync" \
   --set thunderSync.enabled=false
 assert_rendered "the Thunder sync Job needs a Thunder admin API" no "  name: amp-thunder-sync" \

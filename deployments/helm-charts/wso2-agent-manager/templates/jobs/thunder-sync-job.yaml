@@ -35,9 +35,30 @@ metadata:
     "helm.sh/hook": post-install,post-upgrade
     "helm.sh/hook-weight": "0"
     "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded
+{{- /*
+The deadline covers every try: (backoffLimit + 1) tries of attemptSeconds
+each, the waits Kubernetes puts before each retry (10s, 20s, 40s, ..., at
+most 6 minutes), and 15 seconds for pods to start.
+*/}}
+{{- $retries := int .Values.thunderSync.backoffLimit }}
+{{- $backoff := 0 }}
+{{- $delay := 10 }}
+{{- range until $retries }}
+{{- $backoff = add $backoff $delay }}
+{{- $delay = min (mul $delay 2) 360 }}
+{{- end }}
 spec:
-  backoffLimit: {{ .Values.thunderSync.backoffLimit }}
-  activeDeadlineSeconds: {{ .Values.thunderSync.activeDeadlineSeconds }}
+  backoffLimit: {{ $retries }}
+  activeDeadlineSeconds: {{ add (mul (add $retries 1) (int .Values.thunderSync.attemptSeconds)) $backoff 15 }}
+  # Exit code 3 is a refusal from Thunder (400, 401, 403), such as a wrong
+  # client secret: a retry cannot fix it, so the Job fails at once.
+  podFailurePolicy:
+    rules:
+      - action: FailJob
+        onExitCodes:
+          containerName: thunder-sync
+          operator: In
+          values: [3]
   template:
     metadata:
       name: amp-thunder-sync
@@ -81,6 +102,8 @@ spec:
                   key: {{ include "agent-management-platform.postgresql.secretPasswordKey" . }}
             - name: LOG_LEVEL
               value: "INFO"
+            - name: THUNDER_SYNC_ATTEMPT_SECONDS
+              value: {{ .Values.thunderSync.attemptSeconds | quote }}
             - name: OPEN_CHOREO_BASE_URL
               value: "http://openchoreo-api.openchoreo-control-plane:8080/api/v1"
             # The Thunder admin API settings, as the API's ConfigMap and

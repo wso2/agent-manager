@@ -18,6 +18,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"log"
@@ -25,6 +26,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -55,6 +57,12 @@ func main() {
 	}
 	if *thunderSyncFlag {
 		if err := runThunderSync(cfg); err != nil {
+			if errors.Is(err, thundersvc.ErrThunderSyncNotRetryable) {
+				// The Job's pod failure policy fails the Job on this code
+				// instead of retrying.
+				slog.Error(err.Error())
+				os.Exit(thunderSyncExitNotRetryable)
+			}
 			log.Fatal(err)
 		}
 		return
@@ -87,17 +95,42 @@ func main() {
 // application scopes and scan client that a fresh install's bootstrap sets up
 // and an upgraded install lacks. The chart runs it as a post-install and
 // post-upgrade hook Job.
+// thunderSyncExitNotRetryable is the exit code of a Thunder sync that a retry
+// cannot fix. The Job template's podFailurePolicy matches it.
+const thunderSyncExitNotRetryable = 3
+
+// thunderSyncAttempt returns the time one run of the Thunder sync may take,
+// from THUNDER_SYNC_ATTEMPT_SECONDS (default 50). The Job's deadline is sized
+// from the same value, so every retry fits in it.
+func thunderSyncAttempt() (time.Duration, error) {
+	v := os.Getenv("THUNDER_SYNC_ATTEMPT_SECONDS")
+	if v == "" {
+		return 50 * time.Second, nil
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil || n < 25 {
+		return 0, fmt.Errorf("thunder sync: THUNDER_SYNC_ATTEMPT_SECONDS must be a whole number of at least 25, got %q", v)
+	}
+	return time.Duration(n) * time.Second, nil
+}
+
 func runThunderSync(cfg *config.Config) error {
 	t := cfg.Thunder
 	if t.BaseURL == "" {
 		return fmt.Errorf("thunder sync: THUNDER_BASE_URL is not set")
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
+	attempt, err := thunderSyncAttempt()
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), attempt)
 	defer cancel()
 	syncer := thundersvc.NewPlatformSyncer(t.BaseURL, t.ClientID, t.ClientSecret, t.ResolveToHost, t.ResolvedSystemResourceIdentifier())
 	added, err := syncer.Sync(ctx, thundersvc.PlatformSyncOptions{
 		ScanClientID:     cfg.ShadowRunner.ClientID,
 		ScanClientSecret: cfg.ShadowRunner.ClientSecret,
+		// The rest of the attempt is left for the admin API calls.
+		TokenWait: attempt - 20*time.Second,
 	})
 	for _, a := range added {
 		slog.Info("Thunder sync: added " + a)

@@ -22,6 +22,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -462,30 +463,87 @@ func TestPlatformSync_WaitsForThunder(t *testing.T) {
 	assert.Equal(t, 3, calls)
 }
 
-func TestPlatformSync_TokenRejected_ReturnsError(t *testing.T) {
-	syncTokenAttempts, syncTokenRetryInterval = 2, 0
-	t.Cleanup(func() { syncTokenAttempts, syncTokenRetryInterval = 24, 5*time.Second })
+func TestPlatformSync_TokenRefused_FailsAtOnce(t *testing.T) {
+	for _, status := range []int{http.StatusBadRequest, http.StatusUnauthorized, http.StatusForbidden} {
+		t.Run(strconv.Itoa(status), func(t *testing.T) {
+			calls := 0
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				calls++
+				writeJSON(w, status, map[string]any{"error": "invalid_client"})
+			}))
+			t.Cleanup(srv.Close)
+			_, err := NewPlatformSyncer(srv.URL, "c", "s", "", "").Sync(context.Background(), PlatformSyncOptions{})
+			require.Error(t, err)
+			assert.ErrorIs(t, err, ErrThunderSyncNotRetryable)
+			assert.Contains(t, err.Error(), strconv.Itoa(status))
+			assert.Equal(t, 1, calls, "a refusal is not retried")
+		})
+	}
+}
+
+func TestPlatformSync_ThunderNotReady_GivesUpAfterTheWait(t *testing.T) {
+	syncTokenRetryInterval = 10 * time.Millisecond
+	t.Cleanup(func() { syncTokenRetryInterval = 5 * time.Second })
+	calls := 0
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "invalid_client"})
+		calls++
+		writeJSON(w, http.StatusServiceUnavailable, map[string]any{})
+	}))
+	t.Cleanup(srv.Close)
+	_, err := NewPlatformSyncer(srv.URL, "c", "s", "", "").Sync(context.Background(),
+		PlatformSyncOptions{TokenWait: 100 * time.Millisecond})
+	require.Error(t, err)
+	assert.NotErrorIs(t, err, ErrThunderSyncNotRetryable, "a Thunder that is not up yet is worth a retry")
+	assert.Greater(t, calls, 1)
+}
+
+func TestPlatformSync_AdminAPIRefused_NotRetryable(t *testing.T) {
+	f := newFakeSyncThunder()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPut && strings.HasPrefix(r.URL.Path, "/roles/") {
+			writeJSON(w, http.StatusForbidden, map[string]any{"code": "AUTH-4030"})
+			return
+		}
+		f.ServeHTTP(w, r)
 	}))
 	t.Cleanup(srv.Close)
 	_, err := NewPlatformSyncer(srv.URL, "c", "s", "", "").Sync(context.Background(), PlatformSyncOptions{})
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "401")
+	assert.ErrorIs(t, err, ErrThunderSyncNotRetryable)
 }
 
-func TestPlatformSync_ResourceServerMissing_ReturnsError(t *testing.T) {
+func TestPlatformSync_APIServerError_Retryable(t *testing.T) {
+	f := newFakeSyncThunder()
+	f.failOn = "PUT /roles/"
+	_, err := runSync(t, f, PlatformSyncOptions{})
+	require.Error(t, err)
+	assert.NotErrorIs(t, err, ErrThunderSyncNotRetryable)
+}
+
+func TestPlatformSync_ResourceServerMissing_ChangesNothing(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/oauth2/token" {
 			writeJSON(w, http.StatusOK, map[string]any{"access_token": "tok", "expires_in": 3600})
 			return
 		}
+		if r.Method != http.MethodGet {
+			t.Errorf("unexpected write %s %s", r.Method, r.URL.Path)
+		}
 		writeJSON(w, http.StatusOK, map[string]any{"totalResults": 0, "resourceServers": []any{}})
 	}))
 	t.Cleanup(srv.Close)
-	_, err := NewPlatformSyncer(srv.URL, "c", "s", "", "").Sync(context.Background(), PlatformSyncOptions{})
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "urn:wso2:amp")
+	added, err := NewPlatformSyncer(srv.URL, "c", "s", "", "").Sync(context.Background(), PlatformSyncOptions{})
+	require.NoError(t, err, "a Thunder without the Agent Manager resource server must not fail the upgrade")
+	assert.Empty(t, added)
+}
+
+func TestPlatformSync_AMPResourceMissing_ChangesNothing(t *testing.T) {
+	f := newFakeSyncThunder()
+	f.resources = nil
+	added, err := runSync(t, f, PlatformSyncOptions{ScanClientSecret: "scan-secret"})
+	require.NoError(t, err)
+	assert.Empty(t, added)
+	assert.Empty(t, f.writes)
 }
 
 func TestPlatformSync_AppUpdate_KeepsEveryOtherField(t *testing.T) {

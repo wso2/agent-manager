@@ -2308,10 +2308,11 @@
           "title": "backoffLimit",
           "type": "integer"
         },
-        "activeDeadlineSeconds": {
-          "default": 300,
-          "description": "Seconds the Job may run in all, retries included.",
-          "title": "activeDeadlineSeconds",
+        "attemptSeconds": {
+          "default": 50,
+          "description": "Seconds one try may take, waiting for Thunder included. The Job's deadline is worked out from this and backoffLimit.",
+          "minimum": 25,
+          "title": "attemptSeconds",
           "type": "integer"
         },
         "resources": {

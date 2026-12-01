@@ -771,9 +771,14 @@ dbMigration:
 # is missing. Runs only when agentManagerService.config.thunder.baseURL is set.
 thunderSync:
   enabled: true
-  # Retries before the Job, and so the install or upgrade, fails.
+  # Retries before the Job, and so the install or upgrade, fails. A refusal
+  # from Thunder (a wrong secret) fails the Job at once, without retries.
   backoffLimit: 3
-  activeDeadlineSeconds: 300
+  # Seconds one try may take, waiting for Thunder included (at least 25). The
+  # Job's deadline is worked out from this and backoffLimit so every retry
+  # fits: 285 seconds with the defaults, under helm's default --timeout of 5m.
+  # Raise --timeout too if you raise either.
+  attemptSeconds: 50
   resources:
     requests:
       memory: 64Mi

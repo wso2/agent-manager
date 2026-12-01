@@ -19,10 +19,13 @@ package thundersvc
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
+	"regexp"
 	"slices"
+	"strconv"
 	"time"
 
 	"github.com/wso2/agent-manager/agent-manager-service/rbac"
@@ -120,6 +123,34 @@ type PlatformSyncOptions struct {
 	// ScanClientSecret is the scan client's secret. Empty skips creating the
 	// scan client and its role.
 	ScanClientSecret string
+	// TokenWait is how long to wait for Thunder to issue the system token
+	// before giving up. Zero uses defaultSyncTokenWait.
+	TokenWait time.Duration
+}
+
+// ErrThunderSyncNotRetryable marks a failure that running the sync again
+// cannot fix: Thunder refused the request (400, 401 or 403), for example a
+// wrong system client secret.
+var ErrThunderSyncNotRetryable = errors.New("not retryable")
+
+// errNonStandardThunder is a Thunder without the Agent Manager resource server
+// or its amp resource: not one the Agent Manager bootstrap set up.
+var errNonStandardThunder = errors.New("non-standard Thunder")
+
+// thunderStatusPattern reads the HTTP status from the errors of the token
+// request ("thunder token endpoint returned 401: ...") and of the admin API
+// ("HTTP 403: ...").
+var thunderStatusPattern = regexp.MustCompile(`(?:thunder token endpoint returned|HTTP) (\d{3}):`)
+
+// notRetryable reports whether err is a refusal from Thunder that a retry
+// cannot change.
+func notRetryable(err error) bool {
+	m := thunderStatusPattern.FindStringSubmatch(err.Error())
+	if m == nil {
+		return false
+	}
+	status, _ := strconv.Atoi(m[1])
+	return status == http.StatusBadRequest || status == http.StatusUnauthorized || status == http.StatusForbidden
 }
 
 // PlatformSyncer adds to an installed platform Thunder what a fresh install's
@@ -138,8 +169,27 @@ func NewPlatformSyncer(baseURL, clientID, clientSecret, resolveToHost, systemRes
 // Sync adds only what is missing: it never changes or removes anything that
 // exists, so a second run makes no write call. It returns one line for each
 // thing it added.
+//
+// A Thunder that the Agent Manager bootstrap did not set up (no resource
+// server urn:wso2:amp, or no amp resource on it) is left unchanged: Sync logs
+// a warning and returns no error, so the install or upgrade goes on. An error
+// that a retry cannot fix wraps ErrThunderSyncNotRetryable.
 func (s *PlatformSyncer) Sync(ctx context.Context, opts PlatformSyncOptions) ([]string, error) {
-	token, err := s.waitForToken(ctx)
+	added, err := s.sync(ctx, opts)
+	if errors.Is(err, errNonStandardThunder) {
+		slog.Warn("Thunder sync: this Thunder was not set up by the Agent Manager bootstrap, "+
+			"so the sync changes nothing. Add the new scopes, permissions and scan client by hand",
+			"reason", err)
+		return added, nil
+	}
+	if err != nil && notRetryable(err) {
+		return added, fmt.Errorf("%w: %w", ErrThunderSyncNotRetryable, err)
+	}
+	return added, err
+}
+
+func (s *PlatformSyncer) sync(ctx context.Context, opts PlatformSyncOptions) ([]string, error) {
+	token, err := s.waitForToken(ctx, opts.TokenWait)
 	if err != nil {
 		return nil, fmt.Errorf("get a Thunder admin token: %w", err)
 	}
@@ -150,7 +200,7 @@ func (s *PlatformSyncer) Sync(ctx context.Context, opts PlatformSyncOptions) ([]
 		return nil, err
 	}
 	if rsID == "" {
-		return nil, fmt.Errorf("resource server %q not found in Thunder", rbac.ResourceServerIdentifier)
+		return nil, fmt.Errorf("%w: resource server %q not found", errNonStandardThunder, rbac.ResourceServerIdentifier)
 	}
 	a, err := s.syncResources(ctx, token, rsID)
 	added = append(added, a...)
@@ -185,21 +235,28 @@ func (s *PlatformSyncer) Sync(ctx context.Context, opts PlatformSyncOptions) ([]
 	return added, err
 }
 
-// syncTokenAttempts and syncTokenRetryInterval bound the wait for Thunder to
-// answer: on a fresh install the sync can start before Thunder is ready.
+// defaultSyncTokenWait and syncTokenRetryInterval bound the wait for Thunder
+// to answer: on a fresh install the sync can start before Thunder is ready.
 var (
-	syncTokenAttempts      = 24
+	defaultSyncTokenWait   = 30 * time.Second
 	syncTokenRetryInterval = 5 * time.Second
 )
 
-func (s *PlatformSyncer) waitForToken(ctx context.Context) (string, error) {
+// waitForToken retries until Thunder issues the system token or wait has
+// passed. A refusal (400, 401, 403) is returned at once: waiting cannot fix
+// a wrong client or secret.
+func (s *PlatformSyncer) waitForToken(ctx context.Context, wait time.Duration) (string, error) {
+	if wait <= 0 {
+		wait = defaultSyncTokenWait
+	}
+	giveUp := time.Now().Add(wait)
 	var err error
 	for attempt := 1; ; attempt++ {
 		var token string
 		if token, err = s.c.getSystemToken(ctx); err == nil {
 			return token, nil
 		}
-		if attempt == syncTokenAttempts {
+		if notRetryable(err) || !time.Now().Add(syncTokenRetryInterval).Before(giveUp) {
 			return "", err
 		}
 		slog.Info("Thunder sync: waiting for Thunder", "attempt", attempt, "error", err)
@@ -223,7 +280,8 @@ func (s *PlatformSyncer) syncResources(ctx context.Context, token, rsID string) 
 		}
 	}
 	if anchorID == "" {
-		return nil, fmt.Errorf("resource %q not found on resource server %q", syncAnchorResourceHandle, rbac.ResourceServerIdentifier)
+		return nil, fmt.Errorf("%w: resource %q not found on resource server %q",
+			errNonStandardThunder, syncAnchorResourceHandle, rbac.ResourceServerIdentifier)
 	}
 	children, err := s.c.listResources(ctx, token, rsID, anchorID)
 	if err != nil {
