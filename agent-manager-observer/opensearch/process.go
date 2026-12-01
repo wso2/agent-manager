@@ -21,6 +21,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"math"
 	"slices"
 	"strconv"
@@ -1473,6 +1474,32 @@ func parseOTELMessages(jsonString string) []PromptMessage {
 	return messages
 }
 
+// maxAttributeIndex caps the {index} in indexed span attribute keys. The
+// extractors size slices from it and span attributes are agent-controlled.
+const maxAttributeIndex = 10000
+
+var errAttributeIndexOutOfRange = errors.New("attribute index out of range")
+
+// sortedIndices returns m's keys in ascending order, so the extractors' output
+// grows with the entries present rather than with the largest index.
+func sortedIndices[V any](m map[int]V) []int {
+	return slices.Sorted(maps.Keys(m))
+}
+
+// scanAttributeIndex parses an attribute key's {index} segment into dst,
+// accepting only [0, maxAttributeIndex].
+func scanAttributeIndex(s string, dst *int) error {
+	n, err := strconv.Atoi(s)
+	if err != nil {
+		return fmt.Errorf("opensearch.scanAttributeIndex: %w", err)
+	}
+	if n < 0 || n > maxAttributeIndex {
+		return fmt.Errorf("opensearch.scanAttributeIndex: %d: %w", n, errAttributeIndexOutOfRange)
+	}
+	*dst = n
+	return nil
+}
+
 // extractTraceloopPromptMessages extracts prompt messages in Traceloop format
 // Format: gen_ai.prompt.{index}.{field}
 func extractTraceloopPromptMessages(attrs map[string]interface{}) []PromptMessage {
@@ -1492,7 +1519,7 @@ func extractTraceloopPromptMessages(attrs map[string]interface{}) []PromptMessag
 			if len(parts) >= 4 {
 				// Extract message index
 				var msgIndex int
-				if _, err := fmt.Sscanf(parts[2], "%d", &msgIndex); err == nil {
+				if err := scanAttributeIndex(parts[2], &msgIndex); err == nil {
 					// Initialize message if not exists
 					if messageMap[msgIndex] == nil {
 						messageMap[msgIndex] = &PromptMessage{}
@@ -1520,7 +1547,7 @@ func extractTraceloopPromptMessages(attrs map[string]interface{}) []PromptMessag
 					} else if fieldName == "tool_calls" && len(parts) >= 6 {
 						// Handle tool calls: gen_ai.prompt.{msgIndex}.tool_calls.{toolIndex}.{field}
 						var toolIndex int
-						if _, err := fmt.Sscanf(parts[4], "%d", &toolIndex); err == nil {
+						if err := scanAttributeIndex(parts[4], &toolIndex); err == nil {
 							toolField := parts[5]
 
 							// Initialize tool calls map for this message if needed
@@ -1558,21 +1585,10 @@ func extractTraceloopPromptMessages(attrs map[string]interface{}) []PromptMessag
 	// Attach tool calls to their respective messages
 	for msgIndex, toolCalls := range toolCallsMap {
 		if msg := messageMap[msgIndex]; msg != nil {
-			// Find max tool call index
-			maxToolIndex := -1
-			for toolIndex := range toolCalls {
-				if toolIndex > maxToolIndex {
-					maxToolIndex = toolIndex
-				}
-			}
-
-			// Convert tool calls map to ordered slice
-			if maxToolIndex >= 0 {
-				msg.ToolCalls = make([]ToolCall, 0, maxToolIndex+1)
-				for i := 0; i <= maxToolIndex; i++ {
-					if tc := toolCalls[i]; tc != nil && tc.Name != "" {
-						msg.ToolCalls = append(msg.ToolCalls, *tc)
-					}
+			msg.ToolCalls = make([]ToolCall, 0, len(toolCalls))
+			for _, i := range sortedIndices(toolCalls) {
+				if tc := toolCalls[i]; tc.Name != "" {
+					msg.ToolCalls = append(msg.ToolCalls, *tc)
 				}
 			}
 		}
@@ -1583,9 +1599,9 @@ func extractTraceloopPromptMessages(attrs map[string]interface{}) []PromptMessag
 		return nil
 	}
 
-	messages := make([]PromptMessage, 0, maxIndex+1)
-	for i := 0; i <= maxIndex; i++ {
-		if msg := messageMap[i]; msg != nil && msg.Role != "" {
+	messages := make([]PromptMessage, 0, len(messageMap))
+	for _, i := range sortedIndices(messageMap) {
+		if msg := messageMap[i]; msg.Role != "" {
 			messages = append(messages, *msg)
 		}
 	}
@@ -1636,7 +1652,7 @@ func extractTraceloopCompletionMessages(attrs map[string]interface{}) []PromptMe
 			if len(parts) >= 4 {
 				// Extract message index
 				var msgIndex int
-				if _, err := fmt.Sscanf(parts[2], "%d", &msgIndex); err == nil {
+				if err := scanAttributeIndex(parts[2], &msgIndex); err == nil {
 					// Initialize message if not exists
 					if messageMap[msgIndex] == nil {
 						messageMap[msgIndex] = &PromptMessage{}
@@ -1664,7 +1680,7 @@ func extractTraceloopCompletionMessages(attrs map[string]interface{}) []PromptMe
 					} else if fieldName == "tool_calls" && len(parts) >= 6 {
 						// Handle tool calls: gen_ai.completion.{msgIndex}.tool_calls.{toolIndex}.{field}
 						var toolIndex int
-						if _, err := fmt.Sscanf(parts[4], "%d", &toolIndex); err == nil {
+						if err := scanAttributeIndex(parts[4], &toolIndex); err == nil {
 							toolField := parts[5]
 
 							// Initialize tool calls map for this message if needed
@@ -1702,21 +1718,10 @@ func extractTraceloopCompletionMessages(attrs map[string]interface{}) []PromptMe
 	// Attach tool calls to their respective messages
 	for msgIndex, toolCalls := range toolCallsMap {
 		if msg := messageMap[msgIndex]; msg != nil {
-			// Find max tool call index
-			maxToolIndex := -1
-			for toolIndex := range toolCalls {
-				if toolIndex > maxToolIndex {
-					maxToolIndex = toolIndex
-				}
-			}
-
-			// Convert tool calls map to ordered slice
-			if maxToolIndex >= 0 {
-				msg.ToolCalls = make([]ToolCall, 0, maxToolIndex+1)
-				for i := 0; i <= maxToolIndex; i++ {
-					if tc := toolCalls[i]; tc != nil && tc.Name != "" {
-						msg.ToolCalls = append(msg.ToolCalls, *tc)
-					}
+			msg.ToolCalls = make([]ToolCall, 0, len(toolCalls))
+			for _, i := range sortedIndices(toolCalls) {
+				if tc := toolCalls[i]; tc.Name != "" {
+					msg.ToolCalls = append(msg.ToolCalls, *tc)
 				}
 			}
 		}
@@ -1727,9 +1732,9 @@ func extractTraceloopCompletionMessages(attrs map[string]interface{}) []PromptMe
 		return nil
 	}
 
-	messages := make([]PromptMessage, 0, maxIndex+1)
-	for i := 0; i <= maxIndex; i++ {
-		if msg := messageMap[i]; msg != nil && msg.Role != "" {
+	messages := make([]PromptMessage, 0, len(messageMap))
+	for _, i := range sortedIndices(messageMap) {
+		if msg := messageMap[i]; msg.Role != "" {
 			messages = append(messages, *msg)
 		}
 	}
@@ -1836,7 +1841,7 @@ func extractTraceloopToolDefinitions(attrs map[string]interface{}) []ToolDefinit
 			if len(parts) >= 5 { // Need at least 5 parts to access parts[4]
 				// Extract index
 				var index int
-				if _, err := fmt.Sscanf(parts[3], "%d", &index); err == nil {
+				if err := scanAttributeIndex(parts[3], &index); err == nil {
 					fieldName := parts[4]
 
 					// Initialize tool if not exists
@@ -1874,9 +1879,9 @@ func extractTraceloopToolDefinitions(attrs map[string]interface{}) []ToolDefinit
 		return nil
 	}
 
-	tools := make([]ToolDefinition, 0, maxIndex+1)
-	for i := 0; i <= maxIndex; i++ {
-		if tool := toolMap[i]; tool != nil && tool.Name != "" {
+	tools := make([]ToolDefinition, 0, len(toolMap))
+	for _, i := range sortedIndices(toolMap) {
+		if tool := toolMap[i]; tool.Name != "" {
 			tools = append(tools, *tool)
 		}
 	}
@@ -1988,7 +1993,7 @@ func ExtractEmbeddingDocuments(attrs map[string]interface{}) []string {
 			parts := strings.Split(key, ".")
 			if len(parts) == 4 {
 				var index int
-				if _, err := fmt.Sscanf(parts[2], "%d", &index); err == nil {
+				if err := scanAttributeIndex(parts[2], &index); err == nil {
 					// Convert value to string using fmt.Sprint
 					content := fmt.Sprint(value)
 					if content != "" {
@@ -2007,11 +2012,9 @@ func ExtractEmbeddingDocuments(attrs map[string]interface{}) []string {
 		return nil
 	}
 
-	documents := make([]string, 0, maxIndex+1)
-	for i := 0; i <= maxIndex; i++ {
-		if doc, exists := documentMap[i]; exists {
-			documents = append(documents, doc)
-		}
+	documents := make([]string, 0, len(documentMap))
+	for _, i := range sortedIndices(documentMap) {
+		documents = append(documents, documentMap[i])
 	}
 
 	return documents
