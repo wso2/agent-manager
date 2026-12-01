@@ -21,6 +21,8 @@ package repositories
 import (
 	"context"
 	"crypto/sha256"
+	"fmt"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -28,6 +30,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
+	"gorm.io/gorm/logger"
 
 	"github.com/wso2/agent-manager/agent-manager-service/db"
 	"github.com/wso2/agent-manager/agent-manager-service/models"
@@ -1762,4 +1765,120 @@ func TestShadowCreatePendingScan(t *testing.T) {
 	}
 	_, err = repo.GetScan(ctx, ou, racing.ID)
 	assert.True(t, IsShadowNotFound(err), "no pending scan was left")
+}
+
+// statementCounter is a gorm logger that counts the statements it sees.
+type statementCounter struct {
+	logger.Interface
+	n atomic.Int64
+}
+
+func (c *statementCounter) Trace(context.Context, time.Time, func() (string, int64), error) {
+	c.n.Add(1)
+}
+
+// A large publish is written in batches: every agent, its evidence and its
+// link to the scan, in a few statements.
+func TestShadowPublishScanResultsWritesALargeScanInBatches(t *testing.T) {
+	ctx := context.Background()
+	counter := &statementCounter{Interface: logger.Discard}
+	repo := NewShadowAgentRepository(db.GetDB().Session(&gorm.Session{Logger: counter}))
+	ou := "ou-" + uuid.NewString()
+	c := newSourceConnection(t, repo, ou, "repos")
+	pending := newPendingScan(t, repo, ou, c.ID)
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	const agents, evidence = 1000, 50
+	findings := make([]ShadowFindingInput, 0, agents)
+	for i := range agents {
+		f := codeAgentInput(fmt.Sprintf("repo:agent_%d", i), "repo", now)
+		f.Signals = make([]models.ShadowFindingSignal, 0, evidence)
+		for j := range evidence {
+			f.Signals = append(f.Signals, models.ShadowFindingSignal{
+				Code: fmt.Sprintf("github.signal_%d", j), Source: "agent.py", DetectedAt: now,
+				Observed: map[string]any{"line": j},
+			})
+		}
+		findings = append(findings, f)
+	}
+	counter.n.Store(0)
+	n, err := repo.PublishScanResults(ctx, scanPublish(pending, c, findings, []string{"repo"}, nil))
+	require.NoError(t, err)
+	assert.Equal(t, agents, n)
+	assert.Less(t, counter.n.Load(), int64(200), "statements")
+	t.Logf("%d agents with %d evidence each written in %d statements", agents, evidence, counter.n.Load())
+
+	count := func(query string, args ...any) int64 {
+		t.Helper()
+		var n int64
+		require.NoError(t, db.GetDB().Raw(query, args...).Scan(&n).Error)
+		return n
+	}
+	assert.EqualValues(t, agents, count(`SELECT COUNT(*) FROM shadow_findings WHERE ou_id = ? AND connection_id = ? AND present`, ou, c.ID))
+	assert.EqualValues(t, agents, count(`SELECT COUNT(*) FROM shadow_findings WHERE ou_id = ? AND connection_id = ?`, ou, c.ID))
+	assert.EqualValues(t, agents*evidence, count(`SELECT COUNT(*) FROM shadow_finding_signals s JOIN shadow_findings f ON f.id = s.finding_id
+		WHERE f.ou_id = ? AND f.connection_id = ?`, ou, c.ID))
+	assert.EqualValues(t, agents, count(`SELECT COUNT(*) FROM shadow_scan_findings WHERE ou_id = ? AND scan_id = ?`, ou, pending.ID))
+	got, err := repo.GetScan(ctx, ou, pending.ID)
+	require.NoError(t, err)
+	assert.Equal(t, models.ShadowScanSucceeded, got.Status)
+	require.NotNil(t, got.FinishedAt)
+	assert.Equal(t, agents, got.FindingsCount)
+}
+
+// An agent listed twice in one scan, and evidence listed twice for an agent,
+// are written once with the later values, as writing them one after another
+// would; an onboarded agent another connection finds keeps its link.
+func TestShadowApplyConnectionResultDuplicates(t *testing.T) {
+	ctx := context.Background()
+	repo := NewShadowAgentRepository(db.GetDB())
+	ou := "ou-" + uuid.NewString()
+	a := newShadowConnection(t, repo, ou, "Alpha")
+	b := newShadowConnection(t, repo, ou, "Beta")
+	t0 := time.Now().UTC().Truncate(time.Microsecond)
+	_, err := repo.ApplyConnectionResult(ctx, ShadowConnectionApply{
+		OUID: ou, ConnectionID: a.ID, ScanID: newShadowScan(t, repo, ou), ScanStartedAt: t0, Complete: true,
+		Findings: []ShadowFindingInput{agentInput("agent_dup", "Dup", t0)},
+	})
+	require.NoError(t, err)
+	rows, _, err := repo.ListFindings(ctx, ou, ShadowFindingFilter{Limit: 10})
+	require.NoError(t, err)
+	require.Len(t, rows, 1)
+	require.NoError(t, repo.OnboardFinding(ctx, ou, rows[0].ID, "default", "dup-agent", "user-1", t0))
+
+	t1 := t0.Add(time.Minute)
+	first, second := agentInput("agent_dup", "First name", t1), agentInput("agent_dup", "Second name", t1)
+	// A second upsert kept the first listing's creation time when it had none.
+	created := t0.Add(-time.Hour)
+	first.Finding.ProviderCreatedAt, second.Finding.ProviderCreatedAt = &created, nil
+	first.Signals[0].Observed = map[string]any{"seen": "first"}
+	first.Signals = append(first.Signals, models.ShadowFindingSignal{Code: "openai.extra", Source: "GET /v1/agents", DetectedAt: t1})
+	second.Signals[0].Observed = map[string]any{"seen": "second"}
+	second.Signals = append(second.Signals,
+		models.ShadowFindingSignal{Code: "openai.agent_object", Source: "GET /v1/agents", DetectedAt: t1, Observed: map[string]any{"seen": "third"}})
+	n, err := repo.ApplyConnectionResult(ctx, ShadowConnectionApply{
+		OUID: ou, ConnectionID: b.ID, ScanID: newShadowScan(t, repo, ou), ScanStartedAt: t1, Complete: true,
+		Findings: []ShadowFindingInput{first, agentInput("agent_other", "Other", t1), second},
+	})
+	require.NoError(t, err)
+	assert.Equal(t, 3, n, "every agent listed counts, as before")
+
+	var got []models.ShadowFinding
+	require.NoError(t, db.GetDB().Where("ou_id = ? AND connection_id = ?", ou, b.ID).Order("external_id").Find(&got).Error)
+	require.Len(t, got, 2)
+	dup := got[0]
+	assert.Equal(t, "agent_dup", dup.ExternalID)
+	assert.Equal(t, "Second name", dup.DisplayName, "the later listing wins")
+	require.NotNil(t, dup.ProviderCreatedAt)
+	assert.True(t, created.Equal(*dup.ProviderCreatedAt), "a later listing without a creation time keeps the earlier one")
+	assert.Equal(t, "dup-agent", dup.LinkedAgent, "the agent onboarded through another connection stays onboarded")
+	assert.Equal(t, "user-1", dup.OnboardedBy)
+	assert.Empty(t, got[1].LinkedAgent)
+	signals, err := repo.ListSignals(ctx, ou, dup.ID)
+	require.NoError(t, err)
+	observed := map[string]any{}
+	for _, s := range signals {
+		observed[s.Code] = s.Observed["seen"]
+	}
+	assert.Equal(t, map[string]any{"openai.agent_object": "third", "openai.extra": nil}, observed,
+		"both listings' evidence, the later of the same code and source winning")
 }

@@ -738,6 +738,9 @@ func (r *shadowAgentRepository) FinishScan(ctx context.Context, s *models.Shadow
 // ---- scan results ----
 
 func (r *shadowAgentRepository) ApplyConnectionResult(ctx context.Context, in ShadowConnectionApply) (int, error) {
+	// An agent that cannot be encoded fails the write after the scan's checks,
+	// so a scan that is no longer running still reports that.
+	rows, prepErr := prepareShadowApply(&in)
 	written := 0
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var scan models.ShadowScan
@@ -754,7 +757,10 @@ func (r *shadowAgentRepository) ApplyConnectionResult(ctx context.Context, in Sh
 				return utils.ErrShadowScanNotRunning
 			}
 		}
-		n, err := applyConnectionResult(tx, in)
+		if prepErr != nil {
+			return prepErr
+		}
+		n, err := applyConnectionResult(tx, in, rows)
 		written = n
 		if err != nil || in.Result == nil {
 			return err
@@ -800,27 +806,162 @@ func scanResultsWith(
 	return out
 }
 
-// applyConnectionResult writes one connection's scan in tx and returns how
-// many agents it wrote.
-func applyConnectionResult(tx *gorm.DB, in ShadowConnectionApply) (int, error) {
-	written := 0
+// shadowWriteBatch is how many rows one statement of applyConnectionResult
+// writes. Postgres takes at most 65535 parameters a statement; a finding row
+// takes 20.
+const shadowWriteBatch = 500
+
+// shadowApplyRows is a connection's scan ready for applyConnectionResult:
+// its agents deduplicated and their JSON encoded, so the transaction runs
+// only SQL.
+type shadowApplyRows struct {
+	// count is how many agents the scan found, duplicates included.
+	count    int
+	findings []shadowFindingRow
+}
+
+// shadowFindingRow is one agent to write. f and each signal's s point into
+// the ShadowConnectionApply the row was prepared from, so a shift of its
+// times after that (afterLatestSighting) is what gets written.
+type shadowFindingRow struct {
+	f       *models.ShadowFinding
+	owner   string
+	attrs   string
+	signals []shadowSignalRow
+}
+
+type shadowSignalRow struct {
+	s        *models.ShadowFindingSignal
+	observed string
+}
+
+// shadowFindingKey is a finding's identity within its connection.
+type shadowFindingKey struct{ kind, externalID string }
+
+// shadowAgentKey is an agent's identity across the org's connections.
+type shadowAgentKey struct{ provider, kind, externalID string }
+
+// prepareShadowApply encodes in's agents for applyConnectionResult. One
+// statement cannot write a row twice, so an agent listed twice becomes one
+// row with the later listing's fields and the evidence of both, and two
+// pieces of an agent's evidence with the same code and source become the
+// later one: what writing them one after another leaves.
+func prepareShadowApply(in *ShadowConnectionApply) (shadowApplyRows, error) {
+	rows := shadowApplyRows{count: len(in.Findings), findings: make([]shadowFindingRow, 0, len(in.Findings))}
+	pos := make(map[shadowFindingKey]int, len(in.Findings))
 	for i := range in.Findings {
 		fi := &in.Findings[i]
-		id, err := upsertShadowFinding(tx, in, &fi.Finding)
+		owner, err := ownerHintJSON(fi.Finding.OwnerHint)
 		if err != nil {
-			return written, err
+			return rows, err
 		}
-		if err := tx.Exec(`INSERT INTO shadow_scan_findings (ou_id, scan_id, finding_id) VALUES (?, ?, ?)
-			ON CONFLICT DO NOTHING`, in.OUID, in.ScanID, id).Error; err != nil {
-			return written, fmt.Errorf("recording the scan's finding: %w", err)
+		attrs, err := toJSON(nonNilMap(fi.Finding.Attributes))
+		if err != nil {
+			return rows, err
 		}
+		signals := make([]shadowSignalRow, 0, len(fi.Signals))
 		for j := range fi.Signals {
-			if err := upsertShadowSignal(tx, in.OUID, id, in.ScanID, &fi.Signals[j]); err != nil {
-				return written, err
+			observed, err := toJSON(nonNilMap(fi.Signals[j].Observed))
+			if err != nil {
+				return rows, err
+			}
+			signals = append(signals, shadowSignalRow{s: &fi.Signals[j], observed: observed})
+		}
+		key := shadowFindingKey{kind: fi.Finding.Kind, externalID: fi.Finding.ExternalID}
+		if k, ok := pos[key]; ok {
+			r := &rows.findings[k]
+			// The later listing's fields win, except what a second upsert
+			// left alone: the provider, and a creation time it lacks.
+			merged := fi.Finding
+			merged.Provider = r.f.Provider
+			if merged.ProviderCreatedAt == nil {
+				merged.ProviderCreatedAt = r.f.ProviderCreatedAt
+			}
+			r.f, r.owner, r.attrs = &merged, owner, attrs
+			r.signals = append(r.signals, signals...)
+			continue
+		}
+		pos[key] = len(rows.findings)
+		rows.findings = append(rows.findings, shadowFindingRow{f: &fi.Finding, owner: owner, attrs: attrs, signals: signals})
+	}
+	for k := range rows.findings {
+		rows.findings[k].signals = lastShadowSignals(rows.findings[k].signals)
+	}
+	return rows, nil
+}
+
+// lastShadowSignals keeps the last of the signals with the same code and
+// source.
+func lastShadowSignals(signals []shadowSignalRow) []shadowSignalRow {
+	type key struct{ code, source string }
+	pos := make(map[key]int, len(signals))
+	out := signals[:0:0]
+	for _, s := range signals {
+		k := key{code: s.s.Code, source: s.s.Source}
+		if i, ok := pos[k]; ok {
+			out[i] = s
+			continue
+		}
+		pos[k] = len(out)
+		out = append(out, s)
+	}
+	return out
+}
+
+// sqlValues returns n copies of row, comma-separated: the VALUES list of a
+// multi-row insert.
+func sqlValues(row string, n int) string {
+	return strings.TrimSuffix(strings.Repeat(row+", ", n), ", ")
+}
+
+// applyConnectionResult writes one connection's scan in tx, rows being in's
+// agents from prepareShadowApply, and returns how many agents it wrote.
+func applyConnectionResult(tx *gorm.DB, in ShadowConnectionApply, rows shadowApplyRows) (int, error) {
+	ids := make(map[shadowFindingKey]uuid.UUID, len(rows.findings))
+	for start := 0; start < len(rows.findings); start += shadowWriteBatch {
+		chunk := rows.findings[start:min(start+shadowWriteBatch, len(rows.findings))]
+		if err := writeShadowFindings(tx, in, chunk, ids); err != nil {
+			return 0, err
+		}
+	}
+	var scanID *uuid.UUID
+	if in.ScanID != uuid.Nil {
+		scanID = &in.ScanID
+	}
+	const signalRow = `(?, ?, ?, ?, ?::jsonb, ?, ?)`
+	args := make([]any, 0, 7*shadowWriteBatch)
+	n := 0
+	flush := func() error {
+		if n == 0 {
+			return nil
+		}
+		err := tx.Exec(`
+			INSERT INTO shadow_finding_signals (ou_id, finding_id, code, source, observed, scan_id, detected_at)
+			VALUES `+sqlValues(signalRow, n)+`
+			ON CONFLICT (finding_id, code, source) DO UPDATE SET
+				observed = EXCLUDED.observed, scan_id = EXCLUDED.scan_id, detected_at = EXCLUDED.detected_at`,
+			args...).Error
+		args, n = args[:0], 0
+		if err != nil {
+			return fmt.Errorf("writing evidence: %w", err)
+		}
+		return nil
+	}
+	for _, r := range rows.findings {
+		id := ids[shadowFindingKey{kind: r.f.Kind, externalID: r.f.ExternalID}]
+		for _, s := range r.signals {
+			args = append(args, in.OUID, id, s.s.Code, s.s.Source, s.observed, scanID, s.s.DetectedAt)
+			if n++; n == shadowWriteBatch {
+				if err := flush(); err != nil {
+					return 0, err
+				}
 			}
 		}
-		written++
 	}
+	if err := flush(); err != nil {
+		return 0, err
+	}
+	written := rows.count
 	if !in.Complete {
 		return written, nil
 	}
@@ -836,21 +977,123 @@ func applyConnectionResult(tx *gorm.DB, in ShadowConnectionApply) (int, error) {
 	if err := tx.Exec(`UPDATE shadow_findings f SET present = FALSE, updated_at = NOW()
 		WHERE f.ou_id = ? AND f.connection_id = ? AND f.present AND f.last_seen_at < ?`+skipScopes,
 		append([]any{in.OUID, in.ConnectionID, in.ScanStartedAt}, skipArgs...)...).Error; err != nil {
-		return written, fmt.Errorf("marking agents no longer listed: %w", err)
+		return 0, fmt.Errorf("marking agents no longer listed: %w", err)
 	}
 	if err := tx.Exec(`DELETE FROM shadow_finding_signals s USING shadow_findings f
 		WHERE s.finding_id = f.id AND f.ou_id = ? AND f.connection_id = ? AND f.present
 			AND s.source <> ? AND s.detected_at < ?`+skipScopes,
 		append([]any{in.OUID, in.ConnectionID, ShadowCorrelationSource, in.ScanStartedAt}, skipArgs...)...).Error; err != nil {
-		return written, fmt.Errorf("removing evidence no longer seen: %w", err)
+		return 0, fmt.Errorf("removing evidence no longer seen: %w", err)
 	}
 	return written, nil
 }
 
+// writeShadowFindings writes chunk, at most shadowWriteBatch agents of one
+// connection's scan with distinct (kind, external ID), links them to the
+// scan, and adds their IDs to ids.
+func writeShadowFindings(
+	tx *gorm.DB, in ShadowConnectionApply, chunk []shadowFindingRow, ids map[shadowFindingKey]uuid.UUID,
+) error {
+	links, err := shadowAgentOnboardings(tx, in.OUID, chunk)
+	if err != nil {
+		return fmt.Errorf("reading the agents' onboarding: %w", err)
+	}
+	now := in.ScanStartedAt
+	args := make([]any, 0, 20*len(chunk))
+	for _, r := range chunk {
+		f := r.f
+		link := links[shadowAgentKey{provider: f.Provider, kind: f.Kind, externalID: f.ExternalID}]
+		args = append(args, in.OUID, in.ConnectionID, f.Provider, f.Kind, f.ExternalID, f.DisplayName, f.Scope, f.State,
+			r.owner, r.attrs, f.ProviderCreatedAt, now, now, in.ScanID,
+			link.LinkedProject, link.LinkedAgent, link.OnboardedAt, link.OnboardedBy, link.HiddenAt, link.HiddenBy)
+	}
+	var written []struct {
+		ID         uuid.UUID `gorm:"column:id"`
+		Kind       string    `gorm:"column:kind"`
+		ExternalID string    `gorm:"column:external_id"`
+	}
+	const findingRow = `(?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?::jsonb, ?, ?, ?, ?, TRUE, '[]'::jsonb, ?, ?, ?, ?, ?, ?)`
+	err = tx.Raw(`
+		INSERT INTO shadow_findings (ou_id, connection_id, provider, kind, external_id, display_name, scope, state,
+			owner_hint, attributes, provider_created_at, first_seen_at, last_seen_at, last_scan_id, present, related,
+			linked_project, linked_agent, onboarded_at, onboarded_by, hidden_at, hidden_by)
+		VALUES `+sqlValues(findingRow, len(chunk))+`
+		ON CONFLICT (ou_id, connection_id, kind, external_id) DO UPDATE SET
+			display_name = EXCLUDED.display_name,
+			scope = EXCLUDED.scope,
+			state = EXCLUDED.state,
+			owner_hint = EXCLUDED.owner_hint,
+			attributes = EXCLUDED.attributes,
+			provider_created_at = COALESCE(EXCLUDED.provider_created_at, shadow_findings.provider_created_at),
+			last_seen_at = EXCLUDED.last_seen_at,
+			last_scan_id = EXCLUDED.last_scan_id,
+			present = TRUE,
+			updated_at = NOW()
+		RETURNING id, kind, external_id`, args...).Scan(&written).Error
+	if err != nil {
+		return fmt.Errorf("writing findings: %w", err)
+	}
+	if len(written) != len(chunk) {
+		return fmt.Errorf("writing findings: wrote %d of %d", len(written), len(chunk))
+	}
+	args = args[:0]
+	for _, w := range written {
+		ids[shadowFindingKey{kind: w.Kind, externalID: w.ExternalID}] = w.ID
+		args = append(args, in.OUID, in.ScanID, w.ID)
+	}
+	if err := tx.Exec(`INSERT INTO shadow_scan_findings (ou_id, scan_id, finding_id) VALUES `+
+		sqlValues(`(?, ?, ?)`, len(written))+` ON CONFLICT DO NOTHING`, args...).Error; err != nil {
+		return fmt.Errorf("recording the scan's findings: %w", err)
+	}
+	return nil
+}
+
+// shadowAgentOnboardings returns, for each agent of chunk that is onboarded,
+// the onboarding link a new finding of it starts with: the link the same
+// agent already has through another connection (the earliest onboarding), so
+// an onboarded agent stays onboarded (and out of the list, when it was
+// removed from it) when another connection finds it. A finding that exists
+// already keeps its own link: the upsert does not change it.
+func shadowAgentOnboardings(
+	tx *gorm.DB, ouID string, chunk []shadowFindingRow,
+) (map[shadowAgentKey]models.ShadowFinding, error) {
+	args := make([]any, 0, 1+3*len(chunk))
+	args = append(args, ouID)
+	for _, r := range chunk {
+		args = append(args, r.f.Provider, r.f.Kind, r.f.ExternalID)
+	}
+	var found []models.ShadowFinding
+	if err := tx.Raw(`SELECT DISTINCT ON (provider, kind, external_id) provider, kind, external_id,
+			linked_project, linked_agent, onboarded_at, onboarded_by, hidden_at, hidden_by
+		FROM shadow_findings
+		WHERE ou_id = ? AND linked_agent <> '' AND (provider, kind, external_id) IN (`+
+		sqlValues(`(?, ?, ?)`, len(chunk))+`)
+		ORDER BY provider, kind, external_id, onboarded_at`, args...).Scan(&found).Error; err != nil {
+		return nil, err
+	}
+	links := make(map[shadowAgentKey]models.ShadowFinding, len(found))
+	for _, f := range found {
+		links[shadowAgentKey{provider: f.Provider, kind: f.Kind, externalID: f.ExternalID}] = f
+	}
+	return links, nil
+}
+
 func (r *shadowAgentRepository) PublishScanResults(ctx context.Context, in ShadowScanPublish) (int, error) {
+	// Everything that needs no database is done before the locks are taken.
+	ap := in.Apply
+	rows, prepErr := prepareShadowApply(&ap)
+	filters, err := shadowNewerScanFilters(ap.ConnectionID)
+	if err != nil {
+		return 0, err
+	}
+	result := in.Result
+	result.FindingsCount = rows.count
+	results, err := toJSON([]models.ShadowScanConnectionResult{result})
+	if err != nil {
+		return 0, err
+	}
 	written := 0
-	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		ap := in.Apply
+	err = r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		// The connection first: publishes of one connection queue here, so
 		// the newer-scan check below sees every publish committed before.
 		var conn models.ShadowConnection
@@ -887,32 +1130,16 @@ func (r *shadowAgentRepository) PublishScanResults(ctx context.Context, in Shado
 		if !in.TokenExpiredCreatedBy.IsZero() && !scan.CreatedAt.After(in.TokenExpiredCreatedBy) {
 			return utils.ErrShadowScanTokenExpired
 		}
-		connIDs, err := toJSON([]string{ap.ConnectionID.String()})
-		if err != nil {
-			return err
-		}
 		// A newer scan that expired, was cancelled or was superseded
 		// published nothing, so it does not stop this one.
-		expired, err := toJSON([]map[string]string{{"message": models.ShadowScanExpiredMessage}})
-		if err != nil {
-			return err
-		}
-		cancelled, err := toJSON([]map[string]string{{"message": models.ShadowScanCancelledMessage}})
-		if err != nil {
-			return err
-		}
-		superseded, err := toJSON([]map[string]string{{"message": models.ShadowScanSupersededMessage}})
-		if err != nil {
-			return err
-		}
 		var newer bool
 		if err := tx.Raw(`SELECT EXISTS (SELECT 1 FROM shadow_scans
 			WHERE ou_id = ? AND id <> ? AND connection_ids @> ?::jsonb AND created_at > ?
 				AND status IN (?, ?, ?) AND finished_at IS NOT NULL
 				AND NOT (results @> ?::jsonb) AND NOT (results @> ?::jsonb) AND NOT (results @> ?::jsonb))`,
-			ap.OUID, ap.ScanID, connIDs, scan.CreatedAt,
+			ap.OUID, ap.ScanID, filters.connIDs, scan.CreatedAt,
 			models.ShadowScanSucceeded, models.ShadowScanPartial, models.ShadowScanFailed,
-			expired, cancelled, superseded,
+			filters.expired, filters.cancelled, filters.superseded,
 		).Scan(&newer).Error; err != nil {
 			return fmt.Errorf("checking for a newer scan: %w", err)
 		}
@@ -925,20 +1152,17 @@ func (r *shadowAgentRepository) PublishScanResults(ctx context.Context, in Shado
 		// before agents, as the scan deletes do.
 		if err := failPendingScans(tx, in.FinishedAt, models.ShadowScanSupersededMessage,
 			`s.ou_id = ? AND s.id <> ? AND s.connection_ids @> ?::jsonb AND s.created_at < ?`,
-			ap.OUID, ap.ScanID, connIDs, scan.CreatedAt).Error; err != nil {
+			ap.OUID, ap.ScanID, filters.connIDs, scan.CreatedAt).Error; err != nil {
 			return fmt.Errorf("failing the older pending scans: %w", err)
 		}
-		n, err := applyConnectionResult(tx, ap)
+		if prepErr != nil {
+			return prepErr
+		}
+		n, err := applyConnectionResult(tx, ap, rows)
 		if err != nil {
 			return err
 		}
 		written = n
-		result := in.Result
-		result.FindingsCount = n
-		results, err := toJSON([]models.ShadowScanConnectionResult{result})
-		if err != nil {
-			return err
-		}
 		return tx.Exec(`UPDATE shadow_scans SET status = ?, results = ?::jsonb, findings_count = ?,
 				started_at = COALESCE(started_at, created_at), finished_at = ?, claimed_until = NULL, updated_at = NOW(),
 				publish_body_sha256 = ?
@@ -946,6 +1170,32 @@ func (r *shadowAgentRepository) PublishScanResults(ctx context.Context, in Shado
 			in.Status, results, n, in.FinishedAt, in.BodySHA256, ap.OUID, ap.ScanID).Error
 	})
 	return written, err
+}
+
+// shadowScanFilters are the JSON arguments of the newer-scan checks of a
+// publish and an upload of one connection.
+type shadowScanFilters struct {
+	// connIDs matches the scans of the connection.
+	connIDs string
+	// expired, cancelled and superseded match the results of a scan that
+	// ended without results.
+	expired, cancelled, superseded string
+}
+
+func shadowNewerScanFilters(connectionID uuid.UUID) (shadowScanFilters, error) {
+	var f shadowScanFilters
+	var err error
+	if f.connIDs, err = toJSON([]string{connectionID.String()}); err != nil {
+		return f, err
+	}
+	if f.expired, err = toJSON([]map[string]string{{"message": models.ShadowScanExpiredMessage}}); err != nil {
+		return f, err
+	}
+	if f.cancelled, err = toJSON([]map[string]string{{"message": models.ShadowScanCancelledMessage}}); err != nil {
+		return f, err
+	}
+	f.superseded, err = toJSON([]map[string]string{{"message": models.ShadowScanSupersededMessage}})
+	return f, err
 }
 
 // afterLatestSighting moves an upload's times just after the latest time
@@ -990,8 +1240,15 @@ func afterLatestSighting(tx *gorm.DB, scan *models.ShadowScan, in *ShadowConnect
 func (r *shadowAgentRepository) SaveUploadedScan(
 	ctx context.Context, scan *models.ShadowScan, in ShadowConnectionApply,
 ) (int, error) {
+	// Everything that needs no database is done before the locks are taken.
+	// afterLatestSighting shifts times only, which rows reads when written.
+	rows, prepErr := prepareShadowApply(&in)
+	filters, err := shadowNewerScanFilters(in.ConnectionID)
+	if err != nil {
+		return 0, err
+	}
 	written := 0
-	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err = r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		// The connection first: uploads of one connection queue here, so the
 		// newer-scan check below sees every upload committed before.
 		var conn models.ShadowConnection
@@ -1002,29 +1259,14 @@ func (r *shadowAgentRepository) SaveUploadedScan(
 		if conn.ID == uuid.Nil {
 			return gorm.ErrRecordNotFound
 		}
-		connIDs, err := toJSON([]string{in.ConnectionID.String()})
-		if err != nil {
-			return err
-		}
 		// As for a publish, a newer scan that expired, was cancelled or was
 		// superseded saved nothing, so it does not stop this one.
-		expired, err := toJSON([]map[string]string{{"message": models.ShadowScanExpiredMessage}})
-		if err != nil {
-			return err
-		}
-		cancelled, err := toJSON([]map[string]string{{"message": models.ShadowScanCancelledMessage}})
-		if err != nil {
-			return err
-		}
-		superseded, err := toJSON([]map[string]string{{"message": models.ShadowScanSupersededMessage}})
-		if err != nil {
-			return err
-		}
 		var newer bool
 		if err := tx.Raw(`SELECT EXISTS (SELECT 1 FROM shadow_scans
 			WHERE ou_id = ? AND connection_ids @> ?::jsonb AND created_at > ? AND finished_at IS NOT NULL
 				AND NOT (results @> ?::jsonb) AND NOT (results @> ?::jsonb) AND NOT (results @> ?::jsonb))`,
-			in.OUID, connIDs, scan.CreatedAt, expired, cancelled, superseded).Scan(&newer).Error; err != nil {
+			in.OUID, filters.connIDs, scan.CreatedAt, filters.expired, filters.cancelled, filters.superseded,
+		).Scan(&newer).Error; err != nil {
 			return fmt.Errorf("checking for a newer scan: %w", err)
 		}
 		if newer {
@@ -1042,7 +1284,10 @@ func (r *shadowAgentRepository) SaveUploadedScan(
 		if err := tx.Create(scan).Error; err != nil {
 			return fmt.Errorf("recording the scan: %w", err)
 		}
-		n, err := applyConnectionResult(tx, in)
+		if prepErr != nil {
+			return prepErr
+		}
+		n, err := applyConnectionResult(tx, in, rows)
 		if err != nil {
 			return err
 		}
@@ -1107,62 +1352,6 @@ func ShadowScanNotPendingError(s *models.ShadowScan) error {
 		}
 	}
 	return fmt.Errorf("%w: already published", utils.ErrShadowScanNotPending)
-}
-
-func upsertShadowFinding(tx *gorm.DB, in ShadowConnectionApply, f *models.ShadowFinding) (uuid.UUID, error) {
-	var row struct {
-		ID uuid.UUID `gorm:"column:id"`
-	}
-	now := in.ScanStartedAt
-	owner, err := ownerHintJSON(f.OwnerHint)
-	if err != nil {
-		return uuid.Nil, err
-	}
-	attrs, err := toJSON(nonNilMap(f.Attributes))
-	if err != nil {
-		return uuid.Nil, err
-	}
-	link, err := shadowAgentOnboarding(tx, in.OUID, f)
-	if err != nil {
-		return uuid.Nil, fmt.Errorf("reading the agent's onboarding: %w", err)
-	}
-	err = tx.Raw(`
-		INSERT INTO shadow_findings (ou_id, connection_id, provider, kind, external_id, display_name, scope, state,
-			owner_hint, attributes, provider_created_at, first_seen_at, last_seen_at, last_scan_id, present, related,
-			linked_project, linked_agent, onboarded_at, onboarded_by, hidden_at, hidden_by)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?::jsonb, ?, ?, ?, ?, TRUE, '[]'::jsonb, ?, ?, ?, ?, ?, ?)
-		ON CONFLICT (ou_id, connection_id, kind, external_id) DO UPDATE SET
-			display_name = EXCLUDED.display_name,
-			scope = EXCLUDED.scope,
-			state = EXCLUDED.state,
-			owner_hint = EXCLUDED.owner_hint,
-			attributes = EXCLUDED.attributes,
-			provider_created_at = COALESCE(EXCLUDED.provider_created_at, shadow_findings.provider_created_at),
-			last_seen_at = EXCLUDED.last_seen_at,
-			last_scan_id = EXCLUDED.last_scan_id,
-			present = TRUE,
-			updated_at = NOW()
-		RETURNING id`,
-		in.OUID, in.ConnectionID, f.Provider, f.Kind, f.ExternalID, f.DisplayName, f.Scope, f.State,
-		owner, attrs, f.ProviderCreatedAt, now, now, in.ScanID,
-		link.LinkedProject, link.LinkedAgent, link.OnboardedAt, link.OnboardedBy, link.HiddenAt, link.HiddenBy,
-	).Scan(&row).Error
-	if err != nil {
-		return uuid.Nil, fmt.Errorf("writing finding: %w", err)
-	}
-	return row.ID, nil
-}
-
-// shadowAgentOnboarding is the onboarding link a new finding starts with:
-// the link the same agent already has through another connection, so an
-// onboarded agent stays onboarded (and out of the list, when it was removed
-// from it) when another connection finds it.
-func shadowAgentOnboarding(tx *gorm.DB, ouID string, f *models.ShadowFinding) (models.ShadowFinding, error) {
-	var link models.ShadowFinding
-	err := tx.Raw(`SELECT linked_project, linked_agent, onboarded_at, onboarded_by, hidden_at, hidden_by FROM shadow_findings
-		WHERE ou_id = ? AND provider = ? AND kind = ? AND external_id = ? AND linked_agent <> ''
-		ORDER BY onboarded_at LIMIT 1`, ouID, f.Provider, f.Kind, f.ExternalID).Scan(&link).Error
-	return link, err
 }
 
 func upsertShadowSignal(tx *gorm.DB, ouID string, findingID, scanID uuid.UUID, s *models.ShadowFindingSignal) error {
