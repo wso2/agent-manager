@@ -1,6 +1,6 @@
 // Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// Choreo Labs LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
