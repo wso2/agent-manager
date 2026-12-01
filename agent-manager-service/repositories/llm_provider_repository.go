@@ -39,6 +39,10 @@ import (
 type LLMProviderRepository interface {
 	Create(tx *gorm.DB, p *models.LLMProvider, handle, name, version string, orgUUID string) error
 	GetByUUID(providerID, orgUUID string) (*models.LLMProvider, error)
+	// ListByUUIDs returns the organization's LLM providers with the given ids, with their
+	// artifacts, in one query, without their OpenAPI spec and model list. A provider that does
+	// not exist (deleted) is not returned.
+	ListByUUIDs(ctx context.Context, providerIDs []string, orgUUID string) ([]*models.LLMProvider, error)
 	GetByHandle(handle, orgUUID string) (*models.LLMProvider, error)
 	List(orgUUID string, limit, offset int) ([]*models.LLMProvider, error)
 	Count(orgUUID string) (int, error)
@@ -161,6 +165,31 @@ func (r *LLMProviderRepo) GetByUUID(providerID, orgUUID string) (*models.LLMProv
 
 	slog.Info("LLMProviderRepo.GetByID: completed successfully", "providerID", providerID, "orgUUID", orgUUID, "uuid", provider.UUID)
 	return &provider, nil
+}
+
+func (r *LLMProviderRepo) ListByUUIDs(ctx context.Context, providerIDs []string, orgUUID string) ([]*models.LLMProvider, error) {
+	if len(providerIDs) == 0 {
+		return []*models.LLMProvider{}, nil
+	}
+	var providers []*models.LLMProvider
+	// The registry shows the provider's name and guardrails; its OpenAPI spec and model list
+	// are large text columns it never uses, so they are not read.
+	err := r.db.WithContext(ctx).
+		Omit("openapi_spec", "model_list").
+		Preload("Artifact").
+		Joins("JOIN artifacts a ON llm_providers.uuid = a.uuid").
+		Where("a.uuid IN ? AND a.ou_id = ? AND a.kind = ?", providerIDs, orgUUID, models.KindLLMProvider).
+		Find(&providers).Error
+	if err != nil {
+		return nil, fmt.Errorf("list LLM providers by id: %w", err)
+	}
+	// Populate InCatalog from the preloaded artifact, as GetByUUID does.
+	for _, provider := range providers {
+		if provider.Artifact != nil {
+			provider.InCatalog = provider.Artifact.InCatalog
+		}
+	}
+	return providers, nil
 }
 
 // GetByHandle retrieves an LLM provider by artifact handle

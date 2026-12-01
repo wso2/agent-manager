@@ -48,6 +48,7 @@ import {
   LazyAddLLMProvidersOrg,
   LazyViewMCPServerComponent,
   LazyGatewaysOrg,
+  LazyShadowAgentDiscoveryOrg,
   LazyThunderInstancesOrg,
   LazySettingsOrg,
   LazyOrgEvents,
@@ -56,6 +57,7 @@ import {
   LazyDeploymentPipelinesOrg,
   LazyEnvironmentsOrg,
   LazyCatalogOrg,
+  LazyAgentRegistryOrg,
   LazyAddNewAgent,
   LazyAddNewProject,
   LazyEditProject,
@@ -371,6 +373,14 @@ export function RootRouter() {
                 </Suspense>
               }
             />
+            <Route
+              path={relativeRouteMap.children.org.children.shadowAgentDiscovery.path + "/*"}
+              element={
+                <Suspense fallback={<LoadingFallback />}>
+                  <LazyShadowAgentDiscoveryOrg />
+                </Suspense>
+              }
+            />
             {/* Back-compat: identities pages moved under Settings → IDP Settings */}
             <Route path="identities/*" element={<LegacyIdentitiesRedirect />} />
             {/* Back-compat: project/:projectId/* moved to projects/:projectId/* */}
@@ -454,6 +464,14 @@ export function RootRouter() {
             <Route
               path={relativeRouteMap.children.org.children.catalog.path + "/*"}
               element={<LazyCatalogOrg />}
+            />
+            <Route
+              path={relativeRouteMap.children.org.children.agentRegistry.path + "/*"}
+              element={
+                <Suspense fallback={<LoadingFallback />}>
+                  <LazyAgentRegistryOrg />
+                </Suspense>
+              }
             />
             <Route
               path={relativeRouteMap.children.org.children.newProject.path}

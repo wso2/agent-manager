@@ -24,6 +24,10 @@
       "name": "amp-evaluation-monitor",
       "dir": "evaluation-job",
       "context": "."
+    },
+    {
+      "name": "amp-shadow-runner",
+      "dir": "shadow-agent-runner"
     }
   ],
 

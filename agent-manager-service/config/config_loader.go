@@ -321,6 +321,21 @@ func loadEnvs() {
 	}
 	validateBuildClientConfig(config, r)
 
+	config.ShadowRunner = ShadowRunnerConfig{
+		Enabled:      r.readOptionalBool("AMP_SHADOW_RUNNER_ENABLED", false),
+		Image:        shadowRunnerImage(r.readOptionalString("AMP_SHADOW_RUNNER_IMAGE", "")),
+		AMPURL:       strings.TrimSpace(r.readOptionalString("AMP_SHADOW_RUNNER_AMP_URL", "")),
+		Resource:     strings.TrimSpace(r.readOptionalString("AMP_SHADOW_RUNNER_RESOURCE", "")),
+		ClientID:     strings.TrimSpace(r.readOptionalString("AMP_SHADOW_RUNNER_CLIENT_ID", "")),
+		ClientSecret: r.readOptionalString("AMP_SHADOW_RUNNER_CLIENT_SECRET", ""),
+		// See ShadowRunnerConfig.OrgTokenEndpointEnabled: true (the default) for
+		// multi-org deployments whose identity provider serves
+		// /ou/<ouId>/oauth2/token; single-org on-prem installs set false.
+		OrgTokenEndpointEnabled: r.readOptionalBool("AMP_SHADOW_RUNNER_ORG_TOKEN_ENDPOINT_ENABLED", true),
+	}
+	validateShadowRunnerConfig(config, r)
+	config.ShadowAgentsAllowPrivateEndpoints = r.readOptionalBool("SHADOW_AGENTS_ALLOW_PRIVATE_ENDPOINTS", false)
+
 	config.TLSConfig = TLSConfig{
 		EnableTLS: r.readOptionalBool("TLS_ENABLED", false),
 	}
@@ -440,6 +455,7 @@ func loadEnvs() {
 
 	validateOAuthAuthorizationServers(config, r)
 	validateServerPublicURL(config, r)
+	validateShadowRunnerAMPURL(config, r)
 	validateInstrumentationURL(config, r)
 	validateObserverURLs(config, r)
 	validatePolicyHubBaseURL(config, r)
@@ -678,6 +694,66 @@ func validateBuildClientConfig(cfg *Config, r *configReader) {
 	}
 }
 
+// defaultShadowRunnerImage is the scan command's image when
+// AMP_SHADOW_RUNNER_IMAGE is unset or blank.
+const defaultShadowRunnerImage = "ghcr.io/wso2/amp-shadow-runner:latest"
+
+// shadowRunnerImage trims AMP_SHADOW_RUNNER_IMAGE and falls back to the
+// default image when nothing is left.
+func shadowRunnerImage(v string) string {
+	if v = strings.TrimSpace(v); v != "" {
+		return v
+	}
+	return defaultShadowRunnerImage
+}
+
+// validateShadowRunnerConfig checks the scan token's resource indicator the
+// way validateBuildClientConfig checks the build token's: it becomes every scan
+// token's audience, so a value KEY_MANAGER_AUDIENCE does not admit would make
+// every publish of a scan command fail with 401. While source code scans are
+// on, it also warns about a scan client that cannot be used (see
+// ShadowRunnerClientConflicts); scan commands then stay off, and the service
+// starts.
+func validateShadowRunnerConfig(cfg *Config, r *configReader) {
+	if res := cfg.ShadowRunner.Resource; res != "" {
+		if parsed, err := url.Parse(res); err != nil || parsed.Scheme == "" || !resourceIndicatorPattern.MatchString(res) {
+			r.errors = append(r.errors, fmt.Errorf("AMP_SHADOW_RUNNER_RESOURCE %q must be an absolute URI without a fragment", res))
+		} else if !audienceAdmits(cfg.KeyManagerConfigurations.Audience, res) {
+			r.errors = append(r.errors, fmt.Errorf("AMP_SHADOW_RUNNER_RESOURCE %q must also be admitted by KEY_MANAGER_AUDIENCE: it is the scan tokens' audience", res))
+		}
+	}
+	if cfg.ShadowRunner.Enabled {
+		if conflicts := cfg.ShadowRunnerClientConflicts(); len(conflicts) > 0 {
+			slog.Warn("Source code scan commands stay off", "reason", strings.Join(conflicts, "; "))
+		}
+	}
+}
+
+// ShadowRunnerClientConflicts lists why the scan client
+// (AMP_SHADOW_RUNNER_CLIENT_ID) may not issue scan tokens although it is set,
+// or nil when it may. It does not report a client that is not set.
+//   - It is IDP_CLIENT_ID, a client other services trust by client ID: a token
+//     of it shown to a customer would carry that trust.
+//   - Without AMP_SHADOW_RUNNER_RESOURCE, it is the scan tokens' audience, and
+//     KEY_MANAGER_AUDIENCE does not admit it, so every publish would fail with
+//     401.
+func (c *Config) ShadowRunnerClientConflicts() []string {
+	clientID := strings.TrimSpace(c.ShadowRunner.ClientID)
+	if clientID == "" {
+		return nil
+	}
+	var conflicts []string
+	if clientID == strings.TrimSpace(c.IDP.ClientID) {
+		conflicts = append(conflicts,
+			"AMP_SHADOW_RUNNER_CLIENT_ID must be a client of its own, not IDP_CLIENT_ID")
+	}
+	if c.ShadowRunner.Resource == "" && !audienceAdmits(c.KeyManagerConfigurations.Audience, clientID) {
+		conflicts = append(conflicts, fmt.Sprintf(
+			"KEY_MANAGER_AUDIENCE must admit AMP_SHADOW_RUNNER_CLIENT_ID %q: it is the scan tokens' audience", clientID))
+	}
+	return conflicts
+}
+
 // resourceIndicatorPattern is the characters a URI may contain (RFC 3986
 // unreserved, reserved and '%' for percent-encoding) other than '#', which would
 // start a fragment, even an empty one. url.Parse accepts an opaque URI with a
@@ -783,6 +859,27 @@ func validateServerPublicURL(cfg *Config, r *configReader) {
 	}
 	if u.Host == "" {
 		r.errors = append(r.errors, fmt.Errorf("SERVER_PUBLIC_URL %q must have a non-empty host", cfg.ServerPublicURL))
+	}
+}
+
+// validateShadowRunnerAMPURL checks AMP_SHADOW_RUNNER_AMP_URL, the address a
+// scan command publishes its results to, the way validateServerPublicURL
+// checks SERVER_PUBLIC_URL. An empty value is not checked.
+func validateShadowRunnerAMPURL(cfg *Config, r *configReader) {
+	ampURL := cfg.ShadowRunner.AMPURL
+	if ampURL == "" {
+		return
+	}
+	u, err := url.Parse(ampURL)
+	if err != nil {
+		r.errors = append(r.errors, fmt.Errorf("AMP_SHADOW_RUNNER_AMP_URL %q is not a valid URL: %w", ampURL, err))
+		return
+	}
+	if u.Scheme != "http" && u.Scheme != "https" {
+		r.errors = append(r.errors, fmt.Errorf("AMP_SHADOW_RUNNER_AMP_URL %q must use http or https scheme", ampURL))
+	}
+	if u.Host == "" {
+		r.errors = append(r.errors, fmt.Errorf("AMP_SHADOW_RUNNER_AMP_URL %q must have a non-empty host", ampURL))
 	}
 }
 

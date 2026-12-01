@@ -503,6 +503,20 @@ data:
         actions:
           - { name: Read, handle: read, description: "View event destinations, organization subscriptions and the delivery log" }
           - { name: Manage, handle: manage, description: "Add, change, test and delete event destinations and organization subscriptions" }
+      - name: Shadow Agent Discovery
+        handle: shadow-agent
+        parent: amp
+        description: Provider connections, scans and findings of agents that bypass Agent Manager
+        actions:
+          - { name: Read, handle: read, description: "View provider connections (without secrets), scans and shadow agent findings" }
+          - { name: Manage, handle: manage, description: "Connect providers, run scans, review and onboard findings, and confirm credential retirement" }
+          - { name: Publish, handle: publish, description: "Publish source code scan results (carried by the scan command's short-lived token)" }
+      - name: Agent Registry
+        handle: agent-registry
+        parent: amp
+        description: The org-level registry of every agent, with each agent's governance across projects
+        actions:
+          - { name: Read, handle: read, description: "View the agent registry: one org-wide view of every agent and its governance" }
       - name: Observability
         handle: observability
         parent: amp
@@ -720,6 +734,10 @@ data:
           - "amp:monitor:score-publish"
           - "amp:events:read"
           - "amp:events:manage"
+          - "amp:shadow-agent:read"
+          - "amp:shadow-agent:manage"
+          - "amp:shadow-agent:publish"
+          - "amp:agent-registry:read"
           - "amp:observability:trace-read"
           - "amp:observability:log-read"
           - "amp:observability:build-log-read"
@@ -1389,3 +1407,47 @@ data:
               userAttributes: {{ .Values.thunder.bootstrap.amObsMcpClient.userAttributes | toJson }}
             refreshToken:
               validityPeriod: {{ .Values.thunder.bootstrap.amObsMcpClient.refreshTokenValidityPeriod | int }}
+
+  74-amp-shadow-scan-client.yaml: |
+    # The client Shadow Agent Discovery's source code scan token is issued to
+    # (AMP_SHADOW_RUNNER_CLIENT_ID). The token is printed in the customer's terminal
+    # for an hour, so this client holds amp:shadow-agent:publish and nothing else,
+    # and has no OpenChoreo authz binding: unlike amp-api-client, no other service
+    # trusts it. 75-amp-role-shadow-scan-client.yaml grants it that one permission.
+    resource_type: application
+    id: amp-shadow-scan-client
+    type: m2m # client_credentials only, no interactive login
+    name: {{ .Values.thunder.bootstrap.shadowScanClient.name | quote }}
+    description: {{ .Values.thunder.bootstrap.shadowScanClient.description | quote }}
+    ouId: "01900000-0000-7000-8000-000000000001"
+    inboundAuthConfig:
+      - type: oauth2
+        config:
+          clientId: {{ .Values.thunder.bootstrap.shadowScanClient.clientId | quote }}
+          clientSecret: {{ .Values.thunder.bootstrap.shadowScanClient.clientSecret | default "{{ .AMP_SHADOW_SCAN_CLIENT_SECRET }}" | quote }}
+          grantTypes: {{ .Values.thunder.bootstrap.shadowScanClient.grantTypes | toJson }}
+          tokenEndpointAuthMethod: {{ .Values.thunder.bootstrap.shadowScanClient.tokenEndpointAuthMethod | quote }}
+          pkceRequired: {{ .Values.thunder.bootstrap.shadowScanClient.pkceRequired }}
+          publicClient: {{ .Values.thunder.bootstrap.shadowScanClient.publicClient }}
+          scopes: ["amp:shadow-agent:publish"]
+          token:
+            accessToken:
+              clientConfig:
+                validityPeriod: {{ .Values.thunder.bootstrap.shadowScanClient.accessTokenValidityPeriod }}
+                attributes: ["ouId", "ouHandle"]
+
+  75-amp-role-shadow-scan-client.yaml: |
+    # Grants the scan client (74-amp-shadow-scan-client.yaml) the one permission its
+    # tokens carry. It is assigned to nothing else.
+    resource_type: role
+    id: amp-role-shadow-scan-client
+    name: Agent Manager Shadow Scan Publisher
+    description: Publishes source code scan results of Shadow Agent Discovery
+    ouHandle: default
+    permissions:
+      - resourceServerId: amp-resource-server
+        permissions:
+          - "amp:shadow-agent:publish"
+    assignments:
+      - id: amp-shadow-scan-client
+        type: app

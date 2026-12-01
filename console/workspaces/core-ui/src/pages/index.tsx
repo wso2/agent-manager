@@ -216,6 +216,13 @@ export const LazyGatewaysOrg = lazy(() =>
   }))
 );
 
+// Shadow Agent Discovery
+export const LazyShadowAgentDiscoveryOrg = lazy(() =>
+  import("@agent-management-platform/shadow-agent-discovery").then((m) => ({
+    default: m.metaData.levels!.organization as ComponentType,
+  }))
+);
+
 // Settings
 export const LazySettingsOrg = lazy(() =>
   import("@agent-management-platform/settings").then((m) => ({
@@ -255,6 +262,12 @@ export const LazyEnvironmentsOrg = lazy(() =>
 // Agent Kind
 export const LazyCatalogOrg = lazy(() =>
   import("@agent-management-platform/agent-kind").then((m) => ({
+    default: m.metaData.levels!.organization as ComponentType,
+  }))
+);
+// Agent registry
+export const LazyAgentRegistryOrg = lazy(() =>
+  import("@agent-management-platform/agent-registry").then((m) => ({
     default: m.metaData.levels!.organization as ComponentType,
   }))
 );

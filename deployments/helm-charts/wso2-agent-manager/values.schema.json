@@ -819,7 +819,7 @@
                   "type": "string"
                 },
                 "audience": {
-                  "default": "urn:wso2:amp,amp-console-client,amp-api-client,amp-publisher-*,amctl,am-mcp",
+                  "default": "urn:wso2:amp,amp-console-client,amp-api-client,amp-shadow-scan-client,amp-publisher-*,amctl,am-mcp",
                   "description": "Accepted token audiences, as a comma-separated list.",
                   "title": "audience",
                   "type": "string"
@@ -846,6 +846,76 @@
               "description": "Comma-separated absolute http/https URLs advertised in RFC 9728 protected resource metadata. Empty by design: falls back to keyManager.issuer above. Startup validation only checks the URLs are well-formed, so a stale value here silently advertises the wrong issuer. Set only if it must differ.",
               "title": "oauthAuthorizationServers",
               "type": "string"
+            },
+            "shadowAgents": {
+              "additionalProperties": false,
+              "description": "Shadow Agent Discovery platform connections.",
+              "properties": {
+                "allowPrivateEndpoints": {
+                  "default": false,
+                  "description": "Let platform connection endpoints reach private, loopback or link-local addresses and use plain http:// (SHADOW_AGENTS_ALLOW_PRIVATE_ENDPOINTS). Off by default so an organization admin cannot point a connection at the cluster network, nor send its credential in cleartext. The connections' client also ignores HTTPS_PROXY. Turn on only where a platform is reached through a private gateway or an egress proxy.",
+                  "required": [],
+                  "title": "allowPrivateEndpoints",
+                  "type": "boolean"
+                }
+              },
+              "required": [],
+              "title": "shadowAgents",
+              "type": "object"
+            },
+            "shadowRunner": {
+              "additionalProperties": false,
+              "description": "Shadow Agent Discovery source code scans: the scan command a customer runs for a GitHub platform publishes its results to serverPublicURL with an organization-scoped token obtained with shadowRunner.clientId, a client of its own (never oidc.clientId).",
+              "properties": {
+                "enabled": {
+                  "default": false,
+                  "description": "Turns on scan commands and their results (AMP_SHADOW_RUNNER_ENABLED). Off by default.",
+                  "title": "enabled",
+                  "type": "boolean"
+                },
+                "clientId": {
+                  "default": "amp-shadow-scan-client",
+                  "description": "The client the scan token is issued to (AMP_SHADOW_RUNNER_CLIENT_ID). The token is shown to the customer for an hour, so this client holds amp:shadow-agent:publish only and no other service trusts it. Its secret comes from the amp-platform-oauth Secret (AMP_SHADOW_SCAN_CLIENT_SECRET); without it scan commands stay off. keyManager.audience must admit it while resource is empty.",
+                  "title": "clientId",
+                  "type": "string"
+                },
+                "image": {
+                  "additionalProperties": false,
+                  "description": "The scan command's container image (AMP_SHADOW_RUNNER_IMAGE). The customer's machine pulls it, not the cluster. A release sets the tag to the runner built with it, and global.ampImageRegistry applies.",
+                  "properties": {
+                    "repository": {
+                      "default": "ghcr.io/wso2/amp-shadow-runner",
+                      "description": "Container image repository",
+                      "title": "repository",
+                      "type": "string"
+                    },
+                    "tag": {
+                      "default": "0.0.0-dev",
+                      "description": "Container image tag. Defaults to the chart's appVersion when empty",
+                      "title": "tag",
+                      "type": "string"
+                    }
+                  },
+                  "required": [],
+                  "title": "image",
+                  "type": "object"
+                },
+                "resource": {
+                  "default": "",
+                  "description": "RFC 8707 resource indicator the scan token is requested for (AMP_SHADOW_RUNNER_RESOURCE). Empty requests none. When set, keyManager.audience must admit it.",
+                  "title": "resource",
+                  "type": "string"
+                },
+                "orgTokenEndpointEnabled": {
+                  "default": false,
+                  "description": "Request the scan token from /ou/{ouId}/oauth2/token (AMP_SHADOW_RUNNER_ORG_TOKEN_ENDPOINT_ENABLED). Applies to the scan token only. Keep false for a single-organization install; set true only for a multi-org identity provider that serves that endpoint.",
+                  "title": "orgTokenEndpointEnabled",
+                  "type": "boolean"
+                }
+              },
+              "required": [],
+              "title": "shadowRunner",
+              "type": "object"
             },
             "idpHostBaseDomain": {
               "default": "amp.localhost",
@@ -890,7 +960,7 @@
               "type": "string"
             },
             "oauthScopesSupported": {
-              "default": "amp:llm-proxy:deploy,amp:mcp-server:create,amp:org:invite-member,amp:role:delete,amp:monitor:read,amp:agent:env-production,amp:git-secret:delete,amp:llm-provider:delete,amp:mcp-server:configure-guardrail,amp:deployment-pipeline:create,amp:deployment-pipeline:read,amp:deployment-pipeline:update,amp:deployment-pipeline:delete,amp:gateway:delete,amp:group:delete,amp:llm-proxy:update,amp:monitor:score-read,amp:llm-provider-template:update,amp:agent:build,amp:agent:rollback,amp:agent:token-manage,amp:evaluator:read,amp:llm-provider-template:read,amp:monitor:create,amp:agent:suspend,amp:gateway:token-manage,amp:git-secret:read,amp:mcp-server:connect,amp:mcp-server:api-key-manage,amp:mcp-server:read,amp:observability:log-read,amp:group:create,amp:observability:trace-read,amp:org:remove-member,amp:agent:env-non-production,amp:group:read,amp:llm-provider-template:create,amp:project:delete,amp:agent:create,amp:evaluator:create,amp:llm-provider:read,amp:org:modify-settings,amp:catalog:read,amp:environment:update,amp:group:update,amp:llm-proxy:delete,amp:project:read,amp:data-plane:read,amp:agent:read,amp:environment:read,amp:llm-provider:configure-guardrail,amp:observability:build-log-read,amp:org:assign-role,amp:project:update,amp:mcp-server:delete,amp:environment:delete,amp:evaluator:update,amp:git-secret:create,amp:monitor:execute,amp:llm-provider:api-key-manage,amp:gateway:read,amp:agent:update,amp:llm-provider-template:delete,amp:monitor:delete,amp:org:view,amp:llm-provider:create,amp:mcp-server:update,amp:org:manage-idp,amp:role:read,amp:role:update,amp:agent:delete,amp:gateway:create,amp:llm-provider:deploy,amp:llm-proxy:api-key-manage,amp:monitor:update,amp:org:manage-service-account,amp:role:create,amp:evaluator:delete,amp:llm-provider:connect,amp:llm-provider:update,amp:llm-proxy:read,amp:monitor:score-publish,amp:observability:metric-read,amp:project:create,amp:repository:read,amp:gateway:update,amp:environment:create,amp:llm-proxy:create,amp:agent:api-key-manage,amp:agent-kind:read,amp:agent-kind:create,amp:agent-kind:update,amp:agent-kind:delete,amp:profile:read,amp:profile:update-attributes,amp:scope:create,amp:scope:read,amp:scope:update,amp:scope:delete,amp:agent-identity:read,amp:agent-identity:create,amp:agent-identity:update,amp:agent-identity:delete,amp:events:read,amp:events:manage",
+              "default": "amp:llm-proxy:deploy,amp:mcp-server:create,amp:org:invite-member,amp:role:delete,amp:monitor:read,amp:agent:env-production,amp:git-secret:delete,amp:llm-provider:delete,amp:mcp-server:configure-guardrail,amp:deployment-pipeline:create,amp:deployment-pipeline:read,amp:deployment-pipeline:update,amp:deployment-pipeline:delete,amp:gateway:delete,amp:group:delete,amp:llm-proxy:update,amp:monitor:score-read,amp:llm-provider-template:update,amp:agent:build,amp:agent:rollback,amp:agent:token-manage,amp:evaluator:read,amp:llm-provider-template:read,amp:monitor:create,amp:agent:suspend,amp:gateway:token-manage,amp:git-secret:read,amp:mcp-server:connect,amp:mcp-server:api-key-manage,amp:mcp-server:read,amp:observability:log-read,amp:group:create,amp:observability:trace-read,amp:org:remove-member,amp:agent:env-non-production,amp:group:read,amp:llm-provider-template:create,amp:project:delete,amp:agent:create,amp:evaluator:create,amp:llm-provider:read,amp:org:modify-settings,amp:catalog:read,amp:environment:update,amp:group:update,amp:llm-proxy:delete,amp:project:read,amp:data-plane:read,amp:agent:read,amp:environment:read,amp:llm-provider:configure-guardrail,amp:observability:build-log-read,amp:org:assign-role,amp:project:update,amp:mcp-server:delete,amp:environment:delete,amp:evaluator:update,amp:git-secret:create,amp:monitor:execute,amp:llm-provider:api-key-manage,amp:gateway:read,amp:agent:update,amp:llm-provider-template:delete,amp:monitor:delete,amp:org:view,amp:llm-provider:create,amp:mcp-server:update,amp:org:manage-idp,amp:role:read,amp:role:update,amp:agent:delete,amp:gateway:create,amp:llm-provider:deploy,amp:llm-proxy:api-key-manage,amp:monitor:update,amp:org:manage-service-account,amp:role:create,amp:evaluator:delete,amp:llm-provider:connect,amp:llm-provider:update,amp:llm-proxy:read,amp:monitor:score-publish,amp:observability:metric-read,amp:project:create,amp:repository:read,amp:gateway:update,amp:environment:create,amp:llm-proxy:create,amp:agent:api-key-manage,amp:agent-kind:read,amp:agent-kind:create,amp:agent-kind:update,amp:agent-kind:delete,amp:profile:read,amp:profile:update-attributes,amp:scope:create,amp:scope:read,amp:scope:update,amp:scope:delete,amp:agent-identity:read,amp:agent-identity:create,amp:agent-identity:update,amp:agent-identity:delete,amp:events:read,amp:events:manage,amp:shadow-agent:read,amp:shadow-agent:manage,amp:shadow-agent:publish,amp:agent-registry:read",
               "description": "Comma-separated list of OAuth 2.0 scopes supported by this resource, advertised in RFC 9728 protected resource metadata.",
               "title": "oauthScopesSupported",
               "type": "string"
@@ -1809,7 +1879,7 @@
                   "type": "string"
                 },
                 "scopes": {
-                  "default": "openid profile email amp:llm-proxy:deploy amp:mcp-server:create amp:org:invite-member amp:role:delete amp:monitor:read amp:agent:env-production amp:git-secret:delete amp:llm-provider:delete amp:mcp-server:configure-guardrail amp:deployment-pipeline:create amp:deployment-pipeline:read amp:deployment-pipeline:update amp:deployment-pipeline:delete amp:gateway:delete amp:group:delete amp:llm-proxy:update amp:monitor:score-read amp:llm-provider-template:update amp:agent:build amp:agent:rollback amp:agent:token-manage amp:evaluator:read amp:llm-provider-template:read amp:monitor:create amp:agent:suspend amp:gateway:token-manage amp:git-secret:read amp:mcp-server:connect amp:mcp-server:api-key-manage amp:mcp-server:read amp:observability:log-read amp:group:create amp:observability:trace-read amp:org:remove-member amp:agent:env-non-production amp:group:read amp:llm-provider-template:create amp:project:delete amp:agent:create amp:evaluator:create amp:llm-provider:read amp:org:modify-settings amp:catalog:read amp:environment:update amp:group:update amp:llm-proxy:delete amp:project:read amp:data-plane:read amp:agent:read amp:environment:read amp:llm-provider:configure-guardrail amp:observability:build-log-read amp:org:assign-role amp:project:update amp:mcp-server:delete amp:environment:delete amp:evaluator:update amp:git-secret:create amp:monitor:execute amp:llm-provider:api-key-manage amp:gateway:read amp:agent:update amp:llm-provider-template:delete amp:monitor:delete amp:org:view amp:llm-provider:create amp:mcp-server:update amp:org:manage-idp amp:role:read amp:role:update amp:agent:delete amp:gateway:create amp:llm-provider:deploy amp:llm-proxy:api-key-manage amp:monitor:update amp:org:manage-service-account amp:role:create amp:evaluator:delete amp:llm-provider:connect amp:llm-provider:update amp:llm-proxy:read amp:monitor:score-publish amp:observability:metric-read amp:project:create amp:repository:read amp:gateway:update amp:environment:create amp:llm-proxy:create amp:agent:api-key-manage amp:agent-kind:read amp:agent-kind:create amp:agent-kind:update amp:agent-kind:delete amp:profile:read amp:profile:update-attributes amp:scope:create amp:scope:read amp:scope:update amp:scope:delete amp:agent-identity:read amp:agent-identity:create amp:agent-identity:update amp:agent-identity:delete amp:events:read amp:events:manage",
+                  "default": "openid profile email amp:llm-proxy:deploy amp:mcp-server:create amp:org:invite-member amp:role:delete amp:monitor:read amp:agent:env-production amp:git-secret:delete amp:llm-provider:delete amp:mcp-server:configure-guardrail amp:deployment-pipeline:create amp:deployment-pipeline:read amp:deployment-pipeline:update amp:deployment-pipeline:delete amp:gateway:delete amp:group:delete amp:llm-proxy:update amp:monitor:score-read amp:llm-provider-template:update amp:agent:build amp:agent:rollback amp:agent:token-manage amp:evaluator:read amp:llm-provider-template:read amp:monitor:create amp:agent:suspend amp:gateway:token-manage amp:git-secret:read amp:mcp-server:connect amp:mcp-server:api-key-manage amp:mcp-server:read amp:observability:log-read amp:group:create amp:observability:trace-read amp:org:remove-member amp:agent:env-non-production amp:group:read amp:llm-provider-template:create amp:project:delete amp:agent:create amp:evaluator:create amp:llm-provider:read amp:org:modify-settings amp:catalog:read amp:environment:update amp:group:update amp:llm-proxy:delete amp:project:read amp:data-plane:read amp:agent:read amp:environment:read amp:llm-provider:configure-guardrail amp:observability:build-log-read amp:org:assign-role amp:project:update amp:mcp-server:delete amp:environment:delete amp:evaluator:update amp:git-secret:create amp:monitor:execute amp:llm-provider:api-key-manage amp:gateway:read amp:agent:update amp:llm-provider-template:delete amp:monitor:delete amp:org:view amp:llm-provider:create amp:mcp-server:update amp:org:manage-idp amp:role:read amp:role:update amp:agent:delete amp:gateway:create amp:llm-provider:deploy amp:llm-proxy:api-key-manage amp:monitor:update amp:org:manage-service-account amp:role:create amp:evaluator:delete amp:llm-provider:connect amp:llm-provider:update amp:llm-proxy:read amp:monitor:score-publish amp:observability:metric-read amp:project:create amp:repository:read amp:gateway:update amp:environment:create amp:llm-proxy:create amp:agent:api-key-manage amp:agent-kind:read amp:agent-kind:create amp:agent-kind:update amp:agent-kind:delete amp:profile:read amp:profile:update-attributes amp:scope:create amp:scope:read amp:scope:update amp:scope:delete amp:agent-identity:read amp:agent-identity:create amp:agent-identity:update amp:agent-identity:delete amp:events:read amp:events:manage amp:shadow-agent:read amp:shadow-agent:manage amp:agent-registry:read",
                   "description": "Scopes the console requests at login.",
                   "title": "scopes",
                   "type": "string"
@@ -2220,6 +2290,110 @@
       },
       "required": [],
       "title": "dbMigration",
+      "type": "object"
+    },
+    "thunderSync": {
+      "additionalProperties": false,
+      "description": "Thunder sync Job: on install and upgrade, adds to the platform Thunder what this release's Thunder bootstrap sets up and an upgraded install lacks. It only adds what is missing. Runs only when agentManagerService.config.thunder.baseURL is set.",
+      "properties": {
+        "enabled": {
+          "default": true,
+          "description": "Run the Thunder sync Job.",
+          "title": "enabled",
+          "type": "boolean"
+        },
+        "backoffLimit": {
+          "default": 3,
+          "description": "Retries before the Job, and so the install or upgrade, fails.",
+          "title": "backoffLimit",
+          "type": "integer"
+        },
+        "attemptSeconds": {
+          "default": 50,
+          "description": "Seconds one try may take, waiting for Thunder included. The Job's deadline is worked out from this and backoffLimit.",
+          "minimum": 25,
+          "title": "attemptSeconds",
+          "type": "integer"
+        },
+        "resources": {
+          "additionalProperties": false,
+          "description": "Compute resources for the Thunder sync Job.",
+          "properties": {
+            "requests": {
+              "additionalProperties": false,
+              "description": "Resources reserved at scheduling time.",
+              "properties": {
+                "memory": {
+                  "default": "64Mi",
+                  "description": "Memory the container requests at scheduling time",
+                  "title": "memory",
+                  "type": "string"
+                },
+                "cpu": {
+                  "default": "50m",
+                  "description": "CPU the container requests at scheduling time",
+                  "title": "cpu",
+                  "type": "string"
+                }
+              },
+              "required": [],
+              "title": "requests",
+              "type": "object"
+            },
+            "limits": {
+              "additionalProperties": false,
+              "description": "Maximum resources the Thunder sync Job may use.",
+              "properties": {
+                "memory": {
+                  "default": "128Mi",
+                  "description": "Maximum memory the container may use before it is OOM-killed",
+                  "title": "memory",
+                  "type": "string"
+                },
+                "cpu": {
+                  "default": "200m",
+                  "description": "Maximum CPU the container may use",
+                  "title": "cpu",
+                  "type": "string"
+                }
+              },
+              "required": [],
+              "title": "limits",
+              "type": "object"
+            }
+          },
+          "required": [],
+          "title": "resources",
+          "type": "object"
+        },
+        "podSecurityContext": {
+          "additionalProperties": true,
+          "default": {},
+          "description": "Pod-level security settings for the Thunder sync Job.",
+          "required": [],
+          "title": "podSecurityContext",
+          "type": "object"
+        },
+        "securityContext": {
+          "additionalProperties": true,
+          "default": {
+            "runAsNonRoot": true,
+            "runAsUser": 1000,
+            "allowPrivilegeEscalation": false,
+            "capabilities": {
+              "drop": [
+                "ALL"
+              ]
+            }
+          },
+          "description": "Container-level security settings for the Thunder sync Job.",
+          "required": [],
+          "title": "securityContext",
+          "type": "object"
+        }
+      },
+      "required": [],
+      "title": "thunderSync",
       "type": "object"
     },
     "jwtKeysGeneration": {

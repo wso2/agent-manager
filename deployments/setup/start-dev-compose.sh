@@ -22,7 +22,19 @@ if [[ -z "${IDP_CLIENT_SECRET:-}" || -z "${THUNDER_CLIENT_SECRET:-}" ]]; then
     THUNDER_CLIENT_SECRET="${THUNDER_CLIENT_SECRET:-$(platform_oauth_read AMP_SYSTEM_CLIENT_SECRET "$CLUSTER_CONTEXT")}"
 fi
 
-export IDP_CLIENT_SECRET THUNDER_CLIENT_SECRET
+# The source code scan client's secret (export AMP_SHADOW_RUNNER_CLIENT_SECRET to
+# use another). It is optional: a cluster set up before the scan client existed
+# has no such key, and the service then starts with scan commands off.
+if [[ -z "${AMP_SHADOW_RUNNER_CLIENT_SECRET:-}" ]]; then
+    status=0
+    AMP_SHADOW_RUNNER_CLIENT_SECRET="$(platform_oauth_read AMP_SHADOW_SCAN_CLIENT_SECRET "$CLUSTER_CONTEXT")" || status=$?
+    if [[ "$status" -ne 0 ]]; then
+        echo "Could not read AMP_SHADOW_SCAN_CLIENT_SECRET from amp-platform-oauth; source code scan commands stay off." >&2
+        AMP_SHADOW_RUNNER_CLIENT_SECRET=""
+    fi
+fi
+
+export IDP_CLIENT_SECRET THUNDER_CLIENT_SECRET AMP_SHADOW_RUNNER_CLIENT_SECRET
 compose=(docker compose -f "$SCRIPT_DIR/../docker-compose.yml")
 "${compose[@]}" build agent-manager-service
 # Keys volumes created by the earlier root-run image are owned by root; hand them

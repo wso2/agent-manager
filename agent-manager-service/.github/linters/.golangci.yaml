@@ -42,6 +42,10 @@ linters:
       values:
         regexp:
           YEAR: "\\d{4}"
+          # Exactly the old WSO2 header or the new Choreo Labs header (line 1 and the
+          # licensor on line 3), never a mix. Anchored: goheader finds regexp values
+          # anywhere in the rest of the header.
+          HOLDER: "^(?:WSO2 LLC\\. \\(https://www\\.wso2\\.com\\)\\.\\n\\nWSO2 LLC\\.|Choreo Labs LLC\\. \\(https://choreolabs\\.com\\)\\.\\n\\nChoreo Labs)"
   exclusions:
     generated: lax
     rules:

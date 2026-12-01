@@ -60,11 +60,13 @@
     "@agent-management-platform/llm-providers": "workspace:*",
     "@agent-management-platform/mcp-proxies": "workspace:*",
     "@agent-management-platform/gateways": "workspace:*",
+    "@agent-management-platform/shadow-agent-discovery": "workspace:*",
     "@agent-management-platform/env-thunders": "workspace:*",
     "@agent-management-platform/settings": "workspace:*",
     "@agent-management-platform/deployment-pipelines": "workspace:*",
     "@agent-management-platform/agent-security": "workspace:*",
     "@agent-management-platform/agent-kind": "workspace:*",
+    "@agent-management-platform/agent-registry": "workspace:*",
     "swagger-ui-react": "5.34.0",
     "@monaco-editor/react": "4.7.0"
   },

@@ -34,6 +34,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/middleware/growthanalytics"
 	"github.com/wso2/agent-manager/agent-manager-service/middleware/logger"
 	"github.com/wso2/agent-manager/agent-manager-service/models"
+	"github.com/wso2/agent-manager/agent-manager-service/rbac"
 	"github.com/wso2/agent-manager/agent-manager-service/services"
 	"github.com/wso2/agent-manager/agent-manager-service/spec"
 	"github.com/wso2/agent-manager/agent-manager-service/utils"
@@ -295,6 +296,17 @@ func (c *agentController) GetAgent(w http.ResponseWriter, r *http.Request) {
 	projName := r.PathValue(utils.PathParamProjName)
 	agentName := r.PathValue(utils.PathParamAgentName)
 
+	switch view := r.URL.Query().Get("view"); view {
+	case "":
+	case viewRegistry:
+		// The registry view also needs agent-registry:read, on top of the route's agent:read.
+		middleware.RequirePermission(rbac.AgentRegistryRead)(c.getAgentWithRegistry)(w, r)
+		return
+	default:
+		utils.WriteErrorResponse(w, http.StatusBadRequest,
+			fmt.Sprintf("Invalid view %q: the only supported value is %q", view, viewRegistry))
+		return
+	}
 	agent, err := c.agentService.GetAgent(ctx, ouID, projName, agentName)
 	if err != nil {
 		log.Error("GetAgent: failed to get agent", "error", err)
@@ -304,6 +316,24 @@ func (c *agentController) GetAgent(w http.ResponseWriter, r *http.Request) {
 
 	agentResponse := utils.ConvertToAgentResponse(agent)
 	utils.WriteSuccessResponse(w, http.StatusOK, agentResponse)
+}
+
+// getAgentWithRegistry is GET agent with view=registry: the agent and its registry record,
+// with its governance in each environment, for the org-level agent registry.
+func (c *agentController) getAgentWithRegistry(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	log := logger.GetLogger(ctx)
+	ouID := middleware.OUIDFromRequest(r)
+	projName := r.PathValue(utils.PathParamProjName)
+	agentName := r.PathValue(utils.PathParamAgentName)
+
+	agent, err := c.agentService.GetAgentWithRegistry(ctx, ouID, projName, agentName)
+	if err != nil {
+		log.Error("GetAgent: failed to get agent's registry record", "error", err)
+		handleCommonErrors(w, err, "Failed to get agent")
+		return
+	}
+	utils.WriteSuccessResponse(w, http.StatusOK, utils.ConvertToAgentResponse(agent))
 }
 
 func (c *agentController) ListAgents(w http.ResponseWriter, r *http.Request) {
@@ -363,11 +393,28 @@ func (c *agentController) ListAgents(w http.ResponseWriter, r *http.Request) {
 	utils.WriteSuccessResponse(w, http.StatusOK, response)
 }
 
+// viewRegistry is the ?view= value that adds the registry record to GET /orgs/{org}/agents
+// (each agent's) and to GET agent (the agent's, with its governance per environment). Both
+// also need agent-registry:read on top of the routes' agent:read.
+const viewRegistry = "registry"
+
 func (c *agentController) ListOrgAgents(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	log := logger.GetLogger(ctx)
 	ouID := middleware.OUIDFromRequest(r)
 
+	// view=registry adds each agent's registry record; no view keeps the lightweight list.
+	switch view := r.URL.Query().Get("view"); view {
+	case "":
+	case viewRegistry:
+		// The registry view also needs agent-registry:read, on top of the route's agent:read.
+		middleware.RequirePermission(rbac.AgentRegistryRead)(c.listOrgAgentRegistry)(w, r)
+		return
+	default:
+		utils.WriteErrorResponse(w, http.StatusBadRequest,
+			fmt.Sprintf("Invalid view %q: the only supported value is %q", view, viewRegistry))
+		return
+	}
 	agents, err := c.agentService.ListOrgAgents(ctx, ouID)
 	if err != nil {
 		log.Error("ListOrgAgents: failed to list agents", "error", err)
@@ -379,6 +426,24 @@ func (c *agentController) ListOrgAgents(w http.ResponseWriter, r *http.Request) 
 		Agents: utils.ConvertToAgentSummaryListResponse(agents),
 	}
 	utils.WriteSuccessResponse(w, http.StatusOK, response)
+}
+
+// listOrgAgentRegistry is GET /orgs/{org}/agents with view=registry: every agent in the
+// organization with its registry record.
+func (c *agentController) listOrgAgentRegistry(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	log := logger.GetLogger(ctx)
+	ouID := middleware.OUIDFromRequest(r)
+
+	agents, err := c.agentService.ListOrgAgentRegistry(ctx, ouID)
+	if err != nil {
+		log.Error("ListOrgAgents: failed to list the agent registry", "error", err)
+		handleCommonErrors(w, err, "Failed to list agents")
+		return
+	}
+	utils.WriteSuccessResponse(w, http.StatusOK, &spec.AgentSummaryListResponse{
+		Agents: utils.ConvertToAgentSummaryListResponse(agents),
+	})
 }
 
 func (c *agentController) CreateAgent(w http.ResponseWriter, r *http.Request) {

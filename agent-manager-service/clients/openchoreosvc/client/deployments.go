@@ -25,11 +25,13 @@ import (
 	"log/slog"
 	"math"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/wso2/agent-manager/agent-manager-service/workloadpolicy"
 
+	"golang.org/x/sync/errgroup"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 
 	"github.com/wso2/agent-manager/agent-manager-service/clients/openchoreosvc/gen"
@@ -1467,6 +1469,103 @@ func FindFirstEnvironment(promotionPaths []models.PromotionPath) string {
 		return ""
 	}
 	return order[0]
+}
+
+// ListAgentDeploymentStates lists the release bindings of the given agents (component names,
+// unique in the namespace) and turns each into the agent's status and last deploy time in that
+// environment. Only the agents' bindings are read: OpenChoreo labels every binding with its
+// component (openchoreo.dev/component), so Kubernetes filters by that label, a batch of names
+// at a time, and bindings of other components in the namespace are never read. The status
+// comes from the binding alone (no runtime state lookup), so the cost grows with the number of
+// agents' bindings, not with calls per agent.
+func (c *openChoreoClient) ListAgentDeploymentStates(ctx context.Context, ouID string, agentNames []string) ([]models.AgentDeploymentState, error) {
+	namespaceName := c.NamespaceFor(ouID)
+	batches := slices.Collect(slices.Chunk(agentNames, agentNamesPerBindingQuery))
+	results := make([][]models.AgentDeploymentState, len(batches))
+	g, gctx := errgroup.WithContext(ctx)
+	g.SetLimit(maxConcurrentBindingQueries)
+	for i, names := range batches {
+		labelSelector := gen.LabelSelectorParam(componentLabelKey + " in (" + strings.Join(names, ",") + ")")
+		g.Go(func() error {
+			states, err := c.listDeploymentStatesMatching(gctx, namespaceName, labelSelector)
+			results[i] = states
+			return err
+		})
+	}
+	if err := g.Wait(); err != nil {
+		return nil, err
+	}
+	return slices.Concat(results...), nil
+}
+
+// listDeploymentStatesMatching lists the release bindings that match the label selector,
+// following the cursor, and fails rather than return part of the set.
+func (c *openChoreoClient) listDeploymentStatesMatching(
+	ctx context.Context, namespaceName string, labelSelector gen.LabelSelectorParam,
+) ([]models.AgentDeploymentState, error) {
+	states := []models.AgentDeploymentState{}
+	var cursor *gen.CursorParam
+	seen := map[string]bool{}
+	for page := 0; page < maxListPages; page++ {
+		resp, err := c.ocClient.ListReleaseBindingsWithResponse(ctx, namespaceName, &gen.ListReleaseBindingsParams{
+			LabelSelector: &labelSelector,
+			Limit:         &defaultListLimit,
+			Cursor:        cursor,
+		})
+		if err != nil {
+			return nil, fmt.Errorf("failed to list release bindings: %w", err)
+		}
+		if resp.StatusCode() != http.StatusOK {
+			return nil, handleErrorResponse(resp.StatusCode(), ErrorResponses{
+				JSON401: resp.JSON401,
+				JSON403: resp.JSON403,
+				JSON404: resp.JSON404,
+				JSON500: resp.JSON500,
+			})
+		}
+		if resp.JSON200 == nil {
+			// No list body is an empty namespace only on the first page; on a later one the
+			// list was cut short, and returning part of it would hide deployments.
+			if page == 0 {
+				return states, nil
+			}
+			return nil, fmt.Errorf("failed to list release bindings: page %d returned no binding list", page+1)
+		}
+
+		for i := range resp.JSON200.Items {
+			binding := &resp.JSON200.Items[i]
+			if binding.Spec == nil {
+				continue
+			}
+			state := models.AgentDeploymentState{
+				ProjectName:     binding.Spec.Owner.ProjectName,
+				AgentName:       binding.Spec.Owner.ComponentName,
+				EnvironmentName: binding.Spec.Environment,
+				// An empty runtime state means "not looked up": the status follows the
+				// binding's own conditions (see runtimeReplicaState).
+				Status: determineDeploymentStatus(binding, runtimeReplicaState{}),
+			}
+			if t := getLastDeployedTime(binding); !t.IsZero() {
+				state.LastDeployedAt = &t
+			}
+			states = append(states, state)
+		}
+
+		nextCursor := resp.JSON200.Pagination.NextCursor
+		if nextCursor == nil || *nextCursor == "" {
+			return states, nil
+		}
+		// A cursor already followed would list the same bindings again, round and round.
+		if seen[*nextCursor] {
+			return nil, fmt.Errorf("failed to list release bindings: pagination cursor %q repeated", *nextCursor)
+		}
+		seen[*nextCursor] = true
+		next := gen.CursorParam(*nextCursor)
+		cursor = &next
+	}
+	// Still more pages after the cap: the set is incomplete, so fail rather than show some
+	// agents as not deployed.
+	return nil, fmt.Errorf("failed to list release bindings: more than %d pages", maxListPages)
 }
 
 // PipelineEnvironments returns every environment the deployment pipeline covers, in

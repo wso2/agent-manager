@@ -54,6 +54,9 @@ type MonitorManagerService interface {
 	CreateMonitor(ctx context.Context, ouID string, req *models.CreateMonitorRequest) (*models.MonitorResponse, error)
 	GetMonitor(ctx context.Context, ouID, projectName, agentName, monitorName string) (*models.MonitorResponse, error)
 	ListMonitors(ctx context.Context, ouID, projectName, agentName, environmentName string) (*models.MonitorListResponse, error)
+	// ListMonitorStatuses lists the agent's monitors with their status only, skipping the
+	// per-monitor LLM provider lookup ListMonitors does.
+	ListMonitorStatuses(ctx context.Context, ouID, projectName, agentName string) ([]models.MonitorResponse, error)
 	UpdateMonitor(ctx context.Context, ouID, projectName, agentName, monitorName string, req *models.UpdateMonitorRequest) (*models.MonitorResponse, error)
 	DeleteMonitor(ctx context.Context, ouID, projectName, agentName, monitorName string) error
 	DeleteMonitorsByAgent(ctx context.Context, ouID, projectName, agentName string) error
@@ -404,7 +407,38 @@ func (s *monitorManagerService) ListMonitors(ctx context.Context, ouID, projectN
 		return nil, fmt.Errorf("failed to list monitors: %w", err)
 	}
 
-	// Batch-load latest runs for all monitors in one query to avoid N+1
+	responses := s.monitorResponsesWithStatus(monitors)
+	for i := range responses {
+		// Enrich with LLM provider info
+		llmProvider, err := s.buildMonitorLLMProviderInfo(ctx, monitors[i].ID, ouID)
+		if err != nil {
+			s.logger.Warn("Failed to load LLM provider info", "monitor", monitors[i].Name, "error", err)
+		} else {
+			responses[i].LLMProvider = llmProvider
+		}
+	}
+
+	return &models.MonitorListResponse{
+		Monitors: responses,
+		Total:    len(responses),
+	}, nil
+}
+
+// ListMonitorStatuses lists the agent's monitors in every environment with their live status,
+// like ListMonitors but without the per-monitor LLM provider lookup, for callers that show
+// only a monitor's name and status (the org-level agent registry).
+func (s *monitorManagerService) ListMonitorStatuses(ctx context.Context, ouID, projectName, agentName string) ([]models.MonitorResponse, error) {
+	_ = ctx
+	monitors, err := s.monitorRepo.ListMonitorsByAgent(ouID, projectName, agentName)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list monitors: %w", err)
+	}
+	return s.monitorResponsesWithStatus(monitors), nil
+}
+
+// monitorResponsesWithStatus builds each monitor's response with its live status, from its
+// latest run, batch-loaded in one query to avoid N+1. A failed batch load leaves the runs out.
+func (s *monitorManagerService) monitorResponsesWithStatus(monitors []models.Monitor) []models.MonitorResponse {
 	monitorIDs := make([]uuid.UUID, len(monitors))
 	for i := range monitors {
 		monitorIDs[i] = monitors[i].ID
@@ -422,23 +456,9 @@ func (s *monitorManagerService) ListMonitors(ctx context.Context, ouID, projectN
 			latestRun = run.ToResponse()
 		}
 		status := s.deriveMonitorStatus(monitors[i].Type, monitors[i].NextRunTime, latestRun)
-		resp := monitors[i].ToResponse(status, latestRun)
-
-		// Enrich with LLM provider info
-		llmProvider, err := s.buildMonitorLLMProviderInfo(ctx, monitors[i].ID, ouID)
-		if err != nil {
-			s.logger.Warn("Failed to load LLM provider info", "monitor", monitors[i].Name, "error", err)
-		} else {
-			resp.LLMProvider = llmProvider
-		}
-
-		responses = append(responses, *resp)
+		responses = append(responses, *monitors[i].ToResponse(status, latestRun))
 	}
-
-	return &models.MonitorListResponse{
-		Monitors: responses,
-		Total:    len(responses),
-	}, nil
+	return responses
 }
 
 // UpdateMonitor applies partial updates to a monitor (DB + re-apply CR)

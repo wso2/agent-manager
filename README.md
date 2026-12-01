@@ -45,7 +45,7 @@ Deploy WSO2 Agent Manager on Kubernetes using our Helm charts:
 
 The bundled installers generate platform OAuth client secrets per cluster.
 For direct Helm installs, provision a Secret named `amp-platform-oauth` in the
-Thunder release namespace with six independently generated hex values. The key
+Thunder release namespace with seven independently generated hex values. The key
 names are listed in `thunder.setup.secretEnv`. The setup Job reads them when
 it registers the OAuth clients.
 

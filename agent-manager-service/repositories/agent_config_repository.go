@@ -20,6 +20,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -45,6 +46,9 @@ type AgentConfigRepository interface {
 
 	// Get retrieves agent config for a specific agent and environment
 	Get(ctx context.Context, ouID, projectName, agentName, environmentName string) (*models.AgentConfig, error)
+
+	// ListByAgent returns the agent's config in every environment that has one.
+	ListByAgent(ctx context.Context, ouID, projectName, agentName string) ([]models.AgentConfig, error)
 
 	// DeleteAllByAgent removes all configs for an agent (used when agent is deleted)
 	DeleteAllByAgent(ctx context.Context, ouID, projectName, agentName string) error
@@ -136,6 +140,16 @@ func (r *AgentConfigRepo) Get(ctx context.Context, ouID, projectName, agentName,
 		return nil, err
 	}
 	return &config, nil
+}
+
+// ListByAgent returns the agent's config in every environment that has one.
+func (r *AgentConfigRepo) ListByAgent(ctx context.Context, ouID, projectName, agentName string) ([]models.AgentConfig, error) {
+	var configs []models.AgentConfig
+	if err := r.db.WithContext(ctx).Where("ou_id = ? AND project_name = ? AND agent_name = ?",
+		ouID, projectName, agentName).Find(&configs).Error; err != nil {
+		return nil, fmt.Errorf("list agent configs: %w", err)
+	}
+	return configs, nil
 }
 
 // DeleteAllByAgent removes all configs for an agent (used when agent is deleted)

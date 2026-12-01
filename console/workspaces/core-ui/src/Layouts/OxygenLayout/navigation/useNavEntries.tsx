@@ -48,6 +48,8 @@ import {
   Layers,
   MonitorCheck,
   RadioTower,
+  ScanSearch,
+  Library,
 } from "@wso2/oxygen-ui-icons-react";
 import { absoluteRouteMap } from "@agent-management-platform/types";
 import {
@@ -144,6 +146,13 @@ function useBuildNavEntries(): NavEntry[] {
   // theirs to anyone who can see them.
   const canSeeOrgEvents =
     !enforced || scopes.has("amp:events:read") || scopes.has("amp:events:manage");
+  // Shadow Agent Discovery and the agent registry follow the token's scopes
+  // (organization admins).
+  const canSeeShadowAgents =
+    !enforced ||
+    scopes.has("amp:shadow-agent:read") ||
+    scopes.has("amp:shadow-agent:manage");
+  const canSeeAgentRegistry = !enforced || scopes.has("amp:agent-registry:read");
   const canSeeAgentIdentities = agentIdEnabled && hasAccess("agent_identity_read");
   const canSeeEvaluators = hasAccess("evaluator_read");
   const canSeeMcpServers = hasAccess("mcp_server_read");
@@ -315,6 +324,22 @@ function useBuildNavEntries(): NavEntry[] {
         routes: { org: route(org.children.catalog.path) },
       },
       {
+        id: "agent-registry",
+        label: "Agent registry",
+        icon: <Library size={20} />,
+        routes: when(canSeeAgentRegistry, "org", route(org.children.agentRegistry.path)),
+      },
+      {
+        id: "shadow-agent-discovery",
+        label: "Shadow Agent Discovery",
+        icon: <ScanSearch size={20} />,
+        routes: when(
+          canSeeShadowAgents,
+          "org",
+          route(org.children.shadowAgentDiscovery.path),
+        ),
+      },
+      {
         id: "gateways",
         label: "Gateways",
         icon: <Network size={20} />,
@@ -381,11 +406,13 @@ function useBuildNavEntries(): NavEntry[] {
   }, [
     agentIdEnabled,
     canSeeAgentIdentities,
+    canSeeAgentRegistry,
     canSeeEvaluators,
     canSeeMcpServers,
     canSeeOrgEvents,
     canSeeResources,
     canSeeSettings,
+    canSeeShadowAgents,
     canViewEnvironments,
     canViewGateways,
     canViewPipelines,

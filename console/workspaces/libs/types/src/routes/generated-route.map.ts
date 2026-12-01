@@ -206,6 +206,27 @@ export const generatedRouteMap =  {
           "wildPath": "/organizations/:orgId/events/*",
           "children": {}
         },
+        "shadowAgentDiscovery": {
+          "path": "/organizations/:orgId/shadow-agent-discovery",
+          "wildPath": "/organizations/:orgId/shadow-agent-discovery/*",
+          "children": {
+            "scan": {
+              "path": "/organizations/:orgId/shadow-agent-discovery/scans/:scanId",
+              "wildPath": "/organizations/:orgId/shadow-agent-discovery/scans/:scanId/*",
+              "children": {}
+            },
+            "newConnection": {
+              "path": "/organizations/:orgId/shadow-agent-discovery/platforms/new",
+              "wildPath": "/organizations/:orgId/shadow-agent-discovery/platforms/new/*",
+              "children": {}
+            },
+            "editConnection": {
+              "path": "/organizations/:orgId/shadow-agent-discovery/platforms/:connectionId/edit",
+              "wildPath": "/organizations/:orgId/shadow-agent-discovery/platforms/:connectionId/edit/*",
+              "children": {}
+            }
+          }
+        },
         "deploymentPipelines": {
           "path": "/organizations/:orgId/deployment-pipelines",
           "wildPath": "/organizations/:orgId/deployment-pipelines/*",
@@ -247,6 +268,28 @@ export const generatedRouteMap =  {
               "path": "/organizations/:orgId/catalog/kind/:kindId",
               "wildPath": "/organizations/:orgId/catalog/kind/:kindId/*",
               "children": {}
+            }
+          }
+        },
+        "agentRegistry": {
+          "path": "/organizations/:orgId/agent-registry",
+          "wildPath": "/organizations/:orgId/agent-registry/*",
+          "children": {
+            "agent": {
+              "path": "/organizations/:orgId/agent-registry/projects/:registryProjectId/agents/:registryAgentId",
+              "wildPath": "/organizations/:orgId/agent-registry/projects/:registryProjectId/agents/:registryAgentId/*",
+              "children": {}
+            },
+            "unmanagedAgent": {
+              "path": "/organizations/:orgId/agent-registry/unmanaged/:findingId",
+              "wildPath": "/organizations/:orgId/agent-registry/unmanaged/:findingId/*",
+              "children": {
+                "onboard": {
+                  "path": "/organizations/:orgId/agent-registry/unmanaged/:findingId/onboard",
+                  "wildPath": "/organizations/:orgId/agent-registry/unmanaged/:findingId/onboard/*",
+                  "children": {}
+                }
+              }
             }
           }
         },

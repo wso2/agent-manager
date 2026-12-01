@@ -171,6 +171,41 @@ var (
 	ErrInvalidInput                   = errors.New("invalid input")
 	ErrImmutableFieldChange           = errors.New("cannot change immutable field")
 	ErrScopeNotFound                  = errors.New("scope not found")
+
+	ErrShadowConnectionNotFound     = errors.New("shadow agent discovery connection not found")
+	ErrShadowConnectionNameTaken    = errors.New("a connection with this name already exists")
+	ErrShadowScanNotFound           = errors.New("shadow agent discovery scan not found")
+	ErrShadowScanInProgress         = errors.New("a scan is already queued or running for this organization")
+	ErrShadowNoConnections          = errors.New("no platform connection to scan")
+	ErrShadowFindingNotFound        = errors.New("shadow agent finding not found")
+	ErrShadowScanCommandUnavailable = errors.New("source code scans are not set up on this server")
+	ErrShadowAlreadyOnboarded       = errors.New("the agent is already onboarded")
+	ErrShadowNotOnboarded           = errors.New("only an onboarded agent can be removed from the list")
+	// ErrShadowScanNotPending is a publish to, or a cancel of, a source code
+	// scan that is no longer waiting for results: it was published already,
+	// cancelled, or it expired (before pending scans stopped expiring).
+	ErrShadowScanNotPending = errors.New("the scan is not waiting for results")
+	// ErrShadowScanFinished is a cancel of a scan that has already finished:
+	// it succeeded, was partial, or failed.
+	ErrShadowScanFinished = errors.New("the scan has already finished")
+	// ErrShadowScanActive is a delete of a scan that is pending, queued or
+	// running: it must be cancelled first.
+	ErrShadowScanActive = errors.New("the scan is still pending, queued or running; cancel it before deleting it")
+	// ErrShadowScanNotRunning is a cloud scan's connection result saved after
+	// the scan stopped running: the user cancelled it, or another worker took
+	// it over.
+	ErrShadowScanNotRunning = errors.New("the scan is no longer running")
+	// ErrShadowScanTokenExpired is a publish with a scan token to a scan
+	// created longer ago than a scan token lives: its own token has expired,
+	// so its results file must be uploaded from the console.
+	ErrShadowScanTokenExpired = errors.New(
+		"the scan token of this scan has expired; upload the results file from the console")
+	// ErrShadowScanSuperseded is a publish to a source code scan after a
+	// newer scan of the same connection published its results.
+	ErrShadowScanSuperseded = errors.New("a newer scan of this platform has already published results")
+	// ErrShadowScanTokenNotForScan is a publish with a scan token that was
+	// not issued for the scan it publishes to. Maps to 403.
+	ErrShadowScanTokenNotForScan = errors.New("the scan token was not issued for this scan")
 	// ErrA2AProxyOriginChangeNeedsAuthReset keeps a stored upstream secret from following the card URL to another origin. Maps to 409.
 	ErrA2AProxyOriginChangeNeedsAuthReset = errors.New(
 		"the stored upstream credential would be sent to the new card URL's origin; clear the upstream auth before moving the card to another origin, then enter it again",

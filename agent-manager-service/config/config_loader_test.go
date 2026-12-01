@@ -378,6 +378,67 @@ func TestValidateServerPublicURL(t *testing.T) {
 	}
 }
 
+func TestValidateShadowRunnerAMPURL(t *testing.T) {
+	tests := []struct {
+		name        string
+		url         string
+		wantErrors  int
+		errContains string
+	}{
+		{name: "empty is not checked", url: "", wantErrors: 0},
+		{name: "valid https URL", url: "https://amp.example.com", wantErrors: 0},
+		{name: "valid http URL with port", url: "http://localhost:9000", wantErrors: 0},
+		{
+			name:        "non-http(s) scheme rejected",
+			url:         "ftp://amp.example.com",
+			wantErrors:  1,
+			errContains: "AMP_SHADOW_RUNNER_AMP_URL \"ftp://amp.example.com\" must use http or https",
+		},
+		{
+			name:        "missing host rejected",
+			url:         "https://",
+			wantErrors:  1,
+			errContains: "must have a non-empty host",
+		},
+		{
+			name:        "bare string rejected",
+			url:         "not-a-url",
+			wantErrors:  2,
+			errContains: "AMP_SHADOW_RUNNER_AMP_URL",
+		},
+		{
+			name:        "unparsable URL rejected",
+			url:         "http://[::1",
+			wantErrors:  1,
+			errContains: "is not a valid URL",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := &Config{ShadowRunner: ShadowRunnerConfig{AMPURL: tc.url}}
+			r := &configReader{}
+			validateShadowRunnerAMPURL(cfg, r)
+
+			if len(r.errors) != tc.wantErrors {
+				t.Fatalf("expected %d errors, got %d: %v", tc.wantErrors, len(r.errors), r.errors)
+			}
+			if tc.errContains != "" {
+				found := false
+				for _, e := range r.errors {
+					if strings.Contains(e.Error(), tc.errContains) {
+						found = true
+						break
+					}
+				}
+				if !found {
+					t.Errorf("expected an error containing %q, got %v", tc.errContains, r.errors)
+				}
+			}
+		})
+	}
+}
+
 func TestValidateObserverURLs(t *testing.T) {
 	tests := []struct {
 		name        string

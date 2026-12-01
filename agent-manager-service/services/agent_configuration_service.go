@@ -25,11 +25,13 @@ import (
 	"fmt"
 	"log/slog"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
 
 	"github.com/google/uuid"
+	"golang.org/x/sync/errgroup"
 	"gorm.io/gorm"
 
 	"github.com/wso2/agent-manager/agent-manager-service/audit"
@@ -58,6 +60,16 @@ type AgentConfigurationService interface {
 	Create(ctx context.Context, ouID, projectName, agentID string,
 		req models.CreateAgentModelConfigRequest, createdBy string) (*models.AgentModelConfigResponse, error)
 	ValidateProvidersInCatalog(ctx context.Context, ouID string, providerHandles []string) error
+	// ListOrgAgentLLMProviders returns the LLM providers every agent in the organization is
+	// configured with, per environment.
+	ListOrgAgentLLMProviders(ctx context.Context, ouID string) ([]repositories.AgentEnvironmentResource, error)
+	// ListOrgAgentMCPServers returns the MCP proxies every agent in the organization is
+	// configured with, per environment.
+	ListOrgAgentMCPServers(ctx context.Context, ouID string) ([]repositories.AgentEnvironmentResource, error)
+	// ListAgentEnvironmentResources returns, keyed by environment UUID, the LLM configurations
+	// (each with its provider and guardrails) and MCP servers (with their tools) of one agent.
+	// The caller matches the keys to the environments it already read.
+	ListAgentEnvironmentResources(ctx context.Context, ouID, projectName, agentName string) (map[string]*models.AgentEnvironmentResources, error)
 	// ProviderEnvironments returns, in org order, the environments where the agent can use the LLM
 	// provider: those where the provider is placed on a gateway this kind of agent may use. It is the
 	// check Create makes per environment, so a create mapped to these environments passes it.
@@ -1035,6 +1047,179 @@ func (s *agentConfigurationService) compensatingDeleteConfig(ctx context.Context
 	} else {
 		s.logger.Info("Compensating delete of config record succeeded", "configUUID", configUUID)
 	}
+}
+
+func (s *agentConfigurationService) ListOrgAgentLLMProviders(ctx context.Context, ouID string) ([]repositories.AgentEnvironmentResource, error) {
+	return s.envMappingRepo.ListAgentLLMProvidersByOu(ctx, ouID)
+}
+
+func (s *agentConfigurationService) ListOrgAgentMCPServers(ctx context.Context, ouID string) ([]repositories.AgentEnvironmentResource, error) {
+	return s.envMCPMappingRepo.ListAgentMCPServersByOu(ctx, ouID)
+}
+
+func (s *agentConfigurationService) ListAgentEnvironmentResources(
+	ctx context.Context, ouID, projectName, agentName string,
+) (map[string]*models.AgentEnvironmentResources, error) {
+	byEnv := make(map[string]*models.AgentEnvironmentResources)
+	// resourcesIn returns the environment's entry. An environment that no longer exists gets an
+	// entry too; no deployment matches it, so the caller never shows it.
+	resourcesIn := func(envUUID uuid.UUID) *models.AgentEnvironmentResources {
+		key := envUUID.String()
+		if byEnv[key] == nil {
+			byEnv[key] = &models.AgentEnvironmentResources{}
+		}
+		return byEnv[key]
+	}
+
+	// Step 1: read the LLM configurations (then their providers) and the MCP servers at the
+	// same time; the two do not depend on each other.
+	var (
+		llmConfigs   []models.AgentConfiguration
+		providerList []*models.LLMProvider
+		mcpConfigs   []models.AgentConfiguration
+	)
+	g, gctx := errgroup.WithContext(ctx)
+	g.Go(func() error {
+		// One query for every LLM configuration, with its mappings and proxies; no cap, so none
+		// is left out.
+		var err error
+		llmConfigs, err = s.agentConfigRepo.ListLLMConfigsByAgent(gctx, ouID, projectName, agentName)
+		if err != nil {
+			return fmt.Errorf("failed to list LLM configurations: %w", err)
+		}
+		// Every provider those configurations use, in one query.
+		var providerIDs []string
+		seenProvider := make(map[uuid.UUID]bool)
+		for _, config := range llmConfigs {
+			for _, mapping := range config.EnvMappings {
+				if mapping.LLMProxy != nil && !seenProvider[mapping.LLMProxy.ProviderUUID] {
+					seenProvider[mapping.LLMProxy.ProviderUUID] = true
+					providerIDs = append(providerIDs, mapping.LLMProxy.ProviderUUID.String())
+				}
+			}
+		}
+		providerList, err = s.llmProviderRepo.ListByUUIDs(gctx, providerIDs, ouID)
+		if err != nil {
+			return fmt.Errorf("failed to list LLM providers: %w", err)
+		}
+		return nil
+	})
+	g.Go(func() error {
+		// Only the relations shown here: proxy, its name, and its endpoints' tools.
+		var err error
+		mcpConfigs, err = s.agentConfigRepo.ListMCPServersByAgent(gctx, ouID, projectName, agentName)
+		if err != nil {
+			return fmt.Errorf("failed to list MCP configurations: %w", err)
+		}
+		return nil
+	})
+	if err := g.Wait(); err != nil {
+		return nil, err
+	}
+
+	// Step 2: each LLM configuration, with its provider and the guardrails on the configuration
+	// and on the provider.
+	providers := make(map[uuid.UUID]*models.LLMProvider, len(providerList))
+	for _, provider := range providerList {
+		providers[provider.UUID] = provider
+	}
+	for _, config := range llmConfigs {
+		for _, mapping := range config.EnvMappings {
+			if mapping.LLMProxy == nil {
+				continue
+			}
+			provider := providers[mapping.LLMProxy.ProviderUUID]
+			if provider == nil || provider.Artifact == nil {
+				continue // the provider was deleted
+			}
+			guardrails := []string{}
+			for _, policy := range mapping.PolicyConfiguration {
+				guardrails = appendUnique(guardrails, policy.Name)
+			}
+			for _, policy := range provider.Configuration.Policies {
+				guardrails = appendUnique(guardrails, policy.Name)
+			}
+			resources := resourcesIn(mapping.EnvironmentUUID)
+			resources.LLMConfigurations = append(resources.LLMConfigurations, models.AgentRegistryLLMConfiguration{
+				Name:       config.Name,
+				Provider:   models.AgentRegistryResourceRef{ID: provider.Artifact.Handle, DisplayName: provider.Artifact.Name},
+				Guardrails: guardrails,
+			})
+		}
+	}
+
+	// Step 3: MCP servers, and the tools discovered on each.
+	for _, config := range mcpConfigs {
+		for _, mapping := range config.EnvMCPMappings {
+			if mapping.MCPProxy == nil || mapping.MCPProxy.Artifact == nil {
+				continue
+			}
+			resources := resourcesIn(mapping.EnvironmentUUID)
+			resources.MCPServers = appendResourceRef(resources.MCPServers, models.AgentRegistryResourceRef{
+				ID:          mapping.MCPProxy.Artifact.Handle,
+				DisplayName: mapping.MCPProxy.Artifact.Name,
+				Tools:       mcpToolNames(mapping),
+			})
+		}
+	}
+	return byEnv, nil
+}
+
+// mcpToolNames returns the names of the tools discovered on the MCP server an agent's mapping
+// uses in its environment. The tools are on the server's endpoints: the endpoint deployed as the
+// mapping's artifact, else every endpoint deployed in the mapping's environment (an agent's
+// mapping can have its own artifact). With neither, the server's own tools.
+func mcpToolNames(mapping models.EnvAgentMCPMapping) []string {
+	var byArtifact, byEnvironment []*models.MCPProxyCapabilities
+	for _, endpoint := range mapping.MCPProxy.Endpoints {
+		if endpoint.Configuration.Capabilities == nil {
+			continue
+		}
+		for _, env := range endpoint.Environments {
+			if env.ArtifactUUID == mapping.ArtifactUUID {
+				byArtifact = append(byArtifact, endpoint.Configuration.Capabilities)
+			} else if env.EnvironmentUUID == mapping.EnvironmentUUID {
+				byEnvironment = append(byEnvironment, endpoint.Configuration.Capabilities)
+			}
+		}
+	}
+	sources := byArtifact
+	if len(sources) == 0 {
+		sources = byEnvironment
+	}
+	if len(sources) == 0 && mapping.MCPProxy.Configuration.Capabilities != nil {
+		sources = []*models.MCPProxyCapabilities{mapping.MCPProxy.Configuration.Capabilities}
+	}
+	names := []string{}
+	for _, capabilities := range sources {
+		if capabilities.Tools == nil {
+			continue
+		}
+		for _, tool := range *capabilities.Tools {
+			if name, ok := tool["name"].(string); ok {
+				names = appendUnique(names, name)
+			}
+		}
+	}
+	return names
+}
+
+// appendResourceRef adds ref unless one with the same ID is already there.
+func appendResourceRef(refs []models.AgentRegistryResourceRef, ref models.AgentRegistryResourceRef) []models.AgentRegistryResourceRef {
+	for _, existing := range refs {
+		if existing.ID == ref.ID {
+			return refs
+		}
+	}
+	return append(refs, ref)
+}
+
+// appendUnique adds value unless it is empty or already there.
+func appendUnique(values []string, value string) []string {
+	if value == "" || slices.Contains(values, value) {
+		return values
+	}
+	return append(values, value)
 }
 
 // ValidateProvidersInCatalog verifies each handle resolves to an existing provider

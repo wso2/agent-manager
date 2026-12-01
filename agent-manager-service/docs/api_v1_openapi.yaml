@@ -604,7 +604,10 @@ paths:
         Returns a lightweight, unpaginated list of every agent in the
         organization across all projects, containing each agent's name,
         display name, and the name and display name of the project it
-        belongs to.
+        belongs to. With `view=registry`, each agent also carries its
+        registry record (`registry`): what it is, who created it, its tags,
+        and its deployment and LLM provider / MCP server access in each
+        environment. Without `view` the response is unchanged.
       operationId: listOrgAgents
       parameters:
         - name: orgName
@@ -612,6 +615,16 @@ paths:
           required: true
           schema:
             type: string
+        - name: view
+          in: query
+          required: false
+          description: >-
+            `registry` adds each agent's registry record. Leave it out for
+            the lightweight list.
+          schema:
+            type: string
+            enum:
+              - registry
       responses:
         "200":
           description: List of agents in the organization
@@ -652,6 +665,17 @@ paths:
           required: true
           schema:
             type: string
+        - name: view
+          in: query
+          required: false
+          description: >-
+            `registry` adds the agent's deployment and governance in each
+            environment (`registry`), for the org-level agent overview. Leave it out
+            for the agent details alone.
+          schema:
+            type: string
+            enum:
+              - registry
       responses:
         "200":
           description: Agent details
@@ -14689,6 +14713,1118 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
 
+  /orgs/{orgName}/shadow-agents/providers:
+    parameters:
+      - name: orgName
+        in: path
+        required: true
+        description: Organization name
+        schema:
+          type: string
+    get:
+      tags:
+        - Shadow Agent Discovery
+      summary: List the platforms Shadow Agent Discovery can scan
+      description: |
+        Each platform with its connection form, official endpoints, the least
+        privilege it needs, what its scan lists, and the evidence each agent
+        listing provides.
+      operationId: listShadowAgentProviders
+      responses:
+        "200":
+          description: Platforms
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ShadowProviderListResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /orgs/{orgName}/shadow-agents/summary:
+    parameters:
+      - name: orgName
+        in: path
+        required: true
+        description: Organization name
+        schema:
+          type: string
+    get:
+      tags:
+        - Shadow Agent Discovery
+      summary: Summarize the unmanaged agents found in the organization
+      description: |
+        Counts of the agents found (each agent once, however many connections
+        found it) by platform and review status, and the latest scan.
+      operationId: getShadowAgentSummary
+      responses:
+        "200":
+          description: Summary
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ShadowAgentSummary"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /orgs/{orgName}/shadow-agents/connections:
+    parameters:
+      - name: orgName
+        in: path
+        required: true
+        description: Organization name
+        schema:
+          type: string
+    get:
+      tags:
+        - Shadow Agent Discovery
+      summary: List platform connections
+      description: |
+        Connections never include their secrets; secretHints says which are stored.
+      operationId: listShadowConnections
+      responses:
+        "200":
+          description: Connections
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ShadowConnectionListResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    post:
+      tags:
+        - Shadow Agent Discovery
+      summary: Connect a platform account
+      description: |
+        Stores the credential encrypted. Secrets are write-only.
+      operationId: createShadowConnection
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ShadowConnectionRequest"
+      responses:
+        "201":
+          description: Connection added
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ShadowConnectionResponse"
+        "400":
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: The name is taken
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /orgs/{orgName}/shadow-agents/connections/{connectionId}:
+    parameters:
+      - name: orgName
+        in: path
+        required: true
+        description: Organization name
+        schema:
+          type: string
+      - name: connectionId
+        in: path
+        required: true
+        description: Connection ID
+        schema:
+          type: string
+          format: uuid
+    get:
+      tags:
+        - Shadow Agent Discovery
+      summary: Get a platform connection
+      description: |
+        The connection without its secrets.
+      operationId: getShadowConnection
+      responses:
+        "200":
+          description: Connection
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ShadowConnectionResponse"
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    put:
+      tags:
+        - Shadow Agent Discovery
+      summary: Update a platform connection
+      description: |
+        A secret left empty keeps the stored one. The platform cannot change.
+      operationId: updateShadowConnection
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ShadowConnectionRequest"
+      responses:
+        "200":
+          description: Connection updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ShadowConnectionResponse"
+        "400":
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: The name is taken
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    delete:
+      tags:
+        - Shadow Agent Discovery
+      summary: Delete a platform connection
+      description: |
+        Deletes the connection and everything its scans found. Its scans are
+        kept. A pending source code scan of the connection fails with the
+        message "platform deleted: no results uploaded", and results
+        published or uploaded for it later are refused.
+      operationId: deleteShadowConnection
+      responses:
+        "204":
+          description: Connection deleted
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /orgs/{orgName}/shadow-agents/connections/{connectionId}/test:
+    parameters:
+      - name: orgName
+        in: path
+        required: true
+        description: Organization name
+        schema:
+          type: string
+      - name: connectionId
+        in: path
+        required: true
+        description: Connection ID
+        schema:
+          type: string
+          format: uuid
+    post:
+      tags:
+        - Shadow Agent Discovery
+      summary: Test a platform connection
+      description: |
+        Makes one read per agent listing and says which evidence each one provides.
+      operationId: testShadowConnection
+      responses:
+        "200":
+          description: Test result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ShadowConnectionTest"
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /orgs/{orgName}/shadow-agents/inventory/template:
+    parameters:
+      - name: orgName
+        in: path
+        required: true
+        description: Organization name
+        schema:
+          type: string
+    get:
+      tags:
+        - Shadow Agent Discovery
+      summary: Download an agent inventory file template
+      description: |
+        Returns a Bring your own inventory file template in the chosen format: the
+        columns of the format, in order, and two example agents. A JSON template is
+        {"agents": [...]}, with labels as an object.
+      operationId: getShadowInventoryTemplate
+      parameters:
+        - name: format
+          in: query
+          required: true
+          description: The file format
+          schema:
+            type: string
+            enum: [json, csv, xlsx]
+      responses:
+        "200":
+          description: The template file, as an attachment named agent-inventory-template.<format>
+          headers:
+            Content-Disposition:
+              description: attachment; filename="agent-inventory-template.<format>"
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                type: string
+                format: binary
+            text/csv:
+              schema:
+                type: string
+                format: binary
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema:
+                type: string
+                format: binary
+        "400":
+          description: The format is missing or not json, csv or xlsx
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /orgs/{orgName}/shadow-agents/connections/{connectionId}/inventory:
+    parameters:
+      - name: orgName
+        in: path
+        required: true
+        description: Organization name
+        schema:
+          type: string
+      - name: connectionId
+        in: path
+        required: true
+        description: Connection ID
+        schema:
+          type: string
+          format: uuid
+    post:
+      tags:
+        - Shadow Agent Discovery
+      summary: Upload an agent inventory file
+      description: |
+        Saves the agents of a Bring your own inventory file (JSON, CSV or Excel
+        .xlsx, at most 5 MB and 5,000 agents) for the connection, as a finished
+        scan of that connection. The file is the complete inventory: agents of the
+        connection that are not in it are marked as no longer present, as after a
+        complete scan. Rows without an id or a name, and rows that repeat an id,
+        are left out and reported; columns that are not in the format are ignored
+        and never stored. The format comes from the file name's extension, or
+        from the content when the extension is not .json, .csv or .xlsx.
+      operationId: uploadShadowInventory
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file:
+                  type: string
+                  format: binary
+                  description: The inventory file, with its file name
+      responses:
+        "200":
+          description: The agents were saved and the scan finished
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ShadowInventoryUploadResponse"
+        "400":
+          description: >-
+            The file cannot be used and nothing was saved: too large, an unknown format, not valid JSON,
+            no id or name column, agent rows of which none is valid, or more than 5,000 agents
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: No such connection, or the connection is not a Bring your own inventory connection
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: A newer upload for the connection was saved while this one was processed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "503":
+          description: The audit trail is unavailable; nothing was saved
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /orgs/{orgName}/shadow-agents/connections/{connectionId}/runner-scans:
+    parameters:
+      - name: orgName
+        in: path
+        required: true
+        description: Organization name
+        schema:
+          type: string
+      - name: connectionId
+        in: path
+        required: true
+        description: Connection ID
+        schema:
+          type: string
+          format: uuid
+    post:
+      tags:
+        - Shadow Agent Discovery
+      summary: Create a source code scan command
+      description: |
+        Creates a pending scan of a GitHub connection and returns the parts
+        the console composes the scan command from. With directUpload, it also
+        issues a scan token, valid for about one hour, that lets the scan
+        command publish its results for this organization only; the token is
+        returned once and is not stored. Without directUpload no token is
+        issued, and the results file the command saves is uploaded from the
+        console. The response is never cached. A pending scan waits for its
+        results until they are published or uploaded, or the scan is
+        cancelled.
+      operationId: createShadowRunnerScan
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ShadowRunnerScanRequest"
+      responses:
+        "201":
+          description: Pending scan created
+          headers:
+            Cache-Control:
+              description: Always no-store
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ShadowRunnerScanResponse"
+        "400":
+          description: Invalid request, or the connection is not a source code repository host
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "503":
+          description: Source code scans are turned off or not set up on this server, or the identity provider or audit trail is unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /orgs/{orgName}/shadow-agents/scans:
+    parameters:
+      - name: orgName
+        in: path
+        required: true
+        description: Organization name
+        schema:
+          type: string
+    get:
+      tags:
+        - Shadow Agent Discovery
+      summary: List scans
+      description: |
+        The organization's scans, newest first, a page at a time.
+      operationId: listShadowScans
+      parameters:
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 20
+      - name: offset
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 0
+          maximum: 2147483647
+          default: 0
+      responses:
+        "200":
+          description: Scans
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ShadowScanListResponse"
+        "400":
+          description: Invalid limit or offset
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    post:
+      tags:
+        - Shadow Agent Discovery
+      summary: Run a scan
+      description: |
+        Queues a scan of the given connections (all of them when empty): each
+        connection's platform agent listings are read. It runs in the
+        background; poll the scan for its status.
+      operationId: createShadowScan
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ShadowScanRequest"
+      responses:
+        "202":
+          description: Scan queued
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ShadowScanResponse"
+        "400":
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: A scan is already queued or running
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    delete:
+      tags:
+        - Shadow Agent Discovery
+      summary: Clear the scans
+      description: |
+        Deletes the organization's finished scans and their per-scan agent
+        lists. A queued or running scan is kept. The agents and their evidence
+        are not changed.
+      operationId: clearShadowScans
+      responses:
+        "200":
+          description: Scans deleted
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ShadowScanClearResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /orgs/{orgName}/shadow-agents/scans/{scanId}:
+    parameters:
+      - name: orgName
+        in: path
+        required: true
+        description: Organization name
+        schema:
+          type: string
+      - name: scanId
+        in: path
+        required: true
+        description: Scan ID
+        schema:
+          type: string
+          format: uuid
+    get:
+      tags:
+        - Shadow Agent Discovery
+      summary: Get a scan
+      description: |
+        The scan with the outcome of every platform call.
+      operationId: getShadowScan
+      responses:
+        "200":
+          description: Scan
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ShadowScanResponse"
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    delete:
+      tags:
+        - Shadow Agent Discovery
+      summary: Delete a scan
+      description: |
+        Deletes a finished scan and its per-scan agent list. A pending, queued
+        or running scan cannot be deleted; cancel it first. The agents and
+        their evidence are not changed.
+      operationId: deleteShadowScan
+      responses:
+        "204":
+          description: Scan deleted
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: The scan is pending, queued or running; cancel it first
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /orgs/{orgName}/shadow-agents/scans/{scanId}/results:
+    parameters:
+      - name: orgName
+        in: path
+        required: true
+        description: Organization name
+        schema:
+          type: string
+      - name: scanId
+        in: path
+        required: true
+        description: Scan ID
+        schema:
+          type: string
+          format: uuid
+    post:
+      tags:
+        - Shadow Agent Discovery
+      summary: Upload the results of a source code scan
+      description: |
+        Saves the results a source code scan command wrote to its results file
+        (the file's results object) for the scan's pending scan, as the
+        signed-in user, and finishes the scan. The checks and limits are those
+        of the scan publisher endpoint: every agent must be valid or nothing is
+        saved, and the body is at most 8 MiB.
+      operationId: uploadShadowScanResults
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ShadowScanResultsRequest"
+      responses:
+        "200":
+          description: Results saved and the scan finished
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ShadowScanResultsResponse"
+        "400":
+          description: Invalid results
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: No such source code scan in the organization, or source code scans are turned off
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: The scan is not waiting for results, or a newer scan of the platform has published results
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "413":
+          description: The request body is larger than 8 MiB
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "503":
+          description: The audit trail is unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /orgs/{orgName}/shadow-agents/scans/{scanId}/cancel:
+    parameters:
+      - name: orgName
+        in: path
+        required: true
+        description: Organization name
+        schema:
+          type: string
+      - name: scanId
+        in: path
+        required: true
+        description: Scan ID
+        schema:
+          type: string
+          format: uuid
+    post:
+      tags:
+        - Shadow Agent Discovery
+      summary: Cancel a scan
+      description: |
+        Cancels a pending, queued or running scan. The scan fails at once, so
+        a new scan can start.
+
+        - A pending source code scan that is waiting for its results fails
+          with the message "cancelled: no results uploaded". Results published
+          or uploaded for it later are refused.
+        - A queued scan fails with every connection's outcome "failed" and the
+          message "cancelled".
+        - A running scan keeps the results of the connections that finished,
+          and their agents. Each connection still queued or running becomes
+          "failed" with the message "cancelled", keeping the calls it made so
+          far. The scan worker stops its calls within a few seconds and saves
+          no agents from them.
+      operationId: cancelShadowScan
+      responses:
+        "200":
+          description: Scan cancelled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ShadowScanResponse"
+        "404":
+          description: No such scan in the organization
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: >-
+            The scan has already finished (succeeded, partial or failed, cancelled or expired), or it
+            was a pending scan that ended without results: a newer scan of its platform published
+            results first (superseded), or its platform was deleted
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /orgs/{orgName}/shadow-agents/findings:
+    parameters:
+      - name: orgName
+        in: path
+        required: true
+        description: Organization name
+        schema:
+          type: string
+    get:
+      tags:
+        - Shadow Agent Discovery
+      summary: List unmanaged agents
+      description: |
+        The agents the platforms list, one row per agent however many
+        connections found it (the same platform, kind and platform ID), most
+        recently seen first. Without scanId, only the agents their connection's latest
+        complete listing still returned; with scanId, the agents that scan
+        found.
+      operationId: listShadowFindings
+      parameters:
+      - name: provider
+        in: query
+        required: false
+        description: Filter by platform
+        schema:
+          type: string
+      - name: onboarded
+        in: query
+        required: false
+        description: Only the agents onboarded as external agents (true) or only the others (false)
+        schema:
+          type: boolean
+      - name: connectionId
+        in: query
+        required: false
+        description: Filter by connection
+        schema:
+          type: string
+      - name: scanId
+        in: query
+        required: false
+        description: Keep the agents this scan found
+        schema:
+          type: string
+          format: uuid
+      - name: search
+        in: query
+        required: false
+        description: Match the name, platform ID or scope
+        schema:
+          type: string
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 200
+          default: 50
+      - name: offset
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 0
+          default: 0
+      responses:
+        "200":
+          description: Agents
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ShadowFindingListResponse"
+        "400":
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+    delete:
+      tags:
+        - Shadow Agent Discovery
+      summary: Delete every unmanaged agent
+      description: |
+        Deletes every agent of the organization, with its evidence, on every
+        connection that found it. Platforms and scans are kept. A later scan
+        lists the agents the platforms still have again.
+      operationId: deleteShadowFindings
+      responses:
+        "200":
+          description: Agents deleted
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ShadowFindingClearResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /orgs/{orgName}/shadow-agents/findings/{findingId}:
+    parameters:
+      - name: orgName
+        in: path
+        required: true
+        description: Organization name
+        schema:
+          type: string
+      - name: findingId
+        in: path
+        required: true
+        description: Finding ID
+        schema:
+          type: string
+          format: uuid
+    get:
+      tags:
+        - Shadow Agent Discovery
+      summary: Get an unmanaged agent
+      description: |
+        The agent as its platform lists it, its evidence, every connection that
+        found it, and possible duplicates on other platforms.
+      operationId: getShadowFinding
+      responses:
+        "200":
+          description: Agent
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ShadowFindingDetail"
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    delete:
+      tags:
+        - Shadow Agent Discovery
+      summary: Delete an unmanaged agent
+      description: |
+        Deletes the agent, with its evidence, on every connection that found
+        it. A later scan lists it again if a platform still has it.
+      operationId: deleteShadowFinding
+      responses:
+        "204":
+          description: Agent deleted
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /orgs/{orgName}/shadow-agents/findings/{findingId}/onboarding:
+    parameters:
+      - name: orgName
+        in: path
+        required: true
+        description: Organization name
+        schema:
+          type: string
+      - name: findingId
+        in: path
+        required: true
+        description: Agent (finding) ID
+        schema:
+          type: string
+          format: uuid
+    post:
+      tags:
+        - Shadow Agent Discovery
+      summary: Onboard an unmanaged agent as an external agent
+      description: |
+        Links the agent, on every connection that found it, to the
+        externally-hosted agent registered for it in a project of the
+        organization. Register the agent first; the agent must exist.
+      operationId: onboardShadowFinding
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ShadowOnboardingRequest"
+      responses:
+        "200":
+          description: Agent onboarded
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ShadowFindingDetail"
+        "400":
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: The agent, project or registered agent was not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: The agent is already onboarded
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /orgs/{orgName}/shadow-agents/findings/{findingId}/hidden:
+    parameters:
+      - name: orgName
+        in: path
+        required: true
+        description: Organization name
+        schema:
+          type: string
+      - name: findingId
+        in: path
+        required: true
+        description: Agent (finding) ID
+        schema:
+          type: string
+          format: uuid
+    put:
+      tags:
+        - Shadow Agent Discovery
+      summary: Remove an onboarded agent from the unmanaged agents list, or put it back
+      description: |
+        hidden true removes an onboarded agent from the unmanaged agents
+        list, on every connection that found it; later scans keep it out.
+        hidden false puts it back. Only an onboarded agent can be removed.
+      operationId: setShadowFindingHidden
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ShadowFindingHiddenRequest"
+      responses:
+        "200":
+          description: The agent, with its new listing
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ShadowFindingDetail"
+        "400":
+          description: Invalid request, or the agent is not onboarded
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: The agent was not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
 components:
   securitySchemes:
     bearerAuth:
@@ -15823,6 +16959,8 @@ components:
           $ref: "#/components/schemas/Labels"
         createdBy:
           $ref: "#/components/schemas/AgentCreatedBy"
+        registry:
+          $ref: "#/components/schemas/AgentRegistryDetail"
       required:
         - uuid
         - name
@@ -15989,11 +17127,266 @@ components:
           type: string
         projectDisplayName:
           type: string
+        registry:
+          $ref: "#/components/schemas/AgentRegistryRecord"
       required:
         - name
         - displayName
         - projectName
         - projectDisplayName
+    AgentRegistryDetail:
+      type: object
+      description: >-
+        The agent's registry details on GET agent with `view=registry`: its
+        deployment and governance in each environment. What the agent is
+        (description, labels, creator, kind, hosting, interface) is in the
+        agent response itself, so it is not repeated here.
+      required:
+        - environments
+      properties:
+        projectDisplayName:
+          type: string
+          description: >-
+            The display name of the agent's project. Absent when the project
+            could not be read; show its name instead.
+        environments:
+          type: array
+          description: The environments of the agent's project pipeline, in pipeline order.
+          items:
+            $ref: "#/components/schemas/AgentRegistryEnvironment"
+    AgentRegistryRecord:
+      type: object
+      description: >-
+        The agent's org-level registry record, returned on the org agent list
+        with `view=registry`. Read from existing data: the agent's component,
+        its AgentID record and its configurations.
+      required:
+        - hosting
+        - labels
+        - createdAt
+        - environments
+      properties:
+        description:
+          type: string
+        hosting:
+          type: string
+          description: Built and deployed by the platform, or registered from outside.
+          enum:
+            - platform
+            - external
+          x-enum-varnames: [AgentRegistryRecordHostingPlatform, AgentRegistryRecordHostingExternal]
+        interface:
+          type: string
+          description: How callers talk to the agent; absent when not recorded.
+          enum:
+            - chat-api
+            - custom-api
+            - a2a-agent
+          x-enum-varnames: [AgentRegistryRecordInterfaceChatApi, AgentRegistryRecordInterfaceCustomApi, AgentRegistryRecordInterfaceA2aAgent]
+        kindName:
+          type: string
+          description: The Agent Kind it was created from; absent for source-built agents.
+        kindVersion:
+          type: string
+        createdBy:
+          $ref: "#/components/schemas/AgentRegistryCreatedBy"
+        labels:
+          $ref: "#/components/schemas/Labels"
+        createdAt:
+          type: string
+          format: date-time
+        environments:
+          type: array
+          description: The environments of the agent's project pipeline, in pipeline order.
+          items:
+            $ref: "#/components/schemas/AgentRegistryEnvironment"
+    AgentRegistryCreatedBy:
+      type: object
+      description: >-
+        The user who created the agent, from the requester recorded on its
+        AgentID. Omitted when it could not be resolved.
+      required:
+        - id
+        - displayName
+      properties:
+        id:
+          type: string
+        displayName:
+          type: string
+    AgentRegistryEnvironment:
+      type: object
+      description: The agent in one environment.
+      required:
+        - name
+        - displayName
+        - isProduction
+        - deploymentStatus
+        - llmProviders
+        - mcpServers
+      properties:
+        name:
+          type: string
+        displayName:
+          type: string
+        isProduction:
+          type: boolean
+        deploymentStatus:
+          type: string
+          description: >-
+            On the list (GET /orgs/{org}/agents?view=registry), the status comes from the
+            release binding alone: active means the binding is applied, not that the agent's
+            pods are ready, so an agent that is still starting or fails to start shows as
+            active. The single-agent view (GET .../agents/{agent}?view=registry) also checks
+            the pods and reports in-progress or failed for those.
+          enum:
+            - not-deployed
+            - in-progress
+            - active
+            - failed
+            - suspended
+          x-enum-varnames: [AgentRegistryEnvironmentDeploymentStatusNotDeployed, AgentRegistryEnvironmentDeploymentStatusInProgress, AgentRegistryEnvironmentDeploymentStatusActive, AgentRegistryEnvironmentDeploymentStatusFailed, AgentRegistryEnvironmentDeploymentStatusSuspended]
+        lastDeployedAt:
+          type: string
+          format: date-time
+          description: Absent when the agent was never deployed here.
+        llmProviders:
+          type: array
+          items:
+            $ref: "#/components/schemas/AgentRegistryResourceRef"
+        mcpServers:
+          type: array
+          items:
+            $ref: "#/components/schemas/AgentRegistryResourceRef"
+        governance:
+          $ref: "#/components/schemas/AgentRegistryGovernance"
+    AgentRegistryResourceRef:
+      type: object
+      description: An LLM provider or MCP server the agent can reach.
+      required:
+        - id
+        - displayName
+      properties:
+        id:
+          type: string
+        displayName:
+          type: string
+        tools:
+          type: array
+          description: >-
+            MCP servers on the single-agent view only: every tool discovered on
+            the server.
+          items:
+            type: string
+    AgentRegistryGovernance:
+      type: object
+      description: >-
+        The agent's governance in one environment, read from existing config.
+        Returned on the single-agent view (GET agent with `view=registry`) only.
+      required:
+        - llmConfigurations
+        - monitors
+      properties:
+        agentIdStatus:
+          type: string
+          description: The agent's AgentID here; absent when none was requested.
+          enum:
+            - pending
+            - in_progress
+            - completed
+            - failed
+          x-enum-varnames: [AgentRegistryGovernanceAgentIdStatusPending, AgentRegistryGovernanceAgentIdStatusInProgress, AgentRegistryGovernanceAgentIdStatusCompleted, AgentRegistryGovernanceAgentIdStatusFailed]
+        llmConfigurations:
+          type: array
+          description: The agent's LLM configurations here, each with its provider and guardrails.
+          items:
+            $ref: "#/components/schemas/AgentRegistryLLMConfiguration"
+        monitors:
+          type: array
+          items:
+            $ref: "#/components/schemas/AgentRegistryMonitor"
+        inboundSecurity:
+          $ref: "#/components/schemas/AgentRegistryInboundSecurity"
+          description: >-
+            Absent for an external agent, whose endpoint Agent Manager does not
+            serve, and when no endpoint security is saved for the environment.
+        unavailable:
+          type: array
+          description: >-
+            The sections that could not be read. Their fields are empty because
+            of that, not because nothing is configured.
+          items:
+            type: string
+            enum:
+              - identity
+              - endpointSecurity
+              - llmsAndMcpServers
+              - monitors
+              - a2aSkills
+        a2aSkills:
+          type: array
+          description: The skills on the agent's stored A2A card here; absent when there is no card.
+          items:
+            $ref: "#/components/schemas/AgentRegistryA2ASkill"
+    AgentRegistryLLMConfiguration:
+      type: object
+      description: One of the agent's LLM configurations in one environment.
+      required:
+        - name
+        - provider
+        - guardrails
+      properties:
+        name:
+          type: string
+          description: The configuration's name, as the agent's Configure page lists it.
+        provider:
+          $ref: "#/components/schemas/AgentRegistryResourceRef"
+        guardrails:
+          type: array
+          description: >-
+            Names of the guardrail policies that apply: those on this
+            configuration and those on its provider.
+          items:
+            type: string
+    AgentRegistryMonitor:
+      type: object
+      required:
+        - name
+        - displayName
+        - status
+      properties:
+        name:
+          type: string
+        displayName:
+          type: string
+        status:
+          type: string
+    AgentRegistryInboundSecurity:
+      type: object
+      description: Who may call the agent here, from the security on its endpoint.
+      required:
+        - apiKey
+        - oauth
+      properties:
+        apiKey:
+          type: boolean
+        oauth:
+          type: boolean
+    AgentRegistryA2ASkill:
+      type: object
+      required:
+        - id
+        - name
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        description:
+          type: string
+        tags:
+          type: array
+          items:
+            type: string
     AgentSummaryListResponse:
       type: object
       properties:
@@ -23945,3 +25338,936 @@ components:
         updatedAt:
           type: string
           format: date-time
+
+    # ---- Shadow Agent Discovery (platform agent listings) ----
+
+    ShadowProviderListResponse:
+      type: object
+      required: [providers, signals]
+      properties:
+        providers:
+          type: array
+          items:
+            $ref: "#/components/schemas/ShadowProviderSpec"
+        signals:
+          type: array
+          description: The evidence definitions, one per agent listing.
+          items:
+            $ref: "#/components/schemas/ShadowSignalDefinition"
+
+    ShadowProviderSpec:
+      type: object
+      required: [provider, displayName, description, endpoints, fields, permissions, docs, capabilities]
+      properties:
+        provider:
+          type: string
+          enum: [openai, anthropic, bedrock, google, foundry, custom, github]
+        displayName:
+          type: string
+        description:
+          type: string
+        endpoints:
+          type: array
+          items:
+            $ref: "#/components/schemas/ShadowEndpointSpec"
+        fields:
+          type: array
+          items:
+            $ref: "#/components/schemas/ShadowFieldSpec"
+        permissions:
+          type: array
+          items:
+            $ref: "#/components/schemas/ShadowPermissionSpec"
+        docs:
+          type: array
+          items:
+            type: string
+        credentialChoice:
+          $ref: "#/components/schemas/ShadowCredentialChoice"
+        sourceHost:
+          type: boolean
+          description: >-
+            A source repository host (GitHub). Its connection test is real; its source code
+            analysis is not available yet, so a scan records it as skipped.
+        capabilities:
+          type: array
+          description: What a scan lists, and the fields or options each capability needs.
+          items:
+            $ref: "#/components/schemas/ShadowCapabilitySpec"
+        notListed:
+          type: array
+          description: What a scan of the platform never reads or lists.
+          items:
+            type: string
+        setupSteps:
+          type: array
+          description: The steps to make the platform listable (Bring your own inventory), shown with what it lists.
+          items:
+            type: string
+        fileUpload:
+          type: boolean
+          description: >-
+            The platform's agents come from uploaded inventory files (Bring your own inventory): its
+            connection holds no credential, and no cloud scan or Run scan reads it.
+        inventoryFields:
+          type: array
+          description: >-
+            The inventory file format of a fileUpload platform, in column order: each field's exact column
+            name (CSV and Excel) and JSON key.
+          items:
+            $ref: "#/components/schemas/ShadowInventoryField"
+
+    ShadowInventoryField:
+      type: object
+      required: [name, required, description, example]
+      properties:
+        name:
+          type: string
+          description: The exact column name (CSV and Excel) and JSON key.
+        required:
+          type: boolean
+        description:
+          type: string
+        example:
+          type: string
+          description: An example value as it is written in a CSV or Excel cell.
+
+    ShadowInventoryProblem:
+      type: object
+      required: [row, message, leftOut]
+      properties:
+        row:
+          type: integer
+          format: int32
+          description: >-
+            For CSV and Excel, the spreadsheet row number (the header is row 1, the first agent row 2); for
+            JSON, the 1-based position in the agents array.
+        message:
+          type: string
+        leftOut:
+          type: boolean
+          description: >-
+            True when the problem left the agent out; false when the agent was saved without the value the
+            message names.
+
+    ShadowInventoryUploadResponse:
+      type: object
+      required: [scan, agentsRead, agentsSaved, leftOut, problems, problemCount, ignoredColumns]
+      properties:
+        scan:
+          $ref: "#/components/schemas/ShadowScanResponse"
+        agentsRead:
+          type: integer
+          format: int32
+          description: The agent rows or objects in the file.
+        agentsSaved:
+          type: integer
+          format: int32
+          description: The distinct agents saved.
+        leftOut:
+          type: integer
+          format: int32
+          description: The rows or objects left out, because they were invalid or repeated an id.
+        problems:
+          type: array
+          description: The first 50 problems found in the file, in file order.
+          items:
+            $ref: "#/components/schemas/ShadowInventoryProblem"
+        problemCount:
+          type: integer
+          format: int32
+          description: Every problem found in the file, including those beyond the first 50.
+        ignoredColumns:
+          type: array
+          description: Columns or keys that are not in the format, sorted (at most 100). They are ignored and never stored.
+          items:
+            type: string
+
+    ShadowCredentialChoice:
+      type: object
+      description: At least one of these fields must hold a credential (a value, or a stored secret).
+      required: [fields, message]
+      properties:
+        fields:
+          type: array
+          items:
+            type: string
+        message:
+          type: string
+
+    ShadowCapabilitySpec:
+      type: object
+      required: [key, title, description, signals, needs]
+      properties:
+        key:
+          type: string
+        title:
+          type: string
+        description:
+          type: string
+        signals:
+          type: array
+          description: Evidence codes this capability can produce.
+          items:
+            type: string
+        needs:
+          type: array
+          description: >-
+            Field or option keys that must all be present (a credential set, a key map with at least one key,
+            or a ticked checkbox) for the scan to list this.
+          items:
+            type: string
+
+    ShadowEndpointSpec:
+      type: object
+      required: [key, label, default, placeholders]
+      properties:
+        key:
+          type: string
+        label:
+          type: string
+        default:
+          type: string
+          description: The official base URL, or the official pattern with placeholders such as {region}.
+        placeholders:
+          type: array
+          items:
+            type: string
+        option:
+          type: string
+          description: The checkbox that enables this endpoint, if any.
+        fillFrom:
+          type: string
+          description: >-
+            For an endpoint with one placeholder: the list field whose items fill it (e.g. regions). The URL of one
+            value can be replaced; it is stored under the endpoint key "<key>@<value>".
+        fillExclude:
+          type: array
+          items:
+            type: string
+          description: Items of fillFrom the endpoint is not used for.
+        fillValues:
+          type: array
+          items:
+            type: string
+          description: Fixed values that fill the placeholder, instead of fillFrom.
+        advanced:
+          type: boolean
+          description: An endpoint the console keeps behind the "Advanced configuration" button.
+        help:
+          type: string
+          description: When to change the endpoint; the console shows it under the input.
+
+    ShadowFieldSpec:
+      type: object
+      required: [key, label, kind, required]
+      properties:
+        key:
+          type: string
+        label:
+          type: string
+        kind:
+          type: string
+          enum: [text, secret, textarea, list, checkbox, key_map]
+        required:
+          type: boolean
+        recommended:
+          type: boolean
+          description: The field is optional but recommended.
+        section:
+          type: string
+          description: A heading the field is shown under, for example "Services to scan".
+        advanced:
+          type: boolean
+          description: An optional setting the console keeps behind an "Advanced configuration" button.
+        placeholder:
+          type: string
+        help:
+          type: string
+        defaultBool:
+          type: boolean
+        option:
+          type: string
+          description: >-
+            The checkbox that shows this field, if any; "!key" shows it while the checkbox is not ticked.
+            A required field is required only while it is shown.
+
+    ShadowPermissionSpec:
+      type: object
+      required: [title, items]
+      properties:
+        title:
+          type: string
+        summary:
+          type: string
+          description: In one or two plain sentences, what Agent Manager does with this credential or source.
+        reads:
+          type: array
+          description: What Agent Manager reads with it.
+          items:
+            type: string
+        items:
+          type: array
+          description: How to create it and the permissions it needs.
+          items:
+            type: string
+        policy:
+          type: string
+          description: A ready-to-use role or policy document.
+        note:
+          type: string
+
+    ShadowSignalDefinition:
+      type: object
+      description: One kind of evidence that a platform lists an agent.
+      required: [code, provider, name, condition]
+      properties:
+        code:
+          type: string
+        provider:
+          type: string
+        name:
+          type: string
+        condition:
+          type: string
+          description: The listing call and the exact condition, in the platform's official field names.
+
+    ShadowAgentSummary:
+      type: object
+      required: [totalFindings, byProvider, onboarded, connections]
+      properties:
+        totalFindings:
+          type: integer
+          description: The agents found that their platforms still list, each agent once.
+        byProvider:
+          type: object
+          additionalProperties:
+            type: integer
+        onboarded:
+          type: integer
+          description: How many of those agents are onboarded as external agents.
+        connections:
+          type: integer
+        latestScan:
+          $ref: "#/components/schemas/ShadowScanResponse"
+
+    ShadowConnectionRequest:
+      type: object
+      required: [name, provider, settings]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        provider:
+          type: string
+          enum: [openai, anthropic, bedrock, google, foundry, custom, github]
+        endpoints:
+          type: object
+          description: Base URL per endpoint key; missing keys use the official default.
+          additionalProperties:
+            type: string
+        settings:
+          type: object
+          description: >-
+            Field values by the platform's field keys (see ShadowFieldSpec). Secret
+            fields are write-only; on update an empty or missing secret keeps the
+            stored one.
+          additionalProperties: true
+        removeSecrets:
+          type: array
+          description: >-
+            On update, optional secret fields whose stored value is removed (for example the AWS session
+            token). Required secrets cannot be removed.
+          items:
+            type: string
+
+    ShadowConnectionResponse:
+      type: object
+      required: [id, name, provider, endpoints, settings, secretHints, endpointWarnings, createdBy, createdAt, updatedAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        provider:
+          type: string
+        endpoints:
+          type: object
+          additionalProperties:
+            type: string
+        settings:
+          type: object
+          description: The non-secret field values.
+          additionalProperties: true
+        secretHints:
+          type: object
+          description: A redacted hint per stored secret field (e.g. "sk-a…wxyz"); values are never returned.
+          additionalProperties:
+            type: string
+        endpointWarnings:
+          type: array
+          description: Endpoints whose host is not an official host of the platform.
+          items:
+            type: string
+        lastTestedAt:
+          type: string
+          format: date-time
+        lastUploadAt:
+          type: string
+          format: date-time
+          description: >-
+            For a Bring your own inventory connection, when a file was last uploaded and saved. Absent for other
+            connections and before the first upload.
+        lastTest:
+          $ref: "#/components/schemas/ShadowConnectionTest"
+        createdBy:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    ShadowConnectionListResponse:
+      type: object
+      required: [connections]
+      properties:
+        connections:
+          type: array
+          items:
+            $ref: "#/components/schemas/ShadowConnectionResponse"
+
+    ShadowConnectionTest:
+      type: object
+      required: [ok, checks]
+      properties:
+        ok:
+          type: boolean
+        checks:
+          type: array
+          items:
+            $ref: "#/components/schemas/ShadowConnectionCheck"
+
+    ShadowConnectionCheck:
+      type: object
+      required: [name, outcome]
+      properties:
+        name:
+          type: string
+        outcome:
+          type: string
+        message:
+          type: string
+        unlocks:
+          type: array
+          description: The evidence this call provides, so a failed check says which agents a scan would miss.
+          items:
+            type: string
+
+    ShadowScanRequest:
+      type: object
+      properties:
+        connectionIds:
+          type: array
+          description: Connections to scan; all of the organization's when empty.
+          items:
+            type: string
+            format: uuid
+
+    ShadowScanResponse:
+      type: object
+      required: [id, status, connectionIds, results, findingsCount, requestedBy, createdAt, inventoryUpload]
+      properties:
+        id:
+          type: string
+          format: uuid
+        inventoryUpload:
+          type: boolean
+          description: >-
+            True for a scan created by uploading a Bring your own inventory file. Such scans are finished
+            when created and are never the summary's latestScan.
+        status:
+          type: string
+          description: >-
+            pending: a source code scan waiting for its results, until they are published or
+            uploaded or the scan is cancelled; queued and running: a cloud scan in progress.
+          enum: [pending, queued, running, succeeded, partial, failed]
+          x-enum-varnames: [ShadowScanResponseStatusPending, ShadowScanResponseStatusQueued, ShadowScanResponseStatusRunning, ShadowScanResponseStatusSucceeded, ShadowScanResponseStatusPartial, ShadowScanResponseStatusFailed]
+        connectionIds:
+          type: array
+          items:
+            type: string
+        options:
+          $ref: "#/components/schemas/ShadowScanOptions"
+        results:
+          type: array
+          items:
+            $ref: "#/components/schemas/ShadowScanConnectionResult"
+        findingsCount:
+          type: integer
+          description: Agents found, counted per connection.
+        requestedBy:
+          type: string
+        startedAt:
+          type: string
+          format: date-time
+        finishedAt:
+          type: string
+          format: date-time
+        createdAt:
+          type: string
+          format: date-time
+
+    ShadowScanOptions:
+      type: object
+      description: The choices made in Generate command for a source code scan. Cloud scans have none.
+      properties:
+        aiReview:
+          type: boolean
+          description: Matches the rules cannot prove go to the customer's LLM for review.
+        directUpload:
+          type: boolean
+          description: The scan command was given a scan token to publish its results with.
+
+    ShadowRunnerScanRequest:
+      type: object
+      description: The choices made in Generate command for a source code scan.
+      required: [aiReview]
+      properties:
+        aiReview:
+          type: boolean
+          description: Matches the rules cannot prove go to the customer's LLM for review.
+        directUpload:
+          type: boolean
+          default: false
+          description: >-
+            Issue a scan token so the scan command can publish its results itself. Without it
+            no token is issued, and the results file is uploaded from the console.
+
+    ShadowRunnerScanResponse:
+      type: object
+      description: |
+        The pending scan and the parts of the scan command that runs it. The
+        token is shown once.
+      required: [scanId, ampUrl, image]
+      properties:
+        scanId:
+          type: string
+          format: uuid
+        token:
+          type: string
+          description: The scan token the command publishes its results with. Only with directUpload.
+        expiresAt:
+          type: string
+          format: date-time
+          description: When the scan token expires. Only with directUpload.
+        ampUrl:
+          type: string
+          description: The Agent Manager address the scan command publishes to.
+        image:
+          type: string
+          description: The scan command's container image.
+
+    ShadowScanResultsRequest:
+      type: object
+      description: |
+        The results of a source code scan: the results object of the results
+        file the scan command saves, exactly as the command publishes it.
+      required: [complete, scannedRepositories, failedRepositories, agents]
+      properties:
+        complete:
+          type: boolean
+          description: The command listed every repository the platform's settings name.
+        scannedRepositories:
+          type: array
+          maxItems: 5000
+          description: The repositories scanned to the end.
+          items:
+            type: string
+        failedRepositories:
+          type: array
+          maxItems: 5000
+          description: The repositories the command could not scan.
+          items:
+            $ref: "#/components/schemas/ShadowScanResultsFailedRepository"
+        agents:
+          type: array
+          maxItems: 1000
+          description: The confirmed code agents.
+          items:
+            $ref: "#/components/schemas/ShadowScanResultsAgent"
+
+    ShadowScanResultsFailedRepository:
+      type: object
+      required: [name, reason]
+      properties:
+        name:
+          type: string
+        reason:
+          type: string
+
+    ShadowScanResultsAgent:
+      type: object
+      required: [externalId, name, repository, attributes, evidence]
+      properties:
+        externalId:
+          type: string
+          description: The command's stable ID of the agent.
+        name:
+          type: string
+        repository:
+          type: string
+          description: The repository the agent is in.
+        attributes:
+          type: object
+          additionalProperties: true
+          description: Allow-listed attributes; reviewedBy (rules or ai_review) is required.
+        evidence:
+          type: array
+          minItems: 1
+          maxItems: 50
+          items:
+            $ref: "#/components/schemas/ShadowScanResultsEvidence"
+
+    ShadowScanResultsEvidence:
+      type: object
+      required: [code, source, observed]
+      properties:
+        code:
+          type: string
+          description: An evidence code of the platform's provider, such as github.d1_agent_dependency.
+        source:
+          type: string
+          description: The file the evidence was found in.
+        observed:
+          type: object
+          additionalProperties: true
+
+    ShadowScanResultsResponse:
+      type: object
+      required: [scanId, status, findingsCount]
+      properties:
+        scanId:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum: [succeeded, partial, failed]
+          x-enum-varnames: [ShadowScanResultsResponseStatusSucceeded, ShadowScanResultsResponseStatusPartial, ShadowScanResultsResponseStatusFailed]
+        findingsCount:
+          type: integer
+          description: Agents saved.
+
+    ShadowScanListResponse:
+      type: object
+      required: [scans, total, limit, offset]
+      properties:
+        scans:
+          type: array
+          items:
+            $ref: "#/components/schemas/ShadowScanResponse"
+        total:
+          type: integer
+          description: All the organization's scans.
+        limit:
+          type: integer
+        offset:
+          type: integer
+
+    ShadowFindingClearResponse:
+      type: object
+      required: [deleted]
+      properties:
+        deleted:
+          type: integer
+          format: int32
+          description: How many agents were deleted.
+
+    ShadowScanClearResponse:
+      type: object
+      required: [deleted]
+      properties:
+        deleted:
+          type: integer
+          format: int32
+          description: How many scans were deleted.
+
+    ShadowScanConnectionResult:
+      type: object
+      required: [connectionId, connectionName, provider, outcome, findingsCount, calls]
+      properties:
+        connectionId:
+          type: string
+        connectionName:
+          type: string
+        provider:
+          type: string
+          description: Empty while the connection is queued.
+        outcome:
+          type: string
+          description: |
+            The connection's outcome. While the scan runs: queued (not started
+            yet; connectionName and provider are empty) or running (calls lists
+            the calls made so far). When the connection ends: ok, partial,
+            failed, auth_failed or skipped.
+        message:
+          type: string
+        findingsCount:
+          type: integer
+        calls:
+          type: array
+          items:
+            $ref: "#/components/schemas/ShadowScanCallResult"
+        startedAt:
+          type: string
+          format: date-time
+          description: When the scan worker started this connection. Cloud scans only.
+        finishedAt:
+          type: string
+          format: date-time
+          description: When this connection ended. Cloud scans only; a connection cancelled while it ran has none.
+        scannedRepositories:
+          type: array
+          description: The repositories a source code scan command scanned (GitHub repository names). Only the scan detail (GET a scan) includes them, never a list of scans. Cloud scans have none.
+          items:
+            type: string
+        failedRepositories:
+          type: array
+          description: The repositories a source code scan command could not scan. Only the scan detail (GET a scan) includes them, never a list of scans. Cloud scans have none.
+          items:
+            $ref: "#/components/schemas/ShadowScanFailedRepository"
+
+    ShadowScanFailedRepository:
+      type: object
+      required: [name, message]
+      properties:
+        name:
+          type: string
+        message:
+          type: string
+          description: Why the repository could not be scanned, scrubbed of anything credential-like.
+
+    ShadowScanCallResult:
+      type: object
+      required: [call, outcome, items]
+      properties:
+        call:
+          type: string
+        outcome:
+          type: string
+          enum: [ok, skipped, auth_failed, permission_denied, not_found, rate_limited, unsupported_response, failed]
+          x-enum-varnames: [ShadowScanCallResultOutcomeOk, ShadowScanCallResultOutcomeSkipped, ShadowScanCallResultOutcomeAuthFailed, ShadowScanCallResultOutcomePermissionDenied, ShadowScanCallResultOutcomeNotFound, ShadowScanCallResultOutcomeRateLimited, ShadowScanCallResultOutcomeUnsupportedResponse, ShadowScanCallResultOutcomeFailed]
+        message:
+          type: string
+        items:
+          type: integer
+
+    ShadowOwnerHint:
+      type: object
+      description: Who created the agent, only when its platform's agent listing says so (minimised personal data).
+      properties:
+        name:
+          type: string
+        email:
+          type: string
+        username:
+          type: string
+        type:
+          type: string
+        source:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+
+    ShadowFindingSummary:
+      type: object
+      description: >-
+        One agent a platform lists. When several connections found the same agent, this is its finding in the
+        connection that saw it last, and foundBy lists every connection.
+      required: [id, connectionId, connectionName, provider, kind, externalId, displayName, scope, state, ownerHint, firstSeenAt, lastSeenAt, present, foundBy, onboarded, hidden]
+      properties:
+        id:
+          type: string
+          format: uuid
+        connectionId:
+          type: string
+          format: uuid
+        connectionName:
+          type: string
+        provider:
+          type: string
+        kind:
+          type: string
+          enum: [platform_agent, runtime, code_agent]
+          description: >-
+            runtime is an AgentCore runtime or a Google Agent Runtime engine; platform_agent is any other agent
+            object a platform lists; code_agent is an agent found in a repository's source code by the source
+            code scan.
+        externalId:
+          type: string
+          description: The platform's own ID of the agent (agent ID, ARN or resource name).
+        displayName:
+          type: string
+        scope:
+          type: string
+          description: Where the agent lives at the platform (project, workspace, region or location).
+        state:
+          type: string
+          description: The agent's state as its platform reports it.
+        ownerHint:
+          $ref: "#/components/schemas/ShadowOwnerHint"
+        providerCreatedAt:
+          type: string
+          format: date-time
+        firstSeenAt:
+          type: string
+          format: date-time
+        lastSeenAt:
+          type: string
+          format: date-time
+        present:
+          type: boolean
+          description: False once a complete listing of its connection no longer returns the agent.
+        foundBy:
+          type: array
+          description: Every connection that found this agent.
+          items:
+            $ref: "#/components/schemas/ShadowFindingSource"
+        onboarded:
+          type: boolean
+          description: Whether the agent is onboarded as an external agent.
+        linkedProject:
+          type: string
+          description: The project of the external agent it was onboarded as.
+        linkedAgent:
+          type: string
+          description: The name of the external agent it was onboarded as.
+        onboardedAt:
+          type: string
+          format: date-time
+        reviewedBy:
+          type: string
+          description: >-
+            For code agents, who confirmed the agent: rules (the scan's rules) or ai_review (the customer's
+            LLM). Absent for other kinds.
+        hidden:
+          type: boolean
+          description: >-
+            The onboarded agent was removed from the unmanaged agents list. The list leaves it out; it can
+            still be opened by its ID.
+
+    ShadowFindingSource:
+      type: object
+      required: [findingId, connectionId, connectionName, present]
+      properties:
+        findingId:
+          type: string
+          format: uuid
+        connectionId:
+          type: string
+          format: uuid
+        connectionName:
+          type: string
+        present:
+          type: boolean
+
+    ShadowFindingListResponse:
+      type: object
+      required: [findings, total, limit, offset]
+      properties:
+        findings:
+          type: array
+          items:
+            $ref: "#/components/schemas/ShadowFindingSummary"
+        total:
+          type: integer
+        limit:
+          type: integer
+        offset:
+          type: integer
+
+    ShadowFindingSignal:
+      type: object
+      description: Evidence that a platform lists the agent.
+      required: [code, name, source, condition, observed, detectedAt]
+      properties:
+        code:
+          type: string
+        name:
+          type: string
+        source:
+          type: string
+        condition:
+          type: string
+        observed:
+          type: object
+          additionalProperties: true
+        detectedAt:
+          type: string
+          format: date-time
+
+    ShadowFindingRelation:
+      type: object
+      required: [findingId, relation]
+      properties:
+        findingId:
+          type: string
+        relation:
+          type: string
+        reason:
+          type: string
+        displayName:
+          type: string
+        provider:
+          type: string
+
+    ShadowFindingDetail:
+      allOf:
+        - $ref: "#/components/schemas/ShadowFindingSummary"
+        - type: object
+          required: [attributes, related, signals]
+          properties:
+            attributes:
+              type: object
+              description: What the platform's agent listing reports about the agent (allow-listed fields only).
+              additionalProperties: true
+            related:
+              type: array
+              description: Agents on other platforms that may be the same agent.
+              items:
+                $ref: "#/components/schemas/ShadowFindingRelation"
+            signals:
+              type: array
+              description: The evidence, one entry per listing that returned the agent.
+              items:
+                $ref: "#/components/schemas/ShadowFindingSignal"
+            onboardedBy:
+              type: string
+              description: Who onboarded the agent.
+
+    ShadowFindingHiddenRequest:
+      type: object
+      required: [hidden]
+      properties:
+        hidden:
+          type: boolean
+          description: true removes the onboarded agent from the unmanaged agents list; false puts it back.
+
+    ShadowOnboardingRequest:
+      type: object
+      required: [projectName, agentName]
+      properties:
+        projectName:
+          type: string
+          minLength: 1
+          maxLength: 255
+          description: The project the external agent is registered in.
+        agentName:
+          type: string
+          minLength: 1
+          maxLength: 255
+          description: The registered external agent's name.
