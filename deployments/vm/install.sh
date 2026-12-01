@@ -80,6 +80,7 @@ check_ports() {
 	for p in "$API_PORT" "$INTERNAL_PORT" "$GATEWAY_PORT"; do
 		case "$p" in
 			'' | *[!0-9]*) fail "port '$p' is not a number" ;;
+			0?*) fail "port '$p' has a leading zero; write it as a plain number" ;;
 		esac
 		[ "$p" -ge 1 ] && [ "$p" -le 65535 ] || fail "port $p is out of range (1-65535)"
 	done
@@ -146,6 +147,7 @@ public_url() {
 	# On a re-run, the URL already in amp.yaml wins over a detected one, so the
 	# gateway and console URLs keep matching the address people use.
 	if [ -f "$CONFIG" ]; then
+		[ -r "$CONFIG" ] || fail "$CONFIG exists but can't be read; run the installer as the user that owns it"
 		kept=$(sed -n 's/^[[:space:]]*public_url:[[:space:]]*//p' "$CONFIG" | head -1 | tr -d "\"'" | sed 's/[[:space:]]*#.*$//; s/[[:space:]]*$//')
 		if [ -n "$kept" ]; then
 			printf '%s' "${kept%/}"
