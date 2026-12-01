@@ -24,7 +24,9 @@ vi.mock("@agent-management-platform/views", () => ({
   useIsUIModuleInstalled: (id: string) => modules.installed.has(id),
 }));
 vi.mock("@agent-management-platform/auth", () => ({
-  useAuthHooks: () => ({ getToken: async () => "t", isAuthenticated: true, logout: vi.fn() }),
+  useAuthHooks: () => ({
+    getToken: async () => "t", isAuthenticated: true, logout: vi.fn(), userInfo: { orgId: "org-1" },
+  }),
 }));
 vi.mock("../../acp-core/hooks/telemetry", () => ({
   ConsoleAction: {}, markSessionExpired: vi.fn(), useTrack: () => ({ track: vi.fn() }),
@@ -152,13 +154,13 @@ describeQueryHooks("LLM provider queries", [
   {
     name: "useListLLMProxies",
     use: () => useListLLMProxies(projOnly, page),
-    api: m.listLLMProxies, args: [projOnly, page], key: ["llm-proxies", projOnly, page],
+    api: m.listLLMProxies, args: [projOnly, page], key: ["llm-proxies", "org-1", projOnly, page],
     idle: [() => useListLLMProxies({ projName: "" })],
   },
   {
     name: "useGetLLMProxy",
     use: () => useGetLLMProxy(proxy),
-    api: m.getLLMProxy, args: [proxy], key: ["llm-proxy", proxy],
+    api: m.getLLMProxy, args: [proxy], key: ["llm-proxy", "org-1", proxy],
     idle: [() => useGetLLMProxy({ ...proxy, proxyId: "" })],
   },
   {
@@ -183,7 +185,7 @@ describeQueryHooks("LLM provider queries", [
   {
     name: "useListLLMProxyAPIKeys",
     use: () => useListLLMProxyAPIKeys(proxy),
-    api: m.listLLMProxyAPIKeys, args: [proxy], key: ["llm-proxy-api-keys", "p", "px"],
+    api: m.listLLMProxyAPIKeys, args: [proxy], key: ["llm-proxy-api-keys", "org-1", "p", "px"],
     idle: [() => useListLLMProxyAPIKeys({ ...proxy, proxyId: "" })],
   },
 ], { setModulePresent });

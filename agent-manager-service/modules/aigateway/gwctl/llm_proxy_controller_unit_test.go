@@ -265,8 +265,10 @@ func TestUpdateLLMProxyRefusals(t *testing.T) {
 		{"proxy not found", "?project=checkout", proxyDocument(""), func(h *proxyHarness) {
 			h.proxies.GetByIDFunc = func(_, _ string) (*gwmodels.LLMProxy, error) { return nil, nil }
 		}, http.StatusNotFound},
-		{"name differs from the proxy", "?project=checkout",
-			strings.Replace(proxyDocument(""), `"name":"px"`, `"name":"other"`, 1), nil, http.StatusBadRequest},
+		{
+			"name differs from the proxy", "?project=checkout",
+			strings.Replace(proxyDocument(""), `"name":"px"`, `"name":"other"`, 1), nil, http.StatusBadRequest,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -300,7 +302,8 @@ func TestUpdateLLMProxyChecksBeforeWriting(t *testing.T) {
 		{"provider lookup fails", proxyDocument(""), func(h *proxyHarness) {
 			h.providers.GetByHandleFunc = func(_, _ string) (*gwmodels.LLMProvider, error) { return nil, boom }
 		}, http.StatusInternalServerError},
-		{"the proxy disappears while the gateways are checked",
+		{
+			"the proxy disappears while the gateways are checked",
 			proxyDocument(`,"gateways":["` + uuid.NewString() + `"]`), func(h *proxyHarness) {
 				calls := 0
 				h.proxies.GetByIDFunc = func(_, _ string) (*gwmodels.LLMProxy, error) {
@@ -310,7 +313,8 @@ func TestUpdateLLMProxyChecksBeforeWriting(t *testing.T) {
 					}
 					return &gwmodels.LLMProxy{UUID: proxyTestProxy, Handle: "px", ProjectUUID: proxyTestProject}, nil
 				}
-			}, http.StatusNotFound},
+			}, http.StatusNotFound,
+		},
 		{"the placement cannot be read", proxyDocument(`,"gateways":["` + uuid.NewString() + `"]`), func(h *proxyHarness) {
 			calls := 0
 			h.proxies.GetByIDFunc = func(_, _ string) (*gwmodels.LLMProxy, error) {
