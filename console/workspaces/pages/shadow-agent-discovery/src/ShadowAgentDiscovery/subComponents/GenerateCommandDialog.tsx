@@ -42,8 +42,8 @@ import { IssuedNotice, ScanOptions } from "./ScanCommandPanel";
  * AI-enhanced detection and direct upload, then copy the
  * docker command that scans the repositories on the customer's machine. The
  * command is composed from the connection's saved settings and the issued
- * scan; with direct upload it holds a scan token, so it lives only in this
- * dialog's state and is shown once.
+ * scan. With direct upload the scan token is shown once next to it (never in
+ * it), and lives only in this dialog's state.
  */
 export function GenerateCommandDialog({
   orgName,

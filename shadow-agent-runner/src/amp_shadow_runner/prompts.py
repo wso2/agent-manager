@@ -14,7 +14,10 @@
 # specific language governing permissions and limitations
 # under the License.
 
-"""Ask in the terminal for what a scan needs and Agent Manager never receives: the Git token and the LLM settings.
+"""Ask in the terminal for what a scan needs: the scan token, the Git token and the LLM settings.
+
+Agent Manager never receives the Git token or the LLM settings. The scan token is Agent Manager's own; it is
+asked for rather than put in the command, so it never lands in the shell history.
 
 The command reads each value from its environment variable, or else asks for it in its section of the
 output (see ``terminal``): ``  ? LLM model``. On a terminal a secret is read key by key and shown as dots
@@ -34,13 +37,16 @@ printed, logged or put in an error message: its row says only where it came from
 import getpass
 import os
 import sys
+import time
 import warnings
 from collections.abc import Callable, Mapping
+from datetime import UTC, datetime
 from urllib.parse import urlsplit
 
-from amp_shadow_runner.config import ConfigError, ScanConfig, _url
+from amp_shadow_runner.config import SCAN_TOKEN_ENV, ConfigError, ScanConfig, _url
 from amp_shadow_runner.keyboard import Keyboard, choose, keyboard_for, read_secret
 from amp_shadow_runner.llm import DEFAULT_LLM_URLS, LlmProvider, LlmSettings
+from amp_shadow_runner.scantoken import ScanTokenError, token_expiry
 from amp_shadow_runner.terminal import Mark, Ui, clean, number, plural
 
 Check = Callable[[str], str | None]
@@ -347,6 +353,72 @@ def llm_settings(
     if api_key is None:  # Only an optional secret is ever None.
         raise ConfigError(key_need)
     return LlmSettings(provider=provider, url=url, model=model, api_key=api_key)
+
+
+def scan_token(
+    config: ScanConfig,
+    ui: Ui | None = None,
+    *,
+    env: Mapping[str, str] | None = None,
+    is_tty: bool | None = None,
+    read: Callable[[str], str] | None = None,
+    keyboard: Keyboard | None = None,
+    now: Callable[[], float] = time.time,
+) -> tuple[str, datetime]:
+    """Return the scan token and its expiry for a command that uploads to Agent Manager (``AMP_URL`` is set),
+    in the Agent Manager section.
+
+    A token from ``AMP_SCAN_TOKEN`` (``config.token``, or else ``env``) is not asked for: its row shows when
+    it expires, so a token left in the shell from an earlier scan stands out. An expired one is kept, with
+    a warning mark (the scan then saves the results for the console). Otherwise the token is asked for with
+    hidden input; a token that is not a scan token, or has expired, is refused and asked for again. Without
+    a terminal it fails closed with ConfigError, saying to pass ``-e AMP_SCAN_TOKEN``. The token is never
+    shown.
+    """
+    ui = Ui() if ui is None else ui
+    env = os.environ if env is None else env
+
+    given, given_expiry = config.token, config.token_expires_at
+    if given is None or given_expiry is None:
+        given, given_expiry = env.get(SCAN_TOKEN_ENV, "").strip(), None
+        if given:
+            try:
+                given_expiry = token_expiry(given)
+            except ScanTokenError as exc:
+                raise ConfigError(str(exc)) from None
+    if given and given_expiry is not None:
+        ui.section("Agent Manager")
+        when = given_expiry.astimezone(UTC).strftime("%H:%M UTC")
+        if given_expiry.timestamp() <= now():
+            ui.row("Scan token", f"{ui.mark(Mark.WARN)} from {SCAN_TOKEN_ENV}, expired at {when}")
+        else:
+            ui.row("Scan token", f"{ui.mark(Mark.OK)} from {SCAN_TOKEN_ENV}, expires at {when}")
+        return given, given_expiry
+
+    def check(value: str) -> str | None:
+        try:
+            expires_at = token_expiry(value)
+        except ScanTokenError:
+            return "That is not a scan token. Copy the scan token from Agent Manager again."
+        if expires_at.timestamp() <= now():
+            return "The scan token has expired. Generate the command again in Agent Manager."
+        return None
+
+    ui.section("Agent Manager")
+    token = ask_secret(
+        "Scan token",
+        SCAN_TOKEN_ENV,
+        row="Scan token",
+        need="The scan token from Agent Manager is needed to upload the results.",
+        check=check,
+        env={},  # AMP_SCAN_TOKEN was handled above.
+        is_tty=is_tty,
+        read=read,
+        keyboard=keyboard,
+        ui=ui,
+    )
+    assert token is not None  # A required secret is returned or raises.
+    return token, token_expiry(token)
 
 
 def git_token(

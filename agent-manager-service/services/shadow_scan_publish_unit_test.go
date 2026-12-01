@@ -18,6 +18,7 @@ package services
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -33,6 +34,7 @@ import (
 
 	"github.com/wso2/agent-manager/agent-manager-service/audit"
 	"github.com/wso2/agent-manager/agent-manager-service/config"
+	"github.com/wso2/agent-manager/agent-manager-service/middleware/jwtassertion"
 	"github.com/wso2/agent-manager/agent-manager-service/models"
 	"github.com/wso2/agent-manager/agent-manager-service/repositories"
 	"github.com/wso2/agent-manager/agent-manager-service/repositories/repomocks"
@@ -45,8 +47,10 @@ var shadowPublishCreatedAt = time.Date(2026, 11, 17, 10, 0, 0, 0, time.UTC)
 // publishFixture is a pending scan of one connection and a repository that
 // holds them and records the publish.
 type publishFixture struct {
-	conn      models.ShadowConnection
-	scan      models.ShadowScan
+	conn models.ShadowConnection
+	scan models.ShadowScan
+	// token is the scan token issued for scan; publish sends it.
+	token     string
 	repo      *repomocks.ShadowAgentRepositoryMock
 	published *repositories.ShadowScanPublish
 }
@@ -55,9 +59,12 @@ func newPublishFixture(provider string, cfg models.ShadowConnectionConfig, opts 
 	f := &publishFixture{conn: models.ShadowConnection{
 		ID: uuid.New(), OUID: shadowTestOU, Name: "repos", Provider: provider, Config: cfg,
 	}}
+	f.token = "scan-token-" + uuid.NewString()
+	sum := sha256.Sum256([]byte(f.token))
 	f.scan = models.ShadowScan{
 		ID: uuid.New(), OUID: shadowTestOU, Status: models.ShadowScanPending,
 		ConnectionIDs: []string{f.conn.ID.String()}, Options: opts, CreatedAt: shadowPublishCreatedAt,
+		ScanTokenSHA256: sum[:],
 	}
 	f.repo = shadowRepoWith(f.conn)
 	f.repo.GetScanFunc = func(_ context.Context, ouID string, id uuid.UUID) (*models.ShadowScan, error) {
@@ -82,7 +89,15 @@ func newPublishFixture(provider string, cfg models.ShadowConnectionConfig, opts 
 	return f
 }
 
+// publish publishes req to the scan with its own scan token.
 func (f *publishFixture) publish(ctx context.Context, req *models.PublishShadowScanRequest) (*models.PublishShadowScanResponse, error) {
+	return f.publishWithToken(jwtassertion.ContextWithJWT(ctx, f.token), req)
+}
+
+// publishWithToken publishes req with whatever token ctx carries.
+func (f *publishFixture) publishWithToken(
+	ctx context.Context, req *models.PublishShadowScanRequest,
+) (*models.PublishShadowScanResponse, error) {
 	return newPublishSvc(f.repo).PublishRunnerScan(ctx, shadowTestOU, f.scan.ID, req)
 }
 
@@ -402,6 +417,49 @@ func TestShadowPublishRunnerScan_NotFound(t *testing.T) {
 	}
 	_, err = f.publish(auditableCtx(t), req)
 	require.ErrorIs(t, err, utils.ErrShadowScanNotFound, "deleted while publishing")
+}
+
+// A scan token publishes only to the scan it was issued for: a token of
+// another scan of the same organization, no token, or a scan that stores no
+// token hash (its results file is uploaded from the console) is refused before
+// anything is saved.
+func TestShadowPublishRunnerScan_TokenBoundToScan(t *testing.T) {
+	req := &models.PublishShadowScanRequest{Complete: true}
+	newFixture := func() *publishFixture {
+		f := newPublishFixture(models.ShadowProviderGitHub, models.ShadowConnectionConfig{Organization: "acme"},
+			models.ShadowScanOptions{DirectUpload: true})
+		f.repo.PublishScanResultsFunc = nil // reaching the save panics
+		return f
+	}
+
+	f := newFixture()
+	other := newFixture()
+	_, err := f.publishWithToken(jwtassertion.ContextWithJWT(auditableCtx(t), other.token), req)
+	require.ErrorIs(t, err, utils.ErrShadowScanTokenNotForScan, "another scan's token of the same org")
+
+	f = newFixture()
+	_, err = f.publishWithToken(jwtassertion.ContextWithJWT(auditableCtx(t), f.token+"x"), req)
+	require.ErrorIs(t, err, utils.ErrShadowScanTokenNotForScan, "a different token")
+
+	f = newFixture()
+	_, err = f.publishWithToken(auditableCtx(t), req)
+	require.ErrorIs(t, err, utils.ErrShadowScanTokenNotForScan, "no token in the request")
+
+	f = newFixture()
+	f.scan.ScanTokenSHA256 = nil
+	_, err = f.publish(auditableCtx(t), req)
+	require.ErrorIs(t, err, utils.ErrShadowScanTokenNotForScan, "a scan with no token hash")
+
+	f = newFixture()
+	f.scan.Status = models.ShadowScanFailed
+	_, err = f.publishWithToken(jwtassertion.ContextWithJWT(auditableCtx(t), other.token), req)
+	require.ErrorIs(t, err, utils.ErrShadowScanTokenNotForScan, "the token is checked before the scan's state")
+
+	f = newPublishFixture(models.ShadowProviderGitHub, models.ShadowConnectionConfig{Organization: "acme"},
+		models.ShadowScanOptions{DirectUpload: true})
+	_, err = f.publish(auditableCtx(t), req)
+	require.NoError(t, err, "the scan's own token")
+	require.NotNil(t, f.published)
 }
 
 func TestShadowPublishRunnerScan_Conflicts(t *testing.T) {

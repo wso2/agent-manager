@@ -203,6 +203,9 @@ var (
 	// ErrShadowScanSuperseded is a publish to a source code scan after a
 	// newer scan of the same connection published its results.
 	ErrShadowScanSuperseded = errors.New("a newer scan of this platform has already published results")
+	// ErrShadowScanTokenNotForScan is a publish with a scan token that was
+	// not issued for the scan it publishes to. Maps to 403.
+	ErrShadowScanTokenNotForScan = errors.New("the scan token was not issued for this scan")
 	// ErrA2AProxyOriginChangeNeedsAuthReset keeps a stored upstream secret from following the card URL to another origin. Maps to 409.
 	ErrA2AProxyOriginChangeNeedsAuthReset = errors.New(
 		"the stored upstream credential would be sent to the new card URL's origin; clear the upstream auth before moving the card to another origin, then enter it again",

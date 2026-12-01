@@ -30,16 +30,19 @@ export interface ScanCommandInput {
 export interface ScanCommandOptions {
   aiReview: boolean;
   /**
-   * The command uploads its results with a scan token. Off, it has no Agent
-   * Manager address or token and only saves the results file.
+   * The command uploads its results with a scan token, which it asks for
+   * (the token is never in the command, so never in the shell history). Off,
+   * it has no Agent Manager address or token and only saves the results file.
    */
   directUpload: boolean;
 }
 
-/** The parts the service issues for one scan; the token only with direct upload. */
+/**
+ * The parts of the command the service issues for one scan. The scan token
+ * is deliberately not one of them: it is shown apart from the command.
+ */
 export interface IssuedScan {
   ampUrl: string;
-  token?: string;
   scanId: string;
   image: string;
 }
@@ -66,8 +69,10 @@ function customURL(spec: Pick<ShadowProviderSpec, "endpoints">, input: ScanComma
 
 /**
  * The docker command that scans a GitHub connection on the
- * customer's machine. Until a scan is issued, the token, scan ID, Agent
- * Manager address and image are placeholders. Without direct upload the
+ * customer's machine. Until a scan is issued, the scan ID, Agent Manager
+ * address and image are placeholders. With direct upload it passes a bare
+ * `-e AMP_SCAN_TOKEN`: docker forwards the variable only when it is exported,
+ * and otherwise the command asks for the token. Without direct upload the
  * command has no Agent Manager address or token lines at all.
  */
 export function buildScanCommand(
@@ -97,7 +102,7 @@ export function buildScanCommand(
   const upload = options.directUpload
     ? [
         `-e AMP_URL=${issued ? shellQuote(issued.ampUrl) : "<amp-url>"}`,
-        `-e AMP_SCAN_TOKEN=${issued?.token ? shellQuote(issued.token) : "<scan-token>"}`,
+        "-e AMP_SCAN_TOKEN",
       ]
     : [];
   return [

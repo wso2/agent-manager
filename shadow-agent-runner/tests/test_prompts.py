@@ -16,8 +16,10 @@
 
 """amp_shadow_runner.prompts: secrets and LLM settings from the environment or a terminal prompt."""
 
+import base64
 import getpass
 import io
+import json
 import warnings
 from collections.abc import Callable
 from dataclasses import replace
@@ -27,7 +29,7 @@ import pytest
 
 from amp_shadow_runner.config import ConfigError, ScanConfig
 from amp_shadow_runner.llm import LlmSettings
-from amp_shadow_runner.prompts import Check, ask_secret, ask_value, git_token, llm_settings
+from amp_shadow_runner.prompts import Check, ask_secret, ask_value, git_token, llm_settings, scan_token
 from amp_shadow_runner.terminal import Ui
 from tests.test_keyboard import Keys
 from tests.test_terminal import screen
@@ -293,6 +295,77 @@ def test_https_does_not_warn() -> None:
     out = Log()
     git_token(replace(CONFIG, include_private=True), _ui(out), env={}, is_tty=True, read=Reader(SECRET))
     assert out.getvalue() == "\n◆ GitHub\n" + RECEIVED
+
+
+NOW = 1_900_000_000.0
+
+
+def _jwt(exp: float) -> str:
+    def b64(raw: bytes) -> str:
+        return base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
+
+    return ".".join([b64(b'{"alg":"RS256"}'), b64(json.dumps({"exp": exp}).encode()), b64(b"signature")])
+
+
+SCAN_TOKEN = _jwt(NOW + 3600)
+ASKS_FOR_TOKEN = replace(CONFIG, token=None, token_expires_at=None)
+
+
+def test_scan_token_is_asked_for_with_hidden_input() -> None:
+    out = Log()
+    reader = Reader(SCAN_TOKEN)
+    token, expires_at = scan_token(ASKS_FOR_TOKEN, _ui(out), env={}, is_tty=True, read=reader, now=lambda: NOW)
+    assert (token, expires_at) == (SCAN_TOKEN, datetime.fromtimestamp(NOW + 3600, UTC))
+    assert reader.prompts == ["  ? Scan token "]
+    assert out.getvalue() == f"\n◆ Agent Manager\n  Scan token  ✓ received ({len(SCAN_TOKEN)} characters)\n"
+    assert SCAN_TOKEN not in out.getvalue()
+
+
+def test_scan_token_from_env_is_not_asked_for_and_shows_its_expiry() -> None:
+    out = Log()
+    reader = Reader()
+    env = {"AMP_SCAN_TOKEN": SCAN_TOKEN}
+    token, expires_at = scan_token(ASKS_FOR_TOKEN, _ui(out), env=env, is_tty=True, read=reader, now=lambda: NOW)
+    assert (token, expires_at) == (SCAN_TOKEN, datetime.fromtimestamp(NOW + 3600, UTC))
+    assert reader.prompts == []
+    when = expires_at.strftime("%H:%M")
+    assert out.getvalue() == f"\n◆ Agent Manager\n  Scan token  ✓ from AMP_SCAN_TOKEN, expires at {when} UTC\n"
+    assert SCAN_TOKEN not in out.getvalue()
+
+
+def test_scan_token_from_the_config_keeps_an_expired_one_with_a_warning() -> None:
+    out = Log()
+    expires_at = datetime.fromtimestamp(NOW - 60, UTC)
+    config = replace(CONFIG, token=SCAN_TOKEN, token_expires_at=expires_at)
+    token, got = scan_token(config, _ui(out), env={}, is_tty=True, read=Reader(), now=lambda: NOW)
+    assert (token, got) == (SCAN_TOKEN, expires_at)
+    when = expires_at.strftime("%H:%M")
+    assert out.getvalue() == f"\n◆ Agent Manager\n  Scan token  ! from AMP_SCAN_TOKEN, expired at {when} UTC\n"
+
+
+def test_scan_token_from_env_that_is_not_a_token_fails_closed() -> None:
+    with pytest.raises(ConfigError, match="AMP_SCAN_TOKEN is not a valid scan token"):
+        scan_token(ASKS_FOR_TOKEN, _ui(), env={"AMP_SCAN_TOKEN": "not-a-token"}, is_tty=True, read=Reader())
+
+
+def test_scan_token_without_a_terminal_fails_closed() -> None:
+    with pytest.raises(ConfigError, match=r"scan token.*docker run -it.*-e AMP_SCAN_TOKEN\.$"):
+        scan_token(ASKS_FOR_TOKEN, _ui(), env={}, is_tty=False, read=Reader())
+
+
+def test_scan_token_that_is_not_a_token_or_expired_is_asked_again() -> None:
+    out = Log()
+    expired = _jwt(NOW - 1)
+    reader = Reader("not-a-token", expired, SCAN_TOKEN)
+    token, _ = scan_token(ASKS_FOR_TOKEN, _ui(out), env={}, is_tty=True, read=reader, now=lambda: NOW)
+    assert token == SCAN_TOKEN
+    assert "That is not a scan token." in out.getvalue()
+    assert "The scan token has expired." in out.getvalue()
+    assert expired not in out.getvalue()
+
+    with pytest.raises(ConfigError, match="has expired.*Stopped after 3 attempts") as info:
+        scan_token(ASKS_FOR_TOKEN, _ui(), env={}, is_tty=True, read=Reader(expired, expired, expired), now=lambda: NOW)
+    assert expired not in str(info.value)
 
 
 def _value(

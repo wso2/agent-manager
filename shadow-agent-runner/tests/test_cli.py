@@ -33,6 +33,7 @@ from amp_shadow_runner.config import ScanConfig
 from amp_shadow_runner.engine import ENGINE_VERSION, RULE_PACK_ID
 from amp_shadow_runner.exitcodes import ExitCode
 from amp_shadow_runner.pipeline import PublishInterrupted, UploadCancelled
+from amp_shadow_runner.scantoken import token_expiry
 from tests.test_config import _token
 
 
@@ -136,13 +137,16 @@ def test_scan_of_private_repos_without_a_terminal_or_token_exits_2(
 ) -> None:
     monkeypatch.setattr("amp_shadow_runner.pipeline.DEFAULT_REPORT_PATH", tmp_path / "report.json")
     monkeypatch.setenv("AMP_URL", "https://agent-manager.example.com")
-    monkeypatch.setenv("AMP_SCAN_TOKEN", _token(time.time() + 3600))
+    scan_token = _token(time.time() + 3600)
+    monkeypatch.setenv("AMP_SCAN_TOKEN", scan_token)
     monkeypatch.delenv("GITHUB_TOKEN", raising=False)
     monkeypatch.setattr(sys, "stdin", io.StringIO())  # Not a terminal.
     argv = ["scan", "--scan-id", "3f2b6c1e-8d4a-4f5b-9c7e-1a2b3c4d5e6f", "--github-org", "o", "--all-repos"]
     assert main([*argv, "--include-private"]) == ExitCode.CONFIG_ERROR
+    expires = token_expiry(scan_token).strftime("%H:%M")
     assert capsys.readouterr().err == (
-        "AMP shadow agent scan · o on github.com\n\n◆ GitHub\n\n"
+        "AMP shadow agent scan · o on github.com\n\n"
+        f"◆ Agent Manager\n  Scan token  ✓ from AMP_SCAN_TOKEN, expires at {expires} UTC\n\n◆ GitHub\n\n"
         "amp-shadow-runner: A GitHub token is needed for private repositories. "
         "Run it with docker run -it, or set GITHUB_TOKEN and pass it with -e GITHUB_TOKEN.\n"
     )

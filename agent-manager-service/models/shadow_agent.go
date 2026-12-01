@@ -259,6 +259,10 @@ type ShadowScan struct {
 	FinishedAt    *time.Time                   `gorm:"column:finished_at"`
 	CreatedAt     time.Time                    `gorm:"column:created_at;not null;default:NOW()"`
 	UpdatedAt     time.Time                    `gorm:"column:updated_at;not null;default:NOW()"`
+	// ScanTokenSHA256 is the SHA-256 of the scan token issued for a pending
+	// source code scan, so a publish is accepted only with that scan's own
+	// token. It is nil for every other scan, and is never sent to a client.
+	ScanTokenSHA256 []byte `gorm:"column:scan_token_sha256" json:"-"`
 }
 
 func (ShadowScan) TableName() string { return "shadow_scans" }

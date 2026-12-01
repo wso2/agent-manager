@@ -18,6 +18,8 @@ package services
 
 import (
 	"context"
+	"crypto/sha256"
+	"crypto/subtle"
 	"errors"
 	"fmt"
 	"strings"
@@ -27,6 +29,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/wso2/agent-manager/agent-manager-service/audit"
+	"github.com/wso2/agent-manager/agent-manager-service/middleware/jwtassertion"
 	"github.com/wso2/agent-manager/agent-manager-service/models"
 	"github.com/wso2/agent-manager/agent-manager-service/repositories"
 	sa "github.com/wso2/agent-manager/agent-manager-service/services/shadowagents"
@@ -57,13 +60,16 @@ var ErrShadowScanPublishDisabled = fmt.Errorf("%w: source code scan publishing i
 // token. Every agent must be valid, or nothing is saved. It is refused with
 // ErrShadowScanPublishDisabled while source code scans are turned off, and
 // with utils.ErrShadowScanTokenExpired for a scan older than a scan token
-// lives.
+// lives, and with utils.ErrShadowScanTokenNotForScan unless the request's
+// token is the one issued for this scan.
 func (s *shadowAgentService) PublishRunnerScan(
 	ctx context.Context, ouID string, scanID uuid.UUID, req *models.PublishShadowScanRequest,
 ) (*models.PublishShadowScanResponse, error) {
 	// The publish comes from a machine client with an organization's scan
 	// token and changes the organization's agents: no RBAC user is behind it.
-	return s.publishRunnerScan(ctx, ouID, scanID, req, s.now().UTC().Add(-shadowScanTokenLife),
+	scanToken := jwtassertion.GetJWTFromContext(ctx)
+	checkToken := func(scan *models.ShadowScan) error { return checkShadowScanToken(scan, scanToken) }
+	return s.publishRunnerScan(ctx, ouID, scanID, req, s.now().UTC().Add(-shadowScanTokenLife), checkToken,
 		audit.SurfaceOpt(audit.SurfacePublisher),
 		audit.Actor(audit.ActorService, buildTokenClientID(ctx), ""),
 		audit.AuthMethod("shadow-scan-token"),
@@ -77,15 +83,31 @@ func (s *shadowAgentService) PublishRunnerScan(
 func (s *shadowAgentService) UploadRunnerScanResults(
 	ctx context.Context, ouID string, scanID uuid.UUID, req *models.PublishShadowScanRequest,
 ) (*models.PublishShadowScanResponse, error) {
-	return s.publishRunnerScan(ctx, ouID, scanID, req, time.Time{})
+	return s.publishRunnerScan(ctx, ouID, scanID, req, time.Time{}, nil)
+}
+
+// checkShadowScanToken refuses a publish whose scan token was not issued for
+// scan: the scan stores the SHA-256 of its own token (none for a scan whose
+// results file is uploaded from the console), and a scan token otherwise
+// acts for every pending scan of its organization.
+func checkShadowScanToken(scan *models.ShadowScan, token string) error {
+	if token == "" || len(scan.ScanTokenSHA256) != sha256.Size {
+		return utils.ErrShadowScanTokenNotForScan
+	}
+	sum := sha256.Sum256([]byte(token))
+	if subtle.ConstantTimeCompare(sum[:], scan.ScanTokenSHA256) != 1 {
+		return utils.ErrShadowScanTokenNotForScan
+	}
+	return nil
 }
 
 // publishRunnerScan saves the results for the scan. A scan created at or
 // before tokenExpiredCreatedBy is refused (the zero time refuses none).
+// checkToken, when set, refuses a scan the caller's token was not issued for.
 // actor names who sent them in the audit record.
 func (s *shadowAgentService) publishRunnerScan(
 	ctx context.Context, ouID string, scanID uuid.UUID, req *models.PublishShadowScanRequest,
-	tokenExpiredCreatedBy time.Time, actor ...audit.Option,
+	tokenExpiredCreatedBy time.Time, checkToken func(*models.ShadowScan) error, actor ...audit.Option,
 ) (*models.PublishShadowScanResponse, error) {
 	if !s.runner.Enabled {
 		return nil, ErrShadowScanPublishDisabled
@@ -96,6 +118,11 @@ func (s *shadowAgentService) publishRunnerScan(
 	scan, err := s.GetScan(ctx, ouID, scanID)
 	if err != nil {
 		return nil, err
+	}
+	if checkToken != nil {
+		if err := checkToken(scan); err != nil {
+			return nil, err
+		}
 	}
 	if len(scan.ConnectionIDs) != 1 {
 		return nil, fmt.Errorf("%w: not a source code scan", utils.ErrShadowScanNotFound)

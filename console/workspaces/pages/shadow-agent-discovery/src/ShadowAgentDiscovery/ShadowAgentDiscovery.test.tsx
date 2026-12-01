@@ -2246,10 +2246,18 @@ describe("GenerateCommandDialog", () => {
     );
     const opts = hoisted.generate.mock.lastCall?.[1] as MutateOptions;
     act(() => opts.onSuccess(issuedScan()));
-    const code = (screen.getByText(/AMP_SCAN_TOKEN=tok-1/).textContent ?? "").replace(/ \\\n\s*/g, " ");
+    const code = (screen.getByText(/--scan-id s9/).textContent ?? "").replace(/ \\\n\s*/g, " ");
     expect(code).toContain("-e AMP_URL=https://amp.example.com");
-    expect(code).toContain("ghcr.io/wso2/scanner:1.0 scan --scan-id s9");
-    expect(screen.getByText(/Shown once: copy it now/)).toBeInTheDocument();
+    // The token is never in the command, which asks for it: it is shown on its own.
+    expect(code).toContain("-e AMP_SCAN_TOKEN ghcr.io/wso2/scanner:1.0 scan --scan-id s9");
+    expect(code).not.toContain("tok-1");
+    expect(screen.getByText("tok-1")).toBeInTheDocument();
+    expect(
+      screen.getByText(/Paste this when the command asks for the scan token\./),
+    ).toHaveTextContent(
+      "If AMP_SCAN_TOKEN is already set in your shell, run unset AMP_SCAN_TOKEN first",
+    );
+    expect(screen.getByText(/Shown once: copy the command and the scan token/)).toBeInTheDocument();
   });
 
   it("never shows a command again after closing, and closes only with Close", () => {
@@ -2263,7 +2271,7 @@ describe("GenerateCommandDialog", () => {
     act(() => opts.onSuccess(issuedScan({ token: "secret", expiresAt: "bad date" })));
     // The command is kept only in the dialog, not in the mutation cache.
     expect(hoisted.resetGenerate).toHaveBeenCalled();
-    expect(screen.getByText(/valid for 1 hour;/)).toBeInTheDocument();
+    expect(screen.getByText(/valid for 1 hour, and only for this scan;/)).toBeInTheDocument();
     fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
     expect(onClose).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
@@ -2275,7 +2283,7 @@ describe("GenerateCommandDialog", () => {
     rerender(
       <GenerateCommandDialog orgName="acme" target={target} spec={spec} onClose={onClose} />,
     );
-    expect(screen.queryByText(/AMP_SCAN_TOKEN=secret/)).not.toBeInTheDocument();
+    expect(screen.queryByText("secret")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Generate" })).toBeInTheDocument();
     // Reopened, direct upload is off again.
     expect(screen.getByRole("switch", { name: /^Upload results directly/ })).not.toBeChecked();
@@ -2494,10 +2502,11 @@ describe("ConnectionEditor (source code repositories)", () => {
     act(() => created.onSuccess({ id: "c9", name: "GitHub connection" }));
     const opts = hoisted.generate.mock.lastCall?.[1] as RunnerMutateOptions;
     act(() => opts.onSuccess(issuedScan()));
-    expect(commandText()).toContain("-e AMP_SCAN_TOKEN=tok-1");
+    expect(screen.getByText("tok-1")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("link", { name: /Back to Add a source/ }));
     fireEvent.click(screen.getByRole("button", { name: "Connect GitHub" }));
     expect(commandText()).not.toMatch(/tok-1|s9/);
+    expect(screen.queryByText("tok-1")).not.toBeInTheDocument();
     expect(screen.getByRole("switch", { name: /^Upload results directly/ })).not.toBeChecked();
     expect(screen.getByRole("button", { name: "Add source and get command" })).toBeEnabled();
   });
@@ -2590,7 +2599,7 @@ describe("ConnectionEditor (source code repositories)", () => {
     expect(screen.getByRole("switch", { name: /^Upload results directly/ })).not.toBeChecked();
     expect(commandText()).not.toMatch(/AMP_URL|AMP_SCAN_TOKEN/);
     fireEvent.click(screen.getByRole("switch", { name: /^Upload results directly/ }));
-    expect(commandText()).toContain("-e AMP_SCAN_TOKEN=<scan-token>");
+    expect(commandText()).toContain("-e AMP_SCAN_TOKEN <scanner-image> scan");
     fireEvent.change(screen.getByRole("textbox", { name: /Organization or user account/ }), {
       target: { value: "acme" },
     });
@@ -2629,10 +2638,11 @@ describe("ConnectionEditor (source code repositories)", () => {
     act(() => opts.onSuccess(issuedScan()));
     // Kept only in the page's state, not in the mutation cache.
     expect(hoisted.resetGenerate).toHaveBeenCalled();
-    expect(commandText()).toContain("-e AMP_SCAN_TOKEN=tok-1");
-    expect(commandText()).toContain("ghcr.io/wso2/scanner:1.0 scan --scan-id s9");
+    expect(commandText()).toContain("-e AMP_SCAN_TOKEN ghcr.io/wso2/scanner:1.0 scan --scan-id s9");
+    expect(commandText()).not.toContain("tok-1");
+    expect(screen.getByText("tok-1")).toBeInTheDocument();
     expect(commandText()).toContain("--ai-review");
-    expect(screen.getByText(/Shown once: copy it now/)).toBeInTheDocument();
+    expect(screen.getByText(/Shown once: copy the command and the scan token/)).toBeInTheDocument();
     expect(screen.getByRole("textbox", { name: /Organization or user account/ })).toBeDisabled();
     expect(
       screen.queryByRole("button", { name: "Add source and get command" }),

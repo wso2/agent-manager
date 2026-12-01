@@ -68,6 +68,7 @@ var migration060 = migration{
 				created_at     TIMESTAMPTZ NOT NULL DEFAULT NOW(),
 				updated_at     TIMESTAMPTZ NOT NULL DEFAULT NOW(),
 				options        JSONB NOT NULL DEFAULT '{}',
+				scan_token_sha256 BYTEA,
 				CONSTRAINT shadow_scans_status_check
 					CHECK (status IN ('pending', 'queued', 'running', 'succeeded', 'partial', 'failed'))
 			)`,
@@ -82,6 +83,10 @@ var migration060 = migration{
 				// Finds the pending scans to expire.
 				`CREATE INDEX IF NOT EXISTS idx_shadow_scans_pending
 				ON shadow_scans (created_at) WHERE status = 'pending'`,
+				// A scan token is bound to one scan: a token reused for a second
+				// scan fails to save instead of binding both.
+				`CREATE UNIQUE INDEX IF NOT EXISTS idx_shadow_scans_token_sha256
+				ON shadow_scans (scan_token_sha256) WHERE scan_token_sha256 IS NOT NULL`,
 				// present is false once a complete listing of the connection no
 				// longer returns the agent. linked_* and onboarded_* record the
 				// external agent it was onboarded as; hidden_* removes an

@@ -874,6 +874,8 @@ func writeShadowError(w http.ResponseWriter, r *http.Request, err error, fallbac
 		utils.WriteErrorResponse(w, http.StatusBadRequest, "Only an onboarded agent can be removed from the list")
 	case errors.Is(err, utils.ErrShadowConnectionNameTaken):
 		utils.WriteErrorResponse(w, http.StatusConflict, "A connection with this name already exists")
+	case errors.Is(err, utils.ErrShadowScanTokenNotForScan):
+		utils.WriteErrorResponse(w, http.StatusForbidden, "The scan token was not issued for this scan")
 	case errors.Is(err, utils.ErrShadowScanInProgress):
 		utils.WriteErrorResponse(w, http.StatusConflict, "A scan is already queued or running")
 	case errors.Is(err, utils.ErrShadowScanNotPending), errors.Is(err, utils.ErrShadowScanSuperseded),

@@ -230,6 +230,7 @@ func TestShadowPublishScanResults_ErrorStatuses(t *testing.T) {
 		{"already published", fmt.Errorf("%w: already published", utils.ErrShadowScanNotPending), http.StatusConflict},
 		{"newer scan published", utils.ErrShadowScanSuperseded, http.StatusConflict},
 		{"scan token outlived", utils.ErrShadowScanTokenExpired, http.StatusConflict},
+		{"token of another scan", utils.ErrShadowScanTokenNotForScan, http.StatusForbidden},
 		{"audit trail down", audit.ErrRecorderUnavailable, http.StatusServiceUnavailable},
 		{"other", fmt.Errorf("db down"), http.StatusInternalServerError},
 	}

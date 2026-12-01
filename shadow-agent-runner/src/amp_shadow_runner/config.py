@@ -48,6 +48,7 @@ agents as one upload takes."""
 MAX_AI_CHECKS = 10_000
 """The highest limit ``--max-ai-checks`` and ``AMP_AI_MAX_CHECKS`` take."""
 AI_CHECKS_ENV = "AMP_AI_MAX_CHECKS"
+SCAN_TOKEN_ENV = "AMP_SCAN_TOKEN"
 
 _COPY_AGAIN = "Copy the whole command from Agent Manager again."
 _SCAN_ID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.IGNORECASE)
@@ -66,8 +67,9 @@ class ConfigError(Exception):
 class ScanConfig:
     """Everything one scan needs. ``repr`` never shows the token.
 
-    ``amp_url``, ``token`` and ``token_expires_at`` are all set, or all None: the command uploads the results
-    directly only when Agent Manager put ``AMP_URL`` and ``AMP_SCAN_TOKEN`` in it.
+    The command uploads the results directly only when Agent Manager put ``AMP_URL`` in it. ``token`` and
+    ``token_expires_at`` are both set or both None, and set only with ``amp_url``: from ``AMP_SCAN_TOKEN``,
+    or else None until the scan asks for the token (``prompts.scan_token``).
     """
 
     amp_url: str | None
@@ -213,19 +215,22 @@ def agent_manager_env(
 
 
 def scan_agent_manager_env(env: Mapping[str, str] | None = None) -> tuple[str | None, str | None, datetime | None]:
-    """Return ``AMP_URL``, ``AMP_SCAN_TOKEN`` and the token's expiry for a scan, or three Nones without a token.
+    """Return ``AMP_URL``, ``AMP_SCAN_TOKEN`` and the token's expiry for a scan.
 
-    The token is optional: without it the results are only saved. With it, ``AMP_URL`` is required and the
-    token must be readable, but it may have expired (the scan then saves the results for the console).
-    Without a token ``AMP_URL`` is ignored. Raises ConfigError or ScanTokenError.
+    Without ``AMP_URL`` or ``AMP_SCAN_TOKEN`` the results are only saved: three Nones. ``AMP_URL`` alone
+    means the results are uploaded and the scan asks for the token: the URL and two Nones. A token needs
+    ``AMP_URL`` and must be readable, but it may have expired (the scan then saves the results for the
+    console). Raises ConfigError or ScanTokenError.
     """
     env = os.environ if env is None else env
-    token = env.get("AMP_SCAN_TOKEN", "").strip()
-    if not token:
-        return None, None, None
+    token = env.get(SCAN_TOKEN_ENV, "").strip()
     amp_url = env.get("AMP_URL", "")
     if not amp_url.strip():
-        raise ConfigError(f"AMP_URL is not set. {_COPY_AGAIN}")
+        if token:
+            raise ConfigError(f"AMP_URL is not set. {_COPY_AGAIN}")
+        return None, None, None
+    if not token:
+        return _url(amp_url, "AMP_URL"), None, None
     return _url(amp_url, "AMP_URL"), token, token_expiry(token)
 
 

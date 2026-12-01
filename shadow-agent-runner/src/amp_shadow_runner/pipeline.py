@@ -18,8 +18,10 @@
 
 1. ``build_scan_config`` has already checked the flags and, when the command has them, ``AMP_URL`` and the
    scan token. The report folder is checked next, before anything long.
-2. The Git token is asked for only when needed (``prompts.git_token``), then, with ``--ai-review``, the LLM
-   settings (``prompts.llm_settings``).
+2. With ``AMP_URL`` and no ``AMP_SCAN_TOKEN``, the scan token is asked for (``prompts.scan_token``), so it is
+   never in the command line or the shell history; a token from ``AMP_SCAN_TOKEN`` is shown with its expiry,
+   so one left over from an earlier scan stands out. Then the Git token is asked for only when needed
+   (``prompts.git_token``), then, with ``--ai-review``, the LLM settings (``prompts.llm_settings``).
 3. The repositories are listed or looked up, printed, and confirmed. Without a terminal the scan goes on
    only with ``--yes`` or ``AMP_SHADOW_YES=1``, and otherwise exits CONFIG_ERROR before any listing.
    Declining scans nothing: the scan in Agent Manager waits for results until it is cancelled there.
@@ -71,7 +73,7 @@ from amp_shadow_runner.httpclient import ProgressCallback
 from amp_shadow_runner.keyboard import read_fresh_line
 from amp_shadow_runner.llm import LlmClient, LlmSettings
 from amp_shadow_runner.progress import Progress
-from amp_shadow_runner.prompts import git_token, llm_settings
+from amp_shadow_runner.prompts import git_token, llm_settings, scan_token
 from amp_shadow_runner.publish import (
     MAX_AGENTS,
     LeftOut,
@@ -156,6 +158,7 @@ class ResultPublisher(Protocol):
 
 
 TokenPrompt = Callable[[ScanConfig, Ui], str | None]
+ScanTokenPrompt = Callable[[ScanConfig, Ui], tuple[str, datetime]]
 LlmPrompt = Callable[[ScanConfig, Ui], LlmSettings]
 SourceFactory = Callable[[ScanConfig, str | None], GitSource]
 PublisherFactory = Callable[[ScanConfig], ResultPublisher]
@@ -192,6 +195,7 @@ def run_scan(
     *,
     yes: bool = False,
     report_path: Path | None = None,
+    ask_scan_token: ScanTokenPrompt = scan_token,
     ask_token: TokenPrompt = git_token,
     ask_llm: LlmPrompt = llm_settings,
     make_llm: Callable[[LlmSettings], Completer] = LlmClient,
@@ -207,10 +211,10 @@ def run_scan(
 
     The report is written to ``report_path`` (default ``/out/report.json``) and the results file next to it.
 
-    Raises ConfigError (no terminal to confirm in, or from the token or LLM prompts) and ReportError (the
-    report folder is not writable) for the caller to print; every later failure is printed here. Ctrl-C
-    raises KeyboardInterrupt; UploadCancelled once the files are saved; PublishInterrupted once uploading
-    has started.
+    Raises ConfigError (no terminal to confirm in, or from the scan token, Git token or LLM prompts) and
+    ReportError (the report folder is not writable) for the caller to print; every later failure is printed
+    here. Ctrl-C raises KeyboardInterrupt; UploadCancelled once the files are saved; PublishInterrupted once
+    uploading has started.
     """
     stream = sys.stderr if out is None else out
     report_path = DEFAULT_REPORT_PATH if report_path is None else report_path
@@ -221,6 +225,10 @@ def run_scan(
     check_writable(report_path)
     ui.header(TITLE, f"{config.organization} on {_host(config.api_url)}")
     try:
+        if config.amp_url is not None:
+            # Asks for the token, or shows that it came from AMP_SCAN_TOKEN and when it expires.
+            scan_token_value, expires_at = ask_scan_token(config, ui)
+            config = replace(config, token=scan_token_value, token_expires_at=expires_at)
         token = ask_token(config, ui)
         settings = ask_llm(config, ui) if config.ai_review else None
         if not yes and not tty_now():

@@ -75,7 +75,7 @@ describe("buildScanCommand", () => {
         `  --user "$(id -u):$(id -g)" \\`,
         `  -v "$PWD:/out" \\`,
         "  -e AMP_URL=<amp-url> \\",
-        "  -e AMP_SCAN_TOKEN=<scan-token> \\",
+        "  -e AMP_SCAN_TOKEN \\",
         "  <scanner-image> scan \\",
         "  --scan-id <scan-id> \\",
         "  --github-org <organization> \\",
@@ -152,15 +152,25 @@ describe("buildScanCommand", () => {
     );
   });
 
-  it("fills in the issued values", () => {
+  it("fills in the issued values, but never the scan token", () => {
+    // The service's response, token included, as the panel passes it.
+    const issued = {
+      ampUrl: "https://amp.example.com",
+      token: "tok.en-1",
+      scanId: "s9",
+      image: "ghcr.io/wso2/scanner:1.0",
+    };
     const cmd = buildScanCommand(
       github,
       { settings: { organization: "acme", allRepositories: true }, endpoints: {} },
       direct,
-      { ampUrl: "https://amp.example.com", token: "tok.en-1", scanId: "s9", image: "ghcr.io/wso2/scanner:1.0" },
+      issued,
     );
     expect(cmd).toContain("-e AMP_URL=https://amp.example.com \\");
-    expect(cmd).toContain("-e AMP_SCAN_TOKEN=tok.en-1 \\");
+    // Passed through only when exported; else the command asks for it.
+    expect(cmd).toContain("-e AMP_SCAN_TOKEN \\");
+    expect(cmd).not.toContain("tok.en-1");
+    expect(cmd).not.toMatch(/AMP_SCAN_TOKEN=/);
     expect(cmd).toContain("ghcr.io/wso2/scanner:1.0 scan \\");
     expect(cmd).toContain("--scan-id s9 \\");
     expect(cmd).not.toMatch(/<[a-z-]+>/);

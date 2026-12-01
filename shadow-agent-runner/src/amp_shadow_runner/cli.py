@@ -144,8 +144,10 @@ def _add_upload_arguments(sub: argparse.ArgumentParser) -> None:
 def _add_scan_arguments(sub: argparse.ArgumentParser) -> None:
     sub.epilog = (
         "The scan saves report.json and results-<scan id>.json in /out. When Agent Manager's command sets "
-        "AMP_URL and AMP_SCAN_TOKEN, it then asks to upload the results; without them, upload the results "
-        f"file in Agent Manager ({CONSOLE_PLACE}). Agent Manager builds the whole command; copy it from there."
+        "AMP_URL, the scan first asks for the scan token Agent Manager showed with the command (hidden input; "
+        "an exported AMP_SCAN_TOKEN is used instead), and then asks to upload the results. Without AMP_URL, "
+        f"upload the results file in Agent Manager ({CONSOLE_PLACE}). Agent Manager builds the whole command; "
+        "copy it from there."
     )
     sub.add_argument("--scan-id", required=True, help="The scan ID that Agent Manager issued.")
     sub.add_argument(

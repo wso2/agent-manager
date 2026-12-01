@@ -18,6 +18,7 @@ package services
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -53,7 +54,8 @@ const (
 )
 
 // ShadowRunnerScan is a pending source code scan and the parts of the scan
-// command that runs it. The token is handed out once and never stored; it is
+// command that runs it. The token is handed out once and never stored (only
+// its SHA-256, which binds it to the scan); it is
 // empty, with a zero ExpiresAt, when the scan was created without direct
 // upload.
 type ShadowRunnerScan struct {
@@ -268,6 +270,11 @@ func (s *shadowAgentService) createPendingRunnerScan(
 		Options:       opts,
 		Results:       []models.ShadowScanConnectionResult{},
 		RequestedBy:   audit.BuildEvent(ctx, audit.ActionShadowScanTokenIssue).ActorID,
+	}
+	if token != "" {
+		// Only its hash is kept, so a publish can be bound to this scan.
+		sum := sha256.Sum256([]byte(token))
+		scan.ScanTokenSHA256 = sum[:]
 	}
 	if err := s.repo.CreatePendingScan(ctx, scan); err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {

@@ -60,7 +60,7 @@ func TestMigration060CreatesShadowAgentDiscovery(t *testing.T) {
 			col("findings_count", "integer", "NO", "0"), col("requested_by", "text", "NO", empty),
 			col("claimed_until", ts, "YES", ""), col("attempts", "integer", "NO", "0"),
 			col("started_at", ts, "YES", ""), col("finished_at", ts, "YES", ""), created, updated,
-			col("options", "jsonb", "NO", obj),
+			col("options", "jsonb", "NO", obj), col("scan_token_sha256", "bytea", "YES", ""),
 		},
 		"shadow_findings": {
 			id, col("ou_id", "text", "NO", ""), col("connection_id", "uuid", "NO", ""),
@@ -100,6 +100,21 @@ func TestMigration060CreatesShadowAgentDiscovery(t *testing.T) {
 	pending := uuid.New()
 	exec(t, g, scan, pending, "org-060", "pending")
 	require.Error(t, g.Exec(scan, uuid.New(), "org-060", "replaced").Error, "only the known statuses are allowed")
+
+	// A pending scan keeps the SHA-256 of its scan token, never the token.
+	assert.EqualValues(t, 1, count(`SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = 'public'
+		AND table_name = 'shadow_scans' AND column_name = 'scan_token_sha256' AND data_type = 'bytea'
+		AND is_nullable = 'YES'`))
+	assert.Zero(t, count(`SELECT COUNT(*) FROM shadow_scans WHERE id = ? AND scan_token_sha256 IS NOT NULL`, pending),
+		"a scan created without a token has no hash")
+	exec(t, g, `UPDATE shadow_scans SET scan_token_sha256 = sha256('scan-token'::bytea) WHERE id = ?`, pending)
+	assert.EqualValues(t, 32, count(`SELECT octet_length(scan_token_sha256) FROM shadow_scans WHERE id = ?`, pending))
+	// One token hash binds one scan; scans without a token may share NULL.
+	withHash := `INSERT INTO shadow_scans (id, ou_id, status, scan_token_sha256) VALUES (?, 'org-060', 'pending', sha256(?::bytea))`
+	require.Error(t, g.Exec(withHash, uuid.New(), "scan-token").Error, "a token hash already bound to a scan is refused")
+	exec(t, g, withHash, uuid.New(), "other-scan-token")
+	exec(t, g, scan, uuid.New(), "org-060", "pending")
+	exec(t, g, scan, uuid.New(), "org-060", "pending")
 
 	// At most one queued or running scan per org; pending scans do not count.
 	exec(t, g, scan, uuid.New(), "org-060", "queued")

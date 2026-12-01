@@ -20,6 +20,7 @@ package tests
 
 import (
 	"context"
+	"crypto/sha256"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -50,14 +51,31 @@ const (
 )
 
 // claimsMiddleware puts the claims *current points at on every request, as
-// the JWT middleware does for a verified token.
-func claimsMiddleware(current **jwtassertion.TokenClaims) jwtassertion.Middleware {
+// the JWT middleware does for a verified token, with the raw token *raw.
+func claimsMiddleware(current **jwtassertion.TokenClaims, raw *string) jwtassertion.Middleware {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			ctx := jwtassertion.ContextWithTokenClaimsAndScope(r.Context(), *current)
+			ctx = jwtassertion.ContextWithJWT(ctx, *raw)
 			next.ServeHTTP(w, r.WithContext(ctx))
 		})
 	}
+}
+
+// pendingScanWithToken creates a pending scan of conn whose scan token is
+// token, as creating a scan command does.
+func pendingScanWithToken(
+	t *testing.T, repo repositories.ShadowAgentRepository, ouID string, connID uuid.UUID, token string,
+) *models.ShadowScan {
+	t.Helper()
+	hash := sha256.Sum256([]byte(token))
+	scan := &models.ShadowScan{
+		ID: uuid.New(), OUID: ouID, Status: models.ShadowScanPending, ConnectionIDs: []string{connID.String()},
+		Options: models.ShadowScanOptions{DirectUpload: true}, ScanTokenSHA256: hash[:],
+	}
+	require.NoError(t, repo.CreatePendingScan(context.Background(), scan))
+	t.Cleanup(func() { db.GetDB().Exec("DELETE FROM shadow_scans WHERE id = ?", scan.ID) })
+	return scan
 }
 
 func adminScopes() string {
@@ -101,15 +119,14 @@ func TestShadowScanPublishThroughTheRouteStack(t *testing.T) {
 	}
 	require.NoError(t, repo.CreateConnection(ctx, conn))
 	t.Cleanup(func() { _, _ = repo.DeleteConnection(context.Background(), ouID, conn.ID) })
-	scan := &models.ShadowScan{
-		ID: uuid.New(), OUID: ouID, Status: models.ShadowScanPending, ConnectionIDs: []string{conn.ID.String()},
-	}
-	require.NoError(t, repo.CreateScan(ctx, scan))
-	t.Cleanup(func() { db.GetDB().Exec("DELETE FROM shadow_scans WHERE id = ?", scan.ID) })
+	const scanToken, otherScanToken = "scan-token-1", "scan-token-2"
+	scan := pendingScanWithToken(t, repo, ouID, conn.ID, scanToken)
+	otherScan := pendingScanWithToken(t, repo, ouID, conn.ID, otherScanToken)
 
 	var current *jwtassertion.TokenClaims
+	raw := scanToken
 	app := apitestutils.MakeAppClientWithDeps(t, wiring.TestClients{OpenChoreoClient: apitestutils.CreateMockOpenChoreoClient()},
-		claimsMiddleware(&current))
+		claimsMiddleware(&current, &raw))
 	exp := jwt.RegisteredClaims{ExpiresAt: jwt.NewNumericDate(time.Now().Add(time.Hour))}
 	body := `{"complete":true,"scannedRepositories":["acme/agent"],"failedRepositories":[],
 		"agents":[{"externalId":"acme/agent:agent.py","name":"agent","repository":"agent",
@@ -149,13 +166,20 @@ func TestShadowScanPublishThroughTheRouteStack(t *testing.T) {
 		code, resp := publish(claims)
 		assert.Equal(t, http.StatusForbidden, code, "%s: %s", name, resp)
 	}
+	scanTokenClaims := &jwtassertion.TokenClaims{
+		OuId: ouID, ClientID: shadowScanTokenClient, Scope: rbac.ShadowAgentPublish.Scope(), RegisteredClaims: exp,
+	}
+	// A valid scan token of the same organization, issued for another scan.
+	raw = otherScanToken
+	code, resp := publish(scanTokenClaims)
+	assert.Equal(t, http.StatusForbidden, code, "another scan's token: %s", resp)
+	raw = scanToken
+
 	got, err := repo.GetScan(ctx, ouID, scan.ID)
 	require.NoError(t, err)
 	require.Equal(t, models.ShadowScanPending, got.Status, "a refused token changes nothing")
 
-	code, resp := publish(&jwtassertion.TokenClaims{
-		OuId: ouID, ClientID: shadowScanTokenClient, Scope: rbac.ShadowAgentPublish.Scope(), RegisteredClaims: exp,
-	})
+	code, resp = publish(scanTokenClaims)
 	require.Equal(t, http.StatusOK, code, resp)
 	assert.Contains(t, resp, `"status":"succeeded"`)
 	assert.Contains(t, resp, `"findingsCount":1`)
@@ -174,6 +198,10 @@ func TestShadowScanPublishThroughTheRouteStack(t *testing.T) {
 	code, resp = publish(current)
 	assert.Equal(t, http.StatusConflict, code, resp)
 	assert.Contains(t, resp, "already published")
+
+	got, err = repo.GetScan(ctx, ouID, otherScan.ID)
+	require.NoError(t, err)
+	assert.Equal(t, models.ShadowScanPending, got.Status, "the other scan is untouched")
 }
 
 // TestShadowScanUploadByAUserThroughTheRouteStack uploads a results file the
@@ -207,8 +235,9 @@ func TestShadowScanUploadByAUserThroughTheRouteStack(t *testing.T) {
 		Sub: "admin-user", OuId: ouID, OuHandle: "acme-org", ClientID: "amp-console", Scope: adminScopes(),
 		RegisteredClaims: exp,
 	}
+	raw := "user-token"
 	app := apitestutils.MakeAppClientWithDeps(t, wiring.TestClients{OpenChoreoClient: apitestutils.CreateMockOpenChoreoClient()},
-		claimsMiddleware(&current))
+		claimsMiddleware(&current, &raw))
 	body := `{"complete":true,"scannedRepositories":["acme/agent"],"failedRepositories":[],
 		"agents":[{"externalId":"acme/agent:agent.py","name":"agent","repository":"agent",
 		"attributes":{"reviewedBy":"rules"},

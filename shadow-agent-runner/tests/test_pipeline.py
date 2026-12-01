@@ -45,6 +45,7 @@ from amp_shadow_runner.pipeline import (
     assume_yes,
     run_scan,
 )
+from amp_shadow_runner.prompts import scan_token
 from amp_shadow_runner.publish import PublishError, PublishResult, build_body
 from amp_shadow_runner.report import EXPORT_IGNORE_NOTE, Report, ReportError, read_report
 from amp_shadow_runner.results import RESULTS_FORMAT, parse_results, results_path
@@ -194,6 +195,8 @@ class Run:
         self.out: io.StringIO = Log()
         self.asked: list[tuple[str, list[str]]] = []
         """Each prompt asked, with the Git host calls made before it."""
+        self.git_token_config: ScanConfig | None = None
+        """The configuration the Git token was asked for with."""
 
     def __call__(
         self,
@@ -219,8 +222,15 @@ class Run:
         def is_tty() -> bool:
             return ttys.pop(0) if ttys else tty
 
-        def ask_token(_config: ScanConfig, _ui: Ui) -> str | None:
+        def ask_scan_token(config: ScanConfig, _ui: Ui) -> tuple[str, datetime]:
+            if config.token is not None and config.token_expires_at is not None:
+                return config.token, config.token_expires_at  # From AMP_SCAN_TOKEN: not asked for.
+            self.asked.append(("ask_scan_token", list(self.source.calls)))
+            return SCAN_TOKEN, datetime.fromtimestamp(clock() + 3600, UTC)
+
+        def ask_token(config: ScanConfig, _ui: Ui) -> str | None:
             self.asked.append(("ask_token", list(self.source.calls)))
+            self.git_token_config = config
             return token
 
         def ask_llm(_config: ScanConfig, _ui: Ui) -> LlmSettings:
@@ -231,6 +241,7 @@ class Run:
             config or _config(),
             yes=yes,
             report_path=self.report_path,
+            ask_scan_token=ask_scan_token,
             ask_token=ask_token,
             ask_llm=ask_llm,
             make_llm=lambda _settings: self.llm,
@@ -806,6 +817,60 @@ def test_llm_settings_are_asked_after_the_token_and_before_listing(tmp_path: Pat
     expected: list[tuple[str, list[str]]] = [("ask_token", []), ("ask_llm", [])] if ai_review else [("ask_token", [])]
     assert run.asked == expected
     assert run.source.calls[0] == "list_all"
+
+
+def test_the_scan_token_is_asked_for_first_when_the_command_has_none(tmp_path: Path) -> None:
+    run = Run(tmp_path, FakeSource(RepositoryList((_repo("a"),)), {"a": {"agent.py": AGENT}}))
+    assert run(_config(token=None, token_expires_at=None, ai_review=True)) == ExitCode.OK
+    assert run.asked == [("ask_scan_token", []), ("ask_token", []), ("ask_llm", [])]
+    assert run.git_token_config is not None and run.git_token_config.token == SCAN_TOKEN
+    assert len(run.publisher.bodies) == 1, "the results are uploaded with the token that was asked for"
+
+
+@pytest.mark.parametrize(
+    "changes", [{}, {"amp_url": None, "token": None, "token_expires_at": None}], ids=["from env", "save only"]
+)
+def test_the_scan_token_is_not_asked_for_with_one_or_without_agent_manager(
+    tmp_path: Path, changes: dict[str, Any]
+) -> None:
+    run = Run(tmp_path, FakeSource(RepositoryList((_repo("a"),)), {"a": {"agent.py": AGENT}}))
+    assert run(_config(**changes)) == ExitCode.OK
+    assert run.asked == [("ask_token", [])]
+
+
+@pytest.mark.parametrize(
+    ("expires_in", "row"), [(3600, "✓ from AMP_SCAN_TOKEN, expires at"), (-1, "! from AMP_SCAN_TOKEN, expired at")]
+)
+def test_a_scan_token_from_the_environment_shows_its_expiry(tmp_path: Path, expires_in: int, row: str) -> None:
+    run = Run(tmp_path, FakeSource(RepositoryList((_repo("a"),)), {"a": {"agent.py": AGENT}}))
+    expires_at = datetime.fromtimestamp(T0 + expires_in, UTC)
+    run_scan(
+        _config(token_expires_at=expires_at),
+        report_path=run.report_path,
+        ask_scan_token=lambda c, u: scan_token(c, u, env={}, now=lambda: T0),
+        ask_token=lambda _c, _u: None,
+        make_source=lambda _config, _token: run.source,
+        make_publisher=lambda _config: run.publisher,
+        yes=True,
+        clock=lambda: T0,
+        out=run.out,
+    )
+    assert f"\n◆ Agent Manager\n  Scan token  {row} {expires_at.strftime('%H:%M')} UTC\n" in run.text
+    assert SCAN_TOKEN not in run.text
+
+
+def test_no_terminal_for_the_scan_token_fails_closed_before_listing(tmp_path: Path) -> None:
+    run = Run(tmp_path, FakeSource(RepositoryList((_repo("a"),))))
+    with pytest.raises(ConfigError, match="-e AMP_SCAN_TOKEN"):
+        run_scan(
+            _config(token=None, token_expires_at=None),
+            report_path=run.report_path,
+            ask_scan_token=lambda c, u: scan_token(c, u, env={}, is_tty=False),
+            make_source=lambda _config, _token: run.source,
+            out=run.out,
+        )
+    assert run.source.calls == []
+    assert not run.results_path.exists()
 
 
 def test_noterminal_is_found_only_after_the_llm_settings_are_asked(tmp_path: Path) -> None:

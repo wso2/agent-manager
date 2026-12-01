@@ -18,6 +18,7 @@ package services
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"net/http"
@@ -104,6 +105,10 @@ func TestShadowCreateRunnerScan_CreatesPendingScanAndReturnsParts(t *testing.T) 
 	assert.Equal(t, shadowTestOU, created.OUID)
 	assert.Equal(t, []string{conn.ID.String()}, created.ConnectionIDs)
 	assert.Equal(t, models.ShadowScanOptions{AIReview: true, DirectUpload: true}, created.Options)
+	wantHash := sha256.Sum256([]byte(shadowScanTestToken))
+	assert.Equal(t, wantHash[:], created.ScanTokenSHA256, "the scan keeps the token's hash")
+	assert.NotContains(t, string(created.ScanTokenSHA256), shadowScanTestToken, "and never the token")
+	assert.NotContains(t, fmt.Sprintf("%+v", *created), shadowScanTestToken)
 	assert.Equal(t, created.ID, got.ScanID)
 	assert.Equal(t, shadowScanTestToken, got.Token)
 	assert.Equal(t, exp, got.ExpiresAt)
@@ -147,6 +152,7 @@ func TestShadowCreateRunnerScan_WithoutDirectUploadIssuesNoToken(t *testing.T) {
 	require.NotNil(t, created)
 	assert.Equal(t, models.ShadowScanPending, created.Status)
 	assert.Equal(t, models.ShadowScanOptions{AIReview: true}, created.Options, "directUpload is stored as false")
+	assert.Nil(t, created.ScanTokenSHA256, "no token, so no token hash")
 	assert.Equal(t, created.ID, got.ScanID)
 	assert.Empty(t, got.Token)
 	assert.True(t, got.ExpiresAt.IsZero())

@@ -20,7 +20,7 @@ amp-shadow-runner scan --scan-id <id> --github-org <org> --all-repos
 amp-shadow-runner upload --scan-id <id> [/out/results-<id>.json | /out/report.json]
 ```
 
-Agent Manager builds the `scan` command, so its options match what the console shows. With **Upload results directly** on, the command also sets `AMP_URL` (the Agent Manager address) and `AMP_SCAN_TOKEN` (the scan token, valid for 1 hour). Without them the scan only saves the results; with them the token must be the one Agent Manager issued, but it may expire during the scan (see [Results](#results)).
+Agent Manager builds the `scan` command, so its options match what the console shows. With **Upload results directly** on, the command also sets `AMP_URL` (the Agent Manager address) and passes `-e AMP_SCAN_TOKEN` with no value. Agent Manager shows the scan token (valid for 1 hour, and only for this scan) once, next to the command, and the scan asks for it first, with hidden input, so it never lands in the shell history. An exported `AMP_SCAN_TOKEN` is used without asking, and the scan shows when it expires, so one left over from an earlier scan stands out (run `unset AMP_SCAN_TOKEN` first to be asked); without a terminal and without it, the scan stops before listing anything. Without `AMP_URL` the scan only saves the results. The token must be the one Agent Manager issued, but it may expire during the scan (see [Results](#results)).
 
 | Option | Meaning |
 |---|---|
@@ -71,6 +71,9 @@ A scan in a terminal, with a scan token, looks like this:
 ```text
 AMP shadow agent scan · wso2 on github.com
 
+◆ Agent Manager
+  Scan token  ✓ received (1,021 characters)
+
 ◆ AI-enhanced detection
   Provider   openai · https://api.openai.com/v1
   Model      gpt-4o-mini
@@ -115,10 +118,10 @@ Without a scan token, the Done section ends with the next step instead:
 
 Colour is used only in a terminal, and not when `NO_COLOR` is set; the symbols become ASCII (`*`, `v`, `!`, `x`, `?`) when the terminal is not UTF-8. Without a terminal (`docker run` without `-t`, or CI), the output has the same sections in plain lines, with no colour, cursor movement or times, and each step of a repository (downloading, scanning, AI check) on a line of its own.
 
-`upload` uploads a saved `results-<scan id>.json` (or a `report.json`, from which it builds the same body) with a scan token, such as after a network failure. It needs `AMP_URL` and `AMP_SCAN_TOKEN`, with at least a minute left on the token, and the file must be for the scan ID given. Without a usable token, upload the results file in Agent Manager instead. In the folder that holds the file:
+`upload` uploads a saved `results-<scan id>.json` (or a `report.json`, from which it builds the same body) with a scan token, such as after a network failure. It needs `AMP_URL` and `AMP_SCAN_TOKEN` (export it first, for example with `read -rs AMP_SCAN_TOKEN && export AMP_SCAN_TOKEN`, so it stays out of the shell history), with at least a minute left on the token, and the file must be for the scan ID given. Without a usable token, upload the results file in Agent Manager instead. In the folder that holds the file:
 
 ```bash
-docker run --rm -it --user "$(id -u):$(id -g)" -v "$PWD:/out" -e AMP_URL=… -e AMP_SCAN_TOKEN=… <image> upload --scan-id <id> /out/results-<id>.json
+docker run --rm -it --user "$(id -u):$(id -g)" -v "$PWD:/out" -e AMP_URL=… -e AMP_SCAN_TOKEN <image> upload --scan-id <id> /out/results-<id>.json
 ```
 
 Only certain agents are in the results: those the rules prove, and, with AI-enhanced detection, those it confirms. Agents in test code never are. Each scan accepts results once.

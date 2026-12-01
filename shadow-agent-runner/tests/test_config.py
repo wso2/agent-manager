@@ -70,7 +70,7 @@ def _command(*lines: str) -> str:
             '--user "$(id -u):$(id -g)"',
             '-v "$PWD:/out"',
             f"-e AMP_URL={AMP_URL}",
-            f"-e AMP_SCAN_TOKEN={TOKEN}",
+            "-e AMP_SCAN_TOKEN",  # The token is passed through only when exported, else asked for.
             "ghcr.io/wso2/amp-shadow-runner:1.0.0 scan",
             f"--scan-id {SCAN_ID}",
             *lines,
@@ -291,13 +291,23 @@ def test_bad_environment_is_refused(env: dict[str, str], message: str) -> None:
     assert _refuse(_scan("--github-org", "o", "--all-repos"), env).startswith(message)
 
 
-@pytest.mark.parametrize(
-    "env",
-    [{}, {"AMP_URL": AMP_URL}, {"AMP_URL": AMP_URL, "AMP_SCAN_TOKEN": " \n"}, {"AMP_URL": "not a url"}],
-)
-def test_without_a_scan_token_the_scan_only_saves(env: dict[str, str]) -> None:
+@pytest.mark.parametrize("env", [{}, {"AMP_SCAN_TOKEN": " \n"}, {"AMP_URL": " "}])
+def test_without_agent_manager_the_scan_only_saves(env: dict[str, str]) -> None:
     config = _config(_scan("--github-org", "o", "--all-repos"), env)
     assert (config.amp_url, config.token, config.token_expires_at) == (None, None, None)
+
+
+@pytest.mark.parametrize("env", [{"AMP_URL": AMP_URL}, {"AMP_URL": AMP_URL + "/", "AMP_SCAN_TOKEN": " \n"}])
+def test_amp_url_without_a_scan_token_uploads_and_asks_for_the_token(env: dict[str, str]) -> None:
+    # The console's command passes AMP_SCAN_TOKEN only when it is exported; else the scan asks for it.
+    config = _config(_scan("--github-org", "o", "--all-repos"), env)
+    assert (config.amp_url, config.token, config.token_expires_at) == (AMP_URL, None, None)
+
+
+def test_amp_url_without_a_scan_token_is_still_checked() -> None:
+    assert _refuse(_scan("--github-org", "o", "--all-repos"), {"AMP_URL": "agent-manager.example.com"}).startswith(
+        "AMP_URL must start with http://"
+    )
 
 
 @pytest.mark.parametrize("exp", [NOW - 1, NOW + 60])

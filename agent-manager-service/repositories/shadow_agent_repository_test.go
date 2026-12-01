@@ -20,6 +20,7 @@ package repositories
 
 import (
 	"context"
+	"crypto/sha256"
 	"testing"
 	"time"
 
@@ -1709,6 +1710,17 @@ func TestShadowCreatePendingScan(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, models.ShadowScanPending, got.Status)
 	assert.False(t, got.CreatedAt.IsZero())
+	assert.Empty(t, got.ScanTokenSHA256, "a scan created without a token has no token hash")
+
+	hash := sha256.Sum256([]byte("scan-token"))
+	withToken := &models.ShadowScan{
+		ID: uuid.New(), OUID: ou, Status: models.ShadowScanPending,
+		ConnectionIDs: []string{c.ID.String()}, ScanTokenSHA256: hash[:],
+	}
+	require.NoError(t, repo.CreatePendingScan(ctx, withToken))
+	got, err = repo.GetScan(ctx, ou, withToken.ID)
+	require.NoError(t, err)
+	assert.Equal(t, hash[:], got.ScanTokenSHA256, "the token hash is stored with the scan")
 
 	other := &models.ShadowScan{
 		ID: uuid.New(), OUID: "ou-" + uuid.NewString(), Status: models.ShadowScanPending,
