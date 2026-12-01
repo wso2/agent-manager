@@ -6,6 +6,7 @@
   "type": "module",
   "files": [
     "eslint.config.js",
+    "license-header.js",
     "README.md"
   ],
   "keywords": [
