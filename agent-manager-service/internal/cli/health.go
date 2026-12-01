@@ -38,7 +38,9 @@ func healthCmd(args []string) error {
 		return errUsage
 	}
 	if *url == "" {
-		cfg := config.GetConfig()
+		// Only the listen address matters here, so settings the server would
+		// refuse don't stop the check.
+		cfg := config.Unchecked()
 		*url = healthURL(cfg.ServerHost, cfg.ServerPort)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), *timeout)

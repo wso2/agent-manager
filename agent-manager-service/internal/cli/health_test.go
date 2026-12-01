@@ -20,7 +20,12 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"testing"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/wso2/agent-manager/agent-manager-service/config"
 )
 
 func TestHealthURL(t *testing.T) {
@@ -66,4 +71,28 @@ func TestHealthCmd(t *testing.T) {
 	if err := healthCmd([]string{"extra"}); !errors.Is(err, errUsage) {
 		t.Errorf("extra argument: got %v, want errUsage", err)
 	}
+}
+
+func TestHealthCmdDefaultsToTheServerPort(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/healthz" {
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	u, err := url.Parse(srv.URL)
+	require.NoError(t, err)
+
+	// Registered first, so it runs after Setenv restores the environment.
+	t.Cleanup(func() { _ = config.LoadUnchecked("") })
+	t.Setenv("SERVER_HOST", "")
+	t.Setenv("SERVER_PORT", u.Port())
+	require.NoError(t, config.LoadUnchecked(""))
+
+	require.NoError(t, healthCmd(nil))
+}
+
+func TestHealthCmdRejectsABadURL(t *testing.T) {
+	err := healthCmd([]string{"--url", "http://[::1"})
+	require.ErrorContains(t, err, "invalid --url")
 }
