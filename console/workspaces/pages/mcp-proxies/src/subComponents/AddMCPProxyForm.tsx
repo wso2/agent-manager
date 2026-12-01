@@ -41,11 +41,13 @@ import { Edit } from "@wso2/oxygen-ui-icons-react";
 import { TextInput, useFormValidation } from "@agent-management-platform/views";
 import { useUnsavedChangesGuard } from "@agent-management-platform/shared-component";
 import { z } from "zod";
-import { type EndpointDraft } from "./EndpointFormFields";
+import { type EndpointDraft, SAMPLE_MCP_SERVER_URL } from "./EndpointFormFields";
 import { EndpointsEditorSection } from "./EndpointsEditorSection";
 import { draftToEndpoint } from "./mcpEndpoints";
 
 const DEFAULT_PROXY_VERSION = "1.0.0";
+// What "Try with sample URL" names the server, unless the user already named it.
+const SAMPLE_PROXY_NAME = "Sample MCP Server";
 // Matches the service's handle length limit (agent-manager-service/services/mcp_proxy_service.go).
 const MAX_HANDLE_LENGTH = 100;
 
@@ -140,6 +142,26 @@ export function AddMCPProxyForm({
   const [endpoints, setEndpoints] = useState<EndpointDraft[]>([]);
   const [addOpen, setAddOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
+  // True while the add form was opened by "Try with sample URL", so it opens on the
+  // sample server; cleared when that form closes.
+  const [addWithSample, setAddWithSample] = useState(false);
+
+  const handleAddOpenChange = useCallback((open: boolean) => {
+    setAddOpen(open);
+    if (!open) setAddWithSample(false);
+  }, []);
+
+  // Opens the add form on the sample MCP server, and names the server after it unless the
+  // user already named it, so the whole form is ready to create.
+  const handleTrySampleUrl = useCallback(() => {
+    setAddWithSample(true);
+    setAddOpen(true);
+    if (!proxyName) {
+      setProxyName(SAMPLE_PROXY_NAME);
+      if (!proxyContext) setProxyContext(contextFor(SAMPLE_PROXY_NAME));
+      if (!handleEdited) setHandle(toHandle(SAMPLE_PROXY_NAME));
+    }
+  }, [proxyName, proxyContext, handleEdited, contextFor]);
 
   const { errors, validateField, validateForm, setFieldError } =
     useFormValidation<VersionFormValues>(addMCPProxySchema);
@@ -366,12 +388,14 @@ export function AddMCPProxyForm({
             endpoints={endpoints}
             onEndpointsChange={setEndpoints}
             addOpen={addOpen}
-            onAddOpenChange={setAddOpen}
+            onAddOpenChange={handleAddOpenChange}
             editingId={editingId}
             onEditingIdChange={setEditingId}
             emptyStateText={emptyStateText}
             onEndpointAdded={handleEndpointAdded}
             maxEndpoints={maxEndpoints}
+            onTrySampleUrl={handleTrySampleUrl}
+            addInitialUrl={addWithSample ? SAMPLE_MCP_SERVER_URL : undefined}
           />
         </Stack>
       </Form.Stack>
