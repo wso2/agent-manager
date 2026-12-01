@@ -30,7 +30,7 @@ type DeploymentSummary struct {
 	Status string `json:"status"`
 	// Gateway virtual host
 	Vhost *string `json:"vhost,omitempty"`
-	// Why the status is what it is, when there is something to say - the gateway's error code for FAILED (for a Model, MODEL_ROUTE_ACCESS_DENIED or MODEL_VALIDATION_FAILED), DEPLOYMENT_TIMEOUT, or why a redeploy is waiting.
+	// Why the status is what it is, when there is something to say. It starts with a code, optionally followed by \": \" and the gateway's detail. FAILED: the gateway's error code (for a Model, MODEL_ROUTE_ACCESS_DENIED or MODEL_VALIDATION_FAILED; GATEWAY_PROCESSING_ERROR), with the gateway's detail when it sends one, e.g. \"MODEL_VALIDATION_FAILED: spec.endpoints[1]: model endpoint 'partners' has no transformer for provider 'anthropic-prod'\"; or DEPLOYMENT_TIMEOUT. DEPLOYED Model: NOT_SERVED_ON_ENDPOINTS when the gateway left the Model off some of its endpoints after the deploy (a provider or policy change), e.g. \"NOT_SERVED_ON_ENDPOINTS: partners: <why>\"; it clears when the gateway serves it on all of them again. Also why a redeploy is waiting.
 	Reason *string `json:"reason,omitempty"`
 }
 

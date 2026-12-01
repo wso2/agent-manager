@@ -499,7 +499,7 @@ func TestApplyAckUndeploy(t *testing.T) {
 }
 
 func TestFailStaleTransitional(t *testing.T) {
-	repo := NewDeploymentRepo(db.GetDB())
+	repo := NewDeploymentRepo(db.GetDB()).(*DeploymentRepo)
 	stale, fresh, staleUndeploy, deployed := seedPlacement(t, gwmodels.KindLLMProvider),
 		seedPlacement(t, gwmodels.KindLLMProvider), seedPlacement(t, gwmodels.KindLLMProvider),
 		seedPlacement(t, gwmodels.KindLLMProvider)
@@ -531,7 +531,7 @@ func TestFailStaleTransitional(t *testing.T) {
 
 // The sweeper's UPDATE re-checks its guard after waiting on the row lock, so an ack that commits first wins.
 func TestFailStaleTransitionalDoesNotOverwriteAConcurrentAck(t *testing.T) {
-	repo := NewDeploymentRepo(db.GetDB())
+	repo := NewDeploymentRepo(db.GetDB()).(*DeploymentRepo)
 	p := seedPlacement(t, gwmodels.KindLLMProvider)
 	deployment := startDeploy(t, p)
 	backdate(t, p, 10*time.Minute)
@@ -553,7 +553,7 @@ func TestFailStaleTransitionalDoesNotOverwriteAConcurrentAck(t *testing.T) {
 }
 
 func TestFailStaleTransitionalWithTwoSweepers(t *testing.T) {
-	repo := NewDeploymentRepo(db.GetDB())
+	repo := NewDeploymentRepo(db.GetDB()).(*DeploymentRepo)
 	var placements []gwmodels.Placement
 	for range 5 {
 		p := seedPlacement(t, gwmodels.KindLLMProvider)
@@ -580,7 +580,7 @@ func TestFailStaleTransitionalWithTwoSweepers(t *testing.T) {
 
 // The gateway pulls before it acks, so a deploy is served while it is DEPLOYING; an undeploy is never served.
 func TestGetPullable(t *testing.T) {
-	repo := NewDeploymentRepo(db.GetDB())
+	repo := NewDeploymentRepo(db.GetDB()).(*DeploymentRepo)
 	pull := func(p gwmodels.Placement) *gwmodels.Deployment {
 		deployment, err := repo.GetPullable(context.Background(), p.OUID, p.ArtifactUUID, p.GatewayUUID.String())
 		require.NoError(t, err)
@@ -615,7 +615,7 @@ func TestGetPullable(t *testing.T) {
 }
 
 func TestPlacedGateways(t *testing.T) {
-	repo := NewDeploymentRepo(db.GetDB())
+	repo := NewDeploymentRepo(db.GetDB()).(*DeploymentRepo)
 	p := seedPlacement(t, gwmodels.KindLLMProvider)
 	deployment := startDeploy(t, p)
 
@@ -644,7 +644,7 @@ func TestGetStatusRecordWithNoRow(t *testing.T) {
 // Delete refuses the deployment a placed or held row points at, under the row's lock, and detaches an UNDEPLOYED
 // row instead of cascading it away.
 func TestDeleteKeepsTheStatusRow(t *testing.T) {
-	repo := NewDeploymentRepo(db.GetDB())
+	repo := NewDeploymentRepo(db.GetDB()).(*DeploymentRepo)
 	p := seedPlacement(t, gwmodels.KindLLMProvider)
 	deployment := startDeploy(t, p)
 	id, artifact := deployment.DeploymentID.String(), p.ArtifactUUID.String()
@@ -707,7 +707,7 @@ func TestStatusRecordsForReadsSeveralArtifacts(t *testing.T) {
 	insertPendingRow(t, first)
 	insertPendingRow(t, second)
 	insertPendingRow(t, other)
-	repo := NewDeploymentRepo(db.GetDB())
+	repo := NewDeploymentRepo(db.GetDB()).(*DeploymentRepo)
 
 	rows, err := repo.StatusRecordsFor(context.Background(), first.OUID,
 		[]uuid.UUID{first.ArtifactUUID, second.ArtifactUUID, other.ArtifactUUID})
@@ -721,4 +721,59 @@ func TestStatusRecordsForReadsSeveralArtifacts(t *testing.T) {
 	rows, err = repo.StatusRecordsFor(context.Background(), first.OUID, nil)
 	require.NoError(t, err)
 	assert.Empty(t, rows)
+}
+
+func TestApplyAckFailureDetail(t *testing.T) {
+	p := seedPlacement(t, gwmodels.KindModel)
+	deployment := startDeploy(t, p)
+	ack := deployAck(deployment.DeploymentID, gwmodels.DeploymentAckStatusFailed, "MODEL_VALIDATION_FAILED")
+	ack.ErrorMessage = "spec.endpoints[1]: model endpoint 'partners' has no transformer for provider 'anthropic-prod'"
+	assert.True(t, applyAck(t, p, ack, nil))
+	row := statusRow(t, p)
+	assert.Equal(t, gwmodels.DeploymentStatusFailed, row.Status)
+	assert.Equal(t, "MODEL_VALIDATION_FAILED: "+ack.ErrorMessage, row.StatusReason,
+		"the reason starts with the code, then the gateway's detail")
+}
+
+func TestApplyModelServing(t *testing.T) {
+	repo := NewDeploymentRepo(db.GetDB()).(*DeploymentRepo)
+	ctx := context.Background()
+	serving := func(p gwmodels.Placement, notServed ...gwmodels.ModelNotServed) bool {
+		t.Helper()
+		changed, err := repo.ApplyModelServing(ctx, p.GatewayUUID.String(), gwmodels.ModelServing{
+			ArtifactID: p.ArtifactUUID.String(), NotServed: notServed,
+		})
+		require.NoError(t, err)
+		return changed
+	}
+	left := gwmodels.ModelNotServed{Endpoint: "partners", Reason: "accessControl refuses POST /v1/messages"}
+
+	t.Run("a deployed Model shows the endpoints it is left off, and clears when served again", func(t *testing.T) {
+		p := seedPlacement(t, gwmodels.KindModel)
+		deployment := startDeploy(t, p)
+		require.True(t, applyAck(t, p, deployAck(deployment.DeploymentID, gwmodels.DeploymentAckStatusSuccess, ""), nil))
+
+		assert.True(t, serving(p, left))
+		assert.False(t, serving(p, left), "the same report twice changes nothing")
+		row := statusRow(t, p)
+		assert.Equal(t, gwmodels.DeploymentStatusDeployed, row.Status, "a Model left off one endpoint stays DEPLOYED")
+		assert.Equal(t, "NOT_SERVED_ON_ENDPOINTS: partners: accessControl refuses POST /v1/messages", row.StatusReason)
+
+		assert.True(t, serving(p))
+		assert.Empty(t, statusRow(t, p).StatusReason)
+	})
+	t.Run("a deploy in flight or failed keeps its own status and reason", func(t *testing.T) {
+		p := seedPlacement(t, gwmodels.KindModel)
+		deployment := startDeploy(t, p)
+		assert.False(t, serving(p, left), "an unacked deploy is not reported on")
+		require.True(t, applyAck(t, p, deployAck(deployment.DeploymentID, gwmodels.DeploymentAckStatusFailed, "MODEL_VALIDATION_FAILED"), nil))
+		assert.False(t, serving(p, left))
+		assert.Equal(t, "MODEL_VALIDATION_FAILED", statusRow(t, p).StatusReason)
+	})
+	t.Run("only Models", func(t *testing.T) {
+		p := seedPlacement(t, gwmodels.KindLLMProvider)
+		deployment := startDeploy(t, p)
+		require.True(t, applyAck(t, p, deployAck(deployment.DeploymentID, gwmodels.DeploymentAckStatusSuccess, ""), nil))
+		assert.False(t, serving(p, left), "a report naming another kind's artifact changes nothing")
+	})
 }

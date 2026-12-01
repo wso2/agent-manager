@@ -110,6 +110,24 @@ type DeploymentAck struct {
 	Status       string    `json:"status"`       // "success" or "failed"
 	PerformedAt  time.Time `json:"performedAt"`
 	ErrorCode    string    `json:"errorCode,omitempty"`
+	// ErrorMessage is a failed deploy's detail, when the gateway names it (a Model's validation errors, naming the
+	// endpoint and provider). Gateways before it send none.
+	ErrorMessage string `json:"errorMessage,omitempty"`
+}
+
+// ModelNotServed is one endpoint a deployed Model names but the gateway does not serve it on, and why.
+type ModelNotServed struct {
+	Endpoint string `json:"endpoint"`
+	Reason   string `json:"reason"`
+}
+
+// ModelServing is a gateway's "model.serving" message: the endpoints a deployed Model is left off, sent when that
+// changes after the Model's deploy (a provider or policy change) and after every connect. Empty means served on
+// every endpoint it names.
+type ModelServing struct {
+	ArtifactID string           `json:"artifactId"`
+	Handle     string           `json:"handle"`
+	NotServed  []ModelNotServed `json:"notServed"`
 }
 
 // ControlPlaneDeployment is one GET /api/internal/v1/deployments entry, in the gateway's shape.

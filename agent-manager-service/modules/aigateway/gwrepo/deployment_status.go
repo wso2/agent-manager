@@ -22,6 +22,7 @@ import (
 	"fmt"
 	"log/slog"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwerr"
@@ -230,7 +231,7 @@ func (r *DeploymentRepo) ApplyAck(ctx context.Context, gatewayID string, ack gwm
 	}
 	reason := ""
 	if status == gwmodels.DeploymentStatusFailed {
-		reason = ack.ErrorCode
+		reason = ackFailureReason(ack)
 	}
 
 	var acked []ackedRow
@@ -539,4 +540,70 @@ func (r *DeploymentRepo) ListContentForGateway(
 		})
 	}
 	return contents, nil
+}
+
+// maxStatusReason bounds a reason taken from a gateway message.
+const maxStatusReason = 2000
+
+// ackFailureReason is a failed ack's reason: its error code, then the detail when the gateway sent one
+// ("MODEL_VALIDATION_FAILED: spec.endpoints[1]: ..."), so a reader can still match on the code before the colon.
+func ackFailureReason(ack gwmodels.DeploymentAck) string {
+	detail := strings.TrimSpace(ack.ErrorMessage)
+	if detail == "" {
+		return ack.ErrorCode
+	}
+	if ack.ErrorCode == "" {
+		return truncateReason(detail)
+	}
+	return truncateReason(ack.ErrorCode + ": " + detail)
+}
+
+func truncateReason(s string) string {
+	r := []rune(s)
+	if len(r) <= maxStatusReason {
+		return s
+	}
+	return string(r[:maxStatusReason-1]) + "…"
+}
+
+// ModelNotServedCode starts the reason of a deployed Model the gateway left off some of its endpoints.
+const ModelNotServedCode = "NOT_SERVED_ON_ENDPOINTS"
+
+// ModelServingReason is the reason a deployed Model shows for the endpoints it is left off: empty when served on
+// all of them, else "NOT_SERVED_ON_ENDPOINTS: partners: <why>; edge: <why>".
+func ModelServingReason(notServed []gwmodels.ModelNotServed) string {
+	if len(notServed) == 0 {
+		return ""
+	}
+	parts := make([]string, 0, len(notServed))
+	for _, n := range notServed {
+		parts = append(parts, n.Endpoint+": "+strings.TrimSpace(n.Reason))
+	}
+	return truncateReason(ModelNotServedCode + ": " + strings.Join(parts, "; "))
+}
+
+// ApplyModelServing records a gateway's report of where a deployed Model is served: the reason of the Model's row
+// on that gateway names the endpoints it is left off, and clears when it is served on all of them. Only a row
+// that is DEPLOYED and still meant to be is touched, and only for an artifact that is a Model; a deploy in flight
+// or failed keeps its own status and reason. Reports whether the row changed.
+func (r *DeploymentRepo) ApplyModelServing(ctx context.Context, gatewayID string, serving gwmodels.ModelServing) (bool, error) {
+	gatewayUUID, err := uuid.Parse(gatewayID)
+	if err != nil {
+		return false, fmt.Errorf("invalid gateway id %q: %w", gatewayID, err)
+	}
+	modelUUID, err := uuid.Parse(serving.ArtifactID)
+	if err != nil {
+		return false, nil
+	}
+	reason := ModelServingReason(serving.NotServed)
+	res := r.db.WithContext(ctx).Model(&gwmodels.DeploymentStatusRecord{}).
+		Where("artifact_id = ? AND gateway_id = ? AND status = ? AND status_desired = ?",
+			modelUUID, gatewayUUID, gwmodels.DeploymentStatusDeployed, gwmodels.DeploymentStatusDeployed).
+		Where("artifact_id IN (?)", r.db.Table("mod_ai_gateway_artifacts").Select("id").Where("kind = ?", gwmodels.KindModel)).
+		Where("COALESCE(status_reason, '') <> ?", reason).
+		Updates(map[string]any{"status_reason": reason, "updated_at": dbx.Now()})
+	if res.Error != nil {
+		return false, fmt.Errorf("failed to apply model serving: %w", res.Error)
+	}
+	return res.RowsAffected > 0, nil
 }
