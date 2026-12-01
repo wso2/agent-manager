@@ -83,6 +83,35 @@ These apply everywhere; each aspect guide restates the specifics for its stack.
 - **Audit trail** — in `agent-manager-service`, every mutating route and MCP tool is audited automatically and a test fails the build if one is not. Operations touching credentials, privileges, membership, deployment or deletion additionally record *what changed* — see the `add-audit-event` skill. Never put a request or response body, or any secret value, into a record. Design and open questions: [discussion #1500](https://github.com/wso2/agent-manager/discussions/1500).
 - **Generated code is never hand-edited** — regenerate and commit (OpenAPI types + wire + mocks in the Go service; `dist/` in the console). See the aspect guides for the exact commands.
 
+## License headers
+
+Every **new** source file starts with the Choreo Labs Apache 2.0 header — not the WSO2 one. Use the current year (single year, no range) and adapt only the comment syntax to the language (`/** … */` for TS/JS, `//` for Go, `#` for Python/shell/YAML):
+
+```ts
+/**
+ * Copyright (c) <YEAR>, Choreo Labs LLC. (https://choreolabs.com).
+ *
+ * Choreo Labs licenses this file to you under the Apache License,
+ * Version 2.0 (the "License"); you may not use this file except
+ * in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing,
+ * software distributed under the License is distributed on an
+ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+ * KIND, either express or implied.  See the License for the
+ * specific language governing permissions and limitations
+ * under the License.
+ */
+```
+
+- **Shebang stays first** — in directly executable scripts (shell, Python), keep the `#!` line on line 1 and put the header immediately after it.
+- **Don't copy the header from a neighbouring file** — most existing files still carry the WSO2 header.
+- **Don't rewrite headers on existing files** you are only modifying; leave their WSO2 header as is unless asked.
+- **Exception — `agent-manager-service/` Go files**: the `goheader` lint enforces `agent-manager-service/.github/copyright_header.tmpl`, so `.go` files there must match that template or CI lint fails.
+
 ## Releases
 
 - **Platform** — `.github/workflows/release.yml` (and `release-promote.yml` to promote an existing release): images, Helm charts and the install bundle, tagged `amp/v<version>`

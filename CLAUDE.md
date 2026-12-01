@@ -23,3 +23,7 @@ Key routing rules:
 For Oxygen UI component guidelines and patterns, see [.claude/oxygen-ui/](.claude/oxygen-ui/) (`components.md`, `patterns.md`, `theming.md`, `migration.md`).
 
 For console UI/UX rules (page actions, create/edit pages, listings, empty states, forms), see [console/UX_GUIDELINES.md](console/UX_GUIDELINES.md).
+
+## License headers
+
+New source files use the Choreo Labs Apache 2.0 header, not the WSO2 one — see [AGENTS.md](AGENTS.md#license-headers) for the exact text and the `agent-manager-service` Go exception.
