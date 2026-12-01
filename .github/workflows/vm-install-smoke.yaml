@@ -74,10 +74,18 @@ jobs:
           AMP_ADMIN_PASSWORD="$password" bash deployments/standalone/scripts/smoke.sh amp --no-console
         shell: bash
 
+      # An upgrade keeps the generated secrets: the admin password must not change.
       - name: Install again (upgrade)
         run: |
+          show() { sudo -u amp env AMP_CONFIG=/etc/amp/amp.yaml AMP_DATA_DIR=/var/lib/amp \
+            /usr/local/bin/amp secret show admin-password 2>/dev/null; }
+          before="$(show)"
+          echo "::add-mask::$before"
           sudo env AMP_DOWNLOAD_BASE="$RELEASE_DIR" AMP_VERSION="$VERSION" AMP_PUBLIC_URL="$AMP_PUBLIC_URL" \
             sh deployments/vm/install.sh
+          after="$(show)"
+          echo "::add-mask::$after"
+          [ -n "$before" ] && [ "$before" = "$after" ] || { echo "the upgrade changed the admin password"; exit 1; }
         shell: bash
 
       - name: Smoke test after the upgrade
