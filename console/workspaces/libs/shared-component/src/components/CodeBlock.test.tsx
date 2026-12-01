@@ -144,5 +144,31 @@ export VAR3="value3"`;
             expect(navigator.clipboard.writeText).toHaveBeenCalledWith('run -e TOKEN=s3cret');
         });
     });
+
+    it('shows copyCode, with a note, only when the browser refuses the copy', async () => {
+        vi.spyOn(navigator.clipboard, 'writeText').mockRejectedValueOnce(new Error('denied'));
+        const { container } = renderWithTheme(
+            <CodeBlock code="run -e TOKEN=••••" copyCode="run -e TOKEN=s3cret" />
+        );
+
+        fireEvent.click(screen.getByRole('button'));
+
+        await waitFor(() => {
+            expect(container).toHaveTextContent('run -e TOKEN=s3cret');
+        });
+        expect(screen.getByRole('alert')).toHaveTextContent('Your browser did not allow copying.');
+    });
+
+    it('keeps a block without copyCode as it is when the copy is refused', async () => {
+        vi.spyOn(navigator.clipboard, 'writeText').mockRejectedValueOnce(new Error('denied'));
+        renderWithTheme(<CodeBlock code="plain text" />);
+
+        fireEvent.click(screen.getByRole('button'));
+
+        await waitFor(() => {
+            expect(navigator.clipboard.writeText).toHaveBeenCalledWith('plain text');
+        });
+        expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    });
 });
 

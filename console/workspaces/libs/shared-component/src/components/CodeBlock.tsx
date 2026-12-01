@@ -20,7 +20,7 @@
 // module declarations for these deep imports.
 /// <reference types="react-syntax-highlighter" />
 
-import { Box, IconButton, Tooltip } from "@wso2/oxygen-ui";
+import { Alert, Box, IconButton, Tooltip } from "@wso2/oxygen-ui";
 import { Copy as ContentCopy } from "@wso2/oxygen-ui-icons-react";
 import { useState } from "react";
 import { ConsoleAction, useTrack } from "@agent-management-platform/api-client";
@@ -33,7 +33,8 @@ interface CodeBlockProps {
     /**
      * What the copy button copies, when it differs from what is shown: e.g. a
      * command whose secret the page shows hidden. Only `code` is rendered, so
-     * this value never reaches the page.
+     * this value reaches the page only if the browser refuses the copy: the
+     * block then shows it, with a note, so it can be copied by hand.
      */
     copyCode?: string;
     language?: string;
@@ -64,7 +65,10 @@ export const CodeBlock = ({
     analyticsId
 }: CodeBlockProps) => {
     const [copiedField, setCopiedField] = useState<string | null>(null);
+    // The browser refused to copy a hidden value: show it so it can be copied by hand.
+    const [copyRefused, setCopyRefused] = useState(false);
     const { track } = useTrack();
+    const revealed = copyRefused && copyCode !== undefined;
 
     const handleCopy = async () => {
         try {
@@ -78,7 +82,10 @@ export const CodeBlock = ({
             });
             setTimeout(() => setCopiedField(null), 2000);
         } catch {
-            // Failed to copy - silently fail
+            // Refused (no permission, or no clipboard on a plain-http page). A
+            // block that shows its own text can still be selected; one with a
+            // hidden copyCode shows it instead.
+            if (copyCode !== undefined) setCopyRefused(true);
         }
     };
 
@@ -122,8 +129,14 @@ export const CodeBlock = ({
                     margin: 0
                 }}
             >
-                {code}
+                {revealed ? copyCode : code}
             </SyntaxHighlighter>
+            {revealed && (
+                <Alert severity="warning" sx={{ mt: 1 }}>
+                    Your browser did not allow copying. The full text is shown above, including
+                    the part that was hidden: select it and copy it by hand.
+                </Alert>
+            )}
         </Box>
     );
 };

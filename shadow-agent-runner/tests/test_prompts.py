@@ -359,7 +359,7 @@ def test_scan_token_that_is_not_a_token_or_expired_is_asked_again() -> None:
     reader = Reader("not-a-token", expired, SCAN_TOKEN)
     token, _ = scan_token(ASKS_FOR_TOKEN, _ui(out), env={}, is_tty=True, read=reader, now=lambda: NOW)
     assert token == SCAN_TOKEN
-    assert "That is not a scan token." in out.getvalue()
+    assert "That is not a scan token. Enter only the token, the part after AMP_SCAN_TOKEN=" in out.getvalue()
     assert "The scan token has expired." in out.getvalue()
     assert expired not in out.getvalue()
 
