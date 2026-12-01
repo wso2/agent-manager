@@ -323,7 +323,7 @@ func loadEnvs() {
 
 	config.ShadowRunner = ShadowRunnerConfig{
 		Enabled:      r.readOptionalBool("AMP_SHADOW_RUNNER_ENABLED", false),
-		Image:        shadowRunnerImage(r.readOptionalString("AMP_SHADOW_RUNNER_IMAGE", "")),
+		Image:        shadowRunnerImage(r.readOptionalString("AMP_SHADOW_RUNNER_IMAGE", ""), Version),
 		AMPURL:       strings.TrimSpace(r.readOptionalString("AMP_SHADOW_RUNNER_AMP_URL", "")),
 		Resource:     strings.TrimSpace(r.readOptionalString("AMP_SHADOW_RUNNER_RESOURCE", "")),
 		ClientID:     strings.TrimSpace(r.readOptionalString("AMP_SHADOW_RUNNER_CLIENT_ID", "")),
@@ -694,17 +694,29 @@ func validateBuildClientConfig(cfg *Config, r *configReader) {
 	}
 }
 
-// defaultShadowRunnerImage is the scan command's image when
-// AMP_SHADOW_RUNNER_IMAGE is unset or blank.
-const defaultShadowRunnerImage = "ghcr.io/wso2/amp-shadow-runner:latest"
+// shadowRunnerRepository is where the release workflows push the runner image,
+// tagged with the same version as this service's image.
+const shadowRunnerRepository = "ghcr.io/wso2/amp-shadow-runner"
 
-// shadowRunnerImage trims AMP_SHADOW_RUNNER_IMAGE and falls back to the
-// default image when nothing is left.
-func shadowRunnerImage(v string) string {
+// publishedVersionPattern matches the versions the workflows push images
+// under: a release (v1.1.0, v1.1.0-rc1), a nightly (0.0.0-dev-20261201), a
+// nightly dry run (0.0.0-dryrun-20261201-<run id>) and a dev build
+// (0.0.0-snapshot-20261201-<sha>).
+var publishedVersionPattern = regexp.MustCompile(
+	`^(v\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?|0\.0\.0-(dev|snapshot|dryrun)-[0-9A-Za-z-]+)$`)
+
+// shadowRunnerImage trims AMP_SHADOW_RUNNER_IMAGE. When nothing is left, it
+// gives the runner pushed with this build (version is config.Version), or
+// empty when this build's version was never pushed, such as a source build
+// ("dev"): scan commands then stay off until AMP_SHADOW_RUNNER_IMAGE is set.
+func shadowRunnerImage(v, version string) string {
 	if v = strings.TrimSpace(v); v != "" {
 		return v
 	}
-	return defaultShadowRunnerImage
+	if publishedVersionPattern.MatchString(version) {
+		return shadowRunnerRepository + ":" + version
+	}
+	return ""
 }
 
 // validateShadowRunnerConfig checks the scan token's resource indicator the

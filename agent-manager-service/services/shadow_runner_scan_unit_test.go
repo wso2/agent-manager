@@ -58,7 +58,7 @@ func (s *stubScanTokenIssuer) IssueScanToken(ctx context.Context, ouID string) (
 func shadowRunner(issuer ShadowScanTokenIssuer) ShadowScanRunner {
 	return ShadowScanRunner{
 		Enabled: true, Issuer: issuer, ClientID: ssClientID, AMPURL: "https://amp.example.com",
-		Image: "ghcr.io/wso2/amp-shadow-runner:latest",
+		Image: "ghcr.io/wso2/amp-shadow-runner:v1.1.0",
 	}
 }
 
@@ -113,7 +113,7 @@ func TestShadowCreateRunnerScan_CreatesPendingScanAndReturnsParts(t *testing.T) 
 	assert.Equal(t, shadowScanTestToken, got.Token)
 	assert.Equal(t, exp, got.ExpiresAt)
 	assert.Equal(t, "https://amp.example.com", got.AMPURL)
-	assert.Equal(t, "ghcr.io/wso2/amp-shadow-runner:latest", got.Image)
+	assert.Equal(t, "ghcr.io/wso2/amp-shadow-runner:v1.1.0", got.Image)
 
 	require.Len(t, rec.events, 2, "intent and outcome")
 	assert.Equal(t, audit.ActionShadowScanTokenIssue, rec.events[0].Action)
@@ -157,7 +157,7 @@ func TestShadowCreateRunnerScan_WithoutDirectUploadIssuesNoToken(t *testing.T) {
 	assert.Empty(t, got.Token)
 	assert.True(t, got.ExpiresAt.IsZero())
 	assert.Equal(t, "https://amp.example.com", got.AMPURL)
-	assert.Equal(t, "ghcr.io/wso2/amp-shadow-runner:latest", got.Image)
+	assert.Equal(t, "ghcr.io/wso2/amp-shadow-runner:v1.1.0", got.Image)
 	require.Len(t, rec.events, 1, "one semantic record replaces the route's token-issue envelope")
 	assert.Equal(t, audit.ActionShadowScanCreate, rec.events[0].Action)
 	assert.Equal(t, shadowTestOU, rec.events[0].OUID)
@@ -250,7 +250,9 @@ func TestShadowCreateRunnerScan_RejectsInvalidRequests(t *testing.T) {
 func TestShadowCreateRunnerScan_NotSetUp(t *testing.T) {
 	source := models.ShadowConnection{ID: uuid.New(), OUID: shadowTestOU, Provider: models.ShadowProviderGitHub}
 	idp := config.IDPConfig{TokenURL: "https://idp.example.com/oauth2/token", ClientID: btClientID, ClientSecret: "s"}
-	on := config.ShadowRunnerConfig{Enabled: true, ClientID: ssClientID, ClientSecret: "scan-secret"}
+	on := config.ShadowRunnerConfig{
+		Enabled: true, ClientID: ssClientID, ClientSecret: "scan-secret", Image: "ghcr.io/wso2/amp-shadow-runner:v1.1.0",
+	}
 	audience := config.KeyManagerConfigurations{Audience: []string{btClientID, ssClientID}}
 	with := func(edit func(*config.Config)) config.Config {
 		cfg := config.Config{
@@ -284,8 +286,16 @@ func TestShadowCreateRunnerScan_NotSetUp(t *testing.T) {
 			notWant: []string{"SERVER_PUBLIC_URL", "IDP_CLIENT_ID"},
 		},
 		{
-			name:    "the service's own client is never a fallback",
-			cfg:     with(func(c *config.Config) { c.ShadowRunner = config.ShadowRunnerConfig{Enabled: true} }),
+			name:    "no image",
+			cfg:     with(func(c *config.Config) { c.ShadowRunner.Image = "" }),
+			want:    []string{"they need AMP_SHADOW_RUNNER_IMAGE to be set"},
+			notWant: []string{"SERVER_PUBLIC_URL", "AMP_SHADOW_RUNNER_CLIENT", "IDP_TOKEN_URL"},
+		},
+		{
+			name: "the service's own client is never a fallback",
+			cfg: with(func(c *config.Config) {
+				c.ShadowRunner = config.ShadowRunnerConfig{Enabled: true, Image: "img"}
+			}),
 			want:    []string{"they need AMP_SHADOW_RUNNER_CLIENT_ID and AMP_SHADOW_RUNNER_CLIENT_SECRET to be set"},
 			notWant: []string{"SERVER_PUBLIC_URL"},
 		},
@@ -313,7 +323,8 @@ func TestShadowCreateRunnerScan_NotSetUp(t *testing.T) {
 			name: "several",
 			cfg:  config.Config{ShadowRunner: config.ShadowRunnerConfig{Enabled: true}},
 			want: []string{
-				"they need a usable IDP_TOKEN_URL, AMP_SHADOW_RUNNER_CLIENT_ID, AMP_SHADOW_RUNNER_CLIENT_SECRET and SERVER_PUBLIC_URL to be set",
+				"they need a usable IDP_TOKEN_URL, AMP_SHADOW_RUNNER_CLIENT_ID, AMP_SHADOW_RUNNER_CLIENT_SECRET, " +
+					"SERVER_PUBLIC_URL and AMP_SHADOW_RUNNER_IMAGE to be set",
 			},
 		},
 	}
@@ -394,6 +405,14 @@ func TestNewShadowScanRunner(t *testing.T) {
 	cfg.ShadowRunner.AMPURL = " http://host.docker.internal:9000/ "
 	runner = NewShadowScanRunner(cfg, discardLogger())
 	assert.Equal(t, "http://host.docker.internal:9000", runner.AMPURL)
+
+	// Without an image (a source build with AMP_SHADOW_RUNNER_IMAGE unset), the
+	// service still starts, and scan commands are off and say why.
+	cfg.ShadowRunner.Image = ""
+	runner = NewShadowScanRunner(cfg, discardLogger())
+	assert.True(t, runner.Enabled)
+	assert.Nil(t, runner.Issuer, "no issuer without an image")
+	assert.Contains(t, runner.unavailable, "they need AMP_SHADOW_RUNNER_IMAGE to be set")
 }
 
 // shadowScanIssuer is the real issuer against a fake identity provider.

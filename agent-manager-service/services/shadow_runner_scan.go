@@ -83,24 +83,28 @@ type ShadowScanRunner struct {
 	// Issuer is nil when source code scans are turned off or not set up: the
 	// scan client (IDP_TOKEN_URL, AMP_SHADOW_RUNNER_CLIENT_ID,
 	// AMP_SHADOW_RUNNER_CLIENT_SECRET) is missing or may not be used, or
-	// SERVER_PUBLIC_URL is missing.
+	// SERVER_PUBLIC_URL or the image is missing.
 	Issuer ShadowScanTokenIssuer
 	// ClientID is the client the scan tokens are issued to
 	// (AMP_SHADOW_RUNNER_CLIENT_ID), for the audit trail.
 	ClientID string
 	// AMPURL is SERVER_PUBLIC_URL without a trailing slash; empty when unset.
 	AMPURL string
-	// Image is the scan command's container image.
+	// Image is the scan command's container image; empty when
+	// AMP_SHADOW_RUNNER_IMAGE is unset and this build has no published runner.
 	Image string
-	// unavailable says why scan commands are refused: turned off, or Issuer
-	// or AMPURL missing. Empty on a zero value, which is refused as not set up.
+	// unavailable says why scan commands are refused: turned off, or Issuer,
+	// AMPURL or Image missing. Empty on a zero value, which is refused as not
+	// set up.
 	unavailable string
 }
 
 // NewShadowScanRunner builds the scan command settings from the config. While
 // AMP_SHADOW_RUNNER_ENABLED is off, creating a scan command is refused as
 // turned off and no identity provider client is built. A missing
-// SERVER_PUBLIC_URL or scan client, or a scan client that may not be used (see
+// SERVER_PUBLIC_URL, scan client or image (AMP_SHADOW_RUNNER_IMAGE, which has
+// no default on a build whose runner was never published, such as a source
+// build), or a scan client that may not be used (see
 // config.Config.ShadowRunnerClientConflicts), does not stop the service:
 // creating a scan command is then refused with a message saying why. The scan
 // token is never obtained with IDP_CLIENT_ID.
@@ -130,6 +134,9 @@ func NewShadowScanRunner(cfg config.Config, logger *slog.Logger) ShadowScanRunne
 	}
 	if runner.AMPURL == "" {
 		missing = append(missing, "SERVER_PUBLIC_URL")
+	}
+	if runner.Image == "" {
+		missing = append(missing, "AMP_SHADOW_RUNNER_IMAGE")
 	}
 	reasons := []string{}
 	if len(missing) > 0 {
@@ -201,7 +208,7 @@ func (s *shadowAgentService) CreateRunnerScan(
 		return nil, fmt.Errorf("%w: only source code repository connections (GitHub) have a scan command",
 			utils.ErrInvalidInput)
 	}
-	if !s.runner.Enabled || s.runner.Issuer == nil || s.runner.AMPURL == "" {
+	if !s.runner.Enabled || s.runner.Issuer == nil || s.runner.AMPURL == "" || s.runner.Image == "" {
 		err := utils.ErrShadowScanCommandUnavailable
 		if s.runner.unavailable != "" {
 			err = fmt.Errorf("%w: %s", utils.ErrShadowScanCommandUnavailable, s.runner.unavailable)
