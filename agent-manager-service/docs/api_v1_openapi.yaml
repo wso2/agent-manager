@@ -17174,6 +17174,7 @@ components:
           enum:
             - platform
             - external
+          x-enum-varnames: [AgentRegistryRecordHostingPlatform, AgentRegistryRecordHostingExternal]
         interface:
           type: string
           description: How callers talk to the agent; absent when not recorded.
@@ -17181,6 +17182,7 @@ components:
             - chat-api
             - custom-api
             - a2a-agent
+          x-enum-varnames: [AgentRegistryRecordInterfaceChatApi, AgentRegistryRecordInterfaceCustomApi, AgentRegistryRecordInterfaceA2aAgent]
         kindName:
           type: string
           description: The Agent Kind it was created from; absent for source-built agents.
@@ -17242,6 +17244,7 @@ components:
             - active
             - failed
             - suspended
+          x-enum-varnames: [AgentRegistryEnvironmentDeploymentStatusNotDeployed, AgentRegistryEnvironmentDeploymentStatusInProgress, AgentRegistryEnvironmentDeploymentStatusActive, AgentRegistryEnvironmentDeploymentStatusFailed, AgentRegistryEnvironmentDeploymentStatusSuspended]
         lastDeployedAt:
           type: string
           format: date-time
@@ -17291,6 +17294,7 @@ components:
             - in_progress
             - completed
             - failed
+          x-enum-varnames: [AgentRegistryGovernanceAgentIdStatusPending, AgentRegistryGovernanceAgentIdStatusInProgress, AgentRegistryGovernanceAgentIdStatusCompleted, AgentRegistryGovernanceAgentIdStatusFailed]
         llmConfigurations:
           type: array
           description: The agent's LLM configurations here, each with its provider and guardrails.
@@ -25791,6 +25795,7 @@ components:
             pending: a source code scan waiting for its results, until they are published or
             uploaded or the scan is cancelled; queued and running: a cloud scan in progress.
           enum: [pending, queued, running, succeeded, partial, failed]
+          x-enum-varnames: [ShadowScanResponseStatusPending, ShadowScanResponseStatusQueued, ShadowScanResponseStatusRunning, ShadowScanResponseStatusSucceeded, ShadowScanResponseStatusPartial, ShadowScanResponseStatusFailed]
         connectionIds:
           type: array
           items:
@@ -25951,6 +25956,7 @@ components:
         status:
           type: string
           enum: [succeeded, partial, failed]
+          x-enum-varnames: [ShadowScanResultsResponseStatusSucceeded, ShadowScanResultsResponseStatusPartial, ShadowScanResultsResponseStatusFailed]
         findingsCount:
           type: integer
           description: Agents saved.
@@ -26053,6 +26059,7 @@ components:
         outcome:
           type: string
           enum: [ok, skipped, auth_failed, permission_denied, not_found, rate_limited, unsupported_response, failed]
+          x-enum-varnames: [ShadowScanCallResultOutcomeOk, ShadowScanCallResultOutcomeSkipped, ShadowScanCallResultOutcomeAuthFailed, ShadowScanCallResultOutcomePermissionDenied, ShadowScanCallResultOutcomeNotFound, ShadowScanCallResultOutcomeRateLimited, ShadowScanCallResultOutcomeUnsupportedResponse, ShadowScanCallResultOutcomeFailed]
         message:
           type: string
         items:

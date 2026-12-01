@@ -135,19 +135,19 @@ func (e AgentKindResponseKind) Valid() bool {
 
 // Defines values for AgentKindVersionResponseAgentSubType.
 const (
-	AgentKindVersionResponseAgentSubTypeA2aAgent  AgentKindVersionResponseAgentSubType = "a2a-agent"
-	AgentKindVersionResponseAgentSubTypeChatApi   AgentKindVersionResponseAgentSubType = "chat-api"
-	AgentKindVersionResponseAgentSubTypeCustomApi AgentKindVersionResponseAgentSubType = "custom-api"
+	A2aAgent  AgentKindVersionResponseAgentSubType = "a2a-agent"
+	ChatApi   AgentKindVersionResponseAgentSubType = "chat-api"
+	CustomApi AgentKindVersionResponseAgentSubType = "custom-api"
 )
 
 // Valid indicates whether the value is a known member of the AgentKindVersionResponseAgentSubType enum.
 func (e AgentKindVersionResponseAgentSubType) Valid() bool {
 	switch e {
-	case AgentKindVersionResponseAgentSubTypeA2aAgent:
+	case A2aAgent:
 		return true
-	case AgentKindVersionResponseAgentSubTypeChatApi:
+	case ChatApi:
 		return true
-	case AgentKindVersionResponseAgentSubTypeCustomApi:
+	case CustomApi:
 		return true
 	default:
 		return false
@@ -1632,16 +1632,16 @@ func (e PolicyCatalogResponseAvailabilityScope) Valid() bool {
 
 // Defines values for ProvisioningType.
 const (
-	External ProvisioningType = "external"
-	Internal ProvisioningType = "internal"
+	ProvisioningTypeExternal ProvisioningType = "external"
+	ProvisioningTypeInternal ProvisioningType = "internal"
 )
 
 // Valid indicates whether the value is a known member of the ProvisioningType enum.
 func (e ProvisioningType) Valid() bool {
 	switch e {
-	case External:
+	case ProvisioningTypeExternal:
 		return true
-	case Internal:
+	case ProvisioningTypeInternal:
 		return true
 	default:
 		return false
@@ -2223,22 +2223,22 @@ func (e GetAgentTraceScoresParamsSortOrder) Valid() bool {
 
 // Defines values for ListProjectEventDeliveriesParamsStatus.
 const (
-	ListProjectEventDeliveriesParamsStatusDelivered ListProjectEventDeliveriesParamsStatus = "delivered"
-	ListProjectEventDeliveriesParamsStatusFailed    ListProjectEventDeliveriesParamsStatus = "failed"
-	ListProjectEventDeliveriesParamsStatusPending   ListProjectEventDeliveriesParamsStatus = "pending"
-	ListProjectEventDeliveriesParamsStatusSkipped   ListProjectEventDeliveriesParamsStatus = "skipped"
+	Delivered ListProjectEventDeliveriesParamsStatus = "delivered"
+	Failed    ListProjectEventDeliveriesParamsStatus = "failed"
+	Pending   ListProjectEventDeliveriesParamsStatus = "pending"
+	Skipped   ListProjectEventDeliveriesParamsStatus = "skipped"
 )
 
 // Valid indicates whether the value is a known member of the ListProjectEventDeliveriesParamsStatus enum.
 func (e ListProjectEventDeliveriesParamsStatus) Valid() bool {
 	switch e {
-	case ListProjectEventDeliveriesParamsStatusDelivered:
+	case Delivered:
 		return true
-	case ListProjectEventDeliveriesParamsStatusFailed:
+	case Failed:
 		return true
-	case ListProjectEventDeliveriesParamsStatusPending:
+	case Pending:
 		return true
-	case ListProjectEventDeliveriesParamsStatusSkipped:
+	case Skipped:
 		return true
 	default:
 		return false

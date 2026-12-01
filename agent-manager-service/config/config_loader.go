@@ -455,6 +455,7 @@ func loadEnvs() {
 
 	validateOAuthAuthorizationServers(config, r)
 	validateServerPublicURL(config, r)
+	validateShadowRunnerAMPURL(config, r)
 	validateInstrumentationURL(config, r)
 	validateObserverURLs(config, r)
 	validatePolicyHubBaseURL(config, r)
@@ -845,26 +846,40 @@ func validateOpenChoreoBuildWorkflowKind(cfg *Config, r *configReader) {
 }
 
 func validateServerPublicURL(cfg *Config, r *configReader) {
-	validateHTTPURLSetting(r, "SERVER_PUBLIC_URL", cfg.ServerPublicURL)
-	validateHTTPURLSetting(r, "AMP_SHADOW_RUNNER_AMP_URL", cfg.ShadowRunner.AMPURL)
-}
-
-// validateHTTPURLSetting reports a set URL setting that is not an http or
-// https URL with a host. An empty value is not checked.
-func validateHTTPURLSetting(r *configReader, name, value string) {
-	if value == "" {
+	if cfg.ServerPublicURL == "" {
 		return
 	}
-	u, err := url.Parse(value)
+	u, err := url.Parse(cfg.ServerPublicURL)
 	if err != nil {
-		r.errors = append(r.errors, fmt.Errorf("%s %q is not a valid URL: %w", name, value, err))
+		r.errors = append(r.errors, fmt.Errorf("SERVER_PUBLIC_URL %q is not a valid URL: %w", cfg.ServerPublicURL, err))
 		return
 	}
 	if u.Scheme != "http" && u.Scheme != "https" {
-		r.errors = append(r.errors, fmt.Errorf("%s %q must use http or https scheme", name, value))
+		r.errors = append(r.errors, fmt.Errorf("SERVER_PUBLIC_URL %q must use http or https scheme", cfg.ServerPublicURL))
 	}
 	if u.Host == "" {
-		r.errors = append(r.errors, fmt.Errorf("%s %q must have a non-empty host", name, value))
+		r.errors = append(r.errors, fmt.Errorf("SERVER_PUBLIC_URL %q must have a non-empty host", cfg.ServerPublicURL))
+	}
+}
+
+// validateShadowRunnerAMPURL checks AMP_SHADOW_RUNNER_AMP_URL, the address a
+// scan command publishes its results to, the way validateServerPublicURL
+// checks SERVER_PUBLIC_URL. An empty value is not checked.
+func validateShadowRunnerAMPURL(cfg *Config, r *configReader) {
+	ampURL := cfg.ShadowRunner.AMPURL
+	if ampURL == "" {
+		return
+	}
+	u, err := url.Parse(ampURL)
+	if err != nil {
+		r.errors = append(r.errors, fmt.Errorf("AMP_SHADOW_RUNNER_AMP_URL %q is not a valid URL: %w", ampURL, err))
+		return
+	}
+	if u.Scheme != "http" && u.Scheme != "https" {
+		r.errors = append(r.errors, fmt.Errorf("AMP_SHADOW_RUNNER_AMP_URL %q must use http or https scheme", ampURL))
+	}
+	if u.Host == "" {
+		r.errors = append(r.errors, fmt.Errorf("AMP_SHADOW_RUNNER_AMP_URL %q must have a non-empty host", ampURL))
 	}
 }
 

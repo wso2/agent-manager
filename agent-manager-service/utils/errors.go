@@ -152,26 +152,16 @@ var (
 	// with the old image and env. Both operations are refused up front rather than reporting a
 	// success that did nothing. The wording says "deployed" for both, since a promote is the
 	// deploy of an existing release into the next environment.
-	ErrComponentNotReconcilable     = errors.New("agent cannot be deployed in its current state")
-	ErrMonitorNotFound              = errors.New("monitor not found")
-	ErrMonitorAlreadyExists         = errors.New("monitor already exists")
-	ErrMonitorRunNotFound           = errors.New("monitor run not found")
-	ErrMonitorAlreadyStopped        = errors.New("monitor already stopped")
-	ErrMonitorAlreadyActive         = errors.New("monitor already active")
-	ErrEventDestinationNotFound     = errors.New("event destination not found")
-	ErrEventDestinationInUse        = errors.New("event destination is used by one or more subscriptions")
-	ErrEventDestinationNameTaken    = errors.New("an event destination with this name already exists")
-	ErrEventDestinationLimitReached = errors.New("event destination limit reached")
-
-	ErrShadowConnectionNotFound       = errors.New("shadow agent discovery connection not found")
-	ErrShadowConnectionNameTaken      = errors.New("a connection with this name already exists")
-	ErrShadowScanNotFound             = errors.New("shadow agent discovery scan not found")
-	ErrShadowScanInProgress           = errors.New("a scan is already queued or running for this organization")
-	ErrShadowNoConnections            = errors.New("no platform connection to scan")
-	ErrShadowFindingNotFound          = errors.New("shadow agent finding not found")
-	ErrShadowScanCommandUnavailable   = errors.New("source code scans are not set up on this server")
-	ErrShadowAlreadyOnboarded         = errors.New("the agent is already onboarded")
-	ErrShadowNotOnboarded             = errors.New("only an onboarded agent can be removed from the list")
+	ErrComponentNotReconcilable       = errors.New("agent cannot be deployed in its current state")
+	ErrMonitorNotFound                = errors.New("monitor not found")
+	ErrMonitorAlreadyExists           = errors.New("monitor already exists")
+	ErrMonitorRunNotFound             = errors.New("monitor run not found")
+	ErrMonitorAlreadyStopped          = errors.New("monitor already stopped")
+	ErrMonitorAlreadyActive           = errors.New("monitor already active")
+	ErrEventDestinationNotFound       = errors.New("event destination not found")
+	ErrEventDestinationInUse          = errors.New("event destination is used by one or more subscriptions")
+	ErrEventDestinationNameTaken      = errors.New("an event destination with this name already exists")
+	ErrEventDestinationLimitReached   = errors.New("event destination limit reached")
 	ErrEventSubscriptionNotFound      = errors.New("event subscription not found")
 	ErrEvaluatorNotFound              = errors.New("evaluator not found")
 	ErrCustomEvaluatorNotFound        = errors.New("custom evaluator not found")
@@ -181,6 +171,16 @@ var (
 	ErrInvalidInput                   = errors.New("invalid input")
 	ErrImmutableFieldChange           = errors.New("cannot change immutable field")
 	ErrScopeNotFound                  = errors.New("scope not found")
+
+	ErrShadowConnectionNotFound     = errors.New("shadow agent discovery connection not found")
+	ErrShadowConnectionNameTaken    = errors.New("a connection with this name already exists")
+	ErrShadowScanNotFound           = errors.New("shadow agent discovery scan not found")
+	ErrShadowScanInProgress         = errors.New("a scan is already queued or running for this organization")
+	ErrShadowNoConnections          = errors.New("no platform connection to scan")
+	ErrShadowFindingNotFound        = errors.New("shadow agent finding not found")
+	ErrShadowScanCommandUnavailable = errors.New("source code scans are not set up on this server")
+	ErrShadowAlreadyOnboarded       = errors.New("the agent is already onboarded")
+	ErrShadowNotOnboarded           = errors.New("only an onboarded agent can be removed from the list")
 	// ErrShadowScanNotPending is a publish to, or a cancel of, a source code
 	// scan that is no longer waiting for results: it was published already,
 	// cancelled, or it expired (before pending scans stopped expiring).

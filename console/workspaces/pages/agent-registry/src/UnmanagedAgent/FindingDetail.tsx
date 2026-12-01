@@ -67,6 +67,7 @@ import {
 import { ClampedText, SectionCard, SidebarHeading, TimeAgo } from "../AgentPage/AgentPageParts";
 import { CodeAgentOnboardActions } from "./OnboardActions";
 import { deleteAgentConfirmation } from "./deleteConfirmation";
+import { LongTitlePageLayout } from "./LongTitlePageLayout";
 
 /** A related agent's relation, as a short label. */
 export function relationLabel(relation: string): string {
@@ -1004,7 +1005,7 @@ export function FindingDetail({
     ) : undefined;
 
   return (
-    <PageLayout
+    <LongTitlePageLayout
       title={f.displayName}
       description={<HeaderLine f={f} />}
       titleTail={
@@ -1056,7 +1057,7 @@ export function FindingDetail({
           />
         )}
       </Stack>
-    </PageLayout>
+    </LongTitlePageLayout>
   );
 }
 

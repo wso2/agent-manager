@@ -52,6 +52,7 @@ import {
   providerLabel,
   suggestAgentName,
 } from "@agent-management-platform/shadow-agent-discovery";
+import { LongTitlePageLayout } from "./LongTitlePageLayout";
 
 /** Instrumentation of a Python agent (Agent Manager docs: amp-instrumentation). */
 export const INSTRUMENTATION_SHELL = [
@@ -247,7 +248,7 @@ export function OnboardFinding({
 
   if (linked) {
     return (
-      <PageLayout
+      <LongTitlePageLayout
         title={`Manage ${f.displayName}`}
         description="External agent"
         disableIcon
@@ -279,13 +280,13 @@ export function OnboardFinding({
             </Button>
           </Stack>
         </Stack>
-      </PageLayout>
+      </LongTitlePageLayout>
     );
   }
 
   const busy = createAgent.isPending || onboard.isPending;
   return (
-    <PageLayout
+    <LongTitlePageLayout
       title={`Manage ${f.displayName}`}
       description={`As an external agent · ${kindLabel(f.kind, f.provider)} on ${providerLabel(
         f.provider,
@@ -394,7 +395,7 @@ export function OnboardFinding({
           </CardContent>
         </Card>
       </Stack>
-    </PageLayout>
+    </LongTitlePageLayout>
   );
 }
 

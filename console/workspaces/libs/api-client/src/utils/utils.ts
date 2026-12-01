@@ -141,19 +141,15 @@ export function serializeRequestBody(body: object): string {
     if (byteLength > limit) {
         // Kept to one short sentence: this surfaces in the single-line,
         // non-wrapping snackbar, which truncates anything longer.
-        throw requestTooLargeError(
+        const err = new Error(
             `Request is too large (${formatBytes(byteLength)} of ${formatBytes(limit)}). `
             + 'Shorten the longest fields, such as file contents or descriptions.'
-        );
+        ) as HttpErrorWithStatus;
+        err.status = 413;
+        err.code = REQUEST_TOO_LARGE_CODE;
+        throw err;
     }
     return serialized;
-}
-
-function requestTooLargeError(message: string): Error {
-    const err = new Error(message) as HttpErrorWithStatus;
-    err.status = 413;
-    err.code = REQUEST_TOO_LARGE_CODE;
-    return err;
 }
 
 /**
@@ -178,9 +174,12 @@ export async function httpPOSTForm(
                 (typeof v === 'string' ? utf8ByteLength(v) : 3 * utf8ByteLength(v.name) + v.size);
         });
         if (byteLength > limit) {
-            throw requestTooLargeError(
+            const err = new Error(
                 `File is too large (${formatBytes(byteLength)} of ${formatBytes(limit)}).`
-            );
+            ) as HttpErrorWithStatus;
+            err.status = 413;
+            err.code = REQUEST_TOO_LARGE_CODE;
+            throw err;
         }
     }
     const response = await backendFetch(`${globalConfig.apiBaseUrl}${context}`, {
