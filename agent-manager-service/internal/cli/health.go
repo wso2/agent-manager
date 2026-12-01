@@ -51,7 +51,7 @@ func healthCmd(args []string) error {
 	if err != nil {
 		return fmt.Errorf("not healthy: %w", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("not healthy: %s answered %s", *url, resp.Status)
 	}
