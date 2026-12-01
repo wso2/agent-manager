@@ -15,36 +15,36 @@ import (
 	"fmt"
 )
 
-// CatalogListResponseEntriesInner - struct for CatalogListResponseEntriesInner
-type CatalogListResponseEntriesInner struct {
+// CatalogListResponseListInner - struct for CatalogListResponseListInner
+type CatalogListResponseListInner struct {
 	AgentKindResponse       *AgentKindResponse
 	CatalogEntry            *CatalogEntry
 	CatalogLLMProviderEntry *CatalogLLMProviderEntry
 }
 
-// AgentKindResponseAsCatalogListResponseEntriesInner is a convenience function that returns AgentKindResponse wrapped in CatalogListResponseEntriesInner
-func AgentKindResponseAsCatalogListResponseEntriesInner(v *AgentKindResponse) CatalogListResponseEntriesInner {
-	return CatalogListResponseEntriesInner{
+// AgentKindResponseAsCatalogListResponseListInner is a convenience function that returns AgentKindResponse wrapped in CatalogListResponseListInner
+func AgentKindResponseAsCatalogListResponseListInner(v *AgentKindResponse) CatalogListResponseListInner {
+	return CatalogListResponseListInner{
 		AgentKindResponse: v,
 	}
 }
 
-// CatalogEntryAsCatalogListResponseEntriesInner is a convenience function that returns CatalogEntry wrapped in CatalogListResponseEntriesInner
-func CatalogEntryAsCatalogListResponseEntriesInner(v *CatalogEntry) CatalogListResponseEntriesInner {
-	return CatalogListResponseEntriesInner{
+// CatalogEntryAsCatalogListResponseListInner is a convenience function that returns CatalogEntry wrapped in CatalogListResponseListInner
+func CatalogEntryAsCatalogListResponseListInner(v *CatalogEntry) CatalogListResponseListInner {
+	return CatalogListResponseListInner{
 		CatalogEntry: v,
 	}
 }
 
-// CatalogLLMProviderEntryAsCatalogListResponseEntriesInner is a convenience function that returns CatalogLLMProviderEntry wrapped in CatalogListResponseEntriesInner
-func CatalogLLMProviderEntryAsCatalogListResponseEntriesInner(v *CatalogLLMProviderEntry) CatalogListResponseEntriesInner {
-	return CatalogListResponseEntriesInner{
+// CatalogLLMProviderEntryAsCatalogListResponseListInner is a convenience function that returns CatalogLLMProviderEntry wrapped in CatalogListResponseListInner
+func CatalogLLMProviderEntryAsCatalogListResponseListInner(v *CatalogLLMProviderEntry) CatalogListResponseListInner {
+	return CatalogListResponseListInner{
 		CatalogLLMProviderEntry: v,
 	}
 }
 
 // Unmarshal JSON data into one of the pointers in the struct
-func (dst *CatalogListResponseEntriesInner) UnmarshalJSON(data []byte) error {
+func (dst *CatalogListResponseListInner) UnmarshalJSON(data []byte) error {
 	var err error
 	match := 0
 	// try to unmarshal data into AgentKindResponse
@@ -92,16 +92,16 @@ func (dst *CatalogListResponseEntriesInner) UnmarshalJSON(data []byte) error {
 		dst.CatalogEntry = nil
 		dst.CatalogLLMProviderEntry = nil
 
-		return fmt.Errorf("data matches more than one schema in oneOf(CatalogListResponseEntriesInner)")
+		return fmt.Errorf("data matches more than one schema in oneOf(CatalogListResponseListInner)")
 	} else if match == 1 {
 		return nil // exactly one match
 	} else { // no match
-		return fmt.Errorf("data failed to match schemas in oneOf(CatalogListResponseEntriesInner)")
+		return fmt.Errorf("data failed to match schemas in oneOf(CatalogListResponseListInner)")
 	}
 }
 
 // Marshal data from the first non-nil pointers in the struct to JSON
-func (src CatalogListResponseEntriesInner) MarshalJSON() ([]byte, error) {
+func (src CatalogListResponseListInner) MarshalJSON() ([]byte, error) {
 	if src.AgentKindResponse != nil {
 		return json.Marshal(&src.AgentKindResponse)
 	}
@@ -118,7 +118,7 @@ func (src CatalogListResponseEntriesInner) MarshalJSON() ([]byte, error) {
 }
 
 // Get the actual instance
-func (obj *CatalogListResponseEntriesInner) GetActualInstance() interface{} {
+func (obj *CatalogListResponseListInner) GetActualInstance() interface{} {
 	if obj == nil {
 		return nil
 	}
@@ -138,38 +138,38 @@ func (obj *CatalogListResponseEntriesInner) GetActualInstance() interface{} {
 	return nil
 }
 
-type NullableCatalogListResponseEntriesInner struct {
-	value *CatalogListResponseEntriesInner
+type NullableCatalogListResponseListInner struct {
+	value *CatalogListResponseListInner
 	isSet bool
 }
 
-func (v NullableCatalogListResponseEntriesInner) Get() *CatalogListResponseEntriesInner {
+func (v NullableCatalogListResponseListInner) Get() *CatalogListResponseListInner {
 	return v.value
 }
 
-func (v *NullableCatalogListResponseEntriesInner) Set(val *CatalogListResponseEntriesInner) {
+func (v *NullableCatalogListResponseListInner) Set(val *CatalogListResponseListInner) {
 	v.value = val
 	v.isSet = true
 }
 
-func (v NullableCatalogListResponseEntriesInner) IsSet() bool {
+func (v NullableCatalogListResponseListInner) IsSet() bool {
 	return v.isSet
 }
 
-func (v *NullableCatalogListResponseEntriesInner) Unset() {
+func (v *NullableCatalogListResponseListInner) Unset() {
 	v.value = nil
 	v.isSet = false
 }
 
-func NewNullableCatalogListResponseEntriesInner(val *CatalogListResponseEntriesInner) *NullableCatalogListResponseEntriesInner {
-	return &NullableCatalogListResponseEntriesInner{value: val, isSet: true}
+func NewNullableCatalogListResponseListInner(val *CatalogListResponseListInner) *NullableCatalogListResponseListInner {
+	return &NullableCatalogListResponseListInner{value: val, isSet: true}
 }
 
-func (v NullableCatalogListResponseEntriesInner) MarshalJSON() ([]byte, error) {
+func (v NullableCatalogListResponseListInner) MarshalJSON() ([]byte, error) {
 	return json.Marshal(v.value)
 }
 
-func (v *NullableCatalogListResponseEntriesInner) UnmarshalJSON(src []byte) error {
+func (v *NullableCatalogListResponseListInner) UnmarshalJSON(src []byte) error {
 	v.isSet = true
 	return json.Unmarshal(src, &v.value)
 }

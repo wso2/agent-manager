@@ -90,6 +90,79 @@ func WithRequestEditorFn(fn RequestEditorFn) ClientOption {
 
 // The interface specification for the client above.
 type ClientInterface interface {
+	// ListAgentIdentityAgents request
+	ListAgentIdentityAgents(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ListAgentIdentityGroups request
+	ListAgentIdentityGroups(ctx context.Context, params *ListAgentIdentityGroupsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CreateAgentIdentityGroupWithBody request with any body
+	CreateAgentIdentityGroupWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	CreateAgentIdentityGroup(ctx context.Context, body CreateAgentIdentityGroupJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// DeleteAgentIdentityGroup request
+	DeleteAgentIdentityGroup(ctx context.Context, groupID AgentIdentityGroupID, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetAgentIdentityGroup request
+	GetAgentIdentityGroup(ctx context.Context, groupID AgentIdentityGroupID, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// UpdateAgentIdentityGroupWithBody request with any body
+	UpdateAgentIdentityGroupWithBody(ctx context.Context, groupID AgentIdentityGroupID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	UpdateAgentIdentityGroup(ctx context.Context, groupID AgentIdentityGroupID, body UpdateAgentIdentityGroupJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetAgentIdentityGroupMembers request
+	GetAgentIdentityGroupMembers(ctx context.Context, groupID AgentIdentityGroupID, params *GetAgentIdentityGroupMembersParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// AddAgentIdentityGroupMembersWithBody request with any body
+	AddAgentIdentityGroupMembersWithBody(ctx context.Context, groupID AgentIdentityGroupID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	AddAgentIdentityGroupMembers(ctx context.Context, groupID AgentIdentityGroupID, body AddAgentIdentityGroupMembersJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// RemoveAgentIdentityGroupMembersWithBody request with any body
+	RemoveAgentIdentityGroupMembersWithBody(ctx context.Context, groupID AgentIdentityGroupID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	RemoveAgentIdentityGroupMembers(ctx context.Context, groupID AgentIdentityGroupID, body RemoveAgentIdentityGroupMembersJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetAgentIdentityGroupRoles request
+	GetAgentIdentityGroupRoles(ctx context.Context, groupID AgentIdentityGroupID, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ListAgentIdentityRoles request
+	ListAgentIdentityRoles(ctx context.Context, params *ListAgentIdentityRolesParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CreateAgentIdentityRoleWithBody request with any body
+	CreateAgentIdentityRoleWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	CreateAgentIdentityRole(ctx context.Context, body CreateAgentIdentityRoleJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// DeleteAgentIdentityRole request
+	DeleteAgentIdentityRole(ctx context.Context, roleID AgentIdentityRoleID, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetAgentIdentityRole request
+	GetAgentIdentityRole(ctx context.Context, roleID AgentIdentityRoleID, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// UpdateAgentIdentityRoleWithBody request with any body
+	UpdateAgentIdentityRoleWithBody(ctx context.Context, roleID AgentIdentityRoleID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	UpdateAgentIdentityRole(ctx context.Context, roleID AgentIdentityRoleID, body UpdateAgentIdentityRoleJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetAgentIdentityRoleAssignments request
+	GetAgentIdentityRoleAssignments(ctx context.Context, roleID AgentIdentityRoleID, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// AddAgentIdentityRoleAssigneesWithBody request with any body
+	AddAgentIdentityRoleAssigneesWithBody(ctx context.Context, roleID AgentIdentityRoleID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	AddAgentIdentityRoleAssignees(ctx context.Context, roleID AgentIdentityRoleID, body AddAgentIdentityRoleAssigneesJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// RemoveAgentIdentityRoleAssigneesWithBody request with any body
+	RemoveAgentIdentityRoleAssigneesWithBody(ctx context.Context, roleID AgentIdentityRoleID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	RemoveAgentIdentityRoleAssignees(ctx context.Context, roleID AgentIdentityRoleID, body RemoveAgentIdentityRoleAssigneesJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ListAgentIdentityScopes request
+	ListAgentIdentityScopes(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// DeleteA2AProxy request
 	DeleteA2AProxy(ctx context.Context, agentName string, params *DeleteA2AProxyParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -218,6 +291,9 @@ type ClientInterface interface {
 
 	RotateLLMConfigAPIKey(ctx context.Context, agentName string, configId openapi_types.UUID, keyName string, params *RotateLLMConfigAPIKeyParams, body RotateLLMConfigAPIKeyJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// ListCatalogResources request
+	ListCatalogResources(ctx context.Context, params *ListCatalogResourcesParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// ListGateways request
 	ListGateways(ctx context.Context, params *ListGatewaysParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -337,6 +413,47 @@ type ClientInterface interface {
 	// RestoreLLMProviderDeployment request
 	RestoreLLMProviderDeployment(ctx context.Context, providerId string, params *RestoreLLMProviderDeploymentParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// ListLLMProxies request
+	ListLLMProxies(ctx context.Context, params *ListLLMProxiesParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CreateLLMProxyWithBody request with any body
+	CreateLLMProxyWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	CreateLLMProxy(ctx context.Context, body CreateLLMProxyJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ListLLMProxyAPIKeys request
+	ListLLMProxyAPIKeys(ctx context.Context, id string, params *ListLLMProxyAPIKeysParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CreateLLMProxyAPIKeyWithBody request with any body
+	CreateLLMProxyAPIKeyWithBody(ctx context.Context, id string, params *CreateLLMProxyAPIKeyParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	CreateLLMProxyAPIKey(ctx context.Context, id string, params *CreateLLMProxyAPIKeyParams, body CreateLLMProxyAPIKeyJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// RevokeLLMProxyAPIKey request
+	RevokeLLMProxyAPIKey(ctx context.Context, id string, keyName string, params *RevokeLLMProxyAPIKeyParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// RotateLLMProxyAPIKeyWithBody request with any body
+	RotateLLMProxyAPIKeyWithBody(ctx context.Context, id string, keyName string, params *RotateLLMProxyAPIKeyParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	RotateLLMProxyAPIKey(ctx context.Context, id string, keyName string, params *RotateLLMProxyAPIKeyParams, body RotateLLMProxyAPIKeyJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetLLMProxyDeployments request
+	GetLLMProxyDeployments(ctx context.Context, id string, params *GetLLMProxyDeploymentsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// RestoreLLMProxyDeployment request
+	RestoreLLMProxyDeployment(ctx context.Context, id string, params *RestoreLLMProxyDeploymentParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// DeleteLLMProxy request
+	DeleteLLMProxy(ctx context.Context, proxyId string, params *DeleteLLMProxyParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetLLMProxy request
+	GetLLMProxy(ctx context.Context, proxyId string, params *GetLLMProxyParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// UpdateLLMProxyWithBody request with any body
+	UpdateLLMProxyWithBody(ctx context.Context, proxyId string, params *UpdateLLMProxyParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	UpdateLLMProxy(ctx context.Context, proxyId string, params *UpdateLLMProxyParams, body UpdateLLMProxyJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// ListMCPProxies request
 	ListMCPProxies(ctx context.Context, params *ListMCPProxiesParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -380,139 +497,332 @@ type ClientInterface interface {
 
 	UpdateMCPProxyScope(ctx context.Context, proxyId string, scopeAction string, body UpdateMCPProxyScopeJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// ListCatalogResources request
-	ListCatalogResources(ctx context.Context, orgName string, params *ListCatalogResourcesParams, reqEditors ...RequestEditorFn) (*http.Response, error)
-
-	// ListAgentIdentityAgents request
-	ListAgentIdentityAgents(ctx context.Context, orgName AgentIdentityOrgName, envName AgentIdentityEnvName, reqEditors ...RequestEditorFn) (*http.Response, error)
-
-	// ListAgentIdentityGroups request
-	ListAgentIdentityGroups(ctx context.Context, orgName AgentIdentityOrgName, envName AgentIdentityEnvName, params *ListAgentIdentityGroupsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
-
-	// CreateAgentIdentityGroupWithBody request with any body
-	CreateAgentIdentityGroupWithBody(ctx context.Context, orgName AgentIdentityOrgName, envName AgentIdentityEnvName, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
-
-	CreateAgentIdentityGroup(ctx context.Context, orgName AgentIdentityOrgName, envName AgentIdentityEnvName, body CreateAgentIdentityGroupJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
-
-	// DeleteAgentIdentityGroup request
-	DeleteAgentIdentityGroup(ctx context.Context, orgName AgentIdentityOrgName, envName AgentIdentityEnvName, groupID AgentIdentityGroupID, reqEditors ...RequestEditorFn) (*http.Response, error)
-
-	// GetAgentIdentityGroup request
-	GetAgentIdentityGroup(ctx context.Context, orgName AgentIdentityOrgName, envName AgentIdentityEnvName, groupID AgentIdentityGroupID, reqEditors ...RequestEditorFn) (*http.Response, error)
-
-	// UpdateAgentIdentityGroupWithBody request with any body
-	UpdateAgentIdentityGroupWithBody(ctx context.Context, orgName AgentIdentityOrgName, envName AgentIdentityEnvName, groupID AgentIdentityGroupID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
-
-	UpdateAgentIdentityGroup(ctx context.Context, orgName AgentIdentityOrgName, envName AgentIdentityEnvName, groupID AgentIdentityGroupID, body UpdateAgentIdentityGroupJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
-
-	// GetAgentIdentityGroupMembers request
-	GetAgentIdentityGroupMembers(ctx context.Context, orgName AgentIdentityOrgName, envName AgentIdentityEnvName, groupID AgentIdentityGroupID, params *GetAgentIdentityGroupMembersParams, reqEditors ...RequestEditorFn) (*http.Response, error)
-
-	// AddAgentIdentityGroupMembersWithBody request with any body
-	AddAgentIdentityGroupMembersWithBody(ctx context.Context, orgName AgentIdentityOrgName, envName AgentIdentityEnvName, groupID AgentIdentityGroupID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
-
-	AddAgentIdentityGroupMembers(ctx context.Context, orgName AgentIdentityOrgName, envName AgentIdentityEnvName, groupID AgentIdentityGroupID, body AddAgentIdentityGroupMembersJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
-
-	// RemoveAgentIdentityGroupMembersWithBody request with any body
-	RemoveAgentIdentityGroupMembersWithBody(ctx context.Context, orgName AgentIdentityOrgName, envName AgentIdentityEnvName, groupID AgentIdentityGroupID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
-
-	RemoveAgentIdentityGroupMembers(ctx context.Context, orgName AgentIdentityOrgName, envName AgentIdentityEnvName, groupID AgentIdentityGroupID, body RemoveAgentIdentityGroupMembersJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
-
-	// GetAgentIdentityGroupRoles request
-	GetAgentIdentityGroupRoles(ctx context.Context, orgName AgentIdentityOrgName, envName AgentIdentityEnvName, groupID AgentIdentityGroupID, reqEditors ...RequestEditorFn) (*http.Response, error)
-
-	// ListAgentIdentityRoles request
-	ListAgentIdentityRoles(ctx context.Context, orgName AgentIdentityOrgName, envName AgentIdentityEnvName, params *ListAgentIdentityRolesParams, reqEditors ...RequestEditorFn) (*http.Response, error)
-
-	// CreateAgentIdentityRoleWithBody request with any body
-	CreateAgentIdentityRoleWithBody(ctx context.Context, orgName AgentIdentityOrgName, envName AgentIdentityEnvName, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
-
-	CreateAgentIdentityRole(ctx context.Context, orgName AgentIdentityOrgName, envName AgentIdentityEnvName, body CreateAgentIdentityRoleJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
-
-	// DeleteAgentIdentityRole request
-	DeleteAgentIdentityRole(ctx context.Context, orgName AgentIdentityOrgName, envName AgentIdentityEnvName, roleID AgentIdentityRoleID, reqEditors ...RequestEditorFn) (*http.Response, error)
-
-	// GetAgentIdentityRole request
-	GetAgentIdentityRole(ctx context.Context, orgName AgentIdentityOrgName, envName AgentIdentityEnvName, roleID AgentIdentityRoleID, reqEditors ...RequestEditorFn) (*http.Response, error)
-
-	// UpdateAgentIdentityRoleWithBody request with any body
-	UpdateAgentIdentityRoleWithBody(ctx context.Context, orgName AgentIdentityOrgName, envName AgentIdentityEnvName, roleID AgentIdentityRoleID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
-
-	UpdateAgentIdentityRole(ctx context.Context, orgName AgentIdentityOrgName, envName AgentIdentityEnvName, roleID AgentIdentityRoleID, body UpdateAgentIdentityRoleJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
-
-	// GetAgentIdentityRoleAssignments request
-	GetAgentIdentityRoleAssignments(ctx context.Context, orgName AgentIdentityOrgName, envName AgentIdentityEnvName, roleID AgentIdentityRoleID, reqEditors ...RequestEditorFn) (*http.Response, error)
-
-	// AddAgentIdentityRoleAssigneesWithBody request with any body
-	AddAgentIdentityRoleAssigneesWithBody(ctx context.Context, orgName AgentIdentityOrgName, envName AgentIdentityEnvName, roleID AgentIdentityRoleID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
-
-	AddAgentIdentityRoleAssignees(ctx context.Context, orgName AgentIdentityOrgName, envName AgentIdentityEnvName, roleID AgentIdentityRoleID, body AddAgentIdentityRoleAssigneesJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
-
-	// RemoveAgentIdentityRoleAssigneesWithBody request with any body
-	RemoveAgentIdentityRoleAssigneesWithBody(ctx context.Context, orgName AgentIdentityOrgName, envName AgentIdentityEnvName, roleID AgentIdentityRoleID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
-
-	RemoveAgentIdentityRoleAssignees(ctx context.Context, orgName AgentIdentityOrgName, envName AgentIdentityEnvName, roleID AgentIdentityRoleID, body RemoveAgentIdentityRoleAssigneesJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
-
-	// ListAgentIdentityScopes request
-	ListAgentIdentityScopes(ctx context.Context, orgName string, envName string, reqEditors ...RequestEditorFn) (*http.Response, error)
-
-	// ListLLMProxies request
-	ListLLMProxies(ctx context.Context, orgName string, projName string, params *ListLLMProxiesParams, reqEditors ...RequestEditorFn) (*http.Response, error)
-
-	// CreateLLMProxyWithBody request with any body
-	CreateLLMProxyWithBody(ctx context.Context, orgName string, projName string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
-
-	CreateLLMProxy(ctx context.Context, orgName string, projName string, body CreateLLMProxyJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
-
-	// ListLLMProxyAPIKeys request
-	ListLLMProxyAPIKeys(ctx context.Context, orgName string, projName string, id string, reqEditors ...RequestEditorFn) (*http.Response, error)
-
-	// CreateLLMProxyAPIKeyWithBody request with any body
-	CreateLLMProxyAPIKeyWithBody(ctx context.Context, orgName string, projName string, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
-
-	CreateLLMProxyAPIKey(ctx context.Context, orgName string, projName string, id string, body CreateLLMProxyAPIKeyJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
-
-	// RevokeLLMProxyAPIKey request
-	RevokeLLMProxyAPIKey(ctx context.Context, orgName string, projName string, id string, keyName string, reqEditors ...RequestEditorFn) (*http.Response, error)
-
-	// RotateLLMProxyAPIKeyWithBody request with any body
-	RotateLLMProxyAPIKeyWithBody(ctx context.Context, orgName string, projName string, id string, keyName string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
-
-	RotateLLMProxyAPIKey(ctx context.Context, orgName string, projName string, id string, keyName string, body RotateLLMProxyAPIKeyJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
-
-	// GetLLMProxyDeployments request
-	GetLLMProxyDeployments(ctx context.Context, orgName string, projName string, id string, params *GetLLMProxyDeploymentsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
-
-	// DeployLLMProxyWithBody request with any body
-	DeployLLMProxyWithBody(ctx context.Context, orgName string, projName string, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
-
-	DeployLLMProxy(ctx context.Context, orgName string, projName string, id string, body DeployLLMProxyJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
-
-	// RestoreLLMProxyDeployment request
-	RestoreLLMProxyDeployment(ctx context.Context, orgName string, projName string, id string, params *RestoreLLMProxyDeploymentParams, reqEditors ...RequestEditorFn) (*http.Response, error)
-
-	// UndeployLLMProxyDeployment request
-	UndeployLLMProxyDeployment(ctx context.Context, orgName string, projName string, id string, params *UndeployLLMProxyDeploymentParams, reqEditors ...RequestEditorFn) (*http.Response, error)
-
-	// DeleteLLMProxyDeployment request
-	DeleteLLMProxyDeployment(ctx context.Context, orgName string, projName string, id string, deploymentId string, reqEditors ...RequestEditorFn) (*http.Response, error)
-
-	// GetLLMProxyDeployment request
-	GetLLMProxyDeployment(ctx context.Context, orgName string, projName string, id string, deploymentId string, reqEditors ...RequestEditorFn) (*http.Response, error)
-
-	// DeleteLLMProxy request
-	DeleteLLMProxy(ctx context.Context, orgName string, projName string, proxyId string, reqEditors ...RequestEditorFn) (*http.Response, error)
-
-	// GetLLMProxy request
-	GetLLMProxy(ctx context.Context, orgName string, projName string, proxyId string, reqEditors ...RequestEditorFn) (*http.Response, error)
-
-	// UpdateLLMProxyWithBody request with any body
-	UpdateLLMProxyWithBody(ctx context.Context, orgName string, projName string, proxyId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
-
-	UpdateLLMProxy(ctx context.Context, orgName string, projName string, proxyId string, body UpdateLLMProxyJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
-
 	// GetPlatformGatewayFailureSummary request
 	GetPlatformGatewayFailureSummary(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
+}
+
+func (c *Client) ListAgentIdentityAgents(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListAgentIdentityAgentsRequest(c.Server)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) ListAgentIdentityGroups(ctx context.Context, params *ListAgentIdentityGroupsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListAgentIdentityGroupsRequest(c.Server, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) CreateAgentIdentityGroupWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateAgentIdentityGroupRequestWithBody(c.Server, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) CreateAgentIdentityGroup(ctx context.Context, body CreateAgentIdentityGroupJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateAgentIdentityGroupRequest(c.Server, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) DeleteAgentIdentityGroup(ctx context.Context, groupID AgentIdentityGroupID, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewDeleteAgentIdentityGroupRequest(c.Server, groupID)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) GetAgentIdentityGroup(ctx context.Context, groupID AgentIdentityGroupID, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetAgentIdentityGroupRequest(c.Server, groupID)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) UpdateAgentIdentityGroupWithBody(ctx context.Context, groupID AgentIdentityGroupID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewUpdateAgentIdentityGroupRequestWithBody(c.Server, groupID, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) UpdateAgentIdentityGroup(ctx context.Context, groupID AgentIdentityGroupID, body UpdateAgentIdentityGroupJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewUpdateAgentIdentityGroupRequest(c.Server, groupID, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) GetAgentIdentityGroupMembers(ctx context.Context, groupID AgentIdentityGroupID, params *GetAgentIdentityGroupMembersParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetAgentIdentityGroupMembersRequest(c.Server, groupID, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) AddAgentIdentityGroupMembersWithBody(ctx context.Context, groupID AgentIdentityGroupID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewAddAgentIdentityGroupMembersRequestWithBody(c.Server, groupID, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) AddAgentIdentityGroupMembers(ctx context.Context, groupID AgentIdentityGroupID, body AddAgentIdentityGroupMembersJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewAddAgentIdentityGroupMembersRequest(c.Server, groupID, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) RemoveAgentIdentityGroupMembersWithBody(ctx context.Context, groupID AgentIdentityGroupID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewRemoveAgentIdentityGroupMembersRequestWithBody(c.Server, groupID, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) RemoveAgentIdentityGroupMembers(ctx context.Context, groupID AgentIdentityGroupID, body RemoveAgentIdentityGroupMembersJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewRemoveAgentIdentityGroupMembersRequest(c.Server, groupID, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) GetAgentIdentityGroupRoles(ctx context.Context, groupID AgentIdentityGroupID, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetAgentIdentityGroupRolesRequest(c.Server, groupID)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) ListAgentIdentityRoles(ctx context.Context, params *ListAgentIdentityRolesParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListAgentIdentityRolesRequest(c.Server, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) CreateAgentIdentityRoleWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateAgentIdentityRoleRequestWithBody(c.Server, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) CreateAgentIdentityRole(ctx context.Context, body CreateAgentIdentityRoleJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateAgentIdentityRoleRequest(c.Server, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) DeleteAgentIdentityRole(ctx context.Context, roleID AgentIdentityRoleID, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewDeleteAgentIdentityRoleRequest(c.Server, roleID)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) GetAgentIdentityRole(ctx context.Context, roleID AgentIdentityRoleID, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetAgentIdentityRoleRequest(c.Server, roleID)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) UpdateAgentIdentityRoleWithBody(ctx context.Context, roleID AgentIdentityRoleID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewUpdateAgentIdentityRoleRequestWithBody(c.Server, roleID, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) UpdateAgentIdentityRole(ctx context.Context, roleID AgentIdentityRoleID, body UpdateAgentIdentityRoleJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewUpdateAgentIdentityRoleRequest(c.Server, roleID, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) GetAgentIdentityRoleAssignments(ctx context.Context, roleID AgentIdentityRoleID, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetAgentIdentityRoleAssignmentsRequest(c.Server, roleID)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) AddAgentIdentityRoleAssigneesWithBody(ctx context.Context, roleID AgentIdentityRoleID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewAddAgentIdentityRoleAssigneesRequestWithBody(c.Server, roleID, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) AddAgentIdentityRoleAssignees(ctx context.Context, roleID AgentIdentityRoleID, body AddAgentIdentityRoleAssigneesJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewAddAgentIdentityRoleAssigneesRequest(c.Server, roleID, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) RemoveAgentIdentityRoleAssigneesWithBody(ctx context.Context, roleID AgentIdentityRoleID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewRemoveAgentIdentityRoleAssigneesRequestWithBody(c.Server, roleID, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) RemoveAgentIdentityRoleAssignees(ctx context.Context, roleID AgentIdentityRoleID, body RemoveAgentIdentityRoleAssigneesJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewRemoveAgentIdentityRoleAssigneesRequest(c.Server, roleID, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) ListAgentIdentityScopes(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListAgentIdentityScopesRequest(c.Server)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
 }
 
 func (c *Client) DeleteA2AProxy(ctx context.Context, agentName string, params *DeleteA2AProxyParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -1079,6 +1389,18 @@ func (c *Client) RotateLLMConfigAPIKey(ctx context.Context, agentName string, co
 	return c.Client.Do(req)
 }
 
+func (c *Client) ListCatalogResources(ctx context.Context, params *ListCatalogResourcesParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListCatalogResourcesRequest(c.Server, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
 func (c *Client) ListGateways(ctx context.Context, params *ListGatewaysParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewListGatewaysRequest(c.Server, params)
 	if err != nil {
@@ -1595,6 +1917,186 @@ func (c *Client) RestoreLLMProviderDeployment(ctx context.Context, providerId st
 	return c.Client.Do(req)
 }
 
+func (c *Client) ListLLMProxies(ctx context.Context, params *ListLLMProxiesParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListLLMProxiesRequest(c.Server, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) CreateLLMProxyWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateLLMProxyRequestWithBody(c.Server, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) CreateLLMProxy(ctx context.Context, body CreateLLMProxyJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateLLMProxyRequest(c.Server, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) ListLLMProxyAPIKeys(ctx context.Context, id string, params *ListLLMProxyAPIKeysParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListLLMProxyAPIKeysRequest(c.Server, id, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) CreateLLMProxyAPIKeyWithBody(ctx context.Context, id string, params *CreateLLMProxyAPIKeyParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateLLMProxyAPIKeyRequestWithBody(c.Server, id, params, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) CreateLLMProxyAPIKey(ctx context.Context, id string, params *CreateLLMProxyAPIKeyParams, body CreateLLMProxyAPIKeyJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateLLMProxyAPIKeyRequest(c.Server, id, params, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) RevokeLLMProxyAPIKey(ctx context.Context, id string, keyName string, params *RevokeLLMProxyAPIKeyParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewRevokeLLMProxyAPIKeyRequest(c.Server, id, keyName, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) RotateLLMProxyAPIKeyWithBody(ctx context.Context, id string, keyName string, params *RotateLLMProxyAPIKeyParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewRotateLLMProxyAPIKeyRequestWithBody(c.Server, id, keyName, params, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) RotateLLMProxyAPIKey(ctx context.Context, id string, keyName string, params *RotateLLMProxyAPIKeyParams, body RotateLLMProxyAPIKeyJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewRotateLLMProxyAPIKeyRequest(c.Server, id, keyName, params, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) GetLLMProxyDeployments(ctx context.Context, id string, params *GetLLMProxyDeploymentsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetLLMProxyDeploymentsRequest(c.Server, id, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) RestoreLLMProxyDeployment(ctx context.Context, id string, params *RestoreLLMProxyDeploymentParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewRestoreLLMProxyDeploymentRequest(c.Server, id, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) DeleteLLMProxy(ctx context.Context, proxyId string, params *DeleteLLMProxyParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewDeleteLLMProxyRequest(c.Server, proxyId, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) GetLLMProxy(ctx context.Context, proxyId string, params *GetLLMProxyParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetLLMProxyRequest(c.Server, proxyId, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) UpdateLLMProxyWithBody(ctx context.Context, proxyId string, params *UpdateLLMProxyParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewUpdateLLMProxyRequestWithBody(c.Server, proxyId, params, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) UpdateLLMProxy(ctx context.Context, proxyId string, params *UpdateLLMProxyParams, body UpdateLLMProxyJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewUpdateLLMProxyRequest(c.Server, proxyId, params, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
 func (c *Client) ListMCPProxies(ctx context.Context, params *ListMCPProxiesParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewListMCPProxiesRequest(c.Server, params)
 	if err != nil {
@@ -1787,582 +2289,6 @@ func (c *Client) UpdateMCPProxyScope(ctx context.Context, proxyId string, scopeA
 	return c.Client.Do(req)
 }
 
-func (c *Client) ListCatalogResources(ctx context.Context, orgName string, params *ListCatalogResourcesParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewListCatalogResourcesRequest(c.Server, orgName, params)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-func (c *Client) ListAgentIdentityAgents(ctx context.Context, orgName AgentIdentityOrgName, envName AgentIdentityEnvName, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewListAgentIdentityAgentsRequest(c.Server, orgName, envName)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-func (c *Client) ListAgentIdentityGroups(ctx context.Context, orgName AgentIdentityOrgName, envName AgentIdentityEnvName, params *ListAgentIdentityGroupsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewListAgentIdentityGroupsRequest(c.Server, orgName, envName, params)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-func (c *Client) CreateAgentIdentityGroupWithBody(ctx context.Context, orgName AgentIdentityOrgName, envName AgentIdentityEnvName, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewCreateAgentIdentityGroupRequestWithBody(c.Server, orgName, envName, contentType, body)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-func (c *Client) CreateAgentIdentityGroup(ctx context.Context, orgName AgentIdentityOrgName, envName AgentIdentityEnvName, body CreateAgentIdentityGroupJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewCreateAgentIdentityGroupRequest(c.Server, orgName, envName, body)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-func (c *Client) DeleteAgentIdentityGroup(ctx context.Context, orgName AgentIdentityOrgName, envName AgentIdentityEnvName, groupID AgentIdentityGroupID, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewDeleteAgentIdentityGroupRequest(c.Server, orgName, envName, groupID)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-func (c *Client) GetAgentIdentityGroup(ctx context.Context, orgName AgentIdentityOrgName, envName AgentIdentityEnvName, groupID AgentIdentityGroupID, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewGetAgentIdentityGroupRequest(c.Server, orgName, envName, groupID)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-func (c *Client) UpdateAgentIdentityGroupWithBody(ctx context.Context, orgName AgentIdentityOrgName, envName AgentIdentityEnvName, groupID AgentIdentityGroupID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewUpdateAgentIdentityGroupRequestWithBody(c.Server, orgName, envName, groupID, contentType, body)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-func (c *Client) UpdateAgentIdentityGroup(ctx context.Context, orgName AgentIdentityOrgName, envName AgentIdentityEnvName, groupID AgentIdentityGroupID, body UpdateAgentIdentityGroupJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewUpdateAgentIdentityGroupRequest(c.Server, orgName, envName, groupID, body)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-func (c *Client) GetAgentIdentityGroupMembers(ctx context.Context, orgName AgentIdentityOrgName, envName AgentIdentityEnvName, groupID AgentIdentityGroupID, params *GetAgentIdentityGroupMembersParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewGetAgentIdentityGroupMembersRequest(c.Server, orgName, envName, groupID, params)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-func (c *Client) AddAgentIdentityGroupMembersWithBody(ctx context.Context, orgName AgentIdentityOrgName, envName AgentIdentityEnvName, groupID AgentIdentityGroupID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewAddAgentIdentityGroupMembersRequestWithBody(c.Server, orgName, envName, groupID, contentType, body)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-func (c *Client) AddAgentIdentityGroupMembers(ctx context.Context, orgName AgentIdentityOrgName, envName AgentIdentityEnvName, groupID AgentIdentityGroupID, body AddAgentIdentityGroupMembersJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewAddAgentIdentityGroupMembersRequest(c.Server, orgName, envName, groupID, body)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-func (c *Client) RemoveAgentIdentityGroupMembersWithBody(ctx context.Context, orgName AgentIdentityOrgName, envName AgentIdentityEnvName, groupID AgentIdentityGroupID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewRemoveAgentIdentityGroupMembersRequestWithBody(c.Server, orgName, envName, groupID, contentType, body)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-func (c *Client) RemoveAgentIdentityGroupMembers(ctx context.Context, orgName AgentIdentityOrgName, envName AgentIdentityEnvName, groupID AgentIdentityGroupID, body RemoveAgentIdentityGroupMembersJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewRemoveAgentIdentityGroupMembersRequest(c.Server, orgName, envName, groupID, body)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-func (c *Client) GetAgentIdentityGroupRoles(ctx context.Context, orgName AgentIdentityOrgName, envName AgentIdentityEnvName, groupID AgentIdentityGroupID, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewGetAgentIdentityGroupRolesRequest(c.Server, orgName, envName, groupID)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-func (c *Client) ListAgentIdentityRoles(ctx context.Context, orgName AgentIdentityOrgName, envName AgentIdentityEnvName, params *ListAgentIdentityRolesParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewListAgentIdentityRolesRequest(c.Server, orgName, envName, params)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-func (c *Client) CreateAgentIdentityRoleWithBody(ctx context.Context, orgName AgentIdentityOrgName, envName AgentIdentityEnvName, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewCreateAgentIdentityRoleRequestWithBody(c.Server, orgName, envName, contentType, body)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-func (c *Client) CreateAgentIdentityRole(ctx context.Context, orgName AgentIdentityOrgName, envName AgentIdentityEnvName, body CreateAgentIdentityRoleJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewCreateAgentIdentityRoleRequest(c.Server, orgName, envName, body)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-func (c *Client) DeleteAgentIdentityRole(ctx context.Context, orgName AgentIdentityOrgName, envName AgentIdentityEnvName, roleID AgentIdentityRoleID, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewDeleteAgentIdentityRoleRequest(c.Server, orgName, envName, roleID)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-func (c *Client) GetAgentIdentityRole(ctx context.Context, orgName AgentIdentityOrgName, envName AgentIdentityEnvName, roleID AgentIdentityRoleID, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewGetAgentIdentityRoleRequest(c.Server, orgName, envName, roleID)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-func (c *Client) UpdateAgentIdentityRoleWithBody(ctx context.Context, orgName AgentIdentityOrgName, envName AgentIdentityEnvName, roleID AgentIdentityRoleID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewUpdateAgentIdentityRoleRequestWithBody(c.Server, orgName, envName, roleID, contentType, body)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-func (c *Client) UpdateAgentIdentityRole(ctx context.Context, orgName AgentIdentityOrgName, envName AgentIdentityEnvName, roleID AgentIdentityRoleID, body UpdateAgentIdentityRoleJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewUpdateAgentIdentityRoleRequest(c.Server, orgName, envName, roleID, body)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-func (c *Client) GetAgentIdentityRoleAssignments(ctx context.Context, orgName AgentIdentityOrgName, envName AgentIdentityEnvName, roleID AgentIdentityRoleID, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewGetAgentIdentityRoleAssignmentsRequest(c.Server, orgName, envName, roleID)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-func (c *Client) AddAgentIdentityRoleAssigneesWithBody(ctx context.Context, orgName AgentIdentityOrgName, envName AgentIdentityEnvName, roleID AgentIdentityRoleID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewAddAgentIdentityRoleAssigneesRequestWithBody(c.Server, orgName, envName, roleID, contentType, body)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-func (c *Client) AddAgentIdentityRoleAssignees(ctx context.Context, orgName AgentIdentityOrgName, envName AgentIdentityEnvName, roleID AgentIdentityRoleID, body AddAgentIdentityRoleAssigneesJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewAddAgentIdentityRoleAssigneesRequest(c.Server, orgName, envName, roleID, body)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-func (c *Client) RemoveAgentIdentityRoleAssigneesWithBody(ctx context.Context, orgName AgentIdentityOrgName, envName AgentIdentityEnvName, roleID AgentIdentityRoleID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewRemoveAgentIdentityRoleAssigneesRequestWithBody(c.Server, orgName, envName, roleID, contentType, body)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-func (c *Client) RemoveAgentIdentityRoleAssignees(ctx context.Context, orgName AgentIdentityOrgName, envName AgentIdentityEnvName, roleID AgentIdentityRoleID, body RemoveAgentIdentityRoleAssigneesJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewRemoveAgentIdentityRoleAssigneesRequest(c.Server, orgName, envName, roleID, body)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-func (c *Client) ListAgentIdentityScopes(ctx context.Context, orgName string, envName string, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewListAgentIdentityScopesRequest(c.Server, orgName, envName)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-func (c *Client) ListLLMProxies(ctx context.Context, orgName string, projName string, params *ListLLMProxiesParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewListLLMProxiesRequest(c.Server, orgName, projName, params)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-func (c *Client) CreateLLMProxyWithBody(ctx context.Context, orgName string, projName string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewCreateLLMProxyRequestWithBody(c.Server, orgName, projName, contentType, body)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-func (c *Client) CreateLLMProxy(ctx context.Context, orgName string, projName string, body CreateLLMProxyJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewCreateLLMProxyRequest(c.Server, orgName, projName, body)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-func (c *Client) ListLLMProxyAPIKeys(ctx context.Context, orgName string, projName string, id string, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewListLLMProxyAPIKeysRequest(c.Server, orgName, projName, id)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-func (c *Client) CreateLLMProxyAPIKeyWithBody(ctx context.Context, orgName string, projName string, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewCreateLLMProxyAPIKeyRequestWithBody(c.Server, orgName, projName, id, contentType, body)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-func (c *Client) CreateLLMProxyAPIKey(ctx context.Context, orgName string, projName string, id string, body CreateLLMProxyAPIKeyJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewCreateLLMProxyAPIKeyRequest(c.Server, orgName, projName, id, body)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-func (c *Client) RevokeLLMProxyAPIKey(ctx context.Context, orgName string, projName string, id string, keyName string, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewRevokeLLMProxyAPIKeyRequest(c.Server, orgName, projName, id, keyName)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-func (c *Client) RotateLLMProxyAPIKeyWithBody(ctx context.Context, orgName string, projName string, id string, keyName string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewRotateLLMProxyAPIKeyRequestWithBody(c.Server, orgName, projName, id, keyName, contentType, body)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-func (c *Client) RotateLLMProxyAPIKey(ctx context.Context, orgName string, projName string, id string, keyName string, body RotateLLMProxyAPIKeyJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewRotateLLMProxyAPIKeyRequest(c.Server, orgName, projName, id, keyName, body)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-func (c *Client) GetLLMProxyDeployments(ctx context.Context, orgName string, projName string, id string, params *GetLLMProxyDeploymentsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewGetLLMProxyDeploymentsRequest(c.Server, orgName, projName, id, params)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-func (c *Client) DeployLLMProxyWithBody(ctx context.Context, orgName string, projName string, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewDeployLLMProxyRequestWithBody(c.Server, orgName, projName, id, contentType, body)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-func (c *Client) DeployLLMProxy(ctx context.Context, orgName string, projName string, id string, body DeployLLMProxyJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewDeployLLMProxyRequest(c.Server, orgName, projName, id, body)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-func (c *Client) RestoreLLMProxyDeployment(ctx context.Context, orgName string, projName string, id string, params *RestoreLLMProxyDeploymentParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewRestoreLLMProxyDeploymentRequest(c.Server, orgName, projName, id, params)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-func (c *Client) UndeployLLMProxyDeployment(ctx context.Context, orgName string, projName string, id string, params *UndeployLLMProxyDeploymentParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewUndeployLLMProxyDeploymentRequest(c.Server, orgName, projName, id, params)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-func (c *Client) DeleteLLMProxyDeployment(ctx context.Context, orgName string, projName string, id string, deploymentId string, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewDeleteLLMProxyDeploymentRequest(c.Server, orgName, projName, id, deploymentId)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-func (c *Client) GetLLMProxyDeployment(ctx context.Context, orgName string, projName string, id string, deploymentId string, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewGetLLMProxyDeploymentRequest(c.Server, orgName, projName, id, deploymentId)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-func (c *Client) DeleteLLMProxy(ctx context.Context, orgName string, projName string, proxyId string, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewDeleteLLMProxyRequest(c.Server, orgName, projName, proxyId)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-func (c *Client) GetLLMProxy(ctx context.Context, orgName string, projName string, proxyId string, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewGetLLMProxyRequest(c.Server, orgName, projName, proxyId)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-func (c *Client) UpdateLLMProxyWithBody(ctx context.Context, orgName string, projName string, proxyId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewUpdateLLMProxyRequestWithBody(c.Server, orgName, projName, proxyId, contentType, body)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-func (c *Client) UpdateLLMProxy(ctx context.Context, orgName string, projName string, proxyId string, body UpdateLLMProxyJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewUpdateLLMProxyRequest(c.Server, orgName, projName, proxyId, body)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
 func (c *Client) GetPlatformGatewayFailureSummary(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetPlatformGatewayFailureSummaryRequest(c.Server)
 	if err != nil {
@@ -2373,6 +2299,828 @@ func (c *Client) GetPlatformGatewayFailureSummary(ctx context.Context, reqEditor
 		return nil, err
 	}
 	return c.Client.Do(req)
+}
+
+// NewListAgentIdentityAgentsRequest generates requests for ListAgentIdentityAgents
+func NewListAgentIdentityAgentsRequest(server string) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/agent-identities/agents")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("GET", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewListAgentIdentityGroupsRequest generates requests for ListAgentIdentityGroups
+func NewListAgentIdentityGroupsRequest(server string, params *ListAgentIdentityGroupsParams) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/agent-identities/groups")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		queryValues := queryURL.Query()
+
+		if params.Offset != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "offset", *params.Offset, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+				return nil, err
+			} else {
+				for k, v := range parsed {
+					for _, v2 := range v {
+						queryValues.Add(k, v2)
+					}
+				}
+			}
+
+		}
+
+		if params.Limit != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "limit", *params.Limit, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+				return nil, err
+			} else {
+				for k, v := range parsed {
+					for _, v2 := range v {
+						queryValues.Add(k, v2)
+					}
+				}
+			}
+
+		}
+
+		queryURL.RawQuery = queryValues.Encode()
+	}
+
+	req, err := http.NewRequest("GET", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewCreateAgentIdentityGroupRequest calls the generic CreateAgentIdentityGroup builder with application/json body
+func NewCreateAgentIdentityGroupRequest(server string, body CreateAgentIdentityGroupJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewCreateAgentIdentityGroupRequestWithBody(server, "application/json", bodyReader)
+}
+
+// NewCreateAgentIdentityGroupRequestWithBody generates requests for CreateAgentIdentityGroup with any type of body
+func NewCreateAgentIdentityGroupRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/agent-identities/groups")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("POST", queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewDeleteAgentIdentityGroupRequest generates requests for DeleteAgentIdentityGroup
+func NewDeleteAgentIdentityGroupRequest(server string, groupID AgentIdentityGroupID) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "groupID", groupID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/agent-identities/groups/%s", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("DELETE", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewGetAgentIdentityGroupRequest generates requests for GetAgentIdentityGroup
+func NewGetAgentIdentityGroupRequest(server string, groupID AgentIdentityGroupID) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "groupID", groupID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/agent-identities/groups/%s", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("GET", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewUpdateAgentIdentityGroupRequest calls the generic UpdateAgentIdentityGroup builder with application/json body
+func NewUpdateAgentIdentityGroupRequest(server string, groupID AgentIdentityGroupID, body UpdateAgentIdentityGroupJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewUpdateAgentIdentityGroupRequestWithBody(server, groupID, "application/json", bodyReader)
+}
+
+// NewUpdateAgentIdentityGroupRequestWithBody generates requests for UpdateAgentIdentityGroup with any type of body
+func NewUpdateAgentIdentityGroupRequestWithBody(server string, groupID AgentIdentityGroupID, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "groupID", groupID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/agent-identities/groups/%s", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("PUT", queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewGetAgentIdentityGroupMembersRequest generates requests for GetAgentIdentityGroupMembers
+func NewGetAgentIdentityGroupMembersRequest(server string, groupID AgentIdentityGroupID, params *GetAgentIdentityGroupMembersParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "groupID", groupID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/agent-identities/groups/%s/members", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		queryValues := queryURL.Query()
+
+		if params.Offset != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "offset", *params.Offset, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+				return nil, err
+			} else {
+				for k, v := range parsed {
+					for _, v2 := range v {
+						queryValues.Add(k, v2)
+					}
+				}
+			}
+
+		}
+
+		if params.Limit != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "limit", *params.Limit, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+				return nil, err
+			} else {
+				for k, v := range parsed {
+					for _, v2 := range v {
+						queryValues.Add(k, v2)
+					}
+				}
+			}
+
+		}
+
+		queryURL.RawQuery = queryValues.Encode()
+	}
+
+	req, err := http.NewRequest("GET", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewAddAgentIdentityGroupMembersRequest calls the generic AddAgentIdentityGroupMembers builder with application/json body
+func NewAddAgentIdentityGroupMembersRequest(server string, groupID AgentIdentityGroupID, body AddAgentIdentityGroupMembersJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewAddAgentIdentityGroupMembersRequestWithBody(server, groupID, "application/json", bodyReader)
+}
+
+// NewAddAgentIdentityGroupMembersRequestWithBody generates requests for AddAgentIdentityGroupMembers with any type of body
+func NewAddAgentIdentityGroupMembersRequestWithBody(server string, groupID AgentIdentityGroupID, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "groupID", groupID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/agent-identities/groups/%s/members/add", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("POST", queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewRemoveAgentIdentityGroupMembersRequest calls the generic RemoveAgentIdentityGroupMembers builder with application/json body
+func NewRemoveAgentIdentityGroupMembersRequest(server string, groupID AgentIdentityGroupID, body RemoveAgentIdentityGroupMembersJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewRemoveAgentIdentityGroupMembersRequestWithBody(server, groupID, "application/json", bodyReader)
+}
+
+// NewRemoveAgentIdentityGroupMembersRequestWithBody generates requests for RemoveAgentIdentityGroupMembers with any type of body
+func NewRemoveAgentIdentityGroupMembersRequestWithBody(server string, groupID AgentIdentityGroupID, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "groupID", groupID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/agent-identities/groups/%s/members/remove", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("POST", queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewGetAgentIdentityGroupRolesRequest generates requests for GetAgentIdentityGroupRoles
+func NewGetAgentIdentityGroupRolesRequest(server string, groupID AgentIdentityGroupID) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "groupID", groupID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/agent-identities/groups/%s/roles", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("GET", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewListAgentIdentityRolesRequest generates requests for ListAgentIdentityRoles
+func NewListAgentIdentityRolesRequest(server string, params *ListAgentIdentityRolesParams) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/agent-identities/roles")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		queryValues := queryURL.Query()
+
+		if params.Offset != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "offset", *params.Offset, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+				return nil, err
+			} else {
+				for k, v := range parsed {
+					for _, v2 := range v {
+						queryValues.Add(k, v2)
+					}
+				}
+			}
+
+		}
+
+		if params.Limit != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "limit", *params.Limit, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+				return nil, err
+			} else {
+				for k, v := range parsed {
+					for _, v2 := range v {
+						queryValues.Add(k, v2)
+					}
+				}
+			}
+
+		}
+
+		queryURL.RawQuery = queryValues.Encode()
+	}
+
+	req, err := http.NewRequest("GET", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewCreateAgentIdentityRoleRequest calls the generic CreateAgentIdentityRole builder with application/json body
+func NewCreateAgentIdentityRoleRequest(server string, body CreateAgentIdentityRoleJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewCreateAgentIdentityRoleRequestWithBody(server, "application/json", bodyReader)
+}
+
+// NewCreateAgentIdentityRoleRequestWithBody generates requests for CreateAgentIdentityRole with any type of body
+func NewCreateAgentIdentityRoleRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/agent-identities/roles")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("POST", queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewDeleteAgentIdentityRoleRequest generates requests for DeleteAgentIdentityRole
+func NewDeleteAgentIdentityRoleRequest(server string, roleID AgentIdentityRoleID) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "roleID", roleID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/agent-identities/roles/%s", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("DELETE", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewGetAgentIdentityRoleRequest generates requests for GetAgentIdentityRole
+func NewGetAgentIdentityRoleRequest(server string, roleID AgentIdentityRoleID) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "roleID", roleID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/agent-identities/roles/%s", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("GET", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewUpdateAgentIdentityRoleRequest calls the generic UpdateAgentIdentityRole builder with application/json body
+func NewUpdateAgentIdentityRoleRequest(server string, roleID AgentIdentityRoleID, body UpdateAgentIdentityRoleJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewUpdateAgentIdentityRoleRequestWithBody(server, roleID, "application/json", bodyReader)
+}
+
+// NewUpdateAgentIdentityRoleRequestWithBody generates requests for UpdateAgentIdentityRole with any type of body
+func NewUpdateAgentIdentityRoleRequestWithBody(server string, roleID AgentIdentityRoleID, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "roleID", roleID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/agent-identities/roles/%s", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("PUT", queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewGetAgentIdentityRoleAssignmentsRequest generates requests for GetAgentIdentityRoleAssignments
+func NewGetAgentIdentityRoleAssignmentsRequest(server string, roleID AgentIdentityRoleID) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "roleID", roleID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/agent-identities/roles/%s/assignments", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("GET", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewAddAgentIdentityRoleAssigneesRequest calls the generic AddAgentIdentityRoleAssignees builder with application/json body
+func NewAddAgentIdentityRoleAssigneesRequest(server string, roleID AgentIdentityRoleID, body AddAgentIdentityRoleAssigneesJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewAddAgentIdentityRoleAssigneesRequestWithBody(server, roleID, "application/json", bodyReader)
+}
+
+// NewAddAgentIdentityRoleAssigneesRequestWithBody generates requests for AddAgentIdentityRoleAssignees with any type of body
+func NewAddAgentIdentityRoleAssigneesRequestWithBody(server string, roleID AgentIdentityRoleID, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "roleID", roleID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/agent-identities/roles/%s/assignments/add", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("POST", queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewRemoveAgentIdentityRoleAssigneesRequest calls the generic RemoveAgentIdentityRoleAssignees builder with application/json body
+func NewRemoveAgentIdentityRoleAssigneesRequest(server string, roleID AgentIdentityRoleID, body RemoveAgentIdentityRoleAssigneesJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewRemoveAgentIdentityRoleAssigneesRequestWithBody(server, roleID, "application/json", bodyReader)
+}
+
+// NewRemoveAgentIdentityRoleAssigneesRequestWithBody generates requests for RemoveAgentIdentityRoleAssignees with any type of body
+func NewRemoveAgentIdentityRoleAssigneesRequestWithBody(server string, roleID AgentIdentityRoleID, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "roleID", roleID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/agent-identities/roles/%s/assignments/remove", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("POST", queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewListAgentIdentityScopesRequest generates requests for ListAgentIdentityScopes
+func NewListAgentIdentityScopesRequest(server string) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/agent-identities/scopes")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("GET", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
 }
 
 // NewDeleteA2AProxyRequest generates requests for DeleteA2AProxy
@@ -4516,6 +5264,119 @@ func NewRotateLLMConfigAPIKeyRequestWithBody(server string, agentName string, co
 	return req, nil
 }
 
+// NewListCatalogResourcesRequest generates requests for ListCatalogResources
+func NewListCatalogResourcesRequest(server string, params *ListCatalogResourcesParams) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/catalog")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		queryValues := queryURL.Query()
+
+		if params.Kind != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "kind", *params.Kind, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+				return nil, err
+			} else {
+				for k, v := range parsed {
+					for _, v2 := range v {
+						queryValues.Add(k, v2)
+					}
+				}
+			}
+
+		}
+
+		if params.EnvironmentId != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "environmentId", *params.EnvironmentId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: "uuid"}); err != nil {
+				return nil, err
+			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+				return nil, err
+			} else {
+				for k, v := range parsed {
+					for _, v2 := range v {
+						queryValues.Add(k, v2)
+					}
+				}
+			}
+
+		}
+
+		if params.GatewayHosting != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "gatewayHosting", *params.GatewayHosting, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+				return nil, err
+			} else {
+				for k, v := range parsed {
+					for _, v2 := range v {
+						queryValues.Add(k, v2)
+					}
+				}
+			}
+
+		}
+
+		if params.Limit != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "limit", *params.Limit, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: "int32"}); err != nil {
+				return nil, err
+			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+				return nil, err
+			} else {
+				for k, v := range parsed {
+					for _, v2 := range v {
+						queryValues.Add(k, v2)
+					}
+				}
+			}
+
+		}
+
+		if params.Offset != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "offset", *params.Offset, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: "int32"}); err != nil {
+				return nil, err
+			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+				return nil, err
+			} else {
+				for k, v := range parsed {
+					for _, v2 := range v {
+						queryValues.Add(k, v2)
+					}
+				}
+			}
+
+		}
+
+		queryURL.RawQuery = queryValues.Encode()
+	}
+
+	req, err := http.NewRequest("GET", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 // NewListGatewaysRequest generates requests for ListGateways
 func NewListGatewaysRequest(server string, params *ListGatewaysParams) (*http.Request, error) {
 	var err error
@@ -6025,6 +6886,700 @@ func NewRestoreLLMProviderDeploymentRequest(server string, providerId string, pa
 	return req, nil
 }
 
+// NewListLLMProxiesRequest generates requests for ListLLMProxies
+func NewListLLMProxiesRequest(server string, params *ListLLMProxiesParams) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/llm-proxies")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		queryValues := queryURL.Query()
+
+		if queryFrag, err := runtime.StyleParamWithOptions("form", true, "project", params.Project, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+			return nil, err
+		} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+			return nil, err
+		} else {
+			for k, v := range parsed {
+				for _, v2 := range v {
+					queryValues.Add(k, v2)
+				}
+			}
+		}
+
+		if params.Limit != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "limit", *params.Limit, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: "int32"}); err != nil {
+				return nil, err
+			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+				return nil, err
+			} else {
+				for k, v := range parsed {
+					for _, v2 := range v {
+						queryValues.Add(k, v2)
+					}
+				}
+			}
+
+		}
+
+		if params.Offset != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "offset", *params.Offset, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: "int32"}); err != nil {
+				return nil, err
+			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+				return nil, err
+			} else {
+				for k, v := range parsed {
+					for _, v2 := range v {
+						queryValues.Add(k, v2)
+					}
+				}
+			}
+
+		}
+
+		queryURL.RawQuery = queryValues.Encode()
+	}
+
+	req, err := http.NewRequest("GET", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewCreateLLMProxyRequest calls the generic CreateLLMProxy builder with application/json body
+func NewCreateLLMProxyRequest(server string, body CreateLLMProxyJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewCreateLLMProxyRequestWithBody(server, "application/json", bodyReader)
+}
+
+// NewCreateLLMProxyRequestWithBody generates requests for CreateLLMProxy with any type of body
+func NewCreateLLMProxyRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/llm-proxies")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("POST", queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewListLLMProxyAPIKeysRequest generates requests for ListLLMProxyAPIKeys
+func NewListLLMProxyAPIKeysRequest(server string, id string, params *ListLLMProxyAPIKeysParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/llm-proxies/%s/api-keys", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		queryValues := queryURL.Query()
+
+		if queryFrag, err := runtime.StyleParamWithOptions("form", true, "project", params.Project, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+			return nil, err
+		} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+			return nil, err
+		} else {
+			for k, v := range parsed {
+				for _, v2 := range v {
+					queryValues.Add(k, v2)
+				}
+			}
+		}
+
+		queryURL.RawQuery = queryValues.Encode()
+	}
+
+	req, err := http.NewRequest("GET", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewCreateLLMProxyAPIKeyRequest calls the generic CreateLLMProxyAPIKey builder with application/json body
+func NewCreateLLMProxyAPIKeyRequest(server string, id string, params *CreateLLMProxyAPIKeyParams, body CreateLLMProxyAPIKeyJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewCreateLLMProxyAPIKeyRequestWithBody(server, id, params, "application/json", bodyReader)
+}
+
+// NewCreateLLMProxyAPIKeyRequestWithBody generates requests for CreateLLMProxyAPIKey with any type of body
+func NewCreateLLMProxyAPIKeyRequestWithBody(server string, id string, params *CreateLLMProxyAPIKeyParams, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/llm-proxies/%s/api-keys", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		queryValues := queryURL.Query()
+
+		if queryFrag, err := runtime.StyleParamWithOptions("form", true, "project", params.Project, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+			return nil, err
+		} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+			return nil, err
+		} else {
+			for k, v := range parsed {
+				for _, v2 := range v {
+					queryValues.Add(k, v2)
+				}
+			}
+		}
+
+		queryURL.RawQuery = queryValues.Encode()
+	}
+
+	req, err := http.NewRequest("POST", queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewRevokeLLMProxyAPIKeyRequest generates requests for RevokeLLMProxyAPIKey
+func NewRevokeLLMProxyAPIKeyRequest(server string, id string, keyName string, params *RevokeLLMProxyAPIKeyParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "keyName", keyName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/llm-proxies/%s/api-keys/%s", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		queryValues := queryURL.Query()
+
+		if queryFrag, err := runtime.StyleParamWithOptions("form", true, "project", params.Project, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+			return nil, err
+		} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+			return nil, err
+		} else {
+			for k, v := range parsed {
+				for _, v2 := range v {
+					queryValues.Add(k, v2)
+				}
+			}
+		}
+
+		queryURL.RawQuery = queryValues.Encode()
+	}
+
+	req, err := http.NewRequest("DELETE", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewRotateLLMProxyAPIKeyRequest calls the generic RotateLLMProxyAPIKey builder with application/json body
+func NewRotateLLMProxyAPIKeyRequest(server string, id string, keyName string, params *RotateLLMProxyAPIKeyParams, body RotateLLMProxyAPIKeyJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewRotateLLMProxyAPIKeyRequestWithBody(server, id, keyName, params, "application/json", bodyReader)
+}
+
+// NewRotateLLMProxyAPIKeyRequestWithBody generates requests for RotateLLMProxyAPIKey with any type of body
+func NewRotateLLMProxyAPIKeyRequestWithBody(server string, id string, keyName string, params *RotateLLMProxyAPIKeyParams, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "keyName", keyName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/llm-proxies/%s/api-keys/%s", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		queryValues := queryURL.Query()
+
+		if queryFrag, err := runtime.StyleParamWithOptions("form", true, "project", params.Project, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+			return nil, err
+		} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+			return nil, err
+		} else {
+			for k, v := range parsed {
+				for _, v2 := range v {
+					queryValues.Add(k, v2)
+				}
+			}
+		}
+
+		queryURL.RawQuery = queryValues.Encode()
+	}
+
+	req, err := http.NewRequest("PUT", queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewGetLLMProxyDeploymentsRequest generates requests for GetLLMProxyDeployments
+func NewGetLLMProxyDeploymentsRequest(server string, id string, params *GetLLMProxyDeploymentsParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/llm-proxies/%s/deployments", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		queryValues := queryURL.Query()
+
+		if params.GatewayId != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "gatewayId", *params.GatewayId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+				return nil, err
+			} else {
+				for k, v := range parsed {
+					for _, v2 := range v {
+						queryValues.Add(k, v2)
+					}
+				}
+			}
+
+		}
+
+		if params.Status != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "status", *params.Status, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+				return nil, err
+			} else {
+				for k, v := range parsed {
+					for _, v2 := range v {
+						queryValues.Add(k, v2)
+					}
+				}
+			}
+
+		}
+
+		if queryFrag, err := runtime.StyleParamWithOptions("form", true, "project", params.Project, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+			return nil, err
+		} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+			return nil, err
+		} else {
+			for k, v := range parsed {
+				for _, v2 := range v {
+					queryValues.Add(k, v2)
+				}
+			}
+		}
+
+		queryURL.RawQuery = queryValues.Encode()
+	}
+
+	req, err := http.NewRequest("GET", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewRestoreLLMProxyDeploymentRequest generates requests for RestoreLLMProxyDeployment
+func NewRestoreLLMProxyDeploymentRequest(server string, id string, params *RestoreLLMProxyDeploymentParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/llm-proxies/%s/deployments/restore", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		queryValues := queryURL.Query()
+
+		if queryFrag, err := runtime.StyleParamWithOptions("form", true, "deploymentId", params.DeploymentId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+			return nil, err
+		} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+			return nil, err
+		} else {
+			for k, v := range parsed {
+				for _, v2 := range v {
+					queryValues.Add(k, v2)
+				}
+			}
+		}
+
+		if queryFrag, err := runtime.StyleParamWithOptions("form", true, "gatewayId", params.GatewayId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+			return nil, err
+		} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+			return nil, err
+		} else {
+			for k, v := range parsed {
+				for _, v2 := range v {
+					queryValues.Add(k, v2)
+				}
+			}
+		}
+
+		if queryFrag, err := runtime.StyleParamWithOptions("form", true, "project", params.Project, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+			return nil, err
+		} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+			return nil, err
+		} else {
+			for k, v := range parsed {
+				for _, v2 := range v {
+					queryValues.Add(k, v2)
+				}
+			}
+		}
+
+		queryURL.RawQuery = queryValues.Encode()
+	}
+
+	req, err := http.NewRequest("POST", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewDeleteLLMProxyRequest generates requests for DeleteLLMProxy
+func NewDeleteLLMProxyRequest(server string, proxyId string, params *DeleteLLMProxyParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "proxyId", proxyId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/llm-proxies/%s", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		queryValues := queryURL.Query()
+
+		if queryFrag, err := runtime.StyleParamWithOptions("form", true, "project", params.Project, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+			return nil, err
+		} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+			return nil, err
+		} else {
+			for k, v := range parsed {
+				for _, v2 := range v {
+					queryValues.Add(k, v2)
+				}
+			}
+		}
+
+		queryURL.RawQuery = queryValues.Encode()
+	}
+
+	req, err := http.NewRequest("DELETE", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewGetLLMProxyRequest generates requests for GetLLMProxy
+func NewGetLLMProxyRequest(server string, proxyId string, params *GetLLMProxyParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "proxyId", proxyId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/llm-proxies/%s", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		queryValues := queryURL.Query()
+
+		if queryFrag, err := runtime.StyleParamWithOptions("form", true, "project", params.Project, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+			return nil, err
+		} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+			return nil, err
+		} else {
+			for k, v := range parsed {
+				for _, v2 := range v {
+					queryValues.Add(k, v2)
+				}
+			}
+		}
+
+		queryURL.RawQuery = queryValues.Encode()
+	}
+
+	req, err := http.NewRequest("GET", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewUpdateLLMProxyRequest calls the generic UpdateLLMProxy builder with application/json body
+func NewUpdateLLMProxyRequest(server string, proxyId string, params *UpdateLLMProxyParams, body UpdateLLMProxyJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewUpdateLLMProxyRequestWithBody(server, proxyId, params, "application/json", bodyReader)
+}
+
+// NewUpdateLLMProxyRequestWithBody generates requests for UpdateLLMProxy with any type of body
+func NewUpdateLLMProxyRequestWithBody(server string, proxyId string, params *UpdateLLMProxyParams, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "proxyId", proxyId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/llm-proxies/%s", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		queryValues := queryURL.Query()
+
+		if queryFrag, err := runtime.StyleParamWithOptions("form", true, "project", params.Project, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+			return nil, err
+		} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+			return nil, err
+		} else {
+			for k, v := range parsed {
+				for _, v2 := range v {
+					queryValues.Add(k, v2)
+				}
+			}
+		}
+
+		queryURL.RawQuery = queryValues.Encode()
+	}
+
+	req, err := http.NewRequest("PUT", queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
 // NewListMCPProxiesRequest generates requests for ListMCPProxies
 func NewListMCPProxiesRequest(server string, params *ListMCPProxiesParams) (*http.Request, error) {
 	var err error
@@ -6504,2149 +8059,6 @@ func NewUpdateMCPProxyScopeRequestWithBody(server string, proxyId string, scopeA
 	return req, nil
 }
 
-// NewListCatalogResourcesRequest generates requests for ListCatalogResources
-func NewListCatalogResourcesRequest(server string, orgName string, params *ListCatalogResourcesParams) (*http.Request, error) {
-	var err error
-
-	var pathParam0 string
-
-	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "orgName", orgName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	serverURL, err := url.Parse(server)
-	if err != nil {
-		return nil, err
-	}
-
-	operationPath := fmt.Sprintf("/orgs/%s/catalog", pathParam0)
-	if operationPath[0] == '/' {
-		operationPath = "." + operationPath
-	}
-
-	queryURL, err := serverURL.Parse(operationPath)
-	if err != nil {
-		return nil, err
-	}
-
-	if params != nil {
-		queryValues := queryURL.Query()
-
-		if params.Kind != nil {
-
-			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "kind", *params.Kind, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
-				return nil, err
-			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
-				return nil, err
-			} else {
-				for k, v := range parsed {
-					for _, v2 := range v {
-						queryValues.Add(k, v2)
-					}
-				}
-			}
-
-		}
-
-		if params.EnvironmentId != nil {
-
-			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "environmentId", *params.EnvironmentId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: "uuid"}); err != nil {
-				return nil, err
-			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
-				return nil, err
-			} else {
-				for k, v := range parsed {
-					for _, v2 := range v {
-						queryValues.Add(k, v2)
-					}
-				}
-			}
-
-		}
-
-		if params.GatewayHosting != nil {
-
-			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "gatewayHosting", *params.GatewayHosting, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
-				return nil, err
-			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
-				return nil, err
-			} else {
-				for k, v := range parsed {
-					for _, v2 := range v {
-						queryValues.Add(k, v2)
-					}
-				}
-			}
-
-		}
-
-		if params.Limit != nil {
-
-			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "limit", *params.Limit, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: "int32"}); err != nil {
-				return nil, err
-			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
-				return nil, err
-			} else {
-				for k, v := range parsed {
-					for _, v2 := range v {
-						queryValues.Add(k, v2)
-					}
-				}
-			}
-
-		}
-
-		if params.Offset != nil {
-
-			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "offset", *params.Offset, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: "int32"}); err != nil {
-				return nil, err
-			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
-				return nil, err
-			} else {
-				for k, v := range parsed {
-					for _, v2 := range v {
-						queryValues.Add(k, v2)
-					}
-				}
-			}
-
-		}
-
-		queryURL.RawQuery = queryValues.Encode()
-	}
-
-	req, err := http.NewRequest("GET", queryURL.String(), nil)
-	if err != nil {
-		return nil, err
-	}
-
-	return req, nil
-}
-
-// NewListAgentIdentityAgentsRequest generates requests for ListAgentIdentityAgents
-func NewListAgentIdentityAgentsRequest(server string, orgName AgentIdentityOrgName, envName AgentIdentityEnvName) (*http.Request, error) {
-	var err error
-
-	var pathParam0 string
-
-	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "orgName", orgName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	var pathParam1 string
-
-	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "envName", envName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	serverURL, err := url.Parse(server)
-	if err != nil {
-		return nil, err
-	}
-
-	operationPath := fmt.Sprintf("/orgs/%s/environments/%s/agent-identities/agents", pathParam0, pathParam1)
-	if operationPath[0] == '/' {
-		operationPath = "." + operationPath
-	}
-
-	queryURL, err := serverURL.Parse(operationPath)
-	if err != nil {
-		return nil, err
-	}
-
-	req, err := http.NewRequest("GET", queryURL.String(), nil)
-	if err != nil {
-		return nil, err
-	}
-
-	return req, nil
-}
-
-// NewListAgentIdentityGroupsRequest generates requests for ListAgentIdentityGroups
-func NewListAgentIdentityGroupsRequest(server string, orgName AgentIdentityOrgName, envName AgentIdentityEnvName, params *ListAgentIdentityGroupsParams) (*http.Request, error) {
-	var err error
-
-	var pathParam0 string
-
-	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "orgName", orgName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	var pathParam1 string
-
-	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "envName", envName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	serverURL, err := url.Parse(server)
-	if err != nil {
-		return nil, err
-	}
-
-	operationPath := fmt.Sprintf("/orgs/%s/environments/%s/agent-identities/groups", pathParam0, pathParam1)
-	if operationPath[0] == '/' {
-		operationPath = "." + operationPath
-	}
-
-	queryURL, err := serverURL.Parse(operationPath)
-	if err != nil {
-		return nil, err
-	}
-
-	if params != nil {
-		queryValues := queryURL.Query()
-
-		if params.Offset != nil {
-
-			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "offset", *params.Offset, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
-				return nil, err
-			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
-				return nil, err
-			} else {
-				for k, v := range parsed {
-					for _, v2 := range v {
-						queryValues.Add(k, v2)
-					}
-				}
-			}
-
-		}
-
-		if params.Limit != nil {
-
-			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "limit", *params.Limit, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
-				return nil, err
-			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
-				return nil, err
-			} else {
-				for k, v := range parsed {
-					for _, v2 := range v {
-						queryValues.Add(k, v2)
-					}
-				}
-			}
-
-		}
-
-		queryURL.RawQuery = queryValues.Encode()
-	}
-
-	req, err := http.NewRequest("GET", queryURL.String(), nil)
-	if err != nil {
-		return nil, err
-	}
-
-	return req, nil
-}
-
-// NewCreateAgentIdentityGroupRequest calls the generic CreateAgentIdentityGroup builder with application/json body
-func NewCreateAgentIdentityGroupRequest(server string, orgName AgentIdentityOrgName, envName AgentIdentityEnvName, body CreateAgentIdentityGroupJSONRequestBody) (*http.Request, error) {
-	var bodyReader io.Reader
-	buf, err := json.Marshal(body)
-	if err != nil {
-		return nil, err
-	}
-	bodyReader = bytes.NewReader(buf)
-	return NewCreateAgentIdentityGroupRequestWithBody(server, orgName, envName, "application/json", bodyReader)
-}
-
-// NewCreateAgentIdentityGroupRequestWithBody generates requests for CreateAgentIdentityGroup with any type of body
-func NewCreateAgentIdentityGroupRequestWithBody(server string, orgName AgentIdentityOrgName, envName AgentIdentityEnvName, contentType string, body io.Reader) (*http.Request, error) {
-	var err error
-
-	var pathParam0 string
-
-	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "orgName", orgName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	var pathParam1 string
-
-	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "envName", envName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	serverURL, err := url.Parse(server)
-	if err != nil {
-		return nil, err
-	}
-
-	operationPath := fmt.Sprintf("/orgs/%s/environments/%s/agent-identities/groups", pathParam0, pathParam1)
-	if operationPath[0] == '/' {
-		operationPath = "." + operationPath
-	}
-
-	queryURL, err := serverURL.Parse(operationPath)
-	if err != nil {
-		return nil, err
-	}
-
-	req, err := http.NewRequest("POST", queryURL.String(), body)
-	if err != nil {
-		return nil, err
-	}
-
-	req.Header.Add("Content-Type", contentType)
-
-	return req, nil
-}
-
-// NewDeleteAgentIdentityGroupRequest generates requests for DeleteAgentIdentityGroup
-func NewDeleteAgentIdentityGroupRequest(server string, orgName AgentIdentityOrgName, envName AgentIdentityEnvName, groupID AgentIdentityGroupID) (*http.Request, error) {
-	var err error
-
-	var pathParam0 string
-
-	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "orgName", orgName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	var pathParam1 string
-
-	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "envName", envName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	var pathParam2 string
-
-	pathParam2, err = runtime.StyleParamWithOptions("simple", false, "groupID", groupID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	serverURL, err := url.Parse(server)
-	if err != nil {
-		return nil, err
-	}
-
-	operationPath := fmt.Sprintf("/orgs/%s/environments/%s/agent-identities/groups/%s", pathParam0, pathParam1, pathParam2)
-	if operationPath[0] == '/' {
-		operationPath = "." + operationPath
-	}
-
-	queryURL, err := serverURL.Parse(operationPath)
-	if err != nil {
-		return nil, err
-	}
-
-	req, err := http.NewRequest("DELETE", queryURL.String(), nil)
-	if err != nil {
-		return nil, err
-	}
-
-	return req, nil
-}
-
-// NewGetAgentIdentityGroupRequest generates requests for GetAgentIdentityGroup
-func NewGetAgentIdentityGroupRequest(server string, orgName AgentIdentityOrgName, envName AgentIdentityEnvName, groupID AgentIdentityGroupID) (*http.Request, error) {
-	var err error
-
-	var pathParam0 string
-
-	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "orgName", orgName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	var pathParam1 string
-
-	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "envName", envName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	var pathParam2 string
-
-	pathParam2, err = runtime.StyleParamWithOptions("simple", false, "groupID", groupID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	serverURL, err := url.Parse(server)
-	if err != nil {
-		return nil, err
-	}
-
-	operationPath := fmt.Sprintf("/orgs/%s/environments/%s/agent-identities/groups/%s", pathParam0, pathParam1, pathParam2)
-	if operationPath[0] == '/' {
-		operationPath = "." + operationPath
-	}
-
-	queryURL, err := serverURL.Parse(operationPath)
-	if err != nil {
-		return nil, err
-	}
-
-	req, err := http.NewRequest("GET", queryURL.String(), nil)
-	if err != nil {
-		return nil, err
-	}
-
-	return req, nil
-}
-
-// NewUpdateAgentIdentityGroupRequest calls the generic UpdateAgentIdentityGroup builder with application/json body
-func NewUpdateAgentIdentityGroupRequest(server string, orgName AgentIdentityOrgName, envName AgentIdentityEnvName, groupID AgentIdentityGroupID, body UpdateAgentIdentityGroupJSONRequestBody) (*http.Request, error) {
-	var bodyReader io.Reader
-	buf, err := json.Marshal(body)
-	if err != nil {
-		return nil, err
-	}
-	bodyReader = bytes.NewReader(buf)
-	return NewUpdateAgentIdentityGroupRequestWithBody(server, orgName, envName, groupID, "application/json", bodyReader)
-}
-
-// NewUpdateAgentIdentityGroupRequestWithBody generates requests for UpdateAgentIdentityGroup with any type of body
-func NewUpdateAgentIdentityGroupRequestWithBody(server string, orgName AgentIdentityOrgName, envName AgentIdentityEnvName, groupID AgentIdentityGroupID, contentType string, body io.Reader) (*http.Request, error) {
-	var err error
-
-	var pathParam0 string
-
-	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "orgName", orgName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	var pathParam1 string
-
-	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "envName", envName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	var pathParam2 string
-
-	pathParam2, err = runtime.StyleParamWithOptions("simple", false, "groupID", groupID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	serverURL, err := url.Parse(server)
-	if err != nil {
-		return nil, err
-	}
-
-	operationPath := fmt.Sprintf("/orgs/%s/environments/%s/agent-identities/groups/%s", pathParam0, pathParam1, pathParam2)
-	if operationPath[0] == '/' {
-		operationPath = "." + operationPath
-	}
-
-	queryURL, err := serverURL.Parse(operationPath)
-	if err != nil {
-		return nil, err
-	}
-
-	req, err := http.NewRequest("PUT", queryURL.String(), body)
-	if err != nil {
-		return nil, err
-	}
-
-	req.Header.Add("Content-Type", contentType)
-
-	return req, nil
-}
-
-// NewGetAgentIdentityGroupMembersRequest generates requests for GetAgentIdentityGroupMembers
-func NewGetAgentIdentityGroupMembersRequest(server string, orgName AgentIdentityOrgName, envName AgentIdentityEnvName, groupID AgentIdentityGroupID, params *GetAgentIdentityGroupMembersParams) (*http.Request, error) {
-	var err error
-
-	var pathParam0 string
-
-	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "orgName", orgName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	var pathParam1 string
-
-	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "envName", envName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	var pathParam2 string
-
-	pathParam2, err = runtime.StyleParamWithOptions("simple", false, "groupID", groupID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	serverURL, err := url.Parse(server)
-	if err != nil {
-		return nil, err
-	}
-
-	operationPath := fmt.Sprintf("/orgs/%s/environments/%s/agent-identities/groups/%s/members", pathParam0, pathParam1, pathParam2)
-	if operationPath[0] == '/' {
-		operationPath = "." + operationPath
-	}
-
-	queryURL, err := serverURL.Parse(operationPath)
-	if err != nil {
-		return nil, err
-	}
-
-	if params != nil {
-		queryValues := queryURL.Query()
-
-		if params.Offset != nil {
-
-			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "offset", *params.Offset, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
-				return nil, err
-			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
-				return nil, err
-			} else {
-				for k, v := range parsed {
-					for _, v2 := range v {
-						queryValues.Add(k, v2)
-					}
-				}
-			}
-
-		}
-
-		if params.Limit != nil {
-
-			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "limit", *params.Limit, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
-				return nil, err
-			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
-				return nil, err
-			} else {
-				for k, v := range parsed {
-					for _, v2 := range v {
-						queryValues.Add(k, v2)
-					}
-				}
-			}
-
-		}
-
-		queryURL.RawQuery = queryValues.Encode()
-	}
-
-	req, err := http.NewRequest("GET", queryURL.String(), nil)
-	if err != nil {
-		return nil, err
-	}
-
-	return req, nil
-}
-
-// NewAddAgentIdentityGroupMembersRequest calls the generic AddAgentIdentityGroupMembers builder with application/json body
-func NewAddAgentIdentityGroupMembersRequest(server string, orgName AgentIdentityOrgName, envName AgentIdentityEnvName, groupID AgentIdentityGroupID, body AddAgentIdentityGroupMembersJSONRequestBody) (*http.Request, error) {
-	var bodyReader io.Reader
-	buf, err := json.Marshal(body)
-	if err != nil {
-		return nil, err
-	}
-	bodyReader = bytes.NewReader(buf)
-	return NewAddAgentIdentityGroupMembersRequestWithBody(server, orgName, envName, groupID, "application/json", bodyReader)
-}
-
-// NewAddAgentIdentityGroupMembersRequestWithBody generates requests for AddAgentIdentityGroupMembers with any type of body
-func NewAddAgentIdentityGroupMembersRequestWithBody(server string, orgName AgentIdentityOrgName, envName AgentIdentityEnvName, groupID AgentIdentityGroupID, contentType string, body io.Reader) (*http.Request, error) {
-	var err error
-
-	var pathParam0 string
-
-	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "orgName", orgName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	var pathParam1 string
-
-	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "envName", envName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	var pathParam2 string
-
-	pathParam2, err = runtime.StyleParamWithOptions("simple", false, "groupID", groupID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	serverURL, err := url.Parse(server)
-	if err != nil {
-		return nil, err
-	}
-
-	operationPath := fmt.Sprintf("/orgs/%s/environments/%s/agent-identities/groups/%s/members/add", pathParam0, pathParam1, pathParam2)
-	if operationPath[0] == '/' {
-		operationPath = "." + operationPath
-	}
-
-	queryURL, err := serverURL.Parse(operationPath)
-	if err != nil {
-		return nil, err
-	}
-
-	req, err := http.NewRequest("POST", queryURL.String(), body)
-	if err != nil {
-		return nil, err
-	}
-
-	req.Header.Add("Content-Type", contentType)
-
-	return req, nil
-}
-
-// NewRemoveAgentIdentityGroupMembersRequest calls the generic RemoveAgentIdentityGroupMembers builder with application/json body
-func NewRemoveAgentIdentityGroupMembersRequest(server string, orgName AgentIdentityOrgName, envName AgentIdentityEnvName, groupID AgentIdentityGroupID, body RemoveAgentIdentityGroupMembersJSONRequestBody) (*http.Request, error) {
-	var bodyReader io.Reader
-	buf, err := json.Marshal(body)
-	if err != nil {
-		return nil, err
-	}
-	bodyReader = bytes.NewReader(buf)
-	return NewRemoveAgentIdentityGroupMembersRequestWithBody(server, orgName, envName, groupID, "application/json", bodyReader)
-}
-
-// NewRemoveAgentIdentityGroupMembersRequestWithBody generates requests for RemoveAgentIdentityGroupMembers with any type of body
-func NewRemoveAgentIdentityGroupMembersRequestWithBody(server string, orgName AgentIdentityOrgName, envName AgentIdentityEnvName, groupID AgentIdentityGroupID, contentType string, body io.Reader) (*http.Request, error) {
-	var err error
-
-	var pathParam0 string
-
-	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "orgName", orgName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	var pathParam1 string
-
-	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "envName", envName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	var pathParam2 string
-
-	pathParam2, err = runtime.StyleParamWithOptions("simple", false, "groupID", groupID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	serverURL, err := url.Parse(server)
-	if err != nil {
-		return nil, err
-	}
-
-	operationPath := fmt.Sprintf("/orgs/%s/environments/%s/agent-identities/groups/%s/members/remove", pathParam0, pathParam1, pathParam2)
-	if operationPath[0] == '/' {
-		operationPath = "." + operationPath
-	}
-
-	queryURL, err := serverURL.Parse(operationPath)
-	if err != nil {
-		return nil, err
-	}
-
-	req, err := http.NewRequest("POST", queryURL.String(), body)
-	if err != nil {
-		return nil, err
-	}
-
-	req.Header.Add("Content-Type", contentType)
-
-	return req, nil
-}
-
-// NewGetAgentIdentityGroupRolesRequest generates requests for GetAgentIdentityGroupRoles
-func NewGetAgentIdentityGroupRolesRequest(server string, orgName AgentIdentityOrgName, envName AgentIdentityEnvName, groupID AgentIdentityGroupID) (*http.Request, error) {
-	var err error
-
-	var pathParam0 string
-
-	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "orgName", orgName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	var pathParam1 string
-
-	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "envName", envName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	var pathParam2 string
-
-	pathParam2, err = runtime.StyleParamWithOptions("simple", false, "groupID", groupID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	serverURL, err := url.Parse(server)
-	if err != nil {
-		return nil, err
-	}
-
-	operationPath := fmt.Sprintf("/orgs/%s/environments/%s/agent-identities/groups/%s/roles", pathParam0, pathParam1, pathParam2)
-	if operationPath[0] == '/' {
-		operationPath = "." + operationPath
-	}
-
-	queryURL, err := serverURL.Parse(operationPath)
-	if err != nil {
-		return nil, err
-	}
-
-	req, err := http.NewRequest("GET", queryURL.String(), nil)
-	if err != nil {
-		return nil, err
-	}
-
-	return req, nil
-}
-
-// NewListAgentIdentityRolesRequest generates requests for ListAgentIdentityRoles
-func NewListAgentIdentityRolesRequest(server string, orgName AgentIdentityOrgName, envName AgentIdentityEnvName, params *ListAgentIdentityRolesParams) (*http.Request, error) {
-	var err error
-
-	var pathParam0 string
-
-	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "orgName", orgName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	var pathParam1 string
-
-	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "envName", envName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	serverURL, err := url.Parse(server)
-	if err != nil {
-		return nil, err
-	}
-
-	operationPath := fmt.Sprintf("/orgs/%s/environments/%s/agent-identities/roles", pathParam0, pathParam1)
-	if operationPath[0] == '/' {
-		operationPath = "." + operationPath
-	}
-
-	queryURL, err := serverURL.Parse(operationPath)
-	if err != nil {
-		return nil, err
-	}
-
-	if params != nil {
-		queryValues := queryURL.Query()
-
-		if params.Offset != nil {
-
-			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "offset", *params.Offset, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
-				return nil, err
-			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
-				return nil, err
-			} else {
-				for k, v := range parsed {
-					for _, v2 := range v {
-						queryValues.Add(k, v2)
-					}
-				}
-			}
-
-		}
-
-		if params.Limit != nil {
-
-			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "limit", *params.Limit, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
-				return nil, err
-			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
-				return nil, err
-			} else {
-				for k, v := range parsed {
-					for _, v2 := range v {
-						queryValues.Add(k, v2)
-					}
-				}
-			}
-
-		}
-
-		queryURL.RawQuery = queryValues.Encode()
-	}
-
-	req, err := http.NewRequest("GET", queryURL.String(), nil)
-	if err != nil {
-		return nil, err
-	}
-
-	return req, nil
-}
-
-// NewCreateAgentIdentityRoleRequest calls the generic CreateAgentIdentityRole builder with application/json body
-func NewCreateAgentIdentityRoleRequest(server string, orgName AgentIdentityOrgName, envName AgentIdentityEnvName, body CreateAgentIdentityRoleJSONRequestBody) (*http.Request, error) {
-	var bodyReader io.Reader
-	buf, err := json.Marshal(body)
-	if err != nil {
-		return nil, err
-	}
-	bodyReader = bytes.NewReader(buf)
-	return NewCreateAgentIdentityRoleRequestWithBody(server, orgName, envName, "application/json", bodyReader)
-}
-
-// NewCreateAgentIdentityRoleRequestWithBody generates requests for CreateAgentIdentityRole with any type of body
-func NewCreateAgentIdentityRoleRequestWithBody(server string, orgName AgentIdentityOrgName, envName AgentIdentityEnvName, contentType string, body io.Reader) (*http.Request, error) {
-	var err error
-
-	var pathParam0 string
-
-	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "orgName", orgName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	var pathParam1 string
-
-	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "envName", envName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	serverURL, err := url.Parse(server)
-	if err != nil {
-		return nil, err
-	}
-
-	operationPath := fmt.Sprintf("/orgs/%s/environments/%s/agent-identities/roles", pathParam0, pathParam1)
-	if operationPath[0] == '/' {
-		operationPath = "." + operationPath
-	}
-
-	queryURL, err := serverURL.Parse(operationPath)
-	if err != nil {
-		return nil, err
-	}
-
-	req, err := http.NewRequest("POST", queryURL.String(), body)
-	if err != nil {
-		return nil, err
-	}
-
-	req.Header.Add("Content-Type", contentType)
-
-	return req, nil
-}
-
-// NewDeleteAgentIdentityRoleRequest generates requests for DeleteAgentIdentityRole
-func NewDeleteAgentIdentityRoleRequest(server string, orgName AgentIdentityOrgName, envName AgentIdentityEnvName, roleID AgentIdentityRoleID) (*http.Request, error) {
-	var err error
-
-	var pathParam0 string
-
-	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "orgName", orgName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	var pathParam1 string
-
-	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "envName", envName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	var pathParam2 string
-
-	pathParam2, err = runtime.StyleParamWithOptions("simple", false, "roleID", roleID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	serverURL, err := url.Parse(server)
-	if err != nil {
-		return nil, err
-	}
-
-	operationPath := fmt.Sprintf("/orgs/%s/environments/%s/agent-identities/roles/%s", pathParam0, pathParam1, pathParam2)
-	if operationPath[0] == '/' {
-		operationPath = "." + operationPath
-	}
-
-	queryURL, err := serverURL.Parse(operationPath)
-	if err != nil {
-		return nil, err
-	}
-
-	req, err := http.NewRequest("DELETE", queryURL.String(), nil)
-	if err != nil {
-		return nil, err
-	}
-
-	return req, nil
-}
-
-// NewGetAgentIdentityRoleRequest generates requests for GetAgentIdentityRole
-func NewGetAgentIdentityRoleRequest(server string, orgName AgentIdentityOrgName, envName AgentIdentityEnvName, roleID AgentIdentityRoleID) (*http.Request, error) {
-	var err error
-
-	var pathParam0 string
-
-	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "orgName", orgName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	var pathParam1 string
-
-	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "envName", envName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	var pathParam2 string
-
-	pathParam2, err = runtime.StyleParamWithOptions("simple", false, "roleID", roleID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	serverURL, err := url.Parse(server)
-	if err != nil {
-		return nil, err
-	}
-
-	operationPath := fmt.Sprintf("/orgs/%s/environments/%s/agent-identities/roles/%s", pathParam0, pathParam1, pathParam2)
-	if operationPath[0] == '/' {
-		operationPath = "." + operationPath
-	}
-
-	queryURL, err := serverURL.Parse(operationPath)
-	if err != nil {
-		return nil, err
-	}
-
-	req, err := http.NewRequest("GET", queryURL.String(), nil)
-	if err != nil {
-		return nil, err
-	}
-
-	return req, nil
-}
-
-// NewUpdateAgentIdentityRoleRequest calls the generic UpdateAgentIdentityRole builder with application/json body
-func NewUpdateAgentIdentityRoleRequest(server string, orgName AgentIdentityOrgName, envName AgentIdentityEnvName, roleID AgentIdentityRoleID, body UpdateAgentIdentityRoleJSONRequestBody) (*http.Request, error) {
-	var bodyReader io.Reader
-	buf, err := json.Marshal(body)
-	if err != nil {
-		return nil, err
-	}
-	bodyReader = bytes.NewReader(buf)
-	return NewUpdateAgentIdentityRoleRequestWithBody(server, orgName, envName, roleID, "application/json", bodyReader)
-}
-
-// NewUpdateAgentIdentityRoleRequestWithBody generates requests for UpdateAgentIdentityRole with any type of body
-func NewUpdateAgentIdentityRoleRequestWithBody(server string, orgName AgentIdentityOrgName, envName AgentIdentityEnvName, roleID AgentIdentityRoleID, contentType string, body io.Reader) (*http.Request, error) {
-	var err error
-
-	var pathParam0 string
-
-	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "orgName", orgName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	var pathParam1 string
-
-	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "envName", envName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	var pathParam2 string
-
-	pathParam2, err = runtime.StyleParamWithOptions("simple", false, "roleID", roleID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	serverURL, err := url.Parse(server)
-	if err != nil {
-		return nil, err
-	}
-
-	operationPath := fmt.Sprintf("/orgs/%s/environments/%s/agent-identities/roles/%s", pathParam0, pathParam1, pathParam2)
-	if operationPath[0] == '/' {
-		operationPath = "." + operationPath
-	}
-
-	queryURL, err := serverURL.Parse(operationPath)
-	if err != nil {
-		return nil, err
-	}
-
-	req, err := http.NewRequest("PUT", queryURL.String(), body)
-	if err != nil {
-		return nil, err
-	}
-
-	req.Header.Add("Content-Type", contentType)
-
-	return req, nil
-}
-
-// NewGetAgentIdentityRoleAssignmentsRequest generates requests for GetAgentIdentityRoleAssignments
-func NewGetAgentIdentityRoleAssignmentsRequest(server string, orgName AgentIdentityOrgName, envName AgentIdentityEnvName, roleID AgentIdentityRoleID) (*http.Request, error) {
-	var err error
-
-	var pathParam0 string
-
-	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "orgName", orgName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	var pathParam1 string
-
-	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "envName", envName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	var pathParam2 string
-
-	pathParam2, err = runtime.StyleParamWithOptions("simple", false, "roleID", roleID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	serverURL, err := url.Parse(server)
-	if err != nil {
-		return nil, err
-	}
-
-	operationPath := fmt.Sprintf("/orgs/%s/environments/%s/agent-identities/roles/%s/assignments", pathParam0, pathParam1, pathParam2)
-	if operationPath[0] == '/' {
-		operationPath = "." + operationPath
-	}
-
-	queryURL, err := serverURL.Parse(operationPath)
-	if err != nil {
-		return nil, err
-	}
-
-	req, err := http.NewRequest("GET", queryURL.String(), nil)
-	if err != nil {
-		return nil, err
-	}
-
-	return req, nil
-}
-
-// NewAddAgentIdentityRoleAssigneesRequest calls the generic AddAgentIdentityRoleAssignees builder with application/json body
-func NewAddAgentIdentityRoleAssigneesRequest(server string, orgName AgentIdentityOrgName, envName AgentIdentityEnvName, roleID AgentIdentityRoleID, body AddAgentIdentityRoleAssigneesJSONRequestBody) (*http.Request, error) {
-	var bodyReader io.Reader
-	buf, err := json.Marshal(body)
-	if err != nil {
-		return nil, err
-	}
-	bodyReader = bytes.NewReader(buf)
-	return NewAddAgentIdentityRoleAssigneesRequestWithBody(server, orgName, envName, roleID, "application/json", bodyReader)
-}
-
-// NewAddAgentIdentityRoleAssigneesRequestWithBody generates requests for AddAgentIdentityRoleAssignees with any type of body
-func NewAddAgentIdentityRoleAssigneesRequestWithBody(server string, orgName AgentIdentityOrgName, envName AgentIdentityEnvName, roleID AgentIdentityRoleID, contentType string, body io.Reader) (*http.Request, error) {
-	var err error
-
-	var pathParam0 string
-
-	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "orgName", orgName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	var pathParam1 string
-
-	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "envName", envName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	var pathParam2 string
-
-	pathParam2, err = runtime.StyleParamWithOptions("simple", false, "roleID", roleID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	serverURL, err := url.Parse(server)
-	if err != nil {
-		return nil, err
-	}
-
-	operationPath := fmt.Sprintf("/orgs/%s/environments/%s/agent-identities/roles/%s/assignments/add", pathParam0, pathParam1, pathParam2)
-	if operationPath[0] == '/' {
-		operationPath = "." + operationPath
-	}
-
-	queryURL, err := serverURL.Parse(operationPath)
-	if err != nil {
-		return nil, err
-	}
-
-	req, err := http.NewRequest("POST", queryURL.String(), body)
-	if err != nil {
-		return nil, err
-	}
-
-	req.Header.Add("Content-Type", contentType)
-
-	return req, nil
-}
-
-// NewRemoveAgentIdentityRoleAssigneesRequest calls the generic RemoveAgentIdentityRoleAssignees builder with application/json body
-func NewRemoveAgentIdentityRoleAssigneesRequest(server string, orgName AgentIdentityOrgName, envName AgentIdentityEnvName, roleID AgentIdentityRoleID, body RemoveAgentIdentityRoleAssigneesJSONRequestBody) (*http.Request, error) {
-	var bodyReader io.Reader
-	buf, err := json.Marshal(body)
-	if err != nil {
-		return nil, err
-	}
-	bodyReader = bytes.NewReader(buf)
-	return NewRemoveAgentIdentityRoleAssigneesRequestWithBody(server, orgName, envName, roleID, "application/json", bodyReader)
-}
-
-// NewRemoveAgentIdentityRoleAssigneesRequestWithBody generates requests for RemoveAgentIdentityRoleAssignees with any type of body
-func NewRemoveAgentIdentityRoleAssigneesRequestWithBody(server string, orgName AgentIdentityOrgName, envName AgentIdentityEnvName, roleID AgentIdentityRoleID, contentType string, body io.Reader) (*http.Request, error) {
-	var err error
-
-	var pathParam0 string
-
-	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "orgName", orgName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	var pathParam1 string
-
-	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "envName", envName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	var pathParam2 string
-
-	pathParam2, err = runtime.StyleParamWithOptions("simple", false, "roleID", roleID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	serverURL, err := url.Parse(server)
-	if err != nil {
-		return nil, err
-	}
-
-	operationPath := fmt.Sprintf("/orgs/%s/environments/%s/agent-identities/roles/%s/assignments/remove", pathParam0, pathParam1, pathParam2)
-	if operationPath[0] == '/' {
-		operationPath = "." + operationPath
-	}
-
-	queryURL, err := serverURL.Parse(operationPath)
-	if err != nil {
-		return nil, err
-	}
-
-	req, err := http.NewRequest("POST", queryURL.String(), body)
-	if err != nil {
-		return nil, err
-	}
-
-	req.Header.Add("Content-Type", contentType)
-
-	return req, nil
-}
-
-// NewListAgentIdentityScopesRequest generates requests for ListAgentIdentityScopes
-func NewListAgentIdentityScopesRequest(server string, orgName string, envName string) (*http.Request, error) {
-	var err error
-
-	var pathParam0 string
-
-	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "orgName", orgName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	var pathParam1 string
-
-	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "envName", envName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	serverURL, err := url.Parse(server)
-	if err != nil {
-		return nil, err
-	}
-
-	operationPath := fmt.Sprintf("/orgs/%s/environments/%s/agent-identities/scopes", pathParam0, pathParam1)
-	if operationPath[0] == '/' {
-		operationPath = "." + operationPath
-	}
-
-	queryURL, err := serverURL.Parse(operationPath)
-	if err != nil {
-		return nil, err
-	}
-
-	req, err := http.NewRequest("GET", queryURL.String(), nil)
-	if err != nil {
-		return nil, err
-	}
-
-	return req, nil
-}
-
-// NewListLLMProxiesRequest generates requests for ListLLMProxies
-func NewListLLMProxiesRequest(server string, orgName string, projName string, params *ListLLMProxiesParams) (*http.Request, error) {
-	var err error
-
-	var pathParam0 string
-
-	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "orgName", orgName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	var pathParam1 string
-
-	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "projName", projName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	serverURL, err := url.Parse(server)
-	if err != nil {
-		return nil, err
-	}
-
-	operationPath := fmt.Sprintf("/orgs/%s/projects/%s/llm-proxies", pathParam0, pathParam1)
-	if operationPath[0] == '/' {
-		operationPath = "." + operationPath
-	}
-
-	queryURL, err := serverURL.Parse(operationPath)
-	if err != nil {
-		return nil, err
-	}
-
-	if params != nil {
-		queryValues := queryURL.Query()
-
-		if params.Limit != nil {
-
-			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "limit", *params.Limit, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: "int32"}); err != nil {
-				return nil, err
-			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
-				return nil, err
-			} else {
-				for k, v := range parsed {
-					for _, v2 := range v {
-						queryValues.Add(k, v2)
-					}
-				}
-			}
-
-		}
-
-		if params.Offset != nil {
-
-			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "offset", *params.Offset, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: "int32"}); err != nil {
-				return nil, err
-			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
-				return nil, err
-			} else {
-				for k, v := range parsed {
-					for _, v2 := range v {
-						queryValues.Add(k, v2)
-					}
-				}
-			}
-
-		}
-
-		queryURL.RawQuery = queryValues.Encode()
-	}
-
-	req, err := http.NewRequest("GET", queryURL.String(), nil)
-	if err != nil {
-		return nil, err
-	}
-
-	return req, nil
-}
-
-// NewCreateLLMProxyRequest calls the generic CreateLLMProxy builder with application/json body
-func NewCreateLLMProxyRequest(server string, orgName string, projName string, body CreateLLMProxyJSONRequestBody) (*http.Request, error) {
-	var bodyReader io.Reader
-	buf, err := json.Marshal(body)
-	if err != nil {
-		return nil, err
-	}
-	bodyReader = bytes.NewReader(buf)
-	return NewCreateLLMProxyRequestWithBody(server, orgName, projName, "application/json", bodyReader)
-}
-
-// NewCreateLLMProxyRequestWithBody generates requests for CreateLLMProxy with any type of body
-func NewCreateLLMProxyRequestWithBody(server string, orgName string, projName string, contentType string, body io.Reader) (*http.Request, error) {
-	var err error
-
-	var pathParam0 string
-
-	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "orgName", orgName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	var pathParam1 string
-
-	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "projName", projName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	serverURL, err := url.Parse(server)
-	if err != nil {
-		return nil, err
-	}
-
-	operationPath := fmt.Sprintf("/orgs/%s/projects/%s/llm-proxies", pathParam0, pathParam1)
-	if operationPath[0] == '/' {
-		operationPath = "." + operationPath
-	}
-
-	queryURL, err := serverURL.Parse(operationPath)
-	if err != nil {
-		return nil, err
-	}
-
-	req, err := http.NewRequest("POST", queryURL.String(), body)
-	if err != nil {
-		return nil, err
-	}
-
-	req.Header.Add("Content-Type", contentType)
-
-	return req, nil
-}
-
-// NewListLLMProxyAPIKeysRequest generates requests for ListLLMProxyAPIKeys
-func NewListLLMProxyAPIKeysRequest(server string, orgName string, projName string, id string) (*http.Request, error) {
-	var err error
-
-	var pathParam0 string
-
-	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "orgName", orgName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	var pathParam1 string
-
-	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "projName", projName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	var pathParam2 string
-
-	pathParam2, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	serverURL, err := url.Parse(server)
-	if err != nil {
-		return nil, err
-	}
-
-	operationPath := fmt.Sprintf("/orgs/%s/projects/%s/llm-proxies/%s/api-keys", pathParam0, pathParam1, pathParam2)
-	if operationPath[0] == '/' {
-		operationPath = "." + operationPath
-	}
-
-	queryURL, err := serverURL.Parse(operationPath)
-	if err != nil {
-		return nil, err
-	}
-
-	req, err := http.NewRequest("GET", queryURL.String(), nil)
-	if err != nil {
-		return nil, err
-	}
-
-	return req, nil
-}
-
-// NewCreateLLMProxyAPIKeyRequest calls the generic CreateLLMProxyAPIKey builder with application/json body
-func NewCreateLLMProxyAPIKeyRequest(server string, orgName string, projName string, id string, body CreateLLMProxyAPIKeyJSONRequestBody) (*http.Request, error) {
-	var bodyReader io.Reader
-	buf, err := json.Marshal(body)
-	if err != nil {
-		return nil, err
-	}
-	bodyReader = bytes.NewReader(buf)
-	return NewCreateLLMProxyAPIKeyRequestWithBody(server, orgName, projName, id, "application/json", bodyReader)
-}
-
-// NewCreateLLMProxyAPIKeyRequestWithBody generates requests for CreateLLMProxyAPIKey with any type of body
-func NewCreateLLMProxyAPIKeyRequestWithBody(server string, orgName string, projName string, id string, contentType string, body io.Reader) (*http.Request, error) {
-	var err error
-
-	var pathParam0 string
-
-	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "orgName", orgName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	var pathParam1 string
-
-	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "projName", projName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	var pathParam2 string
-
-	pathParam2, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	serverURL, err := url.Parse(server)
-	if err != nil {
-		return nil, err
-	}
-
-	operationPath := fmt.Sprintf("/orgs/%s/projects/%s/llm-proxies/%s/api-keys", pathParam0, pathParam1, pathParam2)
-	if operationPath[0] == '/' {
-		operationPath = "." + operationPath
-	}
-
-	queryURL, err := serverURL.Parse(operationPath)
-	if err != nil {
-		return nil, err
-	}
-
-	req, err := http.NewRequest("POST", queryURL.String(), body)
-	if err != nil {
-		return nil, err
-	}
-
-	req.Header.Add("Content-Type", contentType)
-
-	return req, nil
-}
-
-// NewRevokeLLMProxyAPIKeyRequest generates requests for RevokeLLMProxyAPIKey
-func NewRevokeLLMProxyAPIKeyRequest(server string, orgName string, projName string, id string, keyName string) (*http.Request, error) {
-	var err error
-
-	var pathParam0 string
-
-	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "orgName", orgName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	var pathParam1 string
-
-	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "projName", projName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	var pathParam2 string
-
-	pathParam2, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	var pathParam3 string
-
-	pathParam3, err = runtime.StyleParamWithOptions("simple", false, "keyName", keyName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	serverURL, err := url.Parse(server)
-	if err != nil {
-		return nil, err
-	}
-
-	operationPath := fmt.Sprintf("/orgs/%s/projects/%s/llm-proxies/%s/api-keys/%s", pathParam0, pathParam1, pathParam2, pathParam3)
-	if operationPath[0] == '/' {
-		operationPath = "." + operationPath
-	}
-
-	queryURL, err := serverURL.Parse(operationPath)
-	if err != nil {
-		return nil, err
-	}
-
-	req, err := http.NewRequest("DELETE", queryURL.String(), nil)
-	if err != nil {
-		return nil, err
-	}
-
-	return req, nil
-}
-
-// NewRotateLLMProxyAPIKeyRequest calls the generic RotateLLMProxyAPIKey builder with application/json body
-func NewRotateLLMProxyAPIKeyRequest(server string, orgName string, projName string, id string, keyName string, body RotateLLMProxyAPIKeyJSONRequestBody) (*http.Request, error) {
-	var bodyReader io.Reader
-	buf, err := json.Marshal(body)
-	if err != nil {
-		return nil, err
-	}
-	bodyReader = bytes.NewReader(buf)
-	return NewRotateLLMProxyAPIKeyRequestWithBody(server, orgName, projName, id, keyName, "application/json", bodyReader)
-}
-
-// NewRotateLLMProxyAPIKeyRequestWithBody generates requests for RotateLLMProxyAPIKey with any type of body
-func NewRotateLLMProxyAPIKeyRequestWithBody(server string, orgName string, projName string, id string, keyName string, contentType string, body io.Reader) (*http.Request, error) {
-	var err error
-
-	var pathParam0 string
-
-	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "orgName", orgName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	var pathParam1 string
-
-	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "projName", projName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	var pathParam2 string
-
-	pathParam2, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	var pathParam3 string
-
-	pathParam3, err = runtime.StyleParamWithOptions("simple", false, "keyName", keyName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	serverURL, err := url.Parse(server)
-	if err != nil {
-		return nil, err
-	}
-
-	operationPath := fmt.Sprintf("/orgs/%s/projects/%s/llm-proxies/%s/api-keys/%s", pathParam0, pathParam1, pathParam2, pathParam3)
-	if operationPath[0] == '/' {
-		operationPath = "." + operationPath
-	}
-
-	queryURL, err := serverURL.Parse(operationPath)
-	if err != nil {
-		return nil, err
-	}
-
-	req, err := http.NewRequest("PUT", queryURL.String(), body)
-	if err != nil {
-		return nil, err
-	}
-
-	req.Header.Add("Content-Type", contentType)
-
-	return req, nil
-}
-
-// NewGetLLMProxyDeploymentsRequest generates requests for GetLLMProxyDeployments
-func NewGetLLMProxyDeploymentsRequest(server string, orgName string, projName string, id string, params *GetLLMProxyDeploymentsParams) (*http.Request, error) {
-	var err error
-
-	var pathParam0 string
-
-	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "orgName", orgName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	var pathParam1 string
-
-	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "projName", projName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	var pathParam2 string
-
-	pathParam2, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	serverURL, err := url.Parse(server)
-	if err != nil {
-		return nil, err
-	}
-
-	operationPath := fmt.Sprintf("/orgs/%s/projects/%s/llm-proxies/%s/deployments", pathParam0, pathParam1, pathParam2)
-	if operationPath[0] == '/' {
-		operationPath = "." + operationPath
-	}
-
-	queryURL, err := serverURL.Parse(operationPath)
-	if err != nil {
-		return nil, err
-	}
-
-	if params != nil {
-		queryValues := queryURL.Query()
-
-		if params.GatewayId != nil {
-
-			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "gatewayId", *params.GatewayId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
-				return nil, err
-			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
-				return nil, err
-			} else {
-				for k, v := range parsed {
-					for _, v2 := range v {
-						queryValues.Add(k, v2)
-					}
-				}
-			}
-
-		}
-
-		if params.Status != nil {
-
-			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "status", *params.Status, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
-				return nil, err
-			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
-				return nil, err
-			} else {
-				for k, v := range parsed {
-					for _, v2 := range v {
-						queryValues.Add(k, v2)
-					}
-				}
-			}
-
-		}
-
-		queryURL.RawQuery = queryValues.Encode()
-	}
-
-	req, err := http.NewRequest("GET", queryURL.String(), nil)
-	if err != nil {
-		return nil, err
-	}
-
-	return req, nil
-}
-
-// NewDeployLLMProxyRequest calls the generic DeployLLMProxy builder with application/json body
-func NewDeployLLMProxyRequest(server string, orgName string, projName string, id string, body DeployLLMProxyJSONRequestBody) (*http.Request, error) {
-	var bodyReader io.Reader
-	buf, err := json.Marshal(body)
-	if err != nil {
-		return nil, err
-	}
-	bodyReader = bytes.NewReader(buf)
-	return NewDeployLLMProxyRequestWithBody(server, orgName, projName, id, "application/json", bodyReader)
-}
-
-// NewDeployLLMProxyRequestWithBody generates requests for DeployLLMProxy with any type of body
-func NewDeployLLMProxyRequestWithBody(server string, orgName string, projName string, id string, contentType string, body io.Reader) (*http.Request, error) {
-	var err error
-
-	var pathParam0 string
-
-	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "orgName", orgName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	var pathParam1 string
-
-	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "projName", projName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	var pathParam2 string
-
-	pathParam2, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	serverURL, err := url.Parse(server)
-	if err != nil {
-		return nil, err
-	}
-
-	operationPath := fmt.Sprintf("/orgs/%s/projects/%s/llm-proxies/%s/deployments", pathParam0, pathParam1, pathParam2)
-	if operationPath[0] == '/' {
-		operationPath = "." + operationPath
-	}
-
-	queryURL, err := serverURL.Parse(operationPath)
-	if err != nil {
-		return nil, err
-	}
-
-	req, err := http.NewRequest("POST", queryURL.String(), body)
-	if err != nil {
-		return nil, err
-	}
-
-	req.Header.Add("Content-Type", contentType)
-
-	return req, nil
-}
-
-// NewRestoreLLMProxyDeploymentRequest generates requests for RestoreLLMProxyDeployment
-func NewRestoreLLMProxyDeploymentRequest(server string, orgName string, projName string, id string, params *RestoreLLMProxyDeploymentParams) (*http.Request, error) {
-	var err error
-
-	var pathParam0 string
-
-	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "orgName", orgName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	var pathParam1 string
-
-	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "projName", projName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	var pathParam2 string
-
-	pathParam2, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	serverURL, err := url.Parse(server)
-	if err != nil {
-		return nil, err
-	}
-
-	operationPath := fmt.Sprintf("/orgs/%s/projects/%s/llm-proxies/%s/deployments/restore", pathParam0, pathParam1, pathParam2)
-	if operationPath[0] == '/' {
-		operationPath = "." + operationPath
-	}
-
-	queryURL, err := serverURL.Parse(operationPath)
-	if err != nil {
-		return nil, err
-	}
-
-	if params != nil {
-		queryValues := queryURL.Query()
-
-		if queryFrag, err := runtime.StyleParamWithOptions("form", true, "deploymentId", params.DeploymentId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
-			return nil, err
-		} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
-			return nil, err
-		} else {
-			for k, v := range parsed {
-				for _, v2 := range v {
-					queryValues.Add(k, v2)
-				}
-			}
-		}
-
-		if queryFrag, err := runtime.StyleParamWithOptions("form", true, "gatewayId", params.GatewayId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
-			return nil, err
-		} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
-			return nil, err
-		} else {
-			for k, v := range parsed {
-				for _, v2 := range v {
-					queryValues.Add(k, v2)
-				}
-			}
-		}
-
-		queryURL.RawQuery = queryValues.Encode()
-	}
-
-	req, err := http.NewRequest("POST", queryURL.String(), nil)
-	if err != nil {
-		return nil, err
-	}
-
-	return req, nil
-}
-
-// NewUndeployLLMProxyDeploymentRequest generates requests for UndeployLLMProxyDeployment
-func NewUndeployLLMProxyDeploymentRequest(server string, orgName string, projName string, id string, params *UndeployLLMProxyDeploymentParams) (*http.Request, error) {
-	var err error
-
-	var pathParam0 string
-
-	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "orgName", orgName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	var pathParam1 string
-
-	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "projName", projName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	var pathParam2 string
-
-	pathParam2, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	serverURL, err := url.Parse(server)
-	if err != nil {
-		return nil, err
-	}
-
-	operationPath := fmt.Sprintf("/orgs/%s/projects/%s/llm-proxies/%s/deployments/undeploy", pathParam0, pathParam1, pathParam2)
-	if operationPath[0] == '/' {
-		operationPath = "." + operationPath
-	}
-
-	queryURL, err := serverURL.Parse(operationPath)
-	if err != nil {
-		return nil, err
-	}
-
-	if params != nil {
-		queryValues := queryURL.Query()
-
-		if queryFrag, err := runtime.StyleParamWithOptions("form", true, "deploymentId", params.DeploymentId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
-			return nil, err
-		} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
-			return nil, err
-		} else {
-			for k, v := range parsed {
-				for _, v2 := range v {
-					queryValues.Add(k, v2)
-				}
-			}
-		}
-
-		if queryFrag, err := runtime.StyleParamWithOptions("form", true, "gatewayId", params.GatewayId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
-			return nil, err
-		} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
-			return nil, err
-		} else {
-			for k, v := range parsed {
-				for _, v2 := range v {
-					queryValues.Add(k, v2)
-				}
-			}
-		}
-
-		queryURL.RawQuery = queryValues.Encode()
-	}
-
-	req, err := http.NewRequest("POST", queryURL.String(), nil)
-	if err != nil {
-		return nil, err
-	}
-
-	return req, nil
-}
-
-// NewDeleteLLMProxyDeploymentRequest generates requests for DeleteLLMProxyDeployment
-func NewDeleteLLMProxyDeploymentRequest(server string, orgName string, projName string, id string, deploymentId string) (*http.Request, error) {
-	var err error
-
-	var pathParam0 string
-
-	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "orgName", orgName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	var pathParam1 string
-
-	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "projName", projName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	var pathParam2 string
-
-	pathParam2, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	var pathParam3 string
-
-	pathParam3, err = runtime.StyleParamWithOptions("simple", false, "deploymentId", deploymentId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	serverURL, err := url.Parse(server)
-	if err != nil {
-		return nil, err
-	}
-
-	operationPath := fmt.Sprintf("/orgs/%s/projects/%s/llm-proxies/%s/deployments/%s", pathParam0, pathParam1, pathParam2, pathParam3)
-	if operationPath[0] == '/' {
-		operationPath = "." + operationPath
-	}
-
-	queryURL, err := serverURL.Parse(operationPath)
-	if err != nil {
-		return nil, err
-	}
-
-	req, err := http.NewRequest("DELETE", queryURL.String(), nil)
-	if err != nil {
-		return nil, err
-	}
-
-	return req, nil
-}
-
-// NewGetLLMProxyDeploymentRequest generates requests for GetLLMProxyDeployment
-func NewGetLLMProxyDeploymentRequest(server string, orgName string, projName string, id string, deploymentId string) (*http.Request, error) {
-	var err error
-
-	var pathParam0 string
-
-	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "orgName", orgName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	var pathParam1 string
-
-	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "projName", projName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	var pathParam2 string
-
-	pathParam2, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	var pathParam3 string
-
-	pathParam3, err = runtime.StyleParamWithOptions("simple", false, "deploymentId", deploymentId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	serverURL, err := url.Parse(server)
-	if err != nil {
-		return nil, err
-	}
-
-	operationPath := fmt.Sprintf("/orgs/%s/projects/%s/llm-proxies/%s/deployments/%s", pathParam0, pathParam1, pathParam2, pathParam3)
-	if operationPath[0] == '/' {
-		operationPath = "." + operationPath
-	}
-
-	queryURL, err := serverURL.Parse(operationPath)
-	if err != nil {
-		return nil, err
-	}
-
-	req, err := http.NewRequest("GET", queryURL.String(), nil)
-	if err != nil {
-		return nil, err
-	}
-
-	return req, nil
-}
-
-// NewDeleteLLMProxyRequest generates requests for DeleteLLMProxy
-func NewDeleteLLMProxyRequest(server string, orgName string, projName string, proxyId string) (*http.Request, error) {
-	var err error
-
-	var pathParam0 string
-
-	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "orgName", orgName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	var pathParam1 string
-
-	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "projName", projName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	var pathParam2 string
-
-	pathParam2, err = runtime.StyleParamWithOptions("simple", false, "proxyId", proxyId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	serverURL, err := url.Parse(server)
-	if err != nil {
-		return nil, err
-	}
-
-	operationPath := fmt.Sprintf("/orgs/%s/projects/%s/llm-proxies/%s", pathParam0, pathParam1, pathParam2)
-	if operationPath[0] == '/' {
-		operationPath = "." + operationPath
-	}
-
-	queryURL, err := serverURL.Parse(operationPath)
-	if err != nil {
-		return nil, err
-	}
-
-	req, err := http.NewRequest("DELETE", queryURL.String(), nil)
-	if err != nil {
-		return nil, err
-	}
-
-	return req, nil
-}
-
-// NewGetLLMProxyRequest generates requests for GetLLMProxy
-func NewGetLLMProxyRequest(server string, orgName string, projName string, proxyId string) (*http.Request, error) {
-	var err error
-
-	var pathParam0 string
-
-	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "orgName", orgName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	var pathParam1 string
-
-	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "projName", projName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	var pathParam2 string
-
-	pathParam2, err = runtime.StyleParamWithOptions("simple", false, "proxyId", proxyId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	serverURL, err := url.Parse(server)
-	if err != nil {
-		return nil, err
-	}
-
-	operationPath := fmt.Sprintf("/orgs/%s/projects/%s/llm-proxies/%s", pathParam0, pathParam1, pathParam2)
-	if operationPath[0] == '/' {
-		operationPath = "." + operationPath
-	}
-
-	queryURL, err := serverURL.Parse(operationPath)
-	if err != nil {
-		return nil, err
-	}
-
-	req, err := http.NewRequest("GET", queryURL.String(), nil)
-	if err != nil {
-		return nil, err
-	}
-
-	return req, nil
-}
-
-// NewUpdateLLMProxyRequest calls the generic UpdateLLMProxy builder with application/json body
-func NewUpdateLLMProxyRequest(server string, orgName string, projName string, proxyId string, body UpdateLLMProxyJSONRequestBody) (*http.Request, error) {
-	var bodyReader io.Reader
-	buf, err := json.Marshal(body)
-	if err != nil {
-		return nil, err
-	}
-	bodyReader = bytes.NewReader(buf)
-	return NewUpdateLLMProxyRequestWithBody(server, orgName, projName, proxyId, "application/json", bodyReader)
-}
-
-// NewUpdateLLMProxyRequestWithBody generates requests for UpdateLLMProxy with any type of body
-func NewUpdateLLMProxyRequestWithBody(server string, orgName string, projName string, proxyId string, contentType string, body io.Reader) (*http.Request, error) {
-	var err error
-
-	var pathParam0 string
-
-	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "orgName", orgName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	var pathParam1 string
-
-	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "projName", projName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	var pathParam2 string
-
-	pathParam2, err = runtime.StyleParamWithOptions("simple", false, "proxyId", proxyId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	serverURL, err := url.Parse(server)
-	if err != nil {
-		return nil, err
-	}
-
-	operationPath := fmt.Sprintf("/orgs/%s/projects/%s/llm-proxies/%s", pathParam0, pathParam1, pathParam2)
-	if operationPath[0] == '/' {
-		operationPath = "." + operationPath
-	}
-
-	queryURL, err := serverURL.Parse(operationPath)
-	if err != nil {
-		return nil, err
-	}
-
-	req, err := http.NewRequest("PUT", queryURL.String(), body)
-	if err != nil {
-		return nil, err
-	}
-
-	req.Header.Add("Content-Type", contentType)
-
-	return req, nil
-}
-
 // NewGetPlatformGatewayFailureSummaryRequest generates requests for GetPlatformGatewayFailureSummary
 func NewGetPlatformGatewayFailureSummaryRequest(server string) (*http.Request, error) {
 	var err error
@@ -8717,6 +8129,79 @@ func WithBaseURL(baseURL string) ClientOption {
 
 // ClientWithResponsesInterface is the interface specification for the client with responses above.
 type ClientWithResponsesInterface interface {
+	// ListAgentIdentityAgentsWithResponse request
+	ListAgentIdentityAgentsWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*ListAgentIdentityAgentsResp, error)
+
+	// ListAgentIdentityGroupsWithResponse request
+	ListAgentIdentityGroupsWithResponse(ctx context.Context, params *ListAgentIdentityGroupsParams, reqEditors ...RequestEditorFn) (*ListAgentIdentityGroupsResp, error)
+
+	// CreateAgentIdentityGroupWithBodyWithResponse request with any body
+	CreateAgentIdentityGroupWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateAgentIdentityGroupResp, error)
+
+	CreateAgentIdentityGroupWithResponse(ctx context.Context, body CreateAgentIdentityGroupJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateAgentIdentityGroupResp, error)
+
+	// DeleteAgentIdentityGroupWithResponse request
+	DeleteAgentIdentityGroupWithResponse(ctx context.Context, groupID AgentIdentityGroupID, reqEditors ...RequestEditorFn) (*DeleteAgentIdentityGroupResp, error)
+
+	// GetAgentIdentityGroupWithResponse request
+	GetAgentIdentityGroupWithResponse(ctx context.Context, groupID AgentIdentityGroupID, reqEditors ...RequestEditorFn) (*GetAgentIdentityGroupResp, error)
+
+	// UpdateAgentIdentityGroupWithBodyWithResponse request with any body
+	UpdateAgentIdentityGroupWithBodyWithResponse(ctx context.Context, groupID AgentIdentityGroupID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UpdateAgentIdentityGroupResp, error)
+
+	UpdateAgentIdentityGroupWithResponse(ctx context.Context, groupID AgentIdentityGroupID, body UpdateAgentIdentityGroupJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateAgentIdentityGroupResp, error)
+
+	// GetAgentIdentityGroupMembersWithResponse request
+	GetAgentIdentityGroupMembersWithResponse(ctx context.Context, groupID AgentIdentityGroupID, params *GetAgentIdentityGroupMembersParams, reqEditors ...RequestEditorFn) (*GetAgentIdentityGroupMembersResp, error)
+
+	// AddAgentIdentityGroupMembersWithBodyWithResponse request with any body
+	AddAgentIdentityGroupMembersWithBodyWithResponse(ctx context.Context, groupID AgentIdentityGroupID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*AddAgentIdentityGroupMembersResp, error)
+
+	AddAgentIdentityGroupMembersWithResponse(ctx context.Context, groupID AgentIdentityGroupID, body AddAgentIdentityGroupMembersJSONRequestBody, reqEditors ...RequestEditorFn) (*AddAgentIdentityGroupMembersResp, error)
+
+	// RemoveAgentIdentityGroupMembersWithBodyWithResponse request with any body
+	RemoveAgentIdentityGroupMembersWithBodyWithResponse(ctx context.Context, groupID AgentIdentityGroupID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*RemoveAgentIdentityGroupMembersResp, error)
+
+	RemoveAgentIdentityGroupMembersWithResponse(ctx context.Context, groupID AgentIdentityGroupID, body RemoveAgentIdentityGroupMembersJSONRequestBody, reqEditors ...RequestEditorFn) (*RemoveAgentIdentityGroupMembersResp, error)
+
+	// GetAgentIdentityGroupRolesWithResponse request
+	GetAgentIdentityGroupRolesWithResponse(ctx context.Context, groupID AgentIdentityGroupID, reqEditors ...RequestEditorFn) (*GetAgentIdentityGroupRolesResp, error)
+
+	// ListAgentIdentityRolesWithResponse request
+	ListAgentIdentityRolesWithResponse(ctx context.Context, params *ListAgentIdentityRolesParams, reqEditors ...RequestEditorFn) (*ListAgentIdentityRolesResp, error)
+
+	// CreateAgentIdentityRoleWithBodyWithResponse request with any body
+	CreateAgentIdentityRoleWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateAgentIdentityRoleResp, error)
+
+	CreateAgentIdentityRoleWithResponse(ctx context.Context, body CreateAgentIdentityRoleJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateAgentIdentityRoleResp, error)
+
+	// DeleteAgentIdentityRoleWithResponse request
+	DeleteAgentIdentityRoleWithResponse(ctx context.Context, roleID AgentIdentityRoleID, reqEditors ...RequestEditorFn) (*DeleteAgentIdentityRoleResp, error)
+
+	// GetAgentIdentityRoleWithResponse request
+	GetAgentIdentityRoleWithResponse(ctx context.Context, roleID AgentIdentityRoleID, reqEditors ...RequestEditorFn) (*GetAgentIdentityRoleResp, error)
+
+	// UpdateAgentIdentityRoleWithBodyWithResponse request with any body
+	UpdateAgentIdentityRoleWithBodyWithResponse(ctx context.Context, roleID AgentIdentityRoleID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UpdateAgentIdentityRoleResp, error)
+
+	UpdateAgentIdentityRoleWithResponse(ctx context.Context, roleID AgentIdentityRoleID, body UpdateAgentIdentityRoleJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateAgentIdentityRoleResp, error)
+
+	// GetAgentIdentityRoleAssignmentsWithResponse request
+	GetAgentIdentityRoleAssignmentsWithResponse(ctx context.Context, roleID AgentIdentityRoleID, reqEditors ...RequestEditorFn) (*GetAgentIdentityRoleAssignmentsResp, error)
+
+	// AddAgentIdentityRoleAssigneesWithBodyWithResponse request with any body
+	AddAgentIdentityRoleAssigneesWithBodyWithResponse(ctx context.Context, roleID AgentIdentityRoleID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*AddAgentIdentityRoleAssigneesResp, error)
+
+	AddAgentIdentityRoleAssigneesWithResponse(ctx context.Context, roleID AgentIdentityRoleID, body AddAgentIdentityRoleAssigneesJSONRequestBody, reqEditors ...RequestEditorFn) (*AddAgentIdentityRoleAssigneesResp, error)
+
+	// RemoveAgentIdentityRoleAssigneesWithBodyWithResponse request with any body
+	RemoveAgentIdentityRoleAssigneesWithBodyWithResponse(ctx context.Context, roleID AgentIdentityRoleID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*RemoveAgentIdentityRoleAssigneesResp, error)
+
+	RemoveAgentIdentityRoleAssigneesWithResponse(ctx context.Context, roleID AgentIdentityRoleID, body RemoveAgentIdentityRoleAssigneesJSONRequestBody, reqEditors ...RequestEditorFn) (*RemoveAgentIdentityRoleAssigneesResp, error)
+
+	// ListAgentIdentityScopesWithResponse request
+	ListAgentIdentityScopesWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*ListAgentIdentityScopesResp, error)
+
 	// DeleteA2AProxyWithResponse request
 	DeleteA2AProxyWithResponse(ctx context.Context, agentName string, params *DeleteA2AProxyParams, reqEditors ...RequestEditorFn) (*DeleteA2AProxyResp, error)
 
@@ -8845,6 +8330,9 @@ type ClientWithResponsesInterface interface {
 
 	RotateLLMConfigAPIKeyWithResponse(ctx context.Context, agentName string, configId openapi_types.UUID, keyName string, params *RotateLLMConfigAPIKeyParams, body RotateLLMConfigAPIKeyJSONRequestBody, reqEditors ...RequestEditorFn) (*RotateLLMConfigAPIKeyResp, error)
 
+	// ListCatalogResourcesWithResponse request
+	ListCatalogResourcesWithResponse(ctx context.Context, params *ListCatalogResourcesParams, reqEditors ...RequestEditorFn) (*ListCatalogResourcesResp, error)
+
 	// ListGatewaysWithResponse request
 	ListGatewaysWithResponse(ctx context.Context, params *ListGatewaysParams, reqEditors ...RequestEditorFn) (*ListGatewaysResp, error)
 
@@ -8964,6 +8452,47 @@ type ClientWithResponsesInterface interface {
 	// RestoreLLMProviderDeploymentWithResponse request
 	RestoreLLMProviderDeploymentWithResponse(ctx context.Context, providerId string, params *RestoreLLMProviderDeploymentParams, reqEditors ...RequestEditorFn) (*RestoreLLMProviderDeploymentResp, error)
 
+	// ListLLMProxiesWithResponse request
+	ListLLMProxiesWithResponse(ctx context.Context, params *ListLLMProxiesParams, reqEditors ...RequestEditorFn) (*ListLLMProxiesResp, error)
+
+	// CreateLLMProxyWithBodyWithResponse request with any body
+	CreateLLMProxyWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateLLMProxyResp, error)
+
+	CreateLLMProxyWithResponse(ctx context.Context, body CreateLLMProxyJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateLLMProxyResp, error)
+
+	// ListLLMProxyAPIKeysWithResponse request
+	ListLLMProxyAPIKeysWithResponse(ctx context.Context, id string, params *ListLLMProxyAPIKeysParams, reqEditors ...RequestEditorFn) (*ListLLMProxyAPIKeysResp, error)
+
+	// CreateLLMProxyAPIKeyWithBodyWithResponse request with any body
+	CreateLLMProxyAPIKeyWithBodyWithResponse(ctx context.Context, id string, params *CreateLLMProxyAPIKeyParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateLLMProxyAPIKeyResp, error)
+
+	CreateLLMProxyAPIKeyWithResponse(ctx context.Context, id string, params *CreateLLMProxyAPIKeyParams, body CreateLLMProxyAPIKeyJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateLLMProxyAPIKeyResp, error)
+
+	// RevokeLLMProxyAPIKeyWithResponse request
+	RevokeLLMProxyAPIKeyWithResponse(ctx context.Context, id string, keyName string, params *RevokeLLMProxyAPIKeyParams, reqEditors ...RequestEditorFn) (*RevokeLLMProxyAPIKeyResp, error)
+
+	// RotateLLMProxyAPIKeyWithBodyWithResponse request with any body
+	RotateLLMProxyAPIKeyWithBodyWithResponse(ctx context.Context, id string, keyName string, params *RotateLLMProxyAPIKeyParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*RotateLLMProxyAPIKeyResp, error)
+
+	RotateLLMProxyAPIKeyWithResponse(ctx context.Context, id string, keyName string, params *RotateLLMProxyAPIKeyParams, body RotateLLMProxyAPIKeyJSONRequestBody, reqEditors ...RequestEditorFn) (*RotateLLMProxyAPIKeyResp, error)
+
+	// GetLLMProxyDeploymentsWithResponse request
+	GetLLMProxyDeploymentsWithResponse(ctx context.Context, id string, params *GetLLMProxyDeploymentsParams, reqEditors ...RequestEditorFn) (*GetLLMProxyDeploymentsResp, error)
+
+	// RestoreLLMProxyDeploymentWithResponse request
+	RestoreLLMProxyDeploymentWithResponse(ctx context.Context, id string, params *RestoreLLMProxyDeploymentParams, reqEditors ...RequestEditorFn) (*RestoreLLMProxyDeploymentResp, error)
+
+	// DeleteLLMProxyWithResponse request
+	DeleteLLMProxyWithResponse(ctx context.Context, proxyId string, params *DeleteLLMProxyParams, reqEditors ...RequestEditorFn) (*DeleteLLMProxyResp, error)
+
+	// GetLLMProxyWithResponse request
+	GetLLMProxyWithResponse(ctx context.Context, proxyId string, params *GetLLMProxyParams, reqEditors ...RequestEditorFn) (*GetLLMProxyResp, error)
+
+	// UpdateLLMProxyWithBodyWithResponse request with any body
+	UpdateLLMProxyWithBodyWithResponse(ctx context.Context, proxyId string, params *UpdateLLMProxyParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UpdateLLMProxyResp, error)
+
+	UpdateLLMProxyWithResponse(ctx context.Context, proxyId string, params *UpdateLLMProxyParams, body UpdateLLMProxyJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateLLMProxyResp, error)
+
 	// ListMCPProxiesWithResponse request
 	ListMCPProxiesWithResponse(ctx context.Context, params *ListMCPProxiesParams, reqEditors ...RequestEditorFn) (*ListMCPProxiesResp, error)
 
@@ -9007,139 +8536,459 @@ type ClientWithResponsesInterface interface {
 
 	UpdateMCPProxyScopeWithResponse(ctx context.Context, proxyId string, scopeAction string, body UpdateMCPProxyScopeJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateMCPProxyScopeResp, error)
 
-	// ListCatalogResourcesWithResponse request
-	ListCatalogResourcesWithResponse(ctx context.Context, orgName string, params *ListCatalogResourcesParams, reqEditors ...RequestEditorFn) (*ListCatalogResourcesResp, error)
-
-	// ListAgentIdentityAgentsWithResponse request
-	ListAgentIdentityAgentsWithResponse(ctx context.Context, orgName AgentIdentityOrgName, envName AgentIdentityEnvName, reqEditors ...RequestEditorFn) (*ListAgentIdentityAgentsResp, error)
-
-	// ListAgentIdentityGroupsWithResponse request
-	ListAgentIdentityGroupsWithResponse(ctx context.Context, orgName AgentIdentityOrgName, envName AgentIdentityEnvName, params *ListAgentIdentityGroupsParams, reqEditors ...RequestEditorFn) (*ListAgentIdentityGroupsResp, error)
-
-	// CreateAgentIdentityGroupWithBodyWithResponse request with any body
-	CreateAgentIdentityGroupWithBodyWithResponse(ctx context.Context, orgName AgentIdentityOrgName, envName AgentIdentityEnvName, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateAgentIdentityGroupResp, error)
-
-	CreateAgentIdentityGroupWithResponse(ctx context.Context, orgName AgentIdentityOrgName, envName AgentIdentityEnvName, body CreateAgentIdentityGroupJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateAgentIdentityGroupResp, error)
-
-	// DeleteAgentIdentityGroupWithResponse request
-	DeleteAgentIdentityGroupWithResponse(ctx context.Context, orgName AgentIdentityOrgName, envName AgentIdentityEnvName, groupID AgentIdentityGroupID, reqEditors ...RequestEditorFn) (*DeleteAgentIdentityGroupResp, error)
-
-	// GetAgentIdentityGroupWithResponse request
-	GetAgentIdentityGroupWithResponse(ctx context.Context, orgName AgentIdentityOrgName, envName AgentIdentityEnvName, groupID AgentIdentityGroupID, reqEditors ...RequestEditorFn) (*GetAgentIdentityGroupResp, error)
-
-	// UpdateAgentIdentityGroupWithBodyWithResponse request with any body
-	UpdateAgentIdentityGroupWithBodyWithResponse(ctx context.Context, orgName AgentIdentityOrgName, envName AgentIdentityEnvName, groupID AgentIdentityGroupID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UpdateAgentIdentityGroupResp, error)
-
-	UpdateAgentIdentityGroupWithResponse(ctx context.Context, orgName AgentIdentityOrgName, envName AgentIdentityEnvName, groupID AgentIdentityGroupID, body UpdateAgentIdentityGroupJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateAgentIdentityGroupResp, error)
-
-	// GetAgentIdentityGroupMembersWithResponse request
-	GetAgentIdentityGroupMembersWithResponse(ctx context.Context, orgName AgentIdentityOrgName, envName AgentIdentityEnvName, groupID AgentIdentityGroupID, params *GetAgentIdentityGroupMembersParams, reqEditors ...RequestEditorFn) (*GetAgentIdentityGroupMembersResp, error)
-
-	// AddAgentIdentityGroupMembersWithBodyWithResponse request with any body
-	AddAgentIdentityGroupMembersWithBodyWithResponse(ctx context.Context, orgName AgentIdentityOrgName, envName AgentIdentityEnvName, groupID AgentIdentityGroupID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*AddAgentIdentityGroupMembersResp, error)
-
-	AddAgentIdentityGroupMembersWithResponse(ctx context.Context, orgName AgentIdentityOrgName, envName AgentIdentityEnvName, groupID AgentIdentityGroupID, body AddAgentIdentityGroupMembersJSONRequestBody, reqEditors ...RequestEditorFn) (*AddAgentIdentityGroupMembersResp, error)
-
-	// RemoveAgentIdentityGroupMembersWithBodyWithResponse request with any body
-	RemoveAgentIdentityGroupMembersWithBodyWithResponse(ctx context.Context, orgName AgentIdentityOrgName, envName AgentIdentityEnvName, groupID AgentIdentityGroupID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*RemoveAgentIdentityGroupMembersResp, error)
-
-	RemoveAgentIdentityGroupMembersWithResponse(ctx context.Context, orgName AgentIdentityOrgName, envName AgentIdentityEnvName, groupID AgentIdentityGroupID, body RemoveAgentIdentityGroupMembersJSONRequestBody, reqEditors ...RequestEditorFn) (*RemoveAgentIdentityGroupMembersResp, error)
-
-	// GetAgentIdentityGroupRolesWithResponse request
-	GetAgentIdentityGroupRolesWithResponse(ctx context.Context, orgName AgentIdentityOrgName, envName AgentIdentityEnvName, groupID AgentIdentityGroupID, reqEditors ...RequestEditorFn) (*GetAgentIdentityGroupRolesResp, error)
-
-	// ListAgentIdentityRolesWithResponse request
-	ListAgentIdentityRolesWithResponse(ctx context.Context, orgName AgentIdentityOrgName, envName AgentIdentityEnvName, params *ListAgentIdentityRolesParams, reqEditors ...RequestEditorFn) (*ListAgentIdentityRolesResp, error)
-
-	// CreateAgentIdentityRoleWithBodyWithResponse request with any body
-	CreateAgentIdentityRoleWithBodyWithResponse(ctx context.Context, orgName AgentIdentityOrgName, envName AgentIdentityEnvName, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateAgentIdentityRoleResp, error)
-
-	CreateAgentIdentityRoleWithResponse(ctx context.Context, orgName AgentIdentityOrgName, envName AgentIdentityEnvName, body CreateAgentIdentityRoleJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateAgentIdentityRoleResp, error)
-
-	// DeleteAgentIdentityRoleWithResponse request
-	DeleteAgentIdentityRoleWithResponse(ctx context.Context, orgName AgentIdentityOrgName, envName AgentIdentityEnvName, roleID AgentIdentityRoleID, reqEditors ...RequestEditorFn) (*DeleteAgentIdentityRoleResp, error)
-
-	// GetAgentIdentityRoleWithResponse request
-	GetAgentIdentityRoleWithResponse(ctx context.Context, orgName AgentIdentityOrgName, envName AgentIdentityEnvName, roleID AgentIdentityRoleID, reqEditors ...RequestEditorFn) (*GetAgentIdentityRoleResp, error)
-
-	// UpdateAgentIdentityRoleWithBodyWithResponse request with any body
-	UpdateAgentIdentityRoleWithBodyWithResponse(ctx context.Context, orgName AgentIdentityOrgName, envName AgentIdentityEnvName, roleID AgentIdentityRoleID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UpdateAgentIdentityRoleResp, error)
-
-	UpdateAgentIdentityRoleWithResponse(ctx context.Context, orgName AgentIdentityOrgName, envName AgentIdentityEnvName, roleID AgentIdentityRoleID, body UpdateAgentIdentityRoleJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateAgentIdentityRoleResp, error)
-
-	// GetAgentIdentityRoleAssignmentsWithResponse request
-	GetAgentIdentityRoleAssignmentsWithResponse(ctx context.Context, orgName AgentIdentityOrgName, envName AgentIdentityEnvName, roleID AgentIdentityRoleID, reqEditors ...RequestEditorFn) (*GetAgentIdentityRoleAssignmentsResp, error)
-
-	// AddAgentIdentityRoleAssigneesWithBodyWithResponse request with any body
-	AddAgentIdentityRoleAssigneesWithBodyWithResponse(ctx context.Context, orgName AgentIdentityOrgName, envName AgentIdentityEnvName, roleID AgentIdentityRoleID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*AddAgentIdentityRoleAssigneesResp, error)
-
-	AddAgentIdentityRoleAssigneesWithResponse(ctx context.Context, orgName AgentIdentityOrgName, envName AgentIdentityEnvName, roleID AgentIdentityRoleID, body AddAgentIdentityRoleAssigneesJSONRequestBody, reqEditors ...RequestEditorFn) (*AddAgentIdentityRoleAssigneesResp, error)
-
-	// RemoveAgentIdentityRoleAssigneesWithBodyWithResponse request with any body
-	RemoveAgentIdentityRoleAssigneesWithBodyWithResponse(ctx context.Context, orgName AgentIdentityOrgName, envName AgentIdentityEnvName, roleID AgentIdentityRoleID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*RemoveAgentIdentityRoleAssigneesResp, error)
-
-	RemoveAgentIdentityRoleAssigneesWithResponse(ctx context.Context, orgName AgentIdentityOrgName, envName AgentIdentityEnvName, roleID AgentIdentityRoleID, body RemoveAgentIdentityRoleAssigneesJSONRequestBody, reqEditors ...RequestEditorFn) (*RemoveAgentIdentityRoleAssigneesResp, error)
-
-	// ListAgentIdentityScopesWithResponse request
-	ListAgentIdentityScopesWithResponse(ctx context.Context, orgName string, envName string, reqEditors ...RequestEditorFn) (*ListAgentIdentityScopesResp, error)
-
-	// ListLLMProxiesWithResponse request
-	ListLLMProxiesWithResponse(ctx context.Context, orgName string, projName string, params *ListLLMProxiesParams, reqEditors ...RequestEditorFn) (*ListLLMProxiesResp, error)
-
-	// CreateLLMProxyWithBodyWithResponse request with any body
-	CreateLLMProxyWithBodyWithResponse(ctx context.Context, orgName string, projName string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateLLMProxyResp, error)
-
-	CreateLLMProxyWithResponse(ctx context.Context, orgName string, projName string, body CreateLLMProxyJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateLLMProxyResp, error)
-
-	// ListLLMProxyAPIKeysWithResponse request
-	ListLLMProxyAPIKeysWithResponse(ctx context.Context, orgName string, projName string, id string, reqEditors ...RequestEditorFn) (*ListLLMProxyAPIKeysResp, error)
-
-	// CreateLLMProxyAPIKeyWithBodyWithResponse request with any body
-	CreateLLMProxyAPIKeyWithBodyWithResponse(ctx context.Context, orgName string, projName string, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateLLMProxyAPIKeyResp, error)
-
-	CreateLLMProxyAPIKeyWithResponse(ctx context.Context, orgName string, projName string, id string, body CreateLLMProxyAPIKeyJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateLLMProxyAPIKeyResp, error)
-
-	// RevokeLLMProxyAPIKeyWithResponse request
-	RevokeLLMProxyAPIKeyWithResponse(ctx context.Context, orgName string, projName string, id string, keyName string, reqEditors ...RequestEditorFn) (*RevokeLLMProxyAPIKeyResp, error)
-
-	// RotateLLMProxyAPIKeyWithBodyWithResponse request with any body
-	RotateLLMProxyAPIKeyWithBodyWithResponse(ctx context.Context, orgName string, projName string, id string, keyName string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*RotateLLMProxyAPIKeyResp, error)
-
-	RotateLLMProxyAPIKeyWithResponse(ctx context.Context, orgName string, projName string, id string, keyName string, body RotateLLMProxyAPIKeyJSONRequestBody, reqEditors ...RequestEditorFn) (*RotateLLMProxyAPIKeyResp, error)
-
-	// GetLLMProxyDeploymentsWithResponse request
-	GetLLMProxyDeploymentsWithResponse(ctx context.Context, orgName string, projName string, id string, params *GetLLMProxyDeploymentsParams, reqEditors ...RequestEditorFn) (*GetLLMProxyDeploymentsResp, error)
-
-	// DeployLLMProxyWithBodyWithResponse request with any body
-	DeployLLMProxyWithBodyWithResponse(ctx context.Context, orgName string, projName string, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*DeployLLMProxyResp, error)
-
-	DeployLLMProxyWithResponse(ctx context.Context, orgName string, projName string, id string, body DeployLLMProxyJSONRequestBody, reqEditors ...RequestEditorFn) (*DeployLLMProxyResp, error)
-
-	// RestoreLLMProxyDeploymentWithResponse request
-	RestoreLLMProxyDeploymentWithResponse(ctx context.Context, orgName string, projName string, id string, params *RestoreLLMProxyDeploymentParams, reqEditors ...RequestEditorFn) (*RestoreLLMProxyDeploymentResp, error)
-
-	// UndeployLLMProxyDeploymentWithResponse request
-	UndeployLLMProxyDeploymentWithResponse(ctx context.Context, orgName string, projName string, id string, params *UndeployLLMProxyDeploymentParams, reqEditors ...RequestEditorFn) (*UndeployLLMProxyDeploymentResp, error)
-
-	// DeleteLLMProxyDeploymentWithResponse request
-	DeleteLLMProxyDeploymentWithResponse(ctx context.Context, orgName string, projName string, id string, deploymentId string, reqEditors ...RequestEditorFn) (*DeleteLLMProxyDeploymentResp, error)
-
-	// GetLLMProxyDeploymentWithResponse request
-	GetLLMProxyDeploymentWithResponse(ctx context.Context, orgName string, projName string, id string, deploymentId string, reqEditors ...RequestEditorFn) (*GetLLMProxyDeploymentResp, error)
-
-	// DeleteLLMProxyWithResponse request
-	DeleteLLMProxyWithResponse(ctx context.Context, orgName string, projName string, proxyId string, reqEditors ...RequestEditorFn) (*DeleteLLMProxyResp, error)
-
-	// GetLLMProxyWithResponse request
-	GetLLMProxyWithResponse(ctx context.Context, orgName string, projName string, proxyId string, reqEditors ...RequestEditorFn) (*GetLLMProxyResp, error)
-
-	// UpdateLLMProxyWithBodyWithResponse request with any body
-	UpdateLLMProxyWithBodyWithResponse(ctx context.Context, orgName string, projName string, proxyId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UpdateLLMProxyResp, error)
-
-	UpdateLLMProxyWithResponse(ctx context.Context, orgName string, projName string, proxyId string, body UpdateLLMProxyJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateLLMProxyResp, error)
-
 	// GetPlatformGatewayFailureSummaryWithResponse request
 	GetPlatformGatewayFailureSummaryWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetPlatformGatewayFailureSummaryResp, error)
+}
+
+type ListAgentIdentityAgentsResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *AgentIdentityAgentListResponse
+	JSON500      *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r ListAgentIdentityAgentsResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListAgentIdentityAgentsResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type ListAgentIdentityGroupsResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *map[string]interface{}
+	JSON500      *ErrorResponse
+	JSON503      *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r ListAgentIdentityGroupsResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListAgentIdentityGroupsResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type CreateAgentIdentityGroupResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON201      *map[string]interface{}
+	JSON400      *ErrorResponse
+	JSON500      *ErrorResponse
+	JSON503      *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r CreateAgentIdentityGroupResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r CreateAgentIdentityGroupResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type DeleteAgentIdentityGroupResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON404      *ErrorResponse
+	JSON503      *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r DeleteAgentIdentityGroupResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r DeleteAgentIdentityGroupResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type GetAgentIdentityGroupResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *map[string]interface{}
+	JSON404      *ErrorResponse
+	JSON503      *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r GetAgentIdentityGroupResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetAgentIdentityGroupResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type UpdateAgentIdentityGroupResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *map[string]interface{}
+	JSON404      *ErrorResponse
+	JSON503      *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r UpdateAgentIdentityGroupResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r UpdateAgentIdentityGroupResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type GetAgentIdentityGroupMembersResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *map[string]interface{}
+	JSON503      *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r GetAgentIdentityGroupMembersResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetAgentIdentityGroupMembersResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type AddAgentIdentityGroupMembersResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *map[string]interface{}
+	JSON400      *ErrorResponse
+	JSON503      *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r AddAgentIdentityGroupMembersResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r AddAgentIdentityGroupMembersResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type RemoveAgentIdentityGroupMembersResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *map[string]interface{}
+	JSON400      *ErrorResponse
+	JSON503      *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r RemoveAgentIdentityGroupMembersResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r RemoveAgentIdentityGroupMembersResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type GetAgentIdentityGroupRolesResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *map[string]interface{}
+	JSON503      *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r GetAgentIdentityGroupRolesResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetAgentIdentityGroupRolesResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type ListAgentIdentityRolesResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *map[string]interface{}
+	JSON503      *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r ListAgentIdentityRolesResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListAgentIdentityRolesResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type CreateAgentIdentityRoleResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON201      *map[string]interface{}
+	JSON400      *ErrorResponse
+	JSON502      *ErrorResponse
+	JSON503      *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r CreateAgentIdentityRoleResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r CreateAgentIdentityRoleResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type DeleteAgentIdentityRoleResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON404      *ErrorResponse
+	JSON503      *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r DeleteAgentIdentityRoleResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r DeleteAgentIdentityRoleResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type GetAgentIdentityRoleResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *map[string]interface{}
+	JSON404      *ErrorResponse
+	JSON503      *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r GetAgentIdentityRoleResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetAgentIdentityRoleResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type UpdateAgentIdentityRoleResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *map[string]interface{}
+	JSON400      *ErrorResponse
+	JSON404      *ErrorResponse
+	JSON502      *ErrorResponse
+	JSON503      *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r UpdateAgentIdentityRoleResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r UpdateAgentIdentityRoleResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type GetAgentIdentityRoleAssignmentsResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *AgentIdentityRoleAssignmentsResponse
+	JSON503      *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r GetAgentIdentityRoleAssignmentsResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetAgentIdentityRoleAssignmentsResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type AddAgentIdentityRoleAssigneesResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *map[string]interface{}
+	JSON400      *ErrorResponse
+	JSON503      *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r AddAgentIdentityRoleAssigneesResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r AddAgentIdentityRoleAssigneesResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type RemoveAgentIdentityRoleAssigneesResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *map[string]interface{}
+	JSON400      *ErrorResponse
+	JSON503      *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r RemoveAgentIdentityRoleAssigneesResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r RemoveAgentIdentityRoleAssigneesResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type ListAgentIdentityScopesResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *AgentIdentityScopeListResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r ListAgentIdentityScopesResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListAgentIdentityScopesResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
 }
 
 type DeleteA2AProxyResp struct {
@@ -9999,6 +9848,32 @@ func (r RotateLLMConfigAPIKeyResp) StatusCode() int {
 	return 0
 }
 
+type ListCatalogResourcesResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *CatalogListResponse
+	JSON400      *ErrorResponse
+	JSON401      *ErrorResponse
+	JSON404      *ErrorResponse
+	JSON500      *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r ListCatalogResourcesResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListCatalogResourcesResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
 type ListGatewaysResp struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -10852,6 +10727,293 @@ func (r RestoreLLMProviderDeploymentResp) StatusCode() int {
 	return 0
 }
 
+type ListLLMProxiesResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *LLMProxyListResponse
+	JSON400      *ErrorResponse
+	JSON401      *ErrorResponse
+	JSON404      *ErrorResponse
+	JSON500      *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r ListLLMProxiesResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListLLMProxiesResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type CreateLLMProxyResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON201      *LlmProxyDocument
+	JSON400      *ErrorResponse
+	JSON401      *ErrorResponse
+	JSON404      *ErrorResponse
+	JSON409      *ErrorResponse
+	JSON500      *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r CreateLLMProxyResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r CreateLLMProxyResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type ListLLMProxyAPIKeysResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *ListAPIKeysResponse
+	JSON401      *ErrorResponse
+	JSON404      *ErrorResponse
+	JSON500      *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r ListLLMProxyAPIKeysResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListLLMProxyAPIKeysResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type CreateLLMProxyAPIKeyResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON201      *CreateLLMAPIKeyResponse
+	JSON400      *ErrorResponse
+	JSON401      *ErrorResponse
+	JSON404      *ErrorResponse
+	JSON500      *ErrorResponse
+	JSON503      *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r CreateLLMProxyAPIKeyResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r CreateLLMProxyAPIKeyResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type RevokeLLMProxyAPIKeyResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON401      *ErrorResponse
+	JSON404      *ErrorResponse
+	JSON500      *ErrorResponse
+	JSON503      *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r RevokeLLMProxyAPIKeyResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r RevokeLLMProxyAPIKeyResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type RotateLLMProxyAPIKeyResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *RotateLLMAPIKeyResponse
+	JSON400      *ErrorResponse
+	JSON401      *ErrorResponse
+	JSON404      *ErrorResponse
+	JSON500      *ErrorResponse
+	JSON503      *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r RotateLLMProxyAPIKeyResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r RotateLLMProxyAPIKeyResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type GetLLMProxyDeploymentsResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *[]LLMDeploymentResponse
+	JSON400      *ErrorResponse
+	JSON401      *ErrorResponse
+	JSON404      *ErrorResponse
+	JSON500      *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r GetLLMProxyDeploymentsResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetLLMProxyDeploymentsResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type RestoreLLMProxyDeploymentResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *LLMDeploymentResponse
+	JSON400      *ErrorResponse
+	JSON401      *ErrorResponse
+	JSON404      *ErrorResponse
+	JSON409      *ErrorResponse
+	JSON500      *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r RestoreLLMProxyDeploymentResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r RestoreLLMProxyDeploymentResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type DeleteLLMProxyResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON400      *ErrorResponse
+	JSON401      *ErrorResponse
+	JSON404      *ErrorResponse
+	JSON500      *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r DeleteLLMProxyResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r DeleteLLMProxyResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type GetLLMProxyResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *LlmProxyDocument
+	JSON400      *ErrorResponse
+	JSON401      *ErrorResponse
+	JSON404      *ErrorResponse
+	JSON500      *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r GetLLMProxyResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetLLMProxyResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type UpdateLLMProxyResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *LlmProxyDocument
+	JSON400      *ErrorResponse
+	JSON401      *ErrorResponse
+	JSON404      *ErrorResponse
+	JSON500      *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r UpdateLLMProxyResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r UpdateLLMProxyResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
 type ListMCPProxiesResp struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -11127,878 +11289,6 @@ func (r UpdateMCPProxyScopeResp) StatusCode() int {
 	return 0
 }
 
-type ListCatalogResourcesResp struct {
-	Body         []byte
-	HTTPResponse *http.Response
-	JSON200      *CatalogListResponse
-	JSON400      *ErrorResponse
-	JSON401      *ErrorResponse
-	JSON404      *ErrorResponse
-	JSON500      *ErrorResponse
-}
-
-// Status returns HTTPResponse.Status
-func (r ListCatalogResourcesResp) Status() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Status
-	}
-	return http.StatusText(0)
-}
-
-// StatusCode returns HTTPResponse.StatusCode
-func (r ListCatalogResourcesResp) StatusCode() int {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.StatusCode
-	}
-	return 0
-}
-
-type ListAgentIdentityAgentsResp struct {
-	Body         []byte
-	HTTPResponse *http.Response
-	JSON200      *AgentIdentityAgentListResponse
-	JSON500      *ErrorResponse
-}
-
-// Status returns HTTPResponse.Status
-func (r ListAgentIdentityAgentsResp) Status() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Status
-	}
-	return http.StatusText(0)
-}
-
-// StatusCode returns HTTPResponse.StatusCode
-func (r ListAgentIdentityAgentsResp) StatusCode() int {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.StatusCode
-	}
-	return 0
-}
-
-type ListAgentIdentityGroupsResp struct {
-	Body         []byte
-	HTTPResponse *http.Response
-	JSON200      *map[string]interface{}
-	JSON500      *ErrorResponse
-	JSON503      *ErrorResponse
-}
-
-// Status returns HTTPResponse.Status
-func (r ListAgentIdentityGroupsResp) Status() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Status
-	}
-	return http.StatusText(0)
-}
-
-// StatusCode returns HTTPResponse.StatusCode
-func (r ListAgentIdentityGroupsResp) StatusCode() int {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.StatusCode
-	}
-	return 0
-}
-
-type CreateAgentIdentityGroupResp struct {
-	Body         []byte
-	HTTPResponse *http.Response
-	JSON201      *map[string]interface{}
-	JSON400      *ErrorResponse
-	JSON500      *ErrorResponse
-	JSON503      *ErrorResponse
-}
-
-// Status returns HTTPResponse.Status
-func (r CreateAgentIdentityGroupResp) Status() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Status
-	}
-	return http.StatusText(0)
-}
-
-// StatusCode returns HTTPResponse.StatusCode
-func (r CreateAgentIdentityGroupResp) StatusCode() int {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.StatusCode
-	}
-	return 0
-}
-
-type DeleteAgentIdentityGroupResp struct {
-	Body         []byte
-	HTTPResponse *http.Response
-	JSON404      *ErrorResponse
-	JSON503      *ErrorResponse
-}
-
-// Status returns HTTPResponse.Status
-func (r DeleteAgentIdentityGroupResp) Status() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Status
-	}
-	return http.StatusText(0)
-}
-
-// StatusCode returns HTTPResponse.StatusCode
-func (r DeleteAgentIdentityGroupResp) StatusCode() int {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.StatusCode
-	}
-	return 0
-}
-
-type GetAgentIdentityGroupResp struct {
-	Body         []byte
-	HTTPResponse *http.Response
-	JSON200      *map[string]interface{}
-	JSON404      *ErrorResponse
-	JSON503      *ErrorResponse
-}
-
-// Status returns HTTPResponse.Status
-func (r GetAgentIdentityGroupResp) Status() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Status
-	}
-	return http.StatusText(0)
-}
-
-// StatusCode returns HTTPResponse.StatusCode
-func (r GetAgentIdentityGroupResp) StatusCode() int {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.StatusCode
-	}
-	return 0
-}
-
-type UpdateAgentIdentityGroupResp struct {
-	Body         []byte
-	HTTPResponse *http.Response
-	JSON200      *map[string]interface{}
-	JSON404      *ErrorResponse
-	JSON503      *ErrorResponse
-}
-
-// Status returns HTTPResponse.Status
-func (r UpdateAgentIdentityGroupResp) Status() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Status
-	}
-	return http.StatusText(0)
-}
-
-// StatusCode returns HTTPResponse.StatusCode
-func (r UpdateAgentIdentityGroupResp) StatusCode() int {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.StatusCode
-	}
-	return 0
-}
-
-type GetAgentIdentityGroupMembersResp struct {
-	Body         []byte
-	HTTPResponse *http.Response
-	JSON200      *map[string]interface{}
-	JSON503      *ErrorResponse
-}
-
-// Status returns HTTPResponse.Status
-func (r GetAgentIdentityGroupMembersResp) Status() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Status
-	}
-	return http.StatusText(0)
-}
-
-// StatusCode returns HTTPResponse.StatusCode
-func (r GetAgentIdentityGroupMembersResp) StatusCode() int {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.StatusCode
-	}
-	return 0
-}
-
-type AddAgentIdentityGroupMembersResp struct {
-	Body         []byte
-	HTTPResponse *http.Response
-	JSON200      *map[string]interface{}
-	JSON400      *ErrorResponse
-	JSON503      *ErrorResponse
-}
-
-// Status returns HTTPResponse.Status
-func (r AddAgentIdentityGroupMembersResp) Status() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Status
-	}
-	return http.StatusText(0)
-}
-
-// StatusCode returns HTTPResponse.StatusCode
-func (r AddAgentIdentityGroupMembersResp) StatusCode() int {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.StatusCode
-	}
-	return 0
-}
-
-type RemoveAgentIdentityGroupMembersResp struct {
-	Body         []byte
-	HTTPResponse *http.Response
-	JSON200      *map[string]interface{}
-	JSON400      *ErrorResponse
-	JSON503      *ErrorResponse
-}
-
-// Status returns HTTPResponse.Status
-func (r RemoveAgentIdentityGroupMembersResp) Status() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Status
-	}
-	return http.StatusText(0)
-}
-
-// StatusCode returns HTTPResponse.StatusCode
-func (r RemoveAgentIdentityGroupMembersResp) StatusCode() int {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.StatusCode
-	}
-	return 0
-}
-
-type GetAgentIdentityGroupRolesResp struct {
-	Body         []byte
-	HTTPResponse *http.Response
-	JSON200      *map[string]interface{}
-	JSON503      *ErrorResponse
-}
-
-// Status returns HTTPResponse.Status
-func (r GetAgentIdentityGroupRolesResp) Status() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Status
-	}
-	return http.StatusText(0)
-}
-
-// StatusCode returns HTTPResponse.StatusCode
-func (r GetAgentIdentityGroupRolesResp) StatusCode() int {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.StatusCode
-	}
-	return 0
-}
-
-type ListAgentIdentityRolesResp struct {
-	Body         []byte
-	HTTPResponse *http.Response
-	JSON200      *map[string]interface{}
-	JSON503      *ErrorResponse
-}
-
-// Status returns HTTPResponse.Status
-func (r ListAgentIdentityRolesResp) Status() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Status
-	}
-	return http.StatusText(0)
-}
-
-// StatusCode returns HTTPResponse.StatusCode
-func (r ListAgentIdentityRolesResp) StatusCode() int {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.StatusCode
-	}
-	return 0
-}
-
-type CreateAgentIdentityRoleResp struct {
-	Body         []byte
-	HTTPResponse *http.Response
-	JSON201      *map[string]interface{}
-	JSON400      *ErrorResponse
-	JSON502      *ErrorResponse
-	JSON503      *ErrorResponse
-}
-
-// Status returns HTTPResponse.Status
-func (r CreateAgentIdentityRoleResp) Status() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Status
-	}
-	return http.StatusText(0)
-}
-
-// StatusCode returns HTTPResponse.StatusCode
-func (r CreateAgentIdentityRoleResp) StatusCode() int {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.StatusCode
-	}
-	return 0
-}
-
-type DeleteAgentIdentityRoleResp struct {
-	Body         []byte
-	HTTPResponse *http.Response
-	JSON404      *ErrorResponse
-	JSON503      *ErrorResponse
-}
-
-// Status returns HTTPResponse.Status
-func (r DeleteAgentIdentityRoleResp) Status() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Status
-	}
-	return http.StatusText(0)
-}
-
-// StatusCode returns HTTPResponse.StatusCode
-func (r DeleteAgentIdentityRoleResp) StatusCode() int {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.StatusCode
-	}
-	return 0
-}
-
-type GetAgentIdentityRoleResp struct {
-	Body         []byte
-	HTTPResponse *http.Response
-	JSON200      *map[string]interface{}
-	JSON404      *ErrorResponse
-	JSON503      *ErrorResponse
-}
-
-// Status returns HTTPResponse.Status
-func (r GetAgentIdentityRoleResp) Status() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Status
-	}
-	return http.StatusText(0)
-}
-
-// StatusCode returns HTTPResponse.StatusCode
-func (r GetAgentIdentityRoleResp) StatusCode() int {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.StatusCode
-	}
-	return 0
-}
-
-type UpdateAgentIdentityRoleResp struct {
-	Body         []byte
-	HTTPResponse *http.Response
-	JSON200      *map[string]interface{}
-	JSON400      *ErrorResponse
-	JSON404      *ErrorResponse
-	JSON502      *ErrorResponse
-	JSON503      *ErrorResponse
-}
-
-// Status returns HTTPResponse.Status
-func (r UpdateAgentIdentityRoleResp) Status() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Status
-	}
-	return http.StatusText(0)
-}
-
-// StatusCode returns HTTPResponse.StatusCode
-func (r UpdateAgentIdentityRoleResp) StatusCode() int {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.StatusCode
-	}
-	return 0
-}
-
-type GetAgentIdentityRoleAssignmentsResp struct {
-	Body         []byte
-	HTTPResponse *http.Response
-	JSON200      *AgentIdentityRoleAssignmentsResponse
-	JSON503      *ErrorResponse
-}
-
-// Status returns HTTPResponse.Status
-func (r GetAgentIdentityRoleAssignmentsResp) Status() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Status
-	}
-	return http.StatusText(0)
-}
-
-// StatusCode returns HTTPResponse.StatusCode
-func (r GetAgentIdentityRoleAssignmentsResp) StatusCode() int {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.StatusCode
-	}
-	return 0
-}
-
-type AddAgentIdentityRoleAssigneesResp struct {
-	Body         []byte
-	HTTPResponse *http.Response
-	JSON200      *map[string]interface{}
-	JSON400      *ErrorResponse
-	JSON503      *ErrorResponse
-}
-
-// Status returns HTTPResponse.Status
-func (r AddAgentIdentityRoleAssigneesResp) Status() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Status
-	}
-	return http.StatusText(0)
-}
-
-// StatusCode returns HTTPResponse.StatusCode
-func (r AddAgentIdentityRoleAssigneesResp) StatusCode() int {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.StatusCode
-	}
-	return 0
-}
-
-type RemoveAgentIdentityRoleAssigneesResp struct {
-	Body         []byte
-	HTTPResponse *http.Response
-	JSON200      *map[string]interface{}
-	JSON400      *ErrorResponse
-	JSON503      *ErrorResponse
-}
-
-// Status returns HTTPResponse.Status
-func (r RemoveAgentIdentityRoleAssigneesResp) Status() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Status
-	}
-	return http.StatusText(0)
-}
-
-// StatusCode returns HTTPResponse.StatusCode
-func (r RemoveAgentIdentityRoleAssigneesResp) StatusCode() int {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.StatusCode
-	}
-	return 0
-}
-
-type ListAgentIdentityScopesResp struct {
-	Body         []byte
-	HTTPResponse *http.Response
-	JSON200      *AgentIdentityScopeListResponse
-}
-
-// Status returns HTTPResponse.Status
-func (r ListAgentIdentityScopesResp) Status() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Status
-	}
-	return http.StatusText(0)
-}
-
-// StatusCode returns HTTPResponse.StatusCode
-func (r ListAgentIdentityScopesResp) StatusCode() int {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.StatusCode
-	}
-	return 0
-}
-
-type ListLLMProxiesResp struct {
-	Body         []byte
-	HTTPResponse *http.Response
-	JSON200      *LLMProxyListResponse
-	JSON400      *ErrorResponse
-	JSON401      *ErrorResponse
-	JSON404      *ErrorResponse
-	JSON500      *ErrorResponse
-}
-
-// Status returns HTTPResponse.Status
-func (r ListLLMProxiesResp) Status() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Status
-	}
-	return http.StatusText(0)
-}
-
-// StatusCode returns HTTPResponse.StatusCode
-func (r ListLLMProxiesResp) StatusCode() int {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.StatusCode
-	}
-	return 0
-}
-
-type CreateLLMProxyResp struct {
-	Body         []byte
-	HTTPResponse *http.Response
-	JSON201      *LLMProxyResponse
-	JSON400      *ErrorResponse
-	JSON401      *ErrorResponse
-	JSON404      *ErrorResponse
-	JSON409      *ErrorResponse
-	JSON500      *ErrorResponse
-}
-
-// Status returns HTTPResponse.Status
-func (r CreateLLMProxyResp) Status() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Status
-	}
-	return http.StatusText(0)
-}
-
-// StatusCode returns HTTPResponse.StatusCode
-func (r CreateLLMProxyResp) StatusCode() int {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.StatusCode
-	}
-	return 0
-}
-
-type ListLLMProxyAPIKeysResp struct {
-	Body         []byte
-	HTTPResponse *http.Response
-	JSON200      *ListAPIKeysResponse
-	JSON401      *ErrorResponse
-	JSON404      *ErrorResponse
-	JSON500      *ErrorResponse
-}
-
-// Status returns HTTPResponse.Status
-func (r ListLLMProxyAPIKeysResp) Status() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Status
-	}
-	return http.StatusText(0)
-}
-
-// StatusCode returns HTTPResponse.StatusCode
-func (r ListLLMProxyAPIKeysResp) StatusCode() int {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.StatusCode
-	}
-	return 0
-}
-
-type CreateLLMProxyAPIKeyResp struct {
-	Body         []byte
-	HTTPResponse *http.Response
-	JSON201      *CreateLLMAPIKeyResponse
-	JSON400      *ErrorResponse
-	JSON401      *ErrorResponse
-	JSON404      *ErrorResponse
-	JSON500      *ErrorResponse
-	JSON503      *ErrorResponse
-}
-
-// Status returns HTTPResponse.Status
-func (r CreateLLMProxyAPIKeyResp) Status() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Status
-	}
-	return http.StatusText(0)
-}
-
-// StatusCode returns HTTPResponse.StatusCode
-func (r CreateLLMProxyAPIKeyResp) StatusCode() int {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.StatusCode
-	}
-	return 0
-}
-
-type RevokeLLMProxyAPIKeyResp struct {
-	Body         []byte
-	HTTPResponse *http.Response
-	JSON401      *ErrorResponse
-	JSON404      *ErrorResponse
-	JSON500      *ErrorResponse
-	JSON503      *ErrorResponse
-}
-
-// Status returns HTTPResponse.Status
-func (r RevokeLLMProxyAPIKeyResp) Status() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Status
-	}
-	return http.StatusText(0)
-}
-
-// StatusCode returns HTTPResponse.StatusCode
-func (r RevokeLLMProxyAPIKeyResp) StatusCode() int {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.StatusCode
-	}
-	return 0
-}
-
-type RotateLLMProxyAPIKeyResp struct {
-	Body         []byte
-	HTTPResponse *http.Response
-	JSON200      *RotateLLMAPIKeyResponse
-	JSON400      *ErrorResponse
-	JSON401      *ErrorResponse
-	JSON404      *ErrorResponse
-	JSON500      *ErrorResponse
-	JSON503      *ErrorResponse
-}
-
-// Status returns HTTPResponse.Status
-func (r RotateLLMProxyAPIKeyResp) Status() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Status
-	}
-	return http.StatusText(0)
-}
-
-// StatusCode returns HTTPResponse.StatusCode
-func (r RotateLLMProxyAPIKeyResp) StatusCode() int {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.StatusCode
-	}
-	return 0
-}
-
-type GetLLMProxyDeploymentsResp struct {
-	Body         []byte
-	HTTPResponse *http.Response
-	JSON200      *[]LLMDeploymentResponse
-	JSON400      *ErrorResponse
-	JSON401      *ErrorResponse
-	JSON404      *ErrorResponse
-	JSON500      *ErrorResponse
-}
-
-// Status returns HTTPResponse.Status
-func (r GetLLMProxyDeploymentsResp) Status() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Status
-	}
-	return http.StatusText(0)
-}
-
-// StatusCode returns HTTPResponse.StatusCode
-func (r GetLLMProxyDeploymentsResp) StatusCode() int {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.StatusCode
-	}
-	return 0
-}
-
-type DeployLLMProxyResp struct {
-	Body         []byte
-	HTTPResponse *http.Response
-	JSON201      *LLMDeploymentResponse
-	JSON400      *ErrorResponse
-	JSON401      *ErrorResponse
-	JSON404      *ErrorResponse
-	JSON409      *ErrorResponse
-	JSON500      *ErrorResponse
-}
-
-// Status returns HTTPResponse.Status
-func (r DeployLLMProxyResp) Status() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Status
-	}
-	return http.StatusText(0)
-}
-
-// StatusCode returns HTTPResponse.StatusCode
-func (r DeployLLMProxyResp) StatusCode() int {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.StatusCode
-	}
-	return 0
-}
-
-type RestoreLLMProxyDeploymentResp struct {
-	Body         []byte
-	HTTPResponse *http.Response
-	JSON200      *LLMDeploymentResponse
-	JSON400      *ErrorResponse
-	JSON401      *ErrorResponse
-	JSON404      *ErrorResponse
-	JSON409      *ErrorResponse
-	JSON500      *ErrorResponse
-}
-
-// Status returns HTTPResponse.Status
-func (r RestoreLLMProxyDeploymentResp) Status() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Status
-	}
-	return http.StatusText(0)
-}
-
-// StatusCode returns HTTPResponse.StatusCode
-func (r RestoreLLMProxyDeploymentResp) StatusCode() int {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.StatusCode
-	}
-	return 0
-}
-
-type UndeployLLMProxyDeploymentResp struct {
-	Body         []byte
-	HTTPResponse *http.Response
-	JSON200      *struct {
-		Message *string `json:"message,omitempty"`
-	}
-	JSON400 *ErrorResponse
-	JSON401 *ErrorResponse
-	JSON404 *ErrorResponse
-	JSON409 *ErrorResponse
-	JSON500 *ErrorResponse
-}
-
-// Status returns HTTPResponse.Status
-func (r UndeployLLMProxyDeploymentResp) Status() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Status
-	}
-	return http.StatusText(0)
-}
-
-// StatusCode returns HTTPResponse.StatusCode
-func (r UndeployLLMProxyDeploymentResp) StatusCode() int {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.StatusCode
-	}
-	return 0
-}
-
-type DeleteLLMProxyDeploymentResp struct {
-	Body         []byte
-	HTTPResponse *http.Response
-	JSON400      *ErrorResponse
-	JSON401      *ErrorResponse
-	JSON404      *ErrorResponse
-	JSON409      *ErrorResponse
-	JSON500      *ErrorResponse
-}
-
-// Status returns HTTPResponse.Status
-func (r DeleteLLMProxyDeploymentResp) Status() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Status
-	}
-	return http.StatusText(0)
-}
-
-// StatusCode returns HTTPResponse.StatusCode
-func (r DeleteLLMProxyDeploymentResp) StatusCode() int {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.StatusCode
-	}
-	return 0
-}
-
-type GetLLMProxyDeploymentResp struct {
-	Body         []byte
-	HTTPResponse *http.Response
-	JSON200      *LLMDeploymentResponse
-	JSON400      *ErrorResponse
-	JSON401      *ErrorResponse
-	JSON404      *ErrorResponse
-	JSON500      *ErrorResponse
-}
-
-// Status returns HTTPResponse.Status
-func (r GetLLMProxyDeploymentResp) Status() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Status
-	}
-	return http.StatusText(0)
-}
-
-// StatusCode returns HTTPResponse.StatusCode
-func (r GetLLMProxyDeploymentResp) StatusCode() int {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.StatusCode
-	}
-	return 0
-}
-
-type DeleteLLMProxyResp struct {
-	Body         []byte
-	HTTPResponse *http.Response
-	JSON400      *ErrorResponse
-	JSON401      *ErrorResponse
-	JSON404      *ErrorResponse
-	JSON500      *ErrorResponse
-}
-
-// Status returns HTTPResponse.Status
-func (r DeleteLLMProxyResp) Status() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Status
-	}
-	return http.StatusText(0)
-}
-
-// StatusCode returns HTTPResponse.StatusCode
-func (r DeleteLLMProxyResp) StatusCode() int {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.StatusCode
-	}
-	return 0
-}
-
-type GetLLMProxyResp struct {
-	Body         []byte
-	HTTPResponse *http.Response
-	JSON200      *LLMProxyResponse
-	JSON400      *ErrorResponse
-	JSON401      *ErrorResponse
-	JSON404      *ErrorResponse
-	JSON500      *ErrorResponse
-}
-
-// Status returns HTTPResponse.Status
-func (r GetLLMProxyResp) Status() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Status
-	}
-	return http.StatusText(0)
-}
-
-// StatusCode returns HTTPResponse.StatusCode
-func (r GetLLMProxyResp) StatusCode() int {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.StatusCode
-	}
-	return 0
-}
-
-type UpdateLLMProxyResp struct {
-	Body         []byte
-	HTTPResponse *http.Response
-	JSON200      *LLMProxyResponse
-	JSON400      *ErrorResponse
-	JSON401      *ErrorResponse
-	JSON404      *ErrorResponse
-	JSON500      *ErrorResponse
-}
-
-// Status returns HTTPResponse.Status
-func (r UpdateLLMProxyResp) Status() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Status
-	}
-	return http.StatusText(0)
-}
-
-// StatusCode returns HTTPResponse.StatusCode
-func (r UpdateLLMProxyResp) StatusCode() int {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.StatusCode
-	}
-	return 0
-}
-
 type GetPlatformGatewayFailureSummaryResp struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -12021,6 +11311,241 @@ func (r GetPlatformGatewayFailureSummaryResp) StatusCode() int {
 		return r.HTTPResponse.StatusCode
 	}
 	return 0
+}
+
+// ListAgentIdentityAgentsWithResponse request returning *ListAgentIdentityAgentsResp
+func (c *ClientWithResponses) ListAgentIdentityAgentsWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*ListAgentIdentityAgentsResp, error) {
+	rsp, err := c.ListAgentIdentityAgents(ctx, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListAgentIdentityAgentsResp(rsp)
+}
+
+// ListAgentIdentityGroupsWithResponse request returning *ListAgentIdentityGroupsResp
+func (c *ClientWithResponses) ListAgentIdentityGroupsWithResponse(ctx context.Context, params *ListAgentIdentityGroupsParams, reqEditors ...RequestEditorFn) (*ListAgentIdentityGroupsResp, error) {
+	rsp, err := c.ListAgentIdentityGroups(ctx, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListAgentIdentityGroupsResp(rsp)
+}
+
+// CreateAgentIdentityGroupWithBodyWithResponse request with arbitrary body returning *CreateAgentIdentityGroupResp
+func (c *ClientWithResponses) CreateAgentIdentityGroupWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateAgentIdentityGroupResp, error) {
+	rsp, err := c.CreateAgentIdentityGroupWithBody(ctx, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateAgentIdentityGroupResp(rsp)
+}
+
+func (c *ClientWithResponses) CreateAgentIdentityGroupWithResponse(ctx context.Context, body CreateAgentIdentityGroupJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateAgentIdentityGroupResp, error) {
+	rsp, err := c.CreateAgentIdentityGroup(ctx, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateAgentIdentityGroupResp(rsp)
+}
+
+// DeleteAgentIdentityGroupWithResponse request returning *DeleteAgentIdentityGroupResp
+func (c *ClientWithResponses) DeleteAgentIdentityGroupWithResponse(ctx context.Context, groupID AgentIdentityGroupID, reqEditors ...RequestEditorFn) (*DeleteAgentIdentityGroupResp, error) {
+	rsp, err := c.DeleteAgentIdentityGroup(ctx, groupID, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseDeleteAgentIdentityGroupResp(rsp)
+}
+
+// GetAgentIdentityGroupWithResponse request returning *GetAgentIdentityGroupResp
+func (c *ClientWithResponses) GetAgentIdentityGroupWithResponse(ctx context.Context, groupID AgentIdentityGroupID, reqEditors ...RequestEditorFn) (*GetAgentIdentityGroupResp, error) {
+	rsp, err := c.GetAgentIdentityGroup(ctx, groupID, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetAgentIdentityGroupResp(rsp)
+}
+
+// UpdateAgentIdentityGroupWithBodyWithResponse request with arbitrary body returning *UpdateAgentIdentityGroupResp
+func (c *ClientWithResponses) UpdateAgentIdentityGroupWithBodyWithResponse(ctx context.Context, groupID AgentIdentityGroupID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UpdateAgentIdentityGroupResp, error) {
+	rsp, err := c.UpdateAgentIdentityGroupWithBody(ctx, groupID, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseUpdateAgentIdentityGroupResp(rsp)
+}
+
+func (c *ClientWithResponses) UpdateAgentIdentityGroupWithResponse(ctx context.Context, groupID AgentIdentityGroupID, body UpdateAgentIdentityGroupJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateAgentIdentityGroupResp, error) {
+	rsp, err := c.UpdateAgentIdentityGroup(ctx, groupID, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseUpdateAgentIdentityGroupResp(rsp)
+}
+
+// GetAgentIdentityGroupMembersWithResponse request returning *GetAgentIdentityGroupMembersResp
+func (c *ClientWithResponses) GetAgentIdentityGroupMembersWithResponse(ctx context.Context, groupID AgentIdentityGroupID, params *GetAgentIdentityGroupMembersParams, reqEditors ...RequestEditorFn) (*GetAgentIdentityGroupMembersResp, error) {
+	rsp, err := c.GetAgentIdentityGroupMembers(ctx, groupID, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetAgentIdentityGroupMembersResp(rsp)
+}
+
+// AddAgentIdentityGroupMembersWithBodyWithResponse request with arbitrary body returning *AddAgentIdentityGroupMembersResp
+func (c *ClientWithResponses) AddAgentIdentityGroupMembersWithBodyWithResponse(ctx context.Context, groupID AgentIdentityGroupID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*AddAgentIdentityGroupMembersResp, error) {
+	rsp, err := c.AddAgentIdentityGroupMembersWithBody(ctx, groupID, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseAddAgentIdentityGroupMembersResp(rsp)
+}
+
+func (c *ClientWithResponses) AddAgentIdentityGroupMembersWithResponse(ctx context.Context, groupID AgentIdentityGroupID, body AddAgentIdentityGroupMembersJSONRequestBody, reqEditors ...RequestEditorFn) (*AddAgentIdentityGroupMembersResp, error) {
+	rsp, err := c.AddAgentIdentityGroupMembers(ctx, groupID, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseAddAgentIdentityGroupMembersResp(rsp)
+}
+
+// RemoveAgentIdentityGroupMembersWithBodyWithResponse request with arbitrary body returning *RemoveAgentIdentityGroupMembersResp
+func (c *ClientWithResponses) RemoveAgentIdentityGroupMembersWithBodyWithResponse(ctx context.Context, groupID AgentIdentityGroupID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*RemoveAgentIdentityGroupMembersResp, error) {
+	rsp, err := c.RemoveAgentIdentityGroupMembersWithBody(ctx, groupID, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseRemoveAgentIdentityGroupMembersResp(rsp)
+}
+
+func (c *ClientWithResponses) RemoveAgentIdentityGroupMembersWithResponse(ctx context.Context, groupID AgentIdentityGroupID, body RemoveAgentIdentityGroupMembersJSONRequestBody, reqEditors ...RequestEditorFn) (*RemoveAgentIdentityGroupMembersResp, error) {
+	rsp, err := c.RemoveAgentIdentityGroupMembers(ctx, groupID, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseRemoveAgentIdentityGroupMembersResp(rsp)
+}
+
+// GetAgentIdentityGroupRolesWithResponse request returning *GetAgentIdentityGroupRolesResp
+func (c *ClientWithResponses) GetAgentIdentityGroupRolesWithResponse(ctx context.Context, groupID AgentIdentityGroupID, reqEditors ...RequestEditorFn) (*GetAgentIdentityGroupRolesResp, error) {
+	rsp, err := c.GetAgentIdentityGroupRoles(ctx, groupID, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetAgentIdentityGroupRolesResp(rsp)
+}
+
+// ListAgentIdentityRolesWithResponse request returning *ListAgentIdentityRolesResp
+func (c *ClientWithResponses) ListAgentIdentityRolesWithResponse(ctx context.Context, params *ListAgentIdentityRolesParams, reqEditors ...RequestEditorFn) (*ListAgentIdentityRolesResp, error) {
+	rsp, err := c.ListAgentIdentityRoles(ctx, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListAgentIdentityRolesResp(rsp)
+}
+
+// CreateAgentIdentityRoleWithBodyWithResponse request with arbitrary body returning *CreateAgentIdentityRoleResp
+func (c *ClientWithResponses) CreateAgentIdentityRoleWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateAgentIdentityRoleResp, error) {
+	rsp, err := c.CreateAgentIdentityRoleWithBody(ctx, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateAgentIdentityRoleResp(rsp)
+}
+
+func (c *ClientWithResponses) CreateAgentIdentityRoleWithResponse(ctx context.Context, body CreateAgentIdentityRoleJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateAgentIdentityRoleResp, error) {
+	rsp, err := c.CreateAgentIdentityRole(ctx, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateAgentIdentityRoleResp(rsp)
+}
+
+// DeleteAgentIdentityRoleWithResponse request returning *DeleteAgentIdentityRoleResp
+func (c *ClientWithResponses) DeleteAgentIdentityRoleWithResponse(ctx context.Context, roleID AgentIdentityRoleID, reqEditors ...RequestEditorFn) (*DeleteAgentIdentityRoleResp, error) {
+	rsp, err := c.DeleteAgentIdentityRole(ctx, roleID, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseDeleteAgentIdentityRoleResp(rsp)
+}
+
+// GetAgentIdentityRoleWithResponse request returning *GetAgentIdentityRoleResp
+func (c *ClientWithResponses) GetAgentIdentityRoleWithResponse(ctx context.Context, roleID AgentIdentityRoleID, reqEditors ...RequestEditorFn) (*GetAgentIdentityRoleResp, error) {
+	rsp, err := c.GetAgentIdentityRole(ctx, roleID, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetAgentIdentityRoleResp(rsp)
+}
+
+// UpdateAgentIdentityRoleWithBodyWithResponse request with arbitrary body returning *UpdateAgentIdentityRoleResp
+func (c *ClientWithResponses) UpdateAgentIdentityRoleWithBodyWithResponse(ctx context.Context, roleID AgentIdentityRoleID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UpdateAgentIdentityRoleResp, error) {
+	rsp, err := c.UpdateAgentIdentityRoleWithBody(ctx, roleID, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseUpdateAgentIdentityRoleResp(rsp)
+}
+
+func (c *ClientWithResponses) UpdateAgentIdentityRoleWithResponse(ctx context.Context, roleID AgentIdentityRoleID, body UpdateAgentIdentityRoleJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateAgentIdentityRoleResp, error) {
+	rsp, err := c.UpdateAgentIdentityRole(ctx, roleID, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseUpdateAgentIdentityRoleResp(rsp)
+}
+
+// GetAgentIdentityRoleAssignmentsWithResponse request returning *GetAgentIdentityRoleAssignmentsResp
+func (c *ClientWithResponses) GetAgentIdentityRoleAssignmentsWithResponse(ctx context.Context, roleID AgentIdentityRoleID, reqEditors ...RequestEditorFn) (*GetAgentIdentityRoleAssignmentsResp, error) {
+	rsp, err := c.GetAgentIdentityRoleAssignments(ctx, roleID, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetAgentIdentityRoleAssignmentsResp(rsp)
+}
+
+// AddAgentIdentityRoleAssigneesWithBodyWithResponse request with arbitrary body returning *AddAgentIdentityRoleAssigneesResp
+func (c *ClientWithResponses) AddAgentIdentityRoleAssigneesWithBodyWithResponse(ctx context.Context, roleID AgentIdentityRoleID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*AddAgentIdentityRoleAssigneesResp, error) {
+	rsp, err := c.AddAgentIdentityRoleAssigneesWithBody(ctx, roleID, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseAddAgentIdentityRoleAssigneesResp(rsp)
+}
+
+func (c *ClientWithResponses) AddAgentIdentityRoleAssigneesWithResponse(ctx context.Context, roleID AgentIdentityRoleID, body AddAgentIdentityRoleAssigneesJSONRequestBody, reqEditors ...RequestEditorFn) (*AddAgentIdentityRoleAssigneesResp, error) {
+	rsp, err := c.AddAgentIdentityRoleAssignees(ctx, roleID, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseAddAgentIdentityRoleAssigneesResp(rsp)
+}
+
+// RemoveAgentIdentityRoleAssigneesWithBodyWithResponse request with arbitrary body returning *RemoveAgentIdentityRoleAssigneesResp
+func (c *ClientWithResponses) RemoveAgentIdentityRoleAssigneesWithBodyWithResponse(ctx context.Context, roleID AgentIdentityRoleID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*RemoveAgentIdentityRoleAssigneesResp, error) {
+	rsp, err := c.RemoveAgentIdentityRoleAssigneesWithBody(ctx, roleID, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseRemoveAgentIdentityRoleAssigneesResp(rsp)
+}
+
+func (c *ClientWithResponses) RemoveAgentIdentityRoleAssigneesWithResponse(ctx context.Context, roleID AgentIdentityRoleID, body RemoveAgentIdentityRoleAssigneesJSONRequestBody, reqEditors ...RequestEditorFn) (*RemoveAgentIdentityRoleAssigneesResp, error) {
+	rsp, err := c.RemoveAgentIdentityRoleAssignees(ctx, roleID, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseRemoveAgentIdentityRoleAssigneesResp(rsp)
+}
+
+// ListAgentIdentityScopesWithResponse request returning *ListAgentIdentityScopesResp
+func (c *ClientWithResponses) ListAgentIdentityScopesWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*ListAgentIdentityScopesResp, error) {
+	rsp, err := c.ListAgentIdentityScopes(ctx, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListAgentIdentityScopesResp(rsp)
 }
 
 // DeleteA2AProxyWithResponse request returning *DeleteA2AProxyResp
@@ -12433,6 +11958,15 @@ func (c *ClientWithResponses) RotateLLMConfigAPIKeyWithResponse(ctx context.Cont
 	return ParseRotateLLMConfigAPIKeyResp(rsp)
 }
 
+// ListCatalogResourcesWithResponse request returning *ListCatalogResourcesResp
+func (c *ClientWithResponses) ListCatalogResourcesWithResponse(ctx context.Context, params *ListCatalogResourcesParams, reqEditors ...RequestEditorFn) (*ListCatalogResourcesResp, error) {
+	rsp, err := c.ListCatalogResources(ctx, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListCatalogResourcesResp(rsp)
+}
+
 // ListGatewaysWithResponse request returning *ListGatewaysResp
 func (c *ClientWithResponses) ListGatewaysWithResponse(ctx context.Context, params *ListGatewaysParams, reqEditors ...RequestEditorFn) (*ListGatewaysResp, error) {
 	rsp, err := c.ListGateways(ctx, params, reqEditors...)
@@ -12810,6 +12344,137 @@ func (c *ClientWithResponses) RestoreLLMProviderDeploymentWithResponse(ctx conte
 	return ParseRestoreLLMProviderDeploymentResp(rsp)
 }
 
+// ListLLMProxiesWithResponse request returning *ListLLMProxiesResp
+func (c *ClientWithResponses) ListLLMProxiesWithResponse(ctx context.Context, params *ListLLMProxiesParams, reqEditors ...RequestEditorFn) (*ListLLMProxiesResp, error) {
+	rsp, err := c.ListLLMProxies(ctx, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListLLMProxiesResp(rsp)
+}
+
+// CreateLLMProxyWithBodyWithResponse request with arbitrary body returning *CreateLLMProxyResp
+func (c *ClientWithResponses) CreateLLMProxyWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateLLMProxyResp, error) {
+	rsp, err := c.CreateLLMProxyWithBody(ctx, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateLLMProxyResp(rsp)
+}
+
+func (c *ClientWithResponses) CreateLLMProxyWithResponse(ctx context.Context, body CreateLLMProxyJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateLLMProxyResp, error) {
+	rsp, err := c.CreateLLMProxy(ctx, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateLLMProxyResp(rsp)
+}
+
+// ListLLMProxyAPIKeysWithResponse request returning *ListLLMProxyAPIKeysResp
+func (c *ClientWithResponses) ListLLMProxyAPIKeysWithResponse(ctx context.Context, id string, params *ListLLMProxyAPIKeysParams, reqEditors ...RequestEditorFn) (*ListLLMProxyAPIKeysResp, error) {
+	rsp, err := c.ListLLMProxyAPIKeys(ctx, id, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListLLMProxyAPIKeysResp(rsp)
+}
+
+// CreateLLMProxyAPIKeyWithBodyWithResponse request with arbitrary body returning *CreateLLMProxyAPIKeyResp
+func (c *ClientWithResponses) CreateLLMProxyAPIKeyWithBodyWithResponse(ctx context.Context, id string, params *CreateLLMProxyAPIKeyParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateLLMProxyAPIKeyResp, error) {
+	rsp, err := c.CreateLLMProxyAPIKeyWithBody(ctx, id, params, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateLLMProxyAPIKeyResp(rsp)
+}
+
+func (c *ClientWithResponses) CreateLLMProxyAPIKeyWithResponse(ctx context.Context, id string, params *CreateLLMProxyAPIKeyParams, body CreateLLMProxyAPIKeyJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateLLMProxyAPIKeyResp, error) {
+	rsp, err := c.CreateLLMProxyAPIKey(ctx, id, params, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateLLMProxyAPIKeyResp(rsp)
+}
+
+// RevokeLLMProxyAPIKeyWithResponse request returning *RevokeLLMProxyAPIKeyResp
+func (c *ClientWithResponses) RevokeLLMProxyAPIKeyWithResponse(ctx context.Context, id string, keyName string, params *RevokeLLMProxyAPIKeyParams, reqEditors ...RequestEditorFn) (*RevokeLLMProxyAPIKeyResp, error) {
+	rsp, err := c.RevokeLLMProxyAPIKey(ctx, id, keyName, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseRevokeLLMProxyAPIKeyResp(rsp)
+}
+
+// RotateLLMProxyAPIKeyWithBodyWithResponse request with arbitrary body returning *RotateLLMProxyAPIKeyResp
+func (c *ClientWithResponses) RotateLLMProxyAPIKeyWithBodyWithResponse(ctx context.Context, id string, keyName string, params *RotateLLMProxyAPIKeyParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*RotateLLMProxyAPIKeyResp, error) {
+	rsp, err := c.RotateLLMProxyAPIKeyWithBody(ctx, id, keyName, params, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseRotateLLMProxyAPIKeyResp(rsp)
+}
+
+func (c *ClientWithResponses) RotateLLMProxyAPIKeyWithResponse(ctx context.Context, id string, keyName string, params *RotateLLMProxyAPIKeyParams, body RotateLLMProxyAPIKeyJSONRequestBody, reqEditors ...RequestEditorFn) (*RotateLLMProxyAPIKeyResp, error) {
+	rsp, err := c.RotateLLMProxyAPIKey(ctx, id, keyName, params, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseRotateLLMProxyAPIKeyResp(rsp)
+}
+
+// GetLLMProxyDeploymentsWithResponse request returning *GetLLMProxyDeploymentsResp
+func (c *ClientWithResponses) GetLLMProxyDeploymentsWithResponse(ctx context.Context, id string, params *GetLLMProxyDeploymentsParams, reqEditors ...RequestEditorFn) (*GetLLMProxyDeploymentsResp, error) {
+	rsp, err := c.GetLLMProxyDeployments(ctx, id, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetLLMProxyDeploymentsResp(rsp)
+}
+
+// RestoreLLMProxyDeploymentWithResponse request returning *RestoreLLMProxyDeploymentResp
+func (c *ClientWithResponses) RestoreLLMProxyDeploymentWithResponse(ctx context.Context, id string, params *RestoreLLMProxyDeploymentParams, reqEditors ...RequestEditorFn) (*RestoreLLMProxyDeploymentResp, error) {
+	rsp, err := c.RestoreLLMProxyDeployment(ctx, id, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseRestoreLLMProxyDeploymentResp(rsp)
+}
+
+// DeleteLLMProxyWithResponse request returning *DeleteLLMProxyResp
+func (c *ClientWithResponses) DeleteLLMProxyWithResponse(ctx context.Context, proxyId string, params *DeleteLLMProxyParams, reqEditors ...RequestEditorFn) (*DeleteLLMProxyResp, error) {
+	rsp, err := c.DeleteLLMProxy(ctx, proxyId, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseDeleteLLMProxyResp(rsp)
+}
+
+// GetLLMProxyWithResponse request returning *GetLLMProxyResp
+func (c *ClientWithResponses) GetLLMProxyWithResponse(ctx context.Context, proxyId string, params *GetLLMProxyParams, reqEditors ...RequestEditorFn) (*GetLLMProxyResp, error) {
+	rsp, err := c.GetLLMProxy(ctx, proxyId, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetLLMProxyResp(rsp)
+}
+
+// UpdateLLMProxyWithBodyWithResponse request with arbitrary body returning *UpdateLLMProxyResp
+func (c *ClientWithResponses) UpdateLLMProxyWithBodyWithResponse(ctx context.Context, proxyId string, params *UpdateLLMProxyParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UpdateLLMProxyResp, error) {
+	rsp, err := c.UpdateLLMProxyWithBody(ctx, proxyId, params, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseUpdateLLMProxyResp(rsp)
+}
+
+func (c *ClientWithResponses) UpdateLLMProxyWithResponse(ctx context.Context, proxyId string, params *UpdateLLMProxyParams, body UpdateLLMProxyJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateLLMProxyResp, error) {
+	rsp, err := c.UpdateLLMProxy(ctx, proxyId, params, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseUpdateLLMProxyResp(rsp)
+}
+
 // ListMCPProxiesWithResponse request returning *ListMCPProxiesResp
 func (c *ClientWithResponses) ListMCPProxiesWithResponse(ctx context.Context, params *ListMCPProxiesParams, reqEditors ...RequestEditorFn) (*ListMCPProxiesResp, error) {
 	rsp, err := c.ListMCPProxies(ctx, params, reqEditors...)
@@ -12949,425 +12614,6 @@ func (c *ClientWithResponses) UpdateMCPProxyScopeWithResponse(ctx context.Contex
 	return ParseUpdateMCPProxyScopeResp(rsp)
 }
 
-// ListCatalogResourcesWithResponse request returning *ListCatalogResourcesResp
-func (c *ClientWithResponses) ListCatalogResourcesWithResponse(ctx context.Context, orgName string, params *ListCatalogResourcesParams, reqEditors ...RequestEditorFn) (*ListCatalogResourcesResp, error) {
-	rsp, err := c.ListCatalogResources(ctx, orgName, params, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseListCatalogResourcesResp(rsp)
-}
-
-// ListAgentIdentityAgentsWithResponse request returning *ListAgentIdentityAgentsResp
-func (c *ClientWithResponses) ListAgentIdentityAgentsWithResponse(ctx context.Context, orgName AgentIdentityOrgName, envName AgentIdentityEnvName, reqEditors ...RequestEditorFn) (*ListAgentIdentityAgentsResp, error) {
-	rsp, err := c.ListAgentIdentityAgents(ctx, orgName, envName, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseListAgentIdentityAgentsResp(rsp)
-}
-
-// ListAgentIdentityGroupsWithResponse request returning *ListAgentIdentityGroupsResp
-func (c *ClientWithResponses) ListAgentIdentityGroupsWithResponse(ctx context.Context, orgName AgentIdentityOrgName, envName AgentIdentityEnvName, params *ListAgentIdentityGroupsParams, reqEditors ...RequestEditorFn) (*ListAgentIdentityGroupsResp, error) {
-	rsp, err := c.ListAgentIdentityGroups(ctx, orgName, envName, params, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseListAgentIdentityGroupsResp(rsp)
-}
-
-// CreateAgentIdentityGroupWithBodyWithResponse request with arbitrary body returning *CreateAgentIdentityGroupResp
-func (c *ClientWithResponses) CreateAgentIdentityGroupWithBodyWithResponse(ctx context.Context, orgName AgentIdentityOrgName, envName AgentIdentityEnvName, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateAgentIdentityGroupResp, error) {
-	rsp, err := c.CreateAgentIdentityGroupWithBody(ctx, orgName, envName, contentType, body, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseCreateAgentIdentityGroupResp(rsp)
-}
-
-func (c *ClientWithResponses) CreateAgentIdentityGroupWithResponse(ctx context.Context, orgName AgentIdentityOrgName, envName AgentIdentityEnvName, body CreateAgentIdentityGroupJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateAgentIdentityGroupResp, error) {
-	rsp, err := c.CreateAgentIdentityGroup(ctx, orgName, envName, body, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseCreateAgentIdentityGroupResp(rsp)
-}
-
-// DeleteAgentIdentityGroupWithResponse request returning *DeleteAgentIdentityGroupResp
-func (c *ClientWithResponses) DeleteAgentIdentityGroupWithResponse(ctx context.Context, orgName AgentIdentityOrgName, envName AgentIdentityEnvName, groupID AgentIdentityGroupID, reqEditors ...RequestEditorFn) (*DeleteAgentIdentityGroupResp, error) {
-	rsp, err := c.DeleteAgentIdentityGroup(ctx, orgName, envName, groupID, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseDeleteAgentIdentityGroupResp(rsp)
-}
-
-// GetAgentIdentityGroupWithResponse request returning *GetAgentIdentityGroupResp
-func (c *ClientWithResponses) GetAgentIdentityGroupWithResponse(ctx context.Context, orgName AgentIdentityOrgName, envName AgentIdentityEnvName, groupID AgentIdentityGroupID, reqEditors ...RequestEditorFn) (*GetAgentIdentityGroupResp, error) {
-	rsp, err := c.GetAgentIdentityGroup(ctx, orgName, envName, groupID, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseGetAgentIdentityGroupResp(rsp)
-}
-
-// UpdateAgentIdentityGroupWithBodyWithResponse request with arbitrary body returning *UpdateAgentIdentityGroupResp
-func (c *ClientWithResponses) UpdateAgentIdentityGroupWithBodyWithResponse(ctx context.Context, orgName AgentIdentityOrgName, envName AgentIdentityEnvName, groupID AgentIdentityGroupID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UpdateAgentIdentityGroupResp, error) {
-	rsp, err := c.UpdateAgentIdentityGroupWithBody(ctx, orgName, envName, groupID, contentType, body, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseUpdateAgentIdentityGroupResp(rsp)
-}
-
-func (c *ClientWithResponses) UpdateAgentIdentityGroupWithResponse(ctx context.Context, orgName AgentIdentityOrgName, envName AgentIdentityEnvName, groupID AgentIdentityGroupID, body UpdateAgentIdentityGroupJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateAgentIdentityGroupResp, error) {
-	rsp, err := c.UpdateAgentIdentityGroup(ctx, orgName, envName, groupID, body, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseUpdateAgentIdentityGroupResp(rsp)
-}
-
-// GetAgentIdentityGroupMembersWithResponse request returning *GetAgentIdentityGroupMembersResp
-func (c *ClientWithResponses) GetAgentIdentityGroupMembersWithResponse(ctx context.Context, orgName AgentIdentityOrgName, envName AgentIdentityEnvName, groupID AgentIdentityGroupID, params *GetAgentIdentityGroupMembersParams, reqEditors ...RequestEditorFn) (*GetAgentIdentityGroupMembersResp, error) {
-	rsp, err := c.GetAgentIdentityGroupMembers(ctx, orgName, envName, groupID, params, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseGetAgentIdentityGroupMembersResp(rsp)
-}
-
-// AddAgentIdentityGroupMembersWithBodyWithResponse request with arbitrary body returning *AddAgentIdentityGroupMembersResp
-func (c *ClientWithResponses) AddAgentIdentityGroupMembersWithBodyWithResponse(ctx context.Context, orgName AgentIdentityOrgName, envName AgentIdentityEnvName, groupID AgentIdentityGroupID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*AddAgentIdentityGroupMembersResp, error) {
-	rsp, err := c.AddAgentIdentityGroupMembersWithBody(ctx, orgName, envName, groupID, contentType, body, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseAddAgentIdentityGroupMembersResp(rsp)
-}
-
-func (c *ClientWithResponses) AddAgentIdentityGroupMembersWithResponse(ctx context.Context, orgName AgentIdentityOrgName, envName AgentIdentityEnvName, groupID AgentIdentityGroupID, body AddAgentIdentityGroupMembersJSONRequestBody, reqEditors ...RequestEditorFn) (*AddAgentIdentityGroupMembersResp, error) {
-	rsp, err := c.AddAgentIdentityGroupMembers(ctx, orgName, envName, groupID, body, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseAddAgentIdentityGroupMembersResp(rsp)
-}
-
-// RemoveAgentIdentityGroupMembersWithBodyWithResponse request with arbitrary body returning *RemoveAgentIdentityGroupMembersResp
-func (c *ClientWithResponses) RemoveAgentIdentityGroupMembersWithBodyWithResponse(ctx context.Context, orgName AgentIdentityOrgName, envName AgentIdentityEnvName, groupID AgentIdentityGroupID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*RemoveAgentIdentityGroupMembersResp, error) {
-	rsp, err := c.RemoveAgentIdentityGroupMembersWithBody(ctx, orgName, envName, groupID, contentType, body, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseRemoveAgentIdentityGroupMembersResp(rsp)
-}
-
-func (c *ClientWithResponses) RemoveAgentIdentityGroupMembersWithResponse(ctx context.Context, orgName AgentIdentityOrgName, envName AgentIdentityEnvName, groupID AgentIdentityGroupID, body RemoveAgentIdentityGroupMembersJSONRequestBody, reqEditors ...RequestEditorFn) (*RemoveAgentIdentityGroupMembersResp, error) {
-	rsp, err := c.RemoveAgentIdentityGroupMembers(ctx, orgName, envName, groupID, body, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseRemoveAgentIdentityGroupMembersResp(rsp)
-}
-
-// GetAgentIdentityGroupRolesWithResponse request returning *GetAgentIdentityGroupRolesResp
-func (c *ClientWithResponses) GetAgentIdentityGroupRolesWithResponse(ctx context.Context, orgName AgentIdentityOrgName, envName AgentIdentityEnvName, groupID AgentIdentityGroupID, reqEditors ...RequestEditorFn) (*GetAgentIdentityGroupRolesResp, error) {
-	rsp, err := c.GetAgentIdentityGroupRoles(ctx, orgName, envName, groupID, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseGetAgentIdentityGroupRolesResp(rsp)
-}
-
-// ListAgentIdentityRolesWithResponse request returning *ListAgentIdentityRolesResp
-func (c *ClientWithResponses) ListAgentIdentityRolesWithResponse(ctx context.Context, orgName AgentIdentityOrgName, envName AgentIdentityEnvName, params *ListAgentIdentityRolesParams, reqEditors ...RequestEditorFn) (*ListAgentIdentityRolesResp, error) {
-	rsp, err := c.ListAgentIdentityRoles(ctx, orgName, envName, params, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseListAgentIdentityRolesResp(rsp)
-}
-
-// CreateAgentIdentityRoleWithBodyWithResponse request with arbitrary body returning *CreateAgentIdentityRoleResp
-func (c *ClientWithResponses) CreateAgentIdentityRoleWithBodyWithResponse(ctx context.Context, orgName AgentIdentityOrgName, envName AgentIdentityEnvName, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateAgentIdentityRoleResp, error) {
-	rsp, err := c.CreateAgentIdentityRoleWithBody(ctx, orgName, envName, contentType, body, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseCreateAgentIdentityRoleResp(rsp)
-}
-
-func (c *ClientWithResponses) CreateAgentIdentityRoleWithResponse(ctx context.Context, orgName AgentIdentityOrgName, envName AgentIdentityEnvName, body CreateAgentIdentityRoleJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateAgentIdentityRoleResp, error) {
-	rsp, err := c.CreateAgentIdentityRole(ctx, orgName, envName, body, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseCreateAgentIdentityRoleResp(rsp)
-}
-
-// DeleteAgentIdentityRoleWithResponse request returning *DeleteAgentIdentityRoleResp
-func (c *ClientWithResponses) DeleteAgentIdentityRoleWithResponse(ctx context.Context, orgName AgentIdentityOrgName, envName AgentIdentityEnvName, roleID AgentIdentityRoleID, reqEditors ...RequestEditorFn) (*DeleteAgentIdentityRoleResp, error) {
-	rsp, err := c.DeleteAgentIdentityRole(ctx, orgName, envName, roleID, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseDeleteAgentIdentityRoleResp(rsp)
-}
-
-// GetAgentIdentityRoleWithResponse request returning *GetAgentIdentityRoleResp
-func (c *ClientWithResponses) GetAgentIdentityRoleWithResponse(ctx context.Context, orgName AgentIdentityOrgName, envName AgentIdentityEnvName, roleID AgentIdentityRoleID, reqEditors ...RequestEditorFn) (*GetAgentIdentityRoleResp, error) {
-	rsp, err := c.GetAgentIdentityRole(ctx, orgName, envName, roleID, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseGetAgentIdentityRoleResp(rsp)
-}
-
-// UpdateAgentIdentityRoleWithBodyWithResponse request with arbitrary body returning *UpdateAgentIdentityRoleResp
-func (c *ClientWithResponses) UpdateAgentIdentityRoleWithBodyWithResponse(ctx context.Context, orgName AgentIdentityOrgName, envName AgentIdentityEnvName, roleID AgentIdentityRoleID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UpdateAgentIdentityRoleResp, error) {
-	rsp, err := c.UpdateAgentIdentityRoleWithBody(ctx, orgName, envName, roleID, contentType, body, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseUpdateAgentIdentityRoleResp(rsp)
-}
-
-func (c *ClientWithResponses) UpdateAgentIdentityRoleWithResponse(ctx context.Context, orgName AgentIdentityOrgName, envName AgentIdentityEnvName, roleID AgentIdentityRoleID, body UpdateAgentIdentityRoleJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateAgentIdentityRoleResp, error) {
-	rsp, err := c.UpdateAgentIdentityRole(ctx, orgName, envName, roleID, body, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseUpdateAgentIdentityRoleResp(rsp)
-}
-
-// GetAgentIdentityRoleAssignmentsWithResponse request returning *GetAgentIdentityRoleAssignmentsResp
-func (c *ClientWithResponses) GetAgentIdentityRoleAssignmentsWithResponse(ctx context.Context, orgName AgentIdentityOrgName, envName AgentIdentityEnvName, roleID AgentIdentityRoleID, reqEditors ...RequestEditorFn) (*GetAgentIdentityRoleAssignmentsResp, error) {
-	rsp, err := c.GetAgentIdentityRoleAssignments(ctx, orgName, envName, roleID, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseGetAgentIdentityRoleAssignmentsResp(rsp)
-}
-
-// AddAgentIdentityRoleAssigneesWithBodyWithResponse request with arbitrary body returning *AddAgentIdentityRoleAssigneesResp
-func (c *ClientWithResponses) AddAgentIdentityRoleAssigneesWithBodyWithResponse(ctx context.Context, orgName AgentIdentityOrgName, envName AgentIdentityEnvName, roleID AgentIdentityRoleID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*AddAgentIdentityRoleAssigneesResp, error) {
-	rsp, err := c.AddAgentIdentityRoleAssigneesWithBody(ctx, orgName, envName, roleID, contentType, body, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseAddAgentIdentityRoleAssigneesResp(rsp)
-}
-
-func (c *ClientWithResponses) AddAgentIdentityRoleAssigneesWithResponse(ctx context.Context, orgName AgentIdentityOrgName, envName AgentIdentityEnvName, roleID AgentIdentityRoleID, body AddAgentIdentityRoleAssigneesJSONRequestBody, reqEditors ...RequestEditorFn) (*AddAgentIdentityRoleAssigneesResp, error) {
-	rsp, err := c.AddAgentIdentityRoleAssignees(ctx, orgName, envName, roleID, body, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseAddAgentIdentityRoleAssigneesResp(rsp)
-}
-
-// RemoveAgentIdentityRoleAssigneesWithBodyWithResponse request with arbitrary body returning *RemoveAgentIdentityRoleAssigneesResp
-func (c *ClientWithResponses) RemoveAgentIdentityRoleAssigneesWithBodyWithResponse(ctx context.Context, orgName AgentIdentityOrgName, envName AgentIdentityEnvName, roleID AgentIdentityRoleID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*RemoveAgentIdentityRoleAssigneesResp, error) {
-	rsp, err := c.RemoveAgentIdentityRoleAssigneesWithBody(ctx, orgName, envName, roleID, contentType, body, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseRemoveAgentIdentityRoleAssigneesResp(rsp)
-}
-
-func (c *ClientWithResponses) RemoveAgentIdentityRoleAssigneesWithResponse(ctx context.Context, orgName AgentIdentityOrgName, envName AgentIdentityEnvName, roleID AgentIdentityRoleID, body RemoveAgentIdentityRoleAssigneesJSONRequestBody, reqEditors ...RequestEditorFn) (*RemoveAgentIdentityRoleAssigneesResp, error) {
-	rsp, err := c.RemoveAgentIdentityRoleAssignees(ctx, orgName, envName, roleID, body, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseRemoveAgentIdentityRoleAssigneesResp(rsp)
-}
-
-// ListAgentIdentityScopesWithResponse request returning *ListAgentIdentityScopesResp
-func (c *ClientWithResponses) ListAgentIdentityScopesWithResponse(ctx context.Context, orgName string, envName string, reqEditors ...RequestEditorFn) (*ListAgentIdentityScopesResp, error) {
-	rsp, err := c.ListAgentIdentityScopes(ctx, orgName, envName, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseListAgentIdentityScopesResp(rsp)
-}
-
-// ListLLMProxiesWithResponse request returning *ListLLMProxiesResp
-func (c *ClientWithResponses) ListLLMProxiesWithResponse(ctx context.Context, orgName string, projName string, params *ListLLMProxiesParams, reqEditors ...RequestEditorFn) (*ListLLMProxiesResp, error) {
-	rsp, err := c.ListLLMProxies(ctx, orgName, projName, params, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseListLLMProxiesResp(rsp)
-}
-
-// CreateLLMProxyWithBodyWithResponse request with arbitrary body returning *CreateLLMProxyResp
-func (c *ClientWithResponses) CreateLLMProxyWithBodyWithResponse(ctx context.Context, orgName string, projName string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateLLMProxyResp, error) {
-	rsp, err := c.CreateLLMProxyWithBody(ctx, orgName, projName, contentType, body, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseCreateLLMProxyResp(rsp)
-}
-
-func (c *ClientWithResponses) CreateLLMProxyWithResponse(ctx context.Context, orgName string, projName string, body CreateLLMProxyJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateLLMProxyResp, error) {
-	rsp, err := c.CreateLLMProxy(ctx, orgName, projName, body, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseCreateLLMProxyResp(rsp)
-}
-
-// ListLLMProxyAPIKeysWithResponse request returning *ListLLMProxyAPIKeysResp
-func (c *ClientWithResponses) ListLLMProxyAPIKeysWithResponse(ctx context.Context, orgName string, projName string, id string, reqEditors ...RequestEditorFn) (*ListLLMProxyAPIKeysResp, error) {
-	rsp, err := c.ListLLMProxyAPIKeys(ctx, orgName, projName, id, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseListLLMProxyAPIKeysResp(rsp)
-}
-
-// CreateLLMProxyAPIKeyWithBodyWithResponse request with arbitrary body returning *CreateLLMProxyAPIKeyResp
-func (c *ClientWithResponses) CreateLLMProxyAPIKeyWithBodyWithResponse(ctx context.Context, orgName string, projName string, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateLLMProxyAPIKeyResp, error) {
-	rsp, err := c.CreateLLMProxyAPIKeyWithBody(ctx, orgName, projName, id, contentType, body, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseCreateLLMProxyAPIKeyResp(rsp)
-}
-
-func (c *ClientWithResponses) CreateLLMProxyAPIKeyWithResponse(ctx context.Context, orgName string, projName string, id string, body CreateLLMProxyAPIKeyJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateLLMProxyAPIKeyResp, error) {
-	rsp, err := c.CreateLLMProxyAPIKey(ctx, orgName, projName, id, body, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseCreateLLMProxyAPIKeyResp(rsp)
-}
-
-// RevokeLLMProxyAPIKeyWithResponse request returning *RevokeLLMProxyAPIKeyResp
-func (c *ClientWithResponses) RevokeLLMProxyAPIKeyWithResponse(ctx context.Context, orgName string, projName string, id string, keyName string, reqEditors ...RequestEditorFn) (*RevokeLLMProxyAPIKeyResp, error) {
-	rsp, err := c.RevokeLLMProxyAPIKey(ctx, orgName, projName, id, keyName, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseRevokeLLMProxyAPIKeyResp(rsp)
-}
-
-// RotateLLMProxyAPIKeyWithBodyWithResponse request with arbitrary body returning *RotateLLMProxyAPIKeyResp
-func (c *ClientWithResponses) RotateLLMProxyAPIKeyWithBodyWithResponse(ctx context.Context, orgName string, projName string, id string, keyName string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*RotateLLMProxyAPIKeyResp, error) {
-	rsp, err := c.RotateLLMProxyAPIKeyWithBody(ctx, orgName, projName, id, keyName, contentType, body, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseRotateLLMProxyAPIKeyResp(rsp)
-}
-
-func (c *ClientWithResponses) RotateLLMProxyAPIKeyWithResponse(ctx context.Context, orgName string, projName string, id string, keyName string, body RotateLLMProxyAPIKeyJSONRequestBody, reqEditors ...RequestEditorFn) (*RotateLLMProxyAPIKeyResp, error) {
-	rsp, err := c.RotateLLMProxyAPIKey(ctx, orgName, projName, id, keyName, body, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseRotateLLMProxyAPIKeyResp(rsp)
-}
-
-// GetLLMProxyDeploymentsWithResponse request returning *GetLLMProxyDeploymentsResp
-func (c *ClientWithResponses) GetLLMProxyDeploymentsWithResponse(ctx context.Context, orgName string, projName string, id string, params *GetLLMProxyDeploymentsParams, reqEditors ...RequestEditorFn) (*GetLLMProxyDeploymentsResp, error) {
-	rsp, err := c.GetLLMProxyDeployments(ctx, orgName, projName, id, params, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseGetLLMProxyDeploymentsResp(rsp)
-}
-
-// DeployLLMProxyWithBodyWithResponse request with arbitrary body returning *DeployLLMProxyResp
-func (c *ClientWithResponses) DeployLLMProxyWithBodyWithResponse(ctx context.Context, orgName string, projName string, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*DeployLLMProxyResp, error) {
-	rsp, err := c.DeployLLMProxyWithBody(ctx, orgName, projName, id, contentType, body, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseDeployLLMProxyResp(rsp)
-}
-
-func (c *ClientWithResponses) DeployLLMProxyWithResponse(ctx context.Context, orgName string, projName string, id string, body DeployLLMProxyJSONRequestBody, reqEditors ...RequestEditorFn) (*DeployLLMProxyResp, error) {
-	rsp, err := c.DeployLLMProxy(ctx, orgName, projName, id, body, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseDeployLLMProxyResp(rsp)
-}
-
-// RestoreLLMProxyDeploymentWithResponse request returning *RestoreLLMProxyDeploymentResp
-func (c *ClientWithResponses) RestoreLLMProxyDeploymentWithResponse(ctx context.Context, orgName string, projName string, id string, params *RestoreLLMProxyDeploymentParams, reqEditors ...RequestEditorFn) (*RestoreLLMProxyDeploymentResp, error) {
-	rsp, err := c.RestoreLLMProxyDeployment(ctx, orgName, projName, id, params, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseRestoreLLMProxyDeploymentResp(rsp)
-}
-
-// UndeployLLMProxyDeploymentWithResponse request returning *UndeployLLMProxyDeploymentResp
-func (c *ClientWithResponses) UndeployLLMProxyDeploymentWithResponse(ctx context.Context, orgName string, projName string, id string, params *UndeployLLMProxyDeploymentParams, reqEditors ...RequestEditorFn) (*UndeployLLMProxyDeploymentResp, error) {
-	rsp, err := c.UndeployLLMProxyDeployment(ctx, orgName, projName, id, params, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseUndeployLLMProxyDeploymentResp(rsp)
-}
-
-// DeleteLLMProxyDeploymentWithResponse request returning *DeleteLLMProxyDeploymentResp
-func (c *ClientWithResponses) DeleteLLMProxyDeploymentWithResponse(ctx context.Context, orgName string, projName string, id string, deploymentId string, reqEditors ...RequestEditorFn) (*DeleteLLMProxyDeploymentResp, error) {
-	rsp, err := c.DeleteLLMProxyDeployment(ctx, orgName, projName, id, deploymentId, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseDeleteLLMProxyDeploymentResp(rsp)
-}
-
-// GetLLMProxyDeploymentWithResponse request returning *GetLLMProxyDeploymentResp
-func (c *ClientWithResponses) GetLLMProxyDeploymentWithResponse(ctx context.Context, orgName string, projName string, id string, deploymentId string, reqEditors ...RequestEditorFn) (*GetLLMProxyDeploymentResp, error) {
-	rsp, err := c.GetLLMProxyDeployment(ctx, orgName, projName, id, deploymentId, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseGetLLMProxyDeploymentResp(rsp)
-}
-
-// DeleteLLMProxyWithResponse request returning *DeleteLLMProxyResp
-func (c *ClientWithResponses) DeleteLLMProxyWithResponse(ctx context.Context, orgName string, projName string, proxyId string, reqEditors ...RequestEditorFn) (*DeleteLLMProxyResp, error) {
-	rsp, err := c.DeleteLLMProxy(ctx, orgName, projName, proxyId, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseDeleteLLMProxyResp(rsp)
-}
-
-// GetLLMProxyWithResponse request returning *GetLLMProxyResp
-func (c *ClientWithResponses) GetLLMProxyWithResponse(ctx context.Context, orgName string, projName string, proxyId string, reqEditors ...RequestEditorFn) (*GetLLMProxyResp, error) {
-	rsp, err := c.GetLLMProxy(ctx, orgName, projName, proxyId, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseGetLLMProxyResp(rsp)
-}
-
-// UpdateLLMProxyWithBodyWithResponse request with arbitrary body returning *UpdateLLMProxyResp
-func (c *ClientWithResponses) UpdateLLMProxyWithBodyWithResponse(ctx context.Context, orgName string, projName string, proxyId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UpdateLLMProxyResp, error) {
-	rsp, err := c.UpdateLLMProxyWithBody(ctx, orgName, projName, proxyId, contentType, body, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseUpdateLLMProxyResp(rsp)
-}
-
-func (c *ClientWithResponses) UpdateLLMProxyWithResponse(ctx context.Context, orgName string, projName string, proxyId string, body UpdateLLMProxyJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateLLMProxyResp, error) {
-	rsp, err := c.UpdateLLMProxy(ctx, orgName, projName, proxyId, body, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseUpdateLLMProxyResp(rsp)
-}
-
 // GetPlatformGatewayFailureSummaryWithResponse request returning *GetPlatformGatewayFailureSummaryResp
 func (c *ClientWithResponses) GetPlatformGatewayFailureSummaryWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetPlatformGatewayFailureSummaryResp, error) {
 	rsp, err := c.GetPlatformGatewayFailureSummary(ctx, reqEditors...)
@@ -13375,6 +12621,731 @@ func (c *ClientWithResponses) GetPlatformGatewayFailureSummaryWithResponse(ctx c
 		return nil, err
 	}
 	return ParseGetPlatformGatewayFailureSummaryResp(rsp)
+}
+
+// ParseListAgentIdentityAgentsResp parses an HTTP response from a ListAgentIdentityAgentsWithResponse call
+func ParseListAgentIdentityAgentsResp(rsp *http.Response) (*ListAgentIdentityAgentsResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListAgentIdentityAgentsResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest AgentIdentityAgentListResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseListAgentIdentityGroupsResp parses an HTTP response from a ListAgentIdentityGroupsWithResponse call
+func ParseListAgentIdentityGroupsResp(rsp *http.Response) (*ListAgentIdentityGroupsResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListAgentIdentityGroupsResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest map[string]interface{}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseCreateAgentIdentityGroupResp parses an HTTP response from a CreateAgentIdentityGroupWithResponse call
+func ParseCreateAgentIdentityGroupResp(rsp *http.Response) (*CreateAgentIdentityGroupResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &CreateAgentIdentityGroupResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 201:
+		var dest map[string]interface{}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON201 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseDeleteAgentIdentityGroupResp parses an HTTP response from a DeleteAgentIdentityGroupWithResponse call
+func ParseDeleteAgentIdentityGroupResp(rsp *http.Response) (*DeleteAgentIdentityGroupResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &DeleteAgentIdentityGroupResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetAgentIdentityGroupResp parses an HTTP response from a GetAgentIdentityGroupWithResponse call
+func ParseGetAgentIdentityGroupResp(rsp *http.Response) (*GetAgentIdentityGroupResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetAgentIdentityGroupResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest map[string]interface{}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseUpdateAgentIdentityGroupResp parses an HTTP response from a UpdateAgentIdentityGroupWithResponse call
+func ParseUpdateAgentIdentityGroupResp(rsp *http.Response) (*UpdateAgentIdentityGroupResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &UpdateAgentIdentityGroupResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest map[string]interface{}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetAgentIdentityGroupMembersResp parses an HTTP response from a GetAgentIdentityGroupMembersWithResponse call
+func ParseGetAgentIdentityGroupMembersResp(rsp *http.Response) (*GetAgentIdentityGroupMembersResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetAgentIdentityGroupMembersResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest map[string]interface{}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseAddAgentIdentityGroupMembersResp parses an HTTP response from a AddAgentIdentityGroupMembersWithResponse call
+func ParseAddAgentIdentityGroupMembersResp(rsp *http.Response) (*AddAgentIdentityGroupMembersResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &AddAgentIdentityGroupMembersResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest map[string]interface{}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseRemoveAgentIdentityGroupMembersResp parses an HTTP response from a RemoveAgentIdentityGroupMembersWithResponse call
+func ParseRemoveAgentIdentityGroupMembersResp(rsp *http.Response) (*RemoveAgentIdentityGroupMembersResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &RemoveAgentIdentityGroupMembersResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest map[string]interface{}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetAgentIdentityGroupRolesResp parses an HTTP response from a GetAgentIdentityGroupRolesWithResponse call
+func ParseGetAgentIdentityGroupRolesResp(rsp *http.Response) (*GetAgentIdentityGroupRolesResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetAgentIdentityGroupRolesResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest map[string]interface{}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseListAgentIdentityRolesResp parses an HTTP response from a ListAgentIdentityRolesWithResponse call
+func ParseListAgentIdentityRolesResp(rsp *http.Response) (*ListAgentIdentityRolesResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListAgentIdentityRolesResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest map[string]interface{}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseCreateAgentIdentityRoleResp parses an HTTP response from a CreateAgentIdentityRoleWithResponse call
+func ParseCreateAgentIdentityRoleResp(rsp *http.Response) (*CreateAgentIdentityRoleResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &CreateAgentIdentityRoleResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 201:
+		var dest map[string]interface{}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON201 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 502:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON502 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseDeleteAgentIdentityRoleResp parses an HTTP response from a DeleteAgentIdentityRoleWithResponse call
+func ParseDeleteAgentIdentityRoleResp(rsp *http.Response) (*DeleteAgentIdentityRoleResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &DeleteAgentIdentityRoleResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetAgentIdentityRoleResp parses an HTTP response from a GetAgentIdentityRoleWithResponse call
+func ParseGetAgentIdentityRoleResp(rsp *http.Response) (*GetAgentIdentityRoleResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetAgentIdentityRoleResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest map[string]interface{}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseUpdateAgentIdentityRoleResp parses an HTTP response from a UpdateAgentIdentityRoleWithResponse call
+func ParseUpdateAgentIdentityRoleResp(rsp *http.Response) (*UpdateAgentIdentityRoleResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &UpdateAgentIdentityRoleResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest map[string]interface{}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 502:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON502 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetAgentIdentityRoleAssignmentsResp parses an HTTP response from a GetAgentIdentityRoleAssignmentsWithResponse call
+func ParseGetAgentIdentityRoleAssignmentsResp(rsp *http.Response) (*GetAgentIdentityRoleAssignmentsResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetAgentIdentityRoleAssignmentsResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest AgentIdentityRoleAssignmentsResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseAddAgentIdentityRoleAssigneesResp parses an HTTP response from a AddAgentIdentityRoleAssigneesWithResponse call
+func ParseAddAgentIdentityRoleAssigneesResp(rsp *http.Response) (*AddAgentIdentityRoleAssigneesResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &AddAgentIdentityRoleAssigneesResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest map[string]interface{}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseRemoveAgentIdentityRoleAssigneesResp parses an HTTP response from a RemoveAgentIdentityRoleAssigneesWithResponse call
+func ParseRemoveAgentIdentityRoleAssigneesResp(rsp *http.Response) (*RemoveAgentIdentityRoleAssigneesResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &RemoveAgentIdentityRoleAssigneesResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest map[string]interface{}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseListAgentIdentityScopesResp parses an HTTP response from a ListAgentIdentityScopesWithResponse call
+func ParseListAgentIdentityScopesResp(rsp *http.Response) (*ListAgentIdentityScopesResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListAgentIdentityScopesResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest AgentIdentityScopeListResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	}
+
+	return response, nil
 }
 
 // ParseDeleteA2AProxyResp parses an HTTP response from a DeleteA2AProxyWithResponse call
@@ -15018,6 +14989,60 @@ func ParseRotateLLMConfigAPIKeyResp(rsp *http.Response) (*RotateLLMConfigAPIKeyR
 			return nil, err
 		}
 		response.JSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseListCatalogResourcesResp parses an HTTP response from a ListCatalogResourcesWithResponse call
+func ParseListCatalogResourcesResp(rsp *http.Response) (*ListCatalogResourcesResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListCatalogResourcesResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest CatalogListResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
 
 	}
 
@@ -16771,6 +16796,607 @@ func ParseRestoreLLMProviderDeploymentResp(rsp *http.Response) (*RestoreLLMProvi
 	return response, nil
 }
 
+// ParseListLLMProxiesResp parses an HTTP response from a ListLLMProxiesWithResponse call
+func ParseListLLMProxiesResp(rsp *http.Response) (*ListLLMProxiesResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListLLMProxiesResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest LLMProxyListResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseCreateLLMProxyResp parses an HTTP response from a CreateLLMProxyWithResponse call
+func ParseCreateLLMProxyResp(rsp *http.Response) (*CreateLLMProxyResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &CreateLLMProxyResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 201:
+		var dest LlmProxyDocument
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON201 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseListLLMProxyAPIKeysResp parses an HTTP response from a ListLLMProxyAPIKeysWithResponse call
+func ParseListLLMProxyAPIKeysResp(rsp *http.Response) (*ListLLMProxyAPIKeysResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListLLMProxyAPIKeysResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest ListAPIKeysResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseCreateLLMProxyAPIKeyResp parses an HTTP response from a CreateLLMProxyAPIKeyWithResponse call
+func ParseCreateLLMProxyAPIKeyResp(rsp *http.Response) (*CreateLLMProxyAPIKeyResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &CreateLLMProxyAPIKeyResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 201:
+		var dest CreateLLMAPIKeyResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON201 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseRevokeLLMProxyAPIKeyResp parses an HTTP response from a RevokeLLMProxyAPIKeyWithResponse call
+func ParseRevokeLLMProxyAPIKeyResp(rsp *http.Response) (*RevokeLLMProxyAPIKeyResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &RevokeLLMProxyAPIKeyResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseRotateLLMProxyAPIKeyResp parses an HTTP response from a RotateLLMProxyAPIKeyWithResponse call
+func ParseRotateLLMProxyAPIKeyResp(rsp *http.Response) (*RotateLLMProxyAPIKeyResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &RotateLLMProxyAPIKeyResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest RotateLLMAPIKeyResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetLLMProxyDeploymentsResp parses an HTTP response from a GetLLMProxyDeploymentsWithResponse call
+func ParseGetLLMProxyDeploymentsResp(rsp *http.Response) (*GetLLMProxyDeploymentsResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetLLMProxyDeploymentsResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest []LLMDeploymentResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseRestoreLLMProxyDeploymentResp parses an HTTP response from a RestoreLLMProxyDeploymentWithResponse call
+func ParseRestoreLLMProxyDeploymentResp(rsp *http.Response) (*RestoreLLMProxyDeploymentResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &RestoreLLMProxyDeploymentResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest LLMDeploymentResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseDeleteLLMProxyResp parses an HTTP response from a DeleteLLMProxyWithResponse call
+func ParseDeleteLLMProxyResp(rsp *http.Response) (*DeleteLLMProxyResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &DeleteLLMProxyResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetLLMProxyResp parses an HTTP response from a GetLLMProxyWithResponse call
+func ParseGetLLMProxyResp(rsp *http.Response) (*GetLLMProxyResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetLLMProxyResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest LlmProxyDocument
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseUpdateLLMProxyResp parses an HTTP response from a UpdateLLMProxyWithResponse call
+func ParseUpdateLLMProxyResp(rsp *http.Response) (*UpdateLLMProxyResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &UpdateLLMProxyResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest LlmProxyDocument
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
 // ParseListMCPProxiesResp parses an HTTP response from a ListMCPProxiesWithResponse call
 func ParseListMCPProxiesResp(rsp *http.Response) (*ListMCPProxiesResp, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -17282,1618 +17908,6 @@ func ParseUpdateMCPProxyScopeResp(rsp *http.Response) (*UpdateMCPProxyScopeResp,
 			return nil, err
 		}
 		response.JSON404 = &dest
-
-	}
-
-	return response, nil
-}
-
-// ParseListCatalogResourcesResp parses an HTTP response from a ListCatalogResourcesWithResponse call
-func ParseListCatalogResourcesResp(rsp *http.Response) (*ListCatalogResourcesResp, error) {
-	bodyBytes, err := io.ReadAll(rsp.Body)
-	defer func() { _ = rsp.Body.Close() }()
-	if err != nil {
-		return nil, err
-	}
-
-	response := &ListCatalogResourcesResp{
-		Body:         bodyBytes,
-		HTTPResponse: rsp,
-	}
-
-	switch {
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
-		var dest CatalogListResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON200 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON400 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON401 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON404 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON500 = &dest
-
-	}
-
-	return response, nil
-}
-
-// ParseListAgentIdentityAgentsResp parses an HTTP response from a ListAgentIdentityAgentsWithResponse call
-func ParseListAgentIdentityAgentsResp(rsp *http.Response) (*ListAgentIdentityAgentsResp, error) {
-	bodyBytes, err := io.ReadAll(rsp.Body)
-	defer func() { _ = rsp.Body.Close() }()
-	if err != nil {
-		return nil, err
-	}
-
-	response := &ListAgentIdentityAgentsResp{
-		Body:         bodyBytes,
-		HTTPResponse: rsp,
-	}
-
-	switch {
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
-		var dest AgentIdentityAgentListResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON200 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON500 = &dest
-
-	}
-
-	return response, nil
-}
-
-// ParseListAgentIdentityGroupsResp parses an HTTP response from a ListAgentIdentityGroupsWithResponse call
-func ParseListAgentIdentityGroupsResp(rsp *http.Response) (*ListAgentIdentityGroupsResp, error) {
-	bodyBytes, err := io.ReadAll(rsp.Body)
-	defer func() { _ = rsp.Body.Close() }()
-	if err != nil {
-		return nil, err
-	}
-
-	response := &ListAgentIdentityGroupsResp{
-		Body:         bodyBytes,
-		HTTPResponse: rsp,
-	}
-
-	switch {
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
-		var dest map[string]interface{}
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON200 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON500 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON503 = &dest
-
-	}
-
-	return response, nil
-}
-
-// ParseCreateAgentIdentityGroupResp parses an HTTP response from a CreateAgentIdentityGroupWithResponse call
-func ParseCreateAgentIdentityGroupResp(rsp *http.Response) (*CreateAgentIdentityGroupResp, error) {
-	bodyBytes, err := io.ReadAll(rsp.Body)
-	defer func() { _ = rsp.Body.Close() }()
-	if err != nil {
-		return nil, err
-	}
-
-	response := &CreateAgentIdentityGroupResp{
-		Body:         bodyBytes,
-		HTTPResponse: rsp,
-	}
-
-	switch {
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 201:
-		var dest map[string]interface{}
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON201 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON400 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON500 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON503 = &dest
-
-	}
-
-	return response, nil
-}
-
-// ParseDeleteAgentIdentityGroupResp parses an HTTP response from a DeleteAgentIdentityGroupWithResponse call
-func ParseDeleteAgentIdentityGroupResp(rsp *http.Response) (*DeleteAgentIdentityGroupResp, error) {
-	bodyBytes, err := io.ReadAll(rsp.Body)
-	defer func() { _ = rsp.Body.Close() }()
-	if err != nil {
-		return nil, err
-	}
-
-	response := &DeleteAgentIdentityGroupResp{
-		Body:         bodyBytes,
-		HTTPResponse: rsp,
-	}
-
-	switch {
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON404 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON503 = &dest
-
-	}
-
-	return response, nil
-}
-
-// ParseGetAgentIdentityGroupResp parses an HTTP response from a GetAgentIdentityGroupWithResponse call
-func ParseGetAgentIdentityGroupResp(rsp *http.Response) (*GetAgentIdentityGroupResp, error) {
-	bodyBytes, err := io.ReadAll(rsp.Body)
-	defer func() { _ = rsp.Body.Close() }()
-	if err != nil {
-		return nil, err
-	}
-
-	response := &GetAgentIdentityGroupResp{
-		Body:         bodyBytes,
-		HTTPResponse: rsp,
-	}
-
-	switch {
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
-		var dest map[string]interface{}
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON200 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON404 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON503 = &dest
-
-	}
-
-	return response, nil
-}
-
-// ParseUpdateAgentIdentityGroupResp parses an HTTP response from a UpdateAgentIdentityGroupWithResponse call
-func ParseUpdateAgentIdentityGroupResp(rsp *http.Response) (*UpdateAgentIdentityGroupResp, error) {
-	bodyBytes, err := io.ReadAll(rsp.Body)
-	defer func() { _ = rsp.Body.Close() }()
-	if err != nil {
-		return nil, err
-	}
-
-	response := &UpdateAgentIdentityGroupResp{
-		Body:         bodyBytes,
-		HTTPResponse: rsp,
-	}
-
-	switch {
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
-		var dest map[string]interface{}
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON200 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON404 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON503 = &dest
-
-	}
-
-	return response, nil
-}
-
-// ParseGetAgentIdentityGroupMembersResp parses an HTTP response from a GetAgentIdentityGroupMembersWithResponse call
-func ParseGetAgentIdentityGroupMembersResp(rsp *http.Response) (*GetAgentIdentityGroupMembersResp, error) {
-	bodyBytes, err := io.ReadAll(rsp.Body)
-	defer func() { _ = rsp.Body.Close() }()
-	if err != nil {
-		return nil, err
-	}
-
-	response := &GetAgentIdentityGroupMembersResp{
-		Body:         bodyBytes,
-		HTTPResponse: rsp,
-	}
-
-	switch {
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
-		var dest map[string]interface{}
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON200 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON503 = &dest
-
-	}
-
-	return response, nil
-}
-
-// ParseAddAgentIdentityGroupMembersResp parses an HTTP response from a AddAgentIdentityGroupMembersWithResponse call
-func ParseAddAgentIdentityGroupMembersResp(rsp *http.Response) (*AddAgentIdentityGroupMembersResp, error) {
-	bodyBytes, err := io.ReadAll(rsp.Body)
-	defer func() { _ = rsp.Body.Close() }()
-	if err != nil {
-		return nil, err
-	}
-
-	response := &AddAgentIdentityGroupMembersResp{
-		Body:         bodyBytes,
-		HTTPResponse: rsp,
-	}
-
-	switch {
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
-		var dest map[string]interface{}
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON200 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON400 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON503 = &dest
-
-	}
-
-	return response, nil
-}
-
-// ParseRemoveAgentIdentityGroupMembersResp parses an HTTP response from a RemoveAgentIdentityGroupMembersWithResponse call
-func ParseRemoveAgentIdentityGroupMembersResp(rsp *http.Response) (*RemoveAgentIdentityGroupMembersResp, error) {
-	bodyBytes, err := io.ReadAll(rsp.Body)
-	defer func() { _ = rsp.Body.Close() }()
-	if err != nil {
-		return nil, err
-	}
-
-	response := &RemoveAgentIdentityGroupMembersResp{
-		Body:         bodyBytes,
-		HTTPResponse: rsp,
-	}
-
-	switch {
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
-		var dest map[string]interface{}
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON200 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON400 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON503 = &dest
-
-	}
-
-	return response, nil
-}
-
-// ParseGetAgentIdentityGroupRolesResp parses an HTTP response from a GetAgentIdentityGroupRolesWithResponse call
-func ParseGetAgentIdentityGroupRolesResp(rsp *http.Response) (*GetAgentIdentityGroupRolesResp, error) {
-	bodyBytes, err := io.ReadAll(rsp.Body)
-	defer func() { _ = rsp.Body.Close() }()
-	if err != nil {
-		return nil, err
-	}
-
-	response := &GetAgentIdentityGroupRolesResp{
-		Body:         bodyBytes,
-		HTTPResponse: rsp,
-	}
-
-	switch {
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
-		var dest map[string]interface{}
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON200 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON503 = &dest
-
-	}
-
-	return response, nil
-}
-
-// ParseListAgentIdentityRolesResp parses an HTTP response from a ListAgentIdentityRolesWithResponse call
-func ParseListAgentIdentityRolesResp(rsp *http.Response) (*ListAgentIdentityRolesResp, error) {
-	bodyBytes, err := io.ReadAll(rsp.Body)
-	defer func() { _ = rsp.Body.Close() }()
-	if err != nil {
-		return nil, err
-	}
-
-	response := &ListAgentIdentityRolesResp{
-		Body:         bodyBytes,
-		HTTPResponse: rsp,
-	}
-
-	switch {
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
-		var dest map[string]interface{}
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON200 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON503 = &dest
-
-	}
-
-	return response, nil
-}
-
-// ParseCreateAgentIdentityRoleResp parses an HTTP response from a CreateAgentIdentityRoleWithResponse call
-func ParseCreateAgentIdentityRoleResp(rsp *http.Response) (*CreateAgentIdentityRoleResp, error) {
-	bodyBytes, err := io.ReadAll(rsp.Body)
-	defer func() { _ = rsp.Body.Close() }()
-	if err != nil {
-		return nil, err
-	}
-
-	response := &CreateAgentIdentityRoleResp{
-		Body:         bodyBytes,
-		HTTPResponse: rsp,
-	}
-
-	switch {
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 201:
-		var dest map[string]interface{}
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON201 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON400 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 502:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON502 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON503 = &dest
-
-	}
-
-	return response, nil
-}
-
-// ParseDeleteAgentIdentityRoleResp parses an HTTP response from a DeleteAgentIdentityRoleWithResponse call
-func ParseDeleteAgentIdentityRoleResp(rsp *http.Response) (*DeleteAgentIdentityRoleResp, error) {
-	bodyBytes, err := io.ReadAll(rsp.Body)
-	defer func() { _ = rsp.Body.Close() }()
-	if err != nil {
-		return nil, err
-	}
-
-	response := &DeleteAgentIdentityRoleResp{
-		Body:         bodyBytes,
-		HTTPResponse: rsp,
-	}
-
-	switch {
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON404 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON503 = &dest
-
-	}
-
-	return response, nil
-}
-
-// ParseGetAgentIdentityRoleResp parses an HTTP response from a GetAgentIdentityRoleWithResponse call
-func ParseGetAgentIdentityRoleResp(rsp *http.Response) (*GetAgentIdentityRoleResp, error) {
-	bodyBytes, err := io.ReadAll(rsp.Body)
-	defer func() { _ = rsp.Body.Close() }()
-	if err != nil {
-		return nil, err
-	}
-
-	response := &GetAgentIdentityRoleResp{
-		Body:         bodyBytes,
-		HTTPResponse: rsp,
-	}
-
-	switch {
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
-		var dest map[string]interface{}
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON200 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON404 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON503 = &dest
-
-	}
-
-	return response, nil
-}
-
-// ParseUpdateAgentIdentityRoleResp parses an HTTP response from a UpdateAgentIdentityRoleWithResponse call
-func ParseUpdateAgentIdentityRoleResp(rsp *http.Response) (*UpdateAgentIdentityRoleResp, error) {
-	bodyBytes, err := io.ReadAll(rsp.Body)
-	defer func() { _ = rsp.Body.Close() }()
-	if err != nil {
-		return nil, err
-	}
-
-	response := &UpdateAgentIdentityRoleResp{
-		Body:         bodyBytes,
-		HTTPResponse: rsp,
-	}
-
-	switch {
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
-		var dest map[string]interface{}
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON200 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON400 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON404 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 502:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON502 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON503 = &dest
-
-	}
-
-	return response, nil
-}
-
-// ParseGetAgentIdentityRoleAssignmentsResp parses an HTTP response from a GetAgentIdentityRoleAssignmentsWithResponse call
-func ParseGetAgentIdentityRoleAssignmentsResp(rsp *http.Response) (*GetAgentIdentityRoleAssignmentsResp, error) {
-	bodyBytes, err := io.ReadAll(rsp.Body)
-	defer func() { _ = rsp.Body.Close() }()
-	if err != nil {
-		return nil, err
-	}
-
-	response := &GetAgentIdentityRoleAssignmentsResp{
-		Body:         bodyBytes,
-		HTTPResponse: rsp,
-	}
-
-	switch {
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
-		var dest AgentIdentityRoleAssignmentsResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON200 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON503 = &dest
-
-	}
-
-	return response, nil
-}
-
-// ParseAddAgentIdentityRoleAssigneesResp parses an HTTP response from a AddAgentIdentityRoleAssigneesWithResponse call
-func ParseAddAgentIdentityRoleAssigneesResp(rsp *http.Response) (*AddAgentIdentityRoleAssigneesResp, error) {
-	bodyBytes, err := io.ReadAll(rsp.Body)
-	defer func() { _ = rsp.Body.Close() }()
-	if err != nil {
-		return nil, err
-	}
-
-	response := &AddAgentIdentityRoleAssigneesResp{
-		Body:         bodyBytes,
-		HTTPResponse: rsp,
-	}
-
-	switch {
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
-		var dest map[string]interface{}
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON200 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON400 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON503 = &dest
-
-	}
-
-	return response, nil
-}
-
-// ParseRemoveAgentIdentityRoleAssigneesResp parses an HTTP response from a RemoveAgentIdentityRoleAssigneesWithResponse call
-func ParseRemoveAgentIdentityRoleAssigneesResp(rsp *http.Response) (*RemoveAgentIdentityRoleAssigneesResp, error) {
-	bodyBytes, err := io.ReadAll(rsp.Body)
-	defer func() { _ = rsp.Body.Close() }()
-	if err != nil {
-		return nil, err
-	}
-
-	response := &RemoveAgentIdentityRoleAssigneesResp{
-		Body:         bodyBytes,
-		HTTPResponse: rsp,
-	}
-
-	switch {
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
-		var dest map[string]interface{}
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON200 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON400 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON503 = &dest
-
-	}
-
-	return response, nil
-}
-
-// ParseListAgentIdentityScopesResp parses an HTTP response from a ListAgentIdentityScopesWithResponse call
-func ParseListAgentIdentityScopesResp(rsp *http.Response) (*ListAgentIdentityScopesResp, error) {
-	bodyBytes, err := io.ReadAll(rsp.Body)
-	defer func() { _ = rsp.Body.Close() }()
-	if err != nil {
-		return nil, err
-	}
-
-	response := &ListAgentIdentityScopesResp{
-		Body:         bodyBytes,
-		HTTPResponse: rsp,
-	}
-
-	switch {
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
-		var dest AgentIdentityScopeListResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON200 = &dest
-
-	}
-
-	return response, nil
-}
-
-// ParseListLLMProxiesResp parses an HTTP response from a ListLLMProxiesWithResponse call
-func ParseListLLMProxiesResp(rsp *http.Response) (*ListLLMProxiesResp, error) {
-	bodyBytes, err := io.ReadAll(rsp.Body)
-	defer func() { _ = rsp.Body.Close() }()
-	if err != nil {
-		return nil, err
-	}
-
-	response := &ListLLMProxiesResp{
-		Body:         bodyBytes,
-		HTTPResponse: rsp,
-	}
-
-	switch {
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
-		var dest LLMProxyListResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON200 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON400 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON401 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON404 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON500 = &dest
-
-	}
-
-	return response, nil
-}
-
-// ParseCreateLLMProxyResp parses an HTTP response from a CreateLLMProxyWithResponse call
-func ParseCreateLLMProxyResp(rsp *http.Response) (*CreateLLMProxyResp, error) {
-	bodyBytes, err := io.ReadAll(rsp.Body)
-	defer func() { _ = rsp.Body.Close() }()
-	if err != nil {
-		return nil, err
-	}
-
-	response := &CreateLLMProxyResp{
-		Body:         bodyBytes,
-		HTTPResponse: rsp,
-	}
-
-	switch {
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 201:
-		var dest LLMProxyResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON201 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON400 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON401 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON404 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON409 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON500 = &dest
-
-	}
-
-	return response, nil
-}
-
-// ParseListLLMProxyAPIKeysResp parses an HTTP response from a ListLLMProxyAPIKeysWithResponse call
-func ParseListLLMProxyAPIKeysResp(rsp *http.Response) (*ListLLMProxyAPIKeysResp, error) {
-	bodyBytes, err := io.ReadAll(rsp.Body)
-	defer func() { _ = rsp.Body.Close() }()
-	if err != nil {
-		return nil, err
-	}
-
-	response := &ListLLMProxyAPIKeysResp{
-		Body:         bodyBytes,
-		HTTPResponse: rsp,
-	}
-
-	switch {
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
-		var dest ListAPIKeysResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON200 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON401 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON404 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON500 = &dest
-
-	}
-
-	return response, nil
-}
-
-// ParseCreateLLMProxyAPIKeyResp parses an HTTP response from a CreateLLMProxyAPIKeyWithResponse call
-func ParseCreateLLMProxyAPIKeyResp(rsp *http.Response) (*CreateLLMProxyAPIKeyResp, error) {
-	bodyBytes, err := io.ReadAll(rsp.Body)
-	defer func() { _ = rsp.Body.Close() }()
-	if err != nil {
-		return nil, err
-	}
-
-	response := &CreateLLMProxyAPIKeyResp{
-		Body:         bodyBytes,
-		HTTPResponse: rsp,
-	}
-
-	switch {
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 201:
-		var dest CreateLLMAPIKeyResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON201 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON400 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON401 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON404 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON500 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON503 = &dest
-
-	}
-
-	return response, nil
-}
-
-// ParseRevokeLLMProxyAPIKeyResp parses an HTTP response from a RevokeLLMProxyAPIKeyWithResponse call
-func ParseRevokeLLMProxyAPIKeyResp(rsp *http.Response) (*RevokeLLMProxyAPIKeyResp, error) {
-	bodyBytes, err := io.ReadAll(rsp.Body)
-	defer func() { _ = rsp.Body.Close() }()
-	if err != nil {
-		return nil, err
-	}
-
-	response := &RevokeLLMProxyAPIKeyResp{
-		Body:         bodyBytes,
-		HTTPResponse: rsp,
-	}
-
-	switch {
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON401 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON404 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON500 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON503 = &dest
-
-	}
-
-	return response, nil
-}
-
-// ParseRotateLLMProxyAPIKeyResp parses an HTTP response from a RotateLLMProxyAPIKeyWithResponse call
-func ParseRotateLLMProxyAPIKeyResp(rsp *http.Response) (*RotateLLMProxyAPIKeyResp, error) {
-	bodyBytes, err := io.ReadAll(rsp.Body)
-	defer func() { _ = rsp.Body.Close() }()
-	if err != nil {
-		return nil, err
-	}
-
-	response := &RotateLLMProxyAPIKeyResp{
-		Body:         bodyBytes,
-		HTTPResponse: rsp,
-	}
-
-	switch {
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
-		var dest RotateLLMAPIKeyResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON200 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON400 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON401 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON404 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON500 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON503 = &dest
-
-	}
-
-	return response, nil
-}
-
-// ParseGetLLMProxyDeploymentsResp parses an HTTP response from a GetLLMProxyDeploymentsWithResponse call
-func ParseGetLLMProxyDeploymentsResp(rsp *http.Response) (*GetLLMProxyDeploymentsResp, error) {
-	bodyBytes, err := io.ReadAll(rsp.Body)
-	defer func() { _ = rsp.Body.Close() }()
-	if err != nil {
-		return nil, err
-	}
-
-	response := &GetLLMProxyDeploymentsResp{
-		Body:         bodyBytes,
-		HTTPResponse: rsp,
-	}
-
-	switch {
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
-		var dest []LLMDeploymentResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON200 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON400 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON401 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON404 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON500 = &dest
-
-	}
-
-	return response, nil
-}
-
-// ParseDeployLLMProxyResp parses an HTTP response from a DeployLLMProxyWithResponse call
-func ParseDeployLLMProxyResp(rsp *http.Response) (*DeployLLMProxyResp, error) {
-	bodyBytes, err := io.ReadAll(rsp.Body)
-	defer func() { _ = rsp.Body.Close() }()
-	if err != nil {
-		return nil, err
-	}
-
-	response := &DeployLLMProxyResp{
-		Body:         bodyBytes,
-		HTTPResponse: rsp,
-	}
-
-	switch {
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 201:
-		var dest LLMDeploymentResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON201 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON400 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON401 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON404 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON409 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON500 = &dest
-
-	}
-
-	return response, nil
-}
-
-// ParseRestoreLLMProxyDeploymentResp parses an HTTP response from a RestoreLLMProxyDeploymentWithResponse call
-func ParseRestoreLLMProxyDeploymentResp(rsp *http.Response) (*RestoreLLMProxyDeploymentResp, error) {
-	bodyBytes, err := io.ReadAll(rsp.Body)
-	defer func() { _ = rsp.Body.Close() }()
-	if err != nil {
-		return nil, err
-	}
-
-	response := &RestoreLLMProxyDeploymentResp{
-		Body:         bodyBytes,
-		HTTPResponse: rsp,
-	}
-
-	switch {
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
-		var dest LLMDeploymentResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON200 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON400 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON401 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON404 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON409 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON500 = &dest
-
-	}
-
-	return response, nil
-}
-
-// ParseUndeployLLMProxyDeploymentResp parses an HTTP response from a UndeployLLMProxyDeploymentWithResponse call
-func ParseUndeployLLMProxyDeploymentResp(rsp *http.Response) (*UndeployLLMProxyDeploymentResp, error) {
-	bodyBytes, err := io.ReadAll(rsp.Body)
-	defer func() { _ = rsp.Body.Close() }()
-	if err != nil {
-		return nil, err
-	}
-
-	response := &UndeployLLMProxyDeploymentResp{
-		Body:         bodyBytes,
-		HTTPResponse: rsp,
-	}
-
-	switch {
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
-		var dest struct {
-			Message *string `json:"message,omitempty"`
-		}
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON200 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON400 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON401 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON404 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON409 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON500 = &dest
-
-	}
-
-	return response, nil
-}
-
-// ParseDeleteLLMProxyDeploymentResp parses an HTTP response from a DeleteLLMProxyDeploymentWithResponse call
-func ParseDeleteLLMProxyDeploymentResp(rsp *http.Response) (*DeleteLLMProxyDeploymentResp, error) {
-	bodyBytes, err := io.ReadAll(rsp.Body)
-	defer func() { _ = rsp.Body.Close() }()
-	if err != nil {
-		return nil, err
-	}
-
-	response := &DeleteLLMProxyDeploymentResp{
-		Body:         bodyBytes,
-		HTTPResponse: rsp,
-	}
-
-	switch {
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON400 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON401 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON404 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON409 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON500 = &dest
-
-	}
-
-	return response, nil
-}
-
-// ParseGetLLMProxyDeploymentResp parses an HTTP response from a GetLLMProxyDeploymentWithResponse call
-func ParseGetLLMProxyDeploymentResp(rsp *http.Response) (*GetLLMProxyDeploymentResp, error) {
-	bodyBytes, err := io.ReadAll(rsp.Body)
-	defer func() { _ = rsp.Body.Close() }()
-	if err != nil {
-		return nil, err
-	}
-
-	response := &GetLLMProxyDeploymentResp{
-		Body:         bodyBytes,
-		HTTPResponse: rsp,
-	}
-
-	switch {
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
-		var dest LLMDeploymentResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON200 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON400 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON401 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON404 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON500 = &dest
-
-	}
-
-	return response, nil
-}
-
-// ParseDeleteLLMProxyResp parses an HTTP response from a DeleteLLMProxyWithResponse call
-func ParseDeleteLLMProxyResp(rsp *http.Response) (*DeleteLLMProxyResp, error) {
-	bodyBytes, err := io.ReadAll(rsp.Body)
-	defer func() { _ = rsp.Body.Close() }()
-	if err != nil {
-		return nil, err
-	}
-
-	response := &DeleteLLMProxyResp{
-		Body:         bodyBytes,
-		HTTPResponse: rsp,
-	}
-
-	switch {
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON400 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON401 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON404 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON500 = &dest
-
-	}
-
-	return response, nil
-}
-
-// ParseGetLLMProxyResp parses an HTTP response from a GetLLMProxyWithResponse call
-func ParseGetLLMProxyResp(rsp *http.Response) (*GetLLMProxyResp, error) {
-	bodyBytes, err := io.ReadAll(rsp.Body)
-	defer func() { _ = rsp.Body.Close() }()
-	if err != nil {
-		return nil, err
-	}
-
-	response := &GetLLMProxyResp{
-		Body:         bodyBytes,
-		HTTPResponse: rsp,
-	}
-
-	switch {
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
-		var dest LLMProxyResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON200 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON400 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON401 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON404 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON500 = &dest
-
-	}
-
-	return response, nil
-}
-
-// ParseUpdateLLMProxyResp parses an HTTP response from a UpdateLLMProxyWithResponse call
-func ParseUpdateLLMProxyResp(rsp *http.Response) (*UpdateLLMProxyResp, error) {
-	bodyBytes, err := io.ReadAll(rsp.Body)
-	defer func() { _ = rsp.Body.Close() }()
-	if err != nil {
-		return nil, err
-	}
-
-	response := &UpdateLLMProxyResp{
-		Body:         bodyBytes,
-		HTTPResponse: rsp,
-	}
-
-	switch {
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
-		var dest LLMProxyResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON200 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON400 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON401 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON404 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON500 = &dest
 
 	}
 

@@ -25,8 +25,9 @@ type LlmProviderSpec struct {
 	// Description of the LLM provider
 	Description *string `json:"description,omitempty"`
 	// Display name for the LLM provider
-	DisplayName string   `json:"displayName"`
-	Gateways    []string `json:"gateways,omitempty"`
+	DisplayName string `json:"displayName"`
+	// UUIDs of the gateways the provider is placed on. Absent on a PUT leaves the placement alone; an empty list undeploys it everywhere. Declaring it needs ai-gateway:llm-providers.deploy as well as the permission of the write. A gateway that fails to deploy or undeploy is reported in status.warnings, and the resource is still saved.
+	Gateways []string `json:"gateways,omitempty"`
 	// Whether the provider is published to the catalog. Replaces the removed PUT /llm-providers/{providerId}/catalog endpoint: catalog membership is declared here and reconciled, not toggled by a side call.
 	InCatalog *bool `json:"inCatalog,omitempty"`
 	// List of model providers and their models

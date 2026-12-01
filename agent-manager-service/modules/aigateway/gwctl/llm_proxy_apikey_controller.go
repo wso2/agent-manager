@@ -60,7 +60,7 @@ func (c *llmProxyAPIKeyController) ListAPIKeys(w http.ResponseWriter, r *http.Re
 	log := logger.GetLogger(ctx)
 
 	ouID := modkit.OrgID(r.Context())
-	projName := r.PathValue(gwutil.PathParamProjName)
+	projName := gwutil.Project(r)
 	proxyID := r.PathValue("id")
 
 	log.Info("ListLLMProxyAPIKeys: starting", "ouID", ouID, "projName", projName, "proxyID", proxyID)

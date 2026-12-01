@@ -19,7 +19,6 @@ package agentidentity
 
 import (
 	"context"
-	"fmt"
 	"net/http"
 
 	"github.com/onsi/ginkgo/v2"
@@ -29,7 +28,7 @@ import (
 )
 
 func rolesPath(orgName, envName string) string {
-	return fmt.Sprintf("/m/ai-gateway/orgs/%s/environments/%s/agent-identities/roles", orgName, envName)
+	return "/m/ai-gateway/agent-identities/roles"
 }
 
 func CreateRole(ctx context.Context, g Gomega, client *framework.AMPClient, orgName, envName string, request framework.AgentIdentityRoleRequest) framework.AgentIdentityRoleResponse {
@@ -76,7 +75,7 @@ func GetRoleAssignments(ctx context.Context, g Gomega, client *framework.AMPClie
 }
 
 func ListAgents(ctx context.Context, g Gomega, client *framework.AMPClient, orgName, envName string) framework.AgentIdentityAgentListResponse {
-	path := fmt.Sprintf("/m/ai-gateway/orgs/%s/environments/%s/agent-identities/agents", orgName, envName)
+	path := "/m/ai-gateway/agent-identities/agents"
 	response, err := client.GetWithContext(ctx, path)
 	g.Expect(err).NotTo(HaveOccurred(), "list AgentID agents request failed")
 	defer response.Body.Close()

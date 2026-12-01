@@ -22,6 +22,7 @@ import (
 	"fmt"
 	"log/slog"
 	"strings"
+	"sync"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwerr"
 
@@ -50,6 +51,18 @@ type LLMProxyDeploymentService struct {
 	gatewayEventsService *GatewayEventsService
 	core                 *reconcile.Core
 	kind                 *LLMProxyKind
+	// placementLocks serialise placement changes of one proxy, keyed by organization and handle.
+	placementLocks sync.Map
+}
+
+// lockPlacement serialises the check and the deploy of one proxy, so two requests cannot each pass the one-gateway-
+// per-environment rule against the same stale placement. It is process-local: replicas would need the same guarantee
+// in the database.
+func (s *LLMProxyDeploymentService) lockPlacement(ouID, proxyID string) func() {
+	v, _ := s.placementLocks.LoadOrStore(ouID+"/"+proxyID, &sync.Mutex{})
+	mu := v.(*sync.Mutex)
+	mu.Lock()
+	return mu.Unlock
 }
 
 // NewLLMProxyDeploymentService creates a new LLM proxy deployment service
@@ -109,6 +122,7 @@ func (s *LLMProxyDeploymentService) DeployLLMProxy(proxyID string, req *gwmodels
 	if err := validateDeployBase(req.Base); err != nil {
 		return nil, err
 	}
+	defer s.lockPlacement(ouID, proxyID)()
 	if req.GatewayID == "" {
 		slog.Error("LLMProxyDeploymentService.DeployLLMProxy: gateway ID is required", "proxyID", proxyID)
 		return nil, gwerr.ErrDeploymentGatewayIDRequired
@@ -157,7 +171,11 @@ func (s *LLMProxyDeploymentService) DeployLLMProxy(proxyID string, req *gwmodels
 		return nil, fmt.Errorf("failed to list the gateways the proxy is placed on: %w", err)
 	}
 	if err := validateEgressPlacement(s.gatewayRepo, gateway, existing); err != nil {
-		return nil, fmt.Errorf("%w: %w", httpx.ErrInvalidInput, err)
+		// Only a rule the caller broke is invalid input; a database failure stays an internal error.
+		if errors.Is(err, errInvalidEgressGateway) || errors.Is(err, errPlacementFixed) {
+			return nil, fmt.Errorf("%w: %w", httpx.ErrInvalidInput, err)
+		}
+		return nil, err
 	}
 
 	var applied *reconcile.Applied
@@ -348,6 +366,141 @@ func (s *LLMProxyDeploymentService) RestoreLLMProxyDeployment(proxyID, deploymen
 	deployment.SetStatusRow(row)
 	deployment.UpdatedAt = &row.PerformedAt
 	return deployment, nil
+}
+
+// ValidatePlacement refuses a gateway list that cannot be applied, before anything changes: an invalid or unknown
+// gateway, or two gateways of one environment in the final set. proxyHandle is empty for a proxy that does not exist
+// yet. It returns the parsed, de-duplicated list.
+func (s *LLMProxyDeploymentService) ValidatePlacement(
+	ctx context.Context, proxyHandle, ouID string, gatewayIDs []string,
+) ([]uuid.UUID, error) {
+	want := make(map[uuid.UUID]bool, len(gatewayIDs))
+	order := make([]uuid.UUID, 0, len(gatewayIDs))
+	for _, id := range gatewayIDs {
+		gatewayUUID, err := uuid.Parse(id)
+		if err != nil {
+			return nil, fmt.Errorf("%w: invalid gateway UUID %q", httpx.ErrInvalidInput, id)
+		}
+		if !want[gatewayUUID] {
+			want[gatewayUUID] = true
+			order = append(order, gatewayUUID)
+		}
+	}
+
+	var current []string
+	if proxyHandle != "" {
+		proxy, err := s.proxyByID(proxyHandle, ouID)
+		if err != nil {
+			return nil, err
+		}
+		if current, err = s.deploymentRepo.PlacedGateways(ctx, ouID, proxy.UUID); err != nil {
+			return nil, fmt.Errorf("failed to list the gateways the proxy is placed on: %w", err)
+		}
+	}
+	placed := make(map[uuid.UUID]bool, len(current))
+	// The final set is what the environment rule judges: a gateway being replaced does not count against its successor.
+	retained := make([]string, 0, len(current))
+	for _, id := range current {
+		if gatewayUUID, err := uuid.Parse(id); err == nil {
+			placed[gatewayUUID] = true
+			if want[gatewayUUID] {
+				retained = append(retained, id)
+			}
+		}
+	}
+
+	for _, gatewayUUID := range order {
+		if placed[gatewayUUID] {
+			continue
+		}
+		gateway, err := normalizeGatewayLookup(s.gatewayRepo.GetByUUID(gatewayUUID.String()))
+		if err != nil && !errors.Is(err, gwerr.ErrGatewayNotFound) {
+			return nil, err
+		}
+		if gateway == nil || gateway.OUID != ouID {
+			return nil, fmt.Errorf("%w: gateway %s not found", httpx.ErrInvalidInput, gatewayUUID)
+		}
+		if err := validateEgressPlacement(s.gatewayRepo, gateway, retained); err != nil {
+			if errors.Is(err, errInvalidEgressGateway) || errors.Is(err, errPlacementFixed) {
+				return nil, fmt.Errorf("%w: %w", httpx.ErrInvalidInput, err)
+			}
+			return nil, err
+		}
+		retained = append(retained, gatewayUUID.String())
+	}
+	return order, nil
+}
+
+// SyncPlacement places the proxy on exactly gatewayIDs: it deploys to those it is not on and undeploys from the rest.
+// The list is validated first, so an unusable one changes nothing. A gateway that then rejects the deploy or undeploy
+// is reported in the results; the old placement is kept when any deploy failed, so a replacement cannot leave the
+// proxy on no gateway.
+func (s *LLMProxyDeploymentService) SyncPlacement(
+	ctx context.Context, proxyID, ouID string, gatewayIDs []string,
+) (deployed, undeployed []gwmodels.GatewayDeploymentResult, err error) {
+	defer s.lockPlacement(ouID, proxyID)()
+	order, err := s.ValidatePlacement(ctx, proxyID, ouID, gatewayIDs)
+	if err != nil {
+		return nil, nil, err
+	}
+	proxy, err := s.proxyByID(proxyID, ouID)
+	if err != nil {
+		return nil, nil, err
+	}
+	current, err := s.deploymentRepo.PlacedGateways(ctx, ouID, proxy.UUID)
+	if err != nil {
+		return nil, nil, fmt.Errorf("failed to list the gateways the proxy is placed on: %w", err)
+	}
+	want := make(map[uuid.UUID]bool, len(order))
+	for _, gatewayUUID := range order {
+		want[gatewayUUID] = true
+	}
+	placed := make(map[uuid.UUID]bool, len(current))
+	for _, id := range current {
+		if gatewayUUID, err := uuid.Parse(id); err == nil {
+			placed[gatewayUUID] = true
+		}
+	}
+
+	deployFailed := false
+	for _, gatewayUUID := range order {
+		if placed[gatewayUUID] {
+			continue
+		}
+		result := gwmodels.GatewayDeploymentResult{GatewayID: gatewayUUID.String(), Success: false, Error: "", Placed: false}
+		err := s.tx(ctx, func(tx *gorm.DB) error {
+			_, err := s.core.Deploy(ctx, tx, proxyPlacement(proxy, proxy.Handle, ouID, gatewayUUID))
+			return err
+		})
+		if err != nil {
+			result.Error = err.Error()
+			deployFailed = true
+		} else {
+			result.Success, result.Placed = true, true
+		}
+		deployed = append(deployed, result)
+	}
+	if deployFailed {
+		return deployed, nil, nil
+	}
+
+	for _, id := range current {
+		gatewayUUID, err := uuid.Parse(id)
+		if err != nil || want[gatewayUUID] {
+			continue
+		}
+		result := gwmodels.GatewayDeploymentResult{GatewayID: id, Success: false, Error: "", Placed: false}
+		err = s.tx(ctx, func(tx *gorm.DB) error {
+			return s.core.Undeploy(ctx, tx, proxyPlacement(proxy, proxy.Handle, ouID, gatewayUUID))
+		})
+		if err != nil {
+			result.Error = err.Error()
+		} else {
+			result.Success = true
+		}
+		undeployed = append(undeployed, result)
+	}
+	return deployed, undeployed, nil
 }
 
 // PlacedGateways returns the gateways the artifact (a provider or a proxy) is placed on, whatever their status.

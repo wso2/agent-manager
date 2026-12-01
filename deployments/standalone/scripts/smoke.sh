@@ -129,7 +129,8 @@ check env-gateways-old-path 404 "$(code "${A[@]}" "$GW/environments/default/gate
 check agent-deployments "$(pick 200 404)" "$(code "${A[@]}" "$GWR/agents/$AG/deployments?project=$P")"
 check agent-config "$(pick 200 404)" "$(code "${A[@]}" "$GWR/agents/$AG/configurations?project=$P")"
 check agent-config-old-path 404 "$(code "${A[@]}" "$GW/projects/$P/agents/$AG/configurations")"
-check catalog "$(pick 200 404)" "$(code "${A[@]}" "$GW/catalog")"
+check catalog "$(pick 200 404)" "$(code "${A[@]}" "$GWR/catalog")"
+check catalog-old-path 404 "$(code "${A[@]}" "$GW/catalog")"
 # The bundled gateway's controller connects over the internal WebSocket.
 if [ "$DIST" = amp ]; then
   connected=no

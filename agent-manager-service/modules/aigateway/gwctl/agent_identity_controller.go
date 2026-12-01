@@ -115,7 +115,7 @@ func NewAgentIdentityController(
 func (c *agentIdentityController) resolveScopeEnvironment(w http.ResponseWriter, r *http.Request) (uuid.UUID, bool) {
 	ctx := r.Context()
 	ouID := modkit.OrgID(r.Context())
-	envName := r.PathValue("envName")
+	envName := gwmodels.DefaultEnvironmentName
 	envID, err := c.rsIdentifiers.EnvironmentUUIDByName(ctx, ouID, envName)
 	if err != nil {
 		logger.GetLogger(ctx).Error("agent-identity: resolve environment failed", "env", envName, "error", err)
@@ -130,7 +130,7 @@ func (c *agentIdentityController) resolveScopeEnvironment(w http.ResponseWriter,
 func (c *agentIdentityController) ensureGroupResourceServer(w http.ResponseWriter, r *http.Request, client identityv1.Client, envID uuid.UUID, g *proxyScopeGroup) (string, bool) {
 	ctx := r.Context()
 	ouID := modkit.OrgID(r.Context())
-	envName := r.PathValue("envName")
+	envName := gwmodels.DefaultEnvironmentName
 	rsID, err := c.rsIdentifiers.EnsureResourceServer(ctx, ouID, envID, client, g.proxy, g.actions)
 	if err != nil {
 		if errors.Is(err, gwsvc.ErrMCPProxyNotDeployedToEnvironment) {
@@ -152,7 +152,7 @@ func (c *agentIdentityController) ensureGroupResourceServer(w http.ResponseWrite
 // retry once the environment's Thunder is available, rather than a generic 500.
 func (c *agentIdentityController) envClient(w http.ResponseWriter, r *http.Request) (identityv1.Client, bool) {
 	ouID := modkit.OrgID(r.Context())
-	envName := r.PathValue("envName")
+	envName := gwmodels.DefaultEnvironmentName
 	client, err := c.directory.For(r.Context(), ouID, envName)
 	if err != nil {
 		logger.GetLogger(r.Context()).Error("agent-identity: env-thunder resolve failed", "ouID", ouID, "env", envName, "error", err)
@@ -847,7 +847,7 @@ func (c *agentIdentityController) ListAgents(w http.ResponseWriter, r *http.Requ
 	// provider, so the picker is environment specific.
 	ctx := r.Context()
 	log := logger.GetLogger(ctx)
-	envName := r.PathValue("envName")
+	envName := gwmodels.DefaultEnvironmentName
 	ouID := modkit.OrgID(r.Context())
 
 	rows, err := c.directory.ListProvisionedAgents(ctx, ouID, envName)
