@@ -711,18 +711,28 @@ type BuildClientConfig struct {
 // Discovery, which a customer runs on their own machine for a GitHub or Azure
 // DevOps connection. The command publishes its results to SERVER_PUBLIC_URL with
 // an organization-scoped scan token this service obtains, like the build token,
-// from the identity provider (see IDPConfig.OrgTokenEndpointEnabled) with
-// IDP_CLIENT_ID and IDP_CLIENT_SECRET. While it is off, or without SERVER_PUBLIC_URL
-// or that client, creating a scan command is refused (503); the rest of the service
-// is unaffected.
+// from the identity provider at IDP_TOKEN_URL (see
+// IDPConfig.OrgTokenEndpointEnabled), but with a client of its own
+// (AMP_SHADOW_RUNNER_CLIENT_ID and AMP_SHADOW_RUNNER_CLIENT_SECRET), never
+// IDP_CLIENT_ID. While it is off, or without SERVER_PUBLIC_URL or that client,
+// creating a scan command is refused (503); the rest of the service is
+// unaffected.
 type ShadowRunnerConfig struct {
 	// Enabled turns on source code scan commands: issuing scan tokens and
-	// accepting their results (AMP_SHADOW_RUNNER_ENABLED). Off by default. The
-	// scan token is issued to IDP_CLIENT_ID and shown to the customer for an
-	// hour, so turn it on only where that client may be handed out that way,
-	// such as WSO2 Cloud. Requires IDP_TOKEN_URL, IDP_CLIENT_ID,
-	// IDP_CLIENT_SECRET and SERVER_PUBLIC_URL.
+	// accepting their results (AMP_SHADOW_RUNNER_ENABLED). Off by default.
+	// Requires IDP_TOKEN_URL, AMP_SHADOW_RUNNER_CLIENT_ID,
+	// AMP_SHADOW_RUNNER_CLIENT_SECRET and SERVER_PUBLIC_URL.
 	Enabled bool
+	// ClientID is the identity provider client the scan token is issued to
+	// (AMP_SHADOW_RUNNER_CLIENT_ID). The token is shown to the customer for an
+	// hour, so the client must hold amp:shadow-agent:publish and nothing else,
+	// and no other service may trust it. It must not be IDP_CLIENT_ID, which
+	// other services trust by client ID: scan commands stay off while it is,
+	// and the scan publisher endpoint admits only this client's tokens. Empty
+	// keeps scan commands off; there is no fallback to IDP_CLIENT_ID.
+	ClientID string
+	// ClientSecret is that client's secret (AMP_SHADOW_RUNNER_CLIENT_SECRET).
+	ClientSecret string `json:"-"`
 	// Image is the scan command's container image (AMP_SHADOW_RUNNER_IMAGE).
 	Image string
 	// AMPURL is the Agent Manager address the scan command publishes its
@@ -738,7 +748,8 @@ type ShadowRunnerConfig struct {
 	// the token would carry none and no scan command could be created). It
 	// becomes the token's audience, so KEY_MANAGER_AUDIENCE must admit it, which
 	// startup checks. Empty requests none, and the token's audience is
-	// IDP_CLIENT_ID.
+	// AMP_SHADOW_RUNNER_CLIENT_ID, which KEY_MANAGER_AUDIENCE must then admit
+	// (scan commands stay off while it does not).
 	Resource string
 }
 

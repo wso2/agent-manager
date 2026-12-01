@@ -231,8 +231,9 @@ const (
 // Shadow Agent Discovery permissions — provider connections (which hold
 // admin credentials), scans, findings and onboarding, granted to Admin only:
 // findings expose the org's provider usage and owner hints. Publish is carried
-// by the scan command's short-lived token (minted from amp-api-client) to
-// publish source code scan results.
+// by the scan command's short-lived token (minted with the scan client,
+// AMP_SHADOW_RUNNER_CLIENT_ID, never amp-api-client) to publish source code
+// scan results.
 const (
 	ShadowAgentRead    Permission = "shadow-agent:read"
 	ShadowAgentManage  Permission = "shadow-agent:manage"

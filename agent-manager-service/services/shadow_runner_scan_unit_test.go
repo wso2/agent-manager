@@ -38,6 +38,13 @@ import (
 
 const shadowScanTestToken = "eyJ.scan-token.SECRET"
 
+// ssClientID and ssClientSecret are the scan client (AMP_SHADOW_RUNNER_CLIENT_ID
+// and AMP_SHADOW_RUNNER_CLIENT_SECRET), a client of its own, unlike btClientID.
+const (
+	ssClientID     = "amp-shadow-scan-client"
+	ssClientSecret = "scan-secret"
+)
+
 // stubScanTokenIssuer is a ShadowScanTokenIssuer with a func field.
 type stubScanTokenIssuer struct {
 	IssueScanTokenFunc func(ctx context.Context, ouID string) (string, time.Time, error)
@@ -49,7 +56,7 @@ func (s *stubScanTokenIssuer) IssueScanToken(ctx context.Context, ouID string) (
 
 func shadowRunner(issuer ShadowScanTokenIssuer) ShadowScanRunner {
 	return ShadowScanRunner{
-		Enabled: true, Issuer: issuer, ClientID: "amp-api-client", AMPURL: "https://amp.example.com",
+		Enabled: true, Issuer: issuer, ClientID: ssClientID, AMPURL: "https://amp.example.com",
 		Image: "ghcr.io/wso2/amp-shadow-runner:latest",
 	}
 }
@@ -236,8 +243,16 @@ func TestShadowCreateRunnerScan_RejectsInvalidRequests(t *testing.T) {
 
 func TestShadowCreateRunnerScan_NotSetUp(t *testing.T) {
 	source := models.ShadowConnection{ID: uuid.New(), OUID: shadowTestOU, Provider: models.ShadowProviderGitHub}
-	idp := config.IDPConfig{TokenURL: "https://idp.example.com/oauth2/token", ClientID: "amp-api-client", ClientSecret: "s"}
-	on := config.ShadowRunnerConfig{Enabled: true}
+	idp := config.IDPConfig{TokenURL: "https://idp.example.com/oauth2/token", ClientID: btClientID, ClientSecret: "s"}
+	on := config.ShadowRunnerConfig{Enabled: true, ClientID: ssClientID, ClientSecret: "scan-secret"}
+	audience := config.KeyManagerConfigurations{Audience: []string{btClientID, ssClientID}}
+	with := func(edit func(*config.Config)) config.Config {
+		cfg := config.Config{
+			ServerPublicURL: "https://amp.example.com", IDP: idp, ShadowRunner: on, KeyManagerConfigurations: audience,
+		}
+		edit(&cfg)
+		return cfg
+	}
 	tests := []struct {
 		name    string
 		cfg     config.Config
@@ -246,25 +261,60 @@ func TestShadowCreateRunnerScan_NotSetUp(t *testing.T) {
 	}{
 		{
 			name:    "no SERVER_PUBLIC_URL",
-			cfg:     config.Config{IDP: idp, ShadowRunner: on},
+			cfg:     with(func(c *config.Config) { c.ServerPublicURL = "" }),
 			want:    []string{"SERVER_PUBLIC_URL"},
-			notWant: []string{"IDP_CLIENT_ID", "AMP_SHADOW_RUNNER_ENABLED"},
+			notWant: []string{"AMP_SHADOW_RUNNER_CLIENT", "IDP_CLIENT_ID", "AMP_SHADOW_RUNNER_ENABLED"},
 		},
 		{
-			name:    "no identity provider client",
-			cfg:     config.Config{ServerPublicURL: "https://amp.example.com", ShadowRunner: on},
-			want:    []string{"IDP_CLIENT_ID"},
-			notWant: []string{"SERVER_PUBLIC_URL", "AMP_SHADOW_RUNNER_ENABLED"},
+			name:    "no scan client",
+			cfg:     with(func(c *config.Config) { c.ShadowRunner.ClientID = "" }),
+			want:    []string{"they need AMP_SHADOW_RUNNER_CLIENT_ID to be set"},
+			notWant: []string{"SERVER_PUBLIC_URL", "AMP_SHADOW_RUNNER_CLIENT_SECRET", "IDP_CLIENT_ID"},
 		},
 		{
-			name: "neither",
-			cfg:  config.Config{ShadowRunner: on},
-			want: []string{"IDP_CLIENT_ID", "SERVER_PUBLIC_URL"},
+			name:    "no scan client secret",
+			cfg:     with(func(c *config.Config) { c.ShadowRunner.ClientSecret = "" }),
+			want:    []string{"they need AMP_SHADOW_RUNNER_CLIENT_SECRET to be set"},
+			notWant: []string{"SERVER_PUBLIC_URL", "IDP_CLIENT_ID"},
+		},
+		{
+			name:    "the service's own client is never a fallback",
+			cfg:     with(func(c *config.Config) { c.ShadowRunner = config.ShadowRunnerConfig{Enabled: true} }),
+			want:    []string{"they need AMP_SHADOW_RUNNER_CLIENT_ID and AMP_SHADOW_RUNNER_CLIENT_SECRET to be set"},
+			notWant: []string{"SERVER_PUBLIC_URL"},
+		},
+		{
+			name: "the scan client is the service's own client",
+			cfg: with(func(c *config.Config) {
+				c.ShadowRunner.ClientID, c.ShadowRunner.ClientSecret = btClientID, "s"
+			}),
+			want:    []string{"AMP_SHADOW_RUNNER_CLIENT_ID must be a client of its own, not IDP_CLIENT_ID"},
+			notWant: []string{"SERVER_PUBLIC_URL", "to be set"},
+		},
+		{
+			name:    "the audience does not admit the scan client",
+			cfg:     with(func(c *config.Config) { c.KeyManagerConfigurations.Audience = []string{btClientID} }),
+			want:    []string{"KEY_MANAGER_AUDIENCE must admit AMP_SHADOW_RUNNER_CLIENT_ID"},
+			notWant: []string{"SERVER_PUBLIC_URL", "to be set"},
+		},
+		{
+			name:    "no usable token URL",
+			cfg:     with(func(c *config.Config) { c.IDP.TokenURL = "" }),
+			want:    []string{"IDP_TOKEN_URL"},
+			notWant: []string{"SERVER_PUBLIC_URL", "AMP_SHADOW_RUNNER_CLIENT"},
+		},
+		{
+			name: "several",
+			cfg:  config.Config{ShadowRunner: config.ShadowRunnerConfig{Enabled: true}},
+			want: []string{
+				"they need a usable IDP_TOKEN_URL, AMP_SHADOW_RUNNER_CLIENT_ID, AMP_SHADOW_RUNNER_CLIENT_SECRET and SERVER_PUBLIC_URL to be set",
+			},
 		},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			runner := NewShadowScanRunner(tc.cfg, discardLogger())
+			assert.Nil(t, runner.Issuer, "no scan token can be issued")
 			_, err := newRunnerShadowSvc(shadowRepoWith(source), runner).
 				CreateRunnerScan(auditableCtx(t), shadowTestOU, source.ID, models.ShadowScanOptions{})
 			require.ErrorIs(t, err, utils.ErrShadowScanCommandUnavailable)
@@ -311,21 +361,27 @@ func TestNewShadowScanRunner(t *testing.T) {
 	cfg := config.Config{ServerPublicURL: "https://amp.example.com/"}
 	cfg.ShadowRunner.Enabled = true
 	cfg.ShadowRunner.Image = "img"
+	cfg.IDP.TokenURL = "https://idp.example.com/oauth2/token"
+	cfg.IDP.ClientID = btClientID
+	cfg.IDP.ClientSecret = btClientSecret
+	cfg.IDP.OrgTokenEndpointEnabled = true
+	cfg.KeyManagerConfigurations.Audience = []string{btClientID, ssClientID}
 
 	runner := NewShadowScanRunner(cfg, discardLogger())
 	assert.True(t, runner.Enabled)
-	assert.Nil(t, runner.Issuer, "no identity provider client, no issuer")
+	assert.Nil(t, runner.Issuer, "the service's own client is set, but no scan client: no issuer")
 	assert.Equal(t, "https://amp.example.com", runner.AMPURL)
 	assert.Equal(t, "img", runner.Image)
 
-	cfg.IDP.TokenURL = "https://idp.example.com/oauth2/token"
-	cfg.IDP.ClientID = "amp-api-client"
-	cfg.IDP.ClientSecret = "secret"
-	cfg.IDP.OrgTokenEndpointEnabled = true
+	cfg.ShadowRunner.ClientID = " " + ssClientID + " "
+	cfg.ShadowRunner.ClientSecret = ssClientSecret
 	runner = NewShadowScanRunner(cfg, discardLogger())
 	require.NotNil(t, runner.Issuer)
-	assert.True(t, runner.Issuer.(*shadowScanTokenIssuer).minter.orgTokenEndpoint)
-	assert.Equal(t, "amp-api-client", runner.ClientID)
+	minter := runner.Issuer.(*shadowScanTokenIssuer).minter
+	assert.True(t, minter.orgTokenEndpoint)
+	assert.Equal(t, ssClientID, minter.clientID, "minted with the scan client")
+	assert.Equal(t, ssClientSecret, minter.clientSecret, "minted with the scan client's secret")
+	assert.Equal(t, ssClientID, runner.ClientID, "the audit trail names the scan client")
 	assert.Empty(t, runner.unavailable)
 
 	// AMP_SHADOW_RUNNER_AMP_URL, when set, is the address the command publishes to.
@@ -339,13 +395,13 @@ func shadowScanIssuer(t *testing.T, idp *btIdP, resource string) ShadowScanToken
 	t.Helper()
 	srv := idp.server(t)
 	return &shadowScanTokenIssuer{
-		minter: newOrgClientTokenMinter(srv.URL+"/oauth2/token", btClientID, btClientSecret, resource, true, srv.Client()),
+		minter: newOrgClientTokenMinter(srv.URL+"/oauth2/token", ssClientID, ssClientSecret, resource, true, srv.Client()),
 	}
 }
 
 func shadowScanToken(t *testing.T, expiresIn time.Duration) string {
 	t.Helper()
-	claims := btClaims(btOrg, btClientID, expiresIn)
+	claims := btClaims(btOrg, ssClientID, expiresIn)
 	claims["scope"] = ocShadowPublishScope
 	return btToken(t, claims)
 }
@@ -362,6 +418,21 @@ func TestShadowScanTokenIssuer_IssuesAPublishTokenForTheOrganization(t *testing.
 	assert.Equal(t, "/ou/"+btOrg+"/oauth2/token", idp.path, "the organization's token endpoint")
 	assert.Equal(t, []string{ocShadowPublishScope}, idp.form["scope"], "the publish scope only")
 	assert.NotContains(t, idp.form, "resource", "no resource is requested")
+}
+
+// The scan issuer accepts only a token issued to the scan client: a token the
+// identity provider issued to the service's own client is dropped unseen.
+func TestShadowScanTokenIssuer_RefusesATokenOfAnotherClient(t *testing.T) {
+	claims := btClaims(btOrg, btClientID, time.Hour)
+	claims["scope"] = ocShadowPublishScope
+	token := btToken(t, claims)
+	idp := &btIdP{status: http.StatusOK, body: `{"access_token":"` + token + `"}`}
+
+	got, _, err := shadowScanIssuer(t, idp, "").IssueScanToken(context.Background(), btOrg)
+	require.Error(t, err)
+	assert.Empty(t, got)
+	assert.Contains(t, err.Error(), "not \""+ssClientID+"\"")
+	assert.NotContains(t, err.Error(), token)
 }
 
 func TestShadowScanTokenIssuer_RefusesAShortLivedToken(t *testing.T) {

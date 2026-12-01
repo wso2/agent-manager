@@ -195,6 +195,11 @@ thunder:
         # checkov:skip=CKV_SECRET_6:Kubernetes Secret data key
         secretKey: AM_OBSERVER_CLIENT_SECRET
         optional: true
+      - name: AMP_SHADOW_SCAN_CLIENT_SECRET
+        secretName: amp-platform-oauth
+        # checkov:skip=CKV_SECRET_6:Kubernetes Secret data key
+        secretKey: AMP_SHADOW_SCAN_CLIENT_SECRET
+        optional: true
     enabled: true
     backoffLimit: 3
     ttlSecondsAfterFinished: 86400
@@ -391,6 +396,8 @@ thunder:
         - 72-am-observer-client.yaml
         - 73-am-obs-mcp-client.yaml
         - 73-amp-csp-config.yaml
+        - 74-amp-shadow-scan-client.yaml
+        - 75-amp-role-shadow-scan-client.yaml
     # Blank clientSecret fields use the matching key from the setup Secret.
     # Observer Resource Reader Client configuration (for observability plane to read resources)
     observerResourceReaderClient:
@@ -422,6 +429,20 @@ thunder:
       clientSecret: ""
       name: "AMP API Client"
       description: "Client application for AMP API access"
+      grantTypes:
+        - "client_credentials"
+      tokenEndpointAuthMethod: "client_secret_basic"
+      pkceRequired: false
+      publicClient: false
+      accessTokenValidityPeriod: 3600
+    # Shadow scan client configuration (the client Shadow Agent Discovery's source code
+    # scan token is issued to; it holds amp:shadow-agent:publish only, and no other
+    # service trusts it)
+    shadowScanClient:
+      clientId: "amp-shadow-scan-client"
+      clientSecret: ""
+      name: "AMP Shadow Scan Client"
+      description: "Client the source code scan token of Shadow Agent Discovery is issued to"
       grantTypes:
         - "client_credentials"
       tokenEndpointAuthMethod: "client_secret_basic"

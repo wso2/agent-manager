@@ -50,7 +50,7 @@ assert_cm() {
   fi
 }
 
-CLIENTS="urn:wso2:amp,amp-console-client,amp-api-client,amp-publisher-*,amctl,am-mcp"
+CLIENTS="urn:wso2:amp,amp-console-client,amp-api-client,amp-shadow-scan-client,amp-publisher-*,amctl,am-mcp"
 
 # Defaults must stay byte-identical to the pre-derivation literals, so existing
 # installs and quick-start (which passes no overrides) are unaffected.
@@ -587,6 +587,26 @@ assert_cm "the runner image follows global.ampImageRegistry" AMP_SHADOW_RUNNER_I
 assert_cm "the runner image tag can be set" AMP_SHADOW_RUNNER_IMAGE \
   "ghcr.io/wso2/amp-shadow-runner:v1.2.3" \
   --set agentManagerService.config.shadowRunner.image.tag=v1.2.3
+
+# --- shadow scan client -------------------------------------------------------
+# The scan token comes from a client of its own, never oidc.clientId, and its
+# secret is optional so an upgraded install without the key still starts.
+assert_cm "the scan token comes from the scan client" AMP_SHADOW_RUNNER_CLIENT_ID \
+  "amp-shadow-scan-client"
+assert_cm "the scan client can be set" AMP_SHADOW_RUNNER_CLIENT_ID "my-scan-client" \
+  --set agentManagerService.config.shadowRunner.clientId=my-scan-client
+assert_secret_ref "the scan client secret comes from amp-platform-oauth" "$API_TMPL" \
+  AMP_SHADOW_RUNNER_CLIENT_SECRET name "amp-platform-oauth"
+assert_secret_ref "the scan client secret uses its own key" "$API_TMPL" \
+  AMP_SHADOW_RUNNER_CLIENT_SECRET key "AMP_SHADOW_SCAN_CLIENT_SECRET"
+assert_secret_ref "the scan client secret is optional" "$API_TMPL" \
+  AMP_SHADOW_RUNNER_CLIENT_SECRET optional "true"
+if [[ "$(cm_value KEY_MANAGER_AUDIENCE)" == *",amp-shadow-scan-client,"* ]]; then
+  printf 'ok   - the default audience admits the scan client\n'
+else
+  printf 'FAIL - the default audience does not admit the scan client\n'
+  FAILURES=$((FAILURES + 1))
+fi
 
 # --- shadow platform endpoints ------------------------------------------------
 # Connections reach only public addresses unless the install opts in.

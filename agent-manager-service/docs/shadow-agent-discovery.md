@@ -171,7 +171,7 @@ All under `/api/v1/orgs/{orgName}/shadow-agents` (see `docs/api_v1_openapi.yaml`
 
 **`POST .../connections/{connectionId}/inventory`** (`amp:shadow-agent:manage`) saves a Bring your own inventory file: `multipart/form-data` with the file in a part named `file`. Response (200): `{scan, agentsRead, agentsSaved, leftOut, problems: [{row, message, leftOut}], problemCount, ignoredColumns}`, where `scan` is the finished scan the upload created. 400 when the file cannot be used (its message is plain, for the user); 404 for an unknown connection or one that is not Bring your own inventory; 409 when a newer upload of the connection was saved meanwhile (a cancelled or expired newer scan does not count); 503 when the audit trail is unavailable (the upload is recorded fail-closed as `shadow-inventory:upload`). The route allows 2 minutes to read the request and 5 minutes to answer, longer than the server's `HTTP_READ_TIMEOUT_SECONDS` and `HTTP_WRITE_TIMEOUT_SECONDS`; behind the Helm chart's gateway, the HTTPRoute request timeout (`agentManagerService.ocIngress.requestTimeout`, 60 s by default, `templates/oc-ingress.yaml`) still caps the whole upload. **`GET .../inventory/template?format=json|csv|xlsx`** (`amp:shadow-agent:read`) downloads `agent-inventory-template.<format>`.
 
-**`POST /api/v1/shadow-agent-publisher/scans/{scanId}/results`** is the scan command's publish endpoint. Like the build publisher, it is not in the OpenAPI spec. It admits only a scan token: one this service obtained with its own client (`IDP_CLIENT_ID`) for one organization, holding `amp:shadow-agent:publish` and no other scope. A user token is refused (403), whatever its role. The organization comes from the token, never from the request.
+**`POST /api/v1/shadow-agent-publisher/scans/{scanId}/results`** is the scan command's publish endpoint. Like the build publisher, it is not in the OpenAPI spec. It admits only a scan token: one this service obtained with the scan client (`AMP_SHADOW_RUNNER_CLIENT_ID`) for one organization, holding `amp:shadow-agent:publish` and no other scope. A user token is refused (403), whatever its role, and so is a token of this service's own client (`IDP_CLIENT_ID`), even with that scope alone. The organization comes from the token, never from the request.
 
 ```json
 {
@@ -203,22 +203,26 @@ Response (200): `{"scanId": "…", "status": "partial", "findingsCount": 1}`, th
 
 ## Configuration
 
-Source code scans need the settings below (the last row is for AI platform connections). While `AMP_SHADOW_RUNNER_ENABLED` is off, or without `SERVER_PUBLIC_URL` or the identity provider client, `runner-scans` answers 503 and the rest of Shadow Agent Discovery works.
+Source code scans need the settings below (the last row is for AI platform connections). While `AMP_SHADOW_RUNNER_ENABLED` is off, or without `SERVER_PUBLIC_URL` or the scan client, `runner-scans` answers 503 with the reason, and the rest of Shadow Agent Discovery works. The service still starts.
+
+The scan token is printed in the customer's terminal and is valid for an hour, so it comes from a client of its own: the scan client holds `amp:shadow-agent:publish` and nothing else, and no other service trusts it. This service's own client (`IDP_CLIENT_ID`) is never used, because other services trust it by client ID. There is no fallback: while the scan client is unset, is `IDP_CLIENT_ID`, or is the token's audience and `KEY_MANAGER_AUDIENCE` does not admit it, scan commands stay off.
 
 | Setting | Helm value (`agentManagerService.config.`) | Use |
 |---|---|---|
 | `SERVER_PUBLIC_URL` | `serverPublicURL` | Required. The Agent Manager address in the command (`AMP_URL`) |
-| `IDP_TOKEN_URL`, `IDP_CLIENT_ID`, `IDP_CLIENT_SECRET` | `oidc.tokenUrl`, `oidc.clientId`, `oidc.clientSecret` or `oidc.existingSecret` | Required. The client the scan token is obtained with, as for the build token. The identity provider must grant `amp:shadow-agent:publish` to the client (`amp-api-client`; the bundled Thunder chart does) |
+| `IDP_TOKEN_URL` | `oidc.tokenUrl` | Required. The token endpoint the scan token is obtained from, as for the build token |
+| `AMP_SHADOW_RUNNER_CLIENT_ID` | `shadowRunner.clientId` (chart default `amp-shadow-scan-client`) | Required. The scan client the scan token is issued to. The identity provider must grant it `amp:shadow-agent:publish` and nothing else (the bundled Thunder chart creates `amp-shadow-scan-client` with a role of its own). It must not be `IDP_CLIENT_ID`. Without a resource, `KEY_MANAGER_AUDIENCE` must admit it; the chart's default `keyManager.audience` does |
+| `AMP_SHADOW_RUNNER_CLIENT_SECRET` | Secret `amp-platform-oauth`, key `AMP_SHADOW_SCAN_CLIENT_SECRET` (optional) | Required. The scan client's secret. The installer generates it with the other client secrets. The reference is optional, so an install without the key starts with scan commands off |
 | `IDP_ORG_TOKEN_ENDPOINT_ENABLED` | `oidc.orgTokenEndpointEnabled` (chart default `false`) | Where the scan token (and the build token) is requested. Default `true`: from the organization token endpoint (`IDP_TOKEN_URL` with `/ou/<ouId>` inserted before `/oauth2/token`), for multi-org deployments such as WSO2 Cloud; the identity provider must serve it. The on-prem Helm chart sets `false`, since it runs a single organization and Thunder 1.x has no such endpoint: tokens then come from `IDP_TOKEN_URL` itself and name the client's own organization only |
-| `AMP_SHADOW_RUNNER_ENABLED` | `shadowRunner.enabled` | Turns on scan commands and result publishing. Default `false`: while off, Generate command (`runner-scans`) answers 503 and publishing answers 404. The scan token is issued to `IDP_CLIENT_ID` and shown to the customer, so turn it on only where that client may issue a customer-visible token, such as WSO2 Cloud |
+| `AMP_SHADOW_RUNNER_ENABLED` | `shadowRunner.enabled` | Turns on scan commands and result publishing. Default `false`: while off, Generate command (`runner-scans`) answers 503 and publishing answers 404 |
 | `AMP_SHADOW_RUNNER_IMAGE` | `shadowRunner.image.repository`, `shadowRunner.image.tag` | The command's image. The chart gives the runner built with its release, and `global.ampImageRegistry` applies. Without the chart it defaults to `ghcr.io/wso2/amp-shadow-runner:latest` |
 | `AMP_SHADOW_RUNNER_AMP_URL` | (environment only) | Optional. The Agent Manager address in the command (`AMP_URL`) when the command's container reaches this service elsewhere than `SERVER_PUBLIC_URL`. Local Docker Compose sets `http://host.docker.internal:9000`, because `localhost` inside the container is not the host. Empty uses `SERVER_PUBLIC_URL` |
-| `AMP_SHADOW_RUNNER_RESOURCE` | `shadowRunner.resource` | Optional RFC 8707 resource indicator the token is requested for. It becomes the token's audience, so `KEY_MANAGER_AUDIENCE` (`keyManager.audience`) must admit it; startup checks. Empty requests none, and the audience is `IDP_CLIENT_ID` |
+| `AMP_SHADOW_RUNNER_RESOURCE` | `shadowRunner.resource` | Optional RFC 8707 resource indicator the token is requested for. It becomes the token's audience, so `KEY_MANAGER_AUDIENCE` (`keyManager.audience`) must admit it; startup checks. Empty requests none, and the audience is `AMP_SHADOW_RUNNER_CLIENT_ID` |
 | `SHADOW_AGENTS_ALLOW_PRIVATE_ENDPOINTS` | `shadowAgents.allowPrivateEndpoints` | For AI platform connections, not source code scans. Lets their endpoints reach private, loopback or link-local addresses. Default `false`, so an organization admin cannot point a connection at this service's own network. The connections' client also ignores `HTTPS_PROXY`, so turn it on where a platform is reached through a private gateway or an egress proxy |
 
 ## Upgrading an existing installation
 
-An installation upgraded from a release without Shadow Agent Discovery and the Agent Registry needs one manual step in the bundled Thunder identity provider. Everything else is applied by the upgrade:
+An installation upgraded from a release without Shadow Agent Discovery and the Agent Registry needs manual steps in the bundled Thunder identity provider. Everything else is applied by the upgrade:
 
 - The database migrations (060 to 068) run with the chart's migration job.
 - The new Helm values (`shadowRunner`, `oidc.orgTokenEndpointEnabled`) have defaults.
@@ -231,9 +235,17 @@ An installation upgraded from a release without Shadow Agent Discovery and the A
 | Resource server **Agent Manager API** (`amp-resource-server`) | A resource **Shadow Agent Discovery** (handle `shadow-agent`, parent `amp`) with the actions `read`, `manage` and `publish`, and a resource **Agent Registry** (handle `agent-registry`, parent `amp`) with the action `read` |
 | Role **Agent Manager Admin** (`amp-role-admin`) | The permissions `amp:shadow-agent:read`, `amp:shadow-agent:manage`, `amp:shadow-agent:publish` and `amp:agent-registry:read` |
 | Application **amp-console-client** (the console) | The same four scopes |
-| Application **amp-api-client** (the service client that obtains the scan token) | The same four scopes |
+| Application **amp-api-client** (the service client) | The same four scopes |
 
 Then sign out of the console and sign in again, so the new token carries the scopes.
+
+**To turn on source code scans: add the scan client.** The bootstrap creates it only on a fresh install, so an upgraded install that turns on `shadowRunner.enabled` must add it by hand. Until then, scan commands stay off and `runner-scans` answers 503 with the reason.
+
+1. Secret: the quick-start installer adds the key `AMP_SHADOW_SCAN_CLIENT_SECRET` to the `amp-platform-oauth` Secret on its next run, and keeps the other keys. Otherwise, add the key with a random value to that Secret in the Thunder namespace (`amp-thunder`) and in the Agent Manager namespace.
+2. In Thunder, create the application **amp-shadow-scan-client**: machine to machine (`client_credentials` only) in the default organization unit, client ID `amp-shadow-scan-client`, the secret from step 1, the scope `amp:shadow-agent:publish` only, an access token valid for 3600 seconds, and the token attributes `ouId` and `ouHandle`.
+3. In Thunder, create a role that grants only `amp:shadow-agent:publish` on **Agent Manager API** (`amp-resource-server`), and assign it to that application only. Give the client no other role and no OpenChoreo authorization binding.
+4. If you set `keyManager.audience`, add `amp-shadow-scan-client` to it.
+5. Restart agent-manager-service, so it reads the new secret.
 
 ## Limits
 

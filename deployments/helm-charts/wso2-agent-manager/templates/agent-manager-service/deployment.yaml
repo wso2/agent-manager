@@ -177,6 +177,15 @@ spec:
                   key: AMP_API_CLIENT_SECRET
                   {{- end }}
             {{- end }}
+            # The source code scan client's secret. Optional, so an install
+            # upgraded from before the key existed still starts; scan commands
+            # then stay off and say why.
+            - name: AMP_SHADOW_RUNNER_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: amp-platform-oauth
+                  key: AMP_SHADOW_SCAN_CLIENT_SECRET
+                  optional: true
             - name: GITHUB_TOKEN
               valueFrom:
                 secretKeyRef:

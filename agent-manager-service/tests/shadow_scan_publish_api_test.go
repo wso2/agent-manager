@@ -41,7 +41,13 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/wiring"
 )
 
-const shadowScanTokenClient = "amp-api-client-test"
+// shadowScanTokenClient is the scan client (AMP_SHADOW_RUNNER_CLIENT_ID), a
+// client of its own; shadowServiceClient is this service's own client
+// (IDP_CLIENT_ID), which never issues scan tokens.
+const (
+	shadowScanTokenClient = "amp-shadow-scan-client-test"
+	shadowServiceClient   = "amp-api-client-test"
+)
 
 // claimsMiddleware puts the claims *current points at on every request, as
 // the JWT middleware does for a verified token.
@@ -65,18 +71,22 @@ func adminScopes() string {
 
 // TestShadowScanPublishThroughTheRouteStack sends a publish through the real
 // route stack (the permission check, then the scan token check): a scan token
-// (this service's client, the publish scope alone, an ouId and no ouHandle)
+// (the scan client, the publish scope alone, an ouId and no ouHandle)
 // reaches the handler and finishes the scan; an Admin's user token, whose
-// role holds the publish permission, and tokens with other scopes do not.
+// role holds the publish permission, a token of this service's own client and
+// tokens with other scopes do not.
 func TestShadowScanPublishThroughTheRouteStack(t *testing.T) {
 	ctx := context.Background()
 	cfg := config.GetConfig()
 	origClient := cfg.IDP.ClientID
+	origScanClient := cfg.ShadowRunner.ClientID
 	origEnabled := cfg.ShadowRunner.Enabled
-	cfg.IDP.ClientID = shadowScanTokenClient
+	cfg.IDP.ClientID = shadowServiceClient
+	cfg.ShadowRunner.ClientID = shadowScanTokenClient
 	cfg.ShadowRunner.Enabled = true // source code scans are off by default
 	t.Cleanup(func() {
 		cfg.IDP.ClientID = origClient
+		cfg.ShadowRunner.ClientID = origScanClient
 		cfg.ShadowRunner.Enabled = origEnabled
 	})
 
@@ -128,7 +138,12 @@ func TestShadowScanPublishThroughTheRouteStack(t *testing.T) {
 			OuId: ouID, ClientID: shadowScanTokenClient,
 			Scope: rbac.ShadowAgentPublish.Scope() + " " + rbac.ShadowAgentManage.Scope(), RegisteredClaims: exp,
 		},
-		"a build token": {OuId: ouID, ClientID: shadowScanTokenClient, Scope: rbac.AgentBuild.Scope(), RegisteredClaims: exp},
+		"the scan client with the build scope": {
+			OuId: ouID, ClientID: shadowScanTokenClient, Scope: rbac.AgentBuild.Scope(), RegisteredClaims: exp,
+		},
+		"this service's own client with only the publish scope": {
+			OuId: ouID, ClientID: shadowServiceClient, Scope: rbac.ShadowAgentPublish.Scope(), RegisteredClaims: exp,
+		},
 	}
 	for name, claims := range refused {
 		code, resp := publish(claims)

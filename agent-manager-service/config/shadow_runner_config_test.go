@@ -65,6 +65,104 @@ func TestValidateShadowRunnerConfig(t *testing.T) {
 	}
 }
 
+// A scan client that is unset, the service's own client, or not admitted by
+// KEY_MANAGER_AUDIENCE never stops the service: scan commands stay off with
+// the reason (see services.NewShadowScanRunner).
+func TestValidateShadowRunnerConfig_ScanClientNeverFailsStartup(t *testing.T) {
+	for name, runner := range map[string]ShadowRunnerConfig{
+		"no scan client":            {Enabled: true, Image: "img"},
+		"scan client is IDP client": {Enabled: true, Image: "img", ClientID: "amp-api-client", ClientSecret: "s"},
+		"audience does not admit":   {Enabled: true, Image: "img", ClientID: "amp-shadow-scan-client", ClientSecret: "s"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			cfg := Config{
+				IDP:                      IDPConfig{ClientID: "amp-api-client"},
+				ShadowRunner:             runner,
+				KeyManagerConfigurations: KeyManagerConfigurations{Audience: []string{"amp-api-client"}},
+			}
+			r := &configReader{}
+			validateShadowRunnerConfig(&cfg, r)
+			if len(r.errors) != 0 {
+				t.Fatalf("expected no errors, got %v", r.errors)
+			}
+		})
+	}
+}
+
+func TestShadowRunnerClientConflicts(t *testing.T) {
+	const scanClient = "amp-shadow-scan-client"
+	tests := []struct {
+		name     string
+		runner   ShadowRunnerConfig
+		idp      string
+		audience []string
+		want     []string
+	}{
+		{
+			name:     "a scan client of its own the audience admits",
+			runner:   ShadowRunnerConfig{ClientID: scanClient},
+			idp:      "amp-api-client",
+			audience: []string{"amp-api-client", scanClient},
+		},
+		{
+			name:     "an audience prefix admits it",
+			runner:   ShadowRunnerConfig{ClientID: scanClient},
+			idp:      "amp-api-client",
+			audience: []string{"amp-shadow-*"},
+		},
+		{
+			name:     "no scan client is not a conflict",
+			idp:      "amp-api-client",
+			audience: []string{"amp-api-client"},
+		},
+		{
+			name:     "the service's own client",
+			runner:   ShadowRunnerConfig{ClientID: " amp-api-client "},
+			idp:      "amp-api-client",
+			audience: []string{"amp-api-client"},
+			want:     []string{"not IDP_CLIENT_ID"},
+		},
+		{
+			name:     "an audience that does not admit it",
+			runner:   ShadowRunnerConfig{ClientID: scanClient},
+			idp:      "amp-api-client",
+			audience: []string{"amp-api-client"},
+			want:     []string{"KEY_MANAGER_AUDIENCE must admit AMP_SHADOW_RUNNER_CLIENT_ID"},
+		},
+		{
+			name:     "a resource is the audience instead",
+			runner:   ShadowRunnerConfig{ClientID: scanClient, Resource: "urn:wso2:cloud"},
+			idp:      "amp-api-client",
+			audience: []string{"urn:wso2:cloud"},
+		},
+		{
+			name:     "a bare wildcard admits nothing",
+			runner:   ShadowRunnerConfig{ClientID: scanClient},
+			idp:      "amp-api-client",
+			audience: []string{"*", scanClient},
+			want:     []string{"KEY_MANAGER_AUDIENCE"},
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := Config{
+				IDP:                      IDPConfig{ClientID: tc.idp},
+				ShadowRunner:             tc.runner,
+				KeyManagerConfigurations: KeyManagerConfigurations{Audience: tc.audience},
+			}
+			got := cfg.ShadowRunnerClientConflicts()
+			if len(got) != len(tc.want) {
+				t.Fatalf("ShadowRunnerClientConflicts() = %q, want %d entries containing %q", got, len(tc.want), tc.want)
+			}
+			for i, w := range tc.want {
+				if !strings.Contains(got[i], w) {
+					t.Errorf("conflict %d = %q, want it to contain %q", i, got[i], w)
+				}
+			}
+		})
+	}
+}
+
 func TestShadowRunnerImage(t *testing.T) {
 	for in, want := range map[string]string{
 		"":                       defaultShadowRunnerImage,
@@ -92,6 +190,8 @@ func TestLoadEnvs_ShadowRunnerEnabled(t *testing.T) {
 		t.Setenv(k, v)
 	}
 	t.Setenv("AMP_SHADOW_RUNNER_ENABLED", "")
+	t.Setenv("AMP_SHADOW_RUNNER_CLIENT_ID", "")
+	t.Setenv("AMP_SHADOW_RUNNER_CLIENT_SECRET", "")
 	loadEnvs()
 	if config.ShadowRunner.Enabled {
 		t.Errorf("ShadowRunner.Enabled = true, want false by default")
@@ -101,6 +201,19 @@ func TestLoadEnvs_ShadowRunnerEnabled(t *testing.T) {
 	loadEnvs()
 	if !config.ShadowRunner.Enabled {
 		t.Errorf("ShadowRunner.Enabled = false, want true with AMP_SHADOW_RUNNER_ENABLED=true")
+	}
+	if config.ShadowRunner.ClientID != "" || config.ShadowRunner.ClientSecret != "" {
+		t.Errorf("the scan client has a default; want none, and no fallback to IDP_CLIENT_ID")
+	}
+
+	t.Setenv("AMP_SHADOW_RUNNER_CLIENT_ID", " amp-shadow-scan-client ")
+	t.Setenv("AMP_SHADOW_RUNNER_CLIENT_SECRET", "scan-secret")
+	loadEnvs()
+	if got := config.ShadowRunner.ClientID; got != "amp-shadow-scan-client" {
+		t.Errorf("ShadowRunner.ClientID = %q, want %q", got, "amp-shadow-scan-client")
+	}
+	if config.ShadowRunner.ClientSecret != "scan-secret" {
+		t.Errorf("ShadowRunner.ClientSecret was not read from AMP_SHADOW_RUNNER_CLIENT_SECRET")
 	}
 }
 

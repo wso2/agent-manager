@@ -33,8 +33,10 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/utils"
 )
 
-// orgClientTokenMinter obtains access tokens for an organization with this
-// service's own client (IDP_CLIENT_ID / IDP_CLIENT_SECRET). With orgTokenEndpoint
+// orgClientTokenMinter obtains access tokens for an organization with one
+// client: this service's own client (IDP_CLIENT_ID / IDP_CLIENT_SECRET) for the
+// build token, or the scan client (AMP_SHADOW_RUNNER_CLIENT_ID /
+// AMP_SHADOW_RUNNER_CLIENT_SECRET) for the scan token. With orgTokenEndpoint
 // (IDP_ORG_TOKEN_ENDPOINT_ENABLED) it asks the identity provider's organization
 // token endpoint (<IDP_TOKEN_URL without /oauth2/token>/ou/<ouId>/oauth2/token),
 // for multi-org deployments; without it, it asks IDP_TOKEN_URL itself, whose
@@ -109,8 +111,8 @@ func (m *orgClientTokenMinter) mint(
 // requests do. It requests scope only, for the configured resource server when
 // there is one: an identity provider issues a scope only for the resource server
 // that defines it, and drops it otherwise. Without a resource the token's
-// audience is this service's client ID; with one it is the resource, which
-// KEY_MANAGER_AUDIENCE must admit.
+// audience is the minter's client ID; with one it is the resource.
+// KEY_MANAGER_AUDIENCE must admit either.
 func (m *orgClientTokenMinter) requestToken(ctx context.Context, tokenURL, scope string) (string, error) {
 	req := &requests.HttpRequest{
 		Name:   "orgclienttoken.requestToken",
@@ -147,7 +149,8 @@ func (m *orgClientTokenMinter) requestToken(ctx context.Context, tokenURL, scope
 }
 
 // checkToken refuses a token that is not exactly the token requested: issued to
-// this service's client, naming the organization, carrying scope and nothing
+// the minter's client (IDP_CLIENT_ID for a build token, the scan client for a
+// scan token), naming the organization, carrying scope and nothing
 // else, and valid for at least minValidity. It returns the token's expiry. The
 // token comes straight from the identity provider, so its claims are read
 // without verifying its signature (the endpoint the token is presented to

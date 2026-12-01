@@ -70,9 +70,9 @@ func registerShadowAgentRoutes(rr *middleware.RouteRegistrar, controller control
 	// its organization (ouId) but no handle, so the route is not org-scoped
 	// and the org comes from the token. The permission check admits any
 	// token holding the publish scope; ShadowPublisherAuthMiddleware then
-	// admits only a scan token (this service's client, that scope alone), so
-	// an Admin's user token is refused although its role holds the
-	// permission.
+	// admits only a scan token (the scan client AMP_SHADOW_RUNNER_CLIENT_ID,
+	// that scope alone), so an Admin's user token, and a token of this
+	// service's own client, is refused although it holds the permission.
 	publish := jwtassertion.ShadowPublisherAuthMiddleware()(http.HandlerFunc(controller.PublishScanResults))
 	rr.HandleFuncWithValidationAndAuthz(route("POST", "/shadow-agent-publisher/scans/{scanId}/results"),
 		rbac.ShadowAgentPublish, publish.ServeHTTP)

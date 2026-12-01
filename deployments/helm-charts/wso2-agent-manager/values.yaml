@@ -267,7 +267,7 @@ agentManagerService:
     # only client IDs here.
     keyManager:
       issuer: "http://thunder.amp.localhost:8080"
-      audience: "urn:wso2:amp,amp-console-client,amp-api-client,amp-publisher-*,amctl,am-mcp"
+      audience: "urn:wso2:amp,amp-console-client,amp-api-client,amp-shadow-scan-client,amp-publisher-*,amctl,am-mcp"
       jwksUrl: "http://amp-thunder-extension-service.amp-thunder.svc.cluster.local:8090/oauth2/jwks"
 
     # Externally reachable base URL of this service.
@@ -296,13 +296,18 @@ agentManagerService:
     # Shadow Agent Discovery source code scans: the scan command a customer
     # runs for a GitHub platform publishes its results to
     # serverPublicURL with an organization-scoped token obtained with
-    # oidc.clientId.
+    # shadowRunner.clientId, a client of its own (never oidc.clientId).
     shadowRunner:
       # Turns on scan commands and their results (AMP_SHADOW_RUNNER_ENABLED).
-      # Off by default: the scan token is issued to oidc.clientId and shown to
-      # the customer for an hour, so turn it on only where that client may be
-      # handed out that way.
+      # Off by default.
       enabled: false
+      # The client the scan token is issued to (AMP_SHADOW_RUNNER_CLIENT_ID).
+      # The token is shown to the customer for an hour, so this client holds
+      # amp:shadow-agent:publish only and no other service trusts it. Its
+      # secret comes from the amp-platform-oauth Secret
+      # (AMP_SHADOW_SCAN_CLIENT_SECRET); without it scan commands stay off.
+      # keyManager.audience must admit it while resource is empty.
+      clientId: "amp-shadow-scan-client"
       # The scan command's container image (AMP_SHADOW_RUNNER_IMAGE). The
       # customer's machine pulls it, not the cluster. A release sets the tag
       # to the runner built with it, and global.ampImageRegistry applies.

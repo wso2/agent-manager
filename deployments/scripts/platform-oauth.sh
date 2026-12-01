@@ -47,12 +47,47 @@ platform_oauth_read() {
     printf '%s' "$encoded" | openssl base64 -d -A || return 1
 }
 
+# Add key to an existing Secret only when the Secret lacks it, with the value
+# read from a file, so a rerun after a key was introduced never rotates the
+# keys already there. The value never appears in a process argument.
+platform_oauth_add_missing_key() (
+    set -o pipefail
+    local namespace="$1" name="$2" key="$3" file="$4" status=0
+    platform_oauth_secret_data "$namespace" "$name" "$key" >/dev/null 2>&1 || status=$?
+    case "$status" in
+        0) exit 0 ;;
+        2) ;;
+        *) exit 1 ;;
+    esac
+    umask 077
+    printf '{"data":{"%s":"%s"}}' "$key" "$(openssl base64 -A < "$file")" > "$file.patch" || exit 1
+    platform_oauth_kubectl patch secret "$name" -n "$namespace" --type merge --patch-file "$file.patch" >/dev/null || exit 1
+    rm -f "$file.patch"
+)
+
+# Every per-install client secret. An install created before a key was added
+# gets that key on the next run; the others keep their values.
+PLATFORM_OAUTH_KEYS=(
+    AMP_API_CLIENT_SECRET AMP_SYSTEM_CLIENT_SECRET AMP_PUBLISHER_CLIENT_SECRET AM_OBSERVER_CLIENT_SECRET
+    OBSERVER_RESOURCE_READER_SECRET WORKLOAD_PUBLISHER_SECRET AMP_SHADOW_SCAN_CLIENT_SECRET
+)
+
 platform_oauth_init() (
     set -o pipefail
     local namespace="${THUNDER_NS:-amp-thunder}" existing releases directory key
     platform_oauth_kubectl create namespace "$namespace" --dry-run=client -o yaml | platform_oauth_kubectl apply -f - >/dev/null || exit 1
     existing="$(platform_oauth_kubectl get secret amp-platform-oauth -n "$namespace" --ignore-not-found -o name)" || exit 1
-    [[ -z "$existing" ]] || exit 0
+    if [[ -n "$existing" ]]; then
+        umask 077
+        directory="$(mktemp -d)" || exit 1
+        trap 'rm -rf "$directory"' EXIT
+        for key in "${PLATFORM_OAUTH_KEYS[@]}"; do
+            openssl rand -hex 32 | tr -d '\n' > "$directory/$key" || exit 1
+            [[ -s "$directory/$key" ]] || exit 1
+            platform_oauth_add_missing_key "$namespace" amp-platform-oauth "$key" "$directory/$key" || exit 1
+        done
+        exit 0
+    fi
 
     releases="$(platform_oauth_helm list -n "$namespace" --filter '^amp-thunder-extension$' -q)" || exit 1
     if [[ -n "$releases" ]]; then
@@ -64,7 +99,7 @@ platform_oauth_init() (
     directory="$(mktemp -d)" || exit 1
     trap 'rm -rf "$directory"' EXIT
     local -a sources=()
-    for key in AMP_API_CLIENT_SECRET AMP_SYSTEM_CLIENT_SECRET AMP_PUBLISHER_CLIENT_SECRET AM_OBSERVER_CLIENT_SECRET OBSERVER_RESOURCE_READER_SECRET WORKLOAD_PUBLISHER_SECRET; do
+    for key in "${PLATFORM_OAUTH_KEYS[@]}"; do
         openssl rand -hex 32 | tr -d '\n' > "$directory/$key" || exit 1
         [[ -s "$directory/$key" ]] || exit 1
         sources+=("--from-file=$key=$directory/$key")
@@ -76,22 +111,25 @@ platform_oauth_init() (
 )
 
 # Copy only the credentials used by the target component. Pass extra data as
-# key=value pairs, which are kept out of kubectl's process arguments.
+# key=value pairs, which are kept out of kubectl's process arguments. A copy
+# made before a key was added gets that key; its other keys are kept.
 platform_oauth_copy() (
     set -o pipefail
     local namespace="$1" name="$2" key value pair directory existing
     shift 2
     platform_oauth_kubectl create namespace "$namespace" --dry-run=client -o yaml | platform_oauth_kubectl apply -f - >/dev/null || exit 1
     existing="$(platform_oauth_kubectl get secret "$name" -n "$namespace" --ignore-not-found -o name)" || exit 1
-    if [[ -n "$existing" ]]; then
-        for pair in "$@"; do
-            platform_oauth_secret_data "$namespace" "$name" "${pair%%=*}" >/dev/null || exit 1
-        done
-        exit 0
-    fi
     umask 077
     directory="$(mktemp -d)" || exit 1
     trap 'rm -rf "$directory"' EXIT
+    if [[ -n "$existing" ]]; then
+        for pair in "$@"; do
+            key="${pair%%=*}"
+            printf '%s' "${pair#*=}" > "$directory/$key" || exit 1
+            platform_oauth_add_missing_key "$namespace" "$name" "$key" "$directory/$key" || exit 1
+        done
+        exit 0
+    fi
     local -a sources=()
     for pair in "$@"; do
         key="${pair%%=*}"
@@ -129,10 +167,12 @@ platform_oauth_for_observer() {
 }
 
 platform_oauth_for_manager() {
-    local api system
+    local api system scan
     api="$(platform_oauth_read AMP_API_CLIENT_SECRET)" || return 1
     system="$(platform_oauth_read AMP_SYSTEM_CLIENT_SECRET)" || return 1
-    platform_oauth_copy "$1" amp-platform-oauth "AMP_API_CLIENT_SECRET=$api" "AMP_SYSTEM_CLIENT_SECRET=$system"
+    scan="$(platform_oauth_read AMP_SHADOW_SCAN_CLIENT_SECRET)" || return 1
+    platform_oauth_copy "$1" amp-platform-oauth "AMP_API_CLIENT_SECRET=$api" "AMP_SYSTEM_CLIENT_SECRET=$system" \
+        "AMP_SHADOW_SCAN_CLIENT_SECRET=$scan"
 }
 
 platform_oauth_test_env() {

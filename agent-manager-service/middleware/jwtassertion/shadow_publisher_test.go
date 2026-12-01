@@ -21,12 +21,28 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+
+	"github.com/wso2/agent-manager/agent-manager-service/config"
 )
 
-const shadowPublishTestScope = "amp:shadow-agent:publish"
+const (
+	shadowPublishTestScope = "amp:shadow-agent:publish"
+	shadowScanTestClient   = "amp-shadow-scan-client"
+)
+
+// withScanClient sets the scan client (the client scan tokens are issued to)
+// for one test.
+func withScanClient(t *testing.T, clientID string) {
+	t.Helper()
+	cfg := config.GetConfig()
+	orig := cfg.ShadowRunner.ClientID
+	t.Cleanup(func() { cfg.ShadowRunner.ClientID = orig })
+	cfg.ShadowRunner.ClientID = clientID
+}
 
 func TestShadowPublisherOrg(t *testing.T) {
 	withIssuingClient(t, buildTestClient)
+	withScanClient(t, shadowScanTestClient)
 	tests := []struct {
 		name   string
 		claims *TokenClaims
@@ -35,8 +51,13 @@ func TestShadowPublisherOrg(t *testing.T) {
 		{name: "no claims", claims: nil, want: ""},
 		{
 			name:   "scan token for an organization",
-			claims: &TokenClaims{OuId: buildTestOrg, ClientID: buildTestClient, Scope: shadowPublishTestScope},
+			claims: &TokenClaims{OuId: buildTestOrg, ClientID: shadowScanTestClient, Scope: shadowPublishTestScope},
 			want:   buildTestOrg,
+		},
+		{
+			name:   "token of the service's own client with only the publish scope",
+			claims: &TokenClaims{OuId: buildTestOrg, ClientID: buildTestClient, Scope: shadowPublishTestScope},
+			want:   "",
 		},
 		{
 			name: "user token of an Admin, whose role holds the publish permission",
@@ -54,9 +75,9 @@ func TestShadowPublisherOrg(t *testing.T) {
 			want: "",
 		},
 		{
-			name: "issuing client with the publish scope and more",
+			name: "scan client with the publish scope and more",
 			claims: &TokenClaims{
-				OuId: buildTestOrg, ClientID: buildTestClient, Scope: shadowPublishTestScope + " amp:shadow-agent:manage",
+				OuId: buildTestOrg, ClientID: shadowScanTestClient, Scope: shadowPublishTestScope + " amp:shadow-agent:manage",
 			},
 			want: "",
 		},
@@ -66,8 +87,13 @@ func TestShadowPublisherOrg(t *testing.T) {
 			want:   "",
 		},
 		{
-			name:   "issuing client without an organization",
-			claims: &TokenClaims{ClientID: buildTestClient, Scope: shadowPublishTestScope},
+			name:   "scan client with the build scope",
+			claims: &TokenClaims{OuId: buildTestOrg, ClientID: shadowScanTestClient, Scope: buildTestScope},
+			want:   "",
+		},
+		{
+			name:   "scan client without an organization",
+			claims: &TokenClaims{ClientID: shadowScanTestClient, Scope: shadowPublishTestScope},
 			want:   "",
 		},
 	}
@@ -84,8 +110,31 @@ func TestShadowPublisherOrg(t *testing.T) {
 	}
 }
 
+// With no scan client, or one that is the service's own client, no token is
+// a scan token: there is no fallback to IDP_CLIENT_ID.
+func TestShadowPublisherOrgWithoutAScanClientOfItsOwn(t *testing.T) {
+	withIssuingClient(t, buildTestClient)
+	for name, scanClient := range map[string]string{
+		"no scan client":                        "",
+		"scan client is the IDP client":         buildTestClient,
+		"scan client is the IDP client, padded": " " + buildTestClient + " ",
+	} {
+		t.Run(name, func(t *testing.T) {
+			withScanClient(t, scanClient)
+			for _, client := range []string{"", buildTestClient} {
+				ctx := ContextWithTokenClaims(context.Background(),
+					&TokenClaims{OuId: buildTestOrg, ClientID: client, Scope: shadowPublishTestScope})
+				if got := ShadowPublisherOrg(ctx); got != "" {
+					t.Errorf("ShadowPublisherOrg(client %q) = %q, want \"\"", client, got)
+				}
+			}
+		})
+	}
+}
+
 func TestShadowPublisherAuthMiddleware(t *testing.T) {
 	withIssuingClient(t, buildTestClient)
+	withScanClient(t, shadowScanTestClient)
 	reached := false
 	handler := ShadowPublisherAuthMiddleware()(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		reached = true
@@ -106,8 +155,11 @@ func TestShadowPublisherAuthMiddleware(t *testing.T) {
 		"user token with the publish scope": {
 			OuId: buildTestOrg, OuHandle: "acme", ClientID: "test-console-client", Sub: "user-1", Scope: shadowPublishTestScope,
 		},
-		"client token with extra scopes": {
-			OuId: buildTestOrg, ClientID: buildTestClient, Scope: shadowPublishTestScope + " amp:org:view",
+		"scan client token with extra scopes": {
+			OuId: buildTestOrg, ClientID: shadowScanTestClient, Scope: shadowPublishTestScope + " amp:org:view",
+		},
+		"token of the service's own client with only the publish scope": {
+			OuId: buildTestOrg, ClientID: buildTestClient, Scope: shadowPublishTestScope,
 		},
 		"no claims": nil,
 	}
@@ -119,7 +171,7 @@ func TestShadowPublisherAuthMiddleware(t *testing.T) {
 		})
 	}
 	t.Run("admits a scan token", func(t *testing.T) {
-		code := serve(&TokenClaims{OuId: buildTestOrg, ClientID: buildTestClient, Scope: shadowPublishTestScope})
+		code := serve(&TokenClaims{OuId: buildTestOrg, ClientID: shadowScanTestClient, Scope: shadowPublishTestScope})
 		if code != http.StatusOK || !reached {
 			t.Fatalf("status = %d, reached = %v; want 200 and reached", code, reached)
 		}

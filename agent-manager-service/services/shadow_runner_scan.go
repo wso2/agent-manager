@@ -78,12 +78,13 @@ type ShadowScanRunner struct {
 	// Enabled is AMP_SHADOW_RUNNER_ENABLED: scan commands may be created and
 	// their results published.
 	Enabled bool
-	// Issuer is nil when source code scans are turned off or the identity
-	// provider client (IDP_TOKEN_URL, IDP_CLIENT_ID, IDP_CLIENT_SECRET) is not
-	// set up.
+	// Issuer is nil when source code scans are turned off or not set up: the
+	// scan client (IDP_TOKEN_URL, AMP_SHADOW_RUNNER_CLIENT_ID,
+	// AMP_SHADOW_RUNNER_CLIENT_SECRET) is missing or may not be used, or
+	// SERVER_PUBLIC_URL is missing.
 	Issuer ShadowScanTokenIssuer
-	// ClientID is the client the scan tokens are issued to, for the audit
-	// trail.
+	// ClientID is the client the scan tokens are issued to
+	// (AMP_SHADOW_RUNNER_CLIENT_ID), for the audit trail.
 	ClientID string
 	// AMPURL is SERVER_PUBLIC_URL without a trailing slash; empty when unset.
 	AMPURL string
@@ -97,13 +98,15 @@ type ShadowScanRunner struct {
 // NewShadowScanRunner builds the scan command settings from the config. While
 // AMP_SHADOW_RUNNER_ENABLED is off, creating a scan command is refused as
 // turned off and no identity provider client is built. A missing
-// SERVER_PUBLIC_URL or identity provider client does not stop the service:
-// creating a scan command is then refused with a message saying what to set.
+// SERVER_PUBLIC_URL or scan client, or a scan client that may not be used (see
+// config.Config.ShadowRunnerClientConflicts), does not stop the service:
+// creating a scan command is then refused with a message saying why. The scan
+// token is never obtained with IDP_CLIENT_ID.
 func NewShadowScanRunner(cfg config.Config, logger *slog.Logger) ShadowScanRunner {
 	runner := ShadowScanRunner{
 		Enabled:     cfg.ShadowRunner.Enabled,
 		Issuer:      nil,
-		ClientID:    strings.TrimSpace(cfg.IDP.ClientID),
+		ClientID:    strings.TrimSpace(cfg.ShadowRunner.ClientID),
 		AMPURL:      shadowRunnerAMPURL(cfg),
 		Image:       cfg.ShadowRunner.Image,
 		unavailable: "",
@@ -114,24 +117,42 @@ func NewShadowScanRunner(cfg config.Config, logger *slog.Logger) ShadowScanRunne
 		return runner
 	}
 	missing := []string{}
-	_, urlErr := config.OrganizationTokenURL(cfg.IDP.TokenURL, "ou")
-	if urlErr != nil || runner.ClientID == "" || cfg.IDP.ClientSecret == "" {
-		missing = append(missing, "a usable IDP_TOKEN_URL, IDP_CLIENT_ID and IDP_CLIENT_SECRET")
-	} else {
-		runner.Issuer = &shadowScanTokenIssuer{
-			minter: newOrgClientTokenMinter(cfg.IDP.TokenURL, cfg.IDP.ClientID, cfg.IDP.ClientSecret,
-				cfg.ShadowRunner.Resource, cfg.IDP.OrgTokenEndpointEnabled,
-				requests.NewRetryableHTTPClient(&http.Client{})),
-		}
+	if _, err := config.OrganizationTokenURL(cfg.IDP.TokenURL, "ou"); err != nil {
+		missing = append(missing, "a usable IDP_TOKEN_URL")
+	}
+	if runner.ClientID == "" {
+		missing = append(missing, "AMP_SHADOW_RUNNER_CLIENT_ID")
+	}
+	if cfg.ShadowRunner.ClientSecret == "" {
+		missing = append(missing, "AMP_SHADOW_RUNNER_CLIENT_SECRET")
 	}
 	if runner.AMPURL == "" {
 		missing = append(missing, "SERVER_PUBLIC_URL")
 	}
+	reasons := []string{}
 	if len(missing) > 0 {
-		runner.unavailable = "they need " + strings.Join(missing, " and ") + " to be set"
+		reasons = append(reasons, "they need "+joinWithAnd(missing)+" to be set")
+	}
+	reasons = append(reasons, cfg.ShadowRunnerClientConflicts()...)
+	if len(reasons) > 0 {
+		runner.unavailable = strings.Join(reasons, "; ")
 		logger.Info("Source code scan commands are off", "reason", runner.unavailable)
+		return runner
+	}
+	runner.Issuer = &shadowScanTokenIssuer{
+		minter: newOrgClientTokenMinter(cfg.IDP.TokenURL, runner.ClientID, cfg.ShadowRunner.ClientSecret,
+			cfg.ShadowRunner.Resource, cfg.IDP.OrgTokenEndpointEnabled,
+			requests.NewRetryableHTTPClient(&http.Client{})),
 	}
 	return runner
+}
+
+// joinWithAnd joins items as "a", "a and b" or "a, b and c".
+func joinWithAnd(items []string) string {
+	if len(items) <= 1 {
+		return strings.Join(items, "")
+	}
+	return strings.Join(items[:len(items)-1], ", ") + " and " + items[len(items)-1]
 }
 
 // shadowRunnerAMPURL is the address the scan command publishes to:

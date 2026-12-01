@@ -171,16 +171,23 @@ func BuildClientAuthMiddleware() func(http.Handler) http.Handler {
 // BuildClientOrg returns the organization a build token acts for, or "" when
 // the request's token is not a build token (see BuildClientAuthMiddleware).
 func BuildClientOrg(ctx context.Context) string {
-	return issuingClientOrg(ctx, BuildTokenScope())
+	cfg := config.GetConfig()
+	if cfg == nil {
+		return ""
+	}
+	return issuingClientOrg(ctx, cfg.IDP.ClientID, BuildTokenScope())
 }
 
 // ShadowPublisherAuthMiddleware admits only a scan token: a token this
-// service obtained for one organization from the identity provider with its
-// own client (IDP_CLIENT_ID) and handed to a source code scan command. Like a build token, it must have been issued
-// to that client and carry the organization it was issued for (ouId), and
-// carry the scan publish scope (amp:shadow-agent:publish) and no other scope.
-// A user token is refused even when its role grants that permission, and so
-// is any token with another scope.
+// service obtained for one organization from the identity provider with the
+// scan client (AMP_SHADOW_RUNNER_CLIENT_ID), a client of its own that no other
+// service trusts, and handed to a source code scan command. It must have been
+// issued to that client and carry the organization it was issued for (ouId),
+// and carry the scan publish scope (amp:shadow-agent:publish) and no other
+// scope. A token of this service's own client (IDP_CLIENT_ID) is refused even
+// with that scope alone, and so is every token while the scan client is unset
+// or is IDP_CLIENT_ID. A user token is refused even when its role grants that
+// permission, and so is any token with another scope.
 // Must be applied after JWTAuthMiddleware so that claims are already in context.
 func ShadowPublisherAuthMiddleware() func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
@@ -198,22 +205,27 @@ func ShadowPublisherAuthMiddleware() func(http.Handler) http.Handler {
 // when the request's token is not a scan token (see
 // ShadowPublisherAuthMiddleware).
 func ShadowPublisherOrg(ctx context.Context) string {
-	return issuingClientOrg(ctx, rbac.ShadowAgentPublish.Scope())
-}
-
-// issuingClientOrg returns the organization of a token this service's own
-// client (IDP_CLIENT_ID) obtained for one organization with scope and no
-// other scope, or "" for any other token.
-func issuingClientOrg(ctx context.Context, scope string) string {
-	claims := GetTokenClaims(ctx)
-	if claims == nil {
-		return ""
-	}
 	cfg := config.GetConfig()
 	if cfg == nil {
 		return ""
 	}
-	issuingClient := strings.TrimSpace(cfg.IDP.ClientID)
+	scanClient := strings.TrimSpace(cfg.ShadowRunner.ClientID)
+	if scanClient == strings.TrimSpace(cfg.IDP.ClientID) {
+		// No fallback: the service's own client never issues scan tokens.
+		return ""
+	}
+	return issuingClientOrg(ctx, scanClient, rbac.ShadowAgentPublish.Scope())
+}
+
+// issuingClientOrg returns the organization of a token issuingClient obtained
+// for one organization with scope and no other scope, or "" for any other
+// token, and for every token when issuingClient is empty.
+func issuingClientOrg(ctx context.Context, issuingClient, scope string) string {
+	claims := GetTokenClaims(ctx)
+	if claims == nil {
+		return ""
+	}
+	issuingClient = strings.TrimSpace(issuingClient)
 	if issuingClient == "" || strings.TrimSpace(claims.ClientID) != issuingClient {
 		return ""
 	}
