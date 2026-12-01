@@ -444,3 +444,35 @@ func TestEndpointContextLength(t *testing.T) {
 		t.Fatalf("a 201-character context: got %v", err)
 	}
 }
+
+func TestRenderNoneTransformerHasNoUpstreamPaths(t *testing.T) {
+	none, openai, ver := "none", "openai", "v1"
+	conv := "openai-to-anthropic-transformer"
+	anthropic := "anthropic"
+	e := &gwmodels.ModelEndpoint{Configuration: gwmodels.ModelEndpointConfig{
+		Name: "Partners", Handle: "partners", Version: "v1.0", Context: "/partners/v1", InboundFormat: "openai",
+		Security: gwmodels.ModelEndpointSecurity{Enabled: true},
+		Transformers: []gwmodels.ModelEndpointTransformer{
+			{Template: &openai, Type: none},
+			{Template: &anthropic, Type: conv, Version: &ver},
+		},
+	}}
+	out, err := renderModelEndpoint(e, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		Spec struct {
+			Transformers []struct {
+				Type          string   `yaml:"type"`
+				UpstreamPaths []string `yaml:"upstreamPaths"`
+			} `yaml:"transformers"`
+		} `yaml:"spec"`
+	}
+	if err := yaml.Unmarshal(out, &doc); err != nil {
+		t.Fatal(err)
+	}
+	if got := doc.Spec.Transformers; len(got) != 2 || len(got[0].UpstreamPaths) != 0 || len(got[1].UpstreamPaths) == 0 {
+		t.Fatalf("a 'none' entry must carry no upstreamPaths, a converter keeps them: %+v", got)
+	}
+}

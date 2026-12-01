@@ -340,7 +340,11 @@ func renderModelEndpoint(e *gwmodels.ModelEndpoint, providers map[uuid.UUID]gwmo
 			entry.Provider = p.Handle
 		case t.Template != nil:
 			entry.Template = *t.Template
-			entry.UpstreamPaths = defaultTransformerPaths[*t.Template]
+			// A 'none' entry rewrites nothing, so the request goes upstream on the endpoint's own paths; the gateway
+			// refuses upstreamPaths on it.
+			if t.Type != "none" {
+				entry.UpstreamPaths = defaultTransformerPaths[*t.Template]
+			}
 		}
 		spec.Transformers = append(spec.Transformers, entry)
 	}
