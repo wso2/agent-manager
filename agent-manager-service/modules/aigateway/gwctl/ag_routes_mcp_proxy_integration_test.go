@@ -20,11 +20,13 @@ package gwctl_test
 
 import (
 	"net/http"
+	"net/http/httptest"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwerr"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwperm"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwspec"
 )
@@ -299,4 +301,38 @@ func TestMCPRoutesImportedProxyUpdateOrigin(t *testing.T) {
 	require.Equal(t, "gateway", origin)
 	require.Equal(t, a.gateway.UUID.String(), srcID)
 	require.Equal(t, a.gateway.DisplayName, srcName)
+}
+
+// An MCP proxy a gateway created keeps its runtime there: a PUT that changes it, a DELETE while the gateway runs it,
+// and any change to its scopes are 409s naming the gateway.
+func TestMCPRoutesImportedProxyRuntimeChangesAre409(t *testing.T) {
+	a := newINTAPI(t)
+	a.importArtifact(gatewayArtifactItem("Mcp", "github-tools", map[string]any{
+		"displayName": "GitHub Tools", "version": "v1.0", "context": "/github", "specVersions": []any{"2025-06-18"},
+		"upstream": map[string]any{"url": "https://api.githubcopilot.com/mcp"},
+	}, nil))
+	path := "/mcp-proxies/github-tools"
+	refused := gwerr.ErrManagedByGateway.Error() + " (gateway " + a.gateway.DisplayName + ")"
+
+	for name, call := range map[string]func(*testing.T) *httptest.ResponseRecorder{
+		"runtime change": func(t *testing.T) *httptest.ResponseRecorder {
+			return a.roundTrip(path, func(doc map[string]any) { specOf(t, doc)["context"] = "/moved" })
+		},
+		"delete": func(*testing.T) *httptest.ResponseRecorder { return a.do(http.MethodDelete, path, nil) },
+		"scope create": func(*testing.T) *httptest.ResponseRecorder {
+			return a.do(http.MethodPost, path+"/scopes", agScopeDoc("read", nil))
+		},
+		"scope update": func(*testing.T) *httptest.ResponseRecorder {
+			return a.do(http.MethodPut, path+"/scopes/read", agScopeDoc("read", nil))
+		},
+		"scope delete": func(*testing.T) *httptest.ResponseRecorder { return a.do(http.MethodDelete, path+"/scopes/read", nil) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			rec := call(t)
+			require.Equal(t, http.StatusConflict, rec.Code, rec.Body.String())
+			require.Equal(t, refused, errorMessage(t, rec))
+		})
+	}
+	got := expectInto[gwspec.McpProxyDocument](t, a.do(http.MethodGet, path, nil), http.StatusOK)
+	require.Equal(t, "/github", *got.Spec.Context, "the refused update changed nothing")
 }

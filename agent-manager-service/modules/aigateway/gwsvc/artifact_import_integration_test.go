@@ -46,6 +46,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwerr"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo/gwrepomocks"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsecret"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwtest"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/reconcile"
@@ -1696,4 +1697,39 @@ func TestImportProviderKeyRotationReapplies(t *testing.T) {
 	third.DeployedAt = at(second.DeployedAt.Add(time.Minute))
 	require.Empty(t, importOne(t, svc, gw, third).Error)
 	assert.EqualValues(t, 2, deployments())
+}
+
+// A store failure part-way through an MCP proxy's import fails that item and rolls it back: a first import leaves
+// nothing behind, and a failed update leaves the imported proxy as it was. The next push applies.
+func TestImportMCPStoreFailureRollsTheItemBack(t *testing.T) {
+	f := newImportFixture(t)
+	ouID := f.gw.OUID
+	endpoints := f.mcp.endpointRepo
+	storeDown := errors.New("endpoint store is down")
+	f.mcp.endpointRepo = &gwrepomocks.MCPProxyEndpointRepositoryMock{
+		CreateEndpointFunc: func(context.Context, *gorm.DB, *gwmodels.MCPProxyEndpoint) error { return storeDown },
+	}
+	first := mcpItem(t, mcpSpec(), ImportStatusDeployed)
+
+	assert.Equal(t, failedWith(importFailedMessage), importOne(t, f.svc, f.gw, first))
+	assert.Zero(t, orgRows(t, f.gdb, "mod_ai_gateway_artifacts", ouID), "the proxy is rolled back")
+	assert.Zero(t, orgRows(t, f.gdb, "mod_ai_gateway_gateway_imports", ouID))
+
+	f.mcp.endpointRepo = endpoints
+	require.Empty(t, importOne(t, f.svc, f.gw, first).Error)
+	p := importedMCP(t, f.gdb, ouID)
+	f.mcp.endpointRepo = &gwrepomocks.MCPProxyEndpointRepositoryMock{
+		DeleteEndpointFunc: func(context.Context, *gorm.DB, uuid.UUID) error { return storeDown },
+	}
+	spec := mcpSpec()
+	spec["context"] = "/moved"
+	second := mcpItem(t, spec, ImportStatusDeployed)
+	second.DeployedAt = at(first.DeployedAt.Add(time.Minute))
+
+	assert.Equal(t, failedWith(importFailedMessage), importOne(t, f.svc, f.gw, second))
+	kept := importedMCP(t, f.gdb, ouID)
+	require.NotNil(t, kept.Configuration.Context)
+	assert.Equal(t, "/github", *kept.Configuration.Context, "the failed update is rolled back")
+	assert.Equal(t, mcpBinding(t, p), mcpBinding(t, kept))
+	assert.Equal(t, configHash(t, f.svc, ouID, first), importRecord(t, f.gdb, ouID, p.UUID).ConfigHash)
 }

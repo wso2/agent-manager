@@ -241,3 +241,23 @@ func TestTemplateOrigin(t *testing.T) {
 	require.Equal(t, []any{"control_plane", nil}, origins[own])
 	require.Equal(t, []any{"gateway", gwID}, origins["acme-llm"])
 }
+
+// A template a gateway created is the gateway's: a PUT is a 409 naming the gateway, and a DELETE forgets it, since
+// no gateway runs a template on its own.
+func TestLLMRoutesImportedTemplateUpdateIs409(t *testing.T) {
+	a := newINTAPI(t)
+	a.importArtifact(gatewayArtifactItem("LlmProviderTemplate", "acme-llm", map[string]any{"displayName": "Acme LLM"}, nil))
+	path := llmTemplatesPath + "/acme-llm"
+
+	rec := a.do(http.MethodPut, path, llmTemplateDoc("acme-llm", map[string]any{"displayName": "Mine"}))
+
+	require.Equal(t, http.StatusConflict, rec.Code, rec.Body.String())
+	require.Equal(t, gwerr.ErrManagedByGateway.Error()+" (gateway "+a.gateway.DisplayName+")", errorMessage(t, rec))
+	got := expectInto[gwspec.LlmProviderTemplateDocument](t, a.do(http.MethodGet, path, nil), http.StatusOK)
+	require.Equal(t, "Acme LLM", got.Spec.DisplayName)
+
+	rec = a.do(http.MethodDelete, path, nil)
+	require.Equal(t, http.StatusNoContent, rec.Code, rec.Body.String())
+	rec = a.do(http.MethodGet, path, nil)
+	require.Equal(t, http.StatusNotFound, rec.Code, rec.Body.String())
+}

@@ -519,3 +519,18 @@ func TestLLMRoutesImportedProviderUpdateOrigin(t *testing.T) {
 	require.Equal(t, a.gateway.UUID.String(), srcID)
 	require.Equal(t, a.gateway.DisplayName, srcName)
 }
+
+// Restoring a deployment of a provider a gateway created is a 409 naming the gateway, and its deployment stays as the
+// gateway reported it.
+func TestLLMRoutesImportedProviderRestoreIs409(t *testing.T) {
+	a := newINTAPI(t)
+	id := a.importArtifact(importProviderItem("gemini-on-gw"))
+	before := a.gatewayStatus(id)
+
+	rec := a.do(http.MethodPost, "/llm-providers/"+id+"/deployments/restore"+
+		llmDeploymentQuery(before.DeploymentID.String(), a.gateway.UUID.String()), nil)
+
+	require.Equal(t, http.StatusConflict, rec.Code, rec.Body.String())
+	require.Equal(t, gwerr.ErrManagedByGateway.Error()+" (gateway "+a.gateway.DisplayName+")", errorMessage(t, rec))
+	require.Equal(t, before, a.gatewayStatus(id))
+}

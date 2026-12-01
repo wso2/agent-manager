@@ -22,6 +22,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"hash/crc32"
 	"strings"
 	"testing"
 
@@ -100,6 +101,33 @@ func TestDecodeImportArchiveTooManyItems(t *testing.T) {
 func TestDecodeImportArchiveNotJSON(t *testing.T) {
 	_, err := DecodeImportArchive(buildImportZip(t, map[string]string{"artifacts.json": "{"}))
 	assert.ErrorIs(t, err, ErrImportArchive)
+}
+
+// rawImportZip is a zip whose artifacts.json holds body as stored, under method and checksum.
+func rawImportZip(t *testing.T, method uint16, checksum uint32, body string) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	w, err := zw.CreateRaw(&zip.FileHeader{
+		Name: "artifacts.json", Method: method, CRC32: checksum,
+		CompressedSize64: uint64(len(body)), UncompressedSize64: uint64(len(body)),
+	})
+	require.NoError(t, err)
+	_, err = w.Write([]byte(body))
+	require.NoError(t, err)
+	require.NoError(t, zw.Close())
+	return buf.Bytes()
+}
+
+// An artifacts.json the zip can't inflate, by an unknown method or with a bad checksum, is an invalid archive.
+func TestDecodeImportArchiveUnreadableEntry(t *testing.T) {
+	_, err := DecodeImportArchive(rawImportZip(t, 99, crc32.ChecksumIEEE([]byte("[]")), "[]"))
+	require.ErrorIs(t, err, ErrImportArchive)
+	assert.Contains(t, err.Error(), "open artifacts.json")
+
+	_, err = DecodeImportArchive(rawImportZip(t, zip.Store, 1, "[]"))
+	require.ErrorIs(t, err, ErrImportArchive)
+	assert.Contains(t, err.Error(), "read artifacts.json")
 }
 
 var testHashKey = []byte("0123456789abcdef0123456789abcdef")

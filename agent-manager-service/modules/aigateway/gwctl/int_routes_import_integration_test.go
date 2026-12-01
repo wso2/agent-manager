@@ -192,6 +192,21 @@ func TestINTImportBadZip(t *testing.T) {
 	require.Contains(t, rec.Body.String(), "Invalid artifacts archive")
 }
 
+// A body that isn't a multipart form is a 400 and one over the size limit a 413, so the gateway doesn't take either
+// for a failure worth retrying.
+func TestINTImportUnreadableBody(t *testing.T) {
+	a := newINTAPI(t)
+	archive := importArchive(t, []any{importProviderItem(unique("p"))})
+
+	rec := intMultipart(t, a, archive, withHeader("Content-Type", "application/json"))
+	require.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
+	require.Contains(t, rec.Body.String(), "Invalid multipart form")
+
+	rec = intMultipart(t, a, bytes.Repeat([]byte{0}, 34<<20))
+	require.Equal(t, http.StatusRequestEntityTooLarge, rec.Code, rec.Body.String())
+	require.Contains(t, rec.Body.String(), "Artifacts body is too large")
+}
+
 // importSink keeps the audit events it is given.
 type importSink struct {
 	mu     sync.Mutex

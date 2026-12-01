@@ -20,12 +20,14 @@ package gwctl_test
 
 import (
 	"net/http"
+	"net/http/httptest"
 	"testing"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
 	"github.com/wso2/agent-manager/agent-manager-service/db/dbtest"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwerr"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwperm"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwspec"
 )
@@ -229,4 +231,50 @@ func TestLLMRoutesImportedProxyUpdateOrigin(t *testing.T) {
 	require.Equal(t, "gateway", origin)
 	require.Equal(t, a.gateway.UUID.String(), srcID)
 	require.Equal(t, a.gateway.DisplayName, srcName)
+}
+
+// A proxy a gateway created keeps its runtime there: a PUT that changes it, a DELETE while the gateway runs it, and
+// a deploy, undeploy or restore are 409s naming the gateway, and its deployment stays as the gateway reported it.
+func TestLLMRoutesImportedProxyRuntimeChangesAre409(t *testing.T) {
+	a := newINTAPI(t)
+	project := unique("proj")
+	dbtest.EnsureProject(t, a.db, a.org, project)
+	a.importArtifact(importProviderItem("p1"))
+	a.importArtifact(gatewayArtifactItem("LlmProxy", "x1", map[string]any{
+		"displayName": "Proxy x1", "version": "v1.0", "context": "/x1", "provider": map[string]any{"id": "p1"},
+	}, map[string]any{"gateway.api-platform.wso2.com/project-id": project}))
+	path := llmProxiesPath(project) + "/x1"
+	id := expectInto[gwspec.LLMProxyResponse](t, a.do(http.MethodGet, path, nil), http.StatusOK).Uuid
+	before := a.gatewayStatus(id)
+	query := llmDeploymentQuery(before.DeploymentID.String(), a.gateway.UUID.String())
+	refused := gwerr.ErrManagedByGateway.Error() + " (gateway " + a.gateway.DisplayName + ")"
+
+	for name, call := range map[string]func(*testing.T) *httptest.ResponseRecorder{
+		"runtime change": func(t *testing.T) *httptest.ResponseRecorder {
+			return a.roundTrip(path, func(doc map[string]any) {
+				cfg, _ := doc["configuration"].(map[string]any)
+				require.NotNil(t, cfg, "the proxy has a configuration: %v", doc)
+				cfg["context"] = "/moved"
+			})
+		},
+		"delete": func(*testing.T) *httptest.ResponseRecorder { return a.do(http.MethodDelete, path, nil) },
+		"deploy": func(*testing.T) *httptest.ResponseRecorder {
+			return a.do(http.MethodPost, path+"/deployments", map[string]any{"gatewayId": a.gateway.UUID.String()})
+		},
+		"undeploy": func(*testing.T) *httptest.ResponseRecorder {
+			return a.do(http.MethodPost, path+"/deployments/undeploy"+query, nil)
+		},
+		"restore": func(*testing.T) *httptest.ResponseRecorder {
+			return a.do(http.MethodPost, path+"/deployments/restore"+query, nil)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			rec := call(t)
+			require.Equal(t, http.StatusConflict, rec.Code, rec.Body.String())
+			require.Equal(t, refused, errorMessage(t, rec))
+		})
+	}
+	got := expectInto[gwspec.LLMProxyResponse](t, a.do(http.MethodGet, path, nil), http.StatusOK)
+	require.Equal(t, "/x1", *got.Configuration.Context, "the refused update changed nothing")
+	require.Equal(t, before, a.gatewayStatus(id), "the proxy stays as its gateway deployed it")
 }
