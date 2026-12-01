@@ -1,0 +1,77 @@
+openapi: 3.0.3
+info:
+  title: Governed Chrome Debug Agent
+  version: 0.1.0
+  description: >-
+    Chat with an agent that debugs web pages in Chrome. Every browser action
+    is checked by policy and recorded in an append-only ledger. The caller's
+    identity is taken from the JWT the API Platform Gateway forwards.
+paths:
+  /chat:
+    post:
+      summary: Send a message to the agent
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [message]
+              properties:
+                message:
+                  type: string
+                  example: "https://shop.example.com/checkout shows a blank page. Why?"
+                session_id:
+                  type: string
+                  description: Continue an existing session. Omit to start a new one.
+                mode:
+                  type: string
+                  enum: [observe, ask, guarded, auto]
+                  description: Lower the environment's permission mode for a new session. Never raises it.
+      responses:
+        "200":
+          description: The agent's reply
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  response: { type: string }
+                  session_id: { type: string }
+                  mode: { type: string }
+                  agent_version: { type: string }
+        "400": { description: Invalid request }
+        "401": { description: No user identity }
+        "404": { description: Session not found or not owned by the caller }
+        "409": { description: The session is already handling a message }
+        "429": { description: Too many active sessions }
+  /health:
+    get:
+      summary: Health check
+      responses:
+        "200":
+          description: The agent is running
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string }
+                  version: { type: string }
+                  mode: { type: string }
+  /sessions/{id}/kill:
+    post:
+      summary: Stop a session immediately and close its browser
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: The session was stopped }
+        "404": { description: Session not found or not owned by the caller }
+  /sessions/{id}/ledger:
+    get:
+      summary: Read the audit ledger of one session
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: Ledger records, oldest first }
+        "404": { description: Session not found or not owned by the caller }

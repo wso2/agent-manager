@@ -1,0 +1,3 @@
+data/
+*.md
+*_test.go
