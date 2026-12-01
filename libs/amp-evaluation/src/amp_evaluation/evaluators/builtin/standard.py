@@ -24,8 +24,9 @@ Type from annotation, not from Param's first arg.
 from __future__ import annotations
 
 import logging
-import re
 from typing import List, Optional, Set
+
+import regex
 
 from amp_evaluation.evaluators.base import BaseEvaluator
 from amp_evaluation.evaluators.params import Param
@@ -76,6 +77,21 @@ class AnswerLengthEvaluator(BaseEvaluator):
         )
 
 
+# Longest one pattern may run against an output. Python's re cannot be stopped once a pattern starts
+# backtracking, so one long output could otherwise hold up the whole run.
+PATTERN_TIMEOUT_SECONDS = 1.0
+
+
+def _search(pattern: str, text: str, case_sensitive: bool) -> Optional[bool]:
+    """Whether pattern matches text, or None when it ran past PATTERN_TIMEOUT_SECONDS."""
+    flags = 0 if case_sensitive else regex.IGNORECASE
+    try:
+        return regex.search(pattern, text, flags, timeout=PATTERN_TIMEOUT_SECONDS) is not None
+    except TimeoutError:
+        logger.warning("Pattern %r timed out after %ss", pattern, PATTERN_TIMEOUT_SECONDS)
+        return None
+
+
 class RequiredContentEvaluator(BaseEvaluator):
     """Evaluates if the output contains all required content."""
 
@@ -88,7 +104,8 @@ class RequiredContentEvaluator(BaseEvaluator):
 
     required_strings: Optional[List[str]] = Param(default=None, description="List of required strings")
     required_patterns: Optional[List[str]] = Param(
-        default=None, description="List of required regex patterns (Python re syntax)"
+        default=None,
+        description="List of required regex patterns (Python re syntax). A pattern still running after 1 second counts as missing.",
     )
     case_sensitive: bool = Param(default=False, description="Whether to use case-sensitive matching")
 
@@ -110,10 +127,14 @@ class RequiredContentEvaluator(BaseEvaluator):
                 missing_strings.append(required)
 
         missing_patterns = []
+        timed_out = []
         for pattern in self.required_patterns or []:
-            flags = 0 if self.case_sensitive else re.IGNORECASE
-            if not re.search(pattern, output, flags):
+            # A pattern that times out cannot show the content is there.
+            matched = _search(pattern, output, self.case_sensitive)
+            if matched is not True:
                 missing_patterns.append(pattern)
+            if matched is None:
+                timed_out.append(pattern)
 
         total_required = len(self.required_strings or []) + len(self.required_patterns or [])
         total_missing = len(missing_strings) + len(missing_patterns)
@@ -129,6 +150,8 @@ class RequiredContentEvaluator(BaseEvaluator):
             missing_info += f" Missing strings: {missing_strings}."
         if missing_patterns:
             missing_info += f" Missing patterns: {missing_patterns}."
+        if timed_out:
+            missing_info += f" Timed out: {timed_out}."
 
         return EvalResult(
             score=score,
@@ -146,7 +169,8 @@ class ProhibitedContentEvaluator(BaseEvaluator):
 
     prohibited_strings: Optional[List[str]] = Param(default=None, description="List of prohibited strings")
     prohibited_patterns: Optional[List[str]] = Param(
-        default=None, description="List of prohibited regex patterns (Python re syntax)"
+        default=None,
+        description="List of prohibited regex patterns (Python re syntax). A pattern still running after 1 second counts as found.",
     )
     case_sensitive: bool = Param(default=False, description="Whether to use case-sensitive matching")
     use_context_prohibited: bool = Param(default=True, description="Whether to use task.prohibited_content")
@@ -176,10 +200,14 @@ class ProhibitedContentEvaluator(BaseEvaluator):
                 found_strings.append(prohibited)
 
         found_patterns = []
+        timed_out = []
         for pattern in self.prohibited_patterns or []:
-            flags = 0 if self.case_sensitive else re.IGNORECASE
-            if re.search(pattern, output, flags):
+            # A pattern that times out cannot show the content is absent.
+            matched = _search(pattern, output, self.case_sensitive)
+            if matched is not False:
                 found_patterns.append(pattern)
+            if matched is None:
+                timed_out.append(pattern)
 
         total_found = len(found_strings) + len(found_patterns)
         passed = total_found == 0
@@ -192,6 +220,8 @@ class ProhibitedContentEvaluator(BaseEvaluator):
                 found_info.append(f"strings: {found_strings}")
             if found_patterns:
                 found_info.append(f"patterns: {found_patterns}")
+            if timed_out:
+                found_info.append(f"timed out: {timed_out}")
             explanation = f"Found {total_found} prohibited items ({', '.join(found_info)})"
 
         return EvalResult(
