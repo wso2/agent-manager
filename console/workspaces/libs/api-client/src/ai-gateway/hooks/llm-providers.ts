@@ -276,28 +276,38 @@ export function useDeleteLLMProvider() {
 
 // Proxies
 
+// proxyOrgKey names the signed-in org for a cache key. The file and no-auth
+// modes carry `orgId`; a ThunderID token carries the org as `ouHandle`.
+function proxyOrgKey(
+  userInfo: { orgId?: string; ouHandle?: string } | undefined,
+): string | undefined {
+  return userInfo?.orgId ?? userInfo?.ouHandle;
+}
+
 export function useListLLMProxies(
   params: ListLLMProxiesPathParams,
   query?: PaginationQuery,
 ) {
   const gatewayPresent = useUIModulePresent("ai-gateway");
-  const { getToken, userInfo } = useAuthHooks();
+  const { getToken, userInfo, isLoadingAccessToken } = useAuthHooks();
   return useApiQuery<LLMProxyListResponse>({
     // The org comes from the token, so it keys the cache: two orgs can share
-    // a project and proxy name.
-    queryKey: ["llm-proxies", userInfo?.orgId, params, query],
+    // a project and proxy name. Wait for the token claims, so nothing is
+    // cached under a key that has no org yet.
+    queryKey: ["llm-proxies", proxyOrgKey(userInfo), params, query],
     queryFn: () => listLLMProxies(params, query, getToken),
-    enabled: gatewayPresent && !!params.projName,
+    enabled: gatewayPresent && !isLoadingAccessToken && !!params.projName,
   });
 }
 
 export function useGetLLMProxy(params: GetLLMProxyPathParams) {
   const gatewayPresent = useUIModulePresent("ai-gateway");
-  const { getToken, userInfo } = useAuthHooks();
+  const { getToken, userInfo, isLoadingAccessToken } = useAuthHooks();
   return useApiQuery<LlmProxyDocument>({
-    queryKey: ["llm-proxy", userInfo?.orgId, params],
+    queryKey: ["llm-proxy", proxyOrgKey(userInfo), params],
     queryFn: () => getLLMProxy(params, getToken),
-    enabled: gatewayPresent && !!params.projName && !!params.proxyId,
+    enabled:
+      gatewayPresent && !isLoadingAccessToken && !!params.projName && !!params.proxyId,
   });
 }
 
@@ -452,11 +462,14 @@ export function useRevokeLLMProviderAPIKey() {
 
 export function useListLLMProxyAPIKeys(params: ListLLMProxyAPIKeysPathParams) {
   const gatewayPresent = useUIModulePresent("ai-gateway");
-  const { getToken, userInfo } = useAuthHooks();
+  const { getToken, userInfo, isLoadingAccessToken } = useAuthHooks();
   return useApiQuery<ListAPIKeysResponse>({
-    queryKey: ["llm-proxy-api-keys", userInfo?.orgId, params.projName, params.proxyId],
+    queryKey: [
+      "llm-proxy-api-keys", proxyOrgKey(userInfo), params.projName, params.proxyId,
+    ],
     queryFn: () => listLLMProxyAPIKeys(params, getToken),
-    enabled: gatewayPresent && !!(params.projName && params.proxyId),
+    enabled:
+      gatewayPresent && !isLoadingAccessToken && !!(params.projName && params.proxyId),
   });
 }
 
