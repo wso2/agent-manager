@@ -104,6 +104,13 @@ func decodeAgentConfigDocument(body []byte, k agentConfigKind, project string) (
 		if strings.TrimSpace(target) != "" {
 			return doc, "", fmt.Errorf("%w: set spec.providerName or spec.modelName, not both", gwconv.ErrDocument)
 		}
+		// Per-agent policies and resilience live on the agent's own LLM proxy, which only a provider binding
+		// gets; a Model binding calls the shared Model, so they would be dropped. Refuse them before anything is
+		// written, rather than answer 201 for limits that never apply.
+		if c := doc.Spec.Configuration; c != nil && (len(c.Policies) > 0 || c.Resilience != nil) {
+			return doc, "", fmt.Errorf("%w: spec.configuration (per-agent policies and resilience) applies to LLM provider bindings only; "+
+				"a Model binding has no per-agent route. Set limits on the Model or its endpoint", gwconv.ErrDocument)
+		}
 		return doc, doc.Spec.ModelName, nil
 	}
 	if strings.TrimSpace(target) == "" {
