@@ -5458,6 +5458,49 @@ paths:
             application/json:
               schema:
                 "$ref": "#/components/schemas/ErrorResponse"
+  /models/{modelId}/consumers:
+    parameters:
+    - name: modelId
+      in: path
+      required: true
+      description: The Model's name (metadata.name) or UUID (metadata.uid)
+      schema:
+        type: string
+    get:
+      tags:
+      - Models
+      summary: List the consumers of a Model
+      description: |
+        The agent model configurations bound to the Model (spec.modelName), one item per configuration: the agent,
+        its project, the configuration, the endpoint it calls and the Model key AMP issued it. Use it to see who a
+        change affects before making it, and for "used by" views. The counterpart of an LLM provider's consumers.
+        Keys issued by hand on the Model's API keys are not consumers: AMP does not know who uses them.
+      operationId: listModelConsumers
+      responses:
+        '200':
+          description: The Model's consumers
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ModelConsumerListResponse"
+        '404':
+          description: Not found
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
   /models/{modelId}/api-keys:
     parameters:
     - name: modelId
@@ -7633,6 +7676,50 @@ components:
         $ref: "#/components/schemas/DeploymentDetailsResponse"
       description: Map of environment names to deployment details. Keys are ordered according to deployment pipeline sequence.
 
+    ModelConsumerListResponse:
+      type: object
+      required:
+      - consumers
+      - total
+      properties:
+        consumers:
+          type: array
+          items:
+            "$ref": "#/components/schemas/ModelConsumerItem"
+        total:
+          type: integer
+          format: int32
+          description: Total number of consumers
+    ModelConsumerItem:
+      type: object
+      description: An agent model configuration bound to the Model.
+      required:
+      - consumerType
+      - consumerName
+      - projectName
+      - configurationName
+      - endpointName
+      properties:
+        consumerType:
+          type: string
+          enum:
+          - agent
+          description: The kind of consumer; always an agent
+        consumerName:
+          type: string
+          description: Name of the agent
+        projectName:
+          type: string
+          description: The agent's project
+        configurationName:
+          type: string
+          description: The agent model configuration (metadata.name) that binds the Model
+        endpointName:
+          type: string
+          description: The model endpoint the agent calls
+        apiKeyName:
+          type: string
+          description: The Model key AMP issued the configuration (managed from the configuration)
     BoundAgentBindings:
       type: object
       description: additionalData of a 409 MODEL_IN_USE / MODEL_ENDPOINT_IN_USE for a change that would break bound agents.

@@ -402,3 +402,31 @@ func TestModelKeyRoutesRefuseAgentManagedKeys(t *testing.T) {
 		t.Fatalf("a create with an agent key's name: got %v", err)
 	}
 }
+
+func TestListModelConsumers(t *testing.T) {
+	m1 := uuid.New()
+	s := boundModelService(m1)
+	s.bindings = func(context.Context, string) ([]ModelBindingUse, error) {
+		return []ModelBindingUse{
+			{ModelID: m1, Endpoint: "openai", AgentID: "support-agent", Project: "care", Config: "llm", KeyName: "agent-support-agent-llm-default"},
+			// The same configuration in a second environment is one consumer.
+			{ModelID: m1, Endpoint: "openai", AgentID: "support-agent", Project: "care", Config: "llm", KeyName: "agent-support-agent-llm-staging"},
+			{ModelID: m1, Endpoint: "partners", AgentID: "billing-agent", Project: "billing", Config: "llm"},
+			{ModelID: uuid.New(), Endpoint: "openai", AgentID: "other-agent", Project: "care", Config: "llm"},
+		}, nil
+	}
+	got, err := s.ListModelConsumers(context.Background(), "org", m1)
+	if err != nil || len(got) != 2 {
+		t.Fatalf("want the two configurations bound to the Model, got %+v, %v", got, err)
+	}
+	if got[0].AgentName != "support-agent" || got[0].ProjectName != "care" || got[0].APIKeyName == "" || got[1].Endpoint != "partners" {
+		t.Fatalf("consumers: %+v", got)
+	}
+	none := &ModelService{repo: modelTestRepo(false)}
+	none.repo.(*gwrepomocks.ModelRepositoryMock).GetModelFunc = func(context.Context, string, uuid.UUID) (*gwmodels.Model, error) {
+		return &gwmodels.Model{}, nil
+	}
+	if got, err := none.ListModelConsumers(context.Background(), "org", m1); err != nil || got == nil || len(got) != 0 {
+		t.Fatalf("no binding lookup: want an empty list, got %+v, %v", got, err)
+	}
+}

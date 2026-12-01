@@ -372,6 +372,7 @@ type ModelBindingUse struct {
 	ModelID  uuid.UUID
 	Endpoint string
 	AgentID  string
+	Project  string
 	Config   string
 	KeyName  string
 }
@@ -416,7 +417,7 @@ func modelBindingUses(ctx context.Context, db *gorm.DB, where string, args ...in
 	out := make([]ModelBindingUse, 0, len(rows))
 	for _, r := range rows {
 		c := byID[r.ConfigID]
-		out = append(out, ModelBindingUse{ModelID: r.ModelID, Endpoint: r.EndpointHandle, AgentID: c.AgentID, Config: c.Name, KeyName: r.KeyName})
+		out = append(out, ModelBindingUse{ModelID: r.ModelID, Endpoint: r.EndpointHandle, AgentID: c.AgentID, Project: c.ProjectName, Config: c.Name, KeyName: r.KeyName})
 	}
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].AgentID != out[j].AgentID {

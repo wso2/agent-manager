@@ -194,6 +194,45 @@ func (s *ModelService) boundUses(ctx context.Context, ouID string, match func(Mo
 	return out, nil
 }
 
+// ModelConsumer is an agent model configuration that binds a Model: who calls it, through which endpoint, with
+// which key.
+type ModelConsumer struct {
+	AgentName         string
+	ProjectName       string
+	ConfigurationName string
+	Endpoint          string
+	APIKeyName        string
+}
+
+// ListModelConsumers lists the agent model configurations bound to a Model, one per configuration, for impact
+// checks before a change and the "used by" views; the counterpart of an LLM provider's consumers.
+func (s *ModelService) ListModelConsumers(ctx context.Context, ouID string, modelID uuid.UUID) ([]ModelConsumer, error) {
+	if _, err := s.repo.GetModel(ctx, ouID, modelID); err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, gwerr.ErrModelNotFound
+		}
+		return nil, fmt.Errorf("failed to get model: %w", err)
+	}
+	out := []ModelConsumer{}
+	if s.bindings == nil {
+		return out, nil
+	}
+	all, err := s.bindings(ctx, ouID)
+	if err != nil {
+		return nil, err
+	}
+	seen := map[string]bool{}
+	for _, b := range all {
+		key := b.Project + "/" + b.AgentID + "/" + b.Config
+		if b.ModelID != modelID || seen[key] {
+			continue
+		}
+		seen[key] = true
+		out = append(out, ModelConsumer{AgentName: b.AgentID, ProjectName: b.Project, ConfigurationName: b.Config, Endpoint: b.Endpoint, APIKeyName: b.KeyName})
+	}
+	return out, nil
+}
+
 // SetInUseCheck sets how a Model delete finds the agent model configurations still using it.
 func (s *ModelService) SetInUseCheck(fn func(ctx context.Context, ouID string, modelID uuid.UUID) ([]string, error)) {
 	s.inUse = fn

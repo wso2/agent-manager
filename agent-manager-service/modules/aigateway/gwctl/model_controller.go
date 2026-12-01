@@ -44,6 +44,7 @@ type ModelController interface {
 	CreateModel(w http.ResponseWriter, r *http.Request)
 	GetModel(w http.ResponseWriter, r *http.Request)
 	UpdateModel(w http.ResponseWriter, r *http.Request)
+	ListModelConsumers(w http.ResponseWriter, r *http.Request)
 	DeleteModel(w http.ResponseWriter, r *http.Request)
 	ListModelAPIKeys(w http.ResponseWriter, r *http.Request)
 	CreateModelAPIKey(w http.ResponseWriter, r *http.Request)
@@ -477,6 +478,31 @@ func (c *modelController) DeleteModel(w http.ResponseWriter, r *http.Request) {
 }
 
 // --- Model API keys ------------------------------------------------------------------------------------------------
+
+// ListModelConsumers handles GET /models/{modelId}/consumers: the agent model configurations bound to the Model.
+func (c *modelController) ListModelConsumers(w http.ResponseWriter, r *http.Request) {
+	id, ok := c.modelID(w, r, "list model consumers")
+	if !ok {
+		return
+	}
+	consumers, err := c.models.ListModelConsumers(r.Context(), modkit.OrgID(r.Context()), id)
+	if err != nil {
+		writeModelError(w, r, "list model consumers", err)
+		return
+	}
+	items := make([]gwspec.ModelConsumerItem, 0, len(consumers))
+	for _, m := range consumers {
+		item := gwspec.ModelConsumerItem{
+			ConsumerType: "agent", ConsumerName: m.AgentName, ProjectName: m.ProjectName,
+			ConfigurationName: m.ConfigurationName, EndpointName: m.Endpoint,
+		}
+		if m.APIKeyName != "" {
+			item.ApiKeyName = strPtr(m.APIKeyName)
+		}
+		items = append(items, item)
+	}
+	httpx.WriteSuccessResponse(w, http.StatusOK, gwspec.ModelConsumerListResponse{Consumers: items, Total: int32(len(items))})
+}
 
 func (c *modelController) ListModelAPIKeys(w http.ResponseWriter, r *http.Request) {
 	id, ok := c.modelID(w, r, "list model API keys")
