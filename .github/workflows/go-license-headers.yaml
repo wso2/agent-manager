@@ -1,0 +1,41 @@
+name: Go License Headers
+
+# agent-manager-service and agent-manager-observer check headers in their
+# own lint jobs; this covers the Go modules that have no lint job.
+on:
+  pull_request:
+    branches: ["amp-2.x"]
+    paths:
+      - "cli/**"
+      - "test/e2e/**"
+      - "agent-manager-service/.github/copyright_header.tmpl"
+      - ".github/workflows/go-license-headers.yaml"
+
+permissions:
+  contents: read
+
+jobs:
+  goheader:
+    name: License headers (${{ matrix.module }})
+    runs-on:
+      - codebuild-wso2_agent-manager-${{ github.run_id }}-${{ github.run_attempt }}
+    strategy:
+      fail-fast: false
+      matrix:
+        module: [cli, test/e2e]
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Setup Go
+        uses: ./.github/actions/setup-go
+
+      - name: Install pinned lint tools (tools.mk)
+        run: make tools-lint
+
+      - name: Run goheader
+        uses: golangci/golangci-lint-action@v9
+        with:
+          install-mode: none
+          working-directory: ${{ matrix.module }}
+          args: --enable-only goheader
