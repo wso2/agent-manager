@@ -414,63 +414,6 @@ jobs:
           TARGET_RELEASE: ${{ inputs.target_version }}
         shell: bash
 
-      - name: Generate release body
-        id: release-body
-        run: |
-          CONFIG_FILE=".github/release-config.json"
-
-          {
-            echo "## Release amp/v${VERSION}"
-            echo ""
-            echo "### Docker Images"
-
-            jq -r '.images[].name' "$CONFIG_FILE" | while read -r name; do
-              echo "- \`${REGISTRY}/${REGISTRY_ORG}/${name}:v${VERSION}\`"
-            done
-
-            echo ""
-            echo "### Run it"
-            echo "\`wso2-agent-manager-standalone-${VERSION}.tar.gz\` is the Docker Compose bundle, pinned to the images above:"
-            echo '```'
-            echo "curl -fsSLO https://github.com/${REPO_OWNER}/agent-manager/releases/download/amp/v${VERSION}/wso2-agent-manager-standalone-${VERSION}.tar.gz"
-            echo "tar xzf wso2-agent-manager-standalone-${VERSION}.tar.gz && cd standalone"
-            echo "cp .env.example .env && docker compose up -d --wait"
-            echo '```'
-            # The bundle step runs the release ref's own script; one from before
-            # the .zip bundle writes only the .tar.gz.
-            if grep -q '\.zip' .github/scripts/build-standalone-bundle.sh; then
-              echo "On Windows, in PowerShell, use the \`.zip\` copy:"
-              echo '```powershell'
-              echo "Invoke-WebRequest -Uri https://github.com/${REPO_OWNER}/agent-manager/releases/download/amp/v${VERSION}/wso2-agent-manager-standalone-${VERSION}.zip -OutFile wso2-agent-manager-standalone-${VERSION}.zip"
-              echo "Expand-Archive wso2-agent-manager-standalone-${VERSION}.zip -DestinationPath . ; Set-Location standalone"
-              echo "Copy-Item .env.example .env ; docker compose up -d --wait"
-              echo '```'
-            fi
-            if [ -f .github/scripts/build-amp-archives.sh ]; then
-              echo ""
-              echo "### Binaries"
-              echo "\`amp\` with the console embedded. The Linux archives are what you build your own \`amp\` image from (\`standalone/image\` in the bundle):"
-              echo ""
-              for t in linux_amd64.tar.gz linux_arm64.tar.gz darwin_amd64.tar.gz darwin_arm64.tar.gz windows_amd64.zip; do
-                echo "- \`amp_v${VERSION}_${t}\`"
-              done
-              echo ""
-              echo "Verify a download with \`sha256sum -c --ignore-missing checksums.txt\` (on macOS, \`shasum -a 256 -c --ignore-missing checksums.txt\`)."
-            fi
-          } > /tmp/release-body.md
-
-          {
-            echo "body<<RELEASE_BODY_EOF"
-            cat /tmp/release-body.md
-            echo "RELEASE_BODY_EOF"
-          } >> $GITHUB_OUTPUT
-        env:
-          VERSION: ${{ inputs.target_version }}
-          # The published URLs follow the repository, not REGISTRY_ORG, which
-          # names a registry namespace and need not match the GitHub owner.
-          REPO_OWNER: ${{ github.repository_owner }}
-        shell: bash
-
       - name: Package the standalone bundle
         run: |
           bash .github/scripts/build-standalone-bundle.sh \
@@ -501,6 +444,63 @@ jobs:
             --output-dir dist/
         env:
           TARGET_RELEASE: ${{ inputs.target_version }}
+        shell: bash
+
+      - name: Generate release body
+        id: release-body
+        run: |
+          CONFIG_FILE=".github/release-config.json"
+
+          {
+            echo "## Release amp/v${VERSION}"
+            echo ""
+            echo "### Docker Images"
+
+            jq -r '.images[].name' "$CONFIG_FILE" | while read -r name; do
+              echo "- \`${REGISTRY}/${REGISTRY_ORG}/${name}:v${VERSION}\`"
+            done
+
+            echo ""
+            echo "### Run it"
+            echo "\`wso2-agent-manager-standalone-${VERSION}.tar.gz\` is the Docker Compose bundle, pinned to the images above:"
+            echo '```'
+            echo "curl -fsSLO https://github.com/${REPO_OWNER}/agent-manager/releases/download/amp/v${VERSION}/wso2-agent-manager-standalone-${VERSION}.tar.gz"
+            echo "tar xzf wso2-agent-manager-standalone-${VERSION}.tar.gz && cd standalone"
+            echo "cp .env.example .env && docker compose up -d --wait"
+            echo '```'
+            # Written after packaging, from what is in dist/: a release cut from a
+            # ref older than the .zip bundle has only the .tar.gz.
+            if [ -f "dist/wso2-agent-manager-standalone-${VERSION}.zip" ]; then
+              echo "On Windows, in PowerShell, use the \`.zip\` copy:"
+              echo '```powershell'
+              echo "Invoke-WebRequest -Uri https://github.com/${REPO_OWNER}/agent-manager/releases/download/amp/v${VERSION}/wso2-agent-manager-standalone-${VERSION}.zip -OutFile wso2-agent-manager-standalone-${VERSION}.zip"
+              echo "Expand-Archive wso2-agent-manager-standalone-${VERSION}.zip -DestinationPath . ; Set-Location standalone"
+              echo "Copy-Item .env.example .env ; docker compose up -d --wait"
+              echo '```'
+            fi
+            if ls dist/amp_v"${VERSION}"_* >/dev/null 2>&1; then
+              echo ""
+              echo "### Binaries"
+              echo "\`amp\` with the console embedded. The Linux archives are what you build your own \`amp\` image from (\`standalone/image\` in the bundle):"
+              echo ""
+              for t in linux_amd64.tar.gz linux_arm64.tar.gz darwin_amd64.tar.gz darwin_arm64.tar.gz windows_amd64.zip; do
+                echo "- \`amp_v${VERSION}_${t}\`"
+              done
+              echo ""
+              echo "Verify a download with \`sha256sum -c --ignore-missing checksums.txt\` (on macOS, \`shasum -a 256 -c --ignore-missing checksums.txt\`)."
+            fi
+          } > /tmp/release-body.md
+
+          {
+            echo "body<<RELEASE_BODY_EOF"
+            cat /tmp/release-body.md
+            echo "RELEASE_BODY_EOF"
+          } >> $GITHUB_OUTPUT
+        env:
+          VERSION: ${{ inputs.target_version }}
+          # The published URLs follow the repository, not REGISTRY_ORG, which
+          # names a registry namespace and need not match the GitHub owner.
+          REPO_OWNER: ${{ github.repository_owner }}
         shell: bash
 
       - name: Create GitHub release
