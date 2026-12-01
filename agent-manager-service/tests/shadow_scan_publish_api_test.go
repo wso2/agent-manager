@@ -132,14 +132,24 @@ func TestShadowScanPublishThroughTheRouteStack(t *testing.T) {
 		"agents":[{"externalId":"acme/agent:agent.py","name":"agent","repository":"agent",
 		"attributes":{"reviewedBy":"rules"},
 		"evidence":[{"code":"github.d2_agent_import","source":"agent.py","observed":{}}]}]}`
-	publish := func(claims *jwtassertion.TokenClaims) (int, string) {
+	send := func(path, body string, claims *jwtassertion.TokenClaims) (int, string) {
 		current = claims
-		req := httptest.NewRequest(http.MethodPost, "/api/v1/shadow-agent-publisher/scans/"+scan.ID.String()+"/results",
-			strings.NewReader(body))
+		req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
 		req.Header.Set("Content-Type", "application/json")
 		rr := httptest.NewRecorder()
 		app.ServeHTTP(rr, req)
 		return rr.Code, rr.Body.String()
+	}
+	publishBodyTo := func(scanID uuid.UUID, body string, claims *jwtassertion.TokenClaims) (int, string) {
+		return send("/api/v1/shadow-agent-publisher/scans/"+scanID.String()+"/results", body, claims)
+	}
+	publishTo := func(scanID uuid.UUID, claims *jwtassertion.TokenClaims) (int, string) {
+		return publishBodyTo(scanID, body, claims)
+	}
+	publish := func(claims *jwtassertion.TokenClaims) (int, string) { return publishTo(scan.ID, claims) }
+	adminClaims := &jwtassertion.TokenClaims{
+		Sub: "admin-user", OuId: ouID, OuHandle: "acme-org", ClientID: "amp-console", Scope: adminScopes(),
+		RegisteredClaims: exp,
 	}
 
 	refused := map[string]*jwtassertion.TokenClaims{
@@ -187,6 +197,8 @@ func TestShadowScanPublishThroughTheRouteStack(t *testing.T) {
 	got, err = repo.GetScan(ctx, ouID, scan.ID)
 	require.NoError(t, err)
 	assert.Equal(t, models.ShadowScanSucceeded, got.Status)
+	bodySum := sha256.Sum256([]byte(body))
+	assert.Equal(t, bodySum[:], got.PublishBodySHA256, "the publish's body hash is stored with the scan")
 	require.Len(t, got.Results, 1)
 	assert.Equal(t, []string{"agent"}, got.Results[0].ScannedRepositories, "acme/agent and agent are one repository")
 	rows, _, err := repo.ListFindings(ctx, ouID, repositories.ShadowFindingFilter{Limit: 10})
@@ -194,14 +206,51 @@ func TestShadowScanPublishThroughTheRouteStack(t *testing.T) {
 	require.Len(t, rows, 1)
 	assert.Equal(t, "agent", rows[0].Scope)
 
-	// The same token cannot publish twice.
-	code, resp = publish(current)
+	// A repeat by the same token with the same body (the scan command
+	// retries when the answer was lost) gets the saved outcome and writes
+	// nothing; a different body is refused.
+	code, resp = publishBodyTo(scan.ID, `{"complete":true,"scannedRepositories":["acme/agent"]}`, current)
 	assert.Equal(t, http.StatusConflict, code, resp)
 	assert.Contains(t, resp, "already published")
+	code, resp = publish(current)
+	require.Equal(t, http.StatusOK, code, resp)
+	assert.Contains(t, resp, `"status":"succeeded"`)
+	assert.Contains(t, resp, `"findingsCount":1`)
+	again, err := repo.GetScan(ctx, ouID, scan.ID)
+	require.NoError(t, err)
+	assert.Equal(t, got.UpdatedAt, again.UpdatedAt, "the repeat does not touch the scan")
+	assert.Equal(t, got.Results, again.Results)
+	againRows, _, err := repo.ListFindings(ctx, ouID, repositories.ShadowFindingFilter{Limit: 10})
+	require.NoError(t, err)
+	require.Len(t, againRows, 1)
+	assert.Equal(t, rows[0].LastSeenAt, againRows[0].LastSeenAt, "the repeat does not touch the agents")
 
 	got, err = repo.GetScan(ctx, ouID, otherScan.ID)
 	require.NoError(t, err)
 	assert.Equal(t, models.ShadowScanPending, got.Status, "the other scan is untouched")
+
+	// A scan that ended without results still refuses its own token.
+	cancelled, err := repo.CancelPendingScan(ctx, ouID, otherScan.ID, time.Now())
+	require.NoError(t, err)
+	require.True(t, cancelled)
+	raw = otherScanToken
+	code, resp = publishTo(otherScan.ID, scanTokenClaims)
+	assert.Equal(t, http.StatusConflict, code, resp)
+	assert.Contains(t, resp, models.ShadowScanCancelledMessage)
+
+	// A scan whose results file was uploaded from the console stores no body
+	// hash, so its scan token's publish of the same body is refused.
+	const uploadedScanToken = "scan-token-3"
+	uploaded := pendingScanWithToken(t, repo, ouID, conn.ID, uploadedScanToken)
+	code, resp = send("/api/v1/orgs/acme-org/shadow-agents/scans/"+uploaded.ID.String()+"/results", body, adminClaims)
+	require.Equal(t, http.StatusOK, code, resp)
+	got, err = repo.GetScan(ctx, ouID, uploaded.ID)
+	require.NoError(t, err)
+	assert.Nil(t, got.PublishBodySHA256, "a console upload stores no body hash")
+	raw = uploadedScanToken
+	code, resp = publishTo(uploaded.ID, scanTokenClaims)
+	assert.Equal(t, http.StatusConflict, code, resp)
+	assert.Contains(t, resp, "already published")
 }
 
 // TestShadowScanUploadByAUserThroughTheRouteStack uploads a results file the

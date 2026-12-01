@@ -61,15 +61,20 @@ var ErrShadowScanPublishDisabled = fmt.Errorf("%w: source code scan publishing i
 // ErrShadowScanPublishDisabled while source code scans are turned off, and
 // with utils.ErrShadowScanTokenExpired for a scan older than a scan token
 // lives, and with utils.ErrShadowScanTokenNotForScan unless the request's
-// token is the one issued for this scan.
+// token is the one issued for this scan. bodySHA256 is the SHA-256 of the
+// request body, stored with the results. A repeat of the publish that
+// finished the scan, with that token and the same body (the scan command
+// retries when the answer to its publish was lost), writes nothing and
+// answers with the scan's saved status and agent count; any other publish to
+// a finished scan is refused.
 func (s *shadowAgentService) PublishRunnerScan(
-	ctx context.Context, ouID string, scanID uuid.UUID, req *models.PublishShadowScanRequest,
+	ctx context.Context, ouID string, scanID uuid.UUID, req *models.PublishShadowScanRequest, bodySHA256 []byte,
 ) (*models.PublishShadowScanResponse, error) {
 	// The publish comes from a machine client with an organization's scan
 	// token and changes the organization's agents: no RBAC user is behind it.
 	scanToken := jwtassertion.GetJWTFromContext(ctx)
 	checkToken := func(scan *models.ShadowScan) error { return checkShadowScanToken(scan, scanToken) }
-	return s.publishRunnerScan(ctx, ouID, scanID, req, s.now().UTC().Add(-shadowScanTokenLife), checkToken,
+	return s.publishRunnerScan(ctx, ouID, scanID, req, s.now().UTC().Add(-shadowScanTokenLife), checkToken, bodySHA256,
 		audit.SurfaceOpt(audit.SurfacePublisher),
 		audit.Actor(audit.ActorService, buildTokenClientID(ctx), ""),
 		audit.AuthMethod("shadow-scan-token"),
@@ -83,7 +88,7 @@ func (s *shadowAgentService) PublishRunnerScan(
 func (s *shadowAgentService) UploadRunnerScanResults(
 	ctx context.Context, ouID string, scanID uuid.UUID, req *models.PublishShadowScanRequest,
 ) (*models.PublishShadowScanResponse, error) {
-	return s.publishRunnerScan(ctx, ouID, scanID, req, time.Time{}, nil)
+	return s.publishRunnerScan(ctx, ouID, scanID, req, time.Time{}, nil, nil)
 }
 
 // checkShadowScanToken refuses a publish whose scan token was not issued for
@@ -104,10 +109,13 @@ func checkShadowScanToken(scan *models.ShadowScan, token string) error {
 // publishRunnerScan saves the results for the scan. A scan created at or
 // before tokenExpiredCreatedBy is refused (the zero time refuses none).
 // checkToken, when set, refuses a scan the caller's token was not issued for.
-// actor names who sent them in the audit record.
+// bodySHA256, set for a scan command's publish, is stored with the results;
+// a repeat with the same hash gets the saved outcome. actor names who sent
+// them in the audit record.
 func (s *shadowAgentService) publishRunnerScan(
 	ctx context.Context, ouID string, scanID uuid.UUID, req *models.PublishShadowScanRequest,
-	tokenExpiredCreatedBy time.Time, checkToken func(*models.ShadowScan) error, actor ...audit.Option,
+	tokenExpiredCreatedBy time.Time, checkToken func(*models.ShadowScan) error, bodySHA256 []byte,
+	actor ...audit.Option,
 ) (*models.PublishShadowScanResponse, error) {
 	if !s.runner.Enabled {
 		return nil, ErrShadowScanPublishDisabled
@@ -130,6 +138,9 @@ func (s *shadowAgentService) publishRunnerScan(
 	connID, err := uuid.Parse(scan.ConnectionIDs[0])
 	if err != nil {
 		return nil, fmt.Errorf("%w: not a source code scan", utils.ErrShadowScanNotFound)
+	}
+	if checkToken != nil && shadowRepeatPublish(scan, bodySHA256) {
+		return shadowPublishedResponse(scan), nil
 	}
 	if err := repositories.ShadowScanNotPendingError(scan); err != nil {
 		return nil, err
@@ -175,11 +186,21 @@ func (s *shadowAgentService) publishRunnerScan(
 	if err != nil {
 		return nil, err
 	}
-	n, err := s.repo.PublishScanResults(ctx, repositories.ShadowScanPublish{
+	// The save runs to its end even when the sender goes away (a scan
+	// command's read timeout, a dropped link): it commits, and the sender's
+	// retry gets the saved outcome instead of saving it all again.
+	saveCtx := context.WithoutCancel(ctx)
+	n, err := s.repo.PublishScanResults(saveCtx, repositories.ShadowScanPublish{
 		Apply: apply, Status: status, Result: result, FinishedAt: now,
-		TokenExpiredCreatedBy: tokenExpiredCreatedBy,
+		TokenExpiredCreatedBy: tokenExpiredCreatedBy, BodySHA256: bodySHA256,
 	})
-	attempt.Complete(ctx, err)
+	attempt.Complete(saveCtx, err)
+	if err != nil && checkToken != nil && errors.Is(err, utils.ErrShadowScanNotPending) {
+		// A repeat publish that waited for the first one to commit.
+		if done, getErr := s.GetScan(saveCtx, ouID, scanID); getErr == nil && shadowRepeatPublish(done, bodySHA256) {
+			return shadowPublishedResponse(done), nil
+		}
+	}
 	if err != nil {
 		switch {
 		case errors.Is(err, gorm.ErrRecordNotFound):
@@ -193,10 +214,26 @@ func (s *shadowAgentService) publishRunnerScan(
 	}
 	// The results are saved; possible duplicates across connections are
 	// recomputed as after a cloud scan, and a failure there is only logged.
-	if err := correlateShadowOrg(context.WithoutCancel(ctx), s.repo, ouID, now); err != nil {
+	if err := correlateShadowOrg(saveCtx, s.repo, ouID, now); err != nil {
 		s.logger.Error("Failed to correlate agents across connections", "ouID", ouID, "scanId", scan.ID, "error", err)
 	}
 	return &models.PublishShadowScanResponse{ScanID: scan.ID.String(), Status: status, FindingsCount: n}, nil
+}
+
+// shadowRepeatPublish reports whether a scan command's publish whose body
+// has the SHA-256 bodySHA256 repeats the publish that finished scan. A scan
+// finished by a console upload stores no hash, so no publish repeats it.
+func shadowRepeatPublish(scan *models.ShadowScan, bodySHA256 []byte) bool {
+	return len(bodySHA256) == sha256.Size && repositories.ShadowScanPublished(scan) &&
+		subtle.ConstantTimeCompare(scan.PublishBodySHA256, bodySHA256) == 1
+}
+
+// shadowPublishedResponse is the answer to a repeat publish to scan, which
+// already has its results.
+func shadowPublishedResponse(scan *models.ShadowScan) *models.PublishShadowScanResponse {
+	return &models.PublishShadowScanResponse{
+		ScanID: scan.ID.String(), Status: scan.Status, FindingsCount: scan.FindingsCount,
+	}
 }
 
 func checkShadowPublishLimits(req *models.PublishShadowScanRequest) error {

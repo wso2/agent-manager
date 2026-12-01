@@ -87,6 +87,10 @@ type ShadowScanPublish struct {
 	// may only be uploaded from the console. The zero time (a console upload)
 	// limits none.
 	TokenExpiredCreatedBy time.Time
+	// BodySHA256 is, for a publish with a scan token, the SHA-256 of its
+	// request body, stored with the scan so a repeat of the same publish can
+	// be told apart from a different one. Nil (a console upload) stores none.
+	BodySHA256 []byte
 }
 
 // ShadowFindingFilter selects agents.
@@ -936,9 +940,10 @@ func (r *shadowAgentRepository) PublishScanResults(ctx context.Context, in Shado
 			return err
 		}
 		return tx.Exec(`UPDATE shadow_scans SET status = ?, results = ?::jsonb, findings_count = ?,
-				started_at = COALESCE(started_at, created_at), finished_at = ?, claimed_until = NULL, updated_at = NOW()
+				started_at = COALESCE(started_at, created_at), finished_at = ?, claimed_until = NULL, updated_at = NOW(),
+				publish_body_sha256 = ?
 			WHERE ou_id = ? AND id = ?`,
-			in.Status, results, n, in.FinishedAt, ap.OUID, ap.ScanID).Error
+			in.Status, results, n, in.FinishedAt, in.BodySHA256, ap.OUID, ap.ScanID).Error
 	})
 	return written, err
 }
@@ -1067,6 +1072,22 @@ func (r *shadowAgentRepository) SaveUploadedScan(
 		return nil
 	})
 	return written, err
+}
+
+// ShadowScanPublished reports whether s is a source code scan that finished
+// with published or uploaded results: it is not pending, and it did not end
+// without results (expired, cancelled, superseded, or its connection was
+// deleted).
+func ShadowScanPublished(s *models.ShadowScan) bool {
+	if s.Status == models.ShadowScanPending {
+		return false
+	}
+	for _, r := range s.Results {
+		if models.ShadowScanEndedWithoutResults(r.Message) {
+			return false
+		}
+	}
+	return true
 }
 
 // ShadowScanNotPendingError returns nil for a pending scan,

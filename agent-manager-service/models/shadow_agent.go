@@ -263,6 +263,11 @@ type ShadowScan struct {
 	// source code scan, so a publish is accepted only with that scan's own
 	// token. It is nil for every other scan, and is never sent to a client.
 	ScanTokenSHA256 []byte `gorm:"column:scan_token_sha256" json:"-"`
+	// PublishBodySHA256 is the SHA-256 of the request body of the scan
+	// command's publish that finished the scan, so a repeat of that same
+	// publish gets its saved outcome. It is nil for every other scan,
+	// including one whose results file was uploaded from the console.
+	PublishBodySHA256 []byte `gorm:"column:publish_body_sha256" json:"-"`
 }
 
 func (ShadowScan) TableName() string { return "shadow_scans" }

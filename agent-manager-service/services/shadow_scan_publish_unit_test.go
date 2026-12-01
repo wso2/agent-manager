@@ -98,7 +98,17 @@ func (f *publishFixture) publish(ctx context.Context, req *models.PublishShadowS
 func (f *publishFixture) publishWithToken(
 	ctx context.Context, req *models.PublishShadowScanRequest,
 ) (*models.PublishShadowScanResponse, error) {
-	return newPublishSvc(f.repo).PublishRunnerScan(ctx, shadowTestOU, f.scan.ID, req)
+	return newPublishSvc(f.repo).PublishRunnerScan(ctx, shadowTestOU, f.scan.ID, req, publishBodySum(req))
+}
+
+// publishBodySum is the SHA-256 of req sent as a request body.
+func publishBodySum(req *models.PublishShadowScanRequest) []byte {
+	body, err := json.Marshal(req)
+	if err != nil {
+		panic(err)
+	}
+	sum := sha256.Sum256(body)
+	return sum[:]
 }
 
 func (f *publishFixture) upload(ctx context.Context, req *models.PublishShadowScanRequest) (*models.PublishShadowScanResponse, error) {
@@ -387,7 +397,7 @@ func TestShadowPublishRunnerScan_NotFound(t *testing.T) {
 	req := &models.PublishShadowScanRequest{Complete: true}
 
 	f := newPublishFixture(models.ShadowProviderGitHub, models.ShadowConnectionConfig{}, models.ShadowScanOptions{})
-	_, err := newPublishSvc(f.repo).PublishRunnerScan(auditableCtx(t), "ou-other", f.scan.ID, req)
+	_, err := newPublishSvc(f.repo).PublishRunnerScan(auditableCtx(t), "ou-other", f.scan.ID, req, publishBodySum(req))
 	require.ErrorIs(t, err, utils.ErrShadowScanNotFound, "another org's scan is not found")
 
 	f.repo.GetScanFunc = func(context.Context, string, uuid.UUID) (*models.ShadowScan, error) {
@@ -462,21 +472,135 @@ func TestShadowPublishRunnerScan_TokenBoundToScan(t *testing.T) {
 	require.NotNil(t, f.published)
 }
 
+// A scan command retries a publish whose answer was lost. The repeat, with
+// the scan's own token and the same body, gets the saved status and agent
+// count and writes nothing, whether the first publish had committed before it
+// was read or committed while the repeat waited for the scan's lock. A
+// different body, a publish after a console upload and a console upload to a
+// published scan are still refused.
+func TestShadowPublishRunnerScan_RepeatAfterPublish(t *testing.T) {
+	req := &models.PublishShadowScanRequest{
+		Complete: true, ScannedRepositories: []string{"a"},
+		Agents: []models.PublishShadowScanAgent{codeAgent("acme/a:agent.py", "a", "github.d1_agent_dependency")},
+	}
+	other := &models.PublishShadowScanRequest{Complete: true, ScannedRepositories: []string{"a"}}
+	published := func(status string, bodySum []byte) *publishFixture {
+		f := newPublishFixture(models.ShadowProviderGitHub, models.ShadowConnectionConfig{Organization: "acme"},
+			models.ShadowScanOptions{})
+		f.scan.Status, f.scan.FindingsCount, f.scan.PublishBodySHA256 = status, 3, bodySum
+		f.scan.Results = []models.ShadowScanConnectionResult{{Outcome: "ok", Message: "1 of 2 repositories could not be scanned"}}
+		f.repo.PublishScanResultsFunc = nil // reaching the save panics
+		f.repo.ListOrgFindingsFunc = nil    // and so does correlating again
+		return f
+	}
+	for _, status := range []string{models.ShadowScanSucceeded, models.ShadowScanPartial, models.ShadowScanFailed} {
+		f := published(status, publishBodySum(req))
+		rec := &recordingAuditor{}
+		got, err := f.publish(audit.WithRecorder(context.Background(), rec), req)
+		require.NoError(t, err, status)
+		assert.Equal(t, &models.PublishShadowScanResponse{
+			ScanID: f.scan.ID.String(), Status: status, FindingsCount: 3,
+		}, got)
+		assert.Empty(t, rec.events, "nothing is recorded for a repeat that saves nothing")
+
+		_, err = f.publish(auditableCtx(t), other)
+		require.ErrorIs(t, err, utils.ErrShadowScanNotPending, "a different body to a published scan")
+		assert.Contains(t, err.Error(), "already published")
+
+		_, err = f.upload(auditableCtx(t), req)
+		require.ErrorIs(t, err, utils.ErrShadowScanNotPending, "a console upload to a published scan")
+		assert.Contains(t, err.Error(), "already published")
+
+		// A console upload stores no body hash, so no publish repeats it.
+		f = published(status, nil)
+		_, err = f.publish(auditableCtx(t), req)
+		require.ErrorIs(t, err, utils.ErrShadowScanNotPending, "a publish after a console upload")
+		assert.Contains(t, err.Error(), "already published")
+	}
+
+	// The first publish committed while the repeat waited for the lock.
+	for name, tc := range map[string]struct {
+		first   *models.PublishShadowScanRequest
+		wantErr bool
+	}{"same body": {req, false}, "different body": {other, true}} {
+		f := newPublishFixture(models.ShadowProviderGitHub, models.ShadowConnectionConfig{Organization: "acme"},
+			models.ShadowScanOptions{})
+		f.repo.PublishScanResultsFunc = func(context.Context, repositories.ShadowScanPublish) (int, error) {
+			f.scan.Status, f.scan.FindingsCount = models.ShadowScanSucceeded, 4
+			f.scan.PublishBodySHA256 = publishBodySum(tc.first)
+			return 0, fmt.Errorf("%w: already published", utils.ErrShadowScanNotPending)
+		}
+		f.repo.ListOrgFindingsFunc = nil
+		got, err := f.publish(auditableCtx(t), req)
+		if tc.wantErr {
+			require.ErrorIs(t, err, utils.ErrShadowScanNotPending, name)
+			continue
+		}
+		require.NoError(t, err, name)
+		assert.Equal(t, &models.PublishShadowScanResponse{
+			ScanID: f.scan.ID.String(), Status: models.ShadowScanSucceeded, FindingsCount: 4,
+		}, got)
+	}
+
+	// A scan that ended with no results is still refused, before any save,
+	// and when it ended while the publish waited for the lock.
+	for _, msg := range []string{
+		models.ShadowScanExpiredMessage, models.ShadowScanCancelledMessage,
+		models.ShadowScanPlatformDeletedMessage, models.ShadowScanSupersededMessage,
+	} {
+		ended := []models.ShadowScanConnectionResult{{Outcome: "failed", Message: msg}}
+		f := newPublishFixture(models.ShadowProviderGitHub, models.ShadowConnectionConfig{}, models.ShadowScanOptions{})
+		f.scan.Status, f.scan.Results = models.ShadowScanFailed, ended
+		f.repo.PublishScanResultsFunc = nil
+		_, err := f.publish(auditableCtx(t), req)
+		require.Error(t, err, msg)
+		require.True(t, errors.Is(err, utils.ErrShadowScanNotPending) || errors.Is(err, utils.ErrShadowScanSuperseded), msg)
+
+		f = newPublishFixture(models.ShadowProviderGitHub, models.ShadowConnectionConfig{}, models.ShadowScanOptions{})
+		f.repo.PublishScanResultsFunc = func(_ context.Context, _ repositories.ShadowScanPublish) (int, error) {
+			f.scan.Status, f.scan.Results = models.ShadowScanFailed, ended
+			return 0, repositories.ShadowScanNotPendingError(&f.scan)
+		}
+		_, err = f.publish(auditableCtx(t), req)
+		require.Error(t, err, msg)
+		require.True(t, errors.Is(err, utils.ErrShadowScanNotPending) || errors.Is(err, utils.ErrShadowScanSuperseded), msg)
+	}
+}
+
+// A publish stores the SHA-256 of its body with the results, a console
+// upload stores none, and the save runs to its end when the sender has gone
+// away, so the sender's retry finds the results saved.
+func TestShadowPublishRunnerScan_StoresBodyHashAndOutlivesTheSender(t *testing.T) {
+	req := &models.PublishShadowScanRequest{Complete: true, ScannedRepositories: []string{"a"}}
+	f := newPublishFixture(models.ShadowProviderGitHub, models.ShadowConnectionConfig{Organization: "acme"},
+		models.ShadowScanOptions{})
+	saveCtxErr := errors.New("not saved")
+	f.repo.PublishScanResultsFunc = func(ctx context.Context, in repositories.ShadowScanPublish) (int, error) {
+		f.published, saveCtxErr = &in, ctx.Err()
+		return 0, nil
+	}
+	ctx, cancel := context.WithCancel(auditableCtx(t))
+	cancel() // the sender went away
+	_, err := f.publish(ctx, req)
+	require.NoError(t, err)
+	require.NoError(t, saveCtxErr, "the save is not cancelled with the request")
+	assert.Equal(t, publishBodySum(req), f.published.BodySHA256)
+
+	f = newPublishFixture(models.ShadowProviderGitHub, models.ShadowConnectionConfig{Organization: "acme"},
+		models.ShadowScanOptions{})
+	_, err = f.upload(auditableCtx(t), req)
+	require.NoError(t, err)
+	assert.Nil(t, f.published.BodySHA256, "a console upload stores no body hash")
+}
+
 func TestShadowPublishRunnerScan_Conflicts(t *testing.T) {
 	req := &models.PublishShadowScanRequest{Complete: true}
 
 	f := newPublishFixture(models.ShadowProviderGitHub, models.ShadowConnectionConfig{}, models.ShadowScanOptions{})
-	f.scan.Status = models.ShadowScanSucceeded
-	f.repo.PublishScanResultsFunc = nil
-	_, err := f.publish(auditableCtx(t), req)
-	require.ErrorIs(t, err, utils.ErrShadowScanNotPending)
-	assert.Contains(t, err.Error(), "already published")
-
-	f = newPublishFixture(models.ShadowProviderGitHub, models.ShadowConnectionConfig{}, models.ShadowScanOptions{})
 	f.scan.Status = models.ShadowScanFailed
 	f.scan.Results = []models.ShadowScanConnectionResult{{Outcome: "failed", Message: models.ShadowScanExpiredMessage}}
 	f.repo.PublishScanResultsFunc = nil
-	_, err = f.publish(auditableCtx(t), req)
+	_, err := f.publish(auditableCtx(t), req)
 	require.ErrorIs(t, err, utils.ErrShadowScanNotPending)
 	assert.Contains(t, err.Error(), models.ShadowScanExpiredMessage)
 
@@ -649,7 +773,7 @@ func TestShadowPublishRunnerScan_TurnedOff(t *testing.T) {
 		"zero value": newShadowSvc(f.repo),
 	} {
 		t.Run(name, func(t *testing.T) {
-			_, err := svc.PublishRunnerScan(auditableCtx(t), shadowTestOU, f.scan.ID, req)
+			_, err := svc.PublishRunnerScan(auditableCtx(t), shadowTestOU, f.scan.ID, req, publishBodySum(req))
 			require.ErrorIs(t, err, ErrShadowScanPublishDisabled)
 			assert.Nil(t, f.published, "nothing is saved")
 		})

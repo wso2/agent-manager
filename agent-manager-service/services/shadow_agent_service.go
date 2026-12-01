@@ -97,9 +97,10 @@ type ShadowAgentService interface {
 	CreateRunnerScan(ctx context.Context, ouID string, id uuid.UUID, opts models.ShadowScanOptions) (*ShadowRunnerScan, error)
 	// PublishRunnerScan saves the code agents a source code scan command
 	// confirmed, and the repositories it scanned and could not scan, and
-	// finishes its pending scan.
+	// finishes its pending scan. bodySHA256 is the SHA-256 of the request
+	// body: a repeat of the publish that finished the scan gets its outcome.
 	PublishRunnerScan(ctx context.Context, ouID string, scanID uuid.UUID,
-		req *models.PublishShadowScanRequest) (*models.PublishShadowScanResponse, error)
+		req *models.PublishShadowScanRequest, bodySHA256 []byte) (*models.PublishShadowScanResponse, error)
 	// UploadRunnerScanResults saves a source code scan's results file,
 	// uploaded by a signed-in user, as PublishRunnerScan saves a publish.
 	UploadRunnerScanResults(ctx context.Context, ouID string, scanID uuid.UUID,

@@ -18,6 +18,7 @@ package controllers
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -139,13 +140,14 @@ type publishScanService struct {
 	err    error
 	ouID   string
 	req    *models.PublishShadowScanRequest
+	sum    []byte
 	called bool
 }
 
 func (s *publishScanService) PublishRunnerScan(
-	_ context.Context, ouID string, scanID uuid.UUID, req *models.PublishShadowScanRequest,
+	_ context.Context, ouID string, scanID uuid.UUID, req *models.PublishShadowScanRequest, bodySHA256 []byte,
 ) (*models.PublishShadowScanResponse, error) {
-	s.ouID, s.req, s.called = ouID, req, true
+	s.ouID, s.req, s.sum, s.called = ouID, req, bodySHA256, true
 	if s.err != nil {
 		return nil, s.err
 	}
@@ -172,6 +174,8 @@ func TestShadowPublishScanResults_DecodesTheBody(t *testing.T) {
 	assert.True(t, svc.req.Complete)
 	require.Len(t, svc.req.Agents, 1)
 	assert.Equal(t, "github.d1_agent_dependency", svc.req.Agents[0].Evidence[0].Code)
+	want := sha256.Sum256([]byte(body))
+	assert.Equal(t, want[:], svc.sum, "the service gets the SHA-256 of the raw body")
 	var resp models.PublishShadowScanResponse
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
 	assert.Equal(t, 1, resp.FindingsCount)
@@ -328,6 +332,87 @@ func TestShadowUploadScanResults_RejectsBadBodies(t *testing.T) {
 	svc := &uploadScanService{}
 	assert.Equal(t, http.StatusNotFound, uploadScanResults(svc, "not-a-uuid", `{}`).Code)
 	assert.False(t, svc.called)
+}
+
+// deadlineRecorder is a response recorder that can set deadlines, as the
+// server's connection writer can, and records them.
+type deadlineRecorder struct {
+	*httptest.ResponseRecorder
+	read, write time.Time
+}
+
+func (d *deadlineRecorder) SetReadDeadline(t time.Time) error {
+	d.read = t
+	return nil
+}
+
+func (d *deadlineRecorder) SetWriteDeadline(t time.Time) error {
+	d.write = t
+	return nil
+}
+
+// A source code scan publish, its console upload and an inventory upload
+// get the longer read and write deadlines before the body is read, so the
+// sender does not time out on a save that later commits.
+func TestShadowUploads_ExtendDeadlines(t *testing.T) {
+	results := `{"complete":true}`
+	inventory, inventoryType := multipartBody(t, map[string][]byte{"file": []byte("id,name\na,A\n")}, "agents.csv")
+	routes := map[string]func(http.ResponseWriter){
+		"publish": func(w http.ResponseWriter) {
+			scanID := uuid.NewString()
+			r := httptest.NewRequest(http.MethodPost, "/shadow-agent-publisher/scans/"+scanID+"/results",
+				strings.NewReader(results))
+			r.SetPathValue(PathParamShadowScanID, scanID)
+			NewShadowAgentController(&publishScanService{}).PublishScanResults(w, r)
+		},
+		"upload": func(w http.ResponseWriter) {
+			NewShadowAgentController(&uploadScanService{}).UploadScanResults(w,
+				orgScanRequest("/results", uuid.NewString(), results))
+		},
+		"inventory": func(w http.ResponseWriter) {
+			id := uuid.NewString()
+			r := httptest.NewRequest(http.MethodPost, "/orgs/acme/shadow-agents/connections/"+id+"/inventory", inventory)
+			r.Header.Set("Content-Type", inventoryType)
+			r.SetPathValue(PathParamShadowConnectionID, id)
+			r = r.WithContext(middleware.WithResolvedOrg(r.Context(), middleware.ResolvedOrg{OUID: "ou-acme"}))
+			NewShadowAgentController(&inventoryService{}).UploadInventory(w, r)
+		},
+	}
+	for name, serve := range routes {
+		t.Run(name, func(t *testing.T) {
+			w := &deadlineRecorder{ResponseRecorder: httptest.NewRecorder()}
+			before := time.Now()
+			serve(w)
+			require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+			assert.WithinRange(t, w.read, before.Add(shadowUploadReadTimeout), time.Now().Add(shadowUploadReadTimeout))
+			assert.WithinRange(t, w.write, before.Add(shadowUploadWriteTimeout), time.Now().Add(shadowUploadWriteTimeout))
+		})
+	}
+}
+
+// A server whose own timeouts are longer than the extended ones keeps its
+// own; shorter ones are extended.
+func TestShadowUploads_KeepLongerServerDeadlines(t *testing.T) {
+	cases := map[string]struct{ server, wantRead, wantWrite time.Duration }{
+		"longer":  {time.Hour, time.Hour, time.Hour},
+		"shorter": {time.Second, shadowUploadReadTimeout, shadowUploadWriteTimeout},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			srv := &http.Server{ReadTimeout: tc.server, WriteTimeout: tc.server}
+			scanID := uuid.NewString()
+			r := httptest.NewRequest(http.MethodPost, "/shadow-agent-publisher/scans/"+scanID+"/results",
+				strings.NewReader(`{"complete":true}`))
+			r = r.WithContext(context.WithValue(r.Context(), http.ServerContextKey, srv))
+			r.SetPathValue(PathParamShadowScanID, scanID)
+			w := &deadlineRecorder{ResponseRecorder: httptest.NewRecorder()}
+			before := time.Now()
+			NewShadowAgentController(&publishScanService{}).PublishScanResults(w, r)
+			require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+			assert.WithinRange(t, w.read, before.Add(tc.wantRead), time.Now().Add(tc.wantRead))
+			assert.WithinRange(t, w.write, before.Add(tc.wantWrite), time.Now().Add(tc.wantWrite))
+		})
+	}
 }
 
 func TestShadowUploadScanResults_ErrorStatuses(t *testing.T) {

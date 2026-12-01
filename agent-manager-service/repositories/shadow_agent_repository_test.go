@@ -1176,6 +1176,8 @@ func TestShadowPublishScanResultsFinishesThePendingScan(t *testing.T) {
 	pending := newPendingScan(t, repo, ou, c.ID)
 	now := time.Now().UTC()
 	in := scanPublish(pending, c, []ShadowFindingInput{codeAgentInput("a:kept", "a", now)}, []string{"a"}, []string{"b"})
+	bodySum := sha256.Sum256([]byte("publish body"))
+	in.BodySHA256 = bodySum[:]
 	n, err := repo.PublishScanResults(ctx, in)
 	require.NoError(t, err)
 	assert.Equal(t, 1, n)
@@ -1183,6 +1185,7 @@ func TestShadowPublishScanResultsFinishesThePendingScan(t *testing.T) {
 	got, err := repo.GetScan(ctx, ou, pending.ID)
 	require.NoError(t, err)
 	assert.Equal(t, models.ShadowScanPartial, got.Status)
+	assert.Equal(t, bodySum[:], got.PublishBodySHA256, "the publish's body hash is stored with the scan")
 	assert.Equal(t, 1, got.FindingsCount)
 	require.NotNil(t, got.StartedAt)
 	assert.True(t, got.StartedAt.Equal(got.CreatedAt), "a pending scan started when it was created")

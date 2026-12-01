@@ -52,7 +52,9 @@ var migration060 = migration{
 				// A pending scan is a source code scan waiting for its scan
 				// command to publish results: the worker never claims it and it
 				// is not the org's active scan. options holds the choices made
-				// for it (AI review, LLM judge).
+				// for it (AI review, LLM judge). publish_body_sha256 is the hash
+				// of the scan command's publish that finished it, so a repeat of
+				// that publish gets its saved outcome.
 				`CREATE TABLE IF NOT EXISTS shadow_scans (
 				id             UUID PRIMARY KEY DEFAULT gen_random_uuid(),
 				ou_id          TEXT NOT NULL,
@@ -69,6 +71,7 @@ var migration060 = migration{
 				updated_at     TIMESTAMPTZ NOT NULL DEFAULT NOW(),
 				options        JSONB NOT NULL DEFAULT '{}',
 				scan_token_sha256 BYTEA,
+				publish_body_sha256 BYTEA,
 				CONSTRAINT shadow_scans_status_check
 					CHECK (status IN ('pending', 'queued', 'running', 'succeeded', 'partial', 'failed'))
 			)`,

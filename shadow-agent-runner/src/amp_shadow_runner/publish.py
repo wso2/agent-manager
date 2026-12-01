@@ -58,6 +58,11 @@ MAX_REPOSITORY_NAMES = 5000
 MAX_BODY_BYTES = 8 * 1024 * 1024
 MAX_REASON_CHARS = 300
 """Agent Manager keeps this many characters of a failed repository's reason."""
+PUBLISH_TIMEOUT = 300.0
+"""Seconds to wait for each read of the publish's answer: Agent Manager may take up to 5 minutes to save up to
+1000 agents. Waiting less would give up on a save that still commits, and the retry would only find it done."""
+PUBLISH_DEADLINE = 360.0
+"""Seconds one attempt of the publish may take in all, the body's upload included."""
 
 REVIEWED_BY_RULES = "rules"
 REVIEWED_BY_AI = "ai_review"
@@ -188,7 +193,7 @@ class Publisher:
         self._amp_url = amp_url.rstrip("/")
         self._token = token
         self._expires_at = expires_at
-        self._http = HttpClient() if http is None else http
+        self._http = HttpClient(timeout=PUBLISH_TIMEOUT, deadline=PUBLISH_DEADLINE) if http is None else http
         self._now = now
 
     def __repr__(self) -> str:
@@ -206,7 +211,8 @@ class Publisher:
             raise PublishError("The scan token has expired.", ExitCode.AUTH_ERROR, console_can_upload=True)
         url = self._amp_url + PUBLISH_PATH.format(scan_id=quote(scan_id, safe=""))
         try:
-            # Retried on 5xx and network errors: a repeat after a lost answer is refused (409), never saved twice.
+            # Retried on 5xx and network errors: a repeat of the same body after a lost answer gets the saved
+            # outcome (200), never saved twice (an older Agent Manager refuses it, 409).
             response = self._http.post_json(url, body, headers={"Authorization": f"Bearer {self._token}"}, retry=True)
         except HttpError as exc:
             raise _error(exc) from None

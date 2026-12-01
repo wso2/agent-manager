@@ -17,6 +17,8 @@
 package controllers
 
 import (
+	"bytes"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -364,12 +366,14 @@ const msgShadowInventoryTooLarge = "The file is larger than 5 MB. Remove the col
 const msgShadowInventorySuperseded = "A newer file was uploaded to this source while this one was being saved. " +
 	"Upload it again if it is the one you want."
 
-// Deadlines of an inventory upload, longer than the server's defaults: a
-// 5 MB file can take a while to send on a slow link, and saving up to
-// sa.MaxInventoryAgents agents takes a while too.
+// Deadlines of an inventory upload and of a source code scan publish or
+// results upload, longer than the server's defaults: a 5 MB file or an 8 MB
+// publish can take a while to send on a slow link, and saving up to
+// sa.MaxInventoryAgents or 1000 agents takes a while too. Without them the
+// sender can time out on a save that later commits.
 const (
-	shadowInventoryReadTimeout  = 2 * time.Minute
-	shadowInventoryWriteTimeout = 5 * time.Minute
+	shadowUploadReadTimeout  = 2 * time.Minute
+	shadowUploadWriteTimeout = 5 * time.Minute
 )
 
 // GetInventoryTemplate handles GET /orgs/{orgName}/shadow-agents/inventory/template:
@@ -403,7 +407,7 @@ func (c *shadowAgentController) UploadInventory(w http.ResponseWriter, r *http.R
 	if !ok {
 		return
 	}
-	extendShadowInventoryDeadlines(w, r)
+	extendShadowUploadDeadlines(w, r)
 	name, data, ok := readShadowInventoryFile(w, r)
 	if !ok {
 		return
@@ -440,15 +444,21 @@ func (c *shadowAgentController) UploadInventory(w http.ResponseWriter, r *http.R
 	utils.WriteSuccessResponse(w, http.StatusOK, resp)
 }
 
-// shadowInventoryDeadlinesUnsupported warns once that the response writer
+// shadowUploadDeadlinesUnsupported warns once that the response writer
 // cannot set deadlines.
-var shadowInventoryDeadlinesUnsupported sync.Once
+var shadowUploadDeadlinesUnsupported sync.Once
 
-// extendShadowInventoryDeadlines gives an inventory upload longer than the
-// server's read and write timeouts. A writer that cannot set deadlines keeps
-// the server's, logged once, as it means a wrapper of the writer has no
-// Unwrap (test recorders cannot set deadlines either).
-func extendShadowInventoryDeadlines(w http.ResponseWriter, r *http.Request) {
+// extendShadowUploadDeadlines gives an inventory upload, or a source code
+// scan publish or results upload, longer than the server's read and write
+// timeouts, or the server's own when they are longer still. A writer that
+// cannot set deadlines keeps the server's, logged once, as it means a
+// wrapper of the writer has no Unwrap (test recorders cannot set deadlines
+// either).
+func extendShadowUploadDeadlines(w http.ResponseWriter, r *http.Request) {
+	read, write := shadowUploadReadTimeout, shadowUploadWriteTimeout
+	if srv, ok := r.Context().Value(http.ServerContextKey).(*http.Server); ok && srv != nil {
+		read, write = max(read, srv.ReadTimeout), max(write, srv.WriteTimeout)
+	}
 	rc := http.NewResponseController(w)
 	now := time.Now()
 	for _, d := range []struct {
@@ -456,19 +466,19 @@ func extendShadowInventoryDeadlines(w http.ResponseWriter, r *http.Request) {
 		set  func(time.Time) error
 		at   time.Time
 	}{
-		{"read", rc.SetReadDeadline, now.Add(shadowInventoryReadTimeout)},
-		{"write", rc.SetWriteDeadline, now.Add(shadowInventoryWriteTimeout)},
+		{"read", rc.SetReadDeadline, now.Add(read)},
+		{"write", rc.SetWriteDeadline, now.Add(write)},
 	} {
 		err := d.set(d.at)
 		switch {
 		case err == nil:
 		case errors.Is(err, http.ErrNotSupported):
-			shadowInventoryDeadlinesUnsupported.Do(func() {
-				logger.GetLogger(r.Context()).Warn("The response writer cannot set deadlines; inventory uploads "+
+			shadowUploadDeadlinesUnsupported.Do(func() {
+				logger.GetLogger(r.Context()).Warn("The response writer cannot set deadlines; uploads and publishes "+
 					"keep the server's read and write timeouts", "writer", fmt.Sprintf("%T", w))
 			})
 		default:
-			logger.GetLogger(r.Context()).Warn("Failed to extend the inventory upload's deadline", "deadline", d.name,
+			logger.GetLogger(r.Context()).Warn("Failed to extend the upload's deadline", "deadline", d.name,
 				"error", err)
 		}
 	}
@@ -530,14 +540,15 @@ const maxShadowPublishBodyBytes = 8 << 20
 
 // PublishScanResults handles POST /shadow-agent-publisher/scans/{scanId}/results.
 func (c *shadowAgentController) PublishScanResults(w http.ResponseWriter, r *http.Request) {
-	id, req, ok := decodeShadowScanResults(w, r)
+	extendShadowUploadDeadlines(w, r)
+	id, req, sum, ok := decodeShadowScanResults(w, r)
 	if !ok {
 		return
 	}
 	// The organization comes only from the scan token, never from the
 	// request: jwtassertion.ShadowPublisherAuthMiddleware admitted the caller
 	// because its token is a scan token, issued for that organization.
-	res, err := c.svc.PublishRunnerScan(r.Context(), jwtassertion.ShadowPublisherOrg(r.Context()), id, req)
+	res, err := c.svc.PublishRunnerScan(r.Context(), jwtassertion.ShadowPublisherOrg(r.Context()), id, req, sum[:])
 	if err != nil {
 		writeShadowError(w, r, err, "Failed to save the scan results")
 		return
@@ -549,7 +560,8 @@ func (c *shadowAgentController) PublishScanResults(w http.ResponseWriter, r *htt
 // the results object of a scan command's results file, uploaded from the
 // console. The body and its checks are those of PublishScanResults.
 func (c *shadowAgentController) UploadScanResults(w http.ResponseWriter, r *http.Request) {
-	id, req, ok := decodeShadowScanResults(w, r)
+	extendShadowUploadDeadlines(w, r)
+	id, req, _, ok := decodeShadowScanResults(w, r)
 	if !ok {
 		return
 	}
@@ -561,33 +573,41 @@ func (c *shadowAgentController) UploadScanResults(w http.ResponseWriter, r *http
 	utils.WriteSuccessResponse(w, http.StatusOK, res)
 }
 
-// decodeShadowScanResults reads the scan ID and the scan results, and writes
-// the error response when either is invalid.
-func decodeShadowScanResults(w http.ResponseWriter, r *http.Request) (uuid.UUID, *models.PublishShadowScanRequest, bool) {
+// decodeShadowScanResults reads the scan ID, the scan results and the
+// SHA-256 of the raw body, and writes the error response when either is
+// invalid. The hash tells a scan command's repeat of a publish from another
+// publish.
+func decodeShadowScanResults(
+	w http.ResponseWriter, r *http.Request,
+) (uuid.UUID, *models.PublishShadowScanRequest, [sha256.Size]byte, bool) {
+	var sum [sha256.Size]byte
 	id, err := uuid.Parse(r.PathValue(PathParamShadowScanID))
 	if err != nil {
 		utils.WriteErrorResponse(w, http.StatusNotFound, "Scan not found")
-		return uuid.Nil, nil, false
+		return uuid.Nil, nil, sum, false
 	}
 	// Unknown fields are ignored, so a newer scan command that sends one more
 	// field does not lose a long scan.
 	var req models.PublishShadowScanRequest
-	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxShadowPublishBodyBytes))
-	err = dec.Decode(&req)
-	if err == nil && dec.More() {
-		err = errors.New("unexpected data after the request body")
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxShadowPublishBodyBytes))
+	if err == nil {
+		dec := json.NewDecoder(bytes.NewReader(body))
+		err = dec.Decode(&req)
+		if err == nil && dec.More() {
+			err = errors.New("unexpected data after the request body")
+		}
 	}
 	if err != nil {
 		var tooLarge *http.MaxBytesError
 		if errors.As(err, &tooLarge) {
 			utils.WriteErrorResponse(w, http.StatusRequestEntityTooLarge, "Request body is too large")
-			return uuid.Nil, nil, false
+			return uuid.Nil, nil, sum, false
 		}
 		logger.GetLogger(r.Context()).Warn("Failed to parse scan results", "scanId", id, "error", err)
 		utils.WriteErrorResponse(w, http.StatusBadRequest, "Invalid request body")
-		return uuid.Nil, nil, false
+		return uuid.Nil, nil, sum, false
 	}
-	return id, &req, true
+	return id, &req, sha256.Sum256(body), true
 }
 
 // ---- scans ----

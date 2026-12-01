@@ -61,6 +61,7 @@ func TestMigration060CreatesShadowAgentDiscovery(t *testing.T) {
 			col("claimed_until", ts, "YES", ""), col("attempts", "integer", "NO", "0"),
 			col("started_at", ts, "YES", ""), col("finished_at", ts, "YES", ""), created, updated,
 			col("options", "jsonb", "NO", obj), col("scan_token_sha256", "bytea", "YES", ""),
+			col("publish_body_sha256", "bytea", "YES", ""),
 		},
 		"shadow_findings": {
 			id, col("ou_id", "text", "NO", ""), col("connection_id", "uuid", "NO", ""),

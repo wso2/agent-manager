@@ -33,7 +33,7 @@ from amp_shadow_runner.cli import main
 from amp_shadow_runner.engine.classify import Evidence, Finding, Verdict
 from amp_shadow_runner.engine.files import Tag
 from amp_shadow_runner.exitcodes import ExitCode
-from amp_shadow_runner.httpclient import HttpClient
+from amp_shadow_runner.httpclient import DEFAULT_TIMEOUT, HttpClient
 from amp_shadow_runner.publish import (
     LEFT_OUT_REASON,
     PUBLISH_PATH,
@@ -304,6 +304,21 @@ def test_a_409_for_an_expired_scan_token_points_to_the_console(amp: _Server) -> 
         _publisher(amp).publish(_report(_finding("A")))
     assert raised.value.console_can_upload
     assert raised.value.exit_code == ExitCode.RUNTIME_ERROR
+
+
+def test_publish_waits_longer_than_other_requests_for_the_answer(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Agent Manager may take minutes to save a large publish; giving up sooner would retry a save that commits.
+    made: list[dict[str, float]] = []
+
+    def client(*, timeout: float, deadline: float) -> HttpClient:
+        made.append({"timeout": timeout, "deadline": deadline})
+        return HttpClient(timeout=timeout, deadline=deadline)
+
+    monkeypatch.setattr(publish, "HttpClient", client)
+    publish.Publisher("https://amp.example", TOKEN)
+    assert made == [{"timeout": publish.PUBLISH_TIMEOUT, "deadline": publish.PUBLISH_DEADLINE}]
+    assert publish.PUBLISH_TIMEOUT >= 300 > DEFAULT_TIMEOUT
+    assert publish.PUBLISH_DEADLINE > publish.PUBLISH_TIMEOUT
 
 
 def test_server_errors_are_retried(amp: _Server) -> None:
