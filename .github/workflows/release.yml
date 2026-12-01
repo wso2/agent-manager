@@ -445,7 +445,7 @@ jobs:
                 echo "- \`amp_v${VERSION}_${t}\`"
               done
               echo ""
-              echo "Verify a download with \`sha256sum -c --ignore-missing checksums.txt\`."
+              echo "Verify a download with \`sha256sum -c --ignore-missing checksums.txt\` (on macOS, \`shasum -a 256 -c --ignore-missing checksums.txt\`)."
             fi
           } > /tmp/release-body.md
 
