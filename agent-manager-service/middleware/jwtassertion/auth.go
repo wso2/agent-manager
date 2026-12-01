@@ -573,7 +573,7 @@ func validateJWTWithJWKS(tokenString string) (*TokenClaims, error) {
 			}
 
 			return nil, fmt.Errorf("%w: kid absent after JWKS refresh", ErrUnknownKid)
-		})
+		}, jwt.WithExpirationRequired())
 		if err != nil {
 			return nil, fmt.Errorf("failed to parse token: %w", err)
 		}
