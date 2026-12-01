@@ -126,5 +126,8 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           draft: true
+          # The platform release keeps the repository's "Latest" badge, which
+          # releases/latest/download/install.sh depends on.
+          make_latest: false
           generate_release_notes: true
           tag_name: ${{ env.RELEASE_TAG }}

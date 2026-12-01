@@ -49,12 +49,13 @@ Each release attaches a Compose bundle pinned to that release's images. Replace 
 ```bash
 curl -fsSLO https://github.com/wso2/agent-manager/releases/download/amp/v<version>/wso2-agent-manager-standalone-<version>.tar.gz
 tar xzf wso2-agent-manager-standalone-<version>.tar.gz && cd standalone
+cp .env.example .env
 docker compose up -d --wait
 ```
 
 On macOS with Colima, unpack it inside your home folder. Colima shares only your home folder with its VM, so the stack can't read its files from anywhere else, such as `/tmp`.
 
-The first start takes a few minutes while images download and ThunderID is set up. Later starts take under a minute. Free host ports 8080, 9000, 9243 and 19080 first, or change them in `.env` (copy `.env.example`); the API and ThunderID ports also appear in `amp.yaml`, so change them in both. [deployments/standalone](../deployments/standalone/README.md) covers the stack in detail.
+The first start takes a few minutes while images download and ThunderID is set up. Later starts take under a minute. `.env` pins the release's images, so keep the copy step. Free host ports 8080, 9000, 9243 and 19080 first, or change them in `.env`; the API and ThunderID ports also appear in `amp.yaml`, so change them in both. [deployments/standalone](../deployments/standalone/README.md) covers the stack in detail.
 
 ## Settings
 
@@ -114,7 +115,7 @@ Developer covers day-to-day work: full control of projects, agents and LLM proxi
 
 Apply the change by regenerating the users file: with Compose, `docker compose up -d --force-recreate amp-init amp-api`; with the installer, run it again.
 
-Neither username nor password may contain a comma or a colon. The other two roles the platform defines, AI Lead and Platform Engineer, aren't reachable from `amp.yaml`; assign those in the console after the user first signs in.
+Neither username nor password may contain a comma or a colon. The other two roles the platform defines, AI Lead and Platform Engineer, aren't reachable in file mode, which has no role management; they need `idp`, where you assign them in the console after the user first signs in.
 
 **`idp`.** Sign-in goes to an identity provider, which is what a shared or production deployment should use: accounts, sessions and password policy are then the identity provider's rather than a file on the host. File mode is aimed at local and single-operator installs.
 
@@ -203,7 +204,7 @@ Stop AMP before copying its data, and keep the generated secrets with it: withou
 
 ## Troubleshooting
 
-- **A port is already in use:** with Compose, change the matching `*_PORT` setting in `.env` (and in `amp.yaml` for the API and ThunderID ports); with the installer, run it with a free `AMP_*_PORT`.
+- **A port is already in use:** with Compose, change the matching `*_PORT` setting in `.env` (and in `amp.yaml` for the API and ThunderID ports); with the installer, run it again with a free `AMP_*_PORT`, and if that is the API port, also update `server.public_url` in `amp.yaml`, which the installer writes only once.
 - **`thunder-setup` fails with `can't open '/amp/thunder/entrypoint.sh'`:** Docker can't see the bundle's folder. On macOS with Colima, move the `standalone` folder inside your home folder.
 - **`thunder.amp.localhost` or `*.gateway.localhost` doesn't resolve:** browsers resolve `*.localhost` to 127.0.0.1 themselves, but some command-line tools and agent runtimes don't. Add the names to `/etc/hosts`, or call `localhost:19080` with a `Host: default-default.gateway.localhost` header.
 - **The installer stops before installing:** it checks Docker, Compose v2, root on Linux and systemd on WSL2 first, and says which is missing; see [deployments/vm](../deployments/vm/README.md#troubleshooting).

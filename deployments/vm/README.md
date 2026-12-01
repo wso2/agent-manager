@@ -123,7 +123,7 @@ docker compose -f "$HOME/Library/Application Support/amp/data/gateway/compose.ya
 rm -rf "$HOME/Library/Application Support/amp" ~/Library/LaunchAgents/com.wso2.amp.plist ~/Library/Logs/amp.log ~/.local/bin/amp
 ```
 
-This deletes everything, including the database and the generated secrets.
+If you installed with `AMP_INSTALL_DIR`, remove `amp` from that folder instead of the default one. This deletes everything, including the database and the generated secrets.
 
 ## Troubleshooting
 

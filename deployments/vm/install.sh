@@ -76,6 +76,18 @@ check_prereqs() {
 	docker compose version >/dev/null 2>&1 || fail "Docker Compose v2 ('docker compose') is needed"
 }
 
+check_ports() {
+	for p in "$API_PORT" "$INTERNAL_PORT" "$GATEWAY_PORT"; do
+		case "$p" in
+			'' | *[!0-9]*) fail "port '$p' is not a number" ;;
+		esac
+		[ "$p" -ge 1 ] && [ "$p" -le 65535 ] || fail "port $p is out of range (1-65535)"
+	done
+	if [ "$API_PORT" = "$INTERNAL_PORT" ] || [ "$API_PORT" = "$GATEWAY_PORT" ] || [ "$INTERNAL_PORT" = "$GATEWAY_PORT" ]; then
+		fail "AMP_API_PORT ($API_PORT), AMP_INTERNAL_PORT ($INTERNAL_PORT) and AMP_GATEWAY_PORT ($GATEWAY_PORT) must all differ"
+	fi
+}
+
 # --- Layout ---------------------------------------------------------------------
 
 set_layout() {
@@ -109,6 +121,17 @@ public_url() {
 		[ -n "$ip" ] && host="$ip"
 	fi
 	printf 'http://%s:%s' "$host" "$API_PORT"
+}
+
+url_host() { # URL: its host, keeping an IPv6 address's brackets ([2001:db8::1])
+	rest="${1#*://}"
+	case "$rest" in
+		\[*) printf '%s]' "${rest%%]*}" ;;
+		*)
+			rest="${rest%%/*}"
+			printf '%s' "${rest%%:*}"
+			;;
+	esac
 }
 
 # --- Download -------------------------------------------------------------------
@@ -217,7 +240,7 @@ EOF
 # an EnvironmentFile; the launchd agent sources it. Values are double-quoted, which
 # both accept, because macOS paths have spaces (Application Support).
 write_env() {
-	gw_host="$(public_url | sed -E 's#^[a-z]+://##; s#[:/].*$##')"
+	gw_host="$(url_host "$(public_url)")"
 	cat > "$ENV_FILE" <<EOF
 AMP_CONFIG="$CONFIG"
 AMP_DATA_DIR="$DATA_DIR"
@@ -244,7 +267,7 @@ EOF
 # setting amp serve uses must not be set, because init is what creates that file.
 run_init() {
 	log "Generating secrets and the gateway configuration"
-	gw_host="$(public_url | sed -E 's#^[a-z]+://##; s#[:/].*$##')"
+	gw_host="$(url_host "$(public_url)")"
 	owner=""
 	gw_owner=""
 	if [ "$OS" = linux ]; then
@@ -322,13 +345,12 @@ EOF
 
 wait_healthy() {
 	log "Waiting for amp to start"
-	i=0
-	while [ $i -lt 60 ]; do
-		if curl -fs -o /dev/null "http://localhost:$API_PORT/health" 2>/dev/null ||
-			wget -q -O /dev/null "http://localhost:$API_PORT/health" 2>/dev/null; then
+	deadline=$(($(date +%s) + 60))
+	while [ "$(date +%s)" -lt "$deadline" ]; do
+		if curl -fs -m 3 -o /dev/null "http://localhost:$API_PORT/health" 2>/dev/null ||
+			wget -q -T 3 -O /dev/null "http://localhost:$API_PORT/health" 2>/dev/null; then
 			return 0
 		fi
-		i=$((i + 1))
 		sleep 1
 	done
 	fail "amp did not start on port $API_PORT within 60 seconds. Check the log: $LOG_HINT"
@@ -404,6 +426,7 @@ EOF
 main() {
 	detect_platform
 	check_prereqs
+	check_ports
 	set_layout
 	resolve_version
 	download

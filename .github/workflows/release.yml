@@ -505,6 +505,10 @@ jobs:
       # Stamped with this release, so its install.sh installs this version.
       - name: Attach the installer
         run: |
+          if [ ! -f deployments/vm/install.sh ]; then
+            echo "::notice::This ref predates the installer; the release has none."
+            exit 0
+          fi
           sed "s/^AMP_DEFAULT_VERSION=\"\"$/AMP_DEFAULT_VERSION=\"${TARGET_RELEASE}\"/" \
             deployments/vm/install.sh > dist/install.sh
           grep -q "^AMP_DEFAULT_VERSION=\"${TARGET_RELEASE}\"$" dist/install.sh
