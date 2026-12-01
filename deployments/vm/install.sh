@@ -142,14 +142,19 @@ set_layout() {
 # Sets PUBLIC_URL once, before anything changes. It runs in the main shell, not a
 # command substitution, so a failure here stops the installer.
 resolve_public_url() {
+	# An existing amp.yaml must be readable whatever sets the URL: later steps
+	# (amp init, amp serve) read it too.
+	config_text=""
+	if [ -f "$CONFIG" ]; then
+		config_text=$(cat "$CONFIG") || fail "$CONFIG exists but can't be read; run the installer as the user that owns it"
+	fi
 	if [ -n "${AMP_PUBLIC_URL:-}" ]; then
 		PUBLIC_URL="${AMP_PUBLIC_URL%/}"
 		return
 	fi
 	# On a re-run, the URL already in amp.yaml wins over a detected one, so the
 	# gateway and console URLs keep matching the address people use.
-	if [ -f "$CONFIG" ]; then
-		config_text=$(cat "$CONFIG") || fail "$CONFIG exists but can't be read; run the installer as the user that owns it"
+	if [ -n "$config_text" ]; then
 		kept=$(printf '%s\n' "$config_text" | sed -n 's/^[[:space:]]*public_url:[[:space:]]*//p' | head -1 | tr -d "\"'" | sed 's/[[:space:]]*#.*$//; s/[[:space:]]*$//')
 		if [ -n "$kept" ]; then
 			PUBLIC_URL="${kept%/}"
