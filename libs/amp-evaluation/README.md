@@ -287,7 +287,7 @@ Tools: {', '.join(t.name for t in agent.available_tools)}"""
 ### Class-Based
 
 ```python
-from amp_evaluation import LLMAsJudgeEvaluator, EvalResult
+from amp_evaluation import LLMAsJudgeEvaluator, EvalResult, fence_untrusted
 from amp_evaluation.trace import Trace, AgentTrace, LLMSpan
 from amp_evaluation.dataset import Task
 
@@ -303,15 +303,16 @@ class GroundingJudge(LLMAsJudgeEvaluator):
 
         prompt = f"""Evaluate whether this response is grounded in tool results.
 
-Input: {trace.input}
-Output: {trace.output}
+Input: {fence_untrusted(trace.input)}
+Output: {fence_untrusted(trace.output)}
 Tool Results:
-{tool_info}"""
+{fence_untrusted(tool_info)}"""
 
         if task and task.expected_output:
             prompt += f"\n\nExpected Output: {task.expected_output}"
 
         return prompt
+        # fence_untrusted() caps trace text and marks it as data, so a reply can't instruct the judge.
         # Framework auto-appends: "Respond with JSON: {score, explanation}"
         # Framework auto-validates: score 0.0–1.0, explanation string
         # Framework auto-retries: on invalid output, sends Pydantic error to LLM
