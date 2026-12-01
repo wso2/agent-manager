@@ -18,7 +18,10 @@ package controllers
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -220,5 +223,52 @@ func TestGetTraceOverviews_UnfilteredPageMarksBudgetCutTracesPartial(t *testing.
 	}
 	if partial < traces-maxLeafFetchesPerRequest/leaves {
 		t.Errorf("%d traces marked partial, want at least %d", partial, traces-maxLeafFetchesPerRequest/leaves)
+	}
+}
+
+// A chunk's failed traces are retried even when the chunk took the walk past the leaf budget, so the budget never
+// leaves out a trace a retry would read. Each trace reads at most maxLLMLeavesPerTrace leaves per attempt, so the
+// chunk and its retry stay within 999 + 2 × 50 × 50 leaf fetches.
+func TestGetTraceOverviews_FilteredWalkRetriesPastLeafBudget(t *testing.T) {
+	const traces, leaves = lookBackBatchSize + 10, maxLLMLeavesPerTrace
+	fake := leafBudgetFake(traces, leaves, "conv-match")
+	// Each trace's first leaf fails once, so the trace can't tell whether that leaf held another conversation ID.
+	var mu sync.Mutex
+	failedOnce := map[string]bool{}
+	var leafFetches atomic.Int32
+	fake.failCall = func(id string) error {
+		if !strings.Contains(id, "-leaf-") {
+			return nil
+		}
+		leafFetches.Add(1)
+		if !strings.HasSuffix(id, "-leaf-00") {
+			return nil
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		if failedOnce[id] {
+			return nil
+		}
+		failedOnce[id] = true
+		return errors.New("fake: transient failure")
+	}
+	ctx, logs := logContext()
+
+	resp, err := NewTracingController(fake).GetTraceOverviews(ctx, lookBackParams(100))
+	if err != nil {
+		t.Fatalf("GetTraceOverviews returned error: %v", err)
+	}
+	if len(resp.Traces) != lookBackBatchSize || !resp.Truncated || resp.NextCursor == "" {
+		t.Fatalf("got %d traces, truncated %v, cursor %q; want %d, true, set",
+			len(resp.Traces), resp.Truncated, resp.NextCursor, lookBackBatchSize)
+	}
+	if got := logField(t, logs, "Retrieved trace overviews", "failed"); got != float64(0) {
+		t.Errorf("failed logged as %v, want 0: the retry reads every trace", got)
+	}
+	if got := logField(t, logs, "Retrieved trace overviews", "leafCapReached"); got != true {
+		t.Errorf("leafCapReached logged as %v, want true", got)
+	}
+	if limit := maxLeafFetchesPerRequest - 1 + 2*lookBackBatchSize*maxLLMLeavesPerTrace; leafFetches.Load() > int32(limit) {
+		t.Errorf("%d leaf fetches, want at most %d", leafFetches.Load(), limit)
 	}
 }

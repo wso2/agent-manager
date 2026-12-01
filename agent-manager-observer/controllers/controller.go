@@ -288,7 +288,9 @@ func (c *TracingController) traceOverviewPage(ctx context.Context, params TraceQ
 // Past maxMCPHandshakesPerRequest handshake fetches it stops before the next chunk.
 // So it does past maxLeafFetchesPerRequest leaf LLM span fetches. Each trace is
 // read with its own leaf budget, so none is cut short or reported unread for
-// it; a chunk can take the walk past the budget by up to its traces' leaves.
+// it. The retry runs past either cap too, so a cap never leaves out a trace the
+// retry would read. A chunk and its retry can take the walk past a cap by up to
+// their traces' handshakes or leaves.
 func (c *TracingController) lookBackForMatches(ctx context.Context, params TraceQueryParams, budget time.Duration) (*opensearch.TraceOverviewResponse, walkStats, error) {
 	walkCtx, cancel := c.budget(ctx, budget)
 	defer cancel()
