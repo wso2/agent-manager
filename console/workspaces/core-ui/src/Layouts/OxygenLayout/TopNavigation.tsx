@@ -273,6 +273,8 @@ export function TopNavigation() {
         label: "Project",
         icon: <ProjectIcon size={16} />,
         loading: projectsLoading,
+        // Always offer the built-in search field, not only past 6 entries.
+        searchable: true,
         items: (projects?.projects ?? []).map((project) => ({
           id: project.name,
           name: project.displayName,
@@ -298,6 +300,7 @@ export function TopNavigation() {
         label: "Agent",
         icon: <Bot size={16} />,
         loading: agentsLoading,
+        searchable: true,
         items: (agents?.agents ?? []).map((agent) => ({
           id: agent.name,
           name: agent.displayName,
