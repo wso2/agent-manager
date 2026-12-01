@@ -33,8 +33,9 @@ interface CodeBlockProps {
     /**
      * What the copy button copies, when it differs from what is shown: e.g. a
      * command whose secret the page shows hidden. Only `code` is rendered, so
-     * this value reaches the page only if the browser refuses the copy: the
-     * block then shows it, with a note, so it can be copied by hand.
+     * this value reaches the page only if the browser refuses to copy it: the
+     * block then shows that exact value, with a note, so it can be copied by
+     * hand. A different copyCode stays hidden.
      */
     copyCode?: string;
     language?: string;
@@ -65,14 +66,18 @@ export const CodeBlock = ({
     analyticsId
 }: CodeBlockProps) => {
     const [copiedField, setCopiedField] = useState<string | null>(null);
-    // The browser refused to copy a hidden value: show it so it can be copied by hand.
-    const [copyRefused, setCopyRefused] = useState(false);
+    // The hidden value the browser refused to copy. Only that exact value is shown, so a
+    // later value (a new command with a new token) stays hidden until its own copy fails.
+    const [refusedCopy, setRefusedCopy] = useState<string | null>(null);
     const { track } = useTrack();
-    const revealed = copyRefused && copyCode !== undefined;
+    const revealed = copyCode !== undefined && refusedCopy === copyCode;
 
     const handleCopy = async () => {
+        // The value of this click: a refusal that settles after copyCode changed
+        // records the old value, which then matches nothing.
+        const hidden = copyCode;
         try {
-            await navigator.clipboard.writeText(copyCode ?? code);
+            await navigator.clipboard.writeText(hidden ?? code);
             setCopiedField(fieldId);
             // Which snippet was taken, never its contents — these blocks render
             // connection strings, setup commands and, on some pages, keys.
@@ -85,7 +90,7 @@ export const CodeBlock = ({
             // Refused (no permission, or no clipboard on a plain-http page). A
             // block that shows its own text can still be selected; one with a
             // hidden copyCode shows it instead.
-            if (copyCode !== undefined) setCopyRefused(true);
+            if (hidden !== undefined) setRefusedCopy(hidden);
         }
     };
 

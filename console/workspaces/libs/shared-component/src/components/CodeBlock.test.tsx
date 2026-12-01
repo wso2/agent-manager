@@ -159,6 +159,31 @@ export VAR3="value3"`;
         expect(screen.getByRole('alert')).toHaveTextContent('Your browser did not allow copying.');
     });
 
+    it('keeps a new copyCode hidden after an earlier one was refused', async () => {
+        vi.spyOn(navigator.clipboard, 'writeText').mockRejectedValueOnce(new Error('denied'));
+        const theme = createTheme();
+        const { container, rerender } = render(
+            <ThemeProvider theme={theme}>
+                <CodeBlock code="run -e TOKEN=••••" copyCode="run -e TOKEN=first" />
+            </ThemeProvider>
+        );
+
+        fireEvent.click(screen.getByRole('button'));
+        await waitFor(() => {
+            expect(container).toHaveTextContent('run -e TOKEN=first');
+        });
+
+        // Same block, a newly issued command: its token stays hidden.
+        rerender(
+            <ThemeProvider theme={theme}>
+                <CodeBlock code="run -e TOKEN=••••" copyCode="run -e TOKEN=second" />
+            </ThemeProvider>
+        );
+        expect(container).not.toHaveTextContent('TOKEN=second');
+        expect(container).toHaveTextContent('run -e TOKEN=••••');
+        expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    });
+
     it('keeps a block without copyCode as it is when the copy is refused', async () => {
         vi.spyOn(navigator.clipboard, 'writeText').mockRejectedValueOnce(new Error('denied'));
         renderWithTheme(<CodeBlock code="plain text" />);
