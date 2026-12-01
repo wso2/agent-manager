@@ -475,7 +475,7 @@ export interface LlmProxyDocument {
   kind: "LlmProxy";
   metadata: ProjectScopedDocumentMetadata;
   spec: LlmProxySpec;
-  status?: { gateways?: LlmProxyGatewayStatus[] };
+  status?: { gateways?: LlmProxyGatewayStatus[]; warnings?: string[] };
 }
 
 export interface LLMProxyListResponse {

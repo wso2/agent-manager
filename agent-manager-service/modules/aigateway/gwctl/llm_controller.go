@@ -109,16 +109,42 @@ func NewLLMController(
 	}
 }
 
+// canDeploy reports whether the caller holds the deploy permission.
+func (c *llmController) canDeploy(ctx context.Context, perm string) bool {
+	return c.permissions.Can(ctx, strings.TrimPrefix(perm, gwperm.Module+":"))
+}
+
 // requireDeployForPlacement refuses a request that changes placement without the deploy permission; the
 // route's own permission only covers the write, so a request that leaves spec.gateways alone needs no more.
 func (c *llmController) requireDeployForPlacement(w http.ResponseWriter, ctx context.Context, perm string, changes bool) bool {
-	if !changes || c.permissions.Can(ctx, strings.TrimPrefix(perm, gwperm.Module+":")) {
+	if !changes || c.canDeploy(ctx, perm) {
 		return true
 	}
 	modkit.AuditDetail(ctx, "reason", "missing-deploy-scope")
 	modkit.AuditDetail(ctx, "missingScope", gwperm.Scope(perm))
 	httpx.WriteErrorResponse(w, http.StatusForbidden, gwperm.Scope(perm)+" is required to change spec.gateways")
 	return false
+}
+
+// sameGateways reports whether the requested gateway ids are exactly the gateways already placed on.
+func sameGateways(requested []string, placed []string) bool {
+	want := make(map[string]bool, len(requested))
+	for _, id := range requested {
+		want[strings.ToLower(id)] = true
+	}
+	have := make(map[string]bool, len(placed))
+	for _, id := range placed {
+		have[strings.ToLower(id)] = true
+	}
+	if len(want) != len(have) {
+		return false
+	}
+	for id := range want {
+		if !have[id] {
+			return false
+		}
+	}
+	return true
 }
 
 // resolveProjectUUID resolves project name to UUID using the platform repository
@@ -546,9 +572,6 @@ func (c *llmController) UpdateLLMProvider(w http.ResponseWriter, r *http.Request
 		return
 	}
 	req := &update
-	if !c.requireDeployForPlacement(w, ctx, gwperm.LLMProviderDeploy, req.Gateways != nil) {
-		return
-	}
 
 	log.Info("UpdateLLMProvider: starting", "ouID", ouID, "providerID", providerID,
 		"templateHandle", gwconv.GetOrDefault(req.Template, ""),
@@ -577,6 +600,24 @@ func (c *llmController) UpdateLLMProvider(w http.ResponseWriter, r *http.Request
 			"providerID", providerID, "metadataName", doc.Metadata.Name)
 		httpx.WriteErrorResponse(w, http.StatusBadRequest, "metadata.name does not match the LLM provider in the path")
 		return
+	}
+
+	// Only a list that differs from the stored placement needs the deploy permission, so a save that echoes the
+	// current gateways back does not. A caller who may deploy needs no comparison.
+	if req.Gateways != nil && !c.canDeploy(ctx, gwperm.LLMProviderDeploy) {
+		placement, err := c.providerService.ProviderPlacement(ctx, ouID, []uuid.UUID{existing.UUID})
+		if err != nil {
+			log.Error("UpdateLLMProvider: failed to read the placement", "ouID", ouID, "providerID", providerID, "error", err)
+			httpx.WriteErrorResponse(w, http.StatusInternalServerError, "Failed to update LLM provider")
+			return
+		}
+		placed := make([]string, 0, len(placement[existing.UUID]))
+		for _, p := range placement[existing.UUID] {
+			placed = append(placed, p.GatewayID.String())
+		}
+		if !c.requireDeployForPlacement(w, ctx, gwperm.LLMProviderDeploy, !sameGateways(req.Gateways, placed)) {
+			return
+		}
 	}
 
 	// Resolve Version: use request value if provided, otherwise preserve the stored value.

@@ -301,6 +301,11 @@ func declares(raw []byte, key string) bool {
 	if err := json.Unmarshal(raw, &keys); err != nil {
 		return false
 	}
-	_, ok := keys[key]
-	return ok
+	// The decoder matches keys without regard to case, so this must too: a key it fills must count as declared.
+	for k := range keys {
+		if strings.EqualFold(k, key) {
+			return true
+		}
+	}
+	return false
 }

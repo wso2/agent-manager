@@ -220,7 +220,7 @@ func (c *llmController) discardCreatedProxy(ctx context.Context, op, ouID, proxy
 func (c *llmController) redeployProxy(ctx context.Context, ouID string, proxy *gwmodels.LLMProxy) []string {
 	if err := c.proxyDeploymentService.RedeployEverywhere(ctx, proxy, ouID, "LLM proxy updated"); err != nil {
 		logger.GetLogger(ctx).Warn("UpdateLLMProxy: failed to redeploy", "ouID", ouID, "proxyID", proxy.UUID, "error", err)
-		return []string{"could not re-render the proxy on its gateways: " + err.Error()}
+		return []string{"could not re-render the proxy on its gateways"}
 	}
 	return nil
 }
@@ -398,9 +398,6 @@ func (c *llmController) UpdateLLMProxy(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteErrorResponse(w, http.StatusBadRequest, "metadata.project does not match the project query parameter")
 		return
 	}
-	if !c.requireDeployForPlacement(w, ctx, gwperm.LLMProxyDeploy, doc.Spec.Gateways != nil) {
-		return
-	}
 
 	projectUUID, ok := c.projectOf(w, ctx, "UpdateLLMProxy", ouID, project)
 	if !ok {
@@ -420,6 +417,19 @@ func (c *llmController) UpdateLLMProxy(w http.ResponseWriter, r *http.Request) {
 	if err := c.proxyDeploymentService.RequireUserManaged(ctx, existing.Handle, ouID); err != nil {
 		writeUserManagedProxyError(w, log, "UpdateLLMProxy", proxyID, err)
 		return
+	}
+	// Only a list that differs from the stored placement needs the deploy permission; a caller who may deploy needs
+	// no comparison.
+	if doc.Spec.Gateways != nil && !c.canDeploy(ctx, gwperm.LLMProxyDeploy) {
+		placed, err := c.proxyDeploymentService.PlacedGatewaysOfProxy(ctx, existing.Handle, ouID)
+		if err != nil {
+			log.Error("UpdateLLMProxy: failed to read the placement", "ouID", ouID, "proxyID", proxyID, "error", err)
+			httpx.WriteErrorResponse(w, http.StatusInternalServerError, "Failed to update LLM proxy")
+			return
+		}
+		if !c.requireDeployForPlacement(w, ctx, gwperm.LLMProxyDeploy, !sameGateways(doc.Spec.Gateways, placed)) {
+			return
+		}
 	}
 	if doc.Spec.Gateways != nil && !c.validateProxyPlacement(w, ctx, "UpdateLLMProxy", ouID, existing.Handle, doc.Spec.Gateways) {
 		return

@@ -281,9 +281,10 @@ export function useListLLMProxies(
   query?: PaginationQuery,
 ) {
   const gatewayPresent = useUIModulePresent("ai-gateway");
-  const { getToken } = useAuthHooks();
+  const { getToken, userInfo } = useAuthHooks();
   return useApiQuery<LLMProxyListResponse>({
-    queryKey: ["llm-proxies", params, query],
+    // The org comes from the token, so it keys the cache: two orgs can share a project and proxy name.
+    queryKey: ["llm-proxies", userInfo?.orgId, params, query],
     queryFn: () => listLLMProxies(params, query, getToken),
     enabled: gatewayPresent && !!params.projName,
   });
@@ -291,9 +292,9 @@ export function useListLLMProxies(
 
 export function useGetLLMProxy(params: GetLLMProxyPathParams) {
   const gatewayPresent = useUIModulePresent("ai-gateway");
-  const { getToken } = useAuthHooks();
+  const { getToken, userInfo } = useAuthHooks();
   return useApiQuery<LlmProxyDocument>({
-    queryKey: ["llm-proxy", params],
+    queryKey: ["llm-proxy", userInfo?.orgId, params],
     queryFn: () => getLLMProxy(params, getToken),
     enabled: gatewayPresent && !!params.projName && !!params.proxyId,
   });
@@ -450,9 +451,9 @@ export function useRevokeLLMProviderAPIKey() {
 
 export function useListLLMProxyAPIKeys(params: ListLLMProxyAPIKeysPathParams) {
   const gatewayPresent = useUIModulePresent("ai-gateway");
-  const { getToken } = useAuthHooks();
+  const { getToken, userInfo } = useAuthHooks();
   return useApiQuery<ListAPIKeysResponse>({
-    queryKey: ["llm-proxy-api-keys", params.projName, params.proxyId],
+    queryKey: ["llm-proxy-api-keys", userInfo?.orgId, params.projName, params.proxyId],
     queryFn: () => listLLMProxyAPIKeys(params, getToken),
     enabled: gatewayPresent && !!(params.projName && params.proxyId),
   });

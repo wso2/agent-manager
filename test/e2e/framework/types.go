@@ -551,7 +551,7 @@ type LLMProxySpec struct {
 	Description *string     `json:"description,omitempty"`
 	Policies    []LLMPolicy `json:"policies,omitempty"`
 	// Gateways is the placement: nil keeps it on a PUT, an empty list undeploys everywhere.
-	Gateways []string `json:"gateways,omitempty"`
+	Gateways []string `json:"gateways,omitzero"` // omitzero keeps an empty, non-nil list: it undeploys everywhere
 }
 
 // LLMProxyDocument is an LLM proxy as the API reads and writes it.

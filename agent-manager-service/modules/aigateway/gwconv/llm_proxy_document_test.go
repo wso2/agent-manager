@@ -94,6 +94,16 @@ func TestLLMProxyUpdateFromDocumentGateways(t *testing.T) {
 	require.Equal(t, []string{gw}, doc.Spec.Gateways)
 }
 
+// The decoder fills spec fields whatever the key's case, so a "Gateways":[] must count as declared and undeploy.
+func TestLLMProxyUpdateFromDocumentGatewaysKeyCase(t *testing.T) {
+	doc, _, err := LLMProxyUpdateFromDocument(proxyBody(t, func(d map[string]any) {
+		d["spec"].(map[string]any)["Gateways"] = []string{}
+	}))
+	require.NoError(t, err)
+	require.NotNil(t, doc.Spec.Gateways)
+	require.Empty(t, doc.Spec.Gateways)
+}
+
 func TestLLMProxyDocumentAndList(t *testing.T) {
 	_, err := LLMProxyDocument(nil, "p", "openai", nil)
 	require.Error(t, err)

@@ -1,0 +1,386 @@
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
+//
+// Choreo Labs LLC. licenses this file to you under the Apache License,
+// Version 2.0 (the "License"); you may not use this file except
+// in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing,
+// software distributed under the License is distributed on an
+// "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+// KIND, either express or implied.  See the License for the
+// specific language governing permissions and limitations
+// under the License.
+
+package gwctl
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/google/uuid"
+	"github.com/stretchr/testify/require"
+
+	"github.com/wso2/agent-manager/agent-manager-service/middleware"
+	"github.com/wso2/agent-manager/agent-manager-service/modkit"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo/gwrepomocks"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsvc"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwtest"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwutil"
+)
+
+const proxyTestOrg = "ou-acme"
+
+var (
+	proxyTestProject  = uuid.MustParse("00000000-0000-0000-0000-000000000003")
+	proxyTestProvider = uuid.MustParse("00000000-0000-0000-0000-000000000004")
+	proxyTestProxy    = uuid.MustParse("00000000-0000-0000-0000-000000000005")
+)
+
+// proxyHarness holds the fakes behind an LLM proxy controller; a test overrides only what it needs.
+type proxyHarness struct {
+	proxies   *gwrepomocks.LLMProxyRepositoryMock
+	providers *gwrepomocks.LLMProviderRepositoryMock
+	gateways  *gwrepomocks.GatewayRepositoryMock
+	status    *gwrepomocks.DeploymentRepositoryMock
+	core      *gwtest.Core
+	perms     *gwsvc.Permissions
+}
+
+func newProxyHarness() *proxyHarness {
+	return &proxyHarness{
+		proxies: &gwrepomocks.LLMProxyRepositoryMock{
+			GetByIDFunc: func(_, _ string) (*gwmodels.LLMProxy, error) {
+				return &gwmodels.LLMProxy{
+					UUID: proxyTestProxy, Handle: "px", ProjectUUID: proxyTestProject, ProviderUUID: proxyTestProvider,
+				}, nil
+			},
+			ListByProjectFunc: func(_, _ string, _, _ int) ([]*gwmodels.LLMProxy, error) {
+				return []*gwmodels.LLMProxy{{
+					UUID: proxyTestProxy, Handle: "px", ProjectUUID: proxyTestProject, ProviderUUID: proxyTestProvider,
+				}}, nil
+			},
+			CountByProjectFunc: func(_, _ string) (int, error) { return 1, nil },
+			// A proxy that is already gone: discarding a failed create finds nothing to delete.
+			GetByIDCtxFunc: func(context.Context, string, string) (*gwmodels.LLMProxy, error) { return nil, nil },
+		},
+		providers: &gwrepomocks.LLMProviderRepositoryMock{
+			GetByUUIDFunc: func(_, _ string) (*gwmodels.LLMProvider, error) {
+				return &gwmodels.LLMProvider{
+					UUID: proxyTestProvider, Artifact: &gwmodels.Artifact{UUID: proxyTestProvider, Handle: "openai"},
+				}, nil
+			},
+			GetByHandleFunc: func(_, _ string) (*gwmodels.LLMProvider, error) {
+				return &gwmodels.LLMProvider{
+					UUID: proxyTestProvider, Artifact: &gwmodels.Artifact{UUID: proxyTestProvider, Handle: "openai"},
+				}, nil
+			},
+		},
+		gateways: &gwrepomocks.GatewayRepositoryMock{
+			GetByOrganizationIDFunc: func(_ context.Context, _ string) ([]*gwmodels.Gateway, error) { return nil, nil },
+		},
+		status: &gwrepomocks.DeploymentRepositoryMock{
+			StatusRecordsForFunc: func(_ context.Context, _ string, _ []uuid.UUID) ([]gwmodels.DeploymentStatusRecord, error) {
+				return nil, nil
+			},
+		},
+		core: &gwtest.Core{
+			GetProjectFunc: func(_ context.Context, _, name string) (*modkit.Project, error) {
+				return &modkit.Project{ID: proxyTestProject.String(), Name: name}, nil
+			},
+		},
+		perms: allowAll(),
+	}
+}
+
+func (h *proxyHarness) controller() LLMController {
+	providerService := gwsvc.NewLLMProviderService(nil, h.providers, nil, nil, h.proxies, nil, h.gateways, h.status, nil, nil)
+	proxyService := gwsvc.NewLLMProxyService(h.proxies, h.providers)
+	deployments := gwsvc.NewLLMProxyDeploymentService(nil, h.status, h.proxies, h.providers, h.gateways, nil, nil, nil)
+	return NewLLMController(nil, providerService, proxyService, nil, deployments, nil, h.core, h.perms)
+}
+
+func (h *proxyHarness) call(
+	t *testing.T, handler func(LLMController, http.ResponseWriter, *http.Request), method, query, body string,
+) *httptest.ResponseRecorder {
+	t.Helper()
+	req := httptest.NewRequest(method, "/llm-proxies/px"+query, strings.NewReader(body))
+	req.SetPathValue(gwutil.PathParamProxyId, "px")
+	req = req.WithContext(modkit.WithOrgID(middleware.WithResolvedOrg(req.Context(), middleware.ResolvedOrg{OUID: proxyTestOrg}), proxyTestOrg))
+	recorder := httptest.NewRecorder()
+	handler(h.controller(), recorder, req)
+	return recorder
+}
+
+func proxyDocument(extraSpec string) string {
+	return `{"apiVersion":"ai-control-plane.choreolabs.com/v1","kind":"LlmProxy",` +
+		`"metadata":{"name":"px","project":"checkout"},"spec":{"provider":"openai","version":"v1.0"` + extraSpec + `}}`
+}
+
+func TestGetLLMProxyFailures(t *testing.T) {
+	get := func(c LLMController, w http.ResponseWriter, r *http.Request) { c.GetLLMProxy(w, r) }
+	boom := errors.New("boom")
+	tests := []struct {
+		name  string
+		setup func(*proxyHarness)
+		want  int
+	}{
+		{"project not found", func(h *proxyHarness) {
+			h.core.GetProjectFunc = func(context.Context, string, string) (*modkit.Project, error) { return nil, modkit.ErrNotFound }
+		}, http.StatusNotFound},
+		{"project lookup fails", func(h *proxyHarness) {
+			h.core.GetProjectFunc = func(context.Context, string, string) (*modkit.Project, error) { return nil, boom }
+		}, http.StatusInternalServerError},
+		{"proxy in another project", func(h *proxyHarness) {
+			h.proxies.GetByIDFunc = func(_, _ string) (*gwmodels.LLMProxy, error) {
+				return &gwmodels.LLMProxy{UUID: proxyTestProxy, Handle: "px", ProjectUUID: uuid.New()}, nil
+			}
+		}, http.StatusNotFound},
+		{"proxy lookup fails", func(h *proxyHarness) {
+			h.proxies.GetByIDFunc = func(_, _ string) (*gwmodels.LLMProxy, error) { return nil, boom }
+		}, http.StatusInternalServerError},
+		{"placement read fails", func(h *proxyHarness) {
+			h.gateways.GetByOrganizationIDFunc = func(context.Context, string) ([]*gwmodels.Gateway, error) { return nil, boom }
+		}, http.StatusInternalServerError},
+		{"provider read fails", func(h *proxyHarness) {
+			h.providers.GetByUUIDFunc = func(_, _ string) (*gwmodels.LLMProvider, error) { return nil, boom }
+		}, http.StatusInternalServerError},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			h := newProxyHarness()
+			tt.setup(h)
+			require.Equal(t, tt.want, h.call(t, get, http.MethodGet, "?project=checkout", "").Code)
+		})
+	}
+
+	t.Run("a deleted provider falls back to its id", func(t *testing.T) {
+		h := newProxyHarness()
+		h.providers.GetByUUIDFunc = func(_, _ string) (*gwmodels.LLMProvider, error) { return nil, nil }
+		recorder := h.call(t, get, http.MethodGet, "?project=checkout", "")
+		require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
+		require.Contains(t, recorder.Body.String(), proxyTestProvider.String())
+	})
+}
+
+func TestListLLMProxies(t *testing.T) {
+	list := func(c LLMController, w http.ResponseWriter, r *http.Request) { c.ListLLMProxies(w, r) }
+	boom := errors.New("boom")
+
+	h := newProxyHarness()
+	recorder := h.call(t, list, http.MethodGet, "?project=checkout", "")
+	require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
+	require.Contains(t, recorder.Body.String(), `"openai"`)
+
+	tests := []struct {
+		name  string
+		setup func(*proxyHarness)
+		want  int
+	}{
+		{"project not found", func(h *proxyHarness) {
+			h.core.GetProjectFunc = func(context.Context, string, string) (*modkit.Project, error) { return nil, modkit.ErrNotFound }
+		}, http.StatusNotFound},
+		{"list fails", func(h *proxyHarness) {
+			h.proxies.ListByProjectFunc = func(_, _ string, _, _ int) ([]*gwmodels.LLMProxy, error) { return nil, boom }
+		}, http.StatusInternalServerError},
+		{"placement read fails", func(h *proxyHarness) {
+			h.gateways.GetByOrganizationIDFunc = func(context.Context, string) ([]*gwmodels.Gateway, error) { return nil, boom }
+		}, http.StatusInternalServerError},
+		{"provider read fails", func(h *proxyHarness) {
+			h.providers.GetByUUIDFunc = func(_, _ string) (*gwmodels.LLMProvider, error) { return nil, boom }
+		}, http.StatusInternalServerError},
+		{"a proxy without a handle cannot be rendered", func(h *proxyHarness) {
+			h.proxies.ListByProjectFunc = func(_, _ string, _, _ int) ([]*gwmodels.LLMProxy, error) {
+				return []*gwmodels.LLMProxy{{UUID: proxyTestProxy, ProjectUUID: proxyTestProject, ProviderUUID: proxyTestProvider}}, nil
+			}
+		}, http.StatusInternalServerError},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			h := newProxyHarness()
+			tt.setup(h)
+			require.Equal(t, tt.want, h.call(t, list, http.MethodGet, "?project=checkout", "").Code)
+		})
+	}
+}
+
+func TestCreateLLMProxyRefusals(t *testing.T) {
+	create := func(c LLMController, w http.ResponseWriter, r *http.Request) { c.CreateLLMProxy(w, r) }
+	boom := errors.New("boom")
+	tests := []struct {
+		name  string
+		body  string
+		setup func(*proxyHarness)
+		want  int
+	}{
+		{"not JSON", "{", nil, http.StatusBadRequest},
+		{"wrong kind", strings.Replace(proxyDocument(""), "LlmProxy", "LlmProvider", 1), nil, http.StatusBadRequest},
+		{"gateways without the deploy permission", proxyDocument(`,"gateways":["` + uuid.NewString() + `"]`), func(h *proxyHarness) {
+			h.perms = gwsvc.NewPermissions()
+			h.perms.Use(func(context.Context, string) bool { return false })
+		}, http.StatusForbidden},
+		{"project not found", proxyDocument(""), func(h *proxyHarness) {
+			h.core.GetProjectFunc = func(context.Context, string, string) (*modkit.Project, error) { return nil, modkit.ErrNotFound }
+		}, http.StatusNotFound},
+		{"a gateway that is not a UUID", proxyDocument(`,"gateways":["not-a-uuid"]`), nil, http.StatusBadRequest},
+		{"provider not found", proxyDocument(""), func(h *proxyHarness) {
+			h.providers.GetByHandleFunc = func(_, _ string) (*gwmodels.LLMProvider, error) { return nil, nil }
+		}, http.StatusBadRequest},
+		{"provider lookup fails", proxyDocument(""), func(h *proxyHarness) {
+			h.providers.GetByHandleFunc = func(_, _ string) (*gwmodels.LLMProvider, error) { return nil, boom }
+		}, http.StatusInternalServerError},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			h := newProxyHarness()
+			if tt.setup != nil {
+				tt.setup(h)
+			}
+			require.Equal(t, tt.want, h.call(t, create, http.MethodPost, "", tt.body).Code)
+		})
+	}
+}
+
+func TestUpdateLLMProxyRefusals(t *testing.T) {
+	update := func(c LLMController, w http.ResponseWriter, r *http.Request) { c.UpdateLLMProxy(w, r) }
+	tests := []struct {
+		name  string
+		query string
+		body  string
+		setup func(*proxyHarness)
+		want  int
+	}{
+		{"not JSON", "?project=checkout", "{", nil, http.StatusBadRequest},
+		{"project differs from the query", "?project=other", proxyDocument(""), nil, http.StatusBadRequest},
+		{"project not found", "?project=checkout", proxyDocument(""), func(h *proxyHarness) {
+			h.core.GetProjectFunc = func(context.Context, string, string) (*modkit.Project, error) { return nil, modkit.ErrNotFound }
+		}, http.StatusNotFound},
+		{"proxy not found", "?project=checkout", proxyDocument(""), func(h *proxyHarness) {
+			h.proxies.GetByIDFunc = func(_, _ string) (*gwmodels.LLMProxy, error) { return nil, nil }
+		}, http.StatusNotFound},
+		{"name differs from the proxy", "?project=checkout",
+			strings.Replace(proxyDocument(""), `"name":"px"`, `"name":"other"`, 1), nil, http.StatusBadRequest},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			h := newProxyHarness()
+			if tt.setup != nil {
+				tt.setup(h)
+			}
+			require.Equal(t, tt.want, h.call(t, update, http.MethodPut, tt.query, tt.body).Code)
+		})
+	}
+}
+
+// userManaged makes the harness's proxy one a user created, so a write is allowed to reach its checks.
+func (h *proxyHarness) userManaged() {
+	h.proxies.IsAgentOrMonitorProxyFunc = func(context.Context, string, string) (bool, error) { return false, nil }
+}
+
+func TestUpdateLLMProxyChecksBeforeWriting(t *testing.T) {
+	update := func(c LLMController, w http.ResponseWriter, r *http.Request) { c.UpdateLLMProxy(w, r) }
+	boom := errors.New("boom")
+	tests := []struct {
+		name  string
+		body  string
+		setup func(*proxyHarness)
+		want  int
+	}{
+		{"a gateway that is not a UUID", proxyDocument(`,"gateways":["not-a-uuid"]`), nil, http.StatusBadRequest},
+		{"provider not found", proxyDocument(""), func(h *proxyHarness) {
+			h.providers.GetByHandleFunc = func(_, _ string) (*gwmodels.LLMProvider, error) { return nil, nil }
+		}, http.StatusBadRequest},
+		{"provider lookup fails", proxyDocument(""), func(h *proxyHarness) {
+			h.providers.GetByHandleFunc = func(_, _ string) (*gwmodels.LLMProvider, error) { return nil, boom }
+		}, http.StatusInternalServerError},
+		{"the proxy disappears while the gateways are checked",
+			proxyDocument(`,"gateways":["` + uuid.NewString() + `"]`), func(h *proxyHarness) {
+				calls := 0
+				h.proxies.GetByIDFunc = func(_, _ string) (*gwmodels.LLMProxy, error) {
+					calls++
+					if calls > 1 {
+						return nil, nil
+					}
+					return &gwmodels.LLMProxy{UUID: proxyTestProxy, Handle: "px", ProjectUUID: proxyTestProject}, nil
+				}
+			}, http.StatusNotFound},
+		{"the placement cannot be read", proxyDocument(`,"gateways":["` + uuid.NewString() + `"]`), func(h *proxyHarness) {
+			calls := 0
+			h.proxies.GetByIDFunc = func(_, _ string) (*gwmodels.LLMProxy, error) {
+				calls++
+				if calls > 1 {
+					return nil, boom
+				}
+				return &gwmodels.LLMProxy{UUID: proxyTestProxy, Handle: "px", ProjectUUID: proxyTestProject}, nil
+			}
+		}, http.StatusInternalServerError},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			h := newProxyHarness()
+			h.userManaged()
+			if tt.setup != nil {
+				tt.setup(h)
+			}
+			require.Equal(t, tt.want, h.call(t, update, http.MethodPut, "?project=checkout", tt.body).Code)
+		})
+	}
+}
+
+// A caller without the deploy permission may echo the stored gateways back, but not change them.
+func TestUpdateLLMProxyDeployScopeNeedsAChange(t *testing.T) {
+	update := func(c LLMController, w http.ResponseWriter, r *http.Request) { c.UpdateLLMProxy(w, r) }
+	h := newProxyHarness()
+	h.userManaged()
+	h.perms = gwsvc.NewPermissions()
+	h.perms.Use(func(context.Context, string) bool { return false })
+	h.status.PlacedGatewaysFunc = func(context.Context, string, uuid.UUID) ([]string, error) {
+		return []string{"00000000-0000-0000-0000-00000000000a"}, nil
+	}
+
+	other := proxyDocument(`,"gateways":["00000000-0000-0000-0000-00000000000b"]`)
+	require.Equal(t, http.StatusForbidden, h.call(t, update, http.MethodPut, "?project=checkout", other).Code)
+
+	h.status.PlacedGatewaysFunc = func(context.Context, string, uuid.UUID) ([]string, error) { return nil, errors.New("boom") }
+	require.Equal(t, http.StatusInternalServerError, h.call(t, update, http.MethodPut, "?project=checkout", other).Code)
+}
+
+func TestSyncProxyPlacementRefusals(t *testing.T) {
+	h := newProxyHarness()
+	c := h.controller().(*llmController)
+	ctx := modkit.WithOrgID(context.Background(), proxyTestOrg)
+
+	// A list that cannot be applied is a 400, and a create that asked for it is not left behind.
+	for _, createdIn := range []string{"", proxyTestProject.String()} {
+		w := httptest.NewRecorder()
+		warnings, ok := c.syncProxyPlacement(w, ctx, "test", proxyTestOrg, "px", createdIn, []string{"not-a-uuid"})
+		require.False(t, ok)
+		require.Nil(t, warnings)
+		require.Equal(t, http.StatusBadRequest, w.Code)
+	}
+
+	// A valid list whose proxy cannot be read is a 500.
+	h.proxies.GetByIDFunc = func(_, _ string) (*gwmodels.LLMProxy, error) { return nil, errors.New("boom") }
+	w := httptest.NewRecorder()
+	_, ok := c.syncProxyPlacement(w, ctx, "test", proxyTestOrg, "px", "", []string{uuid.NewString()})
+	require.False(t, ok)
+	require.Equal(t, http.StatusInternalServerError, w.Code)
+}
+
+func TestDiscardCreatedProxy(t *testing.T) {
+	h := newProxyHarness()
+	c := h.controller().(*llmController)
+	ctx := modkit.WithOrgID(context.Background(), proxyTestOrg)
+
+	require.False(t, c.discardCreatedProxy(ctx, "test", proxyTestOrg, "px", ""), "an update discards nothing")
+
+	require.False(t, c.discardCreatedProxy(ctx, "test", proxyTestOrg, "px", proxyTestProject.String()),
+		"a proxy that cannot be deleted is reported as still there")
+}
