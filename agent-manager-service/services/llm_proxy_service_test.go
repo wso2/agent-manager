@@ -65,3 +65,65 @@ func TestLLMProxyService_Create_PropagatesProviderBeingDeletedFromRepo(t *testin
 	require.Error(t, err)
 	assert.ErrorIs(t, err, utils.ErrLLMProviderBeingDeleted)
 }
+
+// The name is the proxy's handle: its id in API paths and its file name in the gateway's deployment archive. A name
+// that is not a single path element is refused before anything is stored.
+func TestLLMProxyService_Create_RejectsNamesThatAreNotOnePathElement(t *testing.T) {
+	for _, name := range []string{".", "..", "a/b", `a\b`, "x/../../d-2222/evil", "a\x00b"} {
+		t.Run(name, func(t *testing.T) {
+			proxyRepo, created := newRecordingLLMProxyRepo()
+			svc := NewLLMProxyService(proxyRepo, newFoundLLMProviderRepo(), make([]byte, 32))
+
+			_, err := svc.Create(context.Background(), "ou-acme", "creator", newTestLLMProxy(name))
+
+			require.Error(t, err)
+			assert.ErrorIs(t, err, utils.ErrInvalidInput)
+			assert.False(t, *created, "nothing may be stored for a rejected name")
+		})
+	}
+}
+
+func TestLLMProxyService_Create_AcceptsSinglePathElementNames(t *testing.T) {
+	for _, name := range []string{"my-proxy", "My Proxy", "v1.2-proxy", "my..proxy"} {
+		t.Run(name, func(t *testing.T) {
+			proxyRepo, created := newRecordingLLMProxyRepo()
+			svc := NewLLMProxyService(proxyRepo, newFoundLLMProviderRepo(), make([]byte, 32))
+
+			_, err := svc.Create(context.Background(), "ou-acme", "creator", newTestLLMProxy(name))
+
+			require.NoError(t, err)
+			assert.True(t, *created)
+		})
+	}
+}
+
+func newRecordingLLMProxyRepo() (*repomocks.LLMProxyRepositoryMock, *bool) {
+	created := new(bool)
+	return &repomocks.LLMProxyRepositoryMock{
+		ExistsFunc: func(_, _ string) (bool, error) { return false, nil },
+		CreateFunc: func(_ context.Context, _ *models.LLMProxy, _, _, _, _ string) error {
+			*created = true
+			return nil
+		},
+		GetByIDFunc: func(_, _ string) (*models.LLMProxy, error) { return &models.LLMProxy{}, nil },
+	}, created
+}
+
+func newFoundLLMProviderRepo() *repomocks.LLMProviderRepositoryMock {
+	return &repomocks.LLMProviderRepositoryMock{
+		GetByUUIDFunc: func(_, _ string) (*models.LLMProvider, error) {
+			return &models.LLMProvider{UUID: uuid.New()}, nil
+		},
+	}
+}
+
+func newTestLLMProxy(name string) *models.LLMProxy {
+	return &models.LLMProxy{
+		ProjectUUID: uuid.New(),
+		Configuration: models.LLMProxyConfig{
+			Name:     name,
+			Version:  "v1",
+			Provider: uuid.NewString(),
+		},
+	}
+}
