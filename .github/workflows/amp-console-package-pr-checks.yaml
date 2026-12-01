@@ -7,6 +7,7 @@ on:
       - "console/**"
       - ".github/workflows/amp-console-package-pr-checks.yaml"
       - ".github/scripts/build-amp-archives.sh"
+      - "agent-manager-service/webconsole/**"
       - "scripts/coverage/**"
       - ".github/actions/coverage-exception-label/**"
 
