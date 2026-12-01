@@ -1,7 +1,7 @@
 /**
- * Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs LLC licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
  * in compliance with the License.
  * You may obtain a copy of the License at
@@ -29,10 +29,11 @@ import { generatePath, Outlet, useNavigate, useParams } from "react-router-dom";
 import { Boxes, LogOut, Settings } from "@wso2/oxygen-ui-icons-react";
 import { ProfileDrawer } from "./ProfileDrawer";
 import { useAuthHooks } from "@agent-management-platform/auth";
-import { Logo, PageFooterProvider, useExternalComponentModules } from "@agent-management-platform/views";
+import { AgentFrameProvider, Logo, PageFooterProvider, useExternalComponentModules } from "@agent-management-platform/views";
 import { globalConfig, absoluteRouteMap } from "@agent-management-platform/types";
 import { LeftNavigation, combineNavItems, flattenWithChildren } from "./LeftNavigation";
-import { useNavigationItems } from "./navigationItems";
+import { useAgentTabs, useNavigationItems } from "./navigationItems";
+import { AgentFrameHeader, AgentTabsContext } from "./AgentFrame";
 import { TopNavigation } from "./TopNavigation";
 import { orgRouteId, useGetUserProfile, useListOrganizations } from "@agent-management-platform/api-client";
 import { MountPoints } from "../../types";
@@ -96,6 +97,16 @@ export function OxygenLayout() {
     (typeof picture === "string" && picture) || getUserAvatarInitials(user.primaryLine);
 
   const navigationItems = useNavigationItems();
+  const agentTabs = useAgentTabs();
+  // On an agent's pages the agent header frames its tab pages; while the tabs load, the
+  // pages they will link to (see useAgentTabs), so a deep link never swaps headers.
+  const agentFrame = useMemo(
+    () =>
+      agentTabs.framedPaths.length > 0
+        ? { tabPaths: agentTabs.framedPaths, Header: AgentFrameHeader }
+        : null,
+    [agentTabs.framedPaths],
+  );
   const mainItems = navigationItems.filter((item) => item.type === "item");
   const groupedItems = navigationItems.filter(
     (item) => item.type === "section",
@@ -265,7 +276,11 @@ export function OxygenLayout() {
 
         <AppShell.Main>
           <PageFooterProvider value={footer}>
-            <Outlet />
+            <AgentTabsContext.Provider value={agentTabs.tabs}>
+              <AgentFrameProvider value={agentFrame}>
+                <Outlet />
+              </AgentFrameProvider>
+            </AgentTabsContext.Provider>
           </PageFooterProvider>
         </AppShell.Main>
 

@@ -1,7 +1,7 @@
 /**
- * Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs LLC licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
  * in compliance with the License.
  * You may obtain a copy of the License at
@@ -138,6 +138,36 @@ export function agentConfigFromDocument(
   };
 }
 
+// The list endpoints' largest page (gwutil.MaxLimit).
+const CONFIG_PAGE_SIZE = 100;
+
+// listAllConfigDocuments fetches every page of an agent's config documents. The response
+// carries no total (pagination.count is the page's own size), so it reads pages until one
+// comes back short.
+export async function listAllConfigDocuments<P>(
+  listPage: (
+    params: P,
+    query: { limit: number; offset: number },
+    getToken?: () => Promise<string>,
+  ) => Promise<AgentConfigDocumentList>,
+  params: P,
+  getToken?: () => Promise<string>,
+): Promise<AgentConfigDocumentList> {
+  const docs: AgentConfigDocument[] = [];
+  let first: AgentConfigDocumentList | undefined;
+  for (;;) {
+    const page = await listPage(params, { limit: CONFIG_PAGE_SIZE, offset: docs.length }, getToken);
+    first ??= page;
+    docs.push(...page.list);
+    if (page.list.length < CONFIG_PAGE_SIZE) break;
+  }
+  return {
+    count: docs.length,
+    list: docs,
+    pagination: { ...first.pagination, count: docs.length, limit: docs.length, offset: 0 },
+  };
+}
+
 // agentConfigListFromDocuments renders a page of documents as the list the pages read.
 export function agentConfigListFromDocuments(
   page: AgentConfigDocumentList,
@@ -156,6 +186,7 @@ export function agentConfigListFromDocuments(
         projectName: c.projectName,
         createdAt: c.createdAt,
         updatedAt: c.updatedAt,
+        envMappings: c.envMappings,
       };
     }),
     pagination: page.pagination,

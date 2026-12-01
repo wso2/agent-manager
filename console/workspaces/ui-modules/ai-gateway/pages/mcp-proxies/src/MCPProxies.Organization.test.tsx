@@ -1,16 +1,17 @@
 /**
- * Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs LLC licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
- * in compliance with the License. You may obtain a copy of the License at
+ * in compliance with the License.
+ * You may obtain a copy of the License at
  *
- *     http://www.apache.org/licenses/LICENSE-2.0
+ * http://www.apache.org/licenses/LICENSE-2.0
  *
  * Unless required by applicable law or agreed to in writing,
  * software distributed under the License is distributed on an
  * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
- * KIND, either express or implied. See the License for the
+ * KIND, either express or implied.  See the License for the
  * specific language governing permissions and limitations
  * under the License.
  */
@@ -145,7 +146,8 @@ describe("MCPProxiesOrganization list", () => {
   it("asks for confirmation and deletes the server on confirm", () => {
     renderAt("/org/acme/mcp-proxies");
 
-    fireEvent.click(screen.getAllByRole("button", { name: "Delete MCP Server" })[0]);
+    // The row reveals Delete on hover, so the button is in the DOM but CSS-hidden.
+    fireEvent.click(screen.getAllByRole("button", { name: "Delete", hidden: true })[0]);
 
     expect(hoisted.addConfirmation).toHaveBeenCalledTimes(1);
     const confirmation = hoisted.addConfirmation.mock.calls[0][0];
@@ -158,7 +160,7 @@ describe("MCPProxiesOrganization list", () => {
       orgName: "acme",
       proxyId: "github",
     });
-    // The click on the delete cell must not also open the row.
+    // The click on Delete must not also open the row.
     expect(screen.getByTestId("location")).toHaveTextContent(
       "/org/acme/mcp-proxies",
     );
@@ -196,7 +198,7 @@ describe("MCPProxiesOrganization list", () => {
       screen.queryByRole("link", { name: "Register MCP server" }),
     ).not.toBeInTheDocument();
     expect(
-      screen.queryByRole("button", { name: "Delete MCP Server" }),
+      screen.queryByRole("button", { name: "Delete", hidden: true }),
     ).not.toBeInTheDocument();
   });
 });

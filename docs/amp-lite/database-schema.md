@@ -468,11 +468,10 @@ The `ai-hub` module (`modules/aihub`) creates its five tables with its own migra
 | org_id | ID | no | The organization's id (no foreign key) |
 | handle | short text (40) | no | The API's `id`. Unique per organization. |
 | display_name | short text (255) | no | |
-| display_name_folded | short text (765) | no | The name case-folded (Unicode), which the list’s search matches: SQLite’s `LOWER` folds ASCII only. Folding can lengthen a name up to three times. |
 | description | short text (1023) | yes | |
-| status | short text (16) | no | `ACTIVE` or `INACTIVE` |
+| status | short text (20) | no | `ACTIVE` or `INACTIVE` |
 | expiry_time | time | yes | |
-| created_by, updated_by | short text (255) | yes | Empty for plans copied in by the webhook |
+| created_by, updated_by | short text (200) | yes | Empty for plans copied in by the webhook |
 | created_at, updated_at | time | no | A plan copied in by the webhook is dated when it was made at its source. |
 | source_changed_at | time | yes | When the plan last changed at the developer portal it was copied from, by the portal's clock; a webhook delivery of an earlier change changes nothing. Null for a plan made here. |
 | origin | short text (255) | no | Where the plan was made: `ai-control-plane`, or the name of the developer portal that copied it in (`webhook_source_name`, `developer-portal` by default) |
@@ -486,7 +485,7 @@ Unique (org_id, handle) and (org_id, id).
 |---|---|---|---|
 | org_id, plan_id | ID | no | FK (org_id, plan_id) → mod_ai_hub_subscription_plans(org_id, id) ON DELETE CASCADE |
 | condition_id | short text (63) | no | `requests`, `tool-calls`, `tokens`, or a custom id |
-| condition_type | short text (32) | no | `request-count`, `tool-call-count`, `token-count` or `custom` |
+| condition_type | short text (40) | no | `request-count`, `tool-call-count`, `token-count` or `custom` |
 | params | JSON | no | Limit windows and `onExceed` for built-in types; the values of a custom condition |
 | sort_order | whole number | no | |
 
@@ -503,7 +502,7 @@ PK (plan_id, condition_id).
 | artifact_handle | short text (255) | no | The MCP proxy's handle (the portal's `referenceId`) |
 | plan_id | ID | no | The plan's id |
 | subscriber_id | short text (255) | no | The subscriber at the portal. Unique per organization, artifact kind and handle |
-| status | short text (16) | no | `ACTIVE` or `INACTIVE` |
+| status | short text (20) | no | `ACTIVE` or `INACTIVE` |
 | created_at, updated_at | time | no | |
 | source_changed_at | time | no | When the subscription last changed at the portal, by its clock; an older event changes nothing |
 
@@ -519,7 +518,7 @@ Unique (org_id, source_id), (org_id, artifact_kind, artifact_handle, subscriber_
 | display_name | short text (255) | no | |
 | org_ref | short text (255) | yes | The `org.ref_id` the portal sends when it isn't the organization's id (which is always accepted) |
 | last_version | integer | no | The highest version issued; a version number is never reused |
-| created_by | short text (255) | yes | The subject that created the secret |
+| created_by | short text (200) | yes | The subject that created the secret |
 | created_at, updated_at | time | no | |
 
 Unique (org_id, handle) and (org_id, id).
@@ -530,9 +529,9 @@ Unique (org_id, handle) and (org_id, id).
 |---|---|---|---|
 | org_id, secret_id | ID | no | FK (org_id, secret_id) → mod_ai_hub_webhook_secrets(org_id, id) ON DELETE CASCADE |
 | version | integer | no | PK with secret_id |
-| secret_hash | short text (64) | no | Hex SHA3-256 of `api-portal-webhook-secret-hash-v1:<secret>`, the `secret_hash` a delivery carries. Unique |
-| masked_secret | short text (32) | no | The prefix and the last four characters |
-| created_by | short text (255) | yes | |
+| secret_hash | short text (255) | no | Hex SHA3-256 of `api-portal-webhook-secret-hash-v1:<secret>`, the `secret_hash` a delivery carries. Unique |
+| masked_secret | short text (255) | no | The prefix and the last four characters |
+| created_by | short text (200) | yes | |
 | created_at | time | no | |
 
 ## Known differences from the code

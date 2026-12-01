@@ -1,7 +1,7 @@
 /**
- * Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs LLC licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
  * in compliance with the License.
  * You may obtain a copy of the License at
@@ -30,7 +30,7 @@ import {
   type ResourceSummaryState,
 } from "@agent-management-platform/types";
 import { generatePath, useParams } from "react-router-dom";
-import { Shield, Users } from "@wso2/oxygen-ui-icons-react";
+import { IdCard, Shield, Users } from "@wso2/oxygen-ui-icons-react";
 
 // Route-map shorthands (absolute paths, used for both routes and links).
 const orgNav = absoluteRouteMap.children.org.children;
@@ -120,6 +120,17 @@ export const agentIdentityPlugin: PluginManifest = {
     },
     {
       type: "nav-item",
+      id: "agent-identities-nav",
+      level: "org",
+      section: "agent-identities",
+      order: 5,
+      label: "Agent identities",
+      icon: IdCard,
+      route: thunderInstances.children.agents,
+      useActivation: useAgentIdentitiesNav,
+    },
+    {
+      type: "nav-item",
       id: "groups-nav",
       level: "org",
       section: "agent-identities",
@@ -141,10 +152,9 @@ export const agentIdentityPlugin: PluginManifest = {
       useActivation: useAgentIdentitiesNav,
     },
     {
-      type: "nav-item",
+      type: "agent-tab",
       id: "agent-id-nav",
-      level: "agent",
-      section: "security",
+      group: "security",
       // Before Credentials (10).
       order: 0,
       label: "Agent ID",

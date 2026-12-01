@@ -138,7 +138,7 @@ Any module except `acp-core` can be turned off or not installed. The console mus
 
 | You are adding | Put it in | How it shows up |
 |---|---|---|
-| A new page | `ui-modules/<owner>/pages/<feature>/` | `route` (+ `nav-item`) contribution |
+| A new page | `ui-modules/<owner>/pages/<feature>/` | `route` (+ `nav-item` in the sidebar, or `agent-tab` on an agent's pages) contribution |
 | A way to create a kind of agent | the module that can create it | `agent-type` contribution + its form as a project-level `route` |
 | A section on an agent or project overview | the module that owns the data | `panel` at a `PLUGIN_MOUNT_POINTS` slot |
 | A resource card on the organization overview | the module that owns the resource | `resource-summary` contribution |
@@ -165,7 +165,7 @@ If a change needs `if (module X is installed)` inside another module's page, sto
 
 ### Reference
 
-- **Page plugin** (`pages/<feature>/src/plugin.ts`, exported as `<feature>/plugin`): a `PluginManifest` with `route`, `nav-item`, `panel`, `agent-type` and `resource-summary` contributions. It must not import page components; `load` uses `import()` so the page stays in its own chunk. Types are in `@…/types` (`libs/types/src/plugins`).
+- **Page plugin** (`pages/<feature>/src/plugin.ts`, exported as `<feature>/plugin`): a `PluginManifest` with `route`, `nav-item` (sidebar, org or project level), `agent-tab` (a tab on an agent's pages), `panel`, `agent-type` and `resource-summary` contributions. It must not import page components; `load` uses `import()` so the page stays in its own chunk. Types are in `@…/types` (`libs/types/src/plugins`).
 - **Activation**: `useActivation` on the plugin or on a contribution is a React hook (route params, `useRouteAgent()`, feature flags, access). Return `undefined` while loading.
 - **Nav slots**: `section` names a slot defined in `core-ui/src/Layouts/OxygenLayout/navigationItems.tsx` (`NAV_LAYOUT`).
 - **Module** (`<module>/src/index.ts`): a `UIModuleManifest` listing its page plugins; `core-ui/src/plugins/builtinModules.ts` registers modules.

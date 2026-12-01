@@ -1,7 +1,7 @@
 /**
- * Copyright (c) 2025, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) (2025-2026), Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs LLC licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
  * in compliance with the License.
  * You may obtain a copy of the License at
@@ -30,6 +30,71 @@ export const rootRouteMap: AppRoute = {
             path: '/org/:orgId',
             index: true,
             children: {
+                home: {
+                    path: 'home',
+                    index: true,
+                    children: {},
+                },
+                models: {
+                    path: 'models',
+                    index: true,
+                    children: {},
+                },
+                catalog: {
+                    path: 'catalog',
+                    index: true,
+                    children: {},
+                },
+                credentials: {
+                    path: 'credentials',
+                    index: true,
+                    children: {},
+                },
+                analytics: {
+                    path: 'analytics',
+                    index: true,
+                    children: {},
+                },
+                traces: {
+                    path: 'traces',
+                    index: true,
+                    children: {},
+                },
+                logs: {
+                    path: 'logs',
+                    index: true,
+                    children: {},
+                },
+                metrics: {
+                    path: 'metrics',
+                    index: true,
+                    children: {},
+                },
+                monitors: {
+                    path: 'monitors',
+                    index: true,
+                    children: {},
+                },
+                tokenIdpConfigs: {
+                    path: 'token-idp-configs',
+                    index: true,
+                    children: {},
+                },
+                budgets: {
+                    path: 'budgets',
+                    index: true,
+                    children: {},
+                },
+                priceCatalog: {
+                    path: 'price-catalog',
+                    index: true,
+                    children: {},
+                },
+                apiPortal: {
+                    path: 'api-portal',
+                    index: true,
+                    children: {},
+                },
                 profile: {
                     path: 'profile',
                     index: true,
@@ -248,6 +313,11 @@ export const rootRouteMap: AppRoute = {
                 },
                 newProject: {
                     path: 'newProject',
+                    index: true,
+                    children: {},
+                },
+                orgAgents: {
+                    path: 'agents',
                     index: true,
                     children: {},
                 },

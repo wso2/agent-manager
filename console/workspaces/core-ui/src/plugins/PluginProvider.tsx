@@ -1,7 +1,7 @@
 /**
- * Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs LLC licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
  * in compliance with the License.
  * You may obtain a copy of the License at
@@ -44,6 +44,7 @@ import {
 } from "react";
 import {
   absoluteRouteMap,
+  AGENT_TAB_GROUPS,
   globalConfig,
   PLUGIN_API_VERSION,
   PLUGIN_MOUNT_POINTS,
@@ -53,6 +54,7 @@ import {
   type PluginLevel,
   type PluginManifest,
   type PluginNavItemContribution,
+  type PluginAgentTabContribution,
   type PluginPanelContribution,
   type UIModuleInstallPhase,
   type UIModuleManifest,
@@ -82,6 +84,11 @@ export interface ActivePluginRoute {
 }
 
 export interface ActivePluginNavItem extends PluginNavItemContribution {
+  key: string;
+  pluginId: string;
+}
+
+export interface ActivePluginAgentTab extends PluginAgentTabContribution {
   key: string;
   pluginId: string;
 }
@@ -410,13 +417,20 @@ export function PluginProvider({
     return result;
   }, [catalog, states, installOverrides, manifestPending]);
 
-  // Install status for pages in other modules (useIsUIModuleInstalled). A module
-  // the UI manifest leaves out counts as not installed.
+  // Install status for pages in other modules (useIsUIModuleInstalled), and of each
+  // page by "<module>/<plugin>" (useIsUIPageInstalled): a module can be on with only some
+  // of its pages listed. A module or page the UI manifest leaves out counts as not
+  // installed.
   const moduleStatus = useMemo<UIModuleStatusMap>(() => {
     const result: UIModuleStatusMap = {};
-    for (const { module } of catalog) {
+    for (const { module, plugins } of catalog) {
       const enabled = !!module.core || moduleEnabledByConfig(disabled, module.id);
-      result[module.id] = enabled ? phases[module.id] ?? "installed" : "not-installed";
+      const phase = enabled ? phases[module.id] ?? "installed" : "not-installed";
+      result[module.id] = phase;
+      for (const plugin of plugins) {
+        result[pluginKey(module.id, plugin.id)] =
+          enabled && pluginEnabledByConfig(disabled, module.id, plugin.id) ? phase : "not-installed";
+      }
     }
     return result;
   }, [catalog, phases, disabled]);
@@ -754,7 +768,9 @@ export function usePluginRoutes(level: PluginLevel): ActivePluginRoute[] {
  * Every active plugin nav item for one level, in any section, sorted by
  * `order`. Pending items are hidden until their activation settles.
  */
-export function usePluginNavItemsForLevel(level: PluginLevel): ActivePluginNavItem[] {
+export function usePluginNavItemsForLevel(
+  level: PluginNavItemContribution["level"],
+): ActivePluginNavItem[] {
   const contributions = useContributions();
   return useMemo(() => {
     const items: ActivePluginNavItem[] = [];
@@ -767,6 +783,24 @@ export function usePluginNavItemsForLevel(level: PluginLevel): ActivePluginNavIt
   }, [contributions, level]);
 }
 
+/**
+ * Every active agent tab, in group order (AGENT_TAB_GROUPS) and then by `order`.
+ * Pending tabs are hidden until their activation settles.
+ */
+export function usePluginAgentTabs(): ActivePluginAgentTab[] {
+  const contributions = useContributions();
+  return useMemo(() => {
+    const tabs: ActivePluginAgentTab[] = [];
+    for (const { plugin, contribution, key, state } of contributions) {
+      if (contribution.type === "agent-tab" && state === true) {
+        tabs.push({ ...contribution, key, pluginId: plugin.id });
+      }
+    }
+    const rank = (tab: ActivePluginAgentTab) => AGENT_TAB_GROUPS.indexOf(tab.group ?? "main");
+    return tabs.sort((a, b) => rank(a) - rank(b) || (a.order ?? 0) - (b.order ?? 0));
+  }, [contributions]);
+}
+
 // ---------------------------------------------------------------------------
 // Module manager
 
@@ -775,6 +809,7 @@ export interface UIModulePluginStatus {
   name: string;
   pages: number;
   navItems: number;
+  agentTabs: number;
   panels: number;
 }
 
@@ -820,6 +855,7 @@ export function useUIModuleManager() {
           name: plugin.name,
           pages: count("route"),
           navItems: count("nav-item"),
+          agentTabs: count("agent-tab"),
           panels: count("panel"),
         };
       }),

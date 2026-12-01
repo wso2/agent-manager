@@ -1,9 +1,10 @@
 /**
- * Copyright (c) 2025, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) (2025-2026), Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs LLC licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
- * in compliance with the License. You may obtain a copy of the License at
+ * in compliance with the License.
+ * You may obtain a copy of the License at
  *
  * http://www.apache.org/licenses/LICENSE-2.0
  *
@@ -18,8 +19,10 @@
 import { OverviewComponent } from './Overview.Component';
 import { ProjectOverview } from './ProjectOverview/ProjectOverview';
 import { OrganizationOverview } from './OrganizationOverview/OrganizationOverview';
+import { Home as HomePage } from './Home/Home';
 import { EditProject } from './EditProject/EditProject';
 import { EditAgent } from './AgentOverview/EditAgent';
+import { ComingSoonPage, comingSoon } from './ComingSoon/ComingSoon';
 import type { PageMetadata } from '@agent-management-platform/types';
 import { Home } from '@wso2/oxygen-ui-icons-react';
 
@@ -36,6 +39,15 @@ export const metaData: PageMetadata = {
   },
 };
 
-export { OverviewComponent, ProjectOverview, OrganizationOverview, EditProject, EditAgent };
+export {
+  HomePage,
+  OverviewComponent,
+  ProjectOverview,
+  OrganizationOverview,
+  EditProject,
+  EditAgent,
+  ComingSoonPage,
+  comingSoon,
+};
 
 export default OverviewComponent;

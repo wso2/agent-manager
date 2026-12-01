@@ -5,6 +5,7 @@ on:
     branches: ["main", "amp-2.x"]
     paths:
       - "agent-manager-observer/**"
+      - "agent-manager-service/.github/copyright_header.tmpl"
       - ".github/workflows/agent-manager-observer-pr-checks.yaml"
 
 permissions:
