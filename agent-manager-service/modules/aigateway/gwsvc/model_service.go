@@ -771,6 +771,9 @@ func (s *ModelService) ProviderModelCounts(ctx context.Context, ouID string, pro
 
 // --- Model endpoints ---------------------------------------------------------------------------------------------
 
+// maxEndpointContext is the longest model endpoint context the gateway accepts.
+const maxEndpointContext = 200
+
 var inboundFormats = map[string]bool{
 	gwmodels.ModelInboundOpenAI: true, gwmodels.ModelInboundAnthropic: true, gwmodels.ModelInboundGemini: true,
 }
@@ -790,6 +793,10 @@ func (s *ModelService) validateEndpoint(ctx context.Context, ouID string, in *Mo
 	}
 	if !contextPattern.MatchString(in.Context) || in.Context == "/" {
 		return invalid("context must start with / and have no trailing slash")
+	}
+	// The gateway refuses a longer context, which would turn a 201 here into a failed deploy.
+	if len(in.Context) > maxEndpointContext {
+		return invalid("context must be at most %d characters", maxEndpointContext)
 	}
 	if IsReservedModelContext(in.Context) {
 		return gwerr.ErrModelEndpointReserved

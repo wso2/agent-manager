@@ -430,3 +430,17 @@ func TestListModelConsumers(t *testing.T) {
 		t.Fatalf("no binding lookup: want an empty list, got %+v, %v", got, err)
 	}
 }
+
+func TestEndpointContextLength(t *testing.T) {
+	s := &ModelService{repo: modelTestRepo(false)}
+	in := func(ctx string) *ModelEndpointInput {
+		return &ModelEndpointInput{Handle: "partners", Name: "Partners", Version: "v1.0", Context: ctx}
+	}
+	// The gateway accepts at most 200 characters; a longer context would pass here and fail the deploy.
+	if err := s.validateEndpoint(context.Background(), "org", in("/"+strings.Repeat("a", 199))); err != nil {
+		t.Fatalf("a 200-character context: got %v", err)
+	}
+	if err := s.validateEndpoint(context.Background(), "org", in("/"+strings.Repeat("a", 200))); !errors.Is(err, httpx.ErrInvalidInput) || !strings.Contains(err.Error(), "at most 200") {
+		t.Fatalf("a 201-character context: got %v", err)
+	}
+}
