@@ -18,6 +18,7 @@ data:
   AUTH_HEADER: {{ .Values.agentManagerService.config.authHeader | default "Authorization" | quote }}
   DB_OPERATION_TIMEOUT_SECONDS: {{ .Values.agentManagerService.config.dbOperationTimeout | quote }}
   HEALTH_CHECK_TIMEOUT_SECONDS: {{ .Values.agentManagerService.config.healthCheckTimeout | quote }}
+  TRUSTED_PROXY_HOPS: {{ .Values.agentManagerService.config.trustedProxyHops | quote }}
   CORS_ALLOWED_ORIGIN: {{ .Values.agentManagerService.config.corsAllowedOrigin | quote }}
   AGENT_WORKLOAD_CORS_ALLOWED_ORIGIN: {{ .Values.agentManagerService.agentWorkload.cors.allowedOrigin | quote }}
   AGENT_WORKLOAD_CORS_ALLOWED_METHODS: {{ .Values.agentManagerService.agentWorkload.cors.allowedMethods | quote }}

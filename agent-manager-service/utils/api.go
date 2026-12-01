@@ -23,6 +23,7 @@ import (
 	"compress/gzip"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 )
 
@@ -54,7 +55,9 @@ type BatchDeployment struct {
 
 // CreateBatchDeploymentTarGz packs deployments for POST /deployments/fetch-batch: a tar.gz with one directory per
 // deployment id, holding the artifact's YAML. The gateway reads the deployment id from the directory name.
-func CreateBatchDeploymentTarGz(deployments []BatchDeployment) ([]byte, error) {
+// Deployments whose id or file name is not a single path element are left out and returned in skipped: an LLM
+// proxy's artifact id is its tenant-chosen handle.
+func CreateBatchDeploymentTarGz(deployments []BatchDeployment) (archive []byte, skipped []string, err error) {
 	var buf bytes.Buffer
 	gzWriter := gzip.NewWriter(&buf)
 	tarWriter := tar.NewWriter(gzWriter)
@@ -65,27 +68,37 @@ func CreateBatchDeploymentTarGz(deployments []BatchDeployment) ([]byte, error) {
 		if !ok {
 			prefix = apiFilePrefix
 		}
+		fileName := prefix + d.ArtifactID + ".yaml"
+		if !isPathElement(d.DeploymentID) || !isPathElement(fileName) {
+			skipped = append(skipped, d.DeploymentID)
+			continue
+		}
 		header := &tar.Header{
-			Name:    fmt.Sprintf("%s/%s%s.yaml", d.DeploymentID, prefix, d.ArtifactID),
+			Name:    d.DeploymentID + "/" + fileName,
 			Mode:    0o644,
 			Size:    int64(len(d.Content)),
 			ModTime: modTime,
 		}
 		if err := tarWriter.WriteHeader(header); err != nil {
-			return nil, fmt.Errorf("failed to write tar header for %s: %w", header.Name, err)
+			return nil, nil, fmt.Errorf("failed to write tar header for %s: %w", header.Name, err)
 		}
 		if _, err := tarWriter.Write(d.Content); err != nil {
-			return nil, fmt.Errorf("failed to write tar content for %s: %w", header.Name, err)
+			return nil, nil, fmt.Errorf("failed to write tar content for %s: %w", header.Name, err)
 		}
 	}
 
 	if err := tarWriter.Close(); err != nil {
-		return nil, fmt.Errorf("failed to close tar writer: %w", err)
+		return nil, nil, fmt.Errorf("failed to close tar writer: %w", err)
 	}
 	if err := gzWriter.Close(); err != nil {
-		return nil, fmt.Errorf("failed to close gzip writer: %w", err)
+		return nil, nil, fmt.Errorf("failed to close gzip writer: %w", err)
 	}
-	return buf.Bytes(), nil
+	return buf.Bytes(), skipped, nil
+}
+
+// isPathElement reports whether s names one entry, with no separator and no way to step out of its directory.
+func isPathElement(s string) bool {
+	return s != "" && s != "." && s != ".." && !strings.ContainsAny(s, "/\\\x00")
 }
 
 // CreateAPIYamlZip creates a ZIP file containing API YAML files

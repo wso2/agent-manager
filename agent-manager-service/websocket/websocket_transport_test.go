@@ -17,6 +17,8 @@
 package websocket
 
 import (
+	"bytes"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -195,4 +197,92 @@ func TestConnection_StalledGatewayWritesTimeOut(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("SendPing stayed blocked behind a stalled write")
 	}
+}
+
+// readOneMessage serves a single WebSocket connection through the transport and
+// returns what its first ReadMessage gave back after the client sent payload.
+func readOneMessage(t *testing.T, payload []byte) ([]byte, error) {
+	t.Helper()
+	type result struct {
+		msg []byte
+		err error
+	}
+	got := make(chan result, 1)
+	upgrader := websocket.Upgrader{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conn, err := upgrader.Upgrade(w, r, nil)
+		if err != nil {
+			got <- result{err: err}
+			return
+		}
+		transport, ok := NewWebSocketTransport(conn).(*WebSocketTransport)
+		if !ok {
+			got <- result{err: errors.New("unexpected transport type")}
+			return
+		}
+		defer func() { _ = conn.Close() }()
+		_, msg, err := transport.ReadMessage()
+		got <- result{msg: msg, err: err}
+	}))
+	t.Cleanup(srv.Close)
+
+	client, resp, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(srv.URL, "http"), nil)
+	if err != nil {
+		t.Fatalf("dial: %v", err)
+	}
+	if resp != nil && resp.Body != nil {
+		_ = resp.Body.Close()
+	}
+	t.Cleanup(func() { _ = client.Close() })
+	// A write can fail once the server drops an oversized message. The read result is what matters.
+	_ = client.WriteMessage(websocket.TextMessage, payload)
+
+	r := <-got
+	return r.msg, r.err
+}
+
+func TestWebSocketTransport_RejectsOversizedMessage(t *testing.T) {
+	_, err := readOneMessage(t, bytes.Repeat([]byte("a"), MaxInboundMessageBytes+1))
+	if !errors.Is(err, websocket.ErrReadLimit) {
+		t.Fatalf("ReadMessage error = %v, want websocket.ErrReadLimit", err)
+	}
+}
+
+func TestWebSocketTransport_AcceptsMessageAtLimit(t *testing.T) {
+	payload := bytes.Repeat([]byte("a"), MaxInboundMessageBytes)
+	msg, err := readOneMessage(t, payload)
+	if err != nil {
+		t.Fatalf("ReadMessage error = %v", err)
+	}
+	if len(msg) != len(payload) {
+		t.Fatalf("ReadMessage returned %d bytes, want %d", len(msg), len(payload))
+	}
+}
+
+// Messages up to the limit are read whole, and longer ones are refused.
+func FuzzWebSocketTransport_ReadLimit(f *testing.F) {
+	f.Add(0, byte('a'))
+	f.Add(MaxInboundMessageBytes, byte('{'))
+	f.Add(MaxInboundMessageBytes+1, byte(0))
+	f.Fuzz(func(t *testing.T, size int, fill byte) {
+		size = MaxInboundMessageBytes - 64 + abs(size)%128
+		payload := bytes.Repeat([]byte{fill}, size)
+		msg, err := readOneMessage(t, payload)
+		if size > MaxInboundMessageBytes {
+			if !errors.Is(err, websocket.ErrReadLimit) {
+				t.Fatalf("size %d: err = %v, want ErrReadLimit", size, err)
+			}
+			return
+		}
+		if err != nil || !bytes.Equal(msg, payload) {
+			t.Fatalf("size %d: got %d bytes, err %v", size, len(msg), err)
+		}
+	})
+}
+
+func abs(n int) int {
+	if n < 0 {
+		return -n
+	}
+	return n
 }

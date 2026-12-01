@@ -142,6 +142,10 @@ agentManagerService:
     authHeader: "Authorization"
     dbOperationTimeout: 30
     healthCheckTimeout: 5
+    # Proxies in front of the service that each append the address they received a request from to
+    # X-Forwarded-For. Gateways connect through the OpenChoreo ingress, which is one. Gateway authentication
+    # failures are recorded per client address: the entry this many from the right. 0 uses the peer address.
+    trustedProxyHops: 1
     corsAllowedOrigin: "*"
     # Audit trail. Every state-changing API call, every authorization denial and
     # every rejected token is written to stdout as structured JSON tagged

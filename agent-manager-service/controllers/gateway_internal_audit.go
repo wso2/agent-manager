@@ -17,11 +17,13 @@
 package controllers
 
 import (
+	"net"
 	"net/http"
 	"sync"
 	"time"
 
 	"github.com/wso2/agent-manager/agent-manager-service/audit"
+	"github.com/wso2/agent-manager/agent-manager-service/config"
 	"github.com/wso2/agent-manager/agent-manager-service/middleware/logger"
 	"github.com/wso2/agent-manager/agent-manager-service/utils"
 )
@@ -34,16 +36,19 @@ import (
 // access to every API key the gateway is entitled to sync.
 //
 // The presented key is never recorded, only whether one was supplied and why it
-// was refused. Failures are rate-limited per source so a misconfigured gateway
-// retrying in a loop cannot flood the trail.
+// was refused. Failures are rate-limited per client so a misconfigured gateway
+// retrying in a loop cannot flood the trail. The client is the address the
+// trusted proxies in front of the service report (gatewayClientAddr), which the
+// caller cannot choose, and the record carries it as its source.
 func recordGatewayAuthFailure(r *http.Request, reason, gatewayID string) {
-	ip := utils.ClientIP(r)
-	if !gatewayAuthLimiter.allow(ip + "|" + reason) {
+	client := gatewayClientAddr(r)
+	emit, suppressed := gatewayAuthLimiter.allow(client + "|" + reason)
+	if !emit {
 		return
 	}
 
-	audit.RecordAncillary(
-		r.Context(), audit.ActionAuthnFailure,
+	opts := []audit.Option{
+		audit.SourceIPOpt(client),
 		audit.SurfaceOpt(audit.SurfaceInternal),
 		audit.Actor(audit.ActorGateway, gatewayID, ""),
 		audit.AuthMethod("api-key"),
@@ -51,13 +56,39 @@ func recordGatewayAuthFailure(r *http.Request, reason, gatewayID string) {
 		audit.Status(http.StatusUnauthorized),
 		audit.Detail("reason", reason),
 		audit.Detail("authHeader", r.Header.Get("api-key") != ""),
-	)
+	}
+	if suppressed > 0 {
+		opts = append(opts, audit.Detail("suppressedCount", suppressed))
+	}
+	audit.RecordAncillary(r.Context(), audit.ActionAuthnFailure, opts...)
+}
+
+// gatewayClientAddr is the gateway's address behind the trusted proxies in front
+// of the service. Gateways reach it through the OpenChoreo ingress, so the
+// connection's peer is the ingress for every gateway.
+func gatewayClientAddr(r *http.Request) string {
+	hops := 1
+	if cfg := config.GetConfig(); cfg != nil {
+		hops = cfg.TrustedProxyHops
+	}
+	return utils.TrustedClientIP(r, hops)
+}
+
+// peerAddr is the host of the connection's remote address.
+func peerAddr(r *http.Request) string {
+	if host, _, err := net.SplitHostPort(r.RemoteAddr); err == nil {
+		return host
+	}
+	return r.RemoteAddr
 }
 
 // gatewayAuthLimiter bounds how often an identical gateway auth failure is
 // recorded. Gateways poll continuously, so one with a stale key would otherwise
 // emit an event every few seconds indefinitely.
-var gatewayAuthLimiter = &coalescer{window: time.Minute, seen: map[string]time.Time{}}
+var gatewayAuthLimiter = &coalescer{window: time.Minute, seen: map[string]*coalesced{}}
+
+// maxCoalescedKeys bounds the coalescer's memory. New keys past it are suppressed.
+const maxCoalescedKeys = 10000
 
 // coalescer suppresses repeats of the same key within a window.
 //
@@ -67,31 +98,52 @@ var gatewayAuthLimiter = &coalescer{window: time.Minute, seen: map[string]time.T
 type coalescer struct {
 	mu     sync.Mutex
 	window time.Duration
-	seen   map[string]time.Time
+	seen   map[string]*coalesced
 	// lastSweep bounds map growth; a scan runs at most once per window.
 	lastSweep time.Time
 }
 
-// allow reports whether this key should be recorded now.
-func (c *coalescer) allow(key string) bool {
+type coalesced struct {
+	at         time.Time
+	suppressed int
+}
+
+// allow reports whether this key should be recorded now, and how many repeats
+// were suppressed since it last was.
+func (c *coalescer) allow(key string) (bool, int) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
 	now := time.Now()
 	if now.Sub(c.lastSweep) >= c.window {
 		c.lastSweep = now
-		for k, at := range c.seen {
-			if now.Sub(at) >= c.window {
+		for k, e := range c.seen {
+			// The key being recorded is kept, so the repeats it suppressed are read below. Any other
+			// key with unreported repeats is kept for one more window, so they ride on its next record.
+			expiry := c.window
+			if e.suppressed > 0 {
+				expiry = 2 * c.window
+			}
+			if k != key && now.Sub(e.at) >= expiry {
 				delete(c.seen, k)
 			}
 		}
 	}
 
-	if at, ok := c.seen[key]; ok && now.Sub(at) < c.window {
-		return false
+	e, ok := c.seen[key]
+	switch {
+	case ok && now.Sub(e.at) < c.window:
+		e.suppressed++
+		return false, 0
+	case ok:
+		suppressed := e.suppressed
+		*e = coalesced{at: now}
+		return true, suppressed
+	case len(c.seen) >= maxCoalescedKeys:
+		return false, 0
 	}
-	c.seen[key] = now
-	return true
+	c.seen[key] = &coalesced{at: now}
+	return true, 0
 }
 
 // authenticateGateway resolves the gateway behind an internal-API request.
