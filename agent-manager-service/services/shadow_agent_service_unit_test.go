@@ -1083,8 +1083,14 @@ func newShadowScannerHarness(scan models.ShadowScan, conns ...models.ShadowConne
 			h.finished = s
 			return true, nil
 		},
-		RenewScanLeaseFunc: func(context.Context, uuid.UUID, time.Time) error { return nil },
-		UpdateScanProgressFunc: func(_ context.Context, _ uuid.UUID, results []models.ShadowScanConnectionResult) (bool, error) {
+		RenewScanLeaseFunc: func(context.Context, uuid.UUID, int, time.Time) (bool, error) {
+			h.mu.Lock()
+			defer h.mu.Unlock()
+			return !h.cancelled, nil
+		},
+		UpdateScanProgressFunc: func(
+			_ context.Context, _ uuid.UUID, _ int, results []models.ShadowScanConnectionResult,
+		) (bool, error) {
 			h.mu.Lock()
 			defer h.mu.Unlock()
 			if h.cancelled {
@@ -1093,7 +1099,7 @@ func newShadowScannerHarness(scan models.ShadowScan, conns ...models.ShadowConne
 			h.progress = append(h.progress, results)
 			return true, nil
 		},
-		ScanRunningFunc: func(context.Context, uuid.UUID) (bool, error) {
+		ScanRunningFunc: func(context.Context, uuid.UUID, int) (bool, error) {
 			h.mu.Lock()
 			defer h.mu.Unlock()
 			return !h.cancelled, nil

@@ -192,7 +192,8 @@ var (
 	// running: it must be cancelled first.
 	ErrShadowScanActive = errors.New("the scan is still pending, queued or running; cancel it before deleting it")
 	// ErrShadowScanNotRunning is a cloud scan's connection result saved after
-	// the scan stopped running: the user cancelled it.
+	// the scan stopped running: the user cancelled it, or another worker took
+	// it over.
 	ErrShadowScanNotRunning = errors.New("the scan is no longer running")
 	// ErrShadowScanTokenExpired is a publish with a scan token to a scan
 	// created longer ago than a scan token lives: its own token has expired,

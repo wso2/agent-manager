@@ -37,10 +37,13 @@ import (
 
 // Scan worker settings.
 const (
-	shadowScanTick        = 5 * time.Second
-	shadowScanLease       = 5 * time.Minute
-	shadowScanRenewEvery  = time.Minute
-	shadowScanBatch       = 2
+	shadowScanTick       = 5 * time.Second
+	shadowScanLease      = 5 * time.Minute
+	shadowScanRenewEvery = time.Minute
+	// shadowScanBatch is one: a worker runs one scan at a time and renews
+	// only that scan's lease, so a second claimed scan would wait unrenewed
+	// and another replica could claim it again.
+	shadowScanBatch       = 1
 	shadowScanMaxAttempts = 3
 	// shadowConnectionTimeout bounds one connection's scan.
 	shadowConnectionTimeout = 30 * time.Minute
@@ -55,8 +58,9 @@ const (
 )
 
 // errShadowScanCancelled is the cause of a scan's context when the user
-// cancelled the scan.
-var errShadowScanCancelled = errors.New("the scan was cancelled")
+// cancelled the scan, or when its lease ran out and another worker took it
+// over.
+var errShadowScanCancelled = errors.New("the scan was cancelled or taken over by another worker")
 
 // Connection outcomes in a scan result.
 const (
@@ -84,6 +88,7 @@ type shadowAgentScanner struct {
 	now           func() time.Time
 	progressEvery time.Duration
 	watchEvery    time.Duration
+	renewEvery    time.Duration
 
 	mu     sync.Mutex
 	cancel context.CancelFunc
@@ -97,7 +102,7 @@ func NewShadowAgentScanner(
 	return &shadowAgentScanner{
 		repo: repo, connectors: connectors, encryptionKey: encryptionKey,
 		logger: logger.With("component", "shadow-agent-scanner"), now: time.Now,
-		progressEvery: shadowScanProgressEvery, watchEvery: shadowScanWatchEvery,
+		progressEvery: shadowScanProgressEvery, watchEvery: shadowScanWatchEvery, renewEvery: shadowScanRenewEvery,
 	}
 }
 
@@ -176,7 +181,7 @@ func (s *shadowAgentScanner) runScan(ctx context.Context, scan *models.ShadowSca
 	watched := make(chan struct{})
 	go func() {
 		defer close(watched)
-		s.watchScan(watchCtx, scan.ID, progress, cancelScan, log)
+		s.watchScan(watchCtx, scan, progress, cancelScan, log)
 	}()
 
 	startedAt := s.now().UTC()
@@ -215,7 +220,7 @@ func (s *shadowAgentScanner) runScan(ctx context.Context, scan *models.ShadowSca
 		if err := s.correlate(record, scan.OUID); err != nil {
 			log.Error("Failed to correlate agents across connections", "error", err)
 		}
-		log.Info("Shadow agent scan cancelled")
+		log.Info("Shadow agent scan cancelled or taken over by another worker")
 		return
 	}
 
@@ -252,7 +257,8 @@ func (s *shadowAgentScanner) runScan(ctx context.Context, scan *models.ShadowSca
 		return
 	}
 	if !ok {
-		log.Info("Shadow agent scan was cancelled before it finished; its outcome is not recorded")
+		log.Info("Shadow agent scan was cancelled or taken over by another worker before it finished; " +
+			"its outcome is not recorded")
 		return
 	}
 	log.Info("Shadow agent scan finished", "status", scan.Status, "agents", total)
@@ -278,22 +284,29 @@ func (s *shadowAgentScanner) giveUp(ctx context.Context, scan *models.ShadowScan
 	scan.Results = results
 	// Connections that finished saved their agents.
 	scan.FindingsCount = repositories.ShadowResultsFindingsCount(results)
-	if _, err := s.repo.FinishScan(ctx, scan); err != nil {
+	ok, err := s.repo.FinishScan(ctx, scan)
+	switch {
+	case err != nil:
 		log.Error("Failed to record an abandoned scan", "error", err)
+	case !ok:
+		log.Info("Abandoned shadow agent scan was cancelled or taken over by another worker; it is not recorded")
 	}
 }
 
 // watchScan runs while a scan runs: it writes the scan's progress, renews
-// its lease, and cancels the scan when it is no longer running (the user
-// cancelled it).
+// its lease, and cancels the scan when it is no longer running under this
+// worker's attempt (the user cancelled it, or its lease ran out and another
+// worker took it over). Nothing is written for it after that.
 func (s *shadowAgentScanner) watchScan(
-	ctx context.Context, id uuid.UUID, progress *shadowScanProgress, cancelScan context.CancelCauseFunc, log *slog.Logger,
+	ctx context.Context, scan *models.ShadowScan, progress *shadowScanProgress, cancelScan context.CancelCauseFunc,
+	log *slog.Logger,
 ) {
+	id, attempt := scan.ID, scan.Attempts
 	progressTick := time.NewTicker(s.progressEvery)
 	defer progressTick.Stop()
 	watchTick := time.NewTicker(s.watchEvery)
 	defer watchTick.Stop()
-	leaseTick := time.NewTicker(shadowScanRenewEvery)
+	leaseTick := time.NewTicker(s.renewEvery)
 	defer leaseTick.Stop()
 	for {
 		select {
@@ -302,7 +315,7 @@ func (s *shadowAgentScanner) watchScan(
 		case <-progressTick.C:
 			progress.flush(ctx)
 		case <-watchTick.C:
-			running, err := s.repo.ScanRunning(ctx, id)
+			running, err := s.repo.ScanRunning(ctx, id, attempt)
 			switch {
 			case err != nil:
 				if ctx.Err() == nil {
@@ -313,8 +326,15 @@ func (s *shadowAgentScanner) watchScan(
 				return
 			}
 		case <-leaseTick.C:
-			if err := s.repo.RenewScanLease(ctx, id, s.now().UTC().Add(shadowScanLease)); err != nil && ctx.Err() == nil {
-				log.Warn("Failed to renew the scan lease", "error", err)
+			renewed, err := s.repo.RenewScanLease(ctx, id, attempt, s.now().UTC().Add(shadowScanLease))
+			switch {
+			case err != nil:
+				if ctx.Err() == nil {
+					log.Warn("Failed to renew the scan lease", "error", err)
+				}
+			case !renewed:
+				cancelScan(errShadowScanCancelled)
+				return
 			}
 		}
 	}
@@ -326,6 +346,7 @@ func (s *shadowAgentScanner) watchScan(
 // newer one.
 type shadowScanProgress struct {
 	scanID     uuid.UUID
+	attempt    int
 	repo       repositories.ShadowAgentRepository
 	cancelScan context.CancelCauseFunc
 	log        *slog.Logger
@@ -340,7 +361,7 @@ func newShadowScanProgress(
 	scan *models.ShadowScan, repo repositories.ShadowAgentRepository, cancelScan context.CancelCauseFunc, log *slog.Logger,
 ) *shadowScanProgress {
 	p := &shadowScanProgress{
-		scanID: scan.ID, repo: repo, cancelScan: cancelScan, log: log,
+		scanID: scan.ID, attempt: scan.Attempts, repo: repo, cancelScan: cancelScan, log: log,
 		results: make([]models.ShadowScanConnectionResult, len(scan.ConnectionIDs)), dirty: true,
 	}
 	for i, id := range scan.ConnectionIDs {
@@ -402,7 +423,8 @@ func (p *shadowScanProgress) finish(ctx context.Context, i int, res models.Shado
 
 // flush writes the progress when it changed. A failed write is retried by
 // the next one and never fails the scan; a scan that is no longer running
-// was cancelled, so its context is cancelled.
+// under this attempt was cancelled or taken over, so its context is
+// cancelled.
 func (p *shadowScanProgress) flush(ctx context.Context) {
 	p.writeMu.Lock()
 	defer p.writeMu.Unlock()
@@ -414,7 +436,7 @@ func (p *shadowScanProgress) flush(ctx context.Context) {
 	snapshot := append([]models.ShadowScanConnectionResult(nil), p.results...)
 	p.dirty = false
 	p.mu.Unlock()
-	running, err := p.repo.UpdateScanProgress(ctx, p.scanID, snapshot)
+	running, err := p.repo.UpdateScanProgress(ctx, p.scanID, p.attempt, snapshot)
 	if err != nil {
 		p.mu.Lock()
 		p.dirty = true
@@ -504,7 +526,8 @@ func (s *shadowAgentScanner) scanConnection(
 	n, err := progress.applyFinal(i, final, func() (int, error) { return s.repo.ApplyConnectionResult(record, in) })
 	switch {
 	case errors.Is(err, utils.ErrShadowScanNotRunning):
-		// The user cancelled the scan before its agents were saved.
+		// The user cancelled the scan, or another worker took it over,
+		// before its agents were saved.
 		progress.cancelScan(errShadowScanCancelled)
 		res.Message, res.FinishedAt = models.ShadowConnectionCancelledMessage, nil
 		res.Outcome = shadowConnectionFailed
@@ -606,6 +629,7 @@ func toShadowApply(
 ) repositories.ShadowConnectionApply {
 	in := repositories.ShadowConnectionApply{
 		OUID: scan.OUID, ConnectionID: c.ID, ScanID: scan.ID, ScanStartedAt: startedAt, Complete: complete,
+		Attempt: scan.Attempts,
 	}
 	spec, _ := sa.Provider(c.Provider)
 	for _, f := range out.Findings {

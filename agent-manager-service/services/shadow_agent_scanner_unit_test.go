@@ -153,7 +153,7 @@ func TestShadowScannerProgressFailureIsNotFatal(t *testing.T) {
 	c := shadowTestConnection(t, "c")
 	scan := models.ShadowScan{ID: uuid.New(), OUID: shadowTestOU, Attempts: 1, ConnectionIDs: []string{c.ID.String()}}
 	h := newShadowScannerHarness(scan, c)
-	h.repo.UpdateScanProgressFunc = func(context.Context, uuid.UUID, []models.ShadowScanConnectionResult) (bool, error) {
+	h.repo.UpdateScanProgressFunc = func(context.Context, uuid.UUID, int, []models.ShadowScanConnectionResult) (bool, error) {
 		return false, errors.New("db down")
 	}
 	connectors := ShadowConnectors{models.ShadowProviderOpenAI: &fakeShadowConnector{
@@ -228,6 +228,69 @@ func TestShadowScannerStopsOnCancelBeforeStart(t *testing.T) {
 	fastShadowScanner(h, connectors).RunOnce(context.Background())
 	assert.Empty(t, h.applied)
 	assert.Nil(t, h.finished)
+}
+
+// A worker claims one scan per run, and fences every write with the
+// attempts value of its claim, so a worker whose lease another took over
+// writes nothing.
+func TestShadowScannerClaimsOneScanAndFencesWrites(t *testing.T) {
+	c := shadowTestConnection(t, "c")
+	scan := models.ShadowScan{ID: uuid.New(), OUID: shadowTestOU, Status: models.ShadowScanRunning, Attempts: 2, ConnectionIDs: []string{c.ID.String()}}
+	h := newShadowScannerHarness(scan, c)
+	var limit int
+	h.repo.ClaimDueScansFunc = func(_ context.Context, _ time.Time, _ time.Duration, n int) ([]models.ShadowScan, error) {
+		limit = n
+		return []models.ShadowScan{scan}, nil
+	}
+	connectors := ShadowConnectors{models.ShadowProviderOpenAI: &fakeShadowConnector{
+		provider: models.ShadowProviderOpenAI,
+		scan: func(sa.Connection) *sa.Result {
+			return agentResult("agent_1", models.ShadowScanCallResult{Call: "a", Outcome: models.ShadowCallOK})
+		},
+	}}
+	fastShadowScanner(h, connectors).RunOnce(context.Background())
+
+	assert.Equal(t, 1, limit, "one scan per run: only the running scan's lease is renewed")
+	assert.Equal(t, 2, h.applied[c.ID.String()].Attempt, "the agents are saved under the claim's attempt")
+	require.NotEmpty(t, h.repo.UpdateScanProgressCalls())
+	for _, call := range h.repo.UpdateScanProgressCalls() {
+		assert.Equal(t, 2, call.Attempt)
+	}
+	require.NotNil(t, h.finished)
+	assert.Equal(t, 2, h.finished.Attempts, "the outcome is recorded under the claim's attempt")
+}
+
+// When the lease cannot be renewed because another worker took the scan over
+// (its lease ran out), the scan stops: the running connection is cancelled,
+// nothing it found is saved, and the outcome is not recorded.
+func TestShadowScannerStopsWhenLeaseIsLost(t *testing.T) {
+	c := shadowTestConnection(t, "c")
+	scan := models.ShadowScan{ID: uuid.New(), OUID: shadowTestOU, Status: models.ShadowScanRunning, Attempts: 1, ConnectionIDs: []string{c.ID.String()}}
+	h := newShadowScannerHarness(scan, c)
+	h.repo.RenewScanLeaseFunc = func(_ context.Context, _ uuid.UUID, attempt int, _ time.Time) (bool, error) {
+		assert.Equal(t, 1, attempt)
+		return false, nil // another worker re-claimed it
+	}
+	var cause error
+	connectors := ShadowConnectors{models.ShadowProviderOpenAI: &fakeShadowConnector{
+		provider: models.ShadowProviderOpenAI,
+		scanCtx: func(ctx context.Context, _ sa.Connection) *sa.Result {
+			select {
+			case <-ctx.Done():
+				cause = context.Cause(ctx)
+			case <-time.After(5 * time.Second):
+			}
+			return agentResult("agent_1", models.ShadowScanCallResult{Call: "a", Outcome: models.ShadowCallOK})
+		},
+	}}
+	s := fastShadowScanner(h, connectors)
+	s.(*shadowAgentScanner).renewEvery = 5 * time.Millisecond
+	s.RunOnce(context.Background())
+
+	require.ErrorIs(t, cause, errShadowScanCancelled, "losing the lease stops the connection's calls")
+	assert.NotEmpty(t, h.repo.RenewScanLeaseCalls())
+	assert.Empty(t, h.applied, "nothing is saved after the lease was lost")
+	assert.Empty(t, h.repo.FinishScanCalls(), "the outcome is not recorded over the new holder's")
 }
 
 // A scan given up after its workers stopped fails the connections its last

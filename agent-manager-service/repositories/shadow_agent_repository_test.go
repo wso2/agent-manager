@@ -483,7 +483,7 @@ func TestShadowScansOneActivePerOrgAndLeases(t *testing.T) {
 	assert.True(t, reclaimed, "a scan whose lease ran out is claimed again")
 
 	finished := time.Now().UTC()
-	s1.Status, s1.FinishedAt = models.ShadowScanSucceeded, &finished
+	s1.Status, s1.FinishedAt, s1.Attempts = models.ShadowScanSucceeded, &finished, 2
 	s1.Results = []models.ShadowScanConnectionResult{{ConnectionID: "x", Outcome: "ok", Calls: []models.ShadowScanCallResult{}}}
 	ok, err := repo.FinishScan(ctx, s1)
 	require.NoError(t, err)
@@ -493,6 +493,106 @@ func TestShadowScansOneActivePerOrgAndLeases(t *testing.T) {
 	latest, err := repo.LatestScan(ctx, ou)
 	require.NoError(t, err)
 	assert.Equal(t, s2.ID, latest.ID)
+}
+
+// A worker whose lease ran out and another worker re-claimed the scan is
+// fenced off by the claim's attempts: its renew, progress, apply and finish
+// change nothing, and the new holder's finish is recorded.
+func TestShadowScanLeaseTakeOverFencesTheOldWorker(t *testing.T) {
+	ctx := context.Background()
+	repo := NewShadowAgentRepository(db.GetDB())
+	ou := "ou-" + uuid.NewString()
+	c := newShadowConnection(t, repo, ou, "OpenAI")
+	t.Cleanup(func() { db.GetDB().Exec("DELETE FROM shadow_scans WHERE ou_id = ?", ou) })
+	scan := &models.ShadowScan{ID: uuid.New(), OUID: ou, Status: models.ShadowScanQueued, ConnectionIDs: []string{c.ID.String()}}
+	require.NoError(t, repo.CreateScan(ctx, scan))
+
+	// claim claims the scan at now, releasing other tests' scans.
+	claim := func(now time.Time) models.ShadowScan {
+		t.Helper()
+		for i := 0; i < 50; i++ {
+			got, err := repo.ClaimDueScans(ctx, now, time.Minute, 100)
+			require.NoError(t, err)
+			var mine *models.ShadowScan
+			for j := range got {
+				if got[j].ID == scan.ID {
+					mine = &got[j]
+				} else {
+					db.GetDB().Exec("UPDATE shadow_scans SET status = 'queued', claimed_until = NULL WHERE id = ?", got[j].ID)
+				}
+			}
+			if mine != nil {
+				return *mine
+			}
+		}
+		require.FailNow(t, "the scan was not claimed")
+		return models.ShadowScan{}
+	}
+	now := time.Now().UTC()
+	old := claim(now)
+	require.Equal(t, 1, old.Attempts)
+	// The old worker's lease runs out; another worker takes the scan over.
+	newer := claim(now.Add(2 * time.Minute))
+	require.Equal(t, 2, newer.Attempts)
+
+	renewed, err := repo.RenewScanLease(ctx, scan.ID, old.Attempts, now.Add(time.Hour))
+	require.NoError(t, err)
+	assert.False(t, renewed, "the old worker cannot renew the lease")
+	running, err := repo.ScanRunning(ctx, scan.ID, old.Attempts)
+	require.NoError(t, err)
+	assert.False(t, running, "the scan no longer runs under the old attempt")
+	stale := []models.ShadowScanConnectionResult{{ConnectionID: c.ID.String(), Outcome: "stale", Calls: []models.ShadowScanCallResult{}}}
+	ok, err := repo.UpdateScanProgress(ctx, scan.ID, old.Attempts, stale)
+	require.NoError(t, err)
+	assert.False(t, ok, "the old worker's progress is not written")
+	t0 := time.Now().UTC().Truncate(time.Microsecond)
+	_, err = repo.ApplyConnectionResult(ctx, ShadowConnectionApply{
+		OUID: ou, ConnectionID: c.ID, ScanID: scan.ID, ScanStartedAt: t0, Complete: true, Attempt: old.Attempts,
+		Findings: []ShadowFindingInput{agentInput("agent_stale", "Stale", t0)},
+		Result:   &models.ShadowScanConnectionResult{ConnectionID: c.ID.String(), Outcome: "ok", Calls: []models.ShadowScanCallResult{}},
+	})
+	require.ErrorIs(t, err, utils.ErrShadowScanNotRunning)
+	_, total, err := repo.ListFindings(ctx, ou, ShadowFindingFilter{Limit: 10})
+	require.NoError(t, err)
+	assert.Zero(t, total, "the old worker's agents are not written")
+	finished := time.Now().UTC()
+	oldFinish := old
+	oldFinish.Status, oldFinish.FinishedAt, oldFinish.Results = models.ShadowScanFailed, &finished, stale
+	ok, err = repo.FinishScan(ctx, &oldFinish)
+	require.NoError(t, err)
+	assert.False(t, ok, "the old worker cannot record the outcome")
+	got, err := repo.GetScan(ctx, ou, scan.ID)
+	require.NoError(t, err)
+	assert.Equal(t, models.ShadowScanRunning, got.Status)
+	assert.Equal(t, 2, got.Attempts)
+	assert.Empty(t, got.Results, "nothing the old worker wrote is kept")
+
+	// The new holder renews, saves and finishes.
+	renewed, err = repo.RenewScanLease(ctx, scan.ID, newer.Attempts, now.Add(time.Hour))
+	require.NoError(t, err)
+	assert.True(t, renewed)
+	running, err = repo.ScanRunning(ctx, scan.ID, newer.Attempts)
+	require.NoError(t, err)
+	assert.True(t, running)
+	n, err := repo.ApplyConnectionResult(ctx, ShadowConnectionApply{
+		OUID: ou, ConnectionID: c.ID, ScanID: scan.ID, ScanStartedAt: t0, Complete: true, Attempt: newer.Attempts,
+		Findings: []ShadowFindingInput{agentInput("agent_new", "New", t0)},
+		Result:   &models.ShadowScanConnectionResult{ConnectionID: c.ID.String(), Outcome: "ok", Calls: []models.ShadowScanCallResult{}},
+	})
+	require.NoError(t, err)
+	assert.Equal(t, 1, n)
+	got, err = repo.GetScan(ctx, ou, scan.ID)
+	require.NoError(t, err)
+	newFinish := newer
+	newFinish.Status, newFinish.FinishedAt, newFinish.Results, newFinish.FindingsCount =
+		models.ShadowScanSucceeded, &finished, got.Results, 1
+	ok, err = repo.FinishScan(ctx, &newFinish)
+	require.NoError(t, err)
+	assert.True(t, ok, "the new holder records the outcome")
+	got, err = repo.GetScan(ctx, ou, scan.ID)
+	require.NoError(t, err)
+	assert.Equal(t, models.ShadowScanSucceeded, got.Status)
+	assert.Equal(t, 1, got.FindingsCount)
 }
 
 // A pending scan waits for its scan command: the worker never claims it, it
@@ -613,10 +713,10 @@ func TestShadowCancelActiveScans(t *testing.T) {
 			Calls: []models.ShadowScanCallResult{{Call: "GET /v1/agents", Outcome: "ok", Items: 1}}, StartedAt: &started,
 		},
 	}
-	ok, err := repo.UpdateScanProgress(ctx, running.ID, progress)
+	ok, err := repo.UpdateScanProgress(ctx, running.ID, 0, progress)
 	require.NoError(t, err)
 	assert.True(t, ok)
-	ok, err = repo.ScanRunning(ctx, running.ID)
+	ok, err = repo.ScanRunning(ctx, running.ID, 0)
 	require.NoError(t, err)
 	assert.True(t, ok)
 
@@ -636,10 +736,10 @@ func TestShadowCancelActiveScans(t *testing.T) {
 	assert.Nil(t, got.Results[1].FinishedAt)
 	assert.Equal(t, 2, got.FindingsCount, "the agents of the connection that finished are counted")
 
-	ok, err = repo.ScanRunning(ctx, running.ID)
+	ok, err = repo.ScanRunning(ctx, running.ID, 0)
 	require.NoError(t, err)
 	assert.False(t, ok)
-	ok, err = repo.UpdateScanProgress(ctx, running.ID, []models.ShadowScanConnectionResult{})
+	ok, err = repo.UpdateScanProgress(ctx, running.ID, 0, []models.ShadowScanConnectionResult{})
 	require.NoError(t, err)
 	assert.False(t, ok, "progress no longer changes a cancelled scan")
 	ok, err = repo.FinishScan(ctx, &models.ShadowScan{

@@ -61,10 +61,14 @@ type ShadowConnectionApply struct {
 	// Result, when set, is the connection's final result in a running cloud
 	// scan, stored at ResultIndex of the scan's results in the same
 	// transaction (its FindingsCount set to the agents written). The scan
-	// must still be running: otherwise nothing is written and
+	// must still be running under Attempt: otherwise nothing is written and
 	// ApplyConnectionResult fails with utils.ErrShadowScanNotRunning.
 	Result      *models.ShadowScanConnectionResult
 	ResultIndex int
+	// Attempt is the scan's attempts value when the worker claimed it, used
+	// with Result as a fencing token: a worker whose lease another worker
+	// took over (which raised attempts) writes nothing.
+	Attempt int
 }
 
 // ShadowScanPublish is what a source code scan command published for its
@@ -189,17 +193,26 @@ type ShadowAgentRepository interface {
 	// either), or gorm.ErrRecordNotFound when it has none.
 	LatestScan(ctx context.Context, ouID string) (*models.ShadowScan, error)
 	// ClaimDueScans leases queued scans, and running scans whose lease ran
-	// out (their worker died), across orgs.
+	// out (their worker died), across orgs. Each claim raises the scan's
+	// attempts; the worker passes the claimed value as attempt to the calls
+	// below, a fencing token, so a worker whose lease ran out and was taken
+	// over changes nothing.
 	ClaimDueScans(ctx context.Context, now time.Time, lease time.Duration, limit int) ([]models.ShadowScan, error)
-	RenewScanLease(ctx context.Context, id uuid.UUID, until time.Time) error
+	// RenewScanLease extends the lease of scan id. It returns false, and
+	// changes nothing, when the scan is no longer running under attempt (it
+	// was cancelled, or another worker took it over).
+	RenewScanLease(ctx context.Context, id uuid.UUID, attempt int, until time.Time) (bool, error)
 	// UpdateScanProgress writes the results of a running scan so far. It
 	// returns false, and changes nothing, when the scan is no longer running
-	// (it was cancelled).
-	UpdateScanProgress(ctx context.Context, id uuid.UUID, results []models.ShadowScanConnectionResult) (bool, error)
-	// ScanRunning reports whether scan id is still running.
-	ScanRunning(ctx context.Context, id uuid.UUID) (bool, error)
-	// FinishScan records the outcome of a running scan. It returns false, and
-	// changes nothing, when the scan is no longer running (it was cancelled).
+	// under attempt (it was cancelled, or another worker took it over).
+	UpdateScanProgress(
+		ctx context.Context, id uuid.UUID, attempt int, results []models.ShadowScanConnectionResult,
+	) (bool, error)
+	// ScanRunning reports whether scan id is still running under attempt.
+	ScanRunning(ctx context.Context, id uuid.UUID, attempt int) (bool, error)
+	// FinishScan records the outcome of a scan running under s.Attempts. It
+	// returns false, and changes nothing, when the scan is no longer running
+	// under it (it was cancelled, or another worker took it over).
 	FinishScan(ctx context.Context, s *models.ShadowScan) (bool, error)
 
 	// ApplyConnectionResult writes one connection's scan in one transaction
@@ -669,28 +682,33 @@ func FailUnfinishedScanResults(
 	return out, unfinished
 }
 
-func (r *shadowAgentRepository) RenewScanLease(ctx context.Context, id uuid.UUID, until time.Time) error {
-	return r.db.WithContext(ctx).Model(&models.ShadowScan{}).
-		Where("id = ? AND status = 'running'", id).Update("claimed_until", until).Error
+func (r *shadowAgentRepository) RenewScanLease(
+	ctx context.Context, id uuid.UUID, attempt int, until time.Time,
+) (bool, error) {
+	res := r.db.WithContext(ctx).Model(&models.ShadowScan{}).
+		Where("id = ? AND status = ? AND attempts = ?", id, models.ShadowScanRunning, attempt).
+		Update("claimed_until", until)
+	return res.RowsAffected > 0, res.Error
 }
 
 func (r *shadowAgentRepository) UpdateScanProgress(
-	ctx context.Context, id uuid.UUID, results []models.ShadowScanConnectionResult,
+	ctx context.Context, id uuid.UUID, attempt int, results []models.ShadowScanConnectionResult,
 ) (bool, error) {
 	js, err := toJSON(results)
 	if err != nil {
 		return false, err
 	}
 	res := r.db.WithContext(ctx).Exec(`UPDATE shadow_scans SET results = ?::jsonb, updated_at = ?
-		WHERE id = ? AND status = ?`,
-		js, time.Now().UTC().Truncate(time.Microsecond), id, models.ShadowScanRunning)
+		WHERE id = ? AND status = ? AND attempts = ?`,
+		js, time.Now().UTC().Truncate(time.Microsecond), id, models.ShadowScanRunning, attempt)
 	return res.RowsAffected > 0, res.Error
 }
 
-func (r *shadowAgentRepository) ScanRunning(ctx context.Context, id uuid.UUID) (bool, error) {
+func (r *shadowAgentRepository) ScanRunning(ctx context.Context, id uuid.UUID, attempt int) (bool, error) {
 	var running bool
-	err := r.db.WithContext(ctx).Raw(`SELECT EXISTS (SELECT 1 FROM shadow_scans WHERE id = ? AND status = ?)`,
-		id, models.ShadowScanRunning).Scan(&running).Error
+	err := r.db.WithContext(ctx).Raw(
+		`SELECT EXISTS (SELECT 1 FROM shadow_scans WHERE id = ? AND status = ? AND attempts = ?)`,
+		id, models.ShadowScanRunning, attempt).Scan(&running).Error
 	return running, err
 }
 
@@ -701,7 +719,7 @@ func (r *shadowAgentRepository) FinishScan(ctx context.Context, s *models.Shadow
 		return false, err
 	}
 	res := r.db.WithContext(ctx).Model(&models.ShadowScan{}).
-		Where("ou_id = ? AND id = ? AND status = ?", s.OUID, s.ID, models.ShadowScanRunning).
+		Where("ou_id = ? AND id = ? AND status = ? AND attempts = ?", s.OUID, s.ID, models.ShadowScanRunning, s.Attempts).
 		Updates(map[string]any{
 			"status":         s.Status,
 			"results":        gorm.Expr("?::jsonb", results),
@@ -720,10 +738,12 @@ func (r *shadowAgentRepository) ApplyConnectionResult(ctx context.Context, in Sh
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var scan models.ShadowScan
 		if in.Result != nil {
-			// The row lock orders this with a cancel: after a cancel nothing
-			// is written, and a cancel after this sees the final result.
-			if err := tx.Raw(`SELECT * FROM shadow_scans WHERE ou_id = ? AND id = ? AND status = ? FOR UPDATE`,
-				in.OUID, in.ScanID, models.ShadowScanRunning).Scan(&scan).Error; err != nil {
+			// The row lock orders this with a cancel or a take-over: after
+			// either nothing is written, and a cancel after this sees the
+			// final result.
+			if err := tx.Raw(`SELECT * FROM shadow_scans
+				WHERE ou_id = ? AND id = ? AND status = ? AND attempts = ? FOR UPDATE`,
+				in.OUID, in.ScanID, models.ShadowScanRunning, in.Attempt).Scan(&scan).Error; err != nil {
 				return fmt.Errorf("locking the scan: %w", err)
 			}
 			if scan.ID == uuid.Nil {
