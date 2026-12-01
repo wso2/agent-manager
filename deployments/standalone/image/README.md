@@ -58,4 +58,4 @@ If you write your own Dockerfile instead, the Compose bundle (and the Helm chart
 - CA certificates in the base image's trust store.
 - `GODEBUG=x509negativeserial=1`, as the published image sets.
 
-The health check is `amp health`, so the image needs no `curl` or `wget`.
+The health check is `amp health`, so the image needs no `curl` or `wget`. It finds the server's port from the same settings the server reads, so give `amp` a configuration file with `AMP_CONFIG` (as the bundle does), not with `--config` on the server's command line: the health check doesn't get that flag, and would check the default port.

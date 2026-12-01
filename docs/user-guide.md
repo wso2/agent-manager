@@ -166,13 +166,13 @@ Download and unpack the new bundle in a new folder, and copy your `amp.yaml` cha
 
 Releases that stored traces also ran OpenSearch. Its data volume, `<COMPOSE_PROJECT_NAME>_opensearch-data` (by default `amp-lite_opensearch-data`), is no longer part of the stack, so `docker compose down -v` leaves it behind. Back it up if you want the old traces, then remove it with `docker volume rm amp-lite_opensearch-data`.
 
-A Compose stack created before the stack moved its settings to `amp.yaml` (it kept fixed secrets in `.env`) can't read its stored secrets with the generated key; start it once with `docker compose down -v`, which deletes its data.
+A Compose stack created before the stack moved its settings to `amp.yaml` (it kept fixed secrets in `.env`) can't read its stored secrets with the generated key. Before its first start on this release, set the encryption key from its old `.env` (`AMP_ENCRYPTION_KEY`) as `encryption.key` in `amp.yaml`. If AMP then refuses the database because an earlier build created it with an `organizations` table, the data can't be carried over: `docker compose down -v` deletes it and starts fresh.
 
 ### Rotate the encryption key
 
 Stored secrets are sealed with the encryption key, generated on the first start.
 
-1. Show the current key with `amp secret show encryption-key`, and generate a new one with `openssl rand -hex 32`.
+1. Find the key in use: `encryption.key` in `amp.yaml` if you set one there, otherwise `docker compose exec amp-api amp secret show encryption-key` (which shows only the generated key). Generate a new one with `openssl rand -hex 32`, or in PowerShell 7 on Windows with `[Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(32)).ToLower()`.
 2. In `amp.yaml`, set the new key and keep the old one (comma-separate it from any older keys already there):
 
    ```yaml
