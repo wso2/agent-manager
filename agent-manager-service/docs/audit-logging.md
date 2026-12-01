@@ -1321,7 +1321,7 @@ REST edge. The internal gateway server records its own (`controllers/gateway_int
 <details>
 <summary><code>authz:deny</code> — Record · `middleware/authorization.go:51`</summary>
 
-REST scope denial. MCP denials (`mcp/tools/authz.go`) carry `tool` and no `grantedScopes`; environment-tier denials (`requireEnvTier`) carry reason `missing-environment-tier-scope`. Deploys of an image the agent does not own (`requireImageOwnedByAgent`) carry reason `image-not-owned-by-agent` and the rejected `imageId`.
+REST scope denial. MCP denials (`mcp/tools/authz.go`) carry `tool` and no `grantedScopes`; environment-tier denials (`requireEnvTier`) carry reason `missing-environment-tier-scope`. Deploys of an image the agent does not own (`requireImageOwnedByAgent`) carry reason `image-not-owned-by-agent` and the rejected `imageId`. Role grants of a scope the caller does not hold carry reason `grant-unheld-scope` (role `permissions/add`), `assign-unheld-scope` (role `assignees/add`) or `join-group-unheld-scope` (group `members/add`) and the `missingScope`.
 
 ```json
 {

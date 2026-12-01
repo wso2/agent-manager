@@ -36,6 +36,8 @@ package controllers
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -48,6 +50,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/clients/clientmocks"
 	"github.com/wso2/agent-manager/agent-manager-service/clients/thundersvc"
 	"github.com/wso2/agent-manager/agent-manager-service/middleware"
+	"github.com/wso2/agent-manager/agent-manager-service/middleware/jwtassertion"
 	"github.com/wso2/agent-manager/agent-manager-service/orgctx"
 )
 
@@ -60,6 +63,10 @@ func roleRequest(method, url, body string) *http.Request {
 	ctx := middleware.WithResolvedOrg(req.Context(), orgctx.ResolvedOrg{OUID: "ou-1", OuHandle: "acme"})
 	ctx = audit.WithRecorder(ctx, audit.NewNoopRecorder())
 	return req.WithContext(ctx)
+}
+
+func withScopes(req *http.Request, scopes string) *http.Request {
+	return req.WithContext(jwtassertion.ContextWithScopes(req.Context(), scopes))
 }
 
 func identityClientReturning(role *thundersvc.ThunderRole) *clientmocks.IdentityClientMock {
@@ -103,14 +110,28 @@ func TestAddRolePermissions_CustomRoleAllowed(t *testing.T) {
 	}
 	ctrl := NewIdentityController(client)
 
-	req := roleRequest(http.MethodPost, "/orgs/acme/identities/roles/role-under-test/permissions/add",
-		`{"resourceServerId":"amp-resource-server","permissions":["amp:org:view"]}`)
+	req := withScopes(roleRequest(http.MethodPost, "/orgs/acme/identities/roles/role-under-test/permissions/add",
+		`{"resourceServerId":"amp-resource-server","permissions":["amp:org:view"]}`), "amp:role:update amp:org:view")
 	w := httptest.NewRecorder()
 
 	ctrl.AddRolePermissions(w, req)
 
 	require.Equal(t, http.StatusOK, w.Code)
 	assert.True(t, called, "a genuinely custom role must still be reachable")
+}
+
+func TestAddRolePermissions_UnheldScopeRejected(t *testing.T) {
+	// AddRolePermissionsFunc is nil: reaching Thunder would panic.
+	ctrl := NewIdentityController(identityClientReturning(customRole()))
+
+	req := withScopes(roleRequest(http.MethodPost, "/orgs/acme/identities/roles/role-under-test/permissions/add",
+		`{"resourceServerId":"amp-resource-server","permissions":["amp:org:view","amp:role:delete"]}`), "amp:role:update amp:org:view")
+	w := httptest.NewRecorder()
+
+	ctrl.AddRolePermissions(w, req)
+
+	assert.Equal(t, http.StatusForbidden, w.Code)
+	assert.Contains(t, w.Body.String(), "amp:role:delete")
 }
 
 func TestRemoveRolePermissions_PredefinedRoleRejected(t *testing.T) {
@@ -223,4 +244,138 @@ func TestRemoveRoleAssignees_CustomRoleAllowed(t *testing.T) {
 
 	require.Equal(t, http.StatusOK, w.Code)
 	assert.True(t, called)
+}
+
+func roleWithPermissions(scopes ...string) *thundersvc.ThunderRole {
+	role := customRole()
+	role.Permissions = []thundersvc.RolePermissionRequest{{ResourceServerID: "amp-resource-server", Permissions: scopes}}
+	return role
+}
+
+func TestAddRoleAssignees_RoleWithUnheldScopeRejected(t *testing.T) {
+	// AddRoleAssigneesFunc is nil: reaching Thunder would panic.
+	ctrl := NewIdentityController(identityClientReturning(roleWithPermissions("amp:org:view", "amp:org:modify-settings")))
+
+	req := withScopes(roleRequest(http.MethodPost, "/orgs/acme/identities/roles/role-under-test/assignees/add",
+		`{"userIds":["some-user"]}`), "amp:role:update amp:org:view")
+	w := httptest.NewRecorder()
+
+	ctrl.AddRoleAssignees(w, req)
+
+	assert.Equal(t, http.StatusForbidden, w.Code)
+	assert.Contains(t, w.Body.String(), "amp:org:modify-settings")
+}
+
+func TestAddRoleAssignees_RoleWithHeldScopesAllowed(t *testing.T) {
+	called := false
+	client := identityClientReturning(roleWithPermissions("amp:org:view"))
+	client.AddRoleAssigneesFunc = func(_ context.Context, _ string, _ thundersvc.RoleAssignmentsRequest) error {
+		called = true
+		return nil
+	}
+	ctrl := NewIdentityController(client)
+
+	req := withScopes(roleRequest(http.MethodPost, "/orgs/acme/identities/roles/role-under-test/assignees/add",
+		`{"userIds":["some-user"]}`), "amp:role:update amp:org:view")
+	w := httptest.NewRecorder()
+
+	ctrl.AddRoleAssignees(w, req)
+
+	require.Equal(t, http.StatusOK, w.Code)
+	assert.True(t, called)
+}
+
+// groupClient serves a group holding roles. The group's role list carries only
+// each role's ID, and GetRole serves the full role, so a check that reads
+// permissions from the list alone would see none.
+func groupClient(roles ...thundersvc.ThunderRole) *clientmocks.IdentityClientMock {
+	byID := make(map[string]thundersvc.ThunderRole, len(roles))
+	summaries := make([]thundersvc.ThunderRole, 0, len(roles))
+	for i, role := range roles {
+		role.ID = fmt.Sprintf("group-role-%d", i)
+		byID[role.ID] = role
+		summaries = append(summaries, thundersvc.ThunderRole{ID: role.ID, OuID: role.OuID, Name: role.Name})
+	}
+	return &clientmocks.IdentityClientMock{
+		GetGroupFunc: func(_ context.Context, _ string) (*thundersvc.ThunderGroup, error) {
+			return &thundersvc.ThunderGroup{ID: "group-under-test", OuID: "ou-1", Name: "custom-group"}, nil
+		},
+		GetGroupRolesFunc: func(_ context.Context, _ string) ([]thundersvc.ThunderRole, error) {
+			return summaries, nil
+		},
+		GetRoleFunc: func(_ context.Context, roleID string) (*thundersvc.ThunderRole, error) {
+			role, ok := byID[roleID]
+			if !ok {
+				return nil, errors.New("role not found")
+			}
+			return &role, nil
+		},
+	}
+}
+
+func TestAddGroupMembers_GroupWithUnheldScopeRejected(t *testing.T) {
+	// AddGroupMembersFunc is nil: reaching Thunder would panic.
+	ctrl := NewIdentityController(groupClient(*roleWithPermissions("amp:org:view"), *roleWithPermissions("amp:role:delete")))
+
+	req := withScopes(roleRequest(http.MethodPost, "/orgs/acme/identities/groups/group-under-test/members/add",
+		`{"userIds":["some-user"]}`), "amp:group:update amp:org:view")
+	w := httptest.NewRecorder()
+
+	ctrl.AddGroupMembers(w, req)
+
+	assert.Equal(t, http.StatusForbidden, w.Code)
+	assert.Contains(t, w.Body.String(), "amp:role:delete")
+}
+
+func TestAddGroupMembers_GroupWithHeldScopesAllowed(t *testing.T) {
+	called := false
+	client := groupClient(*roleWithPermissions("amp:org:view"))
+	client.AddGroupMembersFunc = func(_ context.Context, _ string, _ []string) error {
+		called = true
+		return nil
+	}
+	ctrl := NewIdentityController(client)
+
+	req := withScopes(roleRequest(http.MethodPost, "/orgs/acme/identities/groups/group-under-test/members/add",
+		`{"userIds":["some-user"]}`), "amp:group:update amp:org:view")
+	w := httptest.NewRecorder()
+
+	ctrl.AddGroupMembers(w, req)
+
+	require.Equal(t, http.StatusOK, w.Code)
+	assert.True(t, called)
+}
+
+func TestAddGroupMembers_RoleLookupFailureRefuses(t *testing.T) {
+	client := groupClient()
+	client.GetGroupRolesFunc = func(_ context.Context, _ string) ([]thundersvc.ThunderRole, error) {
+		return nil, errors.New("thunder unavailable")
+	}
+	// AddGroupMembersFunc is nil: reaching Thunder would panic.
+	ctrl := NewIdentityController(client)
+
+	req := withScopes(roleRequest(http.MethodPost, "/orgs/acme/identities/groups/group-under-test/members/add",
+		`{"userIds":["some-user"]}`), "amp:group:update")
+	w := httptest.NewRecorder()
+
+	ctrl.AddGroupMembers(w, req)
+
+	assert.Equal(t, http.StatusInternalServerError, w.Code)
+}
+
+func TestAddGroupMembers_RoleReadFailureRefuses(t *testing.T) {
+	client := groupClient(*roleWithPermissions("amp:org:view"))
+	client.GetRoleFunc = func(_ context.Context, _ string) (*thundersvc.ThunderRole, error) {
+		return nil, errors.New("thunder unavailable")
+	}
+	// AddGroupMembersFunc is nil: reaching Thunder would panic.
+	ctrl := NewIdentityController(client)
+
+	req := withScopes(roleRequest(http.MethodPost, "/orgs/acme/identities/groups/group-under-test/members/add",
+		`{"userIds":["some-user"]}`), "amp:group:update amp:org:view")
+	w := httptest.NewRecorder()
+
+	ctrl.AddGroupMembers(w, req)
+
+	assert.Equal(t, http.StatusInternalServerError, w.Code)
 }
