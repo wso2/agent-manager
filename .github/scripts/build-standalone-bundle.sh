@@ -6,6 +6,7 @@
 # docker-compose.core.yml), so
 # `tar xzf … && cd standalone && cp .env.example .env && docker compose up -d --wait`
 # runs the released images with nothing else to download from this repository.
+# The same bundle is also written as a .zip, for Windows (Expand-Archive).
 # Run pin-standalone-images.sh first.
 #
 # Usage: build-standalone-bundle.sh <version> <out-dir>   (run from the repo root)
@@ -20,14 +21,21 @@ if grep -qE '^AMP_[A-Z_]+_IMAGE=amp-[a-z]+:lite$' deployments/standalone/.env.ex
     exit 1
 fi
 
-BUNDLE="${OUT_DIR}/wso2-agent-manager-standalone-${VERSION}.tar.gz"
-tar -czf "$BUNDLE" \
-    -C deployments \
-    --exclude 'standalone/docker-compose.dev.yml' \
-    --exclude 'standalone/docker-compose.build.yml' \
-    --exclude 'standalone/docker-compose.core.yml' \
-    --exclude 'standalone/.env' \
-    standalone
+command -v zip >/dev/null 2>&1 || { echo "zip is needed to build the .zip bundle" >&2; exit 1; }
+sha() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$@"; else shasum -a 256 "$@"; fi; }
 
-( cd "$OUT_DIR" && sha256sum "$(basename "$BUNDLE")" > "$(basename "$BUNDLE").sha256" )
-echo "Built ${BUNDLE}"
+EXCLUDED=(standalone/docker-compose.dev.yml standalone/docker-compose.build.yml standalone/docker-compose.core.yml standalone/.env)
+NAME="wso2-agent-manager-standalone-${VERSION}"
+OUT_ABS="$(cd "$OUT_DIR" && pwd)"
+
+tar_excludes=()
+for f in "${EXCLUDED[@]}"; do tar_excludes+=(--exclude "$f"); done
+tar -czf "${OUT_ABS}/${NAME}.tar.gz" -C deployments "${tar_excludes[@]}" standalone
+
+rm -f "${OUT_ABS}/${NAME}.zip"
+( cd deployments && zip -qr "${OUT_ABS}/${NAME}.zip" standalone -x "${EXCLUDED[@]}" )
+
+for ext in tar.gz zip; do
+    ( cd "$OUT_ABS" && sha "${NAME}.${ext}" > "${NAME}.${ext}.sha256" )
+    echo "Built ${OUT_DIR}/${NAME}.${ext}"
+done

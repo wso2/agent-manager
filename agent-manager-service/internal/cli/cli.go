@@ -70,6 +70,7 @@ const usage = `Usage: %[1]s [--config amp.yaml] <command>
   %[1]s module health [<name>]                       report ok, degraded or inactive, with connected workloads
   %[1]s secret list                                  list the generated secrets (names only)
   %[1]s secret show <name>                           print a generated secret, such as admin-password
+  %[1]s health [--url URL] [--timeout 5s]          exit 0 when the running server's /healthz answers 200
   %[1]s version
 
 Module changes take effect on running servers within seconds, without a restart.
@@ -104,7 +105,7 @@ func run(distribution string, args []string) error {
 	// amp init runs before the server's settings are complete.
 	// So does amp serve, which generates what is missing before checking.
 	loadConfig := config.Load
-	if len(args) == 0 || strings.HasPrefix(args[0], "-") || args[0] == "init" || args[0] == "serve" || args[0] == "secret" {
+	if len(args) == 0 || strings.HasPrefix(args[0], "-") || args[0] == "init" || args[0] == "serve" || args[0] == "secret" || args[0] == "health" {
 		loadConfig = config.LoadUnchecked
 	}
 	if err := loadConfig(path); err != nil {
@@ -128,6 +129,8 @@ func run(distribution string, args []string) error {
 		return moduleCmd(args[1:])
 	case "secret", "secrets":
 		return secretCmd(args[1:], os.Stdout)
+	case "health":
+		return healthCmd(args[1:])
 	case "version":
 		fmt.Printf("%s %s, core API v%d, modules:", distribution, config.Version, modkit.CoreAPIVersion)
 		for _, m := range modkit.Registered() {

@@ -509,6 +509,44 @@ jobs:
           fetch-depth: 0
           ref: amp/v${{ inputs.target_version }}
 
+      - name: Checkout promotion tooling
+        uses: actions/checkout@v6
+        with:
+          path: .promotion-tools
+
+      - name: Package the standalone bundle
+        run: |
+          bash .promotion-tools/.github/scripts/build-standalone-bundle.sh \
+            "$TARGET_RELEASE" \
+            dist/
+        env:
+          TARGET_RELEASE: ${{ inputs.target_version }}
+        shell: bash
+
+      # The source release's binaries, verified and renamed, not rebuilt. Its asset
+      # list, not gh's error text, decides what to download, and any gh failure
+      # stops the promotion. checksums.txt comes down on its own too, so a release
+      # that lists archives it no longer has fails the promotion instead of
+      # passing as one from before archives were published.
+      - name: Carry over the amp archives
+        run: |
+          set -euo pipefail
+          mkdir -p src-archives
+          assets="$(gh release view "amp/v${SOURCE_VERSION}" --json assets -q '.assets[].name')"
+          if printf '%s\n' "$assets" | grep -Fxq 'checksums.txt'; then
+            gh release download "amp/v${SOURCE_VERSION}" --pattern checksums.txt --dir src-archives
+          fi
+          if printf '%s\n' "$assets" | awk -v p="amp_v${SOURCE_VERSION}_" 'index($0, p) == 1 { found = 1 } END { exit !found }'; then
+            gh release download "amp/v${SOURCE_VERSION}" --pattern "amp_v${SOURCE_VERSION}_*" --dir src-archives
+          fi
+          bash .promotion-tools/.github/scripts/promote-amp-archives.sh \
+            "$SOURCE_VERSION" "$TARGET_RELEASE" src-archives dist/
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SOURCE_VERSION: ${{ inputs.source_version }}
+          TARGET_RELEASE: ${{ inputs.target_version }}
+        shell: bash
+
       - name: Generate release body
         id: release-body
         run: |
@@ -534,6 +572,28 @@ jobs:
             echo "tar xzf wso2-agent-manager-standalone-${VERSION}.tar.gz && cd standalone"
             echo "cp .env.example .env && docker compose up -d --wait"
             echo '```'
+            if [ -f "dist/wso2-agent-manager-standalone-${VERSION}.zip" ]; then
+              echo "On Windows, in PowerShell, use the \`.zip\` copy:"
+              echo '```powershell'
+              echo "Invoke-WebRequest -Uri https://github.com/${REPO_OWNER}/agent-manager/releases/download/amp/v${VERSION}/wso2-agent-manager-standalone-${VERSION}.zip -OutFile wso2-agent-manager-standalone-${VERSION}.zip"
+              echo "Expand-Archive wso2-agent-manager-standalone-${VERSION}.zip -DestinationPath . ; Set-Location standalone"
+              echo "Copy-Item .env.example .env ; docker compose up -d --wait"
+              echo '```'
+            fi
+            # Listed from what was carried over, so a source release without
+            # binaries gets no Binaries section.
+            if ls dist/amp_v"${VERSION}"_* >/dev/null 2>&1; then
+              echo ""
+              echo "### Binaries"
+              echo "The \`amp\` binaries published for \`amp/v${SOURCE_VERSION}\`, renamed and not rebuilt, so"
+              echo "\`amp version\` reports ${SOURCE_VERSION}."
+              echo ""
+              for f in dist/amp_v"${VERSION}"_*; do
+                echo "- \`$(basename "$f")\`"
+              done
+              echo ""
+              echo "Verify a download with \`sha256sum -c --ignore-missing checksums.txt\` (on macOS, \`shasum -a 256 -c --ignore-missing checksums.txt\`)."
+            fi
           } > /tmp/release-body.md
 
           {
@@ -547,20 +607,6 @@ jobs:
           # The published URLs follow the repository, not REGISTRY_ORG, which
           # names a registry namespace and need not match the GitHub owner.
           REPO_OWNER: ${{ github.repository_owner }}
-        shell: bash
-
-      - name: Checkout promotion tooling
-        uses: actions/checkout@v6
-        with:
-          path: .promotion-tools
-
-      - name: Package the standalone bundle
-        run: |
-          bash .promotion-tools/.github/scripts/build-standalone-bundle.sh \
-            "$TARGET_RELEASE" \
-            dist/
-        env:
-          TARGET_RELEASE: ${{ inputs.target_version }}
         shell: bash
 
       - name: Create GitHub release

@@ -27,6 +27,8 @@ services:
       - /app/tmp
       - /app/.bin
     healthcheck:
+      # air's build is not on the PATH as amp; the Go image has wget.
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8080/healthz >/dev/null"]
       # air compiles before serving; the first start takes a minute or two.
       start_period: 300s
 

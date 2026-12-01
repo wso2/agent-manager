@@ -6,6 +6,8 @@ on:
     paths:
       - "console/**"
       - ".github/workflows/amp-console-package-pr-checks.yaml"
+      - ".github/scripts/build-amp-archives.sh"
+      - "agent-manager-service/webconsole/**"
       - "scripts/coverage/**"
       - ".github/actions/coverage-exception-label/**"
 
@@ -73,3 +75,26 @@ jobs:
           # directories walks pnpm's symlinked node_modules and stalls.
           path: ${{ runner.temp }}/console-coverage.json
           if-no-files-found: ignore
+
+  # The release builds amp with this console embedded; build it the same way here,
+  # so a console that breaks the release archive fails its PR instead.
+  amp-archive:
+    name: amp archive with the console
+    runs-on:
+      - codebuild-wso2_agent-manager-${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Setup Go
+        uses: ./.github/actions/setup-go
+
+      - name: Setup Node.js and pnpm
+        uses: ./.github/actions/setup-console-node
+
+      - name: Build the archive with the console
+        run: |
+          bash .github/scripts/build-amp-archives.sh --version 0.0.0-check --single-target --output-dir dist/
+          mkdir unpacked && tar -xzf dist/amp_v0.0.0-check_*.tar.gz -C unpacked
+          unpacked/amp version | grep -q '^amp 0.0.0-check,'
+        shell: bash

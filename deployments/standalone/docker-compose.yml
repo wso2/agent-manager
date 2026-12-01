@@ -35,7 +35,8 @@ services:
     image: ${AMP_API_IMAGE:-amp-api:lite}
     # Writes into fresh named volumes and hands each file to the uid that reads it.
     user: "0:0"
-    entrypoint: ["/go/bin/amp"]
+    # amp from the image's PATH, so an image built on another base works too.
+    entrypoint: ["amp"]
     command: ["init", "thunder", "/out/thunder", "ai-gateway", "/out/gateway", "fileauth", "/out/fileauth"]
     environment:
       AMP_CONFIG: /etc/amp/amp.yaml
@@ -184,7 +185,8 @@ services:
         condition: service_healthy
         required: false
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://localhost:8080/healthz >/dev/null"]
+      # amp checks itself, so the image needs no curl or wget.
+      test: ["CMD", "amp", "health"]
       interval: 3s
       retries: 60
     networks: [amp]
