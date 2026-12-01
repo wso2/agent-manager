@@ -283,7 +283,8 @@ export function useListLLMProxies(
   const gatewayPresent = useUIModulePresent("ai-gateway");
   const { getToken, userInfo } = useAuthHooks();
   return useApiQuery<LLMProxyListResponse>({
-    // The org comes from the token, so it keys the cache: two orgs can share a project and proxy name.
+    // The org comes from the token, so it keys the cache: two orgs can share
+    // a project and proxy name.
     queryKey: ["llm-proxies", userInfo?.orgId, params, query],
     queryFn: () => listLLMProxies(params, query, getToken),
     enabled: gatewayPresent && !!params.projName,
