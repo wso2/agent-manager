@@ -59,7 +59,7 @@ The first start takes a few minutes while images download and ThunderID is set u
 
 ## Settings
 
-AMP's settings are in `amp.yaml`: in the `standalone` folder for Compose, or where the installer put it (`/etc/amp/amp.yaml` on Linux). The [configuration reference](amp-lite/configuration.md) lists every key. Environment variables override the file. Restart AMP after a change: `docker compose up -d` for Compose, or see [deployments/vm](../deployments/vm/README.md#everyday-operations).
+AMP's settings are in `amp.yaml`: in the `standalone` folder for Compose, or where the installer put it (`/etc/amp/amp.yaml` on Linux). The [configuration reference](amp-lite/configuration.md) lists every key. Environment variables override the file. Restart AMP after a change: for Compose, `docker compose restart amp-api` (a mounted file's change doesn't make `docker compose up -d` recreate the container), and for settings `amp-init` writes into ThunderID's or the gateway's configuration, such as users and public URLs, `docker compose up -d --force-recreate amp-init amp-api`; for the installer, see [deployments/vm](../deployments/vm/README.md#everyday-operations).
 
 Passwords, client secrets and the encryption key are generated on the first start and kept: you don't set them. To choose one yourself, set it in `amp.yaml` (for example `amp: {admin_password: ...}`) before the first start; a value you set always wins.
 
@@ -172,7 +172,7 @@ For an installer machine, see [deployments/vm](../deployments/vm/README.md#every
 
 **Installer:** run it again. It replaces `amp`, migrates the database as `amp` starts, and keeps `amp.yaml`, the data and the generated secrets.
 
-**Compose:** download and unpack the new bundle in a new folder, and copy your `amp.yaml` changes (and `.env`, if you made one) into it. Then stop the old stack and start the new one with `docker compose up -d --wait`. Keep the same `COMPOSE_PROJECT_NAME`, so the new stack uses the same data volumes, including the generated secrets. The API migrates the database on start.
+**Compose:** download and unpack the new bundle in a new folder, and copy your `amp.yaml` changes into it. Make its `.env` from the new bundle's `.env.example`, which pins the new release's images, and carry over only the settings you changed yourself, such as ports or `COMPOSE_PROJECT_NAME`; copying the old `.env` whole would keep the old images. Then stop the old stack and start the new one with `docker compose up -d --wait`. Keep the same `COMPOSE_PROJECT_NAME`, so the new stack uses the same data volumes, including the generated secrets. The API migrates the database on start.
 
 Releases that stored traces also ran OpenSearch. Its data volume, `<COMPOSE_PROJECT_NAME>_opensearch-data` (by default `amp-lite_opensearch-data`), is no longer part of the stack, so `docker compose down -v` leaves it behind. Back it up if you want the old traces, then remove it with `docker volume rm amp-lite_opensearch-data`.
 

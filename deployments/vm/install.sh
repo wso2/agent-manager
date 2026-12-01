@@ -88,6 +88,35 @@ check_ports() {
 	fi
 }
 
+port_in_use() { # PORT: something is listening on it
+	if command -v ss >/dev/null 2>&1; then
+		[ -n "$(ss -Hltn "sport = :$1" 2>/dev/null)" ]
+	elif command -v lsof >/dev/null 2>&1; then
+		lsof -nP -iTCP:"$1" -sTCP:LISTEN >/dev/null 2>&1
+	else
+		return 1
+	fi
+}
+
+# The ports must be free, except those an existing install already holds: an
+# upgrade restarts amp and the gateway on them.
+check_ports_free() {
+	held=""
+	if [ -f "$ENV_FILE" ]; then
+		held=$(awk -F= '
+			/^(SERVER_PORT|INTERNAL_SERVER_PORT)=/ { v = $2; gsub(/"/, "", v); print v }
+			/^MODULE_AI_GATEWAY_A2A_CARD_FETCH_DIAL_ADDR=/ { v = $2; gsub(/"/, "", v); sub(/.*:/, "", v); print v }
+		' "$ENV_FILE" | tr '\n' ' ')
+	fi
+	for p in "$API_PORT" "$INTERNAL_PORT" "$GATEWAY_PORT"; do
+		case " $held " in
+			*" $p "*) continue ;;
+		esac
+		port_in_use "$p" && fail "port $p is already in use; free it or choose another with AMP_API_PORT, AMP_INTERNAL_PORT or AMP_GATEWAY_PORT"
+	done
+	return 0
+}
+
 # --- Layout ---------------------------------------------------------------------
 
 set_layout() {
@@ -113,6 +142,15 @@ public_url() {
 	if [ -n "${AMP_PUBLIC_URL:-}" ]; then
 		printf '%s' "${AMP_PUBLIC_URL%/}"
 		return
+	fi
+	# On a re-run, the URL already in amp.yaml wins over a detected one, so the
+	# gateway and console URLs keep matching the address people use.
+	if [ -f "$CONFIG" ]; then
+		kept=$(sed -n 's/^[[:space:]]*public_url:[[:space:]]*//p' "$CONFIG" | head -1 | tr -d "\"'" | sed 's/[[:space:]]*#.*$//; s/[[:space:]]*$//')
+		if [ -n "$kept" ]; then
+			printf '%s' "${kept%/}"
+			return
+		fi
 	fi
 	host=localhost
 	# A Linux VM is reached from other machines; WSL2 and macOS from this one.
@@ -441,6 +479,7 @@ main() {
 	check_prereqs
 	check_ports
 	set_layout
+	check_ports_free
 	resolve_version
 	download
 	install_files

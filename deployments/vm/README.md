@@ -128,6 +128,6 @@ If you installed with `AMP_INSTALL_DIR`, remove `amp` from that folder instead o
 ## Troubleshooting
 
 - **"Docker is installed but not running":** start Docker (or Colima) and run the installer again. On Linux, the installer runs as root, so root must be able to reach Docker.
-- **"amp did not start … within 60 seconds":** usually a port in use. Check the log, then run the installer with a free `AMP_API_PORT` or `AMP_INTERNAL_PORT`.
+- **"amp did not start … within 60 seconds":** check the log. The installer refuses ports that are already in use, so this is usually something else, such as a setting in `amp.yaml`. If you then run the installer with a different `AMP_API_PORT`, also update `server.public_url` in `amp.yaml`: the first run already wrote it with the old port.
 - **The gateway shows as not connected:** check `docker compose … ps` (above) and the controller's log (`docker compose … logs gateway-controller`). On Linux, a firewall that blocks containers from reaching the host's port 9243 stops the gateway connecting.
 - **The console opens but sign-in fails from another machine:** `server.public_url` in `amp.yaml` must be the address people use; edit it and restart `amp`.
