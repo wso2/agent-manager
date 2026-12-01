@@ -22,6 +22,22 @@ import { describe, expect, it } from "vitest";
 import { comingSoon } from "./ComingSoon";
 import { overviewPlugin } from "../plugin";
 
+describe("Home in the sidebar", () => {
+  it("is selected on a project's home and edit pages, not on its agents", async () => {
+    const { matchPath } = await import("react-router-dom");
+    const home = overviewPlugin.contributions.find((c) => c.id === "home-nav") as {
+      route: { wildPath: string };
+      activePaths?: string[];
+    };
+    const selects = (path: string) =>
+      [home.route.wildPath, ...(home.activePaths ?? [])].some((p) => !!matchPath(p, path));
+    expect(selects("/org/acme/project/shop")).toBe(true);
+    expect(selects("/org/acme/project/shop/edit")).toBe(true);
+    expect(selects("/org/acme/project/shop/agents")).toBe(false);
+    expect(selects("/org/acme/project/shop/agents/bot")).toBe(false);
+  });
+});
+
 describe("coming-soon pages", () => {
   it("shows the page title and a coming-soon notice", () => {
     const Page = comingSoon("Budgets");
