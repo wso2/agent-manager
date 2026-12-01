@@ -40,8 +40,13 @@ type WebSocketTransport struct {
 	writeMu sync.Mutex
 }
 
+// MaxInboundMessageBytes caps a message read from a gateway, which only sends small acks. gorilla buffers a whole
+// message in memory and has no limit by default.
+const MaxInboundMessageBytes = 1 << 20
+
 // NewWebSocketTransport creates a new WebSocket transport wrapper
 func NewWebSocketTransport(conn *websocket.Conn) Transport {
+	conn.SetReadLimit(MaxInboundMessageBytes)
 	return &WebSocketTransport{
 		conn: conn,
 	}
