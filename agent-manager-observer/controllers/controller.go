@@ -149,6 +149,8 @@ type walkStats struct {
 	budgetExceeded bool
 	// handshakeCapReached is set when maxMCPHandshakesPerRequest stopped the walk.
 	handshakeCapReached bool
+	// leafCapReached is set when maxLeafFetchesPerRequest stopped the walk.
+	leafCapReached bool
 	// failed lists the examined traces that couldn't be read, in page order.
 	failed []string
 }
@@ -158,8 +160,8 @@ type walkStats struct {
 // start time at the page's end, and fetches root span details in parallel.
 // With a filter it looks back through the window in batches until the page fills,
 // the window runs out, maxExaminedTraces traces have been examined,
-// maxMCPHandshakesPerRequest handshakes have been fetched, or listLookBackBudget
-// has passed.
+// maxMCPHandshakesPerRequest handshakes or maxLeafFetchesPerRequest leaf LLM
+// spans have been fetched, or listLookBackBudget has passed.
 // A cursor continues from an earlier page over the same whole window.
 // A trace that can't be read is left out of the page.
 // The request fails if it runs past requestTimeout, or if it could read none
@@ -192,6 +194,7 @@ func (c *TracingController) GetTraceOverviews(ctx context.Context, params TraceQ
 		"truncated", resp.Truncated,
 		"budgetExceeded", stats.budgetExceeded,
 		"handshakeCapReached", stats.handshakeCapReached,
+		"leafCapReached", stats.leafCapReached,
 		"failed", len(stats.failed))
 
 	return resp, nil
@@ -253,7 +256,8 @@ func (c *TracingController) traceOverviewPage(ctx context.Context, params TraceQ
 		}
 		page := traces[start:end]
 		var failed []string
-		resp.Traces, failed = c.enrichTraces(ctx, params, page, new(atomic.Int32), new(atomic.Int32))
+		// The page's traces share one leaf budget; those it cuts short keep their row, marked partial.
+		resp.Traces, failed = c.enrichTraces(ctx, params, page, new(atomic.Int32), new(atomic.Int32), false)
 		// A done ctx would leave out every trace it was reading.
 		if err := ctx.Err(); err != nil {
 			return nil, walkStats{}, fmt.Errorf("controllers.GetTraceOverviews: %w", err)
@@ -282,6 +286,9 @@ func (c *TracingController) traceOverviewPage(ctx context.Context, params TraceQ
 // the chunk they belong to.
 //
 // Past maxMCPHandshakesPerRequest handshake fetches it stops before the next chunk.
+// So it does past maxLeafFetchesPerRequest leaf LLM span fetches. Each trace is
+// read with its own leaf budget, so none is cut short or reported unread for
+// it; a chunk can take the walk past the budget by up to its traces' leaves.
 func (c *TracingController) lookBackForMatches(ctx context.Context, params TraceQueryParams, budget time.Duration) (*opensearch.TraceOverviewResponse, walkStats, error) {
 	walkCtx, cancel := c.budget(ctx, budget)
 	defer cancel()
@@ -301,6 +308,7 @@ func (c *TracingController) lookBackForMatches(ctx context.Context, params Trace
 	}
 	budgetExceeded := false
 	handshakeCapReached := false
+	leafCapReached := false
 	// handshakes counts the walk's MCP handshake fetches.
 	handshakes := new(atomic.Int32)
 	// leafFetches counts its leaf LLM span fetches.
@@ -320,7 +328,7 @@ func (c *TracingController) lookBackForMatches(ctx context.Context, params Trace
 			resp.NextCursor = TraceCursor{Rank: rank, Time: last.StartTime, ID: last.TraceID}.Encode()
 		}
 		return resp, walkStats{examined: examined, read: read, budgetExceeded: budgetExceeded,
-			handshakeCapReached: handshakeCapReached, failed: failed}, nil
+			handshakeCapReached: handshakeCapReached, leafCapReached: leafCapReached, failed: failed}, nil
 	}
 	// pastBudget reports whether the budget is spent, never before the first chunk.
 	pastBudget := func() bool {
@@ -338,6 +346,15 @@ func (c *TracingController) lookBackForMatches(ctx context.Context, params Trace
 	// stopAtHandshakeCap ends the walk after the last examined trace.
 	stopAtHandshakeCap := func() (*opensearch.TraceOverviewResponse, walkStats, error) {
 		handshakeCapReached = true
+		return done(last.StartTime, true, true)
+	}
+	// pastLeafCap reports whether the walk has spent its maxLeafFetchesPerRequest leaf fetches.
+	pastLeafCap := func() bool {
+		return leafFetches.Load() >= maxLeafFetchesPerRequest
+	}
+	// stopAtLeafCap ends the walk after the last examined trace.
+	stopAtLeafCap := func() (*opensearch.TraceOverviewResponse, walkStats, error) {
+		leafCapReached = true
 		return done(last.StartTime, true, true)
 	}
 	// fetchCtx is ctx until the first chunk is examined, then walkCtx.
@@ -362,6 +379,9 @@ func (c *TracingController) lookBackForMatches(ctx context.Context, params Trace
 		}
 		if pastHandshakeCap() {
 			return stopAtHandshakeCap()
+		}
+		if pastLeafCap() {
+			return stopAtLeafCap()
 		}
 		fetchLimit := fetchSize(size)
 		tracesResp, err := c.observerClient.QueryTraces(fetchCtx(), c.traceListRequest(params, fetchLimit))
@@ -404,6 +424,9 @@ func (c *TracingController) lookBackForMatches(ctx context.Context, params Trace
 			if pastHandshakeCap() {
 				return stopAtHandshakeCap()
 			}
+			if pastLeafCap() {
+				return stopAtLeafCap()
+			}
 			chunk := fresh[:min(lookBackBatchSize, len(fresh), maxExaminedTraces-examined)]
 			// Summary-only survivors all match, so enrich no more than the page still needs.
 			if summaryOnly {
@@ -412,10 +435,10 @@ func (c *TracingController) lookBackForMatches(ctx context.Context, params Trace
 			fresh = fresh[len(chunk):]
 			survivors := filterTraceInfos(chunk, params.Filters)
 			chunkCtx := fetchCtx()
-			overviews, chunkFailed := c.enrichTraces(chunkCtx, params, survivors, handshakes, leafFetches)
+			overviews, chunkFailed := c.enrichTraces(chunkCtx, params, survivors, handshakes, leafFetches, true)
 			if len(chunkFailed) > 0 && !pastBudget() {
 				var retried []opensearch.TraceOverview
-				retried, chunkFailed = c.enrichTraces(chunkCtx, params, tracesWithIDs(survivors, chunkFailed), handshakes, leafFetches)
+				retried, chunkFailed = c.enrichTraces(chunkCtx, params, tracesWithIDs(survivors, chunkFailed), handshakes, leafFetches, true)
 				overviews = append(overviews, retried...)
 			}
 			// A cancelled request would report every trace it was reading as unread.
@@ -551,11 +574,16 @@ const (
 // filter never fetches its root. Without a model check pending, the MCP
 // handshakes come before the root too. handshakes and leafFetches count the
 // request's handshake and leaf LLM span fetches.
+// leafBudgetPerTrace gives each trace a fresh leaf fetch budget and adds what it
+// used to leafFetches, so no trace is cut short and a walk checks the total
+// between chunks, as it does for handshakes. Without it the traces share
+// leafFetches as the budget, and the leaves past it are left unread.
 func (c *TracingController) enrichTraces(
 	ctx context.Context,
 	params TraceQueryParams,
 	traces []observer.TraceInfo,
 	handshakes, leafFetches *atomic.Int32,
+	leafBudgetPerTrace bool,
 ) (overviews []opensearch.TraceOverview, failed []string) {
 	log := logger.GetLogger(ctx)
 
@@ -645,7 +673,14 @@ func (c *TracingController) enrichTraces(
 				results[idx] = result{verdict: enrichRejected}
 				return
 			}
-			e, verdict := c.enrichTrace(ctx, params, t, root, spans, innerSem, leafFetches, &mcp)
+			traceLeafFetches := leafFetches
+			if leafBudgetPerTrace {
+				traceLeafFetches = new(atomic.Int32)
+			}
+			e, verdict := c.enrichTrace(ctx, params, t, root, spans, innerSem, traceLeafFetches, &mcp)
+			if leafBudgetPerTrace {
+				leafFetches.Add(traceLeafFetches.Load())
+			}
 			if verdict != enrichKept {
 				results[idx] = result{verdict: verdict}
 				return
@@ -960,6 +995,7 @@ func (c *TracingController) enrichTrace(
 	// Step 3: leaf LLM aggregation (OpenAI Agents SDK / pure-OTel path).
 	stillMissing := input == nil || output == nil || tokenUsage == nil
 	tokensUnread := false
+	starved := false
 	if stillMissing || conversationPending(conversationID, params.Filters) {
 		if !aggregateLeaves {
 			logger.GetLogger(ctx).Debug("skipping leaf-LLM aggregation: trace exceeds spanCount threshold",
@@ -971,7 +1007,8 @@ func (c *TracingController) enrichTrace(
 				return traceEnrichment{}, enrichFailed
 			}
 		} else {
-			leafInput, leafOutput, leafTokens, leafModels, leafConversationID, leavesUnread, leafIDUnread := c.aggregateFromLeafLLMSpans(ctx, traceInfo.TraceID, spans, modelsFromList, fetchSem, leafFetches)
+			leafInput, leafOutput, leafTokens, leafModels, leafConversationID, leavesUnread, leafIDUnread, leafStarved := c.aggregateFromLeafLLMSpans(ctx, traceInfo.TraceID, spans, modelsFromList, fetchSem, leafFetches)
+			starved = leafStarved
 			if models == nil {
 				models = leafModels
 			}
@@ -996,6 +1033,10 @@ func (c *TracingController) enrichTrace(
 	tokenUsage = cmp.Or(tokenUsage, entityTokens)
 	if tokensUnread && !matchesMinTokens(tokenUsage, params.Filters) {
 		return traceEnrichment{}, enrichFailed
+	}
+	// Leaves the request's budget left unread still count, so the total is marked a lower bound.
+	if tokenUsage == nil && starved {
+		tokenUsage = &opensearch.TokenUsage{Partial: true}
 	}
 	return traceEnrichment{input: input, output: output, tokenUsage: tokenUsage, models: models, conversationID: conversationID, tools: tools, failedTools: failedTools}, enrichKept
 }
@@ -1289,6 +1330,11 @@ func (c *TracingController) tryChildChainSpan(
 // conversationID is the first one a leaf carries, in start order. idUnread
 // reports a leaf that failed to fetch ahead of it, or, when there is none, any
 // leaf that failed or was cut off by the cap.
+//
+// The caps keep the final leaf, so the leaves they leave out sit just before it.
+// An input or conversation ID found only on that final leaf, after the gap, is
+// not the trace's first: the input is left unset and idUnread is set. starved
+// reports that the request's leaf fetch budget cut the leaves.
 func (c *TracingController) aggregateFromLeafLLMSpans(
 	ctx context.Context,
 	traceID string,
@@ -1296,7 +1342,7 @@ func (c *TracingController) aggregateFromLeafLLMSpans(
 	inline bool,
 	fetchSem chan struct{},
 	leafFetches *atomic.Int32,
-) (input interface{}, output interface{}, tokens *opensearch.TokenUsage, models []string, conversationID string, unread, idUnread bool) {
+) (input interface{}, output interface{}, tokens *opensearch.TokenUsage, models []string, conversationID string, unread, idUnread, starved bool) {
 	log := logger.GetLogger(ctx)
 
 	// Filter to leaf LLM spans, ordered by start time.
@@ -1307,7 +1353,7 @@ func (c *TracingController) aggregateFromLeafLLMSpans(
 		}
 	}
 	if len(leaves) == 0 {
-		return nil, nil, nil, nil, "", false, false
+		return nil, nil, nil, nil, "", false, false, false
 	}
 	sort.Slice(leaves, func(i, j int) bool { return leaves[i].StartTime.Before(leaves[j].StartTime) })
 	finalLeafID := leaves[len(leaves)-1].SpanID
@@ -1323,9 +1369,11 @@ func (c *TracingController) aggregateFromLeafLLMSpans(
 	if !inline {
 		if n := reserveLeafFetches(leafFetches, len(leaves)); n < len(leaves) {
 			leaves = keepFinalLeaf(leaves, n)
-			partial = true
+			partial, starved = true, true
 		}
 	}
+	// The leaves the caps left out sit just before the final leaf.
+	afterGap := len(leaves) < totalLeaves
 
 	fetched := make([]opensearch.Span, len(leaves))
 	var wg sync.WaitGroup
@@ -1362,6 +1410,10 @@ func (c *TracingController) aggregateFromLeafLLMSpans(
 	}
 	unread = len(validLeaves) < totalLeaves
 	for i := range fetched {
+		// The leaves left out before the final leaf may hold an earlier ID.
+		if afterGap && i == len(fetched)-1 {
+			idUnread = true
+		}
 		if fetched[i].SpanID == "" {
 			idUnread = true
 			continue
@@ -1375,7 +1427,7 @@ func (c *TracingController) aggregateFromLeafLLMSpans(
 		idUnread = true
 	}
 	if len(validLeaves) == 0 {
-		return nil, nil, nil, nil, "", unread, idUnread
+		return nil, nil, nil, nil, "", unread, idUnread, starved
 	}
 
 	models = opensearch.ExtractModels(validLeaves)
@@ -1389,6 +1441,10 @@ func (c *TracingController) aggregateFromLeafLLMSpans(
 	// "chat" around "openai.chat") puts a content-free span first, and reading
 	// only validLeaves[0] leaves the trace list's Input column blank.
 	for i := range validLeaves {
+		// The leaves left out before the final leaf may hold the first input.
+		if afterGap && validLeaves[i].SpanID == finalLeafID {
+			break
+		}
 		if v := opensearch.ExtractInputPreviewFromLeaf(&validLeaves[i]); v != nil {
 			input = v
 			break
@@ -1401,7 +1457,7 @@ func (c *TracingController) aggregateFromLeafLLMSpans(
 	if last := &validLeaves[len(validLeaves)-1]; last.SpanID == finalLeafID {
 		output = opensearch.ExtractOutputPreviewFromLeaf(last)
 	}
-	return input, output, tokens, models, conversationID, unread, idUnread
+	return input, output, tokens, models, conversationID, unread, idUnread, starved
 }
 
 // keepFinalLeaf cuts time-ordered leaves to n: the first n-1 and the final one,

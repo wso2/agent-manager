@@ -47,16 +47,44 @@ func authFailureRequest(rec audit.Recorder, peer, forwardedFor string) *http.Req
 	return r.WithContext(audit.WithRecorder(r.Context(), rec))
 }
 
-// A caller rotating X-Forwarded-For still shares its peer's bucket.
-func TestRecordGatewayAuthFailure_CoalescesByPeer(t *testing.T) {
+// A caller rotating the X-Forwarded-For entries it sets itself, left of the one the ingress appends, still shares
+// one bucket, and the record's source is the address the ingress reported.
+func TestRecordGatewayAuthFailure_CallerSetForwardedEntriesShareOneBucket(t *testing.T) {
 	withFreshGatewayAuthLimiter(t)
 	rec := &capturingRecorder{}
 
 	for i := range 50 {
-		recordGatewayAuthFailure(authFailureRequest(rec, "10.0.0.1", fmt.Sprintf("203.0.113.%d", i)), "invalid-api-key", "")
+		recordGatewayAuthFailure(authFailureRequest(rec, "10.0.0.1", fmt.Sprintf("203.0.113.%d, 198.51.100.7", i)), "invalid-api-key", "")
 	}
 
-	assert.Len(t, rec.events, 1)
+	require.Len(t, rec.events, 1)
+	assert.Equal(t, "198.51.100.7", rec.events[0].SourceIP)
+}
+
+// Gateways reach the service through one ingress, so they share its peer address. Each still gets its own record,
+// with its own address as the source.
+func TestRecordGatewayAuthFailure_GatewaysBehindOneIngressAreKeptApart(t *testing.T) {
+	withFreshGatewayAuthLimiter(t)
+	rec := &capturingRecorder{}
+
+	for _, gateway := range []string{"198.51.100.1", "198.51.100.2", "198.51.100.1"} {
+		recordGatewayAuthFailure(authFailureRequest(rec, "10.0.0.1", gateway), "invalid-api-key", "")
+	}
+
+	require.Len(t, rec.events, 2)
+	assert.Equal(t, "198.51.100.1", rec.events[0].SourceIP)
+	assert.Equal(t, "198.51.100.2", rec.events[1].SourceIP)
+}
+
+// Without an X-Forwarded-For entry from the ingress, the source is the connection's peer.
+func TestRecordGatewayAuthFailure_FallsBackToPeer(t *testing.T) {
+	withFreshGatewayAuthLimiter(t)
+	rec := &capturingRecorder{}
+
+	recordGatewayAuthFailure(authFailureRequest(rec, "10.0.0.1", ""), "invalid-api-key", "")
+
+	require.Len(t, rec.events, 1)
+	assert.Equal(t, "10.0.0.1", rec.events[0].SourceIP)
 }
 
 func TestCoalescer_ReportsSuppressedRepeats(t *testing.T) {
@@ -215,7 +243,8 @@ func TestConnect_RecordsRejectedKeys(t *testing.T) {
 	}
 }
 
-// No forwarding header lets one peer record a failure twice in a window.
+// Header entries the caller sets, left of the one the ingress appends, and X-Real-IP never let one client record a
+// failure twice in a window.
 func FuzzRecordGatewayAuthFailure_ForwardedHeaders(f *testing.F) {
 	f.Add("203.0.113.1", "198.51.100.1", "203.0.113.2, 10.0.0.1", "")
 	f.Fuzz(func(t *testing.T, xff1, xri1, xff2, xri2 string) {
@@ -223,12 +252,15 @@ func FuzzRecordGatewayAuthFailure_ForwardedHeaders(f *testing.F) {
 		rec := &capturingRecorder{}
 		for _, h := range [][2]string{{xff1, xri1}, {xff2, xri2}} {
 			r := authFailureRequest(rec, "10.0.0.1", "")
-			r.Header.Set("X-Forwarded-For", h[0])
+			r.Header.Set("X-Forwarded-For", h[0]+", 198.51.100.7")
 			r.Header.Set("X-Real-IP", h[1])
 			recordGatewayAuthFailure(r, "invalid-api-key", "")
 		}
 		if len(rec.events) != 1 {
-			t.Fatalf("recorded %d failures from one peer", len(rec.events))
+			t.Fatalf("recorded %d failures from one client", len(rec.events))
+		}
+		if got := rec.events[0].SourceIP; got != "198.51.100.7" {
+			t.Fatalf("source = %q, want the ingress-reported 198.51.100.7", got)
 		}
 	})
 }

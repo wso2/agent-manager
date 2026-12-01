@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/wso2/agent-manager/agent-manager-service/audit"
+	"github.com/wso2/agent-manager/agent-manager-service/config"
 	"github.com/wso2/agent-manager/agent-manager-service/middleware/logger"
 	"github.com/wso2/agent-manager/agent-manager-service/utils"
 )
@@ -35,16 +36,19 @@ import (
 // access to every API key the gateway is entitled to sync.
 //
 // The presented key is never recorded, only whether one was supplied and why it
-// was refused. Failures are rate-limited per connecting peer so a misconfigured
-// gateway retrying in a loop cannot flood the trail. The peer, unlike
-// X-Forwarded-For, is not chosen by the caller.
+// was refused. Failures are rate-limited per client so a misconfigured gateway
+// retrying in a loop cannot flood the trail. The client is the address the
+// trusted proxies in front of the service report (gatewayClientAddr), which the
+// caller cannot choose, and the record carries it as its source.
 func recordGatewayAuthFailure(r *http.Request, reason, gatewayID string) {
-	emit, suppressed := gatewayAuthLimiter.allow(peerAddr(r) + "|" + reason)
+	client := gatewayClientAddr(r)
+	emit, suppressed := gatewayAuthLimiter.allow(client + "|" + reason)
 	if !emit {
 		return
 	}
 
 	opts := []audit.Option{
+		audit.SourceIPOpt(client),
 		audit.SurfaceOpt(audit.SurfaceInternal),
 		audit.Actor(audit.ActorGateway, gatewayID, ""),
 		audit.AuthMethod("api-key"),
@@ -57,6 +61,17 @@ func recordGatewayAuthFailure(r *http.Request, reason, gatewayID string) {
 		opts = append(opts, audit.Detail("suppressedCount", suppressed))
 	}
 	audit.RecordAncillary(r.Context(), audit.ActionAuthnFailure, opts...)
+}
+
+// gatewayClientAddr is the gateway's address behind the trusted proxies in front
+// of the service. Gateways reach it through the OpenChoreo ingress, so the
+// connection's peer is the ingress for every gateway.
+func gatewayClientAddr(r *http.Request) string {
+	hops := 1
+	if cfg := config.GetConfig(); cfg != nil {
+		hops = cfg.TrustedProxyHops
+	}
+	return utils.TrustedClientIP(r, hops)
 }
 
 // peerAddr is the host of the connection's remote address.

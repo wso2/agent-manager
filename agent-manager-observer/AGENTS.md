@@ -113,7 +113,9 @@ All in `controllers/controller.go`.
 
 - Short-circuits once the fields are filled.
 - Skips leaf aggregation above **100 spans**.
-- Caps leaf fetches at **50** per trace and **1 000** per list request, and sets `TokenUsage.Partial=true` when either cap cuts them.
+- Caps leaf fetches at **50** per trace and **1 000** per list request, and sets `TokenUsage.Partial=true` when either cap cuts them. A cut keeps the first leaves and the final one, which gives the output; an input or conversation ID found only on that final leaf, past the left-out ones, isn't taken as the first.
+  - An unfiltered page shares the 1 000 across its traces. A trace the budget cuts short keeps its row, its token total marked partial (`0+` when none of its leaves were read).
+  - A filtered walk reads each trace's leaves with its own budget and counts them across traces, so none is cut short or listed as failed for it; see the per-request cap below.
 - With `include=models` (or a `model` filter), below 100 spans the span list is fetched with inline attributes:
   - Chain and leaf steps read their spans from it instead of calling `GetSpanDetails`.
   - The root comes from it too, unless a root filter is set — so a trace costs one span-list call.
@@ -146,6 +148,8 @@ Filters run as early as possible, so a rejected trace stays cheap:
 The walk stops at the 500-trace examine cap or after **20 s** (`listLookBackBudget`), returning `truncated` and a `nextCursor`. The budget doesn't cut the first chunk; only the **25 s** request deadline (`requestTimeout`) does, failing the request. After it, the walk's fetches run under the budget, which cancels those in flight without a warning; the walk then stops before the chunk they belong to.
 
 With `mcpServer` or `include=mcpServers`, the walk also stops before its next chunk once it has fetched **100** MCP handshakes (`maxMCPHandshakesPerRequest`), the same way: `truncated`, a `nextCursor` at the last examined trace, and `handshakeCapReached` in the walk's log line. The first chunk always runs and a chunk in flight finishes, so a request fetches at most 99 + 50 × 5 = 349 handshakes. Once the cap is reached, that chunk's failed traces aren't retried. Export selection uses the same walk. Other requests never fetch a handshake, so the cap never stops them.
+
+The walk stops the same way once its traces have fetched **1 000** leaf LLM spans (`maxLeafFetchesPerRequest`), with `leafCapReached` in the log line. A chunk in flight finishes, each trace with its own leaf budget, so a request fetches at most 999 + 50 × 50 = 3 499 leaves.
 
 A trace that can't be read is retried once, then left out. The list fails, filtered or not, when it could read none of the traces it examined. A trace a filter rejected after reading it counts as read.
 
