@@ -473,7 +473,7 @@ func (s *LLMProxyDeploymentService) SyncPlacement(
 			return err
 		})
 		if err != nil {
-			slog.Error("LLMProxyDeploymentService.SyncPlacement: deploy failed", "proxyID", proxyID, "gatewayID", gatewayUUID, "error", err)
+			slog.Error("LLMProxyDeploymentService.SyncPlacement: deploy failed", "ouID", ouID, "proxyID", proxyID, "gatewayID", gatewayUUID, "error", err)
 			result.Error = placementDeployFailed
 			deployFailed = true
 		} else {
@@ -495,7 +495,7 @@ func (s *LLMProxyDeploymentService) SyncPlacement(
 			return s.core.Undeploy(ctx, tx, proxyPlacement(proxy, proxy.Handle, ouID, gatewayUUID))
 		})
 		if err != nil {
-			slog.Error("LLMProxyDeploymentService.SyncPlacement: undeploy failed", "proxyID", proxyID, "gatewayID", id, "error", err)
+			slog.Error("LLMProxyDeploymentService.SyncPlacement: undeploy failed", "ouID", ouID, "proxyID", proxyID, "gatewayID", id, "error", err)
 			result.Error = placementUndeployFailed
 		} else {
 			result.Success = true

@@ -934,7 +934,7 @@ func (s *LLMProviderService) UpdateAndSync(ctx context.Context, providerID, ouID
 			deployReq := &gwmodels.DeployAPIRequest{GatewayID: gatewayID}
 
 			if _, err := deploymentService.DeployLLMProvider(providerID, deployReq, ouID); err != nil {
-				slog.Error("LLMProviderService.UpdateAndSync: failed to deploy to new gateway", "providerID", providerID, "gatewayID", gatewayID, "error", err)
+				slog.Error("LLMProviderService.UpdateAndSync: failed to deploy to new gateway", "ouID", ouID, "providerID", providerID, "gatewayID", gatewayID, "error", err)
 				deploymentResults = append(deploymentResults, DeploymentResult{
 					GatewayID: gatewayID,
 					Success:   false,
@@ -957,7 +957,7 @@ func (s *LLMProviderService) UpdateAndSync(ctx context.Context, providerID, ouID
 			deployReq := &gwmodels.DeployAPIRequest{GatewayID: gatewayID}
 
 			if _, err := deploymentService.DeployLLMProvider(providerID, deployReq, ouID); err != nil {
-				slog.Error("LLMProviderService.UpdateAndSync: failed to update deployment in gateway", "providerID", providerID, "gatewayID", gatewayID, "error", err)
+				slog.Error("LLMProviderService.UpdateAndSync: failed to update deployment in gateway", "ouID", ouID, "providerID", providerID, "gatewayID", gatewayID, "error", err)
 				deploymentResults = append(deploymentResults, DeploymentResult{
 					GatewayID: gatewayID,
 					Success:   false,
@@ -994,7 +994,7 @@ func (s *LLMProviderService) UpdateAndSync(ctx context.Context, providerID, ouID
 			slog.Info("LLMProviderService.UpdateAndSync: undeploying from removed gateway", "providerID", providerID, "gatewayID", gatewayID)
 
 			if err := deploymentService.UndeployFromGateway(ctx, updated, ouID, gatewayID); err != nil {
-				slog.Error("LLMProviderService.UpdateAndSync: failed to undeploy from removed gateway", "providerID", providerID, "gatewayID", gatewayID, "error", err)
+				slog.Error("LLMProviderService.UpdateAndSync: failed to undeploy from removed gateway", "ouID", ouID, "providerID", providerID, "gatewayID", gatewayID, "error", err)
 				undeploymentResults = append(undeploymentResults, DeploymentResult{
 					GatewayID: gatewayID,
 					Success:   false,
