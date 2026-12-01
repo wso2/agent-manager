@@ -172,13 +172,17 @@ A Compose stack created before the stack moved its settings to `amp.yaml` (it ke
 
 Stored secrets are sealed with the encryption key, generated on the first start.
 
-1. Find the key in use. Environment variables win over `amp.yaml`, so if the `amp-api` container sets `ENCRYPTION_KEY` or `ENCRYPTION_KEY_FILE` (or `ENCRYPTION_KEY_PREVIOUS`), that is where the key is, and where you change it in step 2. Otherwise it is `encryption.key` in `amp.yaml` if you set one there, otherwise `docker compose exec amp-api amp secret show encryption-key` (which shows only the generated key). Generate a new one with `openssl rand -hex 32`, or in PowerShell 7 on Windows with `[Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(32)).ToLower()`.
-2. In `amp.yaml` (or in those environment variables, if that's where the key is set), set the new key and keep the old one (comma-separate it from any older keys already there):
+1. Find where the key in use comes from. Environment variables on the `amp-api` container win over `amp.yaml`, and a `_FILE` setting names a file that holds the value:
+   - **The key in use:** `ENCRYPTION_KEY` or `ENCRYPTION_KEY_FILE` if the container sets one; otherwise `encryption.key` or `encryption.key_file` in `amp.yaml`; otherwise the generated key, shown by `docker compose exec amp-api amp secret show encryption-key` (this command shows only the generated key, never one you set).
+   - **Earlier keys:** `ENCRYPTION_KEY_PREVIOUS` or `ENCRYPTION_KEY_PREVIOUS_FILE` if the container sets one; otherwise `encryption.key_previous` or `encryption.key_previous_file` in `amp.yaml`.
+
+   Generate a new key with `openssl rand -hex 32`, or in PowerShell 7 on Windows with `[Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(32)).ToLower()`.
+2. Put the new key where the key in use comes from (for the generated key, in `amp.yaml`). Where the earlier keys come from, list the key that was in use first, then every key already listed there, comma-separated. With both in `amp.yaml`:
 
    ```yaml
    encryption:
      key: <new key>
-     key_previous: <current key>
+     key_previous: <key that was in use>,<keys already listed>
    ```
 
 3. Restart AMP: `docker compose restart amp-api`, or `docker compose up -d amp-api` if you changed its environment, which a restart doesn't pick up.
