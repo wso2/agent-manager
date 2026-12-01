@@ -1,0 +1,149 @@
+// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+//
+// WSO2 LLC. licenses this file to you under the Apache License,
+// Version 2.0 (the "License"); you may not use this file except
+// in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing,
+// software distributed under the License is distributed on an
+// "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+// KIND, either express or implied.  See the License for the
+// specific language governing permissions and limitations
+// under the License.
+
+package controllers
+
+import (
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strconv"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/wso2/agent-manager/agent-manager-service/audit"
+)
+
+func withFreshGatewayAuthLimiter(t *testing.T) {
+	t.Helper()
+	orig := gatewayAuthLimiter
+	gatewayAuthLimiter = &coalescer{window: time.Minute, seen: map[string]*coalesced{}}
+	t.Cleanup(func() { gatewayAuthLimiter = orig })
+}
+
+func authFailureRequest(rec audit.Recorder, peer, forwardedFor string) *http.Request {
+	r := httptest.NewRequest(http.MethodGet, "/ws/gateways/connect", nil)
+	r.RemoteAddr = peer + ":4242"
+	if forwardedFor != "" {
+		r.Header.Set("X-Forwarded-For", forwardedFor)
+	}
+	return r.WithContext(audit.WithRecorder(r.Context(), rec))
+}
+
+// A caller rotating X-Forwarded-For still shares its peer's bucket.
+func TestRecordGatewayAuthFailure_CoalescesByPeer(t *testing.T) {
+	withFreshGatewayAuthLimiter(t)
+	rec := &capturingRecorder{}
+
+	for i := range 50 {
+		recordGatewayAuthFailure(authFailureRequest(rec, "10.0.0.1", fmt.Sprintf("203.0.113.%d", i)), "invalid-api-key", "")
+	}
+
+	assert.Len(t, rec.events, 1)
+}
+
+func TestCoalescer_ReportsSuppressedRepeats(t *testing.T) {
+	c := &coalescer{window: time.Minute, seen: map[string]*coalesced{}}
+	emit, _ := c.allow("k")
+	require.True(t, emit)
+	for range 3 {
+		emit, _ = c.allow("k")
+		require.False(t, emit)
+	}
+	c.seen["k"].at = time.Now().Add(-2 * time.Minute)
+
+	emit, suppressed := c.allow("k")
+
+	assert.True(t, emit)
+	assert.Equal(t, 3, suppressed)
+	emit, _ = c.allow("k")
+	assert.False(t, emit, "a fresh window suppresses again")
+}
+
+func TestCoalescer_SweepsExpiredKeys(t *testing.T) {
+	c := &coalescer{window: time.Minute, seen: map[string]*coalesced{}}
+	c.allow("old")
+	c.allow("recent")
+	c.seen["old"].at = time.Now().Add(-2 * time.Minute)
+	c.lastSweep = time.Now().Add(-2 * time.Minute)
+
+	c.allow("new")
+
+	assert.NotContains(t, c.seen, "old")
+	assert.Contains(t, c.seen, "recent")
+	assert.Contains(t, c.seen, "new")
+}
+
+// A gateway reconnecting from new source ports is still one peer.
+func TestRecordGatewayAuthFailure_IgnoresSourcePort(t *testing.T) {
+	withFreshGatewayAuthLimiter(t)
+	rec := &capturingRecorder{}
+	for _, port := range []string{"4242", "4243"} {
+		r := authFailureRequest(rec, "10.0.0.1", "")
+		r.RemoteAddr = "10.0.0.1:" + port
+		recordGatewayAuthFailure(r, "invalid-api-key", "")
+	}
+
+	assert.Len(t, rec.events, 1)
+}
+
+func TestRecordGatewayAuthFailure_ReportsSuppressedCount(t *testing.T) {
+	withFreshGatewayAuthLimiter(t)
+	rec := &capturingRecorder{}
+	for range 2 {
+		recordGatewayAuthFailure(authFailureRequest(rec, "10.0.0.1", ""), "invalid-api-key", "")
+	}
+	gatewayAuthLimiter.seen["10.0.0.1|invalid-api-key"].at = time.Now().Add(-2 * time.Minute)
+
+	recordGatewayAuthFailure(authFailureRequest(rec, "10.0.0.1", ""), "invalid-api-key", "")
+
+	require.Len(t, rec.events, 2)
+	assert.NotContains(t, rec.events[0].Details, "suppressedCount")
+	assert.Equal(t, 1, rec.events[1].Details["suppressedCount"])
+}
+
+func TestCoalescer_BoundsKeys(t *testing.T) {
+	c := &coalescer{window: time.Minute, seen: map[string]*coalesced{}}
+	for i := range maxCoalescedKeys {
+		c.allow(strconv.Itoa(i))
+	}
+
+	emit, _ := c.allow("one-more")
+
+	assert.False(t, emit)
+	assert.Len(t, c.seen, maxCoalescedKeys)
+}
+
+// No forwarding header lets one peer record a failure twice in a window.
+func FuzzRecordGatewayAuthFailure_ForwardedHeaders(f *testing.F) {
+	f.Add("203.0.113.1", "198.51.100.1", "203.0.113.2, 10.0.0.1", "")
+	f.Fuzz(func(t *testing.T, xff1, xri1, xff2, xri2 string) {
+		withFreshGatewayAuthLimiter(t)
+		rec := &capturingRecorder{}
+		for _, h := range [][2]string{{xff1, xri1}, {xff2, xri2}} {
+			r := authFailureRequest(rec, "10.0.0.1", "")
+			r.Header.Set("X-Forwarded-For", h[0])
+			r.Header.Set("X-Real-IP", h[1])
+			recordGatewayAuthFailure(r, "invalid-api-key", "")
+		}
+		if len(rec.events) != 1 {
+			t.Fatalf("recorded %d failures from one peer", len(rec.events))
+		}
+	})
+}
