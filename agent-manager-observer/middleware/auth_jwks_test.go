@@ -254,6 +254,57 @@ func TestValidateWithJWKS_RefreshPicksUpRotatedKey(t *testing.T) {
 	}
 }
 
+// A refresh whose caller goes away must still finish, so the next caller gets
+// the rotated key instead of waiting out jwksMinRefreshInterval.
+func TestValidateWithJWKS_CancelledCallerDoesNotAbortRefresh(t *testing.T) {
+	oldKey, newKey := newRSAKey(t), newRSAKey(t)
+	var keys atomic.Pointer[JWKS]
+	keys.Store(&JWKS{Keys: []JSONWebKey{publicJWK(testKID, oldKey)}})
+	var hits atomic.Int32
+	started, release := make(chan struct{}), make(chan struct{})
+	var startOnce, releaseOnce sync.Once
+	cfg := jwksTestConfig(countingJWKSServer(t, &keys, &hits, func() {
+		startOnce.Do(func() { close(started) })
+		<-release
+	}))
+	// Registered after the server, so it runs before the server is closed.
+	t.Cleanup(func() { releaseOnce.Do(func() { close(release) }) })
+
+	if _, err := validateWithJWKS(context.Background(), signRSAToken(t, oldKey, validJWKSClaims()), cfg); err != nil {
+		t.Fatalf("warm-up token rejected: %v", err)
+	}
+	keys.Store(&JWKS{Keys: []JSONWebKey{publicJWK("rotated", newKey)}})
+	expireJWKSRefreshInterval()
+	rotated := signRSATokenWithKID(t, newKey, "rotated", validJWKSClaims())
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_, _ = validateWithJWKS(ctx, rotated, cfg)
+	}()
+	select {
+	case <-started:
+	case <-time.After(2 * time.Second):
+		t.Fatal("refresh never reached the JWKS server")
+	}
+	cancel()
+	// Give a download tied to the cancelled caller time to be abandoned.
+	select {
+	case <-done:
+	case <-time.After(100 * time.Millisecond):
+	}
+	releaseOnce.Do(func() { close(release) })
+	<-done
+
+	if _, err := validateWithJWKS(context.Background(), rotated, cfg); err != nil {
+		t.Fatalf("rotated key missing after its refresh's caller went away: %v", err)
+	}
+	if got := hits.Load(); got != 2 {
+		t.Errorf("JWKS downloads = %d, want 2 (warm-up plus one refresh)", got)
+	}
+}
+
 // A slow refresh must not block tokens whose key is already cached.
 func TestValidateWithJWKS_RefreshDoesNotBlockCachedKeys(t *testing.T) {
 	key := newRSAKey(t)

@@ -336,7 +336,10 @@ func fetchJWKS(ctx context.Context, jwksURL string, force bool) (*JWKS, error) {
 	}
 	jwksLastFetch = time.Now()
 
-	jwks, err := downloadJWKS(ctx, jwksURL)
+	// The download serves every caller waiting for it, so the caller that
+	// started it going away must not cancel it. jwksHTTPClient's timeout still
+	// bounds it.
+	jwks, err := downloadJWKS(context.WithoutCancel(ctx), jwksURL)
 	if err != nil {
 		return nil, err
 	}
