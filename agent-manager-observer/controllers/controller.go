@@ -46,6 +46,12 @@ const (
 	// preview and token totals (OpenAI Agents SDK / pure-OTel agents). Realistic
 	// multi-turn agents stay under this; traces beyond the cap get TokenUsage.Partial=true.
 	maxLLMLeavesPerTrace = 50
+	// maxLeafFetchesPerRequest caps the leaf LLM spans one list request
+	// fetches across all its traces. Later traces get TokenUsage.Partial=true.
+	maxLeafFetchesPerRequest = 1000
+	// maxExportSpans caps the spans one export holds in memory. Traces past
+	// it are left out and the export is marked truncated.
+	maxExportSpans = 50000
 	// skipLeafAggregationSpanCountThreshold short-circuits leaf aggregation
 	// entirely when the trace's total span count exceeds this — a rough proxy
 	// for "way more than 50 LLM leaves" that keeps the worst-case list-endpoint
@@ -247,7 +253,7 @@ func (c *TracingController) traceOverviewPage(ctx context.Context, params TraceQ
 		}
 		page := traces[start:end]
 		var failed []string
-		resp.Traces, failed = c.enrichTraces(ctx, params, page, new(atomic.Int32))
+		resp.Traces, failed = c.enrichTraces(ctx, params, page, new(atomic.Int32), new(atomic.Int32))
 		// A done ctx would leave out every trace it was reading.
 		if err := ctx.Err(); err != nil {
 			return nil, walkStats{}, fmt.Errorf("controllers.GetTraceOverviews: %w", err)
@@ -297,6 +303,8 @@ func (c *TracingController) lookBackForMatches(ctx context.Context, params Trace
 	handshakeCapReached := false
 	// handshakes counts the walk's MCP handshake fetches.
 	handshakes := new(atomic.Int32)
+	// leafFetches counts its leaf LLM span fetches.
+	leafFetches := new(atomic.Int32)
 	var failed []string
 
 	done := func(lookedBackTo time.Time, truncated, more bool) (*opensearch.TraceOverviewResponse, walkStats, error) {
@@ -404,10 +412,10 @@ func (c *TracingController) lookBackForMatches(ctx context.Context, params Trace
 			fresh = fresh[len(chunk):]
 			survivors := filterTraceInfos(chunk, params.Filters)
 			chunkCtx := fetchCtx()
-			overviews, chunkFailed := c.enrichTraces(chunkCtx, params, survivors, handshakes)
+			overviews, chunkFailed := c.enrichTraces(chunkCtx, params, survivors, handshakes, leafFetches)
 			if len(chunkFailed) > 0 && !pastBudget() {
 				var retried []opensearch.TraceOverview
-				retried, chunkFailed = c.enrichTraces(chunkCtx, params, tracesWithIDs(survivors, chunkFailed), handshakes)
+				retried, chunkFailed = c.enrichTraces(chunkCtx, params, tracesWithIDs(survivors, chunkFailed), handshakes, leafFetches)
 				overviews = append(overviews, retried...)
 			}
 			// A cancelled request would report every trace it was reading as unread.
@@ -541,12 +549,13 @@ const (
 // list instead of its own fetch. With a tool or MCP server filter and no root
 // filter, the span list comes before the root and a trace whose tools fail the
 // filter never fetches its root. Without a model check pending, the MCP
-// handshakes come before the root too. handshakes counts the handshake fetches.
+// handshakes come before the root too. handshakes and leafFetches count the
+// request's handshake and leaf LLM span fetches.
 func (c *TracingController) enrichTraces(
 	ctx context.Context,
 	params TraceQueryParams,
 	traces []observer.TraceInfo,
-	handshakes *atomic.Int32,
+	handshakes, leafFetches *atomic.Int32,
 ) (overviews []opensearch.TraceOverview, failed []string) {
 	log := logger.GetLogger(ctx)
 
@@ -636,7 +645,7 @@ func (c *TracingController) enrichTraces(
 				results[idx] = result{verdict: enrichRejected}
 				return
 			}
-			e, verdict := c.enrichTrace(ctx, params, t, root, spans, innerSem, &mcp)
+			e, verdict := c.enrichTrace(ctx, params, t, root, spans, innerSem, leafFetches, &mcp)
 			if verdict != enrichKept {
 				results[idx] = result{verdict: verdict}
 				return
@@ -832,6 +841,7 @@ func (c *TracingController) enrichTrace(
 	rootSpan *opensearch.Span,
 	spans []observer.SpanInfo,
 	fetchSem chan struct{},
+	leafFetches *atomic.Int32,
 	mcp *mcpLookup,
 ) (traceEnrichment, enrichVerdict) {
 	var (
@@ -961,7 +971,7 @@ func (c *TracingController) enrichTrace(
 				return traceEnrichment{}, enrichFailed
 			}
 		} else {
-			leafInput, leafOutput, leafTokens, leafModels, leafConversationID, leavesUnread, leafIDUnread := c.aggregateFromLeafLLMSpans(ctx, traceInfo.TraceID, spans, modelsFromList, fetchSem)
+			leafInput, leafOutput, leafTokens, leafModels, leafConversationID, leavesUnread, leafIDUnread := c.aggregateFromLeafLLMSpans(ctx, traceInfo.TraceID, spans, modelsFromList, fetchSem, leafFetches)
 			if models == nil {
 				models = leafModels
 			}
@@ -1285,6 +1295,7 @@ func (c *TracingController) aggregateFromLeafLLMSpans(
 	spans []observer.SpanInfo,
 	inline bool,
 	fetchSem chan struct{},
+	leafFetches *atomic.Int32,
 ) (input interface{}, output interface{}, tokens *opensearch.TokenUsage, models []string, conversationID string, unread, idUnread bool) {
 	log := logger.GetLogger(ctx)
 
@@ -1307,6 +1318,12 @@ func (c *TracingController) aggregateFromLeafLLMSpans(
 		partial = true
 		log.Debug("aggregateFromLeafLLMSpans: capping leaves",
 			"traceId", traceID, "totalLeaves", totalLeaves, "cap", maxLLMLeavesPerTrace)
+	}
+	if !inline {
+		if n := reserveLeafFetches(leafFetches, len(leaves)); n < len(leaves) {
+			leaves = leaves[:n]
+			partial = true
+		}
 	}
 
 	fetched := make([]opensearch.Span, len(leaves))
@@ -1380,6 +1397,21 @@ func (c *TracingController) aggregateFromLeafLLMSpans(
 	// and walking backwards would surface an earlier turn's answer instead.
 	output = opensearch.ExtractOutputPreviewFromLeaf(&validLeaves[len(validLeaves)-1])
 	return input, output, tokens, models, conversationID, unread, idUnread
+}
+
+// reserveLeafFetches claims up to want of the request's leaf fetches and
+// returns how many it got.
+func reserveLeafFetches(used *atomic.Int32, want int) int {
+	for {
+		cur := used.Load()
+		n := min(int32(want), maxLeafFetchesPerRequest-cur)
+		if n <= 0 {
+			return 0
+		}
+		if used.CompareAndSwap(cur, cur+n) {
+			return int(n)
+		}
+	}
 }
 
 // GetTraceSpans fetches span summaries for a specific trace (no attributes).
@@ -1467,6 +1499,12 @@ func (c *TracingController) ExportTraces(ctx context.Context, params TraceQueryP
 		resp.Traces = []opensearch.FullTrace{}
 		return resp, nil
 	}
+	if n := tracesWithinSpanBudget(traces); n < len(traces) {
+		log.Warn("export exceeds its span budget, leaving traces out",
+			"selected", len(traces), "kept", n, "maxSpans", maxExportSpans)
+		traces = traces[:n]
+		resp.Truncated = true
+	}
 
 	type traceResult struct {
 		idx       int
@@ -1492,10 +1530,7 @@ func (c *TracingController) ExportTraces(ctx context.Context, params TraceQueryP
 				return
 			}
 
-			spanLimit := traceInfo.SpanCount
-			if spanLimit <= 0 || spanLimit > MaxSpansPerRequest {
-				spanLimit = MaxSpansPerRequest
-			}
+			spanLimit := exportSpanLimit(traceInfo)
 
 			spansReq := observer.TracesQueryRequest{
 				StartTime:         params.StartTime,
@@ -1648,6 +1683,26 @@ func (c *TracingController) ExportTraces(ctx context.Context, params TraceQueryP
 		"failed", len(resp.FailedTraceIDs))
 
 	return resp, nil
+}
+
+// exportSpanLimit is the most spans an export fetches for t.
+func exportSpanLimit(t observer.TraceInfo) int {
+	if t.SpanCount <= 0 || t.SpanCount > MaxSpansPerRequest {
+		return MaxSpansPerRequest
+	}
+	return t.SpanCount
+}
+
+// tracesWithinSpanBudget returns how many of traces, in order, fit in
+// maxExportSpans.
+func tracesWithinSpanBudget(traces []observer.TraceInfo) int {
+	total := 0
+	for i, t := range traces {
+		if total += exportSpanLimit(t); total > maxExportSpans {
+			return i
+		}
+	}
+	return len(traces)
 }
 
 // selectExportTraces picks the traces to export. Without a filter it calls

@@ -113,7 +113,7 @@ All in `controllers/controller.go`.
 
 - Short-circuits once the fields are filled.
 - Skips leaf aggregation above **100 spans**.
-- Caps leaf fetches at **50**; sets `TokenUsage.Partial=true` when it hits the cap.
+- Caps leaf fetches at **50** per trace and **1 000** per list request, and sets `TokenUsage.Partial=true` when either cap cuts them.
 - With `include=models` (or a `model` filter), below 100 spans the span list is fetched with inline attributes:
   - Chain and leaf steps read their spans from it instead of calling `GetSpanDetails`.
   - The root comes from it too, unless a root filter is set — so a trace costs one span-list call.
@@ -153,6 +153,7 @@ A trace that can't be read is retried once, then left out. The list fails, filte
 
 - **No filter** — one `QueryTraces` call.
 - **Filtered** — selects traces with `lookBackForMatches`, then fetches full spans only for the matches. Selection has no cursor, the same 500-trace examine cap and 100-handshake cap, and a **10 s** budget that leaves the rest of the 25 s `requestTimeout` for the span fetches. An export still running at `requestTimeout` fails.
+- Holds at most **50 000** spans: traces past that budget are left out and `truncated` is set.
 - Uses the same filter criteria as the list, but the shorter budget and no paging can cover a different part of history, so it may not select the same traces.
 
 Retried once:
@@ -162,7 +163,7 @@ Retried once:
 
 Response flags:
 
-- `truncated` — the search stopped early, or a trace hit the **10 000** span cap.
+- `truncated` — the search stopped early, the span budget left traces out, or a trace hit the **1 000** span cap.
 - `spansTruncated` — the span cap only, so a client can tell the two apart.
 - `failedTraceIds` — traces left out because they still failed after the retry, had no root span, or fell short of `minTokens` with leaf spans unread (past the cap or failed).
 

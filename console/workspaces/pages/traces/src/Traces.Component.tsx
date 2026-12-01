@@ -83,7 +83,7 @@ const exportWarningLines = (
     if (filtered && searchedTo) {
       lines.push(`The search may also have stopped early: it searched as far as ${searchedTo}.`);
     }
-  } else if (resp.truncated && filtered) {
+  } else if (resp.truncated) {
     lines.push(
       [
         "The export stopped before the end of the time range.",

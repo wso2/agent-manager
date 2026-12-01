@@ -1072,6 +1072,35 @@ describe("TracesComponent export warning", () => {
     expect(createObjectURL).toHaveBeenCalledTimes(1);
   });
 
+  it.each([
+    { filter: "", spansTruncated: false },
+    { filter: "", spansTruncated: true },
+    { filter: "?status=error", spansTruncated: false },
+    { filter: "?status=error", spansTruncated: true },
+  ])("warns about every truncated export: $filter $spansTruncated", async ({ filter, spansTruncated }) => {
+    exportTraces.mockResolvedValue(exportResponse({ truncated: true, spansTruncated }));
+    renderPage(filter);
+
+    clickExport();
+
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    expect(createObjectURL).toHaveBeenCalledTimes(1);
+  });
+
+  it("says an unfiltered export stopped early", async () => {
+    exportTraces.mockResolvedValue(exportResponse({ truncated: true }));
+    renderPage();
+
+    clickExport();
+
+    expect(
+      await screen.findByText(
+        "The export stopped before the end of the time range. Narrow the time range to export the rest.",
+      ),
+    ).toBeInTheDocument();
+    expect(createObjectURL).toHaveBeenCalledTimes(1);
+  });
+
   it("says spans were cut, without a search line when no filter is set", async () => {
     exportTraces.mockResolvedValue(exportResponse({ truncated: true, spansTruncated: true }));
     renderPage();
