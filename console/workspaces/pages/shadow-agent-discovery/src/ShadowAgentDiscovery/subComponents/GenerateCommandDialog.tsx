@@ -42,8 +42,8 @@ import { IssuedNotice, ScanOptions } from "./ScanCommandPanel";
  * AI-enhanced detection and direct upload, then copy the
  * docker command that scans the repositories on the customer's machine. The
  * command is composed from the connection's saved settings and the issued
- * scan. With direct upload the scan token is shown once next to it (never in
- * it), and lives only in this dialog's state.
+ * scan. With direct upload it carries the scan token, shown as dots: only the
+ * copy button holds the real token, which lives only in this dialog's state.
  */
 export function GenerateCommandDialog({
   orgName,
@@ -96,6 +96,18 @@ export function GenerateCommandDialog({
     );
   };
 
+  // The issued command: shown with its scan token as dots, or copied with the real one.
+  const command = (revealToken: boolean) =>
+    result && target
+      ? buildScanCommand(
+          spec ?? { provider: target.provider, endpoints: [] },
+          target,
+          { aiReview, directUpload },
+          result,
+          revealToken,
+        )
+      : "";
+
   return (
     <Dialog
       open={!!target}
@@ -112,16 +124,13 @@ export function GenerateCommandDialog({
         {result && target ? (
           <Stack spacing={2}>
             <Typography variant="body2" color="text.secondary">
-              Run this in a terminal. It asks for the tokens it needs, scans on your machine and
+              Run this in a terminal. It asks for any token it needs, scans on your machine and
               saves the agents it confirms in a results file.
             </Typography>
             <CodeBlock
-              code={buildScanCommand(
-                spec ?? { provider: target.provider, endpoints: [] },
-                target,
-                { aiReview, directUpload },
-                result,
-              )}
+              code={command(false)}
+              // The page shows the token as dots; the copied command holds it.
+              copyCode={command(true)}
               language="bash"
               fieldId="shadow-scan-command"
               analyticsId="shadow-scan-command"

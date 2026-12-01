@@ -18,7 +18,6 @@
 
 import {
   Alert,
-  Box,
   Button,
   Card,
   CardContent,
@@ -91,38 +90,7 @@ export function ScanOptions({
   );
 }
 
-/**
- * The scan token, shown once on its own, never in the command: the command
- * asks for it, so it stays out of the shell history.
- */
-export function ScanTokenField({ token }: { token: string }) {
-  return (
-    <Stack spacing={0.5}>
-      <Typography variant="body2" fontWeight={500}>
-        Scan token
-      </Typography>
-      {/* A token is one long word: wrap it rather than scroll. */}
-      <Box sx={{ "& pre, & code": { whiteSpace: "pre-wrap !important", wordBreak: "break-all" } }}>
-        <CodeBlock
-          code={token}
-          language="text"
-          fieldId="shadow-scan-token"
-          analyticsId="shadow-scan-token"
-        />
-      </Box>
-      <Typography variant="caption" color="text.secondary">
-        Paste this when the command asks for the scan token. If AMP_SCAN_TOKEN is already set in
-        your shell, run <code>unset AMP_SCAN_TOKEN</code> first so the command asks for this
-        scan&apos;s token.
-      </Typography>
-    </Stack>
-  );
-}
-
-/**
- * What to tell the user once the command is issued, with the scan token
- * when it has one.
- */
+/** What to tell the user once the command is issued. */
 export function IssuedNotice({
   issued,
   directUpload,
@@ -143,21 +111,21 @@ export function IssuedNotice({
   }
   const expires = expiryTime(issued.expiresAt);
   return (
-    <>
-      <ScanTokenField token={issued.token} />
-      <Alert severity="info">
-        Shown once: copy the command and the scan token now. The token is valid for 1 hour
-        {expires ? `, until ${expires}` : ""}, and only for this scan; after that, {later}, or upload
-        the results file from the scan&apos;s row on the Scans tab or the scan&apos;s page.
-      </Alert>
-    </>
+    <Alert severity="info">
+      Shown once: copy the command now with its copy button. It holds this scan&apos;s token,
+      shown here as dots, so a command selected and copied by hand cannot run. The token is
+      valid for 1 hour{expires ? `, until ${expires}` : ""}, and only for this scan; after that,
+      {later}, or upload the results file from the scan&apos;s row on the Scans tab or the
+      scan&apos;s page.
+    </Alert>
   );
 }
 
 /**
  * The scan command of a GitHub platform, next to its form.
  * It follows the form until the platform is saved; then it shows the issued
- * command and scan token once (the token lives only in the caller's state).
+ * command once, its scan token hidden: only the copy button holds the real
+ * token (which lives only in the caller's state).
  */
 export function ScanCommandPanel({
   spec,
@@ -193,6 +161,8 @@ export function ScanCommandPanel({
           <ScanOptions {...options} onChange={onChange} disabled={disabled || !!issued} />
           <CodeBlock
             code={buildScanCommand(spec, draft, options, issued ?? undefined)}
+            // The page shows the token as dots; the copied command holds it.
+            copyCode={issued ? buildScanCommand(spec, draft, options, issued, true) : undefined}
             language="bash"
             // Placeholders do not run: copy only the issued command.
             showCopyButton={!!issued}
@@ -209,8 +179,8 @@ export function ScanCommandPanel({
             <Typography variant="caption" color="text.secondary">
               Updates as you fill the form.{" "}
               {directUpload
-                ? "The scan ID, Agent Manager address and scanner image are filled in when you " +
-                  "save, and the scan token is shown below the command."
+                ? "The scan ID, Agent Manager address, scan token (hidden) and scanner image are " +
+                  "filled in when you save."
                 : "The scan ID and scanner image are filled in when you save."}
             </Typography>
           )}

@@ -399,7 +399,7 @@ def scan_token(
         try:
             expires_at = token_expiry(value)
         except ScanTokenError:
-            return "That is not a scan token. Copy the scan token from Agent Manager again."
+            return "That is not a scan token. Copy the whole command from Agent Manager again."
         if expires_at.timestamp() <= now():
             return "The scan token has expired. Generate the command again in Agent Manager."
         return None

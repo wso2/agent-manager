@@ -17,7 +17,7 @@
  */
 
 import { describe, expect, it } from "vitest";
-import { buildScanCommand, shellQuote } from "./scanCommand";
+import { buildScanCommand, MASKED_TOKEN, shellQuote } from "./scanCommand";
 
 const github = {
   provider: "github" as const,
@@ -75,7 +75,7 @@ describe("buildScanCommand", () => {
         `  --user "$(id -u):$(id -g)" \\`,
         `  -v "$PWD:/out" \\`,
         "  -e AMP_URL=<amp-url> \\",
-        "  -e AMP_SCAN_TOKEN \\",
+        "  -e AMP_SCAN_TOKEN=<scan-token> \\",
         "  <scanner-image> scan \\",
         "  --scan-id <scan-id> \\",
         "  --github-org <organization> \\",
@@ -152,7 +152,8 @@ describe("buildScanCommand", () => {
     );
   });
 
-  it("fills in the issued values, but never the scan token", () => {
+  describe("the scan token", () => {
+    const input = { settings: { organization: "acme", allRepositories: true }, endpoints: {} };
     // The service's response, token included, as the panel passes it.
     const issued = {
       ampUrl: "https://amp.example.com",
@@ -160,19 +161,50 @@ describe("buildScanCommand", () => {
       scanId: "s9",
       image: "ghcr.io/wso2/scanner:1.0",
     };
-    const cmd = buildScanCommand(
-      github,
-      { settings: { organization: "acme", allRepositories: true }, endpoints: {} },
-      direct,
-      issued,
-    );
-    expect(cmd).toContain("-e AMP_URL=https://amp.example.com \\");
-    // Passed through only when exported; else the command asks for it.
-    expect(cmd).toContain("-e AMP_SCAN_TOKEN \\");
-    expect(cmd).not.toContain("tok.en-1");
-    expect(cmd).not.toMatch(/AMP_SCAN_TOKEN=/);
-    expect(cmd).toContain("ghcr.io/wso2/scanner:1.0 scan \\");
-    expect(cmd).toContain("--scan-id s9 \\");
-    expect(cmd).not.toMatch(/<[a-z-]+>/);
+
+    it("is shown as a fixed number of dots", () => {
+      const shown = buildScanCommand(github, input, direct, issued);
+      expect(MASKED_TOKEN).toBe("••••••••");
+      expect(shown).toContain(`-e AMP_SCAN_TOKEN=${MASKED_TOKEN} \\`);
+      expect(shown).not.toContain("tok.en-1");
+      const long = buildScanCommand(github, input, direct, { ...issued, token: "x".repeat(900) });
+      expect(long).toContain(`-e AMP_SCAN_TOKEN=${MASKED_TOKEN} \\`);
+      expect(shown).toContain("-e AMP_URL=https://amp.example.com \\");
+      expect(shown).toContain("ghcr.io/wso2/scanner:1.0 scan \\");
+      expect(shown).toContain("--scan-id s9 \\");
+      expect(shown).not.toMatch(/<[a-z-]+>/);
+    });
+
+    it("is in the copied command, which differs from the shown one only there", () => {
+      const shown = buildScanCommand(github, input, direct, issued);
+      const copied = buildScanCommand(github, input, direct, issued, true);
+      expect(copied).toContain("-e AMP_SCAN_TOKEN=tok.en-1 \\");
+      expect(copied).not.toContain(MASKED_TOKEN);
+      expect(copied.replace("tok.en-1", MASKED_TOKEN)).toBe(shown);
+    });
+
+    it("is shell-quoted in the copied command", () => {
+      const odd = { ...issued, token: "a b'$(c)" };
+      expect(buildScanCommand(github, input, direct, odd, true)).toContain(
+        `-e AMP_SCAN_TOKEN='a b'\\''$(c)' \\`,
+      );
+    });
+
+    it("falls back to a bare variable when the issued scan has none", () => {
+      const noToken = { ...issued, token: undefined };
+      for (const reveal of [false, true]) {
+        const cmd = buildScanCommand(github, input, direct, noToken, reveal);
+        expect(cmd).toContain("-e AMP_SCAN_TOKEN \\");
+        expect(cmd).not.toMatch(/AMP_SCAN_TOKEN=/);
+      }
+    });
+
+    it("is never in a command without direct upload", () => {
+      for (const reveal of [false, true]) {
+        const cmd = buildScanCommand(github, input, off, issued, reveal);
+        expect(cmd).not.toMatch(/AMP_URL|AMP_SCAN_TOKEN|tok\.en-1/);
+        expect(cmd).not.toContain(MASKED_TOKEN);
+      }
+    });
   });
 });

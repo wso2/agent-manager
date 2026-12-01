@@ -20,7 +20,7 @@ amp-shadow-runner scan --scan-id <id> --github-org <org> --all-repos
 amp-shadow-runner upload --scan-id <id> [/out/results-<id>.json | /out/report.json]
 ```
 
-Agent Manager builds the `scan` command, so its options match what the console shows. With **Upload results directly** on, the command also sets `AMP_URL` (the Agent Manager address) and passes `-e AMP_SCAN_TOKEN` with no value. Agent Manager shows the scan token (valid for 1 hour, and only for this scan) once, next to the command, and the scan asks for it first, with hidden input, so it never lands in the shell history. An exported `AMP_SCAN_TOKEN` is used without asking, and the scan shows when it expires, so one left over from an earlier scan stands out (run `unset AMP_SCAN_TOKEN` first to be asked); without a terminal and without it, the scan stops before listing anything. Without `AMP_URL` the scan only saves the results. The token must be the one Agent Manager issued, but it may expire during the scan (see [Results](#results)).
+Agent Manager builds the `scan` command, so its options match what the console shows. With **Upload results directly** on, the command also sets `AMP_URL` (the Agent Manager address) and carries the scan token (valid for 1 hour, and only for this scan) as `-e AMP_SCAN_TOKEN=<token>`. The console shows the token in the command as dots, and its copy button copies the command with the real token. A token in `AMP_SCAN_TOKEN` is used without asking, and the scan shows when it expires. The scan asks for the token, with hidden input, only when `AMP_SCAN_TOKEN` is empty, for example with a bare `-e AMP_SCAN_TOKEN` and no exported variable; without a terminal it then stops before listing anything. Without `AMP_URL` the scan only saves the results. The token must be the one Agent Manager issued, but it may expire during the scan (see [Results](#results)).
 
 | Option | Meaning |
 |---|---|
@@ -72,7 +72,7 @@ A scan in a terminal, with a scan token, looks like this:
 AMP shadow agent scan · wso2 on github.com
 
 ◆ Agent Manager
-  Scan token  ✓ received (1,021 characters)
+  Scan token  ✓ from AMP_SCAN_TOKEN, expires at 16:29 UTC
 
 ◆ AI-enhanced detection
   Provider   openai · https://api.openai.com/v1

@@ -130,5 +130,19 @@ export VAR3="value3"`;
         // Should not throw error
         expect(() => fireEvent.click(copyButton)).not.toThrow();
     });
+
+    it('copies copyCode, which it never renders, when given', async () => {
+        const { container } = renderWithTheme(
+            <CodeBlock code="run -e TOKEN=••••" copyCode="run -e TOKEN=s3cret" />
+        );
+        expect(container).toHaveTextContent('run -e TOKEN=••••');
+        expect(document.body.innerHTML).not.toContain('s3cret');
+
+        fireEvent.click(screen.getByRole('button'));
+
+        await waitFor(() => {
+            expect(navigator.clipboard.writeText).toHaveBeenCalledWith('run -e TOKEN=s3cret');
+        });
+    });
 });
 

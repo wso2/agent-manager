@@ -28,7 +28,14 @@ import SyntaxHighlighter from "react-syntax-highlighter/dist/esm/prism";
 import { materialOceanic } from "react-syntax-highlighter/dist/esm/styles/prism";
 
 interface CodeBlockProps {
+    /** What the block shows (and copies, unless copyCode is set). */
     code: string;
+    /**
+     * What the copy button copies, when it differs from what is shown: e.g. a
+     * command whose secret the page shows hidden. Only `code` is rendered, so
+     * this value never reaches the page.
+     */
+    copyCode?: string;
     language?: string;
     showCopyButton?: boolean;
     /**
@@ -50,6 +57,7 @@ interface CodeBlockProps {
 
 export const CodeBlock = ({
     code,
+    copyCode,
     language = "bash",
     showCopyButton = true,
     fieldId = "code",
@@ -60,7 +68,7 @@ export const CodeBlock = ({
 
     const handleCopy = async () => {
         try {
-            await navigator.clipboard.writeText(code);
+            await navigator.clipboard.writeText(copyCode ?? code);
             setCopiedField(fieldId);
             // Which snippet was taken, never its contents — these blocks render
             // connection strings, setup commands and, on some pages, keys.
