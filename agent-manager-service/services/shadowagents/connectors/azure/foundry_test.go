@@ -457,3 +457,72 @@ func TestARMListPageLimit(t *testing.T) {
 	assert.Equal(t, 4, n)
 	assert.Contains(t, stop, "stopped after 4 pages")
 }
+
+// truncatedOutcome records a listing the way the scan does and returns the
+// outcome of its "(more pages)" entry.
+func truncatedOutcome(t *testing.T, call string, n int, stop string, err error) string {
+	t.Helper()
+	calls := sa.NewCalls()
+	var logs bytes.Buffer
+	record(calls, newLogger(&logs), call, n, stop, err)
+	assert.True(t, calls.OK(call), "the pages read are kept")
+	for _, r := range calls.Results() {
+		if r.Call == call+" (more pages)" {
+			assert.Contains(t, r.Message, stop)
+			return r.Outcome
+		}
+	}
+	t.Fatalf("no (more pages) entry for %s", call)
+	return ""
+}
+
+func TestTruncatedListingsAreRecordedFailed(t *testing.T) {
+	// A listing that stops early is incomplete: recorded as failed, never
+	// skipped, so the scan does not mark agents on the unread pages gone.
+	t.Run("ARM page limit", func(t *testing.T) {
+		g := &stubGetter{body: `{"value":[{"name":"p"}],"nextLink":"https://arm.example.com/next?$skiptoken=x"}`}
+		arm := &armClient{client: g, base: mustURL(t, "https://arm.example.com")}
+		n, stop, err := armList(t.Context(), arm, arm.url("/projects"), 2, func(project) {})
+		require.NoError(t, err)
+		require.NotEmpty(t, stop)
+		assert.Equal(t, models.ShadowCallFailed, truncatedOutcome(t, callProjects, n, stop, err))
+	})
+	t.Run("ARM nextLink to another origin", func(t *testing.T) {
+		g := &stubGetter{body: `{"value":[{"name":"p"}],"nextLink":"https://other.example.com/next"}`}
+		arm := &armClient{client: g, base: mustURL(t, "https://arm.example.com")}
+		n, stop, err := armList(t.Context(), arm, arm.url("/projects"), maxARMPages, func(project) {})
+		require.NoError(t, err)
+		assert.Contains(t, stop, "outside the configured")
+		assert.Len(t, g.urls, 1)
+		assert.Equal(t, models.ShadowCallFailed, truncatedOutcome(t, callProjects, n, stop, err))
+	})
+	t.Run("Foundry page limit", func(t *testing.T) {
+		g := &stubGetter{body: `{"data":[{"id":"a"}],"has_more":true}`}
+		i := 0
+		n, stop, err := cursorList(t.Context(), &dataPlane{client: g}, "https://p", "/agents", nil, 2,
+			func(agentObject) string { i++; return fmt.Sprintf("c%d", i) },
+			func(agentObject) bool { return true })
+		require.NoError(t, err)
+		require.NotEmpty(t, stop)
+		assert.Equal(t, models.ShadowCallFailed, truncatedOutcome(t, callAgents, n, stop, err))
+	})
+	t.Run("Foundry has_more without a cursor", func(t *testing.T) {
+		g := &stubGetter{body: `{"data":[{"name":"x"}],"has_more":true}`}
+		n, stop, err := cursorList(t.Context(), &dataPlane{client: g}, "https://p", "/assistants", nil, maxAgentPages,
+			func(a agentObject) string { return a.ID },
+			func(agentObject) bool { return true })
+		require.NoError(t, err)
+		assert.Contains(t, stop, "no cursor")
+		assert.Equal(t, models.ShadowCallFailed, truncatedOutcome(t, callAssistants, n, stop, err))
+	})
+	t.Run("Foundry has_more on an empty page", func(t *testing.T) {
+		g := &stubGetter{body: `{"data":[],"has_more":true}`}
+		n, stop, err := cursorList(t.Context(), &dataPlane{client: g}, "https://p", "/agents", nil, maxAgentPages,
+			func(a agentObject) string { return a.ID },
+			func(agentObject) bool { return true })
+		require.NoError(t, err)
+		assert.Contains(t, stop, "empty page")
+		assert.Len(t, g.urls, 1)
+		assert.Equal(t, models.ShadowCallFailed, truncatedOutcome(t, callAgents, n, stop, err))
+	})
+}

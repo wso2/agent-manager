@@ -59,10 +59,11 @@ var throttleErrorCodes = map[string]bool{
 
 var urlRE = regexp.MustCompile(`https?://[^\s"']+`)
 
-// truncatedError marks a listing that stopped at the page bound. It keeps
-// the call's outcome "ok" and says the results are partial.
+// truncatedError marks a listing that stopped at the page bound. The
+// listing is incomplete, so the call is recorded as failed: what was read is
+// kept, and agents on the unread pages are not marked gone.
 func truncatedError(pages int) error {
-	return &sa.CallError{Outcome: models.ShadowCallOK, Message: fmt.Sprintf("stopped after %d pages; results are partial", pages)}
+	return &sa.CallError{Outcome: models.ShadowCallFailed, Message: fmt.Sprintf("stopped after %d pages; results are partial", pages)}
 }
 
 // awsError classifies an SDK error for the scan result. The message keeps

@@ -304,6 +304,27 @@ func TestAgentsPageLimit(t *testing.T) {
 	}
 }
 
+func TestHasMoreWithoutCursorIsIncomplete(t *testing.T) {
+	for _, body := range []string{
+		`{"data":[{"id":"agent_001","name":"a","model":{"id":"m"},"tools":[]}],"has_more":true}`,
+		`{"data":[{"id":"agent_001","name":"a","model":{"id":"m"},"tools":[]}],"has_more":true,"next_page":""}`,
+	} {
+		h := newHarness(t)
+		h.m.override["/v1/agents"] = func(w http.ResponseWriter, _ *http.Request) bool {
+			writeJSON(w, body)
+			return true
+		}
+		res := h.scan(h.conn())
+		c := callOf(t, res, callAgents)
+		if c.Outcome != models.ShadowCallFailed || !strings.Contains(c.Message, "incomplete") || c.Items != 1 {
+			t.Errorf("%s: agents = %+v; has_more without a cursor is incomplete", body, c)
+		}
+		if len(res.Findings) != 1 {
+			t.Errorf("%s: findings = %d; what was read is kept", body, len(res.Findings))
+		}
+	}
+}
+
 func TestSameCursorTwiceIsUnsupported(t *testing.T) {
 	h := newHarness(t)
 	h.m.override["/v1/agents"] = func(w http.ResponseWriter, _ *http.Request) bool {

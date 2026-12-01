@@ -213,8 +213,11 @@ func cursorList[T any](ctx context.Context, d *dataPlane, endpoint, path string,
 				return n, "", nil
 			}
 		}
-		if !p.HasMore || len(p.Data) == 0 {
+		if !p.HasMore {
 			return n, "", nil
+		}
+		if len(p.Data) == 0 {
+			return n, "has_more was true on an empty page; the results are partial", nil
 		}
 		// Pass last_id back verbatim; the classic API may omit it, then the
 		// last item's id is the cursor (evidence/foundry_classic.md C1).

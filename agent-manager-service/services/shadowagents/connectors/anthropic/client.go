@@ -78,6 +78,12 @@ func errPageLimit(n int) error {
 	return &sa.CallError{Outcome: models.ShadowCallFailed, Message: fmt.Sprintf("stopped after %d pages; the result is incomplete", n)}
 }
 
+// errNoCursor reports has_more:true without a next_page cursor: the rest
+// cannot be read, so the result is incomplete.
+func errNoCursor() error {
+	return &sa.CallError{Outcome: models.ShadowCallFailed, Message: "has_more was true but no next_page cursor was returned; the result is incomplete"}
+}
+
 func errNoData() error {
 	return sa.Unsupported("the response has no data list")
 }
@@ -101,7 +107,13 @@ func listByCursor[T any](ctx context.Context, api *sa.API, u string, q url.Value
 		if !fn(*env.Data) {
 			return n, nil
 		}
-		if env.NextPage == nil || *env.NextPage == "" || (env.HasMore != nil && !*env.HasMore) {
+		if env.HasMore != nil && !*env.HasMore {
+			return n, nil
+		}
+		if env.NextPage == nil || *env.NextPage == "" {
+			if env.HasMore != nil {
+				return n, errNoCursor()
+			}
 			return n, nil
 		}
 		if page >= maxPages {

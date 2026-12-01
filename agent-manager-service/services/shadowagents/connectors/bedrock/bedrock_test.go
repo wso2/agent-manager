@@ -574,6 +574,9 @@ func TestPaginateBound(t *testing.T) {
 	assert.Equal(t, 6, n)
 	require.Error(t, err)
 	assert.Contains(t, sa.MessageOf(err), "stopped after 3 pages")
+	// An incomplete listing fails the call, so the scan keeps the agents on
+	// the unread pages instead of marking them gone.
+	assert.Equal(t, models.ShadowCallFailed, sa.OutcomeOf(err))
 }
 
 func TestAWSErrorScrubsURLs(t *testing.T) {

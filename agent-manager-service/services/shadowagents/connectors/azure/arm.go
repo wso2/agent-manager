@@ -226,12 +226,13 @@ func armList[T any](ctx context.Context, a *armClient, first string, maxPages in
 	return n, "", nil
 }
 
-// record records an ARM list call and, when it stopped early, a skipped
-// "(more pages)" entry saying why.
+// record records a list call and, when it stopped early, a failed
+// "(more pages)" entry saying why. The listing is incomplete, so the
+// connection is not complete and agents on the unread pages are kept.
 func record(calls *sa.Calls, logger *slog.Logger, call string, n int, stop string, err error) {
 	calls.Record(call, n, err)
 	if stop != "" {
-		calls.Skip(call+" (more pages)", stop)
+		calls.Record(call+" (more pages)", 0, &sa.CallError{Outcome: models.ShadowCallFailed, Message: stop})
 		logger.Warn("Shadow agent discovery stopped paging", "call", call, "reason", stop)
 	}
 }
