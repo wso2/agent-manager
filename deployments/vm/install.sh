@@ -144,22 +144,26 @@ set_layout() {
 resolve_public_url() {
 	# An existing amp.yaml must be readable whatever sets the URL: later steps
 	# (amp init, amp serve) read it too.
-	config_text=""
+	kept=""
 	if [ -f "$CONFIG" ]; then
 		config_text=$(cat "$CONFIG") || fail "$CONFIG exists but can't be read; run the installer as the user that owns it"
+		kept=$(printf '%s\n' "$config_text" | sed -n 's/^[[:space:]]*public_url:[[:space:]]*//p' | head -1 | tr -d "\"'" | sed 's/[[:space:]]*#.*$//; s/[[:space:]]*$//')
+		kept="${kept%/}"
 	fi
 	if [ -n "${AMP_PUBLIC_URL:-}" ]; then
 		PUBLIC_URL="${AMP_PUBLIC_URL%/}"
+		# The installer never rewrites amp.yaml, so a different URL there would
+		# leave the console signing in at the old address.
+		if [ -n "$kept" ] && [ "$kept" != "$PUBLIC_URL" ]; then
+			fail "AMP_PUBLIC_URL is $PUBLIC_URL but server.public_url in $CONFIG is $kept. Change server.public_url there to $PUBLIC_URL and run this again."
+		fi
 		return
 	fi
 	# On a re-run, the URL already in amp.yaml wins over a detected one, so the
 	# gateway and console URLs keep matching the address people use.
-	if [ -n "$config_text" ]; then
-		kept=$(printf '%s\n' "$config_text" | sed -n 's/^[[:space:]]*public_url:[[:space:]]*//p' | head -1 | tr -d "\"'" | sed 's/[[:space:]]*#.*$//; s/[[:space:]]*$//')
-		if [ -n "$kept" ]; then
-			PUBLIC_URL="${kept%/}"
-			return
-		fi
+	if [ -n "$kept" ]; then
+		PUBLIC_URL="$kept"
+		return
 	fi
 	host=localhost
 	# A Linux VM is reached from other machines; WSL2 and macOS from this one.

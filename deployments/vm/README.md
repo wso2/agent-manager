@@ -40,7 +40,7 @@ Set these in the environment, for example `curl … | sudo AMP_API_PORT=9100 sh`
 | `AMP_API_PORT` | `9000` | The console and API port |
 | `AMP_INTERNAL_PORT` | `9243` | The port the gateway connects to |
 | `AMP_GATEWAY_PORT` | `19080` | The port agents send traffic to |
-| `AMP_PUBLIC_URL` | `http://<this machine's IP>:<API port>` on Linux, `http://localhost:<API port>` on macOS and WSL2 | The address people open the console at; written into `amp.yaml` on the first run |
+| `AMP_PUBLIC_URL` | `http://<this machine's IP>:<API port>` on Linux, `http://localhost:<API port>` on macOS and WSL2 | The address people open the console at; written into `amp.yaml` on the first run. A later run with a different value stops and asks you to change `server.public_url` in `amp.yaml` first |
 | `AMP_INSTALL_DIR` | `/usr/local/bin` (Linux), `~/.local/bin` (macOS) | Where the `amp` binary goes |
 | `AMP_DOWNLOAD_BASE` | the release on GitHub | A URL or a local folder holding the archives, `checksums.txt` and the release's Compose bundle, for machines without access to GitHub |
 
