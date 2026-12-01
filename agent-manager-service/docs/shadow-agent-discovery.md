@@ -223,30 +223,17 @@ The scan token is printed in the customer's terminal and is valid for an hour, s
 
 ## Upgrading an existing installation
 
-An installation upgraded from a release without Shadow Agent Discovery and the Agent Registry needs manual steps in the bundled Thunder identity provider. Everything else is applied by the upgrade:
+For Shadow Agent Discovery and the Agent Registry, `helm upgrade` applies everything they need:
 
 - The database migration (060) runs with the chart's migration job.
 - The new Helm values (`shadowRunner`, including `shadowRunner.orgTokenEndpointEnabled`) have defaults.
-- The console requests the new scopes once its configuration is upgraded.
+- The Thunder sync job (`amp-thunder-sync`) runs after every install and upgrade of the `wso2-agent-manager` chart. Thunder's own setup runs only on a fresh install, so the job adds what an upgraded install lacks: the new scopes on **Agent Manager API** (`amp-resource-server`), their permissions on the **Agent Manager Admin** role, the scopes on the Agent Manager applications, and the scan client `amp-shadow-scan-client` with its role. It adds only what is missing and changes nothing else. `thunderSync.enabled=false` turns it off.
 
-**The manual step: add the new scopes to Thunder.** The Thunder bootstrap (`amp-thunder-bootstrap` in the `wso2-amp-thunder-extension` chart) runs only on a fresh install, so `helm upgrade` does not add them. Without them, Admins do not see Shadow Agent Discovery or the Agent Registry, and their API calls answer 403. In Thunder, change these four objects, as the bootstrap does on a fresh install:
+**The manual step: sign out of the console and sign in again**, so the new token carries the new scopes. Until then, Admins do not see Shadow Agent Discovery or the Agent Registry.
 
-| Thunder object | Add |
-|---|---|
-| Resource server **Agent Manager API** (`amp-resource-server`) | A resource **Shadow Agent Discovery** (handle `shadow-agent`, parent `amp`) with the actions `read`, `manage` and `publish`, and a resource **Agent Registry** (handle `agent-registry`, parent `amp`) with the action `read` |
-| Role **Agent Manager Admin** (`amp-role-admin`) | The permissions `amp:shadow-agent:read`, `amp:shadow-agent:manage`, `amp:shadow-agent:publish` and `amp:agent-registry:read` |
-| Application **amp-console-client** (the console) | The same four scopes |
-| Application **amp-api-client** (the service client) | The same four scopes |
+**Source code scans need the scan client's secret.** The quick-start installer adds the key `AMP_SHADOW_SCAN_CLIENT_SECRET` to the `amp-platform-oauth` Secret. With a plain `helm upgrade`, add that key with a random value to the Secret in the Thunder namespace (`amp-thunder`) and in the Agent Manager namespace, then run `helm upgrade` of the `wso2-agent-manager` chart again. The sync job then creates the scan client. Restart agent-manager-service so it reads the secret. Until then, the sync job logs that it skipped the scan client, and scan commands stay off.
 
-Then sign out of the console and sign in again, so the new token carries the scopes.
-
-**To turn on source code scans: add the scan client.** The bootstrap creates it only on a fresh install, so an upgraded install that turns on `shadowRunner.enabled` must add it by hand. Until then, scan commands stay off and `runner-scans` answers 503 with the reason.
-
-1. Secret: the quick-start installer adds the key `AMP_SHADOW_SCAN_CLIENT_SECRET` to the `amp-platform-oauth` Secret on its next run, and keeps the other keys. Otherwise, add the key with a random value to that Secret in the Thunder namespace (`amp-thunder`) and in the Agent Manager namespace.
-2. In Thunder, create the application **amp-shadow-scan-client**: machine to machine (`client_credentials` only) in the default organization unit, client ID `amp-shadow-scan-client`, the secret from step 1, the scope `amp:shadow-agent:publish` only, an access token valid for 3600 seconds, and the token attributes `ouId` and `ouHandle`.
-3. In Thunder, create a role that grants only `amp:shadow-agent:publish` on **Agent Manager API** (`amp-resource-server`), and assign it to that application only. Give the client no other role and no OpenChoreo authorization binding.
-4. If you set `keyManager.audience`, add `amp-shadow-scan-client` to it.
-5. Restart agent-manager-service, so it reads the new secret.
+If you set `keyManager.audience`, add `amp-shadow-scan-client` to it.
 
 ## Limits
 

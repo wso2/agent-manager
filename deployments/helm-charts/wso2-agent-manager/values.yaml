@@ -764,6 +764,32 @@ dbMigration:
   podSecurityContext: {}
   securityContext: {}
 
+# Thunder sync Job: on install and upgrade, adds to the platform Thunder what
+# this release's Thunder bootstrap sets up and an upgraded install lacks (the
+# Shadow Agent Discovery and Agent Registry scopes, the Admin role's
+# permissions, the applications' scopes and the scan client). It only adds what
+# is missing. Runs only when agentManagerService.config.thunder.baseURL is set.
+thunderSync:
+  enabled: true
+  # Retries before the Job, and so the install or upgrade, fails.
+  backoffLimit: 3
+  activeDeadlineSeconds: 300
+  resources:
+    requests:
+      memory: 64Mi
+      cpu: 50m
+    limits:
+      memory: 128Mi
+      cpu: 200m
+  podSecurityContext: {}
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 1000
+    allowPrivilegeEscalation: false
+    capabilities:
+      drop:
+        - ALL
+
 # JWT Keys Generation Job Configuration
 jwtKeysGeneration:
   enabled: true

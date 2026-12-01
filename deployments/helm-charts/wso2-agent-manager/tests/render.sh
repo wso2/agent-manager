@@ -625,6 +625,65 @@ assert_cm "an install can let platform connections reach private addresses" \
   SHADOW_AGENTS_ALLOW_PRIVATE_ENDPOINTS "true" \
   --set agentManagerService.config.shadowAgents.allowPrivateEndpoints=true
 
+# --- Thunder sync Job ----------------------------------------------------------
+# The Thunder bootstrap runs only on a fresh install, so a hook Job adds what an
+# upgraded install lacks. It signs in as the system client with the API's own
+# Thunder settings, and creates the scan client only when its secret exists.
+SYNC_TMPL=templates/jobs/thunder-sync-job.yaml
+
+# assert_rendered <label> <yes|no> <fixed text> [helm --set args...] -> whether the
+# whole chart renders that exact line.
+assert_rendered() {
+  local label="$1" expected="$2" text="$3" rendered actual=no
+  shift 3
+  if ! rendered="$(helm template test-release "$CHART_DIR" "$@" 2>&1)"; then
+    printf 'FAIL - %s\n      helm template failed: %s\n' "$label" "$rendered"
+    FAILURES=$((FAILURES + 1))
+    return
+  fi
+  if grep -qxF -- "$text" <<<"$rendered"; then
+    actual=yes
+  fi
+  if [[ "$expected" == "$actual" ]]; then
+    printf 'ok   - %s\n' "$label"
+  else
+    printf 'FAIL - %s\n      expected %q rendered: %s, actual: %s\n' "$label" "$text" "$expected" "$actual"
+    FAILURES=$((FAILURES + 1))
+  fi
+}
+
+assert_rendered "the Thunder sync Job renders by default" yes "  name: amp-thunder-sync"
+assert_rendered "the Thunder sync Job runs after install and upgrade" yes \
+  '    "helm.sh/hook": post-install,post-upgrade'
+assert_rendered "a new Thunder sync Job replaces the last one" yes \
+  '    "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded'
+assert_rendered "the Thunder sync Job runs the sync mode" yes "            - -thunder-sync"
+assert_rendered "the Thunder sync Job retries a few times" yes "  backoffLimit: 3"
+assert_rendered "the Thunder sync Job has a deadline" yes "  activeDeadlineSeconds: 300"
+assert_rendered "the Thunder sync Job can be turned off" no "  name: amp-thunder-sync" \
+  --set thunderSync.enabled=false
+assert_rendered "the Thunder sync Job needs a Thunder admin API" no "  name: amp-thunder-sync" \
+  --set agentManagerService.config.thunder.baseURL=
+assert_env "the sync reaches Thunder at the API's base URL" "$SYNC_TMPL" THUNDER_BASE_URL \
+  "http://thunder.amp.localhost:8080"
+assert_env "the sync dials Thunder where the API does" "$SYNC_TMPL" THUNDER_RESOLVE_TO_HOST \
+  "amp-thunder-extension-service.amp-thunder.svc.cluster.local:8090"
+assert_env "the sync uses the API's System resource setting" "$SYNC_TMPL" \
+  AMP_USE_THUNDER_DEFAULT_RESOURCE_SERVER "true" \
+  --set agentManagerService.config.thunder.useDefaultResourceServer=true
+assert_env "the sync signs in as the system client" "$SYNC_TMPL" THUNDER_CLIENT_ID "amp-system-client"
+assert_secret_ref "the system client secret comes from amp-platform-oauth" "$SYNC_TMPL" \
+  THUNDER_CLIENT_SECRET key "AMP_SYSTEM_CLIENT_SECRET"
+assert_secret_ref "the system client secret honours an existing Secret" "$SYNC_TMPL" \
+  THUNDER_CLIENT_SECRET name "my-thunder" \
+  --set agentManagerService.config.thunder.existingSecret=my-thunder
+assert_env "the sync creates the API's scan client" "$SYNC_TMPL" AMP_SHADOW_RUNNER_CLIENT_ID \
+  "my-scan-client" --set agentManagerService.config.shadowRunner.clientId=my-scan-client
+assert_secret_ref "the scan client secret reaches the sync" "$SYNC_TMPL" \
+  AMP_SHADOW_RUNNER_CLIENT_SECRET key "AMP_SHADOW_SCAN_CLIENT_SECRET"
+assert_secret_ref "the sync runs without the scan client secret" "$SYNC_TMPL" \
+  AMP_SHADOW_RUNNER_CLIENT_SECRET optional "true"
+
 if ((FAILURES > 0)); then
   printf '\n%d assertion(s) failed\n' "$FAILURES"
   exit 1

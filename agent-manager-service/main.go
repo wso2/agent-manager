@@ -21,6 +21,7 @@ import (
 	"flag"
 	"fmt"
 	"log"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/url"
@@ -31,6 +32,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/app"
 	ocauth "github.com/wso2/agent-manager/agent-manager-service/clients/openchoreosvc/auth"
 	"github.com/wso2/agent-manager/agent-manager-service/clients/secretmanagersvc/providers/openchoreo"
+	"github.com/wso2/agent-manager/agent-manager-service/clients/thundersvc"
 	"github.com/wso2/agent-manager/agent-manager-service/config"
 	"github.com/wso2/agent-manager/agent-manager-service/services"
 )
@@ -41,11 +43,18 @@ func main() {
 	migrateFlag := flag.Bool("migrate", false, "migrate the database")
 	waitForMigrationsFlag := flag.Bool("wait-for-migrations", false, "wait until the database migrations are applied")
 	healthcheckFlag := flag.Bool("healthcheck", false, "check the configured HTTP health endpoint and exit")
+	thunderSyncFlag := flag.Bool("thunder-sync", false, "add what this release needs to the platform Thunder and exit")
 	flag.Parse()
 
 	cfg := config.GetConfig()
 	if *healthcheckFlag {
 		if err := checkHealth(context.Background(), cfg.ServerHost, cfg.ServerPort); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
+	if *thunderSyncFlag {
+		if err := runThunderSync(cfg); err != nil {
 			log.Fatal(err)
 		}
 		return
@@ -72,6 +81,34 @@ func main() {
 		WaitForMigrations:        *waitForMigrationsFlag,
 		AgentThunderProvisioning: agentThunderProvisioning,
 	})
+}
+
+// runThunderSync adds to the platform Thunder the scopes, role permissions,
+// application scopes and scan client that a fresh install's bootstrap sets up
+// and an upgraded install lacks. The chart runs it as a post-install and
+// post-upgrade hook Job.
+func runThunderSync(cfg *config.Config) error {
+	t := cfg.Thunder
+	if t.BaseURL == "" {
+		return fmt.Errorf("thunder sync: THUNDER_BASE_URL is not set")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
+	defer cancel()
+	syncer := thundersvc.NewPlatformSyncer(t.BaseURL, t.ClientID, t.ClientSecret, t.ResolveToHost, t.ResolvedSystemResourceIdentifier())
+	added, err := syncer.Sync(ctx, thundersvc.PlatformSyncOptions{
+		ScanClientID:     cfg.ShadowRunner.ClientID,
+		ScanClientSecret: cfg.ShadowRunner.ClientSecret,
+	})
+	for _, a := range added {
+		slog.Info("Thunder sync: added " + a)
+	}
+	if err != nil {
+		return fmt.Errorf("thunder sync failed: %w", err)
+	}
+	if len(added) == 0 {
+		slog.Info("Thunder sync: nothing to change")
+	}
+	return nil
 }
 
 // healthProbeIPs returns loopback literals for the configured listener. A

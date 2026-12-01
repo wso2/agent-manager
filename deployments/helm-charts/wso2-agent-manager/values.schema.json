@@ -2292,6 +2292,109 @@
       "title": "dbMigration",
       "type": "object"
     },
+    "thunderSync": {
+      "additionalProperties": false,
+      "description": "Thunder sync Job: on install and upgrade, adds to the platform Thunder what this release's Thunder bootstrap sets up and an upgraded install lacks. It only adds what is missing. Runs only when agentManagerService.config.thunder.baseURL is set.",
+      "properties": {
+        "enabled": {
+          "default": true,
+          "description": "Run the Thunder sync Job.",
+          "title": "enabled",
+          "type": "boolean"
+        },
+        "backoffLimit": {
+          "default": 3,
+          "description": "Retries before the Job, and so the install or upgrade, fails.",
+          "title": "backoffLimit",
+          "type": "integer"
+        },
+        "activeDeadlineSeconds": {
+          "default": 300,
+          "description": "Seconds the Job may run in all, retries included.",
+          "title": "activeDeadlineSeconds",
+          "type": "integer"
+        },
+        "resources": {
+          "additionalProperties": false,
+          "description": "Compute resources for the Thunder sync Job.",
+          "properties": {
+            "requests": {
+              "additionalProperties": false,
+              "description": "Resources reserved at scheduling time.",
+              "properties": {
+                "memory": {
+                  "default": "64Mi",
+                  "description": "Memory the container requests at scheduling time",
+                  "title": "memory",
+                  "type": "string"
+                },
+                "cpu": {
+                  "default": "50m",
+                  "description": "CPU the container requests at scheduling time",
+                  "title": "cpu",
+                  "type": "string"
+                }
+              },
+              "required": [],
+              "title": "requests",
+              "type": "object"
+            },
+            "limits": {
+              "additionalProperties": false,
+              "description": "Maximum resources the Thunder sync Job may use.",
+              "properties": {
+                "memory": {
+                  "default": "128Mi",
+                  "description": "Maximum memory the container may use before it is OOM-killed",
+                  "title": "memory",
+                  "type": "string"
+                },
+                "cpu": {
+                  "default": "200m",
+                  "description": "Maximum CPU the container may use",
+                  "title": "cpu",
+                  "type": "string"
+                }
+              },
+              "required": [],
+              "title": "limits",
+              "type": "object"
+            }
+          },
+          "required": [],
+          "title": "resources",
+          "type": "object"
+        },
+        "podSecurityContext": {
+          "additionalProperties": true,
+          "default": {},
+          "description": "Pod-level security settings for the Thunder sync Job.",
+          "required": [],
+          "title": "podSecurityContext",
+          "type": "object"
+        },
+        "securityContext": {
+          "additionalProperties": true,
+          "default": {
+            "runAsNonRoot": true,
+            "runAsUser": 1000,
+            "allowPrivilegeEscalation": false,
+            "capabilities": {
+              "drop": [
+                "ALL"
+              ]
+            }
+          },
+          "description": "Container-level security settings for the Thunder sync Job.",
+          "required": [],
+          "title": "securityContext",
+          "type": "object"
+        }
+      },
+      "required": [],
+      "title": "thunderSync",
+      "type": "object"
+    },
     "jwtKeysGeneration": {
       "additionalProperties": false,
       "description": "JWT Keys Generation Job Configuration",
