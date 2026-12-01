@@ -1,0 +1,80 @@
+# Builds the amp image the way a customer does, from a release archive with
+# deployments/standalone/image/Dockerfile, on the default base image and on Red
+# Hat UBI, then runs the Compose bundle on it and the smoke test against it.
+name: amp image smoke
+
+on:
+  pull_request:
+    paths:
+      - 'deployments/standalone/**'
+      - 'agent-manager-service/**'
+      - '.github/scripts/build-amp-archives.sh'
+      - '.github/workflows/amp-image-smoke.yaml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: amp-image-smoke-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  smoke:
+    name: Image on ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: the default base
+            base: ''
+          - name: Red Hat UBI
+            base: registry.access.redhat.com/ubi9/ubi-minimal
+    env:
+      VERSION: 0.0.0-ci
+      ARCHIVES: /tmp/amp-archives
+      COMPOSE_PROJECT_NAME: amp-image-smoke
+      AMP_API_IMAGE: amp-custom:ci
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Setup Go
+        uses: ./.github/actions/setup-go
+
+      # The console embed is covered by the console checks; without it the build
+      # takes a minute.
+      - name: Build the amp archive
+        run: |
+          bash .github/scripts/build-amp-archives.sh \
+            --version "$VERSION" --single-target --skip-console --output-dir "$ARCHIVES"
+        shell: bash
+
+      - name: Build the image from the archive
+        run: |
+          args=(--build-arg "VERSION=$VERSION")
+          [ -n "$BASE" ] && args+=(--build-arg "BASE_IMAGE=$BASE")
+          docker build "${args[@]}" -f deployments/standalone/image/Dockerfile -t "$AMP_API_IMAGE" "$ARCHIVES"
+        env:
+          BASE: ${{ matrix.base }}
+        shell: bash
+
+      - name: Start the Compose bundle on the image
+        working-directory: deployments/standalone
+        run: docker compose up -d --wait --quiet-pull
+        shell: bash
+
+      - name: Smoke test
+        working-directory: deployments/standalone
+        run: bash scripts/smoke.sh amp --no-console
+        shell: bash
+
+      - name: Collect logs on failure
+        if: failure()
+        working-directory: deployments/standalone
+        run: |
+          docker compose ps -a || true
+          docker compose logs --no-color --tail 200 || true
+        shell: bash

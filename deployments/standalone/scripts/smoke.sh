@@ -48,7 +48,10 @@ if [ -z "$PASSWORD" ]; then
     [ "$DIST" != amp-core ] && [ "$project" = amp-lite-core ] && continue
     api=$(docker ps -q --filter "label=com.docker.compose.project=$project" \
       --filter "label=com.docker.compose.service=amp-api" | head -1)
-    [ -n "$api" ] && PASSWORD=$(docker exec "$api" cat /var/lib/agent-manager/secrets/admin-password 2>/dev/null)
+    # amp prints it, which works on an image with no shell or cat; the dev
+    # container (air) has no amp on its PATH, so fall back to the file.
+    [ -n "$api" ] && PASSWORD=$(docker exec "$api" amp secret show admin-password 2>/dev/null ||
+      docker exec "$api" cat /var/lib/agent-manager/secrets/admin-password 2>/dev/null)
     [ -n "$PASSWORD" ] && break
   done
 fi

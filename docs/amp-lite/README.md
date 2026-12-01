@@ -2,7 +2,7 @@
 
 AMP Lite is WSO2 Agent Manager without OpenChoreo: external agents only, one hidden `default` environment per organization, and one database as the source of truth. It is a development preview and not production-ready.
 
-It ships as one image with two distributions: `amp` (the core plus every first-party module; it installs the AI Gateway at first boot) and `amp-core` (the core alone). The console is embedded in the binary and served from the API port.
+It ships as one image with two distributions: `amp` (the core plus every first-party module; it installs the AI Gateway at first boot) and `amp-core` (the core alone). The console is embedded in the binary and served from the API port. Releases also carry `amp` as archives for Linux, macOS and Windows; [deployments/standalone/image](../../deployments/standalone/image) builds the image from them on another base image.
 
 | File | What it is |
 |---|---|

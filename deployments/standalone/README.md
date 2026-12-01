@@ -21,12 +21,21 @@ The stack runs no trace store: there is no OpenSearch, OpenTelemetry collector o
 
 ## Run
 
-From a release bundle (this folder, unpacked), the images are already pinned in `.env.example`:
+From a release bundle (this folder, unpacked), the images are already pinned in `.env.example`. Each release attaches the bundle as a `.tar.gz` and as a `.zip`; on Linux and macOS:
 
 ```bash
 cp .env.example .env
 docker compose up -d --wait
 ```
+
+On Windows, with Docker Desktop, unpack the `.zip` (`Expand-Archive`) and run the same in PowerShell:
+
+```powershell
+Copy-Item .env.example .env
+docker compose up -d --wait
+```
+
+To run the stack on images you build yourself, for example on a Red Hat UBI base, set `AMP_API_IMAGE` (and any of `GATEWAY_CONTROLLER_IMAGE`, `GATEWAY_RUNTIME_IMAGE`, `THUNDER_IMAGE`, `POSTGRES_IMAGE`) in `.env`. [image/](image) has the Dockerfile that builds the `amp` image from a release's `amp` binary, and what any `amp` image must provide.
 
 Agent Manager's settings are in [`amp.yaml`](amp.yaml), mounted into `amp-init` and `amp-api`. `.env` is optional: it changes only what Compose itself needs (images, host ports, ThunderID's network name), and every value has a default. The API port and ThunderID's host and port appear in both files, so change them together. Every key `amp.yaml` takes is in the [configuration reference](../../docs/amp-lite/configuration.md); a value can be a `${env:...}` or `${file:...}` reference.
 

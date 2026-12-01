@@ -34,6 +34,10 @@ jobs:
             .github/scripts/*.sh
         shell: bash
 
+      - name: Test carrying amp archives over in a promotion
+        run: bash .github/scripts/test-promote-amp-archives.sh
+        shell: bash
+
       - name: Validate the compose files
         working-directory: deployments/standalone
         run: |
@@ -60,4 +64,8 @@ jobs:
           cp .env.example .env
           docker compose config -q
           grep -q '^AMP_API_IMAGE=ghcr.io/wso2/amp-api:v0.0.0-check$' .env
+          # The .zip (for Windows) holds the same files as the .tar.gz.
+          cd "$work"
+          diff <(tar -tzf dist/wso2-agent-manager-standalone-0.0.0-check.tar.gz | sort) \
+            <(unzip -Z1 dist/wso2-agent-manager-standalone-0.0.0-check.zip | sort)
         shell: bash

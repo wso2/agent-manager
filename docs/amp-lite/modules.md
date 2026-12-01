@@ -573,7 +573,7 @@ amp module credential <name> <workload> [--subject S] [--out FILE]
 amp module health [<name>]
 ```
 
-In the Compose stack, run them in the API container (for example `docker compose exec amp-api /go/bin/amp module list`). Changes reach running servers within seconds. `install --with-deps` also installs the modules that provide what it `Requires`; disable and uninstall are refused while an active module requires it.
+In the Compose stack, run them in the API container (for example `docker compose exec amp-api amp module list`). Changes reach running servers within seconds. `install --with-deps` also installs the modules that provide what it `Requires`; disable and uninstall are refused while an active module requires it.
 
 To declare the set instead, list it in `amp.yaml`; the server reconciles it at every boot:
 
