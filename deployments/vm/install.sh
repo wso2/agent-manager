@@ -343,12 +343,25 @@ EOF
 	fi
 }
 
+# One bounded health request. curl's -m caps the whole request; wget's -T only
+# caps idle time, so it gets one try and, where the timeout command exists
+# (Linux), a hard limit too.
+health_ok() {
+	url="http://localhost:$API_PORT/health"
+	if command -v curl >/dev/null 2>&1; then
+		curl -fs -m 3 -o /dev/null "$url" 2>/dev/null
+	elif command -v timeout >/dev/null 2>&1; then
+		timeout 5 wget -q --tries=1 -T 3 -O /dev/null "$url" 2>/dev/null
+	else
+		wget -q --tries=1 -T 3 -O /dev/null "$url" 2>/dev/null
+	fi
+}
+
 wait_healthy() {
 	log "Waiting for amp to start"
 	deadline=$(($(date +%s) + 60))
 	while [ "$(date +%s)" -lt "$deadline" ]; do
-		if curl -fs -m 3 -o /dev/null "http://localhost:$API_PORT/health" 2>/dev/null ||
-			wget -q -T 3 -O /dev/null "http://localhost:$API_PORT/health" 2>/dev/null; then
+		if health_ok; then
 			return 0
 		fi
 		sleep 1
