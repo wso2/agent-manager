@@ -85,7 +85,7 @@ These apply everywhere; each aspect guide restates the specifics for its stack.
 
 ## License headers
 
-Every **new** source file starts with the Choreo Labs Apache 2.0 header — not the WSO2 one. Use the current year (single year, no range) and adapt only the comment syntax to the language (`/** … */` for TS/JS, `//` for Go, `#` for Python/shell/YAML):
+Source files carry the Choreo Labs Apache 2.0 header — not the WSO2 one. Adapt only the comment syntax to the language (`/** … */` for TS/JS, `//` for Go, `#` for Python/shell/YAML):
 
 ```ts
 /**
@@ -107,10 +107,11 @@ Every **new** source file starts with the Choreo Labs Apache 2.0 header — not 
  */
 ```
 
+- **New file** — `<YEAR>` is the year the file is created, as a single year: `Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).`
+- **Modified file** — when you change an existing file, update its header to the Choreo Labs text with a year range in brackets: the first year is the year the file was created (keep the year already in its header), the last is the year of this modification: `Copyright (c) (2017-2026), Choreo Labs LLC. (https://choreolabs.com).` If both years are the same, keep the single year. Don't touch headers of files you are not otherwise changing.
 - **Shebang stays first** — in directly executable scripts (shell, Python), keep the `#!` line on line 1 and put the header immediately after it.
-- **Don't copy the header from a neighbouring file** — most existing files still carry the WSO2 header.
-- **Don't rewrite headers on existing files** you are only modifying; leave their WSO2 header as is unless asked.
-- **Exception — `agent-manager-service/` Go files**: the `goheader` lint enforces `agent-manager-service/.github/copyright_header.tmpl`, so `.go` files there must match that template or CI lint fails.
+- **Don't copy the header from a neighbouring file** — most existing files still carry the WSO2 header. (The service Go files below are the one exception.)
+- **Exception — `agent-manager-service/` Go files**: none of the rules above apply to `.go` files there. The `goheader` lint enforces `agent-manager-service/.github/copyright_header.tmpl`, so new and modified `.go` files must match that template (WSO2 text, single four-digit year — a range fails too) or CI lint fails. Use the template, or copy the header from an existing `.go` file in that service, as [`agent-manager-service/AGENTS.md`](agent-manager-service/AGENTS.md) says.
 
 ## Releases
 

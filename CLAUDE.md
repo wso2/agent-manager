@@ -26,4 +26,4 @@ For console UI/UX rules (page actions, create/edit pages, listings, empty states
 
 ## License headers
 
-New source files use the Choreo Labs Apache 2.0 header, not the WSO2 one — see [AGENTS.md](AGENTS.md#license-headers) for the exact text and the `agent-manager-service` Go exception.
+New and modified source files use the Choreo Labs Apache 2.0 header, not the WSO2 one (single year for new files, a created–modified year range for modified ones) — see [AGENTS.md](AGENTS.md#license-headers) for the exact text and the `agent-manager-service` Go exception.
