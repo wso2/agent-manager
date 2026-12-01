@@ -115,84 +115,6 @@ type LLMProxyDeploymentProvider struct {
 	Auth *gwmodels.UpstreamAuth `yaml:"auth,omitempty" json:"auth,omitempty"`
 }
 
-// DeployLLMProxy deploys an LLM proxy to a gateway
-func (s *LLMProxyDeploymentService) DeployLLMProxy(proxyID string, req *gwmodels.DeployAPIRequest, ouID string) (*gwmodels.Deployment, error) {
-	slog.Info("LLMProxyDeploymentService.DeployLLMProxy: starting", "proxyID", proxyID, "ouID", ouID,
-		"base", req.Base, "gatewayID", req.GatewayID)
-
-	if err := validateDeployBase(req.Base); err != nil {
-		return nil, err
-	}
-	defer s.lockPlacement(ouID, proxyID)()
-	if req.GatewayID == "" {
-		slog.Error("LLMProxyDeploymentService.DeployLLMProxy: gateway ID is required", "proxyID", proxyID)
-		return nil, gwerr.ErrDeploymentGatewayIDRequired
-	}
-
-	// Parse UUIDs
-	gatewayUUID, err := uuid.Parse(req.GatewayID)
-	if err != nil {
-		slog.Error("LLMProxyDeploymentService.DeployLLMProxy: invalid gateway UUID", "proxyID", proxyID, "gatewayID", req.GatewayID, "error", err)
-		return nil, fmt.Errorf("invalid gateway UUID: %w", err)
-	}
-
-	// Validate gateway exists
-	slog.Info("LLMProxyDeploymentService.DeployLLMProxy: validating gateway", "proxyID", proxyID, "gatewayID", req.GatewayID)
-	gateway, err := normalizeGatewayLookup(s.gatewayRepo.GetByUUID(req.GatewayID))
-	if err != nil && !errors.Is(err, gwerr.ErrGatewayNotFound) {
-		slog.Error("LLMProxyDeploymentService.DeployLLMProxy: failed to get gateway", "proxyID", proxyID, "gatewayID", req.GatewayID, "error", err)
-		return nil, err
-	}
-	if gateway == nil || gateway.OUID != ouID {
-		slog.Warn("LLMProxyDeploymentService.DeployLLMProxy: gateway not found or org mismatch", "proxyID", proxyID, "gatewayID", req.GatewayID, "ouID", ouID)
-		return nil, gwerr.ErrGatewayNotFound
-	}
-
-	// Get LLM proxy
-	slog.Info("LLMProxyDeploymentService.DeployLLMProxy: getting proxy", "proxyID", proxyID, "ouID", ouID)
-	proxy, err := s.proxyRepo.GetByID(proxyID, ouID)
-	if err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			slog.Warn("LLMProxyDeploymentService.DeployLLMProxy: proxy not found", "proxyID", proxyID, "ouID", ouID)
-			return nil, gwerr.ErrLLMProxyNotFound
-		}
-		slog.Error("LLMProxyDeploymentService.DeployLLMProxy: failed to get proxy", "proxyID", proxyID, "ouID", ouID, "error", err)
-		return nil, fmt.Errorf("failed to get proxy: %w", err)
-	}
-	if proxy == nil {
-		slog.Warn("LLMProxyDeploymentService.DeployLLMProxy: proxy not found", "proxyID", proxyID, "ouID", ouID)
-		return nil, gwerr.ErrLLMProxyNotFound
-	}
-
-	slog.Info("LLMProxyDeploymentService.DeployLLMProxy: proxy retrieved", "proxyID", proxyID, "proxyUUID", proxy.UUID)
-
-	ctx := context.Background()
-	existing, err := s.deploymentRepo.PlacedGateways(ctx, ouID, proxy.UUID)
-	if err != nil {
-		return nil, fmt.Errorf("failed to list the gateways the proxy is placed on: %w", err)
-	}
-	if err := validateEgressPlacement(s.gatewayRepo, gateway, existing); err != nil {
-		// Only a rule the caller broke is invalid input; a database failure stays an internal error.
-		if errors.Is(err, errInvalidEgressGateway) || errors.Is(err, errPlacementFixed) {
-			return nil, fmt.Errorf("%w: %w", httpx.ErrInvalidInput, err)
-		}
-		return nil, err
-	}
-
-	var applied *reconcile.Applied
-	err = s.tx(ctx, func(tx *gorm.DB) error {
-		applied, err = s.core.Deploy(ctx, tx, proxyPlacement(proxy, proxyID, ouID, gatewayUUID))
-		return err
-	})
-	if err != nil {
-		slog.Error("LLMProxyDeploymentService.DeployLLMProxy: failed to deploy", "proxyID", proxyID, "error", err)
-		return nil, fmt.Errorf("failed to create deployment: %w", err)
-	}
-
-	slog.Info("LLMProxyDeploymentService.DeployLLMProxy: deployment started", "proxyID", proxyID, "deploymentID", applied.DeploymentID)
-	return applied.Deployment, nil
-}
-
 // DeployForEnvironment deploys an agent's or monitor's proxy, whose per-environment record the caller has saved,
 // on gateway, the environment's egress gateway the caller resolved. A render error is returned before anything is
 // written.
@@ -510,7 +432,16 @@ func (s *LLMProxyDeploymentService) SyncPlacement(
 		deployed = append(deployed, result)
 	}
 	if deployFailed {
-		return deployed, nil, nil
+		// The old placement stays, so a replacement cannot leave the proxy on no gateway. Say so for each gateway the
+		// request meant to remove, or the caller sees only the failed deploy and thinks the removals happened.
+		for _, id := range current {
+			if gatewayUUID, err := uuid.Parse(id); err == nil && !want[gatewayUUID] {
+				undeployed = append(undeployed, gwmodels.GatewayDeploymentResult{
+					GatewayID: id, Success: false, Error: placementRemovalSkipped, Placed: true,
+				})
+			}
+		}
+		return deployed, undeployed, nil
 	}
 
 	for _, id := range current {
@@ -623,32 +554,6 @@ func (s *LLMProxyDeploymentService) GetLLMProxyDeployments(proxyID, ouID string,
 	}
 
 	return deployments, nil
-}
-
-// GetLLMProxyDeployment retrieves a specific deployment
-func (s *LLMProxyDeploymentService) GetLLMProxyDeployment(proxyID, deploymentID, ouID string) (*gwmodels.Deployment, error) {
-	// Get proxy
-	proxy, err := s.proxyRepo.GetByID(proxyID, ouID)
-	if err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, gwerr.ErrLLMProxyNotFound
-		}
-		return nil, fmt.Errorf("failed to get proxy: %w", err)
-	}
-	if proxy == nil {
-		return nil, gwerr.ErrLLMProxyNotFound
-	}
-
-	// Get deployment
-	deployment, err := s.deploymentRepo.GetWithState(deploymentID, proxy.UUID.String(), ouID)
-	if err != nil {
-		return nil, fmt.Errorf("failed to get deployment: %w", err)
-	}
-	if deployment == nil {
-		return nil, gwerr.ErrDeploymentNotFound
-	}
-
-	return deployment, nil
 }
 
 // DeleteLLMProxyDeployment deletes a deployment

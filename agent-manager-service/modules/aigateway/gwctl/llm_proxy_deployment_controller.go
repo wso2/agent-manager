@@ -27,6 +27,7 @@ import (
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwconv"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsvc"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwutil"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/logger"
 )
@@ -54,7 +55,7 @@ func (c *llmProxyDeploymentController) RestoreLLMProxyDeployment(w http.Response
 	ctx := r.Context()
 	log := logger.GetLogger(ctx)
 	ouID := modkit.OrgID(r.Context())
-	proxyID := r.PathValue("id")
+	proxyID := r.PathValue(gwutil.PathParamProxyId)
 
 	// Parse query parameters
 	deploymentID := r.URL.Query().Get("deploymentId")
@@ -145,7 +146,7 @@ func (c *llmProxyDeploymentController) GetLLMProxyDeployments(w http.ResponseWri
 	ctx := r.Context()
 	log := logger.GetLogger(ctx)
 	ouID := modkit.OrgID(r.Context())
-	proxyID := r.PathValue("id")
+	proxyID := r.PathValue(gwutil.PathParamProxyId)
 
 	// Parse optional query parameters
 	gatewayID := r.URL.Query().Get("gatewayId")

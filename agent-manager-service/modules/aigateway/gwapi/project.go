@@ -25,6 +25,15 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 )
 
+// inDefaultEnvironment records the default environment on a route that acts on it without naming it in the path, so
+// its audit records keep naming the environment the identity directory belongs to.
+func inDefaultEnvironment(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		modkit.AuditEnvironment(r.Context(), gwmodels.DefaultEnvironmentName)
+		next(w, r)
+	}
+}
+
 // inProject guards an agent route: the agent's project comes from the project query parameter, and a request without one is refused.
 // Agent routes act on the default environment, so their audit records name it.
 func inProject(next http.HandlerFunc) http.HandlerFunc {

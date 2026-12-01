@@ -421,28 +421,6 @@ type ClientInterface interface {
 
 	CreateLLMProxy(ctx context.Context, body CreateLLMProxyJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// ListLLMProxyAPIKeys request
-	ListLLMProxyAPIKeys(ctx context.Context, id string, params *ListLLMProxyAPIKeysParams, reqEditors ...RequestEditorFn) (*http.Response, error)
-
-	// CreateLLMProxyAPIKeyWithBody request with any body
-	CreateLLMProxyAPIKeyWithBody(ctx context.Context, id string, params *CreateLLMProxyAPIKeyParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
-
-	CreateLLMProxyAPIKey(ctx context.Context, id string, params *CreateLLMProxyAPIKeyParams, body CreateLLMProxyAPIKeyJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
-
-	// RevokeLLMProxyAPIKey request
-	RevokeLLMProxyAPIKey(ctx context.Context, id string, keyName string, params *RevokeLLMProxyAPIKeyParams, reqEditors ...RequestEditorFn) (*http.Response, error)
-
-	// RotateLLMProxyAPIKeyWithBody request with any body
-	RotateLLMProxyAPIKeyWithBody(ctx context.Context, id string, keyName string, params *RotateLLMProxyAPIKeyParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
-
-	RotateLLMProxyAPIKey(ctx context.Context, id string, keyName string, params *RotateLLMProxyAPIKeyParams, body RotateLLMProxyAPIKeyJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
-
-	// GetLLMProxyDeployments request
-	GetLLMProxyDeployments(ctx context.Context, id string, params *GetLLMProxyDeploymentsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
-
-	// RestoreLLMProxyDeployment request
-	RestoreLLMProxyDeployment(ctx context.Context, id string, params *RestoreLLMProxyDeploymentParams, reqEditors ...RequestEditorFn) (*http.Response, error)
-
 	// DeleteLLMProxy request
 	DeleteLLMProxy(ctx context.Context, proxyId string, params *DeleteLLMProxyParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -453,6 +431,28 @@ type ClientInterface interface {
 	UpdateLLMProxyWithBody(ctx context.Context, proxyId string, params *UpdateLLMProxyParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	UpdateLLMProxy(ctx context.Context, proxyId string, params *UpdateLLMProxyParams, body UpdateLLMProxyJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ListLLMProxyAPIKeys request
+	ListLLMProxyAPIKeys(ctx context.Context, proxyId string, params *ListLLMProxyAPIKeysParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CreateLLMProxyAPIKeyWithBody request with any body
+	CreateLLMProxyAPIKeyWithBody(ctx context.Context, proxyId string, params *CreateLLMProxyAPIKeyParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	CreateLLMProxyAPIKey(ctx context.Context, proxyId string, params *CreateLLMProxyAPIKeyParams, body CreateLLMProxyAPIKeyJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// RevokeLLMProxyAPIKey request
+	RevokeLLMProxyAPIKey(ctx context.Context, proxyId string, keyName string, params *RevokeLLMProxyAPIKeyParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// RotateLLMProxyAPIKeyWithBody request with any body
+	RotateLLMProxyAPIKeyWithBody(ctx context.Context, proxyId string, keyName string, params *RotateLLMProxyAPIKeyParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	RotateLLMProxyAPIKey(ctx context.Context, proxyId string, keyName string, params *RotateLLMProxyAPIKeyParams, body RotateLLMProxyAPIKeyJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetLLMProxyDeployments request
+	GetLLMProxyDeployments(ctx context.Context, proxyId string, params *GetLLMProxyDeploymentsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// RestoreLLMProxyDeployment request
+	RestoreLLMProxyDeployment(ctx context.Context, proxyId string, params *RestoreLLMProxyDeploymentParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ListMCPProxies request
 	ListMCPProxies(ctx context.Context, params *ListMCPProxiesParams, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -1953,102 +1953,6 @@ func (c *Client) CreateLLMProxy(ctx context.Context, body CreateLLMProxyJSONRequ
 	return c.Client.Do(req)
 }
 
-func (c *Client) ListLLMProxyAPIKeys(ctx context.Context, id string, params *ListLLMProxyAPIKeysParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewListLLMProxyAPIKeysRequest(c.Server, id, params)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-func (c *Client) CreateLLMProxyAPIKeyWithBody(ctx context.Context, id string, params *CreateLLMProxyAPIKeyParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewCreateLLMProxyAPIKeyRequestWithBody(c.Server, id, params, contentType, body)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-func (c *Client) CreateLLMProxyAPIKey(ctx context.Context, id string, params *CreateLLMProxyAPIKeyParams, body CreateLLMProxyAPIKeyJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewCreateLLMProxyAPIKeyRequest(c.Server, id, params, body)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-func (c *Client) RevokeLLMProxyAPIKey(ctx context.Context, id string, keyName string, params *RevokeLLMProxyAPIKeyParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewRevokeLLMProxyAPIKeyRequest(c.Server, id, keyName, params)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-func (c *Client) RotateLLMProxyAPIKeyWithBody(ctx context.Context, id string, keyName string, params *RotateLLMProxyAPIKeyParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewRotateLLMProxyAPIKeyRequestWithBody(c.Server, id, keyName, params, contentType, body)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-func (c *Client) RotateLLMProxyAPIKey(ctx context.Context, id string, keyName string, params *RotateLLMProxyAPIKeyParams, body RotateLLMProxyAPIKeyJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewRotateLLMProxyAPIKeyRequest(c.Server, id, keyName, params, body)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-func (c *Client) GetLLMProxyDeployments(ctx context.Context, id string, params *GetLLMProxyDeploymentsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewGetLLMProxyDeploymentsRequest(c.Server, id, params)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-func (c *Client) RestoreLLMProxyDeployment(ctx context.Context, id string, params *RestoreLLMProxyDeploymentParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewRestoreLLMProxyDeploymentRequest(c.Server, id, params)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
 func (c *Client) DeleteLLMProxy(ctx context.Context, proxyId string, params *DeleteLLMProxyParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewDeleteLLMProxyRequest(c.Server, proxyId, params)
 	if err != nil {
@@ -2087,6 +1991,102 @@ func (c *Client) UpdateLLMProxyWithBody(ctx context.Context, proxyId string, par
 
 func (c *Client) UpdateLLMProxy(ctx context.Context, proxyId string, params *UpdateLLMProxyParams, body UpdateLLMProxyJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewUpdateLLMProxyRequest(c.Server, proxyId, params, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) ListLLMProxyAPIKeys(ctx context.Context, proxyId string, params *ListLLMProxyAPIKeysParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListLLMProxyAPIKeysRequest(c.Server, proxyId, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) CreateLLMProxyAPIKeyWithBody(ctx context.Context, proxyId string, params *CreateLLMProxyAPIKeyParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateLLMProxyAPIKeyRequestWithBody(c.Server, proxyId, params, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) CreateLLMProxyAPIKey(ctx context.Context, proxyId string, params *CreateLLMProxyAPIKeyParams, body CreateLLMProxyAPIKeyJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateLLMProxyAPIKeyRequest(c.Server, proxyId, params, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) RevokeLLMProxyAPIKey(ctx context.Context, proxyId string, keyName string, params *RevokeLLMProxyAPIKeyParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewRevokeLLMProxyAPIKeyRequest(c.Server, proxyId, keyName, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) RotateLLMProxyAPIKeyWithBody(ctx context.Context, proxyId string, keyName string, params *RotateLLMProxyAPIKeyParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewRotateLLMProxyAPIKeyRequestWithBody(c.Server, proxyId, keyName, params, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) RotateLLMProxyAPIKey(ctx context.Context, proxyId string, keyName string, params *RotateLLMProxyAPIKeyParams, body RotateLLMProxyAPIKeyJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewRotateLLMProxyAPIKeyRequest(c.Server, proxyId, keyName, params, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) GetLLMProxyDeployments(ctx context.Context, proxyId string, params *GetLLMProxyDeploymentsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetLLMProxyDeploymentsRequest(c.Server, proxyId, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) RestoreLLMProxyDeployment(ctx context.Context, proxyId string, params *RestoreLLMProxyDeploymentParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewRestoreLLMProxyDeploymentRequest(c.Server, proxyId, params)
 	if err != nil {
 		return nil, err
 	}
@@ -7003,414 +7003,6 @@ func NewCreateLLMProxyRequestWithBody(server string, contentType string, body io
 	return req, nil
 }
 
-// NewListLLMProxyAPIKeysRequest generates requests for ListLLMProxyAPIKeys
-func NewListLLMProxyAPIKeysRequest(server string, id string, params *ListLLMProxyAPIKeysParams) (*http.Request, error) {
-	var err error
-
-	var pathParam0 string
-
-	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	serverURL, err := url.Parse(server)
-	if err != nil {
-		return nil, err
-	}
-
-	operationPath := fmt.Sprintf("/llm-proxies/%s/api-keys", pathParam0)
-	if operationPath[0] == '/' {
-		operationPath = "." + operationPath
-	}
-
-	queryURL, err := serverURL.Parse(operationPath)
-	if err != nil {
-		return nil, err
-	}
-
-	if params != nil {
-		queryValues := queryURL.Query()
-
-		if queryFrag, err := runtime.StyleParamWithOptions("form", true, "project", params.Project, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
-			return nil, err
-		} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
-			return nil, err
-		} else {
-			for k, v := range parsed {
-				for _, v2 := range v {
-					queryValues.Add(k, v2)
-				}
-			}
-		}
-
-		queryURL.RawQuery = queryValues.Encode()
-	}
-
-	req, err := http.NewRequest("GET", queryURL.String(), nil)
-	if err != nil {
-		return nil, err
-	}
-
-	return req, nil
-}
-
-// NewCreateLLMProxyAPIKeyRequest calls the generic CreateLLMProxyAPIKey builder with application/json body
-func NewCreateLLMProxyAPIKeyRequest(server string, id string, params *CreateLLMProxyAPIKeyParams, body CreateLLMProxyAPIKeyJSONRequestBody) (*http.Request, error) {
-	var bodyReader io.Reader
-	buf, err := json.Marshal(body)
-	if err != nil {
-		return nil, err
-	}
-	bodyReader = bytes.NewReader(buf)
-	return NewCreateLLMProxyAPIKeyRequestWithBody(server, id, params, "application/json", bodyReader)
-}
-
-// NewCreateLLMProxyAPIKeyRequestWithBody generates requests for CreateLLMProxyAPIKey with any type of body
-func NewCreateLLMProxyAPIKeyRequestWithBody(server string, id string, params *CreateLLMProxyAPIKeyParams, contentType string, body io.Reader) (*http.Request, error) {
-	var err error
-
-	var pathParam0 string
-
-	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	serverURL, err := url.Parse(server)
-	if err != nil {
-		return nil, err
-	}
-
-	operationPath := fmt.Sprintf("/llm-proxies/%s/api-keys", pathParam0)
-	if operationPath[0] == '/' {
-		operationPath = "." + operationPath
-	}
-
-	queryURL, err := serverURL.Parse(operationPath)
-	if err != nil {
-		return nil, err
-	}
-
-	if params != nil {
-		queryValues := queryURL.Query()
-
-		if queryFrag, err := runtime.StyleParamWithOptions("form", true, "project", params.Project, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
-			return nil, err
-		} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
-			return nil, err
-		} else {
-			for k, v := range parsed {
-				for _, v2 := range v {
-					queryValues.Add(k, v2)
-				}
-			}
-		}
-
-		queryURL.RawQuery = queryValues.Encode()
-	}
-
-	req, err := http.NewRequest("POST", queryURL.String(), body)
-	if err != nil {
-		return nil, err
-	}
-
-	req.Header.Add("Content-Type", contentType)
-
-	return req, nil
-}
-
-// NewRevokeLLMProxyAPIKeyRequest generates requests for RevokeLLMProxyAPIKey
-func NewRevokeLLMProxyAPIKeyRequest(server string, id string, keyName string, params *RevokeLLMProxyAPIKeyParams) (*http.Request, error) {
-	var err error
-
-	var pathParam0 string
-
-	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	var pathParam1 string
-
-	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "keyName", keyName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	serverURL, err := url.Parse(server)
-	if err != nil {
-		return nil, err
-	}
-
-	operationPath := fmt.Sprintf("/llm-proxies/%s/api-keys/%s", pathParam0, pathParam1)
-	if operationPath[0] == '/' {
-		operationPath = "." + operationPath
-	}
-
-	queryURL, err := serverURL.Parse(operationPath)
-	if err != nil {
-		return nil, err
-	}
-
-	if params != nil {
-		queryValues := queryURL.Query()
-
-		if queryFrag, err := runtime.StyleParamWithOptions("form", true, "project", params.Project, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
-			return nil, err
-		} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
-			return nil, err
-		} else {
-			for k, v := range parsed {
-				for _, v2 := range v {
-					queryValues.Add(k, v2)
-				}
-			}
-		}
-
-		queryURL.RawQuery = queryValues.Encode()
-	}
-
-	req, err := http.NewRequest("DELETE", queryURL.String(), nil)
-	if err != nil {
-		return nil, err
-	}
-
-	return req, nil
-}
-
-// NewRotateLLMProxyAPIKeyRequest calls the generic RotateLLMProxyAPIKey builder with application/json body
-func NewRotateLLMProxyAPIKeyRequest(server string, id string, keyName string, params *RotateLLMProxyAPIKeyParams, body RotateLLMProxyAPIKeyJSONRequestBody) (*http.Request, error) {
-	var bodyReader io.Reader
-	buf, err := json.Marshal(body)
-	if err != nil {
-		return nil, err
-	}
-	bodyReader = bytes.NewReader(buf)
-	return NewRotateLLMProxyAPIKeyRequestWithBody(server, id, keyName, params, "application/json", bodyReader)
-}
-
-// NewRotateLLMProxyAPIKeyRequestWithBody generates requests for RotateLLMProxyAPIKey with any type of body
-func NewRotateLLMProxyAPIKeyRequestWithBody(server string, id string, keyName string, params *RotateLLMProxyAPIKeyParams, contentType string, body io.Reader) (*http.Request, error) {
-	var err error
-
-	var pathParam0 string
-
-	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	var pathParam1 string
-
-	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "keyName", keyName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	serverURL, err := url.Parse(server)
-	if err != nil {
-		return nil, err
-	}
-
-	operationPath := fmt.Sprintf("/llm-proxies/%s/api-keys/%s", pathParam0, pathParam1)
-	if operationPath[0] == '/' {
-		operationPath = "." + operationPath
-	}
-
-	queryURL, err := serverURL.Parse(operationPath)
-	if err != nil {
-		return nil, err
-	}
-
-	if params != nil {
-		queryValues := queryURL.Query()
-
-		if queryFrag, err := runtime.StyleParamWithOptions("form", true, "project", params.Project, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
-			return nil, err
-		} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
-			return nil, err
-		} else {
-			for k, v := range parsed {
-				for _, v2 := range v {
-					queryValues.Add(k, v2)
-				}
-			}
-		}
-
-		queryURL.RawQuery = queryValues.Encode()
-	}
-
-	req, err := http.NewRequest("PUT", queryURL.String(), body)
-	if err != nil {
-		return nil, err
-	}
-
-	req.Header.Add("Content-Type", contentType)
-
-	return req, nil
-}
-
-// NewGetLLMProxyDeploymentsRequest generates requests for GetLLMProxyDeployments
-func NewGetLLMProxyDeploymentsRequest(server string, id string, params *GetLLMProxyDeploymentsParams) (*http.Request, error) {
-	var err error
-
-	var pathParam0 string
-
-	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	serverURL, err := url.Parse(server)
-	if err != nil {
-		return nil, err
-	}
-
-	operationPath := fmt.Sprintf("/llm-proxies/%s/deployments", pathParam0)
-	if operationPath[0] == '/' {
-		operationPath = "." + operationPath
-	}
-
-	queryURL, err := serverURL.Parse(operationPath)
-	if err != nil {
-		return nil, err
-	}
-
-	if params != nil {
-		queryValues := queryURL.Query()
-
-		if params.GatewayId != nil {
-
-			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "gatewayId", *params.GatewayId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
-				return nil, err
-			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
-				return nil, err
-			} else {
-				for k, v := range parsed {
-					for _, v2 := range v {
-						queryValues.Add(k, v2)
-					}
-				}
-			}
-
-		}
-
-		if params.Status != nil {
-
-			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "status", *params.Status, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
-				return nil, err
-			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
-				return nil, err
-			} else {
-				for k, v := range parsed {
-					for _, v2 := range v {
-						queryValues.Add(k, v2)
-					}
-				}
-			}
-
-		}
-
-		if queryFrag, err := runtime.StyleParamWithOptions("form", true, "project", params.Project, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
-			return nil, err
-		} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
-			return nil, err
-		} else {
-			for k, v := range parsed {
-				for _, v2 := range v {
-					queryValues.Add(k, v2)
-				}
-			}
-		}
-
-		queryURL.RawQuery = queryValues.Encode()
-	}
-
-	req, err := http.NewRequest("GET", queryURL.String(), nil)
-	if err != nil {
-		return nil, err
-	}
-
-	return req, nil
-}
-
-// NewRestoreLLMProxyDeploymentRequest generates requests for RestoreLLMProxyDeployment
-func NewRestoreLLMProxyDeploymentRequest(server string, id string, params *RestoreLLMProxyDeploymentParams) (*http.Request, error) {
-	var err error
-
-	var pathParam0 string
-
-	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	serverURL, err := url.Parse(server)
-	if err != nil {
-		return nil, err
-	}
-
-	operationPath := fmt.Sprintf("/llm-proxies/%s/deployments/restore", pathParam0)
-	if operationPath[0] == '/' {
-		operationPath = "." + operationPath
-	}
-
-	queryURL, err := serverURL.Parse(operationPath)
-	if err != nil {
-		return nil, err
-	}
-
-	if params != nil {
-		queryValues := queryURL.Query()
-
-		if queryFrag, err := runtime.StyleParamWithOptions("form", true, "deploymentId", params.DeploymentId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
-			return nil, err
-		} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
-			return nil, err
-		} else {
-			for k, v := range parsed {
-				for _, v2 := range v {
-					queryValues.Add(k, v2)
-				}
-			}
-		}
-
-		if queryFrag, err := runtime.StyleParamWithOptions("form", true, "gatewayId", params.GatewayId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
-			return nil, err
-		} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
-			return nil, err
-		} else {
-			for k, v := range parsed {
-				for _, v2 := range v {
-					queryValues.Add(k, v2)
-				}
-			}
-		}
-
-		if queryFrag, err := runtime.StyleParamWithOptions("form", true, "project", params.Project, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
-			return nil, err
-		} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
-			return nil, err
-		} else {
-			for k, v := range parsed {
-				for _, v2 := range v {
-					queryValues.Add(k, v2)
-				}
-			}
-		}
-
-		queryURL.RawQuery = queryValues.Encode()
-	}
-
-	req, err := http.NewRequest("POST", queryURL.String(), nil)
-	if err != nil {
-		return nil, err
-	}
-
-	return req, nil
-}
-
 // NewDeleteLLMProxyRequest generates requests for DeleteLLMProxy
 func NewDeleteLLMProxyRequest(server string, proxyId string, params *DeleteLLMProxyParams) (*http.Request, error) {
 	var err error
@@ -7576,6 +7168,414 @@ func NewUpdateLLMProxyRequestWithBody(server string, proxyId string, params *Upd
 	}
 
 	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewListLLMProxyAPIKeysRequest generates requests for ListLLMProxyAPIKeys
+func NewListLLMProxyAPIKeysRequest(server string, proxyId string, params *ListLLMProxyAPIKeysParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "proxyId", proxyId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/llm-proxies/%s/api-keys", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		queryValues := queryURL.Query()
+
+		if queryFrag, err := runtime.StyleParamWithOptions("form", true, "project", params.Project, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+			return nil, err
+		} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+			return nil, err
+		} else {
+			for k, v := range parsed {
+				for _, v2 := range v {
+					queryValues.Add(k, v2)
+				}
+			}
+		}
+
+		queryURL.RawQuery = queryValues.Encode()
+	}
+
+	req, err := http.NewRequest("GET", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewCreateLLMProxyAPIKeyRequest calls the generic CreateLLMProxyAPIKey builder with application/json body
+func NewCreateLLMProxyAPIKeyRequest(server string, proxyId string, params *CreateLLMProxyAPIKeyParams, body CreateLLMProxyAPIKeyJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewCreateLLMProxyAPIKeyRequestWithBody(server, proxyId, params, "application/json", bodyReader)
+}
+
+// NewCreateLLMProxyAPIKeyRequestWithBody generates requests for CreateLLMProxyAPIKey with any type of body
+func NewCreateLLMProxyAPIKeyRequestWithBody(server string, proxyId string, params *CreateLLMProxyAPIKeyParams, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "proxyId", proxyId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/llm-proxies/%s/api-keys", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		queryValues := queryURL.Query()
+
+		if queryFrag, err := runtime.StyleParamWithOptions("form", true, "project", params.Project, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+			return nil, err
+		} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+			return nil, err
+		} else {
+			for k, v := range parsed {
+				for _, v2 := range v {
+					queryValues.Add(k, v2)
+				}
+			}
+		}
+
+		queryURL.RawQuery = queryValues.Encode()
+	}
+
+	req, err := http.NewRequest("POST", queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewRevokeLLMProxyAPIKeyRequest generates requests for RevokeLLMProxyAPIKey
+func NewRevokeLLMProxyAPIKeyRequest(server string, proxyId string, keyName string, params *RevokeLLMProxyAPIKeyParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "proxyId", proxyId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "keyName", keyName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/llm-proxies/%s/api-keys/%s", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		queryValues := queryURL.Query()
+
+		if queryFrag, err := runtime.StyleParamWithOptions("form", true, "project", params.Project, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+			return nil, err
+		} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+			return nil, err
+		} else {
+			for k, v := range parsed {
+				for _, v2 := range v {
+					queryValues.Add(k, v2)
+				}
+			}
+		}
+
+		queryURL.RawQuery = queryValues.Encode()
+	}
+
+	req, err := http.NewRequest("DELETE", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewRotateLLMProxyAPIKeyRequest calls the generic RotateLLMProxyAPIKey builder with application/json body
+func NewRotateLLMProxyAPIKeyRequest(server string, proxyId string, keyName string, params *RotateLLMProxyAPIKeyParams, body RotateLLMProxyAPIKeyJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewRotateLLMProxyAPIKeyRequestWithBody(server, proxyId, keyName, params, "application/json", bodyReader)
+}
+
+// NewRotateLLMProxyAPIKeyRequestWithBody generates requests for RotateLLMProxyAPIKey with any type of body
+func NewRotateLLMProxyAPIKeyRequestWithBody(server string, proxyId string, keyName string, params *RotateLLMProxyAPIKeyParams, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "proxyId", proxyId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "keyName", keyName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/llm-proxies/%s/api-keys/%s", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		queryValues := queryURL.Query()
+
+		if queryFrag, err := runtime.StyleParamWithOptions("form", true, "project", params.Project, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+			return nil, err
+		} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+			return nil, err
+		} else {
+			for k, v := range parsed {
+				for _, v2 := range v {
+					queryValues.Add(k, v2)
+				}
+			}
+		}
+
+		queryURL.RawQuery = queryValues.Encode()
+	}
+
+	req, err := http.NewRequest("PUT", queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewGetLLMProxyDeploymentsRequest generates requests for GetLLMProxyDeployments
+func NewGetLLMProxyDeploymentsRequest(server string, proxyId string, params *GetLLMProxyDeploymentsParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "proxyId", proxyId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/llm-proxies/%s/deployments", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		queryValues := queryURL.Query()
+
+		if params.GatewayId != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "gatewayId", *params.GatewayId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+				return nil, err
+			} else {
+				for k, v := range parsed {
+					for _, v2 := range v {
+						queryValues.Add(k, v2)
+					}
+				}
+			}
+
+		}
+
+		if params.Status != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "status", *params.Status, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+				return nil, err
+			} else {
+				for k, v := range parsed {
+					for _, v2 := range v {
+						queryValues.Add(k, v2)
+					}
+				}
+			}
+
+		}
+
+		if queryFrag, err := runtime.StyleParamWithOptions("form", true, "project", params.Project, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+			return nil, err
+		} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+			return nil, err
+		} else {
+			for k, v := range parsed {
+				for _, v2 := range v {
+					queryValues.Add(k, v2)
+				}
+			}
+		}
+
+		queryURL.RawQuery = queryValues.Encode()
+	}
+
+	req, err := http.NewRequest("GET", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewRestoreLLMProxyDeploymentRequest generates requests for RestoreLLMProxyDeployment
+func NewRestoreLLMProxyDeploymentRequest(server string, proxyId string, params *RestoreLLMProxyDeploymentParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "proxyId", proxyId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/llm-proxies/%s/deployments/restore", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		queryValues := queryURL.Query()
+
+		if queryFrag, err := runtime.StyleParamWithOptions("form", true, "deploymentId", params.DeploymentId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+			return nil, err
+		} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+			return nil, err
+		} else {
+			for k, v := range parsed {
+				for _, v2 := range v {
+					queryValues.Add(k, v2)
+				}
+			}
+		}
+
+		if queryFrag, err := runtime.StyleParamWithOptions("form", true, "gatewayId", params.GatewayId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+			return nil, err
+		} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+			return nil, err
+		} else {
+			for k, v := range parsed {
+				for _, v2 := range v {
+					queryValues.Add(k, v2)
+				}
+			}
+		}
+
+		if queryFrag, err := runtime.StyleParamWithOptions("form", true, "project", params.Project, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+			return nil, err
+		} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+			return nil, err
+		} else {
+			for k, v := range parsed {
+				for _, v2 := range v {
+					queryValues.Add(k, v2)
+				}
+			}
+		}
+
+		queryURL.RawQuery = queryValues.Encode()
+	}
+
+	req, err := http.NewRequest("POST", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
 
 	return req, nil
 }
@@ -8460,28 +8460,6 @@ type ClientWithResponsesInterface interface {
 
 	CreateLLMProxyWithResponse(ctx context.Context, body CreateLLMProxyJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateLLMProxyResp, error)
 
-	// ListLLMProxyAPIKeysWithResponse request
-	ListLLMProxyAPIKeysWithResponse(ctx context.Context, id string, params *ListLLMProxyAPIKeysParams, reqEditors ...RequestEditorFn) (*ListLLMProxyAPIKeysResp, error)
-
-	// CreateLLMProxyAPIKeyWithBodyWithResponse request with any body
-	CreateLLMProxyAPIKeyWithBodyWithResponse(ctx context.Context, id string, params *CreateLLMProxyAPIKeyParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateLLMProxyAPIKeyResp, error)
-
-	CreateLLMProxyAPIKeyWithResponse(ctx context.Context, id string, params *CreateLLMProxyAPIKeyParams, body CreateLLMProxyAPIKeyJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateLLMProxyAPIKeyResp, error)
-
-	// RevokeLLMProxyAPIKeyWithResponse request
-	RevokeLLMProxyAPIKeyWithResponse(ctx context.Context, id string, keyName string, params *RevokeLLMProxyAPIKeyParams, reqEditors ...RequestEditorFn) (*RevokeLLMProxyAPIKeyResp, error)
-
-	// RotateLLMProxyAPIKeyWithBodyWithResponse request with any body
-	RotateLLMProxyAPIKeyWithBodyWithResponse(ctx context.Context, id string, keyName string, params *RotateLLMProxyAPIKeyParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*RotateLLMProxyAPIKeyResp, error)
-
-	RotateLLMProxyAPIKeyWithResponse(ctx context.Context, id string, keyName string, params *RotateLLMProxyAPIKeyParams, body RotateLLMProxyAPIKeyJSONRequestBody, reqEditors ...RequestEditorFn) (*RotateLLMProxyAPIKeyResp, error)
-
-	// GetLLMProxyDeploymentsWithResponse request
-	GetLLMProxyDeploymentsWithResponse(ctx context.Context, id string, params *GetLLMProxyDeploymentsParams, reqEditors ...RequestEditorFn) (*GetLLMProxyDeploymentsResp, error)
-
-	// RestoreLLMProxyDeploymentWithResponse request
-	RestoreLLMProxyDeploymentWithResponse(ctx context.Context, id string, params *RestoreLLMProxyDeploymentParams, reqEditors ...RequestEditorFn) (*RestoreLLMProxyDeploymentResp, error)
-
 	// DeleteLLMProxyWithResponse request
 	DeleteLLMProxyWithResponse(ctx context.Context, proxyId string, params *DeleteLLMProxyParams, reqEditors ...RequestEditorFn) (*DeleteLLMProxyResp, error)
 
@@ -8492,6 +8470,28 @@ type ClientWithResponsesInterface interface {
 	UpdateLLMProxyWithBodyWithResponse(ctx context.Context, proxyId string, params *UpdateLLMProxyParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UpdateLLMProxyResp, error)
 
 	UpdateLLMProxyWithResponse(ctx context.Context, proxyId string, params *UpdateLLMProxyParams, body UpdateLLMProxyJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateLLMProxyResp, error)
+
+	// ListLLMProxyAPIKeysWithResponse request
+	ListLLMProxyAPIKeysWithResponse(ctx context.Context, proxyId string, params *ListLLMProxyAPIKeysParams, reqEditors ...RequestEditorFn) (*ListLLMProxyAPIKeysResp, error)
+
+	// CreateLLMProxyAPIKeyWithBodyWithResponse request with any body
+	CreateLLMProxyAPIKeyWithBodyWithResponse(ctx context.Context, proxyId string, params *CreateLLMProxyAPIKeyParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateLLMProxyAPIKeyResp, error)
+
+	CreateLLMProxyAPIKeyWithResponse(ctx context.Context, proxyId string, params *CreateLLMProxyAPIKeyParams, body CreateLLMProxyAPIKeyJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateLLMProxyAPIKeyResp, error)
+
+	// RevokeLLMProxyAPIKeyWithResponse request
+	RevokeLLMProxyAPIKeyWithResponse(ctx context.Context, proxyId string, keyName string, params *RevokeLLMProxyAPIKeyParams, reqEditors ...RequestEditorFn) (*RevokeLLMProxyAPIKeyResp, error)
+
+	// RotateLLMProxyAPIKeyWithBodyWithResponse request with any body
+	RotateLLMProxyAPIKeyWithBodyWithResponse(ctx context.Context, proxyId string, keyName string, params *RotateLLMProxyAPIKeyParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*RotateLLMProxyAPIKeyResp, error)
+
+	RotateLLMProxyAPIKeyWithResponse(ctx context.Context, proxyId string, keyName string, params *RotateLLMProxyAPIKeyParams, body RotateLLMProxyAPIKeyJSONRequestBody, reqEditors ...RequestEditorFn) (*RotateLLMProxyAPIKeyResp, error)
+
+	// GetLLMProxyDeploymentsWithResponse request
+	GetLLMProxyDeploymentsWithResponse(ctx context.Context, proxyId string, params *GetLLMProxyDeploymentsParams, reqEditors ...RequestEditorFn) (*GetLLMProxyDeploymentsResp, error)
+
+	// RestoreLLMProxyDeploymentWithResponse request
+	RestoreLLMProxyDeploymentWithResponse(ctx context.Context, proxyId string, params *RestoreLLMProxyDeploymentParams, reqEditors ...RequestEditorFn) (*RestoreLLMProxyDeploymentResp, error)
 
 	// ListMCPProxiesWithResponse request
 	ListMCPProxiesWithResponse(ctx context.Context, params *ListMCPProxiesParams, reqEditors ...RequestEditorFn) (*ListMCPProxiesResp, error)
@@ -10780,6 +10780,83 @@ func (r CreateLLMProxyResp) StatusCode() int {
 	return 0
 }
 
+type DeleteLLMProxyResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON400      *ErrorResponse
+	JSON401      *ErrorResponse
+	JSON404      *ErrorResponse
+	JSON500      *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r DeleteLLMProxyResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r DeleteLLMProxyResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type GetLLMProxyResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *LlmProxyDocument
+	JSON400      *ErrorResponse
+	JSON401      *ErrorResponse
+	JSON404      *ErrorResponse
+	JSON500      *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r GetLLMProxyResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetLLMProxyResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type UpdateLLMProxyResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *LlmProxyDocument
+	JSON400      *ErrorResponse
+	JSON401      *ErrorResponse
+	JSON404      *ErrorResponse
+	JSON500      *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r UpdateLLMProxyResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r UpdateLLMProxyResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
 type ListLLMProxyAPIKeysResp struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -10931,83 +11008,6 @@ func (r RestoreLLMProxyDeploymentResp) Status() string {
 
 // StatusCode returns HTTPResponse.StatusCode
 func (r RestoreLLMProxyDeploymentResp) StatusCode() int {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.StatusCode
-	}
-	return 0
-}
-
-type DeleteLLMProxyResp struct {
-	Body         []byte
-	HTTPResponse *http.Response
-	JSON400      *ErrorResponse
-	JSON401      *ErrorResponse
-	JSON404      *ErrorResponse
-	JSON500      *ErrorResponse
-}
-
-// Status returns HTTPResponse.Status
-func (r DeleteLLMProxyResp) Status() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Status
-	}
-	return http.StatusText(0)
-}
-
-// StatusCode returns HTTPResponse.StatusCode
-func (r DeleteLLMProxyResp) StatusCode() int {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.StatusCode
-	}
-	return 0
-}
-
-type GetLLMProxyResp struct {
-	Body         []byte
-	HTTPResponse *http.Response
-	JSON200      *LlmProxyDocument
-	JSON400      *ErrorResponse
-	JSON401      *ErrorResponse
-	JSON404      *ErrorResponse
-	JSON500      *ErrorResponse
-}
-
-// Status returns HTTPResponse.Status
-func (r GetLLMProxyResp) Status() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Status
-	}
-	return http.StatusText(0)
-}
-
-// StatusCode returns HTTPResponse.StatusCode
-func (r GetLLMProxyResp) StatusCode() int {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.StatusCode
-	}
-	return 0
-}
-
-type UpdateLLMProxyResp struct {
-	Body         []byte
-	HTTPResponse *http.Response
-	JSON200      *LlmProxyDocument
-	JSON400      *ErrorResponse
-	JSON401      *ErrorResponse
-	JSON404      *ErrorResponse
-	JSON500      *ErrorResponse
-}
-
-// Status returns HTTPResponse.Status
-func (r UpdateLLMProxyResp) Status() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Status
-	}
-	return http.StatusText(0)
-}
-
-// StatusCode returns HTTPResponse.StatusCode
-func (r UpdateLLMProxyResp) StatusCode() int {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.StatusCode
 	}
@@ -12370,76 +12370,6 @@ func (c *ClientWithResponses) CreateLLMProxyWithResponse(ctx context.Context, bo
 	return ParseCreateLLMProxyResp(rsp)
 }
 
-// ListLLMProxyAPIKeysWithResponse request returning *ListLLMProxyAPIKeysResp
-func (c *ClientWithResponses) ListLLMProxyAPIKeysWithResponse(ctx context.Context, id string, params *ListLLMProxyAPIKeysParams, reqEditors ...RequestEditorFn) (*ListLLMProxyAPIKeysResp, error) {
-	rsp, err := c.ListLLMProxyAPIKeys(ctx, id, params, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseListLLMProxyAPIKeysResp(rsp)
-}
-
-// CreateLLMProxyAPIKeyWithBodyWithResponse request with arbitrary body returning *CreateLLMProxyAPIKeyResp
-func (c *ClientWithResponses) CreateLLMProxyAPIKeyWithBodyWithResponse(ctx context.Context, id string, params *CreateLLMProxyAPIKeyParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateLLMProxyAPIKeyResp, error) {
-	rsp, err := c.CreateLLMProxyAPIKeyWithBody(ctx, id, params, contentType, body, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseCreateLLMProxyAPIKeyResp(rsp)
-}
-
-func (c *ClientWithResponses) CreateLLMProxyAPIKeyWithResponse(ctx context.Context, id string, params *CreateLLMProxyAPIKeyParams, body CreateLLMProxyAPIKeyJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateLLMProxyAPIKeyResp, error) {
-	rsp, err := c.CreateLLMProxyAPIKey(ctx, id, params, body, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseCreateLLMProxyAPIKeyResp(rsp)
-}
-
-// RevokeLLMProxyAPIKeyWithResponse request returning *RevokeLLMProxyAPIKeyResp
-func (c *ClientWithResponses) RevokeLLMProxyAPIKeyWithResponse(ctx context.Context, id string, keyName string, params *RevokeLLMProxyAPIKeyParams, reqEditors ...RequestEditorFn) (*RevokeLLMProxyAPIKeyResp, error) {
-	rsp, err := c.RevokeLLMProxyAPIKey(ctx, id, keyName, params, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseRevokeLLMProxyAPIKeyResp(rsp)
-}
-
-// RotateLLMProxyAPIKeyWithBodyWithResponse request with arbitrary body returning *RotateLLMProxyAPIKeyResp
-func (c *ClientWithResponses) RotateLLMProxyAPIKeyWithBodyWithResponse(ctx context.Context, id string, keyName string, params *RotateLLMProxyAPIKeyParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*RotateLLMProxyAPIKeyResp, error) {
-	rsp, err := c.RotateLLMProxyAPIKeyWithBody(ctx, id, keyName, params, contentType, body, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseRotateLLMProxyAPIKeyResp(rsp)
-}
-
-func (c *ClientWithResponses) RotateLLMProxyAPIKeyWithResponse(ctx context.Context, id string, keyName string, params *RotateLLMProxyAPIKeyParams, body RotateLLMProxyAPIKeyJSONRequestBody, reqEditors ...RequestEditorFn) (*RotateLLMProxyAPIKeyResp, error) {
-	rsp, err := c.RotateLLMProxyAPIKey(ctx, id, keyName, params, body, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseRotateLLMProxyAPIKeyResp(rsp)
-}
-
-// GetLLMProxyDeploymentsWithResponse request returning *GetLLMProxyDeploymentsResp
-func (c *ClientWithResponses) GetLLMProxyDeploymentsWithResponse(ctx context.Context, id string, params *GetLLMProxyDeploymentsParams, reqEditors ...RequestEditorFn) (*GetLLMProxyDeploymentsResp, error) {
-	rsp, err := c.GetLLMProxyDeployments(ctx, id, params, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseGetLLMProxyDeploymentsResp(rsp)
-}
-
-// RestoreLLMProxyDeploymentWithResponse request returning *RestoreLLMProxyDeploymentResp
-func (c *ClientWithResponses) RestoreLLMProxyDeploymentWithResponse(ctx context.Context, id string, params *RestoreLLMProxyDeploymentParams, reqEditors ...RequestEditorFn) (*RestoreLLMProxyDeploymentResp, error) {
-	rsp, err := c.RestoreLLMProxyDeployment(ctx, id, params, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseRestoreLLMProxyDeploymentResp(rsp)
-}
-
 // DeleteLLMProxyWithResponse request returning *DeleteLLMProxyResp
 func (c *ClientWithResponses) DeleteLLMProxyWithResponse(ctx context.Context, proxyId string, params *DeleteLLMProxyParams, reqEditors ...RequestEditorFn) (*DeleteLLMProxyResp, error) {
 	rsp, err := c.DeleteLLMProxy(ctx, proxyId, params, reqEditors...)
@@ -12473,6 +12403,76 @@ func (c *ClientWithResponses) UpdateLLMProxyWithResponse(ctx context.Context, pr
 		return nil, err
 	}
 	return ParseUpdateLLMProxyResp(rsp)
+}
+
+// ListLLMProxyAPIKeysWithResponse request returning *ListLLMProxyAPIKeysResp
+func (c *ClientWithResponses) ListLLMProxyAPIKeysWithResponse(ctx context.Context, proxyId string, params *ListLLMProxyAPIKeysParams, reqEditors ...RequestEditorFn) (*ListLLMProxyAPIKeysResp, error) {
+	rsp, err := c.ListLLMProxyAPIKeys(ctx, proxyId, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListLLMProxyAPIKeysResp(rsp)
+}
+
+// CreateLLMProxyAPIKeyWithBodyWithResponse request with arbitrary body returning *CreateLLMProxyAPIKeyResp
+func (c *ClientWithResponses) CreateLLMProxyAPIKeyWithBodyWithResponse(ctx context.Context, proxyId string, params *CreateLLMProxyAPIKeyParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateLLMProxyAPIKeyResp, error) {
+	rsp, err := c.CreateLLMProxyAPIKeyWithBody(ctx, proxyId, params, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateLLMProxyAPIKeyResp(rsp)
+}
+
+func (c *ClientWithResponses) CreateLLMProxyAPIKeyWithResponse(ctx context.Context, proxyId string, params *CreateLLMProxyAPIKeyParams, body CreateLLMProxyAPIKeyJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateLLMProxyAPIKeyResp, error) {
+	rsp, err := c.CreateLLMProxyAPIKey(ctx, proxyId, params, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateLLMProxyAPIKeyResp(rsp)
+}
+
+// RevokeLLMProxyAPIKeyWithResponse request returning *RevokeLLMProxyAPIKeyResp
+func (c *ClientWithResponses) RevokeLLMProxyAPIKeyWithResponse(ctx context.Context, proxyId string, keyName string, params *RevokeLLMProxyAPIKeyParams, reqEditors ...RequestEditorFn) (*RevokeLLMProxyAPIKeyResp, error) {
+	rsp, err := c.RevokeLLMProxyAPIKey(ctx, proxyId, keyName, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseRevokeLLMProxyAPIKeyResp(rsp)
+}
+
+// RotateLLMProxyAPIKeyWithBodyWithResponse request with arbitrary body returning *RotateLLMProxyAPIKeyResp
+func (c *ClientWithResponses) RotateLLMProxyAPIKeyWithBodyWithResponse(ctx context.Context, proxyId string, keyName string, params *RotateLLMProxyAPIKeyParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*RotateLLMProxyAPIKeyResp, error) {
+	rsp, err := c.RotateLLMProxyAPIKeyWithBody(ctx, proxyId, keyName, params, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseRotateLLMProxyAPIKeyResp(rsp)
+}
+
+func (c *ClientWithResponses) RotateLLMProxyAPIKeyWithResponse(ctx context.Context, proxyId string, keyName string, params *RotateLLMProxyAPIKeyParams, body RotateLLMProxyAPIKeyJSONRequestBody, reqEditors ...RequestEditorFn) (*RotateLLMProxyAPIKeyResp, error) {
+	rsp, err := c.RotateLLMProxyAPIKey(ctx, proxyId, keyName, params, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseRotateLLMProxyAPIKeyResp(rsp)
+}
+
+// GetLLMProxyDeploymentsWithResponse request returning *GetLLMProxyDeploymentsResp
+func (c *ClientWithResponses) GetLLMProxyDeploymentsWithResponse(ctx context.Context, proxyId string, params *GetLLMProxyDeploymentsParams, reqEditors ...RequestEditorFn) (*GetLLMProxyDeploymentsResp, error) {
+	rsp, err := c.GetLLMProxyDeployments(ctx, proxyId, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetLLMProxyDeploymentsResp(rsp)
+}
+
+// RestoreLLMProxyDeploymentWithResponse request returning *RestoreLLMProxyDeploymentResp
+func (c *ClientWithResponses) RestoreLLMProxyDeploymentWithResponse(ctx context.Context, proxyId string, params *RestoreLLMProxyDeploymentParams, reqEditors ...RequestEditorFn) (*RestoreLLMProxyDeploymentResp, error) {
+	rsp, err := c.RestoreLLMProxyDeployment(ctx, proxyId, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseRestoreLLMProxyDeploymentResp(rsp)
 }
 
 // ListMCPProxiesWithResponse request returning *ListMCPProxiesResp
@@ -16911,6 +16911,161 @@ func ParseCreateLLMProxyResp(rsp *http.Response) (*CreateLLMProxyResp, error) {
 	return response, nil
 }
 
+// ParseDeleteLLMProxyResp parses an HTTP response from a DeleteLLMProxyWithResponse call
+func ParseDeleteLLMProxyResp(rsp *http.Response) (*DeleteLLMProxyResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &DeleteLLMProxyResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetLLMProxyResp parses an HTTP response from a GetLLMProxyWithResponse call
+func ParseGetLLMProxyResp(rsp *http.Response) (*GetLLMProxyResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetLLMProxyResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest LlmProxyDocument
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseUpdateLLMProxyResp parses an HTTP response from a UpdateLLMProxyWithResponse call
+func ParseUpdateLLMProxyResp(rsp *http.Response) (*UpdateLLMProxyResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &UpdateLLMProxyResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest LlmProxyDocument
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
 // ParseListLLMProxyAPIKeysResp parses an HTTP response from a ListLLMProxyAPIKeysWithResponse call
 func ParseListLLMProxyAPIKeysResp(rsp *http.Response) (*ListLLMProxyAPIKeysResp, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -17229,161 +17384,6 @@ func ParseRestoreLLMProxyDeploymentResp(rsp *http.Response) (*RestoreLLMProxyDep
 			return nil, err
 		}
 		response.JSON409 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON500 = &dest
-
-	}
-
-	return response, nil
-}
-
-// ParseDeleteLLMProxyResp parses an HTTP response from a DeleteLLMProxyWithResponse call
-func ParseDeleteLLMProxyResp(rsp *http.Response) (*DeleteLLMProxyResp, error) {
-	bodyBytes, err := io.ReadAll(rsp.Body)
-	defer func() { _ = rsp.Body.Close() }()
-	if err != nil {
-		return nil, err
-	}
-
-	response := &DeleteLLMProxyResp{
-		Body:         bodyBytes,
-		HTTPResponse: rsp,
-	}
-
-	switch {
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON400 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON401 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON404 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON500 = &dest
-
-	}
-
-	return response, nil
-}
-
-// ParseGetLLMProxyResp parses an HTTP response from a GetLLMProxyWithResponse call
-func ParseGetLLMProxyResp(rsp *http.Response) (*GetLLMProxyResp, error) {
-	bodyBytes, err := io.ReadAll(rsp.Body)
-	defer func() { _ = rsp.Body.Close() }()
-	if err != nil {
-		return nil, err
-	}
-
-	response := &GetLLMProxyResp{
-		Body:         bodyBytes,
-		HTTPResponse: rsp,
-	}
-
-	switch {
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
-		var dest LlmProxyDocument
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON200 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON400 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON401 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON404 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON500 = &dest
-
-	}
-
-	return response, nil
-}
-
-// ParseUpdateLLMProxyResp parses an HTTP response from a UpdateLLMProxyWithResponse call
-func ParseUpdateLLMProxyResp(rsp *http.Response) (*UpdateLLMProxyResp, error) {
-	bodyBytes, err := io.ReadAll(rsp.Body)
-	defer func() { _ = rsp.Body.Close() }()
-	if err != nil {
-		return nil, err
-	}
-
-	response := &UpdateLLMProxyResp{
-		Body:         bodyBytes,
-		HTTPResponse: rsp,
-	}
-
-	switch {
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
-		var dest LlmProxyDocument
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON200 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON400 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON401 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON404 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
 		var dest ErrorResponse

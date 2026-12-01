@@ -3521,6 +3521,24 @@ type ListLLMProxiesParams struct {
 	Offset *int32 `form:"offset,omitempty" json:"offset,omitempty"`
 }
 
+// DeleteLLMProxyParams defines parameters for DeleteLLMProxy.
+type DeleteLLMProxyParams struct {
+	// Project Handle of the project the proxy belongs to.
+	Project string `form:"project" json:"project"`
+}
+
+// GetLLMProxyParams defines parameters for GetLLMProxy.
+type GetLLMProxyParams struct {
+	// Project Handle of the project the proxy belongs to.
+	Project string `form:"project" json:"project"`
+}
+
+// UpdateLLMProxyParams defines parameters for UpdateLLMProxy.
+type UpdateLLMProxyParams struct {
+	// Project Handle of the project the proxy belongs to.
+	Project string `form:"project" json:"project"`
+}
+
 // ListLLMProxyAPIKeysParams defines parameters for ListLLMProxyAPIKeys.
 type ListLLMProxyAPIKeysParams struct {
 	// Project Handle of the project the proxy belongs to.
@@ -3568,24 +3586,6 @@ type RestoreLLMProxyDeploymentParams struct {
 	// GatewayId Gateway UUID
 	GatewayId string `form:"gatewayId" json:"gatewayId"`
 
-	// Project Handle of the project the proxy belongs to.
-	Project string `form:"project" json:"project"`
-}
-
-// DeleteLLMProxyParams defines parameters for DeleteLLMProxy.
-type DeleteLLMProxyParams struct {
-	// Project Handle of the project the proxy belongs to.
-	Project string `form:"project" json:"project"`
-}
-
-// GetLLMProxyParams defines parameters for GetLLMProxy.
-type GetLLMProxyParams struct {
-	// Project Handle of the project the proxy belongs to.
-	Project string `form:"project" json:"project"`
-}
-
-// UpdateLLMProxyParams defines parameters for UpdateLLMProxy.
-type UpdateLLMProxyParams struct {
 	// Project Handle of the project the proxy belongs to.
 	Project string `form:"project" json:"project"`
 }
@@ -3698,14 +3698,14 @@ type RotateLLMProviderAPIKeyJSONRequestBody = RotateLLMAPIKeyRequest
 // CreateLLMProxyJSONRequestBody defines body for CreateLLMProxy for application/json ContentType.
 type CreateLLMProxyJSONRequestBody = LlmProxyDocument
 
+// UpdateLLMProxyJSONRequestBody defines body for UpdateLLMProxy for application/json ContentType.
+type UpdateLLMProxyJSONRequestBody = LlmProxyDocument
+
 // CreateLLMProxyAPIKeyJSONRequestBody defines body for CreateLLMProxyAPIKey for application/json ContentType.
 type CreateLLMProxyAPIKeyJSONRequestBody = CreateLLMAPIKeyRequest
 
 // RotateLLMProxyAPIKeyJSONRequestBody defines body for RotateLLMProxyAPIKey for application/json ContentType.
 type RotateLLMProxyAPIKeyJSONRequestBody = RotateLLMAPIKeyRequest
-
-// UpdateLLMProxyJSONRequestBody defines body for UpdateLLMProxy for application/json ContentType.
-type UpdateLLMProxyJSONRequestBody = LlmProxyDocument
 
 // CreateMCPProxyJSONRequestBody defines body for CreateMCPProxy for application/json ContentType.
 type CreateMCPProxyJSONRequestBody = McpProxyDocument

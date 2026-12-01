@@ -23,6 +23,6 @@ import (
 
 // RegisterLLMProxyDeploymentRoutes mounts the list and restore; a proxy's placement is spec.gateways.
 func RegisterLLMProxyDeploymentRoutes(rr Router, ctrl gwctl.LLMProxyDeploymentController) {
-	rr.HandleFuncWithValidationAndAuthz("POST /llm-proxies/{id}/deployments/restore", gwperm.LLMProxyDeploy, inProject(ctrl.RestoreLLMProxyDeployment))
-	rr.HandleFuncWithValidationAndAuthz("GET /llm-proxies/{id}/deployments", gwperm.LLMProxyRead, inProject(ctrl.GetLLMProxyDeployments))
+	rr.HandleFuncWithValidationAndAuthz("POST /llm-proxies/{proxyId}/deployments/restore", gwperm.LLMProxyDeploy, inProject(ctrl.RestoreLLMProxyDeployment))
+	rr.HandleFuncWithValidationAndAuthz("GET /llm-proxies/{proxyId}/deployments", gwperm.LLMProxyRead, inProject(ctrl.GetLLMProxyDeployments))
 }

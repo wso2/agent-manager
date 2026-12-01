@@ -1388,6 +1388,10 @@ func uniqueGatewayIDs(ids []string) []string {
 const (
 	placementDeployFailed   = "deployment failed"
 	placementUndeployFailed = "removal failed"
+
+	// placementRemovalSkipped is reported for a gateway a proxy update meant to leave when a deploy in the same request
+	// failed: the proxy stays on it.
+	placementRemovalSkipped = "removal skipped because a deployment failed; the proxy is still placed there"
 )
 
 // lookupFailureMessage tells a gateway that does not exist from a lookup that failed.

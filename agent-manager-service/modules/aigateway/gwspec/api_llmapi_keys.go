@@ -378,7 +378,7 @@ func (a *LLMAPIKeysAPIService) CreateLLMProviderAPIKeyExecute(r ApiCreateLLMProv
 type ApiCreateLLMProxyAPIKeyRequest struct {
 	ctx                    context.Context
 	ApiService             *LLMAPIKeysAPIService
-	id                     string
+	proxyId                string
 	project                *string
 	createLLMAPIKeyRequest *CreateLLMAPIKeyRequest
 }
@@ -404,14 +404,14 @@ CreateLLMProxyAPIKey Create an API key for an LLM proxy
 Generates a new API key for an LLM proxy and broadcasts it to all connected gateways. The key is returned only once in the response.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
-	@param id LLM proxy UUID or handle
+	@param proxyId LLM proxy UUID or handle
 	@return ApiCreateLLMProxyAPIKeyRequest
 */
-func (a *LLMAPIKeysAPIService) CreateLLMProxyAPIKey(ctx context.Context, id string) ApiCreateLLMProxyAPIKeyRequest {
+func (a *LLMAPIKeysAPIService) CreateLLMProxyAPIKey(ctx context.Context, proxyId string) ApiCreateLLMProxyAPIKeyRequest {
 	return ApiCreateLLMProxyAPIKeyRequest{
 		ApiService: a,
 		ctx:        ctx,
-		id:         id,
+		proxyId:    proxyId,
 	}
 }
 
@@ -431,8 +431,8 @@ func (a *LLMAPIKeysAPIService) CreateLLMProxyAPIKeyExecute(r ApiCreateLLMProxyAP
 		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
-	localVarPath := localBasePath + "/llm-proxies/{id}/api-keys"
-	localVarPath = strings.Replace(localVarPath, "{"+"id"+"}", url.PathEscape(parameterValueToString(r.id, "id")), -1)
+	localVarPath := localBasePath + "/llm-proxies/{proxyId}/api-keys"
+	localVarPath = strings.Replace(localVarPath, "{"+"proxyId"+"}", url.PathEscape(parameterValueToString(r.proxyId, "proxyId")), -1)
 
 	localVarHeaderParams := make(map[string]string)
 	localVarQueryParams := url.Values{}
@@ -834,7 +834,7 @@ func (a *LLMAPIKeysAPIService) ListLLMProviderAPIKeysExecute(r ApiListLLMProvide
 type ApiListLLMProxyAPIKeysRequest struct {
 	ctx        context.Context
 	ApiService *LLMAPIKeysAPIService
-	id         string
+	proxyId    string
 	project    *string
 }
 
@@ -854,14 +854,14 @@ ListLLMProxyAPIKeys List API keys for an LLM proxy
 Returns the list of API keys for an LLM proxy (masked values only).
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
-	@param id LLM proxy UUID or handle
+	@param proxyId LLM proxy UUID or handle
 	@return ApiListLLMProxyAPIKeysRequest
 */
-func (a *LLMAPIKeysAPIService) ListLLMProxyAPIKeys(ctx context.Context, id string) ApiListLLMProxyAPIKeysRequest {
+func (a *LLMAPIKeysAPIService) ListLLMProxyAPIKeys(ctx context.Context, proxyId string) ApiListLLMProxyAPIKeysRequest {
 	return ApiListLLMProxyAPIKeysRequest{
 		ApiService: a,
 		ctx:        ctx,
-		id:         id,
+		proxyId:    proxyId,
 	}
 }
 
@@ -881,8 +881,8 @@ func (a *LLMAPIKeysAPIService) ListLLMProxyAPIKeysExecute(r ApiListLLMProxyAPIKe
 		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
-	localVarPath := localBasePath + "/llm-proxies/{id}/api-keys"
-	localVarPath = strings.Replace(localVarPath, "{"+"id"+"}", url.PathEscape(parameterValueToString(r.id, "id")), -1)
+	localVarPath := localBasePath + "/llm-proxies/{proxyId}/api-keys"
+	localVarPath = strings.Replace(localVarPath, "{"+"proxyId"+"}", url.PathEscape(parameterValueToString(r.proxyId, "proxyId")), -1)
 
 	localVarHeaderParams := make(map[string]string)
 	localVarQueryParams := url.Values{}
@@ -1263,7 +1263,7 @@ func (a *LLMAPIKeysAPIService) RevokeLLMProviderAPIKeyExecute(r ApiRevokeLLMProv
 type ApiRevokeLLMProxyAPIKeyRequest struct {
 	ctx        context.Context
 	ApiService *LLMAPIKeysAPIService
-	id         string
+	proxyId    string
 	keyName    string
 	project    *string
 }
@@ -1284,15 +1284,15 @@ RevokeLLMProxyAPIKey Revoke an LLM proxy API key
 Revokes an API key for an LLM proxy and broadcasts the revocation to all connected gateways.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
-	@param id LLM proxy UUID
+	@param proxyId LLM proxy UUID
 	@param keyName API key name/identifier
 	@return ApiRevokeLLMProxyAPIKeyRequest
 */
-func (a *LLMAPIKeysAPIService) RevokeLLMProxyAPIKey(ctx context.Context, id string, keyName string) ApiRevokeLLMProxyAPIKeyRequest {
+func (a *LLMAPIKeysAPIService) RevokeLLMProxyAPIKey(ctx context.Context, proxyId string, keyName string) ApiRevokeLLMProxyAPIKeyRequest {
 	return ApiRevokeLLMProxyAPIKeyRequest{
 		ApiService: a,
 		ctx:        ctx,
-		id:         id,
+		proxyId:    proxyId,
 		keyName:    keyName,
 	}
 }
@@ -1310,8 +1310,8 @@ func (a *LLMAPIKeysAPIService) RevokeLLMProxyAPIKeyExecute(r ApiRevokeLLMProxyAP
 		return nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
-	localVarPath := localBasePath + "/llm-proxies/{id}/api-keys/{keyName}"
-	localVarPath = strings.Replace(localVarPath, "{"+"id"+"}", url.PathEscape(parameterValueToString(r.id, "id")), -1)
+	localVarPath := localBasePath + "/llm-proxies/{proxyId}/api-keys/{keyName}"
+	localVarPath = strings.Replace(localVarPath, "{"+"proxyId"+"}", url.PathEscape(parameterValueToString(r.proxyId, "proxyId")), -1)
 	localVarPath = strings.Replace(localVarPath, "{"+"keyName"+"}", url.PathEscape(parameterValueToString(r.keyName, "keyName")), -1)
 
 	localVarHeaderParams := make(map[string]string)
@@ -1757,7 +1757,7 @@ func (a *LLMAPIKeysAPIService) RotateLLMProviderAPIKeyExecute(r ApiRotateLLMProv
 type ApiRotateLLMProxyAPIKeyRequest struct {
 	ctx                    context.Context
 	ApiService             *LLMAPIKeysAPIService
-	id                     string
+	proxyId                string
 	keyName                string
 	project                *string
 	rotateLLMAPIKeyRequest *RotateLLMAPIKeyRequest
@@ -1784,15 +1784,15 @@ RotateLLMProxyAPIKey Rotate an LLM proxy API key
 Generates a new API key value for the given key name and broadcasts the update to all connected gateways. The new key is returned only once in the response.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
-	@param id LLM proxy UUID
+	@param proxyId LLM proxy UUID
 	@param keyName API key name/identifier
 	@return ApiRotateLLMProxyAPIKeyRequest
 */
-func (a *LLMAPIKeysAPIService) RotateLLMProxyAPIKey(ctx context.Context, id string, keyName string) ApiRotateLLMProxyAPIKeyRequest {
+func (a *LLMAPIKeysAPIService) RotateLLMProxyAPIKey(ctx context.Context, proxyId string, keyName string) ApiRotateLLMProxyAPIKeyRequest {
 	return ApiRotateLLMProxyAPIKeyRequest{
 		ApiService: a,
 		ctx:        ctx,
-		id:         id,
+		proxyId:    proxyId,
 		keyName:    keyName,
 	}
 }
@@ -1813,8 +1813,8 @@ func (a *LLMAPIKeysAPIService) RotateLLMProxyAPIKeyExecute(r ApiRotateLLMProxyAP
 		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
-	localVarPath := localBasePath + "/llm-proxies/{id}/api-keys/{keyName}"
-	localVarPath = strings.Replace(localVarPath, "{"+"id"+"}", url.PathEscape(parameterValueToString(r.id, "id")), -1)
+	localVarPath := localBasePath + "/llm-proxies/{proxyId}/api-keys/{keyName}"
+	localVarPath = strings.Replace(localVarPath, "{"+"proxyId"+"}", url.PathEscape(parameterValueToString(r.proxyId, "proxyId")), -1)
 	localVarPath = strings.Replace(localVarPath, "{"+"keyName"+"}", url.PathEscape(parameterValueToString(r.keyName, "keyName")), -1)
 
 	localVarHeaderParams := make(map[string]string)

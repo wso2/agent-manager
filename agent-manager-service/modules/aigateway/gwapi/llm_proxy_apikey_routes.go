@@ -23,8 +23,8 @@ import (
 
 // RegisterLLMProxyAPIKeyRoutes registers API key routes for LLM proxies
 func RegisterLLMProxyAPIKeyRoutes(rr Router, ctrl gwctl.LLMProxyAPIKeyController) {
-	rr.HandleFuncWithValidationAndAuthz("GET /llm-proxies/{id}/api-keys", gwperm.LLMProxyAPIKeyManage, inProject(ctrl.ListAPIKeys))
-	rr.HandleFuncWithValidationAndAuthz("POST /llm-proxies/{id}/api-keys", gwperm.LLMProxyAPIKeyManage, inProject(ctrl.CreateAPIKey))
-	rr.HandleFuncWithValidationAndAuthz("DELETE /llm-proxies/{id}/api-keys/{keyName}", gwperm.LLMProxyAPIKeyManage, inProject(ctrl.RevokeAPIKey))
-	rr.HandleFuncWithValidationAndAuthz("PUT /llm-proxies/{id}/api-keys/{keyName}", gwperm.LLMProxyAPIKeyManage, inProject(ctrl.RotateAPIKey))
+	rr.HandleFuncWithValidationAndAuthz("GET /llm-proxies/{proxyId}/api-keys", gwperm.LLMProxyAPIKeyManage, inProject(ctrl.ListAPIKeys))
+	rr.HandleFuncWithValidationAndAuthz("POST /llm-proxies/{proxyId}/api-keys", gwperm.LLMProxyAPIKeyManage, inProject(ctrl.CreateAPIKey))
+	rr.HandleFuncWithValidationAndAuthz("DELETE /llm-proxies/{proxyId}/api-keys/{keyName}", gwperm.LLMProxyAPIKeyManage, inProject(ctrl.RevokeAPIKey))
+	rr.HandleFuncWithValidationAndAuthz("PUT /llm-proxies/{proxyId}/api-keys/{keyName}", gwperm.LLMProxyAPIKeyManage, inProject(ctrl.RotateAPIKey))
 }

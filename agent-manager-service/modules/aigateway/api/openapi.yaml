@@ -3272,9 +3272,9 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
 
-  /llm-proxies/{id}/deployments:
+  /llm-proxies/{proxyId}/deployments:
     parameters:
-      - name: id
+      - name: proxyId
         in: path
         required: true
         description: Proxy handle
@@ -3347,9 +3347,9 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
 
-  /llm-proxies/{id}/deployments/restore:
+  /llm-proxies/{proxyId}/deployments/restore:
     parameters:
-      - name: id
+      - name: proxyId
         in: path
         required: true
         description: Proxy handle
@@ -3421,9 +3421,9 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
 
-  /llm-proxies/{id}/api-keys:
+  /llm-proxies/{proxyId}/api-keys:
     parameters:
-      - name: id
+      - name: proxyId
         in: path
         required: true
         description: LLM proxy UUID or handle
@@ -3518,9 +3518,9 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
 
-  /llm-proxies/{id}/api-keys/{keyName}:
+  /llm-proxies/{proxyId}/api-keys/{keyName}:
     parameters:
-      - name: id
+      - name: proxyId
         in: path
         required: true
         description: LLM proxy UUID

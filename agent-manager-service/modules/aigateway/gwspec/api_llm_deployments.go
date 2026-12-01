@@ -192,7 +192,7 @@ func (a *LLMDeploymentsAPIService) GetLLMProviderDeploymentsExecute(r ApiGetLLMP
 type ApiGetLLMProxyDeploymentsRequest struct {
 	ctx        context.Context
 	ApiService *LLMDeploymentsAPIService
-	id         string
+	proxyId    string
 	project    *string
 	gatewayId  *string
 	status     *string
@@ -226,14 +226,14 @@ GetLLMProxyDeployments Get LLM proxy deployments
 Retrieve all deployments for an LLM proxy
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
-	@param id Proxy handle
+	@param proxyId Proxy handle
 	@return ApiGetLLMProxyDeploymentsRequest
 */
-func (a *LLMDeploymentsAPIService) GetLLMProxyDeployments(ctx context.Context, id string) ApiGetLLMProxyDeploymentsRequest {
+func (a *LLMDeploymentsAPIService) GetLLMProxyDeployments(ctx context.Context, proxyId string) ApiGetLLMProxyDeploymentsRequest {
 	return ApiGetLLMProxyDeploymentsRequest{
 		ApiService: a,
 		ctx:        ctx,
-		id:         id,
+		proxyId:    proxyId,
 	}
 }
 
@@ -253,8 +253,8 @@ func (a *LLMDeploymentsAPIService) GetLLMProxyDeploymentsExecute(r ApiGetLLMProx
 		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
-	localVarPath := localBasePath + "/llm-proxies/{id}/deployments"
-	localVarPath = strings.Replace(localVarPath, "{"+"id"+"}", url.PathEscape(parameterValueToString(r.id, "id")), -1)
+	localVarPath := localBasePath + "/llm-proxies/{proxyId}/deployments"
+	localVarPath = strings.Replace(localVarPath, "{"+"proxyId"+"}", url.PathEscape(parameterValueToString(r.proxyId, "proxyId")), -1)
 
 	localVarHeaderParams := make(map[string]string)
 	localVarQueryParams := url.Values{}
@@ -550,7 +550,7 @@ func (a *LLMDeploymentsAPIService) RestoreLLMProviderDeploymentExecute(r ApiRest
 type ApiRestoreLLMProxyDeploymentRequest struct {
 	ctx          context.Context
 	ApiService   *LLMDeploymentsAPIService
-	id           string
+	proxyId      string
 	project      *string
 	deploymentId *string
 	gatewayId    *string
@@ -584,14 +584,14 @@ RestoreLLMProxyDeployment Restore an LLM proxy deployment
 Point the gateway back at an earlier deployment, whatever the current deployment's status. It cancels a redeploy that is still owed.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
-	@param id Proxy handle
+	@param proxyId Proxy handle
 	@return ApiRestoreLLMProxyDeploymentRequest
 */
-func (a *LLMDeploymentsAPIService) RestoreLLMProxyDeployment(ctx context.Context, id string) ApiRestoreLLMProxyDeploymentRequest {
+func (a *LLMDeploymentsAPIService) RestoreLLMProxyDeployment(ctx context.Context, proxyId string) ApiRestoreLLMProxyDeploymentRequest {
 	return ApiRestoreLLMProxyDeploymentRequest{
 		ApiService: a,
 		ctx:        ctx,
-		id:         id,
+		proxyId:    proxyId,
 	}
 }
 
@@ -611,8 +611,8 @@ func (a *LLMDeploymentsAPIService) RestoreLLMProxyDeploymentExecute(r ApiRestore
 		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
-	localVarPath := localBasePath + "/llm-proxies/{id}/deployments/restore"
-	localVarPath = strings.Replace(localVarPath, "{"+"id"+"}", url.PathEscape(parameterValueToString(r.id, "id")), -1)
+	localVarPath := localBasePath + "/llm-proxies/{proxyId}/deployments/restore"
+	localVarPath = strings.Replace(localVarPath, "{"+"proxyId"+"}", url.PathEscape(parameterValueToString(r.proxyId, "proxyId")), -1)
 
 	localVarHeaderParams := make(map[string]string)
 	localVarQueryParams := url.Values{}
