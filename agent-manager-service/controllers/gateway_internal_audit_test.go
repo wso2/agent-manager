@@ -28,6 +28,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/wso2/agent-manager/agent-manager-service/audit"
+	"github.com/wso2/agent-manager/agent-manager-service/services"
 )
 
 func withFreshGatewayAuthLimiter(t *testing.T) {
@@ -118,6 +119,29 @@ func TestRecordGatewayAuthFailure_ReportsSuppressedCount(t *testing.T) {
 	assert.Equal(t, 1, rec.events[1].Details["suppressedCount"])
 }
 
+func TestAuthenticateGateway_RejectsMissingAndInvalidKeys(t *testing.T) {
+	c := &gatewayInternalController{gatewayService: &services.PlatformGatewayService{}}
+	for reason, key := range map[string]string{"missing-api-key": "", "invalid-api-key": "not-a-key"} {
+		t.Run(reason, func(t *testing.T) {
+			withFreshGatewayAuthLimiter(t)
+			rec := &capturingRecorder{}
+			r := authFailureRequest(rec, "10.0.0.1", "")
+			if key != "" {
+				r.Header.Set("api-key", key)
+			}
+			w := httptest.NewRecorder()
+
+			_, ok := c.authenticateGateway(w, r, "internal-read")
+
+			assert.False(t, ok)
+			assert.Equal(t, http.StatusUnauthorized, w.Code)
+			require.Len(t, rec.events, 1)
+			assert.Equal(t, reason, rec.events[0].Details["reason"])
+			assert.Equal(t, key != "", rec.events[0].Details["authHeader"])
+		})
+	}
+}
+
 func TestCoalescer_BoundsKeys(t *testing.T) {
 	c := &coalescer{window: time.Minute, seen: map[string]*coalesced{}}
 	for i := range maxCoalescedKeys {
@@ -128,6 +152,29 @@ func TestCoalescer_BoundsKeys(t *testing.T) {
 
 	assert.False(t, emit)
 	assert.Len(t, c.seen, maxCoalescedKeys)
+}
+
+func TestConnect_RecordsRejectedKeys(t *testing.T) {
+	ctrl := &websocketController{gatewayService: &services.PlatformGatewayService{}}
+	for reason, key := range map[string]string{"missing-api-key": "", "invalid-api-key": "not-a-key"} {
+		t.Run(reason, func(t *testing.T) {
+			withFreshGatewayAuthLimiter(t)
+			rec := &capturingRecorder{}
+			r := authFailureRequest(rec, "10.0.0.1", "")
+			if key != "" {
+				r.Header.Set("api-key", key)
+			}
+			w := httptest.NewRecorder()
+
+			ctrl.Connect(w, r)
+
+			assert.Equal(t, http.StatusUnauthorized, w.Code)
+			require.Len(t, rec.events, 1)
+			assert.Equal(t, audit.ActionAuthnFailure, rec.events[0].Action)
+			assert.Equal(t, reason, rec.events[0].Details["reason"])
+			assert.Equal(t, key != "", rec.events[0].Details["authHeader"])
+		})
+	}
 }
 
 // No forwarding header lets one peer record a failure twice in a window.
