@@ -31,6 +31,7 @@ from datetime import datetime, timezone
 from unittest.mock import MagicMock, patch
 
 import pytest
+import requests
 
 from main import (
     parse_args,
@@ -38,6 +39,9 @@ from main import (
     publish_scores,
     OAuth2TokenManager,
     TRACE_FETCH_PAGE_SIZE,
+    PUBLISH_BATCH_SIZE,
+    PUBLISH_INITIAL_BACKOFF,
+    PUBLISH_MAX_RETRIES,
     _eval_template,
     _load_custom_code_evaluator,
     _create_custom_llm_judge,
@@ -543,6 +547,73 @@ class TestPublishScores:
         assert ind[0]["traceId"] == "trace-1"
         assert ind[0]["score"] == 0.95
         assert ind[0]["explanation"] == "Within limits"
+
+    @patch("main.requests.post")
+    def test_large_runs_are_published_in_batches(self, mock_post):
+        """Each request stays under agent-manager's body cap and carries every evaluator."""
+        mock_post.return_value = MagicMock(status_code=200)
+        ts = datetime(2026, 1, 15, 10, 30, 0, tzinfo=timezone.utc)
+        total = 2 * PUBLISH_BATCH_SIZE + 1
+        scores = {
+            "Latency Check": _make_evaluator_summary(
+                "Latency Check",
+                "trace",
+                scores=[_make_evaluator_score(f"trace-{i}", 0.5, timestamp=ts) for i in range(total)],
+                aggregated_scores={"mean": 0.5},
+            ),
+        }
+
+        assert publish_scores(self.MONITOR_ID, self.RUN_ID, scores, {}, self.API_ENDPOINT, self._make_token_manager())
+
+        payloads = [call[1]["json"] for call in mock_post.call_args_list]
+        assert [len(p["individualScores"]) for p in payloads] == [PUBLISH_BATCH_SIZE, PUBLISH_BATCH_SIZE, 1]
+        assert all(len(p["aggregatedScores"]) == 1 for p in payloads)
+        sent = [item["traceId"] for p in payloads for item in p["individualScores"]]
+        assert sent == [f"trace-{i}" for i in range(total)]
+
+    def _run_of(self, count):
+        ts = datetime(2026, 1, 15, 10, 30, 0, tzinfo=timezone.utc)
+        return {
+            "Latency Check": _make_evaluator_summary(
+                "Latency Check",
+                "trace",
+                scores=[_make_evaluator_score(f"trace-{i}", 0.5, timestamp=ts) for i in range(count)],
+                aggregated_scores={"mean": 0.5},
+            ),
+        }
+
+    @patch("main.time.sleep")
+    @patch("main.requests.post")
+    def test_a_batch_failing_after_retries_fails_the_publish(self, mock_post, mock_sleep):
+        """Server errors are retried with backoff, and a batch that still fails stops the publish."""
+        error = requests.exceptions.HTTPError(response=MagicMock(status_code=500, text="boom"))
+        mock_post.return_value = MagicMock(raise_for_status=MagicMock(side_effect=error))
+
+        assert not publish_scores(
+            self.MONITOR_ID,
+            self.RUN_ID,
+            self._run_of(2 * PUBLISH_BATCH_SIZE),
+            {},
+            self.API_ENDPOINT,
+            self._make_token_manager(),
+        )
+        assert mock_post.call_count == PUBLISH_MAX_RETRIES
+        assert [c.args[0] for c in mock_sleep.call_args_list] == [
+            PUBLISH_INITIAL_BACKOFF * 2**i for i in range(PUBLISH_MAX_RETRIES - 1)
+        ]
+
+    @pytest.mark.parametrize("status", [400, 413, 499])
+    @patch("main.time.sleep")
+    @patch("main.requests.post")
+    def test_client_errors_are_not_retried(self, mock_post, mock_sleep, status):
+        error = requests.exceptions.HTTPError(response=MagicMock(status_code=status, text="no"))
+        mock_post.return_value = MagicMock(raise_for_status=MagicMock(side_effect=error))
+
+        assert not publish_scores(
+            self.MONITOR_ID, self.RUN_ID, self._run_of(1), {}, self.API_ENDPOINT, self._make_token_manager()
+        )
+        assert mock_post.call_count == 1
+        mock_sleep.assert_not_called()
 
     @patch("main.requests.post")
     def test_multi_level_scores(self, mock_post):

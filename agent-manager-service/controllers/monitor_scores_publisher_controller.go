@@ -51,6 +51,10 @@ func NewMonitorScoresPublisherController(
 	}
 }
 
+// maxPublishScoresBytes caps a score publish. The evaluation job sends a run's
+// scores in batches well under it.
+const maxPublishScoresBytes = 16 << 20
+
 // PublishScores handles POST /monitors/{monitorId}/runs/{runId}/scores
 // Accepts evaluation scores from the Python runner and stores them in the database
 func (c *monitorScoresPublisherController) PublishScores(w http.ResponseWriter, r *http.Request) {
@@ -71,8 +75,13 @@ func (c *monitorScoresPublisherController) PublishScores(w http.ResponseWriter, 
 
 	// Parse request body
 	var req models.PublishScoresRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxPublishScoresBytes)).Decode(&req); err != nil {
 		log.Warn("Failed to parse publish scores request", "error", err)
+		var tooLarge *http.MaxBytesError
+		if errors.As(err, &tooLarge) {
+			utils.WriteErrorResponse(w, http.StatusRequestEntityTooLarge, "Request body is too large")
+			return
+		}
 		utils.WriteErrorResponse(w, http.StatusBadRequest, "Invalid request body")
 		return
 	}
