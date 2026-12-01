@@ -139,18 +139,20 @@ set_layout() {
 	AMP="$BIN_DIR/amp"
 }
 
-public_url() {
+# Sets PUBLIC_URL once, before anything changes. It runs in the main shell, not a
+# command substitution, so a failure here stops the installer.
+resolve_public_url() {
 	if [ -n "${AMP_PUBLIC_URL:-}" ]; then
-		printf '%s' "${AMP_PUBLIC_URL%/}"
+		PUBLIC_URL="${AMP_PUBLIC_URL%/}"
 		return
 	fi
 	# On a re-run, the URL already in amp.yaml wins over a detected one, so the
 	# gateway and console URLs keep matching the address people use.
 	if [ -f "$CONFIG" ]; then
-		[ -r "$CONFIG" ] || fail "$CONFIG exists but can't be read; run the installer as the user that owns it"
-		kept=$(sed -n 's/^[[:space:]]*public_url:[[:space:]]*//p' "$CONFIG" | head -1 | tr -d "\"'" | sed 's/[[:space:]]*#.*$//; s/[[:space:]]*$//')
+		config_text=$(cat "$CONFIG") || fail "$CONFIG exists but can't be read; run the installer as the user that owns it"
+		kept=$(printf '%s\n' "$config_text" | sed -n 's/^[[:space:]]*public_url:[[:space:]]*//p' | head -1 | tr -d "\"'" | sed 's/[[:space:]]*#.*$//; s/[[:space:]]*$//')
 		if [ -n "$kept" ]; then
-			printf '%s' "${kept%/}"
+			PUBLIC_URL="${kept%/}"
 			return
 		fi
 	fi
@@ -160,7 +162,7 @@ public_url() {
 		ip=$(hostname -I 2>/dev/null | awk '{ print $1 }')
 		[ -n "$ip" ] && host="$ip"
 	fi
-	printf 'http://%s:%s' "$host" "$API_PORT"
+	PUBLIC_URL="http://$host:$API_PORT"
 }
 
 url_host() { # URL: its host, keeping an IPv6 address's brackets ([2001:db8::1])
@@ -264,7 +266,7 @@ write_config() {
 # The installer writes this file once and keeps it on upgrades. Ports and the
 # gateway connection are in amp.env next to it, which the installer manages.
 server:
-  public_url: $(public_url)
+  public_url: $PUBLIC_URL
 auth:
   # Sign-in checks passwords against a local users file. Use "idp" with an
   # identity provider for anything shared.
@@ -280,7 +282,7 @@ EOF
 # an EnvironmentFile; the launchd agent sources it. Values are double-quoted, which
 # both accept, because macOS paths have spaces (Application Support).
 write_env() {
-	gw_host="$(url_host "$(public_url)")"
+	gw_host="$(url_host "$PUBLIC_URL")"
 	cat > "$ENV_FILE" <<EOF
 AMP_CONFIG="$CONFIG"
 AMP_DATA_DIR="$DATA_DIR"
@@ -307,7 +309,7 @@ EOF
 # setting amp serve uses must not be set, because init is what creates that file.
 run_init() {
 	log "Generating secrets and the gateway configuration"
-	gw_host="$(url_host "$(public_url)")"
+	gw_host="$(url_host "$PUBLIC_URL")"
 	owner=""
 	gw_owner=""
 	if [ "$OS" = linux ]; then
@@ -462,7 +464,7 @@ summary() {
 
 AMP $VERSION is running.
 
-  Console:   $(public_url)   (sign in as admin)
+  Console:   $PUBLIC_URL   (sign in as admin)
   Password:  ${run_as}env AMP_CONFIG="$CONFIG" AMP_DATA_DIR="$DATA_DIR" "$AMP" secret show admin-password
   Gateway:   port $GATEWAY_PORT, for agent traffic
   Settings:  $CONFIG
@@ -481,6 +483,7 @@ main() {
 	check_prereqs
 	check_ports
 	set_layout
+	resolve_public_url
 	check_ports_free
 	resolve_version
 	download
