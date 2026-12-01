@@ -110,6 +110,9 @@ services:
       # its secret, scan commands stay off and the service still starts.
       - AMP_SHADOW_RUNNER_CLIENT_ID=amp-shadow-scan-client
       - AMP_SHADOW_RUNNER_CLIENT_SECRET
+      # The scan command runs on this machine's Docker, so it uses the runner
+      # image built from this checkout (the amp-shadow-runner service below).
+      - AMP_SHADOW_RUNNER_IMAGE=${AMP_SHADOW_RUNNER_IMAGE:-amp-shadow-runner:dev}
       - IDP_CLIENT_ID=amp-api-client
       # For direct Compose startup, provide both client values in the environment or .env.
       - IDP_CLIENT_SECRET
@@ -194,6 +197,17 @@ services:
       - "thunder.amp.localhost:host-gateway"
       # API Platform Gateway runtime for agent endpoint access
       - "api-platform-gateway.amp.localhost:host-gateway"
+
+  # Shadow agent runner: build only. It builds amp-shadow-runner:dev, the image
+  # of the source code scan command, from this checkout; the command is run
+  # by hand, never by Compose. The profile keeps `docker compose up` from
+  # starting it; started anyway, it prints its help and exits.
+  amp-shadow-runner:
+    build:
+      context: ../shadow-agent-runner
+    image: amp-shadow-runner:dev
+    profiles: ["runner-build"]
+    network_mode: none
 
 volumes:
   postgres_data:

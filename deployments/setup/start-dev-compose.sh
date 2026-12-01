@@ -37,6 +37,12 @@ fi
 export IDP_CLIENT_SECRET THUNDER_CLIENT_SECRET AMP_SHADOW_RUNNER_CLIENT_SECRET
 compose=(docker compose -f "$SCRIPT_DIR/../docker-compose.yml")
 "${compose[@]}" build agent-manager-service
+# The source code scan command's image (amp-shadow-runner:dev), built from this
+# checkout. A failed build does not stop the stack: scan commands would then
+# name an image that is not built.
+if ! "${compose[@]}" build amp-shadow-runner; then
+    echo "WARNING: could not build the amp-shadow-runner:dev image; source code scan commands will name an image that is not built." >&2
+fi
 # Keys volumes created by the earlier root-run image are owned by root; hand them
 # to the runtime user. Safe to repeat on a volume that is already migrated.
 # A plain docker run mounts only the volume, so it does not clash with a running

@@ -164,14 +164,40 @@ func TestShadowRunnerClientConflicts(t *testing.T) {
 }
 
 func TestShadowRunnerImage(t *testing.T) {
-	for in, want := range map[string]string{
-		"":                       defaultShadowRunnerImage,
-		"   ":                    defaultShadowRunnerImage,
-		" registry.example/r:1 ": "registry.example/r:1",
-	} {
-		if got := shadowRunnerImage(in); got != want {
-			t.Errorf("shadowRunnerImage(%q) = %q, want %q", in, got, want)
-		}
+	tests := []struct {
+		name    string
+		env     string
+		version string
+		want    string
+	}{
+		{name: "the env wins, trimmed", env: " registry.example/r:1 ", version: "v1.1.0", want: "registry.example/r:1"},
+		{name: "the env wins on a source build", env: "amp-shadow-runner:dev", version: "dev", want: "amp-shadow-runner:dev"},
+		{name: "release", version: "v1.1.0", want: "ghcr.io/wso2/amp-shadow-runner:v1.1.0"},
+		{name: "release candidate", version: "v1.1.0-rc1", want: "ghcr.io/wso2/amp-shadow-runner:v1.1.0-rc1"},
+		{name: "calendar release", env: "   ", version: "v2026.11.0", want: "ghcr.io/wso2/amp-shadow-runner:v2026.11.0"},
+		{name: "nightly", version: "0.0.0-dev-20261201", want: "ghcr.io/wso2/amp-shadow-runner:0.0.0-dev-20261201"},
+		{
+			name: "nightly dry run", version: "0.0.0-dryrun-20261201-12345678",
+			want: "ghcr.io/wso2/amp-shadow-runner:0.0.0-dryrun-20261201-12345678",
+		},
+		{
+			name: "dev build", version: "0.0.0-snapshot-20261201-f9f5fc0",
+			want: "ghcr.io/wso2/amp-shadow-runner:0.0.0-snapshot-20261201-f9f5fc0",
+		},
+		{name: "source build", version: "dev", want: ""},
+		{name: "no version", version: "", want: ""},
+		{name: "branch build", version: "main-abc1234", want: ""},
+		{name: "no v prefix", version: "1.2.3", want: ""},
+		{name: "two-part version", version: "v1.2", want: ""},
+		{name: "unknown 0.0.0 kind", version: "0.0.0-local-20261201", want: ""},
+		{name: "trailing text", version: "v1.2.3 latest", want: ""},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := shadowRunnerImage(tc.env, tc.version); got != tc.want {
+				t.Errorf("shadowRunnerImage(%q, %q) = %q, want %q", tc.env, tc.version, got, tc.want)
+			}
+		})
 	}
 }
 
