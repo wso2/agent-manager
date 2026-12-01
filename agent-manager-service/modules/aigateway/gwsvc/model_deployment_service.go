@@ -443,6 +443,56 @@ type ModelAPIKeyService struct {
 	repo        gwrepo.ModelRepository
 	apiKeyRepo  gwrepo.APIKeyRepository
 	broadcaster apiKeyBroadcaster
+	// bindings lists the organization's agent model bindings, to name the configuration that owns an agent key.
+	bindings func(ctx context.Context, ouID string) ([]ModelBindingUse, error)
+}
+
+// SetBindingLookup sets how key listings find the agent model configuration that owns each agent key.
+func (s *ModelAPIKeyService) SetBindingLookup(fn func(ctx context.Context, ouID string) ([]ModelBindingUse, error)) {
+	s.bindings = fn
+}
+
+// refuseAgentManaged refuses to change a key AMP issued to an agent's model configuration through the Model's own
+// key routes: the configuration rotates, revokes and reissues it (its key routes), and deleting the configuration
+// revokes it. A key that doesn't exist is not refused here; the operation reports it.
+func (s *ModelAPIKeyService) refuseAgentManaged(modelID uuid.UUID, keyName string) error {
+	if keyName == "" {
+		return nil
+	}
+	k, err := s.apiKeyRepo.GetByArtifactAndName(modelID.String(), keyName)
+	switch {
+	case errors.Is(err, gorm.ErrRecordNotFound):
+		return nil
+	case err != nil:
+		return fmt.Errorf("failed to look up API key %s: %w", keyName, err)
+	case k.Purpose == gwmodels.APIKeyPurposeConsoleManaged:
+		return fmt.Errorf("%w: %s; rotate, revoke or reissue it from that agent's model configuration", gwerr.ErrModelKeyAgentManaged, keyName)
+	}
+	return nil
+}
+
+// CreateUserAPIKey is a create through the Model's key routes: it can't replace an agent-managed key by its name.
+func (s *ModelAPIKeyService) CreateUserAPIKey(ctx context.Context, ouID string, modelID uuid.UUID, req *gwmodels.CreateAPIKeyRequest) (*gwmodels.CreateAPIKeyResponse, error) {
+	if err := s.refuseAgentManaged(modelID, createdKeyName(req)); err != nil {
+		return nil, err
+	}
+	return s.CreateAPIKey(ctx, ouID, modelID, req)
+}
+
+// RotateUserAPIKey is a rotate through the Model's key routes: agent-managed keys are refused.
+func (s *ModelAPIKeyService) RotateUserAPIKey(ctx context.Context, ouID string, modelID uuid.UUID, keyName string, req *gwmodels.RotateAPIKeyRequest) (*gwmodels.CreateAPIKeyResponse, error) {
+	if err := s.refuseAgentManaged(modelID, keyName); err != nil {
+		return nil, err
+	}
+	return s.RotateAPIKey(ctx, ouID, modelID, keyName, req)
+}
+
+// RevokeUserAPIKey is a revoke through the Model's key routes: agent-managed keys are refused.
+func (s *ModelAPIKeyService) RevokeUserAPIKey(ctx context.Context, ouID string, modelID uuid.UUID, keyName string) error {
+	if err := s.refuseAgentManaged(modelID, keyName); err != nil {
+		return err
+	}
+	return s.RevokeAPIKey(ctx, ouID, modelID, keyName)
 }
 
 // NewModelAPIKeyService creates the Model API key service.
@@ -501,7 +551,23 @@ func (s *ModelAPIKeyService) ListAPIKeys(ctx context.Context, ouID string, model
 	if err != nil {
 		return nil, fmt.Errorf("failed to list API keys: %w", err)
 	}
-	return &gwmodels.ListAPIKeysResponse{Keys: gwmodels.ToModelAPIKeyInfos(stored)}, nil
+	keys := gwmodels.ToModelAPIKeyInfos(stored)
+	if s.bindings != nil {
+		uses, err := s.bindings(ctx, ouID)
+		if err != nil {
+			return nil, err
+		}
+		owner := map[string]*gwmodels.APIKeyManagedBy{}
+		for _, u := range uses {
+			if u.ModelID == modelID && u.KeyName != "" {
+				owner[u.KeyName] = &gwmodels.APIKeyManagedBy{AgentName: u.AgentID, ConfigurationName: u.Config}
+			}
+		}
+		for i := range keys {
+			keys[i].ManagedBy = owner[keys[i].Name]
+		}
+	}
+	return &gwmodels.ListAPIKeysResponse{Keys: keys}, nil
 }
 
 // CreateAPIKey creates a Model key and sends it to the gateways.

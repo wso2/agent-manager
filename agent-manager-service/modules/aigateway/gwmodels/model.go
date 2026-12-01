@@ -159,7 +159,6 @@ type ModelEndpointConfig struct {
 	Handle        string                     `json:"handle"`
 	Version       string                     `json:"version"`
 	Context       string                     `json:"context"`
-	VHost         *string                    `json:"vhost,omitempty"`
 	InboundFormat string                     `json:"inboundFormat"`
 	Security      ModelEndpointSecurity      `json:"security"`
 	Transformers  []ModelEndpointTransformer `json:"transformers,omitempty"`

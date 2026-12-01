@@ -36,12 +36,11 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 )
 
-// Model routers the gateway build ships. A Model with two or more targets names one of them.
-var modelRouters = map[string]bool{
-	"model-round-robin":          true,
-	"model-weighted-round-robin": true,
-	"llm-header-router":          true,
-	"typesafe-jev-model-routing": true,
+// Model routers the gateway build ships at v1, by the version a Model must name. llm-header-router and
+// typesafe-jev-model-routing ship only at v0 (gateway build.yaml), so they are left out until they reach v1.
+var modelRouters = map[string]string{
+	"model-round-robin":          "v1",
+	"model-weighted-round-robin": "v1",
 }
 
 // defaultEndpointTemplates are the provider templates the gateway-provisioned `openai` endpoint can serve: its own
@@ -71,6 +70,9 @@ type ModelInput struct {
 	Routing       *gwmodels.ModelRouting
 	Policies      []gwmodels.GatewayPolicy
 	FaultPolicies []gwmodels.GatewayPolicy
+	// Force applies an update that would break agents bound to the Model (a changed modelName, or a dropped
+	// endpoint they call); without it such an update is refused.
+	Force bool
 }
 
 // ModelTargetInput is one target as a request names it.
@@ -87,12 +89,14 @@ type ModelEndpointInput struct {
 	Description     string
 	Version         string
 	Context         string
-	VHost           *string
 	InboundFormat   string
 	SecurityEnabled *bool
 	Transformers    []gwmodels.ModelEndpointTransformer
 	TransformersSet bool
 	Policies        []gwmodels.GatewayPolicy
+	// Force applies an update that would break agents bound through the endpoint (a changed context, inbound
+	// format or API key setting); without it such an update is refused.
+	Force bool
 }
 
 // ModelView is a Model with what a response shows next to it.
@@ -103,6 +107,8 @@ type ModelView struct {
 	Gateways  []string
 	// Placement is each gateway the Model is placed on, with its status there.
 	Placement []gwmodels.DeploymentSummary
+	// Affected lists the agent bindings a forced update broke; empty otherwise.
+	Affected []gwerr.BoundAgentUse
 }
 
 // ModelEndpointView is a model endpoint, or the reserved one (Endpoint nil), with where clients reach it.
@@ -113,6 +119,8 @@ type ModelEndpointView struct {
 	BaseURLs  []ModelEndpointBaseURL
 	// Placement is each gateway a stored endpoint is placed on, with its status there; nil for the reserved one.
 	Placement []gwmodels.DeploymentSummary
+	// Affected lists the agent bindings a forced update broke; empty otherwise.
+	Affected []gwerr.BoundAgentUse
 }
 
 // ModelEndpointBaseURL is where clients call an endpoint on one gateway.
@@ -132,6 +140,8 @@ type ModelService struct {
 	core           *reconcile.Core
 	// inUse reports the agent model configurations that use a Model; nil when there are none to check.
 	inUse func(ctx context.Context, ouID string, modelID uuid.UUID) ([]string, error)
+	// bindings lists an organization's agent model bindings; nil when there are none to check.
+	bindings func(ctx context.Context, ouID string) ([]ModelBindingUse, error)
 	// targetKeys, when set, revokes the provider keys a Model no longer needs.
 	targetKeys *ModelTargetKeys
 }
@@ -148,6 +158,40 @@ func NewModelService(
 	core *reconcile.Core,
 ) *ModelService {
 	return &ModelService{repo: repo, deploymentRepo: deploymentRepo, gatewayRepo: gatewayRepo, tx: tx, core: core}
+}
+
+// SetBindingLookup sets how Model and endpoint updates find the agent bindings a change would break.
+func (s *ModelService) SetBindingLookup(fn func(ctx context.Context, ouID string) ([]ModelBindingUse, error)) {
+	s.bindings = fn
+}
+
+// boundUses returns the agent bindings that match, with each Model's handle filled in.
+func (s *ModelService) boundUses(ctx context.Context, ouID string, match func(ModelBindingUse) bool) ([]gwerr.BoundAgentUse, error) {
+	if s.bindings == nil {
+		return nil, nil
+	}
+	all, err := s.bindings(ctx, ouID)
+	if err != nil {
+		return nil, err
+	}
+	handles := map[uuid.UUID]string{}
+	var out []gwerr.BoundAgentUse
+	for _, b := range all {
+		if !match(b) {
+			continue
+		}
+		handle, ok := handles[b.ModelID]
+		if !ok {
+			m, err := s.repo.GetModel(ctx, ouID, b.ModelID)
+			if err != nil {
+				return nil, fmt.Errorf("failed to get model %s: %w", b.ModelID, err)
+			}
+			handle = m.Configuration.Handle
+			handles[b.ModelID] = handle
+		}
+		out = append(out, gwerr.BoundAgentUse{AgentName: b.AgentID, ConfigurationName: b.Config, Model: handle, Endpoint: b.Endpoint})
+	}
+	return out, nil
 }
 
 // SetInUseCheck sets how a Model delete finds the agent model configurations still using it.
@@ -255,11 +299,12 @@ func (s *ModelService) validateModel(
 		return nil, nil, invalid("routing is required when a model has more than one target")
 	}
 	if in.Routing != nil {
-		if !modelRouters[in.Routing.Policy.Name] {
-			return nil, nil, invalid("routing.policy.name %q is not a supported model router", in.Routing.Policy.Name)
+		version, ok := modelRouters[in.Routing.Policy.Name]
+		if !ok {
+			return nil, nil, invalid("routing.policy.name %q is not a supported model router; use model-round-robin or model-weighted-round-robin", in.Routing.Policy.Name)
 		}
-		if !majorPattern.MatchString(in.Routing.Policy.Version) {
-			return nil, nil, invalid("routing.policy.version must be a major version such as v1")
+		if in.Routing.Policy.Version != version {
+			return nil, nil, invalid("routing.policy.version must be %s for %s", version, in.Routing.Policy.Name)
 		}
 		if err := checkRoutingNames(in.Routing.Params, names); err != nil {
 			return nil, nil, err
@@ -405,6 +450,10 @@ func (s *ModelService) UpdateModel(ctx context.Context, ouID string, modelID uui
 	if err != nil {
 		return nil, err
 	}
+	affected, err := s.modelChangeBreaks(ctx, ouID, existing, in)
+	if err != nil {
+		return nil, err
+	}
 	m := modelFromInput(in, targets)
 	m.UUID, m.OrgID = modelID, ouID
 	gateways, err := s.deploymentRepo.PlacedGateways(ctx, ouID, modelID)
@@ -427,7 +476,37 @@ func (s *ModelService) UpdateModel(ctx context.Context, ouID string, modelID uui
 	if err := s.markStale(ctx, gwmodels.KindModel, ouID, modelID, gateways, "model updated"); err != nil {
 		return nil, err
 	}
-	return s.GetModel(ctx, ouID, modelID)
+	v, err := s.GetModel(ctx, ouID, modelID)
+	if err != nil {
+		return nil, err
+	}
+	v.Affected = affected
+	return v, nil
+}
+
+// modelChangeBreaks finds the agents an update would break: every agent bound to the Model when its modelName
+// changes (they send the old name), and those bound through an endpoint the update drops. Without in.Force a
+// non-empty result refuses the update; with it, the bindings are returned for the response and the audit record.
+func (s *ModelService) modelChangeBreaks(ctx context.Context, ouID string, existing *gwmodels.Model, in *ModelInput) ([]gwerr.BoundAgentUse, error) {
+	served := map[string]bool{}
+	for _, e := range in.Endpoints {
+		served[e] = true
+	}
+	renamed := existing.ModelName != in.ModelName
+	uses, err := s.boundUses(ctx, ouID, func(b ModelBindingUse) bool {
+		return b.ModelID == existing.UUID && (renamed || !served[b.Endpoint])
+	})
+	if err != nil || len(uses) == 0 {
+		return nil, err
+	}
+	if in.Force {
+		return uses, nil
+	}
+	change := "dropping an endpoint they call"
+	if renamed {
+		change = fmt.Sprintf("changing modelName from %s to %s", existing.ModelName, in.ModelName)
+	}
+	return nil, &gwerr.BoundAgentsError{Err: gwerr.ErrModelInUse, Change: change, Uses: uses}
 }
 
 func (s *ModelService) markStale(ctx context.Context, kind, ouID string, id uuid.UUID, gateways []string, reason string) error {
@@ -709,15 +788,14 @@ func (s *ModelService) validateEndpoint(ctx context.Context, ouID string, in *Mo
 	return nil
 }
 
-func endpointConfig(in *ModelEndpointInput, existing *gwmodels.ModelEndpointConfig) gwmodels.ModelEndpointConfig {
+// endpointConfig is the endpoint configuration a create or update stores. An update replaces the whole configuration,
+// as a create does (RFC 9110 PUT): an omitted security means API keys on, and omitted transformers mean the defaults
+// for an OpenAI-format endpoint and none for another format.
+func endpointConfig(in *ModelEndpointInput) gwmodels.ModelEndpointConfig {
 	c := gwmodels.ModelEndpointConfig{
 		Name: in.Name, Handle: in.Handle, Version: in.Version, Context: normalizeModelContext(in.Context),
-		VHost: in.VHost, InboundFormat: in.InboundFormat, Policies: in.Policies,
+		InboundFormat: in.InboundFormat, Policies: in.Policies,
 		Security: gwmodels.ModelEndpointSecurity{Enabled: true},
-	}
-	if existing != nil {
-		c.Security = existing.Security
-		c.Transformers = existing.Transformers
 	}
 	if in.SecurityEnabled != nil {
 		c.Security.Enabled = *in.SecurityEnabled
@@ -725,7 +803,7 @@ func endpointConfig(in *ModelEndpointInput, existing *gwmodels.ModelEndpointConf
 	switch {
 	case in.TransformersSet:
 		c.Transformers = in.Transformers
-	case existing == nil && c.InboundFormat == gwmodels.ModelInboundOpenAI:
+	case c.InboundFormat == gwmodels.ModelInboundOpenAI:
 		c.Transformers = DefaultModelEndpointTransformers()
 	}
 	return c
@@ -737,7 +815,7 @@ func (s *ModelService) CreateModelEndpoint(ctx context.Context, ouID, createdBy 
 		return nil, err
 	}
 	e := &gwmodels.ModelEndpoint{
-		OrgID: ouID, Description: in.Description, CreatedBy: createdBy, Configuration: endpointConfig(in, nil),
+		OrgID: ouID, Description: in.Description, CreatedBy: createdBy, Configuration: endpointConfig(in),
 	}
 	if err := s.repo.CreateEndpoint(ctx, e); err != nil {
 		if dberr.IsDuplicateKey(err) {
@@ -762,8 +840,12 @@ func (s *ModelService) UpdateModelEndpoint(ctx context.Context, ouID, endpointID
 	if err := s.validateEndpoint(ctx, ouID, in); err != nil {
 		return nil, err
 	}
-	next := endpointConfig(in, &existing.Configuration)
+	next := endpointConfig(in)
 	if err := s.checkEndpointStillServes(ctx, ouID, next); err != nil {
+		return nil, err
+	}
+	affected, err := s.endpointChangeBreaks(ctx, ouID, existing.Configuration, next, in.Force)
+	if err != nil {
 		return nil, err
 	}
 	gateways, err := s.deploymentRepo.PlacedGateways(ctx, ouID, existing.UUID)
@@ -781,7 +863,39 @@ func (s *ModelService) UpdateModelEndpoint(ctx context.Context, ouID, endpointID
 	if err := s.markStale(ctx, gwmodels.KindModelEndpoint, ouID, existing.UUID, gateways, "model endpoint updated"); err != nil {
 		return nil, err
 	}
-	return s.GetModelEndpoint(ctx, ouID, existing.UUID.String())
+	v, err := s.GetModelEndpoint(ctx, ouID, existing.UUID.String())
+	if err != nil {
+		return nil, err
+	}
+	v.Affected = affected
+	return v, nil
+}
+
+// endpointChangeBreaks finds the agents bound through the endpoint when an update changes what they were given or
+// how they call it: the context (their URL), the inbound format (their requests), or whether API keys are checked.
+// Without force a non-empty result refuses the update.
+func (s *ModelService) endpointChangeBreaks(ctx context.Context, ouID string, prev, next gwmodels.ModelEndpointConfig, force bool) ([]gwerr.BoundAgentUse, error) {
+	var changes []string
+	if normalizeModelContext(prev.Context) != next.Context {
+		changes = append(changes, fmt.Sprintf("changing the context from %s to %s", prev.Context, next.Context))
+	}
+	if prev.InboundFormat != next.InboundFormat {
+		changes = append(changes, fmt.Sprintf("changing the inbound format from %s to %s", prev.InboundFormat, next.InboundFormat))
+	}
+	if prev.Security.Enabled != next.Security.Enabled {
+		changes = append(changes, "changing whether API keys are checked")
+	}
+	if len(changes) == 0 {
+		return nil, nil
+	}
+	uses, err := s.boundUses(ctx, ouID, func(b ModelBindingUse) bool { return b.Endpoint == prev.Handle })
+	if err != nil || len(uses) == 0 {
+		return nil, err
+	}
+	if force {
+		return uses, nil
+	}
+	return nil, &gwerr.BoundAgentsError{Err: gwerr.ErrModelEndpointInUse, Change: strings.Join(changes, " and "), Uses: uses}
 }
 
 // checkEndpointStillServes re-checks every Model that names the endpoint against its next configuration.

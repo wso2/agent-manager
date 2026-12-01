@@ -573,7 +573,7 @@ func (r ApiListLLMConfigAPIKeysRequest) Execute() (*ListAPIKeysResponse, *http.R
 /*
 ListLLMConfigAPIKeys List API keys for an external agent's model configuration
 
-Returns the API key(s) for an external agent's model configuration (masked values only).
+Returns the API key(s) for an external agent's model configuration (masked values only). For a configuration that binds an LLM provider these are the keys of the agent's LLM proxy; for one that binds a Model, the Model key AMP issued for the binding. The routes below rotate, revoke and reissue those keys; on a Model binding they act on its key only, and a create reissues it (the binding has one key per environment).
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
 	@param agentName Agent name

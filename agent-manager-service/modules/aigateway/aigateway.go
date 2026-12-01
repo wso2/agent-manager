@@ -279,6 +279,8 @@ func connectModels(rt modkit.Runtime, gw *gwwire.Gateway) {
 	gw.ModelDeploymentService.SetTargetKeys(keys)
 	gw.ModelService.SetTargetKeys(keys)
 	gw.ModelService.SetInUseCheck(gwsvc.ModelUsers(rt.DB()))
+	gw.ModelService.SetBindingLookup(gwsvc.ModelBindingUses(rt.DB()))
+	gw.ModelAPIKeyService.SetBindingLookup(gwsvc.ModelBindingUses(rt.DB()))
 	gw.ModelDeploymentService.SetBindingCheck(gwsvc.ModelBindingsOnGateway(rt.DB()))
 	if binder, ok := gw.AgentConfigurationService.(gwsvc.ModelBinder); ok {
 		binder.SetModelBinding(models, gw.ModelAPIKeyService, gw.ModelService)

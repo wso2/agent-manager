@@ -19,7 +19,7 @@ var _ MappedNullable = &ModelRoutingPolicy{}
 
 // ModelRoutingPolicy struct for ModelRoutingPolicy
 type ModelRoutingPolicy struct {
-	// Routing policy (the routers the gateway ships)
+	// Routing policy. Only the routers the gateway ships at v1; llm-header-router and typesafe-jev-model-routing ship at v0 only and are not accepted yet.
 	Name    string `json:"name"`
 	Version string `json:"version"`
 }

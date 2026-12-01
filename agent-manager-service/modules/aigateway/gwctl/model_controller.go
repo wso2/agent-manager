@@ -17,10 +17,12 @@
 package gwctl
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/google/uuid"
@@ -82,9 +84,58 @@ func (c *modelController) canDeploy(w http.ResponseWriter, r *http.Request) bool
 	return false
 }
 
+// boundAgentsErrorBody is the 409 a change that would break bound agents gets: the usual error body, plus the
+// bindings in additionalData.affectedBindings, so a client can list them and repeat the change with force=true.
+type boundAgentsErrorBody struct {
+	Message        string `json:"message"`
+	Code           string `json:"code"`
+	AdditionalData struct {
+		AffectedBindings []gwerr.BoundAgentUse `json:"affectedBindings"`
+	} `json:"additionalData"`
+}
+
+func writeBoundAgentsError(w http.ResponseWriter, code string, err *gwerr.BoundAgentsError) {
+	body := boundAgentsErrorBody{Message: err.Error(), Code: code}
+	body.AdditionalData.AffectedBindings = err.Uses
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusConflict)
+	_ = json.NewEncoder(w).Encode(body)
+}
+
+// forceRequested reports whether the caller asked, with ?force=true, to apply a change that breaks bound agents.
+func forceRequested(r *http.Request) bool {
+	force, _ := strconv.ParseBool(r.URL.Query().Get("force"))
+	return force
+}
+
+// affectedWarnings renders the agent bindings a forced change broke, for status.warnings, and records them in the
+// audit record.
+func affectedWarnings(ctx context.Context, uses []gwerr.BoundAgentUse) []string {
+	if len(uses) == 0 {
+		return nil
+	}
+	names := make([]string, 0, len(uses))
+	for _, u := range uses {
+		names = append(names, u.AgentName+"/"+u.ConfigurationName)
+	}
+	modkit.AuditDetail(ctx, "forced", true)
+	modkit.AuditDetail(ctx, "affectedBindings", names)
+	return []string{"Changed with force: agent model configurations " + strings.Join(names, ", ") +
+		" were bound to what changed; their operators must update the agents' URL, model name or request format"}
+}
+
 // writeModelError maps a Model service error to its status. Messages of caller errors are the error's own text,
 // which names the field or the blocker.
 func writeModelError(w http.ResponseWriter, r *http.Request, op string, err error) {
+	var bound *gwerr.BoundAgentsError
+	if errors.As(err, &bound) {
+		code := "MODEL_IN_USE"
+		if errors.Is(err, gwerr.ErrModelEndpointInUse) {
+			code = "MODEL_ENDPOINT_IN_USE"
+		}
+		writeBoundAgentsError(w, code, bound)
+		return
+	}
 	switch {
 	case errors.Is(err, httpx.ErrInvalidInput), errors.Is(err, httpx.ErrBadRequest),
 		errors.Is(err, gwerr.ErrInvalidDeploymentStatus), errors.Is(err, gwerr.ErrGatewayIDMismatch):
@@ -98,6 +149,8 @@ func writeModelError(w http.ResponseWriter, r *http.Request, op string, err erro
 		httpx.WriteErrorResponseWithReason(w, http.StatusConflict, err.Error(), "", "MODEL_NAME_TAKEN")
 	case errors.Is(err, gwerr.ErrModelInUse):
 		httpx.WriteErrorResponseWithReason(w, http.StatusConflict, err.Error(), "", "MODEL_IN_USE")
+	case errors.Is(err, gwerr.ErrModelKeyAgentManaged):
+		httpx.WriteErrorResponseWithReason(w, http.StatusConflict, err.Error(), "", "AGENT_MANAGED_KEY")
 	case errors.Is(err, gwerr.ErrModelKeyUncheckable):
 		httpx.WriteErrorResponseWithReason(w, http.StatusConflict, err.Error(), "", "MODEL_KEY_UNCHECKABLE")
 	case errors.Is(err, gwerr.ErrModelNotOnGateway):
@@ -284,7 +337,7 @@ func (c *modelController) CreateModel(w http.ResponseWriter, r *http.Request) {
 	var warnings []string
 	if len(doc.Spec.Gateways) > 0 {
 		results, err := c.deployments.PlaceModel(ctx, ouID, v.Model.UUID, doc.Spec.Gateways)
-		warnings = placementWarnings(results)
+		warnings = append(warnings, placementWarnings(results)...)
 		if err != nil && len(warnings) == 0 {
 			warnings = []string{"not deployed: " + err.Error()}
 		}
@@ -358,12 +411,14 @@ func (c *modelController) UpdateModel(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	v, err := c.models.UpdateModel(ctx, ouID, id, modelInputFromDocument(doc))
+	in := modelInputFromDocument(doc)
+	in.Force = forceRequested(r)
+	v, err := c.models.UpdateModel(ctx, ouID, id, in)
 	if err != nil {
 		writeModelError(w, r, "update model", err)
 		return
 	}
-	var warnings []string
+	warnings := affectedWarnings(ctx, v.Affected)
 	if d.gatewaysDeclared {
 		gateways := doc.Spec.Gateways
 		if gateways == nil {
@@ -374,7 +429,7 @@ func (c *modelController) UpdateModel(w http.ResponseWriter, r *http.Request) {
 			writeModelError(w, r, "update model", err)
 			return
 		}
-		warnings = placementWarnings(results)
+		warnings = append(warnings, placementWarnings(results)...)
 		if v, err = c.models.GetModel(ctx, ouID, id); err != nil {
 			writeModelError(w, r, "update model", err)
 			return
@@ -449,7 +504,7 @@ func (c *modelController) CreateModelAPIKey(w http.ResponseWriter, r *http.Reque
 		httpx.WriteErrorResponseWithReason(w, http.StatusBadRequest, "At least one of 'name' or 'displayName' must be provided", "", httpx.ErrCodeValidation)
 		return
 	}
-	resp, err := c.keys.CreateAPIKey(r.Context(), modkit.OrgID(r.Context()), id, &gwmodels.CreateAPIKeyRequest{
+	resp, err := c.keys.CreateUserAPIKey(r.Context(), modkit.OrgID(r.Context()), id, &gwmodels.CreateAPIKeyRequest{
 		Name: deref(req.Name), DisplayName: deref(req.DisplayName), ExpiresAt: req.ExpiresAt,
 	})
 	if err != nil {
@@ -468,7 +523,7 @@ func (c *modelController) RotateModelAPIKey(w http.ResponseWriter, r *http.Reque
 	if r.ContentLength != 0 && !decode(w, r, &req) {
 		return
 	}
-	resp, err := c.keys.RotateAPIKey(r.Context(), modkit.OrgID(r.Context()), id, r.PathValue("keyName"),
+	resp, err := c.keys.RotateUserAPIKey(r.Context(), modkit.OrgID(r.Context()), id, r.PathValue("keyName"),
 		&gwmodels.RotateAPIKeyRequest{DisplayName: req.DisplayName, ExpiresAt: req.ExpiresAt})
 	if err != nil {
 		writeModelError(w, r, "rotate model API key", err)
@@ -482,7 +537,7 @@ func (c *modelController) RevokeModelAPIKey(w http.ResponseWriter, r *http.Reque
 	if !ok {
 		return
 	}
-	if err := c.keys.RevokeAPIKey(r.Context(), modkit.OrgID(r.Context()), id, r.PathValue("keyName")); err != nil {
+	if err := c.keys.RevokeUserAPIKey(r.Context(), modkit.OrgID(r.Context()), id, r.PathValue("keyName")); err != nil {
 		writeModelError(w, r, "revoke model API key", err)
 		return
 	}
@@ -542,7 +597,7 @@ func (c *modelController) CreateModelEndpoint(w http.ResponseWriter, r *http.Req
 	if len(doc.Spec.Gateways) > 0 {
 		handle := v.Endpoint.Configuration.Handle
 		results, err := c.deployments.PlaceModelEndpoint(ctx, ouID, handle, doc.Spec.Gateways)
-		warnings = placementWarnings(results)
+		warnings = append(warnings, placementWarnings(results)...)
 		if err != nil && len(warnings) == 0 {
 			warnings = []string{"not deployed: " + err.Error()}
 		}
@@ -596,12 +651,14 @@ func (c *modelController) UpdateModelEndpoint(w http.ResponseWriter, r *http.Req
 		httpx.WriteErrorResponseWithReason(w, http.StatusBadRequest, "metadata.name does not match the model endpoint in the path", "", httpx.ErrCodeValidation)
 		return
 	}
-	v, err := c.models.UpdateModelEndpoint(ctx, ouID, ref, endpointInputFromDocument(doc))
+	in := endpointInputFromDocument(doc)
+	in.Force = forceRequested(r)
+	v, err := c.models.UpdateModelEndpoint(ctx, ouID, ref, in)
 	if err != nil {
 		writeModelError(w, r, "update model endpoint", err)
 		return
 	}
-	var warnings []string
+	warnings := affectedWarnings(ctx, v.Affected)
 	if d.gatewaysDeclared {
 		gateways := doc.Spec.Gateways
 		if gateways == nil {
@@ -612,7 +669,7 @@ func (c *modelController) UpdateModelEndpoint(w http.ResponseWriter, r *http.Req
 			writeModelError(w, r, "update model endpoint", err)
 			return
 		}
-		warnings = placementWarnings(results)
+		warnings = append(warnings, placementWarnings(results)...)
 		if v, err = c.models.GetModelEndpoint(ctx, ouID, ref); err != nil {
 			writeModelError(w, r, "update model endpoint", err)
 			return

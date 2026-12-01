@@ -687,6 +687,12 @@ func (s *agentConfigurationService) ListLLMConfigAPIKeys(
 	if s.llmProxyAPIKeyService == nil {
 		return nil, fmt.Errorf("API key service is not configured")
 	}
+	if b, ok, err := s.modelBindingForKeys(ctx, ouID, projectName, agentName, configUUID, envName); err != nil || ok {
+		if err != nil {
+			return nil, err
+		}
+		return s.listModelBindingKeys(ctx, ouID, b)
+	}
 	handle, err := s.resolveLLMProxyHandleForConfig(ctx, ouID, projectName, agentName, configUUID, envName)
 	if err != nil {
 		return nil, err
@@ -704,6 +710,12 @@ func (s *agentConfigurationService) CreateLLMConfigAPIKey(
 	}
 	if err := s.ensureExternalAgentForAPIKey(ctx, ouID, projectName, agentName); err != nil {
 		return nil, err
+	}
+	if b, ok, err := s.modelBindingForKeys(ctx, ouID, projectName, agentName, configUUID, envName); err != nil || ok {
+		if err != nil {
+			return nil, err
+		}
+		return s.reissueModelBindingKey(ctx, ouID, b, req)
 	}
 	handle, err := s.resolveLLMProxyHandleForConfig(ctx, ouID, projectName, agentName, configUUID, envName)
 	if err != nil {
@@ -723,6 +735,15 @@ func (s *agentConfigurationService) RotateLLMConfigAPIKey(
 	if err := s.ensureExternalAgentForAPIKey(ctx, ouID, projectName, agentName); err != nil {
 		return nil, err
 	}
+	if b, ok, err := s.modelBindingForKeys(ctx, ouID, projectName, agentName, configUUID, envName); err != nil || ok {
+		if err != nil {
+			return nil, err
+		}
+		if keyName != b.KeyName {
+			return nil, gwerr.ErrAPIKeyNotFound
+		}
+		return s.modelKeys.RotateAPIKey(ctx, ouID, b.ModelUUID, b.KeyName, req)
+	}
 	handle, err := s.resolveLLMProxyHandleForConfig(ctx, ouID, projectName, agentName, configUUID, envName)
 	if err != nil {
 		return nil, err
@@ -739,6 +760,15 @@ func (s *agentConfigurationService) RevokeLLMConfigAPIKey(
 	}
 	if err := s.ensureExternalAgentForAPIKey(ctx, ouID, projectName, agentName); err != nil {
 		return err
+	}
+	if b, ok, err := s.modelBindingForKeys(ctx, ouID, projectName, agentName, configUUID, envName); err != nil || ok {
+		if err != nil {
+			return err
+		}
+		if keyName != b.KeyName {
+			return gwerr.ErrAPIKeyNotFound
+		}
+		return s.modelKeys.RevokeAPIKey(ctx, ouID, b.ModelUUID, b.KeyName)
 	}
 	handle, err := s.resolveLLMProxyHandleForConfig(ctx, ouID, projectName, agentName, configUUID, envName)
 	if err != nil {

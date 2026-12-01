@@ -148,6 +148,28 @@ func (a *ModelsAPIService) CreateModelExecute(r ApiCreateModelRequest) (*ModelDo
 			newErr.model = v
 			return localVarReturnValue, localVarHTTPResponse, newErr
 		}
+		if localVarHTTPResponse.StatusCode == 403 {
+			var v ErrorResponse
+			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
+			if err != nil {
+				newErr.error = err.Error()
+				return localVarReturnValue, localVarHTTPResponse, newErr
+			}
+			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
+			newErr.model = v
+			return localVarReturnValue, localVarHTTPResponse, newErr
+		}
+		if localVarHTTPResponse.StatusCode == 404 {
+			var v ErrorResponse
+			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
+			if err != nil {
+				newErr.error = err.Error()
+				return localVarReturnValue, localVarHTTPResponse, newErr
+			}
+			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
+			newErr.model = v
+			return localVarReturnValue, localVarHTTPResponse, newErr
+		}
 		if localVarHTTPResponse.StatusCode == 409 {
 			var v ErrorResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
@@ -643,7 +665,10 @@ func (r ApiListModelAPIKeysRequest) Execute() (*ListAPIKeysResponse, *http.Respo
 /*
 ListModelAPIKeys List a Model's API keys
 
-Masked values only. Keys AMP issued to agents are included; their names start with `agent-`.
+Masked values only. Needs the ai-gateway models.api-key-manage permission, as listing an LLM provider's keys
+needs api-key-manage. Keys AMP issued to agents' model configurations are included, with `managedBy` naming
+the agent and configuration; they are managed from that configuration
+(/agents/{agentName}/model-configs/{configId}/api-keys), not here.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
 	@param modelId The Model's name (metadata.name) or UUID (metadata.uid)
@@ -921,6 +946,17 @@ func (a *ModelsAPIService) ListModelsExecute(r ApiListModelsRequest) (*ModelList
 			newErr.model = v
 			return localVarReturnValue, localVarHTTPResponse, newErr
 		}
+		if localVarHTTPResponse.StatusCode == 409 {
+			var v ErrorResponse
+			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
+			if err != nil {
+				newErr.error = err.Error()
+				return localVarReturnValue, localVarHTTPResponse, newErr
+			}
+			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
+			newErr.model = v
+			return localVarReturnValue, localVarHTTPResponse, newErr
+		}
 		if localVarHTTPResponse.StatusCode == 500 {
 			var v ErrorResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
@@ -1048,6 +1084,17 @@ func (a *ModelsAPIService) RevokeModelAPIKeyExecute(r ApiRevokeModelAPIKeyReques
 			return localVarHTTPResponse, newErr
 		}
 		if localVarHTTPResponse.StatusCode == 404 {
+			var v ErrorResponse
+			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
+			if err != nil {
+				newErr.error = err.Error()
+				return localVarHTTPResponse, newErr
+			}
+			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
+			newErr.model = v
+			return localVarHTTPResponse, newErr
+		}
+		if localVarHTTPResponse.StatusCode == 409 {
 			var v ErrorResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
 			if err != nil {
@@ -1197,6 +1244,17 @@ func (a *ModelsAPIService) RotateModelAPIKeyExecute(r ApiRotateModelAPIKeyReques
 			newErr.model = v
 			return localVarReturnValue, localVarHTTPResponse, newErr
 		}
+		if localVarHTTPResponse.StatusCode == 409 {
+			var v ErrorResponse
+			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
+			if err != nil {
+				newErr.error = err.Error()
+				return localVarReturnValue, localVarHTTPResponse, newErr
+			}
+			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
+			newErr.model = v
+			return localVarReturnValue, localVarHTTPResponse, newErr
+		}
 		if localVarHTTPResponse.StatusCode == 500 {
 			var v ErrorResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
@@ -1227,10 +1285,17 @@ type ApiUpdateModelRequest struct {
 	ApiService    *ModelsAPIService
 	modelId       string
 	modelDocument *ModelDocument
+	force         *bool
 }
 
 func (r ApiUpdateModelRequest) ModelDocument(modelDocument ModelDocument) ApiUpdateModelRequest {
 	r.modelDocument = &modelDocument
+	return r
+}
+
+// Apply a change that breaks agent model configurations bound to it (see the 409 MODEL_IN_USE / MODEL_ENDPOINT_IN_USE above). The response names them in status.warnings.
+func (r ApiUpdateModelRequest) Force(force bool) ApiUpdateModelRequest {
+	r.force = &force
 	return r
 }
 
@@ -1248,6 +1313,15 @@ The placement is checked against the new spec before anything is saved: when no 
 the Model, nothing changes and the call fails with 409 PROVIDER_ROUTE_CLOSED or PREREQUISITE_NOT_DEPLOYED.
 A placement that takes the Model off a gateway agents are bound to it on is refused with 409 MODEL_IN_USE,
 naming the agent configurations; delete those configurations, or switch them to another Model, first.
+
+The whole spec is replaced (RFC 9110 PUT): an omitted optional field is cleared, and omitted `endpoints`
+means `[openai]`. Only `gateways` keeps its value when omitted. Send the full document you read.
+
+A change that breaks agents bound to the Model is refused with 409 MODEL_IN_USE and the bindings in
+additionalData.affectedBindings: a changed `modelName` (they send the old name) or a dropped endpoint they
+call. Repeat with `force=true` to apply it; the response then names them in status.warnings, and their
+operators must update the agents. To rename without breaking them, create a Model with the new name, switch
+the bindings to it, then delete this one.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
 	@param modelId The Model's name (metadata.name) or UUID (metadata.uid)
@@ -1287,6 +1361,9 @@ func (a *ModelsAPIService) UpdateModelExecute(r ApiUpdateModelRequest) (*ModelDo
 		return localVarReturnValue, nil, reportError("modelDocument is required and must be specified")
 	}
 
+	if r.force != nil {
+		parameterAddToHeaderOrQuery(localVarQueryParams, "force", r.force, "")
+	}
 	// to determine the Content-Type header
 	localVarHTTPContentTypes := []string{"application/json"}
 
@@ -1340,6 +1417,17 @@ func (a *ModelsAPIService) UpdateModelExecute(r ApiUpdateModelRequest) (*ModelDo
 			return localVarReturnValue, localVarHTTPResponse, newErr
 		}
 		if localVarHTTPResponse.StatusCode == 401 {
+			var v ErrorResponse
+			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
+			if err != nil {
+				newErr.error = err.Error()
+				return localVarReturnValue, localVarHTTPResponse, newErr
+			}
+			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
+			newErr.model = v
+			return localVarReturnValue, localVarHTTPResponse, newErr
+		}
+		if localVarHTTPResponse.StatusCode == 403 {
 			var v ErrorResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
 			if err != nil {

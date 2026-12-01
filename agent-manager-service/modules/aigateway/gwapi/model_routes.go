@@ -30,7 +30,7 @@ func RegisterModelRoutes(rr Router, ctrl gwctl.ModelController) {
 	rr.HandleFuncWithValidationAndAuthz("PUT /models/{modelId}", gwperm.ModelUpdate, ctrl.UpdateModel)
 	rr.HandleFuncWithValidationAndAuthz("DELETE /models/{modelId}", gwperm.ModelDelete, ctrl.DeleteModel)
 
-	rr.HandleFuncWithValidationAndAuthz("GET /models/{modelId}/api-keys", gwperm.ModelRead, ctrl.ListModelAPIKeys)
+	rr.HandleFuncWithValidationAndAuthz("GET /models/{modelId}/api-keys", gwperm.ModelAPIKeyManage, ctrl.ListModelAPIKeys)
 	rr.HandleFuncWithValidationAndAuthz("POST /models/{modelId}/api-keys", gwperm.ModelAPIKeyManage, ctrl.CreateModelAPIKey)
 	rr.HandleFuncWithValidationAndAuthz("PUT /models/{modelId}/api-keys/{keyName}", gwperm.ModelAPIKeyManage, ctrl.RotateModelAPIKey)
 	rr.HandleFuncWithValidationAndAuthz("DELETE /models/{modelId}/api-keys/{keyName}", gwperm.ModelAPIKeyManage, ctrl.RevokeModelAPIKey)

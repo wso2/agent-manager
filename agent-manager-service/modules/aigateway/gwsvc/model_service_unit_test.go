@@ -108,6 +108,15 @@ func TestValidateModel(t *testing.T) {
 			name: "unknown router", mutate: func(in *ModelInput) { in.Routing.Policy.Name = "semantic-router" },
 			wantErr: httpx.ErrInvalidInput, wantMsg: "not a supported model router",
 		},
+		{
+			// The gateway ships llm-header-router at v0 only; a Model naming it would fail its deploy.
+			name: "router the gateway ships only at v0", mutate: func(in *ModelInput) { in.Routing.Policy.Name = "llm-header-router" },
+			wantErr: httpx.ErrInvalidInput, wantMsg: "not a supported model router",
+		},
+		{
+			name: "router at a version the gateway doesn't ship", mutate: func(in *ModelInput) { in.Routing.Policy.Version = "v2" },
+			wantErr: httpx.ErrInvalidInput, wantMsg: "routing.policy.version must be v1",
+		},
 		{name: "routing names no target", mutate: func(in *ModelInput) {
 			in.Routing.Params = map[string]interface{}{"models": []interface{}{map[string]interface{}{"model": "nope"}}}
 		}, wantErr: httpx.ErrInvalidInput, wantMsg: `"nope"`},
@@ -275,5 +284,121 @@ func TestRefuseBoundRemoval(t *testing.T) {
 	}
 	if err := (&ModelDeploymentService{}).refuseBoundRemoval(ctx, "org", model, current, nil); err != nil {
 		t.Fatalf("without a binding check: %v", err)
+	}
+}
+
+// boundModelService is a ModelService whose org binds two agents to the Model m1: one through openai, one through
+// partners.
+func boundModelService(m1 uuid.UUID) *ModelService {
+	repo := modelTestRepo(false)
+	repo.GetModelFunc = func(_ context.Context, _ string, id uuid.UUID) (*gwmodels.Model, error) {
+		return &gwmodels.Model{UUID: id, Configuration: gwmodels.ModelConfig{Handle: "chat-standard"}}, nil
+	}
+	s := &ModelService{repo: repo}
+	s.SetBindingLookup(func(context.Context, string) ([]ModelBindingUse, error) {
+		return []ModelBindingUse{
+			{ModelID: m1, Endpoint: "openai", AgentID: "support-agent", Config: "llm"},
+			{ModelID: m1, Endpoint: "partners", AgentID: "billing-agent", Config: "llm"},
+			{ModelID: uuid.New(), Endpoint: "partners", AgentID: "other-agent", Config: "llm"},
+		}, nil
+	})
+	return s
+}
+
+func TestModelChangeBreaksBoundAgents(t *testing.T) {
+	m1 := uuid.New()
+	s := boundModelService(m1)
+	existing := &gwmodels.Model{UUID: m1, ModelName: "chat-standard"}
+	ctx := context.Background()
+
+	// Unchanged name and endpoints: nothing breaks.
+	if got, err := s.modelChangeBreaks(ctx, "org", existing, &ModelInput{ModelName: "chat-standard", Endpoints: []string{"openai", "partners"}}); err != nil || len(got) != 0 {
+		t.Fatalf("an unbreaking update: got %v, %v", got, err)
+	}
+	// Dropping partners breaks the agent bound through it, and only that one.
+	_, err := s.modelChangeBreaks(ctx, "org", existing, &ModelInput{ModelName: "chat-standard", Endpoints: []string{"openai"}})
+	var bound *gwerr.BoundAgentsError
+	if !errors.As(err, &bound) || !errors.Is(err, gwerr.ErrModelInUse) || len(bound.Uses) != 1 || bound.Uses[0].AgentName != "billing-agent" {
+		t.Fatalf("dropping a bound endpoint: got %v", err)
+	}
+	// A new modelName breaks every agent bound to the Model.
+	_, err = s.modelChangeBreaks(ctx, "org", existing, &ModelInput{ModelName: "chat-v2", Endpoints: []string{"openai", "partners"}})
+	if !errors.As(err, &bound) || len(bound.Uses) != 2 || !strings.Contains(err.Error(), "force=true") {
+		t.Fatalf("renaming a bound Model: got %v", err)
+	}
+	// Forced, the change goes through and names what it broke.
+	got, err := s.modelChangeBreaks(ctx, "org", existing, &ModelInput{ModelName: "chat-v2", Endpoints: []string{"openai"}, Force: true})
+	if err != nil || len(got) != 2 || got[0].Model != "chat-standard" {
+		t.Fatalf("a forced rename: got %v, %v", got, err)
+	}
+}
+
+func TestEndpointChangeBreaksBoundAgents(t *testing.T) {
+	s := boundModelService(uuid.New())
+	ctx := context.Background()
+	prev := gwmodels.ModelEndpointConfig{Handle: "partners", Context: "/partners/v1", InboundFormat: "openai", Security: gwmodels.ModelEndpointSecurity{Enabled: true}}
+
+	same := prev
+	same.Policies = []gwmodels.GatewayPolicy{{Name: "token-based-ratelimit", Version: "v1"}}
+	if got, err := s.endpointChangeBreaks(ctx, "org", prev, same, false); err != nil || got != nil {
+		t.Fatalf("a policy change breaks no agent: got %v, %v", got, err)
+	}
+	for name, mutate := range map[string]func(*gwmodels.ModelEndpointConfig){
+		"context": func(c *gwmodels.ModelEndpointConfig) { c.Context = "/partners/v2" },
+		"format":  func(c *gwmodels.ModelEndpointConfig) { c.InboundFormat = "anthropic" },
+		"keys":    func(c *gwmodels.ModelEndpointConfig) { c.Security.Enabled = false },
+	} {
+		next := prev
+		mutate(&next)
+		_, err := s.endpointChangeBreaks(ctx, "org", prev, next, false)
+		var bound *gwerr.BoundAgentsError
+		// Both agents bound through partners are named, whichever Model they call.
+		if !errors.As(err, &bound) || !errors.Is(err, gwerr.ErrModelEndpointInUse) || len(bound.Uses) != 2 {
+			t.Fatalf("%s change: got %v", name, err)
+		}
+		if got, err := s.endpointChangeBreaks(ctx, "org", prev, next, true); err != nil || len(got) != 2 {
+			t.Fatalf("%s change, forced: got %v, %v", name, got, err)
+		}
+	}
+}
+
+func TestEndpointUpdateReplacesTheWholeSpec(t *testing.T) {
+	// An update that omits security and transformers gets the create defaults, not the stored values.
+	c := endpointConfig(&ModelEndpointInput{Handle: "partners", Name: "Partners", Version: "v1.0", Context: "/partners/v1", InboundFormat: "openai"})
+	if !c.Security.Enabled || len(c.Transformers) == 0 {
+		t.Fatalf("omitted fields must take their defaults: %+v", c)
+	}
+	off := false
+	c = endpointConfig(&ModelEndpointInput{Handle: "a", Context: "/a", InboundFormat: "anthropic", SecurityEnabled: &off})
+	if c.Security.Enabled || len(c.Transformers) != 0 {
+		t.Fatalf("a non-OpenAI endpoint gets no default transformers, and security follows the request: %+v", c)
+	}
+}
+
+func TestModelKeyRoutesRefuseAgentManagedKeys(t *testing.T) {
+	model := uuid.New()
+	keys := &gwrepomocks.APIKeyRepositoryMock{
+		GetByArtifactAndNameFunc: func(_ string, name string) (*gwmodels.StoredAPIKey, error) {
+			switch name {
+			case "agent-support-agent-llm-default":
+				return &gwmodels.StoredAPIKey{Name: name, Purpose: gwmodels.APIKeyPurposeConsoleManaged}, nil
+			case "billing-service":
+				return &gwmodels.StoredAPIKey{Name: name, Purpose: gwmodels.APIKeyPurposeUserManaged}, nil
+			}
+			return nil, gorm.ErrRecordNotFound
+		},
+	}
+	s := &ModelAPIKeyService{apiKeyRepo: keys}
+	if err := s.refuseAgentManaged(model, "agent-support-agent-llm-default"); !errors.Is(err, gwerr.ErrModelKeyAgentManaged) {
+		t.Fatalf("an agent's key: got %v", err)
+	}
+	for _, name := range []string{"billing-service", "new-key", ""} {
+		if err := s.refuseAgentManaged(model, name); err != nil {
+			t.Fatalf("%q is not agent-managed: got %v", name, err)
+		}
+	}
+	// A create can't take over an agent key's name either.
+	if _, err := s.CreateUserAPIKey(context.Background(), "org", model, &gwmodels.CreateAPIKeyRequest{Name: "agent-support-agent-llm-default"}); !errors.Is(err, gwerr.ErrModelKeyAgentManaged) {
+		t.Fatalf("a create with an agent key's name: got %v", err)
 	}
 }

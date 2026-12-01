@@ -104,6 +104,9 @@ var Actions = withDetails([]modkit.AuditAction{
 	{Name: "llm-proxies.undeploy", Class: "deployment", Severity: "notice", Description: "Undeploy (llm proxies)"},
 	{Name: "llm-proxies.update", Class: "config", Severity: "info", Description: "Update (llm proxies)"},
 	{Name: "mcp-servers.create", Class: "config", Severity: "info", Description: "Create (mcp servers)"},
+	{Name: "models.create", Class: "config", Severity: "info", Description: "Create (models and model endpoints)"},
+	{Name: "models.delete", Class: "config", Severity: "notice", Description: "Delete (models and model endpoints)"},
+	{Name: "models.update", Class: "config", Severity: "info", Description: "Update (models and model endpoints)"},
 	{Name: "mcp-servers.delete", Class: "config", Severity: "notice", Description: "Delete (mcp servers)"},
 	{Name: "mcp-servers.fetch-server-info", Class: "read", Severity: "info", Description: "Fetch server info (mcp servers)"},
 	{Name: "mcp-servers.read", Class: "read", Severity: "info", Description: "Read (mcp servers)"},
@@ -152,6 +155,12 @@ const (
 	AgentAPIKeyCreated    = "ai-gateway.agent.api_key_created"
 	AgentAPIKeyRotated    = "ai-gateway.agent.api_key_rotated"
 	AgentAPIKeyRevoked    = "ai-gateway.agent.api_key_revoked"
+	ModelCreated          = "ai-gateway.model.created"
+	ModelUpdated          = "ai-gateway.model.updated"
+	ModelDeleted          = "ai-gateway.model.deleted"
+	ModelEndpointCreated  = "ai-gateway.model_endpoint.created"
+	ModelEndpointUpdated  = "ai-gateway.model_endpoint.updated"
+	ModelEndpointDeleted  = "ai-gateway.model_endpoint.deleted"
 )
 
 // AgentBindingsChanged is published when an agent update changes its
@@ -177,6 +186,12 @@ var Events = []modkit.EventType{
 	{Name: AgentAPIKeyCreated, Scope: "agent", Description: "An API key was created for the agent."},
 	{Name: AgentAPIKeyRotated, Scope: "agent", Description: "An API key was rotated."},
 	{Name: AgentAPIKeyRevoked, Scope: "agent", Description: "An API key was revoked."},
+	{Name: ModelCreated, Scope: "org", Description: "A Model was added."},
+	{Name: ModelUpdated, Scope: "org", Description: "A Model was updated."},
+	{Name: ModelDeleted, Scope: "org", Description: "A Model was deleted."},
+	{Name: ModelEndpointCreated, Scope: "org", Description: "A model endpoint was added."},
+	{Name: ModelEndpointUpdated, Scope: "org", Description: "A model endpoint was updated."},
+	{Name: ModelEndpointDeleted, Scope: "org", Description: "A model endpoint was deleted."},
 }
 
 // withDetails gives each action the detail keys its records may carry.
@@ -227,6 +242,8 @@ func withDetails(actions []modkit.AuditAction) []modkit.AuditAction {
 		// Set when a write changes catalog membership, which v1 audited as llm-providers.update-catalog.
 		"llm-providers.create": {"inCatalog": "flag"},
 		"llm-providers.update": {"inCatalog": "flag"},
+		// Set when an update was forced over the agent model configurations it breaks.
+		"models.update": {"forced": "flag", "affectedBindings": "name-list"},
 
 		"agents.set-card-source": {"agentName": "name", "sourceUrl": "url"},
 		// Removing the source of a proxied environment removes the proxy too.

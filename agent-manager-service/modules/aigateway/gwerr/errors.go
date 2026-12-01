@@ -17,7 +17,11 @@
 // Package gwerr holds the AI Gateway's error sentinels and error codes.
 package gwerr
 
-import "errors"
+import (
+	"errors"
+	"fmt"
+	"strings"
+)
 
 const (
 	// ErrCodeProjectOwned: an org route tried to mutate a project-scoped MCP proxy.
@@ -166,7 +170,43 @@ var (
 	ErrModelEndpointReserved = errors.New("the openai model endpoint and its /openai/v1 context are reserved")
 	// ErrModelEndpointInUse means a Model names the endpoint, or a change would stop it serving one.
 	ErrModelEndpointInUse = errors.New("the model endpoint is used by models")
+	// ErrModelKeyAgentManaged means the Model key belongs to an agent's model configuration: it is rotated, revoked
+	// and reissued from that configuration, not from the Model.
+	ErrModelKeyAgentManaged = errors.New("the API key is managed by an agent's model configuration")
 )
+
+// BoundAgentUse is one agent model configuration a Model or model endpoint change would break.
+type BoundAgentUse struct {
+	AgentName         string `json:"agentName"`
+	ConfigurationName string `json:"configurationName"`
+	Model             string `json:"model"`
+	Endpoint          string `json:"endpoint"`
+}
+
+// BoundAgentsError refuses a change that would break agents bound to a Model: their URL, model name or request
+// format would change under them. It wraps ErrModelInUse or ErrModelEndpointInUse and lists the bindings, so a
+// caller can show them and repeat the change with force.
+type BoundAgentsError struct {
+	Err    error
+	Change string
+	Uses   []BoundAgentUse
+}
+
+func (e *BoundAgentsError) Error() string {
+	names := make([]string, 0, len(e.Uses))
+	seen := map[string]bool{}
+	for _, u := range e.Uses {
+		n := u.AgentName + "/" + u.ConfigurationName
+		if !seen[n] {
+			seen[n] = true
+			names = append(names, n)
+		}
+	}
+	return fmt.Sprintf("%s: %s would break agent model configurations %s; repeat with force=true to change it anyway",
+		e.Err.Error(), e.Change, strings.Join(names, ", "))
+}
+
+func (e *BoundAgentsError) Unwrap() error { return e.Err }
 
 // Provider rules the Model feature adds.
 var (

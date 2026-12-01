@@ -18,6 +18,8 @@ package gwsvc
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"regexp"
@@ -51,13 +53,24 @@ const modelBindingHeader = "Authorization"
 
 var keyNameUnsafe = regexp.MustCompile(`[^a-z0-9-]+`)
 
-// modelBindingKeyName names the Model key an agent configuration is issued in an environment.
+// maxGatewayKeyName is the longest API key name a gateway accepts (3-63 characters, no repeated separators); a longer
+// one is dropped there without an ack, which would leave the agent with a key no gateway knows.
+const maxGatewayKeyName = 63
+
+var keyNameRepeats = regexp.MustCompile(`-{2,}`)
+
+// modelBindingKeyName names the Model key an agent configuration is issued in an environment:
+// agent-<agent>-<config>-<env>. A name over 63 characters is cut and ends in 8 hex characters of a hash of the full
+// name, so two long names that share a prefix still differ.
 func modelBindingKeyName(agentID, configName, envName string) string {
-	name := keyNameUnsafe.ReplaceAllString(strings.ToLower("agent-"+agentID+"-"+configName+"-"+envName), "-")
-	if len(name) > 120 {
-		name = name[:120]
+	full := keyNameUnsafe.ReplaceAllString(strings.ToLower("agent-"+agentID+"-"+configName+"-"+envName), "-")
+	full = strings.Trim(keyNameRepeats.ReplaceAllString(full, "-"), "-")
+	if len(full) <= maxGatewayKeyName {
+		return full
 	}
-	return strings.Trim(name, "-")
+	sum := sha256.Sum256([]byte(full))
+	suffix := hex.EncodeToString(sum[:4])
+	return strings.TrimRight(full[:maxGatewayKeyName-len(suffix)-1], "-") + "-" + suffix
 }
 
 // modelBindingTarget is where an agent reaches a Model in one environment.
@@ -354,20 +367,76 @@ func ModelUsers(db *gorm.DB) func(ctx context.Context, ouID string, modelID uuid
 	}
 }
 
+// ModelBindingUse is one environment binding of an agent model configuration: the Model and endpoint it calls.
+type ModelBindingUse struct {
+	ModelID  uuid.UUID
+	Endpoint string
+	AgentID  string
+	Config   string
+	KeyName  string
+}
+
+// ModelBindingUses returns every agent model binding of an organization, for the checks that refuse Model and
+// endpoint changes which would break them.
+func ModelBindingUses(db *gorm.DB) func(ctx context.Context, ouID string) ([]ModelBindingUse, error) {
+	return func(ctx context.Context, ouID string) ([]ModelBindingUse, error) {
+		return modelBindingUses(ctx, db, "b.org_id = ?", ouID)
+	}
+}
+
+// modelBindingUses lists the bindings that match, naming each agent by name. The configuration table stores the
+// agent's id; loading the configurations runs the hook that resolves it to the agent's name.
+func modelBindingUses(ctx context.Context, db *gorm.DB, where string, args ...interface{}) ([]ModelBindingUse, error) {
+	var rows []struct {
+		ConfigID       uuid.UUID
+		ModelID        uuid.UUID
+		EndpointHandle string
+		KeyName        string
+	}
+	err := db.WithContext(ctx).Table("mod_ai_gateway_agent_model_config_model b").Where(where, args...).
+		Select("b.config_id, b.model_id, b.endpoint_handle, b.key_name").Scan(&rows).Error
+	if err != nil {
+		return nil, fmt.Errorf("failed to list agent model bindings: %w", err)
+	}
+	if len(rows) == 0 {
+		return nil, nil
+	}
+	ids := make([]uuid.UUID, 0, len(rows))
+	for _, r := range rows {
+		ids = append(ids, r.ConfigID)
+	}
+	var configs []gwmodels.AgentConfiguration
+	if err := db.WithContext(ctx).Where("id IN ?", ids).Find(&configs).Error; err != nil {
+		return nil, fmt.Errorf("failed to read agent model configurations: %w", err)
+	}
+	byID := make(map[uuid.UUID]gwmodels.AgentConfiguration, len(configs))
+	for _, c := range configs {
+		byID[c.UUID] = c
+	}
+	out := make([]ModelBindingUse, 0, len(rows))
+	for _, r := range rows {
+		c := byID[r.ConfigID]
+		out = append(out, ModelBindingUse{ModelID: r.ModelID, Endpoint: r.EndpointHandle, AgentID: c.AgentID, Config: c.Name, KeyName: r.KeyName})
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].AgentID != out[j].AgentID {
+			return out[i].AgentID < out[j].AgentID
+		}
+		return out[i].Config < out[j].Config
+	})
+	return out, nil
+}
+
 // ModelBindingsOnGateway returns the agent configurations that reach the Model on a gateway, as "agent/config".
 func ModelBindingsOnGateway(db *gorm.DB) func(ctx context.Context, ouID string, modelID uuid.UUID, gatewayID string) ([]string, error) {
 	return func(ctx context.Context, ouID string, modelID uuid.UUID, gatewayID string) ([]string, error) {
-		var rows []struct{ AgentID, Name string }
-		err := db.WithContext(ctx).Table("mod_ai_gateway_agent_model_config_model b").
-			Joins("JOIN mod_ai_gateway_agent_model_configs c ON c.id = b.config_id").
-			Where("b.org_id = ? AND b.model_id = ? AND b.gateway_id = ?", ouID, modelID, gatewayID).
-			Select("c.agent_id, c.name").Order("c.agent_id, c.name").Scan(&rows).Error
+		uses, err := modelBindingUses(ctx, db, "b.org_id = ? AND b.model_id = ? AND b.gateway_id = ?", ouID, modelID, gatewayID)
 		if err != nil {
 			return nil, fmt.Errorf("failed to list the agents bound to the model: %w", err)
 		}
-		out := make([]string, 0, len(rows))
-		for _, r := range rows {
-			out = append(out, r.AgentID+"/"+r.Name)
+		out := make([]string, 0, len(uses))
+		for _, u := range uses {
+			out = append(out, u.AgentID+"/"+u.Config)
 		}
 		return out, nil
 	}
@@ -486,4 +555,60 @@ func (s *agentConfigurationService) updateModelConfig(ctx context.Context, confi
 		}
 	}
 	return resp, nil
+}
+
+// modelBindingForKeys resolves the binding a key route of an agent configuration acts on, when the configuration
+// binds a Model: its key is a Model key, not one on an LLM proxy. ok is false for any other configuration type.
+func (s *agentConfigurationService) modelBindingForKeys(ctx context.Context, ouID, projectName, agentName string,
+	configUUID uuid.UUID, envName string,
+) (*gwmodels.AgentModelBinding, bool, error) {
+	config, envUUID, err := s.resolveConfigAndEnvUUID(ctx, ouID, projectName, agentName, configUUID, envName)
+	if err != nil {
+		return nil, false, err
+	}
+	if config.Type != gwmodels.AgentConfigTypeModel {
+		return nil, false, nil
+	}
+	if s.modelKeys == nil {
+		return nil, true, fmt.Errorf("%w: model configurations", httpx.ErrNotImplemented)
+	}
+	var b gwmodels.AgentModelBinding
+	err = s.db.WithContext(ctx).Where("config_id = ? AND environment_id = ?", config.UUID, envUUID).First(&b).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, true, gwerr.ErrAgentConfigNotFound
+	}
+	if err != nil {
+		return nil, true, fmt.Errorf("failed to read the model binding: %w", err)
+	}
+	return &b, true, nil
+}
+
+// listModelBindingKeys lists the Model key the binding was issued.
+func (s *agentConfigurationService) listModelBindingKeys(ctx context.Context, ouID string, b *gwmodels.AgentModelBinding) (*gwmodels.ListAPIKeysResponse, error) {
+	all, err := s.modelKeys.ListAPIKeys(ctx, ouID, b.ModelUUID)
+	if err != nil {
+		return nil, err
+	}
+	keys := []gwmodels.APIKeyInfo{}
+	for _, k := range all.Keys {
+		if k.Name == b.KeyName {
+			keys = append(keys, k)
+		}
+	}
+	return &gwmodels.ListAPIKeysResponse{Keys: keys}, nil
+}
+
+// reissueModelBindingKey issues the binding's Model key again, under its name: a binding has one key per
+// environment, so a create replaces the current value (or restores a revoked key) instead of adding a second key.
+func (s *agentConfigurationService) reissueModelBindingKey(ctx context.Context, ouID string, b *gwmodels.AgentModelBinding,
+	req *gwmodels.CreateAPIKeyRequest,
+) (*gwmodels.CreateAPIKeyResponse, error) {
+	if req != nil && req.Name != "" && req.Name != b.KeyName {
+		return nil, fmt.Errorf("%w: a Model configuration has one key per environment, named %s", httpx.ErrInvalidInput, b.KeyName)
+	}
+	issue := &gwmodels.CreateAPIKeyRequest{Name: b.KeyName, DisplayName: b.KeyName, Purpose: gwmodels.APIKeyPurposeConsoleManaged}
+	if req != nil {
+		issue.ExpiresAt = req.ExpiresAt
+	}
+	return s.modelKeys.CreateAPIKey(ctx, ouID, b.ModelUUID, issue)
 }

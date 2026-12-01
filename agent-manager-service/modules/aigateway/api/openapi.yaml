@@ -927,7 +927,10 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "409":
-          description: Agent configuration already exists
+          description: >-
+            Conflict; the code says which. Agent configuration already exists; MODEL_NOT_AVAILABLE (the Model is on no
+            gateway the agent's environment uses); PROVIDER_MODELS_ONLY (spec.providerName names a Models-only
+            provider, which has no route to call)
           content:
             application/json:
               schema:
@@ -1622,7 +1625,11 @@ paths:
       tags:
         - LLM API Keys
       summary: List API keys for an external agent's model configuration
-      description: Returns the API key(s) for an external agent's model configuration (masked values only).
+      description: >-
+        Returns the API key(s) for an external agent's model configuration (masked values only). For a configuration
+        that binds an LLM provider these are the keys of the agent's LLM proxy; for one that binds a Model, the Model
+        key AMP issued for the binding. The routes below rotate, revoke and reissue those keys; on a Model binding
+        they act on its key only, and a create reissues it (the binding has one key per environment).
       operationId: listLLMConfigAPIKeys
       responses:
         "200":
@@ -5214,6 +5221,12 @@ paths:
             application/json:
               schema:
                 "$ref": "#/components/schemas/ErrorResponse"
+        '409':
+          description: "Conflict; the code says which: MODEL_NOT_AVAILABLE, PROVIDER_MODELS_ONLY, or the name is taken"
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
         '500':
           description: Internal server error
           content:
@@ -5255,7 +5268,21 @@ paths:
               schema:
                 "$ref": "#/components/schemas/ErrorResponse"
         '409':
-          description: Conflict; the code says which
+          description: >-
+            Conflict; the code says which: MODEL_EXISTS, MODEL_NAME_TAKEN, PROVIDER_ROUTE_CLOSED,
+            PREREQUISITE_NOT_DEPLOYED, or GATEWAY_PLACEMENT (spec.gateways names two gateways of one environment)
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+        '403':
+          description: "FORBIDDEN: spec.gateways is set and the caller lacks the ai-gateway models.deploy permission"
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+        '404':
+          description: A gateway in spec.gateways, or an endpoint in spec.endpoints, does not exist
           content:
             application/json:
               schema:
@@ -5324,7 +5351,26 @@ paths:
         the Model, nothing changes and the call fails with 409 PROVIDER_ROUTE_CLOSED or PREREQUISITE_NOT_DEPLOYED.
         A placement that takes the Model off a gateway agents are bound to it on is refused with 409 MODEL_IN_USE,
         naming the agent configurations; delete those configurations, or switch them to another Model, first.
+
+        The whole spec is replaced (RFC 9110 PUT): an omitted optional field is cleared, and omitted `endpoints`
+        means `[openai]`. Only `gateways` keeps its value when omitted. Send the full document you read.
+
+        A change that breaks agents bound to the Model is refused with 409 MODEL_IN_USE and the bindings in
+        additionalData.affectedBindings: a changed `modelName` (they send the old name) or a dropped endpoint they
+        call. Repeat with `force=true` to apply it; the response then names them in status.warnings, and their
+        operators must update the agents. To rename without breaking them, create a Model with the new name, switch
+        the bindings to it, then delete this one.
       operationId: updateModel
+      parameters:
+      - name: force
+        in: query
+        required: false
+        description: >-
+          Apply a change that breaks agent model configurations bound to it (see the 409 MODEL_IN_USE /
+          MODEL_ENDPOINT_IN_USE above). The response names them in status.warnings.
+        schema:
+          type: boolean
+          default: false
       requestBody:
         required: true
         content:
@@ -5351,7 +5397,16 @@ paths:
               schema:
                 "$ref": "#/components/schemas/ErrorResponse"
         '409':
-          description: Conflict; the code says which
+          description: >-
+            Conflict; the code says which. A change that would break bound agents is MODEL_IN_USE (Model) or
+            MODEL_ENDPOINT_IN_USE (endpoint), with the bindings in additionalData.affectedBindings
+            (BoundAgentBindings); repeat with force=true to apply it anyway.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+        '403':
+          description: "FORBIDDEN: spec.gateways is set and the caller lacks the ai-gateway models.deploy permission"
           content:
             application/json:
               schema:
@@ -5416,7 +5471,10 @@ paths:
       - Models
       summary: List a Model's API keys
       description: |
-        Masked values only. Keys AMP issued to agents are included; their names start with `agent-`.
+        Masked values only. Needs the ai-gateway models.api-key-manage permission, as listing an LLM provider's keys
+        needs api-key-manage. Keys AMP issued to agents' model configurations are included, with `managedBy` naming
+        the agent and configuration; they are managed from that configuration
+        (/agents/{agentName}/model-configs/{configId}/api-keys), not here.
       operationId: listModelAPIKeys
       responses:
         '200':
@@ -5481,7 +5539,9 @@ paths:
               schema:
                 "$ref": "#/components/schemas/ErrorResponse"
         '409':
-          description: MODEL_KEY_UNCHECKABLE
+          description: >-
+            MODEL_KEY_UNCHECKABLE (no endpoint of the Model checks keys), or AGENT_MANAGED_KEY (the name is an
+            agent-managed key's; a create with an existing name replaces that key)
           content:
             application/json:
               schema:
@@ -5537,6 +5597,12 @@ paths:
             application/json:
               schema:
                 "$ref": "#/components/schemas/ErrorResponse"
+        '409':
+          description: "AGENT_MANAGED_KEY: the key belongs to an agent's model configuration; manage it there"
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
         '401':
           description: Unauthorized
           content:
@@ -5561,6 +5627,12 @@ paths:
           description: Revoked
         '404':
           description: Not found
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+        '409':
+          description: "AGENT_MANAGED_KEY: the key belongs to an agent's model configuration; manage it there"
           content:
             application/json:
               schema:
@@ -5634,7 +5706,8 @@ paths:
       summary: Create a model endpoint
       description: |
         Creates a model endpoint. A non-empty `spec.gateways` also deploys it. `openai` and the context `/openai/v1` are
-        reserved (400). An OpenAI-format endpoint without `spec.transformers` gets the five openai-to-* entries.
+        reserved (400 RESERVED_ENDPOINT). An OpenAI-format endpoint without `spec.transformers` gets the five
+        openai-to-* entries. Clients reach it on its gateway's host: endpoints have no host of their own.
       operationId: createModelEndpoint
       requestBody:
         required: true
@@ -5650,13 +5723,26 @@ paths:
               schema:
                 "$ref": "#/components/schemas/ModelEndpointDocument"
         '400':
-          description: Invalid document
+          description: Invalid document; RESERVED_ENDPOINT for the `openai` name or the /openai/v1 context
           content:
             application/json:
               schema:
                 "$ref": "#/components/schemas/ErrorResponse"
         '409':
-          description: Name taken (MODEL_ENDPOINT_EXISTS) or context in use on a gateway (CONTEXT_IN_USE)
+          description: >-
+            Name taken (MODEL_ENDPOINT_EXISTS), context in use on a gateway (CONTEXT_IN_USE), or GATEWAY_PLACEMENT
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+        '403':
+          description: "FORBIDDEN: spec.gateways is set and the caller lacks the ai-gateway models.deploy permission"
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+        '404':
+          description: A gateway in spec.gateways does not exist
           content:
             application/json:
               schema:
@@ -5718,9 +5804,26 @@ paths:
       - Model Endpoints
       summary: Update a model endpoint
       description: |
-        Replaces the endpoint's spec; `spec.gateways` works as on a Model. Refused with 409 MODEL_ENDPOINT_IN_USE when
-        the change would stop a deployed Model being served, and 403 for the reserved `openai` endpoint.
+        Replaces the endpoint's whole spec (RFC 9110 PUT): an omitted optional field is cleared or takes its create
+        default (`security.enabled` true; for an OpenAI-format endpoint, the default transformers). `spec.gateways`
+        works as on a Model: omitted keeps the placement. Refused with 409 MODEL_ENDPOINT_IN_USE when the change would
+        stop a deployed Model being served, and 403 RESERVED_ENDPOINT for the reserved `openai` endpoint.
+
+        A change that breaks agents bound through the endpoint is refused with 409 MODEL_ENDPOINT_IN_USE and the
+        bindings in additionalData.affectedBindings: a changed `context` (their URL), `inboundFormat` (their request
+        format), or `security.enabled`. Repeat with `force=true` to apply it; the response names them in
+        status.warnings.
       operationId: updateModelEndpoint
+      parameters:
+      - name: force
+        in: query
+        required: false
+        description: >-
+          Apply a change that breaks agent model configurations bound to it (see the 409 MODEL_IN_USE /
+          MODEL_ENDPOINT_IN_USE above). The response names them in status.warnings.
+        schema:
+          type: boolean
+          default: false
       requestBody:
         required: true
         content:
@@ -5741,7 +5844,9 @@ paths:
               schema:
                 "$ref": "#/components/schemas/ErrorResponse"
         '403':
-          description: The reserved endpoint is read-only
+          description: >-
+            RESERVED_ENDPOINT: the reserved endpoint is read-only; or FORBIDDEN: spec.gateways is set and the caller
+            lacks the ai-gateway models.deploy permission
           content:
             application/json:
               schema:
@@ -5753,7 +5858,10 @@ paths:
               schema:
                 "$ref": "#/components/schemas/ErrorResponse"
         '409':
-          description: Conflict; the code says which
+          description: >-
+            Conflict; the code says which. A change that would break bound agents is MODEL_IN_USE (Model) or
+            MODEL_ENDPOINT_IN_USE (endpoint), with the bindings in additionalData.affectedBindings
+            (BoundAgentBindings); repeat with force=true to apply it anyway.
           content:
             application/json:
               schema:
@@ -6236,15 +6344,16 @@ components:
           properties:
             name:
               type: string
-              description: Routing policy (the routers the gateway ships)
+              description: >-
+                Routing policy. Only the routers the gateway ships at v1; llm-header-router and
+                typesafe-jev-model-routing ship at v0 only and are not accepted yet.
               enum:
               - model-round-robin
               - model-weighted-round-robin
-              - llm-header-router
-              - typesafe-jev-model-routing
             version:
               type: string
-              pattern: "^v\\d+$"
+              enum:
+              - v1
               example: v1
         params:
           type: object
@@ -6338,9 +6447,6 @@ components:
           description: Base path; /openai/v1 is reserved
           pattern: "^\\/([a-zA-Z0-9_\\-\\/]*[^\\/])?$"
           example: /partners/v1
-        vhost:
-          type: string
-          description: Gateway's default vhost when absent
         inboundFormat:
           type: string
           description: Wire format clients send
@@ -7046,6 +7152,17 @@ components:
           format: date-time
           nullable: true
           description: Optional expiration timestamp if set.
+        managedBy:
+          type: object
+          description: >-
+            Set on a Model key AMP issued to an agent's model configuration: the key is managed from that
+            configuration, and the Model's own key routes refuse to rotate, revoke or replace it (409 AGENT_MANAGED_KEY).
+          required: [agentName, configurationName]
+          properties:
+            agentName:
+              type: string
+            configurationName:
+              type: string
 
     StoredAPIKey:
       type: object
@@ -7511,6 +7628,26 @@ components:
         $ref: "#/components/schemas/DeploymentDetailsResponse"
       description: Map of environment names to deployment details. Keys are ordered according to deployment pipeline sequence.
 
+    BoundAgentBindings:
+      type: object
+      description: additionalData of a 409 MODEL_IN_USE / MODEL_ENDPOINT_IN_USE for a change that would break bound agents.
+      properties:
+        affectedBindings:
+          type: array
+          items:
+            type: object
+            required: [agentName, configurationName, model, endpoint]
+            properties:
+              agentName:
+                type: string
+              configurationName:
+                type: string
+              model:
+                type: string
+                description: The Model's name (metadata.name)
+              endpoint:
+                type: string
+                description: The model endpoint the agent calls
     ErrorResponse:
       type: object
       properties:

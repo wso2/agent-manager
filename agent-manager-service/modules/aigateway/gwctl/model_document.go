@@ -108,7 +108,7 @@ func endpointInputFromDocument(doc gwspec.ModelEndpointDocument) *gwsvc.ModelEnd
 	sp := doc.Spec
 	in := &gwsvc.ModelEndpointInput{
 		Handle: doc.Metadata.Name, Name: sp.DisplayName, Description: deref(sp.Description), Version: sp.Version,
-		Context: sp.Context, VHost: sp.Vhost, InboundFormat: deref(sp.InboundFormat),
+		Context: sp.Context, InboundFormat: deref(sp.InboundFormat),
 		Policies: policiesFromSpec(sp.Policies), TransformersSet: sp.Transformers != nil,
 	}
 	if sp.Security != nil {
@@ -212,7 +212,7 @@ func modelEndpointDocument(v *gwsvc.ModelEndpointView) gwspec.ModelEndpointDocum
 	enabled = c.Security.Enabled
 	format := c.InboundFormat
 	spec := gwspec.ModelEndpointSpec{
-		DisplayName: c.Name, Description: strPtr(e.Description), Version: c.Version, Context: c.Context, Vhost: c.VHost,
+		DisplayName: c.Name, Description: strPtr(e.Description), Version: c.Version, Context: c.Context,
 		InboundFormat: &format, Security: &gwspec.ModelEndpointSecurity{Enabled: &enabled},
 		Policies: policiesToSpec(c.Policies), Gateways: placedGateways(v.Placement),
 	}

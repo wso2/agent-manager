@@ -103,7 +103,6 @@ type modelEndpointSpecYAML struct {
 	DisplayName     string                      `yaml:"displayName"`
 	Version         string                      `yaml:"version"`
 	Context         string                      `yaml:"context"`
-	VHost           string                      `yaml:"vhost,omitempty"`
 	InboundTemplate string                      `yaml:"inboundTemplate"`
 	Policies        []gwmodels.GatewayPolicy    `yaml:"policies"`
 	Transformers    []modelEndpointTransformerY `yaml:"transformers,omitempty"`
@@ -322,9 +321,6 @@ func renderModelEndpoint(e *gwmodels.ModelEndpoint, providers map[uuid.UUID]gwmo
 	spec := modelEndpointSpecYAML{
 		DisplayName: c.Name, Version: c.Version, Context: c.Context, InboundTemplate: c.InboundFormat,
 		Policies: policies,
-	}
-	if c.VHost != nil {
-		spec.VHost = *c.VHost
 	}
 	for _, t := range c.Transformers {
 		entry := modelEndpointTransformerY{Type: t.Type, Params: t.Params}

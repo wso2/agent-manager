@@ -109,6 +109,12 @@ type IssueTestAPIKeyResponse struct {
 
 // APIKeyInfo is a masked, read-only view of a stored API key for listing.
 // The plain key value is never returned; only the masked representation.
+// APIKeyManagedBy is the agent model configuration that owns a Model key.
+type APIKeyManagedBy struct {
+	AgentName         string `json:"agentName"`
+	ConfigurationName string `json:"configurationName"`
+}
+
 type APIKeyInfo struct {
 	// Name is the unique name of the API key
 	Name string `json:"name"`
@@ -127,6 +133,9 @@ type APIKeyInfo struct {
 
 	// ExpiresAt is the optional expiration time in RFC3339 format
 	ExpiresAt *string `json:"expiresAt,omitempty"`
+
+	// ManagedBy names the agent model configuration a Model key was issued to; nil for any other key.
+	ManagedBy *APIKeyManagedBy `json:"managedBy,omitempty"`
 }
 
 // ListAPIKeysResponse represents the response when listing an artifact's API keys.

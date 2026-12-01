@@ -147,8 +147,20 @@ func TestModelBindingKeyName(t *testing.T) {
 	if got != "agent-support-agent-chat-config-development" {
 		t.Fatalf("key name %q", got)
 	}
-	if long := modelBindingKeyName(strings.Repeat("a", 200), "c", "e"); len(long) > 120 {
-		t.Fatalf("key name not bounded: %d", len(long))
+	// The gateway accepts 3-63 characters with no repeated separators; a longer name is dropped there unacked.
+	a := modelBindingKeyName("customer-support-agent", "primary-llm-configuration", "production-environment")
+	b := modelBindingKeyName("customer-support-agent", "primary-llm-configuration", "production-environment-2")
+	if len(a) > 63 || len(b) > 63 || a == b {
+		t.Fatalf("long names must fit 63 characters and stay distinct: %q (%d), %q (%d)", a, len(a), b, len(b))
+	}
+	if strings.Contains(a, "--") || strings.HasSuffix(a, "-") {
+		t.Fatalf("key name %q has a repeated or trailing separator", a)
+	}
+	if got := modelBindingKeyName("a--b", "c__d", "e"); got != "agent-a-b-c-d-e" {
+		t.Fatalf("repeated separators kept: %q", got)
+	}
+	if again := modelBindingKeyName("customer-support-agent", "primary-llm-configuration", "production-environment"); again != a {
+		t.Fatalf("the name must be stable: %q then %q", a, again)
 	}
 }
 

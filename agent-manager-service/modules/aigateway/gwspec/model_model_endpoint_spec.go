@@ -24,8 +24,6 @@ type ModelEndpointSpec struct {
 	Version     string  `json:"version"`
 	// Base path; /openai/v1 is reserved
 	Context string `json:"context"`
-	// Gateway's default vhost when absent
-	Vhost *string `json:"vhost,omitempty"`
 	// Wire format clients send
 	InboundFormat *string                `json:"inboundFormat,omitempty"`
 	Security      *ModelEndpointSecurity `json:"security,omitempty"`
@@ -163,38 +161,6 @@ func (o *ModelEndpointSpec) GetContextOk() (*string, bool) {
 // SetContext sets field value
 func (o *ModelEndpointSpec) SetContext(v string) {
 	o.Context = v
-}
-
-// GetVhost returns the Vhost field value if set, zero value otherwise.
-func (o *ModelEndpointSpec) GetVhost() string {
-	if o == nil || IsNil(o.Vhost) {
-		var ret string
-		return ret
-	}
-	return *o.Vhost
-}
-
-// GetVhostOk returns a tuple with the Vhost field value if set, nil otherwise
-// and a boolean to check if the value has been set.
-func (o *ModelEndpointSpec) GetVhostOk() (*string, bool) {
-	if o == nil || IsNil(o.Vhost) {
-		return nil, false
-	}
-	return o.Vhost, true
-}
-
-// HasVhost returns a boolean if a field has been set.
-func (o *ModelEndpointSpec) HasVhost() bool {
-	if o != nil && !IsNil(o.Vhost) {
-		return true
-	}
-
-	return false
-}
-
-// SetVhost gets a reference to the given string and assigns it to the Vhost field.
-func (o *ModelEndpointSpec) SetVhost(v string) {
-	o.Vhost = &v
 }
 
 // GetInboundFormat returns the InboundFormat field value if set, zero value otherwise.
@@ -373,9 +339,6 @@ func (o ModelEndpointSpec) ToMap() (map[string]interface{}, error) {
 	}
 	toSerialize["version"] = o.Version
 	toSerialize["context"] = o.Context
-	if !IsNil(o.Vhost) {
-		toSerialize["vhost"] = o.Vhost
-	}
 	if !IsNil(o.InboundFormat) {
 		toSerialize["inboundFormat"] = o.InboundFormat
 	}

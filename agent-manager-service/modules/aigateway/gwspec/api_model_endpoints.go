@@ -41,7 +41,8 @@ func (r ApiCreateModelEndpointRequest) Execute() (*ModelEndpointDocument, *http.
 CreateModelEndpoint Create a model endpoint
 
 Creates a model endpoint. A non-empty `spec.gateways` also deploys it. `openai` and the context `/openai/v1` are
-reserved (400). An OpenAI-format endpoint without `spec.transformers` gets the five openai-to-* entries.
+reserved (400 RESERVED_ENDPOINT). An OpenAI-format endpoint without `spec.transformers` gets the five
+openai-to-* entries. Clients reach it on its gateway's host: endpoints have no host of their own.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
 	@return ApiCreateModelEndpointRequest
@@ -131,6 +132,28 @@ func (a *ModelEndpointsAPIService) CreateModelEndpointExecute(r ApiCreateModelEn
 			return localVarReturnValue, localVarHTTPResponse, newErr
 		}
 		if localVarHTTPResponse.StatusCode == 401 {
+			var v ErrorResponse
+			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
+			if err != nil {
+				newErr.error = err.Error()
+				return localVarReturnValue, localVarHTTPResponse, newErr
+			}
+			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
+			newErr.model = v
+			return localVarReturnValue, localVarHTTPResponse, newErr
+		}
+		if localVarHTTPResponse.StatusCode == 403 {
+			var v ErrorResponse
+			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
+			if err != nil {
+				newErr.error = err.Error()
+				return localVarReturnValue, localVarHTTPResponse, newErr
+			}
+			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
+			newErr.model = v
+			return localVarReturnValue, localVarHTTPResponse, newErr
+		}
+		if localVarHTTPResponse.StatusCode == 404 {
 			var v ErrorResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
 			if err != nil {
@@ -617,10 +640,17 @@ type ApiUpdateModelEndpointRequest struct {
 	ApiService            *ModelEndpointsAPIService
 	endpointId            string
 	modelEndpointDocument *ModelEndpointDocument
+	force                 *bool
 }
 
 func (r ApiUpdateModelEndpointRequest) ModelEndpointDocument(modelEndpointDocument ModelEndpointDocument) ApiUpdateModelEndpointRequest {
 	r.modelEndpointDocument = &modelEndpointDocument
+	return r
+}
+
+// Apply a change that breaks agent model configurations bound to it (see the 409 MODEL_IN_USE / MODEL_ENDPOINT_IN_USE above). The response names them in status.warnings.
+func (r ApiUpdateModelEndpointRequest) Force(force bool) ApiUpdateModelEndpointRequest {
+	r.force = &force
 	return r
 }
 
@@ -631,8 +661,15 @@ func (r ApiUpdateModelEndpointRequest) Execute() (*ModelEndpointDocument, *http.
 /*
 UpdateModelEndpoint Update a model endpoint
 
-Replaces the endpoint's spec; `spec.gateways` works as on a Model. Refused with 409 MODEL_ENDPOINT_IN_USE when
-the change would stop a deployed Model being served, and 403 for the reserved `openai` endpoint.
+Replaces the endpoint's whole spec (RFC 9110 PUT): an omitted optional field is cleared or takes its create
+default (`security.enabled` true; for an OpenAI-format endpoint, the default transformers). `spec.gateways`
+works as on a Model: omitted keeps the placement. Refused with 409 MODEL_ENDPOINT_IN_USE when the change would
+stop a deployed Model being served, and 403 RESERVED_ENDPOINT for the reserved `openai` endpoint.
+
+A change that breaks agents bound through the endpoint is refused with 409 MODEL_ENDPOINT_IN_USE and the
+bindings in additionalData.affectedBindings: a changed `context` (their URL), `inboundFormat` (their request
+format), or `security.enabled`. Repeat with `force=true` to apply it; the response names them in
+status.warnings.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
 	@param endpointId The model endpoint's name (metadata.name) or UUID (metadata.uid)
@@ -672,6 +709,9 @@ func (a *ModelEndpointsAPIService) UpdateModelEndpointExecute(r ApiUpdateModelEn
 		return localVarReturnValue, nil, reportError("modelEndpointDocument is required and must be specified")
 	}
 
+	if r.force != nil {
+		parameterAddToHeaderOrQuery(localVarQueryParams, "force", r.force, "")
+	}
 	// to determine the Content-Type header
 	localVarHTTPContentTypes := []string{"application/json"}
 

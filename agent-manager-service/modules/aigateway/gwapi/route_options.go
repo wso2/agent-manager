@@ -49,6 +49,18 @@ var routeOptions = map[string][]modkit.RouteOption{
 	"PUT /llm-providers/{providerId}":    {modkit.Audit("llm-providers.update"), modkit.Emits(gwaudit.LLMProviderUpdated)},
 	"DELETE /llm-providers/{providerId}": {modkit.Audit("llm-providers.delete"), modkit.Emits(gwaudit.LLMProviderDeleted)},
 
+	"POST /models":                         {modkit.Audit("models.create"), modkit.Emits(gwaudit.ModelCreated)},
+	"PUT /models/{modelId}":                {modkit.Audit("models.update"), modkit.Emits(gwaudit.ModelUpdated)},
+	"DELETE /models/{modelId}":             {modkit.Audit("models.delete"), modkit.Emits(gwaudit.ModelDeleted)},
+	"POST /model-endpoints":                {modkit.Audit("models.create"), modkit.Emits(gwaudit.ModelEndpointCreated)},
+	"PUT /model-endpoints/{endpointId}":    {modkit.Audit("models.update"), modkit.Emits(gwaudit.ModelEndpointUpdated)},
+	"DELETE /model-endpoints/{endpointId}": {modkit.Audit("models.delete"), modkit.Emits(gwaudit.ModelEndpointDeleted)},
+
+	"GET /models/{modelId}/api-keys":              {modkit.Audit("api-keys.list")},
+	"POST /models/{modelId}/api-keys":             {modkit.Audit("api-keys.create"), modkit.AuditFailClosed()},
+	"PUT /models/{modelId}/api-keys/{keyName}":    {modkit.Audit("api-keys.rotate"), modkit.AuditFailClosed()},
+	"DELETE /models/{modelId}/api-keys/{keyName}": {modkit.Audit("api-keys.revoke"), modkit.AuditFailClosed()},
+
 	"POST /mcp-proxies":                                  {modkit.Audit("mcp-servers.create"), modkit.Emits(gwaudit.MCPServerCreated)},
 	"PUT /mcp-proxies/{proxyId}":                         {modkit.Audit("mcp-servers.update"), modkit.Emits(gwaudit.MCPServerUpdated)},
 	"DELETE /mcp-proxies/{proxyId}":                      {modkit.Audit("mcp-servers.delete"), modkit.Emits(gwaudit.MCPServerDeleted)},
@@ -126,6 +138,7 @@ const syncWindow = 5 * time.Minute
 var internalRouteOptions = map[string][]modkit.RouteOption{
 	"GET /llm-providers/api-keys":         {modkit.Audit("api-keys.sync"), modkit.AuditCoalesce(syncWindow)},
 	"GET /llm-proxies/api-keys":           {modkit.Audit("api-keys.sync"), modkit.AuditCoalesce(syncWindow)},
+	"GET /models/api-keys":                {modkit.Audit("api-keys.sync"), modkit.AuditCoalesce(syncWindow)},
 	"GET /apis/api-keys":                  {modkit.Audit("api-keys.sync"), modkit.AuditCoalesce(syncWindow)},
 	"POST /deployments/fetch-batch":       {modkit.Audit("deployments.sync")},
 	"POST /artifacts/exists":              {modkit.Audit("artifacts.check-exists")},
