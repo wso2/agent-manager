@@ -69,7 +69,7 @@ func newProxyHarness() *proxyHarness {
 			},
 			CountByProjectFunc: func(_, _ string) (int, error) { return 1, nil },
 			// A proxy that is already gone: discarding a failed create finds nothing to delete.
-			GetByIDCtxFunc: func(context.Context, string, string) (*gwmodels.LLMProxy, error) { return nil, nil }, //nolint:nilnil // the case under test is a lookup that finds nothing without an error
+			GetByIDCtxFunc: func(context.Context, string, string) (*gwmodels.LLMProxy, error) { return nil, nil },
 		},
 		providers: &gwrepomocks.LLMProviderRepositoryMock{
 			GetByUUIDFunc: func(_, _ string) (*gwmodels.LLMProvider, error) {
@@ -84,11 +84,11 @@ func newProxyHarness() *proxyHarness {
 			},
 		},
 		gateways: &gwrepomocks.GatewayRepositoryMock{
-			GetByOrganizationIDFunc: func(_ context.Context, _ string) ([]*gwmodels.Gateway, error) { return nil, nil }, //nolint:nilnil // the case under test is a lookup that finds nothing without an error
+			GetByOrganizationIDFunc: func(_ context.Context, _ string) ([]*gwmodels.Gateway, error) { return nil, nil },
 		},
 		status: &gwrepomocks.DeploymentRepositoryMock{
 			StatusRecordsForFunc: func(_ context.Context, _ string, _ []uuid.UUID) ([]gwmodels.DeploymentStatusRecord, error) {
-				return nil, nil //nolint:nilnil // the case under test is a lookup that finds nothing without an error
+				return nil, nil
 			},
 		},
 		core: &gwtest.Core{
