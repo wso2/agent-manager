@@ -20,6 +20,8 @@ import { describe, expect, it } from "vitest";
 import type { ShadowProviderSpec } from "@agent-management-platform/types";
 import {
   credentialChoiceError,
+  endpointOrigin,
+  endpointOriginsChanged,
   scopedKeyCount,
   evaluateCapabilities,
   hasValue,
@@ -37,6 +39,7 @@ import {
   unlockLabels,
 } from "./shadowUi";
 import {
+  endpointHostChanged,
   endpointVisible,
   fieldVisible,
   initialDraft,
@@ -428,5 +431,90 @@ describe("platform form", () => {
       { id: " ", key: "x" },
     ];
     expect(toSettings(openai, o).scopedKeys).toEqual({ proj_a: "" });
+  });
+});
+
+describe("an endpoint host change", () => {
+  it("compares origins, not paths", () => {
+    expect(endpointOrigin("https://API.OpenAI.com:443/v1/")).toBe("https://api.openai.com");
+    expect(endpointOrigin("http://gw.internal:80/x")).toBe("http://gw.internal");
+    expect(endpointOrigin("http://gw.internal:8080")).toBe("http://gw.internal:8080");
+    expect(endpointOrigin("https://svc.{region}.amazonaws.com/p")).toBe(
+      "https://svc.{region}.amazonaws.com",
+    );
+    expect(endpointOrigin("HTTPS://Gw.Example.COM:8443/V1")).toBe("https://gw.example.com:8443");
+  });
+
+  it("lowercases ASCII letters only, so a non-ASCII host is another host", () => {
+    expect(endpointOrigin("https://api.opena\u0130.com")).not.toBe(
+      endpointOrigin("https://api.openai.com"),
+    );
+  });
+
+  it("ignores the keys of endpoints the platform no longer has", () => {
+    const current = { bedrockAgent: "https://bedrock-agent.{region}.amazonaws.com" };
+    const old = {
+      ...current,
+      awsVariant: "https://attacker.example",
+      "awsVariant@us-east-1": "https://attacker.example",
+    };
+    expect(endpointOriginsChanged(bedrock, old, current)).toBe(false);
+    expect(endpointOriginsChanged(bedrock, old, { bedrockAgent: "https://attacker.example" })).toBe(
+      true,
+    );
+  });
+
+  it("counts a region's URL against what that region called before", () => {
+    const before = { bedrockAgent: "https://bedrock-agent.{region}.amazonaws.com" };
+    expect(endpointOriginsChanged(bedrock, before, { ...before })).toBe(false);
+    expect(endpointOriginsChanged(bedrock, {}, before)).toBe(false);
+    const samePath = {
+      ...before,
+      "bedrockAgent@us-east-1": "https://bedrock-agent.us-east-1.amazonaws.com/p",
+    };
+    expect(endpointOriginsChanged(bedrock, before, samePath)).toBe(false);
+    const moved = { ...before, "bedrockAgent@us-east-1": "https://attacker.example" };
+    expect(endpointOriginsChanged(bedrock, before, moved)).toBe(true);
+    expect(endpointOriginsChanged(bedrock, moved, before)).toBe(true);
+    const template = { bedrockAgent: "https://attacker.example/{region}" };
+    expect(endpointOriginsChanged(bedrock, before, template)).toBe(true);
+  });
+
+  it("stops accepting the stored key once the host changes", () => {
+    const existing = { ...stored, endpoints: { api: "https://api.openai.com/v1" } };
+    const d = initialDraft(openai, existing);
+    d.name = "x";
+    d.keyMaps.scopedKeys = [{ id: "proj_a", key: "" }];
+    d.endpoints.api = "https://api.openai.com/v2";
+    expect(endpointHostChanged(openai, d, existing)).toBe(false);
+    expect(validateDraft(openai, d, existing).scopedKeys).toBeUndefined();
+    d.endpoints.api = "https://attacker.example/v1";
+    expect(endpointHostChanged(openai, d, existing)).toBe(true);
+    expect(validateDraft(openai, d, existing).scopedKeys).toBe("Enter the key for proj_a");
+    d.keyMaps.scopedKeys = [{ id: "proj_a", key: "sk-new" }];
+    expect(validateDraft(openai, d, existing).scopedKeys).toBeUndefined();
+  });
+
+  it("stops accepting a stored secret once the host changes", () => {
+    const existing = {
+      ...stored,
+      provider: "foundry" as const,
+      endpoints: { login: "https://login.microsoftonline.com" },
+      settings: { tenantId: "t", clientId: "c", allSubscriptions: true },
+      secretHints: { clientSecret: "abc…" },
+    };
+    const d = initialDraft(foundry, existing);
+    d.name = "x";
+    expect(validateDraft(foundry, d, existing).clientSecret).toBeUndefined();
+    d.endpoints.login = "https://login.attacker.example";
+    expect(validateDraft(foundry, d, existing).clientSecret).toBe("Client secret is required");
+  });
+
+  it("leaves a source host alone: it holds no credential", () => {
+    const github = { ...openai, provider: "github" as const, sourceHost: true };
+    const existing = { ...stored, endpoints: { api: "https://api.github.com" } };
+    const d = initialDraft(github, existing);
+    d.endpoints.api = "http://ghes.example.com/api/v3";
+    expect(endpointHostChanged(github, d, existing)).toBe(false);
   });
 });

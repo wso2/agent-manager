@@ -67,13 +67,20 @@ func NewHTTPClient(rt http.RoundTripper) *http.Client {
 	}
 }
 
-// NewPublicHTTPClient is NewHTTPClient restricted to public addresses: every
-// connection is checked at dial time, so an endpoint an org admin sets cannot
-// reach this service's own network (loopback, private, link-local or cluster
-// addresses). Redirects must stay on the same origin and reach a public
-// address too. A refused host fails with ssrf.ErrHostNotPublic alone, without
-// the resolver's detail, since connectors show call errors to the org admin and
-// the detail would tell an internal host that exists from one that does not.
+// ErrPlainHTTP refuses a request over http://: the public-only client sends
+// stored credentials over https:// only, so a connection saved with an http://
+// endpoint cannot send its key in cleartext.
+var ErrPlainHTTP = errors.New("the endpoint must use https://")
+
+// NewPublicHTTPClient is NewHTTPClient restricted to public addresses over
+// https://: every connection is checked at dial time, so an endpoint an org
+// admin sets cannot reach this service's own network (loopback, private,
+// link-local or cluster addresses), and a request over http:// fails with
+// ErrPlainHTTP before any connection is made. Redirects must stay on the same
+// origin and reach a public address too. A refused host fails with
+// ssrf.ErrHostNotPublic alone, without the resolver's detail, since connectors
+// show call errors to the org admin and the detail would tell an internal host
+// that exists from one that does not.
 func NewPublicHTTPClient() *http.Client {
 	client := ssrf.NewClient(DefaultRequestTimeout)
 	if transport, ok := client.Transport.(*http.Transport); ok {
@@ -83,6 +90,7 @@ func NewPublicHTTPClient() *http.Client {
 			return conn, withoutHostDetail(err)
 		}
 	}
+	client.Transport = httpsOnly{next: client.Transport}
 	publicRedirect := client.CheckRedirect
 	client.CheckRedirect = func(req *http.Request, via []*http.Request) error {
 		if err := sameOriginRedirect(req, via); err != nil {
@@ -93,14 +101,31 @@ func NewPublicHTTPClient() *http.Client {
 	return client
 }
 
+// httpsOnly refuses every request that is not https://.
+type httpsOnly struct{ next http.RoundTripper }
+
+func (t httpsOnly) RoundTrip(req *http.Request) (*http.Response, error) {
+	if req.URL == nil || req.URL.Scheme != "https" {
+		if req.Body != nil {
+			_ = req.Body.Close()
+		}
+		return nil, ErrPlainHTTP
+	}
+	return t.next.RoundTrip(req)
+}
+
 // NotPublicCallError returns the call error for an endpoint the public-only
-// client refused, or nil when err is not that. Some SDKs keep only the text of
-// the error they wrap (Microsoft Entra sign-in, the Google token exchange), so
-// the text is matched as well. Without this, those paths would report a refused
-// host as a credential problem.
+// client refused (a host that is not public, or plain http://), or nil when
+// err is not that. Some SDKs keep only the text of the error they wrap
+// (Microsoft Entra sign-in, the Google token exchange), so the text is matched
+// as well. Without this, those paths would report a refused host as a
+// credential problem.
 func NotPublicCallError(err error) *CallError {
 	if err == nil {
 		return nil
+	}
+	if errors.Is(err, ErrPlainHTTP) || strings.Contains(err.Error(), ErrPlainHTTP.Error()) {
+		return &CallError{Outcome: models.ShadowCallFailed, Message: ErrPlainHTTP.Error()}
 	}
 	if errors.Is(err, ssrf.ErrHostNotPublic) || strings.Contains(err.Error(), ssrf.ErrHostNotPublic.Error()) {
 		return &CallError{Outcome: models.ShadowCallFailed, Message: "the endpoint host is not publicly reachable"}

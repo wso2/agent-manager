@@ -346,6 +346,9 @@ func init() {
 		"provider":      KindEnum,
 		"endpoint":      KindURL,
 		"secretChanged": KindFlag,
+		// Update only: an endpoint moved to another origin, so the stored
+		// credential was discarded and entered again.
+		"endpointsChanged": KindFlag,
 	}
 	registerCredential(ActionShadowConnectionCreate, shadowConnectionFields)
 	registerCredential(ActionShadowConnectionUpdate, shadowConnectionFields)

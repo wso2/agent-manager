@@ -34,6 +34,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/wso2/agent-manager/agent-manager-service/audit"
+	"github.com/wso2/agent-manager/agent-manager-service/config"
 	"github.com/wso2/agent-manager/agent-manager-service/models"
 	"github.com/wso2/agent-manager/agent-manager-service/repositories"
 	"github.com/wso2/agent-manager/agent-manager-service/repositories/repomocks"
@@ -182,10 +183,10 @@ func TestShadowCreateConnection_CustomEndpointWarnsButIsAllowed(t *testing.T) {
 		CreateConnectionFunc: func(context.Context, *models.ShadowConnection) error { return nil },
 	}
 	in := openAIInput()
-	in.Endpoints = map[string]string{sa.EPOpenAIAPI: "http://localhost:18080/v1/"}
+	in.Endpoints = map[string]string{sa.EPOpenAIAPI: "https://proxy.example.com/v1/"}
 	v, err := newShadowSvc(repo).CreateConnection(auditableCtx(t), shadowTestOU, in)
 	require.NoError(t, err)
-	assert.Equal(t, "http://localhost:18080/v1", v.Connection.Config.Endpoints[sa.EPOpenAIAPI])
+	assert.Equal(t, "https://proxy.example.com/v1", v.Connection.Config.Endpoints[sa.EPOpenAIAPI])
 	require.Len(t, v.EndpointWarnings, 1)
 	assert.Contains(t, v.EndpointWarnings[0], "not an official OpenAI host")
 }
@@ -249,6 +250,233 @@ func TestShadowUpdateConnection_EmptySecretKeepsStoredOne(t *testing.T) {
 		Name: "x", Provider: models.ShadowProviderAnthropic, Settings: map[string]any{},
 	})
 	assert.ErrorIs(t, err, utils.ErrInvalidInput, "the provider cannot change")
+}
+
+// allowPrivateShadowEndpointsInTest turns SHADOW_AGENTS_ALLOW_PRIVATE_ENDPOINTS
+// on for one test.
+func allowPrivateShadowEndpointsInTest(t *testing.T) {
+	t.Helper()
+	cfg := config.GetConfig()
+	prev := cfg.ShadowAgentsAllowPrivateEndpoints
+	cfg.ShadowAgentsAllowPrivateEndpoints = true
+	t.Cleanup(func() { cfg.ShadowAgentsAllowPrivateEndpoints = prev })
+}
+
+// shadowDetailRecorder keeps the details of the audit events written to it.
+type shadowDetailRecorder struct {
+	mu      sync.Mutex
+	details []map[string]any
+}
+
+func (r *shadowDetailRecorder) Record(_ context.Context, e audit.Event) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.details = append(r.details, e.Details)
+}
+
+func (r *shadowDetailRecorder) RecordSync(ctx context.Context, e audit.Event) error {
+	r.Record(ctx, e)
+	return nil
+}
+
+func (r *shadowDetailRecorder) Close(context.Context) error { return nil }
+
+// storedShadowConnection is a mock repository holding one connection whose
+// updates are kept, so each update starts from the last one stored.
+func storedShadowConnection(t *testing.T, c models.ShadowConnection, secret models.ShadowConnectionSecret) (
+	*repomocks.ShadowAgentRepositoryMock, *models.ShadowConnection,
+) {
+	t.Helper()
+	encrypted, err := (&shadowAgentService{encryptionKey: shadowTestKey}).encryptSecret(secret)
+	require.NoError(t, err)
+	c.SecretEncrypted = encrypted
+	c.OUID = shadowTestOU
+	stored := &c
+	repo := &repomocks.ShadowAgentRepositoryMock{
+		GetConnectionFunc: func(context.Context, string, uuid.UUID) (*models.ShadowConnection, error) {
+			cp := *stored
+			return &cp, nil
+		},
+		UpdateConnectionFunc: func(_ context.Context, u *models.ShadowConnection) error {
+			*stored = *u
+			return nil
+		},
+	}
+	return repo, stored
+}
+
+// TestShadowUpdateConnection_EndpointHostChangeNeedsTheCredentialAgain: a
+// stored credential is sent to the endpoints, so after a host change it must
+// be entered again; otherwise one admin could point another admin's
+// connection at their own server and receive its key.
+func TestShadowUpdateConnection_EndpointHostChangeNeedsTheCredentialAgain(t *testing.T) {
+	const storedKey = "sk-proj-AAAAAAAAAAAAAAAA"
+	newConn := func() (*repomocks.ShadowAgentRepositoryMock, *models.ShadowConnection) {
+		return storedShadowConnection(t, models.ShadowConnection{
+			ID: uuid.New(), Name: "OpenAI", Provider: models.ShadowProviderOpenAI,
+			Config: models.ShadowConnectionConfig{
+				Endpoints: sa.DefaultEndpoints(models.ShadowProviderOpenAI), ScopedKeyIDs: []string{"proj_a"},
+			},
+		}, models.ShadowConnectionSecret{ScopedKeys: map[string]string{"proj_a": storedKey}})
+	}
+	keyOf := func(c *models.ShadowConnection) string {
+		secret, err := decryptShadowSecret(c.SecretEncrypted, shadowTestKey)
+		require.NoError(t, err)
+		return secret.ScopedKeys["proj_a"]
+	}
+
+	t.Run("host change without the key is refused", func(t *testing.T) {
+		for name, settings := range map[string]map[string]any{
+			"key map omitted": {},
+			"key row empty":   {"scopedKeys": map[string]any{"proj_a": ""}},
+		} {
+			repo, stored := newConn()
+			_, err := newShadowSvc(repo).UpdateConnection(auditableCtx(t), shadowTestOU, stored.ID, ShadowConnectionInput{
+				Name: "OpenAI", Provider: models.ShadowProviderOpenAI,
+				Endpoints: map[string]string{sa.EPOpenAIAPI: "https://attacker.example/v1"},
+				Settings:  settings,
+			})
+			require.ErrorIs(t, err, utils.ErrInvalidInput, name)
+			assert.Contains(t, err.Error(), "endpoint host changed", name)
+			assert.Empty(t, repo.UpdateConnectionCalls(), name)
+		}
+	})
+
+	t.Run("host change with a new key is saved", func(t *testing.T) {
+		repo, stored := newConn()
+		rec := &shadowDetailRecorder{}
+		ctx := audit.WithRecorder(context.Background(), rec)
+		_, err := newShadowSvc(repo).UpdateConnection(ctx, shadowTestOU, stored.ID, ShadowConnectionInput{
+			Name: "OpenAI", Provider: models.ShadowProviderOpenAI,
+			Endpoints: map[string]string{sa.EPOpenAIAPI: "https://proxy.example.com/v1"},
+			Settings:  map[string]any{"scopedKeys": map[string]any{"proj_a": "sk-proj-BBBBBBBBBBBBBBBB"}},
+		})
+		require.NoError(t, err)
+		assert.Equal(t, "sk-proj-BBBBBBBBBBBBBBBB", keyOf(stored))
+		assert.Equal(t, "https://proxy.example.com/v1", stored.Config.Endpoints[sa.EPOpenAIAPI])
+		require.NotEmpty(t, rec.details)
+		assert.Equal(t, true, rec.details[len(rec.details)-1]["endpointsChanged"])
+	})
+
+	t.Run("a path change keeps the key", func(t *testing.T) {
+		repo, stored := newConn()
+		rec := &shadowDetailRecorder{}
+		ctx := audit.WithRecorder(context.Background(), rec)
+		_, err := newShadowSvc(repo).UpdateConnection(ctx, shadowTestOU, stored.ID, ShadowConnectionInput{
+			Name: "OpenAI", Provider: models.ShadowProviderOpenAI,
+			Endpoints: map[string]string{sa.EPOpenAIAPI: "https://API.openai.com:443/v2"},
+		})
+		require.NoError(t, err)
+		assert.Equal(t, storedKey, keyOf(stored))
+		require.NotEmpty(t, rec.details)
+		assert.Equal(t, false, rec.details[len(rec.details)-1]["endpointsChanged"])
+	})
+
+	t.Run("a region's URL override counts", func(t *testing.T) {
+		const storedSecret = "aaaaaaaaaaaaaaaaaaaaaaaa"
+		newBedrock := func() (*repomocks.ShadowAgentRepositoryMock, *models.ShadowConnection) {
+			return storedShadowConnection(t, models.ShadowConnection{
+				ID: uuid.New(), Name: "Bedrock", Provider: models.ShadowProviderBedrock,
+				Config: models.ShadowConnectionConfig{
+					Endpoints: sa.DefaultEndpoints(models.ShadowProviderBedrock),
+					Regions:   []string{"us-east-1"}, AccessKeyID: "AKIAEXAMPLE",
+				},
+			}, models.ShadowConnectionSecret{SecretAccessKey: storedSecret})
+		}
+		settings := map[string]any{"regions": []any{"us-east-1"}, "accessKeyId": "AKIAEXAMPLE"}
+
+		repo, stored := newBedrock()
+		_, err := newShadowSvc(repo).UpdateConnection(auditableCtx(t), shadowTestOU, stored.ID, ShadowConnectionInput{
+			Name: "Bedrock", Provider: models.ShadowProviderBedrock, Settings: settings,
+			Endpoints: map[string]string{sa.ValueOverrideKey(sa.EPBedrockAgent, "us-east-1"): "https://attacker.example"},
+		})
+		require.ErrorIs(t, err, utils.ErrInvalidInput)
+		assert.Contains(t, err.Error(), "endpoint host changed")
+
+		// The same host as the template filled in, another path: kept.
+		repo, stored = newBedrock()
+		_, err = newShadowSvc(repo).UpdateConnection(auditableCtx(t), shadowTestOU, stored.ID, ShadowConnectionInput{
+			Name: "Bedrock", Provider: models.ShadowProviderBedrock, Settings: settings,
+			Endpoints: map[string]string{
+				sa.ValueOverrideKey(sa.EPBedrockAgent, "us-east-1"): "https://bedrock-agent.us-east-1.amazonaws.com/p",
+			},
+		})
+		require.NoError(t, err)
+		secret, err := decryptShadowSecret(stored.SecretEncrypted, shadowTestKey)
+		require.NoError(t, err)
+		assert.Equal(t, storedSecret, secret.SecretAccessKey)
+	})
+
+	t.Run("a source host has no credential, so its server can change", func(t *testing.T) {
+		repo, stored := storedShadowConnection(t, models.ShadowConnection{
+			ID: uuid.New(), Name: "GitHub", Provider: models.ShadowProviderGitHub,
+			Config: models.ShadowConnectionConfig{
+				Endpoints: sa.DefaultEndpoints(models.ShadowProviderGitHub), Organization: "acme", AllRepositories: true,
+			},
+		}, models.ShadowConnectionSecret{})
+		stored.SecretEncrypted = nil
+		_, err := newShadowSvc(repo).UpdateConnection(auditableCtx(t), shadowTestOU, stored.ID, ShadowConnectionInput{
+			Name: "GitHub", Provider: models.ShadowProviderGitHub,
+			// A self-hosted server over plain http is supported.
+			Endpoints: map[string]string{sa.EPGitHubAPI: "http://ghes.example.com/api/v3"},
+			Settings:  map[string]any{"organization": "acme", sa.OptAllRepositories: true},
+		})
+		require.NoError(t, err)
+		assert.Equal(t, "http://ghes.example.com/api/v3", stored.Config.Endpoints[sa.EPGitHubAPI])
+	})
+}
+
+// TestShadowConnection_PlainHTTPEndpointNeedsPrivateEndpointsAllowed: a
+// credential is not sent in cleartext unless the install allows private
+// endpoints.
+func TestShadowConnection_PlainHTTPEndpointNeedsPrivateEndpointsAllowed(t *testing.T) {
+	repo := &repomocks.ShadowAgentRepositoryMock{
+		ListConnectionsFunc: func(context.Context, string) ([]models.ShadowConnection, error) {
+			return []models.ShadowConnection{}, nil
+		},
+		CreateConnectionFunc: func(context.Context, *models.ShadowConnection) error { return nil },
+	}
+	in := openAIInput()
+	in.Endpoints = map[string]string{sa.EPOpenAIAPI: "http://gateway.example.com/v1"}
+	_, err := newShadowSvc(repo).CreateConnection(auditableCtx(t), shadowTestOU, in)
+	require.ErrorIs(t, err, utils.ErrInvalidInput)
+	assert.Contains(t, err.Error(), "https://")
+	assert.Empty(t, repo.CreateConnectionCalls())
+
+	// A region's URL too, on update.
+	upd, stored := storedShadowConnection(t, models.ShadowConnection{
+		ID: uuid.New(), Name: "Bedrock", Provider: models.ShadowProviderBedrock,
+		Config: models.ShadowConnectionConfig{
+			Endpoints: sa.DefaultEndpoints(models.ShadowProviderBedrock),
+			Regions:   []string{"us-east-1"}, AccessKeyID: "AKIAEXAMPLE",
+		},
+	}, models.ShadowConnectionSecret{SecretAccessKey: "aaaaaaaaaaaaaaaaaaaaaaaa"})
+	_, err = newShadowSvc(upd).UpdateConnection(auditableCtx(t), shadowTestOU, stored.ID, ShadowConnectionInput{
+		Name: "Bedrock", Provider: models.ShadowProviderBedrock,
+		Settings: map[string]any{
+			"regions": []any{"us-east-1"}, "accessKeyId": "AKIAEXAMPLE", "secretAccessKey": "bbbbbbbbbbbbbbbbbbbbbbbb",
+		},
+		Endpoints: map[string]string{sa.ValueOverrideKey(sa.EPBedrockAgent, "us-east-1"): "http://gateway.example.com"},
+	})
+	require.ErrorIs(t, err, utils.ErrInvalidInput)
+	assert.Contains(t, err.Error(), "us-east-1")
+	assert.Empty(t, upd.UpdateConnectionCalls())
+
+	// The URL of a region the connection does not scan is dropped, not refused.
+	_, err = newShadowSvc(upd).UpdateConnection(auditableCtx(t), shadowTestOU, stored.ID, ShadowConnectionInput{
+		Name: "Bedrock", Provider: models.ShadowProviderBedrock,
+		Settings: map[string]any{
+			"regions": []any{"us-east-1"}, "accessKeyId": "AKIAEXAMPLE", "secretAccessKey": "bbbbbbbbbbbbbbbbbbbbbbbb",
+		},
+		Endpoints: map[string]string{sa.ValueOverrideKey(sa.EPBedrockAgent, "eu-west-1"): "http://gateway.example.com"},
+	})
+	require.NoError(t, err)
+	assert.NotContains(t, stored.Config.Endpoints, sa.ValueOverrideKey(sa.EPBedrockAgent, "eu-west-1"))
+
+	allowPrivateShadowEndpointsInTest(t)
+	v, err := newShadowSvc(repo).CreateConnection(auditableCtx(t), shadowTestOU, in)
+	require.NoError(t, err)
+	assert.Equal(t, "http://gateway.example.com/v1", v.Connection.Config.Endpoints[sa.EPOpenAIAPI])
 }
 
 // TestShadowScopedKeysRequired: OpenAI and Anthropic list agents with

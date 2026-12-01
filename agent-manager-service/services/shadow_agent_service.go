@@ -22,6 +22,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"regexp"
 	"slices"
 	"sort"
@@ -32,6 +33,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/wso2/agent-manager/agent-manager-service/audit"
+	"github.com/wso2/agent-manager/agent-manager-service/config"
 	"github.com/wso2/agent-manager/agent-manager-service/models"
 	"github.com/wso2/agent-manager/agent-manager-service/repositories"
 	sa "github.com/wso2/agent-manager/agent-manager-service/services/shadowagents"
@@ -225,6 +227,9 @@ func (s *shadowAgentService) CreateConnection(ctx context.Context, ouID string, 
 		return nil, err
 	}
 	pruneValueEndpoints(spec, &cfg)
+	if err := checkEndpointSchemes(spec, cfg.Endpoints); err != nil {
+		return nil, err
+	}
 	if err := checkCredentialChoice(spec, secret, cfg); err != nil {
 		return nil, err
 	}
@@ -289,27 +294,32 @@ func (s *shadowAgentService) UpdateConnection(
 	if err != nil {
 		return nil, err
 	}
-	secret, err := s.decryptSecret(c.SecretEncrypted)
+	stored, err := s.decryptSecret(c.SecretEncrypted)
 	if err != nil {
 		return nil, err
 	}
-	before, err := json.Marshal(secret)
+	before, err := json.Marshal(stored)
 	if err != nil {
 		return nil, fmt.Errorf("encoding the stored secret: %w", err)
 	}
-	if err := removeShadowSecrets(spec, in.RemoveSecrets, in.Settings, &secret); err != nil {
-		return nil, err
+	// The stored credential is sent to the endpoints, so it is kept only while
+	// every endpoint stays on its origin: after a host change the credential
+	// must be entered again, as when the platform was added. Otherwise one
+	// admin could point another admin's connection at their own server and
+	// receive its key.
+	endpointsChanged := spec.HoldsCredential() && sa.EndpointOriginsChanged(spec, c.Config.Endpoints, endpoints)
+	start := stored
+	if endpointsChanged {
+		start = models.ShadowConnectionSecret{}
 	}
-	cfg := models.ShadowConnectionConfig{Endpoints: endpoints}
-	if err := applyShadowSettings(spec, in.Settings, &cfg, &secret, false); err != nil {
-		return nil, err
-	}
-	pruneShadowSecret(spec, &secret)
-	if err := validateSourceHostSettings(spec, &cfg); err != nil {
-		return nil, err
-	}
-	pruneValueEndpoints(spec, &cfg)
-	if err := checkCredentialChoice(spec, secret, cfg); err != nil {
+	cfg, secret, err := applyConnectionUpdate(spec, in, endpoints, start, endpointsChanged)
+	if err != nil {
+		if endpointsChanged {
+			// Name the cause when only the discarded credential is missing.
+			if _, _, kept := applyConnectionUpdate(spec, in, endpoints, stored, false); kept == nil {
+				return nil, fmt.Errorf("%w: the endpoint host changed, so enter the credential again", utils.ErrInvalidInput)
+			}
+		}
 		return nil, err
 	}
 	after, err := json.Marshal(secret)
@@ -325,7 +335,8 @@ func (s *shadowAgentService) UpdateConnection(
 	c.SecretEncrypted = encrypted
 	c.SecretHints = secretHints(secret)
 	attempt, err := audit.Begin(ctx, audit.ActionShadowConnectionUpdate,
-		connectionAuditOpts(ouID, c, string(before) != string(after))...)
+		append(connectionAuditOpts(ouID, c, string(before) != string(after)),
+			audit.Detail("endpointsChanged", endpointsChanged))...)
 	if err != nil {
 		return nil, err
 	}
@@ -343,6 +354,77 @@ func (s *shadowAgentService) UpdateConnection(
 	attempt.Complete(ctx, nil)
 	v := viewOfConnection(c)
 	return &v, nil
+}
+
+// applyConnectionUpdate applies an update's settings over a connection's
+// secret: removals, field values (with create semantics, every required
+// credential must be given), then the checks a stored connection must pass,
+// the endpoint schemes among them once unused per-region URLs are pruned.
+func applyConnectionUpdate(
+	spec sa.ProviderSpec, in ShadowConnectionInput, endpoints map[string]string,
+	secret models.ShadowConnectionSecret, create bool,
+) (models.ShadowConnectionConfig, models.ShadowConnectionSecret, error) {
+	cfg := models.ShadowConnectionConfig{Endpoints: maps.Clone(endpoints)}
+	if err := removeShadowSecrets(spec, in.RemoveSecrets, in.Settings, &secret); err != nil {
+		return cfg, secret, err
+	}
+	if err := applyShadowSettings(spec, in.Settings, &cfg, &secret, create); err != nil {
+		return cfg, secret, err
+	}
+	pruneShadowSecret(spec, &secret)
+	if err := validateSourceHostSettings(spec, &cfg); err != nil {
+		return cfg, secret, err
+	}
+	pruneValueEndpoints(spec, &cfg)
+	if err := checkEndpointSchemes(spec, cfg.Endpoints); err != nil {
+		return cfg, secret, err
+	}
+	if err := checkCredentialChoice(spec, secret, cfg); err != nil {
+		return cfg, secret, err
+	}
+	return cfg, secret, nil
+}
+
+// checkEndpointSchemes refuses http:// endpoints on a platform that holds a
+// credential, since the credential would travel in cleartext, unless the
+// install allows private endpoints (SHADOW_AGENTS_ALLOW_PRIVATE_ENDPOINTS),
+// such as a plain-http gateway on its own network. A source host holds no
+// credential, so its self-hosted server may use http://.
+func checkEndpointSchemes(spec sa.ProviderSpec, endpoints map[string]string) error {
+	if !spec.HoldsCredential() || shadowPrivateEndpointsAllowed() {
+		return nil
+	}
+	keys := make([]string, 0, len(endpoints))
+	for k := range endpoints {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	for _, k := range keys {
+		if !sa.IsPlainHTTP(endpoints[k]) {
+			continue
+		}
+		label := k
+		base, value, perValue := sa.SplitValueKey(k)
+		if !perValue {
+			base = k
+		}
+		for _, e := range spec.Endpoints {
+			if e.Key == base {
+				label = e.Label
+				if perValue {
+					label += " (" + value + ")"
+				}
+			}
+		}
+		return fmt.Errorf("%w: %s: the URL must start with https://, since the credential is sent to it",
+			utils.ErrInvalidInput, label)
+	}
+	return nil
+}
+
+func shadowPrivateEndpointsAllowed() bool {
+	cfg := config.GetConfig()
+	return cfg != nil && cfg.ShadowAgentsAllowPrivateEndpoints
 }
 
 func (s *shadowAgentService) DeleteConnection(ctx context.Context, ouID string, id uuid.UUID) error {

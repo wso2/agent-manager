@@ -25,6 +25,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"golang.org/x/oauth2"
 
 	"github.com/wso2/agent-manager/agent-manager-service/models"
@@ -40,12 +42,13 @@ func TestPublicHTTPClientRefusesNonPublicHosts(t *testing.T) {
 	t.Cleanup(srv.Close)
 
 	client := NewPublicHTTPClient()
+	// https://, since plain http:// is refused before any address is checked.
 	for _, target := range []string{
-		srv.URL + "/v1/agents",                  // loopback IP literal
-		"http://localhost:8200/v1/sys",          // localhost name
-		"http://169.254.169.254/latest",         // link-local metadata address
-		"http://10.0.0.1:8080/api",              // private address
-		"http://no-such-host.invalid/v1/agents", // name that does not resolve
+		strings.Replace(srv.URL, "http://", "https://", 1) + "/v1/agents", // loopback IP literal
+		"https://localhost:8200/v1/sys",                                   // localhost name
+		"https://169.254.169.254/latest",                                  // link-local metadata address
+		"https://10.0.0.1:8080/api",                                       // private address
+		"https://no-such-host.invalid/v1/agents",                          // name that does not resolve
 	} {
 		resp, err := client.Get(target) //nolint:noctx // test request
 		if resp != nil {
@@ -66,6 +69,25 @@ func TestPublicHTTPClientRefusesNonPublicHosts(t *testing.T) {
 	if reached {
 		t.Error("the loopback server was reached")
 	}
+}
+
+// TestPublicHTTPClientRefusesPlainHTTP: a stored credential is never sent in
+// cleartext, even to a public host, unless private endpoints are allowed
+// (and the connectors then use NewHTTPClient instead).
+func TestPublicHTTPClientRefusesPlainHTTP(t *testing.T) {
+	client := NewPublicHTTPClient()
+	req, err := http.NewRequest(http.MethodGet, "http://8.8.8.8/v1/agents", nil) //nolint:noctx // test request
+	require.NoError(t, err)
+	req.Header.Set("Authorization", "Bearer sk-test")
+	resp, err := client.Do(req)
+	if resp != nil {
+		_ = resp.Body.Close()
+	}
+	require.ErrorIs(t, err, ErrPlainHTTP)
+
+	ce := NotPublicCallError(errors.New(`Post "http://8.8.8.8/token": ` + ErrPlainHTTP.Error()))
+	require.NotNil(t, ce, "an SDK that keeps only the error text is still told apart")
+	assert.Equal(t, models.ShadowCallFailed, ce.Outcome)
 }
 
 func TestPublicHTTPClientRedirects(t *testing.T) {

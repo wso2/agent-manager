@@ -66,6 +66,7 @@ import { CUSTOM_PLATFORM } from "../shadowUi";
 import { PlatformPicker } from "./PlatformPicker";
 import {
   credentialChoiceError,
+  endpointOriginsChanged,
   evaluateCapabilities,
   hasValue,
   optionActive,
@@ -240,13 +241,49 @@ export function fieldVisible(f: ShadowFieldSpec, draft: ConnectionDraft): boolea
   return optionActive(f.option, draft.values);
 }
 
+/**
+ * Whether saving the draft moves an endpoint of a stored connection to another
+ * host. The service then discards the stored credential, since it is sent to
+ * the endpoints, so it must be entered again. Source hosts and uploaded
+ * inventories hold no credential.
+ */
+export function endpointHostChanged(
+  spec: ShadowProviderSpec,
+  draft: ConnectionDraft,
+  existing: ShadowConnectionResponse | undefined,
+): boolean {
+  if (!existing || spec.sourceHost || spec.fileUpload) return false;
+  // As the service merges them: an empty URL keeps the stored one, and an
+  // empty region URL goes back to the template.
+  const after: Record<string, string> = { ...(existing.endpoints ?? {}) };
+  for (const [k, v] of Object.entries(endpointsToSave(spec, draft))) {
+    if (v !== "" || k.includes("@")) after[k] = v;
+  }
+  return endpointOriginsChanged(spec, existing.endpoints, after);
+}
+
+/**
+ * The stored connection as the credential checks see it: without its stored
+ * secrets once an endpoint host changed, since they are not kept.
+ */
+export function credentialBasis(
+  spec: ShadowProviderSpec,
+  draft: ConnectionDraft,
+  existing: ShadowConnectionResponse | undefined,
+): ShadowConnectionResponse | undefined {
+  if (!existing || !endpointHostChanged(spec, draft, existing)) return existing;
+  return { ...existing, secretHints: {} };
+}
+
 /** Client checks that mirror the service's; the service has the final say. */
 export function validateDraft(
   spec: ShadowProviderSpec,
   draft: ConnectionDraft,
-  existing: ShadowConnectionResponse | undefined,
+  stored: ShadowConnectionResponse | undefined,
 ): Record<string, string> {
   const errors: Record<string, string> = {};
+  // Stored secrets count only while every endpoint keeps its host.
+  const existing = credentialBasis(spec, draft, stored);
   if (!draft.name.trim()) errors.name = "Name is required";
   if (draft.name.trim().length > 100) errors.name = "Name must be at most 100 characters";
   for (const f of spec.fields) {
@@ -280,7 +317,7 @@ export function validateDraft(
     else if (/[{}]/.test(v) && key.includes("@")) errors[key] = "Enter the URL for this region";
   };
   for (const e of spec.endpoints) {
-    if (!endpointVisible(spec, draft, existing, e.option)) continue;
+    if (!endpointVisible(spec, draft, stored, e.option)) continue;
     const regions = endpointRegions(spec, e, draft);
     if (regions) {
       for (const r of regions)
@@ -435,6 +472,7 @@ function FieldInput({
   setDraft,
   error,
   storedHint,
+  hostChanged,
   inChoice,
   disabled,
 }: {
@@ -443,6 +481,8 @@ function FieldInput({
   setDraft: (d: ConnectionDraft) => void;
   error?: string;
   storedHint?: string;
+  /** An endpoint host changed, so the stored credential must be entered again. */
+  hostChanged?: boolean;
   /** The field is one of the provider's "one of these credentials". */
   inChoice?: boolean;
   /** The form is locked. */
@@ -479,6 +519,12 @@ function FieldInput({
     const rows = draft.keyMaps[field.key] ?? [];
     const setRows = (next: KeyMapRow[]) =>
       setDraft({ ...draft, keyMaps: { ...draft.keyMaps, [field.key]: next } });
+    const keyPlaceholder = (r: KeyMapRow) => {
+      if (!r.id || r.key) return "Key";
+      return hostChanged
+        ? "The endpoint host changed: enter the key again"
+        : "Stored — leave empty to keep";
+    };
     return (
       <Box>
         <Typography variant="body2" fontWeight={500}>
@@ -516,7 +562,7 @@ function FieldInput({
                   slotProps={{ htmlInput: { "aria-label": `${field.label} key ${i + 1}` } }}
                   type="password"
                   autoComplete="off"
-                  placeholder={r.id && !r.key ? "Stored — leave empty to keep" : "Key"}
+                  placeholder={keyPlaceholder(r)}
                   value={r.key}
                   size="small"
                   onChange={(e) =>
@@ -582,7 +628,9 @@ function FieldInput({
         removed
           ? "Removed when you save"
           : isSecret && storedHint
-            ? `Stored (${storedHint}). Leave empty to keep it.`
+            ? hostChanged
+              ? `Stored (${storedHint}). The endpoint host changed: enter it again.`
+              : `Stored (${storedHint}). Leave empty to keep it.`
             : field.placeholder
       }
       type={isSecret && !multiline ? "password" : "text"}
@@ -808,9 +856,18 @@ export function ConnectionEditor({
     [providers.data, draft?.provider, existing.data?.provider],
   );
 
+  // Once an endpoint host changes, the stored credential is not kept.
+  const hostChanged = useMemo(
+    () => !!spec && !!draft && endpointHostChanged(spec, draft, existing.data),
+    [spec, draft, existing.data],
+  );
+
   // What the scan can analyze with the form as it is now.
   const statuses = useMemo(
-    () => (spec && draft ? evaluateCapabilities(spec, draft, existing.data) : []),
+    () =>
+      spec && draft
+        ? evaluateCapabilities(spec, draft, credentialBasis(spec, draft, existing.data))
+        : [],
     [spec, draft, existing.data],
   );
 
@@ -1117,6 +1174,7 @@ export function ConnectionEditor({
                             setDraft={setDraft}
                             error={errors[f.key]}
                             storedHint={existing.data?.secretHints?.[f.key]}
+                            hostChanged={hostChanged}
                             inChoice={spec.credentialChoice?.fields.includes(f.key)}
                             disabled={locked}
                           />

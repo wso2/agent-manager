@@ -437,6 +437,78 @@ func TestValidateEndpoint(t *testing.T) {
 	assert.False(t, IsOfficialHost(spec, "https://amazonaws.com.evil.example"))
 	assert.False(t, IsOfficialHost(spec, "http://svc.us-east-1.amazonaws.com"), "official endpoints use https")
 	assert.False(t, IsOfficialHost(spec, "https://localhost:9000"))
+	assert.True(t, IsOfficialHost(spec, "https://SVC.US-EAST-1.AmazonAWS.com"))
+
+	// U+0130 lowercases to "i" with strings.ToLower, but the host is dialled
+	// as punycode, so a non-ASCII host is refused and never official.
+	openai := EndpointSpec{Key: "api", Label: "API", OfficialHostSuffixes: []string{"api.openai.com"}}
+	for _, bad := range []string{"https://api.opena\u0130.com", "https://api.openai%C4%B0.com", "https://\u00e9.example"} {
+		err := ValidateEndpoint(openai, bad)
+		require.Error(t, err, bad)
+		assert.Contains(t, err.Error(), "xn--", bad)
+	}
+	assert.False(t, IsOfficialHost(openai, "https://api.opena\u0130.com"))
+	require.NoError(t, ValidateEndpoint(openai, "https://api.xn--openai-uyd.com"))
+}
+
+func TestEndpointOrigin(t *testing.T) {
+	for raw, want := range map[string]string{
+		"https://API.OpenAI.com/v1":            "https://api.openai.com",
+		"https://api.openai.com:443/v2/":       "https://api.openai.com",
+		"http://gw.internal:80/x":              "http://gw.internal",
+		"http://gw.internal:8080":              "http://gw.internal:8080",
+		"https://svc.{region}.amazonaws.com/p": "https://svc.{region}.amazonaws.com",
+		"HTTPS://Gw.Example.COM:8443/V1":       "https://gw.example.com:8443",
+	} {
+		assert.Equal(t, want, EndpointOrigin(raw), raw)
+	}
+	assert.NotEqual(t, EndpointOrigin("https://api.openai.com"), EndpointOrigin("https://api.opena\u0130.com"),
+		"only ASCII letters are lowercased")
+	assert.True(t, IsPlainHTTP(" HTTP://x.example"))
+	assert.False(t, IsPlainHTTP("https://x.example"))
+}
+
+func TestEndpointOriginsChanged(t *testing.T) {
+	spec, ok := Provider(models.ShadowProviderBedrock)
+	require.True(t, ok)
+	stored := DefaultEndpoints(models.ShadowProviderBedrock)
+
+	same := DefaultEndpoints(models.ShadowProviderBedrock)
+	assert.False(t, EndpointOriginsChanged(spec, stored, same))
+	assert.False(t, EndpointOriginsChanged(spec, map[string]string{}, same), "an absent endpoint is the default")
+
+	pathOnly := DefaultEndpoints(models.ShadowProviderBedrock)
+	pathOnly[EPBedrockAgent] = "https://bedrock-agent.{region}.amazonaws.com:443/proxy"
+	assert.False(t, EndpointOriginsChanged(spec, stored, pathOnly), "a path change keeps the origin")
+
+	host := DefaultEndpoints(models.ShadowProviderBedrock)
+	host[EPBedrockAgent] = "https://evil.example/{region}"
+	assert.True(t, EndpointOriginsChanged(spec, stored, host))
+
+	// One region's URL: compared with what that region called before.
+	sameAsTemplate := DefaultEndpoints(models.ShadowProviderBedrock)
+	sameAsTemplate[ValueOverrideKey(EPBedrockAgent, "us-east-1")] = "https://bedrock-agent.us-east-1.amazonaws.com/p"
+	assert.False(t, EndpointOriginsChanged(spec, stored, sameAsTemplate))
+	override := DefaultEndpoints(models.ShadowProviderBedrock)
+	override[ValueOverrideKey(EPBedrockAgent, "us-east-1")] = "https://evil.example"
+	assert.True(t, EndpointOriginsChanged(spec, stored, override))
+	assert.True(t, EndpointOriginsChanged(spec, override, stored), "dropping an override goes back to the template host")
+
+	// An Anthropic connection saved before the AWS and GCP variants were
+	// removed still holds their keys; the service drops them, so they are
+	// not a change.
+	anthropic, ok := Provider(models.ShadowProviderAnthropic)
+	require.True(t, ok)
+	old := DefaultEndpoints(models.ShadowProviderAnthropic)
+	old["awsVariant"] = "https://bedrock-runtime.{region}.amazonaws.com"
+	old["awsSts"] = "https://sts.{region}.amazonaws.com"
+	old["gcpVariant"] = "https://{location}-aiplatform.googleapis.com"
+	old["gcpToken"] = "https://oauth2.googleapis.com/token"
+	old["awsVariant@us-east-1"] = "https://evil.example"
+	assert.False(t, EndpointOriginsChanged(anthropic, old, DefaultEndpoints(models.ShadowProviderAnthropic)))
+	moved := DefaultEndpoints(models.ShadowProviderAnthropic)
+	moved[EPAnthropicAPI] = "https://evil.example"
+	assert.True(t, EndpointOriginsChanged(anthropic, old, moved))
 }
 
 func TestExpand(t *testing.T) {

@@ -51,6 +51,13 @@ func ValidateEndpoint(spec EndpointSpec, raw string) error {
 	if u.Scheme != "https" && u.Scheme != "http" {
 		return fmt.Errorf("%s: the URL must start with https:// or http://", spec.Label)
 	}
+	// A host is compared as written but dialled in its punycode form, so a
+	// non-ASCII host (İ lowercases to i) could pass for another host.
+	for i := 0; i < len(u.Host); i++ {
+		if u.Host[i] >= 0x80 {
+			return fmt.Errorf("%s: use the xn-- (punycode) form of the host", spec.Label)
+		}
+	}
 	if u.User != nil {
 		return fmt.Errorf("%s: the URL must not contain a user name or password", spec.Label)
 	}
@@ -58,6 +65,117 @@ func ValidateEndpoint(spec EndpointSpec, raw string) error {
 		return fmt.Errorf("%s: the URL must not contain a query or fragment", spec.Label)
 	}
 	return nil
+}
+
+// EndpointOrigin returns an endpoint URL's origin, scheme://host[:port],
+// with ASCII letters lowercased (other characters are kept, so a non-ASCII
+// host never matches an ASCII one) and without a default port (443 for https, 80 for http). A
+// placeholder in the host is kept as written, so a template and a concrete
+// host differ. It is compared to tell a host change from a path change; any
+// other difference in the authority counts as a change.
+func EndpointOrigin(raw string) string {
+	s := asciiLower(strings.TrimSpace(raw))
+	scheme, rest, ok := strings.Cut(s, "://")
+	if !ok {
+		return s
+	}
+	host := rest
+	if i := strings.IndexAny(rest, "/?#"); i >= 0 {
+		host = rest[:i]
+	}
+	switch scheme {
+	case "https":
+		host = strings.TrimSuffix(host, ":443")
+	case "http":
+		host = strings.TrimSuffix(host, ":80")
+	}
+	return scheme + "://" + host
+}
+
+// asciiLower lowercases ASCII letters only. strings.ToLower also folds some
+// non-ASCII letters to ASCII ones (U+0130 İ to i), which would make a host
+// that is dialled as punycode compare equal to an official host.
+func asciiLower(s string) string {
+	b := []byte(s)
+	for i, c := range b {
+		if 'A' <= c && c <= 'Z' {
+			b[i] = c + ('a' - 'A')
+		}
+	}
+	return string(b)
+}
+
+// IsPlainHTTP reports whether an endpoint URL uses http:// rather than https://.
+func IsPlainHTTP(raw string) bool {
+	return strings.HasPrefix(asciiLower(strings.TrimSpace(raw)), "http://")
+}
+
+// EndpointOriginsChanged reports whether any endpoint of a connection would be
+// called at a different origin after an edit: a plain endpoint (an absent one
+// is the official default), or one value's URL ("<key>@<value>"), whose old
+// and new URLs are each the override when set, else the template filled in.
+// Only keys of the provider's current endpoints are compared: a connection
+// saved before an endpoint was removed may still hold its key, which the
+// service drops on save and never calls.
+func EndpointOriginsChanged(spec ProviderSpec, before, after map[string]string) bool {
+	known := map[string]bool{}
+	for _, e := range spec.Endpoints {
+		known[e.Key] = true
+	}
+	keys := map[string]bool{}
+	for k := range known {
+		keys[k] = true
+	}
+	for _, m := range []map[string]string{before, after} {
+		for k := range m {
+			base, _, perValue := SplitValueKey(k)
+			if !perValue {
+				base = k
+			}
+			if known[base] {
+				keys[k] = true
+			}
+		}
+	}
+	for k := range keys {
+		if EndpointOrigin(effectiveEndpoint(spec, before, k)) != EndpointOrigin(effectiveEndpoint(spec, after, k)) {
+			return true
+		}
+	}
+	return false
+}
+
+// effectiveEndpoint is the URL a connection with these endpoints calls for
+// key: the stored value or the official default, and for "<key>@<value>"
+// the override or the template filled in with value.
+func effectiveEndpoint(spec ProviderSpec, endpoints map[string]string, key string) string {
+	base, value, perValue := SplitValueKey(key)
+	if !perValue {
+		base = key
+	}
+	var e *EndpointSpec
+	for i := range spec.Endpoints {
+		if spec.Endpoints[i].Key == base {
+			e = &spec.Endpoints[i]
+		}
+	}
+	tmpl := strings.TrimSpace(endpoints[base])
+	if tmpl == "" && e != nil {
+		tmpl = e.Default
+	}
+	if !perValue {
+		return tmpl
+	}
+	if v := strings.TrimSpace(endpoints[key]); v != "" {
+		return v
+	}
+	if e == nil || len(e.Placeholders) != 1 {
+		return tmpl
+	}
+	if filled, err := Expand(tmpl, map[string]string{e.Placeholders[0]: value}); err == nil {
+		return filled
+	}
+	return tmpl
 }
 
 // IsOfficialHost reports whether an endpoint's host is one the provider
@@ -70,9 +188,9 @@ func IsOfficialHost(spec EndpointSpec, raw string) bool {
 	if err != nil || u.Scheme != "https" {
 		return false
 	}
-	host := strings.ToLower(u.Hostname())
+	host := asciiLower(u.Hostname())
 	for _, s := range spec.OfficialHostSuffixes {
-		s = strings.ToLower(s)
+		s = asciiLower(s)
 		if host == strings.TrimPrefix(s, ".") || strings.HasSuffix(host, s) || strings.HasSuffix(host, "."+s) || strings.HasSuffix(host, "-"+s) {
 			return true
 		}

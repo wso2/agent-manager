@@ -131,3 +131,78 @@ export function scopedKeyCount(
   if (provider !== "openai" && provider !== "anthropic") return undefined;
   return Object.keys(secretHints ?? {}).filter((k) => k.startsWith("scopedKeys.")).length;
 }
+
+/**
+ * Lowercases ASCII letters only. toLowerCase also folds some non-ASCII letters
+ * to ASCII ones (U+0130 to "i"), which would make a host that is dialled as
+ * punycode compare equal to another host.
+ */
+function asciiLower(s: string): string {
+  return s.replace(/[A-Z]/g, (c) => c.toLowerCase());
+}
+
+/**
+ * An endpoint URL's origin, scheme://host[:port], with ASCII letters
+ * lowercased and without a default port; a placeholder in the host is kept as
+ * written. Mirrors EndpointOrigin in the service (shadowagents/endpoints.go).
+ */
+export function endpointOrigin(raw: string): string {
+  const s = asciiLower(raw.trim());
+  const sep = s.indexOf("://");
+  if (sep < 0) return s;
+  const scheme = s.slice(0, sep);
+  const rest = s.slice(sep + 3);
+  const end = rest.search(/[/?#]/);
+  let host = end < 0 ? rest : rest.slice(0, end);
+  if (scheme === "https" && host.endsWith(":443")) host = host.slice(0, -4);
+  if (scheme === "http" && host.endsWith(":80")) host = host.slice(0, -3);
+  return `${scheme}://${host}`;
+}
+
+/**
+ * The URL a connection with these endpoints calls for a key: the stored value
+ * or the official default, and for "<key>@<value>" the URL set for that value
+ * or the template filled in.
+ */
+function effectiveEndpoint(
+  spec: ShadowProviderSpec,
+  endpoints: Record<string, string>,
+  key: string,
+): string {
+  const at = key.indexOf("@");
+  const base = at < 0 ? key : key.slice(0, at);
+  const e = spec.endpoints.find((x) => x.key === base);
+  const template = (endpoints[base] ?? "").trim() || (e?.default ?? "");
+  if (at < 0) return template;
+  const set = (endpoints[key] ?? "").trim();
+  if (set) return set;
+  if (!e || e.placeholders.length !== 1) return template;
+  return template.split(`{${e.placeholders[0]}}`).join(key.slice(at + 1));
+}
+
+/**
+ * Whether any endpoint would be called at another origin (a host change, not
+ * a path change), including one region's URL. The service then discards the
+ * stored credential, so it must be entered again. Mirrors
+ * EndpointOriginsChanged in the service.
+ */
+export function endpointOriginsChanged(
+  spec: ShadowProviderSpec,
+  before: Record<string, string> | undefined,
+  after: Record<string, string>,
+): boolean {
+  const stored = before ?? {};
+  // Only keys of the provider's current endpoints: a connection saved before
+  // an endpoint was removed may still hold its key, which the service drops.
+  const known = new Set(spec.endpoints.map((e) => e.key));
+  const keys = new Set(
+    [...known, ...Object.keys(stored), ...Object.keys(after)].filter((k) =>
+      known.has(k.split("@")[0]),
+    ),
+  );
+  for (const k of keys) {
+    const was = endpointOrigin(effectiveEndpoint(spec, stored, k));
+    if (was !== endpointOrigin(effectiveEndpoint(spec, after, k))) return true;
+  }
+  return false;
+}
