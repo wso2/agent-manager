@@ -104,6 +104,18 @@ func TestLLMProxyUpdateFromDocumentGatewaysKeyCase(t *testing.T) {
 	require.Empty(t, doc.Spec.Gateways)
 }
 
+// A document that names spec twice, or in another case, would validate one object and convert the other.
+func TestLLMProxyUpdateFromDocumentRefusesARepeatedSpec(t *testing.T) {
+	body := `{"apiVersion":"ai-control-plane.choreolabs.com/v1","kind":"LlmProxy","metadata":{"name":"px","project":"p"},` +
+		`"spec":{"provider":"openai","version":"v1","gateways":[]},"Spec":{"description":"d"}}`
+	_, _, err := LLMProxyUpdateFromDocument([]byte(body))
+	require.ErrorIs(t, err, ErrDocument)
+	require.Contains(t, err.Error(), "spec must appear once")
+
+	_, _, err = LLMProxyUpdateFromDocument([]byte(`[]`))
+	require.ErrorIs(t, err, ErrDocument)
+}
+
 func TestLLMProxyDocumentAndList(t *testing.T) {
 	_, err := LLMProxyDocument(nil, "p", "openai", nil)
 	require.Error(t, err)

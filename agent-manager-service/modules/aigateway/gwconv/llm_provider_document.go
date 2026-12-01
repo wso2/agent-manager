@@ -17,6 +17,7 @@
 package gwconv
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -281,18 +282,40 @@ func checkDocument(doc gwspec.LlmProviderDocument) error {
 	return nil
 }
 
-// rawSpecOf pulls the spec object out of the posted document, undecoded.
+// rawSpecOf pulls the spec object out of the posted document, undecoded. The struct decode matches keys without
+// regard to case and merges repeats, so a document that names spec twice (or as "Spec") would validate one object and
+// convert another; it is refused instead.
 func rawSpecOf(body []byte) (json.RawMessage, error) {
-	var envelope struct {
-		Spec json.RawMessage `json:"spec"`
-	}
-	if err := json.Unmarshal(body, &envelope); err != nil {
+	decoder := json.NewDecoder(bytes.NewReader(body))
+	if token, err := decoder.Token(); err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrDocument, err)
+	} else if delim, ok := token.(json.Delim); !ok || delim != '{' {
+		return nil, fmt.Errorf("%w: the document must be an object", ErrDocument)
 	}
-	if len(envelope.Spec) == 0 {
+	var spec json.RawMessage
+	found := 0
+	for decoder.More() {
+		token, err := decoder.Token()
+		if err != nil {
+			return nil, fmt.Errorf("%w: %w", ErrDocument, err)
+		}
+		key, _ := token.(string)
+		var value json.RawMessage
+		if err := decoder.Decode(&value); err != nil {
+			return nil, fmt.Errorf("%w: %w", ErrDocument, err)
+		}
+		if strings.EqualFold(key, "spec") {
+			found++
+			spec = value
+		}
+	}
+	if found > 1 {
+		return nil, fmt.Errorf("%w: spec must appear once", ErrDocument)
+	}
+	if len(spec) == 0 {
 		return nil, fmt.Errorf("%w: spec is required", ErrDocument)
 	}
-	return envelope.Spec, nil
+	return spec, nil
 }
 
 // declares reports whether the JSON object carries the key at all, sent null included.

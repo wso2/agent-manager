@@ -31,6 +31,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwperm"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwspec"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsvc"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwutil"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/logger"
@@ -103,27 +104,37 @@ func (c *llmController) providerHandle(ouID string, providerUUID uuid.UUID, cach
 	return handle, nil
 }
 
-// renderLLMProxy builds the proxy's document with the gateways it is placed on; on failure it writes a 500.
-func (c *llmController) renderLLMProxy(
-	w http.ResponseWriter, ctx context.Context, op, ouID, project string, proxy *gwmodels.LLMProxy,
-) (gwspec.LlmProxyDocument, bool) {
+// proxyDocument builds the proxy's document with the gateways it is placed on. The message is what a caller may be told
+// when it fails.
+func (c *llmController) proxyDocument(
+	ctx context.Context, op, ouID, project string, proxy *gwmodels.LLMProxy,
+) (gwspec.LlmProxyDocument, string, error) {
 	log := logger.GetLogger(ctx)
 	placement, err := c.providerService.ProviderPlacement(ctx, ouID, []uuid.UUID{proxy.UUID})
 	if err != nil {
 		log.Error(op+": failed to read the placement", "ouID", ouID, "proxyID", proxy.UUID, "error", err)
-		httpx.WriteErrorResponse(w, http.StatusInternalServerError, "Error fetching deployed gateways")
-		return gwspec.LlmProxyDocument{}, false
+		return gwspec.LlmProxyDocument{}, "Error fetching deployed gateways", err
 	}
 	handle, err := c.providerHandle(ouID, proxy.ProviderUUID, map[uuid.UUID]string{})
 	if err != nil {
 		log.Error(op+": failed to read the provider", "ouID", ouID, "proxyID", proxy.UUID, "error", err)
-		httpx.WriteErrorResponse(w, http.StatusInternalServerError, "Failed to render LLM proxy")
-		return gwspec.LlmProxyDocument{}, false
+		return gwspec.LlmProxyDocument{}, "Failed to render LLM proxy", err
 	}
 	doc, err := gwconv.LLMProxyDocument(proxy, project, handle, placement[proxy.UUID])
 	if err != nil {
 		log.Error(op+": failed to render the document", "ouID", ouID, "proxyID", proxy.UUID, "error", err)
-		httpx.WriteErrorResponse(w, http.StatusInternalServerError, "Failed to render LLM proxy")
+		return gwspec.LlmProxyDocument{}, "Failed to render LLM proxy", err
+	}
+	return doc, "", nil
+}
+
+// renderLLMProxy builds the proxy's document; on failure it writes a 500.
+func (c *llmController) renderLLMProxy(
+	w http.ResponseWriter, ctx context.Context, op, ouID, project string, proxy *gwmodels.LLMProxy,
+) (gwspec.LlmProxyDocument, bool) {
+	doc, message, err := c.proxyDocument(ctx, op, ouID, project, proxy)
+	if err != nil {
+		httpx.WriteErrorResponse(w, http.StatusInternalServerError, message)
 		return gwspec.LlmProxyDocument{}, false
 	}
 	return doc, true
@@ -207,7 +218,10 @@ func (c *llmController) discardCreatedProxy(ctx context.Context, op, ouID, proxy
 	if projectUUID == "" {
 		return false
 	}
-	if err := c.proxyService.DeleteInProject(ctx, proxyID, ouID, projectUUID, c.proxyDeploymentService); err != nil {
+	// The cleanup outlives a request that was cancelled, or the proxy would stay and block the retry with a 409.
+	cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), gwsvc.GatewayDeletionTimeout)
+	defer cancel()
+	if err := c.proxyService.DeleteInProject(cleanupCtx, proxyID, ouID, projectUUID, c.proxyDeploymentService); err != nil {
 		logger.GetLogger(ctx).Error(op+": failed to discard the proxy of a failed create",
 			"ouID", ouID, "proxyID", proxyID, "error", err)
 		return false
@@ -296,9 +310,17 @@ func (c *llmController) CreateLLMProxy(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	out, ok := c.renderLLMProxy(w, ctx, "CreateLLMProxy", ouID, doc.Metadata.Project, created)
-	if !ok {
-		return
+	// The proxy is saved by now, so a failure to read it back must not turn the create into an error: the caller
+	// would retry and get a 409. The document is built from what was written, with a warning.
+	out, _, err := c.proxyDocument(ctx, "CreateLLMProxy", ouID, doc.Metadata.Project, created)
+	if err != nil {
+		out, err = gwconv.LLMProxyDocument(created, doc.Metadata.Project, doc.Spec.Provider, nil)
+		if err != nil {
+			log.Error("CreateLLMProxy: failed to render the created proxy", "ouID", ouID, "error", err)
+			httpx.WriteErrorResponse(w, http.StatusInternalServerError, "Failed to render LLM proxy")
+			return
+		}
+		warnings = append(warnings, "the proxy was created, but its placement could not be read back")
 	}
 	out.Status = gwconv.WithWarnings(out.Status, warnings)
 	httpx.WriteSuccessResponse(w, http.StatusCreated, out)
@@ -481,6 +503,11 @@ func (c *llmController) UpdateLLMProxy(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		warnings = append(warnings, placementWarnings...)
+		// A list that empties the placement re-renders nothing, unless a removal failed: that gateway still serves the
+		// proxy, so it must get the edit.
+		if len(doc.Spec.Gateways) == 0 && len(placementWarnings) > 0 {
+			warnings = append(warnings, c.redeployProxy(ctx, ouID, updated)...)
+		}
 	}
 
 	out, ok := c.renderLLMProxy(w, ctx, "UpdateLLMProxy", ouID, project, updated)

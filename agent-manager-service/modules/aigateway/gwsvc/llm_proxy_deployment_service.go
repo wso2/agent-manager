@@ -25,6 +25,7 @@ import (
 	"sync"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwerr"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/logger"
 
 	"github.com/google/uuid"
 	"gopkg.in/yaml.v3"
@@ -428,7 +429,34 @@ func (s *LLMProxyDeploymentService) ValidatePlacement(
 		}
 		retained = append(retained, gatewayUUID.String())
 	}
+	// Gateways that are already placed were skipped above, so two of them in one environment (what a failed move can
+	// leave behind) would pass. A request that names only one of them stays valid, which is how the placement is repaired.
+	if err := s.refuseSharedEnvironment(order, placed); err != nil {
+		return nil, err
+	}
 	return order, nil
+}
+
+// refuseSharedEnvironment refuses two of the already placed gateways in the final set that share an environment.
+func (s *LLMProxyDeploymentService) refuseSharedEnvironment(final []uuid.UUID, placed map[uuid.UUID]bool) error {
+	byEnvironment := make(map[uuid.UUID]uuid.UUID)
+	for _, gatewayUUID := range final {
+		if !placed[gatewayUUID] {
+			continue
+		}
+		mappings, err := s.gatewayRepo.GetEnvironmentMappingsByGatewayID(gatewayUUID.String())
+		if err != nil {
+			return fmt.Errorf("failed to list environments for gateway %s: %w", gatewayUUID, err)
+		}
+		for _, m := range mappings {
+			if other, clash := byEnvironment[m.EnvironmentUUID]; clash && other != gatewayUUID {
+				return fmt.Errorf("%w: %w: gateways %s and %s are both in environment %s",
+					httpx.ErrInvalidInput, errPlacementFixed, other, gatewayUUID, m.EnvironmentUUID)
+			}
+			byEnvironment[m.EnvironmentUUID] = gatewayUUID
+		}
+	}
+	return nil
 }
 
 // SyncPlacement places the proxy on exactly gatewayIDs: it deploys to those it is not on and undeploys from the rest.
@@ -473,7 +501,7 @@ func (s *LLMProxyDeploymentService) SyncPlacement(
 			return err
 		})
 		if err != nil {
-			slog.Error("LLMProxyDeploymentService.SyncPlacement: deploy failed", "ouID", ouID, "proxyID", proxyID, "gatewayID", gatewayUUID, "error", err)
+			logger.GetLogger(ctx).Error("LLMProxyDeploymentService.SyncPlacement: deploy failed", "ouID", ouID, "proxyID", proxyID, "gatewayID", gatewayUUID, "error", err)
 			result.Error = placementDeployFailed
 			deployFailed = true
 		} else {
@@ -495,7 +523,7 @@ func (s *LLMProxyDeploymentService) SyncPlacement(
 			return s.core.Undeploy(ctx, tx, proxyPlacement(proxy, proxy.Handle, ouID, gatewayUUID))
 		})
 		if err != nil {
-			slog.Error("LLMProxyDeploymentService.SyncPlacement: undeploy failed", "ouID", ouID, "proxyID", proxyID, "gatewayID", id, "error", err)
+			logger.GetLogger(ctx).Error("LLMProxyDeploymentService.SyncPlacement: undeploy failed", "ouID", ouID, "proxyID", proxyID, "gatewayID", id, "error", err)
 			result.Error = placementUndeployFailed
 		} else {
 			result.Success = true

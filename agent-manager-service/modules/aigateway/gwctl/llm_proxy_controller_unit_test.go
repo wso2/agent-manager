@@ -388,3 +388,44 @@ func TestDiscardCreatedProxy(t *testing.T) {
 	require.False(t, c.discardCreatedProxy(ctx, "test", proxyTestOrg, "px", proxyTestProject.String()),
 		"a proxy that cannot be deleted is reported as still there")
 }
+
+// A proxy that is saved stays a successful create even when reading its placement back fails; failing it would
+// make the caller retry into a 409.
+func TestCreateLLMProxyKeepsTheCreateWhenReadBackFails(t *testing.T) {
+	create := func(c LLMController, w http.ResponseWriter, r *http.Request) { c.CreateLLMProxy(w, r) }
+	h := newProxyHarness()
+	h.proxies.ExistsFunc = func(_, _ string) (bool, error) { return false, nil }
+	h.proxies.CreateFunc = func(context.Context, *gwmodels.LLMProxy, string, string, string, string) error { return nil }
+	h.gateways.GetByOrganizationIDFunc = func(context.Context, string) ([]*gwmodels.Gateway, error) {
+		return nil, errors.New("boom")
+	}
+
+	recorder := h.call(t, create, http.MethodPost, "", proxyDocument(""))
+	require.Equal(t, http.StatusCreated, recorder.Code, recorder.Body.String())
+	require.Contains(t, recorder.Body.String(), "placement could not be read back")
+	require.NotContains(t, recorder.Body.String(), "boom", "the backend error stays out of the response")
+}
+
+// Cleaning up a failed create must finish even when the request was cancelled meanwhile.
+func TestDiscardCreatedProxyOutlivesTheRequest(t *testing.T) {
+	h := newProxyHarness()
+	var cleanupErr error
+	deleted := false
+	h.proxies.GetByIDCtxFunc = func(context.Context, string, string) (*gwmodels.LLMProxy, error) {
+		return &gwmodels.LLMProxy{UUID: proxyTestProxy, Handle: "px", ProjectUUID: proxyTestProject}, nil
+	}
+	h.proxies.DeleteInProjectFunc = func(ctx context.Context, _, _, _ string) error {
+		cleanupErr = ctx.Err()
+		deleted = true
+		return nil
+	}
+	providerService := gwsvc.NewLLMProviderService(nil, h.providers, nil, nil, h.proxies, nil, h.gateways, h.status, nil, nil)
+	proxyService := gwsvc.NewLLMProxyService(h.proxies, h.providers)
+	c := NewLLMController(nil, providerService, proxyService, nil, nil, nil, h.core, h.perms).(*llmController)
+
+	ctx, cancel := context.WithCancel(modkit.WithOrgID(context.Background(), proxyTestOrg))
+	cancel()
+	require.True(t, c.discardCreatedProxy(ctx, "test", proxyTestOrg, "px", proxyTestProject.String()))
+	require.True(t, deleted)
+	require.NoError(t, cleanupErr, "the delete ran under a context that the request's cancel did not reach")
+}
