@@ -114,6 +114,15 @@ var (
 	jwksCacheTime  time.Time
 	jwksCacheTTL   = 1 * time.Hour
 	jwksHTTPClient = &http.Client{Timeout: 10 * time.Second}
+
+	// jwksFetchMutex serialises JWKS downloads so concurrent misses share one
+	// and the round trip never holds jwksCacheMutex. It guards jwksLastFetch.
+	jwksFetchMutex sync.Mutex
+	jwksLastFetch  time.Time
+	// jwksMinRefreshInterval limits how often a token with an unknown kid
+	// forces a download.
+	jwksMinRefreshInterval = 30 * time.Second
+	validKidPattern        = regexp.MustCompile(`^[a-zA-Z0-9._:=+/~-]{1,256}$`)
 )
 
 // bearerRealm identifies this service in the WWW-Authenticate challenge, per
@@ -219,6 +228,9 @@ func validateWithJWKS(ctx context.Context, tokenString string, cfg config.AuthCo
 		if pub, ok := findJWK(jwks, kid); ok {
 			return jwkToRSAPublicKey(pub)
 		}
+		if !validKidPattern.MatchString(kid) {
+			return nil, fmt.Errorf("kid has an invalid format")
+		}
 		jwks, err = fetchJWKS(ctx, cfg.JWKSUrl, true)
 		if err != nil {
 			return nil, fmt.Errorf("failed to refresh JWKS: %w", err)
@@ -306,24 +318,43 @@ func findJWK(jwks *JWKS, kid string) (*JSONWebKey, bool) {
 	return nil, false
 }
 
+// fetchJWKS returns the cached JWKS, downloading it when missing or expired.
+// force downloads it regardless, unless a download ran within
+// jwksMinRefreshInterval.
 func fetchJWKS(ctx context.Context, jwksURL string, force bool) (*JWKS, error) {
-	if !force {
-		jwksCacheMutex.RLock()
-		if jwksCache != nil && time.Since(jwksCacheTime) < jwksCacheTTL {
-			cached := jwksCache
-			jwksCacheMutex.RUnlock()
-			return cached, nil
-		}
-		jwksCacheMutex.RUnlock()
+	if cached, fresh := cachedJWKS(); fresh && !force {
+		return cached, nil
+	}
+
+	jwksFetchMutex.Lock()
+	defer jwksFetchMutex.Unlock()
+
+	// Another caller may have downloaded it while this one waited.
+	cached, fresh := cachedJWKS()
+	if fresh && (!force || time.Since(jwksLastFetch) < jwksMinRefreshInterval) {
+		return cached, nil
+	}
+	jwksLastFetch = time.Now()
+
+	jwks, err := downloadJWKS(ctx, jwksURL)
+	if err != nil {
+		return nil, err
 	}
 
 	jwksCacheMutex.Lock()
-	defer jwksCacheMutex.Unlock()
+	jwksCache = jwks
+	jwksCacheTime = time.Now()
+	jwksCacheMutex.Unlock()
+	return jwks, nil
+}
 
-	if !force && jwksCache != nil && time.Since(jwksCacheTime) < jwksCacheTTL {
-		return jwksCache, nil
-	}
+func cachedJWKS() (*JWKS, bool) {
+	jwksCacheMutex.RLock()
+	defer jwksCacheMutex.RUnlock()
+	return jwksCache, jwksCache != nil && time.Since(jwksCacheTime) < jwksCacheTTL
+}
 
+func downloadJWKS(ctx context.Context, jwksURL string) (*JWKS, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, jwksURL, nil)
 	if err != nil {
 		return nil, fmt.Errorf("failed to build JWKS request: %w", err)
@@ -347,9 +378,6 @@ func fetchJWKS(ctx context.Context, jwksURL string, force bool) (*JWKS, error) {
 	if err := json.Unmarshal(body, &jwks); err != nil {
 		return nil, fmt.Errorf("failed to parse JWKS: %w", err)
 	}
-
-	jwksCache = &jwks
-	jwksCacheTime = time.Now()
 	return &jwks, nil
 }
 
