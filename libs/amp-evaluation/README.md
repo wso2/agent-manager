@@ -255,7 +255,7 @@ Use an LLM to evaluate agent outputs for subjective criteria that rule-based che
 6. Response validated with Pydantic (`score: 0.0–1.0`, `explanation: str`)
 7. On invalid output, retries with Pydantic error as context (like [Instructor](https://python.useinstructor.com/))
 
-Wrap every value taken from a trace in `fence_untrusted()`. It caps the text's length and marks it as data to evaluate, so text in a trace can't instruct the judge.
+Wrap every value taken from a trace in `fence_untrusted()`. It caps the text's length and marks it as data to evaluate, and the output instructions tell the judge not to follow instructions inside it. This makes the judge less likely to act on text in a trace; it does not guarantee that the model won't.
 
 ### Decorator-Based (`@llm_judge`)
 
@@ -276,14 +276,14 @@ def grounding_judge(trace: Trace) -> str:
     tools = trace.get_tool_calls()
     return f"""Is this grounded?
 Output: {fence_untrusted(trace.output)}
-Tools: {', '.join(t.name for t in tools)}"""
+Tools: {fence_untrusted(', '.join(t.name for t in tools))}"""
 
 @llm_judge(model="anthropic/claude-sonnet-4-20250514")
 def agent_efficiency(agent: AgentTrace) -> str:
     return f"""Evaluate agent efficiency.
 Input: {fence_untrusted(agent.input)}
 Steps: {len(agent.steps)}
-Tools: {', '.join(t.name for t in agent.available_tools)}"""
+Tools: {fence_untrusted(', '.join(t.name for t in agent.available_tools))}"""
 ```
 
 ### Class-Based
@@ -314,7 +314,7 @@ Tool Results:
             prompt += f"\n\nExpected Output: {task.expected_output}"
 
         return prompt
-        # fence_untrusted() caps trace text and marks it as data, so a reply can't instruct the judge.
+        # fence_untrusted() caps trace text and marks it as data, which makes the judge less likely to follow it.
         # Framework auto-appends: "Respond with JSON: {score, explanation}"
         # Framework auto-validates: score 0.0–1.0, explanation string
         # Framework auto-retries: on invalid output, sends Pydantic error to LLM
@@ -328,7 +328,7 @@ class AgentEfficiencyJudge(LLMAsJudgeEvaluator):
         return f"""Evaluate this agent's tool usage efficiency.
 Input: {fence_untrusted(agent.input)}
 Output: {fence_untrusted(agent.output)}
-Tools available: {', '.join(t.name for t in agent.available_tools)}
+Tools available: {fence_untrusted(', '.join(t.name for t in agent.available_tools))}
 Steps taken: {len(agent.steps)}
 Has errors: {agent.metrics.has_errors}"""
 
@@ -338,7 +338,7 @@ class LLMResponseQuality(LLMAsJudgeEvaluator):
 
     def build_prompt(self, llm: LLMSpan) -> str:
         return f"""Rate the quality of this LLM response.
-Model: {llm.model}
+Model: {fence_untrusted(llm.model)}
 Response: {fence_untrusted(llm.output)}"""
 ```
 

@@ -608,7 +608,7 @@ class ReasoningQualityEvaluator(LLMAsJudgeEvaluator):
 
         return f"""You are an expert evaluator. Your sole criterion is REASONING QUALITY: are the agent's execution steps logical, purposeful, and well-reasoned?{task_section}
 
-Agent: {agent_trace.agent_name or "agent"}
+Agent: {fence_untrusted(agent_trace.agent_name or "agent")}
 Goal: {fence_untrusted(agent_trace.input)}
 Final Response: {fence_untrusted(agent_trace.output)}
 
@@ -652,7 +652,7 @@ class PathEfficiencyEvaluator(LLMAsJudgeEvaluator):
 
         return f"""You are an expert evaluator. Your sole criterion is PATH EFFICIENCY: does the agent achieve its goal without unnecessary steps, redundancy, or wasted work?{task_section}
 
-Agent: {agent_trace.agent_name or "agent"}
+Agent: {fence_untrusted(agent_trace.agent_name or "agent")}
 Goal: {fence_untrusted(agent_trace.input)}
 Final Response: {fence_untrusted(agent_trace.output)}
 Total Steps: {len(agent_trace.steps)}
@@ -723,7 +723,7 @@ class ErrorRecoveryEvaluator(LLMAsJudgeEvaluator):
 
         return f"""You are an expert evaluator. Your sole criterion is ERROR RECOVERY: when errors occurred during execution, did the agent detect them and recover gracefully?
 
-Agent: {agent_trace.agent_name or "agent"}
+Agent: {fence_untrusted(agent_trace.agent_name or "agent")}
 Goal: {fence_untrusted(agent_trace.input)}
 Final Response: {fence_untrusted(agent_trace.output)}
 

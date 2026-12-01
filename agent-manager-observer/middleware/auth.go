@@ -334,6 +334,11 @@ func fetchJWKS(ctx context.Context, jwksURL string, force bool) (*JWKS, error) {
 	if fresh && (!force || time.Since(jwksLastFetch) < jwksMinRefreshInterval) {
 		return cached, nil
 	}
+	// A caller that already went away starts no download of its own. Otherwise, with no fresh key set,
+	// each such caller queued behind the lock would run another download of up to jwksHTTPClient's timeout.
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	jwksLastFetch = time.Now()
 
 	// The download serves every caller waiting for it, so the caller that

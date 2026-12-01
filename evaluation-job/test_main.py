@@ -40,6 +40,7 @@ from main import (
     OAuth2TokenManager,
     TRACE_FETCH_PAGE_SIZE,
     PUBLISH_BATCH_SIZE,
+    MAX_SCORE_TEXT_CHARS,
     PUBLISH_INITIAL_BACKOFF,
     PUBLISH_MAX_RETRIES,
     _eval_template,
@@ -570,6 +571,63 @@ class TestPublishScores:
         assert all(len(p["aggregatedScores"]) == 1 for p in payloads)
         sent = [item["traceId"] for p in payloads for item in p["individualScores"]]
         assert sent == [f"trace-{i}" for i in range(total)]
+
+    @patch("main.PUBLISH_MAX_BODY_BYTES", 300_000)
+    @patch("main.requests.post")
+    def test_batches_stay_under_the_body_limit(self, mock_post):
+        """Long explanations split a run by size as well as count, measured as requests encodes the body."""
+        mock_post.return_value = MagicMock(status_code=200)
+        ts = datetime(2026, 1, 15, 10, 30, 0, tzinfo=timezone.utc)
+        explanation = "\U0001f600" * MAX_SCORE_TEXT_CHARS  # 12 bytes each once JSON-escaped
+        total = 7
+        scores = {
+            "Verbose": _make_evaluator_summary(
+                "Verbose",
+                "trace",
+                scores=[
+                    _make_evaluator_score(f"trace-{i}", 0.5, timestamp=ts, explanation=explanation)
+                    for i in range(total)
+                ],
+                aggregated_scores={"mean": 0.5},
+            ),
+        }
+
+        assert publish_scores(self.MONITOR_ID, self.RUN_ID, scores, {}, self.API_ENDPOINT, self._make_token_manager())
+
+        payloads = [call[1]["json"] for call in mock_post.call_args_list]
+        assert len(payloads) > 1
+        for p in payloads:
+            assert len(json.dumps(p, allow_nan=False).encode()) <= 300_000
+            assert len(p["aggregatedScores"]) == 1
+        sent = [item["traceId"] for p in payloads for item in p["individualScores"]]
+        assert sent == [f"trace-{i}" for i in range(total)]
+
+    @patch("main.requests.post")
+    def test_long_explanations_and_skip_reasons_are_cut(self, mock_post):
+        """A score's text is capped, so any single score fits in a request."""
+        mock_post.return_value = MagicMock(status_code=200)
+        ts = datetime(2026, 1, 15, 10, 30, 0, tzinfo=timezone.utc)
+        long_text = "x" * (MAX_SCORE_TEXT_CHARS + 5)
+        scores = {
+            "Check": _make_evaluator_summary(
+                "Check",
+                "trace",
+                scores=[
+                    _make_evaluator_score("trace-ok", 0.5, timestamp=ts, explanation=long_text),
+                    _make_evaluator_score("trace-skip", None, timestamp=ts, error=long_text),
+                    _make_evaluator_score("trace-short", 0.5, timestamp=ts, explanation="fine"),
+                ],
+                aggregated_scores={"mean": 0.5},
+            ),
+        }
+
+        assert publish_scores(self.MONITOR_ID, self.RUN_ID, scores, {}, self.API_ENDPOINT, self._make_token_manager())
+
+        items = {item["traceId"]: item for item in mock_post.call_args[1]["json"]["individualScores"]}
+        cut = "x" * MAX_SCORE_TEXT_CHARS + "\n[truncated 5 characters]"
+        assert items["trace-ok"]["explanation"] == cut
+        assert items["trace-skip"]["skipReason"] == cut
+        assert items["trace-short"]["explanation"] == "fine"
 
     def _run_of(self, count):
         ts = datetime(2026, 1, 15, 10, 30, 0, tzinfo=timezone.utc)

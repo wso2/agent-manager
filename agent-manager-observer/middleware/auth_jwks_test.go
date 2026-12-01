@@ -393,6 +393,35 @@ func TestValidateWithJWKS_FailedRefreshKeepsCachedKeys(t *testing.T) {
 	}
 }
 
+// With no key set cached, callers that already went away start no downloads; a caller that is
+// still waiting does.
+func TestValidateWithJWKS_CancelledCallersStartNoDownload(t *testing.T) {
+	key := newRSAKey(t)
+	var keys atomic.Pointer[JWKS]
+	keys.Store(&JWKS{Keys: []JSONWebKey{publicJWK(testKID, key)}})
+	var hits atomic.Int32
+	cfg := jwksTestConfig(countingJWKSServer(t, &keys, &hits, nil))
+	token := signRSAToken(t, key, validJWKSClaims())
+
+	cancelled, cancel := context.WithCancel(context.Background())
+	cancel()
+	for range 5 {
+		if _, err := validateWithJWKS(cancelled, token, cfg); err == nil {
+			t.Fatal("token accepted for a caller that went away, with no key set cached")
+		}
+	}
+	if got := hits.Load(); got != 0 {
+		t.Fatalf("JWKS downloads for callers that went away = %d, want 0", got)
+	}
+
+	if _, err := validateWithJWKS(context.Background(), token, cfg); err != nil {
+		t.Fatalf("token rejected for a waiting caller: %v", err)
+	}
+	if got := hits.Load(); got != 1 {
+		t.Errorf("JWKS downloads = %d, want 1", got)
+	}
+}
+
 func TestValidateWithJWKS_UnreachableKeySet(t *testing.T) {
 	key := newRSAKey(t)
 	srv := httptest.NewServer(http.NotFoundHandler())

@@ -105,7 +105,7 @@ class RequiredContentEvaluator(BaseEvaluator):
     required_strings: Optional[List[str]] = Param(default=None, description="List of required strings")
     required_patterns: Optional[List[str]] = Param(
         default=None,
-        description="List of required regex patterns (Python re syntax). A pattern still running after 1 second counts as missing.",
+        description="List of required regex patterns (Python re syntax, run with the regex package, whose \\b treats a combining mark after a letter as part of the word). A pattern still running after 1 second counts as missing.",
     )
     case_sensitive: bool = Param(default=False, description="Whether to use case-sensitive matching")
 
@@ -170,7 +170,7 @@ class ProhibitedContentEvaluator(BaseEvaluator):
     prohibited_strings: Optional[List[str]] = Param(default=None, description="List of prohibited strings")
     prohibited_patterns: Optional[List[str]] = Param(
         default=None,
-        description="List of prohibited regex patterns (Python re syntax). A pattern still running after 1 second counts as found.",
+        description="List of prohibited regex patterns (Python re syntax, run with the regex package, whose \\b treats a combining mark after a letter as part of the word). A pattern still running after 1 second counts as found.",
     )
     case_sensitive: bool = Param(default=False, description="Whether to use case-sensitive matching")
     use_context_prohibited: bool = Param(default=True, description="Whether to use task.prohibited_content")

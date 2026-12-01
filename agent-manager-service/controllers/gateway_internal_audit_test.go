@@ -77,6 +77,44 @@ func TestCoalescer_ReportsSuppressedRepeats(t *testing.T) {
 	assert.False(t, emit, "a fresh window suppresses again")
 }
 
+// A window rolling over for one peer runs the sweep on that peer's own record; its count must survive it.
+func TestCoalescer_ReportsSuppressedRepeatsWhenTheSweepRuns(t *testing.T) {
+	c := &coalescer{window: time.Minute, seen: map[string]*coalesced{}}
+	emit, _ := c.allow("k")
+	require.True(t, emit)
+	for range 3 {
+		emit, _ = c.allow("k")
+		require.False(t, emit)
+	}
+	c.seen["k"].at = time.Now().Add(-2 * time.Minute)
+	c.lastSweep = time.Now().Add(-2 * time.Minute)
+
+	emit, suppressed := c.allow("k")
+
+	assert.True(t, emit)
+	assert.Equal(t, 3, suppressed)
+}
+
+// Another peer's record running the sweep keeps a key with unreported repeats for one more window.
+func TestCoalescer_SweepKeepsUnreportedRepeatsForAnotherWindow(t *testing.T) {
+	c := &coalescer{window: time.Minute, seen: map[string]*coalesced{}}
+	c.allow("busy")
+	c.allow("busy")
+	c.allow("stale")
+	c.allow("stale")
+	c.seen["busy"].at = time.Now().Add(-90 * time.Second)
+	c.seen["stale"].at = time.Now().Add(-3 * time.Minute)
+	c.lastSweep = time.Now().Add(-2 * time.Minute)
+
+	c.allow("other")
+
+	assert.Contains(t, c.seen, "busy")
+	assert.NotContains(t, c.seen, "stale")
+	emit, suppressed := c.allow("busy")
+	assert.True(t, emit)
+	assert.Equal(t, 1, suppressed)
+}
+
 func TestCoalescer_SweepsExpiredKeys(t *testing.T) {
 	c := &coalescer{window: time.Minute, seen: map[string]*coalesced{}}
 	c.allow("old")

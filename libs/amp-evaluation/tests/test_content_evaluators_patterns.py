@@ -83,3 +83,11 @@ def test_string_and_pattern_both_found_fail():
     )
     assert result.passed is False
     assert "Found 2 prohibited items" in result.explanation
+
+
+def test_word_boundary_treats_a_following_combining_mark_as_part_of_the_word():
+    """regex's \\b, unlike re's, keeps a combining mark with the letter before it (documented on the params)."""
+    trace = Trace(trace_id="t", output="secret́ plan")
+    assert ProhibitedContentEvaluator(prohibited_patterns=[r"\bsecret\b"]).evaluate(trace).passed is True
+    assert ProhibitedContentEvaluator(prohibited_patterns=[r"\bsecret"]).evaluate(trace).passed is False
+    assert RequiredContentEvaluator(required_patterns=[r"\bplan\b"]).evaluate(trace).passed is True

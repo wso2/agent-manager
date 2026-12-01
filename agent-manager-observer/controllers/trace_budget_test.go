@@ -19,6 +19,7 @@ package controllers
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -55,6 +56,76 @@ func TestEnrichTrace_LeafFetchesStopAtRequestBudget(t *testing.T) {
 	}
 }
 
+// The trace output falls back to the final LLM call's reply. A request budget that cuts the leaves still
+// fetches the final one, and when it can't be read the output is left unset rather than taken from an
+// earlier call, whose reply is not the trace's answer.
+func TestEnrichTrace_OutputFallbackNeedsTheFinalLeaf(t *testing.T) {
+	const leaves = 3
+	spans := make([]observer.SpanInfo, 0, leaves)
+	details := make(map[string]*observer.SpanDetailsResponse, leaves)
+	start := time.Now().Add(-time.Hour)
+	for i := range leaves {
+		id := fmt.Sprintf("leaf-%02d", i)
+		spans = append(spans, observer.SpanInfo{SpanID: id, SpanName: "openai.chat", ParentSpanID: "root", StartTime: start.Add(time.Duration(i) * time.Second)})
+		details[id] = &observer.SpanDetailsResponse{SpanID: id, SpanName: "openai.chat", Attributes: map[string]interface{}{
+			"gen_ai.output.messages": fmt.Sprintf(`[{"role":"assistant","parts":[{"type":"text","content":"answer-%d"}]}]`, i),
+		}}
+	}
+	finalFails := func(id string) error {
+		if id == "leaf-02" {
+			return fmt.Errorf("fake: %s unavailable", id)
+		}
+		return nil
+	}
+	for name, tc := range map[string]struct {
+		left     int32
+		failCall func(string) error
+		want     interface{}
+		fetched  []string
+	}{
+		"every leaf read":         {left: leaves, want: "answer-2", fetched: []string{"leaf-00", "leaf-01", "leaf-02"}},
+		"budget keeps final leaf": {left: 2, want: "answer-2", fetched: []string{"leaf-00", "leaf-02"}},
+		"final leaf fails":        {left: leaves, failCall: finalFails, want: nil, fetched: []string{"leaf-00", "leaf-01", "leaf-02"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			fake := &fakeObserverClient{spans: spans, spanDetails: details, failCall: tc.failCall}
+			used := new(atomic.Int32)
+			used.Store(maxLeafFetchesPerRequest - tc.left)
+
+			res, _ := NewTracingController(fake).enrichTrace(context.Background(), baseParams(), baseTraceInfo(leaves+1),
+				makeRootSpan("root", map[string]interface{}{}), nil, testFetchSem(), used, testMCP())
+
+			if res.output != tc.want {
+				t.Errorf("output = %v, want %v", res.output, tc.want)
+			}
+			got := append([]string(nil), fake.detailSpanIDs...)
+			slices.Sort(got)
+			if !slices.Equal(got, tc.fetched) {
+				t.Errorf("fetched leaves = %v, want %v", got, tc.fetched)
+			}
+		})
+	}
+}
+
+func TestKeepFinalLeaf(t *testing.T) {
+	leaves := []observer.SpanInfo{{SpanID: "a"}, {SpanID: "b"}, {SpanID: "c"}, {SpanID: "d"}}
+	ids := func(s []observer.SpanInfo) []string {
+		out := make([]string, 0, len(s))
+		for _, l := range s {
+			out = append(out, l.SpanID)
+		}
+		return out
+	}
+	for n, want := range map[int][]string{0: {}, 1: {"d"}, 2: {"a", "d"}, 4: {"a", "b", "c", "d"}, 9: {"a", "b", "c", "d"}} {
+		if got := ids(keepFinalLeaf(leaves, n)); !slices.Equal(got, want) {
+			t.Errorf("keepFinalLeaf(n=%d) = %v, want %v", n, got, want)
+		}
+	}
+	if got := ids(leaves); !slices.Equal(got, []string{"a", "b", "c", "d"}) {
+		t.Errorf("input changed to %v", got)
+	}
+}
+
 // An export stops taking traces once their spans would pass maxExportSpans.
 func TestExportTraces_StopsAtSpanBudget(t *testing.T) {
 	const fit = maxExportSpans / MaxSpansPerRequest
@@ -78,8 +149,8 @@ func TestExportTraces_StopsAtSpanBudget(t *testing.T) {
 	if len(fake.spansTraceIDs) != fit || len(resp.Traces) != fit {
 		t.Errorf("fetched %d traces and exported %d, want %d", len(fake.spansTraceIDs), len(resp.Traces), fit)
 	}
-	if !resp.Truncated {
-		t.Error("expected the export to be marked truncated")
+	if !resp.Truncated || !resp.TracesOmitted {
+		t.Errorf("truncated = %v, tracesOmitted = %v, want both true", resp.Truncated, resp.TracesOmitted)
 	}
 }
 

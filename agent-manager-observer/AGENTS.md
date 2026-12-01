@@ -153,7 +153,7 @@ A trace that can't be read is retried once, then left out. The list fails, filte
 
 - **No filter** — one `QueryTraces` call.
 - **Filtered** — selects traces with `lookBackForMatches`, then fetches full spans only for the matches. Selection has no cursor, the same 500-trace examine cap and 100-handshake cap, and a **10 s** budget that leaves the rest of the 25 s `requestTimeout` for the span fetches. An export still running at `requestTimeout` fails.
-- Holds at most **50 000** spans: traces past that budget are left out and `truncated` is set.
+- Holds at most **50 000** spans: traces past that budget are left out and `truncated` and `tracesOmitted` are set.
 - Uses the same filter criteria as the list, but the shorter budget and no paging can cover a different part of history, so it may not select the same traces.
 
 Retried once:
@@ -164,7 +164,8 @@ Retried once:
 Response flags:
 
 - `truncated` — the search stopped early, the span budget left traces out, or a trace hit the **1 000** span cap.
-- `spansTruncated` — the span cap only, so a client can tell the two apart.
+- `tracesOmitted` — the span budget only.
+- `spansTruncated` — the span cap only, so a client can tell these apart from a search that stopped early.
 - `failedTraceIds` — traces left out because they still failed after the retry, had no root span, or fell short of `minTokens` with leaf spans unread (past the cap or failed).
 
 The export fails only when `ctx` is done or it could read none of the traces it selected.

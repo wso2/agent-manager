@@ -42,7 +42,7 @@ import signal
 import sys
 import time
 from datetime import datetime
-from typing import Any, Dict, List
+from typing import Any, Dict, Iterator, List
 
 import requests
 from amp_evaluation import Monitor, builtin
@@ -58,6 +58,10 @@ PUBLISH_MAX_RETRIES = 3
 PUBLISH_INITIAL_BACKOFF = 2  # seconds
 # Individual scores per publish request, to stay well under agent-manager's body cap.
 PUBLISH_BATCH_SIZE = 500
+# Largest JSON body of one publish request. agent-manager refuses bodies over 16 MiB with 413.
+PUBLISH_MAX_BODY_BYTES = 8 * 1024 * 1024
+# Longest explanation or skip reason published for one score, so any single score fits in a request.
+MAX_SCORE_TEXT_CHARS = 10_000
 
 # Max traces per /traces/export page. Kept small and deliberate -- each page is fully
 # parsed into memory at once, so this bounds peak memory regardless of how many traces
@@ -311,11 +315,11 @@ def publish_scores(
             if score.is_successful and score.score is not None:
                 item["score"] = score.score
             elif score.skip_reason:
-                item["skipReason"] = score.skip_reason
+                item["skipReason"] = _cap_score_text(score.skip_reason)
             else:
                 item["skipReason"] = "Evaluation did not produce a score"
             if score.explanation:
-                item["explanation"] = score.explanation
+                item["explanation"] = _cap_score_text(score.explanation)
             if score.trace_start_time:
                 item["traceStartTime"] = score.trace_start_time.isoformat()
             # Span context (enriched by the framework)
@@ -346,16 +350,42 @@ def publish_scores(
         len(individual_scores),
     )
 
-    for start in range(0, max(len(individual_scores), 1), PUBLISH_BATCH_SIZE):
-        payload = {
-            "individualScores": individual_scores[start : start + PUBLISH_BATCH_SIZE],
-            "aggregatedScores": aggregated_scores,
-        }
+    for payload in _score_batches(individual_scores, aggregated_scores):
         if not _post_scores(url, payload, token_manager):
             return False
 
     logger.debug("Successfully published scores to agent-manager")
     return True
+
+
+def _cap_score_text(text: str) -> str:
+    """Cut a score's explanation or skip reason to MAX_SCORE_TEXT_CHARS, noting how much was cut."""
+    if len(text) <= MAX_SCORE_TEXT_CHARS:
+        return text
+    return f"{text[:MAX_SCORE_TEXT_CHARS]}\n[truncated {len(text) - MAX_SCORE_TEXT_CHARS} characters]"
+
+
+def _score_batches(
+    individual_scores: List[Dict[str, Any]], aggregated_scores: List[Dict[str, Any]]
+) -> Iterator[Dict[str, Any]]:
+    """
+    Split a run's scores into publish payloads of at most PUBLISH_BATCH_SIZE individual scores and
+    PUBLISH_MAX_BODY_BYTES of JSON, each carrying every aggregated score. Sizes are measured as
+    requests encodes the body. A run with no individual scores gives one payload.
+    """
+    base = len(json.dumps({"individualScores": [], "aggregatedScores": aggregated_scores}))
+    batch: List[Dict[str, Any]] = []
+    size = base
+    for item in individual_scores:
+        item_size = len(json.dumps(item))
+        separator = 2 if batch else 0  # ", " between list items
+        if batch and (len(batch) >= PUBLISH_BATCH_SIZE or size + separator + item_size > PUBLISH_MAX_BODY_BYTES):
+            yield {"individualScores": batch, "aggregatedScores": aggregated_scores}
+            batch, size, separator = [], base, 0
+        batch.append(item)
+        size += separator + item_size
+    if batch or not individual_scores:
+        yield {"individualScores": batch, "aggregatedScores": aggregated_scores}
 
 
 def _post_scores(url: str, payload: Dict[str, Any], token_manager: OAuth2TokenManager) -> bool:

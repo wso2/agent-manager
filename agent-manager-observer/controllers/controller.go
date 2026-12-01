@@ -1310,18 +1310,19 @@ func (c *TracingController) aggregateFromLeafLLMSpans(
 		return nil, nil, nil, nil, "", false, false
 	}
 	sort.Slice(leaves, func(i, j int) bool { return leaves[i].StartTime.Before(leaves[j].StartTime) })
+	finalLeafID := leaves[len(leaves)-1].SpanID
 
 	totalLeaves := len(leaves)
 	partial := false
 	if totalLeaves > maxLLMLeavesPerTrace {
-		leaves = leaves[:maxLLMLeavesPerTrace]
+		leaves = keepFinalLeaf(leaves, maxLLMLeavesPerTrace)
 		partial = true
 		log.Debug("aggregateFromLeafLLMSpans: capping leaves",
 			"traceId", traceID, "totalLeaves", totalLeaves, "cap", maxLLMLeavesPerTrace)
 	}
 	if !inline {
 		if n := reserveLeafFetches(leafFetches, len(leaves)); n < len(leaves) {
-			leaves = leaves[:n]
+			leaves = keepFinalLeaf(leaves, n)
 			partial = true
 		}
 	}
@@ -1393,10 +1394,26 @@ func (c *TracingController) aggregateFromLeafLLMSpans(
 			break
 		}
 	}
-	// Output stays pinned to the last leaf: it is the turn's final model call,
-	// and walking backwards would surface an earlier turn's answer instead.
-	output = opensearch.ExtractOutputPreviewFromLeaf(&validLeaves[len(validLeaves)-1])
+	// Output stays pinned to the final leaf: it is the turn's final model call,
+	// and walking backwards would surface an earlier turn's answer instead. The
+	// caps keep the final leaf, so it is missing only when it failed to fetch;
+	// the output is then left unset rather than taken from an earlier call.
+	if last := &validLeaves[len(validLeaves)-1]; last.SpanID == finalLeafID {
+		output = opensearch.ExtractOutputPreviewFromLeaf(last)
+	}
 	return input, output, tokens, models, conversationID, unread, idUnread
+}
+
+// keepFinalLeaf cuts time-ordered leaves to n: the first n-1 and the final one,
+// which carries the turn's answer.
+func keepFinalLeaf(leaves []observer.SpanInfo, n int) []observer.SpanInfo {
+	if n >= len(leaves) {
+		return leaves
+	}
+	if n <= 0 {
+		return leaves[:0]
+	}
+	return append(leaves[:n-1:n-1], leaves[len(leaves)-1])
 }
 
 // reserveLeafFetches claims up to want of the request's leaf fetches and
@@ -1501,9 +1518,10 @@ func (c *TracingController) ExportTraces(ctx context.Context, params TraceQueryP
 	}
 	if n := tracesWithinSpanBudget(traces); n < len(traces) {
 		log.Warn("export exceeds its span budget, leaving traces out",
-			"selected", len(traces), "kept", n, "maxSpans", maxExportSpans)
+			"organization", params.Organization, "selected", len(traces), "kept", n, "maxSpans", maxExportSpans)
 		traces = traces[:n]
 		resp.Truncated = true
+		resp.TracesOmitted = true
 	}
 
 	type traceResult struct {

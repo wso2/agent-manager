@@ -260,9 +260,14 @@ export interface TraceExportResponse {
   totalCount: number;
   /** How far a filtered export looked (RFC3339Nano); absent without filters. */
   lookedBackTo?: string;
-  /** True when the search stopped before the end of the time range or spansTruncated is true. */
+  /**
+   * True when the search stopped before the end of the time range, or tracesOmitted or
+   * spansTruncated is true.
+   */
   truncated?: boolean;
-  /** True when an exported trace hit the 10,000 span cap and its spans were cut. */
+  /** True when the export's 50,000 span budget left traces out of the file. */
+  tracesOmitted?: boolean;
+  /** True when an exported trace hit the 1,000 span cap and its spans were cut. */
   spansTruncated?: boolean;
   /** Traces left out of the file because they couldn't be read. */
   failedTraceIds?: string[];

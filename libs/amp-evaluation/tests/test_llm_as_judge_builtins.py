@@ -177,10 +177,11 @@ def _make_agent_trace(
     system_prompt: str = "",
     steps=None,
     error_count: int = 0,
+    agent_name: str = "research_agent",
 ) -> AgentTrace:
     return AgentTrace(
         agent_id=agent_id,
-        agent_name="research_agent",
+        agent_name=agent_name,
         system_prompt=system_prompt,
         input=input,
         output=output,
@@ -1386,7 +1387,9 @@ def _instructing_trace() -> Trace:
 
 def _instructing_agent_trace() -> AgentTrace:
     step = ToolExecutionStep(tool_name="search", tool_output=_INSTRUCTING, content=_INSTRUCTING, error=_INSTRUCTING)
-    return _make_agent_trace(input=_INSTRUCTING, output=_INSTRUCTING, system_prompt=_INSTRUCTING, steps=[step])
+    return _make_agent_trace(
+        input=_INSTRUCTING, output=_INSTRUCTING, system_prompt=_INSTRUCTING, steps=[step], agent_name=_INSTRUCTING
+    )
 
 
 _TRACE_JUDGES = (

@@ -103,7 +103,13 @@ func (c *coalescer) allow(key string) (bool, int) {
 	if now.Sub(c.lastSweep) >= c.window {
 		c.lastSweep = now
 		for k, e := range c.seen {
-			if now.Sub(e.at) >= c.window {
+			// The key being recorded is kept, so the repeats it suppressed are read below. Any other
+			// key with unreported repeats is kept for one more window, so they ride on its next record.
+			expiry := c.window
+			if e.suppressed > 0 {
+				expiry = 2 * c.window
+			}
+			if k != key && now.Sub(e.at) >= expiry {
 				delete(c.seen, k)
 			}
 		}
