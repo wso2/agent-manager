@@ -62,7 +62,7 @@ describe("coming-soon pages", () => {
     expect(Object.keys(byLabel)).toEqual(
       expect.arrayContaining([
         "Home", "Catalog", "Models", "Credentials", "Analytics", "Traces", "Logs", "Metrics",
-        "Monitors", "Budgets", "Price catalog", "API Portal & AI Hub", "Token IdP configs",
+        "Monitors", "Budgets", "Price catalog", "Token IdP configs",
       ]),
     );
     expect(byLabel.Skills).toBeUndefined();
@@ -78,7 +78,7 @@ describe("coming-soon pages", () => {
       .map((c) => c.id);
     for (const id of [
       "catalog", "models", "credentials", "analytics", "traces", "logs", "metrics", "monitors",
-      "budgets", "price-catalog", "api-portal", "token-idp-configs",
+      "budgets", "price-catalog", "token-idp-configs",
     ]) {
       expect(routeIds).toContain(`${id}-page`);
     }

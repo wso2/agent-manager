@@ -303,6 +303,9 @@ modules:
 | `webhook_signature_tolerance` | `MODULE_AI_HUB_WEBHOOK_SIGNATURE_TOLERANCE` | `5m` | How far a delivery's signature time may be from the server's clock (replay protection). |
 | `webhook_max_body_size` | `MODULE_AI_HUB_WEBHOOK_MAX_BODY_SIZE` | `1048576` | The largest delivery body accepted, in bytes. |
 | `webhook_source_name` | `MODULE_AI_HUB_WEBHOOK_SOURCE_NAME` | `developer-portal` | The origin recorded on plans the developer portal copies in. |
+| `allow_private_addresses` | `MODULE_AI_HUB_ALLOW_PRIVATE_ADDRESSES` | `false` | Let API portals resolve to private, loopback or link-local addresses (an on-premises portal on an internal network). Off, a portal URL must reach a public address. |
+| `ca_cert_path` | `MODULE_AI_HUB_CA_CERT_PATH` |  | A PEM bundle trusted besides the system roots when calling API portals (a portal with a certificate from a private CA). |
+| `request_timeout_seconds` | `MODULE_AI_HUB_REQUEST_TIMEOUT_SECONDS` | `30` | How long each call to an API portal may take, in seconds (1 to 300). |
 
 ## Module: observability
 

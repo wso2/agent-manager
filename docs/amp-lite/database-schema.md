@@ -458,7 +458,7 @@ Organizations are not deleted in Lite.
 
 ### AI Hub module tables
 
-The `ai-hub` module (`modules/aihub`) creates its five tables with its own migration, rendered from `modules/aihub/schema/001_init.yaml` by `make schema`, as the AI Gateway's are. They have no foreign keys into core tables: `org_id` holds the organization's id. `amp-core` doesn't have them. In `amp` they are created by `amp migrate` like every compiled-in module's tables, whether or not the module is installed. `001_init` replaced the module's earlier `001_subscription_plans` and `002_subscriptions` before any release had them, so a development database that applied those must be recreated: `amp migrate` refuses it, as it refuses a migration it doesn't know.
+The `ai-hub` module (`modules/aihub`) creates its six tables (five for subscription plans and portal webhooks, one for API portals) with its own migration, rendered from `modules/aihub/schema/001_init.yaml` by `make schema`, as the AI Gateway's are. They have no foreign keys into core tables: `org_id` holds the organization's id. `amp-core` doesn't have them. In `amp` they are created by `amp migrate` like every compiled-in module's tables, whether or not the module is installed. `001_init` replaced the module's earlier `001_subscription_plans` and `002_subscriptions` before any release had them, so a development database that applied those must be recreated: `amp migrate` refuses it, as it refuses a migration it doesn't know.
 
 **mod_ai_hub_subscription_plans**: one row per plan of an organization. A plan is never deleted, only deprecated (`deprecated_at`).
 
@@ -533,6 +533,24 @@ Unique (org_id, handle) and (org_id, id).
 | masked_secret | short text (255) | no | The prefix and the last four characters |
 | created_by | short text (200) | yes | |
 | created_at | time | no | |
+
+**mod_ai_hub_portals**: the API portals an organization publishes to. The portal access key is not in this table: it is in the core's `secrets` table at `portals/<id>/shared-key`.
+
+| Column | Type | Null | Notes |
+|---|---|---|---|
+| id | ID | no | PK |
+| org_id | ID | no | The organization's id (no foreign key) |
+| handle | short text (40) | no | The portal's name in the API. Unique per organization |
+| display_name | short text (255) | no | |
+| description | short text (1000) | yes | |
+| url | short text (500) | no | Where the control plane calls the portal (stored canonical). Unique per organization |
+| public_url | short text (500) | yes | Where people open the portal ("View in portal" links) |
+| org_handle | short text (100) | no | The portal organization's handle, for listing links |
+| status | short text (16) | no | `pending`, `active` or `failed` |
+| created_by | short text (255) | yes | |
+| created_at, updated_at | time | no | |
+
+Unique (org_id, handle), (org_id, id) and (org_id, url).
 
 ## Known differences from the code
 

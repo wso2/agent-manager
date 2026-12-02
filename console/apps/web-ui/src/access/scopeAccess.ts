@@ -43,6 +43,11 @@ const llmProvider = gatewayResource('llm-providers');
 const llmProviderTemplate = gatewayResource('llm-provider-templates');
 const llmProxy = gatewayResource('llm-proxies');
 const mcpServer = gatewayResource('mcp-servers');
+const portalScope = (name: string, action: string) => `amp:ai-hub:${name}.${action}`;
+const apiPortal = {
+  read: { anyOf: [portalScope('portals', 'read')] },
+  write: { anyOf: ['create', 'update', 'delete'].map((action) => portalScope('portals', action)) },
+};
 const evaluator = resource('evaluator');
 const monitor = resource('monitor');
 const members = ['amp:org:invite-member', 'amp:org:remove-member'];
@@ -77,6 +82,13 @@ export const SCOPE_RULES: Record<keyof FeatureAccessConfig, ScopeRule> = {
   subscription_plan_create: { anyOf: ['amp:ai-hub:plan-create'] },
   subscription_plan_update: { anyOf: ['amp:ai-hub:plan-update'] },
   subscription_plan_delete: { anyOf: ['amp:ai-hub:plan-delete'] },
+  api_portal_read: apiPortal.read,
+  api_portal_write: apiPortal.write,
+  // Webhook secrets: the AI Hub's own scopes (amp:ai-hub:webhook-secret-<action>).
+  webhook_secret_read: { anyOf: ['amp:ai-hub:webhook-secret-read'] },
+  webhook_secret_create: { anyOf: ['amp:ai-hub:webhook-secret-create'] },
+  webhook_secret_rotate: { anyOf: ['amp:ai-hub:webhook-secret-rotate'] },
+  webhook_secret_delete: { anyOf: ['amp:ai-hub:webhook-secret-delete'] },
   evaluator_read: evaluator.read,
   evaluator_write: evaluator.write,
   monitor_read: monitor.read,

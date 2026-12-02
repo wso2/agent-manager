@@ -33,6 +33,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/ampinit"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	_ "github.com/wso2/agent-manager/agent-manager-service/modules/aigateway"     // the full distribution's routes
+	_ "github.com/wso2/agent-manager/agent-manager-service/modules/aihub"         // the full distribution's routes
 	_ "github.com/wso2/agent-manager/agent-manager-service/modules/observability" // the full distribution's routes
 	"github.com/wso2/agent-manager/agent-manager-service/rbac"
 )
@@ -398,6 +399,7 @@ func TestSecurityInvariantNamingConventionHolds(t *testing.T) {
 var orgScopedPackages = []string{
 	".", filepath.Join("..", "controllers"),
 	filepath.Join("..", "modules", "aigateway", "gwapi"), filepath.Join("..", "modules", "aigateway", "gwctl"),
+	filepath.Join("..", "modules", "aihub"),
 }
 
 // TestSecurityInvariantHandlersNeverReadOrgFromPath enforces the token-trust model: the org a

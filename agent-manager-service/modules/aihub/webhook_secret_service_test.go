@@ -41,6 +41,7 @@ import (
 func TestEverySettingIsDocumented(t *testing.T) {
 	read := map[string]bool{}
 	_, _ = webhookConfigFrom(func(key string) string { read[key] = true; return "" })
+	_, _ = loadSettings(func(key string) string { read[key] = true; return "" })
 
 	documented := map[string]bool{}
 	for _, s := range Module().Manifest().Settings {
@@ -74,6 +75,11 @@ func TestEverySettingIsDocumented(t *testing.T) {
 	unset, err := webhookConfigFrom(func(string) string { return "" })
 	require.NoError(t, err)
 	assert.Equal(t, unset, fromDefaults)
+	pubDefaults, err := loadSettings(func(key string) string { return defaults[key] })
+	require.NoError(t, err)
+	pubUnset, err := loadSettings(func(string) string { return "" })
+	require.NoError(t, err)
+	assert.Equal(t, pubUnset, pubDefaults)
 }
 
 // webhookSecretsDB is a SQLite database with the core's baseline and the module's tables.

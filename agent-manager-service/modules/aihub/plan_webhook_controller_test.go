@@ -465,7 +465,8 @@ func TestWebhookSecretAuditRecord(t *testing.T) {
 
 	declared := map[string]bool{}
 	for _, a := range Module().Manifest().AuditActions {
-		if a.Class == "credential" {
+		// Publishing's portal actions are credential actions too; this checks the webhook secrets' only.
+		if a.Class == "credential" && strings.HasPrefix(a.Name, "webhook-secret") {
 			declared[a.Name] = a.Details[auditDetailVersion] == "count"
 		}
 	}

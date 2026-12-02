@@ -77,7 +77,6 @@ const COMING_SOON: ComingSoonEntry[] = [
   { id: "models", label: "Models", icon: Cpu, route: orgNav.models, section: "resources", order: 40 },
   { id: "budgets", label: "Budgets", icon: CircleDollarSign, route: orgNav.budgets, section: "cost", order: 10 },
   { id: "price-catalog", label: "Price catalog", icon: Tag, route: orgNav.priceCatalog, section: "cost", order: 20 },
-  { id: "api-portal", label: "API Portal & AI Hub", icon: Store, route: orgNav.apiPortal, section: "infrastructure", order: 20 },
 ];
 
 // Items of optional server modules that the design always shows. While the page that
@@ -116,6 +115,13 @@ const MODULE_ITEMS: ModuleItemEntry[] = [
     id: "roles", label: "Roles", icon: Shield,
     route: orgNav.thunderInstances.children.roles, section: "agent-identities", order: 20,
     pageKey: "agent-identity/agent-identity", serverModule: "ai-gateway",
+  },
+  // The AI Hub's API portals page (publishing MCP servers and agents to API Portal & AI Hub
+  // instances), served by the server's ai-hub module.
+  {
+    id: "api-portals", label: "Portals", icon: Store,
+    route: orgNav.apiPortals, section: "infrastructure", order: 20,
+    pageKey: "ai-hub/api-portals", serverModule: "ai-hub",
   },
   {
     id: "evaluators", label: "Evaluators", icon: ClipboardCheck,
