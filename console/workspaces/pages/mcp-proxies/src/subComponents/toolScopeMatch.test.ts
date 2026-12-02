@@ -48,4 +48,11 @@ describe("toolScopeMatchFor", () => {
       }),
     ).toEqual({ undiscovered: "any" });
   });
+
+  it("keeps a tool named __proto__", () => {
+    const stored = JSON.parse('{"__proto__": "any"}') as Record<string, "any">;
+    const out = toolScopeMatchFor([], stored);
+    expect(JSON.parse(JSON.stringify(out))).toEqual(JSON.parse('{"__proto__": "any"}'));
+    expect(Object.keys(out ?? {})).toEqual(["__proto__"]);
+  });
 });

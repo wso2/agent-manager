@@ -1168,6 +1168,24 @@ func (e IdentityProviderType) Valid() bool {
 	}
 }
 
+// Defines values for IdentitySecurityToolScopeMatch.
+const (
+	All IdentitySecurityToolScopeMatch = "all"
+	Any IdentitySecurityToolScopeMatch = "any"
+)
+
+// Valid indicates whether the value is a known member of the IdentitySecurityToolScopeMatch enum.
+func (e IdentitySecurityToolScopeMatch) Valid() bool {
+	switch e {
+	case All:
+		return true
+	case Any:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ImageScanSeverity.
 const (
 	CRITICAL ImageScanSeverity = "CRITICAL"
@@ -5105,7 +5123,13 @@ type IdentityProviderListResponse struct {
 type IdentitySecurity struct {
 	// Enabled Whether Agent Identity security is enabled
 	Enabled *bool `json:"enabled,omitempty"`
+
+	// ToolScopeMatch MCP proxies only. Per tool name, whether a caller needs every scope assigned to the tool ("all") or any one of them ("any"). A tool not listed requires every scope, so only "any" entries are stored. A tool with a single scope, or none, is unaffected. An LLM provider or proxy that sets it is rejected with 400 VALIDATION_ERROR.
+	ToolScopeMatch *map[string]IdentitySecurityToolScopeMatch `json:"toolScopeMatch,omitempty"`
 }
+
+// IdentitySecurityToolScopeMatch defines model for IdentitySecurity.ToolScopeMatch.
+type IdentitySecurityToolScopeMatch string
 
 // ImageScan How the build's vulnerability scan treats what it finds, saved for the build workflow to read. Only a workflow that scans the image and declares the imageScan parameter applies it. The update is refused unless the agent's build workflow declares imageScan, so it is refused for an agent on the workflows this service installs, which don't scan. A ClusterWorkflow is checked only where the API in front of OpenChoreo lets it be read; where it can't be, the setting is saved unchecked, and reading it back doesn't mean the agent's builds apply it. Sending imageScan replaces the whole saved object: a field left out falls back to that workflow's default, not to the saved value. To change one field, send the other as read.
 type ImageScan struct {

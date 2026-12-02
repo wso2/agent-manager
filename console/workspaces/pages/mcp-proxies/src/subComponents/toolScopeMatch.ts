@@ -35,7 +35,8 @@ export function toolScopeMatchFor(
   stored: Readonly<Record<string, ToolScopeMatch>>,
 ): Record<string, ToolScopeMatch> | undefined {
   const listed = new Set(rows.map((row) => row.tool));
-  const out: Record<string, ToolScopeMatch> = {};
+  // Null prototype, so a tool named "__proto__" is an own key, not the prototype setter.
+  const out: Record<string, ToolScopeMatch> = Object.create(null);
   for (const [tool, match] of Object.entries(stored)) {
     if (!listed.has(tool) && match === "any") out[tool] = match;
   }
