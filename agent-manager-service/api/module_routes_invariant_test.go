@@ -273,6 +273,12 @@ func TestGatewaySpecMatchesRoutes(t *testing.T) {
 	}
 }
 
+func TestObservabilitySpecMatchesRoutes(t *testing.T) {
+	m := observability.New(memory.New())
+	host, _, _ := mountedModule(t, m)
+	checkModuleSpec(t, m, host.Routes(observability.Name))
+}
+
 // TestObservabilityServesNoTraces keeps span content out of amp: the
 // observability module mounts no trace route; observability-query serves them.
 func TestObservabilityServesNoTraces(t *testing.T) {

@@ -91,6 +91,8 @@ var unguardedRouteAllowlist = map[routeKey]string{
 		"AI Gateway and authenticates the gateway with an api-key header verified in the handler (gatewayService.VerifyToken), not a user JWT.",
 	{"handle", "Handle", "method"}: "the AI Gateway's adapter onto modkit.Runtime.Handle: the module host registers each route through " +
 		"RouteRegistrar.HandleModuleRoute, which applies the permission the route names.",
+	{"observabilityControlRoutes", "Handle", "http.MethodGet"}: "the observability module's control routes, mounted with modkit.Runtime.Handle: the module host " +
+		"registers each route through RouteRegistrar.HandleModuleRoute, which applies the permission the route names.",
 	{"observabilityQueryRoutes", "HandleFunc", "GET pattern"}: "observability-query's trace routes, in the amp-observability binary, never linked into amp: " +
 		"each is wrapped in Server.authorized, which verifies a read token against the keys file and reads only the token's scope.",
 	{"observabilityQueryRoutes", "HandleFunc", "OPTIONS pattern"}: "observability-query's CORS preflights, outside amp: they answer only the configured console origins " +

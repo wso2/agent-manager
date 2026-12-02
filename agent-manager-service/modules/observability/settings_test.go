@@ -42,10 +42,14 @@ func TestEverySettingIsDocumented(t *testing.T) {
 			return "http://clickhouse:8123"
 		case "clickhouse.ttl-days":
 			return "30"
+		case "otlp-endpoint", "query-url":
+			return "http://localhost:1"
 		}
 		return "x"
 	}
 	_, _, err := openStores(funcRuntime{get: get})
+	assert.NoError(t, err)
+	_, err = agentSetup(get)
 	assert.NoError(t, err)
 	for _, apply := range []bool{true, false} {
 		_, err := (module{}).ExternalSchema(get, apply)

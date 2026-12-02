@@ -1,0 +1,92 @@
+openapi: 3.0.3
+info:
+  title: Observability module API
+  description: |
+    The observability module's control routes, under `/m/observability`. Trace content is never
+    served here: the console and amctl read traces from observability-query, at the query URL
+    `GET /setup` gives.
+
+    The routes exist only while the module is active: they answer 404 before it is installed and
+    after it is disabled.
+  version: 1.0.0
+  x-amp-module: observability
+  license:
+    name: Apache 2.0
+    url: http://www.apache.org/licenses/LICENSE-2.0.html
+
+servers:
+  - url: /m/observability
+
+security:
+  - bearerAuth: []
+
+paths:
+  /setup:
+    get:
+      tags: [setup]
+      summary: Where agents send traces, and where traces are read
+      description: |
+        The OTLP/HTTP endpoint agents send their spans to, with their agent key as
+        `Authorization: Bearer` (the module's `otlp-endpoint` setting), and the URL of
+        observability-query, where traces are read with a read token (`query-url`). Any
+        signed-in user of the organization may read it.
+      operationId: getAgentSetup
+      responses:
+        "200":
+          description: The trace endpoint and the query URL
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgentSetup"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: The Agent Manager sign-in token.
+
+  responses:
+    Unauthorized:
+      description: Not signed in, or the sign-in names no organization
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    NotFound:
+      description: The module is not active
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+
+  schemas:
+    AgentSetup:
+      type: object
+      required: [otlpEndpoint, queryUrl]
+      properties:
+        otlpEndpoint:
+          type: string
+          format: uri
+          description: |
+            The OTLP/HTTP base URL, without `/v1/traces`. Agents send spans to
+            `<otlpEndpoint>/v1/traces` with the `http/protobuf` protocol.
+          example: http://localhost:4318
+        queryUrl:
+          type: string
+          format: uri
+          description: observability-query's URL, where traces are read with a read token.
+          example: http://localhost:9098
+    ErrorResponse:
+      type: object
+      required: [error, message]
+      properties:
+        error:
+          type: string
+        message:
+          type: string

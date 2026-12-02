@@ -20,7 +20,9 @@ package observability
 
 import (
 	"context"
+	_ "embed"
 	"io/fs"
+	"slices"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/store"
@@ -39,6 +41,9 @@ const (
 func init() {
 	modkit.Register(module{})
 }
+
+//go:embed api/openapi.yaml
+var openAPI []byte
 
 // New returns the module deleting a deleted agent's spans from traces when it
 // can; nil picks the store from config each time the module activates.
@@ -71,12 +76,12 @@ func (module) Manifest() modkit.Manifest {
 		UI: &modkit.UI{Pages: []modkit.Page{
 			{ID: "ai-observability/traces", Permission: PermTracesRead},
 		}},
-		Settings: settings,
+		Settings: slices.Concat(controlSettings, storeSettings),
 	}
 }
 
-// settings are the keys openStores and ExternalSchema read.
-var settings = []modkit.Setting{
+// storeSettings are the trace store's settings.
+var storeSettings = []modkit.Setting{
 	{Key: "clickhouse.url", Description: "ClickHouse HTTP URL traces are read from; unset, traces come from an empty in-memory store."},
 	{Key: "clickhouse.database", Default: clickhouse.DefaultDatabase, Description: "The database the span table is in. users.xml grants on otel; edit its grants for another name."},
 	{Key: "clickhouse.user", Description: "The reader login; required with url."},
@@ -91,10 +96,17 @@ var settings = []modkit.Setting{
 func (module) Migrations() fs.FS { return nil }
 func (module) UI() fs.FS         { return nil }
 
+// OpenAPI describes the routes the module mounts.
+func (module) OpenAPI() []byte { return openAPI }
+
 func (m module) Activate(_ context.Context, rt modkit.Runtime) error {
+	setup, err := agentSetup(rt.Config)
+	if err != nil {
+		return err
+	}
+	observabilityControlRoutes(rt, setup)
 	cleaner := agentCleaner(nil)
 	if m.traces == nil {
-		var err error
 		if _, cleaner, err = openStores(rt); err != nil {
 			return err
 		}

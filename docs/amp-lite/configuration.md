@@ -312,11 +312,13 @@ Set as `MODULE_OBSERVABILITY_<KEY>`, or under `config:` in the module's `modules
 modules:
   - name: observability
     config:
-      clickhouse.url: ...
+      otlp-endpoint: ...
 ```
 
 | Key | Variable | Default | Description |
 |---|---|---|---|
+| `otlp-endpoint` | `MODULE_OBSERVABILITY_OTLP_ENDPOINT` | `http://localhost:4318` | The OTLP/HTTP base URL agents send traces to, without /v1/traces: the OTel collector's, as the Set up agent drawer shows it (GET /m/observability/setup). An http(s) URL with no login, query or fragment. |
+| `query-url` | `MODULE_OBSERVABILITY_QUERY_URL` | `http://localhost:9098` | observability-query's URL as browsers and amctl reach it, where they read traces with read tokens (GET /m/observability/setup). An http(s) URL with no login, query or fragment. |
 | `clickhouse.url` | `MODULE_OBSERVABILITY_CLICKHOUSE_URL` |  | ClickHouse HTTP URL traces are read from; unset, traces come from an empty in-memory store. |
 | `clickhouse.database` | `MODULE_OBSERVABILITY_CLICKHOUSE_DATABASE` | `otel` | The database the span table is in. users.xml grants on otel; edit its grants for another name. |
 | `clickhouse.user` | `MODULE_OBSERVABILITY_CLICKHOUSE_USER` |  | The reader login; required with url. |

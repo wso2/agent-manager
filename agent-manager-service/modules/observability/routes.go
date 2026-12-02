@@ -1,0 +1,100 @@
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
+//
+// Choreo Labs LLC licenses this file to you under the Apache License,
+// Version 2.0 (the "License"); you may not use this file except
+// in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing,
+// software distributed under the License is distributed on an
+// "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+// KIND, either express or implied.  See the License for the
+// specific language governing permissions and limitations
+// under the License.
+
+package observability
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/url"
+	"strings"
+
+	"github.com/wso2/agent-manager/agent-manager-service/modkit"
+)
+
+// The data plane's addresses unless configured: the development stack's
+// ports on the host.
+var (
+	defaultOTLPEndpoint = "http://localhost:4318"
+	defaultQueryURL     = "http://localhost:9098"
+)
+
+// controlSettings are the keys the control part reads.
+var controlSettings = []modkit.Setting{
+	{Key: "otlp-endpoint", Default: defaultOTLPEndpoint, Description: "The OTLP/HTTP base URL agents send traces to, without /v1/traces: the OTel collector's, as the Set up agent drawer shows it (GET /m/observability/setup). An http(s) URL with no login, query or fragment."},
+	{Key: "query-url", Default: defaultQueryURL, Description: "observability-query's URL as browsers and amctl reach it, where they read traces with read tokens (GET /m/observability/setup). An http(s) URL with no login, query or fragment."},
+}
+
+// baseURL is the URL setting key holds, or def when it is unset, with no
+// trailing slash. An error names the setting, never the URL.
+func baseURL(config func(string) string, key, def string) (string, error) {
+	raw := config(key)
+	if raw == "" {
+		return def, nil
+	}
+	u, err := url.Parse(strings.TrimRight(raw, "/"))
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.User != nil ||
+		u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
+		return "", fmt.Errorf("observability: %s must be an http(s) URL with no login, query or fragment", envName(key))
+	}
+	if key == "otlp-endpoint" && strings.HasSuffix(u.Path, "/v1/traces") {
+		return "", fmt.Errorf("observability: %s must be the base URL, without /v1/traces", envName(key))
+	}
+	return u.String(), nil
+}
+
+// envName is a module setting's environment variable.
+func envName(key string) string {
+	return "MODULE_OBSERVABILITY_" + strings.ToUpper(strings.NewReplacer(".", "_", "-", "_").Replace(key))
+}
+
+// AgentSetup is where agents send traces and where traces are read.
+type AgentSetup struct {
+	OTLPEndpoint string `json:"otlpEndpoint"`
+	QueryURL     string `json:"queryUrl"`
+}
+
+// agentSetup reads the trace endpoint and the query URL from config.
+func agentSetup(config func(string) string) (AgentSetup, error) {
+	otlp, err := baseURL(config, "otlp-endpoint", defaultOTLPEndpoint)
+	if err != nil {
+		return AgentSetup{}, err
+	}
+	query, err := baseURL(config, "query-url", defaultQueryURL)
+	if err != nil {
+		return AgentSetup{}, err
+	}
+	return AgentSetup{OTLPEndpoint: otlp, QueryURL: query}, nil
+}
+
+// observabilityControlRoutes mounts the module's routes for signed-in users.
+func observabilityControlRoutes(rt modkit.Runtime, setup AgentSetup) {
+	// Any signed-in user of the organization, as the Set up agent drawer needs.
+	rt.Handle(http.MethodGet, "/setup", "", setup.getSetup)
+}
+
+// getSetup serves GET /setup.
+func (s AgentSetup) getSetup(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, s)
+}
+
+// writeJSON writes v with status.
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v)
+}
