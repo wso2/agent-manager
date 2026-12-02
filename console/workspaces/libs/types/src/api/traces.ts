@@ -287,3 +287,14 @@ export interface AgentSetup {
   /** observability-query's base URL, read with read tokens. */
   queryUrl: string;
 }
+
+/**
+ * A read token for one agent's traces, and observability-query's URL to use
+ * it at (POST /m/observability/read-token).
+ */
+export interface ReadToken {
+  token: string;
+  /** RFC 3339. */
+  expiresAt: string;
+  queryUrl: string;
+}
