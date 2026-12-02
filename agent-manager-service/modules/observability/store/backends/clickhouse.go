@@ -22,6 +22,7 @@ import (
 	"net/url"
 	"strconv"
 
+	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/obsinit"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/store"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/store/clickhouse"
 )
@@ -34,6 +35,7 @@ var clickHouse = Backend{
 	Unencrypted: clickHouseUnencrypted,
 	Settings:    clickHouseSettings,
 	Migrator:    clickHouseMigrator,
+	Init:        clickHouseInit,
 }
 
 // clickHouseUnencrypted warns of an http URL, over which every login's
@@ -43,6 +45,45 @@ func clickHouseUnencrypted(config func(string) string) string {
 		return "the store's passwords are sent unencrypted; use https beyond the bundled ClickHouse"
 	}
 	return ""
+}
+
+// clickHouseLogins are users.xml's logins, each with its password's reader.
+var clickHouseLogins = []obsinit.Login{
+	{Name: "migrator", Dir: obsinit.MigrateDir},
+	{Name: "reader", Dir: obsinit.QueryDir},
+	{Name: "cleaner", Dir: obsinit.QueryDir},
+	{Name: "writer", Dir: obsinit.CollectorDir},
+}
+
+// loginName is a login's name in ClickHouse, as users.xml has it.
+func loginName(name string) string { return "amp_" + name }
+
+// clickHouseInit is what init writes for ClickHouse: its logins' passwords,
+// and the schema step's settings, which name the migrator login.
+func clickHouseInit(config func(string) string) (obsinit.Store, error) {
+	days, err := ttlDays(config("clickhouse.ttl-days"))
+	if err != nil {
+		return obsinit.Store{}, err
+	}
+	return obsinit.Store{
+		Logins: clickHouseLogins,
+		Settings: map[string]map[string]string{
+			obsinit.MigrateDir: {
+				"clickhouse.url":           config("clickhouse.url"),
+				"clickhouse.database":      databaseOr(config("clickhouse.database")),
+				"clickhouse.ttl-days":      strconv.Itoa(days),
+				"clickhouse.migrator-user": loginName("migrator"),
+			},
+		},
+	}, nil
+}
+
+// databaseOr is db, or ClickHouse's default database when db is "".
+func databaseOr(db string) string {
+	if db == "" {
+		return clickhouse.DefaultDatabase
+	}
+	return db
 }
 
 // clickHouseSettings are the keys the ClickHouse backend reads.

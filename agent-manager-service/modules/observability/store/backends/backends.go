@@ -21,6 +21,7 @@ package backends
 import (
 	"strings"
 
+	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/obsinit"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/store"
 )
 
@@ -49,6 +50,8 @@ type Backend struct {
 	Settings []Setting
 	// Migrator returns the store's schema, as the login that applies it.
 	Migrator func(config func(string) string) (store.Schema, error)
+	// Init returns what `amp-observability init` writes for the store.
+	Init func(config func(string) string) (obsinit.Store, error)
 }
 
 // list holds the backends; the first whose key is set is used.

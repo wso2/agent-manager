@@ -30,13 +30,16 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/obsinit"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/store"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/store/backends"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/initfiles"
 )
 
 const usage = `usage: amp-observability <command> [--config FILE]
 
 Commands:
+  init DIR   write the data plane's files into DIR, one folder per reader
   migrate    apply the trace store's schema
 
 Settings come from --config, a YAML file of keys and values, and from
@@ -88,10 +91,19 @@ func run(ctx context.Context, args []string, stdout io.Writer) error {
 	fs := flag.NewFlagSet(cmd, flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	configFile := fs.String("config", "", "")
-	if err := fs.Parse(rest); err != nil {
+	if err := parseArgs(fs, rest); err != nil {
 		return errUsage
 	}
 	switch cmd {
+	case "init":
+		if fs.NArg() != 1 || fs.Arg(0) == "" {
+			return errUsage
+		}
+		config, err := loadSettings(*configFile, settings())
+		if err != nil {
+			return err
+		}
+		return initDir(fs.Arg(0), config)
 	case "migrate":
 		if fs.NArg() != 0 {
 			return errUsage
@@ -104,6 +116,67 @@ func run(ctx context.Context, args []string, stdout io.Writer) error {
 	default:
 		return errUsage
 	}
+}
+
+// parseArgs parses fs's flags wherever they are in args, before or after
+// the positional arguments, which it leaves as fs.Args().
+func parseArgs(fs *flag.FlagSet, args []string) error {
+	var pos []string
+	for {
+		if err := fs.Parse(args); err != nil {
+			return err
+		}
+		if fs.NArg() == 0 {
+			break
+		}
+		pos = append(pos, fs.Arg(0))
+		args = fs.Args()[1:]
+	}
+	return fs.Parse(append([]string{"--"}, pos...))
+}
+
+// initDir writes the configured store's files into dir.
+func initDir(dir string, config func(string) string) error {
+	b := backends.Pick(config)
+	if b == nil {
+		return fmt.Errorf("observability: no trace store configured: set %s", backends.Keys())
+	}
+	if w := unencrypted(b, config); w != "" {
+		warn(w)
+	}
+	owners, err := fileOwners(config)
+	if err != nil {
+		return err
+	}
+	var s obsinit.Store
+	if b.Init != nil {
+		if s, err = b.Init(config); err != nil {
+			return err
+		}
+	}
+	if err := obsinit.Write(obsinit.Config{Store: s, Owners: owners}, dir); err != nil {
+		return fmt.Errorf("observability: %w", err)
+	}
+	return nil
+}
+
+// fileOwners are the owners of each reader's folder, from the file-owner settings.
+func fileOwners(config func(string) string) (map[string]*initfiles.Owner, error) {
+	owners := map[string]*initfiles.Owner{}
+	var errs []error
+	for _, f := range []struct{ dir, key string }{
+		{obsinit.QueryDir, "query.file-owner"},
+		{obsinit.MigrateDir, "migrate.file-owner"},
+		{obsinit.StoreDir, "store.file-owner"},
+		{obsinit.CollectorDir, "collector.file-owner"},
+	} {
+		o, err := initfiles.ParseOwner(config(f.key))
+		if err != nil {
+			errs = append(errs, fmt.Errorf("observability: %s: %w", backends.EnvName(f.key), err))
+		}
+		owners[f.dir] = o
+	}
+	return owners, errors.Join(errs...)
 }
 
 // migrate applies the configured store's schema and says what it did.

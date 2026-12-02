@@ -28,10 +28,18 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/store/backends"
 )
 
+// initSettings are the keys init reads besides its backend's.
+var initSettings = []backends.Setting{
+	{Key: "query.file-owner", Description: "init: uid:gid observability-query's folder and files are given, the user it runs as; unset, they are left as created."},
+	{Key: "migrate.file-owner", Description: "init: uid:gid the schema step's folder and files are given, the user it runs as; unset, they are left as created."},
+	{Key: "store.file-owner", Description: "init: uid:gid the trace store's folder and files are given, the user its image runs as; unset, they are left as created."},
+	{Key: "collector.file-owner", Description: "init: uid:gid the OTel collector's folder and files are given, the user its image runs as; unset, they are left as created."},
+}
+
 // settings are every key the data plane reads: each backend's, then the
 // commands'.
 func settings() []backends.Setting {
-	return backends.Settings()
+	return slices.Concat(backends.Settings(), initSettings)
 }
 
 // loadSettings reads the settings file at path, if any, then the environment,

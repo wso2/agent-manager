@@ -103,6 +103,28 @@ func TestSettingsErrorsHoldNoValue(t *testing.T) {
 	}
 }
 
+// TestFlagsGoEitherSideOfTheDir: init takes --config before or after DIR.
+func TestFlagsGoEitherSideOfTheDir(t *testing.T) {
+	clearSettings(t)
+	t.Setenv("MODULE_OBSERVABILITY_REFRESHER_JWKS_URL", "http://amp-api:8080/auth/external/jwks.json")
+	file := writeFile(t, "settings.yaml", "clickhouse.url: http://clickhouse:8123\n")
+	for _, args := range [][]string{{"init", "--config", file, "DIR"}, {"init", "DIR", "--config", file}, {"init", "DIR", "--config=" + file}} {
+		dir := t.TempDir()
+		for i, a := range args {
+			if a == "DIR" {
+				args[i] = dir
+			}
+		}
+		if err := run(context.Background(), args, &bytes.Buffer{}); err != nil {
+			t.Errorf("run(%q) = %v", args, err)
+			continue
+		}
+		if b, err := os.ReadFile(filepath.Join(dir, "migrate", "settings.yaml")); err != nil || !bytes.Contains(b, []byte("http://clickhouse:8123")) {
+			t.Errorf("run(%q) wrote no settings from --config: %v", args, err)
+		}
+	}
+}
+
 func TestRunUsage(t *testing.T) {
 	clearSettings(t)
 	for _, args := range [][]string{nil, {"nosuch"}, {"migrate", "extra"}, {"migrate", "--nosuch"}} {
@@ -145,11 +167,83 @@ func TestMigrateWarnsOnceOfAnHTTPStore(t *testing.T) {
 	}
 }
 
+func TestInitWarnsOnceOfAnHTTPStore(t *testing.T) {
+	for url, want := range map[string]int{"http://clickhouse:8123": 1, "https://clickhouse:8443": 0} {
+		clearSettings(t)
+		t.Setenv("MODULE_OBSERVABILITY_CLICKHOUSE_URL", url)
+		warnings := captureStderr(t)
+		if err := run(context.Background(), []string{"init", t.TempDir()}, &bytes.Buffer{}); err != nil {
+			t.Fatal(err)
+		}
+		if n := strings.Count(warnings.String(), unencryptedStore); n != want {
+			t.Errorf("init with %s warned of it %d times, want %d:\n%s", url, n, want, warnings.String())
+		}
+	}
+}
+
 func TestMigrateNeedsTheMigratorLogin(t *testing.T) {
 	clearSettings(t)
 	t.Setenv("MODULE_OBSERVABILITY_CLICKHOUSE_URL", "http://127.0.0.1:1")
 	err := run(context.Background(), []string{"migrate"}, &bytes.Buffer{})
 	if err == nil || !strings.Contains(err.Error(), "MODULE_OBSERVABILITY_CLICKHOUSE_MIGRATOR_USER") {
 		t.Fatalf("migrate with no migrator login = %v, want an error naming its setting", err)
+	}
+}
+
+func TestInitWritesClickHousesLoginsAndTheSchemaStepsSettings(t *testing.T) {
+	clearSettings(t)
+	t.Setenv("MODULE_OBSERVABILITY_CLICKHOUSE_URL", "http://clickhouse:8123")
+	dir := t.TempDir()
+	if err := run(context.Background(), []string{"init", dir}, &bytes.Buffer{}); err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range []string{"query/reader-password", "query/cleaner-password", "migrate/migrator-password", "collector/writer-password"} {
+		if b, err := os.ReadFile(filepath.Join(dir, f)); err != nil || len(b) != 64 {
+			t.Errorf("%s: %d bytes, %v; want a generated password", f, len(b), err)
+		}
+	}
+	// The schema step reads its folder's settings as they are.
+	config, err := loadSettings(filepath.Join(dir, "migrate", "settings.yaml"), settings())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for key, want := range map[string]string{
+		"clickhouse.url":           "http://clickhouse:8123",
+		"clickhouse.database":      "otel",
+		"clickhouse.ttl-days":      "30",
+		"clickhouse.migrator-user": "amp_migrator",
+	} {
+		if got := config(key); got != want {
+			t.Errorf("schema step's %s = %q, want %q", key, got, want)
+		}
+	}
+}
+
+func TestInitRefusals(t *testing.T) {
+	for name, tc := range map[string]struct {
+		env  map[string]string
+		args []string
+		want string
+	}{
+		"no store":     {want: "MODULE_OBSERVABILITY_CLICKHOUSE_URL"},
+		"bad owner":    {env: map[string]string{"MODULE_OBSERVABILITY_CLICKHOUSE_URL": "http://c:8123", "MODULE_OBSERVABILITY_QUERY_FILE_OWNER": "10002"}, want: "MODULE_OBSERVABILITY_QUERY_FILE_OWNER"},
+		"bad ttl-days": {env: map[string]string{"MODULE_OBSERVABILITY_CLICKHOUSE_URL": "http://c:8123", "MODULE_OBSERVABILITY_CLICKHOUSE_TTL_DAYS": "0"}, want: "MODULE_OBSERVABILITY_CLICKHOUSE_TTL_DAYS"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			clearSettings(t)
+			for k, v := range tc.env {
+				t.Setenv(k, v)
+			}
+			err := run(context.Background(), []string{"init", t.TempDir()}, &bytes.Buffer{})
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("init = %v, want an error naming %s", err, tc.want)
+			}
+		})
+	}
+	clearSettings(t)
+	for _, args := range [][]string{{"init"}, {"init", "a", "b"}, {"init", ""}} {
+		if err := run(context.Background(), args, &bytes.Buffer{}); !errors.Is(err, errUsage) {
+			t.Errorf("run(%q) = %v, want usage", args, err)
+		}
 	}
 }
