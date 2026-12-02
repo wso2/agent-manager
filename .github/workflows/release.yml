@@ -412,11 +412,14 @@ jobs:
     permissions:
       contents: read
       packages: write
-    # No secrets: it pushes to ghcr.io with this run's GITHUB_TOKEN, never with
-    # REGISTRY_* (which may belong to a private registry).
+    # It pushes only from wso2/agent-manager, whose registry secrets are for
+    # ghcr.io; a repository that publishes elsewhere only checks the version.
     uses: ./.github/workflows/agent_discovery_scanner_image_release.yaml
     with:
       branch: amp/v${{ inputs.target_version }}
+    secrets:
+      REGISTRY_USERNAME: ${{ secrets.REGISTRY_USERNAME }}
+      REGISTRY_PASSWORD: ${{ secrets.REGISTRY_PASSWORD }}
 
   package-charts:
     name: Package ${{ matrix.chart.name }}
