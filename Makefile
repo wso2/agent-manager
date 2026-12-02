@@ -1,4 +1,4 @@
-.PHONY: help amp-release-dry-run tools setup setup-colima up-core down-core reset-core up-observability dev-up-observability smoke smoke-core observability-store-setup setup-console-local setup-console-local-force up down logs reset dev-up dev-down dev-restart dev-rebuild dev-logs dev-migrate thunder-restart thunder-reset teardown db-connect service-logs service-shell console-logs console stop-console gen-instrumentation-contract check-contract-drift e2e-test security-test security-test-static security-test-live
+.PHONY: help amp-release-dry-run tools setup setup-colima up-core down-core reset-core up-observability dev-up-observability smoke smoke-core smoke-observability observability-store-setup setup-console-local setup-console-local-force up down logs reset dev-up dev-down dev-restart dev-rebuild dev-logs dev-migrate thunder-restart thunder-reset teardown db-connect service-logs service-shell console-logs console stop-console gen-instrumentation-contract check-contract-drift e2e-test security-test security-test-static security-test-live
 
 # Default target
 help:
@@ -22,6 +22,7 @@ help:
 	@echo "  make down-core / reset-core  - Stop / delete the amp-core stack"
 	@echo "  make up-observability        - make up plus the observability data plane (bundled ClickHouse unless .env names yours)"
 	@echo "  make smoke / smoke-core      - Smoke-test the running amp / amp-core stack"
+	@echo "  make smoke-observability     - Smoke-test the observability stack (KEY_CHECKS=1: also the key refresher, ~9 min)"
 	@echo "  make observability-store-setup - Print the SQL that creates the observability logins on your own ClickHouse"
 	@echo "  DB=postgres                  - With up/dev-up/reset (and -core, -observability): use PostgreSQL instead of SQLite"
 	@echo "  STORE=own                    - With -observability: refuse to start without your own ClickHouse's URL in .env"
@@ -197,6 +198,11 @@ smoke:
 
 smoke-core:
 	@$(STACK_DIR)/scripts/smoke.sh amp-core
+
+# Against `make up-observability`; KEY_CHECKS=1 also checks the key refresher
+# (about 9 minutes; it stops and recreates amp-api).
+smoke-observability:
+	@$(STACK_DIR)/scripts/smoke-observability.sh $(if $(KEY_CHECKS),--key-checks)
 
 # Prints the SQL observability-init writes for your own ClickHouse: the
 # observability logins with password hashes only. Apply it once as that
