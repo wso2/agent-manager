@@ -55,14 +55,17 @@ var clickHouseLogins = []obsinit.Login{
 	{Name: "writer", Dir: obsinit.CollectorDir},
 }
 
+// clickHouseSetupFile is the SQL that creates the logins on your own ClickHouse.
+const clickHouseSetupFile = "setup.sql"
+
 // loginName is a login's name in ClickHouse, as users.xml has it.
 func loginName(name string) string { return "amp_" + name }
 
 // clickHouseInit is what init writes for ClickHouse: its logins' passwords,
 // its users file (users.xml with their hashes and its grants on the
-// configured database), the schema step's settings, which name the migrator
-// login, and the collector's exporter to that database, which inserts as the
-// writer login.
+// configured database), the same logins as SQL for your own ClickHouse, the
+// schema step's settings, which name the migrator login, and the collector's
+// exporter to that database, which inserts as the writer login.
 func clickHouseInit(config func(string) string) (obsinit.Store, error) {
 	days, err := ttlDays(config("clickhouse.ttl-days"))
 	if err != nil {
@@ -80,6 +83,9 @@ func clickHouseInit(config func(string) string) (obsinit.Store, error) {
 		Logins: clickHouseLogins,
 		UsersFile: &obsinit.UsersFile{Name: "users.xml", Render: func(passwords map[string]string) ([]byte, error) {
 			return clickhouse.UsersFile(database, passwords)
+		}},
+		SetupFile: &obsinit.UsersFile{Name: clickHouseSetupFile, Render: func(passwords map[string]string) ([]byte, error) {
+			return clickhouse.SetupSQL(database, passwords)
 		}},
 		Exporter: &obsinit.Exporter{ID: "clickhouse", Config: exporter},
 		Settings: map[string]map[string]string{

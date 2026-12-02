@@ -107,6 +107,9 @@ type Store struct {
 	Logins []Login
 	// UsersFile is the store's own list of its logins.
 	UsersFile *UsersFile
+	// SetupFile creates the same logins on a store the operator runs, applied
+	// by its admin.
+	SetupFile *UsersFile
 	// Exporter is the collector's exporter for the store; without one no
 	// collector config, refresher script or keys folder is written.
 	Exporter *Exporter
@@ -124,7 +127,8 @@ type Exporter struct {
 	Config string
 }
 
-// UsersFile is a store's users file, rendered from its logins' passwords.
+// UsersFile is a store's users file or setup file, rendered from its
+// logins' passwords.
 type UsersFile struct {
 	// Name is its file name in StoreDir.
 	Name string
@@ -147,8 +151,8 @@ type Config struct {
 
 // Write writes the files into dir, each mode 0600 in a folder only its owner
 // may open: each login's password, generated on the first run and kept
-// afterwards, only into its reader's folder, the store's users file, the
-// settings files and the collector's config; and, mode 0755, the key
+// afterwards, only into its reader's folder, the store's users and setup
+// files, the settings files and the collector's config; and, mode 0755, the key
 // refresher's script. It creates the keys folder but never writes in it.
 func Write(cfg Config, dir string) error {
 	for _, d := range privateDirs {
@@ -171,7 +175,10 @@ func Write(cfg Config, dir string) error {
 			return fmt.Errorf("%s password: %s is blank; delete it to have a new one generated", l.Name, filepath.Join(l.Dir, passwordFile(l.Name)))
 		}
 	}
-	if u := cfg.Store.UsersFile; u != nil {
+	for _, u := range []*UsersFile{cfg.Store.UsersFile, cfg.Store.SetupFile} {
+		if u == nil {
+			continue
+		}
 		content, err := u.Render(passwords)
 		if err != nil {
 			return fmt.Errorf("%s: %w", u.Name, err)

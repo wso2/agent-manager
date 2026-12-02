@@ -231,6 +231,10 @@ func TestInitWritesClickHousesLoginsAndTheSchemaStepsSettings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	setup, err := os.ReadFile(filepath.Join(dir, "store", "setup.sql"))
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, f := range []string{"query/reader-password", "query/cleaner-password", "migrate/migrator-password", "collector/writer-password"} {
 		b, err := os.ReadFile(filepath.Join(dir, f))
 		if err != nil || len(b) != 64 {
@@ -244,6 +248,18 @@ func TestInitWritesClickHousesLoginsAndTheSchemaStepsSettings(t *testing.T) {
 		if bytes.Contains(users, b) {
 			t.Errorf("users.xml holds %s", f)
 		}
+		if !bytes.Contains(setup, []byte("CREATE USER OR REPLACE amp_"+login+" IDENTIFIED WITH sha256_hash BY '"+hex.EncodeToString(sum[:])+"'")) || bytes.Contains(setup, b) {
+			t.Errorf("setup.sql doesn't create amp_%s by its hash alone", login)
+		}
+	}
+	if info, err := os.Stat(filepath.Join(dir, "store", "setup.sql")); err != nil || info.Mode().Perm() != 0o600 {
+		t.Errorf("setup.sql: %v, %v; want mode 0600", info, err)
+	}
+	if err := run(context.Background(), []string{"init", dir}, &bytes.Buffer{}); err != nil {
+		t.Fatal(err)
+	}
+	if again, _ := os.ReadFile(filepath.Join(dir, "store", "setup.sql")); !bytes.Equal(again, setup) {
+		t.Error("a rerun changed the setup SQL")
 	}
 	// The schema step reads its folder's settings as they are.
 	config, err := loadSettings(filepath.Join(dir, "migrate", "settings.yaml"), settings())

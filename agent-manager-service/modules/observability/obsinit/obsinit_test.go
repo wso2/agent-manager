@@ -51,8 +51,11 @@ var logins = []Login{
 }
 
 // usersFile renders a line per login with its password's SHA-256 hash.
-func usersFile() *UsersFile {
-	return &UsersFile{Name: "users", Render: func(pw map[string]string) ([]byte, error) {
+func usersFile() *UsersFile { return hashesFile("users") }
+
+// hashesFile is a file named name with a line per login and its password's SHA-256 hash.
+func hashesFile(name string) *UsersFile {
+	return &UsersFile{Name: name, Render: func(pw map[string]string) ([]byte, error) {
 		var b strings.Builder
 		for _, l := range logins {
 			fmt.Fprintf(&b, "%s %x\n", l.Name, sha256.Sum256([]byte(pw[l.Name])))
@@ -66,10 +69,10 @@ func testExporter() *Exporter {
 	return &Exporter{ID: "store", Config: "endpoint: http://store:8123\npassword: ${file:" + CollectorPasswordFile("writer") + "}\n"}
 }
 
-// testStore is the logins, the users file, the schema step's settings and
-// the exporter.
+// testStore is the logins, the users and setup files, the schema step's
+// settings and the exporter.
 func testStore() Store {
-	return Store{Logins: logins, UsersFile: usersFile(), Exporter: testExporter(), Settings: map[string]map[string]string{
+	return Store{Logins: logins, UsersFile: usersFile(), SetupFile: hashesFile("setup"), Exporter: testExporter(), Settings: map[string]map[string]string{
 		MigrateDir: {"store.url": "http://store:8123", "store.migrator-user": "amp_migrator"},
 	}}
 }
@@ -203,7 +206,10 @@ func TestEachPasswordOnlyInItsReadersFolder(t *testing.T) {
 			assert.Equal(t, gids[l.Dir], gidOf(t, filepath.Join(dir, want)), "%s's group", want)
 		}
 	}
-	for f, d := range map[string]string{filepath.Join(MigrateDir, SettingsFile): MigrateDir, filepath.Join(StoreDir, "users"): StoreDir, filepath.Join(CollectorDir, CollectorConfigFile): CollectorDir} {
+	for f, d := range map[string]string{
+		filepath.Join(MigrateDir, SettingsFile): MigrateDir, filepath.Join(StoreDir, "users"): StoreDir,
+		filepath.Join(StoreDir, "setup"): StoreDir, filepath.Join(CollectorDir, CollectorConfigFile): CollectorDir,
+	} {
 		info, err := os.Stat(filepath.Join(dir, f))
 		require.NoError(t, err)
 		assert.Equal(t, os.FileMode(0o600), info.Mode().Perm(), f)
@@ -274,11 +280,13 @@ func TestWriteRefusesAUsersFileHoldingAPassword(t *testing.T) {
 	leaky := &UsersFile{Name: "users", Render: func(pw map[string]string) ([]byte, error) {
 		return []byte("reader " + pw["reader"]), nil
 	}}
-	err := Write(Config{Store: Store{Logins: logins, UsersFile: leaky}}, dir)
-	require.ErrorContains(t, err, "holds the reader password")
-	assert.NotContains(t, err.Error(), readPasswords(t, dir)["reader"])
-	_, err = os.Stat(filepath.Join(dir, StoreDir, "users"))
-	assert.ErrorIs(t, err, fs.ErrNotExist)
+	for _, store := range []Store{{Logins: logins, UsersFile: leaky}, {Logins: logins, SetupFile: leaky}} {
+		err := Write(Config{Store: store}, dir)
+		require.ErrorContains(t, err, "holds the reader password")
+		assert.NotContains(t, err.Error(), readPasswords(t, dir)["reader"])
+		_, err = os.Stat(filepath.Join(dir, StoreDir, "users"))
+		assert.ErrorIs(t, err, fs.ErrNotExist)
+	}
 }
 
 func TestWriteRefusesSettingsHoldingAPassword(t *testing.T) {
