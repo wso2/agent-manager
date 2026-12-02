@@ -588,6 +588,11 @@ assert_cm "the runner image tag can be set" AMP_SHADOW_RUNNER_IMAGE \
   "ghcr.io/wso2/amp-shadow-runner:v1.2.3" \
   --set agentManagerService.config.shadowRunner.image.tag=v1.2.3
 
+# Source code scans work on a fresh install, and an install can turn them off.
+assert_cm "source code scans are on by default" AMP_SHADOW_RUNNER_ENABLED "true"
+assert_cm "source code scans can be turned off" AMP_SHADOW_RUNNER_ENABLED "false" \
+  --set agentManagerService.config.shadowRunner.enabled=false
+
 # --- shadow scan client -------------------------------------------------------
 # The scan token comes from a client of its own, never oidc.clientId, and its
 # secret is optional so an upgraded install without the key still starts.

@@ -17,7 +17,7 @@
  */
 
 import { describe, expect, it } from "vitest";
-import { buildScanCommand, MASKED_TOKEN, shellQuote } from "./scanCommand";
+import { buildScanCommand, localHostToMap, MASKED_TOKEN, shellQuote } from "./scanCommand";
 
 const github = {
   provider: "github" as const,
@@ -66,6 +66,51 @@ describe("buildScanCommand", () => {
         flags(buildScanCommand(github, input, o)),
       );
     }
+  });
+
+  describe("a local Agent Manager address", () => {
+    const input = { settings: { organization: "acme", allRepositories: true }, endpoints: {} };
+    const local = {
+      ampUrl: "http://api.amp.localhost:8080",
+      token: "t",
+      scanId: "s9",
+      image: "img",
+    };
+
+    it("is mapped to the Docker host, so the upload reaches it", () => {
+      const cmd = buildScanCommand(github, input, direct, local);
+      expect(cmd).toContain("--add-host=api.amp.localhost:host-gateway \\");
+      expect(cmd.indexOf("--add-host")).toBeLessThan(cmd.indexOf("-e AMP_URL"));
+      expect(cmd).toContain("-e AMP_URL=http://api.amp.localhost:8080 \\");
+    });
+
+    it("is not mapped without direct upload, which has no address", () => {
+      expect(buildScanCommand(github, input, off, local)).not.toContain("--add-host");
+    });
+
+    it("is not mapped before the scan is issued", () => {
+      expect(buildScanCommand(github, input, direct)).not.toContain("--add-host");
+    });
+
+    it("leaves every other address alone", () => {
+      for (const ampUrl of [
+        "https://amp.example.com",
+        "http://localhost:9000",
+        "http://127.0.0.1:8080",
+        "http://host.docker.internal:9000",
+        "https://localhost.example.com",
+        "not a url",
+      ]) {
+        expect(localHostToMap(ampUrl)).toBe("");
+        expect(buildScanCommand(github, input, direct, { ...local, ampUrl })).not.toContain(
+          "--add-host",
+        );
+      }
+    });
+
+    it("maps any .localhost name, in lowercase", () => {
+      expect(localHostToMap("https://AMP.Example.LOCALHOST")).toBe("amp.example.localhost");
+    });
   });
 
   it("uses placeholders until a scan is issued", () => {
