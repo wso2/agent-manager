@@ -90,6 +90,9 @@ func TestStatusFilterNeedsARootSpan(t *testing.T) {
 			t.Errorf("status=%s kept a trace without spans", status)
 		}
 	}
+	if Overview(Trace{TraceID: "t"}, nil).Status != nil {
+		t.Error("Overview gave a trace without spans a status")
+	}
 }
 
 // A conversation with no ID matches missing; tokens of none never match minTokens, even 0.
