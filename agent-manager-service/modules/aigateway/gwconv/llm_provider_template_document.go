@@ -40,19 +40,16 @@ func LLMProviderTemplateDocument(model *gwmodels.LLMProviderTemplate) gwspec.Llm
 		created := model.CreatedAt
 		meta.CreationTimestamp = &created
 	}
-	if !model.UpdatedAt.IsZero() {
-		updated := model.UpdatedAt
-		meta.UpdateTimestamp = &updated
-	}
-	if model.CreatedBy != "" {
-		by := model.CreatedBy
-		meta.CreatedBy = &by
+	var status *gwspec.DocumentStatus
+	if by, at := auditFields(model.CreatedBy, model.UpdatedAt); by != nil || at != nil {
+		status = &gwspec.DocumentStatus{CreatedBy: by, UpdateTimestamp: at}
 	}
 
 	return gwspec.LlmProviderTemplateDocument{
 		ApiVersion: GroupVersion,
 		Kind:       KindLlmProviderTemplate,
 		Metadata:   meta,
+		Status:     status,
 		Spec: gwspec.LlmProviderTemplateSpec{
 			DisplayName:      model.Name,
 			Description:      stringToPtr(model.Description),

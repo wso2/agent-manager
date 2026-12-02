@@ -24,6 +24,7 @@ import (
 	"strings"
 
 	"github.com/wso2/agent-manager/agent-manager-service/models"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/docmeta"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 	"github.com/wso2/agent-manager/agent-manager-service/spec"
 	"github.com/wso2/agent-manager/agent-manager-service/utils"
@@ -70,9 +71,9 @@ func agentDocument(a *models.AgentResponse) spec.AgentDocument {
 	doc := spec.AgentDocument{
 		ApiVersion: documentGroupVersion,
 		Kind:       kindAgent,
-		Metadata: spec.ProjectScopedDocumentMetadata{
-			Name:    a.Name,
-			Project: a.ProjectName,
+		Metadata: spec.DocumentMetadata{
+			Name:        a.Name,
+			Annotations: docmeta.ProjectAnnotations(a.ProjectName),
 		},
 		Spec: spec.AgentSpec{
 			DisplayName:  a.DisplayName,
@@ -87,8 +88,9 @@ func agentDocument(a *models.AgentResponse) spec.AgentDocument {
 		created := a.CreatedAt
 		doc.Metadata.CreationTimestamp = &created
 	}
+	status := &spec.AgentStatus{}
 	if a.CreatedBy != nil && a.CreatedBy.ID != "" {
-		doc.Metadata.CreatedBy = &a.CreatedBy.ID
+		status.CreatedBy = &a.CreatedBy.ID
 	}
 	if a.Description != "" {
 		doc.Spec.Description = &a.Description
@@ -101,7 +103,10 @@ func agentDocument(a *models.AgentResponse) spec.AgentDocument {
 		doc.Spec.Labels = &labels
 	}
 	if a.Status != "" {
-		doc.Status = &spec.AgentStatus{State: &a.Status}
+		status.State = &a.Status
+	}
+	if status.CreatedBy != nil || status.State != nil {
+		doc.Status = status
 	}
 	return doc
 }
@@ -142,8 +147,9 @@ func decodeAgentDocument(body []byte) (spec.AgentDocument, map[string]json.RawMe
 	if strings.TrimSpace(doc.Metadata.Name) == "" {
 		return doc, nil, fmt.Errorf("%w: metadata.name is required - it is the agent's handle", errDocument)
 	}
-	if strings.TrimSpace(doc.Metadata.Project) == "" {
-		return doc, nil, fmt.Errorf("%w: metadata.project is required", errDocument)
+	if docmeta.ProjectOf(doc.Metadata.Annotations) == "" {
+		return doc, nil, fmt.Errorf("%w: metadata.annotations[%q] is required - it names the agent's project",
+			errDocument, docmeta.AnnotationProjectID)
 	}
 	var envelope struct {
 		Spec map[string]json.RawMessage `json:"spec"`
@@ -187,8 +193,8 @@ func agentUpdateFromDocument(body []byte, stored *models.AgentResponse) (spec.Up
 	if doc.Metadata.Name != stored.Name {
 		return spec.UpdateAgentBasicInfoRequest{}, fmt.Errorf("%w: metadata.name does not match the agent in the path", errDocument)
 	}
-	if doc.Metadata.Project != stored.ProjectName {
-		return spec.UpdateAgentBasicInfoRequest{}, fmt.Errorf("%w: metadata.project does not match the project of the agent", errDocument)
+	if docmeta.ProjectOf(doc.Metadata.Annotations) != stored.ProjectName {
+		return spec.UpdateAgentBasicInfoRequest{}, fmt.Errorf("%w: the project annotation does not match the project of the agent", errDocument)
 	}
 	if _, ok := rawSpec["provisioning"]; ok && doc.Spec.Provisioning.Type != stored.Provisioning.Type {
 		return spec.UpdateAgentBasicInfoRequest{}, fmt.Errorf("%w: spec.provisioning cannot be changed", errDocument)

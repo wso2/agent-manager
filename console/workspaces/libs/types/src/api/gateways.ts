@@ -16,7 +16,7 @@
  * under the License.
  */
 
-import type { DocumentMetadata, ListQuery, OrgPathParams, PaginationMeta } from "./common";
+import type { DocumentAudit, DocumentMetadata, ListQuery, OrgPathParams, PaginationMeta } from "./common";
 
 export type GatewayType = "INGRESS" | "EGRESS" | "BOTH";
 
@@ -144,7 +144,10 @@ export interface GatewayDocument {
   kind: "Gateway";
   metadata: DocumentMetadata;
   spec: GatewayDocumentSpec;
-  status?: { state?: GatewayStatus; identityProviderMode?: GatewayIdentityProviderMode };
+  status?: DocumentAudit & {
+    state?: GatewayStatus;
+    identityProviderMode?: GatewayIdentityProviderMode;
+  };
 }
 
 export interface GatewayDocumentList {

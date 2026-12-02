@@ -18,6 +18,7 @@ package llm
 
 import (
 	"context"
+	"github.com/wso2/agent-manager/cli/pkg/cmdutil"
 	"net/http"
 	"strings"
 	"testing"
@@ -39,7 +40,7 @@ func getResponseFixture() aigateway.AgentModelConfigDocument {
 		{Key: "apikey", Name: "OPENAI_KEY"},
 	}
 	return aigateway.AgentModelConfigDocument{
-		Metadata: aigateway.ProjectScopedDocumentMetadata{Name: "primary", Project: "triage", Uid: &uid},
+		Metadata: aigateway.DocumentMetadata{Name: "primary", Annotations: cmdutil.ProjectAnnotations("triage"), Uid: &uid},
 		Spec: aigateway.AgentModelConfigSpec{
 			ProviderName:         "openai",
 			Description:          &desc,

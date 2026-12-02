@@ -18,6 +18,7 @@ package mcp
 
 import (
 	"context"
+	"github.com/wso2/agent-manager/cli/pkg/cmdutil"
 	"testing"
 
 	aigateway "github.com/wso2/agent-manager/cli/pkg/clients/aigateway/gen"
@@ -30,7 +31,7 @@ func listResponse(items ...aigateway.AgentMcpConfigDocument) aigateway.AgentMcpC
 func mcpItem(name, id string) aigateway.AgentMcpConfigDocument {
 	uid := mustUUID(id)
 	return aigateway.AgentMcpConfigDocument{
-		Metadata: aigateway.ProjectScopedDocumentMetadata{Name: name, Project: "triage", Uid: &uid},
+		Metadata: aigateway.DocumentMetadata{Name: name, Annotations: cmdutil.ProjectAnnotations("triage"), Uid: &uid},
 		Spec:     aigateway.AgentMcpConfigSpec{ProxyName: "bound"},
 	}
 }

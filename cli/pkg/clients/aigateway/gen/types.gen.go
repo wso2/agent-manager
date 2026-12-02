@@ -1220,6 +1220,9 @@ type AgentConfigEnvironmentVariables = []EnvironmentVariableConfig
 type AgentConfigStatus struct {
 	AuthInfo *AuthInfo `json:"authInfo,omitempty"`
 
+	// CreatedBy Subject that created the resource, when known.
+	CreatedBy *string `json:"createdBy,omitempty"`
+
 	// ProviderPolicies Guardrails set on the provider itself, applied with spec.configuration.policies.
 	ProviderPolicies *[]LLMPolicy `json:"providerPolicies,omitempty"`
 
@@ -1231,6 +1234,9 @@ type AgentConfigStatus struct {
 
 	// ProxyUuid UUID of the gateway proxy that serves the binding.
 	ProxyUuid *string `json:"proxyUuid,omitempty"`
+
+	// UpdateTimestamp When the resource last changed.
+	UpdateTimestamp *time.Time `json:"updateTimestamp,omitempty"`
 
 	// Url Gateway URL the agent calls.
 	Url *string `json:"url,omitempty"`
@@ -1415,11 +1421,9 @@ type AgentMcpConfigDocument struct {
 	ApiVersion AgentMcpConfigDocumentApiVersion `json:"apiVersion"`
 
 	// Kind Must match the route; never ignored.
-	Kind AgentMcpConfigDocumentKind `json:"kind"`
-
-	// Metadata Metadata of a kind that lives inside a project.
-	Metadata ProjectScopedDocumentMetadata `json:"metadata"`
-	Spec     AgentMcpConfigSpec            `json:"spec"`
+	Kind     AgentMcpConfigDocumentKind `json:"kind"`
+	Metadata DocumentMetadata           `json:"metadata"`
+	Spec     AgentMcpConfigSpec         `json:"spec"`
 
 	// Status How the agent reaches the binding through the gateway.
 	Status *AgentConfigStatus `json:"status,omitempty"`
@@ -1458,11 +1462,9 @@ type AgentModelConfigDocument struct {
 	ApiVersion AgentModelConfigDocumentApiVersion `json:"apiVersion"`
 
 	// Kind Must match the route; never ignored.
-	Kind AgentModelConfigDocumentKind `json:"kind"`
-
-	// Metadata Metadata of a kind that lives inside a project.
-	Metadata ProjectScopedDocumentMetadata `json:"metadata"`
-	Spec     AgentModelConfigSpec          `json:"spec"`
+	Kind     AgentModelConfigDocumentKind `json:"kind"`
+	Metadata DocumentMetadata             `json:"metadata"`
+	Spec     AgentModelConfigSpec         `json:"spec"`
 
 	// Status How the agent reaches the binding through the gateway.
 	Status *AgentConfigStatus `json:"status,omitempty"`
@@ -1781,8 +1783,8 @@ type DeploymentSummaryStatus string
 
 // DocumentMetadata defines model for DocumentMetadata.
 type DocumentMetadata struct {
-	// CreatedBy Subject that created the resource.
-	CreatedBy *string `json:"createdBy,omitempty"`
+	// Annotations Free-form key-value pairs. A kind that lives inside a project names it with the `gateway.api-platform.wso2.com/project-id` annotation, whose value is the project's handle. It is required for those kinds and ignored for the others.
+	Annotations *map[string]string `json:"annotations,omitempty"`
 
 	// CreationTimestamp When the resource was created (the flat body's `createdAt`).
 	CreationTimestamp *time.Time `json:"creationTimestamp,omitempty"`
@@ -1792,8 +1794,14 @@ type DocumentMetadata struct {
 
 	// Uid Server-assigned UUID (the flat body's `uuid`).
 	Uid *openapi_types.UUID `json:"uid,omitempty"`
+}
 
-	// UpdateTimestamp When the resource last changed (the flat body's `updatedAt`).
+// DocumentStatus Observed state of a kind that reports nothing else. Server-populated and ignored on input.
+type DocumentStatus struct {
+	// CreatedBy Subject that created the resource, when known.
+	CreatedBy *string `json:"createdBy,omitempty"`
+
+	// UpdateTimestamp When the resource last changed.
 	UpdateTimestamp *time.Time `json:"updateTimestamp,omitempty"`
 }
 
@@ -1861,6 +1869,9 @@ type GatewayDocumentKind string
 
 // GatewayDocumentStatus Observed state. Server-populated and ignored on input.
 type GatewayDocumentStatus struct {
+	// CreatedBy Subject that created the resource, when known.
+	CreatedBy *string `json:"createdBy,omitempty"`
+
 	// IdentityProviderMode How a change to the gateway's custom identity providers reaches the gateway.
 	// - APPLIED: the service patches the gateway's runtime configuration. Reserved
 	//   for a service with a gateway config applier; no current service sends it.
@@ -1874,6 +1885,9 @@ type GatewayDocumentStatus struct {
 	// - ACTIVE: the gateway is connected and ready
 	// - INACTIVE: the gateway is registered but not connected
 	State *GatewayStatus `json:"state,omitempty"`
+
+	// UpdateTimestamp When the resource last changed.
+	UpdateTimestamp *time.Time `json:"updateTimestamp,omitempty"`
 }
 
 // GatewayHosting Who runs the gateway runtime.
@@ -2482,6 +2496,9 @@ type LlmProviderTemplateDocument struct {
 	Kind     LlmProviderTemplateDocumentKind `json:"kind"`
 	Metadata DocumentMetadata                `json:"metadata"`
 	Spec     LlmProviderTemplateSpec         `json:"spec"`
+
+	// Status Observed state of a kind that reports nothing else. Server-populated and ignored on input.
+	Status *DocumentStatus `json:"status,omitempty"`
 }
 
 // LlmProviderTemplateDocumentApiVersion defines model for LlmProviderTemplateDocument.ApiVersion.
@@ -2512,11 +2529,9 @@ type LlmProxyDocument struct {
 	ApiVersion LlmProxyDocumentApiVersion `json:"apiVersion"`
 
 	// Kind Must match the route; never ignored.
-	Kind LlmProxyDocumentKind `json:"kind"`
-
-	// Metadata Metadata of a kind that lives inside a project.
-	Metadata ProjectScopedDocumentMetadata `json:"metadata"`
-	Spec     LlmProxySpec                  `json:"spec"`
+	Kind     LlmProxyDocumentKind `json:"kind"`
+	Metadata DocumentMetadata     `json:"metadata"`
+	Spec     LlmProxySpec         `json:"spec"`
 
 	// Status Observed state. Server-populated and ignored on input.
 	//
@@ -2686,7 +2701,7 @@ type MCPServerInfoFetchResponse struct {
 	Tools             *[]map[string]interface{} `json:"tools,omitempty"`
 }
 
-// McpProxyDocument An MCP proxy as a document; metadata.name is its handle, spec.displayName its label. There is no status block: a proxy is placed per (endpoint, environment), and each binding reports its own state under spec.endpoints.
+// McpProxyDocument An MCP proxy as a document; metadata.name is its handle, spec.displayName its label. Its status reports who created it and when it last changed; a proxy is placed per (endpoint, environment), and each binding reports its own state under spec.endpoints.
 type McpProxyDocument struct {
 	ApiVersion McpProxyDocumentApiVersion `json:"apiVersion"`
 
@@ -2696,6 +2711,9 @@ type McpProxyDocument struct {
 
 	// Spec Desired state of an MCP proxy. displayName, version, context, vhost and mcpSpecVersion are shared metadata; the deployable configuration lives on each endpoint, and the proxy itself deploys nothing to any gateway.
 	Spec McpProxySpec `json:"spec"`
+
+	// Status Observed state of a kind that reports nothing else. Server-populated and ignored on input.
+	Status *DocumentStatus `json:"status,omitempty"`
 }
 
 // McpProxyDocumentApiVersion defines model for McpProxyDocument.ApiVersion.
@@ -2714,6 +2732,9 @@ type McpProxyScopeDocument struct {
 
 	// Spec Desired state of one scope on an MCP proxy. The action is metadata.name; renaming it means delete + create.
 	Spec McpProxyScopeSpec `json:"spec"`
+
+	// Status Observed state of a kind that reports nothing else. Server-populated and ignored on input.
+	Status *DocumentStatus `json:"status,omitempty"`
 }
 
 // McpProxyScopeDocumentApiVersion defines model for McpProxyScopeDocument.ApiVersion.
@@ -2825,27 +2846,6 @@ type PaginationInfo struct {
 	Offset int `json:"offset"`
 }
 
-// ProjectScopedDocumentMetadata Metadata of a kind that lives inside a project.
-type ProjectScopedDocumentMetadata struct {
-	// CreatedBy Subject that created the resource.
-	CreatedBy *string `json:"createdBy,omitempty"`
-
-	// CreationTimestamp When the resource was created.
-	CreationTimestamp *time.Time `json:"creationTimestamp,omitempty"`
-
-	// Name The resource's name.
-	Name string `json:"name"`
-
-	// Project Handle of the project the resource belongs to.
-	Project string `json:"project"`
-
-	// Uid Server-assigned UUID.
-	Uid *openapi_types.UUID `json:"uid,omitempty"`
-
-	// UpdateTimestamp When the resource last changed.
-	UpdateTimestamp *time.Time `json:"updateTimestamp,omitempty"`
-}
-
 // RateLimitEntry defines model for RateLimitEntry.
 type RateLimitEntry struct {
 	// Limit Limit value (count for request/token, amount for cost)
@@ -2939,11 +2939,17 @@ type Resilience struct {
 //
 // `gateways` is the authoritative placement report: one entry per gateway the resource is placed on, so a client renders a row without joining against the deployments endpoint. There is deliberately NO aggregate status field - the rule for collapsing several gateway states into one badge is a product decision, not a transport one, so a caller that wants a single badge derives it from this array.
 type ResourceStatus struct {
-	// DeployedAt When the resource was last successfully placed on any gateway. Distinct from metadata.updateTimestamp, which tracks spec edits.
+	// CreatedBy Subject that created the resource, when known.
+	CreatedBy *string `json:"createdBy,omitempty"`
+
+	// DeployedAt When the resource was last successfully placed on any gateway. Distinct from status.updateTimestamp, which tracks spec edits.
 	DeployedAt *time.Time `json:"deployedAt,omitempty"`
 
 	// Gateways Per-gateway placement and state. Reuses DeploymentSummary, which is already the shape the deployments endpoints report.
 	Gateways *[]DeploymentSummary `json:"gateways,omitempty"`
+
+	// UpdateTimestamp When the resource last changed.
+	UpdateTimestamp *time.Time `json:"updateTimestamp,omitempty"`
 
 	// Warnings Non-fatal findings from the last reconcile - the resource is live, but something about it is worth surfacing. Empty or absent means none.
 	Warnings             *[]string              `json:"warnings,omitempty"`
@@ -3747,6 +3753,14 @@ func (a *ResourceStatus) UnmarshalJSON(b []byte) error {
 		return err
 	}
 
+	if raw, found := object["createdBy"]; found {
+		err = json.Unmarshal(raw, &a.CreatedBy)
+		if err != nil {
+			return fmt.Errorf("error reading 'createdBy': %w", err)
+		}
+		delete(object, "createdBy")
+	}
+
 	if raw, found := object["deployedAt"]; found {
 		err = json.Unmarshal(raw, &a.DeployedAt)
 		if err != nil {
@@ -3761,6 +3775,14 @@ func (a *ResourceStatus) UnmarshalJSON(b []byte) error {
 			return fmt.Errorf("error reading 'gateways': %w", err)
 		}
 		delete(object, "gateways")
+	}
+
+	if raw, found := object["updateTimestamp"]; found {
+		err = json.Unmarshal(raw, &a.UpdateTimestamp)
+		if err != nil {
+			return fmt.Errorf("error reading 'updateTimestamp': %w", err)
+		}
+		delete(object, "updateTimestamp")
 	}
 
 	if raw, found := object["warnings"]; found {
@@ -3790,6 +3812,13 @@ func (a ResourceStatus) MarshalJSON() ([]byte, error) {
 	var err error
 	object := make(map[string]json.RawMessage)
 
+	if a.CreatedBy != nil {
+		object["createdBy"], err = json.Marshal(a.CreatedBy)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'createdBy': %w", err)
+		}
+	}
+
 	if a.DeployedAt != nil {
 		object["deployedAt"], err = json.Marshal(a.DeployedAt)
 		if err != nil {
@@ -3801,6 +3830,13 @@ func (a ResourceStatus) MarshalJSON() ([]byte, error) {
 		object["gateways"], err = json.Marshal(a.Gateways)
 		if err != nil {
 			return nil, fmt.Errorf("error marshaling 'gateways': %w", err)
+		}
+	}
+
+	if a.UpdateTimestamp != nil {
+		object["updateTimestamp"], err = json.Marshal(a.UpdateTimestamp)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'updateTimestamp': %w", err)
 		}
 	}
 

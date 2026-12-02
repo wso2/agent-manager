@@ -341,14 +341,6 @@ components:
           type: string
           format: date-time
           readOnly: true
-        updateTimestamp:
-          type: string
-          format: date-time
-          readOnly: true
-        createdBy:
-          type: string
-          readOnly: true
-          description: Subject that created the plan; empty for a plan copied in from the developer portal.
         origin:
           type: string
           readOnly: true
@@ -403,6 +395,15 @@ components:
       description: Observed state, set by the server and ignored on input. `usage` is only in GET of one plan.
       required: [deprecated]
       properties:
+        createdBy:
+          type: string
+          readOnly: true
+          description: Subject that created the resource, when known.
+        updateTimestamp:
+          type: string
+          format: date-time
+          readOnly: true
+          description: When the resource last changed.
         deprecated:
           type: boolean
           description: Whether the plan is deprecated (read only, kept for the subscriptions on it).

@@ -293,9 +293,7 @@ func (p *planBody) UnmarshalJSON(b []byte) error {
 		Metadata   struct {
 			Name              string     `json:"name"`
 			UID               string     `json:"uid"`
-			CreatedBy         string     `json:"createdBy"`
 			CreationTimestamp *time.Time `json:"creationTimestamp"`
-			UpdateTimestamp   *time.Time `json:"updateTimestamp"`
 			Origin            string     `json:"origin"`
 		} `json:"metadata"`
 		Spec struct {
@@ -306,6 +304,8 @@ func (p *planBody) UnmarshalJSON(b []byte) error {
 			ExpiryTime  *time.Time        `json:"expiryTime"`
 		} `json:"spec"`
 		Status *struct {
+			CreatedBy            string     `json:"createdBy"`
+			UpdateTimestamp      *time.Time `json:"updateTimestamp"`
 			Usage                *planUsage `json:"usage"`
 			Deprecated           bool       `json:"deprecated"`
 			DeprecationTimestamp *time.Time `json:"deprecationTimestamp"`
@@ -314,11 +314,16 @@ func (p *planBody) UnmarshalJSON(b []byte) error {
 	if err := json.Unmarshal(b, &doc); err != nil {
 		return err
 	}
+	var createdBy string
+	var updatedAt *time.Time
+	if doc.Status != nil {
+		createdBy, updatedAt = doc.Status.CreatedBy, doc.Status.UpdateTimestamp
+	}
 	*p = planBody{
 		APIVersion: doc.APIVersion, Kind: doc.Kind, ID: doc.Metadata.Name, UID: doc.Metadata.UID,
 		DisplayName: doc.Spec.DisplayName, Description: doc.Spec.Description, Conditions: doc.Spec.Conditions,
-		ExpiryTime: doc.Spec.ExpiryTime, Status: doc.Spec.Status, CreatedBy: doc.Metadata.CreatedBy,
-		CreatedAt: doc.Metadata.CreationTimestamp, UpdatedAt: doc.Metadata.UpdateTimestamp,
+		ExpiryTime: doc.Spec.ExpiryTime, Status: doc.Spec.Status, CreatedBy: createdBy,
+		CreatedAt: doc.Metadata.CreationTimestamp, UpdatedAt: updatedAt,
 		Origin: doc.Metadata.Origin,
 	}
 	if doc.Status != nil {

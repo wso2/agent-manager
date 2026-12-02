@@ -22,6 +22,8 @@
 // API serves each plan as a document (SubscriptionPlanDocument); the UI works on the flat
 // SubscriptionPlan, and the API client converts between them.
 
+import type { DocumentAudit } from "./common";
+
 export type SubscriptionPlanStatus = "ACTIVE" | "INACTIVE";
 
 export type SubscriptionPlanConditionType =
@@ -98,8 +100,6 @@ export interface SubscriptionPlanDocumentMetadata {
   name: string;
   uid?: string;
   creationTimestamp?: string;
-  updateTimestamp?: string;
-  createdBy?: string;
   /** Where the plan was made; set by the server. */
   origin?: string;
 }
@@ -120,7 +120,7 @@ export interface SubscriptionPlanDocument {
   metadata: SubscriptionPlanDocumentMetadata;
   spec: SubscriptionPlanSpec;
   /** Observed by the server, ignored on input. */
-  status?: {
+  status?: DocumentAudit & {
     deprecated?: boolean;
     deprecationTimestamp?: string;
     usage?: SubscriptionPlanUsage;

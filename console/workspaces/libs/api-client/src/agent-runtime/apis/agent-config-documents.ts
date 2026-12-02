@@ -16,16 +16,18 @@
  * under the License.
  */
 
-import type {
-  AgentConfigDocument,
-  AgentConfigDocumentList,
-  AgentConfigKind,
-  AgentModelConfigListResponse,
-  AgentModelConfigResponse,
-  CreateAgentModelConfigRequest,
-  EnvModelConfigRequest,
-  ProviderConfig,
-  UpdateAgentModelConfigRequest,
+import {
+  type AgentConfigDocument,
+  type AgentConfigDocumentList,
+  type AgentConfigKind,
+  type AgentModelConfigListResponse,
+  type AgentModelConfigResponse,
+  type CreateAgentModelConfigRequest,
+  type EnvModelConfigRequest,
+  type ProviderConfig,
+  type UpdateAgentModelConfigRequest,
+  projectAnnotations,
+  projectOf,
 } from "@agent-management-platform/types";
 
 // The only environment a binding lives in.
@@ -63,7 +65,7 @@ export function agentConfigDocumentFromCreateRequest(
   return {
     apiVersion: API_VERSION,
     kind,
-    metadata: { name: body.name, project },
+    metadata: { name: body.name, annotations: projectAnnotations(project) },
     spec: {
       description: body.description,
       ...withTarget(kind, targetOf(mapping)),
@@ -94,7 +96,10 @@ export function agentConfigDocumentFromUpdateRequest(
   return {
     apiVersion: API_VERSION,
     kind,
-    metadata: { name: body.name ?? current.metadata.name, project },
+    metadata: {
+      name: body.name ?? current.metadata.name,
+      annotations: projectAnnotations(project),
+    },
     spec,
   };
 }
@@ -127,14 +132,14 @@ export function agentConfigFromDocument(
     agentId: agentName,
     type: mcp ? "mcp" : "llm",
     organizationName: "",
-    projectName: doc.metadata.project,
+    projectName: projectOf(doc.metadata),
     // A binding with nothing in the default environment has no mapping.
     envMappings: target || status
       ? { [DEFAULT_ENVIRONMENT]: { environmentName: DEFAULT_ENVIRONMENT, configuration } }
       : {},
     environmentVariables: doc.spec.environmentVariables ?? [],
     createdAt: doc.metadata.creationTimestamp ?? "",
-    updatedAt: doc.metadata.updateTimestamp ?? "",
+    updatedAt: doc.status?.updateTimestamp ?? "",
   };
 }
 

@@ -58,12 +58,12 @@ const noContent = () => new Response(null, { status: 204 });
 const stored: GatewayDocument = {
   apiVersion: "ai-control-plane.choreolabs.com/v1",
   kind: "Gateway",
-  metadata: { name: "edge", uid: ID, creationTimestamp: "2026-01-01T00:00:00Z", updateTimestamp: "2026-01-02T00:00:00Z" },
+  metadata: { name: "edge", uid: ID, creationTimestamp: "2026-01-01T00:00:00Z" },
   spec: {
     displayName: "Edge", description: "rack 4", hosting: "SELF_HOSTED", type: "EGRESS",
     endpoint: "https://gw.example.com", isCritical: false, properties: { site: "berlin" },
   },
-  status: { state: "ACTIVE" },
+  status: { state: "ACTIVE", updateTimestamp: "2026-01-02T00:00:00Z" },
 };
 
 beforeEach(() => {

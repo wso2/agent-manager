@@ -21,17 +21,17 @@ var _ MappedNullable = &AgentMcpConfigDocument{}
 type AgentMcpConfigDocument struct {
 	ApiVersion string `json:"apiVersion"`
 	// Must match the route; never ignored.
-	Kind     string                        `json:"kind"`
-	Metadata ProjectScopedDocumentMetadata `json:"metadata"`
-	Spec     AgentMcpConfigSpec            `json:"spec"`
-	Status   *AgentConfigStatus            `json:"status,omitempty"`
+	Kind     string             `json:"kind"`
+	Metadata DocumentMetadata   `json:"metadata"`
+	Spec     AgentMcpConfigSpec `json:"spec"`
+	Status   *AgentConfigStatus `json:"status,omitempty"`
 }
 
 // NewAgentMcpConfigDocument instantiates a new AgentMcpConfigDocument object
 // This constructor will assign default values to properties that have it defined,
 // and makes sure properties required by API are set, but the set of arguments
 // will change when the set of required properties is changed
-func NewAgentMcpConfigDocument(apiVersion string, kind string, metadata ProjectScopedDocumentMetadata, spec AgentMcpConfigSpec) *AgentMcpConfigDocument {
+func NewAgentMcpConfigDocument(apiVersion string, kind string, metadata DocumentMetadata, spec AgentMcpConfigSpec) *AgentMcpConfigDocument {
 	this := AgentMcpConfigDocument{}
 	this.ApiVersion = apiVersion
 	this.Kind = kind
@@ -97,9 +97,9 @@ func (o *AgentMcpConfigDocument) SetKind(v string) {
 }
 
 // GetMetadata returns the Metadata field value
-func (o *AgentMcpConfigDocument) GetMetadata() ProjectScopedDocumentMetadata {
+func (o *AgentMcpConfigDocument) GetMetadata() DocumentMetadata {
 	if o == nil {
-		var ret ProjectScopedDocumentMetadata
+		var ret DocumentMetadata
 		return ret
 	}
 
@@ -108,7 +108,7 @@ func (o *AgentMcpConfigDocument) GetMetadata() ProjectScopedDocumentMetadata {
 
 // GetMetadataOk returns a tuple with the Metadata field value
 // and a boolean to check if the value has been set.
-func (o *AgentMcpConfigDocument) GetMetadataOk() (*ProjectScopedDocumentMetadata, bool) {
+func (o *AgentMcpConfigDocument) GetMetadataOk() (*DocumentMetadata, bool) {
 	if o == nil {
 		return nil, false
 	}
@@ -116,7 +116,7 @@ func (o *AgentMcpConfigDocument) GetMetadataOk() (*ProjectScopedDocumentMetadata
 }
 
 // SetMetadata sets field value
-func (o *AgentMcpConfigDocument) SetMetadata(v ProjectScopedDocumentMetadata) {
+func (o *AgentMcpConfigDocument) SetMetadata(v DocumentMetadata) {
 	o.Metadata = v
 }
 

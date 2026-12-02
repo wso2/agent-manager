@@ -104,11 +104,11 @@ func TestLLMProviderDocumentMetadata(t *testing.T) {
 
 	require.NotNil(t, doc.Metadata.Uid)
 	assert.Equal(t, "9c1b7a44-3e2f-4d8a-b1c5-6a9f0e2d7c81", *doc.Metadata.Uid)
-	require.NotNil(t, doc.Metadata.CreatedBy)
-	assert.Equal(t, "chamila", *doc.Metadata.CreatedBy)
+	require.NotNil(t, doc.Status.CreatedBy)
+	assert.Equal(t, "chamila", *doc.Status.CreatedBy)
 	require.NotNil(t, doc.Metadata.CreationTimestamp)
-	require.NotNil(t, doc.Metadata.UpdateTimestamp)
-	assert.True(t, doc.Metadata.UpdateTimestamp.After(*doc.Metadata.CreationTimestamp),
+	require.NotNil(t, doc.Status.UpdateTimestamp)
+	assert.True(t, doc.Status.UpdateTimestamp.After(*doc.Metadata.CreationTimestamp),
 		"updateTimestamp tracks spec edits and is distinct from creationTimestamp")
 }
 
@@ -138,7 +138,8 @@ func TestLLMProviderDocumentStatus(t *testing.T) {
 	t.Run("not reported", func(t *testing.T) {
 		doc, err := gwconv.LLMProviderDocument(provider(), nil)
 		require.NoError(t, err)
-		assert.Nil(t, doc.Status, "nil placement leaves status absent")
+		require.NotNil(t, doc.Status, "the audit fields are still reported")
+		assert.Nil(t, doc.Status.Gateways, "nil placement reports no gateways")
 	})
 
 	t.Run("placed nowhere", func(t *testing.T) {
@@ -368,7 +369,6 @@ func TestFromDocumentIgnoresServerOwnedMetadata(t *testing.T) {
 	by := "someone-else"
 	doc.Metadata.Uid = &uid
 	doc.Metadata.CreationTimestamp = &when
-	doc.Metadata.CreatedBy = &by
 
 	req, err := gwconv.LLMProviderFromDocument(doc)
 	require.NoError(t, err)
@@ -427,7 +427,8 @@ func TestRoundTripPreservesPlacement(t *testing.T) {
 func TestNotReportedPlacementLeavesGatewaysAlone(t *testing.T) {
 	doc, err := gwconv.LLMProviderDocument(provider(), nil)
 	require.NoError(t, err)
-	assert.Nil(t, doc.Status)
+	require.NotNil(t, doc.Status)
+	assert.Nil(t, doc.Status.Gateways)
 	assert.Empty(t, doc.Spec.Gateways)
 }
 

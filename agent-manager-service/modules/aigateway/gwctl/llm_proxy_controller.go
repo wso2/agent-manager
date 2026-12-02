@@ -33,6 +33,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwspec"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsvc"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwutil"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/docmeta"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/logger"
 )
@@ -260,7 +261,7 @@ func (c *llmController) CreateLLMProxy(w http.ResponseWriter, r *http.Request) {
 	if !c.requireDeployForPlacement(w, ctx, gwperm.LLMProxyDeploy, len(doc.Spec.Gateways) > 0) {
 		return
 	}
-	projectUUID, ok := c.projectOf(w, ctx, "CreateLLMProxy", ouID, doc.Metadata.Project)
+	projectUUID, ok := c.projectOf(w, ctx, "CreateLLMProxy", ouID, docmeta.ProjectOf(doc.Metadata.Annotations))
 	if !ok {
 		return
 	}
@@ -312,9 +313,9 @@ func (c *llmController) CreateLLMProxy(w http.ResponseWriter, r *http.Request) {
 
 	// The proxy is saved by now, so a failure to read it back must not turn the create into an error: the caller
 	// would retry and get a 409. The document is built from what was written, with a warning.
-	out, _, err := c.proxyDocument(ctx, "CreateLLMProxy", ouID, doc.Metadata.Project, created)
+	out, _, err := c.proxyDocument(ctx, "CreateLLMProxy", ouID, docmeta.ProjectOf(doc.Metadata.Annotations), created)
 	if err != nil {
-		out, err = gwconv.LLMProxyDocument(created, doc.Metadata.Project, doc.Spec.Provider, nil)
+		out, err = gwconv.LLMProxyDocument(created, docmeta.ProjectOf(doc.Metadata.Annotations), doc.Spec.Provider, nil)
 		if err != nil {
 			log.Error("CreateLLMProxy: failed to render the created proxy", "ouID", ouID, "error", err)
 			httpx.WriteErrorResponse(w, http.StatusInternalServerError, "Failed to render LLM proxy")
@@ -416,8 +417,8 @@ func (c *llmController) UpdateLLMProxy(w http.ResponseWriter, r *http.Request) {
 		writeDocumentError(w, ctx, "UpdateLLMProxy", ouID, err)
 		return
 	}
-	if doc.Metadata.Project != project {
-		httpx.WriteErrorResponse(w, http.StatusBadRequest, "metadata.project does not match the project query parameter")
+	if docmeta.ProjectOf(doc.Metadata.Annotations) != project {
+		httpx.WriteErrorResponse(w, http.StatusBadRequest, "metadata annotation project does not match the project query parameter")
 		return
 	}
 

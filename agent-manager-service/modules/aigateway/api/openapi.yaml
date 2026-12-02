@@ -880,7 +880,7 @@ paths:
   /agents/{agentName}/model-configs:
     post:
       summary: Create agent model configuration
-      description: Creates a model configuration for an agent in the default environment. The project is metadata.project.
+      description: Creates a model configuration for an agent in the default environment. The project is named by the `gateway.api-platform.wso2.com/project-id` annotation in metadata.
       operationId: createAgentModelConfig
       parameters:
         - name: agentName
@@ -1039,7 +1039,7 @@ paths:
     put:
       summary: Update agent model configuration
       description: >-
-        Updates an existing model configuration. metadata.project must name the project
+        Updates an existing model configuration. the project annotation in metadata must name the project
         in the query; a changed metadata.name renames it. An absent spec.description,
         spec.configuration or spec.environmentVariables keeps its stored value.
       operationId: updateAgentModelConfig
@@ -1143,7 +1143,7 @@ paths:
   /agents/{agentName}/mcp-configs:
     post:
       summary: Create agent MCP configuration
-      description: Creates an MCP configuration for an agent in the default environment. The project is metadata.project.
+      description: Creates an MCP configuration for an agent in the default environment. The project is named by the `gateway.api-platform.wso2.com/project-id` annotation in metadata.
       operationId: createAgentMCPConfig
       parameters:
         - name: agentName
@@ -1302,7 +1302,7 @@ paths:
     put:
       summary: Update agent MCP configuration
       description: >-
-        Updates an existing MCP configuration. metadata.project must name the project
+        Updates an existing MCP configuration. the project annotation in metadata must name the project
         in the query; a changed metadata.name renames it. An absent spec.description,
         spec.configuration or spec.environmentVariables keeps its stored value.
       operationId: updateAgentMCPConfig
@@ -2228,7 +2228,7 @@ paths:
       tags:
         - LLM Proxies
       summary: Create a new LLM proxy
-      description: Create a new LLM proxy in the project named by metadata.project.
+      description: Create a new LLM proxy in the project named by the `gateway.api-platform.wso2.com/project-id` annotation in metadata.
       operationId: createLLMProxy
       requestBody:
         required: true
@@ -5104,39 +5104,6 @@ components:
         minimum: 1
         maximum: 100
   schemas:
-    ProjectScopedDocumentMetadata:
-      type: object
-      description: Metadata of a kind that lives inside a project.
-      required:
-        - name
-        - project
-      properties:
-        name:
-          type: string
-          description: The resource's name.
-        project:
-          type: string
-          description: Handle of the project the resource belongs to.
-          example: my-project
-        uid:
-          type: string
-          format: uuid
-          readOnly: true
-          description: Server-assigned UUID.
-        creationTimestamp:
-          type: string
-          format: date-time
-          readOnly: true
-          description: When the resource was created.
-        updateTimestamp:
-          type: string
-          format: date-time
-          readOnly: true
-          description: When the resource last changed.
-        createdBy:
-          type: string
-          readOnly: true
-          description: Subject that created the resource.
     AgentModelConfigDocument:
       type: object
       description: >-
@@ -5159,7 +5126,7 @@ components:
           enum:
             - AgentModelConfig
         metadata:
-          $ref: "#/components/schemas/ProjectScopedDocumentMetadata"
+          $ref: "#/components/schemas/DocumentMetadata"
         spec:
           $ref: "#/components/schemas/AgentModelConfigSpec"
         status:
@@ -5202,7 +5169,7 @@ components:
           enum:
             - AgentMcpConfig
         metadata:
-          $ref: "#/components/schemas/ProjectScopedDocumentMetadata"
+          $ref: "#/components/schemas/DocumentMetadata"
         spec:
           $ref: "#/components/schemas/AgentMcpConfigSpec"
         status:
@@ -5236,6 +5203,15 @@ components:
       readOnly: true
       description: How the agent reaches the binding through the gateway.
       properties:
+        createdBy:
+          type: string
+          readOnly: true
+          description: Subject that created the resource, when known.
+        updateTimestamp:
+          type: string
+          format: date-time
+          readOnly: true
+          description: When the resource last changed.
         url:
           type: string
           description: Gateway URL the agent calls.
@@ -5463,6 +5439,8 @@ components:
           $ref: "#/components/schemas/DocumentMetadata"
         spec:
           $ref: "#/components/schemas/McpProxyScopeSpec"
+        status:
+          $ref: "#/components/schemas/DocumentStatus"
 
     MCPProxyScopeListResponse:
       type: object
@@ -6280,6 +6258,15 @@ components:
       readOnly: true
       description: Observed state. Server-populated and ignored on input.
       properties:
+        createdBy:
+          type: string
+          readOnly: true
+          description: Subject that created the resource, when known.
+        updateTimestamp:
+          type: string
+          format: date-time
+          readOnly: true
+          description: When the resource last changed.
         state:
           $ref: "#/components/schemas/GatewayStatus"
         identityProviderMode:
@@ -6668,6 +6655,8 @@ components:
           $ref: "#/components/schemas/DocumentMetadata"
         spec:
           $ref: "#/components/schemas/LlmProviderTemplateSpec"
+        status:
+          $ref: "#/components/schemas/DocumentStatus"
 
     LlmProviderTemplateSpec:
       type: object
@@ -7036,7 +7025,7 @@ components:
           enum:
             - LlmProxy
         metadata:
-          $ref: "#/components/schemas/ProjectScopedDocumentMetadata"
+          $ref: "#/components/schemas/DocumentMetadata"
         spec:
           $ref: "#/components/schemas/LlmProxySpec"
         status:
@@ -7191,8 +7180,8 @@ components:
       type: object
       description: >-
         An MCP proxy as a document; metadata.name is its handle, spec.displayName its
-        label. There is no status block: a proxy is placed per (endpoint, environment),
-        and each binding reports its own state under spec.endpoints.
+        label. Its status reports who created it and when it last changed; a proxy is placed per
+        (endpoint, environment), and each binding reports its own state under spec.endpoints.
       required:
         - apiVersion
         - kind
@@ -7212,6 +7201,8 @@ components:
           $ref: "#/components/schemas/DocumentMetadata"
         spec:
           $ref: "#/components/schemas/McpProxySpec"
+        status:
+          $ref: "#/components/schemas/DocumentStatus"
 
     MCPProxyListResponse:
       type: object
@@ -8570,10 +8561,14 @@ components:
       type: object
     DocumentMetadata:
       properties:
-        createdBy:
-          description: Subject that created the resource.
-          readOnly: true
-          type: string
+        annotations:
+          type: object
+          additionalProperties:
+            type: string
+          description: >-
+            Free-form key-value pairs. A kind that lives inside a project names it with the
+            `gateway.api-platform.wso2.com/project-id` annotation, whose value is the project's handle. It is
+            required for those kinds and ignored for the others.
         creationTimestamp:
           description: When the resource was created (the flat body's `createdAt`).
           format: date-time
@@ -8587,14 +8582,24 @@ components:
           format: uuid
           readOnly: true
           type: string
-        updateTimestamp:
-          description: When the resource last changed (the flat body's `updatedAt`).
-          format: date-time
-          readOnly: true
-          type: string
       required:
         - name
       type: object
+    DocumentStatus:
+      type: object
+      readOnly: true
+      description: Observed state of a kind that reports nothing else. Server-populated and ignored on input.
+      properties:
+        createdBy:
+          type: string
+          readOnly: true
+          description: Subject that created the resource, when known.
+        updateTimestamp:
+          type: string
+          format: date-time
+          readOnly: true
+          description: When the resource last changed.
+
     ResourceStatus:
       additionalProperties: true
       description: |-
@@ -8602,8 +8607,17 @@ components:
 
         `gateways` is the authoritative placement report: one entry per gateway the resource is placed on, so a client renders a row without joining against the deployments endpoint. There is deliberately NO aggregate status field - the rule for collapsing several gateway states into one badge is a product decision, not a transport one, so a caller that wants a single badge derives it from this array.
       properties:
+        createdBy:
+          type: string
+          readOnly: true
+          description: Subject that created the resource, when known.
+        updateTimestamp:
+          type: string
+          format: date-time
+          readOnly: true
+          description: When the resource last changed.
         deployedAt:
-          description: When the resource was last successfully placed on any gateway. Distinct from metadata.updateTimestamp, which tracks spec edits.
+          description: When the resource was last successfully placed on any gateway. Distinct from status.updateTimestamp, which tracks spec edits.
           format: date-time
           type: string
         gateways:

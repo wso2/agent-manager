@@ -81,10 +81,10 @@ describe("subscription plans API", () => {
         ...doc(
           "a b",
           { displayName: "A B", status: "INACTIVE", conditions: [{ id: "requests", type: "request-count", params: {} }] },
-          { deprecated: false, usage: { inUse: true, mcpProxies: 1, subscriptions: 2 } },
+          { createdBy: "alice", updateTimestamp: "t2", deprecated: false, usage: { inUse: true, mcpProxies: 1, subscriptions: 2 } },
         ),
         metadata: {
-          name: "a b", uid: "u-1", createdBy: "alice", creationTimestamp: "t1", updateTimestamp: "t2",
+          name: "a b", uid: "u-1", creationTimestamp: "t1",
           origin: "ai-control-plane",
         },
       }),

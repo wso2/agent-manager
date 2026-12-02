@@ -213,12 +213,29 @@ export interface DocumentMetadata {
   name: string;
   uid?: string;
   creationTimestamp?: string;
-  updateTimestamp?: string;
-  createdBy?: string;
+  /** Free-form key-value pairs. A kind inside a project names it in AMP_PROJECT_ANNOTATION. */
+  annotations?: Record<string, string>;
 }
 
-/** Metadata of a kind that lives inside a project. */
-export interface ProjectScopedDocumentMetadata extends DocumentMetadata {
-  /** Handle of the project the resource belongs to. */
-  project: string;
+/** Names the project a project-scoped document lives in; the value is the project's handle. */
+export const AMP_PROJECT_ANNOTATION = "gateway.api-platform.wso2.com/project-id";
+
+/** The annotations that place a document in a project. */
+export const projectAnnotations = (project: string): Record<string, string> => ({
+  [AMP_PROJECT_ANNOTATION]: project,
+});
+
+/** The project a document's metadata names, or "" when it names none. */
+export const projectOf = (metadata: DocumentMetadata): string =>
+  metadata.annotations?.[AMP_PROJECT_ANNOTATION] ?? "";
+
+/** Server-written facts every document's status may carry. Read only. */
+export interface DocumentAudit {
+  /** Who created the resource. */
+  createdBy?: string;
+  /** When the resource last changed. */
+  updateTimestamp?: string;
 }
+
+/** The status of a kind that has nothing else to report. */
+export type DocumentStatus = DocumentAudit;

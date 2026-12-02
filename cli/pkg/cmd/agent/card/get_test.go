@@ -19,6 +19,7 @@ package card
 import (
 	"context"
 	"errors"
+	"github.com/wso2/agent-manager/cli/pkg/cmdutil"
 	"net/http"
 	"strings"
 	"testing"
@@ -35,7 +36,7 @@ func a2aAgent(provisioning amsvc.ProvisioningType) amsvc.AgentDocument {
 
 func agentDoc(agentType amsvc.AgentType, provisioning amsvc.ProvisioningType) amsvc.AgentDocument {
 	return amsvc.AgentDocument{
-		Metadata: amsvc.ProjectScopedDocumentMetadata{Name: "order-bot", Project: "triage"},
+		Metadata: amsvc.DocumentMetadata{Name: "order-bot", Annotations: cmdutil.ProjectAnnotations("triage")},
 		Spec: amsvc.AgentSpec{
 			AgentType:    agentType,
 			Provisioning: amsvc.AgentProvisioning{Type: amsvc.AgentProvisioningKind(provisioning)},

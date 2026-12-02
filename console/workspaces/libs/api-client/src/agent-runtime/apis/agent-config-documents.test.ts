@@ -30,7 +30,7 @@ const policies = [{ name: "retry", version: "v1", paths: [] }];
 const modelDoc = {
   apiVersion: "ai-control-plane.choreolabs.com/v1",
   kind: "AgentModelConfig" as const,
-  metadata: { name: "chat", project: "p1", uid: "u1", creationTimestamp: "2026-01-01T00:00:00Z" },
+  metadata: { name: "chat", annotations: { "gateway.api-platform.wso2.com/project-id": "p1" }, uid: "u1", creationTimestamp: "2026-01-01T00:00:00Z" },
   spec: { description: "d", providerName: "openai", configuration: { policies }, environmentVariables: [{ key: "url", name: "URL" }] },
   status: {
     url: "https://gw/x", proxyUuid: "px", proxyName: "chat-proxy", providerUuid: "pv",
@@ -47,7 +47,7 @@ describe("agentConfigDocumentFromCreateRequest", () => {
     expect(doc).toEqual({
       apiVersion: "ai-control-plane.choreolabs.com/v1",
       kind: "AgentModelConfig",
-      metadata: { name: "chat", project: "p1" },
+      metadata: { name: "chat", annotations: { "gateway.api-platform.wso2.com/project-id": "p1" } },
       spec: { description: "d", providerName: "openai", configuration: { policies }, environmentVariables: undefined },
     });
   });
@@ -66,7 +66,7 @@ describe("agentConfigDocumentFromCreateRequest", () => {
 describe("agentConfigDocumentFromUpdateRequest", () => {
   it("keeps what the update omits", () => {
     const doc = agentConfigDocumentFromUpdateRequest("AgentModelConfig", "p1", { description: "new" }, modelDoc);
-    expect(doc.metadata).toEqual({ name: "chat", project: "p1" });
+    expect(doc.metadata).toEqual({ name: "chat", annotations: { "gateway.api-platform.wso2.com/project-id": "p1" } });
     expect(doc.spec).toEqual({ ...modelDoc.spec, description: "new" });
     expect(doc).not.toHaveProperty("status");
   });

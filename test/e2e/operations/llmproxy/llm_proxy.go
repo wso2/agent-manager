@@ -42,7 +42,7 @@ func GetLLMProxy(g Gomega, client *framework.AMPClient, project, name string) fr
 // UpdateLLMProxy replaces an LLM proxy.
 func UpdateLLMProxy(g Gomega, client *framework.AMPClient, doc framework.LLMProxyDocument) framework.LLMProxyDocument {
 	return framework.CallJSON[framework.LLMProxyDocument](g, client, http.MethodPut,
-		URL(doc.Metadata.Project, "/"+doc.Metadata.Name), doc, http.StatusOK)
+		URL(doc.Metadata.Project(), "/"+doc.Metadata.Name), doc, http.StatusOK)
 }
 
 // DeleteLLMProxy deletes an LLM proxy.

@@ -119,7 +119,7 @@ func runGet(ctx context.Context, o *GetOptions) error {
 		status = *a.Status.State
 	}
 	fmt.Fprintf(w, "status:        %s\n", status)
-	fmt.Fprintf(w, "project:       %s\n", a.Metadata.Project)
+	fmt.Fprintf(w, "project:       %s\n", cmdutil.ProjectOf(a.Metadata.Annotations))
 	created := "-"
 	if a.Metadata.CreationTimestamp != nil {
 		created = a.Metadata.CreationTimestamp.Format("2006-01-02T15:04:05Z07:00")

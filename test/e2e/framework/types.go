@@ -167,11 +167,22 @@ type AgentDocument struct {
 	Status     *AgentStatus  `json:"status,omitempty"`
 }
 
+// AnnotationProjectID is the annotation that names the project a project-scoped document lives in.
+const AnnotationProjectID = "gateway.api-platform.wso2.com/project-id"
+
+// projectAnnotations returns the annotations that place a document in project.
+func projectAnnotations(project string) map[string]string {
+	return map[string]string{AnnotationProjectID: project}
+}
+
+// Project is the project the agent document lives in.
+func (m AgentMetadata) Project() string { return m.Annotations[AnnotationProjectID] }
+
 type AgentMetadata struct {
-	Name              string     `json:"name"`
-	Project           string     `json:"project"`
-	UID               string     `json:"uid,omitempty"`
-	CreationTimestamp *time.Time `json:"creationTimestamp,omitempty"`
+	Name              string            `json:"name"`
+	Annotations       map[string]string `json:"annotations,omitempty"`
+	UID               string            `json:"uid,omitempty"`
+	CreationTimestamp *time.Time        `json:"creationTimestamp,omitempty"`
 }
 
 type AgentSpec struct {
@@ -202,7 +213,7 @@ func (r CreateAgentRequest) Document(project string) AgentDocument {
 	return AgentDocument{
 		APIVersion: AgentDocumentAPIVersion,
 		Kind:       "Agent",
-		Metadata:   AgentMetadata{Name: r.Name, Project: project},
+		Metadata:   AgentMetadata{Name: r.Name, Annotations: projectAnnotations(project)},
 		Spec: AgentSpec{
 			DisplayName:  r.DisplayName,
 			Description:  r.Description,
@@ -539,10 +550,13 @@ type LLMProviderListResponse struct {
 const LLMProxyKind = "LlmProxy"
 
 type LLMProxyMetadata struct {
-	Name    string `json:"name"`
-	Project string `json:"project"`
-	UID     string `json:"uid,omitempty"`
+	Name        string            `json:"name"`
+	Annotations map[string]string `json:"annotations,omitempty"`
+	UID         string            `json:"uid,omitempty"`
 }
+
+// Project is the project the proxy document lives in.
+func (m LLMProxyMetadata) Project() string { return m.Annotations[AnnotationProjectID] }
 
 type LLMProxySpec struct {
 	Provider    string      `json:"provider"`
@@ -569,7 +583,7 @@ type LLMProxyDocument struct {
 func NewLLMProxyDocument(project, name, provider string, gateways ...string) LLMProxyDocument {
 	return LLMProxyDocument{
 		APIVersion: LLMProviderAPIVersion, Kind: LLMProxyKind,
-		Metadata: LLMProxyMetadata{Name: name, Project: project},
+		Metadata: LLMProxyMetadata{Name: name, Annotations: projectAnnotations(project)},
 		Spec:     LLMProxySpec{Provider: provider, Version: "v1.0", Context: "/" + name, Gateways: gateways},
 	}
 }
@@ -905,7 +919,7 @@ type AgentConfigListResponse struct {
 func NewModelConfigDocument(project, name, provider string) AgentConfigDocument {
 	return AgentConfigDocument{
 		APIVersion: AgentDocumentAPIVersion, Kind: "AgentModelConfig",
-		Metadata: AgentMetadata{Name: name, Project: project},
+		Metadata: AgentMetadata{Name: name, Annotations: projectAnnotations(project)},
 		Spec:     AgentConfigSpec{ProviderName: provider},
 	}
 }
@@ -914,7 +928,7 @@ func NewModelConfigDocument(project, name, provider string) AgentConfigDocument 
 func NewMCPConfigDocument(project, name, proxy string) AgentConfigDocument {
 	return AgentConfigDocument{
 		APIVersion: AgentDocumentAPIVersion, Kind: "AgentMcpConfig",
-		Metadata: AgentMetadata{Name: name, Project: project},
+		Metadata: AgentMetadata{Name: name, Annotations: projectAnnotations(project)},
 		Spec:     AgentConfigSpec{ProxyName: proxy},
 	}
 }
@@ -1198,7 +1212,6 @@ func (p *SubscriptionPlanResponse) UnmarshalJSON(b []byte) error {
 			Name              string `json:"name"`
 			UID               string `json:"uid"`
 			CreationTimestamp string `json:"creationTimestamp"`
-			UpdateTimestamp   string `json:"updateTimestamp"`
 			Origin            string `json:"origin"`
 		} `json:"metadata"`
 		Spec struct {
@@ -1208,8 +1221,9 @@ func (p *SubscriptionPlanResponse) UnmarshalJSON(b []byte) error {
 			Conditions  []PlanCondition `json:"conditions"`
 		} `json:"spec"`
 		Status *struct {
-			Usage      *SubscriptionPlanUsage `json:"usage"`
-			Deprecated bool                   `json:"deprecated"`
+			UpdateTimestamp string                 `json:"updateTimestamp"`
+			Usage           *SubscriptionPlanUsage `json:"usage"`
+			Deprecated      bool                   `json:"deprecated"`
 		} `json:"status"`
 	}
 	if err := json.Unmarshal(b, &doc); err != nil {
@@ -1218,10 +1232,11 @@ func (p *SubscriptionPlanResponse) UnmarshalJSON(b []byte) error {
 	*p = SubscriptionPlanResponse{
 		APIVersion: doc.APIVersion, Kind: doc.Kind, ID: doc.Metadata.Name, UID: doc.Metadata.UID,
 		DisplayName: doc.Spec.DisplayName, Description: doc.Spec.Description, Status: doc.Spec.Status,
-		Conditions: doc.Spec.Conditions, CreatedAt: doc.Metadata.CreationTimestamp, UpdatedAt: doc.Metadata.UpdateTimestamp,
+		Conditions: doc.Spec.Conditions, CreatedAt: doc.Metadata.CreationTimestamp,
 		Origin: doc.Metadata.Origin,
 	}
 	if doc.Status != nil {
+		p.UpdatedAt = doc.Status.UpdateTimestamp
 		p.Usage, p.Deprecated = doc.Status.Usage, doc.Status.Deprecated
 	}
 	return nil

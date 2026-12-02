@@ -54,8 +54,6 @@ type documentMetadata struct {
 	Name              string     `json:"name"`
 	UID               string     `json:"uid,omitempty"`
 	CreationTimestamp *time.Time `json:"creationTimestamp,omitempty"`
-	UpdateTimestamp   *time.Time `json:"updateTimestamp,omitempty"`
-	CreatedBy         string     `json:"createdBy,omitempty"`
 	// Origin is where the plan was made: ai-control-plane, or the developer portal that copied it in.
 	Origin string `json:"origin,omitempty"`
 }
@@ -80,6 +78,8 @@ type usageResponse struct {
 // planStatus is what the server observes of a plan. A deprecated plan is read only: it can't be changed, offered
 // or subscribed to again, and stays for the subscriptions on it.
 type planStatus struct {
+	CreatedBy            string         `json:"createdBy,omitempty"`
+	UpdateTimestamp      *time.Time     `json:"updateTimestamp,omitempty"`
 	Deprecated           bool           `json:"deprecated"`
 	DeprecationTimestamp *time.Time     `json:"deprecationTimestamp,omitempty"`
 	Usage                *usageResponse `json:"usage,omitempty"`
@@ -109,8 +109,8 @@ type listResponse struct {
 func documentFor(p *plan, use *usage) planDocument {
 	doc := planDocument{
 		APIVersion: documentAPIVersion, Kind: documentKind,
-		Metadata: documentMetadata{Name: p.Handle, UID: p.UUID, CreatedBy: p.CreatedBy, Origin: p.Origin},
-		Status:   planStatus{Deprecated: p.deprecated(), DeprecationTimestamp: p.DeprecatedAt},
+		Metadata: documentMetadata{Name: p.Handle, UID: p.UUID, Origin: p.Origin},
+		Status:   planStatus{CreatedBy: p.CreatedBy, Deprecated: p.deprecated(), DeprecationTimestamp: p.DeprecatedAt},
 		Spec: planSpec{
 			DisplayName: p.Name, Description: p.Description, Status: p.Status, ExpiryTime: p.ExpiryTime,
 			Conditions: p.Conditions,
@@ -122,7 +122,7 @@ func documentFor(p *plan, use *usage) planDocument {
 	}
 	if !p.UpdatedAt.IsZero() {
 		updated := p.UpdatedAt
-		doc.Metadata.UpdateTimestamp = &updated
+		doc.Status.UpdateTimestamp = &updated
 	}
 	if doc.Spec.Conditions == nil {
 		doc.Spec.Conditions = []Condition{}

@@ -119,7 +119,7 @@ func runSet(ctx context.Context, o *SetOptions) error {
 		body := aigateway.AgentModelConfigDocument{
 			ApiVersion: aigateway.AgentModelConfigDocumentApiVersionAiControlPlaneChoreolabsComv1,
 			Kind:       aigateway.AgentModelConfig,
-			Metadata:   aigateway.ProjectScopedDocumentMetadata{Name: o.Name, Project: o.Proj},
+			Metadata:   aigateway.DocumentMetadata{Name: o.Name, Annotations: cmdutil.ProjectAnnotations(o.Proj)},
 			Spec: aigateway.AgentModelConfigSpec{
 				ProviderName:         o.Provider,
 				EnvironmentVariables: envVars,

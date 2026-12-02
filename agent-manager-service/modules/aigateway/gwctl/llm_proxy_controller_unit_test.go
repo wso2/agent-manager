@@ -121,7 +121,7 @@ func (h *proxyHarness) call(
 
 func proxyDocument(extraSpec string) string {
 	return `{"apiVersion":"ai-control-plane.choreolabs.com/v1","kind":"LlmProxy",` +
-		`"metadata":{"name":"px","project":"checkout"},"spec":{"provider":"openai","version":"v1.0"` + extraSpec + `}}`
+		`"metadata":{"name":"px","annotations":{"gateway.api-platform.wso2.com/project-id":"checkout"}},"spec":{"provider":"openai","version":"v1.0"` + extraSpec + `}}`
 }
 
 func TestGetLLMProxyFailures(t *testing.T) {

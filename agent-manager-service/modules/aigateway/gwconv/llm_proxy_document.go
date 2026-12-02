@@ -26,6 +26,7 @@ import (
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwspec"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/docmeta"
 )
 
 // KindLlmProxy is the kind of an LLM proxy document.
@@ -66,9 +67,7 @@ func LLMProxyDocument(
 		spec.Gateways = gateways
 	}
 
-	meta := gwspec.ProjectScopedDocumentMetadata{
-		Name: model.Handle, Project: project, Uid: nil, CreationTimestamp: nil, UpdateTimestamp: nil, CreatedBy: nil,
-	}
+	meta := gwspec.DocumentMetadata{Name: model.Handle, Annotations: docmeta.ProjectAnnotations(project)}
 	if uid := model.UUID.String(); uid != "" {
 		meta.Uid = &uid
 	}
@@ -76,21 +75,13 @@ func LLMProxyDocument(
 		created := model.CreatedAt
 		meta.CreationTimestamp = &created
 	}
-	if !model.UpdatedAt.IsZero() {
-		updated := model.UpdatedAt
-		meta.UpdateTimestamp = &updated
-	}
-	if model.CreatedBy != "" {
-		by := model.CreatedBy
-		meta.CreatedBy = &by
-	}
 
 	return gwspec.LlmProxyDocument{
 		ApiVersion: GroupVersion,
 		Kind:       KindLlmProxy,
 		Metadata:   meta,
 		Spec:       spec,
-		Status:     resourceStatus(placement),
+		Status:     resourceStatus(placement, model.CreatedBy, model.UpdatedAt),
 	}, nil
 }
 
@@ -174,8 +165,9 @@ func decodeLLMProxyDocument(body []byte) (gwspec.LlmProxyDocument, json.RawMessa
 	if strings.TrimSpace(doc.Metadata.Name) == "" {
 		return doc, nil, fmt.Errorf("%w: metadata.name is required - it is the proxy's handle", ErrDocument)
 	}
-	if strings.TrimSpace(doc.Metadata.Project) == "" {
-		return doc, nil, fmt.Errorf("%w: metadata.project is required", ErrDocument)
+	if docmeta.ProjectOf(doc.Metadata.Annotations) == "" {
+		return doc, nil, fmt.Errorf("%w: metadata.annotations[%q] is required - it names the proxy's project",
+			ErrDocument, docmeta.AnnotationProjectID)
 	}
 	if strings.TrimSpace(doc.Spec.Provider) == "" {
 		return doc, nil, fmt.Errorf("%w: spec.provider is required", ErrDocument)

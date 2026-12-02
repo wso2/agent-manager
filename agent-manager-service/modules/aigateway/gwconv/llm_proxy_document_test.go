@@ -21,6 +21,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/docmeta"
+
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
@@ -33,7 +35,7 @@ func proxyBody(t *testing.T, mutate func(map[string]any)) []byte {
 	spec := map[string]any{"provider": "openai", "version": "v1", "context": "/px", "description": "d"}
 	doc := map[string]any{
 		"apiVersion": GroupVersion, "kind": KindLlmProxy,
-		"metadata": map[string]any{"name": "px", "project": "p"}, "spec": spec,
+		"metadata": map[string]any{"name": "px", "annotations": map[string]any{"gateway.api-platform.wso2.com/project-id": "p"}}, "spec": spec,
 	}
 	if mutate != nil {
 		mutate(doc)
@@ -46,7 +48,7 @@ func proxyBody(t *testing.T, mutate func(map[string]any)) []byte {
 func TestLLMProxyFromDocument(t *testing.T) {
 	doc, req, err := LLMProxyFromDocument(proxyBody(t, nil))
 	require.NoError(t, err)
-	require.Equal(t, "p", doc.Metadata.Project)
+	require.Equal(t, "p", docmeta.ProjectOf(doc.Metadata.Annotations))
 	require.Equal(t, "px", *req.Configuration.Name)
 	require.Equal(t, "v1", *req.Configuration.Version)
 	require.Equal(t, "openai", *req.Configuration.Provider)
@@ -58,11 +60,13 @@ func TestLLMProxyFromDocumentRefusals(t *testing.T) {
 	for name, mutate := range map[string]func(map[string]any){
 		"wrong apiVersion": func(d map[string]any) { d["apiVersion"] = "x/v1" },
 		"wrong kind":       func(d map[string]any) { d["kind"] = "LlmProvider" },
-		"no name":          func(d map[string]any) { d["metadata"] = map[string]any{"project": "p"} },
-		"no project":       func(d map[string]any) { d["metadata"] = map[string]any{"name": "px"} },
-		"no provider":      func(d map[string]any) { d["spec"].(map[string]any)["provider"] = "" },
-		"no version":       func(d map[string]any) { delete(d["spec"].(map[string]any), "version") },
-		"no spec":          func(d map[string]any) { delete(d, "spec") },
+		"no name": func(d map[string]any) {
+			d["metadata"] = map[string]any{"annotations": map[string]any{"gateway.api-platform.wso2.com/project-id": "p"}}
+		},
+		"no project":  func(d map[string]any) { d["metadata"] = map[string]any{"name": "px"} },
+		"no provider": func(d map[string]any) { d["spec"].(map[string]any)["provider"] = "" },
+		"no version":  func(d map[string]any) { delete(d["spec"].(map[string]any), "version") },
+		"no spec":     func(d map[string]any) { delete(d, "spec") },
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, _, err := LLMProxyFromDocument(proxyBody(t, mutate))
@@ -106,7 +110,7 @@ func TestLLMProxyUpdateFromDocumentGatewaysKeyCase(t *testing.T) {
 
 // A document that names spec twice, or in another case, would validate one object and convert the other.
 func TestLLMProxyUpdateFromDocumentRefusesARepeatedSpec(t *testing.T) {
-	body := `{"apiVersion":"ai-control-plane.choreolabs.com/v1","kind":"LlmProxy","metadata":{"name":"px","project":"p"},` +
+	body := `{"apiVersion":"ai-control-plane.choreolabs.com/v1","kind":"LlmProxy","metadata":{"name":"px","annotations":{"gateway.api-platform.wso2.com/project-id":"p"}},` +
 		`"spec":{"provider":"openai","version":"v1","gateways":[]},"Spec":{"description":"d"}}`
 	_, _, err := LLMProxyUpdateFromDocument([]byte(body))
 	require.ErrorIs(t, err, ErrDocument)
@@ -134,7 +138,7 @@ func TestLLMProxyDocumentAndList(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, KindLlmProxy, doc.Kind)
 	require.Equal(t, "px", doc.Metadata.Name)
-	require.Equal(t, "p", doc.Metadata.Project)
+	require.Equal(t, "p", docmeta.ProjectOf(doc.Metadata.Annotations))
 	require.Equal(t, "openai", doc.Spec.Provider, "the provider is its handle, not the stored UUID")
 	require.Equal(t, "v1", doc.Spec.Version)
 	require.Equal(t, "openapi: 3", *doc.Spec.Openapi)
@@ -144,7 +148,8 @@ func TestLLMProxyDocumentAndList(t *testing.T) {
 	bare, err := LLMProxyDocument(model, "p", "openai", nil)
 	require.NoError(t, err)
 	require.Nil(t, bare.Spec.Gateways)
-	require.Nil(t, bare.Status)
+	require.NotNil(t, bare.Status)
+	require.Nil(t, bare.Status.Gateways, "an unreported placement is not an empty one")
 
 	list, err := LLMProxyList([]*gwmodels.LLMProxy{model}, "p",
 		map[uuid.UUID]string{model.ProviderUUID: "openai"}, map[uuid.UUID][]gwmodels.DeploymentSummary{}, 20, 0, 1)

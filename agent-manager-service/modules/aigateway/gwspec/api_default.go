@@ -48,7 +48,7 @@ func (r ApiCreateAgentMCPConfigRequest) Execute() (*AgentMcpConfigDocument, *htt
 /*
 CreateAgentMCPConfig Create agent MCP configuration
 
-Creates an MCP configuration for an agent in the default environment. The project is metadata.project.
+Creates an MCP configuration for an agent in the default environment. The project is named by the `gateway.api-platform.wso2.com/project-id` annotation in metadata.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
 	@param agentName Agent name
@@ -228,7 +228,7 @@ func (r ApiCreateAgentModelConfigRequest) Execute() (*AgentModelConfigDocument, 
 /*
 CreateAgentModelConfig Create agent model configuration
 
-Creates a model configuration for an agent in the default environment. The project is metadata.project.
+Creates a model configuration for an agent in the default environment. The project is named by the `gateway.api-platform.wso2.com/project-id` annotation in metadata.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
 	@param agentName Agent name
@@ -1701,7 +1701,7 @@ func (r ApiUpdateAgentMCPConfigRequest) Execute() (*AgentMcpConfigDocument, *htt
 /*
 UpdateAgentMCPConfig Update agent MCP configuration
 
-Updates an existing MCP configuration. metadata.project must name the project in the query; a changed metadata.name renames it. An absent spec.description, spec.configuration or spec.environmentVariables keeps its stored value.
+Updates an existing MCP configuration. the project annotation in metadata must name the project in the query; a changed metadata.name renames it. An absent spec.description, spec.configuration or spec.environmentVariables keeps its stored value.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
 	@param agentName Agent name
@@ -1863,7 +1863,7 @@ func (r ApiUpdateAgentModelConfigRequest) Execute() (*AgentModelConfigDocument, 
 /*
 UpdateAgentModelConfig Update agent model configuration
 
-Updates an existing model configuration. metadata.project must name the project in the query; a changed metadata.name renames it. An absent spec.description, spec.configuration or spec.environmentVariables keeps its stored value.
+Updates an existing model configuration. the project annotation in metadata must name the project in the query; a changed metadata.name renames it. An absent spec.description, spec.configuration or spec.environmentVariables keeps its stored value.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
 	@param agentName Agent name

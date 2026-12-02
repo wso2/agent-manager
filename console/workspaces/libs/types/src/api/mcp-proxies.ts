@@ -16,7 +16,7 @@
  * under the License.
  */
 
-import type { DocumentMetadata, ListQuery, OrgPathParams, OrgProjPathParams } from "./common";
+import type { DocumentMetadata, DocumentStatus, ListQuery, OrgPathParams, OrgProjPathParams } from "./common";
 import type {
   APIKeySecurity,
   Resilience,
@@ -198,6 +198,7 @@ export interface MCPProxyDocument<S = MCPProxySpec> {
   kind: "McpProxy";
   metadata: DocumentMetadata;
   spec: S;
+  status?: DocumentStatus;
 }
 
 export interface MCPProxyDocumentList {

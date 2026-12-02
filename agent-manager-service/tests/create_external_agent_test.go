@@ -33,6 +33,7 @@ import (
 
 	"github.com/wso2/agent-manager/agent-manager-service/middleware/jwtassertion"
 	"github.com/wso2/agent-manager/agent-manager-service/models"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/docmeta"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 	"github.com/wso2/agent-manager/agent-manager-service/repositories"
 	"github.com/wso2/agent-manager/agent-manager-service/repositories/repomocks"
@@ -96,7 +97,7 @@ func TestCreateExternalAgent(t *testing.T) {
 		// Validate response fields
 		require.Equal(t, testExternalAgentNameOne, payload.Metadata.Name)
 		require.Equal(t, "Test External Agent Description", payload.Spec.GetDescription())
-		require.Equal(t, testExternalProjName, payload.Metadata.Project)
+		require.Equal(t, testExternalProjName, docmeta.ProjectOf(payload.Metadata.Annotations))
 		require.Equal(t, "external", payload.Spec.Provisioning.Type)
 		require.NotZero(t, payload.Metadata.GetCreationTimestamp())
 	})

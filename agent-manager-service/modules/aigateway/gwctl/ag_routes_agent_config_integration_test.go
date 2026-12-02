@@ -36,7 +36,7 @@ func agConfigDoc(kind, name string, spec map[string]any) map[string]any {
 	return map[string]any{
 		"apiVersion": "ai-control-plane.choreolabs.com/v1",
 		"kind":       kind,
-		"metadata":   map[string]any{"name": name, "project": agProject},
+		"metadata":   map[string]any{"name": name, "annotations": map[string]any{"gateway.api-platform.wso2.com/project-id": agProject}},
 		"spec":       spec,
 	}
 }
@@ -87,7 +87,7 @@ func TestAGRoutesModelConfigLifecycle(t *testing.T) {
 	id := agUID(t, created)
 	assert.Equal(t, "AgentModelConfig", created["kind"])
 	assert.Equal(t, "chat", agPart(t, created, "metadata")["name"])
-	assert.Equal(t, agProject, agPart(t, created, "metadata")["project"])
+	assert.Equal(t, agProject, agPart(t, agPart(t, created, "metadata"), "annotations")["gateway.api-platform.wso2.com/project-id"])
 	spec := agPart(t, created, "spec")
 	assert.Equal(t, "agprov", spec["providerName"])
 	assert.Len(t, spec["environmentVariables"], 2)
@@ -150,7 +150,7 @@ func TestAGRoutesModelConfigCreateRejections(t *testing.T) {
 	noSpec := agModelConfigBody("x", "agprov")
 	delete(noSpec, "spec")
 	otherProject := agModelConfigBody("x", "agprov")
-	otherProject["metadata"].(map[string]any)["project"] = "other"
+	otherProject["metadata"].(map[string]any)["annotations"] = map[string]any{"gateway.api-platform.wso2.com/project-id": "other"}
 
 	tests := []struct {
 		name    string
@@ -161,7 +161,7 @@ func TestAGRoutesModelConfigCreateRejections(t *testing.T) {
 	}{
 		{"malformed json", agAgentPath("/model-configs"), "{", http.StatusBadRequest, "Invalid request body"},
 		{"no project", "/agents/" + agAgent + "/model-configs", agModelConfigBody("x", "agprov"), http.StatusBadRequest, "project query parameter is required"},
-		{"other project", agAgentPath("/model-configs"), otherProject, http.StatusBadRequest, "metadata.project must match"},
+		{"other project", agAgentPath("/model-configs"), otherProject, http.StatusBadRequest, "project must match"},
 		{"invalid name", agAgentPath("/model-configs"), agModelConfigBody("bad/name", "agprov"), http.StatusBadRequest, "invalid characters"},
 		{"wrong kind", agAgentPath("/model-configs"), wrongKind, http.StatusBadRequest, `kind must be "AgentModelConfig"`},
 		{"no provider", agAgentPath("/model-configs"), noProvider, http.StatusBadRequest, "spec.providerName is required"},
@@ -422,7 +422,7 @@ func TestAGRoutesMCPConfigUpdate(t *testing.T) {
 	created := expect(t, a.do(http.MethodPost, agAgentPath("/mcp-configs"), agMCPConfigBody("tools", "first")), http.StatusCreated)
 	path := agAgentPath("/mcp-configs/" + agUID(t, created))
 	otherProject := agMCPConfigBody("tools", "first")
-	otherProject["metadata"].(map[string]any)["project"] = "other"
+	otherProject["metadata"].(map[string]any)["annotations"] = map[string]any{"gateway.api-platform.wso2.com/project-id": "other"}
 
 	tests := []struct {
 		name    string
@@ -432,7 +432,7 @@ func TestAGRoutesMCPConfigUpdate(t *testing.T) {
 	}{
 		{"malformed json", "{", http.StatusBadRequest, "Invalid request body"},
 		{"invalid name", agMCPConfigBody("bad/name", "first"), http.StatusBadRequest, "invalid characters"},
-		{"other project", otherProject, http.StatusBadRequest, "metadata.project must match"},
+		{"other project", otherProject, http.StatusBadRequest, "project must match"},
 		{"no proxy", agConfigDoc("AgentMcpConfig", "tools", map[string]any{"configuration": map[string]any{}}), http.StatusBadRequest, "spec.proxyName is required"},
 		{"unknown proxy", agMCPConfigBody("tools", "ghost"), http.StatusNotFound, "MCP proxy not found"},
 	}

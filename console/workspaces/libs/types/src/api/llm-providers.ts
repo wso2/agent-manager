@@ -16,7 +16,7 @@
  * under the License.
  */
 
-import type { DocumentMetadata, OrgPathParams, ProjectScopedDocumentMetadata } from "./common";
+import type { DocumentAudit, DocumentMetadata, DocumentStatus, OrgPathParams } from "./common";
 
 // -----------------------------------------------------------------------------
 // ExtractionIdentifier — used for token/model extraction in templates
@@ -102,6 +102,7 @@ export interface LLMProviderTemplateDocument {
   kind: "LlmProviderTemplate";
   metadata: DocumentMetadata;
   spec: LLMProviderTemplateSpec;
+  status?: DocumentStatus;
 }
 
 export interface LLMProviderTemplateDocumentList {
@@ -419,7 +420,7 @@ export interface LLMProviderDocument<S = LLMProviderSpec> {
   kind: "LlmProvider";
   metadata: DocumentMetadata;
   spec: S;
-  status?: { gateways?: GatewayPlacement[] };
+  status?: DocumentAudit & { gateways?: GatewayPlacement[] };
 }
 
 export interface LLMProviderDocumentList {
@@ -473,9 +474,9 @@ export interface LlmProxySpec {
 export interface LlmProxyDocument {
   apiVersion: string;
   kind: "LlmProxy";
-  metadata: ProjectScopedDocumentMetadata;
+  metadata: DocumentMetadata;
   spec: LlmProxySpec;
-  status?: { gateways?: LlmProxyGatewayStatus[]; warnings?: string[] };
+  status?: DocumentAudit & { gateways?: LlmProxyGatewayStatus[]; warnings?: string[] };
 }
 
 export interface LLMProxyListResponse {
