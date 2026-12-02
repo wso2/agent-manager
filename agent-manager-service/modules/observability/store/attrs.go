@@ -169,13 +169,13 @@ func ToolName(name string) string {
 	return strings.TrimSpace(trimmed[:i])
 }
 
-// ToolName is the tool a tool span calls: its AttrToolName when set, else
-// the tool its name calls; "" for any other span.
+// ToolName is the tool a tool span calls: its AttrToolName, less leading and
+// trailing spaces, when set, else the tool its name calls; "" for any other span.
 func (a Attrs) ToolName(spanName string) string {
 	if SpanKind(spanName) != KindTool {
 		return ""
 	}
-	if name := strings.TrimSpace(a[AttrToolName]); name != "" {
+	if name := strings.Trim(a[AttrToolName], " "); name != "" {
 		return name
 	}
 	return ToolName(spanName)

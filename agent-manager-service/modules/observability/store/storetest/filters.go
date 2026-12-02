@@ -153,6 +153,8 @@ func filterTraces(sc store.Scope, prefix string) []Seed {
 			spanSpec{id: "x", parent: "r", name: "execute_tool", at: sec, dur: sec, status: "Error", attrs: map[string]any{"gen_ai.tool.name": "lookup_order"}},
 			spanSpec{id: "y", parent: "r", name: "fetch.tool", at: sec, dur: sec, status: "Ok", attrs: map[string]any{"gen_ai.tool.name": " read_file "}},
 			spanSpec{id: "o", parent: "r", name: "openclaw.tool.execution", at: sec, dur: sec, attrs: map[string]any{"gen_ai.tool.name": "run_shell"}},
+			// Only spaces are trimmed.
+			spanSpec{id: "w", parent: "r", name: "execute_tool tabbed", at: sec, dur: sec, attrs: map[string]any{"gen_ai.tool.name": "\t"}},
 			spanSpec{id: "z", parent: "r", name: "chat gpt-4o", at: 2 * sec, dur: sec, attrs: map[string]any{"gen_ai.tool.name": "summarize"}}),
 	}
 }
@@ -200,6 +202,7 @@ func testFilters(t *testing.T, newStore NewStore) {
 		{"not the span name gen_ai.tool.name replaces", store.TraceFilters{Tool: "fetch"}, nil},
 		{"gen_ai.tool.name on OpenClaw's tool span", store.TraceFilters{Tool: "run_shell"}, []string{"tool-attr"}},
 		{"gen_ai.tool.name on a span that isn't a tool", store.TraceFilters{Tool: "summarize"}, nil},
+		{"a gen_ai.tool.name of a tab still names the tool", store.TraceFilters{Tool: "tabbed"}, nil},
 		{"tool error on a tool named by gen_ai.tool.name", store.TraceFilters{Tool: "lookup", ToolError: true}, []string{"tool-attr"}},
 		{"tool error on a named tool that didn't fail", store.TraceFilters{Tool: "read_file", ToolError: true}, nil},
 		{"MCP server", store.TraceFilters{MCPServer: "GitHub-MCP"}, []string{"mcp"}},

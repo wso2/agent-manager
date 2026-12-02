@@ -72,6 +72,7 @@ func TestAttrsToolName(t *testing.T) {
 		{"fetch.tool", "read_file", "read_file"},
 		{"openclaw.tool.execution", "run_shell", "run_shell"},
 		{"execute_tool search", " ", "search"},
+		{"execute_tool search", "\tlookup\n", "\tlookup\n"},
 		{"execute_tool search", "", "search"},
 		{"chat gpt-4o", "summarize", ""},
 		{"invoke_agent bot", "summarize", ""},
