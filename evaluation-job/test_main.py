@@ -1058,6 +1058,66 @@ class TestMainIntegration:
             if custom_aggregations:
                 assert configured["max"] == 1.0
 
+    @pytest.mark.parametrize(
+        ("trace_kinds", "expected_exit"),
+        [
+            (["initialization"], 0),
+            (["failed_request"], 0),
+            (["initialization", "failed_request"], 0),
+            (["initialization", "eligible"], 1),
+        ],
+    )
+    def test_all_skipped_run_distinguishes_trace_eligibility(self, trace_kinds, expected_exit):
+        from amp_evaluation import EvalResult, Monitor, evaluator
+        from amp_evaluation.trace import Trace
+
+        from main import main
+
+        @evaluator(name="latency")
+        def evaluate(trace: Trace) -> EvalResult:
+            assert not trace.initialization_only and not trace.request_failed
+            return EvalResult.skip("Agent initialization")
+
+        traces = [
+            Trace(
+                trace_id=kind,
+                initialization_only=kind == "initialization",
+                request_failed=kind == "failed_request",
+            )
+            for kind in trace_kinds
+        ]
+
+        def make_monitor(**kwargs):
+            monitor = Monitor(evaluators=kwargs["evaluators"])
+            return MagicMock(run=lambda **_: monitor.run(traces=traces))
+
+        argv = self._make_argv([{"identifier": "latency", "displayName": "Latency"}])
+        with (
+            patch.object(sys, "argv", argv),
+            patch.dict(
+                "os.environ",
+                {
+                    "IDP_TOKEN_URL": "http://idp.test/token",
+                    "IDP_CLIENT_ID": "test",
+                    "IDP_CLIENT_SECRET": "test",
+                },
+            ),
+            patch("main.builtin", return_value=evaluate),
+            patch("main.TraceFetcher"),
+            patch("main.Monitor", side_effect=make_monitor),
+            patch("main.publish_scores", return_value=True) as publish,
+            pytest.raises(SystemExit) as exit_info,
+        ):
+            main()
+
+        assert exit_info.value.code == expected_exit
+        published = publish.call_args.kwargs["scores"]["Latency"]
+        assert published.count == published.skipped_count == len(traces)
+        assert published.aggregated_scores == {}
+        assert [score.skip_reason for score in published.individual_scores] == [
+            "Request failed" if kind == "failed_request" else "Agent initialization" for kind in trace_kinds
+        ]
+
     @patch("main.publish_scores", return_value=True)
     @patch("main.builtin")
     def test_full_flow_with_realistic_evaluators(self, mock_builtin, mock_publish):

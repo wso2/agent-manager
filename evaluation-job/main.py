@@ -45,7 +45,7 @@ from datetime import datetime
 from typing import Any, Dict, Iterator, List
 
 import requests
-from amp_evaluation import Monitor, builtin
+from amp_evaluation import Monitor, RunResult, builtin
 from amp_evaluation.aggregators import Aggregation, AggregationType
 from amp_evaluation.aggregators.base import normalize_aggregations
 from amp_evaluation.models import EvaluatorSummary
@@ -582,6 +582,17 @@ def _ensure_mean_aggregation(instance: Any, display_name: str) -> None:
         )
 
 
+def _all_traces_ineligible(result: RunResult) -> bool:
+    ineligible_trace_ids = set()
+    for summary in result.scores.values():
+        for score in summary.individual_scores:
+            if not score.trace_ineligible:
+                return False
+            ineligible_trace_ids.add(score.trace_id)
+    # A trace can have no results when an evaluator has no applicable spans.
+    return len(ineligible_trace_ids) == result.traces_evaluated
+
+
 def main() -> None:
     """Main entry point for monitor job."""
     configure_logging()
@@ -782,7 +793,8 @@ def main() -> None:
             sys.exit(0)
 
         has_scores = any(summary.count > (summary.skipped_count or 0) for summary in result.scores.values())
-        run_succeeded = result.success and has_scores
+        all_traces_ineligible = not has_scores and _all_traces_ineligible(result)
+        run_succeeded = result.success and (has_scores or all_traces_ineligible)
 
         # Log results
         logger.info(
@@ -845,7 +857,9 @@ def main() -> None:
             logger.error("Failed to publish scores - some or all evaluation results were not persisted")
             sys.exit(1)
 
-        if not has_scores:
+        if all_traces_ineligible:
+            logger.info("All %d trace(s) were ineligible for evaluation", result.traces_evaluated)
+        elif not has_scores:
             logger.error("No evaluator produced a score for %d evaluated trace(s)", result.traces_evaluated)
 
         sys.exit(0 if run_succeeded else 1)
