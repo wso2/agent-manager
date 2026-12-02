@@ -140,6 +140,29 @@ export const evalPlugin: PluginManifest = {
       useActivation: () => useFeatureAccess("evaluator_read"),
     },
     {
+      // No org-wide Monitors page yet: a "Coming soon" page behind a locked menu item.
+      // While this plugin is off, the item instead says what to turn on.
+      type: "route",
+      id: "org-coming-soon-page",
+      level: "org",
+      path: orgNav.monitors.path,
+      load: () =>
+        import("@agent-management-platform/views").then((m) => ({
+          default: m.comingSoon("Monitors"),
+        })),
+    },
+    {
+      type: "nav-item",
+      id: "org-coming-soon-nav",
+      level: "org",
+      section: "evaluation",
+      order: 20,
+      label: "Monitors",
+      icon: MonitorCheck,
+      route: orgNav.monitors,
+      locked: true,
+    },
+    {
       type: "agent-tab",
       id: "monitors-nav",
       group: "evaluation",

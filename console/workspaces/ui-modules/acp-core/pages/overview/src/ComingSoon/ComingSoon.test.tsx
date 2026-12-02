@@ -19,7 +19,7 @@
 import { render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it } from "vitest";
-import { comingSoon } from "./ComingSoon";
+import { comingSoon } from "@agent-management-platform/views";
 import { overviewPlugin } from "../plugin";
 
 describe("Home in the sidebar", () => {
@@ -51,34 +51,33 @@ describe("coming-soon pages", () => {
   });
 
   it("registers a route and a sidebar item for each upcoming page", () => {
-    // The coming-soon items; the locked stand-ins for modules that aren't installed
-    // (id "…-unavailable-nav") are tested in moduleItems.test.tsx.
-    const navItems = (overviewPlugin.contributions.filter(
+    const navItems = overviewPlugin.contributions.filter(
       (c) => c.type === "nav-item" && c.level === "org",
-    ) as { id: string; label: string; section?: string; locked?: boolean }[]).filter(
-      (item) => !item.id.endsWith("-unavailable-nav"),
-    );
+    ) as { id: string; label: string; section?: string; locked?: boolean }[];
     const byLabel = Object.fromEntries(navItems.map((item) => [item.label, item]));
     expect(Object.keys(byLabel)).toEqual(
       expect.arrayContaining([
-        "Home", "Catalog", "Models", "Credentials", "Analytics", "Traces", "Logs", "Metrics",
-        "Monitors", "Budgets", "Price catalog", "API Portal & AI Hub", "Token IdP configs",
+        "Home", "Catalog", "Models", "Credentials", "Analytics", "Budgets", "Price catalog",
+        "API Portal & AI Hub", "Token IdP configs",
       ]),
     );
     expect(byLabel.Skills).toBeUndefined();
+    // Items of optional modules come from the modules' own plugins, locked while off.
+    for (const label of [
+      "Agent identities", "Groups", "Roles", "Evaluators", "Traces", "Logs", "Metrics", "Monitors",
+    ]) {
+      expect(byLabel[label]).toBeUndefined();
+    }
     expect(byLabel.Credentials.section).toBe("agent-identities");
     expect(byLabel.Analytics.section).toBe("observability");
     expect(byLabel["Token IdP configs"].section).toBe("infrastructure");
-    // Locked as in the design: the agent-level views have no org-wide page yet.
-    const locked = navItems.filter((item) => item.locked).map((item) => item.label).sort();
-    expect(locked).toEqual(["Logs", "Metrics", "Monitors", "Traces"]);
 
     const routeIds = overviewPlugin.contributions
       .filter((c) => c.type === "route")
       .map((c) => c.id);
     for (const id of [
-      "catalog", "models", "credentials", "analytics", "traces", "logs", "metrics", "monitors",
-      "budgets", "price-catalog", "api-portal", "token-idp-configs",
+      "catalog", "models", "credentials", "analytics", "budgets", "price-catalog", "api-portal",
+      "token-idp-configs",
     ]) {
       expect(routeIds).toContain(`${id}-page`);
     }

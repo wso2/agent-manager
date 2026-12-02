@@ -184,6 +184,8 @@ export interface PluginNavItemContribution extends PluginContributionBase {
    * A module the item's feature needs. With a "config-module" requirement, choosing the
    * item opens a dialog explaining that the module is turned on in the server's
    * configuration (with a link to its docs) instead of opening the item's page.
+   * The shell sets it on the items of a plugin that is off (see PluginManifest.requires);
+   * set it yourself only on an item that is always locked.
    */
   requires?: PluginNavRequirement;
   /** Sort key within the slot; lower comes first. Defaults to 0. */
@@ -349,6 +351,18 @@ export interface PluginManifest {
    * active. Omit it to be always on (subject to the config's disabled list).
    */
   useActivation?: PluginActivationHook;
+  /**
+   * What the plugin's pages need to run. In a module that isn't core, a plugin that is
+   * off (the server's UI manifest leaves its page out, or the module isn't installed)
+   * keeps its nav items in the menu, locked; choosing one opens a dialog that says this.
+   * Defaults to the plugin's module, by its display name.
+   *
+   * Setting it also locks the items, instead of hiding them, when the plugin's own
+   * `useActivation` says no. Leave it unset when that hook is a permission check.
+   *
+   * An item's own `useActivation` is not consulted while its plugin is off.
+   */
+  requires?: PluginNavRequirement;
   contributions: PluginContribution[];
 }
 

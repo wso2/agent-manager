@@ -69,6 +69,11 @@ export const agentIdentityPlugin: PluginManifest = {
   apiVersion: PLUGIN_API_VERSION,
   // No feature-flag check here: the Agent Identity module's install detection
   // (enableAgentIdentity) already keeps these pages off until it is installed.
+  // While they are off, the menu keeps the three items below locked and tells the user
+  // what to turn on: the server's AI Gateway module, which serves these pages.
+  // TODO(docs): add `docsPath` once the docs site has a page on turning the module on;
+  // until then "How to enable" opens the docs home.
+  requires: { type: "config-module", module: "AI Gateway" },
   contributions: [
     {
       // Organization overview: the Agent Identity Groups and Roles cards.

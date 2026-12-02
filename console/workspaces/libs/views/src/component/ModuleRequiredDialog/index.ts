@@ -17,3 +17,4 @@
  */
 
 export * from './ModuleRequiredDialog';
+export * from './ModuleRequiredPage';

@@ -1,0 +1,69 @@
+/**
+ * Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
+ *
+ * Choreo Labs LLC licenses this file to you under the Apache License,
+ * Version 2.0 (the "License"); you may not use this file except
+ * in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing,
+ * software distributed under the License is distributed on an
+ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+ * KIND, either express or implied.  See the License for the
+ * specific language governing permissions and limitations
+ * under the License.
+ */
+
+import { Button } from "@wso2/oxygen-ui";
+import { ExternalLink, Lock } from "@wso2/oxygen-ui-icons-react";
+import { globalConfig } from "@agent-management-platform/types";
+import { NoDataFound } from "../NoDataFound";
+import { PageLayout } from "../PageLayout";
+
+export interface ModuleRequiredPageProps {
+  /** The page the user opened, e.g. "Logs". */
+  title: string;
+  /** The module it needs, by display name, e.g. "AI Observability". */
+  module: string;
+  /** Docs page on enabling the module, appended to docsUrl; the docs home if unset. */
+  docsPath?: string;
+}
+
+/**
+ * Shown in place of a page whose module isn't turned on, for someone who opens its URL
+ * directly (a bookmark, a shared link). Says the same as ModuleRequiredDialog, which the
+ * page's locked menu item opens.
+ */
+export function ModuleRequiredPage({ title, module, docsPath }: ModuleRequiredPageProps) {
+  const docsHref = globalConfig?.docsUrl
+    ? `${globalConfig.docsUrl.replace(/\/+$/, "")}${docsPath ?? "/"}`
+    : undefined;
+  return (
+    <PageLayout title={title} avatar={null}>
+      <NoDataFound
+        iconElement={Lock}
+        message={`${title} requires the ${module} module`}
+        subtitle={
+          `The ${module} module is not enabled for this deployment. An administrator can ` +
+          `enable it in the server configuration, after which ${title} becomes available.`
+        }
+        action={
+          docsHref && (
+            <Button
+              component="a"
+              href={docsHref}
+              target="_blank"
+              rel="noopener noreferrer"
+              variant="outlined"
+              endIcon={<ExternalLink size={16} />}
+            >
+              How to enable {module}
+            </Button>
+          )
+        }
+      />
+    </PageLayout>
+  );
+}

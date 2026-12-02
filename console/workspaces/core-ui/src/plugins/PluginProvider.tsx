@@ -54,6 +54,8 @@ import {
   type PluginLevel,
   type PluginManifest,
   type PluginNavItemContribution,
+  type PluginNavRequirement,
+  type PluginRouteContribution,
   type PluginAgentTabContribution,
   type PluginPanelContribution,
   type UIModuleInstallPhase,
@@ -61,6 +63,7 @@ import {
 } from "@agent-management-platform/types";
 import {
   AgentTypesProvider,
+  ModuleRequiredPage,
   ExternalModuleProvider,
   ResourceSummariesProvider,
   type ResourceSummaryOption,
@@ -80,6 +83,11 @@ export interface ActivePluginRoute {
   index?: boolean;
   /** `undefined` while the plugin's activation hooks are still deciding. */
   state: PluginActivationState;
+  /**
+   * Set when the route's plugin is off: Component is then the page saying that this is
+   * what to turn on, not the plugin's own page.
+   */
+  requires?: PluginNavRequirement;
   Component: LazyExoticComponent<ComponentType>;
 }
 
@@ -98,6 +106,12 @@ interface ActivationProbeSpec {
   useActivation: PluginActivationHook;
 }
 
+interface OffPlugin {
+  plugin: PluginManifest;
+  /** What a user choosing one of its locked items is told to turn on. */
+  requires: PluginNavRequirement;
+}
+
 interface CatalogEntry {
   module: UIModuleManifest;
   plugins: PluginManifest[];
@@ -108,6 +122,11 @@ interface PluginHostValue {
   catalog: CatalogEntry[];
   /** Plugins that are enabled by config, in installed modules, and therefore run. */
   plugins: PluginManifest[];
+  /**
+   * Plugins of non-core modules that do not run: left out by the UI manifest, or in a
+   * module that isn't installed. Their nav items stay in the menu, locked.
+   */
+  offPlugins: OffPlugin[];
   probes: ActivationProbeSpec[];
   states: Record<string, PluginActivationState>;
   report: (key: string, state: PluginActivationState) => void;
@@ -134,6 +153,7 @@ type ServerPages = Set<string> | undefined;
 const PluginHostContext = createContext<PluginHostValue>({
   catalog: [],
   plugins: [],
+  offPlugins: [],
   probes: [],
   states: {},
   report: () => {},
@@ -158,6 +178,36 @@ function lazyFor(load: PluginComponentLoader) {
   if (!component) {
     component = lazy(load);
     lazyCache.set(load, component);
+  }
+  return component;
+}
+
+/**
+ * The page shown at a route whose plugin is off: it says what to turn on. Titled by the
+ * plugin's menu item for that URL, else by the plugin.
+ */
+const requiredPageCache = new WeakMap<
+  PluginRouteContribution,
+  LazyExoticComponent<ComponentType>
+>();
+function requiredPageFor(
+  plugin: PluginManifest,
+  route: PluginRouteContribution,
+  requires: PluginNavRequirement,
+) {
+  let component = requiredPageCache.get(route);
+  if (!component) {
+    const navItem = plugin.contributions.find(
+      (c) => c.type === "nav-item" && route.path !== undefined &&
+        (c.route.path === route.path || c.route.wildPath === route.path),
+    ) as PluginNavItemContribution | undefined;
+    const title = navItem?.label ?? plugin.name;
+    const docsPath = requires.type === "config-module" ? requires.docsPath : undefined;
+    const Page = () => (
+      <ModuleRequiredPage title={title} module={requires.module} docsPath={docsPath} />
+    );
+    component = lazy(() => Promise.resolve({ default: Page }));
+    requiredPageCache.set(route, component);
   }
   return component;
 }
@@ -437,17 +487,27 @@ export function PluginProvider({
 
   // What the UI manifest leaves out stays off for the page's lifetime; the
   // AI module manager cannot switch it back on.
-  const usable = useMemo(() => {
-    const list: PluginManifest[] = [];
+  const [usable, offPlugins] = useMemo(() => {
+    const on: PluginManifest[] = [];
+    const off: OffPlugin[] = [];
     for (const { module, plugins } of catalog) {
-      if (!pagesMayRun(phases[module.id] ?? "installed")) continue;
-      // Core modules cannot be turned off as a whole.
-      if (!module.core && !moduleEnabledByConfig(disabled, module.id)) continue;
+      const moduleRuns =
+        pagesMayRun(phases[module.id] ?? "installed") &&
+        // Core modules cannot be turned off as a whole.
+        (!!module.core || moduleEnabledByConfig(disabled, module.id));
       for (const plugin of plugins) {
-        if (pluginEnabledByConfig(disabled, module.id, plugin.id)) list.push(plugin);
+        if (moduleRuns && pluginEnabledByConfig(disabled, module.id, plugin.id)) {
+          on.push(plugin);
+        } else if (!module.core) {
+          // A core page that is turned off is simply gone: there is no module to turn on.
+          off.push({
+            plugin,
+            requires: plugin.requires ?? { type: "config-module", module: module.name },
+          });
+        }
       }
     }
-    return list;
+    return [on, off];
   }, [catalog, phases, disabled]);
 
   const probes = useMemo(() => {
@@ -486,6 +546,7 @@ export function PluginProvider({
     () => ({
       catalog,
       plugins: usable,
+      offPlugins,
       probes,
       states,
       report,
@@ -500,6 +561,7 @@ export function PluginProvider({
     [
       catalog,
       usable,
+      offPlugins,
       probes,
       states,
       report,
@@ -739,48 +801,109 @@ function relativeToLevel(level: PluginLevel, path: string, key: string): string 
   return null;
 }
 
+/**
+ * The routes of one level. A plugin that is off (see usePluginNavItemsForLevel) keeps its
+ * URLs: each shows a page saying what to turn on, so a bookmark or shared link explains
+ * itself instead of ending in "Page not found".
+ */
 export function usePluginRoutes(level: PluginLevel): ActivePluginRoute[] {
   const contributions = useContributions();
+  const { offPlugins, states, manifestPending, gatedPlugins } = useContext(PluginHostContext);
   return useMemo(() => {
     const routes: ActivePluginRoute[] = [];
-    for (const { contribution, key, state } of contributions) {
-      if (contribution.type === "route" && contribution.level === level && state !== false) {
-        const path =
-          contribution.path === undefined
-            ? undefined
-            : relativeToLevel(level, contribution.path, key);
-        if (path === null) continue;
-        routes.push({
-          key,
-          level,
-          path,
-          index: contribution.index,
-          state,
-          Component: lazyFor(contribution.load),
-        });
+    const add = (
+      plugin: PluginManifest,
+      contribution: PluginRouteContribution,
+      state: PluginActivationState,
+      requires?: PluginNavRequirement,
+    ) => {
+      const key = contributionKey(plugin.id, contribution.id);
+      const path =
+        contribution.path === undefined
+          ? undefined
+          : relativeToLevel(level, contribution.path, key);
+      if (path === null) return;
+      routes.push({
+        key,
+        level,
+        path,
+        index: contribution.index,
+        state,
+        ...(requires ? { requires } : {}),
+        Component: requires
+          ? requiredPageFor(plugin, contribution, requires)
+          : lazyFor(contribution.load),
+      });
+    };
+    for (const { plugin, contribution, state } of contributions) {
+      if (contribution.type !== "route" || contribution.level !== level) continue;
+      if (state !== false) {
+        add(plugin, contribution, state);
+        continue;
+      }
+      // The plugin's own hook said no, and the plugin says what it requires.
+      const waiting = manifestPending && gatedPlugins.has(plugin.id);
+      if (
+        !waiting && !contribution.index &&
+        plugin.requires && plugin.useActivation && states[plugin.id] === false
+      ) {
+        add(plugin, contribution, true, plugin.requires);
+      }
+    }
+    for (const { plugin, requires } of offPlugins) {
+      for (const contribution of plugin.contributions) {
+        // Not a level's landing page: that stays with whichever plugin runs it.
+        if (contribution.type === "route" && contribution.level === level && !contribution.index) {
+          add(plugin, contribution, true, requires);
+        }
       }
     }
     return routes;
-  }, [contributions, level]);
+  }, [contributions, level, offPlugins, states, manifestPending, gatedPlugins]);
 }
 
 /**
  * Every active plugin nav item for one level, in any section, sorted by
  * `order`. Pending items are hidden until their activation settles.
+ *
+ * A plugin of a non-core module that does not run (UI manifest, module not installed)
+ * still shows its items, locked and saying what to turn on. So does a plugin with
+ * `requires` whose own activation hook said no. Neither while it is still deciding.
  */
 export function usePluginNavItemsForLevel(
   level: PluginNavItemContribution["level"],
 ): ActivePluginNavItem[] {
   const contributions = useContributions();
+  const { offPlugins, states, manifestPending, gatedPlugins } = useContext(PluginHostContext);
   return useMemo(() => {
     const items: ActivePluginNavItem[] = [];
+    const addLocked = (plugin: PluginManifest, requires: PluginNavRequirement) => {
+      for (const contribution of plugin.contributions) {
+        if (contribution.type === "nav-item" && contribution.level === level) {
+          items.push({
+            ...contribution,
+            key: contributionKey(plugin.id, contribution.id),
+            pluginId: plugin.id,
+            locked: true,
+            requires,
+          });
+        }
+      }
+    };
+    for (const { plugin, requires } of offPlugins) addLocked(plugin, requires);
+    const deactivated = new Set<PluginManifest>();
     for (const { plugin, contribution, key, state } of contributions) {
       if (contribution.type === "nav-item" && state === true && contribution.level === level) {
         items.push({ ...contribution, key, pluginId: plugin.id });
       }
+      const waiting = manifestPending && gatedPlugins.has(plugin.id);
+      if (!waiting && plugin.requires && plugin.useActivation && states[plugin.id] === false) {
+        deactivated.add(plugin);
+      }
     }
+    for (const plugin of deactivated) addLocked(plugin, plugin.requires!);
     return items.sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
-  }, [contributions, level]);
+  }, [contributions, level, offPlugins, states, manifestPending, gatedPlugins]);
 }
 
 /**

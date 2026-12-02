@@ -176,7 +176,9 @@ const stateOf = (state: PluginActivationState) => (state === undefined ? "pendin
 
 /** Renders what the consumer hooks see as JSON, without lazy components. */
 function Snapshot({ withPanels = false }: { withPanels?: boolean }) {
-  const org = usePluginRoutes("org");
+  const orgRoutes = usePluginRoutes("org");
+  // Routes of plugins that are off show a "requires the module" page: listed apart.
+  const org = orgRoutes.filter((r) => !r.requires);
   const project = usePluginRoutes("project");
   const nav = usePluginNavItemsForLevel("org");
   const manager = useUIModuleManager();
@@ -190,6 +192,11 @@ function Snapshot({ withPanels = false }: { withPanels?: boolean }) {
     org: org.map((r) => ({ key: r.key, path: r.path, index: r.index, state: stateOf(r.state) })),
     project: project.map((r) => ({ key: r.key, path: r.path, state: stateOf(r.state) })),
     nav: nav.map((n) => n.label),
+    offRoutes: orgRoutes
+      .filter((r) => r.requires)
+      .map((r) => ({ key: r.key, path: r.path, module: r.requires!.module })),
+    openNav: nav.filter((n) => !n.locked).map((n) => n.label),
+    lockedNav: nav.filter((n) => n.locked).map((n) => ({ label: n.label, requires: n.requires })),
     modules: manager.modules.map((m) => ({
       id: m.id,
       enabled: m.enabled,
@@ -372,7 +379,8 @@ describe("server UI manifest", () => {
     render(<Host modules={[coreModule(), gatewayModule()]} />);
     const snap = snapshot();
     expect(snap.org.map((r: { key: string }) => r.key)).toEqual(["core-pages:home"]);
-    expect(snap.nav).toEqual(["A", "B"]);
+    // Its menu item stays, locked.
+    expect(snap.openNav).toEqual(["A", "B"]);
     expect(snap.panels).toEqual([]);
     expect(snap.gatewayInstalled).toBe(false);
     const gateway = snap.modules.find((m: { id: string }) => m.id === "gateway");
@@ -384,7 +392,7 @@ describe("server UI manifest", () => {
   it("shows only core pages when the manifest cannot be read", () => {
     manifest.current = { data: undefined, isError: true, isPending: false };
     render(<Host modules={[coreModule(), gatewayModule()]} />);
-    expect(snapshot().nav).toEqual(["A", "B"]);
+    expect(snapshot().openNav).toEqual(["A", "B"]);
     expect(snapshot().gatewayInstalled).toBe(false);
     expect(warn).toHaveBeenCalledWith(expect.stringContaining("Could not read the UI manifest"));
   });
@@ -449,6 +457,139 @@ describe("activation hooks", () => {
   });
 });
 
+describe("locked items of a plugin that is off", () => {
+  /** What an off plugin's items ask for by default: its module, by name. */
+  const byModule = { type: "config-module", module: "Gateway" };
+  const listed = () => {
+    manifest.current = {
+      data: { pages: [pluginKey("gateway", "gw-pages")] },
+      isError: false,
+      isPending: false,
+    };
+  };
+
+  it("keeps the items, locked, when the manifest leaves the page out", () => {
+    render(<Host modules={[coreModule(), gatewayModule()]} />);
+    const snap = snapshot();
+    expect(snap.nav).toEqual(["Gateways", "A", "B"]);
+    expect(snap.lockedNav).toEqual([{ label: "Gateways", requires: byModule }]);
+    // The page itself is off: its URL says what to turn on.
+    expect(snap.org.map((r: { key: string }) => r.key)).toEqual(["core-pages:home"]);
+    expect(snap.offRoutes).toEqual([
+      { key: "gw-pages:list", path: "gateways", module: "Gateway" },
+      { key: "gw-extra:extra", path: "extras", module: "Gateway" },
+    ]);
+  });
+
+  it("explains at an off page's URL what to turn on, titled by its menu item", async () => {
+    function OffPage() {
+      const route = usePluginRoutes("org").find((r) => r.key === "gw-pages:list")!;
+      return (
+        <Suspense>
+          <route.Component />
+        </Suspense>
+      );
+    }
+    const gateway = gatewayModule();
+    const list = gateway.plugins[0].contributions.find((c) => c.id === "list")!;
+    if (list.type === "route") list.path = "/org/:orgId/gateways";
+    render(
+      <MemoryRouter>
+        <PluginProvider modules={[coreModule(), gateway]}>
+          <PluginActivators />
+          <OffPage />
+        </PluginProvider>
+      </MemoryRouter>,
+    );
+    expect(
+      await screen.findByText("Gateways requires the Gateway module"),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("page body")).not.toBeInTheDocument();
+  });
+
+  it("serves no off-page routes while the manifest loads or once the page is on", () => {
+    manifest.current = { data: undefined, isError: false, isPending: true };
+    const { rerender } = render(<Host modules={[coreModule(), gatewayModule()]} />);
+    expect(snapshot().offRoutes).toEqual([]);
+    listed();
+    rerender(<Host modules={[coreModule(), gatewayModule()]} />);
+    expect(snapshot().offRoutes).toEqual([{ key: "gw-extra:extra", path: "extras", module: "Gateway" }]);
+  });
+
+  it("asks for what the plugin says it requires, when it says", () => {
+    const requires = { type: "config-module" as const, module: "Edge", docsPath: "/edge/" };
+    const gateway = gatewayModule();
+    gateway.plugins[0].requires = requires;
+    render(<Host modules={[coreModule(), gateway]} />);
+    expect(snapshot().lockedNav).toEqual([{ label: "Gateways", requires }]);
+  });
+
+  it("shows the real item once the page is on, and nothing while the manifest loads", () => {
+    manifest.current = { data: undefined, isError: false, isPending: true };
+    const { rerender } = render(<Host modules={[coreModule(), gatewayModule()]} />);
+    expect(snapshot().nav).toEqual(["A", "B"]);
+
+    listed();
+    rerender(<Host modules={[coreModule(), gatewayModule()]} />);
+    expect(snapshot().nav).toEqual(["Gateways", "A", "B"]);
+    expect(snapshot().lockedNav).toEqual([]);
+  });
+
+  it("locks the items when the module is not installed", () => {
+    listed();
+    const detect = createFlag(undefined);
+    const gateway = gatewayModule({
+      installation: {
+        steps: [],
+        useDetect: () => {
+          const value = detect.useValue();
+          return value === undefined ? undefined : value ? "installed" : "not-installed";
+        },
+      },
+    });
+    render(<Host modules={[coreModule(), gateway]} />);
+    // Still checking: neither the item nor its locked form.
+    expect(snapshot().lockedNav).toEqual([]);
+    detect.set(false);
+    expect(snapshot().lockedNav).toEqual([{ label: "Gateways", requires: byModule }]);
+    detect.set(true);
+    expect(snapshot().lockedNav).toEqual([]);
+    expect(snapshot().nav).toEqual(["Gateways", "A", "B"]);
+  });
+
+  it("locks the items when a plugin with `requires` says no, not while pending", () => {
+    listed();
+    const requires = { type: "config-module" as const, module: "Edge" };
+    const flag = createFlag(undefined);
+    const gateway = gatewayModule();
+    gateway.plugins[0].requires = requires;
+    gateway.plugins[0].useActivation = flag.useValue;
+    render(<Host modules={[coreModule(), gateway]} />);
+    expect(snapshot().nav).toEqual(["A", "B"]);
+    flag.set(false);
+    expect(snapshot().lockedNav).toEqual([{ label: "Gateways", requires }]);
+    flag.set(true);
+    expect(snapshot().lockedNav).toEqual([]);
+    expect(snapshot().nav).toEqual(["Gateways", "A", "B"]);
+  });
+
+  it("hides the items when a plugin without `requires` says no (e.g. a permission)", () => {
+    listed();
+    const gateway = gatewayModule();
+    gateway.plugins[0].useActivation = () => false;
+    render(<Host modules={[coreModule(), gateway]} />);
+    expect(snapshot().nav).toEqual(["A", "B"]);
+  });
+
+  it("hides, not locks, an item whose own hook says no while its plugin runs", () => {
+    listed();
+    const gateway = gatewayModule();
+    gateway.plugins[0].contributions.find((c) => c.id === "nav")!.useActivation = () => false;
+    render(<Host modules={[coreModule(), gateway]} />);
+    expect(snapshot().nav).toEqual(["A", "B"]);
+  });
+});
+
 describe("install detection and the module manager", () => {
   it("runs a module's pages only once detection says it is installed", () => {
     const detect = createFlag(undefined);
@@ -475,7 +616,7 @@ describe("install detection and the module manager", () => {
     detect.set(false);
     snap = snapshot();
     expect(phaseOf(snap)).toBe("not-installed");
-    expect(snap.nav).not.toContain("Gateways");
+    expect(snap.openNav).not.toContain("Gateways");
     expect(snap.gatewayInstalled).toBe(false);
 
     detect.set(true);
@@ -513,7 +654,7 @@ describe("install detection and the module manager", () => {
     act(() => screen.getByText("uninstall").click());
     expect(phase()).toBe("not-installed");
     expect(snapshot().hasChanges).toBe(true);
-    expect(snapshot().nav).not.toContain("Gateways");
+    expect(snapshot().openNav).not.toContain("Gateways");
 
     act(() => screen.getByText("install").click());
     expect(phase()).toBe("installing");

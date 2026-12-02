@@ -69,6 +69,10 @@ describe("agentIdentityPlugin", () => {
     }
   });
 
+  it("names the module to turn on for its locked menu items", () => {
+    expect(agentIdentityPlugin.requires).toEqual({ type: "config-module", module: "AI Gateway" });
+  });
+
   it("mounts the org pages under thunder-instances and the agent page at agent-id", () => {
     expect(contribution("org-page").path).toBe("/org/:orgId/thunder-instances/*");
     expect(contribution("agent-id-page").path).toBe(

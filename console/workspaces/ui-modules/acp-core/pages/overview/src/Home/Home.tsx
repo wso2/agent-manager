@@ -24,6 +24,7 @@ import {
   Button,
   Card,
   Chip,
+  Collapse,
   Divider,
   Form,
   PageContent,
@@ -456,7 +457,7 @@ export const Home: React.FC = () => {
         </Stack>
 
         <Card variant="outlined">
-          <Stack spacing={3} sx={{ px: { xs: 2, md: 3 }, py: 3 }}>
+          <Stack sx={{ px: { xs: 2, md: 3 }, py: 3 }}>
             <Stack spacing={1.5}>
               <Typography variant="caption" sx={sectionLabelSx}>
                 1 · What do you want to create?
@@ -481,8 +482,9 @@ export const Home: React.FC = () => {
               </Box>
             </Stack>
 
-            {kind === "agent" && (
-              <Stack spacing={1.5}>
+            {/* The section's top gap lives inside the Collapse so it animates with it. */}
+            <Collapse in={kind === "agent"} timeout="auto" unmountOnExit>
+              <Stack spacing={1.5} sx={{ pt: 3 }}>
                 <Typography variant="caption" sx={sectionLabelSx}>
                   2 · Who manages the runtime?
                 </Typography>
@@ -521,7 +523,7 @@ export const Home: React.FC = () => {
                   )}
                 </Box>
               </Stack>
-            )}
+            </Collapse>
           </Stack>
 
           <Divider />

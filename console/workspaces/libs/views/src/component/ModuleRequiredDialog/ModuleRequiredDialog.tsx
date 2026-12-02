@@ -90,15 +90,15 @@ export function ModuleRequiredDialog(props: ModuleRequiredDialogProps) {
           </Box>
           <Box sx={{ flex: 1, minWidth: 0 }}>
             <Typography id={titleId} variant="h5" component="h2">
-              {itemLabel} needs the {module} module
+              {itemLabel} requires the {module} module
             </Typography>
             <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
               {/* A server-wide module: the step is the server's configuration, which the
                   docs link explains. A module an org admin turns on would instead point to
                   the org's Settings page (see PluginNavRequirement). */}
-              The {module} module is turned on in the server&apos;s configuration, which an
-              administrator of this deployment manages. Once it&apos;s on, {itemLabel} opens
-              straight away.
+              The {module} module is not enabled for this deployment. An administrator can
+              enable it in the server configuration, after which {itemLabel} becomes
+              available.
             </Typography>
           </Box>
           <IconButton aria-label="Close" onClick={onClose} size="small" sx={{ mt: -0.5 }}>
@@ -122,7 +122,7 @@ export function ModuleRequiredDialog(props: ModuleRequiredDialogProps) {
               color="text.secondary"
               sx={{ textTransform: "uppercase", letterSpacing: "0.08em", fontWeight: 500 }}
             >
-              {module} adds
+              Included with {module}
             </Typography>
             <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" sx={{ mt: 1 }}>
               {adds.map((label) => (

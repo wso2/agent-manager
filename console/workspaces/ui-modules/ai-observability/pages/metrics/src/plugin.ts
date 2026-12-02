@@ -28,6 +28,7 @@ import {
   type PluginManifest,
 } from "@agent-management-platform/types";
 
+const orgNav = absoluteRouteMap.children.org.children;
 const observability =
   absoluteRouteMap.children.org.children.projects.children.agents.children
     .environment.children.observability;
@@ -49,6 +50,29 @@ export const metricsPlugin: PluginManifest = {
   name: "System metrics",
   apiVersion: PLUGIN_API_VERSION,
   contributions: [
+    {
+      // No org-wide Metrics page yet: a "Coming soon" page behind a locked menu item.
+      // While this plugin is off, the item instead says what to turn on.
+      type: "route",
+      id: "org-coming-soon-page",
+      level: "org",
+      path: orgNav.metrics.path,
+      load: () =>
+        import("@agent-management-platform/views").then((m) => ({
+          default: m.comingSoon("Metrics"),
+        })),
+    },
+    {
+      type: "nav-item",
+      id: "org-coming-soon-nav",
+      level: "org",
+      section: "observability",
+      order: 40,
+      label: "Metrics",
+      icon: Gauge,
+      route: orgNav.metrics,
+      locked: true,
+    },
     {
       type: "route",
       id: "page",
