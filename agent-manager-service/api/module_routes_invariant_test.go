@@ -273,6 +273,36 @@ func TestGatewaySpecMatchesRoutes(t *testing.T) {
 	}
 }
 
+// TestObservabilityRoutesAreAuthorized: GET /setup is for any signed-in user,
+// and minting a read token needs traces-read.
+func TestObservabilityRoutesAreAuthorized(t *testing.T) {
+	_, public, internal := mountedModule(t, observability.New(memory.New()))
+	perms := map[string][]rbac.Permission{}
+	for _, meta := range public {
+		perms[meta.Pattern] = meta.Perms
+	}
+	assert.Empty(t, perms["GET /m/observability/setup"])
+	assert.Equal(t, []rbac.Permission{observability.TracesRead}, perms["POST /m/observability/read-token"])
+	assert.Len(t, perms, 2)
+	assert.Empty(t, internal)
+}
+
+// TestObservabilityRoutesAreAudited: minting a read token is recorded under
+// its own action, of class credential.
+func TestObservabilityRoutesAreAudited(t *testing.T) {
+	_, public, _ := mountedModule(t, observability.New(memory.New()))
+	var minted bool
+	for _, meta := range public {
+		if meta.Pattern == "POST /m/observability/read-token" {
+			minted = true
+			assert.True(t, meta.Audited)
+			assert.Equal(t, audit.Action("observability:read-tokens.issue"), meta.Action)
+			assert.Equal(t, audit.ClassCredential, meta.Action.Class())
+		}
+	}
+	assert.True(t, minted, "the read-token route is mounted")
+}
+
 func TestObservabilitySpecMatchesRoutes(t *testing.T) {
 	m := observability.New(memory.New())
 	host, _, _ := mountedModule(t, m)

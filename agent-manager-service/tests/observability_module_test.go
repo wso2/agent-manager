@@ -23,12 +23,18 @@ import (
 	"encoding/json"
 	"log/slog"
 	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
 
 	"github.com/wso2/agent-manager/agent-manager-service/api"
 	"github.com/wso2/agent-manager/agent-manager-service/app"
@@ -39,6 +45,8 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/middleware/jwtassertion"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/query"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/store"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/store/memory"
 	"github.com/wso2/agent-manager/agent-manager-service/rbac"
 	"github.com/wso2/agent-manager/agent-manager-service/repositories"
@@ -48,16 +56,18 @@ import (
 const tracesReadScope = "amp:observability:traces-read"
 
 // obsOrg is an organization signed in with the module's permission (full)
-// and without it (limited).
+// and without it (limited), with the project and agent withAgents gives it.
 type obsOrg struct {
-	id, handle    string
-	full, limited http.Handler
+	id, handle         string
+	projectID, agentID string
+	full, limited      http.Handler
 }
 
 // obsWorld is the observability module on the integration database, not yet
 // installed, with two organizations.
 type obsWorld struct {
 	host     *modhost.Host
+	db       *gorm.DB
 	a, b     obsOrg
 	internal http.Handler
 }
@@ -86,7 +96,7 @@ func newObsWorld(t *testing.T) obsWorld {
 		o.limited = api.MakeHTTPHandlerWithModules(params(moduleAuth(o.id, o.handle)), nil, nil, host)
 		return o
 	}
-	w := obsWorld{host: host, a: newOrg(), b: newOrg()}
+	w := obsWorld{host: host, db: database, a: newOrg(), b: newOrg()}
 	full := params(moduleAuth(w.a.id, w.a.handle, tracesReadScope))
 	w.internal = api.MakeInternalHTTPHandlerWithModules(full, host)
 	stop, err := app.StartModules(ctx, host, database, full)
@@ -99,6 +109,66 @@ func newObsWorld(t *testing.T) obsWorld {
 		_ = host.Uninstall(context.Background(), observability.Name, false)
 	})
 	return w
+}
+
+// The project and agent both organizations hold, by the same names.
+const obsProject, obsAgent = "obsproj", "obsagent"
+
+// withAgents gives both organizations the project and agent, and records
+// their IDs.
+func (w *obsWorld) withAgents(t *testing.T) {
+	t.Helper()
+	for _, o := range []*obsOrg{&w.a, &w.b} {
+		code, body := w.call(t, o.full, http.MethodPost, "/api/v1/projects", projectDocument(obsProject, obsProject, nil))
+		require.Equal(t, http.StatusAccepted, code, string(body))
+		code, body = w.call(t, o.full, http.MethodPost, "/api/v1/agents", map[string]any{
+			"apiVersion": "ai-control-plane.choreolabs.com/v1", "kind": "Agent",
+			"metadata": map[string]any{"name": obsAgent, "project": obsProject},
+			"spec": map[string]any{
+				"displayName":  obsAgent,
+				"provisioning": map[string]any{"type": "external"},
+				"agentType":    map[string]any{"type": "external-agent-api"},
+			},
+		})
+		require.Equal(t, http.StatusAccepted, code, string(body))
+		o.projectID, o.agentID = resolveIDs(t, w.db, o.id, obsProject, obsAgent)
+	}
+}
+
+// resolveIDs returns the IDs of the named project and agent in an organization.
+func resolveIDs(t *testing.T, database *gorm.DB, orgID, project, agent string) (string, string) {
+	t.Helper()
+	ctx := modkit.WithOrgID(context.Background(), orgID)
+	core := repositories.NewCoreReadAPI(database)
+	p, err := core.GetProjectByName(ctx, orgID, project)
+	require.NoError(t, err)
+	a, err := core.GetAgentByName(ctx, orgID, project, agent)
+	require.NoError(t, err)
+	return p.ID, a.ID
+}
+
+// mintReadToken asks h for a read token for body.
+func (w obsWorld) mintReadToken(t *testing.T, h http.Handler, body any) (int, observability.ReadToken, http.Header) {
+	t.Helper()
+	req := httptest.NewRequest(http.MethodPost, "/m/observability/read-token", strings.NewReader(mustJSON(t, body)))
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	var tok observability.ReadToken
+	if rec.Code == http.StatusOK {
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &tok))
+	}
+	return rec.Code, tok, rec.Header()
+}
+
+func mustJSON(t *testing.T, v any) string {
+	t.Helper()
+	if s, ok := v.(string); ok {
+		return s
+	}
+	b, err := json.Marshal(v)
+	require.NoError(t, err)
+	return string(b)
 }
 
 // call sends a request to h.
@@ -132,4 +202,91 @@ func TestObservabilitySetup(t *testing.T) {
 	require.NoError(t, w.host.Disable(ctx, observability.Name))
 	code, _ = w.call(t, w.a.full, http.MethodGet, "/m/observability/setup", nil)
 	assert.Equal(t, http.StatusNotFound, code, "after disable")
+}
+
+// TestObservabilityReadTokens: a read token needs traces-read, names a
+// project, agent and environment of the caller's organization only, and is
+// what observability-query accepts: each organization's token reads only its
+// own agent's traces, though both share the names.
+func TestObservabilityReadTokens(t *testing.T) {
+	w := newObsWorld(t)
+	ctx := context.Background()
+	_, err := w.host.Install(ctx, observability.Name, false)
+	require.NoError(t, err)
+	w.withAgents(t)
+	agent := map[string]string{"project": obsProject, "agent": obsAgent}
+
+	code, _, _ := w.mintReadToken(t, w.a.limited, agent)
+	assert.Equal(t, http.StatusForbidden, code, "without traces-read")
+	for name, tc := range map[string]struct {
+		body any
+		want int
+	}{
+		"unknown project":     {map[string]string{"project": "nosuch", "agent": obsAgent}, http.StatusNotFound},
+		"unknown agent":       {map[string]string{"project": obsProject, "agent": "nosuch"}, http.StatusNotFound},
+		"unknown environment": {map[string]string{"project": obsProject, "agent": obsAgent, "environment": "nosuch"}, http.StatusNotFound},
+		"no agent":            {map[string]string{"project": obsProject}, http.StatusBadRequest},
+		"an unknown field":    {map[string]string{"project": obsProject, "agent": obsAgent, "org": w.b.id}, http.StatusBadRequest},
+		"not JSON":            {"project=" + obsProject, http.StatusBadRequest},
+	} {
+		code, _, _ := w.mintReadToken(t, w.a.full, tc.body)
+		assert.Equal(t, tc.want, code, name)
+	}
+
+	minted := map[string]observability.ReadToken{}
+	for _, o := range []obsOrg{w.a, w.b} {
+		code, tok, header := w.mintReadToken(t, o.full, agent)
+		require.Equal(t, http.StatusOK, code)
+		assert.Equal(t, "no-store", header.Get("Cache-Control"))
+		assert.Equal(t, "http://localhost:9098", tok.QueryURL)
+		assert.WithinDuration(t, time.Now().Add(15*time.Minute), tok.ExpiresAt, time.Minute)
+		minted[o.id] = tok
+	}
+
+	// observability-query, holding one trace of each organization's agent,
+	// checks the tokens against the core's public keys.
+	code, jwks := w.call(t, w.a.full, http.MethodGet, "/auth/external/jwks.json", nil)
+	require.Equal(t, http.StatusOK, code, string(jwks))
+	keysFile := filepath.Join(t.TempDir(), "jwks.json")
+	require.NoError(t, os.WriteFile(keysFile, jwks, 0o600))
+	keys, err := query.LoadKeys(keysFile, slog.New(slog.DiscardHandler))
+	require.NoError(t, err)
+	traces := memory.New()
+	at := time.Now().UTC().Add(-time.Hour).Truncate(time.Second)
+	for _, o := range []obsOrg{w.a, w.b} {
+		traces.Add(store.Scope{
+			OrgID: o.id, ProjectID: o.projectID, AgentID: o.agentID,
+			Names: store.Names{Org: o.handle, Project: obsProject, Agent: obsAgent},
+		}, store.Trace{TraceID: "trace-" + o.handle, StartTime: at}, store.SpanDetails{SpanID: "root", StartTime: at})
+	}
+	srv := query.NewServer(traces, keys, nil, slog.New(slog.DiscardHandler)).Handler()
+	window := url.Values{"startTime": {at.Add(-time.Minute).Format(time.RFC3339)}, "endTime": {at.Add(time.Minute).Format(time.RFC3339)}}
+	for _, o := range []obsOrg{w.a, w.b} {
+		code, body := w.call(t, srv, http.MethodGet, "/traces?"+window.Encode(), nil, "Authorization", "Bearer "+minted[o.id].Token)
+		require.Equal(t, http.StatusOK, code, string(body))
+		var list struct {
+			Traces []struct {
+				TraceID string `json:"traceId"`
+			} `json:"traces"`
+		}
+		require.NoError(t, json.Unmarshal(body, &list))
+		require.Len(t, list.Traces, 1, string(body))
+		assert.Equal(t, "trace-"+o.handle, list.Traces[0].TraceID, "a token reads only its organization's agent")
+	}
+	code, _ = w.call(t, srv, http.MethodGet, "/traces?organization="+w.b.handle+"&"+window.Encode(), nil, "Authorization", "Bearer "+minted[w.a.id].Token)
+	assert.Equal(t, http.StatusForbidden, code, "another organization's name in the query")
+
+	// A token for an environment reads only that environment, and names it.
+	envs, err := repositories.NewCoreReadAPI(w.db).ListEnvironments(modkit.WithOrgID(ctx, w.a.id), w.a.id)
+	require.NoError(t, err)
+	require.NotEmpty(t, envs, "an organization has an environment")
+	code, tok, _ := w.mintReadToken(t, w.a.full, map[string]string{"project": obsProject, "agent": obsAgent, "environment": envs[0].Name})
+	require.Equal(t, http.StatusOK, code)
+	code, _ = w.call(t, srv, http.MethodGet, "/traces?environment="+url.QueryEscape(envs[0].Name)+"&"+window.Encode(), nil, "Authorization", "Bearer "+tok.Token)
+	assert.Equal(t, http.StatusOK, code)
+
+	// Disabled, the route is gone and tokens are no longer minted.
+	require.NoError(t, w.host.Disable(ctx, observability.Name))
+	code, _, _ = w.mintReadToken(t, w.a.full, agent)
+	assert.Equal(t, http.StatusNotFound, code)
 }

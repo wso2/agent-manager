@@ -1,7 +1,7 @@
 /*
 Observability module API
 
-The observability module's control routes, under `/m/observability`. Trace content is never served here: the console and amctl read traces from observability-query, at the query URL `GET /setup` gives.  The routes exist only while the module is active: they answer 404 before it is installed and after it is disabled.
+The observability module's control routes, under `/m/observability`. Trace content is never served here: the console and amctl read traces from observability-query, at the query URL `GET /setup` gives, with a read token from `POST /read-token`.  The routes exist only while the module is active: they answer 404 before it is installed and after it is disabled.
 
 API version: 1.0.0
 */
@@ -48,6 +48,8 @@ type APIClient struct {
 
 	// API Services
 
+	ReadTokensAPI *ReadTokensAPIService
+
 	SetupAPI *SetupAPIService
 }
 
@@ -67,6 +69,7 @@ func NewAPIClient(cfg *Configuration) *APIClient {
 	c.common.client = c
 
 	// API Services
+	c.ReadTokensAPI = (*ReadTokensAPIService)(&c.common)
 	c.SetupAPI = (*SetupAPIService)(&c.common)
 
 	return c

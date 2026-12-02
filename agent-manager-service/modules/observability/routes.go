@@ -85,6 +85,8 @@ func agentSetup(config func(string) string) (AgentSetup, error) {
 func observabilityControlRoutes(rt modkit.Runtime, setup AgentSetup) {
 	// Any signed-in user of the organization, as the Set up agent drawer needs.
 	rt.Handle(http.MethodGet, "/setup", "", setup.getSetup)
+	rt.Handle(http.MethodPost, "/read-token", PermTracesRead, readTokens{rt: rt, queryURL: setup.QueryURL}.mint,
+		modkit.Audit(auditReadToken))
 }
 
 // getSetup serves GET /setup.
