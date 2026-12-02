@@ -178,7 +178,7 @@ type conditionRow struct {
 	PlanID        string
 	ConditionID   string
 	ConditionType string
-	Params        string
+	Params        []byte
 }
 
 const planColumns = `id, org_id, handle, display_name, description, status, expiry_time, created_by, updated_by, ` +
@@ -337,7 +337,7 @@ func (s *planService) withConditions(tx *gorm.DB, orgID string, rows []planRow) 
 	}
 	byPlan := map[string][]Condition{}
 	for _, c := range conds {
-		byPlan[c.PlanID] = append(byPlan[c.PlanID], Condition{ID: c.ConditionID, Type: c.ConditionType, Params: []byte(c.Params)})
+		byPlan[c.PlanID] = append(byPlan[c.PlanID], Condition{ID: c.ConditionID, Type: c.ConditionType, Params: c.Params})
 	}
 	for _, r := range rows {
 		out = append(out, s.planFrom(r, byPlan[r.ID]))
@@ -665,7 +665,7 @@ func checkDescription(description string) error {
 func insertConditions(tx *gorm.DB, orgID, planID string, conditions []Condition) error {
 	for i, c := range conditions {
 		if err := tx.Exec(`INSERT INTO mod_ai_hub_subscription_plan_conditions (org_id, plan_id, condition_id, condition_type, `+
-			`params, sort_order) VALUES (?, ?, ?, ?, ?, ?)`, orgID, planID, c.ID, c.Type, string(c.Params), i).Error; err != nil {
+			`params, sort_order) VALUES (?, ?, ?, ?, ?, ?)`, orgID, planID, c.ID, c.Type, []byte(c.Params), i).Error; err != nil {
 			return fmt.Errorf("insert condition %s: %w", c.ID, err)
 		}
 	}

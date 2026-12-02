@@ -25,11 +25,10 @@ CREATE TABLE mod_ai_hub_subscription_plan_conditions (
     plan_id TEXT NOT NULL,
     condition_id TEXT NOT NULL,
     condition_type TEXT NOT NULL,
-    params TEXT NOT NULL,
+    params BLOB NOT NULL,
     sort_order INTEGER NOT NULL,
     CONSTRAINT pk_mod_ai_hub_subscription_plan_conditions PRIMARY KEY (plan_id, condition_id),
-    CONSTRAINT fk_mod_ai_hub_subscription_plan_conditions_org_id_plan_id FOREIGN KEY (org_id, plan_id) REFERENCES mod_ai_hub_subscription_plans (org_id, id) ON DELETE CASCADE,
-    CONSTRAINT ck_mod_ai_hub_subscription_plan_conditions_1 CHECK (json_valid(params))
+    CONSTRAINT fk_mod_ai_hub_subscription_plan_conditions_org_id_plan_id FOREIGN KEY (org_id, plan_id) REFERENCES mod_ai_hub_subscription_plans (org_id, id) ON DELETE CASCADE
 );
 
 CREATE TABLE mod_ai_hub_subscriptions (

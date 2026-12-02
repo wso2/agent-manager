@@ -40,7 +40,7 @@ tables:
       - {name: plan_id, type: id}
       - {name: condition_id, type: text, size: 63}
       - {name: condition_type, type: text, size: 40}
-      - {name: params, type: json}
+      - {name: params, type: binary}
       - {name: sort_order, type: int}
     primary_key: [plan_id, condition_id]
     foreign_keys:
