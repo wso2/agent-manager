@@ -4869,6 +4869,14 @@ paths:
         description: Only Models placed on this gateway (UUID)
         schema:
           type: string
+      - name: deployed
+        in: query
+        description: >-
+          true keeps the Models deployed on at least one gateway (a deploy the gateway acknowledged), false the
+          others (not placed, still deploying, or failed everywhere). For the Model picker of an agent's
+          configuration and the list's deployment filter.
+        schema:
+          type: boolean
       responses:
         '200':
           description: A page of Models
@@ -6217,6 +6225,10 @@ components:
       - "$ref": "#/components/schemas/ResourceStatus"
       - type: object
         properties:
+          modelCount:
+            type: integer
+            format: int32
+            description: How many of the organization's Models name the endpoint
           reserved:
             type: boolean
             description: True for `openai`, provisioned by each gateway and read-only here

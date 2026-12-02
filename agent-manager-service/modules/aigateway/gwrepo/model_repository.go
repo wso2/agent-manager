@@ -221,6 +221,15 @@ func (r *ModelRepo) ListModels(
 		}
 		q = q.Where("mod_ai_gateway_models.id IN ?", filter.ModelIDs)
 	}
+	if filter.Deployed != nil {
+		deployed := db.Table("mod_ai_gateway_artifact_gateway_status").Select("artifact_id").
+			Where("org_id = ? AND status = ? AND status_desired = ?", ouID, gwmodels.DeploymentStatusDeployed, gwmodels.DeploymentStatusDeployed)
+		if *filter.Deployed {
+			q = q.Where("mod_ai_gateway_models.id IN (?)", deployed)
+		} else {
+			q = q.Where("mod_ai_gateway_models.id NOT IN (?)", deployed)
+		}
+	}
 	var all []*gwmodels.Model
 	if err := q.Preload("Artifact").Order("a.created_at DESC").Find(&all).Error; err != nil {
 		return nil, 0, fmt.Errorf("failed to list models: %w", err)

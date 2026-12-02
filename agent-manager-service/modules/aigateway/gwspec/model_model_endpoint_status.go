@@ -26,6 +26,8 @@ type ModelEndpointStatus struct {
 	Gateways []DeploymentSummary `json:"gateways,omitempty"`
 	// Non-fatal findings from the last reconcile - the resource is live, but something about it is worth surfacing. Empty or absent means none.
 	Warnings []string `json:"warnings,omitempty"`
+	// How many of the organization's Models name the endpoint
+	ModelCount *int32 `json:"modelCount,omitempty"`
 	// True for `openai`, provisioned by each gateway and read-only here
 	Reserved *bool `json:"reserved,omitempty"`
 	// Where clients call the endpoint, per gateway
@@ -145,6 +147,38 @@ func (o *ModelEndpointStatus) SetWarnings(v []string) {
 	o.Warnings = v
 }
 
+// GetModelCount returns the ModelCount field value if set, zero value otherwise.
+func (o *ModelEndpointStatus) GetModelCount() int32 {
+	if o == nil || IsNil(o.ModelCount) {
+		var ret int32
+		return ret
+	}
+	return *o.ModelCount
+}
+
+// GetModelCountOk returns a tuple with the ModelCount field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *ModelEndpointStatus) GetModelCountOk() (*int32, bool) {
+	if o == nil || IsNil(o.ModelCount) {
+		return nil, false
+	}
+	return o.ModelCount, true
+}
+
+// HasModelCount returns a boolean if a field has been set.
+func (o *ModelEndpointStatus) HasModelCount() bool {
+	if o != nil && !IsNil(o.ModelCount) {
+		return true
+	}
+
+	return false
+}
+
+// SetModelCount gets a reference to the given int32 and assigns it to the ModelCount field.
+func (o *ModelEndpointStatus) SetModelCount(v int32) {
+	o.ModelCount = &v
+}
+
 // GetReserved returns the Reserved field value if set, zero value otherwise.
 func (o *ModelEndpointStatus) GetReserved() bool {
 	if o == nil || IsNil(o.Reserved) {
@@ -227,6 +261,9 @@ func (o ModelEndpointStatus) ToMap() (map[string]interface{}, error) {
 	}
 	if !IsNil(o.Warnings) {
 		toSerialize["warnings"] = o.Warnings
+	}
+	if !IsNil(o.ModelCount) {
+		toSerialize["modelCount"] = o.ModelCount
 	}
 	if !IsNil(o.Reserved) {
 		toSerialize["reserved"] = o.Reserved

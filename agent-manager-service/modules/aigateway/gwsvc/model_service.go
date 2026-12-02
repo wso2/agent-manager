@@ -121,6 +121,8 @@ type ModelEndpointView struct {
 	Placement []gwmodels.DeploymentSummary
 	// Affected lists the agent bindings a forced update broke; empty otherwise.
 	Affected []gwerr.BoundAgentUse
+	// ModelCount is how many of the organization's Models name the endpoint.
+	ModelCount int
 }
 
 // ModelEndpointBaseURL is where clients call an endpoint on one gateway.
@@ -985,14 +987,46 @@ func (s *ModelService) getStoredEndpoint(ctx context.Context, ouID, endpointID s
 
 // GetModelEndpoint returns an endpoint by UUID or handle; `openai` is the reserved, gateway-provisioned one.
 func (s *ModelService) GetModelEndpoint(ctx context.Context, ouID, endpointID string) (*ModelEndpointView, error) {
+	var v *ModelEndpointView
+	var err error
 	if endpointID == gwmodels.DefaultModelEndpointHandle {
-		return s.defaultEndpoint(ctx, ouID, nil)
+		v, err = s.defaultEndpoint(ctx, ouID, nil)
+	} else {
+		var e *gwmodels.ModelEndpoint
+		if e, err = s.getStoredEndpoint(ctx, ouID, endpointID); err != nil {
+			return nil, err
+		}
+		v, err = s.endpointView(ctx, ouID, e, nil)
 	}
-	e, err := s.getStoredEndpoint(ctx, ouID, endpointID)
 	if err != nil {
 		return nil, err
 	}
-	return s.endpointView(ctx, ouID, e, nil)
+	if err := s.countModels(ctx, ouID, []*ModelEndpointView{v}); err != nil {
+		return nil, err
+	}
+	return v, nil
+}
+
+// countModels sets each endpoint's ModelCount: the Models of the organization that name it.
+func (s *ModelService) countModels(ctx context.Context, ouID string, views []*ModelEndpointView) error {
+	models, _, err := s.repo.ListModels(ctx, ouID, gwmodels.ModelListFilter{}, 10000, 0)
+	if err != nil {
+		return err
+	}
+	counts := map[string]int{}
+	for _, m := range models {
+		for _, e := range m.Configuration.Endpoints {
+			counts[e]++
+		}
+	}
+	for _, v := range views {
+		handle := gwmodels.DefaultModelEndpointHandle
+		if v.Endpoint != nil {
+			handle = v.Endpoint.Configuration.Handle
+		}
+		v.ModelCount = counts[handle]
+	}
+	return nil
 }
 
 func (s *ModelService) endpointView(ctx context.Context, ouID string, e *gwmodels.ModelEndpoint, env *uuid.UUID) (*ModelEndpointView, error) {
@@ -1105,6 +1139,9 @@ func (s *ModelService) ListModelEndpoints(ctx context.Context, ouID string, env 
 			return nil, 0, err
 		}
 		out = append(out, v)
+	}
+	if err := s.countModels(ctx, ouID, out); err != nil {
+		return nil, 0, err
 	}
 	return out, total + 1, nil
 }

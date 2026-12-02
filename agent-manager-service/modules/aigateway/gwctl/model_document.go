@@ -192,6 +192,8 @@ func modelEndpointDocument(v *gwsvc.ModelEndpointView) gwspec.ModelEndpointDocum
 		status.BaseUrls = append(status.BaseUrls, gwspec.ModelEndpointBaseUrl{GatewayId: b.GatewayID, GatewayName: strPtr(b.GatewayName), Url: b.URL})
 	}
 	sort.Slice(status.BaseUrls, func(i, j int) bool { return status.BaseUrls[i].Url < status.BaseUrls[j].Url })
+	count := int32(v.ModelCount)
+	status.ModelCount = &count
 	enabled := true
 	if v.Endpoint == nil {
 		reserved := true

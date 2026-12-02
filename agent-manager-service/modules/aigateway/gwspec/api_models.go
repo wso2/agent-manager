@@ -939,6 +939,7 @@ type ApiListModelsRequest struct {
 	provider   *string
 	endpoint   *string
 	gateway    *string
+	deployed   *bool
 }
 
 func (r ApiListModelsRequest) Limit(limit int32) ApiListModelsRequest {
@@ -966,6 +967,12 @@ func (r ApiListModelsRequest) Endpoint(endpoint string) ApiListModelsRequest {
 // Only Models placed on this gateway (UUID)
 func (r ApiListModelsRequest) Gateway(gateway string) ApiListModelsRequest {
 	r.gateway = &gateway
+	return r
+}
+
+// true keeps the Models deployed on at least one gateway (a deploy the gateway acknowledged), false the others (not placed, still deploying, or failed everywhere). For the Model picker of an agent&#39;s configuration and the list&#39;s deployment filter.
+func (r ApiListModelsRequest) Deployed(deployed bool) ApiListModelsRequest {
+	r.deployed = &deployed
 	return r
 }
 
@@ -1024,6 +1031,9 @@ func (a *ModelsAPIService) ListModelsExecute(r ApiListModelsRequest) (*ModelList
 	}
 	if r.gateway != nil {
 		parameterAddToHeaderOrQuery(localVarQueryParams, "gateway", r.gateway, "")
+	}
+	if r.deployed != nil {
+		parameterAddToHeaderOrQuery(localVarQueryParams, "deployed", r.deployed, "")
 	}
 	// to determine the Content-Type header
 	localVarHTTPContentTypes := []string{}

@@ -517,3 +517,23 @@ func TestDeleteBoundModelListsAgents(t *testing.T) {
 		t.Fatalf("uses %+v, message %q", bound.Uses, err.Error())
 	}
 }
+
+func TestEndpointModelCount(t *testing.T) {
+	repo := modelTestRepo(false)
+	repo.ListModelsFunc = func(context.Context, string, gwmodels.ModelListFilter, int, int) ([]*gwmodels.Model, int64, error) {
+		return []*gwmodels.Model{
+			{Configuration: gwmodels.ModelConfig{Endpoints: []string{"openai", "partners"}}},
+			{Configuration: gwmodels.ModelConfig{Endpoints: []string{"openai"}}},
+		}, 2, nil
+	}
+	s := &ModelService{repo: repo}
+	def := &ModelEndpointView{}
+	partners := &ModelEndpointView{Endpoint: &gwmodels.ModelEndpoint{Configuration: gwmodels.ModelEndpointConfig{Handle: "partners"}}}
+	unused := &ModelEndpointView{Endpoint: &gwmodels.ModelEndpoint{Configuration: gwmodels.ModelEndpointConfig{Handle: "edge"}}}
+	if err := s.countModels(context.Background(), "org", []*ModelEndpointView{def, partners, unused}); err != nil {
+		t.Fatal(err)
+	}
+	if def.ModelCount != 2 || partners.ModelCount != 1 || unused.ModelCount != 0 {
+		t.Fatalf("counts: openai %d, partners %d, edge %d", def.ModelCount, partners.ModelCount, unused.ModelCount)
+	}
+}

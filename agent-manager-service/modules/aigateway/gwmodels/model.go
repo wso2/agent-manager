@@ -186,6 +186,9 @@ type ModelListFilter struct {
 	Endpoint   string
 	// ModelIDs, when non-nil, keeps only these Models (e.g. those deployed in an environment).
 	ModelIDs []uuid.UUID
+	// Deployed, when set, keeps the Models deployed on at least one gateway (a deploy the gateway acked and that
+	// is still meant to be there), or, when false, the others.
+	Deployed *bool
 }
 
 // ModelProviderRef is a provider as a Model or a list item shows it.

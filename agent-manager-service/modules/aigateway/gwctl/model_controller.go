@@ -314,6 +314,14 @@ func (c *modelController) ListModels(w http.ResponseWriter, r *http.Request) {
 		filter.ProviderID = &id
 	}
 	filter.Endpoint = q.Get("endpoint")
+	if d := q.Get("deployed"); d != "" {
+		deployed, err := strconv.ParseBool(d)
+		if err != nil {
+			httpx.WriteErrorResponseWithReason(w, http.StatusBadRequest, "deployed must be true or false", "", httpx.ErrCodeValidation)
+			return
+		}
+		filter.Deployed = &deployed
+	}
 	var gateway *string
 	if g := q.Get("gateway"); g != "" {
 		gateway = &g
