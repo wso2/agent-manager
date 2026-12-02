@@ -25,6 +25,7 @@ import (
 	"slices"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/obsproto"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/store"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/store/clickhouse"
 )
@@ -77,8 +78,25 @@ func (module) Manifest() modkit.Manifest {
 		UI: &modkit.UI{Pages: []modkit.Page{
 			{ID: "ai-observability/traces", Permission: PermTracesRead},
 		}},
-		Settings: slices.Concat(controlSettings, storeSettings),
+		Workloads: workloads,
+		Settings:  slices.Concat(controlSettings, storeSettings),
 	}
+}
+
+// QueryWorkload is observability-query, the data plane's query service.
+const QueryWorkload = "observability-query"
+
+// workloads is observability-query, the only data-plane container that
+// heartbeats. It is required: the module is degraded while none is connected.
+// The collector and the key refresher send no heartbeat, so they aren't
+// workloads.
+var workloads = []modkit.WorkloadSpec{
+	{
+		Name: QueryWorkload, Kind: modkit.WorkloadService, Trusted: true, Required: true,
+		Scopes:      []string{obsproto.ScopeTracesDelete, obsproto.ScopeHealthReport},
+		Protocols:   []string{obsproto.Protocol},
+		Description: "Serves trace content to read tokens, deletes a deleted agent's spans and reports the trace store's health; the only holder of the store's reader and cleaner logins",
+	},
 }
 
 // storeSettings are the trace store's settings.

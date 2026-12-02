@@ -20,6 +20,7 @@ package tests
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"log/slog"
 	"net/http"
@@ -38,6 +39,7 @@ import (
 
 	"github.com/wso2/agent-manager/agent-manager-service/api"
 	"github.com/wso2/agent-manager/agent-manager-service/app"
+	"github.com/wso2/agent-manager/agent-manager-service/audit"
 	"github.com/wso2/agent-manager/agent-manager-service/config"
 	"github.com/wso2/agent-manager/agent-manager-service/coreext"
 	"github.com/wso2/agent-manager/agent-manager-service/db"
@@ -45,6 +47,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/middleware/jwtassertion"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/obsproto"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/query"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/store"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/store/memory"
@@ -289,4 +292,47 @@ func TestObservabilityReadTokens(t *testing.T) {
 	require.NoError(t, w.host.Disable(ctx, observability.Name))
 	code, _, _ = w.mintReadToken(t, w.a.full, agent)
 	assert.Equal(t, http.StatusNotFound, code)
+}
+
+// TestObservabilityQueryWorkload: the module is degraded until an
+// observability-query instance heartbeats with its credential; its token then
+// carries its scopes, never traces.read.
+func TestObservabilityQueryWorkload(t *testing.T) {
+	w := newObsWorld(t)
+	ctx := context.Background()
+	_, err := w.host.Install(ctx, observability.Name, false)
+	require.NoError(t, err)
+
+	h, err := w.host.Health(ctx, observability.Name)
+	require.NoError(t, err)
+	assert.Equal(t, "degraded", h.Status)
+	names := map[string]bool{}
+	for _, wl := range h.Workloads {
+		names[wl.Name] = wl.Required
+	}
+	assert.Equal(t, map[string]bool{observability.QueryWorkload: true}, names)
+
+	cred, err := w.host.IssueCredential(audit.WithRecorder(ctx, audit.NewNoopRecorder()),
+		observability.Name, observability.QueryWorkload, observability.QueryWorkload)
+	require.NoError(t, err)
+	code, body := w.call(t, w.internal, http.MethodPost, "/api/internal/v1/workloads/heartbeat",
+		map[string]string{"credential": cred.Secret, "protocol": obsproto.Protocol, "instance": "q-0", "version": "test"})
+	require.Equal(t, http.StatusOK, code, string(body))
+	var beat struct {
+		Token string `json:"token"`
+	}
+	require.NoError(t, json.Unmarshal(body, &beat))
+	payload, err := base64.RawURLEncoding.DecodeString(strings.Split(beat.Token, ".")[1])
+	require.NoError(t, err)
+	var claims struct {
+		Scope string `json:"scope"`
+		Wl    string `json:"wl"`
+	}
+	require.NoError(t, json.Unmarshal(payload, &claims))
+	assert.Equal(t, obsproto.ScopeTracesDelete+" "+obsproto.ScopeHealthReport, claims.Scope)
+	assert.Equal(t, observability.QueryWorkload, claims.Wl)
+
+	h, err = w.host.Health(ctx, observability.Name)
+	require.NoError(t, err)
+	assert.Equal(t, "ok", h.Status, h.Reasons)
 }
