@@ -35,7 +35,7 @@ paths:
         Lists the agent's traces whose root span starts in the window, by start time, then
         trace ID. Set filters combine with AND. To read the next page, send the previous
         page's `pagination.nextCursor` as `cursor` with the same read token's scope, window,
-        sort and filters. `include` is ignored.
+        sort and filters. Every trace has its models, tools, failed tools and MCP servers.
       operationId: listTraces
       parameters:
         - $ref: "#/components/parameters/organization"
@@ -61,6 +61,13 @@ paths:
         - $ref: "#/components/parameters/toolError"
         - $ref: "#/components/parameters/mcpServer"
         - $ref: "#/components/parameters/missing"
+        - name: include
+          in: query
+          description: |
+            Accepted for compatibility with the Agent Manager Observer, and has no effect: every
+            trace has its `models`, `tools`, `failedTools` and `mcpServers`.
+          schema:
+            type: string
         - name: cursor
           in: query
           description: |
@@ -456,7 +463,8 @@ components:
 
     TraceOverview:
       type: object
-      required: [traceId, rootSpanId, rootSpanName, rootSpanKind, startTime, endTime, durationInNanos, spanCount]
+      required: [traceId, rootSpanId, rootSpanName, rootSpanKind, startTime, endTime, durationInNanos, spanCount,
+        models, tools, failedTools, mcpServers]
       properties:
         traceId:
           type: string
@@ -498,6 +506,38 @@ components:
           description: |
             The root span's output, else its first non-LLM child's, else the last LLM span's
             answer. Absent when the trace has none.
+        models:
+          type: array
+          maxItems: 10
+          description: |
+            The models of the trace's LLM spans, as the model filter reads them: sorted, the
+            first 10. Empty when there are none.
+          items:
+            type: string
+        tools:
+          type: array
+          maxItems: 10
+          description: |
+            The tools the trace calls, as the tool filter reads them: sorted, the first 10.
+            Empty when there are none.
+          items:
+            type: string
+        failedTools:
+          type: array
+          maxItems: 10
+          description: |
+            The tools with a failed call, as `toolError` reads them: sorted, the first 10.
+            Empty when there are none.
+          items:
+            type: string
+        mcpServers:
+          type: array
+          maxItems: 10
+          description: |
+            The MCP servers the trace connects to, as the mcpServer filter reads them: sorted,
+            the first 10. Empty when there are none.
+          items:
+            type: string
 
     TraceStatus:
       type: object

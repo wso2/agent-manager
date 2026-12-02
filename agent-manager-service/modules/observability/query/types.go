@@ -67,6 +67,11 @@ type TraceOverview struct {
 	Input           any          `json:"input,omitempty"`
 	Output          any          `json:"output,omitempty"`
 	ConversationID  string       `json:"conversationId,omitempty"`
+	// Models, Tools, FailedTools and MCPServers are sent on every trace, empty when it has none.
+	Models      []string `json:"models"`
+	Tools       []string `json:"tools"`
+	FailedTools []string `json:"failedTools"`
+	MCPServers  []string `json:"mcpServers"`
 }
 
 // TraceExportResponse is the body of the trace export.

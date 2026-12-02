@@ -231,6 +231,8 @@ func overview(t store.Trace) TraceOverview {
 		StartTime:    formatTime(t.StartTime), EndTime: formatTime(t.EndTime),
 		DurationInNanos: t.DurationNs, SpanCount: t.SpanCount,
 		ConversationID: t.ConversationID,
+		Models:         orEmpty(t.Models), Tools: orEmpty(t.Tools),
+		FailedTools: orEmpty(t.FailedTools), MCPServers: orEmpty(t.MCPServers),
 	}
 	if t.Status != nil {
 		o.Status = &TraceStatus{ErrorCount: t.Status.ErrorCount}
@@ -248,6 +250,14 @@ func overview(t store.Trace) TraceOverview {
 		o.Output = t.Output
 	}
 	return o
+}
+
+// orEmpty is names, or an empty list for none.
+func orEmpty(names []string) []string {
+	if names == nil {
+		return []string{}
+	}
+	return names
 }
 
 // toSpan is a span with its attributes, in the observer's shape.

@@ -332,6 +332,65 @@ func TestTraceOverviewJSON(t *testing.T) {
 	}
 }
 
+// The list and the export send each trace's models, tools, failed tools and
+// MCP servers, as empty lists when it has none; the list ignores include.
+func TestTraceNamesJSON(t *testing.T) {
+	traces := memory.New()
+	at := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
+	traces.Add(botScope, store.Trace{TraceID: "named", StartTime: at, SpanCount: 4},
+		store.SpanDetails{SpanID: "r", SpanName: "invoke_agent bot", StartTime: at},
+		store.SpanDetails{
+			SpanID: "c", ParentSpanID: "r", SpanName: "chat gpt-4o", StartTime: at,
+			Attributes: map[string]any{"gen_ai.response.model": "gpt-4o"},
+		},
+		store.SpanDetails{SpanID: "t", ParentSpanID: "r", SpanName: "execute_tool search", StartTime: at, Status: &store.SpanStatus{Code: "Error"}},
+		store.SpanDetails{
+			SpanID: "m", ParentSpanID: "r", SpanName: "initialize.mcp", StartTime: at,
+			Attributes: map[string]any{"traceloop.entity.output": `{"serverInfo":{"name":"github"}}`},
+		})
+	traces.Add(botScope, store.Trace{TraceID: "bare", StartTime: at.Add(time.Second), SpanCount: 1},
+		store.SpanDetails{SpanID: "r", SpanName: "invoke_agent bot", StartTime: at.Add(time.Second)})
+	traces.Add(botScope, store.Trace{TraceID: "no-spans", StartTime: at.Add(2 * time.Second)})
+	h := handlers{traces: traces, log: slog.New(slog.DiscardHandler)}
+
+	none := map[string]string{"models": "[]", "tools": "[]", "failedTools": "[]", "mcpServers": "[]"}
+	want := map[string]map[string]string{
+		"named":    {"models": `["gpt-4o"]`, "tools": `["search"]`, "failedTools": `["search"]`, "mcpServers": `["github"]`},
+		"bare":     none,
+		"no-spans": none,
+	}
+	for name, target := range map[string]struct {
+		route http.HandlerFunc
+		query string
+	}{
+		"list":         {h.listTraces, testWindow},
+		"list include": {h.listTraces, "include=models,tools,mcpServers&" + testWindow},
+		"list bogus":   {h.listTraces, "include=bogus&" + testWindow},
+		"export":       {h.exportTraces, testWindow},
+	} {
+		w := serve(target.route, botScope, "/?"+target.query)
+		if w.Code != http.StatusOK {
+			t.Fatalf("%s = %d %s, want 200", name, w.Code, w.Body.String())
+		}
+		var raw struct{ Traces []map[string]json.RawMessage }
+		if err := json.Unmarshal(w.Body.Bytes(), &raw); err != nil {
+			t.Fatal(err)
+		}
+		got := map[string]map[string]string{}
+		for _, tr := range raw.Traces {
+			var id string
+			_ = json.Unmarshal(tr["traceId"], &id)
+			got[id] = map[string]string{}
+			for k := range none {
+				got[id][k] = string(tr[k])
+			}
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("%s sent %v, want %v", name, got, want)
+		}
+	}
+}
+
 func TestUnencodableSpanIsA500(t *testing.T) {
 	traces := memory.New()
 	traces.Add(botScope, store.Trace{TraceID: "t"},
