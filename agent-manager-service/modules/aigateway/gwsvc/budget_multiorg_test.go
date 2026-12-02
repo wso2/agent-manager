@@ -433,7 +433,7 @@ func TestMultiOrg_CoalescedUsageIsKeptPerOrg(t *testing.T) {
 }
 
 func moResource(dpid, name, extra string) gwmodels.GatewayResourceItem {
-	doc := fmt.Sprintf(`{"apiVersion":"gateway.api-platform.wso2.com/v1","kind":"Budget","metadata":{"name":%q%s},`+
+	doc := fmt.Sprintf(`{"apiVersion":"gateway.api-platform.choreolabs.com/v1","kind":"Budget","metadata":{"name":%q%s},`+
 		`"spec":{"status":"active","limit":{"amount":"50","period":"month","action":"allow"},"filters":[],"exemptions":[]}}`, name, extra)
 	return gwmodels.GatewayResourceItem{DPID: dpid, Configuration: json.RawMessage(doc)}
 }

@@ -6477,7 +6477,7 @@ components:
       properties:
         apiVersion:
           type: string
-          enum: [gateway.api-platform.wso2.com/v1]
+          enum: [gateway.api-platform.choreolabs.com/v1]
         kind:
           type: string
           enum: [Budget]
@@ -6488,7 +6488,7 @@ components:
         status:
           $ref: "#/components/schemas/BudgetServerStatus"
       example:
-        apiVersion: gateway.api-platform.wso2.com/v1
+        apiVersion: gateway.api-platform.choreolabs.com/v1
         kind: Budget
         metadata:
           name: api-platform-per-agent-openai

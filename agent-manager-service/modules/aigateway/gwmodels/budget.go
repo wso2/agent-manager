@@ -138,7 +138,7 @@ const KindBudget = "Budget"
 const BudgetFilterLLMProvider = "llmProvider"
 
 // BudgetAPIVersion is the Budget kind's apiVersion.
-const BudgetAPIVersion = "gateway.api-platform.wso2.com/v1"
+const BudgetAPIVersion = "gateway.api-platform.choreolabs.com/v1"
 
 // BudgetDocument is a budget as stored, as a gateway stores it: the Budget kind as
 // received.

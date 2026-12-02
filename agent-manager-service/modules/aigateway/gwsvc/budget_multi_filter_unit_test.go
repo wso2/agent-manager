@@ -223,7 +223,7 @@ func TestGatewayResourceSync_KeepsRepeatedFiltersAsSent(t *testing.T) {
 	svc := NewGatewayResourceSyncService(gatewayRepoFor(gw, nil), repo, nil)
 
 	doc, err := json.Marshal(map[string]any{
-		"apiVersion": "gateway.api-platform.wso2.com/v1", "kind": "Budget",
+		"apiVersion": "gateway.api-platform.choreolabs.com/v1", "kind": "Budget",
 		"metadata": map[string]any{"name": "two-projects"},
 		"spec": map[string]any{
 			"limit": map[string]any{"amount": "10.00", "period": "day", "action": "block"},

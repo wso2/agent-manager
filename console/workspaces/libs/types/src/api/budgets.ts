@@ -20,7 +20,7 @@ import type { ListQuery, OrgPathParams, PaginationMeta } from "./common";
 
 // Budgets and AI costs (agent-manager-service/modules/aigateway/api/openapi.yaml).
 
-export const BUDGET_API_VERSION = "gateway.api-platform.wso2.com/v1";
+export const BUDGET_API_VERSION = "gateway.api-platform.choreolabs.com/v1";
 
 export type BudgetPeriod = "day" | "week" | "month";
 export type BudgetAction = "block" | "allow";

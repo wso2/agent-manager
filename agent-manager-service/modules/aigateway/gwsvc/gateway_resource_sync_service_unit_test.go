@@ -45,7 +45,7 @@ func gatewayRepoFor(gw *gwmodels.Gateway, err error) *gwrepomocks.GatewayReposit
 
 func budgetItem(id, kind, name string) gwmodels.GatewayResourceItem {
 	doc, _ := json.Marshal(map[string]any{
-		"apiVersion": "gateway.api-platform.wso2.com/v1", "kind": kind,
+		"apiVersion": "gateway.api-platform.choreolabs.com/v1", "kind": kind,
 		"metadata": map[string]any{"name": name}, "spec": map[string]any{},
 	})
 	now := time.Date(2026, 11, 13, 9, 0, 0, 0, time.UTC)

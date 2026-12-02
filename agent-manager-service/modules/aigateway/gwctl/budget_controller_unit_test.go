@@ -47,7 +47,7 @@ func (k *kindCapturingBudgets) Update(_ context.Context, _, _ string, kind gwspe
 	return &kind, nil
 }
 
-const budgetKindYAML = `apiVersion: gateway.api-platform.wso2.com/v1
+const budgetKindYAML = `apiVersion: gateway.api-platform.choreolabs.com/v1
 kind: Budget
 metadata:
   name: api-platform-agents
@@ -63,7 +63,7 @@ status:
 `
 
 func TestBudgetController_TakesTheKindAsYAMLOrJSON(t *testing.T) {
-	json := `{"apiVersion":"gateway.api-platform.wso2.com/v1","kind":"Budget","metadata":{"name":"api-platform-agents"},` +
+	json := `{"apiVersion":"gateway.api-platform.choreolabs.com/v1","kind":"Budget","metadata":{"name":"api-platform-agents"},` +
 		`"spec":{"limit":{"amount":"100.00","period":"month","action":"block"}}}`
 	for _, tc := range []struct{ name, contentType, body string }{
 		{"yaml", "application/yaml", budgetKindYAML},

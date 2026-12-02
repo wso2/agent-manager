@@ -259,13 +259,13 @@ func (e AgentModelConfigDocumentKind) Valid() bool {
 
 // Defines values for BudgetApiVersion.
 const (
-	GatewayApiPlatformWso2Comv1 BudgetApiVersion = "gateway.api-platform.wso2.com/v1"
+	GatewayApiPlatformChoreolabsComv1 BudgetApiVersion = "gateway.api-platform.choreolabs.com/v1"
 )
 
 // Valid indicates whether the value is a known member of the BudgetApiVersion enum.
 func (e BudgetApiVersion) Valid() bool {
 	switch e {
-	case GatewayApiPlatformWso2Comv1:
+	case GatewayApiPlatformChoreolabsComv1:
 		return true
 	default:
 		return false

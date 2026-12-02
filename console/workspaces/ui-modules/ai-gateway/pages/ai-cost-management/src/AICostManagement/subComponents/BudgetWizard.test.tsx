@@ -324,7 +324,7 @@ describe("BudgetWizard (create)", () => {
 
 describe("BudgetWizard (edit)", () => {
   const stored: Budget = {
-    apiVersion: "gateway.api-platform.wso2.com/v1",
+    apiVersion: "gateway.api-platform.choreolabs.com/v1",
     kind: "Budget",
     metadata: { name: "org-monthly", labels: ["finance"] },
     spec: {
