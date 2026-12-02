@@ -315,11 +315,14 @@ agentManagerService:
       # keyManager.audience must admit it while resource is empty.
       clientId: "amp-shadow-scan-client"
       # The scan command's container image (AMP_SHADOW_RUNNER_IMAGE). The
-      # customer's machine pulls it, not the cluster. A release sets the tag
-      # to the runner built with it, and global.ampImageRegistry applies.
+      # customer's machine pulls it, not the cluster, so it stays on the
+      # public registry and needs no sign-in: global.ampImageRegistry does not
+      # apply. The tag is the runner's own version ("shadow-runner" in
+      # .github/release-config.json), not the release's. A mirror can set
+      # repository and tag.
       image:
         repository: ghcr.io/wso2/amp-shadow-runner
-        tag: "0.0.0-dev"
+        tag: "0.1.0"
       # RFC 8707 resource indicator the scan token is requested for
       # (AMP_SHADOW_RUNNER_RESOURCE). Empty requests none. When set,
       # keyManager.audience must admit it.

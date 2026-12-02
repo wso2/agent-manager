@@ -695,9 +695,15 @@ func validateBuildClientConfig(cfg *Config, r *configReader) {
 	}
 }
 
-// shadowRunnerRepository is where the release workflows push the runner image,
-// tagged with the same version as this service's image.
+// shadowRunnerRepository is where shadow_runner_image_release.yaml publishes the
+// runner image, always on the public registry.
 const shadowRunnerRepository = "ghcr.io/wso2/amp-shadow-runner"
+
+// shadowRunnerVersion is the runner's own version, "shadow-runner".version in
+// .github/release-config.json (a test keeps the two equal), which the Helm
+// chart pins too. It is not this service's version: the runner is released on
+// its own, so every Agent Manager release can use the same image.
+const shadowRunnerVersion = "0.1.0"
 
 // publishedVersionPattern matches the versions the workflows push images
 // under: a release (v1.1.0, v1.1.0-rc1), a nightly (0.0.0-dev-20261201), a
@@ -706,16 +712,17 @@ const shadowRunnerRepository = "ghcr.io/wso2/amp-shadow-runner"
 var publishedVersionPattern = regexp.MustCompile(
 	`^(v\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?|0\.0\.0-(dev|snapshot|dryrun)-[0-9A-Za-z-]+)$`)
 
-// shadowRunnerImage trims AMP_SHADOW_RUNNER_IMAGE. When nothing is left, it
-// gives the runner pushed with this build (version is config.Version), or
-// empty when this build's version was never pushed, such as a source build
-// ("dev"): scan commands then stay off until AMP_SHADOW_RUNNER_IMAGE is set.
+// shadowRunnerImage trims AMP_SHADOW_RUNNER_IMAGE. When nothing is left, a
+// published build (version is config.Version) gives the runner version this
+// code pins, or empty for any other build, such as a source build ("dev"),
+// whose runner may differ from any published one: scan commands then stay off
+// until AMP_SHADOW_RUNNER_IMAGE is set.
 func shadowRunnerImage(v, version string) string {
 	if v = strings.TrimSpace(v); v != "" {
 		return v
 	}
 	if publishedVersionPattern.MatchString(version) {
-		return shadowRunnerRepository + ":" + version
+		return shadowRunnerRepository + ":" + shadowRunnerVersion
 	}
 	return ""
 }

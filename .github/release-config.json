@@ -24,12 +24,12 @@
       "name": "amp-evaluation-monitor",
       "dir": "evaluation-job",
       "context": "."
-    },
-    {
-      "name": "amp-shadow-runner",
-      "dir": "shadow-agent-runner"
     }
   ],
+
+  "shadow-runner": {
+    "version": "0.1.0"
+  },
 
   "python-instrumentation-provider": [
     {

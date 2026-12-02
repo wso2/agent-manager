@@ -165,3 +165,15 @@ make docker-smoke VERSION=0.0.0-dev
 ```
 
 The image runs as user 10001 by default, and as the caller's user with `--user`. It is built for a read-only root file system: the only writable paths it needs are `/tmp` (also `HOME`) and the `/out` mount.
+
+### Releasing
+
+The runner has its own version, separate from Agent Manager's, and is published only to `ghcr.io/wso2/amp-shadow-runner:<version>`. The scan command runs on the customer's machine, which pulls the image with no sign-in, so it stays public for every release, including builds whose other images go to a private registry. Every Agent Manager release pins a runner version, and older versions stay published.
+
+To release a change to the runner, bump the version in one PR, in three places that tests keep equal:
+
+1. `"shadow-runner".version` in `.github/release-config.json`.
+2. `agentManagerService.config.shadowRunner.image.tag` in the `wso2-agent-manager` chart's `values.yaml` (and its default in `values.schema.json`).
+3. `shadowRunnerVersion` in `agent-manager-service/config/config_loader.go`.
+
+Run the **AMP Shadow Runner Image Release** workflow (`shadow_runner_image_release.yaml`) from `main` right after the PR merges: until then, charts and service builds name a version that is not published. The next Agent Manager release also runs it. It builds `linux/amd64` and `linux/arm64` and stamps the version into the image. It builds only from `main` or an `amp-patch-*` branch, only in `wso2/agent-manager`, and never rebuilds or overwrites a published version, so a release that did not bump the runner leaves it as it is.
