@@ -42,6 +42,8 @@ type UpstreamEndpoint struct {
 	URL  string        `json:"url,omitempty"`
 	Ref  string        `json:"ref,omitempty"`
 	Auth *UpstreamAuth `json:"auth,omitempty"`
+	// APIVersion is the provider API version Models send (Azure OpenAI's api-version).
+	APIVersion string `json:"apiVersion,omitempty"`
 }
 
 // UpstreamAuth represents upstream authentication configuration

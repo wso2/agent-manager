@@ -222,6 +222,7 @@ func build(rt modkit.Runtime) (*gwwire.Gateway, error) {
 		return nil, err
 	}
 	gw.LLMTemplateStore.Load(resources.BuiltInLLMProviderTemplates)
+	connectModels(rt, gw)
 	return gw, nil
 }
 
@@ -266,4 +267,22 @@ func run(ctx context.Context, gw *gwwire.Gateway) error {
 	gw.Close()
 	current.CompareAndSwap(gw, nil)
 	return nil
+}
+
+// connectModels links the Model services to what they share with providers and agents: the Model repository for
+// provider guards, the keeper of Model target credentials, and the agent configurations that use a Model.
+func connectModels(rt modkit.Runtime, gw *gwwire.Gateway) {
+	models := gwrepo.NewModelRepo(rt.DB())
+	gw.LLMProviderDeploymentService.SetModelRepo(models)
+	keys := gwsvc.NewModelTargetKeys(rt.DB(), gw.LLMProviderAPIKeyService, gw.Secrets)
+	gw.ModelKind.SetTargetCredentials(keys.Credentials)
+	gw.ModelDeploymentService.SetTargetKeys(keys)
+	gw.ModelService.SetTargetKeys(keys)
+	gw.ModelService.SetInUseCheck(gwsvc.ModelUsers(rt.DB()))
+	gw.ModelService.SetBindingLookup(gwsvc.ModelBindingUses(rt.DB()))
+	gw.ModelAPIKeyService.SetBindingLookup(gwsvc.ModelBindingUses(rt.DB()))
+	gw.ModelDeploymentService.SetBindingCheck(gwsvc.ModelBindingsOnGateway(rt.DB()))
+	if binder, ok := gw.AgentConfigurationService.(gwsvc.ModelBinder); ok {
+		binder.SetModelBinding(models, gw.ModelAPIKeyService, gw.ModelService)
+	}
 }

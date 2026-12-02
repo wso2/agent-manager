@@ -61,6 +61,39 @@ type LLMProviderDeploymentService struct {
 	gatewayRepo          gwrepo.GatewayRepository
 	gatewayEventsService *GatewayEventsService
 	core                 *reconcile.Core
+	// modelRepo, when set, refuses undeploying a provider from a gateway where a Model using it is deployed.
+	modelRepo gwrepo.ModelRepository
+}
+
+// SetModelRepo lets undeploys check the Models that use a provider.
+func (s *LLMProviderDeploymentService) SetModelRepo(repo gwrepo.ModelRepository) { s.modelRepo = repo }
+
+// modelsOnGateway refuses an undeploy that would leave a Model deployed on the gateway without its provider.
+func (s *LLMProviderDeploymentService) modelsOnGateway(ctx context.Context, ouID string, providerID uuid.UUID, gatewayID string) error {
+	if s.modelRepo == nil {
+		return nil
+	}
+	models, _, err := s.modelRepo.ListModels(ctx, ouID, gwmodels.ModelListFilter{ProviderID: &providerID}, 10000, 0)
+	if err != nil {
+		return err
+	}
+	var on []string
+	for _, m := range models {
+		gateways, err := s.deploymentRepo.PlacedGateways(ctx, ouID, m.UUID)
+		if err != nil {
+			return fmt.Errorf("failed to list the model's gateways: %w", err)
+		}
+		for _, g := range gateways {
+			if g == gatewayID {
+				on = append(on, m.Configuration.Handle)
+				break
+			}
+		}
+	}
+	if len(on) > 0 {
+		return fmt.Errorf("%w: %s are deployed on this gateway", gwerr.ErrLLMProviderUsedByModels, strings.Join(on, ", "))
+	}
+	return nil
 }
 
 // NewLLMProviderDeploymentService creates a new LLM deployment service
@@ -105,6 +138,8 @@ type LLMProviderDeploymentSpec struct {
 	RateLimiting  *gwmodels.LLMRateLimitingConfig `yaml:"rateLimiting,omitempty" json:"rateLimiting,omitempty"`
 	Policies      []gwmodels.LLMPolicy            `yaml:"policies,omitempty" json:"policies,omitempty"`
 	Security      *gwmodels.SecurityConfig        `yaml:"security,omitempty" json:"security,omitempty"`
+	// Exposure none publishes no route: the provider is reachable only through Models.
+	Exposure string `yaml:"exposure,omitempty" json:"exposure,omitempty"`
 }
 
 // GatewayUpstream represents the flat upstream structure expected by the gateway
@@ -112,6 +147,8 @@ type GatewayUpstream struct {
 	URL  string                 `yaml:"url,omitempty" json:"url,omitempty"`
 	Ref  string                 `yaml:"ref,omitempty" json:"ref,omitempty"`
 	Auth *gwmodels.UpstreamAuth `yaml:"auth,omitempty" json:"auth,omitempty"`
+	// APIVersion is the provider API version Models send (Azure OpenAI's api-version).
+	APIVersion string `yaml:"apiVersion,omitempty" json:"apiVersion,omitempty"`
 }
 
 // resolveProvider looks up a provider by UUID or handle.
@@ -411,9 +448,10 @@ func renderLLMProvider(provider *gwmodels.LLMProvider) (string, error) {
 
 	// Transform upstream from nested (main/sandbox) to flat structure expected by gateway.
 	gatewayUpstream := GatewayUpstream{
-		URL:  main.URL,
-		Ref:  main.Ref,
-		Auth: main.Auth,
+		URL:        main.URL,
+		Ref:        main.Ref,
+		Auth:       main.Auth,
+		APIVersion: main.APIVersion,
 	}
 
 	// Ensure access control has a valid mode with default
@@ -858,6 +896,14 @@ func renderLLMProvider(provider *gwmodels.LLMProvider) (string, error) {
 			AccessControl: accessControl,
 			Policies:      policies,
 		},
+	}
+	// A Models-only provider has no route: the gateway refuses a context, vhost, access control or policies on it.
+	if provider.Configuration.ExposureOrDefault() == gwmodels.LLMProviderExposureNone {
+		deploymentYAML.Spec.Exposure = gwmodels.LLMProviderExposureNone
+		deploymentYAML.Spec.Context = ""
+		deploymentYAML.Spec.VHost = ""
+		deploymentYAML.Spec.AccessControl = nil
+		deploymentYAML.Spec.Policies = nil
 	}
 
 	// Marshal to YAML

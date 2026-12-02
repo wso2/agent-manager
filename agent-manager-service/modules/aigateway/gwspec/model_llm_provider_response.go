@@ -35,7 +35,9 @@ type LLMProviderResponse struct {
 	// API context path
 	Context string `json:"context"`
 	// Template identifier
-	Template      string            `json:"template"`
+	Template string `json:"template"`
+	// How the provider is used. route (default) gives it its own API route, usable by LLM proxies and agents, and by Models through that route so its policies apply. none makes it Models only: no route, policies, rate limits, guardrails or API keys; Models call the vendor directly with its credential.
+	Exposure      *string           `json:"exposure,omitempty"`
 	Upstream      UpstreamConfig    `json:"upstream"`
 	Resilience    *Resilience       `json:"resilience,omitempty"`
 	AccessControl *LLMAccessControl `json:"accessControl,omitempty"`
@@ -50,6 +52,8 @@ type LLMProviderResponse struct {
 	// Provider status
 	Status   string   `json:"status"`
 	Gateways []string `json:"gateways,omitempty"`
+	// Number of Models with a target on this provider
+	ModelCount *int32 `json:"modelCount,omitempty"`
 	// Whether the provider is available in the catalog
 	InCatalog *bool `json:"inCatalog,omitempty"`
 	// Timestamp when the resource was created
@@ -289,6 +293,38 @@ func (o *LLMProviderResponse) GetTemplateOk() (*string, bool) {
 // SetTemplate sets field value
 func (o *LLMProviderResponse) SetTemplate(v string) {
 	o.Template = v
+}
+
+// GetExposure returns the Exposure field value if set, zero value otherwise.
+func (o *LLMProviderResponse) GetExposure() string {
+	if o == nil || IsNil(o.Exposure) {
+		var ret string
+		return ret
+	}
+	return *o.Exposure
+}
+
+// GetExposureOk returns a tuple with the Exposure field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *LLMProviderResponse) GetExposureOk() (*string, bool) {
+	if o == nil || IsNil(o.Exposure) {
+		return nil, false
+	}
+	return o.Exposure, true
+}
+
+// HasExposure returns a boolean if a field has been set.
+func (o *LLMProviderResponse) HasExposure() bool {
+	if o != nil && !IsNil(o.Exposure) {
+		return true
+	}
+
+	return false
+}
+
+// SetExposure gets a reference to the given string and assigns it to the Exposure field.
+func (o *LLMProviderResponse) SetExposure(v string) {
+	o.Exposure = &v
 }
 
 // GetUpstream returns the Upstream field value
@@ -595,6 +631,38 @@ func (o *LLMProviderResponse) SetGateways(v []string) {
 	o.Gateways = v
 }
 
+// GetModelCount returns the ModelCount field value if set, zero value otherwise.
+func (o *LLMProviderResponse) GetModelCount() int32 {
+	if o == nil || IsNil(o.ModelCount) {
+		var ret int32
+		return ret
+	}
+	return *o.ModelCount
+}
+
+// GetModelCountOk returns a tuple with the ModelCount field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *LLMProviderResponse) GetModelCountOk() (*int32, bool) {
+	if o == nil || IsNil(o.ModelCount) {
+		return nil, false
+	}
+	return o.ModelCount, true
+}
+
+// HasModelCount returns a boolean if a field has been set.
+func (o *LLMProviderResponse) HasModelCount() bool {
+	if o != nil && !IsNil(o.ModelCount) {
+		return true
+	}
+
+	return false
+}
+
+// SetModelCount gets a reference to the given int32 and assigns it to the ModelCount field.
+func (o *LLMProviderResponse) SetModelCount(v int32) {
+	o.ModelCount = &v
+}
+
 // GetInCatalog returns the InCatalog field value if set, zero value otherwise.
 func (o *LLMProviderResponse) GetInCatalog() bool {
 	if o == nil || IsNil(o.InCatalog) {
@@ -713,6 +781,9 @@ func (o LLMProviderResponse) ToMap() (map[string]interface{}, error) {
 	toSerialize["version"] = o.Version
 	toSerialize["context"] = o.Context
 	toSerialize["template"] = o.Template
+	if !IsNil(o.Exposure) {
+		toSerialize["exposure"] = o.Exposure
+	}
 	toSerialize["upstream"] = o.Upstream
 	if !IsNil(o.Resilience) {
 		toSerialize["resilience"] = o.Resilience
@@ -738,6 +809,9 @@ func (o LLMProviderResponse) ToMap() (map[string]interface{}, error) {
 	toSerialize["status"] = o.Status
 	if !IsNil(o.Gateways) {
 		toSerialize["gateways"] = o.Gateways
+	}
+	if !IsNil(o.ModelCount) {
+		toSerialize["modelCount"] = o.ModelCount
 	}
 	if !IsNil(o.InCatalog) {
 		toSerialize["inCatalog"] = o.InCatalog

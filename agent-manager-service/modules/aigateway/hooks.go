@@ -122,6 +122,7 @@ var environmentTables = []string{
 	"mod_ai_gateway_gateway_environments",
 	"mod_ai_gateway_mcp_proxy_endpoint_environments",
 	"mod_ai_gateway_agent_model_config_llm",
+	"mod_ai_gateway_agent_model_config_model",
 	"mod_ai_gateway_agent_model_config_mcp_envs",
 	"mod_ai_gateway_agent_model_config_vars",
 	"mod_ai_gateway_agent_gateway_settings",

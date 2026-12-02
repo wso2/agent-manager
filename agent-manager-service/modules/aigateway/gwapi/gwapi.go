@@ -33,6 +33,7 @@ func RegisterRoutes(rr Router, gw *gwwire.Gateway) {
 	registerCatalogRoutes(rr, gw.CatalogController)
 	RegisterLLMRoutes(rr, gw.LLMController)
 	RegisterLLMDeploymentRoutes(rr, gw.LLMDeploymentController)
+	RegisterModelRoutes(rr, gw.ModelController)
 	RegisterLLMProviderAPIKeyRoutes(rr, gw.LLMProviderAPIKeyController)
 	RegisterLLMProxyAPIKeyRoutes(rr, gw.LLMProxyAPIKeyController)
 	RegisterAgentAPIKeyRoutes(rr, gw.AgentAPIKeyController)

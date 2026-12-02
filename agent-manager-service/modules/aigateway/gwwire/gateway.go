@@ -49,6 +49,7 @@ type Gateway struct {
 	MCPProxyScopeController      gwctl.MCPProxyScopeController
 	AgentIdentityController      gwctl.AgentIdentityController
 	AgentGatewayController       *gwctl.AgentGatewayController
+	ModelController              gwctl.ModelController
 
 	A2ACardReconciler        gwsvc.A2ACardReconcilerService
 	DeploymentTimeoutSweeper gwsvc.DeploymentTimeoutSweeper
@@ -68,6 +69,11 @@ type Gateway struct {
 	SubscriptionPlans            *gwsvc.SubscriptionPlans
 	Permissions                  *gwsvc.Permissions
 	Secrets                      *gwsecret.Store
+	ModelService                 *gwsvc.ModelService
+	ModelDeploymentService       *gwsvc.ModelDeploymentService
+	ModelKind                    *gwsvc.ModelKind
+	LLMProviderAPIKeyService     *gwsvc.LLMProviderAPIKeyService
+	ModelAPIKeyService           *gwsvc.ModelAPIKeyService
 }
 
 // closeTimeout bounds closing the gateway's WebSockets, within the time the

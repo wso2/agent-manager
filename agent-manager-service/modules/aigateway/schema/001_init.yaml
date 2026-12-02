@@ -203,7 +203,7 @@ tables:
     primary_key: [id]
     unique: [[org_id, handle], [org_id, name, version], [org_id, id]]
     checks:
-      - "kind IN ('RestApi', 'WebSubAPI', 'LlmProvider', 'LlmProxy', 'Agent', 'McpProxy', 'McpProxyMapping')"
+      - "kind IN ('RestApi', 'WebSubAPI', 'LlmProvider', 'LlmProxy', 'Agent', 'McpProxy', 'McpProxyMapping', 'Model', 'ModelEndpoint')"
 
   - name: mod_ai_gateway_artifact_deployments
     columns:
@@ -300,6 +300,52 @@ tables:
       - {columns: [org_id, id], references: mod_ai_gateway_artifacts, ref_columns: [org_id, id], on_delete: cascade}
       - {columns: [org_id, provider_id], references: mod_ai_gateway_llm_providers, ref_columns: [org_id, id]}
     indexes: [[org_id, project_id], [provider_id]]
+
+  # --- Models and model endpoints ----------------------------------------------------------
+  # A Model is the name clients send in `model`, served by one or more provider targets. Its
+  # configuration (routing, policies, endpoints) is JSON; its targets are rows, so the Models
+  # that use a provider, and the providers a Model uses, are one indexed query each.
+
+  - name: mod_ai_gateway_models
+    columns:
+      - {name: id, type: id}
+      - {name: org_id, type: id}
+      - {name: description, type: longtext, nullable: true}
+      - {name: model_name, type: text, size: 256}
+      - {name: status, type: text, size: 20}
+      - {name: configuration, type: json}
+      - {name: created_by, type: text, size: 255, nullable: true}
+    primary_key: [id]
+    unique: [[org_id, id], [org_id, model_name]]
+    foreign_keys:
+      - {columns: [org_id, id], references: mod_ai_gateway_artifacts, ref_columns: [org_id, id], on_delete: cascade}
+
+  - name: mod_ai_gateway_model_targets
+    columns:
+      - {name: model_id, type: id}
+      - {name: position, type: int}
+      - {name: org_id, type: id}
+      - {name: provider_id, type: id}
+      - {name: upstream_name, type: text, size: 256}
+      - {name: alias, type: text, size: 100, nullable: true}
+    primary_key: [model_id, position]
+    foreign_keys:
+      - {columns: [org_id, model_id], references: mod_ai_gateway_models, ref_columns: [org_id, id], on_delete: cascade}
+      - {columns: [org_id, provider_id], references: mod_ai_gateway_llm_providers, ref_columns: [org_id, id]}
+    indexes: [[org_id, provider_id]]
+
+  - name: mod_ai_gateway_model_endpoints
+    columns:
+      - {name: id, type: id}
+      - {name: org_id, type: id}
+      - {name: description, type: longtext, nullable: true}
+      - {name: status, type: text, size: 20}
+      - {name: configuration, type: json}
+      - {name: created_by, type: text, size: 255, nullable: true}
+    primary_key: [id]
+    unique: [[org_id, id]]
+    foreign_keys:
+      - {columns: [org_id, id], references: mod_ai_gateway_artifacts, ref_columns: [org_id, id], on_delete: cascade}
 
   # --- MCP proxies --------------------------------------------------------------------------
 
@@ -403,7 +449,7 @@ tables:
     primary_key: [id]
     unique: [[agent_id, name], [org_id, id]]
     checks:
-      - "type IN ('llm', 'mcp', 'agent')"
+      - "type IN ('llm', 'mcp', 'agent', 'model')"
 
   - name: mod_ai_gateway_agent_model_config_llm
     columns:
@@ -418,6 +464,24 @@ tables:
       - {columns: [org_id, config_id], references: mod_ai_gateway_agent_model_configs, ref_columns: [org_id, id], on_delete: cascade}
       - {columns: [org_id, llm_proxy_id], references: mod_ai_gateway_llm_proxies, ref_columns: [org_id, id]}
     indexes: [[llm_proxy_id]]
+
+  # A type `model` configuration in one environment: the Model the agent calls, on which endpoint and gateway,
+  # and the name of the Model key it was issued.
+  - name: mod_ai_gateway_agent_model_config_model
+    columns:
+      - {name: config_id, type: id}
+      - {name: environment_id, type: id}
+      - {name: org_id, type: id}
+      - {name: model_id, type: id}
+      - {name: endpoint_handle, type: text, size: 255}
+      - {name: gateway_id, type: id}
+      - {name: key_name, type: text, size: 255}
+      - {name: created_at, type: time}
+    primary_key: [config_id, environment_id]
+    foreign_keys:
+      - {columns: [org_id, config_id], references: mod_ai_gateway_agent_model_configs, ref_columns: [org_id, id], on_delete: cascade}
+      - {columns: [org_id, model_id], references: mod_ai_gateway_models, ref_columns: [org_id, id]}
+    indexes: [[org_id, model_id]]
 
   - name: mod_ai_gateway_agent_model_config_mcp
     columns:

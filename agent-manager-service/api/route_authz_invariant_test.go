@@ -134,6 +134,9 @@ var gatewayInternalRoutes = []string{
 	"GET /llm-providers/api-keys",
 	"GET /llm-proxies/api-keys",
 	"GET /apis/api-keys",
+	"GET /models/api-keys",
+	"GET /models/{modelId}",
+	"GET /model-endpoints/{endpointId}",
 	"GET /apis/{apiId}",
 	"GET /apis/{apiId}/subscriptions",
 	"GET /subscription-plans",
@@ -208,6 +211,11 @@ var declaredButUnenforcedPermissions = map[string]string{
 	"gwperm.LLMProviderConnect":            "NOT ENFORCED: no route consults it",
 	"gwperm.MCPServerConfigureGuardrail":   "NOT ENFORCED: no route consults it",
 	"gwperm.MCPServerAPIKeyManage":         "NOT ENFORCED: no route consults it",
+
+	// --- ENFORCED IN THE CONTROLLER ----------------------------------------
+	"gwperm.ModelDeploy": "ENFORCED IN THE CONTROLLER: a Model or model endpoint is placed by spec.gateways on " +
+		"POST/PUT /models and /model-endpoints, so the route declares create/update and modelController.canDeploy " +
+		"requires models.deploy when the document sets spec.gateways.",
 
 	// --- ENFORCED BY THE MODULE HOST ---------------------------------------
 	// Routes mounted with modkit.Runtime.Handle name their permission there;

@@ -60,6 +60,22 @@ type LLMProviderConfig struct {
 	RateLimiting  *LLMRateLimitingConfig `json:"rateLimiting,omitempty"`
 	Policies      []LLMPolicy            `json:"policies,omitempty"`
 	Security      *SecurityConfig        `json:"security,omitempty"`
+	// Exposure is route (the default: its own API route) or none (Models only: no route, policies or keys).
+	Exposure string `json:"exposure,omitempty"`
+}
+
+// LLMProviderExposure values.
+const (
+	LLMProviderExposureRoute = "route"
+	LLMProviderExposureNone  = "none"
+)
+
+// ExposureOrDefault is the provider's exposure, route when unset.
+func (c LLMProviderConfig) ExposureOrDefault() string {
+	if c.Exposure == "" {
+		return LLMProviderExposureRoute
+	}
+	return c.Exposure
 }
 
 // LLMModelProvider represents a model provider
@@ -80,6 +96,12 @@ type LLMModel struct {
 type LLMAccessControl struct {
 	Mode       string           `json:"mode"`
 	Exceptions []RouteException `json:"exceptions,omitempty"`
+}
+
+// AllowsNothing reports whether the access control lets no request through: no access control (rendered as
+// deny_all), or any mode but allow_all with no exceptions.
+func (a *LLMAccessControl) AllowsNothing() bool {
+	return a == nil || (a.Mode != "allow_all" && len(a.Exceptions) == 0)
 }
 
 // RouteException represents a route exception

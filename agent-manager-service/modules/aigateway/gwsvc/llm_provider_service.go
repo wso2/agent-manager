@@ -290,6 +290,9 @@ func (s *LLMProviderService) prepareProvider(ouID, createdBy string, provider *g
 		slog.Error("LLMProviderService.Create: missing required fields", "ouID", ouID, "handle", handle, "name", name, "version", version)
 		return httpx.ErrInvalidInput
 	}
+	if err := validateProviderExposure(provider.Configuration); err != nil {
+		return err
+	}
 
 	// Fail fast if a provider with this handle already exists, before storing its credential.
 	if _, err := s.providerRepo.GetByHandle(handle, ouID); err == nil {
@@ -603,6 +606,12 @@ func (s *LLMProviderService) Update(ctx context.Context, providerID, ouID string
 		slog.Warn("LLMProviderService.Update: provider not found", "ouID", ouID, "providerID", providerID)
 		return nil, gwerr.ErrLLMProviderNotFound
 	}
+	if err := validateProviderExposure(updates.Configuration); err != nil {
+		return nil, err
+	}
+	if err := s.checkExposureChange(ctx, existing, updates.Configuration); err != nil {
+		return nil, err
+	}
 	apiKeyAuthWasEnabled := isAPIKeyAuthEnabled(existing.Configuration.Security)
 	// The caller may name the provider by handle; the row is keyed by UUID.
 	providerID = existing.UUID.String()
@@ -736,6 +745,9 @@ func (s *LLMProviderService) Delete(ctx context.Context, providerID, ouID string
 	if hasProxies {
 		slog.Warn("LLMProviderService.Delete: provider has associated proxies", "ouID", ouID, "providerID", providerID)
 		return gwerr.ErrLLMProviderHasProxies
+	}
+	if err := s.modelsUsing(ctx, ouID, providerUUID); err != nil {
+		return err
 	}
 
 	deployedGatewayIDs, err := deploymentService.deploymentRepo.PlacedGateways(ctx, ouID, providerUUID)
@@ -918,6 +930,15 @@ func (s *LLMProviderService) UpdateAndSync(ctx context.Context, providerID, ouID
 	newGatewayMap := make(map[string]bool)
 	for _, gw := range gatewayUUIDs {
 		newGatewayMap[gw.String()] = true
+	}
+
+	// A gateway being dropped must not still run a Model that targets this provider.
+	for _, gatewayID := range currentGateways {
+		if !newGatewayMap[gatewayID] {
+			if err := deploymentService.modelsOnGateway(ctx, ouID, providerUUID, gatewayID); err != nil {
+				return nil, err
+			}
+		}
 	}
 
 	// Deploy to newly added gateways and track results

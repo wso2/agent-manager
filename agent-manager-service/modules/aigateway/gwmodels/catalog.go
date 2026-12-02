@@ -123,4 +123,7 @@ type DeploymentSummary struct {
 	Status          DeploymentStatus `json:"status"`
 	DeployedAt      *time.Time       `json:"deployedAt,omitempty"`
 	VHost           string           `json:"vhost,omitempty"`
+	// Reason says why the status is what it is, when there is something to say: the gateway's error code for a
+	// failed deploy, DEPLOYMENT_TIMEOUT, or why a redeploy is waiting.
+	Reason string `json:"reason,omitempty"`
 }

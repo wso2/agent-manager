@@ -28,7 +28,9 @@ type UpdateLLMProviderRequest struct {
 	// Updated API context path
 	Context *string `json:"context,omitempty"`
 	// Updated template identifier
-	Template      *string           `json:"template,omitempty"`
+	Template *string `json:"template,omitempty"`
+	// How the provider is used. route (default) gives it its own API route, usable by LLM proxies and agents, and by Models through that route so its policies apply. none makes it Models only: no route, policies, rate limits, guardrails or API keys; Models call the vendor directly with its credential.
+	Exposure      *string           `json:"exposure,omitempty"`
 	Upstream      *UpstreamConfig   `json:"upstream,omitempty"`
 	Resilience    *Resilience       `json:"resilience,omitempty"`
 	AccessControl *LLMAccessControl `json:"accessControl,omitempty"`
@@ -218,6 +220,38 @@ func (o *UpdateLLMProviderRequest) HasTemplate() bool {
 // SetTemplate gets a reference to the given string and assigns it to the Template field.
 func (o *UpdateLLMProviderRequest) SetTemplate(v string) {
 	o.Template = &v
+}
+
+// GetExposure returns the Exposure field value if set, zero value otherwise.
+func (o *UpdateLLMProviderRequest) GetExposure() string {
+	if o == nil || IsNil(o.Exposure) {
+		var ret string
+		return ret
+	}
+	return *o.Exposure
+}
+
+// GetExposureOk returns a tuple with the Exposure field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *UpdateLLMProviderRequest) GetExposureOk() (*string, bool) {
+	if o == nil || IsNil(o.Exposure) {
+		return nil, false
+	}
+	return o.Exposure, true
+}
+
+// HasExposure returns a boolean if a field has been set.
+func (o *UpdateLLMProviderRequest) HasExposure() bool {
+	if o != nil && !IsNil(o.Exposure) {
+		return true
+	}
+
+	return false
+}
+
+// SetExposure gets a reference to the given string and assigns it to the Exposure field.
+func (o *UpdateLLMProviderRequest) SetExposure(v string) {
+	o.Exposure = &v
 }
 
 // GetUpstream returns the Upstream field value if set, zero value otherwise.
@@ -532,6 +566,9 @@ func (o UpdateLLMProviderRequest) ToMap() (map[string]interface{}, error) {
 	}
 	if !IsNil(o.Template) {
 		toSerialize["template"] = o.Template
+	}
+	if !IsNil(o.Exposure) {
+		toSerialize["exposure"] = o.Exposure
 	}
 	if !IsNil(o.Upstream) {
 		toSerialize["upstream"] = o.Upstream

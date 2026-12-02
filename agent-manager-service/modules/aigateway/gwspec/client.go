@@ -85,6 +85,10 @@ type APIClient struct {
 	MCPProxiesAPI *MCPProxiesAPIService
 
 	MCPProxyScopesAPI *MCPProxyScopesAPIService
+
+	ModelEndpointsAPI *ModelEndpointsAPIService
+
+	ModelsAPI *ModelsAPIService
 }
 
 type service struct {
@@ -122,6 +126,8 @@ func NewAPIClient(cfg *Configuration) *APIClient {
 	c.MCPAPIKeysAPI = (*MCPAPIKeysAPIService)(&c.common)
 	c.MCPProxiesAPI = (*MCPProxiesAPIService)(&c.common)
 	c.MCPProxyScopesAPI = (*MCPProxyScopesAPIService)(&c.common)
+	c.ModelEndpointsAPI = (*ModelEndpointsAPIService)(&c.common)
+	c.ModelsAPI = (*ModelsAPIService)(&c.common)
 
 	return c
 }

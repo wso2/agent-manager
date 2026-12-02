@@ -167,12 +167,17 @@ func (s *AgentGatewayService) createLLMConfig(
 	if mc.Configuration != nil {
 		cfg = convertConfiguration(*mc.Configuration)
 	}
+	typ, mapping := "llm", gwmodels.EnvModelConfigRequest{ProviderName: mc.GetProviderName(), Configuration: cfg}
+	// A Model binding: the agent gets a key for the Model, valid on the endpoint it names, as a model-config with
+	// spec.modelName does. Per-agent configuration was refused when the agent was validated.
+	if model := mc.GetModelName(); model != "" {
+		typ = gwmodels.AgentConfigTypeModel
+		mapping = gwmodels.EnvModelConfigRequest{ProviderName: model, ModelID: model, EndpointID: mc.GetEndpointName()}
+	}
 	resp, err := s.agentConfigurationService.Create(ctx, ouID, projectName, agentName, gwmodels.CreateAgentModelConfigRequest{
-		Name: configName,
-		Type: "llm",
-		EnvMappings: map[string]gwmodels.EnvModelConfigRequest{
-			firstEnv: {ProviderName: mc.ProviderName, Configuration: cfg},
-		},
+		Name:                 configName,
+		Type:                 typ,
+		EnvMappings:          map[string]gwmodels.EnvModelConfigRequest{firstEnv: mapping},
 		EnvironmentVariables: convertEnvVars(mc.EnvironmentVariables),
 	}, "system")
 	if err != nil {

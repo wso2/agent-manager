@@ -21,6 +21,8 @@ const (
 	AgentConfigTypeLLM   = "llm"
 	AgentConfigTypeMCP   = "mcp"
 	AgentConfigTypeAgent = "agent"
+	// AgentConfigTypeModel gives an agent a Model: a model endpoint URL, the model name and a Model key.
+	AgentConfigTypeModel = "model"
 )
 
 // Agent configuration type IDs (persisted in DB)
@@ -28,6 +30,7 @@ const (
 	AgentConfigTypeIDLLM   uint = 1
 	AgentConfigTypeIDMCP   uint = 2
 	AgentConfigTypeIDAgent uint = 3
+	AgentConfigTypeIDModel uint = 4
 )
 
 // agentConfigTypeNames maps numeric TypeID → API type string.
@@ -35,6 +38,7 @@ var agentConfigTypeNames = map[uint]string{
 	AgentConfigTypeIDLLM:   AgentConfigTypeLLM,
 	AgentConfigTypeIDMCP:   AgentConfigTypeMCP,
 	AgentConfigTypeIDAgent: AgentConfigTypeAgent,
+	AgentConfigTypeIDModel: AgentConfigTypeModel,
 }
 
 // agentConfigTypeIDs maps API type string → numeric TypeID.
@@ -42,6 +46,7 @@ var agentConfigTypeIDs = map[string]uint{
 	AgentConfigTypeLLM:   AgentConfigTypeIDLLM,
 	AgentConfigTypeMCP:   AgentConfigTypeIDMCP,
 	AgentConfigTypeAgent: AgentConfigTypeIDAgent,
+	AgentConfigTypeModel: AgentConfigTypeIDModel,
 }
 
 // AgentConfigTypeFromID converts a persisted numeric TypeID to the API string.

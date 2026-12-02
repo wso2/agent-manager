@@ -68,6 +68,8 @@ type agentConfigDocumentBody struct {
 	Spec *struct {
 		Description          *string                             `json:"description"`
 		ProviderName         string                              `json:"providerName"`
+		ModelName            string                              `json:"modelName"`
+		EndpointName         string                              `json:"endpointName"`
 		ProxyName            string                              `json:"proxyName"`
 		Configuration        *gwspec.EnvProviderConfiguration    `json:"configuration"`
 		EnvironmentVariables *[]gwspec.EnvironmentVariableConfig `json:"environmentVariables"`
@@ -98,11 +100,37 @@ func decodeAgentConfigDocument(body []byte, k agentConfigKind, project string) (
 	target := doc.Spec.ProviderName
 	if k.typ == gwmodels.AgentConfigTypeMCP {
 		target = doc.Spec.ProxyName
+	} else if strings.TrimSpace(doc.Spec.ModelName) != "" {
+		if strings.TrimSpace(target) != "" {
+			return doc, "", fmt.Errorf("%w: set spec.providerName or spec.modelName, not both", gwconv.ErrDocument)
+		}
+		// Per-agent policies and resilience live on the agent's own LLM proxy, which only a provider binding
+		// gets; a Model binding calls the shared Model, so they would be dropped. Refuse them before anything is
+		// written, rather than answer 201 for limits that never apply.
+		if c := doc.Spec.Configuration; c != nil && (len(c.Policies) > 0 || c.Resilience != nil) {
+			return doc, "", fmt.Errorf("%w: spec.configuration (per-agent policies and resilience) applies to LLM provider bindings only; "+
+				"a Model binding has no per-agent route. Set limits on the Model or its endpoint", gwconv.ErrDocument)
+		}
+		return doc, doc.Spec.ModelName, nil
 	}
 	if strings.TrimSpace(target) == "" {
-		return doc, "", fmt.Errorf("%w: spec.%s is required", gwconv.ErrDocument, k.targetKey)
+		if k.typ == gwmodels.AgentConfigTypeMCP {
+			return doc, "", fmt.Errorf("%w: spec.%s is required", gwconv.ErrDocument, k.targetKey)
+		}
+		return doc, "", fmt.Errorf("%w: spec.providerName is required (or spec.modelName, to bind a Model)", gwconv.ErrDocument)
 	}
 	return doc, target, nil
+}
+
+// envMappingOf is the default environment's binding a document asks for: a Model when spec.modelName is set,
+// else the provider or MCP proxy.
+func envMappingOf(doc agentConfigDocumentBody, target string, cfg gwmodels.EnvProviderConfiguration) (string, gwmodels.EnvModelConfigRequest) {
+	if doc.Spec.ModelName != "" {
+		return gwmodels.AgentConfigTypeModel, gwmodels.EnvModelConfigRequest{
+			ProviderName: target, ModelID: target, EndpointID: doc.Spec.EndpointName, Configuration: cfg,
+		}
+	}
+	return "", gwmodels.EnvModelConfigRequest{ProviderName: target, Configuration: cfg}
 }
 
 // envConfigOf turns a spec configuration into the stored per-environment form.
@@ -130,13 +158,15 @@ func agentConfigCreateFromDocument(body []byte, k agentConfigKind, project strin
 	if err != nil {
 		return gwmodels.CreateAgentModelConfigRequest{}, err
 	}
+	typ, mapping := envMappingOf(doc, target, envConfigOf(doc.Spec.Configuration))
+	if typ == "" {
+		typ = k.typ
+	}
 	req := gwmodels.CreateAgentModelConfigRequest{
 		Name:        doc.Metadata.Name,
 		Description: getString(doc.Spec.Description),
-		Type:        k.typ,
-		EnvMappings: map[string]gwmodels.EnvModelConfigRequest{
-			gwmodels.DefaultEnvironmentName: {ProviderName: target, Configuration: envConfigOf(doc.Spec.Configuration)},
-		},
+		Type:        typ,
+		EnvMappings: map[string]gwmodels.EnvModelConfigRequest{gwmodels.DefaultEnvironmentName: mapping},
 	}
 	if doc.Spec.EnvironmentVariables != nil {
 		req.EnvironmentVariables = envVarsOf(*doc.Spec.EnvironmentVariables)
@@ -159,10 +189,9 @@ func agentConfigUpdateFromDocument(body []byte, k agentConfigKind, project strin
 	req := gwmodels.UpdateAgentModelConfigRequest{
 		Name:        doc.Metadata.Name,
 		Description: stored.Description,
-		EnvMappings: map[string]gwmodels.EnvModelConfigRequest{
-			gwmodels.DefaultEnvironmentName: {ProviderName: target, Configuration: cfg},
-		},
 	}
+	_, mapping := envMappingOf(doc, target, cfg)
+	req.EnvMappings = map[string]gwmodels.EnvModelConfigRequest{gwmodels.DefaultEnvironmentName: mapping}
 	if doc.Spec.Description != nil {
 		req.Description = *doc.Spec.Description
 	}
@@ -237,14 +266,30 @@ func agentModelConfigDocument(m *gwmodels.AgentModelConfigResponse) gwspec.Agent
 		ApiVersion: gwconv.GroupVersion,
 		Kind:       kindAgentModelConfig,
 		Metadata:   meta,
-		Spec: gwspec.AgentModelConfigSpec{
-			Description:          getStringPtr(m.Description),
-			ProviderName:         target,
-			Configuration:        cfg,
-			EnvironmentVariables: envVarsSpec(m.EnvironmentVariables),
-		},
-		Status: status,
+		Spec:       agentModelConfigSpec(m, target, cfg),
+		Status:     status,
 	}
+}
+
+// agentModelConfigSpec is a stored LLM or Model binding's spec: a Model names spec.modelName, a provider
+// spec.providerName.
+func agentModelConfigSpec(m *gwmodels.AgentModelConfigResponse, target string, cfg *gwspec.EnvProviderConfiguration) gwspec.AgentModelConfigSpec {
+	spec := gwspec.AgentModelConfigSpec{
+		Description:          getStringPtr(m.Description),
+		Configuration:        cfg,
+		EnvironmentVariables: envVarsSpec(m.EnvironmentVariables),
+	}
+	if m.Type == gwmodels.AgentConfigTypeModel {
+		spec.ModelName = getStringPtr(target)
+		spec.Configuration = nil
+		// Echo the endpoint, so a read-edit-write round trip keeps it instead of falling back to openai.
+		if proxy := defaultEnvProxy(m); proxy != nil && proxy.EndpointName != nil {
+			spec.EndpointName = getStringPtr(*proxy.EndpointName)
+		}
+		return spec
+	}
+	spec.ProviderName = getStringPtr(target)
+	return spec
 }
 
 // agentMcpConfigDocument renders a stored MCP binding as a document.
@@ -306,6 +351,13 @@ func writeAgentConfigError(w http.ResponseWriter, log *slog.Logger, k agentConfi
 		httpx.WriteErrorResponse(w, http.StatusNotFound, "LLM provider not found")
 	case errors.Is(err, gwerr.ErrMCPProxyNotFound):
 		httpx.WriteErrorResponse(w, http.StatusNotFound, "MCP proxy not found")
+	case errors.Is(err, gwerr.ErrModelNotFound):
+		httpx.WriteErrorResponseWithReason(w, http.StatusNotFound, "Model not found", "", "MODEL_NOT_FOUND")
+	case errors.Is(err, gwerr.ErrModelNotDeployed):
+		httpx.WriteErrorResponseWithReason(w, http.StatusConflict, err.Error(), "", "MODEL_NOT_AVAILABLE")
+	case errors.Is(err, gwerr.ErrLLMProviderModelsOnly):
+		// A Models-only provider has no route an agent could call; bind a Model that targets it instead.
+		httpx.WriteErrorResponseWithReason(w, http.StatusConflict, err.Error(), "", "PROVIDER_MODELS_ONLY")
 	case errors.Is(err, httpx.ErrInvalidInput):
 		httpx.WriteErrorResponse(w, http.StatusBadRequest, err.Error())
 	case errors.Is(err, httpx.ErrUnauthorized):
@@ -361,7 +413,7 @@ func (c *agentConfigurationController) getConfigOfKind(w http.ResponseWriter, r 
 		writeAgentConfigError(w, logger.GetLogger(r.Context()), k, op, err)
 		return nil, false
 	}
-	if stored.Type != k.typ {
+	if stored.Type != k.typ && !(k.typ == gwmodels.AgentConfigTypeLLM && stored.Type == gwmodels.AgentConfigTypeModel) {
 		httpx.WriteErrorResponse(w, http.StatusNotFound, "Configuration not found")
 		return nil, false
 	}

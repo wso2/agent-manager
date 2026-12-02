@@ -22,8 +22,10 @@ type UpstreamEndpoint struct {
 	// Upstream endpoint URL
 	Url *string `json:"url,omitempty"`
 	// Reference to endpoint configuration
-	Ref  *string       `json:"ref,omitempty"`
-	Auth *UpstreamAuth `json:"auth,omitempty"`
+	Ref *string `json:"ref,omitempty"`
+	// Provider API version sent with requests Models make, e.g. Azure OpenAI's api-version (required for Azure OpenAI)
+	ApiVersion *string       `json:"apiVersion,omitempty"`
+	Auth       *UpstreamAuth `json:"auth,omitempty"`
 }
 
 // NewUpstreamEndpoint instantiates a new UpstreamEndpoint object
@@ -107,6 +109,38 @@ func (o *UpstreamEndpoint) SetRef(v string) {
 	o.Ref = &v
 }
 
+// GetApiVersion returns the ApiVersion field value if set, zero value otherwise.
+func (o *UpstreamEndpoint) GetApiVersion() string {
+	if o == nil || IsNil(o.ApiVersion) {
+		var ret string
+		return ret
+	}
+	return *o.ApiVersion
+}
+
+// GetApiVersionOk returns a tuple with the ApiVersion field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *UpstreamEndpoint) GetApiVersionOk() (*string, bool) {
+	if o == nil || IsNil(o.ApiVersion) {
+		return nil, false
+	}
+	return o.ApiVersion, true
+}
+
+// HasApiVersion returns a boolean if a field has been set.
+func (o *UpstreamEndpoint) HasApiVersion() bool {
+	if o != nil && !IsNil(o.ApiVersion) {
+		return true
+	}
+
+	return false
+}
+
+// SetApiVersion gets a reference to the given string and assigns it to the ApiVersion field.
+func (o *UpstreamEndpoint) SetApiVersion(v string) {
+	o.ApiVersion = &v
+}
+
 // GetAuth returns the Auth field value if set, zero value otherwise.
 func (o *UpstreamEndpoint) GetAuth() UpstreamAuth {
 	if o == nil || IsNil(o.Auth) {
@@ -154,6 +188,9 @@ func (o UpstreamEndpoint) ToMap() (map[string]interface{}, error) {
 	}
 	if !IsNil(o.Ref) {
 		toSerialize["ref"] = o.Ref
+	}
+	if !IsNil(o.ApiVersion) {
+		toSerialize["apiVersion"] = o.ApiVersion
 	}
 	if !IsNil(o.Auth) {
 		toSerialize["auth"] = o.Auth

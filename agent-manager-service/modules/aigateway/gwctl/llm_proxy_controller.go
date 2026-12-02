@@ -283,6 +283,10 @@ func (c *llmController) CreateLLMProxy(w http.ResponseWriter, r *http.Request) {
 
 	created, err := c.proxyService.Create(ctx, ouID, "system", proxy)
 	if err != nil {
+		// A Models-only provider has no route a proxy could front (409 PROVIDER_MODELS_ONLY).
+		if writeProviderModelRuleError(w, err) {
+			return
+		}
 		switch {
 		case errors.Is(err, gwerr.ErrLLMProxyExists):
 			httpx.WriteErrorResponse(w, http.StatusConflict, "LLM proxy already exists")
@@ -476,6 +480,10 @@ func (c *llmController) UpdateLLMProxy(w http.ResponseWriter, r *http.Request) {
 
 	updated, err := c.proxyService.Update(existing.Handle, ouID, proxy)
 	if err != nil {
+		// A Models-only provider has no route a proxy could front (409 PROVIDER_MODELS_ONLY).
+		if writeProviderModelRuleError(w, err) {
+			return
+		}
 		switch {
 		case errors.Is(err, gwerr.ErrLLMProxyNotFound):
 			httpx.WriteErrorResponse(w, http.StatusNotFound, "LLM proxy not found")
