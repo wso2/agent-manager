@@ -16,7 +16,7 @@
  * under the License.
  */
 
-import { describe, expect, it, vi } from "vitest";
+import { vi } from "vitest";
 import { httpDELETE, httpGET, httpPOST, httpPUT } from "../../shared/utils";
 import { describeHttpCases, getToken, type HttpMocks } from "../../test-utils/http-cases";
 import {
@@ -59,7 +59,7 @@ const mocks = {
 const env = { orgName: "acme corp", envName: "dev/1" };
 const group = { ...env, groupId: "g 1" };
 const role = { ...env, roleId: "r/1" };
-const BASE = "/m/ai-gateway/orgs/acme%20corp/environments/dev%2F1/agent-identities";
+const BASE = "/m/ai-gateway/agent-identities";
 const groupBody = { name: "Readers", description: "d" };
 const members = { members: [{ id: "a1", type: "agent" }] };
 const roleBody = { name: "reader", permissions: [] };
@@ -172,11 +172,3 @@ describeHttpCases("agent identity API", mocks, [
     method: "GET", url: `${BASE}/scopes`,
   },
 ]);
-
-describe("agent identity API refuses a missing org", () => {
-  it("does not send the request to another org", async () => {
-    mocks.GET.mockReset();
-    await expect(listAgentIdentityGroups({ envName: "dev" } as never, undefined, getToken)).rejects.toThrow("orgName");
-    expect(mocks.GET).not.toHaveBeenCalled();
-  });
-});

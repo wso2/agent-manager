@@ -264,7 +264,7 @@ func TestGWRoutesGatewayScopes(t *testing.T) {
 		{http.MethodGet, "/identity-providers", nil, withScopes(scope(gwperm.Update))},
 		{http.MethodGet, "/identity-providers/discover?url=https://example.com", nil, readOnly},
 		{http.MethodPut, "/gateways/" + gw + "/identity-providers/idp", map[string]any{}, readOnly},
-		{http.MethodGet, "/orgs/{org}/catalog", nil, readOnly},
+		{http.MethodGet, "/catalog", nil, readOnly},
 	} {
 		t.Run(tc.method+" "+tc.path, func(t *testing.T) {
 			rec := a.do(tc.method, tc.path, tc.body, tc.opt)

@@ -174,7 +174,7 @@ var _ = Describe("MCP Proxy Lifecycle", Label("mcp-proxy"), Ordered, func() {
 		}
 
 		// The scope is offered to agent identity roles in the proxy's environments.
-		agentScopes := framework.CallObj(Default, Client, http.MethodGet, framework.GW(Cfg, "/environments/%s/agent-identities/scopes", Cfg.DefaultEnv), nil, http.StatusOK)
+		agentScopes := framework.CallObj(Default, Client, http.MethodGet, framework.AIGW("/agent-identities/scopes"), nil, http.StatusOK)
 		Expect(agentScopes).To(HaveKey("scopes"))
 
 		framework.Call(Default, Client, http.MethodDelete, scopes+"/e2e-read", nil, http.StatusNoContent)

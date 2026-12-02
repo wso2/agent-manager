@@ -25,8 +25,6 @@ import type {
   CreateLLMProviderTemplatePathParams,
   CreateLLMProviderTemplateRequest,
   CreateLLMProxyAPIKeyPathParams,
-  CreateLLMProxyPathParams,
-  CreateLLMProxyRequest,
   DeleteLLMProviderPathParams,
   DeleteLLMProviderTemplatePathParams,
   DeleteLLMProxyPathParams,
@@ -56,7 +54,7 @@ import type {
   LLMProviderTemplateListResponse,
   LLMProviderTemplateResponse,
   LLMProxyListResponse,
-  LLMProxyResponse,
+  LlmProxyDocument,
   RestoreLLMDeploymentPathParams,
   RestoreLLMDeploymentQuery,
   RevokeLLMProviderAPIKeyPathParams,
@@ -69,7 +67,6 @@ import type {
   UpdateLLMProviderRequest,
   UpdateLLMProviderTemplatePathParams,
   UpdateLLMProxyPathParams,
-  UpdateLLMProxyRequest,
 } from "@agent-management-platform/types";
 import { encodeRequired, httpDELETE, httpGET, httpPOST, httpPUT, GATEWAY_BASE } from "../../shared/utils";
 
@@ -382,16 +379,23 @@ export function templateDocumentFromRequest(
   };
 }
 
+const PROXIES = `${GATEWAY_BASE}/llm-proxies`;
+
+// The project goes in the query, which encodes it, so it is not pre-encoded like a path segment.
+function requiredProject(project: string | undefined): string {
+  if (!project) throw new Error("Missing required parameter: projName");
+  return project;
+}
+
 export async function listLLMProxies(
   params: ListLLMProxiesPathParams,
   query?: PaginationQuery,
   getToken?: () => Promise<string>,
 ): Promise<LLMProxyListResponse> {
-  const org = encodeRequired(params.orgName, "orgName");
-  const proj = encodeRequired(params.projName, "projName");
+  const proj = requiredProject(params.projName);
   const token = getToken ? await getToken() : undefined;
 
-  const searchParams: Record<string, string> = {};
+  const searchParams: Record<string, string> = { project: proj };
   if (query?.limit !== undefined) {
     searchParams.limit = String(query.limit);
   }
@@ -399,31 +403,19 @@ export async function listLLMProxies(
     searchParams.offset = String(query.offset);
   }
 
-  const res = await httpGET(
-    `${GATEWAY_BASE}/orgs/${org}/projects/${proj}/llm-proxies`,
-    {
-      token,
-      searchParams: Object.keys(searchParams).length ? searchParams : undefined,
-    },
-  );
+  const res = await httpGET(PROXIES, { token, searchParams });
   if (!res.ok) throw await res.json();
   return res.json();
 }
 
+/** The project is named by the document's metadata.project. */
 export async function createLLMProxy(
-  params: CreateLLMProxyPathParams,
-  body: CreateLLMProxyRequest,
+  body: LlmProxyDocument,
   getToken?: () => Promise<string>,
-): Promise<LLMProxyResponse> {
-  const org = encodeRequired(params.orgName, "orgName");
-  const proj = encodeRequired(params.projName, "projName");
+): Promise<LlmProxyDocument> {
   const token = getToken ? await getToken() : undefined;
 
-  const res = await httpPOST(
-    `${GATEWAY_BASE}/orgs/${org}/projects/${proj}/llm-proxies`,
-    body,
-    { token },
-  );
+  const res = await httpPOST(PROXIES, body, { token });
   if (!res.ok) throw await res.json();
   return res.json();
 }
@@ -431,35 +423,27 @@ export async function createLLMProxy(
 export async function getLLMProxy(
   params: GetLLMProxyPathParams,
   getToken?: () => Promise<string>,
-): Promise<LLMProxyResponse> {
-  const org = encodeRequired(params.orgName, "orgName");
-  const proj = encodeRequired(params.projName, "projName");
+): Promise<LlmProxyDocument> {
+  const proj = requiredProject(params.projName);
   const id = encodeRequired(params.proxyId, "proxyId");
   const token = getToken ? await getToken() : undefined;
 
-  const res = await httpGET(
-    `${GATEWAY_BASE}/orgs/${org}/projects/${proj}/llm-proxies/${id}`,
-    { token },
-  );
+  const res = await httpGET(`${PROXIES}/${id}`, { token, searchParams: { project: proj } });
   if (!res.ok) throw await res.json();
   return res.json();
 }
 
+/** The document replaces the spec; metadata.name and metadata.project must match the route. */
 export async function updateLLMProxy(
   params: UpdateLLMProxyPathParams,
-  body: UpdateLLMProxyRequest,
+  body: LlmProxyDocument,
   getToken?: () => Promise<string>,
-): Promise<LLMProxyResponse> {
-  const org = encodeRequired(params.orgName, "orgName");
-  const proj = encodeRequired(params.projName, "projName");
+): Promise<LlmProxyDocument> {
+  const proj = requiredProject(params.projName);
   const id = encodeRequired(params.proxyId, "proxyId");
   const token = getToken ? await getToken() : undefined;
 
-  const res = await httpPUT(
-    `${GATEWAY_BASE}/orgs/${org}/projects/${proj}/llm-proxies/${id}`,
-    body,
-    { token },
-  );
+  const res = await httpPUT(`${PROXIES}/${id}`, body, { token, searchParams: { project: proj } });
   if (!res.ok) throw await res.json();
   return res.json();
 }
@@ -468,15 +452,11 @@ export async function deleteLLMProxy(
   params: DeleteLLMProxyPathParams,
   getToken?: () => Promise<string>,
 ): Promise<void> {
-  const org = encodeRequired(params.orgName, "orgName");
-  const proj = encodeRequired(params.projName, "projName");
+  const proj = requiredProject(params.projName);
   const id = encodeRequired(params.proxyId, "proxyId");
   const token = getToken ? await getToken() : undefined;
 
-  const res = await httpDELETE(
-    `${GATEWAY_BASE}/orgs/${org}/projects/${proj}/llm-proxies/${id}`,
-    { token },
-  );
+  const res = await httpDELETE(`${PROXIES}/${id}`, { token, searchParams: { project: proj } });
   if (!res.ok) throw await res.json();
 }
 
@@ -606,14 +586,13 @@ export async function listLLMProxyAPIKeys(
   params: ListLLMProxyAPIKeysPathParams,
   getToken?: () => Promise<string>,
 ): Promise<ListAPIKeysResponse> {
-  const org = encodeRequired(params.orgName, "orgName");
-  const proj = encodeRequired(params.projName, "projName");
+  const proj = requiredProject(params.projName);
   const id = encodeRequired(params.proxyId, "proxyId");
   const token = getToken ? await getToken() : undefined;
 
   const res = await httpGET(
-    `${GATEWAY_BASE}/orgs/${org}/projects/${proj}/llm-proxies/${id}/api-keys`,
-    { token },
+    `${PROXIES}/${id}/api-keys`,
+    { token, searchParams: { project: proj } },
   );
   if (!res.ok) throw await res.json();
   return res.json();
@@ -624,15 +603,14 @@ export async function createLLMProxyAPIKey(
   body: CreateLLMAPIKeyRequest,
   getToken?: () => Promise<string>,
 ): Promise<CreateLLMAPIKeyResponse> {
-  const org = encodeRequired(params.orgName, "orgName");
-  const proj = encodeRequired(params.projName, "projName");
+  const proj = requiredProject(params.projName);
   const id = encodeRequired(params.proxyId, "proxyId");
   const token = getToken ? await getToken() : undefined;
 
   const res = await httpPOST(
-    `${GATEWAY_BASE}/orgs/${org}/projects/${proj}/llm-proxies/${id}/api-keys`,
+    `${PROXIES}/${id}/api-keys`,
     body,
-    { token },
+    { token, searchParams: { project: proj } },
   );
   if (!res.ok) throw await res.json();
   return res.json();
@@ -643,16 +621,15 @@ export async function rotateLLMProxyAPIKey(
   body: RotateLLMAPIKeyRequest,
   getToken?: () => Promise<string>,
 ): Promise<RotateLLMAPIKeyResponse> {
-  const org = encodeRequired(params.orgName, "orgName");
-  const proj = encodeRequired(params.projName, "projName");
+  const proj = requiredProject(params.projName);
   const id = encodeRequired(params.proxyId, "proxyId");
   const keyName = encodeRequired(params.keyName, "keyName");
   const token = getToken ? await getToken() : undefined;
 
   const res = await httpPUT(
-    `${GATEWAY_BASE}/orgs/${org}/projects/${proj}/llm-proxies/${id}/api-keys/${keyName}`,
+    `${PROXIES}/${id}/api-keys/${keyName}`,
     body,
-    { token },
+    { token, searchParams: { project: proj } },
   );
   if (!res.ok) throw await res.json();
   return res.json();
@@ -662,15 +639,14 @@ export async function revokeLLMProxyAPIKey(
   params: RevokeLLMProxyAPIKeyPathParams,
   getToken?: () => Promise<string>,
 ): Promise<void> {
-  const org = encodeRequired(params.orgName, "orgName");
-  const proj = encodeRequired(params.projName, "projName");
+  const proj = requiredProject(params.projName);
   const id = encodeRequired(params.proxyId, "proxyId");
   const keyName = encodeRequired(params.keyName, "keyName");
   const token = getToken ? await getToken() : undefined;
 
   const res = await httpDELETE(
-    `${GATEWAY_BASE}/orgs/${org}/projects/${proj}/llm-proxies/${id}/api-keys/${keyName}`,
-    { token },
+    `${PROXIES}/${id}/api-keys/${keyName}`,
+    { token, searchParams: { project: proj } },
   );
   if (!res.ok) throw await res.json();
 }

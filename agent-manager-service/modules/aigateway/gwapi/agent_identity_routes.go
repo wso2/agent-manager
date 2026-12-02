@@ -23,38 +23,38 @@ import (
 
 func registerAgentIdentityRoutes(rr Router, ctrl gwctl.AgentIdentityController) {
 	// Groups
-	rr.HandleFuncWithValidationAndAuthz("GET /orgs/{orgName}/environments/{envName}/agent-identities/groups", gwperm.AgentIdentityRead, ctrl.ListGroups)
-	rr.HandleFuncWithValidationAndAuthz("POST /orgs/{orgName}/environments/{envName}/agent-identities/groups", gwperm.AgentIdentityCreate,
-		rr.Track("amp.security-access.identity-group-role", identityGroupRoleDims("group", "created-agent-identity-group"), ctrl.CreateGroup))
-	rr.HandleFuncWithValidationAndAuthz("GET /orgs/{orgName}/environments/{envName}/agent-identities/groups/{groupID}", gwperm.AgentIdentityRead, ctrl.GetGroup)
-	rr.HandleFuncWithValidationAndAuthz("PUT /orgs/{orgName}/environments/{envName}/agent-identities/groups/{groupID}", gwperm.AgentIdentityUpdate,
-		rr.Track("amp.security-access.identity-group-role", identityGroupRoleDims("group", "updated-agent-identity-group"), ctrl.UpdateGroup))
-	rr.HandleFuncWithValidationAndAuthz("DELETE /orgs/{orgName}/environments/{envName}/agent-identities/groups/{groupID}", gwperm.AgentIdentityDelete,
-		rr.Track("amp.security-access.identity-group-role", identityGroupRoleDims("group", "deleted-agent-identity-group"), ctrl.DeleteGroup))
-	rr.HandleFuncWithValidationAndAuthz("GET /orgs/{orgName}/environments/{envName}/agent-identities/groups/{groupID}/members", gwperm.AgentIdentityRead, ctrl.GetGroupMembers)
-	rr.HandleFuncWithValidationAndAuthz("POST /orgs/{orgName}/environments/{envName}/agent-identities/groups/{groupID}/members/add", gwperm.AgentIdentityUpdate,
-		rr.Track("amp.security-access.identity-group-role", identityGroupRoleDims("group", "added-agent-identity-group-member"), ctrl.AddGroupMembers))
-	rr.HandleFuncWithValidationAndAuthz("POST /orgs/{orgName}/environments/{envName}/agent-identities/groups/{groupID}/members/remove", gwperm.AgentIdentityUpdate,
-		rr.Track("amp.security-access.identity-group-role", identityGroupRoleDims("group", "removed-agent-identity-group-member"), ctrl.RemoveGroupMembers))
-	rr.HandleFuncWithValidationAndAuthz("GET /orgs/{orgName}/environments/{envName}/agent-identities/groups/{groupID}/roles", gwperm.AgentIdentityRead, ctrl.GetGroupRoles)
+	rr.HandleFuncWithValidationAndAuthz("GET /agent-identities/groups", gwperm.AgentIdentityRead, inDefaultEnvironment(ctrl.ListGroups))
+	rr.HandleFuncWithValidationAndAuthz("POST /agent-identities/groups", gwperm.AgentIdentityCreate,
+		inDefaultEnvironment(rr.Track("amp.security-access.identity-group-role", identityGroupRoleDims("group", "created-agent-identity-group"), ctrl.CreateGroup)))
+	rr.HandleFuncWithValidationAndAuthz("GET /agent-identities/groups/{groupID}", gwperm.AgentIdentityRead, inDefaultEnvironment(ctrl.GetGroup))
+	rr.HandleFuncWithValidationAndAuthz("PUT /agent-identities/groups/{groupID}", gwperm.AgentIdentityUpdate,
+		inDefaultEnvironment(rr.Track("amp.security-access.identity-group-role", identityGroupRoleDims("group", "updated-agent-identity-group"), ctrl.UpdateGroup)))
+	rr.HandleFuncWithValidationAndAuthz("DELETE /agent-identities/groups/{groupID}", gwperm.AgentIdentityDelete,
+		inDefaultEnvironment(rr.Track("amp.security-access.identity-group-role", identityGroupRoleDims("group", "deleted-agent-identity-group"), ctrl.DeleteGroup)))
+	rr.HandleFuncWithValidationAndAuthz("GET /agent-identities/groups/{groupID}/members", gwperm.AgentIdentityRead, inDefaultEnvironment(ctrl.GetGroupMembers))
+	rr.HandleFuncWithValidationAndAuthz("POST /agent-identities/groups/{groupID}/members/add", gwperm.AgentIdentityUpdate,
+		inDefaultEnvironment(rr.Track("amp.security-access.identity-group-role", identityGroupRoleDims("group", "added-agent-identity-group-member"), ctrl.AddGroupMembers)))
+	rr.HandleFuncWithValidationAndAuthz("POST /agent-identities/groups/{groupID}/members/remove", gwperm.AgentIdentityUpdate,
+		inDefaultEnvironment(rr.Track("amp.security-access.identity-group-role", identityGroupRoleDims("group", "removed-agent-identity-group-member"), ctrl.RemoveGroupMembers)))
+	rr.HandleFuncWithValidationAndAuthz("GET /agent-identities/groups/{groupID}/roles", gwperm.AgentIdentityRead, inDefaultEnvironment(ctrl.GetGroupRoles))
 
 	// Roles
-	rr.HandleFuncWithValidationAndAuthz("GET /orgs/{orgName}/environments/{envName}/agent-identities/roles", gwperm.AgentIdentityRead, ctrl.ListRoles)
-	rr.HandleFuncWithValidationAndAuthz("POST /orgs/{orgName}/environments/{envName}/agent-identities/roles", gwperm.AgentIdentityCreate,
-		rr.Track("amp.security-access.identity-group-role", identityGroupRoleDims("role", "created-agent-identity-role"), ctrl.CreateRole))
-	rr.HandleFuncWithValidationAndAuthz("GET /orgs/{orgName}/environments/{envName}/agent-identities/roles/{roleID}", gwperm.AgentIdentityRead, ctrl.GetRole)
-	rr.HandleFuncWithValidationAndAuthz("PUT /orgs/{orgName}/environments/{envName}/agent-identities/roles/{roleID}", gwperm.AgentIdentityUpdate,
-		rr.Track("amp.security-access.identity-group-role", identityGroupRoleDims("role", "updated-agent-identity-role"), ctrl.UpdateRole))
-	rr.HandleFuncWithValidationAndAuthz("DELETE /orgs/{orgName}/environments/{envName}/agent-identities/roles/{roleID}", gwperm.AgentIdentityDelete,
-		rr.Track("amp.security-access.identity-group-role", identityGroupRoleDims("role", "deleted-agent-identity-role"), ctrl.DeleteRole))
-	rr.HandleFuncWithValidationAndAuthz("GET /orgs/{orgName}/environments/{envName}/agent-identities/roles/{roleID}/assignments", gwperm.AgentIdentityRead, ctrl.GetRoleAssignments)
-	rr.HandleFuncWithValidationAndAuthz("POST /orgs/{orgName}/environments/{envName}/agent-identities/roles/{roleID}/assignments/add", gwperm.AgentIdentityUpdate,
-		rr.Track("amp.security-access.identity-group-role", identityGroupRoleDims("role", "added-agent-identity-role-assignee"), ctrl.AddRoleAssignees))
-	rr.HandleFuncWithValidationAndAuthz("POST /orgs/{orgName}/environments/{envName}/agent-identities/roles/{roleID}/assignments/remove", gwperm.AgentIdentityUpdate,
-		rr.Track("amp.security-access.identity-group-role", identityGroupRoleDims("role", "removed-agent-identity-role-assignee"), ctrl.RemoveRoleAssignees))
+	rr.HandleFuncWithValidationAndAuthz("GET /agent-identities/roles", gwperm.AgentIdentityRead, inDefaultEnvironment(ctrl.ListRoles))
+	rr.HandleFuncWithValidationAndAuthz("POST /agent-identities/roles", gwperm.AgentIdentityCreate,
+		inDefaultEnvironment(rr.Track("amp.security-access.identity-group-role", identityGroupRoleDims("role", "created-agent-identity-role"), ctrl.CreateRole)))
+	rr.HandleFuncWithValidationAndAuthz("GET /agent-identities/roles/{roleID}", gwperm.AgentIdentityRead, inDefaultEnvironment(ctrl.GetRole))
+	rr.HandleFuncWithValidationAndAuthz("PUT /agent-identities/roles/{roleID}", gwperm.AgentIdentityUpdate,
+		inDefaultEnvironment(rr.Track("amp.security-access.identity-group-role", identityGroupRoleDims("role", "updated-agent-identity-role"), ctrl.UpdateRole)))
+	rr.HandleFuncWithValidationAndAuthz("DELETE /agent-identities/roles/{roleID}", gwperm.AgentIdentityDelete,
+		inDefaultEnvironment(rr.Track("amp.security-access.identity-group-role", identityGroupRoleDims("role", "deleted-agent-identity-role"), ctrl.DeleteRole)))
+	rr.HandleFuncWithValidationAndAuthz("GET /agent-identities/roles/{roleID}/assignments", gwperm.AgentIdentityRead, inDefaultEnvironment(ctrl.GetRoleAssignments))
+	rr.HandleFuncWithValidationAndAuthz("POST /agent-identities/roles/{roleID}/assignments/add", gwperm.AgentIdentityUpdate,
+		inDefaultEnvironment(rr.Track("amp.security-access.identity-group-role", identityGroupRoleDims("role", "added-agent-identity-role-assignee"), ctrl.AddRoleAssignees)))
+	rr.HandleFuncWithValidationAndAuthz("POST /agent-identities/roles/{roleID}/assignments/remove", gwperm.AgentIdentityUpdate,
+		inDefaultEnvironment(rr.Track("amp.security-access.identity-group-role", identityGroupRoleDims("role", "removed-agent-identity-role-assignee"), ctrl.RemoveRoleAssignees)))
 
 	// Agents picker
-	rr.HandleFuncWithValidationAndAuthz("GET /orgs/{orgName}/environments/{envName}/agent-identities/agents", gwperm.AgentIdentityRead, ctrl.ListAgents)
+	rr.HandleFuncWithValidationAndAuthz("GET /agent-identities/agents", gwperm.AgentIdentityRead, inDefaultEnvironment(ctrl.ListAgents))
 }
 
 // identityGroupRoleDims builds the growth-analytics dimensions for

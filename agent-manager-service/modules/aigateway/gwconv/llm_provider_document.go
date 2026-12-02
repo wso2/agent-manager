@@ -17,6 +17,7 @@
 package gwconv
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -131,6 +132,44 @@ func resourceStatus(placement []gwmodels.DeploymentSummary) *gwspec.ResourceStat
 	return &gwspec.ResourceStatus{Gateways: gateways}
 }
 
+// PlacementWarnings names each gateway a placement change could not reach, for status.warnings.
+func PlacementWarnings(deployed, undeployed []gwmodels.GatewayDeploymentResult) []string {
+	var warnings []string
+	for _, r := range deployed {
+		if !r.Success {
+			warnings = append(warnings, fmt.Sprintf("could not deploy to gateway %s: %s", r.GatewayID, r.Error))
+		}
+	}
+	for _, r := range undeployed {
+		if !r.Success {
+			warnings = append(warnings, fmt.Sprintf("could not undeploy from gateway %s: %s", r.GatewayID, r.Error))
+		}
+	}
+	return warnings
+}
+
+// AllFailed reports whether a placement attempted at least one deploy and none of them took.
+func AllFailed(deployed []gwmodels.GatewayDeploymentResult) bool {
+	for _, r := range deployed {
+		if r.Success {
+			return false
+		}
+	}
+	return len(deployed) > 0
+}
+
+// WithWarnings returns status carrying warnings, creating it when the resource reported no placement.
+func WithWarnings(status *gwspec.ResourceStatus, warnings []string) *gwspec.ResourceStatus {
+	if len(warnings) == 0 {
+		return status
+	}
+	if status == nil {
+		status = &gwspec.ResourceStatus{}
+	}
+	status.Warnings = warnings
+	return status
+}
+
 // LLMProviderList renders a page of providers as the list envelope. Each row is a full
 // document, not a summary type: v2 dropped the *ListItem family because a summary cannot be fed
 // back to the server. Rows are sparse only in spec.openapi, which a list view never renders.
@@ -227,7 +266,8 @@ func LLMProviderUpdateFromDocument(
 	if !declares(rawSpec, "gateways") {
 		req.Gateways = nil
 	} else if req.Gateways == nil {
-		req.Gateways = []string{}
+		return doc, gwspec.UpdateLLMProviderRequest{}, fmt.Errorf(
+			"%w: spec.gateways must be an array; use [] to undeploy everywhere", ErrDocument)
 	}
 
 	return doc, req, nil
@@ -251,18 +291,40 @@ func checkDocument(doc gwspec.LlmProviderDocument) error {
 	return nil
 }
 
-// rawSpecOf pulls the spec object out of the posted document, undecoded.
+// rawSpecOf pulls the spec object out of the posted document, undecoded. The struct decode matches keys without
+// regard to case and merges repeats, so a document that names spec twice (or as "Spec") would validate one object and
+// convert another; it is refused instead.
 func rawSpecOf(body []byte) (json.RawMessage, error) {
-	var envelope struct {
-		Spec json.RawMessage `json:"spec"`
-	}
-	if err := json.Unmarshal(body, &envelope); err != nil {
+	decoder := json.NewDecoder(bytes.NewReader(body))
+	if token, err := decoder.Token(); err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrDocument, err)
+	} else if delim, ok := token.(json.Delim); !ok || delim != '{' {
+		return nil, fmt.Errorf("%w: the document must be an object", ErrDocument)
 	}
-	if len(envelope.Spec) == 0 {
+	var spec json.RawMessage
+	found := 0
+	for decoder.More() {
+		token, err := decoder.Token()
+		if err != nil {
+			return nil, fmt.Errorf("%w: %w", ErrDocument, err)
+		}
+		key, _ := token.(string)
+		var value json.RawMessage
+		if err := decoder.Decode(&value); err != nil {
+			return nil, fmt.Errorf("%w: %w", ErrDocument, err)
+		}
+		if strings.EqualFold(key, "spec") {
+			found++
+			spec = value
+		}
+	}
+	if found > 1 {
+		return nil, fmt.Errorf("%w: spec must appear once", ErrDocument)
+	}
+	if len(spec) == 0 {
 		return nil, fmt.Errorf("%w: spec is required", ErrDocument)
 	}
-	return envelope.Spec, nil
+	return spec, nil
 }
 
 // declares reports whether the JSON object carries the key at all, sent null included.
@@ -271,6 +333,11 @@ func declares(raw []byte, key string) bool {
 	if err := json.Unmarshal(raw, &keys); err != nil {
 		return false
 	}
-	_, ok := keys[key]
-	return ok
+	// The decoder matches keys without regard to case, so this must too: a key it fills must count as declared.
+	for k := range keys {
+		if strings.EqualFold(k, key) {
+			return true
+		}
+	}
+	return false
 }

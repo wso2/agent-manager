@@ -19,22 +19,19 @@ var _ MappedNullable = &LLMProxyListResponse{}
 
 // LLMProxyListResponse struct for LLMProxyListResponse
 type LLMProxyListResponse struct {
-	Proxies []LLMProxyResponse `json:"proxies"`
-	Total   int32              `json:"total"`
-	Limit   int32              `json:"limit"`
-	Offset  int32              `json:"offset"`
+	// Number of items in this page.
+	Count      *int32             `json:"count,omitempty"`
+	List       []LlmProxyDocument `json:"list"`
+	Pagination *Pagination        `json:"pagination,omitempty"`
 }
 
 // NewLLMProxyListResponse instantiates a new LLMProxyListResponse object
 // This constructor will assign default values to properties that have it defined,
 // and makes sure properties required by API are set, but the set of arguments
 // will change when the set of required properties is changed
-func NewLLMProxyListResponse(proxies []LLMProxyResponse, total int32, limit int32, offset int32) *LLMProxyListResponse {
+func NewLLMProxyListResponse(list []LlmProxyDocument) *LLMProxyListResponse {
 	this := LLMProxyListResponse{}
-	this.Proxies = proxies
-	this.Total = total
-	this.Limit = limit
-	this.Offset = offset
+	this.List = list
 	return &this
 }
 
@@ -46,100 +43,92 @@ func NewLLMProxyListResponseWithDefaults() *LLMProxyListResponse {
 	return &this
 }
 
-// GetProxies returns the Proxies field value
-func (o *LLMProxyListResponse) GetProxies() []LLMProxyResponse {
-	if o == nil {
-		var ret []LLMProxyResponse
-		return ret
-	}
-
-	return o.Proxies
-}
-
-// GetProxiesOk returns a tuple with the Proxies field value
-// and a boolean to check if the value has been set.
-func (o *LLMProxyListResponse) GetProxiesOk() ([]LLMProxyResponse, bool) {
-	if o == nil {
-		return nil, false
-	}
-	return o.Proxies, true
-}
-
-// SetProxies sets field value
-func (o *LLMProxyListResponse) SetProxies(v []LLMProxyResponse) {
-	o.Proxies = v
-}
-
-// GetTotal returns the Total field value
-func (o *LLMProxyListResponse) GetTotal() int32 {
-	if o == nil {
+// GetCount returns the Count field value if set, zero value otherwise.
+func (o *LLMProxyListResponse) GetCount() int32 {
+	if o == nil || IsNil(o.Count) {
 		var ret int32
 		return ret
 	}
-
-	return o.Total
+	return *o.Count
 }
 
-// GetTotalOk returns a tuple with the Total field value
+// GetCountOk returns a tuple with the Count field value if set, nil otherwise
 // and a boolean to check if the value has been set.
-func (o *LLMProxyListResponse) GetTotalOk() (*int32, bool) {
-	if o == nil {
+func (o *LLMProxyListResponse) GetCountOk() (*int32, bool) {
+	if o == nil || IsNil(o.Count) {
 		return nil, false
 	}
-	return &o.Total, true
+	return o.Count, true
 }
 
-// SetTotal sets field value
-func (o *LLMProxyListResponse) SetTotal(v int32) {
-	o.Total = v
+// HasCount returns a boolean if a field has been set.
+func (o *LLMProxyListResponse) HasCount() bool {
+	if o != nil && !IsNil(o.Count) {
+		return true
+	}
+
+	return false
 }
 
-// GetLimit returns the Limit field value
-func (o *LLMProxyListResponse) GetLimit() int32 {
+// SetCount gets a reference to the given int32 and assigns it to the Count field.
+func (o *LLMProxyListResponse) SetCount(v int32) {
+	o.Count = &v
+}
+
+// GetList returns the List field value
+func (o *LLMProxyListResponse) GetList() []LlmProxyDocument {
 	if o == nil {
-		var ret int32
+		var ret []LlmProxyDocument
 		return ret
 	}
 
-	return o.Limit
+	return o.List
 }
 
-// GetLimitOk returns a tuple with the Limit field value
+// GetListOk returns a tuple with the List field value
 // and a boolean to check if the value has been set.
-func (o *LLMProxyListResponse) GetLimitOk() (*int32, bool) {
+func (o *LLMProxyListResponse) GetListOk() ([]LlmProxyDocument, bool) {
 	if o == nil {
 		return nil, false
 	}
-	return &o.Limit, true
+	return o.List, true
 }
 
-// SetLimit sets field value
-func (o *LLMProxyListResponse) SetLimit(v int32) {
-	o.Limit = v
+// SetList sets field value
+func (o *LLMProxyListResponse) SetList(v []LlmProxyDocument) {
+	o.List = v
 }
 
-// GetOffset returns the Offset field value
-func (o *LLMProxyListResponse) GetOffset() int32 {
-	if o == nil {
-		var ret int32
+// GetPagination returns the Pagination field value if set, zero value otherwise.
+func (o *LLMProxyListResponse) GetPagination() Pagination {
+	if o == nil || IsNil(o.Pagination) {
+		var ret Pagination
 		return ret
 	}
-
-	return o.Offset
+	return *o.Pagination
 }
 
-// GetOffsetOk returns a tuple with the Offset field value
+// GetPaginationOk returns a tuple with the Pagination field value if set, nil otherwise
 // and a boolean to check if the value has been set.
-func (o *LLMProxyListResponse) GetOffsetOk() (*int32, bool) {
-	if o == nil {
+func (o *LLMProxyListResponse) GetPaginationOk() (*Pagination, bool) {
+	if o == nil || IsNil(o.Pagination) {
 		return nil, false
 	}
-	return &o.Offset, true
+	return o.Pagination, true
 }
 
-// SetOffset sets field value
-func (o *LLMProxyListResponse) SetOffset(v int32) {
-	o.Offset = v
+// HasPagination returns a boolean if a field has been set.
+func (o *LLMProxyListResponse) HasPagination() bool {
+	if o != nil && !IsNil(o.Pagination) {
+		return true
+	}
+
+	return false
+}
+
+// SetPagination gets a reference to the given Pagination and assigns it to the Pagination field.
+func (o *LLMProxyListResponse) SetPagination(v Pagination) {
+	o.Pagination = &v
 }
 
 func (o LLMProxyListResponse) MarshalJSON() ([]byte, error) {
@@ -152,10 +141,13 @@ func (o LLMProxyListResponse) MarshalJSON() ([]byte, error) {
 
 func (o LLMProxyListResponse) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
-	toSerialize["proxies"] = o.Proxies
-	toSerialize["total"] = o.Total
-	toSerialize["limit"] = o.Limit
-	toSerialize["offset"] = o.Offset
+	if !IsNil(o.Count) {
+		toSerialize["count"] = o.Count
+	}
+	toSerialize["list"] = o.List
+	if !IsNil(o.Pagination) {
+		toSerialize["pagination"] = o.Pagination
+	}
 	return toSerialize, nil
 }
 

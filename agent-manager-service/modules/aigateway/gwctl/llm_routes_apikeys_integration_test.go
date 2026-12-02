@@ -42,26 +42,26 @@ func llmKeyNames(t *testing.T, list map[string]any) []string {
 	return names
 }
 
-// llmAPIKeyLifecycle issues, lists, rotates and revokes a key under base, the owner's api-keys collection.
-func llmAPIKeyLifecycle(t *testing.T, a *routeAPI, base string) {
+// llmAPIKeyLifecycle issues, lists, rotates and revokes a key under keys, which builds a route under the owner's api-keys collection.
+func llmAPIKeyLifecycle(t *testing.T, a *routeAPI, keys func(suffix string) string) {
 	t.Helper()
-	require.Empty(t, llmKeyNames(t, expect(t, a.do(http.MethodGet, base, nil), http.StatusOK)))
+	require.Empty(t, llmKeyNames(t, expect(t, a.do(http.MethodGet, keys(""), nil), http.StatusOK)))
 
-	created := expect(t, a.do(http.MethodPost, base, map[string]any{"displayName": "CI key"}), http.StatusCreated)
+	created := expect(t, a.do(http.MethodPost, keys(""), map[string]any{"displayName": "CI key"}), http.StatusCreated)
 	require.NotEmpty(t, created["apiKey"], "the key value is returned once")
 	require.NotEmpty(t, created["keyId"])
 
-	names := llmKeyNames(t, expect(t, a.do(http.MethodGet, base, nil), http.StatusOK))
+	names := llmKeyNames(t, expect(t, a.do(http.MethodGet, keys(""), nil), http.StatusOK))
 	require.Len(t, names, 1)
 	name := names[0]
 
-	rotated := expect(t, a.do(http.MethodPut, base+"/"+name, map[string]any{"displayName": "CI key 2"}), http.StatusOK)
+	rotated := expect(t, a.do(http.MethodPut, keys("/"+name), map[string]any{"displayName": "CI key 2"}), http.StatusOK)
 	require.NotEmpty(t, rotated["apiKey"])
 	require.NotEqual(t, created["apiKey"], rotated["apiKey"], "a rotation issues a new value")
 
-	rec := a.do(http.MethodDelete, base+"/"+name, nil)
+	rec := a.do(http.MethodDelete, keys("/"+name), nil)
 	require.Equal(t, http.StatusNoContent, rec.Code, rec.Body.String())
-	list := expect(t, a.do(http.MethodGet, base, nil), http.StatusOK)
+	list := expect(t, a.do(http.MethodGet, keys(""), nil), http.StatusOK)
 	for _, k := range list["keys"].([]any) {
 		require.NotEqual(t, "active", k.(map[string]any)["status"], "the revoked key is no longer active")
 	}
@@ -72,7 +72,7 @@ func TestLLMRoutesProviderAPIKeyLifecycle(t *testing.T) {
 	a := newRouteAPI(t)
 	gwtest.Gateway(t, a.db, a.org, gwmodels.GatewayRoleEgress)
 	uid := *llmCreateProvider(t, a, unique("keys")).Metadata.Uid
-	llmAPIKeyLifecycle(t, a, "/llm-providers/"+uid+"/api-keys")
+	llmAPIKeyLifecycle(t, a, func(s string) string { return "/llm-providers/" + uid + "/api-keys" + s })
 }
 
 // A proxy's API keys are issued, listed, rotated and revoked.
@@ -83,7 +83,9 @@ func TestLLMRoutesProxyAPIKeyLifecycle(t *testing.T) {
 	dbtest.EnsureProject(t, a.db, a.org, project)
 	providerUID := *llmCreateProvider(t, a, unique("prov")).Metadata.Uid
 	proxy := llmCreateProxy(t, a, project, providerUID, unique("px"))
-	llmAPIKeyLifecycle(t, a, llmProxiesPath(project)+"/"+*proxy.Configuration.Name+"/api-keys")
+	llmAPIKeyLifecycle(t, a, func(s string) string {
+		return llmProxyURL(project, "/"+proxy.Metadata.Name+"/api-keys"+s, "")
+	})
 }
 
 // API key routes refuse a bad body or name, an unknown owner, and an organization with no gateway.
@@ -95,7 +97,9 @@ func TestLLMRoutesAPIKeyErrors(t *testing.T) {
 	providerUID := *llmCreateProvider(t, a, providerHandle).Metadata.Uid
 	proxy := llmCreateProxy(t, a, project, providerUID, unique("px"))
 	providerKeys := "/llm-providers/" + providerUID + "/api-keys"
-	proxyKeys := llmProxiesPath(project) + "/" + *proxy.Configuration.Name + "/api-keys"
+	proxyKeys := func(suffix string) string {
+		return llmProxyURL(project, "/"+proxy.Metadata.Name+"/api-keys"+suffix, "")
+	}
 
 	type keyCase struct {
 		name    string
@@ -127,29 +131,29 @@ func TestLLMRoutesAPIKeyErrors(t *testing.T) {
 			"provider rotate with no gateway", http.MethodPut, providerKeys + "/ci-key", nil, http.StatusServiceUnavailable,
 			"No gateway connections available",
 		},
-		{"proxy create malformed body", http.MethodPost, proxyKeys, "{", http.StatusBadRequest, "Invalid request body"},
+		{"proxy create malformed body", http.MethodPost, proxyKeys(""), "{", http.StatusBadRequest, "Invalid request body"},
 		{
-			"proxy create without a name", http.MethodPost, proxyKeys,
+			"proxy create without a name", http.MethodPost, proxyKeys(""),
 			map[string]any{"name": ""},
 			http.StatusBadRequest,
 			"At least one of 'name' or 'displayName' must be provided",
 		},
 		{
-			"proxy create with no gateway", http.MethodPost, proxyKeys,
+			"proxy create with no gateway", http.MethodPost, proxyKeys(""),
 			map[string]any{"name": "ci-key"},
 			http.StatusServiceUnavailable,
 			"No gateway connections available",
 		},
 		{
-			"proxy revoke with no gateway", http.MethodDelete, proxyKeys + "/ci-key", nil, http.StatusServiceUnavailable,
+			"proxy revoke with no gateway", http.MethodDelete, proxyKeys("/ci-key"), nil, http.StatusServiceUnavailable,
 			"No gateway connections available",
 		},
 		{
-			"proxy rotate with no gateway", http.MethodPut, proxyKeys + "/ci-key", nil, http.StatusServiceUnavailable,
+			"proxy rotate with no gateway", http.MethodPut, proxyKeys("/ci-key"), nil, http.StatusServiceUnavailable,
 			"No gateway connections available",
 		},
 		{
-			"proxy list in an unknown project", http.MethodGet, llmProxiesPath(unique("noproj")) + "/" + *proxy.Configuration.Name + "/api-keys", nil,
+			"proxy list in an unknown project", http.MethodGet, llmProxyURL(unique("noproj"), "/"+proxy.Metadata.Name+"/api-keys", ""), nil,
 			http.StatusNotFound, "Project not found",
 		},
 	}
@@ -179,16 +183,18 @@ func TestLLMRoutesAPIKeyErrors(t *testing.T) {
 	rec = a.do(http.MethodPost, providerKeys, map[string]any{"name": "ab"})
 	require.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
 	require.Contains(t, errorMessage(t, rec), "must be at least")
-	rec = a.do(http.MethodPost, proxyKeys, map[string]any{"name": "ab"})
+	rec = a.do(http.MethodPost, proxyKeys(""), map[string]any{"name": "ab"})
 	require.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
 	require.Contains(t, errorMessage(t, rec), "must be at least")
 
 	// Rotating replaces an existing key; it does not create one.
-	for _, keys := range []string{providerKeys, proxyKeys} {
-		rec = a.do(http.MethodPut, keys+"/never-created", nil)
-		require.Equal(t, http.StatusNotFound, rec.Code, "%s: %s", keys, rec.Body.String())
+	for _, keys := range []func(string) string{
+		func(s string) string { return providerKeys + s }, proxyKeys,
+	} {
+		rec = a.do(http.MethodPut, keys("/never-created"), nil)
+		require.Equal(t, http.StatusNotFound, rec.Code, "%s: %s", keys(""), rec.Body.String())
 		require.Equal(t, "API key not found", errorMessage(t, rec))
-		list := expect(t, a.do(http.MethodGet, keys, nil), http.StatusOK)
+		list := expect(t, a.do(http.MethodGet, keys(""), nil), http.StatusOK)
 		require.NotContains(t, llmKeyNames(t, list), "never-created")
 	}
 }
@@ -197,7 +203,7 @@ func TestLLMRoutesAPIKeyErrors(t *testing.T) {
 func TestLLMRoutesAPIKeyNeedsScope(t *testing.T) {
 	a := newRouteAPI(t)
 	providerKeys := "/llm-providers/x/api-keys"
-	proxyKeys := llmProxiesPath("p") + "/x/api-keys"
+	proxyKeys := func(suffix string) string { return llmProxyURL("p", "/x/api-keys"+suffix, "") }
 	for _, tc := range []struct {
 		method, path string
 		opt          reqOpt
@@ -206,10 +212,10 @@ func TestLLMRoutesAPIKeyNeedsScope(t *testing.T) {
 		{http.MethodPost, providerKeys, withScopes(scope(gwperm.LLMProviderRead))},
 		{http.MethodPut, providerKeys + "/k", withScopes(scope(gwperm.LLMProviderRead))},
 		{http.MethodDelete, providerKeys + "/k", withScopes(scope(gwperm.LLMProviderRead))},
-		{http.MethodGet, proxyKeys, withScopes(scope(gwperm.LLMProviderAPIKeyManage))},
-		{http.MethodPost, proxyKeys, withScopes(scope(gwperm.LLMProxyRead))},
-		{http.MethodPut, proxyKeys + "/k", withScopes(scope(gwperm.LLMProxyRead))},
-		{http.MethodDelete, proxyKeys + "/k", withScopes(scope(gwperm.LLMProxyRead))},
+		{http.MethodGet, proxyKeys(""), withScopes(scope(gwperm.LLMProviderAPIKeyManage))},
+		{http.MethodPost, proxyKeys(""), withScopes(scope(gwperm.LLMProxyRead))},
+		{http.MethodPut, proxyKeys("/k"), withScopes(scope(gwperm.LLMProxyRead))},
+		{http.MethodDelete, proxyKeys("/k"), withScopes(scope(gwperm.LLMProxyRead))},
 	} {
 		rec := a.do(tc.method, tc.path, nil, tc.opt)
 		require.Equal(t, http.StatusForbidden, rec.Code, "%s %s: %s", tc.method, tc.path, rec.Body.String())
@@ -222,7 +228,7 @@ func TestLLMRoutesAPIKeyUnknownProxy(t *testing.T) {
 	project := unique("proj")
 	dbtest.EnsureProject(t, a.db, a.org, project)
 
-	rec := a.do(http.MethodGet, llmProxiesPath(project)+"/"+unique("missing")+"/api-keys", nil)
+	rec := a.do(http.MethodGet, llmProxyURL(project, "/"+unique("missing")+"/api-keys", ""), nil)
 	require.Equal(t, http.StatusNotFound, rec.Code, rec.Body.String())
 	require.Equal(t, "LLM proxy not found", errorMessage(t, rec))
 }

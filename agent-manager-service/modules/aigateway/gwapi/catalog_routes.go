@@ -22,5 +22,5 @@ import (
 )
 
 func registerCatalogRoutes(rr Router, ctrl gwctl.CatalogController) {
-	rr.HandleFuncWithValidationAndAuthz("GET /orgs/{orgName}/catalog", gwperm.CatalogRead, ctrl.ListCatalog)
+	rr.HandleFuncWithValidationAndAuthz("GET /catalog", gwperm.CatalogRead, ctrl.ListCatalog)
 }

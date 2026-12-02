@@ -39,7 +39,7 @@ afterEach(() => vi.resetAllMocks());
 
 describe("listCatalogLLMProviders", () => {
   it("asks the AI Gateway catalog for LLM providers with every filter given", async () => {
-    http.httpGET.mockResolvedValue(json({ entries: [{ id: "p1" }] }));
+    http.httpGET.mockResolvedValue(json({ count: 1, list: [{ id: "p1" }], pagination: { limit: 10, offset: 5, total: 7 } }));
 
     await expect(
       listCatalogLLMProviders(
@@ -47,9 +47,9 @@ describe("listCatalogLLMProviders", () => {
         { limit: 10, offset: 0, environmentId: "env-1", gatewayHosting: "self-hosted" } as never,
         getToken,
       ),
-    ).resolves.toEqual({ entries: [{ id: "p1" }] });
+    ).resolves.toEqual({ entries: [{ id: "p1" }], total: 7, limit: 10, offset: 5 });
 
-    expect(http.httpGET).toHaveBeenCalledWith("/m/ai-gateway/orgs/my%20org/catalog", {
+    expect(http.httpGET).toHaveBeenCalledWith("/m/ai-gateway/catalog", {
       token: "tok",
       searchParams: {
         kind: "LlmProvider",
@@ -64,17 +64,10 @@ describe("listCatalogLLMProviders", () => {
   it("sends only the kind without filters", async () => {
     http.httpGET.mockResolvedValue(json({}));
     await listCatalogLLMProviders({ orgName: "o" });
-    expect(http.httpGET).toHaveBeenCalledWith("/m/ai-gateway/orgs/o/catalog", {
+    expect(http.httpGET).toHaveBeenCalledWith("/m/ai-gateway/catalog", {
       token: undefined,
       searchParams: { kind: "LlmProvider" },
     });
-  });
-
-  it("refuses without an org", async () => {
-    await expect(listCatalogLLMProviders({} as never)).rejects.toThrow(
-      "Missing required parameter: orgName",
-    );
-    expect(http.httpGET).not.toHaveBeenCalled();
   });
 
   it("throws the server's error body on a non-OK response", async () => {

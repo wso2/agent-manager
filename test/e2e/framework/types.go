@@ -535,41 +535,48 @@ type LLMProviderListResponse struct {
 // LLM Proxy
 // ---------------------------------------------------------------------------
 
-type LLMProxyConfig struct {
-	Name     *string     `json:"name,omitempty"`
-	Version  *string     `json:"version,omitempty"`
-	Context  *string     `json:"context,omitempty"`
-	Vhost    *string     `json:"vhost,omitempty"`
-	Provider *string     `json:"provider,omitempty"`
-	Policies []LLMPolicy `json:"policies,omitempty"`
+// LLMProxyKind identifies an LLM proxy document.
+const LLMProxyKind = "LlmProxy"
+
+type LLMProxyMetadata struct {
+	Name    string `json:"name"`
+	Project string `json:"project"`
+	UID     string `json:"uid,omitempty"`
 }
 
-type CreateLLMProxyRequest struct {
-	Description   *string        `json:"description,omitempty"`
-	ProviderUuid  string         `json:"providerUuid"`
-	Configuration LLMProxyConfig `json:"configuration"`
+type LLMProxySpec struct {
+	Provider    string      `json:"provider"`
+	Version     string      `json:"version"`
+	Context     string      `json:"context,omitempty"`
+	Description *string     `json:"description,omitempty"`
+	Policies    []LLMPolicy `json:"policies,omitempty"`
+	// Gateways is the placement: nil keeps it on a PUT, an empty list undeploys everywhere.
+	Gateways []string `json:"gateways,omitzero"` // omitzero keeps an empty, non-nil list: it undeploys everywhere
 }
 
-type UpdateLLMProxyRequest struct {
-	Description   *string         `json:"description,omitempty"`
-	ProviderUuid  *string         `json:"providerUuid,omitempty"`
-	Configuration *LLMProxyConfig `json:"configuration,omitempty"`
+// LLMProxyDocument is an LLM proxy as the API reads and writes it.
+type LLMProxyDocument struct {
+	APIVersion string           `json:"apiVersion"`
+	Kind       string           `json:"kind"`
+	Metadata   LLMProxyMetadata `json:"metadata"`
+	Spec       LLMProxySpec     `json:"spec"`
+	Status     *struct {
+		Gateways []Obj `json:"gateways,omitempty"`
+	} `json:"status,omitempty"`
 }
 
-type LLMProxyResponse struct {
-	UUID          string         `json:"uuid"`
-	ProjectID     string         `json:"projectId"`
-	Description   *string        `json:"description,omitempty"`
-	ProviderUuid  string         `json:"providerUuid"`
-	Status        string         `json:"status"`
-	Configuration LLMProxyConfig `json:"configuration"`
+// NewLLMProxyDocument returns a proxy document in project over the provider handle.
+func NewLLMProxyDocument(project, name, provider string, gateways ...string) LLMProxyDocument {
+	return LLMProxyDocument{
+		APIVersion: LLMProviderAPIVersion, Kind: LLMProxyKind,
+		Metadata: LLMProxyMetadata{Name: name, Project: project},
+		Spec:     LLMProxySpec{Provider: provider, Version: "v1.0", Context: "/" + name, Gateways: gateways},
+	}
 }
 
 type LLMProxyListResponse struct {
-	Proxies []LLMProxyResponse `json:"proxies"`
-	Total   int                `json:"total"`
-	Limit   int                `json:"limit"`
-	Offset  int                `json:"offset"`
+	List  []LLMProxyDocument `json:"list"`
+	Count int                `json:"count"`
 }
 
 // ---------------------------------------------------------------------------

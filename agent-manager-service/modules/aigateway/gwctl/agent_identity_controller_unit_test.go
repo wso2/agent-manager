@@ -131,10 +131,8 @@ func TestAgentIdentityCreateRole_EnsuresPerProxyRSBeforePermissionWrite(t *testi
 	}
 	ctrl := NewAgentIdentityController(resolver, proxyRepo, scopeRepo, stubRSIdentifierResolver{})
 
-	req := httptest.NewRequest(http.MethodPost, "/orgs/o1/environments/dev/agent-identities/roles",
+	req := httptest.NewRequest(http.MethodPost, "/agent-identities/roles",
 		strings.NewReader(`{"name":"readers","scopes":["gh-proxy:read","jira-proxy:write"]}`))
-	req.SetPathValue("orgName", "o1")
-	req.SetPathValue("envName", "dev")
 	req = req.WithContext(modkit.WithOrgID(middleware.WithResolvedOrg(req.Context(), middleware.ResolvedOrg{OUID: "ou-org"}), "ou-org"))
 	w := httptest.NewRecorder()
 
@@ -178,10 +176,8 @@ func TestAgentIdentityCreateRole_ProxyNotDeployedToEnvRejected(t *testing.T) {
 	ctrl := NewAgentIdentityController(resolver, proxyRepo, scopeRepo,
 		stubRSIdentifierResolver{err: fmt.Errorf("%w: proxy \"gh-proxy\", environment \"dev\"", gwsvc.ErrMCPProxyNotDeployedToEnvironment)})
 
-	req := httptest.NewRequest(http.MethodPost, "/orgs/o1/environments/dev/agent-identities/roles",
+	req := httptest.NewRequest(http.MethodPost, "/agent-identities/roles",
 		strings.NewReader(`{"name":"readers","scopes":["gh-proxy:read"]}`))
-	req.SetPathValue("orgName", "o1")
-	req.SetPathValue("envName", "dev")
 	req = req.WithContext(modkit.WithOrgID(middleware.WithResolvedOrg(req.Context(), middleware.ResolvedOrg{OUID: "ou-org"}), "ou-org"))
 	rec := httptest.NewRecorder()
 	ctrl.CreateRole(rec, req)
@@ -203,10 +199,8 @@ func TestAgentIdentityCreateRole_UnknownProxyHandleRejected(t *testing.T) {
 	scopeRepo := &gwrepomocks.MCPProxyScopeRepositoryMock{} // GetFunc nil: must not be reached
 	ctrl := NewAgentIdentityController(resolver, proxyRepo, scopeRepo, nil)
 
-	req := httptest.NewRequest(http.MethodPost, "/orgs/o1/environments/dev/agent-identities/roles",
+	req := httptest.NewRequest(http.MethodPost, "/agent-identities/roles",
 		strings.NewReader(`{"name":"readers","scopes":["ghost:read"]}`))
-	req.SetPathValue("orgName", "o1")
-	req.SetPathValue("envName", "dev")
 	req = req.WithContext(modkit.WithOrgID(middleware.WithResolvedOrg(req.Context(), middleware.ResolvedOrg{OUID: "ou-org"}), "ou-org"))
 	w := httptest.NewRecorder()
 
@@ -232,10 +226,8 @@ func TestAgentIdentityCreateRole_UnknownActionRejected(t *testing.T) {
 	}
 	ctrl := NewAgentIdentityController(resolver, proxyRepo, scopeRepo, nil)
 
-	req := httptest.NewRequest(http.MethodPost, "/orgs/o1/environments/dev/agent-identities/roles",
+	req := httptest.NewRequest(http.MethodPost, "/agent-identities/roles",
 		strings.NewReader(`{"name":"readers","scopes":["gh-proxy:read"]}`))
-	req.SetPathValue("orgName", "o1")
-	req.SetPathValue("envName", "dev")
 	req = req.WithContext(modkit.WithOrgID(middleware.WithResolvedOrg(req.Context(), middleware.ResolvedOrg{OUID: "ou-org"}), "ou-org"))
 	w := httptest.NewRecorder()
 
@@ -254,10 +246,8 @@ func TestAgentIdentityCreateRole_MalformedScopeRejected(t *testing.T) {
 	scopeRepo := &gwrepomocks.MCPProxyScopeRepositoryMock{} // GetFunc nil: must not be called
 	ctrl := NewAgentIdentityController(resolver, proxyRepo, scopeRepo, nil)
 
-	req := httptest.NewRequest(http.MethodPost, "/orgs/o1/environments/dev/agent-identities/roles",
+	req := httptest.NewRequest(http.MethodPost, "/agent-identities/roles",
 		strings.NewReader(`{"name":"readers","scopes":["no-colon"]}`))
-	req.SetPathValue("orgName", "o1")
-	req.SetPathValue("envName", "dev")
 	req = req.WithContext(modkit.WithOrgID(middleware.WithResolvedOrg(req.Context(), middleware.ResolvedOrg{OUID: "ou-org"}), "ou-org"))
 	w := httptest.NewRecorder()
 
@@ -328,10 +318,8 @@ func TestAgentIdentityUpdateRole_ReconcilesAcrossResourceServers(t *testing.T) {
 	}
 	ctrl := NewAgentIdentityController(resolver, proxyRepo, scopeRepo, stubRSIdentifierResolver{})
 
-	req := httptest.NewRequest(http.MethodPut, "/orgs/o1/environments/dev/agent-identities/roles/role-1",
+	req := httptest.NewRequest(http.MethodPut, "/agent-identities/roles/role-1",
 		strings.NewReader(`{"name":"readers","scopes":["gh-proxy:read","jira-proxy:track"]}`))
-	req.SetPathValue("orgName", "o1")
-	req.SetPathValue("envName", "dev")
 	req.SetPathValue("roleID", "role-1")
 	req = req.WithContext(modkit.WithOrgID(middleware.WithResolvedOrg(req.Context(), middleware.ResolvedOrg{OUID: "ou-org"}), "ou-org"))
 	w := httptest.NewRecorder()
@@ -367,10 +355,8 @@ func TestAgentIdentityUpdateRole_PreservesNameWhenOmitted(t *testing.T) {
 	}
 	ctrl := NewAgentIdentityController(resolver, &gwrepomocks.MCPProxyRepositoryMock{}, &gwrepomocks.MCPProxyScopeRepositoryMock{}, nil)
 
-	req := httptest.NewRequest(http.MethodPut, "/orgs/o1/environments/dev/agent-identities/roles/role-1",
+	req := httptest.NewRequest(http.MethodPut, "/agent-identities/roles/role-1",
 		strings.NewReader(`{"description":"metadata only"}`))
-	req.SetPathValue("orgName", "o1")
-	req.SetPathValue("envName", "dev")
 	req.SetPathValue("roleID", "role-1")
 	w := httptest.NewRecorder()
 
@@ -413,10 +399,8 @@ func TestAgentIdentityUpdateRole_OmittedScopesPreservesPermissions(t *testing.T)
 	}
 	ctrl := NewAgentIdentityController(resolver, &gwrepomocks.MCPProxyRepositoryMock{}, &gwrepomocks.MCPProxyScopeRepositoryMock{}, nil)
 
-	req := httptest.NewRequest(http.MethodPut, "/orgs/o1/environments/dev/agent-identities/roles/role-1",
+	req := httptest.NewRequest(http.MethodPut, "/agent-identities/roles/role-1",
 		strings.NewReader(`{"description":"metadata only"}`))
-	req.SetPathValue("orgName", "o1")
-	req.SetPathValue("envName", "dev")
 	req.SetPathValue("roleID", "role-1")
 	w := httptest.NewRecorder()
 
@@ -456,10 +440,8 @@ func TestAgentIdentityUpdateRole_ExplicitEmptyScopesClearsPermissions(t *testing
 	}
 	ctrl := NewAgentIdentityController(resolver, &gwrepomocks.MCPProxyRepositoryMock{}, &gwrepomocks.MCPProxyScopeRepositoryMock{}, nil)
 
-	req := httptest.NewRequest(http.MethodPut, "/orgs/o1/environments/dev/agent-identities/roles/role-1",
+	req := httptest.NewRequest(http.MethodPut, "/agent-identities/roles/role-1",
 		strings.NewReader(`{"scopes":[]}`))
-	req.SetPathValue("orgName", "o1")
-	req.SetPathValue("envName", "dev")
 	req.SetPathValue("roleID", "role-1")
 	req = req.WithContext(modkit.WithOrgID(middleware.WithResolvedOrg(req.Context(), middleware.ResolvedOrg{OUID: "ou-org"}), "ou-org"))
 	w := httptest.NewRecorder()
@@ -494,10 +476,8 @@ func TestAgentIdentityUpdateGroup_PreservesNameWhenOmitted(t *testing.T) {
 	}
 	ctrl := NewAgentIdentityController(resolver, &gwrepomocks.MCPProxyRepositoryMock{}, &gwrepomocks.MCPProxyScopeRepositoryMock{}, nil)
 
-	req := httptest.NewRequest(http.MethodPut, "/orgs/o1/environments/dev/agent-identities/groups/grp-1",
+	req := httptest.NewRequest(http.MethodPut, "/agent-identities/groups/grp-1",
 		strings.NewReader(`{"description":"x"}`))
-	req.SetPathValue("orgName", "o1")
-	req.SetPathValue("envName", "dev")
 	req.SetPathValue("groupID", "grp-1")
 	w := httptest.NewRecorder()
 
@@ -520,9 +500,7 @@ func TestAgentIdentityRoutes_EnvThunderUnavailable(t *testing.T) {
 	}
 	ctrl := NewAgentIdentityController(resolver, &gwrepomocks.MCPProxyRepositoryMock{}, &gwrepomocks.MCPProxyScopeRepositoryMock{}, nil)
 
-	req := httptest.NewRequest(http.MethodGet, "/orgs/o1/environments/dev/agent-identities/groups", nil)
-	req.SetPathValue("orgName", "o1")
-	req.SetPathValue("envName", "dev")
+	req := httptest.NewRequest(http.MethodGet, "/agent-identities/groups", nil)
 	w := httptest.NewRecorder()
 
 	ctrl.ListGroups(w, req)
@@ -536,7 +514,7 @@ func TestAgentIdentityListAgents_ReturnsBindings(t *testing.T) {
 	resolver := &identitymocks.DirectoryMock{
 		ListProvisionedAgentsFunc: func(_ context.Context, ouID, environment string) ([]identityv1.ProvisionedAgent, error) {
 			assert.Equal(t, "ou-1", ouID)
-			assert.Equal(t, "dev", environment)
+			assert.Equal(t, gwmodels.DefaultEnvironmentName, environment)
 			return []identityv1.ProvisionedAgent{
 				{ProjectName: "proj", AgentName: "agent-a", Status: "completed", AgentID: "thunder-1"},
 			}, nil
@@ -544,9 +522,7 @@ func TestAgentIdentityListAgents_ReturnsBindings(t *testing.T) {
 	}
 	ctrl := NewAgentIdentityController(resolver, &gwrepomocks.MCPProxyRepositoryMock{}, &gwrepomocks.MCPProxyScopeRepositoryMock{}, nil)
 
-	req := httptest.NewRequest(http.MethodGet, "/orgs/o1/environments/dev/agent-identities/agents", nil)
-	req.SetPathValue("orgName", "o1")
-	req.SetPathValue("envName", "dev")
+	req := httptest.NewRequest(http.MethodGet, "/agent-identities/agents", nil)
 	req = req.WithContext(modkit.WithOrgID(middleware.WithResolvedOrg(req.Context(), middleware.ResolvedOrg{OUID: "ou-1"}), "ou-1"))
 	w := httptest.NewRecorder()
 
@@ -591,9 +567,7 @@ func TestAgentIdentityGetRoleAssignments_UsesAgentSemantics(t *testing.T) {
 	}
 	ctrl := NewAgentIdentityController(resolver, &gwrepomocks.MCPProxyRepositoryMock{}, &gwrepomocks.MCPProxyScopeRepositoryMock{}, nil)
 
-	req := httptest.NewRequest(http.MethodGet, "/orgs/o1/environments/dev/agent-identities/roles/r1/assignments", nil)
-	req.SetPathValue("orgName", "o1")
-	req.SetPathValue("envName", "dev")
+	req := httptest.NewRequest(http.MethodGet, "/agent-identities/roles/r1/assignments", nil)
 	req.SetPathValue("roleID", "r1")
 	w := httptest.NewRecorder()
 
@@ -642,8 +616,6 @@ func adminRoleController(envClient *identitymocks.ClientMock) AgentIdentityContr
 // every native-Administrator guard test.
 func adminRoleRequest(method, url, body string) *http.Request {
 	req := httptest.NewRequest(method, url, strings.NewReader(body))
-	req.SetPathValue("orgName", "o1")
-	req.SetPathValue("envName", "dev")
 	req.SetPathValue("roleID", "r-admin")
 	return req
 }
@@ -654,7 +626,7 @@ func adminRoleRequest(method, url, body string) *http.Request {
 func TestAgentIdentityGetRole_NativeAdministratorHidden(t *testing.T) {
 	ctrl := adminRoleController(adminRoleEnvClient())
 
-	req := adminRoleRequest(http.MethodGet, "/orgs/o1/environments/dev/agent-identities/roles/r-admin", "")
+	req := adminRoleRequest(http.MethodGet, "/agent-identities/roles/r-admin", "")
 	w := httptest.NewRecorder()
 
 	ctrl.GetRole(w, req)
@@ -669,7 +641,7 @@ func TestAgentIdentityGetRole_NativeAdministratorHidden(t *testing.T) {
 func TestAgentIdentityUpdateRole_NativeAdministratorRejected(t *testing.T) {
 	ctrl := adminRoleController(adminRoleEnvClient())
 
-	req := adminRoleRequest(http.MethodPut, "/orgs/o1/environments/dev/agent-identities/roles/r-admin",
+	req := adminRoleRequest(http.MethodPut, "/agent-identities/roles/r-admin",
 		`{"name":"renamed","scopes":[]}`)
 	w := httptest.NewRecorder()
 
@@ -684,7 +656,7 @@ func TestAgentIdentityUpdateRole_NativeAdministratorRejected(t *testing.T) {
 func TestAgentIdentityDeleteRole_NativeAdministratorRejected(t *testing.T) {
 	ctrl := adminRoleController(adminRoleEnvClient())
 
-	req := adminRoleRequest(http.MethodDelete, "/orgs/o1/environments/dev/agent-identities/roles/r-admin", "")
+	req := adminRoleRequest(http.MethodDelete, "/agent-identities/roles/r-admin", "")
 	w := httptest.NewRecorder()
 
 	ctrl.DeleteRole(w, req)
@@ -699,7 +671,7 @@ func TestAgentIdentityDeleteRole_NativeAdministratorRejected(t *testing.T) {
 func TestAgentIdentityAddRoleAssignees_NativeAdministratorRejected(t *testing.T) {
 	ctrl := adminRoleController(adminRoleEnvClient())
 
-	req := adminRoleRequest(http.MethodPost, "/orgs/o1/environments/dev/agent-identities/roles/r-admin/assignments/add",
+	req := adminRoleRequest(http.MethodPost, "/agent-identities/roles/r-admin/assignments/add",
 		`{"assignments":[{"id":"thunder-1","type":"agent"}]}`)
 	w := httptest.NewRecorder()
 
@@ -722,7 +694,7 @@ func TestAgentIdentityRemoveRoleAssignees_NativeAdministratorAllowed(t *testing.
 	}
 	ctrl := adminRoleController(envClient)
 
-	req := adminRoleRequest(http.MethodPost, "/orgs/o1/environments/dev/agent-identities/roles/r-admin/assignments/remove",
+	req := adminRoleRequest(http.MethodPost, "/agent-identities/roles/r-admin/assignments/remove",
 		`{"assignments":[{"id":"thunder-1","type":"agent"}]}`)
 	w := httptest.NewRecorder()
 
@@ -748,8 +720,6 @@ func sysClientRoleEnvClient() *identitymocks.ClientMock {
 // shared by every AMP System Client Thunder Admin guard test.
 func sysClientRoleRequest(method, url, body string) *http.Request {
 	req := httptest.NewRequest(method, url, strings.NewReader(body))
-	req.SetPathValue("orgName", "o1")
-	req.SetPathValue("envName", "dev")
 	req.SetPathValue("roleID", "r-sysclient")
 	return req
 }
@@ -761,7 +731,7 @@ func sysClientRoleRequest(method, url, body string) *http.Request {
 func TestAgentIdentityGetRole_AMPSystemClientHidden(t *testing.T) {
 	ctrl := adminRoleController(sysClientRoleEnvClient())
 
-	req := sysClientRoleRequest(http.MethodGet, "/orgs/o1/environments/dev/agent-identities/roles/r-sysclient", "")
+	req := sysClientRoleRequest(http.MethodGet, "/agent-identities/roles/r-sysclient", "")
 	w := httptest.NewRecorder()
 
 	ctrl.GetRole(w, req)
@@ -776,7 +746,7 @@ func TestAgentIdentityGetRole_AMPSystemClientHidden(t *testing.T) {
 func TestAgentIdentityUpdateRole_AMPSystemClientRejected(t *testing.T) {
 	ctrl := adminRoleController(sysClientRoleEnvClient())
 
-	req := sysClientRoleRequest(http.MethodPut, "/orgs/o1/environments/dev/agent-identities/roles/r-sysclient",
+	req := sysClientRoleRequest(http.MethodPut, "/agent-identities/roles/r-sysclient",
 		`{"name":"renamed","scopes":[]}`)
 	w := httptest.NewRecorder()
 
@@ -792,7 +762,7 @@ func TestAgentIdentityUpdateRole_AMPSystemClientRejected(t *testing.T) {
 func TestAgentIdentityDeleteRole_AMPSystemClientRejected(t *testing.T) {
 	ctrl := adminRoleController(sysClientRoleEnvClient())
 
-	req := sysClientRoleRequest(http.MethodDelete, "/orgs/o1/environments/dev/agent-identities/roles/r-sysclient", "")
+	req := sysClientRoleRequest(http.MethodDelete, "/agent-identities/roles/r-sysclient", "")
 	w := httptest.NewRecorder()
 
 	ctrl.DeleteRole(w, req)
@@ -809,7 +779,7 @@ func TestAgentIdentityDeleteRole_AMPSystemClientRejected(t *testing.T) {
 func TestAgentIdentityAddRoleAssignees_AMPSystemClientRejected(t *testing.T) {
 	ctrl := adminRoleController(sysClientRoleEnvClient())
 
-	req := sysClientRoleRequest(http.MethodPost, "/orgs/o1/environments/dev/agent-identities/roles/r-sysclient/assignments/add",
+	req := sysClientRoleRequest(http.MethodPost, "/agent-identities/roles/r-sysclient/assignments/add",
 		`{"assignments":[{"id":"thunder-1","type":"agent"}]}`)
 	w := httptest.NewRecorder()
 
@@ -832,7 +802,7 @@ func TestAgentIdentityRemoveRoleAssignees_AMPSystemClientAllowed(t *testing.T) {
 	}
 	ctrl := adminRoleController(envClient)
 
-	req := sysClientRoleRequest(http.MethodPost, "/orgs/o1/environments/dev/agent-identities/roles/r-sysclient/assignments/remove",
+	req := sysClientRoleRequest(http.MethodPost, "/agent-identities/roles/r-sysclient/assignments/remove",
 		`{"assignments":[{"id":"thunder-1","type":"agent"}]}`)
 	w := httptest.NewRecorder()
 
@@ -857,8 +827,6 @@ func adminGroupEnvClient() *identitymocks.ClientMock {
 // by every native-Administrators guard test.
 func adminGroupRequest(method, url, body string) *http.Request {
 	req := httptest.NewRequest(method, url, strings.NewReader(body))
-	req.SetPathValue("orgName", "o1")
-	req.SetPathValue("envName", "dev")
 	req.SetPathValue("groupID", "g-admin")
 	return req
 }
@@ -874,7 +842,7 @@ func adminGroupRequest(method, url, body string) *http.Request {
 // org-identity controller. Cleanup of a pre-existing mis-membership needs direct
 // Thunder access.
 func TestAgentIdentityGroupHandlers_NativeAdministratorsHidden(t *testing.T) {
-	const base = "/orgs/o1/environments/dev/agent-identities/groups/g-admin"
+	const base = "/agent-identities/groups/g-admin"
 	cases := []struct {
 		name   string
 		method string
@@ -930,7 +898,7 @@ func TestAgentIdentityGroupHandlers_NativeAdministratorsHidden(t *testing.T) {
 func TestAgentIdentityCreateGroup_ReservedNameRejected(t *testing.T) {
 	ctrl := adminRoleController(&identitymocks.ClientMock{})
 
-	req := adminGroupRequest(http.MethodPost, "/orgs/o1/environments/dev/agent-identities/groups",
+	req := adminGroupRequest(http.MethodPost, "/agent-identities/groups",
 		`{"name":"`+identityv1.AdministratorsGroupName+`"}`)
 	w := httptest.NewRecorder()
 
@@ -945,7 +913,7 @@ func TestAgentIdentityCreateGroup_ReservedNameRejected(t *testing.T) {
 func TestAgentIdentityUpdateGroup_ReservedRenameRejected(t *testing.T) {
 	ctrl := adminRoleController(&identitymocks.ClientMock{})
 
-	req := adminGroupRequest(http.MethodPut, "/orgs/o1/environments/dev/agent-identities/groups/g-1",
+	req := adminGroupRequest(http.MethodPut, "/agent-identities/groups/g-1",
 		`{"name":"`+identityv1.AdministratorsGroupName+`"}`)
 	w := httptest.NewRecorder()
 
@@ -960,7 +928,7 @@ func TestAgentIdentityUpdateGroup_ReservedRenameRejected(t *testing.T) {
 func TestAgentIdentityCreateRole_ReservedNameRejected(t *testing.T) {
 	ctrl := adminRoleController(&identitymocks.ClientMock{})
 
-	req := adminRoleRequest(http.MethodPost, "/orgs/o1/environments/dev/agent-identities/roles",
+	req := adminRoleRequest(http.MethodPost, "/agent-identities/roles",
 		`{"name":"`+identityv1.AdministratorRoleName+`"}`)
 	w := httptest.NewRecorder()
 
@@ -975,7 +943,7 @@ func TestAgentIdentityCreateRole_ReservedNameRejected(t *testing.T) {
 func TestAgentIdentityUpdateRole_ReservedRenameRejected(t *testing.T) {
 	ctrl := adminRoleController(&identitymocks.ClientMock{})
 
-	req := adminRoleRequest(http.MethodPut, "/orgs/o1/environments/dev/agent-identities/roles/r-1",
+	req := adminRoleRequest(http.MethodPut, "/agent-identities/roles/r-1",
 		`{"name":"`+identityv1.AdministratorRoleName+`"}`)
 	w := httptest.NewRecorder()
 
@@ -991,7 +959,7 @@ func TestAgentIdentityUpdateRole_ReservedRenameRejected(t *testing.T) {
 func TestAgentIdentityCreateRole_AMPSystemClientNameRejected(t *testing.T) {
 	ctrl := adminRoleController(&identitymocks.ClientMock{})
 
-	req := adminRoleRequest(http.MethodPost, "/orgs/o1/environments/dev/agent-identities/roles",
+	req := adminRoleRequest(http.MethodPost, "/agent-identities/roles",
 		`{"name":"`+identityv1.SystemClientRoleName+`"}`)
 	w := httptest.NewRecorder()
 
@@ -1006,7 +974,7 @@ func TestAgentIdentityCreateRole_AMPSystemClientNameRejected(t *testing.T) {
 func TestAgentIdentityUpdateRole_AMPSystemClientRenameRejected(t *testing.T) {
 	ctrl := adminRoleController(&identitymocks.ClientMock{})
 
-	req := adminRoleRequest(http.MethodPut, "/orgs/o1/environments/dev/agent-identities/roles/r-1",
+	req := adminRoleRequest(http.MethodPut, "/agent-identities/roles/r-1",
 		`{"name":"`+identityv1.SystemClientRoleName+`"}`)
 	w := httptest.NewRecorder()
 

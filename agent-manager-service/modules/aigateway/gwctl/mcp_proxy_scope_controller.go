@@ -222,7 +222,7 @@ func (c *mcpProxyScopeController) ListAgentIdentityScopes(w http.ResponseWriter,
 	ctx := r.Context()
 	log := logger.GetLogger(ctx)
 	ouID := modkit.OrgID(r.Context())
-	envName := r.PathValue("envName")
+	envName := gwmodels.DefaultEnvironmentName
 
 	log.Info("ListAgentIdentityScopes: starting", "ouID", ouID, "envName", envName)
 

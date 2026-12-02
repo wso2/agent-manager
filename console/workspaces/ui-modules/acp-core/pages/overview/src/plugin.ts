@@ -253,6 +253,7 @@ export const overviewPlugin: PluginManifest = {
       label: "Home",
       icon: House,
       route: orgNav.home,
+      activePaths: [orgNav.projects.path, orgNav.projects.children.edit.path],
     },
     ...comingSoonContributions,
     ...moduleItemContributions,

@@ -50,7 +50,7 @@ func NewCatalogController(catalogService gwsvc.CatalogService) CatalogController
 	}
 }
 
-// ListCatalog handles GET /orgs/{ouID}/catalog
+// ListCatalog handles GET /catalog
 func (c *catalogController) ListCatalog(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	log := logger.GetLogger(ctx)
@@ -161,7 +161,7 @@ func (c *catalogController) ListCatalog(w http.ResponseWriter, r *http.Request) 
 }
 
 func convertToCatalogListResponse(entries []gwmodels.CatalogEntry, total, limit, offset int32) *gwspec.CatalogListResponse {
-	specEntries := make([]gwspec.CatalogListResponseEntriesInner, len(entries))
+	list := make([]gwspec.CatalogListResponseListInner, len(entries))
 	for i, entry := range entries {
 		catalogEntry := gwspec.CatalogEntry{
 			Uuid:      entry.UUID.String(),
@@ -172,14 +172,14 @@ func convertToCatalogListResponse(entries []gwmodels.CatalogEntry, total, limit,
 			InCatalog: entry.InCatalog,
 			CreatedAt: entry.CreatedAt,
 		}
-		specEntries[i] = gwspec.CatalogEntryAsCatalogListResponseEntriesInner(&catalogEntry)
+		list[i] = gwspec.CatalogEntryAsCatalogListResponseListInner(&catalogEntry)
 	}
 
+	count := int32(len(list))
 	return &gwspec.CatalogListResponse{
-		Entries: specEntries,
-		Total:   total,
-		Limit:   limit,
-		Offset:  offset,
+		Count:      &count,
+		List:       list,
+		Pagination: &gwspec.Pagination{Limit: &limit, Offset: &offset, Total: &total},
 	}
 }
 
@@ -239,10 +239,9 @@ func convertToLLMProviderCatalogResponse(entries []gwmodels.CatalogLLMProviderEn
 
 	// Return a custom response with comprehensive entries
 	return map[string]any{
-		"entries": specEntries,
-		"total":   total,
-		"limit":   limit,
-		"offset":  offset,
+		"count":      len(specEntries),
+		"list":       specEntries,
+		"pagination": gwspec.Pagination{Limit: &limit, Offset: &offset, Total: &total},
 	}
 }
 

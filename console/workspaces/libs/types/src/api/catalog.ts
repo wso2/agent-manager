@@ -68,6 +68,13 @@ export interface CatalogLLMProviderEntry {
   deployments?: CatalogDeploymentSummary[];
 }
 
+/** Wire list envelope of GET /catalog. */
+export interface CatalogLLMProviderListWire {
+  count?: number;
+  list: CatalogLLMProviderEntry[];
+  pagination?: { limit?: number; offset?: number; total?: number };
+}
+
 export interface ListCatalogLLMProvidersResponse {
   entries: CatalogLLMProviderEntry[];
   total: number;

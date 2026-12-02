@@ -297,7 +297,7 @@ func TestAgentConfigProxyUpdateAfterAPublicUndeploySaves(t *testing.T) {
 	assert.Equal(t, gwmodels.DeploymentStatusUndeployed, f.row(t, proxy, gateway).StatusDesired, "nothing is re-placed")
 }
 
-// A public deploy is refused on a second gateway of an environment the artifact is already placed in, before the
+// A placement that adds a second gateway of an environment the artifact is already placed in is refused, before the
 // first placement's ack.
 func TestPublicDeployRefusesASecondGatewayOfAPlacedEnvironment(t *testing.T) {
 	f := newProxyFixture(t)
@@ -306,11 +306,12 @@ func TestPublicDeployRefusesASecondGatewayOfAPlacedEnvironment(t *testing.T) {
 
 	t.Run("LLM proxy", func(t *testing.T) {
 		proxy := f.newProxy(t)
-		_, err := f.proxies.DeployLLMProxy(proxy.Handle, &gwmodels.DeployAPIRequest{GatewayID: first.String()}, f.sync.ouID)
+		_, _, err := f.proxies.SyncPlacement(context.Background(), proxy.Handle, f.sync.ouID, []string{first.String()})
 		require.NoError(t, err)
 		require.Equal(t, gwmodels.DeploymentStatusDeploying, f.row(t, proxy, first).Status)
 
-		_, err = f.proxies.DeployLLMProxy(proxy.Handle, &gwmodels.DeployAPIRequest{GatewayID: second.String()}, f.sync.ouID)
+		_, _, err = f.proxies.SyncPlacement(context.Background(), proxy.Handle, f.sync.ouID,
+			[]string{first.String(), second.String()})
 
 		assert.ErrorIs(t, err, httpx.ErrInvalidInput)
 	})

@@ -16,7 +16,6 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"strings"
 )
 
 // CatalogAPIService CatalogAPI service
@@ -25,7 +24,6 @@ type CatalogAPIService service
 type ApiListCatalogResourcesRequest struct {
 	ctx            context.Context
 	ApiService     *CatalogAPIService
-	orgName        string
 	kind           *string
 	environmentId  *string
 	gatewayHosting *GatewayHosting
@@ -70,7 +68,7 @@ func (r ApiListCatalogResourcesRequest) Execute() (*CatalogListResponse, *http.R
 /*
 ListCatalogResources List catalog resources
 
-Retrieve a paginated list of resources available in the organization's catalog.
+Retrieve a paginated list of resources available in the caller's organization catalog.
 
 **Resource Types:**
 - LlmProvider: LLM providers marked as available in catalog (in_catalog = TRUE)
@@ -80,14 +78,12 @@ Retrieve a paginated list of resources available in the organization's catalog.
 If kind is not specified, returns all resources in catalog.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
-	@param orgName Organization name/handle
 	@return ApiListCatalogResourcesRequest
 */
-func (a *CatalogAPIService) ListCatalogResources(ctx context.Context, orgName string) ApiListCatalogResourcesRequest {
+func (a *CatalogAPIService) ListCatalogResources(ctx context.Context) ApiListCatalogResourcesRequest {
 	return ApiListCatalogResourcesRequest{
 		ApiService: a,
 		ctx:        ctx,
-		orgName:    orgName,
 	}
 }
 
@@ -107,18 +103,11 @@ func (a *CatalogAPIService) ListCatalogResourcesExecute(r ApiListCatalogResource
 		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
-	localVarPath := localBasePath + "/orgs/{orgName}/catalog"
-	localVarPath = strings.Replace(localVarPath, "{"+"orgName"+"}", url.PathEscape(parameterValueToString(r.orgName, "orgName")), -1)
+	localVarPath := localBasePath + "/catalog"
 
 	localVarHeaderParams := make(map[string]string)
 	localVarQueryParams := url.Values{}
 	localVarFormParams := url.Values{}
-	if strlen(r.orgName) < 1 {
-		return localVarReturnValue, nil, reportError("orgName must have at least 1 elements")
-	}
-	if strlen(r.orgName) > 64 {
-		return localVarReturnValue, nil, reportError("orgName must have less than 64 elements")
-	}
 
 	if r.kind != nil {
 		parameterAddToHeaderOrQuery(localVarQueryParams, "kind", r.kind, "")

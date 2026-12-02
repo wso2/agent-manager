@@ -24,7 +24,9 @@ vi.mock("@agent-management-platform/views", () => ({
   useIsUIModuleInstalled: (id: string) => modules.installed.has(id),
 }));
 vi.mock("@agent-management-platform/auth", () => ({
-  useAuthHooks: () => ({ getToken: async () => "t", isAuthenticated: true, logout: vi.fn() }),
+  useAuthHooks: () => ({
+    getToken: async () => "t", isAuthenticated: true, logout: vi.fn(), userInfo: { orgId: "org-1" },
+  }),
 }));
 vi.mock("../../acp-core/hooks/telemetry", () => ({
   ConsoleAction: {}, markSessionExpired: vi.fn(), useTrack: () => ({ track: vi.fn() }),
@@ -101,7 +103,8 @@ const m = vi.mocked(api);
 const org = { orgName: "o" };
 const prov = { orgName: "o", providerId: "openai" };
 const proj = { orgName: "o", projName: "p" };
-const proxy = { ...proj, proxyId: "px" };
+const projOnly = { projName: "p" };
+const proxy = { ...projOnly, proxyId: "px" };
 const tpl = { orgName: "o", templateId: "t1" };
 const page = { limit: 10, offset: 0 };
 const doc = {
@@ -150,14 +153,14 @@ describeQueryHooks("LLM provider queries", [
   },
   {
     name: "useListLLMProxies",
-    use: () => useListLLMProxies(proj, page),
-    api: m.listLLMProxies, args: [proj, page], key: ["llm-proxies", proj, page],
-    idle: [() => useListLLMProxies({ ...proj, projName: "" })],
+    use: () => useListLLMProxies(projOnly, page),
+    api: m.listLLMProxies, args: [projOnly, page], key: ["llm-proxies", "org-1", projOnly, page],
+    idle: [() => useListLLMProxies({ projName: "" })],
   },
   {
     name: "useGetLLMProxy",
     use: () => useGetLLMProxy(proxy),
-    api: m.getLLMProxy, args: [proxy], key: ["llm-proxy", proxy],
+    api: m.getLLMProxy, args: [proxy], key: ["llm-proxy", "org-1", proxy],
     idle: [() => useGetLLMProxy({ ...proxy, proxyId: "" })],
   },
   {
@@ -182,7 +185,7 @@ describeQueryHooks("LLM provider queries", [
   {
     name: "useListLLMProxyAPIKeys",
     use: () => useListLLMProxyAPIKeys(proxy),
-    api: m.listLLMProxyAPIKeys, args: [proxy], key: ["llm-proxy-api-keys", "o", "p", "px"],
+    api: m.listLLMProxyAPIKeys, args: [proxy], key: ["llm-proxy-api-keys", "org-1", "p", "px"],
     idle: [() => useListLLMProxyAPIKeys({ ...proxy, proxyId: "" })],
   },
 ], { setModulePresent });
@@ -243,11 +246,11 @@ describeMutationHooks("LLM provider mutations", SEEDED, [
   },
   {
     name: "useCreateLLMProxy", use: useCreateLLMProxy, api: m.createLLMProxy,
-    variables: { params: proj, body: { name: "px" } }, args: [proj, { name: "px" }], invalidates: ["proxies"],
+    variables: { kind: "LlmProxy" }, args: [{ kind: "LlmProxy" }], invalidates: ["proxies"],
   },
   {
     name: "useUpdateLLMProxy", use: useUpdateLLMProxy, api: m.updateLLMProxy,
-    variables: { params: proxy, body: { name: "px" } }, args: [proxy, { name: "px" }],
+    variables: { params: proxy, body: { kind: "LlmProxy" } }, args: [proxy, { kind: "LlmProxy" }],
     invalidates: ["proxies", "proxy"],
   },
   {
