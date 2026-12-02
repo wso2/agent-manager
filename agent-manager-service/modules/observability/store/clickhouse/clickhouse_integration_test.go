@@ -229,7 +229,7 @@ func TestUserGrants(t *testing.T) {
 	refused("reader", e.reader, "DROP TABLE "+HistoryTable)
 
 	page, err := e.readerStore(t).QueryTraces(ctx, seed("org-a", "agent-1", "").Scope, store.TraceQuery{})
-	if err != nil || page.Total != 1 {
+	if err != nil || totalOf(page) != 1 {
 		t.Errorf("reader QueryTraces = %+v, %v; want the one trace", page, err)
 	}
 }
@@ -272,7 +272,7 @@ func TestCrossOrgReadsSeeNothing(t *testing.T) {
 	s := e.readerStore(t)
 	other := seed("org-c", "agent-1", "").Scope
 
-	if page, err := s.QueryTraces(ctx, other, store.TraceQuery{}); err != nil || page.Total != 0 || len(page.Traces) != 0 {
+	if page, err := s.QueryTraces(ctx, other, store.TraceQuery{}); err != nil || totalOf(page) != 0 || len(page.Traces) != 0 {
 		t.Errorf("QueryTraces(org-c) = %+v, %v; want nothing", page, err)
 	}
 	for _, tr := range []string{"trace-a", "trace-b"} {
@@ -285,7 +285,7 @@ func TestCrossOrgReadsSeeNothing(t *testing.T) {
 	}
 	// An org-wide scope of org-a sees only org-a's trace.
 	orgA := store.Scope{OrgID: "org-a", Names: store.Names{Org: "org-a"}}
-	if page, err := s.QueryTraces(ctx, orgA, store.TraceQuery{}); err != nil || page.Total != 1 || page.Traces[0].TraceID != "trace-a" {
+	if page, err := s.QueryTraces(ctx, orgA, store.TraceQuery{}); err != nil || totalOf(page) != 1 || page.Traces[0].TraceID != "trace-a" {
 		t.Errorf("QueryTraces(org-a) = %+v, %v; want only trace-a", page, err)
 	}
 }
@@ -307,7 +307,7 @@ func TestQueryTracesSummarisesTheWholeTrace(t *testing.T) {
 	ctx := context.Background()
 
 	page, err := s.QueryTraces(ctx, sd.Scope, store.TraceQuery{StartTime: root.Add(30 * time.Minute), EndTime: root.Add(2 * time.Hour)})
-	if err != nil || len(page.Traces) != 0 || page.Total != 0 {
+	if err != nil || len(page.Traces) != 0 || page.Total == nil || *page.Total != 0 {
 		t.Fatalf("QueryTraces over the child only = %+v, %v; want no trace", page, err)
 	}
 
@@ -349,8 +349,8 @@ func TestDeleteAgent(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if page.Total != tc.want {
-			t.Errorf("%s/%s: %d traces after deleting org-a/agent-1, want %d", tc.org, tc.agent, page.Total, tc.want)
+		if totalOf(page) != tc.want {
+			t.Errorf("%s/%s: %d traces after deleting org-a/agent-1, want %d", tc.org, tc.agent, totalOf(page), tc.want)
 		}
 	}
 }
@@ -617,8 +617,8 @@ FROM numbers(1000000)`
 		if err != nil {
 			b.Fatal(err)
 		}
-		if page.Total != 100000 || len(page.Traces) != 20 {
-			b.Fatalf("got %d of %d traces, want 20 of 100000", len(page.Traces), page.Total)
+		if totalOf(page) != 100000 || len(page.Traces) != 20 {
+			b.Fatalf("got %d of %d traces, want 20 of 100000", len(page.Traces), totalOf(page))
 		}
 	}
 }
@@ -702,4 +702,12 @@ func TestQueryServiceReadsOnlyItsTokensScope(t *testing.T) {
 	if code, _ := get("/traces?"+window, core.Sign(t, querytest.Heartbeat("qs-acme", now))); code != http.StatusUnauthorized {
 		t.Errorf("a heartbeat token: %d, want 401", code)
 	}
+}
+
+// totalOf is a page's total, or -1 when it has none.
+func totalOf(page *store.TracePage) int {
+	if page == nil || page.Total == nil {
+		return -1
+	}
+	return *page.Total
 }
