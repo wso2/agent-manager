@@ -46,8 +46,6 @@ import { EndpointsEditorSection } from "./EndpointsEditorSection";
 import { draftToEndpoint } from "./mcpEndpoints";
 
 const DEFAULT_PROXY_VERSION = "1.0.0";
-// What "Try with sample URL" names the server, unless the user already named it.
-const SAMPLE_PROXY_NAME = "Sample MCP Server";
 // Matches the service's handle length limit (agent-manager-service/services/mcp_proxy_service.go).
 const MAX_HANDLE_LENGTH = 100;
 
@@ -151,17 +149,12 @@ export function AddMCPProxyForm({
     if (!open) setAddWithSample(false);
   }, []);
 
-  // Opens the add form on the sample MCP server, and names the server after it unless the
-  // user already named it, so the whole form is ready to create.
+  // Opens the add form on the sample MCP server. The server's own details are left as
+  // the user typed them.
   const handleTrySampleUrl = useCallback(() => {
     setAddWithSample(true);
     setAddOpen(true);
-    if (!proxyName) {
-      setProxyName(SAMPLE_PROXY_NAME);
-      if (!proxyContext) setProxyContext(contextFor(SAMPLE_PROXY_NAME));
-      if (!handleEdited) setHandle(toHandle(SAMPLE_PROXY_NAME));
-    }
-  }, [proxyName, proxyContext, handleEdited, contextFor]);
+  }, []);
 
   const { errors, validateField, validateForm, setFieldError } =
     useFormValidation<VersionFormValues>(addMCPProxySchema);
