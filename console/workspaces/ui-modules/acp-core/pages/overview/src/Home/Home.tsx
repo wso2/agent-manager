@@ -44,6 +44,7 @@ import {
 import {
   ModuleRequiredDialog,
   RadioMark,
+  SecondaryText,
   returnToState,
   useAgentTypesState,
   usePageFooter,
@@ -119,8 +120,14 @@ export function ResourceChoiceCard({
                 justifyContent: "center",
                 borderRadius: "12px",
                 color,
-                bgcolor: alpha(color, 0.12),
+                // A slight 3D tile in the accent colour: lit from the top (a lighter top
+                // fading down, a thin highlight along the top edge), resting on a soft shadow.
+                backgroundImage: `linear-gradient(180deg, ${alpha(color, 0.18)} 0%, ${alpha(color, 0.08)} 100%)`,
                 border: `1px solid ${alpha(color, 0.3)}`,
+                boxShadow: [
+                  `inset 0 1px 0 ${alpha("#fff", 0.07)}`,
+                  `0 2px 6px -3px ${alpha(color, 0.3)}`,
+                ].join(", "),
               };
             }}
           >
@@ -198,30 +205,29 @@ export function HostingCard({
         ...(selected && { bgcolor: alpha(theme.palette.primary.main, 0.06) }),
       })}
     >
-      <Form.CardContent sx={{ width: "100%", height: "100%", p: 2 }}>
-        <Stack direction="row" spacing={2.5} alignItems="center">
+      <Form.CardContent
+        sx={{ width: "100%", height: "100%", p: 2, display: "flex", alignItems: "center" }}
+      >
+        <Stack direction="row" spacing={2.5} alignItems="center" sx={{ width: "100%" }}>
           <HostingDiagram variant={variant} />
           <Box sx={{ flex: 1, minWidth: 0 }}>
             <Typography variant="h6" component="h3" fontWeight={600}>
               {title}
             </Typography>
             {locked && lockedLabel && (
-              <Chip
-                size="small"
-                color="primary"
-                variant="outlined"
-                icon={<Lock size={12} />}
-                label={lockedLabel}
-                sx={(theme) => ({
-                  mt: 0.75,
-                  border: "none",
-                  bgcolor: alpha(theme.palette.primary.main, 0.12),
-                })}
-              />
+              <Stack
+                direction="row"
+                alignItems="center"
+                spacing={0.75}
+                sx={{ mt: 0.5, color: "primary.main" }}
+              >
+                <Lock size={14} aria-hidden />
+                <Typography variant="body2" fontWeight={600} color="inherit">
+                  {lockedLabel}
+                </Typography>
+              </Stack>
             )}
-            <Typography variant="body2" color="text.secondary" sx={{ mt: 0.75 }}>
-              {description}
-            </Typography>
+            <SecondaryText sx={{ mt: 0.75 }}>{description}</SecondaryText>
           </Box>
           <Box sx={{ alignSelf: "flex-start", flexShrink: 0 }}>
             <RadioMark selected={selected} />

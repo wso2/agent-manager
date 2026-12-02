@@ -34,8 +34,8 @@ describe("HostingCard", () => {
     );
     fireEvent.click(screen.getByRole("radio"));
     expect(onSelect).toHaveBeenCalledTimes(1);
-    // The diagram: the agent's runtime and the control plane.
-    expect(screen.getByText("RUNTIME")).toBeInTheDocument();
+    // The diagram: the agent and the control plane it connects to.
+    expect(screen.getByText("Agent")).toBeInTheDocument();
     expect(screen.getByText("Control plane")).toBeInTheDocument();
   });
 
