@@ -70,7 +70,7 @@ func llmProxyDoc(project, provider, name string, gateways []string) map[string]a
 	return map[string]any{
 		"apiVersion": "ai-control-plane.choreolabs.com/v1",
 		"kind":       "LlmProxy",
-		"metadata":   map[string]any{"name": name, "annotations": map[string]any{"gateway.api-platform.wso2.com/project-id": project}},
+		"metadata":   map[string]any{"name": name, "annotations": map[string]any{"ai-control-plane.choreolabs.com/project-id": project}},
 		"spec":       spec,
 	}
 }

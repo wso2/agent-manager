@@ -79,7 +79,7 @@ export interface SubscriptionPlan {
   /** Only in GET of one plan (status.usage). */
   usage?: SubscriptionPlanUsage;
   /**
-   * Where the plan was made (metadata.origin): "ai-control-plane", or the developer portal
+   * Where the plan was made (status.origin): "ai-control-plane", or the developer portal
    * that copied it in.
    */
   origin?: string;
@@ -100,8 +100,6 @@ export interface SubscriptionPlanDocumentMetadata {
   name: string;
   uid?: string;
   creationTimestamp?: string;
-  /** Where the plan was made; set by the server. */
-  origin?: string;
 }
 
 export interface SubscriptionPlanSpec {
@@ -121,6 +119,8 @@ export interface SubscriptionPlanDocument {
   spec: SubscriptionPlanSpec;
   /** Observed by the server, ignored on input. */
   status?: DocumentAudit & {
+    /** Where the plan was made; set by the server. */
+    origin?: string;
     deprecated?: boolean;
     deprecationTimestamp?: string;
     usage?: SubscriptionPlanUsage;

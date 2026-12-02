@@ -20,7 +20,7 @@ var _ MappedNullable = &DocumentMetadata{}
 
 // DocumentMetadata Metadata of a document. A kind inside a project names its project in annotations.
 type DocumentMetadata struct {
-	// Free-form key-value pairs. A kind that lives inside a project names it with the `gateway.api-platform.wso2.com/project-id` annotation, whose value is the project's handle. It is required for those kinds and ignored for the others.
+	// Free-form key-value pairs. A kind that lives inside a project names it with the `ai-control-plane.choreolabs.com/project-id` annotation, whose value is the project's handle. It is required for those kinds and ignored for the others.
 	Annotations *map[string]string `json:"annotations,omitempty"`
 	// The resource's handle.
 	Name string `json:"name"`

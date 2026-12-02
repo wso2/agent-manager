@@ -105,15 +105,19 @@ func TestDecodeAgentDocument_Errors(t *testing.T) {
 	}{
 		"wrong field type": {body: `{"metadata":"x"}`, message: "cannot unmarshal"},
 		"no name": {
-			body:    `{"apiVersion":"ai-control-plane.choreolabs.com/v1","kind":"Agent","metadata":{"name":" ","annotations":{"gateway.api-platform.wso2.com/project-id":"proj"}},"spec":{}}`,
+			body:    `{"apiVersion":"ai-control-plane.choreolabs.com/v1","kind":"Agent","metadata":{"name":" ","annotations":{"ai-control-plane.choreolabs.com/project-id":"proj"}},"spec":{}}`,
 			message: "metadata.name is required",
+		},
+		"unsupported annotation": {
+			body:    `{"apiVersion":"ai-control-plane.choreolabs.com/v1","kind":"Agent","metadata":{"name":"a","annotations":{"ai-control-plane.choreolabs.com/project-id":"proj","team":"x"}},"spec":{}}`,
+			message: "metadata.annotations: team not supported",
 		},
 		"no project": {
 			body:    `{"apiVersion":"ai-control-plane.choreolabs.com/v1","kind":"Agent","metadata":{"name":"a"},"spec":{}}`,
 			message: "is required - it names the agent's project",
 		},
 		"no spec": {
-			body:    `{"apiVersion":"ai-control-plane.choreolabs.com/v1","kind":"Agent","metadata":{"name":"a","annotations":{"gateway.api-platform.wso2.com/project-id":"proj"}}}`,
+			body:    `{"apiVersion":"ai-control-plane.choreolabs.com/v1","kind":"Agent","metadata":{"name":"a","annotations":{"ai-control-plane.choreolabs.com/project-id":"proj"}}}`,
 			message: "spec is required",
 		},
 		"not json": {body: `{`, malformed: true},

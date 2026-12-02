@@ -24,6 +24,8 @@ type SubscriptionPlanObservedStatus struct {
 	CreatedBy *string `json:"createdBy,omitempty"`
 	// When the resource last changed.
 	UpdateTimestamp *time.Time `json:"updateTimestamp,omitempty"`
+	// Where the plan was made: `ai-control-plane` for a plan made here, or the name of the developer portal that copied it in.
+	Origin *string `json:"origin,omitempty"`
 	// Whether the plan is deprecated (read only, kept for the subscriptions on it).
 	Deprecated bool `json:"deprecated"`
 	// When the plan was deprecated; absent while it is current.
@@ -111,6 +113,38 @@ func (o *SubscriptionPlanObservedStatus) HasUpdateTimestamp() bool {
 // SetUpdateTimestamp gets a reference to the given time.Time and assigns it to the UpdateTimestamp field.
 func (o *SubscriptionPlanObservedStatus) SetUpdateTimestamp(v time.Time) {
 	o.UpdateTimestamp = &v
+}
+
+// GetOrigin returns the Origin field value if set, zero value otherwise.
+func (o *SubscriptionPlanObservedStatus) GetOrigin() string {
+	if o == nil || IsNil(o.Origin) {
+		var ret string
+		return ret
+	}
+	return *o.Origin
+}
+
+// GetOriginOk returns a tuple with the Origin field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *SubscriptionPlanObservedStatus) GetOriginOk() (*string, bool) {
+	if o == nil || IsNil(o.Origin) {
+		return nil, false
+	}
+	return o.Origin, true
+}
+
+// HasOrigin returns a boolean if a field has been set.
+func (o *SubscriptionPlanObservedStatus) HasOrigin() bool {
+	if o != nil && !IsNil(o.Origin) {
+		return true
+	}
+
+	return false
+}
+
+// SetOrigin gets a reference to the given string and assigns it to the Origin field.
+func (o *SubscriptionPlanObservedStatus) SetOrigin(v string) {
+	o.Origin = &v
 }
 
 // GetDeprecated returns the Deprecated field value
@@ -216,6 +250,9 @@ func (o SubscriptionPlanObservedStatus) ToMap() (map[string]interface{}, error) 
 	}
 	if !IsNil(o.UpdateTimestamp) {
 		toSerialize["updateTimestamp"] = o.UpdateTimestamp
+	}
+	if !IsNil(o.Origin) {
+		toSerialize["origin"] = o.Origin
 	}
 	toSerialize["deprecated"] = o.Deprecated
 	if !IsNil(o.DeprecationTimestamp) {

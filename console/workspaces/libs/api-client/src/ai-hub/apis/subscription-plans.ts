@@ -52,7 +52,7 @@ export function planFromDocument(doc: SubscriptionPlanDocument): SubscriptionPla
     createdAt: metadata.creationTimestamp,
     updatedAt: status?.updateTimestamp,
     usage: status?.usage,
-    origin: metadata.origin,
+    origin: status?.origin,
     deprecated: status?.deprecated === true,
     deprecatedAt: status?.deprecationTimestamp,
   };

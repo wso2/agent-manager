@@ -32,7 +32,7 @@ const getToken = async () => "jwt";
 function mcpDoc(uid: string, name: string, spec: object, status?: object) {
   return {
     apiVersion: "ai-control-plane.choreolabs.com/v1", kind: "AgentMcpConfig",
-    metadata: { name, annotations: { "gateway.api-platform.wso2.com/project-id": "p" }, uid, creationTimestamp: "2026-11-01" }, spec, status,
+    metadata: { name, annotations: { "ai-control-plane.choreolabs.com/project-id": "p" }, uid, creationTimestamp: "2026-11-01" }, spec, status,
   };
 }
 
@@ -82,7 +82,7 @@ describe("addAgentMCPProxy", () => {
     expect(createAgentMCPConfig).toHaveBeenCalledWith(agent, {
       apiVersion: "ai-control-plane.choreolabs.com/v1",
       kind: "AgentMcpConfig",
-      metadata: { name: "orders-mcp", annotations: { "gateway.api-platform.wso2.com/project-id": "p" } },
+      metadata: { name: "orders-mcp", annotations: { "ai-control-plane.choreolabs.com/project-id": "p" } },
       spec: { description: undefined, proxyName: "orders-mcp", configuration: {}, environmentVariables: vars },
     }, getToken);
     expect(res).toMatchObject({ uuid: "new", type: "mcp" });

@@ -50,7 +50,7 @@ func Test_runSet_createsWhenAbsent(t *testing.T) {
 	if err := runSet(context.Background(), opts); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if meta, _ := posted["metadata"].(map[string]any); meta["name"] != "primary" || annotationsOf(meta)["gateway.api-platform.wso2.com/project-id"] != "triage" {
+	if meta, _ := posted["metadata"].(map[string]any); meta["name"] != "primary" || annotationsOf(meta)["ai-control-plane.choreolabs.com/project-id"] != "triage" {
 		t.Errorf("posted metadata = %v, want primary in triage", posted["metadata"])
 	}
 	if posted["kind"] != "AgentModelConfig" {

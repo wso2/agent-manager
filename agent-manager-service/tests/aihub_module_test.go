@@ -294,7 +294,6 @@ func (p *planBody) UnmarshalJSON(b []byte) error {
 			Name              string     `json:"name"`
 			UID               string     `json:"uid"`
 			CreationTimestamp *time.Time `json:"creationTimestamp"`
-			Origin            string     `json:"origin"`
 		} `json:"metadata"`
 		Spec struct {
 			DisplayName string            `json:"displayName"`
@@ -306,6 +305,7 @@ func (p *planBody) UnmarshalJSON(b []byte) error {
 		Status *struct {
 			CreatedBy            string     `json:"createdBy"`
 			UpdateTimestamp      *time.Time `json:"updateTimestamp"`
+			Origin               string     `json:"origin"`
 			Usage                *planUsage `json:"usage"`
 			Deprecated           bool       `json:"deprecated"`
 			DeprecationTimestamp *time.Time `json:"deprecationTimestamp"`
@@ -324,9 +324,9 @@ func (p *planBody) UnmarshalJSON(b []byte) error {
 		DisplayName: doc.Spec.DisplayName, Description: doc.Spec.Description, Conditions: doc.Spec.Conditions,
 		ExpiryTime: doc.Spec.ExpiryTime, Status: doc.Spec.Status, CreatedBy: createdBy,
 		CreatedAt: doc.Metadata.CreationTimestamp, UpdatedAt: updatedAt,
-		Origin: doc.Metadata.Origin,
 	}
 	if doc.Status != nil {
+		p.Origin = doc.Status.Origin
 		p.Usage, p.Deprecated, p.DeprecatedAt = doc.Status.Usage, doc.Status.Deprecated, doc.Status.DeprecationTimestamp
 	}
 	return nil

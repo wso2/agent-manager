@@ -552,6 +552,12 @@ func (module) OpenAPI() []byte { return openAPI }
 - Its internal (workload) routes are not documented.
 - `make spec MODULE=<name>` generates its Go types into `modules/<name without dashes>/<package>`, where the package is the document's `info.x-go-package` or `<name without dashes>spec` (`MODULE_DIR=<dir>` names a directory instead). `make spec-all` generates the core's and every module's, and `make codegenfmt-check` runs it.
 
+### Document metadata
+
+Every document, the core's and a module's, has the same `metadata`: only standard fields (`name`, `uid`, `creationTimestamp`, `annotations`). A project-scoped document (an `Agent`, an agent's model or MCP config, an `LlmProxy`) names its project in the `ai-control-plane.choreolabs.com/project-id` annotation, whose value is the project's handle. Server-set facts such as `createdBy` and `updateTimestamp` go in `status`, not in `metadata`.
+
+`modkit` holds the helpers because the core and the modules share this shape: `modkit.AnnotationProjectID`, `modkit.ProjectOf(annotations)`, `modkit.ProjectAnnotations(project)` and `modkit.CheckAnnotations(annotations)`. Nothing stores annotations other than the project one, so a create or update that sends another is refused with a 400 rather than accepted and dropped; use `CheckAnnotations` when you decode a document.
+
 ## Console UI
 
 The console's pages live in UI modules under `console/workspaces/ui-modules/<module>/`, one package per page under `pages/<feature>/`. UI modules are named for the product area and need not match the backend module (the gateway's pages are in `ai-gateway`). To add pages:

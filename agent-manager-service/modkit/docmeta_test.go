@@ -14,7 +14,7 @@
 // specific language governing permissions and limitations
 // under the License.
 
-package docmeta
+package modkit
 
 import (
 	"testing"
@@ -32,4 +32,15 @@ func TestProjectAnnotations(t *testing.T) {
 	require.Nil(t, ProjectAnnotations(""))
 	got := ProjectAnnotations("checkout")
 	require.Equal(t, "checkout", ProjectOf(got))
+}
+
+func TestCheckAnnotations(t *testing.T) {
+	require.NoError(t, CheckAnnotations(nil))
+	require.NoError(t, CheckAnnotations(&map[string]string{}))
+	require.NoError(t, CheckAnnotations(&map[string]string{AnnotationProjectID: "checkout"}))
+
+	err := CheckAnnotations(&map[string]string{AnnotationProjectID: "checkout", "b/team": "x", "a/owner": "y"})
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "a/owner, b/team")
+	require.Contains(t, err.Error(), AnnotationProjectID)
 }

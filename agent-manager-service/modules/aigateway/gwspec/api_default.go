@@ -48,7 +48,7 @@ func (r ApiCreateAgentMCPConfigRequest) Execute() (*AgentMcpConfigDocument, *htt
 /*
 CreateAgentMCPConfig Create agent MCP configuration
 
-Creates an MCP configuration for an agent in the default environment. The project is named by the `gateway.api-platform.wso2.com/project-id` annotation in metadata.
+Creates an MCP configuration for an agent in the default environment. The project is named by the `ai-control-plane.choreolabs.com/project-id` annotation in metadata.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
 	@param agentName Agent name
@@ -228,7 +228,7 @@ func (r ApiCreateAgentModelConfigRequest) Execute() (*AgentModelConfigDocument, 
 /*
 CreateAgentModelConfig Create agent model configuration
 
-Creates a model configuration for an agent in the default environment. The project is named by the `gateway.api-platform.wso2.com/project-id` annotation in metadata.
+Creates a model configuration for an agent in the default environment. The project is named by the `ai-control-plane.choreolabs.com/project-id` annotation in metadata.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
 	@param agentName Agent name

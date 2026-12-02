@@ -188,7 +188,7 @@ class AmpClient:
                 "kind": "Agent",
                 "metadata": {
                     "name": name,
-                    "annotations": {"gateway.api-platform.wso2.com/project-id": name},
+                    "annotations": {"ai-control-plane.choreolabs.com/project-id": name},
                 },
                 "spec": {
                     "displayName": name,

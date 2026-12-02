@@ -23,8 +23,9 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/wso2/agent-manager/agent-manager-service/modkit"
+
 	"github.com/wso2/agent-manager/agent-manager-service/models"
-	"github.com/wso2/agent-manager/agent-manager-service/pkg/docmeta"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 	"github.com/wso2/agent-manager/agent-manager-service/spec"
 	"github.com/wso2/agent-manager/agent-manager-service/utils"
@@ -73,7 +74,7 @@ func agentDocument(a *models.AgentResponse) spec.AgentDocument {
 		Kind:       kindAgent,
 		Metadata: spec.DocumentMetadata{
 			Name:        a.Name,
-			Annotations: docmeta.ProjectAnnotations(a.ProjectName),
+			Annotations: modkit.ProjectAnnotations(a.ProjectName),
 		},
 		Spec: spec.AgentSpec{
 			DisplayName:  a.DisplayName,
@@ -147,9 +148,12 @@ func decodeAgentDocument(body []byte) (spec.AgentDocument, map[string]json.RawMe
 	if strings.TrimSpace(doc.Metadata.Name) == "" {
 		return doc, nil, fmt.Errorf("%w: metadata.name is required - it is the agent's handle", errDocument)
 	}
-	if docmeta.ProjectOf(doc.Metadata.Annotations) == "" {
+	if modkit.ProjectOf(doc.Metadata.Annotations) == "" {
 		return doc, nil, fmt.Errorf("%w: metadata.annotations[%q] is required - it names the agent's project",
-			errDocument, docmeta.AnnotationProjectID)
+			errDocument, modkit.AnnotationProjectID)
+	}
+	if err := modkit.CheckAnnotations(doc.Metadata.Annotations); err != nil {
+		return doc, nil, fmt.Errorf("%w: %w", errDocument, err)
 	}
 	var envelope struct {
 		Spec map[string]json.RawMessage `json:"spec"`
@@ -193,7 +197,7 @@ func agentUpdateFromDocument(body []byte, stored *models.AgentResponse) (spec.Up
 	if doc.Metadata.Name != stored.Name {
 		return spec.UpdateAgentBasicInfoRequest{}, fmt.Errorf("%w: metadata.name does not match the agent in the path", errDocument)
 	}
-	if docmeta.ProjectOf(doc.Metadata.Annotations) != stored.ProjectName {
+	if modkit.ProjectOf(doc.Metadata.Annotations) != stored.ProjectName {
 		return spec.UpdateAgentBasicInfoRequest{}, fmt.Errorf("%w: the project annotation does not match the project of the agent", errDocument)
 	}
 	if _, ok := rawSpec["provisioning"]; ok && doc.Spec.Provisioning.Type != stored.Provisioning.Type {

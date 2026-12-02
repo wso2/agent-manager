@@ -168,7 +168,7 @@ type AgentDocument struct {
 }
 
 // AnnotationProjectID is the annotation that names the project a project-scoped document lives in.
-const AnnotationProjectID = "gateway.api-platform.wso2.com/project-id"
+const AnnotationProjectID = "ai-control-plane.choreolabs.com/project-id"
 
 // projectAnnotations returns the annotations that place a document in project.
 func projectAnnotations(project string) map[string]string {

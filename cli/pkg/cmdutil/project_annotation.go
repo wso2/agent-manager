@@ -20,7 +20,7 @@ import "strings"
 
 // AnnotationProjectID is the document annotation that names the project a project-scoped kind lives in.
 // The value is the project's handle.
-const AnnotationProjectID = "gateway.api-platform.wso2.com/project-id"
+const AnnotationProjectID = "ai-control-plane.choreolabs.com/project-id"
 
 // ProjectAnnotations returns the annotations that place a document in project, or nil for an empty name.
 func ProjectAnnotations(project string) *map[string]string {

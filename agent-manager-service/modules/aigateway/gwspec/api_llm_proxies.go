@@ -40,7 +40,7 @@ func (r ApiCreateLLMProxyRequest) Execute() (*LlmProxyDocument, *http.Response, 
 /*
 CreateLLMProxy Create a new LLM proxy
 
-Create a new LLM proxy in the project named by the `gateway.api-platform.wso2.com/project-id` annotation in metadata.
+Create a new LLM proxy in the project named by the `ai-control-plane.choreolabs.com/project-id` annotation in metadata.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
 	@return ApiCreateLLMProxyRequest

@@ -65,7 +65,7 @@ type Method = keyof typeof http;
 
 /** Every call: the helper it uses, the path it builds, and the options it passes. */
 type Row = [string, Method, () => Promise<unknown>, string, Record<string, unknown>, unknown?];
-const doc = { apiVersion: "v", kind: "Agent", metadata: { name: "a", annotations: { "gateway.api-platform.wso2.com/project-id": P } }, spec: {} } as never;
+const doc = { apiVersion: "v", kind: "Agent", metadata: { name: "a", annotations: { "ai-control-plane.choreolabs.com/project-id": P } }, spec: {} } as never;
 const calls: Row[] = [
   ["getAgent", "httpGET", () => getAgent(params, getToken), AGENT, { searchParams: { project: P } }],
   ["createAgent", "httpPOST", () => createAgent(params, doc, getToken), "/api/v1/agents", {}, doc],
@@ -147,7 +147,7 @@ describe("listAgents", () => {
 
 describe("listOrgAgents", () => {
   const agentDoc = (name: string, project: string) =>
-    ({ metadata: { name, annotations: { "gateway.api-platform.wso2.com/project-id": project } }, spec: { displayName: name.toUpperCase() } });
+    ({ metadata: { name, annotations: { "ai-control-plane.choreolabs.com/project-id": project } }, spec: { displayName: name.toUpperCase() } });
 
   it("reads every page of the org-wide list and names each agent's project", async () => {
     type Opts = { searchParams: [string, string][] };
@@ -254,7 +254,7 @@ describe("document conversions", () => {
     kind: "Agent",
     metadata: {
       name: "support",
-      annotations: { "gateway.api-platform.wso2.com/project-id": "apps" },
+      annotations: { "ai-control-plane.choreolabs.com/project-id": "apps" },
       uid: "u-1",
       creationTimestamp: "2026-01-02T03:04:05Z",
     },
@@ -296,7 +296,7 @@ describe("document conversions", () => {
       extensions: { "ai-gateway": { modelConfig: [] } },
     };
     const created = agentDocumentFromCreateRequest("apps", body);
-    expect(created.metadata).toEqual({ name: "support", annotations: { "gateway.api-platform.wso2.com/project-id": "apps" } });
+    expect(created.metadata).toEqual({ name: "support", annotations: { "ai-control-plane.choreolabs.com/project-id": "apps" } });
     for (const key of Object.keys(full.spec) as (keyof typeof full.spec)[]) {
       expect(created.spec[key], key).toEqual(full.spec[key]);
     }
@@ -317,7 +317,7 @@ describe("document conversions", () => {
 
     const cleared = agentDocumentFromUpdateRequest("apps", "a", { displayName: "A", labels: {} });
     expect(JSON.parse(JSON.stringify(cleared)).spec.labels).toEqual({});
-    expect(cleared.metadata).toEqual({ name: "a", annotations: { "gateway.api-platform.wso2.com/project-id": "apps" } });
+    expect(cleared.metadata).toEqual({ name: "a", annotations: { "ai-control-plane.choreolabs.com/project-id": "apps" } });
   });
 
   it("unwraps a list page into the flat envelope", () => {

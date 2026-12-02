@@ -341,12 +341,6 @@ components:
           type: string
           format: date-time
           readOnly: true
-        origin:
-          type: string
-          readOnly: true
-          description: >-
-            Where the plan was made: `ai-control-plane` for a plan made here, or the name of the developer portal
-            that copied it in.
     SubscriptionPlanSpec:
       type: object
       required: [displayName]
@@ -404,6 +398,12 @@ components:
           format: date-time
           readOnly: true
           description: When the resource last changed.
+        origin:
+          type: string
+          readOnly: true
+          description: >-
+            Where the plan was made: `ai-control-plane` for a plan made here, or the name of the developer portal
+            that copied it in.
         deprecated:
           type: boolean
           description: Whether the plan is deprecated (read only, kept for the subscriptions on it).

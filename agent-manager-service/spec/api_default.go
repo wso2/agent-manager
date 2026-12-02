@@ -41,7 +41,7 @@ func (r ApiCreateAgentRequest) Execute() (*AgentDocument, *http.Response, error)
 /*
 CreateAgent Create a new agent
 
-The project is named by the `gateway.api-platform.wso2.com/project-id` annotation in metadata.
+The project is named by the `ai-control-plane.choreolabs.com/project-id` annotation in metadata.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
 	@return ApiCreateAgentRequest

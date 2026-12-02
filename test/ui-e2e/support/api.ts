@@ -91,7 +91,7 @@ export class AmpApi {
         kind: 'Agent',
         metadata: {
           name,
-          annotations: { 'gateway.api-platform.wso2.com/project-id': project },
+          annotations: { 'ai-control-plane.choreolabs.com/project-id': project },
         },
         spec: {
           displayName,

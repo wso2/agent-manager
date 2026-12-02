@@ -22,11 +22,12 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/wso2/agent-manager/agent-manager-service/modkit"
+
 	"github.com/google/uuid"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwspec"
-	"github.com/wso2/agent-manager/agent-manager-service/pkg/docmeta"
 )
 
 // KindLlmProxy is the kind of an LLM proxy document.
@@ -67,7 +68,7 @@ func LLMProxyDocument(
 		spec.Gateways = gateways
 	}
 
-	meta := gwspec.DocumentMetadata{Name: model.Handle, Annotations: docmeta.ProjectAnnotations(project)}
+	meta := gwspec.DocumentMetadata{Name: model.Handle, Annotations: modkit.ProjectAnnotations(project)}
 	if uid := model.UUID.String(); uid != "" {
 		meta.Uid = &uid
 	}
@@ -165,9 +166,12 @@ func decodeLLMProxyDocument(body []byte) (gwspec.LlmProxyDocument, json.RawMessa
 	if strings.TrimSpace(doc.Metadata.Name) == "" {
 		return doc, nil, fmt.Errorf("%w: metadata.name is required - it is the proxy's handle", ErrDocument)
 	}
-	if docmeta.ProjectOf(doc.Metadata.Annotations) == "" {
+	if modkit.ProjectOf(doc.Metadata.Annotations) == "" {
 		return doc, nil, fmt.Errorf("%w: metadata.annotations[%q] is required - it names the proxy's project",
-			ErrDocument, docmeta.AnnotationProjectID)
+			ErrDocument, modkit.AnnotationProjectID)
+	}
+	if err := modkit.CheckAnnotations(doc.Metadata.Annotations); err != nil {
+		return doc, nil, fmt.Errorf("%w: %w", ErrDocument, err)
 	}
 	if strings.TrimSpace(doc.Spec.Provider) == "" {
 		return doc, nil, fmt.Errorf("%w: spec.provider is required", ErrDocument)

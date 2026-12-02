@@ -37,7 +37,6 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwconv"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwspec"
-	"github.com/wso2/agent-manager/agent-manager-service/pkg/docmeta"
 )
 
 const (
@@ -91,8 +90,11 @@ func decodeAgentConfigDocument(body []byte, k agentConfigKind, project string) (
 	if strings.TrimSpace(doc.Metadata.Name) == "" {
 		return doc, "", fmt.Errorf("%w: metadata.name is required - it is the configuration's name", gwconv.ErrDocument)
 	}
-	if docmeta.ProjectOf(doc.Metadata.Annotations) != project {
+	if modkit.ProjectOf(doc.Metadata.Annotations) != project {
 		return doc, "", fmt.Errorf("%w: metadata annotation project must match the project query parameter", gwconv.ErrDocument)
+	}
+	if err := modkit.CheckAnnotations(doc.Metadata.Annotations); err != nil {
+		return doc, "", fmt.Errorf("%w: %w", gwconv.ErrDocument, err)
 	}
 	if doc.Spec == nil {
 		return doc, "", fmt.Errorf("%w: spec is required", gwconv.ErrDocument)
@@ -185,7 +187,7 @@ func defaultEnvProxy(m *gwmodels.AgentModelConfigResponse) *gwmodels.LLMProxyInf
 
 // agentConfigParts renders a stored config's metadata, spec and status; the two kinds wrap them.
 func agentConfigParts(m *gwmodels.AgentModelConfigResponse) (gwspec.DocumentMetadata, string, *gwspec.EnvProviderConfiguration, *gwspec.AgentConfigStatus) {
-	meta := gwspec.DocumentMetadata{Name: m.Name, Annotations: docmeta.ProjectAnnotations(m.ProjectName)}
+	meta := gwspec.DocumentMetadata{Name: m.Name, Annotations: modkit.ProjectAnnotations(m.ProjectName)}
 	if m.UUID != "" {
 		uid := m.UUID
 		meta.Uid = &uid

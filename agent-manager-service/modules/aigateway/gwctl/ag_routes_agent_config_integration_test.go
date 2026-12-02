@@ -36,7 +36,7 @@ func agConfigDoc(kind, name string, spec map[string]any) map[string]any {
 	return map[string]any{
 		"apiVersion": "ai-control-plane.choreolabs.com/v1",
 		"kind":       kind,
-		"metadata":   map[string]any{"name": name, "annotations": map[string]any{"gateway.api-platform.wso2.com/project-id": agProject}},
+		"metadata":   map[string]any{"name": name, "annotations": map[string]any{"ai-control-plane.choreolabs.com/project-id": agProject}},
 		"spec":       spec,
 	}
 }
@@ -87,7 +87,7 @@ func TestAGRoutesModelConfigLifecycle(t *testing.T) {
 	id := agUID(t, created)
 	assert.Equal(t, "AgentModelConfig", created["kind"])
 	assert.Equal(t, "chat", agPart(t, created, "metadata")["name"])
-	assert.Equal(t, agProject, agPart(t, agPart(t, created, "metadata"), "annotations")["gateway.api-platform.wso2.com/project-id"])
+	assert.Equal(t, agProject, agPart(t, agPart(t, created, "metadata"), "annotations")["ai-control-plane.choreolabs.com/project-id"])
 	spec := agPart(t, created, "spec")
 	assert.Equal(t, "agprov", spec["providerName"])
 	assert.Len(t, spec["environmentVariables"], 2)
@@ -150,7 +150,7 @@ func TestAGRoutesModelConfigCreateRejections(t *testing.T) {
 	noSpec := agModelConfigBody("x", "agprov")
 	delete(noSpec, "spec")
 	otherProject := agModelConfigBody("x", "agprov")
-	otherProject["metadata"].(map[string]any)["annotations"] = map[string]any{"gateway.api-platform.wso2.com/project-id": "other"}
+	otherProject["metadata"].(map[string]any)["annotations"] = map[string]any{"ai-control-plane.choreolabs.com/project-id": "other"}
 
 	tests := []struct {
 		name    string
@@ -422,7 +422,7 @@ func TestAGRoutesMCPConfigUpdate(t *testing.T) {
 	created := expect(t, a.do(http.MethodPost, agAgentPath("/mcp-configs"), agMCPConfigBody("tools", "first")), http.StatusCreated)
 	path := agAgentPath("/mcp-configs/" + agUID(t, created))
 	otherProject := agMCPConfigBody("tools", "first")
-	otherProject["metadata"].(map[string]any)["annotations"] = map[string]any{"gateway.api-platform.wso2.com/project-id": "other"}
+	otherProject["metadata"].(map[string]any)["annotations"] = map[string]any{"ai-control-plane.choreolabs.com/project-id": "other"}
 
 	tests := []struct {
 		name    string

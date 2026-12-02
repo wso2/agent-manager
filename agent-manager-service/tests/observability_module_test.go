@@ -105,7 +105,7 @@ func TestObservabilityModule(t *testing.T) {
 		code, body = moduleWorld{}.call(t, o.full, http.MethodPost, "/api/v1/agents",
 			map[string]any{
 				"apiVersion": "ai-control-plane.choreolabs.com/v1", "kind": "Agent",
-				"metadata": map[string]any{"name": agent, "annotations": map[string]any{"gateway.api-platform.wso2.com/project-id": project}},
+				"metadata": map[string]any{"name": agent, "annotations": map[string]any{"ai-control-plane.choreolabs.com/project-id": project}},
 				"spec": map[string]any{
 					"displayName":  agent,
 					"provisioning": map[string]any{"type": "external"},

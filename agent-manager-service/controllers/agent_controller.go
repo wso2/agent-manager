@@ -32,7 +32,6 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/middleware/growthanalytics"
 	"github.com/wso2/agent-manager/agent-manager-service/models"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
-	"github.com/wso2/agent-manager/agent-manager-service/pkg/docmeta"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/logger"
 	"github.com/wso2/agent-manager/agent-manager-service/services"
@@ -265,7 +264,7 @@ func (c *agentController) CreateAgent(w http.ResponseWriter, r *http.Request) {
 		writeDocumentError(w, err)
 		return
 	}
-	projName := docmeta.ProjectOf(doc.Metadata.Annotations)
+	projName := modkit.ProjectOf(doc.Metadata.Annotations)
 	events.SetProject(ctx, projName)
 
 	// Hosted agents need an agent runtime; refuse them before validating the

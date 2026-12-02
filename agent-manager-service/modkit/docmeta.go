@@ -14,15 +14,19 @@
 // specific language governing permissions and limitations
 // under the License.
 
-// Package docmeta holds what the documents' metadata carries beyond the Kubernetes standard fields. A document names
-// the project it lives in with an annotation, not a field of its own.
-package docmeta
+package modkit
 
-import "strings"
+import (
+	"fmt"
+	"sort"
+	"strings"
+)
 
-// AnnotationProjectID is the annotation that names a document's project. Its value is the project's handle. It is
-// the key platform-api and the gateway controller already use for the same purpose.
-const AnnotationProjectID = "gateway.api-platform.wso2.com/project-id"
+// AnnotationProjectID is the document annotation that names the project a document lives in. Its value is the
+// project's handle. The key sits under the same domain as the documents' apiVersion, because the project is a
+// control-plane concept, not a gateway one. The core and the modules share the document shape, so the key lives here
+// with the rest of the contract.
+const AnnotationProjectID = "ai-control-plane.choreolabs.com/project-id"
 
 // ProjectOf returns the project handle a document's annotations name, or "" when they name none.
 func ProjectOf(annotations *map[string]string) string {
@@ -39,4 +43,24 @@ func ProjectAnnotations(project string) *map[string]string {
 	}
 	annotations := map[string]string{AnnotationProjectID: project}
 	return &annotations
+}
+
+// CheckAnnotations refuses annotations other than the project one. Nothing stores the others, so accepting them
+// would drop them silently and a document read back would differ from the one applied.
+func CheckAnnotations(annotations *map[string]string) error {
+	if annotations == nil {
+		return nil
+	}
+	var unknown []string
+	for k := range *annotations {
+		if k != AnnotationProjectID {
+			unknown = append(unknown, k)
+		}
+	}
+	if len(unknown) == 0 {
+		return nil
+	}
+	sort.Strings(unknown)
+	return fmt.Errorf("metadata.annotations: %s not supported - the only annotation is %q",
+		strings.Join(unknown, ", "), AnnotationProjectID)
 }

@@ -25,8 +25,6 @@ type DocumentMetadata struct {
 	// Server-assigned ID; gateways know the plan by it.
 	Uid               *string    `json:"uid,omitempty"`
 	CreationTimestamp *time.Time `json:"creationTimestamp,omitempty"`
-	// Where the plan was made: `ai-control-plane` for a plan made here, or the name of the developer portal that copied it in.
-	Origin *string `json:"origin,omitempty"`
 }
 
 // NewDocumentMetadata instantiates a new DocumentMetadata object
@@ -135,38 +133,6 @@ func (o *DocumentMetadata) SetCreationTimestamp(v time.Time) {
 	o.CreationTimestamp = &v
 }
 
-// GetOrigin returns the Origin field value if set, zero value otherwise.
-func (o *DocumentMetadata) GetOrigin() string {
-	if o == nil || IsNil(o.Origin) {
-		var ret string
-		return ret
-	}
-	return *o.Origin
-}
-
-// GetOriginOk returns a tuple with the Origin field value if set, nil otherwise
-// and a boolean to check if the value has been set.
-func (o *DocumentMetadata) GetOriginOk() (*string, bool) {
-	if o == nil || IsNil(o.Origin) {
-		return nil, false
-	}
-	return o.Origin, true
-}
-
-// HasOrigin returns a boolean if a field has been set.
-func (o *DocumentMetadata) HasOrigin() bool {
-	if o != nil && !IsNil(o.Origin) {
-		return true
-	}
-
-	return false
-}
-
-// SetOrigin gets a reference to the given string and assigns it to the Origin field.
-func (o *DocumentMetadata) SetOrigin(v string) {
-	o.Origin = &v
-}
-
 func (o DocumentMetadata) MarshalJSON() ([]byte, error) {
 	toSerialize, err := o.ToMap()
 	if err != nil {
@@ -183,9 +149,6 @@ func (o DocumentMetadata) ToMap() (map[string]interface{}, error) {
 	}
 	if !IsNil(o.CreationTimestamp) {
 		toSerialize["creationTimestamp"] = o.CreationTimestamp
-	}
-	if !IsNil(o.Origin) {
-		toSerialize["origin"] = o.Origin
 	}
 	return toSerialize, nil
 }

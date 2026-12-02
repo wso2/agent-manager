@@ -880,7 +880,7 @@ paths:
   /agents/{agentName}/model-configs:
     post:
       summary: Create agent model configuration
-      description: Creates a model configuration for an agent in the default environment. The project is named by the `gateway.api-platform.wso2.com/project-id` annotation in metadata.
+      description: Creates a model configuration for an agent in the default environment. The project is named by the `ai-control-plane.choreolabs.com/project-id` annotation in metadata.
       operationId: createAgentModelConfig
       parameters:
         - name: agentName
@@ -1143,7 +1143,7 @@ paths:
   /agents/{agentName}/mcp-configs:
     post:
       summary: Create agent MCP configuration
-      description: Creates an MCP configuration for an agent in the default environment. The project is named by the `gateway.api-platform.wso2.com/project-id` annotation in metadata.
+      description: Creates an MCP configuration for an agent in the default environment. The project is named by the `ai-control-plane.choreolabs.com/project-id` annotation in metadata.
       operationId: createAgentMCPConfig
       parameters:
         - name: agentName
@@ -2228,7 +2228,7 @@ paths:
       tags:
         - LLM Proxies
       summary: Create a new LLM proxy
-      description: Create a new LLM proxy in the project named by the `gateway.api-platform.wso2.com/project-id` annotation in metadata.
+      description: Create a new LLM proxy in the project named by the `ai-control-plane.choreolabs.com/project-id` annotation in metadata.
       operationId: createLLMProxy
       requestBody:
         required: true
@@ -8567,7 +8567,7 @@ components:
             type: string
           description: >-
             Free-form key-value pairs. A kind that lives inside a project names it with the
-            `gateway.api-platform.wso2.com/project-id` annotation, whose value is the project's handle. It is
+            `ai-control-plane.choreolabs.com/project-id` annotation, whose value is the project's handle. It is
             required for those kinds and ignored for the others.
         creationTimestamp:
           description: When the resource was created (the flat body's `createdAt`).

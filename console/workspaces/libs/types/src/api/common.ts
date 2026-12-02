@@ -218,7 +218,7 @@ export interface DocumentMetadata {
 }
 
 /** Names the project a project-scoped document lives in; the value is the project's handle. */
-export const AMP_PROJECT_ANNOTATION = "gateway.api-platform.wso2.com/project-id";
+export const AMP_PROJECT_ANNOTATION = "ai-control-plane.choreolabs.com/project-id";
 
 /** The annotations that place a document in a project. */
 export const projectAnnotations = (project: string): Record<string, string> => ({

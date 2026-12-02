@@ -90,7 +90,7 @@ def test_register_external_agent_creates_project_agent_and_token():
     assert agent_body["kind"] == "Agent"
     assert agent_body["metadata"] == {
         "name": name,
-        "annotations": {"gateway.api-platform.wso2.com/project-id": name},
+        "annotations": {"ai-control-plane.choreolabs.com/project-id": name},
     }
     assert agent_body["spec"]["provisioning"] == {"type": "external"}
     token_call = [c for c in responses.calls if "/agents/" in c.request.url][0]
