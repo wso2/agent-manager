@@ -48,6 +48,12 @@ type Backend struct {
 	Unencrypted func(config func(string) string) string
 	// Settings document the keys the backend reads.
 	Settings []Setting
+	// Open returns the store traces are read from, as the reader login. It
+	// does not connect.
+	Open func(config func(string) string) (store.TraceStore, error)
+	// SchemaReader returns the store's schema as the reader login, to check
+	// what was applied.
+	SchemaReader func(config func(string) string) (store.Schema, error)
 	// Migrator returns the store's schema, as the login that applies it.
 	Migrator func(config func(string) string) (store.Schema, error)
 	// Init returns what `amp-observability init` writes for the store.

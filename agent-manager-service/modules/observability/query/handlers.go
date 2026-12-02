@@ -14,7 +14,7 @@
 // specific language governing permissions and limitations
 // under the License.
 
-package observability
+package query
 
 import (
 	"encoding/json"
@@ -28,7 +28,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/store"
 )
 
@@ -53,7 +52,6 @@ var unsupportedParams = []string{
 }
 
 type handlers struct {
-	core   modkit.CoreAPI
 	traces store.TraceStore
 	log    *slog.Logger
 }
@@ -74,51 +72,7 @@ func notFound(what string) error {
 	return &statusError{status: http.StatusNotFound, msg: what + " not found"}
 }
 
-// scope resolves the caller's organization and the named project and agent.
-// The organization always comes from the request's sign-in, never its query.
-func (h handlers) scope(r *http.Request, project, agent string) (store.Scope, error) {
-	ctx := r.Context()
-	orgID := modkit.OrgID(ctx)
-	if orgID == "" {
-		return store.Scope{}, &statusError{status: http.StatusUnauthorized, msg: "the request has no organization"}
-	}
-	org, err := h.core.GetOrg(ctx, orgID)
-	if err != nil {
-		if errors.Is(err, modkit.ErrNotFound) {
-			return store.Scope{}, notFound("organization")
-		}
-		return store.Scope{}, fmt.Errorf("get organization: %w", err)
-	}
-	s := store.Scope{OrgID: orgID, Names: store.Names{Org: org.Handle}}
-	if project == "" {
-		if agent != "" {
-			return store.Scope{}, badRequest("agent needs project")
-		}
-		return s, nil
-	}
-	p, err := h.core.GetProjectByName(ctx, orgID, project)
-	if err != nil {
-		if errors.Is(err, modkit.ErrNotFound) {
-			return store.Scope{}, notFound("project")
-		}
-		return store.Scope{}, fmt.Errorf("get project: %w", err)
-	}
-	s.ProjectID, s.Names.Project = p.ID, p.Name
-	if agent == "" {
-		return s, nil
-	}
-	a, err := h.core.GetAgentByName(ctx, orgID, project, agent)
-	if err != nil {
-		if errors.Is(err, modkit.ErrNotFound) {
-			return store.Scope{}, notFound("agent")
-		}
-		return store.Scope{}, fmt.Errorf("get agent: %w", err)
-	}
-	s.AgentID, s.Names.Agent = a.ID, a.Name
-	return s, nil
-}
-
-// traceQuery parses a trace list or export request: its agent's scope and window.
+// traceQuery parses a trace list or export request: its token's scope and the window.
 func (h handlers) traceQuery(r *http.Request, limit int) (store.Scope, window, error) {
 	query, err := url.ParseQuery(r.URL.RawQuery)
 	if err != nil {
@@ -129,19 +83,11 @@ func (h handlers) traceQuery(r *http.Request, limit int) (store.Scope, window, e
 			return store.Scope{}, window{}, badRequest("%s is not supported by this trace store", p)
 		}
 	}
-	project, agent := query.Get("project"), query.Get("agent")
-	if project == "" || agent == "" {
-		return store.Scope{}, window{}, badRequest("project and agent are required")
-	}
 	win, err := parseWindow(query, "desc", limit)
 	if err != nil {
 		return store.Scope{}, window{}, err
 	}
-	s, err := h.scope(r, project, agent)
-	if err != nil {
-		return store.Scope{}, window{}, err
-	}
-	return s, win, nil
+	return scopeFrom(r.Context()), win, nil
 }
 
 // listTraces serves GET /traces.
@@ -198,8 +144,8 @@ func (h handlers) exportTraces(w http.ResponseWriter, r *http.Request) {
 			StartTime: window.start, EndTime: window.end, Limit: maxExportSpans, SortOrder: "asc", IncludeAttributes: true,
 		})
 		if err != nil {
-			h.log.WarnContext(ctx, "observability: export left out traces",
-				"org", modkit.OrgID(ctx), "traces", len(ids), "error", err)
+			h.log.WarnContext(ctx, "observability-query: export left out traces",
+				"org", s.OrgID, "agent", s.AgentID, "traces", len(ids), "error", err)
 			resp.FailedTraceIDs = append(resp.FailedTraceIDs, ids...)
 			continue
 		}
@@ -234,12 +180,7 @@ func (h handlers) listSpans(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, r, err)
 		return
 	}
-	s, err := h.scope(r, query.Get("project"), query.Get("agent"))
-	if err != nil {
-		h.fail(w, r, err)
-		return
-	}
-	page, err := h.traces.QueryTraceSpans(r.Context(), s, r.PathValue("traceId"), store.SpanQuery{
+	page, err := h.traces.QueryTraceSpans(r.Context(), scopeFrom(r.Context()), r.PathValue("traceId"), store.SpanQuery{
 		StartTime: window.start, EndTime: window.end, Limit: window.limit, SortOrder: window.sort,
 	})
 	if err != nil {
@@ -265,13 +206,8 @@ func (h handlers) listSpans(w http.ResponseWriter, r *http.Request) {
 
 // getSpan serves GET /traces/{traceId}/spans/{spanId}.
 func (h handlers) getSpan(w http.ResponseWriter, r *http.Request) {
-	s, err := h.scope(r, "", "")
-	if err != nil {
-		h.fail(w, r, err)
-		return
-	}
 	traceID := r.PathValue("traceId")
-	d, err := h.traces.GetSpanDetails(r.Context(), s, traceID, r.PathValue("spanId"))
+	d, err := h.traces.GetSpanDetails(r.Context(), scopeFrom(r.Context()), traceID, r.PathValue("spanId"))
 	if err != nil {
 		h.fail(w, r, err)
 		return
@@ -320,12 +256,11 @@ func (h handlers) fail(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.Is(err, store.ErrNotFound):
 		writeError(w, http.StatusNotFound, "trace or span not found")
 	case errors.Is(err, store.ErrMissingOrg):
-		writeError(w, http.StatusUnauthorized, "the request has no organization")
-	case errors.Is(err, errForeignOrg):
-		writeError(w, http.StatusForbidden, "the scope is not the caller's organization")
+		writeError(w, http.StatusUnauthorized, "the token names no organization")
 	default:
-		h.log.ErrorContext(r.Context(), "observability: trace read failed",
-			"org", modkit.OrgID(r.Context()), "path", r.URL.Path, "error", err)
+		s := scopeFrom(r.Context())
+		h.log.ErrorContext(r.Context(), "observability-query: trace read failed",
+			"route", r.Pattern, "org", s.OrgID, "agent", s.AgentID, "error", err)
 		writeError(w, http.StatusInternalServerError, "failed to read traces")
 	}
 }
@@ -383,8 +318,9 @@ func isError(s *store.SpanStatus) bool {
 func (h handlers) ok(w http.ResponseWriter, r *http.Request, v any) {
 	b, err := json.Marshal(v)
 	if err != nil {
-		h.log.ErrorContext(r.Context(), "observability: encode response failed",
-			"org", modkit.OrgID(r.Context()), "path", r.URL.Path, "error", err)
+		s := scopeFrom(r.Context())
+		h.log.ErrorContext(r.Context(), "observability-query: encode response failed",
+			"route", r.Pattern, "org", s.OrgID, "agent", s.AgentID, "error", err)
 		writeError(w, http.StatusInternalServerError, "failed to encode the response")
 		return
 	}

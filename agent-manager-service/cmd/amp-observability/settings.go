@@ -39,10 +39,18 @@ var initSettings = []backends.Setting{
 	{Key: "refresher.jwks-url", Description: "init: the core's public key set (/auth/external/jwks.json) as the key refresher fetches it, every 5 minutes, into the keys file; the collector never fetches keys itself. Required when the store has a collector exporter. Over HTTPS its certificate is verified."},
 }
 
+// serveSettings are the keys serve reads besides its backend's. Init copies
+// those that are set into observability-query's settings file.
+var serveSettings = []backends.Setting{
+	{Key: "query.listen", Default: defaultListen, Description: "serve: the address observability-query listens on, host:port."},
+	{Key: "query.allowed-origins", Description: "serve: the console origins, comma separated (scheme://host[:port]), that may read traces from a browser; unset, no browser may."},
+	{Key: "query.keys-file", Default: obsinit.KeysFile, Description: "serve: the keys file the key refresher writes, read-only; read tokens are checked against it alone."},
+}
+
 // settings are every key the data plane reads: each backend's, then the
 // commands'.
 func settings() []backends.Setting {
-	return slices.Concat(backends.Settings(), initSettings)
+	return slices.Concat(backends.Settings(), initSettings, serveSettings)
 }
 
 // loadSettings reads the settings file at path, if any, then the environment,

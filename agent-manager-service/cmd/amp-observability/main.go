@@ -26,6 +26,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/url"
 	"os"
 	"os/signal"
@@ -43,6 +44,7 @@ const usage = `usage: amp-observability <command> [--config FILE]
 Commands:
   init DIR   write the data plane's files into DIR, one folder per reader
   migrate    apply the trace store's schema
+  serve      run observability-query, which serves traces to read tokens
 
 Settings come from --config, a YAML file of keys and values, and from
 MODULE_OBSERVABILITY_<KEY> or MODULE_OBSERVABILITY_<KEY>_FILE, which win.
@@ -115,6 +117,15 @@ func run(ctx context.Context, args []string, stdout io.Writer) error {
 			return err
 		}
 		return migrate(ctx, stdout, config)
+	case "serve":
+		if fs.NArg() != 0 {
+			return errUsage
+		}
+		config, err := loadSettings(*configFile, settings())
+		if err != nil {
+			return err
+		}
+		return serve(ctx, config, slog.New(slog.NewJSONHandler(stdout, nil)))
 	default:
 		return errUsage
 	}
@@ -154,6 +165,17 @@ func initDir(dir string, config func(string) string) error {
 	if b.Init != nil {
 		if s, err = b.Init(config); err != nil {
 			return err
+		}
+	}
+	if s.Settings == nil {
+		s.Settings = map[string]map[string]string{}
+	}
+	if s.Settings[obsinit.QueryDir] == nil {
+		s.Settings[obsinit.QueryDir] = map[string]string{}
+	}
+	for _, q := range serveSettings {
+		if v := cmp.Or(config(q.Key), q.Default); v != "" {
+			s.Settings[obsinit.QueryDir][q.Key] = v
 		}
 	}
 	cfg := obsinit.Config{

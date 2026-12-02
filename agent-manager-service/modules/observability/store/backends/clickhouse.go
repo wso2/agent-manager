@@ -30,12 +30,14 @@ import (
 // clickHouse reads traces from the span table the OTel collector's
 // clickhouse exporter writes.
 var clickHouse = Backend{
-	Name:        "clickhouse",
-	Key:         "clickhouse.url",
-	Unencrypted: clickHouseUnencrypted,
-	Settings:    clickHouseSettings,
-	Migrator:    clickHouseMigrator,
-	Init:        clickHouseInit,
+	Name:         "clickhouse",
+	Key:          "clickhouse.url",
+	Unencrypted:  clickHouseUnencrypted,
+	Settings:     clickHouseSettings,
+	Open:         clickHouseOpen,
+	SchemaReader: clickHouseSchemaReader,
+	Migrator:     clickHouseMigrator,
+	Init:         clickHouseInit,
 }
 
 // clickHouseUnencrypted warns of an http URL, over which every login's
@@ -63,9 +65,10 @@ func loginName(name string) string { return "amp_" + name }
 
 // clickHouseInit is what init writes for ClickHouse: its logins' passwords,
 // its users file (users.xml with their hashes and its grants on the
-// configured database), the same logins as SQL for your own ClickHouse, the
-// schema step's settings, which name the migrator login, and the collector's
-// exporter to that database, which inserts as the writer login.
+// configured database), the same logins as SQL for your own ClickHouse,
+// observability-query's and the schema step's settings, which name the reader
+// and migrator logins, and the collector's exporter to that database, which
+// inserts as the writer login.
 func clickHouseInit(config func(string) string) (obsinit.Store, error) {
 	days, err := ttlDays(config("clickhouse.ttl-days"))
 	if err != nil {
@@ -89,6 +92,11 @@ func clickHouseInit(config func(string) string) (obsinit.Store, error) {
 		}},
 		Exporter: &obsinit.Exporter{ID: "clickhouse", Config: exporter},
 		Settings: map[string]map[string]string{
+			obsinit.QueryDir: {
+				"clickhouse.url":      config("clickhouse.url"),
+				"clickhouse.database": database,
+				"clickhouse.user":     loginName("reader"),
+			},
 			obsinit.MigrateDir: {
 				"clickhouse.url":           config("clickhouse.url"),
 				"clickhouse.database":      database,
@@ -111,6 +119,8 @@ func databaseOr(db string) string {
 var clickHouseSettings = []Setting{
 	{Key: "clickhouse.url", Description: "ClickHouse HTTP URL the trace store is at: an http(s) URL with no login, query or fragment. Its certificate is verified for https; http sends the logins' passwords and spans unencrypted, so use it only on a private network."},
 	{Key: "clickhouse.database", Default: clickhouse.DefaultDatabase, Description: "The database the span table is in: letters, digits and underscores. The collector init configures writes to it, and the users file init writes grants on it."},
+	{Key: "clickhouse.user", Description: "The reader login, which observability-query reads traces as; required with url."},
+	{Key: "clickhouse.password", Description: "The reader login's password.", Secret: true},
 	{Key: "clickhouse.migrator-user", Description: "The login that applies the schema; used only by `amp-observability migrate`."},
 	{Key: "clickhouse.migrator-password", Description: "The migrator login's password.", Secret: true},
 	{Key: "clickhouse.ttl-days", Default: strconv.Itoa(defaultTTLDays), Description: "Days ClickHouse keeps spans; applied by `amp-observability migrate`. A change applies only to spans written or merged after the next migrate."},
@@ -118,6 +128,43 @@ var clickHouseSettings = []Setting{
 
 // defaultTTLDays is how long ClickHouse keeps spans when ttl-days is unset.
 const defaultTTLDays = 30
+
+// errNoReader refuses a ClickHouse URL without the reader login, which
+// ClickHouse would otherwise take as its default user.
+var errNoReader = errors.New("observability: clickhouse.url is set but clickhouse.user is not (" + EnvName("clickhouse.user") + ")")
+
+// clickHouseOpen is the ClickHouse store, read as the reader login.
+func clickHouseOpen(config func(string) string) (store.TraceStore, error) {
+	cfg := clickhouse.Config{
+		URL: config("clickhouse.url"), Database: config("clickhouse.database"),
+		User: config("clickhouse.user"), Password: config("clickhouse.password"),
+	}
+	if cfg.User == "" {
+		return nil, errNoReader
+	}
+	s, err := clickhouse.New(cfg)
+	if err != nil {
+		return nil, fmt.Errorf("observability: %w", err)
+	}
+	return s, nil
+}
+
+// clickHouseSchemaReader is the ClickHouse schema as the reader login, which
+// may read what was applied.
+func clickHouseSchemaReader(config func(string) string) (store.Schema, error) {
+	cfg := clickhouse.SchemaConfig{
+		URL: config("clickhouse.url"), Database: config("clickhouse.database"),
+		User: config("clickhouse.user"), Password: config("clickhouse.password"),
+	}
+	if cfg.User == "" {
+		return nil, errNoReader
+	}
+	s, err := clickhouse.NewSchema(cfg, clickhouse.Migrations())
+	if err != nil {
+		return nil, fmt.Errorf("observability: %w", err)
+	}
+	return s, nil
+}
 
 // errNoMigrator refuses to migrate without the migrator login, which
 // ClickHouse would otherwise take as its default user.

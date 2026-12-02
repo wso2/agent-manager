@@ -25,13 +25,20 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"testing/fstest"
 	"time"
 
+	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/query"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/query/querytest"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/store"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/store/storetest"
 )
@@ -613,5 +620,86 @@ FROM numbers(1000000)`
 		if page.Total != 100000 || len(page.Traces) != 20 {
 			b.Fatalf("got %d of %d traces, want 20 of 100000", len(page.Traces), page.Total)
 		}
+	}
+}
+
+// TestQueryServiceReadsOnlyItsTokensScope runs observability-query over the
+// reader login: two organizations whose project and agent share IDs and
+// names, and a second agent, each read only with its own read token.
+func TestQueryServiceReadsOnlyItsTokensScope(t *testing.T) {
+	e := clickhouseEnv(t)
+	start := time.Date(2026, 11, 1, 1, 0, 0, 0, time.UTC)
+	mk := func(org, agent string) storetest.Seed {
+		return storetest.Seed{
+			Scope: store.Scope{
+				OrgID: org + "-id", ProjectID: "shop-id", AgentID: agent + "-id",
+				Names: store.Names{Org: org, Project: "shop", Agent: agent},
+			},
+			Trace: store.Trace{TraceID: org + "-" + agent},
+			Spans: []store.SpanDetails{{SpanID: "root", SpanName: "invoke_agent", StartTime: start, DurationNs: int64(time.Second)}},
+		}
+	}
+	e.insert(t, records([]storetest.Seed{mk("qs-acme", "bot"), mk("qs-acme", "pal"), mk("qs-other", "bot")}))
+
+	core := querytest.NewSigner(t, "k1")
+	path := filepath.Join(t.TempDir(), "jwks.json")
+	querytest.WriteKeySet(t, path, core)
+	keys, err := query.LoadKeys(path, slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(query.NewServer(e.readerStore(t), keys, nil, slog.New(slog.DiscardHandler)).Handler())
+	defer srv.Close()
+	get := func(path, token string) (int, []byte) {
+		t.Helper()
+		req, err := http.NewRequest(http.MethodGet, srv.URL+path, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Authorization", "Bearer "+token)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = resp.Body.Close() }()
+		b, err := io.ReadAll(resp.Body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return resp.StatusCode, b
+	}
+	const window = "startTime=2026-11-01T00:00:00Z&endTime=2026-11-02T00:00:00Z"
+	now := time.Now()
+	tokens := map[string]string{}
+	for _, s := range []struct{ org, agent string }{{"qs-acme", "bot"}, {"qs-acme", "pal"}, {"qs-other", "bot"}} {
+		tokens[s.org+"-"+s.agent] = core.Sign(t, querytest.Read(s.org, "shop", s.agent, now))
+	}
+	for want, token := range tokens {
+		code, body := get("/traces?"+window, token)
+		var list struct {
+			Traces []struct {
+				TraceID string `json:"traceId"`
+			} `json:"traces"`
+		}
+		if err := json.Unmarshal(body, &list); err != nil || code != http.StatusOK || len(list.Traces) != 1 || list.Traces[0].TraceID != want {
+			t.Errorf("%s's token listed %d %s, want only %s", want, code, body, want)
+		}
+		if code, body := get("/traces/"+want+"/spans/root", token); code != http.StatusOK {
+			t.Errorf("%s's own span: %d %s", want, code, body)
+		}
+	}
+	for name, c := range map[string]struct{ path, token string }{
+		"org A's token, org B's span":     {"/traces/qs-other-bot/spans/root", tokens["qs-acme-bot"]},
+		"agent A's token, agent B's span": {"/traces/qs-acme-pal/spans/root", tokens["qs-acme-bot"]},
+	} {
+		if code, _ := get(c.path, c.token); code != http.StatusNotFound {
+			t.Errorf("%s: %d, want 404", name, code)
+		}
+	}
+	if code, _ := get("/traces?agent=pal&"+window, tokens["qs-acme-bot"]); code != http.StatusForbidden {
+		t.Errorf("another agent's name in the query: %d, want 403", code)
+	}
+	if code, _ := get("/traces?"+window, core.Sign(t, querytest.Heartbeat("qs-acme", now))); code != http.StatusUnauthorized {
+		t.Errorf("a heartbeat token: %d, want 401", code)
 	}
 }

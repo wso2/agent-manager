@@ -1,26 +1,26 @@
 openapi: 3.0.3
 info:
-  title: Observability module API
+  title: observability-query API
   description: |
-    The observability module's trace routes, under `/m/observability`. A trace or span
-    has the Agent Manager Observer's shape; a list holds its items and a `pagination`
-    object with the page's paging state. The observer's trace filters and `cursor` are
-    refused with 400 (see each operation).
+    The trace routes of observability-query, the observability module's query service,
+    which runs outside Agent Manager. A trace or span has the Agent Manager Observer's
+    shape; a list holds its items and a `pagination` object with the page's paging state.
+    The observer's trace filters and `cursor` are refused with 400 (see each operation).
 
-    The organization is always the caller's. An `organization` query parameter, which the
-    console sends, is ignored. `project` and `agent` are names in that organization; an
-    unknown one is a 404. `environment` is accepted and ignored, as on the observer.
-
-    The routes exist only while the module is active: they answer 404 before it is
-    installed and after it is disabled.
+    Every trace route needs a read token from Agent Manager's
+    `POST /m/observability/read-token`, sent as `Authorization: Bearer`. The token names
+    one organization, project and agent, and optionally an environment; a route reads
+    only those, and the environment's traces only when the token names one. The
+    `organization`, `project`, `agent` and `environment` query parameters may be left
+    out; one that is sent must be the token's name, or the route answers 403.
   version: 1.0.0
-  x-amp-module: observability
   license:
     name: Apache 2.0
     url: http://www.apache.org/licenses/LICENSE-2.0.html
 
 servers:
-  - url: /m/observability
+  - url: http://localhost:9098
+    description: The query URL, as Agent Manager's `GET /m/observability/setup` gives it
 
 security:
   - bearerAuth: []
@@ -37,6 +37,7 @@ paths:
         `missing`) and `cursor` are refused with 400. `include` is ignored.
       operationId: listTraces
       parameters:
+        - $ref: "#/components/parameters/organization"
         - $ref: "#/components/parameters/project"
         - $ref: "#/components/parameters/agent"
         - $ref: "#/components/parameters/environment"
@@ -62,8 +63,6 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
-        "404":
-          $ref: "#/components/responses/NotFound"
         "500":
           $ref: "#/components/responses/InternalError"
 
@@ -78,6 +77,7 @@ paths:
         out and named in `failedTraceIds`.
       operationId: exportTraces
       parameters:
+        - $ref: "#/components/parameters/organization"
         - $ref: "#/components/parameters/project"
         - $ref: "#/components/parameters/agent"
         - $ref: "#/components/parameters/environment"
@@ -110,8 +110,6 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
-        "404":
-          $ref: "#/components/responses/NotFound"
         "500":
           $ref: "#/components/responses/InternalError"
 
@@ -120,15 +118,16 @@ paths:
       tags: [traces]
       summary: List spans for a trace
       description: |
-        Lists a trace's span summaries, without attributes. A trace outside the caller's
-        organization, project or agent has no spans. `startTime` and `endTime` are the
+        Lists a trace's span summaries, without attributes. A trace outside the read
+        token's organization, project or agent has no spans. `startTime` and `endTime` are the
         trace list's window: spans are read from a minute before it to a day after it,
         as the list counts them.
       operationId: listTraceSpans
       parameters:
         - $ref: "#/components/parameters/traceId"
-        - $ref: "#/components/parameters/projectOptional"
-        - $ref: "#/components/parameters/agentOptional"
+        - $ref: "#/components/parameters/organization"
+        - $ref: "#/components/parameters/project"
+        - $ref: "#/components/parameters/agent"
         - $ref: "#/components/parameters/environment"
         - $ref: "#/components/parameters/startTime"
         - $ref: "#/components/parameters/endTime"
@@ -152,8 +151,6 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
-        "404":
-          $ref: "#/components/responses/NotFound"
         "500":
           $ref: "#/components/responses/InternalError"
 
@@ -161,10 +158,14 @@ paths:
     get:
       tags: [traces]
       summary: Get a span
-      description: Returns one span of the caller's organization with its attributes.
+      description: Returns one span of the read token's agent with its attributes.
       operationId: getSpanDetail
       parameters:
         - $ref: "#/components/parameters/traceId"
+        - $ref: "#/components/parameters/organization"
+        - $ref: "#/components/parameters/project"
+        - $ref: "#/components/parameters/agent"
+        - $ref: "#/components/parameters/environment"
         - name: spanId
           in: path
           required: true
@@ -192,7 +193,10 @@ components:
       type: http
       scheme: bearer
       bearerFormat: JWT
-      description: The Agent Manager sign-in token, with the scope `amp:observability:traces-read`.
+      description: |
+        A read token from Agent Manager's `POST /m/observability/read-token`: its workload
+        token for the observability module, with the scope `traces.read`. It is checked
+        against Agent Manager's public keys; a sign-in token or an agent key is refused.
 
   parameters:
     traceId:
@@ -201,36 +205,28 @@ components:
       required: true
       schema:
         type: string
+    organization:
+      name: organization
+      in: query
+      description: The read token's organization handle; another answers 403
+      schema:
+        type: string
     project:
       name: project
       in: query
-      required: true
-      description: Project name
+      description: The read token's project name; another answers 403
       schema:
         type: string
     agent:
       name: agent
       in: query
-      required: true
-      description: Agent name
-      schema:
-        type: string
-    projectOptional:
-      name: project
-      in: query
-      description: Project name filter
-      schema:
-        type: string
-    agentOptional:
-      name: agent
-      in: query
-      description: Agent name filter; needs `project`
+      description: The read token's agent name; another answers 403
       schema:
         type: string
     environment:
       name: environment
       in: query
-      description: Ignored.
+      description: The read token's environment name; sent when the token names none, or another, it answers 403
       schema:
         type: string
     startTime:
@@ -265,21 +261,19 @@ components:
           schema:
             $ref: "#/components/schemas/ErrorResponse"
     Unauthorized:
-      description: Not signed in, or the sign-in names no organization
+      description: No read token, or one that is invalid, expired or not a read token
       content:
         application/json:
           schema:
             $ref: "#/components/schemas/ErrorResponse"
     Forbidden:
-      description: The caller lacks `observability:traces-read`
+      description: A scope parameter that is not the read token's
       content:
         application/json:
           schema:
             $ref: "#/components/schemas/ErrorResponse"
     NotFound:
-      description: |
-        The module is not active, the project or agent is not in the caller's
-        organization, or the span is not
+      description: The span is not in the read token's scope
       content:
         application/json:
           schema:
