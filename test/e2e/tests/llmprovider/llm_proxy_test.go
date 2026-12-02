@@ -121,7 +121,7 @@ var _ = Describe("Project LLM proxies:", Label("llm-provider", "llm-proxy"), Ord
 		// An empty list undeploys everywhere.
 		body := framework.Obj{
 			"apiVersion": framework.LLMProviderAPIVersion, "kind": framework.LLMProxyKind,
-			"metadata": framework.Obj{"name": name, "project": proj},
+			"metadata": framework.Obj{"name": name, "annotations": framework.Obj{framework.AnnotationProjectID: proj}},
 			"spec":     framework.Obj{"provider": providerName, "version": "v1.0", "context": "/" + name, "gateways": []string{}},
 		}
 		framework.Call(Default, Client, http.MethodPut, px("/%s", proxyID), body, http.StatusOK)

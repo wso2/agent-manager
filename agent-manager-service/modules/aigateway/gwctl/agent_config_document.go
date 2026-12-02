@@ -24,6 +24,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -62,8 +63,8 @@ type agentConfigDocumentBody struct {
 	ApiVersion string `json:"apiVersion"`
 	Kind       string `json:"kind"`
 	Metadata   struct {
-		Name    string `json:"name"`
-		Project string `json:"project"`
+		Name        string             `json:"name"`
+		Annotations *map[string]string `json:"annotations"`
 	} `json:"metadata"`
 	Spec *struct {
 		Description          *string                             `json:"description"`
@@ -89,8 +90,11 @@ func decodeAgentConfigDocument(body []byte, k agentConfigKind, project string) (
 	if strings.TrimSpace(doc.Metadata.Name) == "" {
 		return doc, "", fmt.Errorf("%w: metadata.name is required - it is the configuration's name", gwconv.ErrDocument)
 	}
-	if doc.Metadata.Project != project {
-		return doc, "", fmt.Errorf("%w: metadata.project must match the project query parameter", gwconv.ErrDocument)
+	if modkit.ProjectOf(doc.Metadata.Annotations) != project {
+		return doc, "", fmt.Errorf("%w: metadata annotation project must match the project query parameter", gwconv.ErrDocument)
+	}
+	if err := modkit.CheckAnnotations(doc.Metadata.Annotations); err != nil {
+		return doc, "", fmt.Errorf("%w: %w", gwconv.ErrDocument, err)
 	}
 	if doc.Spec == nil {
 		return doc, "", fmt.Errorf("%w: spec is required", gwconv.ErrDocument)
@@ -182,8 +186,8 @@ func defaultEnvProxy(m *gwmodels.AgentModelConfigResponse) *gwmodels.LLMProxyInf
 }
 
 // agentConfigParts renders a stored config's metadata, spec and status; the two kinds wrap them.
-func agentConfigParts(m *gwmodels.AgentModelConfigResponse) (gwspec.ProjectScopedDocumentMetadata, string, *gwspec.EnvProviderConfiguration, *gwspec.AgentConfigStatus) {
-	meta := gwspec.ProjectScopedDocumentMetadata{Name: m.Name, Project: m.ProjectName}
+func agentConfigParts(m *gwmodels.AgentModelConfigResponse) (gwspec.DocumentMetadata, string, *gwspec.EnvProviderConfiguration, *gwspec.AgentConfigStatus) {
+	meta := gwspec.DocumentMetadata{Name: m.Name, Annotations: modkit.ProjectAnnotations(m.ProjectName)}
 	if m.UUID != "" {
 		uid := m.UUID
 		meta.Uid = &uid
@@ -192,13 +196,17 @@ func agentConfigParts(m *gwmodels.AgentModelConfigResponse) (gwspec.ProjectScope
 		created := m.CreatedAt
 		meta.CreationTimestamp = &created
 	}
+	var updatedAt *time.Time
 	if !m.UpdatedAt.IsZero() {
 		updated := m.UpdatedAt
-		meta.UpdateTimestamp = &updated
+		updatedAt = &updated
 	}
 	proxy := defaultEnvProxy(m)
 	if proxy == nil {
-		return meta, "", nil, nil
+		if updatedAt == nil {
+			return meta, "", nil, nil
+		}
+		return meta, "", nil, &gwspec.AgentConfigStatus{UpdateTimestamp: updatedAt}
 	}
 	target := getString(proxy.ProviderName)
 	cfg := &gwspec.EnvProviderConfiguration{
@@ -211,6 +219,7 @@ func agentConfigParts(m *gwmodels.AgentModelConfigResponse) (gwspec.ProjectScope
 		ProxyName:        proxy.ProxyName,
 		ProviderUuid:     proxy.ProviderUUID,
 		ProviderPolicies: convertToSpecPolicies(&proxy.ProviderPolicies),
+		UpdateTimestamp:  updatedAt,
 	}
 	if proxy.AuthHeaderName != nil && *proxy.AuthHeaderName != "" {
 		in := "header"

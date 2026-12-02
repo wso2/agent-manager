@@ -12,6 +12,7 @@ package gwspec
 
 import (
 	"encoding/json"
+	"time"
 )
 
 // checks if the AgentConfigStatus type satisfies the MappedNullable interface at compile time
@@ -19,6 +20,10 @@ var _ MappedNullable = &AgentConfigStatus{}
 
 // AgentConfigStatus How the agent reaches the binding through the gateway.
 type AgentConfigStatus struct {
+	// Subject that created the resource, when known.
+	CreatedBy *string `json:"createdBy,omitempty"`
+	// When the resource last changed.
+	UpdateTimestamp *time.Time `json:"updateTimestamp,omitempty"`
 	// Gateway URL the agent calls.
 	Url      *string   `json:"url,omitempty"`
 	AuthInfo *AuthInfo `json:"authInfo,omitempty"`
@@ -47,6 +52,70 @@ func NewAgentConfigStatus() *AgentConfigStatus {
 func NewAgentConfigStatusWithDefaults() *AgentConfigStatus {
 	this := AgentConfigStatus{}
 	return &this
+}
+
+// GetCreatedBy returns the CreatedBy field value if set, zero value otherwise.
+func (o *AgentConfigStatus) GetCreatedBy() string {
+	if o == nil || IsNil(o.CreatedBy) {
+		var ret string
+		return ret
+	}
+	return *o.CreatedBy
+}
+
+// GetCreatedByOk returns a tuple with the CreatedBy field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *AgentConfigStatus) GetCreatedByOk() (*string, bool) {
+	if o == nil || IsNil(o.CreatedBy) {
+		return nil, false
+	}
+	return o.CreatedBy, true
+}
+
+// HasCreatedBy returns a boolean if a field has been set.
+func (o *AgentConfigStatus) HasCreatedBy() bool {
+	if o != nil && !IsNil(o.CreatedBy) {
+		return true
+	}
+
+	return false
+}
+
+// SetCreatedBy gets a reference to the given string and assigns it to the CreatedBy field.
+func (o *AgentConfigStatus) SetCreatedBy(v string) {
+	o.CreatedBy = &v
+}
+
+// GetUpdateTimestamp returns the UpdateTimestamp field value if set, zero value otherwise.
+func (o *AgentConfigStatus) GetUpdateTimestamp() time.Time {
+	if o == nil || IsNil(o.UpdateTimestamp) {
+		var ret time.Time
+		return ret
+	}
+	return *o.UpdateTimestamp
+}
+
+// GetUpdateTimestampOk returns a tuple with the UpdateTimestamp field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *AgentConfigStatus) GetUpdateTimestampOk() (*time.Time, bool) {
+	if o == nil || IsNil(o.UpdateTimestamp) {
+		return nil, false
+	}
+	return o.UpdateTimestamp, true
+}
+
+// HasUpdateTimestamp returns a boolean if a field has been set.
+func (o *AgentConfigStatus) HasUpdateTimestamp() bool {
+	if o != nil && !IsNil(o.UpdateTimestamp) {
+		return true
+	}
+
+	return false
+}
+
+// SetUpdateTimestamp gets a reference to the given time.Time and assigns it to the UpdateTimestamp field.
+func (o *AgentConfigStatus) SetUpdateTimestamp(v time.Time) {
+	o.UpdateTimestamp = &v
 }
 
 // GetUrl returns the Url field value if set, zero value otherwise.
@@ -251,6 +320,12 @@ func (o AgentConfigStatus) MarshalJSON() ([]byte, error) {
 
 func (o AgentConfigStatus) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
+	if !IsNil(o.CreatedBy) {
+		toSerialize["createdBy"] = o.CreatedBy
+	}
+	if !IsNil(o.UpdateTimestamp) {
+		toSerialize["updateTimestamp"] = o.UpdateTimestamp
+	}
 	if !IsNil(o.Url) {
 		toSerialize["url"] = o.Url
 	}

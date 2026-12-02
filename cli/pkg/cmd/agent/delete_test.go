@@ -21,6 +21,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/wso2/agent-manager/cli/pkg/cmdutil"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -50,7 +51,7 @@ func newTestClient(t *testing.T, status int, body any) (func(context.Context) (*
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusOK)
 			_ = json.NewEncoder(w).Encode(amsvc.AgentDocument{
-				Metadata: amsvc.ProjectScopedDocumentMetadata{Name: name, Project: "triage"},
+				Metadata: amsvc.DocumentMetadata{Name: name, Annotations: cmdutil.ProjectAnnotations("triage")},
 				Spec: amsvc.AgentSpec{
 					DisplayName:  "Stub Agent",
 					Provisioning: amsvc.AgentProvisioning{Type: amsvc.AgentProvisioningKind(amsvc.ProvisioningTypeInternal)},
@@ -101,7 +102,7 @@ func newExternalAgentClient(t *testing.T) (func(context.Context) (*amsvc.ClientW
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusOK)
 			_ = json.NewEncoder(w).Encode(amsvc.AgentDocument{
-				Metadata: amsvc.ProjectScopedDocumentMetadata{Name: name, Project: "triage"},
+				Metadata: amsvc.DocumentMetadata{Name: name, Annotations: cmdutil.ProjectAnnotations("triage")},
 				Spec: amsvc.AgentSpec{
 					DisplayName:  "Ext Agent",
 					Provisioning: amsvc.AgentProvisioning{Type: amsvc.AgentProvisioningKind("external")},

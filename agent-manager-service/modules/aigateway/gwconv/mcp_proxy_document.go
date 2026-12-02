@@ -21,6 +21,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwspec"
@@ -45,16 +46,23 @@ func MCPProxyDocument(dto *gwmodels.MCPProxyDTO) (gwspec.McpProxyDocument, error
 	spec.DisplayName = dto.Name
 
 	meta := gwspec.DocumentMetadata{Name: dto.ID}
-	meta.CreatedBy = dto.CreatedBy
 	meta.CreationTimestamp = dto.CreatedAt
-	meta.UpdateTimestamp = dto.UpdatedAt
 
 	return gwspec.McpProxyDocument{
 		ApiVersion: GroupVersion,
 		Kind:       KindMcpProxy,
 		Metadata:   meta,
 		Spec:       spec,
+		Status:     mcpProxyStatus(dto.CreatedBy, dto.UpdatedAt),
 	}, nil
+}
+
+// mcpProxyStatus reports who created a proxy and when it last changed, or nothing when neither is known.
+func mcpProxyStatus(createdBy *string, updated *time.Time) *gwspec.DocumentStatus {
+	if createdBy == nil && updated == nil {
+		return nil
+	}
+	return &gwspec.DocumentStatus{CreatedBy: createdBy, UpdateTimestamp: updated}
 }
 
 // mcpProxySpecOf bridges the flat body into the document spec through JSON: both are generated
@@ -114,15 +122,14 @@ func mcpProxyListItemDocument(item gwmodels.MCPProxyListItem) (gwspec.McpProxyDo
 	}
 
 	meta := gwspec.DocumentMetadata{Name: *item.ID}
-	meta.CreatedBy = item.CreatedBy
 	meta.CreationTimestamp = item.CreatedAt
-	meta.UpdateTimestamp = item.UpdatedAt
 
 	return gwspec.McpProxyDocument{
 		ApiVersion: GroupVersion,
 		Kind:       KindMcpProxy,
 		Metadata:   meta,
 		Spec:       spec,
+		Status:     mcpProxyStatus(item.CreatedBy, item.UpdatedAt),
 	}, nil
 }
 

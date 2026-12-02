@@ -94,12 +94,12 @@ func TestMCPProxyDocumentMetadata(t *testing.T) {
 	doc, err := gwconv.MCPProxyDocument(mcpProxy())
 	require.NoError(t, err)
 
-	require.NotNil(t, doc.Metadata.CreatedBy)
-	assert.Equal(t, "chamila", *doc.Metadata.CreatedBy)
+	require.NotNil(t, doc.Status.CreatedBy)
+	assert.Equal(t, "chamila", *doc.Status.CreatedBy)
 	require.NotNil(t, doc.Metadata.CreationTimestamp)
 	assert.Equal(t, time.Date(2026, 1, 15, 10, 30, 0, 0, time.UTC), *doc.Metadata.CreationTimestamp)
-	require.NotNil(t, doc.Metadata.UpdateTimestamp)
-	assert.Equal(t, time.Date(2026, 1, 15, 11, 30, 0, 0, time.UTC), *doc.Metadata.UpdateTimestamp)
+	require.NotNil(t, doc.Status.UpdateTimestamp)
+	assert.Equal(t, time.Date(2026, 1, 15, 11, 30, 0, 0, time.UTC), *doc.Status.UpdateTimestamp)
 }
 
 // Every spec key the document declares must arrive, or the bridge dropped one silently.

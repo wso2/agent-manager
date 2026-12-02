@@ -38,15 +38,14 @@ func TestDocumentFor(t *testing.T) {
 	assert.Equal(t, "ai-control-plane.choreolabs.com/v1", doc.APIVersion)
 	assert.Equal(t, "SubscriptionPlan", doc.Kind)
 	assert.Equal(t, documentMetadata{
-		Name: "gold", UID: p.UUID, CreationTimestamp: &p.CreatedAt, UpdateTimestamp: &p.UpdatedAt, CreatedBy: "alice",
-		Origin: OriginControlPlane,
+		Name: "gold", UID: p.UUID, CreationTimestamp: &p.CreatedAt,
 	}, doc.Metadata)
 	assert.Equal(t, planSpec{DisplayName: "Gold", Description: "For teams", Status: StatusActive, Conditions: []Condition{}}, doc.Spec)
-	assert.Equal(t, planStatus{}, doc.Status, "a current plan, and usage only in GET of one plan")
+	assert.Equal(t, planStatus{CreatedBy: "alice", UpdateTimestamp: &p.UpdatedAt, Origin: OriginControlPlane}, doc.Status, "a current plan, and usage only in GET of one plan")
 
 	raw, err := json.Marshal(documentFor(p, &usage{MCPProxies: 1}))
 	require.NoError(t, err)
-	assert.Contains(t, string(raw), `"status":{"deprecated":false,"usage":{"inUse":false,"mcpProxies":1,"subscriptions":0}}`,
+	assert.Contains(t, string(raw), `"status":{"createdBy":"alice","updateTimestamp":"2026-11-25T11:00:00Z","origin":"ai-control-plane","deprecated":false,"usage":{"inUse":false,"mcpProxies":1,"subscriptions":0}}`,
 		"offering a plan doesn't put it in use")
 	raw, err = json.Marshal(documentFor(p, &usage{Subscriptions: 2}))
 	require.NoError(t, err)

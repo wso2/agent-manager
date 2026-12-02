@@ -40,10 +40,6 @@ func gatewayDocument(gw *gwsvc.GatewayResponse) gwspec.GatewayDocument {
 		created := gw.CreatedAt
 		meta.CreationTimestamp = &created
 	}
-	if !gw.UpdatedAt.IsZero() {
-		updated := gw.UpdatedAt
-		meta.UpdateTimestamp = &updated
-	}
 
 	hosting := gwspec.GatewayHosting(gw.Hosting)
 	kind := canonicalGatewayType(gw.FunctionalityType)
@@ -73,6 +69,10 @@ func gatewayDocument(gw *gwsvc.GatewayResponse) gwspec.GatewayDocument {
 		state = gwspec.GATEWAYSTATUS_ACTIVE
 	}
 	status := &gwspec.GatewayDocumentStatus{State: &state}
+	if !gw.UpdatedAt.IsZero() {
+		updated := gw.UpdatedAt
+		status.UpdateTimestamp = &updated
+	}
 	if gw.IdentityProviderMode != "" {
 		mode := gwspec.GatewayIdentityProviderMode(gw.IdentityProviderMode)
 		status.IdentityProviderMode = &mode

@@ -131,7 +131,7 @@ func (w *obsWorld) withAgents(t *testing.T) {
 		require.Equal(t, http.StatusAccepted, code, string(body))
 		code, body = w.call(t, o.full, http.MethodPost, "/api/v1/agents", map[string]any{
 			"apiVersion": "ai-control-plane.choreolabs.com/v1", "kind": "Agent",
-			"metadata": map[string]any{"name": obsAgent, "project": obsProject},
+			"metadata": map[string]any{"name": obsAgent, "annotations": map[string]any{"ai-control-plane.choreolabs.com/project-id": obsProject}},
 			"spec": map[string]any{
 				"displayName":  obsAgent,
 				"provisioning": map[string]any{"type": "external"},

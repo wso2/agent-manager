@@ -24,6 +24,7 @@ type LlmProviderTemplateDocument struct {
 	Kind     string                  `json:"kind"`
 	Metadata DocumentMetadata        `json:"metadata"`
 	Spec     LlmProviderTemplateSpec `json:"spec"`
+	Status   *DocumentStatus         `json:"status,omitempty"`
 }
 
 // NewLlmProviderTemplateDocument instantiates a new LlmProviderTemplateDocument object
@@ -143,6 +144,38 @@ func (o *LlmProviderTemplateDocument) SetSpec(v LlmProviderTemplateSpec) {
 	o.Spec = v
 }
 
+// GetStatus returns the Status field value if set, zero value otherwise.
+func (o *LlmProviderTemplateDocument) GetStatus() DocumentStatus {
+	if o == nil || IsNil(o.Status) {
+		var ret DocumentStatus
+		return ret
+	}
+	return *o.Status
+}
+
+// GetStatusOk returns a tuple with the Status field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *LlmProviderTemplateDocument) GetStatusOk() (*DocumentStatus, bool) {
+	if o == nil || IsNil(o.Status) {
+		return nil, false
+	}
+	return o.Status, true
+}
+
+// HasStatus returns a boolean if a field has been set.
+func (o *LlmProviderTemplateDocument) HasStatus() bool {
+	if o != nil && !IsNil(o.Status) {
+		return true
+	}
+
+	return false
+}
+
+// SetStatus gets a reference to the given DocumentStatus and assigns it to the Status field.
+func (o *LlmProviderTemplateDocument) SetStatus(v DocumentStatus) {
+	o.Status = &v
+}
+
 func (o LlmProviderTemplateDocument) MarshalJSON() ([]byte, error) {
 	toSerialize, err := o.ToMap()
 	if err != nil {
@@ -157,6 +190,9 @@ func (o LlmProviderTemplateDocument) ToMap() (map[string]interface{}, error) {
 	toSerialize["kind"] = o.Kind
 	toSerialize["metadata"] = o.Metadata
 	toSerialize["spec"] = o.Spec
+	if !IsNil(o.Status) {
+		toSerialize["status"] = o.Status
+	}
 	return toSerialize, nil
 }
 

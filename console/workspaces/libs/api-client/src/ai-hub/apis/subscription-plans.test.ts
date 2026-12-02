@@ -81,12 +81,9 @@ describe("subscription plans API", () => {
         ...doc(
           "a b",
           { displayName: "A B", status: "INACTIVE", conditions: [{ id: "requests", type: "request-count", params: {} }] },
-          { deprecated: false, usage: { inUse: true, mcpProxies: 1, subscriptions: 2 } },
+          { createdBy: "alice", updateTimestamp: "t2", origin: "ai-control-plane", deprecated: false, usage: { inUse: true, mcpProxies: 1, subscriptions: 2 } },
         ),
-        metadata: {
-          name: "a b", uid: "u-1", createdBy: "alice", creationTimestamp: "t1", updateTimestamp: "t2",
-          origin: "ai-control-plane",
-        },
+        metadata: { name: "a b", uid: "u-1", creationTimestamp: "t1" },
       }),
     );
     await expect(getSubscriptionPlan({ orgName: "acme", planId: "a b" }, getToken)).resolves.toEqual({

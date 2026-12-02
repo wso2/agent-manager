@@ -83,8 +83,9 @@ func TestAgentDocument_OptionalFields(t *testing.T) {
 	a.Type.SubType = "chat-api"
 	a.Status = "active"
 	doc := agentDocument(a)
-	require.NotNil(t, doc.Metadata.CreatedBy)
-	assert.Equal(t, "user-1", *doc.Metadata.CreatedBy)
+	require.NotNil(t, doc.Status)
+	require.NotNil(t, doc.Status.CreatedBy)
+	assert.Equal(t, "user-1", *doc.Status.CreatedBy)
 	require.NotNil(t, doc.Spec.AgentType.SubType)
 	assert.Equal(t, "chat-api", *doc.Spec.AgentType.SubType)
 	require.NotNil(t, doc.Status)
@@ -93,7 +94,6 @@ func TestAgentDocument_OptionalFields(t *testing.T) {
 	bare := agentDocument(&models.AgentResponse{Name: "b", CreatedBy: &models.AgentCreatedBy{}, CreatedAt: time.Time{}})
 	assert.Nil(t, bare.Metadata.Uid)
 	assert.Nil(t, bare.Metadata.CreationTimestamp)
-	assert.Nil(t, bare.Metadata.CreatedBy)
 	assert.Nil(t, bare.Status)
 }
 
@@ -105,15 +105,19 @@ func TestDecodeAgentDocument_Errors(t *testing.T) {
 	}{
 		"wrong field type": {body: `{"metadata":"x"}`, message: "cannot unmarshal"},
 		"no name": {
-			body:    `{"apiVersion":"ai-control-plane.choreolabs.com/v1","kind":"Agent","metadata":{"name":" ","project":"proj"},"spec":{}}`,
+			body:    `{"apiVersion":"ai-control-plane.choreolabs.com/v1","kind":"Agent","metadata":{"name":" ","annotations":{"ai-control-plane.choreolabs.com/project-id":"proj"}},"spec":{}}`,
 			message: "metadata.name is required",
+		},
+		"unsupported annotation": {
+			body:    `{"apiVersion":"ai-control-plane.choreolabs.com/v1","kind":"Agent","metadata":{"name":"a","annotations":{"ai-control-plane.choreolabs.com/project-id":"proj","team":"x"}},"spec":{}}`,
+			message: "metadata.annotations: team not supported",
 		},
 		"no project": {
 			body:    `{"apiVersion":"ai-control-plane.choreolabs.com/v1","kind":"Agent","metadata":{"name":"a"},"spec":{}}`,
-			message: "metadata.project is required",
+			message: "is required - it names the agent's project",
 		},
 		"no spec": {
-			body:    `{"apiVersion":"ai-control-plane.choreolabs.com/v1","kind":"Agent","metadata":{"name":"a","project":"proj"}}`,
+			body:    `{"apiVersion":"ai-control-plane.choreolabs.com/v1","kind":"Agent","metadata":{"name":"a","annotations":{"ai-control-plane.choreolabs.com/project-id":"proj"}}}`,
 			message: "spec is required",
 		},
 		"not json": {body: `{`, malformed: true},

@@ -304,7 +304,7 @@ func newAgentServer(t *testing.T, expectedOrg, expectedProj string, status int, 
 			for _, n := range names {
 				created := time.Now().UTC()
 				agents = append(agents, amsvc.AgentDocument{
-					Metadata: amsvc.ProjectScopedDocumentMetadata{Name: n, Project: expectedProj, CreationTimestamp: &created},
+					Metadata: amsvc.DocumentMetadata{Name: n, Annotations: ProjectAnnotations(expectedProj), CreationTimestamp: &created},
 					Spec:     amsvc.AgentSpec{DisplayName: n},
 				})
 			}
@@ -366,7 +366,7 @@ func TestCompleteAgents_MissingProjectReturnsNil(t *testing.T) {
 
 func TestIsRuntimeManaged_InternalIsTrue(t *testing.T) {
 	agent := amsvc.AgentDocument{
-		Metadata: amsvc.ProjectScopedDocumentMetadata{Name: "my-agent"},
+		Metadata: amsvc.DocumentMetadata{Name: "my-agent"},
 		Spec:     amsvc.AgentSpec{Provisioning: amsvc.AgentProvisioning{Type: amsvc.AgentProvisioningKind(amsvc.ProvisioningTypeInternal)}},
 	}
 	if !IsRuntimeManaged(agent) {
@@ -376,7 +376,7 @@ func TestIsRuntimeManaged_InternalIsTrue(t *testing.T) {
 
 func TestIsRuntimeManaged_ExternalIsFalse(t *testing.T) {
 	agent := amsvc.AgentDocument{
-		Metadata: amsvc.ProjectScopedDocumentMetadata{Name: "ext-agent"},
+		Metadata: amsvc.DocumentMetadata{Name: "ext-agent"},
 		Spec:     amsvc.AgentSpec{Provisioning: amsvc.AgentProvisioning{Type: amsvc.AgentProvisioningKindExternal}},
 	}
 	if IsRuntimeManaged(agent) {

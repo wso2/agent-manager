@@ -264,7 +264,7 @@ func (c *agentController) CreateAgent(w http.ResponseWriter, r *http.Request) {
 		writeDocumentError(w, err)
 		return
 	}
-	projName := doc.Metadata.Project
+	projName := modkit.ProjectOf(doc.Metadata.Annotations)
 	events.SetProject(ctx, projName)
 
 	// Hosted agents need an agent runtime; refuse them before validating the

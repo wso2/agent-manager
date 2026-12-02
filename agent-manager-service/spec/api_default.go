@@ -41,7 +41,7 @@ func (r ApiCreateAgentRequest) Execute() (*AgentDocument, *http.Response, error)
 /*
 CreateAgent Create a new agent
 
-The project is metadata.project.
+The project is named by the `ai-control-plane.choreolabs.com/project-id` annotation in metadata.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
 	@return ApiCreateAgentRequest
@@ -1843,7 +1843,7 @@ func (r ApiUpdateAgentRequest) Execute() (*AgentDocument, *http.Response, error)
 /*
 UpdateAgent Update an agent
 
-Changes spec.displayName, spec.description, spec.labels and spec.extensions. metadata.name and metadata.project must name the agent addressed; a changed agentType or provisioning is rejected with 400. An absent labels or extensions keeps its stored value.
+Changes spec.displayName, spec.description, spec.labels and spec.extensions. metadata.name and the project annotation must name the agent addressed; a changed agentType or provisioning is rejected with 400. An absent labels or extensions keeps its stored value.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
 	@param agentName

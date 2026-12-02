@@ -54,7 +54,7 @@ func svExtAgent(name string, ext map[string]any) map[string]any {
 func svAgentDoc(name string, spec map[string]any) map[string]any {
 	return map[string]any{
 		"apiVersion": "ai-control-plane.choreolabs.com/v1", "kind": "Agent",
-		"metadata": map[string]any{"name": name, "project": svExtProject}, "spec": spec,
+		"metadata": map[string]any{"name": name, "annotations": map[string]any{"ai-control-plane.choreolabs.com/project-id": svExtProject}}, "spec": spec,
 	}
 }
 

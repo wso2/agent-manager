@@ -288,7 +288,7 @@ paths:
   /agents:
     post:
       summary: Create a new agent
-      description: The project is metadata.project.
+      description: The project is named by the `ai-control-plane.choreolabs.com/project-id` annotation in metadata.
       operationId: createAgent
       requestBody:
         required: true
@@ -438,7 +438,7 @@ paths:
       summary: Update an agent
       description: >-
         Changes spec.displayName, spec.description, spec.labels and spec.extensions.
-        metadata.name and metadata.project must name the agent addressed; a changed
+        metadata.name and the project annotation must name the agent addressed; a changed
         agentType or provisioning is rejected with 400. An absent labels or
         extensions keeps its stored value.
       operationId: updateAgent
@@ -2884,7 +2884,7 @@ components:
           enum:
             - Agent
         metadata:
-          $ref: "#/components/schemas/ProjectScopedDocumentMetadata"
+          $ref: "#/components/schemas/DocumentMetadata"
         spec:
           $ref: "#/components/schemas/AgentSpec"
         status:
@@ -2925,6 +2925,15 @@ components:
       type: object
       readOnly: true
       properties:
+        createdBy:
+          type: string
+          readOnly: true
+          description: Subject that created the resource, when known.
+        updateTimestamp:
+          type: string
+          format: date-time
+          readOnly: true
+          description: When the resource last changed.
         state:
           type: string
           description: Current status of the agent
@@ -2963,10 +2972,18 @@ components:
           description: Description of the project
     DocumentMetadata:
       type: object
-      description: Metadata of a kind that lives directly in the organization.
+      description: Metadata of a document. A kind inside a project names its project in annotations.
       required:
         - name
       properties:
+        annotations:
+          type: object
+          additionalProperties:
+            type: string
+          description: >-
+            Free-form key-value pairs. A kind that lives inside a project names it with the
+            `ai-control-plane.choreolabs.com/project-id` annotation, whose value is the project's handle. It is
+            required for those kinds and ignored for the others.
         name:
           type: string
           description: The resource's handle.
@@ -2980,48 +2997,6 @@ components:
           format: date-time
           readOnly: true
           description: When the resource was created.
-        updateTimestamp:
-          type: string
-          format: date-time
-          readOnly: true
-          description: When the resource last changed.
-        createdBy:
-          type: string
-          readOnly: true
-          description: User ID of the creator, when known.
-    ProjectScopedDocumentMetadata:
-      type: object
-      description: Metadata of a kind that lives inside a project.
-      required:
-        - name
-        - project
-      properties:
-        name:
-          type: string
-          description: The resource's handle.
-        project:
-          type: string
-          description: Handle of the project the resource belongs to.
-          example: my-project
-        uid:
-          type: string
-          format: uuid
-          readOnly: true
-          description: Server-assigned UUID.
-        creationTimestamp:
-          type: string
-          format: date-time
-          readOnly: true
-          description: When the resource was created.
-        updateTimestamp:
-          type: string
-          format: date-time
-          readOnly: true
-          description: When the resource last changed.
-        createdBy:
-          type: string
-          readOnly: true
-          description: User ID of the creator, when known.
     Pagination:
       type: object
       description: Where this page sits in the collection.

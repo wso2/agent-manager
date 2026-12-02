@@ -20,6 +20,12 @@ var _ MappedNullable = &SubscriptionPlanObservedStatus{}
 
 // SubscriptionPlanObservedStatus Observed state, set by the server and ignored on input. `usage` is only in GET of one plan.
 type SubscriptionPlanObservedStatus struct {
+	// Subject that created the resource, when known.
+	CreatedBy *string `json:"createdBy,omitempty"`
+	// When the resource last changed.
+	UpdateTimestamp *time.Time `json:"updateTimestamp,omitempty"`
+	// Where the plan was made: `ai-control-plane` for a plan made here, or the name of the developer portal that copied it in.
+	Origin *string `json:"origin,omitempty"`
 	// Whether the plan is deprecated (read only, kept for the subscriptions on it).
 	Deprecated bool `json:"deprecated"`
 	// When the plan was deprecated; absent while it is current.
@@ -43,6 +49,102 @@ func NewSubscriptionPlanObservedStatus(deprecated bool) *SubscriptionPlanObserve
 func NewSubscriptionPlanObservedStatusWithDefaults() *SubscriptionPlanObservedStatus {
 	this := SubscriptionPlanObservedStatus{}
 	return &this
+}
+
+// GetCreatedBy returns the CreatedBy field value if set, zero value otherwise.
+func (o *SubscriptionPlanObservedStatus) GetCreatedBy() string {
+	if o == nil || IsNil(o.CreatedBy) {
+		var ret string
+		return ret
+	}
+	return *o.CreatedBy
+}
+
+// GetCreatedByOk returns a tuple with the CreatedBy field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *SubscriptionPlanObservedStatus) GetCreatedByOk() (*string, bool) {
+	if o == nil || IsNil(o.CreatedBy) {
+		return nil, false
+	}
+	return o.CreatedBy, true
+}
+
+// HasCreatedBy returns a boolean if a field has been set.
+func (o *SubscriptionPlanObservedStatus) HasCreatedBy() bool {
+	if o != nil && !IsNil(o.CreatedBy) {
+		return true
+	}
+
+	return false
+}
+
+// SetCreatedBy gets a reference to the given string and assigns it to the CreatedBy field.
+func (o *SubscriptionPlanObservedStatus) SetCreatedBy(v string) {
+	o.CreatedBy = &v
+}
+
+// GetUpdateTimestamp returns the UpdateTimestamp field value if set, zero value otherwise.
+func (o *SubscriptionPlanObservedStatus) GetUpdateTimestamp() time.Time {
+	if o == nil || IsNil(o.UpdateTimestamp) {
+		var ret time.Time
+		return ret
+	}
+	return *o.UpdateTimestamp
+}
+
+// GetUpdateTimestampOk returns a tuple with the UpdateTimestamp field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *SubscriptionPlanObservedStatus) GetUpdateTimestampOk() (*time.Time, bool) {
+	if o == nil || IsNil(o.UpdateTimestamp) {
+		return nil, false
+	}
+	return o.UpdateTimestamp, true
+}
+
+// HasUpdateTimestamp returns a boolean if a field has been set.
+func (o *SubscriptionPlanObservedStatus) HasUpdateTimestamp() bool {
+	if o != nil && !IsNil(o.UpdateTimestamp) {
+		return true
+	}
+
+	return false
+}
+
+// SetUpdateTimestamp gets a reference to the given time.Time and assigns it to the UpdateTimestamp field.
+func (o *SubscriptionPlanObservedStatus) SetUpdateTimestamp(v time.Time) {
+	o.UpdateTimestamp = &v
+}
+
+// GetOrigin returns the Origin field value if set, zero value otherwise.
+func (o *SubscriptionPlanObservedStatus) GetOrigin() string {
+	if o == nil || IsNil(o.Origin) {
+		var ret string
+		return ret
+	}
+	return *o.Origin
+}
+
+// GetOriginOk returns a tuple with the Origin field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *SubscriptionPlanObservedStatus) GetOriginOk() (*string, bool) {
+	if o == nil || IsNil(o.Origin) {
+		return nil, false
+	}
+	return o.Origin, true
+}
+
+// HasOrigin returns a boolean if a field has been set.
+func (o *SubscriptionPlanObservedStatus) HasOrigin() bool {
+	if o != nil && !IsNil(o.Origin) {
+		return true
+	}
+
+	return false
+}
+
+// SetOrigin gets a reference to the given string and assigns it to the Origin field.
+func (o *SubscriptionPlanObservedStatus) SetOrigin(v string) {
+	o.Origin = &v
 }
 
 // GetDeprecated returns the Deprecated field value
@@ -143,6 +245,15 @@ func (o SubscriptionPlanObservedStatus) MarshalJSON() ([]byte, error) {
 
 func (o SubscriptionPlanObservedStatus) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
+	if !IsNil(o.CreatedBy) {
+		toSerialize["createdBy"] = o.CreatedBy
+	}
+	if !IsNil(o.UpdateTimestamp) {
+		toSerialize["updateTimestamp"] = o.UpdateTimestamp
+	}
+	if !IsNil(o.Origin) {
+		toSerialize["origin"] = o.Origin
+	}
 	toSerialize["deprecated"] = o.Deprecated
 	if !IsNil(o.DeprecationTimestamp) {
 		toSerialize["deprecationTimestamp"] = o.DeprecationTimestamp

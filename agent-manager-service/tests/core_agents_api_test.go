@@ -22,6 +22,8 @@ import (
 	"net/http"
 	"testing"
 
+	"github.com/wso2/agent-manager/agent-manager-service/modkit"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -56,7 +58,7 @@ func agentDocument(project string, flat map[string]any) map[string]any {
 	return map[string]any{
 		"apiVersion": "ai-control-plane.choreolabs.com/v1",
 		"kind":       "Agent",
-		"metadata":   map[string]any{"name": flat["name"], "project": project},
+		"metadata":   map[string]any{"name": flat["name"], "annotations": map[string]any{"ai-control-plane.choreolabs.com/project-id": project}},
 		"spec":       spec,
 	}
 }
@@ -84,7 +86,7 @@ func TestCoreAgentsAPI(t *testing.T) {
 		a := decodeAs[spec.AgentDocument](t, mustCall(t, w.admin, http.StatusAccepted, http.MethodPost, agents,
 			agentDocument("apps", externalA2A("support", "Support", map[string]string{"team": "care"}))))
 		assert.Equal(t, "support", a.Metadata.Name)
-		assert.Equal(t, "apps", a.Metadata.Project)
+		assert.Equal(t, "apps", modkit.ProjectOf(a.Metadata.Annotations))
 		assert.Equal(t, "external", a.Spec.Provisioning.Type)
 		mustCall(t, w.admin, http.StatusAccepted, http.MethodPost, agents, agentDocument("apps", externalA2A("billing", "Billing", map[string]string{"team": "money"})))
 		mustCall(t, w.admin, http.StatusAccepted, http.MethodPost, agents, agentDocument("apps", externalA2A("triage", "Triage", map[string]string{"team": "care"})))
@@ -147,7 +149,7 @@ func TestCoreAgentsAPI(t *testing.T) {
 			byName[a.Metadata.Name] = a
 		}
 		require.Len(t, byName, 4)
-		assert.Equal(t, "tools", byName["linter"].Metadata.Project)
+		assert.Equal(t, "tools", modkit.ProjectOf(byName["linter"].Metadata.Annotations))
 		assert.Equal(t, int32(4), org.Pagination.GetTotal())
 	})
 

@@ -181,9 +181,9 @@ export function proxyFromDocument(doc: MCPProxyDocument): MCPProxy {
     endpoints: spec.endpoints,
     subscriptionPlans: spec.subscriptionPlans,
     projectName: spec.projectName,
-    createdBy: metadata.createdBy,
+    createdBy: doc.status?.createdBy,
     createdAt: metadata.creationTimestamp,
-    updatedAt: metadata.updateTimestamp,
+    updatedAt: doc.status?.updateTimestamp,
   };
 }
 

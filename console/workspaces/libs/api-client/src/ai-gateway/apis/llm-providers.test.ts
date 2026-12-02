@@ -83,8 +83,6 @@ const doc: LLMProviderDocument = {
     name: "openai-prod",
     uid: "3f2c1a9e-0000-4000-8000-000000000001",
     creationTimestamp: "2026-11-01T10:00:00Z",
-    updateTimestamp: "2026-11-02T10:00:00Z",
-    createdBy: "admin",
   },
   spec: {
     displayName: "OpenAI Prod",
@@ -99,7 +97,11 @@ const doc: LLMProviderDocument = {
     gateways: ["gw-1"],
     inCatalog: true,
   },
-  status: { gateways: [{ gatewayId: "gw-1", gatewayName: "Edge", status: "DEPLOYED" }] },
+  status: {
+    updateTimestamp: "2026-11-02T10:00:00Z",
+    createdBy: "admin",
+    gateways: [{ gatewayId: "gw-1", gatewayName: "Edge", status: "DEPLOYED" }],
+  },
 } as unknown as LLMProviderDocument;
 
 beforeEach(() => {
@@ -237,9 +239,8 @@ describe("template document conversion", () => {
       name: "openai",
       uid: "3f2c1a9e-0000-4000-8000-000000000002",
       creationTimestamp: "2026-11-01T10:00:00Z",
-      updateTimestamp: "2026-11-02T10:00:00Z",
-      createdBy: "admin",
     },
+    status: { updateTimestamp: "2026-11-02T10:00:00Z", createdBy: "admin" },
     spec: {
       displayName: "OpenAI",
       description: "Default OpenAI template",
@@ -263,7 +264,7 @@ describe("template document conversion", () => {
   });
 
   it("falls back to empty server fields when the document leaves them out", () => {
-    const bare = templateFromDocument({ ...tdoc, metadata: { name: "t" } });
+    const bare = templateFromDocument({ ...tdoc, metadata: { name: "t" }, status: undefined });
     expect(bare).toMatchObject({ uuid: "", id: "t", createdAt: "", updatedAt: "" });
   });
 
