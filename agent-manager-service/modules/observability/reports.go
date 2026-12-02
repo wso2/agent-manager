@@ -150,7 +150,7 @@ func (h reports) health(ctx context.Context, now time.Time) map[string]any {
 	if now.Sub(r.ReportedAt) > staleReport {
 		notes = append(notes, reportIsStale)
 	}
-	if time.Duration(r.KeysFileAgeSeconds)*time.Second > staleKeys {
+	if keysFileAge(r, now) > staleKeys {
 		notes = append(notes, keysAreStale)
 	}
 	if r.StoreReachable != nil {
