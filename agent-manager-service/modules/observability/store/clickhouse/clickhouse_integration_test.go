@@ -29,6 +29,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"testing/fstest"
 	"time"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/store"
@@ -85,32 +86,12 @@ func (e testEnv) migratorSchema(tb testing.TB, ttlDays int) *Schema {
 	return e.schema(tb, "amp_migrator", os.Getenv("AMP_CLICKHOUSE_MIGRATOR_PASSWORD"), ttlDays)
 }
 
-// applySchema applies the schema files not yet recorded, as amp migrate does.
+// applySchema applies the schema files not yet recorded, as
+// amp-observability migrate does.
 func (e testEnv) applySchema(tb testing.TB) {
 	tb.Helper()
-	ctx := context.Background()
-	s := e.migratorSchema(tb, 0)
-	applied, err := s.Applied(ctx)
-	if err != nil {
+	if _, err := store.Migrate(context.Background(), e.migratorSchema(tb, 0)); err != nil {
 		tb.Fatal(err)
-	}
-	files, err := fs.Glob(Migrations(), "*.sql")
-	if err != nil {
-		tb.Fatal(err)
-	}
-	for _, f := range files {
-		version := strings.TrimSuffix(f, ".sql")
-		if _, ok := applied[version]; ok {
-			continue
-		}
-		body, err := fs.ReadFile(Migrations(), f)
-		if err != nil {
-			tb.Fatal(err)
-		}
-		sum := sha256.Sum256(body)
-		if err := s.Apply(ctx, version, hex.EncodeToString(sum[:]), body); err != nil {
-			tb.Fatalf("%s: %v", f, err)
-		}
 	}
 }
 
@@ -395,6 +376,96 @@ func TestSchemaHistory(t *testing.T) {
 	again, err := e.migratorSchema(t, 0).Applied(ctx)
 	if err != nil || len(again) != len(want) {
 		t.Errorf("Applied after re-applying = %v, %v; want %v", again, err, want)
+	}
+}
+
+// A second migration applies nothing, and a build whose applied file was
+// edited is refused before anything is applied.
+func TestMigrateTwiceThenAnEditedFile(t *testing.T) {
+	e := clickhouseEnv(t)
+	ctx := context.Background()
+	files, err := fs.Glob(Migrations(), "*.sql")
+	if err != nil || len(files) == 0 {
+		t.Fatalf("schema files = %v, %v", files, err)
+	}
+	for run := 1; run <= 2; run++ {
+		res, err := store.Migrate(ctx, e.migratorSchema(t, 0))
+		if err != nil || res.Total != len(files) || res.Applied != 0 {
+			t.Fatalf("run %d = %+v, %v; want %d files, none applied (the suite applied them)", run, res, err, len(files))
+		}
+	}
+	edited := fstest.MapFS{}
+	for _, f := range files {
+		body, err := fs.ReadFile(Migrations(), f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		edited[f] = &fstest.MapFile{Data: append(body, []byte("\n-- edited")...)}
+	}
+	s, err := NewSchema(SchemaConfig{URL: e.url, User: "amp_migrator", Password: os.Getenv("AMP_CLICKHOUSE_MIGRATOR_PASSWORD")}, edited)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Migrate(ctx, s); err == nil || !strings.Contains(err.Error(), "clickhouse schema 001_otel_traces changed after it was applied") {
+		t.Fatalf("Migrate with an edited file = %v, want it refused", err)
+	}
+}
+
+// Two migrate steps at once (amp-observability migrate takes no lock) may
+// both apply every file: from an empty store, every file applied twice in
+// order leaves one record per file and keeps the spans written in between.
+func TestApplyingEveryFileTwice(t *testing.T) {
+	e := clickhouseEnv(t)
+	ctx := context.Background()
+	t.Cleanup(func() { e.restoreSchema(t) })
+	for _, q := range []string{"DROP TABLE IF EXISTS " + Table, "TRUNCATE TABLE " + HistoryTable} {
+		if err := e.admin.exec(ctx, q, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	files, err := fs.Glob(Migrations(), "*.sql")
+	if err != nil || len(files) == 0 {
+		t.Fatalf("schema files = %v, %v", files, err)
+	}
+	want := map[string]string{}
+	for pass := 1; pass <= 2; pass++ {
+		for _, f := range files {
+			body, err := fs.ReadFile(Migrations(), f)
+			if err != nil {
+				t.Fatal(err)
+			}
+			sum := sha256.Sum256(body)
+			version := strings.TrimSuffix(f, ".sql")
+			want[version] = hex.EncodeToString(sum[:])
+			if err := e.migratorSchema(t, 0).Apply(ctx, version, want[version], body); err != nil {
+				t.Fatalf("pass %d, %s: %v", pass, f, err)
+			}
+		}
+		if pass == 1 {
+			e.insert(t, records([]storetest.Seed{seed("org-twice", "agent-twice", "trace-twice")}))
+		}
+	}
+	got, err := e.migratorSchema(t, 0).Applied(ctx)
+	if err != nil || len(got) != len(want) {
+		t.Fatalf("Applied = %v, %v; want %v", got, err, want)
+	}
+	for v, sum := range want {
+		if got[v] != sum {
+			t.Errorf("Applied[%s] = %q, want %q", v, got[v], sum)
+		}
+	}
+	var n string
+	err = e.admin.query(ctx, "SELECT toString(count()) AS n FROM "+Table+" WHERE TraceId = 'trace-twice'", nil,
+		func(line []byte) error {
+			var r struct {
+				N string `json:"n"`
+			}
+			err := json.Unmarshal(line, &r)
+			n = r.N
+			return err
+		})
+	if err != nil || n != "1" {
+		t.Errorf("spans written between the passes = %q, %v; want 1", n, err)
 	}
 }
 

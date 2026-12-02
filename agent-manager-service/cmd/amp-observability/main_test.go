@@ -1,0 +1,155 @@
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
+//
+// Choreo Labs LLC licenses this file to you under the Apache License,
+// Version 2.0 (the "License"); you may not use this file except
+// in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing,
+// software distributed under the License is distributed on an
+// "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+// KIND, either express or implied.  See the License for the
+// specific language governing permissions and limitations
+// under the License.
+
+package main
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/store/backends"
+)
+
+// clearSettings unsets every data-plane variable for the test.
+func clearSettings(t *testing.T) {
+	t.Helper()
+	for _, s := range settings() {
+		t.Setenv(backends.EnvName(s.Key), "")
+		t.Setenv(backends.EnvName(s.Key)+"_FILE", "")
+	}
+}
+
+func writeFile(t *testing.T, name, body string) string {
+	t.Helper()
+	p := filepath.Join(t.TempDir(), name)
+	if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+func TestSettingsPrecedence(t *testing.T) {
+	clearSettings(t)
+	file := writeFile(t, "settings.yaml", "clickhouse.url: http://file:8123\nclickhouse.database: fromfile\nclickhouse.ttl-days: 7\n")
+	t.Setenv("MODULE_OBSERVABILITY_CLICKHOUSE_DATABASE", "fromenv")
+	t.Setenv("MODULE_OBSERVABILITY_CLICKHOUSE_MIGRATOR_PASSWORD_FILE", writeFile(t, "pw", "s3cret\n"))
+	config, err := loadSettings(file, settings())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for key, want := range map[string]string{
+		"clickhouse.url":               "http://file:8123",
+		"clickhouse.database":          "fromenv",
+		"clickhouse.ttl-days":          "7",
+		"clickhouse.migrator-password": "s3cret",
+		"clickhouse.migrator-user":     "",
+	} {
+		if got := config(key); got != want {
+			t.Errorf("%s = %q, want %q", key, got, want)
+		}
+	}
+}
+
+func TestSettingsRefusals(t *testing.T) {
+	for name, tc := range map[string]struct {
+		file, env, envValue, want string
+	}{
+		"unknown key":      {file: "clickhouse.urll: x\n", want: `unknown setting "clickhouse.urll"`},
+		"secret in a file": {file: "clickhouse.migrator-password: x\n", want: "set it through MODULE_OBSERVABILITY_CLICKHOUSE_MIGRATOR_PASSWORD_FILE"},
+		"not a mapping":    {file: "- a\n- b\n", want: "not a YAML mapping"},
+		"nested value":     {file: "clickhouse.url:\n  a: b\n", want: "clickhouse.url must be a single value"},
+		"unreadable _FILE": {env: "MODULE_OBSERVABILITY_CLICKHOUSE_MIGRATOR_PASSWORD_FILE", envValue: "/nonexistent/pw", want: "MODULE_OBSERVABILITY_CLICKHOUSE_MIGRATOR_PASSWORD_FILE"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			clearSettings(t)
+			path := ""
+			if tc.file != "" {
+				path = writeFile(t, "settings.yaml", tc.file)
+			}
+			if tc.env != "" {
+				t.Setenv(tc.env, tc.envValue)
+			}
+			if _, err := loadSettings(path, settings()); err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("loadSettings = %v, want an error with %q", err, tc.want)
+			}
+		})
+	}
+}
+
+func TestSettingsErrorsHoldNoValue(t *testing.T) {
+	clearSettings(t)
+	path := writeFile(t, "settings.yaml", "clickhouse.migrator-password: hunter2-secret\n")
+	_, err := loadSettings(path, settings())
+	if err == nil || strings.Contains(err.Error(), "hunter2-secret") {
+		t.Fatalf("loadSettings = %v, want a refusal that doesn't print the value", err)
+	}
+}
+
+func TestRunUsage(t *testing.T) {
+	clearSettings(t)
+	for _, args := range [][]string{nil, {"nosuch"}, {"migrate", "extra"}, {"migrate", "--nosuch"}} {
+		if err := run(context.Background(), args, &bytes.Buffer{}); !errors.Is(err, errUsage) {
+			t.Errorf("run(%q) = %v, want usage", args, err)
+		}
+	}
+}
+
+func TestMigrateNeedsAStore(t *testing.T) {
+	clearSettings(t)
+	err := run(context.Background(), []string{"migrate"}, &bytes.Buffer{})
+	if err == nil || !strings.Contains(err.Error(), "MODULE_OBSERVABILITY_CLICKHOUSE_URL") {
+		t.Fatalf("migrate with no store = %v, want an error naming the store setting", err)
+	}
+}
+
+// captureStderr collects the commands' warnings for the test.
+func captureStderr(t *testing.T) *bytes.Buffer {
+	t.Helper()
+	var buf bytes.Buffer
+	old := stderr
+	stderr = &buf
+	t.Cleanup(func() { stderr = old })
+	return &buf
+}
+
+// unencryptedStore is the warning for an http store URL.
+const unencryptedStore = "observability: warning: the store's passwords are sent unencrypted; use https beyond the bundled ClickHouse\n"
+
+func TestMigrateWarnsOnceOfAnHTTPStore(t *testing.T) {
+	for url, want := range map[string]string{"http://127.0.0.1:1": unencryptedStore, "https://127.0.0.1:1": ""} {
+		clearSettings(t)
+		t.Setenv("MODULE_OBSERVABILITY_CLICKHOUSE_URL", url)
+		warnings := captureStderr(t)
+		_ = run(context.Background(), []string{"migrate"}, &bytes.Buffer{})
+		if warnings.String() != want {
+			t.Errorf("migrate with %s warned %q, want %q", url, warnings.String(), want)
+		}
+	}
+}
+
+func TestMigrateNeedsTheMigratorLogin(t *testing.T) {
+	clearSettings(t)
+	t.Setenv("MODULE_OBSERVABILITY_CLICKHOUSE_URL", "http://127.0.0.1:1")
+	err := run(context.Background(), []string{"migrate"}, &bytes.Buffer{})
+	if err == nil || !strings.Contains(err.Error(), "MODULE_OBSERVABILITY_CLICKHOUSE_MIGRATOR_USER") {
+		t.Fatalf("migrate with no migrator login = %v, want an error naming its setting", err)
+	}
+}

@@ -1,0 +1,103 @@
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
+//
+// Choreo Labs LLC licenses this file to you under the Apache License,
+// Version 2.0 (the "License"); you may not use this file except
+// in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing,
+// software distributed under the License is distributed on an
+// "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+// KIND, either express or implied.  See the License for the
+// specific language governing permissions and limitations
+// under the License.
+
+package main
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"slices"
+	"strings"
+
+	"gopkg.in/yaml.v3"
+
+	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/store/backends"
+)
+
+// settings are every key the data plane reads: each backend's, then the
+// commands'.
+func settings() []backends.Setting {
+	return backends.Settings()
+}
+
+// loadSettings reads the settings file at path, if any, then the environment,
+// which wins: MODULE_OBSERVABILITY_<KEY>, or MODULE_OBSERVABILITY_<KEY>_FILE
+// naming a file that holds the value. An empty variable counts as unset. It
+// refuses a key it doesn't know, a secret in the settings file, and a _FILE
+// it can't read. Errors name keys and variables, never values.
+func loadSettings(path string, known []backends.Setting) (func(string) string, error) {
+	values := map[string]string{}
+	if path != "" {
+		file, err := readSettingsFile(path, known)
+		if err != nil {
+			return nil, err
+		}
+		values = file
+	}
+	var errs []error
+	for _, s := range known {
+		env := backends.EnvName(s.Key)
+		if v := os.Getenv(env); v != "" {
+			values[s.Key] = v
+			continue
+		}
+		if p := os.Getenv(env + "_FILE"); p != "" {
+			b, err := os.ReadFile(p) //nolint:gosec // the operator names the file
+			if err != nil {
+				errs = append(errs, fmt.Errorf("observability: %s_FILE: %w", env, err))
+				continue
+			}
+			values[s.Key] = strings.TrimRight(string(b), "\r\n")
+		}
+	}
+	if err := errors.Join(errs...); err != nil {
+		return nil, err
+	}
+	return func(key string) string { return values[key] }, nil
+}
+
+// readSettingsFile reads a YAML mapping of keys to scalar values.
+func readSettingsFile(path string, known []backends.Setting) (map[string]string, error) {
+	b, err := os.ReadFile(path) //nolint:gosec // the operator names the file
+	if err != nil {
+		return nil, fmt.Errorf("observability: settings file: %w", err)
+	}
+	var raw map[string]any
+	if err := yaml.Unmarshal(b, &raw); err != nil {
+		return nil, fmt.Errorf("observability: settings file %s is not a YAML mapping of keys to values", path)
+	}
+	out := map[string]string{}
+	for k, v := range raw {
+		i := slices.IndexFunc(known, func(s backends.Setting) bool { return s.Key == k })
+		switch {
+		case i < 0:
+			return nil, fmt.Errorf("observability: settings file %s: unknown setting %q", path, k)
+		case known[i].Secret:
+			return nil, fmt.Errorf("observability: settings file %s: %s is a secret; set it through %s_FILE instead", path, k, backends.EnvName(k))
+		}
+		switch v := v.(type) {
+		case string:
+			out[k] = v
+		case int, bool, float64:
+			out[k] = fmt.Sprint(v)
+		case nil:
+		default:
+			return nil, fmt.Errorf("observability: settings file %s: %s must be a single value", path, k)
+		}
+	}
+	return out, nil
+}
