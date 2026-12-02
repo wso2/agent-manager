@@ -205,6 +205,19 @@ describe("AddNewProject", () => {
     expect(screen.getByText("at /org/acme/projects")).toBeInTheDocument();
   });
 
+  it("opens the new project when the project switcher opened the form", async () => {
+    hoisted.create.mutate.mockImplementation((_body: unknown, opts: MutateOptions) =>
+      opts.onSuccess?.({}),
+    );
+    renderPage({ from: "/org/acme/project/shop/agents", openCreated: true });
+
+    fireEvent.change(nameInput(), { target: { value: "Billing" } });
+    await waitFor(() => expect(idInput()).toHaveValue("billing"));
+    fireEvent.click(createButton());
+
+    expect(screen.getByText("at /org/acme/project/billing")).toBeInTheDocument();
+  });
+
   it("returns to the opening page on Cancel", () => {
     renderPage({ from: "/org/acme/project/shop" });
 

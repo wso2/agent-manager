@@ -43,8 +43,13 @@ vi.mock("@agent-management-platform/api-client", async (importOriginal) => ({
 
 function Where() {
   const location = useLocation();
+  const state = location.state as { from?: string; openCreated?: boolean } | null;
   return (
-    <div data-testid="where" data-from={(location.state as { from?: string } | null)?.from ?? ""}>
+    <div
+      data-testid="where"
+      data-from={state?.from ?? ""}
+      data-open-created={String(state?.openCreated ?? false)}
+    >
       {location.pathname}
     </div>
   );
@@ -141,10 +146,12 @@ describe("TopNavigation", () => {
       "href",
       "/org/acme/project/p1",
     );
-    // The create page is told where it was opened from, so Cancel/Save return here.
+    // The create page is told where it was opened from, so Cancel returns here, and
+    // that a switcher opened it, so it opens the project it creates.
     fireEvent.click(within(actions).getByRole("menuitem", { name: /Create a Project/, hidden: true }));
     expect(screen.getByTestId("where")).toHaveTextContent("/org/acme/newProject");
     expect(screen.getByTestId("where")).toHaveAttribute("data-from", "/org/acme/projects");
+    expect(screen.getByTestId("where")).toHaveAttribute("data-open-created", "true");
   });
 
   it("shows the selected project and switches projects on the same page", () => {

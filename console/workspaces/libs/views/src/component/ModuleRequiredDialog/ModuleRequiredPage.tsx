@@ -25,7 +25,7 @@ import {
   moduleRequiredText,
   moduleRequiredTitle,
   type ModuleRequiredReason,
-} from "./copy";
+} from "./messages";
 import { NoDataFound } from "../NoDataFound";
 import { PageLayout } from "../PageLayout";
 

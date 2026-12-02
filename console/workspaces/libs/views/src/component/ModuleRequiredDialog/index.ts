@@ -18,4 +18,4 @@
 
 export * from './ModuleRequiredDialog';
 export * from './ModuleRequiredPage';
-export * from './copy';
+export * from './messages';

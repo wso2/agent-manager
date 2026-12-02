@@ -37,7 +37,7 @@ import {
   moduleRequiredText,
   moduleRequiredTitle,
   type ModuleRequiredReason,
-} from "./copy";
+} from "./messages";
 
 export interface ModuleRequiredDialogProps {
   /** The item the user chose, e.g. "Groups"; null keeps the dialog closed. */

@@ -2,7 +2,7 @@
 
 Rules for building pages in the Agent Manager console. They apply to people and to coding agents. When a page breaks one of these rules, fix it in the same change if it's small, or note it.
 
-Use Oxygen UI (`@wso2/oxygen-ui`, `@wso2/oxygen-ui-icons-react`) components and theme tokens only. Component docs are in [`.claude/oxygen-ui/`](../.claude/oxygen-ui/).
+Use Oxygen UI (`@wso2/oxygen-ui`, `@wso2/oxygen-ui-icons-react`) components and theme tokens only. Component docs are in [`.ai/oxygen-ui/`](.ai/oxygen-ui/).
 
 ## 1. Page types and where the primary action goes
 
@@ -109,7 +109,8 @@ Use `StateNotice` (`@agent-management-platform/views`) for any state that blocks
 - Use theme tokens (`text.secondary`, `primary.main`, `divider`, `action.hover`…). **No hex colours.**
 - Keep the console's own colour layout. When a mockup comes from elsewhere, copy its structure, not its colours.
 - Don't restyle Oxygen internals with `[class*="Slot"]` selectors. Those class names exist only in dev builds, so the rule does nothing in production.
-- Motion only where it carries meaning (for example, the rotating overview cards). Respect `prefers-reduced-motion`.
+- Motion only where it carries meaning (for example, the rotating overview cards). Respect `prefers-reduced-motion`: a CSS animation is switched off under `@media (prefers-reduced-motion: reduce)`, and a component transition gets a zero duration (`<Collapse timeout={prefersReducedMotion() ? 0 : "auto"}>`; the helper is a `window.matchMedia` check, see `acp-core/pages/overview/src/OrganizationOverview/motion.ts`).
+- A section that appears or disappears with a choice on the page (a second step that depends on the first) uses `Collapse` with `unmountOnExit`, with its top gap inside the `Collapse` so the gap animates too.
 - Timestamps go through `formatRelativeTime` from `@agent-management-platform/shared-component`, not `date-fns` directly.
 
 ## 10. Code structure
