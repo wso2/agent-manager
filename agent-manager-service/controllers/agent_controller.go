@@ -142,141 +142,141 @@ func handleCommonErrors(w http.ResponseWriter, err error, fallbackMsg string) {
 	// Not found errors
 	case errors.Is(err, utils.ErrOrganizationNotFound):
 		utils.WriteErrorResponseWithReason(w, http.StatusNotFound,
-			"Organization not found", err.Error(), utils.ErrCodeOrganizationNotFound)
+			"Organization not found", utils.PublicReason(err), utils.ErrCodeOrganizationNotFound)
 	case errors.Is(err, utils.ErrProjectNotFound):
 		utils.WriteErrorResponseWithReason(w, http.StatusNotFound,
-			"Project not found", err.Error(), utils.ErrCodeProjectNotFound)
+			"Project not found", utils.PublicReason(err), utils.ErrCodeProjectNotFound)
 	case errors.Is(err, utils.ErrAgentNotFound):
 		utils.WriteErrorResponseWithReason(w, http.StatusNotFound,
-			"Agent not found", err.Error(), utils.ErrCodeAgentNotFound)
+			"Agent not found", utils.PublicReason(err), utils.ErrCodeAgentNotFound)
 	case errors.Is(err, utils.ErrLLMProviderNotFound):
 		utils.WriteErrorResponseWithReason(w, http.StatusNotFound,
-			"LLM provider not found", err.Error(), utils.ErrCodeProviderNotFound)
+			"LLM provider not found", utils.PublicReason(err), utils.ErrCodeProviderNotFound)
 	case errors.Is(err, utils.ErrMCPProxyNotFound):
 		utils.WriteErrorResponseWithReason(w, http.StatusNotFound,
-			"MCP proxy not found", err.Error(), utils.ErrCodeNotFound)
+			"MCP proxy not found", utils.PublicReason(err), utils.ErrCodeNotFound)
 	case errors.Is(err, utils.ErrBuildNotFound):
 		utils.WriteErrorResponseWithReason(w, http.StatusNotFound,
-			"Build not found", err.Error(), utils.ErrCodeBuildNotFound)
+			"Build not found", utils.PublicReason(err), utils.ErrCodeBuildNotFound)
 	case errors.Is(err, utils.ErrEnvironmentNotFound):
 		utils.WriteErrorResponseWithReason(w, http.StatusNotFound,
-			"Environment not found", err.Error(), utils.ErrCodeEnvironmentNotFound)
+			"Environment not found", utils.PublicReason(err), utils.ErrCodeEnvironmentNotFound)
 	case errors.Is(err, utils.ErrGitSecretNotFound):
 		utils.WriteErrorResponseWithReason(w, http.StatusNotFound,
-			"Git secret not found", err.Error(), utils.ErrCodeGitSecretNotFound)
+			"Git secret not found", utils.PublicReason(err), utils.ErrCodeGitSecretNotFound)
 	case errors.Is(err, utils.ErrAgentKindNotFound):
 		utils.WriteErrorResponseWithReason(w, http.StatusNotFound,
-			"Agent kind not found", err.Error(), utils.ErrCodeNotFound)
+			"Agent kind not found", utils.PublicReason(err), utils.ErrCodeNotFound)
 	case errors.Is(err, utils.ErrKindVersionNotFound):
 		utils.WriteErrorResponseWithReason(w, http.StatusNotFound,
-			"Agent kind version not found", err.Error(), utils.ErrCodeNotFound)
+			"Agent kind version not found", utils.PublicReason(err), utils.ErrCodeNotFound)
 	case errors.Is(err, utils.ErrSourceAgentNotFound):
 		utils.WriteErrorResponseWithReason(w, http.StatusNotFound,
-			"Source agent not found", err.Error(), utils.ErrCodeNotFound)
+			"Source agent not found", utils.PublicReason(err), utils.ErrCodeNotFound)
 
 	// Conflict errors
 	case errors.Is(err, utils.ErrAgentAlreadyExists):
 		utils.WriteErrorResponseWithReason(w, http.StatusConflict,
-			"Agent already exists", err.Error(), utils.ErrCodeAgentAlreadyExists)
+			"Agent already exists", utils.PublicReason(err), utils.ErrCodeAgentAlreadyExists)
 	case errors.Is(err, utils.ErrOrphanedAgentConfigsExist):
 		utils.WriteErrorResponseWithReason(w, http.StatusConflict,
-			"Configurations from a deleted agent with this name still exist", err.Error(), utils.ErrCodeConflict)
+			"Configurations from a deleted agent with this name still exist", utils.PublicReason(err), utils.ErrCodeConflict)
 	case errors.Is(err, utils.ErrProjectAlreadyExists):
 		utils.WriteErrorResponseWithReason(w, http.StatusConflict,
-			"Project already exists", err.Error(), utils.ErrCodeProjectAlreadyExists)
+			"Project already exists", utils.PublicReason(err), utils.ErrCodeProjectAlreadyExists)
 	case errors.Is(err, utils.ErrProjectHasAssociatedAgents):
 		utils.WriteErrorResponseWithReason(w, http.StatusConflict,
-			"Project has associated agents", err.Error(), utils.ErrCodeConflict)
+			"Project has associated agents", utils.PublicReason(err), utils.ErrCodeConflict)
 	case errors.Is(err, utils.ErrDeploymentPipelineAlreadyExists):
 		utils.WriteErrorResponseWithReason(w, http.StatusConflict,
 			"A deployment pipeline with this name already exists. Choose a different name.", "", utils.ErrCodeConflict)
 	case errors.Is(err, utils.ErrDeploymentPipelineInUse):
 		utils.WriteErrorResponseWithReason(w, http.StatusConflict,
-			"Deployment pipeline is referenced by one or more projects", err.Error(), utils.ErrCodeConflict)
+			"Deployment pipeline is referenced by one or more projects", utils.PublicReason(err), utils.ErrCodeConflict)
 	case errors.Is(err, utils.ErrSecretPathConflict):
 		utils.WriteErrorResponseWithReason(w, http.StatusConflict,
-			"Secret path conflict", err.Error(), utils.ErrCodeConflict)
+			"Secret path conflict", utils.PublicReason(err), utils.ErrCodeConflict)
 	case errors.Is(err, utils.ErrGitSecretAlreadyExists):
 		utils.WriteErrorResponseWithReason(w, http.StatusConflict,
-			"Git secret already exists", err.Error(), utils.ErrCodeGitSecretAlreadyExists)
+			"Git secret already exists", utils.PublicReason(err), utils.ErrCodeGitSecretAlreadyExists)
 	case errors.Is(err, utils.ErrAgentKindAlreadyExists):
 		utils.WriteErrorResponseWithReason(w, http.StatusConflict,
-			"Agent kind already exists", err.Error(), utils.ErrCodeConflict)
+			"Agent kind already exists", utils.PublicReason(err), utils.ErrCodeConflict)
 	case errors.Is(err, utils.ErrKindVersionAlreadyExists):
 		utils.WriteErrorResponseWithReason(w, http.StatusConflict,
-			"Agent kind version already exists", err.Error(), utils.ErrCodeConflict)
+			"Agent kind version already exists", utils.PublicReason(err), utils.ErrCodeConflict)
 	case errors.Is(err, utils.ErrKindImageAlreadyPublished):
 		utils.WriteErrorResponseWithReason(w, http.StatusConflict,
-			"Build image already published", err.Error(), utils.ErrCodeConflict)
+			"Build image already published", utils.PublicReason(err), utils.ErrCodeConflict)
 	case errors.Is(err, utils.ErrAgentKindHasInstances):
 		utils.WriteErrorResponseWithReason(w, http.StatusConflict,
-			"Agent kind has active instances", err.Error(), utils.ErrCodeConflict)
+			"Agent kind has active instances", utils.PublicReason(err), utils.ErrCodeConflict)
 	case errors.Is(err, utils.ErrAgentIsKindSource):
 		utils.WriteErrorResponseWithReason(w, http.StatusConflict,
-			"Agent is the source of an agent kind", err.Error(), utils.ErrCodeConflict)
+			"Agent is the source of an agent kind", utils.PublicReason(err), utils.ErrCodeConflict)
 	case errors.Is(err, utils.ErrResourceBeingDeleted):
 		utils.WriteErrorResponseWithReason(w, http.StatusConflict,
-			"A resource with this name is still being deleted", err.Error(), utils.ErrCodeConflict)
+			"A resource with this name is still being deleted", utils.PublicReason(err), utils.ErrCodeConflict)
 	// Generic conflict catch-all: any unclassified conflict (e.g. a raw "already exists"
 	// from OpenChoreo) is a 409, never a 500. Keep this after the specific conflict cases
 	// above so they win; err.Error() carries the detail in the response reason.
 	case errors.Is(err, utils.ErrConflict):
 		utils.WriteErrorResponseWithReason(w, http.StatusConflict,
-			"Conflict", err.Error(), utils.ErrCodeConflict)
+			"Conflict", utils.PublicReason(err), utils.ErrCodeConflict)
 
 	// Bad request errors
 	case errors.Is(err, utils.ErrInvalidInput):
 		utils.WriteErrorResponseWithReason(w, http.StatusBadRequest,
-			"Invalid input provided", err.Error(), utils.ErrCodeValidation)
+			"Invalid input provided", utils.PublicReason(err), utils.ErrCodeValidation)
 	case errors.Is(err, utils.ErrImmutableFieldChange):
 		utils.WriteErrorResponseWithReason(w, http.StatusBadRequest,
-			"Cannot modify immutable field", err.Error(), utils.ErrCodeImmutableField)
+			"Cannot modify immutable field", utils.PublicReason(err), utils.ErrCodeImmutableField)
 	case errors.Is(err, utils.ErrBadRequest):
 		utils.WriteErrorResponseWithReason(w, http.StatusBadRequest,
-			"Bad request", err.Error(), utils.ErrCodeBadRequest)
+			"Bad request", utils.PublicReason(err), utils.ErrCodeBadRequest)
 	case errors.Is(err, utils.ErrDeploymentPipelineNotFound):
 		utils.WriteErrorResponseWithReason(w, http.StatusBadRequest,
-			"Deployment pipeline not found", err.Error(), utils.ErrCodeBadRequest)
+			"Deployment pipeline not found", utils.PublicReason(err), utils.ErrCodeBadRequest)
 	case errors.Is(err, utils.ErrGitSecretInvalidType):
 		utils.WriteErrorResponseWithReason(w, http.StatusBadRequest,
-			"Invalid git secret type", err.Error(), utils.ErrCodeGitSecretInvalidType)
+			"Invalid git secret type", utils.PublicReason(err), utils.ErrCodeGitSecretInvalidType)
 	case errors.Is(err, utils.ErrBuildNotComplete):
 		utils.WriteErrorResponseWithReason(w, http.StatusBadRequest,
-			"Build not complete", err.Error(), utils.ErrCodeBadRequest)
+			"Build not complete", utils.PublicReason(err), utils.ErrCodeBadRequest)
 	case errors.Is(err, utils.ErrMissingKindConfigValue):
 		utils.WriteErrorResponseWithReason(w, http.StatusBadRequest,
-			"Missing required configuration value", err.Error(), utils.ErrCodeValidation)
+			"Missing required configuration value", utils.PublicReason(err), utils.ErrCodeValidation)
 	case errors.Is(err, utils.ErrDeploymentInProgress):
 		utils.WriteErrorResponseWithReason(w, http.StatusConflict,
-			"A deployment is already in progress", err.Error(), utils.ErrCodeConflict)
+			"A deployment is already in progress", utils.PublicReason(err), utils.ErrCodeConflict)
 	case errors.Is(err, utils.ErrComponentNotReconcilable):
 		utils.WriteErrorResponseWithReason(w, http.StatusConflict,
-			"Agent cannot be deployed in its current state", err.Error(), utils.ErrCodeConflict)
+			"Agent cannot be deployed in its current state", utils.PublicReason(err), utils.ErrCodeConflict)
 	case errors.Is(err, utils.ErrPromotionNeedsRedeploy):
 		// The console's promote drawer shows only the message, so it carries the steps too.
 		utils.WriteErrorResponseWithReason(w, http.StatusConflict,
 			"Agent must be deployed again before this promotion: deploy the agent again, promote it up to "+
 				"the source environment if that is not the first environment, then retry this promotion",
-			err.Error(), utils.ErrCodeConflict)
+			utils.PublicReason(err), utils.ErrCodeConflict)
 	case errors.Is(err, utils.ErrEnvironmentHasNoGateway):
 		utils.WriteErrorResponseWithReason(w, http.StatusConflict,
-			"Environment has no ingress gateway", err.Error(), utils.ErrCodeEnvironmentHasNoGateway)
+			"Environment has no ingress gateway", utils.PublicReason(err), utils.ErrCodeEnvironmentHasNoGateway)
 	case errors.Is(err, utils.ErrDeployEnvironmentMismatch):
 		utils.WriteErrorResponseWithReason(w, http.StatusConflict,
-			"The agent would deploy to another environment than expected", err.Error(), utils.ErrCodeDeployEnvironmentMismatch)
+			"The agent would deploy to another environment than expected", utils.PublicReason(err), utils.ErrCodeDeployEnvironmentMismatch)
 
 	// Authorization errors
 	case errors.Is(err, utils.ErrUnauthorized):
 		utils.WriteErrorResponseWithReason(w, http.StatusUnauthorized,
-			"Unauthorized", err.Error(), utils.ErrCodeUnauthorized)
+			"Unauthorized", utils.PublicReason(err), utils.ErrCodeUnauthorized)
 	case errors.Is(err, utils.ErrForbidden):
 		utils.WriteErrorResponseWithReason(w, http.StatusForbidden,
-			"Forbidden", err.Error(), utils.ErrCodeForbidden)
+			"Forbidden", utils.PublicReason(err), utils.ErrCodeForbidden)
 
 	// Service unavailable
 	case errors.Is(err, utils.ErrServiceUnavailable):
 		utils.WriteErrorResponseWithReason(w, http.StatusServiceUnavailable,
-			"Service temporarily unavailable", err.Error(), utils.ErrCodeServiceUnavailable)
+			"Service temporarily unavailable", utils.PublicReason(err), utils.ErrCodeServiceUnavailable)
 	case errors.Is(err, audit.ErrRecorderUnavailable):
 		// A fail-closed service refused to act unrecorded; nothing was changed.
 		utils.WriteErrorResponseWithReason(w, http.StatusServiceUnavailable,

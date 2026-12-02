@@ -1331,14 +1331,14 @@ func WriteErrorResponseWithReason(w http.ResponseWriter, statusCode int, message
 
 // WriteValidationErrorResponse writes a validation error response.
 // If err is a ValidationError, uses its user-friendly Message and technical Reason.
-// Otherwise, uses err.Error() for both message and reason.
+// Otherwise the message is err's public text (see PublicReason), so a wrapped
+// low-level error never reaches the caller, and no separate reason is sent.
 func WriteValidationErrorResponse(w http.ResponseWriter, err error) {
 	if ve := IsValidationError(err); ve != nil {
-		WriteErrorResponseWithReason(w, http.StatusBadRequest, ve.Message, ve.Reason, ErrCodeValidation)
+		WriteErrorResponseWithReason(w, http.StatusBadRequest, ve.Message, PublicReason(ve), ErrCodeValidation)
 		return
 	}
-	// Fallback for non-ValidationError
-	WriteErrorResponseWithReason(w, http.StatusBadRequest, err.Error(), err.Error(), ErrCodeValidation)
+	WriteErrorResponseWithReason(w, http.StatusBadRequest, PublicMessage(err, "Invalid request"), "", ErrCodeValidation)
 }
 
 // statusCodeToErrorCode maps HTTP status codes to default error codes
