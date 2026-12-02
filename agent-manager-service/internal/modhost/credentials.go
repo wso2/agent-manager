@@ -231,3 +231,16 @@ func (h *Host) activeModule(module string) bool {
 func (h *Host) RevokeCredential(ctx context.Context, module, id string) error {
 	return h.revokeCredential(ctx, module, id)
 }
+
+// HoldsCredential reports whether presented is a live credential of the
+// module's workload, as its heartbeat would accept it.
+func (h *Host) HoldsCredential(ctx context.Context, module, workload, presented string) (bool, error) {
+	cred, err := h.credential(ctx, presented)
+	if errors.Is(err, errInvalidCredential) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return cred.Module == module && cred.Workload == workload, nil
+}

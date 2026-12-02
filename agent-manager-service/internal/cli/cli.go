@@ -394,11 +394,16 @@ func moduleCmd(args []string) error {
 }
 
 // credential mints a workload credential and prints it once, or writes it
-// to --out. An --out file that already holds a credential is kept, so a
-// bootstrap step can run on every start.
+// to --out. An --out file whose credential the database still holds for the
+// workload is kept, so a bootstrap step can run on every start; any other is
+// replaced.
 func credential(ctx context.Context, h *modhost.Host, module, workload string, a moduleArgs) error {
 	if a.out != "" {
-		if st, err := os.Stat(a.out); err == nil && st.Size() > 0 {
+		kept, err := keptCredential(ctx, h, module, workload, a.out)
+		if err != nil {
+			return err
+		}
+		if kept {
 			fmt.Fprintf(os.Stderr, "kept the credential already in %s\n", a.out)
 			return nil
 		}
@@ -429,6 +434,31 @@ func credential(ctx context.Context, h *modhost.Host, module, workload string, a
 	}
 	fmt.Fprintf(os.Stderr, "wrote credential %s for %s/%s (subject %s) to %s\n", cred.ID, module, workload, subject, a.out)
 	return nil
+}
+
+// keptCredential reports whether the file at path holds a credential the
+// database still holds for the module's workload. A missing or empty file
+// holds none.
+func keptCredential(ctx context.Context, h *modhost.Host, module, workload, path string) (bool, error) {
+	b, err := os.ReadFile(path) //nolint:gosec // the operator names the file
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	presented := strings.TrimSpace(string(b))
+	if presented == "" {
+		return false, nil
+	}
+	held, err := h.HoldsCredential(ctx, module, workload, presented)
+	if err != nil {
+		return false, err
+	}
+	if !held {
+		fmt.Fprintf(os.Stderr, "the credential in %s is unknown, revoked or another workload's; writing a new one\n", path)
+	}
+	return held, nil
 }
 
 // writeSecret writes a file only its owner can read, atomically.
