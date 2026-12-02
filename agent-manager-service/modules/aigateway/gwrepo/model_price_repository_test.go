@@ -277,8 +277,14 @@ func TestModelPricesPaging(t *testing.T) {
 	require.NoError(t, err)
 	assert.EqualValues(t, 8, total)
 	require.Len(t, all, 8)
-	for i := 1; i < len(all); i++ {
-		assert.Less(t, all[i-1].Model, all[i].Model, "by model name")
+	// Sorted by model name. How punctuation and case sort depends on the database's
+	// collation ("a_b" against "aXb"), so only names that sort alike everywhere are compared.
+	position := map[string]int{}
+	for i, name := range modelNames(all) {
+		position[name] = i
+	}
+	for _, pair := range [][2]string{{"100%", "claude-3"}, {"claude-3", "gpt-4o"}, {"gpt-4o", "gpt-4o-mini"}, {"gpt-4o-mini", "no-provider"}} {
+		assert.Less(t, position[pair[0]], position[pair[1]], "%s sorts before %s", pair[0], pair[1])
 	}
 
 	page, total, err := repo.List(ctx, priceOrgA, ModelPriceFilter{Limit: 3, Offset: 2})

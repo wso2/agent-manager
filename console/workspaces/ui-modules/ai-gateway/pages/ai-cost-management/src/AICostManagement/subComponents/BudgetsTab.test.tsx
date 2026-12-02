@@ -271,7 +271,7 @@ describe("BudgetsTab", () => {
   it("offers Delete with the permission, and asks before deleting", () => {
     renderTab();
     // Hidden until the row is hovered; present in the page.
-    fireEvent.click(screen.getByText("Delete"));
+    fireEvent.click(screen.getByLabelText("Delete Budget azure-eu-monthly"));
     expect(hoisted.confirmDelete).toHaveBeenCalledWith(
       "azure-eu-monthly",
       "Budget azure-eu-monthly",
@@ -281,7 +281,7 @@ describe("BudgetsTab", () => {
   it("does not offer Delete without the permission", () => {
     hoisted.access = new Set();
     renderTab();
-    expect(screen.queryByText("Delete")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/^Delete /)).not.toBeInTheDocument();
   });
 
   it("does not offer Delete on a budget made on a gateway", () => {
@@ -302,13 +302,13 @@ describe("BudgetsTab", () => {
       ),
     ]);
     renderTab();
-    expect(screen.queryByText("Delete")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/^Delete /)).not.toBeInTheDocument();
   });
 
   it("on a project's page asks for that project's budgets, read-only", () => {
     renderTab({ projectName: "online-shop" });
     expect(lastCall()?.[1]).toMatchObject({ filter: "project:online-shop" });
-    expect(screen.queryByText("Delete")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/^Delete /)).not.toBeInTheDocument();
   });
 
   it("on an agent's page asks for that agent's budgets", () => {

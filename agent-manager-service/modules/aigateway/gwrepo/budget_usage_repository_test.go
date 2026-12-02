@@ -325,6 +325,56 @@ func TestBudgetUsageRepository_ABatchKeepsTheHighestUnderConcurrentWriters(t *te
 	assert.Equal(t, "9.50", rows[0].Spent)
 }
 
+func TestBudgetUsageRepository_ABatchLargerThanOneReadSliceMergesEveryRow(t *testing.T) {
+	gdb := db.GetDB()
+	ctx := context.Background()
+	ou := dbtest.Org(t, gdb)
+	budgets := []uuid.UUID{
+		createBudget(t, gdb, ou, "slice-a"), createBudget(t, gdb, ou, "slice-b"), createBudget(t, gdb, ou, "slice-c"),
+	}
+	periods := []time.Time{time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC), time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)}
+	repo := NewBudgetUsageRepository(gdb)
+
+	// More rows than two read slices hold, spread over budgets and periods.
+	ids := make([]uuid.UUID, usageBatchSize*2+50)
+	for i := range ids {
+		ids[i] = uuid.New()
+	}
+	batch := func(spent string) []gwmodels.BudgetUsage {
+		rows := make([]gwmodels.BudgetUsage, len(ids))
+		for i, id := range ids {
+			rows[i] = gwmodels.BudgetUsage{
+				BudgetID: budgets[i%len(budgets)], BudgetUsageID: id, OUID: ou, Usage: map[string]string{},
+				PeriodStart: periods[i%len(periods)], Spent: spent,
+			}
+		}
+		return rows
+	}
+	require.NoError(t, repo.Record(ctx, batch("1.00"), nil, nil))
+
+	var before []string
+	warn := func(b string, _ gwmodels.BudgetUsage) []notifyv1.Notification {
+		before = append(before, b)
+		return nil
+	}
+	require.NoError(t, repo.Record(ctx, batch("2.50"), warn, func(context.Context, *gorm.DB, notifyv1.Notification) error { return nil }))
+	require.Len(t, before, len(ids), "every row is raised once")
+	for _, b := range before {
+		assert.Equal(t, "1.00", b, "every row's stored total was read, whichever slice it was in")
+	}
+
+	stored := 0
+	for _, budget := range budgets {
+		rows, err := repo.ForBudget(ctx, budget)
+		require.NoError(t, err)
+		for _, row := range rows {
+			assert.Equal(t, "2.50", row.Spent)
+		}
+		stored += len(rows)
+	}
+	assert.Equal(t, len(ids), stored, "one row per usage, never a duplicate")
+}
+
 func TestBudgetUsageRepository_DeletePeriodsBeforeKeepsTheCurrentPeriod(t *testing.T) {
 	gdb := db.GetDB()
 	ctx := context.Background()

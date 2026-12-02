@@ -221,33 +221,37 @@ func writeUsageBatch(tx *gorm.DB, batch []gwmodels.BudgetUsage) ([]usageChange, 
 	return changed, nil
 }
 
-// storedUsage reads the stored rows of the batch's usages, and only those, in one query
-// per chunk of usages: a budget split many ways is not read whole for one change.
+// storedUsage reads the stored rows of the batch's usages, and only those: a budget split
+// many ways is not read whole for one change. The batch is read in slices of
+// usageBatchSize rows, each with its own budgets, usages and periods, so a query never
+// holds more than 3 * usageBatchSize parameters (SQL Server allows 2,100) or more values in
+// one IN list than the database allows (Oracle allows 1,000).
 func storedUsage(tx *gorm.DB, batch []gwmodels.BudgetUsage) (map[usageRowKey]gwmodels.BudgetUsage, error) {
-	usageSet, budgetSet := map[uuid.UUID]bool{}, map[uuid.UUID]bool{}
-	periodSet := map[int64]time.Time{}
-	for _, u := range batch {
-		usageSet[u.BudgetUsageID] = true
-		budgetSet[u.BudgetID] = true
-		periodSet[u.PeriodStart.UTC().UnixMicro()] = u.PeriodStart.UTC()
-	}
-	usages := make([]uuid.UUID, 0, len(usageSet))
-	for id := range usageSet {
-		usages = append(usages, id)
-	}
-	budgets := make([]uuid.UUID, 0, len(budgetSet))
-	for id := range budgetSet {
-		budgets = append(budgets, id)
-	}
-	periods := make([]time.Time, 0, len(periodSet))
-	for _, t := range periodSet {
-		periods = append(periods, t)
-	}
 	out := make(map[usageRowKey]gwmodels.BudgetUsage, len(batch))
-	for _, chunk := range dbx.Chunks(usages) {
+	for start := 0; start < len(batch); start += usageBatchSize {
+		slice := batch[start:min(start+usageBatchSize, len(batch))]
+		usageSet, budgetSet := map[uuid.UUID]bool{}, map[uuid.UUID]bool{}
+		periodSet := map[int64]time.Time{}
+		for _, u := range slice {
+			usageSet[u.BudgetUsageID] = true
+			budgetSet[u.BudgetID] = true
+			periodSet[u.PeriodStart.UTC().UnixMicro()] = u.PeriodStart.UTC()
+		}
+		usages := make([]uuid.UUID, 0, len(usageSet))
+		for id := range usageSet {
+			usages = append(usages, id)
+		}
+		budgets := make([]uuid.UUID, 0, len(budgetSet))
+		for id := range budgetSet {
+			budgets = append(budgets, id)
+		}
+		periods := make([]time.Time, 0, len(periodSet))
+		for _, t := range periodSet {
+			periods = append(periods, t)
+		}
 		var rows []gwmodels.BudgetUsage
 		// budget_id leads the primary key, so the lookup uses it.
-		if err := tx.Where("budget_id IN ? AND budget_usage_id IN ? AND period_start IN ?", budgets, chunk, periods).
+		if err := tx.Where("budget_id IN ? AND budget_usage_id IN ? AND period_start IN ?", budgets, usages, periods).
 			Find(&rows).Error; err != nil {
 			return nil, fmt.Errorf("failed to read budget usage: %w", err)
 		}

@@ -19,6 +19,7 @@
 import { useEffect, useState } from "react";
 import {
   Button,
+  IconButton,
   Chip,
   ListingTable,
   ListItemIcon,
@@ -28,7 +29,6 @@ import {
   SearchBar,
   TablePagination,
   Stack,
-  TextField,
   Tooltip,
   Typography,
 } from "@wso2/oxygen-ui";
@@ -40,6 +40,7 @@ import {
   Wallet,
 } from "@wso2/oxygen-ui-icons-react";
 import { useFeatureManagement } from "@agent-management-platform/feature-management";
+import { TextInput } from "@agent-management-platform/views";
 import { useListBudgets } from "@agent-management-platform/api-client";
 import {
   isListEmpty,
@@ -213,7 +214,7 @@ export function BudgetsTab({
   const isEmpty = isListEmpty({ isLoading, count: total, isFiltered });
   useEffect(() => onEmptyChange?.(isEmpty), [isEmpty, onEmptyChange]);
   const statusSelect = (
-    <TextField
+    <TextInput
       select
       size="small"
       value={statusFilter}
@@ -229,7 +230,7 @@ export function BudgetsTab({
           {f.label}
         </MenuItem>
       ))}
-    </TextField>
+    </TextInput>
   );
 
   return (
@@ -383,21 +384,22 @@ export function BudgetsTab({
                             direction="row"
                             justifyContent="flex-end"
                           >
-                            <Button
-                              variant="outlined"
-                              color="error"
-                              size="small"
-                              startIcon={<Trash2 size={14} />}
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                confirmDelete(
-                                  b.metadata.name,
-                                  displayName ?? b.metadata.name,
-                                );
-                              }}
-                            >
-                              Delete
-                            </Button>
+                            <Tooltip title="Delete">
+                              <IconButton
+                                size="small"
+                                color="error"
+                                aria-label={`Delete ${displayName ?? b.metadata.name}`}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  confirmDelete(
+                                    b.metadata.name,
+                                    displayName ?? b.metadata.name,
+                                  );
+                                }}
+                              >
+                                <Trash2 size={16} />
+                              </IconButton>
+                            </Tooltip>
                           </Stack>
                         )}
                       </ListingTable.Cell>

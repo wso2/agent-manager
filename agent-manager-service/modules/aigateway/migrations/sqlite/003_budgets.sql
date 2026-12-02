@@ -16,7 +16,7 @@ CREATE TABLE mod_ai_gateway_budgets (
     CONSTRAINT fk_mod_ai_gateway_budgets_org_id_gateway_id FOREIGN KEY (org_id, gateway_id) REFERENCES mod_ai_gateway_gateways (org_id, id) ON DELETE CASCADE,
     CONSTRAINT ck_mod_ai_gateway_budgets_1 CHECK (json_valid(configuration)),
     CONSTRAINT ck_mod_ai_gateway_budgets_2 CHECK (origin IN ('control_plane', 'gateway_api')),
-    CONSTRAINT ck_mod_ai_gateway_budgets_3 CHECK ((origin = 'gateway_api') = (gateway_id IS NOT NULL))
+    CONSTRAINT ck_mod_ai_gateway_budgets_3 CHECK ((origin = 'gateway_api' AND gateway_id IS NOT NULL) OR (origin <> 'gateway_api' AND gateway_id IS NULL))
 );
 CREATE INDEX idx_mod_ai_gateway_budgets_gateway_id ON mod_ai_gateway_budgets (gateway_id);
 

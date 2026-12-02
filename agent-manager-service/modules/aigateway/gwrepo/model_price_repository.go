@@ -157,7 +157,7 @@ func (r *modelPriceRepository) List(ctx context.Context, orgID string, f ModelPr
 	var rows []gwmodels.ModelPrice
 	q := r.filtered(ctx, orgID, f)
 	if f.ByProvider {
-		q = q.Order("(provider IS NULL OR provider = '') ASC").Order("COALESCE(provider, '') ASC")
+		q = q.Order("CASE WHEN provider IS NULL OR provider = '' THEN 1 ELSE 0 END ASC").Order("COALESCE(provider, '') ASC")
 	}
 	q = q.Order("model ASC")
 	if f.Limit > 0 {

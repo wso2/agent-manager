@@ -25,7 +25,7 @@ tables:
       - {columns: [org_id, gateway_id], references: mod_ai_gateway_gateways, ref_columns: [org_id, id], on_delete: cascade}
     checks:
       - "origin IN ('control_plane', 'gateway_api')"
-      - "(origin = 'gateway_api') = (gateway_id IS NOT NULL)"
+      - "(origin = 'gateway_api' AND gateway_id IS NOT NULL) OR (origin <> 'gateway_api' AND gateway_id IS NULL)"
     indexes: [[gateway_id]]
 
   # One row per budget usage and period: its spend, as gateways report it.
