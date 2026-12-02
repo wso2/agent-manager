@@ -47,9 +47,7 @@ func TestEverySettingIsDocumented(t *testing.T) {
 		}
 		return "x"
 	}
-	_, _, err := openStores(funcRuntime{get: get})
-	assert.NoError(t, err)
-	_, err = agentSetup(get)
+	_, err := agentSetup(get)
 	assert.NoError(t, err)
 	for _, apply := range []bool{true, false} {
 		_, err := (module{}).ExternalSchema(get, apply)

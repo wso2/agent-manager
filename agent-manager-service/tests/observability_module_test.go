@@ -53,6 +53,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/store/memory"
 	"github.com/wso2/agent-manager/agent-manager-service/rbac"
 	"github.com/wso2/agent-manager/agent-manager-service/repositories"
+	"github.com/wso2/agent-manager/agent-manager-service/services"
 	"github.com/wso2/agent-manager/agent-manager-service/wiring"
 )
 
@@ -73,6 +74,7 @@ type obsWorld struct {
 	db       *gorm.DB
 	a, b     obsOrg
 	internal http.Handler
+	signer   services.WorkloadTokenSigner
 }
 
 func newObsWorld(t *testing.T) obsWorld {
@@ -80,7 +82,7 @@ func newObsWorld(t *testing.T) obsWorld {
 	ctx, cancel := context.WithCancel(context.Background())
 	database := db.DB(context.Background())
 	host := modhost.NewWith(database, config.GetConfig().Database.Driver, slog.New(slog.DiscardHandler),
-		[]modkit.Module{observability.New(memory.New())})
+		[]modkit.Module{observability.New()})
 	host.PollInterval = 50 * time.Millisecond
 	host.EventRetryBase = 200 * time.Millisecond
 	_, err := host.Migrate(ctx)
@@ -102,6 +104,7 @@ func newObsWorld(t *testing.T) obsWorld {
 	w := obsWorld{host: host, db: database, a: newOrg(), b: newOrg()}
 	full := params(moduleAuth(w.a.id, w.a.handle, tracesReadScope))
 	w.internal = api.MakeInternalHTTPHandlerWithModules(full, host)
+	w.signer = full.AgentTokenManagerService.(services.WorkloadTokenSigner)
 	stop, err := app.StartModules(ctx, host, database, full)
 	require.NoError(t, err)
 	t.Cleanup(func() {
@@ -294,6 +297,22 @@ func TestObservabilityReadTokens(t *testing.T) {
 	assert.Equal(t, http.StatusNotFound, code)
 }
 
+// heartbeat signs observability-query in and returns its workload token.
+func (w obsWorld) heartbeat(t *testing.T) string {
+	t.Helper()
+	cred, err := w.host.IssueCredential(audit.WithRecorder(context.Background(), audit.NewNoopRecorder()),
+		observability.Name, observability.QueryWorkload, observability.QueryWorkload)
+	require.NoError(t, err)
+	code, body := w.call(t, w.internal, http.MethodPost, "/api/internal/v1/workloads/heartbeat",
+		map[string]string{"credential": cred.Secret, "protocol": obsproto.Protocol, "instance": "q-0", "version": "test"})
+	require.Equal(t, http.StatusOK, code, string(body))
+	var beat struct {
+		Token string `json:"token"`
+	}
+	require.NoError(t, json.Unmarshal(body, &beat))
+	return beat.Token
+}
+
 // TestObservabilityQueryWorkload: the module is degraded until an
 // observability-query instance heartbeats with its credential; its token then
 // carries its scopes, never traces.read.
@@ -312,17 +331,8 @@ func TestObservabilityQueryWorkload(t *testing.T) {
 	}
 	assert.Equal(t, map[string]bool{observability.QueryWorkload: true}, names)
 
-	cred, err := w.host.IssueCredential(audit.WithRecorder(ctx, audit.NewNoopRecorder()),
-		observability.Name, observability.QueryWorkload, observability.QueryWorkload)
-	require.NoError(t, err)
-	code, body := w.call(t, w.internal, http.MethodPost, "/api/internal/v1/workloads/heartbeat",
-		map[string]string{"credential": cred.Secret, "protocol": obsproto.Protocol, "instance": "q-0", "version": "test"})
-	require.Equal(t, http.StatusOK, code, string(body))
-	var beat struct {
-		Token string `json:"token"`
-	}
-	require.NoError(t, json.Unmarshal(body, &beat))
-	payload, err := base64.RawURLEncoding.DecodeString(strings.Split(beat.Token, ".")[1])
+	token := w.heartbeat(t)
+	payload, err := base64.RawURLEncoding.DecodeString(strings.Split(token, ".")[1])
 	require.NoError(t, err)
 	var claims struct {
 		Scope string `json:"scope"`
@@ -335,4 +345,65 @@ func TestObservabilityQueryWorkload(t *testing.T) {
 	h, err = w.host.Health(ctx, observability.Name)
 	require.NoError(t, err)
 	assert.Equal(t, "ok", h.Status, h.Reasons)
+}
+
+// TestObservabilitySpanDeletes: deleting an agent queues its span delete,
+// which only observability-query's heartbeat token leases and completes; a
+// read token, or another token for the module, is refused there.
+func TestObservabilitySpanDeletes(t *testing.T) {
+	w := newObsWorld(t)
+	ctx := context.Background()
+	_, err := w.host.Install(ctx, observability.Name, false)
+	require.NoError(t, err)
+	w.withAgents(t)
+	_, readToken, _ := w.mintReadToken(t, w.a.full, map[string]string{"project": obsProject, "agent": obsAgent})
+	for _, o := range []obsOrg{w.a, w.b} {
+		code, body := w.call(t, o.full, http.MethodDelete, "/api/v1/agents/"+obsAgent+"?project="+obsProject, nil)
+		require.Equal(t, http.StatusNoContent, code, string(body))
+	}
+	queued := func() map[string]string {
+		var rows []struct{ OrgID, AgentID string }
+		require.NoError(t, w.db.Table("mod_observability_span_deletes").Select("org_id, agent_id").Scan(&rows).Error)
+		out := map[string]string{}
+		for _, r := range rows {
+			out[r.OrgID] = r.AgentID
+		}
+		return out
+	}
+	eventually(t, "both agents' span deletes queued", func() bool { return len(queued()) == 2 })
+	assert.Equal(t, map[string]string{w.a.id: w.a.agentID, w.b.id: w.b.agentID}, queued())
+
+	lease := func(token string) (int, obsproto.LeaseResponse) {
+		code, body := w.call(t, w.internal, http.MethodPost, "/m/observability/internal/deletes/lease",
+			obsproto.LeaseRequest{Max: 10}, "Authorization", "Bearer "+token)
+		var resp obsproto.LeaseResponse
+		if code == http.StatusOK {
+			require.NoError(t, json.Unmarshal(body, &resp))
+		}
+		return code, resp
+	}
+	code, _ := lease(readToken.Token)
+	assert.Equal(t, http.StatusForbidden, code, "a read token")
+	issued, _, err := w.signer.IssueWorkload(modkit.Workload{Module: observability.Name, Subject: "run:x", Scopes: []string{obsproto.ScopeTracesDelete}}, time.Minute)
+	require.NoError(t, err)
+	code, _ = lease(issued)
+	assert.Equal(t, http.StatusForbidden, code, "a token with the scope that names no workload")
+	code, _ = lease("")
+	assert.Equal(t, http.StatusUnauthorized, code)
+
+	code, resp := lease(w.heartbeat(t))
+	require.Equal(t, http.StatusOK, code)
+	require.Len(t, resp.Tasks, 2)
+	token := w.heartbeat(t)
+	for _, task := range resp.Tasks {
+		assert.Equal(t, queued()[task.OrgID], task.AgentID)
+		code, body := w.call(t, w.internal, http.MethodPost, "/m/observability/internal/deletes/done",
+			obsproto.DoneRequest{ID: task.ID, LeaseID: task.LeaseID}, "Authorization", "Bearer "+token)
+		assert.Equal(t, http.StatusNoContent, code, string(body))
+	}
+	assert.Empty(t, queued())
+
+	require.NoError(t, w.host.Disable(ctx, observability.Name))
+	code, _ = lease(token)
+	assert.Equal(t, http.StatusUnauthorized, code, "the module disabled")
 }

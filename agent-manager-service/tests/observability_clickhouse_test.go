@@ -69,7 +69,7 @@ func observabilityHost(mod modkit.Module) *modhost.Host {
 func TestClickHouseMigrate(t *testing.T) {
 	observabilityClickHouse(t, true)
 	ctx := context.Background()
-	h := observabilityHost(observability.New(nil))
+	h := observabilityHost(observability.New())
 
 	res, err := h.Migrate(ctx)
 	require.NoError(t, err)
@@ -90,7 +90,7 @@ func TestClickHouseMigrate(t *testing.T) {
 		require.NoError(t, err)
 		edited[f] = &fstest.MapFile{Data: append(body, []byte("\n-- edited")...)}
 	}
-	res, err = observabilityHost(withFiles{Module: observability.New(nil), files: edited}).Migrate(ctx)
+	res, err = observabilityHost(withFiles{Module: observability.New(), files: edited}).Migrate(ctx)
 	require.Error(t, err)
 	assert.Contains(t, res[0].External.Error, "module observability clickhouse schema 001_otel_traces changed after it was applied")
 }
@@ -99,7 +99,7 @@ func TestClickHouseMigrate(t *testing.T) {
 // start: it has the reader login only, so the ClickHouse step is skipped.
 func TestClickHouseMigrateWithoutTheMigratorLogin(t *testing.T) {
 	observabilityClickHouse(t, false)
-	res, err := observabilityHost(observability.New(nil)).Migrate(context.Background())
+	res, err := observabilityHost(observability.New()).Migrate(context.Background())
 	require.NoError(t, err)
 	require.NotNil(t, res[0].External)
 	assert.Contains(t, res[0].External.Skipped, "MODULE_OBSERVABILITY_CLICKHOUSE_MIGRATOR_USER")

@@ -48,7 +48,6 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwwire"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aihub"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability"
-	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/store/memory"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/sqlitedialect"
 	"github.com/wso2/agent-manager/agent-manager-service/rbac"
 	"github.com/wso2/agent-manager/agent-manager-service/tests/modules/testmod"
@@ -276,7 +275,7 @@ func TestGatewaySpecMatchesRoutes(t *testing.T) {
 // TestObservabilityRoutesAreAuthorized: GET /setup is for any signed-in user,
 // and minting a read token needs traces-read.
 func TestObservabilityRoutesAreAuthorized(t *testing.T) {
-	_, public, internal := mountedModule(t, observability.New(memory.New()))
+	_, public, _ := mountedModule(t, observability.New())
 	perms := map[string][]rbac.Permission{}
 	for _, meta := range public {
 		perms[meta.Pattern] = meta.Perms
@@ -284,13 +283,12 @@ func TestObservabilityRoutesAreAuthorized(t *testing.T) {
 	assert.Empty(t, perms["GET /m/observability/setup"])
 	assert.Equal(t, []rbac.Permission{observability.TracesRead}, perms["POST /m/observability/read-token"])
 	assert.Len(t, perms, 2)
-	assert.Empty(t, internal)
 }
 
 // TestObservabilityRoutesAreAudited: minting a read token is recorded under
 // its own action, of class credential.
 func TestObservabilityRoutesAreAudited(t *testing.T) {
-	_, public, _ := mountedModule(t, observability.New(memory.New()))
+	_, public, _ := mountedModule(t, observability.New())
 	var minted bool
 	for _, meta := range public {
 		if meta.Pattern == "POST /m/observability/read-token" {
@@ -304,7 +302,7 @@ func TestObservabilityRoutesAreAudited(t *testing.T) {
 }
 
 func TestObservabilitySpecMatchesRoutes(t *testing.T) {
-	m := observability.New(memory.New())
+	m := observability.New()
 	host, _, _ := mountedModule(t, m)
 	checkModuleSpec(t, m, host.Routes(observability.Name))
 }
@@ -312,7 +310,7 @@ func TestObservabilitySpecMatchesRoutes(t *testing.T) {
 // TestObservabilityServesNoTraces keeps span content out of amp: the
 // observability module mounts no trace route; observability-query serves them.
 func TestObservabilityServesNoTraces(t *testing.T) {
-	_, public, internal := mountedModule(t, observability.New(memory.New()))
+	_, public, internal := mountedModule(t, observability.New())
 	for _, meta := range slices.Concat(public, internal) {
 		assert.NotContains(t, meta.Path, "/traces", "%s serves traces in amp", meta.Pattern)
 	}

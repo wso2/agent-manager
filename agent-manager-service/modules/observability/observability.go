@@ -20,13 +20,13 @@ package observability
 
 import (
 	"context"
-	_ "embed"
+	"embed"
 	"io/fs"
+	"net/http"
 	"slices"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/obsproto"
-	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/store"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/store/clickhouse"
 )
 
@@ -46,15 +46,12 @@ func init() {
 //go:embed api/openapi.yaml
 var openAPI []byte
 
-// New returns the module deleting a deleted agent's spans from traces when it
-// can; nil picks the store from config each time the module activates.
-func New(traces store.TraceStore) modkit.Module {
-	return module{traces: traces}
+// New returns the module.
+func New() modkit.Module {
+	return module{}
 }
 
-type module struct {
-	traces store.TraceStore
-}
+type module struct{}
 
 var _ modkit.ExternalMigrator = module{}
 
@@ -93,8 +90,12 @@ const QueryWorkload = "observability-query"
 var workloads = []modkit.WorkloadSpec{
 	{
 		Name: QueryWorkload, Kind: modkit.WorkloadService, Trusted: true, Required: true,
-		Scopes:      []string{obsproto.ScopeTracesDelete, obsproto.ScopeHealthReport},
-		Protocols:   []string{obsproto.Protocol},
+		Scopes:    []string{obsproto.ScopeTracesDelete, obsproto.ScopeHealthReport},
+		Protocols: []string{obsproto.Protocol},
+		Endpoints: []modkit.Endpoint{
+			{Name: obsproto.EndpointLease, Path: obsproto.PathLease},
+			{Name: obsproto.EndpointDone, Path: obsproto.PathDone},
+		},
 		Description: "Serves trace content to read tokens, deletes a deleted agent's spans and reports the trace store's health; the only holder of the store's reader and cleaner logins",
 	},
 }
@@ -105,33 +106,38 @@ var storeSettings = []modkit.Setting{
 	{Key: "clickhouse.database", Default: clickhouse.DefaultDatabase, Description: "The database the span table is in. users.xml grants on otel; edit its grants for another name."},
 	{Key: "clickhouse.user", Description: "The reader login; required with url."},
 	{Key: "clickhouse.password", Description: "The reader login's password.", Secret: true},
-	{Key: "clickhouse.cleaner-user", Description: "The login that deletes a deleted agent's spans; unset, they are kept until the TTL."},
-	{Key: "clickhouse.cleaner-password", Description: "The cleaner login's password.", Secret: true},
 	{Key: "clickhouse.migrator-user", Description: "The login that applies the schema; used only by `amp migrate`."},
 	{Key: "clickhouse.migrator-password", Description: "The migrator login's password.", Secret: true},
 	{Key: "clickhouse.ttl-days", Default: "30", Description: "Days ClickHouse keeps spans; applied by `amp migrate`. A change applies only to spans written or merged after the next `amp migrate`."},
 }
 
-func (module) Migrations() fs.FS { return nil }
-func (module) UI() fs.FS         { return nil }
+//go:embed migrations
+var migrations embed.FS
+
+// Migrations creates the module's tables (mod_observability_*), rendered
+// from schema/ by make schema.
+func (module) Migrations() fs.FS {
+	sub, err := fs.Sub(migrations, "migrations")
+	if err != nil {
+		panic(err)
+	}
+	return sub
+}
+
+func (module) UI() fs.FS { return nil }
 
 // OpenAPI describes the routes the module mounts.
 func (module) OpenAPI() []byte { return openAPI }
 
-func (m module) Activate(_ context.Context, rt modkit.Runtime) error {
+func (module) Activate(_ context.Context, rt modkit.Runtime) error {
 	setup, err := agentSetup(rt.Config)
 	if err != nil {
 		return err
 	}
 	observabilityControlRoutes(rt, setup)
-	cleaner := agentCleaner(nil)
-	if m.traces == nil {
-		if _, cleaner, err = openStores(rt); err != nil {
-			return err
-		}
-	} else if c, ok := m.traces.(agentCleaner); ok {
-		cleaner = c
-	}
-	rt.Subscribe(modkit.EventAgentDeleted, cleanup{cleaner: cleaner, log: rt.Logger()}.agentDeleted)
+	d := deletes{db: rt.DB, log: rt.Logger()}
+	rt.Subscribe(modkit.EventAgentDeleted, d.agentDeleted)
+	rt.HandleInternal(http.MethodPost, obsproto.PathLease, obsproto.ScopeTracesDelete, d.lease)
+	rt.HandleInternal(http.MethodPost, obsproto.PathDone, obsproto.ScopeTracesDelete, d.done)
 	return nil
 }
