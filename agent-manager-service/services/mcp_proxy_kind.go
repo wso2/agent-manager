@@ -191,11 +191,11 @@ func (k *MCPProxyKind) Drifted(ctx context.Context, p models.Placement) (string,
 	if err != nil || deployment == nil {
 		return "", false, err
 	}
-	legacy, err := hasGroupedMCPIdentityScopes(deployment.Content)
+	stored, err := groupedMCPIdentityRules(deployment.Content)
 	if err != nil {
 		return "", false, err
 	}
-	if !legacy {
+	if len(stored) == 0 {
 		return k.audienceDrifted(ctx, p, deployment.Content)
 	}
 
@@ -206,25 +206,30 @@ func (k *MCPProxyKind) Drifted(ctx context.Context, p models.Placement) (string,
 	if err != nil {
 		return "", false, err
 	}
-	// A caller-authored policy can keep grouped scopes. Re-render only if it will remove the old rules,
-	// or if the audience changed, which the retained grouped rules must not hide.
-	grouped, err := hasGroupedMCPIdentityScopes(rendered.Content)
+	// A grouped rule is current when the fresh render keeps it: a tool set to "any" in identity.toolScopeMatch,
+	// or a caller-authored policy. Re-render only if a stored grouped rule would go, or if the audience changed,
+	// which the retained grouped rules must not hide.
+	current, err := groupedMCPIdentityRules(rendered.Content)
 	if err != nil {
 		return "", false, err
 	}
-	if grouped {
-		return audienceChanged(deployment.Content, rendered.Content)
+	for rule := range stored {
+		if _, kept := current[rule]; !kept {
+			return "MCP tool scope enforcement changed", true, nil
+		}
 	}
-	return "MCP tool scope enforcement changed", true, nil
+	return audienceChanged(deployment.Content, rendered.Content)
 }
 
-func hasGroupedMCPIdentityScopes(content []byte) (bool, error) {
+// groupedMCPIdentityRules is the set of Agent Identity mcp-authz tool rules that list more than one scope (any
+// one of which passes), keyed by tool and scopes.
+func groupedMCPIdentityRules(content []byte) (map[string]struct{}, error) {
 	if !bytes.Contains(content, []byte(mcpAuthzPolicyName)) {
-		return false, nil
+		return map[string]struct{}{}, nil
 	}
 	var deployment MCPProxyDeploymentYAML
 	if err := yaml.Unmarshal(content, &deployment); err != nil {
-		return false, fmt.Errorf("failed to read MCP deployment scope rules: %w", err)
+		return nil, fmt.Errorf("failed to read MCP deployment scope rules: %w", err)
 	}
 
 	identityAuth := slices.ContainsFunc(deployment.Spec.Policies, func(policy models.MCPPolicy) bool {
@@ -232,17 +237,30 @@ func hasGroupedMCPIdentityScopes(content []byte) (bool, error) {
 		return policy.Name == mcpAuthPolicyName && policy.Version == mcpAuthPolicyVersion &&
 			len(issuers) == 1 && issuers[0] == mcpIdentityIssuerKeyManager
 	})
-	return identityAuth && slices.ContainsFunc(deployment.Spec.Policies, func(policy models.MCPPolicy) bool {
+	if !identityAuth {
+		return map[string]struct{}{}, nil
+	}
+	grouped := map[string]struct{}{}
+	for _, policy := range deployment.Spec.Policies {
 		if policy.Name != mcpAuthzPolicyName || policy.Version != mcpAuthzPolicyVersion {
-			return false
+			continue
 		}
 		tools, _ := policy.Params["tools"].([]any)
-		return slices.ContainsFunc(tools, func(tool any) bool {
+		for _, tool := range tools {
 			rule, _ := tool.(map[string]any)
 			required, _ := rule["requiredScopes"].([]any)
-			return len(required) > 1
-		})
-	}), nil
+			if len(required) < 2 {
+				continue
+			}
+			scopes := make([]string, 0, len(required))
+			for _, scope := range required {
+				scopes = append(scopes, fmt.Sprint(scope))
+			}
+			slices.Sort(scopes)
+			grouped[fmt.Sprint(rule["name"])+"\x00"+strings.Join(scopes, "\x00")] = struct{}{}
+		}
+	}
+	return grouped, nil
 }
 
 // DescribeRenderError is the reason a binding shows for a failed render: CONTEXT_IN_USE for a context clash, the

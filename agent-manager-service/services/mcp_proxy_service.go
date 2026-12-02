@@ -1268,6 +1268,40 @@ func sanitizeMCPUpstreamAuthForResponse(auth *models.UpstreamAuth) *models.Upstr
 	return &sanitized
 }
 
+// validateToolScopeMatch checks identity.toolScopeMatch: named tools, each "all" or "any", within the size bound.
+func validateToolScopeMatch(identity *models.IdentitySecurity) error {
+	if identity == nil {
+		return nil
+	}
+	if len(identity.ToolScopeMatch) > models.MaxToolScopeMatchEntries {
+		return fmt.Errorf("identity.toolScopeMatch has more than %d tools", models.MaxToolScopeMatchEntries)
+	}
+	for tool, match := range identity.ToolScopeMatch {
+		if strings.TrimSpace(tool) == "" {
+			return errors.New("identity.toolScopeMatch has an empty tool name")
+		}
+		if match != models.ToolScopeMatchAll && match != models.ToolScopeMatchAny {
+			return fmt.Errorf("identity.toolScopeMatch for tool %q must be %q or %q", tool, models.ToolScopeMatchAll, models.ToolScopeMatchAny)
+		}
+	}
+	return nil
+}
+
+// compactToolScopeMatch keeps only the tools set to "any": "all" is the default, so storing it adds nothing.
+func compactToolScopeMatch(in map[string]string) map[string]string {
+	var out map[string]string
+	for tool, match := range in {
+		if match != models.ToolScopeMatchAny {
+			continue
+		}
+		if out == nil {
+			out = map[string]string{}
+		}
+		out[tool] = match
+	}
+	return out
+}
+
 func defaultMCPProxySecurity(security *models.SecurityConfig) *models.SecurityConfig {
 	enabled := true
 	if security != nil {
@@ -1282,6 +1316,7 @@ func defaultMCPProxySecurity(security *models.SecurityConfig) *models.SecurityCo
 			// Agent Identity mode: no API-key defaulting. Mutual exclusion is
 			// enforced in validateMCPEnvironments before this runs.
 			identity := *out.Identity
+			identity.ToolScopeMatch = compactToolScopeMatch(identity.ToolScopeMatch)
 			out.Identity = &identity
 			out.APIKey = nil
 			return &out
@@ -1533,6 +1568,11 @@ func validateMCPEndpoints(endpoints []models.MCPProxyEndpointDTO) error {
 			identityOn := sec.Identity != nil && isBoolTrue(sec.Identity.Enabled)
 			if apiKeyOn && identityOn {
 				return fmt.Errorf("%w: endpoint %q: apiKey and identity security are mutually exclusive", utils.ErrInvalidInput, handle)
+			}
+		}
+		if sec := endpoint.Security; sec != nil {
+			if err := validateToolScopeMatch(sec.Identity); err != nil {
+				return fmt.Errorf("%w: endpoint %q: %w", utils.ErrInvalidInput, handle, err)
 			}
 		}
 

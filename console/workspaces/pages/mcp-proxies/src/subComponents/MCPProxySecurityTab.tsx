@@ -32,6 +32,7 @@ import {
   type Environment,
   type MCPEndpointConfig,
   type MCPProxyScopeResponse,
+  type ToolScopeMatch,
   INPUT_LIMITS,
 } from "@agent-management-platform/types";
 import {
@@ -62,6 +63,7 @@ import {
 } from "./mcpEndpoints";
 import { useResourceAccess } from "@agent-management-platform/feature-management";
 import { CreateScopeDrawer } from "./CreateScopeDrawer";
+import { toolScopeMatchFor } from "./toolScopeMatch";
 
 // The gateway's api-key-auth policy reads the key from a header only. Query stays listed, disabled,
 // so a proxy that has it stored still shows it and can be moved to a header.
@@ -87,7 +89,17 @@ const AUTHENTICATION_TYPE_OPTIONS: AuthenticationType[] = [
 type ToolScopeRow = {
   tool: string;
   scopes: MCPProxyScopeResponse[];
+  /** Whether a caller needs every assigned scope or any one. Only matters with two or more. */
+  match: ToolScopeMatch;
 };
+
+const TOOL_SCOPE_MATCH_OPTIONS: { value: ToolScopeMatch; label: string }[] = [
+  { value: "all", label: "All scopes" },
+  { value: "any", label: "Any scope" },
+];
+
+// Stable default so memoized rows are not rebuilt when the endpoint stores no match settings.
+const NO_TOOL_SCOPE_MATCH: Readonly<Record<string, ToolScopeMatch>> = {};
 
 // Builds one row per discovered tool, seeded with whichever scopes reference it.
 // `appliedUpdates` overrides a scope's tool list, so a Save that committed only
@@ -96,6 +108,7 @@ type ToolScopeRow = {
 function toolScopeRowsFor(
   toolEntries: string[],
   scopes: MCPProxyScopeResponse[],
+  toolScopeMatch: Readonly<Record<string, ToolScopeMatch>>,
   appliedUpdates: ScopeToolUpdate[] = [],
 ): ToolScopeRow[] {
   const toolsByAction = new Map(appliedUpdates.map((u) => [u.action, u.tools]));
@@ -110,16 +123,19 @@ function toolScopeRowsFor(
   return toolEntries.map((tool) => ({
     tool,
     scopes: toolToScopes.get(tool) ?? [],
+    match: toolScopeMatch[tool] === "any" ? "any" : "all",
   }));
 }
 
-// Compares rows by tool and scope-action set only — the identity that Save
+// Compares rows by tool, scope-action set and effective match only — what Save
 // actually writes, ignoring incidental churn in the scope objects themselves.
+// A match only takes effect with two or more scopes, so it is compared only then.
 const serializeToolScopeRows = (rows: ToolScopeRow[]) =>
   JSON.stringify(
     rows.map((row) => ({
       tool: row.tool,
       scopes: row.scopes.map((s) => s.action).sort(),
+      match: row.scopes.length > 1 ? row.match : "all",
     })),
   );
 
@@ -265,6 +281,8 @@ export function MCPProxySecurityTab({
     () => scopesData?.scopes ?? [],
     [scopesData],
   );
+  const storedToolScopeMatch =
+    config?.security?.identity?.toolScopeMatch ?? NO_TOOL_SCOPE_MATCH;
   const updateMCPProxyScope = useUpdateMCPProxyScope();
   const deleteMCPProxyScope = useDeleteMCPProxyScope();
 
@@ -298,8 +316,8 @@ export function MCPProxySecurityTab({
   // Memoized since both reseed effects below would otherwise rebuild this from
   // scratch on every render they fire in, even when neither input changed.
   const derivedToolScopeRows = useMemo<ToolScopeRow[]>(
-    () => toolScopeRowsFor(toolEntries, catalogScopes),
-    [toolEntries, catalogScopes],
+    () => toolScopeRowsFor(toolEntries, catalogScopes, storedToolScopeMatch),
+    [toolEntries, catalogScopes, storedToolScopeMatch],
   );
 
   // Switching endpoint tabs discards unsaved row edits, consistent with the
@@ -322,7 +340,7 @@ export function MCPProxySecurityTab({
     if (!selectedEndpointId || toolScopesDirty) return;
     resetToolScopeRows(derivedToolScopeRows);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- guard, not a trigger dep
-  }, [catalogScopes, toolEntries]);
+  }, [catalogScopes, toolEntries, storedToolScopeMatch]);
 
   const setRowScopes = useCallback((tool: string, scopes: MCPProxyScopeResponse[]) => {
     setToolScopeRows((prev) =>
@@ -336,6 +354,12 @@ export function MCPProxySecurityTab({
     },
     [setRowScopes],
   );
+
+  const handleToolScopeMatchChange = useCallback((tool: string, match: ToolScopeMatch) => {
+    setToolScopeRows((prev) =>
+      prev.map((row) => (row.tool === tool ? { ...row, match } : row)),
+    );
+  }, []);
 
   // Confirm before switching methods — it breaks agents already configured
   // to use this proxy. Reads the saved type from `config`, not
@@ -422,6 +446,9 @@ export function MCPProxySecurityTab({
           },
           identity: {
             enabled: authenticationType === "identity",
+            ...(authenticationType === "identity" && {
+              toolScopeMatch: toolScopeMatchFor(toolScopeRows, storedToolScopeMatch),
+            }),
           },
         },
       });
@@ -470,7 +497,12 @@ export function MCPProxySecurityTab({
           setLastSavedToolScopeRows(
             committedCount === updates.length
               ? toolScopeRows
-              : toolScopeRowsFor(toolEntries, catalogScopes, updates.slice(0, committedCount)),
+              : toolScopeRowsFor(
+                  toolEntries,
+                  catalogScopes,
+                  toolScopeMatchFor(toolScopeRows, storedToolScopeMatch) ?? NO_TOOL_SCOPE_MATCH,
+                  updates.slice(0, committedCount),
+                ),
           );
         }
       }
@@ -494,6 +526,7 @@ export function MCPProxySecurityTab({
     keyIn,
     toolScopeRows,
     toolScopesDirty,
+    storedToolScopeMatch,
     catalogScopes,
     toolEntries,
     otherEndpointTools,
@@ -602,8 +635,9 @@ export function MCPProxySecurityTab({
             <Typography variant="h6">Authorization</Typography>
             <Typography variant="body2" color="text.secondary">
               Restrict access to individual tools by assigning catalog
-              scopes. Callers need a token that includes every scope
-              required by a tool to invoke it.
+              scopes. By default, callers need a token that includes every
+              scope assigned to a tool. For a tool with several scopes, you
+              can choose to accept any one of them instead.
             </Typography>
           </Stack>
 
@@ -645,6 +679,7 @@ export function MCPProxySecurityTab({
                     <ListingTable.Row>
                       <ListingTable.Cell width="30%">Tool</ListingTable.Cell>
                       <ListingTable.Cell>Scopes</ListingTable.Cell>
+                      <ListingTable.Cell width="200px">Requires</ListingTable.Cell>
                     </ListingTable.Row>
                   </ListingTable.Head>
                   <ListingTable.Body>
@@ -698,6 +733,44 @@ export function MCPProxySecurityTab({
                             noOptionsText="No scopes in the catalog"
                             sx={{ minWidth: 280 }}
                           />
+                        </ListingTable.Cell>
+                        <ListingTable.Cell>
+                          {row.scopes.length > 1 ? (
+                            <TextInput
+                              select
+                              size="small"
+                              slotProps={{
+                                select: {
+                                  SelectDisplayProps: {
+                                    "aria-label": `Scopes required to call ${row.tool}`,
+                                  },
+                                },
+                              }}
+                              disabled={isDisabled || saveInProgress}
+                              value={row.match}
+                              onChange={(e) =>
+                                handleToolScopeMatchChange(
+                                  row.tool,
+                                  e.target.value as ToolScopeMatch,
+                                )
+                              }
+                              helperText={
+                                row.match === "any"
+                                  ? "A token with any one of these scopes can call this tool."
+                                  : undefined
+                              }
+                            >
+                              {TOOL_SCOPE_MATCH_OPTIONS.map((opt) => (
+                                <MenuItem key={opt.value} value={opt.value}>
+                                  {opt.label}
+                                </MenuItem>
+                              ))}
+                            </TextInput>
+                          ) : (
+                            <Typography variant="body2" color="text.secondary">
+                              {row.scopes.length === 1 ? "All scopes" : "-"}
+                            </Typography>
+                          )}
                         </ListingTable.Cell>
                       </ListingTable.Row>
                     ))}
