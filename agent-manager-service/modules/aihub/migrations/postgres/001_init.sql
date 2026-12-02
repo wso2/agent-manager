@@ -25,7 +25,7 @@ CREATE TABLE mod_ai_hub_subscription_plan_conditions (
     plan_id UUID NOT NULL,
     condition_id VARCHAR(63) NOT NULL,
     condition_type VARCHAR(40) NOT NULL,
-    params JSONB NOT NULL,
+    params BYTEA NOT NULL,
     sort_order INTEGER NOT NULL,
     CONSTRAINT pk_mod_ai_hub_subscription_plan_conditions PRIMARY KEY (plan_id, condition_id),
     CONSTRAINT fk_mod_ai_hub_subscription_plan_conditions_org_id_plan_id FOREIGN KEY (org_id, plan_id) REFERENCES mod_ai_hub_subscription_plans (org_id, id) ON DELETE CASCADE
