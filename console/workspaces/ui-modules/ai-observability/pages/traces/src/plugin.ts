@@ -56,6 +56,7 @@ export const tracesPlugin: PluginManifest = {
       // While this plugin is off, the item instead says what to turn on.
       type: "route",
       id: "org-coming-soon-page",
+      placeholder: true,
       level: "org",
       path: orgNav.traces.path,
       load: () =>
@@ -66,6 +67,7 @@ export const tracesPlugin: PluginManifest = {
     {
       type: "nav-item",
       id: "org-coming-soon-nav",
+      placeholder: true,
       level: "org",
       section: "observability",
       order: 20,

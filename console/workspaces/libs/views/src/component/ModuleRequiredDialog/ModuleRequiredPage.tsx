@@ -18,7 +18,9 @@
 
 import { Button } from "@wso2/oxygen-ui";
 import { ExternalLink, Lock } from "@wso2/oxygen-ui-icons-react";
+import { Link as RouterLink } from "react-router-dom";
 import { globalConfig } from "@agent-management-platform/types";
+import { moduleRequiredText, type ModuleRequiredReason } from "./copy";
 import { NoDataFound } from "../NoDataFound";
 import { PageLayout } from "../PageLayout";
 
@@ -29,6 +31,10 @@ export interface ModuleRequiredPageProps {
   module: string;
   /** Docs page on enabling the module, appended to docsUrl; the docs home if unset. */
   docsPath?: string;
+  /** Why the module's pages are missing. Defaults to "not-enabled". */
+  reason?: ModuleRequiredReason;
+  /** The module's setup page (an in-app path), offered in place of the docs link. */
+  setupHref?: string;
 }
 
 /**
@@ -36,7 +42,13 @@ export interface ModuleRequiredPageProps {
  * directly (a bookmark, a shared link). Says the same as ModuleRequiredDialog, which the
  * page's locked menu item opens.
  */
-export function ModuleRequiredPage({ title, module, docsPath }: ModuleRequiredPageProps) {
+export function ModuleRequiredPage({
+  title,
+  module,
+  docsPath,
+  reason = "not-enabled",
+  setupHref,
+}: ModuleRequiredPageProps) {
   const docsHref = globalConfig?.docsUrl
     ? `${globalConfig.docsUrl.replace(/\/+$/, "")}${docsPath ?? "/"}`
     : undefined;
@@ -45,12 +57,13 @@ export function ModuleRequiredPage({ title, module, docsPath }: ModuleRequiredPa
       <NoDataFound
         iconElement={Lock}
         message={`${title} requires the ${module} module`}
-        subtitle={
-          `The ${module} module is not enabled for this deployment. An administrator can ` +
-          `enable it in the server configuration, after which ${title} becomes available.`
-        }
+        subtitle={moduleRequiredText(reason, module, title)}
         action={
-          docsHref && (
+          setupHref ? (
+            <Button component={RouterLink} to={setupHref} variant="outlined">
+              Set up {module}
+            </Button>
+          ) : docsHref && (
             <Button
               component="a"
               href={docsHref}

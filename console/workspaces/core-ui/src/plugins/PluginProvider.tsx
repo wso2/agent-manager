@@ -73,7 +73,8 @@ import {
   type ExternalModule,
   type UIModuleStatusMap,
 } from "@agent-management-platform/views";
-import { useLocation } from "react-router-dom";
+import { useLocation, useParams } from "react-router-dom";
+import { moduleSetupHref } from "../pages/ModuleManager/routes";
 import { useUIManifest } from "@agent-management-platform/api-client";
 
 export interface ActivePluginRoute {
@@ -146,9 +147,16 @@ interface PluginHostValue {
 
 /**
  * The pages the server's UI manifest lists: undefined while it loads. When
- * it cannot be read the set is empty, so only core modules show.
+ * it cannot be read the set is MANIFEST_UNREADABLE (empty), so only core modules show.
  */
 type ServerPages = Set<string> | undefined;
+
+/**
+ * Stands for a UI manifest that could not be read. Nothing is known about the optional
+ * modules then, so none of their pages show: not even locked, which would wrongly say
+ * they are not enabled.
+ */
+const MANIFEST_UNREADABLE: Set<string> = new Set();
 
 const PluginHostContext = createContext<PluginHostValue>({
   catalog: [],
@@ -202,10 +210,19 @@ function requiredPageFor(
         (c.route.path === route.path || c.route.wildPath === route.path),
     ) as PluginNavItemContribution | undefined;
     const title = navItem?.label ?? plugin.name;
-    const docsPath = requires.type === "config-module" ? requires.docsPath : undefined;
-    const Page = () => (
-      <ModuleRequiredPage title={title} module={requires.module} docsPath={docsPath} />
-    );
+    const Page = () => {
+      const { orgId } = useParams();
+      return requires.type === "config-module" ? (
+        <ModuleRequiredPage title={title} module={requires.module} docsPath={requires.docsPath} />
+      ) : (
+        <ModuleRequiredPage
+          title={title}
+          module={requires.name ?? requires.module}
+          reason="not-installed"
+          setupHref={moduleSetupHref(orgId, requires.module)}
+        />
+      );
+    };
     component = lazy(() => Promise.resolve({ default: Page }));
     requiredPageCache.set(route, component);
   }
@@ -356,6 +373,19 @@ function combine(
   return pending ? undefined : true;
 }
 
+/** Whether the plugin's and the contribution's own hooks let the user see it. */
+function permitted(
+  states: Record<string, PluginActivationState>,
+  plugin: PluginManifest,
+  contribution: PluginContribution,
+): PluginActivationState {
+  return combine(
+    states,
+    plugin.useActivation ? plugin.id : null,
+    contribution.useActivation ? contributionKey(plugin.id, contribution.id) : null,
+  );
+}
+
 interface ActiveContribution<T> {
   plugin: PluginManifest;
   contribution: T;
@@ -490,25 +520,29 @@ export function PluginProvider({
   const [usable, offPlugins] = useMemo(() => {
     const on: PluginManifest[] = [];
     const off: OffPlugin[] = [];
+    const unreadable = serverPages === MANIFEST_UNREADABLE;
     for (const { module, plugins } of catalog) {
-      const moduleRuns =
-        pagesMayRun(phases[module.id] ?? "installed") &&
-        // Core modules cannot be turned off as a whole.
-        (!!module.core || moduleEnabledByConfig(disabled, module.id));
+      const installed = pagesMayRun(phases[module.id] ?? "installed");
+      // Core modules cannot be turned off as a whole.
+      const moduleListed = !!module.core || moduleEnabledByConfig(disabled, module.id);
       for (const plugin of plugins) {
-        if (moduleRuns && pluginEnabledByConfig(disabled, module.id, plugin.id)) {
+        const listed = moduleListed && pluginEnabledByConfig(disabled, module.id, plugin.id);
+        if (installed && listed) {
           on.push(plugin);
-        } else if (!module.core) {
+        } else if (!module.core && !unreadable) {
           // A core page that is turned off is simply gone: there is no module to turn on.
           off.push({
             plugin,
-            requires: plugin.requires ?? { type: "config-module", module: module.name },
+            requires: listed
+              ? // The server serves the page; the module's backend is not installed.
+                { type: "ui-module", module: module.id, name: module.name }
+              : plugin.requires ?? { type: "config-module", module: module.name },
           });
         }
       }
     }
     return [on, off];
-  }, [catalog, phases, disabled]);
+  }, [catalog, phases, disabled, serverPages]);
 
   const probes = useMemo(() => {
     const list: ActivationProbeSpec[] = [...installProbes];
@@ -525,8 +559,24 @@ export function PluginProvider({
         }
       }
     }
+    // A plugin that is off still answers who may see its menu items and pages (their
+    // hooks are permission checks), so nobody is shown a locked item they could never open.
+    for (const { plugin } of offPlugins) {
+      if (plugin.useActivation) {
+        list.push({ key: plugin.id, useActivation: plugin.useActivation });
+      }
+      for (const contribution of plugin.contributions) {
+        const shown = contribution.type === "nav-item" || contribution.type === "route";
+        if (shown && contribution.useActivation) {
+          list.push({
+            key: contributionKey(plugin.id, contribution.id),
+            useActivation: contribution.useActivation,
+          });
+        }
+      }
+    }
     return list;
-  }, [usable, installProbes]);
+  }, [usable, offPlugins, installProbes]);
 
   // Forget the answers of probes that no longer run (module uninstalled or
   // turned off), so a plugin that comes back starts as pending instead of
@@ -749,7 +799,7 @@ export function PluginActivators() {
     } else if (manifest.isError) {
       // The query reports the error to the user; show the core pages only.
       warn("Could not read the UI manifest (/api/v1/ui-manifest); showing the core pages only.");
-      setServerPages(new Set());
+      setServerPages(MANIFEST_UNREADABLE);
     } else if (manifest.isPending) {
       // A new sign-in: wait for this user's manifest.
       setServerPages(undefined);
@@ -853,9 +903,12 @@ export function usePluginRoutes(level: PluginLevel): ActivePluginRoute[] {
     for (const { plugin, requires } of offPlugins) {
       for (const contribution of plugin.contributions) {
         // Not a level's landing page: that stays with whichever plugin runs it.
-        if (contribution.type === "route" && contribution.level === level && !contribution.index) {
-          add(plugin, contribution, true, requires);
+        if (contribution.type !== "route" || contribution.level !== level || contribution.index) {
+          continue;
         }
+        // Only for a user who could open the page were the plugin on.
+        const state = permitted(states, plugin, contribution);
+        if (state !== false) add(plugin, contribution, state, requires);
       }
     }
     return routes;
@@ -867,8 +920,9 @@ export function usePluginRoutes(level: PluginLevel): ActivePluginRoute[] {
  * `order`. Pending items are hidden until their activation settles.
  *
  * A plugin of a non-core module that does not run (UI manifest, module not installed)
- * still shows its items, locked and saying what to turn on. So does a plugin with
- * `requires` whose own activation hook said no. Neither while it is still deciding.
+ * still shows its items, locked and saying what to turn on, to the users its permission
+ * hooks let see them. So does a running plugin with `requires` whose own activation hook
+ * said no. Neither while it is still deciding.
  */
 export function usePluginNavItemsForLevel(
   level: PluginNavItemContribution["level"],
@@ -877,9 +931,21 @@ export function usePluginNavItemsForLevel(
   const { offPlugins, states, manifestPending, gatedPlugins } = useContext(PluginHostContext);
   return useMemo(() => {
     const items: ActivePluginNavItem[] = [];
-    const addLocked = (plugin: PluginManifest, requires: PluginNavRequirement) => {
+    const addLocked = (
+      plugin: PluginManifest,
+      requires: PluginNavRequirement,
+      /** The plugin's own hook said no (that is why it locks): ask only the item's. */
+      pluginSaidNo = false,
+    ) => {
       for (const contribution of plugin.contributions) {
-        if (contribution.type === "nav-item" && contribution.level === level) {
+        if (contribution.type !== "nav-item" || contribution.level !== level) continue;
+        const state = pluginSaidNo
+          ? combine(
+              states,
+              contribution.useActivation ? contributionKey(plugin.id, contribution.id) : null,
+            )
+          : permitted(states, plugin, contribution);
+        if (state === true) {
           items.push({
             ...contribution,
             key: contributionKey(plugin.id, contribution.id),
@@ -901,7 +967,7 @@ export function usePluginNavItemsForLevel(
         deactivated.add(plugin);
       }
     }
-    for (const plugin of deactivated) addLocked(plugin, plugin.requires!);
+    for (const plugin of deactivated) addLocked(plugin, plugin.requires!, true);
     return items.sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
   }, [contributions, level, offPlugins, states, manifestPending, gatedPlugins]);
 }
@@ -971,8 +1037,9 @@ export function useUIModuleManager() {
       installation: module.installation,
       SetupContent: module.setup ? lazyFor(module.setup) : null,
       plugins: plugins.map((plugin) => {
+        // Stand-ins for pages that aren't built yet don't count.
         const count = (type: string) =>
-          plugin.contributions.filter((c) => c.type === type).length;
+          plugin.contributions.filter((c) => c.type === type && !c.placeholder).length;
         return {
           id: plugin.id,
           name: plugin.name,

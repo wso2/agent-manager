@@ -144,6 +144,7 @@ export const evalPlugin: PluginManifest = {
       // While this plugin is off, the item instead says what to turn on.
       type: "route",
       id: "org-coming-soon-page",
+      placeholder: true,
       level: "org",
       path: orgNav.monitors.path,
       load: () =>
@@ -154,6 +155,7 @@ export const evalPlugin: PluginManifest = {
     {
       type: "nav-item",
       id: "org-coming-soon-nav",
+      placeholder: true,
       level: "org",
       section: "evaluation",
       order: 20,

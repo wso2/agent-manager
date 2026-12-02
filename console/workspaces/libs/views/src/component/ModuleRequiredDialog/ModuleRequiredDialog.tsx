@@ -30,7 +30,9 @@ import {
   Typography,
 } from "@wso2/oxygen-ui";
 import { ExternalLink, Lock, X } from "@wso2/oxygen-ui-icons-react";
+import { Link as RouterLink } from "react-router-dom";
 import { globalConfig } from "@agent-management-platform/types";
+import { moduleRequiredText, type ModuleRequiredReason } from "./copy";
 
 export interface ModuleRequiredDialogProps {
   /** The item the user chose, e.g. "Groups"; null keeps the dialog closed. */
@@ -41,12 +43,19 @@ export interface ModuleRequiredDialogProps {
   adds: string[];
   /** Docs page on enabling the module, appended to docsUrl; the docs home if unset. */
   docsPath?: string;
+  /** Why the module's pages are missing. Defaults to "not-enabled". */
+  reason?: ModuleRequiredReason;
+  /** The module's setup page (an in-app path), offered in place of the docs link. */
+  setupHref?: string;
+  /** Which of `adds` the user chose, to make it stand out. Defaults to `itemLabel`. */
+  highlight?: string;
   onClose: () => void;
 }
 
 /**
- * Explains that a sidebar item's feature comes from a server module that isn't turned
- * on: an administrator enables it in the server's configuration. Links to the docs.
+ * Explains that a sidebar item's feature comes from a module that isn't turned on (an
+ * administrator enables it in the server's configuration) or isn't installed. Links to
+ * the docs, or to the module's setup page.
  */
 export function ModuleRequiredDialog(props: ModuleRequiredDialogProps) {
   const open = props.itemLabel !== null;
@@ -56,7 +65,8 @@ export function ModuleRequiredDialog(props: ModuleRequiredDialogProps) {
   useEffect(() => {
     if (open) lastShown.current = props;
   });
-  const { itemLabel, module, adds, docsPath } = open ? props : lastShown.current;
+  const { itemLabel, module, adds, docsPath, reason = "not-enabled", setupHref, highlight } =
+    open ? props : lastShown.current;
   const { onClose } = props;
   const docsHref = globalConfig?.docsUrl
     ? `${globalConfig.docsUrl.replace(/\/+$/, "")}${docsPath ?? "/"}`
@@ -71,7 +81,8 @@ export function ModuleRequiredDialog(props: ModuleRequiredDialogProps) {
       fullWidth
       aria-labelledby={titleId}
     >
-      <DialogContent sx={{ p: 0, position: "relative", overflow: "hidden" }}>
+      {/* Scrolls when the window is short; only the hero clips its rings. */}
+      <DialogContent sx={{ p: 0, position: "relative" }}>
         <IconButton
           aria-label="Close"
           onClick={onClose}
@@ -86,6 +97,7 @@ export function ModuleRequiredDialog(props: ModuleRequiredDialogProps) {
           aria-hidden
           sx={(theme) => ({
             position: "relative",
+            overflow: "hidden",
             height: 176,
             display: "flex",
             alignItems: "center",
@@ -143,12 +155,9 @@ export function ModuleRequiredDialog(props: ModuleRequiredDialogProps) {
             {itemLabel} requires the {module} module
           </Typography>
           <Typography variant="body1" color="text.secondary">
-            {/* A server-wide module: the step is the server's configuration, which the
-                docs link explains. A module an org admin turns on would instead point to
-                the org's Settings page (see PluginNavRequirement). */}
-            The {module} module is not enabled for this deployment. An administrator can
-            enable it in the server configuration, after which {itemLabel} becomes
-            available.
+            {/* A module an org admin turns on would instead point to the org's Settings
+                page (see PluginNavRequirement). */}
+            {moduleRequiredText(reason, module, itemLabel)}
           </Typography>
         </Stack>
 
@@ -168,7 +177,7 @@ export function ModuleRequiredDialog(props: ModuleRequiredDialogProps) {
                   key={label}
                   label={label}
                   variant="outlined"
-                  color={label === itemLabel ? "primary" : "default"}
+                  color={label === (highlight ?? itemLabel) ? "primary" : "default"}
                 />
               ))}
             </Stack>
@@ -176,11 +185,16 @@ export function ModuleRequiredDialog(props: ModuleRequiredDialogProps) {
         )}
       </DialogContent>
       <DialogActions sx={{ px: 3, pb: 4, pt: 4, justifyContent: "center", gap: 1 }}>
-        {/* With docs to open, that is the next step; otherwise closing is. */}
-        <Button variant={docsHref ? "text" : "contained"} onClick={onClose}>
+        {/* With setup steps or docs to open, that is the next step; otherwise closing is. */}
+        <Button variant={setupHref || docsHref ? "text" : "contained"} onClick={onClose}>
           Got it
         </Button>
-        {docsHref && (
+        {setupHref && (
+          <Button component={RouterLink} to={setupHref} variant="contained" onClick={onClose}>
+            Set up {module}
+          </Button>
+        )}
+        {!setupHref && docsHref && (
           <Button
             component="a"
             href={docsHref}

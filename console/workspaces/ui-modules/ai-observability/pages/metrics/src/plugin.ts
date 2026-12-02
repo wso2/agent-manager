@@ -55,6 +55,7 @@ export const metricsPlugin: PluginManifest = {
       // While this plugin is off, the item instead says what to turn on.
       type: "route",
       id: "org-coming-soon-page",
+      placeholder: true,
       level: "org",
       path: orgNav.metrics.path,
       load: () =>
@@ -65,6 +66,7 @@ export const metricsPlugin: PluginManifest = {
     {
       type: "nav-item",
       id: "org-coming-soon-nav",
+      placeholder: true,
       level: "org",
       section: "observability",
       order: 40,

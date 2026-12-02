@@ -427,6 +427,7 @@ export const Home: React.FC = () => {
         // TODO(docs): pass docsPath to the docs page on turning the runtime module on, once
         // the docs site publishes one; until then "How to enable" opens the docs home.
         adds={["Platform-hosted agents", "Built-in CI/CD", "Scaling"]}
+        highlight="Platform-hosted agents"
         onClose={() => setRuntimeDialogOpen(false)}
       />
       {summaries.map((summary) => (

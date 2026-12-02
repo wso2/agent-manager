@@ -551,7 +551,10 @@ describe("locked items of a plugin that is off", () => {
     // Still checking: neither the item nor its locked form.
     expect(snapshot().lockedNav).toEqual([]);
     detect.set(false);
-    expect(snapshot().lockedNav).toEqual([{ label: "Gateways", requires: byModule }]);
+    // The server serves the page: what is missing is the module's install, not its config.
+    expect(snapshot().lockedNav).toEqual([
+      { label: "Gateways", requires: { type: "ui-module", module: "gateway", name: "Gateway" } },
+    ]);
     detect.set(true);
     expect(snapshot().lockedNav).toEqual([]);
     expect(snapshot().nav).toEqual(["Gateways", "A", "B"]);
@@ -571,6 +574,51 @@ describe("locked items of a plugin that is off", () => {
     flag.set(true);
     expect(snapshot().lockedNav).toEqual([]);
     expect(snapshot().nav).toEqual(["Gateways", "A", "B"]);
+  });
+
+  it("shows nothing of the optional modules, locked or not, when the manifest cannot be read", () => {
+    manifest.current = { data: undefined, isError: true, isPending: false };
+    render(<Host modules={[coreModule(), gatewayModule()]} />);
+    expect(snapshot().nav).toEqual(["A", "B"]);
+    expect(snapshot().offRoutes).toEqual([]);
+  });
+
+  it("keeps an off plugin's items and pages from users its hooks would not show them to", () => {
+    const itemFlag = createFlag(false);
+    const pluginFlag = createFlag(true);
+    const gateway = gatewayModule();
+    gateway.plugins[0].useActivation = pluginFlag.useValue;
+    gateway.plugins[0].contributions.find((c) => c.id === "nav")!.useActivation = itemFlag.useValue;
+    render(<Host modules={[coreModule(), gateway]} />);
+    // The item's own permission check says no.
+    expect(snapshot().nav).toEqual(["A", "B"]);
+    itemFlag.set(true);
+    expect(snapshot().lockedNav).toEqual([{ label: "Gateways", requires: byModule }]);
+    // The plugin's says no: neither its items nor its pages.
+    pluginFlag.set(false);
+    expect(snapshot().nav).toEqual(["A", "B"]);
+    expect(snapshot().offRoutes).toEqual([{ key: "gw-extra:extra", path: "extras", module: "Gateway" }]);
+  });
+
+  it("leaves placeholder contributions out of the module manager's counts", () => {
+    const gateway = gatewayModule();
+    gateway.plugins[0].contributions.push(
+      { type: "route", id: "soon", level: "org", path: "soon", load: pageLoader, placeholder: true },
+      {
+        type: "nav-item",
+        id: "soon-nav",
+        level: "org",
+        label: "Soon",
+        icon: Icon,
+        route: { path: "/org/:orgId/soon", wildPath: "/org/:orgId/soon/*" },
+        placeholder: true,
+      },
+    );
+    render(<Host modules={[coreModule(), gateway]} />);
+    const plugin = snapshot()
+      .modules.find((m: { id: string }) => m.id === "gateway")
+      .plugins.find((p: { id: string }) => p.id === "gw-pages");
+    expect(plugin).toMatchObject({ pages: 1, navItems: 1 });
   });
 
   it("hides the items when a plugin without `requires` says no (e.g. a permission)", () => {
