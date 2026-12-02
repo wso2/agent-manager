@@ -29,6 +29,28 @@ import (
 func intPtr(i int) *int       { return &i }
 func strPtr(s string) *string { return &s }
 
+func TestWithAPIPrefix(t *testing.T) {
+	for prefix, want := range map[string]string{"": "/traces/t/spans/s", "/api/v2/": "/api/v2/traces/t/spans/s"} {
+		var got string
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			got = r.URL.Path
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{}`))
+		}))
+		c, err := NewClient(srv.URL, WithAPIPrefix(prefix))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := c.GetSpanDetail(context.Background(), "t", "s"); err != nil {
+			t.Fatal(err)
+		}
+		srv.Close()
+		if got != want {
+			t.Errorf("prefix %q: path = %q, want %q", prefix, got, want)
+		}
+	}
+}
+
 func TestListTraces_BuildsQueryAndDecodes(t *testing.T) {
 	start := time.Date(2026, 5, 12, 0, 0, 0, 0, time.UTC)
 	end := time.Date(2026, 5, 13, 0, 0, 0, 0, time.UTC)

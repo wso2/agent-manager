@@ -10,7 +10,7 @@ An open control plane for enterprises to register, govern and observe AI agents.
 
 WSO2 Agent Manager provides a platform for enterprise AI agent management. Organizations register the AI agents they run, govern how those agents reach models, tools and other agents, and trace what they do.
 
-This branch is **AMP Lite**, a development preview of Agent Manager without OpenChoreo. Lite connects external agents only: agents run wherever you host them and are registered in AMP, which issues their identities and fronts their traffic through the AI Gateway. Each organization has one internal `default` environment that the console never shows. Hosted agents (builds and deployments) are deferred; their API routes are not served (404). Lite stores no traces and runs no evaluations; observability and evaluation are planned to return as modules. Lite is not production-ready.
+This branch is **AMP Lite**, a development preview of Agent Manager without OpenChoreo. Lite connects external agents only: agents run wherever you host them and are registered in AMP, which issues their identities and fronts their traffic through the AI Gateway. Each organization has one internal `default` environment that the console never shows. Hosted agents (builds and deployments) are deferred; their API routes are not served (404). Lite stores traces only with the observability module's data plane (`make up-observability`, see [Traces](docs/amp-lite/observability.md)) and runs no evaluations; evaluation is planned to return as a module. Lite is not production-ready.
 
 The API is one binary with a module host. It comes in two distributions built from the same image: `amp` (the core plus every first-party module; it installs the AI Gateway at first boot unless a `modules:` list says otherwise) and `amp-core` (organizations, projects, agents and identities, with no modules).
 
@@ -27,7 +27,7 @@ The API is one binary with a module host. It comes in two distributions built fr
 - **Agent Identity** - Give every agent its own identity and OAuth client in ThunderID
 - **AI Gateway** - Route agent traffic and LLM, MCP and A2A calls through a gateway with API keys, OAuth, guardrails and rate limits (the `ai-gateway` module, which `amp` installs by default)
 - **Governance** - Enforce policies and access controls with role-based permissions and an audit log
-- **Auto-Instrumentation** - OpenTelemetry-based instrumentation for AI frameworks with zero code changes (Lite has no trace store; traces return with the observability module)
+- **Auto-Instrumentation** - OpenTelemetry-based instrumentation for AI frameworks with zero code changes (Lite stores traces with the observability module's data plane)
 
 ## Components
 
@@ -42,7 +42,7 @@ The API is one binary with a module host. It comes in two distributions built fr
 
 ## Deployment
 
-AMP Lite runs on Docker Compose, on Linux, macOS and Windows; there is no Kubernetes or Helm yet. [deployments/standalone](deployments/standalone) holds the stack: ThunderID, the Agent Manager API (which also serves the console) and the AI Gateway (controller and runtime). There is no trace store. Each release attaches the same files as `wso2-agent-manager-standalone-<version>.tar.gz` and `.zip`, pinned to that release's images, and `amp` archives for Linux, macOS and Windows; [deployments/standalone/image](deployments/standalone/image) builds the `amp` image from those on a base image of your choice.
+AMP Lite runs on Docker Compose, on Linux, macOS and Windows; there is no Kubernetes or Helm yet. [deployments/standalone](deployments/standalone) holds the stack: ThunderID, the Agent Manager API (which also serves the console) and the AI Gateway (controller and runtime). The observability module's data plane, an OTel collector and a trace query service in front of ClickHouse, is an overlay: `make up-observability` adds it with a bundled ClickHouse for development. Each release attaches the same files as `wso2-agent-manager-standalone-<version>.tar.gz` and `.zip`, pinned to that release's images, and `amp` archives for Linux, macOS and Windows; [deployments/standalone/image](deployments/standalone/image) builds the `amp` image from those on a base image of your choice.
 
 ## Getting Started
 

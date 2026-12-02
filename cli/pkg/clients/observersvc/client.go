@@ -32,6 +32,7 @@ type RequestEditorFn func(ctx context.Context, req *http.Request) error
 
 type Client struct {
 	baseURL    string
+	apiPrefix  string
 	httpClient *http.Client
 	editor     RequestEditorFn
 }
@@ -52,6 +53,12 @@ func WithRequestEditor(fn RequestEditorFn) Option {
 	return func(c *Client) { c.editor = fn }
 }
 
+// WithAPIPrefix sets the path every request starts with: /api/v1 (the
+// default) on the observer, empty on observability-query.
+func WithAPIPrefix(prefix string) Option {
+	return func(c *Client) { c.apiPrefix = strings.TrimRight(prefix, "/") }
+}
+
 // NewClient returns a Client for the observer at baseURL.
 func NewClient(baseURL string, opts ...Option) (*Client, error) {
 	if baseURL == "" {
@@ -59,6 +66,7 @@ func NewClient(baseURL string, opts ...Option) (*Client, error) {
 	}
 	c := &Client{
 		baseURL:    strings.TrimRight(baseURL, "/"),
+		apiPrefix:  "/api/v1",
 		httpClient: http.DefaultClient,
 	}
 	for _, o := range opts {
@@ -72,7 +80,7 @@ func (c *Client) URL() string { return c.baseURL }
 
 // do sends a request and decodes the JSON response into out.
 func (c *Client) do(ctx context.Context, method, path string, q url.Values, out any) error {
-	u := c.baseURL + path
+	u := c.baseURL + c.apiPrefix + path
 	if len(q) > 0 {
 		u += "?" + q.Encode()
 	}
@@ -185,7 +193,7 @@ func (c *Client) ListTraces(ctx context.Context, p *ListTracesParams) (*TraceOve
 		q.Set("cursor", p.Cursor)
 	}
 	var out TraceOverviewResponse
-	if err := c.do(ctx, http.MethodGet, "/api/v1/traces", q, &out); err != nil {
+	if err := c.do(ctx, http.MethodGet, "/traces", q, &out); err != nil {
 		return nil, err
 	}
 	return &out, nil
@@ -211,7 +219,7 @@ func (c *Client) ExportTraces(ctx context.Context, p *ExportTracesParams) (*Trac
 	q := url.Values{}
 	setCommonParams(q, p)
 	var out TraceExportResponse
-	if err := c.do(ctx, http.MethodGet, "/api/v1/traces/export", q, &out); err != nil {
+	if err := c.do(ctx, http.MethodGet, "/traces/export", q, &out); err != nil {
 		return nil, err
 	}
 	return &out, nil
@@ -231,7 +239,7 @@ func (c *Client) GetTraceSpans(ctx context.Context, traceID string, p *GetTraceS
 	}
 	setOptionalString(q, "sortOrder", p.SortOrder)
 	var out SpanListResponse
-	if err := c.do(ctx, http.MethodGet, "/api/v1/traces/"+url.PathEscape(traceID)+"/spans", q, &out); err != nil {
+	if err := c.do(ctx, http.MethodGet, "/traces/"+url.PathEscape(traceID)+"/spans", q, &out); err != nil {
 		return nil, err
 	}
 	return &out, nil
@@ -240,7 +248,7 @@ func (c *Client) GetTraceSpans(ctx context.Context, traceID string, p *GetTraceS
 // GetSpanDetail returns one span of a trace.
 func (c *Client) GetSpanDetail(ctx context.Context, traceID, spanID string) (*Span, error) {
 	var out Span
-	path := "/api/v1/traces/" + url.PathEscape(traceID) + "/spans/" + url.PathEscape(spanID)
+	path := "/traces/" + url.PathEscape(traceID) + "/spans/" + url.PathEscape(spanID)
 	if err := c.do(ctx, http.MethodGet, path, nil, &out); err != nil {
 		return nil, err
 	}
@@ -279,7 +287,7 @@ func (c *Client) GetRuntimeLogs(ctx context.Context, p RuntimeLogsParams) (*Logs
 		q.Set("sortOrder", p.SortOrder)
 	}
 	var out LogsResponse
-	if err := c.do(ctx, http.MethodGet, "/api/v1/logs", q, &out); err != nil {
+	if err := c.do(ctx, http.MethodGet, "/logs", q, &out); err != nil {
 		return nil, err
 	}
 	return &out, nil
@@ -291,7 +299,7 @@ func (c *Client) GetBuildLogs(ctx context.Context, p BuildLogsParams) (*LogsResp
 	q.Set("organization", p.Organization)
 	q.Set("buildName", p.BuildName)
 	var out LogsResponse
-	if err := c.do(ctx, http.MethodGet, "/api/v1/build-logs", q, &out); err != nil {
+	if err := c.do(ctx, http.MethodGet, "/build-logs", q, &out); err != nil {
 		return nil, err
 	}
 	return &out, nil
@@ -310,7 +318,7 @@ func (c *Client) GetMetrics(ctx context.Context, p MetricsParams) (*MetricsRespo
 		q.Set("endTime", p.EndTime)
 	}
 	var out MetricsResponse
-	if err := c.do(ctx, http.MethodGet, "/api/v1/metrics", q, &out); err != nil {
+	if err := c.do(ctx, http.MethodGet, "/metrics", q, &out); err != nil {
 		return nil, err
 	}
 	return &out, nil

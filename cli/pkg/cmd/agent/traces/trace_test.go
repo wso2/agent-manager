@@ -121,7 +121,7 @@ func TestRunTrace_LowercasesTraceID(t *testing.T) {
 	}))
 	defer server.Close()
 
-	client, err := observersvc.NewClient(server.URL)
+	client, err := observersvc.NewClient(server.URL, observersvc.WithAPIPrefix(""))
 	if err != nil {
 		t.Fatalf("new client: %v", err)
 	}
@@ -130,7 +130,7 @@ func TestRunTrace_LowercasesTraceID(t *testing.T) {
 	upperID := "F367180F0717ABCDEF1234567890ABCD"
 	err = runTrace(context.Background(), &TraceOptions{
 		IO: ios,
-		TraceClient: func(context.Context) (*observersvc.Client, error) {
+		TraceClient: func(context.Context, string, string) (*observersvc.Client, error) {
 			return client, nil
 		},
 		Scope:     traceBaseScope(),
@@ -161,7 +161,7 @@ func TestRunSpanDetail_LowercasesTraceAndSpanID(t *testing.T) {
 	}))
 	defer server.Close()
 
-	client, err := observersvc.NewClient(server.URL)
+	client, err := observersvc.NewClient(server.URL, observersvc.WithAPIPrefix(""))
 	if err != nil {
 		t.Fatalf("new client: %v", err)
 	}
@@ -171,7 +171,7 @@ func TestRunSpanDetail_LowercasesTraceAndSpanID(t *testing.T) {
 	upperSpan := "ABCDEF1234567890"
 	err = runSpanDetail(context.Background(), &TraceOptions{
 		IO: ios,
-		TraceClient: func(context.Context) (*observersvc.Client, error) {
+		TraceClient: func(context.Context, string, string) (*observersvc.Client, error) {
 			return client, nil
 		},
 		Scope:     traceBaseScope(),

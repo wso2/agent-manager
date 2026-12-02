@@ -245,3 +245,54 @@ func TestQueryFailingMidStream(t *testing.T) {
 		t.Errorf("rows = %q; want only the row before the exception", rows)
 	}
 }
+
+// NewestSpan reads only between its bounds, reads no span as zero, and
+// returns a refused query as an error.
+func TestNewestSpan(t *testing.T) {
+	from := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
+	to := from.Add(24 * time.Hour)
+	newest := from.Add(time.Hour + time.Nanosecond)
+	var mu sync.Mutex
+	var bodies, bounds []string
+	reply, status := `{"newest_ns":null}`, http.StatusOK
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		mu.Lock()
+		defer mu.Unlock()
+		bodies = append(bodies, string(body))
+		bounds = append(bounds, r.URL.Query().Get("param_from")+" "+r.URL.Query().Get("param_to"))
+		w.WriteHeader(status)
+		_, _ = io.WriteString(w, reply+"\n")
+	}))
+	defer srv.Close()
+	s, err := New(Config{URL: srv.URL, User: "amp_reader"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	answer := func(body string, code int) {
+		mu.Lock()
+		defer mu.Unlock()
+		reply, status = body, code
+	}
+
+	if got, err := s.NewestSpan(ctx, from, to); err != nil || !got.IsZero() {
+		t.Errorf("no span: NewestSpan = %s, %v; want zero", got, err)
+	}
+	answer(`{"newest_ns":`+strconv.FormatInt(newest.UnixNano(), 10)+`}`, http.StatusOK)
+	if got, err := s.NewestSpan(ctx, from, to); err != nil || !got.Equal(newest) {
+		t.Errorf("NewestSpan = %s, %v; want %s", got, err, newest)
+	}
+	answer("Code: 516. DB::Exception: Authentication failed", http.StatusUnauthorized)
+	if _, err := s.NewestSpan(ctx, from, to); err == nil {
+		t.Error("a refused query: NewestSpan succeeded, want an error")
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	wantBounds := strconv.FormatInt(from.UnixNano(), 10) + " " + strconv.FormatInt(to.UnixNano(), 10)
+	for i, b := range bodies {
+		if !strings.Contains(b, "WHERE Timestamp >= fromUnixTimestamp64Nano({from:Int64}) AND Timestamp <= fromUnixTimestamp64Nano({to:Int64})") || bounds[i] != wantBounds {
+			t.Errorf("query %q with bounds %q; want it bounded by %q", b, bounds[i], wantBounds)
+		}
+	}
+}

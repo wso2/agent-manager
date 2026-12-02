@@ -1,0 +1,69 @@
+# The bundled ClickHouse, for development only: `make up-observability` and
+# `make dev-up-observability` add it to docker-compose.observability.yml
+# unless .env names your own ClickHouse or they run with STORE=own. The
+# release bundle leaves it out; real installs use their own ClickHouse.
+#
+# ClickHouse starts with the users file observability-init writes, with
+# password hashes, and is reachable only on internal networks: from the
+# schema step and observability-query on one, and from the collector on
+# another. amp-api reaches neither.
+
+services:
+  observability-init:
+    environment:
+      MODULE_OBSERVABILITY_CLICKHOUSE_URL: http://clickhouse:8123
+      MODULE_OBSERVABILITY_STORE_FILE_OWNER: "101:101"
+
+  clickhouse:
+    image: clickhouse/clickhouse-server:25.8.33.6
+    profiles: [observability]
+    volumes:
+      - clickhouse-data:/var/lib/clickhouse
+      # The users file observability-init writes, with password hashes, as
+      # one file: the image writes its own default-user.xml into users.d at
+      # start.
+      - type: volume
+        source: observability-store-files
+        target: /etc/clickhouse-server/users.d/amp-observability.xml
+        read_only: true
+        volume:
+          subpath: users.xml
+    depends_on:
+      observability-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8123/ping >/dev/null"]
+      interval: 3s
+      retries: 60
+    networks: [observability-store, observability-collector]
+    restart: unless-stopped
+
+  observability-migrate:
+    depends_on:
+      clickhouse:
+        condition: service_healthy
+    networks: [observability-store]
+
+  observability-query:
+    depends_on:
+      clickhouse:
+        condition: service_healthy
+    networks: [observability-store]
+
+  otel-collector:
+    depends_on:
+      clickhouse:
+        condition: service_healthy
+    networks: [observability-collector]
+
+volumes:
+  clickhouse-data:
+
+networks:
+  # ClickHouse, the schema step and observability-query. Internal: no route
+  # out.
+  observability-store:
+    internal: true
+  # The collector and ClickHouse only. Internal.
+  observability-collector:
+    internal: true

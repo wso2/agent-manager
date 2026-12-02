@@ -16,12 +16,15 @@
  * under the License.
  */
 
+import { useState } from "react";
+import { Box } from "@wso2/oxygen-ui";
 import { Settings } from "@wso2/oxygen-ui-icons-react";
+import { DrawerWrapper, DrawerHeader, DrawerContent } from "@agent-management-platform/views";
 import {
-  DrawerWrapper,
-  DrawerHeader,
-  DrawerContent,
-} from "@agent-management-platform/views";
+  OverviewPanels,
+  type SetupAgentStepsPanelProps,
+} from "@agent-management-platform/shared-component";
+import { PLUGIN_MOUNT_POINTS } from "@agent-management-platform/types";
 import { TokenGenerationStep } from "./TokenGenerationStep";
 
 interface SetupAgentDrawerProps {
@@ -35,27 +38,50 @@ interface SetupAgentDrawerProps {
   autoGenerate?: boolean;
 }
 
-// Issues an external agent's API key. The tracing guide that used to sit
-// here comes back with the observability module.
-export const SetupAgentDrawer = ({
-  open,
-  onClose,
+type SetupAgentStepsProps = Omit<SetupAgentDrawerProps, "open" | "onClose">;
+
+// The drawer's steps for one agent and environment: the key, then the steps
+// modules contribute for using it.
+const SetupAgentSteps = ({
   orgName,
   projName,
   agentName,
   environment,
   autoGenerate = false,
-}: SetupAgentDrawerProps) => (
-  <DrawerWrapper open={open} onClose={onClose} maxWidth={700}>
-    <DrawerHeader icon={<Settings size={24} />} title="Setup Agent" onClose={onClose} />
-    <DrawerContent>
+}: SetupAgentStepsProps) => {
+  // Kept in memory only, never in browser storage.
+  const [apiKey, setApiKey] = useState<string | null>(null);
+
+  // The key step comes first, so panels loading never remount it.
+  return (
+    <Box sx={{ display: "flex", flexDirection: "column", gap: 3, width: "100%" }}>
       <TokenGenerationStep
         stepNumber={1}
         orgName={orgName}
         projName={projName}
         agentName={agentName}
         environment={environment}
+        onTokenGenerated={setApiKey}
         autoGenerate={autoGenerate}
+      />
+      <OverviewPanels<SetupAgentStepsPanelProps>
+        mountPoint={PLUGIN_MOUNT_POINTS.setupAgentSteps}
+        props={{ orgName, projName, agentName, environment, apiKey, firstStep: 2 }}
+      />
+    </Box>
+  );
+};
+
+// Issues an external agent's API key, and shows the steps active modules
+// contribute for using it.
+export const SetupAgentDrawer = ({ open, onClose, ...steps }: SetupAgentDrawerProps) => (
+  <DrawerWrapper open={open} onClose={onClose} maxWidth={700}>
+    <DrawerHeader icon={<Settings size={24} />} title="Setup Agent" onClose={onClose} />
+    <DrawerContent>
+      {/* Keyed so a key generated for one agent or environment never shows for another. */}
+      <SetupAgentSteps
+        key={[steps.orgName, steps.projName, steps.agentName, steps.environment ?? ""].join("/")}
+        {...steps}
       />
     </DrawerContent>
   </DrawerWrapper>

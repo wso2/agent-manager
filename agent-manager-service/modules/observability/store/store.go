@@ -20,17 +20,17 @@ package store
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"time"
-
-	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/tracesv1"
 )
 
 var (
 	// ErrMissingOrg is returned when a query's Scope names no organization.
-	ErrMissingOrg = tracesv1.ErrMissingOrg
-	// ErrNotFound is returned when a trace or span is not in the Scope.
-	ErrNotFound = tracesv1.ErrNotFound
+	ErrMissingOrg = errors.New("store: scope has no organization")
+	// ErrNotFound is returned when a trace or span is not in the Scope, or
+	// the Scope's project, agent or environment does not exist.
+	ErrNotFound = errors.New("store: not found")
 )
 
 // TraceStore reads traces for one Scope at a time. A trace list's span counts
@@ -46,6 +46,20 @@ type TraceStore interface {
 	QuerySpansByTrace(ctx context.Context, s Scope, traceIDs []string, q SpanQuery) (map[string]*SpanPage, error)
 	// GetSpanDetails reads one span with its attributes.
 	GetSpanDetails(ctx context.Context, s Scope, traceID, spanID string) (*SpanDetails, error)
+}
+
+// Cleaner deletes a deleted agent's spans; optional.
+type Cleaner interface {
+	// DeleteAgent deletes an agent's spans in an organization. Deleting spans
+	// already gone succeeds, so a retry is safe.
+	DeleteAgent(ctx context.Context, orgID, agentID string) error
+}
+
+// NewestSpanReader is a TraceStore that can report its newest span; optional.
+type NewestSpanReader interface {
+	// NewestSpan returns the start of the newest span, of any organization,
+	// from from to to; zero when there is none.
+	NewestSpan(ctx context.Context, from, to time.Time) (time.Time, error)
 }
 
 // ClockSkew is how far before its root a child span may be stamped.
@@ -91,14 +105,83 @@ func (s Scope) Validate() error {
 	return nil
 }
 
-// The store's other types are the capability's.
-type (
-	TraceQuery  = tracesv1.TraceQuery
-	SpanQuery   = tracesv1.SpanQuery
-	TracePage   = tracesv1.TracePage
-	Trace       = tracesv1.Trace
-	SpanPage    = tracesv1.SpanPage
-	Span        = tracesv1.Span
-	SpanStatus  = tracesv1.SpanStatus
-	SpanDetails = tracesv1.SpanDetails
-)
+// TraceQuery is the time window and paging of a trace list.
+type TraceQuery struct {
+	StartTime time.Time
+	EndTime   time.Time
+	Limit     int
+	// SortOrder is "asc" or "desc" by start time.
+	SortOrder string
+}
+
+// SpanQuery is the time window and paging of a span list. The window is the
+// trace list's: a trace's spans are read as that list counts them. A zero
+// StartTime or EndTime leaves that side open.
+type SpanQuery struct {
+	StartTime time.Time
+	EndTime   time.Time
+	Limit     int
+	// SortOrder is "asc" or "desc"; empty leaves the backend's order.
+	SortOrder string
+	// IncludeAttributes fills each span's Attributes and ResourceAttributes.
+	IncludeAttributes bool
+}
+
+// TracePage is one page of traces, with the window's total.
+type TracePage struct {
+	Traces []Trace
+	Total  int
+}
+
+// Trace is one trace in a list.
+type Trace struct {
+	TraceID      string
+	TraceName    string
+	SpanCount    int
+	RootSpanID   string
+	RootSpanName string
+	RootSpanKind string
+	StartTime    time.Time
+	EndTime      time.Time
+	DurationNs   int64
+}
+
+// SpanPage is one page of a trace's spans, with the trace's total.
+type SpanPage struct {
+	Spans []Span
+	Total int
+}
+
+// Span is one span in a span list.
+type Span struct {
+	SpanID             string
+	SpanName           string
+	ParentSpanID       string
+	StartTime          time.Time
+	EndTime            time.Time
+	DurationNs         int64
+	Kind               string
+	Status             *SpanStatus
+	Attributes         map[string]any
+	ResourceAttributes map[string]any
+}
+
+// SpanStatus is a span's OTel status.
+type SpanStatus struct {
+	Code    string
+	Message string
+}
+
+// SpanDetails is one span with its attributes.
+type SpanDetails struct {
+	SpanID             string
+	SpanName           string
+	ParentSpanID       string
+	StartTime          time.Time
+	EndTime            time.Time
+	DurationNs         int64
+	Kind               string
+	Status             *SpanStatus
+	Attributes         map[string]any
+	ResourceAttributes map[string]any
+}

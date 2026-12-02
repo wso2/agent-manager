@@ -279,3 +279,22 @@ export type ExportTracesPathParams = {
   offset?: number;
   sortOrder?: 'asc' | 'desc';
 };
+
+/** Where agents send traces and the console reads them (GET /m/observability/setup). */
+export interface AgentSetup {
+  /** The OTLP/HTTP base URL, without /v1/traces. */
+  otlpEndpoint: string;
+  /** observability-query's base URL, read with read tokens. */
+  queryUrl: string;
+}
+
+/**
+ * A read token for one agent's traces, and observability-query's URL to use
+ * it at (POST /m/observability/read-token).
+ */
+export interface ReadToken {
+  token: string;
+  /** RFC 3339. */
+  expiresAt: string;
+  queryUrl: string;
+}

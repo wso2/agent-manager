@@ -1,25 +1,28 @@
 <!--
-  ClickHouse users for the observability module's span table, otel.otel_traces.
+  ClickHouse users for the observability data plane's span table, otel.otel_traces.
   The install mounts this file into /etc/clickhouse-server/users.d/ and sets
   the four passwords in ClickHouse's environment. Users defined in a file
   can't be changed or granted more with SQL. An unset or empty password
   variable leaves that user with no password, so the install must refuse to
   start when any AMP_CLICKHOUSE_*_PASSWORD is empty. Each user logs in only
-  from loopback or a private network.
+  from loopback or a private network. `amp-observability init` writes a copy
+  with each password's SHA-256 hash instead, and each grant on
+  clickhouse.database (MODULE_OBSERVABILITY_CLICKHOUSE_DATABASE).
 
-  amp_migrator  DDL on the otel database, for `amp migrate`, and the schema
+  amp_migrator  DDL on the otel database, for `amp-observability migrate`, and the schema
                 history it keeps. No reads or writes of spans.
-  amp_ingest    INSERT on the span table, for the OTel collector.
-  amp_reader    SELECT on the span table and the schema history, for the
-                observability module. Its profile, amp_reader_profile, is
-                read-only, stops a read after 25 s (the module's client gives
+  amp_writer    INSERT on the span table, for the OTel collector.
+  amp_reader    SELECT on the span table and the schema history, for
+                observability-query. Its profile, amp_reader_profile, is
+                read-only, stops a read after 25 s (the query client gives
                 up at 30 s), refuses a max_execution_time outside 1-25 s and
                 cancels a read when the client disconnects.
-  amp_cleaner   DELETE on the span table, for the observability module to
+  amp_cleaner   DELETE on the span table, for observability-query to
                 remove a deleted agent's spans.
 
-  The grants name the otel database. For another clickhouse.database
-  (MODULE_OBSERVABILITY_CLICKHOUSE_DATABASE), edit them to name it.
+  The grants name the otel database. Mounted as is with another
+  clickhouse.database, edit them to name it. A table the logins need is
+  granted here and nowhere else; amp-observability init's copy follows.
 -->
 <clickhouse>
   <profiles>
@@ -51,8 +54,8 @@
         <query>GRANT SELECT, INSERT ON otel.amp_schema_migrations</query>
       </grants>
     </amp_migrator>
-    <amp_ingest>
-      <password from_env="AMP_CLICKHOUSE_INGEST_PASSWORD"/>
+    <amp_writer>
+      <password from_env="AMP_CLICKHOUSE_WRITER_PASSWORD"/>
       <networks>
         <ip>127.0.0.1</ip>
         <ip>::1</ip>
@@ -66,7 +69,7 @@
       <grants>
         <query>GRANT INSERT ON otel.otel_traces</query>
       </grants>
-    </amp_ingest>
+    </amp_writer>
     <amp_reader>
       <password from_env="AMP_CLICKHOUSE_READER_PASSWORD"/>
       <networks>

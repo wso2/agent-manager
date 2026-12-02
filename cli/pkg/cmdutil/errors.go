@@ -20,6 +20,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"strings"
 
 	aigateway "github.com/wso2/agent-manager/cli/pkg/clients/aigateway/gen"
@@ -132,6 +133,28 @@ func FirstNonNil[E ServerError](errs ...*E) *E {
 		}
 	}
 	return nil
+}
+
+// TracesErrorFromResponse converts an error from observability-query into a
+// CLIError; a request that never reached it says it is not reachable.
+func TracesErrorFromResponse(err error) clierr.CLIError {
+	var herr *observersvc.HTTPError
+	if !errors.As(err, &herr) {
+		var uerr *url.Error
+		if errors.As(err, &uerr) {
+			return clierr.CLIError{
+				Code:           clierr.Transport,
+				Message:        fmt.Sprintf("observability-query is not reachable (is the observability data plane running?): %v", uerr.Err),
+				AdditionalData: map[string]any{},
+			}
+		}
+		return ObserverErrorFromResponse(err)
+	}
+	e := ObserverErrorFromResponse(err)
+	if herr.Body == nil || herr.Body.Message == "" {
+		e.Message = fmt.Sprintf("observability-query returned %d", herr.StatusCode)
+	}
+	return e
 }
 
 // ObserverErrorFromResponse converts an observersvc error into a CLIError.

@@ -25,12 +25,20 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+	"testing/fstest"
 	"time"
 
+	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/query"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/query/querytest"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/store"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/store/storetest"
 )
@@ -40,7 +48,7 @@ import (
 // workflow), and skip when it is unset. They own its otel database.
 type testEnv struct {
 	url                                      string
-	admin, migrator, ingest, reader, cleaner *client
+	admin, migrator, writer, reader, cleaner *client
 }
 
 func clickhouseEnv(tb testing.TB) testEnv {
@@ -60,7 +68,7 @@ func clickhouseEnv(tb testing.TB) testEnv {
 		url:      url,
 		admin:    mk(os.Getenv("CLICKHOUSE_TEST_ADMIN_USER"), os.Getenv("CLICKHOUSE_TEST_ADMIN_PASSWORD")),
 		migrator: mk("amp_migrator", os.Getenv("AMP_CLICKHOUSE_MIGRATOR_PASSWORD")),
-		ingest:   mk("amp_ingest", os.Getenv("AMP_CLICKHOUSE_INGEST_PASSWORD")),
+		writer:   mk("amp_writer", os.Getenv("AMP_CLICKHOUSE_WRITER_PASSWORD")),
 		reader:   mk("amp_reader", os.Getenv("AMP_CLICKHOUSE_READER_PASSWORD")),
 		cleaner:  mk("amp_cleaner", os.Getenv("AMP_CLICKHOUSE_CLEANER_PASSWORD")),
 	}
@@ -85,32 +93,12 @@ func (e testEnv) migratorSchema(tb testing.TB, ttlDays int) *Schema {
 	return e.schema(tb, "amp_migrator", os.Getenv("AMP_CLICKHOUSE_MIGRATOR_PASSWORD"), ttlDays)
 }
 
-// applySchema applies the schema files not yet recorded, as amp migrate does.
+// applySchema applies the schema files not yet recorded, as
+// amp-observability migrate does.
 func (e testEnv) applySchema(tb testing.TB) {
 	tb.Helper()
-	ctx := context.Background()
-	s := e.migratorSchema(tb, 0)
-	applied, err := s.Applied(ctx)
-	if err != nil {
+	if _, err := store.Migrate(context.Background(), e.migratorSchema(tb, 0)); err != nil {
 		tb.Fatal(err)
-	}
-	files, err := fs.Glob(Migrations(), "*.sql")
-	if err != nil {
-		tb.Fatal(err)
-	}
-	for _, f := range files {
-		version := strings.TrimSuffix(f, ".sql")
-		if _, ok := applied[version]; ok {
-			continue
-		}
-		body, err := fs.ReadFile(Migrations(), f)
-		if err != nil {
-			tb.Fatal(err)
-		}
-		sum := sha256.Sum256(body)
-		if err := s.Apply(ctx, version, hex.EncodeToString(sum[:]), body); err != nil {
-			tb.Fatalf("%s: %v", f, err)
-		}
 	}
 }
 
@@ -183,7 +171,7 @@ func (e testEnv) insert(tb testing.TB, rows []spanRecord) {
 		b.Write(line)
 		b.WriteByte('\n')
 	}
-	if err := e.ingest.exec(context.Background(), b.String(), nil); err != nil {
+	if err := e.writer.exec(context.Background(), b.String(), nil); err != nil {
 		tb.Fatal(err)
 	}
 }
@@ -222,7 +210,7 @@ func TestUserGrants(t *testing.T) {
 		refused("reader", e.reader, sql)
 	}
 	for _, sql := range []string{"SELECT count() FROM " + Table, "DROP TABLE " + Table, "DELETE FROM " + Table + " WHERE 1"} {
-		refused("ingest", e.ingest, sql)
+		refused("writer", e.writer, sql)
 	}
 	for _, sql := range []string{"SELECT count() FROM " + Table, insert, "DELETE FROM " + Table + " WHERE 1"} {
 		refused("migrator", e.migrator, sql)
@@ -398,6 +386,96 @@ func TestSchemaHistory(t *testing.T) {
 	}
 }
 
+// A second migration applies nothing, and a build whose applied file was
+// edited is refused before anything is applied.
+func TestMigrateTwiceThenAnEditedFile(t *testing.T) {
+	e := clickhouseEnv(t)
+	ctx := context.Background()
+	files, err := fs.Glob(Migrations(), "*.sql")
+	if err != nil || len(files) == 0 {
+		t.Fatalf("schema files = %v, %v", files, err)
+	}
+	for run := 1; run <= 2; run++ {
+		res, err := store.Migrate(ctx, e.migratorSchema(t, 0))
+		if err != nil || res.Total != len(files) || res.Applied != 0 {
+			t.Fatalf("run %d = %+v, %v; want %d files, none applied (the suite applied them)", run, res, err, len(files))
+		}
+	}
+	edited := fstest.MapFS{}
+	for _, f := range files {
+		body, err := fs.ReadFile(Migrations(), f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		edited[f] = &fstest.MapFile{Data: append(body, []byte("\n-- edited")...)}
+	}
+	s, err := NewSchema(SchemaConfig{URL: e.url, User: "amp_migrator", Password: os.Getenv("AMP_CLICKHOUSE_MIGRATOR_PASSWORD")}, edited)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Migrate(ctx, s); err == nil || !strings.Contains(err.Error(), "clickhouse schema 001_otel_traces changed after it was applied") {
+		t.Fatalf("Migrate with an edited file = %v, want it refused", err)
+	}
+}
+
+// Two migrate steps at once (amp-observability migrate takes no lock) may
+// both apply every file: from an empty store, every file applied twice in
+// order leaves one record per file and keeps the spans written in between.
+func TestApplyingEveryFileTwice(t *testing.T) {
+	e := clickhouseEnv(t)
+	ctx := context.Background()
+	t.Cleanup(func() { e.restoreSchema(t) })
+	for _, q := range []string{"DROP TABLE IF EXISTS " + Table, "TRUNCATE TABLE " + HistoryTable} {
+		if err := e.admin.exec(ctx, q, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	files, err := fs.Glob(Migrations(), "*.sql")
+	if err != nil || len(files) == 0 {
+		t.Fatalf("schema files = %v, %v", files, err)
+	}
+	want := map[string]string{}
+	for pass := 1; pass <= 2; pass++ {
+		for _, f := range files {
+			body, err := fs.ReadFile(Migrations(), f)
+			if err != nil {
+				t.Fatal(err)
+			}
+			sum := sha256.Sum256(body)
+			version := strings.TrimSuffix(f, ".sql")
+			want[version] = hex.EncodeToString(sum[:])
+			if err := e.migratorSchema(t, 0).Apply(ctx, version, want[version], body); err != nil {
+				t.Fatalf("pass %d, %s: %v", pass, f, err)
+			}
+		}
+		if pass == 1 {
+			e.insert(t, records([]storetest.Seed{seed("org-twice", "agent-twice", "trace-twice")}))
+		}
+	}
+	got, err := e.migratorSchema(t, 0).Applied(ctx)
+	if err != nil || len(got) != len(want) {
+		t.Fatalf("Applied = %v, %v; want %v", got, err, want)
+	}
+	for v, sum := range want {
+		if got[v] != sum {
+			t.Errorf("Applied[%s] = %q, want %q", v, got[v], sum)
+		}
+	}
+	var n string
+	err = e.admin.query(ctx, "SELECT toString(count()) AS n FROM "+Table+" WHERE TraceId = 'trace-twice'", nil,
+		func(line []byte) error {
+			var r struct {
+				N string `json:"n"`
+			}
+			err := json.Unmarshal(line, &r)
+			n = r.N
+			return err
+		})
+	if err != nil || n != "1" {
+		t.Errorf("spans written between the passes = %q, %v; want 1", n, err)
+	}
+}
+
 // A span table another writer created without the scope columns is refused,
 // not recorded as migrated.
 func TestApplyRefusesAForeignSpanTable(t *testing.T) {
@@ -542,5 +620,86 @@ FROM numbers(1000000)`
 		if page.Total != 100000 || len(page.Traces) != 20 {
 			b.Fatalf("got %d of %d traces, want 20 of 100000", len(page.Traces), page.Total)
 		}
+	}
+}
+
+// TestQueryServiceReadsOnlyItsTokensScope runs observability-query over the
+// reader login: two organizations whose project and agent share IDs and
+// names, and a second agent, each read only with its own read token.
+func TestQueryServiceReadsOnlyItsTokensScope(t *testing.T) {
+	e := clickhouseEnv(t)
+	start := time.Date(2026, 11, 1, 1, 0, 0, 0, time.UTC)
+	mk := func(org, agent string) storetest.Seed {
+		return storetest.Seed{
+			Scope: store.Scope{
+				OrgID: org + "-id", ProjectID: "shop-id", AgentID: agent + "-id",
+				Names: store.Names{Org: org, Project: "shop", Agent: agent},
+			},
+			Trace: store.Trace{TraceID: org + "-" + agent},
+			Spans: []store.SpanDetails{{SpanID: "root", SpanName: "invoke_agent", StartTime: start, DurationNs: int64(time.Second)}},
+		}
+	}
+	e.insert(t, records([]storetest.Seed{mk("qs-acme", "bot"), mk("qs-acme", "pal"), mk("qs-other", "bot")}))
+
+	core := querytest.NewSigner(t, "k1")
+	path := filepath.Join(t.TempDir(), "jwks.json")
+	querytest.WriteKeySet(t, path, core)
+	keys, err := query.LoadKeys(path, slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(query.NewServer(e.readerStore(t), keys, nil, slog.New(slog.DiscardHandler)).Handler())
+	defer srv.Close()
+	get := func(path, token string) (int, []byte) {
+		t.Helper()
+		req, err := http.NewRequest(http.MethodGet, srv.URL+path, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Authorization", "Bearer "+token)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = resp.Body.Close() }()
+		b, err := io.ReadAll(resp.Body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return resp.StatusCode, b
+	}
+	const window = "startTime=2026-11-01T00:00:00Z&endTime=2026-11-02T00:00:00Z"
+	now := time.Now()
+	tokens := map[string]string{}
+	for _, s := range []struct{ org, agent string }{{"qs-acme", "bot"}, {"qs-acme", "pal"}, {"qs-other", "bot"}} {
+		tokens[s.org+"-"+s.agent] = core.Sign(t, querytest.Read(s.org, "shop", s.agent, now))
+	}
+	for want, token := range tokens {
+		code, body := get("/traces?"+window, token)
+		var list struct {
+			Traces []struct {
+				TraceID string `json:"traceId"`
+			} `json:"traces"`
+		}
+		if err := json.Unmarshal(body, &list); err != nil || code != http.StatusOK || len(list.Traces) != 1 || list.Traces[0].TraceID != want {
+			t.Errorf("%s's token listed %d %s, want only %s", want, code, body, want)
+		}
+		if code, body := get("/traces/"+want+"/spans/root", token); code != http.StatusOK {
+			t.Errorf("%s's own span: %d %s", want, code, body)
+		}
+	}
+	for name, c := range map[string]struct{ path, token string }{
+		"org A's token, org B's span":     {"/traces/qs-other-bot/spans/root", tokens["qs-acme-bot"]},
+		"agent A's token, agent B's span": {"/traces/qs-acme-pal/spans/root", tokens["qs-acme-bot"]},
+	} {
+		if code, _ := get(c.path, c.token); code != http.StatusNotFound {
+			t.Errorf("%s: %d, want 404", name, code)
+		}
+	}
+	if code, _ := get("/traces?agent=pal&"+window, tokens["qs-acme-bot"]); code != http.StatusForbidden {
+		t.Errorf("another agent's name in the query: %d, want 403", code)
+	}
+	if code, _ := get("/traces?"+window, core.Sign(t, querytest.Heartbeat("qs-acme", now))); code != http.StatusUnauthorized {
+		t.Errorf("a heartbeat token: %d, want 401", code)
 	}
 }

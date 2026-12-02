@@ -17,10 +17,11 @@ ENV_FILE="deployments/standalone/.env.example"
 
 tmp="$(mktemp)"
 sed -e "s#^AMP_API_IMAGE=.*#AMP_API_IMAGE=${PREFIX}/amp-api:${TAG}#" \
+    -e "s#^AMP_OBSERVABILITY_IMAGE=.*#AMP_OBSERVABILITY_IMAGE=${PREFIX}/amp-observability:${TAG}#" \
     "$ENV_FILE" > "$tmp"
 mv "$tmp" "$ENV_FILE"
 
-for image in amp-api; do
+for image in amp-api amp-observability; do
     grep -q "=${PREFIX}/${image}:${TAG}\$" "$ENV_FILE" \
         || { echo "failed to pin ${image} in $ENV_FILE" >&2; exit 1; }
 done

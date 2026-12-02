@@ -61,7 +61,7 @@ func runAmctl(t *testing.T, handler http.HandlerFunc, jsonMode bool, args ...str
 		handler(w, r)
 	}))
 	defer server.Close()
-	client, err := observersvc.NewClient(server.URL)
+	client, err := observersvc.NewClient(server.URL, observersvc.WithAPIPrefix(""))
 	if err != nil {
 		t.Fatalf("new client: %v", err)
 	}
@@ -71,7 +71,7 @@ func runAmctl(t *testing.T, handler http.HandlerFunc, jsonMode bool, args ...str
 	ios, out, errOut := newTraceTestIO(jsonMode)
 	f := &cmdutil.Factory{
 		IOStreams:    ios,
-		Observer:     func(context.Context) (*observersvc.Client, error) { return client, nil },
+		Traces:       func(context.Context, string, string) (*observersvc.Client, error) { return client, nil },
 		AgentManager: func(context.Context) (*amsvc.ClientWithResponses, error) { return am, nil },
 		Config: func() (*config.Config, error) {
 			return &config.Config{
@@ -233,8 +233,8 @@ func TestExportCmd_FilterFlagsReachTheServer(t *testing.T) {
 	if run.err != nil {
 		t.Fatalf("unexpected error: %v", run.err)
 	}
-	if run.paths[0] != "/api/v1/traces/export" {
-		t.Errorf("path = %q, want /api/v1/traces/export", run.paths[0])
+	if run.paths[0] != "/traces/export" {
+		t.Errorf("path = %q, want /traces/export", run.paths[0])
 	}
 	q := run.requests[0]
 	for key, want := range map[string]string{

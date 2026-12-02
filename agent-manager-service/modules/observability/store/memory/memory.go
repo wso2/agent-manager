@@ -39,7 +39,10 @@ type Store struct {
 	queries int
 }
 
-var _ store.TraceStore = (*Store)(nil)
+var (
+	_ store.TraceStore       = (*Store)(nil)
+	_ store.NewestSpanReader = (*Store)(nil)
+)
 
 // New returns an empty Store.
 func New() *Store {
@@ -76,6 +79,23 @@ func (m *Store) DeleteAgent(_ context.Context, orgID, agentID string) error {
 	clear(m.entries[len(kept):])
 	m.entries = kept
 	return nil
+}
+
+// NewestSpan returns the start of the newest stored span from from to to.
+func (m *Store) NewestSpan(_ context.Context, from, to time.Time) (time.Time, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.queries++
+
+	var newest time.Time
+	for _, e := range m.entries {
+		for _, d := range e.spans {
+			if inWindow(d.StartTime, from, to) && d.StartTime.After(newest) {
+				newest = d.StartTime
+			}
+		}
+	}
+	return newest, nil
 }
 
 // QueryTraces lists the Scope's traces in the window. A trace stored with

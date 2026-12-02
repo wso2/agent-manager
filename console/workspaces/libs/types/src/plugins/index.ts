@@ -321,6 +321,12 @@ export const PLUGIN_MOUNT_POINTS = {
   agentOverviewEnvironment: "agent-overview-environment",
   /** The side column of a project's overview. Props: ProjectOverviewPanelProps. */
   projectOverviewSide: "project-overview-side",
+  /**
+   * The Set up agent drawer, after its API key step: what a module needs the
+   * agent to do with the key, one panel after another in `order`. Props:
+   * SetupAgentStepsPanelProps.
+   */
+  setupAgentSteps: "setup-agent-steps",
 } as const;
 
 export type PluginContribution =

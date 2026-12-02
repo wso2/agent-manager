@@ -361,6 +361,7 @@ jobs:
         package:
           - amp-api
           - amp-console
+          - amp-observability
     steps:
       # Skip packages that do not exist yet.
       - name: Check if package ${{ matrix.package }} exists

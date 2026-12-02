@@ -445,6 +445,24 @@ func TestUpgradeOnMigrate(t *testing.T) {
 			err = modhost.NewWith(g, d.driver, quiet, []modkit.Module{older}).CheckSchema(ctx)
 			require.Error(t, err)
 			assert.Contains(t, err.Error(), "newer than this build")
+
+			// And a new migration that sorts before an applied one.
+			early := &testModule{manifest: next.manifest, migrations: rawSQL(map[string]string{
+				"000_early.sql":  "CREATE TABLE mod_t_upgrade_early (id INTEGER);\n",
+				"001_notes.sql":  v1["001_notes.sql"],
+				"002_author.sql": v2["002_author.sql"],
+			})}
+			err = modhost.NewWith(g, d.driver, quiet, []modkit.Module{early}).CheckSchema(ctx)
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), "sorts before the applied migration 002_author")
+
+			// amp migrate refuses all three as the server does, applying nothing.
+			for name, m := range map[string]*testModule{"edited": edited, "newer": older, "early": early} {
+				_, err := modhost.NewWith(g, d.driver, quiet, []modkit.Module{m}).Migrate(ctx)
+				assert.Error(t, err, name)
+			}
+			assert.False(t, g.Migrator().HasTable("mod_t_upgrade_early"))
+			assert.EqualValues(t, 2, count(t, g, `SELECT count(*) FROM module_migrations WHERE module = 't-upgrade'`))
 		})
 	}
 }

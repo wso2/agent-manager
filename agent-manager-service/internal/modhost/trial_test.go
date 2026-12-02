@@ -29,27 +29,28 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 )
 
-// plainModule activates with nothing.
-type plainModule struct{ name string }
+// plainModule activates with nothing, or fails with err.
+type plainModule struct {
+	name string
+	err  error
+}
 
 func (m plainModule) Manifest() modkit.Manifest {
 	return modkit.Manifest{Name: m.name, Version: "1.0.0", CoreAPI: modkit.CoreAPIVersion}
 }
-func (plainModule) Migrations() fs.FS                              { return nil }
-func (plainModule) UI() fs.FS                                      { return nil }
-func (plainModule) Activate(context.Context, modkit.Runtime) error { return nil }
+func (plainModule) Migrations() fs.FS                                { return nil }
+func (plainModule) UI() fs.FS                                        { return nil }
+func (m plainModule) Activate(context.Context, modkit.Runtime) error { return m.err }
 
-// A target the replica leaves out for its store fails the trial, though the
-// trial never activates it.
-func TestTrialRefusesATargetLeftOut(t *testing.T) {
-	h := NewWith(nil, "sqlite", slog.New(slog.DiscardHandler), []modkit.Module{plainModule{"t-a"}})
-	next := map[string]string{"t-a": StateActive}
+// A target that fails to activate fails the trial.
+func TestTrialRefusesATargetThatFailsToActivate(t *testing.T) {
+	h := NewWith(nil, "sqlite", slog.New(slog.DiscardHandler), []modkit.Module{plainModule{name: "t-a"}, plainModule{name: "t-b", err: errors.New("boom")}})
 
-	_, err := h.trial(context.Background(), next, []string{"t-a"}, nil)
+	_, err := h.trial(context.Background(), map[string]string{"t-a": StateActive}, []string{"t-a"})
 	require.NoError(t, err)
 
-	_, err = h.trial(context.Background(), next, []string{"t-a"}, map[string]error{"t-a": errors.New("store down")})
+	_, err = h.trial(context.Background(), map[string]string{"t-a": StateActive, "t-b": StateActive}, []string{"t-b"})
 	var re *ResolveError
 	require.ErrorAs(t, err, &re)
-	assert.Equal(t, "t-a failed to activate: store down", re.Msg)
+	assert.Equal(t, "t-b failed to activate: boom", re.Msg)
 }

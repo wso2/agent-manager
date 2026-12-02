@@ -115,6 +115,14 @@ build: ## Build bin/amp and bin/amp-core, with the console when `make console-em
 	for d in amp amp-core; do go build -tags "$$tags" -o bin/$$d ./cmd/$$d || exit 1; done; \
 	echo "built bin/amp and bin/amp-core (tags: $${tags:-none})"
 
+.PHONY: build-observability
+build-observability: ## Build bin/amp-observability, the observability data plane.
+	go build -o bin/amp-observability ./cmd/amp-observability
+
+.PHONY: image-observability
+image-observability: ## Build the observability data plane's image, amp-observability:lite.
+	docker build -f cmd/amp-observability/Dockerfile -t amp-observability:lite .
+
 .PHONY: lint
 lint: ## Lint code.
 	bash scripts/lint.sh
