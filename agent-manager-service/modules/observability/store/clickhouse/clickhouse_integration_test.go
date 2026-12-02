@@ -732,9 +732,9 @@ func (e testEnv) queryService(t *testing.T) (core querytest.Signer, get func(pat
 	}
 }
 
-// TestQueryServiceFiltersAndPages runs a filter and cursor paging through
-// observability-query over the reader login; another organization's cursor is
-// refused.
+// TestQueryServiceFiltersAndPages runs a filter, cursor paging and a trace's
+// status through observability-query over the reader login; another
+// organization's cursor is refused.
 func TestQueryServiceFiltersAndPages(t *testing.T) {
 	e := clickhouseEnv(t)
 	start := time.Date(2026, 11, 1, 1, 0, 0, 0, time.UTC)
@@ -764,6 +764,9 @@ func TestQueryServiceFiltersAndPages(t *testing.T) {
 	type page struct {
 		Traces []struct {
 			TraceID string `json:"traceId"`
+			Status  *struct {
+				ErrorCount int `json:"errorCount"`
+			} `json:"status"`
 		} `json:"traces"`
 		Pagination struct {
 			Total      *int   `json:"total"`
@@ -787,8 +790,9 @@ func TestQueryServiceFiltersAndPages(t *testing.T) {
 		return out
 	}
 
-	if got := ids(list("status=error", acme)); !slices.Equal(got, []string{"qp-acme-1"}) {
-		t.Errorf("status=error listed %v, want qp-acme-1", got)
+	failed := list("status=error", acme)
+	if got := ids(failed); !slices.Equal(got, []string{"qp-acme-1"}) || failed.Traces[0].Status == nil || failed.Traces[0].Status.ErrorCount != 1 {
+		t.Errorf("status=error listed %v, want qp-acme-1 with errorCount 1", got)
 	}
 	var all []string
 	q := "limit=2"
