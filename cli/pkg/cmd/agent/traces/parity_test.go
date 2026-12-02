@@ -106,7 +106,7 @@ var (
 
 // consoleParamFlags maps each console trace-list param to the CLI flags that send
 // it. Keep it in step with TRACE_FILTER_KEYS in
-// console/workspaces/pages/traces/src/traceFilters.ts and the window, sortOrder,
+// console/workspaces/ui-modules/ai-observability/pages/traces/src/traceFilters.ts and the window, sortOrder,
 // limit and cursor handling in Traces.Component.tsx.
 var consoleParamFlags = []struct {
 	param string
@@ -443,6 +443,76 @@ func TestListTraces_JSONCursorPages(t *testing.T) {
 	if _, ok := data["nextCursor"]; ok {
 		t.Errorf("last page carries nextCursor: %v", data)
 	}
+}
+
+// queryPagingServer serves ids in pages of limit as observability-query
+// does: paging in a pagination object, with the total, and a cursor while more remain.
+func queryPagingServer(ids []string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		limit, _ := strconv.Atoi(q.Get("limit"))
+		from := 0
+		if c := q.Get("cursor"); c != "" {
+			n, err := strconv.Atoi(strings.TrimPrefix(c, "q"))
+			if err != nil {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusBadRequest)
+				_ = json.NewEncoder(w).Encode(observersvc.ErrorResponse{Error: "error", Message: "invalid cursor"})
+				return
+			}
+			from = n
+		}
+		to := min(from+limit, len(ids))
+		traces := []map[string]any{}
+		for _, id := range ids[from:to] {
+			traces = append(traces, map[string]any{"traceId": id})
+		}
+		pagination := map[string]any{"limit": limit, "total": len(ids)}
+		if to < len(ids) {
+			pagination["nextCursor"] = "q" + strconv.Itoa(to)
+		}
+		serve(map[string]any{"traces": traces, "pagination": pagination})(w, r)
+	}
+}
+
+// amctl pages observability-query's list by its nextCursor and reports its total.
+func TestListTraces_PagesTheQueryServicesCursor(t *testing.T) {
+	ids := []string{"trace-a", "trace-b", "trace-c"}
+	args := append(slices.Clone(listArgs), "--limit", "2", "--start", testStart, "--end", testEnd)
+	var got []any
+	var cursor string
+	for page := 1; page <= 2; page++ {
+		run := runAmctl(t, queryPagingServer(ids), true, append(slices.Clone(args), cursorArgs(cursor)...)...)
+		if run.err != nil {
+			t.Fatalf("page %d: %v", page, run.err)
+		}
+		data, _ := decodeEnvelope(t, run.out)["data"].(map[string]any)
+		if data["totalCount"] != float64(3) {
+			t.Errorf("page %d totalCount = %v, want 3", page, data["totalCount"])
+		}
+		traces, _ := data["traces"].([]any)
+		got = append(got, traces...)
+		cursor, _ = data["nextCursor"].(string)
+		if (page == 1) != (cursor != "") {
+			t.Errorf("page %d nextCursor = %q", page, cursor)
+		}
+	}
+	if len(got) != 3 || got[2].(map[string]any)["traceId"] != "trace-c" {
+		t.Errorf("paged %v, want every trace once", got)
+	}
+	run := runAmctl(t, queryPagingServer(ids), false, append(slices.Clone(listArgs), "--cursor", "not-a-cursor")...)
+	var flagErr *cmdutil.FlagError
+	if !errors.As(run.err, &flagErr) || !strings.Contains(run.err.Error(), "--cursor") {
+		t.Errorf("err = %v, want a flag error naming --cursor", run.err)
+	}
+}
+
+// cursorArgs is --cursor c, or nothing for the first page.
+func cursorArgs(c string) []string {
+	if c == "" {
+		return nil
+	}
+	return []string{"--cursor", c}
 }
 
 // A cursor the server rejects is a flag error naming --cursor.

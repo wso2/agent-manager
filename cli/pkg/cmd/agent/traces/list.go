@@ -203,7 +203,8 @@ func runListTraces(ctx context.Context, o *ListTracesOptions) error {
 // isInvalidCursor reports whether the server rejected the request's cursor.
 func isInvalidCursor(err error) bool {
 	var herr *observersvc.HTTPError
-	// Must match the message in agent-manager-observer/handlers/handlers.go.
+	// Must match the message in agent-manager-observer/handlers/handlers.go and
+	// agent-manager-service/modules/observability/query/handlers.go (fail).
 	return errors.As(err, &herr) && herr.StatusCode == http.StatusBadRequest &&
 		herr.Body != nil && herr.Body.Message == "invalid cursor"
 }
@@ -474,18 +475,21 @@ func matchesFullCondition(tr observersvc.FullTrace) bool {
 	return false
 }
 
-// traceStatus is error when the trace has errors, else ok.
+// traceStatus is error when the trace has errors, ok when it has none, or "-" when unset.
 func traceStatus(status *observersvc.TraceStatus) string {
-	if status != nil && status.ErrorCount > 0 {
+	switch {
+	case status == nil:
+		return "-"
+	case status.ErrorCount > 0:
 		return "error"
 	}
 	return "ok"
 }
 
-// tokenCount is the trace's total tokens, or 0 when unset.
+// tokenCount is the trace's total tokens, or "-" when unset.
 func tokenCount(usage *observersvc.TokenUsage) string {
 	if usage == nil {
-		return "0"
+		return "-"
 	}
 	return fmt.Sprintf("%d", usage.TotalTokens)
 }

@@ -592,3 +592,50 @@ func TestListTraces_OmitsUnsetMissingAndCursor(t *testing.T) {
 		t.Fatalf("ListTraces: %v", err)
 	}
 }
+
+// observability-query sends its paging in a pagination object; the client
+// reads it into the observer's fields, counting the page when no total is sent.
+func TestTraceResponses_ReadTheQueryServicesPagination(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/traces":
+			if r.URL.Query().Get("cursor") == "c2" {
+				_, _ = w.Write([]byte(`{"traces":[{"traceId":"b"}],"pagination":{"limit":1}}`))
+				return
+			}
+			_, _ = w.Write([]byte(`{"traces":[{"traceId":"a"}],"pagination":{"limit":1,"total":2,"nextCursor":"c2","lookedBackTo":"2026-11-01T09:40:00Z","truncated":true}}`))
+		case "/traces/export":
+			_, _ = w.Write([]byte(`{"traces":[],"pagination":{"limit":100,"total":3}}`))
+		case "/traces/a/spans":
+			_, _ = w.Write([]byte(`{"spans":[],"pagination":{"limit":10,"total":4}}`))
+		default:
+			t.Errorf("path = %q", r.URL.Path)
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+
+	c, err := NewClient(srv.URL, WithAPIPrefix(""))
+	if err != nil {
+		t.Fatalf("NewClient: %v", err)
+	}
+	ctx := context.Background()
+	list, err := c.ListTraces(ctx, &ListTracesParams{})
+	if err != nil || len(list.Traces) != 1 || list.TotalCount != 2 || list.NextCursor != "c2" ||
+		!list.Truncated || list.LookedBackTo != "2026-11-01T09:40:00Z" {
+		t.Errorf("ListTraces = %+v, %v", list, err)
+	}
+	next, err := c.ListTraces(ctx, &ListTracesParams{Cursor: list.NextCursor})
+	if err != nil || len(next.Traces) != 1 || next.TotalCount != 1 || next.NextCursor != "" || next.Truncated {
+		t.Errorf("ListTraces(cursor) = %+v, %v; want the last page, counted", next, err)
+	}
+	export, err := c.ExportTraces(ctx, &ExportTracesParams{})
+	if err != nil || export.TotalCount != 3 {
+		t.Errorf("ExportTraces = %+v, %v; want total 3", export, err)
+	}
+	spans, err := c.GetTraceSpans(ctx, "a", &GetTraceSpansParams{})
+	if err != nil || spans.TotalCount != 4 {
+		t.Errorf("GetTraceSpans = %+v, %v; want total 4", spans, err)
+	}
+}
