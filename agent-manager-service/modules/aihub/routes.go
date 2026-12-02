@@ -1,0 +1,84 @@
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
+//
+// Choreo Labs LLC licenses this file to you under the Apache License,
+// Version 2.0 (the "License"); you may not use this file except
+// in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing,
+// software distributed under the License is distributed on an
+// "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+// KIND, either express or implied.  See the License for the
+// specific language governing permissions and limitations
+// under the License.
+
+package aihub
+
+import (
+	"log/slog"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/wso2/agent-manager/agent-manager-service/modkit"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aihub/portalperm"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
+)
+
+// routeOptions are the options of routes that do more than need their
+// permission. Registering, changing and removing a portal sets the shared key
+// the portal trusts, so those routes are audited fail-closed; the connection
+// check names its action.
+var routeOptions = map[string][]modkit.RouteOption{
+	"POST /api-portals":                  {modkit.AuditFailClosed()},
+	"PUT /api-portals/{portalHandle}":    {modkit.AuditFailClosed()},
+	"DELETE /api-portals/{portalHandle}": {modkit.AuditFailClosed()},
+	// The portal page checks the connection on every view: one record per caller every 15
+	// minutes is enough.
+	"POST /api-portals/{portalHandle}/check-connection": {modkit.Audit(ActionCheckPortal), modkit.AuditCoalesce(15 * time.Minute)},
+}
+
+// RegisterRoutes mounts the API portal registry, below /m/ai-hub.
+func RegisterRoutes(rr Router, c Controller) {
+	rr.HandleFuncWithValidationAndAuthz("GET /api-portals", portalperm.PortalsRead, c.ListAPIPortals)
+	rr.HandleFuncWithValidationAndAuthz("POST /api-portals", portalperm.PortalsCreate, c.CreateAPIPortal)
+	rr.HandleFuncWithValidationAndAuthz("GET /api-portals/{portalHandle}", portalperm.PortalsRead, c.GetAPIPortal)
+	rr.HandleFuncWithValidationAndAuthz("PUT /api-portals/{portalHandle}", portalperm.PortalsUpdate, c.UpdateAPIPortal)
+	rr.HandleFuncWithValidationAndAuthz("DELETE /api-portals/{portalHandle}", portalperm.PortalsDelete, c.DeleteAPIPortal)
+	rr.HandleFuncWithValidationAndAuthz("POST /api-portals/{portalHandle}/check-connection", portalperm.PortalsRead,
+		c.CheckAPIPortalConnection)
+}
+
+// Router registers the module's routes.
+type Router interface {
+	HandleFuncWithValidationAndAuthz(pattern string, perm string, h http.HandlerFunc)
+}
+
+// NewModuleRouter mounts routes on the module runtime with rt.Handle.
+func NewModuleRouter(rt modkit.Runtime) Router { return moduleRouter{rt} }
+
+type moduleRouter struct{ rt modkit.Runtime }
+
+func (m moduleRouter) HandleFuncWithValidationAndAuthz(pattern string, perm string, h http.HandlerFunc) {
+	method, path, _ := strings.Cut(pattern, " ")
+	if method != http.MethodGet {
+		h = m.ensureOrg(h)
+	}
+	m.rt.Handle(method, path, portalperm.Short(perm), h, routeOptions[pattern]...)
+}
+
+// ensureOrg creates the caller's organization in the core, with its default
+// environment, before a write route stores the organization's first rows, as
+// the core's own write routes do.
+func (m moduleRouter) ensureOrg(h http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if _, err := m.rt.Core().EnsureOrg(r.Context(), modkit.OrgID(r.Context())); err != nil {
+			slog.ErrorContext(r.Context(), "failed to ensure the organization", "error", err)
+			httpx.WriteErrorResponse(w, http.StatusInternalServerError, "Failed to resolve the organization")
+			return
+		}
+		h(w, r)
+	}
+}

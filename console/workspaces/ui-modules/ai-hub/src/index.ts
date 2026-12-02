@@ -18,18 +18,20 @@
 
 // AI Hub UI module, for the backend `ai-hub` module. Lists the module's page plugins;
 // the console registers modules, and the server turns a whole module or a single page on or off
-// (GET /api/v1/ui-manifest lists "ai-hub/subscription-plans" while the backend module is
-// active and the caller may read plans).
+// (GET /api/v1/ui-manifest lists "ai-hub/subscription-plans" and "ai-hub/api-portals" while the
+// backend module is active and the caller may read them).
 //
 // Import only each page package's `/plugin` entry: the package root pulls in its page components
 // and would put them in the shell's main chunk.
 import { PLUGIN_API_VERSION, type UIModuleManifest } from "@agent-management-platform/types";
 import { subscriptionPlansPlugin } from "@agent-management-platform/subscription-plans/plugin";
+import { apiPortalsPlugin } from "@agent-management-platform/api-portals/plugin";
 
 export const aihubModule: UIModuleManifest = {
   id: "ai-hub",
   name: "AI Hub",
-  description: "The catalog where MCP servers and agents are offered, and the subscription plans they offer.",
+  description:
+    "The catalog where MCP servers and agents are offered: the subscription plans they offer, and the API portals they are published to.",
   apiVersion: PLUGIN_API_VERSION,
-  plugins: [subscriptionPlansPlugin],
+  plugins: [subscriptionPlansPlugin, apiPortalsPlugin],
 };

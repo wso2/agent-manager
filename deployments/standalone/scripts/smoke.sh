@@ -162,6 +162,8 @@ check traces-not-installed 404 "$(code "${A[@]}" "$OBS?project=$P&agent=$AG&$WIN
 check traces-export-not-installed 404 "$(code "${A[@]}" "$OBS/export?project=$P&agent=$AG&$WINDOW")"
 check trace-spans-not-installed 404 "$(code "${A[@]}" "$OBS/t/spans?$WINDOW")"
 check trace-span-not-installed 404 "$(code "${A[@]}" "$OBS/t/spans/s")"
+# The AI Hub module is compiled into amp but not installed by default.
+check ai-hub-not-installed 404 "$(code "${A[@]}" "$API/m/ai-hub/api-portals")"
 check workload-heartbeat-bad 401 "$(code -k -X POST "$INT/api/internal/v1/workloads/heartbeat" -d '{"credential":"x.y","protocol":"p/v1"}')"
 
 check agent-delete 204 "$(code "${A[@]}" -X DELETE "$AGS/$AG?project=$P")"

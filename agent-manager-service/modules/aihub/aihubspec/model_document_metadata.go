@@ -20,15 +20,15 @@ var _ MappedNullable = &DocumentMetadata{}
 
 // DocumentMetadata struct for DocumentMetadata
 type DocumentMetadata struct {
-	// The plan's handle: lowercase letters, digits and hyphens, starting and ending with a letter or digit. It can't change.
+	// The handle of the plan or API portal: lowercase letters, digits and hyphens, starting and ending with a letter or digit. It can't change.
 	Name string `json:"name"`
-	// Server-assigned ID; gateways know the plan by it.
+	// Server-assigned ID; gateways know a plan by it.
 	Uid               *string    `json:"uid,omitempty"`
 	CreationTimestamp *time.Time `json:"creationTimestamp,omitempty"`
 	UpdateTimestamp   *time.Time `json:"updateTimestamp,omitempty"`
-	// Subject that created the plan; empty for a plan copied in from the developer portal.
+	// Subject that created the resource; empty for a plan copied in from the developer portal.
 	CreatedBy *string `json:"createdBy,omitempty"`
-	// Where the plan was made: `ai-control-plane` for a plan made here, or the name of the developer portal that copied it in.
+	// Plans only: where the plan was made, `ai-control-plane` for a plan made here, or the name of the developer portal that copied it in.
 	Origin *string `json:"origin,omitempty"`
 }
 

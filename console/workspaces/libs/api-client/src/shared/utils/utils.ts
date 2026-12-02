@@ -35,6 +35,9 @@ export const moduleBase = (module: string): string => `/m/${module}`;
 /** The AI Gateway module's API. */
 export const GATEWAY_BASE = moduleBase('ai-gateway');
 
+/** The AI Hub module's API. */
+export const PORTAL_BASE = moduleBase('ai-hub');
+
 export function encodeRequired(value: string | undefined, label: string): string {
   if (!value) {
     throw new Error(`Missing required parameter: ${label}`);

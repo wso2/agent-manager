@@ -20,9 +20,11 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aihub/portalperm"
 )
 
-// The short names the routes use are the manifest's permissions.
+// The short names the routes use are the manifest's permissions: the plans' and publishing's.
 func TestPermissionNamesMatchManifest(t *testing.T) {
 	mf := Module().Manifest()
 	var names []string
@@ -30,10 +32,14 @@ func TestPermissionNamesMatchManifest(t *testing.T) {
 		names = append(names, p.Name)
 	}
 	assert.Equal(t, Name, mf.Name)
-	assert.ElementsMatch(t, []string{
+	want := []string{
 		PermPlanRead, PermPlanCreate, PermPlanUpdate, PermPlanDelete,
 		PermWebhookSecretRead, PermWebhookSecretCreate, PermWebhookSecretRotate, PermWebhookSecretDelete,
-	}, names)
+	}
+	for _, a := range portalperm.Actions {
+		want = append(want, a.Name)
+	}
+	assert.ElementsMatch(t, want, names)
 }
 
 // The module ships no UI of its own (the console builds it in) and its migrations from schema/.
