@@ -10,7 +10,9 @@ description: >
 
   amp-api is built without the embedded console unless `console` is true.
   With `distribution: amp-core` it is the core binary instead, with no AI
-  Gateway (docker-compose.core.yml).
+  Gateway (docker-compose.core.yml). The images the stack pulls are pulled
+  first, with retries, so a registry's rate limit or dropped connection only
+  delays the job.
 inputs:
   distribution:
     description: Which binary amp-api runs, "amp" (everything) or "amp-core" (no modules).
@@ -47,9 +49,7 @@ inputs:
       (docker-compose.observability.yml, docker-compose.observability-build.yml
       and docker-compose.observability-clickhouse.yml), as `make
       up-observability` runs it: amp-api starts first, the observability
-      module is installed, then the rest starts. The images it pulls are
-      pulled first, with retries, so a Docker Hub rate limit only delays the
-      job.
+      module is installed, then the rest starts.
     required: false
     default: "false"
 runs:
@@ -102,21 +102,22 @@ runs:
         if [ "$OBSERVABILITY" = "true" ]; then
           COMPOSE_FILE="$COMPOSE_FILE:docker-compose.observability.yml:docker-compose.observability-build.yml:docker-compose.observability-clickhouse.yml"
           export COMPOSE_PROFILES=observability
-          # The images Compose would pull (none it builds), with retries:
-          # anonymous Docker Hub pulls from shared runner addresses are rate
-          # limited.
-          docker compose config --format json | jq -r '
-            [.services[] | select(.build) | .image] as $built
-            | .services[] | select(.build == null and .pull_policy != "never") | .image
-            | select(. as $i | $built | index($i) | not)' | sort -u |
-          while read -r image; do
-            for delay in 15 30 60 120 0; do
-              if docker pull -q "$image"; then break; fi
-              if [ "$delay" -eq 0 ]; then echo "::error::Could not pull $image"; exit 1; fi
-              echo "Pull of $image failed; retrying in ${delay}s"
-              sleep "$delay"
-            done
+        fi
+        # The images Compose would pull (none it builds), with retries: a
+        # registry can rate limit a shared runner address or drop a pull.
+        docker compose config --format json | jq -r '
+          [.services[] | select(.build) | .image] as $built
+          | .services[] | select(.build == null and .pull_policy != "never") | .image
+          | select(. as $i | $built | index($i) | not)' | sort -u |
+        while read -r image; do
+          for delay in 15 30 60 120 0; do
+            if docker pull -q "$image"; then break; fi
+            if [ "$delay" -eq 0 ]; then echo "::error::Could not pull $image"; exit 1; fi
+            echo "Pull of $image failed; retrying in ${delay}s"
+            sleep "$delay"
           done
+        done
+        if [ "$OBSERVABILITY" = "true" ]; then
           docker compose build amp-api observability-init
           # The credential step needs the module installed.
           up amp-api
