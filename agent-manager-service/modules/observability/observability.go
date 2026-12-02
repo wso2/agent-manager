@@ -23,12 +23,10 @@ import (
 	"embed"
 	"io/fs"
 	"net/http"
-	"slices"
 	"time"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/obsproto"
-	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/store/clickhouse"
 )
 
 const (
@@ -54,8 +52,6 @@ func New() modkit.Module {
 
 type module struct{}
 
-var _ modkit.ExternalMigrator = module{}
-
 func (module) Manifest() modkit.Manifest {
 	return modkit.Manifest{
 		Name:        Name,
@@ -77,7 +73,7 @@ func (module) Manifest() modkit.Manifest {
 			{ID: "ai-observability/traces", Permission: PermTracesRead},
 		}},
 		Workloads: workloads,
-		Settings:  slices.Concat(controlSettings, storeSettings),
+		Settings:  controlSettings,
 	}
 }
 
@@ -102,17 +98,6 @@ var workloads = []modkit.WorkloadSpec{
 	},
 }
 
-// storeSettings are the trace store's settings.
-var storeSettings = []modkit.Setting{
-	{Key: "clickhouse.url", Description: "ClickHouse HTTP URL traces are read from; unset, traces come from an empty in-memory store."},
-	{Key: "clickhouse.database", Default: clickhouse.DefaultDatabase, Description: "The database the span table is in. users.xml grants on otel; edit its grants for another name."},
-	{Key: "clickhouse.user", Description: "The reader login; required with url."},
-	{Key: "clickhouse.password", Description: "The reader login's password.", Secret: true},
-	{Key: "clickhouse.migrator-user", Description: "The login that applies the schema; used only by `amp migrate`."},
-	{Key: "clickhouse.migrator-password", Description: "The migrator login's password.", Secret: true},
-	{Key: "clickhouse.ttl-days", Default: "30", Description: "Days ClickHouse keeps spans; applied by `amp migrate`. A change applies only to spans written or merged after the next `amp migrate`."},
-}
-
 //go:embed migrations
 var migrations embed.FS
 
@@ -132,6 +117,7 @@ func (module) UI() fs.FS { return nil }
 func (module) OpenAPI() []byte { return openAPI }
 
 func (module) Activate(_ context.Context, rt modkit.Runtime) error {
+	warnStoreSettings(rt.Config, rt.Logger())
 	setup, err := agentSetup(rt.Config)
 	if err != nil {
 		return err

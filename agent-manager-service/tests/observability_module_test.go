@@ -112,7 +112,9 @@ func newObsWorld(t *testing.T) obsWorld {
 		cancel()
 		coreext.Set(nil)
 		rbac.SetCurrent(rbac.NewRegistry())
-		_ = host.Uninstall(context.Background(), observability.Name, false)
+		// Purged, so the next test finds no queued deletes, reports or
+		// live credentials of this one.
+		_ = host.Uninstall(audit.WithRecorder(context.Background(), audit.NewNoopRecorder()), observability.Name, true)
 	})
 	return w
 }
@@ -385,7 +387,8 @@ func TestObservabilitySpanDeletes(t *testing.T) {
 	}
 	queued := func() map[string]string {
 		var rows []struct{ OrgID, AgentID string }
-		require.NoError(t, w.db.Table("mod_observability_span_deletes").Select("org_id, agent_id").Scan(&rows).Error)
+		require.NoError(t, w.db.Table("mod_observability_span_deletes").Select("org_id, agent_id").
+			Where("org_id IN ?", []string{w.a.id, w.b.id}).Scan(&rows).Error)
 		out := map[string]string{}
 		for _, r := range rows {
 			out[r.OrgID] = r.AgentID

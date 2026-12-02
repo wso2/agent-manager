@@ -25,9 +25,9 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/store"
 )
 
-// Setting documents one data-plane setting: Key as the data plane reads it
-// ("clickhouse.url"), set as MODULE_OBSERVABILITY_<KEY> (EnvName), or in the
-// settings file of the command that reads it.
+// Setting documents one data-plane setting: Key as the data plane reads it,
+// set as MODULE_OBSERVABILITY_<KEY> (EnvName) or in the settings file of the
+// command that reads it.
 type Setting struct {
 	Key         string
 	Default     string

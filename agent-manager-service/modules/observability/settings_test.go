@@ -17,61 +17,32 @@
 package observability
 
 import (
-	"sort"
+	"slices"
 	"testing"
-
-	"github.com/stretchr/testify/assert"
 )
 
-// funcRuntime answers Config with get.
-type funcRuntime struct {
-	configRuntime
-	get func(string) string
-}
-
-func (r funcRuntime) Config(key string) string { return r.get(key) }
-
-// TestEverySettingIsDocumented:the manifest's Settings are exactly the keys
-// the module reads, so the configuration reference stays complete.
+// TestEverySettingIsDocumented: the manifest's Settings are exactly the keys
+// the module reads, so the configuration reference stays complete. The
+// module reads only its control settings; the data plane's are its own.
 func TestEverySettingIsDocumented(t *testing.T) {
-	read := map[string]bool{}
-	get := func(key string) string {
-		read[key] = true
-		switch key {
-		case "clickhouse.url":
-			return "http://clickhouse:8123"
-		case "clickhouse.ttl-days":
-			return "30"
-		case "otlp-endpoint", "query-url":
-			return "http://localhost:1"
-		}
-		return "x"
+	var read []string
+	_, err := agentSetup(func(key string) string {
+		read = append(read, key)
+		return ""
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
-	_, err := agentSetup(get)
-	assert.NoError(t, err)
-	for _, apply := range []bool{true, false} {
-		_, err := (module{}).ExternalSchema(get, apply)
-		assert.NoError(t, err)
-	}
-
-	documented := map[string]bool{}
+	var documented []string
 	for _, s := range (module{}).Manifest().Settings {
-		documented[s.Key] = true
-		assert.NotEmpty(t, s.Description, s.Key)
-	}
-	var missing, stale []string
-	for k := range read {
-		if !documented[k] {
-			missing = append(missing, k)
+		documented = append(documented, s.Key)
+		if s.Description == "" {
+			t.Errorf("%s has no description", s.Key)
 		}
 	}
-	for k := range documented {
-		if !read[k] {
-			stale = append(stale, k)
-		}
+	slices.Sort(read)
+	slices.Sort(documented)
+	if !slices.Equal(read, documented) {
+		t.Errorf("read %v, documented %v", read, documented)
 	}
-	sort.Strings(missing)
-	sort.Strings(stale)
-	assert.Empty(t, missing, "settings the module reads but does not document")
-	assert.Empty(t, stale, "documented settings the module does not read")
 }

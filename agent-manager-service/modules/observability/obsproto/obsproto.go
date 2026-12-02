@@ -130,7 +130,7 @@ type DoneRequest struct {
 
 // Report is observability-query's view of the trace store: aggregates only.
 type Report struct {
-	// Store names the store ("clickhouse").
+	// Store names the store, as its backend names itself.
 	Store string `json:"store"`
 	// StoreReachable is whether the store answered the last check; absent
 	// when the store has none.
