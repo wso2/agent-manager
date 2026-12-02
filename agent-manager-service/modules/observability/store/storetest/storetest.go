@@ -44,6 +44,10 @@ func Run(t *testing.T, newStore NewStore) {
 	t.Run("ListAndSpansAgreeOnATrace", func(t *testing.T) { testListAndSpansAgree(t, newStore) })
 	t.Run("SpansByTrace", func(t *testing.T) { testSpansByTrace(t, newStore) })
 	t.Run("NewestSpan", func(t *testing.T) { testNewestSpan(t, newStore) })
+	t.Run("Filters", func(t *testing.T) { testFilters(t, newStore) })
+	t.Run("PagingListsEveryTraceOnce", func(t *testing.T) { testPaging(t, newStore) })
+	t.Run("RareFilterFillsTheFirstPage", func(t *testing.T) { testRareFilter(t, newStore) })
+	t.Run("InvalidCursor", func(t *testing.T) { testInvalidCursor(t, newStore) })
 }
 
 // testNewestSpan: a store with a newest-span method finds the newest span of
