@@ -263,9 +263,9 @@ func TestReservedModelContext(t *testing.T) {
 func TestRefuseBoundRemoval(t *testing.T) {
 	model, kept, dropped := uuid.New(), uuid.New(), uuid.New()
 	s := &ModelDeploymentService{}
-	s.SetBindingCheck(func(_ context.Context, _ string, _ uuid.UUID, gatewayID string) ([]string, error) {
+	s.SetBindingCheck(func(_ context.Context, _ string, _ uuid.UUID, gatewayID string) ([]gwerr.BoundAgentUse, error) {
 		if gatewayID == dropped.String() {
-			return []string{"support-agent/support-llm"}, nil
+			return []gwerr.BoundAgentUse{{AgentName: "support-agent", ProjectName: "care", ConfigurationName: "support-llm"}}, nil
 		}
 		return nil, nil
 	})
@@ -276,8 +276,11 @@ func TestRefuseBoundRemoval(t *testing.T) {
 		t.Fatalf("keeping both gateways: %v", err)
 	}
 	err := s.refuseBoundRemoval(ctx, "org", model, current, []*gwmodels.Gateway{{UUID: kept}})
-	if !errors.Is(err, gwerr.ErrModelInUse) || !strings.Contains(err.Error(), "support-agent/support-llm") {
-		t.Fatalf("dropping the bound gateway: got %v, want ErrModelInUse naming the agent", err)
+	var bound *gwerr.BoundAgentsError
+	if !errors.As(err, &bound) || !errors.Is(err, gwerr.ErrModelInUse) || !bound.NoForce || len(bound.Uses) != 1 ||
+		bound.Uses[0].ProjectName != "care" || !strings.Contains(err.Error(), "support-agent/support-llm") ||
+		strings.Contains(err.Error(), "force=true") {
+		t.Fatalf("dropping the bound gateway: got %v, want MODEL_IN_USE listing the agent, not forceable", err)
 	}
 	if err := s.refuseBoundRemoval(ctx, "org", model, current, nil); !errors.Is(err, gwerr.ErrModelInUse) {
 		t.Fatalf("undeploying everywhere: got %v, want ErrModelInUse", err)
@@ -297,9 +300,9 @@ func boundModelService(m1 uuid.UUID) *ModelService {
 	s := &ModelService{repo: repo}
 	s.SetBindingLookup(func(context.Context, string) ([]ModelBindingUse, error) {
 		return []ModelBindingUse{
-			{ModelID: m1, Endpoint: "openai", AgentID: "support-agent", Config: "llm"},
-			{ModelID: m1, Endpoint: "partners", AgentID: "billing-agent", Config: "llm"},
-			{ModelID: uuid.New(), Endpoint: "partners", AgentID: "other-agent", Config: "llm"},
+			{ModelID: m1, Model: "chat-standard", Endpoint: "openai", AgentID: "support-agent", Project: "care", Config: "llm"},
+			{ModelID: m1, Model: "chat-standard", Endpoint: "partners", AgentID: "billing-agent", Project: "billing", Config: "llm"},
+			{ModelID: uuid.New(), Model: "other", Endpoint: "partners", AgentID: "other-agent", Project: "care", Config: "llm"},
 		}, nil
 	})
 	return s
@@ -328,7 +331,7 @@ func TestModelChangeBreaksBoundAgents(t *testing.T) {
 	}
 	// Forced, the change goes through and names what it broke.
 	got, err := s.modelChangeBreaks(ctx, "org", existing, &ModelInput{ModelName: "chat-v2", Endpoints: []string{"openai"}, Force: true})
-	if err != nil || len(got) != 2 || got[0].Model != "chat-standard" {
+	if err != nil || len(got) != 2 || got[0].Model != "chat-standard" || got[0].ProjectName != "care" {
 		t.Fatalf("a forced rename: got %v, %v", got, err)
 	}
 }
@@ -498,5 +501,19 @@ func TestEndpointChangeThatStopsServingAModel(t *testing.T) {
 	if len(em.Models) != 1 || em.Models[0].Model != "chat-standard" || em.Models[0].Reason == "" ||
 		strings.HasPrefix(em.Models[0].Reason, httpx.ErrInvalidInput.Error()) {
 		t.Fatalf("models: %+v", em.Models)
+	}
+}
+
+// Deleting a Model agents are bound to is refused with them listed (agent, project, configuration), not forceable.
+func TestDeleteBoundModelListsAgents(t *testing.T) {
+	m1 := uuid.New()
+	s := boundModelService(m1)
+	err := s.DeleteModel(context.Background(), "org", m1)
+	var bound *gwerr.BoundAgentsError
+	if !errors.As(err, &bound) || !errors.Is(err, gwerr.ErrModelInUse) || !bound.NoForce || len(bound.Uses) != 2 {
+		t.Fatalf("got %v, want MODEL_IN_USE listing both agents", err)
+	}
+	if bound.Uses[0].ProjectName == "" || bound.Uses[0].AgentName == "" || strings.Contains(err.Error(), "force=true") {
+		t.Fatalf("uses %+v, message %q", bound.Uses, err.Error())
 	}
 }

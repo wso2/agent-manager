@@ -19,7 +19,9 @@ var _ MappedNullable = &BoundAgentBindingsAffectedBindingsInner{}
 
 // BoundAgentBindingsAffectedBindingsInner struct for BoundAgentBindingsAffectedBindingsInner
 type BoundAgentBindingsAffectedBindingsInner struct {
-	AgentName         string `json:"agentName"`
+	AgentName string `json:"agentName"`
+	// The agent's project, for links to the agent and its configuration routes (?project=)
+	ProjectName       string `json:"projectName"`
 	ConfigurationName string `json:"configurationName"`
 	// The Model's name (metadata.name)
 	Model string `json:"model"`
@@ -31,9 +33,10 @@ type BoundAgentBindingsAffectedBindingsInner struct {
 // This constructor will assign default values to properties that have it defined,
 // and makes sure properties required by API are set, but the set of arguments
 // will change when the set of required properties is changed
-func NewBoundAgentBindingsAffectedBindingsInner(agentName string, configurationName string, model string, endpoint string) *BoundAgentBindingsAffectedBindingsInner {
+func NewBoundAgentBindingsAffectedBindingsInner(agentName string, projectName string, configurationName string, model string, endpoint string) *BoundAgentBindingsAffectedBindingsInner {
 	this := BoundAgentBindingsAffectedBindingsInner{}
 	this.AgentName = agentName
+	this.ProjectName = projectName
 	this.ConfigurationName = configurationName
 	this.Model = model
 	this.Endpoint = endpoint
@@ -70,6 +73,30 @@ func (o *BoundAgentBindingsAffectedBindingsInner) GetAgentNameOk() (*string, boo
 // SetAgentName sets field value
 func (o *BoundAgentBindingsAffectedBindingsInner) SetAgentName(v string) {
 	o.AgentName = v
+}
+
+// GetProjectName returns the ProjectName field value
+func (o *BoundAgentBindingsAffectedBindingsInner) GetProjectName() string {
+	if o == nil {
+		var ret string
+		return ret
+	}
+
+	return o.ProjectName
+}
+
+// GetProjectNameOk returns a tuple with the ProjectName field value
+// and a boolean to check if the value has been set.
+func (o *BoundAgentBindingsAffectedBindingsInner) GetProjectNameOk() (*string, bool) {
+	if o == nil {
+		return nil, false
+	}
+	return &o.ProjectName, true
+}
+
+// SetProjectName sets field value
+func (o *BoundAgentBindingsAffectedBindingsInner) SetProjectName(v string) {
+	o.ProjectName = v
 }
 
 // GetConfigurationName returns the ConfigurationName field value
@@ -155,6 +182,7 @@ func (o BoundAgentBindingsAffectedBindingsInner) MarshalJSON() ([]byte, error) {
 func (o BoundAgentBindingsAffectedBindingsInner) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
 	toSerialize["agentName"] = o.AgentName
+	toSerialize["projectName"] = o.ProjectName
 	toSerialize["configurationName"] = o.ConfigurationName
 	toSerialize["model"] = o.Model
 	toSerialize["endpoint"] = o.Endpoint

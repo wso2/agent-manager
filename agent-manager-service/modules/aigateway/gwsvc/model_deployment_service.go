@@ -44,12 +44,22 @@ type ModelDeploymentService struct {
 	// targetKeys, when set, issues the credentials of targets on secured provider routes before a deploy.
 	targetKeys *ModelTargetKeys
 	// boundOn reports the agent configurations that reach a Model on a gateway; nil when there are none to check.
-	boundOn func(ctx context.Context, ouID string, modelID uuid.UUID, gatewayID string) ([]string, error)
+	boundOn func(ctx context.Context, ouID string, modelID uuid.UUID, gatewayID string) ([]gwerr.BoundAgentUse, error)
 }
 
 // SetBindingCheck sets the lookup of the agents bound to a Model on a gateway.
-func (s *ModelDeploymentService) SetBindingCheck(fn func(ctx context.Context, ouID string, modelID uuid.UUID, gatewayID string) ([]string, error)) {
+func (s *ModelDeploymentService) SetBindingCheck(fn func(ctx context.Context, ouID string, modelID uuid.UUID, gatewayID string) ([]gwerr.BoundAgentUse, error)) {
 	s.boundOn = fn
+}
+
+// gatewayLabel is a gateway's name for a message, or its id when it can't be read.
+func (s *ModelDeploymentService) gatewayLabel(id string) string {
+	if s.gatewayRepo != nil {
+		if g, err := s.gatewayRepo.GetByUUID(id); err == nil && g != nil && g.Name != "" {
+			return g.Name
+		}
+	}
+	return id
 }
 
 // refuseBoundRemoval refuses taking a Model off gateways that agents reach it on: their binding, URL and key are tied
@@ -71,8 +81,11 @@ func (s *ModelDeploymentService) refuseBoundRemoval(ctx context.Context, ouID st
 			return err
 		}
 		if len(agents) > 0 {
-			return fmt.Errorf("%w: agent configurations %s reach it on gateway %s; delete them, or switch them to another Model, first",
-				gwerr.ErrModelInUse, strings.Join(agents, ", "), id)
+			change := "taking it off gateway " + s.gatewayLabel(id)
+			if len(gateways) == 0 {
+				change = "undeploying it from gateway " + s.gatewayLabel(id)
+			}
+			return &gwerr.BoundAgentsError{Err: gwerr.ErrModelInUse, Change: change, Uses: agents, NoForce: true}
 		}
 	}
 	return nil

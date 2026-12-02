@@ -165,7 +165,7 @@ func (s *ModelService) SetBindingLookup(fn func(ctx context.Context, ouID string
 	s.bindings = fn
 }
 
-// boundUses returns the agent bindings that match, with each Model's handle filled in.
+// boundUses returns the agent bindings that match, as refusals list them.
 func (s *ModelService) boundUses(ctx context.Context, ouID string, match func(ModelBindingUse) bool) ([]gwerr.BoundAgentUse, error) {
 	if s.bindings == nil {
 		return nil, nil
@@ -174,22 +174,11 @@ func (s *ModelService) boundUses(ctx context.Context, ouID string, match func(Mo
 	if err != nil {
 		return nil, err
 	}
-	handles := map[uuid.UUID]string{}
 	var out []gwerr.BoundAgentUse
 	for _, b := range all {
-		if !match(b) {
-			continue
+		if match(b) {
+			out = append(out, b.boundAgentUse())
 		}
-		handle, ok := handles[b.ModelID]
-		if !ok {
-			m, err := s.repo.GetModel(ctx, ouID, b.ModelID)
-			if err != nil {
-				return nil, fmt.Errorf("failed to get model %s: %w", b.ModelID, err)
-			}
-			handle = m.Configuration.Handle
-			handles[b.ModelID] = handle
-		}
-		out = append(out, gwerr.BoundAgentUse{AgentName: b.AgentID, ConfigurationName: b.Config, Model: handle, Endpoint: b.Endpoint})
 	}
 	return out, nil
 }
@@ -712,7 +701,16 @@ func (s *ModelService) DeleteModel(ctx context.Context, ouID string, modelID uui
 	if err != nil {
 		return fmt.Errorf("failed to get model: %w", err)
 	}
-	if s.inUse != nil {
+	// Deleting it would cut off the agents bound to it: refused, listing them, until they are deleted or switched.
+	if s.bindings != nil {
+		uses, err := s.boundUses(ctx, ouID, func(b ModelBindingUse) bool { return b.ModelID == modelID })
+		if err != nil {
+			return err
+		}
+		if len(uses) > 0 {
+			return &gwerr.BoundAgentsError{Err: gwerr.ErrModelInUse, Change: "deleting it", Uses: uses, NoForce: true}
+		}
+	} else if s.inUse != nil {
 		users, err := s.inUse(ctx, ouID, modelID)
 		if err != nil {
 			return err

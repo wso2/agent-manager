@@ -338,7 +338,9 @@ func ModelUsers(db *gorm.DB) func(ctx context.Context, ouID string, modelID uuid
 
 // ModelBindingUse is one environment binding of an agent model configuration: the Model and endpoint it calls.
 type ModelBindingUse struct {
-	ModelID  uuid.UUID
+	ModelID uuid.UUID
+	// Model is the Model's name (handle).
+	Model    string
 	Endpoint string
 	AgentID  string
 	Project  string
@@ -360,11 +362,13 @@ func modelBindingUses(ctx context.Context, db *gorm.DB, where string, args ...in
 	var rows []struct {
 		ConfigID       uuid.UUID
 		ModelID        uuid.UUID
+		ModelHandle    string
 		EndpointHandle string
 		KeyName        string
 	}
-	err := db.WithContext(ctx).Table("mod_ai_gateway_agent_model_config_model b").Where(where, args...).
-		Select("b.config_id, b.model_id, b.endpoint_handle, b.key_name").Scan(&rows).Error
+	err := db.WithContext(ctx).Table("mod_ai_gateway_agent_model_config_model b").
+		Joins("LEFT JOIN mod_ai_gateway_artifacts a ON a.id = b.model_id").Where(where, args...).
+		Select("b.config_id, b.model_id, a.handle AS model_handle, b.endpoint_handle, b.key_name").Scan(&rows).Error
 	if err != nil {
 		return nil, fmt.Errorf("failed to list agent model bindings: %w", err)
 	}
@@ -386,7 +390,7 @@ func modelBindingUses(ctx context.Context, db *gorm.DB, where string, args ...in
 	out := make([]ModelBindingUse, 0, len(rows))
 	for _, r := range rows {
 		c := byID[r.ConfigID]
-		out = append(out, ModelBindingUse{ModelID: r.ModelID, Endpoint: r.EndpointHandle, AgentID: c.AgentID, Project: c.ProjectName, Config: c.Name, KeyName: r.KeyName})
+		out = append(out, ModelBindingUse{ModelID: r.ModelID, Model: r.ModelHandle, Endpoint: r.EndpointHandle, AgentID: c.AgentID, Project: c.ProjectName, Config: c.Name, KeyName: r.KeyName})
 	}
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].AgentID != out[j].AgentID {
@@ -397,19 +401,24 @@ func modelBindingUses(ctx context.Context, db *gorm.DB, where string, args ...in
 	return out, nil
 }
 
-// ModelBindingsOnGateway returns the agent configurations that reach the Model on a gateway, as "agent/config".
-func ModelBindingsOnGateway(db *gorm.DB) func(ctx context.Context, ouID string, modelID uuid.UUID, gatewayID string) ([]string, error) {
-	return func(ctx context.Context, ouID string, modelID uuid.UUID, gatewayID string) ([]string, error) {
+// ModelBindingsOnGateway returns the agent configurations that reach the Model on a gateway.
+func ModelBindingsOnGateway(db *gorm.DB) func(ctx context.Context, ouID string, modelID uuid.UUID, gatewayID string) ([]gwerr.BoundAgentUse, error) {
+	return func(ctx context.Context, ouID string, modelID uuid.UUID, gatewayID string) ([]gwerr.BoundAgentUse, error) {
 		uses, err := modelBindingUses(ctx, db, "b.org_id = ? AND b.model_id = ? AND b.gateway_id = ?", ouID, modelID, gatewayID)
 		if err != nil {
 			return nil, fmt.Errorf("failed to list the agents bound to the model: %w", err)
 		}
-		out := make([]string, 0, len(uses))
+		out := make([]gwerr.BoundAgentUse, 0, len(uses))
 		for _, u := range uses {
-			out = append(out, u.AgentID+"/"+u.Config)
+			out = append(out, u.boundAgentUse())
 		}
 		return out, nil
 	}
+}
+
+// boundAgentUse is the binding as a refusal lists it.
+func (u ModelBindingUse) boundAgentUse() gwerr.BoundAgentUse {
+	return gwerr.BoundAgentUse{AgentName: u.AgentID, ProjectName: u.Project, ConfigurationName: u.Config, Model: u.Model, Endpoint: u.Endpoint}
 }
 
 // updateModelConfig updates a type `model` configuration of an external agent. The name, description and variable

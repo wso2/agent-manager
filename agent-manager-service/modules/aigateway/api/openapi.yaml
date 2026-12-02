@@ -5017,7 +5017,8 @@ paths:
         The placement is checked against the new spec before anything is saved: when no requested gateway can take
         the Model, nothing changes and the call fails with 409 PROVIDER_ROUTE_CLOSED or PREREQUISITE_NOT_DEPLOYED.
         A placement that takes the Model off a gateway agents are bound to it on is refused with 409 MODEL_IN_USE,
-        naming the agent configurations; delete those configurations, or switch them to another Model, first.
+        listing them in additionalData.affectedBindings and naming the gateway; force doesn't apply. Delete those
+        configurations, or switch them to another Model, first.
 
         The whole spec is replaced (RFC 9110 PUT): an omitted optional field is cleared, and omitted `endpoints`
         means `[openai]`. Only `gateways` keeps its value when omitted. Send the full document you read.
@@ -5096,7 +5097,8 @@ paths:
       summary: Delete a Model
       description: |
         Undeploys the Model from every gateway, revokes its API keys and removes it. Refused with 409 MODEL_IN_USE while
-        an agent's model configuration binds it.
+        an agent's model configuration binds it, listing them in additionalData.affectedBindings (BoundAgentBindings);
+        delete those configurations, or switch them to another Model, first.
       operationId: deleteModel
       responses:
         '204':
@@ -7414,16 +7416,22 @@ components:
                 description: Why the endpoint could not serve it (MODEL_ENDPOINT_UNSERVABLE)
     BoundAgentBindings:
       type: object
-      description: additionalData of a 409 MODEL_IN_USE / MODEL_ENDPOINT_IN_USE for a change that would break bound agents.
+      description: >-
+        additionalData of a 409 MODEL_IN_USE / MODEL_ENDPOINT_IN_USE about bound agents: an edit that would break them
+        (repeat with force=true to apply it), or moving, undeploying or deleting the Model, which would cut them off
+        (not forceable; delete those configurations, or switch them to another Model, first).
       properties:
         affectedBindings:
           type: array
           items:
             type: object
-            required: [agentName, configurationName, model, endpoint]
+            required: [agentName, projectName, configurationName, model, endpoint]
             properties:
               agentName:
                 type: string
+              projectName:
+                type: string
+                description: The agent's project, for links to the agent and its configuration routes (?project=)
               configurationName:
                 type: string
               model:

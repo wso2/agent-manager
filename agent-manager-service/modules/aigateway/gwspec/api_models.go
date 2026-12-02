@@ -394,7 +394,8 @@ func (r ApiDeleteModelRequest) Execute() (*http.Response, error) {
 DeleteModel Delete a Model
 
 Undeploys the Model from every gateway, revokes its API keys and removes it. Refused with 409 MODEL_IN_USE while
-an agent's model configuration binds it.
+an agent's model configuration binds it, listing them in additionalData.affectedBindings (BoundAgentBindings);
+delete those configurations, or switch them to another Model, first.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
 	@param modelId The Model's name (metadata.name) or UUID (metadata.uid)
@@ -1451,7 +1452,8 @@ rest; `[]` undeploys it everywhere. A changed spec is redeployed to every gatewa
 The placement is checked against the new spec before anything is saved: when no requested gateway can take
 the Model, nothing changes and the call fails with 409 PROVIDER_ROUTE_CLOSED or PREREQUISITE_NOT_DEPLOYED.
 A placement that takes the Model off a gateway agents are bound to it on is refused with 409 MODEL_IN_USE,
-naming the agent configurations; delete those configurations, or switch them to another Model, first.
+listing them in additionalData.affectedBindings and naming the gateway; force doesn't apply. Delete those
+configurations, or switch them to another Model, first.
 
 The whole spec is replaced (RFC 9110 PUT): an omitted optional field is cleared, and omitted `endpoints`
 means `[openai]`. Only `gateways` keeps its value when omitted. Send the full document you read.

@@ -17,7 +17,7 @@ import (
 // checks if the BoundAgentBindings type satisfies the MappedNullable interface at compile time
 var _ MappedNullable = &BoundAgentBindings{}
 
-// BoundAgentBindings additionalData of a 409 MODEL_IN_USE / MODEL_ENDPOINT_IN_USE for a change that would break bound agents.
+// BoundAgentBindings additionalData of a 409 MODEL_IN_USE / MODEL_ENDPOINT_IN_USE about bound agents: an edit that would break them (repeat with force=true to apply it), or moving, undeploying or deleting the Model, which would cut them off (not forceable; delete those configurations, or switch them to another Model, first).
 type BoundAgentBindings struct {
 	AffectedBindings []BoundAgentBindingsAffectedBindingsInner `json:"affectedBindings,omitempty"`
 }

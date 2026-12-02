@@ -181,7 +181,9 @@ var (
 
 // BoundAgentUse is one agent model configuration a Model or model endpoint change would break.
 type BoundAgentUse struct {
-	AgentName         string `json:"agentName"`
+	AgentName string `json:"agentName"`
+	// ProjectName is the agent's project: the console's agent pages and the agent configuration routes need it.
+	ProjectName       string `json:"projectName"`
 	ConfigurationName string `json:"configurationName"`
 	Model             string `json:"model"`
 	Endpoint          string `json:"endpoint"`
@@ -194,6 +196,9 @@ type BoundAgentsError struct {
 	Err    error
 	Change string
 	Uses   []BoundAgentUse
+	// NoForce marks a change that would cut the agents off entirely (moving, undeploying or deleting the Model):
+	// it can't be forced, and they must be deleted or switched to another Model first.
+	NoForce bool
 }
 
 func (e *BoundAgentsError) Error() string {
@@ -205,6 +210,10 @@ func (e *BoundAgentsError) Error() string {
 			seen[n] = true
 			names = append(names, n)
 		}
+	}
+	if e.NoForce {
+		return fmt.Sprintf("%s: %s would cut off agent model configurations %s; delete them, or switch them to another Model, first",
+			e.Err.Error(), e.Change, strings.Join(names, ", "))
 	}
 	return fmt.Sprintf("%s: %s would break agent model configurations %s; repeat with force=true to change it anyway",
 		e.Err.Error(), e.Change, strings.Join(names, ", "))
