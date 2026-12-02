@@ -50,7 +50,7 @@ func Test_runSet_createsWhenAbsent(t *testing.T) {
 	if err := runSet(context.Background(), opts); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if meta, _ := posted["metadata"].(map[string]any); meta["name"] != "primary" || meta["project"] != "triage" {
+	if meta, _ := posted["metadata"].(map[string]any); meta["name"] != "primary" || annotationsOf(meta)["ai-control-plane.choreolabs.com/project-id"] != "triage" {
 		t.Errorf("posted metadata = %v, want primary in triage", posted["metadata"])
 	}
 	if posted["kind"] != "AgentMcpConfig" {
@@ -172,4 +172,10 @@ func Test_runSet_createServerError(t *testing.T) {
 	if status := decodeEnvelope(t, out.String())["error"].(map[string]any)["status"]; status.(float64) != 409 {
 		t.Fatalf("status = %v, want 409", status)
 	}
+}
+
+// annotationsOf returns a posted document's metadata.annotations.
+func annotationsOf(meta map[string]any) map[string]any {
+	a, _ := meta["annotations"].(map[string]any)
+	return a
 }

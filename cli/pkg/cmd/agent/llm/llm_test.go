@@ -18,6 +18,7 @@ package llm
 
 import (
 	"context"
+	"github.com/wso2/agent-manager/cli/pkg/cmdutil"
 	"testing"
 
 	aigateway "github.com/wso2/agent-manager/cli/pkg/clients/aigateway/gen"
@@ -30,7 +31,7 @@ func listResponse(items ...aigateway.AgentModelConfigDocument) aigateway.AgentMo
 func llmItem(name, id string) aigateway.AgentModelConfigDocument {
 	uid := mustUUID(id)
 	return aigateway.AgentModelConfigDocument{
-		Metadata: aigateway.ProjectScopedDocumentMetadata{Name: name, Project: "triage", Uid: &uid},
+		Metadata: aigateway.DocumentMetadata{Name: name, Annotations: cmdutil.ProjectAnnotations("triage"), Uid: &uid},
 		Spec:     aigateway.AgentModelConfigSpec{ProviderName: "bound"},
 	}
 }

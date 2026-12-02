@@ -43,7 +43,7 @@ test.describe.serial('Subscription plans', () => {
 
     const { status, body } = await api.get(`${api.plans}/${plan}`);
     expect(status).toBe(200);
-    expect(body.metadata.origin).toBe('ai-control-plane');
+    expect(body.status.origin).toBe('ai-control-plane');
     expect(body.spec.conditions).toEqual([
       expect.objectContaining({ type: 'tool-call-count' }),
     ]);

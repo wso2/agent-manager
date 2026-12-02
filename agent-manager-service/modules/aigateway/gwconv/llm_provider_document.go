@@ -22,6 +22,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -82,30 +83,30 @@ func LLMProviderDocument(
 		created := model.Artifact.CreatedAt
 		meta.CreationTimestamp = &created
 	}
-	if !model.Artifact.UpdatedAt.IsZero() {
-		updated := model.Artifact.UpdatedAt
-		meta.UpdateTimestamp = &updated
-	}
-	if model.CreatedBy != "" {
-		by := model.CreatedBy
-		meta.CreatedBy = &by
-	}
 
 	return gwspec.LlmProviderDocument{
 		ApiVersion: GroupVersion,
 		Kind:       KindLlmProvider,
 		Metadata:   meta,
 		Spec:       spec,
-		Status:     resourceStatus(placement),
+		Status:     resourceStatus(placement, model.CreatedBy, model.Artifact.UpdatedAt),
 	}, nil
 }
 
 // resourceStatus renders one entry per gateway, replacing v1's single status string plus flat ID
 // list, which could not say which gateway had failed. nil means "not reported" and leaves status
 // absent; an empty array means "reported, placed nowhere".
-func resourceStatus(placement []gwmodels.DeploymentSummary) *gwspec.ResourceStatus {
+//
+// It also carries who created the resource and when it last changed, which are server-written facts and so live in
+// status, not in metadata.
+func resourceStatus(placement []gwmodels.DeploymentSummary, createdBy string, updated time.Time) *gwspec.ResourceStatus {
+	status := &gwspec.ResourceStatus{}
+	status.CreatedBy, status.UpdateTimestamp = auditFields(createdBy, updated)
 	if placement == nil {
-		return nil
+		if status.CreatedBy == nil && status.UpdateTimestamp == nil {
+			return nil
+		}
+		return status
 	}
 	gateways := make([]gwspec.DeploymentSummary, 0, len(placement))
 	for _, p := range placement {
@@ -120,7 +121,21 @@ func resourceStatus(placement []gwmodels.DeploymentSummary) *gwspec.ResourceStat
 		}
 		gateways = append(gateways, entry)
 	}
-	return &gwspec.ResourceStatus{Gateways: gateways}
+	status.Gateways = gateways
+	return status
+}
+
+// auditFields returns who created a resource and when it last changed, each nil when unknown.
+func auditFields(createdBy string, updated time.Time) (*string, *time.Time) {
+	var by *string
+	if createdBy != "" {
+		by = &createdBy
+	}
+	var at *time.Time
+	if !updated.IsZero() {
+		at = &updated
+	}
+	return by, at
 }
 
 // PlacementWarnings names each gateway a placement change could not reach, for status.warnings.

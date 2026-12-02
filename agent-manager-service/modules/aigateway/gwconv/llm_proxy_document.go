@@ -22,6 +22,8 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/wso2/agent-manager/agent-manager-service/modkit"
+
 	"github.com/google/uuid"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
@@ -66,9 +68,7 @@ func LLMProxyDocument(
 		spec.Gateways = gateways
 	}
 
-	meta := gwspec.ProjectScopedDocumentMetadata{
-		Name: model.Handle, Project: project, Uid: nil, CreationTimestamp: nil, UpdateTimestamp: nil, CreatedBy: nil,
-	}
+	meta := gwspec.DocumentMetadata{Name: model.Handle, Annotations: modkit.ProjectAnnotations(project)}
 	if uid := model.UUID.String(); uid != "" {
 		meta.Uid = &uid
 	}
@@ -76,21 +76,13 @@ func LLMProxyDocument(
 		created := model.CreatedAt
 		meta.CreationTimestamp = &created
 	}
-	if !model.UpdatedAt.IsZero() {
-		updated := model.UpdatedAt
-		meta.UpdateTimestamp = &updated
-	}
-	if model.CreatedBy != "" {
-		by := model.CreatedBy
-		meta.CreatedBy = &by
-	}
 
 	return gwspec.LlmProxyDocument{
 		ApiVersion: GroupVersion,
 		Kind:       KindLlmProxy,
 		Metadata:   meta,
 		Spec:       spec,
-		Status:     resourceStatus(placement),
+		Status:     resourceStatus(placement, model.CreatedBy, model.UpdatedAt),
 	}, nil
 }
 
@@ -174,8 +166,12 @@ func decodeLLMProxyDocument(body []byte) (gwspec.LlmProxyDocument, json.RawMessa
 	if strings.TrimSpace(doc.Metadata.Name) == "" {
 		return doc, nil, fmt.Errorf("%w: metadata.name is required - it is the proxy's handle", ErrDocument)
 	}
-	if strings.TrimSpace(doc.Metadata.Project) == "" {
-		return doc, nil, fmt.Errorf("%w: metadata.project is required", ErrDocument)
+	if modkit.ProjectOf(doc.Metadata.Annotations) == "" {
+		return doc, nil, fmt.Errorf("%w: metadata.annotations[%q] is required - it names the proxy's project",
+			ErrDocument, modkit.AnnotationProjectID)
+	}
+	if err := modkit.CheckAnnotations(doc.Metadata.Annotations); err != nil {
+		return doc, nil, fmt.Errorf("%w: %w", ErrDocument, err)
 	}
 	if strings.TrimSpace(doc.Spec.Provider) == "" {
 		return doc, nil, fmt.Errorf("%w: spec.provider is required", ErrDocument)

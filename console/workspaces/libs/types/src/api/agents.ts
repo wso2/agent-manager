@@ -16,7 +16,7 @@
  * under the License.
  */
 
-import { type AgentPathParams, type Build, type ListQuery, type OrgPathParams, type OrgProjPathParams, type PaginationMeta, type ProjectScopedDocumentMetadata, type RepositoryConfig } from './common';
+import { type AgentPathParams, type Build, type ListQuery, type OrgPathParams, type OrgProjPathParams, type PaginationMeta, type DocumentAudit, type DocumentMetadata, type RepositoryConfig } from './common';
 import type { EnvProviderConfiguration, EnvironmentVariableConfig } from './agent-model-configs';
 import type { ThunderGroup, ThunderRole } from './identities';
 
@@ -191,9 +191,9 @@ export type AgentUpdateSpec = Omit<AgentSpec, 'provisioning' | 'agentType'> &
 export interface AgentDocument<S = AgentSpec> {
   apiVersion: string;
   kind: 'Agent';
-  metadata: ProjectScopedDocumentMetadata;
+  metadata: DocumentMetadata;
   spec: S;
-  status?: { state?: string };
+  status?: DocumentAudit & { state?: string };
 }
 
 export interface AgentDocumentList {

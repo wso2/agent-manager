@@ -18,6 +18,7 @@ package agent
 
 import (
 	"context"
+	"github.com/wso2/agent-manager/cli/pkg/cmdutil"
 	"net/http"
 	"strings"
 	"testing"
@@ -77,7 +78,7 @@ func agentList(status string) amsvc.AgentListResponse {
 	return amsvc.AgentListResponse{
 		Count: 1,
 		List: []amsvc.AgentDocument{{
-			Metadata: amsvc.ProjectScopedDocumentMetadata{Name: "order-triage", Project: "triage", CreationTimestamp: &created},
+			Metadata: amsvc.DocumentMetadata{Name: "order-triage", Annotations: cmdutil.ProjectAnnotations("triage"), CreationTimestamp: &created},
 			Spec:     amsvc.AgentSpec{DisplayName: "Order Triage"},
 			Status:   &amsvc.AgentStatus{State: &status},
 		}},

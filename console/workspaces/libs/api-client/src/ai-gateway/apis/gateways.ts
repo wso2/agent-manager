@@ -84,7 +84,7 @@ export function gatewayFromDocument(
     status: status?.state ?? "INACTIVE",
     identityProviderMode: status?.identityProviderMode,
     createdAt: metadata.creationTimestamp ?? "",
-    updatedAt: metadata.updateTimestamp ?? "",
+    updatedAt: status?.updateTimestamp ?? "",
     environments,
   };
 }

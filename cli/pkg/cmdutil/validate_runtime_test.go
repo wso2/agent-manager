@@ -54,7 +54,7 @@ func newGetAgentServer(t *testing.T, agent *amsvc.AgentDocument, status int) *am
 
 func TestValidateRuntimeManaged_InternalPasses(t *testing.T) {
 	agent := &amsvc.AgentDocument{
-		Metadata: amsvc.ProjectScopedDocumentMetadata{Name: "my-agent", Project: "proj"},
+		Metadata: amsvc.DocumentMetadata{Name: "my-agent", Annotations: ProjectAnnotations("proj")},
 		Spec: amsvc.AgentSpec{
 			DisplayName:  "My Agent",
 			Provisioning: amsvc.AgentProvisioning{Type: amsvc.AgentProvisioningKind(amsvc.ProvisioningTypeInternal)},
@@ -70,7 +70,7 @@ func TestValidateRuntimeManaged_InternalPasses(t *testing.T) {
 
 func TestValidateRuntimeManaged_ExternalFails(t *testing.T) {
 	agent := &amsvc.AgentDocument{
-		Metadata: amsvc.ProjectScopedDocumentMetadata{Name: "ext-agent", Project: "proj"},
+		Metadata: amsvc.DocumentMetadata{Name: "ext-agent", Annotations: ProjectAnnotations("proj")},
 		Spec: amsvc.AgentSpec{
 			DisplayName:  "Ext",
 			Provisioning: amsvc.AgentProvisioning{Type: amsvc.AgentProvisioningKind("external")},

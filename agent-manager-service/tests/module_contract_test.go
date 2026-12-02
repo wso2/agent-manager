@@ -178,7 +178,7 @@ func TestModuleContract(t *testing.T) {
 	agentDoc := func(name string, spec map[string]any) map[string]any {
 		return map[string]any{
 			"apiVersion": "ai-control-plane.choreolabs.com/v1", "kind": "Agent",
-			"metadata": map[string]any{"name": name, "project": project}, "spec": spec,
+			"metadata": map[string]any{"name": name, "annotations": map[string]any{"ai-control-plane.choreolabs.com/project-id": project}}, "spec": spec,
 		}
 	}
 	agentBody := func(name string, ext map[string]any) map[string]any {

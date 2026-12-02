@@ -20,6 +20,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/wso2/agent-manager/cli/pkg/cmdutil"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -93,7 +94,7 @@ func fullAgent() amsvc.AgentDocument {
 	created := time.Date(2025, 3, 15, 0, 0, 0, 0, time.UTC)
 	desc, sub, state := "Sorts orders", "chat-api", "active"
 	return amsvc.AgentDocument{
-		Metadata: amsvc.ProjectScopedDocumentMetadata{Name: "order-triage", Project: "triage", CreationTimestamp: &created},
+		Metadata: amsvc.DocumentMetadata{Name: "order-triage", Annotations: cmdutil.ProjectAnnotations("triage"), CreationTimestamp: &created},
 		Spec: amsvc.AgentSpec{
 			DisplayName: "Order Triage",
 			Description: &desc,
@@ -130,7 +131,7 @@ func TestGet_TextOutputWithoutOptionalFields(t *testing.T) {
 	io, _, out, _ := iostreams.Test()
 	io.JSON = false
 	client, _ := agentServer(t, http.StatusOK, amsvc.AgentDocument{
-		Metadata: amsvc.ProjectScopedDocumentMetadata{Name: "bare", Project: "triage"},
+		Metadata: amsvc.DocumentMetadata{Name: "bare", Annotations: cmdutil.ProjectAnnotations("triage")},
 		Spec:     amsvc.AgentSpec{DisplayName: "Bare", AgentType: amsvc.AgentType{Type: "agent-api"}},
 	})
 

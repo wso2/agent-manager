@@ -71,7 +71,7 @@ func TestMCPProxyScopeDocument(t *testing.T) {
 	require.NotNil(t, doc.Metadata.Uid)
 	assert.Equal(t, "3f6b2c18-9a4d-4f21-8c7e-5d0a1b2c3d4e", *doc.Metadata.Uid)
 	require.NotNil(t, doc.Metadata.CreationTimestamp)
-	require.NotNil(t, doc.Metadata.UpdateTimestamp)
+	require.NotNil(t, doc.Status.UpdateTimestamp)
 }
 
 // A scope bound to no tool reads as an empty array, never null.

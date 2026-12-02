@@ -30,7 +30,7 @@ const policies = [{ name: "retry", version: "v1", paths: [] }];
 const modelDoc = {
   apiVersion: "ai-control-plane.choreolabs.com/v1",
   kind: "AgentModelConfig" as const,
-  metadata: { name: "chat", project: "p1", uid: "u1", creationTimestamp: "2026-01-01T00:00:00Z" },
+  metadata: { name: "chat", annotations: { "ai-control-plane.choreolabs.com/project-id": "p1" }, uid: "u1", creationTimestamp: "2026-01-01T00:00:00Z" },
   spec: { description: "d", providerName: "openai", configuration: { policies }, environmentVariables: [{ key: "url", name: "URL" }] },
   status: {
     url: "https://gw/x", proxyUuid: "px", proxyName: "chat-proxy", providerUuid: "pv",
@@ -47,7 +47,7 @@ describe("agentConfigDocumentFromCreateRequest", () => {
     expect(doc).toEqual({
       apiVersion: "ai-control-plane.choreolabs.com/v1",
       kind: "AgentModelConfig",
-      metadata: { name: "chat", project: "p1" },
+      metadata: { name: "chat", annotations: { "ai-control-plane.choreolabs.com/project-id": "p1" } },
       spec: { description: "d", providerName: "openai", configuration: { policies }, environmentVariables: undefined },
     });
   });
@@ -66,7 +66,7 @@ describe("agentConfigDocumentFromCreateRequest", () => {
 describe("agentConfigDocumentFromUpdateRequest", () => {
   it("keeps what the update omits", () => {
     const doc = agentConfigDocumentFromUpdateRequest("AgentModelConfig", "p1", { description: "new" }, modelDoc);
-    expect(doc.metadata).toEqual({ name: "chat", project: "p1" });
+    expect(doc.metadata).toEqual({ name: "chat", annotations: { "ai-control-plane.choreolabs.com/project-id": "p1" } });
     expect(doc.spec).toEqual({ ...modelDoc.spec, description: "new" });
     expect(doc).not.toHaveProperty("status");
   });
@@ -97,6 +97,13 @@ describe("agentConfigFromDocument", () => {
     expect(c.envMappings.default.configuration).toMatchObject({
       providerName: "tools", proxyName: "tools", proxyId: "tools", mcpProxyName: "tools", mcpProxyId: "tools",
     });
+  });
+
+  it("has no mapping when status carries only an update timestamp", () => {
+    const unbound = { ...modelDoc, spec: { ...modelDoc.spec, providerName: "" }, status: { updateTimestamp: "2026-01-01T00:00:00Z" } };
+    const c = agentConfigFromDocument(unbound, "bot");
+    expect(c.envMappings).toEqual({});
+    expect(c.updatedAt).toBe("2026-01-01T00:00:00Z");
   });
 
   it("renders a page as list items", () => {

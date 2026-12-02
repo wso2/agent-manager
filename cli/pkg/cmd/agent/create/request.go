@@ -19,6 +19,7 @@ package create
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/wso2/agent-manager/cli/pkg/cmdutil"
 	"strings"
 
 	amsvc "github.com/wso2/agent-manager/cli/pkg/clients/amsvc/gen"
@@ -301,7 +302,7 @@ func agentDocument(project string, req amsvc.CreateAgentRequest) amsvc.AgentDocu
 	doc := amsvc.AgentDocument{
 		ApiVersion: amsvc.AgentDocumentApiVersionAiControlPlaneChoreolabsComv1,
 		Kind:       amsvc.AgentDocumentKindAgent,
-		Metadata:   amsvc.ProjectScopedDocumentMetadata{Name: req.Name, Project: project},
+		Metadata:   amsvc.DocumentMetadata{Name: req.Name, Annotations: cmdutil.ProjectAnnotations(project)},
 		Spec: amsvc.AgentSpec{
 			DisplayName:  req.DisplayName,
 			Description:  req.Description,

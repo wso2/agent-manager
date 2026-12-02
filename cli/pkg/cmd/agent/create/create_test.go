@@ -236,8 +236,8 @@ func TestCreate_Buildpack_JSON(t *testing.T) {
 	if err := json.Unmarshal(captured.body, &reqBody); err != nil {
 		t.Fatalf("decode request: %v", err)
 	}
-	if reqBody.Kind != amsvc.AgentDocumentKindAgent || reqBody.Metadata.Name != "my-agent" || reqBody.Metadata.Project != "triage" {
-		t.Errorf("request envelope = %s/%s/%s", reqBody.Kind, reqBody.Metadata.Name, reqBody.Metadata.Project)
+	if reqBody.Kind != amsvc.AgentDocumentKindAgent || reqBody.Metadata.Name != "my-agent" || cmdutil.ProjectOf(reqBody.Metadata.Annotations) != "triage" {
+		t.Errorf("request envelope = %s/%s/%s", reqBody.Kind, reqBody.Metadata.Name, cmdutil.ProjectOf(reqBody.Metadata.Annotations))
 	}
 	if reqBody.Spec.AgentType.Type != "agent-api" {
 		t.Errorf("request spec.agentType.type = %q, want agent-api (derived from internal provisioning)", reqBody.Spec.AgentType.Type)
@@ -979,7 +979,7 @@ func testAgentDoc(name, displayName, description string, agentType amsvc.AgentTy
 	doc := amsvc.AgentDocument{
 		ApiVersion: amsvc.AgentDocumentApiVersionAiControlPlaneChoreolabsComv1,
 		Kind:       amsvc.AgentDocumentKindAgent,
-		Metadata:   amsvc.ProjectScopedDocumentMetadata{Name: name, Project: "triage", CreationTimestamp: &created},
+		Metadata:   amsvc.DocumentMetadata{Name: name, Annotations: cmdutil.ProjectAnnotations("triage"), CreationTimestamp: &created},
 		Spec: amsvc.AgentSpec{
 			DisplayName:  displayName,
 			AgentType:    agentType,

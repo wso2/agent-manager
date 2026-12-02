@@ -102,7 +102,7 @@ export function scopeFromDocument(doc: MCPProxyScopeDocument): MCPProxyScopeResp
     description: spec.description,
     tools: spec.tools ?? [],
     createdAt: metadata.creationTimestamp,
-    updatedAt: metadata.updateTimestamp,
+    updatedAt: doc.status?.updateTimestamp,
   };
 }
 

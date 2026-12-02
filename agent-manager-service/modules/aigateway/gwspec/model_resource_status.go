@@ -20,7 +20,11 @@ var _ MappedNullable = &ResourceStatus{}
 
 // ResourceStatus Observed state. Server-populated and ignored on input.  `gateways` is the authoritative placement report: one entry per gateway the resource is placed on, so a client renders a row without joining against the deployments endpoint. There is deliberately NO aggregate status field - the rule for collapsing several gateway states into one badge is a product decision, not a transport one, so a caller that wants a single badge derives it from this array.
 type ResourceStatus struct {
-	// When the resource was last successfully placed on any gateway. Distinct from metadata.updateTimestamp, which tracks spec edits.
+	// Subject that created the resource, when known.
+	CreatedBy *string `json:"createdBy,omitempty"`
+	// When the resource last changed.
+	UpdateTimestamp *time.Time `json:"updateTimestamp,omitempty"`
+	// When the resource was last successfully placed on any gateway. Distinct from status.updateTimestamp, which tracks spec edits.
 	DeployedAt *time.Time `json:"deployedAt,omitempty"`
 	// Per-gateway placement and state. Reuses DeploymentSummary, which is already the shape the deployments endpoints report.
 	Gateways []DeploymentSummary `json:"gateways,omitempty"`
@@ -46,6 +50,70 @@ func NewResourceStatus() *ResourceStatus {
 func NewResourceStatusWithDefaults() *ResourceStatus {
 	this := ResourceStatus{}
 	return &this
+}
+
+// GetCreatedBy returns the CreatedBy field value if set, zero value otherwise.
+func (o *ResourceStatus) GetCreatedBy() string {
+	if o == nil || IsNil(o.CreatedBy) {
+		var ret string
+		return ret
+	}
+	return *o.CreatedBy
+}
+
+// GetCreatedByOk returns a tuple with the CreatedBy field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *ResourceStatus) GetCreatedByOk() (*string, bool) {
+	if o == nil || IsNil(o.CreatedBy) {
+		return nil, false
+	}
+	return o.CreatedBy, true
+}
+
+// HasCreatedBy returns a boolean if a field has been set.
+func (o *ResourceStatus) HasCreatedBy() bool {
+	if o != nil && !IsNil(o.CreatedBy) {
+		return true
+	}
+
+	return false
+}
+
+// SetCreatedBy gets a reference to the given string and assigns it to the CreatedBy field.
+func (o *ResourceStatus) SetCreatedBy(v string) {
+	o.CreatedBy = &v
+}
+
+// GetUpdateTimestamp returns the UpdateTimestamp field value if set, zero value otherwise.
+func (o *ResourceStatus) GetUpdateTimestamp() time.Time {
+	if o == nil || IsNil(o.UpdateTimestamp) {
+		var ret time.Time
+		return ret
+	}
+	return *o.UpdateTimestamp
+}
+
+// GetUpdateTimestampOk returns a tuple with the UpdateTimestamp field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *ResourceStatus) GetUpdateTimestampOk() (*time.Time, bool) {
+	if o == nil || IsNil(o.UpdateTimestamp) {
+		return nil, false
+	}
+	return o.UpdateTimestamp, true
+}
+
+// HasUpdateTimestamp returns a boolean if a field has been set.
+func (o *ResourceStatus) HasUpdateTimestamp() bool {
+	if o != nil && !IsNil(o.UpdateTimestamp) {
+		return true
+	}
+
+	return false
+}
+
+// SetUpdateTimestamp gets a reference to the given time.Time and assigns it to the UpdateTimestamp field.
+func (o *ResourceStatus) SetUpdateTimestamp(v time.Time) {
+	o.UpdateTimestamp = &v
 }
 
 // GetDeployedAt returns the DeployedAt field value if set, zero value otherwise.
@@ -154,6 +222,12 @@ func (o ResourceStatus) MarshalJSON() ([]byte, error) {
 
 func (o ResourceStatus) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
+	if !IsNil(o.CreatedBy) {
+		toSerialize["createdBy"] = o.CreatedBy
+	}
+	if !IsNil(o.UpdateTimestamp) {
+		toSerialize["updateTimestamp"] = o.UpdateTimestamp
+	}
 	if !IsNil(o.DeployedAt) {
 		toSerialize["deployedAt"] = o.DeployedAt
 	}
@@ -181,6 +255,8 @@ func (o *ResourceStatus) UnmarshalJSON(bytes []byte) (err error) {
 	additionalProperties := make(map[string]interface{})
 
 	if err = json.Unmarshal(bytes, &additionalProperties); err == nil {
+		delete(additionalProperties, "createdBy")
+		delete(additionalProperties, "updateTimestamp")
 		delete(additionalProperties, "deployedAt")
 		delete(additionalProperties, "gateways")
 		delete(additionalProperties, "warnings")

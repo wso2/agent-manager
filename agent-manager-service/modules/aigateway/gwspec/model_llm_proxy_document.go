@@ -21,17 +21,17 @@ var _ MappedNullable = &LlmProxyDocument{}
 type LlmProxyDocument struct {
 	ApiVersion string `json:"apiVersion"`
 	// Must match the route; never ignored.
-	Kind     string                        `json:"kind"`
-	Metadata ProjectScopedDocumentMetadata `json:"metadata"`
-	Spec     LlmProxySpec                  `json:"spec"`
-	Status   *ResourceStatus               `json:"status,omitempty"`
+	Kind     string           `json:"kind"`
+	Metadata DocumentMetadata `json:"metadata"`
+	Spec     LlmProxySpec     `json:"spec"`
+	Status   *ResourceStatus  `json:"status,omitempty"`
 }
 
 // NewLlmProxyDocument instantiates a new LlmProxyDocument object
 // This constructor will assign default values to properties that have it defined,
 // and makes sure properties required by API are set, but the set of arguments
 // will change when the set of required properties is changed
-func NewLlmProxyDocument(apiVersion string, kind string, metadata ProjectScopedDocumentMetadata, spec LlmProxySpec) *LlmProxyDocument {
+func NewLlmProxyDocument(apiVersion string, kind string, metadata DocumentMetadata, spec LlmProxySpec) *LlmProxyDocument {
 	this := LlmProxyDocument{}
 	this.ApiVersion = apiVersion
 	this.Kind = kind
@@ -97,9 +97,9 @@ func (o *LlmProxyDocument) SetKind(v string) {
 }
 
 // GetMetadata returns the Metadata field value
-func (o *LlmProxyDocument) GetMetadata() ProjectScopedDocumentMetadata {
+func (o *LlmProxyDocument) GetMetadata() DocumentMetadata {
 	if o == nil {
-		var ret ProjectScopedDocumentMetadata
+		var ret DocumentMetadata
 		return ret
 	}
 
@@ -108,7 +108,7 @@ func (o *LlmProxyDocument) GetMetadata() ProjectScopedDocumentMetadata {
 
 // GetMetadataOk returns a tuple with the Metadata field value
 // and a boolean to check if the value has been set.
-func (o *LlmProxyDocument) GetMetadataOk() (*ProjectScopedDocumentMetadata, bool) {
+func (o *LlmProxyDocument) GetMetadataOk() (*DocumentMetadata, bool) {
 	if o == nil {
 		return nil, false
 	}
@@ -116,7 +116,7 @@ func (o *LlmProxyDocument) GetMetadataOk() (*ProjectScopedDocumentMetadata, bool
 }
 
 // SetMetadata sets field value
-func (o *LlmProxyDocument) SetMetadata(v ProjectScopedDocumentMetadata) {
+func (o *LlmProxyDocument) SetMetadata(v DocumentMetadata) {
 	o.Metadata = v
 }
 
