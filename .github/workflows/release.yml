@@ -420,8 +420,15 @@ jobs:
 
   package-charts:
     name: Package ${{ matrix.chart.name }}
+    # The chart pins the scanner version, so it is packaged only once that
+    # image exists.
     needs:
-      [load-config, build-images, build-python-instrumentation-provider-images]
+      [
+        load-config,
+        build-images,
+        build-python-instrumentation-provider-images,
+        release-agent-discovery-scanner,
+      ]
     runs-on:
       - codebuild-wso2_agent-manager-${{ github.run_id }}-${{ github.run_attempt }}
     permissions:

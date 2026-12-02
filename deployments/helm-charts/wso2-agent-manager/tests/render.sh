@@ -588,6 +588,14 @@ else
   printf 'FAIL - no "agent-discovery-scanner".version in %s\n' "$RUNNER_CONFIG"
   FAILURES=$((FAILURES + 1))
 fi
+# In the images list it would be built per release and moved to a private
+# registry with the other images.
+if jq -e '.images[] | select(.name == "amp-agent-discovery-scanner")' "$RUNNER_CONFIG" >/dev/null; then
+  printf 'FAIL - amp-agent-discovery-scanner is in the release-config.json images list\n'
+  FAILURES=$((FAILURES + 1))
+else
+  printf 'ok   - the scanner is published on its own, not with the release images\n'
+fi
 assert_cm "the scan command uses the runner version release-config.json publishes" \
   AMP_SHADOW_RUNNER_IMAGE "ghcr.io/wso2/amp-agent-discovery-scanner:${RUNNER_VERSION}"
 SCHEMA_RUNNER_TAG="$(jq -r '.properties.agentManagerService.properties.config.properties.shadowRunner.properties.image.properties.tag.default' "$CHART_DIR/values.schema.json")"

@@ -67,11 +67,14 @@ jobs:
       version: ${{ steps.version.outputs.version }}
       image: ${{ steps.version.outputs.image }}
       publish: ${{ steps.exists.outputs.publish }}
+      source: ${{ steps.source.outputs.sha }}
     steps:
       - name: Checkout code
         uses: actions/checkout@v6
         with:
           ref: ${{ inputs.branch }}
+          # Every branch, to find the reviewed commit the image is built from.
+          fetch-depth: 0
 
       - name: Read the runner version
         id: version
@@ -143,6 +146,34 @@ jobs:
           fi
         shell: bash
 
+      # A published version is permanent, so it is built only from reviewed
+      # code: a commit on main or an amp-patch-* branch. A release ref is a
+      # version-update commit on top of one, so the build uses the reviewed
+      # commit it came from, as long as the runner's code and version there are
+      # the same as at the ref (the image is built from shadow-agent-runner/
+      # alone). build checks out this exact commit, so a branch that moves
+      # while the run waits cannot change what is built.
+      - name: Find the reviewed commit to build from
+        id: source
+        if: steps.exists.outputs.publish == 'true'
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          # main first, then the patch branches, newest first.
+          for b in refs/remotes/origin/main $(git for-each-ref --sort=-committerdate --format='%(refname)' 'refs/remotes/origin/amp-patch-*'); do
+            base=$(git merge-base HEAD "$b") || continue
+            git diff --quiet "$base" HEAD -- shadow-agent-runner || continue
+            v=$(git show "$base:.github/release-config.json" 2>/dev/null \
+              | jq -r '.["agent-discovery-scanner"].version // empty')
+            [ "$v" = "$VERSION" ] || continue
+            echo "sha=$base" >> "$GITHUB_OUTPUT"
+            echo "✅ Building $VERSION from $(git rev-parse --short "$base") on ${b#refs/remotes/origin/}"
+            exit 0
+          done
+          echo "::error::The runner at $(git rev-parse --short HEAD) is not on main or an amp-patch-* branch with version $VERSION. A runner version is published once and kept, so build it only from merged code."
+          exit 1
+        shell: bash
+
   build:
     name: Build and push ${{ needs.resolve.outputs.version }}
     needs: resolve
@@ -170,27 +201,11 @@ jobs:
           fi
         shell: bash
 
+      # The reviewed commit resolve chose, never the branch name again.
       - name: Checkout code
         uses: actions/checkout@v6
         with:
-          ref: ${{ inputs.branch }}
-          fetch-depth: 0
-
-      # A published version is permanent, so it is built only from reviewed
-      # code: a commit on main or on an amp-patch-* branch.
-      - name: Check the ref is on main or a patch branch
-        run: |
-          git fetch --quiet origin '+refs/heads/main:refs/remotes/origin/main' \
-            '+refs/heads/amp-patch-*:refs/remotes/origin/amp-patch-*'
-          for b in $(git for-each-ref --format='%(refname)' refs/remotes/origin/main 'refs/remotes/origin/amp-patch-*'); do
-            if git merge-base --is-ancestor HEAD "$b"; then
-              echo "✅ $(git rev-parse --short HEAD) is on ${b#refs/remotes/origin/}"
-              exit 0
-            fi
-          done
-          echo "::error::$(git rev-parse --short HEAD) is not on main or an amp-patch-* branch. A runner version is published once and kept, so build it only from merged code."
-          exit 1
-        shell: bash
+          ref: ${{ needs.resolve.outputs.source }}
 
       - name: Set up QEMU
         uses: docker/setup-qemu-action@v3
