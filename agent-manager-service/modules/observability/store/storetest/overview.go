@@ -33,6 +33,10 @@ type overview struct {
 	conversation string
 	input        string
 	output       string
+	models       []string
+	tools        []string
+	failedTools  []string
+	mcpServers   []string
 }
 
 func tokens(in, out int64) *store.TokenUsage {
@@ -128,12 +132,38 @@ func overviewTraces(sc store.Scope) ([]Seed, map[string]overview) {
 		traceSeed(sc, "none", at(13),
 			spanSpec{id: "r", name: "invoke_agent bot", dur: sec}),
 		manySpans(sc, "many-spans", at(14)),
+		// A model off an LLM leaf isn't listed; a tool failed in any of its spans is.
+		traceSeed(sc, "names", at(0).Add(20*sec),
+			spanSpec{id: "r", name: "invoke_agent bot", dur: 3 * sec, attrs: map[string]any{"gen_ai.request.model": "agent-model"}},
+			spanSpec{id: "a", parent: "r", name: "chat gpt-4o", at: sec, dur: sec, attrs: map[string]any{"gen_ai.response.model": "gpt-4o"}},
+			spanSpec{id: "b", parent: "r", name: "openai.chat", at: sec, dur: sec, attrs: map[string]any{"gen_ai.request.model": "claude-3-haiku"}},
+			spanSpec{id: "c", parent: "r", name: "chat", at: sec, dur: sec, attrs: map[string]any{"gen_ai.response.model": "gpt-4o"}},
+			spanSpec{id: "s", parent: "r", name: "execute_tool search", at: sec, dur: sec, status: "Ok"},
+			spanSpec{id: "t", parent: "r", name: "execute_tool search", at: 2 * sec, dur: sec, status: "Error"},
+			spanSpec{id: "w", parent: "r", name: "get_weather.tool", at: 2 * sec, dur: sec, status: "Ok"},
+			spanSpec{
+				id: "g", parent: "r", name: "initialize.mcp", at: sec, dur: sec,
+				attrs: map[string]any{"traceloop.entity.output": `{"serverInfo":{"name":"github-mcp-server"}}`},
+			},
+			spanSpec{
+				id: "d", parent: "r", name: "initialize.mcp", at: sec, dur: sec,
+				attrs: map[string]any{"traceloop.entity.output": `{"serverInfo":{"title":"Docs"}}`},
+			}),
+		manyNames(sc, "many-names", at(0).Add(40*sec)),
 	}
 	want := map[string]overview{
 		"status-code": {errorCount: 1},
 		"http-status": {errorCount: 1},
 		"error-type":  {errorCount: 1},
-		"child-error": {},
+		"child-error": {tools: []string{"search"}, failedTools: []string{"search"}},
+		"names": {
+			models: []string{"claude-3-haiku", "gpt-4o"}, tools: []string{"get_weather", "search"},
+			failedTools: []string{"search"}, mcpServers: []string{"Docs", "github-mcp-server"},
+		},
+		"many-names": {
+			models: numbered("m-", store.MaxTraceNames), tools: numbered("tool-", store.MaxTraceNames),
+			failedTools: numbered("tool-", store.MaxTraceNames), mcpServers: numbered("srv-", store.MaxTraceNames),
+		},
 		"strands":     {tokens: tokens(300, 200), conversation: "conv-root"},
 		"root-tokens": {tokens: tokens(40, 2)},
 		"conv-child":  {conversation: "conv-child"},
@@ -162,8 +192,37 @@ func manySpans(sc store.Scope, traceID string, start time.Time) Seed {
 	return traceSeed(sc, traceID, start, specs...)
 }
 
-// testOverview lists each trace's status, tokens, conversation, input and
-// output, and checks that the filters agree with what the list shows.
+// manyNames is a trace with two more models, failed tools and MCP servers
+// than a list holds, started in reverse name order.
+func manyNames(sc store.Scope, traceID string, start time.Time) Seed {
+	specs := []spanSpec{{id: "r", name: "invoke_agent bot", dur: time.Minute}}
+	for i := store.MaxTraceNames + 1; i >= 0; i-- {
+		at := time.Duration(store.MaxTraceNames+2-i) * time.Second
+		specs = append(specs,
+			spanSpec{
+				id: fmt.Sprint("m", i), parent: "r", name: "chat", at: at, dur: time.Second,
+				attrs: map[string]any{"gen_ai.response.model": fmt.Sprintf("m-%02d", i)},
+			},
+			spanSpec{id: fmt.Sprint("t", i), parent: "r", name: fmt.Sprintf("execute_tool tool-%02d", i), at: at, dur: time.Second, status: "Error"},
+			spanSpec{
+				id: fmt.Sprint("s", i), parent: "r", name: "initialize.mcp", at: at, dur: time.Second,
+				attrs: map[string]any{"traceloop.entity.output": fmt.Sprintf(`{"serverInfo":{"name":"srv-%02d"}}`, i)},
+			})
+	}
+	return traceSeed(sc, traceID, start, specs...)
+}
+
+// numbered is prefix followed by 00 up to n-1.
+func numbered(prefix string, n int) []string {
+	out := make([]string, n)
+	for i := range out {
+		out[i] = fmt.Sprintf("%s%02d", prefix, i)
+	}
+	return out
+}
+
+// testOverview lists each trace's status, tokens, conversation, input,
+// output and names, and checks that the filters agree with what the list shows.
 func testOverview(t *testing.T, newStore NewStore) {
 	ctx := context.Background()
 	orgA := scopeFor("org-a", "acme")
@@ -206,6 +265,11 @@ func testOverview(t *testing.T, newStore NewStore) {
 		if tr.Input != w.input || tr.Output != w.output {
 			t.Errorf("%s: input, output = %q, %q; want %q, %q", tr.TraceID, tr.Input, tr.Output, w.input, w.output)
 		}
+		if !slices.Equal(tr.Models, w.models) || !slices.Equal(tr.Tools, w.tools) ||
+			!slices.Equal(tr.FailedTools, w.failedTools) || !slices.Equal(tr.MCPServers, w.mcpServers) {
+			t.Errorf("%s: models, tools, failed tools, MCP servers = %q, %q, %q, %q; want %q, %q, %q, %q", tr.TraceID,
+				tr.Models, tr.Tools, tr.FailedTools, tr.MCPServers, w.models, w.tools, w.failedTools, w.mcpServers)
+		}
 	}
 
 	// The filters keep exactly the traces whose overview matches them.
@@ -228,6 +292,7 @@ func testOverview(t *testing.T, newStore NewStore) {
 		"missing conversation": {
 			store.TraceFilters{MissingConversationID: true}, where(func(tr store.Trace) bool { return tr.ConversationID == "" }),
 		},
+		"tool error": {store.TraceFilters{ToolError: true}, where(func(tr store.Trace) bool { return len(tr.FailedTools) > 0 })},
 	} {
 		if got := ids(&store.TracePage{Traces: list(tc.f)}); !slices.Equal(got, tc.want) {
 			t.Errorf("%s: traces = %v, want %v", name, got, tc.want)
@@ -245,6 +310,25 @@ func testOverview(t *testing.T, newStore NewStore) {
 		if tr.ConversationID != "" {
 			if got := ids(&store.TracePage{Traces: list(store.TraceFilters{ConversationID: tr.ConversationID})}); !slices.Contains(got, tr.TraceID) {
 				t.Errorf("%s: conversationId=%s leaves it out", tr.TraceID, tr.ConversationID)
+			}
+		}
+		// Each listed name finds its trace.
+		var named []store.TraceFilters
+		for _, m := range tr.Models {
+			named = append(named, store.TraceFilters{Model: m})
+		}
+		for _, tool := range tr.Tools {
+			named = append(named, store.TraceFilters{Tool: tool})
+		}
+		for _, tool := range tr.FailedTools {
+			named = append(named, store.TraceFilters{Tool: tool, ToolError: true})
+		}
+		for _, server := range tr.MCPServers {
+			named = append(named, store.TraceFilters{MCPServer: server})
+		}
+		for _, f := range named {
+			if got := ids(&store.TracePage{Traces: list(f)}); !slices.Contains(got, tr.TraceID) {
+				t.Errorf("%s: %+v leaves it out", tr.TraceID, f)
 			}
 		}
 	}

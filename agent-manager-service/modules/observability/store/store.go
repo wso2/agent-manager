@@ -184,7 +184,16 @@ type Trace struct {
 	ConversationID string
 	Input          string
 	Output         string
+	// Models, Tools, FailedTools and MCPServers are the names the filters
+	// match, sorted, at most MaxTraceNames each; empty when there are none.
+	Models      []string
+	Tools       []string
+	FailedTools []string
+	MCPServers  []string
 }
+
+// MaxTraceNames caps each of a trace's name lists.
+const MaxTraceNames = 10
 
 // TraceStatus is a trace's error count: 1 when its root span failed, else 0.
 type TraceStatus struct {

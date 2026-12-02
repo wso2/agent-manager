@@ -17,6 +17,8 @@
 package store
 
 import (
+	"maps"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -95,7 +97,35 @@ func Overview(t Trace, spans []SpanDetails) Trace {
 		}
 	}
 	t.Input, t.Output = TraceIO(ts.attrs[ts.root], ts.at(ts.chainChild()), leaves, t.SpanCount)
+	t.Models, t.Tools, t.FailedTools, t.MCPServers = ts.names()
 	return t
+}
+
+// names are the models of LLM leaves, the tools, the tools with a failed span
+// and the MCP servers, as the filters read them.
+func (ts traceSpans) names() (models, tools, failed, servers []string) {
+	m, tl, f, s := map[string]bool{}, map[string]bool{}, map[string]bool{}, map[string]bool{}
+	for i, sp := range ts.spans {
+		if model := ts.attrs[i].Model(); model != "" && IsLLMLeaf(sp.SpanName) {
+			m[model] = true
+		}
+		if name := ToolName(sp.SpanName); name != "" {
+			tl[name] = true
+			if IsErrorCode(statusCode(sp)) {
+				f[name] = true
+			}
+		}
+		if server := ts.attrs[i].MCPServer(sp.SpanName); server != "" {
+			s[server] = true
+		}
+	}
+	return firstNames(m), firstNames(tl), firstNames(f), firstNames(s)
+}
+
+// firstNames is the first MaxTraceNames of set, sorted.
+func firstNames(set map[string]bool) []string {
+	out := slices.Sorted(maps.Keys(set))
+	return out[:min(len(out), MaxTraceNames)]
 }
 
 // traceSpans are a trace's spans in start order, with their attributes and root.

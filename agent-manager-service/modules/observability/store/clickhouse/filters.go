@@ -80,6 +80,9 @@ var (
 
 	spanTool = toolName()
 
+	// spanFailed is a span whose OTel status is an error (store.IsErrorCode).
+	spanFailed = "lowerUTF8(StatusCode) = 'error'"
+
 	spanMCPServer = mcpServer()
 
 	// spanIO is the root's or chain child's attributes store.TraceIO reads; a crewai.* key is kept with an empty value.
@@ -187,7 +190,20 @@ var (
 
 	// leafWithInput is an LLM leaf with input messages.
 	leafWithInput = isLLMLeaf + " AND " + attr(store.AttrInputMessages) + " != ''"
+
+	// nameColumns are models, tools, failed_tools and mcp_servers, as the filters read them.
+	nameColumns = []string{
+		firstNames(spanModel, isLLMLeaf+" AND "+spanModel+" != ''") + " AS models",
+		firstNames(spanTool, spanTool+" != ''") + " AS tools",
+		firstNames(spanTool, spanTool+" != '' AND "+spanFailed) + " AS failed_tools",
+		firstNames(spanMCPServer, spanMCPServer+" != ''") + " AS mcp_servers",
+	}
 )
+
+// firstNames is the first store.MaxTraceNames distinct values of expr where cond holds, sorted.
+func firstNames(expr, cond string) string {
+	return "arraySlice(arraySort(groupUniqArrayIf(" + expr + ", " + cond + ")), 1, " + strconv.Itoa(store.MaxTraceNames) + ")"
+}
 
 func containsParam(expr, param string) string {
 	return "positionCaseInsensitiveUTF8(" + expr + ", {" + param + ":String}) > 0"
@@ -232,7 +248,7 @@ func traceFilters(f store.TraceFilters, params map[string]string) (columns, havi
 	if f.Tool != "" || f.ToolError {
 		cond := spanTool + " != ''"
 		if f.ToolError {
-			cond += " AND lowerUTF8(StatusCode) = 'error'"
+			cond += " AND " + spanFailed
 		}
 		if f.Tool != "" {
 			params["tool"] = f.Tool

@@ -299,8 +299,8 @@ func columnList(columns []string) string {
 	return out
 }
 
-// addOverviews fills each trace's status, tokens, conversation, input and
-// output from the window's spans of those traces alone.
+// addOverviews fills each trace's status, tokens, conversation, input,
+// output and names from the window's spans of those traces alone.
 func (s *Store) addOverviews(ctx context.Context, sc store.Scope, q store.TraceQuery, traces []store.Trace) error {
 	if len(traces) == 0 {
 		return nil
@@ -319,10 +319,11 @@ func (s *Store) addOverviews(ctx context.Context, sc store.Scope, q store.TraceQ
 	spread, _ := timeFilter(traceFrom, traceTo, "trace_from", "trace_to", params)
 	where := scopeFilter(sc, params) + spread + " AND TraceId IN {trace_ids:Array(String)}"
 	var columns []string
-	for _, set := range [][]string{rootColumns, rootErrorColumns, tokenColumns, conversationColumns, ioColumns} {
+	for _, set := range [][]string{rootColumns, rootErrorColumns, tokenColumns, conversationColumns, ioColumns, nameColumns} {
 		columns = append(columns, set...)
 	}
-	sql := `SELECT trace_id, toUInt8(root_error) AS failed, input_tokens, output_tokens, conversation, root_io, child_io, leaf_input, leaf_output
+	sql := `SELECT trace_id, toUInt8(root_error) AS failed, input_tokens, output_tokens, conversation, root_io, child_io, leaf_input, leaf_output,
+  models, tools, failed_tools, mcp_servers
 FROM (
 SELECT
   TraceId AS trace_id,
@@ -346,6 +347,10 @@ GROUP BY TraceId
 			ChildIO      store.Attrs `json:"child_io"`
 			LeafInput    string      `json:"leaf_input"`
 			LeafOutput   string      `json:"leaf_output"`
+			Models       []string    `json:"models"`
+			Tools        []string    `json:"tools"`
+			FailedTools  []string    `json:"failed_tools"`
+			MCPServers   []string    `json:"mcp_servers"`
 		}
 		if err := json.Unmarshal(line, &r); err != nil {
 			return err
@@ -368,6 +373,7 @@ GROUP BY TraceId
 			leaves = []store.Attrs{{store.AttrInputMessages: r.LeafInput}, {store.AttrOutputMessages: r.LeafOutput}}
 		}
 		t.Input, t.Output = store.TraceIO(r.RootIO, r.ChildIO, leaves, t.SpanCount)
+		t.Models, t.Tools, t.FailedTools, t.MCPServers = r.Models, r.Tools, r.FailedTools, r.MCPServers
 		return nil
 	})
 }
