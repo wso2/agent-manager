@@ -22,7 +22,7 @@ interface StepNumberBadgeProps {
     stepNumber: number;
 }
 
-/** Numbered circle badge labeling an ordered setup step (TokenGenerationStep). */
+/** Numbered circle badge labeling an ordered step of the Set up agent drawer. */
 export const StepNumberBadge = ({ stepNumber }: StepNumberBadgeProps) => (
     <Box
         sx={{

@@ -19,6 +19,7 @@
 export * from './components';
 export * from './agentCreation';
 export * from './overview';
+export * from './setupAgent';
 export * from './utils/errorHelpers';
 export * from './utils/useOrgEnvironments';
 export * from './utils/environmentLabel';
