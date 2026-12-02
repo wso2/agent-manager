@@ -21,6 +21,7 @@
 package inhouse
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -161,12 +162,17 @@ func (c *client) load(ctx context.Context, tx *gorm.DB, id uuid.UUID) (map[strin
 	return data, nil
 }
 
-func (c *client) store(ctx context.Context, tx *gorm.DB, org string, id uuid.UUID, data map[string]string) error {
+func (c *client) prepare(ctx context.Context, org string, id uuid.UUID, data map[string]string) (context.Context, []byte, error) {
 	payload, err := encode(data)
 	if err != nil {
-		return err
+		return ctx, nil, err
 	}
-	return c.rows.Write(ctx, tx, org, ownerKind, id, id, payload)
+	if preparer, ok := c.rows.(interface {
+		PrepareWrite(context.Context, *gorm.DB, string, string, uuid.UUID, []byte) (context.Context, error)
+	}); ok {
+		ctx, err = preparer.PrepareWrite(ctx, c.db, org, ownerKind, id, payload)
+	}
+	return ctx, payload, err
 }
 
 // PushSecret replaces all of the secret's data, creating it when absent.
@@ -182,9 +188,11 @@ func (c *client) PushSecret(ctx context.Context, location secretmanagersvc.Secre
 	if len(data) == 0 {
 		return "", fmt.Errorf("%w: secret data cannot be empty", httpx.ErrInvalidInput)
 	}
-	err = c.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		return c.store(ctx, tx, location.OrgName, id, data)
-	})
+	ctx, payload, err := c.prepare(ctx, location.OrgName, id, data)
+	if err != nil {
+		return "", err
+	}
+	err = c.rows.Write(ctx, c.db, location.OrgName, ownerKind, id, id, payload)
 	if err != nil {
 		return "", err
 	}
@@ -212,58 +220,46 @@ func (c *client) PatchSecret(ctx context.Context, location secretmanagersvc.Secr
 		if err != nil {
 			return "", err
 		}
-		// A locally sealed value opens without I/O, so it is read under the lock. An external one is read first, since
-		// opening it calls the external vault; the lock is then taken only at the version read, and the patch starts
-		// over if a write came in between.
-		var external map[string]string
-		if state.Provider != vault.ProviderLocal {
-			if external, err = c.load(ctx, c.db.WithContext(ctx), id); err != nil {
+		// Patching under the row lock is only safe when the stored value is in the row: reading an external value
+		// there would hold the database's write lock across a vault request.
+		if !c.stagesWrites() && state.Provider == vault.ProviderLocal {
+			done, err := c.patchLocked(ctx, location.OrgName, id, patch)
+			if err != nil {
 				return "", err
 			}
+			if done {
+				return name, nil
+			}
+			continue
+		}
+		merged, err := c.load(ctx, c.db, id)
+		if err != nil {
+			return "", err
+		}
+		patch(merged)
+		prepared, payload, err := c.prepare(ctx, location.OrgName, id, merged)
+		if err != nil {
+			return "", err
 		}
 		changed := false
-		err = c.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-			where, args := "id = ?", []any{id}
-			if external != nil {
-				where, args = "id = ? AND version = ?", []any{id, state.Version}
-			}
-			err := dbx.LockRow(tx, models.Secret{}.TableName(), "version", where, args...)
+		err = c.db.WithContext(prepared).Transaction(func(tx *gorm.DB) error {
+			err := dbx.LockRow(tx, models.Secret{}.TableName(), "version", "id = ? AND version = ?", id, state.Version)
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				changed = true
 				return nil
 			}
 			if err != nil {
-				return fmt.Errorf("failed to lock secret %s: %w", id, err)
+				return fmt.Errorf("lock secret %s: %w", id, err)
 			}
-			if external != nil {
-				// The version restarts at 1 when a secret is deleted and recreated under the same id, so also check that
-				// the locked row is the one the external value was read from.
-				current, err := c.stateIn(tx, id)
-				if err != nil {
-					return err
-				}
-				if !current.CreatedAt.Equal(state.CreatedAt) {
-					changed = true
-					return nil
-				}
+			current, err := c.stateIn(tx, id)
+			if err != nil {
+				return err
 			}
-			merged := external
-			if merged == nil {
-				// Re-check under the lock: a promotion may have made the value external since state was read.
-				current, err := c.stateIn(tx, id)
-				if err != nil {
-					return err
-				}
-				if current.Provider != vault.ProviderLocal {
-					changed = true
-					return nil
-				}
-				if merged, err = c.load(ctx, tx, id); err != nil {
-					return err
-				}
+			if !current.sameIncarnation(state) {
+				changed = true
+				return nil
 			}
-			patch(merged)
-			return c.store(ctx, tx, location.OrgName, id, merged)
+			return c.rows.Write(prepared, tx, location.OrgName, ownerKind, id, id, payload)
 		})
 		if err != nil {
 			return "", err
@@ -275,6 +271,51 @@ func (c *client) PatchSecret(ctx context.Context, location secretmanagersvc.Secr
 	return "", fmt.Errorf("secret %s kept changing during %d attempts to patch it", name, patchAttempts)
 }
 
+// stagesWrites reports whether writes reach an external vault before their transaction, which rules out holding the
+// row lock across the read, merge and write.
+func (c *client) stagesWrites() bool {
+	stager, ok := c.rows.(interface{ StagesWrites() bool })
+	return ok && stager.StagesWrites()
+}
+
+// patchLocked reads, merges and writes under the row lock, so concurrent patches to the same secret queue instead of
+// retrying. It serves vaults that write inside the transaction, and only rows whose value is stored locally: it
+// reports false without writing when the row turned out to refer to an external value once locked.
+func (c *client) patchLocked(ctx context.Context, org string, id uuid.UUID, patch func(map[string]string)) (bool, error) {
+	done := false
+	err := c.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		err := dbx.LockRow(tx, models.Secret{}.TableName(), "version", "id = ?", id)
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return secretmanagersvc.ErrSecretNotFound
+		}
+		if err != nil {
+			return fmt.Errorf("lock secret %s: %w", id, err)
+		}
+		current, err := c.stateIn(tx, id)
+		if err != nil {
+			return err
+		}
+		if current.Provider != vault.ProviderLocal {
+			return nil
+		}
+		merged, err := c.load(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		patch(merged)
+		payload, err := encode(merged)
+		if err != nil {
+			return err
+		}
+		done = true
+		return c.rows.Write(ctx, tx, org, ownerKind, id, id, payload)
+	})
+	if err != nil {
+		return false, err
+	}
+	return done, nil
+}
+
 // patchAttempts bounds how often PatchSecret starts over because another write changed an external secret.
 const patchAttempts = 5
 
@@ -284,6 +325,20 @@ type secretState struct {
 	Provider string
 	// CreatedAt tells a recreated row from the one it replaced, since both start at version 1.
 	CreatedAt time.Time
+	// ExternalRef and Ciphertext name the stored value itself. Every write reserves a new external reference or seals
+	// a new ciphertext, so they tell a recreated row apart even when its version and CreatedAt match the original's.
+	ExternalRef *string
+	Ciphertext  []byte
+}
+
+// sameIncarnation reports whether two states describe the same stored write of a secret.
+func (s secretState) sameIncarnation(o secretState) bool {
+	return s.Version == o.Version && s.CreatedAt.Equal(o.CreatedAt) &&
+		ptrEqual(s.ExternalRef, o.ExternalRef) && bytes.Equal(s.Ciphertext, o.Ciphertext)
+}
+
+func ptrEqual(a, b *string) bool {
+	return (a == nil) == (b == nil) && (a == nil || *a == *b)
 }
 
 // state returns the secret's current version and vault, or ErrSecretNotFound.
@@ -293,7 +348,7 @@ func (c *client) state(ctx context.Context, id uuid.UUID) (secretState, error) {
 
 func (c *client) stateIn(db *gorm.DB, id uuid.UUID) (secretState, error) {
 	var states []secretState
-	if err := db.Model(&models.Secret{}).Select("version", "provider", "created_at").Where("id = ?", id).Find(&states).Error; err != nil {
+	if err := db.Model(&models.Secret{}).Select("version", "provider", "created_at", "external_ref", "ciphertext").Where("id = ?", id).Find(&states).Error; err != nil {
 		return secretState{}, fmt.Errorf("failed to read the state of secret %s: %w", id, err)
 	}
 	if len(states) == 0 {

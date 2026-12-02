@@ -139,7 +139,7 @@ func TestAgentConfigProxyWithAnInvalidSecurityConfigCommitsNothing(t *testing.T)
 	f := newProxyFixture(t)
 	proxy := f.newProxy(t)
 	proxy.Configuration.Security.APIKey.Key = ""
-	require.NoError(t, gwrepo.NewLLMProxyRepo(db.GetDB(), gwtest.NewSecrets()).Update(proxy, proxy.Handle, f.sync.ouID))
+	require.NoError(t, gwrepo.NewLLMProxyRepo(db.GetDB(), gwtest.NewSecrets()).Update(context.Background(), proxy, proxy.Handle, f.sync.ouID))
 
 	t.Run("with a gateway", func(t *testing.T) {
 		env := uuid.New()
@@ -336,7 +336,7 @@ func TestLLMProxyEventReadsTheVhostInTheDeployingTransaction(t *testing.T) {
 
 	err := NewTxRunner(db.GetDB())(context.Background(), func(tx *gorm.DB) error {
 		proxy.Configuration.Vhost = &vhost
-		if err := gwrepo.NewLLMProxyRepo(tx, gwtest.NewSecrets()).Update(proxy, proxy.Handle, f.sync.ouID); err != nil {
+		if err := gwrepo.NewLLMProxyRepo(tx, gwtest.NewSecrets()).Update(context.Background(), proxy, proxy.Handle, f.sync.ouID); err != nil {
 			return err
 		}
 		_, err := f.proxies.core.Deploy(context.Background(), tx, proxyPlacement(proxy, proxy.Handle, f.sync.ouID, gateway))
@@ -377,7 +377,7 @@ func scenarioBRollback(t *testing.T, f *proxyFixture) (
 	changed, err := proxies.GetByID(proxy.Handle, f.sync.ouID)
 	require.NoError(t, err)
 	changed.Description = "changed-" + uuid.NewString()
-	updated, err := svc.llmProxyService.Update(proxy.Handle, f.sync.ouID, changed)
+	updated, err := svc.llmProxyService.Update(t.Context(), proxy.Handle, f.sync.ouID, changed)
 	require.NoError(t, err)
 	updated.Handle = proxy.Handle
 	next, err = f.proxies.Redeploy(ctx, updated, f.sync.ouID, gateway, "scenario B update")

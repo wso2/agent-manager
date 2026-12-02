@@ -62,7 +62,7 @@ import (
 //			ListByProviderFunc: func(ouID string, providerUUID string, limit int, offset int) ([]*gwmodels.LLMProxy, error) {
 //				panic("mock out the ListByProvider method")
 //			},
-//			UpdateFunc: func(p *gwmodels.LLMProxy, handle string, ouID string) error {
+//			UpdateFunc: func(ctx context.Context, p *gwmodels.LLMProxy, handle string, ouID string) error {
 //				panic("mock out the Update method")
 //			},
 //		}
@@ -118,7 +118,7 @@ type LLMProxyRepositoryMock struct {
 	ListByProviderFunc func(ouID string, providerUUID string, limit int, offset int) ([]*gwmodels.LLMProxy, error)
 
 	// UpdateFunc mocks the Update method.
-	UpdateFunc func(p *gwmodels.LLMProxy, handle string, ouID string) error
+	UpdateFunc func(ctx context.Context, p *gwmodels.LLMProxy, handle string, ouID string) error
 
 	// calls tracks calls to the methods.
 	calls struct {
@@ -261,6 +261,8 @@ type LLMProxyRepositoryMock struct {
 		}
 		// Update holds details about calls to the Update method.
 		Update []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
 			// P is the p argument value.
 			P *gwmodels.LLMProxy
 			// Handle is the handle argument value.
@@ -892,15 +894,17 @@ func (mock *LLMProxyRepositoryMock) ListByProviderCalls() []struct {
 }
 
 // Update calls UpdateFunc.
-func (mock *LLMProxyRepositoryMock) Update(p *gwmodels.LLMProxy, handle string, ouID string) error {
+func (mock *LLMProxyRepositoryMock) Update(ctx context.Context, p *gwmodels.LLMProxy, handle string, ouID string) error {
 	if mock.UpdateFunc == nil {
 		panic("LLMProxyRepositoryMock.UpdateFunc: method is nil but LLMProxyRepository.Update was just called")
 	}
 	callInfo := struct {
+		Ctx    context.Context
 		P      *gwmodels.LLMProxy
 		Handle string
 		OuID   string
 	}{
+		Ctx:    ctx,
 		P:      p,
 		Handle: handle,
 		OuID:   ouID,
@@ -908,7 +912,7 @@ func (mock *LLMProxyRepositoryMock) Update(p *gwmodels.LLMProxy, handle string, 
 	mock.lockUpdate.Lock()
 	mock.calls.Update = append(mock.calls.Update, callInfo)
 	mock.lockUpdate.Unlock()
-	return mock.UpdateFunc(p, handle, ouID)
+	return mock.UpdateFunc(ctx, p, handle, ouID)
 }
 
 // UpdateCalls gets all the calls that were made to Update.
@@ -916,11 +920,13 @@ func (mock *LLMProxyRepositoryMock) Update(p *gwmodels.LLMProxy, handle string, 
 //
 //	len(mockedLLMProxyRepository.UpdateCalls())
 func (mock *LLMProxyRepositoryMock) UpdateCalls() []struct {
+	Ctx    context.Context
 	P      *gwmodels.LLMProxy
 	Handle string
 	OuID   string
 } {
 	var calls []struct {
+		Ctx    context.Context
 		P      *gwmodels.LLMProxy
 		Handle string
 		OuID   string

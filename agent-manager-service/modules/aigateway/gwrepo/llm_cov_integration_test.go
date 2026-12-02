@@ -227,14 +227,14 @@ func TestCovLLMProxyRepoLifecycle(t *testing.T) {
 
 	update := &gwmodels.LLMProxy{Description: "updated", ProviderUUID: p2.UUID, OpenAPISpec: "openapi: 3.0.0"}
 	update.Configuration.Context = covStr("/ctx")
-	require.NoError(t, repo.Update(update, h1, ou))
+	require.NoError(t, repo.Update(context.Background(), update, h1, ou))
 	got, err = repo.GetByID(h1, ou)
 	require.NoError(t, err)
 	assert.Equal(t, "updated", got.Description)
 	assert.Equal(t, p2.UUID, got.ProviderUUID)
 	require.NotNil(t, got.Configuration.Context)
 	assert.Equal(t, "/ctx", *got.Configuration.Context)
-	require.ErrorIs(t, repo.Update(update, "px-missing", ou), gorm.ErrRecordNotFound)
+	require.ErrorIs(t, repo.Update(context.Background(), update, "px-missing", ou), gorm.ErrRecordNotFound)
 
 	// An agent's LLM configuration makes it an agent proxy; deleting it in its project removes the mapping too.
 	mapped, err := repo.IsAgentOrMonitorProxy(context.Background(), h3, ou)
