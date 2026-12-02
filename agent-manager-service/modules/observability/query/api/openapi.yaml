@@ -522,8 +522,8 @@ components:
           type: array
           maxItems: 10
           description: |
-            The tools the trace calls, as the tool filter reads them: sorted, the first 10.
-            Empty when there are none.
+            The tools the trace calls, as the tool filter reads them: sorted, at most 10, with
+            every tool in `failedTools`. Empty when there are none.
           items:
             type: string
         failedTools:

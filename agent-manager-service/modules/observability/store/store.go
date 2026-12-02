@@ -189,6 +189,7 @@ type Trace struct {
 	Output         string
 	// Models, Tools, FailedTools and MCPServers are the names the filters
 	// match, sorted, at most MaxTraceNames each; empty when there are none.
+	// Tools holds every tool in FailedTools.
 	Models      []string
 	Tools       []string
 	FailedTools []string

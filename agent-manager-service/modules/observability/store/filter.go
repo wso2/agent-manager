@@ -119,13 +119,29 @@ func (ts traceSpans) names() (models, tools, failed, servers []string) {
 			s[server] = true
 		}
 	}
-	return firstNames(m), firstNames(tl), firstNames(f), firstNames(s)
+	failed = firstNames(f)
+	return firstNames(m), withFailed(failed, tl), failed, firstNames(s)
 }
 
 // firstNames is the first MaxTraceNames of set, sorted.
 func firstNames(set map[string]bool) []string {
 	out := slices.Sorted(maps.Keys(set))
 	return out[:min(len(out), MaxTraceNames)]
+}
+
+// withFailed is failed and then the first other tools, MaxTraceNames in all, sorted.
+func withFailed(failed []string, tools map[string]bool) []string {
+	out := slices.Clone(failed)
+	for _, t := range slices.Sorted(maps.Keys(tools)) {
+		if len(out) == MaxTraceNames {
+			break
+		}
+		if !slices.Contains(failed, t) {
+			out = append(out, t)
+		}
+	}
+	slices.Sort(out)
+	return out
 }
 
 // traceSpans are a trace's spans in start order, with their attributes and root.

@@ -151,6 +151,7 @@ func overviewTraces(sc store.Scope) ([]Seed, map[string]overview) {
 				attrs: map[string]any{"traceloop.entity.output": `{"serverInfo":{"title":"Docs"}}`},
 			}),
 		manyNames(sc, "many-names", at(0).Add(40*sec)),
+		failedLast(sc, "failed-last", at(0).Add(50*sec)),
 	}
 	want := map[string]overview{
 		"status-code": {errorCount: 1},
@@ -164,6 +165,9 @@ func overviewTraces(sc store.Scope) ([]Seed, map[string]overview) {
 		"many-names": {
 			models: numbered("m-", store.MaxTraceNames), tools: numbered("tool-", store.MaxTraceNames),
 			failedTools: numbered("tool-", store.MaxTraceNames), mcpServers: numbered("srv-", store.MaxTraceNames),
+		},
+		"failed-last": {
+			tools: append(numbered("tool-", store.MaxTraceNames-1), "zz-failed"), failedTools: []string{"zz-failed"},
 		},
 		"strands":     {tokens: tokens(300, 200), conversation: "conv-root"},
 		"root-tokens": {tokens: tokens(40, 2)},
@@ -210,6 +214,20 @@ func manyNames(sc store.Scope, traceID string, start time.Time) Seed {
 				attrs: map[string]any{"traceloop.entity.output": fmt.Sprintf(`{"serverInfo":{"name":"srv-%02d"}}`, i)},
 			})
 	}
+	return traceSeed(sc, traceID, start, specs...)
+}
+
+// failedLast is a trace with more tools than a list holds, whose only failed
+// tool sorts last; the tools list keeps it.
+func failedLast(sc store.Scope, traceID string, start time.Time) Seed {
+	specs := []spanSpec{{id: "r", name: "invoke_agent bot", dur: time.Minute}}
+	for i := range store.MaxTraceNames + 1 {
+		specs = append(specs, spanSpec{
+			id: fmt.Sprint("t", i), parent: "r", name: fmt.Sprintf("execute_tool tool-%02d", i),
+			at: time.Second, dur: time.Second, status: "Ok",
+		})
+	}
+	specs = append(specs, spanSpec{id: "z", parent: "r", name: "execute_tool zz-failed", at: 2 * time.Second, dur: time.Second, status: "Error"})
 	return traceSeed(sc, traceID, start, specs...)
 }
 

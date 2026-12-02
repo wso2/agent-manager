@@ -193,11 +193,13 @@ var (
 	// leafWithInput is an LLM leaf with input messages.
 	leafWithInput = isLLMLeaf + " AND " + attr(store.AttrInputMessages) + " != ''"
 
-	// nameColumns are models, tools, failed_tools and mcp_servers, as the filters read them.
+	// nameColumns are models, failed_tools, tools and mcp_servers, as the
+	// filters read them; tools holds every failed tool (store.Overview).
 	nameColumns = []string{
 		firstNames(spanModel, isLLMLeaf+" AND "+spanModel+" != ''") + " AS models",
-		firstNames(spanTool, spanTool+" != ''") + " AS tools",
 		firstNames(spanTool, spanTool+" != '' AND "+spanFailed) + " AS failed_tools",
+		"arraySort(arraySlice(arrayConcat(failed_tools, arrayFilter(x -> NOT has(failed_tools, x), arraySort(groupUniqArrayIf(" +
+			spanTool + ", " + spanTool + " != '')))), 1, " + strconv.Itoa(store.MaxTraceNames) + ")) AS tools",
 		firstNames(spanMCPServer, spanMCPServer+" != ''") + " AS mcp_servers",
 	}
 )
