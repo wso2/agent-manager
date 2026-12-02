@@ -124,6 +124,14 @@ A value in `amp.yaml` can be a reference: `${env:NAME}` or `${file:/path}`, opti
 | `SECRET_VAULT_PROVIDER` | `secret.vault_provider` | `local` | The vault that seals stored secrets. |
 | `SECRET_VAULT_READERS` | `secret.vault_readers` |  | Other vaults kept for reading and cleanup, comma-separated. |
 | `SECRET_VAULT_BIND_LOCAL_ROWS` | `secret.vault_bind_local_rows` | `false` | Bind each locally sealed secret to its row. |
+| `OPENBAO_ADDR` | `openbao.addr` |  | Origin of a standalone OpenBao server, with SECRET_VAULT_PROVIDER=openbao: https://, or http:// only on a loopback host. |
+| `OPENBAO_AUTH_METHOD` | `openbao.auth_method` | `token` | How AMP authenticates to OpenBao: token (a fixed OPENBAO_TOKEN, never renewed) or approle (logs in with OPENBAO_APPROLE_*, renews the token and logs in again before it expires). |
+| `OPENBAO_TOKEN` | `openbao.token` |  | OpenBao token limited to the policy in vault/openbao/policy.hcl, with OPENBAO_AUTH_METHOD=token. **Secret.** |
+| `OPENBAO_APPROLE_MOUNT` | `openbao.approle_mount` | `approle` | Path of the OpenBao AppRole auth mount, with OPENBAO_AUTH_METHOD=approle. |
+| `OPENBAO_APPROLE_ROLE_ID` | `openbao.approle_role_id` |  | Role ID of the AppRole whose tokens carry the policy in vault/openbao/policy.hcl. |
+| `OPENBAO_APPROLE_SECRET_ID_FILE` | `openbao.approle_secret_id_file` |  | File holding the AppRole secret ID. It is read on every login, so replacing the file rotates the secret ID without a restart. |
+| `OPENBAO_KV_MOUNT` | `openbao.kv_mount` | `secret` | OpenBao KV v2 mount AMP stores secrets in; use one per deployment. |
+| `OPENBAO_ALLOW_INSECURE_HTTP` | `openbao.allow_insecure_http` | `false` | Allow plain http:// to a non-loopback OpenBao host. Sends the token unencrypted: disposable development servers only. |
 | `GITHUB_TOKEN` | `github.token` |  | GitHub token for repository API calls. **Secret.** |
 
 ## Events

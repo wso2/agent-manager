@@ -32,6 +32,7 @@ import (
 
 	"github.com/wso2/agent-manager/agent-manager-service/db"
 	"github.com/wso2/agent-manager/agent-manager-service/db/dbtest"
+	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsecret"
@@ -366,4 +367,51 @@ func TestRemoveEnvironmentFromEndpoints_OrgProxyUnchanged(t *testing.T) {
 	environments, endpoints := f.bindingRows(t)
 	assert.Zero(t, environments)
 	assert.EqualValues(t, 1, endpoints)
+}
+
+// Clearing an endpoint's upstream credential with an empty value removes it from the saved endpoint, the secret
+// store and the gateway's configuration, instead of keeping the stored reference.
+func TestMCPUpdateClearingTheUpstreamCredentialRemovesIt(t *testing.T) {
+	ctx := context.Background()
+	f := newMCPFixture(t)
+	gateway := f.mapGateway(t, f.env)
+	secrets, ok := f.svc.secrets.(*gwtest.Secrets)
+	require.True(t, ok)
+	endpoint := f.proxy.Endpoints[0]
+	ref := *endpoint.Configuration.Upstream.Auth.SecretRef
+	header := *endpoint.Configuration.Upstream.Auth.Header
+	require.NoError(t, secrets.Put(ctx, f.sync.ouID, ref, "old-backend-key"))
+	require.NoError(t, f.deploy(t))
+	pulled, err := f.sync.repo.GetPullable(ctx, f.sync.ouID, f.artifact, gateway.String())
+	require.NoError(t, err)
+	require.Contains(t, string(pulled.Content), header, "the deployed configuration sends the credential")
+
+	// The loaded proxy carries no handle; the fixture names it after its UUID.
+	handle := "mcp-" + f.proxy.UUID.String()[:8]
+	empty, gatewayID := "", gateway.String()
+	req := &gwmodels.MCPProxyDTO{
+		ID: handle, Name: "Weather", Version: "v1.0",
+		Endpoints: []gwmodels.MCPProxyEndpointDTO{{
+			ID: endpoint.Handle,
+			Upstream: gwmodels.UpstreamConfig{Main: &gwmodels.UpstreamEndpoint{
+				URL: endpoint.Configuration.Upstream.URL, Auth: &gwmodels.UpstreamAuth{Value: &empty},
+			}},
+			Environments: []gwmodels.MCPEndpointEnvironmentDTO{{EnvironmentUUID: f.env.String(), GatewayID: &gatewayID}},
+		}},
+	}
+	_, err = f.svc.Update(ctx, f.sync.ouID, handle, req)
+	require.NoError(t, err)
+
+	saved, err := f.svc.repo.GetByUUID(ctx, f.proxy.UUID.String(), f.sync.ouID)
+	require.NoError(t, err)
+	require.Len(t, saved.Endpoints, 1)
+	require.NotNil(t, saved.Endpoints[0].Configuration.Upstream)
+	assert.Nil(t, saved.Endpoints[0].Configuration.Upstream.Auth, "the saved endpoint has no credential")
+	_, err = secrets.Get(ctx, f.sync.ouID, ref)
+	assert.ErrorIs(t, err, modkit.ErrNotFound, "the stored credential is deleted")
+
+	pulled, err = f.sync.repo.GetPullable(ctx, f.sync.ouID, f.artifact, gateway.String())
+	require.NoError(t, err)
+	assert.NotContains(t, string(pulled.Content), header, "the gateway configuration no longer sends the credential")
+	assert.NotContains(t, string(pulled.Content), ref)
 }
