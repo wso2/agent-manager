@@ -928,7 +928,8 @@ paths:
                 $ref: "#/components/schemas/ErrorResponse"
         "409":
           description: >-
-            Conflict. The code says why: a configuration with this name already exists on the agent;
+            Conflict. The response's `code` field says which case:
+            CONFLICT, a configuration with this name already exists on the agent;
             MODEL_NOT_AVAILABLE, the Model isn't deployed on any gateway the agent can reach;
             PROVIDER_MODELS_ONLY, the provider is Models only and has no route an agent can call
             (bind a Model that targets it instead).
@@ -4899,7 +4900,8 @@ paths:
                 "$ref": "#/components/schemas/ErrorResponse"
         '409':
           description: >-
-            Conflict. The code says why: the new name is taken by another configuration on the agent;
+            Conflict. The response's `code` field says which case:
+            CONFLICT, the new name is taken by another configuration on the agent;
             MODEL_NOT_AVAILABLE, the Model isn't deployed on any gateway the agent can reach;
             PROVIDER_MODELS_ONLY, the provider is Models only and has no route an agent can call
             (bind a Model that targets it instead).
