@@ -754,11 +754,6 @@ export function MCPProxySecurityTab({
                                   e.target.value as ToolScopeMatch,
                                 )
                               }
-                              helperText={
-                                row.match === "any"
-                                  ? "A token with any one of these scopes can call this tool."
-                                  : undefined
-                              }
                             >
                               {TOOL_SCOPE_MATCH_OPTIONS.map((opt) => (
                                 <MenuItem key={opt.value} value={opt.value}>
