@@ -12,3 +12,14 @@ CREATE TABLE mod_observability_span_deletes (
     CONSTRAINT uq_mod_observability_span_deletes_org_id_agent_id UNIQUE (org_id, agent_id)
 );
 CREATE INDEX idx_mod_observability_span_deletes_created_at ON mod_observability_span_deletes (created_at);
+
+CREATE TABLE mod_observability_reports (
+    instance VARCHAR(255) NOT NULL,
+    store VARCHAR(64) NOT NULL,
+    store_reachable BOOLEAN,
+    newest_span TIMESTAMPTZ,
+    keys_file_age_seconds INTEGER NOT NULL,
+    error VARCHAR(32) NOT NULL,
+    reported_at TIMESTAMPTZ NOT NULL,
+    CONSTRAINT pk_mod_observability_reports PRIMARY KEY (instance)
+);

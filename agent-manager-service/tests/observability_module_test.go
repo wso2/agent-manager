@@ -345,6 +345,28 @@ func TestObservabilityQueryWorkload(t *testing.T) {
 	h, err = w.host.Health(ctx, observability.Name)
 	require.NoError(t, err)
 	assert.Equal(t, "ok", h.Status, h.Reasons)
+	assert.Equal(t, "observability-query has not reported yet", h.Detail["report"])
+	assert.Equal(t, "unknown: observability-query has not reported yet", h.Detail["otel-collector"])
+	assert.Equal(t, "unknown: observability-query has not reported yet", h.Detail["key-refresher"])
+
+	// Its report is the module's health detail; only its token may send one.
+	reachable := true
+	report := obsproto.Report{Store: "clickhouse", StoreReachable: &reachable, KeysFileAgeSeconds: 12}
+	code, _ := w.call(t, w.internal, http.MethodPost, "/m/observability/internal/report", report)
+	assert.Equal(t, http.StatusUnauthorized, code, "no token")
+	w.withAgents(t)
+	_, readToken, _ := w.mintReadToken(t, w.a.full, map[string]string{"project": obsProject, "agent": obsAgent})
+	code, _ = w.call(t, w.internal, http.MethodPost, "/m/observability/internal/report", report, "Authorization", "Bearer "+readToken.Token)
+	assert.Equal(t, http.StatusForbidden, code, "a read token")
+	code, body := w.call(t, w.internal, http.MethodPost, "/m/observability/internal/report", report, "Authorization", "Bearer "+token)
+	require.Equal(t, http.StatusNoContent, code, string(body))
+	h, err = w.host.Health(ctx, observability.Name)
+	require.NoError(t, err)
+	assert.Equal(t, "clickhouse", h.Detail["store"])
+	assert.Equal(t, true, h.Detail["storeReachable"])
+	assert.Contains(t, h.Detail["notes"], "no spans in the last day: the collector may be down, or no agent is sending")
+	assert.Equal(t, "no spans in the last day", h.Detail["otel-collector"])
+	assert.Equal(t, "keys file 12 s old", h.Detail["key-refresher"])
 }
 
 // TestObservabilitySpanDeletes: deleting an agent queues its span delete,

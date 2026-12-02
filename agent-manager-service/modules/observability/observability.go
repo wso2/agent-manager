@@ -24,6 +24,7 @@ import (
 	"io/fs"
 	"net/http"
 	"slices"
+	"time"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/obsproto"
@@ -95,6 +96,7 @@ var workloads = []modkit.WorkloadSpec{
 		Endpoints: []modkit.Endpoint{
 			{Name: obsproto.EndpointLease, Path: obsproto.PathLease},
 			{Name: obsproto.EndpointDone, Path: obsproto.PathDone},
+			{Name: obsproto.EndpointReport, Path: obsproto.PathReport},
 		},
 		Description: "Serves trace content to read tokens, deletes a deleted agent's spans and reports the trace store's health; the only holder of the store's reader and cleaner logins",
 	},
@@ -139,5 +141,14 @@ func (module) Activate(_ context.Context, rt modkit.Runtime) error {
 	rt.Subscribe(modkit.EventAgentDeleted, d.agentDeleted)
 	rt.HandleInternal(http.MethodPost, obsproto.PathLease, obsproto.ScopeTracesDelete, d.lease)
 	rt.HandleInternal(http.MethodPost, obsproto.PathDone, obsproto.ScopeTracesDelete, d.done)
+	rt.HandleInternal(http.MethodPost, obsproto.PathReport, obsproto.ScopeHealthReport, reports{db: rt.DB, log: rt.Logger()}.report)
 	return nil
+}
+
+var _ modkit.HealthReporter = module{}
+
+// Health is observability-query's newest report of the trace store; amp
+// itself never reads the store.
+func (module) Health(ctx context.Context, rt modkit.Runtime) map[string]any {
+	return reports{db: rt.DB, log: rt.Logger()}.health(ctx, time.Now())
 }
