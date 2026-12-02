@@ -139,7 +139,7 @@ func newMOEnv(t *testing.T) *moEnv {
 	e.costRepo = gwrepo.NewCostUsageRepository(gdb)
 	e.gateways = gwrepo.NewGatewayRepo(gdb)
 	e.costs = NewCostService(e.costRepo)
-	e.svc = NewBudgetService(e.budgets, gwrepo.NewArtifactRepo(gdb, nil), core, e.sender, e.usage, e.notifier)
+	e.svc = NewBudgetService(e.budgets, gwrepo.NewArtifactRepo(gdb, nil), gwrepo.NewAPIKeyRepo(gdb), core, e.sender, e.usage, e.notifier)
 	e.warn = NewBudgetWarningService(e.budgets, e.usage, e.gateways, e.costs.(CostRecorder), e.notifier, gwconfig.Settings{})
 	e.sync = NewGatewayResourceSyncService(e.gateways, e.budgets, core)
 	return e
@@ -316,11 +316,18 @@ func moUsagePayload(t *testing.T, budget, usageUUID, cost string, costKey string
 	period := time.Now().UTC().Format("2006-01") + "-01"
 	msg := GatewayUsageMessage{
 		Usages: []GatewayUsageEntry{{Budget: budget, PeriodStart: period, UsageUUID: usageUUID, Usage: map[string]string{"agent": "p/x"}, Spent: spent}},
-		Costs: []GatewayCostUsage{{
-			Month: period, CostKey: costKey, Project: "p", Agent: "x", LLMProvider: "openai", Model: "gpt", Cost: cost,
-		}},
 	}
 	raw, err := json.Marshal(msg)
+	require.NoError(t, err)
+	return raw
+}
+
+// moCostReport is a cost.report payload of one row of the current month.
+func moCostReport(t *testing.T, source string, seq int, costKey, cost string) json.RawMessage {
+	t.Helper()
+	raw, err := json.Marshal(map[string]any{"source": source, "seq": seq, "rows": []GatewayCostUsage{{
+		Month: time.Now().UTC().Format("2006-01") + "-01", CostKey: costKey, Project: "p", Agent: "x", LLMProvider: "openai", Model: "gpt", Cost: cost,
+	}}})
 	require.NoError(t, err)
 	return raw
 }
@@ -362,6 +369,8 @@ func TestMultiOrg_GatewayUsageLandsInTheGatewaysOrgOnly(t *testing.T) {
 
 	// Gateway B reports a lower total with the same usage uuid and key: independent.
 	e.warn.RecordUsage(ctx, e.b.gateway.UUID.String(), moUsagePayload(t, "shared", usageUUID, "10", costKey, "10"))
+	e.warn.HandleCostReport(ctx, e.a.gateway.UUID.String(), moCostReport(t, "gw", 1, costKey, "85"), nil)
+	e.warn.HandleCostReport(ctx, e.b.gateway.UUID.String(), moCostReport(t, "gw", 1, costKey, "90"), nil)
 	ua, _ = e.usage.ForBudget(ctx, ba.ID)
 	ub, _ = e.usage.ForBudget(ctx, bb.ID)
 	assert.Equal(t, "85", ua[0].Spent)
@@ -406,6 +415,8 @@ func TestMultiOrg_CoalescedUsageIsKeptPerOrg(t *testing.T) {
 	e.warn.HandleUsage(ctx, e.b.gateway.UUID.String(), moUsagePayload(t, "shared", usageUUID, "5", costKey, "5"))
 	e.warn.HandleUsage(ctx, e.a.gateway.UUID.String(), moUsagePayload(t, "shared", usageUUID, "20", costKey, "20")) // lower, same org
 	require.NoError(t, e.warn.Stop())
+	e.warn.HandleCostReport(ctx, e.a.gateway.UUID.String(), moCostReport(t, "gw", 1, costKey, "30"), nil)
+	e.warn.HandleCostReport(ctx, e.b.gateway.UUID.String(), moCostReport(t, "gw", 1, costKey, "5"), nil)
 
 	ba, _ := e.budgets.Get(ctx, e.a.id, "shared")
 	bb, _ := e.budgets.Get(ctx, e.b.id, "shared")

@@ -18,14 +18,19 @@ package gwsvc
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"math/big"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"github.com/google/uuid"
 
@@ -33,12 +38,14 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwspec"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwutil"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/dberr"
 )
 
-// AI cost stats: gateways with [ai_cost_management.tracking] on count what every
-// LLM request cost and report it in their usage messages (4.2); the totals are kept per
-// month and combination of project, agent, API key, user, LLM provider and model, for 3
-// months.
+// AI cost stats: gateways with [ai_cost_management.tracking] on count what every LLM
+// request cost and send the increments in numbered cost.report batches, each applied
+// exactly once and acknowledged by cost.ack; the totals are kept per month and combination
+// of project, agent, API key, user, LLM provider and model, for 3 months.
 
 // costMonths is how many months are kept and shown; the current one counts as one.
 const costMonths = 3
@@ -56,8 +63,35 @@ const (
 
 var costGroupTypes = []string{costByOrganization, costByProject, costByAgent, costByAPIKey, costByUser, costByLLMProvider, costByModel}
 
-// GatewayCostUsage is what one combination of values cost in one month, across every
-// gateway sharing the counter store.
+// Cost report messages (see AI cost stats, exactly-once cost batches).
+const (
+	// GatewayMessageCostReport is the type of a gateway's cost batch.
+	GatewayMessageCostReport = "cost.report"
+	// GatewayMessageCostAck is the type of the control plane's reply to a cost batch.
+	GatewayMessageCostAck = "cost.ack"
+)
+
+// Cost ack statuses.
+const (
+	// CostAckApplied: the batch was added; sent after the transaction committed.
+	CostAckApplied = "applied"
+	// CostAckDuplicate: the batch (source, seq) was applied before; nothing was added.
+	CostAckDuplicate = "duplicate"
+	// CostAckRejected: the whole batch is permanently unusable; the gateway drops it.
+	CostAckRejected = "rejected"
+)
+
+const (
+	// maxCostSourceLen is the longest source a gateway may report.
+	maxCostSourceLen = 64
+	// maxCostBatchRows is the most rows one batch may hold.
+	maxCostBatchRows = 500
+	// costCursorRetention is how long a cursor is kept after its last batch.
+	costCursorRetention = 60 * 24 * time.Hour
+)
+
+// GatewayCostUsage is how much one combination of values cost in one month, as the
+// increment of one batch: what the gateway counted since its previous acknowledged batch.
 type GatewayCostUsage struct {
 	Month                    string `json:"month"`
 	CostKey                  string `json:"costKey"`
@@ -72,9 +106,23 @@ type GatewayCostUsage struct {
 	UsageUnavailableRequests int64  `json:"usageUnavailableRequests"`
 }
 
-// CostRecorder stores the cost totals gateways report.
+// CostAck is the payload of the control plane's cost.ack reply.
+type CostAck struct {
+	Source  string `json:"source"`
+	Seq     uint64 `json:"seq"`
+	Status  string `json:"status"`
+	Applied int    `json:"applied"`
+	Skipped int    `json:"skipped"`
+	Reason  string `json:"reason,omitempty"`
+}
+
+// CostRecorder applies the cost batches gateways report.
 type CostRecorder interface {
-	RecordCosts(ctx context.Context, ouID string, costs []GatewayCostUsage) error
+	// ApplyCostReport applies the payload of a cost.report message of a gateway of
+	// organization ouID, exactly once per (source, seq), and returns the ack to send. An
+	// error means a transient failure (nothing was applied): send no ack, the gateway
+	// sends the same batch again.
+	ApplyCostReport(ctx context.Context, ouID string, payload json.RawMessage) (CostAck, error)
 }
 
 // CostService keeps and reports AI cost stats.
@@ -102,32 +150,125 @@ func NewCostService(repo gwrepo.CostUsageRepository) CostService {
 	return &costService{repo: repo, now: time.Now, keptFrom: map[string]time.Time{}}
 }
 
-func (s *costService) RecordCosts(ctx context.Context, ouID string, costs []GatewayCostUsage) error {
-	rows := make([]gwmodels.CostUsage, 0, len(costs))
+func rejectedCostAck(ack CostAck, reason string) (CostAck, error) {
+	ack.Status, ack.Reason, ack.Applied, ack.Skipped = CostAckRejected, reason, 0, 0
+	return ack, nil
+}
+
+func (s *costService) ApplyCostReport(ctx context.Context, ouID string, payload json.RawMessage) (CostAck, error) {
+	var ack CostAck
+	var env struct {
+		Source *string         `json:"source"`
+		Seq    json.RawMessage `json:"seq"`
+		Rows   json.RawMessage `json:"rows"`
+	}
+	if err := json.Unmarshal(payload, &env); err != nil {
+		return rejectedCostAck(ack, "the payload is not a JSON object")
+	}
+	if env.Source != nil {
+		ack.Source = *env.Source
+	}
+	seq, seqErr := strconv.ParseUint(string(env.Seq), 10, 64)
+	ack.Seq = seq
+	switch {
+	case env.Source == nil || ack.Source == "":
+		return rejectedCostAck(ack, "source is missing")
+	case len(ack.Source) > maxCostSourceLen || !printable(ack.Source):
+		return rejectedCostAck(ack, fmt.Sprintf("source must be printable text of at most %d characters", maxCostSourceLen))
+	case seqErr != nil || seq == 0 || seq > math.MaxInt64:
+		return rejectedCostAck(ack, "seq must be an integer from 1")
+	}
+	var raw []json.RawMessage
+	if len(env.Rows) == 0 || env.Rows[0] != '[' || json.Unmarshal(env.Rows, &raw) != nil {
+		return rejectedCostAck(ack, "rows must be an array")
+	}
+	if len(raw) > maxCostBatchRows {
+		return rejectedCostAck(ack, fmt.Sprintf("a batch holds at most %d rows", maxCostBatchRows))
+	}
+
 	first := costFirstMonth(s.now())
-	for _, c := range costs {
-		row, err := costRow(ouID, c)
-		if err != nil {
-			slog.Warn("Ignoring an unreadable cost report", "costKey", c.CostKey, "error", err)
-			continue
+	rows := make([]gwmodels.CostUsage, 0, len(raw))
+	skipped := 0
+	for i, r := range raw {
+		row, err := parseCostRow(ouID, r)
+		if err == nil && row.Month.Before(first) {
+			err = errors.New("month is older than the kept months")
 		}
-		if row.Month.Before(first) {
-			continue // older than the kept months
+		if err != nil {
+			skipped++
+			warnLimited(fmt.Sprintf("cost:%s:%d", ack.Source, i), "Skipping an unreadable cost row",
+				"source", ack.Source, "seq", seq, "row", i, "reason", err.Error())
+			continue
 		}
 		rows = append(rows, row)
 	}
-	// One transaction per flush; on failure the caller keeps the totals for the next one.
-	if err := s.repo.Record(ctx, rows); err != nil {
-		slog.Error("Failed to record cost usage", "rows", len(rows), "error", err)
-		return err
+	// One transaction per batch; on failure nothing changed and the gateway sends it again.
+	applied, err := s.repo.ApplyBatch(ctx, ouID, ack.Source, int64(seq), rows)
+	if err != nil {
+		if dberr.IsInvalidData(err) {
+			// The database refuses this batch's data (for example a sum that no longer fits its
+			// column); a retry would fail the same way, so the gateway is told to drop it.
+			slog.Error("Cost batch rejected by the database", "source", ack.Source, "seq", seq, "rows", len(rows),
+				"code", dberr.Code(err))
+			return rejectedCostAck(ack, "the database rejected the batch")
+		}
+		slog.Error("Failed to apply a cost batch", "source", ack.Source, "seq", seq, "rows", len(rows), "error", err)
+		return ack, err
+	}
+	if !applied {
+		ack.Status = CostAckDuplicate
+		return ack, nil
 	}
 	s.dropOldMonths(ctx, ouID, first)
-	return nil
+	ack.Status, ack.Applied, ack.Skipped = CostAckApplied, len(rows), skipped
+	return ack, nil
 }
 
-// dropOldMonths deletes the organization's months before first, once per new first
-// month: when a month starts, the oldest kept one goes. A failure is tried again with the
-// next write.
+// printable reports whether s has only printable characters.
+func printable(s string) bool {
+	for _, r := range s {
+		if !unicode.IsPrint(r) {
+			return false
+		}
+	}
+	return true
+}
+
+// parseCostRow reads one wire row: counters must be non-negative integers, then the
+// row's values are checked as costRow does.
+func parseCostRow(ouID string, raw json.RawMessage) (gwmodels.CostUsage, error) {
+	var w struct {
+		GatewayCostUsage
+		MissingPriceRequests     json.RawMessage `json:"missingPriceRequests"`
+		UsageUnavailableRequests json.RawMessage `json:"usageUnavailableRequests"`
+	}
+	if err := json.Unmarshal(raw, &w); err != nil {
+		return gwmodels.CostUsage{}, errors.New("the row has a field of the wrong type")
+	}
+	counter := func(name string, v json.RawMessage) (int64, error) {
+		if len(v) == 0 {
+			return 0, nil
+		}
+		n, err := strconv.ParseUint(string(v), 10, 63)
+		if err != nil {
+			return 0, fmt.Errorf("%s must be a non-negative integer", name)
+		}
+		return int64(n), nil
+	}
+	var err error
+	c := w.GatewayCostUsage
+	if c.MissingPriceRequests, err = counter("missingPriceRequests", w.MissingPriceRequests); err != nil {
+		return gwmodels.CostUsage{}, err
+	}
+	if c.UsageUnavailableRequests, err = counter("usageUnavailableRequests", w.UsageUnavailableRequests); err != nil {
+		return gwmodels.CostUsage{}, err
+	}
+	return costRow(ouID, c)
+}
+
+// dropOldMonths deletes the organization's months before first, and its cursors not
+// updated for 60 days, once per new first month: when a month starts, the oldest kept one
+// goes. A failure is tried again with the next write.
 func (s *costService) dropOldMonths(ctx context.Context, ouID string, first time.Time) {
 	s.mu.Lock()
 	done := s.keptFrom[ouID].Equal(first)
@@ -140,15 +281,20 @@ func (s *costService) dropOldMonths(ctx context.Context, ouID string, first time
 		slog.Error("Failed to delete cost usage older than the kept months", "orgId", ouID, "error", err)
 		return
 	}
+	cursors, err := s.repo.DeleteCursorsBefore(ctx, ouID, s.now().Add(-costCursorRetention))
+	if err != nil {
+		slog.Error("Failed to delete old cost report cursors", "orgId", ouID, "error", err)
+		return
+	}
 	s.mu.Lock()
 	s.keptFrom[ouID] = first
 	s.mu.Unlock()
-	if deleted > 0 {
-		slog.Info("Deleted cost usage older than the kept months", "orgId", ouID, "rows", deleted)
+	if deleted > 0 || cursors > 0 {
+		slog.Info("Deleted cost usage older than the kept months", "orgId", ouID, "rows", deleted, "cursors", cursors)
 	}
 }
 
-// costRow maps a gateway's report onto its row.
+// costRow maps a gateway's report row onto its row.
 func costRow(ouID string, c GatewayCostUsage) (gwmodels.CostUsage, error) {
 	month, err := time.Parse(time.DateOnly, c.Month)
 	if err != nil {
@@ -161,8 +307,8 @@ func costRow(ouID string, c GatewayCostUsage) (gwmodels.CostUsage, error) {
 	if strings.TrimSpace(c.LLMProvider) == "" {
 		return gwmodels.CostUsage{}, fmt.Errorf("llmProvider is empty")
 	}
-	if cost, ok := new(big.Rat).SetString(c.Cost); !ok || cost.Sign() < 0 {
-		return gwmodels.CostUsage{}, fmt.Errorf("cost %q is not a non-negative decimal", c.Cost)
+	if !gwutil.IsCanonicalAmount(c.Cost) {
+		return gwmodels.CostUsage{}, errors.New(amountReason("cost", c.Cost))
 	}
 	if c.MissingPriceRequests < 0 || c.UsageUnavailableRequests < 0 {
 		return gwmodels.CostUsage{}, fmt.Errorf("request counts must not be negative")
@@ -172,6 +318,9 @@ func costRow(ouID string, c GatewayCostUsage) (gwmodels.CostUsage, error) {
 		gwmodels.CostDimProject: c.Project, gwmodels.CostDimAgent: c.Agent, gwmodels.CostDimAPIKey: c.APIKey,
 		gwmodels.CostDimUser: c.User, gwmodels.CostDimLLMProvider: c.LLMProvider, gwmodels.CostDimModel: c.Model,
 	} {
+		if gwutil.HasUnstorableText(v) {
+			return gwmodels.CostUsage{}, fmt.Errorf("%s has a NUL or invalid UTF-8", key)
+		}
 		// An unknown value leaves its key out.
 		if v = strings.TrimSpace(v); v != "" {
 			dims[key] = v
@@ -205,7 +354,7 @@ func parseCostFilters(filters []string) ([]costFilter, error) {
 	for _, f := range filters {
 		typ, values, ok := strings.Cut(f, ":")
 		if !ok || typ == costByOrganization || !slices.Contains(costGroupTypes, typ) {
-			return nil, invalidBudget("filter", "filter must be type:value with type project, agent, apiKey, user, llmProvider or model.")
+			return nil, invalidBudget("filter", msgQuery)
 		}
 		var vs []string
 		for _, v := range strings.Split(values, ",") {
@@ -213,14 +362,14 @@ func parseCostFilters(filters []string) ([]costFilter, error) {
 				// An agent name is unique only within its project, so it is always project/agent.
 				if typ == costByAgent {
 					if project, agent, ok := strings.Cut(v, "/"); !ok || project == "" || agent == "" {
-						return nil, invalidBudget("filter", "An agent filter value must be project/agent, e.g. agent:api-platform/support-agent; got %q.", v)
+						return nil, invalidBudget("filter", msgQuery)
 					}
 				}
 				vs = append(vs, v)
 			}
 		}
 		if len(vs) == 0 {
-			return nil, invalidBudget("filter", "filter %s names no value.", typ)
+			return nil, invalidBudget("filter", msgQuery)
 		}
 		out = append(out, costFilter{typ: typ, values: vs})
 	}
@@ -267,7 +416,7 @@ func (s *costService) Costs(ctx context.Context, ouID, orgName, groupBy string, 
 		groupBy = costByOrganization
 	}
 	if !slices.Contains(costGroupTypes, groupBy) {
-		return nil, invalidBudget("groupBy", "groupBy must be one of %s.", strings.Join(costGroupTypes, ", "))
+		return nil, invalidBudget("groupBy", msgQuery)
 	}
 	matchers, err := parseCostFilters(filters)
 	if err != nil {

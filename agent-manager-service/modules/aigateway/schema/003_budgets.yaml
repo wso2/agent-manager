@@ -50,6 +50,7 @@ tables:
   # report it. dimensions is a JSON object of the names gateways report, keyed
   # project, agent, apiKey, user, llmProvider and model; a key is absent when
   # the value is unknown. A row is kept 3 months. Cost is a decimal string in USD.
+  # Gateways report increments, each batch exactly once (see the cursor table).
   - name: mod_ai_gateway_cost_usage
     columns:
       - {name: org_id, type: id}
@@ -62,3 +63,15 @@ tables:
       - {name: updated_at, type: time}
     primary_key: [org_id, month, cost_key]
     indexes: [[month]]
+
+  # The last cost batch applied per organization and reporting source (one source
+  # per gateway controller process, a random UUID). A batch whose seq is not above
+  # last_seq was applied already and is acknowledged again without adding anything.
+  # A cursor not updated for 60 days is deleted with the old cost months.
+  - name: mod_ai_gateway_cost_report_cursor
+    columns:
+      - {name: org_id, type: id}
+      - {name: source, type: text, size: 64}
+      - {name: last_seq, type: bigint}
+      - {name: updated_at, type: time}
+    primary_key: [org_id, source]

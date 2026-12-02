@@ -23,7 +23,6 @@ import (
 	"encoding/csv"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"math/big"
 	"reflect"
@@ -96,9 +95,44 @@ var (
 	utf8BOM          = []byte{0xEF, 0xBB, 0xBF}
 )
 
-// invalidCSV refuses a file that cannot be read as a whole.
-func invalidCSV(format string, args ...any) error {
-	return &BudgetError{Code: gwerr.ErrCodeInvalidCSV, Message: fmt.Sprintf(format, args...)}
+// invalidCSV refuses a file that cannot be read as a whole; field is the column at fault, when
+// there is one.
+func invalidCSV(field string) error {
+	return &BudgetError{Code: gwerr.ErrCodeInvalidCSV, Field: field, Message: msgCSV}
+}
+
+// columnMessage is the generic message for a problem with a CSV column: the column of the error
+// says where, and the message says what kind of thing it is, as the REST API's messages do.
+func columnMessage(column string) string {
+	switch column {
+	case csvName, csvDisplayName:
+		return msgName
+	case csvDescription:
+		return msgDescription
+	case csvAmount:
+		return msgAmount
+	case csvPeriod:
+		return msgPeriod
+	case csvAction:
+		return msgAction
+	case csvBlockAt:
+		return msgBlockPoint
+	case csvSplitBy, csvSplitByExpression:
+		return msgSplit
+	case csvProvider, csvProject, csvAgent, csvAPIKey:
+		return msgFilter
+	case csvAttributes:
+		return msgExpression
+	case csvExemptions:
+		return msgExemption
+	case csvThresholds:
+		return msgThresholds
+	case csvChannels:
+		return msgChannels
+	case csvLabels:
+		return msgLabel
+	}
+	return msgBudget
 }
 
 // What an import does with a row naming an existing budget (onExisting).
@@ -141,7 +175,7 @@ func (s *budgetService) Import(ctx context.Context, ouID, createdBy string, file
 		onExisting = OnExistingFail
 	}
 	if onExisting != OnExistingFail && onExisting != OnExistingSkip && onExisting != OnExistingUpdate {
-		return nil, invalidBudget("onExisting", "onExisting must be fail, skip or update.")
+		return nil, invalidBudget("onExisting", msgQuery)
 	}
 	header, records, err := readBudgetCSV(file)
 	if err != nil {
@@ -171,8 +205,8 @@ func (s *budgetService) Import(ctx context.Context, ouID, createdBy string, file
 		row.req = budgetRequestFromCSV(cells, row)
 		checkCSVColumns(cells, row)
 		if row.name != "" {
-			if first, seen := firstRow[row.name]; seen {
-				row.fail(csvName, gwerr.ErrCodeBudgetAlreadyExists, fmt.Sprintf("Row %d already uses the name %s.", first, row.name))
+			if _, seen := firstRow[row.name]; seen {
+				row.fail(csvName, gwerr.ErrCodeBudgetAlreadyExists, msgNameRepeated)
 			} else {
 				firstRow[row.name] = row.row
 			}
@@ -217,7 +251,7 @@ func (s *budgetService) Import(ctx context.Context, ouID, createdBy string, file
 		}
 		for _, row := range rows {
 			if row.name == taken.Name {
-				row.fail(csvName, gwerr.ErrCodeBudgetAlreadyExists, budgetNameTaken(row.name).Error())
+				row.fail(csvName, gwerr.ErrCodeBudgetAlreadyExists, msgExists)
 			}
 		}
 		return importResult(rows, dryRun), nil
@@ -242,26 +276,26 @@ func readBudgetCSV(file io.Reader) ([]string, [][]string, error) {
 	r := csv.NewReader(br)
 	header, err := r.Read()
 	if errors.Is(err, io.EOF) {
-		return nil, nil, invalidCSV("The file is empty: it needs a header row and at least one budget.")
+		return nil, nil, invalidCSV("")
 	}
 	if err != nil {
-		return nil, nil, invalidCSV("The file is not valid CSV: %v.", err)
+		return nil, nil, invalidCSV("")
 	}
 	seen := map[string]bool{}
 	for i, column := range header {
 		column = strings.TrimSpace(column)
 		header[i] = column
 		if !slices.Contains(budgetImportColumns, column) {
-			return nil, nil, invalidCSV("Unknown column %q. Columns: %s.", column, strings.Join(budgetImportColumns, ", "))
+			return nil, nil, invalidCSV(column)
 		}
 		if seen[column] {
-			return nil, nil, invalidCSV("Column %s appears twice.", column)
+			return nil, nil, invalidCSV(column)
 		}
 		seen[column] = true
 	}
 	for _, column := range budgetImportRequired {
 		if !seen[column] {
-			return nil, nil, invalidCSV("Column %s is required.", column)
+			return nil, nil, invalidCSV(column)
 		}
 	}
 	var records [][]string
@@ -271,15 +305,15 @@ func readBudgetCSV(file io.Reader) ([]string, [][]string, error) {
 			break
 		}
 		if err != nil {
-			return nil, nil, invalidCSV("The file is not valid CSV: %v.", err)
+			return nil, nil, invalidCSV("")
 		}
 		if len(records) == maxBudgetImportRows {
-			return nil, nil, invalidCSV("The file has more than %d budgets.", maxBudgetImportRows)
+			return nil, nil, invalidCSV("")
 		}
 		records = append(records, record)
 	}
 	if len(records) == 0 {
-		return nil, nil, invalidCSV("The file has no budgets: add a row under the header.")
+		return nil, nil, invalidCSV("")
 	}
 	return header, records, nil
 }
@@ -301,7 +335,7 @@ func budgetRequestFromCSV(cells map[string]string, row *importRow) budgetRequest
 	if v := cells[csvBlockAt]; v != "" {
 		n, err := strconv.ParseInt(v, 10, 32)
 		if err != nil {
-			row.fail(csvBlockAt, httpx.ErrCodeValidation, "blockAt must be a whole percentage, 1-100.")
+			row.fail(csvBlockAt, httpx.ErrCodeValidation, msgBlockPoint)
 		}
 		blockAt := int32(n)
 		req.Limit.BlockAt = &blockAt
@@ -319,17 +353,17 @@ func budgetRequestFromCSV(cells map[string]string, row *importRow) budgetRequest
 		// of one type are in the payload.
 		values := csvList(v)
 		if len(values) == 0 {
-			row.fail(c.column, httpx.ErrCodeValidation, c.column+" lists no value: give one, or several separated by ';'.")
+			row.fail(c.column, httpx.ErrCodeValidation, columnMessage(c.column))
 			continue
 		}
 		if len(values) > 1 && c.typ != budgetTypeLLMProvider && slices.Contains(values, csvAnyValue) {
-			row.fail(c.column, httpx.ErrCodeValidation, "'*' (any "+c.typ+") cannot be listed with other values in "+c.column+".")
+			row.fail(c.column, httpx.ErrCodeValidation, columnMessage(c.column))
 			continue
 		}
 		seen := map[string]bool{}
 		for _, value := range values {
 			if seen[value] {
-				row.fail(c.column, httpx.ErrCodeValidation, fmt.Sprintf("%s is listed twice in %s.", value, c.column))
+				row.fail(c.column, httpx.ErrCodeValidation, columnMessage(c.column))
 				break
 			}
 			seen[value] = true
@@ -343,8 +377,7 @@ func budgetRequestFromCSV(cells map[string]string, row *importRow) budgetRequest
 				project, agent, ok := strings.Cut(value, "/")
 				project, agent = strings.TrimSpace(project), strings.TrimSpace(agent)
 				if !ok || project == "" || agent == "" || strings.Contains(agent, "/") {
-					row.fail(csvAgent, httpx.ErrCodeValidation,
-						fmt.Sprintf("agent %q must be <project>/<agent>, e.g. online-shop/returns-bot.", value))
+					row.fail(csvAgent, httpx.ErrCodeValidation, msgFilter)
 					continue
 				}
 				filter.Id, filter.Project = &agent, &project
@@ -355,7 +388,7 @@ func budgetRequestFromCSV(cells map[string]string, row *importRow) budgetRequest
 	if v := cells[csvAttributes]; v != "" {
 		var expressions []string
 		if err := decodeCSVJSON(v, &expressions); err != nil {
-			row.fail(csvAttributes, httpx.ErrCodeValidation, "attributes must be a JSON array of CEL expressions (strings): "+err.Error())
+			row.fail(csvAttributes, httpx.ErrCodeValidation, msgExpression)
 		}
 		for _, e := range expressions {
 			expression := e
@@ -365,7 +398,7 @@ func budgetRequestFromCSV(cells map[string]string, row *importRow) budgetRequest
 	req.Exemptions = []gwspec.BudgetExemption{}
 	if v := cells[csvExemptions]; v != "" {
 		if err := decodeCSVJSON(v, &req.Exemptions); err != nil {
-			row.fail(csvExemptions, httpx.ErrCodeValidation, "exemptions must be a JSON array of exemptions: "+err.Error())
+			row.fail(csvExemptions, httpx.ErrCodeValidation, msgExemption)
 		}
 	}
 	if cells[csvThresholds] != "" || cells[csvChannels] != "" {
@@ -373,7 +406,7 @@ func budgetRequestFromCSV(cells map[string]string, row *importRow) budgetRequest
 		for _, v := range csvList(cells[csvThresholds]) {
 			n, err := strconv.ParseInt(v, 10, 32)
 			if err != nil {
-				row.fail(csvThresholds, httpx.ErrCodeValidation, "thresholds must be whole percentages separated by ';', e.g. 80;100.")
+				row.fail(csvThresholds, httpx.ErrCodeValidation, msgThresholds)
 				break
 			}
 			warnings.Thresholds = append(warnings.Thresholds, int32(n))
@@ -469,8 +502,7 @@ func (s *budgetService) resolveExisting(ctx context.Context, ouID string, rows [
 		row.budget, row.action = nil, ""
 		existing, err := s.budgetRepo.Get(ctx, ouID, row.name)
 		if errors.Is(err, gwerr.ErrBudgetNotFound) {
-			row.fail(csvName, gwerr.ErrCodeBudgetAlreadyExists,
-				fmt.Sprintf("%s is already the name of another resource in the organization; choose another name.", row.name))
+			row.fail(csvName, gwerr.ErrCodeBudgetAlreadyExists, msgExists)
 			continue
 		}
 		if err != nil {
@@ -488,8 +520,7 @@ func (s *budgetService) resolveExisting(ctx context.Context, ouID string, rows [
 			updated.Configuration = updatedConfig(existing.Configuration, incoming.Configuration)
 			row.budget, row.action = &updated, importUpdate
 		default:
-			row.fail(csvName, gwerr.ErrCodeBudgetAlreadyExists, fmt.Sprintf(
-				"Budget %s already exists. Import with onExisting=update to update it, or onExisting=skip to leave it as it is.", row.name))
+			row.fail(csvName, gwerr.ErrCodeBudgetAlreadyExists, msgExists)
 		}
 	}
 	return nil
@@ -500,19 +531,16 @@ func (s *budgetService) resolveExisting(ctx context.Context, ouID string, rows [
 // fixed after creation.
 func importUpdateRefusal(existing, incoming *gwmodels.Budget) (column, message string) {
 	if existing.Origin != gwmodels.BudgetOriginControlPlane {
-		return csvName, fmt.Sprintf("Budget %s was created on a gateway; change it there.", existing.Name)
-	}
-	fixed := func(what string) string {
-		return fmt.Sprintf("Budget %s already exists with a different %s, which cannot change; create a new budget instead.", existing.Name, what)
+		return csvName, msgReadOnly
 	}
 	was, now := existing.Configuration, incoming.Configuration
 	switch {
 	case was.Limit.Period != now.Limit.Period:
-		return csvPeriod, fixed("period")
+		return csvPeriod, msgChange
 	case !reflect.DeepEqual(was.Limit.SplitBy, now.Limit.SplitBy):
-		return csvSplitBy, fixed("splitBy")
+		return csvSplitBy, msgChange
 	case !reflect.DeepEqual(was.Filters, now.Filters):
-		return "", fixed("set of filters")
+		return "", msgChange
 	}
 	return "", ""
 }
@@ -571,18 +599,18 @@ func importResult(rows []*importRow, dryRun bool) *gwspec.BudgetImportResult {
 func checkCSVColumns(cells map[string]string, row *importRow) {
 	oneOf := func(column, value string, allowed ...string) {
 		if value != "" && !slices.Contains(allowed, value) {
-			row.fail(column, httpx.ErrCodeValidation, fmt.Sprintf("%s must be %s; got %q.", column, orList(allowed), value))
+			row.fail(column, httpx.ErrCodeValidation, columnMessage(column))
 		}
 	}
 	required := func(column string) bool {
 		if cells[column] == "" {
-			row.fail(column, httpx.ErrCodeValidation, column+" is required.")
+			row.fail(column, httpx.ErrCodeValidation, columnMessage(column))
 			return false
 		}
 		return true
 	}
 	if required(csvName) && !budgetNamePattern.MatchString(cells[csvName]) {
-		row.fail(csvName, httpx.ErrCodeValidation, "name must be 1-63 lowercase letters, digits or '-', starting and ending with a letter or digit.")
+		row.fail(csvName, httpx.ErrCodeValidation, msgName)
 	}
 	if required(csvAmount) {
 		// The pattern goes first, so exponents are refused before they are parsed.
@@ -592,7 +620,7 @@ func checkCSVColumns(cells map[string]string, row *importRow) {
 			valid = ok && amount.Sign() > 0
 		}
 		if !valid {
-			row.fail(csvAmount, httpx.ErrCodeValidation, "amount must be a decimal above zero, with at most 12 whole digits, 2 decimals and no leading zeros, e.g. 100.00.")
+			row.fail(csvAmount, httpx.ErrCodeValidation, msgAmount)
 		}
 	}
 	if required(csvPeriod) {
@@ -604,21 +632,13 @@ func checkCSVColumns(cells map[string]string, row *importRow) {
 	oneOf(csvSplitBy, cells[csvSplitBy], budgetFilterTypes...)
 	if v := cells[csvBlockAt]; v != "" {
 		if n, err := strconv.Atoi(v); err == nil && (n < 1 || n > 100) {
-			row.fail(csvBlockAt, httpx.ErrCodeValidation, "blockAt must be a whole percentage, 1-100.")
+			row.fail(csvBlockAt, httpx.ErrCodeValidation, msgBlockPoint)
 		}
 	}
 	for _, v := range csvList(cells[csvThresholds]) {
 		if n, err := strconv.Atoi(v); err == nil && (n < 1 || n > maxBudgetThreshold) {
-			row.fail(csvThresholds, httpx.ErrCodeValidation, fmt.Sprintf("thresholds must be whole percentages from 1 to %d; got %d.", maxBudgetThreshold, n))
+			row.fail(csvThresholds, httpx.ErrCodeValidation, msgThresholds)
 			break
 		}
 	}
-}
-
-// orList is "a, b or c".
-func orList(values []string) string {
-	if len(values) < 2 {
-		return strings.Join(values, "")
-	}
-	return strings.Join(values[:len(values)-1], ", ") + " or " + values[len(values)-1]
 }

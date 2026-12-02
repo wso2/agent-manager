@@ -176,7 +176,7 @@ func TestBudgetService_RefusesAnotherOrganization(t *testing.T) {
 	_, err := env.create(ctx, budgetTestOrg, "alice", other)
 	require.ErrorAs(t, err, &refused)
 	assert.Equal(t, "metadata.annotations", refused.Field)
-	assert.Contains(t, refused.Message, AnnotationOrgID)
+	assert.Equal(t, msgOrg, refused.Message)
 	assert.Empty(t, env.created)
 
 	empty := projectBudgetRequest("blank-org")

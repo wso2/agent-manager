@@ -45,3 +45,11 @@ CREATE TABLE mod_ai_gateway_cost_usage (
     CONSTRAINT pk_mod_ai_gateway_cost_usage PRIMARY KEY (org_id, month, cost_key)
 );
 CREATE INDEX idx_mod_ai_gateway_cost_usage_month ON mod_ai_gateway_cost_usage (month);
+
+CREATE TABLE mod_ai_gateway_cost_report_cursor (
+    org_id UUID NOT NULL,
+    source VARCHAR(64) NOT NULL,
+    last_seq BIGINT NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL,
+    CONSTRAINT pk_mod_ai_gateway_cost_report_cursor PRIMARY KEY (org_id, source)
+);

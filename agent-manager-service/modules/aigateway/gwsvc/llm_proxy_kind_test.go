@@ -31,6 +31,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gopkg.in/yaml.v3"
 	"gorm.io/gorm"
 
 	"github.com/wso2/agent-manager/agent-manager-service/db"
@@ -57,12 +58,12 @@ func newProxyFixture(t *testing.T) *proxyFixture {
 	f := &proxyFixture{providerFixture: newProviderFixture(t)}
 	gormDB := db.GetDB()
 	gateways := gwrepo.NewGatewayRepo(gormDB)
-	f.kind = NewLLMProxyKind(gormDB, gateways, f.sync.repo)
+	f.kind = NewLLMProxyKind(gormDB, gateways, f.sync.repo, nil)
 	core := reconcile.NewCore(gormDB, f.sync.repo, f.hub, reconcile.Kinds{NewLLMProviderKind(gormDB), f.kind},
 		reconcile.Config{Lease: time.Minute, AttemptBudget: 3}, slog.New(slog.DiscardHandler))
 	f.worker = reconcile.NewWorker(core, slog.New(slog.DiscardHandler))
 	f.proxies = NewLLMProxyDeploymentService(NewTxRunner(gormDB), f.sync.repo, gwrepo.NewLLMProxyRepo(gormDB, gwtest.NewSecrets()),
-		gwrepo.NewLLMProviderRepo(gormDB, gwtest.NewSecrets()), gateways, nil, core, f.kind)
+		gwrepo.NewLLMProviderRepo(gormDB, gwtest.NewSecrets()), gateways, nil, core, f.kind, nil)
 	created, err := f.providers.Create(context.Background(), f.sync.ouID, "me", f.newProvider(t))
 	require.NoError(t, err)
 	f.provider = created
@@ -561,4 +562,30 @@ func refusePolicyWrites(t *testing.T, gormDB *gorm.DB) {
 		}
 	}))
 	t.Cleanup(func() { require.NoError(t, gormDB.Callback().Update().Remove(name)) })
+}
+
+// An agent's proxy that stores no annotations is stamped with its agent and project when it is rendered; a proxy
+// no agent configuration holds is not.
+func TestRenderStampsAnOldAgentProxyWithItsAgent(t *testing.T) {
+	f := newProxyFixture(t)
+	proxy, standard := f.newProxy(t), f.newProxy(t)
+	agentName := "a-" + uuid.NewString()[:8]
+	agent := dbtest.EnsureAgent(t, db.GetDB(), f.sync.ouID, "p", agentName)
+	gwtest.LLMConfig(t, db.GetDB(), f.sync.ouID, agent, uuid.New(), proxy.UUID)
+
+	render := func(p *gwmodels.LLMProxy) map[string]any {
+		rendered, err := f.kind.Render(context.Background(), gwmodels.ArtifactRef{
+			OUID: f.sync.ouID, ArtifactUUID: p.UUID, Kind: gwmodels.KindLLMProxy, Handle: p.Handle,
+		})
+		require.NoError(t, err)
+		var doc struct {
+			Metadata map[string]any `yaml:"metadata"`
+		}
+		require.NoError(t, yaml.Unmarshal(rendered.Content, &doc))
+		got, _ := doc.Metadata["annotations"].(map[string]any)
+		return got
+	}
+
+	assert.Equal(t, map[string]any{AnnotationProjectID: "p", AnnotationAgentID: agentName}, render(proxy))
+	assert.Empty(t, render(standard))
 }

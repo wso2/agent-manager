@@ -50,7 +50,7 @@ func TestRequireUserManaged(t *testing.T) {
 					return tt.owned, tt.repoErr
 				},
 			}
-			svc := NewLLMProxyDeploymentService(nil, nil, repo, nil, nil, nil, nil, nil)
+			svc := NewLLMProxyDeploymentService(nil, nil, repo, nil, nil, nil, nil, nil, nil)
 
 			err := svc.RequireUserManaged(context.Background(), "proxy-a", "ou-acme")
 

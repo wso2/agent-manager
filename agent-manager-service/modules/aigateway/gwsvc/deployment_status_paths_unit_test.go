@@ -165,7 +165,7 @@ func (f *statusPathFixture) proxyService(proxy *gwmodels.LLMProxy) *LLMProxyDepl
 	return NewLLMProxyDeploymentService(sentinelTx, f.repo, &gwrepomocks.LLMProxyRepositoryMock{
 		GetByIDFunc:    func(string, string) (*gwmodels.LLMProxy, error) { return proxy, nil },
 		GetByIDCtxFunc: func(context.Context, string, string) (*gwmodels.LLMProxy, error) { return proxy, nil },
-	}, nil, f.gatewayRepo(), NewGatewayEventsService(f.hub), f.core(kind), kind)
+	}, nil, f.gatewayRepo(), NewGatewayEventsService(f.hub), f.core(kind), kind, nil)
 }
 
 func assertPerformedAt(t *testing.T, want time.Time, payload map[string]any) {

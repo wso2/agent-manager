@@ -19,7 +19,6 @@ package gwctl
 import (
 	"bytes"
 	"encoding/json"
-	"fmt"
 	"io"
 	"mime"
 	"net/http"
@@ -80,21 +79,21 @@ func (c *budgetController) CreateBudget(w http.ResponseWriter, r *http.Request) 
 // result when a row failed, 400 INVALID_CSV when the file cannot be read.
 func (c *budgetController) ImportBudgets(w http.ResponseWriter, r *http.Request) {
 	if mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err != nil || mediaType != "text/csv" {
-		httpx.WriteErrorResponseWithReason(w, http.StatusBadRequest, "Send the file as text/csv.", "", gwerr.ErrCodeInvalidCSV)
+		httpx.WriteErrorResponseWithReason(w, http.StatusBadRequest, "CSV file is invalid", "", gwerr.ErrCodeInvalidCSV)
 		return
 	}
 	dryRun := false
 	if raw := r.URL.Query().Get("dryRun"); raw != "" {
 		v, err := strconv.ParseBool(raw)
 		if err != nil {
-			httpx.WriteErrorResponseWithReason(w, http.StatusBadRequest, "dryRun must be true or false.", err.Error(), httpx.ErrCodeValidation)
+			httpx.WriteErrorResponseWithReason(w, http.StatusBadRequest, "Query is invalid", "", httpx.ErrCodeValidation)
 			return
 		}
 		dryRun = v
 	}
 	file, err := io.ReadAll(http.MaxBytesReader(w, r.Body, gwsvc.MaxBudgetImportBytes))
 	if err != nil {
-		httpx.WriteErrorResponseWithReason(w, http.StatusBadRequest, fmt.Sprintf("The file must be at most %d MB.", gwsvc.MaxBudgetImportBytes>>20), err.Error(), gwerr.ErrCodeInvalidCSV)
+		httpx.WriteErrorResponseWithReason(w, http.StatusBadRequest, "CSV file is invalid", "", gwerr.ErrCodeInvalidCSV)
 		return
 	}
 	createdBy := modkit.PrincipalFrom(r.Context()).User
@@ -125,8 +124,7 @@ func (c *budgetController) ListBudgets(w http.ResponseWriter, r *http.Request) {
 	labels := query["label"]
 	// A budget has at most MaxBudgetLabels labels, so more filters can never match.
 	if len(labels) > gwsvc.MaxBudgetLabels {
-		httpx.WriteErrorResponseWithReason(w, http.StatusBadRequest,
-			fmt.Sprintf("label can be given at most %d times.", gwsvc.MaxBudgetLabels), "", httpx.ErrCodeValidation)
+		httpx.WriteErrorResponseWithReason(w, http.StatusBadRequest, "Query is invalid", "", httpx.ErrCodeValidation)
 		return
 	}
 	resp, err := c.budgets.List(r.Context(), modkit.OrgID(r.Context()), query["filter"],
@@ -145,12 +143,12 @@ func budgetQueryInt(w http.ResponseWriter, raw, name string, min int64) (int32, 
 	}
 	v, err := strconv.ParseInt(raw, 10, 32)
 	if err != nil {
-		httpx.WriteErrorResponseWithReason(w, http.StatusBadRequest, name+" must be a whole number.", err.Error(), httpx.ErrCodeValidation)
+		httpx.WriteErrorResponseWithReason(w, http.StatusBadRequest, "Query is invalid", "", httpx.ErrCodeValidation)
 		return 0, false
 	}
 	// Checked here: the service reads 0 as "not given".
 	if v < min {
-		httpx.WriteErrorResponseWithReason(w, http.StatusBadRequest, fmt.Sprintf("%s must be at least %d.", name, min), "", httpx.ErrCodeValidation)
+		httpx.WriteErrorResponseWithReason(w, http.StatusBadRequest, "Query is invalid", "", httpx.ErrCodeValidation)
 		return 0, false
 	}
 	return int32(v), true
@@ -216,26 +214,25 @@ func decodeBudgetKind(w http.ResponseWriter, r *http.Request) (gwspec.Budget, bo
 	var kind gwspec.Budget
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBudgetRequestBytes))
 	if err != nil {
-		httpx.WriteErrorResponseWithReason(w, http.StatusBadRequest, "The budget must be at most 1 MB.", err.Error(), httpx.ErrCodeValidation)
+		httpx.WriteErrorResponseWithReason(w, http.StatusBadRequest, "Budget is invalid", "", httpx.ErrCodeValidation)
 		return kind, false
 	}
 	if isYAMLRequest(r) {
 		// YAML is read into plain values and re-encoded, so the JSON field names and checks apply.
 		var doc any
 		if err := yaml.Unmarshal(body, &doc); err != nil {
-			httpx.WriteErrorResponseWithReason(w, http.StatusBadRequest, "Invalid budget: the YAML cannot be read.", err.Error(), httpx.ErrCodeValidation)
+			httpx.WriteErrorResponseWithReason(w, http.StatusBadRequest, "Budget is invalid", "", httpx.ErrCodeValidation)
 			return kind, false
 		}
 		if body, err = json.Marshal(doc); err != nil {
-			httpx.WriteErrorResponseWithReason(w, http.StatusBadRequest, "Invalid budget: the YAML cannot be read.", err.Error(), httpx.ErrCodeValidation)
+			httpx.WriteErrorResponseWithReason(w, http.StatusBadRequest, "Budget is invalid", "", httpx.ErrCodeValidation)
 			return kind, false
 		}
 	}
 	decoder := json.NewDecoder(bytes.NewReader(body))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&kind); err != nil {
-		httpx.WriteErrorResponseWithReason(w, http.StatusBadRequest,
-			"Invalid budget. Send a Budget kind: apiVersion, kind, metadata and spec.", err.Error(), httpx.ErrCodeValidation)
+		httpx.WriteErrorResponseWithReason(w, http.StatusBadRequest, "Budget is invalid", "", httpx.ErrCodeValidation)
 		return kind, false
 	}
 	kind.Status = nil

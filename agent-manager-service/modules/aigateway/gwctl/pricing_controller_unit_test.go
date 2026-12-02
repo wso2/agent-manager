@@ -81,6 +81,8 @@ func TestGetPricingRefusesABadPage(t *testing.T) {
 			w := getPricing(t, &fakePricing{}, query)
 			require.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
 			assert.Contains(t, w.Body.String(), "VALIDATION_ERROR")
+			assert.Contains(t, w.Body.String(), "Query is invalid")
+			assert.NotContains(t, w.Body.String(), "reason")
 		})
 	}
 }

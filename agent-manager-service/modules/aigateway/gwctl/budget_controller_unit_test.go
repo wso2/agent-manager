@@ -18,6 +18,7 @@ package gwctl
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -93,6 +94,39 @@ func TestBudgetController_RefusesUnknownFields(t *testing.T) {
 	c.UpdateBudget(w, req)
 	assert.Equal(t, http.StatusBadRequest, w.Code)
 	assert.Nil(t, budgets.got)
+}
+
+// errorBody is the error a refusal answered: its message is generic and there is no reason; the
+// code says what kind of refusal it is.
+func errorBody(t *testing.T, w *httptest.ResponseRecorder) map[string]any {
+	t.Helper()
+	var body map[string]any
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &body), w.Body.String())
+	assert.NotContains(t, body, "reason", "a refusal carries a generic message and no reason")
+	return body
+}
+
+func TestBudgetController_RefusalsAreGeneric(t *testing.T) {
+	c := NewBudgetController(&kindCapturingBudgets{})
+	post := func(contentType, query, body string, h func(http.ResponseWriter, *http.Request)) map[string]any {
+		req := httptest.NewRequest(http.MethodPost, "/orgs/acme/budgets"+query, strings.NewReader(body))
+		req.Header.Set("Content-Type", contentType)
+		w := httptest.NewRecorder()
+		h(w, req)
+		require.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
+		return errorBody(t, w)
+	}
+	assert.Equal(t, "Budget is invalid", post("application/yaml", "", ": : not yaml", c.CreateBudget)["message"])
+	assert.Equal(t, "Budget is invalid", post("application/json", "", `{"unknown": 1}`, c.CreateBudget)["message"])
+	assert.Equal(t, "CSV file is invalid", post("application/json", "", "name\nx", c.ImportBudgets)["message"])
+	assert.Equal(t, "Query is invalid", post("text/csv", "?dryRun=maybe", "name\nx", c.ImportBudgets)["message"])
+
+	for _, q := range []string{"limit=ten", "limit=0", "offset=-1"} {
+		w := httptest.NewRecorder()
+		c.ListBudgets(w, httptest.NewRequest(http.MethodGet, "/orgs/acme/budgets?"+q, nil))
+		require.Equal(t, http.StatusBadRequest, w.Code, q)
+		assert.Equal(t, "Query is invalid", errorBody(t, w)["message"], q)
+	}
 }
 
 func TestBudgetController_RefusesALimitBelowOne(t *testing.T) {

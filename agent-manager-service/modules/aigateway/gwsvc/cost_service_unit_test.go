@@ -20,6 +20,7 @@ import (
 	"context"
 	"encoding/json"
 	"math/big"
+	"strings"
 	"testing"
 	"time"
 
@@ -30,6 +31,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo/gwrepomocks"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwspec"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwutil"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 )
 
@@ -63,8 +65,11 @@ func newCostTestService(rows []gwmodels.CostUsage) (*costService, *gwrepomocks.C
 			}
 			return out, nil
 		},
-		RecordFunc:       func(context.Context, []gwmodels.CostUsage) error { return nil },
-		DeleteBeforeFunc: func(context.Context, string, time.Time) (int64, error) { return 0, nil },
+		ApplyBatchFunc: func(context.Context, string, string, int64, []gwmodels.CostUsage) (bool, error) {
+			return true, nil
+		},
+		DeleteBeforeFunc:        func(context.Context, string, time.Time) (int64, error) { return 0, nil },
+		DeleteCursorsBeforeFunc: func(context.Context, string, time.Time) (int64, error) { return 0, nil },
 	}
 	s := NewCostService(repo).(*costService)
 	s.now = func() time.Time { return costTestNow }
@@ -177,51 +182,6 @@ func TestCostService_RefusesBadQueries(t *testing.T) {
 	assert.NotNil(t, report.CostByGroup)
 }
 
-func TestCostService_RecordsReportsAndSkipsBadOrOldOnes(t *testing.T) {
-	s, repo := newCostTestService(nil)
-	key := uuid.New().String()
-	require.NoError(t, s.RecordCosts(context.Background(), budgetTestOrg, []GatewayCostUsage{
-		{Month: "2026-11-01", CostKey: key, Project: "api-platform", Agent: "support-agent", LLMProvider: "openai", Model: "gpt-4o", Cost: "80.14", MissingPriceRequests: 3},
-		{Month: "2026-08-01", CostKey: uuid.New().String(), LLMProvider: "openai", Cost: "1"},
-		{Month: "not-a-date", CostKey: uuid.New().String(), LLMProvider: "openai", Cost: "1"},
-		{Month: "2026-11-01", CostKey: "x", LLMProvider: "openai", Cost: "1"},
-		{Month: "2026-11-01", CostKey: uuid.New().String(), Cost: "1"},
-		{Month: "2026-11-01", CostKey: uuid.New().String(), LLMProvider: "openai", Cost: "ten"},
-		{Month: "2026-11-01", CostKey: uuid.New().String(), LLMProvider: "openai", Cost: "-5"},
-		{Month: "2026-11-01", CostKey: uuid.New().String(), LLMProvider: "openai", Cost: "1", MissingPriceRequests: -1},
-	}))
-	calls := repo.RecordCalls()
-	require.Len(t, calls, 1, "one write per message")
-	require.Len(t, calls[0].Rows, 1, "older than the kept months, unreadable or negative: skipped")
-	row := calls[0].Rows[0]
-	assert.Equal(t, key, row.CostKey.String())
-	assert.Equal(t, map[string]string{
-		"project": "api-platform", "agent": "support-agent", "llmProvider": "openai", "model": "gpt-4o",
-	}, row.Dimensions, "known keys only; empty values leave their key out")
-	assert.Equal(t, int64(3), row.MissingPriceRequests)
-}
-
-func TestCostService_ANewMonthDropsTheOldestOnceOnTheFirstWrite(t *testing.T) {
-	s, repo := newCostTestService(nil)
-	report := func() {
-		require.NoError(t, s.RecordCosts(context.Background(), budgetTestOrg, []GatewayCostUsage{
-			{Month: s.now().UTC().Format("2006-01") + "-01", CostKey: uuid.New().String(), LLMProvider: "openai", Cost: "1"},
-		}))
-	}
-	report()
-	report()
-	require.Len(t, repo.DeleteBeforeCalls(), 1, "deleted once per month, on the organization's first write")
-	assert.Equal(t, budgetTestOrg, repo.DeleteBeforeCalls()[0].OuID)
-	assert.Equal(t, time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC), repo.DeleteBeforeCalls()[0].Before)
-
-	// December starts: the first write drops September.
-	s.now = func() time.Time { return time.Date(2026, 12, 1, 0, 5, 0, 0, time.UTC) }
-	report()
-	report()
-	require.Len(t, repo.DeleteBeforeCalls(), 2)
-	assert.Equal(t, time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC), repo.DeleteBeforeCalls()[1].Before)
-}
-
 func TestUSDString_KeepsFractionsOfACent(t *testing.T) {
 	for in, want := range map[string]string{"0": "0.00", "1.5": "1.50", "0.0325": "0.0325", "1.045850": "1.04585", "2/3": "0.666667"} {
 		r, ok := new(big.Rat).SetString(in)
@@ -287,4 +247,24 @@ func TestCostService_AgentWithoutProjectKeyAndAbsentGroupID(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, report.CostByGroup, 1)
 	assert.Nil(t, report.CostByGroup[0].Id.Get())
+}
+
+var nonCanonicalAmounts = []string{
+	"+5", "1/3", "0x10", "1e100", " 5", "5 ", "5.", ".5", "-1", "00.5", "", "1.1234567890123", "NaN", "Inf",
+	"1_0", "٣", strings.Repeat("9", 33),
+}
+
+func TestIsCanonicalAmount(t *testing.T) {
+	for _, ok := range []string{"0", "5", "80.14", "0.000001", "1.123456789012", strings.Repeat("9", 32), "10"} {
+		assert.True(t, gwutil.IsCanonicalAmount(ok), ok)
+	}
+	for _, bad := range nonCanonicalAmounts {
+		assert.False(t, gwutil.IsCanonicalAmount(bad), "%q", bad)
+	}
+}
+
+func TestCostRow_NeverEchoesAnInvalidAmount(t *testing.T) {
+	_, err := costRow(budgetTestOrg, GatewayCostUsage{Month: "2026-11-01", CostKey: uuid.NewString(), LLMProvider: "openai", Cost: "+5"})
+	require.Error(t, err)
+	assert.NotContains(t, err.Error(), "+5", "the value is never echoed")
 }

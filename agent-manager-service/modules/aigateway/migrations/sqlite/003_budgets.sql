@@ -48,3 +48,11 @@ CREATE TABLE mod_ai_gateway_cost_usage (
     CONSTRAINT ck_mod_ai_gateway_cost_usage_1 CHECK (json_valid(dimensions))
 );
 CREATE INDEX idx_mod_ai_gateway_cost_usage_month ON mod_ai_gateway_cost_usage (month);
+
+CREATE TABLE mod_ai_gateway_cost_report_cursor (
+    org_id TEXT NOT NULL,
+    source TEXT NOT NULL,
+    last_seq INTEGER NOT NULL,
+    updated_at TIMESTAMP NOT NULL,
+    CONSTRAINT pk_mod_ai_gateway_cost_report_cursor PRIMARY KEY (org_id, source)
+);

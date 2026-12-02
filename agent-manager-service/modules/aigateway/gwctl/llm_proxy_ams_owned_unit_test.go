@@ -104,7 +104,7 @@ func TestLLMProxyMutatingRoutes_RefuseAgentOrMonitorProxy(t *testing.T) {
 					return &modkit.Project{ID: "00000000-0000-0000-0000-000000000003", Name: projectName}, nil
 				},
 			}
-			proxyDeployments := gwsvc.NewLLMProxyDeploymentService(nil, nil, proxyRepo, nil, nil, nil, nil, nil)
+			proxyDeployments := gwsvc.NewLLMProxyDeploymentService(nil, nil, proxyRepo, nil, nil, nil, nil, nil, nil)
 			deployments := NewLLMProxyDeploymentController(proxyDeployments)
 			llm := NewLLMController(nil, nil, gwsvc.NewLLMProxyService(proxyRepo, nil), nil, proxyDeployments, nil, ocClient)
 

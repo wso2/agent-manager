@@ -30,7 +30,9 @@ import (
 	"fmt"
 	"io"
 	"regexp"
+	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 const AgentTypeAPI AgentType = "agent-api"
@@ -342,4 +344,10 @@ func StrPointerAsStr(v *string, defaultValue string) string {
 // StrAsStrPointer returns a pointer to v.
 func StrAsStrPointer(v string) *string {
 	return &v
+}
+
+// HasUnstorableText reports whether s holds what PostgreSQL rejects in text and JSON values: a NUL
+// character or bytes that are not valid UTF-8.
+func HasUnstorableText(s string) bool {
+	return !utf8.ValidString(s) || strings.ContainsRune(s, 0)
 }

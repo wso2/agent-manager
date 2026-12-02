@@ -20,6 +20,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -96,6 +97,7 @@ type budgetTestEnv struct {
 	svc     BudgetService
 	usage   []gwmodels.BudgetUsage
 	budgets *gwrepomocks.BudgetRepositoryMock
+	apiKeys *gwrepomocks.APIKeyRepositoryMock
 	created []gwmodels.Budget
 	store   map[string]gwmodels.Budget
 	sender  *recordingSender
@@ -254,6 +256,14 @@ func newBudgetTestEnv(t *testing.T) *budgetTestEnv {
 			return &modkit.Agent{Name: name}, nil
 		},
 	}
+	apiKeys := &gwrepomocks.APIKeyRepositoryMock{
+		ListPermanentByArtifactKindsFunc: func(_ string, kinds []string) ([]gwmodels.StoredAPIKey, error) {
+			if !slices.Equal(kinds, budgetAPIKeyKinds()) {
+				return nil, errors.New("unexpected kinds")
+			}
+			return []gwmodels.StoredAPIKey{{Name: "ci-pipeline"}, {Name: "team-alpha-key"}}, nil
+		},
+	}
 	usageRepo := &gwrepomocks.BudgetUsageRepositoryMock{
 		ForBudgetFunc: func(_ context.Context, id uuid.UUID) ([]gwmodels.BudgetUsage, error) {
 			out := []gwmodels.BudgetUsage{}
@@ -276,7 +286,8 @@ func newBudgetTestEnv(t *testing.T) *budgetTestEnv {
 			return out, nil
 		},
 	}
-	env.svc = NewBudgetService(env.budgets, artifacts, core, env.sender, usageRepo, env.channels)
+	env.apiKeys = apiKeys
+	env.svc = NewBudgetService(env.budgets, artifacts, apiKeys, core, env.sender, usageRepo, env.channels)
 	env.svc.(*budgetService).now = func() time.Time { return budgetTestNow }
 	return env
 }
@@ -450,6 +461,12 @@ func TestBudgetService_CreateRefusesInvalidPayloads(t *testing.T) {
 				r.Filters = append(r.Filters, gwspec.BudgetFilter{Type: "attribute", Expression: strPtr(budgetGroupExpr)})
 			}
 		}, httpx.ErrCodeValidation, "filters"},
+		{"unknown api key filter", func(r *budgetRequest) {
+			r.Filters = append(r.Filters, gwspec.BudgetFilter{Type: "apiKey", Id: strPtr("nope")})
+		}, gwerr.ErrCodeReferenceNotFound, "filters[2].id"},
+		{"unknown exempt api key", func(r *budgetRequest) {
+			r.Exemptions = []gwspec.BudgetExemption{{Type: "attribute", Expression: strPtr(budgetAdminExpr)}, {Type: "apiKey", Id: strPtr("nope")}}
+		}, gwerr.ErrCodeReferenceNotFound, "exemptions[1].id"},
 		{"unknown exempt agent", func(r *budgetRequest) {
 			r.Exemptions = []gwspec.BudgetExemption{{Type: "agent", Project: strPtr("api-platform"), Id: strPtr("nope")}}
 		}, gwerr.ErrCodeReferenceNotFound, "exemptions[0].id"},
@@ -711,6 +728,9 @@ func TestBudgetService_UpdateRefusals(t *testing.T) {
 		}, httpx.ErrCodeValidation},
 		{"unknown exempt agent", "team-a", func(r *budgetUpdateRequest) {
 			r.Exemptions = []gwspec.BudgetExemption{{Type: "agent", Project: strPtr("api-platform"), Id: strPtr("nope")}}
+		}, gwerr.ErrCodeReferenceNotFound},
+		{"unknown exempt api key", "team-a", func(r *budgetUpdateRequest) {
+			r.Exemptions = []gwspec.BudgetExemption{{Type: "apiKey", Id: strPtr("nope")}}
 		}, gwerr.ErrCodeReferenceNotFound},
 		{"unknown channel", "team-a", func(r *budgetUpdateRequest) {
 			r.Warnings = &gwspec.BudgetWarnings{Thresholds: []int32{80}, Channels: []string{"pagerduty"}}
@@ -1112,4 +1132,48 @@ func TestExemptionsCanNameAnLLMProviderOrAnAPIKey(t *testing.T) {
 		_, err := normalizeBudgetExemptions([]gwspec.BudgetExemption{bad})
 		assert.Error(t, err, "%v", bad)
 	}
+}
+
+func TestBudgetService_APIKeyReferences(t *testing.T) {
+	env := newBudgetTestEnv(t)
+	req := budgetTestRequest()
+	req.Filters = append(req.Filters, gwspec.BudgetFilter{Type: "apiKey", Id: strPtr("ci-pipeline")})
+	req.Exemptions = []gwspec.BudgetExemption{{Type: "apiKey", Id: strPtr("team-alpha-key")}}
+	_, err := env.create(context.Background(), budgetTestOrg, "alice", req)
+	require.NoError(t, err, "keys named on a provider, proxy or agent exist")
+
+	req.Name = "second"
+	req.Exemptions = []gwspec.BudgetExemption{{Type: "apiKey", Id: strPtr("gone")}}
+	_, err = env.create(context.Background(), budgetTestOrg, "alice", req)
+	var be *BudgetError
+	require.ErrorAs(t, err, &be)
+	assert.Equal(t, gwerr.ErrCodeReferenceNotFound, be.Code)
+	assert.Equal(t, "exemptions[0].id", be.Field)
+	assert.Equal(t, "Referenced API key not found", be.Message)
+
+	env.apiKeys.ListPermanentByArtifactKindsFunc = func(string, []string) ([]gwmodels.StoredAPIKey, error) {
+		return nil, errors.New("db down")
+	}
+	_, err = env.create(context.Background(), budgetTestOrg, "alice", req)
+	assert.Error(t, err)
+	assert.NotErrorAs(t, err, &be, "a failed lookup is not a missing key")
+}
+
+func TestBudgetService_GatewayBudgetKeepsItsUnknownExemptKey(t *testing.T) {
+	env := newBudgetTestEnv(t)
+	gw := uuid.New()
+	env.store["from-gateway"] = gwmodels.Budget{
+		ID: uuid.New(), Name: "from-gateway", OrgID: budgetTestOrg, Origin: gwmodels.BudgetOriginGateway, GatewayID: &gw,
+		Configuration: gwmodels.BudgetConfig{
+			DisplayName: "from-gateway", Status: "active",
+			Limit:      gwmodels.BudgetLimit{Amount: "500.00", Period: "month", Action: "block"},
+			Filters:    []gwmodels.BudgetFilter{{Type: "attribute", Expression: strPtr(budgetGroupExpr)}},
+			Exemptions: []gwmodels.BudgetExemption{{Type: "apiKey", ID: strPtr("not-in-the-control-plane")}},
+		},
+	}
+	_, err := env.update(context.Background(), budgetTestOrg, "from-gateway", budgetUpdateRequest{
+		DisplayName: strPtr("Renamed"), Limit: budgetUpdateLimit{Amount: "500.00", Action: "block"},
+		Exemptions: []gwspec.BudgetExemption{{Type: "apiKey", Id: strPtr("not-in-the-control-plane")}},
+	})
+	require.NoError(t, err, "a gateway's budget is stored as sent: its key is not looked up")
 }

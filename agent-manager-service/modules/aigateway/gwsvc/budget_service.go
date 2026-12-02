@@ -114,8 +114,8 @@ func (e *BudgetError) Unwrap() error {
 	return gwerr.ErrBudgetInvalid
 }
 
-func invalidBudget(field, format string, args ...any) error {
-	return &BudgetError{Code: httpx.ErrCodeValidation, Message: fmt.Sprintf(format, args...), Field: field}
+func invalidBudget(field, message string) error {
+	return &BudgetError{Code: httpx.ErrCodeValidation, Message: message, Field: field}
 }
 
 // budgetCELEnv is the environment gateways compile budget expressions in (the budget
@@ -133,23 +133,21 @@ func checkBudgetExpression(field, expression string, split bool) error {
 	if err != nil {
 		return fmt.Errorf("failed to create the expression environment: %w", err)
 	}
-	invalid := func(format string, args ...any) error {
-		return &BudgetError{Code: gwerr.ErrCodeInvalidExpression, Field: field, Message: fmt.Sprintf(format, args...)}
-	}
+	invalid := &BudgetError{Code: gwerr.ErrCodeInvalidExpression, Field: field, Message: msgExpression}
 	ast, issues := env.Compile(expression)
 	if issues != nil && issues.Err() != nil {
-		return invalid("%s is not a valid CEL expression.", field)
+		return invalid
 	}
 	out := ast.OutputType()
 	switch {
 	case out == types.DynType:
 	case split && out != types.StringType && out.Kind() != types.ListKind:
-		return invalid("%s must return a string or a list of strings for limit.splitBy, not %s.", field, out)
+		return invalid
 	case !split && out != types.BoolType:
-		return invalid("%s must return bool, not %s.", field, out)
+		return invalid
 	}
 	if tooCostly(env, ast) {
-		return invalid("%s is too costly to run on every request.", field)
+		return invalid
 	}
 	return nil
 }
@@ -173,15 +171,14 @@ func tooCostly(env *cel.Env, ast *cel.Ast) bool {
 	return err != nil && strings.Contains(err.Error(), "cost limit exceeded")
 }
 
-func unsupportedConsumer(field, typ string) error {
-	return &BudgetError{
-		Code: gwerr.ErrCodeUnsupportedConsumer, Field: field,
-		Message: fmt.Sprintf("Gateways cannot identify %s consumers yet; use an attribute (token claim) instead.", typ),
-	}
+func unsupportedConsumer(field string) error {
+	return &BudgetError{Code: gwerr.ErrCodeUnsupportedConsumer, Field: field, Message: msgUnsupported}
 }
 
-func budgetReferenceNotFound(field, format string, args ...any) error {
-	return &BudgetError{Code: gwerr.ErrCodeReferenceNotFound, Message: fmt.Sprintf(format, args...), Field: field}
+// budgetReferenceNotFound is a budget naming something that does not exist: what is the kind of
+// thing ("LLM provider", "project"), and the field says which entry named it.
+func budgetReferenceNotFound(field, what string) error {
+	return &BudgetError{Code: gwerr.ErrCodeReferenceNotFound, Message: "Referenced " + what + " not found", Field: field}
 }
 
 // BudgetService manages budgets created in the control plane.
@@ -211,6 +208,7 @@ type BudgetService interface {
 type budgetService struct {
 	budgetRepo   gwrepo.BudgetRepository
 	artifactRepo gwrepo.ArtifactRepository
+	apiKeyRepo   gwrepo.APIKeyRepository
 	core         modkit.CoreAPI
 	gateways     BudgetGatewaySender
 	usageRepo    gwrepo.BudgetUsageRepository
@@ -223,13 +221,14 @@ type budgetService struct {
 func NewBudgetService(
 	budgetRepo gwrepo.BudgetRepository,
 	artifactRepo gwrepo.ArtifactRepository,
+	apiKeyRepo gwrepo.APIKeyRepository,
 	core modkit.CoreAPI,
 	gateways BudgetGatewaySender,
 	usageRepo gwrepo.BudgetUsageRepository,
 	channels notifyv1.Notifier,
 ) BudgetService {
 	return &budgetService{
-		budgetRepo: budgetRepo, artifactRepo: artifactRepo, core: core,
+		budgetRepo: budgetRepo, artifactRepo: artifactRepo, apiKeyRepo: apiKeyRepo, core: core,
 		gateways: gateways, usageRepo: usageRepo, channels: channels, now: time.Now,
 	}
 }
@@ -287,10 +286,10 @@ type budgetUpdateLimit struct {
 // name the organization in the path; other annotations are ignored.
 func budgetFromKind(kind gwspec.Budget) (budgetRequest, error) {
 	if kind.ApiVersion != budgetAPIVersion {
-		return budgetRequest{}, invalidBudget("apiVersion", "apiVersion must be %s.", budgetAPIVersion)
+		return budgetRequest{}, invalidBudget("apiVersion", msgBudget)
 	}
 	if kind.Kind != gwmodels.KindBudget {
-		return budgetRequest{}, invalidBudget("kind", "kind must be %s.", gwmodels.KindBudget)
+		return budgetRequest{}, invalidBudget("kind", msgBudget)
 	}
 	req := budgetRequest{
 		Name: kind.Metadata.Name, DisplayName: kind.Spec.DisplayName, Description: kind.Spec.Description,
@@ -302,8 +301,7 @@ func budgetFromKind(kind gwspec.Budget) (budgetRequest, error) {
 		if org, ok := (*kind.Metadata.Annotations)[AnnotationOrgID]; ok {
 			org = strings.TrimSpace(org)
 			if org == "" {
-				return budgetRequest{}, invalidBudget("metadata.annotations",
-					"%s must name the organization; leave it out for the organization in the path.", AnnotationOrgID)
+				return budgetRequest{}, invalidBudget("metadata.annotations", msgOrg)
 			}
 			req.OrgId = &org
 		}
@@ -329,7 +327,7 @@ func (s *budgetService) create(ctx context.Context, ouID, createdBy string, req 
 	}
 	if err := s.budgetRepo.CreateForControlPlane(ctx, budget, req.Name); err != nil {
 		if errors.Is(err, gwerr.ErrBudgetAlreadyExists) {
-			return nil, budgetNameTaken(req.Name)
+			return nil, budgetNameTaken()
 		}
 		return nil, err
 	}
@@ -368,11 +366,8 @@ func (s *budgetService) prepareBudgetWith(ctx context.Context, ouID, createdBy s
 	}, nil
 }
 
-func budgetNameTaken(name string) error {
-	return &BudgetError{
-		Code: gwerr.ErrCodeBudgetAlreadyExists, Field: "name",
-		Message: fmt.Sprintf("A budget or other resource named %s already exists.", name),
-	}
+func budgetNameTaken() error {
+	return &BudgetError{Code: gwerr.ErrCodeBudgetAlreadyExists, Field: "name", Message: msgExists}
 }
 
 // sameOrg checks a budget's org-id annotation, when sent, names the organization it is
@@ -381,7 +376,7 @@ func sameOrg(sent *string, orgName string) error {
 	if sent == nil || *sent == orgName {
 		return nil
 	}
-	return invalidBudget("metadata.annotations", "%s must be %s, the organization in the path.", AnnotationOrgID, orgName)
+	return invalidBudget("metadata.annotations", msgOrg)
 }
 
 // orgHandle returns the organization's handle.
@@ -393,8 +388,8 @@ func (s *budgetService) orgHandle(ctx context.Context, ouID string) (string, err
 	return org.Handle, nil
 }
 
-func budgetNotFound(name string) error {
-	return &BudgetError{Code: gwerr.ErrCodeBudgetNotFound, Message: fmt.Sprintf("Budget '%s' was not found.", name)}
+func budgetNotFound() error {
+	return &BudgetError{Code: gwerr.ErrCodeBudgetNotFound, Message: msgNotFound}
 }
 
 // getBudget loads a budget, answering BUDGET_NOT_FOUND when there is none.
@@ -404,7 +399,7 @@ func (s *budgetService) getBudget(ctx context.Context, ouID, name string) (*gwmo
 	}
 	b, err := s.budgetRepo.Get(ctx, ouID, name)
 	if errors.Is(err, gwerr.ErrBudgetNotFound) {
-		return nil, budgetNotFound(name)
+		return nil, budgetNotFound()
 	}
 	return b, err
 }
@@ -416,10 +411,7 @@ func (s *budgetService) writableBudget(ctx context.Context, ouID, name string) (
 		return nil, err
 	}
 	if b.Origin != gwmodels.BudgetOriginControlPlane {
-		return nil, &BudgetError{
-			Code:    gwerr.ErrCodeBudgetReadOnly,
-			Message: fmt.Sprintf("Budget %s was created on a gateway and can be changed only there.", name),
-		}
+		return nil, &BudgetError{Code: gwerr.ErrCodeBudgetReadOnly, Message: msgReadOnly}
 	}
 	return b, nil
 }
@@ -440,20 +432,20 @@ func (s *budgetService) List(ctx context.Context, ouID string, filters []string,
 		limit = budgetDefaultPageSize
 	}
 	if limit < 1 || limit > budgetMaxPageSize {
-		return nil, invalidBudget("limit", "limit must be from 1 to %d.", budgetMaxPageSize)
+		return nil, invalidBudget("limit", msgQuery)
 	}
 	if offset < 0 {
-		return nil, invalidBudget("offset", "offset must not be negative.")
+		return nil, invalidBudget("offset", msgQuery)
 	}
 	matchers, err := parseBudgetFilters(filters)
 	if err != nil {
 		return nil, err
 	}
 	if status != "" && !slices.Contains(budgetListStatuses, status) {
-		return nil, invalidBudget("status", "status must be one of %s.", strings.Join(budgetListStatuses, ", "))
+		return nil, invalidBudget("status", msgQuery)
 	}
 	if len([]rune(search)) > maxBudgetSearch {
-		return nil, invalidBudget("search", "search must be at most %d characters.", maxBudgetSearch)
+		return nil, invalidBudget("search", msgQuery)
 	}
 	search = strings.ToLower(strings.TrimSpace(search))
 	// An organization has at most a few thousand budgets, so they are
@@ -595,10 +587,10 @@ func (s *budgetService) Usage(ctx context.Context, ouID, name string, limit, off
 		limit = budgetDefaultPageSize
 	}
 	if limit < 1 || limit > budgetMaxPageSize {
-		return nil, invalidBudget("limit", "limit must be from 1 to %d.", budgetMaxPageSize)
+		return nil, invalidBudget("limit", msgQuery)
 	}
 	if offset < 0 {
-		return nil, invalidBudget("offset", "offset must not be negative.")
+		return nil, invalidBudget("offset", msgQuery)
 	}
 	b, err := s.getBudget(ctx, ouID, name)
 	if err != nil {
@@ -646,7 +638,7 @@ func (s *budgetService) Update(ctx context.Context, ouID, name string, kind gwsp
 		return nil, err
 	}
 	if req.Name != name {
-		return nil, invalidBudget("metadata.name", "metadata.name must be %s, the budget being updated; a budget cannot be renamed.", name)
+		return nil, invalidBudget("metadata.name", msgName)
 	}
 	b, err := s.getBudget(ctx, ouID, name)
 	if err != nil {
@@ -675,7 +667,7 @@ func (s *budgetService) Update(ctx context.Context, ouID, name string, kind gwsp
 // period, limit.splitBy and filters.
 func fixedFieldsUnchanged(b *gwmodels.Budget, req budgetRequest) error {
 	fixed := func(field, what string) error {
-		return invalidBudget(field, "%s cannot change after creation; create a new budget instead.", what)
+		return invalidBudget(field, msgChange)
 	}
 	stored := b.Configuration
 	if req.Limit.Period != stored.Limit.Period {
@@ -736,15 +728,11 @@ func (s *budgetService) update(ctx context.Context, ouID string, b *gwmodels.Bud
 	if b.Origin != gwmodels.BudgetOriginControlPlane && !gatewayFieldsUnchanged(&cfg, status, limit, exemptions) {
 		// A gateway's budget: the gateway owns what it enforces; only Agent Manager's
 		// fields, which gateways never get, change here.
-		return nil, &BudgetError{
-			Code: gwerr.ErrCodeBudgetReadOnly,
-			Message: fmt.Sprintf("Budget %s was created on a gateway: status, limit and exemptions can be changed only "+
-				"there. displayName, description and warnings can be changed here.", name),
-		}
+		return nil, &BudgetError{Code: gwerr.ErrCodeBudgetReadOnly, Message: msgReadOnly}
 	}
 	cfg.DisplayName, cfg.Description, cfg.Status = displayName, req.Description, status
 	cfg.Limit, cfg.Exemptions, cfg.Warnings, cfg.Labels = limit, exemptions, warnings, labels
-	if err := s.checkEditableReferences(ctx, ouID, &cfg); err != nil {
+	if err := s.checkEditableReferences(ctx, ouID, &cfg, b.Origin == gwmodels.BudgetOriginControlPlane); err != nil {
 		return nil, err
 	}
 	// The read above, the checks and this write are not one transaction: two updates at
@@ -754,7 +742,7 @@ func (s *budgetService) update(ctx context.Context, ouID string, b *gwmodels.Bud
 	sendToGateways := b.Origin == gwmodels.BudgetOriginControlPlane
 	if err := s.budgetRepo.Update(ctx, b); err != nil {
 		if errors.Is(err, gwerr.ErrBudgetNotFound) {
-			return nil, budgetNotFound(name)
+			return nil, budgetNotFound()
 		}
 		return nil, err
 	}
@@ -788,7 +776,7 @@ func (s *budgetService) Delete(ctx context.Context, ouID, name string) error {
 	}
 	if err := s.budgetRepo.Delete(ctx, ouID, name); err != nil {
 		if errors.Is(err, gwerr.ErrBudgetNotFound) {
-			return budgetNotFound(name)
+			return budgetNotFound()
 		}
 		return err
 	}
@@ -846,16 +834,15 @@ const MaxBudgetLabels = 10
 // budgetLabels checks a budget's metadata.labels: at most 10 one-word labels, no repeats.
 func budgetLabels(labels []string) ([]string, error) {
 	if len(labels) > MaxBudgetLabels {
-		return nil, invalidBudget("metadata.labels", "A budget can have at most %d labels.", MaxBudgetLabels)
+		return nil, invalidBudget("metadata.labels", msgLabels)
 	}
 	seen := map[string]bool{}
 	for _, l := range labels {
 		if !budgetLabelPattern.MatchString(l) {
-			return nil, invalidBudget("metadata.labels",
-				"Label %q must be one word of 1-63 letters, digits, '.', '_' or '-', starting and ending with a letter or digit.", l)
+			return nil, invalidBudget("metadata.labels", msgLabel)
 		}
 		if seen[l] {
-			return nil, invalidBudget("metadata.labels", "Label %q is listed twice.", l)
+			return nil, invalidBudget("metadata.labels", msgLabel)
 		}
 		seen[l] = true
 	}
@@ -891,8 +878,7 @@ func parseBudgetFilters(filters []string) ([]budgetListFilter, error) {
 	for i, f := range filters {
 		typ, id, ok := strings.Cut(f, ":")
 		if !ok || id == "" || !slices.Contains(budgetListFilterTypes, typ) {
-			return nil, invalidBudget(fmt.Sprintf("filter[%d]", i),
-				"filter must be type:id, with type project, agent, apiKey or llmProvider.")
+			return nil, invalidBudget(fmt.Sprintf("filter[%d]", i), msgQuery)
 		}
 		out = append(out, budgetListFilter{typ: typ, id: id})
 	}
@@ -973,7 +959,7 @@ func budgetDisplayName(in *string, name string) (string, error) {
 	}
 	displayName := strings.TrimSpace(*in)
 	if len([]rune(displayName)) > maxBudgetDisplayName {
-		return "", invalidBudget("displayName", "displayName must be at most %d characters.", maxBudgetDisplayName)
+		return "", invalidBudget("displayName", msgName)
 	}
 	return displayName, nil
 }
@@ -981,7 +967,7 @@ func budgetDisplayName(in *string, name string) (string, error) {
 // checkBudgetDescription refuses a description that is too long.
 func checkBudgetDescription(in *string) error {
 	if in != nil && len([]rune(*in)) > maxBudgetDescription {
-		return invalidBudget("description", "description must be at most %d characters.", maxBudgetDescription)
+		return invalidBudget("description", msgDescription)
 	}
 	return nil
 }
@@ -992,7 +978,7 @@ func budgetStatusOf(in *string) (string, error) {
 		return budgetStatusActive, nil
 	}
 	if *in != budgetStatusActive && *in != budgetStatusInactive {
-		return "", invalidBudget("status", "status must be active or inactive.")
+		return "", invalidBudget("status", msgStatus)
 	}
 	return *in, nil
 }
@@ -1001,7 +987,7 @@ func budgetStatusOf(in *string) (string, error) {
 // with defaults filled in.
 func normalizeBudget(req budgetRequest) (*gwmodels.BudgetConfig, error) {
 	if !budgetNamePattern.MatchString(req.Name) {
-		return nil, invalidBudget("name", "name must be 1-63 lowercase letters, digits or '-', starting and ending with a letter or digit.")
+		return nil, invalidBudget("name", msgName)
 	}
 	displayName, err := budgetDisplayName(req.DisplayName, req.Name)
 	if err != nil {
@@ -1026,8 +1012,7 @@ func normalizeBudget(req budgetRequest) (*gwmodels.BudgetConfig, error) {
 			// As on gateways: one value cannot be split. A filter without an id (any value)
 			// may be split by its own type: one limit for each.
 			if f.Type == limit.SplitBy.Type && f.ID != nil && *f.ID != "" {
-				return nil, invalidBudget("limit.splitBy.type",
-					"limit.splitBy cannot be %s: a filter already narrows it to one %s.", f.Type, f.Type)
+				return nil, invalidBudget("limit.splitBy.type", msgSplit)
 			}
 		}
 	}
@@ -1062,27 +1047,27 @@ func normalizeBudgetLimit(in gwspec.BudgetLimit) (gwmodels.BudgetLimit, error) {
 		valid = ok && amount.Sign() > 0
 	}
 	if !valid {
-		return out, invalidBudget("limit.amount", "limit.amount must be a decimal above zero, with at most 12 whole digits, 2 decimals and no leading zeros, e.g. \"100.00\".")
+		return out, invalidBudget("limit.amount", msgAmount)
 	}
 	if !slices.Contains(budgetPeriods, in.Period) {
-		return out, invalidBudget("limit.period", "limit.period must be day, week or month.")
+		return out, invalidBudget("limit.period", msgPeriod)
 	}
 	switch in.Action {
 	case budgetActionBlock:
 		blockAt := int32(budgetDefaultBlockAt)
 		if in.BlockAt != nil {
 			if *in.BlockAt < 1 || *in.BlockAt > 100 {
-				return out, invalidBudget("limit.blockAt", "limit.blockAt must be a whole percentage from 1 to 100.")
+				return out, invalidBudget("limit.blockAt", msgBlockPoint)
 			}
 			blockAt = *in.BlockAt
 		}
 		out.BlockAt = &blockAt
 	case budgetActionAllow:
 		if in.BlockAt != nil {
-			return out, invalidBudget("limit.blockAt", "limit.blockAt applies only to the block action.")
+			return out, invalidBudget("limit.blockAt", msgBlockPoint)
 		}
 	default:
-		return out, invalidBudget("limit.action", "limit.action must be block or allow.")
+		return out, invalidBudget("limit.action", msgAction)
 	}
 	return out, nil
 }
@@ -1094,22 +1079,22 @@ func normalizeBudgetSplit(in *gwspec.BudgetSplit) (*gwmodels.BudgetSplit, error)
 	}
 	const field = "limit.splitBy"
 	if !slices.Contains(budgetFilterTypes, in.Type) {
-		return nil, invalidBudget(field+".type", "limit.splitBy.type must be llmProvider, project, agent, apiKey or attribute.")
+		return nil, invalidBudget(field+".type", msgSplit)
 	}
 	if in.Type != budgetTypeLLMProvider && !slices.Contains(gatewayConsumerTypes, in.Type) {
-		return nil, unsupportedConsumer(field+".type", in.Type)
+		return nil, unsupportedConsumer(field + ".type")
 	}
 	if in.Type != budgetTypeAttribute {
 		if in.Expression != nil {
-			return nil, invalidBudget(field+".expression", "Only an attribute split takes an expression.")
+			return nil, invalidBudget(field+".expression", msgSplit)
 		}
 		return &gwmodels.BudgetSplit{Type: in.Type}, nil
 	}
 	if in.Expression == nil || strings.TrimSpace(*in.Expression) == "" {
-		return nil, invalidBudget(field+".expression", "An attribute split needs an expression.")
+		return nil, invalidBudget(field+".expression", msgExpression)
 	}
 	if len([]rune(*in.Expression)) > maxBudgetExpression {
-		return nil, invalidBudget(field+".expression", "expression must be at most %d characters.", maxBudgetExpression)
+		return nil, invalidBudget(field+".expression", msgExpression)
 	}
 	if err := checkBudgetExpression(field+".expression", *in.Expression, true); err != nil {
 		return nil, err
@@ -1126,51 +1111,51 @@ func normalizeBudgetSplit(in *gwspec.BudgetSplit) (*gwmodels.BudgetSplit, error)
 // values, and no entry is listed twice.
 func normalizeBudgetFilters(in []gwspec.BudgetFilter) ([]gwmodels.BudgetFilter, error) {
 	if len(in) > maxBudgetFilters {
-		return nil, invalidBudget("filters", "filters takes at most %d entries.", maxBudgetFilters)
+		return nil, invalidBudget("filters", msgFilters)
 	}
 	out := make([]gwmodels.BudgetFilter, 0, len(in))
 	empty := func(p *string) bool { return p == nil || strings.TrimSpace(*p) == "" }
 	for i, f := range in {
 		field := fmt.Sprintf("filters[%d]", i)
 		if !slices.Contains(budgetFilterTypes, f.Type) {
-			return nil, invalidBudget(field+".type", "Filter type must be llmProvider, project, agent, apiKey or attribute.")
+			return nil, invalidBudget(field+".type", msgFilter)
 		}
 		if f.Type != budgetTypeLLMProvider && !slices.Contains(gatewayConsumerTypes, f.Type) {
-			return nil, unsupportedConsumer(field+".type", f.Type)
+			return nil, unsupportedConsumer(field + ".type")
 		}
 		if f.Type == budgetTypeAttribute {
 			if empty(f.Expression) {
-				return nil, invalidBudget(field+".expression", "An attribute filter needs an expression.")
+				return nil, invalidBudget(field+".expression", msgExpression)
 			}
 			if f.Id != nil {
-				return nil, invalidBudget(field+".id", "An attribute filter takes an expression, not an id.")
+				return nil, invalidBudget(field+".id", msgFilter)
 			}
 			if f.Project != nil {
-				return nil, invalidBudget(field+".project", "Only an agent filter takes a project.")
+				return nil, invalidBudget(field+".project", msgFilter)
 			}
 			if len([]rune(*f.Expression)) > maxBudgetExpression {
-				return nil, invalidBudget(field+".expression", "expression must be at most %d characters.", maxBudgetExpression)
+				return nil, invalidBudget(field+".expression", msgExpression)
 			}
 			if err := checkBudgetExpression(field+".expression", *f.Expression, false); err != nil {
 				return nil, err
 			}
 		} else {
 			if f.Expression != nil {
-				return nil, invalidBudget(field+".expression", "Only an attribute filter takes an expression.")
+				return nil, invalidBudget(field+".expression", msgFilter)
 			}
 			if f.Id != nil && strings.TrimSpace(*f.Id) == "" {
-				return nil, invalidBudget(field+".id", "A filter's id must not be empty; leave it out to match any %s.", f.Type)
+				return nil, invalidBudget(field+".id", msgFilter)
 			}
 			if f.Type == budgetTypeLLMProvider && f.Id == nil {
-				return nil, invalidBudget(field+".id", "An llmProvider filter needs an id.")
+				return nil, invalidBudget(field+".id", msgFilter)
 			}
 			// An agent also names its project, as an agent exemption does: agent names are
 			// unique only per project. Neither given is any agent.
 			if f.Type == budgetTypeAgent && (f.Id == nil) != empty(f.Project) {
-				return nil, invalidBudget(field+".project", "An agent filter takes both its project and id, or neither (any agent).")
+				return nil, invalidBudget(field+".project", msgFilter)
 			}
 			if f.Type != budgetTypeAgent && f.Project != nil {
-				return nil, invalidBudget(field+".project", "Only an agent filter takes a project.")
+				return nil, invalidBudget(field+".project", msgFilter)
 			}
 		}
 		project := f.Project
@@ -1201,13 +1186,11 @@ func checkFilterGroups(filters []gwmodels.BudgetFilter) error {
 		}
 		field := fmt.Sprintf("filters[%d]", i)
 		if count[f.Type] > 1 && f.ID == nil {
-			return invalidBudget(field+".id",
-				"A %s filter without an id (any %s) cannot be listed with other %s filters; name each value, or leave only the one without an id.",
-				f.Type, f.Type, f.Type)
+			return invalidBudget(field+".id", msgFilter)
 		}
 		key := f.Type + "\x00" + deref(f.Project) + "\x00" + deref(f.ID)
-		if j, ok := first[key]; ok {
-			return invalidBudget(field, "Filter %d repeats filter %d; list each %s once.", i, j, f.Type)
+		if _, ok := first[key]; ok {
+			return invalidBudget(field, msgFilter)
 		}
 		first[key] = i
 	}
@@ -1223,7 +1206,7 @@ func deref(p *string) string {
 
 func normalizeBudgetExemptions(in []gwspec.BudgetExemption) ([]gwmodels.BudgetExemption, error) {
 	if len(in) > maxBudgetExemptions {
-		return nil, invalidBudget("exemptions", "exemptions takes at most %d entries.", maxBudgetExemptions)
+		return nil, invalidBudget("exemptions", msgExemptions)
 	}
 	out := make([]gwmodels.BudgetExemption, 0, len(in))
 	empty := func(p *string) bool { return p == nil || *p == "" }
@@ -1232,28 +1215,28 @@ func normalizeBudgetExemptions(in []gwspec.BudgetExemption) ([]gwmodels.BudgetEx
 		switch e.Type {
 		case budgetTypeProject:
 			if empty(e.Id) || e.Project != nil || e.Expression != nil {
-				return nil, invalidBudget(field, "A project exemption takes only an id.")
+				return nil, invalidBudget(field, msgExemption)
 			}
 		case budgetTypeLLMProvider, budgetTypeAPIKey:
 			if empty(e.Id) || e.Project != nil || e.Expression != nil {
-				return nil, invalidBudget(field, "An LLM provider or API key exemption takes only an id.")
+				return nil, invalidBudget(field, msgExemption)
 			}
 		case budgetTypeAgent:
 			if empty(e.Id) || empty(e.Project) || e.Expression != nil {
-				return nil, invalidBudget(field, "An agent exemption takes an id and its project.")
+				return nil, invalidBudget(field, msgExemption)
 			}
 		case budgetTypeAttribute:
 			if empty(e.Expression) || e.Id != nil || e.Project != nil {
-				return nil, invalidBudget(field, "An attribute exemption takes only an expression.")
+				return nil, invalidBudget(field, msgExemption)
 			}
 			if len([]rune(*e.Expression)) > maxBudgetExpression {
-				return nil, invalidBudget(field+".expression", "expression must be at most %d characters.", maxBudgetExpression)
+				return nil, invalidBudget(field+".expression", msgExpression)
 			}
 			if err := checkBudgetExpression(field+".expression", *e.Expression, false); err != nil {
 				return nil, err
 			}
 		default:
-			return nil, invalidBudget(field+".type", "Exemption type must be llmProvider, project, agent, apiKey or attribute.")
+			return nil, invalidBudget(field+".type", msgExemption)
 		}
 		out = append(out, gwmodels.BudgetExemption{Type: e.Type, ID: e.Id, Project: e.Project, Expression: e.Expression})
 	}
@@ -1265,18 +1248,17 @@ func normalizeBudgetWarnings(in *gwspec.BudgetWarnings) (*gwmodels.BudgetWarning
 		return nil, nil //nolint:nilnil // warnings are optional
 	}
 	if len(in.Thresholds) < 1 || len(in.Thresholds) > maxBudgetThresholds {
-		return nil, invalidBudget("warnings.thresholds", "warnings.thresholds takes 1-%d percentages.", maxBudgetThresholds)
+		return nil, invalidBudget("warnings.thresholds", msgThresholds)
 	}
 	seenThreshold := map[int32]bool{}
 	for i, t := range in.Thresholds {
 		if t < 1 || t > maxBudgetThreshold || seenThreshold[t] {
-			return nil, invalidBudget(fmt.Sprintf("warnings.thresholds[%d]", i),
-				"Thresholds must be unique whole percentages from 1 to %d.", maxBudgetThreshold)
+			return nil, invalidBudget(fmt.Sprintf("warnings.thresholds[%d]", i), msgThresholds)
 		}
 		seenThreshold[t] = true
 	}
 	if len(in.Channels) < 1 || len(in.Channels) > maxBudgetChannels {
-		return nil, invalidBudget("warnings.channels", "warnings.channels takes 1-%d channels.", maxBudgetChannels)
+		return nil, invalidBudget("warnings.channels", msgChannels)
 	}
 	// Channels are named, and stored by name as received (the kind as received).
 	channels := make([]string, 0, len(in.Channels))
@@ -1284,7 +1266,7 @@ func normalizeBudgetWarnings(in *gwspec.BudgetWarnings) (*gwmodels.BudgetWarning
 	for i, raw := range in.Channels {
 		name := strings.TrimSpace(raw)
 		if name == "" || seenChannel[name] {
-			return nil, invalidBudget(fmt.Sprintf("warnings.channels[%d]", i), "Channel names must be non-empty and unique.")
+			return nil, invalidBudget(fmt.Sprintf("warnings.channels[%d]", i), msgChannels)
 		}
 		seenChannel[name] = true
 		channels = append(channels, name)
@@ -1308,12 +1290,14 @@ func (s *budgetService) checkReferences(ctx context.Context, ouID string, b *gwm
 			err = s.checkProject(ctx, ouID, *f.ID, field)
 		case budgetTypeAgent:
 			err = s.checkAgent(ctx, ouID, *f.Project, *f.ID, field)
+		case budgetTypeAPIKey:
+			err = s.checkAPIKey(ouID, *f.ID, field)
 		}
 		if err != nil {
 			return err
 		}
 	}
-	return s.checkEditableReferences(ctx, ouID, b)
+	return s.checkEditableReferences(ctx, ouID, b, true)
 }
 
 // budgetProjects are the projects a budget counts, if any, in the order listed: those its
@@ -1352,7 +1336,9 @@ func budgetProject(b *gwmodels.BudgetConfig) string {
 
 // checkEditableReferences checks the references an update can change: the exempt
 // projects and agents, and the warning channels.
-func (s *budgetService) checkEditableReferences(ctx context.Context, ouID string, b *gwmodels.BudgetConfig) error {
+// An exempt API key is checked only when checkKeys: a budget a gateway pushed is stored as
+// sent.
+func (s *budgetService) checkEditableReferences(ctx context.Context, ouID string, b *gwmodels.BudgetConfig, checkKeys bool) error {
 	for i, e := range b.Exemptions {
 		field := fmt.Sprintf("exemptions[%d].id", i)
 		var err error
@@ -1363,6 +1349,10 @@ func (s *budgetService) checkEditableReferences(ctx context.Context, ouID string
 			err = s.checkProject(ctx, ouID, *e.ID, field)
 		case budgetTypeAgent:
 			err = s.checkAgent(ctx, ouID, *e.Project, *e.ID, field)
+		case budgetTypeAPIKey:
+			if checkKeys {
+				err = s.checkAPIKey(ouID, *e.ID, field)
+			}
 		}
 		if err != nil {
 			return err
@@ -1401,15 +1391,9 @@ func (s *budgetService) checkChannels(ctx context.Context, ouID string, projects
 		}
 		field := fmt.Sprintf("warnings.channels[%d]", idx)
 		if missing {
-			return &BudgetError{
-				Code: gwerr.ErrCodeChannelNotAvailable, Field: field,
-				Message: fmt.Sprintf("Notification channel '%s' was not found.", name),
-			}
+			return &BudgetError{Code: gwerr.ErrCodeChannelNotAvailable, Field: field, Message: "Notification channel not found"}
 		}
-		return &BudgetError{
-			Code: gwerr.ErrCodeChannelNotAvailable, Field: field,
-			Message: fmt.Sprintf("Notification channel %s is not available to this budget.", name),
-		}
+		return &BudgetError{Code: gwerr.ErrCodeChannelNotAvailable, Field: field, Message: "Notification channel is not available"}
 	}
 	return nil
 }
@@ -1420,15 +1404,36 @@ func (s *budgetService) checkArtifact(ouID, kind, handle, field, what string) er
 		return fmt.Errorf("failed to check %s %q: %w", what, handle, err)
 	}
 	if !exists {
-		return budgetReferenceNotFound(field, "%s '%s' was not found.", what, handle)
+		return budgetReferenceNotFound(field, what)
 	}
 	return nil
+}
+
+// budgetAPIKeyKinds are the artifact kinds whose API keys a budget can name: those of LLM
+// providers and proxies, and of the artifacts a platform-hosted agent calls through.
+func budgetAPIKeyKinds() []string {
+	return append([]string{gwmodels.KindLLMProvider, gwmodels.KindLLMProxy}, gwmodels.AgentArtifactKinds...)
+}
+
+// checkAPIKey checks a key of that name exists on one of the organization's artifacts. API
+// keys are named per artifact and gateways match the name, so the name alone identifies any.
+func (s *budgetService) checkAPIKey(ouID, name, field string) error {
+	keys, err := s.apiKeyRepo.ListPermanentByArtifactKinds(ouID, budgetAPIKeyKinds())
+	if err != nil {
+		return fmt.Errorf("failed to list API keys: %w", err)
+	}
+	for i := range keys {
+		if keys[i].Name == name {
+			return nil
+		}
+	}
+	return budgetReferenceNotFound(field, "API key")
 }
 
 func (s *budgetService) checkProject(ctx context.Context, ouID, name, field string) error {
 	if _, err := LookupProject(ctx, s.core, ouID, name); err != nil {
 		if errors.Is(err, gwerr.ErrProjectNotFound) {
-			return budgetReferenceNotFound(field, "Project '%s' was not found.", name)
+			return budgetReferenceNotFound(field, "project")
 		}
 		return fmt.Errorf("failed to get project %q: %w", name, err)
 	}
@@ -1438,7 +1443,7 @@ func (s *budgetService) checkProject(ctx context.Context, ouID, name, field stri
 func (s *budgetService) checkAgent(ctx context.Context, ouID, project, name, field string) error {
 	if _, err := LookupAgent(ctx, s.core, ouID, project, name); err != nil {
 		if errors.Is(err, gwerr.ErrAgentNotFound) || errors.Is(err, gwerr.ErrProjectNotFound) {
-			return budgetReferenceNotFound(field, "Agent '%s' was not found in project '%s'.", name, project)
+			return budgetReferenceNotFound(field, "agent")
 		}
 		return fmt.Errorf("failed to get agent %q: %w", name, err)
 	}

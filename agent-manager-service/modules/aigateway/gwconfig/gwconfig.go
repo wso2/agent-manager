@@ -43,7 +43,7 @@ type Settings struct {
 	Failure              Failure
 	// AgentCORS is the CORS policy an agent's gateway route gets unless its settings say otherwise.
 	AgentCORS CORS
-	// BudgetUsageFlush is how often each replica writes the budget and cost totals gateways report; reports are
+	// BudgetUsageFlush is how often each replica writes the budget usage totals gateways report; reports are
 	// coalesced in memory, latest total per key, in between.
 	BudgetUsageFlush time.Duration
 }

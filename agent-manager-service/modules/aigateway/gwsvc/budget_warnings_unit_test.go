@@ -20,10 +20,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
@@ -331,6 +335,13 @@ func (u *usageRecorder) HandleUsage(_ context.Context, gatewayID string, payload
 	u.gateway, u.payload = gatewayID, payload
 }
 
+func (u *usageRecorder) HandleCostReport(_ context.Context, gatewayID string, payload json.RawMessage, reply func([]byte) error) {
+	u.gateway, u.payload = gatewayID, payload
+	if reply != nil {
+		_ = reply([]byte(`{"type":"cost.ack"}`))
+	}
+}
+
 func TestGatewayMessages_UsageGoesToTheWarningService(t *testing.T) {
 	usage := &usageRecorder{}
 	h := NewDeploymentAckHandler(nil, nil, usage)
@@ -341,36 +352,77 @@ func TestGatewayMessages_UsageGoesToTheWarningService(t *testing.T) {
 		"without budgets the message is not handled")
 }
 
-// recordedCosts records the cost totals passed on.
+// recordedCosts is a CostRecorder that records the organization and payload it was given
+// and answers with ack and err.
 type recordedCosts struct {
-	ouID  string
-	costs []GatewayCostUsage
+	ouID    string
+	payload json.RawMessage
+	ack     CostAck
+	err     error
+	order   *[]string
 }
 
-func (r *recordedCosts) RecordCosts(_ context.Context, ouID string, costs []GatewayCostUsage) error {
-	r.ouID, r.costs = ouID, append(r.costs, costs...)
-	return nil
-}
-
-// A usage message's costs (AI cost stats) are recorded for the gateway's organization,
-// whether or not it carries usages, and even when its budget is unknown.
-func TestBudgetWarnings_UsageCostsAreRecorded(t *testing.T) {
-	env := newWarningsEnv(t)
-	recorder := &recordedCosts{}
-	env.svc.costs = recorder
-	cost := GatewayCostUsage{
-		Month: "2026-11-01", CostKey: uuid.New().String(), Project: "api-platform", Agent: "support-agent",
-		LLMProvider: "openai", Model: "gpt-4o", Cost: "80.14",
+func (r *recordedCosts) ApplyCostReport(_ context.Context, ouID string, payload json.RawMessage) (CostAck, error) {
+	r.ouID, r.payload = ouID, payload
+	if r.order != nil {
+		*r.order = append(*r.order, "apply")
 	}
-	unknown := supportAgentUsage("1")
-	unknown.Budget = "gone"
-	data, err := json.Marshal(GatewayUsageMessage{Usages: []GatewayUsageEntry{unknown}, Costs: []GatewayCostUsage{cost}})
-	require.NoError(t, err)
+	return r.ack, r.err
+}
 
-	env.svc.HandleUsage(context.Background(), "gw-1", data)
+// A cost.report is applied for the gateway's organization (never one in the message) and
+// answered on the sender's connection, after the batch was applied.
+func TestBudgetWarnings_CostReportIsAppliedThenAnswered(t *testing.T) {
+	env := newWarningsEnv(t)
+	order := []string{}
+	recorder := &recordedCosts{ack: CostAck{Source: "s", Seq: 7, Status: CostAckApplied, Applied: 2, Skipped: 1}, order: &order}
+	env.svc.costs = recorder
+	var sent [][]byte
+	reply := func(b []byte) error { order = append(order, "reply"); sent = append(sent, b); return nil }
+
+	env.svc.HandleCostReport(context.Background(), "gw-1", json.RawMessage(`{"organization":"other","source":"s","seq":7,"rows":[]}`), reply)
 
 	assert.Equal(t, budgetTestOrg, recorder.ouID)
-	assert.Equal(t, []GatewayCostUsage{cost}, recorder.costs)
+	assert.Equal(t, []string{"apply", "reply"}, order)
+	require.Len(t, sent, 1)
+	assert.JSONEq(t, `{"type":"cost.ack","payload":{"source":"s","seq":7,"status":"applied","applied":2,"skipped":1}}`, string(sent[0]))
+}
+
+// A transient failure sends no ack, so the gateway sends the batch again; a rejected batch
+// is answered with its reason.
+func TestBudgetWarnings_CostReportFailureSendsNoAck(t *testing.T) {
+	env := newWarningsEnv(t)
+	recorder := &recordedCosts{err: errors.New("database is down")}
+	env.svc.costs = recorder
+	var sent [][]byte
+	reply := func(b []byte) error { sent = append(sent, b); return nil }
+	env.svc.HandleCostReport(context.Background(), "gw-1", json.RawMessage(`{}`), reply)
+	assert.Empty(t, sent, "no ack after a failed transaction")
+
+	recorder.err, recorder.ack = nil, CostAck{Source: "s", Seq: 1, Status: CostAckRejected, Reason: "rows must be an array"}
+	env.svc.HandleCostReport(context.Background(), "gw-1", json.RawMessage(`{}`), reply)
+	require.Len(t, sent, 1)
+	assert.JSONEq(t, `{"type":"cost.ack","payload":{"source":"s","seq":1,"status":"rejected","applied":0,"skipped":0,"reason":"rows must be an array"}}`, string(sent[0]))
+
+	// A reply that fails (closed connection) is only logged; a nil reply is allowed.
+	env.svc.HandleCostReport(context.Background(), "gw-1", json.RawMessage(`{}`), func([]byte) error { return errors.New("closed") })
+	env.svc.HandleCostReport(context.Background(), "gw-1", json.RawMessage(`{}`), nil)
+}
+
+// A cost.report reaches the recorder through the gateway message handler, with the reply
+// of the connection it arrived on; HandleMessage (no connection) has none.
+func TestGatewayMessages_CostReportRepliesOnTheSendersConnection(t *testing.T) {
+	usage := &usageRecorder{}
+	h := NewDeploymentAckHandler(nil, nil, usage)
+	var replied []string
+	assert.True(t, h.HandleMessageFrom("gw-1", []byte(`{"type":"cost.report","payload":{"source":"s","seq":1,"rows":[]}}`),
+		func(b []byte) error { replied = append(replied, string(b)); return nil }))
+	assert.Equal(t, "gw-1", usage.gateway)
+	assert.JSONEq(t, `{"source":"s","seq":1,"rows":[]}`, string(usage.payload))
+	assert.Equal(t, []string{`{"type":"cost.ack"}`}, replied)
+	assert.True(t, h.HandleMessage("gw-1", []byte(`{"type":"cost.report","payload":{}}`)))
+	assert.Len(t, replied, 1, "no connection, no reply")
+	assert.False(t, NewDeploymentAckHandler(nil, nil, nil).HandleMessageFrom("gw-1", []byte(`{"type":"cost.report","payload":{}}`), nil))
 }
 
 // A message is written in one transaction.
@@ -482,4 +534,81 @@ func TestBudgetWarnings_ANewPeriodDeletesThePastOnes(t *testing.T) {
 
 	report("2026-11-01", "13.00")
 	assert.Len(t, calls, 3, "a late report of a past period deletes nothing")
+}
+
+func TestBudgetWarnings_SkipsNonCanonicalSpentOnly(t *testing.T) {
+	env := newWarningsEnv(t)
+	usages := []GatewayUsageEntry{supportAgentUsage("12.5")}
+	for i, bad := range nonCanonicalAmounts {
+		u := supportAgentUsage(bad)
+		u.UsageUUID = uuid.NewString()
+		u.Usage = map[string]string{"agent": fmt.Sprintf("api-platform/agent-%d", i)}
+		usages = append(usages, u)
+	}
+	env.svc.HandleUsage(context.Background(), "gw-1", usagePayload(t, usages...))
+	env.svc.writePending(context.Background())
+	require.Len(t, env.rows, 1, "the rest of the message still applies")
+	for _, r := range env.rows {
+		assert.Equal(t, "12.5", r.Spent)
+	}
+
+	_, err := usageRow(&gwmodels.Budget{}, budgetTestOrg, usages[1])
+	require.Error(t, err)
+	assert.NotContains(t, err.Error(), "+5")
+}
+
+func TestBudgetWarnings_ABadTotalDoesNotReplaceAGoodOne(t *testing.T) {
+	env := newWarningsEnv(t)
+	good := supportAgentUsage("20")
+	bad := supportAgentUsage("1e100")
+	env.svc.coalesce(budgetTestOrg, GatewayUsageMessage{Usages: []GatewayUsageEntry{good}})
+	env.svc.coalesce(budgetTestOrg, GatewayUsageMessage{Usages: []GatewayUsageEntry{bad}})
+	for _, e := range env.svc.pending[budgetTestOrg].usages {
+		assert.Equal(t, "20", e.Spent)
+	}
+}
+
+func TestBudgetWarnings_ARowTheDatabaseRejectsDoesNotHoldBackTheOthers(t *testing.T) {
+	data := &pgconn.PgError{Code: "22001", Message: "value too long"}
+	rows := []int{1, 2, 3, 4}
+	var written, dropped []int
+	// 1 is rejected for its data; the connection fails when 3 and 4 are written.
+	left := writeIsolating(rows, func(batch []int) error {
+		if slices.Contains(batch, 1) {
+			return data
+		}
+		if slices.Contains(batch, 3) || slices.Contains(batch, 4) {
+			return errors.New("connection reset by peer")
+		}
+		written = append(written, batch...)
+		return nil
+	}, func(r int, _ error) { dropped = append(dropped, r) })
+	assert.Equal(t, []int{1}, dropped)
+	assert.Equal(t, []int{2}, written)
+	assert.Equal(t, []int{3, 4}, left)
+}
+
+// A usage with text the database cannot store is skipped; the others of the report are written.
+func TestBudgetWarnings_AUsageWithUnstorableTextIsSkipped(t *testing.T) {
+	env := newWarningsEnv(t)
+	badLabel := supportAgentUsage("10.00")
+	badLabel.Usage = map[string]string{"user": "dev\x00ops"}
+	badName := supportAgentUsage("10.00")
+	badName.Budget += "\x00"
+	// PostgreSQL refuses even to look such a name up, which would hold the whole report.
+	env.svc.budgets = &gwrepomocks.BudgetRepositoryMock{
+		GetFunc: func(_ context.Context, _, name string) (*gwmodels.Budget, error) {
+			if strings.ContainsRune(name, 0) {
+				return nil, &pgconn.PgError{Code: "22021"}
+			}
+			return env.budget, nil
+		},
+	}
+
+	env.svc.RecordUsage(context.Background(), "gw-1", usagePayload(t, badLabel, badName, supportAgentUsage("80.14")))
+
+	require.Len(t, env.usage.RecordCalls(), 1)
+	rows := env.usage.RecordCalls()[0].Rows
+	require.Len(t, rows, 1)
+	assert.Equal(t, "80.14", rows[0].Spent)
 }

@@ -17,7 +17,6 @@
 package gwctl
 
 import (
-	"fmt"
 	"net/http"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
@@ -51,14 +50,14 @@ func (c *pricingController) GetPricing(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query()
 	q := gwsvc.PricingQuery{Search: query.Get("search"), Provider: query.Get("provider")}
 	if len(q.Search) > pricingMaxSearch || len(q.Provider) > pricingMaxProvider {
-		httpx.WriteErrorResponseWithReason(w, http.StatusBadRequest, "The search or provider is too long.", "", httpx.ErrCodeValidation)
+		httpx.WriteErrorResponseWithReason(w, http.StatusBadRequest, "Query is invalid", "", httpx.ErrCodeValidation)
 		return
 	}
 	switch sort := query.Get("sort"); sort {
 	case "", "model", "provider":
 		q.Sort = sort
 	default:
-		httpx.WriteErrorResponseWithReason(w, http.StatusBadRequest, "sort must be model or provider.", "", httpx.ErrCodeValidation)
+		httpx.WriteErrorResponseWithReason(w, http.StatusBadRequest, "Query is invalid", "", httpx.ErrCodeValidation)
 		return
 	}
 	limit, ok := budgetQueryInt(w, query.Get("limit"), "limit", 1)
@@ -66,7 +65,7 @@ func (c *pricingController) GetPricing(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if limit > pricingMaxLimit {
-		httpx.WriteErrorResponseWithReason(w, http.StatusBadRequest, fmt.Sprintf("limit must be at most %d.", pricingMaxLimit), "", httpx.ErrCodeValidation)
+		httpx.WriteErrorResponseWithReason(w, http.StatusBadRequest, "Query is invalid", "", httpx.ErrCodeValidation)
 		return
 	}
 	offset, ok := budgetQueryInt(w, query.Get("offset"), "offset", 0)

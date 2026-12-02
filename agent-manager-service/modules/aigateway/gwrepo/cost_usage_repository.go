@@ -19,6 +19,7 @@ package gwrepo
 import (
 	"context"
 	"fmt"
+	"math/big"
 	"sort"
 	"time"
 
@@ -26,7 +27,6 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
-	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwutil"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/dbx"
 )
 
@@ -35,14 +35,22 @@ import (
 //
 //go:generate moq -rm -fmt goimports -skip-ensure -pkg gwrepomocks -out gwrepomocks/cost_usage_repository_mock.go . CostUsageRepository:CostUsageRepositoryMock
 type CostUsageRepository interface {
-	// Record merges a gateway's reports into their rows, all in one transaction: each
-	// total keeps the higher value (every gateway reports the shared total; one may lag).
-	Record(ctx context.Context, rows []gwmodels.CostUsage) error
+	// ApplyBatch adds a gateway's cost increments, exactly once per (organization, source,
+	// seq), in one transaction: it takes the source's cursor, and when seq is above the
+	// cursor's last_seq adds each row's cost and counters to the row of its (organization,
+	// month, cost key) (exact decimal addition) and sets last_seq to seq. A seq at or below
+	// last_seq was applied already: nothing is added and it reports false. A gap above
+	// last_seq+1 is accepted. Any error rolls the transaction back, cursor included, so the
+	// same batch can be sent again.
+	ApplyBatch(ctx context.Context, ouID, source string, seq int64, rows []gwmodels.CostUsage) (applied bool, err error)
 	// Since returns the organization's rows from the month starting at from.
 	Since(ctx context.Context, ouID string, from time.Time) ([]gwmodels.CostUsage, error)
 	// DeleteBefore deletes the organization's rows of months before before, and returns
 	// how many went.
 	DeleteBefore(ctx context.Context, ouID string, before time.Time) (int64, error)
+	// DeleteCursorsBefore deletes the organization's cursors not updated since before, and
+	// returns how many went.
+	DeleteCursorsBefore(ctx context.Context, ouID string, before time.Time) (int64, error)
 }
 
 type costUsageRepository struct {
@@ -54,165 +62,147 @@ func NewCostUsageRepository(db *gorm.DB) CostUsageRepository {
 	return &costUsageRepository{db: db}
 }
 
-func (r *costUsageRepository) Record(ctx context.Context, rows []gwmodels.CostUsage) error {
-	if len(rows) == 0 {
-		return nil
-	}
-	now := dbx.Now()
-	batch := make([]gwmodels.CostUsage, len(rows))
-	for i, u := range rows {
-		u.Month = u.Month.UTC()
-		u.UpdatedAt = now
-		batch[i] = u
-	}
-	// Rows are locked in key order, so two batches never wait on each other's rows.
-	sort.Slice(batch, func(i, j int) bool {
-		a, b := batch[i], batch[j]
-		if a.OUID != b.OUID {
-			return a.OUID < b.OUID
-		}
-		if !a.Month.Equal(b.Month) {
-			return a.Month.Before(b.Month)
-		}
-		return a.CostKey.String() < b.CostKey.String()
-	})
-	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		return writeCostBatch(tx, batch)
-	})
-}
-
 type costRowKey struct {
-	ou    string
 	month int64
 	key   uuid.UUID
 }
 
 func costRowKeyOf(u gwmodels.CostUsage) costRowKey {
-	return costRowKey{u.OUID, u.Month.UTC().UnixMicro(), u.CostKey}
+	return costRowKey{u.Month.UTC().UnixMicro(), u.CostKey}
 }
 
-// writeCostBatch writes a batch of reported totals as writeUsageBatch does: one read,
-// multi-row inserts for new rows and a conditional update for each higher one.
-func writeCostBatch(tx *gorm.DB, batch []gwmodels.CostUsage) error {
-	stored := map[costRowKey]gwmodels.CostUsage{}
-	byOU := map[string]map[int64]time.Time{}
-	for _, u := range batch {
-		if byOU[u.OUID] == nil {
-			byOU[u.OUID] = map[int64]time.Time{}
-		}
-		byOU[u.OUID][u.Month.UTC().UnixMicro()] = u.Month.UTC()
+func (r *costUsageRepository) ApplyBatch(ctx context.Context, ouID, source string, seq int64, rows []gwmodels.CostUsage) (bool, error) {
+	now := dbx.Now()
+	merged, err := mergeCostIncrements(ouID, rows, now)
+	if err != nil {
+		return false, err
 	}
-	for ou, monthSet := range byOU {
-		months := make([]time.Time, 0, len(monthSet))
-		for _, m := range monthSet {
-			months = append(months, m)
+	applied := false
+	err = r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		applied = false
+		// The cursor first: the conditional update takes its row lock, so a second delivery of
+		// the same (source, seq) waits here and then finds last_seq already at seq.
+		if _, err := dbx.InsertIfAbsent(tx, &gwmodels.CostReportCursor{OUID: ouID, Source: source, UpdatedAt: now}); err != nil {
+			return fmt.Errorf("failed to create the cost report cursor: %w", err)
 		}
-		var keys []uuid.UUID
-		for _, u := range batch {
-			if u.OUID == ou {
-				keys = append(keys, u.CostKey)
-			}
+		res := tx.Model(&gwmodels.CostReportCursor{}).
+			Where("org_id = ? AND source = ? AND last_seq < ?", ouID, source, seq).
+			Updates(map[string]any{"last_seq": seq, "updated_at": now})
+		if res.Error != nil {
+			return fmt.Errorf("failed to advance the cost report cursor: %w", res.Error)
 		}
-		for _, chunk := range dbx.Chunks(keys) {
-			var rows []gwmodels.CostUsage
-			if err := tx.Where("org_id = ? AND month IN ? AND cost_key IN ?", ou, months, chunk).Find(&rows).Error; err != nil {
-				return fmt.Errorf("failed to read cost usage: %w", err)
-			}
-			for _, row := range rows {
-				stored[costRowKeyOf(row)] = row
-			}
+		if res.RowsAffected == 0 {
+			return nil // applied before
 		}
+		if err := addCostIncrements(tx, merged); err != nil {
+			return err
+		}
+		applied = true
+		return nil
+	})
+	if err != nil {
+		return false, err
 	}
-	var inserts []gwmodels.CostUsage
-	for _, u := range batch {
-		current, ok := stored[costRowKeyOf(u)]
+	return applied, nil
+}
+
+// mergeCostIncrements sums the rows that share a key and returns them in key order, so
+// two batches lock rows in the same order and never wait on each other in a cycle.
+func mergeCostIncrements(ouID string, rows []gwmodels.CostUsage, now time.Time) ([]gwmodels.CostUsage, error) {
+	byKey := map[costRowKey]*gwmodels.CostUsage{}
+	sums := map[costRowKey]*big.Rat{}
+	for _, u := range rows {
+		inc, ok := new(big.Rat).SetString(u.Cost)
 		if !ok {
-			inserts = append(inserts, u)
+			return nil, fmt.Errorf("cost %q of %s is not a decimal", u.Cost, u.CostKey)
+		}
+		u.OUID, u.Month, u.UpdatedAt = ouID, u.Month.UTC(), now
+		k := costRowKeyOf(u)
+		if m, seen := byKey[k]; seen {
+			sums[k].Add(sums[k], inc)
+			m.MissingPriceRequests += u.MissingPriceRequests
+			m.UsageUnavailableRequests += u.UsageUnavailableRequests
 			continue
 		}
-		if updates := costIncrease(current, u); len(updates) > 0 {
-			ok, err := updateCostIf(tx, current, updates)
-			if err != nil {
-				return err
-			}
-			if !ok {
-				if err := mergeCostRetrying(tx, u); err != nil {
-					return err
-				}
-			}
-		}
+		byKey[k] = &u
+		sums[k] = inc
 	}
-	for start := 0; start < len(inserts); start += usageBatchSize {
-		chunk := inserts[start:min(start+usageBatchSize, len(inserts))]
-		inserted, err := dbx.InsertIfAbsent(tx, &chunk)
-		if err != nil || inserted {
-			if err != nil {
-				return err
-			}
-			continue
+	out := make([]gwmodels.CostUsage, 0, len(byKey))
+	for k, m := range byKey {
+		m.Cost = FormatCostDecimal(sums[k])
+		out = append(out, *m)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if !out[i].Month.Equal(out[j].Month) {
+			return out[i].Month.Before(out[j].Month)
 		}
-		for _, u := range chunk {
+		return out[i].CostKey.String() < out[j].CostKey.String()
+	})
+	return out, nil
+}
+
+// FormatCostDecimal is a decimal exactly as stored: no trailing zeros, up to 12 decimals.
+func FormatCostDecimal(r *big.Rat) string {
+	s := r.FloatString(12)
+	for s[len(s)-1] == '0' {
+		s = s[:len(s)-1]
+	}
+	if s[len(s)-1] == '.' {
+		s = s[:len(s)-1]
+	}
+	return s
+}
+
+// addCostIncrements adds each row's cost and counters to the stored row, inserting the
+// row when it is new. Rows are handled one by one in key order: the stored row is locked
+// first (dbx.LockRows), so a concurrent batch of another source waits for this transaction
+// instead of overwriting its sum, and two batches never wait on each other in a cycle.
+func addCostIncrements(tx *gorm.DB, rows []gwmodels.CostUsage) error {
+	const table = "mod_ai_gateway_cost_usage"
+	const where = "org_id = ? AND month = ? AND cost_key = ?"
+	for _, u := range rows {
+		locked, err := dbx.LockRows(tx, table, "cost", where, u.OUID, u.Month, u.CostKey)
+		if err != nil {
+			return fmt.Errorf("failed to lock cost usage: %w", err)
+		}
+		if locked == 0 {
 			row := u
 			inserted, err := dbx.InsertIfAbsent(tx, &row)
 			if err != nil {
-				return err
+				return fmt.Errorf("failed to insert cost usage: %w", err)
 			}
-			if !inserted {
-				if err := mergeCostRetrying(tx, u); err != nil {
-					return err
+			if inserted {
+				continue
+			}
+			// Another batch inserted it first and has committed: lock it now.
+			if locked, err = dbx.LockRows(tx, table, "cost", where, u.OUID, u.Month, u.CostKey); err != nil || locked == 0 {
+				if err == nil {
+					err = fmt.Errorf("cost usage %s disappeared while it was written", u.CostKey)
 				}
+				return fmt.Errorf("failed to lock cost usage: %w", err)
 			}
+		}
+		var cur gwmodels.CostUsage
+		if err := tx.Where(where, u.OUID, u.Month, u.CostKey).Take(&cur).Error; err != nil {
+			return fmt.Errorf("failed to read cost usage: %w", err)
+		}
+		sum, ok := new(big.Rat).SetString(cur.Cost)
+		if !ok {
+			sum = new(big.Rat)
+		}
+		inc, _ := new(big.Rat).SetString(u.Cost)
+		res := tx.Model(&gwmodels.CostUsage{}).Where(where, u.OUID, u.Month, u.CostKey).
+			Updates(map[string]any{
+				"cost":                       FormatCostDecimal(sum.Add(sum, inc)),
+				"missing_price_requests":     cur.MissingPriceRequests + u.MissingPriceRequests,
+				"usage_unavailable_requests": cur.UsageUnavailableRequests + u.UsageUnavailableRequests,
+				"updated_at":                 u.UpdatedAt,
+			})
+		if res.Error != nil {
+			return fmt.Errorf("failed to update cost usage: %w", res.Error)
 		}
 	}
 	return nil
-}
-
-// costIncrease returns the fields of report higher than current; none when no change.
-func costIncrease(current, report gwmodels.CostUsage) map[string]any {
-	updates := map[string]any{}
-	if gwutil.DecimalGreater(report.Cost, current.Cost) {
-		updates["cost"] = report.Cost
-	}
-	if report.MissingPriceRequests > current.MissingPriceRequests {
-		updates["missing_price_requests"] = report.MissingPriceRequests
-	}
-	if report.UsageUnavailableRequests > current.UsageUnavailableRequests {
-		updates["usage_unavailable_requests"] = report.UsageUnavailableRequests
-	}
-	if len(updates) > 0 {
-		updates["updated_at"] = report.UpdatedAt
-	}
-	return updates
-}
-
-// updateCostIf applies updates only if the row still holds current.
-func updateCostIf(tx *gorm.DB, current gwmodels.CostUsage, updates map[string]any) (bool, error) {
-	res := tx.Model(&gwmodels.CostUsage{}).
-		Where("org_id = ? AND month = ? AND cost_key = ? AND cost = ? AND missing_price_requests = ? AND usage_unavailable_requests = ?",
-			current.OUID, current.Month, current.CostKey, current.Cost, current.MissingPriceRequests, current.UsageUnavailableRequests).
-		Updates(updates)
-	return res.RowsAffected == 1, res.Error
-}
-
-// mergeCostRetrying reads a row another writer just changed and merges the report in.
-func mergeCostRetrying(tx *gorm.DB, report gwmodels.CostUsage) error {
-	for range 5 {
-		var current gwmodels.CostUsage
-		err := tx.Where("org_id = ? AND month = ? AND cost_key = ?", report.OUID, report.Month, report.CostKey).
-			Take(&current).Error
-		if err != nil {
-			return err
-		}
-		updates := costIncrease(current, report)
-		if len(updates) == 0 {
-			return nil
-		}
-		ok, err := updateCostIf(tx, current, updates)
-		if err != nil || ok {
-			return err
-		}
-	}
-	return fmt.Errorf("cost usage %s kept changing while it was written", report.CostKey)
 }
 
 func (r *costUsageRepository) Since(ctx context.Context, ouID string, from time.Time) ([]gwmodels.CostUsage, error) {
@@ -227,6 +217,14 @@ func (r *costUsageRepository) DeleteBefore(ctx context.Context, ouID string, bef
 	res := r.db.WithContext(ctx).Where("org_id = ? AND month < ?", ouID, before.UTC()).Delete(&gwmodels.CostUsage{})
 	if res.Error != nil {
 		return 0, fmt.Errorf("failed to delete old cost usage: %w", res.Error)
+	}
+	return res.RowsAffected, nil
+}
+
+func (r *costUsageRepository) DeleteCursorsBefore(ctx context.Context, ouID string, before time.Time) (int64, error) {
+	res := r.db.WithContext(ctx).Where("org_id = ? AND updated_at < ?", ouID, before.UTC()).Delete(&gwmodels.CostReportCursor{})
+	if res.Error != nil {
+		return 0, fmt.Errorf("failed to delete old cost report cursors: %w", res.Error)
 	}
 	return res.RowsAffected, nil
 }

@@ -44,6 +44,8 @@ const MaxCostDimensions = 16
 // provider and model) cost in one month, as gateways report it (AI cost stats).
 // Dimensions holds the names gateways report under the Cost* keys; a key is absent when
 // the value is unknown, and llmProvider is always present. Cost is a decimal string in USD.
+// Gateways report increments in batches, each applied exactly once (CostReportCursor);
+// the row is the sum of every increment applied.
 type CostUsage struct {
 	OUID                     string            `gorm:"column:org_id;primaryKey"`
 	Month                    time.Time         `gorm:"column:month;primaryKey"`
@@ -57,3 +59,16 @@ type CostUsage struct {
 
 // TableName names the table.
 func (CostUsage) TableName() string { return "mod_ai_gateway_cost_usage" }
+
+// CostReportCursor is the last cost batch applied for one reporting source of one
+// organization: a source is one gateway controller process (a random UUID), its batches
+// are numbered from 1. A batch whose Seq is not above LastSeq was applied already.
+type CostReportCursor struct {
+	OUID      string    `gorm:"column:org_id;primaryKey"`
+	Source    string    `gorm:"column:source;primaryKey"`
+	LastSeq   int64     `gorm:"column:last_seq"`
+	UpdatedAt time.Time `gorm:"column:updated_at"`
+}
+
+// TableName names the table.
+func (CostReportCursor) TableName() string { return "mod_ai_gateway_cost_report_cursor" }

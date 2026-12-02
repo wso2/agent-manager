@@ -33,6 +33,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/notifyv1"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/dberr"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwconfig"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwerr"
@@ -48,8 +49,6 @@ const GatewayMessageBudgetUsage = "budget.usage"
 // GatewayUsageMessage is a gateway's usage message: its budget usage totals.
 type GatewayUsageMessage struct {
 	Usages []GatewayUsageEntry `json:"usages"`
-	// Costs are the AI cost stats, from gateways with [ai_cost_management.tracking] on.
-	Costs []GatewayCostUsage `json:"costs"`
 }
 
 // GatewayUsageEntry is one usage's total in one period, across every gateway
@@ -75,7 +74,7 @@ type BudgetWarningService struct {
 	// notifier sends warnings to channels; nil records spend without warnings.
 	notifier notifyv1.Notifier
 
-	// Reports are coalesced here, per organization, latest total per usage and cost key,
+	// Reports are coalesced here, per organization, latest total per usage,
 	// and written every flush interval, so the database load follows how many totals
 	// changed, not how many reports, gateways or requests there were. A
 	// gateway's connection never waits on the database. Before Start (tests), HandleUsage
@@ -96,16 +95,12 @@ type BudgetWarningService struct {
 }
 
 // pendingUsage is one organization's totals waiting to be written: the highest total
-// reported for each usage period and each cost month and key.
+// reported for each usage period.
 type pendingUsage struct {
 	usages map[usageEntryKey]GatewayUsageEntry
-	costs  map[costUsageKey]GatewayCostUsage
 }
 
-type (
-	usageEntryKey struct{ budget, usage, period string }
-	costUsageKey  struct{ month, key string }
-)
+type usageEntryKey struct{ budget, usage, period string }
 
 // defaultUsageFlush is the flush interval when the settings give none.
 const defaultUsageFlush = 2 * time.Second
@@ -186,8 +181,42 @@ func (s *BudgetWarningService) HandleUsage(ctx context.Context, gatewayID string
 	if !ok {
 		return
 	}
-	log.Debug("Budget usage received", "usages", len(msg.Usages), "costs", len(msg.Costs))
+	log.Debug("Budget usage received", "usages", len(msg.Usages))
 	s.coalesce(ouID, msg)
+}
+
+// HandleCostReport applies a gateway's cost batch for the gateway's organization, in
+// the caller's goroutine, and replies on the connection the batch arrived on, only after
+// the transaction committed. A transient failure sends no reply: the gateway sends the
+// same batch again.
+func (s *BudgetWarningService) HandleCostReport(ctx context.Context, gatewayID string, payload json.RawMessage, reply func([]byte) error) {
+	log := slog.With("gatewayID", gatewayID)
+	if s.costs == nil {
+		return
+	}
+	ouID, ok := s.orgOf(gatewayID, log)
+	if !ok {
+		return
+	}
+	ack, err := s.costs.ApplyCostReport(ctx, ouID, payload)
+	if err != nil {
+		log.Warn("Cost batch not acknowledged; the gateway sends it again", "source", ack.Source, "seq", ack.Seq)
+		return
+	}
+	if reply == nil {
+		return
+	}
+	body, err := json.Marshal(struct {
+		Type    string  `json:"type"`
+		Payload CostAck `json:"payload"`
+	}{GatewayMessageCostAck, ack})
+	if err != nil {
+		log.Error("Failed to encode a cost ack", "error", err)
+		return
+	}
+	if err := reply(body); err != nil {
+		log.Warn("Failed to send a cost ack; the gateway sends the batch again", "source", ack.Source, "seq", ack.Seq, "error", err)
+	}
 }
 
 // parseUsage reads a gateway's usage message and finds the gateway's organization;
@@ -209,10 +238,15 @@ func (s *BudgetWarningService) coalesce(ouID string, msg GatewayUsageMessage) {
 	defer s.mu.Unlock()
 	p := s.pending[ouID]
 	if p == nil {
-		p = &pendingUsage{usages: map[usageEntryKey]GatewayUsageEntry{}, costs: map[costUsageKey]GatewayCostUsage{}}
+		p = &pendingUsage{usages: map[usageEntryKey]GatewayUsageEntry{}}
 		s.pending[ouID] = p
 	}
 	for _, a := range msg.Usages {
+		if !gwutil.IsCanonicalAmount(a.Spent) {
+			warnLimited("usage:"+a.Budget+":"+a.UsageUUID, "Invalid budget usage ignored",
+				"budget", a.Budget, "usageUuid", a.UsageUUID, "reason", amountReason("spent", a.Spent))
+			continue
+		}
 		k := usageEntryKey{a.Budget, a.UsageUUID, a.PeriodStart}
 		if old, seen := p.usages[k]; seen {
 			if !gwutil.DecimalGreater(a.Spent, old.Spent) {
@@ -221,17 +255,6 @@ func (s *BudgetWarningService) coalesce(ouID string, msg GatewayUsageMessage) {
 			a.UnpricedRequests = max(a.UnpricedRequests, old.UnpricedRequests)
 		}
 		p.usages[k] = a
-	}
-	for _, c := range msg.Costs {
-		k := costUsageKey{c.Month, c.CostKey}
-		if old, seen := p.costs[k]; seen {
-			if !gwutil.DecimalGreater(c.Cost, old.Cost) {
-				c.Cost = old.Cost
-			}
-			c.MissingPriceRequests = max(c.MissingPriceRequests, old.MissingPriceRequests)
-			c.UsageUnavailableRequests = max(c.UsageUnavailableRequests, old.UsageUnavailableRequests)
-		}
-		p.costs[k] = c
 	}
 }
 
@@ -256,27 +279,16 @@ func (s *BudgetWarningService) writePending(ctx context.Context) {
 	s.pending = map[string]*pendingUsage{}
 	s.mu.Unlock()
 	for ouID, p := range pending {
-		msg := GatewayUsageMessage{
-			Usages: make([]GatewayUsageEntry, 0, len(p.usages)),
-			Costs:  make([]GatewayCostUsage, 0, len(p.costs)),
-		}
+		msg := GatewayUsageMessage{Usages: make([]GatewayUsageEntry, 0, len(p.usages))}
 		for _, a := range p.usages {
 			msg.Usages = append(msg.Usages, a)
 		}
-		for _, c := range p.costs {
-			msg.Costs = append(msg.Costs, c)
-		}
 		started := time.Now()
 		result := s.recordForOrg(ctx, ouID, msg, slog.With("orgId", ouID))
-		if result.costsFailed || len(result.heldUsages) > 0 {
-			keep := GatewayUsageMessage{Usages: result.heldUsages}
-			if result.costsFailed {
-				keep.Costs = msg.Costs
-			}
-			s.coalesce(ouID, keep)
+		if len(result.heldUsages) > 0 {
+			s.coalesce(ouID, GatewayUsageMessage{Usages: result.heldUsages})
 		}
-		slog.Debug("Budget usage written", "orgId", ouID, "usages", len(msg.Usages),
-			"costs", len(msg.Costs), "took", time.Since(started))
+		slog.Debug("Budget usage written", "orgId", ouID, "usages", len(msg.Usages), "took", time.Since(started))
 	}
 }
 
@@ -289,18 +301,21 @@ func (s *BudgetWarningService) RecordUsage(ctx context.Context, gatewayID string
 	s.recordForOrg(ctx, ouID, msg, log)
 }
 
-// recordForOrg writes an organization's costs and usages, each in its own transaction;
+// recordForOrg writes an organization's usages in one transaction;
 // an usage with an unknown budget or invalid fields is skipped and logged.
 func (s *BudgetWarningService) recordForOrg(ctx context.Context, ouID string, msg GatewayUsageMessage, log *slog.Logger) usageWriteResult {
 	var err error
 	var result usageWriteResult
-	if len(msg.Costs) > 0 && s.costs != nil {
-		result.costsFailed = s.costs.RecordCosts(ctx, ouID, msg.Costs) != nil
-	}
 	budgets := map[string]*gwmodels.Budget{}
 	byID := map[uuid.UUID]*gwmodels.Budget{}
 	rows := make([]gwmodels.BudgetUsage, 0, len(msg.Usages))
 	for _, a := range msg.Usages {
+		if gwutil.HasUnstorableText(a.Budget) {
+			// It names no budget, and the database would refuse even the lookup.
+			warnLimited("usage:"+a.UsageUUID, "Invalid budget usage ignored",
+				"usageUuid", a.UsageUUID, "reason", "budget has a NUL or invalid UTF-8")
+			continue
+		}
 		b, ok := budgets[a.Budget]
 		if !ok {
 			b, err = s.budgets.Get(ctx, ouID, a.Budget)
@@ -322,7 +337,8 @@ func (s *BudgetWarningService) recordForOrg(ctx context.Context, ouID string, ms
 		}
 		usage, err := usageRow(b, ouID, a)
 		if err != nil {
-			log.Warn("Invalid budget usage ignored", "budget", a.Budget, "error", err)
+			warnLimited("usage:"+a.Budget+":"+a.UsageUUID, "Invalid budget usage ignored",
+				"budget", a.Budget, "usageUuid", a.UsageUUID, "reason", err.Error())
 			continue
 		}
 		rows = append(rows, usage)
@@ -336,8 +352,7 @@ func (s *BudgetWarningService) recordForOrg(ctx context.Context, ouID string, ms
 // usageWriteResult says which of an organization's totals were not written; the caller
 // keeps them for the next flush, since a quiet gateway may not report them again.
 type usageWriteResult struct {
-	costsFailed bool
-	heldUsages  []GatewayUsageEntry
+	heldUsages []GatewayUsageEntry
 }
 
 // usageRow validates one reported usage.
@@ -350,9 +365,16 @@ func usageRow(b *gwmodels.Budget, ouID string, a GatewayUsageEntry) (gwmodels.Bu
 	if err != nil {
 		return gwmodels.BudgetUsage{}, fmt.Errorf("periodStart: %w", err)
 	}
-	spent, ok := new(big.Rat).SetString(a.Spent)
-	if !ok || spent.Sign() < 0 || a.UnpricedRequests < 0 {
-		return gwmodels.BudgetUsage{}, fmt.Errorf("spent %q or unpricedRequests %d", a.Spent, a.UnpricedRequests)
+	if !gwutil.IsCanonicalAmount(a.Spent) {
+		return gwmodels.BudgetUsage{}, errors.New(amountReason("spent", a.Spent))
+	}
+	if a.UnpricedRequests < 0 {
+		return gwmodels.BudgetUsage{}, errors.New("unpricedRequests is negative")
+	}
+	for k, v := range a.Usage {
+		if gwutil.HasUnstorableText(k) || gwutil.HasUnstorableText(v) {
+			return gwmodels.BudgetUsage{}, errors.New("usage has a NUL or invalid UTF-8")
+		}
 	}
 	return gwmodels.BudgetUsage{
 		BudgetID: b.ID, BudgetUsageID: budgetUsageID, OUID: ouID,
@@ -378,7 +400,8 @@ func usageValues(labels map[string]string) map[string]string {
 }
 
 // record stores the usages' totals in one transaction and raises the warnings they
-// cross, each in that transaction.
+// cross, each in that transaction. A row the database rejects for its data is dropped
+// and the others are written without it; false when some are still to be written.
 func (s *BudgetWarningService) record(ctx context.Context, budgets map[uuid.UUID]*gwmodels.Budget,
 	rows []gwmodels.BudgetUsage, log *slog.Logger,
 ) bool {
@@ -396,12 +419,47 @@ func (s *BudgetWarningService) record(ctx context.Context, budgets map[uuid.UUID
 			return budgetWarnings(b, before, after)
 		}
 	}
-	if err := s.usage.Record(ctx, rows, warn, publish); err != nil {
-		log.Error("Failed to record budget usage", "usages", len(rows), "error", err)
+	var written []gwmodels.BudgetUsage
+	var failure error
+	left := writeIsolating(rows, func(batch []gwmodels.BudgetUsage) error {
+		if failure = s.usage.Record(ctx, batch, warn, publish); failure != nil {
+			return failure
+		}
+		written = append(written, batch...)
+		return nil
+	}, func(u gwmodels.BudgetUsage, err error) {
+		// The row's key and the database's error code, never a value.
+		log.Warn("Rejected budget usage dropped", "budgetId", u.BudgetID, "usageUuid", u.BudgetUsageID,
+			"code", dberr.Code(err))
+	})
+	s.dropPastPeriods(ctx, written, log)
+	if len(left) > 0 {
+		log.Error("Failed to record budget usage", "usages", len(left), "error", failure)
 		return false
 	}
-	s.dropPastPeriods(ctx, rows, log)
 	return true
+}
+
+// writeIsolating writes rows with write. When a write fails for its data, the batch is halved until
+// the rows the database rejects are alone: each of those is passed to drop and left out, and the
+// rest is written. It returns the rows a transient error kept from being written.
+func writeIsolating[T any](rows []T, write func([]T) error, drop func(T, error)) []T {
+	if len(rows) == 0 {
+		return nil
+	}
+	err := write(rows)
+	switch {
+	case err == nil:
+		return nil
+	case !dberr.IsInvalidData(err):
+		return rows
+	case len(rows) == 1:
+		drop(rows[0], err)
+		return nil
+	}
+	mid := len(rows) / 2
+	left := writeIsolating(rows[:mid], write, drop)
+	return append(left, writeIsolating(rows[mid:], write, drop)...)
 }
 
 // dropPastPeriods deletes, for each budget written, the usages of the

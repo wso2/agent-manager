@@ -23,6 +23,7 @@ import (
 	"log/slog"
 	"strings"
 
+	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwerr"
 
 	"github.com/google/uuid"
@@ -50,6 +51,7 @@ type LLMProxyDeploymentService struct {
 	gatewayEventsService *GatewayEventsService
 	core                 *reconcile.Core
 	kind                 *LLMProxyKind
+	projectName          ProjectNamer
 }
 
 // NewLLMProxyDeploymentService creates a new LLM proxy deployment service
@@ -62,10 +64,12 @@ func NewLLMProxyDeploymentService(
 	gatewayEventsService *GatewayEventsService,
 	core *reconcile.Core,
 	kind *LLMProxyKind,
+	projectName ProjectNamer,
 ) *LLMProxyDeploymentService {
 	return &LLMProxyDeploymentService{
 		core:                 core,
 		kind:                 kind,
+		projectName:          projectName,
 		tx:                   tx,
 		deploymentRepo:       deploymentRepo,
 		proxyRepo:            proxyRepo,
@@ -518,14 +522,63 @@ func (s *LLMProxyDeploymentService) generateLLMProxyDeploymentYAML(proxy *gwmode
 	if err != nil {
 		return "", fmt.Errorf("failed to get provider: %w", err)
 	}
-	return renderLLMProxy(proxy, provider, proxy.Configuration.Annotations)
+	annotations, err := proxyAnnotations(context.Background(), s.projectName, ouID, proxy)
+	if err != nil {
+		return "", err
+	}
+	return renderLLMProxy(proxy, provider, annotations)
 }
 
-// Annotations naming an agent's hidden LLM proxy's project and agent, which the gateway's budget policy matches consumers by.
+// Annotations naming an LLM proxy's project and, for an agent's hidden proxy, its agent, which the gateway's budget policy
+// matches consumers by. Every LLM proxy with a project is stamped with its project's handle when it is rendered.
 const (
 	AnnotationProjectID = "gateway.api-platform.wso2.com/project-id"
 	AnnotationAgentID   = "gateway.api-platform.wso2.com/agent-id"
 )
+
+// ProjectNamer returns the handle of an organization's project, the name the gateway's budget policy matches
+// project filters on.
+type ProjectNamer func(ctx context.Context, orgID, projectID string) (string, error)
+
+// NewProjectNamer names projects through the core.
+func NewProjectNamer(core modkit.CoreAPI) ProjectNamer {
+	return func(ctx context.Context, orgID, projectID string) (string, error) {
+		p, err := core.GetProject(ctx, orgID, projectID)
+		if err != nil {
+			return "", err
+		}
+		return p.Name, nil
+	}
+}
+
+// proxyAnnotations returns the annotations a proxy is rendered with: its own, plus the project-id of the proxy's
+// project unless it already carries one (an agent's proxy names its project and agent). It returns a copy, never
+// the stored map. A proxy without a project, or whose project no longer exists, is rendered without the stamp;
+// any other lookup error is returned.
+func proxyAnnotations(ctx context.Context, name ProjectNamer, orgID string, proxy *gwmodels.LLMProxy) (map[string]string, error) {
+	own := proxy.Configuration.Annotations
+	if proxy.ProjectUUID == uuid.Nil || name == nil || own[AnnotationProjectID] != "" {
+		return own, nil
+	}
+	handle, err := name(ctx, orgID, proxy.ProjectUUID.String())
+	if errors.Is(err, modkit.ErrNotFound) {
+		slog.Warn("LLM proxy project not found; rendering the proxy without a project annotation",
+			"proxy", proxy.Handle, "projectID", proxy.ProjectUUID)
+		return own, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("failed to resolve the project of LLM proxy %q: %w", proxy.Handle, err)
+	}
+	if handle == "" {
+		return own, nil
+	}
+	out := make(map[string]string, len(own)+1)
+	for k, v := range own {
+		out[k] = v
+	}
+	out[AnnotationProjectID] = handle
+	return out, nil
+}
 
 // renderLLMProxy renders an LLM proxy's deployment; annotations, when given, are set on
 // its metadata.

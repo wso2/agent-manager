@@ -17,11 +17,14 @@ import (
 //
 //		// make and configure a mocked gwrepo.CostUsageRepository
 //		mockedCostUsageRepository := &CostUsageRepositoryMock{
+//			ApplyBatchFunc: func(ctx context.Context, ouID string, source string, seq int64, rows []gwmodels.CostUsage) (bool, error) {
+//				panic("mock out the ApplyBatch method")
+//			},
 //			DeleteBeforeFunc: func(ctx context.Context, ouID string, before time.Time) (int64, error) {
 //				panic("mock out the DeleteBefore method")
 //			},
-//			RecordFunc: func(ctx context.Context, rows []gwmodels.CostUsage) error {
-//				panic("mock out the Record method")
+//			DeleteCursorsBeforeFunc: func(ctx context.Context, ouID string, before time.Time) (int64, error) {
+//				panic("mock out the DeleteCursorsBefore method")
 //			},
 //			SinceFunc: func(ctx context.Context, ouID string, from time.Time) ([]gwmodels.CostUsage, error) {
 //				panic("mock out the Since method")
@@ -33,17 +36,33 @@ import (
 //
 //	}
 type CostUsageRepositoryMock struct {
+	// ApplyBatchFunc mocks the ApplyBatch method.
+	ApplyBatchFunc func(ctx context.Context, ouID string, source string, seq int64, rows []gwmodels.CostUsage) (bool, error)
+
 	// DeleteBeforeFunc mocks the DeleteBefore method.
 	DeleteBeforeFunc func(ctx context.Context, ouID string, before time.Time) (int64, error)
 
-	// RecordFunc mocks the Record method.
-	RecordFunc func(ctx context.Context, rows []gwmodels.CostUsage) error
+	// DeleteCursorsBeforeFunc mocks the DeleteCursorsBefore method.
+	DeleteCursorsBeforeFunc func(ctx context.Context, ouID string, before time.Time) (int64, error)
 
 	// SinceFunc mocks the Since method.
 	SinceFunc func(ctx context.Context, ouID string, from time.Time) ([]gwmodels.CostUsage, error)
 
 	// calls tracks calls to the methods.
 	calls struct {
+		// ApplyBatch holds details about calls to the ApplyBatch method.
+		ApplyBatch []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// OuID is the ouID argument value.
+			OuID string
+			// Source is the source argument value.
+			Source string
+			// Seq is the seq argument value.
+			Seq int64
+			// Rows is the rows argument value.
+			Rows []gwmodels.CostUsage
+		}
 		// DeleteBefore holds details about calls to the DeleteBefore method.
 		DeleteBefore []struct {
 			// Ctx is the ctx argument value.
@@ -53,12 +72,14 @@ type CostUsageRepositoryMock struct {
 			// Before is the before argument value.
 			Before time.Time
 		}
-		// Record holds details about calls to the Record method.
-		Record []struct {
+		// DeleteCursorsBefore holds details about calls to the DeleteCursorsBefore method.
+		DeleteCursorsBefore []struct {
 			// Ctx is the ctx argument value.
 			Ctx context.Context
-			// Rows is the rows argument value.
-			Rows []gwmodels.CostUsage
+			// OuID is the ouID argument value.
+			OuID string
+			// Before is the before argument value.
+			Before time.Time
 		}
 		// Since holds details about calls to the Since method.
 		Since []struct {
@@ -70,9 +91,58 @@ type CostUsageRepositoryMock struct {
 			From time.Time
 		}
 	}
-	lockDeleteBefore sync.RWMutex
-	lockRecord       sync.RWMutex
-	lockSince        sync.RWMutex
+	lockApplyBatch          sync.RWMutex
+	lockDeleteBefore        sync.RWMutex
+	lockDeleteCursorsBefore sync.RWMutex
+	lockSince               sync.RWMutex
+}
+
+// ApplyBatch calls ApplyBatchFunc.
+func (mock *CostUsageRepositoryMock) ApplyBatch(ctx context.Context, ouID string, source string, seq int64, rows []gwmodels.CostUsage) (bool, error) {
+	if mock.ApplyBatchFunc == nil {
+		panic("CostUsageRepositoryMock.ApplyBatchFunc: method is nil but CostUsageRepository.ApplyBatch was just called")
+	}
+	callInfo := struct {
+		Ctx    context.Context
+		OuID   string
+		Source string
+		Seq    int64
+		Rows   []gwmodels.CostUsage
+	}{
+		Ctx:    ctx,
+		OuID:   ouID,
+		Source: source,
+		Seq:    seq,
+		Rows:   rows,
+	}
+	mock.lockApplyBatch.Lock()
+	mock.calls.ApplyBatch = append(mock.calls.ApplyBatch, callInfo)
+	mock.lockApplyBatch.Unlock()
+	return mock.ApplyBatchFunc(ctx, ouID, source, seq, rows)
+}
+
+// ApplyBatchCalls gets all the calls that were made to ApplyBatch.
+// Check the length with:
+//
+//	len(mockedCostUsageRepository.ApplyBatchCalls())
+func (mock *CostUsageRepositoryMock) ApplyBatchCalls() []struct {
+	Ctx    context.Context
+	OuID   string
+	Source string
+	Seq    int64
+	Rows   []gwmodels.CostUsage
+} {
+	var calls []struct {
+		Ctx    context.Context
+		OuID   string
+		Source string
+		Seq    int64
+		Rows   []gwmodels.CostUsage
+	}
+	mock.lockApplyBatch.RLock()
+	calls = mock.calls.ApplyBatch
+	mock.lockApplyBatch.RUnlock()
+	return calls
 }
 
 // DeleteBefore calls DeleteBeforeFunc.
@@ -115,39 +185,43 @@ func (mock *CostUsageRepositoryMock) DeleteBeforeCalls() []struct {
 	return calls
 }
 
-// Record calls RecordFunc.
-func (mock *CostUsageRepositoryMock) Record(ctx context.Context, rows []gwmodels.CostUsage) error {
-	if mock.RecordFunc == nil {
-		panic("CostUsageRepositoryMock.RecordFunc: method is nil but CostUsageRepository.Record was just called")
+// DeleteCursorsBefore calls DeleteCursorsBeforeFunc.
+func (mock *CostUsageRepositoryMock) DeleteCursorsBefore(ctx context.Context, ouID string, before time.Time) (int64, error) {
+	if mock.DeleteCursorsBeforeFunc == nil {
+		panic("CostUsageRepositoryMock.DeleteCursorsBeforeFunc: method is nil but CostUsageRepository.DeleteCursorsBefore was just called")
 	}
 	callInfo := struct {
-		Ctx  context.Context
-		Rows []gwmodels.CostUsage
+		Ctx    context.Context
+		OuID   string
+		Before time.Time
 	}{
-		Ctx:  ctx,
-		Rows: rows,
+		Ctx:    ctx,
+		OuID:   ouID,
+		Before: before,
 	}
-	mock.lockRecord.Lock()
-	mock.calls.Record = append(mock.calls.Record, callInfo)
-	mock.lockRecord.Unlock()
-	return mock.RecordFunc(ctx, rows)
+	mock.lockDeleteCursorsBefore.Lock()
+	mock.calls.DeleteCursorsBefore = append(mock.calls.DeleteCursorsBefore, callInfo)
+	mock.lockDeleteCursorsBefore.Unlock()
+	return mock.DeleteCursorsBeforeFunc(ctx, ouID, before)
 }
 
-// RecordCalls gets all the calls that were made to Record.
+// DeleteCursorsBeforeCalls gets all the calls that were made to DeleteCursorsBefore.
 // Check the length with:
 //
-//	len(mockedCostUsageRepository.RecordCalls())
-func (mock *CostUsageRepositoryMock) RecordCalls() []struct {
-	Ctx  context.Context
-	Rows []gwmodels.CostUsage
+//	len(mockedCostUsageRepository.DeleteCursorsBeforeCalls())
+func (mock *CostUsageRepositoryMock) DeleteCursorsBeforeCalls() []struct {
+	Ctx    context.Context
+	OuID   string
+	Before time.Time
 } {
 	var calls []struct {
-		Ctx  context.Context
-		Rows []gwmodels.CostUsage
+		Ctx    context.Context
+		OuID   string
+		Before time.Time
 	}
-	mock.lockRecord.RLock()
-	calls = mock.calls.Record
-	mock.lockRecord.RUnlock()
+	mock.lockDeleteCursorsBefore.RLock()
+	calls = mock.calls.DeleteCursorsBefore
+	mock.lockDeleteCursorsBefore.RUnlock()
 	return calls
 }
 

@@ -20,6 +20,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwerr"
@@ -45,14 +46,20 @@ type LLMProxyKind struct {
 	deploymentRepo gwrepo.DeploymentRepository
 	load           func(ctx context.Context, artifact gwmodels.ArtifactRef) (*gwmodels.LLMProxy, *gwmodels.LLMProvider, error)
 	vhostOf        func(tx *gorm.DB, artifact gwmodels.ArtifactRef) string
+	projectName    ProjectNamer
+	// agentOf names the project and agent of an agent's proxy, both empty for any other proxy.
+	agentOf func(ctx context.Context, ouID string, proxyID uuid.UUID) (project, agent string, err error)
 }
 
 // NewLLMProxyKind reads proxies and their providers through the request's transaction when there is one.
-func NewLLMProxyKind(db *gorm.DB, gatewayRepo gwrepo.GatewayRepository, deploymentRepo gwrepo.DeploymentRepository) *LLMProxyKind {
+func NewLLMProxyKind(db *gorm.DB, gatewayRepo gwrepo.GatewayRepository, deploymentRepo gwrepo.DeploymentRepository, projectName ProjectNamer) *LLMProxyKind {
 	k := &LLMProxyKind{
-		db: db, gatewayRepo: gatewayRepo, deploymentRepo: deploymentRepo, vhostOf: proxyEventVhost,
+		db: db, gatewayRepo: gatewayRepo, deploymentRepo: deploymentRepo, vhostOf: proxyEventVhost, projectName: projectName,
 		load: func(ctx context.Context, a gwmodels.ArtifactRef) (*gwmodels.LLMProxy, *gwmodels.LLMProvider, error) {
 			return loadLLMProxy(ctx, gwtx.Or(ctx, db), a)
+		},
+		agentOf: func(ctx context.Context, ouID string, proxyID uuid.UUID) (string, string, error) {
+			return agentOfProxy(gwtx.Or(ctx, db), ouID, proxyID)
 		},
 	}
 	return k
@@ -73,6 +80,56 @@ func loadLLMProxy(ctx context.Context, tx *gorm.DB, artifact gwmodels.ArtifactRe
 	return proxy, provider, nil
 }
 
+// agentOfProxy reads the agent whose model configuration holds the proxy. An agent that no longer exists is
+// reported as none, with a warning.
+func agentOfProxy(tx *gorm.DB, ouID string, proxyID uuid.UUID) (string, string, error) {
+	var rows []struct {
+		AgentID uuid.UUID `gorm:"column:agent_id"`
+	}
+	err := tx.Table("mod_ai_gateway_agent_model_config_llm m").
+		Select("c.agent_id").
+		Joins("JOIN mod_ai_gateway_agent_model_configs c ON c.id = m.config_id").
+		Where("m.org_id = ? AND m.llm_proxy_id = ?", ouID, proxyID).
+		Limit(1).Scan(&rows).Error
+	if err != nil || len(rows) == 0 {
+		return "", "", err
+	}
+	project, agent, err := gwmodels.AgentNamesByID(tx, rows[0].AgentID)
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		slog.Warn("The agent of LLM proxy no longer exists; rendering the proxy without an agent annotation",
+			"proxyID", proxyID, "agentID", rows[0].AgentID)
+		return "", "", nil
+	}
+	return project, agent, err
+}
+
+// withAgent adds the agent-id, and the project-id if missing, to the annotations of an agent's proxy that carries
+// no agent-id, so a proxy of any age is stamped when it is rendered. It returns a copy when it adds anything.
+func (k *LLMProxyKind) withAgent(
+	ctx context.Context, ouID string, proxy *gwmodels.LLMProxy, annotations map[string]string,
+) (map[string]string, error) {
+	if k.agentOf == nil || annotations[AnnotationAgentID] != "" {
+		return annotations, nil
+	}
+	project, agent, err := k.agentOf(ctx, ouID, proxy.UUID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to read the agent of LLM proxy %q: %w", proxy.Handle, err)
+	}
+	// An agent is named within its project, so they go together.
+	if project == "" || agent == "" {
+		return annotations, nil
+	}
+	out := make(map[string]string, len(annotations)+2)
+	for key, value := range annotations {
+		out[key] = value
+	}
+	out[AnnotationAgentID] = agent
+	if out[AnnotationProjectID] == "" {
+		out[AnnotationProjectID] = project
+	}
+	return out, nil
+}
+
 func (k *LLMProxyKind) Name() string        { return gwmodels.KindLLMProxy }
 func (k *LLMProxyKind) RendersInline() bool { return true }
 
@@ -90,7 +147,15 @@ func (k *LLMProxyKind) Render(ctx context.Context, artifact gwmodels.ArtifactRef
 	if err != nil {
 		return reconcile.Rendered{}, err
 	}
-	content, err := renderLLMProxy(proxy, provider, proxy.Configuration.Annotations)
+	annotations, err := proxyAnnotations(ctx, k.projectName, artifact.OUID, proxy)
+	if err != nil {
+		return reconcile.Rendered{}, err // transient: retried
+	}
+	annotations, err = k.withAgent(ctx, artifact.OUID, proxy, annotations)
+	if err != nil {
+		return reconcile.Rendered{}, err // transient: retried
+	}
+	content, err := renderLLMProxy(proxy, provider, annotations)
 	if err != nil {
 		return reconcile.Rendered{}, reconcile.Permanent(fmt.Errorf("%w: invalid LLM proxy configuration: %w", httpx.ErrInvalidInput, err))
 	}
