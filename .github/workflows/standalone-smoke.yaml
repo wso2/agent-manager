@@ -2,6 +2,13 @@
 # deployments/standalone/scripts/smoke.sh against it: sign-in, the core API,
 # which routes each binary serves and the UI manifest.
 # amp-core is the only cover the core binary gets as a running stack.
+# The observability entry runs the observability data plane with the bundled
+# ClickHouse and scripts/smoke-observability.sh, the only check that the OTel
+# collector refuses bad agent keys and takes a span's identity from its key,
+# and that observability-query serves traces to read tokens alone.
+# Weekly, and when run by hand with key_checks, it adds --key-checks (about
+# 9 minutes): the key refresher, amp-api down and a signing key rotation.
+# GitHub runs the schedule from the default branch's copy of this file.
 name: Standalone smoke
 
 on:
@@ -13,7 +20,15 @@ on:
       - 'deployments/standalone/**'
       - '.github/workflows/standalone-smoke.yaml'
       - '.github/actions/amp-dev-stack/**'
+  schedule:
+    - cron: '0 3 * * 1' # 03:00 UTC on Mondays
   workflow_dispatch:
+    inputs:
+      key_checks:
+        description: Also run the observability smoke's key checks (about 9 minutes).
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -26,7 +41,7 @@ jobs:
   smoke:
     name: Smoke (${{ matrix.smoke }})
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: ${{ matrix.smoke == 'observability' && 45 || 30 }}
     strategy:
       fail-fast: false
       matrix:
@@ -38,6 +53,9 @@ jobs:
           # The full stack with the gateway module switched off at runtime.
           - distribution: amp
             smoke: amp-off
+          # The full stack with the observability data plane and module.
+          - distribution: amp
+            smoke: observability
     steps:
       - uses: actions/checkout@v6
         with:
@@ -51,6 +69,7 @@ jobs:
         with:
           auth_mode: file
           distribution: ${{ matrix.distribution }}
+          observability: ${{ matrix.smoke == 'observability' }}
 
       - name: Disable the AI Gateway
         if: matrix.smoke == 'amp-off'
@@ -60,7 +79,14 @@ jobs:
           sleep 5 # every replica reloads within 2 seconds
 
       - name: Smoke checks
+        if: matrix.smoke != 'observability'
         run: deployments/standalone/scripts/smoke.sh ${{ matrix.smoke }} --no-console
+
+      - name: Observability smoke checks
+        if: matrix.smoke == 'observability'
+        env:
+          KEY_CHECKS: ${{ (github.event_name == 'schedule' || inputs.key_checks) && '--key-checks' || '' }}
+        run: deployments/standalone/scripts/smoke-observability.sh ${KEY_CHECKS:+"$KEY_CHECKS"}
 
       - name: Capture stack logs on failure
         if: failure()
@@ -68,12 +94,14 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/standalone-smoke"
           docker compose ps -a > "$RUNNER_TEMP/standalone-smoke/services.txt" 2>&1 || true
-          for s in amp-init amp-api gateway-controller gateway-runtime; do
-            docker compose logs --no-color --tail 300 "$s" \
-              > "$RUNNER_TEMP/standalone-smoke/$s.log" 2>&1 || true
+          # Every container of the project, the observability data plane's included.
+          docker ps -a --filter label=com.docker.compose.project=amp-lite \
+            --format '{{.Label "com.docker.compose.service"}} {{.ID}}' |
+          while read -r s id; do
+            docker logs --tail 300 "$id" > "$RUNNER_TEMP/standalone-smoke/$s.log" 2>&1 || true
           done
       - uses: actions/upload-artifact@v7
         if: failure()
         with:
-          name: standalone-smoke-${{ matrix.distribution }}
+          name: standalone-smoke-${{ matrix.smoke }}
           path: ${{ runner.temp }}/standalone-smoke/
