@@ -27,7 +27,7 @@ vi.mock("@agent-management-platform/api-client", () => ({
   useTrack: () => ({ track: vi.fn() }),
 }));
 
-import { ExpressionChips } from "./BudgetForm";
+import { CONNECTOR_COLOR, Connector, ExpressionChips } from "./BudgetForm";
 
 function Harness() {
   const [values, setValues] = useState<string[]>([]);
@@ -63,5 +63,20 @@ describe("ExpressionChips", () => {
     expect(screen.getByText("user.region == 'b'")).toBeInTheDocument();
     expect(screen.getByText("user.tier == 'c'")).toBeInTheDocument();
     expect(screen.getAllByText("AND")).toHaveLength(2);
+  });
+});
+
+describe("Connector", () => {
+  it("draws OR and AND in the one colour", () => {
+    render(
+      <ThemeProvider theme={createTheme()}>
+        <Connector word="OR" />
+        <Connector word="AND" />
+      </ThemeProvider>,
+    );
+    expect(CONNECTOR_COLOR).toBe("primary.main");
+    expect(getComputedStyle(screen.getByText("OR")).color).toBe(
+      getComputedStyle(screen.getByText("AND")).color,
+    );
   });
 });

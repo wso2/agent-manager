@@ -249,7 +249,7 @@ describe("ImportBudgetsDialog", () => {
           {
             column: "name",
             code: "BUDGET_ALREADY_EXISTS",
-            message: "budget exists, use onExisting=skip",
+            message: "Budget already exists",
           },
         ],
       },
@@ -261,7 +261,6 @@ describe("ImportBudgetsDialog", () => {
         /Name taken\. Choose skip or update for existing budgets\./,
       ),
     ).toBeInTheDocument();
-    expect(screen.queryByText(/onExisting/)).not.toBeInTheDocument();
   });
 
   it("reads Nothing to import when every budget would be skipped", async () => {
@@ -389,7 +388,7 @@ describe("ImportBudgetsDialog", () => {
             {
               column: "name",
               code: "BUDGET_ALREADY_EXISTS",
-              message: "exists",
+              message: "Budget already exists",
             },
           ],
         },

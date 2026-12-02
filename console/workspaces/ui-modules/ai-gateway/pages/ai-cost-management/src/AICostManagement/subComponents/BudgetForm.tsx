@@ -118,6 +118,7 @@ import {
   FORM_TOGGLE_BUTTON_SX,
   TOOLBAR_FIELD_SX,
 } from "../controlSizes";
+import { FitPageHeader } from "../pageHeaderFit";
 
 interface BudgetWizardProps {
   orgName?: string;
@@ -421,14 +422,17 @@ function ChoiceField<T extends string>({
   );
 }
 
-/** A small orange all-caps word between the chips of one row: OR when any matches, AND when
- * all must. Both words look the same. */
-function Connector({ word }: { word: "OR" | "AND" }) {
+/** The colour of the OR and AND words in a filter list; one token so both look the same. */
+export const CONNECTOR_COLOR = "primary.main";
+
+/** A small all-caps word between the chips of one row (OR when any matches) or between
+ * rows (AND when all must). Both words look the same. */
+export function Connector({ word }: { word: "OR" | "AND" }) {
   return (
     <Typography
       component="span"
       variant="caption"
-      color="warning.main"
+      color={CONNECTOR_COLOR}
       sx={{ fontWeight: 600, fontSize: 12, letterSpacing: "0.02em" }}
     >
       {word}
@@ -1244,22 +1248,24 @@ export function BudgetWizard({
   const saving = create.isPending || update.isPending;
   // The page, as the console's other wizards: a back link, the step in the description.
   const shell = (body: ReactNode, actions?: ReactNode) => (
-    <PageLayout
-      title={title}
-      description={
-        actions && !editing
-          ? `Step ${step + 1} of ${STEPS.length} · ${STEPS[step].label}`
-          : undefined
-      }
-      disableIcon
-      backHref={backHref}
-      backLabel={backLabel}
-    >
-      <Stack spacing={3} sx={{ maxWidth: 960 }}>
-        {body}
-        {actions}
-      </Stack>
-    </PageLayout>
+    <FitPageHeader>
+      <PageLayout
+        title={title}
+        description={
+          actions && !editing
+            ? `Step ${step + 1} of ${STEPS.length} · ${STEPS[step].label}`
+            : undefined
+        }
+        disableIcon
+        backHref={backHref}
+        backLabel={backLabel}
+      >
+        <Stack spacing={3} sx={{ maxWidth: 960 }}>
+          {body}
+          {actions}
+        </Stack>
+      </PageLayout>
+    </FitPageHeader>
   );
   if (editing && existing.error) {
     const notFound = isBudgetNotFound(existing.error);
@@ -1436,15 +1442,9 @@ export function BudgetWizard({
           filterRows.map((row, i) => (
             <Box key={i}>
               {i > 0 && (
-                <Typography
-                  variant="caption"
-                  fontWeight={600}
-                  color="primary.main"
-                  component="div"
-                  sx={{ mb: 1.5 }}
-                >
-                  AND
-                </Typography>
+                <Box sx={{ mb: 1.5 }}>
+                  <Connector word="AND" />
+                </Box>
               )}
               {row}
             </Box>

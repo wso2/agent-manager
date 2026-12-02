@@ -57,13 +57,17 @@ describe("budgetImport", () => {
       column: "project",
       message: "Project 'api-platform' was not found.",
     });
+  });
+
+  it("offers skip or update for a name that exists, not for one repeated in the file", () => {
+    const taken = { code: "BUDGET_ALREADY_EXISTS", column: "name" };
     expect(
-      rowError({
-        code: "BUDGET_ALREADY_EXISTS",
-        column: "name",
-        message: "use onExisting=update",
-      }).message,
-    ).not.toMatch(/onExisting/);
+      rowError({ ...taken, message: "Budget already exists" }).message,
+    ).toBe("Name taken. Choose skip or update for existing budgets.");
+    expect(rowError({ ...taken, message: "Name is repeated" })).toEqual({
+      column: "name",
+      message: "Name is repeated",
+    });
   });
 
   it("summarises validation compactly; imports are atomic", () => {

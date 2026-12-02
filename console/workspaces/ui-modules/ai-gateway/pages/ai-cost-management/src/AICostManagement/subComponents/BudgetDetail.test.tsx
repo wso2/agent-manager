@@ -15,7 +15,13 @@
  * under the License.
  */
 
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+} from "@testing-library/react";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { ThemeProvider, createTheme } from "@wso2/oxygen-ui";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -198,6 +204,65 @@ describe("BudgetDetail", () => {
     expect(screen.getByText("or")).toBeInTheDocument();
   });
 
+  it("puts each filter type on its own line, its values joined by or", () => {
+    hoisted.get.data = budget({
+      filters: [
+        { type: "llmProvider", id: "openai" },
+        { type: "llmProvider", id: "openai-eu" },
+        { type: "project", id: "shop" },
+        { type: "project", id: "support" },
+      ],
+    });
+    renderDetail();
+    const lines = screen.getByLabelText("Budget filters").children;
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toHaveTextContent("LLM provider");
+    expect(lines[0]).toHaveTextContent("or");
+    expect(lines[1]).toHaveTextContent("Project");
+    expect(lines[1].textContent).not.toContain("LLM provider");
+  });
+
+  describe("share of the limit", () => {
+    const shown = (spent: string) => {
+      hoisted.get.data = budget(
+        {},
+        {
+          currentPeriod: {
+            periodStart: "2026-11-01",
+            spent,
+            unpricedRequests: 0,
+          },
+        },
+      );
+      renderDetail();
+      const text = screen.getByTestId("period-share");
+      const bar = screen.getByRole("meter").firstElementChild as HTMLElement;
+      return {
+        text: getComputedStyle(text).color,
+        bar: getComputedStyle(bar).backgroundColor,
+      };
+    };
+
+    it("is the colour of the bar when under the limit", () => {
+      const { text, bar } = shown("12.50");
+      expect(text).toBe(bar);
+    });
+
+    it("is the colour of the bar when nearing the limit", () => {
+      const { text, bar } = shown("45.00");
+      expect(text).toBe(bar);
+    });
+
+    it("is red with the bar when over the limit", () => {
+      const { text, bar } = shown("96.00");
+      expect(screen.getByTestId("period-share")).toHaveTextContent("192%");
+      expect(text).toBe(bar);
+      // Not the colour shown under the limit.
+      cleanup();
+      expect(text).not.toBe(shown("12.50").text);
+    });
+  });
+
   it("names a filter with no value, for every type", () => {
     hoisted.get.data = budget({
       filters: [
@@ -209,6 +274,9 @@ describe("BudgetDetail", () => {
     renderDetail();
     for (const t of ["All projects", "All LLM providers", "All agents"])
       expect(screen.getByText(t)).toBeInTheDocument();
+    expect(screen.getByLabelText("Budget filters")).toHaveStyle({
+      flexDirection: "column",
+    });
   });
 
   it("shows an exempt LLM provider by its name", () => {

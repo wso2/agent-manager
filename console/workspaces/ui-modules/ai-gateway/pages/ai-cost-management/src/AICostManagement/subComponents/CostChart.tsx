@@ -16,7 +16,7 @@
  * under the License.
  */
 
-import { Box, Stack, Typography, useTheme } from "@wso2/oxygen-ui";
+import { Box, Stack, Typography, useColorScheme, useTheme } from "@wso2/oxygen-ui";
 import {
   Bar,
   BarChart,
@@ -222,18 +222,34 @@ export function CostChart({
   maxBarSize = 220,
 }: CostChartProps) {
   const theme = useTheme();
-  // Colours follow each group's rank; none white or grey, which vanish on one theme.
-  const palette = [
-    theme.palette.info.main,
-    theme.palette.primary.main,
-    theme.palette.success.main,
-    theme.palette.warning.main,
-    "#8b5cf6",
-  ];
-  const otherColor = "#14b8a6";
-  const ranked = series.filter((s) => !s.other);
+  const { mode, systemMode } = useColorScheme();
+  const dark = (mode === "system" ? systemMode : mode) === "dark";
+  // Theme tokens only, from theme.vars so they resolve in the active colour scheme.
+  // Each is at least 3:1 against the card and clear of the others in both schemes.
+  const pal = (theme.vars ?? theme).palette;
+  const palette = dark
+    ? [
+        pal.info.light,
+        pal.primary.main,
+        pal.success.light,
+        pal.warning.light,
+        pal.info.dark,
+      ]
+    : [
+        pal.info.main,
+        pal.primary.dark,
+        pal.success.main,
+        pal.warning.main,
+        pal.info.dark,
+      ];
+  const otherColor = pal.text.secondary;
+  // A group keeps its colour whatever its rank: assigned by name order.
+  const named = series
+    .filter((s) => !s.other)
+    .map((s) => s.key)
+    .sort((x, y) => x.localeCompare(y));
   const colorOf = (s: CostSeries) =>
-    s.other ? otherColor : palette[ranked.indexOf(s) % palette.length];
+    s.other ? otherColor : palette[named.indexOf(s.key) % palette.length];
   const seriesByKey = new Map(series.map((s) => [s.key, s]));
   const colorOfKey = (key: string) => {
     const s = seriesByKey.get(key);
@@ -252,7 +268,7 @@ export function CostChart({
     });
     return stacked;
   });
-  const tick = { fill: theme.palette.text.secondary, fontSize: 12 };
+  const tick = { fill: pal.text.secondary, fontSize: 12 };
   const ticks = axisTicks(
     Math.max(
       0,
@@ -309,7 +325,7 @@ export function CostChart({
         barCategoryGap="16%"
         maxBarSize={maxBarSize}
       >
-        <CartesianGrid vertical={false} stroke={theme.palette.divider} />
+        <CartesianGrid vertical={false} stroke={pal.divider} />
         <XAxis
           dataKey="month"
           axisLine={false}
@@ -327,7 +343,7 @@ export function CostChart({
           domain={[0, ticks[ticks.length - 1]]}
         />
         <ChartTooltip
-          cursor={{ fill: theme.palette.action.hover }}
+          cursor={{ fill: pal.action.hover }}
           isAnimationActive={false}
           content={
             <CostTooltip seriesByKey={seriesByKey} colorOfKey={colorOfKey} />

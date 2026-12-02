@@ -31,8 +31,7 @@ import { Link as RouterLink } from "react-router-dom";
 import { StateNotice } from "@agent-management-platform/views";
 import {
   buildCostChart,
-  changePercent,
-  formatChange,
+  formatCostChange,
   formatUsdCents,
   groupKey,
   keptMonths,
@@ -132,9 +131,6 @@ export function CostOverview({
   const last = totals[months.length - 2] ?? 0;
   const beforeLast = totals[months.length - 3] ?? 0;
   const threeMonths = totals.reduce((a, b) => a + b, 0);
-  const change = changePercent(beforeLast, last);
-  // This month so far against the whole of last month.
-  const currentChange = changePercent(last, current);
   const { missingPrice: missing, usageUnavailable: unavailable } =
     unpricedTotals(groups);
 
@@ -178,11 +174,8 @@ export function CostOverview({
               <Tile
                 label={`This month (${thisMonth}) so far`}
                 value={formatUsdCents(current)}
-                caption={
-                  currentChange === undefined
-                    ? undefined
-                    : formatChange(currentChange, lastMonth)
-                }
+                // This month so far against the whole of last month, even when that was $0.
+                caption={formatCostChange(last, current, lastMonth)}
                 highlight
               />
             </Grid>
@@ -191,12 +184,13 @@ export function CostOverview({
                 label={`Last month (${lastMonth})`}
                 value={formatUsdCents(last)}
                 caption={
-                  change === undefined
-                    ? undefined
-                    : formatChange(
-                        change,
-                        monthLabel(months[months.length - 3] ?? ""),
+                  months.length > 2
+                    ? formatCostChange(
+                        beforeLast,
+                        last,
+                        monthLabel(months[months.length - 3]),
                       )
+                    : undefined
                 }
               />
             </Grid>

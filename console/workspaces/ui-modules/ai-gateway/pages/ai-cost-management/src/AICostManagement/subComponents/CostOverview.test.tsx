@@ -115,10 +115,10 @@ describe("CostOverview", () => {
     renderOverview();
     expect(screen.getByText("This month (Nov) so far")).toBeInTheDocument();
     expect(screen.getByText("$330.00")).toBeInTheDocument();
-    expect(screen.getByText("+50% vs Oct")).toBeInTheDocument();
+    expect(screen.getByText("↑ $110.00 (+50%) vs Oct")).toBeInTheDocument();
     expect(screen.getByText("Last month (Oct)")).toBeInTheDocument();
     expect(screen.getByText("$220.00")).toBeInTheDocument();
-    expect(screen.getByText("+100% vs Sep")).toBeInTheDocument();
+    expect(screen.getByText("↑ $110.00 (+100%) vs Sep")).toBeInTheDocument();
     expect(screen.getByText("Last 3 months (Sep–Nov)")).toBeInTheDocument();
     expect(screen.getByText("$660.00")).toBeInTheDocument();
     expect(screen.getByText("Includes Nov so far")).toBeInTheDocument();
@@ -127,6 +127,39 @@ describe("CostOverview", () => {
     ).toBeInTheDocument();
     expect(screen.getByText("6")).toBeInTheDocument();
     expect(screen.getByText(/4 no price · 2 no usage/)).toBeInTheDocument();
+  });
+
+  const setMonths = (costs: [string, string, string]) => {
+    hoisted.state = {
+      data: { costByGroup: [group("payments", costs)] },
+      isLoading: false,
+      error: undefined,
+    };
+  };
+
+  it("shows how much this month rose when last month cost nothing", () => {
+    setMonths(["0", "0.00", "4.07"]);
+    renderOverview();
+    expect(screen.getByText("↑ $4.07 (0%) vs Oct")).toBeInTheDocument();
+  });
+
+  it("adds the percentage when last month cost something", () => {
+    setMonths(["0", "6.50", "7.70"]);
+    renderOverview();
+    expect(screen.getByText("↑ $1.20 (+18%) vs Oct")).toBeInTheDocument();
+  });
+
+  it("shows a fall with a down arrow", () => {
+    setMonths(["0", "10", "7.50"]);
+    renderOverview();
+    expect(screen.getByText("↓ $2.50 (-25%) vs Oct")).toBeInTheDocument();
+  });
+
+  it("shows no change line when both months cost nothing", () => {
+    setMonths(["0", "0", "0"]);
+    renderOverview();
+    expect(screen.queryByText(/vs Oct/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/vs Sep/)).not.toBeInTheDocument();
   });
 
   it("reads cost grouped by project for the organization", () => {

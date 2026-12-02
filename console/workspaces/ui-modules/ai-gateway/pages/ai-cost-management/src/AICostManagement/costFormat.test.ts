@@ -21,6 +21,7 @@ import {
   zeroCostNote,
   changePercent,
   formatChange,
+  formatCostChange,
   dimensionsFor,
   formatUsd,
   formatUsdCents,
@@ -153,6 +154,15 @@ describe("costFormat", () => {
     expect(formatChange(50, "Sep")).toBe("+50% vs Sep");
     expect(formatChange(-12, "Oct")).toBe("-12% vs Oct");
     expect(formatChange(0, "Oct")).toBe("0% vs Oct");
+  });
+
+  it("writes the move between months, with a percentage only above $0", () => {
+    expect(formatCostChange(0, 4.07, "Oct")).toBe("↑ $4.07 (0%) vs Oct");
+    expect(formatCostChange(6.5, 7.7, "Oct")).toBe("↑ $1.20 (+18%) vs Oct");
+    expect(formatCostChange(10, 7.5, "Oct")).toBe("↓ $2.50 (-25%) vs Oct");
+    expect(formatCostChange(0, 0, "Oct")).toBeUndefined();
+    // Sums of decimals that differ in float math compare equal.
+    expect(formatCostChange(0.1 + 0.2, 0.3, "Oct")).toBeUndefined();
   });
 
   it("takes the months from the report, else the 3 UTC months up to now", () => {

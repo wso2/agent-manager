@@ -354,7 +354,7 @@ export function ImportBudgetsDialog({
                                   {err.column && (
                                     <>
                                       {" "}
-                                      Field:{" "}
+                                      Column:{" "}
                                       <Box
                                         component="code"
                                         sx={{ fontFamily: "monospace" }}

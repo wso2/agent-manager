@@ -85,6 +85,7 @@ import { useConfirmDeleteBudget } from "./useConfirmDeleteBudget";
 import { PERIOD_LABELS, allOfKind, inSentence } from "./budgetLabels";
 import { separateKind } from "./BudgetsTab";
 import { useEntityNames } from "../useEntityNames";
+import { FitPageHeader } from "../pageHeaderFit";
 
 interface BudgetDetailProps {
   orgName?: string;
@@ -246,11 +247,7 @@ function PeriodHeader({
   span: ReturnType<typeof periodSpan> | null;
 }) {
   return (
-    <Stack
-      direction="row"
-      justifyContent="space-between"
-      alignItems="center"
-    >
+    <Stack direction="row" justifyContent="space-between" alignItems="center">
       <Typography variant="subtitle1" fontWeight={600}>
         This period
       </Typography>
@@ -332,7 +329,8 @@ function ThisPeriod({ budget }: { budget: Budget }) {
           <Typography
             variant="h5"
             fontWeight={600}
-            sx={{ fontVariantNumeric: "tabular-nums" }}
+            data-testid="period-share"
+            sx={{ fontVariantNumeric: "tabular-nums", color: fill }}
           >
             {Math.round(share)}%
           </Typography>
@@ -583,10 +581,7 @@ function ScopeRow({
 }
 
 /** A filter or exemption as the page names it: display names where known. */
-function entityText(
-  e: FilterEntry,
-  names: CostNames,
-): string {
+function entityText(e: FilterEntry, names: CostNames): string {
   if (e.type === "attribute") return e.expression ?? "";
   // A type with no value: "All projects", "All LLM providers", ...
   if ((e.type === "llmProvider" || e.type === "project") && !e.id)
@@ -607,9 +602,9 @@ function entityText(
 }
 
 /**
- * The filters as chips, one per type: types are joined by AND as in the form, and several
- * values of a type read "Project  project-A or project-B". A type without a value is
- * "All projects".
+ * The filters as chips, one line per type: types are joined by AND as in the form, and
+ * several values of a type read "Project  project-A or project-B". A type without a
+ * value is "All projects".
  */
 function FilterList({
   filters,
@@ -621,11 +616,11 @@ function FilterList({
   const unit = { sx: { color: "text.secondary", fontWeight: 400 } } as const;
   return (
     <Stack
-      direction="row"
-      flexWrap="wrap"
-      useFlexGap
+      direction="column"
+      alignItems="flex-start"
       spacing={1}
       sx={{ mt: 0.5 }}
+      aria-label="Budget filters"
     >
       {groupFilterEntries(filters).map((group, i) => {
         const first = group[0];
@@ -1131,149 +1126,156 @@ export function BudgetDetail({
   const lim = budget?.spec.limit;
 
   return (
-    <PageLayout
-      title={name}
-      description={budget?.spec.description}
-      backHref={backHref}
-      backLabel="Back to budgets"
-      isLoading={isLoading}
-      avatar={
-        notFound
-          ? null
-          : { children: <Wallet size={22} />, color: "primary.main" }
-      }
-      titleTail={
-        budget && (
-          <Stack direction="row" spacing={1} alignItems="center" sx={{ ml: 1 }}>
-            <Chip
-              size="small"
-              variant="outlined"
-              color={inactive ? "default" : "success"}
-              label={inactive ? "Inactive" : "Active"}
-            />
-            {fromGateway && (
-              <Chip size="small" variant="outlined" label="From a gateway" />
-            )}
-          </Stack>
-        )
-      }
-      meta={
-        <>
-          {budget?.metadata.labels && budget.metadata.labels.length > 0 && (
-            <PageMetaItem icon={<Tag size={12} />} label="Labels">
-              <LabelChips labels={wordLabels(budget.metadata.labels)} />
-            </PageMetaItem>
-          )}
-          {updatedAt && (
-            <PageMetaItem icon={<Clock size={12} />} label="Last updated">
-              {`Last updated ${formatRelativeTime(new Date(updatedAt))}`}
-            </PageMetaItem>
-          )}
-        </>
-      }
-      actions={actions}
-    >
-      {notFound ? (
-        <StateNotice
-          icon={SearchX}
-          title={`There is no budget named ${budgetName}`}
-          description="It may have been deleted, or the link is wrong."
-          actions={
-            <Button variant="outlined" onClick={() => navigate(backHref)}>
-              Back to budgets
-            </Button>
-          }
-        />
-      ) : error ? (
-        <StateNotice
-          icon={ServerCrash}
-          tone="error"
-          title="Couldn't load the budget"
-          description="The server didn't answer. Try again in a moment."
-          actions={
-            <Button variant="outlined" onClick={() => void refetch()}>
-              Retry
-            </Button>
-          }
-        />
-      ) : isLoading || !budget || !lim ? (
-        <Stack spacing={2.5}>
-          <Skeleton variant="rounded" height={260} />
-          <Stack direction={{ xs: "column", lg: "row" }} spacing={2.5}>
-            <Skeleton variant="rounded" height={340} sx={{ flex: 1 }} />
-            <Skeleton variant="rounded" height={340} sx={{ flex: 1 }} />
-          </Stack>
-        </Stack>
-      ) : (
-        <Stack spacing={2.5}>
-          {inactive && (
-            <Alert severity="warning">
-              Disabled: not counting or blocking until it is enabled.
-            </Alert>
-          )}
-          <Box
-            sx={{
-              display: "grid",
-              gridTemplateColumns: {
-                xs: "1fr",
-                lg: "minmax(0, 2fr) minmax(0, 1fr)",
-              },
-              gap: 2.5,
-            }}
-          >
-            <ThisPeriod budget={budget} />
-            <Stack spacing={2.5}>
-              <SideCard icon={<Zap size={22} />} title="Enforcement">
-                <ActionChip action={lim.action} />
-                <Typography
-                  variant="body2"
-                  color="text.secondary"
-                  sx={{ mt: 0.75 }}
-                >
-                  {actionSentence(
-                    lim.action,
-                    amount(lim.amount),
-                    lim.blockAt ?? 100,
-                  )}
-                </Typography>
-              </SideCard>
-              <SideCard icon={<Layers size={22} />} title="Unpriced requests">
-                <Typography variant="h5" fontWeight={600}>
-                  {unpriced}
-                </Typography>
-                <Typography variant="body2" color="text.secondary">
-                  Charged $0 this period
-                </Typography>
-                {unpriced > 0 && unpricedHref && canReadCost && (
-                  <Link
-                    component={RouterLink}
-                    to={unpricedLink(unpricedHref, budget, !!readOnly)}
-                    underline="hover"
-                    variant="body2"
-                    sx={{ display: "inline-block", mt: 1 }}
-                  >
-                    View requests
-                  </Link>
-                )}
-              </SideCard>
+    <FitPageHeader>
+      <PageLayout
+        title={name}
+        description={budget?.spec.description}
+        backHref={backHref}
+        backLabel="Back to budgets"
+        isLoading={isLoading}
+        avatar={
+          notFound
+            ? null
+            : { children: <Wallet size={22} />, color: "primary.main" }
+        }
+        titleTail={
+          budget && (
+            <Stack
+              direction="row"
+              spacing={1}
+              alignItems="center"
+              sx={{ ml: 1 }}
+            >
+              <Chip
+                size="small"
+                variant="outlined"
+                color={inactive ? "default" : "success"}
+                label={inactive ? "Inactive" : "Active"}
+              />
+              {fromGateway && (
+                <Chip size="small" variant="outlined" label="From a gateway" />
+              )}
             </Stack>
-          </Box>
-          <Box
-            sx={{
-              display: "grid",
-              gridTemplateColumns: {
-                xs: "1fr",
-                lg: "repeat(2, minmax(0, 1fr))",
-              },
-              gap: 2.5,
-            }}
-          >
-            <Scope budget={budget} orgName={orgName ?? ""} />
-            <Alerts budget={budget} orgName={orgName ?? ""} />
-          </Box>
-          <Usages budget={budget} orgName={orgName} />
-        </Stack>
-      )}
-    </PageLayout>
+          )
+        }
+        meta={
+          <>
+            {budget?.metadata.labels && budget.metadata.labels.length > 0 && (
+              <PageMetaItem icon={<Tag size={12} />} label="Labels">
+                <LabelChips labels={wordLabels(budget.metadata.labels)} />
+              </PageMetaItem>
+            )}
+            {updatedAt && (
+              <PageMetaItem icon={<Clock size={12} />} label="Last updated">
+                {`Last updated ${formatRelativeTime(new Date(updatedAt))}`}
+              </PageMetaItem>
+            )}
+          </>
+        }
+        actions={actions}
+      >
+        {notFound ? (
+          <StateNotice
+            icon={SearchX}
+            title={`There is no budget named ${budgetName}`}
+            description="It may have been deleted, or the link is wrong."
+            actions={
+              <Button variant="outlined" onClick={() => navigate(backHref)}>
+                Back to budgets
+              </Button>
+            }
+          />
+        ) : error ? (
+          <StateNotice
+            icon={ServerCrash}
+            tone="error"
+            title="Couldn't load the budget"
+            description="The server didn't answer. Try again in a moment."
+            actions={
+              <Button variant="outlined" onClick={() => void refetch()}>
+                Retry
+              </Button>
+            }
+          />
+        ) : isLoading || !budget || !lim ? (
+          <Stack spacing={2.5}>
+            <Skeleton variant="rounded" height={260} />
+            <Stack direction={{ xs: "column", lg: "row" }} spacing={2.5}>
+              <Skeleton variant="rounded" height={340} sx={{ flex: 1 }} />
+              <Skeleton variant="rounded" height={340} sx={{ flex: 1 }} />
+            </Stack>
+          </Stack>
+        ) : (
+          <Stack spacing={2.5}>
+            {inactive && (
+              <Alert severity="warning">
+                Disabled: not counting or blocking until it is enabled.
+              </Alert>
+            )}
+            <Box
+              sx={{
+                display: "grid",
+                gridTemplateColumns: {
+                  xs: "1fr",
+                  lg: "minmax(0, 2fr) minmax(0, 1fr)",
+                },
+                gap: 2.5,
+              }}
+            >
+              <ThisPeriod budget={budget} />
+              <Stack spacing={2.5}>
+                <SideCard icon={<Zap size={22} />} title="Enforcement">
+                  <ActionChip action={lim.action} />
+                  <Typography
+                    variant="body2"
+                    color="text.secondary"
+                    sx={{ mt: 0.75 }}
+                  >
+                    {actionSentence(
+                      lim.action,
+                      amount(lim.amount),
+                      lim.blockAt ?? 100,
+                    )}
+                  </Typography>
+                </SideCard>
+                <SideCard icon={<Layers size={22} />} title="Unpriced requests">
+                  <Typography variant="h5" fontWeight={600}>
+                    {unpriced}
+                  </Typography>
+                  <Typography variant="body2" color="text.secondary">
+                    Charged $0 this period
+                  </Typography>
+                  {unpriced > 0 && unpricedHref && canReadCost && (
+                    <Link
+                      component={RouterLink}
+                      to={unpricedLink(unpricedHref, budget, !!readOnly)}
+                      underline="hover"
+                      variant="body2"
+                      sx={{ display: "inline-block", mt: 1 }}
+                    >
+                      View requests
+                    </Link>
+                  )}
+                </SideCard>
+              </Stack>
+            </Box>
+            <Box
+              sx={{
+                display: "grid",
+                gridTemplateColumns: {
+                  xs: "1fr",
+                  lg: "repeat(2, minmax(0, 1fr))",
+                },
+                gap: 2.5,
+              }}
+            >
+              <Scope budget={budget} orgName={orgName ?? ""} />
+              <Alerts budget={budget} orgName={orgName ?? ""} />
+            </Box>
+            <Usages budget={budget} orgName={orgName} />
+          </Stack>
+        )}
+      </PageLayout>
+    </FitPageHeader>
   );
 }

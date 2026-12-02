@@ -195,6 +195,28 @@ export function formatChange(change: number, against: string): string {
   return `${change > 0 ? "+" : ""}${change}% vs ${against}`;
 }
 
+/** Dollars as whole micro-dollars, so costs are compared and subtracted without float drift. */
+const micros = (value: number): number => Math.round(value * 1e6);
+
+/**
+ * How a month's cost moved from the previous month's, for the line under a tile: the amount
+ * with an arrow, and the percentage reading "0%" when the previous month cost nothing, as in
+ * "↑ $4.07 (0%) vs Oct" or "↓ $0.50 (-8%) vs Oct". Nothing when the two are equal.
+ */
+export function formatCostChange(
+  previous: number,
+  current: number,
+  against: string,
+): string | undefined {
+  const before = micros(previous);
+  const diff = micros(current) - before;
+  if (diff === 0) return undefined;
+  const share = Math.round((diff / before) * 100);
+  const percent = before > 0 ? ` (${diff > 0 ? "+" : ""}${share}%)` : " (0%)";
+  const cost = formatUsdCents(Math.abs(diff) / 1e6);
+  return `${diff > 0 ? "↑" : "↓"} ${cost}${percent} vs ${against}`;
+}
+
 /** Under a chart: the groups left out because they cost $0 (no price, or no usage). */
 export function zeroCostNote(labels: string[]): string {
   const shown =

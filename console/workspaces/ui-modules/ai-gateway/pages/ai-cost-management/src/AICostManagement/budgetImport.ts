@@ -52,16 +52,19 @@ export function rowStatus(r: BudgetImportRowResult): {
   }
 }
 
+/** The server's message for a row naming a budget that exists, which skip or update takes. */
+const NAME_EXISTS = "Budget already exists";
+
 /**
  * A row error as the dialog shows it: the CSV column it is about (to find it in the file)
- * and the server's message, except where it names API parameters the dialog offers as a
- * choice.
+ * and the server's message, except for a name that exists, where it points to the dialog's
+ * choice. A name repeated in the file shares that error's code but no choice clears it.
  */
 export function rowError(e: BudgetImportRowError): {
   column?: string;
   message: string;
 } {
-  if (e.code === "BUDGET_ALREADY_EXISTS") {
+  if (e.code === "BUDGET_ALREADY_EXISTS" && e.message === NAME_EXISTS) {
     return {
       column: e.column,
       message: "Name taken. Choose skip or update for existing budgets.",
