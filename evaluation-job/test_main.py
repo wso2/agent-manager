@@ -986,8 +986,8 @@ class TestMainIntegration:
     def _make_argv(self, evaluators):
         return self.BASE_ARGV + ["--evaluators", json.dumps(evaluators)]
 
-    @pytest.mark.parametrize("custom_aggregations", [False, True])
-    def test_monitor_mean_is_published_from_real_scores(self, custom_aggregations):
+    @pytest.mark.parametrize(("custom_aggregations", "all_skipped"), [(False, False), (True, False), (False, True)])
+    def test_monitor_publishes_scores_and_exits_based_on_score_coverage(self, custom_aggregations, all_skipped, caplog):
         from amp_evaluation import Monitor, builtin
         from amp_evaluation.models import EvaluatorScore
 
@@ -1002,19 +1002,19 @@ class TestMainIntegration:
 
         def make_monitor(**kwargs):
             real_monitor = Monitor(evaluators=kwargs["evaluators"], trace_fetcher=MagicMock())
-            summary = real_monitor._get_aggregated_scores(
-                {
-                    instance.name: [
+            scores = [EvaluatorScore(trace_id="skipped", skip_reason="no score")]
+            if not all_skipped:
+                scores.extend(
+                    [
                         EvaluatorScore(trace_id="one", score=0.4),
                         EvaluatorScore(trace_id="two", score=0.7),
                         EvaluatorScore(trace_id="three", score=1.0),
-                        EvaluatorScore(trace_id="skipped", skip_reason="no score"),
-                    ],
-                }
-            )
+                    ]
+                )
+            summary = real_monitor._get_aggregated_scores({instance.name: scores})
             configured.update(summary[instance.name].aggregated_scores)
             monitor = MagicMock()
-            monitor.run.return_value = MagicMock(success=True, errors=[], scores=summary)
+            monitor.run.return_value = MagicMock(success=True, errors=[], traces_evaluated=len(scores), scores=summary)
             return monitor
 
         argv = self._make_argv(
@@ -1043,12 +1043,20 @@ class TestMainIntegration:
             pytest.raises(SystemExit) as exit_info,
         ):
             main()
-        assert exit_info.value.code == 0
-        assert configured["mean"] == pytest.approx(0.7)
-        assert "pass_rate" not in configured
-        if custom_aggregations:
-            assert configured["max"] == 1.0
-        assert publish.call_args.kwargs["scores"]["Latency"].aggregated_scores == configured
+        published = publish.call_args.kwargs["scores"]["Latency"]
+        assert published.aggregated_scores == configured
+        assert published.skipped_count == 1
+        if all_skipped:
+            assert exit_info.value.code == 1
+            assert configured == {}
+            assert published.individual_scores[0].skip_reason == "no score"
+            assert "No evaluator produced a score" in caplog.text
+        else:
+            assert exit_info.value.code == 0
+            assert configured["mean"] == pytest.approx(0.7)
+            assert "pass_rate" not in configured
+            if custom_aggregations:
+                assert configured["max"] == 1.0
 
     @patch("main.publish_scores", return_value=True)
     @patch("main.builtin")
@@ -1063,9 +1071,15 @@ class TestMainIntegration:
         mock_run_result.success = True
         mock_run_result.errors = []
         mock_run_result.scores = {
-            "Latency Check": _make_evaluator_summary("Latency Check", "trace", [], {"mean": 0.9}),
-            "Agent Latency": _make_evaluator_summary("Agent Latency", "agent", [], {"mean": 0.7}),
-            "Span Latency": _make_evaluator_summary("Span Latency", "llm", [], {"mean": 0.5}),
+            "Latency Check": _make_evaluator_summary(
+                "Latency Check", "trace", [_make_evaluator_score("trace-id", 0.9)], {"mean": 0.9}
+            ),
+            "Agent Latency": _make_evaluator_summary(
+                "Agent Latency", "agent", [_make_evaluator_score("trace-id", 0.7)], {"mean": 0.7}
+            ),
+            "Span Latency": _make_evaluator_summary(
+                "Span Latency", "llm", [_make_evaluator_score("trace-id", 0.5)], {"mean": 0.5}
+            ),
         }
 
         mock_monitor_instance = MagicMock()
@@ -1126,7 +1140,9 @@ class TestMainIntegration:
         mock_run_result.success = True
         mock_run_result.errors = []
         mock_run_result.scores = {
-            "Latency": _make_evaluator_summary("Latency", "trace", [], {"mean": 0.9}),
+            "Latency": _make_evaluator_summary(
+                "Latency", "trace", [_make_evaluator_score("trace-id", 0.9)], {"mean": 0.9}
+            ),
         }
 
         mock_monitor_instance = MagicMock()
@@ -1373,7 +1389,9 @@ class TestMainIntegration:
         mock_run_result.success = True
         mock_run_result.errors = []
         mock_run_result.scores = {
-            "Latency": _make_evaluator_summary("Latency", "trace", [], {"mean": 0.9}),
+            "Latency": _make_evaluator_summary(
+                "Latency", "trace", [_make_evaluator_score("trace-id", 0.9)], {"mean": 0.9}
+            ),
         }
 
         mock_monitor = MagicMock()

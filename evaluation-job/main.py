@@ -781,13 +781,16 @@ def main() -> None:
             )
             sys.exit(0)
 
+        has_scores = any(summary.count > (summary.skipped_count or 0) for summary in result.scores.values())
+        run_succeeded = result.success and has_scores
+
         # Log results
         logger.info(
             "Evaluation complete: %d evaluator(s), %d trace(s), duration=%.1fs, status=%s",
             len(evaluator_instances),
             result.traces_evaluated,
             result.duration_seconds,
-            "SUCCESS" if result.success else "FAILED",
+            "SUCCESS" if run_succeeded else "FAILED",
         )
 
         if result.scores:
@@ -842,8 +845,10 @@ def main() -> None:
             logger.error("Failed to publish scores - some or all evaluation results were not persisted")
             sys.exit(1)
 
-        # Exit with appropriate code
-        sys.exit(0 if result.success else 1)
+        if not has_scores:
+            logger.error("No evaluator produced a score for %d evaluated trace(s)", result.traces_evaluated)
+
+        sys.exit(0 if run_succeeded else 1)
 
     except Exception as e:
         logger.error("Monitor execution failed: %s", e)
