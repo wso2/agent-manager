@@ -306,10 +306,15 @@ func (s *Store) addOverviews(ctx context.Context, sc store.Scope, q store.TraceQ
 		return nil
 	}
 	quoted := make([]string, len(traces))
+	roots := make([]string, len(traces))
 	for i, t := range traces {
 		quoted[i] = lit(t.TraceID)
+		roots[i] = "(" + lit(t.TraceID) + "," + lit(t.RootSpanID) + ")"
 	}
-	params := map[string]string{"trace_ids": "[" + strings.Join(quoted, ",") + "]"}
+	params := map[string]string{
+		"trace_ids": "[" + strings.Join(quoted, ",") + "]",
+		"root_ids":  "[" + strings.Join(roots, ",") + "]",
+	}
 	traceFrom, traceTo := store.TraceBounds(q.StartTime, q.EndTime)
 	spread, _ := timeFilter(traceFrom, traceTo, "trace_from", "trace_to", params)
 	where := scopeFilter(sc, params) + spread + " AND TraceId IN {trace_ids:Array(String)}"
@@ -317,7 +322,7 @@ func (s *Store) addOverviews(ctx context.Context, sc store.Scope, q store.TraceQ
 	for _, set := range [][]string{rootColumns, rootErrorColumns, tokenColumns, conversationColumns, ioColumns} {
 		columns = append(columns, set...)
 	}
-	sql := `SELECT trace_id, toUInt8(root_error) AS failed, input_tokens, output_tokens, conversation, root_io, child_io, leaf_io
+	sql := `SELECT trace_id, toUInt8(root_error) AS failed, input_tokens, output_tokens, conversation, root_io, child_io, leaf_input, leaf_output
 FROM (
 SELECT
   TraceId AS trace_id,
@@ -332,14 +337,15 @@ GROUP BY TraceId
 	}
 	return s.c.query(ctx, sql, params, func(line []byte) error {
 		var r struct {
-			TraceID      string        `json:"trace_id"`
-			Failed       uint8         `json:"failed"`
-			InputTokens  int64         `json:"input_tokens"`
-			OutputTokens int64         `json:"output_tokens"`
-			Conversation string        `json:"conversation"`
-			RootIO       store.Attrs   `json:"root_io"`
-			ChildIO      store.Attrs   `json:"child_io"`
-			LeafIO       []store.Attrs `json:"leaf_io"`
+			TraceID      string      `json:"trace_id"`
+			Failed       uint8       `json:"failed"`
+			InputTokens  int64       `json:"input_tokens"`
+			OutputTokens int64       `json:"output_tokens"`
+			Conversation string      `json:"conversation"`
+			RootIO       store.Attrs `json:"root_io"`
+			ChildIO      store.Attrs `json:"child_io"`
+			LeafInput    string      `json:"leaf_input"`
+			LeafOutput   string      `json:"leaf_output"`
 		}
 		if err := json.Unmarshal(line, &r); err != nil {
 			return err
@@ -357,7 +363,11 @@ GROUP BY TraceId
 			t.Tokens = &store.TokenUsage{InputTokens: r.InputTokens, OutputTokens: r.OutputTokens, TotalTokens: total}
 		}
 		t.ConversationID = r.Conversation
-		t.Input, t.Output = store.TraceIO(r.RootIO, r.ChildIO, r.LeafIO, t.SpanCount)
+		var leaves []store.Attrs
+		if r.LeafInput != "" || r.LeafOutput != "" {
+			leaves = []store.Attrs{{store.AttrInputMessages: r.LeafInput}, {store.AttrOutputMessages: r.LeafOutput}}
+		}
+		t.Input, t.Output = store.TraceIO(r.RootIO, r.ChildIO, leaves, t.SpanCount)
 		return nil
 	})
 }

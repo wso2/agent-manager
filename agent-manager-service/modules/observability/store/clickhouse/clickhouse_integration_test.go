@@ -817,6 +817,46 @@ func TestQueryServiceFiltersAndPages(t *testing.T) {
 	}
 }
 
+// TestOverviewReadsOneLeafInputAndOutput lists a trace whose LLM leaves
+// carry more message text than one row may hold: the overview reads only the
+// first leaf's input and the last leaf's output.
+func TestOverviewReadsOneLeafInputAndOutput(t *testing.T) {
+	e := clickhouseEnv(t)
+	start := time.Date(2026, 11, 1, 1, 0, 0, 0, time.UTC)
+	big := strings.Repeat("x", 600*1024)
+	sd := storetest.Seed{
+		Scope: store.Scope{OrgID: "big-org", ProjectID: "p", AgentID: "a", Names: store.Names{Org: "big", Project: "p", Agent: "a"}},
+		Trace: store.Trace{TraceID: "big-trace"},
+		Spans: []store.SpanDetails{{SpanID: "root", SpanName: "invoke_agent", StartTime: start, DurationNs: int64(time.Minute)}},
+	}
+	const leaves = 30
+	for i := range leaves {
+		in := fmt.Sprintf(`[{"role":"user","content":"question %d %s"}]`, i, big)
+		if i == 0 {
+			in = `[{"role":"user","content":"first question"}]`
+		}
+		sd.Spans = append(sd.Spans, store.SpanDetails{
+			SpanID: fmt.Sprint("leaf-", i), ParentSpanID: "root", SpanName: "chat gpt-4o",
+			StartTime: start.Add(time.Duration(i+1) * time.Second), DurationNs: int64(time.Second),
+			Attributes: map[string]any{
+				"gen_ai.input.messages":  in,
+				"gen_ai.output.messages": fmt.Sprintf(`[{"role":"assistant","content":"answer %d %s"}]`, i, big[:1024]),
+			},
+		})
+	}
+	e.insert(t, records([]storetest.Seed{sd}))
+	page, err := e.readerStore(t).QueryTraces(context.Background(), sd.Scope, store.TraceQuery{
+		StartTime: start.Add(-time.Hour), EndTime: start.Add(time.Hour), Limit: 10,
+	})
+	if err != nil || len(page.Traces) != 1 {
+		t.Fatalf("QueryTraces = %+v, %v; want the trace", page, err)
+	}
+	tr := page.Traces[0]
+	if tr.Input != "first question" || !strings.HasPrefix(tr.Output, fmt.Sprintf("answer %d ", leaves-1)) {
+		t.Errorf("input %q, output %.20q; want the first leaf's question and the last leaf's answer", tr.Input, tr.Output)
+	}
+}
+
 // totalOf is a page's total, or -1 when it has none.
 func totalOf(page *store.TracePage) int {
 	if page == nil || page.Total == nil {

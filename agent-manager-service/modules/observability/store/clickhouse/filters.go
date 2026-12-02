@@ -82,7 +82,7 @@ var (
 
 	spanMCPServer = mcpServer()
 
-	// spanIO is the attributes store.TraceIO reads; a crewai.* key is kept with an empty value.
+	// spanIO is the root's or chain child's attributes store.TraceIO reads; a crewai.* key is kept with an empty value.
 	spanIO = "mapApply((k, v) -> (k, if(k IN " + litList(store.IOKeys) + ", v, '')), mapFilter((k, v) -> k IN " +
 		litList(store.IOKeys) + " OR startsWith(k, " + lit(store.CrewAIPrefix) + "), SpanAttributes))"
 )
@@ -168,15 +168,25 @@ var (
 		"multiIf(root_conversation != '', root_conversation, child_conversation != '', child_conversation, leaf_conversation) AS conversation",
 	}
 
-	// ioColumns are the root's, the chain child's and the first LLM leaves'
-	// attributes store.TraceIO reads; no leaf past the observer's span count.
+	// ioColumns are one value each of what store.TraceIO reads: the root's and
+	// its chain child's attributes, and among the first LLM leaves the input
+	// messages of the first that has them and the last one's output messages;
+	// no leaf past the observer's span count. root_ids pairs each trace with
+	// its root span.
 	ioColumns = []string{
 		ofRoot(spanIO) + " AS root_io",
-		ofChainChild(spanIO) + " AS child_io",
-		"if(count() > " + strconv.Itoa(store.MaxIOSpanCount) + ", [], arraySlice(arrayMap(x -> x.2, arraySort(x -> x.1," +
-			" groupArrayIf((toUnixTimestamp64Nano(Timestamp), " + spanIO + "), " + isLLMLeaf + "))), 1, " +
-			strconv.Itoa(store.MaxIOLeaves) + ")) AS leaf_io",
+		"argMinIf(" + spanIO + ", Timestamp, (TraceId, ParentSpanId) IN {root_ids:Array(Tuple(String, String))} AND NOT " +
+			isLLMLeaf + ") AS child_io",
+		"count() <= " + strconv.Itoa(store.MaxIOSpanCount) + " AS reads_leaves",
+		"groupArraySortedIf(" + strconv.Itoa(store.MaxIOLeaves) + ")(toUnixTimestamp64Nano(Timestamp), " + isLLMLeaf + ") AS leaf_times",
+		"if(reads_leaves AND minIf(toUnixTimestamp64Nano(Timestamp), " + leafWithInput + ") <= arrayElement(leaf_times, -1), " +
+			"argMinIf(" + attr(store.AttrInputMessages) + ", Timestamp, " + leafWithInput + "), '') AS leaf_input",
+		"if(reads_leaves, tupleElement(arrayElement(groupArraySortedIf(" + strconv.Itoa(store.MaxIOLeaves) + ")((toUnixTimestamp64Nano(Timestamp), " +
+			attr(store.AttrOutputMessages) + "), " + isLLMLeaf + "), -1), 2), '') AS leaf_output",
 	}
+
+	// leafWithInput is an LLM leaf with input messages.
+	leafWithInput = isLLMLeaf + " AND " + attr(store.AttrInputMessages) + " != ''"
 )
 
 func containsParam(expr, param string) string {

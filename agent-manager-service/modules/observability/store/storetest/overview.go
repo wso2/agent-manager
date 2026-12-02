@@ -102,6 +102,21 @@ func overviewTraces(sc store.Scope) ([]Seed, map[string]overview) {
 				id: "l", parent: "r", name: "chat gpt-4o", at: 3 * sec, dur: sec,
 				attrs: map[string]any{"gen_ai.output.messages": `[{"role":"assistant","content":"final answer"},{"role":"tool","content":"tool output"}]`},
 			}),
+		// The first leaf with input messages gives the input, though it has no text.
+		traceSeed(sc, "first-input", at(0),
+			spanSpec{id: "r", name: "invoke_agent bot", dur: 4 * sec},
+			spanSpec{id: "a", parent: "r", name: "chat", at: sec, dur: sec},
+			spanSpec{
+				id: "b", parent: "r", name: "chat gpt-4o", at: 2 * sec, dur: sec,
+				attrs: map[string]any{"gen_ai.input.messages": `[{"role":"user","content":""}]`},
+			},
+			spanSpec{
+				id: "c", parent: "r", name: "chat gpt-4o", at: 3 * sec, dur: sec,
+				attrs: map[string]any{
+					"gen_ai.input.messages":  `[{"role":"user","content":"not read"}]`,
+					"gen_ai.output.messages": `[{"role":"assistant","content":"done"}]`,
+				},
+			}),
 		traceSeed(sc, "crewai", at(12),
 			spanSpec{
 				id: "r", name: "Crew_research.workflow", dur: sec,
@@ -126,6 +141,7 @@ func overviewTraces(sc store.Scope) ([]Seed, map[string]overview) {
 		"root-io":     {input: `{"inputs":"hi there","metadata":{"user":"u1"}}`, output: "hello back"},
 		"child-io":    {input: `"question"`, output: "plain answer"},
 		"leaf-io":     {input: "what is 2+2", output: "final answer"},
+		"first-input": {output: "done"},
 		"crewai":      {input: "research tasks", output: "report"},
 		"none":        {},
 		"many-spans":  {},

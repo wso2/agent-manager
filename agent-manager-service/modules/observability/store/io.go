@@ -46,15 +46,15 @@ const (
 	MaxIOSpanCount = 100
 )
 
-// IOKeys are the attributes TraceIO reads besides CrewAIPrefix's.
+// IOKeys are the root's and chain child's attributes TraceIO reads besides CrewAIPrefix's.
 var IOKeys = []string{
-	AttrEntityInput, AttrEntityOutput, AttrInputMessages, AttrOutputMessages,
-	AttrCrewTasksOutput, AttrCrewResult, AttrGenAISystem, AttrGenAIProvider,
+	AttrEntityInput, AttrEntityOutput, AttrCrewTasksOutput, AttrCrewResult, AttrGenAISystem, AttrGenAIProvider,
 }
 
 // TraceIO is a trace's input and output: the root's, then its chain child's,
-// then the first LLM leaf's user message and the last leaf's answer. leaves
-// are the trace's LLM leaves in start order.
+// then, among the first MaxIOLeaves LLM leaves, the user message of the first
+// with input messages and the last one's answer. leaves are the trace's LLM
+// leaves in start order; only their AttrInputMessages and AttrOutputMessages are read.
 func TraceIO(root, child Attrs, leaves []Attrs, spanCount int) (input, output string) {
 	var in, out *string
 	if root.isCrewAI() {
@@ -68,11 +68,8 @@ func TraceIO(root, child Attrs, leaves []Attrs, spanCount int) (input, output st
 	}
 	if (in == nil || out == nil) && spanCount <= MaxIOSpanCount && len(leaves) > 0 {
 		leaves = leaves[:min(len(leaves), MaxIOLeaves)]
-		for _, leaf := range leaves {
-			if in != nil {
-				break
-			}
-			in = leaf.messagePreview(AttrInputMessages, "user", false)
+		if i := slices.IndexFunc(leaves, func(a Attrs) bool { return a[AttrInputMessages] != "" }); in == nil && i >= 0 {
+			in = leaves[i].messagePreview(AttrInputMessages, "user", false)
 		}
 		out = cmpOr(out, leaves[len(leaves)-1].messagePreview(AttrOutputMessages, "assistant", true))
 	}

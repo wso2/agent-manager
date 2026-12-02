@@ -79,6 +79,11 @@ func TestTraceIO(t *testing.T) {
 			leaves:    []Attrs{{AttrOutputMessages: `[{"role":"tool","parts":[{"type":"tool_call_response","result":"r1"},{"type":"tool_call_response","response":"r2"}]}]`}},
 			spanCount: 2, output: "r1\nr2",
 		},
+		{
+			name:      "the first leaf with input messages is read, even with no text",
+			leaves:    []Attrs{{}, {AttrInputMessages: `[{"role":"user","content":""}]`}, leaf("later", "")},
+			spanCount: 4,
+		},
 		{name: "only the first leaves are read", leaves: pastCap, spanCount: MaxIOLeaves + 2, output: "last read"},
 		{name: "no leaf past the span count", leaves: []Attrs{leaf("x", "y")}, spanCount: MaxIOSpanCount + 1},
 	} {
