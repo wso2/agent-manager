@@ -97,6 +97,9 @@ const COLUMNS: {
   { field: "conversation", headerName: "Conversation", width: 11, align: "left", optional: "conversation" },
   { field: "input", headerName: "Input", width: 21, align: "left", optional: "input" },
   { field: "output", headerName: "Output", width: 21, align: "left", optional: "output" },
+  { field: "models", headerName: "Models", width: 10, align: "left", optional: "models" },
+  { field: "tools", headerName: "Tools", width: 10, align: "left", optional: "tools" },
+  { field: "mcpServers", headerName: "MCP servers", width: 10, align: "left", optional: "mcpServers" },
   { field: "startTime", headerName: "Start Time", width: 10, align: "center" },
   { field: "duration", headerName: "Duration", width: 6, align: "right" },
   { field: "tokens", headerName: "Tokens", width: 6, align: "right" },
@@ -177,6 +180,30 @@ function ConversationCell({
     </Tooltip>
   );
 }
+// Names on one truncated line, with all of them in a tooltip; failed names are marked.
+function NamesCell({ names, failed }: { names?: string[]; failed?: string[] }) {
+  if (!names?.length) return null;
+  const isFailed = (name: string) => !!failed?.includes(name);
+  return (
+    <Tooltip title={names.map((n) => (isFailed(n) ? `${n} (failed)` : n)).join(", ")}>
+      <Typography variant="caption" component="span" sx={ellipsisSx}>
+        {names.map((n, i) => (
+          <React.Fragment key={n}>
+            {i > 0 && ", "}
+            {isFailed(n) ? (
+              <Box component="span" sx={{ color: "error.main" }}>
+                {n}
+              </Box>
+            ) : (
+              n
+            )}
+          </React.Fragment>
+        ))}
+      </Typography>
+    </Tooltip>
+  );
+}
+
 /** Trace list table with optional columns; loads the next page as its end scrolls into view. */
 export function TracesTable({
   traces,
@@ -199,6 +226,9 @@ export function TracesTable({
   const showConversation = visibleColumns.includes("conversation");
   const showInput = visibleColumns.includes("input");
   const showOutput = visibleColumns.includes("output");
+  const showModels = visibleColumns.includes("models");
+  const showTools = visibleColumns.includes("tools");
+  const showMCPServers = visibleColumns.includes("mcpServers");
 
   const [sentinel, setSentinel] = useState<HTMLElement | null>(null);
   // Set when a load added no rows; auto-loading waits for a click.
@@ -408,6 +438,21 @@ export function TracesTable({
                           {trace.output}
                         </Typography>
                       </Tooltip>
+                    </ListingTable.Cell>
+                  )}
+                  {showModels && (
+                    <ListingTable.Cell align="left" sx={{ maxWidth: 160 }}>
+                      <NamesCell names={trace.models} />
+                    </ListingTable.Cell>
+                  )}
+                  {showTools && (
+                    <ListingTable.Cell align="left" sx={{ maxWidth: 160 }}>
+                      <NamesCell names={trace.tools} failed={trace.failedTools} />
+                    </ListingTable.Cell>
+                  )}
+                  {showMCPServers && (
+                    <ListingTable.Cell align="left" sx={{ maxWidth: 160 }}>
+                      <NamesCell names={trace.mcpServers} />
                     </ListingTable.Cell>
                   )}
                   <ListingTable.Cell align="center">

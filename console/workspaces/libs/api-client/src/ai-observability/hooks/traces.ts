@@ -144,7 +144,7 @@ export interface TraceListOptions {
   enableAutoRefresh?: boolean;
   enabled?: boolean;
   filters?: TraceFilters;
-  /** Fill models on every trace; costs the server one extra upstream call per trace. */
+  /** Sends include=models, which observability-query ignores: every trace has its models. */
   includeModels?: boolean;
   /** Turns off focus and reconnect refetches, which would drop pages loaded with loadMore. */
   paged?: boolean;

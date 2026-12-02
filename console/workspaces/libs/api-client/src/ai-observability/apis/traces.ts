@@ -139,7 +139,7 @@ export interface ObserverTraceListParams {
   limit?: number;
   sortOrder?: 'asc' | 'desc';
   filters?: TraceFilters;
-  /** Fill models on every trace; costs the server one extra upstream call per trace. */
+  /** Sends include=models, which observability-query ignores: every trace has its models. */
   includeModels?: boolean;
   /** nextCursor from the previous page of the same window, sort order and filters. */
   cursor?: string;

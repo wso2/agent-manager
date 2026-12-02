@@ -97,8 +97,14 @@ const makeTrace = (
 
 // The filtered list keeps only t-err; the unfiltered list holds both.
 const ALL = [
-  makeTrace("t-err", 1, { conversationId: "conv-1", models: ["gpt-4o"] }),
-  makeTrace("t-ok", 0),
+  makeTrace("t-err", 1, {
+    conversationId: "conv-1",
+    models: ["gpt-4o"],
+    tools: ["get_weather", "search"],
+    failedTools: ["search"],
+    mcpServers: ["github-mcp-server"],
+  }),
+  makeTrace("t-ok", 0, { models: [], tools: [], failedTools: [], mcpServers: [] }),
 ];
 const listCache = new Map<string, unknown>();
 /** Cached list data for the filters; status=error keeps only errored traces. */
@@ -896,7 +902,7 @@ describe("TracesComponent trace ID search", () => {
 });
 
 describe("trace column URL parsing", () => {
-  it("defaults to every column, drops unknown columns, and reads empty as none", () => {
+  it("defaults to all but Models, Tools and MCP servers, drops unknown columns, and reads empty as none", () => {
     expect(parseTraceColumns(new URLSearchParams(""))).toEqual([
       "traceId",
       "conversation",
@@ -905,6 +911,11 @@ describe("trace column URL parsing", () => {
     ]);
     expect(parseTraceColumns(new URLSearchParams("columns=model,bogus,conversation"))).toEqual([
       "conversation",
+    ]);
+    expect(parseTraceColumns(new URLSearchParams("columns=mcpServers,tools,models"))).toEqual([
+      "models",
+      "tools",
+      "mcpServers",
     ]);
     expect(parseTraceColumns(new URLSearchParams("columns=conversation,traceId"))).toEqual([
       "traceId",
@@ -919,21 +930,49 @@ describe("TracesComponent columns and cap notice", () => {
     screen.queryByRole("columnheader", { name, hidden: true });
   const openColumnsMenu = () => fireEvent.click(screen.getByRole("button", { name: "Columns" }));
 
-  it("has no Model column and leaves models to the server's model filter", () => {
+  it("hides Models, Tools and MCP servers by default, and a model filter doesn't show them", () => {
     const { unmount } = renderPage("?timeRange=1h");
     expect(columnHeader("Conversation")).toBeInTheDocument();
-    expect(columnHeader("Model")).not.toBeInTheDocument();
+    for (const name of ["Models", "Tools", "MCP servers"]) {
+      expect(columnHeader(name)).not.toBeInTheDocument();
+    }
     expect(lastIncludeModels()).toBeUndefined();
     unmount();
 
     renderPage("?timeRange=1h&model=gpt-4o");
-    expect(columnHeader("Model")).not.toBeInTheDocument();
+    expect(columnHeader("Models")).not.toBeInTheDocument();
     expect(lastFilters()).toEqual({ model: "gpt-4o" });
     expect(lastIncludeModels()).toBeUndefined();
     expect(within(screen.getByRole("table")).queryByText("gpt-4o")).not.toBeInTheDocument();
   });
 
-  it("hides Conversation from the menu, which lists no Model item", () => {
+  it("shows each trace's models, tools and MCP servers from the menu, failed tools marked", () => {
+    renderPage("?timeRange=1h");
+
+    openColumnsMenu();
+    fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "Models" }));
+    fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "Tools" }));
+    fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "MCP servers" }));
+
+    expect(currentParams().get("columns")).toBe(
+      "traceId,conversation,input,output,models,tools,mcpServers",
+    );
+    const headers = screen.getAllByRole("columnheader", { hidden: true }).map((el) => el.textContent);
+    expect(headers.slice(5, 8)).toEqual(["Models", "Tools", "MCP servers"]);
+    const [, errRow, okRow] = screen.getAllByRole("row", { hidden: true });
+    const err = within(errRow);
+    const errorColor = createTheme().palette.error.main;
+    expect(err.getByLabelText("gpt-4o")).toHaveTextContent("gpt-4o");
+    expect(err.getByLabelText("get_weather, search (failed)")).toHaveTextContent("get_weather, search");
+    expect(err.getByText("search")).toHaveStyle({ color: errorColor });
+    expect(err.getByText("get_weather", { exact: false })).not.toHaveStyle({ color: errorColor });
+    expect(err.getByLabelText("github-mcp-server")).toBeInTheDocument();
+    // A trace with none leaves the cells empty.
+    const okCells = within(okRow).getAllByRole("cell", { hidden: true });
+    expect(okCells.slice(5, 8).map((c) => c.textContent)).toEqual(["", "", ""]);
+  });
+
+  it("hides Conversation from the menu, which lists Models, Tools and MCP servers", () => {
     renderPage("?timeRange=1h");
 
     openColumnsMenu();
@@ -942,6 +981,9 @@ describe("TracesComponent columns and cap notice", () => {
       "Conversation",
       "Input",
       "Output",
+      "Models",
+      "Tools",
+      "MCP servers",
     ]);
     fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "Conversation" }));
 
@@ -984,7 +1026,7 @@ describe("TracesComponent columns and cap notice", () => {
     renderPage("?columns=conversation,model");
 
     expect(columnHeader("Conversation")).toBeInTheDocument();
-    expect(columnHeader("Model")).not.toBeInTheDocument();
+    expect(columnHeader("Models")).not.toBeInTheDocument();
     expect(lastIncludeModels()).toBeUndefined();
   });
 
