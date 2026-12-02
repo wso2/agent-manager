@@ -20,18 +20,56 @@
  * Why a module's pages are not available:
  * - "not-enabled": the server does not serve them; an administrator turns the module on
  *   in the server's configuration.
+ * - "page-not-enabled": the module is on, but the server leaves this page out; an
+ *   administrator turns the page on in the server's configuration.
  * - "not-installed": the module's backend is not installed; its setup page has the steps.
  */
-export type ModuleRequiredReason = "not-enabled" | "not-installed";
+export type ModuleRequiredReason = "not-enabled" | "page-not-enabled" | "not-installed";
+
+/** The headline, shared by the dialog and the page. */
+export const moduleRequiredTitle = (
+  reason: ModuleRequiredReason,
+  module: string,
+  item: string | null,
+) =>
+  reason === "page-not-enabled"
+    ? `${item} is not enabled`
+    : `${item} requires the ${module} module`;
 
 /** The sentence under the title, shared by the dialog and the page. */
 export const moduleRequiredText = (
   reason: ModuleRequiredReason,
   module: string,
   item: string | null,
-) =>
-  reason === "not-installed"
-    ? `The ${module} module is not installed for this deployment. An administrator can ` +
-      `install it by following the module's setup steps, after which ${item} becomes available.`
-    : `The ${module} module is not enabled for this deployment. An administrator can ` +
-      `enable it in the server configuration, after which ${item} becomes available.`;
+) => {
+  switch (reason) {
+    case "not-installed":
+      return (
+        `The ${module} module is not installed for this deployment. An administrator can ` +
+        `install it by following the module's setup steps, after which ${item} becomes available.`
+      );
+    case "page-not-enabled":
+      return (
+        `${item} is part of the ${module} module, but it is not enabled for this ` +
+        `deployment. An administrator can enable it in the server configuration.`
+      );
+    default:
+      return (
+        `The ${module} module is not enabled for this deployment. An administrator can ` +
+        `enable it in the server configuration, after which ${item} becomes available.`
+      );
+  }
+};
+
+/**
+ * The label of the docs link, or null when the docs have nothing to offer: a module that
+ * is not installed is set up from its setup page, not from the docs.
+ */
+export const moduleDocsLabel = (
+  reason: ModuleRequiredReason,
+  module: string,
+  item: string | null,
+) => {
+  if (reason === "not-installed") return null;
+  return `How to enable ${reason === "page-not-enabled" ? item : module}`;
+};

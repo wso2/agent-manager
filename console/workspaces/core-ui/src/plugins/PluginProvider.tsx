@@ -73,7 +73,7 @@ import {
   type ExternalModule,
   type UIModuleStatusMap,
 } from "@agent-management-platform/views";
-import { useLocation, useParams } from "react-router-dom";
+import { matchPath, useLocation, useParams } from "react-router-dom";
 import { moduleSetupHref } from "../pages/ModuleManager/routes";
 import { useUIManifest } from "@agent-management-platform/api-client";
 
@@ -190,30 +190,56 @@ function lazyFor(load: PluginComponentLoader) {
   return component;
 }
 
+/** The plugin's menu item or agent tab whose page the URL is on, the most specific one. */
+function labelAt(plugin: PluginManifest, pathname: string): string | undefined {
+  let best: { label: string; length: number } | undefined;
+  for (const c of plugin.contributions) {
+    if (c.type !== "nav-item" && c.type !== "agent-tab") continue;
+    const { path } = c.route;
+    if (!matchPath({ path, end: false }, pathname)) continue;
+    if (!best || path.length > best.length) best = { label: c.label, length: path.length };
+  }
+  return best?.label;
+}
+
 /**
  * The page shown at a route whose plugin is off: it says what to turn on. Titled by the
- * plugin's menu item for that URL, else by the plugin.
+ * plugin's menu item (or agent tab) for the URL, else by the plugin. One component per
+ * route and requirement, so a route whose requirement changes (its module is uninstalled,
+ * the UI manifest is read again) gets the page for the new one.
  */
 const requiredPageCache = new WeakMap<
   PluginRouteContribution,
-  LazyExoticComponent<ComponentType>
+  Map<string, LazyExoticComponent<ComponentType>>
 >();
 function requiredPageFor(
   plugin: PluginManifest,
   route: PluginRouteContribution,
   requires: PluginNavRequirement,
 ) {
-  let component = requiredPageCache.get(route);
+  let pages = requiredPageCache.get(route);
+  if (!pages) {
+    pages = new Map();
+    requiredPageCache.set(route, pages);
+  }
+  const cacheKey = JSON.stringify(
+    requires.type === "config-module"
+      ? [requires.type, requires.module, requires.docsPath, !!requires.pageOnly]
+      : [requires.type, requires.module, requires.name],
+  );
+  let component = pages.get(cacheKey);
   if (!component) {
-    const navItem = plugin.contributions.find(
-      (c) => c.type === "nav-item" && route.path !== undefined &&
-        (c.route.path === route.path || c.route.wildPath === route.path),
-    ) as PluginNavItemContribution | undefined;
-    const title = navItem?.label ?? plugin.name;
     const Page = () => {
       const { orgId } = useParams();
+      const { pathname } = useLocation();
+      const title = labelAt(plugin, pathname) ?? plugin.name;
       return requires.type === "config-module" ? (
-        <ModuleRequiredPage title={title} module={requires.module} docsPath={requires.docsPath} />
+        <ModuleRequiredPage
+          title={title}
+          module={requires.module}
+          docsPath={requires.docsPath}
+          reason={requires.pageOnly ? "page-not-enabled" : "not-enabled"}
+        />
       ) : (
         <ModuleRequiredPage
           title={title}
@@ -224,7 +250,7 @@ function requiredPageFor(
       );
     };
     component = lazy(() => Promise.resolve({ default: Page }));
-    requiredPageCache.set(route, component);
+    pages.set(cacheKey, component);
   }
   return component;
 }
@@ -536,7 +562,12 @@ export function PluginProvider({
             requires: listed
               ? // The server serves the page; the module's backend is not installed.
                 { type: "ui-module", module: module.id, name: module.name }
-              : plugin.requires ?? { type: "config-module", module: module.name },
+              : plugin.requires ?? {
+                  type: "config-module",
+                  module: module.name,
+                  // The module is on; the server leaves out only this plugin's pages.
+                  ...(moduleListed ? { pageOnly: true } : {}),
+                },
           });
         }
       }
@@ -885,7 +916,7 @@ export function usePluginRoutes(level: PluginLevel): ActivePluginRoute[] {
           : lazyFor(contribution.load),
       });
     };
-    for (const { plugin, contribution, state } of contributions) {
+    for (const { plugin, contribution, key, state } of contributions) {
       if (contribution.type !== "route" || contribution.level !== level) continue;
       if (state !== false) {
         add(plugin, contribution, state);
@@ -894,11 +925,14 @@ export function usePluginRoutes(level: PluginLevel): ActivePluginRoute[] {
       // The plugin's own hook said no, and the plugin says what it requires.
       const waiting = manifestPending && gatedPlugins.has(plugin.id);
       if (
-        !waiting && !contribution.index &&
-        plugin.requires && plugin.useActivation && states[plugin.id] === false
+        waiting || contribution.index ||
+        !plugin.requires || !plugin.useActivation || states[plugin.id] !== false
       ) {
-        add(plugin, contribution, true, plugin.requires);
+        continue;
       }
+      // Only for a user the route's own hook lets in (the plugin's is why it is off).
+      const own = combine(states, contribution.useActivation ? key : null);
+      if (own !== false) add(plugin, contribution, own, plugin.requires);
     }
     for (const { plugin, requires } of offPlugins) {
       for (const contribution of plugin.contributions) {

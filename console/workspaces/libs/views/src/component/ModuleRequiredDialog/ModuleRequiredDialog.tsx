@@ -32,7 +32,12 @@ import {
 import { ExternalLink, Lock, X } from "@wso2/oxygen-ui-icons-react";
 import { Link as RouterLink } from "react-router-dom";
 import { globalConfig } from "@agent-management-platform/types";
-import { moduleRequiredText, type ModuleRequiredReason } from "./copy";
+import {
+  moduleDocsLabel,
+  moduleRequiredText,
+  moduleRequiredTitle,
+  type ModuleRequiredReason,
+} from "./copy";
 
 export interface ModuleRequiredDialogProps {
   /** The item the user chose, e.g. "Groups"; null keeps the dialog closed. */
@@ -68,7 +73,8 @@ export function ModuleRequiredDialog(props: ModuleRequiredDialogProps) {
   const { itemLabel, module, adds, docsPath, reason = "not-enabled", setupHref, highlight } =
     open ? props : lastShown.current;
   const { onClose } = props;
-  const docsHref = globalConfig?.docsUrl
+  const docsLabel = moduleDocsLabel(reason, module, itemLabel);
+  const docsHref = globalConfig?.docsUrl && docsLabel
     ? `${globalConfig.docsUrl.replace(/\/+$/, "")}${docsPath ?? "/"}`
     : undefined;
   const titleId = useId();
@@ -152,7 +158,7 @@ export function ModuleRequiredDialog(props: ModuleRequiredDialogProps) {
             {module} module
           </Typography>
           <Typography id={titleId} variant="h4" component="h2" sx={{ fontWeight: 600 }}>
-            {itemLabel} requires the {module} module
+            {moduleRequiredTitle(reason, module, itemLabel)}
           </Typography>
           <Typography variant="body1" color="text.secondary">
             {/* A module an org admin turns on would instead point to the org's Settings
@@ -203,7 +209,7 @@ export function ModuleRequiredDialog(props: ModuleRequiredDialogProps) {
             variant="contained"
             endIcon={<ExternalLink size={16} />}
           >
-            How to enable {module}
+            {docsLabel}
           </Button>
         )}
       </DialogActions>

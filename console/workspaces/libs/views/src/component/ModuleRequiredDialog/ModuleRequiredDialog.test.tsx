@@ -19,6 +19,7 @@
 import { render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it } from "vitest";
+import { globalConfig } from "@agent-management-platform/types";
 import { ModuleRequiredDialog } from "./ModuleRequiredDialog";
 import { ModuleRequiredPage } from "./ModuleRequiredPage";
 
@@ -59,6 +60,23 @@ describe("ModuleRequiredDialog", () => {
     );
   });
 
+  it("says a page is not enabled when its module already is", () => {
+    render(
+      <MemoryRouter>
+        <ModuleRequiredDialog
+          itemLabel="Evaluators"
+          module="Obs"
+          adds={[]}
+          reason="page-not-enabled"
+          onClose={() => {}}
+        />
+      </MemoryRouter>,
+    );
+    expect(screen.getByRole("dialog", { name: "Evaluators is not enabled" })).toBeInTheDocument();
+    expect(screen.getByText(/Evaluators is part of the Obs module, but/)).toBeInTheDocument();
+    expect(screen.queryByText(/The Obs module is not enabled/)).not.toBeInTheDocument();
+  });
+
   it("highlights the chip named by `highlight` when it differs from the item", () => {
     render(
       <MemoryRouter>
@@ -90,5 +108,28 @@ describe("ModuleRequiredPage", () => {
     expect(screen.getByText("Logs requires the Obs module")).toBeInTheDocument();
     expect(screen.getByText(/is not installed for this deployment/)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Set up Obs" })).toBeInTheDocument();
+  });
+
+  it("offers no docs link for a module that is not installed and has no setup page", () => {
+    const { docsUrl } = globalConfig;
+    globalConfig.docsUrl = "https://docs.example.com";
+    try {
+      render(
+        <MemoryRouter>
+          <ModuleRequiredPage title="Logs" module="Obs" reason="not-installed" />
+          <ModuleRequiredDialog
+            itemLabel="Logs"
+            module="Obs"
+            adds={[]}
+            reason="not-installed"
+            onClose={() => {}}
+          />
+        </MemoryRouter>,
+      );
+      expect(screen.queryByRole("link", { name: /How to enable/, hidden: true })).toBeNull();
+      expect(screen.getByRole("button", { name: "Got it" })).toBeInTheDocument();
+    } finally {
+      globalConfig.docsUrl = docsUrl;
+    }
   });
 });

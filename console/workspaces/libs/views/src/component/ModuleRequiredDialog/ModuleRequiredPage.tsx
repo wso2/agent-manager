@@ -20,7 +20,12 @@ import { Button } from "@wso2/oxygen-ui";
 import { ExternalLink, Lock } from "@wso2/oxygen-ui-icons-react";
 import { Link as RouterLink } from "react-router-dom";
 import { globalConfig } from "@agent-management-platform/types";
-import { moduleRequiredText, type ModuleRequiredReason } from "./copy";
+import {
+  moduleDocsLabel,
+  moduleRequiredText,
+  moduleRequiredTitle,
+  type ModuleRequiredReason,
+} from "./copy";
 import { NoDataFound } from "../NoDataFound";
 import { PageLayout } from "../PageLayout";
 
@@ -49,14 +54,15 @@ export function ModuleRequiredPage({
   reason = "not-enabled",
   setupHref,
 }: ModuleRequiredPageProps) {
-  const docsHref = globalConfig?.docsUrl
+  const docsLabel = moduleDocsLabel(reason, module, title);
+  const docsHref = globalConfig?.docsUrl && docsLabel
     ? `${globalConfig.docsUrl.replace(/\/+$/, "")}${docsPath ?? "/"}`
     : undefined;
   return (
     <PageLayout title={title} avatar={null}>
       <NoDataFound
         iconElement={Lock}
-        message={`${title} requires the ${module} module`}
+        message={moduleRequiredTitle(reason, module, title)}
         subtitle={moduleRequiredText(reason, module, title)}
         action={
           setupHref ? (
@@ -72,7 +78,7 @@ export function ModuleRequiredPage({
               variant="outlined"
               endIcon={<ExternalLink size={16} />}
             >
-              How to enable {module}
+              {docsLabel}
             </Button>
           )
         }

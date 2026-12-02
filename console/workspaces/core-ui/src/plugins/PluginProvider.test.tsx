@@ -194,7 +194,13 @@ function Snapshot({ withPanels = false }: { withPanels?: boolean }) {
     nav: nav.map((n) => n.label),
     offRoutes: orgRoutes
       .filter((r) => r.requires)
-      .map((r) => ({ key: r.key, path: r.path, module: r.requires!.module })),
+      .map((r) => ({
+        key: r.key,
+        path: r.path,
+        module: r.requires!.module,
+        // Left out when settled, which is the usual case.
+        ...(r.state === true ? {} : { state: stateOf(r.state) }),
+      })),
     openNav: nav.filter((n) => !n.locked).map((n) => n.label),
     lockedNav: nav.filter((n) => n.locked).map((n) => ({ label: n.label, requires: n.requires })),
     modules: manager.modules.map((m) => ({
@@ -481,30 +487,103 @@ describe("locked items of a plugin that is off", () => {
     ]);
   });
 
-  it("explains at an off page's URL what to turn on, titled by its menu item", async () => {
-    function OffPage() {
-      const route = usePluginRoutes("org").find((r) => r.key === "gw-pages:list")!;
-      return (
-        <Suspense>
-          <route.Component />
-        </Suspense>
-      );
-    }
-    const gateway = gatewayModule();
+  function OffPage() {
+    const route = usePluginRoutes("org").find((r) => r.key === "gw-pages:list");
+    return route ? (
+      <Suspense>
+        <route.Component />
+      </Suspense>
+    ) : null;
+  }
+  const offPageAt = (url: string, modules: UIModuleManifest[]) => (
+    <MemoryRouter initialEntries={[url]}>
+      <PluginProvider modules={modules}>
+        <PluginActivators />
+        <OffPage />
+      </PluginProvider>
+    </MemoryRouter>
+  );
+  /** A gateway module whose list page is a wildcard route, as pages with sub-pages are. */
+  const wildcardGateway = (extra: Partial<UIModuleManifest> = {}) => {
+    const gateway = gatewayModule(extra);
     const list = gateway.plugins[0].contributions.find((c) => c.id === "list")!;
-    if (list.type === "route") list.path = "/org/:orgId/gateways";
-    render(
-      <MemoryRouter>
-        <PluginProvider modules={[coreModule(), gateway]}>
-          <PluginActivators />
-          <OffPage />
-        </PluginProvider>
-      </MemoryRouter>,
-    );
+    if (list.type === "route") list.path = "/org/:orgId/gateways/*";
+    return gateway;
+  };
+
+  it("explains at an off page's URL what to turn on, titled by its menu item", async () => {
+    // A page under the menu item's: the route is a wildcard, the item's path is not.
+    render(offPageAt("/org/acme/gateways/g1", [coreModule(), wildcardGateway()]));
     expect(
       await screen.findByText("Gateways requires the Gateway module"),
     ).toBeInTheDocument();
     expect(screen.queryByText("page body")).not.toBeInTheDocument();
+  });
+
+  it("titles an off page by the most specific menu item for the URL", async () => {
+    const gateway = wildcardGateway();
+    gateway.plugins[0].contributions.push({
+      type: "nav-item",
+      id: "keys-nav",
+      level: "org",
+      label: "Gateway keys",
+      icon: Icon,
+      route: { path: "/org/:orgId/gateways/keys", wildPath: "/org/:orgId/gateways/keys/*" },
+    });
+    render(offPageAt("/org/acme/gateways/keys", [coreModule(), gateway]));
+    expect(
+      await screen.findByText("Gateway keys requires the Gateway module"),
+    ).toBeInTheDocument();
+  });
+
+  it("changes an off page's message when what it requires changes", async () => {
+    const detect = createFlag(false);
+    const gateway = wildcardGateway({
+      installation: {
+        steps: [],
+        useDetect: () => (detect.useValue() ? "installed" : "not-installed"),
+      },
+    });
+    const { rerender } = render(offPageAt("/org/acme/gateways", [coreModule(), gateway]));
+    expect(await screen.findByText(/is not enabled for this deployment/)).toBeInTheDocument();
+    // The server now serves the page: what is missing is the module's install.
+    listed();
+    rerender(offPageAt("/org/acme/gateways", [coreModule(), gateway]));
+    expect(await screen.findByText(/is not installed for this deployment/)).toBeInTheDocument();
+    expect(screen.queryByText(/is not enabled for this deployment/)).not.toBeInTheDocument();
+  });
+
+  it("says the page, not the module, is off when the module's other pages are served", () => {
+    manifest.current = {
+      data: { pages: [pluginKey("gateway", "gw-extra")] },
+      isError: false,
+      isPending: false,
+    };
+    render(<Host modules={[coreModule(), gatewayModule()]} />);
+    expect(snapshot().lockedNav).toEqual([
+      { label: "Gateways", requires: { ...byModule, pageOnly: true } },
+    ]);
+  });
+
+  it("serves no off page to a user the route's own hook turns away", () => {
+    listed();
+    const pluginFlag = createFlag(false);
+    const routeFlag = createFlag(undefined);
+    const gateway = gatewayModule();
+    gateway.plugins[0].requires = { type: "config-module", module: "Edge" };
+    gateway.plugins[0].useActivation = pluginFlag.useValue;
+    gateway.plugins[0].contributions.find((c) => c.id === "list")!.useActivation =
+      routeFlag.useValue;
+    render(<Host modules={[coreModule(), gateway]} />);
+    const off = { key: "gw-pages:list", path: "gateways", module: "Edge" };
+    const offList = () =>
+      snapshot().offRoutes.filter((r: { key: string }) => r.key === off.key);
+    // Still deciding: the route waits, as the page itself would.
+    expect(offList()).toEqual([{ ...off, state: "pending" }]);
+    routeFlag.set(false);
+    expect(offList()).toEqual([]);
+    routeFlag.set(true);
+    expect(offList()).toEqual([off]);
   });
 
   it("serves no off-page routes while the manifest loads or once the page is on", () => {

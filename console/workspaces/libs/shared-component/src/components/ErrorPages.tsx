@@ -42,11 +42,21 @@ function ErrorLayout({ visual, title, message, subTitle, action }: ErrorLayoutPr
     // (null when there is no layout, e.g. while signing in).
     const footer = usePageFooter();
     return (
-        <>
+        // One column filling the main area, as PageLayout's is: the card centred in
+        // the space above the footer, the footer at the bottom. Without a layout
+        // there is no area to fill, so it takes the window's height.
+        <Stack
+            sx={{
+                width: '100%',
+                minWidth: 0,
+                overflow: 'auto',
+                ...(footer ? { height: '100%' } : { minHeight: '100vh' }),
+            }}
+        >
         <Stack
             alignItems="center"
             justifyContent="center"
-            sx={{ minHeight: '90vh', width: '100%', p: 4 }}
+            sx={{ flex: '1 0 auto', width: '100%', p: 4 }}
         >
             <Card
                 variant="outlined"
@@ -87,8 +97,8 @@ function ErrorLayout({ visual, title, message, subTitle, action }: ErrorLayoutPr
                 </CardContent>
             </Card>
         </Stack>
-        {footer}
-        </>
+        {footer && <Box sx={{ flexShrink: 0, width: '100%' }}>{footer}</Box>}
+        </Stack>
     );
 }
 

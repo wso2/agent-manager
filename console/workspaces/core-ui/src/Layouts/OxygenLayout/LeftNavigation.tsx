@@ -136,6 +136,12 @@ function NavigationTooltip({
   );
 }
 
+/** Why the item's page is not available, for the dialog's wording. */
+const requirementReason = (requires?: PluginNavRequirement) => {
+  if (requires?.type === "ui-module") return "not-installed";
+  return requires?.pageOnly ? "page-not-enabled" : "not-enabled";
+};
+
 /** An item whose feature needs a module that isn't on or installed: it opens the dialog. */
 const needsModule = (item: NavigationItem) => !!item.requires;
 
@@ -286,12 +292,15 @@ export function LeftNavigation({
   };
 
   const moduleRequirement = moduleItem?.requires;
-  const moduleAdds = moduleRequirement
+  // The module is on and only this page is left out: nothing more comes with enabling it.
+  const pageOnly = moduleRequirement?.type === "config-module" && !!moduleRequirement.pageOnly;
+  const moduleAdds = moduleRequirement && !pageOnly
     ? flatItems
         .filter(
           (i) =>
             i.requires?.type === moduleRequirement.type &&
-            i.requires.module === moduleRequirement.module,
+            i.requires.module === moduleRequirement.module &&
+            !(i.requires.type === "config-module" && i.requires.pageOnly),
         )
         .map((i) => i.label)
     : [];
@@ -305,7 +314,7 @@ export function LeftNavigation({
       module={notInstalled?.name ?? moduleRequirement?.module ?? ""}
       adds={moduleAdds}
       docsPath={moduleRequirement?.type === "config-module" ? moduleRequirement.docsPath : undefined}
-      reason={notInstalled ? "not-installed" : "not-enabled"}
+      reason={requirementReason(moduleRequirement)}
       setupHref={notInstalled ? moduleSetupHref(orgId, notInstalled.module) : undefined}
       onClose={() => setModuleItem(null)}
     />

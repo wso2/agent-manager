@@ -143,6 +143,12 @@ export type PluginNavRequirement =
        * the docs home if unset.
        */
       docsPath?: string;
+      /**
+       * The module is on and only this page is left out of what the server serves. The
+       * dialog then says the page is not enabled, instead of sending an administrator
+       * to enable a module that already is. Set by the shell.
+       */
+      pageOnly?: boolean;
     }
   | {
       type: "ui-module";
@@ -362,7 +368,10 @@ export interface PluginManifest {
   /**
    * What the plugin's pages need to run. In a module that isn't core, a plugin the
    * server's UI manifest leaves out keeps its nav items in the menu, locked; choosing one
-   * opens a dialog that says this. Defaults to the plugin's module, by its display name.
+   * opens a dialog that says this. Defaults to the plugin's module, by its display name
+   * (or, when the module is on and only this plugin's pages are left out, to a message
+   * that the page itself is not enabled). Set it when another server module serves the
+   * plugin's pages.
    * (A plugin whose module is not installed says that instead: a "ui-module" requirement.)
    *
    * While the plugin is off its `useActivation` and its items' still run, as the
