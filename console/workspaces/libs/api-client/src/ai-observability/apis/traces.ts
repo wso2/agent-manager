@@ -33,7 +33,8 @@ import type { ReadTokenSource } from "./readToken";
 export const TRACE_FILTERS_SUPPORTED = false;
 
 /** What a trace call says when observability-query gives no answer at all. */
-const QUERY_UNREACHABLE = "observability-query is not reachable";
+const QUERY_UNREACHABLE =
+  "observability-query is not reachable, or doesn't allow this console's address";
 
 /**
  * GETs path from observability-query with the source's read token, sending no
@@ -50,7 +51,8 @@ async function queryGET(
       headers: { Authorization: `Bearer ${t.token}` },
       credentials: "omit",
     }).catch((cause: unknown) => {
-      // fetch rejects only when no response came back.
+      // A cancelled request stays an abort; any other rejection means no response came back.
+      if ((cause as Error | undefined)?.name === "AbortError") throw cause;
       throw Object.assign(new Error(QUERY_UNREACHABLE), { cause });
     });
   let res = await send(await readToken());

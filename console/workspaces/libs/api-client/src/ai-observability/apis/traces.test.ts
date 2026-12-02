@@ -131,8 +131,19 @@ describe("observability-query calls", () => {
   });
 
   it("say observability-query is not reachable when no response comes back", async () => {
-    mockFetch.mockRejectedValueOnce(new TypeError("Failed to fetch"));
-    await expect(getTraceList(BASE, readToken)).rejects.toThrow("observability-query is not reachable");
+    const cause = new TypeError("Failed to fetch");
+    mockFetch.mockRejectedValueOnce(cause);
+    await expect(getTraceList(BASE, readToken)).rejects.toMatchObject({
+      message: "observability-query is not reachable, or doesn't allow this console's address",
+      cause,
+    });
+    expect(asked).toEqual([undefined]);
+  });
+
+  it("reject a cancelled request with its AbortError", async () => {
+    const abort = new DOMException("The operation was aborted.", "AbortError");
+    mockFetch.mockRejectedValueOnce(abort);
+    await expect(getTraceList(BASE, readToken)).rejects.toBe(abort);
     expect(asked).toEqual([undefined]);
   });
 
