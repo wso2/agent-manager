@@ -311,7 +311,7 @@ func TestFromURL_FlagsOverride(t *testing.T) {
 // `agent traces --from-url` ignores selectedTrace.
 func TestFromURL_ListIgnoresSelectedTrace(t *testing.T) {
 	run := mustRun(t, "traces", "--from-url", consolePath+"?selectedTrace="+testTraceID)
-	if run.paths[0] != "/api/v1/traces" || run.requests[0].Has("selectedTrace") {
+	if run.paths[0] != "/traces" || run.requests[0].Has("selectedTrace") {
 		t.Errorf("path = %q, query = %v; want the plain list", run.paths[0], run.requests[0])
 	}
 }
@@ -354,7 +354,7 @@ func TestTraceFromURL(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			run := mustRun(t, tc.args...)
-			if want := "/api/v1/traces/" + tc.trace + "/spans"; run.paths[0] != want {
+			if want := "/traces/" + tc.trace + "/spans"; run.paths[0] != want {
 				t.Errorf("path = %q, want %q", run.paths[0], want)
 			}
 			q := run.requests[0]

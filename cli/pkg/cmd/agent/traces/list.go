@@ -46,7 +46,7 @@ const (
 
 type ListTracesOptions struct {
 	IO           *iostreams.IOStreams
-	TraceClient  func(context.Context) (*observersvc.Client, error)
+	TraceClient  func(ctx context.Context, project, agent string) (*observersvc.Client, error)
 	ResolveScope func(*cobra.Command, bool, bool) (string, string, error)
 	ResolveAgent func([]string) (string, []string, error)
 	MakeScope    func(string, string, string) render.Scope
@@ -152,7 +152,7 @@ func runListTraces(ctx context.Context, o *ListTracesOptions) error {
 	if err := cmdutil.ValidatePathParam("agent name", o.AgentName); err != nil {
 		return render.Error(o.IO, o.Scope, err)
 	}
-	client, err := o.TraceClient(ctx)
+	client, err := o.TraceClient(ctx, o.Proj, o.AgentName)
 	if err != nil {
 		return render.Error(o.IO, o.Scope, err)
 	}
@@ -167,7 +167,7 @@ func runListTraces(ctx context.Context, o *ListTracesOptions) error {
 		if o.Cursor != "" && isInvalidCursor(err) {
 			return render.Error(o.IO, o.Scope, cmdutil.FlagErrorf("--cursor: not a nextCursor the server accepts"))
 		}
-		return render.Error(o.IO, o.Scope, cmdutil.ObserverErrorFromResponse(err))
+		return render.Error(o.IO, o.Scope, cmdutil.TracesErrorFromResponse(err))
 	}
 
 	link := consoleLinkFor(o)
@@ -270,14 +270,14 @@ func runToolCallFails(ctx context.Context, o *ListTracesOptions) error {
 	if err := cmdutil.ValidatePathParam("agent name", o.AgentName); err != nil {
 		return render.Error(o.IO, o.Scope, err)
 	}
-	client, err := o.TraceClient(ctx)
+	client, err := o.TraceClient(ctx, o.Proj, o.AgentName)
 	if err != nil {
 		return render.Error(o.IO, o.Scope, err)
 	}
 
 	resp, err := client.ExportTraces(ctx, listParams(o))
 	if err != nil {
-		return render.Error(o.IO, o.Scope, cmdutil.ObserverErrorFromResponse(err))
+		return render.Error(o.IO, o.Scope, cmdutil.TracesErrorFromResponse(err))
 	}
 	var filtered []observersvc.FullTrace
 	for _, tr := range resp.Traces {

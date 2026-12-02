@@ -47,7 +47,7 @@ func runTracesCmdOutput(t *testing.T, body any, args ...string) (*capturedReques
 
 	f := &cmdutil.Factory{
 		IOStreams:    ios,
-		Observer:     traceClient,
+		Traces:       traceClient,
 		AgentManager: func(context.Context) (*amsvc.ClientWithResponses, error) { return am, nil },
 		Config: func() (*config.Config, error) {
 			return &config.Config{
@@ -117,7 +117,7 @@ func TestTracesCmd_ToolAndMCPFlagsReachTheServer(t *testing.T) {
 			if err != nil {
 				t.Fatalf("unexpected error: %v", err)
 			}
-			if captured.calls != 1 || captured.path != "/api/v1/traces" {
+			if captured.calls != 1 || captured.path != "/traces" {
 				t.Errorf("calls = %d, path = %q; want one list call", captured.calls, captured.path)
 			}
 			assertToolFilterQuery(t, captured.query, tc.want)
@@ -156,7 +156,7 @@ func TestTracesCmd_ToolCallFailsSendsNewFiltersToExport(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if captured.path != "/api/v1/traces/export" {
+	if captured.path != "/traces/export" {
 		t.Errorf("path = %q, want the export endpoint", captured.path)
 	}
 	assertToolFilterQuery(t, captured.query, map[string]string{"tool": "search", "mcpServer": "github"})

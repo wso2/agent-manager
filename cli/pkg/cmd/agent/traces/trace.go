@@ -34,7 +34,7 @@ import (
 
 type TraceOptions struct {
 	IO           *iostreams.IOStreams
-	TraceClient  func(context.Context) (*observersvc.Client, error)
+	TraceClient  func(ctx context.Context, project, agent string) (*observersvc.Client, error)
 	ResolveScope func(*cobra.Command, bool, bool) (string, string, error)
 	ResolveAgent func([]string) (string, []string, error)
 	MakeScope    func(string, string, string) render.Scope
@@ -58,7 +58,7 @@ type TraceOptions struct {
 func NewTraceCmd(f *cmdutil.Factory) *cobra.Command {
 	opts := &TraceOptions{
 		IO:           f.IOStreams,
-		TraceClient:  f.Observer,
+		TraceClient:  f.Traces,
 		ResolveScope: f.ResolveOrgProject,
 		ResolveAgent: f.ResolveAgent,
 		MakeScope:    f.AgentScope,
@@ -168,7 +168,7 @@ func runTrace(ctx context.Context, o *TraceOptions) error {
 	if err := cmdutil.ValidatePathParam("trace id", o.TraceID); err != nil {
 		return render.Error(o.IO, o.Scope, err)
 	}
-	client, err := o.TraceClient(ctx)
+	client, err := o.TraceClient(ctx, o.Proj, o.AgentName)
 	if err != nil {
 		return render.Error(o.IO, o.Scope, err)
 	}
@@ -183,7 +183,7 @@ func runTrace(ctx context.Context, o *TraceOptions) error {
 		Limit:        &limit,
 	})
 	if err != nil {
-		return render.Error(o.IO, o.Scope, cmdutil.ObserverErrorFromResponse(err))
+		return render.Error(o.IO, o.Scope, cmdutil.TracesErrorFromResponse(err))
 	}
 
 	link := traceConsoleLink(o)
@@ -245,14 +245,14 @@ func runSpanDetail(ctx context.Context, o *TraceOptions) error {
 	if err := cmdutil.ValidatePathParam("span id", o.SpanID); err != nil {
 		return render.Error(o.IO, o.Scope, err)
 	}
-	client, err := o.TraceClient(ctx)
+	client, err := o.TraceClient(ctx, o.Proj, o.AgentName)
 	if err != nil {
 		return render.Error(o.IO, o.Scope, err)
 	}
 
 	span, err := client.GetSpanDetail(ctx, o.TraceID, o.SpanID)
 	if err != nil {
-		return render.Error(o.IO, o.Scope, cmdutil.ObserverErrorFromResponse(err))
+		return render.Error(o.IO, o.Scope, cmdutil.TracesErrorFromResponse(err))
 	}
 
 	link := traceConsoleLink(o)

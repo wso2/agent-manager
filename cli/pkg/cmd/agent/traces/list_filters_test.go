@@ -44,7 +44,7 @@ type capturedRequest struct {
 }
 
 // newCapturingTraceClient serves body for every request and records it.
-func newCapturingTraceClient(t *testing.T, body any) (func(context.Context) (*observersvc.Client, error), *capturedRequest, func()) {
+func newCapturingTraceClient(t *testing.T, body any) (func(context.Context, string, string) (*observersvc.Client, error), *capturedRequest, func()) {
 	t.Helper()
 	captured := &capturedRequest{}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -54,12 +54,12 @@ func newCapturingTraceClient(t *testing.T, body any) (func(context.Context) (*ob
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(body)
 	}))
-	client, err := observersvc.NewClient(server.URL)
+	client, err := observersvc.NewClient(server.URL, observersvc.WithAPIPrefix(""))
 	if err != nil {
 		server.Close()
 		t.Fatalf("new client: %v", err)
 	}
-	return func(context.Context) (*observersvc.Client, error) { return client, nil }, captured, server.Close
+	return func(context.Context, string, string) (*observersvc.Client, error) { return client, nil }, captured, server.Close
 }
 
 // runTracesCmd runs `traces my-agent` with args against a fake observer.
@@ -73,7 +73,7 @@ func runTracesCmd(t *testing.T, body any, args ...string) (*capturedRequest, err
 
 	f := &cmdutil.Factory{
 		IOStreams:    ios,
-		Observer:     traceClient,
+		Traces:       traceClient,
 		AgentManager: func(context.Context) (*amsvc.ClientWithResponses, error) { return am, nil },
 		Config: func() (*config.Config, error) {
 			return &config.Config{
@@ -121,8 +121,8 @@ func TestTracesCmd_FilterFlagsReachTheServer(t *testing.T) {
 			if err != nil {
 				t.Fatalf("unexpected error: %v", err)
 			}
-			if captured.path != "/api/v1/traces" {
-				t.Errorf("path = %q, want /api/v1/traces", captured.path)
+			if captured.path != "/traces" {
+				t.Errorf("path = %q, want /traces", captured.path)
 			}
 			assertFilterQuery(t, captured.query, tc.want)
 		})
@@ -179,7 +179,7 @@ func TestTracesCmd_ConditionMapsToServerFilter(t *testing.T) {
 			if err != nil {
 				t.Fatalf("unexpected error: %v", err)
 			}
-			if captured.calls != 1 || captured.path != "/api/v1/traces" {
+			if captured.calls != 1 || captured.path != "/traces" {
 				t.Errorf("calls = %d, path = %q; want one list call", captured.calls, captured.path)
 			}
 			assertFilterQuery(t, captured.query, tc.want)
@@ -192,7 +192,7 @@ func TestTracesCmd_ToolCallFailsStaysClientSide(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if captured.path != "/api/v1/traces/export" {
+	if captured.path != "/traces/export" {
 		t.Errorf("path = %q, want the export endpoint", captured.path)
 	}
 	assertFilterQuery(t, captured.query, map[string]string{"status": "error"})
