@@ -9,11 +9,11 @@ Zero-code OpenTelemetry instrumentation for Python AI agents, built on the **Tra
 | File | Role |
 |---|---|
 | `__init__.py` | public API — exports `init_otel()` |
-| `otel.py` | **manual** helper: builds a `TracerProvider` + `BatchSpanProcessor`, exports to `AMP_OTEL_ENDPOINT/v1/traces` with the `x-amp-api-key` header |
+| `otel.py` | **manual** helper: builds a `TracerProvider` + `BatchSpanProcessor`, exports to `AMP_OTEL_ENDPOINT/v1/traces` with the key headers (`agent_key_headers`) |
 | `conversation.py` | `ConversationIdSpanProcessor` — copies a child span's conversation ID onto the trace's root span (see below) |
 | `cli/main.py` | `amp-instrument` CLI — prepends `_bootstrap/` to `PYTHONPATH` and execs the target |
 | `_bootstrap/sitecustomize.py` | auto-imported by Python at startup → `initialize_instrumentation()` |
-| `_bootstrap/initialization.py` | validates env vars, sets Traceloop config, calls `Traceloop.init()`, then adds the conversation ID processor |
+| `_bootstrap/initialization.py` | validates env vars, sets Traceloop config, calls `Traceloop.init()`, then adds the conversation ID processor; `agent_key_headers` |
 | `_bootstrap/constants.py` | all `AMP_*` env-var names |
 
 ## The two activation paths
@@ -36,7 +36,7 @@ LangGraph via Traceloop puts the thread on its own spans, so a wrapping server s
 | Var | Purpose |
 |---|---|
 | `AMP_OTEL_ENDPOINT` | OTLP/HTTP collector base URL (required) |
-| `AMP_AGENT_API_KEY` | agent API key → sent as `x-amp-api-key` (required) |
+| `AMP_AGENT_API_KEY` | agent API key → sent as `authorization: Bearer <key>` (Agent Manager Lite's OTel collector) and as `x-amp-api-key` (the cloud gateway) (required) |
 | `AMP_TRACE_CONTENT` | capture prompt/completion content (default `true`). `false` here or in `TRACELOOP_TRACE_CONTENT` turns it off |
 | `AMP_DEBUG` | `1` → debug logging to stderr |
 
