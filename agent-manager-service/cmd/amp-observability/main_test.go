@@ -24,9 +24,12 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"strings"
 	"testing"
+
+	"gopkg.in/yaml.v3"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/store/backends"
 )
@@ -38,6 +41,13 @@ func clearSettings(t *testing.T) {
 		t.Setenv(backends.EnvName(s.Key), "")
 		t.Setenv(backends.EnvName(s.Key)+"_FILE", "")
 	}
+}
+
+// setClickHouse sets what init needs for ClickHouse.
+func setClickHouse(t *testing.T) {
+	t.Helper()
+	t.Setenv("MODULE_OBSERVABILITY_CLICKHOUSE_URL", "http://clickhouse:8123")
+	t.Setenv("MODULE_OBSERVABILITY_REFRESHER_JWKS_URL", "http://amp-api:8080/auth/external/jwks.json")
 }
 
 func writeFile(t *testing.T, name, body string) string {
@@ -173,12 +183,29 @@ func TestMigrateWarnsOnceOfAnHTTPStore(t *testing.T) {
 func TestInitWarnsOnceOfAnHTTPStore(t *testing.T) {
 	for url, want := range map[string]int{"http://clickhouse:8123": 1, "https://clickhouse:8443": 0} {
 		clearSettings(t)
+		setClickHouse(t)
 		t.Setenv("MODULE_OBSERVABILITY_CLICKHOUSE_URL", url)
 		warnings := captureStderr(t)
 		if err := run(context.Background(), []string{"init", t.TempDir()}, &bytes.Buffer{}); err != nil {
 			t.Fatal(err)
 		}
 		if n := strings.Count(warnings.String(), unencryptedStore); n != want {
+			t.Errorf("init with %s warned of it %d times, want %d:\n%s", url, n, want, warnings.String())
+		}
+	}
+}
+
+func TestInitWarnsOnceOfAnHTTPKeySet(t *testing.T) {
+	const unencryptedKeys = "observability: warning: the key set is fetched unencrypted (MODULE_OBSERVABILITY_REFRESHER_JWKS_URL is http); use https beyond a private network\n"
+	for url, want := range map[string]int{"http://amp-api:8080/auth/external/jwks.json": 1, "https://amp.example.com/auth/external/jwks.json": 0} {
+		clearSettings(t)
+		setClickHouse(t)
+		t.Setenv("MODULE_OBSERVABILITY_REFRESHER_JWKS_URL", url)
+		warnings := captureStderr(t)
+		if err := run(context.Background(), []string{"init", t.TempDir()}, &bytes.Buffer{}); err != nil {
+			t.Fatal(err)
+		}
+		if n := strings.Count(warnings.String(), unencryptedKeys); n != want {
 			t.Errorf("init with %s warned of it %d times, want %d:\n%s", url, n, want, warnings.String())
 		}
 	}
@@ -195,7 +222,7 @@ func TestMigrateNeedsTheMigratorLogin(t *testing.T) {
 
 func TestInitWritesClickHousesLoginsAndTheSchemaStepsSettings(t *testing.T) {
 	clearSettings(t)
-	t.Setenv("MODULE_OBSERVABILITY_CLICKHOUSE_URL", "http://clickhouse:8123")
+	setClickHouse(t)
 	dir := t.TempDir()
 	if err := run(context.Background(), []string{"init", dir}, &bytes.Buffer{}); err != nil {
 		t.Fatal(err)
@@ -240,7 +267,7 @@ func TestInitWritesClickHousesLoginsAndTheSchemaStepsSettings(t *testing.T) {
 // written.
 func TestInitGrantsOnTheConfiguredDatabase(t *testing.T) {
 	clearSettings(t)
-	t.Setenv("MODULE_OBSERVABILITY_CLICKHOUSE_URL", "http://clickhouse:8123")
+	setClickHouse(t)
 	t.Setenv("MODULE_OBSERVABILITY_CLICKHOUSE_DATABASE", "traces")
 	dir := t.TempDir()
 	if err := run(context.Background(), []string{"init", dir}, &bytes.Buffer{}); err != nil {
@@ -273,11 +300,14 @@ func TestInitRefusals(t *testing.T) {
 		want string
 	}{
 		"no store":     {want: "MODULE_OBSERVABILITY_CLICKHOUSE_URL"},
-		"bad owner":    {env: map[string]string{"MODULE_OBSERVABILITY_CLICKHOUSE_URL": "http://c:8123", "MODULE_OBSERVABILITY_QUERY_FILE_OWNER": "10002"}, want: "MODULE_OBSERVABILITY_QUERY_FILE_OWNER"},
-		"bad ttl-days": {env: map[string]string{"MODULE_OBSERVABILITY_CLICKHOUSE_URL": "http://c:8123", "MODULE_OBSERVABILITY_CLICKHOUSE_TTL_DAYS": "0"}, want: "MODULE_OBSERVABILITY_CLICKHOUSE_TTL_DAYS"},
+		"bad owner":    {env: map[string]string{"MODULE_OBSERVABILITY_QUERY_FILE_OWNER": "10002"}, want: "MODULE_OBSERVABILITY_QUERY_FILE_OWNER"},
+		"bad ttl-days": {env: map[string]string{"MODULE_OBSERVABILITY_CLICKHOUSE_TTL_DAYS": "0"}, want: "MODULE_OBSERVABILITY_CLICKHOUSE_TTL_DAYS"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			clearSettings(t)
+			if name != "no store" {
+				setClickHouse(t)
+			}
 			for k, v := range tc.env {
 				t.Setenv(k, v)
 			}
@@ -291,6 +321,144 @@ func TestInitRefusals(t *testing.T) {
 	for _, args := range [][]string{{"init"}, {"init", "a", "b"}, {"init", ""}} {
 		if err := run(context.Background(), args, &bytes.Buffer{}); !errors.Is(err, errUsage) {
 			t.Errorf("run(%q) = %v, want usage", args, err)
+		}
+	}
+}
+
+// collectorConfig parses the collector's config init wrote into dir.
+func collectorConfig(t *testing.T, dir string) map[string]any {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join(dir, "collector", "config.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var c map[string]any
+	if err := yaml.Unmarshal(b, &c); err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
+// oidcProvider is the collector's one agent key provider.
+func oidcProvider(t *testing.T, c map[string]any) map[string]any {
+	t.Helper()
+	providers := c["extensions"].(map[string]any)["oidc"].(map[string]any)["providers"].([]any)
+	if len(providers) != 1 {
+		t.Fatalf("providers = %v, want one", providers)
+	}
+	return providers[0].(map[string]any)
+}
+
+// TestInitRendersTheCollectorConfigFromSettings: the exporter writes to the
+// configured ClickHouse and database as the writer login, reading the password
+// init wrote for it, and the collector accepts the configured issuer's keys
+// from the refresher's file only.
+func TestInitRendersTheCollectorConfigFromSettings(t *testing.T) {
+	clearSettings(t)
+	setClickHouse(t)
+	t.Setenv("MODULE_OBSERVABILITY_CLICKHOUSE_DATABASE", "traces")
+	t.Setenv("MODULE_OBSERVABILITY_COLLECTOR_AGENT_KEY_ISSUER", "amp-staging")
+	dir := t.TempDir()
+	if err := run(context.Background(), []string{"init", dir}, &bytes.Buffer{}); err != nil {
+		t.Fatal(err)
+	}
+	c := collectorConfig(t, dir)
+	want := map[string]any{
+		"endpoint": "http://clickhouse:8123", "database": "traces", "username": "amp_writer",
+		"password": "${file:/etc/otelcol-contrib/writer-password}", "create_schema": false, "traces_table_name": "otel_traces",
+	}
+	if got := c["exporters"].(map[string]any)["clickhouse"]; !reflect.DeepEqual(got, want) {
+		t.Errorf("exporter = %v, want %v", got, want)
+	}
+	p := oidcProvider(t, c)
+	if p["issuer_url"] != "amp-staging" || p["public_keys_file"] != "/amp/keys/jwks.json" || p["jwks_url"] != nil {
+		t.Errorf("provider = %v, want the configured issuer and the keys file only", p)
+	}
+	script, err := os.ReadFile(filepath.Join(dir, "refresher", "refresh-keys.sh"))
+	if err != nil || !bytes.Contains(script, []byte("url='http://amp-api:8080/auth/external/jwks.json'")) {
+		t.Errorf("refresher script = %v; want it to fetch the configured URL", err)
+	}
+	conf, err := os.ReadFile(filepath.Join(dir, "collector", "config.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range []string{"migrate/migrator-password", "query/reader-password", "query/cleaner-password", "collector/writer-password"} {
+		if b, _ := os.ReadFile(filepath.Join(dir, f)); bytes.Contains(conf, b) {
+			t.Errorf("the collector's config holds %s", f)
+		}
+	}
+
+	// Unset, the issuer is the core's default.
+	t.Setenv("MODULE_OBSERVABILITY_COLLECTOR_AGENT_KEY_ISSUER", "")
+	dir = t.TempDir()
+	if err := run(context.Background(), []string{"init", dir}, &bytes.Buffer{}); err != nil {
+		t.Fatal(err)
+	}
+	if got := oidcProvider(t, collectorConfig(t, dir))["issuer_url"]; got != "agent-manager-service" {
+		t.Errorf("default issuer = %v, want agent-manager-service", got)
+	}
+}
+
+// TestInitGivesEachReaderOnlyItsPasswords: observability-query's folder holds
+// the reader and cleaner passwords, the schema step's only the migrator's,
+// the collector's only the writer's, and the store's, the refresher's and the
+// keys folder none.
+func TestInitGivesEachReaderOnlyItsPasswords(t *testing.T) {
+	clearSettings(t)
+	setClickHouse(t)
+	dir := t.TempDir()
+	if err := run(context.Background(), []string{"init", dir}, &bytes.Buffer{}); err != nil {
+		t.Fatal(err)
+	}
+	for folder, want := range map[string][]string{
+		"query":     {"cleaner-password", "reader-password"},
+		"migrate":   {"migrator-password"},
+		"collector": {"writer-password"},
+		"store":     nil,
+		"refresher": nil,
+		"keys":      nil,
+	} {
+		entries, err := os.ReadDir(filepath.Join(dir, folder))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, e := range entries {
+			if strings.HasSuffix(e.Name(), "-password") {
+				got = append(got, e.Name())
+			}
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("%s holds %v, want %v", folder, got, want)
+		}
+	}
+}
+
+// TestInitRefusesURLsBeforeWriting: a ClickHouse URL with a login, query or
+// fragment, or a bad key set URL, is refused before any file is written, and
+// the error holds no secret.
+func TestInitRefusesURLsBeforeWriting(t *testing.T) {
+	for env, values := range map[string][]string{
+		"MODULE_OBSERVABILITY_CLICKHOUSE_URL": {
+			"http://amp_writer:s3cret@clickhouse:8123", "http://clickhouse:8123/?password=s3cret", "http://clickhouse:8123/#s3cret",
+		},
+		"MODULE_OBSERVABILITY_REFRESHER_JWKS_URL": {
+			"", "amp-api:8080/auth/external/jwks.json", "ftp://amp-api/jwks.json",
+			"http://amp:s3cret@amp-api:8080/jwks.json", "http://amp-api:8080/jwks.json#s3cret",
+		},
+	} {
+		for _, v := range values {
+			clearSettings(t)
+			setClickHouse(t)
+			t.Setenv(env, v)
+			dir := t.TempDir()
+			err := run(context.Background(), []string{"init", dir}, &bytes.Buffer{})
+			if err == nil || !strings.Contains(err.Error(), env) || strings.Contains(err.Error(), "s3cret") {
+				t.Errorf("init with %s=%q = %v, want a refusal naming it without the secret", env, v, err)
+			}
+			if entries, _ := os.ReadDir(dir); len(entries) != 0 {
+				t.Errorf("init with %s=%q wrote files", env, v)
+			}
 		}
 	}
 }

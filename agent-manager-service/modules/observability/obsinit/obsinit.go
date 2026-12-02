@@ -21,13 +21,17 @@ package obsinit
 import (
 	"bytes"
 	"crypto/rand"
+	_ "embed"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"maps"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
+	"text/template"
 
 	"gopkg.in/yaml.v3"
 
@@ -45,12 +49,46 @@ const (
 	MigrateDir = "migrate"
 	// StoreDir is the trace store's. It never holds a password.
 	StoreDir = "store"
-	// CollectorDir is the OTel collector's: the password of its login.
+	// CollectorDir is the OTel collector's: its config and the password of
+	// its login.
 	CollectorDir = "collector"
+	// RefresherDir is the key refresher's: its script.
+	RefresherDir = "refresher"
+	// KeysDir is the public keys file's, which only the key refresher writes:
+	// Write leaves it empty, given the collector's owner, the user the
+	// refresher runs as. The collector and observability-query read it.
+	KeysDir = "keys"
 )
 
 // privateDirs are the folders only their owner may open.
 var privateDirs = []string{QueryDir, MigrateDir, StoreDir, CollectorDir}
+
+// RefresherScript is the key refresher's script in RefresherDir.
+const RefresherScript = "refresh-keys.sh"
+
+// KeysFile is the public keys file the key refresher writes, where every
+// container that reads it mounts the keys folder.
+const KeysFile = "/amp/keys/jwks.json"
+
+// KeysRefreshSeconds is how often the key refresher fetches the core's key
+// set, the AI gateway's key cache time.
+const KeysRefreshSeconds = 300
+
+// CollectorMount is where the collector mounts CollectorDir; its image reads
+// CollectorConfigFile there.
+const CollectorMount = "/etc/otelcol-contrib"
+
+// CollectorConfigFile is the collector's config in CollectorDir.
+const CollectorConfigFile = "config.yaml"
+
+// DefaultAgentKeyIssuer is the core's agent key issuer unless configured.
+const DefaultAgentKeyIssuer = "agent-manager-service"
+
+//go:embed templates/otel-collector.yaml
+var collectorTemplate string
+
+//go:embed templates/refresh-keys.sh
+var refresherTemplate string
 
 // SettingsFile is a command's settings in its folder, read with
 // `amp-observability <command> --config <folder>/settings.yaml`.
@@ -69,9 +107,21 @@ type Store struct {
 	Logins []Login
 	// UsersFile is the store's own list of its logins.
 	UsersFile *UsersFile
+	// Exporter is the collector's exporter for the store; without one no
+	// collector config, refresher script or keys folder is written.
+	Exporter *Exporter
 	// Settings are the settings files' values, by folder (QueryDir or
 	// MigrateDir) and key. None may be a password.
 	Settings map[string]map[string]string
+}
+
+// Exporter is the collector's exporter for the store.
+type Exporter struct {
+	// ID is its id in the collector config, the exporter's type.
+	ID string
+	// Config is its settings, a YAML mapping; it names passwords only by their
+	// file (CollectorPasswordFile).
+	Config string
 }
 
 // UsersFile is a store's users file, rendered from its logins' passwords.
@@ -89,12 +139,17 @@ type Config struct {
 	// Owners are the owners of each folder and its files; a folder with none
 	// is left as created.
 	Owners map[string]*initfiles.Owner
+	// AgentKeyIssuer is the issuer of the agent keys the collector accepts.
+	AgentKeyIssuer string
+	// KeysURL is the core's public key set, as the key refresher fetches it.
+	KeysURL string
 }
 
 // Write writes the files into dir, each mode 0600 in a folder only its owner
 // may open: each login's password, generated on the first run and kept
-// afterwards, only into its reader's folder, the store's users file, and the
-// settings files.
+// afterwards, only into its reader's folder, the store's users file, the
+// settings files and the collector's config; and, mode 0755, the key
+// refresher's script. It creates the keys folder but never writes in it.
 func Write(cfg Config, dir string) error {
 	for _, d := range privateDirs {
 		if err := privateDir(filepath.Join(dir, d), cfg.Owners[d]); err != nil {
@@ -143,7 +198,101 @@ func Write(cfg Config, dir string) error {
 			return err
 		}
 	}
-	return nil
+	if cfg.Store.Exporter == nil {
+		return nil
+	}
+	content, err := RenderCollectorConfig(cfg)
+	if err != nil {
+		return err
+	}
+	if err := holdsNone(content, passwords); err != nil {
+		return fmt.Errorf("%s: %w", CollectorConfigFile, err)
+	}
+	script, err := RenderRefresherScript(cfg.KeysURL, KeysFile, KeysRefreshSeconds)
+	if err != nil {
+		return err
+	}
+	if err := initfiles.WriteFile(filepath.Join(dir, CollectorDir, CollectorConfigFile), content, 0o600, cfg.Owners[CollectorDir]); err != nil {
+		return err
+	}
+	if err := initfiles.WriteFile(filepath.Join(dir, RefresherDir, RefresherScript), script, 0o755, cfg.Owners[RefresherDir]); err != nil {
+		return err
+	}
+	return initfiles.ChownDir(filepath.Join(dir, KeysDir), cfg.Owners[CollectorDir])
+}
+
+// RenderCollectorConfig renders the collector's config for cfg.Store.Exporter.
+func RenderCollectorConfig(cfg Config) ([]byte, error) {
+	if cfg.AgentKeyIssuer == "" {
+		return nil, errors.New("the collector needs the agent key issuer")
+	}
+	return render(CollectorConfigFile, collectorTemplate, cfg)
+}
+
+// RenderRefresherScript renders the key refresher's script: it fetches url
+// every seconds and keeps file a copy of the last good key set.
+func RenderRefresherScript(url, file string, seconds int) ([]byte, error) {
+	if url == "" {
+		return nil, errors.New("the key refresher needs the key set URL")
+	}
+	return render(RefresherScript, refresherTemplate, struct {
+		URL, File string
+		Seconds   int
+	}{url, file, seconds})
+}
+
+// render executes the template text on data.
+func render(name, text string, data any) ([]byte, error) {
+	tmpl, err := template.New(name).Option("missingkey=error").Funcs(template.FuncMap{
+		"q": initfiles.Quote, "shq": shellQuote, "indent": indent, "labelClaims": labelClaims,
+		"keysFile": func() string { return KeysFile },
+	}).Parse(text)
+	if err != nil {
+		return nil, err
+	}
+	var buf bytes.Buffer
+	if err := tmpl.Execute(&buf, data); err != nil {
+		return nil, fmt.Errorf("render %s: %w", name, err)
+	}
+	return buf.Bytes(), nil
+}
+
+// shellQuote quotes s as one POSIX shell word.
+func shellQuote(s string) string {
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+}
+
+// labelClaim is a label the collector sets and the agent key claim it is set
+// from.
+type labelClaim struct{ Label, Claim string }
+
+// labelClaims pairs its arguments: label, claim, label, claim and so on.
+func labelClaims(pairs ...string) ([]labelClaim, error) {
+	if len(pairs)%2 != 0 {
+		return nil, errors.New("labelClaims takes label and claim pairs")
+	}
+	out := make([]labelClaim, 0, len(pairs)/2)
+	for i := 0; i < len(pairs); i += 2 {
+		out = append(out, labelClaim{Label: pairs[i], Claim: pairs[i+1]})
+	}
+	return out, nil
+}
+
+// indent prefixes each line of s with n spaces.
+func indent(n int, s string) string {
+	pad := strings.Repeat(" ", n)
+	lines := strings.SplitAfter(s, "\n")
+	for i, l := range lines {
+		if strings.TrimSpace(l) != "" {
+			lines[i] = pad + l
+		}
+	}
+	return strings.Join(lines, "")
+}
+
+// CollectorPasswordFile is where the collector reads a login's password.
+func CollectorPasswordFile(login string) string {
+	return path.Join(CollectorMount, passwordFile(login))
 }
 
 // privateDir creates dir, gives it to the owner, and lets only the owner open it.

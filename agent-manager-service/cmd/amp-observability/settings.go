@@ -25,6 +25,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/obsinit"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/store/backends"
 )
 
@@ -33,7 +34,9 @@ var initSettings = []backends.Setting{
 	{Key: "query.file-owner", Description: "init: uid:gid observability-query's folder and files are given, the user it runs as; unset, they are left as created."},
 	{Key: "migrate.file-owner", Description: "init: uid:gid the schema step's folder and files are given, the user it runs as; unset, they are left as created."},
 	{Key: "store.file-owner", Description: "init: uid:gid the trace store's folder and files are given, the user its image runs as; unset, they are left as created."},
-	{Key: "collector.file-owner", Description: "init: uid:gid the OTel collector's folder and files are given, the user its image runs as; unset, they are left as created."},
+	{Key: "collector.file-owner", Description: "init: uid:gid the OTel collector's folder and files and its empty keys folder are given, the user its image and the key refresher run as; unset, they are left as created."},
+	{Key: "collector.agent-key-issuer", Default: obsinit.DefaultAgentKeyIssuer, Description: "init: the issuer of the agent keys the collector accepts. Must match the core's JWT_SIGNING_ISSUER."},
+	{Key: "refresher.jwks-url", Description: "init: the core's public key set (/auth/external/jwks.json) as the key refresher fetches it, every 5 minutes, into the keys file; the collector never fetches keys itself. Required when the store has a collector exporter. Over HTTPS its certificate is verified."},
 }
 
 // settings are every key the data plane reads: each backend's, then the

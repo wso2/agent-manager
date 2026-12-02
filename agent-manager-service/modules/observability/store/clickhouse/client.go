@@ -68,6 +68,10 @@ func newClient(rawURL, database, user, password string) (*client, error) {
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 		return nil, errors.New("clickhouse: url must be http(s)://host:port (MODULE_OBSERVABILITY_CLICKHOUSE_URL)")
 	}
+	// Checked first, so no URL holding a query or fragment is printed below.
+	if u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
+		return nil, errors.New("clickhouse: url must not have a query or fragment (MODULE_OBSERVABILITY_CLICKHOUSE_URL)")
+	}
 	if u.User != nil {
 		return nil, fmt.Errorf("clickhouse: url %s must not hold a login; set the user and password settings instead (MODULE_OBSERVABILITY_CLICKHOUSE_URL)", u.Redacted())
 	}
