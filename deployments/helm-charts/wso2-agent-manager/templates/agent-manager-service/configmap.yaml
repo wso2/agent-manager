@@ -35,11 +35,14 @@ data:
   KEY_MANAGER_JWKS_URL: {{ .Values.agentManagerService.config.keyManager.jwksUrl | quote }}                                         
   SERVER_PUBLIC_URL: {{ .Values.agentManagerService.config.serverPublicURL | default "" | quote }}
   OAUTH_AUTHORIZATION_SERVERS: {{ .Values.agentManagerService.config.oauthAuthorizationServers | default .Values.agentManagerService.config.keyManager.issuer | quote }}
-  # Shadow Agent Discovery source code scan command: off unless enabled. The
-  # image is this release's runner, like the chart's other images; an empty
-  # resource requests the scan token for none.
-  AMP_SHADOW_RUNNER_ENABLED: {{ dig "shadowRunner" "enabled" false .Values.agentManagerService.config | quote }}
-  AMP_SHADOW_RUNNER_IMAGE: {{ include "agent-management-platform.image" (dict "image" .Values.agentManagerService.config.shadowRunner.image "ctx" .) | quote }}
+  # Shadow Agent Discovery source code scan command: on unless
+  # shadowRunner.enabled is false. The image is the runner's own version on the
+  # public registry: the customer's machine pulls it, so global.ampImageRegistry
+  # does not move it to a registry that needs a sign-in. An empty resource
+  # requests the scan token for none.
+  AMP_SHADOW_RUNNER_ENABLED: {{ dig "shadowRunner" "enabled" true .Values.agentManagerService.config | quote }}
+  {{- $runner := .Values.agentManagerService.config.shadowRunner.image }}
+  AMP_SHADOW_RUNNER_IMAGE: {{ printf "%s:%s" $runner.repository (required "agentManagerService.config.shadowRunner.image.tag is required" $runner.tag) | quote }}
   AMP_SHADOW_RUNNER_RESOURCE: {{ dig "shadowRunner" "resource" "" .Values.agentManagerService.config | quote }}
   AMP_SHADOW_RUNNER_CLIENT_ID: {{ dig "shadowRunner" "clientId" "" .Values.agentManagerService.config | quote }}
   AMP_SHADOW_RUNNER_ORG_TOKEN_ENDPOINT_ENABLED: {{ dig "shadowRunner" "orgTokenEndpointEnabled" false .Values.agentManagerService.config | quote }}

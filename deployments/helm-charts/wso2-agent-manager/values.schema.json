@@ -875,8 +875,8 @@
               "description": "Shadow Agent Discovery source code scans: the scan command a customer runs for a GitHub platform publishes its results to serverPublicURL with an organization-scoped token obtained with shadowRunner.clientId, a client of its own (never oidc.clientId).",
               "properties": {
                 "enabled": {
-                  "default": false,
-                  "description": "Turns on scan commands and their results (AMP_SHADOW_RUNNER_ENABLED). Off by default.",
+                  "default": true,
+                  "description": "Turns on scan commands and their results (AMP_SHADOW_RUNNER_ENABLED). On by default; set false to turn scans off.",
                   "title": "enabled",
                   "type": "boolean"
                 },
@@ -888,17 +888,18 @@
                 },
                 "image": {
                   "additionalProperties": false,
-                  "description": "The scan command's container image (AMP_SHADOW_RUNNER_IMAGE). The customer's machine pulls it, not the cluster. A release sets the tag to the runner built with it, and global.ampImageRegistry applies.",
+                  "description": "The scan command's container image (AMP_SHADOW_RUNNER_IMAGE). The customer's machine pulls it, not the cluster, so it stays on the public registry and needs no sign-in: global.ampImageRegistry does not apply. The tag is the runner's own version, not the release's. A mirror can set repository and tag.",
                   "properties": {
                     "repository": {
-                      "default": "ghcr.io/wso2/amp-shadow-runner",
+                      "default": "ghcr.io/wso2/amp-agent-discovery-scanner",
                       "description": "Container image repository",
                       "title": "repository",
                       "type": "string"
                     },
                     "tag": {
-                      "default": "0.0.0-dev",
-                      "description": "Container image tag. Defaults to the chart's appVersion when empty",
+                      "default": "0.1.0",
+                      "description": "The runner's own version (\"agent-discovery-scanner\" in .github/release-config.json), not the release's. Required.",
+                      "minLength": 1,
                       "title": "tag",
                       "type": "string"
                     }

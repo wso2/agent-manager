@@ -4,6 +4,8 @@ on:
   pull_request:
     paths:
       - "deployments/helm-charts/**"
+      # tests/render.sh checks the runner tag against it.
+      - ".github/release-config.json"
       - ".github/actions/setup-helm-chart/**"
       - ".github/actions/setup-cluster-clis/**"
       - "deployments/setup/cluster-tools.env"
@@ -45,7 +47,8 @@ jobs:
             -e '^\.github/actions/setup-cluster-clis/' \
             -e '^\.github/workflows/helm-charts-pr-check\.yml$' \
             -e '^deployments/helm-charts/tests/' \
-            -e '^deployments/setup/cluster-tools\.env$' || true)
+            -e '^deployments/setup/cluster-tools\.env$' \
+            -e '^\.github/release-config\.json$' || true)
 
           if [ -n "$SHARED_CHANGES" ]; then
             echo "Shared Helm tooling changed, testing all charts"

@@ -73,6 +73,24 @@ function customURL(spec: Pick<ShadowProviderSpec, "endpoints">, input: ScanComma
 }
 
 /**
+ * The Agent Manager host to map to the Docker host, when the address is a
+ * `.localhost` name (a local install, such as the quick start's
+ * `api.amp.localhost`). Inside the command's container such a name is the
+ * container itself, so the upload would never reach Agent Manager; mapping it
+ * to `host-gateway` keeps the name the gateway routes on. Any other address
+ * gets nothing.
+ */
+export function localHostToMap(ampUrl: string): string {
+  let host: string;
+  try {
+    host = new URL(ampUrl).hostname.toLowerCase();
+  } catch {
+    return "";
+  }
+  return host.endsWith(".localhost") && /^[a-z0-9.-]+$/.test(host) ? host : "";
+}
+
+/**
  * The docker command that scans a GitHub connection on the
  * customer's machine. Until a scan is issued, the scan ID, Agent Manager
  * address, scan token and image are placeholders. With direct upload the
@@ -81,7 +99,9 @@ function customURL(spec: Pick<ShadowProviderSpec, "endpoints">, input: ScanComma
  * for the copy button (so the shown and the copied command differ only in
  * the token). An issued scan without a token passes a bare `-e AMP_SCAN_TOKEN`,
  * and the command asks for it. Without direct upload the command has no Agent
- * Manager address or token lines at all.
+ * Manager address or token lines at all. When the issued address is a
+ * `.localhost` name, the command also maps it to the Docker host
+ * (`--add-host`), so the upload reaches a local install.
  */
 export function buildScanCommand(
   spec: Pick<ShadowProviderSpec, "provider" | "endpoints">,
@@ -113,8 +133,13 @@ export function buildScanCommand(
     if (!issued.token) token = "-e AMP_SCAN_TOKEN";
     else token = `-e AMP_SCAN_TOKEN=${revealToken ? shellQuote(issued.token) : MASKED_TOKEN}`;
   }
+  const localHost = issued ? localHostToMap(issued.ampUrl) : "";
   const upload = options.directUpload
-    ? [`-e AMP_URL=${issued ? shellQuote(issued.ampUrl) : "<amp-url>"}`, token]
+    ? [
+        ...(localHost ? [`--add-host=${localHost}:host-gateway`] : []),
+        `-e AMP_URL=${issued ? shellQuote(issued.ampUrl) : "<amp-url>"}`,
+        token,
+      ]
     : [];
   return [
     "docker run --rm -it",

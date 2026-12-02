@@ -1,0 +1,307 @@
+name: AMP Agent Discovery Scanner Image Release
+
+# Publishes the source code scan runner of Shadow Agent Discovery as
+#   ghcr.io/wso2/amp-agent-discovery-scanner:<version>
+# where <version> is "agent-discovery-scanner".version in .github/release-config.json at
+# the ref being built. The runner has its own version, separate from the
+# product's, so every product release (including builds whose other images go
+# to a private registry) can pin the same public image, and older versions stay
+# available.
+#
+# Run it by hand after a PR bumps the runner version, or let release.yml call
+# it: a product release then makes sure the version its chart pins exists. A
+# version that is already published is never rebuilt or overwritten, so a
+# release that did not bump the runner skips this and does not fail, and so
+# does a release from a ref older than this workflow (no runner version).
+
+on:
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: "Source ref to build from: main, an amp-patch-* branch, or a commit or tag on one of them"
+        required: false
+        default: main
+        type: string
+      version:
+        description: "Optional. The runner version you expect to publish; the run stops if the ref's release-config.json says otherwise. Blank takes the ref's version."
+        required: false
+        default: ""
+        type: string
+  workflow_call:
+    inputs:
+      branch:
+        required: true
+        type: string
+      version:
+        required: false
+        default: ""
+        type: string
+    outputs:
+      image:
+        description: "The runner image this ref pins, published by this run or before it; empty when the ref names no runner version"
+        value: ${{ jobs.resolve.outputs.image }}
+
+run-name: AMP Agent Discovery Scanner Image Release ${{ inputs.version || 'from config' }} (from ${{ inputs.branch }})
+
+env:
+  # Deliberately NOT following vars.AMP_REGISTRY. The scan command runs on the
+  # customer's own machine, which pulls this image with no registry sign-in, so
+  # it stays on the public registry for every release, including builds whose
+  # other images go to a private registry.
+  REGISTRY: ghcr.io
+  REGISTRY_ORG: wso2
+  IMAGE_NAME: amp-agent-discovery-scanner
+  # Only this repository can push to ghcr.io/wso2/amp-agent-discovery-scanner.
+  PUBLISHING_REPOSITORY: wso2/agent-manager
+
+# Default token scope is read-only; jobs that publish request what they need.
+permissions:
+  contents: read
+
+jobs:
+  resolve:
+    name: Resolve runner version
+    runs-on:
+      - codebuild-wso2_agent-manager-${{ github.run_id }}-${{ github.run_attempt }}
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      image: ${{ steps.version.outputs.image }}
+      publish: ${{ steps.exists.outputs.publish }}
+      source: ${{ steps.source.outputs.sha }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.branch }}
+          # Every branch, to find the reviewed commit the image is built from.
+          fetch-depth: 0
+
+      - name: Read the runner version
+        id: version
+        env:
+          EXPECTED: ${{ inputs.version }}
+        run: |
+          CONFIG_FILE=".github/release-config.json"
+          VERSION=$(jq -r '.["agent-discovery-scanner"].version // empty' "$CONFIG_FILE")
+          if [ -z "$VERSION" ]; then
+            # A ref from before the runner had its own version (an older
+            # release or patch branch) ships the runner with its product
+            # images, so there is nothing to publish here.
+            if [ -n "$EXPECTED" ]; then
+              echo "::error::Asked for runner $EXPECTED, but $CONFIG_FILE at this ref has no \"agent-discovery-scanner\".version."
+              exit 1
+            fi
+            echo "::notice::$CONFIG_FILE at this ref has no \"agent-discovery-scanner\".version; nothing to publish."
+            echo "version=" >> "$GITHUB_OUTPUT"
+            echo "image=" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # Plain semantic versions only: no "v" prefix, so a runner tag can
+          # never be mistaken for a product release tag.
+          if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]]; then
+            echo "::error::Runner version '$VERSION' is not X.Y.Z or X.Y.Z-<pre>."
+            exit 1
+          fi
+          # The tag must hold the code that names it, so a version is only ever
+          # built from a ref whose config says that version.
+          if [ -n "$EXPECTED" ] && [ "$EXPECTED" != "$VERSION" ]; then
+            echo "::error::Asked for runner $EXPECTED, but $CONFIG_FILE at this ref says $VERSION. Build $EXPECTED from a ref whose config names it."
+            exit 1
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "image=${REGISTRY}/${REGISTRY_ORG}/${IMAGE_NAME}:${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "✅ Runner version $VERSION"
+        shell: bash
+
+      - name: Set up Docker Buildx
+        if: steps.version.outputs.version != ''
+        uses: docker/setup-buildx-action@v3
+
+      # Anonymous on purpose: the image is public, and this repository's
+      # registry secrets may belong to another registry.
+      - name: Check whether the version is already published
+        id: exists
+        if: steps.version.outputs.version != ''
+        env:
+          IMAGE: ${{ steps.version.outputs.image }}
+        run: |
+          # Only a clear answer means build. Any other failure stops the run,
+          # so a registry hiccup can never lead to overwriting a tag. ghcr
+          # answers an anonymous check of a package that does not exist yet (or
+          # is still private) with 403; the build job checks again signed in
+          # before it pushes anything.
+          if out=$(docker buildx imagetools inspect "$IMAGE" 2>&1); then
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::$IMAGE is already published; nothing to build. Bump \"agent-discovery-scanner\".version in .github/release-config.json to publish a new runner."
+          elif grep -qiE 'not found|manifest unknown|name unknown' <<< "$out"; then
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+            echo "✅ $IMAGE is not published yet; building it."
+          elif grep -qiE '403 Forbidden|denied' <<< "$out"; then
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+            echo "::notice::The $IMAGE package is new or not public yet; the build job checks again signed in."
+          else
+            echo "::error::Could not check $IMAGE:"
+            echo "$out"
+            exit 1
+          fi
+        shell: bash
+
+      # A published version is permanent, so it is built only from reviewed
+      # code: a commit on main or an amp-patch-* branch. A release ref is a
+      # version-update commit on top of one, so the build uses the reviewed
+      # commit it came from, as long as the runner's code and version there are
+      # the same as at the ref (the image is built from shadow-agent-runner/
+      # alone). build checks out this exact commit, so a branch that moves
+      # while the run waits cannot change what is built.
+      - name: Find the reviewed commit to build from
+        id: source
+        if: steps.exists.outputs.publish == 'true'
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          # main first, then the patch branches, newest first.
+          for b in refs/remotes/origin/main $(git for-each-ref --sort=-committerdate --format='%(refname)' 'refs/remotes/origin/amp-patch-*'); do
+            base=$(git merge-base HEAD "$b") || continue
+            git diff --quiet "$base" HEAD -- shadow-agent-runner || continue
+            v=$(git show "$base:.github/release-config.json" 2>/dev/null \
+              | jq -r '.["agent-discovery-scanner"].version // empty')
+            [ "$v" = "$VERSION" ] || continue
+            echo "sha=$base" >> "$GITHUB_OUTPUT"
+            echo "✅ Building $VERSION from $(git rev-parse --short "$base") on ${b#refs/remotes/origin/}"
+            exit 0
+          done
+          echo "::error::The runner at $(git rev-parse --short HEAD) is not on main or an amp-patch-* branch with version $VERSION. A runner version is published once and kept, so build it only from merged code."
+          exit 1
+        shell: bash
+
+  build:
+    name: Build and push ${{ needs.resolve.outputs.version }}
+    needs: resolve
+    if: needs.resolve.outputs.publish == 'true'
+    runs-on:
+      - codebuild-wso2_agent-manager-${{ github.run_id }}-${{ github.run_attempt }}
+    # Two runs for the same version must not race to push it.
+    concurrency:
+      group: amp-agent-discovery-scanner-${{ needs.resolve.outputs.version }}
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      pushed: ${{ steps.again.outputs.publish }}
+    steps:
+      - name: Check this repository publishes the runner
+        env:
+          REPOSITORY: ${{ github.repository }}
+          IMAGE: ${{ needs.resolve.outputs.image }}
+        run: |
+          if [ "$REPOSITORY" != "$PUBLISHING_REPOSITORY" ]; then
+            echo "::error::$IMAGE is not published, and only $PUBLISHING_REPOSITORY can publish it. Run this workflow there first, then rerun this one."
+            exit 1
+          fi
+        shell: bash
+
+      # The reviewed commit resolve chose, never the branch name again.
+      - name: Checkout code
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.resolve.outputs.source }}
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v3
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # Checked again signed in: the version may be private (just created), or
+      # published by a run this one waited on. Either way leave it unchanged.
+      - name: Check again that the version is not published
+        id: again
+        env:
+          IMAGE: ${{ needs.resolve.outputs.image }}
+        run: |
+          # Signed in with push rights, an existing tag is always readable, so
+          # "not found" or "denied" here means there is nothing to overwrite
+          # (denied: the package does not exist yet).
+          if out=$(docker buildx imagetools inspect "$IMAGE" 2>&1); then
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::$IMAGE is already published; leaving it unchanged."
+          elif grep -qiE 'not found|manifest unknown|name unknown|403 Forbidden|denied' <<< "$out"; then
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::error::Could not check $IMAGE:"
+            echo "$out"
+            exit 1
+          fi
+        shell: bash
+
+      # The action passes the tag as the VERSION build argument, which the
+      # Dockerfile stamps into amp_shadow_runner/_version.py, so the image
+      # reports this version (amp-shadow-runner --version, its User-Agent).
+      - name: Build and push ${{ needs.resolve.outputs.image }}
+        if: steps.again.outputs.publish == 'true'
+        uses: ./.github/actions/build-docker-image
+        with:
+          service-dir: shadow-agent-runner
+          image-name: ${{ env.IMAGE_NAME }}
+          registry: ${{ env.REGISTRY }}
+          registry-org: ${{ env.REGISTRY_ORG }}
+          tag: ${{ needs.resolve.outputs.version }}
+
+      - name: Check both platforms were pushed
+        if: steps.again.outputs.publish == 'true'
+        env:
+          IMAGE: ${{ needs.resolve.outputs.image }}
+        run: |
+          platforms=$(docker buildx imagetools inspect "$IMAGE" --format '{{json .Manifest}}' \
+            | jq -r '[.manifests[]?.platform | select(. != null) | "\(.os)/\(.architecture)"] | join(" ")')
+          echo "Platforms: $platforms"
+          for p in linux/amd64 linux/arm64; do
+            grep -qw "$p" <<< "$platforms" || { echo "::error::$IMAGE has no $p image."; exit 1; }
+          done
+        shell: bash
+
+  summary:
+    name: Summary
+    needs: [resolve, build]
+    if: always()
+    runs-on:
+      - codebuild-wso2_agent-manager-${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - name: Report the runner image
+        env:
+          RESOLVE: ${{ needs.resolve.result }}
+          BUILD: ${{ needs.build.result }}
+          PUBLISH: ${{ needs.resolve.outputs.publish }}
+          PUSHED: ${{ needs.build.outputs.pushed }}
+          IMAGE: ${{ needs.resolve.outputs.image }}
+        run: |
+          if [ "$RESOLVE" != "success" ]; then
+            echo "❌ Could not resolve the runner version; nothing was published."
+            exit 1
+          fi
+          if [ -z "$IMAGE" ]; then
+            echo "## This ref names no runner version; nothing to publish" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          if [ "$PUBLISH" != "true" ]; then
+            echo "## ✅ \`$IMAGE\` was already published; left unchanged" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          if [ "$BUILD" != "success" ]; then
+            echo "❌ Building \`$IMAGE\` failed."
+            exit 1
+          fi
+          if [ "$PUSHED" != "true" ]; then
+            echo "## ✅ \`$IMAGE\` was already published; left unchanged" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          echo "## ✅ Published \`$IMAGE\` (linux/amd64, linux/arm64)" >> "$GITHUB_STEP_SUMMARY"
+        shell: bash

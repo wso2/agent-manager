@@ -2,7 +2,7 @@
 
 <!-- Generated from locks/requirements-linux-py312.txt by `make licenses` (scripts/check_deps.py --write). Do not edit. -->
 
-Runtime dependencies shipped in the `amp-shadow-runner` image.
+Runtime dependencies shipped in the `amp-agent-discovery-scanner` image.
 Development tools are not shipped and are not listed.
 
 | Library | Version | License | Project |

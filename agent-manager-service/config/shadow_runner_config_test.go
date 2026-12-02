@@ -17,6 +17,9 @@
 package config
 
 import (
+	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -164,6 +167,8 @@ func TestShadowRunnerClientConflicts(t *testing.T) {
 }
 
 func TestShadowRunnerImage(t *testing.T) {
+	// Published builds get the runner's own version, never their own tag.
+	pinned := "ghcr.io/wso2/amp-agent-discovery-scanner:" + shadowRunnerVersion
 	tests := []struct {
 		name    string
 		env     string
@@ -171,19 +176,13 @@ func TestShadowRunnerImage(t *testing.T) {
 		want    string
 	}{
 		{name: "the env wins, trimmed", env: " registry.example/r:1 ", version: "v1.1.0", want: "registry.example/r:1"},
-		{name: "the env wins on a source build", env: "amp-shadow-runner:dev", version: "dev", want: "amp-shadow-runner:dev"},
-		{name: "release", version: "v1.1.0", want: "ghcr.io/wso2/amp-shadow-runner:v1.1.0"},
-		{name: "release candidate", version: "v1.1.0-rc1", want: "ghcr.io/wso2/amp-shadow-runner:v1.1.0-rc1"},
-		{name: "calendar release", env: "   ", version: "v2026.11.0", want: "ghcr.io/wso2/amp-shadow-runner:v2026.11.0"},
-		{name: "nightly", version: "0.0.0-dev-20261201", want: "ghcr.io/wso2/amp-shadow-runner:0.0.0-dev-20261201"},
-		{
-			name: "nightly dry run", version: "0.0.0-dryrun-20261201-12345678",
-			want: "ghcr.io/wso2/amp-shadow-runner:0.0.0-dryrun-20261201-12345678",
-		},
-		{
-			name: "dev build", version: "0.0.0-snapshot-20261201-f9f5fc0",
-			want: "ghcr.io/wso2/amp-shadow-runner:0.0.0-snapshot-20261201-f9f5fc0",
-		},
+		{name: "the env wins on a source build", env: "amp-agent-discovery-scanner:dev", version: "dev", want: "amp-agent-discovery-scanner:dev"},
+		{name: "release", version: "v1.1.0", want: pinned},
+		{name: "release candidate", version: "v1.1.0-rc1", want: pinned},
+		{name: "calendar release", env: "   ", version: "v2026.11.0", want: pinned},
+		{name: "nightly", version: "0.0.0-dev-20261201", want: pinned},
+		{name: "nightly dry run", version: "0.0.0-dryrun-20261201-12345678", want: pinned},
+		{name: "dev build", version: "0.0.0-snapshot-20261201-f9f5fc0", want: pinned},
 		{name: "source build", version: "dev", want: ""},
 		{name: "no version", version: "", want: ""},
 		{name: "branch build", version: "main-abc1234", want: ""},
@@ -198,6 +197,27 @@ func TestShadowRunnerImage(t *testing.T) {
 				t.Errorf("shadowRunnerImage(%q, %q) = %q, want %q", tc.env, tc.version, got, tc.want)
 			}
 		})
+	}
+}
+
+// The pinned version must be the one agent_discovery_scanner_image_release.yaml publishes,
+// or a published build names an image that does not exist.
+func TestShadowRunnerVersionMatchesReleaseConfig(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("..", "..", ".github", "release-config.json"))
+	if err != nil {
+		t.Fatalf("read release-config.json: %v", err)
+	}
+	var cfg struct {
+		ShadowRunner struct {
+			Version string `json:"version"`
+		} `json:"agent-discovery-scanner"`
+	}
+	if err := json.Unmarshal(data, &cfg); err != nil {
+		t.Fatalf("parse release-config.json: %v", err)
+	}
+	if cfg.ShadowRunner.Version != shadowRunnerVersion {
+		t.Errorf("shadowRunnerVersion = %q, but release-config.json \"agent-discovery-scanner\".version = %q; bump them together",
+			shadowRunnerVersion, cfg.ShadowRunner.Version)
 	}
 }
 
