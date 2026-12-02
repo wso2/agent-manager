@@ -89,7 +89,10 @@ export class AmpApi {
       data: {
         apiVersion: 'ai-control-plane.choreolabs.com/v1',
         kind: 'Agent',
-        metadata: { name, project },
+        metadata: {
+          name,
+          annotations: { 'gateway.api-platform.wso2.com/project-id': project },
+        },
         spec: {
           displayName,
           provisioning: { type: 'external' },
