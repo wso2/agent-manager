@@ -20,6 +20,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -543,6 +544,62 @@ func TestShellQuote(t *testing.T) {
 			if got := shellSplit(shellQuote(in)); len(got) != 1 || got[0] != in {
 				t.Errorf("shellSplit(shellQuote(%q)) = %q", in, got)
 			}
+		}
+	}
+}
+
+// The --show-models, --show-tools and --show-mcp-servers columns fill from the
+// lists observability-query sends on every trace; a trace with none shows "-".
+func TestListTraces_ShowColumnsFromTheQueryService(t *testing.T) {
+	none := []string{}
+	body := map[string]any{
+		"traces": []map[string]any{
+			{
+				"traceId": "named", "models": []string{"gpt-4o", "o3"}, "tools": []string{"get_weather", "search"},
+				"failedTools": []string{"search"}, "mcpServers": []string{"github"},
+			},
+			{"traceId": "bare", "models": none, "tools": none, "failedTools": none, "mcpServers": none},
+		},
+		"pagination": map[string]any{"limit": 10, "total": 2},
+	}
+	args := append(slices.Clone(listArgs), "--show-models", "--show-tools", "--show-mcp-servers")
+	run := runAmctl(t, serve(body), false, args...)
+	if run.err != nil {
+		t.Fatalf("unexpected error: %v", run.err)
+	}
+	if got := run.requests[0].Get("include"); got != "models,tools,mcpServers" {
+		t.Errorf("include = %q, want models,tools,mcpServers", got)
+	}
+	rows := map[string]string{}
+	for _, line := range strings.Split(run.out, "\n") {
+		if f := strings.Fields(line); len(f) > 1 {
+			rows[f[1]] = line
+		}
+	}
+	for _, want := range []string{"gpt-4o +1", "get_weather, search (failed)", "github"} {
+		if !strings.Contains(rows["named"], want) {
+			t.Errorf("named row = %q, want %q in it", rows["named"], want)
+		}
+	}
+	if f := strings.Fields(rows["bare"]); len(f) < 3 || !slices.Equal(f[len(f)-3:], []string{"-", "-", "-"}) {
+		t.Errorf("bare row = %q, want - in the model, tools and MCP servers columns", rows["bare"])
+	}
+
+	run = runAmctl(t, serve(body), true, args...)
+	if run.err != nil {
+		t.Fatalf("unexpected error: %v", run.err)
+	}
+	data, _ := decodeEnvelope(t, run.out)["data"].(map[string]any)
+	traces, _ := data["traces"].([]any)
+	if len(traces) != 2 {
+		t.Fatalf("traces = %v, want 2", data["traces"])
+	}
+	named, _ := traces[0].(map[string]any)
+	for key, want := range map[string]string{
+		"models": "[gpt-4o o3]", "tools": "[get_weather search]", "failedTools": "[search]", "mcpServers": "[github]",
+	} {
+		if got := fmt.Sprint(named[key]); got != want {
+			t.Errorf("JSON %s = %s, want %s", key, got, want)
 		}
 	}
 }
