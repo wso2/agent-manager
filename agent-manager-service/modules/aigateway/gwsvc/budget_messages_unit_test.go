@@ -1,6 +1,6 @@
-// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
+// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
 //
-// Choreo Labs licenses this file to you under the Apache License,
+// WSO2 LLC. licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -213,13 +213,13 @@ func TestBudgetMessages_PatternCatchesAPIWording(t *testing.T) {
 
 func TestBudgetMessages_OfTheKindAndTheEdit(t *testing.T) {
 	_, err := budgetFromKind(gwspec.Budget{ApiVersion: "v9", Kind: "Budget"})
-	assertGenericError(t, err, "version")
+	_ = assertGenericError(t, err, "version")
 	_, err = budgetFromKind(gwspec.Budget{ApiVersion: budgetAPIVersion, Kind: "Other"})
-	assertGenericError(t, err, "kind")
+	_ = assertGenericError(t, err, "kind")
 	blank := map[string]string{AnnotationOrgID: " "}
 	_, err = budgetFromKind(gwspec.Budget{ApiVersion: budgetAPIVersion, Kind: "Budget", Metadata: gwspec.BudgetMetadata{Annotations: &blank}})
-	assertGenericError(t, err, "blank organization")
-	assertGenericError(t, sameOrg(strPtr("other"), "acme"), "other organization")
+	_ = assertGenericError(t, err, "blank organization")
+	_ = assertGenericError(t, sameOrg(strPtr("other"), "acme"), "other organization")
 
 	env := newBudgetTestEnv(t)
 	_, err = env.create(context.Background(), budgetTestOrg, "alice", guardRequest("to-edit"))
@@ -236,7 +236,7 @@ func TestBudgetMessages_OfTheKindAndTheEdit(t *testing.T) {
 	renamed.Status = nil
 	renamed.Metadata.Name = "other-name"
 	_, err = env.svc.Update(context.Background(), budgetTestOrg, "to-edit", renamed)
-	assertGenericError(t, err, "rename")
+	_ = assertGenericError(t, err, "rename")
 	changed := *current
 	changed.Status = nil
 	changed.Spec.Limit.Period = "day"

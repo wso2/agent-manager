@@ -1,6 +1,6 @@
-// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
+// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
 //
-// Choreo Labs licenses this file to you under the Apache License,
+// WSO2 LLC. licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -89,19 +89,31 @@ func TestProxyAnnotations(t *testing.T) {
 		wantCalls int
 		wantWarn  bool
 	}{
-		{name: "project-level proxy is stamped", project: project, namer: namerStub{name: "api-platform"},
-			want: map[string]string{AnnotationProjectID: "api-platform"}, wantCalls: 1},
-		{name: "other annotations are kept", project: project, preset: map[string]string{"a": "b"}, namer: namerStub{name: "api-platform"},
-			want: map[string]string{"a": "b", AnnotationProjectID: "api-platform"}, wantCalls: 1},
-		{name: "agent proxy is left as it is", project: project, preset: agent, namer: namerStub{name: "other"},
-			want: agent},
-		{name: "existing project-id wins", project: project, preset: map[string]string{AnnotationProjectID: "api-platform"}, namer: namerStub{name: "other"},
-			want: map[string]string{AnnotationProjectID: "api-platform"}},
+		{
+			name: "project-level proxy is stamped", project: project, namer: namerStub{name: "api-platform"},
+			want: map[string]string{AnnotationProjectID: "api-platform"}, wantCalls: 1,
+		},
+		{
+			name: "other annotations are kept", project: project, preset: map[string]string{"a": "b"}, namer: namerStub{name: "api-platform"},
+			want: map[string]string{"a": "b", AnnotationProjectID: "api-platform"}, wantCalls: 1,
+		},
+		{
+			name: "agent proxy is left as it is", project: project, preset: agent, namer: namerStub{name: "other"},
+			want: agent,
+		},
+		{
+			name: "existing project-id wins", project: project, preset: map[string]string{AnnotationProjectID: "api-platform"}, namer: namerStub{name: "other"},
+			want: map[string]string{AnnotationProjectID: "api-platform"},
+		},
 		{name: "no project: no lookup", namer: namerStub{name: "api-platform"}},
-		{name: "unknown project: no stamp and a warning", project: project, namer: namerStub{err: modkit.ErrNotFound},
-			wantCalls: 1, wantWarn: true},
-		{name: "lookup error is returned", project: project, namer: namerStub{err: lookupFailed},
-			wantErr: lookupFailed, wantCalls: 1},
+		{
+			name: "unknown project: no stamp and a warning", project: project, namer: namerStub{err: modkit.ErrNotFound},
+			wantCalls: 1, wantWarn: true,
+		},
+		{
+			name: "lookup error is returned", project: project, namer: namerStub{err: lookupFailed},
+			wantErr: lookupFailed, wantCalls: 1,
+		},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -142,10 +154,12 @@ func TestRenderPathsStampTheProjectAndAgree(t *testing.T) {
 		svc := &LLMProxyDeploymentService{providerRepo: providerRepoMock(provider, nil), projectName: namer.fn()}
 		viaService, err := svc.generateLLMProxyDeploymentYAML(proxy, "org")
 		require.NoError(t, err)
-		kind := &LLMProxyKind{projectName: namer.fn(),
+		kind := &LLMProxyKind{
+			projectName: namer.fn(),
 			load: func(context.Context, gwmodels.ArtifactRef) (*gwmodels.LLMProxy, *gwmodels.LLMProvider, error) {
 				return proxy, provider, nil
-			}}
+			},
+		}
 		rendered, err := kind.Render(context.Background(), gwmodels.ArtifactRef{Handle: proxy.Handle, OUID: "org"})
 		require.NoError(t, err)
 		return viaService, string(rendered.Content)
@@ -177,10 +191,12 @@ func TestRenderReturnsAProjectLookupErrorAsRetryable(t *testing.T) {
 	lookupFailed := errors.New("core unavailable")
 	namer := namerStub{err: lookupFailed}
 	proxy := projectProxy(uuid.New(), nil)
-	kind := &LLMProxyKind{projectName: namer.fn(),
+	kind := &LLMProxyKind{
+		projectName: namer.fn(),
 		load: func(context.Context, gwmodels.ArtifactRef) (*gwmodels.LLMProxy, *gwmodels.LLMProvider, error) {
 			return proxy, provider, nil
-		}}
+		},
+	}
 	_, err := kind.Render(context.Background(), gwmodels.ArtifactRef{Handle: proxy.Handle, OUID: "org"})
 	require.Error(t, err)
 	assert.NotErrorIs(t, err, reconcile.ErrRecordGone)
