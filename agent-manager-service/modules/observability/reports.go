@@ -144,7 +144,7 @@ func (h reports) health(ctx context.Context, now time.Time) map[string]any {
 		"store": r.Store, "instance": r.Instance, "reportedAt": r.ReportedAt.UTC(),
 		"keysFileAgeSeconds": r.KeysFileAgeSeconds,
 		collector:            collectorLine(r, now),
-		refresher:            "keys file " + age(time.Duration(r.KeysFileAgeSeconds)*time.Second) + " old",
+		refresher:            "keys file " + age(keysFileAge(r, now)) + " old",
 	}
 	var notes []string
 	if now.Sub(r.ReportedAt) > staleReport {
@@ -187,6 +187,11 @@ func collectorLine(r healthReport, now time.Time) string {
 	default:
 		return "unknown: the store reports no newest span"
 	}
+}
+
+// keysFileAge is the keys file's age when reported plus the time since the report.
+func keysFileAge(r healthReport, now time.Time) time.Duration {
+	return time.Duration(r.KeysFileAgeSeconds)*time.Second + max(now.Sub(r.ReportedAt), 0)
 }
 
 // age is d in whole seconds, minutes, hours or days.

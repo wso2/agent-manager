@@ -129,6 +129,12 @@ func TestHealthShowsTheNewestReport(t *testing.T) {
 	got = h.health(ctx, now)
 	assert.Equal(t, "unknown: the store reports no newest span", got["otel-collector"])
 	assert.Equal(t, "keys file 12 s old", got["key-refresher"])
+
+	// The keys file has aged since the report; a report stamped ahead adds nothing.
+	put(healthReport{Instance: "q-0", Store: "clickhouse", KeysFileAgeSeconds: 180, ReportedAt: now.Add(-20 * time.Minute)})
+	assert.Equal(t, "keys file 23 min old", h.health(ctx, now)["key-refresher"])
+	put(healthReport{Instance: "q-0", Store: "clickhouse", KeysFileAgeSeconds: 180, ReportedAt: now.Add(time.Minute)})
+	assert.Equal(t, "keys file 3 min old", h.health(ctx, now)["key-refresher"])
 }
 
 // TestAge: whole seconds, minutes, hours or days, never negative.
