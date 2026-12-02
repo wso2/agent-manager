@@ -93,10 +93,10 @@ P=smoke-$RANDOM
 AG=ext-$RANDOM
 # Projects are documents at /api/v1/projects; the org comes from the token.
 PRS=$API/api/v1/projects
-# Agents are documents at /api/v1/agents; the project is metadata.project, or ?project= on an agent's own path.
+# Agents are documents at /api/v1/agents; the project is the metadata project-id annotation, or ?project= on an agent's own path.
 AGS=$API/api/v1/agents
 EXT='"provisioning":{"type":"external"},"agentType":{"type":"external-agent-api","subType":"custom-api"}'
-agent_doc() { echo "{\"apiVersion\":\"ai-control-plane.choreolabs.com/v1\",\"kind\":\"Agent\",\"metadata\":{\"name\":\"$1\",\"project\":\"$P\"},\"spec\":{\"displayName\":\"$2\",$EXT${3:-}}}"; }
+agent_doc() { echo "{\"apiVersion\":\"ai-control-plane.choreolabs.com/v1\",\"kind\":\"Agent\",\"metadata\":{\"name\":\"$1\",\"annotations\":{\"gateway.api-platform.wso2.com/project-id\":\"$P\"}},\"spec\":{\"displayName\":\"$2\",$EXT${3:-}}}"; }
 check project-create 202 "$(code "${A[@]}" -X POST "$PRS" -d "{\"apiVersion\":\"ai-control-plane.choreolabs.com/v1\",\"kind\":\"Project\",\"metadata\":{\"name\":\"$P\"},\"spec\":{\"displayName\":\"Smoke $P\"}}")"
 check project-get 200 "$(code "${A[@]}" "$PRS/$P")"
 check project-old-path 404 "$(code "${A[@]}" "$B/projects/$P")"

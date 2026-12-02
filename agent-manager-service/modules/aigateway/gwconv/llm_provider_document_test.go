@@ -369,6 +369,7 @@ func TestFromDocumentIgnoresServerOwnedMetadata(t *testing.T) {
 	by := "someone-else"
 	doc.Metadata.Uid = &uid
 	doc.Metadata.CreationTimestamp = &when
+	doc.Status = &gwspec.ResourceStatus{CreatedBy: &by, UpdateTimestamp: &when}
 
 	req, err := gwconv.LLMProviderFromDocument(doc)
 	require.NoError(t, err)
@@ -377,7 +378,8 @@ func TestFromDocumentIgnoresServerOwnedMetadata(t *testing.T) {
 	raw, err := json.Marshal(req)
 	require.NoError(t, err)
 	assert.NotContains(t, string(raw), uid, "a client-sent uid must not reach the create request")
-	assert.NotContains(t, string(raw), by, "a client-sent createdBy must not reach the create request")
+	assert.NotContains(t, string(raw), by, "a client-sent status.createdBy must not reach the create request")
+	assert.NotContains(t, string(raw), "1999", "a client-sent status.updateTimestamp must not reach the create request")
 }
 
 // TestRoundTripThroughTheDocument: what the create route accepts, the read

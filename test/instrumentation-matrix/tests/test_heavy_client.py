@@ -88,7 +88,10 @@ def test_register_external_agent_creates_project_agent_and_token():
     import json as _json
     agent_body = _json.loads([c for c in responses.calls if c.request.url == f"{BASE}/api/v1/agents"][0].request.body)
     assert agent_body["kind"] == "Agent"
-    assert agent_body["metadata"] == {"name": name, "project": name}
+    assert agent_body["metadata"] == {
+        "name": name,
+        "annotations": {"gateway.api-platform.wso2.com/project-id": name},
+    }
     assert agent_body["spec"]["provisioning"] == {"type": "external"}
     token_call = [c for c in responses.calls if "/agents/" in c.request.url][0]
     assert token_call.request.url.endswith(f"?project={name}")

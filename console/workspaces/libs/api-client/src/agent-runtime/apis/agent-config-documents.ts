@@ -133,8 +133,9 @@ export function agentConfigFromDocument(
     type: mcp ? "mcp" : "llm",
     organizationName: "",
     projectName: projectOf(doc.metadata),
-    // A binding with nothing in the default environment has no mapping.
-    envMappings: target || status
+    // A binding with nothing in the default environment has no mapping; a status that only
+    // carries updateTimestamp is not a binding.
+    envMappings: target || status?.providerUuid || status?.proxyUuid || status?.proxyName
       ? { [DEFAULT_ENVIRONMENT]: { environmentName: DEFAULT_ENVIRONMENT, configuration } }
       : {},
     environmentVariables: doc.spec.environmentVariables ?? [],

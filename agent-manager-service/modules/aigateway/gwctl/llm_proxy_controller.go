@@ -240,7 +240,7 @@ func (c *llmController) redeployProxy(ctx context.Context, ouID string, proxy *g
 	return nil
 }
 
-// CreateLLMProxy handles POST /m/ai-gateway/llm-proxies; the project comes from metadata.project.
+// CreateLLMProxy handles POST /m/ai-gateway/llm-proxies; the project comes from the metadata project-id annotation.
 func (c *llmController) CreateLLMProxy(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	log := logger.GetLogger(ctx)

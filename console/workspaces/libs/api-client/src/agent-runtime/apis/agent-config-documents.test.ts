@@ -99,6 +99,13 @@ describe("agentConfigFromDocument", () => {
     });
   });
 
+  it("has no mapping when status carries only an update timestamp", () => {
+    const unbound = { ...modelDoc, spec: { ...modelDoc.spec, providerName: "" }, status: { updateTimestamp: "2026-01-01T00:00:00Z" } };
+    const c = agentConfigFromDocument(unbound, "bot");
+    expect(c.envMappings).toEqual({});
+    expect(c.updatedAt).toBe("2026-01-01T00:00:00Z");
+  });
+
   it("renders a page as list items", () => {
     const page = agentConfigListFromDocuments({ count: 1, list: [modelDoc], pagination: { count: 1, offset: 0, limit: 20 } }, "bot");
     expect(page.pagination).toEqual({ count: 1, offset: 0, limit: 20 });
