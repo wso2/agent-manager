@@ -194,13 +194,13 @@ type tokenClaims struct {
 // parser checks the header and signature; Keys.verify checks the claims.
 var parser = jwt.NewParser(jwt.WithValidMethods([]string{jwt.SigningMethodRS256.Alg()}), jwt.WithoutClaimsValidation())
 
-// verify checks a read token and returns the scope it reads and the
-// principal it was minted for: signed with a key in the keys file, the core's
-// workload token for this module, unexpired, with traces.read, minted for a
-// user rather than a workload, and naming an organization, project and agent.
-func (k *Keys) verify(raw string, now time.Time) (store.Scope, string, error) {
+// verify checks a read token and returns the scope it reads: signed with a
+// key in the keys file, the core's workload token for this module, unexpired,
+// with traces.read, minted for a user rather than a workload, and naming an
+// organization, project and agent.
+func (k *Keys) verify(raw string, now time.Time) (store.Scope, error) {
 	if raw == "" || len(raw) > maxTokenBytes {
-		return store.Scope{}, "", errToken
+		return store.Scope{}, errToken
 	}
 	var c tokenClaims
 	_, err := parser.ParseWithClaims(raw, &c, func(t *jwt.Token) (any, error) {
@@ -215,7 +215,7 @@ func (k *Keys) verify(raw string, now time.Time) (store.Scope, string, error) {
 		return pub, nil
 	})
 	if err != nil || !c.valid(now) {
-		return store.Scope{}, "", errToken
+		return store.Scope{}, errToken
 	}
 	e := c.Extra
 	s := store.Scope{
@@ -228,9 +228,9 @@ func (k *Keys) verify(raw string, now time.Time) (store.Scope, string, error) {
 	}
 	if s.OrgID == "" || s.ProjectID == "" || s.AgentID == "" || s.Names.Org == "" || s.Names.Project == "" ||
 		s.Names.Agent == "" || (s.EnvironmentID == "") != (s.Names.Environment == "") {
-		return store.Scope{}, "", errToken
+		return store.Scope{}, errToken
 	}
-	return s, obsproto.UserPrincipal(c.Subject), nil
+	return s, nil
 }
 
 // valid checks the claims the parser leaves: issuer, audience, expiry (no

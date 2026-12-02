@@ -42,12 +42,9 @@ func TestVerifyReadsTheScopeFromTheToken(t *testing.T) {
 	c := readToken("acme", "shop", "bot")
 	c.Extra[obsproto.ClaimEnvironmentID] = "dev-id"
 	c.Extra[obsproto.ClaimEnvironment] = "dev"
-	got, user, err := keys.verify(core.Sign(t, c), testNow)
+	got, err := keys.verify(core.Sign(t, c), testNow)
 	if err != nil {
 		t.Fatal(err)
-	}
-	if user != "u1" {
-		t.Errorf("principal = %q, want the subject's u1", user)
 	}
 	want := store.Scope{
 		OrgID: "acme-id", ProjectID: "shop-id", AgentID: "bot-id", EnvironmentID: "dev-id",
@@ -98,7 +95,7 @@ func TestVerifyRefusals(t *testing.T) {
 		"no typ":                           core.Sign(t, valid(), func(tok *jwt.Token) { delete(tok.Header, "typ") }),
 		"no kid":                           core.Sign(t, valid(), func(tok *jwt.Token) { delete(tok.Header, "kid") }),
 	} {
-		if _, _, err := keys.verify(raw, testNow); err == nil {
+		if _, err := keys.verify(raw, testNow); err == nil {
 			t.Errorf("%s: accepted", name)
 		}
 	}
@@ -115,7 +112,7 @@ func TestVerifyRefusesAlgorithmSwaps(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := keys.verify(raw, testNow); err == nil {
+	if _, err := keys.verify(raw, testNow); err == nil {
 		t.Error("alg none: accepted")
 	}
 
@@ -126,7 +123,7 @@ func TestVerifyRefusesAlgorithmSwaps(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := keys.verify(raw, testNow); err == nil {
+	if _, err := keys.verify(raw, testNow); err == nil {
 		t.Error("alg HS256: accepted")
 	}
 }
@@ -140,7 +137,7 @@ func TestVerifyRefusesATamperedPayload(t *testing.T) {
 		t.Fatal(err)
 	}
 	parts[1] = base64.RawURLEncoding.EncodeToString(bytes.ReplaceAll(payload, []byte("bot-id"), []byte("bob-id")))
-	if _, _, err := keys.verify(strings.Join(parts, "."), testNow); err == nil {
+	if _, err := keys.verify(strings.Join(parts, "."), testNow); err == nil {
 		t.Error("a token naming another agent after signing: accepted")
 	}
 }
@@ -152,7 +149,7 @@ func TestVerifyAllowances(t *testing.T) {
 	c.NotBefore = jwt.NewNumericDate(testNow.Add(30 * time.Second))
 	c.Audience = jwt.ClaimStrings{"amp-module:evaluation", obsproto.TokenAudience}
 	c.Scope = "traces.read evaluation:runs.read"
-	if _, _, err := keys.verify(core.Sign(t, c), testNow); err != nil {
+	if _, err := keys.verify(core.Sign(t, c), testNow); err != nil {
 		t.Errorf("a token from a core 30 s ahead, with more audiences and scopes: %v", err)
 	}
 }
@@ -166,10 +163,10 @@ func TestKeysAreReadOnlyFromMemory(t *testing.T) {
 	if err := os.Remove(path); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := keys.verify(core.Sign(t, readToken("acme", "shop", "bot")), testNow); err != nil {
+	if _, err := keys.verify(core.Sign(t, readToken("acme", "shop", "bot")), testNow); err != nil {
 		t.Errorf("a known key with the file gone: %v", err)
 	}
-	if _, _, err := keys.verify(querytest.NewSigner(t, "k9").Sign(t, readToken("acme", "shop", "bot")), testNow); err == nil {
+	if _, err := keys.verify(querytest.NewSigner(t, "k9").Sign(t, readToken("acme", "shop", "bot")), testNow); err == nil {
 		t.Error("an unknown kid: accepted")
 	}
 }
@@ -219,13 +216,13 @@ func TestWatchPicksUpANewKeyAndKeepsTheLastGoodOnABadFile(t *testing.T) {
 
 	querytest.WriteKeySet(t, path, old, rotated)
 	token := rotated.Sign(t, readToken("acme", "shop", "bot"))
-	waitFor(t, func() bool { _, _, err := keys.verify(token, testNow); return err == nil }, "the rotated key")
+	waitFor(t, func() bool { _, err := keys.verify(token, testNow); return err == nil }, "the rotated key")
 
 	if err := os.WriteFile(path, []byte(`{"error":"cut off`), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	time.Sleep(100 * time.Millisecond)
-	if _, _, err := keys.verify(token, testNow); err != nil {
+	if _, err := keys.verify(token, testNow); err != nil {
 		t.Errorf("after a bad keys file: %v, want the last good keys kept", err)
 	}
 }

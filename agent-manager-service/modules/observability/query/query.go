@@ -31,8 +31,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/google/uuid"
-
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/store"
 )
 
@@ -103,10 +101,9 @@ func (s *Server) authorized(h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		raw, ok := bearer(r)
 		var sc store.Scope
-		var user string
 		var err error
 		if ok {
-			sc, user, err = s.keys.verify(raw, s.now())
+			sc, err = s.keys.verify(raw, s.now())
 		}
 		if !ok || err != nil {
 			w.Header().Set("WWW-Authenticate", `Bearer error="invalid_token"`)
@@ -120,9 +117,6 @@ func (s *Server) authorized(h http.HandlerFunc) http.HandlerFunc {
 		}
 		if e, ok := r.Context().Value(logEntryKey{}).(*logEntry); ok {
 			e.org, e.agent = sc.OrgID, sc.AgentID
-			if len(user) == 36 && uuid.Validate(user) == nil {
-				e.user = user
-			}
 		}
 		if p := mismatch(query, sc); p != "" {
 			writeError(w, http.StatusForbidden, fmt.Sprintf("%s is not the read token's", p))
@@ -188,11 +182,11 @@ func (s *Server) preflight(w http.ResponseWriter, r *http.Request) {
 type logEntryKey struct{}
 
 // logEntry is what the access log learns from a request's token.
-type logEntry struct{ org, agent, user string }
+type logEntry struct{ org, agent string }
 
 // logged writes one access log line per request but /healthz: the method,
-// the route pattern, the status, the duration, the token's organization and
-// agent, and its user when that is a UUID. Never the query string or a header.
+// the route pattern, the status, the duration, and the token's organization
+// and agent. Never the query string or a header.
 func (s *Server) logged(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/healthz" {
@@ -204,14 +198,8 @@ func (s *Server) logged(next http.Handler) http.Handler {
 		e := &logEntry{}
 		r = r.WithContext(context.WithValue(r.Context(), logEntryKey{}, e))
 		next.ServeHTTP(rec, r)
-		attrs := []any{
-			"method", r.Method, "route", r.Pattern, "status", rec.status,
-			"ms", time.Since(start).Milliseconds(), "org", e.org, "agent", e.agent,
-		}
-		if e.user != "" {
-			attrs = append(attrs, "user", e.user)
-		}
-		s.log.Info("observability-query: request", attrs...)
+		s.log.Info("observability-query: request", "method", r.Method, "route", r.Pattern,
+			"status", rec.status, "ms", time.Since(start).Milliseconds(), "org", e.org, "agent", e.agent)
 	})
 }
 

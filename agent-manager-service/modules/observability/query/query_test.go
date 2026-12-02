@@ -216,15 +216,17 @@ func TestHealthzNeedsNoTokenAndIsNotLogged(t *testing.T) {
 }
 
 // TestAccessLogHoldsNoTokenOrQuery: one line per request, with the route
-// pattern and the token's organization and agent, never the token, a header
-// or the query string.
+// pattern and the token's organization and agent, never the token, its
+// reader, a header or the query string.
 func TestAccessLogHoldsNoTokenOrQuery(t *testing.T) {
 	srv, core, logs := testServer(t)
-	token := core.Sign(t, readToken("acme", "shop", "bot"))
+	c := readToken("acme", "shop", "bot")
+	c.Subject = obsproto.UserSubject("jane@example.com")
+	token := core.Sign(t, c)
 	get(srv, "/traces/acme-bot/spans?agent=bot&"+testWindow, token, "Origin", console)
 	get(srv, "/traces?access_token="+token, "")
 	out := logs.String()
-	for _, leak := range []string{token, "startTime", "access_token", "Bearer", console} {
+	for _, leak := range []string{token, "jane@example.com", "startTime", "access_token", "Bearer", console} {
 		if strings.Contains(out, leak) {
 			t.Errorf("the access log holds %q:\n%s", leak, out)
 		}
@@ -235,35 +237,6 @@ func TestAccessLogHoldsNoTokenOrQuery(t *testing.T) {
 	}
 	if line["route"] != "GET /traces/{traceId}/spans" || line["org"] != "acme-id" || line["agent"] != "bot-id" || line["status"] != float64(200) {
 		t.Errorf("access log line = %v", line)
-	}
-}
-
-// TestAccessLogNamesOnlyAUUIDUser: the token's user is logged when it is a
-// UUID, and left out when it is a username or an email, which may be personal.
-func TestAccessLogNamesOnlyAUUIDUser(t *testing.T) {
-	const id = "0f8fad5b-d9cb-469f-a165-70867728950e"
-	for principal, want := range map[string]any{id: id, "admin": nil, "jane@example.com": nil, "{" + id + "}": nil} {
-		srv, core, logs := testServer(t)
-		c := readToken("acme", "shop", "bot")
-		c.Subject = obsproto.UserSubject(principal)
-		token := core.Sign(t, c)
-		get(srv, "/traces/acme-bot/spans?agent=bot&"+testWindow, token)
-		out := logs.String()
-		var line map[string]any
-		if err := json.Unmarshal([]byte(strings.SplitN(out, "\n", 2)[0]), &line); err != nil {
-			t.Fatal(err)
-		}
-		if line["user"] != want {
-			t.Errorf("%s: user = %v, want %v", principal, line["user"], want)
-		}
-		if principal != id && strings.Contains(out, principal) {
-			t.Errorf("%s reached the access log:\n%s", principal, out)
-		}
-		for _, leak := range []string{token, "startTime", "Bearer"} {
-			if strings.Contains(out, leak) {
-				t.Errorf("%s: the access log holds %q:\n%s", principal, leak, out)
-			}
-		}
 	}
 }
 

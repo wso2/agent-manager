@@ -66,14 +66,6 @@ func IsUserSubject(subject string) bool {
 	return ok && p != ""
 }
 
-// UserPrincipal is the principal a read token's subject names, or "".
-func UserPrincipal(subject string) string {
-	if p, ok := strings.CutPrefix(subject, "user:"); ok {
-		return p
-	}
-	return ""
-}
-
 // Claims a read token carries besides the organization (the token's org_id):
 // the IDs it reads and the names they resolved to.
 const (
