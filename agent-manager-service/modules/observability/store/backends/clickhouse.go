@@ -59,18 +59,27 @@ var clickHouseLogins = []obsinit.Login{
 func loginName(name string) string { return "amp_" + name }
 
 // clickHouseInit is what init writes for ClickHouse: its logins' passwords,
-// and the schema step's settings, which name the migrator login.
+// its users file (users.xml with their hashes and its grants on the
+// configured database), and the schema step's settings, which name the
+// migrator login.
 func clickHouseInit(config func(string) string) (obsinit.Store, error) {
 	days, err := ttlDays(config("clickhouse.ttl-days"))
 	if err != nil {
 		return obsinit.Store{}, err
 	}
+	database := databaseOr(config("clickhouse.database"))
+	if err := clickhouse.CheckDatabase(database); err != nil {
+		return obsinit.Store{}, fmt.Errorf("observability: %w", err)
+	}
 	return obsinit.Store{
 		Logins: clickHouseLogins,
+		UsersFile: &obsinit.UsersFile{Name: "users.xml", Render: func(passwords map[string]string) ([]byte, error) {
+			return clickhouse.UsersFile(database, passwords)
+		}},
 		Settings: map[string]map[string]string{
 			obsinit.MigrateDir: {
 				"clickhouse.url":           config("clickhouse.url"),
-				"clickhouse.database":      databaseOr(config("clickhouse.database")),
+				"clickhouse.database":      database,
 				"clickhouse.ttl-days":      strconv.Itoa(days),
 				"clickhouse.migrator-user": loginName("migrator"),
 			},
@@ -89,7 +98,7 @@ func databaseOr(db string) string {
 // clickHouseSettings are the keys the ClickHouse backend reads.
 var clickHouseSettings = []Setting{
 	{Key: "clickhouse.url", Description: "ClickHouse HTTP URL the trace store is at: an http(s) URL with no login, query or fragment. Its certificate is verified for https; http sends the logins' passwords and spans unencrypted, so use it only on a private network."},
-	{Key: "clickhouse.database", Default: clickhouse.DefaultDatabase, Description: "The database the span table is in: letters, digits and underscores."},
+	{Key: "clickhouse.database", Default: clickhouse.DefaultDatabase, Description: "The database the span table is in: letters, digits and underscores. The users file init writes grants on it."},
 	{Key: "clickhouse.migrator-user", Description: "The login that applies the schema; used only by `amp-observability migrate`."},
 	{Key: "clickhouse.migrator-password", Description: "The migrator login's password.", Secret: true},
 	{Key: "clickhouse.ttl-days", Default: strconv.Itoa(defaultTTLDays), Description: "Days ClickHouse keeps spans; applied by `amp-observability migrate`. A change applies only to spans written or merged after the next migrate."},

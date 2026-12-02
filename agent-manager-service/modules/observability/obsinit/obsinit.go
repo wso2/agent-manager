@@ -67,9 +67,20 @@ type Login struct {
 // Store is what the trace store needs written; every part is optional.
 type Store struct {
 	Logins []Login
+	// UsersFile is the store's own list of its logins.
+	UsersFile *UsersFile
 	// Settings are the settings files' values, by folder (QueryDir or
 	// MigrateDir) and key. None may be a password.
 	Settings map[string]map[string]string
+}
+
+// UsersFile is a store's users file, rendered from its logins' passwords.
+type UsersFile struct {
+	// Name is its file name in StoreDir.
+	Name string
+	// Render renders it from the passwords by login name; it must not hold
+	// any of them.
+	Render func(passwords map[string]string) ([]byte, error)
 }
 
 // Config is everything the files depend on.
@@ -82,7 +93,8 @@ type Config struct {
 
 // Write writes the files into dir, each mode 0600 in a folder only its owner
 // may open: each login's password, generated on the first run and kept
-// afterwards, only into its reader's folder, and the settings files.
+// afterwards, only into its reader's folder, the store's users file, and the
+// settings files.
 func Write(cfg Config, dir string) error {
 	for _, d := range privateDirs {
 		if err := privateDir(filepath.Join(dir, d), cfg.Owners[d]); err != nil {
@@ -102,6 +114,18 @@ func Write(cfg Config, dir string) error {
 		passwords[l.Name] = strings.TrimRight(string(p), "\r\n")
 		if passwords[l.Name] == "" {
 			return fmt.Errorf("%s password: %s is blank; delete it to have a new one generated", l.Name, filepath.Join(l.Dir, passwordFile(l.Name)))
+		}
+	}
+	if u := cfg.Store.UsersFile; u != nil {
+		content, err := u.Render(passwords)
+		if err != nil {
+			return fmt.Errorf("%s: %w", u.Name, err)
+		}
+		if err := holdsNone(content, passwords); err != nil {
+			return fmt.Errorf("%s: %w", u.Name, err)
+		}
+		if err := initfiles.WriteFile(filepath.Join(dir, StoreDir, u.Name), content, 0o600, cfg.Owners[StoreDir]); err != nil {
+			return err
 		}
 	}
 	for _, d := range slices.Sorted(maps.Keys(cfg.Store.Settings)) {

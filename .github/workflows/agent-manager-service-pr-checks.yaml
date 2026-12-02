@@ -156,7 +156,7 @@ jobs:
             -e CLICKHOUSE_USER=admin \
             -e CLICKHOUSE_PASSWORD=admin \
             -e AMP_CLICKHOUSE_MIGRATOR_PASSWORD=migrator \
-            -e AMP_CLICKHOUSE_INGEST_PASSWORD=ingest \
+            -e AMP_CLICKHOUSE_WRITER_PASSWORD=writer \
             -e AMP_CLICKHOUSE_READER_PASSWORD=reader \
             -e AMP_CLICKHOUSE_CLEANER_PASSWORD=cleaner \
             -v "$PWD/agent-manager-service/modules/observability/store/clickhouse/users.xml:/etc/clickhouse-server/users.d/amp-observability.xml:ro" \
@@ -202,7 +202,7 @@ jobs:
           CLICKHOUSE_TEST_ADMIN_USER: admin
           CLICKHOUSE_TEST_ADMIN_PASSWORD: admin
           AMP_CLICKHOUSE_MIGRATOR_PASSWORD: migrator
-          AMP_CLICKHOUSE_INGEST_PASSWORD: ingest
+          AMP_CLICKHOUSE_WRITER_PASSWORD: writer
           AMP_CLICKHOUSE_READER_PASSWORD: reader
           AMP_CLICKHOUSE_CLEANER_PASSWORD: cleaner
         run: make test-integration

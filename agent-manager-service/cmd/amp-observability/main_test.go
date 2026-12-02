@@ -19,9 +19,12 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -197,9 +200,22 @@ func TestInitWritesClickHousesLoginsAndTheSchemaStepsSettings(t *testing.T) {
 	if err := run(context.Background(), []string{"init", dir}, &bytes.Buffer{}); err != nil {
 		t.Fatal(err)
 	}
+	users, err := os.ReadFile(filepath.Join(dir, "store", "users.xml"))
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, f := range []string{"query/reader-password", "query/cleaner-password", "migrate/migrator-password", "collector/writer-password"} {
-		if b, err := os.ReadFile(filepath.Join(dir, f)); err != nil || len(b) != 64 {
-			t.Errorf("%s: %d bytes, %v; want a generated password", f, len(b), err)
+		b, err := os.ReadFile(filepath.Join(dir, f))
+		if err != nil || len(b) != 64 {
+			t.Fatalf("%s: %d bytes, %v; want a generated password", f, len(b), err)
+		}
+		login := strings.TrimSuffix(filepath.Base(f), "-password")
+		sum := sha256.Sum256(b)
+		if !regexp.MustCompile(`<amp_` + login + `>\s*<password_sha256_hex>` + hex.EncodeToString(sum[:]) + `</password_sha256_hex>`).Match(users) {
+			t.Errorf("users.xml has no hash of %s", f)
+		}
+		if bytes.Contains(users, b) {
+			t.Errorf("users.xml holds %s", f)
 		}
 	}
 	// The schema step reads its folder's settings as they are.
@@ -215,6 +231,37 @@ func TestInitWritesClickHousesLoginsAndTheSchemaStepsSettings(t *testing.T) {
 	} {
 		if got := config(key); got != want {
 			t.Errorf("schema step's %s = %q, want %q", key, got, want)
+		}
+	}
+}
+
+// TestInitGrantsOnTheConfiguredDatabase: the users file's grants name
+// clickhouse.database, and an invalid name is refused before any file is
+// written.
+func TestInitGrantsOnTheConfiguredDatabase(t *testing.T) {
+	clearSettings(t)
+	t.Setenv("MODULE_OBSERVABILITY_CLICKHOUSE_URL", "http://clickhouse:8123")
+	t.Setenv("MODULE_OBSERVABILITY_CLICKHOUSE_DATABASE", "traces")
+	dir := t.TempDir()
+	if err := run(context.Background(), []string{"init", dir}, &bytes.Buffer{}); err != nil {
+		t.Fatal(err)
+	}
+	users, err := os.ReadFile(filepath.Join(dir, "store", "users.xml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(users, []byte("GRANT INSERT ON traces.otel_traces")) || bytes.Contains(users, []byte("otel.")) {
+		t.Errorf("users.xml's grants are not all on traces:\n%s", users)
+	}
+	for _, db := range []string{"otel; DROP TABLE x", "system"} {
+		t.Setenv("MODULE_OBSERVABILITY_CLICKHOUSE_DATABASE", db)
+		dir := t.TempDir()
+		err := run(context.Background(), []string{"init", dir}, &bytes.Buffer{})
+		if err == nil || !strings.Contains(err.Error(), "MODULE_OBSERVABILITY_CLICKHOUSE_DATABASE") {
+			t.Errorf("init with database %q = %v, want a refusal", db, err)
+		}
+		if entries, _ := os.ReadDir(dir); len(entries) != 0 {
+			t.Errorf("init with database %q wrote files", db)
 		}
 	}
 }

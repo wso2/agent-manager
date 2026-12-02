@@ -41,7 +41,7 @@ import (
 // workflow), and skip when it is unset. They own its otel database.
 type testEnv struct {
 	url                                      string
-	admin, migrator, ingest, reader, cleaner *client
+	admin, migrator, writer, reader, cleaner *client
 }
 
 func clickhouseEnv(tb testing.TB) testEnv {
@@ -61,7 +61,7 @@ func clickhouseEnv(tb testing.TB) testEnv {
 		url:      url,
 		admin:    mk(os.Getenv("CLICKHOUSE_TEST_ADMIN_USER"), os.Getenv("CLICKHOUSE_TEST_ADMIN_PASSWORD")),
 		migrator: mk("amp_migrator", os.Getenv("AMP_CLICKHOUSE_MIGRATOR_PASSWORD")),
-		ingest:   mk("amp_ingest", os.Getenv("AMP_CLICKHOUSE_INGEST_PASSWORD")),
+		writer:   mk("amp_writer", os.Getenv("AMP_CLICKHOUSE_WRITER_PASSWORD")),
 		reader:   mk("amp_reader", os.Getenv("AMP_CLICKHOUSE_READER_PASSWORD")),
 		cleaner:  mk("amp_cleaner", os.Getenv("AMP_CLICKHOUSE_CLEANER_PASSWORD")),
 	}
@@ -164,7 +164,7 @@ func (e testEnv) insert(tb testing.TB, rows []spanRecord) {
 		b.Write(line)
 		b.WriteByte('\n')
 	}
-	if err := e.ingest.exec(context.Background(), b.String(), nil); err != nil {
+	if err := e.writer.exec(context.Background(), b.String(), nil); err != nil {
 		tb.Fatal(err)
 	}
 }
@@ -203,7 +203,7 @@ func TestUserGrants(t *testing.T) {
 		refused("reader", e.reader, sql)
 	}
 	for _, sql := range []string{"SELECT count() FROM " + Table, "DROP TABLE " + Table, "DELETE FROM " + Table + " WHERE 1"} {
-		refused("ingest", e.ingest, sql)
+		refused("writer", e.writer, sql)
 	}
 	for _, sql := range []string{"SELECT count() FROM " + Table, insert, "DELETE FROM " + Table + " WHERE 1"} {
 		refused("migrator", e.migrator, sql)
