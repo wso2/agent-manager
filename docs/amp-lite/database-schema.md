@@ -486,7 +486,7 @@ Unique (org_id, handle) and (org_id, id).
 | org_id, plan_id | ID | no | FK (org_id, plan_id) → mod_ai_hub_subscription_plans(org_id, id) ON DELETE CASCADE |
 | condition_id | short text (63) | no | `requests`, `tool-calls`, `tokens`, or a custom id |
 | condition_type | short text (40) | no | `request-count`, `tool-call-count`, `token-count` or `custom` |
-| params | JSON | no | Limit windows and `onExceed` for built-in types; the values of a custom condition |
+| params | binary | no | The condition's JSON, stored as bytes as the other control planes store it: limit windows and `onExceed` for built-in types; the values of a custom condition |
 | sort_order | whole number | no | |
 
 PK (plan_id, condition_id).
