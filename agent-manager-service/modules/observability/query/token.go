@@ -129,6 +129,13 @@ func (k *Keys) Watch(ctx context.Context, interval time.Duration) {
 	}
 }
 
+// modTime is when the keys file in use was written.
+func (k *Keys) modTime() time.Time {
+	k.mu.RLock()
+	defer k.mu.RUnlock()
+	return k.stamp.mod
+}
+
 // key is the public key with kid, from memory.
 func (k *Keys) key(kid string) (*rsa.PublicKey, bool) {
 	k.mu.RLock()

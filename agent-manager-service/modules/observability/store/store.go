@@ -48,6 +48,20 @@ type TraceStore interface {
 	GetSpanDetails(ctx context.Context, s Scope, traceID, spanID string) (*SpanDetails, error)
 }
 
+// Cleaner deletes a deleted agent's spans; optional.
+type Cleaner interface {
+	// DeleteAgent deletes an agent's spans in an organization. Deleting spans
+	// already gone succeeds, so a retry is safe.
+	DeleteAgent(ctx context.Context, orgID, agentID string) error
+}
+
+// NewestSpanReader is a TraceStore that can report its newest span; optional.
+type NewestSpanReader interface {
+	// NewestSpan returns the start of the newest span, of any organization,
+	// from from to to; zero when there is none.
+	NewestSpan(ctx context.Context, from, to time.Time) (time.Time, error)
+}
+
 // ClockSkew is how far before its root a child span may be stamped.
 const ClockSkew = time.Minute
 

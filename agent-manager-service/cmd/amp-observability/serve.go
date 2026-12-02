@@ -24,8 +24,10 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"os"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/obsinit"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/query"
@@ -75,6 +77,16 @@ func serve(ctx context.Context, config func(string) string, log *slog.Logger) er
 	if err != nil {
 		return fmt.Errorf("observability: %w", err)
 	}
+	var cleaner store.Cleaner
+	if b.Cleaner != nil {
+		if cleaner, err = b.Cleaner(config); err != nil {
+			return err
+		}
+	}
+	session, err := newSession(config, log)
+	if err != nil {
+		return err
+	}
 	if b.SchemaReader != nil {
 		if err := checkSchema(ctx, b, config); err != nil {
 			return err
@@ -94,8 +106,77 @@ func serve(ctx context.Context, config func(string) string, log *slog.Logger) er
 		return fmt.Errorf("observability: %w", err)
 	}
 	go keys.Watch(ctx, keysWatchInterval)
+	go session.Run(ctx)
+	go query.NewReporter(session, b.Name, traces, keys, log).Run(ctx)
+	if cleaner != nil {
+		go query.NewDeleter(session, cleaner, log).Run(ctx)
+	} else {
+		log.Warn("observability-query: no cleaner login; a deleted agent's spans stay until they expire")
+	}
 	log.Info("observability-query: serving", "addr", ln.Addr().String(), "store", b.Name)
 	return listenAndServe(ctx, srv, ln)
+}
+
+// version is reported in heartbeats; the image sets it at build time.
+var version = "dev"
+
+// newSession is observability-query's session with the core, from the
+// heartbeat URL, the credential file and whether to check the core's
+// certificate.
+func newSession(config func(string) string, log *slog.Logger) (*query.Session, error) {
+	heartbeat := config("query.heartbeat-url")
+	if heartbeat == "" {
+		return nil, fmt.Errorf("observability: %s is not set", backends.EnvName("query.heartbeat-url"))
+	}
+	skipVerify, err := coreSkipVerify(config)
+	if err != nil {
+		return nil, err
+	}
+	client, err := query.CoreClient(heartbeat, skipVerify)
+	if err != nil {
+		return nil, fmt.Errorf("observability: %s: %w", backends.EnvName("query.heartbeat-url"), err)
+	}
+	if skipVerify {
+		log.Warn("observability-query: not checking amp-api's certificate (" + backends.EnvName("query.core-insecure-skip-verify") + "); give amp-api a real certificate in production")
+	}
+	credential, err := readCredential(config("query.credential-file"))
+	if err != nil {
+		return nil, err
+	}
+	instance, err := os.Hostname()
+	if err != nil || instance == "" || strings.ContainsFunc(instance, unicode.IsSpace) {
+		instance = "default"
+	}
+	return query.NewSession(heartbeat, credential, instance, version, client, log), nil
+}
+
+// coreSkipVerify is query.core-insecure-skip-verify: true or false,
+// unset meaning false.
+func coreSkipVerify(config func(string) string) (bool, error) {
+	switch config("query.core-insecure-skip-verify") {
+	case "", "false":
+		return false, nil
+	case "true":
+		return true, nil
+	}
+	return false, fmt.Errorf("observability: %s must be true or false", backends.EnvName("query.core-insecure-skip-verify"))
+}
+
+// readCredential reads the workload credential from its file; the error
+// never holds it.
+func readCredential(path string) (string, error) {
+	if path == "" {
+		return "", fmt.Errorf("observability: %s is not set", backends.EnvName("query.credential-file"))
+	}
+	b, err := os.ReadFile(path) //nolint:gosec // the operator names the file
+	if err != nil {
+		return "", fmt.Errorf("observability: %s: %w", backends.EnvName("query.credential-file"), err)
+	}
+	c := strings.TrimSpace(string(b))
+	if c == "" {
+		return "", fmt.Errorf("observability: the credential file %s is empty", path)
+	}
+	return c, nil
 }
 
 // listenAndServe serves on ln until ctx ends, then shuts down.

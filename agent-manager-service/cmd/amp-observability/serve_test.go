@@ -33,6 +33,9 @@ func TestInitWritesTheQueryServicesSettings(t *testing.T) {
 	clearSettings(t)
 	setClickHouse(t)
 	t.Setenv("MODULE_OBSERVABILITY_QUERY_ALLOWED_ORIGINS", "http://localhost:9000,http://localhost:3000")
+	t.Setenv("MODULE_OBSERVABILITY_QUERY_HEARTBEAT_URL", "https://amp-api:9243/api/internal/v1/workloads/heartbeat")
+	t.Setenv("MODULE_OBSERVABILITY_QUERY_CREDENTIAL_FILE", "/amp/credential/credential")
+	t.Setenv("MODULE_OBSERVABILITY_QUERY_CORE_INSECURE_SKIP_VERIFY", "true")
 	dir := t.TempDir()
 	if err := run(context.Background(), []string{"init", dir}, &bytes.Buffer{}); err != nil {
 		t.Fatal(err)
@@ -42,12 +45,16 @@ func TestInitWritesTheQueryServicesSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 	for key, want := range map[string]string{
-		"clickhouse.url":        "http://clickhouse:8123",
-		"clickhouse.database":   "otel",
-		"clickhouse.user":       "amp_reader",
-		"query.listen":          ":8080",
-		"query.keys-file":       "/amp/keys/jwks.json",
-		"query.allowed-origins": "http://localhost:9000,http://localhost:3000",
+		"clickhouse.url":                  "http://clickhouse:8123",
+		"clickhouse.database":             "otel",
+		"clickhouse.user":                 "amp_reader",
+		"query.listen":                    ":8080",
+		"query.keys-file":                 "/amp/keys/jwks.json",
+		"query.allowed-origins":           "http://localhost:9000,http://localhost:3000",
+		"query.heartbeat-url":             "https://amp-api:9243/api/internal/v1/workloads/heartbeat",
+		"query.credential-file":           "/amp/credential/credential",
+		"query.core-insecure-skip-verify": "true",
+		"clickhouse.cleaner-user":         "amp_cleaner",
 	} {
 		if got := config(key); got != want {
 			t.Errorf("query's %s = %q, want %q", key, got, want)
@@ -56,37 +63,82 @@ func TestInitWritesTheQueryServicesSettings(t *testing.T) {
 }
 
 func TestServeRefusals(t *testing.T) {
-	keys := filepath.Join(t.TempDir(), "jwks.json")
+	dir := t.TempDir()
+	keys := filepath.Join(dir, "jwks.json")
 	querytest.WriteKeySet(t, keys, querytest.NewSigner(t, "k1"))
+	credential := writeFile(t, "credential", "cred-id.secret\n")
+	empty := writeFile(t, "empty", "\n")
+	base := map[string]string{
+		"MODULE_OBSERVABILITY_CLICKHOUSE_URL": "http://127.0.0.1:1", "MODULE_OBSERVABILITY_CLICKHOUSE_USER": "amp_reader",
+		"MODULE_OBSERVABILITY_QUERY_KEYS_FILE":       keys,
+		"MODULE_OBSERVABILITY_QUERY_HEARTBEAT_URL":   "https://127.0.0.1:1/api/internal/v1/workloads/heartbeat",
+		"MODULE_OBSERVABILITY_QUERY_CREDENTIAL_FILE": credential,
+	}
 	for name, tc := range map[string]struct {
 		env  map[string]string
 		want string
 	}{
-		"no store":        {want: "MODULE_OBSERVABILITY_CLICKHOUSE_URL"},
-		"no reader login": {env: map[string]string{"MODULE_OBSERVABILITY_CLICKHOUSE_URL": "http://127.0.0.1:1"}, want: "MODULE_OBSERVABILITY_CLICKHOUSE_USER"},
-		"a wildcard origin": {env: map[string]string{
-			"MODULE_OBSERVABILITY_CLICKHOUSE_URL": "http://127.0.0.1:1", "MODULE_OBSERVABILITY_CLICKHOUSE_USER": "amp_reader",
-			"MODULE_OBSERVABILITY_QUERY_ALLOWED_ORIGINS": "*",
-		}, want: "MODULE_OBSERVABILITY_QUERY_ALLOWED_ORIGINS"},
-		"no keys file": {env: map[string]string{
-			"MODULE_OBSERVABILITY_CLICKHOUSE_URL": "http://127.0.0.1:1", "MODULE_OBSERVABILITY_CLICKHOUSE_USER": "amp_reader",
-			"MODULE_OBSERVABILITY_QUERY_KEYS_FILE": filepath.Join(t.TempDir(), "missing.json"),
-		}, want: "keys file"},
-		"an unreachable store": {env: map[string]string{
-			"MODULE_OBSERVABILITY_CLICKHOUSE_URL": "http://127.0.0.1:1", "MODULE_OBSERVABILITY_CLICKHOUSE_USER": "amp_reader",
-			"MODULE_OBSERVABILITY_QUERY_KEYS_FILE": keys,
-		}, want: "clickhouse schema"},
+		"no store":          {env: map[string]string{"MODULE_OBSERVABILITY_CLICKHOUSE_URL": ""}, want: "MODULE_OBSERVABILITY_CLICKHOUSE_URL"},
+		"no reader login":   {env: map[string]string{"MODULE_OBSERVABILITY_CLICKHOUSE_USER": ""}, want: "MODULE_OBSERVABILITY_CLICKHOUSE_USER"},
+		"half a cleaner":    {env: map[string]string{"MODULE_OBSERVABILITY_CLICKHOUSE_CLEANER_USER": "amp_cleaner"}, want: "MODULE_OBSERVABILITY_CLICKHOUSE_CLEANER_PASSWORD"},
+		"a wildcard origin": {env: map[string]string{"MODULE_OBSERVABILITY_QUERY_ALLOWED_ORIGINS": "*"}, want: "MODULE_OBSERVABILITY_QUERY_ALLOWED_ORIGINS"},
+		"no keys file":      {env: map[string]string{"MODULE_OBSERVABILITY_QUERY_KEYS_FILE": filepath.Join(dir, "missing.json")}, want: "keys file"},
+		"no heartbeat URL":  {env: map[string]string{"MODULE_OBSERVABILITY_QUERY_HEARTBEAT_URL": ""}, want: "MODULE_OBSERVABILITY_QUERY_HEARTBEAT_URL"},
+		"an http heartbeat URL": {
+			env: map[string]string{"MODULE_OBSERVABILITY_QUERY_HEARTBEAT_URL": "http://amp-api:9243/api/internal/v1/workloads/heartbeat"}, want: "https",
+		},
+		"no credential file":  {env: map[string]string{"MODULE_OBSERVABILITY_QUERY_CREDENTIAL_FILE": filepath.Join(dir, "missing")}, want: "MODULE_OBSERVABILITY_QUERY_CREDENTIAL_FILE"},
+		"an empty credential": {env: map[string]string{"MODULE_OBSERVABILITY_QUERY_CREDENTIAL_FILE": empty}, want: "is empty"},
+		"a heartbeat URL with a login": {
+			env: map[string]string{"MODULE_OBSERVABILITY_QUERY_HEARTBEAT_URL": "https://u:p@amp-api:9243/api/internal/v1/workloads/heartbeat"}, want: "no login",
+		},
+		"a skip setting that is not true or false": {
+			env: map[string]string{"MODULE_OBSERVABILITY_QUERY_CORE_INSECURE_SKIP_VERIFY": "yes"}, want: "MODULE_OBSERVABILITY_QUERY_CORE_INSECURE_SKIP_VERIFY must be true or false",
+		},
+		"an unreachable store": {want: "clickhouse schema"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			clearSettings(t)
+			for k, v := range base {
+				t.Setenv(k, v)
+			}
 			for k, v := range tc.env {
 				t.Setenv(k, v)
 			}
-			err := run(context.Background(), []string{"serve"}, &bytes.Buffer{})
+			var out bytes.Buffer
+			err := run(context.Background(), []string{"serve"}, &out)
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("serve = %v, want an error with %q", err, tc.want)
 			}
+			if strings.Contains(err.Error(), "cred-id.secret") || strings.Contains(out.String(), "cred-id.secret") {
+				t.Error("serve printed the credential")
+			}
 		})
+	}
+}
+
+// TestServeWarnsOnceWhenSkippingTheCoresCertificate: the skip setting logs
+// its warning once at start; unset or false, nothing.
+func TestServeWarnsOnceWhenSkippingTheCoresCertificate(t *testing.T) {
+	keys := filepath.Join(t.TempDir(), "jwks.json")
+	querytest.WriteKeySet(t, keys, querytest.NewSigner(t, "k1"))
+	const warning = "not checking amp-api's certificate (MODULE_OBSERVABILITY_QUERY_CORE_INSECURE_SKIP_VERIFY); give amp-api a real certificate in production"
+	for value, want := range map[string]int{"true": 1, "false": 0, "": 0} {
+		clearSettings(t)
+		t.Setenv("MODULE_OBSERVABILITY_CLICKHOUSE_URL", "http://127.0.0.1:1")
+		t.Setenv("MODULE_OBSERVABILITY_CLICKHOUSE_USER", "amp_reader")
+		t.Setenv("MODULE_OBSERVABILITY_QUERY_KEYS_FILE", keys)
+		t.Setenv("MODULE_OBSERVABILITY_QUERY_HEARTBEAT_URL", "https://127.0.0.1:1/api/internal/v1/workloads/heartbeat")
+		t.Setenv("MODULE_OBSERVABILITY_QUERY_CREDENTIAL_FILE", writeFile(t, "credential", "cred-id.secret\n"))
+		t.Setenv("MODULE_OBSERVABILITY_QUERY_CORE_INSECURE_SKIP_VERIFY", value)
+		var out bytes.Buffer
+		// The store is unreachable, so serve stops after its session is made.
+		if err := run(context.Background(), []string{"serve"}, &out); err == nil || !strings.Contains(err.Error(), "clickhouse schema") {
+			t.Fatalf("%q: serve = %v, want the store's schema check to fail", value, err)
+		}
+		if got := strings.Count(out.String(), warning); got != want {
+			t.Errorf("%q: the warning was logged %d times, want %d:\n%s", value, got, want, out.String())
+		}
 	}
 }
 

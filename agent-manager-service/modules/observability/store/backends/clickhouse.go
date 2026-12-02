@@ -35,6 +35,7 @@ var clickHouse = Backend{
 	Unencrypted:  clickHouseUnencrypted,
 	Settings:     clickHouseSettings,
 	Open:         clickHouseOpen,
+	Cleaner:      clickHouseCleaner,
 	SchemaReader: clickHouseSchemaReader,
 	Migrator:     clickHouseMigrator,
 	Init:         clickHouseInit,
@@ -93,9 +94,10 @@ func clickHouseInit(config func(string) string) (obsinit.Store, error) {
 		Exporter: &obsinit.Exporter{ID: "clickhouse", Config: exporter},
 		Settings: map[string]map[string]string{
 			obsinit.QueryDir: {
-				"clickhouse.url":      config("clickhouse.url"),
-				"clickhouse.database": database,
-				"clickhouse.user":     loginName("reader"),
+				"clickhouse.url":          config("clickhouse.url"),
+				"clickhouse.database":     database,
+				"clickhouse.user":         loginName("reader"),
+				"clickhouse.cleaner-user": loginName("cleaner"),
 			},
 			obsinit.MigrateDir: {
 				"clickhouse.url":           config("clickhouse.url"),
@@ -121,6 +123,8 @@ var clickHouseSettings = []Setting{
 	{Key: "clickhouse.database", Default: clickhouse.DefaultDatabase, Description: "The database the span table is in: letters, digits and underscores. The collector init configures writes to it, and the users file init writes grants on it."},
 	{Key: "clickhouse.user", Description: "The reader login, which observability-query reads traces as; required with url."},
 	{Key: "clickhouse.password", Description: "The reader login's password.", Secret: true},
+	{Key: "clickhouse.cleaner-user", Description: "The login observability-query deletes a deleted agent's spans as; unset, they are kept until the TTL."},
+	{Key: "clickhouse.cleaner-password", Description: "The cleaner login's password.", Secret: true},
 	{Key: "clickhouse.migrator-user", Description: "The login that applies the schema; used only by `amp-observability migrate`."},
 	{Key: "clickhouse.migrator-password", Description: "The migrator login's password.", Secret: true},
 	{Key: "clickhouse.ttl-days", Default: strconv.Itoa(defaultTTLDays), Description: "Days ClickHouse keeps spans; applied by `amp-observability migrate`. A change applies only to spans written or merged after the next migrate."},
@@ -143,6 +147,30 @@ func clickHouseOpen(config func(string) string) (store.TraceStore, error) {
 		return nil, errNoReader
 	}
 	s, err := clickhouse.New(cfg)
+	if err != nil {
+		return nil, fmt.Errorf("observability: %w", err)
+	}
+	return s, nil
+}
+
+// errHalfCleaner refuses a cleaner login without its password, or a password
+// without its login, which would fail only at the first span delete.
+var errHalfCleaner = errors.New("observability: set both clickhouse.cleaner-user and clickhouse.cleaner-password, or neither (" +
+	EnvName("clickhouse.cleaner-user") + ", " + EnvName("clickhouse.cleaner-password") + ")")
+
+// clickHouseCleaner is the ClickHouse store as the cleaner login, or nil
+// when that login isn't configured.
+func clickHouseCleaner(config func(string) string) (store.Cleaner, error) {
+	user, password := config("clickhouse.cleaner-user"), config("clickhouse.cleaner-password")
+	switch {
+	case user == "" && password == "":
+		return nil, nil //nolint:nilnil // no cleaner login: spans stay until the TTL
+	case user == "" || password == "":
+		return nil, errHalfCleaner
+	}
+	s, err := clickhouse.New(clickhouse.Config{
+		URL: config("clickhouse.url"), Database: config("clickhouse.database"), User: user, Password: password,
+	})
 	if err != nil {
 		return nil, fmt.Errorf("observability: %w", err)
 	}

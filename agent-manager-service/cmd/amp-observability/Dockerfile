@@ -6,6 +6,7 @@ FROM --platform=$BUILDPLATFORM public.ecr.aws/docker/library/golang:1.26.10-alpi
 
 ARG TARGETOS
 ARG TARGETARCH
+ARG VERSION=dev
 
 WORKDIR /app
 
@@ -16,7 +17,7 @@ COPY . .
 
 RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build \
     -trimpath \
-    -ldflags="-w -s" \
+    -ldflags="-w -s -X main.version=${VERSION}" \
     -buildvcs=false \
     -o /out/amp-observability \
     ./cmd/amp-observability

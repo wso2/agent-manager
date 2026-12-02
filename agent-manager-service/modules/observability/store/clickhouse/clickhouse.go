@@ -390,6 +390,30 @@ func (s *Store) GetSpanDetails(ctx context.Context, sc store.Scope, traceID, spa
 	return found, nil
 }
 
+var _ store.NewestSpanReader = (*Store)(nil)
+
+// NewestSpan returns the start of the newest span from from to to, reading only those days.
+func (s *Store) NewestSpan(ctx context.Context, from, to time.Time) (time.Time, error) {
+	params := map[string]string{"from": strconv.FormatInt(from.UnixNano(), 10), "to": strconv.FormatInt(to.UnixNano(), 10)}
+	sql := "SELECT toUnixTimestamp64Nano(maxOrNull(Timestamp)) AS newest_ns FROM " + Table +
+		" WHERE Timestamp >= fromUnixTimestamp64Nano({from:Int64}) AND Timestamp <= fromUnixTimestamp64Nano({to:Int64})"
+	var newest *int64
+	err := s.c.query(ctx, sql, params, func(line []byte) error {
+		var r struct {
+			NewestNs *int64 `json:"newest_ns"`
+		}
+		if err := json.Unmarshal(line, &r); err != nil {
+			return err
+		}
+		newest = r.NewestNs
+		return nil
+	})
+	if err != nil || newest == nil {
+		return time.Time{}, err
+	}
+	return time.Unix(0, *newest).UTC(), nil
+}
+
 // DeleteAgent deletes an agent's spans in an organization. Deleting spans
 // that are already gone is not an error, so it is safe to retry.
 func (s *Store) DeleteAgent(ctx context.Context, orgID, agentID string) error {

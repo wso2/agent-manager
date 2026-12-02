@@ -45,6 +45,9 @@ var serveSettings = []backends.Setting{
 	{Key: "query.listen", Default: defaultListen, Description: "serve: the address observability-query listens on, host:port."},
 	{Key: "query.allowed-origins", Description: "serve: the console origins, comma separated (scheme://host[:port]), that may read traces from a browser; unset, no browser may."},
 	{Key: "query.keys-file", Default: obsinit.KeysFile, Description: "serve: the keys file the key refresher writes, read-only; read tokens are checked against it alone."},
+	{Key: "query.heartbeat-url", Description: "serve: the core's workload heartbeat URL on its internal port, https only (https://amp-api:9243/api/internal/v1/workloads/heartbeat); observability-query heartbeats, leases span deletes and reports the store's health there."},
+	{Key: "query.credential-file", Description: "serve: the file holding observability-query's workload credential (amp module credential observability observability-query --out)."},
+	{Key: "query.core-insecure-skip-verify", Default: "false", Description: "serve: true or false. true skips checking the core's internal certificate and logs a warning at start: only for a core whose certificate is self-signed, as in the Compose stack. false checks it against the system's trust store and the heartbeat URL's host."},
 }
 
 // settings are every key the data plane reads: each backend's, then the

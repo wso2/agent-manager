@@ -19,13 +19,20 @@
 // imports only the standard library, so the data plane never links amp.
 package obsproto
 
-import "strings"
+import (
+	"strings"
+	"time"
+)
 
 // Protocol is the version observability-query speaks in its heartbeats.
 const Protocol = "amp-observability/v1"
 
 // Module is the module's name, as tokens name it.
 const Module = "observability"
+
+// CredentialRefused is the core's heartbeat error for a credential it
+// doesn't hold: unknown, revoked, or for a workload no longer declared.
+const CredentialRefused = "invalid_credential"
 
 // Scopes of the tokens the core issues for the module.
 const (
@@ -77,4 +84,69 @@ const (
 	ClaimProject       = "project"
 	ClaimAgent         = "agent"
 	ClaimEnvironment   = "environment"
+)
+
+// The module's internal routes for observability-query, under the module's
+// internal root. The heartbeat response gives each as an absolute URL by its
+// endpoint name.
+const (
+	EndpointLease  = "deletes-lease"
+	PathLease      = "/deletes/lease"
+	EndpointDone   = "deletes-done"
+	PathDone       = "/deletes/done"
+	EndpointReport = "report"
+	PathReport     = "/report"
+)
+
+// MaxLease is the most delete tasks one lease returns.
+const MaxLease = 10
+
+// LeaseRequest asks for up to Max of the delete tasks no live lease holds.
+type LeaseRequest struct {
+	Max int `json:"max"`
+}
+
+// DeleteTask is a leased task: delete one agent's spans in one
+// organization, then report it done under LeaseID before LeaseExpires.
+type DeleteTask struct {
+	ID           string    `json:"id"`
+	OrgID        string    `json:"orgId"`
+	AgentID      string    `json:"agentId"`
+	LeaseID      string    `json:"leaseId"`
+	Attempt      int       `json:"attempt"`
+	LeaseExpires time.Time `json:"leaseExpires"`
+}
+
+// LeaseResponse is the tasks leased, possibly none.
+type LeaseResponse struct {
+	Tasks []DeleteTask `json:"tasks"`
+}
+
+// DoneRequest marks a task done under the lease it was given with.
+type DoneRequest struct {
+	ID      string `json:"id"`
+	LeaseID string `json:"leaseId"`
+}
+
+// Report is observability-query's view of the trace store: aggregates only.
+type Report struct {
+	// Store names the store ("clickhouse").
+	Store string `json:"store"`
+	// StoreReachable is whether the store answered the last check; absent
+	// when the store has none.
+	StoreReachable *bool `json:"storeReachable,omitempty"`
+	// NewestSpan is the start of the newest span of the last day, if the
+	// store reports it and has one.
+	NewestSpan *time.Time `json:"newestSpan,omitempty"`
+	// KeysFileAgeSeconds is how old the keys file the key refresher writes is.
+	KeysFileAgeSeconds int64 `json:"keysFileAgeSeconds"`
+	// Error is a code when the store didn't answer: ErrorUnreachable or
+	// ErrorTimeout. Never the store's own text.
+	Error string `json:"error,omitempty"`
+}
+
+// Report error codes.
+const (
+	ErrorUnreachable = "unreachable"
+	ErrorTimeout     = "timeout"
 )

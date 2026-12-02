@@ -31,6 +31,7 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 
 	"github.com/wso2/agent-manager/agent-manager-service/config"
+	"github.com/wso2/agent-manager/agent-manager-service/internal/modhost"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/obsproto"
 	"github.com/wso2/agent-manager/agent-manager-service/services"
@@ -89,5 +90,13 @@ func TestObsprotoNamesTheCoresWorkloadTokens(t *testing.T) {
 	}
 	if !slices.Contains(claims.Audience, obsproto.TokenAudience) {
 		t.Errorf("the core's aud = %v, want obsproto.TokenAudience %q in it", claims.Audience, obsproto.TokenAudience)
+	}
+}
+
+// TestObsprotoNamesTheCoresRefusedCredential: observability-query tells a
+// refused credential by the error code the core's heartbeat answers with.
+func TestObsprotoNamesTheCoresRefusedCredential(t *testing.T) {
+	if obsproto.CredentialRefused != modhost.ErrInvalidCredential {
+		t.Errorf("obsproto.CredentialRefused = %q, the core's = %q", obsproto.CredentialRefused, modhost.ErrInvalidCredential)
 	}
 }

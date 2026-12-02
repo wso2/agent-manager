@@ -21,14 +21,18 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/obsproto"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/query/querytest"
 )
 
@@ -59,7 +63,53 @@ func serveEnv(t *testing.T, core querytest.Signer) string {
 	t.Setenv("MODULE_OBSERVABILITY_CLICKHOUSE_PASSWORD_FILE", writeFile(t, "reader-password", os.Getenv("AMP_CLICKHOUSE_READER_PASSWORD")))
 	t.Setenv("MODULE_OBSERVABILITY_QUERY_KEYS_FILE", keys)
 	t.Setenv("MODULE_OBSERVABILITY_QUERY_LISTEN", addr)
+	t.Setenv("MODULE_OBSERVABILITY_QUERY_CREDENTIAL_FILE", writeFile(t, "credential", testCredential+"\n"))
 	return addr
+}
+
+// testCredential is the workload credential serve presents.
+const testCredential = "cred-id.s3cret-credential"
+
+// coreFake answers heartbeats and records the reports, over TLS with a
+// self-signed certificate, which serve is told not to check, as in Compose.
+type coreFake struct {
+	mu         sync.Mutex
+	heartbeats []map[string]string
+	reports    []obsproto.Report
+}
+
+// startCore starts a coreFake and points serve's heartbeat at it.
+func startCore(t *testing.T) *coreFake {
+	t.Helper()
+	c := &coreFake{}
+	var srv *httptest.Server
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /api/internal/v1/workloads/heartbeat", func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]string
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		c.mu.Lock()
+		c.heartbeats = append(c.heartbeats, body)
+		c.mu.Unlock()
+		_ = json.NewEncoder(w).Encode(map[string]any{"token": "workload-token", "endpoints": map[string]string{
+			obsproto.EndpointLease: srv.URL + "/lease", obsproto.EndpointDone: srv.URL + "/done", obsproto.EndpointReport: srv.URL + "/report",
+		}})
+	})
+	mux.HandleFunc("POST /lease", func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(obsproto.LeaseResponse{Tasks: []obsproto.DeleteTask{}})
+	})
+	mux.HandleFunc("POST /report", func(w http.ResponseWriter, r *http.Request) {
+		var rep obsproto.Report
+		_ = json.NewDecoder(r.Body).Decode(&rep)
+		c.mu.Lock()
+		c.reports = append(c.reports, rep)
+		c.mu.Unlock()
+		w.WriteHeader(http.StatusNoContent)
+	})
+	srv = httptest.NewTLSServer(mux)
+	t.Cleanup(srv.Close)
+	t.Setenv("MODULE_OBSERVABILITY_QUERY_CORE_INSECURE_SKIP_VERIFY", "true")
+	t.Setenv("MODULE_OBSERVABILITY_QUERY_HEARTBEAT_URL", srv.URL+"/api/internal/v1/workloads/heartbeat")
+	return c
 }
 
 // TestServeAgainstClickHouse runs the serve command: it checks the schema,
@@ -67,6 +117,7 @@ func serveEnv(t *testing.T, core querytest.Signer) string {
 func TestServeAgainstClickHouse(t *testing.T) {
 	core := querytest.NewSigner(t, "k1")
 	addr := serveEnv(t, core)
+	fake := startCore(t)
 	// The schema, applied as the schema step applies it, so serve starts on a
 	// ClickHouse no other test has migrated. The TTL is far off, so the store
 	// tests' November 2026 spans in the same database never expire.
@@ -116,12 +167,33 @@ func TestServeAgainstClickHouse(t *testing.T) {
 	if resp.StatusCode != http.StatusOK {
 		t.Errorf("a read token: %d, want 200", resp.StatusCode)
 	}
+	// It heartbeats with its credential and reports the store as reachable.
+	deadline = time.Now().Add(10 * time.Second)
+	for {
+		fake.mu.Lock()
+		ok := len(fake.reports) > 0
+		fake.mu.Unlock()
+		if ok || time.Now().After(deadline) {
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
 	cancel()
 	if err := <-done; err != nil {
 		t.Errorf("serve after its context ended = %v, want nil", err)
 	}
-	if strings.Contains(logs.String(), token) || strings.Contains(logs.String(), os.Getenv("AMP_CLICKHOUSE_READER_PASSWORD")) {
-		t.Error("serve logged the token or the reader's password")
+	fake.mu.Lock()
+	defer fake.mu.Unlock()
+	if len(fake.heartbeats) == 0 || fake.heartbeats[0]["credential"] != testCredential || fake.heartbeats[0]["protocol"] != obsproto.Protocol {
+		t.Errorf("heartbeats = %v, want the credential and protocol", fake.heartbeats)
+	}
+	if len(fake.reports) == 0 || fake.reports[0].Store != "clickhouse" || fake.reports[0].StoreReachable == nil || !*fake.reports[0].StoreReachable {
+		t.Errorf("reports = %+v, want the store reachable", fake.reports)
+	}
+	for _, leak := range []string{token, testCredential, "workload-token", os.Getenv("AMP_CLICKHOUSE_READER_PASSWORD")} {
+		if strings.Contains(logs.String(), leak) {
+			t.Errorf("serve logged a secret:\n%s", logs.String())
+		}
 	}
 }
 
@@ -129,6 +201,7 @@ func TestServeAgainstClickHouse(t *testing.T) {
 // applied to stops serve before it listens.
 func TestServeRefusesASchemaBehindItsBuild(t *testing.T) {
 	serveEnv(t, querytest.NewSigner(t, "k1"))
+	startCore(t)
 	t.Setenv("MODULE_OBSERVABILITY_CLICKHOUSE_DATABASE", "otel_never_migrated")
 	err := run(context.Background(), []string{"serve"}, &bytes.Buffer{})
 	if err == nil || !strings.Contains(err.Error(), "run amp-observability migrate") {
