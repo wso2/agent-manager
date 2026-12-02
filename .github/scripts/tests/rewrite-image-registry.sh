@@ -82,7 +82,7 @@ instrumentation:
   imageRepository: ghcr.io/wso2/amp-python-instrumentation-provider
 shadowRunner:
   image:
-    repository: ghcr.io/wso2/amp-shadow-runner
+    repository: ghcr.io/wso2/amp-agent-discovery-scanner
 YAML
 }
 
@@ -107,7 +107,7 @@ assert_contains "a name that only starts with ours is left alone" "$V" "ghcr.io/
 assert_contains "third-party thunder is left alone" "$V" "ghcr.io/thunder-id"
 assert_contains "third-party openchoreo is left alone" "$V" "ghcr.io/openchoreo/buildpack/ballerina:18"
 assert_contains "the instrumentation provider stays public" "$V" "ghcr.io/wso2/amp-python-instrumentation-provider"
-assert_contains "the shadow runner stays public" "$V" "ghcr.io/wso2/amp-shadow-runner"
+assert_contains "the agent discovery scanner stays public" "$V" "ghcr.io/wso2/amp-agent-discovery-scanner"
 # Anchored: amp-api-client legitimately still starts with this prefix, so only
 # an exact end-of-value match means a first-party image was missed.
 assert_absent_re "no first-party image is left on the old prefix" "$V" "ghcr\\.io/wso2/amp-api$"

@@ -20,9 +20,9 @@
 # is first-party. It runs as an init container in namespaces OpenChoreo creates
 # at deploy time, where no pull secret can be placed ahead of the pod, so it
 # stays on the public registry. See the instrumentation catalog guide for the
-# supported way to mirror it. amp-shadow-runner is out of scope too: it is not
+# supported way to mirror it. amp-agent-discovery-scanner is out of scope too: it is not
 # in the images list, because the customer's own machine pulls it with no
-# sign-in, so it always stays public (shadow_runner_image_release.yaml).
+# sign-in, so it always stays public (agent_discovery_scanner_image_release.yaml).
 set -euo pipefail
 
 FROM="${1:?usage: rewrite-image-registry.sh <from-prefix> <to-prefix>}"

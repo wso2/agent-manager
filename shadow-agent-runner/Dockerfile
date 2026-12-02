@@ -49,7 +49,7 @@ FROM public.ecr.aws/docker/library/python:3.12-slim
 ARG VERSION=0.0.0-dev
 
 LABEL org.opencontainers.image.source="https://github.com/wso2/agent-manager"
-LABEL org.opencontainers.image.title="amp-shadow-runner"
+LABEL org.opencontainers.image.title="amp-agent-discovery-scanner"
 LABEL org.opencontainers.image.description="WSO2 Agent Manager shadow agent runner: finds AI agents in source code repositories"
 LABEL org.opencontainers.image.licenses="Apache-2.0"
 LABEL org.opencontainers.image.version="${VERSION}"

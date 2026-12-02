@@ -58,7 +58,7 @@ func (s *stubScanTokenIssuer) IssueScanToken(ctx context.Context, ouID string) (
 func shadowRunner(issuer ShadowScanTokenIssuer) ShadowScanRunner {
 	return ShadowScanRunner{
 		Enabled: true, Issuer: issuer, ClientID: ssClientID, AMPURL: "https://amp.example.com",
-		Image: "ghcr.io/wso2/amp-shadow-runner:v1.1.0",
+		Image: "ghcr.io/wso2/amp-agent-discovery-scanner:v1.1.0",
 	}
 }
 
@@ -113,7 +113,7 @@ func TestShadowCreateRunnerScan_CreatesPendingScanAndReturnsParts(t *testing.T) 
 	assert.Equal(t, shadowScanTestToken, got.Token)
 	assert.Equal(t, exp, got.ExpiresAt)
 	assert.Equal(t, "https://amp.example.com", got.AMPURL)
-	assert.Equal(t, "ghcr.io/wso2/amp-shadow-runner:v1.1.0", got.Image)
+	assert.Equal(t, "ghcr.io/wso2/amp-agent-discovery-scanner:v1.1.0", got.Image)
 
 	require.Len(t, rec.events, 2, "intent and outcome")
 	assert.Equal(t, audit.ActionShadowScanTokenIssue, rec.events[0].Action)
@@ -157,7 +157,7 @@ func TestShadowCreateRunnerScan_WithoutDirectUploadIssuesNoToken(t *testing.T) {
 	assert.Empty(t, got.Token)
 	assert.True(t, got.ExpiresAt.IsZero())
 	assert.Equal(t, "https://amp.example.com", got.AMPURL)
-	assert.Equal(t, "ghcr.io/wso2/amp-shadow-runner:v1.1.0", got.Image)
+	assert.Equal(t, "ghcr.io/wso2/amp-agent-discovery-scanner:v1.1.0", got.Image)
 	require.Len(t, rec.events, 1, "one semantic record replaces the route's token-issue envelope")
 	assert.Equal(t, audit.ActionShadowScanCreate, rec.events[0].Action)
 	assert.Equal(t, shadowTestOU, rec.events[0].OUID)
@@ -251,7 +251,7 @@ func TestShadowCreateRunnerScan_NotSetUp(t *testing.T) {
 	source := models.ShadowConnection{ID: uuid.New(), OUID: shadowTestOU, Provider: models.ShadowProviderGitHub}
 	idp := config.IDPConfig{TokenURL: "https://idp.example.com/oauth2/token", ClientID: btClientID, ClientSecret: "s"}
 	on := config.ShadowRunnerConfig{
-		Enabled: true, ClientID: ssClientID, ClientSecret: "scan-secret", Image: "ghcr.io/wso2/amp-shadow-runner:v1.1.0",
+		Enabled: true, ClientID: ssClientID, ClientSecret: "scan-secret", Image: "ghcr.io/wso2/amp-agent-discovery-scanner:v1.1.0",
 	}
 	audience := config.KeyManagerConfigurations{Audience: []string{btClientID, ssClientID}}
 	with := func(edit func(*config.Config)) config.Config {

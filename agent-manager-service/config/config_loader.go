@@ -695,11 +695,11 @@ func validateBuildClientConfig(cfg *Config, r *configReader) {
 	}
 }
 
-// shadowRunnerRepository is where shadow_runner_image_release.yaml publishes the
+// shadowRunnerRepository is where agent_discovery_scanner_image_release.yaml publishes the
 // runner image, always on the public registry.
-const shadowRunnerRepository = "ghcr.io/wso2/amp-shadow-runner"
+const shadowRunnerRepository = "ghcr.io/wso2/amp-agent-discovery-scanner"
 
-// shadowRunnerVersion is the runner's own version, "shadow-runner".version in
+// shadowRunnerVersion is the runner's own version, "agent-discovery-scanner".version in
 // .github/release-config.json (a test keeps the two equal), which the Helm
 // chart pins too. It is not this service's version: the runner is released on
 // its own, so every Agent Manager release can use the same image.

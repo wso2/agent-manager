@@ -728,7 +728,7 @@ type ShadowRunnerConfig struct {
 	// ClientSecret is that client's secret (AMP_SHADOW_RUNNER_CLIENT_SECRET).
 	ClientSecret string `json:"-"`
 	// Image is the scan command's container image (AMP_SHADOW_RUNNER_IMAGE).
-	// Unset, a published build gives ghcr.io/wso2/amp-shadow-runner tagged with
+	// Unset, a published build gives ghcr.io/wso2/amp-agent-discovery-scanner tagged with
 	// the runner's own pinned version; any other build gives empty, which keeps
 	// scan commands off.
 	Image string

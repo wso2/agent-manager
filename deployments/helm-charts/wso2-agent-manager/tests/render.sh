@@ -578,18 +578,18 @@ fi
 
 # --- shadow runner image -----------------------------------------------------
 # The scan command names the runner's own version on the public registry: the
-# version shadow_runner_image_release.yaml publishes from release-config.json.
+# version agent_discovery_scanner_image_release.yaml publishes from release-config.json.
 # A chart pin that differs from it names an image nobody publishes.
 RUNNER_CONFIG="$CHART_DIR/../../../.github/release-config.json"
-RUNNER_VERSION="$(jq -r '.["shadow-runner"].version // empty' "$RUNNER_CONFIG")"
+RUNNER_VERSION="$(jq -r '.["agent-discovery-scanner"].version // empty' "$RUNNER_CONFIG")"
 if [[ -n "$RUNNER_VERSION" ]]; then
   printf 'ok   - release-config.json names the runner version (%s)\n' "$RUNNER_VERSION"
 else
-  printf 'FAIL - no "shadow-runner".version in %s\n' "$RUNNER_CONFIG"
+  printf 'FAIL - no "agent-discovery-scanner".version in %s\n' "$RUNNER_CONFIG"
   FAILURES=$((FAILURES + 1))
 fi
 assert_cm "the scan command uses the runner version release-config.json publishes" \
-  AMP_SHADOW_RUNNER_IMAGE "ghcr.io/wso2/amp-shadow-runner:${RUNNER_VERSION}"
+  AMP_SHADOW_RUNNER_IMAGE "ghcr.io/wso2/amp-agent-discovery-scanner:${RUNNER_VERSION}"
 SCHEMA_RUNNER_TAG="$(jq -r '.properties.agentManagerService.properties.config.properties.shadowRunner.properties.image.properties.tag.default' "$CHART_DIR/values.schema.json")"
 if [[ "$SCHEMA_RUNNER_TAG" == "$RUNNER_VERSION" ]]; then
   printf 'ok   - the schema default runner tag matches release-config.json\n'
@@ -601,13 +601,13 @@ fi
 # The customer's machine pulls it with no sign-in, so a private registry for the
 # chart's other images must not move it.
 assert_cm "the runner image stays public with global.ampImageRegistry" AMP_SHADOW_RUNNER_IMAGE \
-  "ghcr.io/wso2/amp-shadow-runner:${RUNNER_VERSION}" \
+  "ghcr.io/wso2/amp-agent-discovery-scanner:${RUNNER_VERSION}" \
   --set global.ampImageRegistry=registry.example.com/my-org
 assert_cm "the runner image can be mirrored" AMP_SHADOW_RUNNER_IMAGE \
-  "registry.example.com/my-org/amp-shadow-runner:${RUNNER_VERSION}" \
-  --set agentManagerService.config.shadowRunner.image.repository=registry.example.com/my-org/amp-shadow-runner
+  "registry.example.com/my-org/amp-agent-discovery-scanner:${RUNNER_VERSION}" \
+  --set agentManagerService.config.shadowRunner.image.repository=registry.example.com/my-org/amp-agent-discovery-scanner
 assert_cm "the runner image tag can be set" AMP_SHADOW_RUNNER_IMAGE \
-  "ghcr.io/wso2/amp-shadow-runner:0.2.0" \
+  "ghcr.io/wso2/amp-agent-discovery-scanner:0.2.0" \
   --set agentManagerService.config.shadowRunner.image.tag=0.2.0
 
 # Source code scans work on a fresh install, and an install can turn them off.

@@ -891,14 +891,14 @@
                   "description": "The scan command's container image (AMP_SHADOW_RUNNER_IMAGE). The customer's machine pulls it, not the cluster, so it stays on the public registry and needs no sign-in: global.ampImageRegistry does not apply. The tag is the runner's own version, not the release's. A mirror can set repository and tag.",
                   "properties": {
                     "repository": {
-                      "default": "ghcr.io/wso2/amp-shadow-runner",
+                      "default": "ghcr.io/wso2/amp-agent-discovery-scanner",
                       "description": "Container image repository",
                       "title": "repository",
                       "type": "string"
                     },
                     "tag": {
                       "default": "0.1.0",
-                      "description": "The runner's own version (\"shadow-runner\" in .github/release-config.json), not the release's. Required.",
+                      "description": "The runner's own version (\"agent-discovery-scanner\" in .github/release-config.json), not the release's. Required.",
                       "minLength": 1,
                       "title": "tag",
                       "type": "string"

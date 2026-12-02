@@ -168,7 +168,7 @@ func TestShadowRunnerClientConflicts(t *testing.T) {
 
 func TestShadowRunnerImage(t *testing.T) {
 	// Published builds get the runner's own version, never their own tag.
-	pinned := "ghcr.io/wso2/amp-shadow-runner:" + shadowRunnerVersion
+	pinned := "ghcr.io/wso2/amp-agent-discovery-scanner:" + shadowRunnerVersion
 	tests := []struct {
 		name    string
 		env     string
@@ -176,7 +176,7 @@ func TestShadowRunnerImage(t *testing.T) {
 		want    string
 	}{
 		{name: "the env wins, trimmed", env: " registry.example/r:1 ", version: "v1.1.0", want: "registry.example/r:1"},
-		{name: "the env wins on a source build", env: "amp-shadow-runner:dev", version: "dev", want: "amp-shadow-runner:dev"},
+		{name: "the env wins on a source build", env: "amp-agent-discovery-scanner:dev", version: "dev", want: "amp-agent-discovery-scanner:dev"},
 		{name: "release", version: "v1.1.0", want: pinned},
 		{name: "release candidate", version: "v1.1.0-rc1", want: pinned},
 		{name: "calendar release", env: "   ", version: "v2026.11.0", want: pinned},
@@ -200,7 +200,7 @@ func TestShadowRunnerImage(t *testing.T) {
 	}
 }
 
-// The pinned version must be the one shadow_runner_image_release.yaml publishes,
+// The pinned version must be the one agent_discovery_scanner_image_release.yaml publishes,
 // or a published build names an image that does not exist.
 func TestShadowRunnerVersionMatchesReleaseConfig(t *testing.T) {
 	data, err := os.ReadFile(filepath.Join("..", "..", ".github", "release-config.json"))
@@ -210,13 +210,13 @@ func TestShadowRunnerVersionMatchesReleaseConfig(t *testing.T) {
 	var cfg struct {
 		ShadowRunner struct {
 			Version string `json:"version"`
-		} `json:"shadow-runner"`
+		} `json:"agent-discovery-scanner"`
 	}
 	if err := json.Unmarshal(data, &cfg); err != nil {
 		t.Fatalf("parse release-config.json: %v", err)
 	}
 	if cfg.ShadowRunner.Version != shadowRunnerVersion {
-		t.Errorf("shadowRunnerVersion = %q, but release-config.json \"shadow-runner\".version = %q; bump them together",
+		t.Errorf("shadowRunnerVersion = %q, but release-config.json \"agent-discovery-scanner\".version = %q; bump them together",
 			shadowRunnerVersion, cfg.ShadowRunner.Version)
 	}
 }

@@ -27,7 +27,7 @@
     }
   ],
 
-  "shadow-runner": {
+  "agent-discovery-scanner": {
     "version": "0.1.0"
   },
 

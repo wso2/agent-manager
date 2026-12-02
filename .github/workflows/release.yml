@@ -404,17 +404,17 @@ jobs:
             TRACELOOP_VERSION=${{ matrix.image.traceloop_version }}
 
   # The scan runner has its own version and always goes to the public registry
-  # (see shadow_runner_image_release.yaml). This makes sure the version the
+  # (see agent_discovery_scanner_image_release.yaml). This makes sure the version the
   # release's chart pins exists; a version published before is left as it is.
-  release-shadow-runner:
-    name: Shadow Runner Image
+  release-agent-discovery-scanner:
+    name: Agent Discovery Scanner Image
     needs: prepare-release
     permissions:
       contents: read
       packages: write
     # No secrets: it pushes to ghcr.io with this run's GITHUB_TOKEN, never with
     # REGISTRY_* (which may belong to a private registry).
-    uses: ./.github/workflows/shadow_runner_image_release.yaml
+    uses: ./.github/workflows/agent_discovery_scanner_image_release.yaml
     with:
       branch: amp/v${{ inputs.target_version }}
 
@@ -622,7 +622,7 @@ jobs:
         prepare-release,
         build-images,
         build-python-instrumentation-provider-images,
-        release-shadow-runner,
+        release-agent-discovery-scanner,
         package-charts,
       ]
     runs-on:
@@ -698,7 +698,7 @@ jobs:
           } >> $GITHUB_OUTPUT
         env:
           VERSION: ${{ inputs.target_version }}
-          RUNNER_IMAGE: ${{ needs.release-shadow-runner.outputs.image }}
+          RUNNER_IMAGE: ${{ needs.release-agent-discovery-scanner.outputs.image }}
           # The published URLs follow the repository, not REGISTRY_ORG, which
           # names a registry namespace and need not match the GitHub owner.
           REPO_OWNER: ${{ github.repository_owner }}

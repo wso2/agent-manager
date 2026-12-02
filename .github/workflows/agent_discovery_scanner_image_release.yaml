@@ -1,8 +1,8 @@
-name: AMP Shadow Runner Image Release
+name: AMP Agent Discovery Scanner Image Release
 
 # Publishes the source code scan runner of Shadow Agent Discovery as
-#   ghcr.io/wso2/amp-shadow-runner:<version>
-# where <version> is "shadow-runner".version in .github/release-config.json at
+#   ghcr.io/wso2/amp-agent-discovery-scanner:<version>
+# where <version> is "agent-discovery-scanner".version in .github/release-config.json at
 # the ref being built. The runner has its own version, separate from the
 # product's, so every product release (including builds whose other images go
 # to a private registry) can pin the same public image, and older versions stay
@@ -41,7 +41,7 @@ on:
         description: "The runner image this ref pins, published by this run or before it; empty when the ref names no runner version"
         value: ${{ jobs.resolve.outputs.image }}
 
-run-name: AMP Shadow Runner Image Release ${{ inputs.version || 'from config' }} (from ${{ inputs.branch }})
+run-name: AMP Agent Discovery Scanner Image Release ${{ inputs.version || 'from config' }} (from ${{ inputs.branch }})
 
 env:
   # Deliberately NOT following vars.AMP_REGISTRY. The scan command runs on the
@@ -50,8 +50,8 @@ env:
   # other images go to a private registry.
   REGISTRY: ghcr.io
   REGISTRY_ORG: wso2
-  IMAGE_NAME: amp-shadow-runner
-  # Only this repository can push to ghcr.io/wso2/amp-shadow-runner.
+  IMAGE_NAME: amp-agent-discovery-scanner
+  # Only this repository can push to ghcr.io/wso2/amp-agent-discovery-scanner.
   PUBLISHING_REPOSITORY: wso2/agent-manager
 
 # Default token scope is read-only; jobs that publish request what they need.
@@ -79,7 +79,7 @@ jobs:
           EXPECTED: ${{ inputs.version }}
         run: |
           CONFIG_FILE=".github/release-config.json"
-          VERSION=$(jq -r '.["shadow-runner"].version // empty' "$CONFIG_FILE")
+          VERSION=$(jq -r '.["agent-discovery-scanner"].version // empty' "$CONFIG_FILE")
           if [ -z "$VERSION" ]; then
             # A ref from before the runner had its own version (an older
             # release or patch branch) ships the runner with its product
@@ -145,7 +145,7 @@ jobs:
       - codebuild-wso2_agent-manager-${{ github.run_id }}-${{ github.run_attempt }}
     # Two runs for the same version must not race to push it.
     concurrency:
-      group: amp-shadow-runner-${{ needs.resolve.outputs.version }}
+      group: amp-agent-discovery-scanner-${{ needs.resolve.outputs.version }}
       cancel-in-progress: false
     permissions:
       contents: read
