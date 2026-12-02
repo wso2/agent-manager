@@ -202,7 +202,7 @@ func TestBudgetMessages_PatternCatchesAPIWording(t *testing.T) {
 		"warnings.channels takes 1-20 channels.",
 		"limit.blockAt applies only to the block action.",
 		"groupBy must be one of project, agent.",
-		"apiVersion must be gateway.api-platform.choreolabs.com/v1.",
+		"apiVersion must be ai-control-plane.choreolabs.com/v1.",
 		"An llmProvider filter needs an id.",
 	} {
 		assert.Regexp(t, apiWording, old)

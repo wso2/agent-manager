@@ -306,7 +306,7 @@ func TestBudgetService_CreateStoresTheBudgetKindWithDefaults(t *testing.T) {
 	stored, err := json.Marshal(gwmodels.NewBudgetDocument(b.Name, b.Configuration))
 	require.NoError(t, err)
 	assert.JSONEq(t, `{
-		"apiVersion": "gateway.api-platform.choreolabs.com/v1", "kind": "Budget",
+		"apiVersion": "ai-control-plane.choreolabs.com/v1", "kind": "Budget",
 		"metadata": {"name": "api-platform-per-agent-openai"},
 		"spec": {
 		"displayName": "API Platform, per agent on OpenAI",
@@ -528,7 +528,7 @@ func TestBuildBudgetKind(t *testing.T) {
 
 	full, err := json.Marshal(BuildBudgetKind("api-platform-per-agent-openai", budgetTestOrgName, cfg, false))
 	require.NoError(t, err)
-	assert.Contains(t, string(full), `"apiVersion":"gateway.api-platform.choreolabs.com/v1","kind":"Budget","metadata":{"name":"api-platform-per-agent-openai","annotations":{"gateway.api-platform.wso2.com/org-id":"wso2"}}`)
+	assert.Contains(t, string(full), `"apiVersion":"ai-control-plane.choreolabs.com/v1","kind":"Budget","metadata":{"name":"api-platform-per-agent-openai","annotations":{"gateway.api-platform.wso2.com/org-id":"wso2"}}`)
 	assert.Contains(t, string(full), `"displayName":"API Platform, per agent on OpenAI"`)
 	assert.Contains(t, string(full), `"warnings"`)
 
@@ -543,7 +543,7 @@ func TestBuildBudgetKind(t *testing.T) {
 
 func TestGatewayBudgetConfigMapsTheKindsSpec(t *testing.T) {
 	cfg, err := gatewayBudgetConfig("research-monthly", json.RawMessage(`{
-		"apiVersion": "gateway.api-platform.choreolabs.com/v1", "kind": "Budget",
+		"apiVersion": "ai-control-plane.choreolabs.com/v1", "kind": "Budget",
 		"metadata": {"name": "research-monthly"},
 		"spec": {
 			"limit": {"amount": "500.00", "period": "month", "action": "block", "blockAt": 95, "splitBy": {"type": "agent"}},

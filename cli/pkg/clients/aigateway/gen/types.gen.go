@@ -259,13 +259,13 @@ func (e AgentModelConfigDocumentKind) Valid() bool {
 
 // Defines values for BudgetApiVersion.
 const (
-	GatewayApiPlatformChoreolabsComv1 BudgetApiVersion = "gateway.api-platform.choreolabs.com/v1"
+	BudgetApiVersionAiControlPlaneChoreolabsComv1 BudgetApiVersion = "ai-control-plane.choreolabs.com/v1"
 )
 
 // Valid indicates whether the value is a known member of the BudgetApiVersion enum.
 func (e BudgetApiVersion) Valid() bool {
 	switch e {
-	case GatewayApiPlatformChoreolabsComv1:
+	case BudgetApiVersionAiControlPlaneChoreolabsComv1:
 		return true
 	default:
 		return false
@@ -1060,13 +1060,13 @@ func (e McpProxyDocumentKind) Valid() bool {
 
 // Defines values for McpProxyScopeDocumentApiVersion.
 const (
-	McpProxyScopeDocumentApiVersionAiControlPlaneChoreolabsComv1 McpProxyScopeDocumentApiVersion = "ai-control-plane.choreolabs.com/v1"
+	AiControlPlaneChoreolabsComv1 McpProxyScopeDocumentApiVersion = "ai-control-plane.choreolabs.com/v1"
 )
 
 // Valid indicates whether the value is a known member of the McpProxyScopeDocumentApiVersion enum.
 func (e McpProxyScopeDocumentApiVersion) Valid() bool {
 	switch e {
-	case McpProxyScopeDocumentApiVersionAiControlPlaneChoreolabsComv1:
+	case AiControlPlaneChoreolabsComv1:
 		return true
 	default:
 		return false

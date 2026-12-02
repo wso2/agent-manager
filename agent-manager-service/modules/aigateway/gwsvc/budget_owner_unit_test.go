@@ -221,7 +221,7 @@ func TestGatewayResourceSync_ABudgetNamingAnotherOrganizationFails(t *testing.T)
 	}
 	withOrg := func(id, name, org string) gwmodels.GatewayResourceItem {
 		doc, _ := json.Marshal(map[string]any{
-			"apiVersion": "gateway.api-platform.choreolabs.com/v1", "kind": "Budget",
+			"apiVersion": "ai-control-plane.choreolabs.com/v1", "kind": "Budget",
 			"metadata": map[string]any{"name": name, "annotations": map[string]string{AnnotationOrgID: org}},
 			"spec":     map[string]any{},
 		})
@@ -282,7 +282,7 @@ func TestGatewayResourceSync_TheProjectAnnotationOwnsNothing(t *testing.T) {
 	platform := &gwtest.Core{} // a project lookup would panic
 	annotated := func(id, name, project string, filters ...map[string]any) gwmodels.GatewayResourceItem {
 		doc, _ := json.Marshal(map[string]any{
-			"apiVersion": "gateway.api-platform.choreolabs.com/v1", "kind": "Budget",
+			"apiVersion": "ai-control-plane.choreolabs.com/v1", "kind": "Budget",
 			"metadata": map[string]any{
 				"name": name, "annotations": map[string]string{AnnotationProjectID: project},
 			},

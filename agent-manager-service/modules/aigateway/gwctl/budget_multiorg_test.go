@@ -32,12 +32,12 @@ import (
 // Two organizations, each with its own token and gateway, through the whole server.
 
 func moBudgetBody(name, amount string) string {
-	return fmt.Sprintf(`{"apiVersion":"gateway.api-platform.choreolabs.com/v1","kind":"Budget","metadata":{"name":%q},`+
+	return fmt.Sprintf(`{"apiVersion":"ai-control-plane.choreolabs.com/v1","kind":"Budget","metadata":{"name":%q},`+
 		`"spec":{"displayName":%q,"limit":{"amount":%q,"period":"month","action":"allow"}}}`, name, name, amount)
 }
 
 func moResourcesBody(name string) string {
-	return fmt.Sprintf(`{"complete":false,"resources":[{"dpid":"d1","configuration":{"apiVersion":"gateway.api-platform.choreolabs.com/v1",`+
+	return fmt.Sprintf(`{"complete":false,"resources":[{"dpid":"d1","configuration":{"apiVersion":"ai-control-plane.choreolabs.com/v1",`+
 		`"kind":"Budget","metadata":{"name":%q},"spec":{"limit":{"amount":"50","period":"month","action":"allow"}}}}],"deleted":[]}`, name)
 }
 
