@@ -29,6 +29,7 @@ import {
   type PluginManifest,
   type ResourceSummaryState,
 } from "@agent-management-platform/types";
+import { comingSoon } from "@agent-management-platform/views";
 import { generatePath, useParams } from "react-router-dom";
 import { useListEvaluators } from "@agent-management-platform/api-client";
 
@@ -147,10 +148,9 @@ export const evalPlugin: PluginManifest = {
       placeholder: true,
       level: "org",
       path: orgNav.monitors.path,
-      load: () =>
-        import("@agent-management-platform/views").then((m) => ({
-          default: m.comingSoon("Monitors"),
-        })),
+      // Imported statically: the shell already loads the views library, and a dynamic
+      // import() of that whole library splits it into chunks that load in a cycle.
+      load: () => Promise.resolve({ default: comingSoon("Monitors") }),
     },
     {
       type: "nav-item",

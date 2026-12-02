@@ -1,7 +1,7 @@
 /**
- * Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs LLC licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
  * in compliance with the License.
  * You may obtain a copy of the License at
@@ -16,24 +16,42 @@
  * under the License.
  */
 
+import { render, screen } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it } from "vitest";
+import type { PluginRouteContribution } from "@agent-management-platform/types";
 import { logsPlugin } from "./plugin";
 
 describe("logsPlugin", () => {
+  const byId = Object.fromEntries(logsPlugin.contributions.map((c) => [c.id, c]));
+
   it("owns the org-wide Logs menu item, locked, with a coming-soon page behind it", () => {
-    const byId = Object.fromEntries(logsPlugin.contributions.map((c) => [c.id, c]));
     expect(byId["org-coming-soon-nav"]).toMatchObject({
       type: "nav-item",
       level: "org",
       section: "observability",
       label: "Logs",
       locked: true,
+      placeholder: true,
       route: { path: "/org/:orgId/logs" },
     });
     expect(byId["org-coming-soon-page"]).toMatchObject({
       type: "route",
       level: "org",
+      placeholder: true,
       path: "/org/:orgId/logs",
     });
+  });
+
+  it("loads the coming-soon page without a further chunk", async () => {
+    const route = byId["org-coming-soon-page"] as PluginRouteContribution;
+    const { default: Page } = await route.load();
+    render(
+      <MemoryRouter>
+        <Page />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByText("Logs is on its way. Check back in a later release."))
+      .toBeInTheDocument();
   });
 });

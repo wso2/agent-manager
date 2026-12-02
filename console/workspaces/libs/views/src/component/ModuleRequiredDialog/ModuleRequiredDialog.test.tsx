@@ -60,21 +60,54 @@ describe("ModuleRequiredDialog", () => {
     );
   });
 
-  it("says a page is not enabled when its module already is", () => {
-    render(
-      <MemoryRouter>
-        <ModuleRequiredDialog
-          itemLabel="Evaluators"
-          module="Obs"
-          adds={[]}
-          reason="page-not-enabled"
-          onClose={() => {}}
-        />
-      </MemoryRouter>,
-    );
-    expect(screen.getByRole("dialog", { name: "Evaluators is not enabled" })).toBeInTheDocument();
-    expect(screen.getByText(/Evaluators is part of the Obs module, but/)).toBeInTheDocument();
-    expect(screen.queryByText(/The Obs module is not enabled/)).not.toBeInTheDocument();
+  it("does not ask for a module that is already on to be enabled", () => {
+    const { docsUrl } = globalConfig;
+    globalConfig.docsUrl = "https://docs.example.com";
+    try {
+      render(
+        <MemoryRouter>
+          <ModuleRequiredDialog
+            itemLabel="Evaluators"
+            module="Obs"
+            adds={[]}
+            reason="page-unavailable"
+            onClose={() => {}}
+          />
+        </MemoryRouter>,
+      );
+      expect(screen.getByRole("dialog", { name: "Evaluators is not available" })).toBeInTheDocument();
+      expect(
+        screen.getByText(/The Obs module is enabled, but Evaluators is not available/),
+      ).toBeInTheDocument();
+      expect(screen.getByText(/your account may not have access/)).toBeInTheDocument();
+      expect(screen.queryByRole("link", { name: /How to enable/ })).toBeNull();
+    } finally {
+      globalConfig.docsUrl = docsUrl;
+    }
+  });
+
+  it("links to the docs page on enabling the module", () => {
+    const { docsUrl } = globalConfig;
+    globalConfig.docsUrl = "https://docs.example.com/";
+    try {
+      render(
+        <MemoryRouter>
+          <ModuleRequiredDialog
+            itemLabel="Logs"
+            module="Obs"
+            adds={[]}
+            docsPath="/obs/enable/"
+            onClose={() => {}}
+          />
+        </MemoryRouter>,
+      );
+      expect(screen.getByRole("link", { name: "How to enable Obs" })).toHaveAttribute(
+        "href",
+        "https://docs.example.com/obs/enable/",
+      );
+    } finally {
+      globalConfig.docsUrl = docsUrl;
+    }
   });
 
   it("highlights the chip named by `highlight` when it differs from the item", () => {

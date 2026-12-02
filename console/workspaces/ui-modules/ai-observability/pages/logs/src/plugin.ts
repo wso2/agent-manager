@@ -27,6 +27,7 @@ import {
   type PluginActivationState,
   type PluginManifest,
 } from "@agent-management-platform/types";
+import { comingSoon } from "@agent-management-platform/views";
 
 const orgNav = absoluteRouteMap.children.org.children;
 const observability =
@@ -58,10 +59,9 @@ export const logsPlugin: PluginManifest = {
       placeholder: true,
       level: "org",
       path: orgNav.logs.path,
-      load: () =>
-        import("@agent-management-platform/views").then((m) => ({
-          default: m.comingSoon("Logs"),
-        })),
+      // Imported statically: the shell already loads the views library, and a dynamic
+      // import() of that whole library splits it into chunks that load in a cycle.
+      load: () => Promise.resolve({ default: comingSoon("Logs") }),
     },
     {
       type: "nav-item",

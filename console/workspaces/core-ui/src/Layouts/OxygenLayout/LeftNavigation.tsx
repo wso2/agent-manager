@@ -139,7 +139,7 @@ function NavigationTooltip({
 /** Why the item's page is not available, for the dialog's wording. */
 const requirementReason = (requires?: PluginNavRequirement) => {
   if (requires?.type === "ui-module") return "not-installed";
-  return requires?.pageOnly ? "page-not-enabled" : "not-enabled";
+  return requires?.pageOnly ? "page-unavailable" : "not-enabled";
 };
 
 /** An item whose feature needs a module that isn't on or installed: it opens the dialog. */

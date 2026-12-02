@@ -73,7 +73,7 @@ export function ModuleRequiredDialog(props: ModuleRequiredDialogProps) {
   const { itemLabel, module, adds, docsPath, reason = "not-enabled", setupHref, highlight } =
     open ? props : lastShown.current;
   const { onClose } = props;
-  const docsLabel = moduleDocsLabel(reason, module, itemLabel);
+  const docsLabel = moduleDocsLabel(reason, module);
   const docsHref = globalConfig?.docsUrl && docsLabel
     ? `${globalConfig.docsUrl.replace(/\/+$/, "")}${docsPath ?? "/"}`
     : undefined;

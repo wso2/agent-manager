@@ -65,6 +65,11 @@ export const AddNewProject: React.FC = () => {
     { orgId: orgId ?? '' }
   ));
 
+  const createdReturnTo = useReturnTo(generatePath(
+    absoluteRouteMap.children.org.children.home.path,
+    { orgId: orgId ?? '' }
+  ));
+
   const handleCancel = useCallback(() => {
     allowNavigation(() => navigate(returnTo));
   }, [allowNavigation, navigate, returnTo]);
@@ -89,11 +94,9 @@ export const AddNewProject: React.FC = () => {
       onSuccess: () => {
         resetDirty();
         clearErrors();
-        // Back to Home, where the new project is ready for its first agent.
-        allowNavigation(() => navigate(generatePath(
-          absoluteRouteMap.children.org.children.home.path,
-          { orgId: params.orgName ?? '' }
-        )));
+        // Back to the page the form was opened from; Home when it was opened directly,
+        // where the new project is ready for its first agent.
+        allowNavigation(() => navigate(createdReturnTo));
       },
       onError: (e: unknown) => {
         // eslint-disable-next-line no-console
@@ -101,7 +104,7 @@ export const AddNewProject: React.FC = () => {
       }
     });
   }, [formData, validateForm, createProject,
-    navigate, allowNavigation, params.orgName,
+    navigate, allowNavigation, createdReturnTo,
     resetDirty, clearErrors, errors]);
 
   if (!canWrite) {

@@ -29,6 +29,7 @@ import {
   type PluginManifest,
 } from "@agent-management-platform/types";
 import { useUIManifest } from "@agent-management-platform/api-client";
+import { comingSoon } from "@agent-management-platform/views";
 
 const orgNav = absoluteRouteMap.children.org.children;
 const observability =
@@ -59,10 +60,9 @@ export const tracesPlugin: PluginManifest = {
       placeholder: true,
       level: "org",
       path: orgNav.traces.path,
-      load: () =>
-        import("@agent-management-platform/views").then((m) => ({
-          default: m.comingSoon("Traces"),
-        })),
+      // Imported statically: the shell already loads the views library, and a dynamic
+      // import() of that whole library splits it into chunks that load in a cycle.
+      load: () => Promise.resolve({ default: comingSoon("Traces") }),
     },
     {
       type: "nav-item",

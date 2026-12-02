@@ -144,9 +144,10 @@ export type PluginNavRequirement =
        */
       docsPath?: string;
       /**
-       * The module is on and only this page is left out of what the server serves. The
-       * dialog then says the page is not enabled, instead of sending an administrator
-       * to enable a module that already is. Set by the shell.
+       * The module is on and only this page is left out of what the server serves, which
+       * lists only the pages the signed-in user may open. The dialog then says the page
+       * is not available (turned off, or not this user's to see), instead of sending an
+       * administrator to enable a module that already is. Set by the shell.
        */
       pageOnly?: boolean;
     }

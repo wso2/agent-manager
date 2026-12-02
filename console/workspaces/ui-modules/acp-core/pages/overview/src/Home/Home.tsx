@@ -36,6 +36,7 @@ import { Bot, Cpu, Lock, Network, Plug } from "@wso2/oxygen-ui-icons-react";
 import { useAuthHooks } from "@agent-management-platform/auth";
 import { HostingDiagram, type HostingVariant } from "./HostingDiagram";
 import { ProjectPickerDialog } from "./ProjectPickerDialog";
+import { prefersReducedMotion } from "../OrganizationOverview/motion";
 import { useListAllProjects, useListOrgAgents } from "@agent-management-platform/api-client";
 import { useResourceAccess } from "@agent-management-platform/feature-management";
 import {
@@ -484,7 +485,11 @@ export const Home: React.FC = () => {
             </Stack>
 
             {/* The section's top gap lives inside the Collapse so it animates with it. */}
-            <Collapse in={kind === "agent"} timeout="auto" unmountOnExit>
+            <Collapse
+              in={kind === "agent"}
+              timeout={prefersReducedMotion() ? 0 : "auto"}
+              unmountOnExit
+            >
               <Stack spacing={1.5} sx={{ pt: 3 }}>
                 <Typography variant="caption" sx={sectionLabelSx}>
                   2 · Who manages the runtime?

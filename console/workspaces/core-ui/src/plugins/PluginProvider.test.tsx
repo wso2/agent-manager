@@ -565,6 +565,25 @@ describe("locked items of a plugin that is off", () => {
     ]);
   });
 
+  it("does not ask for the module a plugin requires when that module is already on", () => {
+    // Gateway is on (its extras page is served); the gw-pages plugin is left out and
+    // names Gateway as what it requires, as a plugin served by another module does.
+    manifest.current = {
+      data: { pages: [pluginKey("gateway", "gw-extra")] },
+      isError: false,
+      isPending: false,
+    };
+    const gateway = gatewayModule();
+    gateway.plugins[0].requires = { type: "config-module", module: "Gateway", docsPath: "/gw/" };
+    render(<Host modules={[coreModule(), gateway]} />);
+    expect(snapshot().lockedNav).toEqual([
+      {
+        label: "Gateways",
+        requires: { type: "config-module", module: "Gateway", docsPath: "/gw/", pageOnly: true },
+      },
+    ]);
+  });
+
   it("serves no off page to a user the route's own hook turns away", () => {
     listed();
     const pluginFlag = createFlag(false);

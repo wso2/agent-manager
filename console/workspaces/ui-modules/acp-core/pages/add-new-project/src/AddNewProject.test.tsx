@@ -118,7 +118,7 @@ describe("AddNewProject", () => {
     expect(idInput()).toHaveValue("");
   });
 
-  it("creates the project with the entered values and goes back to Home", async () => {
+  it("creates the project with the entered values and, opened directly, goes to Home", async () => {
     hoisted.create.mutate.mockImplementation((_body: unknown, opts: MutateOptions) =>
       opts.onSuccess?.({}),
     );
@@ -190,6 +190,19 @@ describe("AddNewProject", () => {
     renderPage();
 
     expect(screen.getByText("Validating name...")).toBeInTheDocument();
+  });
+
+  it("returns to the opening page once the project is created", async () => {
+    hoisted.create.mutate.mockImplementation((_body: unknown, opts: MutateOptions) =>
+      opts.onSuccess?.({}),
+    );
+    renderPage({ from: "/org/acme/projects" });
+
+    fireEvent.change(nameInput(), { target: { value: "Shop" } });
+    await waitFor(() => expect(idInput()).toHaveValue("shop"));
+    fireEvent.click(createButton());
+
+    expect(screen.getByText("at /org/acme/projects")).toBeInTheDocument();
   });
 
   it("returns to the opening page on Cancel", () => {

@@ -238,7 +238,7 @@ function requiredPageFor(
           title={title}
           module={requires.module}
           docsPath={requires.docsPath}
-          reason={requires.pageOnly ? "page-not-enabled" : "not-enabled"}
+          reason={requires.pageOnly ? "page-unavailable" : "not-enabled"}
         />
       ) : (
         <ModuleRequiredPage
@@ -372,6 +372,30 @@ function installPhaseOf(
   const detected = states[installKey(module.id)];
   if (detected === undefined) return "checking";
   return detected ? "installed" : "not-installed";
+}
+
+/**
+ * What a plugin the server's UI manifest leaves out asks for: the module its `requires`
+ * names, else its own module. The manifest lists only the pages the user may open, so
+ * when that module is on anyway the page is marked `pageOnly`: it is turned off or not
+ * this user's to see, and enabling the module would change nothing.
+ */
+function unlistedRequirement(
+  plugin: PluginManifest,
+  module: UIModuleManifest,
+  moduleListed: boolean,
+  namesOn: Set<string>,
+): PluginNavRequirement {
+  const declared = plugin.requires;
+  if (declared && declared.type !== "config-module") return declared;
+  const name = declared?.module ?? module.name;
+  const moduleOn = declared ? namesOn.has(name) : moduleListed;
+  return {
+    type: "config-module",
+    module: name,
+    ...(declared?.docsPath ? { docsPath: declared.docsPath } : {}),
+    ...(moduleOn ? { pageOnly: true } : {}),
+  };
 }
 
 /** Pages run while a module is installed, or still being checked (no flicker). */
@@ -547,6 +571,13 @@ export function PluginProvider({
     const on: PluginManifest[] = [];
     const off: OffPlugin[] = [];
     const unreadable = serverPages === MANIFEST_UNREADABLE;
+    // Modules the server serves pages of, by display name: what a plugin's `requires`
+    // names. One of these is on, so a page it leaves out is not fixed by enabling it.
+    const namesOn = new Set(
+      catalog
+        .filter(({ module }) => !!module.core || moduleEnabledByConfig(disabled, module.id))
+        .map(({ module }) => module.name),
+    );
     for (const { module, plugins } of catalog) {
       const installed = pagesMayRun(phases[module.id] ?? "installed");
       // Core modules cannot be turned off as a whole.
@@ -562,12 +593,7 @@ export function PluginProvider({
             requires: listed
               ? // The server serves the page; the module's backend is not installed.
                 { type: "ui-module", module: module.id, name: module.name }
-              : plugin.requires ?? {
-                  type: "config-module",
-                  module: module.name,
-                  // The module is on; the server leaves out only this plugin's pages.
-                  ...(moduleListed ? { pageOnly: true } : {}),
-                },
+              : unlistedRequirement(plugin, module, moduleListed, namesOn),
           });
         }
       }

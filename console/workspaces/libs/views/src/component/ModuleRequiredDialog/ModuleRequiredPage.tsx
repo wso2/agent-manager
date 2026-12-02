@@ -54,7 +54,7 @@ export function ModuleRequiredPage({
   reason = "not-enabled",
   setupHref,
 }: ModuleRequiredPageProps) {
-  const docsLabel = moduleDocsLabel(reason, module, title);
+  const docsLabel = moduleDocsLabel(reason, module);
   const docsHref = globalConfig?.docsUrl && docsLabel
     ? `${globalConfig.docsUrl.replace(/\/+$/, "")}${docsPath ?? "/"}`
     : undefined;
