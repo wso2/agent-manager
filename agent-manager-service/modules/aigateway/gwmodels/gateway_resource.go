@@ -47,7 +47,8 @@ type GatewayResourceItem struct {
 
 // GatewayResourcesRequest is the body of POST /api/internal/v1/gateways/{gatewayId}/resources.
 // Resources are created or updated and Deleted are removed. Complete marks Resources as
-// everything the gateway created: the gateway's other resources are then removed too.
+// everything the gateway created; the control plane removes nothing for it, as it does not
+// keep which gateway made a resource.
 type GatewayResourcesRequest struct {
 	Complete  bool                  `json:"complete"`
 	Resources []GatewayResourceItem `json:"resources"`

@@ -34,8 +34,7 @@ const (
 	GatewayResourceErrInvalid       = "INVALID_RESOURCE"
 	GatewayResourceErrUnsupported   = "UNSUPPORTED_KIND"
 	GatewayResourceErrDuplicateName = "DUPLICATE_NAME"
-	// BudgetErrAlreadyExists: the name is taken by another artifact: a control-plane
-	// budget, another gateway's, or another kind.
+	// BudgetErrAlreadyExists: the name is held by a control-plane budget.
 	BudgetErrAlreadyExists = "BUDGET_ALREADY_EXISTS"
 )
 
@@ -43,7 +42,7 @@ const (
 const maxResourceNameLength = 253
 
 // GatewayResourceKindSyncer stores the resources of one kind that a gateway pushes,
-// matched by name within that gateway.
+// matched by name within the organization.
 type GatewayResourceKindSyncer interface {
 	Kind() string
 	// Save stores the resource and returns the control plane's ID for it, or a failure
@@ -51,10 +50,8 @@ type GatewayResourceKindSyncer interface {
 	// read once for the whole push.
 	Save(ctx context.Context, gateway *gwmodels.Gateway, name string, item gwmodels.GatewayResourceItem,
 		gatewayOrg func() (*modkit.Org, error)) (id, failure string, err error)
-	// Delete removes the gateway's resources with the given names.
+	// Delete removes the resources with the given names that gateways created.
 	Delete(ctx context.Context, gateway *gwmodels.Gateway, names []string) error
-	// Keep removes the gateway's resources whose name is not in names.
-	Keep(ctx context.Context, gateway *gwmodels.Gateway, names []string) error
 }
 
 // GatewayResourceSyncService receives a gateway's resource push and hands each resource
@@ -93,8 +90,9 @@ type pushedResource struct {
 }
 
 // Sync applies a gateway's resource push: deletions first, then the created or updated
-// resources, then — for a complete push — removal of the gateway's resources not listed.
-// Each resource is processed on its own and its outcome reported against its dpid.
+// resources. Each resource is processed on its own and its outcome reported against its
+// dpid. A complete push removes nothing: which gateway made a resource is not kept, so
+// the resources a gateway no longer lists cannot be told from another gateway's.
 // ouID is the organization of the gateway's credential; a gateway of another
 // organization is reported as not found.
 func (s *GatewayResourceSyncService) Sync(ctx context.Context, gatewayID, ouID string,
@@ -151,7 +149,6 @@ func (s *GatewayResourceSyncService) Sync(ctx context.Context, gatewayID, ouID s
 	}
 
 	// Created or updated resources. A name listed twice for a kind is refused.
-	listed := map[string][]string{}
 	seen := map[string]bool{}
 	for _, r := range s.read(req.Resources, fail) {
 		if seen[r.kind+"/"+r.name] {
@@ -159,7 +156,6 @@ func (s *GatewayResourceSyncService) Sync(ctx context.Context, gatewayID, ouID s
 			continue
 		}
 		seen[r.kind+"/"+r.name] = true
-		listed[r.kind] = append(listed[r.kind], r.name)
 		id, failure, err := s.kinds[r.kind].Save(ctx, gateway, r.name, r.item, gatewayOrg)
 		if err != nil {
 			return nil, fmt.Errorf("failed to store %s %q of gateway %s: %w", r.kind, r.name, gatewayID, err)
@@ -169,15 +165,6 @@ func (s *GatewayResourceSyncService) Sync(ctx context.Context, gatewayID, ouID s
 			continue
 		}
 		synced(r.item.DPID, id)
-	}
-
-	// A complete push lists everything the gateway created: remove the rest.
-	if req.Complete {
-		for kind, syncer := range s.kinds {
-			if err := syncer.Keep(ctx, gateway, listed[kind]); err != nil {
-				return nil, fmt.Errorf("failed to remove stale %s resources of gateway %s: %w", kind, gatewayID, err)
-			}
-		}
 	}
 	return resp, nil
 }
@@ -215,7 +202,7 @@ func sortedKinds[T any](m map[string]T) []string {
 }
 
 // gatewayBudgetSyncer stores the budgets a gateway created through its own API as
-// gateway-origin budgets owned by that gateway.
+// gateway-origin budgets of the organization.
 type gatewayBudgetSyncer struct {
 	repo gwrepo.BudgetRepository
 }
@@ -251,10 +238,7 @@ func (b *gatewayBudgetSyncer) Save(ctx context.Context, gateway *gwmodels.Gatewa
 	}
 	// A budget belongs to the organization: a project-id annotation on the gateway's budget
 	// is not an owner here. Its project filter, which the gateway adds, is kept as sent.
-	gatewayID := gateway.UUID
-	budget := &gwmodels.Budget{
-		OrgID: gateway.OUID, Origin: gwmodels.BudgetOriginGateway, GatewayID: &gatewayID, Configuration: cfg,
-	}
+	budget := &gwmodels.Budget{OrgID: gateway.OUID, Origin: gwmodels.BudgetOriginGateway, Configuration: cfg}
 	stored, err := b.repo.SaveForGateway(ctx, budget, name)
 	if err != nil {
 		return "", "", err
@@ -266,11 +250,7 @@ func (b *gatewayBudgetSyncer) Save(ctx context.Context, gateway *gwmodels.Gatewa
 }
 
 func (b *gatewayBudgetSyncer) Delete(ctx context.Context, gateway *gwmodels.Gateway, names []string) error {
-	return b.repo.DeleteForGateway(ctx, gateway.OUID, gateway.UUID, names)
-}
-
-func (b *gatewayBudgetSyncer) Keep(ctx context.Context, gateway *gwmodels.Gateway, names []string) error {
-	return b.repo.DeleteForGatewayExcept(ctx, gateway.OUID, gateway.UUID, names)
+	return b.repo.DeleteGatewayBudgets(ctx, gateway.OUID, names)
 }
 
 // gatewayBudgetOrg is the organization a pushed Budget kind's org-id annotation names,

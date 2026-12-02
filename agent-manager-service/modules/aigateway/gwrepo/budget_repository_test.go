@@ -37,11 +37,8 @@ import (
 )
 
 // gatewayBudget builds a budget a gateway pushes.
-func gatewayBudget(ouID string, gatewayID uuid.UUID, name, amount string) gwmodels.Budget {
-	return gwmodels.Budget{
-		OrgID: ouID, Origin: gwmodels.BudgetOriginGateway, GatewayID: &gatewayID,
-		Configuration: budgetConfig(name, amount),
-	}
+func gatewayBudget(ouID, name, amount string) gwmodels.Budget {
+	return gwmodels.Budget{OrgID: ouID, Origin: gwmodels.BudgetOriginGateway, Configuration: budgetConfig(name, amount)}
 }
 
 func budgetConfig(displayName, amount string) gwmodels.BudgetConfig {
@@ -92,8 +89,6 @@ func TestBudgetRepository_GatewayBudgets(t *testing.T) {
 	gdb := db.GetDB()
 	ctx := context.Background()
 	ou := dbtest.Org(t, gdb)
-	gw := newGateway(t, ou, gwmodels.GatewayRoleEgress)
-	other := newGateway(t, ou, gwmodels.GatewayRoleEgress)
 	repo := newBudgetRepo(gdb)
 	save := func(b gwmodels.Budget, name string) (gwmodels.Budget, bool) {
 		t.Helper()
@@ -102,24 +97,18 @@ func TestBudgetRepository_GatewayBudgets(t *testing.T) {
 		return b, stored
 	}
 
-	// A control-plane budget and another gateway's budget.
+	// A control-plane budget holds its name against a gateway's push.
 	createBudget(t, gdb, ou, "org-wide")
-	_, stored := save(gatewayBudget(ou, other, "team-z", "5"), "team-z")
+	a, stored := save(gatewayBudget(ou, "team-a", "100"), "team-a")
 	require.True(t, stored)
-
-	a, stored := save(gatewayBudget(ou, gw, "team-a", "100"), "team-a")
+	_, stored = save(gatewayBudget(ou, "team-b", "200"), "team-b")
 	require.True(t, stored)
-	_, stored = save(gatewayBudget(ou, gw, "team-b", "200"), "team-b")
-	require.True(t, stored)
-	for _, taken := range []string{"org-wide", "team-z"} {
-		_, stored = save(gatewayBudget(ou, gw, taken, "1"), taken)
-		assert.False(t, stored, "%s is another budget's name", taken)
-	}
+	_, stored = save(gatewayBudget(ou, "org-wide", "1"), "org-wide")
+	assert.False(t, stored, "org-wide is a control-plane budget's name")
 	all := budgetsByName(t, repo, ou)
-	assert.ElementsMatch(t, []string{"org-wide", "team-z", "team-a", "team-b"}, keys(all))
+	assert.ElementsMatch(t, []string{"org-wide", "team-a", "team-b"}, keys(all))
 	assert.Equal(t, gwmodels.BudgetOriginControlPlane, all["org-wide"].Origin)
 	assert.Equal(t, "1000", all["org-wide"].Configuration.Limit.Amount)
-	assert.Equal(t, other, *all["team-z"].GatewayID)
 
 	// Agent Manager's fields of a gateway budget survive the gateway's next push.
 	named, err := repo.Get(ctx, ou, "team-a")
@@ -128,8 +117,8 @@ func TestBudgetRepository_GatewayBudgets(t *testing.T) {
 	named.Configuration.Warnings = &gwmodels.BudgetWarnings{Thresholds: []int32{80}, Channels: []string{"finance-email"}}
 	require.NoError(t, repo.Update(ctx, named))
 
-	// A later push of team-a updates the stored budget and keeps its ID.
-	again, stored := save(gatewayBudget(ou, gw, "team-a", "150"), "team-a")
+	// A later push of team-a, from any gateway, updates the stored budget and keeps its ID.
+	again, stored := save(gatewayBudget(ou, "team-a", "150"), "team-a")
 	require.True(t, stored)
 	assert.Equal(t, a.ID, again.ID, "the control plane's ID is kept across pushes")
 	pushed := budgetsByName(t, repo, ou)["team-a"]
@@ -137,19 +126,15 @@ func TestBudgetRepository_GatewayBudgets(t *testing.T) {
 	assert.Equal(t, "Team A, monthly", pushed.Configuration.DisplayName, "Agent Manager's display name is kept")
 	require.NotNil(t, pushed.Configuration.Warnings, "Agent Manager's warnings are kept")
 
-	// A deletion removes only that gateway's budget of the name.
-	require.NoError(t, repo.DeleteForGateway(ctx, ou, other, []string{"team-a"}))
-	require.NoError(t, repo.DeleteForGateway(ctx, ou, gw, []string{"team-b", "unknown", "org-wide"}))
-	assert.ElementsMatch(t, []string{"org-wide", "team-z", "team-a"}, keys(budgetsByName(t, repo, ou)))
+	// A deletion removes the gateway-made budgets of those names, and never a control-plane one.
+	require.NoError(t, repo.DeleteGatewayBudgets(ctx, ou, []string{"team-b", "unknown", "org-wide"}))
+	assert.ElementsMatch(t, []string{"org-wide", "team-a"}, keys(budgetsByName(t, repo, ou)))
+	require.NoError(t, repo.DeleteGatewayBudgets(ctx, ou, nil))
 
-	// A complete list removes the gateway's budgets it does not name, and nothing else.
-	_, _ = save(gatewayBudget(ou, gw, "team-c", "300"), "team-c")
-	require.NoError(t, repo.DeleteForGatewayExcept(ctx, ou, gw, []string{"team-c"}))
-	assert.ElementsMatch(t, []string{"org-wide", "team-z", "team-c"}, keys(budgetsByName(t, repo, ou)))
-
-	// Deleting a gateway deletes the budgets it pushed.
+	// Which gateway made a budget is not kept: deleting that gateway leaves the budget.
+	gw := newGateway(t, ou, gwmodels.GatewayRoleEgress)
 	require.NoError(t, NewGatewayRepo(gdb).Delete(gw.String(), ou))
-	assert.ElementsMatch(t, []string{"org-wide", "team-z"}, keys(budgetsByName(t, repo, ou)))
+	assert.ElementsMatch(t, []string{"org-wide", "team-a"}, keys(budgetsByName(t, repo, ou)))
 }
 
 func TestBudgetRepository_CreateForControlPlane(t *testing.T) {
@@ -170,7 +155,6 @@ func TestBudgetRepository_CreateForControlPlane(t *testing.T) {
 	stored := budgetsByName(t, repo, ou)["org-monthly"]
 	assert.Equal(t, b.ID, stored.ID)
 	assert.Equal(t, "alice", stored.CreatedBy)
-	assert.Nil(t, stored.GatewayID)
 	assert.False(t, stored.CreatedAt.IsZero())
 	assert.Equal(t, b.Configuration, stored.Configuration)
 
@@ -232,8 +216,7 @@ func TestBudgetRepository_BudgetsBelongToTheOrganization(t *testing.T) {
 
 	assert.False(t, gdb.Migrator().HasColumn("mod_ai_gateway_budgets", "project_id"), "the table has no owning project")
 
-	gw := newGateway(t, ou, gwmodels.GatewayRoleEgress)
-	pushed := gatewayBudget(ou, gw, "team-daily", "50")
+	pushed := gatewayBudget(ou, "team-daily", "50")
 	stored, err := repo.SaveForGateway(ctx, &pushed, "team-daily")
 	require.NoError(t, err)
 	require.True(t, stored)

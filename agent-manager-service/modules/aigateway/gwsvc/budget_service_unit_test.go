@@ -301,7 +301,6 @@ func TestBudgetService_CreateStoresTheBudgetKindWithDefaults(t *testing.T) {
 	b := env.created[0]
 	assert.Equal(t, budgetTestOrg, b.OrgID)
 	assert.Equal(t, gwmodels.BudgetOriginControlPlane, b.Origin)
-	assert.Nil(t, b.GatewayID)
 	assert.Equal(t, "alice", b.CreatedBy)
 	stored, err := json.Marshal(gwmodels.NewBudgetDocument(b.Name, b.Configuration))
 	require.NoError(t, err)
@@ -809,9 +808,8 @@ func TestBuildBudgetKind_ForGatewayKeepsTheShape(t *testing.T) {
 
 func TestBudgetService_GatewayBudgetsTakeOnlyAgentManagerFields(t *testing.T) {
 	env := newBudgetTestEnv(t)
-	gw := uuid.New()
 	env.store["from-gateway"] = gwmodels.Budget{
-		ID: uuid.New(), Name: "from-gateway", OrgID: budgetTestOrg, Origin: gwmodels.BudgetOriginGateway, GatewayID: &gw,
+		ID: uuid.New(), Name: "from-gateway", OrgID: budgetTestOrg, Origin: gwmodels.BudgetOriginGateway,
 		Configuration: gwmodels.BudgetConfig{
 			DisplayName: "from-gateway", Status: "active",
 			// As a gateway pushes it: no blockAt means block at 100%.
@@ -1161,9 +1159,8 @@ func TestBudgetService_APIKeyReferences(t *testing.T) {
 
 func TestBudgetService_GatewayBudgetKeepsItsUnknownExemptKey(t *testing.T) {
 	env := newBudgetTestEnv(t)
-	gw := uuid.New()
 	env.store["from-gateway"] = gwmodels.Budget{
-		ID: uuid.New(), Name: "from-gateway", OrgID: budgetTestOrg, Origin: gwmodels.BudgetOriginGateway, GatewayID: &gw,
+		ID: uuid.New(), Name: "from-gateway", OrgID: budgetTestOrg, Origin: gwmodels.BudgetOriginGateway,
 		Configuration: gwmodels.BudgetConfig{
 			DisplayName: "from-gateway", Status: "active",
 			Limit:      gwmodels.BudgetLimit{Amount: "500.00", Period: "month", Action: "block"},

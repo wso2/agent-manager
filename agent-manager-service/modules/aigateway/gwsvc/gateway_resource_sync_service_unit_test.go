@@ -80,9 +80,8 @@ func TestGatewayResourceSync_SavesDeletesAndReportsEachOne(t *testing.T) {
 			saved = append(saved, *b)
 			return true, nil
 		},
-		DeleteForGatewayFunc: func(_ context.Context, ouID string, gatewayID uuid.UUID, names []string) error {
+		DeleteGatewayBudgetsFunc: func(_ context.Context, ouID string, names []string) error {
 			assert.Equal(t, resourceSyncOrg, ouID)
-			assert.Equal(t, resourceSyncGateway, gatewayID)
 			deleted = append(deleted, names...)
 			return nil
 		},
@@ -117,40 +116,34 @@ func TestGatewayResourceSync_SavesDeletesAndReportsEachOne(t *testing.T) {
 	assert.Equal(t, GatewayResourceErrInvalid, resp.Resources["dp-dotted"].Error)
 	assert.Equal(t, GatewayResourceErrInvalid, resp.Resources["dp-long"].Error)
 	assert.Equal(t, []string{"team-old"}, deleted)
-	assert.Empty(t, repo.DeleteForGatewayExceptCalls(), "only a complete push removes unlisted budgets")
 
 	require.Len(t, saved, 1)
 	b := saved[0]
 	assert.Equal(t, "team-a", b.Name)
 	assert.Equal(t, gwmodels.BudgetOriginGateway, b.Origin)
-	assert.Equal(t, resourceSyncGateway, *b.GatewayID)
 }
 
-func TestGatewayResourceSync_ACompletePushRemovesWhatItDoesNotList(t *testing.T) {
+// Which gateway made a budget is not kept, so a complete push cannot tell the budgets a
+// gateway no longer has from another gateway's: it removes nothing.
+func TestGatewayResourceSync_ACompletePushRemovesNothing(t *testing.T) {
 	gw := &gwmodels.Gateway{UUID: resourceSyncGateway, OUID: resourceSyncOrg}
-	var keep []string
-	kept := false
 	repo := &gwrepomocks.BudgetRepositoryMock{
 		SaveForGatewayFunc: func(_ context.Context, _ *gwmodels.Budget, name string) (bool, error) { return name != "org-wide", nil },
-		DeleteForGatewayExceptFunc: func(_ context.Context, _ string, _ uuid.UUID, names []string) error {
-			keep, kept = names, true
-			return nil
-		},
+		// DeleteGatewayBudgetsFunc is left nil: calling it would panic.
 	}
 	svc := NewGatewayResourceSyncService(gatewayRepoFor(gw, nil), repo, nil)
 
-	_, err := svc.Sync(context.Background(), resourceSyncGateway.String(), resourceSyncOrg, gwmodels.GatewayResourcesRequest{
+	resp, err := svc.Sync(context.Background(), resourceSyncGateway.String(), resourceSyncOrg, gwmodels.GatewayResourcesRequest{
 		Complete:  true,
 		Resources: []gwmodels.GatewayResourceItem{budgetItem("dp-a", "Budget", "team-a"), budgetItem("dp-c", "Budget", "org-wide")},
 	})
 	require.NoError(t, err)
-	require.True(t, kept)
-	assert.Equal(t, []string{"team-a", "org-wide"}, keep, "every listed name is kept, stored or not")
+	assert.Equal(t, 1, resp.Success)
+	assert.Equal(t, 1, resp.Failed)
 
-	// A complete push with no budgets removes all of the gateway's budgets.
 	_, err = svc.Sync(context.Background(), resourceSyncGateway.String(), resourceSyncOrg, gwmodels.GatewayResourcesRequest{Complete: true})
-	require.NoError(t, err)
-	assert.Empty(t, keep)
+	require.NoError(t, err, "an empty complete push is not an error, and deletes nothing")
+	assert.Empty(t, repo.DeleteGatewayBudgetsCalls())
 }
 
 func TestGatewayResourceSync_StoreFailureIsAnError(t *testing.T) {

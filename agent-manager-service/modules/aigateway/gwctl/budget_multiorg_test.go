@@ -140,11 +140,20 @@ func TestMultiOrgHTTP_GatewaysCallInAsTheirOwnOrg(t *testing.T) {
 	ga := expect(t, a.do(http.MethodGet, "/orgs/{org}/budgets/only-b", nil), http.StatusOK)
 	assert.Equal(t, "gatewayApi", ga["status"].(map[string]any)["origin"])
 
-	// A complete push from A (nothing listed) deletes only A's gateway budgets.
+	// A complete push from A (nothing listed) removes nothing: which gateway made a budget
+	// is not kept, so the budgets a gateway no longer has cannot be told apart.
 	rec = a.call(http.MethodPost, "/gateways/"+a.gateway.UUID.String()+"/resources", `{"complete":true,"resources":[],"deleted":[]}`)
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
-	expect(t, b.do(http.MethodGet, "/orgs/{org}/budgets/only-b", nil), http.StatusOK)
+	ga = expect(t, a.do(http.MethodGet, "/orgs/{org}/budgets/only-b", nil), http.StatusOK)
+	assert.Equal(t, "gatewayApi", ga["status"].(map[string]any)["origin"])
+
+	// A deletion the gateway reports removes A's gateway budget of that name, and only A's.
+	rec = a.call(http.MethodPost, "/gateways/"+a.gateway.UUID.String()+"/resources",
+		`{"complete":false,"resources":[],"deleted":[{"dpid":"d1","configuration":{"apiVersion":"ai-control-plane.choreolabs.com/v1",`+
+			`"kind":"Budget","metadata":{"name":"only-b"}}}]}`)
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	assert.Equal(t, http.StatusNotFound, a.do(http.MethodGet, "/orgs/{org}/budgets/only-b", nil).Code)
+	expect(t, b.do(http.MethodGet, "/orgs/{org}/budgets/only-b", nil), http.StatusOK)
 	expect(t, a.do(http.MethodGet, "/orgs/{org}/budgets/shared", nil), http.StatusOK)
 }
 

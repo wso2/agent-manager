@@ -64,14 +64,13 @@ func newBudgetGatewaysEnv(t *testing.T) (*BudgetGateways, *recordingEventHub, *[
 	updated := time.Date(2026, 11, 14, 10, 0, 0, 0, time.UTC)
 	budgets := &gwrepomocks.BudgetRepositoryMock{
 		ListFunc: func(context.Context, string) ([]gwmodels.Budget, error) {
-			gw := budgetGwEgress
 			return []gwmodels.Budget{
 				{
 					ID: uuid.MustParse("0193f1c2-0000-7000-8000-0000000000b1"), Name: "org-monthly", OrgID: budgetTestOrg,
 					Origin: gwmodels.BudgetOriginControlPlane, Configuration: budgetConfigForTest("Org monthly"), UpdatedAt: updated,
 				},
 				{
-					ID: uuid.New(), Name: "from-gateway", OrgID: budgetTestOrg, Origin: gwmodels.BudgetOriginGateway, GatewayID: &gw,
+					ID: uuid.New(), Name: "from-gateway", OrgID: budgetTestOrg, Origin: gwmodels.BudgetOriginGateway,
 					Configuration: budgetConfigForTest("from-gateway"), UpdatedAt: updated,
 				},
 			}, nil
@@ -144,10 +143,9 @@ func envelopePayload(t *testing.T, data string) string {
 
 func TestBudgetGateways_NeverSendsAGatewaysOwnBudget(t *testing.T) {
 	g, hub, _ := newBudgetGatewaysEnv(t)
-	gw := budgetGwEgress
 	g.SendBudget(context.Background(), &gwmodels.Budget{
 		ID: uuid.New(), Name: "x", OrgID: budgetTestOrg,
-		Origin: gwmodels.BudgetOriginGateway, GatewayID: &gw, Configuration: budgetConfigForTest("x"),
+		Origin: gwmodels.BudgetOriginGateway, Configuration: budgetConfigForTest("x"),
 	}, true)
 	assert.Empty(t, hub.published)
 }

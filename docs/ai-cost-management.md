@@ -130,6 +130,12 @@ Choose what happens to names that already exist: reject the import, skip them, o
 
 A gateway's own management API can also create budgets (`POST /api/management/v1/budgets` with the gateway's admin login). These budgets are enforced by that gateway and appear in the console marked **From a gateway**. You can read them but not change or delete them in the console, and they do not warn, because display names, descriptions and warnings are kept by the control plane only.
 
+Budget names are shared by the whole organization, and the console does not keep which gateway made a budget:
+
+- If another gateway creates or changes a budget with the same name, the one sent last replaces it in the console. Each gateway keeps enforcing its own copy.
+- A budget made in the console is never replaced: a gateway's budget with the same name is refused.
+- A budget leaves the console when a gateway reports that it deleted it. If a gateway is removed, or was offline when it deleted the budget, the budget stays.
+
 ## Limits and notes
 
 - Names: lowercase letters, digits and hyphens, up to 63 characters.

@@ -49,15 +49,14 @@ type BudgetRepository interface {
 	// TakenNames returns which of names another budget of the organization holds.
 	TakenNames(ctx context.Context, ouID string, names []string) ([]string, error)
 	// SaveForGateway stores a budget a gateway pushed, matched by name: it updates the
-	// gateway's earlier copy, keeping its ID and the fields Agent Manager owns (display
-	// name, description, warnings), or creates it. budget.ID is set to the stored budget's
-	// ID. It reports false, storing nothing, when the name is taken by another budget (a
-	// control-plane budget or another gateway's).
+	// earlier gateway-made budget of that name, whichever gateway made it, keeping its ID
+	// and the fields Agent Manager owns (display name, description, warnings), or creates
+	// it. budget.ID is set to the stored budget's ID. It reports false, storing nothing,
+	// when the name is held by a control-plane budget.
 	SaveForGateway(ctx context.Context, budget *gwmodels.Budget, name string) (bool, error)
-	// DeleteForGateway deletes the gateway's budgets with the given names.
-	DeleteForGateway(ctx context.Context, ouID string, gatewayID uuid.UUID, names []string) error
-	// DeleteForGatewayExcept deletes the gateway's budgets whose name is not in keep.
-	DeleteForGatewayExcept(ctx context.Context, ouID string, gatewayID uuid.UUID, keep []string) error
+	// DeleteGatewayBudgets deletes the organization's gateway-made budgets with the given
+	// names.
+	DeleteGatewayBudgets(ctx context.Context, ouID string, names []string) error
 	// Get returns the organization's budget named name, or gwerr.ErrBudgetNotFound.
 	Get(ctx context.Context, ouID, name string) (*gwmodels.Budget, error)
 	// Update replaces a budget's configuration and touches its updated_at.
@@ -169,8 +168,8 @@ func (r *budgetRepository) SaveForGateway(ctx context.Context, budget *gwmodels.
 			return nil
 		}
 
-		// The name is taken: update it only if it is this gateway's budget. A control-plane
-		// budget or another gateway's holding the name refuses it.
+		// The name is taken: update it if a gateway made it, whichever gateway. A
+		// control-plane budget holding the name refuses it.
 		var existing gwmodels.Budget
 		err = tx.Where("org_id = ? AND name = ?", budget.OrgID, name).Take(&existing).Error
 		if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -179,7 +178,7 @@ func (r *budgetRepository) SaveForGateway(ctx context.Context, budget *gwmodels.
 		if err != nil {
 			return fmt.Errorf("failed to read budget %q: %w", name, err)
 		}
-		if existing.Origin != gwmodels.BudgetOriginGateway || existing.GatewayID == nil || budget.GatewayID == nil || *existing.GatewayID != *budget.GatewayID {
+		if existing.Origin != gwmodels.BudgetOriginGateway {
 			return nil
 		}
 		// The gateway owns what it enforces; Agent Manager owns what gateways never get,
@@ -200,46 +199,14 @@ func (r *budgetRepository) SaveForGateway(ctx context.Context, budget *gwmodels.
 	return stored, err
 }
 
-func (r *budgetRepository) DeleteForGateway(ctx context.Context, ouID string, gatewayID uuid.UUID, names []string) error {
+func (r *budgetRepository) DeleteGatewayBudgets(ctx context.Context, ouID string, names []string) error {
 	if len(names) == 0 {
 		return nil
 	}
 	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		for _, chunk := range dbx.Chunks(names) {
-			if err := tx.Where("org_id = ? AND origin = ? AND gateway_id = ? AND name IN ?",
-				ouID, gwmodels.BudgetOriginGateway, gatewayID, chunk).Delete(&gwmodels.Budget{}).Error; err != nil {
-				return fmt.Errorf("failed to delete gateway budgets: %w", err)
-			}
-		}
-		return nil
-	})
-}
-
-func (r *budgetRepository) DeleteForGatewayExcept(ctx context.Context, ouID string, gatewayID uuid.UUID, keep []string) error {
-	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		// Found here and deleted by ID, since a NOT IN list cannot be split into the
-		// database's IN-list limit.
-		var current []struct {
-			ID   uuid.UUID
-			Name string
-		}
-		if err := tx.Model(&gwmodels.Budget{}).Select("id, name").
-			Where("org_id = ? AND origin = ? AND gateway_id = ?", ouID, gwmodels.BudgetOriginGateway, gatewayID).
-			Scan(&current).Error; err != nil {
-			return fmt.Errorf("failed to list gateway budgets: %w", err)
-		}
-		kept := make(map[string]bool, len(keep))
-		for _, name := range keep {
-			kept[name] = true
-		}
-		stale := make([]uuid.UUID, 0, len(current))
-		for _, c := range current {
-			if !kept[c.Name] {
-				stale = append(stale, c.ID)
-			}
-		}
-		for _, chunk := range dbx.Chunks(stale) {
-			if err := tx.Where("org_id = ? AND id IN ?", ouID, chunk).Delete(&gwmodels.Budget{}).Error; err != nil {
+			if err := tx.Where("org_id = ? AND origin = ? AND name IN ?",
+				ouID, gwmodels.BudgetOriginGateway, chunk).Delete(&gwmodels.Budget{}).Error; err != nil {
 				return fmt.Errorf("failed to delete gateway budgets: %w", err)
 			}
 		}

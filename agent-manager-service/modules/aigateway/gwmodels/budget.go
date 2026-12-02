@@ -51,11 +51,10 @@ func (o BudgetOrigin) API() string {
 // LLMProviderConfig is for a provider: the spec of the Budget kind, which is built from it
 // when it is sent out.
 type Budget struct {
-	ID        uuid.UUID    `gorm:"column:id;primaryKey"`
-	OrgID     string       `gorm:"column:org_id"`
-	Name      string       `gorm:"column:name"`
-	Origin    BudgetOrigin `gorm:"column:origin"`
-	GatewayID *uuid.UUID   `gorm:"column:gateway_id"` // set for gateway budgets only
+	ID     uuid.UUID    `gorm:"column:id;primaryKey"`
+	OrgID  string       `gorm:"column:org_id"`
+	Name   string       `gorm:"column:name"`
+	Origin BudgetOrigin `gorm:"column:origin"`
 	// Configuration is the kind's spec; the column holds the whole Budget kind. The name is
 	// also a column, for lookup and search.
 	Configuration BudgetConfig `gorm:"column:configuration;serializer:budgetkind"`

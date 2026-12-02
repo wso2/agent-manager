@@ -5,7 +5,6 @@ CREATE TABLE mod_ai_gateway_budgets (
     org_id UUID NOT NULL,
     name VARCHAR(255) NOT NULL,
     origin VARCHAR(16) NOT NULL,
-    gateway_id UUID,
     configuration JSONB NOT NULL,
     created_by VARCHAR(255),
     created_at TIMESTAMPTZ NOT NULL,
@@ -13,11 +12,8 @@ CREATE TABLE mod_ai_gateway_budgets (
     CONSTRAINT pk_mod_ai_gateway_budgets PRIMARY KEY (id),
     CONSTRAINT uq_mod_ai_gateway_budgets_org_id_name UNIQUE (org_id, name),
     CONSTRAINT uq_mod_ai_gateway_budgets_org_id_id UNIQUE (org_id, id),
-    CONSTRAINT fk_mod_ai_gateway_budgets_org_id_gateway_id FOREIGN KEY (org_id, gateway_id) REFERENCES mod_ai_gateway_gateways (org_id, id) ON DELETE CASCADE,
-    CONSTRAINT ck_mod_ai_gateway_budgets_1 CHECK (origin IN ('control_plane', 'gateway_api')),
-    CONSTRAINT ck_mod_ai_gateway_budgets_2 CHECK ((origin = 'gateway_api' AND gateway_id IS NOT NULL) OR (origin <> 'gateway_api' AND gateway_id IS NULL))
+    CONSTRAINT ck_mod_ai_gateway_budgets_1 CHECK (origin IN ('control_plane', 'gateway_api'))
 );
-CREATE INDEX idx_mod_ai_gateway_budgets_gateway_id ON mod_ai_gateway_budgets (gateway_id);
 
 CREATE TABLE mod_ai_gateway_budget_usage (
     budget_id UUID NOT NULL,

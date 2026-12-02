@@ -7,7 +7,6 @@ import (
 	"context"
 	"sync"
 
-	"github.com/google/uuid"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 )
 
@@ -26,11 +25,8 @@ import (
 //			DeleteFunc: func(ctx context.Context, ouID string, name string) error {
 //				panic("mock out the Delete method")
 //			},
-//			DeleteForGatewayFunc: func(ctx context.Context, ouID string, gatewayID uuid.UUID, names []string) error {
-//				panic("mock out the DeleteForGateway method")
-//			},
-//			DeleteForGatewayExceptFunc: func(ctx context.Context, ouID string, gatewayID uuid.UUID, keep []string) error {
-//				panic("mock out the DeleteForGatewayExcept method")
+//			DeleteGatewayBudgetsFunc: func(ctx context.Context, ouID string, names []string) error {
+//				panic("mock out the DeleteGatewayBudgets method")
 //			},
 //			GetFunc: func(ctx context.Context, ouID string, name string) (*gwmodels.Budget, error) {
 //				panic("mock out the Get method")
@@ -63,11 +59,8 @@ type BudgetRepositoryMock struct {
 	// DeleteFunc mocks the Delete method.
 	DeleteFunc func(ctx context.Context, ouID string, name string) error
 
-	// DeleteForGatewayFunc mocks the DeleteForGateway method.
-	DeleteForGatewayFunc func(ctx context.Context, ouID string, gatewayID uuid.UUID, names []string) error
-
-	// DeleteForGatewayExceptFunc mocks the DeleteForGatewayExcept method.
-	DeleteForGatewayExceptFunc func(ctx context.Context, ouID string, gatewayID uuid.UUID, keep []string) error
+	// DeleteGatewayBudgetsFunc mocks the DeleteGatewayBudgets method.
+	DeleteGatewayBudgetsFunc func(ctx context.Context, ouID string, names []string) error
 
 	// GetFunc mocks the Get method.
 	GetFunc func(ctx context.Context, ouID string, name string) (*gwmodels.Budget, error)
@@ -115,27 +108,14 @@ type BudgetRepositoryMock struct {
 			// Name is the name argument value.
 			Name string
 		}
-		// DeleteForGateway holds details about calls to the DeleteForGateway method.
-		DeleteForGateway []struct {
+		// DeleteGatewayBudgets holds details about calls to the DeleteGatewayBudgets method.
+		DeleteGatewayBudgets []struct {
 			// Ctx is the ctx argument value.
 			Ctx context.Context
 			// OuID is the ouID argument value.
 			OuID string
-			// GatewayID is the gatewayID argument value.
-			GatewayID uuid.UUID
 			// Names is the names argument value.
 			Names []string
-		}
-		// DeleteForGatewayExcept holds details about calls to the DeleteForGatewayExcept method.
-		DeleteForGatewayExcept []struct {
-			// Ctx is the ctx argument value.
-			Ctx context.Context
-			// OuID is the ouID argument value.
-			OuID string
-			// GatewayID is the gatewayID argument value.
-			GatewayID uuid.UUID
-			// Keep is the keep argument value.
-			Keep []string
 		}
 		// Get holds details about calls to the Get method.
 		Get []struct {
@@ -182,8 +162,7 @@ type BudgetRepositoryMock struct {
 	lockCreateForControlPlane     sync.RWMutex
 	lockCreateManyForControlPlane sync.RWMutex
 	lockDelete                    sync.RWMutex
-	lockDeleteForGateway          sync.RWMutex
-	lockDeleteForGatewayExcept    sync.RWMutex
+	lockDeleteGatewayBudgets      sync.RWMutex
 	lockGet                       sync.RWMutex
 	lockList                      sync.RWMutex
 	lockSaveForGateway            sync.RWMutex
@@ -315,91 +294,43 @@ func (mock *BudgetRepositoryMock) DeleteCalls() []struct {
 	return calls
 }
 
-// DeleteForGateway calls DeleteForGatewayFunc.
-func (mock *BudgetRepositoryMock) DeleteForGateway(ctx context.Context, ouID string, gatewayID uuid.UUID, names []string) error {
-	if mock.DeleteForGatewayFunc == nil {
-		panic("BudgetRepositoryMock.DeleteForGatewayFunc: method is nil but BudgetRepository.DeleteForGateway was just called")
+// DeleteGatewayBudgets calls DeleteGatewayBudgetsFunc.
+func (mock *BudgetRepositoryMock) DeleteGatewayBudgets(ctx context.Context, ouID string, names []string) error {
+	if mock.DeleteGatewayBudgetsFunc == nil {
+		panic("BudgetRepositoryMock.DeleteGatewayBudgetsFunc: method is nil but BudgetRepository.DeleteGatewayBudgets was just called")
 	}
 	callInfo := struct {
-		Ctx       context.Context
-		OuID      string
-		GatewayID uuid.UUID
-		Names     []string
+		Ctx   context.Context
+		OuID  string
+		Names []string
 	}{
-		Ctx:       ctx,
-		OuID:      ouID,
-		GatewayID: gatewayID,
-		Names:     names,
+		Ctx:   ctx,
+		OuID:  ouID,
+		Names: names,
 	}
-	mock.lockDeleteForGateway.Lock()
-	mock.calls.DeleteForGateway = append(mock.calls.DeleteForGateway, callInfo)
-	mock.lockDeleteForGateway.Unlock()
-	return mock.DeleteForGatewayFunc(ctx, ouID, gatewayID, names)
+	mock.lockDeleteGatewayBudgets.Lock()
+	mock.calls.DeleteGatewayBudgets = append(mock.calls.DeleteGatewayBudgets, callInfo)
+	mock.lockDeleteGatewayBudgets.Unlock()
+	return mock.DeleteGatewayBudgetsFunc(ctx, ouID, names)
 }
 
-// DeleteForGatewayCalls gets all the calls that were made to DeleteForGateway.
+// DeleteGatewayBudgetsCalls gets all the calls that were made to DeleteGatewayBudgets.
 // Check the length with:
 //
-//	len(mockedBudgetRepository.DeleteForGatewayCalls())
-func (mock *BudgetRepositoryMock) DeleteForGatewayCalls() []struct {
-	Ctx       context.Context
-	OuID      string
-	GatewayID uuid.UUID
-	Names     []string
+//	len(mockedBudgetRepository.DeleteGatewayBudgetsCalls())
+func (mock *BudgetRepositoryMock) DeleteGatewayBudgetsCalls() []struct {
+	Ctx   context.Context
+	OuID  string
+	Names []string
 } {
 	var calls []struct {
-		Ctx       context.Context
-		OuID      string
-		GatewayID uuid.UUID
-		Names     []string
+		Ctx   context.Context
+		OuID  string
+		Names []string
 	}
-	mock.lockDeleteForGateway.RLock()
-	calls = mock.calls.DeleteForGateway
-	mock.lockDeleteForGateway.RUnlock()
-	return calls
-}
-
-// DeleteForGatewayExcept calls DeleteForGatewayExceptFunc.
-func (mock *BudgetRepositoryMock) DeleteForGatewayExcept(ctx context.Context, ouID string, gatewayID uuid.UUID, keep []string) error {
-	if mock.DeleteForGatewayExceptFunc == nil {
-		panic("BudgetRepositoryMock.DeleteForGatewayExceptFunc: method is nil but BudgetRepository.DeleteForGatewayExcept was just called")
-	}
-	callInfo := struct {
-		Ctx       context.Context
-		OuID      string
-		GatewayID uuid.UUID
-		Keep      []string
-	}{
-		Ctx:       ctx,
-		OuID:      ouID,
-		GatewayID: gatewayID,
-		Keep:      keep,
-	}
-	mock.lockDeleteForGatewayExcept.Lock()
-	mock.calls.DeleteForGatewayExcept = append(mock.calls.DeleteForGatewayExcept, callInfo)
-	mock.lockDeleteForGatewayExcept.Unlock()
-	return mock.DeleteForGatewayExceptFunc(ctx, ouID, gatewayID, keep)
-}
-
-// DeleteForGatewayExceptCalls gets all the calls that were made to DeleteForGatewayExcept.
-// Check the length with:
-//
-//	len(mockedBudgetRepository.DeleteForGatewayExceptCalls())
-func (mock *BudgetRepositoryMock) DeleteForGatewayExceptCalls() []struct {
-	Ctx       context.Context
-	OuID      string
-	GatewayID uuid.UUID
-	Keep      []string
-} {
-	var calls []struct {
-		Ctx       context.Context
-		OuID      string
-		GatewayID uuid.UUID
-		Keep      []string
-	}
-	mock.lockDeleteForGatewayExcept.RLock()
-	calls = mock.calls.DeleteForGatewayExcept
-	mock.lockDeleteForGatewayExcept.RUnlock()
+	mock.lockDeleteGatewayBudgets.RLock()
+	calls = mock.calls.DeleteGatewayBudgets
+	mock.lockDeleteGatewayBudgets.RUnlock()
 	return calls
 }
 

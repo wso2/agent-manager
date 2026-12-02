@@ -31,7 +31,6 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/db/dbtest"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwerr"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
-	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwtest"
 )
 
 // Two organizations that use the same names must never see or change each other's rows.
@@ -113,60 +112,39 @@ func TestMultiOrg_GatewayBudgetsStayInTheGatewaysOrg(t *testing.T) {
 	gdb := db.GetDB()
 	ctx := context.Background()
 	a, b := dbtest.Org(t, gdb), dbtest.Org(t, gdb)
-	gwA := gwtest.Gateway(t, gdb, a, gwmodels.GatewayRoleBoth)
-	gwB := gwtest.Gateway(t, gdb, b, gwmodels.GatewayRoleBoth)
 	repo := newBudgetRepo(gdb)
 
-	push := func(org string, gw *gwmodels.Gateway, name, amount string) bool {
-		bd := gatewayBudget(org, gw.UUID, name, amount)
+	push := func(org, name, amount string) bool {
+		bd := gatewayBudget(org, name, amount)
 		ok, err := repo.SaveForGateway(ctx, &bd, name)
 		require.NoError(t, err)
 		return ok
 	}
-	// The same name, pushed by a gateway in each org, is two budgets.
-	assert.True(t, push(a, gwA, "shared-name", "10"))
-	assert.True(t, push(b, gwB, "shared-name", "20"))
-	assert.True(t, push(b, gwB, "only-b", "30"))
+	// The same name, pushed from each org, is two budgets.
+	assert.True(t, push(a, "shared-name", "10"))
+	assert.True(t, push(b, "shared-name", "20"))
+	assert.True(t, push(b, "only-b", "30"))
 	ga, _ := repo.Get(ctx, a, "shared-name")
 	gb, _ := repo.Get(ctx, b, "shared-name")
 	assert.Equal(t, "10", ga.Configuration.Limit.Amount)
 	assert.Equal(t, "20", gb.Configuration.Limit.Amount)
 
 	// Re-pushing from A updates only A's.
-	assert.True(t, push(a, gwA, "shared-name", "11"))
+	assert.True(t, push(a, "shared-name", "11"))
 	gb, _ = repo.Get(ctx, b, "shared-name")
 	assert.Equal(t, "20", gb.Configuration.Limit.Amount)
 
-	// A control-plane budget in A holds the name against A's gateway only.
+	// A control-plane budget in A holds the name against A's pushes only.
 	createBudget(t, gdb, a, "cp-name")
-	assert.False(t, push(a, gwA, "cp-name", "1"), "A's own control-plane budget refuses the gateway")
-	assert.True(t, push(b, gwB, "cp-name", "1"), "B has no such budget")
+	assert.False(t, push(a, "cp-name", "1"), "A's own control-plane budget refuses the push")
+	assert.True(t, push(b, "cp-name", "1"), "B has no such budget")
 
-	// Deletions: a delete or complete push scoped to A's gateway, even with B's org id or
-	// B's gateway id mixed in, never removes the other org's rows.
-	require.NoError(t, repo.DeleteForGateway(ctx, a, gwB.UUID, []string{"shared-name", "only-b"}))
-	require.NoError(t, repo.DeleteForGateway(ctx, b, gwA.UUID, []string{"shared-name", "only-b"}))
-	require.NoError(t, repo.DeleteForGatewayExcept(ctx, a, gwB.UUID, nil))
-	require.NoError(t, repo.DeleteForGatewayExcept(ctx, b, gwA.UUID, nil))
+	// A deletion in A never removes B's budgets of the same names.
+	require.NoError(t, repo.DeleteGatewayBudgets(ctx, a, []string{"shared-name", "only-b", "cp-name"}))
 	assert.Len(t, budgetsByName(t, repo, b), 3, "B keeps shared-name, only-b, cp-name")
-	assert.Len(t, budgetsByName(t, repo, a), 2)
-
-	// A complete push from A that lists nothing removes only A's gateway budgets.
-	require.NoError(t, repo.DeleteForGatewayExcept(ctx, a, gwA.UUID, nil))
-	assert.Len(t, budgetsByName(t, repo, b), 3)
 	left := budgetsByName(t, repo, a)
-	assert.Len(t, left, 1)
+	assert.Len(t, left, 1, "A's gateway-made budget went; its control-plane budget stays")
 	assert.Contains(t, left, "cp-name")
-
-	// A gateway of B cannot own a budget row of A: the composite foreign key refuses it.
-	forged := gatewayBudget(a, gwB.UUID, "forged", "1")
-	_, err := repo.SaveForGateway(ctx, &forged, "forged")
-	assert.Error(t, err, "a budget of org A owned by org B's gateway is refused by the database")
-
-	// Deleting a gateway removes only its org's budgets with it.
-	require.NoError(t, gdb.Exec("DELETE FROM mod_ai_gateway_gateways WHERE id = ?", gwB.UUID).Error)
-	assert.Empty(t, budgetsByName(t, repo, b), "every budget of B was pushed by B's gateway, so all went with it")
-	assert.Len(t, budgetsByName(t, repo, a), 1, "A's budgets are untouched")
 }
 
 func TestMultiOrg_ProviderAndChannelUseAreCheckedPerOrg(t *testing.T) {
