@@ -909,7 +909,9 @@ paths:
               schema:
                 $ref: "#/components/schemas/AgentModelConfigDocument"
         "400":
-          description: Invalid request
+          description: >-
+            Invalid request. Also a non-empty spec.configuration together with spec.modelName: per-agent
+            policies and resilience apply to LLM provider bindings only.
           content:
             application/json:
               schema:
@@ -1082,13 +1084,27 @@ paths:
               schema:
                 $ref: "#/components/schemas/AgentModelConfigDocument"
         "400":
-          description: Invalid request or configuration ID
+          description: >-
+            Invalid request or configuration ID. Also a non-empty spec.configuration together with
+            spec.modelName, or switching between spec.providerName and spec.modelName (delete the configuration
+            and create a new one instead).
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "404":
           description: Configuration not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: >-
+            Conflict. The response's `code` field says which case:
+            CONFLICT, the new name is taken by another configuration on the agent;
+            MODEL_NOT_AVAILABLE, the Model isn't deployed on any gateway the agent can reach;
+            PROVIDER_MODELS_ONLY, the provider is Models only and has no route an agent can call
+            (bind a Model that targets it instead).
           content:
             application/json:
               schema:
@@ -4887,24 +4903,13 @@ paths:
               schema:
                 "$ref": "#/components/schemas/ModelListResponse"
         '400':
-          description: Invalid request; also spec.configuration with spec.modelName (provider bindings only)
+          description: Invalid query parameter (e.g. deployed not true or false)
           content:
             application/json:
               schema:
                 "$ref": "#/components/schemas/ErrorResponse"
         '401':
           description: Unauthorized
-          content:
-            application/json:
-              schema:
-                "$ref": "#/components/schemas/ErrorResponse"
-        '409':
-          description: >-
-            Conflict. The response's `code` field says which case:
-            CONFLICT, the new name is taken by another configuration on the agent;
-            MODEL_NOT_AVAILABLE, the Model isn't deployed on any gateway the agent can reach;
-            PROVIDER_MODELS_ONLY, the provider is Models only and has no route an agent can call
-            (bind a Model that targets it instead).
           content:
             application/json:
               schema:
