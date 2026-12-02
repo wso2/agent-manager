@@ -10,3 +10,8 @@ services:
       DB_NAME: agent_manager
   amp-api:
     environment: *postgres
+  # docker-compose.observability.yml's credential step writes to amp-api's
+  # database.
+  observability-credential:
+    profiles: [observability]
+    environment: *postgres

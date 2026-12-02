@@ -4,6 +4,11 @@
       "name": "amp-api",
       "dir": "agent-manager-service",
       "buildContexts": "console-src=./console"
+    },
+    {
+      "name": "amp-observability",
+      "dir": "agent-manager-service/cmd/amp-observability",
+      "context": "./agent-manager-service"
     }
   ]
 }
