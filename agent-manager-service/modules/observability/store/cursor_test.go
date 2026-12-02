@@ -31,25 +31,54 @@ var (
 	cursorKey = CursorKey{Order: "desc", StartNs: 1_700_000_000_000_000_000, TraceID: "t1"}
 )
 
+// cursorFilters are a list's filters, with a value that ignores case.
+var cursorFilters = TraceFilters{Status: "error", Tool: "Search", MinTokens: ptr(int64(0))}
+
+func ptr[T any](v T) *T { return &v }
+
 func TestCursorRoundTrip(t *testing.T) {
-	c := EncodeCursor("x1", cursorScope, cursorKey)
+	c := EncodeCursor("x1", cursorScope, cursorFilters, cursorKey)
 	if !strings.HasPrefix(c, "x1.") {
 		t.Errorf("cursor %q doesn't start with its tag", c)
 	}
-	for _, id := range []string{"org-a", "p1", "a1", "acme", "shop", "bot"} {
+	for _, id := range []string{"org-a", "p1", "a1", "acme", "shop", "bot", "Search", "error"} {
 		if raw, _ := base64.RawURLEncoding.DecodeString(strings.TrimPrefix(c, "x1.")); strings.Contains(string(raw), id) {
-			t.Errorf("cursor %s shows the scope's %q", raw, id)
+			t.Errorf("cursor %s shows the scope's or filters' %q", raw, id)
 		}
 	}
-	got, err := DecodeCursor("x1", cursorScope, c, "desc")
+	got, err := DecodeCursor("x1", cursorScope, cursorFilters, c, "desc")
 	if err != nil || got != cursorKey {
 		t.Errorf("DecodeCursor = %+v, %v; want %+v", got, err, cursorKey)
+	}
+	// The same filters in another case match the same traces.
+	sameFilters := cursorFilters
+	sameFilters.Tool = "SEARCH"
+	if got, err := DecodeCursor("x1", cursorScope, sameFilters, c, "desc"); err != nil || got != cursorKey {
+		t.Errorf("DecodeCursor with %+v = %+v, %v; want %+v", sameFilters, got, err, cursorKey)
+	}
+}
+
+// A cursor sent with other filters is ErrCursorFilters.
+func TestDecodeCursorRefusesOtherFilters(t *testing.T) {
+	c := EncodeCursor("x1", cursorScope, cursorFilters, cursorKey)
+	for name, f := range map[string]TraceFilters{
+		"none":             {},
+		"another status":   {Status: "ok", Tool: "Search", MinTokens: ptr(int64(0))},
+		"no minimum":       {Status: "error", Tool: "Search"},
+		"another minimum":  {Status: "error", Tool: "Search", MinTokens: ptr(int64(1))},
+		"another tool":     {Status: "error", Tool: "Search ", MinTokens: ptr(int64(0))},
+		"one filter added": {Status: "error", Tool: "Search", MinTokens: ptr(int64(0)), ToolError: true},
+	} {
+		_, err := DecodeCursor("x1", cursorScope, f, c, "desc")
+		if !errors.Is(err, ErrCursorFilters) || !errors.Is(err, ErrInvalidCursor) {
+			t.Errorf("%s: DecodeCursor error = %v, want ErrCursorFilters", name, err)
+		}
 	}
 }
 
 // A cursor issued for another scope, order or backend, or not issued at all, is refused.
 func TestDecodeCursorRefuses(t *testing.T) {
-	c := EncodeCursor("x1", cursorScope, cursorKey)
+	c := EncodeCursor("x1", cursorScope, TraceFilters{}, cursorKey)
 	otherOrg := cursorScope
 	otherOrg.OrgID, otherOrg.Names.Org = "org-b", "other"
 	otherAgent := cursorScope
@@ -73,8 +102,11 @@ func TestDecodeCursorRefuses(t *testing.T) {
 		"only the tag":      {"x1", "x1.", "desc", cursorScope},
 		"another tag's dot": {"x1", "x10." + strings.TrimPrefix(c, "x1."), "desc", cursorScope},
 	} {
-		if _, err := DecodeCursor(tc.tag, tc.scope, tc.raw, tc.order); !errors.Is(err, ErrInvalidCursor) {
-			t.Errorf("%s: DecodeCursor error = %v, want ErrInvalidCursor", name, err)
+		// Other filters too: the scope, order and payload are checked first.
+		for _, f := range []TraceFilters{{}, cursorFilters} {
+			if _, err := DecodeCursor(tc.tag, tc.scope, f, tc.raw, tc.order); !errors.Is(err, ErrInvalidCursor) || errors.Is(err, ErrCursorFilters) {
+				t.Errorf("%s: DecodeCursor error = %v, want ErrInvalidCursor", name, err)
+			}
 		}
 	}
 }

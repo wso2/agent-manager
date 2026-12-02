@@ -109,6 +109,53 @@ func TestListTracesPage(t *testing.T) {
 	}
 }
 
+// A cursor pages on with the filters it was issued for; with other filters,
+// or from another org, it is a 400.
+func TestListTracesCursorFilters(t *testing.T) {
+	traces := memory.New()
+	otherOrg := botScope
+	otherOrg.OrgID, otherOrg.Names.Org = "globex-id", "globex"
+	at := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
+	for _, sc := range []store.Scope{botScope, otherOrg} {
+		for i := range 3 {
+			start := at.Add(time.Duration(i) * time.Second)
+			traces.Add(sc, store.Trace{TraceID: fmt.Sprint(i), StartTime: start},
+				store.SpanDetails{SpanID: "r", SpanName: "invoke_agent bot", StartTime: start},
+				store.SpanDetails{
+					SpanID: "t", ParentSpanID: "r", SpanName: "execute_tool search", StartTime: start,
+					Status: &store.SpanStatus{Code: "Error"},
+				})
+		}
+	}
+	h := handlers{traces: traces, log: slog.New(slog.DiscardHandler)}
+	cursorOf := func(s store.Scope) string {
+		w := serve(h.listTraces, s, "/?limit=2&toolError=true&"+testWindow)
+		var page TraceListResponse
+		if err := json.Unmarshal(w.Body.Bytes(), &page); err != nil || page.Pagination.NextCursor == "" {
+			t.Fatalf("first page = %d %s, want a cursor", w.Code, w.Body.String())
+		}
+		return url.QueryEscape(page.Pagination.NextCursor)
+	}
+	ours := cursorOf(botScope)
+	for _, tc := range []struct {
+		name, query string
+		code        int
+		msg         string
+	}{
+		{"same filters", "toolError=true&cursor=" + ours, http.StatusOK, ""},
+		{"other filters", "toolError=true&tool=search&cursor=" + ours, http.StatusBadRequest, "this cursor was issued for other filters"},
+		{"no filters", "cursor=" + ours, http.StatusBadRequest, "this cursor was issued for other filters"},
+		{"another org's", "toolError=true&cursor=" + cursorOf(otherOrg), http.StatusBadRequest, "invalid cursor"},
+	} {
+		w := serve(h.listTraces, botScope, "/?limit=2&"+tc.query+"&"+testWindow)
+		var body ErrorResponse
+		_ = json.Unmarshal(w.Body.Bytes(), &body)
+		if w.Code != tc.code || body.Message != tc.msg {
+			t.Errorf("%s: listTraces = %d %q, want %d %q", tc.name, w.Code, body.Message, tc.code, tc.msg)
+		}
+	}
+}
+
 // The observer's filter checks answer 400 with its messages, on the list and the export.
 func TestTraceFilterErrors(t *testing.T) {
 	h := handlers{traces: memory.New(), log: slog.New(slog.DiscardHandler)}

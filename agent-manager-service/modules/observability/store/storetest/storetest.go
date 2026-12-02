@@ -49,6 +49,7 @@ func Run(t *testing.T, newStore NewStore) {
 	t.Run("PagingListsEveryTraceOnce", func(t *testing.T) { testPaging(t, newStore) })
 	t.Run("RareFilterFillsTheFirstPage", func(t *testing.T) { testRareFilter(t, newStore) })
 	t.Run("InvalidCursor", func(t *testing.T) { testInvalidCursor(t, newStore) })
+	t.Run("CursorIsBoundToItsFilters", func(t *testing.T) { testCursorFilters(t, newStore) })
 }
 
 // testNewestSpan: a store with a newest-span method finds the newest span of

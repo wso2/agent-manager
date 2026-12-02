@@ -21,6 +21,7 @@ package store
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 )
@@ -34,6 +35,8 @@ var (
 	// ErrInvalidCursor is returned for a cursor the store did not issue for
 	// the Scope and sort order.
 	ErrInvalidCursor = errors.New("store: invalid cursor")
+	// ErrCursorFilters is the ErrInvalidCursor for a cursor issued for other filters.
+	ErrCursorFilters = fmt.Errorf("%w: issued for other filters", ErrInvalidCursor)
 )
 
 // TraceStore reads traces for one Scope at a time. A trace list's span counts

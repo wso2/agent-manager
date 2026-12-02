@@ -33,24 +33,26 @@ type CursorKey struct {
 	TraceID string
 }
 
-// cursor is a CursorKey as sent, with the Scope it was issued for.
+// cursor is a CursorKey as sent, with the Scope and filters it was issued for.
 type cursor struct {
 	Scope   string `json:"k"`
+	Filters string `json:"f"`
 	Order   string `json:"o"`
 	StartNs int64  `json:"s"`
 	TraceID string `json:"t"`
 }
 
-// EncodeCursor is k as an opaque cursor for s's list that starts with tag,
-// the backend and its cursor version.
-func EncodeCursor(tag string, s Scope, k CursorKey) string {
-	b, _ := json.Marshal(cursor{Scope: scopeHash(s), Order: k.Order, StartNs: k.StartNs, TraceID: k.TraceID})
+// EncodeCursor is k as an opaque cursor for s's list with filters f that
+// starts with tag, the backend and its cursor version.
+func EncodeCursor(tag string, s Scope, f TraceFilters, k CursorKey) string {
+	b, _ := json.Marshal(cursor{Scope: scopeHash(s), Filters: filtersHash(f), Order: k.Order, StartNs: k.StartNs, TraceID: k.TraceID})
 	return tag + "." + base64.RawURLEncoding.EncodeToString(b)
 }
 
 // DecodeCursor reads a cursor EncodeCursor made with tag for s's list in
-// order; any other is ErrInvalidCursor.
-func DecodeCursor(tag string, s Scope, raw, order string) (CursorKey, error) {
+// order with filters f. One issued for other filters is ErrCursorFilters;
+// any other is ErrInvalidCursor.
+func DecodeCursor(tag string, s Scope, f TraceFilters, raw, order string) (CursorKey, error) {
 	payload, ok := strings.CutPrefix(raw, tag+".")
 	if !ok || len(raw) > maxCursorLen {
 		return CursorKey{}, ErrInvalidCursor
@@ -63,7 +65,18 @@ func DecodeCursor(tag string, s Scope, raw, order string) (CursorKey, error) {
 	if json.Unmarshal(b, &c) != nil || c.TraceID == "" || c.Order != order || c.Scope != scopeHash(s) {
 		return CursorKey{}, ErrInvalidCursor
 	}
+	if c.Filters != filtersHash(f) {
+		return CursorKey{}, ErrCursorFilters
+	}
 	return CursorKey{Order: c.Order, StartNs: c.StartNs, TraceID: c.TraceID}, nil
+}
+
+// filtersHash names f without showing it; the filters that ignore case are lowercased.
+func filtersHash(f TraceFilters) string {
+	f.Model, f.Tool, f.MCPServer = strings.ToLower(f.Model), strings.ToLower(f.Tool), strings.ToLower(f.MCPServer)
+	b, _ := json.Marshal(f)
+	sum := sha256.Sum256(b)
+	return base64.RawURLEncoding.EncodeToString(sum[:12])
 }
 
 // scopeHash names s's IDs and names without showing them.

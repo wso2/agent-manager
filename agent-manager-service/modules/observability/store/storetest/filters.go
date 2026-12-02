@@ -366,12 +366,12 @@ func testInvalidCursor(t *testing.T, newStore NewStore) {
 	for name, cursor := range map[string]string{
 		"garbage":           "not-a-cursor",
 		"bad payload":       first.NextCursor + "!",
-		"another backend":   store.EncodeCursor("os1", orgA, key),
-		"another version":   store.EncodeCursor("zz9", orgA, key),
+		"another backend":   store.EncodeCursor("os1", orgA, q.Filters, key),
+		"another version":   store.EncodeCursor("zz9", orgA, q.Filters, key),
 		"another org's":     cursorOf(orgB),
 		"another agent's":   cursorOf(otherAgent),
 		"another sort":      "", // set below
-		"no trace ID":       store.EncodeCursor(tag, orgA, store.CursorKey{Order: "desc", StartNs: key.StartNs}),
+		"no trace ID":       store.EncodeCursor(tag, orgA, q.Filters, store.CursorKey{Order: "desc", StartNs: key.StartNs}),
 		"truncated payload": first.NextCursor[:len(first.NextCursor)-4],
 	} {
 		q := q
@@ -379,8 +379,66 @@ func testInvalidCursor(t *testing.T, newStore NewStore) {
 		if name == "another sort" {
 			q.SortOrder, q.Cursor = "asc", first.NextCursor
 		}
-		if page, err := s.QueryTraces(ctx, orgA, q); !errors.Is(err, store.ErrInvalidCursor) {
+		if page, err := s.QueryTraces(ctx, orgA, q); !errors.Is(err, store.ErrInvalidCursor) || errors.Is(err, store.ErrCursorFilters) {
 			t.Errorf("%s: QueryTraces = %+v, %v; want ErrInvalidCursor", name, page, err)
 		}
+	}
+}
+
+// testCursorFilters pages on with the filters a cursor was issued for, and
+// refuses it with other filters; another org's cursor is refused as before.
+func testCursorFilters(t *testing.T, newStore NewStore) {
+	ctx := context.Background()
+	orgA, orgB := scopeFor("org-a", "acme"), scopeFor("org-b", "globex")
+	seeds := append(pagingTraces(orgA, 6), pagingTraces(orgB, 6)...)
+	for i := range seeds {
+		seeds[i] = traceSeed(seeds[i].Scope, seeds[i].Trace.TraceID, seeds[i].Trace.StartTime,
+			spanSpec{id: "r", name: "invoke_agent bot", dur: time.Second},
+			spanSpec{id: "t", parent: "r", name: "execute_tool search", dur: time.Second, status: "Error"})
+	}
+	s := newStore(t, seeds)
+	q := store.TraceQuery{
+		StartTime: windowStart, EndTime: windowEnd, Limit: 2, SortOrder: "desc",
+		Filters: store.TraceFilters{Tool: "Search", ToolError: true},
+	}
+
+	var listed []string
+	for _, p := range pageAll(t, s, orgA, q) {
+		listed = append(listed, ids(p)...)
+	}
+	if len(listed) != 6 {
+		t.Errorf("paged %v with the same filters, want all 6 traces", listed)
+	}
+
+	first, err := s.QueryTraces(ctx, orgA, q)
+	if err != nil || first.NextCursor == "" {
+		t.Fatalf("first page = %+v, %v; want a cursor", first, err)
+	}
+	sameCase := q
+	sameCase.Filters.Tool, sameCase.Cursor = "SEARCH", first.NextCursor
+	if _, err := s.QueryTraces(ctx, orgA, sameCase); err != nil {
+		t.Errorf("the same filters in another case: QueryTraces = %v, want the next page", err)
+	}
+	for name, f := range map[string]store.TraceFilters{
+		"no filters":       {},
+		"another tool":     {Tool: "lookup", ToolError: true},
+		"one filter fewer": {Tool: "Search"},
+		"one filter more":  {Tool: "Search", ToolError: true, Status: "ok"},
+	} {
+		other := q
+		other.Filters, other.Cursor = f, first.NextCursor
+		if page, err := s.QueryTraces(ctx, orgA, other); !errors.Is(err, store.ErrCursorFilters) {
+			t.Errorf("%s: QueryTraces = %+v, %v; want ErrCursorFilters", name, page, err)
+		}
+	}
+
+	orgBFirst, err := s.QueryTraces(ctx, orgB, q)
+	if err != nil || orgBFirst.NextCursor == "" {
+		t.Fatalf("org-b's first page = %+v, %v; want a cursor", orgBFirst, err)
+	}
+	theirs := q
+	theirs.Cursor = orgBFirst.NextCursor
+	if page, err := s.QueryTraces(ctx, orgA, theirs); !errors.Is(err, store.ErrInvalidCursor) || errors.Is(err, store.ErrCursorFilters) {
+		t.Errorf("another org's cursor: QueryTraces = %+v, %v; want ErrInvalidCursor", page, err)
 	}
 }

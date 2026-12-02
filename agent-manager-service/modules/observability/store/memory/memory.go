@@ -114,7 +114,7 @@ func (m *Store) QueryTraces(_ context.Context, s store.Scope, q store.TraceQuery
 	}
 	var after *store.CursorKey
 	if q.Cursor != "" {
-		k, err := store.DecodeCursor(cursorTag, s, q.Cursor, order)
+		k, err := store.DecodeCursor(cursorTag, s, q.Filters, q.Cursor, order)
 		if err != nil {
 			return nil, err
 		}
@@ -154,7 +154,7 @@ func (m *Store) QueryTraces(_ context.Context, s store.Scope, q store.TraceQuery
 	if q.Limit > 0 && len(matched) > q.Limit {
 		matched = matched[:q.Limit]
 		last := matched[q.Limit-1].trace
-		page.NextCursor = store.EncodeCursor(cursorTag, s, store.CursorKey{
+		page.NextCursor = store.EncodeCursor(cursorTag, s, q.Filters, store.CursorKey{
 			Order: order, StartNs: last.StartTime.UnixNano(), TraceID: last.TraceID,
 		})
 	}

@@ -282,6 +282,8 @@ func (h handlers) fail(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
 	case errors.As(err, &se):
 		writeError(w, se.status, se.msg)
+	case errors.Is(err, store.ErrCursorFilters):
+		writeError(w, http.StatusBadRequest, "this cursor was issued for other filters")
 	case errors.Is(err, store.ErrInvalidCursor):
 		writeError(w, http.StatusBadRequest, "invalid cursor")
 	case errors.Is(err, store.ErrNotFound):

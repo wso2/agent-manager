@@ -73,7 +73,8 @@ paths:
           description: |
             The previous page's `pagination.nextCursor`. One the server didn't issue for this
             read token's organization, project, agent and environment and this sort order is a
-            400 "invalid cursor".
+            400 "invalid cursor"; one issued for other filters is a 400 "this cursor was issued
+            for other filters". The `model`, `tool` and `mcpServer` filters may change case.
           schema:
             type: string
             maxLength: 512

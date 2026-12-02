@@ -194,7 +194,7 @@ func (s *Store) QueryTraces(ctx context.Context, sc store.Scope, q store.TraceQu
 	params := map[string]string{}
 	page := ""
 	if q.Cursor != "" {
-		k, err := store.DecodeCursor(cursorTag, sc, q.Cursor, order)
+		k, err := store.DecodeCursor(cursorTag, sc, q.Filters, q.Cursor, order)
 		if err != nil {
 			return nil, err
 		}
@@ -280,7 +280,7 @@ ORDER BY start_ns ` + dir + `, trace_id ` + dir + limitClause(nextLimit(q.Limit)
 	if q.Limit > 0 && len(out.Traces) > q.Limit {
 		out.Traces = out.Traces[:q.Limit]
 		last := out.Traces[q.Limit-1]
-		out.NextCursor = store.EncodeCursor(cursorTag, sc, store.CursorKey{
+		out.NextCursor = store.EncodeCursor(cursorTag, sc, q.Filters, store.CursorKey{
 			Order: order, StartNs: last.StartTime.UnixNano(), TraceID: last.TraceID,
 		})
 	}
