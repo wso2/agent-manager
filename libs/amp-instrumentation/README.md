@@ -41,6 +41,8 @@ export AMP_AGENT_API_KEY="your-agent-api-key" # Agent-specific key generated aft
 
 The agent key is sent in two headers: `authorization: Bearer <key>`, which Agent Manager Lite's OTel collector checks, and `x-amp-api-key`, which the cloud gateway checks. Spans go over OTLP/HTTP (protobuf) to `<AMP_OTEL_ENDPOINT>/v1/traces`.
 
+With Agent Manager Lite's observability data plane (`make up-observability`), `AMP_OTEL_ENDPOINT` is the OTel collector at `http://localhost:4318`, which the agent's **Setup Agent** panel shows; see `docs/amp-lite/observability.md` in the Agent Manager repository.
+
 Optional: prompt and completion content is captured by default. To suppress it, set `TRACELOOP_TRACE_CONTENT=false`.
 
 ### 3. Run Your Application

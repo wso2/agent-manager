@@ -14,7 +14,7 @@ func init() {
 
 Being compiled in doesn't install it. Installing, enabling, disabling and uninstalling are changes to rows in the core's `modules` table. Every change bumps `module_generation`; each replica polls it every 2 seconds and reloads its set of active modules, so no restart is needed.
 
-- **Every compiled-in module** starts as *available* and is installed by an operator (see [Operating modules](#operating-modules)), or by the server as a distribution default. `ai-gateway` (the AI Gateway) is one, `observability` (traces, from ClickHouse, or from an in-memory store per replica when none is [configured](configuration.md#module-observability)) another, and `ai-hub` (the AI Hub) a third; only `ai-gateway` is a default. `tests/modules/testmod` is linked into no binary: tests hand it to the host.
+- **Every compiled-in module** starts as *available* and is installed by an operator (see [Operating modules](#operating-modules)), or by the server as a distribution default. `ai-gateway` (the AI Gateway) is one, `observability` (the control part of traces, whose data plane runs outside the binary: see [Traces](observability.md)) another, and `ai-hub` (the AI Hub) a third; only `ai-gateway` is a default. `tests/modules/testmod` is linked into no binary: tests hand it to the host.
 - **Distribution defaults.** A distribution's `main` passes its default modules to `cli.Main` (`cmd/amp`: `cli.Main("amp", "ai-gateway")`; `cmd/amp-core` none). With no modules list declared, the server installs each default at boot, with its providers, only if it was never installed (or was purged), and changes nothing else, so a default an operator disabled or uninstalled stays that way across restarts. A declared list replaces the defaults.
 
 A distribution is a `main` package that chooses its modules with blank imports:
@@ -33,7 +33,7 @@ Both call `cli.Main`, so they share every command. The Dockerfile builds one or 
 | Core | Modules |
 |---|---|
 | Organizations (the token's; the core keeps only their rows, and sets up the trial org at startup with file sign-in), projects, environments, the agent registry | The AI Gateway (`ai-gateway`): gateways, LLM and MCP proxies, A2A, agent API keys, agent identity pages |
-| Users, roles and RBAC, the permission registry | `observability`: traces (no trace data yet, see above) |
+| Users, roles and RBAC, the permission registry | `observability`: the control part of traces (where agents send spans, read tokens, deleted agents' span deletes); its data plane runs outside the binary |
 | Audit log, settings, secrets, agent tokens and JWKS | The AI Hub (`ai-hub`, optional): subscription plans and subscriptions, copied in from a developer portal and synced to the gateways |
 | HTTP edge and authentication, the module host, migrations, hooks and events, workload credentials, the embedded console shell | Later: evaluation, agent identity, A2A and other product areas as they are split out |
 
@@ -181,6 +181,7 @@ With file sign-in, the trial organization (`DEFAULT_ORG_OU_ID`) has its default 
   - `EnsureOrg(ctx, orgID)` creates the organization's default environment, which is all the core stores of an organization, if no core route has created it yet; call it before a route writes the first rows of an organization.
 - `rt.Secrets()` keeps secret values in the core's `secrets` table, sealed by the core's configured vault (see [Modules and vaults](#modules-and-vaults)): `Put(ctx, orgID, path, value)`, `Get` (`modkit.ErrNotFound` when there is none) and `Delete`. Paths are the module's own (`providers/<id>/api-key`: segments of letters, digits, `.`, `_` and `-`), so a module never reaches another module's secrets or the core's. With a hook's `ctx` they go through the hook's transaction; `rt.Secrets().In(tx)` writes through your own.
 - `rt.Config(key)` returns the module's own setting: `MODULE_<NAME>_<KEY>` from the environment, else the `config:` block of its `modules:` entry in `amp.yaml`, where a value may be an `${env:...}` or `${file:...}` reference.
+  The observability data plane's settings (`MODULE_OBSERVABILITY_CLICKHOUSE_URL` and the rest in [Traces](observability.md#data-plane-settings)) share the prefix but are not module settings: `amp-observability` reads them from its own environment and settings files, and amp-api doesn't read them.
 - `rt.Logger()` is a logger tagged with the module.
 
 ### Routes
@@ -199,9 +200,11 @@ Inside a handler or MCP tool:
 `HandleInternal(method, path, scope, h, opts...)` mounts `/m/<name>/internal<path>` on the internal server (:9243) for the module's own workloads. Callers present a workload token carrying `scope` as `Authorization: Bearer`; `modkit.WorkloadFrom(ctx)` returns who they are (module, workload, instance, subject, organization, scopes). While the module is inactive these routes answer `401 {"error":"module_inactive"}`. A workload gets its tokens from:
 
 - a [heartbeat](#workloads), with a credential: the usual way for a service workload;
-- `rt.IssueToken(ctx, modkit.TokenRequest{Subject, OrgID, Scopes, TTL, Claims})`: a short-lived token (15 minutes by default, at most an hour) the module mints itself, for a job it starts.
+- `rt.IssueToken(ctx, modkit.TokenRequest{Subject, OrgID, Scopes, TTL, Claims})`: a short-lived token (15 minutes by default, at most an hour) the module mints itself, for jobs, or for a user acting through the module.
 
 Tokens are RS256, signed with the core's agent-token key, with issuer `agent-manager-service/workload`, audience `amp-module:<name>` and type `amp-workload+jwt`. The public API refuses them.
+
+A module may also mint one for a user with `rt.IssueToken`: subject `user:<principal>`, no workload name or instance (`wl` and `inst` empty), and a scope of its own that no internal route accepts. The observability module's read tokens are such tokens: a signed-in user gets one for one agent's traces and presents it to observability-query, which checks it against the core's public keys and refuses any token that names a workload.
 
 #### Route options
 
@@ -450,6 +453,19 @@ A module must not:
 
 The `ai-gateway` module runs on this contract alone. What it does as a module, its settings, and how the gateway that ships with Agent Manager registers itself are in [The AI Gateway module](ai-gateway.md).
 
+### The observability module
+
+The `observability` module is split as the AI Gateway is: the binary holds only its control part, and its data plane, `amp-observability`, runs outside it and links only `pkg/` and the module's own data-plane packages, never the core or the control part ([Traces](observability.md)). The control part:
+
+- serves `GET /setup` (where agents send spans and where observability-query is) and `POST /read-token`, which mints a 15-minute read token for one agent's traces with `rt.IssueToken` (audited as a credential issue);
+- declares observability-query as a required service workload with the scopes `traces.delete` and `health.report`; the collector and the key refresher send no heartbeat, so they aren't declared, and its Health names them from observability-query's report;
+- queues a delete of a deleted agent's spans on `agent.deleted`, in its own table, which observability-query leases (`/internal/deletes/lease` and `/internal/deletes/done`) and runs as the store's cleaner login;
+- keeps observability-query's last report (`/internal/report`) and shows the newest in its Health.
+
+It opens no store and holds no store setting or password: its settings are `otlp-endpoint` and `query-url`. A test fails the build if `cmd/amp` or `cmd/amp-core` links the trace store, the query service or the data plane's init, or if `cmd/amp-observability` links the control part or the core.
+
+Other modules will read traces through observability-query's HTTP API as the `traces.read/v1` capability. That needs workload tokens that can name another module's audience, which the core doesn't mint yet; until then observability-query accepts only read tokens minted for a user. The evaluation module adds it.
+
 ### Modules and vaults
 
 Modules and vaults are separate extension points. A module is a feature: it is installed, activated and uninstalled at run time through `modkit.Register`, and it reaches secrets only through `rt.Secrets()`. A vault is infrastructure: it decides where secret values are stored for the core and every module, is compiled in with `vault.Register`, and is chosen once at boot by `SECRET_VAULT_PROVIDER` (readers by `SECRET_VAULT_READERS`), reading its own settings from the environment. A module never picks or implements a vault, and switching vaults needs no module change.
@@ -586,7 +602,7 @@ When a module is disabled:
 - its pages leave the UI manifest, and its permissions leave file sign-in roles and the console's sign-in scopes;
 - its tables and data stay, and events queued for it wait up to 7 days. Uninstall keeps the data too, but drops queued events. Installing or enabling again picks up where it left off.
 
-`amp module uninstall <name> --purge` (also on a module already uninstalled) empties its `mod_<name>_*` tables, deletes its secrets, revokes its workload credentials and forgets it, in one transaction. The tables themselves stay, as in the proof of concept, so installing it again runs no migration; reference data a migration seeded is restored by the module's `OnInstall` (the gateway re-creates its drift scan lease row). Purge does not touch a store outside the core database: the observability module's spans stay in ClickHouse until its [TTL](configuration.md#module-observability) removes them.
+`amp module uninstall <name> --purge` (also on a module already uninstalled) empties its `mod_<name>_*` tables, deletes its secrets, revokes its workload credentials and forgets it, in one transaction. The tables themselves stay, as in the proof of concept, so installing it again runs no migration; reference data a migration seeded is restored by the module's `OnInstall` (the gateway re-creates its drift scan lease row). Purge does not touch a store outside the core database: the observability module's spans stay in ClickHouse until its data plane's TTL (`clickhouse.ttl-days`, see [Traces](observability.md#data-plane-settings)) removes them.
 
 ## Beyond the proof of concept
 
@@ -626,6 +642,9 @@ The contract follows the public proof of concept, [a5anka/amp-modular-poc](https
 | [`WorkloadSpec.Endpoints`](#workloads) and endpoints in the heartbeat response | A workload learns every URL from its heartbeat, so it holds no module paths and follows a module's internal API when it moves. |
 | [`modkit.APIDescriber`](#api-document) | Each module describes its routes in its own OpenAPI document, kept out of the core's. |
 | [`modkit.InitComponent`](#optional-interfaces) | A module writes its own `amp init` files (the gateway's controller configuration). |
+| [`rt.IssueToken` for a signed-in user](#routes): subject `user:<principal>`, empty `wl` and `inst`, a scope of the module's own | A service outside amp serves a user's reads without calling amp, as observability's read tokens do: amp checks the user's permission and mints a short-lived token, scoped by the module, that the service checks against the core's public keys. |
+| [A workload checks core-signed tokens itself, offline](observability.md#how-the-key-is-checked), against the core's public keys (`/auth/external/jwks.json`) from a file a refresher keeps; it refuses an unknown key without fetching | observability-query checks a read token on every request without calling amp, so reads go on while amp-api is down, and no request makes it fetch keys. |
+| [A module's data plane as its own binary under `cmd/`](#the-observability-module) (`cmd/amp-observability`), linking only `pkg/` and the module's data-plane packages, kept out of `cmd/amp` and `cmd/amp-core` by a test | Span content never passes through amp-api, so a data plane can run in the customer's network. The PoC's precedent: `cmd/amp-eval-worker`, a workload binary outside the core. |
 | [The trial organization exists at `Activate`](#activate-and-the-runtime) | Lite is multi-organization and sets organizations up on first use; a module that seeds rows for the trial organization (the gateway's bundled gateway) needs it to exist before its routes are mounted. |
 | [Distribution default modules](#what-a-module-is) | A full install should run the AI Gateway without an operator step, as before it was a module, while `amp module disable` or `uninstall` still sticks across restarts; a reconciled default list would undo those on every boot. |
 | [Core capabilities](#capabilities) (`identity.directory/v1`) | A module reaches a core service through a versioned contract instead of a core import. The proof of concept has only module-to-module capabilities. |
@@ -651,3 +670,4 @@ The contract follows the public proof of concept, [a5anka/amp-modular-poc](https
 | Module secrets use owner kind `mod:<module>` in the core's `secrets` table | No schema change is needed. |
 | Internal routes answer 404 for a wrong method, not 405 | Module internal routes are mounted per path and method, and only while the module is active. |
 | No REST endpoint mints workload credentials | Credentials come from `amp module credential` (operators) or `rt.IssueCredential` (the module itself); nothing else needs one yet. |
+| [observability-query](#the-observability-module) runs only as its own container, also in Lite | Running it inside amp would link the trace store into amp, which this design keeps out (the boundary test). Later, Lite could colocate it with a binary that links both and starts the query service, as `amp-observability serve` does, with `rt.Go`; the test covers only `cmd/amp` and `cmd/amp-core`. |

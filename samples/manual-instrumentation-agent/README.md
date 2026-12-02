@@ -5,10 +5,10 @@ Traceloop SDK's auto-instrumentation, it emits OpenTelemetry GenAI spans directl
 against WSO2 Agent Manager's **manual instrumentation contract**.
 
 > [!NOTE]
-> AMP Lite does not store traces and has no traces page. To see the traces
-> this sample emits, run your own OpenTelemetry backend and point
-> `AMP_OTEL_ENDPOINT` at its OTLP/HTTP endpoint. See the
-> [user guide](../../docs/user-guide.md).
+> AMP Lite stores traces when its observability data plane runs
+> (`make up-observability`, see [Traces](../../docs/amp-lite/observability.md)).
+> Without it, run your own OpenTelemetry backend and point `AMP_OTEL_ENDPOINT`
+> at its OTLP/HTTP endpoint.
 
 ## What this demonstrates
 
@@ -80,7 +80,8 @@ whether it's required, is [the contract](https://wso2.com/agent-platform/docs/la
 
 - Python 3.10 to 3.13.
 - An OpenAI API key. The LLM and embedding spans make real OpenAI calls.
-- Agent Manager running. From the repository root, `make up` starts it (see
+- Agent Manager running. From the repository root, `make up-observability`
+  starts it with the observability data plane (see
   [`deployments/standalone`](../../deployments/standalone/README.md)).
 
 ## Register it in Agent Manager
@@ -102,17 +103,19 @@ You run the agent yourself; Agent Manager registers it and issues its API key.
 ## Run it
 
 Set the two AMP environment variables yourself and run the agent.
-`AMP_OTEL_ENDPOINT` is the OTLP/HTTP base URL of your own OpenTelemetry
-collector, without `/v1/traces`. The exporter sends `AMP_AGENT_API_KEY` to it
-in the `x-amp-api-key` header, so use a collector you control, and an
-`https://` URL when it is remote:
+`AMP_OTEL_ENDPOINT` is the OTLP/HTTP base URL without `/v1/traces`: with
+`make up-observability`, the OTel collector at `http://localhost:4318`, which
+the **Setup Agent** panel shows; otherwise your own OpenTelemetry collector.
+The exporter sends `AMP_AGENT_API_KEY` as `Authorization: Bearer` and as
+`x-amp-api-key`, so use a collector you control, and an `https://` URL when it
+is remote:
 
 ```bash
 cd samples/manual-instrumentation-agent
 python3 -m venv .venv && . .venv/bin/activate
 pip install -r requirements.txt
 
-export AMP_OTEL_ENDPOINT="http://localhost:4318"   # your own OpenTelemetry collector
+export AMP_OTEL_ENDPOINT="http://localhost:4318"   # the observability data plane's collector, or your own
 export AMP_AGENT_API_KEY="<key-from-the-console>"
 export OPENAI_API_KEY="<your-openai-key>"
 
@@ -154,8 +157,9 @@ span, and the trace shows an error.
 
 ## Observe the traces
 
-Open them in the backend behind your collector; AMP Lite does not store them. A
-`/chat` call produces one trace. Its spans carry the span kind, the model and
+With `make up-observability`, open the agent in the console and choose
+**Traces**, or run `amctl agent traces <agent>`; otherwise open them in the
+backend behind your collector. A `/chat` call produces one trace. Its spans carry the span kind, the model and
 token usage, the input and output, and an error status on a failed run.
 
 ## File guide

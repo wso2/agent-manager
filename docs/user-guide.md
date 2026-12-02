@@ -10,7 +10,7 @@ How to install and run AMP Lite and register your agents. AMP Lite is a developm
 | AI Gateway | Agent traffic, LLM and MCP calls | port 19080 |
 | ThunderID | Sign-in through an identity provider, and agent identities | http://thunder.amp.localhost:8080 |
 
-Your agents run wherever you host them. You register them in AMP, which gives each one an identity and a token. Agents send LLM, MCP and A2A calls through the AI Gateway. This preview stores no traces; tracing will return as an optional module.
+Your agents run wherever you host them. You register them in AMP, which gives each one an identity and a token. Agents send LLM, MCP and A2A calls through the AI Gateway. Agents send traces to the observability module's data plane when it runs (`make up-observability`), and you read them on the agent's **Traces** page; see [Traces](amp-lite/observability.md).
 
 ![AMP Lite architecture](amp-lite/architecture.png)
 
