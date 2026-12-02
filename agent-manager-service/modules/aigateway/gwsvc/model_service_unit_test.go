@@ -476,3 +476,27 @@ func TestRenderNoneTransformerHasNoUpstreamPaths(t *testing.T) {
 		t.Fatalf("a 'none' entry must carry no upstreamPaths, a converter keeps them: %+v", got)
 	}
 }
+
+// An endpoint change that would stop it serving a Model is MODEL_ENDPOINT_UNSERVABLE, listing each Model with why;
+// it is not the forceable "affects agents" refusal.
+func TestEndpointChangeThatStopsServingAModel(t *testing.T) {
+	repo := modelTestRepo(false)
+	repo.ListModelsFunc = func(context.Context, string, gwmodels.ModelListFilter, int, int) ([]*gwmodels.Model, int64, error) {
+		return []*gwmodels.Model{{
+			Configuration: gwmodels.ModelConfig{Handle: "chat-standard"},
+			Targets:       []gwmodels.ModelTarget{{ProviderID: testAzureProvider, UpstreamName: "gpt-4o-mini"}},
+		}}, 1, nil
+	}
+	s := &ModelService{repo: repo}
+	// No transformer for the Azure template: the endpoint could not serve chat-standard any more.
+	next := gwmodels.ModelEndpointConfig{Handle: "partners", Context: "/partners/v1", InboundFormat: "openai"}
+	err := s.checkEndpointStillServes(context.Background(), "org", next)
+	var em *gwerr.EndpointModelsError
+	if !errors.As(err, &em) || !errors.Is(err, gwerr.ErrModelEndpointUnservable) || errors.Is(err, gwerr.ErrModelEndpointInUse) {
+		t.Fatalf("got %v, want MODEL_ENDPOINT_UNSERVABLE", err)
+	}
+	if len(em.Models) != 1 || em.Models[0].Model != "chat-standard" || em.Models[0].Reason == "" ||
+		strings.HasPrefix(em.Models[0].Reason, httpx.ErrInvalidInput.Error()) {
+		t.Fatalf("models: %+v", em.Models)
+	}
+}

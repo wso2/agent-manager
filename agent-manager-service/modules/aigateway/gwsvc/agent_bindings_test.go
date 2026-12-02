@@ -162,7 +162,7 @@ func orgOf(t *testing.T, s *AgentGatewayService) string {
 func llmExt(providers ...string) AgentExtension {
 	items := make([]gwspec.ModelConfigRequest, 0, len(providers))
 	for _, p := range providers {
-		items = append(items, gwspec.ModelConfigRequest{ProviderName: p})
+		items = append(items, gwspec.ModelConfigRequest{ProviderName: gwspec.PtrString(p)})
 	}
 	return AgentExtension{ModelConfig: &items}
 }

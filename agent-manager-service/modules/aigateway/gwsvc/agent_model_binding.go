@@ -85,44 +85,13 @@ type modelBindingTarget struct {
 func (s *agentConfigurationService) resolveModelBinding(
 	ctx context.Context, ouID string, envUUID uuid.UUID, envMapping gwmodels.EnvModelConfigRequest,
 ) (*modelBindingTarget, error) {
-	modelID, err := s.models.ArtifactID(ctx, ouID, gwmodels.KindModel, envMapping.ModelID)
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return nil, gwerr.ErrModelNotFound
-	}
-	if err != nil {
-		return nil, fmt.Errorf("failed to resolve model %s: %w", envMapping.ModelID, err)
-	}
-	m, err := s.models.GetModel(ctx, ouID, modelID)
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return nil, gwerr.ErrModelNotFound
-	}
-	if err != nil {
-		return nil, fmt.Errorf("failed to get model: %w", err)
-	}
 	endpoint := envMapping.EndpointID
 	if endpoint == "" {
 		endpoint = gwmodels.DefaultModelEndpointHandle
 	}
-	served := false
-	for _, e := range m.Configuration.Endpoints {
-		if e == endpoint {
-			served = true
-			break
-		}
-	}
-	if !served {
-		return nil, fmt.Errorf("%w: model %s is not served on endpoint %s", httpx.ErrInvalidInput, m.Configuration.Handle, endpoint)
-	}
-	context := gwmodels.DefaultModelEndpointContext
-	if endpoint != gwmodels.DefaultModelEndpointHandle {
-		e, err := s.models.GetEndpointByHandle(ctx, ouID, endpoint)
-		if err != nil {
-			return nil, fmt.Errorf("failed to get endpoint %s: %w", endpoint, err)
-		}
-		if !e.Configuration.Security.Enabled {
-			return nil, fmt.Errorf("%w: endpoint %s does not check API keys, so it can't carry a Model key", httpx.ErrInvalidInput, endpoint)
-		}
-		context = e.Configuration.Context
+	m, context, err := s.modelAndEndpoint(ctx, ouID, envMapping.ModelID, endpoint)
+	if err != nil {
+		return nil, err
 	}
 
 	deployments, err := s.modelEndpoints.deploymentRepo.PlacedGateways(ctx, ouID, m.UUID)
@@ -612,4 +581,71 @@ func (s *agentConfigurationService) reissueModelBindingKey(ctx context.Context, 
 		issue.ExpiresAt = req.ExpiresAt
 	}
 	return s.modelKeys.CreateAPIKey(ctx, ouID, b.ModelUUID, issue)
+}
+
+// ModelBindingRef is a Model binding an agent create asks for: the Model's name and the endpoint, empty for openai.
+type ModelBindingRef struct {
+	Model    string
+	Endpoint string
+}
+
+// ValidateModelBindings checks each Model binding an agent create asks for, before the agent is created.
+func (s *agentConfigurationService) ValidateModelBindings(ctx context.Context, ouID string, refs []ModelBindingRef) error {
+	if len(refs) == 0 {
+		return nil
+	}
+	if s.models == nil {
+		return fmt.Errorf("%w: model configurations", httpx.ErrNotImplemented)
+	}
+	for _, ref := range refs {
+		if _, _, err := s.modelAndEndpoint(ctx, ouID, ref.Model, ref.Endpoint); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// modelAndEndpoint resolves a Model by name or UUID and the endpoint a binding calls (openai when empty), refusing an
+// unknown Model, an endpoint the Model is not served on, and an endpoint that checks no API keys. It returns the
+// Model and the endpoint's context.
+func (s *agentConfigurationService) modelAndEndpoint(ctx context.Context, ouID, modelRef, endpoint string) (*gwmodels.Model, string, error) {
+	modelID, err := s.models.ArtifactID(ctx, ouID, gwmodels.KindModel, modelRef)
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, "", fmt.Errorf("%w: %s", gwerr.ErrModelNotFound, modelRef)
+	}
+	if err != nil {
+		return nil, "", fmt.Errorf("failed to resolve model %s: %w", modelRef, err)
+	}
+	m, err := s.models.GetModel(ctx, ouID, modelID)
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, "", fmt.Errorf("%w: %s", gwerr.ErrModelNotFound, modelRef)
+	}
+	if err != nil {
+		return nil, "", fmt.Errorf("failed to get model: %w", err)
+	}
+	if endpoint == "" {
+		endpoint = gwmodels.DefaultModelEndpointHandle
+	}
+	served := false
+	for _, e := range m.Configuration.Endpoints {
+		if e == endpoint {
+			served = true
+			break
+		}
+	}
+	if !served {
+		return nil, "", fmt.Errorf("%w: model %s is not served on endpoint %s", httpx.ErrInvalidInput, m.Configuration.Handle, endpoint)
+	}
+	context := gwmodels.DefaultModelEndpointContext
+	if endpoint != gwmodels.DefaultModelEndpointHandle {
+		e, err := s.models.GetEndpointByHandle(ctx, ouID, endpoint)
+		if err != nil {
+			return nil, "", fmt.Errorf("failed to get endpoint %s: %w", endpoint, err)
+		}
+		if !e.Configuration.Security.Enabled {
+			return nil, "", fmt.Errorf("%w: endpoint %s does not check API keys, so it can't carry a Model key", httpx.ErrInvalidInput, endpoint)
+		}
+		context = e.Configuration.Context
+	}
+	return m, context, nil
 }

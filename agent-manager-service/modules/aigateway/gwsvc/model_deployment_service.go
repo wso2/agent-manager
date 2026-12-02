@@ -394,18 +394,21 @@ func (s *ModelDeploymentService) endpointFreeOn(ctx context.Context, ouID string
 	if err != nil {
 		return err
 	}
-	var onGateway []string
+	var onGateway []gwerr.EndpointModel
 	for _, m := range users {
 		ok, err := s.placedOn(ctx, ouID, m.UUID, gatewayID)
 		if err != nil {
 			return err
 		}
 		if ok {
-			onGateway = append(onGateway, m.Configuration.Handle)
+			onGateway = append(onGateway, gwerr.EndpointModel{Model: m.Configuration.Handle})
 		}
 	}
 	if len(onGateway) > 0 {
-		return fmt.Errorf("%w: %s are deployed on this gateway", gwerr.ErrModelEndpointInUse, strings.Join(onGateway, ", "))
+		return &gwerr.EndpointModelsError{
+			Err:    gwerr.ErrModelEndpointInUse,
+			Detail: "these Models are deployed with it on this gateway; undeploy them or move them first:", Models: onGateway,
+		}
 	}
 	return nil
 }

@@ -48,6 +48,10 @@ type AgentConfigurationService interface {
 	Create(ctx context.Context, ouID, projectName, agentID string,
 		req gwmodels.CreateAgentModelConfigRequest, createdBy string) (*gwmodels.AgentModelConfigResponse, error)
 	ValidateProvidersInCatalog(ctx context.Context, ouID string, providerHandles []string) error
+	// ValidateModelBindings refuses Model bindings an agent create asks for that can never be made: an unknown Model,
+	// an endpoint it is not served on, or one that checks no API keys. Whether the Model is deployed where the agent
+	// runs is checked when the binding is made.
+	ValidateModelBindings(ctx context.Context, ouID string, refs []ModelBindingRef) error
 	// ProviderEnvironments returns, in org order, the environments where the agent can use the LLM
 	// provider: those where the provider is placed on a gateway this kind of agent may use. It is the
 	// check Create makes per environment, so a create mapped to these environments passes it.

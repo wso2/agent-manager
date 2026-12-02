@@ -17,9 +17,14 @@
 package gwctl
 
 import (
+	"encoding/json"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwerr"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwconv"
 )
@@ -50,6 +55,27 @@ func TestModelBindingRefusesPerAgentConfiguration(t *testing.T) {
 	for name, spec := range accepted {
 		if _, _, err := decodeAgentConfigDocument(modelConfigBody(spec), modelConfigKind, "customer-care"); err != nil {
 			t.Fatalf("%s: got %v", name, err)
+		}
+	}
+}
+
+func TestEndpointModelsErrorBody(t *testing.T) {
+	for code, base := range map[string]error{
+		"MODEL_ENDPOINT_UNSERVABLE": gwerr.ErrModelEndpointUnservable,
+		"MODEL_ENDPOINT_IN_USE":     gwerr.ErrModelEndpointInUse,
+	} {
+		rec := httptest.NewRecorder()
+		err := &gwerr.EndpointModelsError{Err: base, Detail: "x", Models: []gwerr.EndpointModel{{Model: "chat-standard", Reason: "no transformer for azure-eu"}}}
+		writeModelError(rec, httptest.NewRequest(http.MethodPut, "/model-endpoints/partners", nil), "update model endpoint", err)
+		var body struct {
+			Code           string `json:"code"`
+			AdditionalData struct {
+				Models []gwerr.EndpointModel `json:"models"`
+			} `json:"additionalData"`
+		}
+		if rec.Code != http.StatusConflict || json.Unmarshal(rec.Body.Bytes(), &body) != nil || body.Code != code ||
+			len(body.AdditionalData.Models) != 1 || body.AdditionalData.Models[0].Reason == "" {
+			t.Fatalf("%s: status %d body %s", code, rec.Code, rec.Body.String())
 		}
 	}
 }

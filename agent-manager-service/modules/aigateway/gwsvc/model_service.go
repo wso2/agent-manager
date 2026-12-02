@@ -950,18 +950,18 @@ func (s *ModelService) checkEndpointStillServes(ctx context.Context, ouID string
 	if err != nil {
 		return err
 	}
-	var broken []string
+	var broken []gwerr.EndpointModel
 	for _, m := range models {
 		providers, err := s.repo.Providers(ctx, ouID, modelProviderIDs(m))
 		if err != nil {
 			return err
 		}
-		if endpointServes(next, m.Targets, providers) != nil {
-			broken = append(broken, m.Configuration.Handle)
+		if err := endpointServes(next, m.Targets, providers); err != nil {
+			broken = append(broken, gwerr.EndpointModel{Model: m.Configuration.Handle, Reason: endpointServeReason(err)})
 		}
 	}
 	if len(broken) > 0 {
-		return fmt.Errorf("%w: the change would stop it serving %s", gwerr.ErrModelEndpointInUse, strings.Join(broken, ", "))
+		return &gwerr.EndpointModelsError{Err: gwerr.ErrModelEndpointUnservable, Detail: "the change would stop it serving", Models: broken}
 	}
 	return nil
 }
@@ -1125,7 +1125,11 @@ func (s *ModelService) DeleteModelEndpoint(ctx context.Context, ouID, endpointID
 		return err
 	}
 	if len(users) > 0 {
-		return fmt.Errorf("%w: %s", gwerr.ErrModelEndpointInUse, strings.Join(users, ", "))
+		models := make([]gwerr.EndpointModel, 0, len(users))
+		for _, u := range users {
+			models = append(models, gwerr.EndpointModel{Model: u})
+		}
+		return &gwerr.EndpointModelsError{Err: gwerr.ErrModelEndpointInUse, Detail: "remove it from these Models' endpoints first:", Models: models}
 	}
 	ref := endpointPlacement(e, ouID, uuid.Nil).ArtifactRef
 	return s.deleteArtifact(ctx, ref, func(ctx context.Context) error { return s.repo.DeleteEndpoint(ctx, ouID, e.UUID) })
@@ -1145,4 +1149,9 @@ func endpointPlacement(e *gwmodels.ModelEndpoint, ouID string, gateway uuid.UUID
 		},
 		GatewayUUID: gateway,
 	}
+}
+
+// endpointServeReason is endpointServes' refusal without its invalid-input prefix, for a refusal's Model list.
+func endpointServeReason(err error) string {
+	return strings.TrimPrefix(err.Error(), httpx.ErrInvalidInput.Error()+": ")
 }

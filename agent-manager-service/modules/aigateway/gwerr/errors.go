@@ -170,6 +170,10 @@ var (
 	ErrModelEndpointReserved = errors.New("the openai model endpoint and its /openai/v1 context are reserved")
 	// ErrModelEndpointInUse means a Model names the endpoint, or a change would stop it serving one.
 	ErrModelEndpointInUse = errors.New("the model endpoint is used by models")
+	// ErrModelEndpointUnservable means an endpoint change would leave the endpoint unable to serve Models that name
+	// it (a removed transformer, an inbound format their providers can't be reached from). It can't be forced: the
+	// Models would fail on the gateway. Fix the endpoint, or change those Models' targets or endpoints first.
+	ErrModelEndpointUnservable = errors.New("the change would leave the model endpoint unable to serve models that name it")
 	// ErrModelKeyAgentManaged means the Model key belongs to an agent's model configuration: it is rotated, revoked
 	// and reissued from that configuration, not from the Model.
 	ErrModelKeyAgentManaged = errors.New("the API key is managed by an agent's model configuration")
@@ -220,3 +224,32 @@ var (
 	ErrLLMProviderInvalidExposure = errors.New("exposure must be route or none")
 	ErrLLMProviderExposureInUse   = errors.New("the LLM provider's route is used by LLM proxies; remove it from them before making it models only")
 )
+
+// EndpointModel is one Model an endpoint refusal is about, with why when there is something to say.
+type EndpointModel struct {
+	Model  string `json:"model"`
+	Reason string `json:"reason,omitempty"`
+}
+
+// EndpointModelsError refuses an endpoint change, delete or undeploy because of the Models that use the endpoint,
+// and lists them. It wraps ErrModelEndpointUnservable (the change would stop the endpoint serving them) or
+// ErrModelEndpointInUse (they still name it, or are deployed with it); neither can be forced.
+type EndpointModelsError struct {
+	Err    error
+	Detail string
+	Models []EndpointModel
+}
+
+func (e *EndpointModelsError) Error() string {
+	names := make([]string, 0, len(e.Models))
+	for _, m := range e.Models {
+		if m.Reason != "" {
+			names = append(names, m.Model+" ("+m.Reason+")")
+		} else {
+			names = append(names, m.Model)
+		}
+	}
+	return fmt.Sprintf("%s: %s %s", e.Err.Error(), e.Detail, strings.Join(names, ", "))
+}
+
+func (e *EndpointModelsError) Unwrap() error { return e.Err }

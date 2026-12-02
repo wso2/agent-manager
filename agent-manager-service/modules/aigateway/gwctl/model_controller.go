@@ -103,6 +103,24 @@ func writeBoundAgentsError(w http.ResponseWriter, code string, err *gwerr.BoundA
 	_ = json.NewEncoder(w).Encode(body)
 }
 
+// endpointModelsErrorBody is the 409 for an endpoint change, delete or undeploy refused because of its Models:
+// additionalData.models names each, with why for MODEL_ENDPOINT_UNSERVABLE. Neither code can be forced.
+type endpointModelsErrorBody struct {
+	Message        string `json:"message"`
+	Code           string `json:"code"`
+	AdditionalData struct {
+		Models []gwerr.EndpointModel `json:"models"`
+	} `json:"additionalData"`
+}
+
+func writeEndpointModelsError(w http.ResponseWriter, code string, err *gwerr.EndpointModelsError) {
+	body := endpointModelsErrorBody{Message: err.Error(), Code: code}
+	body.AdditionalData.Models = err.Models
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusConflict)
+	_ = json.NewEncoder(w).Encode(body)
+}
+
 // forceRequested reports whether the caller asked, with ?force=true, to apply a change that breaks bound agents.
 func forceRequested(r *http.Request) bool {
 	force, _ := strconv.ParseBool(r.URL.Query().Get("force"))
@@ -128,6 +146,15 @@ func affectedWarnings(ctx context.Context, uses []gwerr.BoundAgentUse) []string 
 // writeModelError maps a Model service error to its status. Messages of caller errors are the error's own text,
 // which names the field or the blocker.
 func writeModelError(w http.ResponseWriter, r *http.Request, op string, err error) {
+	var endpointModels *gwerr.EndpointModelsError
+	if errors.As(err, &endpointModels) {
+		code := "MODEL_ENDPOINT_IN_USE"
+		if errors.Is(err, gwerr.ErrModelEndpointUnservable) {
+			code = "MODEL_ENDPOINT_UNSERVABLE"
+		}
+		writeEndpointModelsError(w, code, endpointModels)
+		return
+	}
 	var bound *gwerr.BoundAgentsError
 	if errors.As(err, &bound) {
 		code := "MODEL_IN_USE"

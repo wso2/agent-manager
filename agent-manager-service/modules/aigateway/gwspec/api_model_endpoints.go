@@ -213,8 +213,8 @@ func (r ApiDeleteModelEndpointRequest) Execute() (*http.Response, error) {
 /*
 DeleteModelEndpoint Delete a model endpoint
 
-Undeploys and removes the endpoint. Refused with 409 MODEL_ENDPOINT_IN_USE while a Model names it, and 403 for
-the reserved `openai` endpoint.
+Undeploys and removes the endpoint. Refused with 409 MODEL_ENDPOINT_IN_USE while a Model names it, with those
+Models in additionalData.models (EndpointModels), and 403 for the reserved `openai` endpoint.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
 	@param endpointId The model endpoint's name (metadata.name) or UUID (metadata.uid)
@@ -663,8 +663,11 @@ UpdateModelEndpoint Update a model endpoint
 
 Replaces the endpoint's whole spec (RFC 9110 PUT): an omitted optional field is cleared or takes its create
 default (`security.enabled` true; for an OpenAI-format endpoint, the default transformers). `spec.gateways`
-works as on a Model: omitted keeps the placement. Refused with 409 MODEL_ENDPOINT_IN_USE when the change would
-stop a deployed Model being served, and 403 RESERVED_ENDPOINT for the reserved `openai` endpoint.
+works as on a Model: omitted keeps the placement. Refused with 409 MODEL_ENDPOINT_UNSERVABLE when the change
+would leave the endpoint unable to serve Models that name it (a removed transformer, an inbound format their
+providers can't be reached from), with each Model and why in additionalData.models (EndpointModels); that one
+can't be forced. Taking the endpoint off a gateway where Models are deployed with it is 409
+MODEL_ENDPOINT_IN_USE with additionalData.models. 403 RESERVED_ENDPOINT for the reserved `openai` endpoint.
 
 A change that breaks agents bound through the endpoint is refused with 409 MODEL_ENDPOINT_IN_USE and the
 bindings in additionalData.affectedBindings: a changed `context` (their URL), `inboundFormat` (their request
