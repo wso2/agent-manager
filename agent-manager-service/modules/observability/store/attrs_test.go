@@ -65,6 +65,23 @@ func TestToolName(t *testing.T) {
 	}
 }
 
+func TestAttrsToolName(t *testing.T) {
+	for _, tc := range []struct{ span, attr, want string }{
+		{"execute_tool", "lookup_order", "lookup_order"},
+		{"execute_tool search", " lookup_order ", "lookup_order"},
+		{"fetch.tool", "read_file", "read_file"},
+		{"openclaw.tool.execution", "run_shell", "run_shell"},
+		{"execute_tool search", " ", "search"},
+		{"execute_tool search", "", "search"},
+		{"chat gpt-4o", "summarize", ""},
+		{"invoke_agent bot", "summarize", ""},
+	} {
+		if got := (Attrs{AttrToolName: tc.attr}).ToolName(tc.span); got != tc.want {
+			t.Errorf("ToolName(%q) with %s %q = %q, want %q", tc.span, AttrToolName, tc.attr, got, tc.want)
+		}
+	}
+}
+
 func TestIsLLMLeaf(t *testing.T) {
 	for name, want := range map[string]bool{
 		"chat": true, "Chat gpt-4o": true, "openai.chat": true, " ChatOpenAI.chat ": true,

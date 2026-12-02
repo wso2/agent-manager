@@ -147,6 +147,13 @@ func filterTraces(sc store.Scope, prefix string) []Seed {
 				id: "r", name: "invoke_agent bot", dur: sec, status: "Unset",
 				attrs: map[string]any{"http.status_code": 503},
 			}),
+		// gen_ai.tool.name names a tool span's tool before its span name, and names no other span's.
+		traceSeed(sc, prefix+"tool-attr", at(9),
+			spanSpec{id: "r", name: "invoke_agent bot", dur: 3 * sec},
+			spanSpec{id: "x", parent: "r", name: "execute_tool", at: sec, dur: sec, status: "Error", attrs: map[string]any{"gen_ai.tool.name": "lookup_order"}},
+			spanSpec{id: "y", parent: "r", name: "fetch.tool", at: sec, dur: sec, status: "Ok", attrs: map[string]any{"gen_ai.tool.name": " read_file "}},
+			spanSpec{id: "o", parent: "r", name: "openclaw.tool.execution", at: sec, dur: sec, attrs: map[string]any{"gen_ai.tool.name": "run_shell"}},
+			spanSpec{id: "z", parent: "r", name: "chat gpt-4o", at: 2 * sec, dur: sec, attrs: map[string]any{"gen_ai.tool.name": "summarize"}}),
 	}
 }
 
@@ -165,12 +172,12 @@ func testFilters(t *testing.T, newStore NewStore) {
 		f    store.TraceFilters
 		want []string
 	}{
-		{"none", store.TraceFilters{}, []string{"error", "ok", "tool", "mcp", "nested", "root-tokens", "long", "http"}},
+		{"none", store.TraceFilters{}, []string{"error", "ok", "tool", "mcp", "nested", "root-tokens", "long", "http", "tool-attr"}},
 		{"status error, from the root's status or attributes", store.TraceFilters{Status: "error"}, []string{"error", "http"}},
-		{"status ok", store.TraceFilters{Status: "ok"}, []string{"ok", "tool", "mcp", "nested", "root-tokens", "long"}},
+		{"status ok", store.TraceFilters{Status: "ok"}, []string{"ok", "tool", "mcp", "nested", "root-tokens", "long", "tool-attr"}},
 		{"min duration", store.TraceFilters{MinDurationMs: i64(10_000)}, []string{"long"}},
 		{"min duration at the edge", store.TraceFilters{MinDurationMs: i64(5_000)}, []string{"error", "long"}},
-		{"min span count", store.TraceFilters{MinSpanCount: i64(4)}, []string{"tool", "mcp", "long"}},
+		{"min span count", store.TraceFilters{MinSpanCount: i64(4)}, []string{"tool", "mcp", "long", "tool-attr"}},
 		{"min tokens 0 needs usage", store.TraceFilters{MinTokens: i64(0)}, []string{"error", "ok", "nested", "root-tokens"}},
 		{"min tokens counts a nested report once", store.TraceFilters{MinTokens: i64(500)}, []string{"nested"}},
 		{"min tokens over the nested total", store.TraceFilters{MinTokens: i64(501)}, nil},
@@ -182,12 +189,19 @@ func testFilters(t *testing.T, newStore NewStore) {
 		{"conversation on a leaf", store.TraceFilters{ConversationID: "conv-2"}, []string{"tool"}},
 		{"conversation on the root's child", store.TraceFilters{ConversationID: "conv-3"}, []string{"mcp"}},
 		{"conversation is exact", store.TraceFilters{ConversationID: "CONV-1"}, nil},
-		{"missing conversation", store.TraceFilters{MissingConversationID: true}, []string{"ok", "nested", "root-tokens", "long", "http"}},
+		{"missing conversation", store.TraceFilters{MissingConversationID: true}, []string{"ok", "nested", "root-tokens", "long", "http", "tool-attr"}},
 		{"tool substring ignoring case", store.TraceFilters{Tool: "SEARCH"}, []string{"tool"}},
 		{"tool from a dotted name", store.TraceFilters{Tool: "get_"}, []string{"tool", "mcp"}},
-		{"tool error", store.TraceFilters{ToolError: true}, []string{"tool"}},
+		{"tool error", store.TraceFilters{ToolError: true}, []string{"tool", "tool-attr"}},
 		{"tool error on that tool", store.TraceFilters{Tool: "search", ToolError: true}, []string{"tool"}},
 		{"tool error on a tool that didn't fail", store.TraceFilters{Tool: "weather", ToolError: true}, nil},
+		{"tool from gen_ai.tool.name on a plain execute_tool span", store.TraceFilters{Tool: "LOOKUP"}, []string{"tool-attr"}},
+		{"gen_ai.tool.name before the span name", store.TraceFilters{Tool: "read_file"}, []string{"tool-attr"}},
+		{"not the span name gen_ai.tool.name replaces", store.TraceFilters{Tool: "fetch"}, nil},
+		{"gen_ai.tool.name on OpenClaw's tool span", store.TraceFilters{Tool: "run_shell"}, []string{"tool-attr"}},
+		{"gen_ai.tool.name on a span that isn't a tool", store.TraceFilters{Tool: "summarize"}, nil},
+		{"tool error on a tool named by gen_ai.tool.name", store.TraceFilters{Tool: "lookup", ToolError: true}, []string{"tool-attr"}},
+		{"tool error on a named tool that didn't fail", store.TraceFilters{Tool: "read_file", ToolError: true}, nil},
 		{"MCP server", store.TraceFilters{MCPServer: "GitHub-MCP"}, []string{"mcp"}},
 		{"MCP server title is a fallback only", store.TraceFilters{MCPServer: "GitHub "}, nil},
 		{"filters combine", store.TraceFilters{Status: "ok", Model: "gpt"}, []string{"nested"}},

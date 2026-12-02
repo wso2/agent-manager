@@ -342,7 +342,10 @@ components:
     tool:
       name: tool
       in: query
-      description: Keep traces that call a tool whose name contains this, ignoring case.
+      description: |
+        Keep traces that call a tool whose name contains this, ignoring case. A tool span's
+        tool is its `gen_ai.tool.name`, else the name in its span name (`execute_tool <name>`
+        or `<name>.tool`).
       schema:
         type: string
         maxLength: 256

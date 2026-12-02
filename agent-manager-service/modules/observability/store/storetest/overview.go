@@ -141,6 +141,7 @@ func overviewTraces(sc store.Scope) ([]Seed, map[string]overview) {
 			spanSpec{id: "s", parent: "r", name: "execute_tool search", at: sec, dur: sec, status: "Ok"},
 			spanSpec{id: "t", parent: "r", name: "execute_tool search", at: 2 * sec, dur: sec, status: "Error"},
 			spanSpec{id: "w", parent: "r", name: "get_weather.tool", at: 2 * sec, dur: sec, status: "Ok"},
+			spanSpec{id: "x", parent: "r", name: "execute_tool", at: 2 * sec, dur: sec, attrs: map[string]any{"gen_ai.tool.name": "lookup_order"}},
 			spanSpec{
 				id: "g", parent: "r", name: "initialize.mcp", at: sec, dur: sec,
 				attrs: map[string]any{"traceloop.entity.output": `{"serverInfo":{"name":"github-mcp-server"}}`},
@@ -157,7 +158,7 @@ func overviewTraces(sc store.Scope) ([]Seed, map[string]overview) {
 		"error-type":  {errorCount: 1},
 		"child-error": {tools: []string{"search"}, failedTools: []string{"search"}},
 		"names": {
-			models: []string{"claude-3-haiku", "gpt-4o"}, tools: []string{"get_weather", "search"},
+			models: []string{"claude-3-haiku", "gpt-4o"}, tools: []string{"get_weather", "lookup_order", "search"},
 			failedTools: []string{"search"}, mcpServers: []string{"Docs", "github-mcp-server"},
 		},
 		"many-names": {

@@ -47,6 +47,10 @@ const (
 	AttrToolStatus   = "gen_ai.tool.status"
 	AttrHTTPStatus   = "http.status_code"
 	AttrEntityOutput = "traceloop.entity.output"
+	// AttrToolName names a tool span's tool, before its span name.
+	AttrToolName = "gen_ai.tool.name"
+	// OpenClawToolSpan is OpenClaw's tool span; its name names no tool.
+	OpenClawToolSpan = "openclaw.tool.execution"
 	// MCPHandshakeName is the span an MCP client opens a session with.
 	MCPHandshakeName = "initialize.mcp"
 	// ToolPrefix starts a tool span's name; the tool's name follows a space.
@@ -86,7 +90,7 @@ var openClawSpanKinds = map[string]string{
 	"openclaw.run":               KindAgent,
 	"openclaw.model.usage":       KindLLM,
 	"openclaw.model.call":        KindLLM,
-	"openclaw.tool.execution":    KindTool,
+	OpenClawToolSpan:             KindTool,
 	"openclaw.context.assembled": KindChain,
 }
 
@@ -163,6 +167,18 @@ func ToolName(name string) string {
 		return ""
 	}
 	return strings.TrimSpace(trimmed[:i])
+}
+
+// ToolName is the tool a tool span calls: its AttrToolName when set, else
+// the tool its name calls; "" for any other span.
+func (a Attrs) ToolName(spanName string) string {
+	if SpanKind(spanName) != KindTool {
+		return ""
+	}
+	if name := strings.TrimSpace(a[AttrToolName]); name != "" {
+		return name
+	}
+	return ToolName(spanName)
 }
 
 // IsErrorCode reports whether an OTel status code is an error.

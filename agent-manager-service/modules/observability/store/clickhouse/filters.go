@@ -95,7 +95,7 @@ func tokenCount(v string) string {
 	return "toInt64OrZero(extract(trimLeft(" + v + "), " + lit(store.LeadingIntPattern) + "))"
 }
 
-// toolName is the tool a span's name calls, or ” (store.ToolName).
+// toolName is the tool a tool span calls, or ” (store.Attrs.ToolName).
 func toolName() string {
 	prefix := lit(store.ToolPrefix)
 	nonTool := make([]string, len(store.NonToolPrefixes))
@@ -112,7 +112,9 @@ func toolName() string {
 		" if(substring(" + trimmed + ", " + after + ", 1) = ' ', trimBoth(substring(" + trimmed + ", " + after + ")), '')," +
 		" if(position(" + trimmed + ", '.') > 0," +
 		" trimBoth(substring(" + trimmed + ", 1, length(" + trimmed + ") - position(reverse(" + trimmed + "), '.'))), ''))"
-	return "if(" + isTool + ", " + name + ", '')"
+	fromAttr := "trimBoth(" + attr(store.AttrToolName) + ")"
+	return "multiIf((" + isTool + " OR " + lowerName + " = " + lit(store.OpenClawToolSpan) + ") AND " + fromAttr + " != '', " + fromAttr +
+		", " + isTool + ", " + name + ", '')"
 }
 
 // mcpServer is the server an MCP handshake span names, or ”.

@@ -62,7 +62,7 @@ func MatchTrace(f TraceFilters, t Trace, spans []SpanDetails) bool {
 		}
 	}
 	if (f.Tool != "" || f.ToolError) && !anySpan(ordered, func(i int) bool {
-		name := ToolName(ordered[i].SpanName)
+		name := attrs[i].ToolName(ordered[i].SpanName)
 		return name != "" && (!f.ToolError || IsErrorCode(statusCode(ordered[i]))) &&
 			(f.Tool == "" || containsFold(name, f.Tool))
 	}) {
@@ -109,7 +109,7 @@ func (ts traceSpans) names() (models, tools, failed, servers []string) {
 		if model := ts.attrs[i].Model(); model != "" && IsLLMLeaf(sp.SpanName) {
 			m[model] = true
 		}
-		if name := ToolName(sp.SpanName); name != "" {
+		if name := ts.attrs[i].ToolName(sp.SpanName); name != "" {
 			tl[name] = true
 			if IsErrorCode(statusCode(sp)) {
 				f[name] = true
