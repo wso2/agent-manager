@@ -26,6 +26,7 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+	"time"
 
 	"gorm.io/gorm"
 
@@ -54,6 +55,9 @@ var (
 	portalHandlePattern    = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]*[a-z0-9])?$`)
 	portalOrgHandlePattern = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
 	portalSharedKeyPattern = regexp.MustCompile(`^[0-9a-fA-F]{64}$`)
+	// reservedPortalHandles would clash with the console's own paths under
+	// /api-portals (the create page).
+	reservedPortalHandles = map[string]bool{"create": true}
 )
 
 // PortalInput registers a portal.
@@ -161,6 +165,9 @@ func (s *registryService) CreateWithStatus(ctx context.Context, orgID string, in
 		return nil, fmt.Errorf("%w: metadata.name (the handle) must be %d to %d lowercase letters, digits or hyphens, starting and ending with a letter or digit",
 			httpx.ErrInvalidInput, minPortalHandleLength, maxPortalHandleLength)
 	}
+	if reservedPortalHandles[handle] {
+		return nil, fmt.Errorf("%w: metadata.name (the handle) %q is reserved", httpx.ErrInvalidInput, handle)
+	}
 	description, err := portalDescription(in.Description)
 	if err != nil {
 		return nil, err
@@ -202,6 +209,9 @@ func (s *registryService) CreateWithStatus(ctx context.Context, orgID string, in
 		OrgHandle:   orgHandle,
 		Status:      status,
 		CreatedBy:   callerID(ctx),
+		// Set by the repository when it inserts the row.
+		CreatedAt: time.Time{},
+		UpdatedAt: time.Time{},
 	}
 	auditPortal(ctx, p)
 	modkit.AuditDetail(ctx, portalAuditKeyFingerprint, keyFingerprint(sharedKey))

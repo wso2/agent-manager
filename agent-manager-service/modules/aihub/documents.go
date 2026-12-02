@@ -42,7 +42,9 @@ const (
 // toAPIPortalDocument renders a registration as its document. The shared key is
 // never part of it.
 func toAPIPortalDocument(p *Portal) aihubspec.ApiPortalDocument {
-	meta := aihubspec.DocumentMetadata{Name: p.Handle}
+	meta := aihubspec.DocumentMetadata{
+		Name: p.Handle, Uid: nil, CreationTimestamp: nil, UpdateTimestamp: nil, CreatedBy: nil, Origin: nil,
+	}
 	if p.ID != uuid.Nil {
 		uid := p.ID.String()
 		meta.Uid = &uid
@@ -70,6 +72,8 @@ func toAPIPortalDocument(p *Portal) aihubspec.ApiPortalDocument {
 			Url:         &url,
 			PublicUrl:   p.PublicURL,
 			OrgHandle:   &orgHandle,
+			// The shared key is write-only: it is never returned.
+			SharedKey: nil,
 		},
 		Status: &aihubspec.ApiPortalStatus{State: p.Status},
 	}

@@ -18,17 +18,20 @@
 
 import React from "react";
 import { Navigate, Route, Routes } from "react-router-dom";
+import { relativeRouteMap } from "@agent-management-platform/types";
 import { APIPortalsList } from "./APIPortalsList";
 import { APIPortalEditor } from "./APIPortalEditor";
 import { APIPortalDetail } from "./APIPortalDetail";
 
-/** The organization's API portals (list, add, view, edit) and the listings on them. */
+const routes = relativeRouteMap.children.org.children.apiPortals.children;
+
+/** The organization's API portals: list, add, view and edit. */
 export const OrgAPIPortals: React.FC = () => (
   <Routes>
     <Route index element={<APIPortalsList />} />
-    <Route path="create" element={<APIPortalEditor />} />
-    <Route path=":portalHandle" element={<APIPortalDetail />} />
-    <Route path=":portalHandle/edit" element={<APIPortalEditor />} />
+    <Route path={routes.create.path} element={<APIPortalEditor />} />
+    <Route path={routes.view.path} element={<APIPortalDetail />} />
+    <Route path={routes.edit.path} element={<APIPortalEditor />} />
     <Route path="*" element={<Navigate to="." replace />} />
   </Routes>
 );

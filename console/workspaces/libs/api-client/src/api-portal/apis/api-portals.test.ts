@@ -17,6 +17,7 @@
  */
 
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { APIPortalDocument } from "@agent-management-platform/types";
 import type * as Utils from "../../shared/utils";
 
 const http = vi.hoisted(() => ({
@@ -32,7 +33,16 @@ vi.mock("../../shared/utils", async (importOriginal) => ({
 
 import { PORTAL_BASE } from "../../shared/utils";
 import {
+  checkAPIPortalConnection,
   createAPIPortal,
+  createWebhookSecret,
+  deleteAPIPortal,
+  deleteWebhookSecret,
+  deleteWebhookSecretVersion,
+  getAPIPortal,
+  getWebhookSecret,
+  rotateWebhookSecret,
+  updateAPIPortal,
   documentFromPortalCreate,
   documentFromPortalUpdate,
   listAPIPortals,
@@ -127,5 +137,84 @@ describe("API portal documents", () => {
     expect(http.httpPOST).toHaveBeenCalledWith(`${PORTAL_BASE}/api-portals`, doc, {
       token: undefined,
     });
+  });
+});
+
+describe("portal and webhook secret routes", () => {
+  const token = async () => "tok";
+  const portal = { orgName: "acme", portalHandle: "partners" };
+  const secret = { orgName: "acme", secretId: "s1" };
+  const base = `${PORTAL_BASE}/api-portals/partners`;
+  const secretBase = `${PORTAL_BASE}/webhook-secrets/s1`;
+  const refusal = { code: "API_PORTAL_NOT_FOUND", message: "API portal not found" };
+
+  it("calls each route with the caller's token and returns what it answers", async () => {
+    http.httpGET.mockImplementation(async () => json({ kind: "ApiPortal" }));
+    http.httpPUT.mockImplementation(async () => json({ kind: "ApiPortal" }));
+    http.httpPOST.mockImplementation(async () => json({ ok: true }));
+    http.httpDELETE.mockImplementation(async () => new Response(null, { status: 204 }));
+    const doc: APIPortalDocument = {
+      apiVersion: "ai-control-plane.choreolabs.com/v1",
+      kind: "ApiPortal",
+      metadata: { name: "partners" },
+      spec: {},
+    };
+
+    expect(await getAPIPortal(portal, token)).toEqual({ kind: "ApiPortal" });
+    expect(http.httpGET).toHaveBeenLastCalledWith(base, { token: "tok" });
+    expect(await updateAPIPortal(portal, doc, token)).toEqual({ kind: "ApiPortal" });
+    expect(http.httpPUT).toHaveBeenLastCalledWith(base, doc, { token: "tok" });
+    await deleteAPIPortal(portal, token);
+    expect(http.httpDELETE).toHaveBeenLastCalledWith(base, { token: "tok" });
+    expect(await checkAPIPortalConnection(portal, token)).toEqual({ ok: true });
+    expect(http.httpPOST).toHaveBeenLastCalledWith(`${base}/check-connection`, {}, { token: "tok" });
+
+    expect(await getWebhookSecret(secret, token)).toEqual({ kind: "ApiPortal" });
+    expect(http.httpGET).toHaveBeenLastCalledWith(secretBase, { token: "tok" });
+    await createWebhookSecret({ id: "s1" }, token);
+    expect(http.httpPOST).toHaveBeenLastCalledWith(`${PORTAL_BASE}/webhook-secrets`, { id: "s1" }, { token: "tok" });
+    await rotateWebhookSecret(secret, token);
+    expect(http.httpPOST).toHaveBeenLastCalledWith(`${secretBase}/rotate`, {}, { token: "tok" });
+    await deleteWebhookSecret(secret, token);
+    expect(http.httpDELETE).toHaveBeenLastCalledWith(secretBase, { token: "tok" });
+    await deleteWebhookSecretVersion({ ...secret, version: 2 }, token);
+    expect(http.httpDELETE).toHaveBeenLastCalledWith(`${secretBase}/versions/2`, { token: "tok" });
+  });
+
+  it("passes on the HTTP helpers' error when a route refuses", async () => {
+    // The helpers reject a non-OK response themselves, with its status and parsed body.
+    const refused = Object.assign(new Error(refusal.message), { status: 409, body: refusal });
+    for (const helper of [http.httpGET, http.httpPUT, http.httpPOST, http.httpDELETE]) {
+      helper.mockRejectedValue(refused);
+    }
+    const doc: APIPortalDocument = {
+      apiVersion: "ai-control-plane.choreolabs.com/v1",
+      kind: "ApiPortal",
+      metadata: { name: "partners" },
+      spec: {},
+    };
+
+    for (const call of [
+      () => getAPIPortal(portal),
+      () => createAPIPortal({ orgName: "acme" }, doc),
+      () => updateAPIPortal(portal, doc),
+      () => deleteAPIPortal(portal),
+      () => checkAPIPortalConnection(portal),
+      () => getWebhookSecret(secret),
+      () => createWebhookSecret({ id: "s1" }),
+      () => rotateWebhookSecret(secret),
+      () => deleteWebhookSecret(secret),
+      () => deleteWebhookSecretVersion({ ...secret, version: 1 }),
+    ]) {
+      await expect(call()).rejects.toBe(refused);
+    }
+  });
+
+  it("reads a secret that doesn't exist as null, and passes other failures on", async () => {
+    const httpError = (status: number) => Object.assign(new Error(`HTTP error! status: ${status}`), { status });
+    http.httpGET.mockRejectedValueOnce(httpError(404));
+    expect(await getWebhookSecret(secret)).toBeNull();
+    http.httpGET.mockRejectedValueOnce(httpError(500));
+    await expect(getWebhookSecret(secret)).rejects.toMatchObject({ status: 500 });
   });
 });

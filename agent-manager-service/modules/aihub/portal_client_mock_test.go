@@ -16,8 +16,8 @@ import (
 //
 //		// make and configure a mocked portalclient.Client
 //		mockedClient := &PortalClientMock{
-//			ExistsFunc: func(ctx context.Context, t portalclient.Target, kind portalclient.ListingKind, handle string) (bool, error) {
-//				panic("mock out the Exists method")
+//			CheckConnectionFunc: func(ctx context.Context, t portalclient.Target) error {
+//				panic("mock out the CheckConnection method")
 //			},
 //		}
 //
@@ -26,66 +26,54 @@ import (
 //
 //	}
 type PortalClientMock struct {
-	// ExistsFunc mocks the Exists method.
-	ExistsFunc func(ctx context.Context, t portalclient.Target, kind portalclient.ListingKind, handle string) (bool, error)
+	// CheckConnectionFunc mocks the CheckConnection method.
+	CheckConnectionFunc func(ctx context.Context, t portalclient.Target) error
 
 	// calls tracks calls to the methods.
 	calls struct {
-		// Exists holds details about calls to the Exists method.
-		Exists []struct {
+		// CheckConnection holds details about calls to the CheckConnection method.
+		CheckConnection []struct {
 			// Ctx is the ctx argument value.
 			Ctx context.Context
 			// T is the t argument value.
 			T portalclient.Target
-			// Kind is the kind argument value.
-			Kind portalclient.ListingKind
-			// Handle is the handle argument value.
-			Handle string
 		}
 	}
-	lockExists sync.RWMutex
+	lockCheckConnection sync.RWMutex
 }
 
-// Exists calls ExistsFunc.
-func (mock *PortalClientMock) Exists(ctx context.Context, t portalclient.Target, kind portalclient.ListingKind, handle string) (bool, error) {
-	if mock.ExistsFunc == nil {
-		panic("PortalClientMock.ExistsFunc: method is nil but Client.Exists was just called")
+// CheckConnection calls CheckConnectionFunc.
+func (mock *PortalClientMock) CheckConnection(ctx context.Context, t portalclient.Target) error {
+	if mock.CheckConnectionFunc == nil {
+		panic("PortalClientMock.CheckConnectionFunc: method is nil but Client.CheckConnection was just called")
 	}
 	callInfo := struct {
-		Ctx    context.Context
-		T      portalclient.Target
-		Kind   portalclient.ListingKind
-		Handle string
+		Ctx context.Context
+		T   portalclient.Target
 	}{
-		Ctx:    ctx,
-		T:      t,
-		Kind:   kind,
-		Handle: handle,
+		Ctx: ctx,
+		T:   t,
 	}
-	mock.lockExists.Lock()
-	mock.calls.Exists = append(mock.calls.Exists, callInfo)
-	mock.lockExists.Unlock()
-	return mock.ExistsFunc(ctx, t, kind, handle)
+	mock.lockCheckConnection.Lock()
+	mock.calls.CheckConnection = append(mock.calls.CheckConnection, callInfo)
+	mock.lockCheckConnection.Unlock()
+	return mock.CheckConnectionFunc(ctx, t)
 }
 
-// ExistsCalls gets all the calls that were made to Exists.
+// CheckConnectionCalls gets all the calls that were made to CheckConnection.
 // Check the length with:
 //
-//	len(mockedClient.ExistsCalls())
-func (mock *PortalClientMock) ExistsCalls() []struct {
-	Ctx    context.Context
-	T      portalclient.Target
-	Kind   portalclient.ListingKind
-	Handle string
+//	len(mockedClient.CheckConnectionCalls())
+func (mock *PortalClientMock) CheckConnectionCalls() []struct {
+	Ctx context.Context
+	T   portalclient.Target
 } {
 	var calls []struct {
-		Ctx    context.Context
-		T      portalclient.Target
-		Kind   portalclient.ListingKind
-		Handle string
+		Ctx context.Context
+		T   portalclient.Target
 	}
-	mock.lockExists.RLock()
-	calls = mock.calls.Exists
-	mock.lockExists.RUnlock()
+	mock.lockCheckConnection.RLock()
+	calls = mock.calls.CheckConnection
+	mock.lockCheckConnection.RUnlock()
 	return calls
 }

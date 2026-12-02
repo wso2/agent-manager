@@ -20,7 +20,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Alert, Button, Grid, Skeleton, Stack } from "@wso2/oxygen-ui";
 import { SearchX } from "@wso2/oxygen-ui-icons-react";
 import { generatePath, Navigate, useNavigate, useParams } from "react-router-dom";
-import { PageLayout, StateNotice, TextInput } from "@agent-management-platform/views";
+import { PageLayout, StateNotice, TextInput, useReturnTo } from "@agent-management-platform/views";
 import {
   getErrorMessage,
   useUnsavedChangesGuard,
@@ -124,7 +124,9 @@ export function APIPortalEditor() {
   const listPath = generatePath(portalNode.path, { orgId });
   const detailPath = (handle: string) =>
     generatePath(portalNode.children.view.path, { orgId, portalHandle: handle });
-  const backPath = editing && portalHandle ? detailPath(portalHandle) : listPath;
+  // Back and Cancel return to the page that opened the editor; on a direct visit, the
+  // portal's page when editing and the list when adding.
+  const backPath = useReturnTo(editing && portalHandle ? detailPath(portalHandle) : listPath);
 
   const existing = useGetAPIPortal({ orgName: orgId, portalHandle: portalHandle ?? "" });
   const create = useCreateAPIPortal();

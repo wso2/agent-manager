@@ -19,6 +19,7 @@ package aihub
 import (
 	"encoding/json"
 	"errors"
+	"math"
 	"net/http"
 	"strconv"
 
@@ -62,6 +63,11 @@ func (c *controller) ListAPIPortals(w http.ResponseWriter, r *http.Request) {
 	offset := intQueryParam(r, "offset", 0)
 	if offset < 0 {
 		offset = 0
+	}
+	// The response reports the offset as a 32-bit integer.
+	if offset > math.MaxInt32 {
+		httpx.WriteErrorResponse(w, http.StatusBadRequest, "offset is too large")
+		return
 	}
 	list, err := c.portals.List(r.Context(), modkit.OrgID(r.Context()))
 	if err != nil {
@@ -141,7 +147,7 @@ func (c *controller) CheckAPIPortalConnection(w http.ResponseWriter, r *http.Req
 		writeAPIPortalError(w, r, err, "Failed to check the API portal connection")
 		return
 	}
-	resp := aihubspec.APIPortalConnectionCheckResponse{Ok: check.OK, Message: check.Message}
+	resp := aihubspec.APIPortalConnectionCheckResponse{Ok: check.OK, Failure: nil, Message: check.Message}
 	if check.Failure != "" {
 		failure := check.Failure
 		resp.Failure = &failure

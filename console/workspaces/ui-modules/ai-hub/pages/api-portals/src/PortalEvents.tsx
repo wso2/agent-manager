@@ -91,8 +91,8 @@ function Step({
 }
 
 /**
- * Portal events, as Step 3 of the API Control Plane's setup (wso2/api-platform#4338):
- * issue the portal's webhook secret here (the AI Hub's /webhook-secrets, named by the
+ * Portal events, as in the API Control Plane's portal setup: issue the portal's webhook
+ * secret here (the AI Hub's /webhook-secrets, named by the
  * portal's id), then add the webhook in the portal by hand. Nothing here writes
  * to the portal.
  */

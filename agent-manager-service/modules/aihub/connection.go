@@ -52,10 +52,6 @@ func NewConnectionService(
 	return &connectionService{portals: portals, credentials: credentials, client: client, logger: logger}
 }
 
-// connectionCheckHandle is the listing CheckPortal looks up. Whether it exists
-// does not matter: any answer past authentication means the credential works.
-const connectionCheckHandle = "amp-connection-check"
-
 // ConnectionCheck is what calling a portal once showed.
 type ConnectionCheck struct {
 	OK bool
@@ -71,7 +67,7 @@ var connectionCheckMessages = map[portalclient.Failure]string{
 	portalclient.FailureTLS:              "The portal's TLS certificate is not trusted, or a proxy in front of it ended the TLS connection.",
 	portalclient.FailureUnauthorized:     "The portal refused the key. Edit this portal and enter a valid portal access key.",
 	portalclient.FailureRejected:         "The portal refused the request.",
-	portalclient.FailureUnexpectedStatus: "The portal did not answer as expected.",
+	portalclient.FailureUnexpectedStatus: "The URL did not answer as an API portal. Check that it is the portal's root URL, without /api-portal.",
 }
 
 func (s *connectionService) portalTarget(ctx context.Context, orgID, portalHandle string) (*Portal, portalclient.Target, error) {
@@ -94,7 +90,9 @@ func (s *connectionService) CheckPortal(ctx context.Context, orgID, portalHandle
 	if err != nil {
 		return nil, err
 	}
-	_, err = s.client.Exists(ctx, target, portalclient.MCPServer, connectionCheckHandle)
+	// The portal's own connection check: 204 when the key is valid (a Portal Access Key or
+	// the portal's instance key).
+	err = s.client.CheckConnection(ctx, target)
 	if err == nil {
 		return &ConnectionCheck{OK: true, Message: "The portal answered and accepted this control plane's credential."}, nil
 	}

@@ -72,7 +72,7 @@ export function APIPortalsList() {
       analytics: { entity: "api-portal", action: "delete" },
       title: "Delete API Portal?",
       description:
-        `This removes "${p.name}" from this control plane, with its listing drafts and records. ` +
+        `This removes "${p.name}" from this control plane. ` +
         "The portal itself keeps running, and listings already published there stay; remove them in the portal if needed.",
       confirmButtonText: "Delete",
       confirmButtonColor: "error",
@@ -119,7 +119,8 @@ export function APIPortalsList() {
         error={error ? new Error("Couldn't load API Portals. Reload to try again.") : undefined}
         isLoading={isLoading}
         isEmpty={isEmpty}
-        isSearchEmpty={!isLoading && portals.length > 0 && filtered.length === 0}
+        // While a search is active, no rows is a no-match, even once the last portal is gone.
+        isSearchEmpty={!isLoading && !!search.trim() && filtered.length === 0}
         emptyState={{
           illustration: <Store size={64} />,
           title: "No API Portals yet",

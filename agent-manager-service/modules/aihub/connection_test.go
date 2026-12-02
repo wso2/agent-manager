@@ -29,8 +29,10 @@ import (
 )
 
 func TestCheckPortal(t *testing.T) {
-	portal := &Portal{ID: uuid.New(), OrgID: testPortalOU, Handle: "partners", DisplayName: "Partners",
-		URL: "https://p.example.com", OrgHandle: DefaultPortalOrgHandle, Status: PortalStatusActive}
+	portal := &Portal{
+		ID: uuid.New(), OrgID: testPortalOU, Handle: "partners", DisplayName: "Partners",
+		URL: "https://p.example.com", OrgHandle: DefaultPortalOrgHandle, Status: PortalStatusActive,
+	}
 	portals := &PortalRepositoryMock{
 		GetByHandleFunc: func(_ context.Context, orgID, handle string) (*Portal, error) {
 			if orgID != testPortalOU || handle != portal.Handle {
@@ -54,14 +56,14 @@ func TestCheckPortal(t *testing.T) {
 			false, "unauthorized", "refused the key",
 		},
 		{"unreachable", &portalclient.Error{Failure: portalclient.FailureUnreachable}, false, "unreachable", "could not be reached"},
+		{
+			"not a portal", &portalclient.Error{Failure: portalclient.FailureUnexpectedStatus, StatusCode: 404},
+			false, "unexpected_status", "did not answer as an API portal",
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			client.ExistsFunc = func(_ context.Context, _ portalclient.Target, kind portalclient.ListingKind, handle string) (bool, error) {
-				assert.Equal(t, portalclient.MCPServer, kind)
-				assert.Equal(t, connectionCheckHandle, handle)
-				return false, tc.err
-			}
+			client.CheckConnectionFunc = func(context.Context, portalclient.Target) error { return tc.err }
 			check, err := svc.CheckPortal(context.Background(), testPortalOU, "partners")
 			require.NoError(t, err)
 			assert.Equal(t, tc.ok, check.OK)

@@ -100,7 +100,10 @@ func (r *portalRepository) Create(ctx context.Context, p *Portal, also TxStep) e
 func (r *portalRepository) whichTaken(ctx context.Context, p *Portal) error {
 	var n int64
 	if err := r.db.WithContext(ctx).Model(&Portal{}).Where("org_id = ? AND handle = ?", p.OrgID, p.Handle).
-		Count(&n).Error; err == nil && n == 0 {
+		Count(&n).Error; err != nil {
+		return fmt.Errorf("failed to check which unique key the API portal hit: %w", err)
+	}
+	if n == 0 {
 		return ErrPortalURLTaken
 	}
 	return ErrPortalHandleTaken

@@ -14,9 +14,9 @@
 // specific language governing permissions and limitations
 // under the License.
 
-// Package portalclient calls an API portal's REST API, as Platform API does:
-// a listing is addressed by its handle, and every call carries the portal's
-// shared key.
+// Package portalclient calls an API portal's REST API. Every call carries the
+// portal's shared key: a Portal Access Key made in the portal, or the portal's
+// instance key.
 package portalclient
 
 import (
@@ -45,22 +45,8 @@ const restBase = "/api-portal/api/v0.9"
 const errorBodyMaxBytes = 8 << 10
 
 // maxAttempts bounds how often an idempotent call is tried when the portal
-// cannot be reached or answers 5xx. Creates are tried once.
+// cannot be reached or answers 5xx.
 const maxAttempts = 3
-
-// ListingKind is how the portal lists one kind of artifact.
-type ListingKind struct {
-	// Kind is the metadata envelope's kind.
-	Kind string
-	// Type is the spec's type keyword.
-	Type string
-	// Collection is the REST collection the listings live under.
-	Collection string
-}
-
-// MCPServer is the listing kind of an MCP proxy. The portal keeps MCP servers
-// in a collection of their own and refuses them on /apis.
-var MCPServer = ListingKind{Kind: "MCP", Type: "MCP", Collection: "mcp-servers"}
 
 // Target is a portal and the credential to call it with: its shared key in
 // the Authorization header.
@@ -133,8 +119,10 @@ func (e *Error) Unwrap() []error {
 //
 //go:generate moq -rm -fmt goimports -skip-ensure -pkg aihub -out ../portal_client_mock_test.go . Client:PortalClientMock
 type Client interface {
-	// Exists reports whether the portal has a listing of kind with handle.
-	Exists(ctx context.Context, t Target, kind ListingKind, handle string) (bool, error)
+	// CheckConnection asks the portal whether this control plane's key is valid there
+	// (GET /control-plane/connection): nil on its 204. Either kind of key works: a
+	// Portal Access Key or the portal's instance key.
+	CheckConnection(ctx context.Context, t Target) error
 }
 
 // Config configures the client.
@@ -189,27 +177,21 @@ func New(cfg Config) (Client, error) {
 	return &client{http: httpClient, backoff: 500 * time.Millisecond}, nil
 }
 
-func collectionURL(t Target, kind ListingKind) string {
-	return strings.TrimRight(t.BaseURL, "/") + restBase + "/" + kind.Collection
-}
-
-func listingURL(t Target, kind ListingKind, handle string) string {
-	return collectionURL(t, kind) + "/" + url.PathEscape(handle)
-}
-
-func (c *client) Exists(ctx context.Context, t Target, kind ListingKind, handle string) (bool, error) {
-	resp, err := c.do(ctx, t, http.MethodGet, listingURL(t, kind, handle), nil, "", true)
+func (c *client) CheckConnection(ctx context.Context, t Target) error {
+	resp, err := c.do(ctx, t, http.MethodGet, strings.TrimRight(t.BaseURL, "/")+restBase+"/control-plane/connection",
+		nil, "", true)
 	if err != nil {
-		return false, err
+		return err
 	}
 	defer drain(resp)
 	switch resp.StatusCode {
-	case http.StatusOK:
-		return true, nil
+	case http.StatusNoContent:
+		return nil
 	case http.StatusNotFound:
-		return false, nil
+		// No such operation here: the URL does not lead to a portal's REST API.
+		return &Error{Failure: FailureUnexpectedStatus, StatusCode: resp.StatusCode}
 	default:
-		return false, statusError(resp)
+		return statusError(resp)
 	}
 }
 

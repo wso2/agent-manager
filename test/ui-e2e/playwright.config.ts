@@ -1,6 +1,9 @@
 import { defineConfig, devices } from '@playwright/test';
 import { baseURL } from './support/env';
 
+// The journeys that register an API portal.
+const PORTAL_JOURNEYS = /portal-.*\.spec\.ts$/;
+
 // Runs against a stack that is already up (`make up`): the console is served
 // by the API, so the API's address is the base URL.
 export default defineConfig({
@@ -22,5 +25,10 @@ export default defineConfig({
     actionTimeout: 15_000,
     navigationTimeout: 30_000,
   },
-  projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
+  projects: [
+    { name: 'chromium', use: { ...devices['Desktop Chrome'] }, testIgnore: PORTAL_JOURNEYS },
+    // Every API portal journey registers the same portal (PORTAL_URL), which an organization
+    // can register only once: they run one at a time.
+    { name: 'api-portals', use: { ...devices['Desktop Chrome'] }, testMatch: PORTAL_JOURNEYS, workers: 1 },
+  ],
 });

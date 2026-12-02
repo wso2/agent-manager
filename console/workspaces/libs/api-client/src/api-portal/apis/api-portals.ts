@@ -163,7 +163,6 @@ export async function checkAPIPortalConnection(
   return res.json();
 }
 
-
 /**
  * Runs a GET whose 404 means "there is none". httpGET throws on any non-OK
  * status before the body can be read, so the 404 is caught here.

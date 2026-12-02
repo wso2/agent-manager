@@ -129,7 +129,7 @@ func loadSettings(config func(string) string) (publishingSettings, error) {
 	}
 	if v := config(SettingRequestTimeoutSeconds); v != "" {
 		n, err := strconv.Atoi(v)
-		if err != nil || n < 1 || time.Duration(n)*time.Second > maxRequestTimeout {
+		if err != nil || n < 1 || n > int(maxRequestTimeout/time.Second) {
 			return s, fmt.Errorf("%s must be a number of seconds from 1 to %d", SettingRequestTimeoutSeconds, int(maxRequestTimeout/time.Second))
 		}
 		s.timeout = time.Duration(n) * time.Second

@@ -159,6 +159,7 @@ export function useCreateWebhookSecret() {
   const { getToken } = useAuthHooks();
   const queryClient = useQueryClient();
   return useApiMutation<WebhookSecret, unknown, WebhookSecretCreateRequest>({
+    action: { verb: "generate", target: "webhook secret" },
     showSuccess: false,
     mutationFn: (body) => createWebhookSecret(body, getToken),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["webhook-secret"] }),
@@ -170,6 +171,7 @@ export function useRotateWebhookSecret() {
   const { getToken } = useAuthHooks();
   const queryClient = useQueryClient();
   return useApiMutation<WebhookSecret, unknown, WebhookSecretPathParams>({
+    action: { verb: "rotate", target: "webhook secret" },
     showSuccess: false,
     errorMessage: (err) => {
       // Write calls throw an Error with the server's reply in body (finalizeHttpWriteResponse).
@@ -189,6 +191,7 @@ export function useDeleteWebhookSecret() {
   const { getToken } = useAuthHooks();
   const queryClient = useQueryClient();
   return useApiMutation<void, unknown, WebhookSecretPathParams>({
+    action: { verb: "delete", target: "webhook secret" },
     showSuccess: false,
     mutationFn: (params) => deleteWebhookSecret(params, getToken),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["webhook-secret"] }),
@@ -200,6 +203,7 @@ export function useDeleteWebhookSecretVersion() {
   const { getToken } = useAuthHooks();
   const queryClient = useQueryClient();
   return useApiMutation<void, unknown, WebhookSecretVersionPathParams>({
+    action: { verb: "delete", target: "webhook secret version" },
     showSuccess: false,
     mutationFn: (params) => deleteWebhookSecretVersion(params, getToken),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["webhook-secret"] }),

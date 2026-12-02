@@ -54,32 +54,28 @@ func target(srv *httptest.Server) Target {
 	return Target{BaseURL: srv.URL, Authorization: testAuth}
 }
 
-func TestExists(t *testing.T) {
+func TestCheckConnection(t *testing.T) {
+	status := http.StatusNoContent
 	srv, c := newPortal(t, func(w http.ResponseWriter, r *http.Request) {
 		assert.Equal(t, http.MethodGet, r.Method)
 		assert.Equal(t, testAuth, r.Header.Get("Authorization"))
-		switch r.URL.Path {
-		case "/api-portal/api/v0.9/mcp-servers/present":
-			w.WriteHeader(http.StatusOK)
-		case "/api-portal/api/v0.9/mcp-servers/denied":
-			w.WriteHeader(http.StatusUnauthorized)
-		default:
-			w.WriteHeader(http.StatusNotFound)
-		}
+		assert.Equal(t, "/api-portal/api/v0.9/control-plane/connection", r.URL.Path)
+		w.WriteHeader(status)
 	})
-	ok, err := c.Exists(context.Background(), target(srv), MCPServer, "present")
-	require.NoError(t, err)
-	assert.True(t, ok)
+	require.NoError(t, c.CheckConnection(context.Background(), target(srv)))
 
-	ok, err = c.Exists(context.Background(), target(srv), MCPServer, "absent")
-	require.NoError(t, err)
-	assert.False(t, ok)
-
-	_, err = c.Exists(context.Background(), target(srv), MCPServer, "denied")
+	// A refused key is the credential's fault, as on every other call.
+	status = http.StatusUnauthorized
+	err := c.CheckConnection(context.Background(), target(srv))
 	var portalErr *Error
 	require.ErrorAs(t, err, &portalErr)
 	assert.Equal(t, FailureUnauthorized, portalErr.Failure)
-	assert.ErrorIs(t, err, ErrUnavailable)
+
+	// No such operation: the URL does not lead to a portal's REST API.
+	status = http.StatusNotFound
+	err = c.CheckConnection(context.Background(), target(srv))
+	require.ErrorAs(t, err, &portalErr)
+	assert.Equal(t, FailureUnexpectedStatus, portalErr.Failure)
 }
 
 func TestRejectionKeepsOnlyTheErrorCode(t *testing.T) {
@@ -87,7 +83,7 @@ func TestRejectionKeepsOnlyTheErrorCode(t *testing.T) {
 		w.WriteHeader(http.StatusConflict)
 		_, _ = w.Write([]byte(`{"message":"ERR_SUB_EXIST","errors":[{"message":"internal detail"}]}`))
 	})
-	_, err := c.Exists(context.Background(), target(srv), MCPServer, "deepwiki")
+	err := c.CheckConnection(context.Background(), target(srv))
 	var portalErr *Error
 	require.ErrorAs(t, err, &portalErr)
 	assert.Equal(t, FailureRejected, portalErr.Failure)
@@ -101,7 +97,7 @@ func TestRejectionIgnoresFreeTextMessage(t *testing.T) {
 		w.WriteHeader(http.StatusBadRequest)
 		_, _ = w.Write([]byte(`{"message":"Something bad: <script>"}`))
 	})
-	_, err := c.Exists(context.Background(), target(srv), MCPServer, "x")
+	err := c.CheckConnection(context.Background(), target(srv))
 	var portalErr *Error
 	require.ErrorAs(t, err, &portalErr)
 	assert.Empty(t, portalErr.Code)
@@ -114,11 +110,9 @@ func TestIdempotentCallsRetryOnServerErrors(t *testing.T) {
 			w.WriteHeader(http.StatusServiceUnavailable)
 			return
 		}
-		w.WriteHeader(http.StatusOK)
+		w.WriteHeader(http.StatusNoContent)
 	})
-	ok, err := c.Exists(context.Background(), target(srv), MCPServer, "x")
-	require.NoError(t, err)
-	assert.True(t, ok)
+	require.NoError(t, c.CheckConnection(context.Background(), target(srv)))
 	assert.Equal(t, int32(3), calls.Load())
 }
 
@@ -131,7 +125,7 @@ func TestRedirectsAreNotFollowed(t *testing.T) {
 		}
 		http.Redirect(w, r, "/elsewhere", http.StatusFound)
 	})
-	_, err := c.Exists(context.Background(), target(srv), MCPServer, "x")
+	err := c.CheckConnection(context.Background(), target(srv))
 	require.Error(t, err)
 	assert.False(t, followed.Load(), "the shared key is never sent to a redirect target")
 }
@@ -141,7 +135,7 @@ func TestUntrustedCertificateIsATLSFailure(t *testing.T) {
 	defer srv.Close()
 	c, err := New(Config{AllowPrivateAddresses: true, Timeout: 5 * time.Second})
 	require.NoError(t, err)
-	_, err = c.Exists(context.Background(), target(srv), MCPServer, "x")
+	err = c.CheckConnection(context.Background(), target(srv))
 	var portalErr *Error
 	require.ErrorAs(t, err, &portalErr)
 	assert.Equal(t, FailureTLS, portalErr.Failure)
@@ -156,7 +150,7 @@ func TestPrivateAddressesAreRefusedByDefault(t *testing.T) {
 	defer srv.Close()
 	c, err := New(Config{Timeout: 5 * time.Second})
 	require.NoError(t, err)
-	_, err = c.Exists(context.Background(), target(srv), MCPServer, "x")
+	err = c.CheckConnection(context.Background(), target(srv))
 	assert.ErrorIs(t, err, ssrf.ErrInvalidURL)
 	assert.ErrorIs(t, err, ErrUnavailable)
 	assert.False(t, reached.Load())
@@ -165,7 +159,7 @@ func TestPrivateAddressesAreRefusedByDefault(t *testing.T) {
 func TestPlainHTTPIsRefused(t *testing.T) {
 	c, err := New(Config{AllowPrivateAddresses: true, Timeout: time.Second})
 	require.NoError(t, err)
-	_, err = c.Exists(context.Background(), Target{BaseURL: "http://127.0.0.1:1", Authorization: testAuth}, MCPServer, "x")
+	err = c.CheckConnection(context.Background(), Target{BaseURL: "http://127.0.0.1:1", Authorization: testAuth})
 	var portalErr *Error
 	require.ErrorAs(t, err, &portalErr)
 	assert.Equal(t, FailureUnreachable, portalErr.Failure)

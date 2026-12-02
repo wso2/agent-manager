@@ -73,7 +73,7 @@ export function APIPortalDetail() {
       analytics: { entity: "api-portal", action: "delete" },
       title: "Delete API Portal?",
       description:
-        `This removes "${p.name}" from this control plane, with its listing drafts and records. ` +
+        `This removes "${p.name}" from this control plane. ` +
         "The portal itself keeps running, and listings already published there stay; remove them in the portal if needed.",
       confirmButtonText: "Delete",
       confirmButtonColor: "error",
