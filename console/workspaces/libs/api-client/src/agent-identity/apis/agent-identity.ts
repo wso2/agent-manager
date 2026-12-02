@@ -16,7 +16,7 @@
  * under the License.
  */
 
-import { encodeRequired, httpDELETE, httpGET, httpPOST, httpPUT, GATEWAY_BASE } from "../../shared/utils";
+import { httpDELETE, httpGET, httpPOST, httpPUT, GATEWAY_BASE } from "../../shared/utils";
 import type {
   ThunderGroup,
   ThunderRole,
@@ -37,9 +37,7 @@ import type {
   AgentIdentityListQuery,
 } from "@agent-management-platform/types";
 
-// A missing org is refused rather than sent as another org's ("default").
-const envBase = (orgName: string | undefined, envName: string) =>
-  `${GATEWAY_BASE}/orgs/${encodeRequired(orgName, "orgName")}/environments/${encodeURIComponent(envName)}/agent-identities`;
+const IDENTITIES = `${GATEWAY_BASE}/agent-identities`;
 
 const toSearch = (query?: AgentIdentityListQuery) =>
   query
@@ -53,9 +51,8 @@ export async function listAgentIdentityGroups(
   query?: AgentIdentityListQuery,
   getToken?: () => Promise<string>,
 ): Promise<AgentIdentityGroupListResponse> {
-  const { orgName, envName } = params;
   const token = getToken ? await getToken() : undefined;
-  const res = await httpGET(`${envBase(orgName, envName)}/groups`, {
+  const res = await httpGET(`${IDENTITIES}/groups`, {
     searchParams: toSearch(query), token,
   });
   if (!res.ok) throw await res.json();
@@ -67,9 +64,8 @@ export async function createAgentIdentityGroup(
   body: AgentIdentityGroupRequest,
   getToken?: () => Promise<string>,
 ): Promise<ThunderGroup> {
-  const { orgName, envName } = params;
   const token = getToken ? await getToken() : undefined;
-  const res = await httpPOST(`${envBase(orgName, envName)}/groups`, body, { token });
+  const res = await httpPOST(`${IDENTITIES}/groups`, body, { token });
   if (!res.ok) throw await res.json();
   return res.json();
 }
@@ -78,10 +74,10 @@ export async function getAgentIdentityGroup(
   params: AgentIdentityGroupPathParams,
   getToken?: () => Promise<string>,
 ): Promise<ThunderGroup> {
-  const { orgName, envName, groupId } = params;
+  const { groupId } = params;
   const token = getToken ? await getToken() : undefined;
   const res = await httpGET(
-    `${envBase(orgName, envName)}/groups/${encodeURIComponent(groupId)}`, { token },
+    `${IDENTITIES}/groups/${encodeURIComponent(groupId)}`, { token },
   );
   if (!res.ok) throw await res.json();
   return res.json();
@@ -92,10 +88,10 @@ export async function updateAgentIdentityGroup(
   body: AgentIdentityGroupRequest,
   getToken?: () => Promise<string>,
 ): Promise<ThunderGroup> {
-  const { orgName, envName, groupId } = params;
+  const { groupId } = params;
   const token = getToken ? await getToken() : undefined;
   const res = await httpPUT(
-    `${envBase(orgName, envName)}/groups/${encodeURIComponent(groupId)}`, body, { token },
+    `${IDENTITIES}/groups/${encodeURIComponent(groupId)}`, body, { token },
   );
   if (!res.ok) throw await res.json();
   return res.json();
@@ -105,10 +101,10 @@ export async function deleteAgentIdentityGroup(
   params: AgentIdentityGroupPathParams,
   getToken?: () => Promise<string>,
 ): Promise<void> {
-  const { orgName, envName, groupId } = params;
+  const { groupId } = params;
   const token = getToken ? await getToken() : undefined;
   const res = await httpDELETE(
-    `${envBase(orgName, envName)}/groups/${encodeURIComponent(groupId)}`, { token },
+    `${IDENTITIES}/groups/${encodeURIComponent(groupId)}`, { token },
   );
   if (!res.ok && res.status !== 204) throw await res.json();
 }
@@ -118,10 +114,10 @@ export async function getAgentIdentityGroupMembers(
   query?: AgentIdentityListQuery,
   getToken?: () => Promise<string>,
 ): Promise<AgentIdentityGroupMembersResponse> {
-  const { orgName, envName, groupId } = params;
+  const { groupId } = params;
   const token = getToken ? await getToken() : undefined;
   const res = await httpGET(
-    `${envBase(orgName, envName)}/groups/${encodeURIComponent(groupId)}/members`,
+    `${IDENTITIES}/groups/${encodeURIComponent(groupId)}/members`,
     { searchParams: toSearch(query), token },
   );
   if (!res.ok) throw await res.json();
@@ -133,10 +129,10 @@ export async function addAgentIdentityGroupMembers(
   body: AgentIdentityMembersRequest,
   getToken?: () => Promise<string>,
 ): Promise<void> {
-  const { orgName, envName, groupId } = params;
+  const { groupId } = params;
   const token = getToken ? await getToken() : undefined;
   const res = await httpPOST(
-    `${envBase(orgName, envName)}/groups/${encodeURIComponent(groupId)}/members/add`, body, { token },
+    `${IDENTITIES}/groups/${encodeURIComponent(groupId)}/members/add`, body, { token },
   );
   if (!res.ok) throw await res.json();
 }
@@ -146,10 +142,10 @@ export async function removeAgentIdentityGroupMembers(
   body: AgentIdentityMembersRequest,
   getToken?: () => Promise<string>,
 ): Promise<void> {
-  const { orgName, envName, groupId } = params;
+  const { groupId } = params;
   const token = getToken ? await getToken() : undefined;
   const res = await httpPOST(
-    `${envBase(orgName, envName)}/groups/${encodeURIComponent(groupId)}/members/remove`, body, { token },
+    `${IDENTITIES}/groups/${encodeURIComponent(groupId)}/members/remove`, body, { token },
   );
   if (!res.ok) throw await res.json();
 }
@@ -158,10 +154,10 @@ export async function getAgentIdentityGroupRoles(
   params: AgentIdentityGroupPathParams,
   getToken?: () => Promise<string>,
 ): Promise<AgentIdentityGroupRolesResponse> {
-  const { orgName, envName, groupId } = params;
+  const { groupId } = params;
   const token = getToken ? await getToken() : undefined;
   const res = await httpGET(
-    `${envBase(orgName, envName)}/groups/${encodeURIComponent(groupId)}/roles`, { token },
+    `${IDENTITIES}/groups/${encodeURIComponent(groupId)}/roles`, { token },
   );
   if (!res.ok) throw await res.json();
   return res.json();
@@ -174,9 +170,8 @@ export async function listAgentIdentityRoles(
   query?: AgentIdentityListQuery,
   getToken?: () => Promise<string>,
 ): Promise<AgentIdentityRoleListResponse> {
-  const { orgName, envName } = params;
   const token = getToken ? await getToken() : undefined;
-  const res = await httpGET(`${envBase(orgName, envName)}/roles`, {
+  const res = await httpGET(`${IDENTITIES}/roles`, {
     searchParams: toSearch(query), token,
   });
   if (!res.ok) throw await res.json();
@@ -188,9 +183,8 @@ export async function createAgentIdentityRole(
   body: AgentIdentityRoleRequest,
   getToken?: () => Promise<string>,
 ): Promise<ThunderRole> {
-  const { orgName, envName } = params;
   const token = getToken ? await getToken() : undefined;
-  const res = await httpPOST(`${envBase(orgName, envName)}/roles`, body, { token });
+  const res = await httpPOST(`${IDENTITIES}/roles`, body, { token });
   if (!res.ok) throw await res.json();
   return res.json();
 }
@@ -199,10 +193,10 @@ export async function getAgentIdentityRole(
   params: AgentIdentityRolePathParams,
   getToken?: () => Promise<string>,
 ): Promise<ThunderRole> {
-  const { orgName, envName, roleId } = params;
+  const { roleId } = params;
   const token = getToken ? await getToken() : undefined;
   const res = await httpGET(
-    `${envBase(orgName, envName)}/roles/${encodeURIComponent(roleId)}`, { token },
+    `${IDENTITIES}/roles/${encodeURIComponent(roleId)}`, { token },
   );
   if (!res.ok) throw await res.json();
   return res.json();
@@ -213,10 +207,10 @@ export async function updateAgentIdentityRole(
   body: AgentIdentityRoleRequest,
   getToken?: () => Promise<string>,
 ): Promise<ThunderRole> {
-  const { orgName, envName, roleId } = params;
+  const { roleId } = params;
   const token = getToken ? await getToken() : undefined;
   const res = await httpPUT(
-    `${envBase(orgName, envName)}/roles/${encodeURIComponent(roleId)}`, body, { token },
+    `${IDENTITIES}/roles/${encodeURIComponent(roleId)}`, body, { token },
   );
   if (!res.ok) throw await res.json();
   return res.json();
@@ -226,10 +220,10 @@ export async function deleteAgentIdentityRole(
   params: AgentIdentityRolePathParams,
   getToken?: () => Promise<string>,
 ): Promise<void> {
-  const { orgName, envName, roleId } = params;
+  const { roleId } = params;
   const token = getToken ? await getToken() : undefined;
   const res = await httpDELETE(
-    `${envBase(orgName, envName)}/roles/${encodeURIComponent(roleId)}`, { token },
+    `${IDENTITIES}/roles/${encodeURIComponent(roleId)}`, { token },
   );
   if (!res.ok && res.status !== 204) throw await res.json();
 }
@@ -238,10 +232,10 @@ export async function getAgentIdentityRoleAssignments(
   params: AgentIdentityRolePathParams,
   getToken?: () => Promise<string>,
 ): Promise<AgentIdentityRoleAssignmentsResponse> {
-  const { orgName, envName, roleId } = params;
+  const { roleId } = params;
   const token = getToken ? await getToken() : undefined;
   const res = await httpGET(
-    `${envBase(orgName, envName)}/roles/${encodeURIComponent(roleId)}/assignments`, { token },
+    `${IDENTITIES}/roles/${encodeURIComponent(roleId)}/assignments`, { token },
   );
   if (!res.ok) throw await res.json();
   return res.json();
@@ -252,10 +246,10 @@ export async function addAgentIdentityRoleAssignees(
   body: AgentIdentityAssignmentsRequest,
   getToken?: () => Promise<string>,
 ): Promise<void> {
-  const { orgName, envName, roleId } = params;
+  const { roleId } = params;
   const token = getToken ? await getToken() : undefined;
   const res = await httpPOST(
-    `${envBase(orgName, envName)}/roles/${encodeURIComponent(roleId)}/assignments/add`, body, { token },
+    `${IDENTITIES}/roles/${encodeURIComponent(roleId)}/assignments/add`, body, { token },
   );
   if (!res.ok) throw await res.json();
 }
@@ -265,10 +259,10 @@ export async function removeAgentIdentityRoleAssignees(
   body: AgentIdentityAssignmentsRequest,
   getToken?: () => Promise<string>,
 ): Promise<void> {
-  const { orgName, envName, roleId } = params;
+  const { roleId } = params;
   const token = getToken ? await getToken() : undefined;
   const res = await httpPOST(
-    `${envBase(orgName, envName)}/roles/${encodeURIComponent(roleId)}/assignments/remove`, body, { token },
+    `${IDENTITIES}/roles/${encodeURIComponent(roleId)}/assignments/remove`, body, { token },
   );
   if (!res.ok) throw await res.json();
 }
@@ -279,9 +273,8 @@ export async function listAgentIdentityAgents(
   params: AgentIdentityEnvPathParams,
   getToken?: () => Promise<string>,
 ): Promise<AgentIdentityAgentListResponse> {
-  const { orgName, envName } = params;
   const token = getToken ? await getToken() : undefined;
-  const res = await httpGET(`${envBase(orgName, envName)}/agents`, { token });
+  const res = await httpGET(`${IDENTITIES}/agents`, { token });
   if (!res.ok) throw await res.json();
   return res.json();
 }
@@ -292,9 +285,8 @@ export async function listAgentIdentityScopes(
   params: AgentIdentityEnvPathParams,
   getToken?: () => Promise<string>,
 ): Promise<AgentIdentityScopeListResponse> {
-  const { orgName, envName } = params;
   const token = getToken ? await getToken() : undefined;
-  const res = await httpGET(`${envBase(orgName, envName)}/scopes`, { token });
+  const res = await httpGET(`${IDENTITIES}/scopes`, { token });
   if (!res.ok) throw await res.json();
   return res.json();
 }

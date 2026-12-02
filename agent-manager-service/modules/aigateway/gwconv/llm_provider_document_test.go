@@ -491,6 +491,11 @@ func TestUpdateFromDocumentKeepsGatewaysOmittedApartFromEmpty(t *testing.T) {
 	_, req, err = gwconv.LLMProviderUpdateFromDocument(updateBody(t, spec))
 	require.NoError(t, err)
 	assert.Equal(t, []string{"gw-1", "gw-2"}, req.Gateways)
+
+	// An explicit null is refused rather than read as an undeploy.
+	spec["gateways"] = nil
+	_, _, err = gwconv.LLMProviderUpdateFromDocument(updateBody(t, spec))
+	require.ErrorIs(t, err, gwconv.ErrDocument)
 }
 
 // An omitted optional block stays nil so the shared update path preserves it. Clearing security

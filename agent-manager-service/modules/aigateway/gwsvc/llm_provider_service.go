@@ -29,6 +29,7 @@ import (
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwerr"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwutil"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/logger"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -849,6 +850,7 @@ func (s *LLMProviderService) UpdateAndSync(ctx context.Context, providerID, ouID
 				GatewayID: gatewayID,
 				Success:   false,
 				Error:     fmt.Sprintf("invalid gateway UUID: %v", err),
+				Placed:    false,
 			})
 			continue
 		}
@@ -933,11 +935,12 @@ func (s *LLMProviderService) UpdateAndSync(ctx context.Context, providerID, ouID
 			deployReq := &gwmodels.DeployAPIRequest{GatewayID: gatewayID}
 
 			if _, err := deploymentService.DeployLLMProvider(providerID, deployReq, ouID); err != nil {
-				slog.Error("LLMProviderService.UpdateAndSync: failed to deploy to new gateway", "providerID", providerID, "gatewayID", gatewayID, "error", err)
+				logger.GetLogger(ctx).Error("LLMProviderService.UpdateAndSync: failed to deploy to new gateway", "ouID", ouID, "providerID", providerID, "gatewayID", gatewayID, "error", err)
 				deploymentResults = append(deploymentResults, DeploymentResult{
 					GatewayID: gatewayID,
 					Success:   false,
-					Error:     err.Error(),
+					Error:     placementDeployFailed,
+					Placed:    false,
 				})
 			} else {
 				slog.Info("LLMProviderService.UpdateAndSync: deployed to new gateway successfully", "providerID", providerID, "gatewayID", gatewayID)
@@ -946,6 +949,7 @@ func (s *LLMProviderService) UpdateAndSync(ctx context.Context, providerID, ouID
 					GatewayID: gatewayID,
 					Success:   true,
 					Placed:    true,
+					Error:     "",
 				})
 			}
 		} else {
@@ -954,11 +958,12 @@ func (s *LLMProviderService) UpdateAndSync(ctx context.Context, providerID, ouID
 			deployReq := &gwmodels.DeployAPIRequest{GatewayID: gatewayID}
 
 			if _, err := deploymentService.DeployLLMProvider(providerID, deployReq, ouID); err != nil {
-				slog.Error("LLMProviderService.UpdateAndSync: failed to update deployment in gateway", "providerID", providerID, "gatewayID", gatewayID, "error", err)
+				logger.GetLogger(ctx).Error("LLMProviderService.UpdateAndSync: failed to update deployment in gateway", "ouID", ouID, "providerID", providerID, "gatewayID", gatewayID, "error", err)
 				deploymentResults = append(deploymentResults, DeploymentResult{
 					GatewayID: gatewayID,
 					Success:   false,
-					Error:     err.Error(),
+					Error:     placementDeployFailed,
+					Placed:    false,
 				})
 			} else {
 				slog.Info("LLMProviderService.UpdateAndSync: deployed to new gateway successfully", "providerID", providerID, "gatewayID", gatewayID)
@@ -966,6 +971,8 @@ func (s *LLMProviderService) UpdateAndSync(ctx context.Context, providerID, ouID
 				deploymentResults = append(deploymentResults, DeploymentResult{
 					GatewayID: gatewayID,
 					Success:   true,
+					Error:     "",
+					Placed:    false,
 				})
 			}
 		}
@@ -988,11 +995,12 @@ func (s *LLMProviderService) UpdateAndSync(ctx context.Context, providerID, ouID
 			slog.Info("LLMProviderService.UpdateAndSync: undeploying from removed gateway", "providerID", providerID, "gatewayID", gatewayID)
 
 			if err := deploymentService.UndeployFromGateway(ctx, updated, ouID, gatewayID); err != nil {
-				slog.Error("LLMProviderService.UpdateAndSync: failed to undeploy from removed gateway", "providerID", providerID, "gatewayID", gatewayID, "error", err)
+				logger.GetLogger(ctx).Error("LLMProviderService.UpdateAndSync: failed to undeploy from removed gateway", "ouID", ouID, "providerID", providerID, "gatewayID", gatewayID, "error", err)
 				undeploymentResults = append(undeploymentResults, DeploymentResult{
 					GatewayID: gatewayID,
 					Success:   false,
-					Error:     err.Error(),
+					Error:     placementUndeployFailed,
+					Placed:    false,
 				})
 				continue
 			}
@@ -1001,6 +1009,8 @@ func (s *LLMProviderService) UpdateAndSync(ctx context.Context, providerID, ouID
 			undeploymentResults = append(undeploymentResults, DeploymentResult{
 				GatewayID: gatewayID,
 				Success:   true,
+				Error:     "",
+				Placed:    false,
 			})
 		}
 	}
@@ -1373,6 +1383,25 @@ func uniqueGatewayIDs(ids []string) []string {
 	return out
 }
 
+// The reasons reported to callers in status.warnings. The underlying error is logged where it happens and never
+// sent back, because a backend error can name hosts, tables or paths.
+const (
+	placementDeployFailed   = "deployment failed"
+	placementUndeployFailed = "removal failed"
+
+	// placementRemovalSkipped is reported for a gateway a proxy update meant to leave when a deploy in the same request
+	// failed: the proxy stays on it.
+	placementRemovalSkipped = "removal skipped because a deployment failed; the proxy is still placed there"
+)
+
+// lookupFailureMessage tells a gateway that does not exist from a lookup that failed.
+func lookupFailureMessage(err error) string {
+	if errors.Is(err, gorm.ErrRecordNotFound) || errors.Is(err, gwerr.ErrGatewayNotFound) {
+		return "Gateway not found"
+	}
+	return "Gateway lookup failed"
+}
+
 // CreateAndDeploy creates an LLM provider and deploys it to the specified gateways
 func (s *LLMProviderService) CreateAndDeploy(ctx context.Context, ouID, createdBy string, provider *gwmodels.LLMProvider, gatewayIDs []string, deploymentService *LLMProviderDeploymentService) (*CreateAndDeployResponse, error) {
 	slog.Info("LLMProviderService.CreateAndDeploy: starting", "ouID", ouID, "createdBy", createdBy, "gatewayCount", len(gatewayIDs))
@@ -1390,6 +1419,7 @@ func (s *LLMProviderService) CreateAndDeploy(ctx context.Context, ouID, createdB
 				GatewayID: gatewayID,
 				Success:   false,
 				Error:     fmt.Sprintf("invalid gateway UUID: %v", err),
+				Placed:    false,
 			})
 			continue
 		}
@@ -1400,7 +1430,8 @@ func (s *LLMProviderService) CreateAndDeploy(ctx context.Context, ouID, createdB
 			deploymentResults = append(deploymentResults, DeploymentResult{
 				GatewayID: gatewayID,
 				Success:   false,
-				Error:     fmt.Sprintf("Gateway not found: %v", err),
+				Error:     lookupFailureMessage(err),
+				Placed:    false,
 			})
 			continue
 		}
@@ -1411,6 +1442,7 @@ func (s *LLMProviderService) CreateAndDeploy(ctx context.Context, ouID, createdB
 				GatewayID: gatewayID,
 				Success:   false,
 				Error:     "Gateway not found",
+				Placed:    false,
 			})
 			continue
 		}
@@ -1453,12 +1485,12 @@ func (s *LLMProviderService) CreateAndDeploy(ctx context.Context, ouID, createdB
 				return err
 			})
 			if err != nil {
-				slog.Error("LLMProviderService.CreateAndDeploy: failed to deploy to gateway", "ouID", ouID, "providerUUID", provider.UUID, "gatewayID", gatewayID, "error", err)
-				deploymentResults = append(deploymentResults, DeploymentResult{GatewayID: gatewayID, Success: false, Error: err.Error()})
+				logger.GetLogger(ctx).Error("LLMProviderService.CreateAndDeploy: failed to deploy to gateway", "ouID", ouID, "providerUUID", provider.UUID, "gatewayID", gatewayID, "error", err)
+				deploymentResults = append(deploymentResults, DeploymentResult{GatewayID: gatewayID, Success: false, Error: placementDeployFailed, Placed: false})
 				continue
 			}
 			successfulDeployments++
-			deploymentResults = append(deploymentResults, DeploymentResult{GatewayID: gatewayID, Success: true, Placed: true})
+			deploymentResults = append(deploymentResults, DeploymentResult{GatewayID: gatewayID, Success: true, Placed: true, Error: ""})
 		}
 		if len(validGatewayIDs) > 0 && successfulDeployments == 0 {
 			return &providerDeployFailure{message: fmt.Sprintf("all %d gateway deployments failed: %s",

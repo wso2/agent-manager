@@ -289,13 +289,14 @@ describe("template document conversion", () => {
   });
 });
 
-const ORG = "/m/ai-gateway/orgs/acme%20corp";
 const PROV = `${BASE}/open%2Fai`;
 const TEMPLATES = "/m/ai-gateway/llm-provider-templates";
-const PROXY = `${ORG}/projects/p%201/llm-proxies/px%2F1`;
+const PROXIES = "/m/ai-gateway/llm-proxies";
+const PROXY = `${PROXIES}/px%2F1`;
+const PROJECT = { project: "p 1" };
 const org = { orgName: "acme corp" };
 const prov = { ...org, providerId: "open/ai" };
-const proxy = { ...org, projName: "p 1", proxyId: "px/1" };
+const proxy = { projName: "p 1", proxyId: "px/1" };
 const httpMocks = {
   GET: vi.mocked(httpGET),
   POST: vi.mocked(httpPOST),
@@ -358,28 +359,28 @@ describeHttpCases("LLM policy availability API", httpMocks, [
 describeHttpCases("LLM proxy API", httpMocks, [
   {
     name: "listLLMProxies",
-    call: () => listLLMProxies({ ...org, projName: "p 1" }, { limit: 50 }, getToken),
-    method: "GET", url: `${ORG}/projects/p%201/llm-proxies`, searchParams: { limit: "50" },
+    call: () => listLLMProxies({ projName: "p 1" }, { limit: 50 }, getToken),
+    method: "GET", url: PROXIES, searchParams: { ...PROJECT, limit: "50" },
   },
   {
     name: "listLLMProxies without paging",
-    call: () => listLLMProxies({ ...org, projName: "p 1" }, undefined, getToken),
-    method: "GET", url: `${ORG}/projects/p%201/llm-proxies`,
+    call: () => listLLMProxies({ projName: "p 1" }, undefined, getToken),
+    method: "GET", url: PROXIES, searchParams: PROJECT,
   },
   {
     name: "createLLMProxy",
-    call: () => createLLMProxy({ ...org, projName: "p 1" }, { name: "px" } as never, getToken),
-    method: "POST", url: `${ORG}/projects/p%201/llm-proxies`, body: { name: "px" },
+    call: () => createLLMProxy({ kind: "LlmProxy" } as never, getToken),
+    method: "POST", url: PROXIES, body: { kind: "LlmProxy" },
   },
-  { name: "getLLMProxy", call: () => getLLMProxy(proxy, getToken), method: "GET", url: PROXY },
+  { name: "getLLMProxy", call: () => getLLMProxy(proxy, getToken), method: "GET", url: PROXY, searchParams: PROJECT },
   {
     name: "updateLLMProxy",
-    call: () => updateLLMProxy(proxy, { name: "px2" } as never, getToken),
-    method: "PUT", url: PROXY, body: { name: "px2" },
+    call: () => updateLLMProxy(proxy, { kind: "LlmProxy" } as never, getToken),
+    method: "PUT", url: PROXY, searchParams: PROJECT, body: { kind: "LlmProxy" },
   },
   {
     name: "deleteLLMProxy", call: () => deleteLLMProxy(proxy, getToken),
-    method: "DELETE", url: PROXY, returnsBody: false,
+    method: "DELETE", url: PROXY, searchParams: PROJECT, returnsBody: false,
   },
 ]);
 
@@ -428,21 +429,21 @@ describeHttpCases("LLM API key API", httpMocks, [
   },
   {
     name: "listLLMProxyAPIKeys", call: () => listLLMProxyAPIKeys(proxy, getToken),
-    method: "GET", url: `${PROXY}/api-keys`,
+    method: "GET", url: `${PROXY}/api-keys`, searchParams: PROJECT,
   },
   {
     name: "createLLMProxyAPIKey",
     call: () => createLLMProxyAPIKey(proxy, { name: "k" } as never, getToken),
-    method: "POST", url: `${PROXY}/api-keys`, body: { name: "k" },
+    method: "POST", url: `${PROXY}/api-keys`, searchParams: PROJECT, body: { name: "k" },
   },
   {
     name: "rotateLLMProxyAPIKey",
     call: () => rotateLLMProxyAPIKey({ ...proxy, keyName: "k 1" }, {} as never, getToken),
-    method: "PUT", url: `${PROXY}/api-keys/k%201`, body: {},
+    method: "PUT", url: `${PROXY}/api-keys/k%201`, searchParams: PROJECT, body: {},
   },
   {
     name: "revokeLLMProxyAPIKey",
     call: () => revokeLLMProxyAPIKey({ ...proxy, keyName: "k 1" }, getToken),
-    method: "DELETE", url: `${PROXY}/api-keys/k%201`, returnsBody: false,
+    method: "DELETE", url: `${PROXY}/api-keys/k%201`, searchParams: PROJECT, returnsBody: false,
   },
 ]);

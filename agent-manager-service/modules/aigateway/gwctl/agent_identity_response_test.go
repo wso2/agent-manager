@@ -32,8 +32,6 @@ import (
 
 func agentIdentityGetRequest(path string, pathValues map[string]string) *http.Request {
 	req := httptest.NewRequest(http.MethodGet, path, nil)
-	req.SetPathValue("orgName", "o1")
-	req.SetPathValue("envName", "dev")
 	for k, v := range pathValues {
 		req.SetPathValue(k, v)
 	}
@@ -56,7 +54,7 @@ func TestAgentIdentityListGroupsUsesJSONFieldNames(t *testing.T) {
 	}
 	w := httptest.NewRecorder()
 	controllerWithClient(client).ListGroups(w, agentIdentityGetRequest(
-		"/orgs/o1/environments/dev/agent-identities/groups", nil,
+		"/agent-identities/groups", nil,
 	))
 
 	require.Equal(t, http.StatusOK, w.Code)
@@ -84,7 +82,7 @@ func TestAgentIdentityRoleResponsesUseJSONFieldNames(t *testing.T) {
 	params := map[string]string{"roleID": "r1"}
 
 	w := httptest.NewRecorder()
-	ctrl.GetRole(w, agentIdentityGetRequest("/orgs/o1/environments/dev/agent-identities/roles/r1", params))
+	ctrl.GetRole(w, agentIdentityGetRequest("/agent-identities/roles/r1", params))
 	require.Equal(t, http.StatusOK, w.Code)
 	assert.JSONEq(t,
 		`{"id":"r1","name":"readers","isReadOnly":false,"permissions":[{"resourceServerId":"rs1","permissions":["gh:read"]}]}`,
@@ -92,7 +90,7 @@ func TestAgentIdentityRoleResponsesUseJSONFieldNames(t *testing.T) {
 
 	w = httptest.NewRecorder()
 	ctrl.GetRoleAssignments(w, agentIdentityGetRequest(
-		"/orgs/o1/environments/dev/agent-identities/roles/r1/assignments", params,
+		"/agent-identities/roles/r1/assignments", params,
 	))
 	require.Equal(t, http.StatusOK, w.Code)
 	assert.JSONEq(t,

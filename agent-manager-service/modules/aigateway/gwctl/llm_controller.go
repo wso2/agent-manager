@@ -23,6 +23,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strings"
 
 	"github.com/google/uuid"
 
@@ -36,6 +37,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwaudit"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwconv"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwperm"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwspec"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsvc"
@@ -81,6 +83,7 @@ type llmController struct {
 	proxyDeploymentService *gwsvc.LLMProxyDeploymentService
 	artifactRepo           gwrepo.ArtifactRepository
 	ocClient               modkit.CoreAPI
+	permissions            *gwsvc.Permissions
 }
 
 // NewLLMController creates a new LLM controller
@@ -92,6 +95,7 @@ func NewLLMController(
 	proxyDeploymentService *gwsvc.LLMProxyDeploymentService,
 	artifactRepo gwrepo.ArtifactRepository,
 	ocClient modkit.CoreAPI,
+	permissions *gwsvc.Permissions,
 ) LLMController {
 	return &llmController{
 		templateService:        templateService,
@@ -101,7 +105,46 @@ func NewLLMController(
 		proxyDeploymentService: proxyDeploymentService,
 		artifactRepo:           artifactRepo,
 		ocClient:               ocClient,
+		permissions:            permissions,
 	}
+}
+
+// canDeploy reports whether the caller holds the deploy permission.
+func (c *llmController) canDeploy(ctx context.Context, perm string) bool {
+	return c.permissions.Can(ctx, strings.TrimPrefix(perm, gwperm.Module+":"))
+}
+
+// requireDeployForPlacement refuses a request that changes placement without the deploy permission; the
+// route's own permission only covers the write, so a request that leaves spec.gateways alone needs no more.
+func (c *llmController) requireDeployForPlacement(w http.ResponseWriter, ctx context.Context, perm string, changes bool) bool {
+	if !changes || c.canDeploy(ctx, perm) {
+		return true
+	}
+	modkit.AuditDetail(ctx, "reason", "missing-deploy-scope")
+	modkit.AuditDetail(ctx, "missingScope", gwperm.Scope(perm))
+	httpx.WriteErrorResponse(w, http.StatusForbidden, gwperm.Scope(perm)+" is required to change spec.gateways")
+	return false
+}
+
+// sameGateways reports whether the requested gateway ids are exactly the gateways already placed on.
+func sameGateways(requested []string, placed []string) bool {
+	want := make(map[string]bool, len(requested))
+	for _, id := range requested {
+		want[strings.ToLower(id)] = true
+	}
+	have := make(map[string]bool, len(placed))
+	for _, id := range placed {
+		have[strings.ToLower(id)] = true
+	}
+	if len(want) != len(have) {
+		return false
+	}
+	for id := range want {
+		if !have[id] {
+			return false
+		}
+	}
+	return true
 }
 
 // resolveProjectUUID resolves project name to UUID using the platform repository
@@ -461,10 +504,14 @@ func (c *llmController) CreateLLMProvider(w http.ResponseWriter, r *http.Request
 		gwtrack.Set(ctx, "provider_type", req.Template)
 	}
 
+	if !c.requireDeployForPlacement(w, ctx, gwperm.LLMProviderDeploy, len(req.Gateways) > 0) {
+		return
+	}
 	provider := gwconv.ConvertSpecToModelLLMProvider(&req, ouID)
 
 	// spec.gateways deploys the provider as part of the create.
 	var created *gwmodels.LLMProvider
+	var warnings []string
 	if len(req.Gateways) > 0 {
 		resp, err := c.providerService.CreateAndDeploy(ctx, ouID, "system", provider, req.Gateways, c.deploymentService)
 		if err != nil {
@@ -479,6 +526,7 @@ func (c *llmController) CreateLLMProvider(w http.ResponseWriter, r *http.Request
 			}
 		}
 		emitPlacementEvents(ctx, created, resp.Deployments, nil)
+		warnings = gwconv.PlacementWarnings(resp.Deployments, nil)
 	} else {
 		created, err = c.providerService.Create(ctx, ouID, "system", provider)
 		if err != nil {
@@ -499,6 +547,7 @@ func (c *llmController) CreateLLMProvider(w http.ResponseWriter, r *http.Request
 	if !ok {
 		return
 	}
+	out.Status = gwconv.WithWarnings(out.Status, warnings)
 
 	modkit.AuditResource(ctx, "llm-provider", created.UUID.String(), created.Artifact.Handle)
 	httpx.WriteSuccessResponse(w, http.StatusCreated, out)
@@ -551,6 +600,24 @@ func (c *llmController) UpdateLLMProvider(w http.ResponseWriter, r *http.Request
 			"providerID", providerID, "metadataName", doc.Metadata.Name)
 		httpx.WriteErrorResponse(w, http.StatusBadRequest, "metadata.name does not match the LLM provider in the path")
 		return
+	}
+
+	// Only a list that differs from the stored placement needs the deploy permission, so a save that echoes the
+	// current gateways back does not. A caller who may deploy needs no comparison.
+	if req.Gateways != nil && !c.canDeploy(ctx, gwperm.LLMProviderDeploy) {
+		placement, err := c.providerService.ProviderPlacement(ctx, ouID, []uuid.UUID{existing.UUID})
+		if err != nil {
+			log.Error("UpdateLLMProvider: failed to read the placement", "ouID", ouID, "providerID", providerID, "error", err)
+			httpx.WriteErrorResponse(w, http.StatusInternalServerError, "Failed to update LLM provider")
+			return
+		}
+		placed := make([]string, 0, len(placement[existing.UUID]))
+		for _, p := range placement[existing.UUID] {
+			placed = append(placed, p.GatewayID.String())
+		}
+		if !c.requireDeployForPlacement(w, ctx, gwperm.LLMProviderDeploy, !sameGateways(req.Gateways, placed)) {
+			return
+		}
 	}
 
 	// Resolve Version: use request value if provided, otherwise preserve the stored value.
@@ -623,6 +690,7 @@ func (c *llmController) UpdateLLMProvider(w http.ResponseWriter, r *http.Request
 	log.Info("UpdateLLMProvider: calling service layer", "ouID", ouID, "providerID", providerID)
 
 	var updated *gwmodels.LLMProvider
+	var warnings []string
 
 	// Check if gateways list is present (not nil), if so use UpdateAndSync
 	if req.Gateways != nil {
@@ -675,6 +743,7 @@ func (c *llmController) UpdateLLMProvider(w http.ResponseWriter, r *http.Request
 			}
 		}
 		emitPlacementEvents(ctx, updated, resp.Deployments, resp.Undeployments)
+		warnings = gwconv.PlacementWarnings(resp.Deployments, resp.Undeployments)
 		log.Info("UpdateLLMProvider: sync results",
 			"ouID", ouID,
 			"successfulDeployments", successDeployCount,
@@ -748,6 +817,7 @@ func (c *llmController) UpdateLLMProvider(w http.ResponseWriter, r *http.Request
 	if !ok {
 		return
 	}
+	out.Status = gwconv.WithWarnings(out.Status, warnings)
 
 	modkit.AuditResource(ctx, "llm-provider", updated.UUID.String(), updated.Artifact.Handle)
 	httpx.WriteSuccessResponse(w, http.StatusOK, out)
@@ -907,286 +977,6 @@ func listBounds(r *http.Request) (limit, offset int) {
 		offset = 0
 	}
 	return limit, offset
-}
-
-// ---- Proxy Handlers ----
-
-func (c *llmController) CreateLLMProxy(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	log := logger.GetLogger(ctx)
-	ouID := modkit.OrgID(r.Context())
-	projectName := r.PathValue(gwutil.PathParamProjName)
-
-	// Resolve project name to UUID
-	projectUUID, err := c.resolveProjectUUID(ctx, ouID, projectName)
-	if err != nil {
-		if errors.Is(err, gwerr.ErrProjectNotFound) {
-			log.Error("CreateLLMProxy: project not found", "ouID", ouID, "projectName", projectName, "error", err)
-			httpx.WriteErrorResponse(w, http.StatusNotFound, "Project not found")
-			return
-		}
-		log.Error("CreateLLMProxy: failed to resolve project", "ouID", ouID, "projectName", projectName, "error", err)
-		httpx.WriteErrorResponse(w, http.StatusInternalServerError, "Internal server error")
-		return
-	}
-
-	var req gwspec.CreateLLMProxyRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		log.Error("CreateLLMProxy: failed to decode request", "error", err)
-		httpx.WriteErrorResponse(w, http.StatusBadRequest, "Invalid request body")
-		return
-	}
-
-	// Convert spec request to model with resolved project UUID
-	proxy, err := gwconv.ConvertSpecToModelLLMProxy(&req, projectUUID)
-	if err != nil {
-		log.Error("CreateLLMProxy: failed to convert spec to model", "error", err)
-		httpx.WriteErrorResponse(w, http.StatusBadRequest, "Invalid UUID in request")
-		return
-	}
-
-	created, err := c.proxyService.Create(ctx, ouID, "system", proxy)
-	if err != nil {
-		switch {
-		case errors.Is(err, gwerr.ErrLLMProxyExists):
-			httpx.WriteErrorResponse(w, http.StatusConflict, "LLM proxy already exists")
-			return
-		case errors.Is(err, gwerr.ErrLLMProviderNotFound):
-			httpx.WriteErrorResponse(w, http.StatusBadRequest, "Referenced provider not found")
-			return
-		case errors.Is(err, gwerr.ErrLLMProviderBeingDeleted):
-			httpx.WriteErrorResponse(w, http.StatusConflict, gwerr.ErrLLMProviderBeingDeleted.Error())
-			return
-		case errors.Is(err, gwerr.ErrProjectNotFound):
-			httpx.WriteErrorResponse(w, http.StatusNotFound, "Project not found")
-			return
-		case errors.Is(err, httpx.ErrInvalidInput):
-			httpx.WriteErrorResponse(w, http.StatusBadRequest, "Invalid input")
-			return
-		default:
-			log.Error("CreateLLMProxy: failed to create proxy", "error", err)
-			httpx.WriteErrorResponse(w, http.StatusInternalServerError, "Failed to create LLM proxy")
-			return
-		}
-	}
-
-	// Convert model to spec response
-	response := gwconv.ConvertModelToSpecLLMProxyResponse(created)
-	httpx.WriteSuccessResponse(w, http.StatusCreated, response)
-}
-
-func (c *llmController) ListLLMProxies(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	log := logger.GetLogger(ctx)
-	ouID := modkit.OrgID(r.Context())
-	projectName := r.PathValue(gwutil.PathParamProjName)
-
-	// Resolve project name to UUID
-	projectUUID, err := c.resolveProjectUUID(ctx, ouID, projectName)
-	if err != nil {
-		if errors.Is(err, gwerr.ErrProjectNotFound) {
-			log.Error("ListLLMProxies: project not found", "ouID", ouID, "projectName", projectName, "error", err)
-			httpx.WriteErrorResponse(w, http.StatusNotFound, "Project not found")
-			return
-		}
-		log.Error("ListLLMProxies: failed to resolve project", "ouID", ouID, "projectName", projectName, "error", err)
-		httpx.WriteErrorResponse(w, http.StatusInternalServerError, "Internal server error")
-		return
-	}
-
-	// Parse pagination parameters
-	limit := getIntQueryParam(r, "limit", 20)
-	offset := getIntQueryParam(r, "offset", 0)
-
-	// Validate and cap limit
-	if limit <= 0 {
-		limit = 20
-	}
-	if limit > 100 {
-		limit = 100
-	}
-	if offset < 0 {
-		offset = 0
-	}
-
-	proxies, totalCount, err := c.proxyService.List(ouID, &projectUUID, limit, offset)
-	if err != nil {
-		if errors.Is(err, gwerr.ErrProjectNotFound) {
-			httpx.WriteErrorResponse(w, http.StatusNotFound, "Project not found")
-			return
-		}
-		log.Error("ListLLMProxies: failed to list proxies", "error", err)
-		httpx.WriteErrorResponse(w, http.StatusInternalServerError, "Failed to list LLM proxies")
-		return
-	}
-
-	// Convert models to spec responses
-	specProxies := make([]gwspec.LLMProxyResponse, len(proxies))
-	for i, p := range proxies {
-		specProxies[i] = gwconv.ConvertModelToSpecLLMProxyResponse(p)
-	}
-
-	resp := gwspec.LLMProxyListResponse{
-		Proxies: specProxies,
-		Total:   int32(totalCount),
-		Limit:   int32(limit),
-		Offset:  int32(offset),
-	}
-	httpx.WriteSuccessResponse(w, http.StatusOK, resp)
-}
-
-func (c *llmController) GetLLMProxy(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	log := logger.GetLogger(ctx)
-	ouID := modkit.OrgID(r.Context())
-	projectName := r.PathValue(gwutil.PathParamProjName)
-	proxyID := r.PathValue(gwutil.PathParamProxyId)
-
-	// Resolve project name to UUID (validates project exists)
-	_, err := c.resolveProjectUUID(ctx, ouID, projectName)
-	if err != nil {
-		if errors.Is(err, gwerr.ErrProjectNotFound) {
-			log.Error("GetLLMProxy: project not found", "ouID", ouID, "projectName", projectName, "error", err)
-			httpx.WriteErrorResponse(w, http.StatusNotFound, "Project not found")
-			return
-		}
-		log.Error("GetLLMProxy: failed to resolve project", "ouID", ouID, "projectName", projectName, "error", err)
-		httpx.WriteErrorResponse(w, http.StatusInternalServerError, "Internal server error")
-		return
-	}
-
-	proxy, err := c.proxyService.Get(proxyID, ouID)
-	if err != nil {
-		switch {
-		case errors.Is(err, gwerr.ErrLLMProxyNotFound):
-			httpx.WriteErrorResponse(w, http.StatusNotFound, "LLM proxy not found")
-			return
-		case errors.Is(err, httpx.ErrInvalidInput):
-			httpx.WriteErrorResponse(w, http.StatusBadRequest, "Invalid proxy id")
-			return
-		default:
-			log.Error("GetLLMProxy: failed to get proxy", "error", err)
-			httpx.WriteErrorResponse(w, http.StatusInternalServerError, "Failed to get LLM proxy")
-			return
-		}
-	}
-
-	// Convert model to spec response
-	response := gwconv.ConvertModelToSpecLLMProxyResponse(proxy)
-	httpx.WriteSuccessResponse(w, http.StatusOK, response)
-}
-
-func (c *llmController) UpdateLLMProxy(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	log := logger.GetLogger(ctx)
-	ouID := modkit.OrgID(r.Context())
-	projectName := r.PathValue(gwutil.PathParamProjName)
-	proxyID := r.PathValue(gwutil.PathParamProxyId)
-
-	// Resolve project name to UUID (validates project exists)
-	projectUUID, err := c.resolveProjectUUID(ctx, ouID, projectName)
-	if err != nil {
-		if errors.Is(err, gwerr.ErrProjectNotFound) {
-			log.Error("UpdateLLMProxy: project not found", "ouID", ouID, "projectName", projectName, "error", err)
-			httpx.WriteErrorResponse(w, http.StatusNotFound, "Project not found")
-			return
-		}
-		log.Error("UpdateLLMProxy: failed to resolve project", "ouID", ouID, "projectName", projectName, "error", err)
-		httpx.WriteErrorResponse(w, http.StatusInternalServerError, "Internal server error")
-		return
-	}
-
-	if err := c.proxyDeploymentService.RequireUserManaged(ctx, proxyID, ouID); err != nil {
-		writeUserManagedProxyError(w, log, "UpdateLLMProxy", proxyID, err)
-		return
-	}
-
-	var req gwspec.UpdateLLMProxyRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		log.Error("UpdateLLMProxy: failed to decode request", "error", err)
-		httpx.WriteErrorResponse(w, http.StatusBadRequest, "Invalid request body")
-		return
-	}
-
-	// Convert spec request to model - create minimal proxy with only updatable fields
-	proxyReq := &gwspec.CreateLLMProxyRequest{
-		ProviderUuid:  gwconv.GetOrDefault(req.ProviderUuid, ""),
-		Description:   req.Description,
-		Openapi:       req.Openapi,
-		Configuration: gwconv.GetOrDefaultProxyConfig(req.Configuration),
-	}
-	proxy, err := gwconv.ConvertSpecToModelLLMProxy(proxyReq, projectUUID)
-	if err != nil {
-		log.Error("UpdateLLMProxy: failed to convert spec to model", "error", err)
-		httpx.WriteErrorResponse(w, http.StatusBadRequest, "Invalid UUID in request")
-		return
-	}
-
-	updated, err := c.proxyService.Update(proxyID, ouID, proxy)
-	if err != nil {
-		switch {
-		case errors.Is(err, gwerr.ErrLLMProxyNotFound):
-			httpx.WriteErrorResponse(w, http.StatusNotFound, "LLM proxy not found")
-			return
-		case errors.Is(err, gwerr.ErrLLMProviderNotFound):
-			httpx.WriteErrorResponse(w, http.StatusBadRequest, "Referenced provider not found")
-			return
-		case errors.Is(err, httpx.ErrInvalidInput):
-			httpx.WriteErrorResponse(w, http.StatusBadRequest, "Invalid input")
-			return
-		default:
-			log.Error("UpdateLLMProxy: failed to update proxy", "error", err)
-			httpx.WriteErrorResponse(w, http.StatusInternalServerError, "Failed to update LLM proxy")
-			return
-		}
-	}
-
-	// Convert model to spec response
-	response := gwconv.ConvertModelToSpecLLMProxyResponse(updated)
-	httpx.WriteSuccessResponse(w, http.StatusOK, response)
-}
-
-func (c *llmController) DeleteLLMProxy(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	log := logger.GetLogger(ctx)
-	ouID := modkit.OrgID(r.Context())
-	projectName := r.PathValue(gwutil.PathParamProjName)
-	proxyID := r.PathValue(gwutil.PathParamProxyId)
-
-	// Resolve project name to UUID (validates project exists)
-	projectUUID, err := c.resolveProjectUUID(ctx, ouID, projectName)
-	if err != nil {
-		if errors.Is(err, gwerr.ErrProjectNotFound) {
-			log.Error("DeleteLLMProxy: project not found", "ouID", ouID, "projectName", projectName, "error", err)
-			httpx.WriteErrorResponse(w, http.StatusNotFound, "Project not found")
-			return
-		}
-		log.Error("DeleteLLMProxy: failed to resolve project", "ouID", ouID, "projectName", projectName, "error", err)
-		httpx.WriteErrorResponse(w, http.StatusInternalServerError, "Internal server error")
-		return
-	}
-
-	if err := c.proxyDeploymentService.RequireUserManaged(ctx, proxyID, ouID); err != nil {
-		writeUserManagedProxyError(w, log, "DeleteLLMProxy", proxyID, err)
-		return
-	}
-
-	if err := c.proxyService.DeleteInProject(ctx, proxyID, ouID, projectUUID, c.proxyDeploymentService); err != nil {
-		switch {
-		case errors.Is(err, gwerr.ErrLLMProxyNotFound):
-			httpx.WriteErrorResponse(w, http.StatusNotFound, "LLM proxy not found")
-			return
-		case errors.Is(err, httpx.ErrInvalidInput):
-			httpx.WriteErrorResponse(w, http.StatusBadRequest, "Invalid proxy id")
-			return
-		default:
-			log.Error("DeleteLLMProxy: failed to delete proxy", "error", err)
-			httpx.WriteErrorResponse(w, http.StatusInternalServerError, "Failed to delete LLM proxy")
-			return
-		}
-	}
-
-	httpx.WriteSuccessResponse(w, http.StatusNoContent, struct{}{})
 }
 
 // ListLLMProviderConsumers handles GET /m/ai-gateway/llm-providers/{providerId}/consumers.

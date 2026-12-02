@@ -21,6 +21,7 @@
 package llmprovider
 
 import (
+	"fmt"
 	"net/http"
 	"time"
 
@@ -40,9 +41,7 @@ import (
 var _ = Describe("Project LLM proxies:", Label("llm-provider", "llm-proxy"), Ordered, func() {
 	var suffix, providerName, providerID, proxyID, agentName, configID, configName, gatewayID string
 	proj := framework.E2ESharedProjectName
-	px := func(f string, a ...any) string {
-		return framework.GW(Cfg, "/projects/%s/llm-proxies"+f, append([]any{proj}, a...)...)
-	}
+	px := func(f string, a ...any) string { return llmproxy.URL(proj, fmt.Sprintf(f, a...)) }
 	mc := func(f string, a ...any) string {
 		return framework.GWAgent(proj, agentName, "/model-configs"+f, a...)
 	}
@@ -78,62 +77,61 @@ var _ = Describe("Project LLM proxies:", Label("llm-provider", "llm-proxy"), Ord
 	})
 
 	It("creates, reads, lists and updates a project proxy over the provider", func() {
-		name, version, ctx := "e2e-test-proxy-"+suffix, "v1.0", "/e2e-test-proxy-"+suffix
-		p := llmproxy.CreateLLMProxy(Default, Client, Cfg.DefaultOrg, proj, framework.CreateLLMProxyRequest{
-			ProviderUuid:  providerID,
-			Configuration: framework.LLMProxyConfig{Name: &name, Version: &version, Context: &ctx, Provider: &providerID},
-		})
+		name := "e2e-test-proxy-" + suffix
+		p := llmproxy.CreateLLMProxy(Default, Client, framework.NewLLMProxyDocument(proj, name, providerName))
 		// Proxies are addressed by their name.
 		proxyID = name
-		Expect(p.UUID).NotTo(BeEmpty())
-		Expect(p.ProviderUuid).To(Equal(providerID))
+		Expect(p.Metadata.UID).NotTo(BeEmpty())
+		Expect(p.Spec.Provider).To(Equal(providerName))
 
-		got := llmproxy.GetLLMProxy(Default, Client, Cfg.DefaultOrg, proj, proxyID)
-		Expect(*got.Configuration.Name).To(Equal(name))
+		got := llmproxy.GetLLMProxy(Default, Client, proj, proxyID)
+		Expect(got.Metadata.Name).To(Equal(name))
 		list := framework.CallJSON[framework.LLMProxyListResponse](Default, Client, http.MethodGet, px(""), nil, http.StatusOK)
-		ids := []string{}
-		for _, l := range list.Proxies {
-			ids = append(ids, l.UUID)
+		names := []string{}
+		for _, l := range list.List {
+			names = append(names, l.Metadata.Name)
 		}
-		Expect(ids).To(ContainElement(p.UUID))
+		Expect(names).To(ContainElement(name))
 
 		desc := "updated"
-		updated := llmproxy.UpdateLLMProxy(Default, Client, Cfg.DefaultOrg, proj, proxyID, framework.UpdateLLMProxyRequest{
-			Description: &desc, ProviderUuid: &providerID,
-			Configuration: &framework.LLMProxyConfig{Name: &name, Version: &version, Context: &ctx, Provider: &providerID},
-		})
-		Expect(*updated.Description).To(Equal("updated"))
+		doc := framework.NewLLMProxyDocument(proj, name, providerName)
+		doc.Spec.Description = &desc
+		updated := llmproxy.UpdateLLMProxy(Default, Client, doc)
+		Expect(*updated.Spec.Description).To(Equal("updated"))
 
-		absent := framework.E2ELLMProviderPrefix + "absent"
 		other := name + "-x"
-		e := framework.CallError(Default, Client, http.MethodPost, px(""), framework.CreateLLMProxyRequest{
-			ProviderUuid: uuid.NewString(), Configuration: framework.LLMProxyConfig{Name: &other, Version: &version, Context: &ctx, Provider: &absent},
-		}, http.StatusBadRequest)
+		e := framework.CallError(Default, Client, http.MethodPost, framework.AIGW("/llm-proxies"),
+			framework.NewLLMProxyDocument(proj, other, framework.E2ELLMProviderPrefix+"absent"), http.StatusBadRequest)
 		Expect(e.Message).To(ContainSubstring("provider not found"))
-		framework.CallError(Default, Client, http.MethodPost, px(""), framework.CreateLLMProxyRequest{
-			ProviderUuid: providerID, Configuration: framework.LLMProxyConfig{Name: &other, Version: &version},
-		}, http.StatusBadRequest)
+		noVersion := framework.NewLLMProxyDocument(proj, other, providerName)
+		noVersion.Spec.Version = ""
+		framework.CallError(Default, Client, http.MethodPost, framework.AIGW("/llm-proxies"), noVersion, http.StatusBadRequest)
 	})
 
-	It("deploys the proxy to the gateway, undeploys and restores it", func() {
-		dep := framework.CallObj(Default, Client, http.MethodPost, px("/%s/deployments", proxyID),
-			framework.Obj{"name": "e2e-dep-" + suffix, "base": "current", "gatewayId": gatewayID}, http.StatusCreated)
-		depID := framework.Str(dep, "deploymentId")
-		Expect(depID).NotTo(BeEmpty())
-		deps := framework.CallJSON[[]framework.Obj](Default, Client, http.MethodGet, px("/%s/deployments", proxyID), nil, http.StatusOK)
-		Expect(framework.Field(deps, "deploymentId")).To(ContainElement(depID))
-		framework.Call(Default, Client, http.MethodGet, px("/%s/deployments/%s", proxyID, depID), nil, http.StatusOK)
+	It("places the proxy on the gateway through spec.gateways, undeploys and restores it", func() {
+		name := proxyID
+		placed := llmproxy.UpdateLLMProxy(Default, Client, framework.NewLLMProxyDocument(proj, name, providerName, gatewayID))
+		Expect(placed.Spec.Gateways).To(ConsistOf(gatewayID))
 
-		framework.Call(Default, Client, http.MethodPost, px("/%s/deployments/undeploy?deploymentId=%s&gatewayId=%s", proxyID, depID, gatewayID), nil, http.StatusOK)
+		deps := framework.CallJSON[[]framework.Obj](Default, Client, http.MethodGet, px("/%s/deployments", proxyID), nil, http.StatusOK)
+		Expect(deps).NotTo(BeEmpty())
+		depID := framework.Str(deps[0], "deploymentId")
+		Expect(depID).NotTo(BeEmpty())
+
+		// An empty list undeploys everywhere.
+		body := framework.Obj{
+			"apiVersion": framework.LLMProviderAPIVersion, "kind": framework.LLMProxyKind,
+			"metadata": framework.Obj{"name": name, "project": proj},
+			"spec":     framework.Obj{"provider": providerName, "version": "v1.0", "context": "/" + name, "gateways": []string{}},
+		}
+		framework.Call(Default, Client, http.MethodPut, px("/%s", proxyID), body, http.StatusOK)
 		Eventually(func(g Gomega) {
-			d := framework.CallObj(g, Client, http.MethodGet, px("/%s/deployments/%s", proxyID, depID), nil, http.StatusOK)
-			g.Expect(d["status"]).To(Equal("UNDEPLOYED"))
+			after := framework.CallJSON[[]framework.Obj](g, Client, http.MethodGet, px("/%s/deployments", proxyID), nil, http.StatusOK)
+			g.Expect(framework.Field(after, "status")).To(ContainElement("UNDEPLOYED"))
 		}).WithTimeout(time.Minute).WithPolling(2 * time.Second).Should(Succeed())
-		framework.Call(Default, Client, http.MethodPost, px("/%s/deployments/restore?deploymentId=%s&gatewayId=%s", proxyID, depID, gatewayID), nil, http.StatusOK)
-		framework.Call(Default, Client, http.MethodPost, px("/%s/deployments/undeploy?deploymentId=%s&gatewayId=%s", proxyID, depID, gatewayID), nil, http.StatusOK)
-		Eventually(func(g Gomega) {
-			framework.Call(g, Client, http.MethodDelete, px("/%s/deployments/%s", proxyID, depID), nil, http.StatusNoContent)
-		}).WithTimeout(time.Minute).WithPolling(2 * time.Second).Should(Succeed())
+
+		framework.Call(Default, Client, http.MethodPost,
+			px("/%s/deployments/restore", proxyID)+"&deploymentId="+depID+"&gatewayId="+gatewayID, nil, http.StatusOK)
 	})
 
 	It("issues, rotates and revokes keys for the proxy", func() {
@@ -195,7 +193,7 @@ var _ = Describe("Project LLM proxies:", Label("llm-provider", "llm-proxy"), Ord
 		configuration.DeleteAgentModelConfig(Default, Client, proj, agentName, configID)
 		Expect(cliagent.ListAgentLLM(Default, H, H.Org(), proj, agentName).Names()).NotTo(ContainElement(configName))
 		configID = ""
-		llmproxy.DeleteLLMProxy(Default, Client, Cfg.DefaultOrg, proj, proxyID)
+		llmproxy.DeleteLLMProxy(Default, Client, proj, proxyID)
 		framework.CallError(Default, Client, http.MethodGet, px("/%s", proxyID), nil, http.StatusNotFound)
 		proxyID = ""
 		Eventually(func(g Gomega) {

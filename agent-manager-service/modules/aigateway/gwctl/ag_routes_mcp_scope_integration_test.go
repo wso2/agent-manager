@@ -164,17 +164,13 @@ func TestAGRoutesAgentIdentityScopes(t *testing.T) {
 	expect(t, a.do(http.MethodPost, "/mcp-proxies/keyed/scopes", agScopeDoc("read", nil)), http.StatusCreated)
 
 	got := expectInto[gwspec.AgentIdentityScopeListResponse](t,
-		a.do(http.MethodGet, "/orgs/{org}/environments/default/agent-identities/scopes", nil), http.StatusOK)
+		a.do(http.MethodGet, "/agent-identities/scopes", nil), http.StatusOK)
 	require.Len(t, got.Scopes, 1, "only the identity-secured proxy's scope is grantable")
 	assert.Equal(t, "secured:read", got.Scopes[0].Scope)
 	assert.Equal(t, "read it", *got.Scopes[0].Description)
 	assert.Equal(t, "MCP secured", *got.Scopes[0].McpProxyName)
 
-	// Every environment a route names is read as the organization's only one.
-	other := expectInto[gwspec.AgentIdentityScopeListResponse](t,
-		a.do(http.MethodGet, "/orgs/{org}/environments/elsewhere/agent-identities/scopes", nil), http.StatusOK)
-	assert.Equal(t, got.Scopes, other.Scopes)
-	rec := a.do(http.MethodGet, "/orgs/{org}/environments/default/agent-identities/scopes", nil,
+	rec := a.do(http.MethodGet, "/agent-identities/scopes", nil,
 		withScopes(scope(gwperm.ScopeRead)))
 	assert.Equal(t, http.StatusForbidden, rec.Code, rec.Body.String())
 }

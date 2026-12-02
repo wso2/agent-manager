@@ -283,16 +283,17 @@ func TestRestoreSendsTheCanonicalDeploymentID(t *testing.T) {
 	})
 }
 
-func TestDeployLLMProxyStartsDeployingAndSendsTheHandle(t *testing.T) {
-	proxy := &gwmodels.LLMProxy{UUID: uuid.New()}
+func TestSyncPlacementStartsDeployingAndSendsTheHandle(t *testing.T) {
+	proxy := &gwmodels.LLMProxy{UUID: uuid.New(), Handle: "proxy-handle"}
 	f := newStatusPathFixture(t, proxy.UUID)
 
-	got, err := f.proxyService(proxy).DeployLLMProxy("proxy-handle", &gwmodels.DeployAPIRequest{
-		Base: "current", GatewayID: f.gateway.UUID.String(),
-	}, "ou-1")
+	deployed, undeployed, err := f.proxyService(proxy).SyncPlacement(
+		context.Background(), "proxy-handle", "ou-1", []string{f.gateway.UUID.String()})
 
 	require.NoError(t, err)
-	assert.Equal(t, gwmodels.DeploymentStatusDeploying, *got.Status)
+	require.Len(t, deployed, 1)
+	assert.True(t, deployed[0].Success)
+	assert.Empty(t, undeployed)
 	event, payload := f.payload(t)
 	assert.Equal(t, eventhub.EventType("llmproxy.deployed"), event.EventType)
 	assert.Equal(t, "proxy-handle", payload["proxyId"])

@@ -25,8 +25,6 @@ type AgentIdentityAPIService service
 type ApiAddAgentIdentityGroupMembersRequest struct {
 	ctx                         context.Context
 	ApiService                  *AgentIdentityAPIService
-	orgName                     string
-	envName                     string
 	groupID                     string
 	agentIdentityMembersRequest *AgentIdentityMembersRequest
 }
@@ -44,17 +42,13 @@ func (r ApiAddAgentIdentityGroupMembersRequest) Execute() (map[string]interface{
 AddAgentIdentityGroupMembers Add agent identity group members
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
-	@param orgName Organization name/handle
-	@param envName Environment name
 	@param groupID Thunder group ID
 	@return ApiAddAgentIdentityGroupMembersRequest
 */
-func (a *AgentIdentityAPIService) AddAgentIdentityGroupMembers(ctx context.Context, orgName string, envName string, groupID string) ApiAddAgentIdentityGroupMembersRequest {
+func (a *AgentIdentityAPIService) AddAgentIdentityGroupMembers(ctx context.Context, groupID string) ApiAddAgentIdentityGroupMembersRequest {
 	return ApiAddAgentIdentityGroupMembersRequest{
 		ApiService: a,
 		ctx:        ctx,
-		orgName:    orgName,
-		envName:    envName,
 		groupID:    groupID,
 	}
 }
@@ -75,9 +69,7 @@ func (a *AgentIdentityAPIService) AddAgentIdentityGroupMembersExecute(r ApiAddAg
 		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
-	localVarPath := localBasePath + "/orgs/{orgName}/environments/{envName}/agent-identities/groups/{groupID}/members/add"
-	localVarPath = strings.Replace(localVarPath, "{"+"orgName"+"}", url.PathEscape(parameterValueToString(r.orgName, "orgName")), -1)
-	localVarPath = strings.Replace(localVarPath, "{"+"envName"+"}", url.PathEscape(parameterValueToString(r.envName, "envName")), -1)
+	localVarPath := localBasePath + "/agent-identities/groups/{groupID}/members/add"
 	localVarPath = strings.Replace(localVarPath, "{"+"groupID"+"}", url.PathEscape(parameterValueToString(r.groupID, "groupID")), -1)
 
 	localVarHeaderParams := make(map[string]string)
@@ -167,8 +159,6 @@ func (a *AgentIdentityAPIService) AddAgentIdentityGroupMembersExecute(r ApiAddAg
 type ApiAddAgentIdentityRoleAssigneesRequest struct {
 	ctx                             context.Context
 	ApiService                      *AgentIdentityAPIService
-	orgName                         string
-	envName                         string
 	roleID                          string
 	agentIdentityAssignmentsRequest *AgentIdentityAssignmentsRequest
 }
@@ -186,17 +176,13 @@ func (r ApiAddAgentIdentityRoleAssigneesRequest) Execute() (map[string]interface
 AddAgentIdentityRoleAssignees Add agent identity role assignees
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
-	@param orgName Organization name/handle
-	@param envName Environment name
 	@param roleID Thunder role ID
 	@return ApiAddAgentIdentityRoleAssigneesRequest
 */
-func (a *AgentIdentityAPIService) AddAgentIdentityRoleAssignees(ctx context.Context, orgName string, envName string, roleID string) ApiAddAgentIdentityRoleAssigneesRequest {
+func (a *AgentIdentityAPIService) AddAgentIdentityRoleAssignees(ctx context.Context, roleID string) ApiAddAgentIdentityRoleAssigneesRequest {
 	return ApiAddAgentIdentityRoleAssigneesRequest{
 		ApiService: a,
 		ctx:        ctx,
-		orgName:    orgName,
-		envName:    envName,
 		roleID:     roleID,
 	}
 }
@@ -217,9 +203,7 @@ func (a *AgentIdentityAPIService) AddAgentIdentityRoleAssigneesExecute(r ApiAddA
 		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
-	localVarPath := localBasePath + "/orgs/{orgName}/environments/{envName}/agent-identities/roles/{roleID}/assignments/add"
-	localVarPath = strings.Replace(localVarPath, "{"+"orgName"+"}", url.PathEscape(parameterValueToString(r.orgName, "orgName")), -1)
-	localVarPath = strings.Replace(localVarPath, "{"+"envName"+"}", url.PathEscape(parameterValueToString(r.envName, "envName")), -1)
+	localVarPath := localBasePath + "/agent-identities/roles/{roleID}/assignments/add"
 	localVarPath = strings.Replace(localVarPath, "{"+"roleID"+"}", url.PathEscape(parameterValueToString(r.roleID, "roleID")), -1)
 
 	localVarHeaderParams := make(map[string]string)
@@ -309,8 +293,6 @@ func (a *AgentIdentityAPIService) AddAgentIdentityRoleAssigneesExecute(r ApiAddA
 type ApiCreateAgentIdentityGroupRequest struct {
 	ctx                       context.Context
 	ApiService                *AgentIdentityAPIService
-	orgName                   string
-	envName                   string
 	agentIdentityGroupRequest *AgentIdentityGroupRequest
 }
 
@@ -327,16 +309,12 @@ func (r ApiCreateAgentIdentityGroupRequest) Execute() (map[string]interface{}, *
 CreateAgentIdentityGroup Create an agent identity group
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
-	@param orgName Organization name/handle
-	@param envName Environment name
 	@return ApiCreateAgentIdentityGroupRequest
 */
-func (a *AgentIdentityAPIService) CreateAgentIdentityGroup(ctx context.Context, orgName string, envName string) ApiCreateAgentIdentityGroupRequest {
+func (a *AgentIdentityAPIService) CreateAgentIdentityGroup(ctx context.Context) ApiCreateAgentIdentityGroupRequest {
 	return ApiCreateAgentIdentityGroupRequest{
 		ApiService: a,
 		ctx:        ctx,
-		orgName:    orgName,
-		envName:    envName,
 	}
 }
 
@@ -356,9 +334,7 @@ func (a *AgentIdentityAPIService) CreateAgentIdentityGroupExecute(r ApiCreateAge
 		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
-	localVarPath := localBasePath + "/orgs/{orgName}/environments/{envName}/agent-identities/groups"
-	localVarPath = strings.Replace(localVarPath, "{"+"orgName"+"}", url.PathEscape(parameterValueToString(r.orgName, "orgName")), -1)
-	localVarPath = strings.Replace(localVarPath, "{"+"envName"+"}", url.PathEscape(parameterValueToString(r.envName, "envName")), -1)
+	localVarPath := localBasePath + "/agent-identities/groups"
 
 	localVarHeaderParams := make(map[string]string)
 	localVarQueryParams := url.Values{}
@@ -458,8 +434,6 @@ func (a *AgentIdentityAPIService) CreateAgentIdentityGroupExecute(r ApiCreateAge
 type ApiCreateAgentIdentityRoleRequest struct {
 	ctx                      context.Context
 	ApiService               *AgentIdentityAPIService
-	orgName                  string
-	envName                  string
 	agentIdentityRoleRequest *AgentIdentityRoleRequest
 }
 
@@ -478,16 +452,12 @@ CreateAgentIdentityRole Create an agent identity role
 Creates a role carrying the given catalog scopes as its permissions.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
-	@param orgName Organization name/handle
-	@param envName Environment name
 	@return ApiCreateAgentIdentityRoleRequest
 */
-func (a *AgentIdentityAPIService) CreateAgentIdentityRole(ctx context.Context, orgName string, envName string) ApiCreateAgentIdentityRoleRequest {
+func (a *AgentIdentityAPIService) CreateAgentIdentityRole(ctx context.Context) ApiCreateAgentIdentityRoleRequest {
 	return ApiCreateAgentIdentityRoleRequest{
 		ApiService: a,
 		ctx:        ctx,
-		orgName:    orgName,
-		envName:    envName,
 	}
 }
 
@@ -507,9 +477,7 @@ func (a *AgentIdentityAPIService) CreateAgentIdentityRoleExecute(r ApiCreateAgen
 		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
-	localVarPath := localBasePath + "/orgs/{orgName}/environments/{envName}/agent-identities/roles"
-	localVarPath = strings.Replace(localVarPath, "{"+"orgName"+"}", url.PathEscape(parameterValueToString(r.orgName, "orgName")), -1)
-	localVarPath = strings.Replace(localVarPath, "{"+"envName"+"}", url.PathEscape(parameterValueToString(r.envName, "envName")), -1)
+	localVarPath := localBasePath + "/agent-identities/roles"
 
 	localVarHeaderParams := make(map[string]string)
 	localVarQueryParams := url.Values{}
@@ -609,8 +577,6 @@ func (a *AgentIdentityAPIService) CreateAgentIdentityRoleExecute(r ApiCreateAgen
 type ApiDeleteAgentIdentityGroupRequest struct {
 	ctx        context.Context
 	ApiService *AgentIdentityAPIService
-	orgName    string
-	envName    string
 	groupID    string
 }
 
@@ -622,17 +588,13 @@ func (r ApiDeleteAgentIdentityGroupRequest) Execute() (*http.Response, error) {
 DeleteAgentIdentityGroup Delete an agent identity group
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
-	@param orgName Organization name/handle
-	@param envName Environment name
 	@param groupID Thunder group ID
 	@return ApiDeleteAgentIdentityGroupRequest
 */
-func (a *AgentIdentityAPIService) DeleteAgentIdentityGroup(ctx context.Context, orgName string, envName string, groupID string) ApiDeleteAgentIdentityGroupRequest {
+func (a *AgentIdentityAPIService) DeleteAgentIdentityGroup(ctx context.Context, groupID string) ApiDeleteAgentIdentityGroupRequest {
 	return ApiDeleteAgentIdentityGroupRequest{
 		ApiService: a,
 		ctx:        ctx,
-		orgName:    orgName,
-		envName:    envName,
 		groupID:    groupID,
 	}
 }
@@ -650,9 +612,7 @@ func (a *AgentIdentityAPIService) DeleteAgentIdentityGroupExecute(r ApiDeleteAge
 		return nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
-	localVarPath := localBasePath + "/orgs/{orgName}/environments/{envName}/agent-identities/groups/{groupID}"
-	localVarPath = strings.Replace(localVarPath, "{"+"orgName"+"}", url.PathEscape(parameterValueToString(r.orgName, "orgName")), -1)
-	localVarPath = strings.Replace(localVarPath, "{"+"envName"+"}", url.PathEscape(parameterValueToString(r.envName, "envName")), -1)
+	localVarPath := localBasePath + "/agent-identities/groups/{groupID}"
 	localVarPath = strings.Replace(localVarPath, "{"+"groupID"+"}", url.PathEscape(parameterValueToString(r.groupID, "groupID")), -1)
 
 	localVarHeaderParams := make(map[string]string)
@@ -728,8 +688,6 @@ func (a *AgentIdentityAPIService) DeleteAgentIdentityGroupExecute(r ApiDeleteAge
 type ApiDeleteAgentIdentityRoleRequest struct {
 	ctx        context.Context
 	ApiService *AgentIdentityAPIService
-	orgName    string
-	envName    string
 	roleID     string
 }
 
@@ -741,17 +699,13 @@ func (r ApiDeleteAgentIdentityRoleRequest) Execute() (*http.Response, error) {
 DeleteAgentIdentityRole Delete an agent identity role
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
-	@param orgName Organization name/handle
-	@param envName Environment name
 	@param roleID Thunder role ID
 	@return ApiDeleteAgentIdentityRoleRequest
 */
-func (a *AgentIdentityAPIService) DeleteAgentIdentityRole(ctx context.Context, orgName string, envName string, roleID string) ApiDeleteAgentIdentityRoleRequest {
+func (a *AgentIdentityAPIService) DeleteAgentIdentityRole(ctx context.Context, roleID string) ApiDeleteAgentIdentityRoleRequest {
 	return ApiDeleteAgentIdentityRoleRequest{
 		ApiService: a,
 		ctx:        ctx,
-		orgName:    orgName,
-		envName:    envName,
 		roleID:     roleID,
 	}
 }
@@ -769,9 +723,7 @@ func (a *AgentIdentityAPIService) DeleteAgentIdentityRoleExecute(r ApiDeleteAgen
 		return nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
-	localVarPath := localBasePath + "/orgs/{orgName}/environments/{envName}/agent-identities/roles/{roleID}"
-	localVarPath = strings.Replace(localVarPath, "{"+"orgName"+"}", url.PathEscape(parameterValueToString(r.orgName, "orgName")), -1)
-	localVarPath = strings.Replace(localVarPath, "{"+"envName"+"}", url.PathEscape(parameterValueToString(r.envName, "envName")), -1)
+	localVarPath := localBasePath + "/agent-identities/roles/{roleID}"
 	localVarPath = strings.Replace(localVarPath, "{"+"roleID"+"}", url.PathEscape(parameterValueToString(r.roleID, "roleID")), -1)
 
 	localVarHeaderParams := make(map[string]string)
@@ -847,8 +799,6 @@ func (a *AgentIdentityAPIService) DeleteAgentIdentityRoleExecute(r ApiDeleteAgen
 type ApiGetAgentIdentityGroupRequest struct {
 	ctx        context.Context
 	ApiService *AgentIdentityAPIService
-	orgName    string
-	envName    string
 	groupID    string
 }
 
@@ -860,17 +810,13 @@ func (r ApiGetAgentIdentityGroupRequest) Execute() (map[string]interface{}, *htt
 GetAgentIdentityGroup Get an agent identity group
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
-	@param orgName Organization name/handle
-	@param envName Environment name
 	@param groupID Thunder group ID
 	@return ApiGetAgentIdentityGroupRequest
 */
-func (a *AgentIdentityAPIService) GetAgentIdentityGroup(ctx context.Context, orgName string, envName string, groupID string) ApiGetAgentIdentityGroupRequest {
+func (a *AgentIdentityAPIService) GetAgentIdentityGroup(ctx context.Context, groupID string) ApiGetAgentIdentityGroupRequest {
 	return ApiGetAgentIdentityGroupRequest{
 		ApiService: a,
 		ctx:        ctx,
-		orgName:    orgName,
-		envName:    envName,
 		groupID:    groupID,
 	}
 }
@@ -891,9 +837,7 @@ func (a *AgentIdentityAPIService) GetAgentIdentityGroupExecute(r ApiGetAgentIden
 		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
-	localVarPath := localBasePath + "/orgs/{orgName}/environments/{envName}/agent-identities/groups/{groupID}"
-	localVarPath = strings.Replace(localVarPath, "{"+"orgName"+"}", url.PathEscape(parameterValueToString(r.orgName, "orgName")), -1)
-	localVarPath = strings.Replace(localVarPath, "{"+"envName"+"}", url.PathEscape(parameterValueToString(r.envName, "envName")), -1)
+	localVarPath := localBasePath + "/agent-identities/groups/{groupID}"
 	localVarPath = strings.Replace(localVarPath, "{"+"groupID"+"}", url.PathEscape(parameterValueToString(r.groupID, "groupID")), -1)
 
 	localVarHeaderParams := make(map[string]string)
@@ -978,8 +922,6 @@ func (a *AgentIdentityAPIService) GetAgentIdentityGroupExecute(r ApiGetAgentIden
 type ApiGetAgentIdentityGroupMembersRequest struct {
 	ctx        context.Context
 	ApiService *AgentIdentityAPIService
-	orgName    string
-	envName    string
 	groupID    string
 	offset     *int32
 	limit      *int32
@@ -1005,17 +947,13 @@ func (r ApiGetAgentIdentityGroupMembersRequest) Execute() (map[string]interface{
 GetAgentIdentityGroupMembers List agent identity group members
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
-	@param orgName Organization name/handle
-	@param envName Environment name
 	@param groupID Thunder group ID
 	@return ApiGetAgentIdentityGroupMembersRequest
 */
-func (a *AgentIdentityAPIService) GetAgentIdentityGroupMembers(ctx context.Context, orgName string, envName string, groupID string) ApiGetAgentIdentityGroupMembersRequest {
+func (a *AgentIdentityAPIService) GetAgentIdentityGroupMembers(ctx context.Context, groupID string) ApiGetAgentIdentityGroupMembersRequest {
 	return ApiGetAgentIdentityGroupMembersRequest{
 		ApiService: a,
 		ctx:        ctx,
-		orgName:    orgName,
-		envName:    envName,
 		groupID:    groupID,
 	}
 }
@@ -1036,9 +974,7 @@ func (a *AgentIdentityAPIService) GetAgentIdentityGroupMembersExecute(r ApiGetAg
 		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
-	localVarPath := localBasePath + "/orgs/{orgName}/environments/{envName}/agent-identities/groups/{groupID}/members"
-	localVarPath = strings.Replace(localVarPath, "{"+"orgName"+"}", url.PathEscape(parameterValueToString(r.orgName, "orgName")), -1)
-	localVarPath = strings.Replace(localVarPath, "{"+"envName"+"}", url.PathEscape(parameterValueToString(r.envName, "envName")), -1)
+	localVarPath := localBasePath + "/agent-identities/groups/{groupID}/members"
 	localVarPath = strings.Replace(localVarPath, "{"+"groupID"+"}", url.PathEscape(parameterValueToString(r.groupID, "groupID")), -1)
 
 	localVarHeaderParams := make(map[string]string)
@@ -1118,8 +1054,6 @@ func (a *AgentIdentityAPIService) GetAgentIdentityGroupMembersExecute(r ApiGetAg
 type ApiGetAgentIdentityGroupRolesRequest struct {
 	ctx        context.Context
 	ApiService *AgentIdentityAPIService
-	orgName    string
-	envName    string
 	groupID    string
 }
 
@@ -1131,17 +1065,13 @@ func (r ApiGetAgentIdentityGroupRolesRequest) Execute() (map[string]interface{},
 GetAgentIdentityGroupRoles List roles assigned to an agent identity group
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
-	@param orgName Organization name/handle
-	@param envName Environment name
 	@param groupID Thunder group ID
 	@return ApiGetAgentIdentityGroupRolesRequest
 */
-func (a *AgentIdentityAPIService) GetAgentIdentityGroupRoles(ctx context.Context, orgName string, envName string, groupID string) ApiGetAgentIdentityGroupRolesRequest {
+func (a *AgentIdentityAPIService) GetAgentIdentityGroupRoles(ctx context.Context, groupID string) ApiGetAgentIdentityGroupRolesRequest {
 	return ApiGetAgentIdentityGroupRolesRequest{
 		ApiService: a,
 		ctx:        ctx,
-		orgName:    orgName,
-		envName:    envName,
 		groupID:    groupID,
 	}
 }
@@ -1162,9 +1092,7 @@ func (a *AgentIdentityAPIService) GetAgentIdentityGroupRolesExecute(r ApiGetAgen
 		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
-	localVarPath := localBasePath + "/orgs/{orgName}/environments/{envName}/agent-identities/groups/{groupID}/roles"
-	localVarPath = strings.Replace(localVarPath, "{"+"orgName"+"}", url.PathEscape(parameterValueToString(r.orgName, "orgName")), -1)
-	localVarPath = strings.Replace(localVarPath, "{"+"envName"+"}", url.PathEscape(parameterValueToString(r.envName, "envName")), -1)
+	localVarPath := localBasePath + "/agent-identities/groups/{groupID}/roles"
 	localVarPath = strings.Replace(localVarPath, "{"+"groupID"+"}", url.PathEscape(parameterValueToString(r.groupID, "groupID")), -1)
 
 	localVarHeaderParams := make(map[string]string)
@@ -1238,8 +1166,6 @@ func (a *AgentIdentityAPIService) GetAgentIdentityGroupRolesExecute(r ApiGetAgen
 type ApiGetAgentIdentityRoleRequest struct {
 	ctx        context.Context
 	ApiService *AgentIdentityAPIService
-	orgName    string
-	envName    string
 	roleID     string
 }
 
@@ -1251,17 +1177,13 @@ func (r ApiGetAgentIdentityRoleRequest) Execute() (map[string]interface{}, *http
 GetAgentIdentityRole Get an agent identity role
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
-	@param orgName Organization name/handle
-	@param envName Environment name
 	@param roleID Thunder role ID
 	@return ApiGetAgentIdentityRoleRequest
 */
-func (a *AgentIdentityAPIService) GetAgentIdentityRole(ctx context.Context, orgName string, envName string, roleID string) ApiGetAgentIdentityRoleRequest {
+func (a *AgentIdentityAPIService) GetAgentIdentityRole(ctx context.Context, roleID string) ApiGetAgentIdentityRoleRequest {
 	return ApiGetAgentIdentityRoleRequest{
 		ApiService: a,
 		ctx:        ctx,
-		orgName:    orgName,
-		envName:    envName,
 		roleID:     roleID,
 	}
 }
@@ -1282,9 +1204,7 @@ func (a *AgentIdentityAPIService) GetAgentIdentityRoleExecute(r ApiGetAgentIdent
 		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
-	localVarPath := localBasePath + "/orgs/{orgName}/environments/{envName}/agent-identities/roles/{roleID}"
-	localVarPath = strings.Replace(localVarPath, "{"+"orgName"+"}", url.PathEscape(parameterValueToString(r.orgName, "orgName")), -1)
-	localVarPath = strings.Replace(localVarPath, "{"+"envName"+"}", url.PathEscape(parameterValueToString(r.envName, "envName")), -1)
+	localVarPath := localBasePath + "/agent-identities/roles/{roleID}"
 	localVarPath = strings.Replace(localVarPath, "{"+"roleID"+"}", url.PathEscape(parameterValueToString(r.roleID, "roleID")), -1)
 
 	localVarHeaderParams := make(map[string]string)
@@ -1369,8 +1289,6 @@ func (a *AgentIdentityAPIService) GetAgentIdentityRoleExecute(r ApiGetAgentIdent
 type ApiGetAgentIdentityRoleAssignmentsRequest struct {
 	ctx        context.Context
 	ApiService *AgentIdentityAPIService
-	orgName    string
-	envName    string
 	roleID     string
 }
 
@@ -1384,17 +1302,13 @@ GetAgentIdentityRoleAssignments List agent identity role assignments
 Lists the role's assignees from the environment's Thunder — agents as raw assignment entries (resolve display data via the agents picker) and groups resolved to full objects.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
-	@param orgName Organization name/handle
-	@param envName Environment name
 	@param roleID Thunder role ID
 	@return ApiGetAgentIdentityRoleAssignmentsRequest
 */
-func (a *AgentIdentityAPIService) GetAgentIdentityRoleAssignments(ctx context.Context, orgName string, envName string, roleID string) ApiGetAgentIdentityRoleAssignmentsRequest {
+func (a *AgentIdentityAPIService) GetAgentIdentityRoleAssignments(ctx context.Context, roleID string) ApiGetAgentIdentityRoleAssignmentsRequest {
 	return ApiGetAgentIdentityRoleAssignmentsRequest{
 		ApiService: a,
 		ctx:        ctx,
-		orgName:    orgName,
-		envName:    envName,
 		roleID:     roleID,
 	}
 }
@@ -1415,9 +1329,7 @@ func (a *AgentIdentityAPIService) GetAgentIdentityRoleAssignmentsExecute(r ApiGe
 		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
-	localVarPath := localBasePath + "/orgs/{orgName}/environments/{envName}/agent-identities/roles/{roleID}/assignments"
-	localVarPath = strings.Replace(localVarPath, "{"+"orgName"+"}", url.PathEscape(parameterValueToString(r.orgName, "orgName")), -1)
-	localVarPath = strings.Replace(localVarPath, "{"+"envName"+"}", url.PathEscape(parameterValueToString(r.envName, "envName")), -1)
+	localVarPath := localBasePath + "/agent-identities/roles/{roleID}/assignments"
 	localVarPath = strings.Replace(localVarPath, "{"+"roleID"+"}", url.PathEscape(parameterValueToString(r.roleID, "roleID")), -1)
 
 	localVarHeaderParams := make(map[string]string)
@@ -1491,8 +1403,6 @@ func (a *AgentIdentityAPIService) GetAgentIdentityRoleAssignmentsExecute(r ApiGe
 type ApiListAgentIdentityAgentsRequest struct {
 	ctx        context.Context
 	ApiService *AgentIdentityAPIService
-	orgName    string
-	envName    string
 }
 
 func (r ApiListAgentIdentityAgentsRequest) Execute() (*AgentIdentityAgentListResponse, *http.Response, error) {
@@ -1505,16 +1415,12 @@ ListAgentIdentityAgents List agent identity bindings for the environment
 Lists the agent identities provisioned in this environment's Thunder, used as the assignment picker.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
-	@param orgName Organization name/handle
-	@param envName Environment name
 	@return ApiListAgentIdentityAgentsRequest
 */
-func (a *AgentIdentityAPIService) ListAgentIdentityAgents(ctx context.Context, orgName string, envName string) ApiListAgentIdentityAgentsRequest {
+func (a *AgentIdentityAPIService) ListAgentIdentityAgents(ctx context.Context) ApiListAgentIdentityAgentsRequest {
 	return ApiListAgentIdentityAgentsRequest{
 		ApiService: a,
 		ctx:        ctx,
-		orgName:    orgName,
-		envName:    envName,
 	}
 }
 
@@ -1534,9 +1440,7 @@ func (a *AgentIdentityAPIService) ListAgentIdentityAgentsExecute(r ApiListAgentI
 		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
-	localVarPath := localBasePath + "/orgs/{orgName}/environments/{envName}/agent-identities/agents"
-	localVarPath = strings.Replace(localVarPath, "{"+"orgName"+"}", url.PathEscape(parameterValueToString(r.orgName, "orgName")), -1)
-	localVarPath = strings.Replace(localVarPath, "{"+"envName"+"}", url.PathEscape(parameterValueToString(r.envName, "envName")), -1)
+	localVarPath := localBasePath + "/agent-identities/agents"
 
 	localVarHeaderParams := make(map[string]string)
 	localVarQueryParams := url.Values{}
@@ -1609,8 +1513,6 @@ func (a *AgentIdentityAPIService) ListAgentIdentityAgentsExecute(r ApiListAgentI
 type ApiListAgentIdentityGroupsRequest struct {
 	ctx        context.Context
 	ApiService *AgentIdentityAPIService
-	orgName    string
-	envName    string
 	offset     *int32
 	limit      *int32
 }
@@ -1634,19 +1536,15 @@ func (r ApiListAgentIdentityGroupsRequest) Execute() (map[string]interface{}, *h
 /*
 ListAgentIdentityGroups List agent identity groups
 
-Lists the environment Thunder groups used to grant scopes to agent identities.
+Lists the Thunder groups used to grant scopes to agent identities.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
-	@param orgName Organization name/handle
-	@param envName Environment name
 	@return ApiListAgentIdentityGroupsRequest
 */
-func (a *AgentIdentityAPIService) ListAgentIdentityGroups(ctx context.Context, orgName string, envName string) ApiListAgentIdentityGroupsRequest {
+func (a *AgentIdentityAPIService) ListAgentIdentityGroups(ctx context.Context) ApiListAgentIdentityGroupsRequest {
 	return ApiListAgentIdentityGroupsRequest{
 		ApiService: a,
 		ctx:        ctx,
-		orgName:    orgName,
-		envName:    envName,
 	}
 }
 
@@ -1666,9 +1564,7 @@ func (a *AgentIdentityAPIService) ListAgentIdentityGroupsExecute(r ApiListAgentI
 		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
-	localVarPath := localBasePath + "/orgs/{orgName}/environments/{envName}/agent-identities/groups"
-	localVarPath = strings.Replace(localVarPath, "{"+"orgName"+"}", url.PathEscape(parameterValueToString(r.orgName, "orgName")), -1)
-	localVarPath = strings.Replace(localVarPath, "{"+"envName"+"}", url.PathEscape(parameterValueToString(r.envName, "envName")), -1)
+	localVarPath := localBasePath + "/agent-identities/groups"
 
 	localVarHeaderParams := make(map[string]string)
 	localVarQueryParams := url.Values{}
@@ -1758,8 +1654,6 @@ func (a *AgentIdentityAPIService) ListAgentIdentityGroupsExecute(r ApiListAgentI
 type ApiListAgentIdentityRolesRequest struct {
 	ctx        context.Context
 	ApiService *AgentIdentityAPIService
-	orgName    string
-	envName    string
 	offset     *int32
 	limit      *int32
 }
@@ -1784,16 +1678,12 @@ func (r ApiListAgentIdentityRolesRequest) Execute() (map[string]interface{}, *ht
 ListAgentIdentityRoles List agent identity roles
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
-	@param orgName Organization name/handle
-	@param envName Environment name
 	@return ApiListAgentIdentityRolesRequest
 */
-func (a *AgentIdentityAPIService) ListAgentIdentityRoles(ctx context.Context, orgName string, envName string) ApiListAgentIdentityRolesRequest {
+func (a *AgentIdentityAPIService) ListAgentIdentityRoles(ctx context.Context) ApiListAgentIdentityRolesRequest {
 	return ApiListAgentIdentityRolesRequest{
 		ApiService: a,
 		ctx:        ctx,
-		orgName:    orgName,
-		envName:    envName,
 	}
 }
 
@@ -1813,9 +1703,7 @@ func (a *AgentIdentityAPIService) ListAgentIdentityRolesExecute(r ApiListAgentId
 		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
-	localVarPath := localBasePath + "/orgs/{orgName}/environments/{envName}/agent-identities/roles"
-	localVarPath = strings.Replace(localVarPath, "{"+"orgName"+"}", url.PathEscape(parameterValueToString(r.orgName, "orgName")), -1)
-	localVarPath = strings.Replace(localVarPath, "{"+"envName"+"}", url.PathEscape(parameterValueToString(r.envName, "envName")), -1)
+	localVarPath := localBasePath + "/agent-identities/roles"
 
 	localVarHeaderParams := make(map[string]string)
 	localVarQueryParams := url.Values{}
@@ -1894,8 +1782,6 @@ func (a *AgentIdentityAPIService) ListAgentIdentityRolesExecute(r ApiListAgentId
 type ApiRemoveAgentIdentityGroupMembersRequest struct {
 	ctx                         context.Context
 	ApiService                  *AgentIdentityAPIService
-	orgName                     string
-	envName                     string
 	groupID                     string
 	agentIdentityMembersRequest *AgentIdentityMembersRequest
 }
@@ -1913,17 +1799,13 @@ func (r ApiRemoveAgentIdentityGroupMembersRequest) Execute() (map[string]interfa
 RemoveAgentIdentityGroupMembers Remove agent identity group members
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
-	@param orgName Organization name/handle
-	@param envName Environment name
 	@param groupID Thunder group ID
 	@return ApiRemoveAgentIdentityGroupMembersRequest
 */
-func (a *AgentIdentityAPIService) RemoveAgentIdentityGroupMembers(ctx context.Context, orgName string, envName string, groupID string) ApiRemoveAgentIdentityGroupMembersRequest {
+func (a *AgentIdentityAPIService) RemoveAgentIdentityGroupMembers(ctx context.Context, groupID string) ApiRemoveAgentIdentityGroupMembersRequest {
 	return ApiRemoveAgentIdentityGroupMembersRequest{
 		ApiService: a,
 		ctx:        ctx,
-		orgName:    orgName,
-		envName:    envName,
 		groupID:    groupID,
 	}
 }
@@ -1944,9 +1826,7 @@ func (a *AgentIdentityAPIService) RemoveAgentIdentityGroupMembersExecute(r ApiRe
 		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
-	localVarPath := localBasePath + "/orgs/{orgName}/environments/{envName}/agent-identities/groups/{groupID}/members/remove"
-	localVarPath = strings.Replace(localVarPath, "{"+"orgName"+"}", url.PathEscape(parameterValueToString(r.orgName, "orgName")), -1)
-	localVarPath = strings.Replace(localVarPath, "{"+"envName"+"}", url.PathEscape(parameterValueToString(r.envName, "envName")), -1)
+	localVarPath := localBasePath + "/agent-identities/groups/{groupID}/members/remove"
 	localVarPath = strings.Replace(localVarPath, "{"+"groupID"+"}", url.PathEscape(parameterValueToString(r.groupID, "groupID")), -1)
 
 	localVarHeaderParams := make(map[string]string)
@@ -2036,8 +1916,6 @@ func (a *AgentIdentityAPIService) RemoveAgentIdentityGroupMembersExecute(r ApiRe
 type ApiRemoveAgentIdentityRoleAssigneesRequest struct {
 	ctx                             context.Context
 	ApiService                      *AgentIdentityAPIService
-	orgName                         string
-	envName                         string
 	roleID                          string
 	agentIdentityAssignmentsRequest *AgentIdentityAssignmentsRequest
 }
@@ -2055,17 +1933,13 @@ func (r ApiRemoveAgentIdentityRoleAssigneesRequest) Execute() (map[string]interf
 RemoveAgentIdentityRoleAssignees Remove agent identity role assignees
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
-	@param orgName Organization name/handle
-	@param envName Environment name
 	@param roleID Thunder role ID
 	@return ApiRemoveAgentIdentityRoleAssigneesRequest
 */
-func (a *AgentIdentityAPIService) RemoveAgentIdentityRoleAssignees(ctx context.Context, orgName string, envName string, roleID string) ApiRemoveAgentIdentityRoleAssigneesRequest {
+func (a *AgentIdentityAPIService) RemoveAgentIdentityRoleAssignees(ctx context.Context, roleID string) ApiRemoveAgentIdentityRoleAssigneesRequest {
 	return ApiRemoveAgentIdentityRoleAssigneesRequest{
 		ApiService: a,
 		ctx:        ctx,
-		orgName:    orgName,
-		envName:    envName,
 		roleID:     roleID,
 	}
 }
@@ -2086,9 +1960,7 @@ func (a *AgentIdentityAPIService) RemoveAgentIdentityRoleAssigneesExecute(r ApiR
 		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
-	localVarPath := localBasePath + "/orgs/{orgName}/environments/{envName}/agent-identities/roles/{roleID}/assignments/remove"
-	localVarPath = strings.Replace(localVarPath, "{"+"orgName"+"}", url.PathEscape(parameterValueToString(r.orgName, "orgName")), -1)
-	localVarPath = strings.Replace(localVarPath, "{"+"envName"+"}", url.PathEscape(parameterValueToString(r.envName, "envName")), -1)
+	localVarPath := localBasePath + "/agent-identities/roles/{roleID}/assignments/remove"
 	localVarPath = strings.Replace(localVarPath, "{"+"roleID"+"}", url.PathEscape(parameterValueToString(r.roleID, "roleID")), -1)
 
 	localVarHeaderParams := make(map[string]string)
@@ -2178,8 +2050,6 @@ func (a *AgentIdentityAPIService) RemoveAgentIdentityRoleAssigneesExecute(r ApiR
 type ApiUpdateAgentIdentityGroupRequest struct {
 	ctx                       context.Context
 	ApiService                *AgentIdentityAPIService
-	orgName                   string
-	envName                   string
 	groupID                   string
 	agentIdentityGroupRequest *AgentIdentityGroupRequest
 }
@@ -2197,17 +2067,13 @@ func (r ApiUpdateAgentIdentityGroupRequest) Execute() (map[string]interface{}, *
 UpdateAgentIdentityGroup Update an agent identity group
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
-	@param orgName Organization name/handle
-	@param envName Environment name
 	@param groupID Thunder group ID
 	@return ApiUpdateAgentIdentityGroupRequest
 */
-func (a *AgentIdentityAPIService) UpdateAgentIdentityGroup(ctx context.Context, orgName string, envName string, groupID string) ApiUpdateAgentIdentityGroupRequest {
+func (a *AgentIdentityAPIService) UpdateAgentIdentityGroup(ctx context.Context, groupID string) ApiUpdateAgentIdentityGroupRequest {
 	return ApiUpdateAgentIdentityGroupRequest{
 		ApiService: a,
 		ctx:        ctx,
-		orgName:    orgName,
-		envName:    envName,
 		groupID:    groupID,
 	}
 }
@@ -2228,9 +2094,7 @@ func (a *AgentIdentityAPIService) UpdateAgentIdentityGroupExecute(r ApiUpdateAge
 		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
-	localVarPath := localBasePath + "/orgs/{orgName}/environments/{envName}/agent-identities/groups/{groupID}"
-	localVarPath = strings.Replace(localVarPath, "{"+"orgName"+"}", url.PathEscape(parameterValueToString(r.orgName, "orgName")), -1)
-	localVarPath = strings.Replace(localVarPath, "{"+"envName"+"}", url.PathEscape(parameterValueToString(r.envName, "envName")), -1)
+	localVarPath := localBasePath + "/agent-identities/groups/{groupID}"
 	localVarPath = strings.Replace(localVarPath, "{"+"groupID"+"}", url.PathEscape(parameterValueToString(r.groupID, "groupID")), -1)
 
 	localVarHeaderParams := make(map[string]string)
@@ -2320,8 +2184,6 @@ func (a *AgentIdentityAPIService) UpdateAgentIdentityGroupExecute(r ApiUpdateAge
 type ApiUpdateAgentIdentityRoleRequest struct {
 	ctx                      context.Context
 	ApiService               *AgentIdentityAPIService
-	orgName                  string
-	envName                  string
 	roleID                   string
 	agentIdentityRoleRequest *AgentIdentityRoleRequest
 }
@@ -2341,17 +2203,13 @@ UpdateAgentIdentityRole Update an agent identity role
 Updates the role metadata and reconciles its scope permissions to match the request.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
-	@param orgName Organization name/handle
-	@param envName Environment name
 	@param roleID Thunder role ID
 	@return ApiUpdateAgentIdentityRoleRequest
 */
-func (a *AgentIdentityAPIService) UpdateAgentIdentityRole(ctx context.Context, orgName string, envName string, roleID string) ApiUpdateAgentIdentityRoleRequest {
+func (a *AgentIdentityAPIService) UpdateAgentIdentityRole(ctx context.Context, roleID string) ApiUpdateAgentIdentityRoleRequest {
 	return ApiUpdateAgentIdentityRoleRequest{
 		ApiService: a,
 		ctx:        ctx,
-		orgName:    orgName,
-		envName:    envName,
 		roleID:     roleID,
 	}
 }
@@ -2372,9 +2230,7 @@ func (a *AgentIdentityAPIService) UpdateAgentIdentityRoleExecute(r ApiUpdateAgen
 		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
-	localVarPath := localBasePath + "/orgs/{orgName}/environments/{envName}/agent-identities/roles/{roleID}"
-	localVarPath = strings.Replace(localVarPath, "{"+"orgName"+"}", url.PathEscape(parameterValueToString(r.orgName, "orgName")), -1)
-	localVarPath = strings.Replace(localVarPath, "{"+"envName"+"}", url.PathEscape(parameterValueToString(r.envName, "envName")), -1)
+	localVarPath := localBasePath + "/agent-identities/roles/{roleID}"
 	localVarPath = strings.Replace(localVarPath, "{"+"roleID"+"}", url.PathEscape(parameterValueToString(r.roleID, "roleID")), -1)
 
 	localVarHeaderParams := make(map[string]string)

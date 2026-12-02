@@ -381,3 +381,32 @@ func TestLLMRoutesProviderUpdateDeploysAndDeleteUndeploys(t *testing.T) {
 	rec = a.do(http.MethodGet, "/llm-providers/"+uid, nil)
 	require.Equal(t, http.StatusNotFound, rec.Code, rec.Body.String())
 }
+
+// A request that changes spec.gateways needs the deploy permission on top of create or update.
+func TestLLMRoutesProviderPlacementNeedsDeployScope(t *testing.T) {
+	a := newRouteAPI(t)
+	gw := gwtest.Gateway(t, a.db, a.org, gwmodels.GatewayRoleEgress).UUID.String()
+	handle := unique("prov")
+	llmCreateProvider(t, a, handle, gw)
+
+	writeOnly := withScopes(scope(gwperm.LLMProviderCreate), scope(gwperm.LLMProviderUpdate), scope(gwperm.LLMProviderRead))
+	url := "/llm-providers/" + handle
+
+	rec := a.do(http.MethodPut, url, llmProviderDoc(handle, []string{}...), writeOnly)
+	require.Equal(t, http.StatusForbidden, rec.Code, rec.Body.String())
+	require.Contains(t, errorMessage(t, rec), "llm-providers.deploy")
+	rec = a.do(http.MethodPost, "/llm-providers", llmProviderDoc(unique("prov"), gw), writeOnly)
+	require.Equal(t, http.StatusForbidden, rec.Code, rec.Body.String())
+
+	got := expectInto[gwspec.LlmProviderDocument](t, a.do(http.MethodGet, url, nil), http.StatusOK)
+	require.Equal(t, []string{gw}, got.Spec.Gateways, "a refused change leaves the placement alone")
+
+	// Without spec.gateways the write needs no deploy permission.
+	expect(t, a.do(http.MethodPut, url, llmProviderDoc(handle), writeOnly), http.StatusOK)
+	expect(t, a.do(http.MethodPost, "/llm-providers", llmProviderDoc(unique("prov")), writeOnly), http.StatusCreated)
+
+	withDeploy := withScopes(scope(gwperm.LLMProviderUpdate), scope(gwperm.LLMProviderRead), scope(gwperm.LLMProviderDeploy))
+	cleared := expectInto[gwspec.LlmProviderDocument](t,
+		a.do(http.MethodPut, url, llmProviderDoc(handle, []string{}...), withDeploy), http.StatusOK)
+	require.Empty(t, cleared.Spec.Gateways)
+}

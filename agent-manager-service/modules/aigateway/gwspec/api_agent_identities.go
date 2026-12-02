@@ -16,7 +16,6 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"strings"
 )
 
 // AgentIdentitiesAPIService AgentIdentitiesAPI service
@@ -25,8 +24,6 @@ type AgentIdentitiesAPIService service
 type ApiListAgentIdentityScopesRequest struct {
 	ctx        context.Context
 	ApiService *AgentIdentitiesAPIService
-	orgName    string
-	envName    string
 }
 
 func (r ApiListAgentIdentityScopesRequest) Execute() (*AgentIdentityScopeListResponse, *http.Response, error) {
@@ -34,21 +31,17 @@ func (r ApiListAgentIdentityScopesRequest) Execute() (*AgentIdentityScopeListRes
 }
 
 /*
-ListAgentIdentityScopes List grantable agent-identity scopes for an environment
+ListAgentIdentityScopes List grantable agent-identity scopes
 
-Aggregates scopes from MCP proxies that target this environment with identity security enabled. Read-only; powers role building.
+Aggregates scopes from MCP proxies with identity security enabled. Read-only; powers role building.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
-	@param orgName
-	@param envName
 	@return ApiListAgentIdentityScopesRequest
 */
-func (a *AgentIdentitiesAPIService) ListAgentIdentityScopes(ctx context.Context, orgName string, envName string) ApiListAgentIdentityScopesRequest {
+func (a *AgentIdentitiesAPIService) ListAgentIdentityScopes(ctx context.Context) ApiListAgentIdentityScopesRequest {
 	return ApiListAgentIdentityScopesRequest{
 		ApiService: a,
 		ctx:        ctx,
-		orgName:    orgName,
-		envName:    envName,
 	}
 }
 
@@ -68,9 +61,7 @@ func (a *AgentIdentitiesAPIService) ListAgentIdentityScopesExecute(r ApiListAgen
 		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
-	localVarPath := localBasePath + "/orgs/{orgName}/environments/{envName}/agent-identities/scopes"
-	localVarPath = strings.Replace(localVarPath, "{"+"orgName"+"}", url.PathEscape(parameterValueToString(r.orgName, "orgName")), -1)
-	localVarPath = strings.Replace(localVarPath, "{"+"envName"+"}", url.PathEscape(parameterValueToString(r.envName, "envName")), -1)
+	localVarPath := localBasePath + "/agent-identities/scopes"
 
 	localVarHeaderParams := make(map[string]string)
 	localVarQueryParams := url.Values{}

@@ -54,14 +54,14 @@ func NewLLMProxyAPIKeyController(
 	}
 }
 
-// ListAPIKeys handles GET /api/v1/orgs/{ouID}/projects/{projName}/llm-proxies/{id}/api-keys
+// ListAPIKeys handles GET /api/v1/orgs/{ouID}/projects/{projName}/llm-proxies/{proxyId}/api-keys
 func (c *llmProxyAPIKeyController) ListAPIKeys(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	log := logger.GetLogger(ctx)
 
 	ouID := modkit.OrgID(r.Context())
-	projName := r.PathValue(gwutil.PathParamProjName)
-	proxyID := r.PathValue("id")
+	projName := gwutil.Project(r)
+	proxyID := r.PathValue(gwutil.PathParamProxyId)
 
 	log.Info("ListLLMProxyAPIKeys: starting", "ouID", ouID, "projName", projName, "proxyID", proxyID)
 
@@ -86,13 +86,13 @@ func (c *llmProxyAPIKeyController) ListAPIKeys(w http.ResponseWriter, r *http.Re
 	httpx.WriteSuccessResponse(w, http.StatusOK, response)
 }
 
-// CreateAPIKey handles POST /api/v1/orgs/{ouID}/projects/{projName}/llm-proxies/{id}/api-keys
+// CreateAPIKey handles POST /api/v1/orgs/{ouID}/projects/{projName}/llm-proxies/{proxyId}/api-keys
 func (c *llmProxyAPIKeyController) CreateAPIKey(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	log := logger.GetLogger(ctx)
 
 	ouID := modkit.OrgID(r.Context())
-	proxyID := r.PathValue("id")
+	proxyID := r.PathValue(gwutil.PathParamProxyId)
 
 	log.Info("CreateLLMProxyAPIKey: starting", "ouID", ouID, "proxyID", proxyID)
 
@@ -153,13 +153,13 @@ func (c *llmProxyAPIKeyController) CreateAPIKey(w http.ResponseWriter, r *http.R
 	httpx.WriteSuccessResponse(w, http.StatusCreated, response)
 }
 
-// RevokeAPIKey handles DELETE /api/v1/orgs/{ouID}/projects/{projName}/llm-proxies/{id}/api-keys/{keyName}
+// RevokeAPIKey handles DELETE /api/v1/orgs/{ouID}/projects/{projName}/llm-proxies/{proxyId}/api-keys/{keyName}
 func (c *llmProxyAPIKeyController) RevokeAPIKey(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	log := logger.GetLogger(ctx)
 
 	ouID := modkit.OrgID(r.Context())
-	proxyID := r.PathValue("id")
+	proxyID := r.PathValue(gwutil.PathParamProxyId)
 	keyName := r.PathValue("keyName")
 
 	log.Info("RevokeLLMProxyAPIKey: starting", "ouID", ouID, "proxyID", proxyID, "keyName", keyName)
@@ -186,13 +186,13 @@ func (c *llmProxyAPIKeyController) RevokeAPIKey(w http.ResponseWriter, r *http.R
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// RotateAPIKey handles PUT /api/v1/orgs/{ouID}/projects/{projName}/llm-proxies/{id}/api-keys/{keyName}
+// RotateAPIKey handles PUT /api/v1/orgs/{ouID}/projects/{projName}/llm-proxies/{proxyId}/api-keys/{keyName}
 func (c *llmProxyAPIKeyController) RotateAPIKey(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	log := logger.GetLogger(ctx)
 
 	ouID := modkit.OrgID(r.Context())
-	proxyID := r.PathValue("id")
+	proxyID := r.PathValue(gwutil.PathParamProxyId)
 	keyName := r.PathValue("keyName")
 
 	log.Info("RotateLLMProxyAPIKey: starting", "ouID", ouID, "proxyID", proxyID, "keyName", keyName)

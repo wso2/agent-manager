@@ -458,10 +458,7 @@ AI Gateway actions (`modules/aigateway/gwaudit/gwaudit.go`), all 66 the module's
 | `ai-gateway:llm-providers.update-catalog` | config | 1 info | — |
 | `ai-gateway:llm-proxies.create` | config | 1 info | — |
 | `ai-gateway:llm-proxies.delete` | config | 2 notice | — |
-| `ai-gateway:llm-proxies.delete-deployment` | config | 1 info | — |
-| `ai-gateway:llm-proxies.deploy` | deployment | 2 notice | — |
 | `ai-gateway:llm-proxies.restore` | deployment | 2 notice | — |
-| `ai-gateway:llm-proxies.undeploy` | deployment | 2 notice | — |
 | `ai-gateway:llm-proxies.update` | config | 1 info | — |
 | `ai-gateway:mcp-servers.create` | config | 1 info | — |
 | `ai-gateway:mcp-servers.delete` | config | 2 notice | — |

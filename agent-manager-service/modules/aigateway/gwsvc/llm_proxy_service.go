@@ -281,6 +281,9 @@ func preserveUpstreamAuthCredential(existing, updated *gwmodels.UpstreamAuth) *g
 // gatewayDeletionTimeout bounds post-commit cleanup independently of request cancellation.
 const gatewayDeletionTimeout = 10 * time.Second
 
+// GatewayDeletionTimeout is the bound a caller gives post-commit cleanup that must outlive its request.
+const GatewayDeletionTimeout = gatewayDeletionTimeout
+
 // Delete is used by internal cleanup paths that already own the proxy handle.
 func (s *LLMProxyService) Delete(ctx context.Context, proxyID, ouID string, deploymentService *LLMProxyDeploymentService) error {
 	return s.deleteProxy(ctx, proxyID, ouID, "", deploymentService)

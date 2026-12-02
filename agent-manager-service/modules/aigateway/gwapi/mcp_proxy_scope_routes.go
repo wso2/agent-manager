@@ -23,7 +23,7 @@ import (
 
 func registerMCPProxyScopeRoutes(rr Router, ctrl gwctl.MCPProxyScopeController) {
 	registerMCPProxyScopeDocumentRoutes(rr, ctrl)
-	rr.HandleFuncWithValidationAndAuthz("GET /orgs/{orgName}/environments/{envName}/agent-identities/scopes", gwperm.AgentIdentityRead, ctrl.ListAgentIdentityScopes)
+	rr.HandleFuncWithValidationAndAuthz("GET /agent-identities/scopes", gwperm.AgentIdentityRead, ctrl.ListAgentIdentityScopes)
 }
 
 // registerMCPProxyScopeDocumentRoutes mounts the scope documents. It stands apart from the

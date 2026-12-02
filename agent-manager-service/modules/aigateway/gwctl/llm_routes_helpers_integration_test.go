@@ -61,31 +61,40 @@ func llmCreateProvider(t *testing.T, a *routeAPI, handle string, gateways ...str
 	return doc
 }
 
-// llmProxyBody is a create request for a proxy on providerUUID.
-func llmProxyBody(providerUUID, name string) map[string]any {
+// llmProxyDoc is a proxy document in project on provider (a handle or UUID); gateways nil leaves the placement alone.
+func llmProxyDoc(project, provider, name string, gateways []string) map[string]any {
+	spec := map[string]any{"provider": provider, "version": "v1.0", "context": "/" + name, "description": "proxy " + name}
+	if gateways != nil {
+		spec["gateways"] = gateways
+	}
 	return map[string]any{
-		"providerUuid": providerUUID,
-		"description":  "proxy " + name,
-		"configuration": map[string]any{
-			"name":     name,
-			"version":  "v1.0",
-			"context":  "/" + name,
-			"provider": providerUUID,
-		},
+		"apiVersion": "ai-control-plane.choreolabs.com/v1",
+		"kind":       "LlmProxy",
+		"metadata":   map[string]any{"name": name, "project": project},
+		"spec":       spec,
 	}
 }
 
-// llmCreateProxy creates a proxy in project through the API and returns it.
-func llmCreateProxy(t *testing.T, a *routeAPI, project, providerUUID, name string) gwspec.LLMProxyResponse {
+// llmProxyURL is a proxy route in project; suffix follows /llm-proxies and query is any further query string.
+func llmProxyURL(project, suffix, query string) string {
+	url := "/llm-proxies" + suffix + "?project=" + project
+	if query != "" {
+		url += "&" + query
+	}
+	return url
+}
+
+// llmCreateProxy creates a proxy in project through the API and returns its document.
+func llmCreateProxy(t *testing.T, a *routeAPI, project, providerUUID, name string, gateways ...string) gwspec.LlmProxyDocument {
 	t.Helper()
-	return expectInto[gwspec.LLMProxyResponse](t,
-		a.do(http.MethodPost, "/orgs/{org}/projects/"+project+"/llm-proxies", llmProxyBody(providerUUID, name)), http.StatusCreated)
+	return expectInto[gwspec.LlmProxyDocument](t,
+		a.do(http.MethodPost, "/llm-proxies", llmProxyDoc(project, providerUUID, name, gateways)), http.StatusCreated)
 }
 
 // llmProxyUUID is the proxy's id as a UUID.
-func llmProxyUUID(t *testing.T, p gwspec.LLMProxyResponse) uuid.UUID {
+func llmProxyUUID(t *testing.T, p gwspec.LlmProxyDocument) uuid.UUID {
 	t.Helper()
-	id, err := uuid.Parse(p.Uuid)
+	id, err := uuid.Parse(*p.Metadata.Uid)
 	require.NoError(t, err)
 	return id
 }

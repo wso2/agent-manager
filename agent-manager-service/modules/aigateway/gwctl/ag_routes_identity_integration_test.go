@@ -307,7 +307,7 @@ func (d *agDirectory) server(handle string) (agResourceServer, bool) {
 	return rs, ok
 }
 
-const agIdentityBase = "/orgs/{org}/environments/default/agent-identities"
+const agIdentityBase = "/agent-identities"
 
 // TestAGRoutesAgentIdentityGroups creates a group, reads it back, renames it,
 // adds and removes agents and deletes it.

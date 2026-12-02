@@ -21,12 +21,8 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwperm"
 )
 
-// RegisterLLMProxyDeploymentRoutes registers all LLM proxy deployment-related routes
+// RegisterLLMProxyDeploymentRoutes mounts the list and restore; a proxy's placement is spec.gateways.
 func RegisterLLMProxyDeploymentRoutes(rr Router, ctrl gwctl.LLMProxyDeploymentController) {
-	rr.HandleFuncWithValidationAndAuthz("POST /orgs/{orgName}/projects/{projName}/llm-proxies/{id}/deployments", gwperm.LLMProxyDeploy, ctrl.DeployLLMProxy)
-	rr.HandleFuncWithValidationAndAuthz("POST /orgs/{orgName}/projects/{projName}/llm-proxies/{id}/deployments/undeploy", gwperm.LLMProxyDeploy, ctrl.UndeployLLMProxyDeployment)
-	rr.HandleFuncWithValidationAndAuthz("POST /orgs/{orgName}/projects/{projName}/llm-proxies/{id}/deployments/restore", gwperm.LLMProxyDeploy, ctrl.RestoreLLMProxyDeployment)
-	rr.HandleFuncWithValidationAndAuthz("GET /orgs/{orgName}/projects/{projName}/llm-proxies/{id}/deployments", gwperm.LLMProxyRead, ctrl.GetLLMProxyDeployments)
-	rr.HandleFuncWithValidationAndAuthz("GET /orgs/{orgName}/projects/{projName}/llm-proxies/{id}/deployments/{deploymentId}", gwperm.LLMProxyRead, ctrl.GetLLMProxyDeployment)
-	rr.HandleFuncWithValidationAndAuthz("DELETE /orgs/{orgName}/projects/{projName}/llm-proxies/{id}/deployments/{deploymentId}", gwperm.LLMProxyDeploy, ctrl.DeleteLLMProxyDeployment)
+	rr.HandleFuncWithValidationAndAuthz("POST /llm-proxies/{proxyId}/deployments/restore", gwperm.LLMProxyDeploy, inProject(ctrl.RestoreLLMProxyDeployment))
+	rr.HandleFuncWithValidationAndAuthz("GET /llm-proxies/{proxyId}/deployments", gwperm.LLMProxyRead, inProject(ctrl.GetLLMProxyDeployments))
 }

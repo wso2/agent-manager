@@ -89,10 +89,12 @@ func gwMarkDeployed(t *testing.T, a *routeAPI, artifact, gateway string) {
 
 // gwCatalog is the LLM provider catalog listing.
 type gwCatalog struct {
-	Entries []gwCatalogEntry `json:"entries"`
-	Total   int              `json:"total"`
-	Limit   int              `json:"limit"`
-	Offset  int              `json:"offset"`
+	List       []gwCatalogEntry `json:"list"`
+	Pagination struct {
+		Total  int `json:"total"`
+		Limit  int `json:"limit"`
+		Offset int `json:"offset"`
+	} `json:"pagination"`
 }
 
 // gwCatalogEntry is one catalog entry, with the LLM provider fields a kind=LlmProvider listing adds.
@@ -136,17 +138,17 @@ func TestGWRoutesCatalog(t *testing.T) {
 	idleUID := gwCreateProvider(t, a, idle)
 
 	all := gwCatalogQuery(t, a, "")
-	require.Equal(t, 2, all.Total)
-	require.Equal(t, 50, all.Limit)
+	require.Equal(t, 2, all.Pagination.Total)
+	require.Equal(t, 50, all.Pagination.Limit)
 	handles := []string{}
-	for _, e := range all.Entries {
+	for _, e := range all.List {
 		require.Equal(t, gwmodels.CatalogKindLLMProvider, e.Kind)
 		require.True(t, e.InCatalog)
 		require.Equal(t, "Provider "+e.Handle, e.Name)
 		handles = append(handles, e.Handle)
 	}
 	require.ElementsMatch(t, []string{deployed, idle}, handles)
-	for _, e := range all.Entries {
+	for _, e := range all.List {
 		require.NotEqual(t, uuid.Nil.String(), e.UUID, "%s carries its artifact ID", e.Handle)
 		if e.Handle == idle {
 			require.Equal(t, idleUID, e.UUID)
@@ -154,16 +156,16 @@ func TestGWRoutesCatalog(t *testing.T) {
 	}
 
 	page := gwCatalogQuery(t, a, "?limit=1&offset=1")
-	require.Equal(t, 2, page.Total)
-	require.Equal(t, 1, page.Offset)
-	require.Len(t, page.Entries, 1)
+	require.Equal(t, 2, page.Pagination.Total)
+	require.Equal(t, 1, page.Pagination.Offset)
+	require.Len(t, page.List, 1)
 
-	require.Equal(t, 0, gwCatalogQuery(t, a, "?kind=agent").Total)
+	require.Equal(t, 0, gwCatalogQuery(t, a, "?kind=agent").Pagination.Total)
 
 	llm := gwCatalogQuery(t, a, "?kind="+gwmodels.CatalogKindLLMProvider)
-	require.Equal(t, 2, llm.Total)
+	require.Equal(t, 2, llm.Pagination.Total)
 	byHandle := map[string]gwCatalogEntry{}
-	for _, e := range llm.Entries {
+	for _, e := range llm.List {
 		byHandle[e.Handle] = e
 	}
 	require.Equal(t, "Provider "+deployed, byHandle[deployed].Name)
@@ -195,29 +197,29 @@ func TestGWRoutesCatalog(t *testing.T) {
 	require.Nil(t, byHandle[idle].Security)
 
 	named := gwCatalogQuery(t, a, "?kind="+gwmodels.CatalogKindLLMProvider+"&name="+deployed)
-	require.Equal(t, 1, named.Total)
-	require.Equal(t, deployed, named.Entries[0].Handle)
+	require.Equal(t, 1, named.Pagination.Total)
+	require.Equal(t, deployed, named.List[0].Handle)
 
 	// The environment filter keeps the providers live on its gateways; hosting narrows it further.
 	inEnv := "?kind=" + gwmodels.CatalogKindLLMProvider + "&environmentId=" + a.defaultEnv().String()
 	live := gwCatalogQuery(t, a, inEnv)
-	require.Equal(t, 1, live.Total)
-	require.Equal(t, deployed, live.Entries[0].Handle)
-	require.Equal(t, gw.UUID.String(), live.Entries[0].Deployments[0].GatewayId)
-	require.Equal(t, 1, gwCatalogQuery(t, a, inEnv+"&gatewayHosting=MANAGED").Total)
-	require.Equal(t, 0, gwCatalogQuery(t, a, inEnv+"&gatewayHosting=SELF_HOSTED").Total)
+	require.Equal(t, 1, live.Pagination.Total)
+	require.Equal(t, deployed, live.List[0].Handle)
+	require.Equal(t, gw.UUID.String(), live.List[0].Deployments[0].GatewayId)
+	require.Equal(t, 1, gwCatalogQuery(t, a, inEnv+"&gatewayHosting=MANAGED").Pagination.Total)
+	require.Equal(t, 0, gwCatalogQuery(t, a, inEnv+"&gatewayHosting=SELF_HOSTED").Pagination.Total)
 
 	// Another organization sees none of them.
 	other := newRouteAPI(t)
 	empty := gwCatalogQuery(t, other, "")
-	require.Equal(t, 0, empty.Total)
-	require.Empty(t, empty.Entries)
+	require.Equal(t, 0, empty.Pagination.Total)
+	require.Empty(t, empty.List)
 }
 
 // gwCatalogQuery lists the LLM provider catalog with query q.
 func gwCatalogQuery(t *testing.T, a *routeAPI, q string) gwCatalog {
 	t.Helper()
-	return expectInto[gwCatalog](t, a.do(http.MethodGet, "/orgs/{org}/catalog"+q, nil), http.StatusOK)
+	return expectInto[gwCatalog](t, a.do(http.MethodGet, "/catalog"+q, nil), http.StatusOK)
 }
 
 // TestGWRoutesCatalogRejections refuses each invalid catalog query with its message.
@@ -236,7 +238,7 @@ func TestGWRoutesCatalogRejections(t *testing.T) {
 		{"?gatewayHosting=cloud", "Invalid gatewayHosting parameter. Must be one of: MANAGED, SELF_HOSTED"},
 	} {
 		t.Run(tc.query[:min(len(tc.query), 24)], func(t *testing.T) {
-			rec := a.do(http.MethodGet, "/orgs/{org}/catalog"+tc.query, nil)
+			rec := a.do(http.MethodGet, "/catalog"+tc.query, nil)
 			require.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
 			require.Equal(t, tc.message, errorMessage(t, rec))
 		})

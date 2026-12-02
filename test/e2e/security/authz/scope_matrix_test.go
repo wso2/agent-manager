@@ -126,7 +126,6 @@ func guardedRoutes(org string) []guardedRoute {
 	// The AI Gateway module's API. Migrated resources take the org from the token, so
 	// their routes hang off the module base with no org segment.
 	gwBase := "/m/ai-gateway"
-	gwOrgBase := fmt.Sprintf("/m/ai-gateway/orgs/%s", org)
 
 	return []guardedRoute{
 		// --- Agent lifecycle -------------------------------------------------
@@ -170,14 +169,14 @@ func guardedRoutes(org string) []guardedRoute {
 		// --- LLM and MCP catalog: removal and key revocation ------------------
 		{http.MethodDelete, gwBase + "/llm-provider-templates/" + absentName, []string{"amp:ai-gateway:llm-provider-templates.delete"}},
 		{http.MethodDelete, gwBase + "/llm-providers/" + absentName + "/api-keys/" + absentName, []string{"amp:ai-gateway:llm-providers.api-key-manage"}},
-		{http.MethodDelete, gwOrgBase + "/projects/" + absentName + "/llm-proxies/" + absentName, []string{"amp:ai-gateway:llm-proxies.delete"}},
+		{http.MethodDelete, gwBase + "/llm-proxies/" + absentName + inProject, []string{"amp:ai-gateway:llm-proxies.delete"}},
 		{http.MethodDelete, gwBase + "/mcp-proxies/" + absentName, []string{"amp:ai-gateway:mcp-servers.delete"}},
 
 		// --- Agent identity roles ---------------------------------------------
-		{http.MethodDelete, gwOrgBase + "/environments/" + absentName + "/agent-identities/roles/" + absentName, []string{"amp:ai-gateway:agent-identities.delete"}},
+		{http.MethodDelete, gwBase + "/agent-identities/roles/" + absentName, []string{"amp:ai-gateway:agent-identities.delete"}},
 
 		// --- Catalog ----------------------------------------------------------
-		{http.MethodGet, gwOrgBase + "/catalog", []string{"amp:ai-gateway:catalog.read"}},
+		{http.MethodGet, gwBase + "/catalog", []string{"amp:ai-gateway:catalog.read"}},
 	}
 }
 

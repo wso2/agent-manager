@@ -23,50 +23,44 @@ import (
 type LLMProxiesAPIService service
 
 type ApiCreateLLMProxyRequest struct {
-	ctx                   context.Context
-	ApiService            *LLMProxiesAPIService
-	orgName               string
-	projName              string
-	createLLMProxyRequest *CreateLLMProxyRequest
+	ctx              context.Context
+	ApiService       *LLMProxiesAPIService
+	llmProxyDocument *LlmProxyDocument
 }
 
-func (r ApiCreateLLMProxyRequest) CreateLLMProxyRequest(createLLMProxyRequest CreateLLMProxyRequest) ApiCreateLLMProxyRequest {
-	r.createLLMProxyRequest = &createLLMProxyRequest
+func (r ApiCreateLLMProxyRequest) LlmProxyDocument(llmProxyDocument LlmProxyDocument) ApiCreateLLMProxyRequest {
+	r.llmProxyDocument = &llmProxyDocument
 	return r
 }
 
-func (r ApiCreateLLMProxyRequest) Execute() (*LLMProxyResponse, *http.Response, error) {
+func (r ApiCreateLLMProxyRequest) Execute() (*LlmProxyDocument, *http.Response, error) {
 	return r.ApiService.CreateLLMProxyExecute(r)
 }
 
 /*
 CreateLLMProxy Create a new LLM proxy
 
-Create a new LLM proxy for a project
+Create a new LLM proxy in the project named by metadata.project.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
-	@param orgName Organization name/handle
-	@param projName Project name
 	@return ApiCreateLLMProxyRequest
 */
-func (a *LLMProxiesAPIService) CreateLLMProxy(ctx context.Context, orgName string, projName string) ApiCreateLLMProxyRequest {
+func (a *LLMProxiesAPIService) CreateLLMProxy(ctx context.Context) ApiCreateLLMProxyRequest {
 	return ApiCreateLLMProxyRequest{
 		ApiService: a,
 		ctx:        ctx,
-		orgName:    orgName,
-		projName:   projName,
 	}
 }
 
 // Execute executes the request
 //
-//	@return LLMProxyResponse
-func (a *LLMProxiesAPIService) CreateLLMProxyExecute(r ApiCreateLLMProxyRequest) (*LLMProxyResponse, *http.Response, error) {
+//	@return LlmProxyDocument
+func (a *LLMProxiesAPIService) CreateLLMProxyExecute(r ApiCreateLLMProxyRequest) (*LlmProxyDocument, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodPost
 		localVarPostBody    interface{}
 		formFiles           []formFile
-		localVarReturnValue *LLMProxyResponse
+		localVarReturnValue *LlmProxyDocument
 	)
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "LLMProxiesAPIService.CreateLLMProxy")
@@ -74,15 +68,13 @@ func (a *LLMProxiesAPIService) CreateLLMProxyExecute(r ApiCreateLLMProxyRequest)
 		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
-	localVarPath := localBasePath + "/orgs/{orgName}/projects/{projName}/llm-proxies"
-	localVarPath = strings.Replace(localVarPath, "{"+"orgName"+"}", url.PathEscape(parameterValueToString(r.orgName, "orgName")), -1)
-	localVarPath = strings.Replace(localVarPath, "{"+"projName"+"}", url.PathEscape(parameterValueToString(r.projName, "projName")), -1)
+	localVarPath := localBasePath + "/llm-proxies"
 
 	localVarHeaderParams := make(map[string]string)
 	localVarQueryParams := url.Values{}
 	localVarFormParams := url.Values{}
-	if r.createLLMProxyRequest == nil {
-		return localVarReturnValue, nil, reportError("createLLMProxyRequest is required and must be specified")
+	if r.llmProxyDocument == nil {
+		return localVarReturnValue, nil, reportError("llmProxyDocument is required and must be specified")
 	}
 
 	// to determine the Content-Type header
@@ -103,7 +95,7 @@ func (a *LLMProxiesAPIService) CreateLLMProxyExecute(r ApiCreateLLMProxyRequest)
 		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
 	}
 	// body params
-	localVarPostBody = r.createLLMProxyRequest
+	localVarPostBody = r.llmProxyDocument
 	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
 	if err != nil {
 		return localVarReturnValue, nil, err
@@ -198,9 +190,14 @@ func (a *LLMProxiesAPIService) CreateLLMProxyExecute(r ApiCreateLLMProxyRequest)
 type ApiDeleteLLMProxyRequest struct {
 	ctx        context.Context
 	ApiService *LLMProxiesAPIService
-	orgName    string
-	projName   string
 	proxyId    string
+	project    *string
+}
+
+// Handle of the project the proxy belongs to.
+func (r ApiDeleteLLMProxyRequest) Project(project string) ApiDeleteLLMProxyRequest {
+	r.project = &project
+	return r
 }
 
 func (r ApiDeleteLLMProxyRequest) Execute() (*http.Response, error) {
@@ -213,17 +210,13 @@ DeleteLLMProxy Delete LLM proxy
 Delete an LLM proxy
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
-	@param orgName Organization name/handle
-	@param projName Project name
 	@param proxyId Proxy UUID
 	@return ApiDeleteLLMProxyRequest
 */
-func (a *LLMProxiesAPIService) DeleteLLMProxy(ctx context.Context, orgName string, projName string, proxyId string) ApiDeleteLLMProxyRequest {
+func (a *LLMProxiesAPIService) DeleteLLMProxy(ctx context.Context, proxyId string) ApiDeleteLLMProxyRequest {
 	return ApiDeleteLLMProxyRequest{
 		ApiService: a,
 		ctx:        ctx,
-		orgName:    orgName,
-		projName:   projName,
 		proxyId:    proxyId,
 	}
 }
@@ -241,15 +234,17 @@ func (a *LLMProxiesAPIService) DeleteLLMProxyExecute(r ApiDeleteLLMProxyRequest)
 		return nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
-	localVarPath := localBasePath + "/orgs/{orgName}/projects/{projName}/llm-proxies/{proxyId}"
-	localVarPath = strings.Replace(localVarPath, "{"+"orgName"+"}", url.PathEscape(parameterValueToString(r.orgName, "orgName")), -1)
-	localVarPath = strings.Replace(localVarPath, "{"+"projName"+"}", url.PathEscape(parameterValueToString(r.projName, "projName")), -1)
+	localVarPath := localBasePath + "/llm-proxies/{proxyId}"
 	localVarPath = strings.Replace(localVarPath, "{"+"proxyId"+"}", url.PathEscape(parameterValueToString(r.proxyId, "proxyId")), -1)
 
 	localVarHeaderParams := make(map[string]string)
 	localVarQueryParams := url.Values{}
 	localVarFormParams := url.Values{}
+	if r.project == nil {
+		return nil, reportError("project is required and must be specified")
+	}
 
+	parameterAddToHeaderOrQuery(localVarQueryParams, "project", r.project, "")
 	// to determine the Content-Type header
 	localVarHTTPContentTypes := []string{}
 
@@ -341,12 +336,17 @@ func (a *LLMProxiesAPIService) DeleteLLMProxyExecute(r ApiDeleteLLMProxyRequest)
 type ApiGetLLMProxyRequest struct {
 	ctx        context.Context
 	ApiService *LLMProxiesAPIService
-	orgName    string
-	projName   string
 	proxyId    string
+	project    *string
 }
 
-func (r ApiGetLLMProxyRequest) Execute() (*LLMProxyResponse, *http.Response, error) {
+// Handle of the project the proxy belongs to.
+func (r ApiGetLLMProxyRequest) Project(project string) ApiGetLLMProxyRequest {
+	r.project = &project
+	return r
+}
+
+func (r ApiGetLLMProxyRequest) Execute() (*LlmProxyDocument, *http.Response, error) {
 	return r.ApiService.GetLLMProxyExecute(r)
 }
 
@@ -356,30 +356,26 @@ GetLLMProxy Get LLM proxy details
 Retrieve detailed information about a specific proxy
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
-	@param orgName Organization name/handle
-	@param projName Project name
 	@param proxyId Proxy UUID
 	@return ApiGetLLMProxyRequest
 */
-func (a *LLMProxiesAPIService) GetLLMProxy(ctx context.Context, orgName string, projName string, proxyId string) ApiGetLLMProxyRequest {
+func (a *LLMProxiesAPIService) GetLLMProxy(ctx context.Context, proxyId string) ApiGetLLMProxyRequest {
 	return ApiGetLLMProxyRequest{
 		ApiService: a,
 		ctx:        ctx,
-		orgName:    orgName,
-		projName:   projName,
 		proxyId:    proxyId,
 	}
 }
 
 // Execute executes the request
 //
-//	@return LLMProxyResponse
-func (a *LLMProxiesAPIService) GetLLMProxyExecute(r ApiGetLLMProxyRequest) (*LLMProxyResponse, *http.Response, error) {
+//	@return LlmProxyDocument
+func (a *LLMProxiesAPIService) GetLLMProxyExecute(r ApiGetLLMProxyRequest) (*LlmProxyDocument, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodGet
 		localVarPostBody    interface{}
 		formFiles           []formFile
-		localVarReturnValue *LLMProxyResponse
+		localVarReturnValue *LlmProxyDocument
 	)
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "LLMProxiesAPIService.GetLLMProxy")
@@ -387,15 +383,17 @@ func (a *LLMProxiesAPIService) GetLLMProxyExecute(r ApiGetLLMProxyRequest) (*LLM
 		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
-	localVarPath := localBasePath + "/orgs/{orgName}/projects/{projName}/llm-proxies/{proxyId}"
-	localVarPath = strings.Replace(localVarPath, "{"+"orgName"+"}", url.PathEscape(parameterValueToString(r.orgName, "orgName")), -1)
-	localVarPath = strings.Replace(localVarPath, "{"+"projName"+"}", url.PathEscape(parameterValueToString(r.projName, "projName")), -1)
+	localVarPath := localBasePath + "/llm-proxies/{proxyId}"
 	localVarPath = strings.Replace(localVarPath, "{"+"proxyId"+"}", url.PathEscape(parameterValueToString(r.proxyId, "proxyId")), -1)
 
 	localVarHeaderParams := make(map[string]string)
 	localVarQueryParams := url.Values{}
 	localVarFormParams := url.Values{}
+	if r.project == nil {
+		return localVarReturnValue, nil, reportError("project is required and must be specified")
+	}
 
+	parameterAddToHeaderOrQuery(localVarQueryParams, "project", r.project, "")
 	// to determine the Content-Type header
 	localVarHTTPContentTypes := []string{}
 
@@ -496,10 +494,15 @@ func (a *LLMProxiesAPIService) GetLLMProxyExecute(r ApiGetLLMProxyRequest) (*LLM
 type ApiListLLMProxiesRequest struct {
 	ctx        context.Context
 	ApiService *LLMProxiesAPIService
-	orgName    string
-	projName   string
+	project    *string
 	limit      *int32
 	offset     *int32
+}
+
+// Handle of the project the proxy belongs to.
+func (r ApiListLLMProxiesRequest) Project(project string) ApiListLLMProxiesRequest {
+	r.project = &project
+	return r
 }
 
 // Maximum number of results to return
@@ -524,16 +527,12 @@ ListLLMProxies List all LLM proxies in a project
 Retrieve a paginated list of LLM proxies for a project
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
-	@param orgName Organization name/handle
-	@param projName Project name
 	@return ApiListLLMProxiesRequest
 */
-func (a *LLMProxiesAPIService) ListLLMProxies(ctx context.Context, orgName string, projName string) ApiListLLMProxiesRequest {
+func (a *LLMProxiesAPIService) ListLLMProxies(ctx context.Context) ApiListLLMProxiesRequest {
 	return ApiListLLMProxiesRequest{
 		ApiService: a,
 		ctx:        ctx,
-		orgName:    orgName,
-		projName:   projName,
 	}
 }
 
@@ -553,14 +552,16 @@ func (a *LLMProxiesAPIService) ListLLMProxiesExecute(r ApiListLLMProxiesRequest)
 		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
-	localVarPath := localBasePath + "/orgs/{orgName}/projects/{projName}/llm-proxies"
-	localVarPath = strings.Replace(localVarPath, "{"+"orgName"+"}", url.PathEscape(parameterValueToString(r.orgName, "orgName")), -1)
-	localVarPath = strings.Replace(localVarPath, "{"+"projName"+"}", url.PathEscape(parameterValueToString(r.projName, "projName")), -1)
+	localVarPath := localBasePath + "/llm-proxies"
 
 	localVarHeaderParams := make(map[string]string)
 	localVarQueryParams := url.Values{}
 	localVarFormParams := url.Values{}
+	if r.project == nil {
+		return localVarReturnValue, nil, reportError("project is required and must be specified")
+	}
 
+	parameterAddToHeaderOrQuery(localVarQueryParams, "project", r.project, "")
 	if r.limit != nil {
 		parameterAddToHeaderOrQuery(localVarQueryParams, "limit", r.limit, "")
 	}
@@ -665,20 +666,25 @@ func (a *LLMProxiesAPIService) ListLLMProxiesExecute(r ApiListLLMProxiesRequest)
 }
 
 type ApiUpdateLLMProxyRequest struct {
-	ctx                   context.Context
-	ApiService            *LLMProxiesAPIService
-	orgName               string
-	projName              string
-	proxyId               string
-	updateLLMProxyRequest *UpdateLLMProxyRequest
+	ctx              context.Context
+	ApiService       *LLMProxiesAPIService
+	proxyId          string
+	project          *string
+	llmProxyDocument *LlmProxyDocument
 }
 
-func (r ApiUpdateLLMProxyRequest) UpdateLLMProxyRequest(updateLLMProxyRequest UpdateLLMProxyRequest) ApiUpdateLLMProxyRequest {
-	r.updateLLMProxyRequest = &updateLLMProxyRequest
+// Handle of the project the proxy belongs to.
+func (r ApiUpdateLLMProxyRequest) Project(project string) ApiUpdateLLMProxyRequest {
+	r.project = &project
 	return r
 }
 
-func (r ApiUpdateLLMProxyRequest) Execute() (*LLMProxyResponse, *http.Response, error) {
+func (r ApiUpdateLLMProxyRequest) LlmProxyDocument(llmProxyDocument LlmProxyDocument) ApiUpdateLLMProxyRequest {
+	r.llmProxyDocument = &llmProxyDocument
+	return r
+}
+
+func (r ApiUpdateLLMProxyRequest) Execute() (*LlmProxyDocument, *http.Response, error) {
 	return r.ApiService.UpdateLLMProxyExecute(r)
 }
 
@@ -688,30 +694,26 @@ UpdateLLMProxy Update LLM proxy
 Update an existing LLM proxy
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
-	@param orgName Organization name/handle
-	@param projName Project name
 	@param proxyId Proxy UUID
 	@return ApiUpdateLLMProxyRequest
 */
-func (a *LLMProxiesAPIService) UpdateLLMProxy(ctx context.Context, orgName string, projName string, proxyId string) ApiUpdateLLMProxyRequest {
+func (a *LLMProxiesAPIService) UpdateLLMProxy(ctx context.Context, proxyId string) ApiUpdateLLMProxyRequest {
 	return ApiUpdateLLMProxyRequest{
 		ApiService: a,
 		ctx:        ctx,
-		orgName:    orgName,
-		projName:   projName,
 		proxyId:    proxyId,
 	}
 }
 
 // Execute executes the request
 //
-//	@return LLMProxyResponse
-func (a *LLMProxiesAPIService) UpdateLLMProxyExecute(r ApiUpdateLLMProxyRequest) (*LLMProxyResponse, *http.Response, error) {
+//	@return LlmProxyDocument
+func (a *LLMProxiesAPIService) UpdateLLMProxyExecute(r ApiUpdateLLMProxyRequest) (*LlmProxyDocument, *http.Response, error) {
 	var (
 		localVarHTTPMethod  = http.MethodPut
 		localVarPostBody    interface{}
 		formFiles           []formFile
-		localVarReturnValue *LLMProxyResponse
+		localVarReturnValue *LlmProxyDocument
 	)
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "LLMProxiesAPIService.UpdateLLMProxy")
@@ -719,18 +721,20 @@ func (a *LLMProxiesAPIService) UpdateLLMProxyExecute(r ApiUpdateLLMProxyRequest)
 		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
-	localVarPath := localBasePath + "/orgs/{orgName}/projects/{projName}/llm-proxies/{proxyId}"
-	localVarPath = strings.Replace(localVarPath, "{"+"orgName"+"}", url.PathEscape(parameterValueToString(r.orgName, "orgName")), -1)
-	localVarPath = strings.Replace(localVarPath, "{"+"projName"+"}", url.PathEscape(parameterValueToString(r.projName, "projName")), -1)
+	localVarPath := localBasePath + "/llm-proxies/{proxyId}"
 	localVarPath = strings.Replace(localVarPath, "{"+"proxyId"+"}", url.PathEscape(parameterValueToString(r.proxyId, "proxyId")), -1)
 
 	localVarHeaderParams := make(map[string]string)
 	localVarQueryParams := url.Values{}
 	localVarFormParams := url.Values{}
-	if r.updateLLMProxyRequest == nil {
-		return localVarReturnValue, nil, reportError("updateLLMProxyRequest is required and must be specified")
+	if r.project == nil {
+		return localVarReturnValue, nil, reportError("project is required and must be specified")
+	}
+	if r.llmProxyDocument == nil {
+		return localVarReturnValue, nil, reportError("llmProxyDocument is required and must be specified")
 	}
 
+	parameterAddToHeaderOrQuery(localVarQueryParams, "project", r.project, "")
 	// to determine the Content-Type header
 	localVarHTTPContentTypes := []string{"application/json"}
 
@@ -749,7 +753,7 @@ func (a *LLMProxiesAPIService) UpdateLLMProxyExecute(r ApiUpdateLLMProxyRequest)
 		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
 	}
 	// body params
-	localVarPostBody = r.updateLLMProxyRequest
+	localVarPostBody = r.llmProxyDocument
 	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
 	if err != nil {
 		return localVarReturnValue, nil, err
