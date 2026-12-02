@@ -29,8 +29,8 @@ import type {
 } from "@agent-management-platform/types";
 import type { ReadTokenSource } from "./readToken";
 
-/** Whether the trace routes serve the trace filters; observability-query refuses them. */
-export const TRACE_FILTERS_SUPPORTED = false;
+/** Whether the trace routes serve the trace filters; observability-query does. */
+export const TRACE_FILTERS_SUPPORTED = true;
 
 /** What a trace call says when observability-query gives no answer at all. */
 const QUERY_UNREACHABLE =

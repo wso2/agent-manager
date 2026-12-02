@@ -23,7 +23,9 @@ import (
 	"maps"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -240,6 +242,57 @@ func TestAccessLogHoldsNoTokenOrQuery(t *testing.T) {
 	}
 }
 
+// TestACursorPagesOnlyItsOwnScope: a cursor pages the list it came from; one
+// from another organization's or agent's list, or not a cursor at all, is a 400.
+func TestACursorPagesOnlyItsOwnScope(t *testing.T) {
+	core := querytest.NewSigner(t, "k1")
+	keys, _ := loadKeys(t, core)
+	traces := memory.New()
+	at := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
+	for _, sc := range []struct{ org, agent string }{{"acme", "bot"}, {"acme", "pal"}, {"other", "bot"}} {
+		s := store.Scope{
+			OrgID: sc.org + "-id", ProjectID: "shop-id", AgentID: sc.agent + "-id",
+			Names: store.Names{Org: sc.org, Project: "shop", Agent: sc.agent},
+		}
+		for i := range 2 {
+			id := sc.org + "-" + sc.agent + "-" + strconv.Itoa(i)
+			traces.Add(s, store.Trace{TraceID: id, StartTime: at.Add(time.Duration(i) * time.Second)})
+		}
+	}
+	srv := NewServer(traces, keys, nil, slog.New(slog.DiscardHandler))
+	srv.now = func() time.Time { return testNow }
+	tokens := map[string]string{}
+	for _, name := range []string{"acme/bot", "acme/pal", "other/bot"} {
+		org, agent, _ := strings.Cut(name, "/")
+		tokens[name] = core.Sign(t, readToken(org, "shop", agent))
+	}
+	cursorOf := func(token string) string {
+		w := get(srv, "/traces?limit=1&"+testWindow, token)
+		var resp TraceListResponse
+		if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil || resp.Pagination.NextCursor == "" {
+			t.Fatalf("first page = %d %s, want a cursor", w.Code, w.Body.String())
+		}
+		return resp.Pagination.NextCursor
+	}
+	acme := cursorOf(tokens["acme/bot"])
+	if got := listed(t, get(srv, "/traces?limit=1&cursor="+url.QueryEscape(acme)+"&"+testWindow, tokens["acme/bot"])); !slices.Equal(got, []string{"acme-bot-0"}) {
+		t.Errorf("own cursor listed %v, want acme-bot-0", got)
+	}
+	for name, c := range map[string]struct{ cursor, token string }{
+		"org A's cursor, org B's token":     {acme, tokens["other/bot"]},
+		"org B's cursor, org A's token":     {cursorOf(tokens["other/bot"]), tokens["acme/bot"]},
+		"agent A's cursor, agent B's token": {acme, tokens["acme/pal"]},
+		"not a cursor":                      {"not-a-cursor", tokens["acme/bot"]},
+	} {
+		w := get(srv, "/traces?limit=1&cursor="+url.QueryEscape(c.cursor)+"&"+testWindow, c.token)
+		var body ErrorResponse
+		_ = json.Unmarshal(w.Body.Bytes(), &body)
+		if w.Code != http.StatusBadRequest || body.Message != "invalid cursor" {
+			t.Errorf("%s: %d %q, want 400 invalid cursor", name, w.Code, body.Message)
+		}
+	}
+}
+
 func TestCheckOrigins(t *testing.T) {
 	if err := CheckOrigins([]string{"http://localhost:3000", "https://console.example.com"}); err != nil {
 		t.Errorf("valid origins: %v", err)
@@ -251,13 +304,21 @@ func TestCheckOrigins(t *testing.T) {
 	}
 }
 
+// traceFilterParams are the filters parseTraceFilters reads.
+var traceFilterParams = []string{
+	"status", "minDurationMs", "minTokens", "minSpanCount", "model",
+	"conversationId", "tool", "toolError", "mcpServer", "missing",
+}
+
 // TestOpenAPIDescribesTheRoutes: the document has exactly the served routes,
-// each a GET that takes the scope parameters.
+// each a GET that takes the scope parameters; the list and export take the
+// filters, and only the list a cursor.
 func TestOpenAPIDescribesTheRoutes(t *testing.T) {
 	var doc struct {
 		Paths map[string]map[string]struct {
 			Parameters []struct {
-				Ref string `yaml:"$ref"`
+				Ref  string `yaml:"$ref"`
+				Name string `yaml:"name"`
 			} `yaml:"parameters"`
 		} `yaml:"paths"`
 	}
@@ -274,8 +335,15 @@ func TestOpenAPIDescribesTheRoutes(t *testing.T) {
 			var refs []string
 			for _, p := range op.Parameters {
 				refs = append(refs, p.Ref)
+				if p.Name == "cursor" && path != "/traces" {
+					t.Errorf("GET %s documents a cursor it refuses", path)
+				}
 			}
-			for _, p := range []string{"organization", "project", "agent", "environment"} {
+			want := []string{"organization", "project", "agent", "environment"}
+			if path == "/traces" || path == "/traces/export" {
+				want = append(want, traceFilterParams...)
+			}
+			for _, p := range want {
 				if !slices.Contains(refs, "#/components/parameters/"+p) {
 					t.Errorf("GET %s doesn't document %s", path, p)
 				}

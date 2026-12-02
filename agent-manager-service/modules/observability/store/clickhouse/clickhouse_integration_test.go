@@ -30,8 +30,10 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -660,33 +662,7 @@ func TestQueryServiceReadsOnlyItsTokensScope(t *testing.T) {
 	}
 	e.insert(t, records([]storetest.Seed{mk("qs-acme", "bot"), mk("qs-acme", "pal"), mk("qs-other", "bot")}))
 
-	core := querytest.NewSigner(t, "k1")
-	path := filepath.Join(t.TempDir(), "jwks.json")
-	querytest.WriteKeySet(t, path, core)
-	keys, err := query.LoadKeys(path, slog.New(slog.DiscardHandler))
-	if err != nil {
-		t.Fatal(err)
-	}
-	srv := httptest.NewServer(query.NewServer(e.readerStore(t), keys, nil, slog.New(slog.DiscardHandler)).Handler())
-	defer srv.Close()
-	get := func(path, token string) (int, []byte) {
-		t.Helper()
-		req, err := http.NewRequest(http.MethodGet, srv.URL+path, nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		req.Header.Set("Authorization", "Bearer "+token)
-		resp, err := http.DefaultClient.Do(req)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer func() { _ = resp.Body.Close() }()
-		b, err := io.ReadAll(resp.Body)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return resp.StatusCode, b
-	}
+	core, get := e.queryService(t)
 	const window = "startTime=2026-11-01T00:00:00Z&endTime=2026-11-02T00:00:00Z"
 	now := time.Now()
 	tokens := map[string]string{}
@@ -720,6 +696,120 @@ func TestQueryServiceReadsOnlyItsTokensScope(t *testing.T) {
 	}
 	if code, _ := get("/traces?"+window, core.Sign(t, querytest.Heartbeat("qs-acme", now))); code != http.StatusUnauthorized {
 		t.Errorf("a heartbeat token: %d, want 401", code)
+	}
+}
+
+// queryService serves observability-query over the reader login, trusting
+// tokens the returned signer signs; get reads a route with a token.
+func (e testEnv) queryService(t *testing.T) (core querytest.Signer, get func(path, token string) (int, []byte)) {
+	t.Helper()
+	core = querytest.NewSigner(t, "k1")
+	path := filepath.Join(t.TempDir(), "jwks.json")
+	querytest.WriteKeySet(t, path, core)
+	keys, err := query.LoadKeys(path, slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(query.NewServer(e.readerStore(t), keys, nil, slog.New(slog.DiscardHandler)).Handler())
+	t.Cleanup(srv.Close)
+	return core, func(path, token string) (int, []byte) {
+		t.Helper()
+		req, err := http.NewRequest(http.MethodGet, srv.URL+path, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Authorization", "Bearer "+token)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = resp.Body.Close() }()
+		b, err := io.ReadAll(resp.Body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return resp.StatusCode, b
+	}
+}
+
+// TestQueryServiceFiltersAndPages runs a filter and cursor paging through
+// observability-query over the reader login; another organization's cursor is
+// refused.
+func TestQueryServiceFiltersAndPages(t *testing.T) {
+	e := clickhouseEnv(t)
+	start := time.Date(2026, 11, 1, 1, 0, 0, 0, time.UTC)
+	var seeds []storetest.Seed
+	for _, org := range []string{"qp-acme", "qp-other"} {
+		for i, code := range []string{"Ok", "Error", "Ok"} {
+			at := start.Add(time.Duration(i) * time.Minute)
+			seeds = append(seeds, storetest.Seed{
+				Scope: store.Scope{
+					OrgID: org + "-id", ProjectID: "shop-id", AgentID: "bot-id",
+					Names: store.Names{Org: org, Project: "shop", Agent: "bot"},
+				},
+				Trace: store.Trace{TraceID: fmt.Sprintf("%s-%d", org, i)},
+				Spans: []store.SpanDetails{{
+					SpanID: "root", SpanName: "invoke_agent", StartTime: at, DurationNs: int64(time.Second),
+					Status: &store.SpanStatus{Code: code},
+				}},
+			})
+		}
+	}
+	e.insert(t, records(seeds))
+	core, get := e.queryService(t)
+	now := time.Now()
+	acme := core.Sign(t, querytest.Read("qp-acme", "shop", "bot", now))
+	other := core.Sign(t, querytest.Read("qp-other", "shop", "bot", now))
+	const window = "startTime=2026-11-01T00:00:00Z&endTime=2026-11-02T00:00:00Z"
+	type page struct {
+		Traces []struct {
+			TraceID string `json:"traceId"`
+		} `json:"traces"`
+		Pagination struct {
+			Total      *int   `json:"total"`
+			NextCursor string `json:"nextCursor"`
+		} `json:"pagination"`
+	}
+	list := func(query, token string) page {
+		t.Helper()
+		code, body := get("/traces?"+window+"&"+query, token)
+		var p page
+		if err := json.Unmarshal(body, &p); err != nil || code != http.StatusOK {
+			t.Fatalf("list %s = %d %s", query, code, body)
+		}
+		return p
+	}
+	ids := func(p page) []string {
+		var out []string
+		for _, tr := range p.Traces {
+			out = append(out, tr.TraceID)
+		}
+		return out
+	}
+
+	if got := ids(list("status=error", acme)); !slices.Equal(got, []string{"qp-acme-1"}) {
+		t.Errorf("status=error listed %v, want qp-acme-1", got)
+	}
+	var all []string
+	q := "limit=2"
+	for range 3 {
+		p := list(q, acme)
+		if p.Pagination.Total == nil || *p.Pagination.Total != 3 {
+			t.Errorf("page total = %v, want 3", p.Pagination.Total)
+		}
+		all = append(all, ids(p)...)
+		if p.Pagination.NextCursor == "" {
+			break
+		}
+		q = "limit=2&cursor=" + url.QueryEscape(p.Pagination.NextCursor)
+	}
+	if !slices.Equal(all, []string{"qp-acme-2", "qp-acme-1", "qp-acme-0"}) {
+		t.Errorf("paged %v, want every trace once, newest first", all)
+	}
+	cursor := list("limit=1", acme).Pagination.NextCursor
+	if code, body := get("/traces?"+window+"&limit=1&cursor="+url.QueryEscape(cursor), other); code != http.StatusBadRequest ||
+		!strings.Contains(string(body), "invalid cursor") {
+		t.Errorf("org A's cursor with org B's token = %d %s, want 400 invalid cursor", code, body)
 	}
 }
 
