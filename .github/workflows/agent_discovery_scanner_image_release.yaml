@@ -85,10 +85,10 @@ jobs:
             # release or patch branch) ships the runner with its product
             # images, so there is nothing to publish here.
             if [ -n "$EXPECTED" ]; then
-              echo "::error::Asked for runner $EXPECTED, but $CONFIG_FILE at this ref has no \"shadow-runner\".version."
+              echo "::error::Asked for runner $EXPECTED, but $CONFIG_FILE at this ref has no \"agent-discovery-scanner\".version."
               exit 1
             fi
-            echo "::notice::$CONFIG_FILE at this ref has no \"shadow-runner\".version; nothing to publish."
+            echo "::notice::$CONFIG_FILE at this ref has no \"agent-discovery-scanner\".version; nothing to publish."
             echo "version=" >> "$GITHUB_OUTPUT"
             echo "image=" >> "$GITHUB_OUTPUT"
             exit 0
@@ -122,14 +122,20 @@ jobs:
         env:
           IMAGE: ${{ steps.version.outputs.image }}
         run: |
-          # Only a clear "not found" means build. Any other failure stops the
-          # run, so a registry hiccup can never lead to overwriting a tag.
+          # Only a clear answer means build. Any other failure stops the run,
+          # so a registry hiccup can never lead to overwriting a tag. ghcr
+          # answers an anonymous check of a package that does not exist yet (or
+          # is still private) with 403; the build job checks again signed in
+          # before it pushes anything.
           if out=$(docker buildx imagetools inspect "$IMAGE" 2>&1); then
             echo "publish=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::$IMAGE is already published; nothing to build. Bump \"shadow-runner\".version in .github/release-config.json to publish a new runner."
+            echo "::notice::$IMAGE is already published; nothing to build. Bump \"agent-discovery-scanner\".version in .github/release-config.json to publish a new runner."
           elif grep -qiE 'not found|manifest unknown|name unknown' <<< "$out"; then
             echo "publish=true" >> "$GITHUB_OUTPUT"
             echo "✅ $IMAGE is not published yet; building it."
+          elif grep -qiE '403 Forbidden|denied' <<< "$out"; then
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+            echo "::notice::The $IMAGE package is new or not public yet; the build job checks again signed in."
           else
             echo "::error::Could not check $IMAGE:"
             echo "$out"
@@ -199,17 +205,20 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      # A run that waited on the concurrency group may find the version
-      # published by the run before it: leave it unchanged and succeed.
+      # Checked again signed in: the version may be private (just created), or
+      # published by a run this one waited on. Either way leave it unchanged.
       - name: Check again that the version is not published
         id: again
         env:
           IMAGE: ${{ needs.resolve.outputs.image }}
         run: |
+          # Signed in with push rights, an existing tag is always readable, so
+          # "not found" or "denied" here means there is nothing to overwrite
+          # (denied: the package does not exist yet).
           if out=$(docker buildx imagetools inspect "$IMAGE" 2>&1); then
             echo "publish=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::$IMAGE was published while this run waited; leaving it unchanged."
-          elif grep -qiE 'not found|manifest unknown|name unknown' <<< "$out"; then
+            echo "::notice::$IMAGE is already published; leaving it unchanged."
+          elif grep -qiE 'not found|manifest unknown|name unknown|403 Forbidden|denied' <<< "$out"; then
             echo "publish=true" >> "$GITHUB_OUTPUT"
           else
             echo "::error::Could not check $IMAGE:"
@@ -276,7 +285,7 @@ jobs:
             exit 1
           fi
           if [ "$PUSHED" != "true" ]; then
-            echo "## ✅ \`$IMAGE\` was published by another run; left unchanged" >> "$GITHUB_STEP_SUMMARY"
+            echo "## ✅ \`$IMAGE\` was already published; left unchanged" >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
           echo "## ✅ Published \`$IMAGE\` (linux/amd64, linux/arm64)" >> "$GITHUB_STEP_SUMMARY"
