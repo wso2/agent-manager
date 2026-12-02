@@ -15,21 +15,17 @@
 // under the License.
 
 // Package observability is an installable module that serves an
-// organization's traces: the observer's trace routes under
-// /m/observability, and the traces.query/v1 capability.
+// organization's traces: the observer's trace routes under /m/observability.
 package observability
 
 import (
 	"context"
 	_ "embed"
 	"errors"
-	"fmt"
 	"io/fs"
 	"net/http"
-	"slices"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
-	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/tracesv1"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/store"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/store/clickhouse"
 )
@@ -69,7 +65,6 @@ func (module) Manifest() modkit.Manifest {
 		Version:     "1.0.0",
 		Description: "Traces of the organization's agents",
 		CoreAPI:     modkit.CoreAPIVersion,
-		Provides:    []string{tracesv1.ID},
 		Permissions: []modkit.Permission{
 			{Name: PermTracesRead, DisplayName: "Read Traces", Description: "Read the organization's traces"},
 		},
@@ -116,9 +111,7 @@ func (m module) Activate(_ context.Context, rt modkit.Runtime) error {
 		cleaner = c
 	}
 	rt.Subscribe(modkit.EventAgentDeleted, cleanup{cleaner: cleaner, log: rt.Logger()}.agentDeleted)
-	g := guarded{traces: traces}
-	rt.Provide(tracesv1.ID, capability{core: rt.Core(), traces: g})
-	h := handlers{core: rt.Core(), traces: g, log: rt.Logger()}
+	h := handlers{core: rt.Core(), traces: guarded{traces: traces}, log: rt.Logger()}
 	rt.Handle(http.MethodGet, "/traces", PermTracesRead, h.listTraces)
 	rt.Handle(http.MethodGet, "/traces/export", PermTracesRead, h.exportTraces)
 	rt.Handle(http.MethodGet, "/traces/{traceId}/spans", PermTracesRead, h.listSpans)
@@ -126,8 +119,11 @@ func (m module) Activate(_ context.Context, rt modkit.Runtime) error {
 	return nil
 }
 
-// guarded is the store behind the routes and the capability: it refuses a
-// Scope of another organization than the caller's.
+// errForeignOrg refuses a Scope of another organization than the caller's.
+var errForeignOrg = errors.New("observability: scope is not the caller's organization")
+
+// guarded is the store behind the routes: it refuses a Scope of another
+// organization than the caller's.
 type guarded struct {
 	traces store.TraceStore
 }
@@ -139,7 +135,7 @@ func (g guarded) check(ctx context.Context, s store.Scope) error {
 		return err
 	}
 	if s.OrgID != modkit.OrgID(ctx) {
-		return tracesv1.ErrForeignOrg
+		return errForeignOrg
 	}
 	return nil
 }
@@ -170,92 +166,4 @@ func (g guarded) GetSpanDetails(ctx context.Context, s store.Scope, traceID, spa
 		return nil, err
 	}
 	return g.traces.GetSpanDetails(ctx, s, traceID, spanID)
-}
-
-// capability is the traces.query/v1 implementation: it looks up the names of
-// a Scope's IDs and reads through guarded.
-type capability struct {
-	core   modkit.CoreAPI
-	traces guarded
-}
-
-var _ tracesv1.Query = capability{}
-
-// resolve returns the store Scope of s, with the names of its IDs.
-func (c capability) resolve(ctx context.Context, s tracesv1.Scope) (store.Scope, error) {
-	if err := s.Validate(); err != nil {
-		return store.Scope{}, err
-	}
-	if s.OrgID != modkit.OrgID(ctx) {
-		return store.Scope{}, tracesv1.ErrForeignOrg
-	}
-	org, err := c.core.GetOrg(ctx, s.OrgID)
-	if err != nil {
-		return store.Scope{}, lookupErr("organization", err)
-	}
-	r := store.Scope{
-		OrgID: s.OrgID, ProjectID: s.ProjectID, AgentID: s.AgentID, EnvironmentID: s.EnvironmentID,
-		Names: store.Names{Org: org.Handle},
-	}
-	switch {
-	case s.AgentID != "":
-		a, err := c.core.GetAgent(ctx, s.OrgID, s.AgentID)
-		if err != nil {
-			return store.Scope{}, lookupErr("agent", err)
-		}
-		if s.ProjectID != "" && a.ProjectID != s.ProjectID {
-			return store.Scope{}, tracesv1.ErrNotFound
-		}
-		r.ProjectID, r.Names.Project, r.Names.Agent = a.ProjectID, a.ProjectName, a.Name
-	case s.ProjectID != "":
-		p, err := c.core.GetProject(ctx, s.OrgID, s.ProjectID)
-		if err != nil {
-			return store.Scope{}, lookupErr("project", err)
-		}
-		r.Names.Project = p.Name
-	}
-	if s.EnvironmentID != "" {
-		envs, err := c.core.ListEnvironments(ctx, s.OrgID)
-		if err != nil {
-			return store.Scope{}, lookupErr("environments", err)
-		}
-		i := slices.IndexFunc(envs, func(e modkit.Environment) bool { return e.ID == s.EnvironmentID })
-		if i < 0 {
-			return store.Scope{}, tracesv1.ErrNotFound
-		}
-		r.Names.Environment = envs[i].Name
-	}
-	return r, nil
-}
-
-// lookupErr maps the core's ErrNotFound to the capability's.
-func lookupErr(what string, err error) error {
-	if errors.Is(err, modkit.ErrNotFound) {
-		return fmt.Errorf("%s: %w", what, tracesv1.ErrNotFound)
-	}
-	return fmt.Errorf("get %s: %w", what, err)
-}
-
-func (c capability) QueryTraces(ctx context.Context, s tracesv1.Scope, q tracesv1.TraceQuery) (*tracesv1.TracePage, error) {
-	r, err := c.resolve(ctx, s)
-	if err != nil {
-		return nil, err
-	}
-	return c.traces.QueryTraces(ctx, r, q)
-}
-
-func (c capability) QueryTraceSpans(ctx context.Context, s tracesv1.Scope, traceID string, q tracesv1.SpanQuery) (*tracesv1.SpanPage, error) {
-	r, err := c.resolve(ctx, s)
-	if err != nil {
-		return nil, err
-	}
-	return c.traces.QueryTraceSpans(ctx, r, traceID, q)
-}
-
-func (c capability) GetSpanDetails(ctx context.Context, s tracesv1.Scope, traceID, spanID string) (*tracesv1.SpanDetails, error) {
-	r, err := c.resolve(ctx, s)
-	if err != nil {
-		return nil, err
-	}
-	return c.traces.GetSpanDetails(ctx, r, traceID, spanID)
 }

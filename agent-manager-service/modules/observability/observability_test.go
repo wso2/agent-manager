@@ -33,7 +33,6 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
-	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/tracesv1"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/store"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/store/clickhouse"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/store/memory"
@@ -166,7 +165,7 @@ func TestListTracesPage(t *testing.T) {
 	}
 	at := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
 	for i := range 3 {
-		traces.Add(scope, tracesv1.Trace{TraceID: fmt.Sprint(i), StartTime: at.Add(time.Duration(i) * time.Second)})
+		traces.Add(scope, store.Trace{TraceID: fmt.Sprint(i), StartTime: at.Add(time.Duration(i) * time.Second)})
 	}
 	h := handlers{core: fakeCore{}, traces: guarded{traces: traces}, log: slog.New(slog.DiscardHandler)}
 
@@ -205,13 +204,13 @@ func TestExportTraces(t *testing.T) {
 		Names: store.Names{Org: "acme", Project: "shop", Agent: "bot"},
 	}
 	at := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
-	spans := make([]tracesv1.SpanDetails, maxExportSpans+1)
+	spans := make([]store.SpanDetails, maxExportSpans+1)
 	for i := range spans {
-		spans[i] = tracesv1.SpanDetails{SpanID: fmt.Sprint(i), StartTime: at, Attributes: map[string]any{"i": i}}
+		spans[i] = store.SpanDetails{SpanID: fmt.Sprint(i), StartTime: at, Attributes: map[string]any{"i": i}}
 	}
-	traces.Add(scope, tracesv1.Trace{TraceID: "big", StartTime: at}, spans...)
-	late := tracesv1.SpanDetails{SpanID: "late", StartTime: at.Add(24 * time.Hour)}
-	traces.Add(scope, tracesv1.Trace{TraceID: "small", StartTime: at.Add(time.Second)}, spans[0], late)
+	traces.Add(scope, store.Trace{TraceID: "big", StartTime: at}, spans...)
+	late := store.SpanDetails{SpanID: "late", StartTime: at.Add(24 * time.Hour)}
+	traces.Add(scope, store.Trace{TraceID: "small", StartTime: at.Add(time.Second)}, spans[0], late)
 	h := handlers{core: fakeCore{}, traces: guarded{traces: traces}, log: slog.New(slog.DiscardHandler)}
 
 	r := httptest.NewRequest(http.MethodGet, "/?project=shop&agent=bot&"+testWindow, nil)
@@ -250,8 +249,8 @@ func TestExportTraces(t *testing.T) {
 func TestUnencodableSpanIsA500(t *testing.T) {
 	traces := memory.New()
 	traces.Add(store.Scope{OrgID: "org-a", Names: store.Names{Org: "acme"}},
-		tracesv1.Trace{TraceID: "t"},
-		tracesv1.SpanDetails{SpanID: "s", Attributes: map[string]any{"score": math.NaN()}})
+		store.Trace{TraceID: "t"},
+		store.SpanDetails{SpanID: "s", Attributes: map[string]any{"score": math.NaN()}})
 	h := handlers{core: fakeCore{}, traces: guarded{traces: traces}, log: slog.New(slog.DiscardHandler)}
 	r := httptest.NewRequest(http.MethodGet, "/", nil)
 	r.SetPathValue("traceId", "t")
@@ -263,63 +262,30 @@ func TestUnencodableSpanIsA500(t *testing.T) {
 	}
 }
 
-func TestCapabilityRefusesAnotherOrganization(t *testing.T) {
-	q := capability{core: fakeCore{}, traces: guarded{traces: memory.New()}}
+func TestGuardedRefusesAnotherOrganization(t *testing.T) {
+	g := guarded{traces: memory.New()}
 	ctx := modkit.WithOrgID(context.Background(), "org-a")
-	foreign := tracesv1.Scope{OrgID: "org-b"}
+	foreign := store.Scope{OrgID: "org-b", Names: store.Names{Org: "other"}}
 	day := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
 
-	if _, err := q.QueryTraces(ctx, foreign, tracesv1.TraceQuery{StartTime: day}); !errors.Is(err, tracesv1.ErrForeignOrg) {
-		t.Errorf("QueryTraces = %v, want ErrForeignOrg", err)
+	if _, err := g.QueryTraces(ctx, foreign, store.TraceQuery{StartTime: day}); !errors.Is(err, errForeignOrg) {
+		t.Errorf("QueryTraces = %v, want errForeignOrg", err)
 	}
-	if _, err := q.QueryTraceSpans(ctx, foreign, "t", tracesv1.SpanQuery{}); !errors.Is(err, tracesv1.ErrForeignOrg) {
-		t.Errorf("QueryTraceSpans = %v, want ErrForeignOrg", err)
+	if _, err := g.QueryTraceSpans(ctx, foreign, "t", store.SpanQuery{}); !errors.Is(err, errForeignOrg) {
+		t.Errorf("QueryTraceSpans = %v, want errForeignOrg", err)
 	}
-	if _, err := q.GetSpanDetails(ctx, foreign, "t", "s"); !errors.Is(err, tracesv1.ErrForeignOrg) {
-		t.Errorf("GetSpanDetails = %v, want ErrForeignOrg", err)
+	if _, err := g.QuerySpansByTrace(ctx, foreign, []string{"t"}, store.SpanQuery{}); !errors.Is(err, errForeignOrg) {
+		t.Errorf("QuerySpansByTrace = %v, want errForeignOrg", err)
 	}
-	if _, err := q.QueryTraces(context.Background(), foreign, tracesv1.TraceQuery{}); !errors.Is(err, tracesv1.ErrForeignOrg) {
-		t.Errorf("QueryTraces with no org on ctx = %v, want ErrForeignOrg", err)
+	if _, err := g.GetSpanDetails(ctx, foreign, "t", "s"); !errors.Is(err, errForeignOrg) {
+		t.Errorf("GetSpanDetails = %v, want errForeignOrg", err)
 	}
-	own := tracesv1.Scope{OrgID: "org-a"}
-	if _, err := q.QueryTraces(ctx, own, tracesv1.TraceQuery{}); err != nil {
+	if _, err := g.QueryTraces(context.Background(), foreign, store.TraceQuery{}); !errors.Is(err, errForeignOrg) {
+		t.Errorf("QueryTraces with no org on ctx = %v, want errForeignOrg", err)
+	}
+	own := store.Scope{OrgID: "org-a", Names: store.Names{Org: "acme"}}
+	if _, err := g.QueryTraces(ctx, own, store.TraceQuery{}); err != nil {
 		t.Errorf("QueryTraces of the caller's org = %v, want nil", err)
-	}
-}
-
-func TestCapabilityResolvesIDsToNames(t *testing.T) {
-	traces := memory.New()
-	named := store.Scope{
-		OrgID: "org-a", ProjectID: "p1", AgentID: "a1", EnvironmentID: "e1",
-		Names: store.Names{Org: "acme", Project: "shop", Agent: "bot", Environment: "dev"},
-	}
-	traces.Add(named, tracesv1.Trace{TraceID: "t"}, tracesv1.SpanDetails{SpanID: "s"})
-	q := capability{core: fakeCore{}, traces: guarded{traces: traces}}
-	ctx := modkit.WithOrgID(context.Background(), "org-a")
-
-	for _, s := range []tracesv1.Scope{
-		{OrgID: "org-a"},
-		{OrgID: "org-a", ProjectID: "p1"},
-		{OrgID: "org-a", AgentID: "a1"},
-		{OrgID: "org-a", ProjectID: "p1", AgentID: "a1", EnvironmentID: "e1"},
-	} {
-		page, err := q.QueryTraces(ctx, s, tracesv1.TraceQuery{})
-		if err != nil || len(page.Traces) != 1 {
-			t.Errorf("QueryTraces(%+v) = %v, %v; want the trace", s, page, err)
-		}
-	}
-	if _, err := q.GetSpanDetails(ctx, tracesv1.Scope{OrgID: "org-a", AgentID: "a1"}, "t", "s"); err != nil {
-		t.Errorf("GetSpanDetails by agent ID = %v, want nil", err)
-	}
-	for _, s := range []tracesv1.Scope{
-		{OrgID: "org-a", ProjectID: "nosuch"},
-		{OrgID: "org-a", AgentID: "nosuch"},
-		{OrgID: "org-a", ProjectID: "p2", AgentID: "a1"},
-		{OrgID: "org-a", EnvironmentID: "nosuch"},
-	} {
-		if _, err := q.QueryTraces(ctx, s, tracesv1.TraceQuery{}); !errors.Is(err, tracesv1.ErrNotFound) {
-			t.Errorf("QueryTraces(%+v) = %v, want ErrNotFound", s, err)
-		}
 	}
 }
 
@@ -450,7 +416,7 @@ func TestMemoryStoreDeletesOnlyThatAgent(t *testing.T) {
 	day := time.Date(2026, 11, 1, 1, 0, 0, 0, time.UTC)
 	add := func(org, agent, trace string) {
 		m.Add(store.Scope{OrgID: org, AgentID: agent, Names: store.Names{Org: org, Agent: agent}},
-			tracesv1.Trace{TraceID: trace, StartTime: day})
+			store.Trace{TraceID: trace, StartTime: day})
 	}
 	add("org-a", "agent-1", "a1")
 	add("org-a", "agent-2", "a2")
@@ -463,7 +429,7 @@ func TestMemoryStoreDeletesOnlyThatAgent(t *testing.T) {
 		org, agent string
 		want       int
 	}{{"org-a", "agent-1", 0}, {"org-a", "agent-2", 1}, {"org-b", "agent-1", 1}} {
-		page, err := m.QueryTraces(ctx, store.Scope{OrgID: tc.org, AgentID: tc.agent, Names: store.Names{Org: tc.org, Agent: tc.agent}}, tracesv1.TraceQuery{})
+		page, err := m.QueryTraces(ctx, store.Scope{OrgID: tc.org, AgentID: tc.agent, Names: store.Names{Org: tc.org, Agent: tc.agent}}, store.TraceQuery{})
 		if err != nil || page.Total != tc.want {
 			t.Errorf("%s/%s: %d traces, %v; want %d", tc.org, tc.agent, page.Total, err, tc.want)
 		}

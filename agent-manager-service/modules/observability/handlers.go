@@ -29,7 +29,6 @@ import (
 	"time"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
-	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/tracesv1"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/store"
 )
 
@@ -152,7 +151,7 @@ func (h handlers) listTraces(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, r, err)
 		return
 	}
-	page, err := h.traces.QueryTraces(r.Context(), s, tracesv1.TraceQuery{
+	page, err := h.traces.QueryTraces(r.Context(), s, store.TraceQuery{
 		StartTime: window.start, EndTime: window.end, Limit: window.limit, SortOrder: window.sort,
 	})
 	if err != nil {
@@ -178,7 +177,7 @@ func (h handlers) exportTraces(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
-	page, err := h.traces.QueryTraces(ctx, s, tracesv1.TraceQuery{
+	page, err := h.traces.QueryTraces(ctx, s, store.TraceQuery{
 		StartTime: window.start, EndTime: window.end, Limit: window.limit, SortOrder: window.sort,
 	})
 	if err != nil {
@@ -195,7 +194,7 @@ func (h handlers) exportTraces(w http.ResponseWriter, r *http.Request) {
 		for _, t := range batch {
 			ids = append(ids, t.TraceID)
 		}
-		pages, err := h.traces.QuerySpansByTrace(ctx, s, ids, tracesv1.SpanQuery{
+		pages, err := h.traces.QuerySpansByTrace(ctx, s, ids, store.SpanQuery{
 			StartTime: window.start, EndTime: window.end, Limit: maxExportSpans, SortOrder: "asc", IncludeAttributes: true,
 		})
 		if err != nil {
@@ -207,11 +206,11 @@ func (h handlers) exportTraces(w http.ResponseWriter, r *http.Request) {
 		for _, t := range batch {
 			spans := pages[t.TraceID]
 			if spans == nil {
-				spans = &tracesv1.SpanPage{}
+				spans = &store.SpanPage{}
 			}
 			full := FullTrace{TraceOverview: overview(t), Spans: make([]Span, 0, len(spans.Spans))}
 			for _, sp := range spans.Spans {
-				full.Spans = append(full.Spans, toSpan(t.TraceID, tracesv1.SpanDetails(sp)))
+				full.Spans = append(full.Spans, toSpan(t.TraceID, store.SpanDetails(sp)))
 			}
 			resp.SpansTruncated = resp.SpansTruncated || len(spans.Spans) < spans.Total
 			resp.Traces = append(resp.Traces, full)
@@ -240,7 +239,7 @@ func (h handlers) listSpans(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, r, err)
 		return
 	}
-	page, err := h.traces.QueryTraceSpans(r.Context(), s, r.PathValue("traceId"), tracesv1.SpanQuery{
+	page, err := h.traces.QueryTraceSpans(r.Context(), s, r.PathValue("traceId"), store.SpanQuery{
 		StartTime: window.start, EndTime: window.end, Limit: window.limit, SortOrder: window.sort,
 	})
 	if err != nil {
@@ -281,13 +280,13 @@ func (h handlers) getSpan(w http.ResponseWriter, r *http.Request) {
 }
 
 // tracePagination is a trace page's size and total; this module never stops a search early.
-func tracePagination(w window, page *tracesv1.TracePage) TracePagination {
+func tracePagination(w window, page *store.TracePage) TracePagination {
 	total := page.Total
 	return TracePagination{Limit: w.limit, Total: &total}
 }
 
 // overview is a trace's list entry.
-func overview(t tracesv1.Trace) TraceOverview {
+func overview(t store.Trace) TraceOverview {
 	return TraceOverview{
 		TraceID: t.TraceID, RootSpanID: t.RootSpanID, RootSpanName: t.RootSpanName,
 		RootSpanKind: spanKind(t.RootSpanName),
@@ -297,7 +296,7 @@ func overview(t tracesv1.Trace) TraceOverview {
 }
 
 // toSpan is a span with its attributes, in the observer's shape.
-func toSpan(traceID string, d tracesv1.SpanDetails) Span {
+func toSpan(traceID string, d store.SpanDetails) Span {
 	span := Span{
 		TraceID: traceID, SpanID: d.SpanID, ParentSpanID: d.ParentSpanID, Name: d.SpanName,
 		StartTime: d.StartTime, EndTime: d.EndTime, DurationInNanos: d.DurationNs, Kind: d.Kind,
@@ -318,11 +317,11 @@ func (h handlers) fail(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
 	case errors.As(err, &se):
 		writeError(w, se.status, se.msg)
-	case errors.Is(err, tracesv1.ErrNotFound):
+	case errors.Is(err, store.ErrNotFound):
 		writeError(w, http.StatusNotFound, "trace or span not found")
-	case errors.Is(err, tracesv1.ErrMissingOrg):
+	case errors.Is(err, store.ErrMissingOrg):
 		writeError(w, http.StatusUnauthorized, "the request has no organization")
-	case errors.Is(err, tracesv1.ErrForeignOrg):
+	case errors.Is(err, errForeignOrg):
 		writeError(w, http.StatusForbidden, "the scope is not the caller's organization")
 	default:
 		h.log.ErrorContext(r.Context(), "observability: trace read failed",
@@ -376,7 +375,7 @@ func formatTime(t time.Time) string {
 	return t.UTC().Format(time.RFC3339Nano)
 }
 
-func isError(s *tracesv1.SpanStatus) bool {
+func isError(s *store.SpanStatus) bool {
 	return s != nil && strings.EqualFold(s.Code, "error")
 }
 

@@ -33,7 +33,7 @@ Both call `cli.Main`, so they share every command. The Dockerfile builds one or 
 | Core | Modules |
 |---|---|
 | Organizations (the token's; the core keeps only their rows, and sets up the trial org at startup with file sign-in), projects, environments, the agent registry | The AI Gateway (`ai-gateway`): gateways, LLM and MCP proxies, A2A, agent API keys, agent identity pages |
-| Users, roles and RBAC, the permission registry | `observability`: traces, and the `traces.query/v1` capability (no trace data yet, see above) |
+| Users, roles and RBAC, the permission registry | `observability`: traces (no trace data yet, see above) |
 | Audit log, settings, secrets, agent tokens and JWKS | The AI Hub (`ai-hub`, optional): subscription plans and subscriptions, copied in from a developer portal and synced to the gateways |
 | HTTP edge and authentication, the module host, migrations, hooks and events, workload credentials, the embedded console shell | Later: evaluation, agent identity, A2A and other product areas as they are split out |
 
@@ -527,7 +527,6 @@ Capabilities today:
 | `llm.proxy/v1` (`modkit/contracts/llmv1`) | 1 | `ai-gateway` | `ValidateProviders` | none in this repository |
 | `mcp.proxy/v1` (`modkit/contracts/mcpv1`) | 1 | `ai-gateway` | `ValidateProxies` | none in this repository |
 | `subscription.plans/v1` (`modkit/contracts/subplanv1`) | 1 | `ai-hub` | `ListPlans(org)` and `GetPlan(org, id)`: plans, deprecated ones included (`Deprecated`), with their conditions and the single throttle limit older gateways read. `ListSubscriptions(org, kind, handle)` and `GetSubscription(org, id)`: subscriptions to an artifact (an MCP proxy, kind `Mcp`), with their keys. `SubscribedPlanIDs(org, kind, handles)`: the plans a subscription to those artifacts is on, without reading any key. `SubscriptionChangeEvent()`: the event published with a `SubscriptionChange` (`ai-hub.subscription_changed`). `CountOffersWith(counter)`: the consumer hands over its count of the MCP proxies offering a plan, which the plan reports as its usage | `ai-gateway`: the subscriptions, and the plans they are on, that its controllers pull on connect, and, on the subscription change event it subscribes to, what it pushes to the organization's gateways: the subscription's plan, then the subscription. A plan change alone is not pushed. It refuses to add a deprecated plan to an MCP proxy. It hands over its count of offers on every activation. The dependency runs one way (the gateway lists it as `Optional`); AI Hub depends on no gateway, since two modules that list each other's capabilities form a cycle the host refuses. |
-| `traces.query/v1` (`modkit/contracts/tracesv1`) | 1 | `observability` | `QueryTraces`, `QueryTraceSpans` and `GetSpanDetails`, for a `Scope` of IDs (organization required; project, agent and environment optional). Each refuses a `Scope` of another organization than the ctx's with `ErrForeignOrg`, and answers an unknown project, agent or environment with `ErrNotFound`. | none in this repository |
 
 ## Testing
 
