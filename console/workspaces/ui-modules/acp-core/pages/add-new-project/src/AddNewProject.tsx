@@ -89,12 +89,10 @@ export const AddNewProject: React.FC = () => {
       onSuccess: () => {
         resetDirty();
         clearErrors();
+        // Back to Home, where the new project is ready for its first agent.
         allowNavigation(() => navigate(generatePath(
-          absoluteRouteMap.children.org.children.projects.path,
-          {
-            orgId: params.orgName ?? '',
-            projectId: formData.name,
-          }
+          absoluteRouteMap.children.org.children.home.path,
+          { orgId: params.orgName ?? '' }
         )));
       },
       onError: (e: unknown) => {
