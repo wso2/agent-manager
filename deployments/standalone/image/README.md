@@ -52,7 +52,7 @@ Both `amp-init` and `amp-api` run this image. The other images can be replaced t
 
 If you write your own Dockerfile instead, the Compose bundle (and the Helm chart) expect:
 
-- `amp` on the `PATH`, and an entrypoint that runs `amp` with the container's arguments (the stack passes `serve --migrate` and `init …`).
+- `amp` on the `PATH`, and an entrypoint that runs `amp` with the container's arguments (the stack passes `serve` and `init …`).
 - The process running as uid `1000`, gid `1000`, with `/var/lib/agent-manager` writable by it (`AMP_DATA_DIR`). Files the stack generates are owned by that user.
 - Ports `8080` (API and console) and `9243` (the AI Gateway's connection).
 - CA certificates in the base image's trust store.

@@ -161,21 +161,6 @@ func assertBaselineKeys(t *testing.T, gormDB *gorm.DB) {
 	assert.Error(t, insertUsage("not json"), "JSON is validated")
 }
 
-func TestWaitForBaseline(t *testing.T) {
-	dsn := "file:" + filepath.Join(t.TempDir(), "amp.db") + "?_pragma=foreign_keys(1)&_txlock=immediate"
-	gormDB, err := gorm.Open(sqlitedialect.Open(dsn), &gorm.Config{Logger: logger.Discard})
-	require.NoError(t, err)
-
-	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
-	defer cancel()
-	err = waitFor(ctx, gormDB, "001", 20*time.Millisecond)
-	require.ErrorIs(t, err, context.DeadlineExceeded)
-	assert.Contains(t, err.Error(), "latest applied: none")
-
-	require.NoError(t, MigrateBaseline(gormDB, config.DBDriverSQLite))
-	assert.NoError(t, waitFor(context.Background(), gormDB, "001", 20*time.Millisecond))
-}
-
 func TestHasHistory(t *testing.T) {
 	dsn := "file:" + filepath.Join(t.TempDir(), "amp.db") + "?_pragma=foreign_keys(1)&_txlock=immediate"
 	gormDB, err := gorm.Open(sqlitedialect.Open(dsn), &gorm.Config{Logger: logger.Discard})

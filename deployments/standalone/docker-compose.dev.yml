@@ -9,7 +9,7 @@ services:
     build:
       context: ../../agent-manager-service
       dockerfile: Dockerfile.dev
-    # Fixed name: `make dev-migrate` and agent-manager-service/Makefile exec into it.
+    # Fixed name, so `docker exec agent-manager-service` reaches it.
     container_name: agent-manager-service
     # air builds as root; the service runs as 1000:1000 like the release image,
     # so `make up` can read the keys, database and certs this leaves behind.

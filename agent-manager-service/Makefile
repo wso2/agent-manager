@@ -189,8 +189,3 @@ codegenfmt-check:
       exit 1; \
     fi
 
-.PHONY: dev-migrate
-dev-migrate: ## Run database migrations (in the compose container, which holds the SQLite volume)
-	@echo "🗄️  Running database migrations..."
-	@docker exec agent-manager-service sh -c 'go build -mod=readonly -o /tmp/amp-migrate ./cmd/amp && su-exec 1000:1000 /tmp/amp-migrate migrate'
-	@echo "✅ Migrations completed"

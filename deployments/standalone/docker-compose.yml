@@ -138,7 +138,7 @@ services:
   # what remains here is what only Compose knows.
   amp-api:
     image: ${AMP_API_IMAGE:-amp-api:lite}
-    command: ["serve", "--migrate"]
+    command: ["serve"]
     ports:
       - "${AMP_API_PORT:-9000}:8080"
       - "${AMP_INTERNAL_PORT:-9243}:9243"

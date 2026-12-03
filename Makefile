@@ -1,4 +1,4 @@
-.PHONY: help amp-release-dry-run tools setup setup-colima up-core down-core reset-core up-observability dev-up-observability smoke smoke-core smoke-observability observability-store-setup setup-console-local setup-console-local-force up down logs reset dev-up dev-down dev-restart dev-rebuild dev-logs dev-migrate thunder-restart thunder-reset teardown db-connect service-logs service-shell console-logs console stop-console gen-instrumentation-contract check-contract-drift e2e-test security-test security-test-static security-test-live
+.PHONY: help amp-release-dry-run tools setup setup-colima up-core down-core reset-core up-observability dev-up-observability smoke smoke-core smoke-observability observability-store-setup setup-console-local setup-console-local-force up down logs reset dev-up dev-down dev-restart dev-rebuild dev-logs thunder-restart thunder-reset teardown db-connect service-logs service-shell console-logs console stop-console gen-instrumentation-contract check-contract-drift e2e-test security-test security-test-static security-test-live
 
 # Default target
 help:
@@ -36,7 +36,6 @@ help:
 	@echo "  make dev-logs                - Tail stack logs"
 	@echo "  make console                 - Start (or restart) the console dev server on :3000 (BACKGROUND=true to detach)"
 	@echo "  make stop-console            - Stop the console dev server"
-	@echo "  make dev-migrate             - Run database migrations (air also migrates on every start)"
 	@echo ""
 	@echo "⚡ ThunderID:"
 	@echo "  make thunder-restart    - Restart ThunderID"
@@ -280,9 +279,6 @@ dev-rebuild:
 
 dev-logs:
 	@$(DEV_COMPOSE) logs -f
-
-dev-migrate:
-	@cd agent-manager-service && make dev-migrate
 
 # ThunderID
 thunder-restart:

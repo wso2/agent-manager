@@ -52,8 +52,7 @@ var errUsage = errors.New("usage")
 
 const usage = `Usage: %[1]s [--config amp.yaml] <command>
 
-  %[1]s serve [--migrate] [--wait-for-migrations]   run the API server
-  %[1]s migrate                                      apply the core's and every compiled-in module's migrations
+  %[1]s serve                                        run the API server; on SQLite it first migrates the database
   %[1]s init <component> <dir> [<component> <dir>...]
                                                      write a component's configuration into dir and exit;
                                                      components: secrets, thunder, fileauth, and those
@@ -77,7 +76,7 @@ Module changes take effect on running servers within seconds, without a restart.
 Settings come from the environment and, for anything it leaves unset, from the
 configuration file: --config, else $AMP_CONFIG, else ./amp.yaml if present.
 A modules: list there (or $AMP_MODULES) is applied by the server at boot.
-The flags of earlier releases (-migrate, -server=false, -init-thunder=DIR, ...) still work.
+The -init-thunder=DIR, -init-gateway=DIR and -init-fileauth=DIR flags of earlier releases still work.
 `
 
 // Main runs the command line. distribution names the binary; defaultModules
@@ -117,12 +116,6 @@ func run(distribution string, args []string) error {
 	switch args[0] {
 	case "serve":
 		return serve(args[1:], path)
-	case "migrate":
-		if len(args) > 1 {
-			return errUsage
-		}
-		runApp(app.Options{Migrate: true})
-		return nil
 	case "init":
 		return initCmd(args[1:])
 	case "module", "modules":
@@ -164,12 +157,9 @@ func configFlag(args []string) ([]string, string, error) {
 	return args, "", nil
 }
 
-// legacy keeps the flags of earlier releases working: no subcommand serves.
+// legacy keeps the init flags of earlier releases working: no subcommand serves.
 func legacy(args []string, configPath string) error {
 	fs := flag.NewFlagSet("amp", flag.ContinueOnError)
-	serverFlag := fs.Bool("server", true, "start the http Server")
-	migrateFlag := fs.Bool("migrate", false, "migrate the database")
-	waitFlag := fs.Bool("wait-for-migrations", false, "wait until the database migrations are applied")
 	initThunderDir := fs.String("init-thunder", "", "write ThunderID's configuration into this directory and exit")
 	initGatewayDir := fs.String("init-gateway", "", "write the AI Gateway's configuration into this directory and exit")
 	initFileAuthDir := fs.String("init-fileauth", "", "write the file-based sign-in user file into this directory and exit")
@@ -186,21 +176,18 @@ func legacy(args []string, configPath string) error {
 	if err := prepareServer(configPath); err != nil {
 		return err
 	}
-	runApp(app.Options{Server: *serverFlag, Migrate: *migrateFlag, WaitForMigrations: *waitFlag})
+	runApp(app.Options{Server: true})
 	return nil
 }
 
 func serve(args []string, configPath string) error {
-	fs := flag.NewFlagSet("serve", flag.ContinueOnError)
-	migrate := fs.Bool("migrate", false, "apply pending core and module migrations before serving")
-	wait := fs.Bool("wait-for-migrations", false, "wait until another process has applied this build's migrations")
-	if err := fs.Parse(args); err != nil || fs.NArg() > 0 {
+	if len(args) > 0 {
 		return errUsage
 	}
 	if err := prepareServer(configPath); err != nil {
 		return err
 	}
-	runApp(app.Options{Server: true, Migrate: *migrate, WaitForMigrations: *wait})
+	runApp(app.Options{Server: true})
 	return nil
 }
 
