@@ -47,6 +47,7 @@ import {
   updateMCPProxy,
 } from "../apis/mcp-proxies";
 import { useApiMutation, useApiQuery } from "../../shared/react-query-notifications";
+import { gatewaysWithEnvironments } from "./gateways";
 import { useUIModulePresent } from "../../shared/useUIModulePresent";
 
 export function useListMCPProxies(
@@ -72,7 +73,10 @@ export function useCreateMCPProxy() {
   >({
     action: { verb: "create", target: "mcp server" },
     mutationFn: ({ params, body }) =>
-      createMCPProxy(params, documentFromProxy(body), getToken).then(proxyFromDocument),
+      Promise.all([
+        createMCPProxy(params, documentFromProxy(body), getToken),
+        gatewaysWithEnvironments(params.orgName, getToken),
+      ]).then(([doc, gateways]) => proxyFromDocument(doc, gateways)),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["mcp-proxies"] });
     },
@@ -84,7 +88,11 @@ export function useGetMCPProxy(params: GetMCPProxyPathParams) {
   const { getToken } = useAuthHooks();
   return useApiQuery<MCPProxy>({
     queryKey: ["mcp-proxy", params],
-    queryFn: () => getMCPProxy(params, getToken).then(proxyFromDocument),
+    queryFn: () =>
+      Promise.all([
+        getMCPProxy(params, getToken),
+        gatewaysWithEnvironments(params.orgName, getToken),
+      ]).then(([doc, gateways]) => proxyFromDocument(doc, gateways)),
     enabled: gatewayPresent && !!params.orgName && !!params.proxyId,
   });
 }
@@ -110,8 +118,10 @@ export function useUpdateMCPProxy() {
   >({
     action: { verb: "update", target: "mcp server" },
     mutationFn: ({ params, body }) =>
-      updateMCPProxy(params, updateDocumentFromProxy(params.proxyId, body), getToken)
-        .then(proxyFromDocument),
+      Promise.all([
+        updateMCPProxy(params, updateDocumentFromProxy(params.proxyId, body), getToken),
+        gatewaysWithEnvironments(params.orgName, getToken),
+      ]).then(([doc, gateways]) => proxyFromDocument(doc, gateways)),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["mcp-proxies"] });
       queryClient.invalidateQueries({ queryKey: ["mcp-proxy"] });

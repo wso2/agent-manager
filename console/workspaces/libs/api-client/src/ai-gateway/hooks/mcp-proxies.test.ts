@@ -41,6 +41,8 @@ vi.mock("../apis/mcp-proxies", async (importOriginal) => ({
   updateMCPProxy: vi.fn(),
   listAvailableMCPPolicies: vi.fn(),
 }));
+// The organization's gateways name each endpoint's environments; these documents have no endpoints.
+vi.mock("./gateways", () => ({ gatewaysWithEnvironments: vi.fn(async () => []) }));
 vi.mock("../apis/mcp-proxy-scopes", async (importOriginal) => ({
   // The document conversions stay real; only the requests are mocked.
   ...(await importOriginal<object>()),

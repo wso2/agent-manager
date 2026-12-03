@@ -18,6 +18,7 @@
 
 import type {
   CreateMCPProxyPathParams,
+  GatewayResponse,
   DeleteMCPProxyPathParams,
   FetchMCPProxyServerInfoPathParams,
   GetMCPProxyPathParams,
@@ -29,6 +30,10 @@ import type {
   MCPProxy,
   MCPProxyDocument,
   MCPProxyDocumentList,
+  MCPProxyEndpoint,
+  MCPProxyEndpointSpec,
+  MCPEndpointEnvironment,
+  MCPGatewayPlacement,
   MCPProxyListResponse,
   MCPProxySpec,
   MCPProxyUpdateSpec,
@@ -167,8 +172,48 @@ export async function fetchMCPProxyServerInfo(
 
 // The UI works on a flat proxy; these convert it to and from the document the API serves.
 
-export function proxyFromDocument(doc: MCPProxyDocument): MCPProxy {
+/**
+ * The UI's endpoint: the document's endpoint plus where it is placed (status.gateways) and the
+ * environment each of its gateways belongs to. The API carries no environments; the console
+ * derives them from `gateways`, as the server does, so the pages that pick an agent's
+ * environment keep working. A gateway the caller cannot see contributes no environment.
+ */
+function endpointFromDocument(
+  endpoint: MCPProxyEndpointSpec,
+  placed: MCPGatewayPlacement[],
+  envOfGateway: (gatewayId: string) => string | undefined,
+): MCPProxyEndpoint {
+  const placements = placed.filter((p) => p.endpoint === endpoint.id);
+  const deployed = new Set(
+    placements.filter((p) => p.status === "DEPLOYED").map((p) => p.gatewayId),
+  );
+  const environments: MCPEndpointEnvironment[] = [];
+  (endpoint.gateways ?? []).forEach((gatewayId) => {
+    const environmentUuid = envOfGateway(gatewayId);
+    if (!environmentUuid) return;
+    environments.push({
+      environmentUuid,
+      gatewayId,
+      deploymentStatus: deployed.has(gatewayId) ? "Deployed" : "Undeployed",
+    });
+  });
+  return { ...endpoint, placements, environments };
+}
+
+/**
+ * The flat proxy the pages use. `gateways` (the organization's gateways, with their
+ * environments) lets each endpoint report the environments its gateways belong to; without it
+ * the endpoints carry no environments.
+ */
+export function proxyFromDocument(
+  doc: MCPProxyDocument,
+  gateways: Pick<GatewayResponse, "uuid" | "environments">[] = [],
+): MCPProxy {
   const { metadata, spec } = doc;
+  const envByGateway = new Map(
+    gateways.map((gw) => [gw.uuid, gw.environments?.[0]?.id || undefined]),
+  );
+  const placed = doc.status?.gateways ?? [];
   return {
     id: metadata.name,
     name: spec.displayName,
@@ -178,7 +223,9 @@ export function proxyFromDocument(doc: MCPProxyDocument): MCPProxy {
     vhost: spec.vhost,
     mcpSpecVersion: spec.mcpSpecVersion,
     inCatalog: spec.inCatalog,
-    endpoints: spec.endpoints,
+    endpoints: spec.endpoints?.map((endpoint) =>
+      endpointFromDocument(endpoint, placed, (id) => envByGateway.get(id)),
+    ),
     subscriptionPlans: spec.subscriptionPlans,
     projectName: spec.projectName,
     createdBy: doc.status?.createdBy,
@@ -215,6 +262,14 @@ export function proxyListFromDocuments(list: MCPProxyDocumentList): MCPProxyList
   };
 }
 
+/** The endpoint as the document carries it: its read-only environments and placements dropped. */
+function endpointSpec(endpoint: MCPProxyEndpoint): MCPProxyEndpointSpec {
+  const spec: MCPProxyEndpoint = { ...endpoint };
+  delete spec.environments;
+  delete spec.placements;
+  return spec;
+}
+
 export function documentFromProxy(body: MCPProxy): MCPProxyDocument {
   // Spelled out rather than spread: the record fields move to metadata, and a key that never
   // reaches the spec must be a decision here, not a leftover. The round-trip test holds it.
@@ -230,7 +285,10 @@ export function documentFromProxy(body: MCPProxy): MCPProxyDocument {
   };
   // An absent endpoints key leaves the stored endpoints alone; an empty one clears them. The
   // offered plans work the same way: absent keeps them, [] offers none.
-  if (body.endpoints !== undefined) spec.endpoints = body.endpoints;
+  // The environments and placements on an endpoint are read only: the document names gateways.
+  if (body.endpoints !== undefined) {
+    spec.endpoints = body.endpoints.map(endpointSpec);
+  }
   if (body.subscriptionPlans !== undefined) spec.subscriptionPlans = body.subscriptionPlans;
   return { apiVersion: API_VERSION, kind: KIND, metadata: { name: body.id }, spec };
 }

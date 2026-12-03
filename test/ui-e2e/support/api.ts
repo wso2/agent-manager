@@ -175,7 +175,7 @@ export class AmpApi {
           id: 'primary',
           // An address, not a name: the server checks that the upstream host resolves. Nothing calls it.
           upstream: { main: { url: 'https://1.1.1.1/mcp' } },
-          environments: [{ environmentUuid: target.envUuid, gatewayId: target.gatewayId }],
+          gateways: [target.gatewayId],
         }],
         subscriptionPlans: plans,
       },

@@ -74,7 +74,7 @@ describe("deriveEndpointHandle", () => {
 });
 
 describe("draftToEndpoint", () => {
-  it("builds a new endpoint with default security and per-environment gateways", () => {
+  it("builds a new endpoint with default security and the gateway picked for each environment", () => {
     const endpoint = draftToEndpoint(
       draft({
         name: " Primary ",
@@ -106,7 +106,7 @@ describe("draftToEndpoint", () => {
       mcpSpecVersions: ["2025-06-18"],
       policies: undefined,
       security: DEFAULT_ENDPOINT_SECURITY,
-      environments: [{ environmentUuid: "env-dev", gatewayId: "gw-1" }],
+      gateways: ["gw-1"],
     });
   });
 

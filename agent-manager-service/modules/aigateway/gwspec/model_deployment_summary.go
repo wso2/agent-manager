@@ -26,6 +26,8 @@ type DeploymentSummary struct {
 	GatewayId string `json:"gatewayId"`
 	// Gateway name/identifier
 	GatewayName string `json:"gatewayName"`
+	// Id of the MCP proxy endpoint placed on this gateway. Set for MCP proxies only.
+	Endpoint *string `json:"endpoint,omitempty"`
 	// The status a user is shown for the provider on the gateway. In the catalog, which lists live deployments only, DEPLOYING means the provider is live and a redeploy is queued.
 	Status string `json:"status"`
 	// Gateway virtual host
@@ -132,6 +134,38 @@ func (o *DeploymentSummary) SetGatewayName(v string) {
 	o.GatewayName = v
 }
 
+// GetEndpoint returns the Endpoint field value if set, zero value otherwise.
+func (o *DeploymentSummary) GetEndpoint() string {
+	if o == nil || IsNil(o.Endpoint) {
+		var ret string
+		return ret
+	}
+	return *o.Endpoint
+}
+
+// GetEndpointOk returns a tuple with the Endpoint field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *DeploymentSummary) GetEndpointOk() (*string, bool) {
+	if o == nil || IsNil(o.Endpoint) {
+		return nil, false
+	}
+	return o.Endpoint, true
+}
+
+// HasEndpoint returns a boolean if a field has been set.
+func (o *DeploymentSummary) HasEndpoint() bool {
+	if o != nil && !IsNil(o.Endpoint) {
+		return true
+	}
+
+	return false
+}
+
+// SetEndpoint gets a reference to the given string and assigns it to the Endpoint field.
+func (o *DeploymentSummary) SetEndpoint(v string) {
+	o.Endpoint = &v
+}
+
 // GetStatus returns the Status field value
 func (o *DeploymentSummary) GetStatus() string {
 	if o == nil {
@@ -203,6 +237,9 @@ func (o DeploymentSummary) ToMap() (map[string]interface{}, error) {
 	}
 	toSerialize["gatewayId"] = o.GatewayId
 	toSerialize["gatewayName"] = o.GatewayName
+	if !IsNil(o.Endpoint) {
+		toSerialize["endpoint"] = o.Endpoint
+	}
 	toSerialize["status"] = o.Status
 	if !IsNil(o.Vhost) {
 		toSerialize["vhost"] = o.Vhost

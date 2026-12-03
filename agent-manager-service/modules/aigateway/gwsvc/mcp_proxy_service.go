@@ -249,6 +249,12 @@ func (s *MCPProxyService) Create(ctx context.Context, orgUUID, createdBy string,
 		return nil, fmt.Errorf("%w: proxy id must be kebab-case (lowercase letters, digits, single hyphens) and at most 100 characters", httpx.ErrInvalidInput)
 	}
 
+	if len(req.Endpoints) == 0 {
+		return nil, fmt.Errorf("%w: at least one endpoint is required", httpx.ErrInvalidInput)
+	}
+	if err := s.resolveMCPEndpointGateways(orgUUID, req.Endpoints); err != nil {
+		return nil, err
+	}
 	if err := validateMCPEndpoints(req.Endpoints); err != nil {
 		return nil, err
 	}
@@ -330,7 +336,9 @@ func (s *MCPProxyService) Create(ctx context.Context, orgUUID, createdBy string,
 	}
 
 	go s.ensureResourceServersForCurrentScopes(context.WithoutCancel(ctx), orgUUID, created)
-	return convertModelMCPProxyToSpec(created), nil
+	dto := convertModelMCPProxyToSpec(created)
+	s.reportMCPPlacement(ctx, orgUUID, created, dto)
+	return dto, nil
 }
 
 // List retrieves MCP proxies for an organization. With a nil projectUUID it returns
@@ -446,52 +454,7 @@ func (s *MCPProxyService) Get(ctx context.Context, orgUUID, proxyID string) (*gw
 		// per-environment view is the project route's.
 		dto.ProjectName = proxy.ProjectName
 	}
-	if dto != nil && s.deploymentRepo != nil {
-		// Deployments are keyed by each (endpoint, environment) artifact UUID (the proxy's
-		// and endpoint's own UUIDs are never deployed), so aggregate placed gateways across
-		// those artifacts and report each (endpoint, environment) binding's status in MCP's words.
-		gatewaySet := map[string]struct{}{}
-		// Map (endpoint index, env UUID) -> artifact UUID for status lookup.
-		artifactByEndpointEnv := map[uuid.UUID]map[string]uuid.UUID{}
-		for _, endpoint := range proxy.Endpoints {
-			byEnv := map[string]uuid.UUID{}
-			for _, ee := range endpoint.Environments {
-				byEnv[ee.EnvironmentUUID.String()] = ee.ArtifactUUID
-			}
-			artifactByEndpointEnv[endpoint.UUID] = byEnv
-		}
-		for i := range dto.Endpoints {
-			endpointDTO := &dto.Endpoints[i]
-			byEnv := artifactByEndpointEnv[proxy.Endpoints[i].UUID]
-			for j := range endpointDTO.Environments {
-				envBinding := &endpointDTO.Environments[j]
-				status := gwmodels.MCPDeploymentStatusUndeployed
-				artifactUUID := byEnv[envBinding.EnvironmentUUID]
-				if artifactUUID != uuid.Nil {
-					rows, err := s.deploymentRepo.StatusRecords(ctx, orgUUID, artifactUUID)
-					if err != nil {
-						s.logger.Warn("Failed to read the deployment status of an MCP proxy endpoint environment",
-							"proxyID", proxy.UUID, "endpoint", endpointDTO.ID, "environment", envBinding.EnvironmentUUID, "ouID", orgUUID, "error", err)
-					} else if row := gwmodels.ShownStatusRecord(rows); row != nil {
-						status = gwmodels.MCPDeploymentStatusOf(gwmodels.UserStatusOf(*row))
-						// One gateway per (artifact, environment) is the invariant, so the placed
-						// row names the binding's gateway.
-						if row.StatusDesired == gwmodels.DeploymentStatusDeployed {
-							gatewayID := row.GatewayUUID.String()
-							gatewaySet[gatewayID] = struct{}{}
-							envBinding.GatewayID = &gatewayID
-						}
-					}
-				}
-				envBinding.DeploymentStatus = status
-			}
-		}
-		gateways := make([]string, 0, len(gatewaySet))
-		for gatewayID := range gatewaySet {
-			gateways = append(gateways, gatewayID)
-		}
-		dto.Gateways = gateways
-	}
+	s.reportMCPPlacement(ctx, orgUUID, proxy, dto)
 	if dto != nil && proxy.ProjectUUID != nil {
 		dto.Endpoints = nil
 	}
@@ -529,6 +492,12 @@ func (s *MCPProxyService) Update(ctx context.Context, orgUUID, proxyID string, r
 	// Validate the endpoints outside the transaction so the placement check's DB reads and
 	// network lookups don't hold the row lock. Auth is encrypted inside the transaction because
 	// it may need to preserve the previously stored secret when the client omits it.
+	if len(req.Endpoints) == 0 {
+		return nil, fmt.Errorf("%w: at least one endpoint is required", httpx.ErrInvalidInput)
+	}
+	if err := s.resolveMCPEndpointGateways(orgUUID, req.Endpoints); err != nil {
+		return nil, err
+	}
 	if err := validateMCPEndpoints(req.Endpoints); err != nil {
 		return nil, err
 	}
@@ -693,7 +662,9 @@ func (s *MCPProxyService) Update(ctx context.Context, orgUUID, proxyID string, r
 	// Re-ensure resource servers now that bindings are live.
 	go s.ensureResourceServersForCurrentScopes(context.WithoutCancel(ctx), orgUUID, updated)
 
-	return convertModelMCPProxyToSpec(updated), nil
+	dto := convertModelMCPProxyToSpec(updated)
+	s.reportMCPPlacement(ctx, orgUUID, updated, dto)
+	return dto, nil
 }
 
 // Delete removes an MCP proxy by handle. MCP proxy mappings are deployable artifacts

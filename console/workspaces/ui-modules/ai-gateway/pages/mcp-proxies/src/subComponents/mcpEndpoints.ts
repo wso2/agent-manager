@@ -354,10 +354,10 @@ export function draftToEndpoint(
       : undefined,
     policies: prunePoliciesForCapabilities(existing?.policies, capabilities),
     security: existing?.security ?? DEFAULT_ENDPOINT_SECURITY,
-    environments: draft.environments.map((environmentUuid) => ({
-      environmentUuid,
-      gatewayId: draft.gatewayByEnv?.[environmentUuid],
-    })),
+    // The document names gateways; the server derives each one's environment.
+    gateways: draft.environments
+      .map((environmentUuid) => draft.gatewayByEnv?.[environmentUuid])
+      .filter((gatewayId): gatewayId is string => Boolean(gatewayId)),
   };
 }
 

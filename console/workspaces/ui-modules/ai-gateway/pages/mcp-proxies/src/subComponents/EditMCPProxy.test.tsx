@@ -107,6 +107,7 @@ const proxy = {
       capabilities: { tools: [{ name: "search" }], resources: [], prompts: [] },
       policies: [aclPolicy],
       security: { enabled: true, identity: { enabled: true } },
+      gateways: ["gw-dev"],
       environments: [{ environmentUuid: "env-dev", gatewayId: "gw-dev" }],
     },
   ],
@@ -235,7 +236,7 @@ describe("EditMCPProxy", () => {
       },
       policies: [aclPolicy],
       security: { enabled: true, identity: { enabled: true } },
-      environments: [{ environmentUuid: "env-dev", gatewayId: "gw-dev" }],
+      gateways: ["gw-dev"],
     });
     expect(await screen.findByTestId("location")).toHaveTextContent(
       "/org/acme/mcp-proxies/view/github",

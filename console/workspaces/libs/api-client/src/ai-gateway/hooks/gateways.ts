@@ -83,6 +83,26 @@ async function gatewayEnvironments(
   }
 }
 
+/**
+ * The organization's gateways with their environments, for a page that only needs to know which
+ * environment a gateway belongs to. A caller who cannot list gateways gets none.
+ */
+export async function gatewaysWithEnvironments(
+  orgName: string | undefined,
+  getToken: () => Promise<string>,
+): Promise<GatewayResponse[]> {
+  try {
+    const [list, environments] = await Promise.all([
+      listGateways({ orgName: orgName ?? "" }, undefined, getToken),
+      gatewayEnvironments(orgName, getToken),
+    ]);
+    return gatewayListFromDocuments(list, environments).gateways;
+  } catch (err) {
+    if ((err as { code?: string } | null)?.code === "FORBIDDEN") return [];
+    throw err;
+  }
+}
+
 export function useListGateways(
   params: ListGatewaysPathParams,
   query?: ListGatewaysQuery,

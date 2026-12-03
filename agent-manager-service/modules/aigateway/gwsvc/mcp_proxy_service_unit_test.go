@@ -466,6 +466,14 @@ func endpointBoundToGateway(gatewayID string) gwmodels.MCPProxyEndpointDTO {
 	return endpoint
 }
 
+// endpointOnGateways is an endpoint as a request names it: by its gateways, no environment.
+func endpointOnGateways(gatewayIDs ...string) gwmodels.MCPProxyEndpointDTO {
+	endpoint := endpointWith("https://93.184.216.34", nil)
+	endpoint.Environments = nil
+	endpoint.Gateways = gatewayIDs
+	return endpoint
+}
+
 // placementService wires only what validateMCPEndpointPlacement reads.
 func placementService(gwRepo gwrepo.GatewayRepository, depRepo gwrepo.DeploymentRepository) *MCPProxyService {
 	return &MCPProxyService{gatewayRepo: gwRepo, deploymentRepo: depRepo, logger: discardLogger()}
@@ -1484,11 +1492,14 @@ func TestValidateMCPEndpointPlacement_ExemptGatewaysWhateverTheEnvironmentUUIDSp
 // Validation refuses before the transaction opens, so the service needs no database.
 func TestMCPCreate_PrivateUpstreamOnManagedGatewayStillRejected(t *testing.T) {
 	managed := newGateway(t, gwmodels.GatewayRoleBoth, true)
+	managed.OUID = "org1"
 	svc := placementService(gatewayFixtureRepo(t, testMCPEnvUUID, []*gwmodels.Gateway{managed}), nil)
+	endpoint := endpointOnGateways(managed.UUID.String())
+	endpoint.Upstream.Main.URL = privateMCPUpstream
 
 	_, err := svc.Create(context.Background(), "org1", "user", &gwmodels.MCPProxyDTO{
 		ID: "weather", Name: "Weather", Version: "v1.0",
-		Endpoints: []gwmodels.MCPProxyEndpointDTO{privateUpstreamEndpoint("")},
+		Endpoints: []gwmodels.MCPProxyEndpointDTO{endpoint},
 	})
 
 	assert.ErrorIs(t, err, ssrf.ErrInvalidURL)

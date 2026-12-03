@@ -100,6 +100,13 @@ func gatewayFixtureRepo(t *testing.T, envUUID string, gateways []*gwmodels.Gatew
 			_, ok := byUUID[gatewayID]
 			return ok && environmentID == envUUID, nil
 		},
+		GetEnvironmentMappingsByGatewayIDFunc: func(gatewayID string) ([]gwmodels.GatewayEnvironmentMapping, error) {
+			gw, ok := byUUID[gatewayID]
+			if !ok {
+				return nil, nil
+			}
+			return []gwmodels.GatewayEnvironmentMapping{{GatewayUUID: gw.UUID, EnvironmentUUID: uuid.MustParse(envUUID)}}, nil
+		},
 	}
 	repo.WithTxFunc = func(*gorm.DB) gwrepo.GatewayRepository { return repo }
 	return repo

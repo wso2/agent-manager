@@ -33,7 +33,7 @@ import (
 // identity security when identity is set.
 func agCreateToolProxy(t *testing.T, a *routeAPI, handle string, identity bool, tools ...string) {
 	t.Helper()
-	body := agMCPProxyBody(handle, a.defaultEnv().String())
+	body := agMCPProxyBody(handle, agGatewayIn(t, a, a.defaultEnv().String()))
 	ep := body["spec"].(map[string]any)["endpoints"].([]any)[0].(map[string]any)
 	discovered := make([]any, 0, len(tools))
 	for _, tl := range tools {
@@ -119,7 +119,7 @@ func TestAGRoutesMCPProxyScopeRejections(t *testing.T) {
 	}{
 		{"create malformed json", http.MethodPost, base, "{", http.StatusBadRequest, "Invalid request body"},
 		{"create bad action", http.MethodPost, base, agScopeDoc("no spaces", nil), http.StatusBadRequest, "action must match"},
-		{"create wrong kind", http.MethodPost, base, agMCPProxyBody("read", a.defaultEnv().String()), http.StatusBadRequest, `kind must be "McpProxyScope"`},
+		{"create wrong kind", http.MethodPost, base, agMCPProxyBody("read", agGatewayIn(t, a, a.defaultEnv().String())), http.StatusBadRequest, `kind must be "McpProxyScope"`},
 		{"create no action", http.MethodPost, base, agScopeDoc("", nil), http.StatusBadRequest, "metadata.name is required"},
 		{"create undiscovered tool", http.MethodPost, base, agScopeDoc("write", map[string]any{"tools": []string{"drop_db"}}), http.StatusBadRequest, `tool "drop_db" is not among`},
 		{"create duplicate tool", http.MethodPost, base, agScopeDoc("write", map[string]any{"tools": []string{"get_forecast", "get_forecast"}}), http.StatusBadRequest, "duplicate tool"},
