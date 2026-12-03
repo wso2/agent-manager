@@ -118,10 +118,14 @@ func TestAGRoutesMCPProxyCreateRejectsBadRequests(t *testing.T) {
 		}, http.StatusBadRequest, "Bad request", "at least one endpoint"},
 		{"no upstream url", withEndpoint(func(ep map[string]any) { ep["upstream"] = map[string]any{} }), http.StatusBadRequest, "Bad request", "missing an upstream url"},
 		{"no gateways", withEndpoint(func(ep map[string]any) { delete(ep, "gateways") }), http.StatusBadRequest, "Bad request", "at least one gateway"},
-		{"invalid gateway id", withEndpoint(func(ep map[string]any) { ep["gateways"] = []any{"not-a-uuid"} }),
-			http.StatusBadRequest, "Bad request", "invalid gateway id"},
-		{"unknown gateway", withEndpoint(func(ep map[string]any) { ep["gateways"] = []any{"6f1c2f64-3f7e-4a52-9c1d-0b7a8e2d4c99"} }),
-			http.StatusBadRequest, "Bad request", "not found"},
+		{
+			"invalid gateway id", withEndpoint(func(ep map[string]any) { ep["gateways"] = []any{"not-a-uuid"} }),
+			http.StatusBadRequest, "Bad request", "invalid gateway id",
+		},
+		{
+			"unknown gateway", withEndpoint(func(ep map[string]any) { ep["gateways"] = []any{"6f1c2f64-3f7e-4a52-9c1d-0b7a8e2d4c99"} }),
+			http.StatusBadRequest, "Bad request", "not found",
+		},
 		{"already exists", agMCPProxyBody("taken", gatewayID), http.StatusConflict, `MCP proxy "taken" already exists`, ""},
 	}
 	for _, tc := range tests {

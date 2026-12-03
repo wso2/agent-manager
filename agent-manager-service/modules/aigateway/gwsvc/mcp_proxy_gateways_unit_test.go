@@ -18,6 +18,7 @@ package gwsvc
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -166,16 +167,26 @@ func TestReportMCPPlacement(t *testing.T) {
 			StatusRecordsForFunc: func(_ context.Context, _ string, artifacts []uuid.UUID) ([]gwmodels.DeploymentStatusRecord, error) {
 				assert.ElementsMatch(t, []uuid.UUID{devArtifact, prodArtifact}, artifacts)
 				return []gwmodels.DeploymentStatusRecord{
-					{ArtifactUUID: devArtifact, GatewayUUID: dev.UUID, Status: gwmodels.DeploymentStatusDeployed,
-						StatusDesired: gwmodels.DeploymentStatusDeployed, UpdatedAt: updated},
-					{ArtifactUUID: prodArtifact, GatewayUUID: prod.UUID, Status: gwmodels.DeploymentStatusUndeploying,
-						StatusDesired: gwmodels.DeploymentStatusUndeployed, UpdatedAt: updated},
+					{
+						ArtifactUUID:  devArtifact,
+						GatewayUUID:   dev.UUID,
+						Status:        gwmodels.DeploymentStatusDeployed,
+						StatusDesired: gwmodels.DeploymentStatusDeployed,
+						UpdatedAt:     updated,
+					},
+					{
+						ArtifactUUID:  prodArtifact,
+						GatewayUUID:   prod.UUID,
+						Status:        gwmodels.DeploymentStatusUndeploying,
+						StatusDesired: gwmodels.DeploymentStatusUndeployed,
+						UpdatedAt:     updated,
+					},
 				}, nil
 			},
 		},
 	}
 
-	svc.reportMCPPlacement(context.Background(), "org1", proxy, dto)
+	require.NoError(t, svc.reportMCPPlacement(context.Background(), "org1", proxy, dto))
 
 	assert.Equal(t, []string{dev.UUID.String()}, dto.Endpoints[0].Gateways)
 	assert.Empty(t, dto.Endpoints[1].Gateways, "an endpoint being undeployed is placed nowhere")
@@ -196,8 +207,60 @@ func TestReportMCPPlacement_NothingDeployed(t *testing.T) {
 	svc := &MCPProxyService{logger: discardLogger(), deploymentRepo: &gwrepomocks.DeploymentRepositoryMock{}}
 	dto := &gwmodels.MCPProxyDTO{}
 
-	svc.reportMCPPlacement(context.Background(), "org1", &gwmodels.MCPProxy{}, dto)
+	require.NoError(t, svc.reportMCPPlacement(context.Background(), "org1", &gwmodels.MCPProxy{}, dto))
 
 	require.NotNil(t, dto.Placement)
 	assert.Empty(t, dto.Placement)
+}
+
+// placedProxy is a proxy with one endpoint bound to env, and the DTO the service reports it from.
+func placedProxy(env string) (*gwmodels.MCPProxy, *gwmodels.MCPProxyDTO) {
+	proxy := &gwmodels.MCPProxy{UUID: uuid.New(), Endpoints: []gwmodels.MCPProxyEndpoint{
+		{Handle: "primary", Environments: []gwmodels.MCPProxyEndpointEnvironment{{EnvironmentUUID: uuid.MustParse(env), ArtifactUUID: uuid.New()}}},
+	}}
+	dto := &gwmodels.MCPProxyDTO{Endpoints: []gwmodels.MCPProxyEndpointDTO{
+		{ID: "primary", Environments: []gwmodels.MCPEndpointEnvironmentDTO{{EnvironmentUUID: env}}},
+	}}
+	return proxy, dto
+}
+
+// A placement that could not be read is an error, not "placed nowhere".
+func TestReportMCPPlacement_ReadFailure(t *testing.T) {
+	readFailed := errors.New("database unavailable")
+	svc := &MCPProxyService{
+		logger: discardLogger(),
+		deploymentRepo: &gwrepomocks.DeploymentRepositoryMock{
+			StatusRecordsForFunc: func(context.Context, string, []uuid.UUID) ([]gwmodels.DeploymentStatusRecord, error) {
+				return nil, readFailed
+			},
+		},
+	}
+	proxy, dto := placedProxy(uuid.NewString())
+
+	err := svc.reportMCPPlacement(context.Background(), "org1", proxy, dto)
+
+	require.ErrorIs(t, err, readFailed)
+	assert.Nil(t, dto.Placement, "an unread placement is left unset, not reported as empty")
+	assert.Nil(t, dto.Endpoints[0].Gateways)
+}
+
+// After a committed write, a failed read reports the gateways the request named and leaves the
+// placement out of status.
+func TestReportWrittenMCPPlacement_ReadFailureReportsTheRequestedGateways(t *testing.T) {
+	gw := orgGateway(t, gwmodels.GatewayRoleEgress)
+	svc := &MCPProxyService{
+		logger: discardLogger(),
+		deploymentRepo: &gwrepomocks.DeploymentRepositoryMock{
+			StatusRecordsForFunc: func(context.Context, string, []uuid.UUID) ([]gwmodels.DeploymentStatusRecord, error) {
+				return nil, errors.New("database unavailable")
+			},
+		},
+	}
+	proxy, dto := placedProxy(uuid.NewString())
+
+	svc.reportWrittenMCPPlacement(context.Background(), "org1", proxy, dto, []gwmodels.MCPProxyEndpointDTO{endpointOnGateways(gw.UUID.String())})
+
+	assert.Equal(t, []string{gw.UUID.String()}, dto.Endpoints[0].Gateways)
+	assert.Equal(t, []string{gw.UUID.String()}, dto.Gateways)
+	assert.Nil(t, dto.Placement, "status.gateways is left out, not reported as empty")
 }

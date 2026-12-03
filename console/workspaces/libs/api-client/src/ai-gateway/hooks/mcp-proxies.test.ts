@@ -16,7 +16,7 @@
  * under the License.
  */
 
-import { vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 const modules = vi.hoisted(() => ({ installed: new Set(["ai-gateway"]) }));
 vi.mock("@agent-management-platform/views", () => ({
@@ -43,6 +43,7 @@ vi.mock("../apis/mcp-proxies", async (importOriginal) => ({
 }));
 // The organization's gateways name each endpoint's environments; these documents have no endpoints.
 vi.mock("./gateways", () => ({ gatewaysWithEnvironments: vi.fn(async () => []) }));
+import { gatewaysWithEnvironments } from "./gateways";
 vi.mock("../apis/mcp-proxy-scopes", async (importOriginal) => ({
   // The document conversions stay real; only the requests are mocked.
   ...(await importOriginal<object>()),
@@ -181,3 +182,25 @@ describeMutationHooks("MCP proxy mutations", SEEDED, [
     variables: scope, args: [scope], invalidates: ["scopes"],
   },
 ]);
+
+// The write has succeeded by the time the gateways are read, so a failed lookup must not fail it.
+describe("a saved MCP proxy whose gateways cannot be read", () => {
+  it("is returned without environments rather than failing the save", async () => {
+    const { act, createElement } = await import("react");
+    const { createRoot } = await import("react-dom/client");
+    const { QueryClient, QueryClientProvider } = await import("@tanstack/react-query");
+    m.createMCPProxy.mockReset().mockResolvedValue(doc as never);
+    vi.mocked(gatewaysWithEnvironments).mockRejectedValueOnce({ code: "INTERNAL_ERROR" });
+    let mutate: ((v: unknown) => Promise<unknown>) | undefined;
+    const Probe = () => {
+      mutate = useCreateMCPProxy().mutateAsync as never;
+      return null;
+    };
+    const root = createRoot(document.createElement("div"));
+    const client = new QueryClient();
+    await act(async () =>
+      root.render(createElement(QueryClientProvider, { client }, createElement(Probe))));
+
+    await expect(mutate!({ params: org, body })).resolves.toEqual(flat);
+  });
+});

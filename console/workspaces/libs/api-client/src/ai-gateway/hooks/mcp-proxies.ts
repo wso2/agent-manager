@@ -63,6 +63,22 @@ export function useListMCPProxies(
   });
 }
 
+/**
+ * The gateways that name a saved proxy's environments. The write has already succeeded, so a
+ * failed lookup must not fail it: the proxy is returned without environments, and the queries
+ * the mutation invalidates read them again.
+ */
+async function gatewaysAfterWrite(
+  orgName: string | undefined,
+  getToken: () => Promise<string>,
+) {
+  try {
+    return await gatewaysWithEnvironments(orgName, getToken);
+  } catch {
+    return [];
+  }
+}
+
 export function useCreateMCPProxy() {
   const { getToken } = useAuthHooks();
   const queryClient = useQueryClient();
@@ -73,10 +89,9 @@ export function useCreateMCPProxy() {
   >({
     action: { verb: "create", target: "mcp server" },
     mutationFn: ({ params, body }) =>
-      Promise.all([
-        createMCPProxy(params, documentFromProxy(body), getToken),
-        gatewaysWithEnvironments(params.orgName, getToken),
-      ]).then(([doc, gateways]) => proxyFromDocument(doc, gateways)),
+      createMCPProxy(params, documentFromProxy(body), getToken).then(async (doc) =>
+        proxyFromDocument(doc, await gatewaysAfterWrite(params.orgName, getToken)),
+      ),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["mcp-proxies"] });
     },
@@ -118,10 +133,9 @@ export function useUpdateMCPProxy() {
   >({
     action: { verb: "update", target: "mcp server" },
     mutationFn: ({ params, body }) =>
-      Promise.all([
-        updateMCPProxy(params, updateDocumentFromProxy(params.proxyId, body), getToken),
-        gatewaysWithEnvironments(params.orgName, getToken),
-      ]).then(([doc, gateways]) => proxyFromDocument(doc, gateways)),
+      updateMCPProxy(params, updateDocumentFromProxy(params.proxyId, body), getToken).then(
+        async (doc) => proxyFromDocument(doc, await gatewaysAfterWrite(params.orgName, getToken)),
+      ),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["mcp-proxies"] });
       queryClient.invalidateQueries({ queryKey: ["mcp-proxy"] });

@@ -22,6 +22,7 @@ import type { EndpointDraft } from "./EndpointFormFields";
 import {
   DEFAULT_ENDPOINT_SECURITY,
   deriveEndpointHandle,
+  draftGateways,
   draftToEndpoint,
   endpointToDraft,
   prunePoliciesForCapabilities,
@@ -136,6 +137,36 @@ describe("draftToEndpoint", () => {
     expect(endpoint.policies).toEqual(existing.policies);
     expect(endpoint.resilience).toBeUndefined();
     expect(endpoint.mcpSpecVersions).toBeUndefined();
+  });
+});
+
+describe("draftGateways", () => {
+  const existing = {
+    id: "primary",
+    gateways: ["gw-1", "gw-hidden"],
+    environments: [{ environmentUuid: "env-dev", gatewayId: "gw-1" }],
+  } as MCPProxyEndpoint;
+
+  it("sends the gateway picked for each environment", () => {
+    expect(draftGateways(draft({ gatewayByEnv: { "env-dev": "gw-2" } }))).toEqual(["gw-2"]);
+  });
+
+  it("keeps an existing gateway the form could not show", () => {
+    const edited = draft({ gatewayByEnv: { "env-dev": "gw-1" } });
+    expect(draftGateways(edited, existing)).toEqual(["gw-1", "gw-hidden"]);
+  });
+
+  it("keeps the gateways when none could be placed in an environment", () => {
+    const unplaced = { ...existing, environments: [] } as MCPProxyEndpoint;
+    expect(draftGateways(draft({ environments: [], gatewayByEnv: {} }), unplaced)).toEqual([
+      "gw-1",
+      "gw-hidden",
+    ]);
+  });
+
+  it("drops a gateway the user deselected", () => {
+    const deselected = draft({ environments: [], gatewayByEnv: {} });
+    expect(draftGateways(deselected, existing)).toEqual(["gw-hidden"]);
   });
 });
 

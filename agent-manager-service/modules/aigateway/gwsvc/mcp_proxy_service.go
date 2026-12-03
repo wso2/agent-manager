@@ -337,7 +337,7 @@ func (s *MCPProxyService) Create(ctx context.Context, orgUUID, createdBy string,
 
 	go s.ensureResourceServersForCurrentScopes(context.WithoutCancel(ctx), orgUUID, created)
 	dto := convertModelMCPProxyToSpec(created)
-	s.reportMCPPlacement(ctx, orgUUID, created, dto)
+	s.reportWrittenMCPPlacement(ctx, orgUUID, created, dto, req.Endpoints)
 	return dto, nil
 }
 
@@ -454,7 +454,9 @@ func (s *MCPProxyService) Get(ctx context.Context, orgUUID, proxyID string) (*gw
 		// per-environment view is the project route's.
 		dto.ProjectName = proxy.ProjectName
 	}
-	s.reportMCPPlacement(ctx, orgUUID, proxy, dto)
+	if err := s.reportMCPPlacement(ctx, orgUUID, proxy, dto); err != nil {
+		return nil, err
+	}
 	if dto != nil && proxy.ProjectUUID != nil {
 		dto.Endpoints = nil
 	}
@@ -663,7 +665,7 @@ func (s *MCPProxyService) Update(ctx context.Context, orgUUID, proxyID string, r
 	go s.ensureResourceServersForCurrentScopes(context.WithoutCancel(ctx), orgUUID, updated)
 
 	dto := convertModelMCPProxyToSpec(updated)
-	s.reportMCPPlacement(ctx, orgUUID, updated, dto)
+	s.reportWrittenMCPPlacement(ctx, orgUUID, updated, dto, req.Endpoints)
 	return dto, nil
 }
 
@@ -1461,14 +1463,26 @@ func (s *MCPProxyService) validateMCPEndpointSecurity(
 				// actual placement is resolved at deploy time — so multiple egress-capable
 				// gateways are tolerated here rather than treated as ambiguous. Accept only
 				// if every candidate supports the required policies.
-				gws, gwErr := egressCandidatesForEnvironment(s.gatewayRepo, orgName, envUUID)
-				if errors.Is(gwErr, errNoGatewayForEnvironment) {
-					continue
+				//
+				// A binding that names its gateway is deployed there only, so only that
+				// gateway is checked: another gateway of the environment lacking the
+				// policies would never serve this proxy.
+				if requested := requestedGatewayUUID(env); requested != nil {
+					named, gwErr := s.gatewayRepo.GetByUUID(*requested)
+					if gwErr != nil {
+						return fmt.Errorf("endpoint %q environment %q: read gateway %s: %w", handle, env.EnvironmentUUID, *requested, gwErr)
+					}
+					candidates = []*gwmodels.Gateway{named}
+				} else {
+					gws, gwErr := egressCandidatesForEnvironment(s.gatewayRepo, orgName, envUUID)
+					if errors.Is(gwErr, errNoGatewayForEnvironment) {
+						continue
+					}
+					if gwErr != nil {
+						return fmt.Errorf("endpoint %q environment %q: resolve gateway: %w", handle, env.EnvironmentUUID, gwErr)
+					}
+					candidates = gws
 				}
-				if gwErr != nil {
-					return fmt.Errorf("endpoint %q environment %q: resolve gateway: %w", handle, env.EnvironmentUUID, gwErr)
-				}
-				candidates = gws
 			}
 
 			for _, gateway := range candidates {

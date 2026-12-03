@@ -456,6 +456,31 @@ func TestValidateMCPEndpointSecurity_TwoEgressGateways_NoDeployment_OneNonCompli
 	assert.Contains(t, err.Error(), nonCompliant.Name)
 }
 
+// A binding that names its gateway is deployed only there, so a sibling gateway lacking the
+// policies does not refuse Agent Identity.
+func TestValidateMCPEndpointSecurity_NamedGatewayIsTheOnlyOneChecked(t *testing.T) {
+	compliant := gatewayWithPolicyManifestAndRole(gwmodels.GatewayRoleBoth, "mcp-auth", "v1", "mcp-authz", "v1")
+	nonCompliant := gatewayWithPolicyManifestAndRole(gwmodels.GatewayRoleEgress, "mcp-auth", "v1")
+	svc := &MCPProxyService{gatewayRepo: gatewayFixtureRepo(t, testMCPEnvUUID, []*gwmodels.Gateway{compliant, nonCompliant})}
+	endpoint := endpointBoundToGateway(compliant.UUID.String())
+	endpoint.Security = identityEnabledSecurity()
+
+	assert.NoError(t, svc.validateMCPEndpointSecurity(context.Background(), "org1", []gwmodels.MCPProxyEndpointDTO{endpoint}, nil))
+}
+
+// A named gateway that lacks the policies still refuses Agent Identity.
+func TestValidateMCPEndpointSecurity_NamedNonCompliantGatewayFails(t *testing.T) {
+	compliant := gatewayWithPolicyManifestAndRole(gwmodels.GatewayRoleBoth, "mcp-auth", "v1", "mcp-authz", "v1")
+	nonCompliant := gatewayWithPolicyManifestAndRole(gwmodels.GatewayRoleEgress, "mcp-auth", "v1")
+	svc := &MCPProxyService{gatewayRepo: gatewayFixtureRepo(t, testMCPEnvUUID, []*gwmodels.Gateway{compliant, nonCompliant})}
+	endpoint := endpointBoundToGateway(nonCompliant.UUID.String())
+	endpoint.Security = identityEnabledSecurity()
+
+	err := svc.validateMCPEndpointSecurity(context.Background(), "org1", []gwmodels.MCPProxyEndpointDTO{endpoint}, nil)
+	assert.ErrorIs(t, err, httpx.ErrInvalidInput)
+	assert.Contains(t, err.Error(), nonCompliant.Name)
+}
+
 // endpointBoundToGateway builds a single-environment endpoint DTO targeting testMCPEnvUUID
 // with the caller's gatewayId set (empty string leaves it unset).
 func endpointBoundToGateway(gatewayID string) gwmodels.MCPProxyEndpointDTO {

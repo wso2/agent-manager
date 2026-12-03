@@ -295,12 +295,29 @@ export function deriveEndpointHandle(
 }
 
 /**
+ * The gateways an endpoint is saved with. The document names gateways and the server derives
+ * each one's environment. The draft knows the gateways it could place in an environment; an
+ * existing endpoint's gateway the console could not place (the gateway list was unavailable,
+ * or the gateway has no visible environment) never appeared in the form, so the user cannot
+ * have removed it, and it is kept rather than undeployed by an unrelated edit.
+ */
+export function draftGateways(draft: EndpointDraft, existing?: MCPProxyEndpoint): string[] {
+  const picked = draft.environments
+    .map((environmentUuid) => draft.gatewayByEnv?.[environmentUuid])
+    .filter((gatewayId): gatewayId is string => Boolean(gatewayId));
+  const shownInForm = new Set(
+    (existing?.environments ?? []).map((env) => env.gatewayId).filter(Boolean),
+  );
+  const unplaced = (existing?.gateways ?? []).filter((id) => !shownInForm.has(id));
+  return Array.from(new Set([...picked, ...unplaced]));
+}
+
+/**
  * Converts an edited draft into a native backend endpoint (1:1). When an `existing`
  * endpoint is supplied (edit path), its policies, security and tool-scope bindings are
  * preserved — policies pruned to the endpoint's surviving capabilities — and its handle is
- * reused. Capabilities follow the draft's fetched info. The endpoint's environment
- * bindings are the draft's flat env-UUID list; `deploymentStatus` is response-only and
- * never sent.
+ * reused. Capabilities follow the draft's fetched info. The endpoint's gateways are the
+ * ones picked in the form, plus any the form could not show (see draftGateways).
  */
 export function draftToEndpoint(
   draft: EndpointDraft,
@@ -354,10 +371,7 @@ export function draftToEndpoint(
       : undefined,
     policies: prunePoliciesForCapabilities(existing?.policies, capabilities),
     security: existing?.security ?? DEFAULT_ENDPOINT_SECURITY,
-    // The document names gateways; the server derives each one's environment.
-    gateways: draft.environments
-      .map((environmentUuid) => draft.gatewayByEnv?.[environmentUuid])
-      .filter((gatewayId): gatewayId is string => Boolean(gatewayId)),
+    gateways: draftGateways(draft, existing),
   };
 }
 

@@ -110,9 +110,12 @@ func (s *MCPProxyService) resolveMCPEndpointGateways(orgUUID string, endpoints [
 // per-gateway placement the document reports in status.gateways. A gateway that no longer exists is
 // skipped. Deployments are keyed by each binding's own artifact UUID; the proxy's and endpoint's
 // UUIDs are never deployed.
-func (s *MCPProxyService) reportMCPPlacement(ctx context.Context, orgUUID string, proxy *gwmodels.MCPProxy, dto *gwmodels.MCPProxyDTO) {
+//
+// A failed read returns the error and leaves the placement unset, so a caller never reports "placed
+// nowhere" when the answer is "could not read it".
+func (s *MCPProxyService) reportMCPPlacement(ctx context.Context, orgUUID string, proxy *gwmodels.MCPProxy, dto *gwmodels.MCPProxyDTO) error {
 	if dto == nil || proxy == nil || s.deploymentRepo == nil {
-		return
+		return nil
 	}
 
 	type binding struct {
@@ -142,23 +145,18 @@ func (s *MCPProxyService) reportMCPPlacement(ctx context.Context, orgUUID string
 
 	placement := []gwmodels.MCPGatewayPlacement{}
 	gateways := []string{}
-	defer func() {
-		dto.Placement = placement
-		dto.Gateways = gateways
-	}()
 	if len(artifacts) == 0 {
-		return
+		dto.Placement, dto.Gateways = placement, gateways
+		return nil
 	}
 
 	rows, err := s.deploymentRepo.StatusRecordsFor(ctx, orgUUID, artifacts)
 	if err != nil {
-		s.logger.Warn("Failed to read the placement of an MCP proxy", "proxyID", proxy.UUID, "ouID", orgUUID, "error", err)
-		return
+		return fmt.Errorf("failed to read the placement of MCP proxy %s: %w", proxy.UUID, err)
 	}
 	known, err := s.gatewayRepo.GetByOrganizationID(ctx, orgUUID)
 	if err != nil {
-		s.logger.Warn("Failed to read the organization's gateways for an MCP proxy", "proxyID", proxy.UUID, "ouID", orgUUID, "error", err)
-		return
+		return fmt.Errorf("failed to read the organization's gateways for MCP proxy %s: %w", proxy.UUID, err)
 	}
 	byGateway := make(map[uuid.UUID]*gwmodels.Gateway, len(known))
 	for _, g := range known {
@@ -202,5 +200,29 @@ func (s *MCPProxyService) reportMCPPlacement(ctx context.Context, orgUUID string
 				VHost:       gateway.Vhost,
 			},
 		})
+	}
+	dto.Placement, dto.Gateways = placement, gateways
+	return nil
+}
+
+// reportWrittenMCPPlacement reports the placement of a proxy the request has just saved. The write
+// is committed, so a failed read does not fail it: each endpoint reports the gateways the request
+// named, and the placement is left out of status rather than reported as empty.
+func (s *MCPProxyService) reportWrittenMCPPlacement(ctx context.Context, orgUUID string, proxy *gwmodels.MCPProxy,
+	dto *gwmodels.MCPProxyDTO, requested []gwmodels.MCPProxyEndpointDTO,
+) {
+	err := s.reportMCPPlacement(ctx, orgUUID, proxy, dto)
+	if err == nil || dto == nil {
+		return
+	}
+	s.logger.Warn("Saved an MCP proxy but could not read its placement", "proxyID", proxy.UUID, "ouID", orgUUID, "error", err)
+	gatewaysOf := make(map[string][]string, len(requested))
+	for _, endpoint := range requested {
+		gatewaysOf[strings.TrimSpace(endpoint.ID)] = endpoint.Gateways
+	}
+	dto.Placement, dto.Gateways = nil, nil
+	for i := range dto.Endpoints {
+		dto.Endpoints[i].Gateways = append([]string(nil), gatewaysOf[strings.TrimSpace(dto.Endpoints[i].ID)]...)
+		dto.Gateways = append(dto.Gateways, dto.Endpoints[i].Gateways...)
 	}
 }
