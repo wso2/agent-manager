@@ -11,7 +11,7 @@ Agent Manager reads each setting from, first found:
 5. for a generated secret, its file in the secrets directory (`amp secret list`);
 6. its default.
 
-A value in `amp.yaml` can be a reference: `${env:NAME}` or `${file:/path}`, optionally with a default (`${env:NAME:-default}`). A reference that does not resolve stops startup when `amp.yaml`'s value is the one used, or when nothing reads that setting; a setting the environment overrides may hold one. `amp serve` generates the secrets marked _generated_ on first run when nothing sets them, and keeps them; `amp init` generates them all except `ENCRYPTION_KEY`, which only `amp serve` creates because it first checks that the database holds no data. Both generate `DB_PASSWORD` only when the database is PostgreSQL. For these secrets, an empty value or an empty file counts as unset. A generated secret's file that exists but cannot be read stops startup and is never replaced.
+A value in `amp.yaml` can be a reference: `${env:NAME}` or `${file:/path}`, optionally with a default (`${env:NAME:-default}`). A reference that does not resolve stops startup when `amp.yaml`'s value is the one used, or when nothing reads that setting; a setting the environment overrides may hold one. `amp serve` generates the secrets marked _generated_ on first run when nothing sets them, and keeps them; `amp init` generates them all except `ENCRYPTION_KEY`, which only `amp serve` creates because it first checks that the database holds no data. For these secrets, an empty value or an empty file counts as unset. A generated secret's file that exists but cannot be read stops startup and is never replaced.
 
 ## Public URLs
 
@@ -52,7 +52,7 @@ A value in `amp.yaml` can be a reference: `${env:NAME}` or `${file:/path}`, opti
 | `DB_HOST` | `db.host` |  | PostgreSQL host. |
 | `DB_PORT` | `db.port` | `5432` | PostgreSQL port. |
 | `DB_USER` | `db.user` |  | PostgreSQL user. |
-| `DB_PASSWORD` | `db.password` | `generated with postgres` | PostgreSQL password. **Secret.** |
+| `DB_PASSWORD` | `db.password` |  | PostgreSQL password. **Secret.** |
 | `DB_NAME` | `db.name` |  | PostgreSQL database. |
 | `DB_SSL_MODE` | `db.ssl_mode` |  | PostgreSQL sslmode (disable, require, verify-full, ...); empty leaves the driver default. |
 | `DB_SSL_ROOT_CERT` | `db.ssl_root_cert` |  | PostgreSQL sslrootcert: a CA bundle path, or "system". |

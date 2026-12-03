@@ -70,7 +70,7 @@ var Settings = []Setting{
 	{Key: "DB_HOST", Group: "Database", Default: "", Description: "PostgreSQL host."},
 	{Key: "DB_PORT", Group: "Database", Default: "5432", Description: "PostgreSQL port."},
 	{Key: "DB_USER", Group: "Database", Default: "", Description: "PostgreSQL user."},
-	{Key: "DB_PASSWORD", Group: "Database", Default: "generated with postgres", Description: "PostgreSQL password.", Secret: true},
+	{Key: "DB_PASSWORD", Group: "Database", Default: "", Description: "PostgreSQL password.", Secret: true},
 	{Key: "DB_NAME", Group: "Database", Default: "", Description: "PostgreSQL database."},
 	{Key: "DB_SSL_MODE", Group: "Database", Default: "", Description: "PostgreSQL sslmode (disable, require, verify-full, ...); empty leaves the driver default."},
 	{Key: "DB_SSL_ROOT_CERT", Group: "Database", Default: "", Description: "PostgreSQL sslrootcert: a CA bundle path, or \"system\"."},
