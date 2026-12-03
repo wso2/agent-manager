@@ -104,8 +104,6 @@ describe("AgentChat", () => {
     pushSnackBar.mockClear();
     addConfirmation.mockClear();
     window.sessionStorage.clear();
-    // jsdom has no layout, so no scrollIntoView.
-    Element.prototype.scrollIntoView = vi.fn();
   });
 
   it("renders the assistant reply from a buffered JSON response", async () => {

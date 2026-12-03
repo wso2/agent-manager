@@ -18,8 +18,17 @@
 
 import { useGetAgent } from "@agent-management-platform/api-client";
 import { MarkdownView } from "@agent-management-platform/views";
-import { alpha, Box, Stack, Typography, type Theme } from "@wso2/oxygen-ui";
-import { CircleAlert } from "@wso2/oxygen-ui-icons-react";
+import { memo, useEffect, useState } from "react";
+import {
+  alpha,
+  Box,
+  IconButton,
+  Stack,
+  Tooltip,
+  Typography,
+  type Theme,
+} from "@wso2/oxygen-ui";
+import { Check, CircleAlert, Copy } from "@wso2/oxygen-ui-icons-react";
 import { useParams } from "react-router-dom";
 
 interface ChatMessageProps {
@@ -28,6 +37,81 @@ interface ChatMessageProps {
   content: string;
   /** A failed request: shown as an error, not as something the agent said. */
   error?: { status?: number };
+  /** When it was sent or received, in milliseconds since the epoch. */
+  timestamp?: number;
+  /**
+   * Show the agent's name above its reply. Off for a reply that directly follows
+   * another, so a run of replies is named once.
+   */
+  showName?: boolean;
+}
+
+const HIDDEN = {
+  position: "absolute",
+  width: 1,
+  height: 1,
+  overflow: "hidden",
+  clipPath: "inset(50%)",
+  whiteSpace: "nowrap",
+} as const;
+
+/**
+ * On a message: its copy button shows while the message is hovered or holds focus, by
+ * CSS alone, so moving the pointer over the conversation renders nothing. A touch
+ * screen has no hover, so there it always shows.
+ */
+const REVEAL_COPY = {
+  "& .message-copy": { opacity: 0, transition: "opacity 120ms ease" },
+  "&:hover .message-copy, &:focus-within .message-copy": { opacity: 1 },
+  "@media (hover: none)": { "& .message-copy": { opacity: 1 } },
+} as const;
+
+const formatTime = (timestamp: number) =>
+  new Date(timestamp).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+
+/** Copies a reply's text; confirms with a tick for a moment. */
+function CopyButton({ text }: { text: string }) {
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    if (!copied) return undefined;
+    const timer = setTimeout(() => setCopied(false), 1500);
+    return () => clearTimeout(timer);
+  }, [copied]);
+
+  return (
+    <Tooltip title={copied ? "Copied" : "Copy"}>
+      <IconButton
+        className="message-copy"
+        size="small"
+        aria-label="Copy reply"
+        onClick={() => {
+          // Unavailable on an insecure origin; then the button does nothing.
+          void navigator.clipboard?.writeText(text).then(
+            () => setCopied(true),
+            () => undefined,
+          );
+        }}
+        sx={{ p: 0.25, color: "text.secondary" }}
+      >
+        {copied ? <Check size={14} /> : <Copy size={14} />}
+      </IconButton>
+    </Tooltip>
+  );
+}
+
+/** Under a message: when it was sent and, for the agent's side, a copy button. */
+function MessageMeta({ timestamp, copyText }: { timestamp?: number; copyText?: string }) {
+  if (!timestamp && copyText === undefined) return null;
+  return (
+    <Stack direction="row" spacing={0.5} alignItems="center" sx={{ px: 0.5, minHeight: 22 }}>
+      {!!timestamp && (
+        <Typography variant="caption" color="text.disabled">
+          {formatTime(timestamp)}
+        </Typography>
+      )}
+      {copyText !== undefined && <CopyButton text={copyText} />}
+    </Stack>
+  );
 }
 
 const RADIUS = 2;
@@ -36,8 +120,17 @@ const RADIUS = 2;
  * One message in the try-it chat. The user's own messages sit on the right in a quiet
  * tint, the agent's on the left in a plain bordered bubble, and a failed request as an
  * error block with the raw details, so only the Send button carries the primary colour.
+ * Alignment says who is speaking, so "You" is only read out, not shown.
+ *
+ * Memoized: while a reply streams in, only the message that is growing renders again.
  */
-export function ChatMessage({ role, content, error }: ChatMessageProps) {
+export const ChatMessage = memo(function ChatMessage({
+  role,
+  content,
+  error,
+  timestamp,
+  showName = true,
+}: ChatMessageProps) {
   const { orgId, projectId, agentId } = useParams();
   const { data: agent } = useGetAgent({
     orgName: orgId,
@@ -48,7 +141,7 @@ export function ChatMessage({ role, content, error }: ChatMessageProps) {
 
   if (error) {
     return (
-      <Box display="flex" justifyContent="flex-start" width="100%">
+      <Stack alignItems="flex-start" spacing={0.5} width="100%" sx={REVEAL_COPY}>
         <Box
           role="alert"
           sx={{
@@ -87,7 +180,8 @@ export function ChatMessage({ role, content, error }: ChatMessageProps) {
             {content}
           </Typography>
         </Box>
-      </Box>
+        <MessageMeta timestamp={timestamp} copyText={content} />
+      </Stack>
     );
   }
 
@@ -96,11 +190,21 @@ export function ChatMessage({ role, content, error }: ChatMessageProps) {
       <Stack
         spacing={0.5}
         alignItems={isUser ? "flex-end" : "flex-start"}
-        sx={{ maxWidth: "min(720px, 85%)", minWidth: 0 }}
+        sx={{ maxWidth: "min(720px, 85%)", minWidth: 0, ...REVEAL_COPY }}
       >
-        <Typography variant="caption" color="text.secondary" sx={{ px: 0.5 }}>
-          {isUser ? "You" : (agent?.displayName ?? "Agent")}
-        </Typography>
+        {isUser ? (
+          <Box component="span" sx={HIDDEN}>
+            You
+          </Box>
+        ) : (
+          <Typography
+            variant="caption"
+            color="text.secondary"
+            sx={{ px: 0.5, ...(showName ? {} : HIDDEN) }}
+          >
+            {agent?.displayName ?? "Agent"}
+          </Typography>
+        )}
         <Box
           sx={{
             maxWidth: "100%",
@@ -111,7 +215,9 @@ export function ChatMessage({ role, content, error }: ChatMessageProps) {
             ...(isUser
               ? {
                   borderTopRightRadius: 4,
-                  bgcolor: (theme: Theme) => alpha(theme.palette.primary.main, 0.1),
+                  // Stronger on a dark background, where a light tint disappears.
+                  bgcolor: (theme: Theme) =>
+                    alpha(theme.palette.primary.main, theme.palette.mode === "dark" ? 0.24 : 0.1),
                 }
               : {
                   borderTopLeftRadius: 4,
@@ -142,7 +248,8 @@ export function ChatMessage({ role, content, error }: ChatMessageProps) {
         >
           <MarkdownView content={content} />
         </Box>
+        <MessageMeta timestamp={timestamp} copyText={isUser ? undefined : content} />
       </Stack>
     </Box>
   );
-}
+});

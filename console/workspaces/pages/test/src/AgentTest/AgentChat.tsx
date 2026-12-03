@@ -147,7 +147,7 @@ export function AgentChat() {
   const [isRefreshingKey, setIsRefreshingKey] = useState(false);
   const [isStreaming, setIsStreaming] = useState(false);
   const abortControllerRef = useRef<AbortController | null>(null);
-  const messagesEndRef = useRef<HTMLDivElement>(null);
+  const messageListRef = useRef<HTMLDivElement>(null);
   const { data: endpoints, isLoading: isEndpointsLoading } =
     useGetAgentEndpoints(
       {
@@ -197,8 +197,11 @@ export function AgentChat() {
   }, [endpointOptions]);
 
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages]);
+    // Scrolls the message list itself. scrollIntoView would also scroll every box
+    // around it, the chat card included, and push the card's content out of view.
+    const list = messageListRef.current;
+    if (list) list.scrollTop = list.scrollHeight;
+  }, [messages, isLoading]);
 
   // A failed request is shown once, in the conversation, where it happened.
   const pushError = (content: string, status?: number) => {
@@ -591,7 +594,7 @@ export function AgentChat() {
               width="100%"
               display="flex"
               justifyContent="flex-end"
-              alignItems="center"
+              alignItems="flex-end"
               gap={1}
             >
               <TextField
@@ -602,6 +605,8 @@ export function AgentChat() {
                 onKeyDown={handleKeyDown}
                 placeholder="Type your message..."
                 variant="outlined"
+                multiline
+                maxRows={6}
                 disabled={inputDisabled}
               />
               <Button
@@ -634,6 +639,7 @@ export function AgentChat() {
         width="100%"
       >
         <Box
+          ref={messageListRef}
           flex={1}
           display="flex"
           flexDirection="column"
@@ -647,15 +653,21 @@ export function AgentChat() {
             "& > :first-of-type": { mt: "auto" },
           }}
         >
-          {messages.map((msg) => (
-            <ChatMessage
-              key={msg.id}
-              id={msg.id}
-              role={msg.role}
-              content={msg.content}
-              error={msg.error}
-            />
-          ))}
+          {messages.map((msg, index) => {
+            const previous = messages[index - 1];
+            return (
+              <ChatMessage
+                key={msg.id}
+                id={msg.id}
+                role={msg.role}
+                content={msg.content}
+                error={msg.error}
+                timestamp={msg.timestamp}
+                // A run of replies is named once.
+                showName={previous?.role !== "assistant" || !!previous.error}
+              />
+            );
+          })}
 
           {isLoading && (
             <Box display="flex" justifyContent="flex-start" width="100%">
@@ -673,7 +685,6 @@ export function AgentChat() {
               </Box>
             </Box>
           )}
-          <div ref={messagesEndRef} />
         </Box>
 
         {/* Error Display */}
@@ -699,7 +710,7 @@ export function AgentChat() {
         <Box
           display="flex"
           justifyContent="flex-end"
-          alignItems="center"
+          alignItems="flex-end"
           gap={1}
           py={2}
         >
@@ -712,6 +723,8 @@ export function AgentChat() {
             placeholder="Type your message..."
             variant="outlined"
             size="small"
+            multiline
+            maxRows={6}
             disabled={inputDisabled}
           />
           {isStreaming ? (
@@ -751,7 +764,8 @@ export function AgentChat() {
       sx={{
         display: "flex",
         flexDirection: { xs: "column-reverse", md: "row" },
-        overflow: "hidden",
+        // Clipped, not hidden: a hidden box can still be scrolled by script.
+        overflow: "clip",
         width: "100%",
         // Beside the chat, a long list scrolls instead of stretching the card.
         height: { md: CHAT_HEIGHT },
