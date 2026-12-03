@@ -33,11 +33,12 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/wso2/agent-manager/agent-manager-service/db_migrations/schema"
+	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/dbx"
 )
 
-// migration is one module migration file for the current database.
-type migration struct {
+// Migration is one module migration file for a database.
+type Migration struct {
 	Version    string
 	Statements []string
 	Checksum   string
@@ -70,10 +71,16 @@ var tableRefs = func() []*regexp.Regexp {
 	return out
 }()
 
+// ModuleMigrations is m's migrations for driver, with the checksums Migrate
+// records in module_migrations.
+func ModuleMigrations(m modkit.Module, driver string) ([]Migration, error) {
+	return loadMigrations(m.Manifest().Name, driver, m.Migrations())
+}
+
 // loadMigrations reads a module's migrations for driver from fsys (one
 // directory per database) in lexical order, and refuses statements that touch
 // a table outside the module's prefix.
-func loadMigrations(module, driver string, fsys fs.FS) ([]migration, error) {
+func loadMigrations(module, driver string, fsys fs.FS) ([]Migration, error) {
 	if fsys == nil {
 		return nil, nil
 	}
@@ -85,7 +92,7 @@ func loadMigrations(module, driver string, fsys fs.FS) ([]migration, error) {
 		return nil, fmt.Errorf("module %s migrations: %w", module, err)
 	}
 	prefix := schema.ModuleTablePrefix(module)
-	var out []migration
+	var out []Migration
 	for _, e := range entries {
 		if e.IsDir() || !strings.HasSuffix(e.Name(), ".sql") {
 			continue
@@ -109,7 +116,7 @@ func loadMigrations(module, driver string, fsys fs.FS) ([]migration, error) {
 			}
 		}
 		sum := sha256.Sum256([]byte(strings.Join(stmts, schema.StatementSeparator)))
-		out = append(out, migration{
+		out = append(out, Migration{
 			Version:    strings.TrimSuffix(e.Name(), ".sql"),
 			Statements: stmts,
 			Checksum:   hex.EncodeToString(sum[:]),
@@ -123,7 +130,7 @@ func loadMigrations(module, driver string, fsys fs.FS) ([]migration, error) {
 // applied migration whose file has changed, a recorded migration this binary
 // does not know (the database is newer than the binary), and a new migration
 // that sorts before an applied one.
-func pending(db *gorm.DB, module string, ms []migration) ([]migration, error) {
+func pending(db *gorm.DB, module string, ms []Migration) ([]Migration, error) {
 	var rows []struct {
 		Version  string
 		Checksum string
@@ -140,13 +147,13 @@ func pending(db *gorm.DB, module string, ms []migration) ([]migration, error) {
 
 // pendingFrom returns the migrations in ms not in applied (version to
 // checksum), with pending's refusals; what names a migration in errors.
-func pendingFrom(what string, applied map[string]string, ms []migration) ([]migration, error) {
+func pendingFrom(what string, applied map[string]string, ms []Migration) ([]Migration, error) {
 	last := ""
 	for v := range applied {
 		last = max(last, v)
 	}
 	known := map[string]bool{}
-	var out []migration
+	var out []Migration
 	for _, m := range ms {
 		known[m.Version] = true
 		sum, ok := applied[m.Version]

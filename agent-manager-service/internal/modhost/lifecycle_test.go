@@ -660,3 +660,32 @@ func TestInstallDefaults(t *testing.T) {
 		})
 	}
 }
+
+func TestModuleMigrationsMatchWhatMigrateRecords(t *testing.T) {
+	files := map[string]string{
+		"001_notes.sql":  "CREATE TABLE mod_t_sums_notes (body VARCHAR(32));\n",
+		"002_author.sql": "ALTER TABLE mod_t_sums_notes ADD COLUMN author VARCHAR(32);\n",
+	}
+	for _, d := range databases(t) {
+		t.Run(d.driver, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			m := &testModule{manifest: manifest("t-sums", nil, nil), migrations: rawSQL(files)}
+			_, g := replica(t, ctx, d, []modkit.Module{m})
+
+			got, err := modhost.ModuleMigrations(m, d.driver)
+			require.NoError(t, err)
+			var recorded []struct{ Version, Checksum string }
+			require.NoError(t, g.Raw(`SELECT version, checksum FROM module_migrations WHERE module = 't-sums' ORDER BY version`).
+				Scan(&recorded).Error)
+			require.Len(t, got, 2)
+			require.Len(t, recorded, 2)
+			for i, mig := range got {
+				assert.Equal(t, recorded[i].Version, mig.Version)
+				assert.Equal(t, recorded[i].Checksum, mig.Checksum)
+				assert.Len(t, mig.Checksum, 64)
+				assert.NotEmpty(t, mig.Statements)
+			}
+		})
+	}
+}

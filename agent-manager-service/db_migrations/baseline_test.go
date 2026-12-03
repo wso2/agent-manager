@@ -41,6 +41,19 @@ func TestSplitStatements(t *testing.T) {
 	assert.Equal(t, []string{"CREATE TABLE a (\n    id TEXT\n)", "CREATE INDEX i ON a (id)"}, splitStatements(body))
 }
 
+func TestFilesListsTheBaselineFirst(t *testing.T) {
+	for _, dialect := range schema.Dialects {
+		files, err := Files(dialect)
+		require.NoError(t, err)
+		require.NotEmpty(t, files)
+		assert.Equal(t, "001", files[0].ID)
+		assert.Equal(t, "001_baseline.sql", files[0].Name)
+		assert.NotEmpty(t, files[0].Statements)
+	}
+	_, err := Files("mysql")
+	assert.Error(t, err)
+}
+
 func TestEveryDialectHasTheSameMigrations(t *testing.T) {
 	var ids [][]string
 	for _, dialect := range schema.Dialects {

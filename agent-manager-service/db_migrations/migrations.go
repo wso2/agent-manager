@@ -29,8 +29,11 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/db"
 )
 
+// HistoryTable is the table gormigrate records the core's applied migrations in.
+const HistoryTable = "migration_history"
+
 var migrateOptions = &gormigrate.Options{
-	TableName:                 "migration_history",
+	TableName:                 HistoryTable,
 	IDColumnName:              "id",
 	IDColumnSize:              255,
 	UseTransaction:            true, // Controls whether migrations run within database transactions
