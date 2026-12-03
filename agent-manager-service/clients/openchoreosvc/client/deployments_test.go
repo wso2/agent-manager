@@ -532,15 +532,16 @@ func TestGetReleaseBindingRollout(t *testing.T) {
 		assert.Equal(t, ReleaseBindingRollout{}, got)
 	})
 
-	t.Run("a refused list states the reason", func(t *testing.T) {
+	t.Run("a refused list states the reason without blaming the caller", func(t *testing.T) {
 		c := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusBadRequest)
 			_, _ = w.Write([]byte(`{"success":false,"error":"X-Impersonate-Org header is required for M2M tokens that are not org-scoped"}`))
 		}))
 		_, err := c.GetReleaseBindingRollout(context.Background(), "acme", "myagent", "dev")
-		require.ErrorIs(t, err, utils.ErrBadRequest)
-		assert.Contains(t, err.Error(), "X-Impersonate-Org header is required")
+		require.Error(t, err)
+		assert.NotErrorIs(t, err, utils.ErrBadRequest)
+		assert.Contains(t, err.Error(), "status 400: X-Impersonate-Org header is required")
 	})
 }
 
