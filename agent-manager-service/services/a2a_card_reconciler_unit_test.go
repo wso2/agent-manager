@@ -164,6 +164,19 @@ func TestCardReconcilerChecksReplacementInTheCardsOrgContext(t *testing.T) {
 	assert.Equal(t, "org-1", calls[0].Ctx.Value(testOrgMarkKey{}))
 }
 
+func TestCardReconcilerKeepsItsContextWhenTheHookReturnsNil(t *testing.T) {
+	SetBackgroundOrgContext(func(context.Context, string) context.Context { return nil })
+	t.Cleanup(func() { SetBackgroundOrgContext(nil) })
+	h := newCardReconcilerHarness("http://dev-org.gw.example/")
+
+	h.svc.fetchOne(context.Background(), pendingCard(models.A2AAgentCardSourcePlatform))
+
+	calls := h.ocClient.GetReleaseBindingRolloutCalls()
+	require.Len(t, calls, 1)
+	assert.NotNil(t, calls[0].Ctx)
+	require.Len(t, h.repo.MarkFetchedCalls(), 1)
+}
+
 // Without a hook, the open-source default, the reconciler's calls name no org, as before.
 func TestCardReconcilerLeavesTheContextAloneWithoutAHook(t *testing.T) {
 	h := newCardReconcilerHarness("http://dev-org.gw.example/")

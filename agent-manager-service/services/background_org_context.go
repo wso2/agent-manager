@@ -25,6 +25,9 @@ import (
 // such as fetching an A2A agent's card. A request names its organization through its token;
 // background work has no token, so a deployment whose OpenChoreo API attributes every call
 // to an organization supplies a BackgroundOrgContext that names it.
+//
+// It must derive the returned context from ctx: ctx carries the batch's lease deadline and the
+// deployment's background markers, which a fresh context would drop. A nil return leaves ctx as it is.
 type BackgroundOrgContext func(ctx context.Context, ouID string) context.Context
 
 // backgroundOrgContextSetting is the process-wide choice made once at startup, as with
@@ -51,5 +54,8 @@ func backgroundOrgContext(ctx context.Context, ouID string) context.Context {
 	if fn == nil {
 		return ctx
 	}
-	return fn(ctx, ouID)
+	if derived := fn(ctx, ouID); derived != nil {
+		return derived
+	}
+	return ctx
 }
