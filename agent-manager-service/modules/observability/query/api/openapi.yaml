@@ -61,13 +61,6 @@ paths:
         - $ref: "#/components/parameters/toolError"
         - $ref: "#/components/parameters/mcpServer"
         - $ref: "#/components/parameters/missing"
-        - name: include
-          in: query
-          description: |
-            Accepted for compatibility with the Agent Manager Observer, and has no effect: every
-            trace has its `models`, `tools`, `failedTools` and `mcpServers`.
-          schema:
-            type: string
         - name: cursor
           in: query
           description: |
@@ -447,15 +440,6 @@ components:
           description: |
             Opaque cursor for the next page, sent back as `cursor`. Absent on the last page.
             Never set on an export, which takes no cursor.
-        lookedBackTo:
-          type: string
-          format: date-time
-          description: How far the search got. Sent only with `truncated`.
-        truncated:
-          type: boolean
-          description: |
-            Sent only as true, when the search stopped before the page filled and before the
-            window ran out. Absent means not truncated.
 
     TraceListResponse:
       type: object

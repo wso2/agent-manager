@@ -164,9 +164,6 @@ type TracePage struct {
 	Total *int
 	// NextCursor continues the list; empty when it has no more traces.
 	NextCursor string
-	// Truncated is set when the store stopped before the window ran out; LookedBackTo is how far it got.
-	Truncated    bool
-	LookedBackTo time.Time
 }
 
 // Trace is one trace in a list.

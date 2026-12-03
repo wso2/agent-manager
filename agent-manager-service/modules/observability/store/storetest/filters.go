@@ -240,9 +240,9 @@ func testFilters(t *testing.T, newStore NewStore) {
 			if !slices.Equal(got, tc.want) {
 				t.Errorf("traces = %v, want %v", got, tc.want)
 			}
-			if page.Total == nil || *page.Total != len(tc.want) || page.NextCursor != "" || page.Truncated {
-				t.Errorf("page = total %v, cursor %q, truncated %v; want total %d, no cursor, not truncated",
-					deref(page.Total), page.NextCursor, page.Truncated, len(tc.want))
+			if page.Total == nil || *page.Total != len(tc.want) || page.NextCursor != "" {
+				t.Errorf("page = total %v, cursor %q; want total %d, no cursor",
+					deref(page.Total), page.NextCursor, len(tc.want))
 			}
 		})
 	}

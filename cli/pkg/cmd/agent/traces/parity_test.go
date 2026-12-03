@@ -248,8 +248,8 @@ func TestExportCmd_FilterFlagsReachTheServer(t *testing.T) {
 			t.Errorf("%s = %q, want %q", key, got, want)
 		}
 	}
-	if q.Has("include") || q.Has("cursor") {
-		t.Errorf("export sent include or cursor: %v", q)
+	if q.Has("cursor") {
+		t.Errorf("export sent a cursor: %v", q)
 	}
 }
 
@@ -326,7 +326,6 @@ func pagingServer(ids []string) http.HandlerFunc {
 			resp.Traces = append(resp.Traces, observersvc.TraceOverview{TraceID: id})
 		}
 		if to < len(ids) {
-			resp.Truncated = true
 			resp.NextCursor = "c" + strconv.Itoa(to)
 		}
 		serve(resp)(w, r)
@@ -404,7 +403,7 @@ func TestListTraces_CursorPagesWithThePrintedCommand(t *testing.T) {
 		t.Fatalf("pages = %d, want 3", len(queries))
 	}
 	for i, q := range queries[1:] {
-		for _, key := range []string{"startTime", "endTime", "limit", "sortOrder", "toolError", "model", "include"} {
+		for _, key := range []string{"startTime", "endTime", "limit", "sortOrder", "toolError", "model"} {
 			if q.Get(key) != queries[0].Get(key) {
 				t.Errorf("page %d %s = %q, first page sent %q", i+1, key, q.Get(key), queries[0].Get(key))
 			}
@@ -567,9 +566,6 @@ func TestListTraces_ShowColumnsFromTheQueryService(t *testing.T) {
 	run := runAmctl(t, serve(body), false, args...)
 	if run.err != nil {
 		t.Fatalf("unexpected error: %v", run.err)
-	}
-	if got := run.requests[0].Get("include"); got != "models,tools,mcpServers" {
-		t.Errorf("include = %q, want models,tools,mcpServers", got)
 	}
 	rows := map[string]string{}
 	for _, line := range strings.Split(run.out, "\n") {

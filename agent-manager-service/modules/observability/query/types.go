@@ -35,15 +35,12 @@ type Pagination struct {
 	Total int `json:"total"`
 }
 
-// TracePagination is where a trace search stopped.
+// TracePagination is a trace page's size, total and cursor.
 type TracePagination struct {
 	Limit int `json:"limit"`
 	// Total is absent when the server doesn't know it exactly.
 	Total      *int   `json:"total,omitempty"`
 	NextCursor string `json:"nextCursor,omitempty"`
-	// LookedBackTo and Truncated are sent only when a search stopped early.
-	LookedBackTo string `json:"lookedBackTo,omitempty"`
-	Truncated    bool   `json:"truncated,omitempty"`
 }
 
 // TraceListResponse is the body of the trace list.

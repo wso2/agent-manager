@@ -186,9 +186,6 @@ func setTimeRange(q url.Values, start, end time.Time) {
 func (c *Client) ListTraces(ctx context.Context, p *ListTracesParams) (*TraceOverviewResponse, error) {
 	q := url.Values{}
 	setCommonParams(q, p)
-	if include := includeValues(p); len(include) > 0 {
-		q.Set("include", strings.Join(include, ","))
-	}
 	if p.Cursor != "" {
 		q.Set("cursor", p.Cursor)
 	}
@@ -201,7 +198,6 @@ func (c *Client) ListTraces(ctx context.Context, p *ListTracesParams) (*TraceOve
 	}
 	if pg := out.Pagination; pg != nil {
 		out.TotalCount, out.NextCursor = pg.totalCount(len(out.Traces)), pg.NextCursor
-		out.LookedBackTo, out.Truncated = pg.LookedBackTo, pg.Truncated
 	}
 	return &out.TraceOverviewResponse, nil
 }
@@ -209,10 +205,8 @@ func (c *Client) ListTraces(ctx context.Context, p *ListTracesParams) (*TraceOve
 // queryPaging is the pagination object observability-query sends in place of
 // the observer's top-level paging fields.
 type queryPaging struct {
-	Total        *int   `json:"total"`
-	NextCursor   string `json:"nextCursor"`
-	LookedBackTo string `json:"lookedBackTo"`
-	Truncated    bool   `json:"truncated"`
+	Total      *int   `json:"total"`
+	NextCursor string `json:"nextCursor"`
 }
 
 // totalCount is the total sent, or the page's count when the server doesn't know it.
@@ -221,21 +215,6 @@ func (p *queryPaging) totalCount(page int) int {
 		return page
 	}
 	return *p.Total
-}
-
-// includeValues lists the include values p asks for.
-func includeValues(p *ListTracesParams) []string {
-	var include []string
-	if p.IncludeModels {
-		include = append(include, "models")
-	}
-	if p.IncludeTools {
-		include = append(include, "tools")
-	}
-	if p.IncludeMCPServers {
-		include = append(include, "mcpServers")
-	}
-	return include
 }
 
 // ExportTraces exports full traces for p.
@@ -251,7 +230,6 @@ func (c *Client) ExportTraces(ctx context.Context, p *ExportTracesParams) (*Trac
 	}
 	if pg := out.Pagination; pg != nil {
 		out.TotalCount = pg.totalCount(len(out.Traces))
-		out.LookedBackTo, out.Truncated = pg.LookedBackTo, pg.Truncated
 	}
 	return &out.TraceExportResponse, nil
 }

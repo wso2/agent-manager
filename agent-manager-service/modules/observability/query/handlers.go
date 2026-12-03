@@ -216,11 +216,7 @@ func (h handlers) getSpan(w http.ResponseWriter, r *http.Request) {
 
 // tracePagination is a trace page's paging state, as the store reports it.
 func tracePagination(w window, page *store.TracePage) TracePagination {
-	p := TracePagination{Limit: w.limit, Total: page.Total, NextCursor: page.NextCursor}
-	if page.Truncated {
-		p.Truncated, p.LookedBackTo = true, formatTime(page.LookedBackTo)
-	}
-	return p
+	return TracePagination{Limit: w.limit, Total: page.Total, NextCursor: page.NextCursor}
 }
 
 // overview is a trace's list entry; a value the trace doesn't have is left out.

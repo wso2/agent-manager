@@ -158,9 +158,6 @@ func runListTraces(ctx context.Context, o *ListTracesOptions) error {
 	}
 
 	params := listParams(o)
-	params.IncludeModels = o.ShowModels
-	params.IncludeTools = o.ShowTools
-	params.IncludeMCPServers = o.ShowMCPServers
 	params.Cursor = o.Cursor
 	resp, err := client.ListTraces(ctx, params)
 	if err != nil {
@@ -194,9 +191,7 @@ func runListTraces(ctx context.Context, o *ListTracesOptions) error {
 		return err
 	}
 	printConsoleLink(o.IO, link)
-	if resp.Truncated {
-		fmt.Fprintln(o.IO.ErrOut, truncatedNotice(o, resp.NextCursor))
-	} else if resp.NextCursor != "" {
+	if resp.NextCursor != "" {
 		fmt.Fprintln(o.IO.ErrOut, "More traces match; for the next page, run:\n  "+nextPageCommand(o, resp.NextCursor))
 	}
 	return nil
@@ -209,16 +204,6 @@ func isInvalidCursor(err error) bool {
 	// agent-manager-service/modules/observability/query/handlers.go (fail).
 	return errors.As(err, &herr) && herr.StatusCode == http.StatusBadRequest &&
 		herr.Body != nil && herr.Body.Message == "invalid cursor"
-}
-
-// truncatedNotice explains a truncated list. With a cursor the examine cap or
-// the time budget stopped the search, and the notice gives the next page's
-// command; without one the list hit the depth cap.
-func truncatedNotice(o *ListTracesOptions, cursor string) string {
-	if cursor != "" {
-		return "Showing matches from the traces searched so far; for the next page, run:\n  " + nextPageCommand(o, cursor)
-	}
-	return "The list stops here: the remaining traces are more than 1,000 traces into this time range; narrow the time range to see more."
 }
 
 // overviewColumns picks the optional columns of the overview table.
@@ -301,10 +286,8 @@ func renderFilteredOverview(o *ListTracesOptions, resp *observersvc.TraceExportR
 	link := consoleLinkFor(o)
 	if o.IO.JSON {
 		data, err := withConsoleURL(observersvc.TraceOverviewResponse{
-			Traces:       overviews,
-			TotalCount:   len(overviews),
-			LookedBackTo: resp.LookedBackTo,
-			Truncated:    resp.Truncated,
+			Traces:     overviews,
+			TotalCount: len(overviews),
 		}, link)
 		if err != nil {
 			return render.Error(o.IO, o.Scope, err)
@@ -325,9 +308,6 @@ func renderFilteredOverview(o *ListTracesOptions, resp *observersvc.TraceExportR
 		}
 	}
 	printConsoleLink(o.IO, link)
-	if resp.Truncated {
-		fmt.Fprintln(o.IO.ErrOut, truncatedNotice(o, ""))
-	}
 	if n := len(resp.FailedTraceIDs); n == 1 {
 		fmt.Fprintln(o.IO.ErrOut, "1 trace couldn't be read, so the list may be missing it.")
 	} else if n > 1 {

@@ -105,7 +105,7 @@ func TestListTracesPage(t *testing.T) {
 		t.Fatalf("second page listed %+v, want the oldest", next.Traces)
 	}
 	if got, want := rawPagination(t, w.Body.Bytes()), `{"limit":2,"total":3}`; got != want {
-		t.Errorf("last page pagination = %s, want %s: no cursor, not truncated", got, want)
+		t.Errorf("last page pagination = %s, want %s: no cursor", got, want)
 	}
 }
 
@@ -236,18 +236,6 @@ func TestListTracesPassesFiltersAndCursor(t *testing.T) {
 	}
 }
 
-// A store that stopped early reports it; the pagination says how far it looked.
-func TestListTracesTruncatedPage(t *testing.T) {
-	at := time.Date(2026, 11, 1, 9, 40, 0, 0, time.UTC)
-	traces := &queryStore{page: &store.TracePage{NextCursor: "c2", Truncated: true, LookedBackTo: at}}
-	h := handlers{traces: traces, log: slog.New(slog.DiscardHandler)}
-	w := serve(h.listTraces, botScope, "/?limit=5&"+testWindow)
-	want := `{"limit":5,"nextCursor":"c2","lookedBackTo":"2026-11-01T09:40:00Z","truncated":true}`
-	if got := rawPagination(t, w.Body.Bytes()); got != want {
-		t.Errorf("pagination = %s, want %s", got, want)
-	}
-}
-
 // The export takes no cursor, so its pagination offers none.
 func TestExportTracesOffersNoCursor(t *testing.T) {
 	traces := &queryStore{page: &store.TracePage{NextCursor: "c2"}}
@@ -298,7 +286,7 @@ func TestExportTraces(t *testing.T) {
 		t.Errorf("big trace has %d spans, want the cap %d", n, maxExportSpans)
 	}
 	if p, want := rawPagination(t, w.Body.Bytes()), `{"limit":100,"total":2}`; p != want {
-		t.Errorf("pagination = %s, want %s: no cursor, not truncated", p, want)
+		t.Errorf("pagination = %s, want %s: no cursor", p, want)
 	}
 	if !got.SpansTruncated {
 		t.Error("spansTruncated = false, want true")
@@ -380,7 +368,7 @@ func TestTraceOverviewJSON(t *testing.T) {
 }
 
 // The list and the export send each trace's models, tools, failed tools and
-// MCP servers, as empty lists when it has none; the list ignores include.
+// MCP servers, as empty lists when it has none.
 func TestTraceNamesJSON(t *testing.T) {
 	traces := memory.New()
 	at := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
@@ -410,10 +398,8 @@ func TestTraceNamesJSON(t *testing.T) {
 		route http.HandlerFunc
 		query string
 	}{
-		"list":         {h.listTraces, testWindow},
-		"list include": {h.listTraces, "include=models,tools,mcpServers&" + testWindow},
-		"list bogus":   {h.listTraces, "include=bogus&" + testWindow},
-		"export":       {h.exportTraces, testWindow},
+		"list":   {h.listTraces, testWindow},
+		"export": {h.exportTraces, testWindow},
 	} {
 		w := serve(target.route, botScope, "/?"+target.query)
 		if w.Code != http.StatusOK {
