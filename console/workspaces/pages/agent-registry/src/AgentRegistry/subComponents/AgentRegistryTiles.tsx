@@ -101,7 +101,7 @@ function UnmanagedTile({ orgId, agent }: { orgId: string; agent: AgentRegistryEn
         ) : undefined
       }
       icon={<Bot size={20} />}
-      updatedLabel="Last seen"
+      updatedLabel="Last scanned"
       updatedTime={discovery ? formatRelativeTime(discovery.lastSeenAt) : "—"}
       updatedDateTime={discovery?.lastSeenAt}
       onClick={() => openAgent(agent)}

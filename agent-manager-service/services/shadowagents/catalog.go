@@ -68,6 +68,11 @@ type FieldSpec struct {
 	Required    bool
 	Placeholder string
 	Help        string
+	// HelpURL is a page of the platform's own documentation that says where to
+	// find the value and the permissions it needs; the console links to it
+	// under the field. Set on the fields that take a credential or an ID
+	// from the platform.
+	HelpURL string
 	// DefaultBool is a checkbox's initial state.
 	DefaultBool bool
 	// Option, when set, names the checkbox that shows this field; a
@@ -155,8 +160,30 @@ const (
 	EPGoogleAIPlatform    = "aiplatform"
 	EPGoogleAIPlatformRep = "aiplatformMultiRegion"
 	EPGoogleRegistry      = "agentRegistry"
-	EPGitHubAPI           = "api"
+	// EPGitHubAPI is the key a GitHub connection stored a self-hosted server's
+	// API URL under. Self-hosted GitHub servers are no longer supported: the
+	// form has no GitHub endpoint, and a connection that still holds one gets
+	// no scan command (see SelfHostedGitHub).
+	EPGitHubAPI = "api"
 )
+
+// GitHubAPIURL is the API of github.com, the only GitHub a source code scan
+// scans.
+const GitHubAPIURL = "https://api.github.com"
+
+// SelfHostedGitHub reports whether a GitHub connection was saved with a
+// self-hosted server's API URL (GitHub Enterprise Server, or GitHub Enterprise
+// Cloud with data residency), from before self-hosted servers were removed.
+func SelfHostedGitHub(cfg models.ShadowConnectionConfig) bool {
+	v := strings.TrimSpace(cfg.Endpoints[EPGitHubAPI])
+	return v != "" && !IsGitHubComAPI(v)
+}
+
+// IsGitHubComAPI reports whether an API URL is github.com's, the one a GitHub
+// connection scans (and, before self-hosted servers were removed, its default).
+func IsGitHubComAPI(v string) bool {
+	return strings.EqualFold(strings.TrimRight(strings.TrimSpace(v), "/"), GitHubAPIURL)
+}
 
 // Option (checkbox) keys.
 const (
@@ -243,13 +270,23 @@ var azureEndpoints = []EndpointSpec{
 }
 
 var azureFields = []FieldSpec{
-	{Key: "tenantId", Label: "Directory (tenant) ID", Kind: FieldText, Required: true, Placeholder: "e.g. 72f988bf-86f1-41af-91ab-2d7cd011db47"},
-	{Key: "clientId", Label: "Application (client) ID", Kind: FieldText, Required: true, Placeholder: "e.g. 0f1e2d3c-4b5a-6978-8a9b-0c1d2e3f4a5b"},
-	{Key: "clientSecret", Label: "Client secret", Kind: FieldSecret, Required: true, Placeholder: "Client secret value"},
+	{
+		Key: "tenantId", Label: "Directory (tenant) ID", Kind: FieldText, Required: true, Placeholder: "e.g. 72f988bf-86f1-41af-91ab-2d7cd011db47",
+		HelpURL: "https://learn.microsoft.com/en-us/entra/fundamentals/how-to-find-tenant",
+	},
+	{
+		Key: "clientId", Label: "Application (client) ID", Kind: FieldText, Required: true, Placeholder: "e.g. 0f1e2d3c-4b5a-6978-8a9b-0c1d2e3f4a5b",
+		HelpURL: "https://learn.microsoft.com/en-us/entra/identity-platform/quickstart-register-app",
+	},
+	{
+		Key: "clientSecret", Label: "Client secret", Kind: FieldSecret, Required: true, Placeholder: "Client secret value",
+		HelpURL: "https://learn.microsoft.com/en-us/entra/identity-platform/how-to-add-credentials",
+	},
 	{Key: OptAllSubscriptions, Label: "Scan every subscription the app can read", Kind: FieldCheckbox, DefaultBool: true},
 	{
 		Key: "subscriptionIds", Label: "Subscription IDs", Kind: FieldList, Placeholder: "e.g. 00000000-0000-0000-0000-000000000000",
 		Required: true, Option: "!" + OptAllSubscriptions, Help: "The subscriptions to scan.",
+		HelpURL: "https://learn.microsoft.com/en-us/azure/azure-portal/get-subscription-tenant-id",
 	},
 }
 
@@ -267,6 +304,7 @@ var providerSpecs = []ProviderSpec{
 				Key: FieldScopedKeys, Label: "Project keys", Kind: FieldKeyMap, Required: true, Placeholder: "Project label, e.g. proj_abc123",
 				Help: "One read-only project key (scope api.agents.read or api.all.read) per project. OpenAI finds the project " +
 					"from the key itself and never checks the ID you enter: it is only a label, shown as the agents' scope.",
+				HelpURL: "https://help.openai.com/en/articles/9186755-managing-projects-in-the-api-platform",
 			},
 		},
 		Permissions: []PermissionSpec{
@@ -301,7 +339,8 @@ var providerSpecs = []ProviderSpec{
 		Fields: []FieldSpec{
 			{
 				Key: FieldScopedKeys, Label: "Workspace keys", Kind: FieldKeyMap, Required: true, Placeholder: "wrkspc_01ABC...",
-				Help: "An API key per workspace ID. Managed Agents are listed per workspace, with that workspace's key.",
+				Help:    "An API key per workspace ID. Managed Agents are listed per workspace, with that workspace's key.",
+				HelpURL: "https://platform.claude.com/docs/en/manage-claude/workspaces",
 			},
 		},
 		Permissions: []PermissionSpec{
@@ -338,14 +377,23 @@ var providerSpecs = []ProviderSpec{
 		},
 		Fields: []FieldSpec{
 			{Key: "regions", Label: "Regions", Kind: FieldList, Required: true, Placeholder: "e.g. us-east-1"},
-			{Key: "accessKeyId", Label: "Access key ID", Kind: FieldText, Required: true, Placeholder: "AKIA..."},
-			{Key: "secretAccessKey", Label: "Secret access key", Kind: FieldSecret, Required: true},
-			{Key: "sessionToken", Label: "Session token", Kind: FieldSecret, Advanced: true},
+			{
+				Key: "accessKeyId", Label: "Access key ID", Kind: FieldText, Required: true, Placeholder: "AKIA...",
+				HelpURL: "https://docs.aws.amazon.com/IAM/latest/UserGuide/id_credentials_access-keys.html",
+			},
+			{
+				Key: "secretAccessKey", Label: "Secret access key", Kind: FieldSecret, Required: true,
+				HelpURL: "https://docs.aws.amazon.com/IAM/latest/UserGuide/id_credentials_access-keys.html",
+			},
+			{
+				Key: "sessionToken", Label: "Session token", Kind: FieldSecret, Advanced: true,
+				HelpURL: "https://docs.aws.amazon.com/IAM/latest/UserGuide/id_credentials_temp_use-resources.html",
+			},
 			{
 				Key: "roleArn", Label: "Role to assume", Kind: FieldText, Placeholder: "arn:aws:iam::123456789012:role/AmpShadowDiscovery",
 				Help: "A cross-account read-only role. When set, the access key is used only to assume it.", Advanced: true,
+				HelpURL: "https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles_common-scenarios_aws-accounts.html",
 			},
-			{Key: "externalId", Label: "External ID", Kind: FieldText, Advanced: true},
 			serviceField(OptBedrockAgentCore, "Scan AgentCore runtimes",
 				"AgentCore control plane: agent runtimes (a runtime that hosts an MCP server is not an agent and is left out)."),
 			serviceField(OptBedrockRegistry, "Scan the AWS Agent Registry", "Agent records in the registries."),
@@ -357,7 +405,7 @@ var providerSpecs = []ProviderSpec{
 				Summary: "An access key that can only read. Agent Manager signs read-only calls with it in each region you list; with a role to assume, the key is used only to get the role's temporary credentials.",
 				Items: []string{
 					"An access key ID and secret access key; add the session token only for temporary credentials.",
-					"Role to assume (Advanced configuration): a cross-account read-only role, called through STS AssumeRole, with the external ID its trust policy requires.",
+					"Role to assume (Advanced configuration): a cross-account read-only role, called through STS AssumeRole. Agent Manager sends no external ID, so the role's trust policy must not require one.",
 				},
 			},
 			{
@@ -390,13 +438,19 @@ var providerSpecs = []ProviderSpec{
 			{Key: EPGoogleRegistry, Label: "Agent Registry", Default: "https://agentregistry.googleapis.com", OfficialHostSuffixes: []string{"agentregistry.googleapis.com"}, Option: OptGoogleRegistry},
 		},
 		Fields: []FieldSpec{
-			{Key: "projectIds", Label: "Project IDs", Kind: FieldList, Required: true, Placeholder: "e.g. my-agents-project"},
+			{
+				Key: "projectIds", Label: "Project IDs", Kind: FieldList, Required: true, Placeholder: "e.g. my-agents-project",
+				HelpURL: "https://docs.cloud.google.com/resource-manager/docs/creating-managing-projects#identifiers",
+			},
 			{
 				Key: OptGoogleAllLocations, Label: "Find every location automatically", Kind: FieldCheckbox, DefaultBool: true,
 				Help: "Lists the locations where Agent Runtime and the Agent Registry are available to each project, and scans every one.",
 			},
 			{Key: "locations", Label: "Locations", Kind: FieldList, Required: true, Option: "!" + OptGoogleAllLocations, Placeholder: "e.g. us-central1"},
-			{Key: "serviceAccountJson", Label: "Service account key (JSON)", Kind: FieldSecret, Required: true, Placeholder: "{\"type\": \"service_account\", ...}"},
+			{
+				Key: "serviceAccountJson", Label: "Service account key (JSON)", Kind: FieldSecret, Required: true, Placeholder: "{\"type\": \"service_account\", ...}",
+				HelpURL: "https://docs.cloud.google.com/iam/docs/keys-create-delete",
+			},
 			{Key: OptGlobalMulti, Label: "Include the global Agent Registry location and the us/eu multi-regions", Kind: FieldCheckbox, DefaultBool: true, Advanced: true, Option: "!" + OptGoogleAllLocations},
 			serviceField(OptGoogleRuntime, "Scan Agent Runtime engines", "Deployed agents (reasoning engines)."),
 			serviceField(OptGoogleRegistry, "Scan the Agent Registry", "Registered agents."),
@@ -477,13 +531,9 @@ var sourceHostSpecs = []ProviderSpec{
 		DisplayName: "GitHub",
 		SourceHost:  true,
 		Description: "Repositories of a GitHub organization or user account: agent framework and model SDK dependencies, MCP and A2A configuration, and agent code.",
-		Endpoints: []EndpointSpec{{
-			// No official hosts: a self-hosted server can be on any host, so
-			// none is warned about.
-			Key: EPGitHubAPI, Label: "GitHub API URL", Default: "https://api.github.com", Advanced: true,
-			Help: "Change only for GitHub Enterprise Server (https://HOST/api/v3) or GitHub Enterprise Cloud with " +
-				"data residency (https://api.SUBDOMAIN.ghe.com).",
-		}},
+		// github.com only: a self-hosted server (GitHub Enterprise Server,
+		// GHE.com) is not supported, so there is no endpoint to change.
+		Endpoints: []EndpointSpec{},
 		Fields: []FieldSpec{
 			{
 				Key: "organization", Label: "Organization or user account", Kind: FieldText, Required: true, Placeholder: "e.g. my-org",
@@ -511,11 +561,6 @@ var sourceHostSpecs = []ProviderSpec{
 					"If the organization requires approval of fine-grained tokens, the token can read only public resources until an organization owner approves it.",
 					"Do not use a classic token: its repo scope also grants write access.",
 				},
-			},
-			{
-				Title:   "GitHub Enterprise Server",
-				Summary: "Point the connection at your server instead of github.com.",
-				Items:   []string{"Open Self-hosted server and set GitHub API URL to your server's API address, which ends in /api/v3."},
 			},
 		},
 		Docs: []string{"https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens"},

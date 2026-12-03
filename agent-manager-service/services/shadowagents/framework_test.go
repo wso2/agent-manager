@@ -108,7 +108,10 @@ func TestCatalogIsConsistent(t *testing.T) {
 			assert.NotEmpty(t, p.InventoryFields, p.Provider)
 			assert.False(t, p.CloudScanned(), p.Provider)
 		} else {
-			assert.NotEmpty(t, p.Endpoints, p.Provider)
+			// A source host (GitHub) scans github.com only: it has no endpoint to change.
+			if !p.SourceHost {
+				assert.NotEmpty(t, p.Endpoints, p.Provider)
+			}
 			assert.NotEmpty(t, p.Permissions, p.Provider)
 		}
 		fields := map[string]FieldSpec{}

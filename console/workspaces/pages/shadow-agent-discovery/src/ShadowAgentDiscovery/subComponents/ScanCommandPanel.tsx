@@ -27,10 +27,7 @@ import {
   Typography,
 } from "@wso2/oxygen-ui";
 import { CodeBlock } from "@agent-management-platform/shared-component";
-import type {
-  ShadowProviderSpec,
-  ShadowRunnerScanResponse,
-} from "@agent-management-platform/types";
+import type { ShadowRunnerScanResponse } from "@agent-management-platform/types";
 import { buildScanCommand, type ScanCommandInput, type ScanCommandOptions } from "../scanCommand";
 
 /** The local time a scan token expires at, or "" for an unreadable date. */
@@ -128,7 +125,6 @@ export function IssuedNotice({
  * token (which lives only in the caller's state).
  */
 export function ScanCommandPanel({
-  spec,
   draft,
   aiReview,
   directUpload,
@@ -138,7 +134,6 @@ export function ScanCommandPanel({
   error,
   onRetry,
 }: ScanCommandOptions & {
-  spec: ShadowProviderSpec;
   /** The settings and endpoints the form would save. */
   draft: ScanCommandInput;
   onChange: (next: ScanCommandOptions) => void;
@@ -160,9 +155,9 @@ export function ScanCommandPanel({
           </Typography>
           <ScanOptions {...options} onChange={onChange} disabled={disabled || !!issued} />
           <CodeBlock
-            code={buildScanCommand(spec, draft, options, issued ?? undefined)}
+            code={buildScanCommand(draft, options, issued ?? undefined)}
             // The page shows the token as dots; the copied command holds it.
-            copyCode={issued ? buildScanCommand(spec, draft, options, issued, true) : undefined}
+            copyCode={issued ? buildScanCommand(draft, options, issued, true) : undefined}
             language="bash"
             // Placeholders do not run: copy only the issued command.
             showCopyButton={!!issued}

@@ -23,6 +23,7 @@ import type {
   ShadowConnectionRequest,
   ShadowConnectionResponse,
   ShadowConnectionTest,
+  ShadowConnectionTestRequest,
   ShadowFindingClearResponse,
   ShadowFindingDetail,
   ShadowFindingHiddenRequest,
@@ -139,6 +140,20 @@ export async function testShadowConnection(
     {},
     { token },
   );
+  return res.json();
+}
+
+/**
+ * Tests a connection form before it is saved: a new connection, or the unsaved
+ * changes to a saved one (body.connectionId). Nothing is stored.
+ */
+export async function testShadowConnectionDraft(
+  orgName: string | undefined,
+  body: ShadowConnectionTestRequest,
+  getToken?: () => Promise<string>,
+): Promise<ShadowConnectionTest> {
+  const token = await tokenOf(getToken);
+  const res = await httpPOST(`${shadowBase(orgName)}/connections/test`, body, { token });
   return res.json();
 }
 
