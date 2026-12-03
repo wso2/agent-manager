@@ -123,11 +123,6 @@ type Options struct {
 	// create and track runs and monitor deletion uses to expire them. nil (the
 	// open-source default) runs a plain client_credentials grant.
 	OrgClientAuthProvider services.OrgClientAuthProviderFactory
-	// BackgroundOrgContext names the organization of background work done for one
-	// organization (the A2A card reconciler's fetches), for a deployment whose OpenChoreo
-	// API attributes every call to an organization. nil (the open-source default) leaves
-	// background contexts unchanged.
-	BackgroundOrgContext services.BackgroundOrgContext
 	// AgentThunderProvisioning is the deployment-specific AgentID provisioning
 	// implementation. A factory because the open-source impl is DB-backed and the
 	// DB is initialized inside Run. nil disables provisioning (identity endpoints
@@ -226,7 +221,6 @@ func Run(authProvider occlient.AuthProvider, secretProvider secretmanagersvc.Pro
 	services.SetIdentityRoleProvider(thundersvc.IdentityManagementMode(cfg.IdentityManagementMode), opts.IdentityRoleProvider)
 	services.SetIdentityGroupProvider(thundersvc.IdentityManagementMode(cfg.IdentityManagementMode), opts.IdentityGroupProvider)
 	services.SetOrgClientAuthProviderFactory(opts.OrgClientAuthProvider)
-	services.SetBackgroundOrgContext(opts.BackgroundOrgContext)
 
 	// Get the raw DB instance without context - repositories will add context per-operation
 	database := db.GetDB()
