@@ -63,7 +63,7 @@ func MatchTrace(f TraceFilters, t Trace, spans []SpanDetails) bool {
 	}
 	if (f.Tool != "" || f.ToolError) && !anySpan(ordered, func(i int) bool {
 		name := attrs[i].ToolName(ordered[i].SpanName)
-		return name != "" && (!f.ToolError || IsErrorCode(statusCode(ordered[i]))) &&
+		return name != "" && (!f.ToolError || attrs[i].IsError(statusCode(ordered[i]))) &&
 			(f.Tool == "" || containsFold(name, f.Tool))
 	}) {
 		return false
@@ -111,7 +111,7 @@ func (ts traceSpans) names() (models, tools, failed, servers []string) {
 		}
 		if name := ts.attrs[i].ToolName(sp.SpanName); name != "" {
 			tl[name] = true
-			if IsErrorCode(statusCode(sp)) {
+			if ts.attrs[i].IsError(statusCode(sp)) {
 				f[name] = true
 			}
 		}

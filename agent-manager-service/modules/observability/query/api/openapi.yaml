@@ -353,7 +353,10 @@ components:
     toolError:
       name: toolError
       in: query
-      description: Keep traces with a failed tool call; with `tool`, a failed call of that tool.
+      description: |
+        Keep traces with a failed tool call; with `tool`, a failed call of that tool. A call
+        failed when its span's OTel status is an error, or it has `error.type`, an error
+        `gen_ai.tool.status` or an HTTP status of 400 or more.
       schema:
         type: boolean
     mcpServer:

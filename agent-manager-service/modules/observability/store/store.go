@@ -137,7 +137,8 @@ type TraceFilters struct {
 	ConversationID string
 	Tool           string
 	MCPServer      string
-	// ToolError keeps traces with a failed tool; with Tool, a failed tool that matches it.
+	// ToolError keeps traces with a failed tool, one whose span Attrs.IsError
+	// reports; with Tool, a failed tool that matches it.
 	ToolError bool
 	// MissingConversationID keeps traces with no conversation ID.
 	MissingConversationID bool

@@ -50,9 +50,10 @@ func NewTracesCmd(f *cmdutil.Factory) *cobra.Command {
 			"over one page of exported traces.\n\n" +
 			"--tool and --mcp-server match any tool or MCP server whose name contains the value, ignoring case. " +
 			"--tool-error keeps traces with a failed tool; with --tool, the failed tool must be one --tool matches. " +
-			"--tool-error searches the whole window on the server, but it knows a tool span only by its name " +
-			"and a failure only by the span's OTel status. tool_call_fails reads span attributes instead, so it also " +
-			"finds tool spans named after the function and failures marked only by error.type or gen_ai.tool.status. " +
+			"--tool-error searches the whole window on the server, but it knows a tool span only by its name. " +
+			"A failed tool is one whose span status is an error; on the observability module, error.type and " +
+			"gen_ai.tool.status mark a failure too. tool_call_fails reads span attributes instead, so it also " +
+			"finds tool spans named after the function. " +
 			"MCP servers show only for traces that open an MCP session.\n\n" +
 			"--no-conversation keeps traces with no conversation ID. --start and --end set a fixed window " +
 			"instead of --since. When more traces match in table output, a notice on stderr prints the " +

@@ -162,6 +162,9 @@ func filterTraces(sc store.Scope, prefix string) []Seed {
 			spanSpec{id: "o", parent: "r", name: "openclaw.tool.execution", at: sec, dur: sec, attrs: map[string]any{"gen_ai.tool.name": "run_shell"}},
 			// Only spaces are trimmed.
 			spanSpec{id: "w", parent: "r", name: "execute_tool tabbed", at: sec, dur: sec, attrs: map[string]any{"gen_ai.tool.name": "\t"}},
+			// A tool fails by error.type or gen_ai.tool.status too, whatever its status.
+			spanSpec{id: "f", parent: "r", name: "execute_tool flaky", at: sec, dur: sec, status: "Ok", attrs: map[string]any{"gen_ai.tool.status": "FAILED"}},
+			spanSpec{id: "e", parent: "r", name: "execute_tool broken", at: sec, dur: sec, attrs: map[string]any{"error.type": "Timeout"}},
 			spanSpec{id: "z", parent: "r", name: "chat gpt-4o", at: 2 * sec, dur: sec, attrs: map[string]any{"gen_ai.tool.name": "summarize"}}),
 	}
 }
@@ -213,6 +216,8 @@ func testFilters(t *testing.T, newStore NewStore) {
 		{"a gen_ai.tool.name of a tab still names the tool", store.TraceFilters{Tool: "tabbed"}, nil},
 		{"tool error on a tool named by gen_ai.tool.name", store.TraceFilters{Tool: "lookup", ToolError: true}, []string{"tool-attr"}},
 		{"tool error on a named tool that didn't fail", store.TraceFilters{Tool: "read_file", ToolError: true}, nil},
+		{"tool error from gen_ai.tool.status", store.TraceFilters{Tool: "flaky", ToolError: true}, []string{"tool-attr"}},
+		{"tool error from error.type", store.TraceFilters{Tool: "broken", ToolError: true}, []string{"tool-attr"}},
 		{"MCP server", store.TraceFilters{MCPServer: "GitHub-MCP"}, []string{"mcp"}},
 		{"MCP server title is a fallback only", store.TraceFilters{MCPServer: "GitHub "}, nil},
 		{"MCP server name of a tab", store.TraceFilters{MCPServer: "Tabbed"}, nil},

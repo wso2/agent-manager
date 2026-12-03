@@ -144,7 +144,7 @@ func (h reports) health(ctx context.Context, now time.Time) map[string]any {
 		"store": r.Store, "instance": r.Instance, "reportedAt": r.ReportedAt.UTC(),
 		"keysFileAgeSeconds": r.KeysFileAgeSeconds,
 		collector:            collectorLine(r, now),
-		refresher:            "keys file " + age(keysFileAge(r, now)) + " old",
+		refresher:            refresherLine(r, now),
 	}
 	var notes []string
 	if now.Sub(r.ReportedAt) > staleReport {
@@ -189,9 +189,23 @@ func collectorLine(r healthReport, now time.Time) string {
 	}
 }
 
-// keysFileAge is the keys file's age when reported plus the time since the report.
+// refresherLine says how old the keys file is; past a stale report, only as it was reported.
+func refresherLine(r healthReport, now time.Time) string {
+	line := "keys file " + age(keysFileAge(r, now)) + " old"
+	if now.Sub(r.ReportedAt) > staleReport {
+		line += " at the last report"
+	}
+	return line
+}
+
+// keysFileAge is the keys file's age when reported, plus the time since a
+// report that isn't stale; past that the file may have been rewritten since.
 func keysFileAge(r healthReport, now time.Time) time.Duration {
-	return time.Duration(r.KeysFileAgeSeconds)*time.Second + max(now.Sub(r.ReportedAt), 0)
+	reported := time.Duration(r.KeysFileAgeSeconds) * time.Second
+	if since := now.Sub(r.ReportedAt); since > 0 && since <= staleReport {
+		return reported + since
+	}
+	return reported
 }
 
 // age is d in whole seconds, minutes, hours or days.

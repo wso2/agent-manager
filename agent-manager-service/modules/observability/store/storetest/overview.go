@@ -132,6 +132,19 @@ func overviewTraces(sc store.Scope) ([]Seed, map[string]overview) {
 			}),
 		traceSeed(sc, "none", at(13),
 			spanSpec{id: "r", name: "invoke_agent bot", dur: sec}),
+		// OpenClaw's model call is an LLM leaf: its model is listed and its usage counted.
+		traceSeed(sc, "openclaw", at(0).Add(10*sec),
+			spanSpec{id: "r", name: "invoke_agent bot", dur: 2 * sec},
+			spanSpec{
+				id: "m", parent: "r", name: "openclaw.model.call", at: sec, dur: sec,
+				attrs: with(usage(7, 3), "gen_ai.request.model", "claw-1"),
+			}),
+		// A tool span fails by its attributes too, not only its status.
+		traceSeed(sc, "attr-failed", at(0).Add(15*sec),
+			spanSpec{id: "r", name: "invoke_agent bot", dur: 2 * sec},
+			spanSpec{id: "a", parent: "r", name: "execute_tool flaky", at: sec, dur: sec, status: "Ok", attrs: map[string]any{"gen_ai.tool.status": "FAILED"}},
+			spanSpec{id: "b", parent: "r", name: "execute_tool broken", at: sec, dur: sec, attrs: map[string]any{"error.type": "Timeout"}},
+			spanSpec{id: "c", parent: "r", name: "execute_tool fine", at: sec, dur: sec, status: "Ok"}),
 		// A value over the cap reads as empty, so the leaf's input isn't read in its place.
 		traceSeed(sc, "large-io", at(0).Add(30*sec),
 			spanSpec{
@@ -193,6 +206,8 @@ func overviewTraces(sc store.Scope) ([]Seed, map[string]overview) {
 		"first-input": {output: "done"},
 		"crewai":      {input: "research tasks", output: "report"},
 		"none":        {},
+		"openclaw":    {models: []string{"claw-1"}, tokens: tokens(7, 3)},
+		"attr-failed": {tools: []string{"broken", "fine", "flaky"}, failedTools: []string{"broken", "flaky"}},
 		"large-io":    {output: strings.Repeat("o", store.MaxIOValueBytes)},
 		"many-spans":  {},
 	}

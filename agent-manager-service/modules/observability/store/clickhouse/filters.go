@@ -65,7 +65,8 @@ func firstNonEmpty(keys []string) string {
 const lowerName = "lowerUTF8(trimBoth(SpanName))"
 
 var (
-	isLLMLeaf = "(endsWith(" + lowerName + ", '.chat') OR " + lowerName + " = 'chat' OR startsWith(" + lowerName + ", 'chat '))"
+	isLLMLeaf = "(endsWith(" + lowerName + ", '.chat') OR " + lowerName + " = 'chat' OR startsWith(" + lowerName + ", 'chat ')" +
+		" OR " + lowerName + " = " + lit(store.OpenClawModelCall) + ")"
 
 	spanError = "(mapContains(SpanAttributes, " + lit(store.AttrErrorType) + ")" +
 		" OR lowerUTF8(" + attr(store.AttrToolStatus) + ") IN " + litList(store.ErrorStatuses) +
@@ -79,9 +80,6 @@ var (
 	spanConversation = firstNonEmpty(store.ConversationIDKeys)
 
 	spanTool = toolName()
-
-	// spanFailed is a span whose OTel status is an error (store.IsErrorCode).
-	spanFailed = "lowerUTF8(StatusCode) = 'error'"
 
 	spanMCPServer = mcpServer()
 
@@ -205,7 +203,7 @@ var (
 	// filters read them; tools holds every failed tool (store.Overview).
 	nameColumns = []string{
 		firstNames(spanModel, isLLMLeaf+" AND "+spanModel+" != ''") + " AS models",
-		firstNames(spanTool, spanTool+" != '' AND "+spanFailed) + " AS failed_tools",
+		firstNames(spanTool, spanTool+" != '' AND "+spanError) + " AS failed_tools",
 		"arraySort(arraySlice(arrayConcat(failed_tools, arrayFilter(x -> NOT has(failed_tools, x), arraySort(groupUniqArrayIf(" +
 			spanTool + ", " + spanTool + " != '')))), 1, " + strconv.Itoa(store.MaxTraceNames) + ")) AS tools",
 		firstNames(spanMCPServer, spanMCPServer+" != ''") + " AS mcp_servers",
@@ -261,7 +259,7 @@ func traceFilters(f store.TraceFilters, params map[string]string) (columns, havi
 	if f.Tool != "" || f.ToolError {
 		cond := spanTool + " != ''"
 		if f.ToolError {
-			cond += " AND " + spanFailed
+			cond += " AND " + spanError
 		}
 		if f.Tool != "" {
 			params["tool"] = f.Tool

@@ -51,6 +51,8 @@ const (
 	AttrToolName = "gen_ai.tool.name"
 	// OpenClawToolSpan is OpenClaw's tool span; its name names no tool.
 	OpenClawToolSpan = "openclaw.tool.execution"
+	// OpenClawModelCall is OpenClaw's span for one model call, an LLM leaf.
+	OpenClawModelCall = "openclaw.model.call"
 	// MCPHandshakeName is the span an MCP client opens a session with.
 	MCPHandshakeName = "initialize.mcp"
 	// ToolPrefix starts a tool span's name; the tool's name follows a space.
@@ -89,7 +91,7 @@ var openClawSpanKinds = map[string]string{
 	"openclaw.harness.run":       KindAgent,
 	"openclaw.run":               KindAgent,
 	"openclaw.model.usage":       KindLLM,
-	"openclaw.model.call":        KindLLM,
+	OpenClawModelCall:            KindLLM,
 	OpenClawToolSpan:             KindTool,
 	"openclaw.context.assembled": KindChain,
 }
@@ -140,10 +142,12 @@ func SpanKind(name string) string {
 	return KindUnknown
 }
 
-// IsLLMLeaf reports whether a span name is a leaf LLM call: "chat", "chat {model}" or "{vendor}.chat".
+// IsLLMLeaf reports whether a span name is a leaf LLM call: "chat", "chat {model}",
+// "{vendor}.chat" or OpenClawModelCall.
 func IsLLMLeaf(name string) bool {
 	lower := strings.ToLower(trimSpaces(name))
-	return strings.HasSuffix(lower, ".chat") || lower == "chat" || strings.HasPrefix(lower, "chat ")
+	return strings.HasSuffix(lower, ".chat") || lower == "chat" || strings.HasPrefix(lower, "chat ") ||
+		lower == OpenClawModelCall
 }
 
 // ToolName is the tool a span's name calls, or "" when it is not a named tool span.
@@ -179,11 +183,6 @@ func (a Attrs) ToolName(spanName string) string {
 		return name
 	}
 	return ToolName(spanName)
-}
-
-// IsErrorCode reports whether an OTel status code is an error.
-func IsErrorCode(code string) bool {
-	return strings.EqualFold(code, "error")
 }
 
 // Attrs are a span's attributes as strings, as the span table stores them.
