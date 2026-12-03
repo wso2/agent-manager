@@ -1,18 +1,23 @@
 name: PR Open Notification
 
 # Announces new pull requests in Google Chat so reviewers see them without
-# watching the repository. Fires on `opened` and `reopened` for ready PRs, and
-# on `ready_for_review` so a PR raised as a draft is announced when it actually
-# becomes reviewable rather than being missed.
+# watching the repository: on `opened` and `reopened` for ready PRs, and on
+# `ready_for_review` so a PR raised as a draft is announced when it becomes
+# reviewable.
 #
-# `pull_request_target` (not `pull_request`) is deliberate: PRs from forks --
-# how most contributions arrive -- cannot read repository secrets under
-# `pull_request`, so the webhook URL would always be empty and every fork PR
-# would go unannounced. The usual `pull_request_target` hazard does not apply
-# here because this workflow never checks out or executes PR code; it only
-# reads fields from the event payload, and it passes them through `env` rather
-# than interpolating them into the shell so a crafted branch name or title
-# cannot inject commands.
+# GitHub blocks `pull_request_target` on public repositories unless an
+# Actions policy allows it, and `pull_request` gets no secrets from forks,
+# how most contributions arrive. So the notice comes in two halves:
+# pr-open-record.yaml runs on `pull_request` with no secrets, and this
+# workflow runs when it completes. `workflow_run` always runs this file from
+# the default branch, with the repository's secrets, whatever the PR changed.
+#
+# The triggering run comes from the PR, and a fork can edit that file, so
+# nothing from it is trusted: the action in its run name is checked against a
+# fixed list, and the PR is looked up from the API by the head repository,
+# branch and commit GitHub recorded for the run. Nothing from the PR is
+# checked out or run, and its title and author go to the webhook through jq.
+# At worst an edited record workflow announces a real, open, ready PR again.
 #
 # One-time setup:
 #   - in the Chat space that should receive PR notices: Apps & integrations ->
@@ -29,28 +34,29 @@ name: PR Open Notification
 # The secret is also the only gate: any repo carrying this file that sets it gets notices.
 
 on:
-  pull_request_target:
-    types: [opened, reopened, ready_for_review]
+  workflow_run:
+    workflows: [PR Open Record]
+    types: [completed]
 
-# Reads nothing from the API; the webhook URL is the only credential needed.
-permissions: {}
+# Reads the PR; the webhook URL is the only other credential.
+permissions:
+  pull-requests: read
 
 jobs:
   notify:
     name: Post new PR to Google Chat
     runs-on: ubuntu-latest
-    # Draft PRs stay quiet until they are marked ready for review.
-    if: github.event.pull_request.draft == false
+    if: github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.conclusion == 'success'
     steps:
       - name: Notify Google Chat
         env:
+          GH_TOKEN: ${{ github.token }}
           GCHAT_PR_WEBHOOK_URL: ${{ secrets.GCHAT_PR_WEBHOOK_URL }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-          PR_TITLE: ${{ github.event.pull_request.title }}
-          PR_URL: ${{ github.event.pull_request.html_url }}
-          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
-          BASE_REF: ${{ github.event.pull_request.base.ref }}
-          EVENT_ACTION: ${{ github.event.action }}
+          REPO: ${{ github.repository }}
+          RUN_ACTION: ${{ github.event.workflow_run.display_title }}
+          HEAD_OWNER: ${{ github.event.workflow_run.head_repository.owner.login }}
+          HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
         run: |
           set -euo pipefail
           if [ -z "${GCHAT_PR_WEBHOOK_URL}" ]; then
@@ -58,22 +64,32 @@ jobs:
             exit 0
           fi
 
-          case "${EVENT_ACTION}" in
+          case "${RUN_ACTION}" in
+            opened)           HEADING='New pull request' ;;
             reopened)         HEADING='Pull request reopened' ;;
             ready_for_review) HEADING='Pull request ready for review' ;;
-            *)                HEADING='New pull request' ;;
+            *)
+              echo "::warning::Unexpected action in the triggering run's name; not announcing."
+              exit 0
+              ;;
           esac
 
+          # The open PR whose head is the commit the run was for.
+          PR=$(gh api -X GET "repos/${REPO}/pulls" -f state=open -f "head=${HEAD_OWNER}:${HEAD_BRANCH}" \
+            --jq "[.[] | select(.head.sha == \"${HEAD_SHA}\")][0] // empty")
+          if [ -z "$PR" ]; then
+            echo "No open pull request has ${HEAD_OWNER}:${HEAD_BRANCH} at ${HEAD_SHA}; not announcing."
+            exit 0
+          fi
+          if [ "$(jq -r .draft <<<"$PR")" = "true" ]; then
+            echo "The pull request is a draft again; not announcing."
+            exit 0
+          fi
+
           # jq escapes the title and author, which are attacker-controlled text.
-          PAYLOAD=$(jq -n \
-            --arg heading "$HEADING" \
-            --arg number "$PR_NUMBER" \
-            --arg title "$PR_TITLE" \
-            --arg author "$PR_AUTHOR" \
-            --arg base "$BASE_REF" \
-            --arg url "$PR_URL" \
-            '{text: ("*\($heading)* — <\($url)|#\($number)> " + $title
-                     + "\nby \($author) → `\($base)`")}')
+          PAYLOAD=$(jq -n --arg heading "$HEADING" --argjson pr "$PR" \
+            '{text: ("*\($heading)* — <\($pr.html_url)|#\($pr.number)> " + $pr.title
+                     + "\nby \($pr.user.login) → `\($pr.base.ref)`")}')
 
           HTTP_CODE=$(curl -sS -o /tmp/gchat-resp.txt -w '%{http_code}' \
             -X POST -H 'Content-Type: application/json; charset=UTF-8' \
@@ -83,4 +99,4 @@ jobs:
             cat /tmp/gchat-resp.txt || true
             exit 1
           fi
-          echo "Google Chat notified for PR #${PR_NUMBER}."
+          echo "Google Chat notified for PR #$(jq -r .number <<<"$PR")."
