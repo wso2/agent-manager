@@ -31,7 +31,7 @@ Agent Manager needs these privileges, and no others:
 - `USAGE` on the schema the tables are in.
 - `SELECT, INSERT, UPDATE, DELETE, TRUNCATE` on those tables. `TRUNCATE` is used by `amp module uninstall --purge`.
 
-You can apply `schema.sql` with Agent Manager's own login, and then no grants are needed. The recommended setup is a separate owner: a DBA applies the file, and Agent Manager's login gets only the privileges above. For example, with tables in `public`:
+The recommended setup is a separate owner: a DBA applies the file, and Agent Manager's login gets only the privileges above. For example, with tables in `public`:
 
 ```sql
 GRANT USAGE ON SCHEMA public TO amp_app;
@@ -44,6 +44,8 @@ Check that Agent Manager's login has no `CREATE` privilege from anywhere, includ
 SELECT has_schema_privilege('amp_app', 'public', 'CREATE'),
        has_database_privilege('amp_app', 'agent_manager', 'CREATE');
 ```
+
+For a development database you can instead apply `schema.sql` with Agent Manager's own login, which then needs no grants. That login owns the tables and can change the schema, so it fails this check; don't use it in production.
 
 A database first created on PostgreSQL 14 or earlier may still grant `CREATE` on `public` to `PUBLIC`. Revoke it (`REVOKE CREATE ON SCHEMA public FROM PUBLIC`) or put the tables in a schema of their own.
 
