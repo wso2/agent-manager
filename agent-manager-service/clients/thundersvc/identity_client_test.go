@@ -1056,9 +1056,10 @@ func TestListRoles_Unfiltered_KeepsNativeAdministrator(t *testing.T) {
 	srv := newTestThunderServer(t, func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]any{
-			"totalResults": 2,
+			"totalResults": 3,
 			"roles": []map[string]any{
 				{"id": "r-admin", "ouId": "ou-1", "name": NativeAdministratorRoleName},
+				{"id": "r-scan", "ouId": "ou-1", "name": ShadowScanRoleName},
 				{"id": "r-readers", "ouId": "ou-1", "name": "readers"},
 			},
 		})
@@ -1069,8 +1070,8 @@ func TestListRoles_Unfiltered_KeepsNativeAdministrator(t *testing.T) {
 	roles, total, err := client.ListRoles(context.Background(), "", 0, 20)
 
 	require.NoError(t, err)
-	assert.Equal(t, 2, total)
-	require.Len(t, roles, 2)
+	assert.Equal(t, 3, total)
+	require.Len(t, roles, 3)
 }
 
 // TestListRoles_OUFiltered_ExcludesAMPSystemClient mirrors
@@ -1100,6 +1101,43 @@ func TestListRoles_OUFiltered_ExcludesAMPSystemClient(t *testing.T) {
 	assert.Equal(t, 1, total, "AMP System Client Thunder Admin must not count toward the OU total")
 	require.Len(t, roles, 1)
 	assert.Equal(t, "readers", roles[0].Name)
+}
+
+// TestListRoles_OUFiltered_ExcludesShadowScanRole: the role that gives the
+// source code scan client amp:shadow-agent:publish is hidden from the OU-scoped
+// listing like the other hidden roles, before pagination.
+func TestListRoles_OUFiltered_ExcludesShadowScanRole(t *testing.T) {
+	srv := newTestThunderServer(t, func(w http.ResponseWriter, r *http.Request) {
+		require.Equal(t, http.MethodGet, r.Method)
+		require.Equal(t, "/roles", r.URL.Path)
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"totalResults": 3,
+			"roles": []map[string]any{
+				{"id": "a-generated-uuid", "ouId": "ou-1", "name": ShadowScanRoleName},
+				{"id": "r-readers", "ouId": "ou-1", "name": "readers"},
+				{"id": "r-elsewhere", "ouId": "ou-2", "name": "writers"},
+			},
+		})
+	})
+	defer srv.Close()
+
+	client := NewIdentityClient(srv.URL, "sys-client", "sys-secret")
+	roles, total, err := client.ListRoles(context.Background(), "ou-1", 0, 20)
+
+	require.NoError(t, err)
+	assert.Equal(t, 1, total, "the shadow scan role must not count toward the OU total")
+	require.Len(t, roles, 1)
+	assert.Equal(t, "readers", roles[0].Name)
+}
+
+func TestIsHiddenRole(t *testing.T) {
+	for _, name := range []string{NativeAdministratorRoleName, AMPSystemClientRoleName, ShadowScanRoleName} {
+		assert.True(t, IsHiddenRole(name), name)
+	}
+	for _, name := range []string{"", "readers", "Agent Manager Admin", "agent manager shadow scan publisher"} {
+		assert.False(t, IsHiddenRole(name), name)
+	}
 }
 
 // ouGroupServer serves Thunder's OU-scoped group endpoint from a fixed group

@@ -735,6 +735,22 @@ const NativeAdministratorRoleName = "Administrator"
 // role, since agents/groups are the only things this API is meant to expose.
 const AMPSystemClientRoleName = "AMP System Client Thunder Admin"
 
+// ShadowScanRoleName is the role the AMP bootstrap (75-amp-role-shadow-scan-client.yaml)
+// and SyncPlatform seed in the default OU to give the amp-shadow-scan-client app
+// amp:shadow-agent:publish, the only scope a source code scan token carries. It is
+// infrastructure for that one client, not a role an operator assigns, edits or
+// deletes, so it is hidden like the two roles above. It is matched by name because
+// its ID is not fixed: SyncPlatform creates it on existing installs without one, so
+// Thunder generates it.
+const ShadowScanRoleName = "Agent Manager Shadow Scan Publisher"
+
+// IsHiddenRole reports whether name is one of the roles Agent Manager never shows
+// or lets users manage: NativeAdministratorRoleName, AMPSystemClientRoleName and
+// ShadowScanRoleName.
+func IsHiddenRole(name string) bool {
+	return name == NativeAdministratorRoleName || name == AMPSystemClientRoleName || name == ShadowScanRoleName
+}
+
 // ListRoles returns roles scoped to ouID when non-empty, by fetching all pages
 // from Thunder and filtering client-side (Thunder has no OU-scoped list endpoint for roles).
 func (c *thunderClient) ListRoles(ctx context.Context, ouID string, offset, limit int) ([]ThunderRole, int, error) {
@@ -771,9 +787,9 @@ func (c *thunderClient) ListRoles(ctx context.Context, ouID string, offset, limi
 		for _, role := range wrapped.Roles {
 			// The exclusion happens before the client-side pagination below so
 			// offset/limit/total stay consistent. The unfiltered ouID=="" branch
-			// above deliberately keeps both hidden roles: rolesForAssignee and the
+			// above deliberately keeps the hidden roles: rolesForAssignee and the
 			// scope-cleanup sweep must still see every role in the instance.
-			if role.OuID == ouID && role.Name != NativeAdministratorRoleName && role.Name != AMPSystemClientRoleName {
+			if role.OuID == ouID && !IsHiddenRole(role.Name) {
 				all = append(all, role)
 			}
 		}

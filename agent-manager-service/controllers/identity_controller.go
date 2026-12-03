@@ -932,10 +932,9 @@ func (c *identityController) ListRoles(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// The OU-scoped ListRoles already restricts to the caller's OU and hides
-	// Thunder's native Administrator role and the AMP system-client role
-	// (thundersvc.NativeAdministratorRoleName, AMPSystemClientRoleName), so its
-	// total is the true post-filter count; only the display-only IsReadOnly
-	// flag is computed here.
+	// Thunder's native Administrator role, the AMP system-client role and the
+	// shadow scan role (thundersvc.IsHiddenRole), so its total is the true
+	// post-filter count; only the display-only IsReadOnly flag is computed here.
 	for i := range roles {
 		roles[i].IsReadOnly = constants.IsPredefinedRole(roles[i].Name)
 	}
@@ -1706,10 +1705,11 @@ func validateReservedGroupName(w http.ResponseWriter, groupName string) bool {
 
 // validateReservedRoleName complements validatePredefinedRole, which only
 // inspects a role's current name — without this an ordinary role could be
-// renamed to Administrator or AMP System Client Thunder Admin.
+// renamed to Administrator, AMP System Client Thunder Admin or Agent Manager
+// Shadow Scan Publisher.
 func validateReservedRoleName(w http.ResponseWriter, roleName string) bool {
 	return validateReservedName(w, roleName,
-		[]string{thundersvc.NativeAdministratorRoleName, thundersvc.AMPSystemClientRoleName}, "role")
+		[]string{thundersvc.NativeAdministratorRoleName, thundersvc.AMPSystemClientRoleName, thundersvc.ShadowScanRoleName}, "role")
 }
 
 // assignmentSummary flattens role assignments into parallel id and type lists

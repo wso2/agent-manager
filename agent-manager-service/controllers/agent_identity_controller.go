@@ -672,6 +672,8 @@ func (c *agentIdentityController) CreateRole(w http.ResponseWriter, r *http.Requ
 // built-in "system" scope, and exposing either through this API is how agent
 // identities were acquiring env-Thunder admin — see
 // thundersvc.NativeAdministratorRoleName and thundersvc.AMPSystemClientRoleName.
+// The shadow scan role (thundersvc.ShadowScanRoleName) is hidden the same way
+// (thundersvc.IsHiddenRole).
 // Writes the error response itself when ok=false. RemoveRoleAssignees deliberately
 // skips this guard so an existing mis-assignment can still be cleaned up through
 // the same API, and the read-only GetRoleAssignments/GetGroupRoles stay unguarded
@@ -689,7 +691,7 @@ func (c *agentIdentityController) managedRole(w http.ResponseWriter, r *http.Req
 		utils.WriteErrorResponse(w, http.StatusInternalServerError, "Failed to get role")
 		return nil, false
 	}
-	if role.Name == thundersvc.NativeAdministratorRoleName || role.Name == thundersvc.AMPSystemClientRoleName {
+	if thundersvc.IsHiddenRole(role.Name) {
 		utils.WriteErrorResponse(w, http.StatusNotFound, "Role not found")
 		return nil, false
 	}

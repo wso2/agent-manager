@@ -395,3 +395,51 @@ func TestAddGroupMembers_RoleReadFailureRefuses(t *testing.T) {
 
 	assert.Equal(t, http.StatusInternalServerError, w.Code)
 }
+
+// TestShadowScanRole_ReadOnlyInOrgRoles: the shadow scan role is read-only
+// through the org role API, as the native Administrator role is: a read by ID
+// marks it read-only, and edits, deletion, permission changes and taking its
+// name are refused. Every mutating func is nil, so a write reaching Thunder panics.
+func TestShadowScanRole_ReadOnlyInOrgRoles(t *testing.T) {
+	scanRole := func() *thundersvc.ThunderRole {
+		return &thundersvc.ThunderRole{ID: "role-under-test", OuID: "ou-1", Name: thundersvc.ShadowScanRoleName}
+	}
+	const url = "/orgs/acme/identities/roles/role-under-test"
+
+	t.Run("get marks it read-only", func(t *testing.T) {
+		w := httptest.NewRecorder()
+		NewIdentityController(identityClientReturning(scanRole())).GetRole(w, roleRequest(http.MethodGet, url, ""))
+		require.Equal(t, http.StatusOK, w.Code)
+		assert.Contains(t, w.Body.String(), `"isReadOnly":true`)
+	})
+
+	refused := map[string]func(IdentityController, http.ResponseWriter, *http.Request){
+		"update":             IdentityController.UpdateRole,
+		"delete":             IdentityController.DeleteRole,
+		"add permissions":    IdentityController.AddRolePermissions,
+		"remove permissions": IdentityController.RemoveRolePermissions,
+	}
+	for name, handler := range refused {
+		t.Run(name+" is refused", func(t *testing.T) {
+			w := httptest.NewRecorder()
+			req := withScopes(roleRequest(http.MethodPost, url,
+				`{"name":"renamed","resourceServerId":"amp-resource-server","permissions":["amp:org:view"]}`),
+				"amp:role:update amp:org:view")
+			handler(NewIdentityController(identityClientReturning(scanRole())), w, req)
+			assert.Equal(t, http.StatusBadRequest, w.Code)
+		})
+	}
+
+	t.Run("create under its name is refused", func(t *testing.T) {
+		w := httptest.NewRecorder()
+		NewIdentityController(&clientmocks.IdentityClientMock{}).CreateRole(w,
+			roleRequest(http.MethodPost, "/orgs/acme/identities/roles", `{"name":"`+thundersvc.ShadowScanRoleName+`"}`))
+		assert.Equal(t, http.StatusBadRequest, w.Code)
+	})
+	t.Run("rename into its name is refused", func(t *testing.T) {
+		w := httptest.NewRecorder()
+		NewIdentityController(identityClientReturning(customRole())).UpdateRole(w,
+			roleRequest(http.MethodPut, url, `{"name":"`+thundersvc.ShadowScanRoleName+`"}`))
+		assert.Equal(t, http.StatusBadRequest, w.Code)
+	})
+}

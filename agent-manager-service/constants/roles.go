@@ -22,6 +22,9 @@ var predefinedRoles = map[string]bool{
 	"AI Lead":             true,
 	"Platform Engineer":   true,
 	"Administrator":       true,
+	// thundersvc.ShadowScanRoleName. The org role API reaches it by ID in the
+	// default OU, so it is read-only there like Administrator.
+	"Agent Manager Shadow Scan Publisher": true,
 }
 
 func IsPredefinedRole(roleName string) bool {
