@@ -46,6 +46,10 @@ const (
 	MaxIOSpanCount = 100
 )
 
+// MaxIOValueBytes is the longest attribute value a trace's input or output is
+// read from; a longer one reads as empty, so the trace list stays small.
+const MaxIOValueBytes = 256 << 10
+
 // IOKeys are the root's and chain child's attributes TraceIO reads besides CrewAIPrefix's.
 var IOKeys = []string{
 	AttrEntityInput, AttrEntityOutput, AttrCrewTasksOutput, AttrCrewResult, AttrGenAISystem, AttrGenAIProvider,
@@ -55,6 +59,7 @@ var IOKeys = []string{
 // then, among the first MaxIOLeaves LLM leaves, the user message of the first
 // with input messages and the last one's answer. leaves are the trace's LLM
 // leaves in start order; only their AttrInputMessages and AttrOutputMessages are read.
+// A value over MaxIOValueBytes reads as empty.
 func TraceIO(root, child Attrs, leaves []Attrs, spanCount int) (input, output string) {
 	var in, out *string
 	if root.isCrewAI() {
@@ -93,9 +98,18 @@ func deref(s *string) string {
 // str is the value at key, or nil when it is absent.
 func (a Attrs) str(key string) *string {
 	if v, ok := a[key]; ok {
+		v = ioValue(v)
 		return &v
 	}
 	return nil
+}
+
+// ioValue is v, or "" when it is over MaxIOValueBytes.
+func ioValue(v string) string {
+	if len(v) > MaxIOValueBytes {
+		return ""
+	}
+	return v
 }
 
 // isCrewAI reports whether a span is CrewAI's, by its vendor or a crewai.* attribute.
@@ -200,7 +214,7 @@ type message struct {
 // messagePreview is the text of the first (or, with last, the last) message
 // in key with role, else of any message; nil when none has text.
 func (a Attrs) messagePreview(key, role string, last bool) *string {
-	messages := parseMessages(a[key])
+	messages := parseMessages(ioValue(a[key]))
 	if last {
 		slices.Reverse(messages)
 	}

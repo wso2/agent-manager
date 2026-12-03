@@ -86,9 +86,14 @@ var (
 	spanMCPServer = mcpServer()
 
 	// spanIO is the root's or chain child's attributes store.TraceIO reads; a crewai.* key is kept with an empty value.
-	spanIO = "mapApply((k, v) -> (k, if(k IN " + litList(store.IOKeys) + ", v, '')), mapFilter((k, v) -> k IN " +
+	spanIO = "mapApply((k, v) -> (k, if(k IN " + litList(store.IOKeys) + ", " + ioValue("v") + ", '')), mapFilter((k, v) -> k IN " +
 		litList(store.IOKeys) + " OR startsWith(k, " + lit(store.CrewAIPrefix) + "), SpanAttributes))"
 )
+
+// ioValue is v, or empty when it is over store.MaxIOValueBytes.
+func ioValue(v string) string {
+	return "if(length(" + v + ") <= " + strconv.Itoa(store.MaxIOValueBytes) + ", " + v + ", '')"
+}
 
 // tokenCount is a token value read as the integer it starts with, or 0.
 func tokenCount(v string) string {
@@ -176,8 +181,9 @@ var (
 	// ioColumns are one value each of what store.TraceIO reads: the root's and
 	// its chain child's attributes, and among the first LLM leaves the input
 	// messages of the first that has them and the last one's output messages;
-	// no leaf past the observer's span count. root_ids pairs each trace with
-	// its root span.
+	// no leaf past the observer's span count. A value over
+	// store.MaxIOValueBytes is sent empty. root_ids pairs each trace with its
+	// root span.
 	ioColumns = []string{
 		ofRoot(spanIO) + " AS root_io",
 		"argMinIf(" + spanIO + ", Timestamp, (TraceId, ParentSpanId) IN {root_ids:Array(Tuple(String, String))} AND NOT " +
@@ -185,9 +191,11 @@ var (
 		"count() <= " + strconv.Itoa(store.MaxIOSpanCount) + " AS reads_leaves",
 		"groupArraySortedIf(" + strconv.Itoa(store.MaxIOLeaves) + ")(toUnixTimestamp64Nano(Timestamp), " + isLLMLeaf + ") AS leaf_times",
 		"if(reads_leaves AND minIf(toUnixTimestamp64Nano(Timestamp), " + leafWithInput + ") <= arrayElement(leaf_times, -1), " +
-			"argMinIf(" + attr(store.AttrInputMessages) + ", Timestamp, " + leafWithInput + "), '') AS leaf_input",
+			"argMinIf(" + attr(store.AttrInputMessages) + ", Timestamp, " + leafWithInput + "), '') AS leaf_input_full",
+		ioValue("leaf_input_full") + " AS leaf_input",
 		"if(reads_leaves, tupleElement(arrayElement(groupArraySortedIf(" + strconv.Itoa(store.MaxIOLeaves) + ")((toUnixTimestamp64Nano(Timestamp), " +
-			attr(store.AttrOutputMessages) + "), " + isLLMLeaf + "), -1), 2), '') AS leaf_output",
+			attr(store.AttrOutputMessages) + "), " + isLLMLeaf + "), -1), 2), '') AS leaf_output_full",
+		ioValue("leaf_output_full") + " AS leaf_output",
 	}
 
 	// leafWithInput is an LLM leaf with input messages.

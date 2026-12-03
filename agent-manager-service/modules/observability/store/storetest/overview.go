@@ -20,6 +20,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -131,6 +132,19 @@ func overviewTraces(sc store.Scope) ([]Seed, map[string]overview) {
 			}),
 		traceSeed(sc, "none", at(13),
 			spanSpec{id: "r", name: "invoke_agent bot", dur: sec}),
+		// A value over the cap reads as empty, so the leaf's input isn't read in its place.
+		traceSeed(sc, "large-io", at(0).Add(30*sec),
+			spanSpec{
+				id: "r", name: "invoke_agent bot", dur: 2 * sec,
+				attrs: map[string]any{
+					"traceloop.entity.input":  strings.Repeat("i", store.MaxIOValueBytes+1),
+					"traceloop.entity.output": strings.Repeat("o", store.MaxIOValueBytes),
+				},
+			},
+			spanSpec{
+				id: "c", parent: "r", name: "chat gpt-4o", at: sec, dur: sec,
+				attrs: map[string]any{"gen_ai.input.messages": `[{"role":"user","content":"not read"}]`},
+			}),
 		manySpans(sc, "many-spans", at(14)),
 		// A model off an LLM leaf isn't listed; a tool failed in any of its spans is.
 		traceSeed(sc, "names", at(0).Add(20*sec),
@@ -179,6 +193,7 @@ func overviewTraces(sc store.Scope) ([]Seed, map[string]overview) {
 		"first-input": {output: "done"},
 		"crewai":      {input: "research tasks", output: "report"},
 		"none":        {},
+		"large-io":    {output: strings.Repeat("o", store.MaxIOValueBytes)},
 		"many-spans":  {},
 	}
 	return seeds, want
