@@ -17,7 +17,7 @@
  */
 
 import React from "react";
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor, within } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import {
   useGetAgent,
@@ -30,9 +30,23 @@ vi.mock("@agent-management-platform/api-client", () => ({
   useGetAgent: vi.fn(),
   useGetAgentEndpoints: vi.fn(),
   useTestAgentAPIKey: vi.fn(),
+  // The environment's own security settings: none, so no test key is needed.
+  useGetAgentConfigurations: () => ({
+    data: { enableApiKeySecurity: false, enableOAuthSecurity: false },
+  }),
+  useTrack: () => ({ track: vi.fn() }),
+  ConsoleAction: { TestInvoke: "test-invoke" },
 }));
 
 const pushSnackBar = vi.fn();
+
+// The confirmation dialog lives in the app shell; here a confirmation is accepted at once.
+const addConfirmation = vi.fn((confirmation: { onConfirm: () => void }) =>
+  confirmation.onConfirm(),
+);
+vi.mock("@agent-management-platform/shared-component", () => ({
+  useConfirmationDialog: () => ({ addConfirmation }),
+}));
 
 vi.mock("@agent-management-platform/views", () => ({
   FadeIn: ({ children }: { children: React.ReactNode }) => <>{children}</>,
@@ -88,6 +102,10 @@ describe("AgentChat", () => {
   beforeEach(() => {
     mockHooks();
     pushSnackBar.mockClear();
+    addConfirmation.mockClear();
+    window.sessionStorage.clear();
+    // jsdom has no layout, so no scrollIntoView.
+    Element.prototype.scrollIntoView = vi.fn();
   });
 
   it("renders the assistant reply from a buffered JSON response", async () => {
@@ -259,5 +277,96 @@ describe("AgentChat", () => {
     expect(pushSnackBar).toHaveBeenCalledWith(
       expect.objectContaining({ type: "info", message: expect.stringContaining("Streamed response didn't match") }),
     );
+  });
+
+  it("shows a failed request once, as an error in the conversation", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        new Response(JSON.stringify({ detail: "Incorrect API key provided" }), {
+          status: 500,
+          headers: { "content-type": "application/json" },
+        }),
+      ),
+    );
+
+    render(<AgentChat />);
+    await sendMessage("Hi");
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Request failed (500)");
+    expect(alert).toHaveTextContent("Incorrect API key provided");
+    expect(screen.getAllByText(/Incorrect API key provided/)).toHaveLength(1);
+  });
+
+  it("keeps conversations for the session, each on its own", async () => {
+    const reply = (text: string) =>
+      new Response(JSON.stringify({ response: text }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(reply("First reply"))
+      .mockResolvedValueOnce(reply("Second reply"));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const first = render(<AgentChat />);
+    await sendMessage("Reset my password");
+    await waitFor(() => expect(screen.getByText("First reply")).toBeInTheDocument());
+
+    // A new chat starts empty, with its own session id for the agent.
+    fireEvent.click(screen.getByRole("button", { name: "New chat" }));
+    expect(screen.queryByText("First reply")).not.toBeInTheDocument();
+    await sendMessage("Order a laptop");
+    await waitFor(() => expect(screen.getByText("Second reply")).toBeInTheDocument());
+    const sessionIds = fetchMock.mock.calls.map(([, init]) => JSON.parse(init.body).session_id);
+    expect(sessionIds[0]).not.toBe(sessionIds[1]);
+    first.unmount();
+
+    // Coming back to the page: the same agent and environment get them back, with the
+    // one that was open still open.
+    render(<AgentChat />);
+    expect(screen.getByText("Second reply")).toBeInTheDocument();
+    const list = screen.getByRole("navigation", { name: "Conversations" });
+    fireEvent.click(within(list).getByText("Reset my password"));
+    expect(screen.getByText("First reply")).toBeInTheDocument();
+    expect(screen.queryByText("Second reply")).not.toBeInTheDocument();
+
+    // Deleting the open one opens the other; deleting the last leaves nothing stored.
+    fireEvent.click(screen.getByRole("button", { name: "Delete chat: Reset my password" }));
+    expect(screen.getByText("Second reply")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Delete chat: Order a laptop" }));
+    expect(screen.queryByText("Second reply")).not.toBeInTheDocument();
+    expect(window.sessionStorage.length).toBe(0);
+  });
+
+  it("clears every chat after a confirmation", async () => {
+    const reply = (text: string) =>
+      new Response(JSON.stringify({ response: text }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValueOnce(reply("First reply")).mockResolvedValueOnce(reply("Second reply")),
+    );
+
+    render(<AgentChat />);
+    await sendMessage("Reset my password");
+    await waitFor(() => expect(screen.getByText("First reply")).toBeInTheDocument());
+    fireEvent.click(screen.getByRole("button", { name: "New chat" }));
+    await sendMessage("Order a laptop");
+    await waitFor(() => expect(screen.getByText("Second reply")).toBeInTheDocument());
+
+    fireEvent.click(screen.getByRole("button", { name: "Clear all" }));
+
+    expect(addConfirmation).toHaveBeenCalledWith(
+      expect.objectContaining({ title: "Clear all chats?", confirmButtonText: "Clear all" }),
+    );
+    expect(screen.queryByText("Second reply")).not.toBeInTheDocument();
+    expect(screen.queryByRole("navigation", { name: "Conversations" })).not.toBeInTheDocument();
+    expect(screen.getByText("Start a conversation")).toBeInTheDocument();
+    expect(window.sessionStorage.length).toBe(0);
   });
 });

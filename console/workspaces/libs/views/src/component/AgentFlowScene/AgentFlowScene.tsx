@@ -61,7 +61,12 @@ interface Boundary {
 }
 
 const ICON = 18;
-const BADGE_ICON = 14;
+const BADGE_ICON = 12;
+/** How far a boundary's badge sits in from its corner, in pixels, clear of the border. */
+const BADGE_INSET = 13;
+// Stroke widths, in CSS pixels: hairlines for the structure, a little more for accents.
+const LINE = 0.75;
+const ACCENT_LINE = 1.2;
 const NODE_R = 0.068;
 const HERO_R = 0.085;
 
@@ -142,8 +147,8 @@ const LAYOUTS: Record<AgentHosting, Record<Variant, Layout>> = {
         { x0: 0.12, y0: 0.43, x1: 0.88, y1: 0.71, icon: <Cloud size={BADGE_ICON} /> },
       ],
       at: {
-        users: { x: 0.24, y: 0.2 },
-        agent: { x: 0.5, y: 0.2 },
+        users: { x: 0.24, y: 0.22 },
+        agent: { x: 0.5, y: 0.22 },
         gateway: { x: 0.5, y: 0.57 },
         traces: { x: 0.76, y: 0.57 },
         llm: { x: 0.32, y: 0.88 },
@@ -347,7 +352,7 @@ function buildScene(hosting: AgentHosting, showIdentity: boolean) {
     // Boundaries: the platform solid, the user's own infrastructure dashed.
     ctx.globalAlpha = enter(0, 0.3);
     ctx.strokeStyle = BOUNDARY_STROKE;
-    ctx.lineWidth = 1;
+    ctx.lineWidth = LINE;
     for (const b of layout.boundaries) {
       roundRect(ctx, px(b.x0), px(b.y0), px(b.x1 - b.x0), px(b.y1 - b.y0), 14);
       ctx.fillStyle = b.dashed ? INFRA_FILL : PLATFORM_FILL;
@@ -390,7 +395,7 @@ function buildScene(hosting: AgentHosting, showIdentity: boolean) {
     // Identity: tokens (hollow rings) travelling from the issuer to the agent.
     if (idHop) {
       ctx.strokeStyle = LINE_COLOR;
-      ctx.lineWidth = 1.2;
+      ctx.lineWidth = 1;
       const idSpan = Math.hypot(idHop.x1 - idHop.x0, idHop.y1 - idHop.y0) / (SPEED * 0.6);
       forEachInFlight(time, IDENTITY_EVERY, idSpan, (f) => {
         ctx.globalAlpha = 0.8 * Math.sin(Math.PI * f) * flow;
@@ -414,7 +419,7 @@ function buildScene(hosting: AgentHosting, showIdentity: boolean) {
     const maxLife = lines[0].length / SPEED + BURST_S;
     ctx.fillStyle = LINE_COLOR;
     ctx.strokeStyle = LINE_COLOR;
-    ctx.lineWidth = 1;
+    ctx.lineWidth = LINE;
     const bursts: number[] = []; // x, y, progress triples
     for (let i = Math.floor((time - maxLife) / SPAWN_EVERY); i * SPAWN_EVERY <= time; i++) {
       const age = time - i * SPAWN_EVERY;
@@ -475,7 +480,7 @@ function buildScene(hosting: AgentHosting, showIdentity: boolean) {
       ctx.fillStyle = NODE_FILL;
       ctx.fill();
       ctx.strokeStyle = NODE_STROKE;
-      ctx.lineWidth = 1;
+      ctx.lineWidth = LINE;
       ctx.stroke();
       if (node.hero && motion > 0) {
         ctx.globalAlpha = shown * motion;
@@ -483,7 +488,7 @@ function buildScene(hosting: AgentHosting, showIdentity: boolean) {
         ctx.beginPath();
         ctx.arc(px(node.x), px(node.y), r + 4, time * 2.2, time * 2.2 + Math.PI * 0.7);
         ctx.strokeStyle = palette.accent;
-        ctx.lineWidth = 1.6;
+        ctx.lineWidth = ACCENT_LINE;
         ctx.stroke();
       }
     }
@@ -504,7 +509,7 @@ function buildScene(hosting: AgentHosting, showIdentity: boolean) {
       if (blockFlash[g] > 0) {
         ctx.globalAlpha = blockFlash[g] * flow;
         ctx.strokeStyle = palette.accent;
-        ctx.lineWidth = 1.6;
+        ctx.lineWidth = ACCENT_LINE;
         ctx.beginPath();
         ctx.arc(gx, gy, gr + 3 * (1 - blockFlash[g]), 0, Math.PI * 2);
         ctx.stroke();
@@ -514,7 +519,7 @@ function buildScene(hosting: AgentHosting, showIdentity: boolean) {
     // Stopped requests: an accent burst where they met the gate, fading out.
     ctx.fillStyle = palette.accent;
     ctx.strokeStyle = palette.accent;
-    ctx.lineWidth = 1;
+    ctx.lineWidth = LINE;
     for (let b = 0; b < bursts.length; b += 3) {
       const x = px(bursts[b]);
       const y = px(bursts[b + 1]);
@@ -611,7 +616,10 @@ export function AgentFlowScene({
         <Box
           key={i}
           sx={{
-            ...at({ x: b.x0 + 0.045, y: b.y0 + 0.045 }),
+            ...at({ x: b.x0, y: b.y0 }),
+            // A fixed distance in from the corner, whatever the drawing's size.
+            left: `calc(${b.x0 * 100}% + ${BADGE_INSET}px)`,
+            top: `calc(${b.y0 * 100}% + ${BADGE_INSET}px)`,
             color: LINE_COLOR,
             ...fadeSx(active, 0.8, 0, false),
           }}
