@@ -109,30 +109,6 @@ services:
         aliases: ["${THUNDER_HOST:-thunder.amp.localhost}"]
     restart: unless-stopped
 
-  # --- Database (optional) ------------------------------------------------------
-  # SQLite is the default. With COMPOSE_PROFILES=postgres in .env and the db:
-  # block in amp.yaml set to postgres, amp-api uses this PostgreSQL instead;
-  # its password is generated with the other secrets.
-  postgres:
-    image: ${POSTGRES_IMAGE:-postgres:18-alpine}
-    profiles: ["postgres"]
-    environment:
-      POSTGRES_USER: amp
-      POSTGRES_PASSWORD_FILE: /amp/secrets/db-password
-      POSTGRES_DB: agent_manager
-    volumes:
-      - amp-shared-secrets:/amp/secrets:ro
-      - postgres-data:/var/lib/postgresql
-    depends_on:
-      amp-init:
-        condition: service_completed_successfully
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U amp -d agent_manager"]
-      interval: 3s
-      retries: 40
-    networks: [amp]
-    restart: unless-stopped
-
   # --- Agent Manager ------------------------------------------------------------
   # The API, and the console on the same port. Its settings are in amp.yaml;
   # what remains here is what only Compose knows.
@@ -181,9 +157,6 @@ services:
     depends_on:
       thunder:
         condition: service_healthy
-      postgres:
-        condition: service_healthy
-        required: false
     healthcheck:
       # amp checks itself, so the image needs no curl or wget.
       test: ["CMD", "amp", "health"]
@@ -242,7 +215,6 @@ volumes:
   thunder-db:
   thunder-certs:
   thunder-secrets:
-  postgres-data:
   amp-data:
   amp-secrets:
   amp-shared-secrets:

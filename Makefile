@@ -24,7 +24,6 @@ help:
 	@echo "  make smoke / smoke-core      - Smoke-test the running amp / amp-core stack"
 	@echo "  make smoke-observability     - Smoke-test the observability stack (KEY_CHECKS=1: also the key refresher, ~9 min)"
 	@echo "  make observability-store-setup - Print the SQL that creates the observability logins on your own ClickHouse"
-	@echo "  DB=postgres                  - With up/dev-up/reset (and -core, -observability): use PostgreSQL instead of SQLite"
 	@echo "  STORE=own                    - With -observability: refuse to start without your own ClickHouse's URL in .env"
 	@echo ""
 	@echo "💻 Daily Development (API hot-reloads under air, console via vite):"
@@ -42,7 +41,7 @@ help:
 	@echo "  make thunder-reset      - Wipe ThunderID data and bootstrap it again"
 	@echo ""
 	@echo "🗄️  Database:"
-	@echo "  make db-connect         - Open the database (SQLite, or PostgreSQL with DB=postgres)"
+	@echo "  make db-connect         - Open the SQLite database"
 	@echo ""
 	@echo "🔧 Service Debugging:"
 	@echo "  make service-logs       - View API logs"
@@ -78,12 +77,7 @@ include tools.mk
 # swaps the API image for a hot-reloading source build and leaves the console
 # to `make console`.
 STACK_DIR   := deployments/standalone
-# DB=postgres runs the postgres profile and points the API at it (SQLite otherwise).
 COMPOSE     := docker compose --project-directory $(STACK_DIR) -f $(STACK_DIR)/docker-compose.yml -f $(STACK_DIR)/docker-compose.build.yml
-ifeq ($(DB),postgres)
-export COMPOSE_PROFILES := postgres
-COMPOSE     += -f $(STACK_DIR)/docker-compose.postgres.yml
-endif
 DEV_COMPOSE := $(COMPOSE) -f $(STACK_DIR)/docker-compose.dev.yml
 # amp-core: the core binary without modules (no AI Gateway), as its own
 # Compose project so its data never mixes with the full stack's. It uses the
@@ -94,16 +88,14 @@ CORE_COMPOSE := $(COMPOSE) -f $(STACK_DIR)/docker-compose.core.yml -p amp-lite-c
 # builds its image from the checkout), with the bundled ClickHouse
 # (docker-compose.observability-clickhouse.yml, development only) unless .env
 # or the environment names your own ClickHouse. Only the -observability
-# targets start it. A --profile flag replaces COMPOSE_PROFILES, so
-# DB=postgres's profile is named too, and the dev overlay comes last so its
-# images win.
+# targets start it. The dev overlay comes last so its images win.
 # The URL as Compose reads it: the environment wins over .env even when
 # empty, and .env may say `export NAME = value` or `NAME: value`.
 OBS_STORE_URL   := $(strip $(if $(filter undefined,$(origin MODULE_OBSERVABILITY_CLICKHOUSE_URL)),$(shell sed -n "s/^[[:space:]]*\(export[[:space:]][[:space:]]*\)\{0,1\}MODULE_OBSERVABILITY_CLICKHOUSE_URL[[:space:]]*[=:][[:space:]]*[\"']*\([^\"'[:space:]]*\).*/\2/p" $(STACK_DIR)/.env 2>/dev/null | tail -1),$(MODULE_OBSERVABILITY_CLICKHOUSE_URL)))
 OBS_PLANE_FILES := -f $(STACK_DIR)/docker-compose.observability.yml -f $(STACK_DIR)/docker-compose.observability-build.yml
 OBS_ALL_FILES   := $(OBS_PLANE_FILES) -f $(STACK_DIR)/docker-compose.observability-clickhouse.yml
 OBS_FILE        := $(if $(OBS_STORE_URL),$(OBS_PLANE_FILES),$(OBS_ALL_FILES))
-OBS_PROFILES    := --profile observability $(if $(filter postgres,$(DB)),--profile postgres)
+OBS_PROFILES    := --profile observability
 OBS_COMPOSE     := $(COMPOSE) $(OBS_FILE) $(OBS_PROFILES)
 DEV_OBS_COMPOSE := $(COMPOSE) $(OBS_FILE) -f $(STACK_DIR)/docker-compose.dev.yml $(OBS_PROFILES)
 # Refuses a STORE other than own or bundled (the default), and STORE=own
@@ -119,10 +111,9 @@ endef
 # run as the service's user.
 AMP_CLI     := amp
 DEV_AMP_CLI := su-exec 1000:1000 ./tmp/agent-manager-service
-# The stop targets name every profile, and the full stack's also name the
-# observability overlays, so they stop PostgreSQL from a DB=postgres run and
-# the observability data plane too.
-ALL_PROFILES := --profile postgres --profile observability
+# The stop targets name the observability profile, and the full stack's also
+# name its overlays, so they stop the observability data plane too.
+ALL_PROFILES := --profile observability
 
 # Starts amp-api, installs the observability module if it was never
 # installed (one that was disabled or uninstalled stays so), then starts the
@@ -303,11 +294,7 @@ stop-console:
 
 # Database commands
 db-connect:
-ifeq ($(DB),postgres)
-	@$(COMPOSE) exec postgres sh -c 'psql -U "$$POSTGRES_USER" "$$POSTGRES_DB"'
-else
 	@$(COMPOSE) exec amp-api sqlite3 /var/lib/agent-manager/agent-manager.db
-endif
 
 # Service debugging
 service-logs:
