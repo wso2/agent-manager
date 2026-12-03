@@ -420,6 +420,7 @@ import {
   csvValue,
   exampleCsv,
   exampleJson,
+  inventoryFileError,
   inventoryFormatOf,
   inventoryUploadErrorMessage,
 } from "./subComponents/InventoryFilePanel";
@@ -1231,6 +1232,49 @@ describe("ConnectionsTab (Platforms)", () => {
     // The title keeps the source's name while the dialog closes.
     expect(dialog).toHaveTextContent("Upload file: Inventory");
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
+
+  it("uploads only the source's format to a source that has one", () => {
+    hoisted.connections = [
+      connection({ id: "c3", name: "Inventory", provider: "custom", inventoryFormat: "xlsx" }),
+    ];
+    hoisted.providers = [inventorySpec()];
+    renderTab();
+    fireEvent.click(screen.getByRole("tab", { name: "Inventory (1)" }));
+    fireEvent.click(screen.getByRole("button", { name: "Upload a file to Inventory" }));
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).queryByRole("tab")).not.toBeInTheDocument();
+    expect(dialog).toHaveTextContent("This source takes Excel files, the format of its first file.");
+    const input = within(dialog).getByTestId("inventory-file-input");
+    expect(input.getAttribute("accept")).toMatch(/^\.xlsx,/);
+    fireEvent.change(input, {
+      target: { files: [new File(["{}"], "agents.json", { type: "application/json" })] },
+    });
+    expect(dialog).toHaveTextContent("This source takes Excel files. Choose a .xlsx file.");
+    expect(within(dialog).getByRole("button", { name: "Upload" })).toBeDisabled();
+  });
+
+  it("keeps the source's format while the dialog closes, then takes the next source's", async () => {
+    hoisted.connections = [
+      connection({ id: "c3", name: "Inventory", provider: "custom", inventoryFormat: "xlsx" }),
+      connection({ id: "c4", name: "HR inventory", provider: "custom" }),
+    ];
+    hoisted.providers = [inventorySpec()];
+    renderTab();
+    fireEvent.click(screen.getByRole("tab", { name: "Inventory (2)" }));
+    fireEvent.click(screen.getByRole("button", { name: "Upload a file to Inventory" }));
+    const dialog = screen.getByRole("dialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    // Still closing: no format tabs appear.
+    expect(within(dialog).queryByRole("tab", { hidden: true })).not.toBeInTheDocument();
+    expect(dialog).toHaveTextContent("This source takes Excel files, the format of its first file.");
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    fireEvent.click(screen.getByRole("button", { name: "Upload a file to HR inventory" }));
+    expect(
+      within(screen.getByRole("dialog"))
+        .getAllByRole("tab")
+        .map((t) => t.textContent),
+    ).toEqual(["JSON", "CSV", "Excel"]);
   });
 
   it("puts Run scan with the AI platforms only, never with inventories or repositories", () => {
@@ -3011,6 +3055,83 @@ describe("ConnectionEditor (Bring your own inventory)", () => {
     }
   });
 
+  const openEdit = (over: Partial<ShadowConnectionResponse> = {}) => {
+    hoisted.providers = [inventorySpec()];
+    hoisted.connection = connection({ id: "c3", name: "HR agents", provider: "custom", ...over });
+    router(
+      <Routes>
+        <Route
+          path="/:connectionId/edit"
+          element={<ConnectionEditor orgName="acme" listPath="/list" />}
+        />
+        <Route path="/list" element={<div>Sources list</div>} />
+      </Routes>,
+      "/c3/edit",
+    );
+  };
+
+  it("editing a source with a file shows only its format and refuses another", () => {
+    openEdit({ inventoryFormat: "csv", lastUploadAt: "2026-11-12T00:00:00Z" });
+    expect(screen.queryByRole("tab")).not.toBeInTheDocument();
+    expect(
+      screen.getByText("This source takes CSV files, the format of its first file."),
+    ).toBeInTheDocument();
+    expect(screen.getByTestId("inventory-file-input")).toHaveAttribute("accept", ".csv,text/csv");
+    expect(screen.getByText(/The first row is the column names/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Download template" }));
+    expect(hoisted.downloadTemplate).toHaveBeenLastCalledWith("csv");
+    choose(jsonFile());
+    expect(
+      screen.getByText("This source takes CSV files. Choose a .csv file."),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("agents.json")).not.toBeInTheDocument();
+    choose(new File(["id,name\n"], "agents.csv", { type: "text/csv" }));
+    expect(screen.getByText("agents.csv")).toBeInTheDocument();
+    expect(screen.queryByText(/This source takes CSV files\. Choose/)).not.toBeInTheDocument();
+  });
+
+  it("editing a source with no format yet still offers all three", () => {
+    openEdit();
+    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["JSON", "CSV", "Excel"]);
+    expect(screen.queryByText(/the format of its first file/)).not.toBeInTheDocument();
+    choose(new File(["id,name\n"], "agents.csv", { type: "text/csv" }));
+    expect(screen.getByRole("tab", { name: "CSV" })).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("sets aside a file chosen before the source took another format", () => {
+    hoisted.providers = [inventorySpec()];
+    hoisted.connection = connection({ id: "c3", name: "HR agents", provider: "custom" });
+    const tree = () => (
+      <MemoryRouter
+        initialEntries={["/c3/edit"]}
+        future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
+      >
+        <Routes>
+          <Route
+            path="/:connectionId/edit"
+            element={<ConnectionEditor orgName="acme" listPath="/list" />}
+          />
+        </Routes>
+      </MemoryRouter>
+    );
+    const { rerender } = render(tree());
+    choose(jsonFile());
+    expect(screen.getByText("agents.json")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Save and upload" })).toBeInTheDocument();
+    // Another upload gave the source CSV, and the source is fetched again.
+    hoisted.connection = { ...hoisted.connection, inventoryFormat: "csv" };
+    rerender(tree());
+    expect(screen.queryByText("agents.json")).not.toBeInTheDocument();
+    expect(
+      screen.getByText("This source takes CSV files. Choose a .csv file."),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Save" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Save and upload" })).not.toBeInTheDocument();
+    choose(new File(["id,name\n"], "agents.csv", { type: "text/csv" }));
+    expect(screen.getByText("agents.csv")).toBeInTheDocument();
+    expect(screen.queryByText(/This source takes CSV files\. Choose/)).not.toBeInTheDocument();
+  });
+
   it("adds a source without a file and returns to the sources", () => {
     openNew();
     fireEvent.click(screen.getByRole("button", { name: "Add source" }));
@@ -3038,6 +3159,21 @@ describe("inventory file helpers", () => {
     expect(latestCloudScan({ latestScan: scan({ inventoryUpload: true }) })).toBeUndefined();
     expect(latestCloudScan({ latestScan: scan() })?.id).toBe("s1");
     expect(latestCloudScan(undefined)).toBeUndefined();
+  });
+
+  it("refuses a file in another format than the source's", () => {
+    const json = new File(["{}"], "agents.json");
+    const csv = new File(["id,name\n"], "agents.csv");
+    expect(inventoryFileError(json, 100, "csv")).toBe(
+      "This source takes CSV files. Choose a .csv file.",
+    );
+    expect(inventoryFileError(new File(["x"], "agents.txt"), 100, "xlsx")).toBe(
+      "This source takes Excel files. Choose a .xlsx file.",
+    );
+    expect(inventoryFileError(csv, 100, "csv")).toBeNull();
+    // No format yet: any of the three.
+    expect(inventoryFileError(json, 100)).toBeNull();
+    expect(inventoryFileError(csv, 100)).toBeNull();
   });
 
   it("knows a file's format by its extension", () => {

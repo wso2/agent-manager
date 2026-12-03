@@ -249,7 +249,7 @@ func TestShadowListProviders_InventoryFormat(t *testing.T) {
 }
 
 // A scan says whether an upload created it, always; a connection gives its
-// last upload time only when it has one.
+// last upload time and inventory format only when it has them.
 func TestShadowInventoryResponseFields(t *testing.T) {
 	marshal := func(v any) map[string]any {
 		b, err := json.Marshal(v)
@@ -262,10 +262,13 @@ func TestShadowInventoryResponseFields(t *testing.T) {
 	assert.Equal(t, false, scan["inventoryUpload"], "present on every scan")
 
 	c := models.ShadowConnection{ID: uuid.New(), Provider: models.ShadowProviderOpenAI}
-	assert.NotContains(t, marshal(toShadowConnectionResponse(&services.ShadowConnectionView{Connection: c})),
-		"lastUploadAt")
+	plain := marshal(toShadowConnectionResponse(&services.ShadowConnectionView{Connection: c}))
+	assert.NotContains(t, plain, "lastUploadAt")
+	assert.NotContains(t, plain, "inventoryFormat")
 	at := time.Date(2026, 11, 27, 10, 0, 0, 0, time.UTC)
-	c.Provider, c.LastUploadAt = models.ShadowProviderCustom, &at
-	assert.Equal(t, "2026-11-27T10:00:00Z",
-		marshal(toShadowConnectionResponse(&services.ShadowConnectionView{Connection: c}))["lastUploadAt"])
+	format := "csv"
+	c.Provider, c.LastUploadAt, c.InventoryFormat = models.ShadowProviderCustom, &at, &format
+	inventory := marshal(toShadowConnectionResponse(&services.ShadowConnectionView{Connection: c}))
+	assert.Equal(t, "2026-11-27T10:00:00Z", inventory["lastUploadAt"])
+	assert.Equal(t, "csv", inventory["inventoryFormat"])
 }

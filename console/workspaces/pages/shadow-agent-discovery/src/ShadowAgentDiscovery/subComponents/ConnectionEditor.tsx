@@ -798,7 +798,8 @@ export function ConnectionEditor({
   const [savedInput, setSavedInput] = useState<ScanCommandInput | null>(null);
   const [scanError, setScanError] = useState<string | null>(null);
   // Bring your own inventory: the file to upload once the source is saved, and what it gave.
-  const inventoryFile = useInventoryFile();
+  // Editing a source that has a file keeps its format; a new source takes any.
+  const inventoryFile = useInventoryFile(isEdit ? existing.data?.inventoryFormat : undefined);
   const [uploaded, setUploaded] = useState<ShadowInventoryUploadResponse | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
   // Creating: the chosen source is in the URL (?source=), so browser Back, the back link and

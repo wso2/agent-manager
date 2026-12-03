@@ -100,7 +100,7 @@ import (
 //			SaveConnectionTestFunc: func(ctx context.Context, ouID string, id uuid.UUID, at time.Time, result models.ShadowConnectionTestInfo) error {
 //				panic("mock out the SaveConnectionTest method")
 //			},
-//			SaveUploadedScanFunc: func(ctx context.Context, scan *models.ShadowScan, in repositories.ShadowConnectionApply) (int, error) {
+//			SaveUploadedScanFunc: func(ctx context.Context, scan *models.ShadowScan, format string, in repositories.ShadowConnectionApply) (int, error) {
 //				panic("mock out the SaveUploadedScan method")
 //			},
 //			ScanRunningFunc: func(ctx context.Context, id uuid.UUID, attempt int) (bool, error) {
@@ -207,7 +207,7 @@ type ShadowAgentRepositoryMock struct {
 	SaveConnectionTestFunc func(ctx context.Context, ouID string, id uuid.UUID, at time.Time, result models.ShadowConnectionTestInfo) error
 
 	// SaveUploadedScanFunc mocks the SaveUploadedScan method.
-	SaveUploadedScanFunc func(ctx context.Context, scan *models.ShadowScan, in repositories.ShadowConnectionApply) (int, error)
+	SaveUploadedScanFunc func(ctx context.Context, scan *models.ShadowScan, format string, in repositories.ShadowConnectionApply) (int, error)
 
 	// ScanRunningFunc mocks the ScanRunning method.
 	ScanRunningFunc func(ctx context.Context, id uuid.UUID, attempt int) (bool, error)
@@ -477,6 +477,8 @@ type ShadowAgentRepositoryMock struct {
 			Ctx context.Context
 			// Scan is the scan argument value.
 			Scan *models.ShadowScan
+			// Format is the format argument value.
+			Format string
 			// In is the in argument value.
 			In repositories.ShadowConnectionApply
 		}
@@ -1650,23 +1652,25 @@ func (mock *ShadowAgentRepositoryMock) SaveConnectionTestCalls() []struct {
 }
 
 // SaveUploadedScan calls SaveUploadedScanFunc.
-func (mock *ShadowAgentRepositoryMock) SaveUploadedScan(ctx context.Context, scan *models.ShadowScan, in repositories.ShadowConnectionApply) (int, error) {
+func (mock *ShadowAgentRepositoryMock) SaveUploadedScan(ctx context.Context, scan *models.ShadowScan, format string, in repositories.ShadowConnectionApply) (int, error) {
 	if mock.SaveUploadedScanFunc == nil {
 		panic("ShadowAgentRepositoryMock.SaveUploadedScanFunc: method is nil but ShadowAgentRepository.SaveUploadedScan was just called")
 	}
 	callInfo := struct {
-		Ctx  context.Context
-		Scan *models.ShadowScan
-		In   repositories.ShadowConnectionApply
+		Ctx    context.Context
+		Scan   *models.ShadowScan
+		Format string
+		In     repositories.ShadowConnectionApply
 	}{
-		Ctx:  ctx,
-		Scan: scan,
-		In:   in,
+		Ctx:    ctx,
+		Scan:   scan,
+		Format: format,
+		In:     in,
 	}
 	mock.lockSaveUploadedScan.Lock()
 	mock.calls.SaveUploadedScan = append(mock.calls.SaveUploadedScan, callInfo)
 	mock.lockSaveUploadedScan.Unlock()
-	return mock.SaveUploadedScanFunc(ctx, scan, in)
+	return mock.SaveUploadedScanFunc(ctx, scan, format, in)
 }
 
 // SaveUploadedScanCalls gets all the calls that were made to SaveUploadedScan.
@@ -1674,14 +1678,16 @@ func (mock *ShadowAgentRepositoryMock) SaveUploadedScan(ctx context.Context, sca
 //
 //	len(mockedShadowAgentRepository.SaveUploadedScanCalls())
 func (mock *ShadowAgentRepositoryMock) SaveUploadedScanCalls() []struct {
-	Ctx  context.Context
-	Scan *models.ShadowScan
-	In   repositories.ShadowConnectionApply
+	Ctx    context.Context
+	Scan   *models.ShadowScan
+	Format string
+	In     repositories.ShadowConnectionApply
 } {
 	var calls []struct {
-		Ctx  context.Context
-		Scan *models.ShadowScan
-		In   repositories.ShadowConnectionApply
+		Ctx    context.Context
+		Scan   *models.ShadowScan
+		Format string
+		In     repositories.ShadowConnectionApply
 	}
 	mock.lockSaveUploadedScan.RLock()
 	calls = mock.calls.SaveUploadedScan

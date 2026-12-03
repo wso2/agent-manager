@@ -107,9 +107,24 @@ export function inventoryFormatOf(fileName: string): ShadowInventoryFormat | und
   return FORMAT_ORDER.find((f) => INVENTORY_FORMATS[f].extension === ext);
 }
 
-/** Why a file cannot be uploaded, or null when it can. */
-export function inventoryFileError(file: File, maxBytes = inventoryMaxBytes()): string | null {
-  if (!inventoryFormatOf(file.name)) return "Choose a .json, .csv or .xlsx file.";
+/** What to say about a file that is not in the source's format. */
+export function lockedFormatMessage(locked: ShadowInventoryFormat): string {
+  const { label, extension } = INVENTORY_FORMATS[locked];
+  return `This source takes ${label} files. Choose a ${extension} file.`;
+}
+
+/**
+ * Why a file cannot be uploaded, or null when it can. locked is the source's
+ * format, when it has one: a file in another format is refused.
+ */
+export function inventoryFileError(
+  file: File,
+  maxBytes = inventoryMaxBytes(),
+  locked?: ShadowInventoryFormat,
+): string | null {
+  const format = inventoryFormatOf(file.name);
+  if (locked && format !== locked) return lockedFormatMessage(locked);
+  if (!format) return "Choose a .json, .csv or .xlsx file.";
   if (file.size === 0) return "This file is empty.";
   if (file.size > maxBytes) {
     return `This file is larger than ${sizeLabel(maxBytes)}, the most Agent Manager accepts.`;
@@ -183,22 +198,43 @@ export function exampleCsv(fields: ShadowInventoryField[]): string {
 /** The chosen file, and the format (tab) shown. */
 export interface InventoryFileState {
   format: ShadowInventoryFormat;
+  /** The source's format, set by its first saved file: the only one it takes. */
+  locked?: ShadowInventoryFormat;
   setFormat: (f: ShadowInventoryFormat) => void;
   /** The chosen file, whatever tab is shown. */
   file: File | null;
+  /**
+   * Why the chosen file was set aside: the source took another format after
+   * it was chosen. file is then null.
+   */
+  fileError: string | null;
   setFile: (file: File | null) => void;
   reset: () => void;
 }
 
-/** The panel's state, held by the page or dialog that uploads the file. */
-export function useInventoryFile(): InventoryFileState {
-  const [format, setFormat] = useState<ShadowInventoryFormat>("json");
+/**
+ * The panel's state, held by the page or dialog that uploads the file. A
+ * source with a format (locked) shows only that format, from the start and
+ * after a reset; other sources start on JSON.
+ */
+export function useInventoryFile(locked?: ShadowInventoryFormat): InventoryFileState {
+  const [chosen, setFormat] = useState<ShadowInventoryFormat>(locked ?? "json");
   const [file, setFile] = useState<File | null>(null);
   const reset = useCallback(() => {
     setFile(null);
     setFormat("json");
   }, []);
-  return { format, setFormat, file, setFile, reset };
+  // A file chosen before the source had a format may not be in it.
+  const fits = !file || !locked || inventoryFormatOf(file.name) === locked;
+  return {
+    format: locked ?? chosen,
+    locked,
+    setFormat,
+    file: fits ? file : null,
+    fileError: fits || !locked ? null : lockedFormatMessage(locked),
+    setFile,
+    reset,
+  };
 }
 
 /** The fields of the format, one row each. */
@@ -451,7 +487,7 @@ export function InventoryFilePanel({
   /** While saving or uploading: the file cannot be changed. */
   disabled?: boolean;
 }) {
-  const { format, setFormat, file, setFile } = state;
+  const { format, locked, setFormat, file, setFile, fileError: setAside } = state;
   const info = INVENTORY_FORMATS[format];
   const fileFormat = file ? inventoryFormatOf(file.name) : undefined;
   const maxBytes = inventoryMaxBytes();
@@ -467,11 +503,11 @@ export function InventoryFilePanel({
 
   const choose = (f: File | undefined) => {
     if (!f || disabled) return;
-    const problem = inventoryFileError(f, maxBytes);
+    const problem = inventoryFileError(f, maxBytes, locked);
     setFileError(problem);
     if (problem) return;
     // A file of another format opens that format's tab.
-    setFormat(inventoryFormatOf(f.name) ?? format);
+    if (!locked) setFormat(inventoryFormatOf(f.name) ?? format);
     setFile(f);
   };
   const onDrop = (e: DragEvent) => {
@@ -492,32 +528,41 @@ export function InventoryFilePanel({
           marked as gone (no longer listed), the same as after a scan. Columns not in the format
           are ignored and never stored.
         </Typography>
+        {locked && (
+          <Typography variant="body2" sx={{ mt: 1 }}>
+            This source takes {info.label} files, the format of its first file.
+          </Typography>
+        )}
       </Box>
-      <Tabs
-        value={format}
-        onChange={(_e, v: ShadowInventoryFormat) => {
-          setFileError(null);
-          setFormat(v);
-        }}
-        aria-label="Inventory file format"
-        sx={{ px: 2, borderBottom: 1, borderColor: "divider" }}
-      >
-        {FORMAT_ORDER.map((f) => (
-          <Tab
-            key={f}
-            value={f}
-            label={INVENTORY_FORMATS[f].label}
-            id={`${baseId}-tab-${f}`}
-            aria-controls={`${baseId}-panel`}
-          />
-        ))}
-      </Tabs>
+      {locked ? (
+        <Box sx={{ mt: 2, borderBottom: 1, borderColor: "divider" }} />
+      ) : (
+        <Tabs
+          value={format}
+          onChange={(_e, v: ShadowInventoryFormat) => {
+            setFileError(null);
+            setFormat(v);
+          }}
+          aria-label="Inventory file format"
+          sx={{ px: 2, borderBottom: 1, borderColor: "divider" }}
+        >
+          {FORMAT_ORDER.map((f) => (
+            <Tab
+              key={f}
+              value={f}
+              label={INVENTORY_FORMATS[f].label}
+              id={`${baseId}-tab-${f}`}
+              aria-controls={`${baseId}-panel`}
+            />
+          ))}
+        </Tabs>
+      )}
       <Stack
         spacing={2}
         sx={{ p: 2 }}
-        role="tabpanel"
+        role={locked ? undefined : "tabpanel"}
         id={`${baseId}-panel`}
-        aria-labelledby={`${baseId}-tab-${format}`}
+        aria-labelledby={locked ? undefined : `${baseId}-tab-${format}`}
       >
         <Stack
           direction={{ xs: "column", sm: "row" }}
@@ -638,7 +683,9 @@ export function InventoryFilePanel({
             />
           </Box>
         )}
-        {fileError && !result && <Alert severity="error">{fileError}</Alert>}
+        {(fileError ?? setAside) && !result && (
+          <Alert severity="error">{fileError ?? setAside}</Alert>
+        )}
         {error && !result && <Alert severity="error">{error}</Alert>}
         <FieldTable fields={fields} format={format} />
         <Box>

@@ -32,11 +32,13 @@ type ShadowConnectionResponse struct {
 	EndpointWarnings []string   `json:"endpointWarnings"`
 	LastTestedAt     *time.Time `json:"lastTestedAt,omitempty"`
 	// For a Bring your own inventory connection, when a file was last uploaded and saved. Absent for other connections and before the first upload.
-	LastUploadAt *time.Time            `json:"lastUploadAt,omitempty"`
-	LastTest     *ShadowConnectionTest `json:"lastTest,omitempty"`
-	CreatedBy    string                `json:"createdBy"`
-	CreatedAt    time.Time             `json:"createdAt"`
-	UpdatedAt    time.Time             `json:"updatedAt"`
+	LastUploadAt *time.Time `json:"lastUploadAt,omitempty"`
+	// For a Bring your own inventory connection, the format of its first saved file. Later files must be in this format. Absent for other connections and before a file is saved.
+	InventoryFormat *string               `json:"inventoryFormat,omitempty"`
+	LastTest        *ShadowConnectionTest `json:"lastTest,omitempty"`
+	CreatedBy       string                `json:"createdBy"`
+	CreatedAt       time.Time             `json:"createdAt"`
+	UpdatedAt       time.Time             `json:"updatedAt"`
 }
 
 // NewShadowConnectionResponse instantiates a new ShadowConnectionResponse object
@@ -298,6 +300,38 @@ func (o *ShadowConnectionResponse) SetLastUploadAt(v time.Time) {
 	o.LastUploadAt = &v
 }
 
+// GetInventoryFormat returns the InventoryFormat field value if set, zero value otherwise.
+func (o *ShadowConnectionResponse) GetInventoryFormat() string {
+	if o == nil || IsNil(o.InventoryFormat) {
+		var ret string
+		return ret
+	}
+	return *o.InventoryFormat
+}
+
+// GetInventoryFormatOk returns a tuple with the InventoryFormat field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *ShadowConnectionResponse) GetInventoryFormatOk() (*string, bool) {
+	if o == nil || IsNil(o.InventoryFormat) {
+		return nil, false
+	}
+	return o.InventoryFormat, true
+}
+
+// HasInventoryFormat returns a boolean if a field has been set.
+func (o *ShadowConnectionResponse) HasInventoryFormat() bool {
+	if o != nil && !IsNil(o.InventoryFormat) {
+		return true
+	}
+
+	return false
+}
+
+// SetInventoryFormat gets a reference to the given string and assigns it to the InventoryFormat field.
+func (o *ShadowConnectionResponse) SetInventoryFormat(v string) {
+	o.InventoryFormat = &v
+}
+
 // GetLastTest returns the LastTest field value if set, zero value otherwise.
 func (o *ShadowConnectionResponse) GetLastTest() ShadowConnectionTest {
 	if o == nil || IsNil(o.LastTest) {
@@ -424,6 +458,9 @@ func (o ShadowConnectionResponse) ToMap() (map[string]interface{}, error) {
 	}
 	if !IsNil(o.LastUploadAt) {
 		toSerialize["lastUploadAt"] = o.LastUploadAt
+	}
+	if !IsNil(o.InventoryFormat) {
+		toSerialize["inventoryFormat"] = o.InventoryFormat
 	}
 	if !IsNil(o.LastTest) {
 		toSerialize["lastTest"] = o.LastTest

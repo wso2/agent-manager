@@ -237,6 +237,11 @@ export interface ShadowConnectionResponse {
   lastTest?: ShadowConnectionTest;
   /** Bring your own inventory: when a file was last uploaded successfully. */
   lastUploadAt?: string;
+  /**
+   * Bring your own inventory: the format of the first saved file. Later files must be in it.
+   * Absent before a file is saved.
+   */
+  inventoryFormat?: ShadowInventoryFormat;
   createdBy: string;
   createdAt: string;
   updatedAt: string;

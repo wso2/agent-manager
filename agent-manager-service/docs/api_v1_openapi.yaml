@@ -25720,6 +25720,12 @@ components:
           description: >-
             For a Bring your own inventory connection, when a file was last uploaded and saved. Absent for other
             connections and before the first upload.
+        inventoryFormat:
+          type: string
+          enum: [json, csv, xlsx]
+          description: >-
+            For a Bring your own inventory connection, the format of its first saved file. Later files must be in
+            this format. Absent for other connections and before a file is saved.
         lastTest:
           $ref: "#/components/schemas/ShadowConnectionTest"
         createdBy:

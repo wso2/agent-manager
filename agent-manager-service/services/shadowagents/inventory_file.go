@@ -259,7 +259,7 @@ func ParseInventoryFile(name string, data []byte) (*InventoryFile, error) {
 	if len(data) > MaxInventoryFileBytes {
 		return nil, inventoryFileErr("The file is larger than 5 MB. Remove the columns that are not in the format, then upload it again.")
 	}
-	format, err := detectInventoryFormat(name, data)
+	format, err := DetectInventoryFormat(name, data)
 	if err != nil {
 		return nil, err
 	}
@@ -310,10 +310,10 @@ const msgTooManyAgents = "The file has more than 5000 agents. At most 5000 agent
 const msgLegacyXLS = "Excel 97-2003 workbooks (.xls) are not supported. Open the file in Excel and save it as an " +
 	"Excel workbook (.xlsx), or as CSV UTF-8."
 
-// detectInventoryFormat reads the format from the file name's extension,
+// DetectInventoryFormat reads the format from the file name's extension,
 // or else from the content: a ZIP file is an Excel workbook, and text that
 // starts with { or [ is JSON.
-func detectInventoryFormat(name string, data []byte) (string, error) {
+func DetectInventoryFormat(name string, data []byte) (string, error) {
 	switch strings.ToLower(path.Ext(strings.TrimSpace(name))) {
 	case ".json":
 		return InventoryFormatJSON, nil

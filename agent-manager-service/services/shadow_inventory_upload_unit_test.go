@@ -51,7 +51,9 @@ func inventoryRepo(c *models.ShadowConnection) *repomocks.ShadowAgentRepositoryM
 			}
 			return c, nil
 		},
-		SaveUploadedScanFunc: func(_ context.Context, scan *models.ShadowScan, in repositories.ShadowConnectionApply) (int, error) {
+		SaveUploadedScanFunc: func(
+			_ context.Context, scan *models.ShadowScan, _ string, in repositories.ShadowConnectionApply,
+		) (int, error) {
 			scan.FindingsCount = len(in.Findings)
 			scan.Results[0].FindingsCount = len(in.Findings)
 			return len(in.Findings), nil
@@ -93,6 +95,7 @@ func TestShadowUploadInventory_SavesACompleteScan(t *testing.T) {
 	require.Len(t, repo.SaveUploadedScanCalls(), 1)
 	call := repo.SaveUploadedScanCalls()[0]
 	scan, in := call.Scan, call.In
+	assert.Equal(t, sa.InventoryFormatCSV, call.Format, "the first file saved sets the source's format")
 	assert.Equal(t, models.ShadowScanSucceeded, scan.Status)
 	assert.True(t, scan.Options.InventoryUpload, "marked so it is never the latest cloud scan")
 	assert.Equal(t, []string{c.ID.String()}, scan.ConnectionIDs)
@@ -149,26 +152,71 @@ func TestShadowUploadInventory_Refusals(t *testing.T) {
 	assert.ErrorIs(t, err, audit.ErrRecorderUnavailable, "nothing is saved unrecorded")
 	assert.Empty(t, repo.SaveUploadedScanCalls())
 
-	repo.SaveUploadedScanFunc = func(context.Context, *models.ShadowScan, repositories.ShadowConnectionApply) (int, error) {
+	repo.SaveUploadedScanFunc = func(context.Context, *models.ShadowScan, string, repositories.ShadowConnectionApply) (int, error) {
 		return 0, utils.ErrShadowScanSuperseded
 	}
 	_, err = svc.UploadInventory(ctx, shadowTestOU, c.ID, "a.csv", []byte(inventoryCSV))
 	assert.ErrorIs(t, err, utils.ErrShadowScanSuperseded)
 
-	repo.SaveUploadedScanFunc = func(context.Context, *models.ShadowScan, repositories.ShadowConnectionApply) (int, error) {
+	repo.SaveUploadedScanFunc = func(context.Context, *models.ShadowScan, string, repositories.ShadowConnectionApply) (int, error) {
 		return 0, gorm.ErrRecordNotFound
 	}
 	_, err = svc.UploadInventory(ctx, shadowTestOU, c.ID, "a.csv", []byte(inventoryCSV))
 	assert.ErrorIs(t, err, utils.ErrShadowConnectionNotFound, "the connection was deleted meanwhile")
 
 	dbDown := errors.New("db down")
-	repo.SaveUploadedScanFunc = func(context.Context, *models.ShadowScan, repositories.ShadowConnectionApply) (int, error) {
+	repo.SaveUploadedScanFunc = func(context.Context, *models.ShadowScan, string, repositories.ShadowConnectionApply) (int, error) {
 		return 0, dbDown
 	}
 	_, err = svc.UploadInventory(ctx, shadowTestOU, c.ID, "a.csv", []byte(inventoryCSV))
 	require.ErrorIs(t, err, dbDown, "the database error is returned")
 	assert.NotErrorIs(t, err, utils.ErrShadowConnectionNotFound, "a database error is not a missing connection")
 	assert.NotErrorIs(t, err, utils.ErrInvalidInput)
+}
+
+// A source keeps the format of its first saved file: a file in another format
+// is refused before anything is saved. A source saved before the format was
+// recorded has none and takes any format.
+func TestShadowUploadInventory_KeepsTheSourceFormat(t *testing.T) {
+	ctx := auditableCtx(t)
+	csvFormat := sa.InventoryFormatCSV
+	c := inventoryConnection()
+	c.InventoryFormat = &csvFormat
+	repo := inventoryRepo(c)
+	svc := newShadowSvc(repo)
+
+	// Refused for its format before its content is read: this one also has
+	// an agent with no name.
+	_, err := svc.UploadInventory(ctx, shadowTestOU, c.ID, "agents.json", []byte(`{"agents":[{"id":"bot-1"}]}`))
+	require.ErrorIs(t, err, utils.ErrInvalidInput)
+	var bad *sa.InventoryFileError
+	require.ErrorAs(t, err, &bad)
+	assert.Equal(t, "This source takes CSV files. Upload a .csv file.", bad.Message)
+	assert.Empty(t, repo.SaveUploadedScanCalls(), "nothing is saved")
+
+	_, err = svc.UploadInventory(ctx, shadowTestOU, c.ID, "agents.csv", []byte(inventoryCSV))
+	require.NoError(t, err)
+	require.Len(t, repo.SaveUploadedScanCalls(), 1)
+	assert.Equal(t, sa.InventoryFormatCSV, repo.SaveUploadedScanCalls()[0].Format)
+
+	legacy := inventoryConnection()
+	legacyRepo := inventoryRepo(legacy)
+	_, err = newShadowSvc(legacyRepo).UploadInventory(ctx, shadowTestOU, legacy.ID, "agents.json",
+		[]byte(`{"agents":[{"id":"bot-1","name":"Bot"}]}`))
+	require.NoError(t, err, "a source with no format takes any")
+	require.Len(t, legacyRepo.SaveUploadedScanCalls(), 1)
+	assert.Equal(t, sa.InventoryFormatJSON, legacyRepo.SaveUploadedScanCalls()[0].Format)
+
+	// Another upload set the format between the check and the save.
+	legacyRepo.SaveUploadedScanFunc = func(context.Context, *models.ShadowScan, string,
+		repositories.ShadowConnectionApply,
+	) (int, error) {
+		return 0, &utils.ShadowInventoryFormatError{Format: sa.InventoryFormatJSON}
+	}
+	_, err = newShadowSvc(legacyRepo).UploadInventory(ctx, shadowTestOU, legacy.ID, "agents.csv", []byte(inventoryCSV))
+	require.ErrorIs(t, err, utils.ErrInvalidInput)
+	require.ErrorAs(t, err, &bad)
+	assert.Equal(t, "This source takes JSON files. Upload a .json file.", bad.Message)
 }
 
 // A Bring your own inventory connection has nothing to test.

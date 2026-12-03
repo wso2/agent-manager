@@ -105,6 +105,23 @@ func (e *EntitlementDeniedError) Unwrap() error {
 	return ErrEntitlementDenied
 }
 
+// ShadowInventoryFormatError carries the format a Bring your own inventory
+// source takes, and matches ErrShadowInventoryFormat under errors.Is.
+type ShadowInventoryFormatError struct {
+	// Format is the source's inventory format: json, csv or xlsx.
+	Format string
+}
+
+// Error implements the error interface.
+func (e *ShadowInventoryFormatError) Error() string {
+	return fmt.Sprintf("%s: it takes %s", ErrShadowInventoryFormat.Error(), e.Format)
+}
+
+// Unwrap exposes ErrShadowInventoryFormat to errors.Is.
+func (e *ShadowInventoryFormatError) Unwrap() error {
+	return ErrShadowInventoryFormat
+}
+
 var (
 	// Resource not found errors
 	ErrProjectNotFound               = errors.New("project not found")
@@ -206,6 +223,9 @@ var (
 	// ErrShadowScanTokenNotForScan is a publish with a scan token that was
 	// not issued for the scan it publishes to. Maps to 403.
 	ErrShadowScanTokenNotForScan = errors.New("the scan token was not issued for this scan")
+	// ErrShadowInventoryFormat is an inventory file in another format than
+	// the one its Bring your own inventory source was first given.
+	ErrShadowInventoryFormat = errors.New("the file is not in the inventory format of the source")
 	// ErrA2AProxyOriginChangeNeedsAuthReset keeps a stored upstream secret from following the card URL to another origin. Maps to 409.
 	ErrA2AProxyOriginChangeNeedsAuthReset = errors.New(
 		"the stored upstream credential would be sent to the new card URL's origin; clear the upstream auth before moving the card to another origin, then enter it again",

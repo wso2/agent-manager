@@ -149,6 +149,10 @@ type ShadowConnection struct {
 	// LastUploadAt is when a Bring your own inventory file was last saved
 	// for the connection; nil for other connections and before the first.
 	LastUploadAt *time.Time `gorm:"column:last_upload_at"`
+	// InventoryFormat is the format (json, csv or xlsx) of a Bring your own
+	// inventory source, set by its first saved file; later files must be in
+	// it. nil for other connections, and before the first file is saved.
+	InventoryFormat *string `gorm:"column:inventory_format"`
 }
 
 func (ShadowConnection) TableName() string { return "shadow_connections" }

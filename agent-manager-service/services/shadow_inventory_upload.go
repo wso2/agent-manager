@@ -66,6 +66,14 @@ func (s *shadowAgentService) UploadInventory(
 	if spec, ok := sa.Provider(c.Provider); !ok || !spec.FileUpload {
 		return nil, fmt.Errorf("%w: not a Bring your own inventory connection", utils.ErrShadowConnectionNotFound)
 	}
+	// The first file saved fixes the source's format, so a file in another
+	// format is refused before its content is read. A source saved before
+	// the format was recorded has none, and takes any.
+	if c.InventoryFormat != nil {
+		if format, err := sa.DetectInventoryFormat(fileName, data); err == nil && format != *c.InventoryFormat {
+			return nil, inventoryFormatError(*c.InventoryFormat)
+		}
+	}
 	file, err := sa.ParseInventoryFile(fileName, data)
 	if err != nil {
 		var bad *sa.InventoryFileError
@@ -126,12 +134,16 @@ func (s *shadowAgentService) UploadInventory(
 	if err != nil {
 		return nil, err
 	}
-	n, err := s.repo.SaveUploadedScan(ctx, scan, apply)
+	n, err := s.repo.SaveUploadedScan(ctx, scan, file.Format, apply)
 	attempt.Complete(ctx, err)
 	if err != nil {
+		var otherFormat *utils.ShadowInventoryFormatError
 		switch {
 		case errors.Is(err, gorm.ErrRecordNotFound):
 			return nil, utils.ErrShadowConnectionNotFound
+		case errors.As(err, &otherFormat):
+			// Another upload set the source's format meanwhile.
+			return nil, inventoryFormatError(otherFormat.Format)
 		case errors.Is(err, utils.ErrShadowScanSuperseded):
 			return nil, err
 		default:
@@ -149,4 +161,15 @@ func (s *shadowAgentService) UploadInventory(
 		Scan: scan, AgentsRead: file.AgentsRead, AgentsSaved: n, LeftOut: file.LeftOut,
 		Problems: file.Problems, ProblemCount: file.ProblemCount, IgnoredColumns: file.IgnoredColumns,
 	}, nil
+}
+
+// inventoryFormatError refuses a file that is not in the source's inventory
+// format, saying which format it takes when known.
+func inventoryFormatError(format string) error {
+	msg := "This source takes files in the format of its first upload. Upload a file in that format."
+	if sa.IsInventoryFormat(format) {
+		msg = fmt.Sprintf("This source takes %s files. Upload a .%s file.",
+			sa.InventoryFormatLabel(format), format)
+	}
+	return fmt.Errorf("%w: %w", utils.ErrInvalidInput, &sa.InventoryFileError{Message: msg})
 }

@@ -1741,6 +1741,27 @@ func (e ShadowConnectionRequestProvider) Valid() bool {
 	}
 }
 
+// Defines values for ShadowConnectionResponseInventoryFormat.
+const (
+	ShadowConnectionResponseInventoryFormatCsv  ShadowConnectionResponseInventoryFormat = "csv"
+	ShadowConnectionResponseInventoryFormatJson ShadowConnectionResponseInventoryFormat = "json"
+	ShadowConnectionResponseInventoryFormatXlsx ShadowConnectionResponseInventoryFormat = "xlsx"
+)
+
+// Valid indicates whether the value is a known member of the ShadowConnectionResponseInventoryFormat enum.
+func (e ShadowConnectionResponseInventoryFormat) Valid() bool {
+	switch e {
+	case ShadowConnectionResponseInventoryFormatCsv:
+		return true
+	case ShadowConnectionResponseInventoryFormatJson:
+		return true
+	case ShadowConnectionResponseInventoryFormatXlsx:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ShadowFieldSpecKind.
 const (
 	Checkbox ShadowFieldSpecKind = "checkbox"
@@ -2292,19 +2313,19 @@ func (e UpsertProjectMCPProxyParamsIfNoneMatch) Valid() bool {
 
 // Defines values for GetShadowInventoryTemplateParamsFormat.
 const (
-	Csv  GetShadowInventoryTemplateParamsFormat = "csv"
-	Json GetShadowInventoryTemplateParamsFormat = "json"
-	Xlsx GetShadowInventoryTemplateParamsFormat = "xlsx"
+	GetShadowInventoryTemplateParamsFormatCsv  GetShadowInventoryTemplateParamsFormat = "csv"
+	GetShadowInventoryTemplateParamsFormatJson GetShadowInventoryTemplateParamsFormat = "json"
+	GetShadowInventoryTemplateParamsFormatXlsx GetShadowInventoryTemplateParamsFormat = "xlsx"
 )
 
 // Valid indicates whether the value is a known member of the GetShadowInventoryTemplateParamsFormat enum.
 func (e GetShadowInventoryTemplateParamsFormat) Valid() bool {
 	switch e {
-	case Csv:
+	case GetShadowInventoryTemplateParamsFormatCsv:
 		return true
-	case Json:
+	case GetShadowInventoryTemplateParamsFormatJson:
 		return true
-	case Xlsx:
+	case GetShadowInventoryTemplateParamsFormatXlsx:
 		return true
 	default:
 		return false
@@ -7138,11 +7159,14 @@ type ShadowConnectionResponse struct {
 	CreatedBy string    `json:"createdBy"`
 
 	// EndpointWarnings Endpoints whose host is not an official host of the platform.
-	EndpointWarnings []string              `json:"endpointWarnings"`
-	Endpoints        map[string]string     `json:"endpoints"`
-	Id               openapi_types.UUID    `json:"id"`
-	LastTest         *ShadowConnectionTest `json:"lastTest,omitempty"`
-	LastTestedAt     *time.Time            `json:"lastTestedAt,omitempty"`
+	EndpointWarnings []string           `json:"endpointWarnings"`
+	Endpoints        map[string]string  `json:"endpoints"`
+	Id               openapi_types.UUID `json:"id"`
+
+	// InventoryFormat For a Bring your own inventory connection, the format of its first saved file. Later files must be in this format. Absent for other connections and before a file is saved.
+	InventoryFormat *ShadowConnectionResponseInventoryFormat `json:"inventoryFormat,omitempty"`
+	LastTest        *ShadowConnectionTest                    `json:"lastTest,omitempty"`
+	LastTestedAt    *time.Time                               `json:"lastTestedAt,omitempty"`
 
 	// LastUploadAt For a Bring your own inventory connection, when a file was last uploaded and saved. Absent for other connections and before the first upload.
 	LastUploadAt *time.Time `json:"lastUploadAt,omitempty"`
@@ -7156,6 +7180,9 @@ type ShadowConnectionResponse struct {
 	Settings  map[string]interface{} `json:"settings"`
 	UpdatedAt time.Time              `json:"updatedAt"`
 }
+
+// ShadowConnectionResponseInventoryFormat For a Bring your own inventory connection, the format of its first saved file. Later files must be in this format. Absent for other connections and before a file is saved.
+type ShadowConnectionResponseInventoryFormat string
 
 // ShadowConnectionTest defines model for ShadowConnectionTest.
 type ShadowConnectionTest struct {

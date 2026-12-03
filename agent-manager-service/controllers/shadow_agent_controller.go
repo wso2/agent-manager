@@ -936,7 +936,7 @@ func toShadowConnectionResponse(v *services.ShadowConnectionView) spec.ShadowCon
 		Id: c.ID.String(), Name: c.Name, Provider: c.Provider,
 		Endpoints: c.Config.Endpoints, Settings: v.Settings, SecretHints: c.SecretHints,
 		EndpointWarnings: v.EndpointWarnings, LastTestedAt: c.LastTestedAt, LastUploadAt: c.LastUploadAt,
-		CreatedBy: c.CreatedBy, CreatedAt: c.CreatedAt, UpdatedAt: c.UpdatedAt,
+		InventoryFormat: c.InventoryFormat, CreatedBy: c.CreatedBy, CreatedAt: c.CreatedAt, UpdatedAt: c.UpdatedAt,
 	}
 	if resp.Endpoints == nil {
 		resp.Endpoints = map[string]string{}

@@ -239,12 +239,18 @@ type ShadowAgentRepository interface {
 	// agents came from an uploaded inventory file, and applies in (its
 	// agents) in one transaction. It returns how many agents it wrote, and
 	// sets scan's findings counts to it, and the connection's last upload
-	// time to scan's finish. It locks the connection, so uploads of one
-	// connection run one at a time. It fails with gorm.ErrRecordNotFound
-	// when the org has no such connection, and utils.ErrShadowScanSuperseded
-	// when a scan of the connection created after this one has finished
-	// meanwhile (one that expired or was cancelled does not count).
-	SaveUploadedScan(ctx context.Context, scan *models.ShadowScan, in ShadowConnectionApply) (int, error)
+	// time to scan's finish. format is the file's format: the first file
+	// saved sets the connection's inventory format, which later files must
+	// match. It locks the connection, so uploads of one connection run one
+	// at a time. It fails with gorm.ErrRecordNotFound when the org has no
+	// such connection, a *utils.ShadowInventoryFormatError (holding the
+	// connection's format) when the connection has another inventory format,
+	// and utils.ErrShadowScanSuperseded when a
+	// scan of the connection created after this one has finished meanwhile
+	// (one that expired or was cancelled does not count).
+	SaveUploadedScan(
+		ctx context.Context, scan *models.ShadowScan, format string, in ShadowConnectionApply,
+	) (int, error)
 	// ListOrgFindings returns the org's present agents (for correlation).
 	ListOrgFindings(ctx context.Context, ouID string) ([]models.ShadowFinding, error)
 	// ApplyCorrelation replaces the org's cross-connection relations and
@@ -1238,7 +1244,7 @@ func afterLatestSighting(tx *gorm.DB, scan *models.ShadowScan, in *ShadowConnect
 }
 
 func (r *shadowAgentRepository) SaveUploadedScan(
-	ctx context.Context, scan *models.ShadowScan, in ShadowConnectionApply,
+	ctx context.Context, scan *models.ShadowScan, format string, in ShadowConnectionApply,
 ) (int, error) {
 	// Everything that needs no database is done before the locks are taken.
 	// afterLatestSighting shifts times only, which rows reads when written.
@@ -1258,6 +1264,9 @@ func (r *shadowAgentRepository) SaveUploadedScan(
 		}
 		if conn.ID == uuid.Nil {
 			return gorm.ErrRecordNotFound
+		}
+		if conn.InventoryFormat != nil && *conn.InventoryFormat != format {
+			return &utils.ShadowInventoryFormatError{Format: *conn.InventoryFormat}
 		}
 		// As for a publish, a newer scan that expired, was cancelled or was
 		// superseded saved nothing, so it does not stop this one.
@@ -1310,8 +1319,11 @@ func (r *shadowAgentRepository) SaveUploadedScan(
 		if scan.FinishedAt != nil {
 			uploadedAt = *scan.FinishedAt
 		}
-		if err := tx.Exec(`UPDATE shadow_connections SET last_upload_at = ? WHERE ou_id = ? AND id = ?`,
-			uploadedAt, in.OUID, in.ConnectionID).Error; err != nil {
+		// The first file saved sets the source's format; later ones keep it.
+		if err := tx.Exec(`UPDATE shadow_connections
+			SET last_upload_at = ?, inventory_format = COALESCE(inventory_format, ?)
+			WHERE ou_id = ? AND id = ?`,
+			uploadedAt, format, in.OUID, in.ConnectionID).Error; err != nil {
 			return fmt.Errorf("recording the upload time: %w", err)
 		}
 		return nil

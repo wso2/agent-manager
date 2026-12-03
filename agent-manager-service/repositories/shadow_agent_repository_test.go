@@ -1575,7 +1575,7 @@ func TestShadowSaveUploadedScan(t *testing.T) {
 	c := newShadowConnection(t, repo, ou, "inventory")
 	t0 := time.Now().UTC().Add(-time.Hour).Truncate(time.Microsecond)
 	first := uploadedScan(ou, c, t0)
-	n, err := repo.SaveUploadedScan(ctx, first, ShadowConnectionApply{
+	n, err := repo.SaveUploadedScan(ctx, first, "csv", ShadowConnectionApply{
 		OUID: ou, ConnectionID: c.ID, ScanID: first.ID, ScanStartedAt: t0, Complete: true,
 		Findings: []ShadowFindingInput{agentInput("kept", "Kept", t0), agentInput("gone", "Gone", t0)},
 	})
@@ -1585,7 +1585,7 @@ func TestShadowSaveUploadedScan(t *testing.T) {
 
 	now := time.Now().UTC().Truncate(time.Microsecond)
 	second := uploadedScan(ou, c, now)
-	n, err = repo.SaveUploadedScan(ctx, second, ShadowConnectionApply{
+	n, err = repo.SaveUploadedScan(ctx, second, "csv", ShadowConnectionApply{
 		OUID: ou, ConnectionID: c.ID, ScanID: second.ID, ScanStartedAt: now, Complete: true,
 		Findings: []ShadowFindingInput{agentInput("kept", "Kept", now)},
 	})
@@ -1606,6 +1606,24 @@ func TestShadowSaveUploadedScan(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, conn.LastUploadAt, "the connection records its last upload")
 	assert.True(t, second.FinishedAt.Equal(*conn.LastUploadAt))
+	require.NotNil(t, conn.InventoryFormat, "the first file saved sets the format")
+	assert.Equal(t, "csv", *conn.InventoryFormat)
+
+	// A file in another format is refused, and saves nothing.
+	other := uploadedScan(ou, c, time.Now().UTC().Truncate(time.Microsecond))
+	_, err = repo.SaveUploadedScan(ctx, other, "json", ShadowConnectionApply{
+		OUID: ou, ConnectionID: c.ID, ScanID: other.ID, ScanStartedAt: *other.StartedAt, Complete: true,
+	})
+	require.ErrorIs(t, err, utils.ErrShadowInventoryFormat)
+	var formatErr *utils.ShadowInventoryFormatError
+	require.ErrorAs(t, err, &formatErr)
+	assert.Equal(t, "csv", formatErr.Format, "the error names the format the source takes")
+	_, err = repo.GetScan(ctx, ou, other.ID)
+	assert.True(t, IsShadowNotFound(err), "nothing of a refused upload is kept")
+	conn, err = repo.GetConnection(ctx, ou, c.ID)
+	require.NoError(t, err)
+	assert.Equal(t, "csv", *conn.InventoryFormat, "the format is kept")
+	assert.True(t, second.FinishedAt.Equal(*conn.LastUploadAt), "a refused upload leaves the time")
 
 	// An upload is never the latest scan: it would hide a cloud scan that is
 	// queued or running.
@@ -1631,7 +1649,7 @@ func TestShadowSaveUploadedScan(t *testing.T) {
 
 	// An upload that started before the newest one finished is refused.
 	stale := uploadedScan(ou, c, now.Add(-time.Minute))
-	_, err = repo.SaveUploadedScan(ctx, stale, ShadowConnectionApply{
+	_, err = repo.SaveUploadedScan(ctx, stale, "csv", ShadowConnectionApply{
 		OUID: ou, ConnectionID: c.ID, ScanID: stale.ID, ScanStartedAt: now.Add(-time.Minute), Complete: true,
 	})
 	require.ErrorIs(t, err, utils.ErrShadowScanSuperseded)
@@ -1655,14 +1673,14 @@ func TestShadowSaveUploadedScan(t *testing.T) {
 		}).Error)
 	}
 	older := uploadedScan(ou, c, now.Add(30*time.Second))
-	_, err = repo.SaveUploadedScan(ctx, older, ShadowConnectionApply{
+	_, err = repo.SaveUploadedScan(ctx, older, "csv", ShadowConnectionApply{
 		OUID: ou, ConnectionID: c.ID, ScanID: older.ID, ScanStartedAt: now.Add(30 * time.Second), Complete: true,
 		Findings: []ShadowFindingInput{agentInput("kept", "Kept", now.Add(30*time.Second))},
 	})
 	require.NoError(t, err)
 
 	otherOrg := uploadedScan("ou-"+uuid.NewString(), c, time.Now().UTC())
-	_, err = repo.SaveUploadedScan(ctx, otherOrg, ShadowConnectionApply{
+	_, err = repo.SaveUploadedScan(ctx, otherOrg, "csv", ShadowConnectionApply{
 		OUID: otherOrg.OUID, ConnectionID: c.ID, ScanID: otherOrg.ID, ScanStartedAt: time.Now().UTC(), Complete: true,
 	})
 	assert.True(t, IsShadowNotFound(err), "another org's connection")
@@ -1678,14 +1696,14 @@ func TestShadowSaveUploadedScanSameMicrosecond(t *testing.T) {
 	t.Cleanup(func() { db.GetDB().Exec("DELETE FROM shadow_scans WHERE ou_id = ?", ou) })
 	at := time.Now().UTC().Truncate(time.Microsecond)
 	first := uploadedScan(ou, c, at)
-	_, err := repo.SaveUploadedScan(ctx, first, ShadowConnectionApply{
+	_, err := repo.SaveUploadedScan(ctx, first, "csv", ShadowConnectionApply{
 		OUID: ou, ConnectionID: c.ID, ScanID: first.ID, ScanStartedAt: at, Complete: true,
 		Findings: []ShadowFindingInput{agentInput("kept", "Kept", at), agentInput("gone", "Gone", at)},
 	})
 	require.NoError(t, err)
 
 	second := uploadedScan(ou, c, at)
-	_, err = repo.SaveUploadedScan(ctx, second, ShadowConnectionApply{
+	_, err = repo.SaveUploadedScan(ctx, second, "csv", ShadowConnectionApply{
 		OUID: ou, ConnectionID: c.ID, ScanID: second.ID, ScanStartedAt: at, Complete: true,
 		Findings: []ShadowFindingInput{agentInput("kept", "Kept", at)},
 	})

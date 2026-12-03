@@ -27,6 +27,7 @@ import {
 import { useUploadShadowInventory } from "@agent-management-platform/api-client";
 import type {
   ShadowConnectionResponse,
+  ShadowInventoryFormat,
   ShadowInventoryUploadResponse,
   ShadowProviderSpec,
 } from "@agent-management-platform/types";
@@ -50,15 +51,20 @@ export function InventoryUploadDialog({
   onClose: () => void;
 }) {
   const upload = useUploadShadowInventory(orgName);
-  const state = useInventoryFile();
+  // The title and the format keep the source's while the dialog closes.
+  const lastName = useRef("");
+  const lastFormat = useRef<ShadowInventoryFormat | undefined>(undefined);
+  if (target) {
+    lastName.current = target.name;
+    lastFormat.current = target.inventoryFormat;
+  }
+  // A source keeps the format of its first saved file.
+  const state = useInventoryFile(target ? target.inventoryFormat : lastFormat.current);
   const [result, setResult] = useState<ShadowInventoryUploadResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const { reset: resetFile } = state;
   const { reset: resetUpload } = upload;
   const open = !!target;
-  // The title keeps the name while the dialog closes.
-  const lastName = useRef("");
-  if (target) lastName.current = target.name;
 
   // Every opening starts empty.
   useEffect(() => {
