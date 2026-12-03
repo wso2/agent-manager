@@ -57,7 +57,11 @@ export const aiObservabilityModule: UIModuleManifest = {
       },
       {
         title: "Apply the store's setup SQL",
-        description: "Once, as your ClickHouse's admin. It creates the logins and grants.",
+        description:
+          "Once, as your ClickHouse's admin. It creates the logins and grants. Each login " +
+          "connects only from a private network: if your ClickHouse sees the stack from a public " +
+          "address, change each CREATE USER's HOST list in observability-setup.sql first " +
+          "(Real installs in docs/amp-lite/observability.md).",
         command: [
           "docker compose run --rm observability-init",
           "docker compose run --rm --entrypoint cat observability-init /out/store/setup.sql > observability-setup.sql",
