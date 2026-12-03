@@ -21,13 +21,22 @@ import { PLUGIN_API_VERSION, absoluteRouteMap } from "@agent-management-platform
 import { subscriptionPlansPlugin } from "./plugin";
 import IndexDefault, { metaData, PlanConditionChips, SubscriptionPlansOrganization } from "./index";
 
-const access = vi.hoisted(() => ({ keys: [] as string[] }));
+const access = vi.hoisted(() => ({ keys: [] as string[], canReadPlans: true }));
+const manifest = vi.hoisted(() => ({
+  isLoading: false,
+  data: { modules: [{ name: "core" }, { name: "ai-hub" }] } as
+    | { modules: Array<{ name: string }> }
+    | undefined,
+}));
 
 vi.mock("@agent-management-platform/feature-management", () => ({
   useFeatureAccess: (key: string) => {
     access.keys.push(key);
-    return key === "subscription_plan_read";
+    return key === "subscription_plan_read" && access.canReadPlans;
   },
+}));
+vi.mock("@agent-management-platform/api-client", () => ({
+  useUIManifest: () => manifest,
 }));
 vi.mock("./SubscriptionPlans.Organization", () => ({
   SubscriptionPlansOrganization: () => null,
@@ -54,17 +63,53 @@ describe("subscriptionPlansPlugin", () => {
     expect(loaded.default).toBe(SubscriptionPlansOrganization);
   });
 
-  it("shows the nav item to users who can read plans", () => {
-    const nav = subscriptionPlansPlugin.contributions.find((c) => c.type === "nav-item") as {
+  const nav = () =>
+    subscriptionPlansPlugin.contributions.find((c) => c.type === "nav-item") as {
       section: string;
       label: string;
       route: unknown;
-      useActivation: () => boolean;
+      useActivation: () => boolean | undefined;
     };
-    expect(nav).toMatchObject({ label: "Subscription Plans", section: "manage" });
-    expect(nav.route).toBe(absoluteRouteMap.children.org.children.subscriptionPlans);
-    expect(nav.useActivation()).toBe(true);
+  const setUp = (installed: boolean | "loading" | "unreadable", canReadPlans: boolean) => {
+    access.canReadPlans = canReadPlans;
+    manifest.isLoading = installed === "loading";
+    manifest.data =
+      installed === "loading" || installed === "unreadable"
+        ? undefined
+        : { modules: installed ? [{ name: "core" }, { name: "ai-hub" }] : [{ name: "core" }] };
+  };
+
+  it("shows the nav item, once AI Hub is installed, to users who can read plans", () => {
+    setUp(true, true);
+    expect(nav()).toMatchObject({ label: "Subscription Plans", section: "manage" });
+    expect(nav().route).toBe(absoluteRouteMap.children.org.children.subscriptionPlans);
+    expect(nav().useActivation()).toBe(true);
     expect(access.keys).toContain("subscription_plan_read");
+  });
+
+  it("hides the nav item, once AI Hub is installed, from users who can't read plans", () => {
+    setUp(true, false);
+    expect(nav().useActivation()).toBe(false);
+  });
+
+  it("shows the nav item (locked by the shell) to everyone while AI Hub isn't installed", () => {
+    // No role holds the plan-read permission before the module grants it on install.
+    setUp(false, false);
+    expect(nav().useActivation()).toBe(true);
+  });
+
+  it("hides the nav item when the UI manifest can't be read", () => {
+    // A failed request isn't an absent module, nor a sign the module is installed: the item is
+    // hidden whatever the user may read.
+    for (const canReadPlans of [false, true]) {
+      setUp("unreadable", canReadPlans);
+      expect(nav().useActivation()).toBe(false);
+    }
+  });
+
+  it("decides nothing while the UI manifest loads", () => {
+    setUp("loading", true);
+    expect(nav().useActivation()).toBeUndefined();
   });
 });
 
