@@ -437,8 +437,11 @@ class BaseEvaluator(ABC):
             whole_trace_skip = "Agent initialization"
         if whole_trace_skip:
             return [
-                EvaluatorScore.from_eval_result(
-                    EvalResult.skip(whole_trace_skip), trace_id=trace.trace_id, trace_start_time=trace.timestamp
+                EvaluatorScore(
+                    trace_id=trace.trace_id,
+                    trace_start_time=trace.timestamp,
+                    skip_reason=whole_trace_skip,
+                    trace_ineligible=True,
                 )
             ]
 
