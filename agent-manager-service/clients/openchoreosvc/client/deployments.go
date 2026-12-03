@@ -307,6 +307,7 @@ func (c *openChoreoClient) listComponentReleaseBindings(ctx context.Context, nam
 	}
 	if listResp.StatusCode() != http.StatusOK {
 		return nil, handleErrorResponse(listResp.StatusCode(), ErrorResponses{
+			JSON400: listResp.JSON400,
 			JSON401: listResp.JSON401,
 			JSON403: listResp.JSON403,
 			JSON404: listResp.JSON404,
