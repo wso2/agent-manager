@@ -174,7 +174,11 @@ export function SelectionDrawer<T>({
                     selected={selected}
                     aria-label={getItemAriaLabel?.(item, selected)}
                   >
-                    <Form.CardContent>
+                    {/* Full width, so an item can push a trailing mark to the card's right
+                        edge; padding evened out, as CardContent adds extra to the bottom. */}
+                    <Form.CardContent
+                      sx={{ width: "100%", py: 1.5, px: 2, "&:last-child": { pb: 1.5 } }}
+                    >
                       {renderItem(item, selected)}
                     </Form.CardContent>
                   </Form.CardButton>
