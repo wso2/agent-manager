@@ -16,7 +16,7 @@
  * under the License.
  */
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import {
   Alert,
   Box,
@@ -26,12 +26,19 @@ import {
   FormControlLabel,
   Grid,
   IconButton,
+  Link,
   Skeleton,
   Stack,
   Tooltip,
   Typography,
 } from "@wso2/oxygen-ui";
-import { ChevronDown, ChevronRight, Plus, Trash2 } from "@wso2/oxygen-ui-icons-react";
+import {
+  ChevronDown,
+  ChevronRight,
+  ExternalLink,
+  Plus,
+  Trash2,
+} from "@wso2/oxygen-ui-icons-react";
 import {
   generatePath,
   useLocation,
@@ -45,6 +52,7 @@ import {
   useCreateShadowRunnerScan,
   useShadowConnection,
   useShadowProviders,
+  useTestShadowConnectionDraft,
   useUpdateShadowConnection,
   useUploadShadowInventory,
 } from "@agent-management-platform/api-client";
@@ -53,6 +61,7 @@ import {
   absoluteRouteMap,
   INPUT_LIMITS,
   type ShadowConnectionResponse,
+  type ShadowConnectionTest,
   type ShadowEndpointSpec,
   type ShadowFieldSpec,
   type ShadowInventoryUploadResponse,
@@ -72,6 +81,7 @@ import {
   optionActive,
 } from "../capabilities";
 import { AnalyzeSection } from "./AnalyzeSection";
+import { ConnectionTestDialog } from "./ConnectionTestDialog";
 import { SourceScanGuide } from "./SourceScanGuide";
 import { ScanCommandPanel } from "./ScanCommandPanel";
 import type { ScanCommandInput } from "../scanCommand";
@@ -466,6 +476,40 @@ export function regionURL(
   return { value: set ?? official, official };
 }
 
+/**
+ * A link under a field to the platform's own page about where to find its
+ * value and the permissions it needs. Nothing for a field without one.
+ */
+export function FieldHelpLink({ field }: { field: ShadowFieldSpec }) {
+  if (!field.helpUrl) return null;
+  return (
+    <Link
+      href={field.helpUrl}
+      target="_blank"
+      rel="noopener noreferrer"
+      variant="caption"
+      aria-label={`Where do I find this? ${field.label} (opens in a new tab)`}
+      sx={{ display: "inline-flex", alignItems: "center", gap: 0.5, mt: 0.5 }}
+    >
+      Where do I find this?
+      <ExternalLink size={12} aria-hidden />
+    </Link>
+  );
+}
+
+/** The API URL of github.com, the only GitHub a source scans. */
+const GITHUB_API_URL = "https://api.github.com";
+
+/**
+ * Whether a GitHub source was saved with a self-hosted server's API URL. The
+ * github.com URL, stored as the default by earlier versions, is not one.
+ */
+export function isSelfHostedGitHub(c: ShadowConnectionResponse | undefined): boolean {
+  if (c?.provider !== "github") return false;
+  const api = (c.endpoints?.api ?? "").trim().replace(/\/+$/, "");
+  return api !== "" && api.toLowerCase() !== GITHUB_API_URL;
+}
+
 function FieldInput({
   field,
   draft,
@@ -748,8 +792,7 @@ function EndpointInput({
       error={!!error}
       helperText={
         error ??
-        // A source host holds no credential and may be self-hosted on any host.
-        (custom && !spec?.sourceHost
+        (custom
           ? `Not the official endpoint (${e.default}).`
           : regions
             ? `{${e.placeholders[0]}} is filled in for each ${
@@ -780,6 +823,7 @@ export function ConnectionEditor({
   const update = useUpdateShadowConnection(orgName, connectionId);
   const runner = useCreateShadowRunnerScan(orgName);
   const inventoryUpload = useUploadShadowInventory(orgName);
+  const draftTest = useTestShadowConnectionDraft(orgName);
   const isEdit = !!connectionId;
   const [draft, setDraft] = useState<ConnectionDraft | null>(null);
   const [initial, setInitial] = useState<string>("");
@@ -801,6 +845,13 @@ export function ConnectionEditor({
   const inventoryFile = useInventoryFile();
   const [uploaded, setUploaded] = useState<ShadowInventoryUploadResponse | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
+  // An AI platform: the result of testing the form's values before saving them.
+  // The result of testing the form, with the name it was tested under.
+  const [testResult, setTestResult] = useState<{
+    name: string;
+    result: ShadowConnectionTest;
+  } | null>(null);
+  const [testError, setTestError] = useState<string | null>(null);
   // Creating: the chosen source is in the URL (?source=), so browser Back, the back link and
   // Cancel return to the picker. No or an unknown source shows the picker.
   const chosen = isEdit
@@ -838,6 +889,8 @@ export function ConnectionEditor({
     inventoryFile.reset();
     setUploaded(null);
     setUploadError(null);
+    setTestResult(null);
+    setTestError(null);
   }
 
   // The form shown now. A save, scan command or upload that finishes after the user went back
@@ -847,6 +900,11 @@ export function ConnectionEditor({
     shownGen.current = formGen;
   }, [formGen]);
   const stillShown = (gen: number) => shownGen.current === gen;
+  // A test of an earlier form must not keep this one busy ("Testing…").
+  const resetDraftTest = draftTest.reset;
+  useEffect(() => {
+    resetDraftTest();
+  }, [formGen, resetDraftTest]);
 
   const spec = useMemo(
     () =>
@@ -894,13 +952,28 @@ export function ConnectionEditor({
         spec.endpoints.some((e) => e.advanced && !!errors[`endpoint:${e.key}`])));
 
   const isDirty = !!draft && JSON.stringify(draft) !== initial;
+  // A GitHub source saved with a self-hosted server, from before they were removed: saving
+  // it, even unchanged, stores it without the server, so it can be scanned on github.com.
+  const selfHosted = !!spec?.sourceHost && isSelfHostedGitHub(existing.data);
   // A chosen inventory file not uploaded yet is an unsaved change too.
   const { allowNavigation } = useUnsavedChangesGuard(
     isDirty || (!!inventoryFile.file && !uploaded),
   );
   const saving = create.isPending || update.isPending;
+  const testing = draftTest.isPending;
+  // Only an AI platform holds a credential to test.
+  const canTest = !!spec && !spec.sourceHost && !spec.fileUpload;
+  const signalNames = useMemo(
+    () => new Map((providers.data?.signals ?? []).map((d) => [d.code, d.name])),
+    [providers.data],
+  );
   const uploading = inventoryUpload.isPending;
-  const locked = !!savedId || saving;
+  const testHintId = useId();
+  const testHint = isEdit
+    ? "Check the values on this form, including unsaved changes, before you save them."
+    : "Check the credential and endpoints before you add the source. Nothing is saved.";
+  // Also while a test runs, so its result is for the values on the form.
+  const locked = !!savedId || saving || testing;
 
   // Keeps location.state so useReturnTo still knows where the user came from, and marks the
   // form as opened from the picker.
@@ -961,6 +1034,37 @@ export function ConnectionEditor({
     );
   };
 
+  // Tests the form's values without saving them. Editing, an empty secret uses the
+  // stored one, unless an endpoint host changed.
+  const testConnection = () => {
+    if (!draft || !spec) return;
+    const found = validateDraft(spec, draft, existing.data);
+    setErrors(found);
+    if (Object.keys(found).length > 0) return;
+    setTestError(null);
+    const gen = formGen;
+    const testedName = draft.name.trim();
+    draftTest.mutate(
+      {
+        ...(isEdit && connectionId ? { connectionId } : {}),
+        name: testedName,
+        provider: spec.provider,
+        endpoints: endpointsToSave(spec, draft),
+        settings: toSettings(spec, draft),
+        ...(isEdit && draft.removed.length > 0 ? { removeSecrets: draft.removed } : {}),
+      },
+      {
+        onSuccess: (r) => stillShown(gen) && setTestResult({ name: testedName, result: r }),
+        onError: (e) =>
+          stillShown(gen) &&
+          setTestError(
+            (e as { message?: string })?.message ??
+              "The connection could not be tested. Check the values and try again.",
+          ),
+      },
+    );
+  };
+
   const save = () => {
     if (!draft || !spec) return;
     const found = validateDraft(spec, draft, existing.data);
@@ -1005,7 +1109,7 @@ export function ConnectionEditor({
         issueCommand(id);
       };
       if (!connectionId) create.mutate(body, { onSuccess: (c) => onSaved(c.id), onError });
-      else if (!isDirty) onSaved(connectionId);
+      else if (!isDirty && !selfHosted) onSaved(connectionId);
       else update.mutate(body, { onSuccess: () => onSaved(connectionId), onError });
       return;
     }
@@ -1178,6 +1282,7 @@ export function ConnectionEditor({
                             inChoice={spec.credentialChoice?.fields.includes(f.key)}
                             disabled={locked}
                           />
+                          <FieldHelpLink field={f} />
                           {under.length > 0 && (
                             <Stack spacing={2} sx={{ pl: f.kind === "checkbox" ? 4 : 0, mt: 1.5 }}>
                               {under.map((e) => (
@@ -1218,7 +1323,7 @@ export function ConnectionEditor({
                           aria-expanded={showAdvanced}
                           sx={{ m: 0.5 }}
                         >
-                          {spec.sourceHost ? "Self-hosted server" : "Advanced configuration"}
+                          Advanced configuration
                         </Button>
                         {showAdvanced && (
                           <Stack spacing={2.5} sx={{ px: 2, pb: 2 }}>
@@ -1305,7 +1410,18 @@ export function ConnectionEditor({
                 </Stack>
               </Box>
 
+              {selfHosted && !savedId && (
+                <Alert severity="info">
+                  This source was saved with a self-hosted GitHub server, which is no longer
+                  supported. Save it to scan the organization on github.com instead.
+                </Alert>
+              )}
               {serverError && <Alert severity="error">{serverError}</Alert>}
+              {canTest && testError && (
+                <Alert severity="error" onClose={() => setTestError(null)}>
+                  {testError}
+                </Alert>
+              )}
               <Stack direction="row" spacing={1.5} justifyContent="flex-start">
                 {savedId ? (
                   <Button
@@ -1317,7 +1433,7 @@ export function ConnectionEditor({
                   </Button>
                 ) : (
                   <>
-                    <Button variant="contained" onClick={save} disabled={saving}>
+                    <Button variant="contained" onClick={save} disabled={saving || testing}>
                       {spec.sourceHost
                         ? isEdit
                           ? "Save and get command"
@@ -1326,6 +1442,24 @@ export function ConnectionEditor({
                           ? "Save"
                           : "Add source"}
                     </Button>
+                    {canTest && (
+                      <Tooltip title={testHint}>
+                        <span>
+                          <Button
+                            variant="outlined"
+                            onClick={testConnection}
+                            disabled={saving || testing}
+                            aria-describedby={testHintId}
+                          >
+                            {testing ? "Testing…" : "Test connection"}
+                          </Button>
+                          {/* The tooltip's text, for screen readers. */}
+                          <Box component="span" id={testHintId} sx={{ display: "none" }}>
+                            {testHint}
+                          </Box>
+                        </span>
+                      </Tooltip>
+                    )}
                     {/* Not while saving, like the inventory form. */}
                     <Button variant="outlined" disabled={saving} onClick={cancel}>
                       Cancel
@@ -1335,10 +1469,17 @@ export function ConnectionEditor({
               </Stack>
             </Stack>
           </Grid>
+          {canTest && (
+            <ConnectionTestDialog
+              name={testResult?.name || undefined}
+              result={testResult?.result}
+              signalNames={signalNames}
+              onClose={() => setTestResult(null)}
+            />
+          )}
           {spec.sourceHost && (
             <Grid size={{ xs: 12, lg: 5 }}>
               <ScanCommandPanel
-                spec={spec}
                 draft={
                   savedInput ?? {
                     settings: toSettings(spec, draft),

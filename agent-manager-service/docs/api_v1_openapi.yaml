@@ -14952,6 +14952,58 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
 
+  /orgs/{orgName}/shadow-agents/connections/test:
+    parameters:
+      - name: orgName
+        in: path
+        required: true
+        description: Organization name
+        schema:
+          type: string
+    post:
+      tags:
+        - Shadow Agent Discovery
+      summary: Test a platform connection before it is saved
+      description: |
+        Tests the values of a connection form that is not saved yet, or the
+        unsaved changes to a saved connection (connectionId), with the same
+        checks as testing a saved connection: one read per agent listing,
+        saying which evidence each one provides. Nothing is stored: no
+        connection, credential or test result. Only an AI platform has a
+        credential to test.
+      operationId: testShadowConnectionDraft
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ShadowConnectionTestRequest"
+      responses:
+        "200":
+          description: Test result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ShadowConnectionTest"
+        "400":
+          description: Invalid values, or a platform with no credential to test
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: The saved connection (connectionId) was not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
   /orgs/{orgName}/shadow-agents/connections/{connectionId}/test:
     parameters:
       - name: orgName
@@ -15183,7 +15235,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ShadowRunnerScanResponse"
         "400":
-          description: Invalid request, or the connection is not a source code repository host
+          description: Invalid request, the connection is not a source code repository host, or it was saved with a self-hosted GitHub server, which is no longer supported (edit and save it to scan on github.com)
           content:
             application/json:
               schema:
@@ -25584,6 +25636,11 @@ components:
           type: string
         help:
           type: string
+        helpUrl:
+          type: string
+          description: >-
+            A page of the platform's own documentation that says where to find the value, and the
+            permissions it needs. Set only on the fields that take a credential or an ID from the platform.
         defaultBool:
           type: boolean
         option:
@@ -25679,6 +25736,42 @@ components:
           description: >-
             On update, optional secret fields whose stored value is removed (for example the AWS session
             token). Required secrets cannot be removed.
+          items:
+            type: string
+
+    ShadowConnectionTestRequest:
+      type: object
+      required: [provider, settings]
+      properties:
+        connectionId:
+          type: string
+          format: uuid
+          description: >-
+            Set when testing changes to a saved connection: an empty or missing secret uses the
+            connection's stored one, as an update would, unless an endpoint moves to another host.
+            Omit it to test a connection that is not saved yet.
+        name:
+          type: string
+          maxLength: 100
+          description: The connection's name, if any. It is not stored.
+        provider:
+          type: string
+          enum: [openai, anthropic, bedrock, google, foundry, custom, github]
+          x-enum-varnames: [ShadowConnectionTestRequestProviderOpenai, ShadowConnectionTestRequestProviderAnthropic, ShadowConnectionTestRequestProviderBedrock, ShadowConnectionTestRequestProviderGoogle, ShadowConnectionTestRequestProviderFoundry, ShadowConnectionTestRequestProviderCustom, ShadowConnectionTestRequestProviderGithub]
+        endpoints:
+          type: object
+          description: Base URL per endpoint key; missing keys use the official default, or the saved connection's.
+          additionalProperties:
+            type: string
+        settings:
+          type: object
+          description: Field values by the platform's field keys (see ShadowFieldSpec), as in ShadowConnectionRequest.
+          additionalProperties: true
+        removeSecrets:
+          type: array
+          description: >-
+            With connectionId, optional secret fields whose stored value is not used (for example the AWS
+            session token), as an update that removes them would.
           items:
             type: string
 

@@ -54,7 +54,7 @@ export function GenerateCommandDialog({
   orgName: string | undefined;
   /** The connection to generate for; the dialog is open while it is set. */
   target: ShadowConnectionResponse | null;
-  /** The connection's provider spec (its endpoint defaults). */
+  /** The connection's provider spec: a command is generated only for a known platform. */
   spec: ShadowProviderSpec | undefined;
   onClose: () => void;
 }) {
@@ -100,7 +100,6 @@ export function GenerateCommandDialog({
   const command = (revealToken: boolean) =>
     result && target
       ? buildScanCommand(
-          spec ?? { provider: target.provider, endpoints: [] },
           target,
           { aiReview, directUpload },
           result,
@@ -166,7 +165,7 @@ export function GenerateCommandDialog({
           </Button>
         ) : (
           <>
-            {/* The command needs the platform's spec (its default server address). */}
+            {/* Only for a platform in the provider catalog, once it has loaded. */}
             <Button variant="contained" onClick={submit} disabled={isPending || !spec}>
               Generate
             </Button>

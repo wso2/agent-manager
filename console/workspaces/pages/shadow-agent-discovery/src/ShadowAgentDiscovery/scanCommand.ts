@@ -16,8 +16,6 @@
  * under the License.
  */
 
-import type { ShadowProviderSpec } from "@agent-management-platform/types";
-
 /**
  * What a source host connection scans: its settings and endpoints as the
  * service stores them (or as the form would save them).
@@ -64,14 +62,6 @@ const items = (v: unknown) =>
     .map((x) => (typeof x === "string" ? x.trim() : ""))
     .filter(Boolean);
 
-/** The connection's endpoint URL when it is not the official default. */
-function customURL(spec: Pick<ShadowProviderSpec, "endpoints">, input: ScanCommandInput) {
-  const e = spec.endpoints[0];
-  if (!e) return "";
-  const url = (input.endpoints?.[e.key] ?? "").trim().replace(/\/+$/, "");
-  return url && url !== e.default.replace(/\/+$/, "") ? url : "";
-}
-
 /**
  * The Agent Manager host to map to the Docker host, when the address is a
  * `.localhost` name (a local install, such as the quick start's
@@ -104,7 +94,6 @@ export function localHostToMap(ampUrl: string): string {
  * (`--add-host`), so the upload reaches a local install.
  */
 export function buildScanCommand(
-  spec: Pick<ShadowProviderSpec, "provider" | "endpoints">,
   input: ScanCommandInput,
   options: ScanCommandOptions,
   issued?: IssuedScan,
@@ -121,12 +110,12 @@ export function buildScanCommand(
     const names = items(list);
     return `${listFlag}=${names.length > 0 ? shellQuote(names.join(",")) : none}`;
   };
-  const url = customURL(spec, input);
+  // github.com only: a self-hosted server's API URL (GitHub Enterprise Server)
+  // is never passed, even from a source saved with one before they were removed.
   lines.push(`--github-org ${org ? shellQuote(org) : "<organization>"}`);
   lines.push(scope(s.allRepositories, "--all-repos", s.repositories, "--repos", "<repositories>"));
   if (s.privateRepositories === true) lines.push("--include-private");
   if (s.readCiFiles === true) lines.push("--read-ci");
-  if (url) lines.push(`--github-api-url ${shellQuote(url)}`);
   if (options.aiReview) lines.push("--ai-review");
   let token = "-e AMP_SCAN_TOKEN=<scan-token>";
   if (issued) {

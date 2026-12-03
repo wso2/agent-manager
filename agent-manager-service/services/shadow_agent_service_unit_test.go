@@ -22,6 +22,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"maps"
 	"math"
 	"strings"
 	"sync"
@@ -407,7 +408,7 @@ func TestShadowUpdateConnection_EndpointHostChangeNeedsTheCredentialAgain(t *tes
 		assert.Equal(t, storedSecret, secret.SecretAccessKey)
 	})
 
-	t.Run("a source host has no credential, so its server can change", func(t *testing.T) {
+	t.Run("a GitHub source has no server URL to change", func(t *testing.T) {
 		repo, stored := storedShadowConnection(t, models.ShadowConnection{
 			ID: uuid.New(), Name: "GitHub", Provider: models.ShadowProviderGitHub,
 			Config: models.ShadowConnectionConfig{
@@ -417,12 +418,87 @@ func TestShadowUpdateConnection_EndpointHostChangeNeedsTheCredentialAgain(t *tes
 		stored.SecretEncrypted = nil
 		_, err := newShadowSvc(repo).UpdateConnection(auditableCtx(t), shadowTestOU, stored.ID, ShadowConnectionInput{
 			Name: "GitHub", Provider: models.ShadowProviderGitHub,
-			// A self-hosted server over plain http is supported.
-			Endpoints: map[string]string{sa.EPGitHubAPI: "http://ghes.example.com/api/v3"},
+			// Self-hosted servers are no longer supported.
+			Endpoints: map[string]string{sa.EPGitHubAPI: "https://ghes.example.com/api/v3"},
+			Settings:  map[string]any{"organization": "acme", sa.OptAllRepositories: true},
+		})
+		require.ErrorIs(t, err, utils.ErrInvalidInput)
+		assert.Contains(t, err.Error(), "self-hosted GitHub servers (GitHub Enterprise Server and GHE.com) are no longer supported")
+	})
+
+	t.Run("the github.com API URL, the old default, is accepted and not stored", func(t *testing.T) {
+		repo, stored := storedShadowConnection(t, models.ShadowConnection{
+			ID: uuid.New(), Name: "GitHub", Provider: models.ShadowProviderGitHub,
+			Config: models.ShadowConnectionConfig{
+				Endpoints:    map[string]string{sa.EPGitHubAPI: sa.GitHubAPIURL},
+				Organization: "acme", AllRepositories: true,
+			},
+		}, models.ShadowConnectionSecret{})
+		stored.SecretEncrypted = nil
+		// A client that sends back what it read.
+		_, err := newShadowSvc(repo).UpdateConnection(auditableCtx(t), shadowTestOU, stored.ID, ShadowConnectionInput{
+			Name: "GitHub", Provider: models.ShadowProviderGitHub,
+			Endpoints: map[string]string{sa.EPGitHubAPI: "https://API.github.com/"},
 			Settings:  map[string]any{"organization": "acme", sa.OptAllRepositories: true},
 		})
 		require.NoError(t, err)
-		assert.Equal(t, "http://ghes.example.com/api/v3", stored.Config.Endpoints[sa.EPGitHubAPI])
+		assert.NotContains(t, stored.Config.Endpoints, sa.EPGitHubAPI)
+	})
+
+	t.Run("saving a source stored with a self-hosted server drops its URL", func(t *testing.T) {
+		repo, stored := storedShadowConnection(t, models.ShadowConnection{
+			ID: uuid.New(), Name: "GitHub", Provider: models.ShadowProviderGitHub,
+			Config: models.ShadowConnectionConfig{
+				Endpoints:    map[string]string{sa.EPGitHubAPI: "https://ghes.example.com/api/v3"},
+				Organization: "acme", AllRepositories: true,
+			},
+		}, models.ShadowConnectionSecret{})
+		stored.SecretEncrypted = nil
+		require.True(t, sa.SelfHostedGitHub(stored.Config))
+		_, err := newShadowSvc(repo).UpdateConnection(auditableCtx(t), shadowTestOU, stored.ID, ShadowConnectionInput{
+			Name: "GitHub", Provider: models.ShadowProviderGitHub,
+			Settings: map[string]any{"organization": "acme", sa.OptAllRepositories: true},
+		})
+		require.NoError(t, err)
+		assert.NotContains(t, stored.Config.Endpoints, sa.EPGitHubAPI)
+		assert.False(t, sa.SelfHostedGitHub(stored.Config))
+	})
+}
+
+// TestShadowConnection_ExternalIDRemoved: the Amazon Bedrock form no longer
+// has an external ID, so one is refused, and a stored one is not kept.
+func TestShadowConnection_ExternalIDRemoved(t *testing.T) {
+	spec, ok := sa.Provider(models.ShadowProviderBedrock)
+	require.True(t, ok)
+	_, has := spec.Field("externalId")
+	assert.False(t, has, "the Bedrock form has no External ID field")
+
+	settings := map[string]any{
+		"regions": []any{"us-east-1"}, "accessKeyId": "AKIAIOSFODNN7EXAMPLE",
+		"secretAccessKey": "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
+		"roleArn":         "arn:aws:iam::123456789012:role/AmpShadowDiscovery",
+	}
+	t.Run("an external ID is refused", func(t *testing.T) {
+		withExternalID := maps.Clone(settings)
+		withExternalID["externalId"] = "ext-123"
+		repo := &repomocks.ShadowAgentRepositoryMock{
+			ListConnectionsFunc: func(context.Context, string) ([]models.ShadowConnection, error) {
+				return []models.ShadowConnection{}, nil
+			},
+		}
+		_, err := newShadowSvc(repo).CreateConnection(auditableCtx(t), shadowTestOU, ShadowConnectionInput{
+			Name: "AWS", Provider: models.ShadowProviderBedrock, Settings: withExternalID,
+		})
+		require.ErrorIs(t, err, utils.ErrInvalidInput)
+		assert.Contains(t, err.Error(), `unknown setting "externalId"`)
+	})
+
+	t.Run("the settings shown have no external ID", func(t *testing.T) {
+		got := shadowSettingsOf(models.ShadowProviderBedrock, models.ShadowConnectionConfig{
+			RoleARN: "arn:aws:iam::123456789012:role/AmpShadowDiscovery",
+		})
+		assert.NotContains(t, got, "externalId")
+		assert.Equal(t, "arn:aws:iam::123456789012:role/AmpShadowDiscovery", got["roleArn"])
 	})
 }
 
@@ -657,7 +733,7 @@ func TestShadowServiceOptions(t *testing.T) {
 	assert.Equal(t, false, v.Settings[sa.OptBedrockRegistry])
 	assert.Equal(t, true, v.Settings[sa.OptBedrockAgentCore])
 	assert.Equal(t, true, v.Settings[sa.OptBedrockClassicAgents])
-	assert.Len(t, v.Settings, 7, "regions, access key ID, role, external ID and the three services; secrets are never settings")
+	assert.Len(t, v.Settings, 6, "regions, access key ID, role and the three services; secrets are never settings")
 
 	// Defaults: every service on.
 	_, err = svc.CreateConnection(auditableCtx(t), shadowTestOU, bedrock("b2", nil))

@@ -171,9 +171,10 @@ type ShadowConnectionConfig struct {
 	IncludeClassicAgents bool `json:"includeClassicAgents,omitempty"`
 
 	// Bedrock: regions, the role to assume and the access key that assumes it.
+	// A connection stored with an external ID (no longer collected or sent)
+	// still loads: the stored value is ignored, and dropped on the next save.
 	Regions     []string `json:"regions,omitempty"`
 	RoleARN     string   `json:"roleArn,omitempty"`
-	ExternalID  string   `json:"externalId,omitempty"`
 	AccessKeyID string   `json:"accessKeyId,omitempty"`
 
 	// Google: projects and locations to scan.
