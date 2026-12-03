@@ -102,3 +102,22 @@ func TestPostgresHasHistoryFollowsSearchPath(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, has)
 }
+
+// Tables applied into one schema are invisible to a login whose search_path
+// names another; the error says so rather than calling the database empty.
+func TestPostgresCheckCoreNamesSearchPath(t *testing.T) {
+	scratch := scratchDatabase(t)
+	sqlDB, err := scratch.DB()
+	require.NoError(t, err)
+	sqlDB.SetMaxOpenConns(1)
+	require.NoError(t, scratch.Exec(`CREATE SCHEMA amp`).Error)
+	require.NoError(t, scratch.Exec(`SET search_path = amp`).Error)
+	require.NoError(t, MigrateBaseline(scratch, config.DBDriverPostgres))
+	require.NoError(t, CheckCore(context.Background(), scratch, config.DBDriverPostgres))
+
+	require.NoError(t, scratch.Exec(`SET search_path = public`).Error)
+	err = CheckCore(context.Background(), scratch, config.DBDriverPostgres)
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "search_path")
+	require.Contains(t, err.Error(), "schema.sql")
+}

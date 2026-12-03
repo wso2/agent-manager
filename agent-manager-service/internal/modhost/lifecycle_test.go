@@ -212,7 +212,7 @@ func sqliteDir(t *testing.T) string {
 
 var quiet = slog.New(slog.NewTextHandler(io.Discard, nil))
 
-// replica opens its own connection, migrates (as `amp serve --migrate` does)
+// replica opens its own connection, migrates (as `amp serve` does on SQLite)
 // and boots a host for mods.
 func replica(t *testing.T, ctx context.Context, d database, mods []modkit.Module) (*modhost.Host, *gorm.DB) {
 	t.Helper()
@@ -392,7 +392,7 @@ func TestFailingMigrationAppliesNothing(t *testing.T) {
 			// A binary whose modules are not migrated refuses to serve.
 			err = h.Boot(ctx)
 			require.Error(t, err)
-			assert.Contains(t, err.Error(), "amp migrate")
+			assert.Contains(t, err.Error(), dbmigrations.SchemaHint(d.driver))
 		})
 	}
 }
@@ -456,7 +456,7 @@ func TestUpgradeOnMigrate(t *testing.T) {
 			require.Error(t, err)
 			assert.Contains(t, err.Error(), "sorts before the applied migration 002_author")
 
-			// amp migrate refuses all three as the server does, applying nothing.
+			// Migrate refuses all three as the server does, applying nothing.
 			for name, m := range map[string]*testModule{"edited": edited, "newer": older, "early": early} {
 				_, err := modhost.NewWith(g, d.driver, quiet, []modkit.Module{m}).Migrate(ctx)
 				assert.Error(t, err, name)
@@ -686,6 +686,31 @@ func TestModuleMigrationsMatchWhatMigrateRecords(t *testing.T) {
 				assert.Len(t, mig.Checksum, 64)
 				assert.NotEmpty(t, mig.Statements)
 			}
+		})
+	}
+}
+
+// On PostgreSQL nothing migrates, so the boot itself moves an installed
+// module's recorded version to the compiled one.
+func TestBootRecordsModuleVersion(t *testing.T) {
+	for _, d := range databases(t) {
+		t.Run(d.driver, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			files := map[string]string{"001_notes.sql": "CREATE TABLE mod_t_version_notes (body VARCHAR(32));\n"}
+			v1 := &testModule{manifest: manifest("t-version", nil, nil), migrations: rawSQL(files)}
+			h, g := replica(t, ctx, d, []modkit.Module{v1})
+			_, err := h.Install(ctx, "t-version", false)
+			require.NoError(t, err)
+			gen := count(t, g, `SELECT value FROM module_generation WHERE id = 1`)
+
+			v2 := &testModule{manifest: manifest("t-version", nil, nil), migrations: rawSQL(files)}
+			v2.manifest.Version = "1.1.0"
+			require.NoError(t, modhost.NewWith(g, d.driver, quiet, []modkit.Module{v2}).Boot(ctx))
+			var version string
+			require.NoError(t, g.Raw(`SELECT version FROM modules WHERE name = 't-version'`).Scan(&version).Error)
+			assert.Equal(t, "1.1.0", version)
+			assert.Greater(t, count(t, g, `SELECT value FROM module_generation WHERE id = 1`), gen)
 		})
 	}
 }

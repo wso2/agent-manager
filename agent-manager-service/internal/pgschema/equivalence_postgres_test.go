@@ -160,3 +160,14 @@ func TestSchemaSQLLeavesANonEmptyDatabaseAlone(t *testing.T) {
 	require.Error(t, apply(g), "applying the file to a database that has the tables fails")
 	assert.Equal(t, before, shape(t, g), "and changes nothing")
 }
+
+// One file serves both distributions: amp-core links no modules and ignores
+// their tables and history rows.
+func TestSchemaSQLServesEveryDistribution(t *testing.T) {
+	g := scratch(t)
+	require.NoError(t, apply(g))
+	ctx := context.Background()
+	quiet := slog.New(slog.DiscardHandler)
+	require.NoError(t, modhost.NewWith(g, config.DBDriverPostgres, quiet, nil).CheckSchema(ctx), "amp-core")
+	require.NoError(t, modhost.New(g, config.DBDriverPostgres, quiet).CheckSchema(ctx), "amp")
+}

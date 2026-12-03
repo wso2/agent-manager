@@ -212,3 +212,34 @@ func TestHasHistoryReportsCatalogErrors(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "catalog unavailable")
 }
+
+func TestCheckCore(t *testing.T) {
+	ctx := context.Background()
+	dsn := "file:" + filepath.Join(t.TempDir(), "amp.db") + "?_pragma=foreign_keys(1)&_txlock=immediate"
+	empty, err := gorm.Open(sqlitedialect.Open(dsn), &gorm.Config{Logger: logger.Discard})
+	require.NoError(t, err)
+	err = CheckCore(ctx, empty, config.DBDriverSQLite)
+	require.Error(t, err, "an unmigrated database")
+	assert.Contains(t, err.Error(), SchemaHint(config.DBDriverSQLite))
+
+	g := openMigratedSQLite(t)
+	require.NoError(t, CheckCore(ctx, g, config.DBDriverSQLite))
+
+	require.NoError(t, g.Exec(`INSERT INTO migration_history (id) VALUES ('999')`).Error)
+	err = CheckCore(ctx, g, config.DBDriverSQLite)
+	require.Error(t, err, "a database newer than the binary")
+	assert.Contains(t, err.Error(), "999")
+	assert.Contains(t, err.Error(), "newer than this build")
+
+	require.NoError(t, g.Exec(`DELETE FROM migration_history`).Error)
+	err = CheckCore(ctx, g, config.DBDriverSQLite)
+	require.Error(t, err, "a database missing this build's migrations")
+	assert.Contains(t, err.Error(), "001")
+	assert.Contains(t, err.Error(), SchemaHint(config.DBDriverSQLite))
+}
+
+func TestSchemaHintsByDriver(t *testing.T) {
+	assert.Contains(t, SchemaHint(config.DBDriverSQLite), "amp serve")
+	assert.Contains(t, SchemaHint(config.DBDriverPostgres), "deployments/standalone/db/postgres/README.md")
+	assert.NotContains(t, SchemaHint(config.DBDriverPostgres), "amp migrate")
+}

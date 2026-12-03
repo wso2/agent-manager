@@ -20,6 +20,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"strings"
 	"time"
 
 	"gorm.io/gorm"
@@ -87,6 +88,72 @@ func waitFor(ctx context.Context, dbConn *gorm.DB, targetID string, interval tim
 func timeoutError(dbConn *gorm.DB, targetID string, cause error) error {
 	return fmt.Errorf("waiting for migration %s (latest applied: %s): %w",
 		targetID, latestApplied(dbConn), cause)
+}
+
+// SchemaHint says how a database on driver reaches this build's schema: SQLite
+// is migrated by the server, PostgreSQL by its operator.
+func SchemaHint(driver string) string {
+	if driver == config.DBDriverPostgres {
+		return "apply this release's schema changes as the database owner (see deployments/standalone/db/postgres/README.md)"
+	}
+	return "restart `amp serve`, which migrates SQLite on start"
+}
+
+// MissingSchemaHint is SchemaHint for a database without Agent Manager's tables.
+func MissingSchemaHint(driver string) string {
+	if driver == config.DBDriverPostgres {
+		return "apply deployments/standalone/db/postgres/schema.sql to an empty database as its owner; " +
+			"if it was applied, this login's search_path must resolve to the schema it was applied in"
+	}
+	return SchemaHint(driver)
+}
+
+// CheckCore verifies that every core migration of this build is recorded, and
+// that the database records none the build doesn't know.
+func CheckCore(ctx context.Context, conn *gorm.DB, driver string) error {
+	files, err := Files(driver)
+	if err != nil {
+		return err
+	}
+	conn = conn.WithContext(ctx)
+	exists, err := historyTableExists(conn)
+	if err != nil {
+		return err
+	}
+	if !exists {
+		return fmt.Errorf("table %s is missing: %s", HistoryTable, MissingSchemaHint(driver))
+	}
+	var recorded []string
+	if err := conn.Table(HistoryTable).Order(migrateOptions.IDColumnName).Pluck(migrateOptions.IDColumnName, &recorded).Error; err != nil {
+		return fmt.Errorf("reading migration history: %w", err)
+	}
+	have := map[string]bool{}
+	for _, id := range recorded {
+		have[id] = true
+	}
+	known := map[string]bool{}
+	var missing []string
+	for _, f := range files {
+		known[f.ID] = true
+		if !have[f.ID] {
+			missing = append(missing, f.ID)
+		}
+	}
+	var unknown []string
+	for _, id := range recorded {
+		if !known[id] {
+			unknown = append(unknown, id)
+		}
+	}
+	if len(unknown) > 0 {
+		return fmt.Errorf("core migration(s) %s are applied but not part of this binary; the database is newer than this build",
+			strings.Join(unknown, ", "))
+	}
+	if len(missing) > 0 {
+		return fmt.Errorf("the database schema is behind this build (missing core migrations: %s); %s",
+			strings.Join(missing, ", "), SchemaHint(driver))
+	}
+	return nil
 }
 
 // HasHistory reports whether dbConn holds a migrated install: its migration
