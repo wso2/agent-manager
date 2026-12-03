@@ -122,7 +122,6 @@ const listFor = (filters: TraceFilters = {}) => {
 };
 
 const lastFilters = () => mockUseTraceList.mock.lastCall?.[9]?.filters;
-const lastIncludeModels = () => mockUseTraceList.mock.lastCall?.[9]?.includeModels;
 
 // Each URL search the page showed, in order, so tests can count updates.
 const searchHistory: string[] = [];
@@ -936,13 +935,11 @@ describe("TracesComponent columns and cap notice", () => {
     for (const name of ["Models", "Tools", "MCP servers"]) {
       expect(columnHeader(name)).not.toBeInTheDocument();
     }
-    expect(lastIncludeModels()).toBeUndefined();
     unmount();
 
     renderPage("?timeRange=1h&model=gpt-4o");
     expect(columnHeader("Models")).not.toBeInTheDocument();
     expect(lastFilters()).toEqual({ model: "gpt-4o" });
-    expect(lastIncludeModels()).toBeUndefined();
     expect(within(screen.getByRole("table")).queryByText("gpt-4o")).not.toBeInTheDocument();
   });
 
@@ -1027,7 +1024,6 @@ describe("TracesComponent columns and cap notice", () => {
 
     expect(columnHeader("Conversation")).toBeInTheDocument();
     expect(columnHeader("Models")).not.toBeInTheDocument();
-    expect(lastIncludeModels()).toBeUndefined();
   });
 
   it("sets the conversation filter from the column without opening the trace", () => {

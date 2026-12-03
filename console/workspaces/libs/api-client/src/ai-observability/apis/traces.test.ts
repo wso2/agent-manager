@@ -174,7 +174,7 @@ describe("observability-query calls", () => {
 });
 
 describe("getTraceList query string", () => {
-  it("sends today's params when no filters, includeModels or cursor are set", async () => {
+  it("sends today's params when no filters or cursor are set", async () => {
     expect(await sentQuery(BASE)).toEqual(BASE_QUERY);
   });
 
@@ -207,14 +207,6 @@ describe("getTraceList query string", () => {
       filters: { minTokens: 0, model: "", conversationId: undefined },
     });
     expect(query).toEqual({ ...BASE_QUERY, minTokens: "0" });
-  });
-
-  it.each([
-    [true, { include: "models" }],
-    [false, {}],
-    [undefined, {}],
-  ])("includeModels=%s", async (includeModels, extra) => {
-    expect(await sentQuery({ ...BASE, includeModels })).toEqual({ ...BASE_QUERY, ...extra });
   });
 
   it("sends the cursor only when set", async () => {

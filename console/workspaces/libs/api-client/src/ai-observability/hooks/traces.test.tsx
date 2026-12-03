@@ -414,15 +414,12 @@ describe("useTraceList cursor paging", () => {
     expect(result.current.traceList?.traces.map((t) => t.traceId)).toEqual(["t9", "t8"]);
   });
 
-  it("sends includeModels and filters on the first page", async () => {
+  it("sends the filters on the first page", async () => {
     mockList.mockResolvedValueOnce(page([]));
 
-    renderTraceList({ filters: { conversationId: "conv-1" }, includeModels: true });
+    renderTraceList({ filters: { conversationId: "conv-1" } });
     await waitFor(() => mockList.mock.calls.length === 1);
 
-    expect(mockList.mock.calls[0][0]).toMatchObject({
-      filters: { conversationId: "conv-1" },
-      includeModels: true,
-    });
+    expect(mockList.mock.calls[0][0]).toMatchObject({ filters: { conversationId: "conv-1" } });
   });
 });

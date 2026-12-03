@@ -79,7 +79,7 @@ export interface TraceFilters {
   minDurationMs?: number;
   minTokens?: number;
   minSpanCount?: number;
-  /** Case-insensitive substring of any entry in TraceOverview.models. Implies includeModels. */
+  /** Case-insensitive substring of any entry in TraceOverview.models. */
   model?: string;
   conversationId?: string;
   /** Case-insensitive substring of any entry in TraceOverview.tools. */

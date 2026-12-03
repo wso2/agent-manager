@@ -139,17 +139,12 @@ export interface ObserverTraceListParams {
   limit?: number;
   sortOrder?: 'asc' | 'desc';
   filters?: TraceFilters;
-  /** Sends include=models, which observability-query ignores: every trace has its models. */
-  includeModels?: boolean;
   /** nextCursor from the previous page of the same window, sort order and filters. */
   cursor?: string;
 }
 
-/** Export takes the list's window and filters; it has no cursor or include. */
-export type ExportTracesQueryParams = Omit<
-  ObserverTraceListParams,
-  "includeModels" | "cursor"
->;
+/** Export takes the list's window and filters; it has no cursor. */
+export type ExportTracesQueryParams = Omit<ObserverTraceListParams, "cursor">;
 
 /** Returns only the set filter fields, in a fixed order. */
 export function normalizeTraceFilters(filters?: TraceFilters): TraceFilters {
@@ -213,7 +208,6 @@ export async function getTraceList(
     limit,
     sortOrder,
     filters,
-    includeModels,
     cursor,
   } = params;
   assertRequired(organization, "organization");
@@ -234,7 +228,6 @@ export async function getTraceList(
   if (limit !== undefined) searchParams.limit = limit.toString();
   if (sortOrder) searchParams.sortOrder = sortOrder;
   Object.assign(searchParams, traceFilterSearchParams(filters));
-  if (includeModels) searchParams.include = "models";
   if (cursor) searchParams.cursor = cursor;
 
   const res = await queryGET("/traces", searchParams, readToken);
