@@ -70,11 +70,11 @@ describe("subscriptionPlansPlugin", () => {
       route: unknown;
       useActivation: () => boolean | undefined;
     };
-  const setUp = (installed: boolean | "loading", canReadPlans: boolean) => {
+  const setUp = (installed: boolean | "loading" | "unreadable", canReadPlans: boolean) => {
     access.canReadPlans = canReadPlans;
     manifest.isLoading = installed === "loading";
     manifest.data =
-      installed === "loading"
+      installed === "loading" || installed === "unreadable"
         ? undefined
         : { modules: installed ? [{ name: "core" }, { name: "ai-hub" }] : [{ name: "core" }] };
   };
@@ -96,6 +96,12 @@ describe("subscriptionPlansPlugin", () => {
     // No role holds the plan-read permission before the module grants it on install.
     setUp(false, false);
     expect(nav().useActivation()).toBe(true);
+  });
+
+  it("hides the nav item when the UI manifest can't be read", () => {
+    // A failed request isn't an absent module: it mustn't show the item to who can't read plans.
+    setUp("unreadable", false);
+    expect(nav().useActivation()).toBe(false);
   });
 
   it("decides nothing while the UI manifest loads", () => {

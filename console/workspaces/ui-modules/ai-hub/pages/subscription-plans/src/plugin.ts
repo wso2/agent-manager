@@ -42,7 +42,9 @@ export function useSubscriptionPlansNav(): PluginActivationState {
   const canReadPlans = useFeatureAccess("subscription_plan_read");
   const { data, isLoading } = useUIManifest();
   if (isLoading) return undefined;
-  const installed = data?.modules.some((m) => m.name === "ai-hub") ?? false;
+  // A manifest that couldn't be read says nothing about AI Hub: hide the item, as the shell does.
+  if (!data) return false;
+  const installed = data.modules.some((m) => m.name === "ai-hub");
   return installed ? canReadPlans : true;
 }
 
