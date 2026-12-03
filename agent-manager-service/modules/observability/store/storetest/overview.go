@@ -270,9 +270,17 @@ func testOverview(t *testing.T, newStore NewStore) {
 	if len(listed) != len(want) {
 		t.Fatalf("listed %d traces, want %d", len(listed), len(want))
 	}
+	seen := map[string]bool{}
 	for _, tr := range listed {
-		w := want[tr.TraceID]
-		if tr.Status == nil || tr.Status.ErrorCount != w.errorCount {
+		w, ok := want[tr.TraceID]
+		if !ok || seen[tr.TraceID] {
+			t.Fatalf("listed %s unexpectedly or twice", tr.TraceID)
+		}
+		seen[tr.TraceID] = true
+		if tr.Status == nil {
+			t.Fatalf("%s: no status", tr.TraceID)
+		}
+		if tr.Status.ErrorCount != w.errorCount {
 			t.Errorf("%s: status = %+v, want errorCount %d", tr.TraceID, tr.Status, w.errorCount)
 		}
 		if !equalTokens(tr.Tokens, w.tokens) {

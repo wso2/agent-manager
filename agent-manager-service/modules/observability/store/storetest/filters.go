@@ -119,6 +119,11 @@ func filterTraces(sc store.Scope, prefix string) []Seed {
 				id: "h", parent: "k", name: "initialize.mcp", at: sec, dur: sec,
 				attrs: map[string]any{"traceloop.entity.output": `{"serverInfo":{"name":" github-mcp-server ","title":"GitHub"}}`},
 			},
+			// Only spaces are trimmed, so a name of a tab is kept and the title is not read.
+			spanSpec{
+				id: "g", parent: "k", name: "initialize.mcp", at: sec, dur: sec,
+				attrs: map[string]any{"traceloop.entity.output": `{"serverInfo":{"name":"\t","title":"Tabbed"}}`},
+			},
 			spanSpec{id: "t", parent: "k", name: "get_issue.tool", at: 2 * sec, dur: sec}),
 		// Strands: the agent and its chat wrapper both report the turn's usage, and the inner call repeats it.
 		traceSeed(sc, prefix+"nested", at(5),
@@ -146,7 +151,9 @@ func filterTraces(sc store.Scope, prefix string) []Seed {
 			spanSpec{
 				id: "r", name: "invoke_agent bot", dur: sec, status: "Unset",
 				attrs: map[string]any{"http.status_code": 503},
-			}),
+			},
+			// Past store.TraceSpread, so neither counted nor timed.
+			spanSpec{id: "late", parent: "r", name: "step.task", at: 48 * time.Hour, dur: sec}),
 		// gen_ai.tool.name names a tool span's tool before its span name, and names no other span's.
 		traceSeed(sc, prefix+"tool-attr", at(9),
 			spanSpec{id: "r", name: "invoke_agent bot", dur: 3 * sec},
@@ -192,6 +199,7 @@ func testFilters(t *testing.T, newStore NewStore) {
 		{"conversation on the root's child", store.TraceFilters{ConversationID: "conv-3"}, []string{"mcp"}},
 		{"conversation is exact", store.TraceFilters{ConversationID: "CONV-1"}, nil},
 		{"missing conversation", store.TraceFilters{MissingConversationID: true}, []string{"ok", "nested", "root-tokens", "long", "http", "tool-attr"}},
+		{"a conversation and a missing one", store.TraceFilters{ConversationID: "conv-1", MissingConversationID: true}, nil},
 		{"tool substring ignoring case", store.TraceFilters{Tool: "SEARCH"}, []string{"tool"}},
 		{"tool from a dotted name", store.TraceFilters{Tool: "get_"}, []string{"tool", "mcp"}},
 		{"tool error", store.TraceFilters{ToolError: true}, []string{"tool", "tool-attr"}},
@@ -207,6 +215,7 @@ func testFilters(t *testing.T, newStore NewStore) {
 		{"tool error on a named tool that didn't fail", store.TraceFilters{Tool: "read_file", ToolError: true}, nil},
 		{"MCP server", store.TraceFilters{MCPServer: "GitHub-MCP"}, []string{"mcp"}},
 		{"MCP server title is a fallback only", store.TraceFilters{MCPServer: "GitHub "}, nil},
+		{"MCP server name of a tab", store.TraceFilters{MCPServer: "Tabbed"}, nil},
 		{"filters combine", store.TraceFilters{Status: "ok", Model: "gpt"}, []string{"nested"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

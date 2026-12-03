@@ -96,7 +96,7 @@ var openClawSpanKinds = map[string]string{
 
 // SpanKind classifies a span by its name.
 func SpanKind(name string) string {
-	lower := strings.ToLower(strings.TrimSpace(name))
+	lower := strings.ToLower(trimSpaces(name))
 	if lower == "" {
 		return KindUnknown
 	}
@@ -142,7 +142,7 @@ func SpanKind(name string) string {
 
 // IsLLMLeaf reports whether a span name is a leaf LLM call: "chat", "chat {model}" or "{vendor}.chat".
 func IsLLMLeaf(name string) bool {
-	lower := strings.ToLower(strings.TrimSpace(name))
+	lower := strings.ToLower(trimSpaces(name))
 	return strings.HasSuffix(lower, ".chat") || lower == "chat" || strings.HasPrefix(lower, "chat ")
 }
 
@@ -151,7 +151,7 @@ func ToolName(name string) string {
 	if SpanKind(name) != KindTool {
 		return ""
 	}
-	trimmed := strings.TrimSpace(name)
+	trimmed := trimSpaces(name)
 	if _, fixed := openClawSpanKinds[strings.ToLower(trimmed)]; fixed {
 		return ""
 	}
@@ -160,13 +160,13 @@ func ToolName(name string) string {
 		if !strings.HasPrefix(rest, " ") {
 			return ""
 		}
-		return strings.TrimSpace(rest)
+		return trimSpaces(rest)
 	}
 	i := strings.LastIndexByte(trimmed, '.')
 	if i < 0 {
 		return ""
 	}
-	return strings.TrimSpace(trimmed[:i])
+	return trimSpaces(trimmed[:i])
 }
 
 // ToolName is the tool a tool span calls: its AttrToolName, less leading and
@@ -175,7 +175,7 @@ func (a Attrs) ToolName(spanName string) string {
 	if SpanKind(spanName) != KindTool {
 		return ""
 	}
-	if name := strings.Trim(a[AttrToolName], " "); name != "" {
+	if name := trimSpaces(a[AttrToolName]); name != "" {
 		return name
 	}
 	return ToolName(spanName)
@@ -275,7 +275,7 @@ func (a Attrs) ConversationID() string {
 
 // MCPServer is the server an MCP handshake span names, or "" for any other span.
 func (a Attrs) MCPServer(spanName string) string {
-	if !strings.EqualFold(strings.TrimSpace(spanName), MCPHandshakeName) {
+	if !strings.EqualFold(trimSpaces(spanName), MCPHandshakeName) {
 		return ""
 	}
 	var out struct {
@@ -287,8 +287,13 @@ func (a Attrs) MCPServer(spanName string) string {
 	if json.Unmarshal([]byte(a[AttrEntityOutput]), &out) != nil {
 		return ""
 	}
-	if name := strings.TrimSpace(out.ServerInfo.Name); name != "" {
+	if name := trimSpaces(out.ServerInfo.Name); name != "" {
 		return name
 	}
-	return strings.TrimSpace(out.ServerInfo.Title)
+	return trimSpaces(out.ServerInfo.Title)
+}
+
+// trimSpaces drops leading and trailing spaces, but no other white space.
+func trimSpaces(s string) string {
+	return strings.Trim(s, " ")
 }

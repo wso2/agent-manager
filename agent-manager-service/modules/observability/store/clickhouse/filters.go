@@ -242,12 +242,13 @@ func traceFilters(f store.TraceFilters, params map[string]string) (columns, havi
 	}
 	if f.ConversationID != "" || f.MissingConversationID {
 		columns = append(columns, conversationColumns...)
-		if f.MissingConversationID {
-			having = append(having, "conversation = ''")
-		} else {
-			params["conversation"] = f.ConversationID
-			having = append(having, "conversation = {conversation:String}")
-		}
+	}
+	if f.MissingConversationID {
+		having = append(having, "conversation = ''")
+	}
+	if f.ConversationID != "" {
+		params["conversation"] = f.ConversationID
+		having = append(having, "conversation = {conversation:String}")
 	}
 	if f.Tool != "" || f.ToolError {
 		cond := spanTool + " != ''"

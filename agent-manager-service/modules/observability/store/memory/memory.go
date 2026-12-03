@@ -133,6 +133,7 @@ func (m *Store) QueryTraces(_ context.Context, s store.Scope, q store.TraceQuery
 		if len(e.spans) > 0 {
 			e.spans = spansIn(e.spans, from, to)
 			e.trace.SpanCount = len(e.spans)
+			e.trace = withSpanTimes(e.trace, e.spans)
 		}
 		if store.MatchTrace(q.Filters, e.trace, e.spans) {
 			matched = append(matched, e)
@@ -212,6 +213,24 @@ func spansIn(spans []store.SpanDetails, from, to time.Time) []store.SpanDetails 
 		}
 	}
 	return out
+}
+
+// withSpanTimes is t timed by spans: the earliest start to the latest end.
+func withSpanTimes(t store.Trace, spans []store.SpanDetails) store.Trace {
+	if len(spans) == 0 {
+		return t
+	}
+	t.StartTime, t.EndTime = spans[0].StartTime, spans[0].EndTime
+	for _, d := range spans[1:] {
+		if d.StartTime.Before(t.StartTime) {
+			t.StartTime = d.StartTime
+		}
+		if d.EndTime.After(t.EndTime) {
+			t.EndTime = d.EndTime
+		}
+	}
+	t.DurationNs = t.EndTime.Sub(t.StartTime).Nanoseconds()
+	return t
 }
 
 // spansOf is a trace's spans within store.TraceBounds of q's window.
