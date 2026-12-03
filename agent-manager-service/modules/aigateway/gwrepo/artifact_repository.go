@@ -208,6 +208,7 @@ func (r *ArtifactRepo) ListExisting(
 	err := r.db.WithContext(ctx).
 		Select("id", "org_id", "kind", "handle").
 		Where("org_id = ? AND (id IN ? OR (kind = ? AND handle IN ?))", ouID, uuids, gwmodels.KindLLMProxy, llmProxyHandles).
+		Where("origin <> ?", gwmodels.OriginGatewayAPI).
 		Find(&artifacts).Error
 	if err != nil {
 		return nil, fmt.Errorf("failed to list existing artifacts: %w", err)
