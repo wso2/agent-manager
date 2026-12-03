@@ -130,5 +130,70 @@ export VAR3="value3"`;
         // Should not throw error
         expect(() => fireEvent.click(copyButton)).not.toThrow();
     });
+
+    it('copies copyCode, which it never renders, when given', async () => {
+        const { container } = renderWithTheme(
+            <CodeBlock code="run -e TOKEN=••••" copyCode="run -e TOKEN=s3cret" />
+        );
+        expect(container).toHaveTextContent('run -e TOKEN=••••');
+        expect(document.body.innerHTML).not.toContain('s3cret');
+
+        fireEvent.click(screen.getByRole('button'));
+
+        await waitFor(() => {
+            expect(navigator.clipboard.writeText).toHaveBeenCalledWith('run -e TOKEN=s3cret');
+        });
+    });
+
+    it('shows copyCode, with a note, only when the browser refuses the copy', async () => {
+        vi.spyOn(navigator.clipboard, 'writeText').mockRejectedValueOnce(new Error('denied'));
+        const { container } = renderWithTheme(
+            <CodeBlock code="run -e TOKEN=••••" copyCode="run -e TOKEN=s3cret" />
+        );
+
+        fireEvent.click(screen.getByRole('button'));
+
+        await waitFor(() => {
+            expect(container).toHaveTextContent('run -e TOKEN=s3cret');
+        });
+        expect(screen.getByRole('alert')).toHaveTextContent('Your browser did not allow copying.');
+    });
+
+    it('keeps a new copyCode hidden after an earlier one was refused', async () => {
+        vi.spyOn(navigator.clipboard, 'writeText').mockRejectedValueOnce(new Error('denied'));
+        const theme = createTheme();
+        const { container, rerender } = render(
+            <ThemeProvider theme={theme}>
+                <CodeBlock code="run -e TOKEN=••••" copyCode="run -e TOKEN=first" />
+            </ThemeProvider>
+        );
+
+        fireEvent.click(screen.getByRole('button'));
+        await waitFor(() => {
+            expect(container).toHaveTextContent('run -e TOKEN=first');
+        });
+
+        // Same block, a newly issued command: its token stays hidden.
+        rerender(
+            <ThemeProvider theme={theme}>
+                <CodeBlock code="run -e TOKEN=••••" copyCode="run -e TOKEN=second" />
+            </ThemeProvider>
+        );
+        expect(container).not.toHaveTextContent('TOKEN=second');
+        expect(container).toHaveTextContent('run -e TOKEN=••••');
+        expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    });
+
+    it('keeps a block without copyCode as it is when the copy is refused', async () => {
+        vi.spyOn(navigator.clipboard, 'writeText').mockRejectedValueOnce(new Error('denied'));
+        renderWithTheme(<CodeBlock code="plain text" />);
+
+        fireEvent.click(screen.getByRole('button'));
+
+        await waitFor(() => {
+            expect(navigator.clipboard.writeText).toHaveBeenCalledWith('plain text');
+        });
+        expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    });
 });
 

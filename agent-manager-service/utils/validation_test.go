@@ -393,3 +393,12 @@ func TestValidateListCommitsRequest_ComponentIdentity(t *testing.T) {
 		}
 	})
 }
+
+func TestValidateLLMProxyName(t *testing.T) {
+	for _, name := range []string{"my-proxy", "My Proxy", "v1.2-proxy", "my..proxy", "...", ".hidden", "proxy_1"} {
+		assert.NoError(t, ValidateLLMProxyName(name), "name %q should be accepted", name)
+	}
+	for _, name := range []string{"", ".", "..", "a/b", "/a", "a/", `a\b`, "x/../../d-2222/evil", "../../etc/cron.d/pwned", "a\x00b"} {
+		assert.Error(t, ValidateLLMProxyName(name), "name %q should be rejected", name)
+	}
+}

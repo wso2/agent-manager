@@ -30,6 +30,12 @@ export const rootRouteMap: AppRoute = {
             path: '/organizations/:orgId',
             index: true,
             children: {
+                // Left-menu item opened at a level it does not live at.
+                levelGate: {
+                    path: 'go/:navKey',
+                    index: true,
+                    children: {},
+                },
                 profile: {
                     path: 'profile',
                     index: true,
@@ -220,6 +226,27 @@ export const rootRouteMap: AppRoute = {
                     index: true,
                     children: {},
                 },
+                shadowAgentDiscovery: {
+                    path: 'shadow-agent-discovery',
+                    index: true,
+                    children: {
+                        scan: {
+                            path: 'scans/:scanId',
+                            index: true,
+                            children: {},
+                        },
+                        newConnection: {
+                            path: 'platforms/new',
+                            index: true,
+                            children: {},
+                        },
+                        editConnection: {
+                            path: 'platforms/:connectionId/edit',
+                            index: true,
+                            children: {},
+                        },
+                    },
+                },
                 deploymentPipelines: {
                     path: 'deployment-pipelines',
                     index: true,
@@ -264,6 +291,31 @@ export const rootRouteMap: AppRoute = {
                         }
                     },
                 },
+                agentRegistry: {
+                    path: 'agent-registry',
+                    index: true,
+                    children: {
+                        // Own param names: the layout reads :projectId and :agentId to
+                        // show the project and agent menus, which this org page must not.
+                        agent: {
+                            path: 'projects/:registryProjectId/agents/:registryAgentId',
+                            index: true,
+                            children: {},
+                        },
+                        // A shadow agent: no project, so it is found by its discovery finding.
+                        unmanagedAgent: {
+                            path: 'unmanaged/:findingId',
+                            index: true,
+                            children: {
+                                onboard: {
+                                    path: 'onboard',
+                                    index: true,
+                                    children: {},
+                                },
+                            },
+                        },
+                    },
+                },
                 newProject: {
                     path: 'newProject',
                     index: true,
@@ -278,6 +330,12 @@ export const rootRouteMap: AppRoute = {
                     path: 'projects/:projectId',
                     index: true,
                     children: {
+                        // Left-menu item opened at a level it does not live at.
+                        levelGate: {
+                            path: 'go/:navKey',
+                            index: true,
+                            children: {},
+                        },
                         events: {
                             path: 'events',
                             index: true,
@@ -352,6 +410,12 @@ export const rootRouteMap: AppRoute = {
                             path: 'agents/:agentId',
                             index: true,
                             children: {
+                                // Left-menu item opened at a level it does not live at.
+                                levelGate: {
+                                    path: 'go/:navKey',
+                                    index: true,
+                                    children: {},
+                                },
                                 edit: {
                                     path: 'edit',
                                     index: true,

@@ -163,6 +163,11 @@ type AgentThunderClientRepository interface {
 	// binding created directly in an environment (promotion_source is empty),
 	// ordered by (org, project, agent). after is nil for the first page.
 	ListHomeAgents(ctx context.Context, after *AgentRef, limit int) ([]AgentRef, error)
+
+	// ListCreatorsByOu returns one row per agent in the organization whose creator is
+	// recorded: its project, name and RequestedBy, taken from the agent's oldest binding
+	// (written at creation). Later bindings carry whoever promoted or repaired the agent.
+	ListCreatorsByOu(ctx context.Context, ouID string) ([]AgentRef, error)
 }
 
 // AgentRef identifies one agent. It doubles as the keyset cursor of ListHomeAgents.
@@ -505,6 +510,31 @@ func (r *AgentThunderClientRepo) SetLastError(ctx context.Context, id uuid.UUID,
 		return fmt.Errorf("set agent thunder client note: %w", err)
 	}
 	return nil
+}
+
+func (r *AgentThunderClientRepo) ListCreatorsByOu(ctx context.Context, ouID string) ([]AgentRef, error) {
+	// Each agent's oldest binding: it is written when the agent is created, so its requester is
+	// the creator. A later binding (a promotion to another environment, an identity repair)
+	// carries whoever did that, who must not be shown as the creator. An oldest binding with no
+	// requester means the creator is unknown; the agent is left out rather than credited to a
+	// later requester.
+	var rows []models.AgentThunderClient
+	err := r.db.WithContext(ctx).Model(&models.AgentThunderClient{}).
+		Select("DISTINCT ON (project_name, agent_name) project_name, agent_name, requested_by").
+		Where("ou_id = ?", ouID).
+		Order("project_name, agent_name, created_at, id").
+		Find(&rows).Error
+	if err != nil {
+		return nil, fmt.Errorf("list agent creators: %w", err)
+	}
+	refs := make([]AgentRef, 0, len(rows))
+	for _, row := range rows {
+		if row.RequestedBy == "" {
+			continue
+		}
+		refs = append(refs, AgentRef{OUID: ouID, ProjectName: row.ProjectName, AgentName: row.AgentName, RequestedBy: row.RequestedBy})
+	}
+	return refs, nil
 }
 
 func (r *AgentThunderClientRepo) ListHomeAgents(ctx context.Context, after *AgentRef, limit int) ([]AgentRef, error) {

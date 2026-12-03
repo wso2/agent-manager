@@ -21,6 +21,7 @@ import {
     formatBytes,
     getMaxRequestBodyBytes,
     globalConfig,
+    MULTIPART_PART_FRAMING_BYTES,
     utf8ByteLength,
 } from '@agent-management-platform/types';
 
@@ -149,6 +150,45 @@ export function serializeRequestBody(body: object): string {
         throw err;
     }
     return serialized;
+}
+
+/**
+ * POST a multipart/form-data body (a file upload). The browser sets the
+ * Content-Type with its boundary, so it is not set here. Refused, like a JSON
+ * body, when larger than MAX_REQUEST_BODY_BYTES.
+ */
+export async function httpPOSTForm(
+    context: string,
+    form: FormData,
+    params: { token?: string, signal?: AbortSignal },
+) {
+    const {token, signal} = params;
+    const limit = getMaxRequestBodyBytes();
+    if (limit > 0) {
+        // The whole request counts: each part's content, its field and file
+        // names (a file name counted three times over, as a browser may
+        // percent-encode it), and its framing.
+        let byteLength = 0;
+        form.forEach((v, key) => {
+            byteLength += MULTIPART_PART_FRAMING_BYTES + utf8ByteLength(key) +
+                (typeof v === 'string' ? utf8ByteLength(v) : 3 * utf8ByteLength(v.name) + v.size);
+        });
+        if (byteLength > limit) {
+            const err = new Error(
+                `File is too large (${formatBytes(byteLength)} of ${formatBytes(limit)}).`
+            ) as HttpErrorWithStatus;
+            err.status = 413;
+            err.code = REQUEST_TOO_LARGE_CODE;
+            throw err;
+        }
+    }
+    const response = await backendFetch(`${globalConfig.apiBaseUrl}${context}`, {
+        method: 'POST',
+        headers: token ? {'Authorization': `Bearer ${token}`} : {},
+        body: form,
+        signal,
+    });
+    return finalizeHttpWriteResponse(response, signal);
 }
 
 export async function httpGET(

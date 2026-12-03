@@ -41,7 +41,7 @@ func RegisterRoute(mux *http.ServeMux, deps Dependencies, authMiddleware func(ht
 	server := gomcp.NewServer(&gomcp.Implementation{
 		Name:    "am-obs-mcp",
 		Version: "0.1.0",
-	}, nil)
+	}, &gomcp.ServerOptions{Instructions: tools.UntrustedContentNotice})
 
 	toolsets := &tools.Toolsets{
 		Tracing:       deps.Tracing,

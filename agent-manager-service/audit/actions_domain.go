@@ -63,6 +63,34 @@ const (
 	ActionEventDestinationRotateSecret Action = "event-destination:rotate-secret"
 	ActionEventDestinationTest         Action = "event-destination:test"
 
+	// Shadow Agent Discovery. A connection holds a platform credential (an API
+	// key, a client secret, an access key or a service account key), so its
+	// lifecycle is a credential operation. Scans and reviews change no
+	// credential.
+	ActionShadowConnectionCreate Action = "shadow-connection:create"
+	ActionShadowConnectionUpdate Action = "shadow-connection:update"
+	ActionShadowConnectionDelete Action = "shadow-connection:delete"
+	ActionShadowConnectionTest   Action = "shadow-connection:test"
+	ActionShadowScanCreate       Action = "shadow-scan:create"
+	ActionShadowScanClear        Action = "shadow-scan:clear"
+	ActionShadowScanCancel       Action = "shadow-scan:cancel"
+	ActionShadowScanDelete       Action = "shadow-scan:delete"
+	ActionShadowFindingOnboard   Action = "shadow-finding:onboard"
+	ActionShadowFindingHide      Action = "shadow-finding:hide"
+	ActionShadowFindingDelete    Action = "shadow-finding:delete"
+	ActionShadowFindingClear     Action = "shadow-finding:clear"
+	// A source code scan command: a pending scan and the organization-scoped
+	// scan token (amp:shadow-agent:publish) the command publishes with.
+	ActionShadowScanTokenIssue Action = "shadow-scan-token:issue"
+	// ActionShadowScanPublish is a source code scan command publishing the
+	// code agents it found, with its scan token, or a signed-in user
+	// uploading its results file from the console.
+	ActionShadowScanPublish Action = "shadow-scan:publish"
+	// ActionShadowInventoryUpload is a signed-in user uploading a Bring your
+	// own inventory file: a finished scan of the connection whose agents
+	// replace the ones it listed before.
+	ActionShadowInventoryUpload Action = "shadow-inventory:upload"
+
 	// An event subscription decides which events are sent to a destination.
 	ActionEventSubscriptionCreate Action = "event-subscription:create"
 	ActionEventSubscriptionUpdate Action = "event-subscription:update"
@@ -190,6 +218,8 @@ const (
 	ResourceThunderURL        = "thunder-url"
 	ResourceEventDestination  = "event-destination"
 	ResourceEventSubscription = "event-subscription"
+	ResourceShadowConnection  = "shadow-connection"
+	ResourceShadowFinding     = "shadow-finding"
 	ResourceBuildToken        = "build-token"
 )
 
@@ -309,6 +339,74 @@ func init() {
 	// configured destination, so it is recorded above info.
 	Register(ActionEventDestinationTest, ClassConfig, SeverityNotice)
 	RegisterDetailSchema(ActionEventDestinationTest, nil)
+
+	// A connection is recorded by provider and the scheme and host of its
+	// main endpoint; the credential never reaches the record.
+	shadowConnectionFields := map[string]FieldKind{
+		"provider":      KindEnum,
+		"endpoint":      KindURL,
+		"secretChanged": KindFlag,
+		// Update only: an endpoint moved to another origin, so the stored
+		// credential was discarded and entered again.
+		"endpointsChanged": KindFlag,
+	}
+	registerCredential(ActionShadowConnectionCreate, shadowConnectionFields)
+	registerCredential(ActionShadowConnectionUpdate, shadowConnectionFields)
+	registerCredential(ActionShadowConnectionDelete, shadowConnectionFields)
+	// A test reads the provider with the stored credential.
+	Register(ActionShadowConnectionTest, ClassConfig, SeverityNotice)
+	RegisterDetailSchema(ActionShadowConnectionTest, nil)
+	Register(ActionShadowScanCreate, ClassConfig, SeverityNotice)
+	RegisterDetailSchema(ActionShadowScanCreate, nil)
+	Register(ActionShadowScanClear, ClassConfig, SeverityNotice)
+	RegisterDetailSchema(ActionShadowScanClear, nil)
+	Register(ActionShadowScanCancel, ClassConfig, SeverityNotice)
+	RegisterDetailSchema(ActionShadowScanCancel, nil)
+	Register(ActionShadowScanDelete, ClassConfig, SeverityNotice)
+	RegisterDetailSchema(ActionShadowScanDelete, nil)
+	Register(ActionShadowFindingOnboard, ClassConfig, SeverityNotice)
+	RegisterDetailSchema(ActionShadowFindingOnboard, nil)
+	Register(ActionShadowFindingHide, ClassConfig, SeverityNotice)
+	RegisterDetailSchema(ActionShadowFindingHide, nil)
+	Register(ActionShadowFindingDelete, ClassConfig, SeverityNotice)
+	RegisterDetailSchema(ActionShadowFindingDelete, nil)
+	Register(ActionShadowFindingClear, ClassConfig, SeverityNotice)
+	RegisterDetailSchema(ActionShadowFindingClear, nil)
+	// A scan token is recorded by the connection it scans, the scan it
+	// publishes to and the client it was issued to; the token never reaches
+	// the record.
+	registerCredential(ActionShadowScanTokenIssue, map[string]FieldKind{
+		"provider": KindEnum,
+		"scanId":   KindIdentifier,
+		"clientId": KindIdentifier,
+		"aiReview": KindFlag,
+	})
+	// A scan command publishing with its scan token, or a signed-in user
+	// uploading its results file. With a scan token no RBAC user is behind
+	// it, so this record is the only account of which scan changed the
+	// organization's agents. Agents and repositories are counted, never
+	// named.
+	Register(ActionShadowScanPublish, ClassConfig, SeverityNotice)
+	RegisterDetailSchema(ActionShadowScanPublish, map[string]FieldKind{
+		"provider":            KindEnum,
+		"scanId":              KindIdentifier,
+		"agents":              KindCount,
+		"scannedRepositories": KindCount,
+		"failedRepositories":  KindCount,
+		"complete":            KindFlag,
+	})
+	// An inventory file upload changes the organization's agents. The file's
+	// name and contents never reach the record: its format and counts do.
+	Register(ActionShadowInventoryUpload, ClassConfig, SeverityNotice)
+	RegisterDetailSchema(ActionShadowInventoryUpload, map[string]FieldKind{
+		"provider":       KindEnum,
+		"scanId":         KindIdentifier,
+		"format":         KindEnum,
+		"agentsRead":     KindCount,
+		"agents":         KindCount,
+		"leftOut":        KindCount,
+		"ignoredColumns": KindCount,
+	})
 
 	// A subscription holds no credential, but it decides which event data
 	// reaches a destination outside the platform.

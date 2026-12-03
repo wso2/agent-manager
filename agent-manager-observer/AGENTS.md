@@ -46,7 +46,7 @@ HTTP → RequestLogger → CORS → mux ┬→ /health                          
 
 Plain `http.ServeMux` in `app/app.go`. Dynamic segments (`/api/v1/traces/{traceId}/spans/{spanId}`) are parsed **by hand** with `strings.CutPrefix`/`Index` in the handlers — `pathSegment()` rejects any segment containing `/` (path-traversal guard). When you add a nested route, extend that manual dispatch; there is no path-param router.
 
-`/mcp` and `/mcp/` are registered on the same root mux via `mcp.RegisterRoute(mux, deps, middleware.JWTAuth(cfg.Auth))` — a streamable-HTTP MCP server (`github.com/modelcontextprotocol/go-sdk`), not a REST route, so it isn't in `docs/openapi.yaml`. Tool input schemas are auto-inferred from the Go input structs (`jsonschema` struct tags): a field is schema-required unless it has `,omitempty`.
+`/mcp` and `/mcp/` are registered on the same root mux via `mcp.RegisterRoute(mux, deps, middleware.JWTAuth(cfg.Auth))` — a streamable-HTTP MCP server (`github.com/modelcontextprotocol/go-sdk`), not a REST route, so it isn't in `docs/openapi.yaml`. Tool input schemas are auto-inferred from the Go input structs (`jsonschema` struct tags): a field is schema-required unless it has `,omitempty`. Every tool result is the JSON followed by `UntrustedContentNotice`, which the server also sends as its instructions: results carry text recorded from agents and their users, which a calling model must not obey.
 
 Middleware wraps in this order (outer→inner): `RequestLogger → CORS → JWTAuth → handler`. Keep it — CORS must see the request before auth rejects it, and the logger must wrap both.
 
@@ -88,7 +88,7 @@ Co-dependent values are checked together — a partially-set Observer or Auth co
 
 ## Auth
 
-`middleware.JWTAuth` validates `Authorization: Bearer` against JWKS (RSA), caching keys in-memory with a 1-hour TTL and force-refreshing on `kid` mismatch. It checks issuer, audience, and a publisher-audience regex (`amp-publisher-[a-zA-Z0-9][a-zA-Z0-9._-]*`). In `IS_LOCAL_DEV_ENV=true` mode signature checks are skipped.
+`middleware.JWTAuth` validates `Authorization: Bearer` against JWKS (RSA), caching keys in-memory with a 1-hour TTL. An unknown `kid` forces a refresh only if it is well-formed and no download ran in the last 30s. Downloads are serialised and never hold the cache lock. It checks issuer, audience, and a publisher-audience regex (`amp-publisher-[a-zA-Z0-9][a-zA-Z0-9._-]*`). In `IS_LOCAL_DEV_ENV=true` mode signature checks are skipped.
 
 The **observer client** holds its own OAuth2 client-credentials token (cached with a 30s expiry buffer). On a `401` it invalidates the token and retries once, falling back from Basic-auth to POST-form auth for Keycloak compatibility.
 
@@ -113,7 +113,9 @@ All in `controllers/controller.go`.
 
 - Short-circuits once the fields are filled.
 - Skips leaf aggregation above **100 spans**.
-- Caps leaf fetches at **50**; sets `TokenUsage.Partial=true` when it hits the cap.
+- Caps leaf fetches at **50** per trace and **1 000** per list request, and sets `TokenUsage.Partial=true` when either cap cuts them. A cut keeps the first leaves and the final one, which gives the output; an input or conversation ID found only on that final leaf, past the left-out ones, isn't taken as the first.
+  - An unfiltered page shares the 1 000 across its traces. A trace the budget cuts short keeps its row, its token total marked partial (`0+` when none of its leaves were read).
+  - A filtered walk reads each trace's leaves with its own budget and counts them across traces, so none is cut short or listed as failed for it; see the per-request cap below.
 - With `include=models` (or a `model` filter), below 100 spans the span list is fetched with inline attributes:
   - Chain and leaf steps read their spans from it instead of calling `GetSpanDetails`.
   - The root comes from it too, unless a root filter is set — so a trace costs one span-list call.
@@ -145,7 +147,9 @@ Filters run as early as possible, so a rejected trace stays cheap:
 
 The walk stops at the 500-trace examine cap or after **20 s** (`listLookBackBudget`), returning `truncated` and a `nextCursor`. The budget doesn't cut the first chunk; only the **25 s** request deadline (`requestTimeout`) does, failing the request. After it, the walk's fetches run under the budget, which cancels those in flight without a warning; the walk then stops before the chunk they belong to.
 
-With `mcpServer` or `include=mcpServers`, the walk also stops before its next chunk once it has fetched **100** MCP handshakes (`maxMCPHandshakesPerRequest`), the same way: `truncated`, a `nextCursor` at the last examined trace, and `handshakeCapReached` in the walk's log line. The first chunk always runs and a chunk in flight finishes, so a request fetches at most 99 + 50 × 5 = 349 handshakes. Once the cap is reached, that chunk's failed traces aren't retried. Export selection uses the same walk. Other requests never fetch a handshake, so the cap never stops them.
+With `mcpServer` or `include=mcpServers`, the walk also stops before its next chunk once it has fetched **100** MCP handshakes (`maxMCPHandshakesPerRequest`), the same way: `truncated`, a `nextCursor` at the last examined trace, and `handshakeCapReached` in the walk's log line. The first chunk always runs, and a chunk in flight finishes along with the retry of its failed traces, so a request fetches at most 99 + 2 × 50 × 5 = 599 handshakes. Export selection uses the same walk. Other requests never fetch a handshake, so the cap never stops them.
+
+The walk stops the same way once its traces have fetched **1 000** leaf LLM spans (`maxLeafFetchesPerRequest`), with `leafCapReached` in the log line. A chunk in flight finishes along with its retry, each trace with its own leaf budget, so a request fetches at most 999 + 2 × 50 × 50 = 5 999 leaves. The retry runs past either cap, so reaching a cap never leaves out a trace the retry would read.
 
 A trace that can't be read is retried once, then left out. The list fails, filtered or not, when it could read none of the traces it examined. A trace a filter rejected after reading it counts as read.
 
@@ -153,6 +157,7 @@ A trace that can't be read is retried once, then left out. The list fails, filte
 
 - **No filter** — one `QueryTraces` call.
 - **Filtered** — selects traces with `lookBackForMatches`, then fetches full spans only for the matches. Selection has no cursor, the same 500-trace examine cap and 100-handshake cap, and a **10 s** budget that leaves the rest of the 25 s `requestTimeout` for the span fetches. An export still running at `requestTimeout` fails.
+- Holds at most **50 000** spans: traces past that budget are left out and `truncated` and `tracesOmitted` are set.
 - Uses the same filter criteria as the list, but the shorter budget and no paging can cover a different part of history, so it may not select the same traces.
 
 Retried once:
@@ -162,8 +167,9 @@ Retried once:
 
 Response flags:
 
-- `truncated` — the search stopped early, or a trace hit the **10 000** span cap.
-- `spansTruncated` — the span cap only, so a client can tell the two apart.
+- `truncated` — the search stopped early, the span budget left traces out, or a trace hit the **1 000** span cap.
+- `tracesOmitted` — the span budget only.
+- `spansTruncated` — the span cap only, so a client can tell these apart from a search that stopped early.
 - `failedTraceIds` — traces left out because they still failed after the retry, had no root span, or fell short of `minTokens` with leaf spans unread (past the cap or failed).
 
 The export fails only when `ctx` is done or it could read none of the traces it selected.

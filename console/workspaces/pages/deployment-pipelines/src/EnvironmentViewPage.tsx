@@ -101,7 +101,7 @@ export function EnvironmentViewPage() {
 
   const gateways = gatewaysData?.gateways ?? [];
 
-  // Thunder Id is part of the Agent ID feature set; skip the fetch entirely when
+  // ThunderID is part of the Agent ID feature set; skip the fetch entirely when
   // the flag is off so the hidden section costs nothing.
   const agentIdEnabled = useFeatureFlag("enableAgentIdentity");
 
@@ -327,8 +327,8 @@ export function EnvironmentViewPage() {
               <ListingTable.Container>
                 <ListingTable.EmptyState
                   illustration={<KeyRound size={56} />}
-                  title="No Thunder Id in this environment"
-                  description="Each environment automatically gets a Thunder Id."
+                  title="No ThunderID in this environment"
+                  description="Each environment automatically gets a ThunderID."
                 />
               </ListingTable.Container>
             ) : (
@@ -366,7 +366,7 @@ export function EnvironmentViewPage() {
                               <KeyRound size={16} />
                             </Avatar>
                           }
-                          primary="Thunder Id"
+                          primary="ThunderID"
                           secondary="System identity provider"
                         />
                       </ListingTable.Cell>

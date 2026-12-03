@@ -190,6 +190,62 @@ func BuildClientOrg(ctx context.Context) string {
 	return strings.TrimSpace(claims.OuId)
 }
 
+// ShadowPublisherAuthMiddleware admits only a scan token: a token this
+// service obtained for one organization from the identity provider with the
+// scan client (AMP_SHADOW_RUNNER_CLIENT_ID), a client of its own that no other
+// service trusts, and handed to a source code scan command. It must have been
+// issued to that client and carry the organization it was issued for (ouId),
+// and carry the scan publish scope (amp:shadow-agent:publish) and no other
+// scope. A token of this service's own client (IDP_CLIENT_ID) is refused even
+// with that scope alone, and so is every token while the scan client is unset
+// or is IDP_CLIENT_ID. A user token is refused even when its role grants that
+// permission, and so is any token with another scope.
+// Must be applied after JWTAuthMiddleware so that claims are already in context.
+func ShadowPublisherAuthMiddleware() func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if ShadowPublisherOrg(r.Context()) == "" {
+				utils.WriteErrorResponse(w, http.StatusForbidden, "insufficient permissions")
+				return
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
+}
+
+// ShadowPublisherOrg returns the organization a scan token acts for, or ""
+// when the request's token is not a scan token (see
+// ShadowPublisherAuthMiddleware).
+func ShadowPublisherOrg(ctx context.Context) string {
+	cfg := config.GetConfig()
+	if cfg == nil {
+		return ""
+	}
+	scanClient := strings.TrimSpace(cfg.ShadowRunner.ClientID)
+	if scanClient == strings.TrimSpace(cfg.IDP.ClientID) {
+		// No fallback: the service's own client never issues scan tokens.
+		return ""
+	}
+	return scanClientOrg(ctx, scanClient)
+}
+
+// scanClientOrg returns the organization of a token scanClient obtained for
+// one organization with the scan publish scope and no other scope, or "" for
+// any other token, and for every token when scanClient is empty.
+func scanClientOrg(ctx context.Context, scanClient string) string {
+	claims := GetTokenClaims(ctx)
+	if claims == nil {
+		return ""
+	}
+	if scanClient == "" || strings.TrimSpace(claims.ClientID) != scanClient {
+		return ""
+	}
+	if !HasOnlyScope(claims.Scope, rbac.ShadowAgentPublish.Scope()) {
+		return ""
+	}
+	return strings.TrimSpace(claims.OuId)
+}
+
 // BuildTokenScope is the one scope a build token is requested with and must
 // carry: the agent build permission (amp:agent:build). Apart from the build
 // publisher endpoint, it opens only the routes that start a build.
@@ -573,7 +629,7 @@ func validateJWTWithJWKS(tokenString string) (*TokenClaims, error) {
 			}
 
 			return nil, fmt.Errorf("%w: kid absent after JWKS refresh", ErrUnknownKid)
-		})
+		}, jwt.WithExpirationRequired())
 		if err != nil {
 			return nil, fmt.Errorf("failed to parse token: %w", err)
 		}

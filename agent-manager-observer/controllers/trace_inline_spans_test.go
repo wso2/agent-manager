@@ -70,10 +70,11 @@ func TestGetTraceOverviews_InlineSpans(t *testing.T) {
 		{name: "leaf path", fake: func() *fakeObserverClient { return leafPathFake(3) }, input: "user 0", output: "assistant 2",
 			tokens: opensearch.TokenUsage{InputTokens: 33, OutputTokens: 6, TotalTokens: 39},
 			models: []string{"gpt-4o-0", "gpt-4o-1"}},
-		// The leaf cap still applies to aggregation: only leaves 0-49 count.
+		// The leaf cap still applies to aggregation: leaves 0-48 and the final leaf, 54, count. The final leaf
+		// is kept so the output is the turn's answer.
 		{name: "leaf path over cap", fake: func() *fakeObserverClient { return leafPathFake(maxLLMLeavesPerTrace + 5) },
-			input: "user 0", output: "assistant 49",
-			tokens: opensearch.TokenUsage{InputTokens: 1725, OutputTokens: 100, TotalTokens: 1825, Partial: true},
+			input: "user 0", output: "assistant 54",
+			tokens: opensearch.TokenUsage{InputTokens: 1730, OutputTokens: 100, TotalTokens: 1830, Partial: true},
 			models: []string{"gpt-4o-0", "gpt-4o-1"}},
 	}
 	for _, tt := range tests {

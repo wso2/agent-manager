@@ -18,6 +18,7 @@ package services
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -25,6 +26,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -51,6 +53,12 @@ import (
 type AgentManagerService interface {
 	ListAgents(ctx context.Context, ouID string, projName string, labelFilter map[string]string, limit int32, offset int32) ([]*models.AgentResponse, int32, error)
 	ListOrgAgents(ctx context.Context, ouID string) ([]*models.AgentSummary, error)
+	// ListOrgAgentRegistry is ListOrgAgents with each agent's registry record attached
+	// (GET /orgs/{org}/agents?view=registry).
+	ListOrgAgentRegistry(ctx context.Context, ouID string) ([]*models.AgentSummary, error)
+	// GetAgentWithRegistry returns the agent with its registry record, including its governance
+	// in each environment, for the org-level agent overview.
+	GetAgentWithRegistry(ctx context.Context, ouID string, projectName string, agentName string) (*models.AgentResponse, error)
 	CreateAgent(ctx context.Context, ouID string, projectName string, req *spec.CreateAgentRequest) error
 	// SetEntitlementChecker installs an optional subscription check for agent
 	// creates. It is called once during startup, before the HTTP server begins serving.
@@ -1522,36 +1530,29 @@ func (s *agentManagerService) populateCreatedBy(ctx context.Context, ouID, proje
 		s.logger.Warn("Failed to fetch agent identity views for createdBy", "agentName", agentName, "ouID", ouID, "error", err)
 		return
 	}
-	// requestedBy is captured once at creation time and copied to every
-	// environment's binding, so any non-empty value is equivalent.
-	var requestedBy string
-	for _, v := range views {
-		if v.RequestedBy != "" {
-			requestedBy = v.RequestedBy
-			break
-		}
-	}
-	if requestedBy == "" {
-		return
-	}
+	agent.CreatedBy = s.agentCreator(ctx, views)
+}
 
-	createdBy := &models.AgentCreatedBy{ID: requestedBy}
-	user, err := s.identityClient.GetUser(ctx, requestedBy)
-	// A nil user with no error shouldn't happen, but this path is best-effort
-	// decoration of a GetAgent response — never let it panic the request.
-	if err != nil || user == nil {
-		if err != nil && !thundersvc.IsNotFound(err) {
-			s.logger.Warn("Failed to resolve agent creator", "agentName", agentName, "requestedBy", requestedBy, "error", err)
+// agentCreator returns who created the agent, from its identity records: the requester of the
+// oldest one, which is written when the agent is created, with the user's name when it can be
+// looked up. A later record, written when someone promotes the agent to another environment or
+// repairs its identity, carries that person instead, who must not be shown as the creator; this
+// is the same rule the identity provisioning uses for the agent's owner. Nil when the oldest
+// record has no requester (for example, an agent created by a system).
+func (s *agentManagerService) agentCreator(ctx context.Context, views []models.AgentIdentityEnvironmentView) *models.AgentCreatedBy {
+	if len(views) == 0 {
+		return nil
+	}
+	oldest := views[0]
+	for _, v := range views[1:] {
+		if v.CreatedAt.Before(oldest.CreatedAt) {
+			oldest = v
 		}
-		agent.CreatedBy = createdBy
-		return
 	}
-	if username, ok := user.Attributes["username"].(string); ok && username != "" {
-		createdBy.Display = username
-	} else {
-		createdBy.Display = user.Display
+	if oldest.RequestedBy == "" {
+		return nil
 	}
-	agent.CreatedBy = createdBy
+	return &models.AgentCreatedBy{ID: oldest.RequestedBy, Display: s.resolveUserDisplay(ctx, oldest.RequestedBy)}
 }
 
 func (s *agentManagerService) ListAgents(ctx context.Context, ouID string, projName string, labelFilter map[string]string, limit int32, offset int32) ([]*models.AgentResponse, int32, error) {
@@ -1594,26 +1595,610 @@ func (s *agentManagerService) ListAgents(ctx context.Context, ouID string, projN
 func (s *agentManagerService) ListOrgAgents(ctx context.Context, ouID string) ([]*models.AgentSummary, error) {
 	s.logger.Info("Listing all agents in organization", "ouID", ouID)
 
+	projects, agents, err := s.listOrgProjectsAndAgents(ctx, ouID)
+	if err != nil {
+		return nil, err
+	}
+	summaries := agentSummaries(projects, agents)
+
+	s.logger.Info("Listed org agents successfully", "ouID", ouID, "totalAgents", len(summaries))
+	return summaries, nil
+}
+
+// ListOrgAgentRegistry returns every agent across all projects in the organization, like
+// ListOrgAgents, with each agent's registry record attached.
+func (s *agentManagerService) ListOrgAgentRegistry(ctx context.Context, ouID string) ([]*models.AgentSummary, error) {
+	s.logger.Info("Listing the agent registry of organization", "ouID", ouID)
+
+	// Step 1: read everything at once. The org-wide reads and the creators do not depend on
+	// the projects, so they do not wait for them. The deployments do: only the agents'
+	// release bindings are read, by name.
+	var (
+		projects    []*models.ProjectResponse
+		agents      []*models.AgentResponse
+		projectsErr error
+		deployments []models.AgentDeploymentState
+		orgData     registryOrgData
+		creators    map[string]*models.AgentCreatedBy
+	)
+	g, gctx := errgroup.WithContext(ctx)
+	g.Go(func() error {
+		projects, agents, projectsErr = s.listOrgProjectsAndAgents(gctx, ouID)
+		if projectsErr != nil {
+			return projectsErr
+		}
+		agentNames := make([]string, len(agents))
+		for i, a := range agents {
+			agentNames[i] = a.Name
+		}
+		var err error
+		deployments, err = s.ocClient.ListAgentDeploymentStates(gctx, ouID, agentNames)
+		if err != nil {
+			s.logger.Error("Failed to read agent deployments", "ouID", ouID, "error", err)
+			return fmt.Errorf("failed to list agent deployments: %w", err)
+		}
+		return nil
+	})
+	g.Go(func() error {
+		var err error
+		orgData, err = s.readRegistryOrgData(gctx, ouID)
+		if err != nil {
+			s.logger.Error("Failed to read the organization's environments and agent configurations", "ouID", ouID, "error", err)
+		}
+		return err
+	})
+	g.Go(func() error {
+		// Best-effort, like GetAgent's createdBy: never fails the listing.
+		creators = s.readRegistryCreators(gctx, ouID)
+		return nil
+	})
+	if err := g.Wait(); err != nil {
+		// A missing organization is reported as such, whichever read failed first. Any other
+		// error is the first one: a later read may only have been cancelled by it.
+		if errors.Is(projectsErr, utils.ErrOrganizationNotFound) {
+			return nil, projectsErr
+		}
+		return nil, err
+	}
+	orgData.deployments = deployments
+	summaries := agentSummaries(projects, agents)
+
+	// Step 2: what each agent is, from its component, and who created it.
+	for i, a := range agents {
+		summaries[i].Registry = registryRecordFromComponent(a)
+		summaries[i].Registry.CreatedBy = creators[summaries[i].ProjectName+"/"+summaries[i].Name]
+	}
+
+	// Step 3: each agent's deployment in every environment of its project's pipeline.
+	attachRegistryEnvironments(orgData, projects, summaries)
+
+	s.logger.Info("Listed org agent registry successfully", "ouID", ouID, "totalAgents", len(summaries))
+	return summaries, nil
+}
+
+func (s *agentManagerService) GetAgentWithRegistry(ctx context.Context, ouID, projectName, agentName string) (*models.AgentResponse, error) {
+	// Step 1: read everything at once: the organization and the agent's component (what it
+	// is), its deployments, and its governance in every environment. Not GetAgent: the
+	// registry does not show the agent page's configuration, and the creator is read with the
+	// identities below.
+	// The organization, component, environments and deployments are required: without them
+	// there is nothing to show, so their failure fails the request. Governance reads are
+	// best-effort: a failure is logged and its section marked unavailable, so one broken table
+	// does not hide the agent.
+	var (
+		agent        *models.AgentResponse
+		orgErr       error
+		agentErr     error
+		creator      *models.AgentCreatedBy
+		project      *models.ProjectResponse
+		environments []*models.EnvironmentResponse
+		deployments  []*models.DeploymentResponse
+		identities   []models.AgentIdentityEnvironmentView
+		resources    map[string]*models.AgentEnvironmentResources
+		monitors     []models.MonitorResponse
+		cards        []models.A2AAgentCard
+		endpoints    []models.AgentConfig
+		unavailable  registryUnavailable
+	)
+	g, gctx := errgroup.WithContext(ctx)
+	g.Go(func() error {
+		if _, err := s.ocClient.GetOrganization(gctx, ouID); err != nil {
+			orgErr = translateOrgError(err)
+			return orgErr
+		}
+		return nil
+	})
+	g.Go(func() error {
+		// Only for the project's display name, so the console needs no separate request.
+		// Best-effort: without it the page shows the project's name.
+		var err error
+		project, err = s.ocClient.GetProject(gctx, ouID, projectName)
+		if err != nil && !errors.Is(err, context.Canceled) {
+			s.logger.Warn("Failed to read the agent's project for its display name", "projectName", projectName, "error", err)
+		}
+		return nil
+	})
+	g.Go(func() error {
+		var err error
+		agent, err = s.ocClient.GetComponent(gctx, ouID, projectName, agentName)
+		if err != nil {
+			agentErr = translateAgentError(err)
+			return agentErr
+		}
+		return nil
+	})
+	g.Go(func() error {
+		var err error
+		environments, err = s.ocClient.ListEnvironments(gctx, ouID)
+		if err != nil {
+			return fmt.Errorf("failed to list environments: %w", err)
+		}
+		return nil
+	})
+	g.Go(func() error {
+		var err error
+		// The full deployment status: unlike the registry list, it reads each binding's runtime
+		// state. GetDeployments reads the project's pipeline itself; its pipeline name argument
+		// is unused, so no project read is needed for it.
+		deployments, err = s.ocClient.GetDeployments(gctx, ouID, "", projectName, agentName)
+		if err != nil {
+			return fmt.Errorf("failed to get deployments: %w", err)
+		}
+		return nil
+	})
+	optional := func(section string, read func() error) {
+		g.Go(func() error {
+			if err := read(); err != nil {
+				s.logger.Warn("Failed to read part of the agent's registry record; showing it as unavailable",
+					"agentName", agentName, "projectName", projectName, "section", section, "error", err)
+				unavailable.mark(section)
+			}
+			return nil
+		})
+	}
+	if s.agentThunderProvisioning != nil {
+		optional(models.AgentRegistrySectionIdentity, func() (err error) {
+			identities, err = s.agentThunderProvisioning.GetIdentityViews(gctx, ouID, projectName, agentName)
+			if err != nil {
+				return err
+			}
+			// Who created the agent, from the same records. Best-effort, like GetAgent's createdBy.
+			if s.identityClient != nil {
+				creator = s.agentCreator(gctx, identities)
+			}
+			return nil
+		})
+	}
+	if s.agentConfigurationService != nil {
+		optional(models.AgentRegistrySectionLLMsAndMCPServers, func() (err error) {
+			resources, err = s.agentConfigurationService.ListAgentEnvironmentResources(gctx, ouID, projectName, agentName)
+			return err
+		})
+	}
+	if s.monitorManagerService != nil {
+		optional(models.AgentRegistrySectionMonitors, func() (err error) {
+			monitors, err = s.monitorManagerService.ListMonitorStatuses(gctx, ouID, projectName, agentName)
+			return err
+		})
+	}
+	if s.a2aCardRepo != nil {
+		optional(models.AgentRegistrySectionA2ASkills, func() (err error) {
+			cards, err = s.a2aCardRepo.ListForAgent(gctx, ouID, projectName, agentName)
+			return err
+		})
+	}
+	// Read for every agent, so the read need not wait for the component; an external agent's
+	// is dropped below.
+	if s.agentConfigRepo != nil {
+		optional(models.AgentRegistrySectionEndpointSecurity, func() (err error) {
+			// Every environment's saved endpoint security in one query.
+			endpoints, err = s.agentConfigRepo.ListByAgent(gctx, ouID, projectName, agentName)
+			return err
+		})
+	}
+	if err := g.Wait(); err != nil {
+		s.logger.Error("Failed to read the agent's registry record", "agentName", agentName, "projectName", projectName, "error", err)
+		// A missing organization or agent is reported as such, whichever read failed first.
+		// Any other error is the first one: a later read may only have been cancelled by it.
+		switch {
+		case errors.Is(orgErr, utils.ErrOrganizationNotFound):
+			return nil, orgErr
+		case errors.Is(agentErr, utils.ErrAgentNotFound):
+			return nil, agentErr
+		}
+		return nil, err
+	}
+	// The component is looked up by name across the organization, so a URL naming another
+	// project still finds it. Its project must be the one asked for: otherwise the page would show
+	// this agent with the other project's (empty) governance.
+	if agent.ProjectName != projectName {
+		return nil, utils.ErrAgentNotFound
+	}
+	record := &models.AgentRegistryDetail{}
+	if project != nil {
+		record.ProjectDisplayName = project.DisplayName
+	}
+	agent.CreatedBy = creator
+	// Agent Manager does not serve an external agent's endpoint, so it has no security to show.
+	if agent.Provisioning.Type == string(utils.ExternalAgent) {
+		endpoints = nil
+		unavailable.unmark(models.AgentRegistrySectionEndpointSecurity)
+	}
+
+	environmentByName := make(map[string]*models.EnvironmentResponse, len(environments))
+	for _, env := range environments {
+		environmentByName[env.Name] = env
+	}
+	identityStatusByEnv := make(map[string]string, len(identities))
+	for _, identity := range identities {
+		identityStatusByEnv[identity.EnvironmentName] = string(identity.Status)
+	}
+	monitorsByEnv := make(map[string][]models.AgentRegistryMonitor)
+	for _, m := range monitors {
+		monitorsByEnv[m.EnvironmentName] = append(monitorsByEnv[m.EnvironmentName],
+			models.AgentRegistryMonitor{Name: m.Name, DisplayName: m.DisplayName, Status: string(m.Status)})
+	}
+	skillsByEnv := make(map[string][]models.AgentRegistryA2ASkill, len(cards))
+	for _, card := range cards {
+		if skills, ok := a2aCardSkills(card.Card); ok {
+			skillsByEnv[card.EnvironmentName] = skills
+		}
+	}
+	// Nothing saved for an environment means nothing is shown for it: no assumption.
+	inboundByEnv := make(map[string]*models.AgentRegistryInboundSecurity, len(endpoints))
+	for _, cfg := range endpoints {
+		inboundByEnv[cfg.EnvironmentName] = &models.AgentRegistryInboundSecurity{
+			APIKey: cfg.EnableApiKeySecurity, OAuth: cfg.EnableOAuthSecurity,
+		}
+	}
+	unavailableSections := unavailable.list()
+
+	// Step 3: one entry per environment of the pipeline, in pipeline order.
+	record.Environments = make([]models.AgentRegistryEnvironment, 0, len(deployments))
+	for _, d := range deployments {
+		// A kind-sourced agent with no pipeline is reported with no environment: nothing to show.
+		if d == nil || d.Environment == "" {
+			continue
+		}
+		entry := models.AgentRegistryEnvironment{
+			Name:             d.Environment,
+			DisplayName:      d.EnvironmentDisplayName,
+			DeploymentStatus: d.Status,
+			LastDeployedAt:   d.LastDeployedAt,
+			LLMProviders:     []models.AgentRegistryResourceRef{},
+			MCPServers:       []models.AgentRegistryResourceRef{},
+		}
+		if entry.DisplayName == "" {
+			entry.DisplayName = d.Environment
+		}
+		if env, ok := environmentByName[d.Environment]; ok {
+			entry.IsProduction = env.IsProduction
+		}
+		llmConfigurations := []models.AgentRegistryLLMConfiguration{}
+		if r, ok := resources[d.EnvironmentUUID]; ok {
+			entry.LLMProviders = r.LLMProviders()
+			if r.MCPServers != nil {
+				entry.MCPServers = r.MCPServers
+			}
+			if r.LLMConfigurations != nil {
+				llmConfigurations = r.LLMConfigurations
+			}
+		}
+		envMonitors := monitorsByEnv[d.Environment]
+		if envMonitors == nil {
+			envMonitors = []models.AgentRegistryMonitor{}
+		}
+		entry.Governance = &models.AgentRegistryGovernance{
+			AgentIDStatus:     identityStatusByEnv[d.Environment],
+			LLMConfigurations: llmConfigurations,
+			Monitors:          envMonitors,
+			InboundSecurity:   inboundByEnv[d.Environment],
+			A2ASkills:         skillsByEnv[d.Environment],
+			Unavailable:       unavailableSections,
+		}
+		record.Environments = append(record.Environments, entry)
+	}
+
+	agent.Registry = record
+	return agent, nil
+}
+
+// registryUnavailable collects the governance sections of an agent's registry record that
+// could not be read. The reads run concurrently, so it is guarded by a mutex.
+type registryUnavailable struct {
+	mu       sync.Mutex
+	sections []string
+}
+
+func (u *registryUnavailable) mark(section string) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	u.sections = append(u.sections, section)
+}
+
+// unmark removes a section that turned out not to apply to the agent.
+func (u *registryUnavailable) unmark(section string) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	u.sections = slices.DeleteFunc(u.sections, func(s string) bool { return s == section })
+}
+
+// list returns the sections in a fixed order, so the response does not depend on which read
+// finished first; nil when every read succeeded.
+func (u *registryUnavailable) list() []string {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	if len(u.sections) == 0 {
+		return nil
+	}
+	out := slices.Clone(u.sections)
+	slices.Sort(out)
+	return out
+}
+
+// a2aCardSkills returns the skills on a stored A2A card; false when no card is stored or it
+// has no skills array.
+func a2aCardSkills(card json.RawMessage) ([]models.AgentRegistryA2ASkill, bool) {
+	if len(card) == 0 {
+		return nil, false
+	}
+	var parsed struct {
+		Skills []models.AgentRegistryA2ASkill `json:"skills"`
+	}
+	if err := json.Unmarshal(card, &parsed); err != nil || parsed.Skills == nil {
+		return nil, false
+	}
+	return parsed.Skills, true
+}
+
+// readRegistryOrgData reads what the registry list needs about the organization's environments
+// and every agent's configuration: the environments, the pipelines, and the LLM providers and
+// MCP servers each agent is configured with. It costs four org-wide reads, however many agents
+// there are. The deployments are read separately, once the agents are known.
+func (s *agentManagerService) readRegistryOrgData(ctx context.Context, ouID string) (registryOrgData, error) {
+	var (
+		environments []*models.EnvironmentResponse
+		pipelines    []*models.DeploymentPipelineResponse
+		llmProviders []repositories.AgentEnvironmentResource
+		mcpServers   []repositories.AgentEnvironmentResource
+	)
+	g, gctx := errgroup.WithContext(ctx)
+	g.Go(func() error {
+		var err error
+		environments, err = s.ocClient.ListEnvironments(gctx, ouID)
+		if err != nil {
+			return fmt.Errorf("failed to list environments: %w", err)
+		}
+		return nil
+	})
+	g.Go(func() error {
+		var err error
+		pipelines, err = s.ocClient.ListDeploymentPipelines(gctx, ouID)
+		if err != nil {
+			return fmt.Errorf("failed to list deployment pipelines: %w", err)
+		}
+		return nil
+	})
+	if s.agentConfigurationService != nil {
+		g.Go(func() error {
+			var err error
+			llmProviders, err = s.agentConfigurationService.ListOrgAgentLLMProviders(gctx, ouID)
+			if err != nil {
+				return fmt.Errorf("failed to list agent LLM providers: %w", err)
+			}
+			return nil
+		})
+		g.Go(func() error {
+			var err error
+			mcpServers, err = s.agentConfigurationService.ListOrgAgentMCPServers(gctx, ouID)
+			if err != nil {
+				return fmt.Errorf("failed to list agent MCP servers: %w", err)
+			}
+			return nil
+		})
+	}
+	if err := g.Wait(); err != nil {
+		return registryOrgData{}, err
+	}
+	return registryOrgData{
+		environments: environments, pipelines: pipelines,
+		llmProviders: llmProviders, mcpServers: mcpServers,
+	}, nil
+}
+
+// registryOrgData is the organization-wide data the registry list is built from; deployments
+// holds the agents' release bindings.
+type registryOrgData struct {
+	environments []*models.EnvironmentResponse
+	pipelines    []*models.DeploymentPipelineResponse
+	deployments  []models.AgentDeploymentState
+	llmProviders []repositories.AgentEnvironmentResource
+	mcpServers   []repositories.AgentEnvironmentResource
+}
+
+// attachRegistryEnvironments gives each agent one entry per environment of its project's
+// pipeline, in pipeline order, from the organization-wide data.
+func attachRegistryEnvironments(data registryOrgData, projects []*models.ProjectResponse, summaries []*models.AgentSummary) {
+	environments, pipelines, deployments := data.environments, data.pipelines, data.deployments
+	environmentByName := make(map[string]*models.EnvironmentResponse, len(environments))
+	environmentNameByUUID := make(map[string]string, len(environments))
+	for _, env := range environments {
+		environmentByName[env.Name] = env
+		environmentNameByUUID[env.UUID] = env.Name
+	}
+	pipelineOrder := make(map[string][]string, len(pipelines))
+	for _, p := range pipelines {
+		pipelineOrder[p.Name] = client.PipelineEnvironments(p.PromotionPaths)
+	}
+	projectPipeline := make(map[string]string, len(projects))
+	for _, p := range projects {
+		projectPipeline[p.Name] = p.DeploymentPipeline
+	}
+	deploymentByKey := make(map[string]models.AgentDeploymentState, len(deployments))
+	for _, d := range deployments {
+		deploymentByKey[agentEnvironmentKey(d.ProjectName, d.AgentName, d.EnvironmentName)] = d
+	}
+	llmProvidersByKey := registryResourcesByKey(data.llmProviders, environmentNameByUUID)
+	mcpServersByKey := registryResourcesByKey(data.mcpServers, environmentNameByUUID)
+
+	for _, summary := range summaries {
+		order := pipelineOrder[projectPipeline[summary.ProjectName]]
+		envs := make([]models.AgentRegistryEnvironment, 0, len(order))
+		for _, envName := range order {
+			entry := models.AgentRegistryEnvironment{
+				Name:             envName,
+				DisplayName:      envName,
+				DeploymentStatus: client.DeploymentStatusNotDeployed,
+				LLMProviders:     []models.AgentRegistryResourceRef{},
+				MCPServers:       []models.AgentRegistryResourceRef{},
+			}
+			if env, ok := environmentByName[envName]; ok {
+				if env.DisplayName != "" {
+					entry.DisplayName = env.DisplayName
+				}
+				entry.IsProduction = env.IsProduction
+			}
+			// No binding in an environment means the agent was never deployed there.
+			key := agentEnvironmentKey(summary.ProjectName, summary.Name, envName)
+			if d, ok := deploymentByKey[key]; ok {
+				entry.DeploymentStatus = d.Status
+				entry.LastDeployedAt = d.LastDeployedAt
+			}
+			if refs, ok := llmProvidersByKey[key]; ok {
+				entry.LLMProviders = refs
+			}
+			if refs, ok := mcpServersByKey[key]; ok {
+				entry.MCPServers = refs
+			}
+			envs = append(envs, entry)
+		}
+		summary.Registry.Environments = envs
+	}
+}
+
+// registryResourcesByKey groups LLM providers or MCP servers by agent and environment name.
+// A row whose environment is not in the organization any more is dropped.
+func registryResourcesByKey(
+	rows []repositories.AgentEnvironmentResource, environmentNameByUUID map[string]string,
+) map[string][]models.AgentRegistryResourceRef {
+	byKey := make(map[string][]models.AgentRegistryResourceRef)
+	for _, row := range rows {
+		envName, ok := environmentNameByUUID[row.EnvironmentUUID.String()]
+		if !ok {
+			continue
+		}
+		key := agentEnvironmentKey(row.ProjectName, row.AgentID, envName)
+		byKey[key] = append(byKey[key], models.AgentRegistryResourceRef{ID: row.Handle, DisplayName: row.Name})
+	}
+	return byKey
+}
+
+// readRegistryCreators returns each agent's creator, keyed by "project/agent", from its AgentID
+// record, with the user's name looked up once per distinct user. Best-effort: an agent whose
+// creator was not recorded is not in the map, and a user who cannot be looked up keeps only
+// the id.
+func (s *agentManagerService) readRegistryCreators(ctx context.Context, ouID string) map[string]*models.AgentCreatedBy {
+	if s.agentThunderProvisioning == nil {
+		return nil
+	}
+	creators, err := s.agentThunderProvisioning.ListAgentCreators(ctx, ouID)
+	if err != nil {
+		s.logger.Warn("Failed to list agent creators", "ouID", ouID, "error", err)
+		return nil
+	}
+	creatorByAgent := make(map[string]string, len(creators))
+	for _, c := range creators {
+		creatorByAgent[c.ProjectName+"/"+c.AgentName] = c.RequestedBy
+	}
+
+	// Look up each distinct user once. The goroutines write only to their own slot of
+	// displays, so nothing reads a map while another goroutine writes it.
+	userIDs := make([]string, 0, len(creatorByAgent))
+	seenUser := make(map[string]bool, len(creatorByAgent))
+	for _, userID := range creatorByAgent {
+		if !seenUser[userID] {
+			seenUser[userID] = true
+			userIDs = append(userIDs, userID)
+		}
+	}
+	displays := make([]string, len(userIDs))
+	if s.identityClient != nil {
+		g, gctx := errgroup.WithContext(ctx)
+		g.SetLimit(8)
+		for i, userID := range userIDs {
+			g.Go(func() error {
+				displays[i] = s.resolveUserDisplay(gctx, userID)
+				return nil
+			})
+		}
+		_ = g.Wait() // the lookups never return an error
+	}
+	displayByUser := make(map[string]string, len(userIDs))
+	for i, userID := range userIDs {
+		displayByUser[userID] = displays[i]
+	}
+
+	createdBy := make(map[string]*models.AgentCreatedBy, len(creatorByAgent))
+	for agentKey, userID := range creatorByAgent {
+		createdBy[agentKey] = &models.AgentCreatedBy{ID: userID, Display: displayByUser[userID]}
+	}
+	return createdBy
+}
+
+// resolveUserDisplay returns the user's username, else their display name, else "" when the
+// user cannot be looked up (for example, deleted).
+func (s *agentManagerService) resolveUserDisplay(ctx context.Context, userID string) string {
+	if s.identityClient == nil {
+		return ""
+	}
+	user, err := s.identityClient.GetUser(ctx, userID)
+	if err != nil || user == nil {
+		if err != nil && !thundersvc.IsNotFound(err) {
+			s.logger.Warn("Failed to resolve agent creator", "requestedBy", userID, "error", err)
+		}
+		return ""
+	}
+	if username, ok := user.Attributes["username"].(string); ok && username != "" {
+		return username
+	}
+	return user.Display
+}
+
+// agentEnvironmentKey identifies one agent in one environment; agent names are unique only
+// within a project.
+func agentEnvironmentKey(projectName, agentName, environmentName string) string {
+	return projectName + "/" + agentName + "/" + environmentName
+}
+
+// listOrgProjectsAndAgents checks the organization exists, then fetches its projects and
+// every agent in them. Shared by the org-wide listings ListOrgAgents and ListOrgAgentRegistry.
+func (s *agentManagerService) listOrgProjectsAndAgents(
+	ctx context.Context, ouID string,
+) ([]*models.ProjectResponse, []*models.AgentResponse, error) {
 	// Validate organization exists
 	if _, err := s.ocClient.GetOrganization(ctx, ouID); err != nil {
 		s.logger.Error("Failed to find organization", "ouID", ouID, "error", err)
-		return nil, translateOrgError(err)
+		return nil, nil, translateOrgError(err)
 	}
 
 	projects, err := listOrgProjects(ctx, s.ocClient, ouID)
 	if err != nil {
 		s.logger.Error("Failed to list projects", "ouID", ouID, "error", err)
-		return nil, err
+		return nil, nil, err
 	}
 
 	agents, err := fetchAcrossOrgProjects(ctx, projects, ouID, s.ocClient.ListComponents)
 	if err != nil {
 		s.logger.Error("Failed to list agents across projects", "ouID", ouID, "error", err)
-		return nil, err
+		return nil, nil, err
 	}
+	return projects, agents, nil
+}
 
-	// The project list is already in hand from the fan-out above, so attaching each
-	// agent's project display name costs an in-memory lookup, not another round trip.
+// agentSummaries builds one summary per agent, in the same order as agents.
+func agentSummaries(projects []*models.ProjectResponse, agents []*models.AgentResponse) []*models.AgentSummary {
+	// The project list is already in hand from the fan-out, so attaching each agent's
+	// project display name costs an in-memory lookup, not another round trip.
 	projectDisplayNames := make(map[string]string, len(projects))
 	for _, p := range projects {
 		projectDisplayNames[p.Name] = p.DisplayName
@@ -1627,9 +2212,31 @@ func (s *agentManagerService) ListOrgAgents(ctx context.Context, ouID string) ([
 			ProjectDisplayName: projectDisplayNames[a.ProjectName],
 		}
 	}
+	return summaries
+}
 
-	s.logger.Info("Listed org agents successfully", "ouID", ouID, "totalAgents", len(summaries))
-	return summaries, nil
+// registryRecordFromComponent fills the registry fields the agent's component carries:
+// description, hosting, interface, kind, labels and creation time. Environments start
+// empty; the steps that read deployments and configurations fill them.
+func registryRecordFromComponent(agent *models.AgentResponse) *models.AgentRegistryRecord {
+	hosting := models.AgentRegistryHostingPlatform
+	if agent.Provisioning.Type == string(utils.ExternalAgent) {
+		hosting = models.AgentRegistryHostingExternal
+	}
+	labels := agent.Labels
+	if labels == nil {
+		labels = map[string]string{}
+	}
+	return &models.AgentRegistryRecord{
+		Description:  agent.Description,
+		Hosting:      hosting,
+		Interface:    agent.Type.SubType,
+		KindName:     agent.KindName,
+		KindVersion:  agent.KindVersion,
+		Labels:       labels,
+		CreatedAt:    agent.CreatedAt,
+		Environments: []models.AgentRegistryEnvironment{},
+	}
 }
 
 // listOrgProjects fetches every project in the org, wrapping the error consistently for
@@ -1644,9 +2251,13 @@ func listOrgProjects(ctx context.Context, ocClient client.OpenChoreoClient, ouID
 	return projects, nil
 }
 
-// fetchAcrossOrgProjects concurrently invokes fetch for each of the given projects and
-// aggregates the results. Shared by any org-wide listing that fans out per-project (see
-// also AgentKindService.ListKindAgents).
+// maxConcurrentProjectReads caps how many projects an org-wide listing reads at once, so an
+// organization with many projects does not send OpenChoreo a call per project all at once.
+const maxConcurrentProjectReads = 10
+
+// fetchAcrossOrgProjects concurrently invokes fetch for each of the given projects, at most
+// maxConcurrentProjectReads at a time, and aggregates the results. Shared by any org-wide
+// listing that fans out per-project (see also AgentKindService.ListKindAgents).
 func fetchAcrossOrgProjects(
 	ctx context.Context,
 	projects []*models.ProjectResponse,
@@ -1655,6 +2266,7 @@ func fetchAcrossOrgProjects(
 ) ([]*models.AgentResponse, error) {
 	results := make([][]*models.AgentResponse, len(projects))
 	g, gctx := errgroup.WithContext(ctx)
+	g.SetLimit(maxConcurrentProjectReads)
 	for i, p := range projects {
 		i, projectName := i, p.Name
 		g.Go(func() error {
@@ -1859,16 +2471,16 @@ func (s *agentManagerService) SetComponentImageCleaner(cleaner ComponentImageCle
 // delete is accepted: a registry cleanup that finds images through the component's Workload
 // can still see it while OpenChoreo is removing the component.
 //
-// External agents are not built by Agent Manager, so they have no images to delete. An agent
-// whose type could not be read before the delete (the component was already gone on a retried
-// delete, or the read failed) is cleaned up as an internal agent on purpose: for an external
-// agent the cleaner finds nothing and returns nil, while skipping would leave an internal
-// agent's images behind. Failing the delete on that read instead would block every agent
-// delete on a transient OpenChoreo error, for nothing more than this optional cleanup.
-func (s *agentManagerService) cleanupAgentImagesAsync(ctx context.Context, ouID, projectName, agentName string, isExternalAgent bool) {
-	if s.imageCleaner == nil || isExternalAgent {
+// Only an internal agent's component with its own build workflow owns build images. Kind
+// instances use their source agent's repository, and a component without Agent Manager's
+// internal provisioning label (another product's component, or an unknown type) is not
+// known to be built by Agent Manager. If the component cannot be read (including an
+// already-gone retry), leave images for operator cleanup rather than guessing.
+func (s *agentManagerService) cleanupAgentImagesAsync(ctx context.Context, ouID, projectName, agentName string, ownsBuildImages bool) {
+	if s.imageCleaner == nil || !ownsBuildImages {
 		return
 	}
+
 	go func() {
 		cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), componentImageCleanupTimeout)
 		defer cancel()
@@ -1877,7 +2489,7 @@ func (s *agentManagerService) cleanupAgentImagesAsync(ctx context.Context, ouID,
 				"ouID", ouID, "projectName", projectName, "agentName", agentName, "error", err)
 			return
 		}
-		s.logger.Info("Deleted agent build images", "ouID", ouID, "projectName", projectName, "agentName", agentName)
+		s.logger.Info("Agent build image cleanup completed", "ouID", ouID, "projectName", projectName, "agentName", agentName)
 	}()
 }
 
@@ -3389,13 +4001,16 @@ func (s *agentManagerService) deleteAgent(ctx context.Context, ouID string, proj
 	// to call GetComponent after the component is gone.
 	isExternalAgent := false
 	isA2AAgent := false
+	ownsBuildImages := false
 	agentComp, compErr := s.ocClient.GetComponent(ctx, ouID, projectName, agentName)
 	if compErr != nil {
-		s.logger.Warn("Failed to determine agent type before deletion, assuming internal",
+		s.logger.Warn("Failed to determine agent type before deletion; treating it as internal, without build image cleanup",
 			"agentName", agentName, "error", compErr)
 	} else {
 		isExternalAgent = isExternalProvisioned(agentComp)
 		isA2AAgent = a2aCapable(agentComp)
+		ownsBuildImages = agentComp.Provisioning.Type == string(utils.InternalAgent) &&
+			agentComp.KindName == "" && agentComp.HasBuildWorkflow
 	}
 
 	// Recheck immediately before the actual delete call (the commit point) rather
@@ -3477,8 +4092,8 @@ func (s *agentManagerService) deleteAgent(ctx context.Context, ouID string, proj
 		translatedErr := translateAgentError(err)
 		if errors.Is(translatedErr, utils.ErrAgentNotFound) {
 			s.logger.Warn("Agent not found during deletion, delete is idempotent", "agentName", agentName, "ouID", ouID, "projectName", projectName)
-			// A previous delete may have removed the component before its images.
-			s.cleanupAgentImagesAsync(ctx, ouID, projectName, agentName, isExternalAgent)
+			// Retry cleanup only when this request still has positive ownership evidence.
+			s.cleanupAgentImagesAsync(ctx, ouID, projectName, agentName, ownsBuildImages)
 			s.cleanupGitHubAppSource(ctx, ouID, projectName, agentName)
 			// A previous delete, or a create rollback, may have removed the component
 			// without its secrets.
@@ -3506,7 +4121,7 @@ func (s *agentManagerService) deleteAgent(ctx context.Context, ouID string, proj
 	}
 
 	// First, while OpenChoreo may still hold the component's Workload.
-	s.cleanupAgentImagesAsync(ctx, ouID, projectName, agentName, isExternalAgent)
+	s.cleanupAgentImagesAsync(ctx, ouID, projectName, agentName, ownsBuildImages)
 
 	// Component confirmed deleted — clean up LLM proxy resources and DB records in the
 	// background, on a context that outlives the request but is still bounded
@@ -4003,6 +4618,10 @@ func (s *agentManagerService) DeployAgent(ctx context.Context, ouID string, proj
 	targetEnv, err := s.requireEnvTier(ctx, ouID, lowestEnv)
 	if err != nil {
 		return "", err
+	}
+	// The caller read the pipeline separately, and its env vars and files are meant for the environment it expected.
+	if expected := req.GetExpectedEnvironment(); expected != "" && expected != lowestEnv {
+		return "", fmt.Errorf("%w: it is %q, not %q", utils.ErrDeployEnvironmentMismatch, lowestEnv, expected)
 	}
 	if agent.Type.Type == string(utils.AgentTypeAPI) {
 		if err := s.requireIngressGateway(ouID, targetEnv); err != nil {

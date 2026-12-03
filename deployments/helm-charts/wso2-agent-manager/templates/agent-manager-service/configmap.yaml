@@ -18,6 +18,7 @@ data:
   AUTH_HEADER: {{ .Values.agentManagerService.config.authHeader | default "Authorization" | quote }}
   DB_OPERATION_TIMEOUT_SECONDS: {{ .Values.agentManagerService.config.dbOperationTimeout | quote }}
   HEALTH_CHECK_TIMEOUT_SECONDS: {{ .Values.agentManagerService.config.healthCheckTimeout | quote }}
+  TRUSTED_PROXY_HOPS: {{ .Values.agentManagerService.config.trustedProxyHops | quote }}
   CORS_ALLOWED_ORIGIN: {{ .Values.agentManagerService.config.corsAllowedOrigin | quote }}
   AGENT_WORKLOAD_CORS_ALLOWED_ORIGIN: {{ .Values.agentManagerService.agentWorkload.cors.allowedOrigin | quote }}
   AGENT_WORKLOAD_CORS_ALLOWED_METHODS: {{ .Values.agentManagerService.agentWorkload.cors.allowedMethods | quote }}
@@ -34,6 +35,18 @@ data:
   KEY_MANAGER_JWKS_URL: {{ .Values.agentManagerService.config.keyManager.jwksUrl | quote }}                                         
   SERVER_PUBLIC_URL: {{ .Values.agentManagerService.config.serverPublicURL | default "" | quote }}
   OAUTH_AUTHORIZATION_SERVERS: {{ .Values.agentManagerService.config.oauthAuthorizationServers | default .Values.agentManagerService.config.keyManager.issuer | quote }}
+  # Shadow Agent Discovery source code scan command: on unless
+  # shadowRunner.enabled is false. The image is the runner's own version on the
+  # public registry: the customer's machine pulls it, so global.ampImageRegistry
+  # does not move it to a registry that needs a sign-in. An empty resource
+  # requests the scan token for none.
+  AMP_SHADOW_RUNNER_ENABLED: {{ dig "shadowRunner" "enabled" true .Values.agentManagerService.config | quote }}
+  {{- $runner := .Values.agentManagerService.config.shadowRunner.image }}
+  AMP_SHADOW_RUNNER_IMAGE: {{ printf "%s:%s" $runner.repository (required "agentManagerService.config.shadowRunner.image.tag is required" $runner.tag) | quote }}
+  AMP_SHADOW_RUNNER_RESOURCE: {{ dig "shadowRunner" "resource" "" .Values.agentManagerService.config | quote }}
+  AMP_SHADOW_RUNNER_CLIENT_ID: {{ dig "shadowRunner" "clientId" "" .Values.agentManagerService.config | quote }}
+  AMP_SHADOW_RUNNER_ORG_TOKEN_ENDPOINT_ENABLED: {{ dig "shadowRunner" "orgTokenEndpointEnabled" false .Values.agentManagerService.config | quote }}
+  SHADOW_AGENTS_ALLOW_PRIVATE_ENDPOINTS: {{ dig "shadowAgents" "allowPrivateEndpoints" false .Values.agentManagerService.config | quote }}
   # Domain suffix env-Thunder's developer-facing hostnames are built from:
   # "<handle>.<IDP_HOST_BASE_DOMAIN>". Must match the value the
   # deployment-wide provisioning uses, or the identity-provider endpoints the API
@@ -91,6 +104,9 @@ data:
   AMP_USE_THUNDER_DEFAULT_RESOURCE_SERVER: {{ .Values.agentManagerService.config.thunder.useDefaultResourceServer | default false | quote }}
   AMP_THUNDER_SYSTEM_RESOURCE_IDENTIFIER: {{ .Values.agentManagerService.config.thunder.systemResourceIdentifier | default "" | quote }}
   THUNDER_CLIENT_ID: {{ .Values.agentManagerService.config.thunder.clientId | default "" | quote }}
+  # MCP token audience check. `dig`, not `default`: Helm's `default` treats
+  # boolean false as empty, so `enabled: false` would render as "true".
+  MCP_AUDIENCE_VALIDATION_ENABLED: {{ dig "mcpAudienceValidation" "enabled" true .Values.agentManagerService.config | quote }}
   # Agent resource limits (per-agent upper bounds)
   RESOURCE_MAX_REPLICAS: {{ .Values.agentManagerService.config.perAgentResourceLimits.maxReplicas | default 10 | quote }}
   RESOURCE_MAX_CPU: {{ .Values.agentManagerService.config.perAgentResourceLimits.maxCPU | default "500m" | quote }}

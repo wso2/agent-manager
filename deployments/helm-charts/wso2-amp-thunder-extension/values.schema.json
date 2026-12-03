@@ -1292,6 +1292,10 @@
                 "amp:monitor:score-publish",
                 "amp:events:read",
                 "amp:events:manage",
+                "amp:shadow-agent:read",
+                "amp:shadow-agent:manage",
+                "amp:shadow-agent:publish",
+                "amp:agent-registry:read",
                 "amp:observability:trace-read",
                 "amp:observability:log-read",
                 "amp:observability:build-log-read",
@@ -1577,6 +1581,74 @@
               },
               "required": [],
               "title": "ampApiClient",
+              "type": "object"
+            },
+            "shadowScanClient": {
+              "additionalProperties": true,
+              "description": "Shadow scan client configuration (the client Shadow Agent Discovery's source code scan token is issued to; it holds amp:shadow-agent:publish only, and no other service trusts it)",
+              "properties": {
+                "clientId": {
+                  "default": "amp-shadow-scan-client",
+                  "description": "OAuth 2.0 client ID",
+                  "title": "clientId",
+                  "type": "string"
+                },
+                "clientSecret": {
+                  "default": "",
+                  "description": "OAuth 2.0 client secret",
+                  "title": "clientSecret",
+                  "type": "string"
+                },
+                "name": {
+                  "default": "AMP Shadow Scan Client",
+                  "description": "Internal name of the OAuth application",
+                  "title": "name",
+                  "type": "string"
+                },
+                "description": {
+                  "default": "Client the source code scan token of Shadow Agent Discovery is issued to",
+                  "description": "Description of the OAuth application",
+                  "title": "description",
+                  "type": "string"
+                },
+                "grantTypes": {
+                  "default": [
+                    "client_credentials"
+                  ],
+                  "description": "OAuth 2.0 grant types the client may use",
+                  "items": {
+                    "type": "string"
+                  },
+                  "title": "grantTypes",
+                  "type": "array"
+                },
+                "tokenEndpointAuthMethod": {
+                  "default": "client_secret_basic",
+                  "description": "Authentication method the client uses at the token endpoint",
+                  "title": "tokenEndpointAuthMethod",
+                  "type": "string"
+                },
+                "pkceRequired": {
+                  "default": false,
+                  "description": "Require PKCE on the authorization code flow",
+                  "title": "pkceRequired",
+                  "type": "boolean"
+                },
+                "publicClient": {
+                  "default": false,
+                  "description": "Treat as a public client, which authenticates without a secret",
+                  "title": "publicClient",
+                  "type": "boolean"
+                },
+                "accessTokenValidityPeriod": {
+                  "default": 3600,
+                  "description": "Access token lifetime in seconds",
+                  "title": "accessTokenValidityPeriod",
+                  "type": "integer"
+                }
+              },
+              "required": [],
+              "title": "shadowScanClient",
               "type": "object"
             },
             "ampSystemClient": {

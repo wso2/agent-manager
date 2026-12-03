@@ -47,11 +47,38 @@ platform_oauth_read() {
     printf '%s' "$encoded" | openssl base64 -d -A || return 1
 }
 
+# Add one key to an existing Secret that lacks it, so an install made before
+# the key was introduced gets it and keeps the values of the keys already there.
+# A Secret that does not exist yet is left to whoever creates it. The value
+# reaches kubectl in a file, never as a process argument.
+platform_oauth_add_missing_key() (
+    set -o pipefail
+    local namespace="$1" name="$2" key="$3" value="$4" existing encoded directory status=0
+    existing="$(platform_oauth_kubectl get secret "$name" -n "$namespace" --ignore-not-found -o name)" || exit 1
+    [[ -n "$existing" ]] || exit 0
+    platform_oauth_secret_data "$namespace" "$name" "$key" >/dev/null 2>&1 || status=$?
+    case "$status" in
+        0) exit 0 ;;
+        2) ;;
+        *) exit 1 ;;
+    esac
+    [[ -n "$value" ]] || exit 1
+    encoded="$(printf '%s' "$value" | openssl base64 -A)" || exit 1
+    umask 077
+    directory="$(mktemp -d)" || exit 1
+    trap 'rm -rf "$directory"' EXIT
+    printf '{"data":{"%s":"%s"}}' "$key" "$encoded" > "$directory/patch" || exit 1
+    platform_oauth_kubectl patch secret "$name" -n "$namespace" --type merge --patch-file "$directory/patch" >/dev/null
+)
+
 platform_oauth_init() (
     set -o pipefail
     local namespace="${THUNDER_NS:-amp-thunder}" existing releases directory key
     platform_oauth_kubectl create namespace "$namespace" --dry-run=client -o yaml | platform_oauth_kubectl apply -f - >/dev/null || exit 1
     existing="$(platform_oauth_kubectl get secret amp-platform-oauth -n "$namespace" --ignore-not-found -o name)" || exit 1
+    # An install made before source code scans gets the scan client's secret.
+    platform_oauth_add_missing_key "$namespace" amp-platform-oauth AMP_SHADOW_SCAN_CLIENT_SECRET \
+        "$(openssl rand -hex 32)" || exit 1
     [[ -z "$existing" ]] || exit 0
 
     releases="$(platform_oauth_helm list -n "$namespace" --filter '^amp-thunder-extension$' -q)" || exit 1
@@ -64,7 +91,7 @@ platform_oauth_init() (
     directory="$(mktemp -d)" || exit 1
     trap 'rm -rf "$directory"' EXIT
     local -a sources=()
-    for key in AMP_API_CLIENT_SECRET AMP_SYSTEM_CLIENT_SECRET AMP_PUBLISHER_CLIENT_SECRET AM_OBSERVER_CLIENT_SECRET OBSERVER_RESOURCE_READER_SECRET WORKLOAD_PUBLISHER_SECRET; do
+    for key in AMP_API_CLIENT_SECRET AMP_SYSTEM_CLIENT_SECRET AMP_PUBLISHER_CLIENT_SECRET AM_OBSERVER_CLIENT_SECRET OBSERVER_RESOURCE_READER_SECRET WORKLOAD_PUBLISHER_SECRET AMP_SHADOW_SCAN_CLIENT_SECRET; do
         openssl rand -hex 32 | tr -d '\n' > "$directory/$key" || exit 1
         [[ -s "$directory/$key" ]] || exit 1
         sources+=("--from-file=$key=$directory/$key")
@@ -132,7 +159,12 @@ platform_oauth_for_manager() {
     local api system
     api="$(platform_oauth_read AMP_API_CLIENT_SECRET)" || return 1
     system="$(platform_oauth_read AMP_SYSTEM_CLIENT_SECRET)" || return 1
-    platform_oauth_copy "$1" amp-platform-oauth "AMP_API_CLIENT_SECRET=$api" "AMP_SYSTEM_CLIENT_SECRET=$system"
+    # A copy made before source code scans gets the scan client's secret.
+    local scan
+    scan="$(platform_oauth_read AMP_SHADOW_SCAN_CLIENT_SECRET)" || return 1
+    platform_oauth_add_missing_key "$1" amp-platform-oauth AMP_SHADOW_SCAN_CLIENT_SECRET "$scan" || return 1
+    platform_oauth_copy "$1" amp-platform-oauth "AMP_API_CLIENT_SECRET=$api" "AMP_SYSTEM_CLIENT_SECRET=$system" \
+        "AMP_SHADOW_SCAN_CLIENT_SECRET=$scan"
 }
 
 platform_oauth_test_env() {

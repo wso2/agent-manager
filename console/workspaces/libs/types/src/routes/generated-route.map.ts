@@ -11,6 +11,11 @@ export const generatedRouteMap =  {
       "path": "/organizations/:orgId",
       "wildPath": "/organizations/:orgId/*",
       "children": {
+        "levelGate": {
+          "path": "/organizations/:orgId/go/:navKey",
+          "wildPath": "/organizations/:orgId/go/:navKey/*",
+          "children": {}
+        },
         "profile": {
           "path": "/organizations/:orgId/profile",
           "wildPath": "/organizations/:orgId/profile/*",
@@ -201,6 +206,27 @@ export const generatedRouteMap =  {
           "wildPath": "/organizations/:orgId/events/*",
           "children": {}
         },
+        "shadowAgentDiscovery": {
+          "path": "/organizations/:orgId/shadow-agent-discovery",
+          "wildPath": "/organizations/:orgId/shadow-agent-discovery/*",
+          "children": {
+            "scan": {
+              "path": "/organizations/:orgId/shadow-agent-discovery/scans/:scanId",
+              "wildPath": "/organizations/:orgId/shadow-agent-discovery/scans/:scanId/*",
+              "children": {}
+            },
+            "newConnection": {
+              "path": "/organizations/:orgId/shadow-agent-discovery/platforms/new",
+              "wildPath": "/organizations/:orgId/shadow-agent-discovery/platforms/new/*",
+              "children": {}
+            },
+            "editConnection": {
+              "path": "/organizations/:orgId/shadow-agent-discovery/platforms/:connectionId/edit",
+              "wildPath": "/organizations/:orgId/shadow-agent-discovery/platforms/:connectionId/edit/*",
+              "children": {}
+            }
+          }
+        },
         "deploymentPipelines": {
           "path": "/organizations/:orgId/deployment-pipelines",
           "wildPath": "/organizations/:orgId/deployment-pipelines/*",
@@ -245,6 +271,28 @@ export const generatedRouteMap =  {
             }
           }
         },
+        "agentRegistry": {
+          "path": "/organizations/:orgId/agent-registry",
+          "wildPath": "/organizations/:orgId/agent-registry/*",
+          "children": {
+            "agent": {
+              "path": "/organizations/:orgId/agent-registry/projects/:registryProjectId/agents/:registryAgentId",
+              "wildPath": "/organizations/:orgId/agent-registry/projects/:registryProjectId/agents/:registryAgentId/*",
+              "children": {}
+            },
+            "unmanagedAgent": {
+              "path": "/organizations/:orgId/agent-registry/unmanaged/:findingId",
+              "wildPath": "/organizations/:orgId/agent-registry/unmanaged/:findingId/*",
+              "children": {
+                "onboard": {
+                  "path": "/organizations/:orgId/agent-registry/unmanaged/:findingId/onboard",
+                  "wildPath": "/organizations/:orgId/agent-registry/unmanaged/:findingId/onboard/*",
+                  "children": {}
+                }
+              }
+            }
+          }
+        },
         "newProject": {
           "path": "/organizations/:orgId/newProject",
           "wildPath": "/organizations/:orgId/newProject/*",
@@ -259,6 +307,11 @@ export const generatedRouteMap =  {
           "path": "/organizations/:orgId/projects/:projectId",
           "wildPath": "/organizations/:orgId/projects/:projectId/*",
           "children": {
+            "levelGate": {
+              "path": "/organizations/:orgId/projects/:projectId/go/:navKey",
+              "wildPath": "/organizations/:orgId/projects/:projectId/go/:navKey/*",
+              "children": {}
+            },
             "events": {
               "path": "/organizations/:orgId/projects/:projectId/events",
               "wildPath": "/organizations/:orgId/projects/:projectId/events/*",
@@ -333,6 +386,11 @@ export const generatedRouteMap =  {
               "path": "/organizations/:orgId/projects/:projectId/agents/:agentId",
               "wildPath": "/organizations/:orgId/projects/:projectId/agents/:agentId/*",
               "children": {
+                "levelGate": {
+                  "path": "/organizations/:orgId/projects/:projectId/agents/:agentId/go/:navKey",
+                  "wildPath": "/organizations/:orgId/projects/:projectId/agents/:agentId/go/:navKey/*",
+                  "children": {}
+                },
                 "edit": {
                   "path": "/organizations/:orgId/projects/:projectId/agents/:agentId/edit",
                   "wildPath": "/organizations/:orgId/projects/:projectId/agents/:agentId/edit/*",

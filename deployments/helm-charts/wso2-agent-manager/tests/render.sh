@@ -50,7 +50,7 @@ assert_cm() {
   fi
 }
 
-CLIENTS="urn:wso2:amp,amp-console-client,amp-api-client,amp-publisher-*,amctl,am-mcp"
+CLIENTS="urn:wso2:amp,amp-console-client,amp-api-client,amp-shadow-scan-client,amp-publisher-*,amctl,am-mcp"
 
 # Defaults must stay byte-identical to the pre-derivation literals, so existing
 # installs and quick-start (which passes no overrides) are unaffected.
@@ -68,6 +68,11 @@ assert_cm "platform Thunder can use its configured default resource server" \
 assert_cm "platform Thunder accepts a custom System resource identifier" \
   AMP_THUNDER_SYSTEM_RESOURCE_IDENTIFIER "urn:example:thunder-system" \
   --set agentManagerService.config.thunder.systemResourceIdentifier=urn:example:thunder-system
+assert_cm "MCP token audience check is on by default" \
+  MCP_AUDIENCE_VALIDATION_ENABLED "true"
+assert_cm "MCP token audience check can be turned off" \
+  MCP_AUDIENCE_VALIDATION_ENABLED "false" \
+  --set agentManagerService.config.mcpAudienceValidation.enabled=false
 
 # Issue #1424: one issuer override has to move the advertised authorization
 # server too, or MCP clients discover an authorization server whose tokens this
@@ -570,6 +575,152 @@ else
   printf 'FAIL - default chart render: %s\n' "$rendered"
   FAILURES=$((FAILURES + 1))
 fi
+
+# --- shadow runner image -----------------------------------------------------
+# The scan command names the runner's own version on the public registry: the
+# version agent_discovery_scanner_image_release.yaml publishes from release-config.json.
+# A chart pin that differs from it names an image nobody publishes.
+RUNNER_CONFIG="$CHART_DIR/../../../.github/release-config.json"
+RUNNER_VERSION="$(jq -r '.["agent-discovery-scanner"].version // empty' "$RUNNER_CONFIG")"
+if [[ -n "$RUNNER_VERSION" ]]; then
+  printf 'ok   - release-config.json names the runner version (%s)\n' "$RUNNER_VERSION"
+else
+  printf 'FAIL - no "agent-discovery-scanner".version in %s\n' "$RUNNER_CONFIG"
+  FAILURES=$((FAILURES + 1))
+fi
+# In the images list it would be built per release and moved to a private
+# registry with the other images.
+if jq -e '.images[] | select(.name == "amp-agent-discovery-scanner")' "$RUNNER_CONFIG" >/dev/null; then
+  printf 'FAIL - amp-agent-discovery-scanner is in the release-config.json images list\n'
+  FAILURES=$((FAILURES + 1))
+else
+  printf 'ok   - the scanner is published on its own, not with the release images\n'
+fi
+assert_cm "the scan command uses the runner version release-config.json publishes" \
+  AMP_SHADOW_RUNNER_IMAGE "ghcr.io/wso2/amp-agent-discovery-scanner:${RUNNER_VERSION}"
+SCHEMA_RUNNER_TAG="$(jq -r '.properties.agentManagerService.properties.config.properties.shadowRunner.properties.image.properties.tag.default' "$CHART_DIR/values.schema.json")"
+if [[ "$SCHEMA_RUNNER_TAG" == "$RUNNER_VERSION" ]]; then
+  printf 'ok   - the schema default runner tag matches release-config.json\n'
+else
+  printf 'FAIL - the schema default runner tag is %q, release-config.json says %q\n' \
+    "$SCHEMA_RUNNER_TAG" "$RUNNER_VERSION"
+  FAILURES=$((FAILURES + 1))
+fi
+# The customer's machine pulls it with no sign-in, so a private registry for the
+# chart's other images must not move it.
+assert_cm "the runner image stays public with global.ampImageRegistry" AMP_SHADOW_RUNNER_IMAGE \
+  "ghcr.io/wso2/amp-agent-discovery-scanner:${RUNNER_VERSION}" \
+  --set global.ampImageRegistry=registry.example.com/my-org
+assert_cm "the runner image can be mirrored" AMP_SHADOW_RUNNER_IMAGE \
+  "registry.example.com/my-org/amp-agent-discovery-scanner:${RUNNER_VERSION}" \
+  --set agentManagerService.config.shadowRunner.image.repository=registry.example.com/my-org/amp-agent-discovery-scanner
+assert_cm "the runner image tag can be set" AMP_SHADOW_RUNNER_IMAGE \
+  "ghcr.io/wso2/amp-agent-discovery-scanner:0.2.0" \
+  --set agentManagerService.config.shadowRunner.image.tag=0.2.0
+
+# Source code scans work on a fresh install, and an install can turn them off.
+assert_cm "source code scans are on by default" AMP_SHADOW_RUNNER_ENABLED "true"
+assert_cm "source code scans can be turned off" AMP_SHADOW_RUNNER_ENABLED "false" \
+  --set agentManagerService.config.shadowRunner.enabled=false
+
+# --- shadow scan client -------------------------------------------------------
+# The scan token comes from a client of its own, never oidc.clientId, and its
+# secret is optional so an upgraded install without the key still starts.
+assert_cm "the scan token comes from the scan client" AMP_SHADOW_RUNNER_CLIENT_ID \
+  "amp-shadow-scan-client"
+assert_cm "the scan client can be set" AMP_SHADOW_RUNNER_CLIENT_ID "my-scan-client" \
+  --set agentManagerService.config.shadowRunner.clientId=my-scan-client
+assert_secret_ref "the scan client secret comes from amp-platform-oauth" "$API_TMPL" \
+  AMP_SHADOW_RUNNER_CLIENT_SECRET name "amp-platform-oauth"
+assert_secret_ref "the scan client secret uses its own key" "$API_TMPL" \
+  AMP_SHADOW_RUNNER_CLIENT_SECRET key "AMP_SHADOW_SCAN_CLIENT_SECRET"
+assert_secret_ref "the scan client secret is optional" "$API_TMPL" \
+  AMP_SHADOW_RUNNER_CLIENT_SECRET optional "true"
+if [[ "$(cm_value KEY_MANAGER_AUDIENCE)" == *",amp-shadow-scan-client,"* ]]; then
+  printf 'ok   - the default audience admits the scan client\n'
+else
+  printf 'FAIL - the default audience does not admit the scan client\n'
+  FAILURES=$((FAILURES + 1))
+fi
+
+# --- shadow scan token endpoint ----------------------------------------------
+# On-prem runs one organization on Thunder 1.x, which has no /ou/ token route,
+# so the scan token comes from IDP_TOKEN_URL itself unless the value is set.
+assert_cm "the scan token comes from the plain token endpoint by default" \
+  AMP_SHADOW_RUNNER_ORG_TOKEN_ENDPOINT_ENABLED "false"
+assert_cm "the scan token can come from the organization token endpoint" \
+  AMP_SHADOW_RUNNER_ORG_TOKEN_ENDPOINT_ENABLED "true" \
+  --set agentManagerService.config.shadowRunner.orgTokenEndpointEnabled=true
+
+# --- shadow platform endpoints ------------------------------------------------
+# Connections reach only public addresses unless the install opts in.
+assert_cm "platform connections reach only public addresses by default" \
+  SHADOW_AGENTS_ALLOW_PRIVATE_ENDPOINTS "false"
+assert_cm "an install can let platform connections reach private addresses" \
+  SHADOW_AGENTS_ALLOW_PRIVATE_ENDPOINTS "true" \
+  --set agentManagerService.config.shadowAgents.allowPrivateEndpoints=true
+
+# --- Thunder sync Job ----------------------------------------------------------
+# The Thunder bootstrap runs only on a fresh install, so a hook Job adds what an
+# upgraded install lacks. It signs in as the system client with the API's own
+# Thunder settings, and creates the scan client only when its secret exists.
+SYNC_TMPL=templates/jobs/thunder-sync-job.yaml
+
+# assert_rendered <label> <yes|no> <fixed text> [helm --set args...] -> whether the
+# whole chart renders that exact line.
+assert_rendered() {
+  local label="$1" expected="$2" text="$3" rendered actual=no
+  shift 3
+  if ! rendered="$(helm template test-release "$CHART_DIR" "$@" 2>&1)"; then
+    printf 'FAIL - %s\n      helm template failed: %s\n' "$label" "$rendered"
+    FAILURES=$((FAILURES + 1))
+    return
+  fi
+  if grep -qxF -- "$text" <<<"$rendered"; then
+    actual=yes
+  fi
+  if [[ "$expected" == "$actual" ]]; then
+    printf 'ok   - %s\n' "$label"
+  else
+    printf 'FAIL - %s\n      expected %q rendered: %s, actual: %s\n' "$label" "$text" "$expected" "$actual"
+    FAILURES=$((FAILURES + 1))
+  fi
+}
+
+assert_rendered "the Thunder sync Job renders by default" yes "  name: amp-thunder-sync"
+assert_rendered "the Thunder sync Job runs after install and upgrade" yes \
+  '    "helm.sh/hook": post-install,post-upgrade'
+assert_rendered "a new Thunder sync Job replaces the last one" yes \
+  '    "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded'
+assert_rendered "the Thunder sync Job runs the sync mode" yes "            - -thunder-sync"
+assert_rendered "the Thunder sync Job retries a few times" yes "  backoffLimit: 3"
+assert_rendered "the Thunder sync Job's deadline covers every retry" yes "  activeDeadlineSeconds: 285"
+assert_rendered "the Thunder sync Job's deadline follows its retries" yes "  activeDeadlineSeconds: 125" \
+  --set thunderSync.backoffLimit=1
+assert_rendered "a refusal from Thunder fails the sync Job at once" yes "          values: [3]"
+assert_rendered "the Thunder sync Job can be turned off" no "  name: amp-thunder-sync" \
+  --set thunderSync.enabled=false
+assert_rendered "the Thunder sync Job needs a Thunder admin API" no "  name: amp-thunder-sync" \
+  --set agentManagerService.config.thunder.baseURL=
+assert_env "the sync reaches Thunder at the API's base URL" "$SYNC_TMPL" THUNDER_BASE_URL \
+  "http://thunder.amp.localhost:8080"
+assert_env "the sync dials Thunder where the API does" "$SYNC_TMPL" THUNDER_RESOLVE_TO_HOST \
+  "amp-thunder-extension-service.amp-thunder.svc.cluster.local:8090"
+assert_env "the sync uses the API's System resource setting" "$SYNC_TMPL" \
+  AMP_USE_THUNDER_DEFAULT_RESOURCE_SERVER "true" \
+  --set agentManagerService.config.thunder.useDefaultResourceServer=true
+assert_env "the sync signs in as the system client" "$SYNC_TMPL" THUNDER_CLIENT_ID "amp-system-client"
+assert_secret_ref "the system client secret comes from amp-platform-oauth" "$SYNC_TMPL" \
+  THUNDER_CLIENT_SECRET key "AMP_SYSTEM_CLIENT_SECRET"
+assert_secret_ref "the system client secret honours an existing Secret" "$SYNC_TMPL" \
+  THUNDER_CLIENT_SECRET name "my-thunder" \
+  --set agentManagerService.config.thunder.existingSecret=my-thunder
+assert_env "the sync creates the API's scan client" "$SYNC_TMPL" AMP_SHADOW_RUNNER_CLIENT_ID \
+  "my-scan-client" --set agentManagerService.config.shadowRunner.clientId=my-scan-client
+assert_secret_ref "the scan client secret reaches the sync" "$SYNC_TMPL" \
+  AMP_SHADOW_RUNNER_CLIENT_SECRET key "AMP_SHADOW_SCAN_CLIENT_SECRET"
+assert_secret_ref "the sync runs without the scan client secret" "$SYNC_TMPL" \
+  AMP_SHADOW_RUNNER_CLIENT_SECRET optional "true"
 
 if ((FAILURES > 0)); then
   printf '\n%d assertion(s) failed\n' "$FAILURES"

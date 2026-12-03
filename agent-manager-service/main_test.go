@@ -20,6 +20,7 @@ import (
 	"context"
 	"net"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 )
@@ -76,6 +77,34 @@ func TestHealthProbeLocalhost(t *testing.T) {
 			require.NoError(t, err)
 			require.Len(t, ips, 1)
 			require.Equal(t, tc.want, ips[0].String())
+		})
+	}
+}
+
+func TestThunderSyncAttempt(t *testing.T) {
+	for _, tc := range []struct {
+		value   string
+		want    time.Duration
+		wantErr bool
+	}{
+		{value: "", want: 50 * time.Second},
+		{value: "60", want: 60 * time.Second},
+		{value: "25", want: 25 * time.Second},
+		{value: "24", wantErr: true},
+		{value: "fifty", wantErr: true},
+	} {
+		t.Run(tc.value, func(t *testing.T) {
+			t.Setenv("THUNDER_SYNC_ATTEMPT_SECONDS", tc.value)
+			got, err := thunderSyncAttempt()
+			if tc.wantErr {
+				if err == nil {
+					t.Fatalf("THUNDER_SYNC_ATTEMPT_SECONDS=%q: want an error", tc.value)
+				}
+				return
+			}
+			if err != nil || got != tc.want {
+				t.Fatalf("THUNDER_SYNC_ATTEMPT_SECONDS=%q: got %v, %v; want %v", tc.value, got, err, tc.want)
+			}
 		})
 	}
 }

@@ -92,6 +92,13 @@ type Config struct {
 	// single shared rate limit rather than breaking.
 	ThunderAskSecret string
 
+	// TrustedProxyHops is how many proxies in front of the service each append the
+	// address they received a request from to X-Forwarded-For; the OpenChoreo
+	// ingress the gateways connect through is one. The client's address is the
+	// entry that many from the right, and the entries further left are set by
+	// the caller. 0 trusts no entry and takes the connection's peer address.
+	TrustedProxyHops int
+
 	// OAuthAuthorizationServers is the list of OAuth 2.0 authorization server URLs
 	// advertised in the RFC 9728 protected resource metadata document. Each entry
 	// MUST be an absolute http/https URL (validated at config load). Required for
@@ -136,9 +143,24 @@ type Config struct {
 	// workload step uses to call this service's build publisher endpoint instead
 	// of the OpenChoreo API. See BuildClientConfig.
 	BuildClient BuildClientConfig
+	// ShadowRunner configures the source code scan command of Shadow Agent
+	// Discovery. See ShadowRunnerConfig.
+	ShadowRunner ShadowRunnerConfig
+	// ShadowAgentsAllowPrivateEndpoints lets Shadow Agent Discovery's platform
+	// connections reach private, loopback or link-local addresses
+	// (SHADOW_AGENTS_ALLOW_PRIVATE_ENDPOINTS). Off by default so an org admin
+	// cannot point a connection at this service's own network; turn it on only
+	// where a platform is reached through a private gateway or proxy, or for
+	// local development.
+	ShadowAgentsAllowPrivateEndpoints bool
 	// IdentityManagementMode controls project AgentID creation. Existing
 	// installations remain on direct environment-Thunder management.
 	IdentityManagementMode string
+	// MCPAudienceValidationEnabled makes the gateway check the token audience on
+	// Agent Identity MCP proxies (mcp-auth "audiences" = the proxy's public URL).
+	// Off by default so released behaviour is unchanged; only takes effect on
+	// gateways that report mcp-auth v1.3.0 or newer.
+	MCPAudienceValidationEnabled bool
 
 	// RootOUHandle identifies the root/admin Organization Unit in Thunder.
 	// Client-credentials tokens issued to this OU are allowed to access any
@@ -678,6 +700,64 @@ type BuildClientConfig struct {
 	// KEY_MANAGER_AUDIENCE must admit it, which startup checks. Empty requests none,
 	// and the token's audience is IDP_CLIENT_ID.
 	Resource string
+}
+
+// ShadowRunnerConfig controls the source code scan command of Shadow Agent
+// Discovery, which a customer runs on their own machine for a GitHub or Azure
+// DevOps connection. The command publishes its results to SERVER_PUBLIC_URL with
+// an organization-scoped scan token this service obtains from the identity
+// provider at IDP_TOKEN_URL (see OrgTokenEndpointEnabled) with a client of its
+// own (AMP_SHADOW_RUNNER_CLIENT_ID and AMP_SHADOW_RUNNER_CLIENT_SECRET), never
+// IDP_CLIENT_ID. While it is off, or without SERVER_PUBLIC_URL or that client,
+// creating a scan command is refused (503); the rest of the service is
+// unaffected.
+type ShadowRunnerConfig struct {
+	// Enabled turns on source code scan commands: issuing scan tokens and
+	// accepting their results (AMP_SHADOW_RUNNER_ENABLED). Off by default.
+	// Requires IDP_TOKEN_URL, AMP_SHADOW_RUNNER_CLIENT_ID,
+	// AMP_SHADOW_RUNNER_CLIENT_SECRET and SERVER_PUBLIC_URL.
+	Enabled bool
+	// ClientID is the identity provider client the scan token is issued to
+	// (AMP_SHADOW_RUNNER_CLIENT_ID). The token is shown to the customer for an
+	// hour, so the client must hold amp:shadow-agent:publish and nothing else,
+	// and no other service may trust it. It must not be IDP_CLIENT_ID, which
+	// other services trust by client ID: scan commands stay off while it is,
+	// and the scan publisher endpoint admits only this client's tokens. Empty
+	// keeps scan commands off; there is no fallback to IDP_CLIENT_ID.
+	ClientID string
+	// ClientSecret is that client's secret (AMP_SHADOW_RUNNER_CLIENT_SECRET).
+	ClientSecret string `json:"-"`
+	// Image is the scan command's container image (AMP_SHADOW_RUNNER_IMAGE).
+	// Unset, a published build gives ghcr.io/wso2/amp-agent-discovery-scanner tagged with
+	// the runner's own pinned version; any other build gives empty, which keeps
+	// scan commands off.
+	Image string
+	// AMPURL is the Agent Manager address the scan command publishes its
+	// results to (AMP_SHADOW_RUNNER_AMP_URL). Empty uses SERVER_PUBLIC_URL. Set
+	// it only where the command's container reaches this service at another
+	// address, such as local development, where localhost inside the container
+	// is not this machine (http://host.docker.internal:9000).
+	AMPURL string
+	// Resource is the RFC 8707 resource indicator the scan token is requested
+	// for (AMP_SHADOW_RUNNER_RESOURCE): the identifier of the resource server
+	// that defines amp:shadow-agent:publish, for an identity provider whose
+	// default resource server does not (it drops a scope it does not define, so
+	// the token would carry none and no scan command could be created). It
+	// becomes the token's audience, so KEY_MANAGER_AUDIENCE must admit it, which
+	// startup checks. Empty requests none, and the token's audience is
+	// AMP_SHADOW_RUNNER_CLIENT_ID, which KEY_MANAGER_AUDIENCE must then admit
+	// (scan commands stay off while it does not).
+	Resource string
+	// OrgTokenEndpointEnabled (AMP_SHADOW_RUNNER_ORG_TOKEN_ENDPOINT_ENABLED)
+	// says where the scan token is requested. True (the default) requests it
+	// from the organization token endpoint
+	// <IDP_TOKEN_URL without /oauth2/token>/ou/<ouId>/oauth2/token, for
+	// multi-org deployments such as WSO2 Cloud; the identity provider must serve
+	// that route. False requests it from IDP_TOKEN_URL itself, where the token
+	// names the scan client's own organization, so only that organization can be
+	// issued scan tokens. Single-org on-prem installs set it to false. It applies
+	// to the scan token only.
+	OrgTokenEndpointEnabled bool
 }
 
 // ThunderConfig holds Thunder admin API configuration for provisioning OAuth apps

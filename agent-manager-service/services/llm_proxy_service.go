@@ -57,6 +57,9 @@ func (s *LLMProxyService) Create(ctx context.Context, ouID, createdBy string, pr
 	if proxy == nil {
 		return nil, utils.ErrInvalidInput
 	}
+	if err := validateLLMSecurity(proxy.Configuration.Security); err != nil {
+		return nil, err
+	}
 
 	// Extract handle, name, and version from configuration
 	// Note: handle is not in Configuration, so we use name as handle
@@ -71,6 +74,10 @@ func (s *LLMProxyService) Create(ctx context.Context, ouID, createdBy string, pr
 		logger.GetLogger(ctx).Error("handle, name, version or provider is empty", "ouID", ouID,
 			"nameMissing", name == "", "versionMissing", version == "", "providerMissing", provider == "")
 		return nil, utils.ErrInvalidInput
+	}
+	if err := utils.ValidateLLMProxyName(name); err != nil {
+		logger.GetLogger(ctx).Warn("Rejected an LLM proxy name that is not a single path element", "ouID", ouID, "error", err)
+		return nil, fmt.Errorf("%w: %w", utils.ErrInvalidInput, err)
 	}
 
 	if proxy.ProjectUUID == uuid.Nil {
@@ -199,6 +206,9 @@ func (s *LLMProxyService) Get(proxyID, ouID string) (*models.LLMProxy, error) {
 func (s *LLMProxyService) Update(proxyID, ouID string, updates *models.LLMProxy) (*models.LLMProxy, error) {
 	if proxyID == "" || updates == nil {
 		return nil, utils.ErrInvalidInput
+	}
+	if err := validateLLMSecurity(updates.Configuration.Security); err != nil {
+		return nil, err
 	}
 
 	// Fetch existing proxy to preserve sensitive fields

@@ -1165,6 +1165,69 @@ features:
   # OBSERVABILITY
   # ============================================================
 
+  - code: "amp.discovery.manage-shadow-source"
+    name: "Shadow Agent Source Management"
+    description: "Add, edit, delete, or test a Shadow Agent Discovery source: an AI platform or a source code host."
+    category: "discovery"
+    tier: "core"
+    status: "beta"
+    availability:
+      introduced_in: "2026.12.0"
+    tracking:
+      event_name: "amp.discovery.manage-shadow-source"
+      event_category: "adoption"
+      platforms: ["web", "api"]
+      dimensions:
+        - name: "action"
+          type: "enum"
+          values: ["created-shadow-source", "updated-shadow-source", "deleted-shadow-source", "tested-shadow-source"]
+          required: true
+      aggregations:
+        - type: "count"
+          label: "Shadow Agent Source Changes"
+
+  - code: "amp.discovery.run-shadow-scan"
+    name: "Shadow Agent Scan"
+    description: "Start a platform scan, generate a source code scan command, upload a scan's results or an inventory file, or cancel, delete, or clear scans."
+    category: "discovery"
+    tier: "core"
+    status: "beta"
+    availability:
+      introduced_in: "2026.12.0"
+    tracking:
+      event_name: "amp.discovery.run-shadow-scan"
+      event_category: "adoption"
+      platforms: ["web", "api"]
+      dimensions:
+        - name: "action"
+          type: "enum"
+          values: ["started-shadow-scan", "generated-shadow-scan-command", "uploaded-shadow-scan-results", "uploaded-shadow-inventory", "cancelled-shadow-scan", "deleted-shadow-scan", "cleared-shadow-scans"]
+          required: true
+      aggregations:
+        - type: "count"
+          label: "Shadow Agent Scan Actions"
+
+  - code: "amp.discovery.manage-shadow-agent"
+    name: "Unmanaged Agent Management"
+    description: "Onboard an unmanaged agent, hide or show it in the list, or delete one or every unmanaged agent."
+    category: "discovery"
+    tier: "core"
+    status: "beta"
+    availability:
+      introduced_in: "2026.12.0"
+    tracking:
+      event_name: "amp.discovery.manage-shadow-agent"
+      event_category: "adoption"
+      platforms: ["web", "api"]
+      dimensions:
+        - name: "action"
+          type: "enum"
+          values: ["onboarded-shadow-agent", "changed-shadow-agent-visibility", "deleted-shadow-agent", "deleted-all-shadow-agents"]
+          required: true
+      aggregations:
+        - type: "count"
+          label: "Unmanaged Agent Changes"
+
   - code: "amp.observability.create-monitor"
     name: "Monitor Management"
     description: "Create, update, or delete a continuous quality monitor that periodically evaluates an agent's traces."
