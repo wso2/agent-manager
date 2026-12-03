@@ -224,6 +224,11 @@ export function useDeleteAgent() {
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: ['agents'] });
             queryClient.invalidateQueries({ queryKey: ['org-agents'] });
+            // The delete also clears the agent's Shadow Agent Discovery link, so refresh the
+            // scans, the Discovery counts and Agent Registry's unmanaged list. Refresh the
+            // managed list too, so the agent is not shown as managed and unmanaged at once.
+            queryClient.invalidateQueries({ queryKey: ['shadow-agents'] });
+            queryClient.invalidateQueries({ queryKey: ['agent-registry'] });
         },
     });
 }

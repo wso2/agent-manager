@@ -268,6 +268,12 @@ type ShadowAgentRepository interface {
 	// agent is not onboarded, and both fail with gorm.ErrRecordNotFound when
 	// the org has no such finding.
 	SetFindingHidden(ctx context.Context, ouID string, id uuid.UUID, hidden bool, by string, at time.Time) error
+	// UnlinkAgent removes the onboarding link to the agent named, after the
+	// agent is deleted: every finding of the org linked to it, on every
+	// connection, is unmanaged again and back in the unmanaged agents list
+	// (only an onboarded agent can be hidden, so its hidden flag goes too).
+	// It returns how many rows it changed.
+	UnlinkAgent(ctx context.Context, ouID, project, agent string) (int64, error)
 	// DeleteFinding deletes an agent: every row of it (one per connection
 	// that found it) with its evidence and its per-scan links. It returns
 	// false when the org has no finding with that ID.
@@ -1612,6 +1618,18 @@ func (r *shadowAgentRepository) SetFindingHidden(
 				AND f.ou_id = o.ou_id AND f.provider = o.provider AND f.kind = o.kind AND f.external_id = o.external_id`,
 			hiddenAt, by, ouID, id).Error
 	})
+}
+
+func (r *shadowAgentRepository) UnlinkAgent(ctx context.Context, ouID, project, agent string) (int64, error) {
+	if project == "" || agent == "" {
+		return 0, nil
+	}
+	res := r.db.WithContext(ctx).Exec(`
+		UPDATE shadow_findings SET linked_project = '', linked_agent = '', onboarded_at = NULL, onboarded_by = '',
+			hidden_at = NULL, hidden_by = '', updated_at = NOW()
+		WHERE ou_id = ? AND linked_project = ? AND linked_agent = ?`,
+		ouID, project, agent)
+	return res.RowsAffected, res.Error
 }
 
 func (r *shadowAgentRepository) DeleteFinding(ctx context.Context, ouID string, id uuid.UUID) (bool, error) {
