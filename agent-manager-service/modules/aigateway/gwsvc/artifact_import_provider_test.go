@@ -87,8 +87,10 @@ func (f *kindImportFixture) push(
 func (f *kindImportFixture) pushOK(t *testing.T, gw *gwmodels.Gateway, item ImportArtifactRequest) ImportArtifactResult {
 	t.Helper()
 	results, logs := f.push(t, gw, item)
-	require.Empty(t, results[item.DPID].Error, logs)
-	return results[item.DPID]
+	result, ok := results[item.DPID]
+	require.True(t, ok, "no result for %s\n%s", item.DPID, logs)
+	require.Empty(t, result.Error, logs)
+	return result
 }
 
 func (f *kindImportFixture) provider(t *testing.T, handle string) *gwmodels.LLMProvider {

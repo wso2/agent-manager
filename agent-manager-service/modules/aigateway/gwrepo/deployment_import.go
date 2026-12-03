@@ -113,15 +113,22 @@ type importState struct {
 	status    gwmodels.DeploymentStatus
 	createdAt time.Time
 	revision  string
+	// removedAt: when the gateway removed the deployment, for an UNDEPLOYED row.
+	removedAt time.Time
 }
 
 // skips reports whether recording a push made at createdAt would be redundant or stale: the same non-empty revision
-// already in that status, or a push older than the deployment the gateway already runs.
+// already in that status, or a push older than the deployment the gateway already runs or than its removal.
 func (s importState) skips(createdAt time.Time, status gwmodels.DeploymentStatus, revision string) bool {
 	if !s.found {
 		return false
 	}
-	if !createdAt.IsZero() && s.createdAt.After(createdAt.UTC().Truncate(time.Microsecond)) {
+	pushed := createdAt.UTC().Truncate(time.Microsecond)
+	if !createdAt.IsZero() && s.createdAt.After(pushed) {
+		return true
+	}
+	// A removal keeps the deployment it removed, so a push made before the removal is stale too.
+	if !createdAt.IsZero() && s.status == gwmodels.DeploymentStatusUndeployed && s.removedAt.After(pushed) {
 		return true
 	}
 	return revision != "" && s.status == status && s.revision == revision
@@ -130,7 +137,8 @@ func (s importState) skips(createdAt time.Time, status gwmodels.DeploymentStatus
 // importState reads the placement's status row and its current deployment.
 func (r *DeploymentRepo) importState(db *gorm.DB, p gwmodels.Placement) (importState, error) {
 	var row gwmodels.DeploymentStatusRecord
-	err := db.Select("deployment_id", "status").Where(statusKey, p.ArtifactUUID, p.OUID, p.GatewayUUID).Take(&row).Error
+	err := db.Select("deployment_id", "status", "performed_at").
+		Where(statusKey, p.ArtifactUUID, p.OUID, p.GatewayUUID).Take(&row).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return importState{}, nil
 	}
@@ -150,7 +158,11 @@ func (r *DeploymentRepo) importState(db *gorm.DB, p gwmodels.Placement) (importS
 		return importState{}, fmt.Errorf("failed to read the current deployment: %w", err)
 	}
 	rev, _ := current.Metadata[importedRevisionKey].(string)
-	return importState{found: true, status: row.Status, createdAt: current.CreatedAt.UTC(), revision: rev}, nil
+	state := importState{found: true, status: row.Status, createdAt: current.CreatedAt.UTC(), revision: rev}
+	if row.Status == gwmodels.DeploymentStatusUndeployed {
+		state.removedAt = row.PerformedAt.UTC()
+	}
+	return state, nil
 }
 
 // RecordImportRemoved implements DeploymentRepository.

@@ -174,6 +174,26 @@ func TestRecordImportRemoved(t *testing.T) {
 	assert.Nil(t, got, "no row is created")
 }
 
+func TestRecordImportedAfterARemoval(t *testing.T) {
+	p := seedPlacement(t, gwmodels.KindLLMProvider)
+	deployedAt := time.Date(2026, 11, 21, 10, 0, 0, 0, time.UTC)
+	removedAt := deployedAt.Add(2 * time.Hour)
+	recordImported(t, p, deployedAt, gwmodels.DeploymentStatusDeployed, "r1")
+	recordImportRemoved(t, p, removedAt)
+
+	_, recorded := recordImported(t, p, deployedAt.Add(time.Hour), gwmodels.DeploymentStatusDeployed, "r2")
+
+	assert.False(t, recorded, "a push made before the removal is stale")
+	assert.Equal(t, gwmodels.DeploymentStatusUndeployed, statusRow(t, p).Status)
+	assert.EqualValues(t, 1, deploymentCount(t, p))
+
+	_, recorded = recordImported(t, p, removedAt.Add(time.Hour), gwmodels.DeploymentStatusDeployed, "r3")
+
+	assert.True(t, recorded, "a push made after the removal is recorded")
+	assert.Equal(t, gwmodels.DeploymentStatusDeployed, statusRow(t, p).Status)
+	assert.EqualValues(t, 2, deploymentCount(t, p))
+}
+
 func TestLatestDeploymentTime(t *testing.T) {
 	p := seedPlacement(t, gwmodels.KindLLMProvider)
 	repo := NewDeploymentRepo(db.GetDB())

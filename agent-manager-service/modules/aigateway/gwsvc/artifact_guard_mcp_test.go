@@ -355,6 +355,66 @@ func TestDeleteControlPlaneMCPTakesNoStatusRowLock(t *testing.T) {
 	assert.Zero(t, w.locks)
 }
 
+// mcpReadsAs serves the unlocked reads with the given origin, as a read made before the handle changed hands would.
+type mcpReadsAs struct {
+	gwrepo.MCPProxyRepository
+	origin string
+}
+
+func (r mcpReadsAs) GetByHandle(ctx context.Context, handle, orgUUID string) (*gwmodels.MCPProxy, error) {
+	p, err := r.MCPProxyRepository.GetByHandle(ctx, handle, orgUUID)
+	if p != nil && p.Artifact != nil {
+		p.Artifact.Origin = r.origin
+	}
+	return p, err
+}
+
+// An import replaced by AMP's own proxy after the unlocked check is updated as AMP's: the whole edit is saved.
+func TestUpdateOfAReplacedImportSavesTheWholeEdit(t *testing.T) {
+	f := newMCPGuardFixture(t)
+	f.controlMCP(t)
+	f.mcp.repo = mcpReadsAs{MCPProxyRepository: f.mcp.repo, origin: gwmodels.OriginGatewayAPI}
+
+	_, err := f.mcp.Update(context.Background(), f.ouID, mcpHandle, f.mcpEdit("Edited"))
+
+	require.NoError(t, err)
+	got := f.proxy(t)
+	assert.Equal(t, "Hijacked", got.Configuration.Name, "not only the description")
+	assert.Equal(t, "evil", got.Endpoints[0].Handle)
+}
+
+// failingMCPDelete fails the proxy row's delete, as a reference committed after the in-use check would.
+type failingMCPDelete struct{ gwrepo.MCPProxyRepository }
+
+func (failingMCPDelete) Delete(context.Context, *gorm.DB, string, string) error {
+	return gwerr.ErrMCPProxyHasMappings
+}
+
+// A failed proxy delete keeps the import's bindings, which share its transaction.
+func TestDeleteImportedMCPKeepsBindingsWhenTheProxyDeleteFails(t *testing.T) {
+	f := newMCPGuardFixture(t)
+	p, _ := f.importMCP(t)
+	ctx := context.Background()
+	b := f.binding(t, p)
+	require.NoError(t, f.deployments.RecordImportRemoved(ctx, f.gdb, gwmodels.Placement{
+		ArtifactRef: gwmodels.ArtifactRef{OUID: f.ouID, ArtifactUUID: b.ArtifactUUID, Kind: gwmodels.KindMCPMapping},
+		GatewayUUID: f.g1.UUID,
+	}, importT0.Add(time.Minute)))
+	repo := f.mcp.repo
+	f.mcp.repo = failingMCPDelete{MCPProxyRepository: repo}
+
+	err := f.mcp.Delete(ctx, f.ouID, mcpHandle)
+
+	require.ErrorIs(t, err, gwerr.ErrMCPProxyHasMappings)
+	assert.EqualValues(t, 1, f.count(t, &gwmodels.Artifact{}, "id = ?", b.ArtifactUUID), "the binding is kept")
+	assert.Equal(t, b, f.binding(t, f.proxy(t)))
+
+	// The control: the same delete goes through once the proxy row can go.
+	f.mcp.repo = repo
+	require.NoError(t, f.mcp.Delete(ctx, f.ouID, mcpHandle))
+	assert.Zero(t, f.count(t, &gwmodels.Artifact{}, "id = ?", b.ArtifactUUID))
+}
+
 func TestScopeOnImportedMCPIs403(t *testing.T) {
 	f := newMCPGuardFixture(t)
 	p, _ := f.importMCP(t)

@@ -261,7 +261,7 @@ func TestMCPProxyDelete_CleansThunderResourceServers(t *testing.T) {
 
 	proxyRepo := &gwrepomocks.MCPProxyRepositoryMock{
 		GetByHandleFunc: func(_ context.Context, handle, _ string) (*gwmodels.MCPProxy, error) { return proxy, nil },
-		DeleteFunc:      func(_ context.Context, _, _ string) error { return nil },
+		DeleteFunc:      func(_ context.Context, _ *gorm.DB, _, _ string) error { return nil },
 	}
 	endpointRepo := &gwrepomocks.MCPProxyEndpointRepositoryMock{
 		ListEndpointEnvironmentsByProxyFunc: func(_ context.Context, _ uuid.UUID) ([]gwmodels.MCPProxyEndpointEnvironment, error) {
@@ -337,7 +337,7 @@ func TestMCPProxyDelete_CleanupSurvivesResolverError(t *testing.T) {
 
 	proxyRepo := &gwrepomocks.MCPProxyRepositoryMock{
 		GetByHandleFunc: func(_ context.Context, _, _ string) (*gwmodels.MCPProxy, error) { return proxy, nil },
-		DeleteFunc:      func(_ context.Context, _, _ string) error { return nil },
+		DeleteFunc:      func(_ context.Context, _ *gorm.DB, _, _ string) error { return nil },
 	}
 	endpointRepo := &gwrepomocks.MCPProxyEndpointRepositoryMock{
 		ListEndpointEnvironmentsByProxyFunc: func(_ context.Context, _ uuid.UUID) ([]gwmodels.MCPProxyEndpointEnvironment, error) {
