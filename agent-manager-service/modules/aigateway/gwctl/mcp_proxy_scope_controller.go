@@ -108,6 +108,9 @@ func (c *mcpProxyScopeController) CreateMCPProxyScope(w http.ResponseWriter, r *
 
 	result, err := c.svc.Create(ctx, ouID, proxyID, in)
 	if err != nil {
+		if writeArtifactGuardError(w, err) {
+			return
+		}
 		switch {
 		case errors.Is(err, httpx.ErrInvalidInput):
 			log.Error("CreateMCPProxyScope: invalid request", "ouID", ouID, "proxyID", proxyID, "error", err)
@@ -165,6 +168,9 @@ func (c *mcpProxyScopeController) UpdateMCPProxyScope(w http.ResponseWriter, r *
 
 	result, err := c.svc.Update(ctx, ouID, proxyID, action, in)
 	if err != nil {
+		if writeArtifactGuardError(w, err) {
+			return
+		}
 		switch {
 		case errors.Is(err, httpx.ErrInvalidInput):
 			log.Error("UpdateMCPProxyScope: invalid request", "ouID", ouID, "proxyID", proxyID, "action", action, "error", err)
@@ -198,6 +204,9 @@ func (c *mcpProxyScopeController) DeleteMCPProxyScope(w http.ResponseWriter, r *
 	log.Info("DeleteMCPProxyScope: starting", "ouID", ouID, "proxyID", proxyID, "action", action)
 
 	if err := c.svc.Delete(ctx, ouID, proxyID, action); err != nil {
+		if writeArtifactGuardError(w, err) {
+			return
+		}
 		switch {
 		case errors.Is(err, gwerr.ErrMCPProxyProjectOwned):
 			log.Warn("DeleteMCPProxyScope: project-owned MCP proxy", "ouID", ouID, "proxyID", proxyID)

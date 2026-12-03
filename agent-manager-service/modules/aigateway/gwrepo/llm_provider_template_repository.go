@@ -52,6 +52,9 @@ type LLMProviderTemplateRepository interface {
 	// UpdateIfNewer is Update dated at, made only while the stored updated_at is before at. It reports whether it
 	// wrote; false (and no error) when the template is gone or holds a change as new or newer.
 	UpdateIfNewer(t *gwmodels.LLMProviderTemplate, at time.Time) (bool, error)
+	// UpdateDescription writes only the description and leaves updated_at as it is, so the importer's watermark
+	// against gateway pushes does not move. It is gorm.ErrRecordNotFound when the template is gone.
+	UpdateDescription(templateHandle, orgUUID, description string) error
 	Delete(templateID, orgUUID string) error
 	Exists(templateID, orgUUID string) (bool, error)
 	// WithTx returns the repository bound to tx.
@@ -207,6 +210,20 @@ func (r *LLMProviderTemplateRepo) Update(t *gwmodels.LLMProviderTemplate) error 
 		return err
 	}
 	if !wrote {
+		return gorm.ErrRecordNotFound
+	}
+	return nil
+}
+
+// UpdateDescription implements LLMProviderTemplateRepository.
+func (r *LLMProviderTemplateRepo) UpdateDescription(templateHandle, orgUUID, description string) error {
+	result := r.db.Model(&gwmodels.LLMProviderTemplate{}).
+		Where("handle = ? AND org_id = ?", templateHandle, orgUUID).
+		UpdateColumn("description", description)
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected == 0 {
 		return gorm.ErrRecordNotFound
 	}
 	return nil

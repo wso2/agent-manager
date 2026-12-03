@@ -140,6 +140,32 @@ func TestLLMProviderTemplateRepo_UpdateIfNewer(t *testing.T) {
 	assert.False(t, wrote)
 }
 
+// UpdateDescription writes the description alone: the date, the name and the configuration stay as they were.
+func TestLLMProviderTemplateRepo_UpdateDescription(t *testing.T) {
+	ou := newOrg(t)
+	repo := NewLLMProviderTemplateRepo(db.GetDB())
+	stored := time.Date(2026, 11, 20, 10, 0, 0, 0, time.UTC)
+	require.NoError(t, repo.Create(&gwmodels.LLMProviderTemplate{
+		OUID: ou, Handle: "acme", Name: "Acme", Description: "old", CreatedAt: stored,
+		PromptTokens: &gwmodels.ExtractionIdentifier{Location: "payload", Identifier: "$.p"},
+	}))
+	before, err := repo.GetByHandle("acme", ou)
+	require.NoError(t, err)
+
+	require.NoError(t, repo.UpdateDescription("acme", ou, "new"))
+
+	after, err := repo.GetByHandle("acme", ou)
+	require.NoError(t, err)
+	assert.Equal(t, "new", after.Description)
+	assert.Equal(t, "Acme", after.Name)
+	assert.Equal(t, before.PromptTokens, after.PromptTokens)
+	assert.True(t, stored.Equal(after.UpdatedAt), "updated at %s", after.UpdatedAt)
+
+	assert.ErrorIs(t, repo.UpdateDescription("missing", ou, "x"), gorm.ErrRecordNotFound)
+	assert.ErrorIs(t, repo.UpdateDescription("acme", newOrg(t), "x"), gorm.ErrRecordNotFound, "another organization's template")
+}
+
+// AMP's own edit dates the template to the microsecond, the precision the importer compares at.
 func TestLLMProviderTemplateRepo_UpdateStampsMicroseconds(t *testing.T) {
 	ou := newOrg(t)
 	repo := NewLLMProviderTemplateRepo(db.GetDB())

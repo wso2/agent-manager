@@ -665,8 +665,13 @@ func (s *MCPProxyService) Update(ctx context.Context, orgUUID, proxyID string, r
 
 	// Refuse a project proxy before any validation or network work; it is re-checked on
 	// the locked row below.
-	if existing, err := s.repo.GetByHandle(ctx, handle, orgUUID); err == nil && existing != nil && existing.ProjectUUID != nil {
-		return nil, gwerr.ErrMCPProxyProjectOwned
+	if existing, err := s.repo.GetByHandle(ctx, handle, orgUUID); err == nil && existing != nil {
+		if existing.ProjectUUID != nil {
+			return nil, gwerr.ErrMCPProxyProjectOwned
+		}
+		if existing.Imported() {
+			return s.updateImported(ctx, orgUUID, handle, req)
+		}
 	}
 
 	// Validate the endpoints outside the transaction so the placement check's DB reads and
@@ -868,10 +873,88 @@ func (s *MCPProxyService) Delete(ctx context.Context, orgUUID, proxyID string) e
 		}
 	}
 
+	if proxy.Imported() {
+		if err := requireImportUndeployed(ctx, s.deploymentRepo, orgUUID, mcpBindingArtifacts(proxy)...); err != nil {
+			return err
+		}
+	}
 	if err := s.ensureMCPProxyNotInUse(ctx, orgUUID, proxy); err != nil {
 		return err
 	}
 	return s.deleteLoadedMCPProxy(ctx, orgUUID, handle, proxy)
+}
+
+// mcpBindingArtifacts are the artifacts of the proxy's (endpoint, environment) bindings, which carry its deployments.
+func mcpBindingArtifacts(proxy *gwmodels.MCPProxy) []uuid.UUID {
+	var ids []uuid.UUID
+	for _, endpoint := range proxy.Endpoints {
+		for _, ee := range endpoint.Environments {
+			if ee.ArtifactUUID != uuid.Nil {
+				ids = append(ids, ee.ArtifactUUID)
+			}
+		}
+	}
+	return ids
+}
+
+// deleteImportedMCPBindings deletes an import's binding artifacts, sending the gateways nothing, after checking under
+// the status-row lock that none is placed: a push can record one as deployed after Delete's own check.
+func (s *MCPProxyService) deleteImportedMCPBindings(ctx context.Context, orgUUID string, artifactUUIDs []uuid.UUID) error {
+	return s.tx(ctx, func(tx *gorm.DB) error {
+		if err := s.deploymentRepo.LockStatusRows(ctx, tx, orgUUID, artifactUUIDs); err != nil {
+			return err
+		}
+		if err := requireImportUndeployed(ctx, s.deploymentRepo.WithTx(tx), orgUUID, artifactUUIDs...); err != nil {
+			return err
+		}
+		for _, artifactUUID := range artifactUUIDs {
+			ref := gwmodels.ArtifactRef{OUID: orgUUID, ArtifactUUID: artifactUUID, Kind: gwmodels.KindMCPMapping}
+			events, err := s.core.PrepareDelete(ctx, tx, ref)
+			if err != nil {
+				return err
+			}
+			if err := deleteMCPArtifactRows(tx, artifactUUID, orgUUID); err != nil {
+				return err
+			}
+			if err := events.Publish(ctx, tx); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+// updateImported saves the description of an import, the one field AMP owns. The stored configuration, endpoints and
+// bindings stay as the gateway pushed them, and nothing is redeployed.
+func (s *MCPProxyService) updateImported(ctx context.Context, orgUUID, handle string, req *gwmodels.MCPProxyDTO) (*gwmodels.MCPProxyDTO, error) {
+	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		proxy, err := s.repo.GetByHandleForUpdate(ctx, tx, handle, orgUUID)
+		if err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return gwerr.ErrMCPProxyNotFound
+			}
+			return fmt.Errorf("failed to get MCP proxy before update: %w", err)
+		}
+		if req.SubscriptionPlans != nil && !samePlanSet(*req.SubscriptionPlans, proxy.Configuration.SubscriptionPlans) {
+			return gwerr.ErrArtifactReadOnly
+		}
+		proxy.Description = valueOrEmpty(req.Description)
+		return s.repo.Update(ctx, tx, proxy, orgUUID)
+	})
+	if err != nil {
+		if errors.Is(err, gwerr.ErrMCPProxyNotFound) || errors.Is(err, gwerr.ErrArtifactReadOnly) {
+			return nil, err
+		}
+		return nil, fmt.Errorf("failed to update MCP proxy: %w", err)
+	}
+	updated, err := s.repo.GetByHandle(ctx, handle, orgUUID)
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, gwerr.ErrMCPProxyNotFound
+		}
+		return nil, fmt.Errorf("failed to retrieve MCP proxy: %w", err)
+	}
+	return convertModelMCPProxyToSpec(updated), nil
 }
 
 // projectGone reports whether the platform store no longer has the project a project proxy was published by, looked up
@@ -956,7 +1039,11 @@ func (s *MCPProxyService) deleteLoadedMCPProxy(ctx context.Context, orgUUID, han
 			artifactUUIDs = append(artifactUUIDs, ee.ArtifactUUID)
 		}
 	}
-	if err := s.deleteMCPProxyEnvironmentArtifacts(ctx, artifactUUIDs, orgUUID); err != nil {
+	if proxy.Imported() {
+		if err := s.deleteImportedMCPBindings(ctx, orgUUID, artifactUUIDs); err != nil {
+			return err
+		}
+	} else if err := s.deleteMCPProxyEnvironmentArtifacts(ctx, artifactUUIDs, orgUUID); err != nil {
 		s.logger.Warn("Failed to delete MCP proxy endpoint artifacts during proxy delete", "proxyID", proxy.UUID, "error", err)
 	}
 

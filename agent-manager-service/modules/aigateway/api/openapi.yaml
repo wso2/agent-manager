@@ -2420,6 +2420,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: "ARTIFACT_READ_ONLY: the resource was created by a gateway and a placement change is not allowed"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "404":
           description: Proxy not found
           content:
@@ -2454,8 +2460,20 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: "ARTIFACT_READ_ONLY: the resource was created by a gateway and its runtime configuration is managed there"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "404":
           description: Proxy not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: "ARTIFACT_DEPLOYED: the resource was created by a gateway and is still deployed on a gateway"
           content:
             application/json:
               schema:
@@ -2744,6 +2762,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: "ARTIFACT_READ_ONLY: the resource was created by a gateway and a placement change is not allowed"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "404":
           description: MCP proxy not found
           content:
@@ -2787,6 +2811,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: "ARTIFACT_READ_ONLY: the resource was created by a gateway and its runtime configuration is managed there"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "404":
           description: MCP proxy not found
           content:
@@ -2794,7 +2824,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "409":
-          description: PROJECT_OWNED (the proxy belongs to a project that still exists) or MCP proxy has agent mappings
+          description: "PROJECT_OWNED (the proxy belongs to a project that still exists) or MCP proxy has agent mappings; or ARTIFACT_DEPLOYED: the resource was created by a gateway and is still deployed on a gateway"
           content:
             application/json:
               schema:
@@ -3059,6 +3089,12 @@ paths:
                 $ref: "#/components/schemas/ErrorResponse"
         "401":
           description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: "ARTIFACT_READ_ONLY: the resource was created by a gateway and cannot be restored from Agent Manager"
           content:
             application/json:
               schema:
@@ -3398,6 +3434,12 @@ paths:
                 $ref: "#/components/schemas/ErrorResponse"
         "401":
           description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: "ARTIFACT_READ_ONLY: the resource was created by a gateway and cannot be restored from Agent Manager"
           content:
             application/json:
               schema:
@@ -4945,7 +4987,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
-          description: Caller lacks the llm-provider:delete permission
+          description: "Caller lacks the llm-provider:delete permission; or ARTIFACT_READ_ONLY: the resource was created by a gateway and its runtime configuration is managed there"
         "404":
           content:
             application/json:
@@ -4960,6 +5002,7 @@ paths:
           description: |
             Provider still has dependents (LLM proxies or agent LLM configurations),
             or undeploying it from its gateways failed. The message names the blocker.
+            Or ARTIFACT_DEPLOYED: the resource was created by a gateway and is still deployed on a gateway.
         "500":
           content:
             application/json:
@@ -5041,6 +5084,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
           description: Unauthorized
+        "403":
+          description: "ARTIFACT_READ_ONLY: the resource was created by a gateway and a placement change is not allowed"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "404":
           content:
             application/json:

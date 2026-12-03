@@ -42,6 +42,9 @@ import (
 //			UpdateFunc: func(t *gwmodels.LLMProviderTemplate) error {
 //				panic("mock out the Update method")
 //			},
+//			UpdateDescriptionFunc: func(templateHandle string, orgUUID string, description string) error {
+//				panic("mock out the UpdateDescription method")
+//			},
 //			UpdateIfNewerFunc: func(t *gwmodels.LLMProviderTemplate, at time.Time) (bool, error) {
 //				panic("mock out the UpdateIfNewer method")
 //			},
@@ -78,6 +81,9 @@ type LLMProviderTemplateRepositoryMock struct {
 
 	// UpdateFunc mocks the Update method.
 	UpdateFunc func(t *gwmodels.LLMProviderTemplate) error
+
+	// UpdateDescriptionFunc mocks the UpdateDescription method.
+	UpdateDescriptionFunc func(templateHandle string, orgUUID string, description string) error
 
 	// UpdateIfNewerFunc mocks the UpdateIfNewer method.
 	UpdateIfNewerFunc func(t *gwmodels.LLMProviderTemplate, at time.Time) (bool, error)
@@ -139,6 +145,15 @@ type LLMProviderTemplateRepositoryMock struct {
 			// T is the t argument value.
 			T *gwmodels.LLMProviderTemplate
 		}
+		// UpdateDescription holds details about calls to the UpdateDescription method.
+		UpdateDescription []struct {
+			// TemplateHandle is the templateHandle argument value.
+			TemplateHandle string
+			// OrgUUID is the orgUUID argument value.
+			OrgUUID string
+			// Description is the description argument value.
+			Description string
+		}
 		// UpdateIfNewer holds details about calls to the UpdateIfNewer method.
 		UpdateIfNewer []struct {
 			// T is the t argument value.
@@ -152,16 +167,17 @@ type LLMProviderTemplateRepositoryMock struct {
 			Tx *gorm.DB
 		}
 	}
-	lockCount         sync.RWMutex
-	lockCreate        sync.RWMutex
-	lockDelete        sync.RWMutex
-	lockExists        sync.RWMutex
-	lockGetByHandle   sync.RWMutex
-	lockGetByUUID     sync.RWMutex
-	lockList          sync.RWMutex
-	lockUpdate        sync.RWMutex
-	lockUpdateIfNewer sync.RWMutex
-	lockWithTx        sync.RWMutex
+	lockCount             sync.RWMutex
+	lockCreate            sync.RWMutex
+	lockDelete            sync.RWMutex
+	lockExists            sync.RWMutex
+	lockGetByHandle       sync.RWMutex
+	lockGetByUUID         sync.RWMutex
+	lockList              sync.RWMutex
+	lockUpdate            sync.RWMutex
+	lockUpdateDescription sync.RWMutex
+	lockUpdateIfNewer     sync.RWMutex
+	lockWithTx            sync.RWMutex
 }
 
 // Count calls CountFunc.
@@ -441,6 +457,46 @@ func (mock *LLMProviderTemplateRepositoryMock) UpdateCalls() []struct {
 	mock.lockUpdate.RLock()
 	calls = mock.calls.Update
 	mock.lockUpdate.RUnlock()
+	return calls
+}
+
+// UpdateDescription calls UpdateDescriptionFunc.
+func (mock *LLMProviderTemplateRepositoryMock) UpdateDescription(templateHandle string, orgUUID string, description string) error {
+	if mock.UpdateDescriptionFunc == nil {
+		panic("LLMProviderTemplateRepositoryMock.UpdateDescriptionFunc: method is nil but LLMProviderTemplateRepository.UpdateDescription was just called")
+	}
+	callInfo := struct {
+		TemplateHandle string
+		OrgUUID        string
+		Description    string
+	}{
+		TemplateHandle: templateHandle,
+		OrgUUID:        orgUUID,
+		Description:    description,
+	}
+	mock.lockUpdateDescription.Lock()
+	mock.calls.UpdateDescription = append(mock.calls.UpdateDescription, callInfo)
+	mock.lockUpdateDescription.Unlock()
+	return mock.UpdateDescriptionFunc(templateHandle, orgUUID, description)
+}
+
+// UpdateDescriptionCalls gets all the calls that were made to UpdateDescription.
+// Check the length with:
+//
+//	len(mockedLLMProviderTemplateRepository.UpdateDescriptionCalls())
+func (mock *LLMProviderTemplateRepositoryMock) UpdateDescriptionCalls() []struct {
+	TemplateHandle string
+	OrgUUID        string
+	Description    string
+} {
+	var calls []struct {
+		TemplateHandle string
+		OrgUUID        string
+		Description    string
+	}
+	mock.lockUpdateDescription.RLock()
+	calls = mock.calls.UpdateDescription
+	mock.lockUpdateDescription.RUnlock()
 	return calls
 }
 
