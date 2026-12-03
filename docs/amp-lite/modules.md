@@ -160,12 +160,12 @@ tables:
   }
   ```
 
-- `amp migrate` (or `amp serve --migrate`) applies the core's migrations, then every compiled-in module's in name order, whether the module is installed or not. Each applied file is recorded in `module_migrations` with a sha256 checksum. The runner refuses an applied file that was edited, a recorded file the binary doesn't have (a database newer than the binary), a new file that sorts before an applied one, and any statement that touches a table outside the module's prefix. Add a new file; never edit one. A server won't start while migrations are pending.
+- On SQLite, `amp serve` applies the core's migrations on start, then every compiled-in module's in name order, whether the module is installed or not. Each applied file is recorded in `module_migrations` with a sha256 checksum. The runner refuses an applied file that was edited, a recorded file the binary doesn't have (a database newer than the binary), a new file that sorts before an applied one, and any statement that touches a table outside the module's prefix. Add a new file; never edit one. On PostgreSQL the server applies nothing: `make schema` renders the core's and every first-party module's migrations, with their `module_migrations` rows, into `deployments/standalone/db/postgres/schema.sql`, which the operator applies. Either way, a server won't start while a migration it carries is unrecorded.
 - Queries you write in Go follow the [database rules](database-schema.md#rules): one SQL text for SQLite and PostgreSQL, no `ON CONFLICT`, no row-lock clauses, no database-specific functions. `db/portability_test.go` checks the repository for them; `pkg/dbx` has the portable helpers (claims, upserts, row locks).
 
 ### Stores outside the core database
 
-`amp migrate` changes only the core database; the core applies no schema to a store outside it. The observability module keeps its spans in ClickHouse and chose to apply that store's schema from its own data plane (`amp-observability migrate`), which holds the store's logins and reaches amp only as a [workload](#workloads), so amp never opens the store.
+Agent Manager's migrations change only the core database; the core applies no schema to a store outside it. The observability module keeps its spans in ClickHouse and chose to apply that store's schema from its own data plane (`amp-observability migrate`), which holds the store's logins and reaches amp only as a [workload](#workloads), so amp never opens the store.
 
 ## Activate and the Runtime
 

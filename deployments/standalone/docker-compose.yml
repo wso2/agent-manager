@@ -1,9 +1,9 @@
 # AMP Lite without Kubernetes: `docker compose up` from this directory.
 # Agent Manager's settings are in amp.yaml; .env is optional and only changes
 # images, host ports and ThunderID's network name. Secrets are generated on
-# first start and kept in the amp-secrets volume; the two other containers
-# read (the admin and PostgreSQL passwords) are copied to amp-shared-secrets,
-# the only secrets volume those containers mount. Each service publishes its
+# first start and kept in the amp-secrets volume; the one other containers
+# read (the admin password) is copied to amp-shared-secrets, the only secrets
+# volume those containers mount. Each service publishes its
 # own port; there is no ingress controller or reverse proxy. Browsers use the
 # public names (*.localhost resolves to 127.0.0.1); containers dial the
 # service names, and ThunderID's public URL stays the token issuer everywhere.
@@ -41,7 +41,7 @@ services:
     environment:
       AMP_CONFIG: /etc/amp/amp.yaml
       AMP_DATA_DIR: /var/lib/agent-manager
-      # The admin and PostgreSQL passwords, for the containers that read them.
+      # The admin password, for the containers that read it.
       AMP_SHARED_SECRETS_DIR: /out/shared-secrets
       # What only Compose knows: ports and service names.
       THUNDER_PORT: ${THUNDER_PORT:-8080}

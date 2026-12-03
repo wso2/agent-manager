@@ -46,7 +46,7 @@ Point the bundle at your image in `.env`, then start the stack as usual:
 AMP_API_IMAGE=registry.example.com/amp:1.0.0
 ```
 
-Both `amp-init` and `amp-api` run this image. The other images can be replaced the same way: `GATEWAY_CONTROLLER_IMAGE`, `GATEWAY_RUNTIME_IMAGE`, `THUNDER_IMAGE` and `POSTGRES_IMAGE`. The AI Gateway and ThunderID images come from their own projects.
+Both `amp-init` and `amp-api` run this image. The other images can be replaced the same way: `GATEWAY_CONTROLLER_IMAGE`, `GATEWAY_RUNTIME_IMAGE` and `THUNDER_IMAGE`. The AI Gateway and ThunderID images come from their own projects.
 
 ## What an amp image must provide
 
