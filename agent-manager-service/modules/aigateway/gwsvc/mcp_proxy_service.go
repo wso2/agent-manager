@@ -1460,6 +1460,11 @@ func (s *MCPProxyService) validateMCPEndpointSecurity(
 				if errors.Is(gwErr, errNoGatewayForEnvironment) {
 					continue // no gateway yet: allowed, deploys later; policies checked when one exists
 				}
+				// A gateway the request cannot use (another than the deployed one, or none it can
+				// settle on) is the caller's to fix, as validateMCPEndpointPlacement reports it.
+				if mcpDeployErrorIsFatal(gwErr) {
+					return fmt.Errorf("%w: endpoint %q environment %q: %w", httpx.ErrInvalidInput, handle, env.EnvironmentUUID, gwErr)
+				}
 				if gwErr != nil {
 					return fmt.Errorf("endpoint %q environment %q: resolve gateway: %w", handle, env.EnvironmentUUID, gwErr)
 				}
@@ -1548,6 +1553,12 @@ func (s *MCPProxyService) validateMCPEndpointPlacement(
 	exempt := map[string]uuid.UUID{}
 	for _, endpoint := range endpoints {
 		handle := strings.TrimSpace(endpoint.ID)
+		// An endpoint an update leaves on no gateway is deployed nowhere, so nothing reaches its
+		// upstream and there is no gateway to judge the address against. Its URL shape was checked
+		// by validateMCPEndpoints; the address is checked when a later update places it.
+		if len(endpoint.Environments) == 0 {
+			continue
+		}
 		// Only an endpoint whose every environment resolves to a self-hosted gateway may reach a private upstream.
 		resolvedByEnv := make(map[string]uuid.UUID, len(endpoint.Environments))
 		needsSSRFGuard := false

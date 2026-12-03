@@ -275,7 +275,11 @@ export function EndpointFormFields({
   const trimmedUrl = url.trim();
   const isFetched = Boolean(fetchedInfo);
   const isFetching = fetchServerInfo.isPending;
-  const canAdd = isFetched && selectedEnvIds.length > 0;
+  // An edited endpoint may be on gateways the form cannot show (hiddenGateways); they are saved
+  // unchanged, so they count as its placement and its other fields stay editable.
+  const hasPlacement =
+    selectedEnvIds.length > 0 || (initialDraft?.hiddenGateways?.length ?? 0) > 0;
+  const canAdd = isFetched && hasPlacement;
   // Unchecking the header excludes it from the fetch/save entirely, same as leaving
   // it blank. An untouched masked credential means "keep the stored value", so it
   // resolves to empty (omitted) rather than replaying the sentinel to the backend.
@@ -457,7 +461,7 @@ export function EndpointFormFields({
   }, [url, trimmedUrl, authHeader, authValue, authEnabled, debouncedFetch]);
 
   const handleAdd = useCallback(() => {
-    if (!fetchedInfo || selectedEnvIds.length === 0) return;
+    if (!fetchedInfo || !hasPlacement) return;
     onAdd({
       name: name.trim(),
       url: trimmedUrl,
@@ -483,6 +487,7 @@ export function EndpointFormFields({
     resilienceTimeout,
     resilienceIdleTimeout,
     fetchedInfo,
+    hasPlacement,
     initialDraft,
     name,
     onAdd,

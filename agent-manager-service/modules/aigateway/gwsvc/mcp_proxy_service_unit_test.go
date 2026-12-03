@@ -443,6 +443,44 @@ func TestValidateMCPEndpointSecurity_UndeployedBindingUsesTheNamedGateway(t *tes
 	assert.NoError(t, err)
 }
 
+// Naming another gateway than the one a deployed identity endpoint is on is the caller's error (a
+// 400), as the placement check reports it, not a failure of the server.
+func TestValidateMCPEndpointSecurity_MovingADeployedEndpointIsInvalidInput(t *testing.T) {
+	deployed := gatewayWithPolicyManifestAndRole(gwmodels.GatewayRoleBoth, "mcp-auth", "v1", "mcp-authz", "v1")
+	other := gatewayWithPolicyManifestAndRole(gwmodels.GatewayRoleEgress, "mcp-auth", "v1", "mcp-authz", "v1")
+	svc := &MCPProxyService{
+		gatewayRepo:    gatewayFixtureRepo(t, testMCPEnvUUID, []*gwmodels.Gateway{deployed, other}),
+		deploymentRepo: deployedTo(deployed.UUID.String()),
+	}
+	endpoint := endpointBoundToGateway(other.UUID.String())
+	endpoint.Security = identityEnabledSecurity()
+
+	err := svc.validateMCPEndpointSecurity(context.Background(), "org1", []gwmodels.MCPProxyEndpointDTO{endpoint},
+		map[string]uuid.UUID{testMCPEnvUUID: uuid.New()})
+
+	assert.ErrorIs(t, err, httpx.ErrInvalidInput)
+	assert.ErrorIs(t, err, errPlacementFixed)
+}
+
+// An endpoint an update leaves on no gateway is deployed nowhere, so its private upstream is not
+// refused: the address is judged when a later update places it.
+func TestValidateMCPEndpointPlacement_UnplacedEndpointKeepsAPrivateUpstream(t *testing.T) {
+	svc := placementService(gatewayFixtureRepo(t, testMCPEnvUUID, nil), nil)
+	endpoint := endpointWith("http://10.0.0.5/mcp", nil)
+	endpoint.Environments = nil
+
+	exempt, err := svc.validateMCPEndpointPlacement(context.Background(), "org1", uuid.New(),
+		[]gwmodels.MCPProxyEndpointDTO{endpoint}, nil)
+
+	require.NoError(t, err)
+	assert.Empty(t, exempt)
+
+	endpoint.Environments = []gwmodels.MCPEndpointEnvironmentDTO{{EnvironmentUUID: testMCPEnvUUID}}
+	_, err = svc.validateMCPEndpointPlacement(context.Background(), "org1", uuid.New(),
+		[]gwmodels.MCPProxyEndpointDTO{endpoint}, nil)
+	assert.ErrorIs(t, err, ssrf.ErrInvalidURL, "a placed endpoint's private upstream is still checked")
+}
+
 func TestValidateMCPEndpointSecurity_TwoEgressGateways_NoDeployment_AllCandidatesCompliant(t *testing.T) {
 	// No existing deployment to anchor on (create, or a genuinely new binding): this is a
 	// read-only policy probe, so two egress-capable candidates must not be ambiguous —
