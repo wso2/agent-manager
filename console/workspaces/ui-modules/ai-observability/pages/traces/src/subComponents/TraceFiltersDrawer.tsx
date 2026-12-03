@@ -33,7 +33,13 @@ import {
 } from "@wso2/oxygen-ui";
 import { X as CloseIcon } from "@wso2/oxygen-ui-icons-react";
 import { EMPTY_DRAFT, type TraceFilterDraft, isDraftValid } from "../traceFilters";
-import { FilterSection, FilterTextField, ThresholdField } from "./TraceFilterControls";
+import {
+  FilterSection,
+  FilterTextField,
+  PillGroup,
+  ThresholdField,
+  TimeRangeField,
+} from "./TraceFilterControls";
 
 export const TRACE_FILTERS_DRAWER_ID = "trace-filters-drawer";
 
@@ -73,6 +79,32 @@ const withFilter = <K extends keyof TraceFilters>(
   key: K,
   value: TraceFilters[K],
 ): TraceFilterDraft => ({ ...draft, filters: { ...draft.filters, [key]: value } });
+
+const STATUS_OPTIONS = [
+  { value: "all", label: "All" },
+  { value: "error", label: "Errors" },
+  { value: "ok", label: "Success" },
+];
+
+/** All, Errors or Success. */
+const StatusSection: React.FC<SectionProps> = ({ draft, onDraftChange }) => (
+  <FilterSection title="Status">
+    <PillGroup
+      aria-label="Status"
+      options={STATUS_OPTIONS}
+      value={draft.filters.status ?? "all"}
+      onChange={(v) =>
+        onDraftChange(withFilter(draft, "status", v === "error" || v === "ok" ? v : undefined))}
+    />
+  </FilterSection>
+);
+
+/** A preset window, or a custom start and end. */
+const TimeSection: React.FC<SectionProps> = ({ draft, onDraftChange }) => (
+  <FilterSection title="Time range">
+    <TimeRangeField time={draft.time} onChange={(time) => onDraftChange({ ...draft, time })} />
+  </FilterSection>
+);
 
 /** Latency, tokens and steps thresholds. */
 const PerformanceSection: React.FC<SectionProps> = (props) => (
@@ -194,7 +226,7 @@ export const TraceFiltersDrawer: React.FC<TraceFiltersDrawerProps> = ({
     <Popper
       open
       anchorEl={anchorEl}
-      placement="bottom-end"
+      placement="bottom-start"
       transition
       // Not a tooltip; the panel inside is the landmark.
       role="presentation"
@@ -205,7 +237,7 @@ export const TraceFiltersDrawer: React.FC<TraceFiltersDrawerProps> = ({
         <Grow
           {...TransitionProps}
           style={{
-            transformOrigin: placement.startsWith("top") ? "right bottom" : "right top",
+            transformOrigin: placement.startsWith("top") ? "left bottom" : "left top",
           }}
         >
           <Paper
@@ -251,19 +283,27 @@ export const TraceFiltersDrawer: React.FC<TraceFiltersDrawerProps> = ({
                 <CloseIcon size={18} />
               </IconButton>
             </Stack>
-            {/* Two columns; stacks on narrow windows, and scrolls only if the window is short. */}
+            {/* Status and time across the top, then two columns that stack on narrow windows;
+                scrolls only if the window is short. */}
             <Stack
-              direction={{ xs: "column", sm: "row" }}
-              spacing={3}
-              divider={<Divider orientation="vertical" flexItem />}
+              spacing={2.5}
+              divider={<Divider flexItem />}
               sx={{ flex: 1, minHeight: 0, overflowY: "auto", px: 2.5, py: 2 }}
             >
-              <Stack spacing={2.5} divider={<Divider flexItem />} sx={{ flex: 1, minWidth: 0 }}>
-                <PerformanceSection {...sectionProps} />
-                <ConversationSection {...sectionProps} />
-              </Stack>
-              <Stack spacing={2.5} divider={<Divider flexItem />} sx={{ flex: 1, minWidth: 0 }}>
-                <ModelToolsSection {...sectionProps} />
+              <StatusSection {...sectionProps} />
+              <TimeSection {...sectionProps} />
+              <Stack
+                direction={{ xs: "column", sm: "row" }}
+                spacing={3}
+                divider={<Divider orientation="vertical" flexItem />}
+              >
+                <Stack spacing={2.5} divider={<Divider flexItem />} sx={{ flex: 1, minWidth: 0 }}>
+                  <PerformanceSection {...sectionProps} />
+                  <ConversationSection {...sectionProps} />
+                </Stack>
+                <Stack spacing={2.5} divider={<Divider flexItem />} sx={{ flex: 1, minWidth: 0 }}>
+                  <ModelToolsSection {...sectionProps} />
+                </Stack>
               </Stack>
             </Stack>
             <Stack

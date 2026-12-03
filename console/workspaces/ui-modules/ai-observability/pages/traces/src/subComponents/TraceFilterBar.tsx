@@ -18,14 +18,7 @@
 
 import React, { useState } from "react";
 import type { TraceFilters } from "@agent-management-platform/types";
-import {
-  Box,
-  Button,
-  ButtonGroup,
-  Stack,
-  ToggleButton,
-  ToggleButtonGroup,
-} from "@wso2/oxygen-ui";
+import { Box, Button, ButtonGroup, Stack } from "@wso2/oxygen-ui";
 import { ListFilter, X as RemoveIcon } from "@wso2/oxygen-ui-icons-react";
 import {
   EMPTY_DRAFT,
@@ -36,48 +29,32 @@ import {
   draftWithout,
   traceFilterChips,
 } from "../traceFilters";
+import { DEFAULT_TRACE_TIME, type TraceTime, appliedTime } from "../traceTime";
 import { TraceIdSearch } from "./TraceIdSearch";
 import { TRACE_FILTERS_DRAWER_ID, TraceFiltersDrawer } from "./TraceFiltersDrawer";
 
 export interface TraceFilterBarProps {
   filters: TraceFilters;
-  onChange: (filters: TraceFilters) => void;
+  /** The list's time window. */
+  time: TraceTime;
+  /** Takes the filters and the window together, so one change writes both. */
+  onChange: (filters: TraceFilters, time: TraceTime) => void;
   /** Whether the Filters drawer is open. */
   open: boolean;
   onOpenChange: (open: boolean) => void;
   /** Opens one trace by ID; the field shows only when this is set. */
   onTraceSearch?: (traceId: string) => void;
+  /** List tools after the trace ID field, such as Columns and Export. */
+  actions?: React.ReactNode;
   /** The list below the bar. */
   children?: React.ReactNode;
 }
 
-interface StatusToggleProps {
-  value?: TraceFilters["status"];
-  onChange: (value?: TraceFilters["status"]) => void;
-}
-
-/** All, Errors or Success; applies straight away. */
-const StatusToggle: React.FC<StatusToggleProps> = ({ value, onChange }) => (
-  <ToggleButtonGroup
-    exclusive
-    size="small"
-    value={value ?? "all"}
-    aria-label="Status"
-    onChange={(_, next: string | null) => {
-      if (next !== null) onChange(next === "error" || next === "ok" ? next : undefined);
-    }}
-    sx={{ "& .MuiToggleButton-root": { px: 1.75, textTransform: "none" } }}
-  >
-    <ToggleButton value="all">All</ToggleButton>
-    <ToggleButton value="error">Errors</ToggleButton>
-    <ToggleButton value="ok">Success</ToggleButton>
-  </ToggleButtonGroup>
-);
-
 interface FilterChipProps {
   chip: TraceFilterChip;
   onOpen: () => void;
-  onRemove: () => void;
+  /** Leaves out the × when unset. */
+  onRemove?: () => void;
 }
 
 /** The filter's name and value, which open the drawer, and an × that removes it. */
@@ -105,60 +82,69 @@ const FilterChip: React.FC<FilterChipProps> = ({ chip, onOpen, onRemove }) => (
         {chip.value}
       </Box>
     </Button>
-    <Button aria-label={`Remove ${chip.label}`} onClick={onRemove} sx={{ minWidth: 0, px: 0.75 }}>
-      <RemoveIcon size={14} />
-    </Button>
+    {onRemove && (
+      <Button aria-label={`Remove ${chip.label}`} onClick={onRemove} sx={{ minWidth: 0, px: 0.75 }}>
+        <RemoveIcon size={14} />
+      </Button>
+    )}
   </ButtonGroup>
 );
 
-/** Status toggle and chips on the left, trace ID search and Filters fixed on the right. */
+/** Filters and chips on the left; trace ID search and the list tools fixed on the right. */
 export const TraceFilterBar: React.FC<TraceFilterBarProps> = ({
   filters,
+  time,
   onChange,
   open,
   onOpenChange,
   onTraceSearch,
+  actions,
   children,
 }) => {
-  const [draft, setDraft] = useState<TraceFilterDraft>(() => draftFrom(filters));
+  const [draft, setDraft] = useState<TraceFilterDraft>(() => draftFrom(filters, time));
   const [filtersButton, setFiltersButton] = useState<HTMLButtonElement | null>(null);
-  // Status has the toggle, so it gets no chip.
-  const chips = traceFilterChips(filters).filter((c) => c.key !== "status");
+  const chips = traceFilterChips(filters, time);
 
-  /** Opens the drawer on the URL's filters; an open drawer keeps its draft. */
+  /** Opens the drawer on the URL's filters and window; an open drawer keeps its draft. */
   const openDrawer = () => {
     if (open) return;
-    setDraft(draftFrom(filters));
+    setDraft(draftFrom(filters, time));
     onOpenChange(true);
   };
-  /** Clears the chip's filters, in the URL and in an open drawer's draft. */
+  /** Clears the chip's filters, or resets the window, in the URL and in an open drawer's draft. */
   const remove = (chip: TraceFilterChip) => {
+    if (chip.key === "time") {
+      onChange(filters, DEFAULT_TRACE_TIME);
+      setDraft((d) => ({ ...d, time: DEFAULT_TRACE_TIME }));
+      return;
+    }
     const keys = [chip.key, ...(chip.alsoClears ?? [])];
     const next = { ...filters };
     for (const key of keys) delete next[key];
-    onChange(next);
+    onChange(next, time);
     setDraft((d) => draftWithout(d, keys));
   };
-  /** Clears every filter, status included, and the draft. */
+  /** Clears every filter, status included, resets the window, and the draft. */
   const clearAll = () => {
-    onChange({});
+    onChange({}, DEFAULT_TRACE_TIME);
     setDraft(EMPTY_DRAFT);
   };
   /** Applies the draft in one change and closes the drawer. */
   const apply = () => {
-    onChange(appliedFilters(draft, filters.status));
+    onChange(appliedFilters(draft), appliedTime(draft.time));
     onOpenChange(false);
   };
 
   return (
     <>
-      {/* Search and Filters float right on the first line; chips that don't fit wrap below,
-          across the full width, so the Filters button never moves. */}
+      {/* Search and the list tools float right on the first line; chips that don't fit wrap
+          below, across the full width, so neither Filters nor the right group moves. */}
       <Box
         sx={{
           display: "flow-root",
           mb: 1,
-          "& > *": { display: "inline-flex", verticalAlign: "middle", mr: 1, mb: 1 },
+          // && outranks ButtonBase's margin reset, so buttons and chips share one middle.
+          "&& > *": { display: "inline-flex", verticalAlign: "middle", mr: 1, mb: 1 },
         }}
       >
         <Stack
@@ -170,32 +156,29 @@ export const TraceFilterBar: React.FC<TraceFilterBarProps> = ({
           sx={{ float: "right", maxWidth: "100%", minWidth: 0, "&&": { mr: 0, ml: 1 } }}
         >
           {onTraceSearch && <TraceIdSearch onSearch={onTraceSearch} />}
-          <Button
-            ref={setFiltersButton}
-            variant="outlined"
-            color="inherit"
-            startIcon={<ListFilter size={16} />}
-            aria-expanded={open}
-            aria-controls={TRACE_FILTERS_DRAWER_ID}
-            onClick={() => (open ? onOpenChange(false) : openDrawer())}
-            sx={{ textTransform: "none", borderColor: "divider" }}
-          >
-            Advanced filters
-          </Button>
+          {actions}
         </Stack>
-        <StatusToggle
-          value={filters.status}
-          onChange={(status) => onChange({ ...filters, status })}
-        />
+        <Button
+          ref={setFiltersButton}
+          variant="outlined"
+          color="inherit"
+          startIcon={<ListFilter size={16} />}
+          aria-expanded={open}
+          aria-controls={TRACE_FILTERS_DRAWER_ID}
+          onClick={() => (open ? onOpenChange(false) : openDrawer())}
+          sx={{ textTransform: "none", borderColor: "divider" }}
+        >
+          Filters
+        </Button>
         {chips.map((chip) => (
           <FilterChip
             key={chip.key}
             chip={chip}
             onOpen={openDrawer}
-            onRemove={() => remove(chip)}
+            onRemove={chip.fixed ? undefined : () => remove(chip)}
           />
         ))}
-        {chips.length + (filters.status ? 1 : 0) >= 2 && (
+        {chips.filter((c) => !c.fixed).length >= 2 && (
           <Button size="small" variant="text" onClick={clearAll}>
             Clear all
           </Button>

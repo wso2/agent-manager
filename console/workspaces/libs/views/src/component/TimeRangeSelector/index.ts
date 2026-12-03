@@ -17,3 +17,4 @@
  */
 
 export * from "./TimeRangeSelector";
+export * from "./customTimeRange";

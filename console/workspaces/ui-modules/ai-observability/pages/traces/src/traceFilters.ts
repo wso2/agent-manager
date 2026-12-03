@@ -17,6 +17,15 @@
  */
 
 import type { TraceFilters, TraceMissingField } from "@agent-management-platform/types";
+import {
+  DEFAULT_TRACE_TIME,
+  type TraceTime,
+  type TraceTimeDraft,
+  sameTraceTime,
+  timeDraftError,
+  timeDraftFrom,
+  traceTimeText,
+} from "./traceTime";
 
 export type TraceFilterKey = keyof TraceFilters;
 type NumericFilterKey = "minDurationMs" | "minTokens" | "minSpanCount";
@@ -117,7 +126,7 @@ export function withTraceFilters(
 }
 
 export interface TraceFilterChip {
-  key: TraceFilterKey;
+  key: TraceFilterKey | "time";
   // The whole chip, e.g. "Latency ≥ 5s"; used for the title and the × label.
   label: string;
   // The filter's name and value, shown apart: "Latency" and "≥ 5s".
@@ -125,10 +134,12 @@ export interface TraceFilterChip {
   value: string;
   // Other filters the chip's × clears with key.
   alsoClears?: TraceFilterKey[];
+  // No ×: the time chip at the default window.
+  fixed?: boolean;
 }
 
-// One human-readable chip per set filter, in TRACE_FILTER_KEYS order.
-export function traceFilterChips(filters: TraceFilters): TraceFilterChip[] {
+// One human-readable chip per set filter, in TRACE_FILTER_KEYS order, with time after status.
+export function traceFilterChips(filters: TraceFilters, time?: TraceTime): TraceFilterChip[] {
   const chips: TraceFilterChip[] = [];
   /** Adds a chip; label defaults to "name value". */
   const add = (key: TraceFilterKey, name: string, value: string, label = `${name} ${value}`) =>
@@ -136,6 +147,16 @@ export function traceFilterChips(filters: TraceFilters): TraceFilterChip[] {
   if (filters.status) {
     const status = filters.status === "error" ? "Error" : "Success";
     add("status", "Status", status, `Status: ${status}`);
+  }
+  if (time) {
+    const value = traceTimeText(time);
+    chips.push({
+      key: "time",
+      label: `Time: ${value}`,
+      name: "Time",
+      value,
+      fixed: sameTraceTime(time, DEFAULT_TRACE_TIME),
+    });
   }
   if (filters.minDurationMs !== undefined) {
     add("minDurationMs", "Latency", `≥ ${formatLatency(filters.minDurationMs)}`);
@@ -220,20 +241,22 @@ export const THRESHOLDS: Record<ThresholdKey, ThresholdSpec> = {
 
 // The drawer's edits, applied together by Filter.
 export interface TraceFilterDraft {
-  // Every filter but status; text stays untrimmed until applied.
+  // Every filter, status included; text stays untrimmed until applied.
   filters: TraceFilters;
   // Raw text of each threshold set to Custom.
   custom: Partial<Record<ThresholdKey, string>>;
+  time: TraceTimeDraft;
 }
 
-export const EMPTY_DRAFT: TraceFilterDraft = { filters: {}, custom: {} };
+// All statuses over the last hour, with no other filter.
+export const EMPTY_DRAFT: TraceFilterDraft = { filters: {}, custom: {}, time: DEFAULT_TRACE_TIME };
 
-/** A draft holding the filters, without status, which the toggle owns. */
-export function draftFrom(filters: TraceFilters): TraceFilterDraft {
-  const rest = { ...filters };
-  delete rest.status;
-  return { filters: rest, custom: {} };
-}
+/** A draft of the applied filters and time window. */
+export const draftFrom = (filters: TraceFilters, time: TraceTime): TraceFilterDraft => ({
+  filters: { ...filters },
+  custom: {},
+  time: timeDraftFrom(time),
+});
 
 /** The draft without keys, in its filters and its custom values. */
 export function draftWithout(draft: TraceFilterDraft, keys: TraceFilterKey[]): TraceFilterDraft {
@@ -243,7 +266,7 @@ export function draftWithout(draft: TraceFilterDraft, keys: TraceFilterKey[]): T
     delete filters[key];
     delete custom[key as ThresholdKey];
   }
-  return { filters, custom };
+  return { ...draft, filters, custom };
 }
 
 /** The threshold's value in the draft: its parsed custom value when set to Custom. */
@@ -259,16 +282,14 @@ export function customError(draft: TraceFilterDraft, key: ThresholdKey): string 
   return THRESHOLDS[key].invalidHint;
 }
 
-/** Whether every custom value in the draft can apply. */
+/** Whether every custom value in the draft, the time window included, can apply. */
 export const isDraftValid = (draft: TraceFilterDraft) =>
-  (Object.keys(draft.custom) as ThresholdKey[]).every((key) => !customError(draft, key));
+  (Object.keys(draft.custom) as ThresholdKey[]).every((key) => !customError(draft, key)) &&
+  !timeDraftError(draft.time);
 
-/** The filters Filter applies: the draft's, with custom values parsed, text trimmed, and status. */
-export function appliedFilters(
-  draft: TraceFilterDraft,
-  status: TraceFilters["status"],
-): TraceFilters {
-  const next: TraceFilters = { ...draft.filters, status };
+/** The filters Filter applies: the draft's, with custom values parsed and text trimmed. */
+export function appliedFilters(draft: TraceFilterDraft): TraceFilters {
+  const next: TraceFilters = { ...draft.filters };
   for (const key of Object.keys(draft.custom) as ThresholdKey[]) {
     next[key] = draftThreshold(draft, key);
   }

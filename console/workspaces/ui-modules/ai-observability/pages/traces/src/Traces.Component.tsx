@@ -23,8 +23,6 @@ import {
   DrawerHeader,
   DrawerWrapper,
   PageLayout,
-  TIME_RANGE_OPTIONS,
-  TimeRangeSelector,
   useTimeRangeParams,
 } from "@agent-management-platform/views";
 import { useParams, useSearchParams } from "react-router-dom";
@@ -57,6 +55,7 @@ import {
   TracesView,
 } from "./subComponents";
 import { parseTraceFilters, withTraceFilters } from "./traceFilters";
+import { type TraceTime, sameTraceTime, withTraceTime } from "./traceTime";
 import { type TraceColumn, parseTraceColumns, withTraceColumns } from "./traceColumns";
 import {
   Alert,
@@ -64,7 +63,6 @@ import {
   CircularProgress,
   IconButton,
   Snackbar,
-  Stack,
 } from "@wso2/oxygen-ui";
 
 // Warning lines for an export file that may be partial, or null when it is complete.
@@ -131,12 +129,10 @@ export const TracesComponent: React.FC = () => {
   const [exportWarning, setExportWarning] = useState<string[] | null>(null);
   const [drawerFullscreen, setDrawerFullscreen] = useState(false);
 
-  const {
-    customStartTime,
-    customEndTime,
-    hasCustomRange,
-    handleCustomRangeApply,
-  } = useTimeRangeParams(searchParams, setSearchParams);
+  const { customStartTime, customEndTime, hasCustomRange } = useTimeRangeParams(
+    searchParams,
+    setSearchParams,
+  );
 
   const timeRange = useMemo(
     () =>
@@ -148,6 +144,14 @@ export const TracesComponent: React.FC = () => {
           ? (searchParams.get("timeRange") as TraceListTimeRange)
           : TraceListTimeRange.ONE_HOUR,
     [searchParams, hasCustomRange],
+  );
+
+  const time = useMemo<TraceTime>(
+    () =>
+      hasCustomRange
+        ? { start: customStartTime!, end: customEndTime! }
+        : { preset: timeRange ?? TraceListTimeRange.ONE_HOUR },
+    [hasCustomRange, customStartTime, customEndTime, timeRange],
   );
 
   const limit = useMemo(() => {
@@ -229,18 +233,20 @@ export const TracesComponent: React.FC = () => {
     setDrawerFullscreen(false);
   }, [searchParams, setSearchParams]);
 
-  // Set on a filter change; holds the list shown before it so the check waits for the new one.
+  // Set on a filter or time change; holds the old list so the check waits for the new one.
   const selectionCheckRef = useRef<{ staleData: typeof traceData } | null>(null);
 
-  /** Writes the filters to the URL and rechecks the open trace once the new list loads. */
+  /** Writes filters and window in one URL update; rechecks the open trace on the new list. */
   const handleFiltersChange = useCallback(
-    (nextFilters: TraceFilters) => {
-      const next = withTraceFilters(searchParams, nextFilters);
-      if (JSON.stringify(parseTraceFilters(next)) === JSON.stringify(filters)) return;
+    (nextFilters: TraceFilters, nextTime: TraceTime = time) => {
+      const timeChanged = !sameTraceTime(nextTime, time);
+      let next = withTraceFilters(searchParams, nextFilters);
+      if (timeChanged) next = withTraceTime(next, nextTime);
+      else if (JSON.stringify(parseTraceFilters(next)) === JSON.stringify(filters)) return;
       selectionCheckRef.current = selectedTrace ? { staleData: traceData } : null;
       setSearchParams(next);
     },
-    [searchParams, setSearchParams, filters, selectedTrace, traceData],
+    [searchParams, setSearchParams, filters, time, selectedTrace, traceData],
   );
 
   /** Filters the list to one conversation. */
@@ -342,17 +348,6 @@ export const TracesComponent: React.FC = () => {
     track,
   ]);
 
-  const handleTimeRangeChange = useCallback(
-    (newTimeRange: string) => {
-      const next = new URLSearchParams(searchParams);
-      next.set("timeRange", newTimeRange as TraceListTimeRange);
-      next.delete("startTime");
-      next.delete("endTime");
-      setSearchParams(next);
-    },
-    [searchParams, setSearchParams],
-  );
-
   const handleSortOrderChange = useCallback(
     (newSortOrder: "asc" | "desc") => {
       const next = new URLSearchParams(searchParams);
@@ -397,72 +392,41 @@ export const TracesComponent: React.FC = () => {
       <PageLayout
         title="Traces"
         disableIcon
-        actions={
-          <Stack
-            direction="row"
-            spacing={2}
-            alignItems="center"
-            flexWrap="wrap"
-          >
-            <EnvironmentSelector />
-            <TimeRangeSelector
-              preset={timeRange}
-              customStart={customStartTime}
-              customEnd={customEndTime}
-              options={TIME_RANGE_OPTIONS}
-              onPresetChange={handleTimeRangeChange}
-              onCustomRangeApply={handleCustomRangeApply}
-            />
-
-            <TraceColumnsMenu
-              visibleColumns={visibleColumns}
-              onChange={handleColumnsChange}
-            />
-
-            {/* Refresh Button */}
-            <IconButton
-              size="small"
-              disabled={isRefetching}
-              onClick={handleRefresh}
-              aria-label="Refresh"
-            >
-              {isRefetching ? (
-                <CircularProgress size={16} />
-              ) : (
-                <RefreshCcw size={16} />
-              )}
-            </IconButton>
-
-            {/* Export Button */}
-            <Button
-              size="small"
-              variant="outlined"
-              startIcon={
-                isExporting ? (
-                  <CircularProgress size={16} />
-                ) : (
-                  <Download size={16} />
-                )
-              }
-              onClick={handleExportTraces}
-              disabled={
-                isExporting ||
-                prereqsPending ||
-                isLoading ||
-                (traceData?.traces ?? []).length === 0
-              }
-            >
-              Export
-            </Button>
-          </Stack>
-        }
+        actions={<EnvironmentSelector />}
       >
         <TraceFilterBar
           filters={filters}
+          time={time}
           onChange={handleFiltersChange}
           open={filtersOpen && !selectedTrace}
           onOpenChange={setFiltersOpen}
           onTraceSearch={handleTraceSelect}
+          actions={
+            <>
+              <TraceColumnsMenu visibleColumns={visibleColumns} onChange={handleColumnsChange} />
+              <IconButton
+                size="small"
+                disabled={isRefetching}
+                onClick={handleRefresh}
+                aria-label="Refresh"
+              >
+                {isRefetching ? <CircularProgress size={16} /> : <RefreshCcw size={16} />}
+              </IconButton>
+              <Button
+                variant="outlined"
+                startIcon={isExporting ? <CircularProgress size={16} /> : <Download size={16} />}
+                onClick={handleExportTraces}
+                disabled={
+                  isExporting ||
+                  prereqsPending ||
+                  isLoading ||
+                  (traceData?.traces ?? []).length === 0
+                }
+              >
+                Export
+              </Button>
+            </>
+          }
         >
           <TracesView
             traces={traceData?.traces ?? []}
