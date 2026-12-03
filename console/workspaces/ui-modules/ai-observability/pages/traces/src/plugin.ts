@@ -20,7 +20,7 @@
 // the page components: they are reached only through the dynamic import() in
 // `load`, which keeps them in their own chunk.
 import type { ComponentType } from "react";
-import { Workflow } from "@wso2/oxygen-ui-icons-react";
+import { Activity, Workflow } from "@wso2/oxygen-ui-icons-react";
 import {
   absoluteRouteMap,
   PLUGIN_API_VERSION,
@@ -29,7 +29,9 @@ import {
   type PluginManifest,
 } from "@agent-management-platform/types";
 import { useUIManifest } from "@agent-management-platform/api-client";
+import { comingSoon } from "@agent-management-platform/views";
 
+const orgNav = absoluteRouteMap.children.org.children;
 const observability =
   absoluteRouteMap.children.org.children.projects.children.agents.children
     .environment.children.observability;
@@ -50,6 +52,30 @@ export const tracesPlugin: PluginManifest = {
   name: "Traces",
   apiVersion: PLUGIN_API_VERSION,
   contributions: [
+    {
+      // No org-wide Traces page yet: a "Coming soon" page behind a locked menu item.
+      // While this plugin is off, the item instead says what to turn on.
+      type: "route",
+      id: "org-coming-soon-page",
+      placeholder: true,
+      level: "org",
+      path: orgNav.traces.path,
+      // Imported statically: the shell already loads the views library, and a dynamic
+      // import() of that whole library splits it into chunks that load in a cycle.
+      load: () => Promise.resolve({ default: comingSoon("Traces") }),
+    },
+    {
+      type: "nav-item",
+      id: "org-coming-soon-nav",
+      placeholder: true,
+      level: "org",
+      section: "observability",
+      order: 20,
+      label: "Traces",
+      icon: Activity,
+      route: orgNav.traces,
+      locked: true,
+    },
     {
       // Agent overview, per environment: recent traces and latency.
       type: "panel",

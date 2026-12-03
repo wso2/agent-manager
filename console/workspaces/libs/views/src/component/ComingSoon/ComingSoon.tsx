@@ -18,7 +18,8 @@
 
 import type { ComponentType } from "react";
 import { Rocket } from "@wso2/oxygen-ui-icons-react";
-import { NoDataFound, PageLayout } from "@agent-management-platform/views";
+import { NoDataFound } from "../NoDataFound";
+import { PageLayout } from "../PageLayout";
 
 export interface ComingSoonPageProps {
   title: string;

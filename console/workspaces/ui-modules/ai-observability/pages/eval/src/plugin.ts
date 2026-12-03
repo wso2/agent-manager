@@ -29,6 +29,7 @@ import {
   type PluginManifest,
   type ResourceSummaryState,
 } from "@agent-management-platform/types";
+import { comingSoon } from "@agent-management-platform/views";
 import { generatePath, useParams } from "react-router-dom";
 import { useListEvaluators } from "@agent-management-platform/api-client";
 
@@ -138,6 +139,30 @@ export const evalPlugin: PluginManifest = {
       icon: Code,
       route: orgNav.evaluators,
       useActivation: () => useFeatureAccess("evaluator_read"),
+    },
+    {
+      // No org-wide Monitors page yet: a "Coming soon" page behind a locked menu item.
+      // While this plugin is off, the item instead says what to turn on.
+      type: "route",
+      id: "org-coming-soon-page",
+      placeholder: true,
+      level: "org",
+      path: orgNav.monitors.path,
+      // Imported statically: the shell already loads the views library, and a dynamic
+      // import() of that whole library splits it into chunks that load in a cycle.
+      load: () => Promise.resolve({ default: comingSoon("Monitors") }),
+    },
+    {
+      type: "nav-item",
+      id: "org-coming-soon-nav",
+      placeholder: true,
+      level: "org",
+      section: "evaluation",
+      order: 20,
+      label: "Monitors",
+      icon: MonitorCheck,
+      route: orgNav.monitors,
+      locked: true,
     },
     {
       type: "agent-tab",

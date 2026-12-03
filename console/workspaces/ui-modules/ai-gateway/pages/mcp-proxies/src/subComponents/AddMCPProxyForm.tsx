@@ -179,12 +179,15 @@ export function AddMCPProxyForm({ onCancel }: AddMCPProxyFormProps) {
       })(),
     };
 
-    await createMCPProxy.mutateAsync({ params: { orgName: orgId }, body });
+    const created = await createMCPProxy.mutateAsync({ params: { orgName: orgId }, body });
+    // Land inside the server that was just registered, not back on the listing.
+    const proxyId = created?.id ?? body.id;
+    const mcpProxies = absoluteRouteMap.children.org.children.mcpProxies;
     allowNavigation(() =>
       navigate(
-        generatePath(absoluteRouteMap.children.org.children.mcpProxies.path, {
-          orgId,
-        }),
+        proxyId
+          ? generatePath(mcpProxies.children.view.path, { orgId, proxyId })
+          : generatePath(mcpProxies.path, { orgId }),
       ),
     );
   }, [

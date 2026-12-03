@@ -169,7 +169,7 @@ const coreModule: UIModuleManifest = {
   ],
 };
 
-// A non-core module the server manifest leaves out contributes nothing.
+// A non-core module the server manifest leaves out: its menu items stay, locked.
 const offModule: UIModuleManifest = {
   id: "observability",
   name: "Observability",
@@ -301,12 +301,22 @@ describe("OxygenLayout navigation", () => {
     expect(screen.queryByText("Agents")).not.toBeInTheDocument();
   });
 
-  it("hides nav items the user may not see and modules that are off", () => {
+  it("hides nav items the user may not see", () => {
     mocks.canManageSecrets = false;
     renderAt("/org/acme/overview");
     expect(screen.getByText("Gateways")).toBeInTheDocument();
     expect(screen.queryByText("Secrets")).not.toBeInTheDocument();
-    expect(screen.queryByText("Traces")).not.toBeInTheDocument();
+  });
+
+  it("keeps the items of a module that is off, locked and asking for the module", async () => {
+    renderAt("/org/acme/overview");
+    // Not a link: the item opens the dialog, not /traces.
+    expect(screen.queryByRole("link", { name: /Traces/ })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByText("Traces"));
+    expect(
+      await screen.findByRole("dialog", { name: "Traces requires the Observability module" }),
+    ).toBeInTheDocument();
+    expect(screen.getByTestId("where")).toHaveTextContent("/org/acme/overview");
   });
 
   it("keeps the same menu inside a project, adding its project items", () => {
@@ -497,12 +507,12 @@ describe("OxygenLayout navigation", () => {
     fireEvent.click(screen.getByText("Groups"));
 
     const dialog = await screen.findByRole("dialog", {
-      name: "Groups needs the Agent Identity module",
+      name: "Groups requires the Agent Identity module",
     });
     expect(screen.getByTestId("where")).toHaveTextContent("/org/acme/overview");
-    expect(within(dialog).getByText(/turned on in the server's configuration/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/enable it in the server configuration/)).toBeInTheDocument();
     // Everything the module adds.
-    expect(within(dialog).getByText("Agent Identity adds")).toBeInTheDocument();
+    expect(within(dialog).getByText("Included with Agent Identity")).toBeInTheDocument();
     for (const label of ["Groups", "Roles"]) {
       expect(within(dialog).getByText(label, { selector: ".MuiChip-label" })).toBeInTheDocument();
     }

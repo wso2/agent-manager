@@ -127,10 +127,12 @@ export function TopNavigation() {
 
     // Create pages return to where they were opened from, so the link is
     // followed in code with the current location as router state.
+    // A switcher is for moving to a resource, so the one just created is opened;
+    // Cancel still returns here.
     const openCreatePage =
       (href: string) => (event: { preventDefault: () => void }) => {
         event.preventDefault();
-        navigate(href, { state: returnToState(location) });
+        navigate(href, { state: { ...returnToState(location), openCreated: true } });
       };
 
     if (projects?.list && orgId) {

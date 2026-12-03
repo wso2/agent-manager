@@ -30,7 +30,14 @@ import {
   Typography,
 } from "@wso2/oxygen-ui";
 import { ExternalLink, Lock, X } from "@wso2/oxygen-ui-icons-react";
+import { Link as RouterLink } from "react-router-dom";
 import { globalConfig } from "@agent-management-platform/types";
+import {
+  moduleDocsLabel,
+  moduleRequiredText,
+  moduleRequiredTitle,
+  type ModuleRequiredReason,
+} from "./messages";
 
 export interface ModuleRequiredDialogProps {
   /** The item the user chose, e.g. "Groups"; null keeps the dialog closed. */
@@ -41,12 +48,19 @@ export interface ModuleRequiredDialogProps {
   adds: string[];
   /** Docs page on enabling the module, appended to docsUrl; the docs home if unset. */
   docsPath?: string;
+  /** Why the module's pages are missing. Defaults to "not-enabled". */
+  reason?: ModuleRequiredReason;
+  /** The module's setup page (an in-app path), offered in place of the docs link. */
+  setupHref?: string;
+  /** Which of `adds` the user chose, to make it stand out. Defaults to `itemLabel`. */
+  highlight?: string;
   onClose: () => void;
 }
 
 /**
- * Explains that a sidebar item's feature comes from a server module that isn't turned
- * on: an administrator enables it in the server's configuration. Links to the docs.
+ * Explains that a sidebar item's feature comes from a module that isn't turned on (an
+ * administrator enables it in the server's configuration) or isn't installed. Links to
+ * the docs, or to the module's setup page.
  */
 export function ModuleRequiredDialog(props: ModuleRequiredDialogProps) {
   const open = props.itemLabel !== null;
@@ -56,9 +70,11 @@ export function ModuleRequiredDialog(props: ModuleRequiredDialogProps) {
   useEffect(() => {
     if (open) lastShown.current = props;
   });
-  const { itemLabel, module, adds, docsPath } = open ? props : lastShown.current;
+  const { itemLabel, module, adds, docsPath, reason = "not-enabled", setupHref, highlight } =
+    open ? props : lastShown.current;
   const { onClose } = props;
-  const docsHref = globalConfig?.docsUrl
+  const docsLabel = moduleDocsLabel(reason, module);
+  const docsHref = globalConfig?.docsUrl && docsLabel
     ? `${globalConfig.docsUrl.replace(/\/+$/, "")}${docsPath ?? "/"}`
     : undefined;
   const titleId = useId();
@@ -71,84 +87,131 @@ export function ModuleRequiredDialog(props: ModuleRequiredDialogProps) {
       fullWidth
       aria-labelledby={titleId}
     >
-      <DialogContent sx={{ p: 3 }}>
-        <Stack direction="row" spacing={2.5} alignItems="flex-start">
+      {/* Scrolls when the window is short; only the hero clips its rings. */}
+      <DialogContent sx={{ p: 0, position: "relative" }}>
+        <IconButton
+          aria-label="Close"
+          onClick={onClose}
+          size="small"
+          sx={{ position: "absolute", top: 12, right: 12, zIndex: 1 }}
+        >
+          <X size={18} />
+        </IconButton>
+
+        {/* Hero: the lock in a glow of the brand colour, over faint rings. */}
+        <Box
+          aria-hidden
+          sx={(theme) => ({
+            position: "relative",
+            overflow: "hidden",
+            height: 176,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            background:
+              `radial-gradient(ellipse 70% 120% at 50% 0%, ` +
+              `${alpha(theme.palette.primary.main, 0.28)}, transparent 70%)`,
+          })}
+        >
+          {[224, 152].map((size) => (
+            <Box
+              key={size}
+              sx={(theme) => ({
+                position: "absolute",
+                width: size,
+                height: size,
+                borderRadius: "50%",
+                border: `1px solid ${alpha(theme.palette.primary.main, size > 200 ? 0.1 : 0.18)}`,
+              })}
+            />
+          ))}
           <Box
             sx={(theme) => ({
-              width: 48,
-              height: 48,
-              flexShrink: 0,
+              position: "relative",
+              width: 80,
+              height: 80,
               display: "flex",
               alignItems: "center",
               justifyContent: "center",
-              borderRadius: "12px",
-              color: "primary.main",
-              bgcolor: alpha(theme.palette.primary.main, 0.12),
+              borderRadius: "24px",
+              color: "primary.contrastText",
+              bgcolor: "primary.main",
+              boxShadow:
+                `0 0 0 8px ${alpha(theme.palette.primary.main, 0.14)}, ` +
+                `0 16px 48px ${alpha(theme.palette.primary.main, 0.45)}`,
             })}
           >
-            <Lock size={22} />
+            <Lock size={34} />
           </Box>
-          <Box sx={{ flex: 1, minWidth: 0 }}>
-            <Typography id={titleId} variant="h5" component="h2">
-              {itemLabel} needs the {module} module
-            </Typography>
-            <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
-              {/* A server-wide module: the step is the server's configuration, which the
-                  docs link explains. A module an org admin turns on would instead point to
-                  the org's Settings page (see PluginNavRequirement). */}
-              The {module} module is turned on in the server&apos;s configuration, which an
-              administrator of this deployment manages. Once it&apos;s on, {itemLabel} opens
-              straight away.
-            </Typography>
-          </Box>
-          <IconButton aria-label="Close" onClick={onClose} size="small" sx={{ mt: -0.5 }}>
-            <X size={18} />
-          </IconButton>
+        </Box>
+
+        <Stack alignItems="center" spacing={1.5} sx={{ px: { xs: 3, sm: 6 }, pb: 1, textAlign: "center" }}>
+          <Typography
+            variant="caption"
+            sx={{
+              color: "primary.main",
+              textTransform: "uppercase",
+              letterSpacing: "0.12em",
+              fontWeight: 600,
+            }}
+          >
+            {module} module
+          </Typography>
+          <Typography id={titleId} variant="h4" component="h2" sx={{ fontWeight: 600 }}>
+            {moduleRequiredTitle(reason, module, itemLabel)}
+          </Typography>
+          <Typography variant="body1" color="text.secondary">
+            {/* A module an org admin turns on would instead point to the org's Settings
+                page (see PluginNavRequirement). */}
+            {moduleRequiredText(reason, module, itemLabel)}
+          </Typography>
         </Stack>
 
         {adds.length > 0 && (
-          <Box
-            sx={{
-              mt: 3,
-              p: 2,
-              border: 1,
-              borderColor: "divider",
-              borderRadius: "12px",
-              bgcolor: "action.hover",
-            }}
-          >
+          <Stack alignItems="center" spacing={1.5} sx={{ px: { xs: 3, sm: 6 }, pt: 3 }}>
             <Typography
               variant="caption"
               color="text.secondary"
               sx={{ textTransform: "uppercase", letterSpacing: "0.08em", fontWeight: 500 }}
             >
-              {module} adds
+              Included with {module}
             </Typography>
-            <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" sx={{ mt: 1 }}>
+            <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" justifyContent="center">
               {adds.map((label) => (
-                <Chip key={label} label={label} variant="outlined" />
+                // The item the user chose stands out among what the module brings.
+                <Chip
+                  key={label}
+                  label={label}
+                  variant="outlined"
+                  color={label === (highlight ?? itemLabel) ? "primary" : "default"}
+                />
               ))}
             </Stack>
-          </Box>
+          </Stack>
         )}
       </DialogContent>
-      <DialogActions sx={{ px: 3, pb: 3, pt: 0 }}>
-        {docsHref && (
+      <DialogActions sx={{ px: 3, pb: 4, pt: 4, justifyContent: "center", gap: 1 }}>
+        {/* With setup steps or docs to open, that is the next step; otherwise closing is. */}
+        <Button variant={setupHref || docsHref ? "text" : "contained"} onClick={onClose}>
+          Got it
+        </Button>
+        {setupHref && (
+          <Button component={RouterLink} to={setupHref} variant="contained" onClick={onClose}>
+            Set up {module}
+          </Button>
+        )}
+        {!setupHref && docsHref && (
           <Button
             component="a"
             href={docsHref}
             target="_blank"
             rel="noopener noreferrer"
-            variant="text"
+            variant="contained"
             endIcon={<ExternalLink size={16} />}
           >
-            How to enable {module}
+            {docsLabel}
           </Button>
         )}
-        <Box sx={{ flex: 1 }} />
-        <Button variant="contained" onClick={onClose}>
-          Got it
-        </Button>
       </DialogActions>
     </Dialog>
   );

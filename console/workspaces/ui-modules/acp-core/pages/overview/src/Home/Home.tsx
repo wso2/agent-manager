@@ -24,6 +24,7 @@ import {
   Button,
   Card,
   Chip,
+  Collapse,
   Divider,
   Form,
   PageContent,
@@ -35,6 +36,7 @@ import { Bot, Cpu, Lock, Network, Plug } from "@wso2/oxygen-ui-icons-react";
 import { useAuthHooks } from "@agent-management-platform/auth";
 import { HostingDiagram, type HostingVariant } from "./HostingDiagram";
 import { ProjectPickerDialog } from "./ProjectPickerDialog";
+import { prefersReducedMotion } from "../OrganizationOverview/motion";
 import { useListAllProjects, useListOrgAgents } from "@agent-management-platform/api-client";
 import { useResourceAccess } from "@agent-management-platform/feature-management";
 import {
@@ -426,6 +428,7 @@ export const Home: React.FC = () => {
         // TODO(docs): pass docsPath to the docs page on turning the runtime module on, once
         // the docs site publishes one; until then "How to enable" opens the docs home.
         adds={["Platform-hosted agents", "Built-in CI/CD", "Scaling"]}
+        highlight="Platform-hosted agents"
         onClose={() => setRuntimeDialogOpen(false)}
       />
       {summaries.map((summary) => (
@@ -456,7 +459,7 @@ export const Home: React.FC = () => {
         </Stack>
 
         <Card variant="outlined">
-          <Stack spacing={3} sx={{ px: { xs: 2, md: 3 }, py: 3 }}>
+          <Stack sx={{ px: { xs: 2, md: 3 }, py: 3 }}>
             <Stack spacing={1.5}>
               <Typography variant="caption" sx={sectionLabelSx}>
                 1 · What do you want to create?
@@ -481,8 +484,13 @@ export const Home: React.FC = () => {
               </Box>
             </Stack>
 
-            {kind === "agent" && (
-              <Stack spacing={1.5}>
+            {/* The section's top gap lives inside the Collapse so it animates with it. */}
+            <Collapse
+              in={kind === "agent"}
+              timeout={prefersReducedMotion() ? 0 : "auto"}
+              unmountOnExit
+            >
+              <Stack spacing={1.5} sx={{ pt: 3 }}>
                 <Typography variant="caption" sx={sectionLabelSx}>
                   2 · Who manages the runtime?
                 </Typography>
@@ -521,7 +529,7 @@ export const Home: React.FC = () => {
                   )}
                 </Box>
               </Stack>
-            )}
+            </Collapse>
           </Stack>
 
           <Divider />
