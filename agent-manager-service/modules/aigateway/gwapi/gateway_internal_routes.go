@@ -48,6 +48,9 @@ func RegisterGatewayInternalRoutes(rr InternalRouter, ctrl gwctl.GatewayInternal
 	rr.HandleFuncWithValidation("POST /deployments/fetch-batch", ctrl.FetchDeploymentBatch)
 	rr.HandleFuncWithValidation("POST /artifacts/exists", ctrl.CheckArtifactsExist)
 
+	// A gateway pushes the artifacts it created itself, as a zip.
+	rr.HandleFuncWithValidation("POST /artifacts/import-gateway-artifacts", ctrl.ImportGatewayArtifacts)
+
 	// AI applications endpoint (bulk-sync for per-consumer rate limiting)
 	rr.HandleFuncWithValidation("GET /applications", ctrl.GetApplications)
 
