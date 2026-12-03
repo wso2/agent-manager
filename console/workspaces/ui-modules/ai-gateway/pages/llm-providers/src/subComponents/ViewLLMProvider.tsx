@@ -30,7 +30,11 @@ import {
   absoluteRouteMap,
   type UpdateLLMProviderRequest,
 } from "@agent-management-platform/types";
-import { CreatedMetadata, PageLayout } from "@agent-management-platform/views";
+import {
+  CreatedMetadata,
+  FromGatewayChip,
+  PageLayout,
+} from "@agent-management-platform/views";
 import { useResourceAccess } from "@agent-management-platform/feature-management";
 import {
   Box,
@@ -170,7 +174,7 @@ export const ViewLLMProvider: React.FC = () => {
           : undefined
       }
       actions={
-        providerData && canWrite ? (
+        providerData && canWrite && !providerData.readOnly ? (
           <Button
             variant="outlined"
             size="small"
@@ -216,6 +220,7 @@ export const ViewLLMProvider: React.FC = () => {
             />
           )}
           {version && <Chip label={version} size="small" variant="outlined" />}
+          {providerData?.readOnly && <FromGatewayChip />}
         </Stack>
       }
       meta={<CreatedMetadata createdAt={providerData?.createdAt} />}
@@ -251,6 +256,7 @@ export const ViewLLMProvider: React.FC = () => {
                 onGoToDeploymentTab={() =>
                   setTabIndex(TABS.indexOf("Deployment"))
                 }
+                readOnly={Boolean(providerData?.readOnly)}
               />
             </TabPanel>
 
@@ -262,6 +268,7 @@ export const ViewLLMProvider: React.FC = () => {
                 isLoading={isLoading}
                 onUpdate={updateProvider}
                 isUpdating={isUpdating}
+                readOnly={Boolean(providerData?.readOnly)}
               />
             </TabPanel>
 
@@ -274,6 +281,7 @@ export const ViewLLMProvider: React.FC = () => {
                 isLoading={isLoading}
                 onUpdate={updateProvider}
                 isUpdating={isUpdating}
+                readOnly={Boolean(providerData?.readOnly)}
               />
             </TabPanel>
 
@@ -285,6 +293,7 @@ export const ViewLLMProvider: React.FC = () => {
                 isLoading={isLoading}
                 onUpdate={updateProvider}
                 isUpdating={isUpdating}
+                readOnly={Boolean(providerData?.readOnly)}
               />
             </TabPanel>
 
@@ -295,6 +304,7 @@ export const ViewLLMProvider: React.FC = () => {
                 isLoading={isLoading}
                 onUpdate={updateProvider}
                 isUpdating={isUpdating}
+                readOnly={Boolean(providerData?.readOnly)}
               />
             </TabPanel>
 
@@ -319,6 +329,7 @@ export const ViewLLMProvider: React.FC = () => {
                 isLoading={isLoading}
                 onUpdate={updateProvider}
                 isUpdating={isUpdating}
+                readOnly={Boolean(providerData?.readOnly)}
               />
             </TabPanel>
 
@@ -332,6 +343,7 @@ export const ViewLLMProvider: React.FC = () => {
                   providerError ? new Error(getErrorMessage(providerError)) : null}
                 onUpdate={updateProvider}
                 isUpdating={isUpdating}
+                readOnly={Boolean(providerData?.readOnly)}
               />
             </TabPanel>
 

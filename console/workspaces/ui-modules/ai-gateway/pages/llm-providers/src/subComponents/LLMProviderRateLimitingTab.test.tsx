@@ -42,7 +42,7 @@ const onUpdate = vi.fn();
 
 const renderTab = (
   providerData: LLMProviderResponse | null | undefined,
-  { path = "/org/acme/llm-providers/view/p-1", access = {} as Record<string, boolean>, isLoading = false } = {},
+  { path = "/org/acme/llm-providers/view/p-1", access = {} as Record<string, boolean>, isLoading = false, readOnly = false } = {},
 ) =>
   renderWithProviders(
     <LLMProviderRateLimitingTab
@@ -50,6 +50,7 @@ const renderTab = (
       isLoading={isLoading}
       onUpdate={onUpdate}
       isUpdating={false}
+      readOnly={readOnly}
     />,
     { path, access },
   );
@@ -289,5 +290,22 @@ describe("LLMProviderRateLimitingTab", () => {
     );
     expect(screen.queryByRole("tab", { name: "Provider Level" })).not.toBeInTheDocument();
     expect(container).not.toBeEmptyDOMElement();
+  });
+
+  const managed =
+    "Rate limiting is managed by the gateway that created this provider and is read-only here.";
+
+  it("locks rate limiting for a provider created on a gateway", () => {
+    renderTab(makeProvider(), { readOnly: true });
+    expect(screen.getByText(managed)).toBeInTheDocument();
+    expect(switches()[0]).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
+  });
+
+  it("leaves rate limiting editable when the provider is not from a gateway", () => {
+    renderTab(makeProvider(), { readOnly: false });
+    expect(screen.queryByText(managed)).not.toBeInTheDocument();
+    expect(switches()[0]).toBeEnabled();
+    expect(save()).toBeInTheDocument();
   });
 });

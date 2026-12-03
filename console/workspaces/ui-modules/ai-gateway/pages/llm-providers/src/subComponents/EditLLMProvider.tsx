@@ -36,7 +36,13 @@ import {
   LLM_PROVIDER_NAME_MAX_LENGTH,
   LLM_PROVIDER_DESCRIPTION_MAX_LENGTH,
 } from "@agent-management-platform/shared-component";
-import { PageLayout, TextInput, useFormValidation, LoadErrorNotice } from "@agent-management-platform/views";
+import {
+  GatewayManagedNotice,
+  PageLayout,
+  TextInput,
+  useFormValidation,
+  LoadErrorNotice,
+} from "@agent-management-platform/views";
 import {
   useGetLLMProvider,
   useUpdateLLMProvider,
@@ -46,6 +52,7 @@ import {
   type LLMProviderResponse,
 } from "@agent-management-platform/types";
 import { generatePath, useNavigate, useParams } from "react-router-dom";
+import { GATEWAY_MANAGED_MESSAGES } from "../utils/gatewayManaged";
 
 interface EditLLMProviderFormProps {
   provider: LLMProviderResponse;
@@ -142,6 +149,9 @@ function EditLLMProviderForm({
   return (
     <form onSubmit={handleSubmit}>
       <Stack spacing={3}>
+        {provider.readOnly && (
+          <GatewayManagedNotice message={GATEWAY_MANAGED_MESSAGES.provider} />
+        )}
         {saveError && (
           <Alert severity="error">
             <Typography variant="body2">{saveError}</Typography>
@@ -170,7 +180,7 @@ function EditLLMProviderForm({
                 placeholder="e.g., Production OpenAI"
                 error={Boolean(errors.name)}
                 helperText={errors.name}
-                disabled={isUpdating}
+                disabled={isUpdating || provider.readOnly}
               />
             </Grid>
             <Grid size={{ xs: 12, md: 12, xl: 8 }}>
@@ -190,7 +200,7 @@ function EditLLMProviderForm({
                 placeholder="Optional description"
                 error={Boolean(errors.description)}
                 helperText={errors.description}
-                disabled={isUpdating}
+                disabled={isUpdating || provider.readOnly}
               />
             </Grid>
           </Grid>
@@ -205,14 +215,16 @@ function EditLLMProviderForm({
           >
             Cancel
           </Button>
-          <Button
-            type="submit"
-            variant="contained"
-            color="primary"
-            disabled={isUpdating}
-          >
-            {isUpdating ? "Saving..." : "Save"}
-          </Button>
+          {!provider.readOnly && (
+            <Button
+              type="submit"
+              variant="contained"
+              color="primary"
+              disabled={isUpdating}
+            >
+              {isUpdating ? "Saving..." : "Save"}
+            </Button>
+          )}
         </Box>
       </Stack>
     </form>

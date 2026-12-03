@@ -29,6 +29,9 @@ import {
   type AccessControlStatus,
   useUnsavedChangesGuard,
 } from "@agent-management-platform/shared-component";
+import { Stack } from "@wso2/oxygen-ui";
+import { GatewayManagedNotice } from "@agent-management-platform/views";
+import { GATEWAY_MANAGED_MESSAGES } from "../utils/gatewayManaged";
 import { useResourceAccess } from "@agent-management-platform/feature-management";
 import { useOpenApiSpec } from "../hooks/useOpenApiSpec";
 import {
@@ -91,6 +94,8 @@ export type LLMProviderAccessControlTabProps = {
   isLoading?: boolean;
   onUpdate: (fields: UpdateLLMProviderRequest) => Promise<LLMProviderResponse>;
   isUpdating: boolean;
+  /** Provider was created on a gateway; its runtime settings are managed there. */
+  readOnly?: boolean;
 };
 
 export function LLMProviderAccessControlTab({
@@ -99,8 +104,10 @@ export function LLMProviderAccessControlTab({
   isLoading = false,
   onUpdate,
   isUpdating,
+  readOnly = false,
 }: LLMProviderAccessControlTabProps) {
   const { canWrite } = useResourceAccess("llm_provider");
+  const locked = !canWrite || readOnly;
   const lastSavedRef = useRef<{
     mode: AccessControlMode;
     exceptionKeys: string[];
@@ -297,7 +304,11 @@ export function LLMProviderAccessControlTab({
   }
 
   return (
-    <AccessControlPanel
+    <Stack spacing={2}>
+      {readOnly && (
+        <GatewayManagedNotice message={GATEWAY_MANAGED_MESSAGES.accessControl} />
+      )}
+      <AccessControlPanel
       items={items}
       mode={mode}
       onModeChange={setMode}
@@ -305,7 +316,7 @@ export function LLMProviderAccessControlTab({
       onExceptionKeysChange={setExceptionKeys}
       isLoading={isLoading || specLoading}
       isSaving={isUpdating}
-      readOnly={!canWrite}
+      readOnly={locked}
       isDirty={isDirty}
       onSave={() => void updateAccessControl()}
       onDiscard={handleDiscard}
@@ -315,6 +326,7 @@ export function LLMProviderAccessControlTab({
       onImportSpec={handleImportSpec}
       availableEmptyTitle="No available resources"
       availableEmptyDescription="Import a specification or use a template with OpenAPI to see resources here."
-    />
+      />
+    </Stack>
   );
 }

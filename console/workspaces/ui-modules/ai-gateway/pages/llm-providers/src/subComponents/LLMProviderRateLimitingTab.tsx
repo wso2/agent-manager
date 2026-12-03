@@ -63,7 +63,8 @@ import {
   type ResourceItem,
 } from "../utils/openapiResources";
 import { z } from "zod";
-import { TextInput } from "@agent-management-platform/views";
+import { GatewayManagedNotice, TextInput } from "@agent-management-platform/views";
+import { GATEWAY_MANAGED_MESSAGES } from "../utils/gatewayManaged";
 import { useUnsavedChangesGuard } from "@agent-management-platform/shared-component";
 
 const RESET_UNITS = [
@@ -469,6 +470,8 @@ export type LLMProviderRateLimitingTabProps = {
   isLoading?: boolean;
   onUpdate: (fields: UpdateLLMProviderRequest) => Promise<LLMProviderResponse>;
   isUpdating: boolean;
+  /** Provider was created on a gateway; its runtime settings are managed there. */
+  readOnly?: boolean;
 };
 
 export function LLMProviderRateLimitingTab({
@@ -477,8 +480,10 @@ export function LLMProviderRateLimitingTab({
   isLoading = false,
   onUpdate,
   isUpdating,
+  readOnly = false,
 }: LLMProviderRateLimitingTabProps) {
   const { canWrite } = useResourceAccess("llm_provider");
+  const locked = !canWrite || readOnly;
   const [searchParams, setSearchParams] = useSearchParams();
 
   // Inner tab: 0 = Provider Level, 1 = Consumer Level
@@ -650,7 +655,7 @@ export function LLMProviderRateLimitingTab({
   );
 
   // Read-only users have no Save/Discard, so their edits must never trap navigation.
-  const { allowNavigation } = useUnsavedChangesGuard(canWrite && isDirty);
+  const { allowNavigation } = useUnsavedChangesGuard(!locked && isDirty);
 
   const handleSave = useCallback(async () => {
     if (!providerData || isLoading) return;
@@ -758,6 +763,9 @@ export function LLMProviderRateLimitingTab({
 
   return (
     <Stack spacing={3}>
+      {readOnly && (
+        <GatewayManagedNotice message={GATEWAY_MANAGED_MESSAGES.rateLimiting} />
+      )}
       {/* Inner tabs */}
       <Box sx={{ borderBottom: 1, borderColor: "divider" }}>
         <Tabs
@@ -835,7 +843,7 @@ export function LLMProviderRateLimitingTab({
 
           {providerMode === "global" && (
             <CriteriaBlock
-              disabled={!canWrite}
+              disabled={locked}
               criteria={providerGlobalCriteria}
               onChange={setProviderGlobalCriteria}
               fieldErrors={criteriaFieldErrors["global"]}
@@ -856,7 +864,7 @@ export function LLMProviderRateLimitingTab({
                   </AccordionSummary>
                   <AccordionDetails sx={{ px: 2, pb: 2 }}>
                     <CriteriaBlock
-                      disabled={!canWrite}
+                      disabled={locked}
                       criteria={providerResourceWiseDefault}
                       onChange={setProviderResourceWiseDefault}
                       fieldErrors={criteriaFieldErrors["resourceWise-default"]}
@@ -940,7 +948,7 @@ export function LLMProviderRateLimitingTab({
                           {isExpanded && (
                             <AccordionDetails sx={{ px: 2, pb: 2 }}>
                               <CriteriaBlock
-                                disabled={!canWrite}
+                                disabled={locked}
                                 criteria={criteria}
                                 onChange={(c) =>
                                   setProviderResourceWiseMap((m) => ({ ...m, [key]: c }))
@@ -979,7 +987,7 @@ export function LLMProviderRateLimitingTab({
             shared provider limit.
           </Typography>
           <CriteriaBlock
-            disabled={!canWrite}
+            disabled={locked}
             criteria={consumerGlobalCriteria}
             onChange={setConsumerGlobalCriteria}
             fieldErrors={criteriaFieldErrors["consumer-global"]}
@@ -996,7 +1004,7 @@ export function LLMProviderRateLimitingTab({
             </Alert>
           )}
         </Collapse>
-        {canWrite && (
+        {!locked && (
         <Stack direction="row" spacing={1.5} justifyContent="flex-end">
           <Button variant="outlined" onClick={handleDiscard} disabled={!isDirty || isUpdating}>
             Discard
