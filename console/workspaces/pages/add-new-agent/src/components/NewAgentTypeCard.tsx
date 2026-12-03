@@ -16,23 +16,28 @@
  * under the License.
  */
 
+import { useState } from "react";
 import {
   Box,
   Typography,
   Form,
 } from "@wso2/oxygen-ui";
+import { ArrowRight } from "@wso2/oxygen-ui-icons-react";
 
 interface NewAgentTypeCardProps {
   type: string;
   title: string;
   subheader: string;
-  icon: React.ReactNode;
+  /** The card's illustration; `animate` is true while the card is hovered or focused. */
+  renderIllustration: (animate: boolean) => React.ReactNode;
   ctaLabel: string;
   onClick: (type: string) => void;
 }
 
 export const NewAgentTypeCard = (props: NewAgentTypeCardProps) => {
-  const { type, title, subheader, icon, ctaLabel, onClick } = props;
+  const { type, title, subheader, renderIllustration, ctaLabel, onClick } = props;
+  const [hovered, setHovered] = useState(false);
+  const [focused, setFocused] = useState(false);
   const handleClick = () => {
     onClick(type);
   };
@@ -40,9 +45,19 @@ export const NewAgentTypeCard = (props: NewAgentTypeCardProps) => {
   return (
     <Form.CardButton
       onClick={handleClick}
+      onMouseEnter={() => setHovered(true)}
+      onMouseLeave={() => setHovered(false)}
+      onFocus={(event: React.FocusEvent<HTMLElement>) =>
+        setFocused(event.currentTarget.matches(":focus-visible"))
+      }
+      onBlur={() => setFocused(false)}
       sx={{
-        width: { xs: "100%", sm: 450 },
-        py: 2,
+        width: "100%",
+        p: 3,
+        gap: { xs: 2, sm: 3 },
+        // Illustration on the left, text beside it; stacked on a narrow screen.
+        flexDirection: { xs: "column", sm: "row" },
+        alignItems: { xs: "center", sm: "stretch" },
         // The CTA pill below is purely visual (a real <button> can't nest inside
         // this CardButton's own <button>), so it fills in on hover/focus of the
         // whole card, not on its own hover — clicking anywhere still does the same thing.
@@ -52,23 +67,25 @@ export const NewAgentTypeCard = (props: NewAgentTypeCardProps) => {
         },
       }}
     >
-      <Typography width="100%" variant="h4" textAlign="center">
-        {title}
-      </Typography>
-      <Form.CardContent>
-        <Box
-          sx={{
-            display: "flex",
-            justifyContent: "center",
-            alignItems: "flex-end",
-            height: 180,
-            mb: 2,
-          }}
-        >
-          {icon}
-        </Box>
-        <Typography variant="body2" color="text.primary" textAlign="center">{subheader}</Typography>
-        <Box display="flex" justifyContent="center" mt={3}>
+      <Box sx={{ display: "flex", flexShrink: 0, maxWidth: "100%" }}>
+        {renderIllustration(hovered || focused)}
+      </Box>
+      <Box
+        sx={{
+          display: "flex",
+          flexDirection: "column",
+          flex: 1,
+          minWidth: 0,
+          gap: 1,
+          py: { sm: 1 },
+        }}
+      >
+        <Typography variant="h4">{title}</Typography>
+        <Typography variant="body2" color="text.secondary">
+          {subheader}
+        </Typography>
+        {/* The call to action sits at the bottom right, whatever the text's length. */}
+        <Box display="flex" justifyContent="flex-end" mt="auto" pt={2}>
           <Box
             component="span"
             className="cta-pill"
@@ -76,6 +93,7 @@ export const NewAgentTypeCard = (props: NewAgentTypeCardProps) => {
               display: "inline-flex",
               alignItems: "center",
               justifyContent: "center",
+              gap: 1,
               px: 3,
               py: 1,
               borderRadius: 999,
@@ -88,9 +106,10 @@ export const NewAgentTypeCard = (props: NewAgentTypeCardProps) => {
             }}
           >
             {ctaLabel}
+            <ArrowRight size={16} />
           </Box>
         </Box>
-      </Form.CardContent>
+      </Box>
     </Form.CardButton>
   );
 };

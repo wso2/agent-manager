@@ -30,7 +30,6 @@ import {
   Users,
   Wrench,
 } from "@wso2/oxygen-ui-icons-react";
-import { REDUCED } from "../../OrganizationOverview/motion";
 import {
   clamp01,
   drawGlow,
@@ -40,6 +39,8 @@ import {
   useAnimatedCanvas,
   type DrawFrame,
 } from "./useAnimatedCanvas";
+
+const REDUCED = "@media (prefers-reduced-motion: reduce)";
 
 export type AgentHosting = "internal" | "external";
 
@@ -94,37 +95,75 @@ const ROUTES: Record<AgentHosting, NodeId[][]> = {
 const TELEMETRY: [NodeId, NodeId] = ["agent", "traces"];
 const IDENTITY: [NodeId, NodeId] = ["identity", "agent"];
 
-const LAYOUTS: Record<
-  AgentHosting,
-  { boundaries: Boundary[]; at: Partial<Record<NodeId, Point>> }
-> = {
+interface Layout {
+  boundaries: Boundary[];
+  at: Partial<Record<NodeId, Point>>;
+}
+type Variant = "plain" | "identity";
+
+/**
+ * Where everything sits. The identity issuer takes a corner of the platform, so the
+ * scene without it has its own layout, built around a centre line, rather than a gap.
+ */
+const LAYOUTS: Record<AgentHosting, Record<Variant, Layout>> = {
   internal: {
-    // Users reach in from the left; the ingress gateway is the platform's front door.
-    boundaries: [{ x0: 0.24, y0: 0.06, x1: 0.94, y1: 0.77, icon: <Cloud size={BADGE_ICON} /> }],
-    at: {
-      users: { x: 0.11, y: 0.17 },
-      ingress: { x: 0.4, y: 0.17 },
-      agent: { x: 0.4, y: 0.42 },
-      traces: { x: 0.76, y: 0.42 },
-      gateway: { x: 0.4, y: 0.66 },
-      identity: { x: 0.76, y: 0.66 },
-      llm: { x: 0.22, y: 0.89 },
-      mcp: { x: 0.58, y: 0.89 },
+    // Users reach in from above; the ingress gateway is the platform's front door.
+    plain: {
+      boundaries: [{ x0: 0.12, y0: 0.185, x1: 0.88, y1: 0.8, icon: <Cloud size={BADGE_ICON} /> }],
+      at: {
+        users: { x: 0.5, y: 0.08 },
+        ingress: { x: 0.5, y: 0.285 },
+        agent: { x: 0.5, y: 0.49 },
+        traces: { x: 0.76, y: 0.49 },
+        gateway: { x: 0.5, y: 0.7 },
+        llm: { x: 0.32, y: 0.91 },
+        mcp: { x: 0.68, y: 0.91 },
+      },
+    },
+    // Users reach in from the left.
+    identity: {
+      boundaries: [{ x0: 0.24, y0: 0.06, x1: 0.94, y1: 0.77, icon: <Cloud size={BADGE_ICON} /> }],
+      at: {
+        users: { x: 0.11, y: 0.17 },
+        ingress: { x: 0.4, y: 0.17 },
+        agent: { x: 0.4, y: 0.42 },
+        traces: { x: 0.76, y: 0.42 },
+        gateway: { x: 0.4, y: 0.66 },
+        identity: { x: 0.76, y: 0.66 },
+        llm: { x: 0.22, y: 0.89 },
+        mcp: { x: 0.58, y: 0.89 },
+      },
     },
   },
   external: {
-    boundaries: [
-      { x0: 0.06, y0: 0.04, x1: 0.94, y1: 0.36, icon: <Globe size={BADGE_ICON} />, dashed: true },
-      { x0: 0.06, y0: 0.43, x1: 0.94, y1: 0.71, icon: <Cloud size={BADGE_ICON} /> },
-    ],
-    at: {
-      users: { x: 0.26, y: 0.2 },
-      agent: { x: 0.6, y: 0.2 },
-      traces: { x: 0.26, y: 0.57 },
-      gateway: { x: 0.6, y: 0.57 },
-      identity: { x: 0.82, y: 0.57 },
-      llm: { x: 0.42, y: 0.88 },
-      mcp: { x: 0.78, y: 0.88 },
+    plain: {
+      boundaries: [
+        { x0: 0.12, y0: 0.04, x1: 0.88, y1: 0.36, icon: <Globe size={BADGE_ICON} />, dashed: true },
+        { x0: 0.12, y0: 0.43, x1: 0.88, y1: 0.71, icon: <Cloud size={BADGE_ICON} /> },
+      ],
+      at: {
+        users: { x: 0.24, y: 0.2 },
+        agent: { x: 0.5, y: 0.2 },
+        gateway: { x: 0.5, y: 0.57 },
+        traces: { x: 0.76, y: 0.57 },
+        llm: { x: 0.32, y: 0.88 },
+        mcp: { x: 0.68, y: 0.88 },
+      },
+    },
+    identity: {
+      boundaries: [
+        { x0: 0.06, y0: 0.04, x1: 0.94, y1: 0.36, icon: <Globe size={BADGE_ICON} />, dashed: true },
+        { x0: 0.06, y0: 0.43, x1: 0.94, y1: 0.71, icon: <Cloud size={BADGE_ICON} /> },
+      ],
+      at: {
+        users: { x: 0.26, y: 0.2 },
+        agent: { x: 0.6, y: 0.2 },
+        traces: { x: 0.26, y: 0.57 },
+        gateway: { x: 0.6, y: 0.57 },
+        identity: { x: 0.82, y: 0.57 },
+        llm: { x: 0.42, y: 0.88 },
+        mcp: { x: 0.78, y: 0.88 },
+      },
     },
   },
 };
@@ -246,9 +285,9 @@ function roundRect(
 }
 
 function buildScene(hosting: AgentHosting, showIdentity: boolean) {
-  const layout = LAYOUTS[hosting];
+  const layout = LAYOUTS[hosting][showIdentity ? "identity" : "plain"];
   const routes = ROUTES[hosting];
-  const ids = (Object.keys(layout.at) as NodeId[]).filter((id) => showIdentity || id !== "identity");
+  const ids = Object.keys(layout.at) as NodeId[];
   const nodes = Object.fromEntries(
     ids.map((id) => {
       const hero = id === "agent";
@@ -293,11 +332,11 @@ function buildScene(hosting: AgentHosting, showIdentity: boolean) {
   };
   const spot: Point = { x: 0, y: 0 };
 
-  const draw: DrawFrame = (ctx, size, time, palette, sinceShown) => {
+  const draw: DrawFrame = (ctx, size, time, palette, sinceShown, motion) => {
     const px = (v: number) => v * size;
     const enter = (start: number, duration: number) => entrance(sinceShown, start, duration);
-    // Moving parts wait until the scene has built up.
-    const flow = enter(FLOW_ENTRY, 0.3);
+    // Moving parts wait until the scene has built up, and are left out while it is paused.
+    const flow = enter(FLOW_ENTRY, 0.3) * motion;
     ctx.clearRect(0, 0, size, size);
     ctx.lineCap = "round";
 
@@ -438,7 +477,8 @@ function buildScene(hosting: AgentHosting, showIdentity: boolean) {
       ctx.strokeStyle = NODE_STROKE;
       ctx.lineWidth = 1;
       ctx.stroke();
-      if (node.hero) {
+      if (node.hero && motion > 0) {
+        ctx.globalAlpha = shown * motion;
         // The runtime: an accent arc turning around the agent while it serves.
         ctx.beginPath();
         ctx.arc(px(node.x), px(node.y), r + 4, time * 2.2, time * 2.2 + Math.PI * 0.7);
@@ -496,8 +536,8 @@ function buildScene(hosting: AgentHosting, showIdentity: boolean) {
 
 /**
  * The single frame shown for reduced motion, per scene: requests in flight and one being
- * stopped (internal: at the ingress gateway, with another fading at the guardrails).
- * Found by stepping through the timeline; recheck if the timing or layout changes.
+ * stopped. A paused scene starts from it too, with its moving parts left out. Found by
+ * stepping through the timeline; recheck every layout if the timing or a layout changes.
  */
 const STILL_TIME: Record<AgentHosting, number> = { internal: 13.4, external: 9.25 };
 
@@ -540,15 +580,22 @@ export function AgentFlowScene({
   identity = false,
   size = 320,
   active = true,
+  paused = false,
 }: {
   hosting: AgentHosting;
   /** Show AgentID: the issuer, tokens to the agent, and requests that carry it. */
   identity?: boolean;
   size?: number;
   active?: boolean;
+  /** Hold the built scene still, without its traffic; it animates while this is false. */
+  paused?: boolean;
 }) {
   const scene = SCENES[hosting][identity ? "identity" : "plain"];
-  const canvasRef = useAnimatedCanvas(scene.draw, { active, stillTime: STILL_TIME[hosting] });
+  const canvasRef = useAnimatedCanvas(scene.draw, {
+    active,
+    paused,
+    stillTime: STILL_TIME[hosting],
+  });
   return (
     <Box
       aria-hidden

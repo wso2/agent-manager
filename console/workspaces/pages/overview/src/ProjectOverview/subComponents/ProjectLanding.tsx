@@ -43,14 +43,18 @@ import {
 import { useListLLMProviders, useListMCPProxies } from "@agent-management-platform/api-client";
 import { useFeatureFlag, useResourceAccess } from "@agent-management-platform/feature-management";
 import { absoluteRouteMap, getProductName, globalConfig } from "@agent-management-platform/types";
-import { returnToState, useDocumentTitle } from "@agent-management-platform/views";
+import {
+  AgentFlowScene,
+  returnToState,
+  useDocumentTitle,
+  type AgentHosting,
+} from "@agent-management-platform/views";
 import { ResourceCard, type ResourceCardData } from "../../OrganizationOverview/subComponents/ResourceCard";
 import { OverviewGreeting } from "../../OrganizationOverview/subComponents/OverviewGreeting";
 import { mcpServerTotal } from "../../OrganizationOverview/resourceCounts";
 import { CARD_GRID_SX } from "../../OrganizationOverview/cardGrid";
 import { REDUCED } from "../../OrganizationOverview/motion";
 import { AgentSphere } from "./AgentSphere";
-import { AgentFlowScene, type AgentHosting } from "./AgentFlowScene";
 
 const orgRoutes = absoluteRouteMap.children.org;
 const projectRoutes = orgRoutes.children.projects;

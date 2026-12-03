@@ -30,11 +30,14 @@ export interface ScenePalette {
 
 /** How long a canvas keeps animating after it turns inactive, so its fade-out stays alive. */
 const LINGER_MS = 400;
+/** How long a scene's moving parts take to fade in when it starts moving, and out when paused. */
+const MOTION_FADE_S = 0.25;
 
 /**
  * Draws one frame on a square canvas of `size` CSS pixels. `time` is seconds since
  * mount; `sinceShown` is seconds since the canvas last became active, for entrance
- * animations (Infinity when there is nothing to animate in).
+ * animations (Infinity when there is nothing to animate in). `motion` is how strongly
+ * to show the parts that move, from 0 (paused: draw only what stands still) to 1.
  */
 export type DrawFrame = (
   ctx: CanvasRenderingContext2D,
@@ -42,6 +45,7 @@ export type DrawFrame = (
   time: number,
   palette: ScenePalette,
   sinceShown: number,
+  motion: number,
 ) => void;
 
 export const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
@@ -100,8 +104,14 @@ export function drawGlow(
 interface Options {
   /** Animates only while true; otherwise the last frame stays. */
   active?: boolean;
-  /** The single frame drawn for users who prefer reduced motion. */
+  /** The single frame drawn for reduced motion, and the one a paused canvas starts on. */
   stillTime?: number;
+  /**
+   * Holds the scene still, fully built and without its moving parts; they fade in and
+   * carry on from where they stopped when this turns false. For a scene that animates
+   * on hover.
+   */
+  paused?: boolean;
 }
 
 /**
@@ -111,7 +121,7 @@ interface Options {
  */
 export function useAnimatedCanvas(
   draw: DrawFrame,
-  { active = true, stillTime = 0 }: Options = {},
+  { active = true, stillTime = 0, paused = false }: Options = {},
 ) {
   const theme = useTheme();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -123,7 +133,16 @@ export function useAnimatedCanvas(
   });
 
   // Starting and stopping the loop goes through this, so `active` can change freely.
-  const control = useRef<{ setActive: (on: boolean) => void; redraw: () => void } | null>(null);
+  const control = useRef<{
+    setActive: (on: boolean) => void;
+    setPaused: (on: boolean) => void;
+    redraw: () => void;
+  } | null>(null);
+  // Read when the loop is set up, so a canvas that mounts paused never plays a frame.
+  const pausedNow = useRef(paused);
+  useEffect(() => {
+    pausedNow.current = paused;
+  });
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -134,7 +153,12 @@ export function useAnimatedCanvas(
     const motionQuery =
       typeof window !== "undefined" ? window.matchMedia?.("(prefers-reduced-motion: reduce)") : undefined;
     let reduced = motionQuery?.matches ?? false;
-    const start = performance.now();
+    // The scene's clock, in seconds, moved on by each animated frame; and how strongly
+    // its moving parts show. Pausing fades them out, then stops the clock.
+    let held = pausedNow.current;
+    let clock = held ? stillTime : 0;
+    let motion = held ? 0 : 1;
+    let lastFrame: number | null = null;
     let cssSize = 0;
     let raf = 0;
     let visible = true;
@@ -144,16 +168,29 @@ export function useAnimatedCanvas(
 
     const render = (now: number) => {
       if (cssSize <= 0) return;
-      const time = reduced ? stillTime : (now - start) / 1000;
-      const sinceShown = reduced || shownAt === null ? Infinity : (now - shownAt) / 1000;
-      latest.current.draw(ctx, cssSize, time, latest.current.palette, sinceShown);
+      const time = reduced ? stillTime : clock;
+      // A held scene is shown built, with no entrance.
+      const sinceShown = reduced || held || shownAt === null ? Infinity : (now - shownAt) / 1000;
+      const shownMotion = reduced ? (held ? 0 : 1) : motion;
+      latest.current.draw(ctx, cssSize, time, latest.current.palette, sinceShown, shownMotion);
     };
+    const animating = () => running && visible && !reduced && (!held || motion > 0);
     const loop = (now: number) => {
+      // A long gap (a hidden tab, time off screen) is not played back.
+      const dt = lastFrame === null ? 0 : Math.min((now - lastFrame) / 1000, 0.1);
+      lastFrame = now;
+      clock += dt;
+      motion = clamp01(motion + ((held ? -1 : 1) * dt) / MOTION_FADE_S);
       render(now);
-      raf = running && visible && !reduced ? requestAnimationFrame(loop) : 0;
+      if (animating()) {
+        raf = requestAnimationFrame(loop);
+      } else {
+        raf = 0;
+        lastFrame = null;
+      }
     };
     const kick = () => {
-      if (!raf && running && visible && !reduced) raf = requestAnimationFrame(loop);
+      if (!raf && animating()) raf = requestAnimationFrame(loop);
     };
 
     const resize = () => {
@@ -177,6 +214,7 @@ export function useAnimatedCanvas(
       if (reduced) {
         cancelAnimationFrame(raf);
         raf = 0;
+        lastFrame = null;
       }
       render(performance.now());
       kick();
@@ -185,11 +223,19 @@ export function useAnimatedCanvas(
 
     control.current = {
       redraw: () => render(performance.now()),
+      setPaused: (on) => {
+        if (on === held) return;
+        held = on;
+        // Its entrance, if any was playing, is over: it resumes built.
+        if (on) shownAt = null;
+        render(performance.now());
+        kick();
+      },
       setActive: (on) => {
         clearTimeout(stopTimer);
         if (on) {
           // Replay the entrance unless it is still on screen from a moment ago.
-          if (!running) shownAt = performance.now();
+          if (!running) shownAt = held ? null : performance.now();
           running = true;
           kick();
         } else {
@@ -213,6 +259,10 @@ export function useAnimatedCanvas(
   useEffect(() => {
     control.current?.setActive(active);
   }, [active]);
+
+  useEffect(() => {
+    control.current?.setPaused(paused);
+  }, [paused]);
 
   // A canvas that isn't animating keeps its last frame, so redraw it in the new colours
   // when the theme changes. (An animating one picks them up on its next frame.)

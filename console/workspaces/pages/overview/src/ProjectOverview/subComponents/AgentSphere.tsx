@@ -26,7 +26,7 @@ import {
   radialGradient,
   useAnimatedCanvas,
   type DrawFrame,
-} from "./useAnimatedCanvas";
+} from "@agent-management-platform/views";
 
 type Vec = [number, number, number];
 type Basis = readonly [Vec, Vec];

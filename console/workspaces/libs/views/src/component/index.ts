@@ -35,6 +35,7 @@ export * from './RadioMark';
 export * from './FormGridSpacer';
 export * from './SelectionCard';
 export * from './AgentTypeIcon';
+export * from './AgentFlowScene';
 export * from './JSONView';
 export * from './MarkdownView';
 export * from './DescriptionCard';

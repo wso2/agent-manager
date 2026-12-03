@@ -17,10 +17,14 @@
  */
 
 import { Box } from "@wso2/oxygen-ui";
-import { PageLayout, ExternalAgentIcon, InternalAgentIcon } from "@agent-management-platform/views";
+import { AgentFlowScene, PageLayout } from "@agent-management-platform/views";
 import { useAgentWizardReturn } from "../utils/useAgentWizardReturn";
 import { NewAgentTypeCard } from "./NewAgentTypeCard";
 import { NewAgentSampleCard } from "./NewAgentSampleCard";
+
+// The same traffic-flow drawings as the project overview, one per hosting type. Each
+// stays still until its card is hovered or focused.
+const ILLUSTRATION_SIZE = 180;
 
 interface NewAgentOptionsProps {
     onSelect: (option: 'new' | 'existing') => void;
@@ -44,12 +48,19 @@ export const NewAgentOptions = ({ onSelect, onSelectSample }: NewAgentOptionsPro
             backLabel="Back"
         >
             <Box display="flex" flexDirection="column" gap={3} width={1}>
-                <Box display="flex" flexDirection={{ xs: "column", sm: "row" }} gap={3}>
+                {/* Side by side on a wide screen, equally wide; stacked below that. */}
+                <Box
+                    display="grid"
+                    gridTemplateColumns={{ xs: "1fr", lg: "1fr 1fr" }}
+                    gap={3}
+                >
                     <NewAgentTypeCard
                         type="existing"
                         title="Externally-Hosted Agent"
                         subheader="Connect an existing agent running outside the platform and enable observability and governance."
-                        icon={<ExternalAgentIcon width={150} height={160} />}
+                        renderIllustration={(animate) => (
+                            <AgentFlowScene hosting="external" size={ILLUSTRATION_SIZE} paused={!animate} />
+                        )}
                         ctaLabel="Register an agent"
                         onClick={handleSelect}
                     />
@@ -57,7 +68,9 @@ export const NewAgentOptions = ({ onSelect, onSelectSample }: NewAgentOptionsPro
                         type="new"
                         title="Platform-Hosted Agent"
                         subheader="Deploy and manage agents with full lifecycle support, including built-in CI/CD, scaling, observability, and governance."
-                        icon={<InternalAgentIcon width={150} height={160} />}
+                        renderIllustration={(animate) => (
+                            <AgentFlowScene hosting="internal" size={ILLUSTRATION_SIZE} paused={!animate} />
+                        )}
                         ctaLabel="Deploy a new agent"
                         onClick={handleSelect}
                     />
