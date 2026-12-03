@@ -289,8 +289,9 @@ function roundRect(
   ctx.closePath();
 }
 
-function buildScene(hosting: AgentHosting, showIdentity: boolean) {
-  const layout = LAYOUTS[hosting][showIdentity ? "identity" : "plain"];
+function buildScene(hosting: AgentHosting, variant: Variant) {
+  const layout = LAYOUTS[hosting][variant];
+  const showIdentity = variant === "identity";
   const routes = ROUTES[hosting];
   const ids = Object.keys(layout.at) as NodeId[];
   const nodes = Object.fromEntries(
@@ -547,8 +548,14 @@ function buildScene(hosting: AgentHosting, showIdentity: boolean) {
 const STILL_TIME: Record<AgentHosting, number> = { internal: 13.4, external: 9.25 };
 
 const SCENES = {
-  internal: { plain: buildScene("internal", false), identity: buildScene("internal", true) },
-  external: { plain: buildScene("external", false), identity: buildScene("external", true) },
+  internal: {
+    plain: buildScene("internal", "plain"),
+    identity: buildScene("internal", "identity"),
+  },
+  external: {
+    plain: buildScene("external", "plain"),
+    identity: buildScene("external", "identity"),
+  },
 };
 
 const at = ({ x, y }: Point) =>

@@ -46,6 +46,8 @@ const addConfirmation = vi.fn((confirmation: { onConfirm: () => void }) =>
 );
 vi.mock("@agent-management-platform/shared-component", () => ({
   useConfirmationDialog: () => ({ addConfirmation }),
+  formatRelativeTime: () => "Just now",
+  copyToClipboard: vi.fn().mockResolvedValue(true),
 }));
 
 vi.mock("@agent-management-platform/views", () => ({
@@ -215,7 +217,8 @@ describe("AgentChat", () => {
       expect(screen.queryByRole("button", { name: /stop/i })).not.toBeInTheDocument(),
     );
     expect(screen.getByText("Partial")).toBeInTheDocument();
-    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    // Stopping is not an error. (The "saved temporarily" notice is also an alert.)
+    expect(screen.queryByText(/Request failed/)).not.toBeInTheDocument();
   });
 
   it("shows a hint and no crash when a buffered JSON response is missing `response`", async () => {
@@ -291,7 +294,9 @@ describe("AgentChat", () => {
     render(<AgentChat />);
     await sendMessage("Hi");
 
-    const alert = await screen.findByRole("alert");
+    // The error block, not the "saved temporarily" notice, which is an alert too.
+    const title = await screen.findByText("Request failed (500)");
+    const alert = title.closest('[role="alert"]');
     expect(alert).toHaveTextContent("Request failed (500)");
     expect(alert).toHaveTextContent("Incorrect API key provided");
     expect(screen.getAllByText(/Incorrect API key provided/)).toHaveLength(1);
@@ -366,5 +371,61 @@ describe("AgentChat", () => {
     expect(screen.queryByRole("navigation", { name: "Conversations" })).not.toBeInTheDocument();
     expect(screen.getByText("Start a conversation")).toBeInTheDocument();
     expect(window.sessionStorage.length).toBe(0);
+  });
+
+  it("says once when the browser refuses to save the chat", async () => {
+    const reply = () =>
+      new Response(JSON.stringify({ response: "Hello from agent" }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    vi.stubGlobal("fetch", vi.fn().mockImplementation(() => Promise.resolve(reply())));
+    const setItem = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new DOMException("full", "QuotaExceededError");
+    });
+
+    try {
+      render(<AgentChat />);
+      await sendMessage("Hi");
+      await waitFor(() => expect(screen.getByText("Hello from agent")).toBeInTheDocument());
+      await sendMessage("Again");
+      await waitFor(() => expect(screen.getAllByText("Hello from agent")).toHaveLength(2));
+
+      // The chat still works, and the warning is not repeated for every message.
+      const warnings = pushSnackBar.mock.calls.filter(([snack]) =>
+        String(snack.message).startsWith("Couldn't save this chat"),
+      );
+      expect(warnings).toHaveLength(1);
+    } finally {
+      setItem.mockRestore();
+    }
+  });
+
+  it("says chats are saved temporarily, until the notice is closed", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        new Response(JSON.stringify({ response: "Hello from agent" }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        }),
+      ),
+    );
+    const notice = /Chat history is stored temporarily in this browser tab/;
+
+    const first = render(<AgentChat />);
+    // Nothing is saved before the first message, so nothing to say yet.
+    expect(screen.queryByText(notice)).not.toBeInTheDocument();
+    await sendMessage("Hi");
+    await waitFor(() => expect(screen.getByText(notice)).toBeVisible());
+
+    fireEvent.click(screen.getByRole("button", { name: /close/i }));
+    await waitFor(() => expect(screen.queryByText(notice)).not.toBeVisible());
+    first.unmount();
+
+    // Closed for this browser tab: it does not come back with the page.
+    render(<AgentChat />);
+    expect(screen.getByText("Hello from agent")).toBeInTheDocument();
+    expect(screen.queryByText(notice)).not.toBeVisible();
   });
 });

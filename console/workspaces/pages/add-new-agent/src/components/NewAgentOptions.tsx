@@ -22,8 +22,8 @@ import { useAgentWizardReturn } from "../utils/useAgentWizardReturn";
 import { NewAgentTypeCard } from "./NewAgentTypeCard";
 import { NewAgentSampleCard } from "./NewAgentSampleCard";
 
-// The same traffic-flow drawings as the project overview, one per hosting type. Each
-// stays still until its card is hovered or focused.
+// Size of each card's drawing: the same traffic-flow drawings as the project overview,
+// one per hosting type, still until the card is hovered or focused.
 const ILLUSTRATION_SIZE = 180;
 
 interface NewAgentOptionsProps {

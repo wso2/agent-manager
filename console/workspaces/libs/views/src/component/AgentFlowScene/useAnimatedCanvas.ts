@@ -127,9 +127,9 @@ export function useAnimatedCanvas(
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const palette: ScenePalette = { accent: theme.palette.primary.main };
   // Read by the running loop, so a theme or draw change needs no restart.
-  const latest = useRef({ draw, palette });
+  const latest = useRef({ draw, palette, paused });
   useEffect(() => {
-    latest.current = { draw, palette };
+    latest.current = { draw, palette, paused };
   });
 
   // Starting and stopping the loop goes through this, so `active` can change freely.
@@ -138,11 +138,6 @@ export function useAnimatedCanvas(
     setPaused: (on: boolean) => void;
     redraw: () => void;
   } | null>(null);
-  // Read when the loop is set up, so a canvas that mounts paused never plays a frame.
-  const pausedNow = useRef(paused);
-  useEffect(() => {
-    pausedNow.current = paused;
-  });
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -154,8 +149,9 @@ export function useAnimatedCanvas(
       typeof window !== "undefined" ? window.matchMedia?.("(prefers-reduced-motion: reduce)") : undefined;
     let reduced = motionQuery?.matches ?? false;
     // The scene's clock, in seconds, moved on by each animated frame; and how strongly
-    // its moving parts show. Pausing fades them out, then stops the clock.
-    let held = pausedNow.current;
+    // its moving parts show. Pausing fades them out, then stops the clock. A canvas
+    // that mounts paused never plays a frame.
+    let held = latest.current.paused;
     let clock = held ? stillTime : 0;
     let motion = held ? 0 : 1;
     let lastFrame: number | null = null;

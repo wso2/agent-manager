@@ -16,7 +16,7 @@
  * under the License.
  */
 
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   chatStorageKey,
   chatTitle,
@@ -112,5 +112,17 @@ describe("chatStorage", () => {
       "Reset my password",
     );
     expect(chatTitle(chat("c1", 1, [message("a", "x".repeat(60))]))).toBe(`${"x".repeat(40)}…`);
+  });
+
+  it("reports a save the browser refuses", () => {
+    expect(saveChats(scope, { activeId: "c1", chats: [chat("c1")] })).toBe(true);
+    const setItem = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new DOMException("full", "QuotaExceededError");
+    });
+    try {
+      expect(saveChats(scope, { activeId: "c1", chats: [chat("c1")] })).toBe(false);
+    } finally {
+      setItem.mockRestore();
+    }
   });
 });

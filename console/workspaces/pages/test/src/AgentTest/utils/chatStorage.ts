@@ -75,6 +75,29 @@ export function chatTitle(chat: StoredChat) {
   return first.length > TITLE_LENGTH ? `${first.slice(0, TITLE_LENGTH).trimEnd()}…` : first;
 }
 
+const NOTICE_DISMISSED_KEY = "amp:agent-chats:notice-dismissed";
+
+/** Whether the "chats are saved temporarily" notice was closed in this browser tab. */
+export function isChatNoticeDismissed() {
+  try {
+    return window.sessionStorage.getItem(NOTICE_DISMISSED_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+/** Remembers, for this browser tab, that the notice was closed. */
+export function dismissChatNotice() {
+  try {
+    window.sessionStorage.setItem(NOTICE_DISMISSED_KEY, "1");
+  } catch {
+    // It only shows again on the next visit.
+  }
+}
+
+/** A conversation the user has started; an empty one is neither listed alone nor stored. */
+export const hasMessages = (chat: StoredChat) => chat.messages.length > 0;
+
 const isMessage = (m: unknown): m is StoredChatMessage => {
   const v = m as StoredChatMessage | null;
   return (
@@ -111,15 +134,16 @@ export function loadChats(scope: ChatScope): StoredChats | null {
 }
 
 /**
- * Saves the conversations that have messages; with none, removes the entry. Storage
- * being full or blocked only loses the save.
+ * Saves the conversations that have messages; with none, removes the entry. Returns
+ * false when the browser refused the write (storage full or blocked), so the caller
+ * can say the chats will not survive a reload.
  */
-export function saveChats(scope: ChatScope, { activeId, chats }: StoredChats) {
+export function saveChats(scope: ChatScope, { activeId, chats }: StoredChats): boolean {
   try {
-    const started = chats.filter((chat) => chat.messages.length > 0);
+    const started = chats.filter(hasMessages);
     if (started.length === 0) {
       window.sessionStorage.removeItem(chatStorageKey(scope));
-      return;
+      return true;
     }
     // Past the limit, the ones changed longest ago go; the rest keep their order.
     const dropped = new Set(
@@ -132,7 +156,8 @@ export function saveChats(scope: ChatScope, { activeId, chats }: StoredChats) {
       .filter((chat) => !dropped.has(chat.id))
       .map((chat) => ({ ...chat, messages: chat.messages.slice(-MAX_STORED_MESSAGES) }));
     window.sessionStorage.setItem(chatStorageKey(scope), JSON.stringify({ activeId, chats: kept }));
+    return true;
   } catch {
-    // Nothing to do: the chats still work for this visit.
+    return false;
   }
 }

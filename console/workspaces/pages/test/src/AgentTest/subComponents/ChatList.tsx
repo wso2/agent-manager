@@ -21,6 +21,7 @@ import {
   Button,
   IconButton,
   List,
+  ListItem,
   ListItemButton,
   ListItemIcon,
   ListItemText,
@@ -29,7 +30,10 @@ import {
   Typography,
 } from "@wso2/oxygen-ui";
 import { MessageSquare, Plus, Trash2 } from "@wso2/oxygen-ui-icons-react";
+import { useState } from "react";
 import { chatTitle, type StoredChat } from "../utils/chatStorage";
+import { revealOnHover } from "../utils/revealOnHover";
+import { Appear } from "./Appear";
 
 interface ChatListProps {
   /** Newest first. */
@@ -55,6 +59,9 @@ export function ChatList({
   onDelete,
   onClearAll,
 }: ChatListProps) {
+  // The chats that were here when the list was first shown; one added later opens
+  // with a transition.
+  const [shownAtFirst] = useState(() => new Set(chats.map((chat) => chat.id)));
   return (
     <Box
       component="nav"
@@ -65,9 +72,15 @@ export function ChatList({
         gap: 2,
         flexShrink: 0,
         width: { xs: "100%", md: 240 },
+        // Fills the panel's height, padding included, so a long list scrolls inside it.
+        height: { md: "100%" },
+        boxSizing: "border-box",
         minHeight: 0,
         maxHeight: { xs: 240, md: "none" },
         p: 2,
+        // The page's own background, so the panel reads apart from the conversation,
+        // which sits on the card's surface.
+        bgcolor: "background.default",
       }}
     >
       <Box display="flex" gap={1}>
@@ -102,44 +115,46 @@ export function ChatList({
       >
         {chats.map((chat) => {
           const title = chatTitle(chat);
+          const selected = chat.id === activeId;
           return (
-            <ListItemButton
-              key={chat.id}
-              selected={chat.id === activeId}
-              aria-current={chat.id === activeId ? "true" : undefined}
-              onClick={() => onSelect(chat.id)}
-              sx={{
-                borderRadius: 1,
-                mb: 0.5,
-                pr: 0.5,
+            <Appear key={chat.id} animate={!shownAtFirst.has(chat.id)}>
+              {/* The row and its delete button are siblings (ListItem's secondaryAction),
+                  not a button inside a button. */}
+              <ListItem
+                disablePadding
+                secondaryAction={
+                  <Tooltip title="Delete chat">
+                    <IconButton
+                      className="chat-delete"
+                      edge="end"
+                      size="small"
+                      aria-label={`Delete chat: ${title}`}
+                      onClick={() => onDelete(chat.id)}
+                    >
+                      <Trash2 size={14} />
+                    </IconButton>
+                  </Tooltip>
+                }
                 // The delete button shows for the row in use, so the list stays calm.
-                "& .chat-delete": { opacity: 0 },
-                "&:hover .chat-delete, &:focus-within .chat-delete, &.Mui-selected .chat-delete":
-                  { opacity: 1 },
-              }}
-            >
-              <ListItemIcon sx={{ minWidth: 28, color: "inherit" }}>
-                <MessageSquare size={16} />
-              </ListItemIcon>
-              <ListItemText
-                primary={title}
-                slotProps={{ primary: { noWrap: true, variant: "body2" } }}
-              />
-              <Tooltip title="Delete chat">
-                <IconButton
-                  className="chat-delete"
-                  size="small"
-                  aria-label={`Delete chat: ${title}`}
-                  onClick={(event) => {
-                    // The row itself is a button; this click is not a selection.
-                    event.stopPropagation();
-                    onDelete(chat.id);
-                  }}
+                sx={revealOnHover(".chat-delete", selected ? 1 : 0)}
+              >
+                {/* Selection is the theme's own selected state; only the icon takes the
+                    accent, as in the console's other side lists. */}
+                <ListItemButton
+                  selected={selected}
+                  aria-current={selected ? "true" : undefined}
+                  onClick={() => onSelect(chat.id)}
                 >
-                  <Trash2 size={14} />
-                </IconButton>
-              </Tooltip>
-            </ListItemButton>
+                  <ListItemIcon sx={{ minWidth: 28, color: selected ? "primary.main" : "inherit" }}>
+                    <MessageSquare size={16} />
+                  </ListItemIcon>
+                  <ListItemText
+                    primary={title}
+                    slotProps={{ primary: { noWrap: true, variant: "body2" } }}
+                  />
+                </ListItemButton>
+              </ListItem>
+            </Appear>
           );
         })}
       </List>

@@ -16,9 +16,9 @@
  * under the License.
  */
 
-import { useGetAgent } from "@agent-management-platform/api-client";
+import { copyToClipboard, formatRelativeTime } from "@agent-management-platform/shared-component";
 import { MarkdownView } from "@agent-management-platform/views";
-import { memo, useEffect, useState } from "react";
+import { memo, useEffect, useState, useSyncExternalStore } from "react";
 import {
   alpha,
   Box,
@@ -29,16 +29,17 @@ import {
   type Theme,
 } from "@wso2/oxygen-ui";
 import { Check, CircleAlert, Copy } from "@wso2/oxygen-ui-icons-react";
-import { useParams } from "react-router-dom";
+import { revealOnHover } from "../utils/revealOnHover";
 
 interface ChatMessageProps {
-  id: string;
   role: "user" | "assistant";
   content: string;
   /** A failed request: shown as an error, not as something the agent said. */
   error?: { status?: number };
   /** When it was sent or received, in milliseconds since the epoch. */
   timestamp?: number;
+  /** The agent's display name, shown above its replies. */
+  agentName?: string;
   /**
    * Show the agent's name above its reply. Off for a reply that directly follows
    * another, so a run of replies is named once.
@@ -55,19 +56,41 @@ const HIDDEN = {
   whiteSpace: "nowrap",
 } as const;
 
-/**
- * On a message: its copy button shows while the message is hovered or holds focus, by
- * CSS alone, so moving the pointer over the conversation renders nothing. A touch
- * screen has no hover, so there it always shows.
- */
-const REVEAL_COPY = {
-  "& .message-copy": { opacity: 0, transition: "opacity 120ms ease" },
-  "&:hover .message-copy, &:focus-within .message-copy": { opacity: 1 },
-  "@media (hover: none)": { "& .message-copy": { opacity: 1 } },
-} as const;
+const REVEAL_COPY = revealOnHover(".message-copy");
 
-const formatTime = (timestamp: number) =>
-  new Date(timestamp).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+/** A message takes at most this much of the row, so long lines stay readable. */
+const MESSAGE_WIDTH = { maxWidth: "min(720px, 85%)", minWidth: 0 } as const;
+
+// One shared one-minute tick for every message on screen, so "Just now" moves on to
+// "2 minutes ago" without a timer per message.
+let minute = 0;
+let minuteTimer: ReturnType<typeof setInterval> | undefined;
+const minuteListeners = new Set<() => void>();
+const subscribeToMinute = (listener: () => void) => {
+  minuteListeners.add(listener);
+  minuteTimer ??= setInterval(() => {
+    minute += 1;
+    minuteListeners.forEach((notify) => notify());
+  }, 60_000);
+  return () => {
+    minuteListeners.delete(listener);
+    if (minuteListeners.size === 0) {
+      clearInterval(minuteTimer);
+      minuteTimer = undefined;
+    }
+  };
+};
+const currentMinute = () => minute;
+
+/** When a message was sent, in the console's relative wording, kept up to date. */
+function MessageTime({ timestamp }: { timestamp: number }) {
+  useSyncExternalStore(subscribeToMinute, currentMinute, currentMinute);
+  return (
+    <Typography variant="caption" color="text.disabled">
+      {formatRelativeTime(timestamp)}
+    </Typography>
+  );
+}
 
 /** Copies a reply's text; confirms with a tick for a moment. */
 function CopyButton({ text }: { text: string }) {
@@ -86,10 +109,7 @@ function CopyButton({ text }: { text: string }) {
         aria-label="Copy reply"
         onClick={() => {
           // Unavailable on an insecure origin; then the button does nothing.
-          void navigator.clipboard?.writeText(text).then(
-            () => setCopied(true),
-            () => undefined,
-          );
+          void copyToClipboard(text).then((ok) => ok && setCopied(true));
         }}
         sx={{ p: 0.25, color: "text.secondary" }}
       >
@@ -104,11 +124,7 @@ function MessageMeta({ timestamp, copyText }: { timestamp?: number; copyText?: s
   if (!timestamp && copyText === undefined) return null;
   return (
     <Stack direction="row" spacing={0.5} alignItems="center" sx={{ px: 0.5, minHeight: 22 }}>
-      {!!timestamp && (
-        <Typography variant="caption" color="text.disabled">
-          {formatTime(timestamp)}
-        </Typography>
-      )}
+      {!!timestamp && <MessageTime timestamp={timestamp} />}
       {copyText !== undefined && <CopyButton text={copyText} />}
     </Stack>
   );
@@ -129,14 +145,9 @@ export const ChatMessage = memo(function ChatMessage({
   content,
   error,
   timestamp,
+  agentName,
   showName = true,
 }: ChatMessageProps) {
-  const { orgId, projectId, agentId } = useParams();
-  const { data: agent } = useGetAgent({
-    orgName: orgId,
-    projName: projectId,
-    agentName: agentId,
-  });
   const isUser = role === "user";
 
   if (error) {
@@ -145,8 +156,7 @@ export const ChatMessage = memo(function ChatMessage({
         <Box
           role="alert"
           sx={{
-            maxWidth: "min(720px, 85%)",
-            minWidth: 0,
+            ...MESSAGE_WIDTH,
             px: 2,
             py: 1.5,
             borderRadius: RADIUS,
@@ -186,11 +196,17 @@ export const ChatMessage = memo(function ChatMessage({
   }
 
   return (
-    <Box display="flex" justifyContent={isUser ? "flex-end" : "flex-start"} width="100%">
+    <Box
+      display="flex"
+      justifyContent={isUser ? "flex-end" : "flex-start"}
+      width="100%"
+      // An image preview is sized against this row (cqw units).
+      sx={{ containerType: "inline-size" }}
+    >
       <Stack
         spacing={0.5}
         alignItems={isUser ? "flex-end" : "flex-start"}
-        sx={{ maxWidth: "min(720px, 85%)", minWidth: 0, ...REVEAL_COPY }}
+        sx={{ ...MESSAGE_WIDTH, ...REVEAL_COPY }}
       >
         {isUser ? (
           <Box component="span" sx={HIDDEN}>
@@ -202,7 +218,7 @@ export const ChatMessage = memo(function ChatMessage({
             color="text.secondary"
             sx={{ px: 0.5, ...(showName ? {} : HIDDEN) }}
           >
-            {agent?.displayName ?? "Agent"}
+            {agentName ?? "Agent"}
           </Typography>
         )}
         <Box
@@ -234,8 +250,11 @@ export const ChatMessage = memo(function ChatMessage({
               display: "block",
               width: "auto",
               height: "auto",
-              // In pixels, so the bubble shrinks to fit the preview.
-              maxWidth: { xs: 240, sm: 360 },
+              // At most 360px, and never wider than the bubble on a narrow message list:
+              // 60% of the row's width (cqw) always fits inside a bubble. A length
+              // rather than a percentage of the bubble, so the bubble still shrinks to
+              // fit the preview.
+              maxWidth: "min(360px, 60cqw)",
               maxHeight: 320,
               objectFit: "contain",
               my: 1,

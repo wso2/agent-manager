@@ -22,13 +22,17 @@ import {
   Button,
   Card,
   Divider,
+  NotificationBanner,
   TextField,
   Typography,
   Alert,
   CircularProgress,
+  useMediaQuery,
+  useTheme,
 } from "@wso2/oxygen-ui";
 import { MessageCircle, Send } from "@wso2/oxygen-ui-icons-react";
 import {
+  useGetAgent,
   useGetAgentConfigurations,
   useGetAgentEndpoints,
   useTestAgentAPIKey,
@@ -42,16 +46,18 @@ import { FadeIn, useSnackBar } from "@agent-management-platform/views";
 import { useConfirmationDialog } from "@agent-management-platform/shared-component";
 import { readSSEStream, parseStreamChunk } from "./utils/sse";
 import { INPUT_LIMITS } from "@agent-management-platform/types";
+import { Appear } from "./subComponents/Appear";
 import { ChatList } from "./subComponents/ChatList";
 import {
+  dismissChatNotice,
+  hasMessages,
+  isChatNoticeDismissed,
   loadChats,
   newChat,
   saveChats,
   type StoredChat,
   type StoredChatMessage,
 } from "./utils/chatStorage";
-
-type ChatMessage = StoredChatMessage;
 
 /**
  * The readable part of an error body: its `detail`, `message` or `error` text when it
@@ -77,6 +83,8 @@ const FORMAT_MISMATCH_SNACKBAR_DURATION_MS = 15000;
 
 /** The chat area's height: what is left of the window under the page header, never tiny. */
 const CHAT_HEIGHT = "max(420px, calc(100vh - 320px))";
+/** The same with the "saved temporarily" notice above the chat, so the page does not scroll. */
+const CHAT_HEIGHT_UNDER_NOTICE = "max(420px, calc(100vh - 392px))";
 
 const FORMAT_MISMATCH_SNACKBAR_TEXT: Record<"streaming" | "http", string> = {
   streaming:
@@ -104,6 +112,9 @@ export function AgentChat() {
     () => ({ orgId, projectId, agentId, envId }),
     [orgId, projectId, agentId, envId],
   );
+  // The chats panel is beside the conversation from the md breakpoint, above it below.
+  const theme = useTheme();
+  const sideBySide = useMediaQuery(theme.breakpoints.up("md"));
   // The open conversation is always in the list, even before its first message.
   const [{ chats, activeId }, setChatState] = useState(() => {
     const stored = loadChats(chatScope);
@@ -112,22 +123,32 @@ export function AgentChat() {
     const fresh = newChat();
     return { activeId: fresh.id, chats: [fresh, ...(stored?.chats ?? [])] };
   });
+  // Chats live in session storage only; a notice says so until it is closed.
+  const [noticeShown, setNoticeShown] = useState(() => !isChatNoticeDismissed());
+  // True when the page opened with no chats, so the panel's first appearance is new.
+  const [panelOpens] = useState(() => !chats.some(hasMessages));
+  // Messages newer than this open with a transition; the ones already in a
+  // conversation when it is opened are just there.
+  const [animateFrom, setAnimateFrom] = useState(() => Date.now());
   const messages = useMemo(
     () => chats.find((chat) => chat.id === activeId)?.messages ?? [],
     [chats, activeId],
   );
-  // The conversation a request belongs to: its reply goes there, whichever one is open.
-  const requestChatId = useRef(activeId);
-  const setMessages = useCallback((update: (prev: ChatMessage[]) => ChatMessage[]) => {
-    setChatState((state) => ({
-      ...state,
-      chats: state.chats.map((chat): StoredChat =>
-        chat.id === requestChatId.current
-          ? { ...chat, messages: update(chat.messages), updatedAt: Date.now() }
-          : chat,
-      ),
-    }));
-  }, []);
+  // Changes one conversation's messages. A request names the conversation it was sent
+  // from, so its reply goes there whichever one is open by then.
+  const updateChat = useCallback(
+    (chatId: string, update: (prev: StoredChatMessage[]) => StoredChatMessage[]) => {
+      setChatState((state) => ({
+        ...state,
+        chats: state.chats.map((chat): StoredChat =>
+          chat.id === chatId
+            ? { ...chat, messages: update(chat.messages), updatedAt: Date.now() }
+            : chat,
+        ),
+      }));
+    },
+    [],
+  );
   const defaultBody = useMemo(() => {
     return {
       session_id: activeId,
@@ -135,9 +156,6 @@ export function AgentChat() {
       context: {},
     };
   }, [activeId]);
-  useEffect(() => {
-    saveChats(chatScope, { activeId, chats });
-  }, [chatScope, activeId, chats]);
   const [error, setError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [isRetryingAuth, setIsRetryingAuth] = useState(false);
@@ -147,7 +165,29 @@ export function AgentChat() {
   const [isRefreshingKey, setIsRefreshingKey] = useState(false);
   const [isStreaming, setIsStreaming] = useState(false);
   const abortControllerRef = useRef<AbortController | null>(null);
+  // A request still running when the page is left is stopped, not left reading a
+  // reply nobody will see.
+  useEffect(() => () => abortControllerRef.current?.abort(), []);
+  // A save the browser refuses (storage full or blocked) is said once, not on every
+  // message: the chat carries on, but would be gone after a reload.
+  const saveFailed = useRef(false);
+  useEffect(() => {
+    // Not for every token of a streaming reply: it is saved once, when it ends.
+    if (isStreaming) return;
+    const saved = saveChats(chatScope, { activeId, chats });
+    if (!saved && !saveFailed.current) {
+      pushSnackBar({
+        message:
+          "Couldn't save this chat in the browser. It will be lost if you reload or leave the page.",
+        type: "error",
+      });
+    }
+    saveFailed.current = !saved;
+  }, [chatScope, activeId, chats, isStreaming, pushSnackBar]);
   const messageListRef = useRef<HTMLDivElement>(null);
+  const messageContentRef = useRef<HTMLDivElement>(null);
+  // Whether the list follows its end: yes until the user scrolls up to read.
+  const followEnd = useRef(true);
   const { data: endpoints, isLoading: isEndpointsLoading } =
     useGetAgentEndpoints(
       {
@@ -170,6 +210,12 @@ export function AgentChat() {
       environment: envId ?? "",
     },
   );
+  // Named once here rather than fetched by every message.
+  const { data: agent } = useGetAgent({
+    orgName: orgId,
+    projName: projectId,
+    agentName: agentId,
+  });
   const securityEnabled = envConfig?.enableApiKeySecurity ?? true;
   const oauthOnly = !!(
     envConfig?.enableOAuthSecurity && !envConfig?.enableApiKeySecurity
@@ -197,15 +243,48 @@ export function AgentChat() {
   }, [endpointOptions]);
 
   useEffect(() => {
+    // A new message, or a different conversation, is followed to its end again.
+    followEnd.current = true;
     // Scrolls the message list itself. scrollIntoView would also scroll every box
     // around it, the chat card included, and push the card's content out of view.
     const list = messageListRef.current;
     if (list) list.scrollTop = list.scrollHeight;
-  }, [messages, isLoading]);
+  }, [messages.length, isLoading, activeId]);
+
+  // Keeps the end in view while the content grows after that: a message opening with
+  // its transition, a reply streaming in, an image loading. Without this the scroll
+  // above happens while a new message is still collapsed, and it opens out of view.
+  const listShown = messages.length > 0;
+  useEffect(() => {
+    const list = messageListRef.current;
+    const content = messageContentRef.current;
+    if (!list || !content || typeof ResizeObserver === "undefined") return undefined;
+    const observer = new ResizeObserver(() => {
+      if (followEnd.current) list.scrollTop = list.scrollHeight;
+    });
+    observer.observe(content);
+    return () => observer.disconnect();
+  }, [listShown, activeId]);
+
+  // Only the user scrolling up stops the following. Being far from the end is not a
+  // sign of that: while a long message opens, the content grows faster than the list
+  // is scrolled, and reading that as "the user left the end" froze the list part-way.
+  const lastScrollTop = useRef(0);
+  const handleMessageListScroll = () => {
+    const list = messageListRef.current;
+    if (!list) return;
+    const atEnd = list.scrollHeight - list.scrollTop - list.clientHeight < 48;
+    if (atEnd) {
+      followEnd.current = true;
+    } else if (list.scrollTop < lastScrollTop.current - 1) {
+      followEnd.current = false;
+    }
+    lastScrollTop.current = list.scrollTop;
+  };
 
   // A failed request is shown once, in the conversation, where it happened.
-  const pushError = (content: string, status?: number) => {
-    setMessages((prev) => [
+  const pushError = (chatId: string, content: string, status?: number) => {
+    updateChat(chatId, (prev) => [
       ...prev,
       {
         id: `${Date.now() + 1}-error`,
@@ -217,7 +296,7 @@ export function AgentChat() {
     ]);
   };
 
-  const handleStreamingResponse = async (body: ReadableStream<Uint8Array>) => {
+  const handleStreamingResponse = async (chatId: string, body: ReadableStream<Uint8Array>) => {
     const assistantMessageId = (Date.now() + 1).toString();
     let started = false;
 
@@ -234,7 +313,7 @@ export function AgentChat() {
 
         if (!started) {
           started = true;
-          setMessages((prev) => [
+          updateChat(chatId, (prev) => [
             ...prev,
             {
               id: assistantMessageId,
@@ -244,7 +323,7 @@ export function AgentChat() {
             },
           ]);
         } else {
-          setMessages((prev) =>
+          updateChat(chatId, (prev) =>
             prev.map((m) =>
               m.id === assistantMessageId ? { ...m, content: m.content + text } : m,
             ),
@@ -254,7 +333,7 @@ export function AgentChat() {
 
       // Surface a hint instead of leaving the reply blank.
       if (!started) {
-        setMessages((prev) => [
+        updateChat(chatId, (prev) => [
           ...prev,
           {
             id: assistantMessageId,
@@ -277,7 +356,7 @@ export function AgentChat() {
         err instanceof Error
           ? err.message
           : "An error occurred while streaming the response";
-      pushError(errorMsg);
+      pushError(chatId, errorMsg);
     }
   };
 
@@ -298,15 +377,15 @@ export function AgentChat() {
       return;
     }
 
-    const userMessage: ChatMessage = {
+    const userMessage: StoredChatMessage = {
       id: Date.now().toString(),
       role: "user",
       content: message.trim(),
       timestamp: Date.now(),
     };
 
-    requestChatId.current = activeId;
-    setMessages((prev) => [...prev, userMessage]);
+    const chatId = activeId;
+    updateChat(chatId, (prev) => [...prev, userMessage]);
     setMessage("");
     setError(null);
     setKeyAlert(null);
@@ -377,7 +456,7 @@ export function AgentChat() {
       // standing warning banner already explains the failure and refreshing
       // the key cannot help, so no additional alert is shown.
       if (apiResponse === null) {
-        setMessages((prev) => prev.filter((m) => m.id !== userMessage.id));
+        updateChat(chatId, (prev) => prev.filter((m) => m.id !== userMessage.id));
         setMessage(userMessage.content);
         if (testKey?.gatewayConnected !== false) {
           setKeyAlert("unauthorized");
@@ -389,7 +468,7 @@ export function AgentChat() {
 
       if (apiResponse.ok && contentType?.includes("text/event-stream") && apiResponse.body) {
         setIsStreaming(true);
-        await handleStreamingResponse(apiResponse.body);
+        await handleStreamingResponse(chatId, apiResponse.body);
         return;
       }
 
@@ -401,20 +480,20 @@ export function AgentChat() {
       }
 
       if (!apiResponse.ok) {
-        pushError(errorText(responseData), apiResponse.status);
+        pushError(chatId, errorText(responseData), apiResponse.status);
       } else {
         const hasExpectedShape = typeof responseData?.response === "string";
         const responseText = hasExpectedShape
           ? (responseData.response as string)
           : `${JSON.stringify(responseData, null, 4)}\n\n${FORMAT_HINT_DETAIL.http}`;
 
-        const assistantMessage: ChatMessage = {
+        const assistantMessage: StoredChatMessage = {
           id: (Date.now() + 1).toString(),
           role: "assistant",
           content: responseText,
           timestamp: Date.now(),
         };
-        setMessages((prev) => [...prev, assistantMessage]);
+        updateChat(chatId, (prev) => [...prev, assistantMessage]);
         if (!hasExpectedShape) {
           pushSnackBar({
             message: FORMAT_MISMATCH_SNACKBAR_TEXT.http,
@@ -427,6 +506,7 @@ export function AgentChat() {
       // Stopping a reply is not a failure.
       if (!(err instanceof DOMException && err.name === "AbortError")) {
         pushError(
+          chatId,
           err instanceof Error ? err.message : "An error occurred while making the request",
         );
       }
@@ -446,6 +526,7 @@ export function AgentChat() {
   // Leaving a conversation stops the reply it is waiting for, and clears what was
   // being shown about it.
   const leaveConversation = () => {
+    setAnimateFrom(Date.now());
     abortControllerRef.current?.abort();
     setError(null);
     setKeyAlert(null);
@@ -457,7 +538,7 @@ export function AgentChat() {
     // A conversation left before its first message is not kept in the list.
     setChatState((state) => ({
       activeId: id,
-      chats: state.chats.filter((chat) => chat.id === id || chat.messages.length > 0),
+      chats: state.chats.filter((chat) => chat.id === id || hasMessages(chat)),
     }));
   };
 
@@ -470,14 +551,22 @@ export function AgentChat() {
     setChatState((state) => ({ activeId: fresh.id, chats: [fresh, ...state.chats] }));
   };
 
+  // Asks first, as for every destructive action in the console: it cannot be undone.
   const handleDeleteChat = (id: string) => {
-    if (id === activeId) leaveConversation();
-    setChatState((state) => {
-      const rest = state.chats.filter((chat) => chat.id !== id);
-      if (id !== state.activeId) return { ...state, chats: rest };
-      // Deleting the open one opens the next, or a new one when it was the last.
-      const next = rest[0] ?? newChat();
-      return { activeId: next.id, chats: rest.length > 0 ? rest : [next] };
+    addConfirmation({
+      title: "Delete this chat?",
+      description: "This removes the chat from this browser tab. It can't be undone.",
+      confirmButtonText: "Delete",
+      onConfirm: () => {
+        if (id === activeId) leaveConversation();
+        setChatState((state) => {
+          const rest = state.chats.filter((chat) => chat.id !== id);
+          if (id !== state.activeId) return { ...state, chats: rest };
+          // Deleting the open one opens the next, or a new one when it was the last.
+          const next = rest[0] ?? newChat();
+          return { activeId: next.id, chats: rest.length > 0 ? rest : [next] };
+        });
+      },
     });
   };
 
@@ -561,8 +650,9 @@ export function AgentChat() {
 
   // The list appears once there is a conversation to go back to; the chat is then a
   // card of one height, whether the open conversation has messages yet or not.
-  const started = chats.filter((chat) => chat.messages.length > 0);
-  const inCard = started.length > 0;
+  const inCard = chats.some(hasMessages);
+  const chatHeight = noticeShown ? CHAT_HEIGHT_UNDER_NOTICE : CHAT_HEIGHT;
+
   let conversation: React.ReactNode;
   if (messages.length === 0) {
     conversation = (
@@ -573,7 +663,7 @@ export function AgentChat() {
           alignItems="center"
           width="100%"
           flexDirection="column"
-          minHeight={inCard ? CHAT_HEIGHT : "calc(100vh - 550px)"}
+          minHeight={inCard ? chatHeight : "calc(100vh - 550px)"}
           gap={2}
         >
           <Box
@@ -631,126 +721,137 @@ export function AgentChat() {
     );
   } else {
     conversation = (
-    <FadeIn>
-      <Box
-        display="flex"
-        flexDirection="column"
-        height={CHAT_HEIGHT}
-        width="100%"
-      >
+      <FadeIn>
         <Box
-          ref={messageListRef}
-          flex={1}
           display="flex"
           flexDirection="column"
-          gap={2}
-          p={2}
-          sx={{
-            flexGrow: 1,
-            minHeight: 0,
-            // A long conversation scrolls here; a short one sits at the bottom, by the input.
-            overflowY: "auto",
-            "& > :first-of-type": { mt: "auto" },
-          }}
+          height={chatHeight}
+          width="100%"
         >
-          {messages.map((msg, index) => {
-            const previous = messages[index - 1];
-            return (
-              <ChatMessage
-                key={msg.id}
-                id={msg.id}
-                role={msg.role}
-                content={msg.content}
-                error={msg.error}
-                timestamp={msg.timestamp}
-                // A run of replies is named once.
-                showName={previous?.role !== "assistant" || !!previous.error}
-              />
-            );
-          })}
-
-          {isLoading && (
-            <Box display="flex" justifyContent="flex-start" width="100%">
-              <Box display="flex" gap={1} alignItems="flex-start">
-                <CircularProgress size={16} />
-                <Typography
-                  variant="body2"
-                  color="text.secondary"
-                  sx={{ fontSize: "0.875rem" }}
-                >
-                  {isRetryingAuth
-                    ? "Waiting for the test API key to become active..."
-                    : "Loading..."}
-                </Typography>
-              </Box>
-            </Box>
-          )}
-        </Box>
-
-        {/* Error Display */}
-        {keyAlertBanner}
-        {error && (
-          <Alert
-            severity="error"
-            onClose={() => setError(null)}
+          <Box
+            ref={messageListRef}
+            onScroll={handleMessageListScroll}
+            flex={1}
+            display="flex"
+            flexDirection="column"
+            p={2}
             sx={{
-              borderRadius: 1,
+              flexGrow: 1,
+              minHeight: 0,
+              // A long conversation scrolls here.
+              overflowY: "auto",
             }}
           >
-            {error}
-          </Alert>
-        )}
-        {!!testKeyError && (
-          <Alert severity="error" sx={{ borderRadius: 1 }}>
-            Failed to obtain a test API key. Send may fail until this is resolved.
-          </Alert>
-        )}
-
-        {/* Message Input Area */}
-        <Box
-          display="flex"
-          justifyContent="flex-end"
-          alignItems="flex-end"
-          gap={1}
-          py={2}
-        >
-          <TextField
-            slotProps={{ htmlInput: { maxLength: INPUT_LIMITS.LONG_TEXT } }}
-            fullWidth
-            value={message}
-            onChange={(e) => setMessage(e.target.value)}
-            onKeyDown={handleKeyDown}
-            placeholder="Type your message..."
-            variant="outlined"
-            size="small"
-            multiline
-            maxRows={6}
-            disabled={inputDisabled}
-          />
-          {isStreaming ? (
-            <Button variant="outlined" color="primary" onClick={handleStopStreaming}>
-              Stop
-            </Button>
-          ) : (
-            <Button
-              variant="contained"
-              color="primary"
-              onClick={handleSendMessage}
-              disabled={sendDisabled}
-              startIcon={
-                isLoading || isEndpointsLoading ? (
-                  <CircularProgress size={16} />
-                ) : (
-                  <Send size={16} />
-                )
-              }
+            {/* The messages as one block: a short conversation sits at the bottom, by the
+                input, and its growth is what keeps the list scrolled to its end. */}
+            <Box
+              ref={messageContentRef}
+              display="flex"
+              flexDirection="column"
+              gap={2}
+              mt="auto"
+              flexShrink={0}
             >
-              {isLoading || isEndpointsLoading ? "Sending" : "Send"}
-            </Button>
+            {messages.map((msg, index) => {
+              const previous = messages[index - 1];
+              return (
+                <Appear key={msg.id} animate={msg.timestamp >= animateFrom}>
+                  <ChatMessage
+                    role={msg.role}
+                    content={msg.content}
+                    error={msg.error}
+                    timestamp={msg.timestamp}
+                    agentName={agent?.displayName}
+                    // A run of replies is named once.
+                    showName={previous?.role !== "assistant" || !!previous.error}
+                  />
+                </Appear>
+              );
+            })}
+
+            {isLoading && (
+              <Box display="flex" justifyContent="flex-start" width="100%">
+                <Box display="flex" gap={1} alignItems="flex-start">
+                  <CircularProgress size={16} />
+                  <Typography
+                    variant="body2"
+                    color="text.secondary"
+                    sx={{ fontSize: "0.875rem" }}
+                  >
+                    {isRetryingAuth
+                      ? "Waiting for the test API key to become active..."
+                      : "Loading..."}
+                  </Typography>
+                </Box>
+              </Box>
+            )}
+            </Box>
+          </Box>
+
+          {/* Error Display */}
+          {keyAlertBanner}
+          {error && (
+            <Alert
+              severity="error"
+              onClose={() => setError(null)}
+              sx={{
+                borderRadius: 1,
+              }}
+            >
+              {error}
+            </Alert>
           )}
+          {!!testKeyError && (
+            <Alert severity="error" sx={{ borderRadius: 1 }}>
+              Failed to obtain a test API key. Send may fail until this is resolved.
+            </Alert>
+          )}
+
+          {/* Message Input Area */}
+          <Box
+            display="flex"
+            justifyContent="flex-end"
+            alignItems="flex-end"
+            gap={1}
+            py={2}
+          >
+            <TextField
+              slotProps={{ htmlInput: { maxLength: INPUT_LIMITS.LONG_TEXT } }}
+              fullWidth
+              value={message}
+              onChange={(e) => setMessage(e.target.value)}
+              onKeyDown={handleKeyDown}
+              placeholder="Type your message..."
+              variant="outlined"
+              size="small"
+              multiline
+              maxRows={6}
+              disabled={inputDisabled}
+            />
+            {isStreaming ? (
+              <Button variant="outlined" color="primary" onClick={handleStopStreaming}>
+                Stop
+              </Button>
+            ) : (
+              <Button
+                variant="contained"
+                color="primary"
+                onClick={handleSendMessage}
+                disabled={sendDisabled}
+                startIcon={
+                  isLoading || isEndpointsLoading ? (
+                    <CircularProgress size={16} />
+                  ) : (
+                    <Send size={16} />
+                  )
+                }
+              >
+                {isLoading || isEndpointsLoading ? "Sending" : "Send"}
+              </Button>
+            )}
+          </Box>
         </Box>
-      </Box>
-    </FadeIn>
+      </FadeIn>
     );
   }
 
@@ -758,33 +859,47 @@ export function AgentChat() {
     return conversation;
   }
   return (
-    // One card: the open chat, a divider, then the list of chats. The list is on the
-    // right (above the chat on a narrow screen), away from the console's own left menu.
-    <Card
-      sx={{
-        display: "flex",
-        flexDirection: { xs: "column-reverse", md: "row" },
-        // Clipped, not hidden: a hidden box can still be scrolled by script.
-        overflow: "clip",
-        width: "100%",
-        // Beside the chat, a long list scrolls instead of stretching the card.
-        height: { md: CHAT_HEIGHT },
-        boxSizing: "content-box",
-      }}
-    >
-      <Box flex={1} minWidth={0} px={2}>
-        {conversation}
-      </Box>
-      <Divider orientation="vertical" flexItem sx={{ display: { xs: "none", md: "block" } }} />
-      <Divider sx={{ display: { md: "none" } }} />
-      <ChatList
-        chats={chats}
-        activeId={activeId}
-        onSelect={handleSelectChat}
-        onNew={handleNewChat}
-        onDelete={handleDeleteChat}
-        onClearAll={handleClearAll}
+    <Box display="flex" flexDirection="column" gap={2} width="100%">
+      {/* Shown once there are chats to keep, until it is closed. */}
+      <NotificationBanner
+        visible={noticeShown}
+        severity="info"
+        message="Chat history is stored temporarily in this browser tab and is cleared when the tab is closed."
+        onDismiss={() => {
+          dismissChatNotice();
+          setNoticeShown(false);
+        }}
       />
-    </Card>
+      {/* One card: the open chat, a divider, then the list of chats. The list is on the
+          right (above the chat on a narrow screen), away from the console's own left menu. */}
+      <Card
+        sx={{
+          display: "flex",
+          flexDirection: sideBySide ? "row" : "column-reverse",
+          // Clipped, not hidden: a hidden box can still be scrolled by script.
+          overflow: "clip",
+          width: "100%",
+          // Beside the chat, a long list scrolls instead of stretching the card.
+          height: sideBySide ? chatHeight : "auto",
+          boxSizing: "content-box",
+        }}
+      >
+        <Box flex={1} minWidth={0} px={2}>
+          {conversation}
+        </Box>
+        <Divider flexItem orientation={sideBySide ? "vertical" : "horizontal"} />
+        {/* The panel slides open the first time, when the first message is sent. */}
+        <Appear animate={panelOpens} orientation={sideBySide ? "horizontal" : "vertical"}>
+          <ChatList
+            chats={chats}
+            activeId={activeId}
+            onSelect={handleSelectChat}
+            onNew={handleNewChat}
+            onDelete={handleDeleteChat}
+            onClearAll={handleClearAll}
+          />
+        </Appear>
+      </Card>
+    </Box>
   );
 }

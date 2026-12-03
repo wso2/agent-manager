@@ -17,4 +17,14 @@
  */
 
 export { AgentFlowScene, type AgentHosting } from "./AgentFlowScene";
-export * from "./useAnimatedCanvas";
+// The canvas helpers the overview's globe shares with the flow scene.
+export {
+  clamp01,
+  drawGlow,
+  entrance,
+  LINE_COLOR,
+  LINE_RGB,
+  radialGradient,
+  useAnimatedCanvas,
+  type DrawFrame,
+} from "./useAnimatedCanvas";
