@@ -2,17 +2,18 @@ name: PR Open Record
 
 # First half of the Google Chat PR notice; pr-open-notify.yaml is the second.
 # This runs on `pull_request`, so it has no secrets and, from a fork, a
-# read-only token; it only records which action happened in its run name.
+# read-only token; it only records the action and the PR number in its run
+# name.
 # Its completion triggers pr-open-notify.yaml, which runs from the default
 # branch with the webhook secret. GitHub blocks `pull_request_target` on
 # public repositories unless an Actions policy allows it, which is why the
 # notice is split this way.
 #
 # A fork's PR runs this file as the PR changed it, so pr-open-notify.yaml
-# trusts nothing here but the fact that a run completed: it checks the
-# action against a fixed list and reads the PR itself from the API.
+# trusts nothing here: it checks the action against a fixed list, and reads
+# the PR from the API and checks its head against the run's.
 
-run-name: ${{ github.event.action }}
+run-name: ${{ github.event.action }} ${{ github.event.pull_request.number }}
 
 on:
   pull_request:
