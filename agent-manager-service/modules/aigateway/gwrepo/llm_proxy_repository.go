@@ -83,6 +83,7 @@ type proxyWithArtifact struct {
 	gwmodels.LLMProxy
 	ArtifactOrgName   string    `gorm:"column:artifact_org_name"`
 	ArtifactHandle    string    `gorm:"column:artifact_handle"`
+	ArtifactOrigin    string    `gorm:"column:artifact_origin"`
 	ArtifactName      string    `gorm:"column:artifact_name"`
 	ArtifactVersion   string    `gorm:"column:artifact_version"`
 	ArtifactCreatedAt time.Time `gorm:"column:artifact_created_at"`
@@ -98,6 +99,7 @@ func populateProxyArtifactFields(proxy *gwmodels.LLMProxy, result proxyWithArtif
 	proxy.CreatedAt = result.ArtifactCreatedAt
 	proxy.UpdatedAt = result.ArtifactUpdatedAt
 	proxy.Handle = result.ArtifactHandle
+	proxy.Origin = result.ArtifactOrigin
 }
 
 // convertProxyResults converts proxyWithArtifact results to LLMProxy slice
@@ -189,7 +191,7 @@ func (r *LLMProxyRepo) GetByIDCtx(ctx context.Context, proxyID, ouID string) (*g
 
 	err := r.db.WithContext(ctx).
 		Table("mod_ai_gateway_llm_proxies").
-		Select("mod_ai_gateway_llm_proxies.*, a.org_id as artifact_org_uuid, a.handle as artifact_handle, a.name as artifact_name, a.version as artifact_version, a.created_at as artifact_created_at, a.updated_at as artifact_updated_at").
+		Select("mod_ai_gateway_llm_proxies.*, a.org_id as artifact_org_uuid, a.handle as artifact_handle, a.origin as artifact_origin, a.name as artifact_name, a.version as artifact_version, a.created_at as artifact_created_at, a.updated_at as artifact_updated_at").
 		Joins("JOIN mod_ai_gateway_artifacts a ON mod_ai_gateway_llm_proxies.id = a.id").
 		Where("a.handle = ? AND a.org_id = ? AND a.kind = ?", proxyID, ouID, gwmodels.KindLLMProxy).
 		Take(&result).Error
@@ -215,7 +217,7 @@ func (r *LLMProxyRepo) GetByIDAndProject(proxyID, ouID, projectUUID string) (*gw
 
 	err := r.db.
 		Table("mod_ai_gateway_llm_proxies").
-		Select("mod_ai_gateway_llm_proxies.*, a.org_id as artifact_org_uuid, a.handle as artifact_handle, a.name as artifact_name, a.version as artifact_version, a.created_at as artifact_created_at, a.updated_at as artifact_updated_at").
+		Select("mod_ai_gateway_llm_proxies.*, a.org_id as artifact_org_uuid, a.handle as artifact_handle, a.origin as artifact_origin, a.name as artifact_name, a.version as artifact_version, a.created_at as artifact_created_at, a.updated_at as artifact_updated_at").
 		Joins("JOIN mod_ai_gateway_artifacts a ON mod_ai_gateway_llm_proxies.id = a.id").
 		Where("a.handle = ? AND a.org_id = ? AND mod_ai_gateway_llm_proxies.project_id = ? AND a.kind = ?", proxyID, ouID, projectUUID, gwmodels.KindLLMProxy).
 		Take(&result).Error
@@ -238,7 +240,7 @@ func (r *LLMProxyRepo) List(ouID string, limit, offset int) ([]*gwmodels.LLMProx
 	var results []proxyWithArtifact
 	err := r.db.
 		Table("mod_ai_gateway_llm_proxies").
-		Select("mod_ai_gateway_llm_proxies.*, a.org_id as artifact_org_uuid, a.handle as artifact_handle, a.name as artifact_name, a.version as artifact_version, a.created_at as artifact_created_at, a.updated_at as artifact_updated_at").
+		Select("mod_ai_gateway_llm_proxies.*, a.org_id as artifact_org_uuid, a.handle as artifact_handle, a.origin as artifact_origin, a.name as artifact_name, a.version as artifact_version, a.created_at as artifact_created_at, a.updated_at as artifact_updated_at").
 		Joins("JOIN mod_ai_gateway_artifacts a ON mod_ai_gateway_llm_proxies.id = a.id").
 		Where("a.org_id = ? AND a.kind = ?", ouID, gwmodels.KindLLMProxy).
 		Order("a.created_at DESC").
@@ -257,7 +259,7 @@ func (r *LLMProxyRepo) ListByProject(ouID, projectUUID string, limit, offset int
 	var results []proxyWithArtifact
 	err := r.db.
 		Table("mod_ai_gateway_llm_proxies").
-		Select("mod_ai_gateway_llm_proxies.*, a.org_id as artifact_org_uuid, a.handle as artifact_handle, a.name as artifact_name, a.version as artifact_version, a.created_at as artifact_created_at, a.updated_at as artifact_updated_at").
+		Select("mod_ai_gateway_llm_proxies.*, a.org_id as artifact_org_uuid, a.handle as artifact_handle, a.origin as artifact_origin, a.name as artifact_name, a.version as artifact_version, a.created_at as artifact_created_at, a.updated_at as artifact_updated_at").
 		Joins("JOIN mod_ai_gateway_artifacts a ON mod_ai_gateway_llm_proxies.id = a.id").
 		Where("a.org_id = ? AND mod_ai_gateway_llm_proxies.project_id = ? AND a.kind = ?", ouID, projectUUID, gwmodels.KindLLMProxy).
 		Order("a.created_at DESC").
@@ -276,7 +278,7 @@ func (r *LLMProxyRepo) ListByProvider(ouID, providerUUID string, limit, offset i
 	var results []proxyWithArtifact
 	err := r.db.
 		Table("mod_ai_gateway_llm_proxies").
-		Select("mod_ai_gateway_llm_proxies.*, a.org_id as artifact_org_uuid, a.handle as artifact_handle, a.name as artifact_name, a.version as artifact_version, a.created_at as artifact_created_at, a.updated_at as artifact_updated_at").
+		Select("mod_ai_gateway_llm_proxies.*, a.org_id as artifact_org_uuid, a.handle as artifact_handle, a.origin as artifact_origin, a.name as artifact_name, a.version as artifact_version, a.created_at as artifact_created_at, a.updated_at as artifact_updated_at").
 		Joins("JOIN mod_ai_gateway_artifacts a ON mod_ai_gateway_llm_proxies.id = a.id").
 		Where("a.org_id = ? AND mod_ai_gateway_llm_proxies.provider_id = ? AND a.kind = ?", ouID, providerUUID, gwmodels.KindLLMProxy).
 		// uuid breaks ties on created_at: proxies provisioned together share a

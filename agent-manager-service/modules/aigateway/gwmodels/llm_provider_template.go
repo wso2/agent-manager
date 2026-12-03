@@ -31,6 +31,7 @@ type LLMProviderTemplate struct {
 	Name          string    `gorm:"column:name" json:"name"`
 	Description   string    `gorm:"column:description" json:"description,omitempty"`
 	CreatedBy     string    `gorm:"column:created_by" json:"createdBy,omitempty"`
+	Origin        string    `gorm:"column:origin" json:"-"`
 	IsSystem      bool      `gorm:"-" json:"isSystem"`
 	Configuration string    `gorm:"column:configuration" json:"-"` // TEXT field stores raw config as JSON
 	CreatedAt     time.Time `gorm:"column:created_at" json:"createdAt"`
@@ -45,6 +46,11 @@ type LLMProviderTemplate struct {
 	RemainingTokens  *ExtractionIdentifier        `gorm:"-" json:"remainingTokens,omitempty"`
 	RequestModel     *ExtractionIdentifier        `gorm:"-" json:"requestModel,omitempty"`
 	ResponseModel    *ExtractionIdentifier        `gorm:"-" json:"responseModel,omitempty"`
+}
+
+// Imported reports whether the template was created by a gateway rather than in Agent Manager.
+func (t *LLMProviderTemplate) Imported() bool {
+	return t.Origin == OriginGatewayAPI
 }
 
 // TableName returns the table name for the LLMProviderTemplate model

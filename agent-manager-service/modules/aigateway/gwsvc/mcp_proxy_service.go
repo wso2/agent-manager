@@ -1249,6 +1249,7 @@ func convertModelMCPProxyToSpec(proxy *gwmodels.MCPProxy) *gwmodels.MCPProxyDTO 
 		version = proxy.Configuration.Version
 	}
 	return &gwmodels.MCPProxyDTO{
+		Origin:         mcpProxyOrigin(proxy),
 		Context:        proxy.Configuration.Context,
 		CreatedAt:      timePtrIfNotZero(createdAt),
 		CreatedBy:      stringPtrIfNotEmpty(proxy.CreatedBy),
@@ -1264,6 +1265,14 @@ func convertModelMCPProxyToSpec(proxy *gwmodels.MCPProxy) *gwmodels.MCPProxyDTO 
 		// Project proxies are published from a component and offer no plans.
 		SubscriptionPlans: offeredPlansDTO(proxy.Configuration.SubscriptionPlans),
 	}
+}
+
+// mcpProxyOrigin reads the origin off the joined artifact; a proxy without one is Agent Manager's own.
+func mcpProxyOrigin(proxy *gwmodels.MCPProxy) string {
+	if proxy.Artifact == nil {
+		return gwmodels.OriginControlPlane
+	}
+	return proxy.Artifact.Origin
 }
 
 func convertModelMCPProxyToListItem(proxy *gwmodels.MCPProxy) gwmodels.MCPProxyListItem {
@@ -1289,6 +1298,7 @@ func convertModelMCPProxyToListItem(proxy *gwmodels.MCPProxy) gwmodels.MCPProxyL
 		version = proxy.Configuration.Version
 	}
 	return gwmodels.MCPProxyListItem{
+		Origin:         mcpProxyOrigin(proxy),
 		Context:        proxy.Configuration.Context,
 		CreatedAt:      timePtrIfNotZero(createdAt),
 		CreatedBy:      stringPtrIfNotEmpty(proxy.CreatedBy),

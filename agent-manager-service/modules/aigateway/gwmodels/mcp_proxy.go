@@ -49,6 +49,11 @@ type MCPProxy struct {
 	UpdatedAt        time.Time `gorm:"-" json:"updatedAt,omitempty"`
 }
 
+// Imported reports whether the proxy was created by a gateway rather than in Agent Manager.
+func (p *MCPProxy) Imported() bool {
+	return p.Artifact != nil && p.Artifact.Imported()
+}
+
 // TableName returns the table name for the MCPProxy model.
 func (MCPProxy) TableName() string {
 	return "mod_ai_gateway_mcp_proxies"
@@ -245,6 +250,8 @@ type MCPProxyCapabilities struct {
 
 // MCPProxyDTO is the request/response body for an MCP proxy.
 type MCPProxyDTO struct {
+	// Origin is set from the stored artifact, never read from a request body.
+	Origin         string                `json:"-"`
 	Context        *string               `json:"context,omitempty"`
 	CreatedAt      *time.Time            `json:"createdAt,omitempty"`
 	CreatedBy      *string               `json:"createdBy,omitempty"`
@@ -305,6 +312,7 @@ type MCPPolicyAvailableItem struct {
 
 // MCPProxyListItem is the list representation for an MCP proxy.
 type MCPProxyListItem struct {
+	Origin         string     `json:"-"`
 	Context        *string    `json:"context,omitempty"`
 	CreatedAt      *time.Time `json:"createdAt,omitempty"`
 	CreatedBy      *string    `json:"createdBy,omitempty"`

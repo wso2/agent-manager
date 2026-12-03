@@ -94,6 +94,9 @@ func (r *LLMProviderTemplateRepo) Create(t *gwmodels.LLMProviderTemplate) error 
 	t.UpdatedAt = t.CreatedAt
 	// Stored templates are the org's own; built-in templates ship in code.
 	t.IsSystem = false
+	if t.Origin == "" {
+		t.Origin = gwmodels.OriginControlPlane
+	}
 
 	configJSON, err := json.Marshal(&llmProviderTemplateConfig{
 		Metadata:         t.Metadata,

@@ -1564,3 +1564,14 @@ func TestValidateMCPEndpointPlacement_RefusesIdentityOnSelfHosted(t *testing.T) 
 		})
 	}
 }
+
+func TestConvertModelMCPProxy_CarriesOrigin(t *testing.T) {
+	imported := &gwmodels.MCPProxy{Artifact: &gwmodels.Artifact{Origin: gwmodels.OriginGatewayAPI}}
+	assert.Equal(t, gwmodels.OriginGatewayAPI, convertModelMCPProxyToSpec(imported).Origin)
+	assert.Equal(t, gwmodels.OriginGatewayAPI, convertModelMCPProxyToListItem(imported).Origin)
+
+	// No joined artifact reads as Agent Manager's own.
+	bare := &gwmodels.MCPProxy{}
+	assert.Equal(t, gwmodels.OriginControlPlane, convertModelMCPProxyToSpec(bare).Origin)
+	assert.Equal(t, gwmodels.OriginControlPlane, convertModelMCPProxyToListItem(bare).Origin)
+}
