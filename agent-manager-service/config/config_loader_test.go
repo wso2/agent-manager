@@ -20,6 +20,8 @@ import (
 	"bytes"
 	"fmt"
 	"log/slog"
+	"os"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -356,6 +358,67 @@ func TestValidateServerPublicURL(t *testing.T) {
 			cfg := &Config{ServerPublicURL: tc.url}
 			r := &configReader{}
 			validateServerPublicURL(cfg, r)
+
+			if len(r.errors) != tc.wantErrors {
+				t.Fatalf("expected %d errors, got %d: %v", tc.wantErrors, len(r.errors), r.errors)
+			}
+			if tc.errContains != "" {
+				found := false
+				for _, e := range r.errors {
+					if strings.Contains(e.Error(), tc.errContains) {
+						found = true
+						break
+					}
+				}
+				if !found {
+					t.Errorf("expected an error containing %q, got %v", tc.errContains, r.errors)
+				}
+			}
+		})
+	}
+}
+
+func TestValidateShadowRunnerAMPURL(t *testing.T) {
+	tests := []struct {
+		name        string
+		url         string
+		wantErrors  int
+		errContains string
+	}{
+		{name: "empty is not checked", url: "", wantErrors: 0},
+		{name: "valid https URL", url: "https://amp.example.com", wantErrors: 0},
+		{name: "valid http URL with port", url: "http://localhost:9000", wantErrors: 0},
+		{
+			name:        "non-http(s) scheme rejected",
+			url:         "ftp://amp.example.com",
+			wantErrors:  1,
+			errContains: "AMP_SHADOW_RUNNER_AMP_URL \"ftp://amp.example.com\" must use http or https",
+		},
+		{
+			name:        "missing host rejected",
+			url:         "https://",
+			wantErrors:  1,
+			errContains: "must have a non-empty host",
+		},
+		{
+			name:        "bare string rejected",
+			url:         "not-a-url",
+			wantErrors:  2,
+			errContains: "AMP_SHADOW_RUNNER_AMP_URL",
+		},
+		{
+			name:        "unparsable URL rejected",
+			url:         "http://[::1",
+			wantErrors:  1,
+			errContains: "is not a valid URL",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := &Config{ShadowRunner: ShadowRunnerConfig{AMPURL: tc.url}}
+			r := &configReader{}
+			validateShadowRunnerAMPURL(cfg, r)
 
 			if len(r.errors) != tc.wantErrors {
 				t.Fatalf("expected %d errors, got %d: %v", tc.wantErrors, len(r.errors), r.errors)
@@ -1257,4 +1320,94 @@ func TestLoadEnvs_AgentIdentityForceSyncWait(t *testing.T) {
 			t.Errorf("AgentIdentityForceSyncApplyTimeout = %q, want 5m", got)
 		}
 	})
+}
+
+func TestLoadEnvs_A2ACardTestUpstreamHosts(t *testing.T) {
+	requiredEnv := map[string]string{
+		"OPEN_CHOREO_BASE_URL": "http://localhost/api/v1",
+		"DB_HOST":              "localhost",
+		"DB_USER":              "unit",
+		"DB_PASSWORD":          "unit",
+		"DB_NAME":              "unit",
+	}
+
+	t.Run("entries are trimmed and empty ones dropped", func(t *testing.T) {
+		for k, v := range requiredEnv {
+			t.Setenv(k, v)
+		}
+		t.Setenv("A2A_CARD_TEST_UPSTREAM_HOSTS", " A.example ,, c.example. ")
+		loadEnvs()
+
+		want := []string{"A.example", "c.example."}
+		if got := config.A2ACardTestUpstreamHosts; !reflect.DeepEqual(got, want) {
+			t.Errorf("A2ACardTestUpstreamHosts = %v, want %v", got, want)
+		}
+	})
+
+	t.Run("unset loads empty", func(t *testing.T) {
+		for k, v := range requiredEnv {
+			t.Setenv(k, v)
+		}
+		t.Setenv("A2A_CARD_TEST_UPSTREAM_HOSTS", "")
+		loadEnvs()
+
+		if got := config.A2ACardTestUpstreamHosts; len(got) != 0 {
+			t.Errorf("A2ACardTestUpstreamHosts = %v, want empty", got)
+		}
+	})
+}
+
+func TestReadPolicyHubBaseURL(t *testing.T) {
+	t.Run("unset uses public default", func(t *testing.T) {
+		t.Setenv("POLICY_HUB_BASE_URL", "")
+		if err := os.Unsetenv("POLICY_HUB_BASE_URL"); err != nil {
+			t.Fatal(err)
+		}
+		if got := readPolicyHubBaseURL(); got != defaultPolicyHubBaseURL {
+			t.Errorf("got %q, want default %q", got, defaultPolicyHubBaseURL)
+		}
+	})
+	t.Run("set empty disables the hub", func(t *testing.T) {
+		t.Setenv("POLICY_HUB_BASE_URL", "")
+		if got := readPolicyHubBaseURL(); got != "" {
+			t.Errorf("got %q, want empty", got)
+		}
+	})
+	t.Run("custom value is used as-is", func(t *testing.T) {
+		t.Setenv("POLICY_HUB_BASE_URL", "https://hub.example.com/policies")
+		if got := readPolicyHubBaseURL(); got != "https://hub.example.com/policies" {
+			t.Errorf("got %q", got)
+		}
+	})
+}
+
+func TestValidatePolicyHubBaseURL(t *testing.T) {
+	tests := []struct {
+		name       string
+		url        string
+		wantErrors int
+	}{
+		{"valid https", "https://hub.example.com/policies", 0},
+		{"valid http", "http://localhost:8080/policies", 0},
+		{"empty disables the hub", "", 0},
+		{"unparsable", "%", 1},
+		{"relative path", "/policies", 1},
+		{"unsupported scheme", "ftp://x", 1},
+		{"missing host", "https:///policies", 1},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := &Config{PolicyHub: PolicyHubConfig{BaseURL: tc.url}}
+			r := &configReader{}
+			validatePolicyHubBaseURL(cfg, r)
+			if len(r.errors) != tc.wantErrors {
+				t.Fatalf("expected %d errors, got %d: %v", tc.wantErrors, len(r.errors), r.errors)
+			}
+			for _, e := range r.errors {
+				if !strings.Contains(e.Error(), "POLICY_HUB_BASE_URL") {
+					t.Errorf("error should name the variable: %v", e)
+				}
+			}
+		})
+	}
 }

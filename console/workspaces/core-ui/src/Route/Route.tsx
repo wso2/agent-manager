@@ -41,12 +41,14 @@ import {
   LazyAgentIdComponent,
   LazyLLMProvidersOrg,
   LazyMCPProxiesOrg,
+  LazyMCPProxiesProject,
   LazyAddLLMProvidersComponent,
   LazyLLMProvidersComponent,
   LazyViewLLMProviderComponent,
   LazyAddLLMProvidersOrg,
   LazyViewMCPServerComponent,
   LazyGatewaysOrg,
+  LazyShadowAgentDiscoveryOrg,
   LazyThunderInstancesOrg,
   LazySettingsOrg,
   LazyOrgEvents,
@@ -55,6 +57,7 @@ import {
   LazyDeploymentPipelinesOrg,
   LazyEnvironmentsOrg,
   LazyCatalogOrg,
+  LazyAgentRegistryOrg,
   LazyAddNewAgent,
   LazyAddNewProject,
   LazyEditProject,
@@ -82,6 +85,7 @@ import {
   relativeRouteMap,
   absoluteRouteMap,
   getBasePath,
+  legacyRoutePath,
 } from "@agent-management-platform/types";
 import {
   useExternalPageModules,
@@ -102,9 +106,25 @@ import {
   usePageViewTracking,
 } from "@agent-management-platform/api-client";
 import { MountPoints } from "../types";
+import { LevelGate } from "../pages/LevelGate/LevelGate";
+import { AgentUnsupportedNotice } from "../pages/LevelGate/subComponents/AgentUnsupportedNotice";
+import { useActiveNavEntry } from "../Layouts/OxygenLayout/navigation/useNavEntries";
+
+// Back-compat redirect: routes moved from /org/:orgId/project/:projectId/* to
+// /organizations/:orgId/projects/:projectId/*. Keeps the sub-path, query and
+// hash so existing deep links and bookmarks keep working.
+function LegacyRouteRedirect() {
+  const { pathname, search, hash } = useLocation();
+  const target = legacyRoutePath(pathname);
+  if (!target) {
+    return <ErrorPages.NotFound />;
+  }
+  return <Navigate to={{ pathname: target, search, hash }} replace />;
+}
 
 // Back-compat redirect: the Identities pages (users/roles/groups) moved from
-// /org/:orgId/identities/* to /org/:orgId/settings/identities/*. Preserve any
+// /organizations/:orgId/identities/* to
+// /organizations/:orgId/settings/identities/*. Preserve any
 // trailing sub-path so existing deep links keep working.
 function LegacyIdentitiesRedirect() {
   const { orgId, "*": rest } = useParams<{ orgId: string; "*": string }>();
@@ -208,11 +228,24 @@ function ProjectGuard() {
 
 function AgentGuard() {
   const { orgId, projectId, agentId } = useParams();
-  const { isLoading, isError } = useGetAgent({
+  const { data: agent, isLoading, isError } = useGetAgent({
     orgName: orgId,
     projName: projectId,
     agentName: agentId,
   });
+  // Pages that don't apply to this kind of agent (Build on an external agent,
+  // …) explain why, whether reached from the menu, a gate or a direct URL.
+  const active = useActiveNavEntry();
+  const reason = agent && active?.unsupportedReason?.(agent);
+  if (reason && active) {
+    return (
+      <AgentUnsupportedNotice
+        label={active.label}
+        reason={reason}
+        params={{ orgId, projectId, agentId }}
+      />
+    );
+  }
   return (
     <GuardedOutlet
       isLoading={isLoading}
@@ -269,6 +302,8 @@ export function RootRouter() {
           path={relativeRouteMap.children.login.path}
           element={<Login />}
         />
+        {/* Back-compat: /org/:orgId/* moved to /organizations/:orgId/* */}
+        <Route path="/org/*" element={<LegacyRouteRedirect />} />
         <Route
           path={"/"}
           element={
@@ -282,6 +317,10 @@ export function RootRouter() {
             element={<OrgGuard />}
           >
             <Route index element={<LazyOverviewOrg />} />
+            <Route
+              path={relativeRouteMap.children.org.children.levelGate.path}
+              element={<LevelGate />}
+            />
             <Route
               path={relativeRouteMap.children.org.children.projectListing.path}
               element={
@@ -334,8 +373,21 @@ export function RootRouter() {
                 </Suspense>
               }
             />
+            <Route
+              path={relativeRouteMap.children.org.children.shadowAgentDiscovery.path + "/*"}
+              element={
+                <Suspense fallback={<LoadingFallback />}>
+                  <LazyShadowAgentDiscoveryOrg />
+                </Suspense>
+              }
+            />
             {/* Back-compat: identities pages moved under Settings → IDP Settings */}
             <Route path="identities/*" element={<LegacyIdentitiesRedirect />} />
+            {/* Back-compat: project/:projectId/* moved to projects/:projectId/* */}
+            <Route
+              path="project/:projectId/*"
+              element={<LegacyRouteRedirect />}
+            />
             {canViewPipelines && (
               <Route
                 path={
@@ -414,6 +466,14 @@ export function RootRouter() {
               element={<LazyCatalogOrg />}
             />
             <Route
+              path={relativeRouteMap.children.org.children.agentRegistry.path + "/*"}
+              element={
+                <Suspense fallback={<LoadingFallback />}>
+                  <LazyAgentRegistryOrg />
+                </Suspense>
+              }
+            />
+            <Route
               path={relativeRouteMap.children.org.children.newProject.path}
               element={
                 <Suspense fallback={<LoadingFallback />}>
@@ -426,6 +486,13 @@ export function RootRouter() {
               element={<ProjectGuard />}
             >
               <Route index element={<LazyOverviewProject />} />
+              <Route
+                path={
+                  relativeRouteMap.children.org.children.projects.children
+                    .levelGate.path
+                }
+                element={<LevelGate />}
+              />
               <Route
                 path={
                   relativeRouteMap.children.org.children.projects.children
@@ -462,6 +529,17 @@ export function RootRouter() {
               <Route
                 path={
                   relativeRouteMap.children.org.children.projects.children
+                    .mcpProxies.path + "/*"
+                }
+                element={
+                  <Suspense fallback={<LoadingFallback />}>
+                    <LazyMCPProxiesProject />
+                  </Suspense>
+                }
+              />
+              <Route
+                path={
+                  relativeRouteMap.children.org.children.projects.children
                     .events.path + "/*"
                 }
                 element={
@@ -489,6 +567,13 @@ export function RootRouter() {
                 element={<AgentGuard />}
               >
                 <Route index element={<LazyOverviewComponent />} />
+                <Route
+                  path={
+                    relativeRouteMap.children.org.children.projects.children
+                      .agents.children.levelGate.path
+                  }
+                  element={<LevelGate />}
+                />
                 <Route
                   path={
                     relativeRouteMap.children.org.children.projects.children

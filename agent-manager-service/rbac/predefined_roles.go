@@ -50,6 +50,8 @@ var PredefinedRolePermissions = map[string][]Permission{
 		MonitorCreate, MonitorRead, MonitorUpdate, MonitorDelete, MonitorExecute,
 		MonitorScoreRead, MonitorScorePublish,
 		EventsRead, EventsManage,
+		ShadowAgentRead, ShadowAgentManage, ShadowAgentPublish,
+		AgentRegistryRead,
 		ObservabilityTraceRead, ObservabilityLogRead,
 		ObservabilityBuildLogRead, ObservabilityMetricRead,
 		RoleCreate, RoleRead, RoleUpdate, RoleDelete,

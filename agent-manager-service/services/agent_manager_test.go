@@ -52,11 +52,21 @@ type stubAgentThunderProvisioning struct {
 	AgentThunderProvisioningService
 	RegenerateFunc                       func(ctx context.Context, orgName, projectName, agentName, envName string) (models.AgentProvisioningType, string, string, error)
 	RevokeFunc                           func(ctx context.Context, orgName, projectName, agentName, envName string) (string, error)
+	RetryProvisioningFunc                func(ctx context.Context, ouID, projectName, agentName, envName string) (models.AgentIdentityEnvironmentView, error)
 	GetBindingStateFunc                  func(ctx context.Context, orgName, projectName, agentName, envName string) (*AgentThunderBindingState, error)
 	GetAgentRolesFunc                    func(ctx context.Context, orgName, projectName, agentName, envName string) ([]thundersvc.ThunderRole, error)
 	GetAgentGroupsFunc                   func(ctx context.Context, orgName, projectName, agentName, envName string) ([]thundersvc.ThunderGroup, error)
 	GetIdentityViewsFunc                 func(ctx context.Context, ouID, projectName, agentName string) ([]models.AgentIdentityEnvironmentView, error)
 	ProvisionForEnvironmentIfMissingFunc func(ctx context.Context, ouID, projectName, agentName, envName string, ownership models.AgentProvisioningType, requestedBy string) (bool, error)
+	ListAgentCreatorsFunc                func(ctx context.Context, ouID string) ([]repositories.AgentRef, error)
+}
+
+func (s *stubAgentThunderProvisioning) ListAgentCreators(ctx context.Context, ouID string) ([]repositories.AgentRef, error) {
+	return s.ListAgentCreatorsFunc(ctx, ouID)
+}
+
+func (s *stubAgentThunderProvisioning) RetryProvisioning(ctx context.Context, ouID, projectName, agentName, envName string) (models.AgentIdentityEnvironmentView, error) {
+	return s.RetryProvisioningFunc(ctx, ouID, projectName, agentName, envName)
 }
 
 func (s *stubAgentThunderProvisioning) GetBindingState(ctx context.Context, orgName, projectName, agentName, envName string) (*AgentThunderBindingState, error) {
@@ -115,6 +125,7 @@ func TestProvisionAgentIdentity_UsesAgentProvisioningType(t *testing.T) {
 					GetEnvironmentFunc: func(context.Context, string, string) (*models.EnvironmentResponse, error) {
 						return &models.EnvironmentResponse{}, nil
 					},
+					GetProjectDeploymentPipelineFunc: pipelineOCClient("development", "staging").GetProjectDeploymentPipelineFunc,
 				},
 				agentThunderProvisioning: provisioning,
 				logger:                   discardLogger(),
@@ -386,7 +397,7 @@ func TestRegenerateAgentIdentitySecret_ExternalAgent_ReturnsSecret(t *testing.T)
 			return models.AgentProvisioningTypeExternal, "client-abc", "fresh-secret-xyz", nil
 		},
 	}
-	s := &agentManagerService{agentThunderProvisioning: stub}
+	s := &agentManagerService{agentThunderProvisioning: stub, ocClient: pipelineOCClient("dev", "staging")}
 
 	resp, err := s.RegenerateAgentIdentitySecret(context.Background(), "acme", "proj1", "my-agent", "dev")
 
@@ -415,7 +426,7 @@ func TestRegenerateAgentIdentitySecret_InternalAgent_AlsoReturnsSecret(t *testin
 			return nil
 		},
 	}
-	s := &agentManagerService{agentThunderProvisioning: stub, agentIdentityInjection: injector, logger: discardLogger()}
+	s := &agentManagerService{agentThunderProvisioning: stub, agentIdentityInjection: injector, ocClient: pipelineOCClient("dev", "staging"), logger: discardLogger()}
 
 	resp, err := s.RegenerateAgentIdentitySecret(context.Background(), "acme", "proj1", "my-agent", "dev")
 
@@ -446,7 +457,7 @@ func TestRegenerateAgentIdentitySecret_InternalAgent_RefreshFailureDoesNotFailRo
 			return errors.New("workload refresh failed")
 		},
 	}
-	s := &agentManagerService{agentThunderProvisioning: stub, agentIdentityInjection: injector, logger: discardLogger()}
+	s := &agentManagerService{agentThunderProvisioning: stub, agentIdentityInjection: injector, ocClient: pipelineOCClient("dev", "staging"), logger: discardLogger()}
 
 	resp, err := s.RegenerateAgentIdentitySecret(context.Background(), "acme", "proj1", "my-agent", "dev")
 
@@ -519,8 +530,15 @@ func TestRevokeAgentIdentitySecret_PipelineLookupFails_StillRevokesConservativel
 	stub := &stubAgentThunderProvisioning{
 		RevokeFunc: func(_ context.Context, _, _, _, _ string) (string, error) { return "client-abc", nil },
 	}
+	// The visibility check before the revoke reads the pipeline once and must
+	// pass; the cleanup after the revoke reads it again and fails.
+	lookups := 0
 	ocClient := &clientmocks.OpenChoreoClientMock{
 		GetProjectDeploymentPipelineFunc: func(_ context.Context, _, _ string) (*models.DeploymentPipelineResponse, error) {
+			lookups++
+			if lookups == 1 {
+				return pipelineOCClient("dev", "staging").GetProjectDeploymentPipelineFunc(context.Background(), "", "")
+			}
 			return nil, errors.New("pipeline unavailable")
 		},
 	}
@@ -1547,6 +1565,12 @@ func TestPromoteAgent_IdentityStillProvisioning_KeepsUIErrorBriefAndLogsDetail(t
 		"promotion must be blocked BEFORE calling PromoteComponent — otherwise the pod is already promoted with leaked credentials by the time this error is returned")
 }
 
+func TestBriefUIDetailPreservesWordBoundaries(t *testing.T) {
+	assert.Equal(t, "Access denied Try again Later", briefUIDetail("Access denied\u2029Try again\u2028Later"))
+	prefix := strings.Repeat("x", maxBriefUIDetail-1)
+	assert.Equal(t, prefix+" …", briefUIDetail(prefix+"\u2028retry"))
+}
+
 // The same short-message contract for the state the hard block cannot explain
 // from a binding row: provisioning was only just triggered, so no row exists
 // yet.
@@ -2325,8 +2349,7 @@ func TestPopulateCreatedBy_ResolvesUsernameFromAttributes(t *testing.T) {
 	stub := &stubAgentThunderProvisioning{
 		GetIdentityViewsFunc: func(_ context.Context, _, _, _ string) ([]models.AgentIdentityEnvironmentView, error) {
 			return []models.AgentIdentityEnvironmentView{
-				{EnvironmentName: "dev", RequestedBy: ""},
-				{EnvironmentName: "staging", RequestedBy: "user-123"},
+				{EnvironmentName: "dev", RequestedBy: "user-123", CreatedAt: time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)},
 			}, nil
 		},
 	}
@@ -2351,6 +2374,66 @@ func TestPopulateCreatedBy_ResolvesUsernameFromAttributes(t *testing.T) {
 	require.NotNil(t, agent.CreatedBy)
 	assert.Equal(t, "user-123", agent.CreatedBy.ID)
 	assert.Equal(t, "john.doe", agent.CreatedBy.Display)
+}
+
+// The creator is the requester of the agent's oldest identity record, written when it was
+// created. A later record (someone promoting it to another environment) must not be credited,
+// whichever environment sorts first and whatever order the records come back in.
+func TestPopulateCreatedBy_TakesTheOldestRecordNotALaterPromoter(t *testing.T) {
+	created := time.Date(2026, 11, 1, 10, 0, 0, 0, time.UTC)
+	stub := &stubAgentThunderProvisioning{
+		GetIdentityViewsFunc: func(_ context.Context, _, _, _ string) ([]models.AgentIdentityEnvironmentView, error) {
+			return []models.AgentIdentityEnvironmentView{
+				// "a-test" sorts first, and was written later, by the promoter.
+				{EnvironmentName: "a-test", RequestedBy: "bob", CreatedAt: created.Add(48 * time.Hour)},
+				{EnvironmentName: "development", RequestedBy: "alice", CreatedAt: created},
+			}, nil
+		},
+	}
+	s := &agentManagerService{
+		agentThunderProvisioning: stub,
+		identityClient: &clientmocks.IdentityClientMock{
+			GetUserFunc: func(_ context.Context, userID string) (*thundersvc.ThunderUser, error) {
+				return &thundersvc.ThunderUser{ID: userID}, nil
+			},
+		},
+		logger: discardLogger(),
+	}
+	agent := &models.AgentResponse{}
+
+	s.populateCreatedBy(context.Background(), "acme", "proj1", "my-agent", agent)
+
+	require.NotNil(t, agent.CreatedBy)
+	assert.Equal(t, "alice", agent.CreatedBy.ID)
+}
+
+// An agent whose oldest record has no requester (created by a system) has no known creator. A
+// later requester (who promoted it) is not credited instead.
+func TestPopulateCreatedBy_OldestRecordWithoutRequesterLeavesItUnknown(t *testing.T) {
+	created := time.Date(2026, 11, 1, 10, 0, 0, 0, time.UTC)
+	stub := &stubAgentThunderProvisioning{
+		GetIdentityViewsFunc: func(_ context.Context, _, _, _ string) ([]models.AgentIdentityEnvironmentView, error) {
+			return []models.AgentIdentityEnvironmentView{
+				{EnvironmentName: "development", RequestedBy: "", CreatedAt: created},
+				{EnvironmentName: "production", RequestedBy: "bob", CreatedAt: created.Add(time.Hour)},
+			}, nil
+		},
+	}
+	s := &agentManagerService{
+		agentThunderProvisioning: stub,
+		identityClient: &clientmocks.IdentityClientMock{
+			GetUserFunc: func(_ context.Context, _ string) (*thundersvc.ThunderUser, error) {
+				t.Fatal("must not look up a later requester")
+				return &thundersvc.ThunderUser{}, nil
+			},
+		},
+		logger: discardLogger(),
+	}
+	agent := &models.AgentResponse{}
+
+	s.populateCreatedBy(context.Background(), "acme", "proj1", "my-agent", agent)
+
+	assert.Nil(t, agent.CreatedBy)
 }
 
 func TestPopulateCreatedBy_FallsBackToDisplayWhenNoUsernameAttribute(t *testing.T) {
@@ -2487,6 +2570,745 @@ func TestListOrgAgents_AggregatesAcrossProjects(t *testing.T) {
 	require.Contains(t, byName, "agent-b")
 	assert.Equal(t, "Project One", byName["agent-a"].ProjectDisplayName)
 	assert.Equal(t, "Project Two", byName["agent-b"].ProjectDisplayName)
+}
+
+func TestListOrgAgentRegistry_FillsRecordFromComponent(t *testing.T) {
+	createdAt := time.Date(2026, 10, 1, 12, 0, 0, 0, time.UTC)
+	ocClient := &clientmocks.OpenChoreoClientMock{
+		GetOrganizationFunc: func(_ context.Context, _ string) (*models.OrganizationResponse, error) {
+			return &models.OrganizationResponse{}, nil
+		},
+		ListProjectsFunc: func(_ context.Context, _ string) ([]*models.ProjectResponse, error) {
+			return []*models.ProjectResponse{{Name: "proj1", DisplayName: "Project One"}}, nil
+		},
+		ListComponentsFunc: func(_ context.Context, _ string, _ string) ([]*models.AgentResponse, error) {
+			return []*models.AgentResponse{
+				{
+					Name: "notes", DisplayName: "Notes", ProjectName: "proj1",
+					Description:  "Summarizes notes",
+					Provisioning: models.Provisioning{Type: string(utils.InternalAgent)},
+					Type:         models.AgentType{Type: "agent-api", SubType: "a2a-agent"},
+					KindName:     "notes-kind", KindVersion: "1.0.0",
+					Labels:    map[string]string{"team": "cx"},
+					CreatedAt: createdAt,
+				},
+				{
+					Name: "outside", DisplayName: "Outside", ProjectName: "proj1",
+					Provisioning: models.Provisioning{Type: string(utils.ExternalAgent)},
+				},
+			}, nil
+		},
+		ListEnvironmentsFunc: func(_ context.Context, _ string) ([]*models.EnvironmentResponse, error) {
+			return nil, nil
+		},
+		ListDeploymentPipelinesFunc: func(_ context.Context, _ string) ([]*models.DeploymentPipelineResponse, error) {
+			return nil, nil
+		},
+		ListAgentDeploymentStatesFunc: func(_ context.Context, _ string, _ []string) ([]models.AgentDeploymentState, error) {
+			return nil, nil
+		},
+	}
+	s := &agentManagerService{ocClient: ocClient, logger: discardLogger()}
+
+	agents, err := s.ListOrgAgentRegistry(context.Background(), "acme")
+
+	require.NoError(t, err)
+	require.Len(t, agents, 2)
+	notes, outside := agents[0], agents[1]
+	assert.Equal(t, "Project One", notes.ProjectDisplayName)
+	require.NotNil(t, notes.Registry)
+	assert.Equal(t, &models.AgentRegistryRecord{
+		Description:  "Summarizes notes",
+		Hosting:      models.AgentRegistryHostingPlatform,
+		Interface:    "a2a-agent",
+		KindName:     "notes-kind",
+		KindVersion:  "1.0.0",
+		Labels:       map[string]string{"team": "cx"},
+		CreatedAt:    createdAt,
+		Environments: []models.AgentRegistryEnvironment{},
+	}, notes.Registry)
+	require.NotNil(t, outside.Registry)
+	assert.Equal(t, models.AgentRegistryHostingExternal, outside.Registry.Hosting)
+	assert.Equal(t, map[string]string{}, outside.Registry.Labels, "no labels must be an empty map, not null")
+}
+
+// registryConfigStub returns fixed LLM provider and MCP server rows for the registry list.
+type registryConfigStub struct {
+	AgentConfigurationService
+	llmProviders   []repositories.AgentEnvironmentResource
+	mcpServers     []repositories.AgentEnvironmentResource
+	agentResources map[string]*models.AgentEnvironmentResources
+}
+
+func (s *registryConfigStub) ListOrgAgentLLMProviders(context.Context, string) ([]repositories.AgentEnvironmentResource, error) {
+	return s.llmProviders, nil
+}
+
+func (s *registryConfigStub) ListOrgAgentMCPServers(context.Context, string) ([]repositories.AgentEnvironmentResource, error) {
+	return s.mcpServers, nil
+}
+
+func TestListOrgAgentRegistry_FillsEnvironmentsAndCreator(t *testing.T) {
+	devUUID, prodUUID := uuid.New(), uuid.New()
+	deployedAt := time.Date(2026, 11, 2, 9, 30, 0, 0, time.UTC)
+	ocClient := &clientmocks.OpenChoreoClientMock{
+		GetOrganizationFunc: func(_ context.Context, _ string) (*models.OrganizationResponse, error) {
+			return &models.OrganizationResponse{}, nil
+		},
+		ListProjectsFunc: func(_ context.Context, _ string) ([]*models.ProjectResponse, error) {
+			return []*models.ProjectResponse{{Name: "proj1", DeploymentPipeline: "default-pipeline"}}, nil
+		},
+		ListComponentsFunc: func(_ context.Context, _ string, _ string) ([]*models.AgentResponse, error) {
+			return []*models.AgentResponse{
+				{Name: "notes", ProjectName: "proj1"},
+				{Name: "outside", ProjectName: "proj1"},
+			}, nil
+		},
+		ListEnvironmentsFunc: func(_ context.Context, _ string) ([]*models.EnvironmentResponse, error) {
+			return []*models.EnvironmentResponse{
+				{UUID: devUUID.String(), Name: "development", DisplayName: "Development"},
+				{UUID: prodUUID.String(), Name: "production", DisplayName: "Production", IsProduction: true},
+			}, nil
+		},
+		ListDeploymentPipelinesFunc: func(_ context.Context, _ string) ([]*models.DeploymentPipelineResponse, error) {
+			return []*models.DeploymentPipelineResponse{{
+				Name: "default-pipeline",
+				PromotionPaths: []models.PromotionPath{{
+					SourceEnvironmentRef:  "development",
+					TargetEnvironmentRefs: []models.TargetEnvironmentRef{{Name: "production"}},
+				}},
+			}}, nil
+		},
+		// Only the agents' release bindings are asked for, by name.
+		ListAgentDeploymentStatesFunc: func(_ context.Context, _ string, agentNames []string) ([]models.AgentDeploymentState, error) {
+			assert.ElementsMatch(t, []string{"notes", "outside"}, agentNames)
+			return []models.AgentDeploymentState{{
+				ProjectName: "proj1", AgentName: "notes", EnvironmentName: "development",
+				Status: client.DeploymentStatusActive, LastDeployedAt: &deployedAt,
+			}}, nil
+		},
+	}
+	configs := &registryConfigStub{
+		llmProviders: []repositories.AgentEnvironmentResource{
+			{ProjectName: "proj1", AgentID: "notes", EnvironmentUUID: devUUID, Handle: "openai", Name: "OpenAI"},
+			// An environment that is no longer in the organization is dropped.
+			{ProjectName: "proj1", AgentID: "notes", EnvironmentUUID: uuid.New(), Handle: "old", Name: "Old"},
+		},
+		mcpServers: []repositories.AgentEnvironmentResource{
+			{ProjectName: "proj1", AgentID: "notes", EnvironmentUUID: prodUUID, Handle: "github-mcp", Name: "GitHub MCP"},
+		},
+	}
+	provisioning := &stubAgentThunderProvisioning{
+		ListAgentCreatorsFunc: func(_ context.Context, _ string) ([]repositories.AgentRef, error) {
+			return []repositories.AgentRef{{ProjectName: "proj1", AgentName: "notes", RequestedBy: "user-1"}}, nil
+		},
+	}
+	identity := &clientmocks.IdentityClientMock{
+		GetUserFunc: func(_ context.Context, userID string) (*thundersvc.ThunderUser, error) {
+			return &thundersvc.ThunderUser{ID: userID, Attributes: map[string]any{"username": "alice"}}, nil
+		},
+	}
+	s := &agentManagerService{
+		ocClient: ocClient, agentConfigurationService: configs, agentThunderProvisioning: provisioning,
+		identityClient: identity, logger: discardLogger(),
+	}
+
+	agents, err := s.ListOrgAgentRegistry(context.Background(), "acme")
+
+	require.NoError(t, err)
+	require.Len(t, agents, 2)
+	notes, outside := agents[0], agents[1]
+	assert.Equal(t, []models.AgentRegistryEnvironment{
+		{
+			Name: "development", DisplayName: "Development", DeploymentStatus: client.DeploymentStatusActive,
+			LastDeployedAt: &deployedAt,
+			LLMProviders:   []models.AgentRegistryResourceRef{{ID: "openai", DisplayName: "OpenAI"}},
+			MCPServers:     []models.AgentRegistryResourceRef{},
+		},
+		{
+			Name: "production", DisplayName: "Production", IsProduction: true,
+			DeploymentStatus: client.DeploymentStatusNotDeployed,
+			LLMProviders:     []models.AgentRegistryResourceRef{},
+			MCPServers:       []models.AgentRegistryResourceRef{{ID: "github-mcp", DisplayName: "GitHub MCP"}},
+		},
+	}, notes.Registry.Environments)
+	assert.Equal(t, &models.AgentCreatedBy{ID: "user-1", Display: "alice"}, notes.Registry.CreatedBy)
+
+	assert.Nil(t, outside.Registry.CreatedBy, "an agent without a recorded creator has no createdBy")
+	require.Len(t, outside.Registry.Environments, 2)
+	for _, env := range outside.Registry.Environments {
+		assert.Equal(t, client.DeploymentStatusNotDeployed, env.DeploymentStatus)
+		assert.Nil(t, env.LastDeployedAt)
+	}
+}
+
+func (s *registryConfigStub) ListAgentEnvironmentResources(context.Context, string, string, string) (map[string]*models.AgentEnvironmentResources, error) {
+	return s.agentResources, nil
+}
+
+// registryMonitorStub returns fixed monitors for the agent overview.
+type registryMonitorStub struct {
+	MonitorManagerService
+	monitors []models.MonitorResponse
+	err      error
+}
+
+func (s *registryMonitorStub) ListMonitorStatuses(context.Context, string, string, string) ([]models.MonitorResponse, error) {
+	return s.monitors, s.err
+}
+
+func TestGetAgentWithRegistry_FillsGovernancePerEnvironment(t *testing.T) {
+	deployedAt := time.Date(2026, 11, 2, 9, 30, 0, 0, time.UTC)
+	devUUID, prodUUID := uuid.New(), uuid.New()
+	ocClient := &clientmocks.OpenChoreoClientMock{
+		GetOrganizationFunc: func(_ context.Context, _ string) (*models.OrganizationResponse, error) {
+			return &models.OrganizationResponse{}, nil
+		},
+		GetProjectFunc: func(_ context.Context, _, _ string) (*models.ProjectResponse, error) {
+			return &models.ProjectResponse{Name: "proj1", DisplayName: "Project One"}, nil
+		},
+		GetComponentFunc: func(_ context.Context, _, _, _ string) (*models.AgentResponse, error) {
+			return &models.AgentResponse{
+				Name: "notes", ProjectName: "proj1",
+				Provisioning: models.Provisioning{Type: string(utils.InternalAgent)},
+				Type:         models.AgentType{Type: "agent-api", SubType: "a2a-agent"},
+			}, nil
+		},
+		// Not set, so a call panics: the registry does not read the agent page's pipeline,
+		// settings or configurations (GetProjectDeploymentPipeline, GetComponentConfigurations).
+		ListEnvironmentsFunc: func(_ context.Context, _ string) ([]*models.EnvironmentResponse, error) {
+			return []*models.EnvironmentResponse{
+				{Name: "development", DisplayName: "Development"},
+				{Name: "production", DisplayName: "Production", IsProduction: true},
+			}, nil
+		},
+		GetDeploymentsFunc: func(_ context.Context, _, _, _, _ string) ([]*models.DeploymentResponse, error) {
+			return []*models.DeploymentResponse{
+				{Environment: "development", EnvironmentUUID: devUUID.String(), EnvironmentDisplayName: "Development", Status: client.DeploymentStatusActive, LastDeployedAt: &deployedAt},
+				{Environment: "production", EnvironmentUUID: prodUUID.String(), EnvironmentDisplayName: "Production", Status: client.DeploymentStatusNotDeployed},
+			}, nil
+		},
+	}
+	var identityReads atomic.Int32
+	provisioning := &stubAgentThunderProvisioning{
+		GetIdentityViewsFunc: func(_ context.Context, _, _, _ string) ([]models.AgentIdentityEnvironmentView, error) {
+			identityReads.Add(1)
+			return []models.AgentIdentityEnvironmentView{
+				{EnvironmentName: "development", Status: models.AgentThunderStatusCompleted, RequestedBy: "user-1"},
+			}, nil
+		},
+	}
+	// The creator comes from the same identity records the governance uses.
+	identity := &clientmocks.IdentityClientMock{
+		GetUserFunc: func(_ context.Context, _ string) (*thundersvc.ThunderUser, error) {
+			return &thundersvc.ThunderUser{Display: "Alice"}, nil
+		},
+	}
+	// Keyed by environment UUID, matched to each deployment's environment.
+	configs := &registryConfigStub{agentResources: map[string]*models.AgentEnvironmentResources{
+		devUUID.String(): {
+			LLMConfigurations: []models.AgentRegistryLLMConfiguration{{
+				Name:       "openai-main",
+				Provider:   models.AgentRegistryResourceRef{ID: "openai", DisplayName: "OpenAI"},
+				Guardrails: []string{"pii-masking"},
+			}},
+			MCPServers: []models.AgentRegistryResourceRef{{ID: "github-mcp", DisplayName: "GitHub MCP", Tools: []string{"search_issues"}}},
+		},
+	}}
+	monitors := &registryMonitorStub{monitors: []models.MonitorResponse{
+		{Name: "quality", DisplayName: "Quality", EnvironmentName: "development", Status: "Active"},
+	}}
+	cards := &repomocks.A2AAgentCardRepositoryMock{
+		ListForAgentFunc: func(_ context.Context, _, _, _ string) ([]models.A2AAgentCard, error) {
+			return []models.A2AAgentCard{
+				{EnvironmentName: "development", Card: []byte(`{"name":"Notes","skills":[{"id":"add-note","name":"Add a note","tags":["notes"]}]}`)},
+				// A card that was never fetched has no skills to show.
+				{EnvironmentName: "production"},
+			}, nil
+		},
+	}
+	// Only development has endpoint security saved.
+	envConfigs := &repomocks.AgentConfigRepositoryMock{
+		ListByAgentFunc: func(_ context.Context, _, _, _ string) ([]models.AgentConfig, error) {
+			return []models.AgentConfig{{EnvironmentName: "development", EnableOAuthSecurity: true}}, nil
+		},
+	}
+	s := &agentManagerService{
+		ocClient: ocClient, agentThunderProvisioning: provisioning, agentConfigurationService: configs,
+		monitorManagerService: monitors, a2aCardRepo: cards, agentConfigRepo: envConfigs, identityClient: identity,
+		logger: discardLogger(),
+	}
+
+	agent, err := s.GetAgentWithRegistry(context.Background(), "acme", "proj1", "notes")
+
+	require.NoError(t, err)
+	assert.Equal(t, &models.AgentCreatedBy{ID: "user-1", Display: "Alice"}, agent.CreatedBy)
+	assert.Equal(t, "Project One", agent.Registry.ProjectDisplayName, "the project's display name comes with the overview")
+	assert.Equal(t, int32(1), identityReads.Load(), "the identity records are read once")
+	require.NotNil(t, agent.Registry)
+	assert.Equal(t, []models.AgentRegistryEnvironment{
+		{
+			Name: "development", DisplayName: "Development", DeploymentStatus: client.DeploymentStatusActive,
+			LastDeployedAt: &deployedAt,
+			LLMProviders:   []models.AgentRegistryResourceRef{{ID: "openai", DisplayName: "OpenAI"}},
+			MCPServers:     []models.AgentRegistryResourceRef{{ID: "github-mcp", DisplayName: "GitHub MCP", Tools: []string{"search_issues"}}},
+			Governance: &models.AgentRegistryGovernance{
+				AgentIDStatus: string(models.AgentThunderStatusCompleted),
+				LLMConfigurations: []models.AgentRegistryLLMConfiguration{{
+					Name:       "openai-main",
+					Provider:   models.AgentRegistryResourceRef{ID: "openai", DisplayName: "OpenAI"},
+					Guardrails: []string{"pii-masking"},
+				}},
+				Monitors:        []models.AgentRegistryMonitor{{Name: "quality", DisplayName: "Quality", Status: "Active"}},
+				InboundSecurity: &models.AgentRegistryInboundSecurity{OAuth: true},
+				A2ASkills:       []models.AgentRegistryA2ASkill{{ID: "add-note", Name: "Add a note", Tags: []string{"notes"}}},
+			},
+		},
+		{
+			Name: "production", DisplayName: "Production", IsProduction: true,
+			DeploymentStatus: client.DeploymentStatusNotDeployed,
+			LLMProviders:     []models.AgentRegistryResourceRef{},
+			MCPServers:       []models.AgentRegistryResourceRef{},
+			Governance: &models.AgentRegistryGovernance{
+				LLMConfigurations: []models.AgentRegistryLLMConfiguration{},
+				Monitors:          []models.AgentRegistryMonitor{},
+				// No endpoint security saved here: nothing is assumed.
+				InboundSecurity: nil,
+			},
+		},
+	}, agent.Registry.Environments)
+}
+
+func TestGetAgentWithRegistry_FailedGovernanceReadIsUnavailableNotAnError(t *testing.T) {
+	ocClient := &clientmocks.OpenChoreoClientMock{
+		GetOrganizationFunc: func(_ context.Context, _ string) (*models.OrganizationResponse, error) {
+			return &models.OrganizationResponse{}, nil
+		},
+		GetProjectFunc: func(_ context.Context, _, _ string) (*models.ProjectResponse, error) {
+			return nil, errors.New("project read failed")
+		},
+		GetComponentFunc: func(_ context.Context, _, _, _ string) (*models.AgentResponse, error) {
+			return &models.AgentResponse{
+				Name: "notes", ProjectName: "proj1",
+				Provisioning: models.Provisioning{Type: string(utils.InternalAgent)},
+			}, nil
+		},
+		GetProjectDeploymentPipelineFunc: func(_ context.Context, _, _ string) (*models.DeploymentPipelineResponse, error) {
+			return nil, errors.New("no pipeline needed for GetAgent's config in this test")
+		},
+		ListEnvironmentsFunc: func(_ context.Context, _ string) ([]*models.EnvironmentResponse, error) {
+			return []*models.EnvironmentResponse{{Name: "development"}}, nil
+		},
+		GetDeploymentsFunc: func(_ context.Context, _, _, _, _ string) ([]*models.DeploymentResponse, error) {
+			return []*models.DeploymentResponse{
+				{Environment: "development", Status: client.DeploymentStatusActive},
+				// A kind-sourced agent with no pipeline comes back with no environment.
+				{Environment: "", Status: client.DeploymentStatusActive},
+			}, nil
+		},
+	}
+	monitors := &registryMonitorStub{err: errors.New("monitor table unavailable")}
+	cards := &repomocks.A2AAgentCardRepositoryMock{
+		ListForAgentFunc: func(_ context.Context, _, _, _ string) ([]models.A2AAgentCard, error) {
+			return nil, errors.New("a2a card table unavailable")
+		},
+	}
+	envConfigs := &repomocks.AgentConfigRepositoryMock{
+		ListByAgentFunc: func(_ context.Context, _, _, _ string) ([]models.AgentConfig, error) {
+			return []models.AgentConfig{{EnvironmentName: "development", EnableApiKeySecurity: true}}, nil
+		},
+	}
+	s := &agentManagerService{
+		ocClient: ocClient, monitorManagerService: monitors, a2aCardRepo: cards, agentConfigRepo: envConfigs,
+		logger: discardLogger(),
+	}
+
+	agent, err := s.GetAgentWithRegistry(context.Background(), "acme", "proj1", "notes")
+
+	require.NoError(t, err, "a failed governance read must not fail the overview")
+	assert.Empty(t, agent.Registry.ProjectDisplayName, "a failed project read leaves the display name out, not the overview")
+	require.Len(t, agent.Registry.Environments, 1, "the environment with no name is left out")
+	governance := agent.Registry.Environments[0].Governance
+	assert.Equal(t, []string{models.AgentRegistrySectionA2ASkills, models.AgentRegistrySectionMonitors}, governance.Unavailable)
+	assert.Equal(t, &models.AgentRegistryInboundSecurity{APIKey: true}, governance.InboundSecurity,
+		"the sections that were read are still filled")
+}
+
+func TestGetAgentWithRegistry_DeploymentReadFailureFailsTheOverview(t *testing.T) {
+	ocClient := &clientmocks.OpenChoreoClientMock{
+		GetOrganizationFunc: func(_ context.Context, _ string) (*models.OrganizationResponse, error) {
+			return &models.OrganizationResponse{}, nil
+		},
+		GetProjectFunc: func(_ context.Context, _, _ string) (*models.ProjectResponse, error) {
+			return &models.ProjectResponse{Name: "proj1"}, nil
+		},
+		GetComponentFunc: func(_ context.Context, _, _, _ string) (*models.AgentResponse, error) {
+			return &models.AgentResponse{Name: "notes", ProjectName: "proj1"}, nil
+		},
+		GetProjectDeploymentPipelineFunc: func(_ context.Context, _, _ string) (*models.DeploymentPipelineResponse, error) {
+			return nil, errors.New("no pipeline needed for GetAgent's config in this test")
+		},
+		ListEnvironmentsFunc: func(_ context.Context, _ string) ([]*models.EnvironmentResponse, error) {
+			return nil, nil
+		},
+		GetDeploymentsFunc: func(_ context.Context, _, _, _, _ string) ([]*models.DeploymentResponse, error) {
+			return nil, errors.New("openchoreo unavailable")
+		},
+	}
+	s := &agentManagerService{ocClient: ocClient, logger: discardLogger()}
+
+	_, err := s.GetAgentWithRegistry(context.Background(), "acme", "proj1", "notes")
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "openchoreo unavailable")
+}
+
+func TestGetAgentWithRegistry_ExternalAgentHasNoEndpointSecurity(t *testing.T) {
+	ocClient := &clientmocks.OpenChoreoClientMock{
+		GetOrganizationFunc: func(_ context.Context, _ string) (*models.OrganizationResponse, error) {
+			return &models.OrganizationResponse{}, nil
+		},
+		GetProjectFunc: func(_ context.Context, _, _ string) (*models.ProjectResponse, error) {
+			return &models.ProjectResponse{Name: "proj1"}, nil
+		},
+		GetComponentFunc: func(_ context.Context, _, _, _ string) (*models.AgentResponse, error) {
+			return &models.AgentResponse{
+				Name: "outside", ProjectName: "proj1",
+				Provisioning: models.Provisioning{Type: string(utils.ExternalAgent)},
+			}, nil
+		},
+		ListEnvironmentsFunc: func(_ context.Context, _ string) ([]*models.EnvironmentResponse, error) {
+			return []*models.EnvironmentResponse{{Name: "development"}}, nil
+		},
+		GetDeploymentsFunc: func(_ context.Context, _, _, _, _ string) ([]*models.DeploymentResponse, error) {
+			return []*models.DeploymentResponse{
+				{Environment: "development", Status: client.DeploymentStatusNotDeployed},
+			}, nil
+		},
+	}
+	// Agent Manager does not serve an external agent's endpoint. Its saved config is read at the
+	// same time as the component, then dropped: whether it was saved or its read failed, the
+	// overview shows no endpoint security and does not report the section as unavailable.
+	cases := map[string]func(context.Context, string, string, string) ([]models.AgentConfig, error){
+		"saved config is dropped": func(context.Context, string, string, string) ([]models.AgentConfig, error) {
+			return []models.AgentConfig{{EnvironmentName: "development", EnableApiKeySecurity: true}}, nil
+		},
+		"failed read is not reported": func(context.Context, string, string, string) ([]models.AgentConfig, error) {
+			return nil, errors.New("database unavailable")
+		},
+	}
+	for name, listByAgent := range cases {
+		t.Run(name, func(t *testing.T) {
+			envConfigs := &repomocks.AgentConfigRepositoryMock{ListByAgentFunc: listByAgent}
+			s := &agentManagerService{ocClient: ocClient, agentConfigRepo: envConfigs, logger: discardLogger()}
+
+			agent, err := s.GetAgentWithRegistry(context.Background(), "acme", "proj1", "outside")
+
+			require.NoError(t, err)
+			require.Len(t, agent.Registry.Environments, 1)
+			governance := agent.Registry.Environments[0].Governance
+			assert.Nil(t, governance.InboundSecurity)
+			assert.NotContains(t, governance.Unavailable, models.AgentRegistrySectionEndpointSecurity)
+		})
+	}
+}
+
+// The component is found by name across the organization, so a URL naming another project would
+// otherwise show this agent with that project's (empty) governance. It is not found instead.
+func TestGetAgentWithRegistry_AgentInAnotherProjectIsNotFound(t *testing.T) {
+	ocClient := &clientmocks.OpenChoreoClientMock{
+		GetOrganizationFunc: func(_ context.Context, _ string) (*models.OrganizationResponse, error) {
+			return &models.OrganizationResponse{}, nil
+		},
+		GetProjectFunc: func(_ context.Context, _, _ string) (*models.ProjectResponse, error) {
+			return &models.ProjectResponse{Name: "proj-b"}, nil
+		},
+		// The agent lives in proj-a; the URL names proj-b.
+		GetComponentFunc: func(_ context.Context, _, _, _ string) (*models.AgentResponse, error) {
+			return &models.AgentResponse{Name: "notes", ProjectName: "proj-a"}, nil
+		},
+		ListEnvironmentsFunc: func(_ context.Context, _ string) ([]*models.EnvironmentResponse, error) {
+			return nil, nil
+		},
+		GetDeploymentsFunc: func(_ context.Context, _, _, _, _ string) ([]*models.DeploymentResponse, error) {
+			return nil, nil
+		},
+	}
+	s := &agentManagerService{ocClient: ocClient, logger: discardLogger()}
+
+	agent, err := s.GetAgentWithRegistry(context.Background(), "acme", "proj-b", "notes")
+
+	assert.ErrorIs(t, err, utils.ErrAgentNotFound)
+	assert.Nil(t, agent)
+}
+
+// The overview reads the organization, the component and everything else at the same time. A
+// missing organization or agent is still reported as such, even when another read fails first;
+// any other failure is reported as itself, not as the cancellation it caused.
+func TestGetAgentWithRegistry_ReportsTheRightErrorWhenReadsRunTogether(t *testing.T) {
+	waitThen := func(err error) func(ctx context.Context) error {
+		return func(ctx context.Context) error {
+			<-ctx.Done() // answer after the deployments read has already failed
+			if err != nil {
+				return err
+			}
+			return ctx.Err()
+		}
+	}
+	cases := []struct {
+		name      string
+		org       func(context.Context) error
+		component func(context.Context) error
+		want      error
+		wantText  string
+	}{
+		{name: "missing organization", org: waitThen(utils.ErrNotFound), component: waitThen(utils.ErrNotFound), want: utils.ErrOrganizationNotFound},
+		{name: "missing agent", org: func(context.Context) error { return nil }, component: waitThen(utils.ErrNotFound), want: utils.ErrAgentNotFound},
+		{name: "another failure", org: waitThen(nil), component: waitThen(nil), wantText: "openchoreo unavailable"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			ocClient := &clientmocks.OpenChoreoClientMock{
+				GetOrganizationFunc: func(ctx context.Context, _ string) (*models.OrganizationResponse, error) {
+					if err := tc.org(ctx); err != nil {
+						return nil, err
+					}
+					return &models.OrganizationResponse{}, nil
+				},
+				GetProjectFunc: func(_ context.Context, _, _ string) (*models.ProjectResponse, error) {
+					return &models.ProjectResponse{Name: "proj1"}, nil
+				},
+				GetComponentFunc: func(ctx context.Context, _, _, _ string) (*models.AgentResponse, error) {
+					if err := tc.component(ctx); err != nil {
+						return nil, err
+					}
+					return &models.AgentResponse{Name: "notes"}, nil
+				},
+				ListEnvironmentsFunc: func(_ context.Context, _ string) ([]*models.EnvironmentResponse, error) {
+					return nil, nil
+				},
+				GetDeploymentsFunc: func(_ context.Context, _, _, _, _ string) ([]*models.DeploymentResponse, error) {
+					return nil, errors.New("openchoreo unavailable")
+				},
+			}
+			s := &agentManagerService{ocClient: ocClient, logger: discardLogger()}
+
+			_, err := s.GetAgentWithRegistry(context.Background(), "acme", "proj1", "notes")
+
+			require.Error(t, err)
+			if tc.want != nil {
+				assert.ErrorIs(t, err, tc.want)
+			} else {
+				assert.Contains(t, err.Error(), tc.wantText)
+			}
+		})
+	}
+}
+
+func TestListOrgAgentRegistry_CreatorLookupFailureKeepsID(t *testing.T) {
+	ocClient := &clientmocks.OpenChoreoClientMock{
+		GetOrganizationFunc: func(_ context.Context, _ string) (*models.OrganizationResponse, error) {
+			return &models.OrganizationResponse{}, nil
+		},
+		ListProjectsFunc: func(_ context.Context, _ string) ([]*models.ProjectResponse, error) {
+			return []*models.ProjectResponse{{Name: "proj1"}}, nil
+		},
+		ListComponentsFunc: func(_ context.Context, _ string, _ string) ([]*models.AgentResponse, error) {
+			return []*models.AgentResponse{{Name: "notes", ProjectName: "proj1"}}, nil
+		},
+		ListEnvironmentsFunc: func(_ context.Context, _ string) ([]*models.EnvironmentResponse, error) {
+			return nil, nil
+		},
+		ListDeploymentPipelinesFunc: func(_ context.Context, _ string) ([]*models.DeploymentPipelineResponse, error) {
+			return nil, nil
+		},
+		ListAgentDeploymentStatesFunc: func(_ context.Context, _ string, _ []string) ([]models.AgentDeploymentState, error) {
+			return nil, nil
+		},
+	}
+	provisioning := &stubAgentThunderProvisioning{
+		ListAgentCreatorsFunc: func(_ context.Context, _ string) ([]repositories.AgentRef, error) {
+			return []repositories.AgentRef{{ProjectName: "proj1", AgentName: "notes", RequestedBy: "user-1"}}, nil
+		},
+	}
+	identity := &clientmocks.IdentityClientMock{
+		GetUserFunc: func(_ context.Context, _ string) (*thundersvc.ThunderUser, error) {
+			return nil, errors.New("identity provider unavailable")
+		},
+	}
+	s := &agentManagerService{
+		ocClient: ocClient, agentThunderProvisioning: provisioning, identityClient: identity, logger: discardLogger(),
+	}
+
+	agents, err := s.ListOrgAgentRegistry(context.Background(), "acme")
+
+	require.NoError(t, err, "a failed user lookup must not fail the list")
+	require.Len(t, agents, 1)
+	assert.Equal(t, &models.AgentCreatedBy{ID: "user-1"}, agents[0].Registry.CreatedBy)
+}
+
+// Several creators are looked up in parallel. Run with -race: the lookups must not write
+// to anything another goroutine is reading (a map read in a loop during writes is fatal).
+func TestListOrgAgentRegistry_ManyCreatorsAreLookedUpInParallel(t *testing.T) {
+	const agentCount, userCount = 20, 10
+	components := make([]*models.AgentResponse, agentCount)
+	creators := make([]repositories.AgentRef, agentCount)
+	for i := range agentCount {
+		name := fmt.Sprintf("agent-%02d", i)
+		components[i] = &models.AgentResponse{Name: name, ProjectName: "proj1"}
+		// Two agents per user, so each user is looked up once for two agents.
+		creators[i] = repositories.AgentRef{ProjectName: "proj1", AgentName: name, RequestedBy: fmt.Sprintf("user-%d", i%userCount)}
+	}
+	ocClient := &clientmocks.OpenChoreoClientMock{
+		GetOrganizationFunc: func(_ context.Context, _ string) (*models.OrganizationResponse, error) {
+			return &models.OrganizationResponse{}, nil
+		},
+		ListProjectsFunc: func(_ context.Context, _ string) ([]*models.ProjectResponse, error) {
+			return []*models.ProjectResponse{{Name: "proj1"}}, nil
+		},
+		ListComponentsFunc: func(_ context.Context, _ string, _ string) ([]*models.AgentResponse, error) {
+			return components, nil
+		},
+		ListEnvironmentsFunc: func(_ context.Context, _ string) ([]*models.EnvironmentResponse, error) {
+			return nil, nil
+		},
+		ListDeploymentPipelinesFunc: func(_ context.Context, _ string) ([]*models.DeploymentPipelineResponse, error) {
+			return nil, nil
+		},
+		ListAgentDeploymentStatesFunc: func(_ context.Context, _ string, _ []string) ([]models.AgentDeploymentState, error) {
+			return nil, nil
+		},
+	}
+	provisioning := &stubAgentThunderProvisioning{
+		ListAgentCreatorsFunc: func(_ context.Context, _ string) ([]repositories.AgentRef, error) {
+			return creators, nil
+		},
+	}
+	var lookups atomic.Int32
+	identity := &clientmocks.IdentityClientMock{
+		GetUserFunc: func(_ context.Context, userID string) (*thundersvc.ThunderUser, error) {
+			lookups.Add(1)
+			return &thundersvc.ThunderUser{ID: userID, Attributes: map[string]any{"username": "name-of-" + userID}}, nil
+		},
+	}
+	s := &agentManagerService{
+		ocClient: ocClient, agentThunderProvisioning: provisioning, identityClient: identity, logger: discardLogger(),
+	}
+
+	agents, err := s.ListOrgAgentRegistry(context.Background(), "acme")
+
+	require.NoError(t, err)
+	require.Len(t, agents, agentCount)
+	assert.Equal(t, int32(userCount), lookups.Load(), "each distinct user is looked up once")
+	for i, agent := range agents {
+		userID := fmt.Sprintf("user-%d", i%userCount)
+		assert.Equal(t, &models.AgentCreatedBy{ID: userID, Display: "name-of-" + userID}, agent.Registry.CreatedBy)
+	}
+}
+
+func TestListOrgAgentRegistry_DeploymentReadFailureFailsList(t *testing.T) {
+	ocClient := &clientmocks.OpenChoreoClientMock{
+		GetOrganizationFunc: func(_ context.Context, _ string) (*models.OrganizationResponse, error) {
+			return &models.OrganizationResponse{}, nil
+		},
+		ListProjectsFunc: func(_ context.Context, _ string) ([]*models.ProjectResponse, error) {
+			return []*models.ProjectResponse{{Name: "proj1"}}, nil
+		},
+		ListComponentsFunc: func(_ context.Context, _ string, _ string) ([]*models.AgentResponse, error) {
+			return []*models.AgentResponse{{Name: "notes", ProjectName: "proj1"}}, nil
+		},
+		ListEnvironmentsFunc: func(_ context.Context, _ string) ([]*models.EnvironmentResponse, error) {
+			return nil, nil
+		},
+		ListDeploymentPipelinesFunc: func(_ context.Context, _ string) ([]*models.DeploymentPipelineResponse, error) {
+			return nil, nil
+		},
+		ListAgentDeploymentStatesFunc: func(_ context.Context, _ string, _ []string) ([]models.AgentDeploymentState, error) {
+			return nil, errors.New("openchoreo unavailable")
+		},
+	}
+	s := &agentManagerService{ocClient: ocClient, logger: discardLogger()}
+
+	_, err := s.ListOrgAgentRegistry(context.Background(), "acme")
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "openchoreo unavailable")
+}
+
+// The list reads the projects and the org-wide data at the same time. A missing organization
+// is still reported as not found, even when another read fails first; any other failure is
+// reported as itself, not as the cancellation it caused in the other reads.
+func TestListOrgAgentRegistry_ReportsTheRightErrorWhenReadsRunTogether(t *testing.T) {
+	failingReads := func(getOrg func(ctx context.Context) error) *clientmocks.OpenChoreoClientMock {
+		return &clientmocks.OpenChoreoClientMock{
+			GetOrganizationFunc: func(ctx context.Context, _ string) (*models.OrganizationResponse, error) {
+				if err := getOrg(ctx); err != nil {
+					return nil, err
+				}
+				return &models.OrganizationResponse{}, nil
+			},
+			ListProjectsFunc: func(_ context.Context, _ string) ([]*models.ProjectResponse, error) {
+				return nil, nil
+			},
+			ListEnvironmentsFunc: func(_ context.Context, _ string) ([]*models.EnvironmentResponse, error) {
+				return nil, errors.New("openchoreo unavailable")
+			},
+			ListDeploymentPipelinesFunc: func(_ context.Context, _ string) ([]*models.DeploymentPipelineResponse, error) {
+				return nil, nil
+			},
+			ListAgentDeploymentStatesFunc: func(_ context.Context, _ string, _ []string) ([]models.AgentDeploymentState, error) {
+				return nil, nil
+			},
+		}
+	}
+
+	t.Run("a missing organization is not found", func(t *testing.T) {
+		// The organization read answers after the environments read has already failed.
+		ocClient := failingReads(func(ctx context.Context) error {
+			<-ctx.Done()
+			return utils.ErrNotFound
+		})
+		s := &agentManagerService{ocClient: ocClient, logger: discardLogger()}
+
+		_, err := s.ListOrgAgentRegistry(context.Background(), "acme")
+
+		assert.ErrorIs(t, err, utils.ErrOrganizationNotFound)
+	})
+
+	t.Run("another failure is reported, not the cancellation", func(t *testing.T) {
+		// The organization read is cancelled by the failed environments read.
+		ocClient := failingReads(func(ctx context.Context) error {
+			<-ctx.Done()
+			return ctx.Err()
+		})
+		s := &agentManagerService{ocClient: ocClient, logger: discardLogger()}
+
+		_, err := s.ListOrgAgentRegistry(context.Background(), "acme")
+
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "openchoreo unavailable")
+	})
+}
+
+func TestListOrgAgents_HasNoRegistryRecord(t *testing.T) {
+	ocClient := &clientmocks.OpenChoreoClientMock{
+		GetOrganizationFunc: func(_ context.Context, _ string) (*models.OrganizationResponse, error) {
+			return &models.OrganizationResponse{}, nil
+		},
+		ListProjectsFunc: func(_ context.Context, _ string) ([]*models.ProjectResponse, error) {
+			return []*models.ProjectResponse{{Name: "proj1"}}, nil
+		},
+		ListComponentsFunc: func(_ context.Context, _ string, _ string) ([]*models.AgentResponse, error) {
+			return []*models.AgentResponse{{Name: "agent-a", ProjectName: "proj1"}}, nil
+		},
+	}
+	s := &agentManagerService{ocClient: ocClient, logger: discardLogger()}
+
+	agents, err := s.ListOrgAgents(context.Background(), "acme")
+
+	require.NoError(t, err)
+	require.Len(t, agents, 1)
+	assert.Nil(t, agents[0].Registry, "the lightweight list must not carry registry records")
 }
 
 func TestListOrgAgents_OrganizationNotFound(t *testing.T) {
@@ -2777,4 +3599,157 @@ func TestPromoteAgent_DoesNotBlockOnMissingMCPConfigAlone(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.True(t, *promoteCalled)
+}
+
+// An org-wide listing reads its projects at most maxConcurrentProjectReads at a time, and still
+// returns every project's agents, in project order.
+func TestFetchAcrossOrgProjects_CapsConcurrentReads(t *testing.T) {
+	projects := make([]*models.ProjectResponse, 30)
+	for i := range projects {
+		projects[i] = &models.ProjectResponse{Name: fmt.Sprintf("proj%02d", i)}
+	}
+	var running, maxRunning atomic.Int32
+	fetch := func(_ context.Context, _, projectName string) ([]*models.AgentResponse, error) {
+		now := running.Add(1)
+		for {
+			seen := maxRunning.Load()
+			if now <= seen || maxRunning.CompareAndSwap(seen, now) {
+				break
+			}
+		}
+		time.Sleep(5 * time.Millisecond) // long enough for reads to overlap
+		running.Add(-1)
+		return []*models.AgentResponse{{Name: "agent-of-" + projectName}}, nil
+	}
+
+	agents, err := fetchAcrossOrgProjects(context.Background(), projects, "acme", fetch)
+
+	require.NoError(t, err)
+	require.Len(t, agents, len(projects))
+	for i, agent := range agents {
+		assert.Equal(t, "agent-of-"+projects[i].Name, agent.Name)
+	}
+	assert.LessOrEqual(t, maxRunning.Load(), int32(maxConcurrentProjectReads))
+	assert.Greater(t, maxRunning.Load(), int32(1), "the projects are still read in parallel")
+}
+
+// pipelineOCClient serves a project pipeline that runs through the given
+// environments, in order: the only environments the project can see.
+func pipelineOCClient(envs ...string) *clientmocks.OpenChoreoClientMock {
+	return &clientmocks.OpenChoreoClientMock{
+		GetProjectDeploymentPipelineFunc: func(context.Context, string, string) (*models.DeploymentPipelineResponse, error) {
+			paths := make([]models.PromotionPath, 0, len(envs))
+			for i := 0; i+1 < len(envs); i++ {
+				paths = append(paths, models.PromotionPath{
+					SourceEnvironmentRef:  envs[i],
+					TargetEnvironmentRefs: []models.TargetEnvironmentRef{{Name: envs[i+1]}},
+				})
+			}
+			return &models.DeploymentPipelineResponse{PromotionPaths: paths}, nil
+		},
+	}
+}
+
+// Every identity operation that names an environment must refuse one outside
+// the project's pipeline before it touches the binding: AgentIDs are bound
+// across every org environment, so the binding existing is not proof the project
+// may act on it. Nothing may be rotated, revoked, provisioned or returned.
+func TestAgentIdentityOperationsRefuseEnvironmentOutsideThePipeline(t *testing.T) {
+	const outside = "prod"
+	for _, tc := range []struct {
+		name string
+		call func(s *agentManagerService) error
+	}{
+		{"regenerate", func(s *agentManagerService) error {
+			resp, err := s.RegenerateAgentIdentitySecret(context.Background(), "acme", "proj1", "my-agent", outside)
+			assert.Nil(t, resp, "no secret may be returned for an environment outside the pipeline")
+			return err
+		}},
+		{"revoke", func(s *agentManagerService) error {
+			_, err := s.RevokeAgentIdentitySecret(context.Background(), "acme", "proj1", "my-agent", outside)
+			return err
+		}},
+		{"provision", func(s *agentManagerService) error {
+			_, _, err := s.ProvisionAgentIdentity(context.Background(), "acme", "proj1", "my-agent", outside)
+			return err
+		}},
+		{"retry", func(s *agentManagerService) error {
+			_, err := s.RetryAgentIdentityProvisioning(context.Background(), "acme", "proj1", "my-agent", outside)
+			return err
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			touched := false
+			mark := func() { touched = true }
+			stub := &stubAgentThunderProvisioning{
+				RegenerateFunc: func(context.Context, string, string, string, string) (models.AgentProvisioningType, string, string, error) {
+					mark()
+					return models.AgentProvisioningTypeExternal, "client", "secret", nil
+				},
+				RevokeFunc: func(context.Context, string, string, string, string) (string, error) {
+					mark()
+					return "client", nil
+				},
+				ProvisionForEnvironmentIfMissingFunc: func(context.Context, string, string, string, string, models.AgentProvisioningType, string) (bool, error) {
+					mark()
+					return false, nil
+				},
+				RetryProvisioningFunc: func(context.Context, string, string, string, string) (models.AgentIdentityEnvironmentView, error) {
+					mark()
+					return models.AgentIdentityEnvironmentView{}, nil
+				},
+			}
+			s := &agentManagerService{agentThunderProvisioning: stub, ocClient: pipelineOCClient("dev", "staging"), logger: discardLogger()}
+
+			err := tc.call(s)
+
+			require.ErrorIs(t, err, utils.ErrEnvironmentNotFound,
+				"an environment outside the pipeline must read as not found, as on the read paths")
+			assert.False(t, touched, "the binding must not be touched for an environment outside the pipeline")
+		})
+	}
+}
+
+// A pipeline that cannot be read must fail the call, not skip the check.
+func TestAgentIdentityRegenerateFailsClosedWhenPipelineUnreadable(t *testing.T) {
+	rotated := false
+	stub := &stubAgentThunderProvisioning{
+		RegenerateFunc: func(context.Context, string, string, string, string) (models.AgentProvisioningType, string, string, error) {
+			rotated = true
+			return models.AgentProvisioningTypeExternal, "client", "secret", nil
+		},
+	}
+	oc := &clientmocks.OpenChoreoClientMock{
+		GetProjectDeploymentPipelineFunc: func(context.Context, string, string) (*models.DeploymentPipelineResponse, error) {
+			return nil, errors.New("pipeline lookup failed")
+		},
+	}
+	s := &agentManagerService{agentThunderProvisioning: stub, ocClient: oc, logger: discardLogger()}
+
+	resp, err := s.RegenerateAgentIdentitySecret(context.Background(), "acme", "proj1", "my-agent", "dev")
+
+	require.Error(t, err)
+	assert.Nil(t, resp)
+	assert.False(t, rotated, "a secret must not be rotated when the pipeline cannot be checked")
+}
+
+func TestAgentIdentityRevokeFailsClosedWhenPipelineUnreadable(t *testing.T) {
+	revoked := false
+	stub := &stubAgentThunderProvisioning{
+		RevokeFunc: func(context.Context, string, string, string, string) (string, error) {
+			revoked = true
+			return "client", nil
+		},
+	}
+	oc := &clientmocks.OpenChoreoClientMock{
+		GetProjectDeploymentPipelineFunc: func(context.Context, string, string) (*models.DeploymentPipelineResponse, error) {
+			return nil, errors.New("pipeline lookup failed")
+		},
+	}
+	s := &agentManagerService{agentThunderProvisioning: stub, ocClient: oc, logger: discardLogger()}
+
+	_, err := s.RevokeAgentIdentitySecret(context.Background(), "acme", "proj1", "my-agent", "dev")
+
+	require.Error(t, err)
+	assert.False(t, revoked, "a secret must not be revoked when the pipeline cannot be checked")
 }

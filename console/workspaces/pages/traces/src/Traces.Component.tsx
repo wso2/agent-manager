@@ -23,6 +23,7 @@ import {
   DrawerHeader,
   DrawerWrapper,
   PageLayout,
+  TIME_RANGE_OPTIONS,
   TimeRangeSelector,
   useTimeRangeParams,
 } from "@agent-management-platform/views";
@@ -68,16 +69,6 @@ import {
   Stack,
 } from "@wso2/oxygen-ui";
 
-const TIME_RANGE_OPTIONS = [
-  { value: TraceListTimeRange.TEN_MINUTES, label: "10 Minutes" },
-  { value: TraceListTimeRange.THIRTY_MINUTES, label: "30 Minutes" },
-  { value: TraceListTimeRange.ONE_HOUR, label: "1 Hour" },
-  { value: TraceListTimeRange.SIX_HOURS, label: "6 Hours" },
-  { value: TraceListTimeRange.TWELVE_HOURS, label: "12 Hours" },
-  { value: TraceListTimeRange.ONE_DAY, label: "1 Day" },
-  { value: TraceListTimeRange.SEVEN_DAYS, label: "7 Days" },
-];
-
 // Warning lines for an export file that may be partial, or null when it is complete.
 const exportWarningLines = (
   resp: TraceExportResponse,
@@ -87,12 +78,19 @@ const exportWarningLines = (
   const lines: string[] = [];
   if (resp.spansTruncated) {
     lines.push(
-      "Some traces have more than 10,000 spans. The file has the first 10,000 spans of each.",
+      "Some traces have more than 1,000 spans. The file has the first 1,000 spans of each.",
     );
+  }
+  if (resp.tracesOmitted) {
+    lines.push(
+      "The export holds at most 50,000 spans, so some traces were left out. Narrow the time range to export the rest.",
+    );
+  }
+  if (resp.spansTruncated || resp.tracesOmitted) {
     if (filtered && searchedTo) {
       lines.push(`The search may also have stopped early: it searched as far as ${searchedTo}.`);
     }
-  } else if (resp.truncated && filtered) {
+  } else if (resp.truncated) {
     lines.push(
       [
         "The export stopped before the end of the time range.",
@@ -266,11 +264,17 @@ export const TracesComponent: React.FC = () => {
   const handleFiltersChange = useCallback(
     (nextFilters: TraceFilters) => {
       const next = withTraceFilters(searchParams, nextFilters);
-      if (JSON.stringify(parseTraceFilters(next)) === JSON.stringify(filters)) return;
+      const applied = parseTraceFilters(next);
+      if (JSON.stringify(applied) === JSON.stringify(filters)) return;
+      for (const key of Object.keys(applied) as (keyof TraceFilters)[]) {
+        if (JSON.stringify(applied[key]) !== JSON.stringify(filters[key])) {
+          track(ConsoleAction.FilterApplied, { page: "traces", filter: key });
+        }
+      }
       selectionCheckRef.current = selectedTrace ? { staleData: traceData } : null;
       setSearchParams(next);
     },
-    [searchParams, setSearchParams, filters, selectedTrace, traceData],
+    [searchParams, setSearchParams, filters, selectedTrace, traceData, track],
   );
 
   /** Filters the list to one conversation. */

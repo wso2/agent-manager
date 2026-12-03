@@ -274,6 +274,11 @@ func SurfaceOpt(s Surface) Option {
 	return func(e *Event) { e.Surface = s }
 }
 
+// SourceIPOpt overrides the source address taken from the request.
+func SourceIPOpt(ip string) Option {
+	return func(e *Event) { e.SourceIP = ip }
+}
+
 // SeverityOpt overrides the action's default severity.
 func SeverityOpt(s Severity) Option {
 	return func(e *Event) { e.Severity = s }

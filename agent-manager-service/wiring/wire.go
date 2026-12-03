@@ -23,6 +23,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"time"
 
 	"github.com/google/wire"
@@ -46,6 +47,12 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/services/eventdestinations"
 	"github.com/wso2/agent-manager/agent-manager-service/services/eventdestinations/notify"
 	"github.com/wso2/agent-manager/agent-manager-service/services/eventdestinations/webhook"
+	"github.com/wso2/agent-manager/agent-manager-service/services/shadowagents"
+	shadowanthropic "github.com/wso2/agent-manager/agent-manager-service/services/shadowagents/connectors/anthropic"
+	shadowazure "github.com/wso2/agent-manager/agent-manager-service/services/shadowagents/connectors/azure"
+	shadowbedrock "github.com/wso2/agent-manager/agent-manager-service/services/shadowagents/connectors/bedrock"
+	shadowgoogle "github.com/wso2/agent-manager/agent-manager-service/services/shadowagents/connectors/google"
+	shadowopenai "github.com/wso2/agent-manager/agent-manager-service/services/shadowagents/connectors/openai"
 	"github.com/wso2/agent-manager/agent-manager-service/utils"
 	"github.com/wso2/agent-manager/agent-manager-service/websocket"
 )
@@ -91,6 +98,7 @@ var serviceProviderSet = wire.NewSet(
 	services.NewAgentThunderReconcilerService,
 	services.NewA2ACardFetcher,
 	services.NewA2ACardReconcilerService,
+	services.NewProjectMCPCapabilityDiscoveryService,
 	services.NewConfiguredDeploymentTimeoutSweeper,
 	services.NewA2AAgentCardService,
 	ProvideTxRunner,
@@ -110,6 +118,7 @@ var serviceProviderSet = wire.NewSet(
 	services.NewAgentAPIKeyService,
 	services.NewLLMProxyDeploymentService,
 	services.NewMCPProxyService,
+	ProvidePolicyHubClient,
 	services.NewProjectMCPProxyService,
 	services.NewMCPProxyScopeService,
 	// MCPProxyScopeService only needs the narrow redeploy surface; bind it to
@@ -138,6 +147,11 @@ var serviceProviderSet = wire.NewSet(
 	services.NewEventDispatcherService,
 	services.NewMonitorAlertService,
 	services.NewMonitorAlertProcessor,
+	ProvideShadowConnectors,
+	services.NewShadowScanRunner,
+	services.NewShadowAgentServiceWithScanRunner,
+	wire.Bind(new(services.ShadowAgentLookup), new(services.AgentManagerService)),
+	services.NewShadowAgentScanner,
 )
 
 var instrumentationProviderSet = wire.NewSet(
@@ -180,6 +194,7 @@ var controllerProviderSet = wire.NewSet(
 	controllers.NewAgentIdentityController,
 	controllers.NewEventsController,
 	controllers.NewMonitorAlertController,
+	controllers.NewShadowAgentController,
 )
 
 var testClientProviderSet = wire.NewSet(
@@ -224,6 +239,12 @@ func ProvideAuditRecorder(cfg config.Config, logger *slog.Logger) audit.Recorder
 		BatchSize:     cfg.Audit.BatchSize,
 		FlushInterval: time.Duration(cfg.Audit.FlushIntervalMs) * time.Millisecond,
 	})
+}
+
+// ProvidePolicyHubClient builds the cached public policy hub client. An empty
+// base URL disables the hub.
+func ProvidePolicyHubClient(cfg config.Config) services.PolicyHubClient {
+	return services.NewPolicyHubClient(cfg.PolicyHub.BaseURL, 10*time.Minute, 3*time.Second, &http.Client{})
 }
 
 // ProvideInstrumentationCatalog loads the instrumentation catalog and
@@ -419,6 +440,7 @@ var repositoryProviderSet = wire.NewSet(
 	ProvideDeploymentRepository,
 	ProvidePlatformAgentExposureRepository,
 	ProvideA2AAgentCardRepository,
+	repositories.NewMCPCapabilityDiscoveryRepository,
 	ProvideA2AProxyRepository,
 	ProvideArtifactRepository,
 	ProvideScoreRepository,
@@ -441,6 +463,7 @@ var repositoryProviderSet = wire.NewSet(
 	repositories.NewMCPProxyScopeRepository,
 	repositories.NewEventRepository,
 	repositories.NewMonitorAlertRepository,
+	repositories.NewShadowAgentRepository,
 )
 
 var reconcileProviderSet = wire.NewSet(
@@ -726,6 +749,33 @@ func ProvideAgentIdentityInjectionServiceWithEndpointResolver(
 		return thundersvc.ResolveEnvThunderTokenEndpoint(ctx, endpointResolver, readThunderURL, ouID, orgNamespace, envName)
 	}
 	return services.NewAgentIdentityInjectionServiceWithTokenEndpointResolver(repo, agentConfigRepo, mcpProxyScopeRepo, ocClient, cfg.SecretManager.AgentIdentityRefreshInterval, logger, resolveTokenEndpoint, services.WithAgentIdentityForceSyncWait(cfg.SecretManager.AgentIdentityForceSyncWait), services.WithAgentIdentityForceSyncApplyTimeout(cfg.SecretManager.AgentIdentityForceSyncApplyTimeout))
+}
+
+// ProvideShadowConnectors registers the Shadow Agent Discovery connector of
+// each supported cloud platform (source hosts have none: they are scanned by
+// the scan command on the customer's machine; nor does Bring your own
+// inventory, whose agents come from uploaded files). They
+// share one HTTP client that follows a
+// redirect only to the same origin, so a stored credential never leaves the
+// endpoint the org configured, and that reaches only public addresses unless
+// SHADOW_AGENTS_ALLOW_PRIVATE_ENDPOINTS is set.
+func ProvideShadowConnectors(cfg config.Config, logger *slog.Logger) services.ShadowConnectors {
+	httpClient := shadowagents.NewPublicHTTPClient()
+	if cfg.ShadowAgentsAllowPrivateEndpoints {
+		httpClient = shadowagents.NewHTTPClient(nil)
+	}
+	all := []shadowagents.Connector{
+		shadowopenai.New(httpClient, logger),
+		shadowanthropic.New(httpClient, logger),
+		shadowbedrock.New(httpClient, logger),
+		shadowgoogle.New(httpClient, logger),
+		shadowazure.NewFoundry(httpClient, logger),
+	}
+	out := make(services.ShadowConnectors, len(all))
+	for _, c := range all {
+		out[c.Provider()] = c
+	}
+	return out
 }
 
 // ProvideDestinationDrivers registers the driver of each supported event

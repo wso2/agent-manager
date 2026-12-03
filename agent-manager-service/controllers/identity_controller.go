@@ -713,6 +713,26 @@ func (c *identityController) AddGroupMembers(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
+	groupRoles, err := c.client.GetGroupRoles(ctx, groupID)
+	if err != nil {
+		log.Error("AddGroupMembers failed", "groupID", groupID, "error", err)
+		utils.WriteErrorResponse(w, http.StatusInternalServerError, "Failed to add group members")
+		return
+	}
+	for _, groupRole := range groupRoles {
+		// Read each role on its own, as the role routes do, so the check sees
+		// the role's full permission set whatever the list response carries.
+		role, err := c.client.GetRole(ctx, groupRole.ID)
+		if err != nil {
+			log.Error("AddGroupMembers failed", "groupID", groupID, "roleID", groupRole.ID, "error", err)
+			utils.WriteErrorResponse(w, http.StatusInternalServerError, "Failed to add group members")
+			return
+		}
+		if !requireHeldScopes(w, ctx, resolvedOrg.OUID, "join-group-unheld-scope", role.Permissions) {
+			return
+		}
+	}
+
 	attempt, ok := beginAuditOrFail(
 		w, r, "AddGroupMembers", "Failed to add group members", audit.ActionGroupAddMember,
 		audit.Org(resolvedOrg.OUID), audit.OrgHandle(resolvedOrg.OuHandle),
@@ -1169,6 +1189,9 @@ func (c *identityController) AddRolePermissions(w http.ResponseWriter, r *http.R
 		utils.WriteErrorResponse(w, http.StatusBadRequest, "Invalid request body")
 		return
 	}
+	if !requireHeldScopes(w, ctx, resolvedOrg.OUID, "grant-unheld-scope", []thundersvc.RolePermissionRequest{req}) {
+		return
+	}
 
 	// The granted scopes are recorded in full. This is the privilege-escalation
 	// path, and a record naming only the role cannot answer "who granted what
@@ -1284,6 +1307,9 @@ func (c *identityController) AddRoleAssignees(w http.ResponseWriter, r *http.Req
 	req, err := decodeRoleAssigneeRequest(r)
 	if err != nil {
 		utils.WriteErrorResponse(w, http.StatusBadRequest, "Invalid request body")
+		return
+	}
+	if !requireHeldScopes(w, ctx, resolvedOrg.OUID, "assign-unheld-scope", role.Permissions) {
 		return
 	}
 
@@ -1577,6 +1603,29 @@ func validateRoleOwnership(w http.ResponseWriter, ctx context.Context, role *thu
 	if role.OuID != "" && role.OuID != callerOuID {
 		utils.WriteErrorResponse(w, http.StatusForbidden, "Role does not belong to your organization")
 		return false
+	}
+	return true
+}
+
+// requireHeldScopes refuses, with 403, a grant of any scope the caller does not
+// hold, so role:update cannot hand out more than its holder has.
+func requireHeldScopes(w http.ResponseWriter, ctx context.Context, ouID, reason string, grants []thundersvc.RolePermissionRequest) bool {
+	for _, grant := range grants {
+		for _, scope := range grant.Permissions {
+			if jwtassertion.HasAllScopes(ctx, []string{scope}) {
+				continue
+			}
+			audit.RecordAncillary(
+				ctx, audit.ActionAuthzDeny,
+				audit.Org(ouID),
+				audit.OutcomeOpt(audit.OutcomeDeny),
+				audit.Detail("reason", reason),
+				audit.Detail("missingScope", scope),
+				audit.Detail("grantedScopes", jwtassertion.GrantedScopeCount(ctx)),
+			)
+			utils.WriteErrorResponse(w, http.StatusForbidden, fmt.Sprintf("cannot grant %s: you do not hold it", scope))
+			return false
+		}
 	}
 	return true
 }

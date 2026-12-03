@@ -1,4 +1,5 @@
 openapi: 3.0.3
+# checkov:skip=CKV_OPENAPI_5:GET /config bootstraps CLI clients and GET /auth/external/jwks.json publishes public signing keys. Both are intentionally anonymous.
 info:
   version: 1.0.0
   title: Agent Manager Service API
@@ -603,7 +604,10 @@ paths:
         Returns a lightweight, unpaginated list of every agent in the
         organization across all projects, containing each agent's name,
         display name, and the name and display name of the project it
-        belongs to.
+        belongs to. With `view=registry`, each agent also carries its
+        registry record (`registry`): what it is, who created it, its tags,
+        and its deployment and LLM provider / MCP server access in each
+        environment. Without `view` the response is unchanged.
       operationId: listOrgAgents
       parameters:
         - name: orgName
@@ -611,6 +615,16 @@ paths:
           required: true
           schema:
             type: string
+        - name: view
+          in: query
+          required: false
+          description: >-
+            `registry` adds each agent's registry record. Leave it out for
+            the lightweight list.
+          schema:
+            type: string
+            enum:
+              - registry
       responses:
         "200":
           description: List of agents in the organization
@@ -651,6 +665,17 @@ paths:
           required: true
           schema:
             type: string
+        - name: view
+          in: query
+          required: false
+          description: >-
+            `registry` adds the agent's deployment and governance in each
+            environment (`registry`), for the org-level agent overview. Leave it out
+            for the agent details alone.
+          schema:
+            type: string
+            enum:
+              - registry
       responses:
         "200":
           description: Agent details
@@ -740,10 +765,36 @@ paths:
           schema:
             type: string
       responses:
+        "200":
+          description: >-
+            Agent deleted, with follow-up for the user. In CP-managed identity
+            mode, an AGENT_IDENTITY_OUTSIDE_PIPELINE warning names environments
+            outside the current project deployment pipeline where the agent's
+            AgentID may remain. It is removed there through the identity
+            provider, since the agent no longer exists to retry from.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgentDeleteResponse"
         "204":
           description: Agent deleted successfully
         "404":
           description: Agent not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: >-
+            Agent deletion is blocked, for example because the project's
+            identity source changed and must be reconciled in the identity
+            provider first.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "503":
+          description: Identity cleanup or agent deletion did not complete; retry deletion.
           content:
             application/json:
               schema:
@@ -761,7 +812,10 @@ paths:
       description: >-
         Saves the agent's build parameters. They take effect with the next build.
         healthChecks replaces the saved health checks when sent (an empty object
-        goes back to the defaults) and keeps them when omitted.
+        goes back to the defaults) and keeps them when omitted. imageScan works
+        the same way: when sent it replaces the whole saved object, so a field
+        left out falls back to the build workflow's default, not to the saved
+        value.
       operationId: updateAgentBuildParameters
       parameters:
         - name: agentName
@@ -1292,7 +1346,8 @@ paths:
         "409":
           description: >-
             The agent is an API agent and the target environment has no ingress gateway to serve it (code
-            `ENVIRONMENT_HAS_NO_GATEWAY`)
+            `ENVIRONMENT_HAS_NO_GATEWAY`), or the deployment pipeline's first environment is not
+            `expectedEnvironment` (code `DEPLOY_ENVIRONMENT_MISMATCH`)
           content:
             application/json:
               schema:
@@ -1975,10 +2030,10 @@ paths:
         - Environments
       summary: Get environment gateways
       description: |
-        List all gateways mapped to a specific environment.
+        List up to 1000 gateways mapped to a specific environment, newest first.
 
-        This endpoint returns all gateways that are available in this environment,
-        useful for understanding which gateways can be used by agents in this environment.
+        To page through all results, use `GET /orgs/{orgName}/gateways` with
+        the `environment` filter and `limit` and `offset` parameters.
       operationId: getEnvironmentGateways
       responses:
         "200":
@@ -1990,6 +2045,7 @@ paths:
                 properties:
                   gateways:
                     type: array
+                    maxItems: 1000
                     items:
                       $ref: "#/components/schemas/GatewayResponse"
         "400":
@@ -2712,10 +2768,21 @@ paths:
         - Gateway-Environment Mappings
       summary: Get gateway environments
       description: |
-        List all environments mapped to a specific gateway.
+        List up to 1000 environments mapped to a specific gateway, ordered by
+        environment UUID. Increase `offset` by the number of returned entries
+        to retrieve additional pages.
 
         This shows which environments can use this gateway for routing traffic.
       operationId: getGatewayEnvironments
+      parameters:
+        - name: offset
+          in: query
+          required: false
+          description: Number of mapped environments to skip
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
       responses:
         "200":
           description: Successfully retrieved environment list
@@ -2726,8 +2793,23 @@ paths:
                 properties:
                   environments:
                     type: array
+                    maxItems: 1000
                     items:
                       $ref: "#/components/schemas/GatewayEnvironmentResponse"
+                  total:
+                    type: integer
+                    description: Total number of environments mapped to the gateway
+                  limit:
+                    type: integer
+                    description: Maximum number of environments returned per page
+                  offset:
+                    type: integer
+                    description: Number of environments skipped before this page
+                required:
+                  - environments
+                  - total
+                  - limit
+                  - offset
         "400":
           description: Bad request - invalid parameters
           content:
@@ -4167,6 +4249,7 @@ paths:
             application/json:
               schema:
                 type: array
+                maxItems: 1000
                 items:
                   $ref: "#/components/schemas/AgentIdentityEnvironmentView"
         "401":
@@ -6129,7 +6212,7 @@ paths:
       tags:
         - LLM Providers
       summary: List available LLM guardrail policies
-      description: Returns full guardrail policy definitions (including parameter schemas) reported by active gateways in the organization. When providerId is given, the result is scoped to the gateways that provider is currently deployed to; otherwise it covers every active gateway in the organization.
+      description: Returns the merged LLM guardrail policy catalog (policy hub plus gateway-reported policies, including parameter schemas) with per-gateway installation status. When providerId is given, availability is checked against the gateways that provider is currently deployed to; otherwise against the organization's active managed gateways.
       operationId: listAvailableLLMPolicies
       parameters:
         - name: providerId
@@ -6141,11 +6224,11 @@ paths:
             format: uuid
       responses:
         "200":
-          description: Available LLM guardrail policies
+          description: Merged LLM guardrail policy catalog
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/LLMPolicyAvailabilityResponse"
+                $ref: "#/components/schemas/PolicyCatalogResponse"
         "401":
           description: Unauthorized
           content:
@@ -6949,17 +7032,43 @@ paths:
       tags:
         - MCP Proxies
       summary: List available MCP policies
-      description: Returns MCP policy names and versions reported by active gateways.
+      description: Returns the merged MCP policy catalog (policy hub plus gateway-reported policies) with per-gateway installation status.
       operationId: listAvailableMCPPolicies
+      parameters:
+        - name: proxyId
+          in: query
+          required: false
+          description: MCP proxy handle (same identifier as /mcp-proxies/{proxyId}). When set, scope the result to the gateways this MCP proxy is deployed to, instead of every active managed gateway in the organization.
+          schema:
+            type: string
+        - name: environmentUuid
+          in: query
+          required: false
+          description: Environment UUID; with proxyId, availability is checked only against the gateways of the proxy's binding in this environment.
+          schema:
+            type: string
+            format: uuid
       responses:
         "200":
-          description: Available MCP policies
+          description: Merged MCP policy catalog
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/MCPPolicyAvailabilityResponse"
+                $ref: "#/components/schemas/PolicyCatalogResponse"
+        "400":
+          description: Invalid environmentUuid
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "401":
           description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: MCP proxy not found
           content:
             application/json:
               schema:
@@ -7402,7 +7511,20 @@ paths:
         Only a project proxy stored under this project's name is adopted, never an org-level proxy or
         another project's. Its bindings stay; re-PUT each binding to refresh its upstream from the
         re-created project's component.
+
+        Send `If-None-Match: *` to only create: a handle this project already has, or would adopt,
+        returns 412 MCP_PROXY_ALREADY_EXISTS and nothing is changed.
       operationId: upsertProjectMCPProxy
+      parameters:
+        - name: If-None-Match
+          in: header
+          required: false
+          description: >-
+            `*` makes the request create-only. A proxy that exists under this handle in the project is
+            left as it is and the request returns 412.
+          schema:
+            type: string
+            enum: ["*"]
       requestBody:
         required: true
         content:
@@ -7450,7 +7572,13 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "409":
-          description: HANDLE_IN_USE. The handle belongs to an org-level proxy or another project's proxy; or CONTEXT_IN_USE. The new context clashes on a bound gateway
+          description: HANDLE_IN_USE. The handle belongs to an org-level proxy or another project's proxy; or CONTEXT_IN_USE. The new context clashes on a bound gateway; or CONFLICT. A move to another origin found a binding with a stored credential that upstream.resetBindingAuthFor does not name
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "412":
+          description: MCP_PROXY_ALREADY_EXISTS. If-None-Match is `*` and the project already has a proxy with this handle
           content:
             application/json:
               schema:
@@ -7607,9 +7735,10 @@ paths:
            placed (400 IMMUTABLE_FIELD). No gateway in the environment is not an error: the binding is saved and
            validated by a render, deploymentStatus is absent and deploymentStatusReason is NO_GATEWAY.
            The binding is deployed once a gateway is mapped to the environment.
-        3. Validates security. Phase 1 accepts apiKey (the default when security is omitted) and no
-           security (security.enabled false, or no variant enabled). jwt returns 400 "jwt security is not
-           available yet"; identity returns 400.
+        3. Validates security: apiKey (the default when security is omitted, or left on with no variant
+           enabled), identity (OAuth tokens from the environment's identity provider; mutually exclusive with
+           apiKey, 400), or no security (security.enabled false only). An apiKey with enabled false while
+           security stays on returns 400. jwt returns 400 "jwt security is not available yet".
         4. Checks the gateway context /<projName><context> against every other artifact on that gateway:
            equal, containing or nested is 409 CONTEXT_IN_USE and nothing is stored. With no gateway yet,
            the check runs at placement and a clash shows as Failed with reason CONTEXT_IN_USE.
@@ -7619,6 +7748,14 @@ paths:
         An identical PUT on a Deployed or Deploying binding returns 200 with no new deployment. A PUT
         re-queues a Failed binding even when nothing changed. The request body replaces the binding's
         security, policies and upstream auth; an omitted field resets to its default.
+
+        An identity binding is an OAuth resource server in the environment's identity provider, with the
+        binding's publicUrl as its identifier. Its gateway policy accepts access tokens issued by that
+        provider (ThunderKeyManager) for that resource: request the token with publicUrl as the RFC 8707
+        resource. The resource server is registered once the binding has a gateway, by this PUT or a later
+        one (a repeated PUT registers it again), and removed when the binding is deleted. The OAuth clients
+        that call it, and the roles that let them, are managed in the identity provider. AM agents in the
+        project call it with their AgentID.
       operationId: putProjectMCPProxyEnvironment
       requestBody:
         required: true
@@ -7642,7 +7779,7 @@ paths:
         "400":
           description: >-
             AMBIGUOUS_GATEWAY, IMMUTABLE_FIELD (the gateway is fixed once placed), or VALIDATION_ERROR (an invalid
-            request, jwt/identity security, or an invalid policy or upstream auth). A malformed body gives
+            request, jwt security, identity together with apiKey, or an invalid policy or upstream auth). A malformed body gives
             `Invalid request body`.
           content:
             application/json:
@@ -7667,7 +7804,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "409":
-          description: UPSTREAM_NOT_READY or CONTEXT_IN_USE. Nothing was stored
+          description: UPSTREAM_NOT_READY, CONTEXT_IN_USE, or CONFLICT when the proxy's URL moved to another host while a binding with an upstream credential was saved (read the proxy again and retry). Nothing was stored
           content:
             application/json:
               schema:
@@ -7763,7 +7900,579 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
 
+  /orgs/{orgName}/projects/{projName}/mcp-proxies/{proxyId}/environments/{envName}/capabilities/refresh:
+    parameters:
+      - name: orgName
+        in: path
+        required: true
+        description: >-
+          Organization handle. The org comes from the token, or from X-Impersonate-Org, in which
+          case this must be that org's handle.
+        schema:
+          type: string
+      - name: projName
+        in: path
+        required: true
+        description: OpenChoreo project name. Unknown project returns 404 PROJECT_NOT_FOUND.
+        schema:
+          type: string
+      - name: proxyId
+        in: path
+        required: true
+        description: Proxy handle, unique across the org.
+        schema:
+          type: string
+          pattern: "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+          maxLength: 100
+      - name: envName
+        in: path
+        required: true
+        description: >-
+          Environment name, e.g. development. An environment the proxy has no binding in returns
+          404 NOT_FOUND.
+        schema:
+          type: string
+    post:
+      tags:
+        - Project MCP Proxy Environments
+      summary: Discover a project MCP proxy binding's capabilities again
+      description: |
+        Queues AMS's discovery of the binding's tools, prompts and resources from the MCP server, through the
+        binding's gateway, with a fresh attempt budget, and returns the binding. Discovery runs in the
+        background: poll GET for capabilityDiscovery. A binding not deployed yet is retried until it is.
 
+        Use it when the MCP server's tools changed without a redeploy, or after a Failed discovery. A
+        binding whose caller gave capabilities returns 409 CAPABILITIES_GIVEN_BY_CALLER: a binding PUT
+        without capabilities hands them to discovery.
+      operationId: refreshProjectMCPProxyEnvironmentCapabilities
+      responses:
+        "202":
+          description: Discovery queued
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MCPProxyEnvironmentResponse"
+        "404":
+          description: Project, proxy or binding not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: The binding's capabilities were given by its caller (CAPABILITIES_GIVEN_BY_CALLER)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /orgs/{orgName}/projects/{projName}/mcp-proxies/{proxyId}/environments/{envName}/api-keys:
+    parameters:
+      - name: orgName
+        in: path
+        required: true
+        description: >-
+          Organization handle. The org comes from the token, or from X-Impersonate-Org, in which
+          case this must be that org's handle.
+        schema:
+          type: string
+      - name: projName
+        in: path
+        required: true
+        description: OpenChoreo project name. Unknown project returns 404 PROJECT_NOT_FOUND.
+        schema:
+          type: string
+      - name: proxyId
+        in: path
+        required: true
+        description: Proxy handle, unique across the org.
+        schema:
+          type: string
+          pattern: "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+          maxLength: 100
+      - name: envName
+        in: path
+        required: true
+        description: >-
+          Environment name, e.g. development. An environment the proxy has no binding in returns
+          404 NOT_FOUND.
+        schema:
+          type: string
+    get:
+      tags:
+        - Project MCP Proxy API Keys
+      summary: List the API keys of a project MCP proxy binding
+      description: >-
+        The API keys issued for the binding in this environment, masked. Only keys issued through these
+        routes are listed; the keys AMS issues for AM agents that use the proxy are not.
+      operationId: listProjectMCPProxyEnvironmentAPIKeys
+      responses:
+        "200":
+          description: The binding's API keys
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListAPIKeysResponse"
+        "404":
+          description: Project, proxy or binding not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    post:
+      tags:
+        - Project MCP Proxy API Keys
+      summary: Issue an API key for a project MCP proxy binding
+      description: |
+        Issues an API key that callers present to the gateway for this binding, in the header the binding's
+        security names (X-API-Key by default). The key value is returned once and cannot be read again;
+        rotate the key to get a new value.
+
+        The key is sent to every gateway of the organization, and a gateway that connects later receives it
+        when it syncs. It belongs to the binding: removing the binding or the proxy deletes its keys, and a
+        later binding in the same environment starts with none.
+
+        A binding not secured with an API key returns 409 API_KEY_SECURITY_DISABLED. A name the binding
+        already has a key for returns 409 CONFLICT.
+      operationId: createProjectMCPProxyEnvironmentAPIKey
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateLLMAPIKeyRequest"
+      responses:
+        "201":
+          description: API key issued. apiKey is the value, returned only now.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreateLLMAPIKeyResponse"
+        "400":
+          description: >-
+            Neither name nor displayName given, an invalid name, or an expiresAt that is not an RFC 3339 time in
+            the future (VALIDATION_ERROR)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Project, proxy or binding not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: The binding is not secured with an API key (API_KEY_SECURITY_DISABLED), or already has a key of this name (CONFLICT)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /orgs/{orgName}/projects/{projName}/mcp-proxies/{proxyId}/environments/{envName}/api-keys/test:
+    parameters:
+      - name: orgName
+        in: path
+        required: true
+        description: >-
+          Organization handle. The org comes from the token, or from X-Impersonate-Org, in which
+          case this must be that org's handle.
+        schema:
+          type: string
+      - name: projName
+        in: path
+        required: true
+        description: OpenChoreo project name. Unknown project returns 404 PROJECT_NOT_FOUND.
+        schema:
+          type: string
+      - name: proxyId
+        in: path
+        required: true
+        description: Proxy handle, unique across the org.
+        schema:
+          type: string
+          pattern: "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+          maxLength: 100
+      - name: envName
+        in: path
+        required: true
+        description: >-
+          Environment name, e.g. development. An environment the proxy has no binding in returns
+          404 NOT_FOUND.
+        schema:
+          type: string
+    post:
+      tags:
+        - Project MCP Proxy API Keys
+      summary: Issue a test API key for a project MCP proxy binding
+      description: |
+        Issues a short-lived API key for one of the caller's users, for trying the MCP server. The key value
+        is returned once and is sent to every gateway of the organization, as other binding keys are.
+
+        Each user has three test key slots per binding. A free slot takes the new key; when all three are
+        taken, the slot issued longest ago gets the new value and its old value stops working. keyId names
+        the slot.
+
+        Test keys are not returned by the list route, and the rotate and revoke routes do not reach them.
+        They are removed with the binding. A binding not secured with an API key returns
+        409 API_KEY_SECURITY_DISABLED.
+      operationId: issueProjectMCPProxyEnvironmentTestAPIKey
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/IssueBindingTestAPIKeyRequest"
+      responses:
+        "200":
+          description: Test API key issued. apiKey is the value, returned only now.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IssueTestAPIKeyResponse"
+        "400":
+          description: forUser missing or too long, or an invalid expiresAt (VALIDATION_ERROR)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Project, proxy or binding not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: >-
+            The binding is not secured with an API key (API_KEY_SECURITY_DISABLED), or concurrent test key
+            requests for the same user kept taking the slots (CONFLICT); retry
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /orgs/{orgName}/projects/{projName}/mcp-proxies/{proxyId}/environments/{envName}/api-keys/{keyName}:
+    parameters:
+      - name: orgName
+        in: path
+        required: true
+        description: >-
+          Organization handle. The org comes from the token, or from X-Impersonate-Org, in which
+          case this must be that org's handle.
+        schema:
+          type: string
+      - name: projName
+        in: path
+        required: true
+        description: OpenChoreo project name. Unknown project returns 404 PROJECT_NOT_FOUND.
+        schema:
+          type: string
+      - name: proxyId
+        in: path
+        required: true
+        description: Proxy handle, unique across the org.
+        schema:
+          type: string
+          pattern: "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+          maxLength: 100
+      - name: envName
+        in: path
+        required: true
+        description: >-
+          Environment name, e.g. development. An environment the proxy has no binding in returns
+          404 NOT_FOUND.
+        schema:
+          type: string
+      - name: keyName
+        in: path
+        required: true
+        description: The API key's name.
+        schema:
+          type: string
+    put:
+      tags:
+        - Project MCP Proxy API Keys
+      summary: Rotate an API key of a project MCP proxy binding
+      description: >-
+        Gives the key a new value, returned once, and sends it to the organization's gateways. The old value
+        stops working. Without an expiresAt the key keeps the expiry it had; an expired key needs a new expiresAt.
+        A binding not secured with an API key returns 409 API_KEY_SECURITY_DISABLED, and a key another request
+        rotated or revoked meanwhile returns 409 CONFLICT.
+      operationId: rotateProjectMCPProxyEnvironmentAPIKey
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RotateLLMAPIKeyRequest"
+      responses:
+        "200":
+          description: API key rotated. apiKey is the new value, returned only now.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RotateLLMAPIKeyResponse"
+        "400":
+          description: >-
+            expiresAt is not an RFC 3339 time or is not in the future, or the key has expired and no new
+            expiresAt was given (VALIDATION_ERROR)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Project, proxy, binding or key not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: >-
+            The binding is not secured with an API key (API_KEY_SECURITY_DISABLED), or another request rotated or
+            revoked the key meanwhile (CONFLICT)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    delete:
+      tags:
+        - Project MCP Proxy API Keys
+      summary: Revoke an API key of a project MCP proxy binding
+      description: >-
+        Deletes the key and revokes it on the organization's gateways. Works whatever the binding's
+        security, so a key issued before security was turned off can still be removed.
+      operationId: revokeProjectMCPProxyEnvironmentAPIKey
+      responses:
+        "204":
+          description: API key revoked
+        "404":
+          description: Project, proxy, binding or key not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /orgs/{orgName}/projects/{projName}/mcp-proxies/{proxyId}/scopes:
+    get:
+      summary: List a project MCP proxy's scopes
+      description: >-
+        Lists the project proxy's scopes. A scope is an action on the proxy's resource server (token scope
+        "<proxy-handle>:<action>"); roles grant it to agents, and every binding secured with identity enforces
+        it on the tools it covers.
+      operationId: listProjectMCPProxyScopes
+      tags: [MCPProxyScopes]
+      parameters:
+        - name: orgName
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: projName
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: proxyId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: X-Impersonate-Org
+          in: header
+          required: false
+          description: >-
+            Tenant org UUID for trusted service callers, as on the project MCP proxy routes. Honoured only for
+            allow-listed clients, otherwise 403; the orgName path segment must then be that org's handle.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Scope list
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MCPProxyScopeListResponse"
+        "404":
+          description: Project or MCP proxy not found
+    post:
+      summary: Create a project MCP proxy scope
+      description: >-
+        Creates the scope, adds its action to the resource server of every binding secured with identity, and
+        deploys those bindings again so the gateway enforces it on its tools.
+      operationId: createProjectMCPProxyScope
+      tags: [MCPProxyScopes]
+      parameters:
+        - name: orgName
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: projName
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: proxyId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: X-Impersonate-Org
+          in: header
+          required: false
+          description: >-
+            Tenant org UUID for trusted service callers, as on the project MCP proxy routes. Honoured only for
+            allow-listed clients, otherwise 403; the orgName path segment must then be that org's handle.
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MCPProxyScopeRequest"
+      responses:
+        "201":
+          description: Scope created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MCPProxyScopeResponse"
+        "400":
+          description: Invalid action, tools, or unknown tool name (VALIDATION_ERROR)
+        "404":
+          description: Project or MCP proxy not found
+        "409":
+          description: A scope with this action already exists on the proxy (CONFLICT)
+  /orgs/{orgName}/projects/{projName}/mcp-proxies/{proxyId}/scopes/{scopeAction}:
+    put:
+      summary: Update a project MCP proxy scope
+      description: Updates description and/or tools. The action itself is immutable (rename = delete + create).
+      operationId: updateProjectMCPProxyScope
+      tags: [MCPProxyScopes]
+      parameters:
+        - name: orgName
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: projName
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: proxyId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: scopeAction
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: X-Impersonate-Org
+          in: header
+          required: false
+          description: >-
+            Tenant org UUID for trusted service callers, as on the project MCP proxy routes. Honoured only for
+            allow-listed clients, otherwise 403; the orgName path segment must then be that org's handle.
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MCPProxyScopeUpdateRequest"
+      responses:
+        "200":
+          description: Scope updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MCPProxyScopeResponse"
+        "400":
+          description: Invalid or unknown tool name (VALIDATION_ERROR)
+        "404":
+          description: Project, MCP proxy or scope not found
+    delete:
+      summary: Delete a project MCP proxy scope
+      description: >-
+        Deletes the scope. Best-effort removal of the corresponding identity provider action and role
+        permissions, then the bindings are deployed again; tools the scope covered become authenticated-only
+        unless another scope covers them.
+      operationId: deleteProjectMCPProxyScope
+      tags: [MCPProxyScopes]
+      parameters:
+        - name: orgName
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: projName
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: proxyId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: scopeAction
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: X-Impersonate-Org
+          in: header
+          required: false
+          description: >-
+            Tenant org UUID for trusted service callers, as on the project MCP proxy routes. Honoured only for
+            allow-listed clients, otherwise 403; the orgName path segment must then be that org's handle.
+          schema:
+            type: string
+      responses:
+        "204":
+          description: Scope deleted
+        "404":
+          description: Project, MCP proxy or scope not found
   /orgs/{orgName}/mcp-proxies/{proxyId}/scopes:
     get:
       summary: List MCP proxy scopes
@@ -7988,7 +8697,9 @@ paths:
               - ARCHIVED
       responses:
         "200":
-          description: Successfully retrieved deployments
+          description: >-
+            Successfully retrieved deployments. Each gateway contributes at most 20 deployments, so without a
+            gatewayId filter the list can hold up to 20 per gateway.
           content:
             application/json:
               schema:
@@ -8589,6 +9300,8 @@ paths:
             application/json:
               schema:
                 type: array
+                # The service returns at most 20 deployments (maxDeploymentsPerAPI).
+                maxItems: 20
                 items:
                   $ref: "#/components/schemas/LLMDeploymentResponse"
         "400":
@@ -12681,6 +13394,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: A requested MCP scope is not ready in the selected environment. The role remains unchanged.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "502":
           description: The environment's identity provider rejected the request
           content:
@@ -13994,6 +14713,1118 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
 
+  /orgs/{orgName}/shadow-agents/providers:
+    parameters:
+      - name: orgName
+        in: path
+        required: true
+        description: Organization name
+        schema:
+          type: string
+    get:
+      tags:
+        - Shadow Agent Discovery
+      summary: List the platforms Shadow Agent Discovery can scan
+      description: |
+        Each platform with its connection form, official endpoints, the least
+        privilege it needs, what its scan lists, and the evidence each agent
+        listing provides.
+      operationId: listShadowAgentProviders
+      responses:
+        "200":
+          description: Platforms
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ShadowProviderListResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /orgs/{orgName}/shadow-agents/summary:
+    parameters:
+      - name: orgName
+        in: path
+        required: true
+        description: Organization name
+        schema:
+          type: string
+    get:
+      tags:
+        - Shadow Agent Discovery
+      summary: Summarize the unmanaged agents found in the organization
+      description: |
+        Counts of the agents found (each agent once, however many connections
+        found it) by platform and review status, and the latest scan.
+      operationId: getShadowAgentSummary
+      responses:
+        "200":
+          description: Summary
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ShadowAgentSummary"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /orgs/{orgName}/shadow-agents/connections:
+    parameters:
+      - name: orgName
+        in: path
+        required: true
+        description: Organization name
+        schema:
+          type: string
+    get:
+      tags:
+        - Shadow Agent Discovery
+      summary: List platform connections
+      description: |
+        Connections never include their secrets; secretHints says which are stored.
+      operationId: listShadowConnections
+      responses:
+        "200":
+          description: Connections
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ShadowConnectionListResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    post:
+      tags:
+        - Shadow Agent Discovery
+      summary: Connect a platform account
+      description: |
+        Stores the credential encrypted. Secrets are write-only.
+      operationId: createShadowConnection
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ShadowConnectionRequest"
+      responses:
+        "201":
+          description: Connection added
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ShadowConnectionResponse"
+        "400":
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: The name is taken
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /orgs/{orgName}/shadow-agents/connections/{connectionId}:
+    parameters:
+      - name: orgName
+        in: path
+        required: true
+        description: Organization name
+        schema:
+          type: string
+      - name: connectionId
+        in: path
+        required: true
+        description: Connection ID
+        schema:
+          type: string
+          format: uuid
+    get:
+      tags:
+        - Shadow Agent Discovery
+      summary: Get a platform connection
+      description: |
+        The connection without its secrets.
+      operationId: getShadowConnection
+      responses:
+        "200":
+          description: Connection
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ShadowConnectionResponse"
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    put:
+      tags:
+        - Shadow Agent Discovery
+      summary: Update a platform connection
+      description: |
+        A secret left empty keeps the stored one. The platform cannot change.
+      operationId: updateShadowConnection
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ShadowConnectionRequest"
+      responses:
+        "200":
+          description: Connection updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ShadowConnectionResponse"
+        "400":
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: The name is taken
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    delete:
+      tags:
+        - Shadow Agent Discovery
+      summary: Delete a platform connection
+      description: |
+        Deletes the connection and everything its scans found. Its scans are
+        kept. A pending source code scan of the connection fails with the
+        message "platform deleted: no results uploaded", and results
+        published or uploaded for it later are refused.
+      operationId: deleteShadowConnection
+      responses:
+        "204":
+          description: Connection deleted
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /orgs/{orgName}/shadow-agents/connections/{connectionId}/test:
+    parameters:
+      - name: orgName
+        in: path
+        required: true
+        description: Organization name
+        schema:
+          type: string
+      - name: connectionId
+        in: path
+        required: true
+        description: Connection ID
+        schema:
+          type: string
+          format: uuid
+    post:
+      tags:
+        - Shadow Agent Discovery
+      summary: Test a platform connection
+      description: |
+        Makes one read per agent listing and says which evidence each one provides.
+      operationId: testShadowConnection
+      responses:
+        "200":
+          description: Test result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ShadowConnectionTest"
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /orgs/{orgName}/shadow-agents/inventory/template:
+    parameters:
+      - name: orgName
+        in: path
+        required: true
+        description: Organization name
+        schema:
+          type: string
+    get:
+      tags:
+        - Shadow Agent Discovery
+      summary: Download an agent inventory file template
+      description: |
+        Returns a Bring your own inventory file template in the chosen format: the
+        columns of the format, in order, and two example agents. A JSON template is
+        {"agents": [...]}, with labels as an object.
+      operationId: getShadowInventoryTemplate
+      parameters:
+        - name: format
+          in: query
+          required: true
+          description: The file format
+          schema:
+            type: string
+            enum: [json, csv, xlsx]
+      responses:
+        "200":
+          description: The template file, as an attachment named agent-inventory-template.<format>
+          headers:
+            Content-Disposition:
+              description: attachment; filename="agent-inventory-template.<format>"
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                type: string
+                format: binary
+            text/csv:
+              schema:
+                type: string
+                format: binary
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema:
+                type: string
+                format: binary
+        "400":
+          description: The format is missing or not json, csv or xlsx
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /orgs/{orgName}/shadow-agents/connections/{connectionId}/inventory:
+    parameters:
+      - name: orgName
+        in: path
+        required: true
+        description: Organization name
+        schema:
+          type: string
+      - name: connectionId
+        in: path
+        required: true
+        description: Connection ID
+        schema:
+          type: string
+          format: uuid
+    post:
+      tags:
+        - Shadow Agent Discovery
+      summary: Upload an agent inventory file
+      description: |
+        Saves the agents of a Bring your own inventory file (JSON, CSV or Excel
+        .xlsx, at most 5 MB and 5,000 agents) for the connection, as a finished
+        scan of that connection. The file is the complete inventory: agents of the
+        connection that are not in it are marked as no longer present, as after a
+        complete scan. Rows without an id or a name, and rows that repeat an id,
+        are left out and reported; columns that are not in the format are ignored
+        and never stored. The format comes from the file name's extension, or
+        from the content when the extension is not .json, .csv or .xlsx.
+      operationId: uploadShadowInventory
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file:
+                  type: string
+                  format: binary
+                  description: The inventory file, with its file name
+      responses:
+        "200":
+          description: The agents were saved and the scan finished
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ShadowInventoryUploadResponse"
+        "400":
+          description: >-
+            The file cannot be used and nothing was saved: too large, an unknown format, not valid JSON,
+            no id or name column, agent rows of which none is valid, or more than 5,000 agents
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: No such connection, or the connection is not a Bring your own inventory connection
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: A newer upload for the connection was saved while this one was processed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "503":
+          description: The audit trail is unavailable; nothing was saved
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /orgs/{orgName}/shadow-agents/connections/{connectionId}/runner-scans:
+    parameters:
+      - name: orgName
+        in: path
+        required: true
+        description: Organization name
+        schema:
+          type: string
+      - name: connectionId
+        in: path
+        required: true
+        description: Connection ID
+        schema:
+          type: string
+          format: uuid
+    post:
+      tags:
+        - Shadow Agent Discovery
+      summary: Create a source code scan command
+      description: |
+        Creates a pending scan of a GitHub connection and returns the parts
+        the console composes the scan command from. With directUpload, it also
+        issues a scan token, valid for about one hour, that lets the scan
+        command publish its results for this organization only; the token is
+        returned once and is not stored. Without directUpload no token is
+        issued, and the results file the command saves is uploaded from the
+        console. The response is never cached. A pending scan waits for its
+        results until they are published or uploaded, or the scan is
+        cancelled.
+      operationId: createShadowRunnerScan
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ShadowRunnerScanRequest"
+      responses:
+        "201":
+          description: Pending scan created
+          headers:
+            Cache-Control:
+              description: Always no-store
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ShadowRunnerScanResponse"
+        "400":
+          description: Invalid request, or the connection is not a source code repository host
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "503":
+          description: Source code scans are turned off or not set up on this server, or the identity provider or audit trail is unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /orgs/{orgName}/shadow-agents/scans:
+    parameters:
+      - name: orgName
+        in: path
+        required: true
+        description: Organization name
+        schema:
+          type: string
+    get:
+      tags:
+        - Shadow Agent Discovery
+      summary: List scans
+      description: |
+        The organization's scans, newest first, a page at a time.
+      operationId: listShadowScans
+      parameters:
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 20
+      - name: offset
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 0
+          maximum: 2147483647
+          default: 0
+      responses:
+        "200":
+          description: Scans
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ShadowScanListResponse"
+        "400":
+          description: Invalid limit or offset
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    post:
+      tags:
+        - Shadow Agent Discovery
+      summary: Run a scan
+      description: |
+        Queues a scan of the given connections (all of them when empty): each
+        connection's platform agent listings are read. It runs in the
+        background; poll the scan for its status.
+      operationId: createShadowScan
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ShadowScanRequest"
+      responses:
+        "202":
+          description: Scan queued
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ShadowScanResponse"
+        "400":
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: A scan is already queued or running
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    delete:
+      tags:
+        - Shadow Agent Discovery
+      summary: Clear the scans
+      description: |
+        Deletes the organization's finished scans and their per-scan agent
+        lists. A queued or running scan is kept. The agents and their evidence
+        are not changed.
+      operationId: clearShadowScans
+      responses:
+        "200":
+          description: Scans deleted
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ShadowScanClearResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /orgs/{orgName}/shadow-agents/scans/{scanId}:
+    parameters:
+      - name: orgName
+        in: path
+        required: true
+        description: Organization name
+        schema:
+          type: string
+      - name: scanId
+        in: path
+        required: true
+        description: Scan ID
+        schema:
+          type: string
+          format: uuid
+    get:
+      tags:
+        - Shadow Agent Discovery
+      summary: Get a scan
+      description: |
+        The scan with the outcome of every platform call.
+      operationId: getShadowScan
+      responses:
+        "200":
+          description: Scan
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ShadowScanResponse"
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    delete:
+      tags:
+        - Shadow Agent Discovery
+      summary: Delete a scan
+      description: |
+        Deletes a finished scan and its per-scan agent list. A pending, queued
+        or running scan cannot be deleted; cancel it first. The agents and
+        their evidence are not changed.
+      operationId: deleteShadowScan
+      responses:
+        "204":
+          description: Scan deleted
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: The scan is pending, queued or running; cancel it first
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /orgs/{orgName}/shadow-agents/scans/{scanId}/results:
+    parameters:
+      - name: orgName
+        in: path
+        required: true
+        description: Organization name
+        schema:
+          type: string
+      - name: scanId
+        in: path
+        required: true
+        description: Scan ID
+        schema:
+          type: string
+          format: uuid
+    post:
+      tags:
+        - Shadow Agent Discovery
+      summary: Upload the results of a source code scan
+      description: |
+        Saves the results a source code scan command wrote to its results file
+        (the file's results object) for the scan's pending scan, as the
+        signed-in user, and finishes the scan. The checks and limits are those
+        of the scan publisher endpoint: every agent must be valid or nothing is
+        saved, and the body is at most 8 MiB.
+      operationId: uploadShadowScanResults
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ShadowScanResultsRequest"
+      responses:
+        "200":
+          description: Results saved and the scan finished
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ShadowScanResultsResponse"
+        "400":
+          description: Invalid results
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: No such source code scan in the organization, or source code scans are turned off
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: The scan is not waiting for results, or a newer scan of the platform has published results
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "413":
+          description: The request body is larger than 8 MiB
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "503":
+          description: The audit trail is unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /orgs/{orgName}/shadow-agents/scans/{scanId}/cancel:
+    parameters:
+      - name: orgName
+        in: path
+        required: true
+        description: Organization name
+        schema:
+          type: string
+      - name: scanId
+        in: path
+        required: true
+        description: Scan ID
+        schema:
+          type: string
+          format: uuid
+    post:
+      tags:
+        - Shadow Agent Discovery
+      summary: Cancel a scan
+      description: |
+        Cancels a pending, queued or running scan. The scan fails at once, so
+        a new scan can start.
+
+        - A pending source code scan that is waiting for its results fails
+          with the message "cancelled: no results uploaded". Results published
+          or uploaded for it later are refused.
+        - A queued scan fails with every connection's outcome "failed" and the
+          message "cancelled".
+        - A running scan keeps the results of the connections that finished,
+          and their agents. Each connection still queued or running becomes
+          "failed" with the message "cancelled", keeping the calls it made so
+          far. The scan worker stops its calls within a few seconds and saves
+          no agents from them.
+      operationId: cancelShadowScan
+      responses:
+        "200":
+          description: Scan cancelled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ShadowScanResponse"
+        "404":
+          description: No such scan in the organization
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: >-
+            The scan has already finished (succeeded, partial or failed, cancelled or expired), or it
+            was a pending scan that ended without results: a newer scan of its platform published
+            results first (superseded), or its platform was deleted
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /orgs/{orgName}/shadow-agents/findings:
+    parameters:
+      - name: orgName
+        in: path
+        required: true
+        description: Organization name
+        schema:
+          type: string
+    get:
+      tags:
+        - Shadow Agent Discovery
+      summary: List unmanaged agents
+      description: |
+        The agents the platforms list, one row per agent however many
+        connections found it (the same platform, kind and platform ID), most
+        recently seen first. Without scanId, only the agents their connection's latest
+        complete listing still returned; with scanId, the agents that scan
+        found.
+      operationId: listShadowFindings
+      parameters:
+      - name: provider
+        in: query
+        required: false
+        description: Filter by platform
+        schema:
+          type: string
+      - name: onboarded
+        in: query
+        required: false
+        description: Only the agents onboarded as external agents (true) or only the others (false)
+        schema:
+          type: boolean
+      - name: connectionId
+        in: query
+        required: false
+        description: Filter by connection
+        schema:
+          type: string
+      - name: scanId
+        in: query
+        required: false
+        description: Keep the agents this scan found
+        schema:
+          type: string
+          format: uuid
+      - name: search
+        in: query
+        required: false
+        description: Match the name, platform ID or scope
+        schema:
+          type: string
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 200
+          default: 50
+      - name: offset
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 0
+          default: 0
+      responses:
+        "200":
+          description: Agents
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ShadowFindingListResponse"
+        "400":
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+    delete:
+      tags:
+        - Shadow Agent Discovery
+      summary: Delete every unmanaged agent
+      description: |
+        Deletes every agent of the organization, with its evidence, on every
+        connection that found it. Platforms and scans are kept. A later scan
+        lists the agents the platforms still have again.
+      operationId: deleteShadowFindings
+      responses:
+        "200":
+          description: Agents deleted
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ShadowFindingClearResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /orgs/{orgName}/shadow-agents/findings/{findingId}:
+    parameters:
+      - name: orgName
+        in: path
+        required: true
+        description: Organization name
+        schema:
+          type: string
+      - name: findingId
+        in: path
+        required: true
+        description: Finding ID
+        schema:
+          type: string
+          format: uuid
+    get:
+      tags:
+        - Shadow Agent Discovery
+      summary: Get an unmanaged agent
+      description: |
+        The agent as its platform lists it, its evidence, every connection that
+        found it, and possible duplicates on other platforms.
+      operationId: getShadowFinding
+      responses:
+        "200":
+          description: Agent
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ShadowFindingDetail"
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    delete:
+      tags:
+        - Shadow Agent Discovery
+      summary: Delete an unmanaged agent
+      description: |
+        Deletes the agent, with its evidence, on every connection that found
+        it. A later scan lists it again if a platform still has it.
+      operationId: deleteShadowFinding
+      responses:
+        "204":
+          description: Agent deleted
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /orgs/{orgName}/shadow-agents/findings/{findingId}/onboarding:
+    parameters:
+      - name: orgName
+        in: path
+        required: true
+        description: Organization name
+        schema:
+          type: string
+      - name: findingId
+        in: path
+        required: true
+        description: Agent (finding) ID
+        schema:
+          type: string
+          format: uuid
+    post:
+      tags:
+        - Shadow Agent Discovery
+      summary: Onboard an unmanaged agent as an external agent
+      description: |
+        Links the agent, on every connection that found it, to the
+        externally-hosted agent registered for it in a project of the
+        organization. Register the agent first; the agent must exist.
+      operationId: onboardShadowFinding
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ShadowOnboardingRequest"
+      responses:
+        "200":
+          description: Agent onboarded
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ShadowFindingDetail"
+        "400":
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: The agent, project or registered agent was not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: The agent is already onboarded
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /orgs/{orgName}/shadow-agents/findings/{findingId}/hidden:
+    parameters:
+      - name: orgName
+        in: path
+        required: true
+        description: Organization name
+        schema:
+          type: string
+      - name: findingId
+        in: path
+        required: true
+        description: Agent (finding) ID
+        schema:
+          type: string
+          format: uuid
+    put:
+      tags:
+        - Shadow Agent Discovery
+      summary: Remove an onboarded agent from the unmanaged agents list, or put it back
+      description: |
+        hidden true removes an onboarded agent from the unmanaged agents
+        list, on every connection that found it; later scans keep it out.
+        hidden false puts it back. Only an onboarded agent can be removed.
+      operationId: setShadowFindingHidden
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ShadowFindingHiddenRequest"
+      responses:
+        "200":
+          description: The agent, with its new listing
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ShadowFindingDetail"
+        "400":
+          description: Invalid request, or the agent is not onboarded
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: The agent was not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
 components:
   securitySchemes:
     bearerAuth:
@@ -14267,6 +16098,9 @@ components:
             destinations, that is, whether it runs an event bus (EVENTS_MODE is
             not off). The console hides Events when false. Absent is treated as
             false.
+        identityControlPlaneEnabled:
+          type: boolean
+          description: Whether this deployment manages agent identities through the identity control plane. Absent is treated as false.
 
     CreateLLMAPIKeyRequest:
       type: object
@@ -14400,6 +16234,25 @@ components:
           nullable: true
           description: Expiration timestamp if set.
 
+    IssueBindingTestAPIKeyRequest:
+      type: object
+      required:
+        - forUser
+      properties:
+        forUser:
+          type: string
+          minLength: 1
+          maxLength: 256
+          description: >-
+            The caller's user the key is issued for, e.g. their user ID. It picks the user's key slots and is
+            not stored.
+        expiresAt:
+          type: string
+          format: date-time
+          description: >-
+            When the key expires (RFC 3339). Must be in the future and no more than 24 hours away.
+            Defaults to one hour from now.
+
     IssueTestAPIKeyResponse:
       type: object
       required:
@@ -14412,7 +16265,7 @@ components:
           type: string
         keyId:
           type: string
-          description: The fixed name "console-test".
+          description: The key's name.
         apiKey:
           type: string
           description: The test API key value to send as the X-API-Key header.
@@ -14766,6 +16619,8 @@ components:
           $ref: "#/components/schemas/InputInterface"
         healthChecks:
           $ref: "#/components/schemas/HealthChecks"
+        imageScan:
+          $ref: "#/components/schemas/ImageScan"
         configurations:
           $ref: "#/components/schemas/Configurations"
 
@@ -15090,6 +16945,8 @@ components:
           $ref: "#/components/schemas/InputInterface"
         healthChecks:
           $ref: "#/components/schemas/HealthChecks"
+        imageScan:
+          $ref: "#/components/schemas/ImageScan"
         build:
           $ref: "#/components/schemas/Build"
         kindName:
@@ -15102,6 +16959,8 @@ components:
           $ref: "#/components/schemas/Labels"
         createdBy:
           $ref: "#/components/schemas/AgentCreatedBy"
+        registry:
+          $ref: "#/components/schemas/AgentRegistryDetail"
       required:
         - uuid
         - name
@@ -15268,11 +17127,266 @@ components:
           type: string
         projectDisplayName:
           type: string
+        registry:
+          $ref: "#/components/schemas/AgentRegistryRecord"
       required:
         - name
         - displayName
         - projectName
         - projectDisplayName
+    AgentRegistryDetail:
+      type: object
+      description: >-
+        The agent's registry details on GET agent with `view=registry`: its
+        deployment and governance in each environment. What the agent is
+        (description, labels, creator, kind, hosting, interface) is in the
+        agent response itself, so it is not repeated here.
+      required:
+        - environments
+      properties:
+        projectDisplayName:
+          type: string
+          description: >-
+            The display name of the agent's project. Absent when the project
+            could not be read; show its name instead.
+        environments:
+          type: array
+          description: The environments of the agent's project pipeline, in pipeline order.
+          items:
+            $ref: "#/components/schemas/AgentRegistryEnvironment"
+    AgentRegistryRecord:
+      type: object
+      description: >-
+        The agent's org-level registry record, returned on the org agent list
+        with `view=registry`. Read from existing data: the agent's component,
+        its AgentID record and its configurations.
+      required:
+        - hosting
+        - labels
+        - createdAt
+        - environments
+      properties:
+        description:
+          type: string
+        hosting:
+          type: string
+          description: Built and deployed by the platform, or registered from outside.
+          enum:
+            - platform
+            - external
+          x-enum-varnames: [AgentRegistryRecordHostingPlatform, AgentRegistryRecordHostingExternal]
+        interface:
+          type: string
+          description: How callers talk to the agent; absent when not recorded.
+          enum:
+            - chat-api
+            - custom-api
+            - a2a-agent
+          x-enum-varnames: [AgentRegistryRecordInterfaceChatApi, AgentRegistryRecordInterfaceCustomApi, AgentRegistryRecordInterfaceA2aAgent]
+        kindName:
+          type: string
+          description: The Agent Kind it was created from; absent for source-built agents.
+        kindVersion:
+          type: string
+        createdBy:
+          $ref: "#/components/schemas/AgentRegistryCreatedBy"
+        labels:
+          $ref: "#/components/schemas/Labels"
+        createdAt:
+          type: string
+          format: date-time
+        environments:
+          type: array
+          description: The environments of the agent's project pipeline, in pipeline order.
+          items:
+            $ref: "#/components/schemas/AgentRegistryEnvironment"
+    AgentRegistryCreatedBy:
+      type: object
+      description: >-
+        The user who created the agent, from the requester recorded on its
+        AgentID. Omitted when it could not be resolved.
+      required:
+        - id
+        - displayName
+      properties:
+        id:
+          type: string
+        displayName:
+          type: string
+    AgentRegistryEnvironment:
+      type: object
+      description: The agent in one environment.
+      required:
+        - name
+        - displayName
+        - isProduction
+        - deploymentStatus
+        - llmProviders
+        - mcpServers
+      properties:
+        name:
+          type: string
+        displayName:
+          type: string
+        isProduction:
+          type: boolean
+        deploymentStatus:
+          type: string
+          description: >-
+            On the list (GET /orgs/{org}/agents?view=registry), the status comes from the
+            release binding alone: active means the binding is applied, not that the agent's
+            pods are ready, so an agent that is still starting or fails to start shows as
+            active. The single-agent view (GET .../agents/{agent}?view=registry) also checks
+            the pods and reports in-progress or failed for those.
+          enum:
+            - not-deployed
+            - in-progress
+            - active
+            - failed
+            - suspended
+          x-enum-varnames: [AgentRegistryEnvironmentDeploymentStatusNotDeployed, AgentRegistryEnvironmentDeploymentStatusInProgress, AgentRegistryEnvironmentDeploymentStatusActive, AgentRegistryEnvironmentDeploymentStatusFailed, AgentRegistryEnvironmentDeploymentStatusSuspended]
+        lastDeployedAt:
+          type: string
+          format: date-time
+          description: Absent when the agent was never deployed here.
+        llmProviders:
+          type: array
+          items:
+            $ref: "#/components/schemas/AgentRegistryResourceRef"
+        mcpServers:
+          type: array
+          items:
+            $ref: "#/components/schemas/AgentRegistryResourceRef"
+        governance:
+          $ref: "#/components/schemas/AgentRegistryGovernance"
+    AgentRegistryResourceRef:
+      type: object
+      description: An LLM provider or MCP server the agent can reach.
+      required:
+        - id
+        - displayName
+      properties:
+        id:
+          type: string
+        displayName:
+          type: string
+        tools:
+          type: array
+          description: >-
+            MCP servers on the single-agent view only: every tool discovered on
+            the server.
+          items:
+            type: string
+    AgentRegistryGovernance:
+      type: object
+      description: >-
+        The agent's governance in one environment, read from existing config.
+        Returned on the single-agent view (GET agent with `view=registry`) only.
+      required:
+        - llmConfigurations
+        - monitors
+      properties:
+        agentIdStatus:
+          type: string
+          description: The agent's AgentID here; absent when none was requested.
+          enum:
+            - pending
+            - in_progress
+            - completed
+            - failed
+          x-enum-varnames: [AgentRegistryGovernanceAgentIdStatusPending, AgentRegistryGovernanceAgentIdStatusInProgress, AgentRegistryGovernanceAgentIdStatusCompleted, AgentRegistryGovernanceAgentIdStatusFailed]
+        llmConfigurations:
+          type: array
+          description: The agent's LLM configurations here, each with its provider and guardrails.
+          items:
+            $ref: "#/components/schemas/AgentRegistryLLMConfiguration"
+        monitors:
+          type: array
+          items:
+            $ref: "#/components/schemas/AgentRegistryMonitor"
+        inboundSecurity:
+          $ref: "#/components/schemas/AgentRegistryInboundSecurity"
+          description: >-
+            Absent for an external agent, whose endpoint Agent Manager does not
+            serve, and when no endpoint security is saved for the environment.
+        unavailable:
+          type: array
+          description: >-
+            The sections that could not be read. Their fields are empty because
+            of that, not because nothing is configured.
+          items:
+            type: string
+            enum:
+              - identity
+              - endpointSecurity
+              - llmsAndMcpServers
+              - monitors
+              - a2aSkills
+        a2aSkills:
+          type: array
+          description: The skills on the agent's stored A2A card here; absent when there is no card.
+          items:
+            $ref: "#/components/schemas/AgentRegistryA2ASkill"
+    AgentRegistryLLMConfiguration:
+      type: object
+      description: One of the agent's LLM configurations in one environment.
+      required:
+        - name
+        - provider
+        - guardrails
+      properties:
+        name:
+          type: string
+          description: The configuration's name, as the agent's Configure page lists it.
+        provider:
+          $ref: "#/components/schemas/AgentRegistryResourceRef"
+        guardrails:
+          type: array
+          description: >-
+            Names of the guardrail policies that apply: those on this
+            configuration and those on its provider.
+          items:
+            type: string
+    AgentRegistryMonitor:
+      type: object
+      required:
+        - name
+        - displayName
+        - status
+      properties:
+        name:
+          type: string
+        displayName:
+          type: string
+        status:
+          type: string
+    AgentRegistryInboundSecurity:
+      type: object
+      description: Who may call the agent here, from the security on its endpoint.
+      required:
+        - apiKey
+        - oauth
+      properties:
+        apiKey:
+          type: boolean
+        oauth:
+          type: boolean
+    AgentRegistryA2ASkill:
+      type: object
+      required:
+        - id
+        - name
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        description:
+          type: string
+        tags:
+          type: array
+          items:
+            type: string
     AgentSummaryListResponse:
       type: object
       properties:
@@ -15512,6 +17626,12 @@ components:
         imageId:
           type: string
           description: Container image ID to deploy
+        expectedEnvironment:
+          type: string
+          description: >-
+            The environment the caller expects the deploy to land in, the deployment pipeline's first.
+            If the pipeline's first environment is another, the deploy is refused with 409 before
+            anything is written.
         env:
           type: array
           description: Environment variables
@@ -15751,6 +17871,35 @@ components:
           type: integer
           minimum: 1
           description: Failed checks in a row before the check is treated as failed.
+    ImageScan:
+      type: object
+      description: >-
+        How the build's vulnerability scan treats what it finds, saved for the
+        build workflow to read. Only a workflow that scans the image and
+        declares the imageScan parameter applies it. The update is refused
+        unless the agent's build workflow declares imageScan, so it is refused
+        for an agent on the workflows this service installs, which don't
+        scan. A ClusterWorkflow
+        is checked only where the API in front of OpenChoreo lets it be read;
+        where it can't be, the setting is saved unchecked, and reading it back
+        doesn't mean the agent's builds apply it. Sending
+        imageScan replaces the whole saved object: a field left out falls back
+        to that workflow's default, not to the saved value. To change one
+        field, send the other as read.
+      properties:
+        failBuild:
+          type: boolean
+          description: >-
+            Whether what the scan finds fails the build. When false, the scan
+            still reports it and the image is published.
+        severity:
+          type: string
+          enum:
+            - CRITICAL
+            - HIGH
+            - MEDIUM
+          description: >-
+            The lowest severity the scan reports and fails on.
     InputInterfaceSchema:
       type: object
       properties:
@@ -16935,6 +19084,35 @@ components:
       required:
         - message
         - code
+
+    AgentDeleteResponse:
+      type: object
+      properties:
+        warnings:
+          type: array
+          items:
+            $ref: "#/components/schemas/AgentDeleteWarning"
+      required:
+        - warnings
+
+    AgentDeleteWarning:
+      type: object
+      properties:
+        code:
+          type: string
+          description: Machine-readable warning code, for example AGENT_IDENTITY_OUTSIDE_PIPELINE
+        message:
+          type: string
+          description: What the user must do next
+        environments:
+          type: array
+          items:
+            type: string
+          description: Environments the warning concerns
+      required:
+        - code
+        - message
+        - environments
 
     AgentTypeSubtype:
       type: object
@@ -19401,6 +21579,17 @@ components:
           type: string
           description: Set for a project-owned proxy; absent for an org-level one
           readOnly: true
+        source:
+          allOf:
+            - $ref: "#/components/schemas/MCPProxySource"
+          description: The component endpoint a project-owned proxy fronts; absent for an org-level one.
+          readOnly: true
+        environments:
+          type: array
+          description: The environments the proxy is bound to.
+          readOnly: true
+          items:
+            $ref: "#/components/schemas/MCPProxyListEnvironment"
         status:
           type: string
           description: MCP proxy status
@@ -19418,6 +21607,17 @@ components:
           format: date-time
           description: Timestamp when the resource was last updated
           readOnly: true
+
+    MCPProxyListEnvironment:
+      type: object
+      required:
+        - environmentUuid
+      properties:
+        environmentUuid:
+          type: string
+        environmentName:
+          type: string
+          description: Set for a project-owned proxy, whose binding is named after its environment.
 
     MCPProxySource:
       type: object
@@ -19437,7 +21637,6 @@ components:
       type: object
       required:
         - name
-        - source
       properties:
         name:
           type: string
@@ -19461,7 +21660,42 @@ components:
           description: MCP protocol version of the upstream server, if known
           example: "2025-06-18"
         source:
-          $ref: "#/components/schemas/MCPProxySource"
+          allOf:
+            - $ref: "#/components/schemas/MCPProxySource"
+          description: >-
+            The project component endpoint the proxy fronts. Each environment binding calls the endpoint's
+            in-cluster address there, resolved from the component's release binding. Exclusive with upstream;
+            one of the two is required. Fixed after create.
+        upstream:
+          allOf:
+            - $ref: "#/components/schemas/ProjectMCPProxyUpstream"
+          description: >-
+            A public MCP server URL the proxy fronts, which every environment binding calls as it is. Exclusive
+            with source; one of the two is required. A private or loopback address is 400 VALIDATION_ERROR.
+            The URL may change; a proxy registered by URL cannot take a source later, nor the other way round.
+
+    ProjectMCPProxyUpstream:
+      type: object
+      required:
+        - url
+      properties:
+        url:
+          type: string
+          format: uri
+          example: https://mcp.example.com/mcp
+        resetBindingAuthFor:
+          type: array
+          writeOnly: true
+          items:
+            type: string
+          description: >-
+            Request only. A URL change to another origin (scheme, host or port) is refused with 400
+            while any binding has a stored upstream credential, which is never sent to another origin.
+            resetBindingAuthFor names the bindings, by environment name, whose stored credential the
+            change clears in the same update instead; they are redeployed without one, and new
+            credentials are set with each binding's PUT. A binding with a stored credential that is not
+            named refuses the change with 409 CONFLICT and nothing is stored: read the proxy again and
+            retry. Ignored when the origin does not change.
 
     ProjectMCPProxyResponse:
       type: object
@@ -19471,7 +21705,6 @@ components:
         - version
         - context
         - projectName
-        - source
         - environments
       properties:
         id:
@@ -19490,7 +21723,13 @@ components:
         projectName:
           type: string
         source:
-          $ref: "#/components/schemas/MCPProxySource"
+          allOf:
+            - $ref: "#/components/schemas/MCPProxySource"
+          description: Set for a proxy that fronts a project component endpoint.
+        upstream:
+          allOf:
+            - $ref: "#/components/schemas/ProjectMCPProxyUpstream"
+          description: Set for a proxy registered by a public URL.
         environments:
           type: array
           items:
@@ -19532,7 +21771,6 @@ components:
         - name
         - version
         - context
-        - source
         - environments
       properties:
         id:
@@ -19546,7 +21784,13 @@ components:
         context:
           type: string
         source:
-          $ref: "#/components/schemas/MCPProxySource"
+          allOf:
+            - $ref: "#/components/schemas/MCPProxySource"
+          description: Set for a proxy that fronts a project component endpoint.
+        upstream:
+          allOf:
+            - $ref: "#/components/schemas/ProjectMCPProxyUpstream"
+          description: Set for a proxy registered by a public URL.
         environments:
           type: array
           description: A summary per binding. GET the binding for its security and policies.
@@ -19607,7 +21851,8 @@ components:
             The source component's release binding to front. Required only when the component has more
             than one release binding in the environment, one per deployment track for example; without it
             such a component is rejected with 400 VALIDATION_ERROR. It must be a binding of the source
-            component in this project and environment, or it is rejected with 400 VALIDATION_ERROR.
+            component in this project and environment, or it is rejected with 400 VALIDATION_ERROR. A proxy
+            registered by URL has no release binding: setting it there is 400 VALIDATION_ERROR.
           example: orders-main-development
         security:
           $ref: "#/components/schemas/MCPProxyEnvironmentSecurity"
@@ -19618,14 +21863,33 @@ components:
             $ref: "#/components/schemas/MCPPolicy"
         upstreamAuth:
           $ref: "#/components/schemas/MCPProxyEnvironmentUpstreamAuth"
+        capabilities:
+          allOf:
+            - $ref: "#/components/schemas/MCPProxyCapabilities"
+          description: >-
+            The tools, prompts and resources the MCP server exposes in this environment, as its tools/list,
+            prompts/list and resources/list return them. Optional. Given, they are stored as given and AMS
+            does not discover them; each tool needs a name, and a change redeploys the binding. Omitted, AMS
+            discovers them from the MCP server through the binding's gateway once the binding is deployed
+            (see capabilityDiscovery on the response), and a later PUT without capabilities keeps what it
+            discovered.
+        resilience:
+          allOf:
+            - $ref: "#/components/schemas/Resilience"
+          description: >-
+            The binding's request and idle timeouts on the gateway. Optional; omitted, the gateway's defaults
+            apply. A change redeploys the binding.
 
     MCPProxyEnvironmentSecurity:
       type: object
       description: >-
-        A binding's security. Phase 1 accepts apiKey, which is also the default when the field is omitted
-        or names no variant (an api key in the X-API-Key header), and no security (enabled false only). An
-        apiKey with enabled false while security is not disabled is rejected with 400 VALIDATION_ERROR. jwt
-        is rejected with 400 "jwt security is not available yet", and identity with 400.
+        A binding's security: apiKey, which is also the default when the field is omitted or names no
+        variant (an api key in the X-API-Key header); identity, OAuth access tokens from the environment's
+        identity provider issued for the binding's publicUrl (mutually exclusive with apiKey); or no
+        security (enabled false only). An apiKey with enabled false while security is not disabled is
+        rejected with 400 VALIDATION_ERROR. jwt is rejected with 400 "jwt security is not available yet".
+        The API key is read from a header only: apiKey.in "query" is rejected with 400 VALIDATION_ERROR, as
+        the gateway checks no other location.
       properties:
         enabled:
           type: boolean
@@ -19668,7 +21932,9 @@ components:
         value:
           type: string
           writeOnly: true
-          description: Required with api-key. Stored encrypted; never returned.
+          description: >-
+            Required with api-key, unless the binding already has an api-key upstream auth: an omitted
+            value then keeps the stored one. Stored encrypted; never returned.
 
     MCPProxyEnvironmentUpstreamAuthRedacted:
       type: object
@@ -19682,6 +21948,29 @@ components:
             - none
         header:
           type: string
+
+    MCPCapabilityDiscoveryStatus:
+      type: object
+      description: >-
+        AMS's discovery of a binding's capabilities from the MCP server, through the binding's gateway.
+        Queued each time the binding deploys when its caller gave no capabilities, and by the refresh route.
+        Absent when none was queued.
+      required:
+        - status
+      properties:
+        status:
+          type: string
+          enum: [Pending, Discovered, Failed]
+          description: >-
+            Pending: queued or retrying (lastError says why the last attempt failed). Discovered: the
+            capabilities are the ones last discovered. Failed: given up on until the next deploy or refresh.
+        lastError:
+          type: string
+          description: Why the last attempt failed. Absent once discovered.
+        discoveredAt:
+          type: string
+          format: date-time
+          description: When the capabilities were last discovered.
 
     MCPProxyEnvironmentResponse:
       type: object
@@ -19729,6 +22018,24 @@ components:
             $ref: "#/components/schemas/MCPPolicy"
         upstreamAuth:
           $ref: "#/components/schemas/MCPProxyEnvironmentUpstreamAuthRedacted"
+        capabilities:
+          allOf:
+            - $ref: "#/components/schemas/MCPProxyCapabilities"
+          description: >-
+            The binding's capabilities: the ones given on the last PUT, or the ones AMS discovered (see
+            capabilitiesSource). Absent when there are none yet.
+        resilience:
+          allOf:
+            - $ref: "#/components/schemas/Resilience"
+          description: The binding's request and idle timeouts. Absent when the gateway's defaults apply.
+        capabilitiesSource:
+          type: string
+          enum: [caller, discovered]
+          description: >-
+            Where capabilities came from: caller (the binding PUT) or discovered (AMS listed them from the
+            MCP server). Absent with no capabilities.
+        capabilityDiscovery:
+          $ref: "#/components/schemas/MCPCapabilityDiscoveryStatus"
         updatedAt:
           type: string
           format: date-time
@@ -19874,33 +22181,6 @@ components:
           items:
             type: object
             additionalProperties: true
-
-    MCPPolicyAvailabilityResponse:
-      type: object
-      required:
-        - count
-        - list
-      properties:
-        count:
-          type: integer
-          format: int32
-        list:
-          type: array
-          items:
-            $ref: "#/components/schemas/MCPPolicyAvailableItem"
-
-    MCPPolicyAvailableItem:
-      type: object
-      required:
-        - name
-        - version
-      properties:
-        name:
-          type: string
-          description: Policy name
-        version:
-          type: string
-          description: Policy version
 
     MCPServerInfoFetchRequest:
       type: object
@@ -20184,25 +22464,27 @@ components:
           additionalProperties: true
           description: Policy parameters
 
-    LLMPolicyAvailabilityResponse:
+    PolicyCatalogGatewayRef:
       type: object
       required:
-        - count
-        - list
+        - id
+        - name
       properties:
-        count:
-          type: integer
-          format: int32
-        list:
-          type: array
-          items:
-            $ref: "#/components/schemas/LLMPolicyDefinition"
+        id:
+          type: string
+          description: Gateway ID
+        name:
+          type: string
+          description: Gateway name
 
-    LLMPolicyDefinition:
+    PolicyCatalogItem:
       type: object
       required:
         - name
         - version
+        - source
+        - status
+        - categories
       properties:
         name:
           type: string
@@ -20219,6 +22501,28 @@ components:
         description:
           type: string
           description: Policy description
+        source:
+          type: string
+          enum:
+            - hub
+            - custom
+          description: Where the definition comes from. "hub" is published in the policy hub; "custom" is an organization-managed policy reported by a gateway.
+        status:
+          type: string
+          enum:
+            - installed
+            - not_installed
+          description: Whether the policy is installed on every checked gateway.
+        missingOn:
+          type: array
+          items:
+            $ref: "#/components/schemas/PolicyCatalogGatewayRef"
+          description: Checked gateways that do not have the policy installed
+        categories:
+          type: array
+          items:
+            type: string
+          description: Policy categories
         parameters:
           type: object
           additionalProperties: true
@@ -20227,6 +22531,35 @@ components:
           type: object
           additionalProperties: true
           description: JSON-Schema describing operator-level (gateway config) parameters
+
+    PolicyCatalogResponse:
+      type: object
+      required:
+        - count
+        - list
+        - hubAvailable
+        - availabilityScope
+        - availabilityKnown
+      properties:
+        count:
+          type: integer
+          format: int32
+        list:
+          type: array
+          items:
+            $ref: "#/components/schemas/PolicyCatalogItem"
+        hubAvailable:
+          type: boolean
+          description: Whether the policy hub was reachable (or cached) when the catalog was built
+        availabilityScope:
+          type: string
+          enum:
+            - deployed
+            - org_managed
+          description: Which gateways availability was checked against. "deployed" is the gateways the resource is deployed to; "org_managed" is the organization's active managed gateways.
+        availabilityKnown:
+          type: boolean
+          description: False when none of the checked gateways has reported its policies yet, so installed/not_installed is not known
 
     LLMRateLimitingConfig:
       type: object
@@ -20379,7 +22712,10 @@ components:
           example: api-key
         in:
           type: string
-          description: Where the API key is located
+          description: >-
+            Where the API key is located. The gateway reads it from a header only: query is refused with
+            400 when an API key is enabled, except on an MCP proxy endpoint that already has it stored,
+            which keeps it until it is moved to a header. It is still returned for such resources.
           enum:
             - header
             - query
@@ -22156,7 +24492,7 @@ components:
           description: User attributes map (include password when creating credentials)
           example:
             username: "john.doe"
-            password: "secure-password"
+            password: "example"
             email: "john@example.com"
 
     UpdateUserRequest:
@@ -23002,3 +25338,936 @@ components:
         updatedAt:
           type: string
           format: date-time
+
+    # ---- Shadow Agent Discovery (platform agent listings) ----
+
+    ShadowProviderListResponse:
+      type: object
+      required: [providers, signals]
+      properties:
+        providers:
+          type: array
+          items:
+            $ref: "#/components/schemas/ShadowProviderSpec"
+        signals:
+          type: array
+          description: The evidence definitions, one per agent listing.
+          items:
+            $ref: "#/components/schemas/ShadowSignalDefinition"
+
+    ShadowProviderSpec:
+      type: object
+      required: [provider, displayName, description, endpoints, fields, permissions, docs, capabilities]
+      properties:
+        provider:
+          type: string
+          enum: [openai, anthropic, bedrock, google, foundry, custom, github]
+        displayName:
+          type: string
+        description:
+          type: string
+        endpoints:
+          type: array
+          items:
+            $ref: "#/components/schemas/ShadowEndpointSpec"
+        fields:
+          type: array
+          items:
+            $ref: "#/components/schemas/ShadowFieldSpec"
+        permissions:
+          type: array
+          items:
+            $ref: "#/components/schemas/ShadowPermissionSpec"
+        docs:
+          type: array
+          items:
+            type: string
+        credentialChoice:
+          $ref: "#/components/schemas/ShadowCredentialChoice"
+        sourceHost:
+          type: boolean
+          description: >-
+            A source repository host (GitHub). Its connection test is real; its source code
+            analysis is not available yet, so a scan records it as skipped.
+        capabilities:
+          type: array
+          description: What a scan lists, and the fields or options each capability needs.
+          items:
+            $ref: "#/components/schemas/ShadowCapabilitySpec"
+        notListed:
+          type: array
+          description: What a scan of the platform never reads or lists.
+          items:
+            type: string
+        setupSteps:
+          type: array
+          description: The steps to make the platform listable (Bring your own inventory), shown with what it lists.
+          items:
+            type: string
+        fileUpload:
+          type: boolean
+          description: >-
+            The platform's agents come from uploaded inventory files (Bring your own inventory): its
+            connection holds no credential, and no cloud scan or Run scan reads it.
+        inventoryFields:
+          type: array
+          description: >-
+            The inventory file format of a fileUpload platform, in column order: each field's exact column
+            name (CSV and Excel) and JSON key.
+          items:
+            $ref: "#/components/schemas/ShadowInventoryField"
+
+    ShadowInventoryField:
+      type: object
+      required: [name, required, description, example]
+      properties:
+        name:
+          type: string
+          description: The exact column name (CSV and Excel) and JSON key.
+        required:
+          type: boolean
+        description:
+          type: string
+        example:
+          type: string
+          description: An example value as it is written in a CSV or Excel cell.
+
+    ShadowInventoryProblem:
+      type: object
+      required: [row, message, leftOut]
+      properties:
+        row:
+          type: integer
+          format: int32
+          description: >-
+            For CSV and Excel, the spreadsheet row number (the header is row 1, the first agent row 2); for
+            JSON, the 1-based position in the agents array.
+        message:
+          type: string
+        leftOut:
+          type: boolean
+          description: >-
+            True when the problem left the agent out; false when the agent was saved without the value the
+            message names.
+
+    ShadowInventoryUploadResponse:
+      type: object
+      required: [scan, agentsRead, agentsSaved, leftOut, problems, problemCount, ignoredColumns]
+      properties:
+        scan:
+          $ref: "#/components/schemas/ShadowScanResponse"
+        agentsRead:
+          type: integer
+          format: int32
+          description: The agent rows or objects in the file.
+        agentsSaved:
+          type: integer
+          format: int32
+          description: The distinct agents saved.
+        leftOut:
+          type: integer
+          format: int32
+          description: The rows or objects left out, because they were invalid or repeated an id.
+        problems:
+          type: array
+          description: The first 50 problems found in the file, in file order.
+          items:
+            $ref: "#/components/schemas/ShadowInventoryProblem"
+        problemCount:
+          type: integer
+          format: int32
+          description: Every problem found in the file, including those beyond the first 50.
+        ignoredColumns:
+          type: array
+          description: Columns or keys that are not in the format, sorted (at most 100). They are ignored and never stored.
+          items:
+            type: string
+
+    ShadowCredentialChoice:
+      type: object
+      description: At least one of these fields must hold a credential (a value, or a stored secret).
+      required: [fields, message]
+      properties:
+        fields:
+          type: array
+          items:
+            type: string
+        message:
+          type: string
+
+    ShadowCapabilitySpec:
+      type: object
+      required: [key, title, description, signals, needs]
+      properties:
+        key:
+          type: string
+        title:
+          type: string
+        description:
+          type: string
+        signals:
+          type: array
+          description: Evidence codes this capability can produce.
+          items:
+            type: string
+        needs:
+          type: array
+          description: >-
+            Field or option keys that must all be present (a credential set, a key map with at least one key,
+            or a ticked checkbox) for the scan to list this.
+          items:
+            type: string
+
+    ShadowEndpointSpec:
+      type: object
+      required: [key, label, default, placeholders]
+      properties:
+        key:
+          type: string
+        label:
+          type: string
+        default:
+          type: string
+          description: The official base URL, or the official pattern with placeholders such as {region}.
+        placeholders:
+          type: array
+          items:
+            type: string
+        option:
+          type: string
+          description: The checkbox that enables this endpoint, if any.
+        fillFrom:
+          type: string
+          description: >-
+            For an endpoint with one placeholder: the list field whose items fill it (e.g. regions). The URL of one
+            value can be replaced; it is stored under the endpoint key "<key>@<value>".
+        fillExclude:
+          type: array
+          items:
+            type: string
+          description: Items of fillFrom the endpoint is not used for.
+        fillValues:
+          type: array
+          items:
+            type: string
+          description: Fixed values that fill the placeholder, instead of fillFrom.
+        advanced:
+          type: boolean
+          description: An endpoint the console keeps behind the "Advanced configuration" button.
+        help:
+          type: string
+          description: When to change the endpoint; the console shows it under the input.
+
+    ShadowFieldSpec:
+      type: object
+      required: [key, label, kind, required]
+      properties:
+        key:
+          type: string
+        label:
+          type: string
+        kind:
+          type: string
+          enum: [text, secret, textarea, list, checkbox, key_map]
+        required:
+          type: boolean
+        recommended:
+          type: boolean
+          description: The field is optional but recommended.
+        section:
+          type: string
+          description: A heading the field is shown under, for example "Services to scan".
+        advanced:
+          type: boolean
+          description: An optional setting the console keeps behind an "Advanced configuration" button.
+        placeholder:
+          type: string
+        help:
+          type: string
+        defaultBool:
+          type: boolean
+        option:
+          type: string
+          description: >-
+            The checkbox that shows this field, if any; "!key" shows it while the checkbox is not ticked.
+            A required field is required only while it is shown.
+
+    ShadowPermissionSpec:
+      type: object
+      required: [title, items]
+      properties:
+        title:
+          type: string
+        summary:
+          type: string
+          description: In one or two plain sentences, what Agent Manager does with this credential or source.
+        reads:
+          type: array
+          description: What Agent Manager reads with it.
+          items:
+            type: string
+        items:
+          type: array
+          description: How to create it and the permissions it needs.
+          items:
+            type: string
+        policy:
+          type: string
+          description: A ready-to-use role or policy document.
+        note:
+          type: string
+
+    ShadowSignalDefinition:
+      type: object
+      description: One kind of evidence that a platform lists an agent.
+      required: [code, provider, name, condition]
+      properties:
+        code:
+          type: string
+        provider:
+          type: string
+        name:
+          type: string
+        condition:
+          type: string
+          description: The listing call and the exact condition, in the platform's official field names.
+
+    ShadowAgentSummary:
+      type: object
+      required: [totalFindings, byProvider, onboarded, connections]
+      properties:
+        totalFindings:
+          type: integer
+          description: The agents found that their platforms still list, each agent once.
+        byProvider:
+          type: object
+          additionalProperties:
+            type: integer
+        onboarded:
+          type: integer
+          description: How many of those agents are onboarded as external agents.
+        connections:
+          type: integer
+        latestScan:
+          $ref: "#/components/schemas/ShadowScanResponse"
+
+    ShadowConnectionRequest:
+      type: object
+      required: [name, provider, settings]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        provider:
+          type: string
+          enum: [openai, anthropic, bedrock, google, foundry, custom, github]
+        endpoints:
+          type: object
+          description: Base URL per endpoint key; missing keys use the official default.
+          additionalProperties:
+            type: string
+        settings:
+          type: object
+          description: >-
+            Field values by the platform's field keys (see ShadowFieldSpec). Secret
+            fields are write-only; on update an empty or missing secret keeps the
+            stored one.
+          additionalProperties: true
+        removeSecrets:
+          type: array
+          description: >-
+            On update, optional secret fields whose stored value is removed (for example the AWS session
+            token). Required secrets cannot be removed.
+          items:
+            type: string
+
+    ShadowConnectionResponse:
+      type: object
+      required: [id, name, provider, endpoints, settings, secretHints, endpointWarnings, createdBy, createdAt, updatedAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        provider:
+          type: string
+        endpoints:
+          type: object
+          additionalProperties:
+            type: string
+        settings:
+          type: object
+          description: The non-secret field values.
+          additionalProperties: true
+        secretHints:
+          type: object
+          description: A redacted hint per stored secret field (e.g. "sk-a…wxyz"); values are never returned.
+          additionalProperties:
+            type: string
+        endpointWarnings:
+          type: array
+          description: Endpoints whose host is not an official host of the platform.
+          items:
+            type: string
+        lastTestedAt:
+          type: string
+          format: date-time
+        lastUploadAt:
+          type: string
+          format: date-time
+          description: >-
+            For a Bring your own inventory connection, when a file was last uploaded and saved. Absent for other
+            connections and before the first upload.
+        lastTest:
+          $ref: "#/components/schemas/ShadowConnectionTest"
+        createdBy:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    ShadowConnectionListResponse:
+      type: object
+      required: [connections]
+      properties:
+        connections:
+          type: array
+          items:
+            $ref: "#/components/schemas/ShadowConnectionResponse"
+
+    ShadowConnectionTest:
+      type: object
+      required: [ok, checks]
+      properties:
+        ok:
+          type: boolean
+        checks:
+          type: array
+          items:
+            $ref: "#/components/schemas/ShadowConnectionCheck"
+
+    ShadowConnectionCheck:
+      type: object
+      required: [name, outcome]
+      properties:
+        name:
+          type: string
+        outcome:
+          type: string
+        message:
+          type: string
+        unlocks:
+          type: array
+          description: The evidence this call provides, so a failed check says which agents a scan would miss.
+          items:
+            type: string
+
+    ShadowScanRequest:
+      type: object
+      properties:
+        connectionIds:
+          type: array
+          description: Connections to scan; all of the organization's when empty.
+          items:
+            type: string
+            format: uuid
+
+    ShadowScanResponse:
+      type: object
+      required: [id, status, connectionIds, results, findingsCount, requestedBy, createdAt, inventoryUpload]
+      properties:
+        id:
+          type: string
+          format: uuid
+        inventoryUpload:
+          type: boolean
+          description: >-
+            True for a scan created by uploading a Bring your own inventory file. Such scans are finished
+            when created and are never the summary's latestScan.
+        status:
+          type: string
+          description: >-
+            pending: a source code scan waiting for its results, until they are published or
+            uploaded or the scan is cancelled; queued and running: a cloud scan in progress.
+          enum: [pending, queued, running, succeeded, partial, failed]
+          x-enum-varnames: [ShadowScanResponseStatusPending, ShadowScanResponseStatusQueued, ShadowScanResponseStatusRunning, ShadowScanResponseStatusSucceeded, ShadowScanResponseStatusPartial, ShadowScanResponseStatusFailed]
+        connectionIds:
+          type: array
+          items:
+            type: string
+        options:
+          $ref: "#/components/schemas/ShadowScanOptions"
+        results:
+          type: array
+          items:
+            $ref: "#/components/schemas/ShadowScanConnectionResult"
+        findingsCount:
+          type: integer
+          description: Agents found, counted per connection.
+        requestedBy:
+          type: string
+        startedAt:
+          type: string
+          format: date-time
+        finishedAt:
+          type: string
+          format: date-time
+        createdAt:
+          type: string
+          format: date-time
+
+    ShadowScanOptions:
+      type: object
+      description: The choices made in Generate command for a source code scan. Cloud scans have none.
+      properties:
+        aiReview:
+          type: boolean
+          description: Matches the rules cannot prove go to the customer's LLM for review.
+        directUpload:
+          type: boolean
+          description: The scan command was given a scan token to publish its results with.
+
+    ShadowRunnerScanRequest:
+      type: object
+      description: The choices made in Generate command for a source code scan.
+      required: [aiReview]
+      properties:
+        aiReview:
+          type: boolean
+          description: Matches the rules cannot prove go to the customer's LLM for review.
+        directUpload:
+          type: boolean
+          default: false
+          description: >-
+            Issue a scan token so the scan command can publish its results itself. Without it
+            no token is issued, and the results file is uploaded from the console.
+
+    ShadowRunnerScanResponse:
+      type: object
+      description: |
+        The pending scan and the parts of the scan command that runs it. The
+        token is shown once.
+      required: [scanId, ampUrl, image]
+      properties:
+        scanId:
+          type: string
+          format: uuid
+        token:
+          type: string
+          description: The scan token the command publishes its results with. Only with directUpload.
+        expiresAt:
+          type: string
+          format: date-time
+          description: When the scan token expires. Only with directUpload.
+        ampUrl:
+          type: string
+          description: The Agent Manager address the scan command publishes to.
+        image:
+          type: string
+          description: The scan command's container image.
+
+    ShadowScanResultsRequest:
+      type: object
+      description: |
+        The results of a source code scan: the results object of the results
+        file the scan command saves, exactly as the command publishes it.
+      required: [complete, scannedRepositories, failedRepositories, agents]
+      properties:
+        complete:
+          type: boolean
+          description: The command listed every repository the platform's settings name.
+        scannedRepositories:
+          type: array
+          maxItems: 5000
+          description: The repositories scanned to the end.
+          items:
+            type: string
+        failedRepositories:
+          type: array
+          maxItems: 5000
+          description: The repositories the command could not scan.
+          items:
+            $ref: "#/components/schemas/ShadowScanResultsFailedRepository"
+        agents:
+          type: array
+          maxItems: 1000
+          description: The confirmed code agents.
+          items:
+            $ref: "#/components/schemas/ShadowScanResultsAgent"
+
+    ShadowScanResultsFailedRepository:
+      type: object
+      required: [name, reason]
+      properties:
+        name:
+          type: string
+        reason:
+          type: string
+
+    ShadowScanResultsAgent:
+      type: object
+      required: [externalId, name, repository, attributes, evidence]
+      properties:
+        externalId:
+          type: string
+          description: The command's stable ID of the agent.
+        name:
+          type: string
+        repository:
+          type: string
+          description: The repository the agent is in.
+        attributes:
+          type: object
+          additionalProperties: true
+          description: Allow-listed attributes; reviewedBy (rules or ai_review) is required.
+        evidence:
+          type: array
+          minItems: 1
+          maxItems: 50
+          items:
+            $ref: "#/components/schemas/ShadowScanResultsEvidence"
+
+    ShadowScanResultsEvidence:
+      type: object
+      required: [code, source, observed]
+      properties:
+        code:
+          type: string
+          description: An evidence code of the platform's provider, such as github.d1_agent_dependency.
+        source:
+          type: string
+          description: The file the evidence was found in.
+        observed:
+          type: object
+          additionalProperties: true
+
+    ShadowScanResultsResponse:
+      type: object
+      required: [scanId, status, findingsCount]
+      properties:
+        scanId:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum: [succeeded, partial, failed]
+          x-enum-varnames: [ShadowScanResultsResponseStatusSucceeded, ShadowScanResultsResponseStatusPartial, ShadowScanResultsResponseStatusFailed]
+        findingsCount:
+          type: integer
+          description: Agents saved.
+
+    ShadowScanListResponse:
+      type: object
+      required: [scans, total, limit, offset]
+      properties:
+        scans:
+          type: array
+          items:
+            $ref: "#/components/schemas/ShadowScanResponse"
+        total:
+          type: integer
+          description: All the organization's scans.
+        limit:
+          type: integer
+        offset:
+          type: integer
+
+    ShadowFindingClearResponse:
+      type: object
+      required: [deleted]
+      properties:
+        deleted:
+          type: integer
+          format: int32
+          description: How many agents were deleted.
+
+    ShadowScanClearResponse:
+      type: object
+      required: [deleted]
+      properties:
+        deleted:
+          type: integer
+          format: int32
+          description: How many scans were deleted.
+
+    ShadowScanConnectionResult:
+      type: object
+      required: [connectionId, connectionName, provider, outcome, findingsCount, calls]
+      properties:
+        connectionId:
+          type: string
+        connectionName:
+          type: string
+        provider:
+          type: string
+          description: Empty while the connection is queued.
+        outcome:
+          type: string
+          description: |
+            The connection's outcome. While the scan runs: queued (not started
+            yet; connectionName and provider are empty) or running (calls lists
+            the calls made so far). When the connection ends: ok, partial,
+            failed, auth_failed or skipped.
+        message:
+          type: string
+        findingsCount:
+          type: integer
+        calls:
+          type: array
+          items:
+            $ref: "#/components/schemas/ShadowScanCallResult"
+        startedAt:
+          type: string
+          format: date-time
+          description: When the scan worker started this connection. Cloud scans only.
+        finishedAt:
+          type: string
+          format: date-time
+          description: When this connection ended. Cloud scans only; a connection cancelled while it ran has none.
+        scannedRepositories:
+          type: array
+          description: The repositories a source code scan command scanned (GitHub repository names). Only the scan detail (GET a scan) includes them, never a list of scans. Cloud scans have none.
+          items:
+            type: string
+        failedRepositories:
+          type: array
+          description: The repositories a source code scan command could not scan. Only the scan detail (GET a scan) includes them, never a list of scans. Cloud scans have none.
+          items:
+            $ref: "#/components/schemas/ShadowScanFailedRepository"
+
+    ShadowScanFailedRepository:
+      type: object
+      required: [name, message]
+      properties:
+        name:
+          type: string
+        message:
+          type: string
+          description: Why the repository could not be scanned, scrubbed of anything credential-like.
+
+    ShadowScanCallResult:
+      type: object
+      required: [call, outcome, items]
+      properties:
+        call:
+          type: string
+        outcome:
+          type: string
+          enum: [ok, skipped, auth_failed, permission_denied, not_found, rate_limited, unsupported_response, failed]
+          x-enum-varnames: [ShadowScanCallResultOutcomeOk, ShadowScanCallResultOutcomeSkipped, ShadowScanCallResultOutcomeAuthFailed, ShadowScanCallResultOutcomePermissionDenied, ShadowScanCallResultOutcomeNotFound, ShadowScanCallResultOutcomeRateLimited, ShadowScanCallResultOutcomeUnsupportedResponse, ShadowScanCallResultOutcomeFailed]
+        message:
+          type: string
+        items:
+          type: integer
+
+    ShadowOwnerHint:
+      type: object
+      description: Who created the agent, only when its platform's agent listing says so (minimised personal data).
+      properties:
+        name:
+          type: string
+        email:
+          type: string
+        username:
+          type: string
+        type:
+          type: string
+        source:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+
+    ShadowFindingSummary:
+      type: object
+      description: >-
+        One agent a platform lists. When several connections found the same agent, this is its finding in the
+        connection that saw it last, and foundBy lists every connection.
+      required: [id, connectionId, connectionName, provider, kind, externalId, displayName, scope, state, ownerHint, firstSeenAt, lastSeenAt, present, foundBy, onboarded, hidden]
+      properties:
+        id:
+          type: string
+          format: uuid
+        connectionId:
+          type: string
+          format: uuid
+        connectionName:
+          type: string
+        provider:
+          type: string
+        kind:
+          type: string
+          enum: [platform_agent, runtime, code_agent]
+          description: >-
+            runtime is an AgentCore runtime or a Google Agent Runtime engine; platform_agent is any other agent
+            object a platform lists; code_agent is an agent found in a repository's source code by the source
+            code scan.
+        externalId:
+          type: string
+          description: The platform's own ID of the agent (agent ID, ARN or resource name).
+        displayName:
+          type: string
+        scope:
+          type: string
+          description: Where the agent lives at the platform (project, workspace, region or location).
+        state:
+          type: string
+          description: The agent's state as its platform reports it.
+        ownerHint:
+          $ref: "#/components/schemas/ShadowOwnerHint"
+        providerCreatedAt:
+          type: string
+          format: date-time
+        firstSeenAt:
+          type: string
+          format: date-time
+        lastSeenAt:
+          type: string
+          format: date-time
+        present:
+          type: boolean
+          description: False once a complete listing of its connection no longer returns the agent.
+        foundBy:
+          type: array
+          description: Every connection that found this agent.
+          items:
+            $ref: "#/components/schemas/ShadowFindingSource"
+        onboarded:
+          type: boolean
+          description: Whether the agent is onboarded as an external agent.
+        linkedProject:
+          type: string
+          description: The project of the external agent it was onboarded as.
+        linkedAgent:
+          type: string
+          description: The name of the external agent it was onboarded as.
+        onboardedAt:
+          type: string
+          format: date-time
+        reviewedBy:
+          type: string
+          description: >-
+            For code agents, who confirmed the agent: rules (the scan's rules) or ai_review (the customer's
+            LLM). Absent for other kinds.
+        hidden:
+          type: boolean
+          description: >-
+            The onboarded agent was removed from the unmanaged agents list. The list leaves it out; it can
+            still be opened by its ID.
+
+    ShadowFindingSource:
+      type: object
+      required: [findingId, connectionId, connectionName, present]
+      properties:
+        findingId:
+          type: string
+          format: uuid
+        connectionId:
+          type: string
+          format: uuid
+        connectionName:
+          type: string
+        present:
+          type: boolean
+
+    ShadowFindingListResponse:
+      type: object
+      required: [findings, total, limit, offset]
+      properties:
+        findings:
+          type: array
+          items:
+            $ref: "#/components/schemas/ShadowFindingSummary"
+        total:
+          type: integer
+        limit:
+          type: integer
+        offset:
+          type: integer
+
+    ShadowFindingSignal:
+      type: object
+      description: Evidence that a platform lists the agent.
+      required: [code, name, source, condition, observed, detectedAt]
+      properties:
+        code:
+          type: string
+        name:
+          type: string
+        source:
+          type: string
+        condition:
+          type: string
+        observed:
+          type: object
+          additionalProperties: true
+        detectedAt:
+          type: string
+          format: date-time
+
+    ShadowFindingRelation:
+      type: object
+      required: [findingId, relation]
+      properties:
+        findingId:
+          type: string
+        relation:
+          type: string
+        reason:
+          type: string
+        displayName:
+          type: string
+        provider:
+          type: string
+
+    ShadowFindingDetail:
+      allOf:
+        - $ref: "#/components/schemas/ShadowFindingSummary"
+        - type: object
+          required: [attributes, related, signals]
+          properties:
+            attributes:
+              type: object
+              description: What the platform's agent listing reports about the agent (allow-listed fields only).
+              additionalProperties: true
+            related:
+              type: array
+              description: Agents on other platforms that may be the same agent.
+              items:
+                $ref: "#/components/schemas/ShadowFindingRelation"
+            signals:
+              type: array
+              description: The evidence, one entry per listing that returned the agent.
+              items:
+                $ref: "#/components/schemas/ShadowFindingSignal"
+            onboardedBy:
+              type: string
+              description: Who onboarded the agent.
+
+    ShadowFindingHiddenRequest:
+      type: object
+      required: [hidden]
+      properties:
+        hidden:
+          type: boolean
+          description: true removes the onboarded agent from the unmanaged agents list; false puts it back.
+
+    ShadowOnboardingRequest:
+      type: object
+      required: [projectName, agentName]
+      properties:
+        projectName:
+          type: string
+          minLength: 1
+          maxLength: 255
+          description: The project the external agent is registered in.
+        agentName:
+          type: string
+          minLength: 1
+          maxLength: 255
+          description: The registered external agent's name.

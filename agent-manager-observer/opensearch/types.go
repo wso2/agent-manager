@@ -254,8 +254,11 @@ type TraceExportResponse struct {
 	TotalCount int         `json:"totalCount"`
 	// LookedBackTo is how far a filtered export looked (RFC3339Nano); empty without filters.
 	LookedBackTo string `json:"lookedBackTo,omitempty"`
-	// Truncated is true when the search stopped before the end of the window or SpansTruncated is true.
+	// Truncated is true when the search stopped before the end of the window, TracesOmitted is true, or
+	// SpansTruncated is true.
 	Truncated bool `json:"truncated"`
+	// TracesOmitted is true when the export's span budget left selected traces out of the file.
+	TracesOmitted bool `json:"tracesOmitted,omitempty"`
 	// SpansTruncated is true when an exported trace hit the span cap and its spans were cut.
 	SpansTruncated bool `json:"spansTruncated"`
 	// FailedTraceIDs lists traces left out because they couldn't be read, in selection or span fetch.

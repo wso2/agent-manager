@@ -142,6 +142,10 @@ agentManagerService:
     authHeader: "Authorization"
     dbOperationTimeout: 30
     healthCheckTimeout: 5
+    # Proxies in front of the service that each append the address they received a request from to
+    # X-Forwarded-For. Gateways connect through the OpenChoreo ingress, which is one. Gateway authentication
+    # failures are recorded per client address: the entry this many from the right. 0 uses the peer address.
+    trustedProxyHops: 1
     corsAllowedOrigin: "*"
     # Audit trail. Every state-changing API call, every authorization denial and
     # every rejected token is written to stdout as structured JSON tagged
@@ -220,6 +224,7 @@ agentManagerService:
       existingSecret: ""
       # Key to read from existingSecret. Applies ONLY when existingSecret is set;
       # the chart-managed Secret always uses the fixed key "encryption-key".
+      # checkov:skip=CKV_SECRET_6:Kubernetes Secret data key
       existingSecretKey: "encryption-key"
 
     # Shared secret Caddy presents on the on-demand-TLS ask endpoint
@@ -230,6 +235,7 @@ agentManagerService:
     thunderAskSecret:
       value: ""
       existingSecret: ""
+      # checkov:skip=CKV_SECRET_6:Kubernetes Secret data key
       existingSecretKey: "thunder-ask-secret"
 
     # Kubeconfig (empty for in-cluster, or provide config)
@@ -244,12 +250,12 @@ agentManagerService:
       # Platform default AMP instrumentation version. Must exist in the
       # effective catalog (embedded baseline ∪ additionalInstrumentationVersions);
       # otherwise the server fails to start.
-      defaultInstrumentationVersion: "0.5.0"
+      defaultInstrumentationVersion: "0.5.1"
       # Operator-supplied catalog extension entries, added on top of the
       # bundled baseline. For air-gapped installs, point imageRepository
       # at the internal mirror.
       # Example:
-      #   - version: "0.5.0"
+      #   - version: "0.6.0"
       #     traceloopSdk: "0.65.0"
       #     pythonVersions: ["3.10","3.11","3.12","3.13"]
       #     imageRepository: "my-mirror.example/amp-python-instrumentation-provider"
@@ -265,7 +271,7 @@ agentManagerService:
     # only client IDs here.
     keyManager:
       issuer: "http://thunder.amp.localhost:8080"
-      audience: "urn:wso2:amp,amp-console-client,amp-api-client,amp-publisher-*,amctl,am-mcp"
+      audience: "urn:wso2:amp,amp-console-client,amp-api-client,amp-shadow-scan-client,amp-publisher-*,amctl,am-mcp"
       jwksUrl: "http://amp-thunder-extension-service.amp-thunder.svc.cluster.local:8090/oauth2/jwks"
 
     # Externally reachable base URL of this service.
@@ -281,6 +287,52 @@ agentManagerService:
     # Startup validation only checks the URLs are well-formed, so a stale value
     # here silently advertises the wrong issuer. Set only if it must differ.
     oauthAuthorizationServers: ""
+
+    # Shadow Agent Discovery platform connections.
+    shadowAgents:
+      # Lets connection endpoints reach private, loopback or link-local
+      # addresses and use plain http:// (SHADOW_AGENTS_ALLOW_PRIVATE_ENDPOINTS).
+      # Off by default so an organization admin cannot point a connection at
+      # the cluster network, nor send its credential in cleartext.
+      # The connections' client also ignores HTTPS_PROXY. Turn on only where a
+      # platform is reached through a private gateway or an egress proxy.
+      allowPrivateEndpoints: false
+
+    # Shadow Agent Discovery source code scans: the scan command a customer
+    # runs for a GitHub platform publishes its results to
+    # serverPublicURL with an organization-scoped token obtained with
+    # shadowRunner.clientId, a client of its own (never oidc.clientId).
+    shadowRunner:
+      # Turns on scan commands and their results (AMP_SHADOW_RUNNER_ENABLED).
+      # On by default: the bundled Thunder chart creates the scan client and
+      # the installer generates its secret. Set false to turn scans off.
+      enabled: true
+      # The client the scan token is issued to (AMP_SHADOW_RUNNER_CLIENT_ID).
+      # The token is shown to the customer for an hour, so this client holds
+      # amp:shadow-agent:publish only and no other service trusts it. Its
+      # secret comes from the amp-platform-oauth Secret
+      # (AMP_SHADOW_SCAN_CLIENT_SECRET); without it scan commands stay off.
+      # keyManager.audience must admit it while resource is empty.
+      clientId: "amp-shadow-scan-client"
+      # The scan command's container image (AMP_SHADOW_RUNNER_IMAGE). The
+      # customer's machine pulls it, not the cluster, so it stays on the
+      # public registry and needs no sign-in: global.ampImageRegistry does not
+      # apply. The tag is the runner's own version ("agent-discovery-scanner" in
+      # .github/release-config.json), not the release's. A mirror can set
+      # repository and tag.
+      image:
+        repository: ghcr.io/wso2/amp-agent-discovery-scanner
+        tag: "0.1.0"
+      # RFC 8707 resource indicator the scan token is requested for
+      # (AMP_SHADOW_RUNNER_RESOURCE). Empty requests none. When set,
+      # keyManager.audience must admit it.
+      resource: ""
+      # Request the scan token from /ou/{ouId}/oauth2/token
+      # (AMP_SHADOW_RUNNER_ORG_TOKEN_ENDPOINT_ENABLED). Applies to the scan
+      # token only. On-prem runs a single organization, and its Thunder 1.x has
+      # no such endpoint, so this stays false. Set true only for a multi-org
+      # identity provider that serves it.
+      orgTokenEndpointEnabled: false
 
     # Domain suffix env-Thunder developer-facing hostnames are built from:
     # "<handle>.<idpHostBaseDomain>". Override on custom-domain /
@@ -312,16 +364,24 @@ agentManagerService:
 
     # Comma-separated list of OAuth 2.0 scopes supported by this resource,
     # advertised in RFC 9728 protected resource metadata.
-    oauthScopesSupported: "amp:llm-proxy:deploy,amp:mcp-server:create,amp:org:invite-member,amp:role:delete,amp:monitor:read,amp:agent:env-production,amp:git-secret:delete,amp:llm-provider:delete,amp:mcp-server:configure-guardrail,amp:deployment-pipeline:create,amp:deployment-pipeline:read,amp:deployment-pipeline:update,amp:deployment-pipeline:delete,amp:gateway:delete,amp:group:delete,amp:llm-proxy:update,amp:monitor:score-read,amp:llm-provider-template:update,amp:agent:build,amp:agent:rollback,amp:agent:token-manage,amp:evaluator:read,amp:llm-provider-template:read,amp:monitor:create,amp:agent:suspend,amp:gateway:token-manage,amp:git-secret:read,amp:mcp-server:connect,amp:mcp-server:api-key-manage,amp:mcp-server:read,amp:observability:log-read,amp:group:create,amp:observability:trace-read,amp:org:remove-member,amp:agent:env-non-production,amp:group:read,amp:llm-provider-template:create,amp:project:delete,amp:agent:create,amp:evaluator:create,amp:llm-provider:read,amp:org:modify-settings,amp:catalog:read,amp:environment:update,amp:group:update,amp:llm-proxy:delete,amp:project:read,amp:data-plane:read,amp:agent:read,amp:environment:read,amp:llm-provider:configure-guardrail,amp:observability:build-log-read,amp:org:assign-role,amp:project:update,amp:mcp-server:delete,amp:environment:delete,amp:evaluator:update,amp:git-secret:create,amp:monitor:execute,amp:llm-provider:api-key-manage,amp:gateway:read,amp:agent:update,amp:llm-provider-template:delete,amp:monitor:delete,amp:org:view,amp:llm-provider:create,amp:mcp-server:update,amp:org:manage-idp,amp:role:read,amp:role:update,amp:agent:delete,amp:gateway:create,amp:llm-provider:deploy,amp:llm-proxy:api-key-manage,amp:monitor:update,amp:org:manage-service-account,amp:role:create,amp:evaluator:delete,amp:llm-provider:connect,amp:llm-provider:update,amp:llm-proxy:read,amp:monitor:score-publish,amp:observability:metric-read,amp:project:create,amp:repository:read,amp:gateway:update,amp:environment:create,amp:llm-proxy:create,amp:agent:api-key-manage,amp:agent-kind:read,amp:agent-kind:create,amp:agent-kind:update,amp:agent-kind:delete,amp:profile:read,amp:profile:update-attributes,amp:scope:create,amp:scope:read,amp:scope:update,amp:scope:delete,amp:agent-identity:read,amp:agent-identity:create,amp:agent-identity:update,amp:agent-identity:delete,amp:events:read,amp:events:manage"
+    oauthScopesSupported: "amp:llm-proxy:deploy,amp:mcp-server:create,amp:org:invite-member,amp:role:delete,amp:monitor:read,amp:agent:env-production,amp:git-secret:delete,amp:llm-provider:delete,amp:mcp-server:configure-guardrail,amp:deployment-pipeline:create,amp:deployment-pipeline:read,amp:deployment-pipeline:update,amp:deployment-pipeline:delete,amp:gateway:delete,amp:group:delete,amp:llm-proxy:update,amp:monitor:score-read,amp:llm-provider-template:update,amp:agent:build,amp:agent:rollback,amp:agent:token-manage,amp:evaluator:read,amp:llm-provider-template:read,amp:monitor:create,amp:agent:suspend,amp:gateway:token-manage,amp:git-secret:read,amp:mcp-server:connect,amp:mcp-server:api-key-manage,amp:mcp-server:read,amp:observability:log-read,amp:group:create,amp:observability:trace-read,amp:org:remove-member,amp:agent:env-non-production,amp:group:read,amp:llm-provider-template:create,amp:project:delete,amp:agent:create,amp:evaluator:create,amp:llm-provider:read,amp:org:modify-settings,amp:catalog:read,amp:environment:update,amp:group:update,amp:llm-proxy:delete,amp:project:read,amp:data-plane:read,amp:agent:read,amp:environment:read,amp:llm-provider:configure-guardrail,amp:observability:build-log-read,amp:org:assign-role,amp:project:update,amp:mcp-server:delete,amp:environment:delete,amp:evaluator:update,amp:git-secret:create,amp:monitor:execute,amp:llm-provider:api-key-manage,amp:gateway:read,amp:agent:update,amp:llm-provider-template:delete,amp:monitor:delete,amp:org:view,amp:llm-provider:create,amp:mcp-server:update,amp:org:manage-idp,amp:role:read,amp:role:update,amp:agent:delete,amp:gateway:create,amp:llm-provider:deploy,amp:llm-proxy:api-key-manage,amp:monitor:update,amp:org:manage-service-account,amp:role:create,amp:evaluator:delete,amp:llm-provider:connect,amp:llm-provider:update,amp:llm-proxy:read,amp:monitor:score-publish,amp:observability:metric-read,amp:project:create,amp:repository:read,amp:gateway:update,amp:environment:create,amp:llm-proxy:create,amp:agent:api-key-manage,amp:agent-kind:read,amp:agent-kind:create,amp:agent-kind:update,amp:agent-kind:delete,amp:profile:read,amp:profile:update-attributes,amp:scope:create,amp:scope:read,amp:scope:update,amp:scope:delete,amp:agent-identity:read,amp:agent-identity:create,amp:agent-identity:update,amp:agent-identity:delete,amp:events:read,amp:events:manage,amp:shadow-agent:read,amp:shadow-agent:manage,amp:shadow-agent:publish,amp:agent-registry:read"
 
     # On-premise deployment flag
     isOnPremDeployment: "true"
 
     # OIDC configuration for Thunder integration
     oidc:
+      # checkov:skip=CKV_SECRET_6:OAuth endpoint URL
       tokenUrl: "http://amp-thunder-extension-service.amp-thunder.svc.cluster.local:8090/oauth2/token"
       clientId: "amp-api-client"
-      clientSecret: "amp-api-client-secret"
+      # Defaults to amp-platform-oauth in this namespace when no inline secret is supplied.
+      # Set existingSecret to read the client credential from another Secret.
+      # After updating that Secret, restart the Agent Manager service Deployment
+      # so its pods read the new value.
+      existingSecret: ""
+      # checkov:skip=CKV_SECRET_6:Kubernetes Secret data key
+      existingSecretKey: "idp-client-secret"
+      clientSecret: ""
     # JWT Signing configuration
     jwtSigning:
       privateKeyPath: "/app/keys/private.pem"
@@ -334,6 +394,7 @@ agentManagerService:
     github:
       token: ""
       existingSecret: ""
+      # checkov:skip=CKV_SECRET_6:Kubernetes Secret data key
       existingSecretKey: "github-token"
 
     # Growth analytics: feature-usage events and console actions sent to
@@ -354,6 +415,7 @@ agentManagerService:
       # When set it replaces the caller's JWT as the credential.
       applicationId: ""
       existingSecret: ""
+      # checkov:skip=CKV_SECRET_6:Kubernetes Secret data key
       existingSecretKey: "moesif-application-id"
       # Reported on each event as deployment_model / environment.
       deploymentModel: "on-prem"
@@ -384,6 +446,7 @@ agentManagerService:
       existingSecret: ""
       # Key to read from existingSecret. Applies ONLY when existingSecret is set;
       # the chart-managed Secret always uses the fixed key "openbao-token".
+      # checkov:skip=CKV_SECRET_6:Kubernetes Secret data key
       existingSecretKey: "openbao-token"
 
     # Workflow Plane OpenBao configuration (for Git Secrets)
@@ -401,6 +464,7 @@ agentManagerService:
       # Key to read from existingSecret. Applies ONLY when existingSecret is set.
       # The chart-managed Secret packs both OpenBao tokens into one Secret, so this
       # token is stored there under the distinct key "workflow-plane-openbao-token".
+      # checkov:skip=CKV_SECRET_6:Kubernetes Secret data key
       existingSecretKey: "openbao-token"
 
     # Gateway-reported policy manifest cache. A gateway pushes its whole manifest each
@@ -427,7 +491,12 @@ agentManagerService:
         existingSecret: ""
         # Key to read from existingSecret. Applies ONLY when existingSecret is set;
         # the chart-managed Secret always uses the fixed key "gateway-manifest-cache-redis-password".
+        # checkov:skip=CKV_SECRET_6:Kubernetes Secret data key
         existingSecretKey: "gateway-manifest-cache-redis-password"
+
+    # Public WSO2 policy hub the policy catalog reads. Set baseUrl to "" to disable.
+    policyHub:
+      baseUrl: "https://db720294-98fd-40f4-85a1-cc6a3b65bc9a-prod.e1-us-east-azure.choreoapis.dev/api-platform/policy-hub-api/policy-hub-public/v1.0/policies"
 
     # Agent resource limits — operator-configured upper bounds enforced on PUT /resource-configs
     perAgentResourceLimits:
@@ -471,11 +540,21 @@ agentManagerService:
       systemResourceIdentifier: ""
       # OAuth2 client ID of the system app (with Administrator role)
       clientId: "amp-system-client"
-      # OAuth2 client secret of the system app
-      clientSecret: "amp-system-client-secret"
+      # Defaults to amp-platform-oauth in this namespace when no inline secret is supplied.
+      clientSecret: ""
       # Reference to an existing secret containing the Thunder client secret
       existingSecret: ""
+      # checkov:skip=CKV_SECRET_6:Kubernetes Secret data key
       existingSecretKey: "thunder-client-secret"
+    # Token audience check for identity-secured MCP servers. When enabled, the
+    # gateway accepts an MCP access token only if it was issued for that MCP
+    # server's URL, so a token for one MCP server is rejected on another.
+    # Agents must request their token with the MCP server's URL as the RFC 8707
+    # resource parameter (the console's token snippet already does this).
+    # Gateways whose mcp-auth policy is older than v1.3.0 skip the check.
+    # Boolean, not a quoted string, so setting it to false actually disables it.
+    mcpAudienceValidation:
+      enabled: true
   # Certificate configuration
   certificates:
     # REQUIRED: Kubernetes secret name containing TLS certificates
@@ -557,7 +636,7 @@ console:
     auth:
       clientId: "amp-console-client"
       baseUrl: "http://thunder.amp.localhost:8080"
-      scopes: "openid profile email amp:llm-proxy:deploy amp:mcp-server:create amp:org:invite-member amp:role:delete amp:monitor:read amp:agent:env-production amp:git-secret:delete amp:llm-provider:delete amp:mcp-server:configure-guardrail amp:deployment-pipeline:create amp:deployment-pipeline:read amp:deployment-pipeline:update amp:deployment-pipeline:delete amp:gateway:delete amp:group:delete amp:llm-proxy:update amp:monitor:score-read amp:llm-provider-template:update amp:agent:build amp:agent:rollback amp:agent:token-manage amp:evaluator:read amp:llm-provider-template:read amp:monitor:create amp:agent:suspend amp:gateway:token-manage amp:git-secret:read amp:mcp-server:connect amp:mcp-server:api-key-manage amp:mcp-server:read amp:observability:log-read amp:group:create amp:observability:trace-read amp:org:remove-member amp:agent:env-non-production amp:group:read amp:llm-provider-template:create amp:project:delete amp:agent:create amp:evaluator:create amp:llm-provider:read amp:org:modify-settings amp:catalog:read amp:environment:update amp:group:update amp:llm-proxy:delete amp:project:read amp:data-plane:read amp:agent:read amp:environment:read amp:llm-provider:configure-guardrail amp:observability:build-log-read amp:org:assign-role amp:project:update amp:mcp-server:delete amp:environment:delete amp:evaluator:update amp:git-secret:create amp:monitor:execute amp:llm-provider:api-key-manage amp:gateway:read amp:agent:update amp:llm-provider-template:delete amp:monitor:delete amp:org:view amp:llm-provider:create amp:mcp-server:update amp:org:manage-idp amp:role:read amp:role:update amp:agent:delete amp:gateway:create amp:llm-provider:deploy amp:llm-proxy:api-key-manage amp:monitor:update amp:org:manage-service-account amp:role:create amp:evaluator:delete amp:llm-provider:connect amp:llm-provider:update amp:llm-proxy:read amp:monitor:score-publish amp:observability:metric-read amp:project:create amp:repository:read amp:gateway:update amp:environment:create amp:llm-proxy:create amp:agent:api-key-manage amp:agent-kind:read amp:agent-kind:create amp:agent-kind:update amp:agent-kind:delete amp:profile:read amp:profile:update-attributes amp:scope:create amp:scope:read amp:scope:update amp:scope:delete amp:agent-identity:read amp:agent-identity:create amp:agent-identity:update amp:agent-identity:delete amp:events:read amp:events:manage"
+      scopes: "openid profile email amp:llm-proxy:deploy amp:mcp-server:create amp:org:invite-member amp:role:delete amp:monitor:read amp:agent:env-production amp:git-secret:delete amp:llm-provider:delete amp:mcp-server:configure-guardrail amp:deployment-pipeline:create amp:deployment-pipeline:read amp:deployment-pipeline:update amp:deployment-pipeline:delete amp:gateway:delete amp:group:delete amp:llm-proxy:update amp:monitor:score-read amp:llm-provider-template:update amp:agent:build amp:agent:rollback amp:agent:token-manage amp:evaluator:read amp:llm-provider-template:read amp:monitor:create amp:agent:suspend amp:gateway:token-manage amp:git-secret:read amp:mcp-server:connect amp:mcp-server:api-key-manage amp:mcp-server:read amp:observability:log-read amp:group:create amp:observability:trace-read amp:org:remove-member amp:agent:env-non-production amp:group:read amp:llm-provider-template:create amp:project:delete amp:agent:create amp:evaluator:create amp:llm-provider:read amp:org:modify-settings amp:catalog:read amp:environment:update amp:group:update amp:llm-proxy:delete amp:project:read amp:data-plane:read amp:agent:read amp:environment:read amp:llm-provider:configure-guardrail amp:observability:build-log-read amp:org:assign-role amp:project:update amp:mcp-server:delete amp:environment:delete amp:evaluator:update amp:git-secret:create amp:monitor:execute amp:llm-provider:api-key-manage amp:gateway:read amp:agent:update amp:llm-provider-template:delete amp:monitor:delete amp:org:view amp:llm-provider:create amp:mcp-server:update amp:org:manage-idp amp:role:read amp:role:update amp:agent:delete amp:gateway:create amp:llm-provider:deploy amp:llm-proxy:api-key-manage amp:monitor:update amp:org:manage-service-account amp:role:create amp:evaluator:delete amp:llm-provider:connect amp:llm-provider:update amp:llm-proxy:read amp:monitor:score-publish amp:observability:metric-read amp:project:create amp:repository:read amp:gateway:update amp:environment:create amp:llm-proxy:create amp:agent:api-key-manage amp:agent-kind:read amp:agent-kind:create amp:agent-kind:update amp:agent-kind:delete amp:profile:read amp:profile:update-attributes amp:scope:create amp:scope:read amp:scope:update amp:scope:delete amp:agent-identity:read amp:agent-identity:create amp:agent-identity:update amp:agent-identity:delete amp:events:read amp:events:manage amp:shadow-agent:read amp:shadow-agent:manage amp:agent-registry:read"
       signInRedirectURL: "http://console.amp.localhost:8080/login"
       signOutRedirectURL: "http://console.amp.localhost:8080/login"
       existingSecret: ""
@@ -584,6 +663,11 @@ console:
     # -- Base URL for the console's generated deployment-script commands.
     # Empty derives the public raw.githubusercontent.com URL from ampVersion.
     scriptBaseUrl: ""
+    # -- Host of an external app that owns project management. When set, the
+    # console hides project deletion and "Manage project" opens
+    # <externalProjectManagementUrl>/projects/<projectHandle>/settings.
+    # Empty manages projects in the console.
+    externalProjectManagementUrl: ""
     # -- Base URL the evaluator AI Copilot prompt links the writing guide from.
     # Empty derives the public raw.githubusercontent.com URL from ampVersion.
     promptsBaseUrl: ""
@@ -632,18 +716,6 @@ console:
     # When maxRequestBodyBytes is set, the console also holds it under that value
     # (less 8 KB for the rest of the save), e.g. 48 KB with a 56 KB limit.
     fileMountMaxFileBytes: 0
-    # Guardrails catalog URL for fetching available guardrail policies
-    guardrailsCatalogUrl: "https://db720294-98fd-40f4-85a1-cc6a3b65bc9a-prod.e1-us-east-azure.choreoapis.dev/api-platform/policy-hub-api/policy-hub-public/v1.0/policies?categories=AI,Guardrails&limit=50"
-    # Guardrails definition base URL for fetching policy definitions
-    guardrailsDefinitionBaseUrl: "https://db720294-98fd-40f4-85a1-cc6a3b65bc9a-prod.e1-us-east-azure.choreoapis.dev/api-platform/policy-hub-api/policy-hub-public/v1.0/policies"
-    # Guardrail capability flags — enable policies that require external system configuration.
-    # OOTB policies are always shown regardless of these flags.
-    guardrailCapabilities:
-      awsBedrock: false          # Unlocks: aws-bedrock-guardrail
-      azureContentSafety: false  # Unlocks: azure-content-safety-content-moderation
-      graniteGuardian: false     # Unlocks: granite-guardian-prompt-injection
-      nemoGuard: false           # Unlocks: nvidia-nemoguard-content-safety
-      semanticGuardrails: false  # Unlocks: semantic-prompt-guard, semantic-cache
     # Feature flags.
     featureFlags:
       # Shows the private Git repository option when building agents from source.
@@ -699,6 +771,37 @@ dbMigration:
   backoffLimit: 3
   podSecurityContext: {}
   securityContext: {}
+
+# Thunder sync Job: on install and upgrade, adds to the platform Thunder what
+# this release's Thunder bootstrap sets up and an upgraded install lacks (the
+# Shadow Agent Discovery and Agent Registry scopes, the Admin role's
+# permissions, the applications' scopes and the scan client). It only adds what
+# is missing. Runs only when agentManagerService.config.thunder.baseURL is set.
+thunderSync:
+  enabled: true
+  # Retries before the Job, and so the install or upgrade, fails. A refusal
+  # from Thunder (a wrong secret) fails the Job at once, without retries.
+  backoffLimit: 3
+  # Seconds one try may take, waiting for Thunder included (at least 25). The
+  # Job's deadline is worked out from this and backoffLimit so every retry
+  # fits: 285 seconds with the defaults, under helm's default --timeout of 5m.
+  # Raise --timeout too if you raise either.
+  attemptSeconds: 50
+  resources:
+    requests:
+      memory: 64Mi
+      cpu: 50m
+    limits:
+      memory: 128Mi
+      cpu: 200m
+  podSecurityContext: {}
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 1000
+    allowPrivilegeEscalation: false
+    capabilities:
+      drop:
+        - ALL
 
 # JWT Keys Generation Job Configuration
 jwtKeysGeneration:

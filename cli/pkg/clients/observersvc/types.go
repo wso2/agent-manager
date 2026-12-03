@@ -122,6 +122,7 @@ type TraceExportResponse struct {
 	TotalCount     int         `json:"totalCount"`
 	LookedBackTo   string      `json:"lookedBackTo,omitempty"`
 	Truncated      bool        `json:"truncated"`
+	TracesOmitted  bool        `json:"tracesOmitted,omitempty"`
 	SpansTruncated bool        `json:"spansTruncated"`
 	FailedTraceIDs []string    `json:"failedTraceIds,omitempty"`
 }

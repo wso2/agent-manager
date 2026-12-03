@@ -50,6 +50,16 @@ jobs:
         run: |
           cd deployments/quick-start && VERSION=${{ env.HELM_CHART_VERSION }} bash install.sh
 
+      - name: Enable A2A test upstream
+        # A failure here must not skip the e2e run: the script exports the variable
+        # first, so only the external A2A specs fail.
+        continue-on-error: true
+        env:
+          # Must match the host of the platform agent's external URL
+          # (the environment gateway's vhost, <env>-<org>.gateway.localhost).
+          A2A_PLATFORM_AGENT_HOST: default-default.gateway.localhost
+        run: bash .github/scripts/enable-a2a-test-upstream.sh "${A2A_PLATFORM_AGENT_HOST}"
+
       - name: Run e2e tests
         env:
           TAVILY_API_KEY: ${{ secrets.TAVILY_API_KEY }}
@@ -67,6 +77,10 @@ jobs:
           # ("Insufficient cpu") and gateway bootstrap Jobs timing out. Two
           # concurrent suites keep the resource footprint within the node.
           # --timeout raised to 70m to match the longer wall-clock at --procs=2.
+          if [[ -f deployments/scripts/platform-oauth.sh ]]; then
+            source deployments/scripts/platform-oauth.sh
+            platform_oauth_test_env
+          fi
           cd test/e2e && go run github.com/onsi/ginkgo/v2/ginkgo -v --procs=2 --timeout 70m \
             --poll-progress-after=600s --keep-going --junit-report=report.xml \
             ./tests/... 2>&1 | tee e2e-output.log

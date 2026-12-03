@@ -102,7 +102,15 @@ type GatewayRepository interface {
 	CountWithFilters(filters GatewayFilterOptions) (int64, error)
 	Delete(gatewayID, ouID string) error
 	UpdateGateway(gateway *models.Gateway) error
-	UpdateActiveStatus(gatewayId string, isActive bool) error
+	// MarkConnected marks the gateway active for a connection whose activation time is
+	// activatedAt (when the connection was accepted, truncated to the microsecond). The connection
+	// keeps activatedAt and hands it to MarkDisconnected when it closes.
+	// Returns gorm.ErrRecordNotFound when the gateway does not exist or is soft-deleted.
+	MarkConnected(ctx context.Context, gatewayID string, activatedAt time.Time) error
+	// MarkDisconnected marks the gateway inactive, but only if nothing has changed the row since
+	// activatedAt. It reports whether it did: false means the gateway has reconnected since (on
+	// this replica or another), so it stays active, or the gateway no longer exists.
+	MarkDisconnected(ctx context.Context, gatewayID string, activatedAt time.Time) (bool, error)
 
 	// Cross-organization fleet health. Both deliberately carry no ou_id
 	// predicate — they back the platform-admin failure summary, which reports
@@ -124,12 +132,13 @@ type GatewayRepository interface {
 	HasGatewayDeployments(gatewayID, ouID string) (bool, error)
 
 	// Token operations
-	CreateToken(token *models.GatewayToken) error
+	// CreateTokenWithinLimit inserts an active token unless its gateway already has maxActive
+	// active tokens, returning utils.ErrGatewayTokenLimitReached instead.
+	CreateTokenWithinLimit(token *models.GatewayToken, maxActive int) error
 	GetActiveTokensByGatewayUUID(gatewayId string) ([]*models.GatewayToken, error)
 	GetTokenByUUID(tokenId string) (*models.GatewayToken, error)
 	GetActiveTokenByPrefix(ctx context.Context, tokenPrefix string) (*models.GatewayToken, error)
 	RevokeToken(tokenId string) error
-	CountActiveTokens(gatewayId string) (int, error)
 
 	// Gateway-Environment mapping operations
 	CreateEnvironmentMapping(mapping *models.GatewayEnvironmentMapping) error
@@ -369,13 +378,22 @@ func (r *GatewayRepo) UpdateGateway(gateway *models.Gateway) error {
 	return nil
 }
 
-// UpdateActiveStatus updates the is_active status of a gateway
-func (r *GatewayRepo) UpdateActiveStatus(gatewayId string, isActive bool) error {
-	res := r.db.Model(&models.Gateway{}).
-		Where("uuid = ?", gatewayId).
+// MarkConnected marks the gateway active for the connection activated at activatedAt.
+//
+// While the row is active, updated_at never moves backwards: a connection whose write lands after
+// a newer connection's (it was accepted earlier but stalled) leaves the newer time in the row, so
+// its own close, which compares against its older activatedAt, cannot deactivate the newer one.
+// While the row is inactive no live connection owns it, so the write simply takes activatedAt;
+// otherwise a disconnect's later timestamp would be kept and this connection's own close could
+// never match.
+func (r *GatewayRepo) MarkConnected(ctx context.Context, gatewayID string, activatedAt time.Time) error {
+	res := r.db.WithContext(ctx).Model(&models.Gateway{}).
+		Where("uuid = ?", gatewayID).
 		Updates(map[string]interface{}{
-			"is_active":  isActive,
-			"updated_at": time.Now(),
+			"is_active": true,
+			"updated_at": gorm.Expr(
+				"CASE WHEN is_active THEN GREATEST(COALESCE(updated_at, ?), ?) ELSE ? END",
+				activatedAt, activatedAt, activatedAt),
 		})
 	if res.Error != nil {
 		return res.Error
@@ -386,10 +404,52 @@ func (r *GatewayRepo) UpdateActiveStatus(gatewayId string, isActive bool) error 
 	return nil
 }
 
-// CreateToken inserts a new token
-func (r *GatewayRepo) CreateToken(token *models.GatewayToken) error {
-	token.CreatedAt = time.Now()
-	return r.db.Create(token).Error
+// MarkDisconnected marks the gateway inactive only while updated_at is still no later than the
+// closing connection's activatedAt. Without the guard, an old connection that finishes closing
+// after the gateway reconnected (to another replica, or to this one) overwrites the reconnect and
+// leaves a connected gateway INACTIVE until its next reconnect, and deployments skip inactive
+// gateways. A reconnect always writes a later updated_at, so the stale close changes nothing.
+//
+// Known trade-off: an edit to the gateway (UpdateGateway) also moves updated_at, so if the gateway
+// is edited while connected, its next real disconnect leaves it marked active until it reconnects.
+// Events for it queue in the event hub meanwhile, as for any disconnected gateway.
+func (r *GatewayRepo) MarkDisconnected(ctx context.Context, gatewayID string, activatedAt time.Time) (bool, error) {
+	res := r.db.WithContext(ctx).Model(&models.Gateway{}).
+		Where("uuid = ? AND updated_at <= ?", gatewayID, activatedAt).
+		Updates(map[string]interface{}{
+			"is_active":  false,
+			"updated_at": time.Now(),
+		})
+	if res.Error != nil {
+		return false, res.Error
+	}
+	return res.RowsAffected > 0, nil
+}
+
+// CreateTokenWithinLimit inserts token as an active token of its gateway, unless the gateway
+// already has maxActive active tokens, in which case it returns utils.ErrGatewayTokenLimitReached.
+//
+// The count and the insert run in one transaction under a per-gateway advisory lock. Counting and
+// inserting as separate statements let concurrent rotations of one gateway each see room and all
+// insert, leaving it with more active tokens than the limit. The schema cannot hold the limit
+// itself: nothing but this path caps the active rows per gateway.
+func (r *GatewayRepo) CreateTokenWithinLimit(token *models.GatewayToken, maxActive int) error {
+	return r.db.Transaction(func(tx *gorm.DB) error {
+		if err := advisoryXactLock(tx, gatewayTokenLockNamespace, token.GatewayUUID.String()); err != nil {
+			return fmt.Errorf("failed to lock gateway tokens: %w", err)
+		}
+		var active int64
+		if err := tx.Model(&models.GatewayToken{}).
+			Where("gateway_uuid = ? AND status = ?", token.GatewayUUID, "active").
+			Count(&active).Error; err != nil {
+			return fmt.Errorf("failed to count active tokens: %w", err)
+		}
+		if active >= int64(maxActive) {
+			return utils.ErrGatewayTokenLimitReached
+		}
+		token.CreatedAt = time.Now()
+		return tx.Create(token).Error
+	})
 }
 
 // GetActiveTokensByGatewayUUID retrieves all active tokens for a gateway
@@ -448,15 +508,6 @@ func (r *GatewayRepo) RevokeToken(tokenId string) error {
 		return gorm.ErrRecordNotFound
 	}
 	return nil
-}
-
-// CountActiveTokens counts the number of active tokens for a gateway
-func (r *GatewayRepo) CountActiveTokens(gatewayId string) (int, error) {
-	var count int64
-	err := r.db.Model(&models.GatewayToken{}).
-		Where("gateway_uuid = ? AND status = ?", gatewayId, "active").
-		Count(&count).Error
-	return int(count), err
 }
 
 // HasGatewayDeployments reports whether the gateway holds any artifact: a row that names a deployment and isn't
@@ -638,6 +689,12 @@ const (
 	agentVariableLockNamespace = 4713
 	DriftScanLockNamespace     = 4714
 	gatewayLockNamespace       = 4715
+	// Locks held across work on other connections; see holdAdvisoryLock.
+	agentThunderBindingLockNamespace = 4716
+	llmProviderSyncLockNamespace     = 4717
+	orgCredentialLockNamespace       = 4718
+	eventDestinationLockNamespace    = 4719
+	gatewayTokenLockNamespace        = 4720
 )
 
 // advisoryXactLock takes a transaction-scoped advisory lock on key within namespace, released on
@@ -699,7 +756,7 @@ func (r *GatewayRepo) CountIngressCapableInEnvironment(tx *gorm.DB, environmentI
 // long enough to matter, and not so long that it is no longer news.
 //
 // is_active is WebSocket liveness and updated_at is when that liveness last
-// changed (UpdateActiveStatus writes both together), so the pair reads as "has
+// changed (MarkConnected and MarkDisconnected write both together), so the pair reads as "has
 // been down for a while" rather than "is down right now".
 //
 // Two consequences are inherent to the definition and not bugs here: a gateway

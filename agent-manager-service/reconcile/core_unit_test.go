@@ -88,3 +88,17 @@ func TestMergeDeleteEventsOrdersByGateway(t *testing.T) {
 	assert.Equal(t, []addressedEvent{{g1, e("e1")}, {g1, e("e3")}, {g2, e("e4")}, {g3, e("e2")}, {g3, e("e5")}}, merged.events)
 	assert.NoError(t, MergeDeleteEvents().Publish(context.Background(), nil))
 }
+
+// A render that is deployed carries its gateway; a save's validation render carries none.
+func TestRenderGateway(t *testing.T) {
+	_, ok := RenderGateway(context.Background())
+	assert.False(t, ok, "a validation render has no gateway")
+
+	gw := uuid.New()
+	got, ok := RenderGateway(WithRenderGateway(context.Background(), gw))
+	assert.True(t, ok)
+	assert.Equal(t, gw, got)
+
+	_, ok = RenderGateway(WithRenderGateway(context.Background(), uuid.Nil))
+	assert.False(t, ok, "a nil gateway is no gateway")
+}

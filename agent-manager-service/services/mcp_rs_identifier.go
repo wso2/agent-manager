@@ -89,10 +89,30 @@ func (s *MCPProxyService) MCPResourceServerIdentifier(ctx context.Context, ouID 
 		return "", err
 	}
 
+	return mcpPublicURL(gateway, proxy), nil
+}
+
+// mcpPublicURL is the public URL of proxy on gateway, exactly as registered with the identity provider.
+func mcpPublicURL(gateway *models.Gateway, proxy *models.MCPProxy) string {
 	cfg := proxy.Configuration
 	gatewayContext := mcpGatewayContext(proxy, "")
 	cfg.Context = &gatewayContext
-	return buildMCPProxyURL(gateway, cfg), nil
+	return buildMCPProxyURL(gateway, cfg)
+}
+
+// mcpAudiencesFor are the audiences a token for proxy on gateway may carry: the URL as registered, and
+// its RFC 8707 canonical form (what the legacy environment Thunder registers). Both name this proxy only,
+// so accepting either keeps a valid token working in every identity mode without widening access.
+func mcpAudiencesFor(gateway *models.Gateway, proxy *models.MCPProxy) ([]string, error) {
+	raw := mcpPublicURL(gateway, proxy)
+	canonical, err := thundersvc.CanonicalMCPResourceIdentifier(raw)
+	if err != nil {
+		return nil, err
+	}
+	if canonical == raw {
+		return []string{raw}, nil
+	}
+	return []string{raw, canonical}, nil
 }
 
 // EnsureResourceServer ensures proxy's resource server and given actions
@@ -124,13 +144,22 @@ func mcpResourceServerDisplayName(proxy *models.MCPProxy) string {
 func (s *MCPProxyService) ensureProxyResourceServerInEnv(
 	ctx context.Context, ouID string, envID uuid.UUID, envName string, proxy *models.MCPProxy, actions []string,
 ) (string, error) {
+	return s.ensureProxyResourceServerInEnvFrom(ctx, ouID, envID, envName, proxy, actions, "")
+}
+
+// ensureProxyResourceServerInEnvFrom is ensureProxyResourceServerInEnv for a proxy whose URL in the environment moved
+// from previousIdentifier: the resource server registered there is moved to the current URL, keeping its grants.
+func (s *MCPProxyService) ensureProxyResourceServerInEnvFrom(
+	ctx context.Context, ouID string, envID uuid.UUID, envName string, proxy *models.MCPProxy, actions []string,
+	previousIdentifier string,
+) (string, error) {
 	identifier, err := s.MCPResourceServerIdentifier(ctx, ouID, envID, proxy)
 	if err != nil {
 		return "", err
 	}
 	result, err := mcpResourceServerProviderFor(s.resolver, s.logger).EnsureMCPResourceServer(ctx, MCPResourceServerRequest{
 		OrganizationID: ouID, ProxyHandle: proxyHandleOf(proxy), DisplayName: mcpResourceServerDisplayName(proxy),
-		Environment: envName, Identifier: identifier, Actions: actions,
+		Environment: envName, Identifier: identifier, PreviousIdentifier: previousIdentifier, Actions: actions,
 	})
 	return result.ResourceServerID, err
 }
@@ -174,6 +203,11 @@ func (s *MCPProxyService) EnsureResourceServersForProxy(ctx context.Context, ouI
 	for i := range proxy.Endpoints {
 		endpoint := &proxy.Endpoints[i]
 		if !mcpIdentityEnabled(endpoint.Configuration.Security) {
+			continue
+		}
+		// A project binding with an identity cleanup pending registers only once that removal is done, by its own
+		// sync: registering now would bring the old resource server's grants back.
+		if endpoint.Configuration.IdentityCleanupID != "" {
 			continue
 		}
 		for j := range endpoint.Environments {

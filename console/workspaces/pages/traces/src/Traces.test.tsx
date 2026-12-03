@@ -29,6 +29,7 @@ import type {
 
 // api-client crashes at import time outside a configured app shell, and
 // EnvironmentSelector pulls it in; stub both at the module boundary.
+const { track } = vi.hoisted(() => ({ track: vi.fn() }));
 vi.mock("@agent-management-platform/api-client", () => ({
   useTraceList: vi.fn(),
   useExportTraces: vi.fn(() => ({ mutateAsync: vi.fn(), isPending: false })),
@@ -44,8 +45,13 @@ vi.mock("@agent-management-platform/api-client", () => ({
     isSuccess: true,
   })),
   isObserverConfigured: vi.fn(() => true),
-  useTrack: vi.fn(() => ({ track: vi.fn() })),
-  ConsoleAction: { TraceOpened: "trace_opened", DownloadArtifact: "download_artifact" },
+  useTrack: vi.fn(() => ({ track })),
+  ConsoleAction: {
+    TraceOpened: "trace_opened",
+    DownloadArtifact: "download_artifact",
+    FilterApplied: "filter_applied",
+  },
+  useEvalResultView: vi.fn(),
   useTrace: vi.fn(() => ({ data: undefined, isLoading: true, isTruncated: false })),
   useTraceScores: vi.fn(() => ({ data: undefined, isLoading: true })),
   useSpanDetail: vi.fn(() => ({ data: undefined, isLoading: false })),
@@ -185,10 +191,10 @@ const currentParams = () => new URLSearchParams(screen.getByTestId("search").tex
 /** The traces page at the given search string. */
 const pageTree = (search: string) => (
     <ThemeProvider theme={createTheme()}>
-      <MemoryRouter initialEntries={[`/org/o/project/p/agents/a/environment/dev/traces${search}`]}>
+      <MemoryRouter initialEntries={[`/organizations/o/projects/p/agents/a/environment/dev/traces${search}`]}>
         <Routes>
           <Route
-            path="/org/:orgId/project/:projectId/agents/:agentId/environment/:envId/traces"
+            path="/organizations/:orgId/projects/:projectId/agents/:agentId/environment/:envId/traces"
             element={
               <>
                 <TracesComponent />
@@ -213,7 +219,7 @@ const statusButton = (name: string) =>
     name,
     hidden: true,
   });
-const filtersButton = () => screen.getByRole("button", { name: "Advanced Filters", hidden: true });
+const filtersButton = () => screen.getByRole("button", { name: "Advanced filters", hidden: true });
 const openFilters = () => fireEvent.click(filtersButton());
 const queryDrawer = () => screen.queryByRole("complementary", { name: "Advanced Filters" });
 const drawer = () => screen.getByRole("complementary", { name: "Advanced Filters" });
@@ -941,6 +947,7 @@ describe("TracesComponent columns and cap notice", () => {
   });
 
   it("sets the conversation filter from the column without opening the trace", () => {
+    track.mockClear();
     renderPage("?timeRange=1h");
 
     fireEvent.click(screen.getByRole("button", { name: "Filter by conversation conv-1" }));
@@ -949,6 +956,9 @@ describe("TracesComponent columns and cap notice", () => {
     expect(currentParams().get("timeRange")).toBe("1h");
     expect(currentParams().get("selectedTrace")).toBeNull();
     expect(lastFilters()).toEqual({ conversationId: "conv-1" });
+    expect(track.mock.calls.filter(([action]) => action === "filter_applied")).toEqual([
+      ["filter_applied", { page: "traces", filter: "conversationId" }],
+    ]);
   });
 
   it("shows the examine-cap banner only when the page was truncated", () => {
@@ -975,7 +985,7 @@ describe("TracesComponent columns and cap notice", () => {
         "The list stops here: the remaining traces are more than 1,000 traces into this time range. Narrow the time range to see more.",
       ),
     ).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Load More Traces" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Load more traces" })).not.toBeInTheDocument();
   });
 
   it("shows how far a filtered list searched in the row after the traces", () => {
@@ -995,7 +1005,9 @@ describe("TracesComponent columns and cap notice", () => {
 describe("TracesComponent export warning", () => {
   const LOOKED_BACK_TO = "2026-10-01T08:14:00Z";
   const SPANS_TEXT =
-    "Some traces have more than 10,000 spans. The file has the first 10,000 spans of each.";
+    "Some traces have more than 1,000 spans. The file has the first 1,000 spans of each.";
+  const OMITTED_TEXT =
+    "The export holds at most 50,000 spans, so some traces were left out. Narrow the time range to export the rest.";
   const FAILED_3_TEXT =
     "3 traces couldn't be read, so the file may be missing them. Export again to retry.";
   const exportTraces = vi.fn<(params: unknown) => Promise<TraceExportResponse>>();
@@ -1062,6 +1074,35 @@ describe("TracesComponent export warning", () => {
     expect(createObjectURL).toHaveBeenCalledTimes(1);
   });
 
+  it.each([
+    { filter: "", spansTruncated: false },
+    { filter: "", spansTruncated: true },
+    { filter: "?status=error", spansTruncated: false },
+    { filter: "?status=error", spansTruncated: true },
+  ])("warns about every truncated export: $filter $spansTruncated", async ({ filter, spansTruncated }) => {
+    exportTraces.mockResolvedValue(exportResponse({ truncated: true, spansTruncated }));
+    renderPage(filter);
+
+    clickExport();
+
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    expect(createObjectURL).toHaveBeenCalledTimes(1);
+  });
+
+  it("says an unfiltered export stopped early", async () => {
+    exportTraces.mockResolvedValue(exportResponse({ truncated: true }));
+    renderPage();
+
+    clickExport();
+
+    expect(
+      await screen.findByText(
+        "The export stopped before the end of the time range. Narrow the time range to export the rest.",
+      ),
+    ).toBeInTheDocument();
+    expect(createObjectURL).toHaveBeenCalledTimes(1);
+  });
+
   it("says spans were cut, without a search line when no filter is set", async () => {
     exportTraces.mockResolvedValue(exportResponse({ truncated: true, spansTruncated: true }));
     renderPage();
@@ -1082,6 +1123,49 @@ describe("TracesComponent export warning", () => {
     clickExport();
 
     expect(await screen.findByText(SPANS_TEXT)).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        `The search may also have stopped early: it searched as far as ${formatStartTime(LOOKED_BACK_TO)}.`,
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/export stopped before/)).not.toBeInTheDocument();
+    expect(createObjectURL).toHaveBeenCalledTimes(1);
+  });
+
+  it("says traces were left out when the span budget ran out", async () => {
+    exportTraces.mockResolvedValue(exportResponse({ truncated: true, tracesOmitted: true }));
+    renderPage();
+
+    clickExport();
+
+    expect(await screen.findByText(OMITTED_TEXT)).toBeInTheDocument();
+    expect(screen.queryByText(SPANS_TEXT)).not.toBeInTheDocument();
+    expect(screen.queryByText(/stopped/)).not.toBeInTheDocument();
+    expect(createObjectURL).toHaveBeenCalledTimes(1);
+  });
+
+  it("says both that spans were cut and that traces were left out", async () => {
+    exportTraces.mockResolvedValue(
+      exportResponse({ truncated: true, tracesOmitted: true, spansTruncated: true }),
+    );
+    renderPage();
+
+    clickExport();
+
+    expect(await screen.findByText(SPANS_TEXT)).toBeInTheDocument();
+    expect(screen.getByText(OMITTED_TEXT)).toBeInTheDocument();
+    expect(createObjectURL).toHaveBeenCalledTimes(1);
+  });
+
+  it("says traces were left out and the search may also have stopped early with a filter set", async () => {
+    exportTraces.mockResolvedValue(
+      exportResponse({ truncated: true, tracesOmitted: true, lookedBackTo: LOOKED_BACK_TO }),
+    );
+    renderPage("?status=error");
+
+    clickExport();
+
+    expect(await screen.findByText(OMITTED_TEXT)).toBeInTheDocument();
     expect(
       screen.getByText(
         `The search may also have stopped early: it searched as far as ${formatStartTime(LOOKED_BACK_TO)}.`,
@@ -1205,7 +1289,7 @@ describe("TracesComponent export warning", () => {
 });
 
 describe("TracesComponent infinite scroll", () => {
-  const loadMoreButton = () => screen.queryByRole("button", { name: "Load More Traces" });
+  const loadMoreButton = () => screen.queryByRole("button", { name: "Load more traces" });
   // Lets a resolved loadMore result reach the table.
   const settleLoad = () => act(async () => {});
 
