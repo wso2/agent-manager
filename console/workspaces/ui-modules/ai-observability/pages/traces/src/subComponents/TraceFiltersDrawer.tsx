@@ -201,9 +201,9 @@ export const TraceFiltersDrawer: React.FC<TraceFiltersDrawerProps> = ({
   onClose,
 }) => {
   const valid = isDraftValid(draft);
-  /** Applies the draft unless a custom value is invalid. */
+  /** Applies the draft unless a custom value is invalid, checked now as the 14-day limit moves. */
   const submit = () => {
-    if (valid) onApply();
+    if (isDraftValid(draft)) onApply();
   };
   const sectionProps = { draft, onDraftChange, onSubmit: submit };
 

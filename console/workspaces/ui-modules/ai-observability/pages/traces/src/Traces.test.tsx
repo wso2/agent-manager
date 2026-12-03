@@ -20,6 +20,7 @@ import { useEffect } from "react";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
+import { format } from "date-fns";
 import { ThemeProvider, createTheme } from "@wso2/oxygen-ui";
 import type {
   TraceExportResponse,
@@ -755,6 +756,22 @@ describe("TracesComponent status and time in the panel", () => {
       END.toISOString(),
     ]);
     expect(timeChip().title).toMatch(/10:00.* – .*11:30/);
+  });
+
+  it("rechecks the 14-day limit when Filter is clicked, not only when the panel renders", () => {
+    renderPage("?timeRange=1h");
+
+    openFilters();
+    pickPill("Time range", "Custom");
+    const justInside = new Date(NOW.getTime() - 14 * 24 * 60 * 60 * 1000 + 60_000);
+    setTime("Start", format(justInside, "MM/dd/yyyy hh:mm aa"));
+    expect(applyButton()).toBeEnabled();
+
+    // Two minutes on, the start is past the limit, though nothing has rendered since.
+    vi.setSystemTime(new Date(NOW.getTime() + 2 * 60_000));
+    applyFilters();
+    expect(currentParams().toString()).toBe("timeRange=1h");
+    expect(queryDrawer()).toBeInTheDocument();
   });
 
   it("shows a time chip always, with an × off the default hour that resets it", () => {
