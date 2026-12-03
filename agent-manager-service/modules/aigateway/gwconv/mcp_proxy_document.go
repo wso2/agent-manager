@@ -53,16 +53,15 @@ func MCPProxyDocument(dto *gwmodels.MCPProxyDTO) (gwspec.McpProxyDocument, error
 		Kind:       KindMcpProxy,
 		Metadata:   meta,
 		Spec:       spec,
-		Status:     mcpProxyStatus(dto.CreatedBy, dto.UpdatedAt),
+		Status:     mcpProxyStatus(dto.CreatedBy, dto.UpdatedAt, dto.Origin),
 	}, nil
 }
 
-// mcpProxyStatus reports who created a proxy and when it last changed, or nothing when neither is known.
-func mcpProxyStatus(createdBy *string, updated *time.Time) *gwspec.DocumentStatus {
-	if createdBy == nil && updated == nil {
-		return nil
-	}
-	return &gwspec.DocumentStatus{CreatedBy: createdBy, UpdateTimestamp: updated}
+// mcpProxyStatus reports who created a proxy, when it last changed and where it was created.
+func mcpProxyStatus(createdBy *string, updated *time.Time, origin string) *gwspec.DocumentStatus {
+	status := &gwspec.DocumentStatus{CreatedBy: createdBy, UpdateTimestamp: updated}
+	status.Origin, status.ReadOnly = originFields(origin)
+	return status
 }
 
 // mcpProxySpecOf bridges the flat body into the document spec through JSON: both are generated
@@ -129,7 +128,7 @@ func mcpProxyListItemDocument(item gwmodels.MCPProxyListItem) (gwspec.McpProxyDo
 		Kind:       KindMcpProxy,
 		Metadata:   meta,
 		Spec:       spec,
-		Status:     mcpProxyStatus(item.CreatedBy, item.UpdatedAt),
+		Status:     mcpProxyStatus(item.CreatedBy, item.UpdatedAt, item.Origin),
 	}, nil
 }
 

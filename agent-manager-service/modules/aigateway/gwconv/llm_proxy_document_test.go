@@ -203,3 +203,26 @@ func TestAllFailed(t *testing.T) {
 	require.False(t, AllFailed([]gwmodels.GatewayDeploymentResult{failed, took}), "a partial failure is a warning")
 	require.False(t, AllFailed([]gwmodels.GatewayDeploymentResult{took}))
 }
+
+func TestLLMProxyDocumentOrigin(t *testing.T) {
+	for name, tc := range map[string]struct {
+		origin   string
+		want     string
+		readOnly bool
+	}{
+		"gateway":       {gwmodels.OriginGatewayAPI, "gateway_api", true},
+		"control plane": {gwmodels.OriginControlPlane, "control_plane", false},
+		"unset":         {"", "control_plane", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			model := &gwmodels.LLMProxy{UUID: uuid.New(), Handle: "px", Origin: tc.origin}
+			doc, err := LLMProxyDocument(model, "p", "openai", nil)
+			require.NoError(t, err)
+			require.NotNil(t, doc.Status)
+			require.NotNil(t, doc.Status.Origin)
+			require.Equal(t, tc.want, *doc.Status.Origin)
+			require.NotNil(t, doc.Status.ReadOnly)
+			require.Equal(t, tc.readOnly, *doc.Status.ReadOnly)
+		})
+	}
+}

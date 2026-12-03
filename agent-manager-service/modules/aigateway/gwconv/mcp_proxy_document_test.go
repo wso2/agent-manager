@@ -313,3 +313,38 @@ func TestMCPProxyFromDocumentRejectsASpecTheBodyCannotTake(t *testing.T) {
 		map[string]any{"displayName": "GitHub MCP", "version": "v1.0", "gateways": "not-a-list"}))
 	require.ErrorIs(t, err, gwconv.ErrDocument)
 }
+
+func TestMCPProxyDocumentOrigin(t *testing.T) {
+	for name, tc := range map[string]struct {
+		origin   string
+		want     string
+		readOnly bool
+	}{
+		"gateway":       {gwmodels.OriginGatewayAPI, "gateway_api", true},
+		"control plane": {gwmodels.OriginControlPlane, "control_plane", false},
+		"unset":         {"", "control_plane", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dto := mcpProxy()
+			dto.Origin = tc.origin
+			doc, err := gwconv.MCPProxyDocument(dto)
+			require.NoError(t, err)
+			require.NotNil(t, doc.Status)
+			require.NotNil(t, doc.Status.Origin)
+			assert.Equal(t, tc.want, *doc.Status.Origin)
+			require.NotNil(t, doc.Status.ReadOnly)
+			assert.Equal(t, tc.readOnly, *doc.Status.ReadOnly)
+
+			out, err := gwconv.MCPProxyList(&gwmodels.MCPProxyListResponse{
+				List: []gwmodels.MCPProxyListItem{{ID: ptr("github-mcp"), Name: ptr("GitHub MCP"), Origin: tc.origin}},
+			})
+			require.NoError(t, err)
+			row := out.List[0].Status
+			require.NotNil(t, row)
+			require.NotNil(t, row.Origin)
+			assert.Equal(t, tc.want, *row.Origin)
+			require.NotNil(t, row.ReadOnly)
+			assert.Equal(t, tc.readOnly, *row.ReadOnly)
+		})
+	}
+}

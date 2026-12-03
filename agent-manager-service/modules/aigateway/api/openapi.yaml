@@ -8648,6 +8648,17 @@ components:
           format: date-time
           readOnly: true
           description: When the resource last changed.
+        origin:
+          type: string
+          enum:
+            - control_plane
+            - gateway_api
+          readOnly: true
+          description: "Where the resource was created: in Agent Manager, or on a gateway that pushed it."
+        readOnly:
+          type: boolean
+          readOnly: true
+          description: True when a gateway created the resource and manages its runtime configuration.
 
     ResourceStatus:
       additionalProperties: true
@@ -8665,6 +8676,17 @@ components:
           format: date-time
           readOnly: true
           description: When the resource last changed.
+        origin:
+          type: string
+          enum:
+            - control_plane
+            - gateway_api
+          readOnly: true
+          description: "Where the resource was created: in Agent Manager, or on a gateway that pushed it."
+        readOnly:
+          type: boolean
+          readOnly: true
+          description: True when a gateway created the resource and manages its runtime configuration.
         deployedAt:
           description: When the resource was last successfully placed on any gateway. Distinct from status.updateTimestamp, which tracks spec edits.
           format: date-time

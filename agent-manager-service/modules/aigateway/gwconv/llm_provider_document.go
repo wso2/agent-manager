@@ -89,23 +89,23 @@ func LLMProviderDocument(
 		Kind:       KindLlmProvider,
 		Metadata:   meta,
 		Spec:       spec,
-		Status:     resourceStatus(placement, model.CreatedBy, model.Artifact.UpdatedAt),
+		Status:     resourceStatus(placement, model.CreatedBy, model.Artifact.UpdatedAt, model.Artifact.Origin),
 	}, nil
 }
 
 // resourceStatus renders one entry per gateway, replacing v1's single status string plus flat ID
-// list, which could not say which gateway had failed. nil means "not reported" and leaves status
-// absent; an empty array means "reported, placed nowhere".
+// list, which could not say which gateway had failed. A nil placement means "not reported" and
+// leaves status.gateways absent; an empty array means "reported, placed nowhere".
 //
-// It also carries who created the resource and when it last changed, which are server-written facts and so live in
-// status, not in metadata.
-func resourceStatus(placement []gwmodels.DeploymentSummary, createdBy string, updated time.Time) *gwspec.ResourceStatus {
+// It also carries who created the resource, when it last changed and where it was created, which are
+// server-written facts and so live in status, not in metadata.
+func resourceStatus(
+	placement []gwmodels.DeploymentSummary, createdBy string, updated time.Time, origin string,
+) *gwspec.ResourceStatus {
 	status := &gwspec.ResourceStatus{}
 	status.CreatedBy, status.UpdateTimestamp = auditFields(createdBy, updated)
+	status.Origin, status.ReadOnly = originFields(origin)
 	if placement == nil {
-		if status.CreatedBy == nil && status.UpdateTimestamp == nil {
-			return nil
-		}
 		return status
 	}
 	gateways := make([]gwspec.DeploymentSummary, 0, len(placement))
@@ -136,6 +136,16 @@ func auditFields(createdBy string, updated time.Time) (*string, *time.Time) {
 		at = &updated
 	}
 	return by, at
+}
+
+// originFields returns where a resource was created and whether a gateway manages its runtime; an
+// origin never read from the database is Agent Manager's own.
+func originFields(origin string) (*string, *bool) {
+	o, readOnly := gwmodels.OriginControlPlane, false
+	if origin == gwmodels.OriginGatewayAPI {
+		o, readOnly = gwmodels.OriginGatewayAPI, true
+	}
+	return &o, &readOnly
 }
 
 // PlacementWarnings names each gateway a placement change could not reach, for status.warnings.

@@ -91,7 +91,9 @@ func TestImportRouteImportsProvider(t *testing.T) {
 	require.Equal(t, 1, resp.Success, "%+v", resp)
 	id := resp.Artifacts[dpid].ID
 	require.NotEmpty(t, id, "%+v", resp.Artifacts[dpid])
-	expect(t, a.do(http.MethodGet, "/llm-providers/"+id, nil), http.StatusOK)
+	got := expect(t, a.do(http.MethodGet, "/llm-providers/"+id, nil), http.StatusOK)
+	status, _ := got["status"].(map[string]any)
+	assert.Equal(t, true, status["readOnly"], "body: %v", got)
 }
 
 func TestImportRouteNeedsKey(t *testing.T) {

@@ -568,3 +568,27 @@ func TestUpdateFromDocumentRefusesABadDocument(t *testing.T) {
 		})
 	}
 }
+
+func TestLLMProviderDocumentOrigin(t *testing.T) {
+	for name, tc := range map[string]struct {
+		origin   string
+		want     string
+		readOnly bool
+	}{
+		"gateway":       {gwmodels.OriginGatewayAPI, "gateway_api", true},
+		"control plane": {gwmodels.OriginControlPlane, "control_plane", false},
+		"unset":         {"", "control_plane", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			model := provider()
+			model.Artifact.Origin = tc.origin
+			doc, err := gwconv.LLMProviderDocument(model, nil)
+			require.NoError(t, err)
+			require.NotNil(t, doc.Status)
+			require.NotNil(t, doc.Status.Origin)
+			assert.Equal(t, tc.want, *doc.Status.Origin)
+			require.NotNil(t, doc.Status.ReadOnly)
+			assert.Equal(t, tc.readOnly, *doc.Status.ReadOnly)
+		})
+	}
+}
