@@ -27,8 +27,9 @@ wire: ## Run wire code gen.
 	@echo "Wire code gen done"
 
 .PHONY: schema
-schema: ## Render db_migrations/schema/lite.yaml into the per-database baseline migrations.
+schema: ## Render the schema files into the per-database migrations, then the PostgreSQL schema file.
 	@go run ./db_migrations/schema/cmd/schemagen
+	@go run ./cmd/gen-postgres-schema ../deployments/standalone/db/postgres/schema.sql
 
 .PHONY: codegen
 config-docs: ## Write the configuration reference (docs/amp-lite/configuration.md).
