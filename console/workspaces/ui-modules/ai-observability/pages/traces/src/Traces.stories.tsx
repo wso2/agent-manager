@@ -59,8 +59,6 @@ interface FilteredTracesProps {
   hasMore?: boolean;
   isLoadingMore?: boolean;
   loadError?: Error | null;
-  truncated?: boolean;
-  lookedBackTo?: string;
 }
 
 // The filter bar over the list, with filters held in local state instead of the URL.
@@ -71,8 +69,6 @@ function FilteredTraces({
   hasMore,
   isLoadingMore,
   loadError,
-  truncated,
-  lookedBackTo,
 }: FilteredTracesProps) {
   const [filters, setFilters] = useState(initialFilters);
   const [open, setOpen] = useState(initialOpen);
@@ -91,8 +87,6 @@ function FilteredTraces({
         isLoadingMore={isLoadingMore}
         loadError={loadError}
         hasActiveFilters={Object.keys(filters).length > 0}
-        truncated={truncated}
-        lookedBackTo={lookedBackTo}
         onTraceSelect={() => setOpen(false)}
         onLoadMore={async () => undefined}
         onConversationSelect={(conversationId) => setFilters({ ...filters, conversationId })}
@@ -178,7 +172,6 @@ export const PausedOnEmptyFilteredPage: Story = {
     initialFilters: { status: 'error', minSpanCount: 50 },
     traces: [],
     hasMore: true,
-    lookedBackTo: '2026-10-01T08:14:00Z',
   },
 };
 
@@ -188,15 +181,5 @@ export const LoadError: Story = {
     traces: sampleTraces,
     hasMore: true,
     loadError: new Error('upstream timeout'),
-  },
-};
-
-export const CapNotice: Story = {
-  args: {
-    initialFilters: { status: 'error' },
-    traces: sampleTraces,
-    hasMore: true,
-    truncated: true,
-    lookedBackTo: '2026-10-01T08:14:00Z',
   },
 };

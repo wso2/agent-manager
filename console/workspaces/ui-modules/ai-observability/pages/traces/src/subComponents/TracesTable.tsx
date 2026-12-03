@@ -54,7 +54,6 @@ interface TracesTableProps {
   hasActiveFilters?: boolean;
   // Optional columns to show; the rest are always shown.
   visibleColumns?: TraceColumn[];
-  lookedBackTo?: string;
   // The last loadMore failed; auto-loading stops until Retry.
   loadError?: Error | null;
   // Resolves to whether the page added rows, or undefined if the list moved on.
@@ -214,7 +213,6 @@ export function TracesTable({
   hasMore = false,
   hasActiveFilters = false,
   visibleColumns = DEFAULT_TRACE_COLUMNS,
-  lookedBackTo,
   loadError,
   onLoadMore,
   onConversationSelect,
@@ -269,7 +267,7 @@ export function TracesTable({
     return () => observer.disconnect();
   }, [sentinel, autoLoad, loadMore]);
 
-  const showMoreRow = hasMore || isLoadingMore || (hasActiveFilters && !!lookedBackTo);
+  const showMoreRow = hasMore || isLoadingMore;
 
   // Spinner, Retry after an error, or a Load More button when auto-loading is off.
   const moreStatus = (manual: boolean) => (
@@ -290,11 +288,6 @@ export function TracesTable({
           Load more traces
         </Button>
       ) : null}
-      {hasActiveFilters && lookedBackTo && (
-        <Typography variant="caption" color="text.secondary">
-          Searched as far as {formatStartTime(lookedBackTo)}
-        </Typography>
-      )}
     </Stack>
   );
 

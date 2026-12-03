@@ -138,7 +138,7 @@ export function useTraceList(
       lastFetchedRangeRef.current = range;
 
       const res = await getTraceList({ ...scopeParams, ...range }, readToken);
-      // A filtered page can be empty yet still carry nextCursor and truncated.
+      // A filtered page can be empty yet still carry nextCursor.
       if (res.totalCount === 0) {
         return { ...res, traces: [], fetchedRange: range } as TraceListWithRange;
       }
@@ -218,8 +218,6 @@ export function useTraceList(
       return merged && {
         ...merged,
         nextCursor: response.nextCursor,
-        truncated: response.truncated,
-        lookedBackTo: response.lookedBackTo,
       };
     });
     return { nextCursor: response.nextCursor, added };
@@ -323,8 +321,6 @@ export function useTraceList(
     loadMore,
     fullLoad,
     hasMore: !!current?.nextCursor,
-    truncated: current?.truncated ?? false,
-    lookedBackTo: current?.lookedBackTo,
     isLoadingMore,
     loadError,
   };

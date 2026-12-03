@@ -62,10 +62,6 @@ export interface TraceOverview {
 export interface TraceListResponse {
   traces: TraceOverview[];
   totalCount: number;
-  /** How far back the server looked (RFC3339Nano). Display only, never a paging bound. */
-  lookedBackTo?: string;
-  /** True when a server cap stopped the request before the page filled. */
-  truncated?: boolean;
   /** Opaque cursor for the next page of the same window; absent when the window ran out. */
   nextCursor?: string;
 }
@@ -258,10 +254,6 @@ export interface FullTrace {
 export interface TraceExportResponse {
   traces: FullTrace[];
   totalCount: number;
-  /** How far a filtered export looked (RFC3339Nano); absent without filters. */
-  lookedBackTo?: string;
-  /** True when the search stopped before the end of the time range or spansTruncated is true. */
-  truncated?: boolean;
   /** True when an exported trace hit the 10,000 span cap and its spans were cut. */
   spansTruncated?: boolean;
   /** Traces left out of the file because they couldn't be read. */

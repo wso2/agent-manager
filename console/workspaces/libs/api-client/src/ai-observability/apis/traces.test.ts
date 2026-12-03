@@ -327,44 +327,23 @@ describe("module list responses", () => {
         limit: 1,
         total: 5,
         nextCursor: "c",
-        lookedBackTo: "2026-10-02T09:40:00Z",
-        truncated: true,
       },
     });
-    expect(got).toEqual({
-      traces: [trace],
-      totalCount: 5,
-      nextCursor: "c",
-      lookedBackTo: "2026-10-02T09:40:00Z",
-      truncated: true,
-    });
+    expect(got).toEqual({ traces: [trace], totalCount: 5, nextCursor: "c" });
   });
 
   it("counts the page when the total is unknown", () => {
     expect(toTraceList({ traces: [trace], pagination: { limit: 10 } }).totalCount).toBe(1);
   });
 
-  it.each([
-    [false, false, false],
-    [true, false, true],
-    [false, true, true],
-  ])("marks an export truncated=%s, spansTruncated=%s as %s", (truncated, spansTruncated, want) => {
-    // An untruncated search sends neither truncated nor lookedBackTo.
-    const lookedBackTo = truncated ? "2026-10-02T09:00:00Z" : undefined;
+  it.each([false, true])("reads an export with spansTruncated=%s", (spansTruncated) => {
     const got = toTraceExport({
       traces: [],
-      pagination: { limit: 100, total: 3, ...(truncated ? { lookedBackTo, truncated } : {}) },
+      pagination: { limit: 100, total: 3 },
       spansTruncated,
       failedTraceIds: ["x"],
     });
-    expect(got).toEqual({
-      traces: [],
-      totalCount: 3,
-      lookedBackTo,
-      truncated: want,
-      spansTruncated,
-      failedTraceIds: ["x"],
-    });
+    expect(got).toEqual({ traces: [], totalCount: 3, spansTruncated, failedTraceIds: ["x"] });
   });
 
   it("reads the span list", () => {

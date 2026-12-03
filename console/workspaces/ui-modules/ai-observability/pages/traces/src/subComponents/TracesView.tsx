@@ -18,7 +18,6 @@
 
 import React from "react";
 import type { TraceOverview } from "@agent-management-platform/types";
-import { Alert } from "@wso2/oxygen-ui";
 import type { TraceColumn } from "../traceColumns";
 import { TracesTable } from "./TracesTable";
 
@@ -30,9 +29,6 @@ export interface TracesViewProps {
   isLoadingMore?: boolean;
   hasMore?: boolean;
   hasActiveFilters?: boolean;
-  // The server stopped early: the examine cap with hasMore, the cursor depth cap without.
-  truncated?: boolean;
-  lookedBackTo?: string;
   loadError?: Error | null;
   visibleColumns?: TraceColumn[];
   sortOrder?: "asc" | "desc";
@@ -51,8 +47,6 @@ export const TracesView: React.FC<TracesViewProps> = ({
   isLoadingMore = false,
   hasMore = false,
   hasActiveFilters = false,
-  truncated = false,
-  lookedBackTo,
   loadError,
   visibleColumns,
   sortOrder,
@@ -63,13 +57,6 @@ export const TracesView: React.FC<TracesViewProps> = ({
 }) => {
   return (
     <>
-      {truncated && !isLoading && (
-        <Alert severity="info" sx={{ mb: 2 }}>
-          {hasMore
-            ? "Showing matches from the traces searched so far. Narrow the time range to see more."
-            : "The list stops here: the remaining traces are more than 1,000 traces into this time range. Narrow the time range to see more."}
-        </Alert>
-      )}
       <TracesTable
         isLoading={isLoading}
         traces={traces}
@@ -79,7 +66,6 @@ export const TracesView: React.FC<TracesViewProps> = ({
         hasMore={hasMore}
         hasActiveFilters={hasActiveFilters}
         visibleColumns={visibleColumns}
-        lookedBackTo={lookedBackTo}
         loadError={loadError}
         onLoadMore={onLoadMore}
         onConversationSelect={onConversationSelect}

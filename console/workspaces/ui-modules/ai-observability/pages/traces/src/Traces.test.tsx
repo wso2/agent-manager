@@ -74,7 +74,6 @@ import {
   withTraceFilters,
 } from "./traceFilters";
 import { parseTraceColumns } from "./traceColumns";
-import { formatStartTime } from "./traceTime";
 
 const mockUseTraceList = vi.mocked(useTraceList);
 
@@ -126,7 +125,7 @@ const lastFilters = () => mockUseTraceList.mock.lastCall?.[9]?.filters;
 // Each URL search the page showed, in order, so tests can count updates.
 const searchHistory: string[] = [];
 
-// Hook fields a test can override, such as truncated or hasMore.
+// Hook fields a test can override, such as hasMore.
 let hookOverrides: Record<string, unknown> = {};
 const loadMore = vi.fn();
 
@@ -175,8 +174,6 @@ beforeEach(() => {
     loadMore,
     isLoadingMore: false,
     hasMore: false,
-    truncated: false,
-    lookedBackTo: undefined,
     ...hookOverrides,
   }) as unknown as ReturnType<typeof useTraceList>);
 });
@@ -1036,50 +1033,9 @@ describe("TracesComponent columns and cap notice", () => {
     expect(currentParams().get("selectedTrace")).toBeNull();
     expect(lastFilters()).toEqual({ conversationId: "conv-1" });
   });
-
-  it("shows the examine-cap banner only when the page was truncated", () => {
-    const { unmount } = renderPage();
-    expect(screen.queryByText(/traces searched so far/)).not.toBeInTheDocument();
-    unmount();
-
-    hookOverrides = { truncated: true, hasMore: true };
-    renderPage("?status=error");
-    expect(
-      screen.getByText(
-        "Showing matches from the traces searched so far. Narrow the time range to see more.",
-      ),
-    ).toBeInTheDocument();
-  });
-
-  it("says the list stops here when truncated without a next page", () => {
-    hookOverrides = { truncated: true, hasMore: false };
-    renderPage("?status=error");
-
-    expect(screen.queryByText(/traces searched so far/)).not.toBeInTheDocument();
-    expect(
-      screen.getByText(
-        "The list stops here: the remaining traces are more than 1,000 traces into this time range. Narrow the time range to see more.",
-      ),
-    ).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Load more traces" })).not.toBeInTheDocument();
-  });
-
-  it("shows how far a filtered list searched in the row after the traces", () => {
-    hookOverrides = { hasMore: true, lookedBackTo: "2026-10-01T08:14:00Z" };
-    const { unmount } = renderPage();
-    expect(screen.queryByText(/Searched as far as/)).not.toBeInTheDocument();
-    unmount();
-
-    renderPage("?status=error");
-    const sentinelRow = screen.getByTestId("traces-sentinel").closest("tr")!;
-    expect(
-      within(sentinelRow).getByText(/^Searched as far as \d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/),
-    ).toBeInTheDocument();
-  });
 });
 
 describe("TracesComponent export warning", () => {
-  const LOOKED_BACK_TO = "2026-10-01T08:14:00Z";
   const SPANS_TEXT =
     "Some traces have more than 1,000 spans. The file has the first 1,000 spans of each.";
   const FAILED_3_TEXT =
@@ -1091,7 +1047,6 @@ describe("TracesComponent export warning", () => {
   const exportResponse = (extra: Partial<TraceExportResponse> = {}): TraceExportResponse => ({
     traces: [],
     totalCount: 0,
-    truncated: false,
     spansTruncated: false,
     ...extra,
   });
@@ -1113,72 +1068,18 @@ describe("TracesComponent export warning", () => {
     vi.useRealTimers();
   });
 
-  it("says a filtered export stopped early and how far it searched", async () => {
-    exportTraces.mockResolvedValue(
-      exportResponse({ truncated: true, lookedBackTo: LOOKED_BACK_TO }),
-    );
-    renderPage("?status=error");
-
-    clickExport();
-
-    expect(
-      await screen.findByText(
-        "The export stopped before the end of the time range. " +
-          `It searched as far as ${formatStartTime(LOOKED_BACK_TO)}. ` +
-          "Narrow the time range to export the rest.",
-      ),
-    ).toBeInTheDocument();
-    expect(formatStartTime(LOOKED_BACK_TO)).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/);
-    expect(exportTraces).toHaveBeenCalledWith(expect.objectContaining({ filters: { status: "error" } }));
-    expect(createObjectURL).toHaveBeenCalledTimes(1);
-    expect(screen.queryByText(SPANS_TEXT)).not.toBeInTheDocument();
-  });
-
-  it("leaves out how far it searched when lookedBackTo is missing", async () => {
-    exportTraces.mockResolvedValue(exportResponse({ truncated: true }));
-    renderPage("?status=error");
-
-    clickExport();
-
-    expect(
-      await screen.findByText(
-        "The export stopped before the end of the time range. Narrow the time range to export the rest.",
-      ),
-    ).toBeInTheDocument();
-    expect(createObjectURL).toHaveBeenCalledTimes(1);
-  });
-
-  it("says spans were cut, without a search line when no filter is set", async () => {
-    exportTraces.mockResolvedValue(exportResponse({ truncated: true, spansTruncated: true }));
+  it("says spans were cut", async () => {
+    exportTraces.mockResolvedValue(exportResponse({ spansTruncated: true }));
     renderPage();
 
     clickExport();
 
     expect(await screen.findByText(SPANS_TEXT)).toBeInTheDocument();
-    expect(screen.queryByText(/stopped/)).not.toBeInTheDocument();
-    expect(createObjectURL).toHaveBeenCalledTimes(1);
-  });
-
-  it("says spans were cut and the search may also have stopped early with a filter set", async () => {
-    exportTraces.mockResolvedValue(
-      exportResponse({ truncated: true, spansTruncated: true, lookedBackTo: LOOKED_BACK_TO }),
-    );
-    renderPage("?status=error");
-
-    clickExport();
-
-    expect(await screen.findByText(SPANS_TEXT)).toBeInTheDocument();
-    expect(
-      screen.getByText(
-        `The search may also have stopped early: it searched as far as ${formatStartTime(LOOKED_BACK_TO)}.`,
-      ),
-    ).toBeInTheDocument();
-    expect(screen.queryByText(/export stopped before/)).not.toBeInTheDocument();
     expect(createObjectURL).toHaveBeenCalledTimes(1);
   });
 
   it("shows no warning when the export is complete", async () => {
-    exportTraces.mockResolvedValue(exportResponse({ lookedBackTo: LOOKED_BACK_TO }));
+    exportTraces.mockResolvedValue(exportResponse());
     renderPage("?status=error");
 
     clickExport();
@@ -1189,7 +1090,7 @@ describe("TracesComponent export warning", () => {
 
   it("keeps the warning until it is closed", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
-    exportTraces.mockResolvedValue(exportResponse({ truncated: true, spansTruncated: true }));
+    exportTraces.mockResolvedValue(exportResponse({ spansTruncated: true }));
     renderPage();
 
     clickExport();
@@ -1207,7 +1108,7 @@ describe("TracesComponent export warning", () => {
   it("clears the warning when a new export starts", async () => {
     let finishSecond!: (resp: TraceExportResponse) => void;
     exportTraces
-      .mockResolvedValueOnce(exportResponse({ truncated: true, spansTruncated: true }))
+      .mockResolvedValueOnce(exportResponse({ spansTruncated: true }))
       .mockReturnValueOnce(new Promise((resolve) => (finishSecond = resolve)));
     renderPage();
 
@@ -1250,7 +1151,6 @@ describe("TracesComponent export warning", () => {
   it("stacks the unread line under the cut-spans line", async () => {
     exportTraces.mockResolvedValue(
       exportResponse({
-        truncated: true,
         spansTruncated: true,
         failedTraceIds: ["trace-1", "trace-2", "trace-3"],
       }),
@@ -1260,22 +1160,6 @@ describe("TracesComponent export warning", () => {
     clickExport();
 
     expect(await screen.findByText(SPANS_TEXT)).toBeInTheDocument();
-    expect(screen.getByText(FAILED_3_TEXT)).toBeInTheDocument();
-  });
-
-  it("stacks the unread line under the stopped-search line", async () => {
-    exportTraces.mockResolvedValue(
-      exportResponse({
-        truncated: true,
-        lookedBackTo: LOOKED_BACK_TO,
-        failedTraceIds: ["trace-1", "trace-2", "trace-3"],
-      }),
-    );
-    renderPage("?status=error");
-
-    clickExport();
-
-    expect(await screen.findByText(/^The export stopped before the end/)).toBeInTheDocument();
     expect(screen.getByText(FAILED_3_TEXT)).toBeInTheDocument();
   });
 

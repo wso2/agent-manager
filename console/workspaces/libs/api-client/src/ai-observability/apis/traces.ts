@@ -74,8 +74,6 @@ interface ModuleTracePagination {
   limit?: number;
   total?: number;
   nextCursor?: string;
-  lookedBackTo?: string;
-  truncated?: boolean;
 }
 
 interface ModuleTraceList {
@@ -102,8 +100,6 @@ export function toTraceList(body: ModuleTraceList): TraceListResponse {
   return {
     traces,
     totalCount: page.total ?? traces.length,
-    lookedBackTo: page.lookedBackTo,
-    truncated: page.truncated,
     nextCursor: page.nextCursor,
   };
 }
@@ -115,8 +111,6 @@ export function toTraceExport(body: ModuleTraceExport): TraceExportResponse {
   return {
     traces,
     totalCount: page.total ?? traces.length,
-    lookedBackTo: page.lookedBackTo,
-    truncated: !!page.truncated || !!body.spansTruncated,
     spansTruncated: body.spansTruncated,
     failedTraceIds: body.failedTraceIds,
   };

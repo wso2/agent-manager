@@ -236,22 +236,9 @@ describe("useTraceList cursor paging", () => {
     expect(mockList).toHaveBeenCalledTimes(1);
   });
 
-  it("treats truncated without nextCursor as no more pages", async () => {
-    mockList.mockResolvedValueOnce(page(
-      [trace("t1", "2026-10-02T09:50:00Z")],
-      { truncated: true, lookedBackTo: "2026-10-02T09:10:00.123456789Z" },
-    ));
-
-    const result = renderTraceList({ filters: { status: "error" } });
-    await waitFor(() => result.current.traceList?.traces.length === 1);
-    expect(result.current.hasMore).toBe(false);
-    expect(result.current.truncated).toBe(true);
-    expect(result.current.lookedBackTo).toBe("2026-10-02T09:10:00.123456789Z");
-  });
-
   it("can page on from an empty filtered first page", async () => {
     mockList
-      .mockResolvedValueOnce(page([], { truncated: true, nextCursor: "c1" }))
+      .mockResolvedValueOnce(page([], { nextCursor: "c1" }))
       .mockResolvedValueOnce(page([trace("t9", "2026-10-02T09:05:00Z")]));
 
     const result = renderTraceList({ filters: { model: "gpt-4o" } });
