@@ -25,6 +25,11 @@ AMP_IMAGE_REGISTRY="${AMP_IMAGE_REGISTRY:-$AMP_PUBLIC_IMAGE_REGISTRY}"
 # different script cannot disagree.
 AMP_REGISTRY_SECRET_NAME="${AMP_REGISTRY_SECRET_NAME:-wso2-registry-credentials}"
 
+# Namespace an install puts the pull Secret in. When a later run, such as
+# add-environment.sh, is given no credentials, it copies the Secret from here
+# instead of asking for the token again (see _amp_reuse_pull_secret).
+AMP_REGISTRY_SECRET_SOURCE_NAMESPACE="${AMP_REGISTRY_SECRET_SOURCE_NAMESPACE:-wso2-amp}"
+
 # amp_registry_host -> the registry hostname alone, without the organization.
 # `docker login`, the containerd configs: key and --docker-server all key on the
 # host; the organization belongs only in the image reference. Keeps any port.
@@ -171,15 +176,73 @@ amp_registry_helm_login() {
     chart_host="${chart_host#oci://}"
     chart_host="${chart_host%%/*}"
     [ "$chart_host" = "$(amp_registry_host)" ] || return 0
+    # With no credentials given, a helm that can already read the chart is signed
+    # in, so do not ask for the token again. HELM_CHART_REGISTRY names a chart
+    # only in add-environment.sh; elsewhere this check fails and signs in as before.
+    if ! _amp_registry_credentials_given \
+        && helm show chart "oci://${HELM_CHART_REGISTRY#oci://}" >/dev/null 2>&1; then
+        return 0
+    fi
     amp_registry_load_credentials || return 1
     printf '%s' "$AMP_REGISTRY_PASSWORD" \
         | helm registry login "$chart_host" --username "$AMP_REGISTRY_USERNAME" --password-stdin
 }
 
+# _amp_registry_credentials_given -> 0 when credentials were supplied without a
+# prompt: both variables, or a credentials file.
+_amp_registry_credentials_given() {
+    { [ -n "${AMP_REGISTRY_USERNAME:-}" ] && [ -n "${AMP_REGISTRY_PASSWORD:-}" ]; } \
+        || [ -n "${AMP_REGISTRY_CREDENTIALS_FILE:-}" ]
+}
+
+# _amp_secret_names_host <secret> <namespace> <host>
+# 0 when the Secret exists in the namespace and its docker config has an entry
+# for <host>. A Secret for another host would be ignored by the pull, so it does
+# not count.
+_amp_secret_names_host() {
+    kubectl get secret "$1" -n "$2" -o jsonpath='{.data.\.dockerconfigjson}' 2>/dev/null \
+        | base64 -d 2>/dev/null | grep -qF "\"$3\""
+}
+
+# _amp_reuse_pull_secret <secret> <host> <source-namespace> <namespace>...
+# For a run given no credentials: keeps the Secret where a namespace already has
+# one for <host>, and copies it from <source-namespace> where it does not, with
+# every key it holds. Returns non-zero when the source has none for <host>
+# either, and the caller then asks for credentials as before. Credentials that
+# are given always rewrite the Secrets, so rotating the token still works.
+_amp_reuse_pull_secret() {
+    local secret="$1" host="$2" src="$3" ns found type data
+    shift 3
+    for ns in "$@"; do
+        _amp_secret_names_host "$secret" "$ns" "$host" && continue
+        _amp_secret_names_host "$secret" "$src" "$host" || return 1
+        type="$(kubectl get secret "$secret" -n "$src" -o jsonpath='{.type}' 2>/dev/null)" || return 1
+        data="$(kubectl get secret "$secret" -n "$src" \
+            -o go-template='{{range $k, $v := .data}}  "{{$k}}": {{$v}}{{"\n"}}{{end}}' 2>/dev/null)" || return 1
+        [ -n "$type" ] && [ -n "$data" ] || return 1
+        # Create the namespace only when absent, as amp_create_pull_secret does below.
+        found="$(kubectl get namespace "$ns" --ignore-not-found -o name 2>/dev/null)" || return 1
+        if [ -z "$found" ]; then
+            kubectl create namespace "$ns" >/dev/null || return 1
+        fi
+        # The values go through stdin as base64, never through argv.
+        printf 'apiVersion: v1\nkind: Secret\nmetadata:\n  name: %s\ntype: %s\ndata:\n%s\n' \
+            "$secret" "$type" "$data" | kubectl apply -n "$ns" -f - >/dev/null || return 1
+        echo "ℹ️  Copied ${secret} from ${src} into ${ns}" >&2
+    done
+}
+
 # amp_create_pull_secret <namespace>...
 # Creates or updates the docker-registry Secret in each namespace. Idempotent,
 # so it is safe to re-run on an upgrade.
+# Given no credentials, it keeps or copies the Secret the install created
+# instead of asking for them.
 amp_create_pull_secret() {
+    if ! _amp_registry_credentials_given \
+        && _amp_reuse_pull_secret "$AMP_REGISTRY_SECRET_NAME" "$(amp_registry_host)" \
+            "$AMP_REGISTRY_SECRET_SOURCE_NAMESPACE" "$@"; then
+        return 0
+    fi
     amp_registry_load_credentials || return 1
     # Build the docker config here rather than letting kubectl take the token as
     # --docker-password: argv is readable by any user on the host through ps,
