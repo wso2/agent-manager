@@ -305,6 +305,11 @@ func (c *openChoreoClient) listComponentReleaseBindings(ctx context.Context, nam
 	if err != nil {
 		return nil, fmt.Errorf("failed to list release bindings: %w", err)
 	}
+	// The lookup serves request paths too, where ErrBadRequest becomes a 400 blaming the caller. The
+	// control plane refusing Agent Manager's own list is an internal failure, so only its reason is kept.
+	if listResp.JSON400 != nil {
+		return nil, fmt.Errorf("unexpected error: status 400: %s", listResp.JSON400.Error)
+	}
 	if listResp.StatusCode() != http.StatusOK {
 		return nil, handleErrorResponse(listResp.StatusCode(), ErrorResponses{
 			JSON401: listResp.JSON401,
