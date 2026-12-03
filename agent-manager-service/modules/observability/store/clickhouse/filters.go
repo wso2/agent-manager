@@ -243,7 +243,7 @@ func traceFilters(f store.TraceFilters, params map[string]string) (columns, havi
 		having = append(having, "tokens > 0 AND tokens >= {min_tokens:Int64}")
 	}
 	if f.Model != "" {
-		params["model"] = f.Model
+		params["model"] = strParam(f.Model)
 		having = append(having, "countIf("+isLLMLeaf+" AND "+containsParam(spanModel, "model")+") > 0")
 	}
 	if f.ConversationID != "" || f.MissingConversationID {
@@ -253,7 +253,7 @@ func traceFilters(f store.TraceFilters, params map[string]string) (columns, havi
 		having = append(having, "conversation = ''")
 	}
 	if f.ConversationID != "" {
-		params["conversation"] = f.ConversationID
+		params["conversation"] = strParam(f.ConversationID)
 		having = append(having, "conversation = {conversation:String}")
 	}
 	if f.Tool != "" || f.ToolError {
@@ -262,13 +262,13 @@ func traceFilters(f store.TraceFilters, params map[string]string) (columns, havi
 			cond += " AND " + spanError
 		}
 		if f.Tool != "" {
-			params["tool"] = f.Tool
+			params["tool"] = strParam(f.Tool)
 			cond += " AND " + containsParam(spanTool, "tool")
 		}
 		having = append(having, "countIf("+cond+") > 0")
 	}
 	if f.MCPServer != "" {
-		params["mcp_server"] = f.MCPServer
+		params["mcp_server"] = strParam(f.MCPServer)
 		having = append(having, "countIf("+containsParam(spanMCPServer, "mcp_server")+") > 0")
 	}
 	return columns, having

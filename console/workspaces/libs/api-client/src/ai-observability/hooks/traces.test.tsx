@@ -310,54 +310,17 @@ describe("useTraceList cursor paging", () => {
     expect(result.current.traceList?.traces.map((t) => t.traceId)).toEqual(["t9"]);
   });
 
-  it("fetches scores for the span of the returned page", async () => {
+  it("never calls the scores route, which observability-query doesn't have", async () => {
     mockList
       .mockResolvedValueOnce(page([trace("t1", "2026-10-02T09:50:00Z")], { nextCursor: "c1" }))
-      .mockResolvedValueOnce(page(
-        [trace("t2", "2026-10-02T09:40:00Z"), trace("t3", "2026-10-02T09:30:00Z")],
-      ));
-    mockScores.mockResolvedValue({
-      traces: [{ traceId: "t3", score: 0.5, totalCount: 1, skippedCount: 0 }],
-      totalCount: 1,
-    });
+      .mockResolvedValueOnce(page([trace("t2", "2026-10-02T09:40:00Z")]));
 
-    const result = renderTraceList();
+    const result = renderTraceList({ filters: { status: "error" } });
     await waitFor(() => result.current.traceList?.traces.length === 1);
     await act(() => result.current.loadMore());
 
-    expect(mockScores.mock.calls[1][0]).toMatchObject({
-      startTime: "2026-10-02T09:29:59.000Z",
-      endTime: "2026-10-02T09:40:01.000Z",
-      limit: 100,
-    });
-    const t3 = result.current.traceList?.traces.find((t) => t.traceId === "t3");
-    expect(t3?.score).toEqual({ score: 0.5, totalCount: 1, skippedCount: 0 });
-  });
-
-  it("pages through scores until every trace on a filtered page is found", async () => {
-    mockList.mockResolvedValueOnce(page(
-      [trace("t1", "2026-10-02T09:50:00Z"), trace("t2", "2026-10-02T09:10:00Z")],
-    ));
-    const others = Array.from({ length: 100 }, (_, i) => (
-      { traceId: `other${i}`, score: 0.1, totalCount: 1, skippedCount: 0 }
-    ));
-    mockScores
-      .mockResolvedValueOnce({
-        traces: [{ traceId: "t1", score: 0.9, totalCount: 1, skippedCount: 0 }, ...others.slice(1)],
-        totalCount: 200,
-      })
-      .mockResolvedValueOnce({
-        traces: [...others.slice(0, 99), { traceId: "t2", score: 0.2, totalCount: 1, skippedCount: 0 }],
-        totalCount: 200,
-      });
-
-    const result = renderTraceList({ filters: { status: "error" } });
-    await waitFor(() => result.current.traceList?.traces.length === 2);
-
-    expect(mockScores).toHaveBeenCalledTimes(2);
-    expect(mockScores.mock.calls[0][0]).toMatchObject({ limit: 100, offset: 0 });
-    expect(mockScores.mock.calls[1][0]).toMatchObject({ limit: 100, offset: 100 });
-    expect(result.current.traceList?.traces.map((t) => t.score?.score)).toEqual([0.9, 0.2]);
+    expect(result.current.traceList?.traces.map((t) => t.traceId)).toEqual(["t1", "t2"]);
+    expect(mockScores).not.toHaveBeenCalled();
   });
 
   it("sets loadError on a failed loadMore and clears it when the next loadMore starts", async () => {

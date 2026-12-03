@@ -452,3 +452,19 @@ func TestUnencodableSpanIsA500(t *testing.T) {
 		t.Errorf("getSpan of an unencodable span = %d %q, want a JSON 500", w.Code, w.Body.String())
 	}
 }
+
+// A span's shown kind ignores white space around its name.
+func TestSpanKindTrimsWhiteSpace(t *testing.T) {
+	for name, want := range map[string]string{
+		"openai.chat\n":    store.KindLLM,
+		"\tinvoke_agent x": store.KindAgent,
+		" chat gpt-4o ":    store.KindLLM,
+	} {
+		if got := toSpan("t", store.SpanDetails{SpanName: name}).AmpAttributes.Kind; got != want {
+			t.Errorf("kind of %q = %q, want %q", name, got, want)
+		}
+		if got := overview(store.Trace{RootSpanName: name}).RootSpanKind; got != want {
+			t.Errorf("root kind of %q = %q, want %q", name, got, want)
+		}
+	}
+}

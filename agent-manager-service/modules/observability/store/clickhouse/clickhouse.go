@@ -84,18 +84,18 @@ func databaseOr(db string) string {
 // scopeFilter is the WHERE clause for a Scope: always the org, and the
 // project, agent and environment when set.
 func scopeFilter(sc store.Scope, params map[string]string) string {
-	params["org"] = sc.OrgID
+	params["org"] = strParam(sc.OrgID)
 	where := "org_id = {org:String}"
 	if sc.ProjectID != "" {
-		params["project"] = sc.ProjectID
+		params["project"] = strParam(sc.ProjectID)
 		where += " AND project_id = {project:String}"
 	}
 	if sc.AgentID != "" {
-		params["agent"] = sc.AgentID
+		params["agent"] = strParam(sc.AgentID)
 		where += " AND agent_id = {agent:String}"
 	}
 	if sc.EnvironmentID != "" {
-		params["env"] = sc.EnvironmentID
+		params["env"] = strParam(sc.EnvironmentID)
 		where += " AND ResourceAttributes['" + AttrEnvironmentID + "'] = {env:String}"
 	}
 	return where
@@ -138,6 +138,15 @@ func spanWindow(from, to time.Time, params map[string]string) (where string, emp
 	// Widening a window that is not empty never empties it.
 	from, to = store.TraceBounds(from, to)
 	return windowFilter(from, to, params)
+}
+
+// paramEscaper escapes what ClickHouse's escaped format, in which it reads
+// query parameters, would otherwise decode or refuse.
+var paramEscaper = strings.NewReplacer(`\`, `\\`, "\t", `\t`, "\n", `\n`, "\r", `\r`)
+
+// strParam is v as a String query parameter.
+func strParam(v string) string {
+	return paramEscaper.Replace(v)
 }
 
 // arrayParam is vs as an Array(String) query parameter.
@@ -198,7 +207,7 @@ func (s *Store) QueryTraces(ctx context.Context, sc store.Scope, q store.TraceQu
 		if err != nil {
 			return nil, err
 		}
-		params["after_ns"], params["after_id"] = strconv.FormatInt(k.StartNs, 10), k.TraceID
+		params["after_ns"], params["after_id"] = strconv.FormatInt(k.StartNs, 10), strParam(k.TraceID)
 		cmp := "<"
 		if order == "asc" {
 			cmp = ">"
@@ -430,7 +439,7 @@ func (s *Store) QueryTraceSpans(ctx context.Context, sc store.Scope, traceID str
 	if err := sc.Validate(); err != nil {
 		return nil, err
 	}
-	params := map[string]string{"trace": traceID}
+	params := map[string]string{"trace": strParam(traceID)}
 	window, empty := spanWindow(q.StartTime, q.EndTime, params)
 	if empty {
 		return &store.SpanPage{Spans: []store.Span{}}, nil
@@ -514,7 +523,7 @@ func (s *Store) GetSpanDetails(ctx context.Context, sc store.Scope, traceID, spa
 	if err := sc.Validate(); err != nil {
 		return nil, err
 	}
-	params := map[string]string{"trace": traceID, "span": spanID}
+	params := map[string]string{"trace": strParam(traceID), "span": strParam(spanID)}
 	where := scopeFilter(sc, params) + " AND TraceId = {trace:String} AND SpanId = {span:String}"
 	sql := "SELECT " + spanColumns + ", SpanAttributes, ResourceAttributes FROM " + Table +
 		" WHERE " + where + " LIMIT 1"
@@ -572,7 +581,7 @@ func (s *Store) DeleteAgent(ctx context.Context, orgID, agentID string) error {
 		return ErrMissingAgent
 	}
 	return s.c.exec(ctx, "DELETE FROM "+Table+" WHERE org_id = {org:String} AND agent_id = {agent:String}",
-		map[string]string{"org": orgID, "agent": agentID})
+		map[string]string{"org": strParam(orgID), "agent": strParam(agentID)})
 }
 
 func toAny(m map[string]string) map[string]any {
