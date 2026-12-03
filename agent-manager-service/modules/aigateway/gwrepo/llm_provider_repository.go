@@ -56,6 +56,8 @@ type LLMProviderRepository interface {
 	// inserts the dependent row (e.g. a proxy), so the check and the insert are
 	// atomic with MarkDeleting's row-locking UPDATE — see LLMProxyRepo.Create.
 	IsDeletingForUpdate(ctx context.Context, tx *gorm.DB, providerUUID uuid.UUID) (bool, error)
+	// WithTx returns the repository bound to tx.
+	WithTx(tx *gorm.DB) LLMProviderRepository
 }
 
 // LLMProviderRepo implements LLMProviderRepository using GORM
@@ -73,6 +75,11 @@ func NewLLMProviderRepo(db *gorm.DB, secrets modkit.Secrets) LLMProviderReposito
 		artifactRepo: NewArtifactRepo(db, nil),
 		secrets:      secrets,
 	}
+}
+
+// WithTx returns the repository bound to tx.
+func (r *LLMProviderRepo) WithTx(tx *gorm.DB) LLMProviderRepository {
+	return &LLMProviderRepo{db: tx, artifactRepo: r.artifactRepo.WithTx(tx), secrets: r.secrets}
 }
 
 // providerAuth is the provider's main upstream auth, the one credential it stores.

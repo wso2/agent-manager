@@ -20,9 +20,11 @@ package gwrepo
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
 
 	"github.com/wso2/agent-manager/agent-manager-service/db"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
@@ -172,4 +174,31 @@ func TestLLMProviderRepo_Update_EmptyNameLeavesArtifactNameUnchanged(t *testing.
 	var artifact gwmodels.Artifact
 	require.NoError(t, gdb.First(&artifact, "id = ?", provider.UUID).Error)
 	require.Equal(t, "Keep This Name", artifact.Name)
+}
+
+// WithTx binds every read and write to the transaction, so a rolled-back create and update leave nothing.
+func TestLLMProviderRepo_WithTx(t *testing.T) {
+	gdb := db.GetDB()
+	secrets := gwtest.NewSecrets()
+	repo := NewLLMProviderRepo(gdb, secrets)
+	orgUUID := newOrg(t)
+	rollback := errors.New("roll back")
+	provider := &gwmodels.LLMProvider{
+		TemplateHandle: "openai",
+		Configuration:  gwmodels.LLMProviderConfig{Name: "In tx", Handle: "in-tx", Version: "v1.0", Template: "openai"},
+	}
+
+	err := gdb.Transaction(func(tx *gorm.DB) error {
+		inTx := repo.WithTx(tx)
+		require.NoError(t, inTx.Create(tx, provider, "in-tx", "In tx", "v1.0", orgUUID))
+		stored, err := inTx.GetByUUID(provider.UUID.String(), orgUUID)
+		require.NoError(t, err)
+		stored.Description = "updated in tx"
+		require.NoError(t, inTx.Update(context.Background(), stored, provider.UUID.String(), orgUUID))
+		return rollback
+	})
+
+	require.ErrorIs(t, err, rollback)
+	_, err = repo.GetByUUID(provider.UUID.String(), orgUUID)
+	require.ErrorIs(t, err, gorm.ErrRecordNotFound)
 }
