@@ -43,6 +43,7 @@ const state = vi.hoisted(() => ({
 }));
 
 vi.mock("@agent-management-platform/views", () => ({
+  GatewayManagedNotice: ({ message }: { message: string }) => <div role="note">{message}</div>,
   StateNotice: ({ title, description }: { title: string; description: string }) => (
     <div>
       <p>{title}</p>
@@ -94,10 +95,10 @@ const allPolicies: MCPProxyPolicy[] = [
   { name: "subscription-tool-ratelimit", version: "v1" },
 ];
 
-const renderTab = (p: MCPProxy, onSave = vi.fn()) =>
+const renderTab = (p: MCPProxy, onSave = vi.fn(), readOnly = false) =>
   render(
     <MemoryRouter>
-      <MCPProxySubscriptionPlansTab proxy={p} orgName="default" onSave={onSave} isSaving={false} />
+      <MCPProxySubscriptionPlansTab proxy={p} orgName="default" onSave={onSave} isSaving={false} readOnly={readOnly} />
     </MemoryRouter>,
   );
 
@@ -327,5 +328,31 @@ describe("MCPProxySubscriptionPlansTab", () => {
     fireEvent.mouseEnter(within(gold).getByText("Gold"));
     fireEvent.mouseEnter(within(gold).getByText("For production agents"));
     expect(gold).toBeInTheDocument();
+  });
+
+  const managed =
+    "Subscription plans are enforced by the gateway that created this MCP server and are read-only here.";
+
+  it("locks the plans of a server created on a gateway", () => {
+    renderTab(proxy(["gold"], allPolicies), vi.fn(), true);
+
+    expect(screen.getByText(managed)).toBeInTheDocument();
+    const gold = screen.getByRole("checkbox", { name: "Gold" });
+    fireEvent.click(gold);
+    expect(gold).toHaveAttribute("aria-checked", "true");
+    expect(gold).toHaveAttribute("aria-disabled", "true");
+    expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Discard" })).not.toBeInTheDocument();
+  });
+
+  it("leaves the plans editable when the server is not from a gateway", () => {
+    renderTab(proxy(["gold"], allPolicies), vi.fn(), false);
+
+    expect(screen.queryByText(managed)).not.toBeInTheDocument();
+    const silver = screen.getByRole("checkbox", { name: "Silver" });
+    expect(silver).toHaveAttribute("aria-disabled", "false");
+    fireEvent.click(silver);
+    expect(silver).toHaveAttribute("aria-checked", "true");
+    expect(screen.getByRole("button", { name: "Save" })).toBeInTheDocument();
   });
 });

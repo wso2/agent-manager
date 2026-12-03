@@ -33,6 +33,7 @@ import {
 } from "@agent-management-platform/types";
 import { useResourceAccess } from "@agent-management-platform/feature-management";
 import {
+  FromGatewayChip,
   RESOURCE_ROW_ACTIONS,
   RESOURCE_ROW_ACTIONS_SX,
   RESOURCE_ROW_TIME,
@@ -127,7 +128,10 @@ export function MCPProxyTable({ createAction }: MCPProxyTableProps) {
                 }}
               >
                 <ResourceTable.Cell>
-                  <ResourceTable.Name name={displayName} />
+                  <ResourceTable.Name
+                    name={displayName}
+                    endAdornment={proxy.readOnly ? <FromGatewayChip /> : undefined}
+                  />
                 </ResourceTable.Cell>
                 <ResourceTable.Cell>
                   <ResourceTable.Text>{proxy.version ?? "-"}</ResourceTable.Text>

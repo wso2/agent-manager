@@ -52,6 +52,7 @@ const config = {
 const renderTab = (
   tabConfig: MCPEndpointConfig | undefined,
   isLoading = false,
+  readOnly = false,
 ) =>
   render(
     <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
@@ -61,6 +62,7 @@ const renderTab = (
         isLoading={isLoading}
         onUpdate={onUpdate}
         isUpdating={false}
+        readOnly={readOnly}
       />
     </MemoryRouter>,
   );
@@ -192,5 +194,33 @@ describe("MCPProxyConnectionTab", () => {
 
     renderTab(undefined);
     expect(screen.queryByLabelText("MCP Server Endpoint URL")).not.toBeInTheDocument();
+  });
+
+  const managed =
+    "Connection settings are managed by the gateway that created this MCP server and are read-only here.";
+
+  it("locks the connection of a server created on a gateway", () => {
+    renderTab(config, false, true);
+
+    expect(screen.getByText(managed)).toBeInTheDocument();
+    expect(urlField()).toBeDisabled();
+    expect(screen.getByPlaceholderText("Key")).toBeDisabled();
+    expect(screen.getByPlaceholderText("Value")).toBeDisabled();
+    expect(screen.getByRole("checkbox")).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Show header value" })).toBeDisabled();
+    expect(screen.getByLabelText("Request Timeout")).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Discard" })).not.toBeInTheDocument();
+  });
+
+  it("leaves the connection editable when the server is not from a gateway", () => {
+    renderTab(config, false, false);
+
+    expect(screen.queryByText(managed)).not.toBeInTheDocument();
+    expect(urlField()).toBeEnabled();
+    expect(screen.getByPlaceholderText("Key")).toBeEnabled();
+    expect(screen.getByRole("checkbox")).toBeEnabled();
+    expect(screen.getByLabelText("Request Timeout")).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Save" })).toBeInTheDocument();
   });
 });

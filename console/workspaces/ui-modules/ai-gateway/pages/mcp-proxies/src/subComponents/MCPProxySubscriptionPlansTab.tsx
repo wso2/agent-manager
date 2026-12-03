@@ -49,7 +49,8 @@ import {
   type MCPProxyPolicy,
   type SubscriptionPlan,
 } from "@agent-management-platform/types";
-import { StateNotice } from "@agent-management-platform/views";
+import { GatewayManagedNotice, StateNotice } from "@agent-management-platform/views";
+import { GATEWAY_MANAGED_MESSAGES } from "../utils/gatewayManaged";
 import { useFeatureAccess, useResourceAccess } from "@agent-management-platform/feature-management";
 import {
   missingPolicies,
@@ -324,6 +325,8 @@ export type MCPProxySubscriptionPlansTabProps = {
   /** Saves the proxy with these plans, and the endpoints when their policies changed. */
   onSave: (subscriptionPlans: string[], endpoints?: MCPProxyEndpoint[]) => Promise<unknown>;
   isSaving: boolean;
+  /** Server was created on a gateway; its plans are enforced there. */
+  readOnly?: boolean;
 };
 
 type AttachPrompt = { plan: string; policies: MCPProxyPolicy[] } | null;
@@ -334,6 +337,7 @@ export function MCPProxySubscriptionPlansTab({
   orgName,
   onSave,
   isSaving,
+  readOnly = false,
 }: MCPProxySubscriptionPlansTabProps) {
   const { canWrite } = useResourceAccess("mcp_server");
   const canReadPlans = useFeatureAccess("subscription_plan_read");
@@ -355,7 +359,7 @@ export function MCPProxySubscriptionPlansTab({
   const plansOf = (ids: string[]) =>
     ids.flatMap((id) => byId.get(id) ?? []).map((o) => ({ conditions: o.conditions ?? [] }));
 
-  const editable = canWrite && canReadPlans && !proxy.projectName;
+  const editable = canWrite && !readOnly && canReadPlans && !proxy.projectName;
   const shown = editable ? options : options.filter((o) => offered.includes(o.id));
   const policiesChanged = endpoints !== savedEndpoints;
   const dirty = !samePlans(selected, offered) || policiesChanged;
@@ -399,6 +403,9 @@ export function MCPProxySubscriptionPlansTab({
 
   return (
     <Stack spacing={2.5} data-testid="mcp-proxy-subscription-plans">
+      {readOnly && (
+        <GatewayManagedNotice message={GATEWAY_MANAGED_MESSAGES.subscriptionPlans} />
+      )}
       <Typography variant="body2">
         Plans agents can subscribe to on this MCP server, across all its endpoints.
       </Typography>

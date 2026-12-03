@@ -63,44 +63,59 @@ type TabProps = {
   isOnSelfHostedGateway?: boolean;
   otherEndpointTools?: readonly string[];
   environments?: { name: string }[];
+  readOnly?: boolean;
 };
 
 vi.mock("./MCPProxyOverviewTab", () => ({
-  MCPProxyOverviewTab: ({ config, envChips }: TabProps) => (
-    <div>
+  MCPProxyOverviewTab: ({ config, envChips, readOnly }: TabProps) => (
+    <div data-readonly={String(readOnly)}>
       overview of {config?.id}:{" "}
       {envChips?.map((chip) => `${chip.label} ${chip.status ?? ""}`).join(", ")}
     </div>
   ),
 }));
 vi.mock("./MCPProxyConnectionTab", () => ({
-  MCPProxyConnectionTab: ({ onUpdate }: TabProps) => (
-    <button onClick={() => void onUpdate?.({ resilience: { timeout: "5s" } })}>
+  MCPProxyConnectionTab: ({ onUpdate, readOnly }: TabProps) => (
+    <button
+      data-readonly={String(readOnly)}
+      onClick={() => void onUpdate?.({ resilience: { timeout: "5s" } })}
+    >
       save connection
     </button>
   ),
 }));
 vi.mock("./MCPProxyManageToolsTab", () => ({
-  MCPProxyManageToolsTab: () => <div>manage tools tab</div>,
+  MCPProxyManageToolsTab: (p: TabProps) => (
+    <div data-readonly={String(p.readOnly)}>manage tools tab</div>
+  ),
 }));
 vi.mock("./MCPProxySecurityTab", () => ({
   MCPProxySecurityTab: (props: TabProps) => {
     hoisted.securityProps.push(props as Record<string, unknown>);
     return (
-      <button onClick={() => props.onDirtyChange?.(true)}>edit security</button>
+      <button
+        data-readonly={String(props.readOnly)}
+        onClick={() => props.onDirtyChange?.(true)}
+      >
+        edit security
+      </button>
     );
   },
 }));
 vi.mock("./MCPProxyRewriteTab", () => ({
-  MCPProxyRewriteTab: () => <div>rewrite tab</div>,
+  MCPProxyRewriteTab: (p: TabProps) => (
+    <div data-readonly={String(p.readOnly)}>rewrite tab</div>
+  ),
 }));
 vi.mock("./MCPProxySubscriptionPlansTab", () => ({
   MCPProxySubscriptionPlansTab: ({
     onSave,
+    readOnly,
   }: {
     onSave: (plans: string[], endpoints?: unknown[]) => Promise<unknown>;
+    readOnly?: boolean;
   }) => (
-    <div>
+    <div data-readonly={String(readOnly)}>
       <button onClick={() => void onSave(["gold"])}>save plans</button>
       <button onClick={() => void onSave(["gold"], [{ id: "primary", policies: [] }])}>
         save plans and policies
@@ -109,7 +124,9 @@ vi.mock("./MCPProxySubscriptionPlansTab", () => ({
   ),
 }));
 vi.mock("./MCPProxyPoliciesTab", () => ({
-  MCPProxyPoliciesTab: () => <div>policies tab</div>,
+  MCPProxyPoliciesTab: (p: TabProps) => (
+    <div data-readonly={String(p.readOnly)}>policies tab</div>
+  ),
 }));
 
 import { ViewMCPProxy } from "./ViewMCPProxy";
@@ -380,5 +397,48 @@ describe("ViewMCPProxy", () => {
         { id: "primary", policies: [] },
       ]),
     );
+  });
+
+  const lockedTabs = [
+    ["Connection", "save connection"],
+    ["Manage Tools", "manage tools tab"],
+    ["Security", "edit security"],
+    ["Rewrite", "rewrite tab"],
+    ["Policies", "policies tab"],
+    ["Subscription Plans", "save plans"],
+  ];
+
+  it("marks a server created on a gateway and locks its runtime tabs", () => {
+    hoisted.aihub = true;
+    hoisted.proxy = { data: { ...proxy, readOnly: true }, isLoading: false, error: null };
+    renderPage();
+
+    expect(screen.getByText("From gateway")).toBeInTheDocument();
+    expect(screen.getByText(/1\.0\.0/)).toBeInTheDocument();
+    expect(screen.getByText(/overview of/)).toHaveAttribute("data-readonly", "true");
+    for (const [tab, text] of lockedTabs) {
+      fireEvent.click(screen.getByRole("tab", { name: tab }));
+      expect(screen.getByText(text).closest("[data-readonly]")).toHaveAttribute(
+        "data-readonly",
+        "true",
+      );
+    }
+    // The description stays editable on the edit page.
+    expect(screen.getByRole("button", { name: "Edit MCP server" })).toBeInTheDocument();
+  });
+
+  it("leaves a server that is not from a gateway unmarked and its tabs editable", () => {
+    hoisted.aihub = true;
+    renderPage();
+
+    expect(screen.queryByText("From gateway")).not.toBeInTheDocument();
+    expect(screen.getByText(/overview of/)).toHaveAttribute("data-readonly", "false");
+    for (const [tab, text] of lockedTabs) {
+      fireEvent.click(screen.getByRole("tab", { name: tab }));
+      expect(screen.getByText(text).closest("[data-readonly]")).toHaveAttribute(
+        "data-readonly",
+        "false",
+      );
+    }
   });
 });

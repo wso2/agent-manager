@@ -114,6 +114,24 @@ describe("MCPProxiesOrganization list", () => {
     ).toHaveAttribute("href", "/org/acme/mcp-proxies/add");
   });
 
+  it("marks only the servers created on a gateway", () => {
+    hoisted.list = {
+      data: { list: [{ ...proxies[0], readOnly: true }, proxies[1]] },
+      isLoading: false,
+      error: null,
+    };
+    renderAt("/org/acme/mcp-proxies");
+
+    const chip = screen.getByText("From gateway");
+    expect(screen.getAllByText("From gateway")).toHaveLength(1);
+    // The chip sits beside the name of the marked server, not the other one.
+    let cell = chip.parentElement!;
+    while (!cell.textContent?.includes("GitHub MCP")) cell = cell.parentElement!;
+    expect(cell.textContent).not.toContain("Jira MCP");
+    // The service refuses deleting a server a gateway still runs, so Delete stays usable.
+    expect(screen.getAllByRole("button", { name: "Delete", hidden: true })[0]).toBeEnabled();
+  });
+
   it("filters the list by the search term", () => {
     renderAt("/org/acme/mcp-proxies");
 

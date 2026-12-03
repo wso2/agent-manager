@@ -28,6 +28,7 @@ import {
   Typography,
 } from "@wso2/oxygen-ui";
 import {
+  GatewayManagedNotice,
   PageLayout,
   TextInput,
   useFormValidation,
@@ -50,6 +51,7 @@ import { z } from "zod";
 import { type EndpointDraft } from "./EndpointFormFields";
 import { EndpointsEditorSection } from "./EndpointsEditorSection";
 import { draftToEndpoint, endpointToDraft } from "./mcpEndpoints";
+import { GATEWAY_MANAGED_MESSAGES } from "../utils/gatewayManaged";
 
 interface EditMCPProxyFormValues {
   name: string;
@@ -183,6 +185,9 @@ function EditMCPProxyForm({
   return (
     <form onSubmit={handleSubmit}>
       <Stack spacing={3}>
+        {proxy.readOnly && (
+          <GatewayManagedNotice message={GATEWAY_MANAGED_MESSAGES.edit} />
+        )}
         {errorMessage && (
           <Alert severity="error">
             <Typography variant="body2">{errorMessage}</Typography>
@@ -200,7 +205,7 @@ function EditMCPProxyForm({
                 onChange={(e) => handleFieldChange("name", e.target.value)}
                 error={Boolean(errors.name)}
                 helperText={errors.name}
-                disabled={isPending}
+                disabled={isPending || proxy.readOnly}
               />
             </Grid>
             <Grid size={{ xs: 12, md: 6, xl: 4 }}>
@@ -226,7 +231,7 @@ function EditMCPProxyForm({
                 onChange={(e) => handleFieldChange("version", e.target.value)}
                 error={Boolean(errors.version)}
                 helperText={errors.version}
-                disabled={isPending}
+                disabled={isPending || proxy.readOnly}
               />
             </Grid>
             <Grid size={{ xs: 12, md: 6, xl: 4 }}>
@@ -241,7 +246,7 @@ function EditMCPProxyForm({
                 onChange={(e) => handleFieldChange("context", e.target.value)}
                 error={Boolean(errors.context)}
                 helperText={errors.context}
-                disabled={isPending}
+                disabled={isPending || proxy.readOnly}
               />
             </Grid>
             <Grid
@@ -287,6 +292,7 @@ function EditMCPProxyForm({
               onEditingIdChange={setEditingId}
               emptyStateText="No endpoints configured yet."
               onEndpointFormDirtyChange={setIsEndpointFormDirty}
+              disabled={proxy.readOnly}
             />
           </Stack>
         </Form.Stack>

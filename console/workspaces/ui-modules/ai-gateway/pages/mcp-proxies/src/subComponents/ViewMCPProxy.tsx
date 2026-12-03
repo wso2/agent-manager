@@ -77,6 +77,7 @@ import {
 } from "@agent-management-platform/shared-component";
 import {
   CreatedMetadata,
+  FromGatewayChip,
   PageLayout,
   useIsUIModuleInstalled,
 } from "@agent-management-platform/views";
@@ -432,13 +433,17 @@ export function ViewMCPProxy() {
         backLabel="Back to MCP servers"
         isLoading={isLoading}
         titleTail={
-          proxy?.version ? (
-            <Chip
-              label={normalizeVersion(proxy.version)}
-              size="small"
-              variant="outlined"
-              sx={{ ml: 1 }}
-            />
+          proxy?.version || proxy?.readOnly ? (
+            <Stack direction="row" spacing={1} alignItems="center" sx={{ ml: 1 }}>
+              {proxy.version && (
+                <Chip
+                  label={normalizeVersion(proxy.version)}
+                  size="small"
+                  variant="outlined"
+                />
+              )}
+              {proxy.readOnly && <FromGatewayChip />}
+            </Stack>
           ) : undefined
         }
         description={
@@ -618,6 +623,7 @@ export function ViewMCPProxy() {
                       config={selectedConfig}
                       envChips={selectedEnvChips}
                       isLoading={isTabContentLoading}
+                      readOnly={Boolean(proxy?.readOnly)}
                     />
                   )}
                   {activeTabSlug === "connection" && (
@@ -627,6 +633,7 @@ export function ViewMCPProxy() {
                       isLoading={isTabContentLoading}
                       onUpdate={updateSelectedEndpointConfig}
                       isUpdating={updateMCPProxy.isPending}
+                      readOnly={Boolean(proxy?.readOnly)}
                     />
                   )}
                   {activeTabSlug === "manage-tools" && (
@@ -637,6 +644,7 @@ export function ViewMCPProxy() {
                       isLoading={isTabContentLoading}
                       onUpdate={updateSelectedEndpointConfig}
                       isUpdating={updateMCPProxy.isPending}
+                      readOnly={Boolean(proxy?.readOnly)}
                     />
                   )}
                   {activeTabSlug === "security" && (
@@ -652,6 +660,7 @@ export function ViewMCPProxy() {
                       onUpdate={updateSelectedEndpointConfig}
                       isUpdating={updateMCPProxy.isPending}
                       onDirtyChange={setHasUnsavedChanges}
+                      readOnly={Boolean(proxy?.readOnly)}
                     />
                   )}
                   {activeTabSlug === "rewrite" && (
@@ -662,6 +671,7 @@ export function ViewMCPProxy() {
                       isLoading={isTabContentLoading}
                       onUpdate={updateSelectedEndpointConfig}
                       isUpdating={updateMCPProxy.isPending}
+                      readOnly={Boolean(proxy?.readOnly)}
                     />
                   )}
                   {activeTabSlug === "subscription-plans" && proxy && (
@@ -670,6 +680,7 @@ export function ViewMCPProxy() {
                       orgName={orgId}
                       onSave={saveSubscriptionPlans}
                       isSaving={updateMCPProxy.isPending}
+                      readOnly={Boolean(proxy?.readOnly)}
                     />
                   )}
                   {activeTabSlug === "policies" && (
@@ -679,6 +690,7 @@ export function ViewMCPProxy() {
                       orgName={orgId}
                       onUpdate={updateSelectedEndpointConfig}
                       isUpdating={updateMCPProxy.isPending}
+                      readOnly={Boolean(proxy?.readOnly)}
                     />
                   )}
                 </Box>
