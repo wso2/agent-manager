@@ -13,9 +13,11 @@ name: PR Open Notification
 # the default branch, with the repository's secrets, whatever the PR changed.
 #
 # The triggering run comes from the PR, and a fork can edit that file, so
-# nothing from it is trusted: the action in its run name is checked against a
-# fixed list, and the PR is looked up from the API by the head repository,
-# branch and commit GitHub recorded for the run. Nothing from the PR is
+# nothing from it is trusted: the action in its run name must be one of a
+# fixed list, and the PR number there is only a hint. The PR is read from the
+# API and announced only if its head repository and branch are the ones
+# GitHub recorded for the run, and it is open and not a draft. Its head commit
+# may have moved on since; that is still the same PR. Nothing from the PR is
 # checked out or run, and its title and author go to the webhook through jq.
 # At worst an edited record workflow announces a real, open, ready PR again.
 #
@@ -53,10 +55,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GCHAT_PR_WEBHOOK_URL: ${{ secrets.GCHAT_PR_WEBHOOK_URL }}
           REPO: ${{ github.repository }}
-          RUN_ACTION: ${{ github.event.workflow_run.display_title }}
-          HEAD_OWNER: ${{ github.event.workflow_run.head_repository.owner.login }}
+          RUN_TITLE: ${{ github.event.workflow_run.display_title }}
+          HEAD_REPO: ${{ github.event.workflow_run.head_repository.full_name }}
           HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
-          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
         run: |
           set -euo pipefail
           if [ -z "${GCHAT_PR_WEBHOOK_URL}" ]; then
@@ -64,25 +65,26 @@ jobs:
             exit 0
           fi
 
-          case "${RUN_ACTION}" in
+          # The record run is named "<action> <PR number>".
+          if [[ ! "${RUN_TITLE}" =~ ^(opened|reopened|ready_for_review)\ ([0-9]+)$ ]]; then
+            echo "::warning::Unexpected name on the triggering run; not announcing."
+            exit 0
+          fi
+          PR_NUMBER="${BASH_REMATCH[2]}"
+          case "${BASH_REMATCH[1]}" in
             opened)           HEADING='New pull request' ;;
             reopened)         HEADING='Pull request reopened' ;;
             ready_for_review) HEADING='Pull request ready for review' ;;
-            *)
-              echo "::warning::Unexpected action in the triggering run's name; not announcing."
-              exit 0
-              ;;
           esac
 
-          # The open PR whose head is the commit the run was for.
-          PR=$(gh api -X GET "repos/${REPO}/pulls" -f state=open -f "head=${HEAD_OWNER}:${HEAD_BRANCH}" \
-            --jq "[.[] | select(.head.sha == \"${HEAD_SHA}\")][0] // empty")
-          if [ -z "$PR" ]; then
-            echo "No open pull request has ${HEAD_OWNER}:${HEAD_BRANCH} at ${HEAD_SHA}; not announcing."
-            exit 0
-          fi
-          if [ "$(jq -r .draft <<<"$PR")" = "true" ]; then
-            echo "The pull request is a draft again; not announcing."
+          # The hinted PR, announced only if it is still the run's: same head
+          # repository and branch, open and ready. Its head commit may have
+          # moved on since the run.
+          PR=$(gh api "repos/${REPO}/pulls/${PR_NUMBER}")
+          if ! jq -e --arg repo "$HEAD_REPO" --arg branch "$HEAD_BRANCH" \
+            '.head.repo.full_name == $repo and .head.ref == $branch and .state == "open" and (.draft | not)' \
+            <<<"$PR" >/dev/null; then
+            echo "Pull request #${PR_NUMBER} is not an open, ready PR from ${HEAD_REPO}:${HEAD_BRANCH}; not announcing."
             exit 0
           fi
 
