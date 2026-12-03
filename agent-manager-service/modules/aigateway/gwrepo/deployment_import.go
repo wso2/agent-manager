@@ -175,6 +175,10 @@ func (r *DeploymentRepo) RecordImportRemoved(ctx context.Context, tx *gorm.DB, p
 	if !cur.found {
 		return nil
 	}
+	// A removal made before the deployment the row points at is stale: the gateway runs that deployment.
+	if cur.createdAt.After(performedAt.UTC().Truncate(time.Microsecond)) {
+		return nil
+	}
 	err = db.Model(&gwmodels.DeploymentStatusRecord{}).
 		Where(statusKey, p.ArtifactUUID, p.OUID, p.GatewayUUID).
 		Where("NOT (status = ? AND status_desired = ?)", gwmodels.DeploymentStatusUndeployed, gwmodels.DeploymentStatusUndeployed).

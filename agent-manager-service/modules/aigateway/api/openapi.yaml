@@ -2460,12 +2460,6 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
-        "403":
-          description: "ARTIFACT_READ_ONLY: the resource was created by a gateway and its runtime configuration is managed there"
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
         "404":
           description: Proxy not found
           content:
@@ -2763,7 +2757,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "403":
-          description: "ARTIFACT_READ_ONLY: the resource was created by a gateway and a placement change is not allowed"
+          description: "ARTIFACT_READ_ONLY: the resource was created by a gateway and its subscription plans are managed there"
           content:
             application/json:
               schema:
@@ -2807,12 +2801,6 @@ paths:
                 $ref: "#/components/schemas/ErrorResponse"
         "401":
           description: Unauthorized
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
-        "403":
-          description: "ARTIFACT_READ_ONLY: the resource was created by a gateway and its runtime configuration is managed there"
           content:
             application/json:
               schema:
@@ -2892,6 +2880,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: "ARTIFACT_READ_ONLY: the resource was created by a gateway and its scopes are managed there"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "404":
           description: MCP proxy not found
           content:
@@ -2948,6 +2942,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: "ARTIFACT_READ_ONLY: the resource was created by a gateway and its scopes are managed there"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "404":
           description: MCP proxy or scope not found
           content:
@@ -2964,6 +2964,12 @@ paths:
       responses:
         "204":
           description: Scope deleted
+        "403":
+          description: "ARTIFACT_READ_ONLY: the resource was created by a gateway and its scopes are managed there"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "404":
           description: MCP proxy or scope not found
           content:
@@ -4987,7 +4993,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
-          description: "Caller lacks the llm-provider:delete permission; or ARTIFACT_READ_ONLY: the resource was created by a gateway and its runtime configuration is managed there"
+          description: Caller lacks the llm-provider:delete permission
         "404":
           content:
             application/json:

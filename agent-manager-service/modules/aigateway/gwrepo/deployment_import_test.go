@@ -152,8 +152,8 @@ func recordImportRemoved(t *testing.T, p gwmodels.Placement, at time.Time) {
 
 func TestRecordImportRemoved(t *testing.T) {
 	p := seedPlacement(t, gwmodels.KindLLMProvider)
-	deployment, _ := recordImported(t, p, dbx.Now(), gwmodels.DeploymentStatusDeployed, "r1")
 	removedAt := time.Date(2026, 11, 21, 9, 0, 0, 0, time.UTC)
+	deployment, _ := recordImported(t, p, removedAt.Add(-time.Hour), gwmodels.DeploymentStatusDeployed, "r1")
 
 	recordImportRemoved(t, p, removedAt)
 
@@ -192,6 +192,25 @@ func TestRecordImportedAfterARemoval(t *testing.T) {
 	assert.True(t, recorded, "a push made after the removal is recorded")
 	assert.Equal(t, gwmodels.DeploymentStatusDeployed, statusRow(t, p).Status)
 	assert.EqualValues(t, 2, deploymentCount(t, p))
+}
+
+func TestRecordImportRemovedMadeBeforeTheDeployment(t *testing.T) {
+	p := seedPlacement(t, gwmodels.KindLLMProvider)
+	deployedAt := time.Date(2026, 11, 21, 10, 0, 0, 0, time.UTC)
+	redeployedAt := deployedAt.Add(90 * time.Minute)
+	recordImported(t, p, deployedAt, gwmodels.DeploymentStatusDeployed, "r1")
+	redeployment, _ := recordImported(t, p, redeployedAt, gwmodels.DeploymentStatusDeployed, "r2")
+
+	recordImportRemoved(t, p, deployedAt.Add(time.Hour))
+
+	row := statusRow(t, p)
+	assert.Equal(t, gwmodels.DeploymentStatusDeployed, row.Status, "a removal made before the deployment is stale")
+	require.NotNil(t, row.DeploymentID)
+	assert.Equal(t, redeployment.DeploymentID, *row.DeploymentID)
+
+	recordImportRemoved(t, p, redeployedAt.Add(time.Minute))
+
+	assert.Equal(t, gwmodels.DeploymentStatusUndeployed, statusRow(t, p).Status, "a removal made after it applies")
 }
 
 func TestLatestDeploymentTime(t *testing.T) {
