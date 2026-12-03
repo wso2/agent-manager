@@ -34,6 +34,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/clients/clientmocks"
 	"github.com/wso2/agent-manager/agent-manager-service/clients/openchoreosvc/client"
 	"github.com/wso2/agent-manager/agent-manager-service/models"
+	"github.com/wso2/agent-manager/agent-manager-service/orgctx"
 	"github.com/wso2/agent-manager/agent-manager-service/repositories"
 	"github.com/wso2/agent-manager/agent-manager-service/repositories/repomocks"
 	"github.com/wso2/agent-manager/agent-manager-service/utils"
@@ -119,6 +120,60 @@ func TestPlatformCardFetchedThroughGateway(t *testing.T) {
 	assert.Equal(t, wantHash, marked[0].CardHash)
 	assert.Equal(t, h.fetcher.calls[0].URL, marked[0].FetchedURL)
 	assert.Equal(t, "trip-planner-r1", marked[0].ReleaseName, "the drift check compares against it")
+}
+
+type testOrgMarkKey struct{}
+
+// setTestBackgroundOrgContext installs a hook that records on the context the org it was asked for.
+func setTestBackgroundOrgContext(t *testing.T) {
+	t.Helper()
+	SetBackgroundOrgContext(func(ctx context.Context, ouID string) context.Context {
+		return context.WithValue(ctx, testOrgMarkKey{}, ouID)
+	})
+	t.Cleanup(func() { SetBackgroundOrgContext(nil) })
+}
+
+func TestCardReconcilerNamesTheCardsOrgToTheDeployment(t *testing.T) {
+	setTestBackgroundOrgContext(t)
+	h := newCardReconcilerHarness("http://dev-org.gw.example/")
+
+	h.svc.fetchOne(context.Background(), pendingCard(models.A2AAgentCardSourcePlatform))
+
+	calls := h.ocClient.GetReleaseBindingRolloutCalls()
+	require.Len(t, calls, 1)
+	assert.Equal(t, "org-1", calls[0].Ctx.Value(testOrgMarkKey{}), "the rollout lookup runs in the card's org context")
+	require.Len(t, h.repo.MarkFetchedCalls(), 1)
+}
+
+func TestCardReconcilerChecksReplacementInTheCardsOrgContext(t *testing.T) {
+	setTestBackgroundOrgContext(t)
+	h := newCardReconcilerHarness("")
+	h.ocClient.GetReleaseBindingRolloutFunc = nil // external rows never ask OpenChoreo
+	agentUUID := uuid.New()
+	h.ocClient.GetComponentFunc = func(context.Context, string, string, string) (*models.AgentResponse, error) {
+		return &models.AgentResponse{UUID: agentUUID.String()}, nil
+	}
+	row := pendingCard(models.A2AAgentCardSourceExternal)
+	row.SourceURL = "https://agent.example/.well-known/agent-card.json"
+	row.AgentUUID = &agentUUID
+
+	h.svc.fetchOne(context.Background(), row)
+
+	calls := h.ocClient.GetComponentCalls()
+	require.Len(t, calls, 1)
+	assert.Equal(t, "org-1", calls[0].Ctx.Value(testOrgMarkKey{}))
+}
+
+// Without a hook, the open-source default, the reconciler's calls name no org, as before.
+func TestCardReconcilerLeavesTheContextAloneWithoutAHook(t *testing.T) {
+	h := newCardReconcilerHarness("http://dev-org.gw.example/")
+
+	h.svc.fetchOne(context.Background(), pendingCard(models.A2AAgentCardSourcePlatform))
+
+	calls := h.ocClient.GetReleaseBindingRolloutCalls()
+	require.Len(t, calls, 1)
+	_, named := orgctx.GetResolvedOrg(calls[0].Ctx)
+	assert.False(t, named)
 }
 
 // Mid-rollout the old pods still answer, so a fetch then would store the old release's card.

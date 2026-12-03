@@ -144,6 +144,7 @@ func (s *a2aCardReconcilerService) RunOnce(ctx context.Context) {
 
 // fetchOne fetches one row's card and records the outcome.
 func (s *a2aCardReconcilerService) fetchOne(ctx context.Context, row models.A2AAgentCard) {
+	ctx = backgroundOrgContext(ctx, row.OUID)
 	attemptCtx, ctx, cancel := a2aAttemptContexts(ctx, s.attemptTimeout)
 	defer cancel()
 	fetched, err := s.attemptFetch(attemptCtx, row)
