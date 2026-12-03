@@ -182,6 +182,7 @@ export function proxyFromDocument(doc: MCPProxyDocument): MCPProxy {
     subscriptionPlans: spec.subscriptionPlans,
     projectName: spec.projectName,
     createdBy: doc.status?.createdBy,
+    readOnly: doc.status?.readOnly ?? false,
     createdAt: metadata.creationTimestamp,
     updatedAt: doc.status?.updateTimestamp,
   };
@@ -200,6 +201,7 @@ export function proxyListFromDocuments(list: MCPProxyDocumentList): MCPProxyList
       mcpSpecVersion: proxy.mcpSpecVersion,
       projectName: proxy.projectName,
       createdBy: proxy.createdBy,
+      readOnly: proxy.readOnly,
       createdAt: proxy.createdAt,
       updatedAt: proxy.updatedAt,
     };

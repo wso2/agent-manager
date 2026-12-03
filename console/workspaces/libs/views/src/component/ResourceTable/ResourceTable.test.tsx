@@ -65,6 +65,12 @@ describe('ResourceTable', () => {
     expect(onOpen).toHaveBeenCalledTimes(1);
   });
 
+  it('renders the end adornment after the name', () => {
+    renderWithProviders(<ResourceTable.Name name="Orders" endAdornment={<span>From gateway</span>} />);
+    expect(screen.getByText('Orders')).toBeInTheDocument();
+    expect(screen.getByText('From gateway')).toBeInTheDocument();
+  });
+
   it('uses the given avatar instead of the initials', () => {
     renderWithProviders(<ResourceTable.Name name="OpenAI" avatar={<img alt="logo" />} />);
     expect(screen.getByRole('img', { name: 'logo' })).toBeInTheDocument();

@@ -177,6 +177,19 @@ describe("provider document conversion", () => {
     }
   });
 
+  it("reads status.readOnly, defaulting to false", () => {
+    const readOnlyDoc = { ...doc, status: { ...doc.status, origin: "gateway_api" as const, readOnly: true } };
+    expect(providerFromDocument(readOnlyDoc).readOnly).toBe(true);
+    expect(providerFromDocument(doc).readOnly).toBe(false);
+    expect(providerFromDocument({ ...doc, status: undefined }).readOnly).toBe(false);
+  });
+
+  it("carries readOnly onto the list rows", () => {
+    const readOnlyDoc = { ...doc, status: { ...doc.status, origin: "gateway_api" as const, readOnly: true } };
+    const list = providerListFromDocuments({ list: [readOnlyDoc, doc] });
+    expect(list.providers.map((p) => p.readOnly)).toEqual([true, false]);
+  });
+
   it("reads list pagination, falling back to the page when the server omits it", () => {
     const paged = { list: [doc], pagination: { total: 7, limit: 1, offset: 3 } };
     expect(providerListFromDocuments(paged)).toMatchObject({ total: 7, limit: 1, offset: 3 });

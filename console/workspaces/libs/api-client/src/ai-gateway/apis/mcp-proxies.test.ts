@@ -179,13 +179,21 @@ describe("MCP proxy document conversions", () => {
   });
 
   it("carries every spec key back through a round trip", () => {
-    expect(proxyFromDocument(documentFromProxy(full as never))).toEqual(full);
+    const roundTrip = proxyFromDocument(documentFromProxy(full as never));
+    expect(roundTrip).toEqual({ ...full, readOnly: false });
   });
 
   it("names the update document after the path's proxy, not the body", () => {
     const document = updateDocumentFromProxy("orders-v2", full as never);
     expect(document.metadata.name).toBe("orders-v2");
     expect(document.spec.displayName).toBe("Orders MCP");
+  });
+
+  it("reads status.readOnly, defaulting to false", () => {
+    const base = documentFromProxy(full as never);
+    const readOnlyDoc = { ...base, status: { origin: "gateway_api" as const, readOnly: true } };
+    expect(proxyFromDocument(readOnlyDoc).readOnly).toBe(true);
+    expect(proxyFromDocument(base).readOnly).toBe(false);
   });
 
   it("keeps an absent endpoints key absent rather than sending an empty list", () => {
@@ -217,6 +225,15 @@ describe("MCP proxy document conversions", () => {
       createdBy: undefined,
       createdAt: undefined,
       updatedAt: undefined,
+      readOnly: false,
     });
+  });
+
+  it("carries a gateway-managed proxy's readOnly flag onto the list row", () => {
+    const base = documentFromProxy(full as never);
+    const list = proxyListFromDocuments({
+      list: [{ ...base, status: { origin: "gateway_api", readOnly: true } }],
+    });
+    expect(list.list[0].readOnly).toBe(true);
   });
 });

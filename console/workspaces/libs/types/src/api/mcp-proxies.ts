@@ -122,6 +122,7 @@ export interface MCPProxy {
   subscriptionPlans?: string[];
   /** Set for a project-owned proxy (read only on the org routes). Absent for an org proxy. */
   projectName?: string;
+  readOnly?: boolean;
   createdAt?: string;
   updatedAt?: string;
 }
@@ -178,6 +179,7 @@ export interface MCPProxyListItem {
   mcpSpecVersion?: string;
   /** Set for a project-scoped proxy: the project that owns it. Absent for an org proxy. */
   projectName?: string;
+  readOnly?: boolean;
   createdAt?: string;
   updatedAt?: string;
 }
@@ -186,7 +188,7 @@ export interface MCPProxyListItem {
  * The proxy's desired state. metadata.name carries the handle and spec.displayName the label,
  * so neither `id` nor `name` appears here; the record fields live on metadata.
  */
-export type MCPProxySpec = Omit<MCPProxy, "id" | "name" | "createdBy" | "createdAt" | "updatedAt"> & {
+export type MCPProxySpec = Omit<MCPProxy, "id" | "name" | "createdBy" | "readOnly" | "createdAt" | "updatedAt"> & {
   displayName: string;
 };
 
