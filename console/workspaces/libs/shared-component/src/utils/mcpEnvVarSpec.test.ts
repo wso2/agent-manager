@@ -177,6 +177,28 @@ describe("resolveMCPEndpointForEnvironment", () => {
     expect(resolveMCPEndpointForEnvironment(proxyWith([]), "dev-uuid")).toBeUndefined();
   });
 
+  // An org proxy's endpoints name gateways; every gateway serves the org's one
+  // environment, so the placed endpoint is the one serving it.
+  it("picks an org proxy's placed endpoint for the environment", () => {
+    const proxy = {
+      endpoints: [
+        { id: "idle", security: apiKey, gateways: [] },
+        { id: "live", security: identity, gateways: ["gw-1"] },
+      ],
+    } as unknown as Pick<MCPProxy, "endpoints">;
+    expect(resolveMCPEndpointForEnvironment(proxy, "default-uuid")?.id).toBe("live");
+  });
+
+  it("is undefined when more than one org proxy endpoint is placed", () => {
+    const proxy = {
+      endpoints: [
+        { id: "a", gateways: ["gw-1"] },
+        { id: "b", gateways: ["gw-2"] },
+      ],
+    } as unknown as Pick<MCPProxy, "endpoints">;
+    expect(resolveMCPEndpointForEnvironment(proxy, "default-uuid")).toBeUndefined();
+  });
+
   // The reason this resolver returns the endpoint rather than its security: an
   // unsecured bound endpoint must read as "none", not as "look elsewhere".
   it("finds an endpoint that carries no security config at all", () => {

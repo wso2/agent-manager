@@ -830,33 +830,6 @@ func (e LlmProxyDocumentKind) Valid() bool {
 	}
 }
 
-// Defines values for MCPEndpointEnvironmentDeploymentStatus.
-const (
-	Deployed    MCPEndpointEnvironmentDeploymentStatus = "Deployed"
-	Deploying   MCPEndpointEnvironmentDeploymentStatus = "Deploying"
-	Failed      MCPEndpointEnvironmentDeploymentStatus = "Failed"
-	Undeployed  MCPEndpointEnvironmentDeploymentStatus = "Undeployed"
-	Undeploying MCPEndpointEnvironmentDeploymentStatus = "Undeploying"
-)
-
-// Valid indicates whether the value is a known member of the MCPEndpointEnvironmentDeploymentStatus enum.
-func (e MCPEndpointEnvironmentDeploymentStatus) Valid() bool {
-	switch e {
-	case Deployed:
-		return true
-	case Deploying:
-		return true
-	case Failed:
-		return true
-	case Undeployed:
-		return true
-	case Undeploying:
-		return true
-	default:
-		return false
-	}
-}
-
 // Defines values for McpProxyDocumentApiVersion.
 const (
 	McpProxyDocumentApiVersionAiControlPlaneChoreolabsComv1 McpProxyDocumentApiVersion = "ai-control-plane.choreolabs.com/v1"
@@ -1765,6 +1738,9 @@ type DeploymentSummary struct {
 	// DeployedAt Timestamp when the resource was deployed
 	DeployedAt *time.Time `json:"deployedAt,omitempty"`
 
+	// Endpoint Id of the MCP proxy endpoint placed on this gateway. Set for MCP proxies only.
+	Endpoint *string `json:"endpoint,omitempty"`
+
 	// GatewayId Gateway UUID
 	GatewayId openapi_types.UUID `json:"gatewayId"`
 
@@ -2576,25 +2552,6 @@ type LlmProxySpec struct {
 	Vhost *string `json:"vhost,omitempty"`
 }
 
-// MCPEndpointEnvironment One endpoint→environment binding.
-type MCPEndpointEnvironment struct {
-	// DeploymentStatus Per-environment deployment status. Deploying until the environment's gateway acknowledges the deployment, and while a redeploy is owed; Failed when the gateway rejected it or it couldn't be rendered.
-	DeploymentStatus *MCPEndpointEnvironmentDeploymentStatus `json:"deploymentStatus,omitempty"`
-
-	// EnvironmentUuid Target environment UUID.
-	EnvironmentUuid openapi_types.UUID `json:"environmentUuid"`
-
-	// GatewayId Egress gateway to deploy this endpoint→environment binding to. Optional:
-	// inferred when the environment has exactly one egress gateway, and required
-	// when it has more than one. Placement is fixed once deployed — supplying a
-	// different gateway on update is rejected. Emitted on read as the gateway the
-	// binding is actually deployed to.
-	GatewayId *openapi_types.UUID `json:"gatewayId,omitempty"`
-}
-
-// MCPEndpointEnvironmentDeploymentStatus Per-environment deployment status. Deploying until the environment's gateway acknowledges the deployment, and while a redeploy is owed; Failed when the gateway rejected it or it couldn't be rendered.
-type MCPEndpointEnvironmentDeploymentStatus string
-
 // MCPPolicy defines model for MCPPolicy.
 type MCPPolicy struct {
 	// DisplayName Human-readable policy name
@@ -2635,12 +2592,12 @@ type MCPProxyCapabilities struct {
 	Tools     *[]map[string]interface{} `json:"tools,omitempty"`
 }
 
-// MCPProxyEndpoint One deployable endpoint of an MCP proxy. An endpoint carries the upstream (URL + auth), policies, capabilities, and security, and is deployed to one or more environments. Within a proxy an endpoint's id is unique and an environment maps to at most one endpoint.
+// MCPProxyEndpoint One deployable endpoint of an MCP proxy. An endpoint carries the upstream (URL + auth), policies, capabilities, and security, and is deployed to the gateways it lists. Within a proxy an endpoint's id is unique and a gateway carries at most one endpoint.
 type MCPProxyEndpoint struct {
 	Capabilities *MCPProxyCapabilities `json:"capabilities,omitempty"`
 
-	// Environments Environments this endpoint is deployed to.
-	Environments *[]MCPEndpointEnvironment `json:"environments,omitempty"`
+	// Gateways UUIDs of the egress gateways this endpoint is deployed to. A create needs at least one. A PUT replaces the list: a gateway left out is undeployed, and an empty list keeps the endpoint undeployed. An unknown or ingress-only gateway, a gateway listed twice, one listed under two endpoints, or two gateways of one environment is refused with 400 before anything is written. Placement is fixed once deployed: to move an endpoint to another gateway of the same environment, PUT it with an empty list, then with the new gateway. The deployment state on each gateway is reported in status.gateways.
+	Gateways *[]openapi_types.UUID `json:"gateways,omitempty"`
 
 	// Id Endpoint handle, unique within the parent proxy
 	Id string `json:"id"`
@@ -2701,7 +2658,7 @@ type MCPServerInfoFetchResponse struct {
 	Tools             *[]map[string]interface{} `json:"tools,omitempty"`
 }
 
-// McpProxyDocument An MCP proxy as a document; metadata.name is its handle, spec.displayName its label. Its status reports who created it and when it last changed; a proxy is placed per (endpoint, environment), and each binding reports its own state under spec.endpoints.
+// McpProxyDocument An MCP proxy as a document; metadata.name is its handle, spec.displayName its label. Each endpoint is placed on the gateways in its spec.endpoints[].gateways, and status.gateways reports each placement with the endpoint it carries.
 type McpProxyDocument struct {
 	ApiVersion McpProxyDocumentApiVersion `json:"apiVersion"`
 
@@ -2712,8 +2669,10 @@ type McpProxyDocument struct {
 	// Spec Desired state of an MCP proxy. displayName, version, context, vhost and mcpSpecVersion are shared metadata; the deployable configuration lives on each endpoint, and the proxy itself deploys nothing to any gateway.
 	Spec McpProxySpec `json:"spec"`
 
-	// Status Observed state of a kind that reports nothing else. Server-populated and ignored on input.
-	Status *DocumentStatus `json:"status,omitempty"`
+	// Status Observed state. Server-populated and ignored on input.
+	//
+	// `gateways` is the authoritative placement report: one entry per gateway the resource is placed on, so a client renders a row without joining against the deployments endpoint. There is deliberately NO aggregate status field - the rule for collapsing several gateway states into one badge is a product decision, not a transport one, so a caller that wants a single badge derives it from this array.
+	Status *ResourceStatus `json:"status,omitempty"`
 }
 
 // McpProxyDocumentApiVersion defines model for McpProxyDocument.ApiVersion.
@@ -2765,7 +2724,7 @@ type McpProxySpec struct {
 	// DisplayName Human-readable name of the MCP proxy
 	DisplayName string `json:"displayName"`
 
-	// Endpoints Deployable endpoint definitions of the MCP proxy. Each endpoint is deployed to one or more environments; within a proxy an environment maps to at most one endpoint. On read each entry reports its per-environment deployment status. Omitted from list rows, and absent for a project-owned proxy.
+	// Endpoints Deployable endpoint definitions of the MCP proxy. Each endpoint lists the gateways it is deployed to; a gateway carries at most one endpoint of a proxy. Where each endpoint is deployed, and its state there, is reported in status.gateways. Omitted from list rows, and absent for a project-owned proxy.
 	Endpoints *[]MCPProxyEndpoint `json:"endpoints,omitempty"`
 
 	// InCatalog Whether the MCP proxy is available in the catalog

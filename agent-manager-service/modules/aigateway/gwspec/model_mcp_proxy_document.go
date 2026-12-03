@@ -17,14 +17,14 @@ import (
 // checks if the McpProxyDocument type satisfies the MappedNullable interface at compile time
 var _ MappedNullable = &McpProxyDocument{}
 
-// McpProxyDocument An MCP proxy as a document; metadata.name is its handle, spec.displayName its label. Its status reports who created it and when it last changed; a proxy is placed per (endpoint, environment), and each binding reports its own state under spec.endpoints.
+// McpProxyDocument An MCP proxy as a document; metadata.name is its handle, spec.displayName its label. Each endpoint is placed on the gateways in its spec.endpoints[].gateways, and status.gateways reports each placement with the endpoint it carries.
 type McpProxyDocument struct {
 	ApiVersion string `json:"apiVersion"`
 	// Must match the route; never ignored.
 	Kind     string           `json:"kind"`
 	Metadata DocumentMetadata `json:"metadata"`
 	Spec     McpProxySpec     `json:"spec"`
-	Status   *DocumentStatus  `json:"status,omitempty"`
+	Status   *ResourceStatus  `json:"status,omitempty"`
 }
 
 // NewMcpProxyDocument instantiates a new McpProxyDocument object
@@ -145,9 +145,9 @@ func (o *McpProxyDocument) SetSpec(v McpProxySpec) {
 }
 
 // GetStatus returns the Status field value if set, zero value otherwise.
-func (o *McpProxyDocument) GetStatus() DocumentStatus {
+func (o *McpProxyDocument) GetStatus() ResourceStatus {
 	if o == nil || IsNil(o.Status) {
-		var ret DocumentStatus
+		var ret ResourceStatus
 		return ret
 	}
 	return *o.Status
@@ -155,7 +155,7 @@ func (o *McpProxyDocument) GetStatus() DocumentStatus {
 
 // GetStatusOk returns a tuple with the Status field value if set, nil otherwise
 // and a boolean to check if the value has been set.
-func (o *McpProxyDocument) GetStatusOk() (*DocumentStatus, bool) {
+func (o *McpProxyDocument) GetStatusOk() (*ResourceStatus, bool) {
 	if o == nil || IsNil(o.Status) {
 		return nil, false
 	}
@@ -171,8 +171,8 @@ func (o *McpProxyDocument) HasStatus() bool {
 	return false
 }
 
-// SetStatus gets a reference to the given DocumentStatus and assigns it to the Status field.
-func (o *McpProxyDocument) SetStatus(v DocumentStatus) {
+// SetStatus gets a reference to the given ResourceStatus and assigns it to the Status field.
+func (o *McpProxyDocument) SetStatus(v ResourceStatus) {
 	o.Status = &v
 }
 
