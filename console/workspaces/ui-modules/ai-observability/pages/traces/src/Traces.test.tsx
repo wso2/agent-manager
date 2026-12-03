@@ -772,6 +772,9 @@ describe("TracesComponent status and time in the panel", () => {
     applyFilters();
     expect(currentParams().toString()).toBe("timeRange=1h");
     expect(queryDrawer()).toBeInTheDocument();
+    // The refused click shows why.
+    expect(within(drawer()).getByText("Start within the last 14 days")).toBeInTheDocument();
+    expect(applyButton()).toBeDisabled();
   });
 
   it("shows a time chip always, with an × off the default hour that resets it", () => {

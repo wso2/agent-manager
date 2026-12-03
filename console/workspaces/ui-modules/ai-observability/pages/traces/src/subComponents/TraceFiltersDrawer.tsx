@@ -16,7 +16,7 @@
  * under the License.
  */
 
-import React, { useCallback, useEffect } from "react";
+import React, { useCallback, useEffect, useReducer } from "react";
 import type { TraceFilters } from "@agent-management-platform/types";
 import {
   Button,
@@ -201,9 +201,12 @@ export const TraceFiltersDrawer: React.FC<TraceFiltersDrawerProps> = ({
   onClose,
 }) => {
   const valid = isDraftValid(draft);
+  // Rerenders so a window that went stale since the last render shows its error.
+  const [, rerender] = useReducer((n: number) => n + 1, 0);
   /** Applies the draft unless a custom value is invalid, checked now as the 14-day limit moves. */
   const submit = () => {
     if (isDraftValid(draft)) onApply();
+    else rerender();
   };
   const sectionProps = { draft, onDraftChange, onSubmit: submit };
 
