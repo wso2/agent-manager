@@ -21,17 +21,30 @@
 // the package's own chunk.
 import type { ComponentType } from "react";
 import { ReceiptText } from "@wso2/oxygen-ui-icons-react";
+import { useUIManifest } from "@agent-management-platform/api-client";
 import { useFeatureAccess } from "@agent-management-platform/feature-management";
 import {
   absoluteRouteMap,
   PLUGIN_API_VERSION,
+  type PluginActivationState,
   type PluginManifest,
 } from "@agent-management-platform/types";
 
 const orgNav = absoluteRouteMap.children.org.children;
 
-/** The nav item shows to users who can read plans. */
-const useCanReadPlans = () => useFeatureAccess("subscription_plan_read");
+/**
+ * Who sees the nav item. Until the server's AI Hub module is installed, no role holds its
+ * plan-read permission (the module grants it on install), so the item shows to everyone, locked
+ * and saying what to install, as other modules' items do. Once it is installed, the item shows,
+ * open, to users who can read plans.
+ */
+export function useSubscriptionPlansNav(): PluginActivationState {
+  const canReadPlans = useFeatureAccess("subscription_plan_read");
+  const { data, isLoading } = useUIManifest();
+  if (isLoading) return undefined;
+  const installed = data?.modules.some((m) => m.name === "ai-hub") ?? false;
+  return installed ? canReadPlans : true;
+}
 
 export const subscriptionPlansPlugin: PluginManifest = {
   id: "subscription-plans",
@@ -57,7 +70,7 @@ export const subscriptionPlansPlugin: PluginManifest = {
       label: "Subscription Plans",
       icon: ReceiptText,
       route: orgNav.subscriptionPlans,
-      useActivation: useCanReadPlans,
+      useActivation: useSubscriptionPlansNav,
     },
   ],
 };
