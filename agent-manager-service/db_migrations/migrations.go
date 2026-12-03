@@ -111,32 +111,39 @@ func CheckCore(ctx context.Context, conn *gorm.DB, driver string) error {
 	return nil
 }
 
-// HasHistory reports whether dbConn holds a migrated install: its migration
-// history table exists and records at least one migration.
-func HasHistory(ctx context.Context, dbConn *gorm.DB) (bool, error) {
+// HasData reports whether dbConn holds data an encryption key could have
+// encrypted: any environment. Every organization gets its default environment
+// before it can store anything, so an install that has served nobody has none,
+// even once its schema exists (a provisioned PostgreSQL database records its
+// migrations before Agent Manager first starts).
+func HasData(ctx context.Context, dbConn *gorm.DB) (bool, error) {
 	conn := dbConn.WithContext(ctx)
-	exists, err := historyTableExists(conn)
+	exists, err := tableExists(conn, "environments")
 	if err != nil || !exists {
 		return false, err
 	}
-	var count int64
-	if err := conn.Table(migrateOptions.TableName).Count(&count).Error; err != nil {
-		return false, fmt.Errorf("reading migration history: %w", err)
+	var ids []string
+	if err := conn.Table("environments").Limit(1).Pluck("id", &ids).Error; err != nil {
+		return false, fmt.Errorf("reading environments: %w", err)
 	}
-	return count > 0, nil
+	return len(ids) > 0, nil
 }
 
-// historyTableExists asks the catalog directly: Migrator().HasTable returns false for a failed query, which would make
-// a database error look like a schema that has not been migrated yet.
 func historyTableExists(conn *gorm.DB) (bool, error) {
-	// to_regclass resolves the name through search_path, as the history queries do.
+	return tableExists(conn, HistoryTable)
+}
+
+// tableExists asks the catalog directly: Migrator().HasTable returns false for a failed query, which would make a
+// database error look like a schema that has not been migrated yet.
+func tableExists(conn *gorm.DB, table string) (bool, error) {
+	// to_regclass resolves the name through search_path, as every other query does.
 	query := "SELECT CASE WHEN to_regclass(?) IS NULL THEN 0 ELSE 1 END"
 	if conn.Name() == "sqlite" {
 		query = "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = ?"
 	}
 	var count int64
-	if err := conn.Raw(query, migrateOptions.TableName).Scan(&count).Error; err != nil {
-		return false, fmt.Errorf("checking for migration history: %w", err)
+	if err := conn.Raw(query, table).Scan(&count).Error; err != nil {
+		return false, fmt.Errorf("checking for table %s: %w", table, err)
 	}
 	return count > 0, nil
 }

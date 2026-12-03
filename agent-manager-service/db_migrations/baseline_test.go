@@ -161,25 +161,38 @@ func assertBaselineKeys(t *testing.T, gormDB *gorm.DB) {
 	assert.Error(t, insertUsage("not json"), "JSON is validated")
 }
 
-func TestHasHistory(t *testing.T) {
+// insertEnvironment stores the row every organization gets before anything
+// else, the data an encryption key could have encrypted.
+func insertEnvironment(t *testing.T, g *gorm.DB) {
+	t.Helper()
+	require.NoError(t, g.Exec(`INSERT INTO environments (id, org_id, name, display_name, is_production, created_at, updated_at)
+		VALUES (?, ?, 'default', 'Default', ?, ?, ?)`, uuid.New(), uuid.New(), false, time.Now(), time.Now()).Error)
+}
+
+func TestHasData(t *testing.T) {
 	dsn := "file:" + filepath.Join(t.TempDir(), "amp.db") + "?_pragma=foreign_keys(1)&_txlock=immediate"
 	gormDB, err := gorm.Open(sqlitedialect.Open(dsn), &gorm.Config{Logger: logger.Discard})
 	require.NoError(t, err)
 	ctx := context.Background()
 
-	has, err := HasHistory(ctx, gormDB)
+	has, err := HasData(ctx, gormDB)
 	require.NoError(t, err)
-	assert.False(t, has, "an empty database is a new install")
+	assert.False(t, has, "a file with no tables, such as one a crashed first start left, holds no data")
 
 	require.NoError(t, MigrateBaseline(gormDB, config.DBDriverSQLite))
-	has, err = HasHistory(ctx, gormDB)
+	has, err = HasData(ctx, gormDB)
+	require.NoError(t, err)
+	assert.False(t, has, "a migrated database that has served nobody holds no data")
+
+	insertEnvironment(t, gormDB)
+	has, err = HasData(ctx, gormDB)
 	require.NoError(t, err)
 	assert.True(t, has)
 }
 
-// A failed catalog query is an error, never "not migrated": the server would
-// otherwise treat an existing install as new.
-func TestHasHistoryReportsCatalogErrors(t *testing.T) {
+// A failed catalog query is an error, never "no data": the server would
+// otherwise generate a new key for an existing install.
+func TestHasDataReportsCatalogErrors(t *testing.T) {
 	dsn := "file:" + filepath.Join(t.TempDir(), "amp.db") + "?_pragma=foreign_keys(1)&_txlock=immediate"
 	gormDB, err := gorm.Open(sqlitedialect.Open(dsn), &gorm.Config{Logger: logger.Discard})
 	require.NoError(t, err)
@@ -193,7 +206,7 @@ func TestHasHistoryReportsCatalogErrors(t *testing.T) {
 	require.NoError(t, gormDB.Callback().Raw().Before("gorm:raw").Register("test:fail_catalog_raw", failCatalog))
 	require.NoError(t, gormDB.Callback().Query().Before("gorm:query").Register("test:fail_catalog_query", failCatalog))
 
-	_, err = HasHistory(context.Background(), gormDB)
+	_, err = HasData(context.Background(), gormDB)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "catalog unavailable")
 }

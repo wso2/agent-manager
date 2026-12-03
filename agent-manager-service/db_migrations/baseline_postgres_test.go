@@ -85,20 +85,26 @@ func TestPostgresBaselineAppliesAndEnforcesKeys(t *testing.T) {
 	assertBaselineKeys(t, scratch)
 }
 
-// The history table is found through search_path, as the history queries find
-// it, not only in the current schema.
-func TestPostgresHasHistoryFollowsSearchPath(t *testing.T) {
+// A provisioned database already records its migrations, so only stored
+// rows tell an install apart from a new one. The environments table is found
+// through search_path, as every query finds it, not only in the current schema.
+func TestPostgresHasDataFollowsSearchPath(t *testing.T) {
 	scratch := scratchDatabase(t)
 	sqlDB, err := scratch.DB()
 	require.NoError(t, err)
 	sqlDB.SetMaxOpenConns(1)
 	require.NoError(t, scratch.Exec(`CREATE SCHEMA first_schema`).Error)
-	require.NoError(t, scratch.Exec(`CREATE SCHEMA history_schema`).Error)
-	require.NoError(t, scratch.Exec(`CREATE TABLE history_schema.migration_history (id TEXT)`).Error)
-	require.NoError(t, scratch.Exec(`INSERT INTO history_schema.migration_history (id) VALUES ('001')`).Error)
-	require.NoError(t, scratch.Exec(`SET search_path = first_schema, history_schema`).Error)
+	require.NoError(t, scratch.Exec(`CREATE SCHEMA amp`).Error)
+	require.NoError(t, scratch.Exec(`SET search_path = amp`).Error)
+	require.NoError(t, MigrateBaseline(scratch, config.DBDriverPostgres))
+	require.NoError(t, scratch.Exec(`SET search_path = first_schema, amp`).Error)
 
-	has, err := HasHistory(context.Background(), scratch)
+	has, err := HasData(context.Background(), scratch)
+	require.NoError(t, err)
+	require.False(t, has, "migrated, but has served nobody")
+
+	insertEnvironment(t, scratch)
+	has, err = HasData(context.Background(), scratch)
 	require.NoError(t, err)
 	require.True(t, has)
 }

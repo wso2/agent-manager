@@ -200,8 +200,9 @@ func prepareServer(configPath string) error {
 	return config.Load(configPath)
 }
 
-// databaseHasData reports whether the configured database already holds an
-// install. A SQLite file that does not exist yet holds none.
+// databaseHasData reports whether the configured database already holds data
+// a new encryption key would make unreadable. A SQLite file that does not
+// exist yet holds none.
 func databaseHasData(ctx context.Context) (bool, error) {
 	cfg := config.Unchecked()
 	if cfg.Database.Driver == config.DBDriverSQLite {
@@ -216,7 +217,7 @@ func databaseHasData(ctx context.Context) (bool, error) {
 	if sqlDB, err := conn.DB(); err == nil {
 		defer func() { _ = sqlDB.Close() }()
 	}
-	return dbmigrations.HasHistory(ctx, conn)
+	return dbmigrations.HasData(ctx, conn)
 }
 
 // defaults are the distribution's default modules.

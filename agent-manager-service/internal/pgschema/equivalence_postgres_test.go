@@ -171,3 +171,13 @@ func TestSchemaSQLServesEveryDistribution(t *testing.T) {
 	require.NoError(t, modhost.NewWith(g, config.DBDriverPostgres, quiet, nil).CheckSchema(ctx), "amp-core")
 	require.NoError(t, modhost.New(g, config.DBDriverPostgres, quiet).CheckSchema(ctx), "amp")
 }
+
+// The first start against a freshly provisioned database generates the
+// encryption key: the history rows the file records are not data.
+func TestSchemaSQLDatabaseHoldsNoData(t *testing.T) {
+	g := scratch(t)
+	require.NoError(t, apply(g))
+	has, err := dbmigrations.HasData(context.Background(), g)
+	require.NoError(t, err)
+	assert.False(t, has)
+}

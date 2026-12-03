@@ -38,8 +38,8 @@ import (
 // firstRun generates what the server needs and nothing set: the secrets amp
 // init generates, the encryption key, the JWT signing keys and, with file
 // sign-in, the users file. Existing files are kept. hasData reports whether
-// the database already holds an install, which a new encryption key would
-// make unreadable.
+// the database already holds data, which a new encryption key would make
+// unreadable.
 func firstRun(ctx context.Context, hasData func(context.Context) (bool, error)) error {
 	cfg := config.Unchecked()
 	dir := config.SecretsDir()
