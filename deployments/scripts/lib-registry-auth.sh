@@ -95,9 +95,16 @@ amp_registry_load_credentials() {
         # IFS='=' with two targets keeps any '=' inside the password intact.
         local key value
         while IFS='=' read -r key value || [ -n "$key" ]; do
+            value="${value%$'\r'}"
+            # The install docs write the username in single quotes. Strip one
+            # matching pair of quotes, as k3d-install-subscription.sh does, so the
+            # same file works here and the quotes never reach the registry.
+            case "$value" in
+                \'*\'|\"*\") value="${value:1:${#value}-2}" ;;
+            esac
             case "$key" in
-                AMP_REGISTRY_USERNAME) [ -n "${AMP_REGISTRY_USERNAME:-}" ] || AMP_REGISTRY_USERNAME="${value%$'\r'}" ;;
-                AMP_REGISTRY_PASSWORD) [ -n "${AMP_REGISTRY_PASSWORD:-}" ] || AMP_REGISTRY_PASSWORD="${value%$'\r'}" ;;
+                AMP_REGISTRY_USERNAME) [ -n "${AMP_REGISTRY_USERNAME:-}" ] || AMP_REGISTRY_USERNAME="$value" ;;
+                AMP_REGISTRY_PASSWORD) [ -n "${AMP_REGISTRY_PASSWORD:-}" ] || AMP_REGISTRY_PASSWORD="$value" ;;
             esac
         done < "$file"
     fi
