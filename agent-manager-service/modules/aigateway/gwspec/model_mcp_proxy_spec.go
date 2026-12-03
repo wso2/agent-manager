@@ -35,7 +35,7 @@ type McpProxySpec struct {
 	McpSpecVersion *string `json:"mcpSpecVersion,omitempty"`
 	// Whether the MCP proxy is available in the catalog
 	InCatalog *bool `json:"inCatalog,omitempty"`
-	// Deployable endpoint definitions of the MCP proxy. Each endpoint is deployed to one or more environments; within a proxy an environment maps to at most one endpoint. On read each entry reports its per-environment deployment status. Omitted from list rows, and absent for a project-owned proxy.
+	// Deployable endpoint definitions of the MCP proxy. Each endpoint lists the gateways it is deployed to; a gateway carries at most one endpoint of a proxy. Where each endpoint is deployed, and its state there, is reported in status.gateways. Omitted from list rows, and absent for a project-owned proxy.
 	Endpoints []MCPProxyEndpoint `json:"endpoints,omitempty"`
 	// Set for a project-owned proxy, which these routes serve read only; absent for an org-level one.
 	ProjectName *string `json:"projectName,omitempty"`

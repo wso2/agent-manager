@@ -29,12 +29,7 @@ import type {
 
 // api-client crashes at import time outside a configured app shell, and
 // EnvironmentSelector pulls it in; stub both at the module boundary.
-// Whether the mocked trace routes serve filters; one test turns it off.
-const api = vi.hoisted(() => ({ filtersSupported: true }));
 vi.mock("@agent-management-platform/api-client", () => ({
-  get TRACE_FILTERS_SUPPORTED() {
-    return api.filtersSupported;
-  },
   useTraceList: vi.fn(),
   useExportTraces: vi.fn(() => ({ mutateAsync: vi.fn(), isPending: false })),
   useGetOrganization: vi.fn(() => ({
@@ -52,7 +47,6 @@ vi.mock("@agent-management-platform/api-client", () => ({
   useTrack: vi.fn(() => ({ track: vi.fn() })),
   ConsoleAction: { TraceOpened: "trace_opened", DownloadArtifact: "download_artifact" },
   useTrace: vi.fn(() => ({ data: undefined, isLoading: true, isTruncated: false })),
-  useTraceScores: vi.fn(() => ({ data: undefined, isLoading: true })),
   useSpanDetail: vi.fn(() => ({ data: undefined, isLoading: false })),
 }));
 vi.mock("@agent-management-platform/shared-component", () => ({
@@ -75,7 +69,6 @@ import {
   withTraceFilters,
 } from "./traceFilters";
 import { parseTraceColumns } from "./traceColumns";
-import { formatStartTime } from "./traceTime";
 
 const mockUseTraceList = vi.mocked(useTraceList);
 
@@ -98,8 +91,14 @@ const makeTrace = (
 
 // The filtered list keeps only t-err; the unfiltered list holds both.
 const ALL = [
-  makeTrace("t-err", 1, { conversationId: "conv-1", models: ["gpt-4o"] }),
-  makeTrace("t-ok", 0),
+  makeTrace("t-err", 1, {
+    conversationId: "conv-1",
+    models: ["gpt-4o"],
+    tools: ["get_weather", "search"],
+    failedTools: ["search"],
+    mcpServers: ["github-mcp-server"],
+  }),
+  makeTrace("t-ok", 0, { models: [], tools: [], failedTools: [], mcpServers: [] }),
 ];
 const listCache = new Map<string, unknown>();
 /** Cached list data for the filters; status=error keeps only errored traces. */
@@ -117,12 +116,11 @@ const listFor = (filters: TraceFilters = {}) => {
 };
 
 const lastFilters = () => mockUseTraceList.mock.lastCall?.[9]?.filters;
-const lastIncludeModels = () => mockUseTraceList.mock.lastCall?.[9]?.includeModels;
 
 // Each URL search the page showed, in order, so tests can count updates.
 const searchHistory: string[] = [];
 
-// Hook fields a test can override, such as truncated or hasMore.
+// Hook fields a test can override, such as hasMore.
 let hookOverrides: Record<string, unknown> = {};
 const loadMore = vi.fn();
 
@@ -171,8 +169,6 @@ beforeEach(() => {
     loadMore,
     isLoadingMore: false,
     hasMore: false,
-    truncated: false,
-    lookedBackTo: undefined,
     ...hookOverrides,
   }) as unknown as ReturnType<typeof useTraceList>);
 });
@@ -638,19 +634,30 @@ describe("tool and MCP server filter URL parsing", () => {
   });
 });
 
-describe("TracesComponent without trace filters", () => {
-  afterEach(() => {
-    api.filtersSupported = true;
-  });
+describe("TracesComponent with only the observability module's trace fields", () => {
+  it("leaves status, conversation, input, output and tokens empty", () => {
+    const bare = makeTrace("t-bare");
+    delete bare.status;
+    hookOverrides = {
+      data: {
+        traces: [bare, makeTrace("t-ok", 0)],
+        totalCount: 2,
+        fetchedRange: { startTime: "2026-10-01T09:00:00Z", endTime: "2026-10-01T11:00:00Z" },
+      },
+    };
+    renderPage("?timeRange=1h");
 
-  it("sends no filters and shows no filter controls", () => {
-    api.filtersSupported = false;
-    renderPage("?timeRange=1h&status=error&model=gpt-4o");
+    const headers = screen.getAllByRole("columnheader").map((el) => el.textContent);
+    const cell = (traceId: string, header: string) =>
+      within(screen.getByText(traceId).closest("tr")!).getAllByRole("cell")[headers.indexOf(header)];
 
-    expect(lastFilters()).toEqual({});
-    expect(screen.queryByRole("group", { name: "Status" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Advanced filters" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /^Remove / })).not.toBeInTheDocument();
+    expect(cell("t-bare", "Status")).toBeEmptyDOMElement();
+    for (const header of ["Conversation", "Input", "Output"]) {
+      expect(cell("t-bare", header)).toHaveTextContent(/^$/);
+    }
+    expect(cell("t-bare", "Tokens")).toHaveTextContent(/^-$/);
+    expect(cell("t-bare", "Spans")).toHaveTextContent("12");
+    expect(cell("t-ok", "Status")).not.toBeEmptyDOMElement();
   });
 });
 
@@ -869,7 +876,7 @@ describe("TracesComponent trace ID search", () => {
 });
 
 describe("trace column URL parsing", () => {
-  it("defaults to every column, drops unknown columns, and reads empty as none", () => {
+  it("defaults to all but Models, Tools and MCP servers, drops unknown columns, and reads empty as none", () => {
     expect(parseTraceColumns(new URLSearchParams(""))).toEqual([
       "traceId",
       "conversation",
@@ -878,6 +885,11 @@ describe("trace column URL parsing", () => {
     ]);
     expect(parseTraceColumns(new URLSearchParams("columns=model,bogus,conversation"))).toEqual([
       "conversation",
+    ]);
+    expect(parseTraceColumns(new URLSearchParams("columns=mcpServers,tools,models"))).toEqual([
+      "models",
+      "tools",
+      "mcpServers",
     ]);
     expect(parseTraceColumns(new URLSearchParams("columns=conversation,traceId"))).toEqual([
       "traceId",
@@ -892,21 +904,47 @@ describe("TracesComponent columns and cap notice", () => {
     screen.queryByRole("columnheader", { name, hidden: true });
   const openColumnsMenu = () => fireEvent.click(screen.getByRole("button", { name: "Columns" }));
 
-  it("has no Model column and leaves models to the server's model filter", () => {
+  it("hides Models, Tools and MCP servers by default, and a model filter doesn't show them", () => {
     const { unmount } = renderPage("?timeRange=1h");
     expect(columnHeader("Conversation")).toBeInTheDocument();
-    expect(columnHeader("Model")).not.toBeInTheDocument();
-    expect(lastIncludeModels()).toBeUndefined();
+    for (const name of ["Models", "Tools", "MCP servers"]) {
+      expect(columnHeader(name)).not.toBeInTheDocument();
+    }
     unmount();
 
     renderPage("?timeRange=1h&model=gpt-4o");
-    expect(columnHeader("Model")).not.toBeInTheDocument();
+    expect(columnHeader("Models")).not.toBeInTheDocument();
     expect(lastFilters()).toEqual({ model: "gpt-4o" });
-    expect(lastIncludeModels()).toBeUndefined();
     expect(within(screen.getByRole("table")).queryByText("gpt-4o")).not.toBeInTheDocument();
   });
 
-  it("hides Conversation from the menu, which lists no Model item", () => {
+  it("shows each trace's models, tools and MCP servers from the menu, failed tools marked", () => {
+    renderPage("?timeRange=1h");
+
+    openColumnsMenu();
+    fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "Models" }));
+    fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "Tools" }));
+    fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "MCP servers" }));
+
+    expect(currentParams().get("columns")).toBe(
+      "traceId,conversation,input,output,models,tools,mcpServers",
+    );
+    const headers = screen.getAllByRole("columnheader", { hidden: true }).map((el) => el.textContent);
+    expect(headers.slice(5, 8)).toEqual(["Models", "Tools", "MCP servers"]);
+    const [, errRow, okRow] = screen.getAllByRole("row", { hidden: true });
+    const err = within(errRow);
+    const errorColor = createTheme().palette.error.main;
+    expect(err.getByLabelText("gpt-4o")).toHaveTextContent("gpt-4o");
+    expect(err.getByLabelText("get_weather, search (failed)")).toHaveTextContent("get_weather, search");
+    expect(err.getByText("search")).toHaveStyle({ color: errorColor });
+    expect(err.getByText("get_weather", { exact: false })).not.toHaveStyle({ color: errorColor });
+    expect(err.getByLabelText("github-mcp-server")).toBeInTheDocument();
+    // A trace with none leaves the cells empty.
+    const okCells = within(okRow).getAllByRole("cell", { hidden: true });
+    expect(okCells.slice(5, 8).map((c) => c.textContent)).toEqual(["", "", ""]);
+  });
+
+  it("hides Conversation from the menu, which lists Models, Tools and MCP servers", () => {
     renderPage("?timeRange=1h");
 
     openColumnsMenu();
@@ -915,6 +953,9 @@ describe("TracesComponent columns and cap notice", () => {
       "Conversation",
       "Input",
       "Output",
+      "Models",
+      "Tools",
+      "MCP servers",
     ]);
     fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "Conversation" }));
 
@@ -957,8 +998,7 @@ describe("TracesComponent columns and cap notice", () => {
     renderPage("?columns=conversation,model");
 
     expect(columnHeader("Conversation")).toBeInTheDocument();
-    expect(columnHeader("Model")).not.toBeInTheDocument();
-    expect(lastIncludeModels()).toBeUndefined();
+    expect(columnHeader("Models")).not.toBeInTheDocument();
   });
 
   it("sets the conversation filter from the column without opening the trace", () => {
@@ -971,52 +1011,11 @@ describe("TracesComponent columns and cap notice", () => {
     expect(currentParams().get("selectedTrace")).toBeNull();
     expect(lastFilters()).toEqual({ conversationId: "conv-1" });
   });
-
-  it("shows the examine-cap banner only when the page was truncated", () => {
-    const { unmount } = renderPage();
-    expect(screen.queryByText(/traces searched so far/)).not.toBeInTheDocument();
-    unmount();
-
-    hookOverrides = { truncated: true, hasMore: true };
-    renderPage("?status=error");
-    expect(
-      screen.getByText(
-        "Showing matches from the traces searched so far. Narrow the time range to see more.",
-      ),
-    ).toBeInTheDocument();
-  });
-
-  it("says the list stops here when truncated without a next page", () => {
-    hookOverrides = { truncated: true, hasMore: false };
-    renderPage("?status=error");
-
-    expect(screen.queryByText(/traces searched so far/)).not.toBeInTheDocument();
-    expect(
-      screen.getByText(
-        "The list stops here: the remaining traces are more than 1,000 traces into this time range. Narrow the time range to see more.",
-      ),
-    ).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Load more traces" })).not.toBeInTheDocument();
-  });
-
-  it("shows how far a filtered list searched in the row after the traces", () => {
-    hookOverrides = { hasMore: true, lookedBackTo: "2026-10-01T08:14:00Z" };
-    const { unmount } = renderPage();
-    expect(screen.queryByText(/Searched as far as/)).not.toBeInTheDocument();
-    unmount();
-
-    renderPage("?status=error");
-    const sentinelRow = screen.getByTestId("traces-sentinel").closest("tr")!;
-    expect(
-      within(sentinelRow).getByText(/^Searched as far as \d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/),
-    ).toBeInTheDocument();
-  });
 });
 
 describe("TracesComponent export warning", () => {
-  const LOOKED_BACK_TO = "2026-10-01T08:14:00Z";
   const SPANS_TEXT =
-    "Some traces have more than 10,000 spans. The file has the first 10,000 spans of each.";
+    "Some traces have more than 1,000 spans. The file has the first 1,000 spans of each.";
   const FAILED_3_TEXT =
     "3 traces couldn't be read, so the file may be missing them. Export again to retry.";
   const exportTraces = vi.fn<(params: unknown) => Promise<TraceExportResponse>>();
@@ -1026,7 +1025,6 @@ describe("TracesComponent export warning", () => {
   const exportResponse = (extra: Partial<TraceExportResponse> = {}): TraceExportResponse => ({
     traces: [],
     totalCount: 0,
-    truncated: false,
     spansTruncated: false,
     ...extra,
   });
@@ -1048,72 +1046,18 @@ describe("TracesComponent export warning", () => {
     vi.useRealTimers();
   });
 
-  it("says a filtered export stopped early and how far it searched", async () => {
-    exportTraces.mockResolvedValue(
-      exportResponse({ truncated: true, lookedBackTo: LOOKED_BACK_TO }),
-    );
-    renderPage("?status=error");
-
-    clickExport();
-
-    expect(
-      await screen.findByText(
-        "The export stopped before the end of the time range. " +
-          `It searched as far as ${formatStartTime(LOOKED_BACK_TO)}. ` +
-          "Narrow the time range to export the rest.",
-      ),
-    ).toBeInTheDocument();
-    expect(formatStartTime(LOOKED_BACK_TO)).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/);
-    expect(exportTraces).toHaveBeenCalledWith(expect.objectContaining({ filters: { status: "error" } }));
-    expect(createObjectURL).toHaveBeenCalledTimes(1);
-    expect(screen.queryByText(SPANS_TEXT)).not.toBeInTheDocument();
-  });
-
-  it("leaves out how far it searched when lookedBackTo is missing", async () => {
-    exportTraces.mockResolvedValue(exportResponse({ truncated: true }));
-    renderPage("?status=error");
-
-    clickExport();
-
-    expect(
-      await screen.findByText(
-        "The export stopped before the end of the time range. Narrow the time range to export the rest.",
-      ),
-    ).toBeInTheDocument();
-    expect(createObjectURL).toHaveBeenCalledTimes(1);
-  });
-
-  it("says spans were cut, without a search line when no filter is set", async () => {
-    exportTraces.mockResolvedValue(exportResponse({ truncated: true, spansTruncated: true }));
+  it("says spans were cut", async () => {
+    exportTraces.mockResolvedValue(exportResponse({ spansTruncated: true }));
     renderPage();
 
     clickExport();
 
     expect(await screen.findByText(SPANS_TEXT)).toBeInTheDocument();
-    expect(screen.queryByText(/stopped/)).not.toBeInTheDocument();
-    expect(createObjectURL).toHaveBeenCalledTimes(1);
-  });
-
-  it("says spans were cut and the search may also have stopped early with a filter set", async () => {
-    exportTraces.mockResolvedValue(
-      exportResponse({ truncated: true, spansTruncated: true, lookedBackTo: LOOKED_BACK_TO }),
-    );
-    renderPage("?status=error");
-
-    clickExport();
-
-    expect(await screen.findByText(SPANS_TEXT)).toBeInTheDocument();
-    expect(
-      screen.getByText(
-        `The search may also have stopped early: it searched as far as ${formatStartTime(LOOKED_BACK_TO)}.`,
-      ),
-    ).toBeInTheDocument();
-    expect(screen.queryByText(/export stopped before/)).not.toBeInTheDocument();
     expect(createObjectURL).toHaveBeenCalledTimes(1);
   });
 
   it("shows no warning when the export is complete", async () => {
-    exportTraces.mockResolvedValue(exportResponse({ lookedBackTo: LOOKED_BACK_TO }));
+    exportTraces.mockResolvedValue(exportResponse());
     renderPage("?status=error");
 
     clickExport();
@@ -1124,7 +1068,7 @@ describe("TracesComponent export warning", () => {
 
   it("keeps the warning until it is closed", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
-    exportTraces.mockResolvedValue(exportResponse({ truncated: true, spansTruncated: true }));
+    exportTraces.mockResolvedValue(exportResponse({ spansTruncated: true }));
     renderPage();
 
     clickExport();
@@ -1142,7 +1086,7 @@ describe("TracesComponent export warning", () => {
   it("clears the warning when a new export starts", async () => {
     let finishSecond!: (resp: TraceExportResponse) => void;
     exportTraces
-      .mockResolvedValueOnce(exportResponse({ truncated: true, spansTruncated: true }))
+      .mockResolvedValueOnce(exportResponse({ spansTruncated: true }))
       .mockReturnValueOnce(new Promise((resolve) => (finishSecond = resolve)));
     renderPage();
 
@@ -1185,7 +1129,6 @@ describe("TracesComponent export warning", () => {
   it("stacks the unread line under the cut-spans line", async () => {
     exportTraces.mockResolvedValue(
       exportResponse({
-        truncated: true,
         spansTruncated: true,
         failedTraceIds: ["trace-1", "trace-2", "trace-3"],
       }),
@@ -1195,22 +1138,6 @@ describe("TracesComponent export warning", () => {
     clickExport();
 
     expect(await screen.findByText(SPANS_TEXT)).toBeInTheDocument();
-    expect(screen.getByText(FAILED_3_TEXT)).toBeInTheDocument();
-  });
-
-  it("stacks the unread line under the stopped-search line", async () => {
-    exportTraces.mockResolvedValue(
-      exportResponse({
-        truncated: true,
-        lookedBackTo: LOOKED_BACK_TO,
-        failedTraceIds: ["trace-1", "trace-2", "trace-3"],
-      }),
-    );
-    renderPage("?status=error");
-
-    clickExport();
-
-    expect(await screen.findByText(/^The export stopped before the end/)).toBeInTheDocument();
     expect(screen.getByText(FAILED_3_TEXT)).toBeInTheDocument();
   });
 

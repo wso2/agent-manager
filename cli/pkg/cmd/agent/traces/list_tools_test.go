@@ -33,7 +33,7 @@ import (
 	"github.com/wso2/agent-manager/cli/pkg/config"
 )
 
-// toolFilterKeys are every filter and include param the list can send.
+// toolFilterKeys are every filter param the list can send.
 var toolFilterKeys = append(append([]string{}, filterKeys...), "tool", "toolError", "mcpServer")
 
 // runTracesCmdOutput runs `traces my-agent` with args and returns the request, stdout and stderr.
@@ -66,7 +66,7 @@ func runTracesCmdOutput(t *testing.T, body any, args ...string) (*capturedReques
 	return captured, out, errOut, err
 }
 
-// assertToolFilterQuery checks every filter and include param is exactly want.
+// assertToolFilterQuery checks every filter param is exactly want.
 func assertToolFilterQuery(t *testing.T, q url.Values, want map[string]string) {
 	t.Helper()
 	for _, key := range toolFilterKeys {
@@ -89,7 +89,6 @@ func TestTracesCmd_ToolAndMCPFlagsReachTheServer(t *testing.T) {
 		args []string
 		want map[string]string
 	}{
-		// A filter implies its include on the server, so the CLI sends none.
 		{name: "tool", args: []string{"--tool", "search_web"}, want: map[string]string{"tool": "search_web"}},
 		{name: "tool-error", args: []string{"--tool-error"}, want: map[string]string{"toolError": "true"}},
 		{name: "tool-error=false sends nothing", args: []string{"--tool-error=false"}, want: map[string]string{}},
@@ -99,12 +98,10 @@ func TestTracesCmd_ToolAndMCPFlagsReachTheServer(t *testing.T) {
 			want: map[string]string{"tool": "search_web", "toolError": "true"},
 		},
 		{name: "mcp-server", args: []string{"--mcp-server", "github"}, want: map[string]string{"mcpServer": "github"}},
-		{name: "show-tools", args: []string{"--show-tools"}, want: map[string]string{"include": "tools"}},
-		{name: "show-mcp-servers", args: []string{"--show-mcp-servers"}, want: map[string]string{"include": "mcpServers"}},
 		{
-			name: "every include",
+			name: "show columns send nothing",
 			args: []string{"--show-models", "--show-tools", "--show-mcp-servers"},
-			want: map[string]string{"include": "models,tools,mcpServers"},
+			want: map[string]string{},
 		},
 		{
 			name: "with the other filters and a condition",
@@ -227,22 +224,21 @@ func TestListTraces_ToolsAndMCPServersColumns(t *testing.T) {
 		}},
 	}
 	for _, tc := range []struct {
-		name        string
-		opts        ListTracesOptions
-		wantTools   bool
-		wantMCP     bool
-		wantInclude string
+		name      string
+		opts      ListTracesOptions
+		wantTools bool
+		wantMCP   bool
 	}{
 		{name: "hidden by default", opts: ListTracesOptions{}},
-		{name: "show-tools", opts: ListTracesOptions{ShowTools: true}, wantTools: true, wantInclude: "tools"},
+		{name: "show-tools", opts: ListTracesOptions{ShowTools: true}, wantTools: true},
 		{name: "tool filter implies it", opts: ListTracesOptions{Tool: "search"}, wantTools: true},
 		{name: "tool-error implies it", opts: ListTracesOptions{ToolError: true}, wantTools: true},
-		{name: "show-mcp-servers", opts: ListTracesOptions{ShowMCPServers: true}, wantMCP: true, wantInclude: "mcpServers"},
+		{name: "show-mcp-servers", opts: ListTracesOptions{ShowMCPServers: true}, wantMCP: true},
 		{name: "mcp-server filter implies it", opts: ListTracesOptions{MCPServer: "github"}, wantMCP: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ios, out, _ := newTraceTestIO(false)
-			client, captured, closeFn := newCapturingTraceClient(t, resp)
+			client, _, closeFn := newCapturingTraceClient(t, resp)
 			defer closeFn()
 
 			o := tc.opts
@@ -263,9 +259,6 @@ func TestListTraces_ToolsAndMCPServersColumns(t *testing.T) {
 			}
 			if tc.wantMCP && !strings.Contains(got, "github-mcp-server") {
 				t.Errorf("MCP Servers column should list the server, got %q", got)
-			}
-			if captured.query.Get("include") != tc.wantInclude {
-				t.Errorf("include = %q, want %q", captured.query.Get("include"), tc.wantInclude)
 			}
 		})
 	}
@@ -322,11 +315,12 @@ func TestTracesCmd_DefaultRequestAndTableUnchanged(t *testing.T) {
 		t.Errorf("limit = %q, sortOrder = %q; want 10 and desc", captured.query.Get("limit"), captured.query.Get("sortOrder"))
 	}
 	bold := func(s string) string { return "\x1b[1m" + s + "\x1b[0m" }
+	// The trace has no status, so its status is "-".
 	wantTable := strings.Join([]string{
 		bold("STATUS"), bold("TRACE ID"), bold("CONVERSATION"), bold("STARTED   "),
 		bold("DURATION"), bold("TOKENS"), bold("SPANS"),
 	}, "  ") + "\n" +
-		"ok      abc123    conv-42       2026-05-12  1.5s      42      7\n"
+		"-       abc123    conv-42       2026-05-12  1.5s      42      7\n"
 	if out.String() != wantTable {
 		t.Errorf("table =\n%s\nwant\n%s", out.String(), wantTable)
 	}

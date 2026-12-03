@@ -30,8 +30,10 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -229,7 +231,7 @@ func TestUserGrants(t *testing.T) {
 	refused("reader", e.reader, "DROP TABLE "+HistoryTable)
 
 	page, err := e.readerStore(t).QueryTraces(ctx, seed("org-a", "agent-1", "").Scope, store.TraceQuery{})
-	if err != nil || page.Total != 1 {
+	if err != nil || totalOf(page) != 1 {
 		t.Errorf("reader QueryTraces = %+v, %v; want the one trace", page, err)
 	}
 }
@@ -272,7 +274,7 @@ func TestCrossOrgReadsSeeNothing(t *testing.T) {
 	s := e.readerStore(t)
 	other := seed("org-c", "agent-1", "").Scope
 
-	if page, err := s.QueryTraces(ctx, other, store.TraceQuery{}); err != nil || page.Total != 0 || len(page.Traces) != 0 {
+	if page, err := s.QueryTraces(ctx, other, store.TraceQuery{}); err != nil || totalOf(page) != 0 || len(page.Traces) != 0 {
 		t.Errorf("QueryTraces(org-c) = %+v, %v; want nothing", page, err)
 	}
 	for _, tr := range []string{"trace-a", "trace-b"} {
@@ -285,7 +287,7 @@ func TestCrossOrgReadsSeeNothing(t *testing.T) {
 	}
 	// An org-wide scope of org-a sees only org-a's trace.
 	orgA := store.Scope{OrgID: "org-a", Names: store.Names{Org: "org-a"}}
-	if page, err := s.QueryTraces(ctx, orgA, store.TraceQuery{}); err != nil || page.Total != 1 || page.Traces[0].TraceID != "trace-a" {
+	if page, err := s.QueryTraces(ctx, orgA, store.TraceQuery{}); err != nil || totalOf(page) != 1 || page.Traces[0].TraceID != "trace-a" {
 		t.Errorf("QueryTraces(org-a) = %+v, %v; want only trace-a", page, err)
 	}
 }
@@ -307,7 +309,7 @@ func TestQueryTracesSummarisesTheWholeTrace(t *testing.T) {
 	ctx := context.Background()
 
 	page, err := s.QueryTraces(ctx, sd.Scope, store.TraceQuery{StartTime: root.Add(30 * time.Minute), EndTime: root.Add(2 * time.Hour)})
-	if err != nil || len(page.Traces) != 0 || page.Total != 0 {
+	if err != nil || len(page.Traces) != 0 || page.Total == nil || *page.Total != 0 {
 		t.Fatalf("QueryTraces over the child only = %+v, %v; want no trace", page, err)
 	}
 
@@ -349,8 +351,8 @@ func TestDeleteAgent(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if page.Total != tc.want {
-			t.Errorf("%s/%s: %d traces after deleting org-a/agent-1, want %d", tc.org, tc.agent, page.Total, tc.want)
+		if totalOf(page) != tc.want {
+			t.Errorf("%s/%s: %d traces after deleting org-a/agent-1, want %d", tc.org, tc.agent, totalOf(page), tc.want)
 		}
 	}
 }
@@ -611,15 +613,34 @@ FROM numbers(1000000)`
 	s := e.readerStore(b)
 	sc := seed("org-a", "agent-1", "").Scope
 	q := store.TraceQuery{StartTime: day, EndTime: day.Add(24 * time.Hour), Limit: 20, SortOrder: "desc"}
-	b.ResetTimer()
-	for range b.N {
-		page, err := s.QueryTraces(ctx, sc, q)
-		if err != nil {
-			b.Fatal(err)
+	b.Run("unfiltered", func(b *testing.B) {
+		for range b.N {
+			page, err := s.QueryTraces(ctx, sc, q)
+			if err != nil {
+				b.Fatal(err)
+			}
+			if totalOf(page) != 100000 || len(page.Traces) != 20 {
+				b.Fatalf("got %d of %d traces, want 20 of 100000", len(page.Traces), totalOf(page))
+			}
 		}
-		if page.Total != 100000 || len(page.Traces) != 20 {
-			b.Fatalf("got %d of %d traces, want 20 of 100000", len(page.Traces), page.Total)
-		}
+	})
+	minTokens := int64(1)
+	for name, f := range map[string]store.TraceFilters{
+		"status":       {Status: "error"},
+		"minTokens":    {MinTokens: &minTokens},
+		"conversation": {ConversationID: "c-1"},
+		"toolError":    {ToolError: true},
+		"every filter": {Status: "ok", MinTokens: &minTokens, Model: "gpt", ConversationID: "c-1", Tool: "search", ToolError: true, MCPServer: "github"},
+	} {
+		b.Run(name, func(b *testing.B) {
+			fq := q
+			fq.Filters = f
+			for range b.N {
+				if _, err := s.QueryTraces(ctx, sc, fq); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
 	}
 }
 
@@ -641,33 +662,7 @@ func TestQueryServiceReadsOnlyItsTokensScope(t *testing.T) {
 	}
 	e.insert(t, records([]storetest.Seed{mk("qs-acme", "bot"), mk("qs-acme", "pal"), mk("qs-other", "bot")}))
 
-	core := querytest.NewSigner(t, "k1")
-	path := filepath.Join(t.TempDir(), "jwks.json")
-	querytest.WriteKeySet(t, path, core)
-	keys, err := query.LoadKeys(path, slog.New(slog.DiscardHandler))
-	if err != nil {
-		t.Fatal(err)
-	}
-	srv := httptest.NewServer(query.NewServer(e.readerStore(t), keys, nil, slog.New(slog.DiscardHandler)).Handler())
-	defer srv.Close()
-	get := func(path, token string) (int, []byte) {
-		t.Helper()
-		req, err := http.NewRequest(http.MethodGet, srv.URL+path, nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		req.Header.Set("Authorization", "Bearer "+token)
-		resp, err := http.DefaultClient.Do(req)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer func() { _ = resp.Body.Close() }()
-		b, err := io.ReadAll(resp.Body)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return resp.StatusCode, b
-	}
+	core, get := e.queryService(t)
 	const window = "startTime=2026-11-01T00:00:00Z&endTime=2026-11-02T00:00:00Z"
 	now := time.Now()
 	tokens := map[string]string{}
@@ -702,4 +697,170 @@ func TestQueryServiceReadsOnlyItsTokensScope(t *testing.T) {
 	if code, _ := get("/traces?"+window, core.Sign(t, querytest.Heartbeat("qs-acme", now))); code != http.StatusUnauthorized {
 		t.Errorf("a heartbeat token: %d, want 401", code)
 	}
+}
+
+// queryService serves observability-query over the reader login, trusting
+// tokens the returned signer signs; get reads a route with a token.
+func (e testEnv) queryService(t *testing.T) (core querytest.Signer, get func(path, token string) (int, []byte)) {
+	t.Helper()
+	core = querytest.NewSigner(t, "k1")
+	path := filepath.Join(t.TempDir(), "jwks.json")
+	querytest.WriteKeySet(t, path, core)
+	keys, err := query.LoadKeys(path, slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(query.NewServer(e.readerStore(t), keys, nil, slog.New(slog.DiscardHandler)).Handler())
+	t.Cleanup(srv.Close)
+	return core, func(path, token string) (int, []byte) {
+		t.Helper()
+		req, err := http.NewRequest(http.MethodGet, srv.URL+path, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Authorization", "Bearer "+token)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = resp.Body.Close() }()
+		b, err := io.ReadAll(resp.Body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return resp.StatusCode, b
+	}
+}
+
+// TestQueryServiceFiltersAndPages runs a filter, cursor paging and a trace's
+// status through observability-query over the reader login; another
+// organization's cursor is refused.
+func TestQueryServiceFiltersAndPages(t *testing.T) {
+	e := clickhouseEnv(t)
+	start := time.Date(2026, 11, 1, 1, 0, 0, 0, time.UTC)
+	var seeds []storetest.Seed
+	for _, org := range []string{"qp-acme", "qp-other"} {
+		for i, code := range []string{"Ok", "Error", "Ok"} {
+			at := start.Add(time.Duration(i) * time.Minute)
+			seeds = append(seeds, storetest.Seed{
+				Scope: store.Scope{
+					OrgID: org + "-id", ProjectID: "shop-id", AgentID: "bot-id",
+					Names: store.Names{Org: org, Project: "shop", Agent: "bot"},
+				},
+				Trace: store.Trace{TraceID: fmt.Sprintf("%s-%d", org, i)},
+				Spans: []store.SpanDetails{{
+					SpanID: "root", SpanName: "invoke_agent", StartTime: at, DurationNs: int64(time.Second),
+					Status: &store.SpanStatus{Code: code},
+				}},
+			})
+		}
+	}
+	e.insert(t, records(seeds))
+	core, get := e.queryService(t)
+	now := time.Now()
+	acme := core.Sign(t, querytest.Read("qp-acme", "shop", "bot", now))
+	other := core.Sign(t, querytest.Read("qp-other", "shop", "bot", now))
+	const window = "startTime=2026-11-01T00:00:00Z&endTime=2026-11-02T00:00:00Z"
+	type page struct {
+		Traces []struct {
+			TraceID string `json:"traceId"`
+			Status  *struct {
+				ErrorCount int `json:"errorCount"`
+			} `json:"status"`
+		} `json:"traces"`
+		Pagination struct {
+			Total      *int   `json:"total"`
+			NextCursor string `json:"nextCursor"`
+		} `json:"pagination"`
+	}
+	list := func(query, token string) page {
+		t.Helper()
+		code, body := get("/traces?"+window+"&"+query, token)
+		var p page
+		if err := json.Unmarshal(body, &p); err != nil || code != http.StatusOK {
+			t.Fatalf("list %s = %d %s", query, code, body)
+		}
+		return p
+	}
+	ids := func(p page) []string {
+		var out []string
+		for _, tr := range p.Traces {
+			out = append(out, tr.TraceID)
+		}
+		return out
+	}
+
+	failed := list("status=error", acme)
+	if got := ids(failed); !slices.Equal(got, []string{"qp-acme-1"}) || failed.Traces[0].Status == nil || failed.Traces[0].Status.ErrorCount != 1 {
+		t.Errorf("status=error listed %v, want qp-acme-1 with errorCount 1", got)
+	}
+	var all []string
+	q := "limit=2"
+	for range 3 {
+		p := list(q, acme)
+		if p.Pagination.Total == nil || *p.Pagination.Total != 3 {
+			t.Errorf("page total = %v, want 3", p.Pagination.Total)
+		}
+		all = append(all, ids(p)...)
+		if p.Pagination.NextCursor == "" {
+			break
+		}
+		q = "limit=2&cursor=" + url.QueryEscape(p.Pagination.NextCursor)
+	}
+	if !slices.Equal(all, []string{"qp-acme-2", "qp-acme-1", "qp-acme-0"}) {
+		t.Errorf("paged %v, want every trace once, newest first", all)
+	}
+	cursor := list("limit=1", acme).Pagination.NextCursor
+	if code, body := get("/traces?"+window+"&limit=1&cursor="+url.QueryEscape(cursor), other); code != http.StatusBadRequest ||
+		!strings.Contains(string(body), "invalid cursor") {
+		t.Errorf("org A's cursor with org B's token = %d %s, want 400 invalid cursor", code, body)
+	}
+}
+
+// TestOverviewReadsOneLeafInputAndOutput lists a trace whose LLM leaves
+// carry more message text than one row may hold: the overview reads only the
+// first leaf's input and the last leaf's output.
+func TestOverviewReadsOneLeafInputAndOutput(t *testing.T) {
+	e := clickhouseEnv(t)
+	start := time.Date(2026, 11, 1, 1, 0, 0, 0, time.UTC)
+	big := strings.Repeat("x", 600*1024)
+	sd := storetest.Seed{
+		Scope: store.Scope{OrgID: "big-org", ProjectID: "p", AgentID: "a", Names: store.Names{Org: "big", Project: "p", Agent: "a"}},
+		Trace: store.Trace{TraceID: "big-trace"},
+		Spans: []store.SpanDetails{{SpanID: "root", SpanName: "invoke_agent", StartTime: start, DurationNs: int64(time.Minute)}},
+	}
+	const leaves = 30
+	for i := range leaves {
+		in := fmt.Sprintf(`[{"role":"user","content":"question %d %s"}]`, i, big)
+		if i == 0 {
+			in = `[{"role":"user","content":"first question"}]`
+		}
+		sd.Spans = append(sd.Spans, store.SpanDetails{
+			SpanID: fmt.Sprint("leaf-", i), ParentSpanID: "root", SpanName: "chat gpt-4o",
+			StartTime: start.Add(time.Duration(i+1) * time.Second), DurationNs: int64(time.Second),
+			Attributes: map[string]any{
+				"gen_ai.input.messages":  in,
+				"gen_ai.output.messages": fmt.Sprintf(`[{"role":"assistant","content":"answer %d %s"}]`, i, big[:1024]),
+			},
+		})
+	}
+	e.insert(t, records([]storetest.Seed{sd}))
+	page, err := e.readerStore(t).QueryTraces(context.Background(), sd.Scope, store.TraceQuery{
+		StartTime: start.Add(-time.Hour), EndTime: start.Add(time.Hour), Limit: 10,
+	})
+	if err != nil || len(page.Traces) != 1 {
+		t.Fatalf("QueryTraces = %+v, %v; want the trace", page, err)
+	}
+	tr := page.Traces[0]
+	if tr.Input != "first question" || !strings.HasPrefix(tr.Output, fmt.Sprintf("answer %d ", leaves-1)) {
+		t.Errorf("input %q, output %.20q; want the first leaf's question and the last leaf's answer", tr.Input, tr.Output)
+	}
+}
+
+// totalOf is a page's total, or -1 when it has none.
+func totalOf(page *store.TracePage) int {
+	if page == nil || page.Total == nil {
+		return -1
+	}
+	return *page.Total
 }

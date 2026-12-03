@@ -135,17 +135,13 @@ func svEnvNames(resp *gwmodels.AgentModelConfigResponse) []string {
 }
 
 // An MCP configuration follows its environments too, and removing an
-// environment tears down the configuration's mapping there and strips the
-// environment from the proxy.
+// environment tears down the configuration's mapping there and takes the proxy
+// off that environment's gateway.
 func TestSVMCPConfigAcrossEnvironments(t *testing.T) {
 	s := svSetup(t, true)
 	proxy := unique("svmcp")
-	body := agMCPProxyBody(proxy, s.a.defaultEnv().String())
-	endpoint := body["spec"].(map[string]any)["endpoints"].([]any)[0].(map[string]any)
-	endpoint["environments"] = []any{
-		map[string]any{"environmentUuid": s.a.defaultEnv().String()},
-		map[string]any{"environmentUuid": s.staging.String()},
-	}
+	stagingGateway := agGatewayIn(t, s.a, s.staging.String())
+	body := agMCPProxyBody(proxy, s.gateway.UUID.String(), stagingGateway)
 	expect(t, s.a.do(http.MethodPost, "/mcp-proxies", body), http.StatusCreated)
 
 	created, err := s.svc.Create(s.ctx, s.a.org, agProject, agAgent, gwmodels.CreateAgentModelConfigRequest{
@@ -179,8 +175,8 @@ func TestSVMCPConfigAcrossEnvironments(t *testing.T) {
 	require.NoError(t, err)
 	assert.ElementsMatch(t, []string{"default"}, svEnvNames(readBack), "the removed environment's mapping is gone")
 	proxyDoc := expect(t, s.a.do(http.MethodGet, "/mcp-proxies/"+proxy, nil), http.StatusOK)
-	assert.NotContains(t, fmt.Sprint(proxyDoc), s.staging.String(), "the proxy no longer names the removed environment")
-	assert.Contains(t, fmt.Sprint(proxyDoc), s.a.defaultEnv().String())
+	assert.NotContains(t, fmt.Sprint(proxyDoc), stagingGateway, "the proxy is no longer placed on the removed environment's gateway")
+	assert.Contains(t, fmt.Sprint(proxyDoc), s.gateway.UUID.String())
 
 	require.NoError(t, s.svc.DeleteMCP(s.ctx, id, s.a.org, agProject, agAgent))
 	_, err = s.svc.GetMCP(s.ctx, id, s.a.org, agProject, agAgent)

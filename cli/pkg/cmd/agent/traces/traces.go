@@ -50,12 +50,13 @@ func NewTracesCmd(f *cmdutil.Factory) *cobra.Command {
 			"over one page of exported traces.\n\n" +
 			"--tool and --mcp-server match any tool or MCP server whose name contains the value, ignoring case. " +
 			"--tool-error keeps traces with a failed tool; with --tool, the failed tool must be one --tool matches. " +
-			"--tool-error searches the whole window on the server, but it knows a tool span only by its name " +
-			"and a failure only by the span's OTel status. tool_call_fails reads span attributes instead, so it also " +
-			"finds tool spans named after the function and failures marked only by error.type or gen_ai.tool.status. " +
+			"--tool-error searches the whole window on the server, but it knows a tool span only by its name. " +
+			"A failed tool is one whose span status is an error; on the observability module, error.type and " +
+			"gen_ai.tool.status mark a failure too. tool_call_fails reads span attributes instead, so it also " +
+			"finds tool spans named after the function. " +
 			"MCP servers show only for traces that open an MCP session.\n\n" +
 			"--no-conversation keeps traces with no conversation ID. --start and --end set a fixed window " +
-			"instead of --since. When the server stops searching early in table output, the notice prints the " +
+			"instead of --since. When more traces match in table output, a notice on stderr prints the " +
 			"command for the next page; JSON output carries nextCursor, which --cursor takes with the same " +
 			"window, sort and filters.\n\n" +
 			"--console-url prints the console path that shows the same list; paste it after your console's host. " +
@@ -117,9 +118,9 @@ func NewTracesCmd(f *cmdutil.Factory) *cobra.Command {
 	cmd.Flags().StringVar(&opts.SortOrder, "sort", "desc", "Sort order: asc or desc")
 	cmd.Flags().StringVar(&opts.Cursor, "cursor", "", "Continue from the nextCursor of an earlier run; keep its window, sort and filters")
 	addFilterFlags(cmd, opts, &filters, true)
-	cmd.Flags().BoolVar(&opts.ShowModels, "show-models", false, "Add a Model column (costs the server one extra call per trace)")
-	cmd.Flags().BoolVar(&opts.ShowTools, "show-tools", false, "Add a Tools column, with failed tools marked (costs the server up to one extra call per trace)")
-	cmd.Flags().BoolVar(&opts.ShowMCPServers, "show-mcp-servers", false, "Add an MCP Servers column (costs the server extra calls per trace)")
+	cmd.Flags().BoolVar(&opts.ShowModels, "show-models", false, "Add a Model column")
+	cmd.Flags().BoolVar(&opts.ShowTools, "show-tools", false, "Add a Tools column, with failed tools marked")
+	cmd.Flags().BoolVar(&opts.ShowMCPServers, "show-mcp-servers", false, "Add an MCP Servers column")
 	cmd.Flags().StringVar(&opts.Condition, "condition", "", "Shorthand filter: error_status, high_latency, high_token_usage, tool_call_fails, excessive_steps")
 	cmd.Flags().IntVar(&opts.MaxLatency, "max-latency", 30000, "Latency threshold in ms; high_latency matches traces above it")
 	cmd.Flags().IntVar(&opts.MaxTokens, "max-tokens", 10000, "Token threshold; high_token_usage matches traces above it")

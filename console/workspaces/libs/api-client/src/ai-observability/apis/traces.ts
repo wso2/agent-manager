@@ -29,11 +29,9 @@ import type {
 } from "@agent-management-platform/types";
 import type { ReadTokenSource } from "./readToken";
 
-/** Whether the trace routes serve the trace filters; observability-query refuses them. */
-export const TRACE_FILTERS_SUPPORTED = false;
-
 /** What a trace call says when observability-query gives no answer at all. */
-const QUERY_UNREACHABLE = "observability-query is not reachable";
+const QUERY_UNREACHABLE =
+  "observability-query is not reachable, or doesn't allow this console's address";
 
 /**
  * GETs path from observability-query with the source's read token, sending no
@@ -50,7 +48,8 @@ async function queryGET(
       headers: { Authorization: `Bearer ${t.token}` },
       credentials: "omit",
     }).catch((cause: unknown) => {
-      // fetch rejects only when no response came back.
+      // A cancelled request stays an abort; any other rejection means no response came back.
+      if ((cause as Error | undefined)?.name === "AbortError") throw cause;
       throw Object.assign(new Error(QUERY_UNREACHABLE), { cause });
     });
   let res = await send(await readToken());
@@ -72,8 +71,6 @@ interface ModuleTracePagination {
   limit?: number;
   total?: number;
   nextCursor?: string;
-  lookedBackTo?: string;
-  truncated?: boolean;
 }
 
 interface ModuleTraceList {
@@ -100,8 +97,6 @@ export function toTraceList(body: ModuleTraceList): TraceListResponse {
   return {
     traces,
     totalCount: page.total ?? traces.length,
-    lookedBackTo: page.lookedBackTo,
-    truncated: page.truncated,
     nextCursor: page.nextCursor,
   };
 }
@@ -113,8 +108,6 @@ export function toTraceExport(body: ModuleTraceExport): TraceExportResponse {
   return {
     traces,
     totalCount: page.total ?? traces.length,
-    lookedBackTo: page.lookedBackTo,
-    truncated: !!page.truncated || !!body.spansTruncated,
     spansTruncated: body.spansTruncated,
     failedTraceIds: body.failedTraceIds,
   };
@@ -137,17 +130,12 @@ export interface ObserverTraceListParams {
   limit?: number;
   sortOrder?: 'asc' | 'desc';
   filters?: TraceFilters;
-  /** Fill models on every trace; costs the server one extra upstream call per trace. */
-  includeModels?: boolean;
   /** nextCursor from the previous page of the same window, sort order and filters. */
   cursor?: string;
 }
 
-/** Export takes the list's window and filters; it has no cursor or include. */
-export type ExportTracesQueryParams = Omit<
-  ObserverTraceListParams,
-  "includeModels" | "cursor"
->;
+/** Export takes the list's window and filters; it has no cursor. */
+export type ExportTracesQueryParams = Omit<ObserverTraceListParams, "cursor">;
 
 /** Returns only the set filter fields, in a fixed order. */
 export function normalizeTraceFilters(filters?: TraceFilters): TraceFilters {
@@ -211,7 +199,6 @@ export async function getTraceList(
     limit,
     sortOrder,
     filters,
-    includeModels,
     cursor,
   } = params;
   assertRequired(organization, "organization");
@@ -232,7 +219,6 @@ export async function getTraceList(
   if (limit !== undefined) searchParams.limit = limit.toString();
   if (sortOrder) searchParams.sortOrder = sortOrder;
   Object.assign(searchParams, traceFilterSearchParams(filters));
-  if (includeModels) searchParams.include = "models";
   if (cursor) searchParams.cursor = cursor;
 
   const res = await queryGET("/traces", searchParams, readToken);

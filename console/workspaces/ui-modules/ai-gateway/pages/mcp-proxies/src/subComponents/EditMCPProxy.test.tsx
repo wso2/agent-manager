@@ -107,6 +107,7 @@ const proxy = {
       capabilities: { tools: [{ name: "search" }], resources: [], prompts: [] },
       policies: [aclPolicy],
       security: { enabled: true, identity: { enabled: true } },
+      gateways: ["gw-dev"],
       environments: [{ environmentUuid: "env-dev", gatewayId: "gw-dev" }],
     },
   ],
@@ -235,7 +236,7 @@ describe("EditMCPProxy", () => {
       },
       policies: [aclPolicy],
       security: { enabled: true, identity: { enabled: true } },
-      environments: [{ environmentUuid: "env-dev", gatewayId: "gw-dev" }],
+      gateways: ["gw-dev"],
     });
     expect(await screen.findByTestId("location")).toHaveTextContent(
       "/org/acme/mcp-proxies/view/github",
@@ -301,6 +302,33 @@ describe("EditMCPProxy", () => {
     expect(hoisted.update.mutateAsync.mock.calls[0][0].body.endpoints[0]).toMatchObject({
       id: "primary",
       name: "Main",
+    });
+  });
+
+  it("edits an endpoint whose gateway the form cannot show, keeping that gateway", async () => {
+    // gw-dev is not in the organization's gateway list, so the form has no environment for it.
+    hoisted.gateways = {
+      ...hoisted.gateways,
+      data: { gateways: [] },
+    };
+    renderPage();
+
+    fireEvent.click(screen.getByRole("button", { name: "Edit endpoint" }));
+    fireEvent.change(screen.getByLabelText("Endpoint Name (optional)"), {
+      target: { value: "Main" },
+    });
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Update endpoint" })).toBeEnabled(),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Update endpoint" }));
+
+    expect(await screen.findByText("Main")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(hoisted.update.mutateAsync).toHaveBeenCalledTimes(1));
+    expect(hoisted.update.mutateAsync.mock.calls[0][0].body.endpoints[0]).toMatchObject({
+      id: "primary",
+      name: "Main",
+      gateways: ["gw-dev"],
     });
   });
 

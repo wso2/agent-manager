@@ -186,43 +186,52 @@ func setTimeRange(q url.Values, start, end time.Time) {
 func (c *Client) ListTraces(ctx context.Context, p *ListTracesParams) (*TraceOverviewResponse, error) {
 	q := url.Values{}
 	setCommonParams(q, p)
-	if include := includeValues(p); len(include) > 0 {
-		q.Set("include", strings.Join(include, ","))
-	}
 	if p.Cursor != "" {
 		q.Set("cursor", p.Cursor)
 	}
-	var out TraceOverviewResponse
+	var out struct {
+		TraceOverviewResponse
+		Pagination *queryPaging `json:"pagination"`
+	}
 	if err := c.do(ctx, http.MethodGet, "/traces", q, &out); err != nil {
 		return nil, err
 	}
-	return &out, nil
+	if pg := out.Pagination; pg != nil {
+		out.TotalCount, out.NextCursor = pg.totalCount(len(out.Traces)), pg.NextCursor
+	}
+	return &out.TraceOverviewResponse, nil
 }
 
-// includeValues lists the include values p asks for.
-func includeValues(p *ListTracesParams) []string {
-	var include []string
-	if p.IncludeModels {
-		include = append(include, "models")
+// queryPaging is the pagination object observability-query sends in place of
+// the observer's top-level paging fields.
+type queryPaging struct {
+	Total      *int   `json:"total"`
+	NextCursor string `json:"nextCursor"`
+}
+
+// totalCount is the total sent, or the page's count when the server doesn't know it.
+func (p *queryPaging) totalCount(page int) int {
+	if p.Total == nil {
+		return page
 	}
-	if p.IncludeTools {
-		include = append(include, "tools")
-	}
-	if p.IncludeMCPServers {
-		include = append(include, "mcpServers")
-	}
-	return include
+	return *p.Total
 }
 
 // ExportTraces exports full traces for p.
 func (c *Client) ExportTraces(ctx context.Context, p *ExportTracesParams) (*TraceExportResponse, error) {
 	q := url.Values{}
 	setCommonParams(q, p)
-	var out TraceExportResponse
+	var out struct {
+		TraceExportResponse
+		Pagination *queryPaging `json:"pagination"`
+	}
 	if err := c.do(ctx, http.MethodGet, "/traces/export", q, &out); err != nil {
 		return nil, err
 	}
-	return &out, nil
+	if pg := out.Pagination; pg != nil {
+		out.TotalCount = pg.totalCount(len(out.Traces))
+	}
+	return &out.TraceExportResponse, nil
 }
 
 // GetTraceSpans lists a trace's spans.
@@ -238,11 +247,17 @@ func (c *Client) GetTraceSpans(ctx context.Context, traceID string, p *GetTraceS
 		q.Set("limit", strconv.Itoa(*p.Limit))
 	}
 	setOptionalString(q, "sortOrder", p.SortOrder)
-	var out SpanListResponse
+	var out struct {
+		SpanListResponse
+		Pagination *queryPaging `json:"pagination"`
+	}
 	if err := c.do(ctx, http.MethodGet, "/traces/"+url.PathEscape(traceID)+"/spans", q, &out); err != nil {
 		return nil, err
 	}
-	return &out, nil
+	if pg := out.Pagination; pg != nil {
+		out.TotalCount = pg.totalCount(len(out.Spans))
+	}
+	return &out.SpanListResponse, nil
 }
 
 // GetSpanDetail returns one span of a trace.

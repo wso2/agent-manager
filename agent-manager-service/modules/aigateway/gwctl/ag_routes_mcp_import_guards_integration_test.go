@@ -72,7 +72,7 @@ func TestPutImportedMCPKeepsEndpointsAndRefusesPlans(t *testing.T) {
 	url := "/mcp-proxies/" + handle
 	deployments := mcpDeployments(t, a)
 
-	doc := agMCPProxyBody(handle, a.defaultEnv().String())
+	doc := agMCPProxyBody(handle, a.gateway.UUID.String())
 	spec := doc["spec"].(map[string]any)
 	spec["description"] = "Edited in AMP"
 	spec["context"] = "/evil"
@@ -98,12 +98,11 @@ func TestPutImportedMCPKeepsEndpointsAndRefusesPlans(t *testing.T) {
 func TestPutControlPlaneMCPIsRedeployed(t *testing.T) {
 	a := newINTAPI(t)
 	handle := unique("weather")
-	env := a.defaultEnv().String()
-	expect(t, a.do(http.MethodPost, "/mcp-proxies", agMCPProxyBody(handle, env)), http.StatusCreated)
+	expect(t, a.do(http.MethodPost, "/mcp-proxies", agMCPProxyBody(handle, a.gateway.UUID.String())), http.StatusCreated)
 	before := mcpDeployments(t, a)
 	require.NotZero(t, before)
 
-	doc := agMCPProxyBody(handle, env)
+	doc := agMCPProxyBody(handle, a.gateway.UUID.String())
 	doc["spec"].(map[string]any)["description"] = "Edited"
 	expect(t, a.do(http.MethodPut, "/mcp-proxies/"+handle, doc), http.StatusOK)
 
@@ -146,18 +145,18 @@ func TestScopeOnImportedMCPIs403(t *testing.T) {
 func TestScopeOnControlPlaneMCPIsAccepted(t *testing.T) {
 	a := newINTAPI(t)
 	handle := unique("weather")
-	expect(t, a.do(http.MethodPost, "/mcp-proxies", agMCPProxyBody(handle, a.defaultEnv().String())), http.StatusCreated)
+	expect(t, a.do(http.MethodPost, "/mcp-proxies", agMCPProxyBody(handle, a.gateway.UUID.String())), http.StatusCreated)
 
 	expect(t, a.do(http.MethodPost, "/mcp-proxies/"+handle+"/scopes", agScopeDoc("read", nil)), http.StatusCreated)
 }
 
 // A handle that a provider holds is a conflict for an MCP proxy, not a server error.
 func TestCreateMCPOverProviderHandleIs409(t *testing.T) {
-	a, _ := agSetup(t)
+	a, gateway := agSetup(t)
 	handle := unique("dup")
 	llmCreateProvider(t, a, handle)
 
-	rec := a.do(http.MethodPost, "/mcp-proxies", agMCPProxyBody(handle, a.defaultEnv().String()))
+	rec := a.do(http.MethodPost, "/mcp-proxies", agMCPProxyBody(handle, gateway.UUID.String()))
 
 	assert.Equal(t, http.StatusConflict, rec.Code, rec.Body.String())
 }

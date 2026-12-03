@@ -208,58 +208,6 @@ export interface BatchTimeSeriesResponse {
   evaluators: BatchTimeSeriesEvaluatorSeries[];
 }
 
-export interface TraceEvaluatorScore {
-  evaluatorName: string;
-  score?: number | null;
-  explanation?: string;
-  skipReason?: string;
-}
-
-export interface EvaluatorScoreWithMonitor extends TraceEvaluatorScore {
-  monitorName: string;
-}
-
-export interface TraceSpanGroup {
-  spanId: string;
-  spanLabel?: string;
-  evaluators: TraceEvaluatorScore[];
-}
-
-export interface TraceMonitorGroup {
-  monitorName: string;
-  evaluators: TraceEvaluatorScore[];
-  spans: TraceSpanGroup[];
-}
-
-export interface TraceScoresResponse {
-  traceId: string;
-  monitors: TraceMonitorGroup[];
-}
-
-export interface TraceScoreSummary {
-  traceId: string;
-  score?: number | null;
-  totalCount: number;
-  skippedCount: number;
-}
-
-export interface AgentTraceScoresResponse {
-  traces: TraceScoreSummary[];
-  totalCount: number;
-}
-
-export interface AgentTraceScoresParams extends AgentPathParams {
-  startTime?: string;
-  endTime?: string;
-  limit?: number;
-  offset?: number;
-  sortOrder?: "asc" | "desc";
-}
-
-export interface TraceScoresPathParams extends AgentPathParams {
-  traceId: string | undefined;
-}
-
 export interface LabelEvaluatorSummary {
   evaluatorName: string;
   mean: number;

@@ -47,8 +47,7 @@ var _ = Describe("Subscription Plans offered by an MCP proxy", Label("ai-hub", "
 			Endpoints: []framework.MCPProxyEndpoint{{
 				ID:       "primary",
 				Upstream: framework.UpstreamConfig{Main: &framework.UpstreamEndpoint{URL: &upstream}},
-				// Named, since an environment may have more than one egress gateway.
-				Environments: []framework.MCPEndpointEnvironment{{EnvironmentUUID: envUUID, GatewayID: gatewayID}},
+				Gateways: []string{gatewayID},
 			}},
 			SubscriptionPlans: plans,
 		}

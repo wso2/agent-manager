@@ -44,13 +44,6 @@ const (
 	resourceAgent = "agent-manager/agent"
 )
 
-// unsupportedParams are observer trace list parameters this module does not
-// serve yet; a request with one is refused rather than answered unfiltered.
-var unsupportedParams = []string{
-	"status", "minDurationMs", "minTokens", "minSpanCount", "model",
-	"conversationId", "tool", "toolError", "mcpServer", "missing", "cursor",
-}
-
 type handlers struct {
 	traces store.TraceStore
 	log    *slog.Logger
@@ -72,34 +65,36 @@ func notFound(what string) error {
 	return &statusError{status: http.StatusNotFound, msg: what + " not found"}
 }
 
-// traceQuery parses a trace list or export request: its token's scope and the window.
-func (h handlers) traceQuery(r *http.Request, limit int) (store.Scope, window, error) {
+// traceQuery parses a trace list or export request: its token's scope, the
+// window, and the filters and paging as a store query.
+func (h handlers) traceQuery(r *http.Request, limit int) (store.Scope, window, store.TraceQuery, error) {
 	query, err := url.ParseQuery(r.URL.RawQuery)
 	if err != nil {
-		return store.Scope{}, window{}, badRequest("invalid query: %v", err)
-	}
-	for _, p := range unsupportedParams {
-		if query.Has(p) {
-			return store.Scope{}, window{}, badRequest("%s is not supported by this trace store", p)
-		}
+		return store.Scope{}, window{}, store.TraceQuery{}, badRequest("invalid query: %v", err)
 	}
 	win, err := parseWindow(query, "desc", limit)
 	if err != nil {
-		return store.Scope{}, window{}, err
+		return store.Scope{}, window{}, store.TraceQuery{}, err
 	}
-	return scopeFrom(r.Context()), win, nil
+	filters, err := parseTraceFilters(query)
+	if err != nil {
+		return store.Scope{}, window{}, store.TraceQuery{}, err
+	}
+	q := store.TraceQuery{
+		StartTime: win.start, EndTime: win.end, Limit: win.limit, SortOrder: win.sort,
+		Filters: filters, Cursor: query.Get("cursor"),
+	}
+	return scopeFrom(r.Context()), win, q, nil
 }
 
 // listTraces serves GET /traces.
 func (h handlers) listTraces(w http.ResponseWriter, r *http.Request) {
-	s, window, err := h.traceQuery(r, defaultLimit)
+	s, window, q, err := h.traceQuery(r, defaultLimit)
 	if err != nil {
 		h.fail(w, r, err)
 		return
 	}
-	page, err := h.traces.QueryTraces(r.Context(), s, store.TraceQuery{
-		StartTime: window.start, EndTime: window.end, Limit: window.limit, SortOrder: window.sort,
-	})
+	page, err := h.traces.QueryTraces(r.Context(), s, q)
 	if err != nil {
 		h.fail(w, r, err)
 		return
@@ -117,15 +112,17 @@ func (h handlers) listTraces(w http.ResponseWriter, r *http.Request) {
 // exportTraces serves GET /traces/export: the window's traces, each
 // with its spans and their attributes.
 func (h handlers) exportTraces(w http.ResponseWriter, r *http.Request) {
-	s, window, err := h.traceQuery(r, defaultExportLimit)
+	s, window, q, err := h.traceQuery(r, defaultExportLimit)
 	if err != nil {
 		h.fail(w, r, err)
 		return
 	}
+	if q.Cursor != "" {
+		h.fail(w, r, badRequest("cursor is not supported by the trace export"))
+		return
+	}
 	ctx := r.Context()
-	page, err := h.traces.QueryTraces(ctx, s, store.TraceQuery{
-		StartTime: window.start, EndTime: window.end, Limit: window.limit, SortOrder: window.sort,
-	})
+	page, err := h.traces.QueryTraces(ctx, s, q)
 	if err != nil {
 		h.fail(w, r, err)
 		return
@@ -134,6 +131,8 @@ func (h handlers) exportTraces(w http.ResponseWriter, r *http.Request) {
 		Traces:     make([]FullTrace, 0, len(page.Traces)),
 		Pagination: tracePagination(window, page),
 	}
+	// The export takes no cursor, so it offers none.
+	resp.Pagination.NextCursor = ""
 	// The spans are read as the list counted them, exportBatch traces a query.
 	for batch := range slices.Chunk(page.Traces, exportBatch) {
 		ids := make([]string, 0, len(batch))
@@ -215,20 +214,52 @@ func (h handlers) getSpan(w http.ResponseWriter, r *http.Request) {
 	h.ok(w, r, toSpan(traceID, *d))
 }
 
-// tracePagination is a trace page's size and total; this module never stops a search early.
+// tracePagination is a trace page's paging state, as the store reports it.
 func tracePagination(w window, page *store.TracePage) TracePagination {
-	total := page.Total
-	return TracePagination{Limit: w.limit, Total: &total}
+	return TracePagination{Limit: w.limit, Total: page.Total, NextCursor: page.NextCursor}
 }
 
-// overview is a trace's list entry.
+// overview is a trace's list entry; a value the trace doesn't have is left out.
 func overview(t store.Trace) TraceOverview {
-	return TraceOverview{
+	o := TraceOverview{
 		TraceID: t.TraceID, RootSpanID: t.RootSpanID, RootSpanName: t.RootSpanName,
 		RootSpanKind: spanKind(t.RootSpanName),
 		StartTime:    formatTime(t.StartTime), EndTime: formatTime(t.EndTime),
 		DurationInNanos: t.DurationNs, SpanCount: t.SpanCount,
+		ConversationID: t.ConversationID,
+		Models:         orEmpty(t.Models), Tools: orEmpty(t.Tools),
+		FailedTools: orEmpty(t.FailedTools), MCPServers: orEmpty(t.MCPServers),
 	}
+	if t.Status != nil {
+		o.Status = &TraceStatus{ErrorCount: t.Status.ErrorCount}
+	}
+	if t.Tokens != nil {
+		o.TokenUsage = &TokenUsage{
+			InputTokens: int(t.Tokens.InputTokens), OutputTokens: int(t.Tokens.OutputTokens),
+			TotalTokens: int(t.Tokens.TotalTokens),
+		}
+	}
+	if t.Input != "" {
+		o.Input = t.Input
+	}
+	if t.Output != "" {
+		o.Output = t.Output
+	}
+	return o
+}
+
+// orEmpty is names, or an empty list for none.
+func orEmpty(names []string) []string {
+	if names == nil {
+		return []string{}
+	}
+	return names
+}
+
+// spanKind is the kind a span's name shows, ignoring white space around it;
+// the filters trim only spaces, as the span table does.
+func spanKind(name string) string {
+	return store.SpanKind(strings.TrimSpace(name))
 }
 
 // toSpan is a span with its attributes, in the observer's shape.
@@ -253,6 +284,10 @@ func (h handlers) fail(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
 	case errors.As(err, &se):
 		writeError(w, se.status, se.msg)
+	case errors.Is(err, store.ErrCursorFilters):
+		writeError(w, http.StatusBadRequest, "this cursor was issued for other filters")
+	case errors.Is(err, store.ErrInvalidCursor):
+		writeError(w, http.StatusBadRequest, "invalid cursor")
 	case errors.Is(err, store.ErrNotFound):
 		writeError(w, http.StatusNotFound, "trace or span not found")
 	case errors.Is(err, store.ErrMissingOrg):

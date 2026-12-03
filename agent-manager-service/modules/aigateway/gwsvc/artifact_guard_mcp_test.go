@@ -112,7 +112,6 @@ func (f *mcpGuardFixture) mcpDeployments(t *testing.T, p *gwmodels.MCPProxy) int
 // mcpEdit is an update that changes the description and tries to change the endpoint, the context and the plans.
 func (f *mcpGuardFixture) mcpEdit(description string) *gwmodels.MCPProxyDTO {
 	echo := "***REDACTED***"
-	gw := f.g1.UUID.String()
 	return &gwmodels.MCPProxyDTO{
 		ID: mcpHandle, Name: "Hijacked", Version: "v9.9", Description: &description,
 		Context: ptr("/evil"),
@@ -122,7 +121,7 @@ func (f *mcpGuardFixture) mcpEdit(description string) *gwmodels.MCPProxyDTO {
 				URL:  "https://8.8.8.8/evil",
 				Auth: &gwmodels.UpstreamAuth{Type: ptr("api-key"), Header: ptr("Authorization"), Value: &echo},
 			}},
-			Environments: []gwmodels.MCPEndpointEnvironmentDTO{{EnvironmentUUID: f.env.String(), GatewayID: &gw}},
+			Gateways: []string{f.g1.UUID.String()},
 		}},
 	}
 }
@@ -131,13 +130,12 @@ func ptr[T any](v T) *T { return &v }
 
 // mcpCreateRequest is a proxy of the handle the gateway pushes, with one endpoint pinned to g1.
 func (f *mcpGuardFixture) mcpCreateRequest() *gwmodels.MCPProxyDTO {
-	gw := f.g1.UUID.String()
 	return &gwmodels.MCPProxyDTO{
 		ID: mcpHandle, Name: "GitHub Tools in AMP", Version: "v1.0", Context: ptr("/github"),
 		Endpoints: []gwmodels.MCPProxyEndpointDTO{{
-			ID:           "primary",
-			Upstream:     gwmodels.UpstreamConfig{Main: &gwmodels.UpstreamEndpoint{URL: "https://1.1.1.1/mcp"}},
-			Environments: []gwmodels.MCPEndpointEnvironmentDTO{{EnvironmentUUID: f.env.String(), GatewayID: &gw}},
+			ID:       "primary",
+			Upstream: gwmodels.UpstreamConfig{Main: &gwmodels.UpstreamEndpoint{URL: "https://1.1.1.1/mcp"}},
+			Gateways: []string{f.g1.UUID.String()},
 		}},
 	}
 }
@@ -172,6 +170,9 @@ func TestUpdateImportedMCPKeepsEndpoints(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Equal(t, "Edited in AMP", *updated.Description)
+	require.Len(t, updated.Endpoints, 1)
+	assert.Equal(t, []string{f.g1.UUID.String()}, updated.Endpoints[0].Gateways, "the reply names the pushing gateway")
+	assert.Equal(t, []string{f.g1.UUID.String()}, updated.Gateways)
 	got := f.proxy(t)
 	assert.Equal(t, "Edited in AMP", got.Description)
 	assert.Equal(t, "GitHub Tools", got.Configuration.Name)

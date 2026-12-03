@@ -250,7 +250,13 @@ func (s *MCPProxyService) Create(ctx context.Context, orgUUID, createdBy string,
 		return nil, fmt.Errorf("%w: proxy id must be kebab-case (lowercase letters, digits, single hyphens) and at most 100 characters", httpx.ErrInvalidInput)
 	}
 
-	if err := validateMCPEndpoints(req.Endpoints); err != nil {
+	if len(req.Endpoints) == 0 {
+		return nil, fmt.Errorf("%w: at least one endpoint is required", httpx.ErrInvalidInput)
+	}
+	if err := s.resolveMCPEndpointGateways(orgUUID, req.Endpoints, false); err != nil {
+		return nil, err
+	}
+	if err := validateMCPEndpoints(req.Endpoints, false); err != nil {
 		return nil, err
 	}
 	if err := validateMCPSpecVersionsInRequest(req.McpSpecVersion, req.Endpoints); err != nil {
@@ -335,7 +341,9 @@ func (s *MCPProxyService) Create(ctx context.Context, orgUUID, createdBy string,
 	}
 
 	go s.ensureResourceServersForCurrentScopes(context.WithoutCancel(ctx), orgUUID, created)
-	return convertModelMCPProxyToSpec(created), nil
+	dto := convertModelMCPProxyToSpec(created)
+	s.reportWrittenMCPPlacement(ctx, orgUUID, created, dto, req.Endpoints)
+	return dto, nil
 }
 
 // mcpImportEndpointHandle is the handle of the one endpoint an imported MCP proxy has.
@@ -589,51 +597,8 @@ func (s *MCPProxyService) Get(ctx context.Context, orgUUID, proxyID string) (*gw
 		// per-environment view is the project route's.
 		dto.ProjectName = proxy.ProjectName
 	}
-	if dto != nil && s.deploymentRepo != nil {
-		// Deployments are keyed by each (endpoint, environment) artifact UUID (the proxy's
-		// and endpoint's own UUIDs are never deployed), so aggregate placed gateways across
-		// those artifacts and report each (endpoint, environment) binding's status in MCP's words.
-		gatewaySet := map[string]struct{}{}
-		// Map (endpoint index, env UUID) -> artifact UUID for status lookup.
-		artifactByEndpointEnv := map[uuid.UUID]map[string]uuid.UUID{}
-		for _, endpoint := range proxy.Endpoints {
-			byEnv := map[string]uuid.UUID{}
-			for _, ee := range endpoint.Environments {
-				byEnv[ee.EnvironmentUUID.String()] = ee.ArtifactUUID
-			}
-			artifactByEndpointEnv[endpoint.UUID] = byEnv
-		}
-		for i := range dto.Endpoints {
-			endpointDTO := &dto.Endpoints[i]
-			byEnv := artifactByEndpointEnv[proxy.Endpoints[i].UUID]
-			for j := range endpointDTO.Environments {
-				envBinding := &endpointDTO.Environments[j]
-				status := gwmodels.MCPDeploymentStatusUndeployed
-				artifactUUID := byEnv[envBinding.EnvironmentUUID]
-				if artifactUUID != uuid.Nil {
-					rows, err := s.deploymentRepo.StatusRecords(ctx, orgUUID, artifactUUID)
-					if err != nil {
-						s.logger.Warn("Failed to read the deployment status of an MCP proxy endpoint environment",
-							"proxyID", proxy.UUID, "endpoint", endpointDTO.ID, "environment", envBinding.EnvironmentUUID, "ouID", orgUUID, "error", err)
-					} else if row := gwmodels.ShownStatusRecord(rows); row != nil {
-						status = gwmodels.MCPDeploymentStatusOf(gwmodels.UserStatusOf(*row))
-						// One gateway per (artifact, environment) is the invariant, so the placed
-						// row names the binding's gateway.
-						if row.StatusDesired == gwmodels.DeploymentStatusDeployed {
-							gatewayID := row.GatewayUUID.String()
-							gatewaySet[gatewayID] = struct{}{}
-							envBinding.GatewayID = &gatewayID
-						}
-					}
-				}
-				envBinding.DeploymentStatus = status
-			}
-		}
-		gateways := make([]string, 0, len(gatewaySet))
-		for gatewayID := range gatewaySet {
-			gateways = append(gateways, gatewayID)
-		}
-		dto.Gateways = gateways
+	if err := s.reportMCPPlacement(ctx, orgUUID, proxy, dto); err != nil {
+		return nil, err
 	}
 	if dto != nil && proxy.ProjectUUID != nil {
 		dto.Endpoints = nil
@@ -680,7 +645,15 @@ func (s *MCPProxyService) Update(ctx context.Context, orgUUID, proxyID string, r
 	// Validate the endpoints outside the transaction so the placement check's DB reads and
 	// network lookups don't hold the row lock. Auth is encrypted inside the transaction because
 	// it may need to preserve the previously stored secret when the client omits it.
-	if err := validateMCPEndpoints(req.Endpoints); err != nil {
+	if len(req.Endpoints) == 0 {
+		return nil, fmt.Errorf("%w: at least one endpoint is required", httpx.ErrInvalidInput)
+	}
+	// An update may leave an endpoint on no gateway: it is kept, undeployed, so it can be moved
+	// to another gateway of the same environment with a later update.
+	if err := s.resolveMCPEndpointGateways(orgUUID, req.Endpoints, true); err != nil {
+		return nil, err
+	}
+	if err := validateMCPEndpoints(req.Endpoints, true); err != nil {
 		return nil, err
 	}
 	if err := validateMCPSpecVersionsInRequest(req.McpSpecVersion, req.Endpoints); err != nil {
@@ -844,7 +817,9 @@ func (s *MCPProxyService) Update(ctx context.Context, orgUUID, proxyID string, r
 	// Re-ensure resource servers now that bindings are live.
 	go s.ensureResourceServersForCurrentScopes(context.WithoutCancel(ctx), orgUUID, updated)
 
-	return convertModelMCPProxyToSpec(updated), nil
+	dto := convertModelMCPProxyToSpec(updated)
+	s.reportWrittenMCPPlacement(ctx, orgUUID, updated, dto, req.Endpoints)
+	return dto, nil
 }
 
 // Delete removes an MCP proxy by handle. MCP proxy mappings are deployable artifacts
@@ -964,7 +939,10 @@ func (s *MCPProxyService) updateImported(ctx context.Context, orgUUID, handle st
 		}
 		return nil, fmt.Errorf("failed to retrieve MCP proxy: %w", err)
 	}
-	return convertModelMCPProxyToSpec(updated), nil
+	dto := convertModelMCPProxyToSpec(updated)
+	// The request names no gateway for an import, so a failed placement read reports none.
+	s.reportWrittenMCPPlacement(ctx, orgUUID, updated, dto, nil)
+	return dto, nil
 }
 
 // projectGone reports whether the platform store no longer has the project a project proxy was published by, looked up
@@ -1626,7 +1604,10 @@ func validateMCPProxyDeploymentHandleLengths(proxyHandle string, endpoints []gwm
 // at least one valid target environment UUID. It also enforces the hard rule that an
 // environment maps to at most one endpoint within the proxy. The private-address check on
 // the upstream depends on where the proxy is placed, so it lives in validateMCPEndpointPlacement.
-func validateMCPEndpoints(endpoints []gwmodels.MCPProxyEndpointDTO) error {
+//
+// unplacedAllowed lets an endpoint target no environment (an update undeploying it); a create
+// places every endpoint.
+func validateMCPEndpoints(endpoints []gwmodels.MCPProxyEndpointDTO, unplacedAllowed bool) error {
 	if len(endpoints) == 0 {
 		return fmt.Errorf("%w: at least one endpoint is required", httpx.ErrInvalidInput)
 	}
@@ -1664,7 +1645,7 @@ func validateMCPEndpoints(endpoints []gwmodels.MCPProxyEndpointDTO) error {
 			return fmt.Errorf("%w: endpoint %q: %w", httpx.ErrInvalidInput, handle, err)
 		}
 
-		if len(endpoint.Environments) == 0 {
+		if len(endpoint.Environments) == 0 && !unplacedAllowed {
 			return fmt.Errorf("%w: endpoint %q must target at least one environment", httpx.ErrInvalidInput, handle)
 		}
 		seenEnvsInEndpoint := make(map[string]struct{}, len(endpoint.Environments))
@@ -1726,9 +1707,16 @@ func (s *MCPProxyService) validateMCPEndpointSecurity(
 					}
 					deployed = ids
 				}
-				gateway, gwErr := resolveEgressGatewayForArtifact(s.gatewayRepo, orgName, envUUID, deployed, nil)
+				// The named gateway settles an artifact that is not deployed anywhere yet, as it
+				// does at deploy time, instead of the environment's gateways being ambiguous.
+				gateway, gwErr := resolveEgressGatewayForArtifact(s.gatewayRepo, orgName, envUUID, deployed, requestedGatewayUUID(env))
 				if errors.Is(gwErr, errNoGatewayForEnvironment) {
 					continue // no gateway yet: allowed, deploys later; policies checked when one exists
+				}
+				// A gateway the request cannot use (another than the deployed one, or none it can
+				// settle on) is the caller's to fix, as validateMCPEndpointPlacement reports it.
+				if mcpDeployErrorIsFatal(gwErr) {
+					return fmt.Errorf("%w: endpoint %q environment %q: %w", httpx.ErrInvalidInput, handle, env.EnvironmentUUID, gwErr)
 				}
 				if gwErr != nil {
 					return fmt.Errorf("endpoint %q environment %q: resolve gateway: %w", handle, env.EnvironmentUUID, gwErr)
@@ -1740,14 +1728,26 @@ func (s *MCPProxyService) validateMCPEndpointSecurity(
 				// actual placement is resolved at deploy time — so multiple egress-capable
 				// gateways are tolerated here rather than treated as ambiguous. Accept only
 				// if every candidate supports the required policies.
-				gws, gwErr := egressCandidatesForEnvironment(s.gatewayRepo, orgName, envUUID)
-				if errors.Is(gwErr, errNoGatewayForEnvironment) {
-					continue
+				//
+				// A binding that names its gateway is deployed there only, so only that
+				// gateway is checked: another gateway of the environment lacking the
+				// policies would never serve this proxy.
+				if requested := requestedGatewayUUID(env); requested != nil {
+					named, gwErr := s.gatewayRepo.GetByUUID(*requested)
+					if gwErr != nil {
+						return fmt.Errorf("endpoint %q environment %q: read gateway %s: %w", handle, env.EnvironmentUUID, *requested, gwErr)
+					}
+					candidates = []*gwmodels.Gateway{named}
+				} else {
+					gws, gwErr := egressCandidatesForEnvironment(s.gatewayRepo, orgName, envUUID)
+					if errors.Is(gwErr, errNoGatewayForEnvironment) {
+						continue
+					}
+					if gwErr != nil {
+						return fmt.Errorf("endpoint %q environment %q: resolve gateway: %w", handle, env.EnvironmentUUID, gwErr)
+					}
+					candidates = gws
 				}
-				if gwErr != nil {
-					return fmt.Errorf("endpoint %q environment %q: resolve gateway: %w", handle, env.EnvironmentUUID, gwErr)
-				}
-				candidates = gws
 			}
 
 			for _, gateway := range candidates {
@@ -1806,6 +1806,12 @@ func (s *MCPProxyService) validateMCPEndpointPlacement(
 	exempt := map[string]uuid.UUID{}
 	for _, endpoint := range endpoints {
 		handle := strings.TrimSpace(endpoint.ID)
+		// An endpoint an update leaves on no gateway is deployed nowhere, so nothing reaches its
+		// upstream and there is no gateway to judge the address against. Its URL shape was checked
+		// by validateMCPEndpoints; the address is checked when a later update places it.
+		if len(endpoint.Environments) == 0 {
+			continue
+		}
 		// Only an endpoint whose every environment resolves to a self-hosted gateway may reach a private upstream.
 		resolvedByEnv := make(map[string]uuid.UUID, len(endpoint.Environments))
 		needsSSRFGuard := false

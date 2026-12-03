@@ -17,7 +17,14 @@
  */
 
 // Columns the user can show or hide; the others are always shown.
-export type TraceColumn = "traceId" | "conversation" | "input" | "output";
+export type TraceColumn =
+  | "traceId"
+  | "conversation"
+  | "input"
+  | "output"
+  | "models"
+  | "tools"
+  | "mcpServers";
 
 // Menu and URL order.
 export const OPTIONAL_TRACE_COLUMNS: { key: TraceColumn; label: string }[] = [
@@ -25,6 +32,9 @@ export const OPTIONAL_TRACE_COLUMNS: { key: TraceColumn; label: string }[] = [
   { key: "conversation", label: "Conversation" },
   { key: "input", label: "Input" },
   { key: "output", label: "Output" },
+  { key: "models", label: "Models" },
+  { key: "tools", label: "Tools" },
+  { key: "mcpServers", label: "MCP servers" },
 ];
 
 export const DEFAULT_TRACE_COLUMNS: TraceColumn[] = ["traceId", "conversation", "input", "output"];

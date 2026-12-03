@@ -34,7 +34,7 @@ import (
 )
 
 // filterKeys are the query params the filter flags send.
-var filterKeys = []string{"status", "minDurationMs", "minTokens", "minSpanCount", "model", "conversationId", "include"}
+var filterKeys = []string{"status", "minDurationMs", "minTokens", "minSpanCount", "model", "conversationId"}
 
 // capturedRequest is the last request the fake observer saw.
 type capturedRequest struct {
@@ -106,13 +106,13 @@ func TestTracesCmd_FilterFlagsReachTheServer(t *testing.T) {
 		// The server fills models for a model filter itself.
 		{name: "model", args: []string{"--model", "gpt-4o"}, want: map[string]string{"model": "gpt-4o"}},
 		{name: "conversation", args: []string{"--conversation", "c-1"}, want: map[string]string{"conversationId": "c-1"}},
-		{name: "show-models", args: []string{"--show-models"}, want: map[string]string{"include": "models"}},
+		{name: "show-models sends nothing", args: []string{"--show-models"}, want: map[string]string{}},
 		{
 			name: "all together",
 			args: []string{"--status", "ok", "--min-duration", "2s", "--min-tokens", "10", "--min-spans", "3", "--model", "claude", "--conversation", "c-2", "--show-models"},
 			want: map[string]string{
 				"status": "ok", "minDurationMs": "2000", "minTokens": "10", "minSpanCount": "3",
-				"model": "claude", "conversationId": "c-2", "include": "models",
+				"model": "claude", "conversationId": "c-2",
 			},
 		},
 	} {
@@ -231,18 +231,17 @@ func TestListTraces_ModelColumn(t *testing.T) {
 		}},
 	}
 	for _, tc := range []struct {
-		name          string
-		opts          ListTracesOptions
-		wantModel     bool
-		wantIncModels bool
+		name      string
+		opts      ListTracesOptions
+		wantModel bool
 	}{
 		{name: "hidden by default", opts: ListTracesOptions{}, wantModel: false},
-		{name: "show-models", opts: ListTracesOptions{ShowModels: true}, wantModel: true, wantIncModels: true},
+		{name: "show-models", opts: ListTracesOptions{ShowModels: true}, wantModel: true},
 		{name: "model filter implies it", opts: ListTracesOptions{Model: "gpt-4o"}, wantModel: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ios, out, _ := newTraceTestIO(false)
-			client, captured, closeFn := newCapturingTraceClient(t, resp)
+			client, _, closeFn := newCapturingTraceClient(t, resp)
 			defer closeFn()
 
 			o := tc.opts
@@ -261,14 +260,11 @@ func TestListTraces_ModelColumn(t *testing.T) {
 			if tc.wantModel && !strings.Contains(got, "gpt-4o-mini-2024-07-18 +1") {
 				t.Errorf("Model column should show the first model and the count of the rest, got %q", got)
 			}
-			if (captured.query.Get("include") == "models") != tc.wantIncModels {
-				t.Errorf("include = %q, want models sent = %v", captured.query.Get("include"), tc.wantIncModels)
-			}
 		})
 	}
 }
 
-func TestListTraces_TruncatedNotice(t *testing.T) {
+func TestListTraces_NextPageNotice(t *testing.T) {
 	trace := observersvc.TraceOverview{TraceID: "abc123", RootSpanName: "handle_request"}
 	for _, tc := range []struct {
 		name string
@@ -276,19 +272,9 @@ func TestListTraces_TruncatedNotice(t *testing.T) {
 		want string
 	}{
 		{
-			name: "search stopped early",
-			resp: observersvc.TraceOverviewResponse{Traces: []observersvc.TraceOverview{trace}, Truncated: true, NextCursor: "c"},
-			want: "Showing matches from the traces searched so far; for the next page, run:\n  amctl agent traces my-agent --limit 10 --status error --cursor c\n",
-		},
-		{
-			name: "no matches yet",
-			resp: observersvc.TraceOverviewResponse{Truncated: true, NextCursor: "c"},
-			want: "Showing matches from the traces searched so far; for the next page, run:\n  amctl agent traces my-agent --limit 10 --status error --cursor c\n",
-		},
-		{
-			name: "depth cap",
-			resp: observersvc.TraceOverviewResponse{Traces: []observersvc.TraceOverview{trace}, Truncated: true},
-			want: "The list stops here: the remaining traces are more than 1,000 traces into this time range; narrow the time range to see more.\n",
+			name: "more traces match",
+			resp: observersvc.TraceOverviewResponse{Traces: []observersvc.TraceOverview{trace}, NextCursor: "c"},
+			want: "More traces match; for the next page, run:\n  amctl agent traces my-agent --limit 10 --status error --cursor c\n",
 		},
 		{
 			name: "complete",
@@ -311,38 +297,10 @@ func TestListTraces_TruncatedNotice(t *testing.T) {
 			if errOut.String() != tc.want {
 				t.Errorf("stderr = %q, want %q", errOut.String(), tc.want)
 			}
-			if strings.Contains(out.String(), "narrow the time range") {
+			if strings.Contains(out.String(), "More traces match") {
 				t.Errorf("the notice belongs on stderr, stdout = %q", out.String())
 			}
 		})
-	}
-}
-
-func TestListTraces_JSONCarriesTruncatedWithoutCursor(t *testing.T) {
-	ios, out, errOut := newTraceTestIO(true)
-	client, _, closeFn := newCapturingTraceClient(t, observersvc.TraceOverviewResponse{
-		Traces:       []observersvc.TraceOverview{},
-		LookedBackTo: "2026-05-12T03:00:00Z",
-		Truncated:    true,
-	})
-	defer closeFn()
-
-	err := runListTraces(context.Background(), &ListTracesOptions{
-		IO: ios, TraceClient: client, Scope: traceBaseScope(),
-		AgentName: "my-agent", Limit: 10, Status: statusError,
-	})
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	data, _ := decodeEnvelope(t, out.String())["data"].(map[string]any)
-	if data["truncated"] != true || data["lookedBackTo"] != "2026-05-12T03:00:00Z" {
-		t.Errorf("data should carry truncated and lookedBackTo, got %v", data)
-	}
-	if _, ok := data["nextCursor"]; ok {
-		t.Errorf("data should not carry a cursor the CLI can't take, got %v", data)
-	}
-	if errOut.Len() != 0 {
-		t.Errorf("JSON mode should print no notice, stderr = %q", errOut.String())
 	}
 }
 
@@ -378,12 +336,12 @@ func failedToolTrace() observersvc.FullTrace {
 
 func TestRenderFilteredOverview_JSONMatchesListShape(t *testing.T) {
 	ios, out, _ := newTraceTestIO(true)
-	resp := &observersvc.TraceExportResponse{LookedBackTo: "2026-10-01T00:00:00Z", Truncated: true}
+	resp := &observersvc.TraceExportResponse{}
 	if err := renderFilteredOverview(&ListTracesOptions{IO: ios, Scope: traceBaseScope()}, resp, []observersvc.FullTrace{failedToolTrace()}); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	data, _ := decodeEnvelope(t, out.String())["data"].(map[string]any)
-	for _, key := range []string{"traces", "totalCount", "lookedBackTo", "truncated"} {
+	for _, key := range []string{"traces", "totalCount"} {
 		if _, ok := data[key]; !ok {
 			t.Errorf("data missing %q: %s", key, out.String())
 		}
@@ -393,19 +351,6 @@ func TestRenderFilteredOverview_JSONMatchesListShape(t *testing.T) {
 	}
 	if n, _ := data["totalCount"].(float64); n != 1 {
 		t.Errorf("totalCount = %v, want 1", data["totalCount"])
-	}
-}
-
-func TestRenderFilteredOverview_TruncatedNotice(t *testing.T) {
-	for _, truncated := range []bool{true, false} {
-		ios, _, errOut := newTraceTestIO(false)
-		resp := &observersvc.TraceExportResponse{Truncated: truncated}
-		if err := renderFilteredOverview(&ListTracesOptions{IO: ios, Scope: traceBaseScope()}, resp, []observersvc.FullTrace{failedToolTrace()}); err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
-		if got := strings.Contains(errOut.String(), "The list stops here"); got != truncated {
-			t.Errorf("truncated=%v: stderr = %q", truncated, errOut.String())
-		}
 	}
 }
 

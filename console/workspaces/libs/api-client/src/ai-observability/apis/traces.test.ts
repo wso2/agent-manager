@@ -131,8 +131,19 @@ describe("observability-query calls", () => {
   });
 
   it("say observability-query is not reachable when no response comes back", async () => {
-    mockFetch.mockRejectedValueOnce(new TypeError("Failed to fetch"));
-    await expect(getTraceList(BASE, readToken)).rejects.toThrow("observability-query is not reachable");
+    const cause = new TypeError("Failed to fetch");
+    mockFetch.mockRejectedValueOnce(cause);
+    await expect(getTraceList(BASE, readToken)).rejects.toMatchObject({
+      message: "observability-query is not reachable, or doesn't allow this console's address",
+      cause,
+    });
+    expect(asked).toEqual([undefined]);
+  });
+
+  it("reject a cancelled request with its AbortError", async () => {
+    const abort = new DOMException("The operation was aborted.", "AbortError");
+    mockFetch.mockRejectedValueOnce(abort);
+    await expect(getTraceList(BASE, readToken)).rejects.toBe(abort);
     expect(asked).toEqual([undefined]);
   });
 
@@ -163,7 +174,7 @@ describe("observability-query calls", () => {
 });
 
 describe("getTraceList query string", () => {
-  it("sends today's params when no filters, includeModels or cursor are set", async () => {
+  it("sends today's params when no filters or cursor are set", async () => {
     expect(await sentQuery(BASE)).toEqual(BASE_QUERY);
   });
 
@@ -196,14 +207,6 @@ describe("getTraceList query string", () => {
       filters: { minTokens: 0, model: "", conversationId: undefined },
     });
     expect(query).toEqual({ ...BASE_QUERY, minTokens: "0" });
-  });
-
-  it.each([
-    [true, { include: "models" }],
-    [false, {}],
-    [undefined, {}],
-  ])("includeModels=%s", async (includeModels, extra) => {
-    expect(await sentQuery({ ...BASE, includeModels })).toEqual({ ...BASE_QUERY, ...extra });
   });
 
   it("sends the cursor only when set", async () => {
@@ -324,44 +327,23 @@ describe("module list responses", () => {
         limit: 1,
         total: 5,
         nextCursor: "c",
-        lookedBackTo: "2026-10-02T09:40:00Z",
-        truncated: true,
       },
     });
-    expect(got).toEqual({
-      traces: [trace],
-      totalCount: 5,
-      nextCursor: "c",
-      lookedBackTo: "2026-10-02T09:40:00Z",
-      truncated: true,
-    });
+    expect(got).toEqual({ traces: [trace], totalCount: 5, nextCursor: "c" });
   });
 
   it("counts the page when the total is unknown", () => {
     expect(toTraceList({ traces: [trace], pagination: { limit: 10 } }).totalCount).toBe(1);
   });
 
-  it.each([
-    [false, false, false],
-    [true, false, true],
-    [false, true, true],
-  ])("marks an export truncated=%s, spansTruncated=%s as %s", (truncated, spansTruncated, want) => {
-    // An untruncated search sends neither truncated nor lookedBackTo.
-    const lookedBackTo = truncated ? "2026-10-02T09:00:00Z" : undefined;
+  it.each([false, true])("reads an export with spansTruncated=%s", (spansTruncated) => {
     const got = toTraceExport({
       traces: [],
-      pagination: { limit: 100, total: 3, ...(truncated ? { lookedBackTo, truncated } : {}) },
+      pagination: { limit: 100, total: 3 },
       spansTruncated,
       failedTraceIds: ["x"],
     });
-    expect(got).toEqual({
-      traces: [],
-      totalCount: 3,
-      lookedBackTo,
-      truncated: want,
-      spansTruncated,
-      failedTraceIds: ["x"],
-    });
+    expect(got).toEqual({ traces: [], totalCount: 3, spansTruncated, failedTraceIds: ["x"] });
   });
 
   it("reads the span list", () => {

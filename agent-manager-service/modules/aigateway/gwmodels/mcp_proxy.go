@@ -269,11 +269,21 @@ type MCPProxyDTO struct {
 	// SubscriptionPlans are the handles of the plans the proxy offers. On update, leaving it out keeps
 	// the stored list and an empty list offers none.
 	SubscriptionPlans *[]string `json:"subscriptionPlans,omitempty"`
+	// Placement is where each endpoint is deployed, one entry per gateway; the document reports it
+	// in status.gateways. nil means not read.
+	Placement []MCPGatewayPlacement `json:"-"`
+}
+
+// MCPGatewayPlacement is one gateway an MCP proxy endpoint is placed on, with its state there.
+type MCPGatewayPlacement struct {
+	Endpoint string
+	DeploymentSummary
 }
 
 // MCPProxyEndpointDTO is one endpoint in an MCP proxy request/response body. On write,
-// Environments carries target environment UUIDs (DeploymentStatus ignored). On read,
-// each entry reports the (endpoint, environment) deployment status.
+// Gateways names the gateways the endpoint is deployed to; the service resolves each to its
+// environment and fills Environments, the stored shape. On read, Gateways lists the gateways
+// the endpoint is placed on and Environments reports each (endpoint, environment) binding.
 type MCPProxyEndpointDTO struct {
 	ID              string                      `json:"id"`
 	Name            string                      `json:"name,omitempty"`
@@ -283,6 +293,7 @@ type MCPProxyEndpointDTO struct {
 	Capabilities    *MCPProxyCapabilities       `json:"capabilities,omitempty"`
 	McpSpecVersions *[]string                   `json:"mcpSpecVersions,omitempty"`
 	Security        *SecurityConfig             `json:"security,omitempty"`
+	Gateways        []string                    `json:"gateways,omitempty"`
 	Environments    []MCPEndpointEnvironmentDTO `json:"environments,omitempty"`
 }
 

@@ -35,7 +35,6 @@ import {
   absoluteRouteMap,
   isSelfHostedGateway,
   stripBasePath,
-  type Environment,
   type MCPEndpointConfig,
   type MCPProxyEndpoint,
 } from "@agent-management-platform/types";
@@ -71,7 +70,6 @@ import {
   useSearchParams,
 } from "react-router-dom";
 import {
-  environmentLabel,
   normalizeVersion,
   uniqueEnvironments,
 } from "@agent-management-platform/shared-component";
@@ -88,7 +86,7 @@ import { MCPProxyPoliciesTab } from "./MCPProxyPoliciesTab";
 import { MCPProxyRewriteTab } from "./MCPProxyRewriteTab";
 import { MCPProxySecurityTab } from "./MCPProxySecurityTab";
 import { MCPProxySubscriptionPlansTab } from "./MCPProxySubscriptionPlansTab";
-import { getCapabilityId } from "./mcpEndpoints";
+import { getCapabilityId, placementStatusLabel } from "./mcpEndpoints";
 import { useCopyWithFeedback } from "./useCopyWithFeedback";
 
 // slug is a URL-safe stand-in for each tab, so the selected tab (and
@@ -327,50 +325,35 @@ export function ViewMCPProxy() {
   // bindings and per-env deployment status are surfaced separately as chips.
   const selectedConfig: MCPEndpointConfig | undefined = selectedEndpoint;
 
-  // Joins the selected endpoint's environment bindings against the org's full
-  // environment list once — chips and the resolved Environment objects below
-  // both derive from this instead of each re-doing the same lookup.
-  const selectedEnvironmentBindings = useMemo(() => {
-    return (selectedEndpoint?.environments ?? []).map((binding) => ({
-      binding,
-      env: environments.find((item) => item.id === binding.environmentUuid),
-    }));
-  }, [selectedEndpoint, environments]);
-
-  // Chips describing each environment the selected endpoint is bound to, with its
-  // per-environment deployment status.
+  // One chip per gateway the selected endpoint is placed on, with the state the server
+  // reports there (Deploying, Deployed, Failed, ...). Read straight from the document's
+  // status, so it needs no gateway list and shows a failed deploy as failed.
   const selectedEnvChips = useMemo(
     () =>
-      selectedEnvironmentBindings.map(({ binding, env }) => ({
-        id: binding.environmentUuid,
-        label: environmentLabel(env) || binding.environmentUuid,
-        status: binding.deploymentStatus,
+      (selectedEndpoint?.placements ?? []).map((placement) => ({
+        id: placement.gatewayId,
+        label: placement.gatewayName || placement.gatewayId,
+        status: placementStatusLabel(placement.status),
       })),
-    [selectedEnvironmentBindings],
+    [selectedEndpoint],
   );
 
-  // The full Environment objects (name/displayName) the selected endpoint is
-  // bound to — used by the Security tab's Create Scope panel to offer roles
-  // from every environment this MCP Server is actually reachable from.
-  const selectedEnvironments = useMemo(
-    () =>
-      uniqueEnvironments(
-        selectedEnvironmentBindings
-          .filter(({ binding }) => binding.deploymentStatus === "Deployed")
-          .map(({ env }) => env)
-          .filter((env): env is Environment => !!env),
-      ),
-    [selectedEnvironmentBindings],
-  );
+  // The environments the selected endpoint is reachable from — used by the Security
+  // tab's Create Scope panel to offer roles. Every gateway serves the organization's
+  // environment, so a deployed endpoint is reachable from it.
+  const selectedEnvironments = useMemo(() => {
+    const deployed = (selectedEndpoint?.placements ?? []).some(
+      (placement) => placement.status === "DEPLOYED",
+    );
+    return deployed ? uniqueEnvironments(environments) : [];
+  }, [selectedEndpoint, environments]);
 
   const { data: gatewaysData } = useListGateways({ orgName: orgId ?? "" });
   const isOnSelfHostedGateway = useMemo(() => {
     const selfHostedIds = new Set(
       (gatewaysData?.gateways ?? []).filter(isSelfHostedGateway).map((gw) => gw.uuid),
     );
-    return (selectedEndpoint?.environments ?? []).some(
-      (binding) => !!binding.gatewayId && selfHostedIds.has(binding.gatewayId),
-    );
+    return (selectedEndpoint?.gateways ?? []).some((id) => selfHostedIds.has(id));
   }, [gatewaysData, selectedEndpoint]);
 
   // Merge-and-save callback used by every config tab. It merges a partial into the

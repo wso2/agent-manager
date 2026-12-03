@@ -7218,10 +7218,10 @@ components:
           type: array
           minItems: 1
           description: >-
-            Deployable endpoint definitions of the MCP proxy. Each endpoint is deployed
-            to one or more environments; within a proxy an environment maps to at most
-            one endpoint. On read each entry reports its per-environment deployment
-            status. Omitted from list rows, and absent for a project-owned proxy.
+            Deployable endpoint definitions of the MCP proxy. Each endpoint lists the
+            gateways it is deployed to; a gateway carries at most one endpoint of a proxy.
+            Where each endpoint is deployed, and its state there, is reported in
+            status.gateways. Omitted from list rows, and absent for a project-owned proxy.
           items:
             $ref: "#/components/schemas/MCPProxyEndpoint"
         projectName:
@@ -7235,8 +7235,8 @@ components:
       type: object
       description: >-
         An MCP proxy as a document; metadata.name is its handle, spec.displayName its
-        label. Its status reports who created it and when it last changed; a proxy is placed per
-        (endpoint, environment), and each binding reports its own state under spec.endpoints.
+        label. Each endpoint is placed on the gateways in its spec.endpoints[].gateways, and
+        status.gateways reports each placement with the endpoint it carries.
       required:
         - apiVersion
         - kind
@@ -7257,7 +7257,7 @@ components:
         spec:
           $ref: "#/components/schemas/McpProxySpec"
         status:
-          $ref: "#/components/schemas/DocumentStatus"
+          $ref: "#/components/schemas/ResourceStatus"
 
     MCPProxyListResponse:
       type: object
@@ -7279,9 +7279,9 @@ components:
       type: object
       description: >-
         One deployable endpoint of an MCP proxy. An endpoint carries the upstream
-        (URL + auth), policies, capabilities, and security, and is deployed to one
-        or more environments. Within a proxy an endpoint's id is unique and an
-        environment maps to at most one endpoint.
+        (URL + auth), policies, capabilities, and security, and is deployed to the
+        gateways it lists. Within a proxy an endpoint's id is unique and a gateway
+        carries at most one endpoint.
       required:
         - id
         - upstream
@@ -7317,43 +7317,20 @@ components:
           example: ["2026-07-28", "2025-11-25"]
         security:
           $ref: "#/components/schemas/SecurityConfig"
-        environments:
+        gateways:
           type: array
-          description: Environments this endpoint is deployed to.
-          items:
-            $ref: "#/components/schemas/MCPEndpointEnvironment"
-
-    MCPEndpointEnvironment:
-      type: object
-      description: One endpoint→environment binding.
-      required:
-        - environmentUuid
-      properties:
-        environmentUuid:
-          type: string
-          format: uuid
-          description: Target environment UUID.
-        deploymentStatus:
-          type: string
           description: >-
-            Per-environment deployment status. Deploying until the environment's gateway acknowledges the
-            deployment, and while a redeploy is owed; Failed when the gateway rejected it or it couldn't be rendered.
-          readOnly: true
-          enum:
-            - Deploying
-            - Deployed
-            - Undeploying
-            - Undeployed
-            - Failed
-        gatewayId:
-          type: string
-          format: uuid
-          description: |
-            Egress gateway to deploy this endpoint→environment binding to. Optional:
-            inferred when the environment has exactly one egress gateway, and required
-            when it has more than one. Placement is fixed once deployed — supplying a
-            different gateway on update is rejected. Emitted on read as the gateway the
-            binding is actually deployed to.
+            UUIDs of the egress gateways this endpoint is deployed to. A create needs at least
+            one. A PUT replaces the list: a gateway left out is undeployed, and an empty list
+            keeps the endpoint undeployed. An unknown or ingress-only gateway, a gateway listed
+            twice, one listed under two endpoints, or two gateways of one environment is refused
+            with 400 before anything is written. Placement is fixed once deployed: to move an
+            endpoint to another gateway of the same environment, PUT it with an empty list, then
+            with the new gateway. The deployment state on each gateway is reported in
+            status.gateways.
+          items:
+            type: string
+            format: uuid
 
     MCPPolicy:
       type: object
@@ -8724,6 +8701,10 @@ components:
         gatewayName:
           description: Gateway name/identifier
           example: production-gateway
+          type: string
+        endpoint:
+          description: Id of the MCP proxy endpoint placed on this gateway. Set for MCP proxies only.
+          example: primary
           type: string
         status:
           description: The status a user is shown for the provider on the gateway. In the catalog, which lists live deployments only, DEPLOYING means the provider is live and a redeploy is queued.

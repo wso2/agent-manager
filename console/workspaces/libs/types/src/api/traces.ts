@@ -32,12 +32,6 @@ export interface TraceStatus {
   errorCount: number;
 }
 
-export interface TraceScore {
-  score?: number | null;
-  totalCount: number;
-  skippedCount: number;
-}
-
 export interface TraceOverview {
   traceId: string;
   rootSpanId: string;
@@ -56,16 +50,11 @@ export interface TraceOverview {
   tools?: string[];
   failedTools?: string[];
   mcpServers?: string[];
-  score?: TraceScore | null;
 }
 
 export interface TraceListResponse {
   traces: TraceOverview[];
   totalCount: number;
-  /** How far back the server looked (RFC3339Nano). Display only, never a paging bound. */
-  lookedBackTo?: string;
-  /** True when a server cap stopped the request before the page filled. */
-  truncated?: boolean;
   /** Opaque cursor for the next page of the same window; absent when the window ran out. */
   nextCursor?: string;
 }
@@ -79,7 +68,7 @@ export interface TraceFilters {
   minDurationMs?: number;
   minTokens?: number;
   minSpanCount?: number;
-  /** Case-insensitive substring of any entry in TraceOverview.models. Implies includeModels. */
+  /** Case-insensitive substring of any entry in TraceOverview.models. */
   model?: string;
   conversationId?: string;
   /** Case-insensitive substring of any entry in TraceOverview.tools. */
@@ -258,10 +247,6 @@ export interface FullTrace {
 export interface TraceExportResponse {
   traces: FullTrace[];
   totalCount: number;
-  /** How far a filtered export looked (RFC3339Nano); absent without filters. */
-  lookedBackTo?: string;
-  /** True when the search stopped before the end of the time range or spansTruncated is true. */
-  truncated?: boolean;
   /** True when an exported trace hit the 10,000 span cap and its spans were cut. */
   spansTruncated?: boolean;
   /** Traces left out of the file because they couldn't be read. */

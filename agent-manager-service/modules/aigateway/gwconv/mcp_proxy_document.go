@@ -53,14 +53,36 @@ func MCPProxyDocument(dto *gwmodels.MCPProxyDTO) (gwspec.McpProxyDocument, error
 		Kind:       KindMcpProxy,
 		Metadata:   meta,
 		Spec:       spec,
-		Status:     mcpProxyStatus(dto.CreatedBy, dto.UpdatedAt, dto.Origin),
+		Status:     mcpProxyStatus(dto.CreatedBy, dto.UpdatedAt, dto.Origin, dto.Placement),
 	}, nil
 }
 
-// mcpProxyStatus reports who created a proxy, when it last changed and where it was created.
-func mcpProxyStatus(createdBy *string, updated *time.Time, origin string) *gwspec.DocumentStatus {
-	status := &gwspec.DocumentStatus{CreatedBy: createdBy, UpdateTimestamp: updated}
-	status.Origin, status.ReadOnly = originFields(origin)
+// mcpProxyStatus reports who created a proxy, when it last changed, where it was created and, when
+// placement was read, one entry per gateway with the endpoint it carries.
+func mcpProxyStatus(
+	createdBy *string, updated *time.Time, origin string, placement []gwmodels.MCPGatewayPlacement,
+) *gwspec.ResourceStatus {
+	var by string
+	if createdBy != nil {
+		by = *createdBy
+	}
+	var at time.Time
+	if updated != nil {
+		at = *updated
+	}
+	var summaries []gwmodels.DeploymentSummary
+	if placement != nil {
+		summaries = make([]gwmodels.DeploymentSummary, 0, len(placement))
+		for _, p := range placement {
+			summaries = append(summaries, p.DeploymentSummary)
+		}
+	}
+	status := resourceStatus(summaries, by, at, origin)
+	for i := range status.Gateways {
+		if endpoint := placement[i].Endpoint; endpoint != "" {
+			status.Gateways[i].Endpoint = &endpoint
+		}
+	}
 	return status
 }
 
@@ -128,7 +150,7 @@ func mcpProxyListItemDocument(item gwmodels.MCPProxyListItem) (gwspec.McpProxyDo
 		Kind:       KindMcpProxy,
 		Metadata:   meta,
 		Spec:       spec,
-		Status:     mcpProxyStatus(item.CreatedBy, item.UpdatedAt, item.Origin),
+		Status:     mcpProxyStatus(item.CreatedBy, item.UpdatedAt, item.Origin, nil),
 	}, nil
 }
 
@@ -155,6 +177,13 @@ func MCPProxyFromDocument(body []byte) (gwspec.McpProxyDocument, *gwmodels.MCPPr
 	var req gwmodels.MCPProxyDTO
 	if err := json.Unmarshal(rawSpec, &req); err != nil {
 		return doc, nil, fmt.Errorf("%w: %w", ErrDocument, err)
+	}
+
+	// Endpoints name their gateways; the environment is the gateway's, never the caller's.
+	for _, endpoint := range req.Endpoints {
+		if endpoint.Environments != nil {
+			return doc, nil, fmt.Errorf("%w: spec.endpoints[].environments is not accepted; list the endpoint's gateways in spec.endpoints[].gateways", ErrDocument)
+		}
 	}
 
 	// The §5.2 rename in reverse: handle from metadata.name, label from spec.displayName.
