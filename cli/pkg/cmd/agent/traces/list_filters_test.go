@@ -291,6 +291,11 @@ func TestListTraces_TruncatedNotice(t *testing.T) {
 			want: "The list stops here: the remaining traces are more than 1,000 traces into this time range; narrow the time range to see more.\n",
 		},
 		{
+			name: "more traces match",
+			resp: observersvc.TraceOverviewResponse{Traces: []observersvc.TraceOverview{trace}, NextCursor: "c"},
+			want: "More traces match; for the next page, run:\n  amctl agent traces my-agent --limit 10 --status error --cursor c\n",
+		},
+		{
 			name: "complete",
 			resp: observersvc.TraceOverviewResponse{Traces: []observersvc.TraceOverview{trace}},
 			want: "",

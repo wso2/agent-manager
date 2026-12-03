@@ -212,15 +212,16 @@ func TestTracesCmd_DefaultRequestsUnchanged(t *testing.T) {
 	}
 }
 
-// A full page that wasn't truncated prints no next-page command, as before.
-func TestListTraces_NoNoticeForAFullPage(t *testing.T) {
+// A full page that wasn't truncated prints the next page's command.
+func TestListTraces_NextPageNoticeForAFullPage(t *testing.T) {
 	resp := observersvc.TraceOverviewResponse{
 		Traces:     []observersvc.TraceOverview{{TraceID: "abc123"}},
 		NextCursor: "c",
 	}
 	run := runAmctl(t, serve(resp), false, listArgs...)
-	if run.err != nil || run.errOut != "" {
-		t.Errorf("err = %v, stderr = %q; want neither", run.err, run.errOut)
+	if run.err != nil || !strings.Contains(run.errOut, "More traces match; for the next page, run:") ||
+		!strings.Contains(run.errOut, "--cursor c") {
+		t.Errorf("err = %v, stderr = %q; want the next page's command", run.err, run.errOut)
 	}
 }
 

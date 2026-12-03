@@ -196,6 +196,8 @@ func runListTraces(ctx context.Context, o *ListTracesOptions) error {
 	printConsoleLink(o.IO, link)
 	if resp.Truncated {
 		fmt.Fprintln(o.IO.ErrOut, truncatedNotice(o, resp.NextCursor))
+	} else if resp.NextCursor != "" {
+		fmt.Fprintln(o.IO.ErrOut, "More traces match; for the next page, run:\n  "+nextPageCommand(o, resp.NextCursor))
 	}
 	return nil
 }

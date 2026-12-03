@@ -55,7 +55,7 @@ func NewTracesCmd(f *cmdutil.Factory) *cobra.Command {
 			"finds tool spans named after the function and failures marked only by error.type or gen_ai.tool.status. " +
 			"MCP servers show only for traces that open an MCP session.\n\n" +
 			"--no-conversation keeps traces with no conversation ID. --start and --end set a fixed window " +
-			"instead of --since. When the server stops searching early in table output, the notice prints the " +
+			"instead of --since. When more traces match in table output, a notice on stderr prints the " +
 			"command for the next page; JSON output carries nextCursor, which --cursor takes with the same " +
 			"window, sort and filters.\n\n" +
 			"--console-url prints the console path that shows the same list; paste it after your console's host. " +
