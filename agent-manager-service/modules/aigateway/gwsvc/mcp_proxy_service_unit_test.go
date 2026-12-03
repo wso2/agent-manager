@@ -116,7 +116,7 @@ func TestValidateMCPEndpoints_RejectsBothVariantsEnabled(t *testing.T) {
 			Identity: &gwmodels.IdentitySecurity{Enabled: boolPtr(true)},
 		}),
 	}
-	err := validateMCPEndpoints(endpoints)
+	err := validateMCPEndpoints(endpoints, false)
 	assert.ErrorIs(t, err, httpx.ErrInvalidInput)
 }
 
@@ -125,7 +125,7 @@ func TestValidateMCPEndpoints_RejectsDuplicateEnvironmentAcrossEndpoints(t *test
 	first.ID = "primary"
 	second := endpointWith("https://93.184.216.35", nil)
 	second.ID = "secondary"
-	err := validateMCPEndpoints([]gwmodels.MCPProxyEndpointDTO{first, second})
+	err := validateMCPEndpoints([]gwmodels.MCPProxyEndpointDTO{first, second}, false)
 	assert.ErrorIs(t, err, gwerr.ErrMCPEnvAlreadyBound)
 }
 
@@ -423,6 +423,24 @@ func TestValidateMCPEndpointSecurity_AnchorsWhateverTheEnvironmentUUIDSpelling(t
 		map[string]uuid.UUID{testMCPEnvUUID: artifactUUID})
 
 	assert.NoError(t, err, "the probe anchors on the deployed gateway, not every candidate")
+}
+
+// A stored binding that is deployed nowhere yet is settled by the gateway it names, as it is at
+// deploy time, so the environment's second gateway does not make it ambiguous.
+func TestValidateMCPEndpointSecurity_UndeployedBindingUsesTheNamedGateway(t *testing.T) {
+	named := gatewayWithPolicyManifestAndRole(gwmodels.GatewayRoleBoth, "mcp-auth", "v1", "mcp-authz", "v1")
+	other := gatewayWithPolicyManifestAndRole(gwmodels.GatewayRoleEgress, "mcp-auth", "v1")
+	svc := &MCPProxyService{
+		gatewayRepo:    gatewayFixtureRepo(t, testMCPEnvUUID, []*gwmodels.Gateway{named, other}),
+		deploymentRepo: deployedTo(),
+	}
+	endpoint := endpointBoundToGateway(named.UUID.String())
+	endpoint.Security = identityEnabledSecurity()
+
+	err := svc.validateMCPEndpointSecurity(context.Background(), "org1", []gwmodels.MCPProxyEndpointDTO{endpoint},
+		map[string]uuid.UUID{testMCPEnvUUID: uuid.New()})
+
+	assert.NoError(t, err)
 }
 
 func TestValidateMCPEndpointSecurity_TwoEgressGateways_NoDeployment_AllCandidatesCompliant(t *testing.T) {
@@ -1301,7 +1319,7 @@ func TestMCPPrivateUpstream_SelfHostedOnlyAccepted(t *testing.T) {
 	endpoints := []gwmodels.MCPProxyEndpointDTO{privateUpstreamEndpoint(selfHosted.UUID.String())}
 	svc := placementService(gatewayFixtureRepo(t, testMCPEnvUUID, []*gwmodels.Gateway{selfHosted}), nil)
 
-	assert.NoError(t, validateMCPEndpoints(endpoints))
+	assert.NoError(t, validateMCPEndpoints(endpoints, false))
 	_, err := svc.validateMCPEndpointPlacement(context.Background(), "org1", uuid.Nil, endpoints, nil)
 	assert.NoError(t, err)
 }
@@ -1310,7 +1328,7 @@ func TestMCPUpstream_ShapeCheckedOnSelfHosted(t *testing.T) {
 	for _, upstream := range []string{"ftp://10.0.0.5/mcp", "http://user:pw@10.0.0.5/mcp", "http:///mcp", "not a url", "http://10.0.0.5:0/mcp", "http://10.0.0.5:70000/mcp"} {
 		endpoint := privateUpstreamEndpoint("")
 		endpoint.Upstream.Main.URL = upstream
-		err := validateMCPEndpoints([]gwmodels.MCPProxyEndpointDTO{endpoint})
+		err := validateMCPEndpoints([]gwmodels.MCPProxyEndpointDTO{endpoint}, false)
 		assert.ErrorIs(t, err, ssrf.ErrInvalidURL, "upstream %q", upstream)
 	}
 }

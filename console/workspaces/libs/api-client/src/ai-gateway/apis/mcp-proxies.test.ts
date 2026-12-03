@@ -179,15 +179,14 @@ describe("MCP proxy document conversions", () => {
   });
 
   it("carries every spec key back through a round trip", () => {
-    // A document without status places the endpoint nowhere, and without the gateway list no
-    // environment can be derived.
+    // A document without status places the endpoint nowhere.
     expect(proxyFromDocument(documentFromProxy(full as never))).toEqual({
       ...full,
-      endpoints: [{ ...full.endpoints[0], placements: [], environments: [] }],
+      endpoints: [{ ...full.endpoints[0], placements: [] }],
     });
   });
 
-  it("reports each endpoint's placement and the environments of its gateways", () => {
+  it("reports each endpoint's placement with the state the server gives", () => {
     const placed = {
       ...documentFromProxy({
         ...full,
@@ -198,31 +197,18 @@ describe("MCP proxy document conversions", () => {
       } as never),
       status: {
         gateways: [
-          { gatewayId: "gw-1", gatewayName: "egress", status: "DEPLOYED", endpoint: "primary" },
+          { gatewayId: "gw-1", gatewayName: "egress", status: "DEPLOYING", endpoint: "primary" },
           { gatewayId: "gw-2", gatewayName: "other", status: "FAILED", endpoint: "secondary" },
         ],
       },
     };
-    const read = proxyFromDocument(placed as never, [
-      { uuid: "gw-1", environments: [{ id: "env-1" }] },
-      { uuid: "gw-2", environments: [{ id: "env-2" }] },
-    ] as never);
 
-    const [primary, secondary] = read.endpoints ?? [];
+    const [primary, secondary] = proxyFromDocument(placed as never).endpoints ?? [];
+
+    expect(primary.gateways).toEqual(["gw-1"]);
     expect(primary.placements).toEqual([placed.status.gateways[0]]);
-    expect(primary.environments).toEqual([
-      { environmentUuid: "env-1", gatewayId: "gw-1", deploymentStatus: "Deployed" },
-    ]);
     expect(secondary.placements).toEqual([placed.status.gateways[1]]);
-    expect(secondary.environments).toEqual([
-      { environmentUuid: "env-2", gatewayId: "gw-2", deploymentStatus: "Undeployed" },
-    ]);
-  });
-
-  it("derives no environment for a gateway the caller cannot see", () => {
-    const read = proxyFromDocument(documentFromProxy(full as never), []);
-    expect(read.endpoints?.[0].gateways).toEqual(["gw-1"]);
-    expect(read.endpoints?.[0].environments).toEqual([]);
+    expect(primary).not.toHaveProperty("environments");
   });
 
   it("sends an endpoint's gateways, never its derived environments or placements", () => {

@@ -33,6 +33,7 @@ import {
   getErrorMessage,
   monospaceInputSx,
   resolveAuthenticationType,
+  resolveMCPEndpointForEnvironment,
   useAgentIdentityCredentials,
   useOrgEnvironmentsState,
   useConfirmIfUnsaved,
@@ -82,7 +83,6 @@ import {
   absoluteRouteMap,
   type EnvironmentVariableConfig,
   type EnvProviderConfigMappings,
-  type MCPProxyEndpoint,
 } from "@agent-management-platform/types";
 import {
   generatePath,
@@ -154,19 +154,6 @@ function buildAgentIDPythonSnippet(urlEnvVar: string): string {
 }
 
 type ToolRow = { id: string; blocked: boolean; scopes: string[] };
-
-// The endpoint bound to a given environment (matched by UUID; at most one per
-// environment) — shared by the security/API-key lookup and the tools lookup
-// below, which otherwise would each re-derive this same lookup.
-function findEndpointForEnvUuid(
-  endpoints: MCPProxyEndpoint[] | undefined,
-  envUuid: string | undefined,
-): MCPProxyEndpoint | undefined {
-  if (!envUuid) return undefined;
-  return endpoints?.find((endpoint) =>
-    endpoint.environments?.some((binding) => binding.environmentUuid === envUuid),
-  );
-}
 
 /**
  * Compact loading/error fallback shared by ConnectIdentityCredentials and
@@ -460,8 +447,10 @@ export const ViewMCPServerComponent = () => {
   const selectedEnvUuid = environments.find(
     (env) => env.name === selectedEnvName,
   )?.id;
-  const sourceProxyEndpoint = findEndpointForEnvUuid(
-    sourceProxyDetails?.endpoints,
+  // The endpoint serving the selected environment: a project proxy's binding there, or the
+  // org proxy's placed endpoint (see resolveMCPEndpointForEnvironment).
+  const sourceProxyEndpoint = resolveMCPEndpointForEnvironment(
+    sourceProxyDetails,
     selectedEnvUuid,
   );
   const apiKeyHeaderName = getMCPAPIKeyHeaderName(sourceProxyEndpoint?.security);

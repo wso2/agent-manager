@@ -61,7 +61,6 @@ import {
   useCreateSelfHostedGateway,
   useDeleteGateway,
   useDeleteIdentityProvider,
-  gatewaysWithEnvironments,
   useDiscoverOidc,
   useGetGateway,
   useListGateways,
@@ -180,53 +179,5 @@ describe("gateway environments", () => {
       root.render(createElement(QueryClientProvider, { client: qc }, createElement(Probe))));
     await vi.waitFor(() => expect(error).toEqual(outage));
     vi.mocked(listEnvironments).mockReset();
-  });
-});
-
-describe("gatewaysWithEnvironments", () => {
-  const dflt = { id: "e1", name: "default", dataplaneRef: "dp", isProduction: false, createdAt: "t" };
-  const named = (uid: string): GatewayDocument => ({ ...doc, metadata: { name: uid, uid } });
-
-  it("reads every page of the gateway list", async () => {
-    vi.mocked(listEnvironments).mockResolvedValue([dflt] as never);
-    m.listGateways.mockReset()
-      .mockResolvedValueOnce({ list: [named("g1"), named("g2")], pagination: { total: 3 } } as never)
-      .mockResolvedValueOnce({ list: [named("g3")], pagination: { total: 3 } } as never);
-
-    const gateways = await gatewaysWithEnvironments("o", async () => "t");
-
-    expect(gateways.map((g) => g.uuid)).toEqual(["g1", "g2", "g3"]);
-    expect(gateways[2].environments?.[0]?.id).toBe("e1");
-    expect(m.listGateways.mock.calls.map((call) => call[1])).toEqual([
-      { limit: 100, offset: 0 },
-      { limit: 100, offset: 2 },
-    ]);
-  });
-
-  it("gives a caller who cannot list gateways none", async () => {
-    vi.mocked(listEnvironments).mockResolvedValue([dflt] as never);
-    m.listGateways.mockReset().mockRejectedValue({ code: "FORBIDDEN", message: "no" });
-
-    await expect(gatewaysWithEnvironments("o", async () => "t")).resolves.toEqual([]);
-  });
-
-  it("fails on any other error", async () => {
-    vi.mocked(listEnvironments).mockResolvedValue([dflt] as never);
-    const outage = { code: "INTERNAL_ERROR", message: "boom" };
-    m.listGateways.mockReset().mockRejectedValue(outage);
-
-    await expect(gatewaysWithEnvironments("o", async () => "t")).rejects.toEqual(outage);
-  });
-
-  it("stops at an empty page even when the total says more", async () => {
-    vi.mocked(listEnvironments).mockResolvedValue([dflt] as never);
-    m.listGateways.mockReset()
-      .mockResolvedValueOnce({ list: [named("g1")], pagination: { total: 5 } } as never)
-      .mockResolvedValueOnce({ list: [], pagination: { total: 5 } } as never);
-
-    const gateways = await gatewaysWithEnvironments("o", async () => "t");
-
-    expect(gateways.map((g) => g.uuid)).toEqual(["g1"]);
-    expect(m.listGateways).toHaveBeenCalledTimes(2);
   });
 });

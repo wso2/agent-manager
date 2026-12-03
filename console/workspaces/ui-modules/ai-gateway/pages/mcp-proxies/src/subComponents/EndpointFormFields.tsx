@@ -78,6 +78,9 @@ export interface EndpointDraft {
   // omitted here). Once a binding is deployed, its entry is the deployed gateway
   // and is locked; entries for undeployed bindings are the user's in-form pick.
   gatewayByEnv?: Record<string, string>;
+  // Gateways the endpoint is on that the form cannot show (no environment of theirs is
+  // known); saved unchanged, since the user cannot have removed them.
+  hiddenGateways?: string[];
   fetchedInfo: MCPServerInfoFetchResponse;
   serverName?: string;
   serverVersion?: string;
@@ -464,6 +467,7 @@ export function EndpointFormFields({
       resilienceIdleTimeout: resilienceIdleTimeout.trim(),
       environments: selectedEnvIds,
       gatewayByEnv: effectiveGatewayByEnv,
+      hiddenGateways: initialDraft?.hiddenGateways,
       fetchedInfo,
       serverName:
         getServerInfoValue(fetchedInfo.serverInfo, "name") ??

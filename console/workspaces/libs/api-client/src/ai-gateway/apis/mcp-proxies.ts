@@ -18,7 +18,6 @@
 
 import type {
   CreateMCPProxyPathParams,
-  GatewayResponse,
   DeleteMCPProxyPathParams,
   FetchMCPProxyServerInfoPathParams,
   GetMCPProxyPathParams,
@@ -32,7 +31,6 @@ import type {
   MCPProxyDocumentList,
   MCPProxyEndpoint,
   MCPProxyEndpointSpec,
-  MCPEndpointEnvironment,
   MCPGatewayPlacement,
   MCPProxyListResponse,
   MCPProxySpec,
@@ -172,47 +170,16 @@ export async function fetchMCPProxyServerInfo(
 
 // The UI works on a flat proxy; these convert it to and from the document the API serves.
 
-/**
- * The UI's endpoint: the document's endpoint plus where it is placed (status.gateways) and the
- * environment each of its gateways belongs to. The API carries no environments; the console
- * derives them from `gateways`, as the server does, so the pages that pick an agent's
- * environment keep working. A gateway the caller cannot see contributes no environment.
- */
+/** The UI's endpoint: the document's endpoint with where it is placed, from status.gateways. */
 function endpointFromDocument(
   endpoint: MCPProxyEndpointSpec,
   placed: MCPGatewayPlacement[],
-  envOfGateway: (gatewayId: string) => string | undefined,
 ): MCPProxyEndpoint {
-  const placements = placed.filter((p) => p.endpoint === endpoint.id);
-  const deployed = new Set(
-    placements.filter((p) => p.status === "DEPLOYED").map((p) => p.gatewayId),
-  );
-  const environments: MCPEndpointEnvironment[] = [];
-  (endpoint.gateways ?? []).forEach((gatewayId) => {
-    const environmentUuid = envOfGateway(gatewayId);
-    if (!environmentUuid) return;
-    environments.push({
-      environmentUuid,
-      gatewayId,
-      deploymentStatus: deployed.has(gatewayId) ? "Deployed" : "Undeployed",
-    });
-  });
-  return { ...endpoint, placements, environments };
+  return { ...endpoint, placements: placed.filter((p) => p.endpoint === endpoint.id) };
 }
 
-/**
- * The flat proxy the pages use. `gateways` (the organization's gateways, with their
- * environments) lets each endpoint report the environments its gateways belong to; without it
- * the endpoints carry no environments.
- */
-export function proxyFromDocument(
-  doc: MCPProxyDocument,
-  gateways: Pick<GatewayResponse, "uuid" | "environments">[] = [],
-): MCPProxy {
+export function proxyFromDocument(doc: MCPProxyDocument): MCPProxy {
   const { metadata, spec } = doc;
-  const envByGateway = new Map(
-    gateways.map((gw) => [gw.uuid, gw.environments?.[0]?.id || undefined]),
-  );
   const placed = doc.status?.gateways ?? [];
   return {
     id: metadata.name,
@@ -223,9 +190,7 @@ export function proxyFromDocument(
     vhost: spec.vhost,
     mcpSpecVersion: spec.mcpSpecVersion,
     inCatalog: spec.inCatalog,
-    endpoints: spec.endpoints?.map((endpoint) =>
-      endpointFromDocument(endpoint, placed, (id) => envByGateway.get(id)),
-    ),
+    endpoints: spec.endpoints?.map((endpoint) => endpointFromDocument(endpoint, placed)),
     subscriptionPlans: spec.subscriptionPlans,
     projectName: spec.projectName,
     createdBy: doc.status?.createdBy,

@@ -25,8 +25,10 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwperm"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwspec"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwtest"
 )
 
 // TestAGRoutesMCPProxyLifecycle creates, reads, lists, updates and deletes an
@@ -88,6 +90,35 @@ func TestAGRoutesMCPProxyLifecycle(t *testing.T) {
 	rec = a.do(http.MethodGet, "/mcp-proxies/weather", nil)
 	require.Equal(t, http.StatusNotFound, rec.Code, rec.Body.String())
 	assert.Equal(t, "MCP proxy not found", errorMessage(t, rec))
+}
+
+// An endpoint's placement is fixed once deployed, so it moves to another gateway of the same
+// environment in two updates: an empty list undeploys it and keeps it, then the new gateway places it.
+func TestAGRoutesMCPProxyMovesAnEndpointBetweenGateways(t *testing.T) {
+	a, _ := agSetup(t)
+	first := agGatewayIn(t, a, a.defaultEnv().String())
+	second := gwtest.GatewayIn(t, a.db, a.org, gwmodels.GatewayRoleEgress, a.defaultEnv()).UUID.String()
+	expect(t, a.do(http.MethodPost, "/mcp-proxies", agMCPProxyBody("mover", first)), http.StatusCreated)
+
+	rec := a.do(http.MethodPut, "/mcp-proxies/mover", agMCPProxyBody("mover", second))
+	require.Equal(t, http.StatusBadRequest, rec.Code, "a deployed endpoint does not jump gateways: %s", rec.Body.String())
+
+	unplaced := expectInto[gwspec.McpProxyDocument](t,
+		a.do(http.MethodPut, "/mcp-proxies/mover", agMCPProxyBody("mover")), http.StatusOK)
+	require.Len(t, unplaced.Spec.Endpoints, 1, "the endpoint is kept")
+	assert.Empty(t, unplaced.Spec.Endpoints[0].Gateways, "the endpoint is placed nowhere")
+	require.NotNil(t, unplaced.Status)
+	assert.Empty(t, unplaced.Status.Gateways)
+
+	moved := expectInto[gwspec.McpProxyDocument](t,
+		a.do(http.MethodPut, "/mcp-proxies/mover", agMCPProxyBody("mover", second)), http.StatusOK)
+	assert.Equal(t, []string{second}, moved.Spec.Endpoints[0].Gateways)
+	require.NotNil(t, moved.Status)
+	require.Len(t, moved.Status.Gateways, 1)
+	assert.Equal(t, second, moved.Status.Gateways[0].GatewayId)
+
+	rec = a.do(http.MethodPost, "/mcp-proxies", agMCPProxyBody("unplaced"))
+	require.Equal(t, http.StatusBadRequest, rec.Code, "a create places every endpoint: %s", rec.Body.String())
 }
 
 // TestAGRoutesMCPProxyCreateRejectsBadRequests pins the 400s and 409s a create

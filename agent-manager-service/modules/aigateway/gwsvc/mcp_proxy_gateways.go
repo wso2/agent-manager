@@ -33,10 +33,11 @@ import (
 // bindings the service stores. A caller names gateways only; the environment is the one the gateway
 // belongs to, so the stored rows, uq_proxy_env_single and agent resolution are what they were.
 //
-// Everything is checked before anything is written: each endpoint lists at least one gateway, every
+// Everything is checked before anything is written: each endpoint lists at least one gateway (an
+// update may list none, which keeps the endpoint undeployed when unplacedAllowed), every
 // gateway exists in the organization, can carry egress traffic and belongs to exactly one environment,
 // no gateway is listed twice across the proxy, and no two listed gateways share an environment.
-func (s *MCPProxyService) resolveMCPEndpointGateways(orgUUID string, endpoints []gwmodels.MCPProxyEndpointDTO) error {
+func (s *MCPProxyService) resolveMCPEndpointGateways(orgUUID string, endpoints []gwmodels.MCPProxyEndpointDTO, unplacedAllowed bool) error {
 	ownerOfGateway := map[string]string{}
 	gatewayOfEnv := map[string]string{}
 	for i := range endpoints {
@@ -46,7 +47,7 @@ func (s *MCPProxyService) resolveMCPEndpointGateways(orgUUID string, endpoints [
 			return fmt.Errorf("%w: endpoint %q: environments are not accepted; list the endpoint's gateways instead",
 				httpx.ErrInvalidInput, handle)
 		}
-		if len(endpoint.Gateways) == 0 {
+		if len(endpoint.Gateways) == 0 && !unplacedAllowed {
 			return fmt.Errorf("%w: endpoint %q must list at least one gateway", httpx.ErrInvalidInput, handle)
 		}
 		bindings := make([]gwmodels.MCPEndpointEnvironmentDTO, 0, len(endpoint.Gateways))

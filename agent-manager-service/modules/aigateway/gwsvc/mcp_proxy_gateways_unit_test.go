@@ -84,7 +84,7 @@ func TestResolveMCPEndpointGateways_DerivesTheEnvironmentFromTheGateway(t *testi
 	second.ID = "secondary"
 	endpoints := []gwmodels.MCPProxyEndpointDTO{first, second}
 
-	require.NoError(t, svc.resolveMCPEndpointGateways("org1", endpoints))
+	require.NoError(t, svc.resolveMCPEndpointGateways("org1", endpoints, false))
 
 	require.Len(t, endpoints[0].Environments, 1)
 	assert.Equal(t, devEnv, endpoints[0].Environments[0].EnvironmentUUID)
@@ -136,11 +136,24 @@ func TestResolveMCPEndpointGateways_Refusals(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			err := svc.resolveMCPEndpointGateways("org1", tc.endpoints)
+			err := svc.resolveMCPEndpointGateways("org1", tc.endpoints, false)
 			require.ErrorIs(t, err, httpx.ErrInvalidInput)
 			assert.ErrorContains(t, err, tc.contains)
 		})
 	}
+}
+
+// An update may leave an endpoint on no gateway; it is kept with no binding, undeployed.
+func TestResolveMCPEndpointGateways_UpdateMayUnplaceAnEndpoint(t *testing.T) {
+	svc := &MCPProxyService{gatewayRepo: gatewaysInEnvs(map[*gwmodels.Gateway][]string{})}
+	endpoints := []gwmodels.MCPProxyEndpointDTO{endpointOnGateways()}
+
+	require.NoError(t, svc.resolveMCPEndpointGateways("org1", endpoints, true))
+	assert.Empty(t, endpoints[0].Environments)
+	require.NoError(t, validateMCPEndpoints(endpoints, true))
+
+	err := validateMCPEndpoints(endpoints, false)
+	require.ErrorIs(t, err, httpx.ErrInvalidInput, "a create places every endpoint")
 }
 
 // The response names each endpoint's gateways and reports one placement per gateway; a binding that

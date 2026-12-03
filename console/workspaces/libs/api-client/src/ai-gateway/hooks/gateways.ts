@@ -83,41 +83,6 @@ async function gatewayEnvironments(
   }
 }
 
-/** Page size for reading the organization's whole gateway list. */
-const GATEWAY_PAGE = 100;
-
-/**
- * The organization's gateways with their environments, every page of them, for a page that only
- * needs to know which environment a gateway belongs to. A caller who cannot list gateways gets
- * none.
- */
-export async function gatewaysWithEnvironments(
-  orgName: string | undefined,
-  getToken: () => Promise<string>,
-): Promise<GatewayResponse[]> {
-  try {
-    const [first, environments] = await Promise.all([
-      listGateways({ orgName: orgName ?? "" }, { limit: GATEWAY_PAGE, offset: 0 }, getToken),
-      gatewayEnvironments(orgName, getToken),
-    ]);
-    const documents = [...first.list];
-    const total = first.pagination?.total ?? documents.length;
-    while (documents.length < total) {
-      const page = await listGateways(
-        { orgName: orgName ?? "" },
-        { limit: GATEWAY_PAGE, offset: documents.length },
-        getToken,
-      );
-      if (page.list.length === 0) break;
-      documents.push(...page.list);
-    }
-    return gatewayListFromDocuments({ ...first, list: documents }, environments).gateways;
-  } catch (err) {
-    if ((err as { code?: string } | null)?.code === "FORBIDDEN") return [];
-    throw err;
-  }
-}
-
 export function useListGateways(
   params: ListGatewaysPathParams,
   query?: ListGatewaysQuery,

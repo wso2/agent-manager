@@ -30,7 +30,7 @@ type MCPProxyEndpoint struct {
 	// MCP specification versions this endpoint's upstream server supports, for example from the supportedVersions of /mcp-proxies/fetch-server-info. Each value is a date (YYYY-MM-DD). Deployed to this endpoint's gateway artifacts; when absent, the proxy's mcpSpecVersion is used.
 	McpSpecVersions []string        `json:"mcpSpecVersions,omitempty"`
 	Security        *SecurityConfig `json:"security,omitempty"`
-	// UUIDs of the egress gateways this endpoint is deployed to. A PUT replaces the list: a gateway left out is undeployed. An unknown or ingress-only gateway, a gateway listed twice, one listed under two endpoints, or two gateways of one environment is refused with 400 before anything is written. Placement is fixed once deployed: to move an endpoint to another gateway of the same environment, remove it first. The deployment state on each gateway is reported in status.gateways.
+	// UUIDs of the egress gateways this endpoint is deployed to. A create needs at least one. A PUT replaces the list: a gateway left out is undeployed, and an empty list keeps the endpoint undeployed. An unknown or ingress-only gateway, a gateway listed twice, one listed under two endpoints, or two gateways of one environment is refused with 400 before anything is written. Placement is fixed once deployed: to move an endpoint to another gateway of the same environment, PUT it with an empty list, then with the new gateway. The deployment state on each gateway is reported in status.gateways.
 	Gateways []string `json:"gateways,omitempty"`
 }
 

@@ -68,13 +68,9 @@ export interface MCPEndpointConfig {
 }
 
 /**
- * MCPEndpointEnvironment is one endpoint→environment binding, as the console sees it. The API
- * no longer carries environments: an endpoint names its gateways, and the server derives the
- * environment from the gateway. The console derives these bindings the same way (see
- * proxyFromDocument) so the pages that resolve an agent's environment keep working. Never sent.
- *
- * deploymentStatus reports whether the binding's gateway serves it ("Deployed") or not
- * ("Undeployed"); gatewayId is the gateway it is placed on.
+ * MCPEndpointEnvironment is one endpoint→environment binding. Only a project-owned proxy has
+ * them (its project route reports per-environment bindings; see projectMCPProxyEndpoints). An
+ * org proxy's endpoint names gateways instead, and its placement is in `placements`. Never sent.
  */
 export interface MCPEndpointEnvironment {
   environmentUuid: string;
@@ -102,9 +98,12 @@ export interface MCPProxyEndpoint extends MCPEndpointConfig {
    * one endpoint of a proxy.
    */
   gateways?: string[];
-  /** Where the endpoint is placed, from the document's status. Read only; never sent. */
+  /**
+   * Where the endpoint is placed and its state on each gateway (DEPLOYING, DEPLOYED, FAILED,
+   * ...), from the document's status. Read only; never sent.
+   */
   placements?: MCPGatewayPlacement[];
-  /** The environments the endpoint's gateways belong to, derived by the console. Never sent. */
+  /** A project proxy's per-environment bindings (see MCPEndpointEnvironment). Never sent. */
   environments?: MCPEndpointEnvironment[];
 }
 

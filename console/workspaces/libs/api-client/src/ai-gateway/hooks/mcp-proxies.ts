@@ -47,7 +47,6 @@ import {
   updateMCPProxy,
 } from "../apis/mcp-proxies";
 import { useApiMutation, useApiQuery } from "../../shared/react-query-notifications";
-import { gatewaysWithEnvironments } from "./gateways";
 import { useUIModulePresent } from "../../shared/useUIModulePresent";
 
 export function useListMCPProxies(
@@ -63,22 +62,6 @@ export function useListMCPProxies(
   });
 }
 
-/**
- * The gateways that name a saved proxy's environments. The write has already succeeded, so a
- * failed lookup must not fail it: the proxy is returned without environments, and the queries
- * the mutation invalidates read them again.
- */
-async function gatewaysAfterWrite(
-  orgName: string | undefined,
-  getToken: () => Promise<string>,
-) {
-  try {
-    return await gatewaysWithEnvironments(orgName, getToken);
-  } catch {
-    return [];
-  }
-}
-
 export function useCreateMCPProxy() {
   const { getToken } = useAuthHooks();
   const queryClient = useQueryClient();
@@ -89,9 +72,7 @@ export function useCreateMCPProxy() {
   >({
     action: { verb: "create", target: "mcp server" },
     mutationFn: ({ params, body }) =>
-      createMCPProxy(params, documentFromProxy(body), getToken).then(async (doc) =>
-        proxyFromDocument(doc, await gatewaysAfterWrite(params.orgName, getToken)),
-      ),
+      createMCPProxy(params, documentFromProxy(body), getToken).then(proxyFromDocument),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["mcp-proxies"] });
     },
@@ -103,11 +84,7 @@ export function useGetMCPProxy(params: GetMCPProxyPathParams) {
   const { getToken } = useAuthHooks();
   return useApiQuery<MCPProxy>({
     queryKey: ["mcp-proxy", params],
-    queryFn: () =>
-      Promise.all([
-        getMCPProxy(params, getToken),
-        gatewaysWithEnvironments(params.orgName, getToken),
-      ]).then(([doc, gateways]) => proxyFromDocument(doc, gateways)),
+    queryFn: () => getMCPProxy(params, getToken).then(proxyFromDocument),
     enabled: gatewayPresent && !!params.orgName && !!params.proxyId,
   });
 }
@@ -133,9 +110,8 @@ export function useUpdateMCPProxy() {
   >({
     action: { verb: "update", target: "mcp server" },
     mutationFn: ({ params, body }) =>
-      updateMCPProxy(params, updateDocumentFromProxy(params.proxyId, body), getToken).then(
-        async (doc) => proxyFromDocument(doc, await gatewaysAfterWrite(params.orgName, getToken)),
-      ),
+      updateMCPProxy(params, updateDocumentFromProxy(params.proxyId, body), getToken)
+        .then(proxyFromDocument),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["mcp-proxies"] });
       queryClient.invalidateQueries({ queryKey: ["mcp-proxy"] });

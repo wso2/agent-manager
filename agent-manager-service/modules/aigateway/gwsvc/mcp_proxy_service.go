@@ -252,10 +252,10 @@ func (s *MCPProxyService) Create(ctx context.Context, orgUUID, createdBy string,
 	if len(req.Endpoints) == 0 {
 		return nil, fmt.Errorf("%w: at least one endpoint is required", httpx.ErrInvalidInput)
 	}
-	if err := s.resolveMCPEndpointGateways(orgUUID, req.Endpoints); err != nil {
+	if err := s.resolveMCPEndpointGateways(orgUUID, req.Endpoints, false); err != nil {
 		return nil, err
 	}
-	if err := validateMCPEndpoints(req.Endpoints); err != nil {
+	if err := validateMCPEndpoints(req.Endpoints, false); err != nil {
 		return nil, err
 	}
 	if err := validateMCPSpecVersionsInRequest(req.McpSpecVersion, req.Endpoints); err != nil {
@@ -497,10 +497,12 @@ func (s *MCPProxyService) Update(ctx context.Context, orgUUID, proxyID string, r
 	if len(req.Endpoints) == 0 {
 		return nil, fmt.Errorf("%w: at least one endpoint is required", httpx.ErrInvalidInput)
 	}
-	if err := s.resolveMCPEndpointGateways(orgUUID, req.Endpoints); err != nil {
+	// An update may leave an endpoint on no gateway: it is kept, undeployed, so it can be moved
+	// to another gateway of the same environment with a later update.
+	if err := s.resolveMCPEndpointGateways(orgUUID, req.Endpoints, true); err != nil {
 		return nil, err
 	}
-	if err := validateMCPEndpoints(req.Endpoints); err != nil {
+	if err := validateMCPEndpoints(req.Endpoints, true); err != nil {
 		return nil, err
 	}
 	if err := validateMCPSpecVersionsInRequest(req.McpSpecVersion, req.Endpoints); err != nil {
@@ -1349,7 +1351,10 @@ func validateMCPProxyDeploymentHandleLengths(proxyHandle string, endpoints []gwm
 // at least one valid target environment UUID. It also enforces the hard rule that an
 // environment maps to at most one endpoint within the proxy. The private-address check on
 // the upstream depends on where the proxy is placed, so it lives in validateMCPEndpointPlacement.
-func validateMCPEndpoints(endpoints []gwmodels.MCPProxyEndpointDTO) error {
+//
+// unplacedAllowed lets an endpoint target no environment (an update undeploying it); a create
+// places every endpoint.
+func validateMCPEndpoints(endpoints []gwmodels.MCPProxyEndpointDTO, unplacedAllowed bool) error {
 	if len(endpoints) == 0 {
 		return fmt.Errorf("%w: at least one endpoint is required", httpx.ErrInvalidInput)
 	}
@@ -1387,7 +1392,7 @@ func validateMCPEndpoints(endpoints []gwmodels.MCPProxyEndpointDTO) error {
 			return fmt.Errorf("%w: endpoint %q: %w", httpx.ErrInvalidInput, handle, err)
 		}
 
-		if len(endpoint.Environments) == 0 {
+		if len(endpoint.Environments) == 0 && !unplacedAllowed {
 			return fmt.Errorf("%w: endpoint %q must target at least one environment", httpx.ErrInvalidInput, handle)
 		}
 		seenEnvsInEndpoint := make(map[string]struct{}, len(endpoint.Environments))
@@ -1449,7 +1454,9 @@ func (s *MCPProxyService) validateMCPEndpointSecurity(
 					}
 					deployed = ids
 				}
-				gateway, gwErr := resolveEgressGatewayForArtifact(s.gatewayRepo, orgName, envUUID, deployed, nil)
+				// The named gateway settles an artifact that is not deployed anywhere yet, as it
+				// does at deploy time, instead of the environment's gateways being ambiguous.
+				gateway, gwErr := resolveEgressGatewayForArtifact(s.gatewayRepo, orgName, envUUID, deployed, requestedGatewayUUID(env))
 				if errors.Is(gwErr, errNoGatewayForEnvironment) {
 					continue // no gateway yet: allowed, deploys later; policies checked when one exists
 				}

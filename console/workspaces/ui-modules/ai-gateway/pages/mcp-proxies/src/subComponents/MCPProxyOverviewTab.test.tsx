@@ -91,7 +91,7 @@ describe("MCPProxyOverviewTab", () => {
     expect(screen.getByText("No prompts found.")).toBeInTheDocument();
   });
 
-  it("reports no tools and no environments", () => {
+  it("reports no tools and no deployment", () => {
     render(
       <MCPProxyOverviewTab
         proxy={proxy}
@@ -100,7 +100,7 @@ describe("MCPProxyOverviewTab", () => {
     );
 
     expect(screen.getByText("No tools")).toBeInTheDocument();
-    expect(screen.getByText("No environments")).toBeInTheDocument();
+    expect(screen.getByText("Not deployed")).toBeInTheDocument();
     expect(screen.getByText("None")).toBeInTheDocument();
   });
 
