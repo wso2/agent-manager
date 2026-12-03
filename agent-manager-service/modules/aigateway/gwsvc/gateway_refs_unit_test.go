@@ -57,6 +57,13 @@ func TestResolveGatewayHandles(t *testing.T) {
 		assert.Equal(t, []string{dev.UUID.String(), prod.UUID.String()}, got)
 	})
 
+	t.Run("a gateway registered with a UUID-shaped name still resolves by it", func(t *testing.T) {
+		legacy := &gwmodels.Gateway{UUID: uuid.New(), OUID: "org1", Name: uuid.NewString()}
+		got, err := ResolveGatewayHandles(handleRepo(prod, legacy), "org1", []string{legacy.Name})
+		require.NoError(t, err)
+		assert.Equal(t, []string{legacy.UUID.String()}, got)
+	})
+
 	t.Run("absent stays absent and empty stays empty", func(t *testing.T) {
 		got, err := ResolveGatewayHandles(repo, "org1", nil)
 		require.NoError(t, err)

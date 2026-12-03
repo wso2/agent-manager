@@ -39,13 +39,14 @@ func lookupGatewayHandle(repo gwrepo.GatewayRepository, ouID, raw, where string)
 	if handle == "" {
 		return nil, fmt.Errorf("%w: %sa gateway handle is empty", httpx.ErrInvalidInput, where)
 	}
-	// A gateway name is never UUID-shaped (RegisterGateway refuses one), so a UUID here names no gateway.
-	if _, err := uuid.Parse(handle); err == nil {
-		return nil, fmt.Errorf("%w: %sgateway %q: name the gateway by its handle (metadata.name), not its UUID",
-			httpx.ErrInvalidInput, where, handle)
-	}
+	// Looked up by name first: RegisterGateway now refuses a UUID-shaped name, but a gateway registered before that
+	// may carry one, and reads return it, so it must still be accepted on a write.
 	gateway, err := normalizeGatewayLookup(repo.GetByNameAndOrgID(handle, ouID))
 	if errors.Is(err, gwerr.ErrGatewayNotFound) {
+		if _, parseErr := uuid.Parse(handle); parseErr == nil {
+			return nil, fmt.Errorf("%w: %sgateway %q: name the gateway by its handle (metadata.name), not its UUID",
+				httpx.ErrInvalidInput, where, handle)
+		}
 		return nil, fmt.Errorf("%w: %sgateway %q not found", httpx.ErrInvalidInput, where, handle)
 	}
 	if err != nil {
