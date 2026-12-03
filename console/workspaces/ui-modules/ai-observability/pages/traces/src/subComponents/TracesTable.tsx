@@ -29,7 +29,7 @@ import {
   Skeleton,
   Stack,
 } from "@wso2/oxygen-ui";
-import { FadeIn, scoreColor } from "@agent-management-platform/views";
+import { FadeIn } from "@agent-management-platform/views";
 import { copyToClipboard } from "@agent-management-platform/shared-component";
 import {
   TraceOverview,
@@ -103,7 +103,6 @@ const COLUMNS: {
   { field: "duration", headerName: "Duration", width: 6, align: "right" },
   { field: "tokens", headerName: "Tokens", width: 6, align: "right" },
   { field: "spans", headerName: "Spans", width: 5, align: "right" },
-  { field: "score", headerName: "Score", width: 5, align: "right" },
 ];
 
 // Line-style sort arrow matching the console's other icons; MUI rotates it for asc.
@@ -495,34 +494,6 @@ export function TracesTable({
                     <Typography variant="caption" component="span">
                       {trace.spanCount}
                     </Typography>
-                  </ListingTable.Cell>
-                  <ListingTable.Cell align="right">
-                    {(() => {
-                      const scoreSummary = trace.score;
-                      if (!scoreSummary || scoreSummary.score == null) {
-                        return (
-                          <Typography variant="caption" component="span">
-                            -
-                          </Typography>
-                        );
-                      }
-                      return (
-                        <Tooltip
-                          title={`${scoreSummary.totalCount} evaluations, ${scoreSummary.skippedCount} skipped`}
-                        >
-                          <Typography
-                            variant="caption"
-                            component="span"
-                            sx={{
-                              color: scoreColor(scoreSummary.score),
-                              fontWeight: 600,
-                            }}
-                          >
-                            {(scoreSummary.score * 100).toFixed(1)}%
-                          </Typography>
-                        </Tooltip>
-                      );
-                    })()}
                   </ListingTable.Cell>
                 </ListingTable.Row>
               ))}

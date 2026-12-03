@@ -32,12 +32,6 @@ export interface TraceStatus {
   errorCount: number;
 }
 
-export interface TraceScore {
-  score?: number | null;
-  totalCount: number;
-  skippedCount: number;
-}
-
 export interface TraceOverview {
   traceId: string;
   rootSpanId: string;
@@ -56,7 +50,6 @@ export interface TraceOverview {
   tools?: string[];
   failedTools?: string[];
   mcpServers?: string[];
-  score?: TraceScore | null;
 }
 
 export interface TraceListResponse {

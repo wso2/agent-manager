@@ -197,23 +197,6 @@ export const EnvObservabilitySection: React.FC<EnvObservabilitySectionProps> = (
             : null;
     })();
 
-    const scorePoints = useMemo(() =>
-        [...traces].reverse()
-            .filter((t) => t.score?.score != null)
-            .map((t) => ({
-                time: format(new Date(t.startTime), "HH:mm"),
-                value: Math.round(t.score!.score! * 100),
-            })),
-        [traces],
-    );
-
-    const avgScore = (() => {
-        const withScore = traces.filter((t) => t.score?.score != null);
-        return withScore.length
-            ? withScore.reduce((sum, t) => sum + (t.score?.score ?? 0), 0) / withScore.length
-            : null;
-    })();
-
     // Over the traces that report a status; none do on a trace store without one.
     const withStatus = traces.filter((t) => t.status != null);
     const successRate = withStatus.length
@@ -271,17 +254,6 @@ export const EnvObservabilitySection: React.FC<EnvObservabilitySectionProps> = (
                         isLoading={isTracesLoading}
                     />
                 </Grid>
-                {avgScore !== null && (
-                    <Grid size={{ xs: 12, sm: 6, lg: 3 }}>
-                        <MetricCard
-                            label="Average Score"
-                            value={`${(avgScore * 100).toFixed(1)}%`}
-                            points={scorePoints}
-                            color={theme.vars?.palette?.success?.main}
-                            isLoading={isTracesLoading}
-                        />
-                    </Grid>
-                )}
             </Grid>
         </>
     );

@@ -635,7 +635,7 @@ describe("tool and MCP server filter URL parsing", () => {
 });
 
 describe("TracesComponent with only the observability module's trace fields", () => {
-  it("leaves status, conversation, input, output, tokens and score empty", () => {
+  it("leaves status, conversation, input, output and tokens empty", () => {
     const bare = makeTrace("t-bare");
     delete bare.status;
     hookOverrides = {
@@ -656,7 +656,6 @@ describe("TracesComponent with only the observability module's trace fields", ()
       expect(cell("t-bare", header)).toHaveTextContent(/^$/);
     }
     expect(cell("t-bare", "Tokens")).toHaveTextContent(/^-$/);
-    expect(cell("t-bare", "Score")).toHaveTextContent(/^-$/);
     expect(cell("t-bare", "Spans")).toHaveTextContent("12");
     expect(cell("t-ok", "Status")).not.toBeEmptyDOMElement();
   });

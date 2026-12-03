@@ -27,7 +27,6 @@ import type {
 } from "@agent-management-platform/types";
 import type * as TracesApi from "../apis/traces";
 import { getTraceList } from "../apis/traces";
-import { getAgentTraceScores } from "../apis/monitors";
 import { useTraceList, type TraceListOptions } from "./traces";
 
 const { getToken } = vi.hoisted(() => ({ getToken: async () => "token" }));
@@ -36,7 +35,6 @@ vi.mock("../apis/traces", async (importOriginal) => ({
   ...(await importOriginal<typeof TracesApi>()),
   getTraceList: vi.fn(),
 }));
-vi.mock("../apis/monitors", () => ({ getAgentTraceScores: vi.fn() }));
 vi.mock("@agent-management-platform/auth", () => ({ useAuthHooks: () => ({ getToken }) }));
 vi.mock("../../shared/react-query-notifications", async () => {
   const rq = await import("@tanstack/react-query");
@@ -46,7 +44,6 @@ vi.mock("../../shared/react-query-notifications", async () => {
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const mockList = vi.mocked(getTraceList);
-const mockScores = vi.mocked(getAgentTraceScores);
 
 const START = "2026-10-02T09:00:00Z";
 const END = "2026-10-02T10:00:00Z";
@@ -111,8 +108,6 @@ async function waitFor(check: () => boolean) {
 
 beforeEach(() => {
   mockList.mockReset();
-  mockScores.mockReset();
-  mockScores.mockResolvedValue({ traces: [], totalCount: 0 });
 });
 
 afterEach(() => {
@@ -295,19 +290,6 @@ describe("useTraceList cursor paging", () => {
 
     expect(added).toEqual([false, true, undefined]);
     expect(result.current.traceList?.traces.map((t) => t.traceId)).toEqual(["t9"]);
-  });
-
-  it("never calls the scores route, which observability-query doesn't have", async () => {
-    mockList
-      .mockResolvedValueOnce(page([trace("t1", "2026-10-02T09:50:00Z")], { nextCursor: "c1" }))
-      .mockResolvedValueOnce(page([trace("t2", "2026-10-02T09:40:00Z")]));
-
-    const result = renderTraceList({ filters: { status: "error" } });
-    await waitFor(() => result.current.traceList?.traces.length === 1);
-    await act(() => result.current.loadMore());
-
-    expect(result.current.traceList?.traces.map((t) => t.traceId)).toEqual(["t1", "t2"]);
-    expect(mockScores).not.toHaveBeenCalled();
   });
 
   it("sets loadError on a failed loadMore and clears it when the next loadMore starts", async () => {

@@ -48,10 +48,6 @@ import  {
   type StartMonitorPathParams,
   type StopMonitorPathParams,
   type BatchTimeSeriesResponse,
-  type TraceScoresPathParams,
-  type TraceScoresResponse,
-  type AgentTraceScoresParams,
-  type AgentTraceScoresResponse,
   type UpdateMonitorPathParams,
   type UpdateMonitorRequest,
   type TraceListTimeRange,
@@ -66,8 +62,6 @@ import {
   getMonitorRunScores,
   getMonitorScores,
   getMonitorScoresTimeSeries,
-  getTraceScores,
-  getAgentTraceScores,
   listMonitorRuns,
   listMonitors,
   rerunMonitor,
@@ -330,30 +324,3 @@ export function useGroupedScores(
   });
 }
 
-export function useTraceScores(params: TraceScoresPathParams) {
-  const { getToken } = useAuthHooks();
-  return useApiQuery<TraceScoresResponse>({
-    queryKey: ["trace-scores", params],
-    queryFn: () => getTraceScores(params, getToken),
-    enabled:
-      !!params.orgName &&
-      !!params.projName &&
-      !!params.agentName &&
-      !!params.traceId,
-  });
-}
-
-export function useAgentTraceScores(params: AgentTraceScoresParams) {
-  const { getToken } = useAuthHooks();
-  return useApiQuery<AgentTraceScoresResponse>({
-    queryKey: ["agent-trace-scores", params],
-    queryFn: () => getAgentTraceScores(params, getToken),
-    refetchInterval: 30000,
-    enabled:
-      !!params.orgName &&
-      !!params.projName &&
-      !!params.agentName &&
-      !!params.startTime &&
-      !!params.endTime,
-  });
-}
