@@ -26,7 +26,6 @@ import (
 	"unicode"
 
 	"github.com/google/uuid"
-	openapi_types "github.com/oapi-codegen/runtime/types"
 	"github.com/spf13/cobra"
 
 	aigateway "github.com/wso2/agent-manager/cli/pkg/clients/aigateway/gen"
@@ -61,15 +60,10 @@ var validAccessModes = []string{"allow_all", "deny_all"}
 var versionRegex = regexp.MustCompile(`^v\d+\.\d+$`)
 
 type CreateOptions struct {
-	IO *iostreams.IOStreams
-	// Client resolves --gateways names.
-	Client         func(context.Context) (*aigateway.ClientWithResponses, error)
+	IO             *iostreams.IOStreams
 	ProviderClient func(context.Context) (*aigateway.ClientWithResponses, error)
-	ResolveScope   func(*cobra.Command, bool, bool) (string, string, error)
 	MakeScope      func(org, proj string) render.Scope
 
-	// Org is resolved only to look up --gateways names; providers take the org from the token.
-	Org   string
 	Scope render.Scope
 
 	ID          string
@@ -164,23 +158,21 @@ func isValidAuthType(t string) bool {
 // gatewayNameMaxLen mirrors the spec's maxLength on GatewayResponse.name.
 const gatewayNameMaxLen = 64
 
-// gatewayViolation returns a validation message when value can be neither a gateway
-// UUID nor a gateway name, or "" when it could be either. Rejecting the impossible
-// shapes here keeps them from costing a paginated walk of every gateway in the org
-// before resolution fails.
+// gatewayViolation returns a validation message when value cannot be a gateway handle, or "" when it could be one.
+// spec.gateways names gateways by handle (the gateway's name) and the server refuses a UUID, so a UUID is refused
+// here with the hint the server's message cannot give.
 //
-// It stops short of the spec's `^[a-z0-9-]+$` name pattern on purpose: a plausible
-// name still has to be resolved against the server, so mirroring the pattern buys
-// nothing beyond these checks and makes the CLI reject valid input the day the server
-// relaxes the rule. The checks kept are the ones cmdutil.ValidatePathParam already
-// applies to the gateway passed to `amctl gateway get`, plus the length bound.
+// It stops short of the spec's `^[a-z0-9-]+$` name pattern on purpose: whether a handle exists is the server's to
+// say, and mirroring the pattern would make the CLI reject valid input the day the server relaxes the rule. The
+// checks kept are the ones cmdutil.ValidatePathParam already applies to the gateway passed to `amctl gateway get`,
+// plus the length bound.
 func gatewayViolation(value string) string {
 	trimmed := strings.TrimSpace(value)
 	if trimmed == "" {
 		return "--gateways must not contain a blank value"
 	}
 	if _, err := uuid.Parse(trimmed); err == nil {
-		return ""
+		return fmt.Sprintf("--gateways value %q is a UUID; pass the gateway's name, as 'amctl gateway list' shows it", trimmed)
 	}
 	if strings.Contains(trimmed, "/") {
 		return fmt.Sprintf("--gateways value %q must not contain '/'", trimmed)
@@ -226,68 +218,23 @@ func contextViolation(ctx string) string {
 	return ""
 }
 
-// gatewayNames returns the --gateways values that are not UUIDs, in order and
-// deduplicated. Kept separate so a UUID-only --gateways can skip the lookup that
-// resolving names would otherwise cost.
-func gatewayNames(raw []string) []string {
-	names := []string{}
+// gatewayHandles returns the --gateways values trimmed and without repeats, in the caller's order: a gateway named
+// twice is one placement, and the server refuses a list that names one twice.
+func gatewayHandles(raw []string) []string {
+	handles := make([]string, 0, len(raw))
 	for _, g := range raw {
 		trimmed := strings.TrimSpace(g)
-		if trimmed == "" {
-			continue
-		}
-		if _, err := uuid.Parse(trimmed); err == nil {
-			continue
-		}
-		if !slices.Contains(names, trimmed) {
-			names = append(names, trimmed)
+		if trimmed != "" && !slices.Contains(handles, trimmed) {
+			handles = append(handles, trimmed)
 		}
 	}
-	return names
-}
-
-// parseGateways converts the raw --gateways values into typed UUIDs, resolving any
-// that are names through nameToUUID. A nil nameToUUID rejects every name, which is
-// what a UUID-only --gateways gets: resolveGatewayNames skips the lookup entirely.
-//
-// Duplicates are dropped after resolution, keeping the first occurrence and the
-// caller's order: a gateway named twice — or named once by name and once by UUID —
-// is one placement, and sending it twice draws a confusing rejection from the
-// server's "no two gateways may share an environment" check.
-func parseGateways(raw []string, nameToUUID map[string]openapi_types.UUID) ([]openapi_types.UUID, error) {
-	if len(raw) == 0 {
-		return nil, nil
-	}
-	out := make([]openapi_types.UUID, 0, len(raw))
-	seen := make(map[openapi_types.UUID]struct{}, len(raw))
-	for _, g := range raw {
-		trimmed := strings.TrimSpace(g)
-		if trimmed == "" {
-			return nil, fmt.Errorf("--gateways must not contain a blank value")
-		}
-		id, err := uuid.Parse(trimmed)
-		if err != nil {
-			resolved, ok := nameToUUID[trimmed]
-			if !ok {
-				return nil, fmt.Errorf("unknown gateway %q: pass a gateway name or UUID from 'amctl gateway list'", trimmed)
-			}
-			id = resolved
-		}
-		if _, duplicate := seen[id]; duplicate {
-			continue
-		}
-		seen[id] = struct{}{}
-		out = append(out, id)
-	}
-	return out, nil
+	return handles
 }
 
 func NewCreateCmd(f *cmdutil.Factory) *cobra.Command {
 	opts := &CreateOptions{
 		IO:             f.IOStreams,
-		Client:         f.AIGateway,
 		ProviderClient: f.AIGateway,
-		ResolveScope:   f.ResolveOrgProject,
 		MakeScope:      f.Scope,
 	}
 	cmd := &cobra.Command{
@@ -312,13 +259,6 @@ func NewCreateCmd(f *cmdutil.Factory) *cobra.Command {
 				return render.Error(opts.IO, render.Scope{}, err)
 			}
 			opts.Scope = opts.MakeScope("", "")
-			if len(gatewayNames(opts.Gateways)) > 0 {
-				org, _, err := opts.ResolveScope(cmd, true, false)
-				if err != nil {
-					return render.Error(opts.IO, opts.Scope, err)
-				}
-				opts.Org = org
-			}
 			return runCreate(cmd.Context(), opts)
 		},
 	}
@@ -335,7 +275,7 @@ func NewCreateCmd(f *cmdutil.Factory) *cobra.Command {
 	cmd.Flags().BoolVar(&opts.APIKeyStdin, "api-key-stdin", false, "Read the provider API key from stdin")
 	cmd.Flags().StringVar(&opts.AccessMode, "access-mode", defaultAccessMode,
 		fmt.Sprintf("Route access control for the deployed proxy: %s", strings.Join(validAccessModes, " or ")))
-	cmd.Flags().StringSliceVar(&opts.Gateways, "gateways", nil, "Gateway names or UUIDs to deploy the provider to (repeatable)")
+	cmd.Flags().StringSliceVar(&opts.Gateways, "gateways", nil, "Names of the gateways to deploy the provider to, as 'amctl gateway list' shows them (repeatable)")
 
 	_ = cmd.RegisterFlagCompletionFunc("auth-type", func(*cobra.Command, []string, string) ([]string, cobra.ShellCompDirective) {
 		return validAuthTypes, cobra.ShellCompDirectiveNoFileComp
@@ -366,15 +306,7 @@ func runCreate(ctx context.Context, o *CreateOptions) error {
 		}
 	}
 
-	gatewayUUIDs, err := resolveGatewayNames(ctx, o.Client, o.Org, o.Gateways)
-	if err != nil {
-		return render.Error(o.IO, o.Scope, err)
-	}
-
-	req, err := buildCreateRequest(o, key, gatewayUUIDs)
-	if err != nil {
-		return render.Error(o.IO, o.Scope, err)
-	}
+	req := buildCreateRequest(o, key)
 
 	providers, err := o.ProviderClient(ctx)
 	if err != nil {
@@ -396,46 +328,10 @@ func runCreate(ctx context.Context, o *CreateOptions) error {
 	return nil
 }
 
-// resolveGatewayNames maps any non-UUID --gateways values to their UUIDs by listing
-// the org's gateways. Returns nil without building a client when every value is
-// already a UUID, so the common scripted case costs no extra request.
-func resolveGatewayNames(
-	ctx context.Context, newClient func(context.Context) (*aigateway.ClientWithResponses, error),
-	org string, raw []string,
-) (map[string]openapi_types.UUID, error) {
-	names := gatewayNames(raw)
-	if len(names) == 0 {
-		return nil, nil
-	}
-	client, err := newClient(ctx)
-	if err != nil {
-		return nil, err
-	}
-
-	gateways, err := cmdutil.ListAllGateways(ctx, client, org)
-	if err != nil {
-		return nil, err
-	}
-
-	byName := make(map[string]openapi_types.UUID, len(gateways))
-	for _, g := range gateways {
-		if g.Metadata.Uid == nil {
-			// Skipping the entry would report the gateway as unknown, blaming the
-			// user's input for a uid the server left out.
-			return nil, clierr.Newf(clierr.Internal,
-				"server returned gateway %q without a uid", g.Metadata.Name)
-		}
-		byName[g.Metadata.Name] = *g.Metadata.Uid
-	}
-	return byName, nil
-}
-
 // buildCreateRequest maps the resolved options into the provider document. The
 // upstream block is attached only when the user supplies a URL or an auth input,
 // so a bare `create <id> --display-name --template` defers entirely to the template.
-func buildCreateRequest(
-	o *CreateOptions, key string, gatewayUUIDs map[string]openapi_types.UUID,
-) (aigateway.LlmProviderDocument, error) {
+func buildCreateRequest(o *CreateOptions, key string) aigateway.LlmProviderDocument {
 	doc := aigateway.LlmProviderDocument{
 		ApiVersion: aigateway.LlmProviderDocumentApiVersion("ai-control-plane.choreolabs.com/v1"),
 		Kind:       aigateway.LlmProviderDocumentKindLlmProvider,
@@ -470,12 +366,9 @@ func buildCreateRequest(
 		req.Upstream = aigateway.UpstreamConfig{Main: main}
 	}
 
-	gws, err := parseGateways(o.Gateways, gatewayUUIDs)
-	if err != nil {
-		return doc, cmdutil.FlagErrors([]string{err.Error()})
-	}
-	if len(gws) > 0 {
-		req.Gateways = &gws
+	// spec.gateways names gateways by handle; the server resolves them.
+	if handles := gatewayHandles(o.Gateways); len(handles) > 0 {
+		req.Gateways = &handles
 	}
 
 	// Sent unconditionally: a deployed proxy defaults to deny_all server-side, so a
@@ -485,7 +378,7 @@ func buildCreateRequest(
 		Exceptions: &[]aigateway.RouteException{},
 	}
 
-	return doc, nil
+	return doc
 }
 
 func printProviderSummary(ios *iostreams.IOStreams, p *aigateway.LlmProviderDocument) {

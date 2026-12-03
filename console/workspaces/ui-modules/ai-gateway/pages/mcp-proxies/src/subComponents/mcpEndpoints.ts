@@ -106,20 +106,21 @@ export function capabilitiesToFetchedInfo(
  * identity. Auth values are never returned by the API, so the draft carries an empty
  * `authValue` (treated as "keep existing").
  *
- * The endpoint names gateways; the form works per environment, so `envOfGateway` (from the
- * organization's gateway list) places each gateway in its environment. A gateway it cannot
- * place is never shown in the form, so it is kept aside in `hiddenGateways` and saved as is.
+ * The endpoint names gateways by handle; the form works per environment, so `envOfGateway`
+ * (from the organization's gateway list) places each gateway in its environment. A gateway it
+ * cannot place is never shown in the form, so it is kept aside in `hiddenGateways` and saved
+ * as is.
  */
 export function endpointToDraft(
   endpoint: MCPProxyEndpoint,
-  envOfGateway: (gatewayId: string) => string | undefined = () => undefined,
+  envOfGateway: (gatewayHandle: string) => string | undefined = () => undefined,
 ): EndpointDraft {
   const gatewayByEnv: Record<string, string> = {};
   const hiddenGateways: string[] = [];
-  (endpoint.gateways ?? []).forEach((gatewayId) => {
-    const envId = envOfGateway(gatewayId);
-    if (envId) gatewayByEnv[envId] = gatewayId;
-    else hiddenGateways.push(gatewayId);
+  (endpoint.gateways ?? []).forEach((gatewayHandle) => {
+    const envId = envOfGateway(gatewayHandle);
+    if (envId) gatewayByEnv[envId] = gatewayHandle;
+    else hiddenGateways.push(gatewayHandle);
   });
   return {
     id: endpoint.id,
@@ -303,14 +304,14 @@ export function deriveEndpointHandle(
 }
 
 /**
- * The gateways an endpoint is saved with: the one picked for each of its environments, plus
+ * The gateway handles an endpoint is saved with: the one picked for each of its environments, plus
  * the gateways the form could not show (see endpointToDraft), which the user cannot have
  * removed. Both come from the draft, so a refetch while the form is open changes nothing.
  */
 export function draftGateways(draft: EndpointDraft): string[] {
   const picked = draft.environments
     .map((environmentUuid) => draft.gatewayByEnv?.[environmentUuid])
-    .filter((gatewayId): gatewayId is string => Boolean(gatewayId));
+    .filter((gatewayHandle): gatewayHandle is string => Boolean(gatewayHandle));
   return Array.from(new Set([...picked, ...(draft.hiddenGateways ?? [])]));
 }
 

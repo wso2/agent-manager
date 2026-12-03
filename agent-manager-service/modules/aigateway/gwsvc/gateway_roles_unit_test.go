@@ -27,6 +27,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwerr"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo/gwrepomocks"
@@ -88,6 +89,14 @@ func gatewayFixtureRepo(t *testing.T, envUUID string, gateways []*gwmodels.Gatew
 				out = out[:f.Limit]
 			}
 			return out, nil
+		},
+		GetByNameAndOrgIDFunc: func(name, ouID string) (*gwmodels.Gateway, error) {
+			for _, gw := range gateways {
+				if gw.Name == name && gw.OUID == ouID {
+					return gw, nil
+				}
+			}
+			return nil, gwerr.ErrGatewayNotFound
 		},
 		GetByUUIDFunc: func(id string) (*gwmodels.Gateway, error) {
 			gw, ok := byUUID[id]
