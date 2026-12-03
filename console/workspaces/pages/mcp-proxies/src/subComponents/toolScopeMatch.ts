@@ -26,19 +26,24 @@ export type ToolScopeMatchRow = {
 
 /**
  * The identity.toolScopeMatch a Save sends: the rows set to "any" that have two or more scopes
- * ("all" is the default, and with one scope the two are the same), plus the stored "any" entries of
- * tools the endpoint does not list yet, so a Save before discovery finishes does not drop them.
- * Undefined when no tool needs only one scope.
+ * ("all" is the default, and with one scope the two are the same). While the endpoint's tool list
+ * is not known yet (discovery has not finished), the stored "any" entries of tools it does not list
+ * are kept too, so a Save then does not drop them. Once the list is known, an entry for a tool the
+ * endpoint no longer has is dropped: it cannot be seen or changed here, and would otherwise apply
+ * again to a later tool of the same name. Undefined when no tool needs only one scope.
  */
 export function toolScopeMatchFor(
   rows: readonly ToolScopeMatchRow[],
   stored: Readonly<Record<string, ToolScopeMatch>>,
+  toolsKnown: boolean,
 ): Record<string, ToolScopeMatch> | undefined {
   const listed = new Set(rows.map((row) => row.tool));
   // Null prototype, so a tool named "__proto__" is an own key, not the prototype setter.
   const out: Record<string, ToolScopeMatch> = Object.create(null);
-  for (const [tool, match] of Object.entries(stored)) {
-    if (!listed.has(tool) && match === "any") out[tool] = match;
+  if (!toolsKnown) {
+    for (const [tool, match] of Object.entries(stored)) {
+      if (!listed.has(tool) && match === "any") out[tool] = match;
+    }
   }
   for (const row of rows) {
     if (row.match === "any" && row.scopes.length > 1) out[row.tool] = "any";

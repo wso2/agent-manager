@@ -27,6 +27,8 @@ import (
 func TestSecurityConfigConversionPreservesIdentity(t *testing.T) {
 	enabled, disabled := true, false
 
+	anyMatch := map[string]string{"get_repo": "any", "list_repos": "all"}
+
 	for _, tc := range []struct {
 		name     string
 		identity *spec.IdentitySecurity
@@ -35,10 +37,28 @@ func TestSecurityConfigConversionPreservesIdentity(t *testing.T) {
 		{name: "disabled", identity: &spec.IdentitySecurity{Enabled: &disabled}},
 		{name: "enabled omitted", identity: &spec.IdentitySecurity{}},
 		{name: "identity omitted"},
+		{name: "tool scope match", identity: &spec.IdentitySecurity{Enabled: &enabled, ToolScopeMatch: &anyMatch}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			input := spec.SecurityConfig{Enabled: &enabled, Identity: tc.identity}
 			assert.Equal(t, input, ConvertModelToSpecSecurityConfig(ConvertSpecToModelSecurityConfig(input)))
 		})
 	}
+}
+
+// A dropped toolScopeMatch would silently put every tool back to needing all its scopes.
+func TestSecurityConfigConversionCarriesToolScopeMatch(t *testing.T) {
+	enabled := true
+	match := map[string]string{"get_repo": "any"}
+
+	model := ConvertSpecToModelSecurityConfig(spec.SecurityConfig{
+		Enabled:  &enabled,
+		Identity: &spec.IdentitySecurity{Enabled: &enabled, ToolScopeMatch: &match},
+	})
+	assert.Equal(t, match, model.Identity.ToolScopeMatch)
+	assert.True(t, model.Identity.MatchesAnyScope("get_repo"))
+	assert.False(t, model.Identity.MatchesAnyScope("list_repos"))
+
+	model.Identity.ToolScopeMatch = nil
+	assert.Nil(t, ConvertModelToSpecSecurityConfig(model).Identity.ToolScopeMatch, "no entries is omitted, not an empty map")
 }

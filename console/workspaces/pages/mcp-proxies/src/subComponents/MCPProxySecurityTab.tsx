@@ -283,6 +283,8 @@ export function MCPProxySecurityTab({
   );
   const storedToolScopeMatch =
     config?.security?.identity?.toolScopeMatch ?? NO_TOOL_SCOPE_MATCH;
+  // No tools list yet means discovery has not finished, so unlisted tools may still appear.
+  const toolsKnown = !!config?.capabilities?.tools;
   const updateMCPProxyScope = useUpdateMCPProxyScope();
   const deleteMCPProxyScope = useDeleteMCPProxyScope();
 
@@ -447,7 +449,7 @@ export function MCPProxySecurityTab({
           identity: {
             enabled: authenticationType === "identity",
             ...(authenticationType === "identity" && {
-              toolScopeMatch: toolScopeMatchFor(toolScopeRows, storedToolScopeMatch),
+              toolScopeMatch: toolScopeMatchFor(toolScopeRows, storedToolScopeMatch, toolsKnown),
             }),
           },
         },
@@ -500,7 +502,8 @@ export function MCPProxySecurityTab({
               : toolScopeRowsFor(
                   toolEntries,
                   catalogScopes,
-                  toolScopeMatchFor(toolScopeRows, storedToolScopeMatch) ?? NO_TOOL_SCOPE_MATCH,
+                  toolScopeMatchFor(toolScopeRows, storedToolScopeMatch, toolsKnown) ??
+                    NO_TOOL_SCOPE_MATCH,
                   updates.slice(0, committedCount),
                 ),
           );
@@ -527,6 +530,7 @@ export function MCPProxySecurityTab({
     toolScopeRows,
     toolScopesDirty,
     storedToolScopeMatch,
+    toolsKnown,
     catalogScopes,
     toolEntries,
     otherEndpointTools,

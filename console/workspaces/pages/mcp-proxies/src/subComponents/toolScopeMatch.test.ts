@@ -28,30 +28,38 @@ describe("toolScopeMatchFor", () => {
           { tool: "list_repos", scopes: ["read", "admin"], match: "all" },
         ],
         {},
+        true,
       ),
     ).toEqual({ get_repo: "any" });
   });
 
   it("is undefined when every tool needs all its scopes", () => {
     expect(
-      toolScopeMatchFor([{ tool: "get_repo", scopes: ["read", "admin"], match: "all" }], {
-        get_repo: "any",
-      }),
+      toolScopeMatchFor(
+        [{ tool: "get_repo", scopes: ["read", "admin"], match: "all" }],
+        { get_repo: "any" },
+        true,
+      ),
     ).toBeUndefined();
   });
 
-  it("keeps stored entries for tools the endpoint does not list", () => {
+  it("keeps stored entries for unlisted tools while discovery has not finished", () => {
+    expect(toolScopeMatchFor([], { undiscovered: "any" }, false)).toEqual({ undiscovered: "any" });
+  });
+
+  it("drops stored entries for tools the endpoint no longer has once its tools are known", () => {
     expect(
-      toolScopeMatchFor([{ tool: "get_repo", scopes: [], match: "all" }], {
-        undiscovered: "any",
-        get_repo: "any",
-      }),
-    ).toEqual({ undiscovered: "any" });
+      toolScopeMatchFor(
+        [{ tool: "get_repo", scopes: ["read", "admin"], match: "any" }],
+        { removed_tool: "any", get_repo: "any" },
+        true,
+      ),
+    ).toEqual({ get_repo: "any" });
   });
 
   it("keeps a tool named __proto__", () => {
     const stored = JSON.parse('{"__proto__": "any"}') as Record<string, "any">;
-    const out = toolScopeMatchFor([], stored);
+    const out = toolScopeMatchFor([], stored, false);
     expect(JSON.parse(JSON.stringify(out))).toEqual(JSON.parse('{"__proto__": "any"}'));
     expect(Object.keys(out ?? {})).toEqual(["__proto__"]);
   });
