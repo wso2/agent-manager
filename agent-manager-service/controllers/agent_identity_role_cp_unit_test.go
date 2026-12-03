@@ -207,6 +207,7 @@ func TestRolesViaControlPlane_GetErrors(t *testing.T) {
 		"not found":            {&fakeRoleProvider{err: fmt.Errorf("get: %w", services.ErrIdentityRoleNotFound)}, http.StatusNotFound},
 		"native administrator": {&fakeRoleProvider{role: &thundersvc.ThunderRole{ID: "role-1", Name: thundersvc.NativeAdministratorRoleName}}, http.StatusNotFound},
 		"AMP system client":    {&fakeRoleProvider{role: &thundersvc.ThunderRole{ID: "role-1", Name: thundersvc.AMPSystemClientRoleName}}, http.StatusNotFound},
+		"shadow scan role":     {&fakeRoleProvider{role: &thundersvc.ThunderRole{ID: "role-1", Name: thundersvc.ShadowScanRoleName}}, http.StatusNotFound},
 		"unavailable":          {&fakeRoleProvider{err: services.ErrIdentityRoleUnavailable}, http.StatusServiceUnavailable},
 		"environment without an identity provider": {&fakeRoleProvider{err: fmt.Errorf("read the version: %w", thundersvc.ErrThunderNotProvisioned)}, http.StatusServiceUnavailable},
 		"the control plane failing":                {&fakeRoleProvider{err: errors.New("boom")}, http.StatusBadGateway},
@@ -355,7 +356,7 @@ func TestRolesViaControlPlane_UpdateScopesAreOptional(t *testing.T) {
 	})
 
 	t.Run("scope readiness does not bypass protected role checks", func(t *testing.T) {
-		for _, name := range []string{thundersvc.NativeAdministratorRoleName, thundersvc.AMPSystemClientRoleName} {
+		for _, name := range []string{thundersvc.NativeAdministratorRoleName, thundersvc.AMPSystemClientRoleName, thundersvc.ShadowScanRoleName} {
 			provider := &readOnlyScopeRoleProvider{
 				fakeRoleProvider: &fakeRoleProvider{role: &thundersvc.ThunderRole{ID: "role-1", Name: name}},
 				ids:              map[string]string{"gh-proxy": "applied-rs"},
