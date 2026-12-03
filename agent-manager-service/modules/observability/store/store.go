@@ -21,6 +21,7 @@ package store
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 )
@@ -31,6 +32,11 @@ var (
 	// ErrNotFound is returned when a trace or span is not in the Scope, or
 	// the Scope's project, agent or environment does not exist.
 	ErrNotFound = errors.New("store: not found")
+	// ErrInvalidCursor is returned for a cursor the store did not issue for
+	// the Scope and sort order.
+	ErrInvalidCursor = errors.New("store: invalid cursor")
+	// ErrCursorFilters is the ErrInvalidCursor for a cursor issued for other filters.
+	ErrCursorFilters = fmt.Errorf("%w: issued for other filters", ErrInvalidCursor)
 )
 
 // TraceStore reads traces for one Scope at a time. A trace list's span counts
@@ -105,13 +111,37 @@ func (s Scope) Validate() error {
 	return nil
 }
 
-// TraceQuery is the time window and paging of a trace list.
+// TraceQuery is the time window, filters and paging of a trace list.
 type TraceQuery struct {
 	StartTime time.Time
 	EndTime   time.Time
 	Limit     int
 	// SortOrder is "asc" or "desc" by start time.
 	SortOrder string
+	Filters   TraceFilters
+	// Cursor is an earlier page's NextCursor for the same query; empty starts at the first page.
+	Cursor string
+}
+
+// TraceFilters narrow a trace list; set fields combine with AND. Min* are
+// pointers so an explicit 0 still filters.
+type TraceFilters struct {
+	// Status is "error" or "ok", by the root span; empty matches any.
+	Status        string
+	MinDurationMs *int64
+	MinTokens     *int64
+	MinSpanCount  *int64
+	// Model, Tool and MCPServer match a substring, ignoring case.
+	Model string
+	// ConversationID matches exactly.
+	ConversationID string
+	Tool           string
+	MCPServer      string
+	// ToolError keeps traces with a failed tool, one whose span Attrs.IsError
+	// reports; with Tool, a failed tool that matches it.
+	ToolError bool
+	// MissingConversationID keeps traces with no conversation ID.
+	MissingConversationID bool
 }
 
 // SpanQuery is the time window and paging of a span list. The window is the
@@ -127,10 +157,13 @@ type SpanQuery struct {
 	IncludeAttributes bool
 }
 
-// TracePage is one page of traces, with the window's total.
+// TracePage is one page of traces and where the list continues.
 type TracePage struct {
 	Traces []Trace
-	Total  int
+	// Total is the matching traces in the window, or nil when the store doesn't know it exactly.
+	Total *int
+	// NextCursor continues the list; empty when it has no more traces.
+	NextCursor string
 }
 
 // Trace is one trace in a list.
@@ -144,6 +177,36 @@ type Trace struct {
 	StartTime    time.Time
 	EndTime      time.Time
 	DurationNs   int64
+	// Status is nil when the store has no span to tell it from.
+	Status *TraceStatus
+	// Tokens is nil when no span reports token usage.
+	Tokens *TokenUsage
+	// ConversationID, Input and Output are empty when the trace has none.
+	ConversationID string
+	Input          string
+	Output         string
+	// Models, Tools, FailedTools and MCPServers are the names the filters
+	// match, sorted, at most MaxTraceNames each; empty when there are none.
+	// Tools holds every tool in FailedTools.
+	Models      []string
+	Tools       []string
+	FailedTools []string
+	MCPServers  []string
+}
+
+// MaxTraceNames caps each of a trace's name lists.
+const MaxTraceNames = 10
+
+// TraceStatus is a trace's error count: 1 when its root span failed, else 0.
+type TraceStatus struct {
+	ErrorCount int
+}
+
+// TokenUsage is a trace's token usage, as the minTokens filter counts it.
+type TokenUsage struct {
+	InputTokens  int64
+	OutputTokens int64
+	TotalTokens  int64
 }
 
 // SpanPage is one page of a trace's spans, with the trace's total.

@@ -22,7 +22,6 @@ import {
   AgentData,
   EmbeddingData,
   RetrieverData,
-  EvaluatorScoreWithMonitor,
 } from "@agent-management-platform/types";
 import { Chip, Stack, Tooltip } from "@wso2/oxygen-ui";
 import {
@@ -36,12 +35,10 @@ import {
   Thermometer,
   X,
 } from "@wso2/oxygen-ui-icons-react";
-import { scoreColor } from "@agent-management-platform/views";
 import { extractActionReason } from "./statusMessage";
 
 interface BasicInfoSectionProps {
   span: Span;
-  evaluatorScores?: EvaluatorScoreWithMonitor[];
 }
 
 function formatDuration(durationInNanos: number) {
@@ -54,7 +51,7 @@ function formatDuration(durationInNanos: number) {
   return `${(durationInNanos / 1000).toFixed(2)}μs`;
 }
 
-export function BasicInfoSection({ span, evaluatorScores }: BasicInfoSectionProps) {
+export function BasicInfoSection({ span }: BasicInfoSectionProps) {
   // Extract fields from data based on kind
   const { kind, data } = span.ampAttributes || {};
   let model: string | undefined;
@@ -91,18 +88,6 @@ export function BasicInfoSection({ span, evaluatorScores }: BasicInfoSectionProp
 
   // Format model display with vendor prefix if available
   const modelDisplay = vendor && model ? `${vendor}/${model}` : model;
-
-  // Build evaluator label lookup (disambiguate duplicate evaluator names across monitors)
-  const evalNameCounts = new Map<string, number>();
-  if (evaluatorScores?.length) {
-    for (const e of evaluatorScores) {
-      evalNameCounts.set(e.evaluatorName, (evalNameCounts.get(e.evaluatorName) ?? 0) + 1);
-    }
-  }
-  const getEvalLabel = (ev: EvaluatorScoreWithMonitor): string => {
-    const hasDuplicate = (evalNameCounts.get(ev.evaluatorName) ?? 0) > 1;
-    return hasDuplicate ? `${ev.monitorName}/${ev.evaluatorName}` : ev.evaluatorName;
-  };
 
   const statusMessage = span.ampAttributes?.status?.message;
   // For guardrail failures the status message wraps a payload whose actionReason
@@ -225,37 +210,6 @@ export function BasicInfoSection({ span, evaluatorScores }: BasicInfoSectionProp
             />
           </Tooltip>
         )}
-        {evaluatorScores && evaluatorScores.length > 0 &&
-          evaluatorScores.map((ev, idx) => {
-            const label = getEvalLabel(ev);
-
-            if (ev.score != null) {
-              const color = scoreColor(ev.score);
-              return (
-                <Tooltip key={idx} title={ev.explanation || "No explanation"}>
-                  <Chip
-                    size="small"
-                    variant="outlined"
-                    label={`${label}: ${(ev.score * 100).toFixed(1)}%`}
-                    sx={{
-                      color,
-                      borderColor: color,
-                    }}
-                  />
-                </Tooltip>
-              );
-            }
-            return (
-              <Tooltip key={idx} title={ev.skipReason || "Skipped"}>
-                <Chip
-                  size="small"
-                  variant="outlined"
-                  label={`${label}: Skipped`}
-                  sx={{ opacity: 0.6, fontStyle: "italic" }}
-                />
-              </Tooltip>
-            );
-          })}
       </Stack>
     </Stack>
   );

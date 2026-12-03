@@ -110,14 +110,14 @@ func TestListTraces_SendsFiltersAndDecodesSearchFields(t *testing.T) {
 		q := r.URL.Query()
 		for key, want := range map[string]string{
 			"status": "error", "minDurationMs": "1500", "minTokens": "0", "minSpanCount": "4",
-			"model": "gpt-4o", "conversationId": "c-1", "include": "models",
+			"model": "gpt-4o", "conversationId": "c-1",
 		} {
 			if q.Get(key) != want {
 				t.Errorf("%s = %q, want %q", key, q.Get(key), want)
 			}
 		}
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"traces":[],"totalCount":0,"lookedBackTo":"2026-05-12T03:00:00.5Z","truncated":true,"nextCursor":"abc"}`))
+		_, _ = w.Write([]byte(`{"traces":[],"totalCount":0,"nextCursor":"abc"}`))
 	}))
 	defer srv.Close()
 
@@ -125,12 +125,12 @@ func TestListTraces_SendsFiltersAndDecodesSearchFields(t *testing.T) {
 	resp, err := c.ListTraces(context.Background(), &ListTracesParams{
 		Organization: "acme", Project: "p", Agent: "a",
 		Status: "error", MinDurationMs: int64Ptr(1500), MinTokens: int64Ptr(0), MinSpanCount: int64Ptr(4),
-		Model: "gpt-4o", ConversationID: "c-1", IncludeModels: true,
+		Model: "gpt-4o", ConversationID: "c-1",
 	})
 	if err != nil {
 		t.Fatalf("ListTraces: %v", err)
 	}
-	if resp.LookedBackTo != "2026-05-12T03:00:00.5Z" || !resp.Truncated || resp.NextCursor != "abc" {
+	if resp.NextCursor != "abc" {
 		t.Errorf("unexpected resp: %+v", resp)
 	}
 }
@@ -138,7 +138,7 @@ func TestListTraces_SendsFiltersAndDecodesSearchFields(t *testing.T) {
 func TestListTraces_OmitsUnsetFilters(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
-		for _, key := range []string{"status", "minDurationMs", "minTokens", "minSpanCount", "model", "conversationId", "include"} {
+		for _, key := range []string{"status", "minDurationMs", "minTokens", "minSpanCount", "model", "conversationId"} {
 			if q.Has(key) {
 				t.Errorf("%s = %q, want unset", key, q.Get(key))
 			}
@@ -154,14 +154,11 @@ func TestListTraces_OmitsUnsetFilters(t *testing.T) {
 	}
 }
 
-func TestExportTraces_SendsFiltersButNotInclude(t *testing.T) {
+func TestExportTraces_SendsFilters(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
 		if q.Get("status") != "ok" || q.Get("model") != "claude" {
 			t.Errorf("filters missing: %v", q)
-		}
-		if q.Has("include") {
-			t.Errorf("export takes no include, got %q", q.Get("include"))
 		}
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(TraceExportResponse{})
@@ -170,7 +167,7 @@ func TestExportTraces_SendsFiltersButNotInclude(t *testing.T) {
 
 	c, _ := NewClient(srv.URL)
 	if _, err := c.ExportTraces(context.Background(), &ExportTracesParams{
-		Organization: "acme", Status: "ok", Model: "claude", IncludeModels: true,
+		Organization: "acme", Status: "ok", Model: "claude",
 	}); err != nil {
 		t.Fatalf("ExportTraces: %v", err)
 	}
@@ -181,7 +178,6 @@ func TestListTraces_SendsToolAndMCPFilters(t *testing.T) {
 		q := r.URL.Query()
 		for key, want := range map[string]string{
 			"tool": "search_web", "toolError": "true", "mcpServer": "github",
-			"include": "models,tools,mcpServers",
 		} {
 			if q.Get(key) != want {
 				t.Errorf("%s = %q, want %q", key, q.Get(key), want)
@@ -195,7 +191,6 @@ func TestListTraces_SendsToolAndMCPFilters(t *testing.T) {
 	c, _ := NewClient(srv.URL)
 	resp, err := c.ListTraces(context.Background(), &ListTracesParams{
 		Organization: "acme", Tool: "search_web", ToolError: true, MCPServer: "github",
-		IncludeModels: true, IncludeTools: true, IncludeMCPServers: true,
 	})
 	if err != nil {
 		t.Fatalf("ListTraces: %v", err)
@@ -209,7 +204,7 @@ func TestListTraces_SendsToolAndMCPFilters(t *testing.T) {
 func TestListTraces_OmitsUnsetToolAndMCPFilters(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
-		for _, key := range []string{"tool", "toolError", "mcpServer", "include"} {
+		for _, key := range []string{"tool", "toolError", "mcpServer"} {
 			if q.Has(key) {
 				t.Errorf("%s = %q, want unset", key, q.Get(key))
 			}
@@ -225,14 +220,11 @@ func TestListTraces_OmitsUnsetToolAndMCPFilters(t *testing.T) {
 	}
 }
 
-func TestExportTraces_SendsToolFiltersButNoInclude(t *testing.T) {
+func TestExportTraces_SendsToolFilters(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
 		if q.Get("tool") != "search" || q.Get("toolError") != "true" || q.Get("mcpServer") != "github" {
 			t.Errorf("filters missing: %v", q)
-		}
-		if q.Has("include") {
-			t.Errorf("export takes no include, got %q", q.Get("include"))
 		}
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(TraceExportResponse{})
@@ -242,7 +234,6 @@ func TestExportTraces_SendsToolFiltersButNoInclude(t *testing.T) {
 	c, _ := NewClient(srv.URL)
 	if _, err := c.ExportTraces(context.Background(), &ExportTracesParams{
 		Organization: "acme", Tool: "search", ToolError: true, MCPServer: "github",
-		IncludeTools: true, IncludeMCPServers: true,
 	}); err != nil {
 		t.Fatalf("ExportTraces: %v", err)
 	}
@@ -590,5 +581,51 @@ func TestListTraces_OmitsUnsetMissingAndCursor(t *testing.T) {
 	c, _ := NewClient(srv.URL)
 	if _, err := c.ListTraces(context.Background(), &ListTracesParams{Organization: "acme"}); err != nil {
 		t.Fatalf("ListTraces: %v", err)
+	}
+}
+
+// observability-query sends its paging in a pagination object; the client
+// reads it into the observer's fields, counting the page when no total is sent.
+func TestTraceResponses_ReadTheQueryServicesPagination(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/traces":
+			if r.URL.Query().Get("cursor") == "c2" {
+				_, _ = w.Write([]byte(`{"traces":[{"traceId":"b"}],"pagination":{"limit":1}}`))
+				return
+			}
+			_, _ = w.Write([]byte(`{"traces":[{"traceId":"a"}],"pagination":{"limit":1,"total":2,"nextCursor":"c2"}}`))
+		case "/traces/export":
+			_, _ = w.Write([]byte(`{"traces":[],"pagination":{"limit":100,"total":3}}`))
+		case "/traces/a/spans":
+			_, _ = w.Write([]byte(`{"spans":[],"pagination":{"limit":10,"total":4}}`))
+		default:
+			t.Errorf("path = %q", r.URL.Path)
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+
+	c, err := NewClient(srv.URL, WithAPIPrefix(""))
+	if err != nil {
+		t.Fatalf("NewClient: %v", err)
+	}
+	ctx := context.Background()
+	list, err := c.ListTraces(ctx, &ListTracesParams{})
+	if err != nil || len(list.Traces) != 1 || list.TotalCount != 2 || list.NextCursor != "c2" {
+		t.Errorf("ListTraces = %+v, %v", list, err)
+	}
+	next, err := c.ListTraces(ctx, &ListTracesParams{Cursor: list.NextCursor})
+	if err != nil || len(next.Traces) != 1 || next.TotalCount != 1 || next.NextCursor != "" {
+		t.Errorf("ListTraces(cursor) = %+v, %v; want the last page, counted", next, err)
+	}
+	export, err := c.ExportTraces(ctx, &ExportTracesParams{})
+	if err != nil || export.TotalCount != 3 {
+		t.Errorf("ExportTraces = %+v, %v; want total 3", export, err)
+	}
+	spans, err := c.GetTraceSpans(ctx, "a", &GetTraceSpansParams{})
+	if err != nil || spans.TotalCount != 4 {
+		t.Errorf("GetTraceSpans = %+v, %v; want total 4", spans, err)
 	}
 }

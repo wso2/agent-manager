@@ -43,7 +43,6 @@ import {
 import {
   useTraceList,
   useExportTraces,
-  TRACE_FILTERS_SUPPORTED,
   useGetAgent,
   useGetOrganization,
   useListEnvironments,
@@ -59,7 +58,6 @@ import {
 } from "./subComponents";
 import { parseTraceFilters, withTraceFilters } from "./traceFilters";
 import { type TraceColumn, parseTraceColumns, withTraceColumns } from "./traceColumns";
-import { formatStartTime } from "./traceTime";
 import {
   Alert,
   Button,
@@ -70,28 +68,11 @@ import {
 } from "@wso2/oxygen-ui";
 
 // Warning lines for an export file that may be partial, or null when it is complete.
-const exportWarningLines = (
-  resp: TraceExportResponse,
-  filtered: boolean,
-): string[] | null => {
-  const searchedTo = resp.lookedBackTo ? formatStartTime(resp.lookedBackTo) : undefined;
+const exportWarningLines = (resp: TraceExportResponse): string[] | null => {
   const lines: string[] = [];
   if (resp.spansTruncated) {
     lines.push(
-      "Some traces have more than 10,000 spans. The file has the first 10,000 spans of each.",
-    );
-    if (filtered && searchedTo) {
-      lines.push(`The search may also have stopped early: it searched as far as ${searchedTo}.`);
-    }
-  } else if (resp.truncated && filtered) {
-    lines.push(
-      [
-        "The export stopped before the end of the time range.",
-        searchedTo && `It searched as far as ${searchedTo}.`,
-        "Narrow the time range to export the rest.",
-      ]
-        .filter(Boolean)
-        .join(" "),
+      "Some traces have more than 1,000 spans. The file has the first 1,000 spans of each.",
     );
   }
   const failed = resp.failedTraceIds?.length ?? 0;
@@ -179,10 +160,7 @@ export const TracesComponent: React.FC = () => {
     return (raw === "asc" || raw === "desc") ? raw : "desc" as GetTraceListPathParams["sortOrder"];
   }, [searchParams]);
 
-  const filters = useMemo(
-    () => (TRACE_FILTERS_SUPPORTED ? parseTraceFilters(searchParams) : {}),
-    [searchParams],
-  );
+  const filters = useMemo(() => parseTraceFilters(searchParams), [searchParams]);
   const hasActiveFilters = Object.keys(filters).length > 0;
   const [filtersOpen, setFiltersOpen] = useState(false);
 
@@ -196,8 +174,6 @@ export const TracesComponent: React.FC = () => {
     loadMore,
     isLoadingMore,
     hasMore,
-    truncated,
-    lookedBackTo,
     loadError,
   } = useTraceList(
     organization,
@@ -341,7 +317,7 @@ export const TracesComponent: React.FC = () => {
       document.body.removeChild(link);
       window.URL.revokeObjectURL(url);
 
-      setExportWarning(exportWarningLines(exportData, hasActiveFilters));
+      setExportWarning(exportWarningLines(exportData));
     } catch (error) {
       // eslint-disable-next-line no-console
       console.error("Export failed:", error);
@@ -487,7 +463,6 @@ export const TracesComponent: React.FC = () => {
           open={filtersOpen && !selectedTrace}
           onOpenChange={setFiltersOpen}
           onTraceSearch={handleTraceSelect}
-          filterable={TRACE_FILTERS_SUPPORTED}
         >
           <TracesView
             traces={traceData?.traces ?? []}
@@ -496,13 +471,11 @@ export const TracesComponent: React.FC = () => {
             isLoadingMore={isLoadingMore}
             hasMore={hasMore}
             hasActiveFilters={hasActiveFilters}
-            truncated={truncated}
-            lookedBackTo={lookedBackTo}
             loadError={loadError}
             visibleColumns={visibleColumns}
             onTraceSelect={handleTraceSelect}
             onLoadMore={loadMore}
-            onConversationSelect={TRACE_FILTERS_SUPPORTED ? handleConversationSelect : undefined}
+            onConversationSelect={handleConversationSelect}
             sortOrder={sortOrder}
             onSortOrderChange={handleSortOrderChange}
           />

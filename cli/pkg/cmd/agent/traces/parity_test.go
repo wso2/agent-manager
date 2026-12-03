@@ -20,6 +20,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -106,7 +107,7 @@ var (
 
 // consoleParamFlags maps each console trace-list param to the CLI flags that send
 // it. Keep it in step with TRACE_FILTER_KEYS in
-// console/workspaces/pages/traces/src/traceFilters.ts and the window, sortOrder,
+// console/workspaces/ui-modules/ai-observability/pages/traces/src/traceFilters.ts and the window, sortOrder,
 // limit and cursor handling in Traces.Component.tsx.
 var consoleParamFlags = []struct {
 	param string
@@ -211,15 +212,16 @@ func TestTracesCmd_DefaultRequestsUnchanged(t *testing.T) {
 	}
 }
 
-// A full page that wasn't truncated prints no next-page command, as before.
-func TestListTraces_NoNoticeForAFullPage(t *testing.T) {
+// A full page that wasn't truncated prints the next page's command.
+func TestListTraces_NextPageNoticeForAFullPage(t *testing.T) {
 	resp := observersvc.TraceOverviewResponse{
 		Traces:     []observersvc.TraceOverview{{TraceID: "abc123"}},
 		NextCursor: "c",
 	}
 	run := runAmctl(t, serve(resp), false, listArgs...)
-	if run.err != nil || run.errOut != "" {
-		t.Errorf("err = %v, stderr = %q; want neither", run.err, run.errOut)
+	if run.err != nil || !strings.Contains(run.errOut, "More traces match; for the next page, run:") ||
+		!strings.Contains(run.errOut, "--cursor c") {
+		t.Errorf("err = %v, stderr = %q; want the next page's command", run.err, run.errOut)
 	}
 }
 
@@ -246,8 +248,8 @@ func TestExportCmd_FilterFlagsReachTheServer(t *testing.T) {
 			t.Errorf("%s = %q, want %q", key, got, want)
 		}
 	}
-	if q.Has("include") || q.Has("cursor") {
-		t.Errorf("export sent include or cursor: %v", q)
+	if q.Has("cursor") {
+		t.Errorf("export sent a cursor: %v", q)
 	}
 }
 
@@ -324,7 +326,6 @@ func pagingServer(ids []string) http.HandlerFunc {
 			resp.Traces = append(resp.Traces, observersvc.TraceOverview{TraceID: id})
 		}
 		if to < len(ids) {
-			resp.Truncated = true
 			resp.NextCursor = "c" + strconv.Itoa(to)
 		}
 		serve(resp)(w, r)
@@ -402,7 +403,7 @@ func TestListTraces_CursorPagesWithThePrintedCommand(t *testing.T) {
 		t.Fatalf("pages = %d, want 3", len(queries))
 	}
 	for i, q := range queries[1:] {
-		for _, key := range []string{"startTime", "endTime", "limit", "sortOrder", "toolError", "model", "include"} {
+		for _, key := range []string{"startTime", "endTime", "limit", "sortOrder", "toolError", "model"} {
 			if q.Get(key) != queries[0].Get(key) {
 				t.Errorf("page %d %s = %q, first page sent %q", i+1, key, q.Get(key), queries[0].Get(key))
 			}
@@ -445,6 +446,76 @@ func TestListTraces_JSONCursorPages(t *testing.T) {
 	}
 }
 
+// queryPagingServer serves ids in pages of limit as observability-query
+// does: paging in a pagination object, with the total, and a cursor while more remain.
+func queryPagingServer(ids []string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		limit, _ := strconv.Atoi(q.Get("limit"))
+		from := 0
+		if c := q.Get("cursor"); c != "" {
+			n, err := strconv.Atoi(strings.TrimPrefix(c, "q"))
+			if err != nil {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusBadRequest)
+				_ = json.NewEncoder(w).Encode(observersvc.ErrorResponse{Error: "error", Message: "invalid cursor"})
+				return
+			}
+			from = n
+		}
+		to := min(from+limit, len(ids))
+		traces := []map[string]any{}
+		for _, id := range ids[from:to] {
+			traces = append(traces, map[string]any{"traceId": id})
+		}
+		pagination := map[string]any{"limit": limit, "total": len(ids)}
+		if to < len(ids) {
+			pagination["nextCursor"] = "q" + strconv.Itoa(to)
+		}
+		serve(map[string]any{"traces": traces, "pagination": pagination})(w, r)
+	}
+}
+
+// amctl pages observability-query's list by its nextCursor and reports its total.
+func TestListTraces_PagesTheQueryServicesCursor(t *testing.T) {
+	ids := []string{"trace-a", "trace-b", "trace-c"}
+	args := append(slices.Clone(listArgs), "--limit", "2", "--start", testStart, "--end", testEnd)
+	var got []any
+	var cursor string
+	for page := 1; page <= 2; page++ {
+		run := runAmctl(t, queryPagingServer(ids), true, append(slices.Clone(args), cursorArgs(cursor)...)...)
+		if run.err != nil {
+			t.Fatalf("page %d: %v", page, run.err)
+		}
+		data, _ := decodeEnvelope(t, run.out)["data"].(map[string]any)
+		if data["totalCount"] != float64(3) {
+			t.Errorf("page %d totalCount = %v, want 3", page, data["totalCount"])
+		}
+		traces, _ := data["traces"].([]any)
+		got = append(got, traces...)
+		cursor, _ = data["nextCursor"].(string)
+		if (page == 1) != (cursor != "") {
+			t.Errorf("page %d nextCursor = %q", page, cursor)
+		}
+	}
+	if len(got) != 3 || got[2].(map[string]any)["traceId"] != "trace-c" {
+		t.Errorf("paged %v, want every trace once", got)
+	}
+	run := runAmctl(t, queryPagingServer(ids), false, append(slices.Clone(listArgs), "--cursor", "not-a-cursor")...)
+	var flagErr *cmdutil.FlagError
+	if !errors.As(run.err, &flagErr) || !strings.Contains(run.err.Error(), "--cursor") {
+		t.Errorf("err = %v, want a flag error naming --cursor", run.err)
+	}
+}
+
+// cursorArgs is --cursor c, or nothing for the first page.
+func cursorArgs(c string) []string {
+	if c == "" {
+		return nil
+	}
+	return []string{"--cursor", c}
+}
+
 // A cursor the server rejects is a flag error naming --cursor.
 func TestListTraces_MalformedCursor(t *testing.T) {
 	run := runAmctl(t, pagingServer([]string{"trace-a"}), false, append(slices.Clone(listArgs), "--cursor", "not-a-cursor")...)
@@ -473,6 +544,59 @@ func TestShellQuote(t *testing.T) {
 			if got := shellSplit(shellQuote(in)); len(got) != 1 || got[0] != in {
 				t.Errorf("shellSplit(shellQuote(%q)) = %q", in, got)
 			}
+		}
+	}
+}
+
+// The --show-models, --show-tools and --show-mcp-servers columns fill from the
+// lists observability-query sends on every trace; a trace with none shows "-".
+func TestListTraces_ShowColumnsFromTheQueryService(t *testing.T) {
+	none := []string{}
+	body := map[string]any{
+		"traces": []map[string]any{
+			{
+				"traceId": "named", "models": []string{"gpt-4o", "o3"}, "tools": []string{"get_weather", "search"},
+				"failedTools": []string{"search"}, "mcpServers": []string{"github"},
+			},
+			{"traceId": "bare", "models": none, "tools": none, "failedTools": none, "mcpServers": none},
+		},
+		"pagination": map[string]any{"limit": 10, "total": 2},
+	}
+	args := append(slices.Clone(listArgs), "--show-models", "--show-tools", "--show-mcp-servers")
+	run := runAmctl(t, serve(body), false, args...)
+	if run.err != nil {
+		t.Fatalf("unexpected error: %v", run.err)
+	}
+	rows := map[string]string{}
+	for _, line := range strings.Split(run.out, "\n") {
+		if f := strings.Fields(line); len(f) > 1 {
+			rows[f[1]] = line
+		}
+	}
+	for _, want := range []string{"gpt-4o +1", "get_weather, search (failed)", "github"} {
+		if !strings.Contains(rows["named"], want) {
+			t.Errorf("named row = %q, want %q in it", rows["named"], want)
+		}
+	}
+	if f := strings.Fields(rows["bare"]); len(f) < 3 || !slices.Equal(f[len(f)-3:], []string{"-", "-", "-"}) {
+		t.Errorf("bare row = %q, want - in the model, tools and MCP servers columns", rows["bare"])
+	}
+
+	run = runAmctl(t, serve(body), true, args...)
+	if run.err != nil {
+		t.Fatalf("unexpected error: %v", run.err)
+	}
+	data, _ := decodeEnvelope(t, run.out)["data"].(map[string]any)
+	traces, _ := data["traces"].([]any)
+	if len(traces) != 2 {
+		t.Fatalf("traces = %v, want 2", data["traces"])
+	}
+	named, _ := traces[0].(map[string]any)
+	for key, want := range map[string]string{
+		"models": "[gpt-4o o3]", "tools": "[get_weather search]", "failedTools": "[search]", "mcpServers": "[github]",
+	} {
+		if got := fmt.Sprint(named[key]); got != want {
+			t.Errorf("JSON %s = %s, want %s", key, got, want)
 		}
 	}
 }

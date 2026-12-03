@@ -24,7 +24,6 @@ import {
   ToolDefinition,
   ToolData,
   CrewAITaskData,
-  EvaluatorScoreWithMonitor,
 } from "@agent-management-platform/types";
 import { BasicInfoSection } from "./spanDetails/BasicInfoSection";
 import { AttributesSection } from "./spanDetails/AttributesSection";
@@ -32,12 +31,10 @@ import { useEffect, useState } from "react";
 import { ToolsSection } from "./spanDetails/ToolsSection";
 import { FadeIn } from "@agent-management-platform/views";
 import { Overview } from "./spanDetails/Overview";
-import { ScoresSection } from "./spanDetails/ScoresSection";
 import { StatusSection } from "./spanDetails/StatusSection";
 
 interface SpanDetailsPanelProps {
   span: Span | null;
-  evaluatorScores?: EvaluatorScoreWithMonitor[];
 }
 
 // Helper function to extract tools from data based on span kind
@@ -87,13 +84,12 @@ function hasOverviewContent(span: Span): boolean {
   return false;
 }
 
-export function SpanDetailsPanel({ span, evaluatorScores }: SpanDetailsPanelProps) {
+export function SpanDetailsPanel({ span }: SpanDetailsPanelProps) {
   const [selectedTab, setSelectedTab] = useState<string>("overview");
   const hasOverview = span ? hasOverviewContent(span) : false;
   const tools = span ? getTools(span) : undefined;
   const hasTools = !!tools;
   const hasAttributes = !!span?.attributes;
-  const hasScores = !!(evaluatorScores && evaluatorScores.length > 0);
   const spanStatus = span?.ampAttributes?.status;
   // Only failed spans get a Status tab (mirrors the "Failed" chip in BasicInfoSection).
   const hasStatus = !!spanStatus?.error;
@@ -108,8 +104,6 @@ export function SpanDetailsPanel({ span, evaluatorScores }: SpanDetailsPanelProp
     } else if (selectedTab === "attributes" && hasAttributes) {
       return;
     } else if (selectedTab === "status" && hasStatus) {
-      return;
-    } else if (selectedTab === "scores" && hasScores) {
       return;
     }
     // Check if there's overview content (input/output/name/systemPrompt)
@@ -128,11 +122,7 @@ export function SpanDetailsPanel({ span, evaluatorScores }: SpanDetailsPanelProp
     else if (hasStatus) {
       setSelectedTab("status");
     }
-    // for scores
-    else if (hasScores) {
-      setSelectedTab("scores");
-    }
-  }, [span, span?.spanId, hasOverview, hasTools, hasAttributes, hasStatus, hasScores, selectedTab]);
+  }, [span, span?.spanId, hasOverview, hasTools, hasAttributes, hasStatus, selectedTab]);
 
   if (!span) {
     return null;
@@ -160,7 +150,7 @@ export function SpanDetailsPanel({ span, evaluatorScores }: SpanDetailsPanelProp
               />
             )}
           </Stack>
-          <BasicInfoSection span={span} evaluatorScores={evaluatorScores} />
+          <BasicInfoSection span={span} />
         </Stack>
         <Tabs
           variant="fullWidth"
@@ -171,7 +161,6 @@ export function SpanDetailsPanel({ span, evaluatorScores }: SpanDetailsPanelProp
           {hasTools && <Tab label="Tools" value="tools" />}
           {span?.attributes && <Tab label="Attributes" value="attributes" />}
           {hasStatus && <Tab label="Status" value="status" />}
-          {hasScores && <Tab label="Scores" value="scores" />}
         </Tabs>
       </Stack>
       <Stack
@@ -201,11 +190,6 @@ export function SpanDetailsPanel({ span, evaluatorScores }: SpanDetailsPanelProp
         {selectedTab === "status" && spanStatus && (
           <FadeIn>
             <StatusSection status={spanStatus} />
-          </FadeIn>
-        )}
-        {selectedTab === "scores" && hasScores && (
-          <FadeIn>
-            <ScoresSection evaluatorScores={evaluatorScores!} />
           </FadeIn>
         )}
       </Stack>
