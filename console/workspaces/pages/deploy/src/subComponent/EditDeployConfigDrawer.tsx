@@ -22,7 +22,7 @@ import {
   Button,
   CircularProgress,
   Divider,
-  Form,
+  DrawerPanel,
   MenuItem,
   Select,
   Stack,
@@ -410,7 +410,8 @@ export function EditDeployConfigDrawer({
     <DrawerWrapper open={open} onClose={onClose}>
       <DrawerHeader icon={<SlidersVertical size={24} />} title={title} onClose={onClose} />
       <DrawerContent>
-        <Form.Stack spacing={2}>
+        {/* One parent with no spacing, so the sections join into a single accordion group. */}
+        <Box>
           <ConfigSection
             title="Environment Variables"
             summary={envSummary}
@@ -609,40 +610,27 @@ export function EditDeployConfigDrawer({
             </ConfigSection>
           )}
 
-          {/* Kept in view at the bottom of the drawer, so saving never needs scrolling. */}
-          <Box
-            display="flex"
-            justifyContent="flex-end"
-            gap={1}
-            sx={{
-              position: "sticky",
-              bottom: 0,
-              zIndex: 1,
-              py: 2,
-              bgcolor: "background.paper",
-              borderTop: 1,
-              borderColor: "divider",
-            }}
-          >
-            <Button variant="outlined" onClick={onClose} disabled={isPending}>
-              Cancel
-            </Button>
-            <RestrictedAction decision={deployAccess} feature="edit-deploy-config">
-              <Button
-                variant="contained"
-                color="primary"
-                onClick={handleSave}
-                disabled={
-                  isPending || isRegenerating || (showSecurity && !securityValid)
-                }
-                startIcon={isPending ? <CircularProgress size={16} /> : undefined}
-              >
-                {isPending ? "Applying..." : mode === "deploy" ? "Apply & Deploy" : "Apply"}
-              </Button>
-            </RestrictedAction>
-          </Box>
-        </Form.Stack>
+        </Box>
       </DrawerContent>
+      {/* The panel's own footer: stays in view below the scrolling body, on the panel surface. */}
+      <DrawerPanel.Footer>
+        <Button variant="outlined" onClick={onClose} disabled={isPending}>
+          Cancel
+        </Button>
+        <RestrictedAction decision={deployAccess} feature="edit-deploy-config">
+          <Button
+            variant="contained"
+            color="primary"
+            onClick={handleSave}
+            disabled={
+              isPending || isRegenerating || (showSecurity && !securityValid)
+            }
+            startIcon={isPending ? <CircularProgress size={16} /> : undefined}
+          >
+            {isPending ? "Applying..." : mode === "deploy" ? "Apply & Deploy" : "Apply"}
+          </Button>
+        </RestrictedAction>
+      </DrawerPanel.Footer>
     </DrawerWrapper>
   );
 }

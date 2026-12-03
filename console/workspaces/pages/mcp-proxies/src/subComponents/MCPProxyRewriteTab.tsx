@@ -629,10 +629,8 @@ export function MCPProxyRewriteTab({
           alignItems: "flex-start",
         }}
       >
-        <Stack
-          spacing={1}
-          sx={{ maxHeight: "calc(100vh - 520px)", overflowY: "auto", pr: 0.5 }}
-        >
+        {/* No spacing, so the sections join into a single accordion group. */}
+        <Stack sx={{ maxHeight: "calc(100vh - 520px)", overflowY: "auto", pr: 0.5 }}>
           {(["tool", "resource", "prompt"] as CapabilityKind[]).map((kind) => {
             const items = meta.filter((m) => m.kind === kind);
             if (!items.length) return null;
@@ -641,6 +639,11 @@ export function MCPProxyRewriteTab({
                 key={kind}
                 variant="outlined"
                 disableGutters
+                sx={{
+                  // Stacked sections share one border between them rather than doubling it.
+                  "&:not(:last-of-type)": { borderBottom: 0 },
+                  "&::before": { display: "none" },
+                }}
                 expanded={openSections[kind]}
                 onChange={(_, isExpanded) =>
                   setOpenSections((prev) => ({ ...prev, [kind]: isExpanded }))
