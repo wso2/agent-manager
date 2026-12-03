@@ -99,9 +99,12 @@ describe("subscriptionPlansPlugin", () => {
   });
 
   it("hides the nav item when the UI manifest can't be read", () => {
-    // A failed request isn't an absent module: it mustn't show the item to who can't read plans.
-    setUp("unreadable", false);
-    expect(nav().useActivation()).toBe(false);
+    // A failed request isn't an absent module, nor a sign the module is installed: the item is
+    // hidden whatever the user may read.
+    for (const canReadPlans of [false, true]) {
+      setUp("unreadable", canReadPlans);
+      expect(nav().useActivation()).toBe(false);
+    }
   });
 
   it("decides nothing while the UI manifest loads", () => {
