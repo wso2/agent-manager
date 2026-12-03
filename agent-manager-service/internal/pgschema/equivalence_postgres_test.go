@@ -22,72 +22,30 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-	"net/url"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
-	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
-	"gorm.io/gorm/logger"
 
 	"github.com/wso2/agent-manager/agent-manager-service/config"
+	"github.com/wso2/agent-manager/agent-manager-service/db/dbtest"
 	dbmigrations "github.com/wso2/agent-manager/agent-manager-service/db_migrations"
 	"github.com/wso2/agent-manager/agent-manager-service/db_migrations/schema"
 	"github.com/wso2/agent-manager/agent-manager-service/internal/modhost"
 	"github.com/wso2/agent-manager/agent-manager-service/internal/pgschema"
 )
 
-// adminDSN connects as TEST_DB_ADMIN_USER when set (CI's tests otherwise run
-// as a role that cannot create databases), else as the configured user.
-func adminDSN(dbName string) string {
-	cfg := config.GetConfig().POSTGRESQL
-	user, password := cfg.User, cfg.Password
-	if u := os.Getenv("TEST_DB_ADMIN_USER"); u != "" {
-		user, password = u, os.Getenv("TEST_DB_ADMIN_PASSWORD")
-	}
-	params := url.Values{}
-	if cfg.SSLMode != "" {
-		params.Set("sslmode", cfg.SSLMode)
-	}
-	return (&url.URL{
-		Scheme: "postgres", User: url.UserPassword(user, password),
-		Host: fmt.Sprintf("%s:%d", cfg.Host, cfg.Port), Path: "/" + dbName, RawQuery: params.Encode(),
-	}).String()
-}
-
-func open(t *testing.T, dsn string) *gorm.DB {
+// scratch creates an empty database and drops it when the test ends.
+func scratch(t *testing.T) *gorm.DB {
 	t.Helper()
-	g, err := gorm.Open(postgres.Open(dsn), &gorm.Config{Logger: logger.Discard})
-	require.NoError(t, err)
+	g := dbtest.PostgresAdmin(t, dbtest.ScratchPostgres(t, "pgschema"))
 	sqlDB, err := g.DB()
 	require.NoError(t, err)
 	// One connection, so BEGIN and COMMIT in the file bracket the statements between them.
 	sqlDB.SetMaxOpenConns(1)
-	t.Cleanup(func() { _ = sqlDB.Close() })
-	return g
-}
-
-// scratch creates an empty database and drops it when the test ends.
-func scratch(t *testing.T) *gorm.DB {
-	t.Helper()
-	if config.GetConfig().Database.Driver != config.DBDriverPostgres {
-		t.Skip("needs DB_DRIVER=postgres")
-	}
-	admin := open(t, adminDSN(config.GetConfig().POSTGRESQL.DBName))
-	name := "pgschema_" + strings.ReplaceAll(uuid.NewString(), "-", "")
-	require.NoError(t, admin.Exec(`CREATE DATABASE `+name).Error)
-	g := open(t, adminDSN(name))
-	t.Cleanup(func() {
-		if sqlDB, err := g.DB(); err == nil {
-			_ = sqlDB.Close()
-		}
-		require.NoError(t, admin.Exec(`DROP DATABASE IF EXISTS `+name+` WITH (FORCE)`).Error)
-	})
 	return g
 }
 

@@ -189,8 +189,9 @@ jobs:
           JWT_SIGNING_PUBLIC_KEYS_CONFIG=$(pwd)/keys/public-keys-config.json
           ENCRYPTION_KEY=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
           EOF
-          # The isolated test runner creates/drops its own DB (agentmanager_test)
-          # and runs migrations itself, so no separate migrate step is needed.
+          # The isolated test runner uses this superuser as the admin: it
+          # recreates agentmanager_test, applies schema.sql as an owner role
+          # and runs the tests as a role that can only read and write data.
           cp .env .env.test
           echo "DB_NAME=agentmanager_test" >> .env.test
 
