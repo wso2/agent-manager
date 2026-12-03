@@ -61,6 +61,13 @@ func TestRenderWrapsInOneTransaction(t *testing.T) {
 	}
 	assert.Equal(t, 1, count("BEGIN"))
 	assert.Equal(t, 1, count("COMMIT"))
+	// Nothing in between may end the transaction or start another, in any
+	// of PostgreSQL's spellings, or a failed apply would leave tables behind.
+	txControl := regexp.MustCompile(`(?i)^(BEGIN|START\s+TRANSACTION|COMMIT|END|ROLLBACK|ABORT|PREPARE\s+TRANSACTION|SAVEPOINT|RELEASE)\b`)
+	comment := regexp.MustCompile(`(?m)^\s*--.*$`)
+	for _, s := range stmts[1 : len(stmts)-1] {
+		assert.NotRegexp(t, txControl, strings.TrimSpace(comment.ReplaceAllString(s, "")))
+	}
 }
 
 func TestRenderRecordsEveryMigration(t *testing.T) {

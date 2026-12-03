@@ -52,9 +52,7 @@ func TestPostgresBaselineAppliesAndEnforcesKeys(t *testing.T) {
 // through search_path, as every query finds it, not only in the current schema.
 func TestPostgresHasDataFollowsSearchPath(t *testing.T) {
 	scratch := scratchDatabase(t)
-	sqlDB, err := scratch.DB()
-	require.NoError(t, err)
-	sqlDB.SetMaxOpenConns(1)
+	dbtest.OneSession(t, scratch)
 	require.NoError(t, scratch.Exec(`CREATE SCHEMA first_schema`).Error)
 	require.NoError(t, scratch.Exec(`CREATE SCHEMA amp`).Error)
 	require.NoError(t, scratch.Exec(`SET search_path = amp`).Error)
@@ -75,16 +73,14 @@ func TestPostgresHasDataFollowsSearchPath(t *testing.T) {
 // names another; the error says so rather than calling the database empty.
 func TestPostgresCheckCoreNamesSearchPath(t *testing.T) {
 	scratch := scratchDatabase(t)
-	sqlDB, err := scratch.DB()
-	require.NoError(t, err)
-	sqlDB.SetMaxOpenConns(1)
+	dbtest.OneSession(t, scratch)
 	require.NoError(t, scratch.Exec(`CREATE SCHEMA amp`).Error)
 	require.NoError(t, scratch.Exec(`SET search_path = amp`).Error)
 	require.NoError(t, MigrateBaseline(scratch, config.DBDriverPostgres))
 	require.NoError(t, CheckCore(context.Background(), scratch, config.DBDriverPostgres))
 
 	require.NoError(t, scratch.Exec(`SET search_path = public`).Error)
-	err = CheckCore(context.Background(), scratch, config.DBDriverPostgres)
+	err := CheckCore(context.Background(), scratch, config.DBDriverPostgres)
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "search_path")
 	require.Contains(t, err.Error(), "schema.sql")

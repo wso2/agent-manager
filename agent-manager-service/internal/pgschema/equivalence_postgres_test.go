@@ -42,10 +42,8 @@ import (
 func scratch(t *testing.T) *gorm.DB {
 	t.Helper()
 	g := dbtest.PostgresAdmin(t, dbtest.ScratchPostgres(t, "pgschema"))
-	sqlDB, err := g.DB()
-	require.NoError(t, err)
-	// One connection, so BEGIN and COMMIT in the file bracket the statements between them.
-	sqlDB.SetMaxOpenConns(1)
+	// One session, so BEGIN and COMMIT in the file bracket the statements between them.
+	dbtest.OneSession(t, g)
 	return g
 }
 

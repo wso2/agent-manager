@@ -44,7 +44,9 @@ func PostgresAdmin(t *testing.T, dbName string) *gorm.DB {
 	if u := os.Getenv("TEST_DB_ADMIN_USER"); u != "" {
 		pg.User, pg.Password = u, os.Getenv("TEST_DB_ADMIN_PASSWORD")
 	}
-	g, err := db.Open(config.DatabaseConfig{Driver: config.DBDriverPostgres}, pg)
+	dbCfg := config.GetConfig().Database
+	dbCfg.Driver = config.DBDriverPostgres
+	g, err := db.Open(dbCfg, pg)
 	require.NoError(t, err)
 	t.Cleanup(func() {
 		if sqlDB, err := g.DB(); err == nil {
@@ -82,4 +84,17 @@ func ScratchPostgres(t *testing.T, prefix string) string {
 		require.NoError(t, admin.Exec(`DROP DATABASE IF EXISTS `+name+` WITH (FORCE)`).Error)
 	})
 	return name
+}
+
+// OneSession keeps g on a single connection that the pool never closes, so
+// session state such as SET search_path, or BEGIN and COMMIT run as separate
+// statements, holds across calls whatever the DB_MAX_* pool settings are.
+func OneSession(t *testing.T, g *gorm.DB) {
+	t.Helper()
+	sqlDB, err := g.DB()
+	require.NoError(t, err)
+	sqlDB.SetMaxOpenConns(1)
+	sqlDB.SetMaxIdleConns(1)
+	sqlDB.SetConnMaxLifetime(0)
+	sqlDB.SetConnMaxIdleTime(0)
 }

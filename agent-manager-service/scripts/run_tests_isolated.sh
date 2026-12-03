@@ -26,7 +26,7 @@ if [ "${DB_DRIVER:-sqlite}" = "sqlite" ]; then
     rm -f "$DB_PATH" "$DB_PATH-wal" "$DB_PATH-shm"
     echo "Running integration tests on SQLite ($DB_PATH)"
     bash scripts/gen_keys.sh
-    go run ./internal/devtools/migratedb
+    go run ./cmd/migratedb
     # One package at a time: every test binary opens the same file.
     COVERAGE_OUT="${COVERAGE_OUT:-$PROJECT_ROOT/localdata/coverage-integration.out}"
     go test -v --race -p 1 -count=1 -tags=integration \
