@@ -34,24 +34,42 @@ export const aiObservabilityModule: UIModuleManifest = {
   description: "Traces of your agents.",
   apiVersion: PLUGIN_API_VERSION,
   installation: {
-    chart: "wso2-amp-observability-extension",
     steps: [
       {
-        title: "Install the observability extension",
+        title: "Declare the observability stack",
         description:
-          "Deploys the Agent Manager Observer, which collects traces, logs and metrics.",
-        command:
-          "helm upgrade --install wso2-amp-observability-extension " +
-          "oci://{chartRegistry}/wso2-amp-observability-extension --version {chartVersion} " +
-          "--namespace openchoreo-observability-plane --create-namespace",
+          "In the release bundle's standalone folder, point it at your ClickHouse " +
+          "(an https:// URL) and add the observability services.",
+        command: [
+          "cat >> .env <<'EOF'",
+          "MODULE_OBSERVABILITY_CLICKHOUSE_URL=https://clickhouse.example.com:8443",
+          "COMPOSE_FILE=docker-compose.yml:docker-compose.observability.yml",
+          "COMPOSE_PROFILES=observability",
+          "EOF",
+        ].join("\n"),
       },
       {
-        title: "Install the evaluation extension (optional)",
-        description: "Needed for evaluation monitors; evaluators work without it.",
-        command:
-          "helm upgrade --install amp-evaluation-workflows-extension " +
-          "oci://{chartRegistry}/wso2-amp-evaluation-extension --version {chartVersion} " +
-          "--namespace openchoreo-workflow-plane",
+        title: "Install the observability module",
+        command: [
+          "docker compose up -d --wait amp-api",
+          "docker compose exec amp-api amp module install observability",
+        ].join("\n"),
+      },
+      {
+        title: "Apply the store's setup SQL",
+        description: "Once, as your ClickHouse's admin. It creates the logins and grants.",
+        command: [
+          "docker compose run --rm observability-init",
+          "docker compose run --rm --entrypoint cat observability-init /out/store/setup.sql > observability-setup.sql",
+          "clickhouse-client --host clickhouse.example.com --secure --user <admin> --ask-password " +
+            "--multiquery < observability-setup.sql",
+        ].join("\n"),
+      },
+      {
+        title: "Start the stack",
+        description:
+          "Starts the collector, observability-query and the key refresher (amp-observability).",
+        command: "docker compose up -d --wait",
       },
     ],
   },
