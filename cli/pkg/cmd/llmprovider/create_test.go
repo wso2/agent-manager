@@ -282,6 +282,7 @@ func TestCreate_MalformedGatewayFailsBeforeTheCreate(t *testing.T) {
 		value string
 		want  string
 	}{
+		{"uuid", "22222222-2222-2222-2222-222222222222", "is a UUID; pass the gateway's name"},
 		{"slash", "acme/edge", "must not contain '/'"},
 		{"whitespace", "ai gateway", "must not contain whitespace"},
 		{"too long", strings.Repeat("g", gatewayNameMaxLen+1), "longer than a gateway name can be"},

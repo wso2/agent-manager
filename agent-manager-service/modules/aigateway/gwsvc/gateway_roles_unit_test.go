@@ -18,6 +18,7 @@ package gwsvc
 
 import (
 	"errors"
+	"fmt"
 	"slices"
 	"testing"
 	"time"
@@ -316,6 +317,7 @@ func TestValidateEgressPlacement(t *testing.T) {
 		repo := gatewayRepoWithEnvMappings(t, []*gwmodels.Gateway{ingress}, nil)
 		err := validateEgressPlacement(repo, ingress, nil)
 		require.ErrorIs(t, err, errInvalidEgressGateway)
+		require.ErrorContains(t, err, fmt.Sprintf("gateway %q is designated for ingress only", ingress.Name))
 	})
 
 	t.Run("no existing deployments short-circuits without consulting env mappings", func(t *testing.T) {
@@ -343,6 +345,8 @@ func TestValidateEgressPlacement(t *testing.T) {
 		})
 		err := validateEgressPlacement(repo, target, []string{existing.UUID.String()})
 		require.ErrorIs(t, err, errPlacementFixed)
+		require.ErrorContains(t, err, fmt.Sprintf("already deployed to gateway %q, which belongs to the same environment as gateway %q",
+			existing.Name, target.Name), "the refusal names both gateways by handle")
 	})
 
 	t.Run("disjoint-environment second deployment passes", func(t *testing.T) {

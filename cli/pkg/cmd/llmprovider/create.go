@@ -25,6 +25,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/google/uuid"
 	"github.com/spf13/cobra"
 
 	aigateway "github.com/wso2/agent-manager/cli/pkg/clients/aigateway/gen"
@@ -158,8 +159,8 @@ func isValidAuthType(t string) bool {
 const gatewayNameMaxLen = 64
 
 // gatewayViolation returns a validation message when value cannot be a gateway handle, or "" when it could be one.
-// spec.gateways names gateways by handle (the gateway's name). A UUID is left to the server: a gateway registered
-// before UUID-shaped names were refused may still carry one, and the server's refusal names the fix.
+// spec.gateways names gateways by handle (the gateway's name) and a gateway name is never UUID-shaped, so a UUID is
+// refused here, with a pointer to 'amctl gateway list', before any request is sent.
 //
 // It stops short of the spec's `^[a-z0-9-]+$` name pattern on purpose: whether a handle exists is the server's to
 // say, and mirroring the pattern would make the CLI reject valid input the day the server relaxes the rule. The
@@ -169,6 +170,9 @@ func gatewayViolation(value string) string {
 	trimmed := strings.TrimSpace(value)
 	if trimmed == "" {
 		return "--gateways must not contain a blank value"
+	}
+	if _, err := uuid.Parse(trimmed); err == nil {
+		return fmt.Sprintf("--gateways value %q is a UUID; pass the gateway's name, as 'amctl gateway list' shows it", trimmed)
 	}
 	if strings.Contains(trimmed, "/") {
 		return fmt.Sprintf("--gateways value %q must not contain '/'", trimmed)
