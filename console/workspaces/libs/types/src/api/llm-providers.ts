@@ -359,6 +359,7 @@ export interface LLMProviderListItem {
   id: string;
   name: string;
   template: string;
+  security?: SecurityConfig;
   status?: "pending" | "deployed" | "failed";
   createdBy?: string;
   gateways?: string[];
