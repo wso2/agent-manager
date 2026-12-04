@@ -555,6 +555,67 @@ describe("TracesComponent filters", () => {
     expect(screen.queryByRole("button", { name: /^Remove / })).not.toBeInTheDocument();
   });
 
+  it("shows two chips and lists the rest under +N more on hover", async () => {
+    renderPage("?timeRange=1h&minDurationMs=5000&model=gpt-4o&minSpanCount=20");
+
+    expect(screen.getAllByRole("button", { name: /^Remove / })).toHaveLength(2);
+    const more = screen.getByRole("button", { name: "+1 more" });
+    fireEvent.mouseOver(more);
+    await waitFor(() =>
+      expect(screen.getAllByRole("button", { name: /^Remove / })).toHaveLength(3),
+    );
+  });
+
+  it("opens +N more from the keyboard on its first chip, and Escape returns focus", () => {
+    renderPage("?timeRange=1h&minDurationMs=5000&model=gpt-4o&minSpanCount=20");
+
+    const more = screen.getByRole("button", { name: "+1 more" });
+    more.focus();
+    // Enter and Space reach a button as a click.
+    fireEvent.click(more);
+    expect(more).toHaveAttribute("aria-expanded", "true");
+    expect(document.activeElement).toBe(chip("Model: gpt-4o"));
+
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    expect(more).toHaveAttribute("aria-expanded", "false");
+    expect(document.activeElement).toBe(more);
+  });
+
+  it("keeps +N more open after a click when the pointer leaves, while a chip has focus", async () => {
+    renderPage("?timeRange=1h&minDurationMs=5000&model=gpt-4o&minSpanCount=20");
+
+    const more = screen.getByRole("button", { name: "+1 more" });
+    fireEvent.click(more);
+    fireEvent.mouseLeave(more);
+    // Past the hover close delay.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 250)));
+    expect(more).toHaveAttribute("aria-expanded", "true");
+    expect(document.activeElement).toBe(chip("Model: gpt-4o"));
+  });
+
+  it("moves focus to Advanced filters after removing the last chip in +N more", () => {
+    renderPage("?timeRange=1h&minDurationMs=5000&model=gpt-4o&minSpanCount=20");
+
+    fireEvent.click(screen.getByRole("button", { name: "+1 more" }));
+    fireEvent.click(screen.getByRole("button", { name: "Remove Model: gpt-4o" }));
+    expect(currentParams().get("model")).toBeNull();
+    expect(screen.queryByRole("button", { name: /more$/ })).not.toBeInTheDocument();
+    expect(document.activeElement).toBe(filtersButton());
+  });
+
+  it("leaves focus in place when Escape closes a hover preview", async () => {
+    renderPage("?timeRange=1h&minDurationMs=5000&model=gpt-4o&minSpanCount=20");
+
+    const search = screen.getByPlaceholderText("Go to trace ID");
+    search.focus();
+    const more = screen.getByRole("button", { name: "+1 more" });
+    fireEvent.mouseOver(more);
+    await waitFor(() => expect(more).toHaveAttribute("aria-expanded", "true"));
+    fireEvent.keyDown(search, { key: "Escape" });
+    expect(more).toHaveAttribute("aria-expanded", "false");
+    expect(document.activeElement).toBe(search);
+  });
+
   it("shows a pasted non-preset latency as its own selected pill", () => {
     renderPage("?minDurationMs=2500");
 

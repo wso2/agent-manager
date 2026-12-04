@@ -536,6 +536,17 @@ export const TracesComponent: React.FC = () => {
           onClose={handleCloseDrawer}
           minWidth={"80vw"}
           fullscreen={drawerFullscreen}
+          // A solid surface: the panel's translucent glass let the traces table show through
+          // behind the span tree, which reads as clutter in light mode. The page background
+          // also sets off the white span and message cards.
+          sx={{
+            // Same opaque recipe as TraceFiltersDrawer.
+            "& .MuiDrawer-paper": {
+              bgcolor: "background.default",
+              backgroundImage: "none",
+              backdropFilter: "none",
+            },
+          }}
         >
           <DrawerHeader
             title="Trace Details"
@@ -544,7 +555,7 @@ export const TracesComponent: React.FC = () => {
             isFullscreen={drawerFullscreen}
             onToggleFullscreen={() => setDrawerFullscreen(v => !v)}
           />
-          <DrawerContent>
+          <DrawerContent fill>
             {selectedTrace &&
             resolvedTimeRange &&
             organization &&

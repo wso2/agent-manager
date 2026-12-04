@@ -67,10 +67,21 @@ export const MetricsComponent: React.FC = () => {
     [searchParams, hasCustomRange],
   );
 
-  const { data: deployments } = useListAgentDeployments(
+  const {
+    data: deployments,
+    isError: isDeploymentsError,
+    isLoading: isDeploymentsLoading,
+  } = useListAgentDeployments(
     { orgName: orgId, projName: projectId, agentName: agentId },
   );
-  const isSuspended = deployments === undefined ? undefined : deployments[envId ?? ""]?.status === "suspended";
+  // Undefined while the deployments load. A failed deployments request counts as not
+  // suspended, so metrics still load rather than waiting on it forever.
+  const isSuspended =
+    deployments !== undefined
+      ? deployments[envId ?? ""]?.status === "suspended"
+      : isDeploymentsError
+        ? false
+        : undefined;
 
   const metricsFilterRequest = useMemo(
     () => ({
@@ -169,7 +180,11 @@ export const MetricsComponent: React.FC = () => {
       ) : (
         <MetricsView
           metrics={metrics}
-          isLoading={isLoading}
+          // The metrics query stays disabled while the deployments load, and a disabled
+          // query reports isLoading false; count that wait as loading too, or the empty
+          // state flashes before the first fetch starts. Tied to the deployments
+          // request itself, so a deployments query that never runs can't spin forever.
+          isLoading={isLoading || isDeploymentsLoading}
           error={error}
         />
       )}

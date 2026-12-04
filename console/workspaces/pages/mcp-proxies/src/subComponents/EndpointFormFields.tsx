@@ -524,88 +524,97 @@ export function EndpointFormFields({
         </Grid>
       </Grid>
 
-      <Accordion
-        expanded={advancedOpen}
-        onChange={(_, expanded) => setAdvancedOpen(expanded)}
-        disableGutters
-        variant="outlined"
+      {/* One parent with no spacing, so the two sections join into a single accordion group
+          that shares one border between them. */}
+      <Box
+        sx={{
+          "& > .MuiAccordion-root:not(:last-of-type)": { borderBottom: 0 },
+          "& > .MuiAccordion-root::before": { display: "none" },
+        }}
       >
-        <AccordionSummary expandIcon={<ChevronDown size={18} />}>
-          <Stack direction="row" alignItems="center" spacing={1}>
-            <Typography variant="subtitle2" fontWeight={600}>
-              Advanced Configurations
-            </Typography>
-            <Tooltip title="Configure an optional authentication header sent to the MCP server.">
-              <HelpCircle size={16} />
-            </Tooltip>
-          </Stack>
-        </AccordionSummary>
-        <AccordionDetails>
-          <AuthHeaderRow
-            enabled={authEnabled}
-            onEnabledChange={(enabled) => {
-              setAuthEnabled(enabled);
-              clearFetched();
-              setAuthError(null);
-            }}
-            headerValue={authHeader}
-            onHeaderChange={(value) => {
-              setAuthHeader(value);
-              clearFetched();
-              setAuthError(null);
-            }}
-            valueValue={authValue}
-            onValueFocus={() => {
-              // Reveal a blank field so the user replaces the hidden
-              // stored credential rather than editing the mask.
-              if (isCredentialMasked) {
-                setAuthValue("");
+        <Accordion
+          expanded={advancedOpen}
+          onChange={(_, expanded) => setAdvancedOpen(expanded)}
+          disableGutters
+          variant="outlined"
+        >
+          <AccordionSummary expandIcon={<ChevronDown size={18} />}>
+            <Stack direction="row" alignItems="center" spacing={1}>
+              <Typography variant="subtitle2" fontWeight={600}>
+                Advanced Configurations
+              </Typography>
+              <Tooltip title="Configure an optional authentication header sent to the MCP server.">
+                <HelpCircle size={16} />
+              </Tooltip>
+            </Stack>
+          </AccordionSummary>
+          <AccordionDetails>
+            <AuthHeaderRow
+              enabled={authEnabled}
+              onEnabledChange={(enabled) => {
+                setAuthEnabled(enabled);
+                clearFetched();
+                setAuthError(null);
+              }}
+              headerValue={authHeader}
+              onHeaderChange={(value) => {
+                setAuthHeader(value);
+                clearFetched();
+                setAuthError(null);
+              }}
+              valueValue={authValue}
+              onValueFocus={() => {
+                // Reveal a blank field so the user replaces the hidden
+                // stored credential rather than editing the mask.
+                if (isCredentialMasked) {
+                  setAuthValue("");
+                  setIsCredentialMasked(false);
+                  clearFetched();
+                }
+              }}
+              onValueChange={(value) => {
+                setAuthValue(value);
                 setIsCredentialMasked(false);
                 clearFetched();
+                setAuthError(null);
+              }}
+              showValue={showAuthValue}
+              onToggleShowValue={() => setShowAuthValue((prev) => !prev)}
+              error={Boolean(authError)}
+              caption={
+                authError ??
+                (isCredentialMasked
+                  ? "Leave unchanged to keep the stored value."
+                  : null)
               }
-            }}
-            onValueChange={(value) => {
-              setAuthValue(value);
-              setIsCredentialMasked(false);
-              clearFetched();
-              setAuthError(null);
-            }}
-            showValue={showAuthValue}
-            onToggleShowValue={() => setShowAuthValue((prev) => !prev)}
-            error={Boolean(authError)}
-            caption={
-              authError ??
-              (isCredentialMasked
-                ? "Leave unchanged to keep the stored value."
-                : null)
-            }
-            captionColor={authError ? "error" : "text.secondary"}
-          />
-        </AccordionDetails>
-      </Accordion>
+              captionColor={authError ? "error" : "text.secondary"}
+            />
+          </AccordionDetails>
+        </Accordion>
 
-      <ResilienceTimeoutFields
-        requestTimeout={resilienceTimeout}
-        onRequestTimeoutChange={(value) => {
-          setResilienceTimeout(value);
-          setResilienceTimeoutError(
-            value.trim() && !DURATION_PATTERN.test(value.trim())
-              ? "Enter a duration like 5s, 500ms, or 1m"
-              : null,
-          );
-        }}
-        requestTimeoutError={resilienceTimeoutError}
-        idleTimeout={resilienceIdleTimeout}
-        onIdleTimeoutChange={(value) => {
-          setResilienceIdleTimeout(value);
-          setResilienceIdleTimeoutError(
-            value.trim() && !DURATION_PATTERN.test(value.trim())
-              ? "Enter a duration like 5s, 500ms, or 1m"
-              : null,
-          );
-        }}
-        idleTimeoutError={resilienceIdleTimeoutError}
-      />
+        <ResilienceTimeoutFields
+          requestTimeout={resilienceTimeout}
+          onRequestTimeoutChange={(value) => {
+            setResilienceTimeout(value);
+            setResilienceTimeoutError(
+              value.trim() && !DURATION_PATTERN.test(value.trim())
+                ? "Enter a duration like 5s, 500ms, or 1m"
+                : null,
+            );
+          }}
+          requestTimeoutError={resilienceTimeoutError}
+          idleTimeout={resilienceIdleTimeout}
+          onIdleTimeoutChange={(value) => {
+            setResilienceIdleTimeout(value);
+            setResilienceIdleTimeoutError(
+              value.trim() && !DURATION_PATTERN.test(value.trim())
+                ? "Enter a duration like 5s, 500ms, or 1m"
+                : null,
+            );
+          }}
+          idleTimeoutError={resilienceIdleTimeoutError}
+        />
+      </Box>
 
       {isSingleGatewayChoice ? (
         <EnvironmentGatewaySelectorView

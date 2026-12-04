@@ -197,9 +197,7 @@ function OxygenLayoutContent() {
             fullWidth
             noPadding
             footer={
-              // The padding moves from the footer onto its content, so the divider runs
-              // edge to edge and meets the sidebar's while the text keeps its inset.
-              <Footer variant="plain" sx={{ px: 0, "& > *": { px: 3 } }}>
+              <Footer variant="plain">
                 <Footer.Copyright>
                   © {new Date().getFullYear()} Choreo Labs LLC.
                 </Footer.Copyright>

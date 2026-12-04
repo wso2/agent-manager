@@ -103,6 +103,11 @@ interface AddLLMProviderFormProps {
    * connection config).
    */
   showGuardrails?: boolean;
+  /**
+   * "drawer" stretches every field to the full width, for a narrow panel; the
+   * default "page" keeps the wider columns sized for a full page.
+   */
+  layout?: "page" | "drawer";
   onCancel: () => void;
   /** Called whenever the form gains or loses unsaved user input. */
   onDirtyChange?: (isDirty: boolean) => void;
@@ -138,6 +143,12 @@ const INITIAL_FORM_VALUES: AddLLMProviderFormValues = {
 // fits as many columns as the container allows and reflows responsively.
 const TEMPLATE_GRID_COLUMNS = "repeat(auto-fill, minmax(min(100%, 240px), 1fr))";
 
+// Field widths on a full page. In a drawer every field takes the full width
+// instead, so they line up with the full-width template grid and Resilience
+// section rather than stopping short.
+const HALF_FIELD_SIZE = { xs: 12, md: 6, xl: 4 };
+const WIDE_FIELD_SIZE = { xs: 12, md: 12, xl: 8 };
+
 export const AddLLMProviderForm: React.FC<AddLLMProviderFormProps> = ({
   orgId,
   templates,
@@ -148,12 +159,14 @@ export const AddLLMProviderForm: React.FC<AddLLMProviderFormProps> = ({
   submitLabel = "Add provider",
   showAdvancedBasicDetails = true,
   showGuardrails = true,
+  layout = "page",
   onCancel,
   onDirtyChange,
   onSubmit,
 }) => {
   const [formData, setFormData] =
     useState<AddLLMProviderFormValues>(INITIAL_FORM_VALUES);
+  const isDrawer = layout === "drawer";
 
   const {
     errors,
@@ -389,7 +402,7 @@ export const AddLLMProviderForm: React.FC<AddLLMProviderFormProps> = ({
       <Form.Stack spacing={2}>
         <Typography variant="subtitle1">Basic Details</Typography>
         <Grid container spacing={2}>
-          <Grid size={{ xs: 12, md: 6, xl: 4 }}>
+          <Grid size={isDrawer ? 12 : HALF_FIELD_SIZE}>
             <TextInput
               label="Name"
               id="displayName"
@@ -406,7 +419,7 @@ export const AddLLMProviderForm: React.FC<AddLLMProviderFormProps> = ({
           </Grid>
           {showAdvancedBasicDetails && (
             <>
-              <Grid size={{ xs: 12, md: 6, xl: 4 }}>
+              <Grid size={isDrawer ? 12 : HALF_FIELD_SIZE}>
                 <TextInput
                   label="Version"
                   id="version"
@@ -421,8 +434,8 @@ export const AddLLMProviderForm: React.FC<AddLLMProviderFormProps> = ({
                   helperText={errors.version}
                 />
               </Grid>
-              <FormGridSpacer />
-              <Grid size={{ xs: 12, md: 12, xl: 8 }}>
+              {!isDrawer && <FormGridSpacer />}
+              <Grid size={isDrawer ? 12 : WIDE_FIELD_SIZE}>
                 <TextInput
                   label="Description (optional)"
                   id="description"
@@ -442,7 +455,7 @@ export const AddLLMProviderForm: React.FC<AddLLMProviderFormProps> = ({
                   helperText={errors.description}
                 />
               </Grid>
-              <Grid size={{ xs: 12, md: 12, xl: 8 }}>
+              <Grid size={isDrawer ? 12 : WIDE_FIELD_SIZE}>
                 <TextInput
                   label="Context path (optional)"
                   id="context"
@@ -553,7 +566,7 @@ export const AddLLMProviderForm: React.FC<AddLLMProviderFormProps> = ({
         <Form.Stack spacing={2}>
           <Typography variant="subtitle1">Runtime Configuration</Typography>
           <Grid container spacing={2}>
-            <Grid size={{ xs: 12, md: 12, xl: 8 }}>
+            <Grid size={isDrawer ? 12 : WIDE_FIELD_SIZE}>
               <TextInput
                 label="Endpoint URL"
                 id="upstreamUrl"
@@ -593,7 +606,7 @@ export const AddLLMProviderForm: React.FC<AddLLMProviderFormProps> = ({
                 }}
               />
             </Grid>
-            <Grid size={{ xs: 12, md: 12, xl: 8 }}>
+            <Grid size={isDrawer ? 12 : WIDE_FIELD_SIZE}>
               <TextInput
                 label="API key / Credential"
                 id="apiKey"

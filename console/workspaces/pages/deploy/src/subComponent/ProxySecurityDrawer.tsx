@@ -17,9 +17,9 @@
  */
 
 import { useRef, useState } from "react";
-import { Box, Button, Form } from "@wso2/oxygen-ui";
+import { Box, Button } from "@wso2/oxygen-ui";
 import { ShieldCheck } from "@wso2/oxygen-ui-icons-react";
-import { DrawerContent, DrawerHeader, DrawerWrapper } from "@agent-management-platform/views";
+import { DrawerContent, DrawerFooter, DrawerHeader, DrawerWrapper } from "@agent-management-platform/views";
 import {
   useGetAgentConfigurations,
   useUpdateAgentDeploySettings,
@@ -65,7 +65,8 @@ export function ProxySecurityDrawer({
     <DrawerWrapper open={open} onClose={onClose}>
       <DrawerHeader icon={<ShieldCheck size={24} />} title="Gateway security" onClose={onClose} />
       <DrawerContent>
-        <Form.Stack spacing={3}>
+        {/* One parent with no spacing, so the sections join into a single accordion group. */}
+        <Box>
           <SecurityConfigSections
             ref={securityRef}
             orgName={orgName}
@@ -77,16 +78,16 @@ export function ProxySecurityDrawer({
             configurations={configurations}
             onValidityChange={setValid}
           />
-          <Box display="flex" justifyContent="flex-end" gap={1}>
-            <Button variant="outlined" onClick={onClose} disabled={isPending}>
-              Cancel
-            </Button>
-            <Button variant="contained" onClick={apply} disabled={!canApply}>
-              Apply
-            </Button>
-          </Box>
-        </Form.Stack>
+        </Box>
       </DrawerContent>
+      <DrawerFooter>
+        <Button variant="outlined" onClick={onClose} disabled={isPending}>
+          Cancel
+        </Button>
+        <Button variant="contained" onClick={apply} disabled={!canApply}>
+          Apply
+        </Button>
+      </DrawerFooter>
     </DrawerWrapper>
   );
 }

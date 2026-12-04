@@ -17,8 +17,9 @@
  */
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { EnvironmentSelector } from "@agent-management-platform/shared-component";
+import { EnvironmentSelector, isListEmpty } from "@agent-management-platform/shared-component";
 import {
+  filterToggleGroupSx,
   LogsPanel,
   PageLayout,
   TIME_RANGE_OPTIONS,
@@ -37,23 +38,58 @@ import { useAgentRuntimeLogs, isObserverConfigured,
 } from "@agent-management-platform/api-client";
 import {
   Alert,
+  Box,
   CircularProgress,
   IconButton,
-  InputAdornment,
-  MenuItem,
-  Select,
+  SearchBar,
   Stack,
-  Checkbox,
-  ListItemText,
+  ToggleButton,
+  ToggleButtonGroup,
 } from "@wso2/oxygen-ui";
-import {
-  Filter,
-  RefreshCcw,
-  SortAsc,
-  SortDesc,
-} from "@wso2/oxygen-ui-icons-react";
+import { RefreshCcw } from "@wso2/oxygen-ui-icons-react";
 
-const ALL_LOG_LEVELS: LogLevel[] = ["DEBUG", "INFO", "WARN", "ERROR"];
+const LOG_LEVEL_OPTIONS: { value: LogLevel; label: string }[] = [
+  { value: "ERROR", label: "Error" },
+  { value: "WARN", label: "Warn" },
+  { value: "INFO", label: "Info" },
+  { value: "DEBUG", label: "Debug" },
+];
+const ALL_LEVELS = "ALL";
+
+interface LogLevelToggleProps {
+  value: LogLevel[];
+  onChange: (levels: LogLevel[]) => void;
+}
+
+/**
+ * All, or any mix of levels; applies straight away. Styled like the status toggle on
+ * Traces. No level picked means All, so picking All clears the others.
+ */
+const LogLevelToggle: React.FC<LogLevelToggleProps> = ({ value, onChange }) => {
+  const isAll = value.length === 0;
+  return (
+    <ToggleButtonGroup
+      size="small"
+      value={isAll ? [ALL_LEVELS] : value}
+      aria-label="Log level"
+      onChange={(_, next: string[]) => {
+        if (!isAll && next.includes(ALL_LEVELS)) {
+          onChange([]);
+          return;
+        }
+        onChange(next.filter((level) => level !== ALL_LEVELS) as LogLevel[]);
+      }}
+      sx={filterToggleGroupSx}
+    >
+      <ToggleButton value={ALL_LEVELS}>All</ToggleButton>
+      {LOG_LEVEL_OPTIONS.map(({ value: level, label }) => (
+        <ToggleButton key={level} value={level}>
+          {label}
+        </ToggleButton>
+      ))}
+    </ToggleButtonGroup>
+  );
+};
 
 const DEFAULT_PAGE_SIZE = 300;
 const DEBOUNCE_TIME = 2000;
@@ -232,6 +268,19 @@ export const LogsComponent: React.FC = () => {
     [searchParams, setSearchParams],
   );
 
+  // Nothing to search or filter: hide the toolbar, per the "no items" rule. A search
+  // or level filter with no matches keeps it, so the filter can be changed back. The
+  // request uses searchPhrase, which trails the field by the debounce, so a search
+  // still pending counts as a filter: clearing the field must not unmount it mid-edit.
+  const hideToolbar =
+    !error &&
+    isListEmpty({
+      isLoading,
+      count: logs?.length ?? 0,
+      isFiltered:
+        search.trim() !== "" || searchPhrase.trim() !== "" || selectedLogLevels.length > 0,
+    });
+
   // Mirror Traces.Component: without a configured observer the request fails
   // as an opaque "Failed to fetch" snackbar, so surface an actionable empty
   // state instead.
@@ -254,32 +303,6 @@ export const LogsComponent: React.FC = () => {
       actions={
         <Stack direction="row" spacing={2} alignItems="center" flexWrap="wrap">
           <EnvironmentSelector />
-          {/* Log Level Filter */}
-          <Select
-            size="small"
-            variant="outlined"
-            multiple
-            value={selectedLogLevels}
-            onChange={(e) => handleLogLevelChange(e.target.value as LogLevel[])}
-            displayEmpty
-            renderValue={(selected) =>
-              selected.length === 0 ? "All Levels" : (selected as LogLevel[]).join(", ")
-            }
-            startAdornment={
-              <InputAdornment position="start">
-                <Filter size={16} />
-              </InputAdornment>
-            }
-            sx={{ minWidth: 150 }}
-          >
-            {ALL_LOG_LEVELS.map((level) => (
-              <MenuItem key={level} value={level}>
-                <Checkbox checked={selectedLogLevels.includes(level)} size="small" />
-                <ListItemText primary={level} />
-              </MenuItem>
-            ))}
-          </Select>
-
           <TimeRangeSelector
             preset={timeRange}
             customStart={customStartTime}
@@ -288,21 +311,6 @@ export const LogsComponent: React.FC = () => {
             onPresetChange={handleTimeRangeChange}
             onCustomRangeApply={handleCustomRangeApply}
           />
-
-          {/* Sort Toggle */}
-          <IconButton
-            size="small"
-            onClick={() => handleSortOrderChange(sortOrder === "desc" ? "asc" : "desc")}
-            aria-label={
-              sortOrder === "desc" ? "Sort ascending" : "Sort descending"
-            }
-          >
-            {sortOrder === "desc" ? (
-              <SortDesc size={16} />
-            ) : (
-              <SortAsc size={16} />
-            )}
-          </IconButton>
 
           {/* Refresh Button */}
           <IconButton
@@ -320,6 +328,31 @@ export const LogsComponent: React.FC = () => {
         </Stack>
       }
     >
+      {/* The same toolbar row as Traces: search on the left, the level toggle on the right. */}
+      {!hideToolbar && (
+        <Stack
+          direction="row"
+          alignItems="center"
+          justifyContent="space-between"
+          flexWrap="wrap"
+          useFlexGap
+          gap={2}
+          mb={2}
+        >
+          <SearchBar
+            placeholder="Search logs"
+            size="small"
+            value={search}
+            onChange={(event: React.ChangeEvent<HTMLInputElement>) =>
+              handleSearch(event.target.value)}
+            sx={{ width: 300, maxWidth: "100%" }}
+          />
+          {/* Pushed right, so it stays on the right even when a narrow row wraps it below. */}
+          <Box sx={{ ml: "auto" }}>
+            <LogLevelToggle value={selectedLogLevels} onChange={handleLogLevelChange} />
+          </Box>
+        </Stack>
+      )}
       <LogsPanel
         logs={logs}
         isLoading={isLoading}
@@ -330,8 +363,8 @@ export const LogsComponent: React.FC = () => {
         hasMoreDown={sortOrder === "asc" ? hasMoreOlder : hasMoreNewer}
         onLoadUp={sortOrder === "asc" ? loadNewer : loadOlder}
         onLoadDown={sortOrder === "asc" ? loadOlder : loadNewer}
-        onSearch={handleSearch}
-        search={search}
+        sortOrder={sortOrder}
+        onSortOrderChange={handleSortOrderChange}
       />
     </PageLayout>
   );
