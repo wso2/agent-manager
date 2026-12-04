@@ -29,9 +29,11 @@ describe("resolvePolicyDetail", () => {
     expect(detail?.name).toBe("pii-masking");
   });
 
-  it("has no definition for a not-installed policy without parameters", () => {
-    expect(
-      resolvePolicyDetail(policy({ status: "not_installed", parameters: undefined })),
-    ).toBeNull();
+  it("treats a not-installed policy without parameters as an empty schema", () => {
+    const detail = resolvePolicyDetail(
+      policy({ status: "not_installed", parameters: undefined }),
+    );
+    expect(detail.name).toBe("pii-masking");
+    expect(detail.parameters.properties ?? {}).toEqual({});
   });
 });

@@ -26,15 +26,11 @@ import {
  * Builds the configuration schema from the catalog item's inline `parameters`.
  * The service omits empty `parameters`, so an installed policy may arrive with
  * none: that is an empty schema (no settings), not a missing one. Not-installed
- * ones never carry a schema and are not selectable, so `null` means no schema is
- * known.
+ * ones never carry a schema; they can still be added, with no settings.
  */
 export function resolvePolicyDetail(
   policy: GuardrailDefinition,
-): PolicyDefinition | null {
-  if (policy.parameters === undefined && policy.status !== "installed") {
-    return null;
-  }
+): PolicyDefinition {
   return {
     name: policy.name,
     version: policy.version,

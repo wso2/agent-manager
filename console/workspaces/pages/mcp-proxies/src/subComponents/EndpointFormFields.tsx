@@ -90,6 +90,13 @@ const MASKED_CREDENTIAL_VALUE = "••••••••••••";
 // so a fetch isn't fired on every keystroke.
 const FETCH_DEBOUNCE_MS = 600;
 
+// Public reference MCP server hosted by WSO2 (tools, resources and prompts around
+// a small pizza-ordering scenario, no auth), so a proxy can be tried without
+// standing up a server first. Same server AI Workspace's "Try with Sample URL" uses.
+// The register pages offer it as "Try with sample URL", beside "Add endpoint".
+export const SAMPLE_MCP_SERVER_URL =
+  "https://db720294-98fd-40f4-85a1-cc6a3b65bc9a-prod.e1-us-east-azure.choreoapis.dev/godzilla/mcp-everything-server/v1.0/mcp";
+
 const DURATION_PATTERN = /^\d+(\.\d+)?(ms|s|m|h)$/;
 
 export interface EndpointFormFieldsProps {
@@ -102,6 +109,9 @@ export interface EndpointFormFieldsProps {
   // When provided, the form edits an existing endpoint: fields are pre-filled and
   // its stored (unreadable) credential is masked until the user replaces it.
   initialDraft?: EndpointDraft;
+  // A new endpoint's URL to start with, fetched as soon as the form opens. Set by
+  // "Try with sample URL". Ignored when editing.
+  initialUrl?: string;
   // Reports whether the form holds edits not yet applied with Add/Update.
   onDirtyChange?: (dirty: boolean) => void;
 }
@@ -112,6 +122,7 @@ export function EndpointFormFields({
   onAdd,
   onCancel,
   initialDraft,
+  initialUrl,
   onDirtyChange,
 }: EndpointFormFieldsProps) {
   const fetchServerInfo = useFetchMCPProxyServerInfo();
@@ -121,7 +132,7 @@ export function EndpointFormFields({
   const hasStoredCredential = Boolean(initialDraft?.authHeader);
 
   const [name, setName] = useState(initialDraft?.name ?? "");
-  const [url, setUrl] = useState(initialDraft?.url ?? "");
+  const [url, setUrl] = useState(initialDraft?.url ?? initialUrl ?? "");
   const [authHeader, setAuthHeader] = useState(initialDraft?.authHeader ?? "");
   const [authValue, setAuthValue] = useState(
     hasStoredCredential ? MASKED_CREDENTIAL_VALUE : "",
@@ -440,15 +451,21 @@ export function EndpointFormFields({
   // Skip the very first run: on mount, an edited endpoint's fields are seeded from
   // `initialDraft` along with its already-fetched `fetchedInfo`, so re-fetching would
   // just repeat a request that already has a correct answer. Only field edits made
-  // after mount should schedule a re-fetch.
+  // after mount should schedule a re-fetch. A form opened with an `initialUrl` is
+  // the exception: it fetches on mount, and at once, since nothing is being typed.
   const skippedInitialFetchTrigger = useRef(false);
+  const fetchOnMountRef = useRef(Boolean(initialUrl) && !initialDraft);
   useEffect(() => {
     if (!skippedInitialFetchTrigger.current) {
       skippedInitialFetchTrigger.current = true;
-      return;
+      if (!fetchOnMountRef.current) return;
     }
     if (!trimmedUrl) return;
     debouncedFetch();
+    if (fetchOnMountRef.current) {
+      fetchOnMountRef.current = false;
+      debouncedFetch.flush();
+    }
     // Keyed on the raw `url`: a whitespace-only edit also clears the fetched info.
   }, [url, trimmedUrl, authHeader, authValue, authEnabled, debouncedFetch]);
 

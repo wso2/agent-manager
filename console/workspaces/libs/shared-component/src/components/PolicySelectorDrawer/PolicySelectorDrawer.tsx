@@ -39,7 +39,6 @@ import {
   Check,
   Circle,
   Search,
-  Braces,
   ShieldCheck,
 } from "@wso2/oxygen-ui-icons-react";
 import {
@@ -68,10 +67,23 @@ const unavailableMessage = (policyNoun: string) =>
 const availabilityUnknownMessage =
   "This gateway hasn't reported its policies yet — availability will show once it does.";
 
+/**
+ * Where a not-installed catalog row is missing, e.g. "Not installed on gw-a, gw-b".
+ * Undefined for an installed row. Only meaningful while availability is known.
+ */
+const notInstalledLocation = (policy: GuardrailDefinition) => {
+  if (policy.status !== "not_installed") return undefined;
+  return policy.missingOn?.length
+    ? `Not installed on ${policy.missingOn.map((g) => g.name).join(", ")}`
+    : "Not installed on this gateway";
+};
+
 const PolicyDetailView: React.FC<{
   policy: GuardrailDefinition;
   /** The catalog no longer has this policy installed; the form stays but cannot be submitted. */
   unavailable?: boolean;
+  /** False: no gateway has reported, so a not-installed status is not a warning. */
+  availabilityKnown?: boolean;
   existingSettings?: Record<string, unknown>;
   policyNoun?: string;
   onBack: () => void;
@@ -82,6 +94,7 @@ const PolicyDetailView: React.FC<{
 }> = ({
   policy,
   unavailable = false,
+  availabilityKnown = true,
   existingSettings,
   policyNoun = "policy",
   onBack,
@@ -90,27 +103,9 @@ const PolicyDetailView: React.FC<{
   onSubmit,
 }) => {
   const policyDefinition = useMemo(() => resolvePolicyDetail(policy), [policy]);
-
-  if (!policyDefinition) {
-    return (
-      <Stack spacing={2}>
-        <ListingTable.Container>
-          <ListingTable.EmptyState
-            illustration={<Braces size={64} />}
-            title="No definition available"
-            description={`This ${policyNoun} does not have a configuration schema.`}
-          />
-        </ListingTable.Container>
-        <Button
-          variant="text"
-          startIcon={<ArrowLeft size={16} />}
-          onClick={onBack}
-        >
-          Back
-        </Button>
-      </Stack>
-    );
-  }
+  const notInstalledWhere = availabilityKnown
+    ? notInstalledLocation(policy)
+    : undefined;
 
   return (
     <Stack spacing={2}>
@@ -126,6 +121,11 @@ const PolicyDetailView: React.FC<{
       </Box>
       {unavailable && (
         <Alert severity="warning">{unavailableMessage(policyNoun)}</Alert>
+      )}
+      {!unavailable && notInstalledWhere && (
+        <Alert severity="warning">
+          {`${notInstalledWhere}. You can add this ${policyNoun}, but deploying will fail until it is added to the gateway.`}
+        </Alert>
       )}
       <PolicyParameterEditor
         submitDisabled={unavailable}
@@ -333,20 +333,22 @@ export function PolicySelectorDrawer({
     [confirmIfUnsaved, isFormDirty],
   );
 
-  // Revalidated on every catalog change: a selected policy with no installed
-  // catalog entry keeps its form but cannot be submitted. Edit mode matches the
-  // way the policy was opened; add mode matches the exact picked item.
+  // Revalidated on every catalog change: a selected policy whose catalog entry
+  // is gone keeps its form but cannot be submitted. Edit mode matches the way
+  // the policy was opened and still needs an editable (installed) entry, since
+  // saving against a schema-less row would drop the saved settings. Add mode
+  // matches the exact picked item, installed or not: a not-installed policy can
+  // be added, with a warning that deploying fails until the gateway has it.
   const selectedUnavailable = useMemo(() => {
     if (!selectedPolicy || !activeCatalogData) return false;
-    return !activeCatalogData.data.some(
-      (p) =>
-        isEditable(p) &&
-        (editPolicyKey
-          ? matchEdit
+    return !activeCatalogData.data.some((p) =>
+      editPolicyKey
+        ? isEditable(p) &&
+          (matchEdit
             ? matchEdit(p)
-            : `${p.name}@${p.version}` === editPolicyKey
-          : p.name === selectedPolicy.name &&
-            p.version === selectedPolicy.version),
+            : `${p.name}@${p.version}` === editPolicyKey)
+        : p.name === selectedPolicy.name &&
+          p.version === selectedPolicy.version,
     );
   }, [selectedPolicy, activeCatalogData, editPolicyKey, matchEdit, isEditable]);
 
@@ -470,20 +472,18 @@ export function PolicySelectorDrawer({
             <Stack spacing={1.25}>
               {filteredPolicies.map((policy) => {
                 const notInstalled = policy.status === "not_installed";
-                const added = !notInstalled && Boolean(isAdded?.(policy));
-                const unselectable = added || notInstalled;
+                const added = Boolean(isAdded?.(policy));
                 return (
                   <Form.CardButton
                     key={`${policy.name}@${policy.version}`}
                     selected={added}
-                    disabled={unselectable}
-                    aria-disabled={unselectable}
-                    onClick={() => !unselectable && setSelectedPolicy(policy)}
+                    disabled={added}
+                    aria-disabled={added}
+                    onClick={() => !added && setSelectedPolicy(policy)}
                     sx={{
                       width: "100%",
                       justifyContent: "flex-start",
-                      opacity: notInstalled ? 0.6 : 1,
-                      cursor: unselectable ? "not-allowed" : undefined,
+                      cursor: added ? "not-allowed" : undefined,
                     }}
                   >
                     <CardContent>
@@ -517,15 +517,10 @@ export function PolicySelectorDrawer({
                             <Chip label="Custom" size="small" color="info" />
                           )}
                         </Stack>
-                        {notInstalled && (
+                        {/* The not-installed warning shows once the row is opened. */}
+                        {notInstalled && !availabilityKnown && (
                           <Typography variant="caption" color="text.secondary">
-                            {policy.missingOn?.length
-                              ? `Missing on ${policy.missingOn
-                                  .map((g) => g.name)
-                                  .join(", ")}`
-                              : availabilityKnown
-                                ? "Not installed on this gateway"
-                                : "Availability not known yet"}
+                            Availability not known yet
                           </Typography>
                         )}
                         {policy.description && (
@@ -568,6 +563,7 @@ export function PolicySelectorDrawer({
           <PolicyDetailView
             policy={selectedPolicy}
             unavailable={selectedUnavailable}
+            availabilityKnown={availabilityKnown}
             existingSettings={existingSettings}
             policyNoun={policyNoun}
             onBack={editPolicyKey ? handleGuardedClose : handleGuardedBack}
