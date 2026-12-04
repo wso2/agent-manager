@@ -8,6 +8,7 @@ import (
 	"sync"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
 	"gorm.io/gorm"
 )
 
@@ -65,6 +66,9 @@ import (
 //			UpdateFunc: func(p *gwmodels.LLMProxy, handle string, ouID string) error {
 //				panic("mock out the Update method")
 //			},
+//			WithTxFunc: func(tx *gorm.DB) gwrepo.LLMProxyRepository {
+//				panic("mock out the WithTx method")
+//			},
 //		}
 //
 //		// use mockedLLMProxyRepository in code that requires gwrepo.LLMProxyRepository
@@ -119,6 +123,9 @@ type LLMProxyRepositoryMock struct {
 
 	// UpdateFunc mocks the Update method.
 	UpdateFunc func(p *gwmodels.LLMProxy, handle string, ouID string) error
+
+	// WithTxFunc mocks the WithTx method.
+	WithTxFunc func(tx *gorm.DB) gwrepo.LLMProxyRepository
 
 	// calls tracks calls to the methods.
 	calls struct {
@@ -268,6 +275,11 @@ type LLMProxyRepositoryMock struct {
 			// OuID is the ouID argument value.
 			OuID string
 		}
+		// WithTx holds details about calls to the WithTx method.
+		WithTx []struct {
+			// Tx is the tx argument value.
+			Tx *gorm.DB
+		}
 	}
 	lockCount                 sync.RWMutex
 	lockCountByProject        sync.RWMutex
@@ -285,6 +297,7 @@ type LLMProxyRepositoryMock struct {
 	lockListByProject         sync.RWMutex
 	lockListByProvider        sync.RWMutex
 	lockUpdate                sync.RWMutex
+	lockWithTx                sync.RWMutex
 }
 
 // Count calls CountFunc.
@@ -928,5 +941,37 @@ func (mock *LLMProxyRepositoryMock) UpdateCalls() []struct {
 	mock.lockUpdate.RLock()
 	calls = mock.calls.Update
 	mock.lockUpdate.RUnlock()
+	return calls
+}
+
+// WithTx calls WithTxFunc.
+func (mock *LLMProxyRepositoryMock) WithTx(tx *gorm.DB) gwrepo.LLMProxyRepository {
+	if mock.WithTxFunc == nil {
+		panic("LLMProxyRepositoryMock.WithTxFunc: method is nil but LLMProxyRepository.WithTx was just called")
+	}
+	callInfo := struct {
+		Tx *gorm.DB
+	}{
+		Tx: tx,
+	}
+	mock.lockWithTx.Lock()
+	mock.calls.WithTx = append(mock.calls.WithTx, callInfo)
+	mock.lockWithTx.Unlock()
+	return mock.WithTxFunc(tx)
+}
+
+// WithTxCalls gets all the calls that were made to WithTx.
+// Check the length with:
+//
+//	len(mockedLLMProxyRepository.WithTxCalls())
+func (mock *LLMProxyRepositoryMock) WithTxCalls() []struct {
+	Tx *gorm.DB
+} {
+	var calls []struct {
+		Tx *gorm.DB
+	}
+	mock.lockWithTx.RLock()
+	calls = mock.calls.WithTx
+	mock.lockWithTx.RUnlock()
 	return calls
 }

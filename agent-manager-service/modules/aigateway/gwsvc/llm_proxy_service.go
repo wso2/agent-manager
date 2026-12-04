@@ -30,6 +30,7 @@ import (
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/dberr"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/logger"
 )
@@ -120,6 +121,10 @@ func (s *LLMProxyService) Create(ctx context.Context, ouID, createdBy string, pr
 		if errors.Is(err, gwerr.ErrLLMProviderBeingDeleted) {
 			return nil, gwerr.ErrLLMProviderBeingDeleted
 		}
+		// The handle is unique across kinds, so a clash can be with a provider or another kind's artifact.
+		if dberr.IsDuplicateKey(err) {
+			return nil, gwerr.ErrLLMProxyExists
+		}
 		return nil, fmt.Errorf("failed to create proxy: %w", err)
 	}
 
@@ -201,38 +206,43 @@ func (s *LLMProxyService) Update(proxyID, ouID string, updates *gwmodels.LLMProx
 		return nil, gwerr.ErrLLMProxyNotFound
 	}
 
-	// Validate provider if specified
-	provider := updates.Configuration.Provider
-	if provider != "" {
-		providerModel, err := s.providerRepo.GetByUUID(provider, ouID)
-		if err != nil {
-			if errors.Is(err, gorm.ErrRecordNotFound) {
+	if existing.Imported() {
+		// The gateway owns the runtime, so only the AMP-owned fields are saved.
+		keepImportedProxyRuntime(existing, updates)
+	} else {
+		// Validate provider if specified
+		provider := updates.Configuration.Provider
+		if provider != "" {
+			providerModel, err := s.providerRepo.GetByUUID(provider, ouID)
+			if err != nil {
+				if errors.Is(err, gorm.ErrRecordNotFound) {
+					return nil, gwerr.ErrLLMProviderNotFound
+				}
+				return nil, fmt.Errorf("failed to validate provider: %w", err)
+			}
+			if providerModel == nil {
 				return nil, gwerr.ErrLLMProviderNotFound
 			}
-			return nil, fmt.Errorf("failed to validate provider: %w", err)
+			updates.ProviderUUID = providerModel.UUID
 		}
-		if providerModel == nil {
-			return nil, gwerr.ErrLLMProviderNotFound
+
+		if err := updates.Configuration.Resilience.Validate(); err != nil {
+			return nil, fmt.Errorf("%w: %w", httpx.ErrInvalidInput, err)
 		}
-		updates.ProviderUUID = providerModel.UUID
-	}
 
-	if err := updates.Configuration.Resilience.Validate(); err != nil {
-		return nil, fmt.Errorf("%w: %w", httpx.ErrInvalidInput, err)
-	}
+		// Preserve stored upstream auth credential when not supplied in update payload
+		updates.Configuration.UpstreamAuth = preserveUpstreamAuthCredential(
+			existing.Configuration.UpstreamAuth,
+			updates.Configuration.UpstreamAuth,
+		)
 
-	// Preserve stored upstream auth credential when not supplied in update payload
-	updates.Configuration.UpstreamAuth = preserveUpstreamAuthCredential(
-		existing.Configuration.UpstreamAuth,
-		updates.Configuration.UpstreamAuth,
-	)
-
-	// Rollout bookkeeping, not caller-supplied config. The repository replaces the whole
-	// configuration document, so without this any unrelated proxy edit would clear a
-	// partial rollout and make it read as converged again. nil means "not specified";
-	// the auth sync passes a non-nil (possibly empty) slice to set or clear it.
-	if updates.Configuration.AuthRolloutPendingGateways == nil {
-		updates.Configuration.AuthRolloutPendingGateways = existing.Configuration.AuthRolloutPendingGateways
+		// Rollout bookkeeping, not caller-supplied config. The repository replaces the whole
+		// configuration document, so without this any unrelated proxy edit would clear a
+		// partial rollout and make it read as converged again. nil means "not specified";
+		// the auth sync passes a non-nil (possibly empty) slice to set or clear it.
+		if updates.Configuration.AuthRolloutPendingGateways == nil {
+			updates.Configuration.AuthRolloutPendingGateways = existing.Configuration.AuthRolloutPendingGateways
+		}
 	}
 
 	// Update proxy; the repository stores a new upstream auth value in the secret store.
@@ -314,6 +324,15 @@ func (s *LLMProxyService) deleteProxy(ctx context.Context, proxyID, ouID, projec
 	if projectUUID != "" && proxy.ProjectUUID.String() != projectUUID {
 		return gwerr.ErrLLMProxyNotFound
 	}
+	imported := proxy.Imported()
+	if imported {
+		if deploymentService == nil {
+			return errors.New("deleting an imported proxy needs the deployment service")
+		}
+		if err := requireImportUndeployed(ctx, deploymentService.deploymentRepo, ouID, proxy.UUID); err != nil {
+			return err
+		}
+	}
 	if deploymentService == nil {
 		return proxyDeleteError(s.proxyRepo.DeleteInProject(ctx, proxyID, ouID, proxy.ProjectUUID.String()))
 	}
@@ -321,6 +340,15 @@ func (s *LLMProxyService) deleteProxy(ctx context.Context, proxyID, ouID, projec
 	// transaction.
 	ref := proxyPlacement(proxy, proxyID, ouID, uuid.Nil).ArtifactRef
 	return proxyDeleteError(deploymentService.tx(ctx, func(tx *gorm.DB) error {
+		if imported {
+			// A push can record the import as deployed after the check above; the importer writes its rows under this lock.
+			if err := deploymentService.deploymentRepo.LockStatusRows(ctx, tx, ouID, []uuid.UUID{proxy.UUID}); err != nil {
+				return err
+			}
+			if err := requireImportUndeployed(ctx, deploymentService.deploymentRepo.WithTx(tx), ouID, proxy.UUID); err != nil {
+				return err
+			}
+		}
 		events, err := deploymentService.core.PrepareDelete(ctx, tx, ref)
 		if err != nil {
 			return err
@@ -333,6 +361,9 @@ func (s *LLMProxyService) deleteProxy(ctx context.Context, proxyID, ouID, projec
 }
 
 func proxyDeleteError(err error) error {
+	if errors.Is(err, gwerr.ErrArtifactDeployed) {
+		return err
+	}
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return gwerr.ErrLLMProxyNotFound
 	}

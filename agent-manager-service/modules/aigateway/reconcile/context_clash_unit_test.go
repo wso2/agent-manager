@@ -138,6 +138,7 @@ func clashRepo(otherContext string) (*gwrepomocks.DeploymentRepositoryMock, *int
 	deployID := uuid.New()
 	starts := 0
 	repo := &gwrepomocks.DeploymentRepositoryMock{
+		IsImportedFunc: func(context.Context, *gorm.DB, string, uuid.UUID) (bool, error) { return false, nil },
 		ListForGatewaySyncFunc: func(context.Context, string, string) ([]gwmodels.GatewaySyncRow, error) {
 			return []gwmodels.GatewaySyncRow{{
 				ArtifactRef: gwmodels.ArtifactRef{ArtifactUUID: other}, DeploymentID: deployID.String(),

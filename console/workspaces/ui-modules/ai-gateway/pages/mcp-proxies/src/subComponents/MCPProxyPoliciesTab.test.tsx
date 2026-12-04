@@ -79,7 +79,7 @@ const rateLimit = {
 };
 const pii = { name: "pii-mask", version: "v2", displayName: "PII mask", params: {} };
 
-const renderTab = () =>
+const renderTab = (readOnly = false) =>
   render(
     <MCPProxyPoliciesTab
       config={{ id: "primary", policies: [rateLimit, acl, pii] } as unknown as MCPEndpointConfig}
@@ -87,6 +87,7 @@ const renderTab = () =>
       orgName="acme"
       onUpdate={onUpdate}
       isUpdating={false}
+      readOnly={readOnly}
     />,
   );
 
@@ -183,5 +184,22 @@ describe("MCPProxyPoliciesTab", () => {
     expect(hoisted.section!.readOnly).toBe(true);
     fireEvent.click(screen.getByText("Rate limit"));
     expect(onUpdate).not.toHaveBeenCalled();
+  });
+
+  const managed =
+    "Policies are managed by the gateway that created this MCP server and are read-only here.";
+
+  it("locks the policies of a server created on a gateway", () => {
+    renderTab(true);
+
+    expect(screen.getByText(managed)).toBeInTheDocument();
+    expect(hoisted.section!.readOnly).toBe(true);
+  });
+
+  it("leaves the policies editable when the server is not from a gateway", () => {
+    renderTab(false);
+
+    expect(screen.queryByText(managed)).not.toBeInTheDocument();
+    expect(hoisted.section!.readOnly).toBe(false);
   });
 });

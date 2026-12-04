@@ -274,6 +274,9 @@ func (c *llmController) UpdateLLMProviderTemplate(w http.ResponseWriter, r *http
 
 	updated, err := c.templateService.Update(ouID, templateID, modelTemplate)
 	if err != nil {
+		if writeArtifactGuardError(w, err) {
+			return
+		}
 		switch {
 		case errors.Is(err, gwerr.ErrSystemTemplateImmutable):
 			httpx.WriteErrorResponse(w, http.StatusForbidden, "System templates cannot be modified")
@@ -697,6 +700,9 @@ func (c *llmController) UpdateLLMProvider(w http.ResponseWriter, r *http.Request
 		log.Info("UpdateLLMProvider: updating and syncing deployments to gateways", "ouID", ouID, "gatewayCount", len(req.Gateways))
 		resp, err := c.providerService.UpdateAndSync(ctx, providerID, ouID, provider, req.Gateways, c.deploymentService)
 		if err != nil {
+			if writeArtifactGuardError(w, err) {
+				return
+			}
 			switch {
 			case errors.Is(err, gwerr.ErrLLMProviderExists):
 				log.Warn("UpdateLLMProvider: provider name and version already exist", "ouID", ouID, "providerID", providerID)
@@ -755,6 +761,9 @@ func (c *llmController) UpdateLLMProvider(w http.ResponseWriter, r *http.Request
 		var err error
 		updated, err = c.providerService.Update(ctx, providerID, ouID, provider)
 		if err != nil {
+			if writeArtifactGuardError(w, err) {
+				return
+			}
 			switch {
 			case errors.Is(err, gwerr.ErrLLMProviderExists):
 				log.Warn("UpdateLLMProvider: provider name and version already exist", "ouID", ouID, "providerID", providerID)
@@ -788,8 +797,9 @@ func (c *llmController) UpdateLLMProvider(w http.ResponseWriter, r *http.Request
 	// still carries the old default, so an unconditional sync would redeploy the whole
 	// fleet on the next unrelated edit (name, description, policy) to any such provider.
 	// Detached and best-effort, the way MCP proxy edits refresh their dependents: the
-	// provider update has already succeeded and must not be failed by this.
-	if gwsvc.ProviderAuthHeadersChanged(existing, updated) {
+	// provider update has already succeeded and must not be failed by this. An import's
+	// settings change only by a push, which syncs its dependents itself.
+	if !updated.Imported() && gwsvc.ProviderAuthHeadersChanged(existing, updated) {
 		// Detached from the request: the response is about to be written, so the request
 		// context is cancelled before the sync gets far. It keeps the request's values
 		// (trace and tenant metadata) so the minting it may do is still attributable.
@@ -836,6 +846,9 @@ func (c *llmController) DeleteLLMProvider(w http.ResponseWriter, r *http.Request
 	}
 
 	if err := c.providerService.Delete(ctx, providerID, ouID, c.deploymentService); err != nil {
+		if writeArtifactGuardError(w, err) {
+			return
+		}
 		switch {
 		case errors.Is(err, gwerr.ErrLLMProviderNotFound):
 			log.Warn("DeleteLLMProvider: provider not found", "ouID", ouID, "providerID", providerID)

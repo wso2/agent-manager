@@ -46,6 +46,11 @@ type ArtifactRepository interface {
 	GetByUUID(artifactUUID, orgUUID string) (*gwmodels.Artifact, error)
 	ListByHandlePrefix(ctx context.Context, kinds []string, handlePrefix, orgUUID string) ([]*gwmodels.Artifact, error)
 	CountByKindAndOrg(kind, orgUUID string) (int, error)
+	// MarkImported sets the origin of the artifacts of ouID among ids to gateway_api.
+	MarkImported(tx *gorm.DB, ouID string, ids ...uuid.UUID) error
+	// NameVersionTaken reports whether an artifact of any kind in the organization holds the name and version, other
+	// than the one with the id except, when it is set.
+	NameVersionTaken(ouID, name, version string, except *uuid.UUID) (bool, error)
 	// WithTx returns the repository bound to tx.
 	WithTx(tx *gorm.DB) ArtifactRepository
 }
@@ -72,6 +77,9 @@ func (r *ArtifactRepo) Create(tx *gorm.DB, artifact *gwmodels.Artifact) error {
 	now := dbx.Now()
 	artifact.CreatedAt = now
 	artifact.UpdatedAt = now
+	if artifact.Origin == "" {
+		artifact.Origin = gwmodels.OriginControlPlane
+	}
 	return tx.Create(artifact).Error
 }
 
@@ -159,7 +167,31 @@ func (r *ArtifactRepo) Exists(kind, handle, orgUUID string) (bool, error) {
 	return count > 0, nil
 }
 
-// ListExisting returns the artifacts of ouID among uuids, and the LLM proxies among llmProxyHandles.
+// MarkImported sets the origin of the artifacts of ouID among ids to gateway_api.
+func (r *ArtifactRepo) MarkImported(tx *gorm.DB, ouID string, ids ...uuid.UUID) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	return tx.Model(&gwmodels.Artifact{}).
+		Where("org_id = ? AND id IN ?", ouID, ids).
+		Update("origin", gwmodels.OriginGatewayAPI).Error
+}
+
+// NameVersionTaken reports whether an artifact of the organization holds the name and version, ignoring except.
+func (r *ArtifactRepo) NameVersionTaken(ouID, name, version string, except *uuid.UUID) (bool, error) {
+	q := r.db.Model(&gwmodels.Artifact{}).Where("org_id = ? AND name = ? AND version = ?", ouID, name, version)
+	if except != nil {
+		q = q.Where("id <> ?", *except)
+	}
+	var count int64
+	if err := q.Count(&count).Error; err != nil {
+		return false, fmt.Errorf("failed to check the artifact name: %w", err)
+	}
+	return count > 0, nil
+}
+
+// ListExisting returns the artifacts of ouID among uuids, and the LLM proxies among llmProxyHandles. Imports are
+// left out: the gateway that created one never asks AMP whether to keep it.
 func (r *ArtifactRepo) ListExisting(
 	ctx context.Context, ouID string, uuids []uuid.UUID, llmProxyHandles []string,
 ) ([]gwmodels.ArtifactRef, error) {
@@ -176,6 +208,7 @@ func (r *ArtifactRepo) ListExisting(
 	err := r.db.WithContext(ctx).
 		Select("id", "org_id", "kind", "handle").
 		Where("org_id = ? AND (id IN ? OR (kind = ? AND handle IN ?))", ouID, uuids, gwmodels.KindLLMProxy, llmProxyHandles).
+		Where("origin <> ?", gwmodels.OriginGatewayAPI).
 		Find(&artifacts).Error
 	if err != nil {
 		return nil, fmt.Errorf("failed to list existing artifacts: %w", err)

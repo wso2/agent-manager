@@ -86,6 +86,8 @@ type MCPProxyDeploymentSpec struct {
 type MCPProxyUpstream struct {
 	URL string `yaml:"url,omitempty" json:"url,omitempty"`
 	Ref string `yaml:"ref,omitempty" json:"ref,omitempty"`
+	// Auth is read from a gateway's own MCP proxy; AMP renders its credential as a policy instead.
+	Auth *gwmodels.UpstreamAuth `yaml:"auth,omitempty" json:"auth,omitempty"`
 }
 
 // deployMCPArtifact deploys one (endpoint, environment) artifact, saved in its binding in tx, on gateway, or, with
@@ -149,7 +151,7 @@ func buildMCPProxyEnvArtifact(source *gwmodels.MCPProxy, endpoint *gwmodels.MCPP
 	// The gateway display name only; the artifacts row keeps the handle as its name, which keeps
 	// uq_artifact_name_version_ou_id apart from the proxy's own row and its other environments.
 	var displayArtifact *gwmodels.Artifact
-	if source.ProjectUUID != nil {
+	if servedUnderProject(source) {
 		gatewayContext := mcpGatewayContext(source, "")
 		contextPath = &gatewayContext
 		displayArtifact = &gwmodels.Artifact{

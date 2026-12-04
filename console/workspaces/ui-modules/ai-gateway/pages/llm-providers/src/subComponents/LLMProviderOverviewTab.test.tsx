@@ -45,6 +45,7 @@ vi.mock("@agent-management-platform/shared-component", async (importOriginal) =>
 
 import type { LLMProviderResponse } from "@agent-management-platform/types";
 import { makeProvider, renderWithProviders } from "../__test__/renderWithProviders";
+import { GATEWAY_MANAGED_MESSAGES } from "../utils/gatewayManaged";
 import { LLMProviderOverviewTab, type LLMProviderOverviewTabProps } from "./LLMProviderOverviewTab";
 
 const onUpdate = vi.fn();
@@ -134,7 +135,7 @@ describe("LLMProviderOverviewTab", () => {
     expect(screen.getByText("Staging · Failed")).toBeInTheDocument();
     // gw-3 has no environment and gw-gone is not in the gateway list.
     expect(screen.getAllByText("Unmapped")).toHaveLength(2);
-    expect(screen.getByDisplayValue("https://prod.example.com/openai")).toBeInTheDocument();
+    expect(screen.getByDisplayValue("https://prod.example.com/openai")).toBeEnabled();
     expect(screen.queryByDisplayValue(/gw-2/)).not.toBeInTheDocument();
   });
 
@@ -196,6 +197,39 @@ describe("LLMProviderOverviewTab", () => {
       expect(screen.getByDisplayValue("https://gw-1.example.com/openai")).toBeInTheDocument();
       expect(screen.queryByRole("button", { name: "Generate API key" })).not.toBeInTheDocument();
       expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
+    });
+  });
+
+  describe("a provider created on a gateway", () => {
+    beforeEach(() => {
+      hoisted.gateways = { data: { gateways: [gateway("gw-1", "Production")] }, isLoading: false };
+      hoisted.deployments = { data: [{ gatewayId: "gw-1", status: "DEPLOYED" }], isLoading: false };
+    });
+
+    it("keeps the OpenAPI definition read-only but downloadable", () => {
+      renderTab(makeProvider({ gateways: ["gw-1"], readOnly: true }), {
+        readOnly: true,
+        openapiSpecUrl: "https://specs.example.com/openai.yaml",
+      });
+      const notice = screen.getByText(GATEWAY_MANAGED_MESSAGES.provider);
+      expect(notice.compareDocumentPosition(screen.getByText("Context")))
+        .toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+      expect(screen.getByPlaceholderText("https://example.com/openapi.json")).toBeDisabled();
+      expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
+      expect(screen.queryByText(/Click Save to/)).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Download" })).toBeEnabled();
+    });
+
+    it("shows its invoke URLs read-only and still generates API keys", () => {
+      renderTab(makeProvider({ gateways: ["gw-1"], readOnly: true }), { readOnly: true });
+      expect(screen.getByDisplayValue("https://gw-1.example.com/openai")).toBeDisabled();
+      expect(screen.getByRole("button", { name: "Generate API key" })).toBeEnabled();
+    });
+
+    it("offers no deploy shortcut when it is not deployed", () => {
+      renderTab(makeProvider({ gateways: [], readOnly: true }), { readOnly: true });
+      expect(screen.getByText("Not deployed")).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Deploy to a gateway" })).not.toBeInTheDocument();
     });
   });
 

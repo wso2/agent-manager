@@ -208,6 +208,9 @@ func (s *LLMProxyDeploymentService) UndeployLLMProxyDeployment(ctx context.Conte
 		slog.Warn("LLMProxyDeploymentService.UndeployLLMProxyDeployment: proxy not found", "proxyID", proxyID)
 		return nil, gwerr.ErrLLMProxyNotFound
 	}
+	if proxy.Imported() {
+		return nil, gwerr.ErrArtifactReadOnly
+	}
 
 	// Get deployment
 	slog.Info("LLMProxyDeploymentService.UndeployLLMProxyDeployment: getting deployment", "proxyID", proxyID, "deploymentID", deploymentID)
@@ -261,6 +264,9 @@ func (s *LLMProxyDeploymentService) RestoreLLMProxyDeployment(proxyID, deploymen
 	}
 	if proxy == nil {
 		return nil, gwerr.ErrLLMProxyNotFound
+	}
+	if proxy.Imported() {
+		return nil, gwerr.ErrArtifactReadOnly
 	}
 
 	deployment, err := getRestorableDeployment(s.deploymentRepo, deploymentID, proxy.UUID.String(), ouID)
@@ -397,6 +403,9 @@ func (s *LLMProxyDeploymentService) SyncPlacement(
 	if err != nil {
 		return nil, nil, err
 	}
+	if proxy.Imported() {
+		return nil, nil, gwerr.ErrArtifactReadOnly
+	}
 	current, err := s.deploymentRepo.PlacedGateways(ctx, ouID, proxy.UUID)
 	if err != nil {
 		return nil, nil, fmt.Errorf("failed to list the gateways the proxy is placed on: %w", err)
@@ -476,6 +485,21 @@ func (s *LLMProxyDeploymentService) PlacedGatewaysOfProxy(ctx context.Context, p
 		return nil, err
 	}
 	return s.deploymentRepo.PlacedGateways(ctx, ouID, proxy.UUID)
+}
+
+// RequireImportPlacement is gwerr.ErrArtifactReadOnly when gateways would move an imported proxy off the gateways it
+// is placed on; a list that echoes the placement passes.
+func (s *LLMProxyDeploymentService) RequireImportPlacement(
+	ctx context.Context, ouID string, proxy *gwmodels.LLMProxy, gateways []string,
+) error {
+	placed, err := importPlacedGateways(ctx, s.deploymentRepo, ouID, proxy.UUID)
+	if err != nil {
+		return err
+	}
+	if !sameGateways(gateways, placed) {
+		return gwerr.ErrArtifactReadOnly
+	}
+	return nil
 }
 
 // UndeployEverywhere undeploys the proxy from every gateway it is placed on, whatever the placement's status, in one

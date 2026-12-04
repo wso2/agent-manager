@@ -308,4 +308,53 @@ describe("MCPProxySecurityTab with OAuth security", () => {
     expect(props.tools).toEqual(["search", "delete_repo"]);
     expect([...(props.blockedTools as Set<string>)]).toEqual(["delete_repo"]);
   });
+
+  describe("for a server created on a gateway", () => {
+    const managed =
+      "Security settings are managed by the gateway that created this MCP server and are read-only here.";
+
+    it("locks API key security", () => {
+      renderTab(apiKeyConfig, { readOnly: true });
+
+      expect(screen.getByText(managed)).toBeInTheDocument();
+      expect(screen.getByLabelText("Header Key")).toBeDisabled();
+      expect(screen.getAllByRole("combobox")[0]).toHaveAttribute("aria-disabled", "true");
+      expect(screen.getAllByRole("combobox")[1]).toHaveAttribute("aria-disabled", "true");
+      expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
+    });
+
+    it("locks scope assignment and hides scope actions", () => {
+      renderTab(identityConfig, { readOnly: true });
+
+      expect(screen.getByText(managed)).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Create scope" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
+      screen
+        .getAllByPlaceholderText("Assign scopes...")
+        .forEach((input) => expect(input).toBeDisabled());
+      fireEvent.click(screen.getByRole("tab", { name: "Scopes" }));
+      expect(screen.queryByRole("button", { name: "Delete scope" })).not.toBeInTheDocument();
+      expect(screen.queryByText("create scope drawer")).not.toBeInTheDocument();
+    });
+
+    it("leaves security editable when the server is not from a gateway", () => {
+      renderTab(apiKeyConfig, { readOnly: false });
+
+      expect(screen.queryByText(managed)).not.toBeInTheDocument();
+      expect(screen.getByLabelText("Header Key")).toBeEnabled();
+      expect(screen.getAllByRole("combobox")[0]).not.toHaveAttribute("aria-disabled", "true");
+      expect(screen.getAllByRole("combobox")[1]).not.toHaveAttribute("aria-disabled", "true");
+    });
+
+    it("leaves scope actions available when the server is not from a gateway", () => {
+      renderTab(identityConfig, { readOnly: false });
+
+      expect(screen.getByRole("button", { name: "Create scope" })).toBeInTheDocument();
+      screen
+        .getAllByPlaceholderText("Assign scopes...")
+        .forEach((input) => expect(input).toBeEnabled());
+      fireEvent.click(screen.getByRole("tab", { name: "Scopes" }));
+      expect(screen.getAllByRole("button", { name: "Delete scope" }).length).toBeGreaterThan(0);
+    });
+  });
 });

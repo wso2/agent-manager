@@ -261,7 +261,7 @@ func TestMCPProxyDelete_CleansThunderResourceServers(t *testing.T) {
 
 	proxyRepo := &gwrepomocks.MCPProxyRepositoryMock{
 		GetByHandleFunc: func(_ context.Context, handle, _ string) (*gwmodels.MCPProxy, error) { return proxy, nil },
-		DeleteFunc:      func(_ context.Context, _, _ string) error { return nil },
+		DeleteFunc:      func(_ context.Context, _ *gorm.DB, _, _ string) error { return nil },
 	}
 	endpointRepo := &gwrepomocks.MCPProxyEndpointRepositoryMock{
 		ListEndpointEnvironmentsByProxyFunc: func(_ context.Context, _ uuid.UUID) ([]gwmodels.MCPProxyEndpointEnvironment, error) {
@@ -337,7 +337,7 @@ func TestMCPProxyDelete_CleanupSurvivesResolverError(t *testing.T) {
 
 	proxyRepo := &gwrepomocks.MCPProxyRepositoryMock{
 		GetByHandleFunc: func(_ context.Context, _, _ string) (*gwmodels.MCPProxy, error) { return proxy, nil },
-		DeleteFunc:      func(_ context.Context, _, _ string) error { return nil },
+		DeleteFunc:      func(_ context.Context, _ *gorm.DB, _, _ string) error { return nil },
 	}
 	endpointRepo := &gwrepomocks.MCPProxyEndpointRepositoryMock{
 		ListEndpointEnvironmentsByProxyFunc: func(_ context.Context, _ uuid.UUID) ([]gwmodels.MCPProxyEndpointEnvironment, error) {
@@ -1655,4 +1655,15 @@ func TestValidateMCPEndpointPlacement_RefusesIdentityOnSelfHosted(t *testing.T) 
 			assert.ErrorContains(t, err, selfHosted.Name)
 		})
 	}
+}
+
+func TestConvertModelMCPProxy_CarriesOrigin(t *testing.T) {
+	imported := &gwmodels.MCPProxy{Artifact: &gwmodels.Artifact{Origin: gwmodels.OriginGatewayAPI}}
+	assert.Equal(t, gwmodels.OriginGatewayAPI, convertModelMCPProxyToSpec(imported).Origin)
+	assert.Equal(t, gwmodels.OriginGatewayAPI, convertModelMCPProxyToListItem(imported).Origin)
+
+	// No joined artifact reads as Agent Manager's own.
+	bare := &gwmodels.MCPProxy{}
+	assert.Equal(t, gwmodels.OriginControlPlane, convertModelMCPProxyToSpec(bare).Origin)
+	assert.Equal(t, gwmodels.OriginControlPlane, convertModelMCPProxyToListItem(bare).Origin)
 }

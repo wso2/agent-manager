@@ -50,7 +50,8 @@ import {
   type MCPProxyPolicy,
   INPUT_LIMITS,
 } from "@agent-management-platform/types";
-import { TextInput } from "@agent-management-platform/views";
+import { GatewayManagedNotice, TextInput } from "@agent-management-platform/views";
+import { GATEWAY_MANAGED_MESSAGES } from "../utils/gatewayManaged";
 import { useUnsavedChangesGuard } from "@agent-management-platform/shared-component";
 import { useResourceAccess } from "@agent-management-platform/feature-management";
 import { REWRITE_POLICY_NAME } from "../constants";
@@ -346,6 +347,8 @@ export type MCPProxyRewriteTabProps = {
   isLoading?: boolean;
   onUpdate: (fields: Partial<MCPEndpointConfig>) => Promise<MCPProxy>;
   isUpdating: boolean;
+  /** Server was created on a gateway; its URL rewriting is managed there. */
+  readOnly?: boolean;
 };
 
 export function MCPProxyRewriteTab({
@@ -355,8 +358,10 @@ export function MCPProxyRewriteTab({
   isLoading = false,
   onUpdate,
   isUpdating,
+  readOnly = false,
 }: MCPProxyRewriteTabProps) {
   const { canWrite } = useResourceAccess("mcp_server");
+  const locked = !canWrite || readOnly;
   const lastSavedRef = useRef<{
     enabled: boolean;
     state: RewriteState;
@@ -439,7 +444,7 @@ export function MCPProxyRewriteTab({
   }, [enabled, state, savedVersion]);
 
   // Read-only users have no Save/Discard, so their edits must never trap navigation.
-  useUnsavedChangesGuard(canWrite && isDirty);
+  useUnsavedChangesGuard(!locked && isDirty);
   const updateTool = useCallback(
     (backendId: string, patch: Partial<ToolEntry>) => {
       setState((prev) => ({
@@ -578,6 +583,7 @@ export function MCPProxyRewriteTab({
 
   return (
     <Stack spacing={2}>
+      {readOnly && <GatewayManagedNotice message={GATEWAY_MANAGED_MESSAGES.rewrite} />}
       <Stack
         direction="row"
         alignItems="center"
@@ -600,7 +606,7 @@ export function MCPProxyRewriteTab({
           <Switch
             checked={enabled}
             onChange={(_, checked) => setEnabled(checked)}
-            disabled={isUpdating || !canWrite}
+            disabled={isUpdating || locked}
           />
         </Stack>
       </Stack>
@@ -696,7 +702,7 @@ export function MCPProxyRewriteTab({
               onChangeTool={updateTool}
               onChangeResource={updateResource}
               onChangePrompt={updatePrompt}
-              disabled={!canWrite}
+              disabled={locked}
             />
           ) : (
             <Stack
@@ -730,7 +736,7 @@ export function MCPProxyRewriteTab({
             </Alert>
           )}
         </Collapse>
-        {canWrite && (
+        {!locked && (
         <Stack direction="row" spacing={1.5} justifyContent="flex-end">
           <Button
             variant="outlined"

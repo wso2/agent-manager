@@ -28,6 +28,8 @@ import {
   useUnsavedChangesGuard,
 } from "@agent-management-platform/shared-component";
 import { Alert, Button, Collapse, Skeleton, Stack } from "@wso2/oxygen-ui";
+import { GatewayManagedNotice } from "@agent-management-platform/views";
+import { GATEWAY_MANAGED_MESSAGES } from "../utils/gatewayManaged";
 import { useResourceAccess } from "@agent-management-platform/feature-management";
 import { requestedGatewayStatuses } from "./gatewayDeploymentStatus";
 
@@ -38,6 +40,8 @@ export type LLMProviderDeploymentTabProps = {
   isLoading?: boolean;
   onUpdate: (fields: UpdateLLMProviderRequest) => Promise<LLMProviderResponse>;
   isUpdating: boolean;
+  /** Provider was created on a gateway; its runtime settings are managed there. */
+  readOnly?: boolean;
 };
 
 const sameGatewaySet = (a: string[], b: string[]): boolean => {
@@ -53,8 +57,10 @@ export function LLMProviderDeploymentTab({
   isLoading = false,
   onUpdate,
   isUpdating,
+  readOnly = false,
 }: LLMProviderDeploymentTabProps) {
   const { canWrite } = useResourceAccess("llm_provider");
+  const locked = !canWrite || readOnly;
   const seededRef = useRef<{ uuid: string; gateways: string[] } | null>(null);
   const [selectedGatewayIds, setSelectedGatewayIds] = useState<string[]>([]);
   const [isSelectionValid, setIsSelectionValid] = useState(true);
@@ -188,6 +194,9 @@ export function LLMProviderDeploymentTab({
 
   return (
     <Stack spacing={2}>
+      {readOnly && (
+        <GatewayManagedNotice message={GATEWAY_MANAGED_MESSAGES.deployment} />
+      )}
       <EnvironmentGatewaySelector
         orgId={orgName ?? ""}
         value={selectedGatewayIds}
@@ -195,7 +204,7 @@ export function LLMProviderDeploymentTab({
         lockedGatewayIds={lockedGatewayIds}
         gatewayStatuses={gatewayStatuses}
         onValidityChange={setIsSelectionValid}
-        disabled={isUpdating || !canWrite}
+        disabled={isUpdating || locked}
       />
       <Stack spacing={1.5} width="100%">
         <Collapse in={!!status} timeout={300}>
@@ -209,7 +218,7 @@ export function LLMProviderDeploymentTab({
             </Alert>
           )}
         </Collapse>
-        {canWrite && (
+        {!locked && (
         <Stack direction="row" spacing={1.5} justifyContent="flex-end">
           <Button
             variant="outlined"

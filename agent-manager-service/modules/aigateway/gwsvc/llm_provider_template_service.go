@@ -194,18 +194,30 @@ func (s *LLMProviderTemplateService) Update(ouID, templateID string, updates *gw
 		return nil, gwerr.ErrSystemTemplateImmutable
 	}
 
-	// Set metadata for update
-	updates.Handle = templateID
-	updates.OUID = ouID
-	updates.IsSystem = false // Ensure user templates remain non-system
-
-	// Serialize configuration
-	if err := s.serializeConfiguration(updates); err != nil {
-		return nil, fmt.Errorf("failed to serialize configuration: %w", err)
+	stored, err := s.templateRepo.GetByHandle(templateID, ouID)
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, gwerr.ErrLLMProviderTemplateNotFound
+		}
+		return nil, fmt.Errorf("failed to get template: %w", err)
 	}
 
-	// Update template
-	if err := s.templateRepo.Update(updates); err != nil {
+	if stored.Imported() {
+		// A gateway owns everything but the description.
+		err = s.templateRepo.UpdateDescription(templateID, ouID, updates.Description)
+	} else {
+		// Set metadata for update
+		updates.Handle = templateID
+		updates.OUID = ouID
+		updates.IsSystem = false // Ensure user templates remain non-system
+
+		// Serialize configuration
+		if err = s.serializeConfiguration(updates); err != nil {
+			return nil, fmt.Errorf("failed to serialize configuration: %w", err)
+		}
+		err = s.templateRepo.Update(updates)
+	}
+	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, gwerr.ErrLLMProviderTemplateNotFound
 		}

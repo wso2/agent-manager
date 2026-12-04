@@ -51,6 +51,8 @@ import {
   type ParameterValues,
   useUnsavedChangesGuard,
 } from "@agent-management-platform/shared-component";
+import { GatewayManagedNotice } from "@agent-management-platform/views";
+import { GATEWAY_MANAGED_MESSAGES } from "../utils/gatewayManaged";
 import { useResourceAccess } from "@agent-management-platform/feature-management";
 import { useOpenApiSpec } from "../hooks/useOpenApiSpec";
 import {
@@ -114,6 +116,8 @@ export type LLMProviderGuardrailsTabProps = {
   error?: Error | null;
   onUpdate: (fields: UpdateLLMProviderRequest) => Promise<LLMProviderResponse>;
   isUpdating: boolean;
+  /** Provider was created on a gateway; its runtime settings are managed there. */
+  readOnly?: boolean;
 };
 
 export function LLMProviderGuardrailsTab({
@@ -123,8 +127,10 @@ export function LLMProviderGuardrailsTab({
   error: providerError = null,
   onUpdate,
   isUpdating,
+  readOnly = false,
 }: LLMProviderGuardrailsTabProps) {
   const { canWrite } = useResourceAccess("llm_provider");
+  const locked = !canWrite || readOnly;
   const { orgId } = useParams<{ orgId: string }>();
   const { data: catalogData } = useLLMPoliciesCatalog(
     orgId,
@@ -452,6 +458,9 @@ export function LLMProviderGuardrailsTab({
     <Box sx={{ display: "flex", flexDirection: "column", height: "100%" }}>
       <Box sx={{ flex: 1, overflowY: "auto", pb: 2 }}>
         <Stack spacing={3}>
+          {readOnly && (
+            <GatewayManagedNotice message={GATEWAY_MANAGED_MESSAGES.guardrails} />
+          )}
           {providerError && (
             <Alert severity="error" sx={{ width: "100%" }}>
               {providerError instanceof Error
@@ -490,17 +499,17 @@ export function LLMProviderGuardrailsTab({
                     label={`${getDisplayName(entry.policy)} (${formatPolicyVersion(entry.policy.version)})`}
                     color="warning"
                     variant="outlined"
-                    onClick={canWrite ? () => handleOpenEditDrawer(entry) : undefined}
+                    onClick={!locked ? () => handleOpenEditDrawer(entry) : undefined}
                     onDelete={
-                      canWrite
+                      !locked
                         ? () => handleRemoveGuardrail(entry.policyIndex, entry.pathIndex)
                         : undefined
                     }
                     disabled={isUpdating}
-                    sx={{ cursor: canWrite ? "pointer" : undefined }}
+                    sx={{ cursor: !locked ? "pointer" : undefined }}
                   />
                 ))}
-                {canWrite && (
+                {!locked && (
                 <Button
                   variant="contained"
                   size="small"
@@ -610,10 +619,10 @@ export function LLMProviderGuardrailsTab({
                                     color="warning"
                                     variant="outlined"
                                     onClick={
-                                      canWrite ? () => handleOpenEditDrawer(entry) : undefined
+                                      !locked ? () => handleOpenEditDrawer(entry) : undefined
                                     }
                                     onDelete={
-                                      canWrite
+                                      !locked
                                         ? () =>
                                             handleRemoveGuardrail(
                                               entry.policyIndex,
@@ -622,12 +631,12 @@ export function LLMProviderGuardrailsTab({
                                         : undefined
                                     }
                                     disabled={isUpdating}
-                                    sx={{ cursor: canWrite ? "pointer" : undefined }}
+                                    sx={{ cursor: !locked ? "pointer" : undefined }}
                                   />
                                 ))
                               )}
                             </Stack>
-                            {canWrite && (
+                            {!locked && (
                             <Button
                               variant="outlined"
                               size="small"
@@ -667,7 +676,7 @@ export function LLMProviderGuardrailsTab({
         </Stack>
       </Box>
 
-      {canWrite && (
+      {!locked && (
       <>
       <Divider />
       <Stack direction="row" spacing={1.5} justifyContent="flex-end" sx={{ pt: 2 }}>
@@ -690,7 +699,7 @@ export function LLMProviderGuardrailsTab({
       )}
 
       <PolicySelectorDrawer
-        open={canWrite && drawerOpen}
+        open={!locked && drawerOpen}
         onClose={handleCloseDrawer}
         onSubmit={handleDrawerSubmit}
         providerId={providerData?.uuid}

@@ -71,6 +71,7 @@ func TestDelete_AlreadyUndeployedProviderBroadcastsCanonicalUUID(t *testing.T) {
 		PlacedGatewaysFunc: func(_ context.Context, _ string, _ uuid.UUID) ([]string, error) {
 			return nil, nil
 		},
+		IsImportedFunc: notImported,
 		DeleteEventGatewaysFunc: func(_ context.Context, ouID string, providerUUID uuid.UUID) ([]string, error) {
 			assert.Equal(t, created.UUID, providerUUID)
 			assert.Equal(t, "ou-acme", ouID)
@@ -231,6 +232,7 @@ func TestDelete_CompletesAfterCancellationFollowingSuccessfulUndeploy(t *testing
 		Status:       &deployed,
 	}
 	deploymentRepo := &gwrepomocks.DeploymentRepositoryMock{
+		IsImportedFunc: notImported,
 		DeleteEventGatewaysFunc: func(context.Context, string, uuid.UUID) ([]string, error) {
 			return []string{gatewayID.String()}, nil
 		},

@@ -102,7 +102,7 @@ const config = {
   policies: [otherPolicy],
 } as unknown as MCPEndpointConfig;
 
-const renderTab = (tabConfig: MCPEndpointConfig | undefined = config) =>
+const renderTab = (tabConfig: MCPEndpointConfig | undefined = config, readOnly = false) =>
   render(
     <MCPProxyManageToolsTab
       config={tabConfig}
@@ -110,6 +110,7 @@ const renderTab = (tabConfig: MCPEndpointConfig | undefined = config) =>
       orgName="acme"
       onUpdate={onUpdate}
       isUpdating={false}
+      readOnly={readOnly}
     />,
   );
 
@@ -253,5 +254,24 @@ describe("MCPProxyManageToolsTab", () => {
     renderTab();
 
     expect(screen.getByText("read only: true")).toBeInTheDocument();
+  });
+
+  const managed =
+    "Tools are managed by the gateway that created this MCP server and are read-only here.";
+
+  it("locks the tools of a server created on a gateway", () => {
+    renderTab(config, true);
+
+    expect(screen.getByText(managed)).toBeInTheDocument();
+    expect(screen.getByText("read only: true")).toBeInTheDocument();
+    expect(hoisted.panel!.readOnly).toBe(true);
+  });
+
+  it("leaves the tools editable when the server is not from a gateway", () => {
+    renderTab(config, false);
+
+    expect(screen.queryByText(managed)).not.toBeInTheDocument();
+    expect(screen.getByText("read only: false")).toBeInTheDocument();
+    expect(hoisted.panel!.readOnly).toBe(false);
   });
 });

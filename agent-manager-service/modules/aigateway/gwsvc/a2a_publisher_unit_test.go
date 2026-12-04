@@ -103,6 +103,7 @@ func newPublisherMocks(t *testing.T) *publisherMocks {
 		},
 	}
 	m.deployments = &gwrepomocks.DeploymentRepositoryMock{
+		IsImportedFunc: notImported,
 		WithTxFunc: func(tx *gorm.DB) gwrepo.DeploymentRepository {
 			assert.Same(t, txSentinel, tx)
 			return m.txDeployments

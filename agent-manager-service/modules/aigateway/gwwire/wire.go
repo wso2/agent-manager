@@ -64,6 +64,7 @@ var serviceProviderSet = wire.NewSet(
 	gwsvc.NewAgentAPIKeyService,
 	gwsvc.NewLLMProxyDeploymentService,
 	gwsvc.NewMCPProxyService,
+	gwsvc.NewArtifactImportService,
 	gwsvc.NewIdentityDirectory,
 	gwsvc.NewSubscriptionPlans,
 	gwsvc.NewSubscriptionArtifacts,

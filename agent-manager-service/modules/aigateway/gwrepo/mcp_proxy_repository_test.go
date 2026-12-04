@@ -46,7 +46,7 @@ func createMCPProxyForTest(t *testing.T, repo MCPProxyRepository, ou, handle str
 	require.NoError(t, db.GetDB().Transaction(func(tx *gorm.DB) error {
 		return repo.Create(ctx, tx, proxy, handle, handle, "v1", ou, projectUUID, projectName)
 	}))
-	t.Cleanup(func() { _ = repo.Delete(context.Background(), handle, ou) })
+	t.Cleanup(func() { _ = repo.Delete(context.Background(), db.GetDB(), handle, ou) })
 	return proxy
 }
 

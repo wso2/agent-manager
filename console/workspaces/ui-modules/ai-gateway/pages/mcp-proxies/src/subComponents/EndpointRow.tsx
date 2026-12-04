@@ -33,6 +33,8 @@ interface EndpointRowProps {
   environmentLabels: Map<string, string>;
   onRemove: () => void;
   onEdit?: () => void;
+  /** Locks Edit and Remove; the endpoint is managed elsewhere. */
+  disabled?: boolean;
 }
 
 export function EndpointRow({
@@ -40,6 +42,7 @@ export function EndpointRow({
   environmentLabels,
   onRemove,
   onEdit,
+  disabled = false,
 }: EndpointRowProps) {
   const toolCount = endpoint.fetchedInfo.tools?.length ?? 0;
   const resourceCount = endpoint.fetchedInfo.resources?.length ?? 0;
@@ -126,6 +129,7 @@ export function EndpointRow({
               <IconButton
                 size="small"
                 onClick={onEdit}
+                disabled={disabled}
                 aria-label="Edit endpoint"
               >
                 <Edit size={16} />
@@ -136,6 +140,7 @@ export function EndpointRow({
             <IconButton
               size="small"
               onClick={onRemove}
+              disabled={disabled}
               aria-label="Remove endpoint"
             >
               <Trash2 size={16} />

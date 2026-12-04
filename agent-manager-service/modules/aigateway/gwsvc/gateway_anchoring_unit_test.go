@@ -139,6 +139,7 @@ func TestAnchoring_MCPProxyUpdate(t *testing.T) {
 					return []string{both.UUID.String()}, nil
 				},
 				LockEnvironmentMappingFunc: mappedEverywhere,
+				IsImportedFunc:             notImported,
 				StartDeployFunc:            startDeployStub,
 			},
 			tx:                   sentinelTx,
@@ -187,6 +188,7 @@ func TestAnchoring_MCPProxyUpdate(t *testing.T) {
 					return nil, nil
 				},
 				LockEnvironmentMappingFunc: mappedEverywhere,
+				IsImportedFunc:             notImported,
 				StartDeployFunc:            startDeployStub,
 			},
 			tx:                   sentinelTx,
@@ -270,6 +272,7 @@ func newPinnedSaveFixture(t *testing.T, gatewaysInTx func(selfHosted, managed *g
 		deploymentRepo: &gwrepomocks.DeploymentRepositoryMock{
 			PlacedGatewaysFunc:         func(context.Context, string, uuid.UUID) ([]string, error) { return nil, nil },
 			LockEnvironmentMappingFunc: mappedEverywhere,
+			IsImportedFunc:             notImported,
 			StartDeployFunc:            startDeployStub,
 		},
 		tx:                   sentinelTx,
@@ -384,6 +387,7 @@ func TestMCPSaveLocksItsStatusRowsBeforeTheFirstEvent(t *testing.T) {
 				lockedArtifacts = artifactUUIDs
 				return nil
 			},
+			IsImportedFunc: notImported,
 			StartDeployFunc: func(ctx context.Context, tx *gorm.DB, p gwmodels.Placement, d *gwmodels.Deployment) error {
 				log = append(log, "start")
 				return startDeployStub(ctx, tx, p, d)
@@ -541,6 +545,7 @@ func TestDeployMCPProxyEndpoints_LocksGatewaysBeforeStatusRows(t *testing.T) {
 				return nil
 			},
 			LockEnvironmentMappingFunc: mappedEverywhere,
+			IsImportedFunc:             notImported,
 			StartDeployFunc:            startDeployStub,
 		},
 		tx:                   sentinelTx,

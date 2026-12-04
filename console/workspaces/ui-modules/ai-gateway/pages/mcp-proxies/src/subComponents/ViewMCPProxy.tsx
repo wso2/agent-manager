@@ -601,6 +601,7 @@ export function ViewMCPProxy() {
                       config={selectedConfig}
                       envChips={selectedEnvChips}
                       isLoading={isTabContentLoading}
+                      readOnly={Boolean(proxy?.readOnly)}
                     />
                   )}
                   {activeTabSlug === "connection" && (
@@ -610,6 +611,7 @@ export function ViewMCPProxy() {
                       isLoading={isTabContentLoading}
                       onUpdate={updateSelectedEndpointConfig}
                       isUpdating={updateMCPProxy.isPending}
+                      readOnly={Boolean(proxy?.readOnly)}
                     />
                   )}
                   {activeTabSlug === "manage-tools" && (
@@ -620,6 +622,7 @@ export function ViewMCPProxy() {
                       isLoading={isTabContentLoading}
                       onUpdate={updateSelectedEndpointConfig}
                       isUpdating={updateMCPProxy.isPending}
+                      readOnly={Boolean(proxy?.readOnly)}
                     />
                   )}
                   {activeTabSlug === "security" && (
@@ -635,6 +638,7 @@ export function ViewMCPProxy() {
                       onUpdate={updateSelectedEndpointConfig}
                       isUpdating={updateMCPProxy.isPending}
                       onDirtyChange={setHasUnsavedChanges}
+                      readOnly={Boolean(proxy?.readOnly)}
                     />
                   )}
                   {activeTabSlug === "rewrite" && (
@@ -645,6 +649,7 @@ export function ViewMCPProxy() {
                       isLoading={isTabContentLoading}
                       onUpdate={updateSelectedEndpointConfig}
                       isUpdating={updateMCPProxy.isPending}
+                      readOnly={Boolean(proxy?.readOnly)}
                     />
                   )}
                   {activeTabSlug === "subscription-plans" && proxy && (
@@ -653,6 +658,7 @@ export function ViewMCPProxy() {
                       orgName={orgId}
                       onSave={saveSubscriptionPlans}
                       isSaving={updateMCPProxy.isPending}
+                      readOnly={Boolean(proxy?.readOnly)}
                     />
                   )}
                   {activeTabSlug === "policies" && (
@@ -662,6 +668,7 @@ export function ViewMCPProxy() {
                       orgName={orgId}
                       onUpdate={updateSelectedEndpointConfig}
                       isUpdating={updateMCPProxy.isPending}
+                      readOnly={Boolean(proxy?.readOnly)}
                     />
                   )}
                 </Box>

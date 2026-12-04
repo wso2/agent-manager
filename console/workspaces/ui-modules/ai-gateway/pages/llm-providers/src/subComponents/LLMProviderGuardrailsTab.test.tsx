@@ -60,7 +60,12 @@ const onUpdate = vi.fn();
 
 const renderTab = (
   providerData: LLMProviderResponse | null | undefined,
-  { access = {} as Record<string, boolean>, error = null as Error | null, isLoading = false } = {},
+  {
+    access = {} as Record<string, boolean>,
+    error = null as Error | null,
+    isLoading = false,
+    readOnly = false,
+  } = {},
 ) =>
   renderWithProviders(
     <LLMProviderGuardrailsTab
@@ -69,6 +74,7 @@ const renderTab = (
       error={error}
       onUpdate={onUpdate}
       isUpdating={false}
+      readOnly={readOnly}
     />,
     { access },
   );
@@ -230,5 +236,23 @@ describe("LLMProviderGuardrailsTab", () => {
     );
     expect(screen.queryByText("Global Guardrails")).not.toBeInTheDocument();
     expect(container).not.toBeEmptyDOMElement();
+  });
+
+  const managed =
+    "Guardrails are managed by the gateway that created this provider and are read-only here.";
+
+  it("locks guardrails for a provider created on a gateway", () => {
+    renderTab(makeProvider({ policies: [globalPolicy] }), { readOnly: true });
+    expect(screen.getByText(managed)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Add guardrail" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByText("PII Masking (v1.0.0)"));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("leaves guardrails editable when the provider is not from a gateway", () => {
+    renderTab(makeProvider({ policies: [globalPolicy] }), { readOnly: false });
+    expect(screen.queryByText(managed)).not.toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "Add guardrail" }).length).toBeGreaterThan(0);
   });
 });

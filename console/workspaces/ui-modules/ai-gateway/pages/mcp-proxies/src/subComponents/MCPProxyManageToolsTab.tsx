@@ -31,8 +31,10 @@ import type {
   MCPProxyPolicy,
 } from "@agent-management-platform/types";
 import { Alert, Stack, Typography } from "@wso2/oxygen-ui";
+import { GatewayManagedNotice } from "@agent-management-platform/views";
 import { useResourceAccess } from "@agent-management-platform/feature-management";
 import { ACL_POLICY_NAME } from "../constants";
+import { GATEWAY_MANAGED_MESSAGES } from "../utils/gatewayManaged";
 import {
   CAPABILITY_SECTION_KEY,
   type CapabilityKind,
@@ -128,6 +130,8 @@ export type MCPProxyManageToolsTabProps = {
   isLoading?: boolean;
   onUpdate: (fields: Partial<MCPEndpointConfig>) => Promise<MCPProxy>;
   isUpdating: boolean;
+  /** Server was created on a gateway; its tools are managed there. */
+  readOnly?: boolean;
 };
 
 export function MCPProxyManageToolsTab({
@@ -137,8 +141,10 @@ export function MCPProxyManageToolsTab({
   isLoading = false,
   onUpdate,
   isUpdating,
+  readOnly = false,
 }: MCPProxyManageToolsTabProps) {
   const { canWrite } = useResourceAccess("mcp_server");
+  const locked = !canWrite || readOnly;
   const lastSavedRef = useRef<{
     mode: AccessControlMode;
     exceptionKeys: string[];
@@ -219,7 +225,7 @@ export function MCPProxyManageToolsTab({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- savedVersion marks a ref update
   }, [mode, exceptionKeys, savedVersion]);
 
-  useUnsavedChangesGuard(isDirty);
+  useUnsavedChangesGuard(!locked && isDirty);
   const handleSave = useCallback(async () => {
     if (!config) return;
     if (!availableAclPolicy) {
@@ -312,6 +318,7 @@ export function MCPProxyManageToolsTab({
 
   return (
     <Stack spacing={2}>
+      {readOnly && <GatewayManagedNotice message={GATEWAY_MANAGED_MESSAGES.tools} />}
       {!isCatalogLoading && !availableAclPolicy && (
         <Alert severity="warning">
           The access control policy ({ACL_POLICY_NAME}) is not reported as
@@ -326,7 +333,7 @@ export function MCPProxyManageToolsTab({
         onExceptionKeysChange={setExceptionKeys}
         isLoading={isLoading || isCatalogLoading}
         isSaving={isUpdating}
-        readOnly={!canWrite}
+        readOnly={locked}
         isDirty={isDirty && Boolean(availableAclPolicy)}
         onSave={() => void handleSave()}
         onDiscard={handleDiscard}

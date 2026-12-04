@@ -41,6 +41,7 @@ export * from './PageMeta';
 export * from './SecondaryText';
 export * from './ResourceTable';
 export * from './ComingSoon';
+export * from './GatewayOrigin';
 export * from './ModuleRequiredDialog';
 export * from './Logo';
 export * from './LogsPanel';
