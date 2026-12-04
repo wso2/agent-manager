@@ -220,6 +220,15 @@ export const TraceFiltersDrawer: React.FC<TraceFiltersDrawerProps> = ({
     if (isDraftValid(draft, appliedTime)) onApply();
     else rerender();
   };
+
+  // An end just ahead of now turns valid once the clock passes it; rerender then so Filter enables.
+  const end = "preset" in draft.time ? null : draft.time.end;
+  useEffect(() => {
+    const wait = end ? end.getTime() - Date.now() : NaN;
+    if (!(wait > 0 && wait <= 60 * 60 * 1000)) return;
+    const id = setTimeout(rerender, wait + 1);
+    return () => clearTimeout(id);
+  }, [end]);
   const sectionProps = { draft, onDraftChange, onSubmit: submit };
 
   // A callback ref, as the panel mounts in the portal after this component.

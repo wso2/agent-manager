@@ -803,6 +803,26 @@ describe("TracesComponent status and time in the panel", () => {
     expect(applyButton()).toBeDisabled();
   });
 
+  it("enables Filter once the clock passes an end that was in the future", () => {
+    // The panel waits for the end with a timer, so fake timers as well as the clock.
+    vi.useRealTimers();
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    vi.setSystemTime(NOW);
+    renderPage("?timeRange=1h");
+
+    openFilters();
+    pickPill("Time range", "Custom");
+    setTime("End", "12/03/2026 12:01 PM");
+    expect(within(drawer()).getByText("End can't be in the future")).toBeInTheDocument();
+    expect(applyButton()).toBeDisabled();
+
+    act(() => {
+      vi.advanceTimersByTime(61_000);
+    });
+    expect(within(drawer()).queryByText("End can't be in the future")).not.toBeInTheDocument();
+    expect(applyButton()).toBeEnabled();
+  });
+
   it("leaves a shared link's window past the 14 days alone until it is changed", () => {
     const old = `startTime=${new Date(2026, 10, 10, 10, 0).toISOString()}` +
       `&endTime=${new Date(2026, 10, 10, 11, 30).toISOString()}`;
