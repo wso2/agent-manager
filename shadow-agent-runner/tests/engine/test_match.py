@@ -351,6 +351,63 @@ def test_microsoft_agent_framework_skips_the_azure_ai_agents_client() -> None:
     assert _found(source) == [("microsoft-agent-framework", 9, "agent")]
 
 
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        # An alias of an Azure AI Agents client is that client too.
+        (
+            "import agent_framework\nfrom azure.ai.agents import AgentsClient\n"
+            "original = AgentsClient(e, c)\nalias = original\nremote = alias.create_agent(model=m)\n",
+            [],
+        ),
+        (
+            "import agent_framework\nalias = project_client.agents\nother = alias\nx = other.create_agent(model=m)\n",
+            [],
+        ),
+        # Another function's Azure client of the same name does not hide this function's agent.
+        (
+            "from agent_framework.openai import OpenAIChatClient\nfrom azure.ai.agents import AgentsClient\n"
+            "def remote():\n    client = AgentsClient(e, c)\n    return client.create_agent(model=m)\n"
+            "def local():\n    client = OpenAIChatClient()\n    return client.as_agent(name='Writer')\n",
+            [("microsoft-agent-framework", 8, "Writer")],
+        ),
+        # A reassignment replaces the Azure client, and the Azure client still hides calls made before it.
+        (
+            "from agent_framework.openai import OpenAIChatClient\nfrom azure.ai.agents import AgentsClient\n"
+            "def f():\n    client = AgentsClient(e, c)\n    a = client.create_agent(model=m)\n"
+            "    client = OpenAIChatClient()\n    return client.as_agent(name='Writer')\n",
+            [("microsoft-agent-framework", 7, "Writer")],
+        ),
+        # A module's Azure client is the client of a function that does not bind the name, unless it is a
+        # parameter of that function.
+        (
+            "import agent_framework\nfrom azure.ai.agents import AgentsClient\nclient = AgentsClient(e, c)\n"
+            "def f():\n    return client.create_agent(model=m)\n"
+            "def g(client):\n    return client.as_agent(name='Writer')\n",
+            [("microsoft-agent-framework", 7, "Writer")],
+        ),
+        # A Microsoft Agent Framework client named agents is not the Azure one.
+        (
+            "from agent_framework.openai import OpenAIChatClient\n"
+            "agents = OpenAIChatClient()\nwriter = agents.as_agent(instructions='i')\n",
+            [("microsoft-agent-framework", 3, "writer")],
+        ),
+        (
+            "from agent_framework.openai import OpenAIChatClient\nclass B:\n"
+            "    def __init__(self):\n        self.agents = OpenAIChatClient()\n"
+            "    def run(self):\n        return self.agents.as_agent(name='Writer')\n",
+            [("microsoft-agent-framework", 6, "Writer")],
+        ),
+        # An agents of unknown origin is still taken for the Azure one.
+        ("import agent_framework\nagents = make_client()\nx = agents.create_agent(model=m)\n", []),
+    ],
+)
+def test_microsoft_agent_framework_judges_a_receiver_by_its_binding(
+    source: str, expected: list[tuple[str, int, str]]
+) -> None:
+    assert _found(source) == expected
+
+
 def test_a_resolved_call_wins_over_a_method_name() -> None:
     # LangChain's create_agent, called through its module, stays LangChain's in a file that imports agent_framework.
     source = "import agent_framework\nimport langchain.agents\nx = langchain.agents.create_agent(model, tools)\n"
