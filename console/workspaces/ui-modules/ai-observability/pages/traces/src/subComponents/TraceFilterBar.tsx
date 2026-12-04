@@ -129,10 +129,15 @@ export const TraceFilterBar: React.FC<TraceFilterBarProps> = ({
     onChange({}, DEFAULT_TRACE_TIME);
     setDraft(EMPTY_DRAFT);
   };
+  /** Closes the drawer and puts focus back on Filters, which opened it. */
+  const close = () => {
+    onOpenChange(false);
+    filtersButton?.focus();
+  };
   /** Applies the draft in one change and closes the drawer. */
   const apply = () => {
     onChange(appliedFilters(draft), appliedTime(draft.time));
-    onOpenChange(false);
+    close();
   };
 
   return (
@@ -192,7 +197,7 @@ export const TraceFilterBar: React.FC<TraceFilterBarProps> = ({
           appliedTime={time}
           onDraftChange={setDraft}
           onApply={apply}
-          onClose={() => onOpenChange(false)}
+          onClose={close}
         />
       )}
     </>

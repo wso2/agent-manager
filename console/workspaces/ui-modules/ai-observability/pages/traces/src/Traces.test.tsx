@@ -509,6 +509,7 @@ describe("TracesComponent filters", () => {
     pickPill("Time range", "6 hours");
     fireEvent.click(within(drawer()).getByRole("button", { name: "Close filters" }));
     expect(queryDrawer()).not.toBeInTheDocument();
+    expect(filtersButton()).toHaveFocus();
     expect(currentParams().toString()).toBe("timeRange=1h");
     openFilters();
     expect(pressedPill("Latency at least")).toEqual(["Any"]);
@@ -519,6 +520,7 @@ describe("TracesComponent filters", () => {
     pickPill("Status", "Success");
     fireEvent.keyDown(drawerField("Model"), { key: "Escape" });
     expect(queryDrawer()).not.toBeInTheDocument();
+    expect(filtersButton()).toHaveFocus();
     expect(currentParams().toString()).toBe("timeRange=1h");
     openFilters();
     expect(drawerField("Model")).toHaveValue("");
