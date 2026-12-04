@@ -245,6 +245,20 @@ def test_declaring_matches_a_package_prefix() -> None:
     assert dependencies.declaring(wanted, "src/Other/Host.cs") is None
 
 
+def test_declaring_matches_a_python_package_prefix() -> None:
+    dependencies = Dependencies(
+        {
+            "a/requirements.txt": frozenset({normalise("agent_framework_core")}),
+            "b/requirements.txt": frozenset({normalise("agent-framework")}),
+            "c/requirements.txt": frozenset({normalise("agent-frameworks")}),
+        }
+    )
+    wanted = ["agent-framework", "agent-framework-*"]
+    assert dependencies.declaring(wanted, "a/main.py") == "a/requirements.txt"
+    assert dependencies.declaring(wanted, "b/main.py") == "b/requirements.txt"
+    assert dependencies.declaring(wanted, "c/main.py") is None
+
+
 def test_normalise() -> None:
     assert normalise("Llama_Index.Core") == normalise("llama-index--core") == "llama-index-core"
 

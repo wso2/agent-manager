@@ -16,8 +16,8 @@
 
 """Engine and rule-pack identity reported with every scan result."""
 
-ENGINE_VERSION = "0.1.3"
+ENGINE_VERSION = "0.1.4"
 """Version of the scan engine. Bump it when matching or classification behaviour changes."""
 
-RULE_PACK_ID = "builtin-3"
+RULE_PACK_ID = "builtin-4"
 """Identity of the bundled signature rule pack. Bump the number when a signature is added, changed or removed."""

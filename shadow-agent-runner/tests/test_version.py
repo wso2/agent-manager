@@ -26,5 +26,5 @@ def test_runner_version_is_set() -> None:
 
 
 def test_engine_identity() -> None:
-    assert ENGINE_VERSION == "0.1.3"
-    assert RULE_PACK_ID == "builtin-3"
+    assert ENGINE_VERSION == "0.1.4"
+    assert RULE_PACK_ID == "builtin-4"
