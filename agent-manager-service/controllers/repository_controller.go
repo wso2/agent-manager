@@ -144,7 +144,7 @@ func handleGitProviderError(w http.ResponseWriter, err error) {
 	// can have: the user has to pick another secret.
 	if errors.Is(err, utils.ErrGitSecretNotFound) {
 		utils.WriteErrorResponseWithReason(w, http.StatusNotFound,
-			"Git secret not found", err.Error(), utils.ErrCodeGitSecretNotFound)
+			"Git secret not found", utils.PublicReason(err), utils.ErrCodeGitSecretNotFound)
 		return
 	}
 	if utils.IsValidationError(err) != nil {
@@ -153,7 +153,7 @@ func handleGitProviderError(w http.ResponseWriter, err error) {
 	}
 	if errors.Is(err, utils.ErrGitSecretInvalidType) {
 		utils.WriteErrorResponseWithReason(w, http.StatusBadRequest,
-			"Invalid git secret type", err.Error(), utils.ErrCodeGitSecretInvalidType)
+			"Invalid git secret type", utils.PublicReason(err), utils.ErrCodeGitSecretInvalidType)
 		return
 	}
 	if gitprovider.IsNotFoundError(err) {

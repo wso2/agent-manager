@@ -138,26 +138,26 @@ func (c *projectMCPProxyController) UpsertProjectMCPProxy(w http.ResponseWriter,
 		switch {
 		case errors.Is(err, utils.ErrMCPProxyExists):
 			utils.WriteErrorResponseWithReason(w, http.StatusPreconditionFailed,
-				"MCP proxy already exists", err.Error(), utils.ErrCodeMCPProxyAlreadyExists)
+				"MCP proxy already exists", utils.PublicReason(err), utils.ErrCodeMCPProxyAlreadyExists)
 		case errors.Is(err, utils.ErrMCPProxyCreateNotPermitted):
 			utils.WriteErrorResponse(w, http.StatusForbidden, "Creating MCP proxies is not permitted")
 		case errors.Is(err, utils.ErrMCPProxyBindingsChanged):
 			utils.WriteErrorResponseWithReason(w, http.StatusConflict,
-				utils.ErrMCPProxyBindingsChanged.Error(), err.Error(), utils.ErrCodeConflict)
+				utils.ErrMCPProxyBindingsChanged.Error(), utils.PublicReason(err), utils.ErrCodeConflict)
 		case errors.Is(err, utils.ErrMCPProxyHandleInUse):
 			utils.WriteErrorResponseWithReason(w, http.StatusConflict,
-				"MCP proxy id is already in use", err.Error(), utils.ErrCodeHandleInUse)
+				"MCP proxy id is already in use", utils.PublicReason(err), utils.ErrCodeHandleInUse)
 		case errors.Is(err, utils.ErrImmutableFieldChange):
 			utils.WriteErrorResponseWithReason(w, http.StatusBadRequest,
-				"source cannot be changed", err.Error(), utils.ErrCodeImmutableField)
+				"source cannot be changed", utils.PublicReason(err), utils.ErrCodeImmutableField)
 		case errors.Is(err, utils.ErrMCPContextInUse):
 			utils.WriteErrorResponseWithReason(w, http.StatusConflict,
-				utils.ErrMCPContextInUse.Error(), err.Error(), utils.ErrCodeContextInUse)
+				utils.ErrMCPContextInUse.Error(), utils.PublicReason(err), utils.ErrCodeContextInUse)
 		case errors.Is(err, utils.ErrMCPSourceComponentNotFound):
 			utils.WriteErrorResponseWithReason(w, http.StatusBadRequest,
-				"Source component not found", err.Error(), utils.ErrCodeSourceComponentNotFound)
+				"Source component not found", utils.PublicReason(err), utils.ErrCodeSourceComponentNotFound)
 		case errors.Is(err, utils.ErrInvalidInput):
-			utils.WriteErrorResponseWithReason(w, http.StatusBadRequest, "Bad request", err.Error(), utils.ErrCodeValidation)
+			utils.WriteErrorResponseWithReason(w, http.StatusBadRequest, "Bad request", utils.PublicReason(err), utils.ErrCodeValidation)
 		default:
 			log.Error("UpsertProjectMCPProxy: failed", "ouID", ouID, "handle", handle, "error", err)
 			utils.WriteErrorResponse(w, http.StatusInternalServerError, "Failed to save MCP proxy")
@@ -390,13 +390,13 @@ func writeProjectMCPBindingError(w http.ResponseWriter, err error) bool {
 		utils.WriteErrorResponseWithReason(w, http.StatusNotFound,
 			utils.ErrMCPProxyEnvironmentNotBound.Error(), "", utils.ErrCodeNotFound)
 	case errors.Is(err, utils.ErrEnvironmentNotFound):
-		utils.WriteErrorResponseWithReason(w, http.StatusNotFound, "Environment not found", err.Error(), utils.ErrCodeEnvironmentNotFound)
+		utils.WriteErrorResponseWithReason(w, http.StatusNotFound, "Environment not found", utils.PublicReason(err), utils.ErrCodeEnvironmentNotFound)
 	case errors.Is(err, utils.ErrMCPUpstreamNotReady):
 		utils.WriteErrorResponseWithReason(w, http.StatusConflict,
-			utils.ErrMCPUpstreamNotReady.Error(), err.Error(), utils.ErrCodeUpstreamNotReady)
+			utils.ErrMCPUpstreamNotReady.Error(), utils.PublicReason(err), utils.ErrCodeUpstreamNotReady)
 	case errors.Is(err, utils.ErrMCPContextInUse):
 		utils.WriteErrorResponseWithReason(w, http.StatusConflict,
-			utils.ErrMCPContextInUse.Error(), err.Error(), utils.ErrCodeContextInUse)
+			utils.ErrMCPContextInUse.Error(), utils.PublicReason(err), utils.ErrCodeContextInUse)
 	case errors.Is(err, utils.ErrMCPProxyURLChanged):
 		utils.WriteErrorResponseWithReason(w, http.StatusConflict,
 			utils.ErrMCPProxyURLChanged.Error(), "", utils.ErrCodeConflict)
@@ -408,13 +408,13 @@ func writeProjectMCPBindingError(w http.ResponseWriter, err error) bool {
 			utils.ErrMCPProxyHasMappings.Error(), "", utils.ErrCodeMCPProxyInUse)
 	case errors.Is(err, utils.ErrImmutableFieldChange):
 		utils.WriteErrorResponseWithReason(w, http.StatusBadRequest,
-			"The binding's gateway cannot change once placed", err.Error(), utils.ErrCodeImmutableField)
+			"The binding's gateway cannot change once placed", utils.PublicReason(err), utils.ErrCodeImmutableField)
 	case errors.Is(err, utils.ErrMCPAmbiguousGateway):
 		utils.WriteErrorResponseWithReason(w, http.StatusBadRequest,
-			utils.ErrMCPAmbiguousGateway.Error(), err.Error(), utils.ErrCodeAmbiguousGateway)
+			utils.ErrMCPAmbiguousGateway.Error(), utils.PublicReason(err), utils.ErrCodeAmbiguousGateway)
 	case errors.Is(err, utils.ErrInvalidInput):
-		message := strings.TrimPrefix(err.Error(), utils.ErrInvalidInput.Error()+": ")
-		utils.WriteErrorResponseWithReason(w, http.StatusBadRequest, message, err.Error(), utils.ErrCodeValidation)
+		message := strings.TrimPrefix(utils.PublicMessage(err, "Invalid request"), utils.ErrInvalidInput.Error()+": ")
+		utils.WriteErrorResponseWithReason(w, http.StatusBadRequest, message, utils.PublicReason(err), utils.ErrCodeValidation)
 	default:
 		return false
 	}
