@@ -290,6 +290,39 @@ describe("AgentRegistry deleting unmanaged agents", () => {
     expect(screen.queryByRole("button", { name: /^Delete/ })).not.toBeInTheDocument();
   });
 
+  it("shows N/A for when an external agent was last deployed, on rows and tiles", () => {
+    hoisted.managed = [
+      managed("orders"),
+      {
+        ...managed("partner-bot"),
+        hosting: "external",
+        // Agent Manager never deploys an external agent, whatever an environment reports.
+        environments: [
+          {
+            name: "development",
+            displayName: "Development",
+            deploymentStatus: "active",
+            lastDeployedAt: "2026-11-02T00:00:00Z",
+            isProduction: false,
+            llmProviders: [],
+            mcpServers: [],
+          },
+        ],
+      },
+    ];
+    renderRegistry("");
+    const externalRow = screen.getByText("partner-bot").closest("tr") as HTMLElement;
+    expect(within(externalRow).getByText("N/A")).toBeInTheDocument();
+    expect(within(externalRow).queryByText("rel(2026-11-02T00:00:00Z)")).not.toBeInTheDocument();
+    const platformRow = screen.getByText("orders").closest("tr") as HTMLElement;
+    expect(within(platformRow).getByText("Never")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Tile view" }));
+    expect(screen.getByText("N/A")).toBeInTheDocument();
+    expect(screen.getByText("never")).toBeInTheDocument();
+    expect(screen.queryByText("rel(2026-11-02T00:00:00Z)")).not.toBeInTheDocument();
+  });
+
   it("has no checkboxes or delete buttons without permission to manage", () => {
     hoisted.canManage = false;
     renderRegistry();
@@ -309,11 +342,12 @@ describe("AgentRegistry managed agents' time", () => {
 
   const rowOf = (name: string) => screen.getByText(name).closest("tr") as HTMLElement;
 
-  it("shows when an external agent became managed, and keeps Last deployed for others", () => {
+  it("shows N/A for an external agent, and keeps Last deployed for others", () => {
     renderRegistry("");
     expect(screen.getByRole("columnheader", { name: "Last deployed" })).toBeInTheDocument();
     expect(within(rowOf("orders")).getByText("Never")).toBeInTheDocument();
-    expect(within(rowOf("billing")).getByText("Managed since rel(2026-11-01T00:00:00Z)")).toBeInTheDocument();
+    expect(within(rowOf("billing")).getByText("N/A")).toBeInTheDocument();
+    expect(within(rowOf("billing")).queryByText(/Managed since/)).not.toBeInTheDocument();
   });
 
   it("labels the tiles the same way", () => {
@@ -322,7 +356,7 @@ describe("AgentRegistry managed agents' time", () => {
     const tileOf = (name: string) =>
       screen.getByText(name).closest(".MuiCard-root") as HTMLElement;
     expect(tileOf("orders")).toHaveTextContent(/Last deployed\s*never/);
-    expect(tileOf("billing")).toHaveTextContent(/Managed since\s*rel\(2026-11-01T00:00:00Z\)/);
-    expect(tileOf("billing")).not.toHaveTextContent("Last deployed");
+    expect(tileOf("billing")).toHaveTextContent(/Last deployed\s*N\/A/);
+    expect(tileOf("billing")).not.toHaveTextContent("Managed since");
   });
 });

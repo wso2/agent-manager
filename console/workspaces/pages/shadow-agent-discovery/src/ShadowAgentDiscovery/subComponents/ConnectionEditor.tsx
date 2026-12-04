@@ -59,6 +59,7 @@ import {
 import { useUnsavedChangesGuard } from "@agent-management-platform/shared-component";
 import {
   absoluteRouteMap,
+  globalConfig,
   INPUT_LIMITS,
   type ShadowConnectionResponse,
   type ShadowConnectionTest,
@@ -471,14 +472,26 @@ export function regionURL(
 }
 
 /**
- * A link under a field to the platform's own page about where to find its
- * value and the permissions it needs. Nothing for a field without one.
+ * The docs page section that says where to find a field's value: the docs site
+ * of this version and the field's docs path. Undefined without either.
+ */
+export function fieldDocsUrl(field: ShadowFieldSpec): string | undefined {
+  const site = globalConfig.docsUrl?.trim().replace(/\/+$/, "");
+  if (!site || !field.docsPath) return undefined;
+  return `${site}${field.docsPath}`;
+}
+
+/**
+ * A link under a field to the docs page section about where to find its value
+ * and the permissions it needs, which links the platform's own pages. Nothing
+ * for a field without one, or when no docs site is configured.
  */
 export function FieldHelpLink({ field }: { field: ShadowFieldSpec }) {
-  if (!field.helpUrl) return null;
+  const href = fieldDocsUrl(field);
+  if (!href) return null;
   return (
     <Link
-      href={field.helpUrl}
+      href={href}
       target="_blank"
       rel="noopener noreferrer"
       variant="caption"
@@ -834,8 +847,8 @@ export function ConnectionEditor({
   // What was saved: the issued command is built from it, not from the form.
   const [savedInput, setSavedInput] = useState<ScanCommandInput | null>(null);
   const [scanError, setScanError] = useState<string | null>(null);
-  // An AI platform: the result of testing the form's values before saving them,
-  // with the name it was tested under.
+  // An AI platform: the result of testing the form's values before saving them, with the
+  // name it was tested under.
   const [testResult, setTestResult] = useState<{
     name: string;
     result: ShadowConnectionTest;
@@ -1337,7 +1350,7 @@ export function ConnectionEditor({
                         </span>
                       </Tooltip>
                     )}
-                                        {/* Not while saving: the save would still finish after leaving. */}
+                    {/* Not while saving: the save would still finish after leaving. */}
                     <Button variant="outlined" disabled={saving} onClick={cancel}>
                       Cancel
                     </Button>

@@ -18,7 +18,6 @@ package shadowagents
 
 import (
 	"net/url"
-	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -27,38 +26,47 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/models"
 )
 
-// helpURLHosts are the documentation sites of each platform a field may link to.
-var helpURLHosts = map[string][]string{
-	models.ShadowProviderOpenAI:    {"help.openai.com"},
-	models.ShadowProviderAnthropic: {"platform.claude.com"},
-	models.ShadowProviderBedrock:   {"docs.aws.amazon.com"},
-	models.ShadowProviderGoogle:    {"docs.cloud.google.com"},
-	models.ShadowProviderFoundry:   {"learn.microsoft.com"},
+// docsAnchors is the anchor of each AI platform's section in the Shadow Agent
+// Discovery guide: the id the docs site gives its heading ("### OpenAI").
+var docsAnchors = map[string]string{
+	models.ShadowProviderOpenAI:    "openai",
+	models.ShadowProviderAnthropic: "anthropic",
+	models.ShadowProviderBedrock:   "amazon-bedrock",
+	models.ShadowProviderGoogle:    "google-agent-platform",
+	models.ShadowProviderFoundry:   "microsoft-foundry",
 }
 
-// TestFieldHelpURLs: every credential an AI platform's form takes links to the
-// platform's own page about where to find it, over https, on that platform's
-// documentation site.
-func TestFieldHelpURLs(t *testing.T) {
+// TestFieldDocsPaths: every credential an AI platform's form takes links to its
+// platform's section of the Shadow Agent Discovery guide, as a docs site path
+// (never a full URL: the console prefixes the docs site of its version).
+func TestFieldDocsPaths(t *testing.T) {
 	for _, p := range Providers() {
 		for _, f := range p.Fields {
-			if f.HelpURL != "" {
-				u, err := url.Parse(f.HelpURL)
+			if f.DocsPath != "" {
+				assert.Equal(t, DocsGuide+"#"+docsAnchors[p.Provider], f.DocsPath, "%s %s", p.Provider, f.Key)
+				u, err := url.Parse(f.DocsPath)
 				require.NoError(t, err, "%s %s", p.Provider, f.Key)
-				assert.Equal(t, "https", u.Scheme, "%s %s", p.Provider, f.Key)
-				assert.Contains(t, helpURLHosts[p.Provider], u.Host, "%s %s links to its platform's documentation", p.Provider, f.Key)
+				assert.Empty(t, u.Scheme, "%s %s is a path", p.Provider, f.Key)
+				assert.Empty(t, u.Host, "%s %s is a path", p.Provider, f.Key)
 			}
 			if p.HoldsCredential() && (f.Kind == FieldSecret || f.Kind == FieldKeyMap) {
-				assert.NotEmpty(t, f.HelpURL, "%s %s is a credential, so it says where to find it", p.Provider, f.Key)
+				assert.NotEmpty(t, f.DocsPath, "%s %s is a credential, so it says where to find it", p.Provider, f.Key)
 			}
 		}
 	}
-	bedrock, ok := Provider(models.ShadowProviderBedrock)
-	require.True(t, ok)
-	for _, key := range []string{"accessKeyId", "secretAccessKey", "sessionToken", "roleArn"} {
-		f, ok := bedrock.Field(key)
-		require.True(t, ok, key)
-		assert.True(t, strings.HasPrefix(f.HelpURL, "https://docs.aws.amazon.com/IAM/"), key)
+	assert.Equal(t, "/guides/shadow-agent-discovery/", DocsGuide)
+	for provider, keys := range map[string][]string{
+		models.ShadowProviderBedrock: {"accessKeyId", "secretAccessKey", "sessionToken", "roleArn"},
+		models.ShadowProviderFoundry: {"tenantId", "clientId", "clientSecret", "subscriptionIds"},
+		models.ShadowProviderGoogle:  {"projectIds", "serviceAccountJson"},
+	} {
+		spec, ok := Provider(provider)
+		require.True(t, ok, provider)
+		for _, key := range keys {
+			f, ok := spec.Field(key)
+			require.True(t, ok, key)
+			assert.Equal(t, DocsGuide+"#"+docsAnchors[provider], f.DocsPath, key)
+		}
 	}
 }
 
