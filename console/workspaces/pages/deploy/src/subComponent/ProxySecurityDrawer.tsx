@@ -17,9 +17,9 @@
  */
 
 import { useRef, useState } from "react";
-import { Box, Button, DrawerPanel } from "@wso2/oxygen-ui";
+import { Box, Button } from "@wso2/oxygen-ui";
 import { ShieldCheck } from "@wso2/oxygen-ui-icons-react";
-import { DrawerContent, DrawerHeader, DrawerWrapper } from "@agent-management-platform/views";
+import { DrawerContent, DrawerFooter, DrawerHeader, DrawerWrapper } from "@agent-management-platform/views";
 import {
   useGetAgentConfigurations,
   useUpdateAgentDeploySettings,
@@ -80,14 +80,14 @@ export function ProxySecurityDrawer({
           />
         </Box>
       </DrawerContent>
-      <DrawerPanel.Footer>
+      <DrawerFooter>
         <Button variant="outlined" onClick={onClose} disabled={isPending}>
           Cancel
         </Button>
         <Button variant="contained" onClick={apply} disabled={!canApply}>
           Apply
         </Button>
-      </DrawerPanel.Footer>
+      </DrawerFooter>
     </DrawerWrapper>
   );
 }

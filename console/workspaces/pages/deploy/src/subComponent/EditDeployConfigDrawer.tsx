@@ -22,7 +22,6 @@ import {
   Button,
   CircularProgress,
   Divider,
-  DrawerPanel,
   MenuItem,
   Select,
   Stack,
@@ -32,6 +31,7 @@ import {
 import { Plus, RefreshCw, SlidersVertical } from "@wso2/oxygen-ui-icons-react";
 import {
   DrawerContent,
+  DrawerFooter,
   DrawerHeader,
   DrawerWrapper,
   EnvFileUploadButton,
@@ -613,7 +613,7 @@ export function EditDeployConfigDrawer({
         </Box>
       </DrawerContent>
       {/* The panel's own footer: stays in view below the scrolling body, on the panel surface. */}
-      <DrawerPanel.Footer>
+      <DrawerFooter>
         <Button variant="outlined" onClick={onClose} disabled={isPending}>
           Cancel
         </Button>
@@ -630,7 +630,7 @@ export function EditDeployConfigDrawer({
             {isPending ? "Applying..." : mode === "deploy" ? "Apply & Deploy" : "Apply"}
           </Button>
         </RestrictedAction>
-      </DrawerPanel.Footer>
+      </DrawerFooter>
     </DrawerWrapper>
   );
 }

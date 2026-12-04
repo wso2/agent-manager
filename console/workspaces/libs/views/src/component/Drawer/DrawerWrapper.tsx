@@ -28,7 +28,9 @@ export interface DrawerWrapperProps {
   children: ReactNode;
   /**
    * Panel width. DrawerPanel takes a single width rather than a range, so
-   * `minWidth` wins when both are given and `maxWidth` is the fallback.
+   * `minWidth` wins when both are given. A numeric `maxWidth` alone never
+   * narrows the panel below the 700px default: the old wrapper's minimum,
+   * which such drawers were laid out against.
    */
   minWidth?: number | string;
   maxWidth?: number | string;
@@ -56,11 +58,16 @@ export function DrawerWrapper({
   ...panelProps
 }: DrawerWrapperProps) {
   const theme = useTheme();
+  const width =
+    minWidth ??
+    (typeof maxWidth === "number"
+      ? Math.max(maxWidth, DEFAULT_WIDTH)
+      : (maxWidth ?? DEFAULT_WIDTH));
 
   return (
     <DrawerPanel
       {...panelProps}
-      width={minWidth ?? maxWidth ?? DEFAULT_WIDTH}
+      width={width}
       expanded={fullscreen}
       sx={[
         // Drawers here open over other drawer-level surfaces.

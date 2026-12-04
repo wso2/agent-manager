@@ -140,32 +140,28 @@ export function SpanDetailsPanel({ span, evaluatorScores }: SpanDetailsPanelProp
 
   return (
     <Stack sx={{ height: "100%" }}>
-      <Stack spacing={2}>
-        <Stack spacing={2} px={1}>
-          <Stack direction="row" spacing={1}>
-            <Typography
-              variant="h4"
-              noWrap
-              textOverflow="ellipsis"
-              maxWidth="70%"
-              overflow="hidden"
-            >
-              {span.name}
-            </Typography>{" "}
-            {span.ampAttributes?.kind && (
-              <Chip
-                size="small"
-                variant="outlined"
-                label={span.ampAttributes?.kind.toUpperCase()}
-              />
-            )}
-          </Stack>
-          <BasicInfoSection span={span} evaluatorScores={evaluatorScores} />
+      <Stack spacing={1.5}>
+        {/* Sized to sit with the tree's rows, not over them: the drawer title stays the
+            largest text on screen. */}
+        <Stack direction="row" spacing={1} alignItems="center" sx={{ minWidth: 0 }}>
+          <Typography variant="subtitle1" fontWeight={600} noWrap title={span.name}>
+            {span.name}
+          </Typography>
+          {span.ampAttributes?.kind && (
+            <Chip
+              size="small"
+              variant="outlined"
+              label={span.ampAttributes?.kind.toUpperCase()}
+            />
+          )}
         </Stack>
+        <BasicInfoSection span={span} evaluatorScores={evaluatorScores} />
+        {/* Tabs at their natural width on a divider, rather than stretched across the
+            panel, so they read as a header for the content below. */}
         <Tabs
-          variant="fullWidth"
           value={selectedTab}
           onChange={(_event, newValue) => setSelectedTab(newValue)}
+          sx={{ borderBottom: 1, borderColor: "divider" }}
         >
           <Tab label="Overview" value="overview" disabled={!hasOverview} />
           {hasTools && <Tab label="Tools" value="tools" />}
@@ -174,15 +170,7 @@ export function SpanDetailsPanel({ span, evaluatorScores }: SpanDetailsPanelProp
           {hasScores && <Tab label="Scores" value="scores" />}
         </Tabs>
       </Stack>
-      <Stack
-        spacing={2}
-        px={1}
-        sx={{
-          overflowY: "auto",
-          flexGrow: 1,
-          boxShadow: "inset 0 4px 8px -4px rgba(0, 0, 0, 0.1)",
-        }}
-      >
+      <Stack spacing={2} sx={{ overflowY: "auto", flexGrow: 1, pt: 2 }}>
         {selectedTab === "attributes" && (
           <FadeIn>
             <AttributesSection attributes={span?.attributes} />
