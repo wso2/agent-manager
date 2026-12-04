@@ -207,25 +207,21 @@ describe("MCPProxySubscriptionPlansTab", () => {
     expect(screen.getByText("subscription-tool-ratelimit v1")).toBeInTheDocument();
   });
 
-  it("picking a plan offers its policies; attaching saves them on every endpoint", async () => {
+  it("picking a plan shows its policies; attaching is disabled in the popup, hidden in the warning", async () => {
     const onSave = vi.fn().mockResolvedValue(undefined);
     renderTab(proxy([]), onSave);
     fireEvent.click(screen.getByRole("checkbox", { name: "Silver" }));
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByText("Attach required policies?")).toBeInTheDocument();
-    fireEvent.click(within(dialog).getByRole("button", { name: "Attach policies" }));
+    expect(within(dialog).getByRole("button", { name: "Attach policies" })).toBeDisabled();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Skip" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-    expect(screen.queryByText(/not yet attached/)).not.toBeInTheDocument();
+    // The warning lists them, with no Attach button either.
+    expect(screen.getByText(/not yet attached/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Attach" })).not.toBeInTheDocument();
+    // Saving keeps the endpoints' policies as they are.
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
-    await waitFor(() => expect(onSave).toHaveBeenCalled());
-    const [plans, endpoints] = onSave.mock.calls[0];
-    expect(plans).toEqual(["silver"]);
-    for (const ep of endpoints) {
-      expect(ep.policies.map((p: MCPProxyPolicy) => `${p.name} ${p.version}`)).toEqual([
-        "subscription-validation v2",
-        "subscription-tool-ratelimit v1",
-      ]);
-    }
+    await waitFor(() => expect(onSave).toHaveBeenCalledWith(["silver"], undefined));
   });
 
   it("the warning is hidden while the dialog is open and shows after skip", async () => {

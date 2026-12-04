@@ -328,6 +328,10 @@ export type MCPProxySubscriptionPlansTabProps = {
 
 type AttachPrompt = { plan: string; policies: MCPProxyPolicy[] } | null;
 
+// Will enable the button once the API supports attaching policies to endpoints. Until then, the
+// popup's button is disabled, the warning's is hidden, and the user must attach them manually.
+const ATTACH_POLICIES_ENABLED = false;
+
 /** The plans an MCP proxy offers, for every endpoint. Shown only with the AI Hub module. */
 export function MCPProxySubscriptionPlansTab({
   proxy,
@@ -408,7 +412,7 @@ export function MCPProxySubscriptionPlansTab({
         <Alert
           severity="warning"
           action={
-            editable ? (
+            editable && ATTACH_POLICIES_ENABLED ? (
               <Button
                 color="inherit"
                 size="small"
@@ -532,6 +536,7 @@ export function MCPProxySubscriptionPlansTab({
           </Button>
           <Button
             variant="contained"
+            disabled={!ATTACH_POLICIES_ENABLED}
             onClick={() => {
               if (prompt) attachMissing(prompt.policies);
               setPrompt(null);
