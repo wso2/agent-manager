@@ -259,7 +259,7 @@ export const TraceFiltersDrawer: React.FC<TraceFiltersDrawerProps> = ({
             ref={focusOnMount}
             id={TRACE_FILTERS_DRAWER_ID}
             component="aside"
-            aria-label="Advanced Filters"
+            aria-label="Filters"
             tabIndex={-1}
             elevation={8}
             sx={{
@@ -292,9 +292,9 @@ export const TraceFiltersDrawer: React.FC<TraceFiltersDrawerProps> = ({
               }}
             >
               <Typography variant="h6" component="h2">
-                Advanced Filters
+                Filters
               </Typography>
-              <IconButton size="small" aria-label="Close advanced filters" onClick={onClose}>
+              <IconButton size="small" aria-label="Close filters" onClick={onClose}>
                 <CloseIcon size={18} />
               </IconButton>
             </Stack>

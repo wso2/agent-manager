@@ -219,8 +219,8 @@ const renderPage = (search = "") => {
 // hidden: an open trace drawer marks the page behind it aria-hidden.
 const filtersButton = () => screen.getByRole("button", { name: "Filters", hidden: true });
 const openFilters = () => fireEvent.click(filtersButton());
-const queryDrawer = () => screen.queryByRole("complementary", { name: "Advanced Filters" });
-const drawer = () => screen.getByRole("complementary", { name: "Advanced Filters" });
+const queryDrawer = () => screen.queryByRole("complementary", { name: "Filters" });
+const drawer = () => screen.getByRole("complementary", { name: "Filters" });
 const pillGroup = (label: string) => within(drawer()).getByRole("group", { name: label });
 const pill = (group: string, name: string) =>
   within(pillGroup(group)).getByRole("button", { name });
@@ -507,7 +507,7 @@ describe("TracesComponent filters", () => {
     pickPill("Latency at least", "5s");
     pickPill("Status", "Errors");
     pickPill("Time range", "6 hours");
-    fireEvent.click(within(drawer()).getByRole("button", { name: "Close advanced filters" }));
+    fireEvent.click(within(drawer()).getByRole("button", { name: "Close filters" }));
     expect(queryDrawer()).not.toBeInTheDocument();
     expect(currentParams().toString()).toBe("timeRange=1h");
     openFilters();
@@ -549,7 +549,7 @@ describe("TracesComponent filters", () => {
     fireEvent.click(chip("Latency ≥ 5s")!);
     expect(pressedPill("Latency at least")).toEqual(["5s"]);
     expect(drawerField("Model")).toHaveValue("gpt-4o");
-    fireEvent.click(within(drawer()).getByRole("button", { name: "Close advanced filters" }));
+    fireEvent.click(within(drawer()).getByRole("button", { name: "Close filters" }));
 
     fireEvent.click(screen.getByRole("button", { name: "Remove Model: gpt-4o" }));
     expect(currentParams().get("model")).toBeNull();
@@ -839,7 +839,7 @@ describe("TracesComponent status and time in the panel", () => {
 
     fireEvent.click(timeChip());
     expect(pressedPill("Time range")).toEqual(["Custom"]);
-    fireEvent.click(within(drawer()).getByRole("button", { name: "Close advanced filters" }));
+    fireEvent.click(within(drawer()).getByRole("button", { name: "Close filters" }));
 
     fireEvent.click(screen.getByRole("button", { name: /^Remove Time: / }));
     expect(currentParams().toString()).toBe("timeRange=1h");
