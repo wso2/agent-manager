@@ -545,6 +545,31 @@ func TestGetReleaseBindingRollout(t *testing.T) {
 	})
 }
 
+func TestIsDeploymentInProgress(t *testing.T) {
+	cases := map[string]struct {
+		ready gen.Condition
+		want  bool
+	}{
+		"ready":                 {gen.Condition{Type: "Ready", Status: "True", Reason: "Ready"}, false},
+		"resources progressing": {gen.Condition{Type: "Ready", Status: "False", Reason: "ResourcesProgressing"}, true},
+		"resources unknown":     {gen.Condition{Type: "Ready", Status: "False", Reason: "ResourcesUnknown"}, true},
+		"resources degraded":    {gen.Condition{Type: "Ready", Status: "False", Reason: "ResourcesDegraded"}, false},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			b := bindingWithConfigs(nil, nil)
+			b.Status = &gen.ReleaseBindingStatus{Conditions: &[]gen.Condition{tc.ready}}
+			c := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				require.NoError(t, json.NewEncoder(w).Encode(gen.ReleaseBindingList{Items: []gen.ReleaseBinding{b}}))
+			}))
+
+			got, err := c.IsDeploymentInProgress(context.Background(), "acme", "myagent", "dev")
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got)
+		})
+	}
+}
+
 func TestGetReleaseBindingTraits(t *testing.T) {
 	release := func(traits ...string) gen.ComponentRelease {
 		r := gen.ComponentRelease{Metadata: gen.ObjectMeta{Name: "myagent-r2"}, Spec: &gen.ComponentReleaseSpec{}}
