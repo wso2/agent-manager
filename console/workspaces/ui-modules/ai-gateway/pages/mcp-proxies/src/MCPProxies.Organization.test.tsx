@@ -16,7 +16,7 @@
  * under the License.
  */
 
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -114,7 +114,7 @@ describe("MCPProxiesOrganization list", () => {
     ).toHaveAttribute("href", "/org/acme/mcp-proxies/add");
   });
 
-  it("marks only the servers created on a gateway", () => {
+  it("shows no origin chip on a server created on a gateway", () => {
     hoisted.list = {
       data: { list: [{ ...proxies[0], readOnly: true }, proxies[1]] },
       isLoading: false,
@@ -122,14 +122,8 @@ describe("MCPProxiesOrganization list", () => {
     };
     renderAt("/org/acme/mcp-proxies");
 
-    const chip = screen.getByText("From gateway");
-    expect(screen.getAllByText("From gateway")).toHaveLength(1);
-    // The chip sits beside the name of the marked server, not the other one.
-    let cell = chip.parentElement!;
-    while (!cell.textContent?.includes("GitHub MCP")) cell = cell.parentElement!;
-    expect(cell.textContent).not.toContain("Jira MCP");
-    // The service refuses deleting a server a gateway still runs, so Delete stays usable.
-    expect(screen.getAllByRole("button", { name: "Delete", hidden: true })[0]).toBeEnabled();
+    expect(screen.getByText("GitHub MCP")).toBeInTheDocument();
+    expect(screen.queryByText("From gateway")).not.toBeInTheDocument();
   });
 
   it("filters the list by the search term", () => {
@@ -218,6 +212,57 @@ describe("MCPProxiesOrganization list", () => {
     expect(
       screen.queryByRole("button", { name: "Delete", hidden: true }),
     ).not.toBeInTheDocument();
+  });
+});
+
+describe("MCPProxiesOrganization delete", () => {
+  // GitHub MCP: an import a gateway runs. Jira MCP: AMP's own, on a gateway.
+  // DeepWiki: an import on no gateway.
+  beforeEach(() => {
+    hoisted.list = {
+      data: {
+        list: [
+          { ...proxies[0], readOnly: true, gateways: ["gw-1"] },
+          { ...proxies[1], gateways: ["gw-1"] },
+          { id: "deepwiki", name: "DeepWiki", version: "1.0", readOnly: true, gateways: [] },
+        ],
+      },
+      isLoading: false,
+      error: null,
+    };
+  });
+
+  const deleteButton = (name: string) =>
+    within(screen.getByText(name).closest("tr") as HTMLElement).getByRole("button", {
+      name: "Delete",
+      hidden: true,
+    });
+
+  it("disables Delete for a server a gateway still runs", () => {
+    renderAt("/org/acme/mcp-proxies");
+    expect(deleteButton("GitHub MCP")).toBeDisabled();
+  });
+
+  it("keeps Delete enabled for an AMP-made server on a gateway and an import on none", () => {
+    renderAt("/org/acme/mcp-proxies");
+    expect(deleteButton("Jira MCP")).toBeEnabled();
+    expect(deleteButton("DeepWiki")).toBeEnabled();
+  });
+
+  it("explains why Delete is disabled", async () => {
+    renderAt("/org/acme/mcp-proxies");
+    fireEvent.mouseOver(deleteButton("GitHub MCP").parentElement!);
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(
+      "Remove it from the gateway that created it first.",
+    );
+  });
+
+  it("does not open the server when its disabled Delete is clicked", () => {
+    renderAt("/org/acme/mcp-proxies");
+    fireEvent.click(deleteButton("GitHub MCP").parentElement!);
+    expect(screen.getByTestId("location")).toHaveTextContent(/^\/org\/acme\/mcp-proxies$/);
+    expect(screen.queryByText("view page")).not.toBeInTheDocument();
+    expect(hoisted.addConfirmation).not.toHaveBeenCalled();
   });
 });
 

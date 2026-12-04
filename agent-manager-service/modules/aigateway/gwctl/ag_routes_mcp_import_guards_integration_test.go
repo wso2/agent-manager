@@ -119,6 +119,26 @@ func TestDeleteDeployedImportedMCPIs409(t *testing.T) {
 	expect(t, a.do(http.MethodGet, "/mcp-proxies/"+handle, nil), http.StatusOK)
 }
 
+func TestListImportedMCPReportsItsGateway(t *testing.T) {
+	a := newINTAPI(t)
+	handle := importDeployedMCP(t, a)
+
+	page := expectInto[gwspec.MCPProxyListResponse](t, a.do(http.MethodGet, "/mcp-proxies", nil), http.StatusOK)
+
+	var row *gwspec.McpProxyDocument
+	for i := range page.List {
+		if page.List[i].Metadata.Name == handle {
+			row = &page.List[i]
+		}
+	}
+	require.NotNil(t, row, "the import is listed")
+	require.NotNil(t, row.Status)
+	require.Len(t, row.Status.Gateways, 1)
+	assert.Equal(t, a.gateway.UUID.String(), row.Status.Gateways[0].GatewayId)
+	require.NotNil(t, row.Status.ReadOnly)
+	assert.True(t, *row.Status.ReadOnly)
+}
+
 func TestScopeOnImportedMCPIs403(t *testing.T) {
 	a := newINTAPI(t)
 	handle := importDeployedMCP(t, a)

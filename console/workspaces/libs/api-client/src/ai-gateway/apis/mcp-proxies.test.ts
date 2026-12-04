@@ -276,4 +276,25 @@ describe("MCP proxy document conversions", () => {
     });
     expect(list.list[0].readOnly).toBe(true);
   });
+
+  it("carries the gateways a list row is placed on", () => {
+    const base = documentFromProxy(full as never);
+    const list = proxyListFromDocuments({
+      list: [
+        {
+          ...base,
+          status: {
+            origin: "gateway_api",
+            readOnly: true,
+            gateways: [
+              { gatewayId: "gw-1", gatewayName: "default", status: "DEPLOYED", endpoint: "primary" },
+            ],
+          },
+        },
+        base,
+      ],
+    });
+    expect(list.list[0].gateways).toEqual(["gw-1"]);
+    expect(list.list[1].gateways).toBeUndefined();
+  });
 });

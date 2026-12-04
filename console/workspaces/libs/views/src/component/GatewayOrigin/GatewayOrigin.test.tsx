@@ -19,14 +19,7 @@
 import { screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { renderWithProviders } from '../../../test-utils/render';
-import { FromGatewayChip, GatewayManagedNotice } from '.';
-
-describe('FromGatewayChip', () => {
-  it('renders the From gateway label', () => {
-    renderWithProviders(<FromGatewayChip />);
-    expect(screen.getByText('From gateway')).toBeInTheDocument();
-  });
-});
+import { GatewayManagedNotice } from '.';
 
 describe('GatewayManagedNotice', () => {
   it('renders the message as an alert', () => {

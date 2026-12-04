@@ -113,7 +113,7 @@ func proxyConfig(t *testing.T, project string, spec any) json.RawMessage {
 	t.Helper()
 	meta := map[string]any{"name": "shop-proxy"}
 	if project != "" {
-		meta["annotations"] = map[string]any{proxyProjectAnnotation: project}
+		meta["annotations"] = map[string]any{importProjectAnnotation: project}
 	}
 	cfg, err := json.Marshal(map[string]any{
 		"apiVersion": "gateway.api-platform.wso2.com/v1", "kind": kindLLMProxy, "metadata": meta, "spec": spec,
@@ -236,7 +236,7 @@ func TestProxyImporterFailures(t *testing.T) {
 func TestProxyImporterResolvesProject(t *testing.T) {
 	r := newProxyImporterRepos()
 	imp := r.importer()
-	cfg := func(meta map[string]any) proxyImportMetadata {
+	cfg := func(meta map[string]any) importMetadata {
 		var doc proxyImportDoc
 		raw, err := json.Marshal(map[string]any{"metadata": meta})
 		require.NoError(t, err)
@@ -244,11 +244,11 @@ func TestProxyImporterResolvesProject(t *testing.T) {
 		return doc.Metadata
 	}
 	for name, meta := range map[string]map[string]any{
-		"annotation": {"annotations": map[string]any{proxyProjectAnnotation: "shop"}},
-		"label":      {"labels": map[string]any{proxyProjectLabel: "shop"}},
-		"id":         {"annotations": map[string]any{proxyProjectAnnotation: r.project.String()}},
+		"annotation": {"annotations": map[string]any{importProjectAnnotation: "shop"}},
+		"label":      {"labels": map[string]any{importProjectLabel: "shop"}},
+		"id":         {"annotations": map[string]any{importProjectAnnotation: r.project.String()}},
 		"annotation before label": {
-			"annotations": map[string]any{proxyProjectAnnotation: "shop"}, "labels": map[string]any{proxyProjectLabel: "nowhere"},
+			"annotations": map[string]any{importProjectAnnotation: "shop"}, "labels": map[string]any{importProjectLabel: "nowhere"},
 		},
 	} {
 		id, err := imp.resolveProject(context.Background(), "ou", cfg(meta))

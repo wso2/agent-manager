@@ -61,13 +61,15 @@ func newMCPGuardFixture(t *testing.T) *mcpGuardFixture {
 	core := reconcile.NewCore(m.gdb, f.deployments, f.hub, reconcile.Kinds{m.kind},
 		reconcile.Config{Lease: time.Minute, AttemptBudget: 3}, slog.New(slog.DiscardHandler))
 	m.worker = reconcile.NewWorker(core, slog.New(slog.DiscardHandler))
+	// The service looks projects up to tell whether a project proxy's project is gone.
+	m.core.ListEnvironmentsFunc = noEnvironments.ListEnvironmentsFunc
 	m.mcp = NewMCPProxyService(m.gdb, gwrepo.NewMCPProxyRepo(m.gdb, nil, m.secrets), gwrepo.NewMCPProxyEndpointRepository(m.gdb),
 		f.deployments, gateways, nil, nil, nil, nil, slog.New(slog.DiscardHandler), m.secrets,
-		gwrepo.NewMCPProxyScopeRepository(m.gdb), nil, core, m.kind, noEnvironments, nil)
+		gwrepo.NewMCPProxyScopeRepository(m.gdb), nil, core, m.kind, m.core, nil)
 	store := NewLLMTemplateStore()
 	store.Load(resources.BuiltInLLMProviderTemplates)
 	m.svc = NewArtifactImportService(m.gdb, gwrepo.NewArtifactRepo(m.gdb, m.secrets), f.deployments, gateways,
-		uuidGatewayArtifacts, NewLLMProviderTemplateService(m.templates, store), m.providers, nil, m.mcp, nil,
+		uuidGatewayArtifacts, NewLLMProviderTemplateService(m.templates, store), m.providers, nil, m.mcp, m.core,
 		nil, nil, nil)
 	f.scopes = NewMCPProxyScopeService(gwrepo.NewMCPProxyScopeRepository(m.gdb), m.mcp.repo, noEnvironments, nil, m.mcp, slog.New(slog.DiscardHandler))
 	return f
@@ -80,6 +82,16 @@ func (f *mcpGuardFixture) importMCP(t *testing.T) (*gwmodels.MCPProxy, string) {
 	p := f.proxy(t)
 	require.True(t, p.Imported())
 	return p, f.storedMCPConfiguration(t, p.UUID)
+}
+
+// importProjectMCP imports the gateway's proxy into project, deployed on g1.
+func (f *mcpGuardFixture) importProjectMCP(t *testing.T, project string) *gwmodels.MCPProxy {
+	t.Helper()
+	f.pushOK(t, f.g1, f.projectItem(t, mcpHandle, project, false, importT0, "r1"))
+	p := f.proxy(t)
+	require.True(t, p.Imported())
+	require.NotNil(t, p.ProjectUUID)
+	return p
 }
 
 func (f *mcpGuardFixture) storedMCPConfiguration(t *testing.T, id uuid.UUID) string {
@@ -272,6 +284,38 @@ func TestDeleteImportedMCPWhileDeployed(t *testing.T) {
 	assert.ErrorIs(t, err, gorm.ErrRecordNotFound)
 	assert.Zero(t, f.count(t, &gwmodels.Artifact{}, "id = ?", b.ArtifactUUID), "the binding artifact went with it")
 	assert.Empty(t, f.hub.published, "deleting an import tells no gateway")
+}
+
+// An imported project server has no project route, so the org route deletes it under the import rule: refused while
+// a gateway runs it, then removed without a word to the gateways.
+func TestDeleteImportedProjectMCPWhileDeployed(t *testing.T) {
+	f := newMCPGuardFixture(t)
+	p := f.importProjectMCP(t, "shop")
+	ctx := context.Background()
+	b := f.binding(t, p)
+
+	require.ErrorIs(t, f.mcp.Delete(ctx, f.ouID, mcpHandle), gwerr.ErrArtifactDeployed)
+
+	require.NoError(t, f.deployments.RecordImportRemoved(ctx, f.gdb, gwmodels.Placement{
+		ArtifactRef: gwmodels.ArtifactRef{OUID: f.ouID, ArtifactUUID: b.ArtifactUUID, Kind: gwmodels.KindMCPMapping},
+		GatewayUUID: f.g1.UUID,
+	}, importT0.Add(time.Minute)))
+	require.NoError(t, f.mcp.Delete(ctx, f.ouID, mcpHandle))
+
+	_, err := f.mcp.repo.GetByHandle(ctx, mcpHandle, f.ouID)
+	assert.ErrorIs(t, err, gorm.ErrRecordNotFound)
+	assert.Empty(t, f.hub.published, "deleting an import tells no gateway")
+}
+
+// The org route still never edits a project's server, imported or not.
+func TestUpdateImportedProjectMCPIsProjectOwned(t *testing.T) {
+	f := newMCPGuardFixture(t)
+	p := f.importProjectMCP(t, "shop")
+
+	_, err := f.mcp.Update(context.Background(), f.ouID, mcpHandle, f.mcpEdit("new"))
+
+	require.ErrorIs(t, err, gwerr.ErrMCPProxyProjectOwned)
+	assert.Equal(t, p.Description, f.proxy(t).Description)
 }
 
 // The recorder does see the delete of a proxy AMP created, so the empty recording above means something.

@@ -30,11 +30,7 @@ import {
   absoluteRouteMap,
   type UpdateLLMProviderRequest,
 } from "@agent-management-platform/types";
-import {
-  CreatedMetadata,
-  FromGatewayChip,
-  PageLayout,
-} from "@agent-management-platform/views";
+import { CreatedMetadata, PageLayout } from "@agent-management-platform/views";
 import { useResourceAccess } from "@agent-management-platform/feature-management";
 import {
   Box,
@@ -220,7 +216,6 @@ export const ViewLLMProvider: React.FC = () => {
             />
           )}
           {version && <Chip label={version} size="small" variant="outlined" />}
-          {providerData?.readOnly && <FromGatewayChip />}
         </Stack>
       }
       meta={<CreatedMetadata createdAt={providerData?.createdAt} />}

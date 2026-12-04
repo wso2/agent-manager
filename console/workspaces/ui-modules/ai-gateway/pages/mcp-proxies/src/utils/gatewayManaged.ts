@@ -32,4 +32,5 @@ export const GATEWAY_MANAGED_MESSAGES = {
   subscriptionPlans:
     "Subscription plans are enforced by the gateway that created this MCP server and are read-only here.",
   edit: "This MCP server was created on a gateway. Its endpoint and environments are managed there; only the description can be edited here.",
+  deleteHint: "Remove it from the gateway that created it first.",
 } as const;

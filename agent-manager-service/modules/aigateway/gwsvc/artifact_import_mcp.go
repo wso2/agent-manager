@@ -24,14 +24,24 @@ import (
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 
+	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 )
 
-// mcpImporter keeps a gateway's MCP proxies as proxies of the organization, each with one endpoint bound to the
-// gateway's environment. That binding's artifact is what the gateway runs, so it is recorded as deployed there and
-// AMP never renders it.
+// mcpImportDoc is a pushed MCP proxy; unlike MCPProxyDeploymentYAML its metadata carries the project.
+type mcpImportDoc struct {
+	ApiVersion string                 `json:"apiVersion"`
+	Kind       string                 `json:"kind"`
+	Metadata   importMetadata         `json:"metadata"`
+	Spec       MCPProxyDeploymentSpec `json:"spec"`
+}
+
+// mcpImporter keeps a gateway's MCP proxies in the project the push names, or the organization's when it names
+// none, each with one endpoint bound to the gateway's environment. That binding's artifact is what the gateway runs,
+// so it is recorded as deployed there and AMP never renders it.
 type mcpImporter struct {
-	mcp *MCPProxyService
+	mcp  *MCPProxyService
+	core modkit.CoreAPI
 }
 
 func (i *mcpImporter) artifactKind() string { return gwmodels.KindMCPProxy }
@@ -51,12 +61,20 @@ func (i *mcpImporter) apply(ctx context.Context, tx *gorm.DB, in importInput) (i
 	if in.EnvironmentID == uuid.Nil {
 		return importOutput{}, newItemError("the gateway serves no environment in Agent Manager")
 	}
-	var doc MCPProxyDeploymentYAML
+	var doc mcpImportDoc
 	if err := json.Unmarshal(in.Config, &doc); err != nil {
 		return importOutput{}, newItemError("configuration is not a valid %s", kindMCPProxy)
 	}
 	if doc.Spec.DisplayName == "" || doc.Spec.Version == "" {
 		return importOutput{}, newItemError("%s needs a displayName and a version", kindMCPProxy)
+	}
+	var project *modkit.Project
+	if ref := importProjectRef(doc.Metadata); ref != "" {
+		found, err := findImportProject(ctx, i.core, in.OUID, ref)
+		if err != nil {
+			return importOutput{}, err
+		}
+		project = &found
 	}
 
 	var existing *gwmodels.MCPProxy
@@ -71,11 +89,12 @@ func (i *mcpImporter) apply(ctx context.Context, tx *gorm.DB, in importInput) (i
 		if in.Existing != nil {
 			self = &in.Existing.UUID
 		}
-		if err := i.checkNameVersion(tx, in.OUID, doc.Spec, self); err != nil {
+		name := gwmodels.MCPProxyArtifactName(importProjectName(project), in.Handle, doc.Spec.DisplayName)
+		if err := i.checkNameVersion(tx, in.OUID, name, doc.Spec.Version, self); err != nil {
 			return importOutput{}, err
 		}
 	}
-	binding, err := i.mcp.importFromGateway(ctx, tx, in.OUID, in.EnvironmentID, doc, existing, in.Mode)
+	binding, err := i.mcp.importFromGateway(ctx, tx, in.OUID, in.EnvironmentID, in.Handle, doc.Spec, project, existing, in.Mode)
 	if err != nil {
 		return importOutput{}, err
 	}
@@ -94,17 +113,25 @@ func (i *mcpImporter) apply(ctx context.Context, tx *gorm.DB, in importInput) (i
 	return importOutput{Deployed: binding, Content: content}, nil
 }
 
-// checkNameVersion refuses a name and version no other artifact of the organization may hold, which the artifacts
-// table's unique key would otherwise reject.
-func (i *mcpImporter) checkNameVersion(tx *gorm.DB, ouID string, spec MCPProxyDeploymentSpec, self *uuid.UUID) error {
-	taken, err := i.mcp.artifactRepo.WithTx(tx).NameVersionTaken(ouID, spec.DisplayName, spec.Version, self)
+// checkNameVersion refuses an artifact name and version no other artifact of the organization may hold, which the
+// artifacts table's unique key would otherwise reject.
+func (i *mcpImporter) checkNameVersion(tx *gorm.DB, ouID, name, version string, self *uuid.UUID) error {
+	taken, err := i.mcp.artifactRepo.WithTx(tx).NameVersionTaken(ouID, name, version, self)
 	if err != nil {
 		return err
 	}
 	if taken {
-		return newItemError("an artifact named %q version %q already exists in Agent Manager", spec.DisplayName, spec.Version)
+		return newItemError("an artifact named %q version %q already exists in Agent Manager", name, version)
 	}
 	return nil
+}
+
+// importProjectName is the name of project, or nil at org level.
+func importProjectName(project *modkit.Project) *string {
+	if project == nil {
+		return nil
+	}
+	return &project.Name
 }
 
 // mcpBindingAuth is the stored upstream auth of the proxy's endpoint whose binding is artifact, or nil.

@@ -191,7 +191,7 @@ func NewArtifactImportService(
 				dependents: providerDependents{providers: providerService, proxies: proxyService, deployments: proxyDeployments},
 			},
 			kindLLMProxy: &proxyImporter{proxies: proxies, providers: providers, artifacts: artifacts, core: core},
-			kindMCPProxy: &mcpImporter{mcp: mcp},
+			kindMCPProxy: &mcpImporter{mcp: mcp, core: core},
 		},
 	}
 }

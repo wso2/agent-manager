@@ -410,12 +410,12 @@ describe("ViewMCPProxy", () => {
     ["Subscription Plans", "save plans"],
   ];
 
-  it("marks a server created on a gateway and locks its runtime tabs", () => {
+  it("locks the runtime tabs of a server created on a gateway", () => {
     hoisted.aihub = true;
     hoisted.proxy = { data: { ...proxy, readOnly: true }, isLoading: false, error: null };
     renderPage();
 
-    expect(screen.getByText("From gateway")).toBeInTheDocument();
+    expect(screen.queryByText("From gateway")).not.toBeInTheDocument();
     expect(screen.getByText(/1\.0\.0/)).toBeInTheDocument();
     expect(screen.getByText(/overview of/)).toHaveAttribute("data-readonly", "true");
     for (const [tab, text] of lockedTabs) {
@@ -429,11 +429,10 @@ describe("ViewMCPProxy", () => {
     expect(screen.getByRole("button", { name: "Edit MCP server" })).toBeInTheDocument();
   });
 
-  it("leaves a server that is not from a gateway unmarked and its tabs editable", () => {
+  it("leaves the tabs editable for a server that is not from a gateway", () => {
     hoisted.aihub = true;
     renderPage();
 
-    expect(screen.queryByText("From gateway")).not.toBeInTheDocument();
     expect(screen.getByText(/overview of/)).toHaveAttribute("data-readonly", "false");
     for (const [tab, text] of lockedTabs) {
       fireEvent.click(screen.getByRole("tab", { name: tab }));

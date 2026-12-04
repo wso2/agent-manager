@@ -335,6 +335,9 @@ type MCPProxyListItem struct {
 	Status         *string    `json:"status,omitempty"`
 	UpdatedAt      *time.Time `json:"updatedAt,omitempty"`
 	Version        *string    `json:"version,omitempty"`
+
+	// Placement is reported in status.gateways; nil when it was not read.
+	Placement []MCPGatewayPlacement `json:"-"`
 }
 
 // MCPProxyListResponse is the response body for listing MCP proxies.

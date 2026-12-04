@@ -151,7 +151,7 @@ func buildMCPProxyEnvArtifact(source *gwmodels.MCPProxy, endpoint *gwmodels.MCPP
 	// The gateway display name only; the artifacts row keeps the handle as its name, which keeps
 	// uq_artifact_name_version_ou_id apart from the proxy's own row and its other environments.
 	var displayArtifact *gwmodels.Artifact
-	if source.ProjectUUID != nil {
+	if servedUnderProject(source) {
 		gatewayContext := mcpGatewayContext(source, "")
 		contextPath = &gatewayContext
 		displayArtifact = &gwmodels.Artifact{

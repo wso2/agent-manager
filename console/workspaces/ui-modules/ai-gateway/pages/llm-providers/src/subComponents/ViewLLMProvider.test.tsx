@@ -190,10 +190,10 @@ describe("ViewLLMProvider", () => {
     expect(screen.queryByRole("button", { name: "Edit LLM provider" })).not.toBeInTheDocument();
   });
 
-  it("marks a provider created on a gateway and locks its runtime tabs", () => {
+  it("locks the runtime tabs of a provider created on a gateway", () => {
     hoisted.provider = { data: { ...provider, readOnly: true }, isLoading: false, error: null };
     renderPage();
-    expect(screen.getByText("From gateway")).toBeInTheDocument();
+    expect(screen.queryByText("From gateway")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Edit LLM provider" })).not.toBeInTheDocument();
     expect(screen.getByText(/^overview tab/).parentElement).toHaveAttribute("data-readonly", "true");
     const locked = [
@@ -210,9 +210,8 @@ describe("ViewLLMProvider", () => {
     }
   });
 
-  it("shows no chip and leaves the tabs unlocked for a provider that is not from a gateway", () => {
+  it("leaves the tabs unlocked for a provider that is not from a gateway", () => {
     renderPage();
-    expect(screen.queryByText("From gateway")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Edit LLM provider" })).toBeInTheDocument();
     expect(screen.getByText(/^overview tab/).parentElement).toHaveAttribute("data-readonly", "false");
     fireEvent.click(screen.getByRole("tab", { name: "Deployment" }));

@@ -75,9 +75,9 @@ func (f *proxyImportFixture) proxyItem(
 	switch {
 	case project == "":
 	case label:
-		meta["labels"] = map[string]any{proxyProjectLabel: project}
+		meta["labels"] = map[string]any{importProjectLabel: project}
 	default:
-		meta["annotations"] = map[string]any{proxyProjectAnnotation: project}
+		meta["annotations"] = map[string]any{importProjectAnnotation: project}
 	}
 	cfg, err := json.Marshal(map[string]any{
 		"apiVersion": "gateway.api-platform.wso2.com/v1", "kind": kindLLMProxy, "metadata": meta,

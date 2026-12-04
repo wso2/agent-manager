@@ -39,7 +39,6 @@ import {
 } from "@agent-management-platform/shared-component";
 import { absoluteRouteMap } from "@agent-management-platform/types";
 import {
-  FromGatewayChip,
   RESOURCE_ROW_ACTIONS,
   RESOURCE_ROW_ACTIONS_SX,
   RESOURCE_ROW_TIME,
@@ -196,10 +195,7 @@ export function LLMProviderTable({ createAction }: LLMProviderTableProps) {
                 >
                   {/* Name */}
                   <ResourceTable.Cell>
-                    <ResourceTable.Name
-                      name={displayName}
-                      endAdornment={provider.readOnly ? <FromGatewayChip /> : undefined}
-                    />
+                    <ResourceTable.Name name={displayName} />
                   </ResourceTable.Cell>
 
                   <ResourceTable.Cell align="left">

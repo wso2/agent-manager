@@ -30,25 +30,12 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
 )
 
-const (
-	// proxyProjectAnnotation names the project a gateway's proxy belongs to.
-	proxyProjectAnnotation = "gateway.api-platform.wso2.com/project-id"
-	// proxyProjectLabel is the older, label form of proxyProjectAnnotation.
-	proxyProjectLabel = "project-id"
-)
-
 // proxyImportDoc is a pushed LLM proxy; unlike LLMProxyDeploymentYAML its metadata carries the project.
 type proxyImportDoc struct {
 	ApiVersion string                 `json:"apiVersion"`
 	Kind       string                 `json:"kind"`
-	Metadata   proxyImportMetadata    `json:"metadata"`
+	Metadata   importMetadata         `json:"metadata"`
 	Spec       LLMProxyDeploymentSpec `json:"spec"`
-}
-
-type proxyImportMetadata struct {
-	Name        string            `json:"name"`
-	Annotations map[string]string `json:"annotations,omitempty"`
-	Labels      map[string]string `json:"labels,omitempty"`
 }
 
 // proxyImporter keeps a gateway's LLM proxies as proxies of the organization. The gateway runs each one, so it is
@@ -192,28 +179,14 @@ func pushedProxy(spec LLMProxyDeploymentSpec, projectID, providerID uuid.UUID) *
 }
 
 // resolveProject finds the project the proxy's metadata names, by id when the value is a UUID and by name otherwise.
-func (i *proxyImporter) resolveProject(ctx context.Context, ouID string, meta proxyImportMetadata) (uuid.UUID, error) {
-	ref := meta.Annotations[proxyProjectAnnotation]
-	if ref == "" {
-		ref = meta.Labels[proxyProjectLabel]
-	}
+func (i *proxyImporter) resolveProject(ctx context.Context, ouID string, meta importMetadata) (uuid.UUID, error) {
+	ref := importProjectRef(meta)
 	if ref == "" {
 		return uuid.Nil, newItemError("%s needs a project", kindLLMProxy)
 	}
-	var (
-		project modkit.Project
-		err     error
-	)
-	if _, parseErr := uuid.Parse(ref); parseErr == nil {
-		project, err = i.core.GetProject(ctx, ouID, ref)
-	} else {
-		project, err = i.core.GetProjectByName(ctx, ouID, ref)
-	}
+	project, err := findImportProject(ctx, i.core, ouID, ref)
 	if err != nil {
-		if errors.Is(err, modkit.ErrNotFound) {
-			return uuid.Nil, newItemError("project %q does not exist in Agent Manager", ref)
-		}
-		return uuid.Nil, fmt.Errorf("failed to get project: %w", err)
+		return uuid.Nil, err
 	}
 	id, err := uuid.Parse(project.ID)
 	if err != nil {

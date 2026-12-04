@@ -214,6 +214,7 @@ export function proxyListFromDocuments(list: MCPProxyDocumentList): MCPProxyList
       projectName: proxy.projectName,
       createdBy: proxy.createdBy,
       readOnly: proxy.readOnly,
+      gateways: doc.status?.gateways?.map((g) => g.gatewayId),
       createdAt: proxy.createdAt,
       updatedAt: proxy.updatedAt,
     };

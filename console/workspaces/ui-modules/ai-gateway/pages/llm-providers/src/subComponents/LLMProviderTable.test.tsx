@@ -71,11 +71,9 @@ beforeEach(() => {
 });
 
 describe("LLMProviderTable", () => {
-  it("shows the From gateway chip only on providers created on a gateway", () => {
+  it("shows no origin chip on any provider row", () => {
     renderTable();
-    expect(within(row("Provider 1")).queryByText("From gateway")).not.toBeInTheDocument();
-    expect(within(row("Provider 2")).getByText("From gateway")).toBeInTheDocument();
-    expect(within(row("Provider 3")).getByText("From gateway")).toBeInTheDocument();
+    expect(screen.queryByText("From gateway")).not.toBeInTheDocument();
   });
 
   it("disables Delete for an imported provider a gateway still runs", () => {

@@ -16,5 +16,4 @@
  * under the License.
  */
 
-export { FromGatewayChip } from './FromGatewayChip';
 export { GatewayManagedNotice } from './GatewayManagedNotice';

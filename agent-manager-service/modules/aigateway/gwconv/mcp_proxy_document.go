@@ -150,7 +150,7 @@ func mcpProxyListItemDocument(item gwmodels.MCPProxyListItem) (gwspec.McpProxyDo
 		Kind:       KindMcpProxy,
 		Metadata:   meta,
 		Spec:       spec,
-		Status:     mcpProxyStatus(item.CreatedBy, item.UpdatedAt, item.Origin, nil),
+		Status:     mcpProxyStatus(item.CreatedBy, item.UpdatedAt, item.Origin, item.Placement),
 	}, nil
 }
 

@@ -195,6 +195,8 @@ export interface MCPProxyListItem {
   /** Set for a project-scoped proxy: the project that owns it. Absent for an org proxy. */
   projectName?: string;
   readOnly?: boolean;
+  /** Gateways the proxy is placed on, from status.gateways. */
+  gateways?: string[];
   createdAt?: string;
   updatedAt?: string;
 }
