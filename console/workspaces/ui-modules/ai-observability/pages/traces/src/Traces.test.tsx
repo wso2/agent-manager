@@ -692,11 +692,27 @@ describe("TracesComponent status and time in the panel", () => {
     expect(pressedPill("Time range")).toEqual(["6 hours"]);
     unmount();
 
-    // A preset the panel doesn't offer gets its own pill.
+    // A preset the panel doesn't offer gets its own pill, named and in length order.
     renderPage("?timeRange=3h");
+    expect(chip("Time: Last 3 hours")).toBeInTheDocument();
     openFilters();
-    expect(pressedPill("Time range")).toEqual(["3h"]);
-    expect(chip("Time: Last 3h")).toBeInTheDocument();
+    expect(pressedPill("Time range")).toEqual(["3 hours"]);
+    expect(pillLabels("Time range")).toEqual([
+      "10 minutes", "30 minutes", "1 hour", "3 hours", "6 hours", "12 hours", "1 day", "7 days",
+      "Custom",
+    ]);
+  });
+
+  it("starts Custom at the last hour from a preset longer than 14 days", () => {
+    renderPage("?timeRange=30d");
+
+    expect(chip("Time: Last 30 days")).toBeInTheDocument();
+    openFilters();
+    expect(pressedPill("Time range")).toEqual(["30 days"]);
+    pickPill("Time range", "Custom");
+    expect(timeField("Start")).toHaveValue("12/03/2026 11:00 AM");
+    expect(timeField("End")).toHaveValue("12/03/2026 12:00 PM");
+    expect(applyButton()).toBeEnabled();
   });
 
   it("fills the panel from a pasted URL's start and end, and writes nothing if unchanged", () => {

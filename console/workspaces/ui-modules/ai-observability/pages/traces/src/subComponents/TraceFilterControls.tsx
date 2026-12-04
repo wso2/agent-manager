@@ -42,6 +42,7 @@ import {
 import {
   type TraceTimeDraft,
   customTimeDraft,
+  presetMs,
   timeDraftError,
   timeRangeLabel,
 } from "../traceTime";
@@ -260,12 +261,14 @@ const TimePicker: React.FC<{
 
 /** Pills for the presets and Custom; Custom opens a start and an end picker under them. */
 export const TimeRangeField: React.FC<TimeRangeFieldProps> = ({ time, onChange }) => {
-  const preset = "preset" in time ? time.preset : CUSTOM;
-  // A pasted preset the panel doesn't offer, such as 3h, gets its own pill.
-  const extra = preset === CUSTOM || TIME_RANGE_OPTIONS.some((o) => o.value === preset)
-    ? []
-    : [{ value: preset, label: timeRangeLabel(preset) }];
-  const options = [...TIME_RANGE_OPTIONS, ...extra, { value: CUSTOM, label: "Custom" }];
+  const preset = "preset" in time ? time.preset : undefined;
+  // A pasted preset the panel doesn't offer, such as 3h, gets its own pill in length order.
+  const presets = preset && !TIME_RANGE_OPTIONS.some((o) => o.value === preset)
+    ? [...TIME_RANGE_OPTIONS, { value: preset, label: timeRangeLabel(preset) }].sort(
+      (a, b) => presetMs(a.value) - presetMs(b.value),
+    )
+    : TIME_RANGE_OPTIONS;
+  const options = [...presets, { value: CUSTOM, label: "Custom" }];
   const now = new Date();
   const error = timeDraftError(time);
 
@@ -274,7 +277,7 @@ export const TimeRangeField: React.FC<TimeRangeFieldProps> = ({ time, onChange }
       <PillGroup
         aria-label="Time range"
         options={options}
-        value={preset}
+        value={preset ?? CUSTOM}
         onChange={(next) =>
           onChange(
             next === CUSTOM ? customTimeDraft(time) : { preset: next as TraceListTimeRange },

@@ -18,7 +18,11 @@
 
 import { format } from "date-fns";
 import { TraceListTimeRange, getTimeRange } from "@agent-management-platform/types";
-import { TIME_RANGE_OPTIONS, customTimeRangeError } from "@agent-management-platform/views";
+import {
+  MAX_CUSTOM_RANGE_MS,
+  TIME_RANGE_OPTIONS,
+  customTimeRangeError,
+} from "@agent-management-platform/views";
 
 // The trace list's Start Time format, in local time.
 export const formatStartTime = (time: string) => format(new Date(time), "yyyy-MM-dd HH:mm:ss");
@@ -58,9 +62,23 @@ export function withTraceTime(searchParams: URLSearchParams, time: TraceTime): U
   return next;
 }
 
-/** The preset's label, e.g. "1 hour"; the raw value for one the panel doesn't offer. */
-export const timeRangeLabel = (preset: string) =>
-  TIME_RANGE_OPTIONS.find((o) => o.value === preset)?.label ?? preset;
+const UNIT_NAMES: Record<string, string> = { m: "minute", h: "hour", d: "day" };
+
+/** The preset's label, e.g. "1 hour", or "30 days" for one the panel doesn't offer. */
+export function timeRangeLabel(preset: string): string {
+  const offered = TIME_RANGE_OPTIONS.find((o) => o.value === preset);
+  if (offered) return offered.label;
+  const match = /^(\d+)([mhd])$/.exec(preset);
+  if (!match) return preset;
+  const n = Number(match[1]);
+  return `${n} ${UNIT_NAMES[match[2]]}${n === 1 ? "" : "s"}`;
+}
+
+/** The preset's length in ms; 0 for an unknown one. */
+export function presetMs(preset: TraceListTimeRange): number {
+  const range = getTimeRange(preset);
+  return range ? Date.parse(range.endTime) - Date.parse(range.startTime) : 0;
+}
 
 const DAY_AND_TIME: Intl.DateTimeFormatOptions = {
   month: "short",
@@ -87,13 +105,14 @@ export const traceTimeText = (time: TraceTime) =>
 export const timeDraftFrom = (time: TraceTime): TraceTimeDraft =>
   "preset" in time ? time : { start: new Date(time.start), end: new Date(time.end) };
 
-/** Custom, prefilled with the draft's dates or its preset's window. */
+/** Custom, prefilled with the draft's dates or its preset's window; the last hour for a preset
+ *  longer than a custom window may be, such as 30 days. */
 export function customTimeDraft(time: TraceTimeDraft): TraceTimeDraft {
   if (!("preset" in time)) return time;
-  const range = getTimeRange(time.preset);
-  const end = range ? new Date(range.endTime) : new Date();
-  const start = range ? new Date(range.startTime) : new Date(end.getTime() - 60 * 60 * 1000);
-  return { start, end };
+  const end = new Date();
+  const ms = presetMs(time.preset);
+  const span = ms > 0 && ms <= MAX_CUSTOM_RANGE_MS ? ms : 60 * 60 * 1000;
+  return { start: new Date(end.getTime() - span), end };
 }
 
 /** Why the draft's custom window can't apply; undefined for a preset or a valid window. */
