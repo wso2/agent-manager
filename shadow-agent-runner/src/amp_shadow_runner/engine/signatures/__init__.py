@@ -23,7 +23,8 @@ that uses it:
 - ``FACTORY``: a classmethod of the symbol's class is called, ``ReActAgent.from_tools(...)``. Its symbol is
   the method, as ``ImportTable.resolve`` gives it: ``Symbol("llama_index.core.agent.ReActAgent", "from_tools")``.
 - ``SUBCLASS``: a class derives from the symbol, ``class MyAgent(Agent)``.
-- ``EXTENSION``: a C# extension method is called on any object (see ``Shape.EXTENSION``).
+- ``EXTENSION``: a method is called on any object, a C# extension method or a Python method that only the
+  framework's objects are taken to have (see ``Shape.EXTENSION``).
 
 In TypeScript and JavaScript, ``CALL`` covers ``new Agent(...)`` as well as a plain call, and a symbol's
 module is a package root (``@mastra/core``) that also covers the package's subpaths (``@mastra/core/agent``)
@@ -80,9 +81,10 @@ class Shape(StrEnum):
     FACTORY = "factory"
     SUBCLASS = "subclass"
     EXTENSION = "extension"
-    """A C# extension method called on any object, ``client.CreateAIAgent(...)``. Its symbol is the namespace
-    that must be imported for the method to exist, and the method name; with no such ``using`` the call is
-    no match (any class may have a method of that name)."""
+    """A method called on any object, whose type cannot be resolved: a C# extension method,
+    ``client.CreateAIAgent(...)``, or a Python method, ``client.create_agent(...)``. Its symbol is the namespace
+    or module that must be imported, and the method name; with no such ``using`` (or, in Python, no import of
+    the module or a module under it) the call is no match (any class may have a method of that name)."""
 
 
 @dataclass(frozen=True)
@@ -211,6 +213,19 @@ class CrewLinking:
 
 
 @dataclass(frozen=True)
+class OtherClients:
+    """Objects of other packages that have a method named like a ``Shape.EXTENSION`` signature, so calling it
+    on them is no match (Python only)."""
+
+    names: frozenset[str] = frozenset()
+    """A receiver whose last name is one of these (``project_client.agents``, ``agents``), or a name or
+    attribute chain the file assigns such a receiver to (``agents_client = project_client.agents``)."""
+    classes: frozenset[Symbol] = frozenset()
+    """A receiver that constructs one of these (``AgentsClient(...)``), or a name or attribute chain the file
+    binds to one (``agents_client = AgentsClient(...)``, ``with AgentsClient(...) as agents_client``)."""
+
+
+@dataclass(frozen=True)
 class RuleSet:
     """The signatures of one language, the frameworks they belong to, and what their conditions look for."""
 
@@ -218,6 +233,7 @@ class RuleSet:
     signatures: tuple[Signature, ...]
     wiring: ToolWiring = ToolWiring()
     crews: CrewLinking = CrewLinking()
+    others: OtherClients = OtherClients()
 
     def __post_init__(self) -> None:
         known = {f.id for f in self.frameworks}
@@ -257,6 +273,7 @@ __all__ = [
     "Condition",
     "CrewLinking",
     "Framework",
+    "OtherClients",
     "RuleSet",
     "Shape",
     "Signature",

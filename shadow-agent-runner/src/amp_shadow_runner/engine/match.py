@@ -18,7 +18,12 @@
 
 Call targets (``Agent``, ``crewai.Agent``, ``ReActAgent.from_tools``, ``Agent[Deps]``) and base classes are
 resolved through the file's ``ImportTable``, so a same-named local class never matches. Each matched node
-gives one ``Match``, even when fallback imports make it resolve to several symbols.
+gives one ``Match``, even when fallback imports make it resolve to several symbols. A call whose target does
+not resolve may still be a method call on any object (``client.create_agent(...)``) that a ``Shape.EXTENSION``
+signature names; it counts only when the file imports the signature's module or a module under it (an
+absolute import, not under ``if TYPE_CHECKING:``), and not on another package's client (``RuleSet.others``):
+one whose last name is listed (``project_client.agents``), one constructed in place (``AgentsClient(...)``),
+or a name or attribute chain the file assigns or binds with ``with ... as`` to either, anywhere in the file.
 
 A match's name is, in order: a short string literal passed as ``name=``; the variable the call is assigned
 to (``support = Agent(...)``, or the attribute in ``self.support = Agent(...)``); the class name for a
@@ -85,7 +90,7 @@ about one graph: every graph of a file that wires tools counts as wired. A file 
 
 import dataclasses
 import functools
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
 
 import tree_sitter
@@ -224,9 +229,11 @@ def match_python_file(
     references = look and bool(rules.wiring.references)
     bound = {imp.local for imp in live if imp.local is not None}
     wildcard = any(imp.kind == ImportKind.WILDCARD for imp in live)
+    extensions = _extensions(rules, {imp.module for imp in live if not imp.level})
+    others = reader.other_clients(tree.root_node, imports, rules) if extensions else frozenset()
     for node, parent in _walk(tree.root_node):
         if node.type == "call":
-            item = reader.call(node, path, imports, rules, is_local)
+            item = reader.call(node, path, imports, rules, is_local, extensions, others)
             if look and (kind := reader.wires(node, imports, rules)) is not None:
                 wiring.add(kind)
         elif node.type == "class_definition":
@@ -250,6 +257,18 @@ def match_python_file(
     crews = tuple(ImportedCrew(crew.match.name, members, index.get(crew.node.id)) for crew, members in imported)
     matches = tuple(_placed(f, reader, tree.root_node) for f in kept)
     return PythonMatches(matches, frozenset(wiring), crews)
+
+
+def _extensions(rules: RuleSet, modules: set[str]) -> dict[str, Signature]:
+    """The ``Shape.EXTENSION`` signatures whose module, or one under it, is in ``modules``, by method name."""
+    found: dict[str, Signature] = {}
+    for sig in rules.signatures:
+        if sig.shape != Shape.EXTENSION or sig.symbol.name is None:
+            continue
+        root = sig.symbol.module
+        if any(m == root or m.startswith(f"{root}.") for m in modules):
+            found.setdefault(sig.symbol.name, sig)
+    return found
 
 
 def _placed(f: _Found, reader: "_Reader", root: tree_sitter.Node) -> Match:
@@ -678,8 +697,13 @@ class _Reader:
         imports: ImportTable,
         rules: RuleSet,
         is_local: Callable[[str], bool] | None = None,
+        extensions: Mapping[str, Signature] | None = None,
+        others: frozenset[str] = frozenset(),
     ) -> _Found | None:
-        sig = self.find(self.reference(node.child_by_field_name("function")), imports, rules, _CALL_SHAPES)
+        function = node.child_by_field_name("function")
+        sig = self.find(self.reference(function), imports, rules, _CALL_SHAPES)
+        if sig is None and extensions and function is not None and function.type == "attribute":
+            sig = self.extension(function, imports, rules, extensions, others)
         if sig is None:
             return None
         if sig.condition == Condition.DEPENDENCY and is_local is not None:
@@ -714,6 +738,59 @@ class _Reader:
         tools = self.tool_names(self.keyword(node, "tools"))
         match = Match(sig, path, node.start_point[0] + 1, name, qualified, model, tools, named=literal is not None)
         return _Found(node, match, _scope_id(node), self.assigned_target(node))
+
+    def extension(
+        self,
+        function: tree_sitter.Node,
+        imports: ImportTable,
+        rules: RuleSet,
+        extensions: Mapping[str, Signature],
+        others: frozenset[str],
+    ) -> Signature | None:
+        """The ``Shape.EXTENSION`` signature that the method call target ``function`` (``receiver.method``)
+        names, or None when there is none or the receiver is another package's client (``RuleSet.others``);
+        ``others`` holds the names and attribute chains the file binds to one (``other_clients``)."""
+        method = function.child_by_field_name("attribute")
+        receiver = function.child_by_field_name("object")
+        sig = None if method is None else extensions.get(self.text(method))
+        if sig is None or receiver is None or self.other_client(receiver, imports, rules):
+            return None
+        return None if self.reference_part(receiver) in others else sig
+
+    def other_client(self, node: tree_sitter.Node, imports: ImportTable, rules: RuleSet) -> bool:
+        """Whether the expression ``node`` is another package's client (``RuleSet.others``): its last name is
+        listed (``agents``, ``project_client.agents``), or it constructs a listed class (``AgentsClient(...)``),
+        also awaited."""
+        while node.type in ("await", "parenthesized_expression") and node.named_children:
+            node = node.named_children[0]
+        if node.type in ("identifier", "attribute"):
+            last = node if node.type == "identifier" else node.child_by_field_name("attribute")
+            return last is not None and self.text(last) in rules.others.names
+        if node.type == "call" and rules.others.classes:
+            reference = self.reference(node.child_by_field_name("function"))
+            return reference is not None and any(s in rules.others.classes for s in imports.resolve(reference))
+        return False
+
+    def other_clients(self, root: tree_sitter.Node, imports: ImportTable, rules: RuleSet) -> frozenset[str]:
+        """The names and attribute chains (``agents_client``, ``self.agents_client``) the file assigns another
+        package's client to (``other_client``), or binds one to with ``with ... as``, anywhere in the file."""
+        if not rules.others.names and not rules.others.classes:
+            return frozenset()
+        bound: set[str] = set()
+        for node, _ in _walk(root):
+            if node.type == "assignment":
+                target, value = node.child_by_field_name("left"), node.child_by_field_name("right")
+            elif node.type == "as_pattern" and node.named_children:  # with AgentsClient(...) as agents_client
+                alias = node.child_by_field_name("alias")
+                target = alias.named_children[0] if alias is not None and alias.named_children else None
+                value = node.named_children[0]
+            else:
+                continue
+            if target is None or value is None or not self.other_client(value, imports, rules):
+                continue
+            if (name := self.reference_part(target)) is not None:
+                bound.add(name)
+        return frozenset(bound)
 
     def wires(self, call: tree_sitter.Node, imports: ImportTable, rules: RuleSet) -> Wiring | None:
         """What ``call`` wires tools as: a call of a ``wiring.calls`` symbol or of a ``wiring.methods`` method."""

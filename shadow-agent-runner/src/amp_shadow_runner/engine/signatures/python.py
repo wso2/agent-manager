@@ -32,6 +32,16 @@ Most signatures always prove an agent. The conditional ones (see ``Condition``):
   repository. ``Runner.run(...)`` only runs an agent, so it is not one;
 - a CrewAI ``Crew`` labels the agents it links with ``crew``; one that links none is Not sure itself.
 
+The Microsoft Agent Framework builds an agent with its ``Agent`` or ``RawAgent`` class (``ChatAgent`` before
+1.0.0b260210), a class derived from ``BaseAgent`` (a custom agent, as for Google ADK), or a chat client's
+``as_agent`` method (``create_agent`` before 1.0.0b260116); its Azure AI providers (``AzureAIAgentsProvider``,
+``AzureAIProjectAgentProvider``) have both methods. Those methods cannot be resolved by type, so they are
+``Shape.EXTENSION`` signatures: any object's ``.create_agent(...)`` or ``.as_agent(...)`` counts, but only in a
+file that imports ``agent_framework`` (or a module under it), and is no match without one. That includes a
+workflow's ``as_agent()``, which runs the workflow as an agent, so an orchestrating workflow and the agents in
+it are each found. The Azure AI Agents client's own ``create_agent`` (``AgentsClient``, or
+``project_client.agents``), which such a file often calls too, is no match (``RuleSet.others``).
+
 Left out on purpose:
 
 - classes that do not need a model: AutoGen ``UserProxyAgent`` and ``CodeExecutorAgent``, and AutoGen
@@ -43,10 +53,13 @@ Left out on purpose:
 - Semantic Kernel's orchestrations and group chats, whose agents are found on their own; its
   ``AutoGenConversableAgent``, which wraps an AutoGen agent found on its own; and its ``BedrockAgent`` and
   ``CopilotStudioAgent``, clients of agents hosted elsewhere. The C# rules leave out the same classes. Agents
-  built from a YAML spec (``AgentRegistry.create_from_yaml``, ``<Agent>.from_yaml``) are not found either.
+  built from a YAML spec (``AgentRegistry.create_from_yaml``, ``<Agent>.from_yaml``) are not found either;
+- the Microsoft Agent Framework's clients of agents hosted elsewhere (``FoundryAgent``, ``A2AAgent``), as for
+  Semantic Kernel.
 
-Every signature is from rule pack 1 (``Signature.since``) except the Semantic Kernel ones (pack 2) and the
-OpenAI Agents SDK ``SandboxAgent`` and ``RealtimeAgent`` (pack 3).
+Every signature is from rule pack 1 (``Signature.since``) except the Semantic Kernel ones (pack 2), the
+OpenAI Agents SDK ``SandboxAgent`` and ``RealtimeAgent`` (pack 3), and the Microsoft Agent Framework ones
+(pack 4).
 """
 
 from amp_shadow_runner.engine.imports import Symbol
@@ -54,7 +67,10 @@ from amp_shadow_runner.engine.signatures import (
     Condition,
     CrewLinking,
     Framework,
+    OtherClients,
     RuleSet,
+    Shape,
+    Signature,
     ToolWiring,
     added_in,
     agent_class,
@@ -90,6 +106,7 @@ PYTHON = RuleSet(
         Framework("smolagents", ("smolagents",), ("smolagents",)),
         Framework("semantic-kernel", ("semantic_kernel",), ("semantic-kernel",)),
         Framework("openai-agents", ("agents",), ("openai-agents",)),
+        Framework("microsoft-agent-framework", ("agent_framework",), ("agent-framework", "agent-framework-*")),
     ),
     signatures=(
         # LangChain: the legacy agents (langchain 0.x, and langchain_classic since 1.0), and create_agent (1.0).
@@ -227,6 +244,16 @@ PYTHON = RuleSet(
                 "openai-agents", "agents.realtime.agent", "RealtimeAgent", condition=Condition.DEPENDENCY
             ),
         ),
+        # Microsoft Agent Framework (the package agent-framework, imported as agent_framework): the agent classes
+        # (``ChatAgent`` before 1.0.0b260210), a custom agent's base class, and the chat-client methods that
+        # build one (``as_agent``, and ``create_agent`` before 1.0.0b260116).
+        *added_in(
+            4,
+            *agent_classes("microsoft-agent-framework", "agent_framework", "Agent", "RawAgent", "ChatAgent"),
+            *base_classes("microsoft-agent-framework", "agent_framework", "BaseAgent"),
+            Signature("microsoft-agent-framework", Symbol("agent_framework", "create_agent"), Shape.EXTENSION),
+            Signature("microsoft-agent-framework", Symbol("agent_framework", "as_agent"), Shape.EXTENSION),
+        ),
     ),
     wiring=ToolWiring(
         calls=frozenset({Symbol("langgraph.prebuilt", "ToolNode"), Symbol("langgraph.prebuilt.tool_node", "ToolNode")}),
@@ -241,6 +268,12 @@ PYTHON = RuleSet(
         project_decorators=frozenset(
             {Symbol("crewai.project", "CrewBase"), Symbol("crewai.project.crew_base", "CrewBase")}
         ),
+    ),
+    # The Azure AI Agents client (azure-ai-agents, and AIProjectClient.agents in azure-ai-projects 1.x) has a
+    # create_agent of its own, which creates an agent hosted in Azure AI Foundry.
+    others=OtherClients(
+        names=frozenset({"agents"}),
+        classes=frozenset({Symbol("azure.ai.agents", "AgentsClient"), Symbol("azure.ai.agents.aio", "AgentsClient")}),
     ),
 )
 """The Python signatures, and what their conditions look for."""

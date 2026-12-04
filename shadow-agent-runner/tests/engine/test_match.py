@@ -166,6 +166,38 @@ SIGNATURE_CASES = [
         "from semantic_kernel.agents import ChatCompletionAgent\nclass x(ChatCompletionAgent):\n    pass",
         "semantic-kernel",
     ),
+    # Microsoft Agent Framework: the agent classes (ChatAgent before 1.0.0b260210), and the chat-client methods.
+    (
+        "from agent_framework import Agent\nx = Agent(client=OpenAIChatClient(), instructions='i', tools=[f])",
+        "microsoft-agent-framework",
+    ),
+    (
+        "from agent_framework import ChatAgent\nx = ChatAgent(chat_client=c, instructions='i')",
+        "microsoft-agent-framework",
+    ),
+    ("import agent_framework as af\nx = af.Agent(client=c)", "microsoft-agent-framework"),
+    ("from agent_framework import Agent\nclass x(Agent):\n    pass", "microsoft-agent-framework"),
+    (
+        "from agent_framework.openai import OpenAIChatClient\nx = OpenAIChatClient().create_agent(instructions='i')",
+        "microsoft-agent-framework",
+    ),
+    (
+        "from agent_framework.openai import OpenAIChatClient\nx = client.as_agent(instructions='i')",
+        "microsoft-agent-framework",
+    ),
+    ("import agent_framework\nx = make_client().create_agent()", "microsoft-agent-framework"),
+    ("from agent_framework import RawAgent\nx = RawAgent(client=c)", "microsoft-agent-framework"),
+    ("from agent_framework import BaseAgent\nclass x(BaseAgent):\n    pass", "microsoft-agent-framework"),
+    ("import agent_framework.openai as afo\nx = afo.OpenAIChatClient().as_agent()", "microsoft-agent-framework"),
+    ("from agent_framework import openai\nx = openai.OpenAIChatClient().as_agent()", "microsoft-agent-framework"),
+    (
+        "from agent_framework import WorkflowBuilder\nx = WorkflowBuilder(start_executor=e).build().as_agent()",
+        "microsoft-agent-framework",
+    ),
+    (
+        "from agent_framework.azure import AzureAIAgentsProvider\nx = provider.create_agent(model=m)",
+        "microsoft-agent-framework",
+    ),
 ]
 
 
@@ -237,10 +269,92 @@ def test_resolves_through_imports(source: str) -> None:
         "from autogen import ConversableAgent\nclass X(ConversableAgent):\n    pass",
         # A subscripted value is not a dotted name.
         "import crewai\nx = agents[0].Agent()",
+        # Microsoft Agent Framework: a same-named class of another package or of the file itself, its methods
+        # in a file that does not import it (or imports it only for type checking, or relatively), its remote
+        # agent clients, and a bare call of a method name.
+        "from myapp.agents import Agent\nx = Agent(client=c)",
+        "class Agent:\n    pass\nx = Agent(client=c)",
+        "class ChatAgent:\n    pass\nx = ChatAgent(chat_client=c)",
+        "from openai import OpenAI\nx = client.create_agent(name='x')",
+        "x = client.as_agent(name='x')",
+        "from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    from agent_framework import Agent\nx = Agent(client=c)",
+        "from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    import agent_framework\nx = client.create_agent(name='x')",
+        "from .agent_framework import Agent\nx = client.create_agent(name='x')",
+        "from agent_framework_like import Agent\nx = client.create_agent(name='x')",
+        "from agent_framework import FoundryAgent\nx = FoundryAgent(agent_name='x')",
+        "from agent_framework.a2a import A2AAgent\nx = A2AAgent(name='x', url=u)",
+        "from agent_framework import Agent\nx = create_agent(name='x')",
+        "from agent_framework import Agent\nx = client.create_agent",
+        "from agent_framework import BaseAgent\nx = BaseAgent(name='x')",
+        # The Azure AI Agents client's own create_agent, in a file that imports agent_framework: on the
+        # project client's agents, on an AgentsClient, or on a name or attribute bound to either.
+        "import agent_framework\nx = project_client.agents.create_agent(model=m, name='x')",
+        "import agent_framework\nx = await self.project.agents.create_agent(model=m)",
+        "import agent_framework\nx = agents.create_agent(model=m)",
+        "import agent_framework\nfrom azure.ai.projects import AIProjectClient\n"
+        "x = AIProjectClient(e, c).agents.create_agent(model=m)",
+        "import agent_framework\nfrom azure.ai.agents import AgentsClient\nx = AgentsClient(e, c).create_agent(model=m)",
+        "import agent_framework\nfrom azure.ai.agents import AgentsClient\n"
+        "agents_client = AgentsClient(endpoint=e, credential=c)\nx = agents_client.create_agent(model=m)",
+        "import agent_framework\nfrom azure.ai.agents.aio import AgentsClient\n"
+        "async def f():\n    async with AgentsClient(endpoint=e, credential=c) as ac:\n"
+        "        x = await ac.create_agent(model=m)",
+        "import agent_framework\nagents_client = project_client.agents\nx = agents_client.create_agent(model=m)",
+        "import agent_framework\nfrom azure.ai.agents import AgentsClient\nclass B:\n"
+        "    def __init__(self):\n        self.ac = AgentsClient(e, c)\n"
+        "    def run(self):\n        return self.ac.create_agent(model=m)",
     ],
 )
 def test_no_match(source: str) -> None:
     assert _matches(source) == ()
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "from agent_framework import Agent\nagent = Agent(client=c, name='Writer', instructions='i', tools=[get_weather])",
+        "from agent_framework import ChatAgent\nagent = ChatAgent(chat_client=c, name='Writer', tools=[get_weather])",
+        "from agent_framework.openai import OpenAIChatClient\n"
+        "agent = OpenAIChatClient().create_agent(name='Writer', instructions='i', tools=[get_weather])",
+        "from agent_framework.openai import OpenAIChatClient\nclient = OpenAIChatClient()\n"
+        "agent = client.as_agent(name='Writer', instructions='i', tools=[get_weather])",
+    ],
+)
+def test_microsoft_agent_framework_name_and_tools(source: str) -> None:
+    (match,) = _matches(source)
+    assert (match.framework, match.name, match.named, match.tools) == (
+        "microsoft-agent-framework",
+        "Writer",
+        True,
+        ("get_weather",),
+    )
+    assert match.signature.since == 4
+
+
+def test_microsoft_agent_framework_methods_are_named_after_their_variable() -> None:
+    source = (
+        "from agent_framework.openai import OpenAIChatClient\nwriter = OpenAIChatClient().as_agent(instructions='i')\n"
+    )
+    assert _found(source) == [("microsoft-agent-framework", 2, "writer")]
+
+
+def test_microsoft_agent_framework_skips_the_azure_ai_agents_client() -> None:
+    # The framework's own sample: an agent created with the Azure AI Agents client, then wrapped by the provider.
+    source = (
+        "from agent_framework.azure import AzureAIAgentsProvider\nfrom azure.ai.agents.aio import AgentsClient\n"
+        "async def main():\n    async with (\n"
+        "        AgentsClient(endpoint=e, credential=c) as agents_client,\n"
+        "        AzureAIAgentsProvider(agents_client=agents_client) as provider,\n    ):\n"
+        "        azure_ai_agent = await agents_client.create_agent(model=m, name='Joker')\n"
+        "        agent = provider.as_agent(azure_ai_agent)\n"
+    )
+    assert _found(source) == [("microsoft-agent-framework", 9, "agent")]
+
+
+def test_a_resolved_call_wins_over_a_method_name() -> None:
+    # LangChain's create_agent, called through its module, stays LangChain's in a file that imports agent_framework.
+    source = "import agent_framework\nimport langchain.agents\nx = langchain.agents.create_agent(model, tools)\n"
+    assert _found(source) == [("langchain", 3, "x")]
 
 
 def test_subclass_is_named_after_its_class() -> None:

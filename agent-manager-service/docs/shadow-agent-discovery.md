@@ -132,7 +132,7 @@ Each piece of a code agent's evidence has one of twelve codes, `github.d1_agent_
 
 | Code | Evidence |
 |---|---|
-| `d1_agent_dependency` | A manifest or lockfile declares an agent framework (LangChain or LangGraph, CrewAI, AutoGen, Semantic Kernel, OpenAI Agents SDK, Google ADK, Spring AI) |
+| `d1_agent_dependency` | A manifest or lockfile declares an agent framework (LangChain or LangGraph, CrewAI, AutoGen, Semantic Kernel, Microsoft Agent Framework, OpenAI Agents SDK, Google ADK, Spring AI) |
 | `d2_agent_import` | A source file imports an agent framework |
 | `d3_mcp_client_config` | An `.mcp.json` or `mcp.json` file, or an MCP client section in a Spring `application.yml` |
 | `d4_mcp_client_code` | A source file creates an MCP client |

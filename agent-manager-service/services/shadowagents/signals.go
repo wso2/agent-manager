@@ -109,7 +109,7 @@ var sourceEvidence = []struct{ slug, name, condition string }{
 	{
 		"d1_agent_dependency", "Agent framework dependency",
 		"A manifest or lockfile declares an agent framework (LangChain or LangGraph, CrewAI, AutoGen, Semantic Kernel, " +
-			"OpenAI Agents SDK, Google ADK, Spring AI)",
+			"Microsoft Agent Framework, OpenAI Agents SDK, Google ADK, Spring AI)",
 	},
 	{"d2_agent_import", "Agent framework import", "A source file imports an agent framework"},
 	{"d3_mcp_client_config", "MCP client config", "An .mcp.json or mcp.json file, or an MCP client section in a Spring application.yml"},
