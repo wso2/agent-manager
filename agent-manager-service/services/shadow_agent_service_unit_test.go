@@ -455,14 +455,39 @@ func TestShadowUpdateConnection_EndpointHostChangeNeedsTheCredentialAgain(t *tes
 		}, models.ShadowConnectionSecret{})
 		stored.SecretEncrypted = nil
 		require.True(t, sa.SelfHostedGitHub(stored.Config))
-		_, err := newShadowSvc(repo).UpdateConnection(auditableCtx(t), shadowTestOU, stored.ID, ShadowConnectionInput{
+		rec := &shadowDetailRecorder{}
+		ctx := audit.WithRecorder(context.Background(), rec)
+		_, err := newShadowSvc(repo).UpdateConnection(ctx, shadowTestOU, stored.ID, ShadowConnectionInput{
 			Name: "GitHub", Provider: models.ShadowProviderGitHub,
 			Settings: map[string]any{"organization": "acme", sa.OptAllRepositories: true},
 		})
 		require.NoError(t, err)
 		assert.NotContains(t, stored.Config.Endpoints, sa.EPGitHubAPI)
 		assert.False(t, sa.SelfHostedGitHub(stored.Config))
+		// The saved connection scans github.com, so that is what is recorded.
+		require.NotEmpty(t, rec.details)
+		assert.Equal(t, sa.GitHubAPIURL, rec.details[len(rec.details)-1]["endpoint"])
 	})
+}
+
+// TestShadowDeleteConnection_LegacyGitHubServerRecordsItsOrigin: a GitHub
+// connection saved with a self-hosted server before those were removed, and
+// deleted before it is saved again, is recorded with that server's origin.
+func TestShadowDeleteConnection_LegacyGitHubServerRecordsItsOrigin(t *testing.T) {
+	repo, stored := storedShadowConnection(t, models.ShadowConnection{
+		ID: uuid.New(), Name: "GitHub", Provider: models.ShadowProviderGitHub,
+		Config: models.ShadowConnectionConfig{
+			Endpoints:    map[string]string{sa.EPGitHubAPI: "https://ghes.example.com/api/v3"},
+			Organization: "acme", AllRepositories: true,
+		},
+	}, models.ShadowConnectionSecret{})
+	stored.SecretEncrypted = nil
+	repo.DeleteConnectionFunc = func(context.Context, string, uuid.UUID) (bool, error) { return true, nil }
+	rec := &shadowDetailRecorder{}
+	ctx := audit.WithRecorder(context.Background(), rec)
+	require.NoError(t, newShadowSvc(repo).DeleteConnection(ctx, shadowTestOU, stored.ID))
+	require.NotEmpty(t, rec.details)
+	assert.Equal(t, "https://ghes.example.com", rec.details[len(rec.details)-1]["endpoint"])
 }
 
 // TestShadowConnection_ExternalIDRemoved: the Amazon Bedrock form no longer

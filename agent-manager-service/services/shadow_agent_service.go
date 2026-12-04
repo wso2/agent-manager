@@ -830,8 +830,14 @@ func connectionAuditOpts(ouID string, c *models.ShadowConnection, secretChanged 
 		ep := strings.NewReplacer("{", "", "}", "").Replace(c.Config.Endpoints[spec.Endpoints[0].Key])
 		opts = append(opts, audit.Detail("endpoint", sa.Origin(ep)))
 	} else if c.Provider == models.ShadowProviderGitHub {
-		// github.com only: recorded as when its API URL was a stored endpoint.
-		opts = append(opts, audit.Detail("endpoint", sa.GitHubAPIURL))
+		// A connection saved before self-hosted servers were removed may still
+		// hold its server's API URL; only a delete sees one, as saving drops it.
+		// Otherwise github.com, recorded as when its API URL was stored.
+		ep := sa.GitHubAPIURL
+		if stored := sa.Origin(c.Config.Endpoints[sa.EPGitHubAPI]); stored != "" {
+			ep = stored
+		}
+		opts = append(opts, audit.Detail("endpoint", ep))
 	}
 	if c.ID != uuid.Nil {
 		opts = append(opts, audit.ResourceNamed(audit.ResourceShadowConnection, c.ID.String(), c.Name))
