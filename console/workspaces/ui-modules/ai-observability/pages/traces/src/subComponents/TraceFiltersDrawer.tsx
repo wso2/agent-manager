@@ -16,7 +16,7 @@
  * under the License.
  */
 
-import React, { useCallback, useEffect } from "react";
+import React, { useCallback, useEffect, useReducer } from "react";
 import type { TraceFilters } from "@agent-management-platform/types";
 import {
   Button,
@@ -33,7 +33,14 @@ import {
 } from "@wso2/oxygen-ui";
 import { X as CloseIcon } from "@wso2/oxygen-ui-icons-react";
 import { EMPTY_DRAFT, type TraceFilterDraft, isDraftValid } from "../traceFilters";
-import { FilterSection, FilterTextField, ThresholdField } from "./TraceFilterControls";
+import type { TraceTime } from "../traceTime";
+import {
+  FilterSection,
+  FilterTextField,
+  PillGroup,
+  ThresholdField,
+  TimeRangeField,
+} from "./TraceFilterControls";
 
 export const TRACE_FILTERS_DRAWER_ID = "trace-filters-drawer";
 
@@ -73,6 +80,40 @@ const withFilter = <K extends keyof TraceFilters>(
   key: K,
   value: TraceFilters[K],
 ): TraceFilterDraft => ({ ...draft, filters: { ...draft.filters, [key]: value } });
+
+const STATUS_OPTIONS = [
+  { value: "all", label: "All" },
+  { value: "error", label: "Errors" },
+  { value: "ok", label: "Success" },
+];
+
+/** All, Errors or Success. */
+const StatusSection: React.FC<SectionProps> = ({ draft, onDraftChange }) => (
+  <FilterSection title="Status">
+    <PillGroup
+      aria-label="Status"
+      options={STATUS_OPTIONS}
+      value={draft.filters.status ?? "all"}
+      onChange={(v) =>
+        onDraftChange(withFilter(draft, "status", v === "error" || v === "ok" ? v : undefined))}
+    />
+  </FilterSection>
+);
+
+/** A preset window, or a custom start and end. */
+const TimeSection: React.FC<SectionProps & { appliedTime: TraceTime }> = ({
+  draft,
+  appliedTime,
+  onDraftChange,
+}) => (
+  <FilterSection title="Time range">
+    <TimeRangeField
+      time={draft.time}
+      applied={appliedTime}
+      onChange={(time) => onDraftChange({ ...draft, time })}
+    />
+  </FilterSection>
+);
 
 /** Latency, tokens and steps thresholds. */
 const PerformanceSection: React.FC<SectionProps> = (props) => (
@@ -155,6 +196,8 @@ export interface TraceFiltersDrawerProps {
   /** The Filters button the panel hangs from. */
   anchorEl: HTMLElement;
   draft: TraceFilterDraft;
+  /** The list's window, which Filter doesn't recheck. */
+  appliedTime: TraceTime;
   onDraftChange: (draft: TraceFilterDraft) => void;
   onApply: () => void;
   onClose: () => void;
@@ -164,15 +207,28 @@ export interface TraceFiltersDrawerProps {
 export const TraceFiltersDrawer: React.FC<TraceFiltersDrawerProps> = ({
   anchorEl,
   draft,
+  appliedTime,
   onDraftChange,
   onApply,
   onClose,
 }) => {
-  const valid = isDraftValid(draft);
-  /** Applies the draft unless a custom value is invalid. */
+  const valid = isDraftValid(draft, appliedTime);
+  // Rerenders so a window that went stale since the last render shows its error.
+  const [, rerender] = useReducer((n: number) => n + 1, 0);
+  /** Applies the draft unless a custom value is invalid, checked now as the 14-day limit moves. */
   const submit = () => {
-    if (valid) onApply();
+    if (isDraftValid(draft, appliedTime)) onApply();
+    else rerender();
   };
+
+  // An end just ahead of now turns valid once the clock passes it; rerender then so Filter enables.
+  const end = "preset" in draft.time ? null : draft.time.end;
+  useEffect(() => {
+    const wait = end ? end.getTime() - Date.now() : NaN;
+    if (!(wait > 0 && wait <= 60 * 60 * 1000)) return;
+    const id = setTimeout(rerender, wait + 1);
+    return () => clearTimeout(id);
+  }, [end]);
   const sectionProps = { draft, onDraftChange, onSubmit: submit };
 
   // A callback ref, as the panel mounts in the portal after this component.
@@ -194,7 +250,7 @@ export const TraceFiltersDrawer: React.FC<TraceFiltersDrawerProps> = ({
     <Popper
       open
       anchorEl={anchorEl}
-      placement="bottom-end"
+      placement="bottom-start"
       transition
       // Not a tooltip; the panel inside is the landmark.
       role="presentation"
@@ -205,14 +261,14 @@ export const TraceFiltersDrawer: React.FC<TraceFiltersDrawerProps> = ({
         <Grow
           {...TransitionProps}
           style={{
-            transformOrigin: placement.startsWith("top") ? "right bottom" : "right top",
+            transformOrigin: placement.startsWith("top") ? "left bottom" : "left top",
           }}
         >
           <Paper
             ref={focusOnMount}
             id={TRACE_FILTERS_DRAWER_ID}
             component="aside"
-            aria-label="Advanced Filters"
+            aria-label="Filters"
             tabIndex={-1}
             elevation={8}
             sx={{
@@ -245,25 +301,33 @@ export const TraceFiltersDrawer: React.FC<TraceFiltersDrawerProps> = ({
               }}
             >
               <Typography variant="h6" component="h2">
-                Advanced Filters
+                Filters
               </Typography>
-              <IconButton size="small" aria-label="Close advanced filters" onClick={onClose}>
+              <IconButton size="small" aria-label="Close filters" onClick={onClose}>
                 <CloseIcon size={18} />
               </IconButton>
             </Stack>
-            {/* Two columns; stacks on narrow windows, and scrolls only if the window is short. */}
+            {/* Status and time across the top, then two columns that stack on narrow windows;
+                scrolls only if the window is short. */}
             <Stack
-              direction={{ xs: "column", sm: "row" }}
-              spacing={3}
-              divider={<Divider orientation="vertical" flexItem />}
+              spacing={2.5}
+              divider={<Divider flexItem />}
               sx={{ flex: 1, minHeight: 0, overflowY: "auto", px: 2.5, py: 2 }}
             >
-              <Stack spacing={2.5} divider={<Divider flexItem />} sx={{ flex: 1, minWidth: 0 }}>
-                <PerformanceSection {...sectionProps} />
-                <ConversationSection {...sectionProps} />
-              </Stack>
-              <Stack spacing={2.5} divider={<Divider flexItem />} sx={{ flex: 1, minWidth: 0 }}>
-                <ModelToolsSection {...sectionProps} />
+              <StatusSection {...sectionProps} />
+              <TimeSection {...sectionProps} appliedTime={appliedTime} />
+              <Stack
+                direction={{ xs: "column", sm: "row" }}
+                spacing={3}
+                divider={<Divider orientation="vertical" flexItem />}
+              >
+                <Stack spacing={2.5} divider={<Divider flexItem />} sx={{ flex: 1, minWidth: 0 }}>
+                  <PerformanceSection {...sectionProps} />
+                  <ConversationSection {...sectionProps} />
+                </Stack>
+                <Stack spacing={2.5} divider={<Divider flexItem />} sx={{ flex: 1, minWidth: 0 }}>
+                  <ModelToolsSection {...sectionProps} />
+                </Stack>
               </Stack>
             </Stack>
             <Stack
