@@ -198,42 +198,18 @@ describe("MCPProxySubscriptionPlansTab", () => {
     expect(screen.queryByText(/is deprecated\. Remove it/)).not.toBeInTheDocument();
   });
 
-  it("warns when an offered plan's policies are not attached", () => {
+  it("doesn't warn while attaching is off, even when an offered plan's policies are missing", () => {
     renderTab(proxy(["gold"]));
-    expect(
-      screen.getByText(/not yet attached the following required policies/),
-    ).toBeInTheDocument();
-    expect(screen.getByText("subscription-validation v2")).toBeInTheDocument();
-    expect(screen.getByText("subscription-tool-ratelimit v1")).toBeInTheDocument();
-  });
-
-  it("picking a plan shows its policies; attaching is disabled in the popup, hidden in the warning", async () => {
-    const onSave = vi.fn().mockResolvedValue(undefined);
-    renderTab(proxy([]), onSave);
-    fireEvent.click(screen.getByRole("checkbox", { name: "Silver" }));
-    const dialog = await screen.findByRole("dialog");
-    expect(within(dialog).getByText("Attach required policies?")).toBeInTheDocument();
-    expect(within(dialog).getByRole("button", { name: "Attach policies" })).toBeDisabled();
-    fireEvent.click(within(dialog).getByRole("button", { name: "Skip" }));
-    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-    // The warning lists them, with no Attach button either.
-    expect(screen.getByText(/not yet attached/)).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Attach" })).not.toBeInTheDocument();
-    // Saving keeps the endpoints' policies as they are.
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
-    await waitFor(() => expect(onSave).toHaveBeenCalledWith(["silver"], undefined));
-  });
-
-  it("the warning is hidden while the dialog is open and shows after skip", async () => {
-    const onSave = vi.fn().mockResolvedValue(undefined);
-    renderTab(proxy([]), onSave);
-    fireEvent.click(screen.getByRole("checkbox", { name: "Silver" }));
-    await screen.findByRole("dialog");
-    // No warning behind the dialog while it is open.
     expect(screen.queryByText(/not yet attached/)).not.toBeInTheDocument();
-    fireEvent.click(await screen.findByRole("button", { name: "Skip" }));
-    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-    expect(screen.getByText(/not yet attached/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Attach" })).not.toBeInTheDocument();
+  });
+
+  it("picking a plan opens no popup while attaching is off, and saves no policy change", async () => {
+    const onSave = vi.fn().mockResolvedValue(undefined);
+    renderTab(proxy([]), onSave);
+    fireEvent.click(screen.getByRole("checkbox", { name: "Silver" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.queryByText(/not yet attached/)).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(onSave).toHaveBeenCalledWith(["silver"], undefined));
   });
