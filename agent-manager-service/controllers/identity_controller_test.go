@@ -30,8 +30,9 @@
 // Assigning a *user* to a role (including a predefined one) is a separate,
 // intentional capability of RoleUpdate — deciding who holds a role is role
 // membership data, not the role's definition — so AddRoleAssignees/
-// RemoveRoleAssignees are deliberately unrestricted by role name and are
-// pinned here to stay that way.
+// RemoveRoleAssignees are deliberately unrestricted for predefined roles and
+// are pinned here to stay that way. Only the hidden roles
+// (thundersvc.IsHiddenRole) are refused.
 package controllers
 
 import (
@@ -442,4 +443,39 @@ func TestShadowScanRole_ReadOnlyInOrgRoles(t *testing.T) {
 			roleRequest(http.MethodPut, url, `{"name":"`+thundersvc.ShadowScanRoleName+`"}`))
 		assert.Equal(t, http.StatusBadRequest, w.Code)
 	})
+}
+
+// TestRoleAssignees_HiddenRolesRefused: assignees of a hidden role cannot be
+// added or removed, so the shadow scan role cannot be taken from its app or
+// handed to users, and the same holds for the older hidden roles. A visible
+// predefined role stays assignable.
+func TestRoleAssignees_HiddenRolesRefused(t *testing.T) {
+	handlers := map[string]func(IdentityController, http.ResponseWriter, *http.Request){
+		"add":    IdentityController.AddRoleAssignees,
+		"remove": IdentityController.RemoveRoleAssignees,
+	}
+	roles := map[string]int{
+		thundersvc.ShadowScanRoleName:          http.StatusBadRequest,
+		thundersvc.NativeAdministratorRoleName: http.StatusBadRequest,
+		"Agent Manager Admin":                  http.StatusOK,
+	}
+	for op, handler := range handlers {
+		for roleName, want := range roles {
+			t.Run(op+" "+roleName, func(t *testing.T) {
+				called := false
+				client := identityClientReturning(&thundersvc.ThunderRole{ID: "role-under-test", OuID: "ou-1", Name: roleName})
+				client.AddRoleAssigneesFunc = func(_ context.Context, _ string, _ thundersvc.RoleAssignmentsRequest) error {
+					called = true
+					return nil
+				}
+				client.RemoveRoleAssigneesFunc = client.AddRoleAssigneesFunc
+				w := httptest.NewRecorder()
+				handler(NewIdentityController(client), w, roleRequest(http.MethodPost,
+					"/orgs/acme/identities/roles/role-under-test/assignees/"+op, `{"userIds":["some-user"]}`))
+
+				assert.Equal(t, want, w.Code)
+				assert.Equal(t, want == http.StatusOK, called, "Thunder assignee call")
+			})
+		}
+	}
 }

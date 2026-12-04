@@ -1303,6 +1303,10 @@ func (c *identityController) AddRoleAssignees(w http.ResponseWriter, r *http.Req
 		return
 	}
 
+	if !validateHiddenRoleAssignees(w, role.Name) {
+		return
+	}
+
 	req, err := decodeRoleAssigneeRequest(r)
 	if err != nil {
 		utils.WriteErrorResponse(w, http.StatusBadRequest, "Invalid request body")
@@ -1359,6 +1363,10 @@ func (c *identityController) RemoveRoleAssignees(w http.ResponseWriter, r *http.
 	}
 
 	if !validateRoleOwnership(w, ctx, role, resolvedOrg.OUID) {
+		return
+	}
+
+	if !validateHiddenRoleAssignees(w, role.Name) {
 		return
 	}
 
@@ -1667,6 +1675,20 @@ func isPredefinedRole(roleName string) bool {
 func validatePredefinedRole(w http.ResponseWriter, roleName string) bool {
 	if isPredefinedRole(roleName) {
 		utils.WriteErrorResponse(w, http.StatusBadRequest, "Predefined roles cannot be edited or deleted")
+		return false
+	}
+	return true
+}
+
+// validateHiddenRoleAssignees refuses assignee changes on the roles Agent Manager
+// hides (thundersvc.IsHiddenRole), so nobody can take the shadow scan role from
+// its app or hand it, or the native admin roles, to users and groups. Other
+// predefined roles stay assignable, so this is not validatePredefinedRole. It
+// answers 400 like validatePredefinedRole, which already refuses every other write
+// to these roles here, rather than 404, since GetRole shows them read-only.
+func validateHiddenRoleAssignees(w http.ResponseWriter, roleName string) bool {
+	if thundersvc.IsHiddenRole(roleName) {
+		utils.WriteErrorResponse(w, http.StatusBadRequest, "System roles cannot be assigned or unassigned")
 		return false
 	}
 	return true
