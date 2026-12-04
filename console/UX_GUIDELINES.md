@@ -35,7 +35,7 @@ Build lists with `ResourceListShell` (`@agent-management-platform/shared-compone
 - **Items exist:** show the search bar at the left of a toolbar row above the table or cards, with `width="standard"` (400px), not full width. Sort and view toggles go on the right of the same row. The create button is in the page header.
 - **Search with no matches:** show `searchEmptyState`, not the "no items" empty state, and keep the search bar visible.
 - **Load error:** show the error only. Never show "No X found / Create one" when the request failed. A failed fetch is not an empty list.
-- Loading: skeleton rows/cards (`loadingPlaceholder`), not a spinner.
+- **Loading:** a centred `CircularProgress` with an `aria-label` (for example "Loading API keys"), in a box with roughly the height of the content it replaces, so the layout does not jump. Don't use skeleton rows or cards. With `ResourceListShell`, pass the spinner as `loadingPlaceholder`.
 
 ### Row and card actions
 
