@@ -18,6 +18,7 @@ package modkit
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -28,12 +29,25 @@ import (
 // with the rest of the contract.
 const AnnotationProjectID = "ai-control-plane.choreolabs.com/project-id"
 
+// AnnotationAgent is the document annotation that names the agent a document belongs to. Its value is the agent's
+// name. Only kinds that live under an agent carry it; the others refuse it.
+const AnnotationAgent = "ai-control-plane.choreolabs.com/agent"
+
 // ProjectOf returns the project handle a document's annotations name, or "" when they name none.
 func ProjectOf(annotations *map[string]string) string {
+	return annotationOf(annotations, AnnotationProjectID)
+}
+
+// AgentOf returns the agent name a document's annotations name, or "" when they name none.
+func AgentOf(annotations *map[string]string) string {
+	return annotationOf(annotations, AnnotationAgent)
+}
+
+func annotationOf(annotations *map[string]string, key string) string {
 	if annotations == nil {
 		return ""
 	}
-	return strings.TrimSpace((*annotations)[AnnotationProjectID])
+	return strings.TrimSpace((*annotations)[key])
 }
 
 // ProjectAnnotations returns annotations that name the project, or nil for an empty handle.
@@ -45,15 +59,32 @@ func ProjectAnnotations(project string) *map[string]string {
 	return &annotations
 }
 
-// CheckAnnotations refuses annotations other than the project one. Nothing stores the others, so accepting them
-// would drop them silently and a document read back would differ from the one applied.
-func CheckAnnotations(annotations *map[string]string) error {
+// AgentAnnotations returns annotations that name the project and the agent, leaving out an empty value, or nil when
+// both are empty.
+func AgentAnnotations(project, agent string) *map[string]string {
+	annotations := map[string]string{}
+	if project != "" {
+		annotations[AnnotationProjectID] = project
+	}
+	if agent != "" {
+		annotations[AnnotationAgent] = agent
+	}
+	if len(annotations) == 0 {
+		return nil
+	}
+	return &annotations
+}
+
+// CheckAnnotations refuses annotations other than the project one and the extra keys a kind allows. Nothing stores
+// the others, so accepting them would drop them silently and a document read back would differ from the one applied.
+func CheckAnnotations(annotations *map[string]string, extra ...string) error {
 	if annotations == nil {
 		return nil
 	}
+	allowed := append([]string{AnnotationProjectID}, extra...)
 	var unknown []string
 	for k := range *annotations {
-		if k != AnnotationProjectID {
+		if !slices.Contains(allowed, k) {
 			unknown = append(unknown, k)
 		}
 	}
@@ -61,6 +92,14 @@ func CheckAnnotations(annotations *map[string]string) error {
 		return nil
 	}
 	sort.Strings(unknown)
-	return fmt.Errorf("metadata.annotations: %s not supported - the only annotation is %q",
-		strings.Join(unknown, ", "), AnnotationProjectID)
+	if len(allowed) == 1 {
+		return fmt.Errorf("metadata.annotations: %s not supported - the only annotation is %q",
+			strings.Join(unknown, ", "), AnnotationProjectID)
+	}
+	quoted := make([]string, 0, len(allowed))
+	for _, k := range allowed {
+		quoted = append(quoted, fmt.Sprintf("%q", k))
+	}
+	return fmt.Errorf("metadata.annotations: %s not supported - the supported annotations are %s",
+		strings.Join(unknown, ", "), strings.Join(quoted, ", "))
 }

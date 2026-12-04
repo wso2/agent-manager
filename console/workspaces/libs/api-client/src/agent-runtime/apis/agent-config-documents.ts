@@ -26,7 +26,7 @@ import {
   type EnvModelConfigRequest,
   type ProviderConfig,
   type UpdateAgentModelConfigRequest,
-  projectAnnotations,
+  agentAnnotations,
   projectOf,
 } from "@agent-management-platform/types";
 
@@ -56,16 +56,18 @@ function withTarget(kind: AgentConfigKind, target: string | undefined) {
 }
 
 // agentConfigDocumentFromCreateRequest turns a create request into the document a POST takes.
+// It names the project and the agent, which must match the ones in the route.
 export function agentConfigDocumentFromCreateRequest(
   kind: AgentConfigKind,
   project: string,
+  agent: string,
   body: CreateAgentModelConfigRequest,
 ): AgentConfigDocument {
   const mapping = defaultMapping(body.envMappings);
   return {
     apiVersion: API_VERSION,
     kind,
-    metadata: { name: body.name, annotations: projectAnnotations(project) },
+    metadata: { name: body.name, annotations: agentAnnotations(project, agent) },
     spec: {
       description: body.description,
       ...withTarget(kind, targetOf(mapping)),
@@ -76,9 +78,11 @@ export function agentConfigDocumentFromCreateRequest(
 }
 
 // agentConfigDocumentFromUpdateRequest applies an update request to the current document.
+// It names the project and the agent, which must match the ones in the route.
 export function agentConfigDocumentFromUpdateRequest(
   kind: AgentConfigKind,
   project: string,
+  agent: string,
   body: UpdateAgentModelConfigRequest,
   current: AgentConfigDocument,
 ): AgentConfigDocument {
@@ -98,7 +102,7 @@ export function agentConfigDocumentFromUpdateRequest(
     kind,
     metadata: {
       name: body.name ?? current.metadata.name,
-      annotations: projectAnnotations(project),
+      annotations: agentAnnotations(project, agent),
     },
     spec,
   };

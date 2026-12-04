@@ -44,3 +44,25 @@ func TestCheckAnnotations(t *testing.T) {
 	require.Contains(t, err.Error(), "a/owner, b/team")
 	require.Contains(t, err.Error(), AnnotationProjectID)
 }
+
+func TestCheckAnnotationsAllowsExtraKeys(t *testing.T) {
+	both := &map[string]string{AnnotationProjectID: "checkout", AnnotationAgent: "support-bot"}
+	require.NoError(t, CheckAnnotations(both, AnnotationAgent))
+
+	err := CheckAnnotations(both)
+	require.Error(t, err, "a kind that does not allow the agent annotation refuses it")
+	require.Contains(t, err.Error(), AnnotationAgent)
+
+	err = CheckAnnotations(&map[string]string{AnnotationAgent: "a", "x/team": "y"}, AnnotationAgent)
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "x/team not supported")
+	require.Contains(t, err.Error(), AnnotationAgent)
+}
+
+func TestAgentAnnotations(t *testing.T) {
+	require.Nil(t, AgentAnnotations("", ""))
+	require.Equal(t, map[string]string{AnnotationProjectID: "p", AnnotationAgent: "a"}, *AgentAnnotations("p", "a"))
+	require.Equal(t, map[string]string{AnnotationAgent: "a"}, *AgentAnnotations("", "a"))
+	require.Equal(t, "a", AgentOf(AgentAnnotations("p", " a ")))
+	require.Equal(t, "", AgentOf(nil))
+}

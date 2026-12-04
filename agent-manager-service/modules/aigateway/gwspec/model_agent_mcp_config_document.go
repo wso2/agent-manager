@@ -17,7 +17,7 @@ import (
 // checks if the AgentMcpConfigDocument type satisfies the MappedNullable interface at compile time
 var _ MappedNullable = &AgentMcpConfigDocument{}
 
-// AgentMcpConfigDocument An agent's binding to an MCP proxy, as a document. metadata.name is the configuration's name; metadata.uid is the configId in the path. It applies to the default environment.
+// AgentMcpConfigDocument An agent's binding to an MCP proxy, as a document. metadata.name is the configuration's name; metadata.uid is the configId in the path. The `ai-control-plane.choreolabs.com/agent` annotation is required and names the agent in the path. It applies to the default environment.
 type AgentMcpConfigDocument struct {
 	ApiVersion string `json:"apiVersion"`
 	// Must match the route; never ignored.

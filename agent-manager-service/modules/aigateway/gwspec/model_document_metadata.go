@@ -20,7 +20,7 @@ var _ MappedNullable = &DocumentMetadata{}
 
 // DocumentMetadata struct for DocumentMetadata
 type DocumentMetadata struct {
-	// Free-form key-value pairs. A kind that lives inside a project names it with the `ai-control-plane.choreolabs.com/project-id` annotation, whose value is the project's handle. It is required for those kinds and ignored for the others.
+	// Free-form key-value pairs. A kind that lives inside a project names it with the `ai-control-plane.choreolabs.com/project-id` annotation, whose value is the project's handle. It is required for those kinds and ignored for the others. A kind that lives under an agent (AgentModelConfig, AgentMcpConfig) also names it with the `ai-control-plane.choreolabs.com/agent` annotation, whose value is the agent's name; other kinds refuse it.
 	Annotations *map[string]string `json:"annotations,omitempty"`
 	// When the resource was created (the flat body's `createdAt`).
 	CreationTimestamp *time.Time `json:"creationTimestamp,omitempty"`

@@ -213,7 +213,10 @@ export interface DocumentMetadata {
   name: string;
   uid?: string;
   creationTimestamp?: string;
-  /** Free-form key-value pairs. A kind inside a project names it in AMP_PROJECT_ANNOTATION. */
+  /**
+   * Free-form key-value pairs. A kind inside a project names it in AMP_PROJECT_ANNOTATION; a kind
+   * under an agent also names the agent in AMP_AGENT_ANNOTATION.
+   */
   annotations?: Record<string, string>;
 }
 
@@ -223,6 +226,18 @@ export const AMP_PROJECT_ANNOTATION = "ai-control-plane.choreolabs.com/project-i
 /** The annotations that place a document in a project. */
 export const projectAnnotations = (project: string): Record<string, string> => ({
   [AMP_PROJECT_ANNOTATION]: project,
+});
+
+/**
+ * Names the agent an agent-scoped document (AgentModelConfig, AgentMcpConfig) belongs to; the value
+ * is the agent's name and must match the agent in the request path.
+ */
+export const AMP_AGENT_ANNOTATION = "ai-control-plane.choreolabs.com/agent";
+
+/** The annotations that place a document in a project under an agent. */
+export const agentAnnotations = (project: string, agent: string): Record<string, string> => ({
+  [AMP_PROJECT_ANNOTATION]: project,
+  [AMP_AGENT_ANNOTATION]: agent,
 });
 
 /** The project a document's metadata names, or "" when it names none. */

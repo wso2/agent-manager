@@ -114,13 +114,13 @@ describeMutationHooks("agent MCP config mutations", SEEDED, [
   {
     name: "useCreateAgentMCPConfig", use: useCreateAgentMCPConfig, api: m.createAgentMCPConfig,
     variables: { params: agent, body },
-    args: [agent, agentConfigDocumentFromCreateRequest("AgentMcpConfig", "p", body as never)],
+    args: [agent, agentConfigDocumentFromCreateRequest("AgentMcpConfig", "p", "a", body as never)],
     response: doc, expected: agentConfigFromDocument(doc, "a"), invalidates: ["configs", "proxies", "configurations"],
   },
   {
     name: "useUpdateAgentMCPConfig", use: useUpdating, api: m.updateAgentMCPConfig,
     variables: { params: config, body },
-    args: [config, agentConfigDocumentFromUpdateRequest("AgentMcpConfig", "p", body, doc)],
+    args: [config, agentConfigDocumentFromUpdateRequest("AgentMcpConfig", "p", "a", body, doc)],
     response: doc, expected: agentConfigFromDocument(doc, "a"), invalidates: ["configs", "proxies", "configurations"],
   },
   {
