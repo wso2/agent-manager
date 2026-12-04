@@ -32,6 +32,7 @@ vi.mock("./telemetry", () => ({
 }));
 vi.mock("../apis", () => ({ deleteAgent: vi.fn(async () => undefined) }));
 
+import { deleteAgent } from "../apis";
 import { useDeleteAgent } from "./agents";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -53,18 +54,39 @@ async function mountDelete() {
   return { result, qc };
 }
 
+// The lists the delete refreshes: Agent Registry's unmanaged list, the Discovery counts, the
+// project and org agent lists, and Agent Registry's managed list.
+const keys = [
+  ["shadow-agents", "findings", "acme", "agent-registry"],
+  ["shadow-agents", "summary", "acme"],
+  ["agents", { orgName: "acme", projName: "p" }],
+  ["org-agents", { orgName: "acme" }],
+  ["agent-registry", { orgName: "acme" }],
+];
+
 describe("useDeleteAgent", () => {
   it("refreshes the agent lists and Shadow Agent Discovery after a delete", async () => {
     const { result, qc } = await mountDelete();
-    const unmanagedList = ["shadow-agents", "findings", "acme", "agent-registry"];
-    const summary = ["shadow-agents", "summary", "acme"];
-    const agents = ["agents", { orgName: "acme", projName: "p" }];
-    const managedList = ["agent-registry", { orgName: "acme" }];
-    const keys = [unmanagedList, summary, agents, managedList];
     for (const key of keys) qc.setQueryData(key, {});
 
     await act(async () => {
       await result.current.mutateAsync({ orgName: "acme", projName: "p", agentName: "a" });
+    });
+
+    for (const key of keys) {
+      expect(qc.getQueryState(key)?.isInvalidated).toBe(true);
+    }
+  });
+
+  it("refreshes them when the delete fails, since it may have removed the link first", async () => {
+    vi.mocked(deleteAgent).mockRejectedValueOnce(new Error("artifact cleanup failed"));
+    const { result, qc } = await mountDelete();
+    for (const key of keys) qc.setQueryData(key, {});
+
+    await act(async () => {
+      await expect(
+        result.current.mutateAsync({ orgName: "acme", projName: "p", agentName: "a" }),
+      ).rejects.toThrow("artifact cleanup failed");
     });
 
     for (const key of keys) {

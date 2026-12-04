@@ -1611,12 +1611,24 @@ func (r *shadowAgentRepository) SetFindingHidden(
 		}
 		// Every connection's finding of the agent (one link per agent, see
 		// OnboardFinding).
-		return tx.Exec(`
+		query := `
 			UPDATE shadow_findings f SET hidden_at = ?, hidden_by = ?, updated_at = NOW()
 			FROM shadow_findings o
 			WHERE o.ou_id = ? AND o.id = ?
-				AND f.ou_id = o.ou_id AND f.provider = o.provider AND f.kind = o.kind AND f.external_id = o.external_id`,
-			hiddenAt, by, ouID, id).Error
+				AND f.ou_id = o.ou_id AND f.provider = o.provider AND f.kind = o.kind AND f.external_id = o.external_id`
+		if hidden {
+			// Check the link again on each row: UnlinkAgent can commit after
+			// the read above, and a row it cleared must stay listed.
+			query += ` AND f.linked_agent <> ''`
+		}
+		res := tx.Exec(query, hiddenAt, by, ouID, id)
+		if res.Error != nil {
+			return res.Error
+		}
+		if hidden && res.RowsAffected == 0 {
+			return utils.ErrShadowNotOnboarded
+		}
+		return nil
 	})
 }
 

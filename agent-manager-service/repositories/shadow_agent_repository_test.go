@@ -1630,6 +1630,60 @@ func TestShadowUnlinkAgent(t *testing.T) {
 	assert.Zero(t, n, "unlinking again changes nothing")
 }
 
+// Hiding checks the link again in its update, so an unlink that commits after
+// SetFindingHidden read the finding leaves the agent listed.
+func TestShadowHideAfterUnlinkChangesNothing(t *testing.T) {
+	ctx := context.Background()
+	repo := NewShadowAgentRepository(db.GetDB())
+	ou := "ou-" + uuid.NewString()
+	t0 := time.Now().UTC().Truncate(time.Microsecond)
+	for i, name := range []string{"Alpha", "Beta"} {
+		c := newShadowConnection(t, repo, ou, name)
+		at := t0.Add(time.Duration(i) * time.Minute)
+		_, err := repo.ApplyConnectionResult(ctx, ShadowConnectionApply{
+			OUID: ou, ConnectionID: c.ID, ScanID: newShadowScan(t, repo, ou), ScanStartedAt: at, Complete: true,
+			Findings: []ShadowFindingInput{agentInput("agent_deleted", "Agent agent_deleted", at)},
+		})
+		require.NoError(t, err)
+	}
+	rows, _, err := repo.ListFindings(ctx, ou, ShadowFindingFilter{Limit: 10})
+	require.NoError(t, err)
+	require.Len(t, rows, 1)
+	id := rows[0].ID
+	require.NoError(t, repo.OnboardFinding(ctx, ou, id, "default", "my-agent", "user-1", t0))
+
+	// The unlink holds the rows, uncommitted, while the hide reads the
+	// finding (still linked) and waits on its update.
+	unlink := db.GetDB().Begin()
+	require.NoError(t, unlink.Error)
+	t.Cleanup(func() { unlink.Rollback() })
+	var pid int
+	require.NoError(t, unlink.Raw("SELECT pg_backend_pid()").Scan(&pid).Error)
+	n, err := NewShadowAgentRepository(unlink).UnlinkAgent(ctx, ou, "default", "my-agent")
+	require.NoError(t, err)
+	require.Equal(t, int64(2), n)
+	hidden := make(chan error, 1)
+	go func() { hidden <- repo.SetFindingHidden(ctx, ou, id, true, "user-1", t0) }()
+	require.Eventually(t, func() bool {
+		var waiting bool
+		queryErr := db.GetDB().Raw(
+			"SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE ? = ANY(pg_blocking_pids(pid)))", pid).Scan(&waiting).Error
+		return queryErr == nil && waiting
+	}, 3*time.Second, 10*time.Millisecond, "the hide waits for the unlink")
+	require.NoError(t, unlink.Commit().Error)
+
+	select {
+	case err = <-hidden:
+		assert.ErrorIs(t, err, utils.ErrShadowNotOnboarded)
+	case <-time.After(5 * time.Second):
+		t.Fatal("the hide did not finish")
+	}
+	var stale int64
+	require.NoError(t, db.GetDB().Raw(`SELECT COUNT(*) FROM shadow_findings WHERE ou_id = ?
+		AND (hidden_at IS NOT NULL OR hidden_by <> '' OR linked_agent <> '')`, ou).Scan(&stale).Error)
+	assert.Zero(t, stale, "the unlinked agent stays in the unmanaged list")
+}
+
 // uploadedScan is a finished scan of one connection made from an inventory
 // file, as the service builds it.
 func uploadedScan(ou string, c *models.ShadowConnection, at time.Time) *models.ShadowScan {
