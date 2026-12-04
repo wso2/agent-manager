@@ -62,7 +62,7 @@ var IOKeys = []string{
 // A value over MaxIOValueBytes reads as empty.
 func TraceIO(root, child Attrs, leaves []Attrs, spanCount int) (input, output string) {
 	var in, out *string
-	if root.isCrewAI() {
+	if root.IsCrewAI() {
 		in, out = root.str(AttrCrewTasksOutput), root.str(AttrCrewResult)
 	} else {
 		in, out = root.entityIO()
@@ -112,8 +112,8 @@ func ioValue(v string) string {
 	return v
 }
 
-// isCrewAI reports whether a span is CrewAI's, by its vendor or a crewai.* attribute.
-func (a Attrs) isCrewAI() bool {
+// IsCrewAI reports whether a span is CrewAI's, by its vendor or a crewai.* attribute.
+func (a Attrs) IsCrewAI() bool {
 	vendor := a[AttrGenAISystem]
 	if vendor == "" {
 		vendor = a[AttrGenAIProvider]
@@ -132,17 +132,17 @@ func (a Attrs) isCrewAI() bool {
 // entityIO is a span's Traceloop entity input and output.
 func (a Attrs) entityIO() (input, output *string) {
 	if v := a.str(AttrEntityInput); v != nil {
-		s := entityInput(*v)
+		s := EntityInput(*v)
 		input = &s
 	}
 	if v := a.str(AttrEntityOutput); v != nil {
-		output = entityOutput(*v)
+		output = EntityOutput(*v)
 	}
 	return input, output
 }
 
-// entityInput is the inputs (or input_str) of an entity input, with its metadata when it has one.
-func entityInput(v string) string {
+// EntityInput is the inputs (or input_str) of an entity input, with its metadata when it has one.
+func EntityInput(v string) string {
 	var m map[string]any
 	if json.Unmarshal([]byte(v), &m) != nil {
 		return v
@@ -165,8 +165,9 @@ func entityInput(v string) string {
 	return string(b)
 }
 
-// entityOutput is the content of an entity output's last message, else its outputs.
-func entityOutput(v string) *string {
+// EntityOutput is the content of an entity output's last message, else its outputs;
+// nil when that message isn't an object.
+func EntityOutput(v string) *string {
 	var m map[string]any
 	if json.Unmarshal([]byte(v), &m) != nil {
 		return &v
@@ -228,8 +229,9 @@ func (a Attrs) messagePreview(key, role string, last bool) *string {
 	return nil
 }
 
-// parseMessages reads a JSON message list or single message, unwrapping JSON held in strings.
-func parseMessages(v string) []message {
+// DecodeJSON is v decoded, unwrapping JSON held in strings at most
+// maxMessageJSONDepth deep; nil when v isn't JSON or decodes to a string.
+func DecodeJSON(v string) any {
 	var raw any
 	for range maxMessageJSONDepth {
 		if json.Unmarshal([]byte(v), &raw) != nil {
@@ -237,15 +239,20 @@ func parseMessages(v string) []message {
 		}
 		s, ok := raw.(string)
 		if !ok {
-			break
+			return raw
 		}
 		if t := strings.TrimSpace(s); t == "" || (t[0] != '{' && t[0] != '[') {
 			return nil
 		}
 		v, raw = s, nil
 	}
+	return nil
+}
+
+// parseMessages reads a JSON message list or single message, unwrapping JSON held in strings.
+func parseMessages(v string) []message {
 	var items []any
-	switch r := raw.(type) {
+	switch r := DecodeJSON(v).(type) {
 	case []any:
 		items = r
 	case map[string]any:
