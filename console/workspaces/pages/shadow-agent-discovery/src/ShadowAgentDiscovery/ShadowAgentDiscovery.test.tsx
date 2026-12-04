@@ -17,7 +17,7 @@
  */
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import type {
   ShadowAgentSummary,
@@ -223,6 +223,9 @@ const hoisted = vi.hoisted(() => ({
   addConfirmation: vi.fn(),
   providers: [] as ShadowProviderSpec[],
   createConnection: vi.fn(),
+  /** The options the create hook was last called with. */
+  createOptions: undefined as { silent?: boolean } | undefined,
+  refreshConnections: vi.fn(),
   updateConnection: vi.fn(),
   uploadInventory: vi.fn(),
   resetInventory: vi.fn(),
@@ -269,7 +272,11 @@ vi.mock("@agent-management-platform/api-client", () => ({
     isLoading: false,
     error: hoisted.connectionError,
   }),
-  useCreateShadowConnection: () => ({ mutate: hoisted.createConnection, isPending: false }),
+  useCreateShadowConnection: (_org: string | undefined, options?: { silent?: boolean }) => {
+    hoisted.createOptions = options;
+    return { mutate: hoisted.createConnection, isPending: false };
+  },
+  useRefreshShadowConnections: () => hoisted.refreshConnections,
   useUpdateShadowConnection: () => ({ mutate: hoisted.updateConnection, isPending: false }),
   useShadowConnections: () => ({
     data: { connections: hoisted.connections },
@@ -949,7 +956,7 @@ describe("RunScanButton", () => {
     fireEvent.click(screen.getByRole("button", { name: "Run scan" }));
     expect(screen.getByLabelText("All connectors (2)")).toBeChecked();
     expect(screen.getByRole("dialog")).toHaveTextContent(
-      "Bring your own inventory is not included",
+      "Inventory is not included: its agents come from the files you upload on the Inventory tab.",
     );
     fireEvent.click(screen.getByLabelText("Choose connectors"));
     expect(screen.queryByLabelText(/^Inventory/)).not.toBeInTheDocument();
@@ -976,7 +983,7 @@ describe("ConnectionsTab (Platforms)", () => {
     ];
     renderTab();
     expect(screen.getByRole("button", { name: "Add source" })).toBeInTheDocument();
-    expect(subTabs()).toEqual(["AI platforms (1)", "Source code (1)", "Inventory (0)"]);
+    expect(subTabs()).toEqual(["AI platforms (1)", "Source code (1)", "Inventory"]);
     expect(screen.getByRole("tab", { name: "AI platforms (1)" })).toHaveAttribute(
       "aria-selected",
       "true",
@@ -1032,20 +1039,20 @@ describe("ConnectionsTab (Platforms)", () => {
     expect(screen.getByTestId("location")).not.toHaveTextContent("type=");
     fireEvent.click(screen.getByRole("tab", { name: "Source code (1)" }));
     expect(screen.getByTestId("location")).toHaveTextContent("?tab=platforms&type=code");
-    fireEvent.click(screen.getByRole("tab", { name: "Inventory (1)" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Inventory" }));
     expect(screen.getByTestId("location")).toHaveTextContent("?tab=platforms&type=inventory");
-    expect(within(screen.getByRole("table")).getByText("Inventory")).toBeInTheDocument();
+    expect(screen.getByText("Inventory file")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("tab", { name: "AI platforms (1)" }));
     expect(screen.getByTestId("location")).toHaveTextContent("?tab=platforms&type=ai");
     expect(within(screen.getByRole("table")).getByText("OpenAI prod")).toBeInTheDocument();
     unmount();
     // A link to a sub-tab opens it.
     renderTab("/organizations/acme/shadow-agent-discovery?tab=platforms&type=inventory");
-    expect(screen.getByRole("tab", { name: "Inventory (1)" })).toHaveAttribute(
+    expect(screen.getByRole("tab", { name: "Inventory" })).toHaveAttribute(
       "aria-selected",
       "true",
     );
-    expect(within(screen.getByRole("table")).getByText("Inventory")).toBeInTheDocument();
+    expect(screen.getByText("Inventory file")).toBeInTheDocument();
   });
 
   it("opens the first sub-tab that has sources when the URL names none, or an unknown one", () => {
@@ -1070,7 +1077,7 @@ describe("ConnectionsTab (Platforms)", () => {
     unknown.unmount();
     hoisted.connections = [connection({ id: "c3", name: "Inventory", provider: "custom" })];
     renderTab();
-    expect(screen.getByRole("tab", { name: "Inventory (1)" })).toHaveAttribute(
+    expect(screen.getByRole("tab", { name: "Inventory" })).toHaveAttribute(
       "aria-selected",
       "true",
     );
@@ -1117,7 +1124,7 @@ describe("ConnectionsTab (Platforms)", () => {
     const { unmount } = router(
       <ConnectionsTab orgName="acme" canManage onAdd={onAdd} onEdit={vi.fn()} />,
     );
-    expect(subTabs()).toEqual(["AI platforms (1)", "Source code (0)", "Inventory (0)"]);
+    expect(subTabs()).toEqual(["AI platforms (1)", "Source code (0)", "Inventory"]);
     fireEvent.click(screen.getByRole("tab", { name: "Source code (0)" }));
     expect(screen.queryByRole("table")).not.toBeInTheDocument();
     expect(screen.getByText("No source code repositories added")).toBeInTheDocument();
@@ -1127,9 +1134,10 @@ describe("ConnectionsTab (Platforms)", () => {
     expect(onAdd).toHaveBeenCalledTimes(1);
     // The search stays: it finds the sources of the other sub-tabs.
     expect(screen.getByPlaceholderText("Search connectors")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("tab", { name: "Inventory (0)" }));
-    expect(screen.getByText("No inventory files added")).toBeInTheDocument();
-    expect(screen.getAllByRole("button", { name: "Add source" })).toHaveLength(1);
+    // The Inventory sub-tab has no empty state and no Add source: only its upload area.
+    fireEvent.click(screen.getByRole("tab", { name: "Inventory" }));
+    expect(screen.getByText("Inventory file")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Add source" })).not.toBeInTheDocument();
     // A sub-tab with sources has Add source in the toolbar again.
     fireEvent.click(screen.getByRole("tab", { name: "AI platforms (1)" }));
     expect(screen.getByRole("table")).toBeInTheDocument();
@@ -1152,12 +1160,12 @@ describe("ConnectionsTab (Platforms)", () => {
       connection({ id: "c4", name: "HR inventory", provider: "custom" }),
     ];
     renderTab();
-    expect(subTabs()).toEqual(["AI platforms (2)", "Source code (1)", "Inventory (1)"]);
+    expect(subTabs()).toEqual(["AI platforms (2)", "Source code (1)", "Inventory"]);
     const search = screen.getByPlaceholderText("Search connectors");
     fireEvent.change(search, { target: { value: "prod" } });
-    expect(subTabs()).toEqual(["AI platforms (2)", "Source code (1)", "Inventory (0)"]);
+    expect(subTabs()).toEqual(["AI platforms (2)", "Source code (1)", "Inventory"]);
     fireEvent.change(search, { target: { value: "repos" } });
-    expect(subTabs()).toEqual(["AI platforms (0)", "Source code (1)", "Inventory (0)"]);
+    expect(subTabs()).toEqual(["AI platforms (0)", "Source code (1)", "Inventory"]);
     expect(screen.queryByRole("table")).not.toBeInTheDocument();
     expect(screen.getByText("No AI platforms match your search")).toBeInTheDocument();
     expect(screen.getByText("Your search matches sources on the other tabs.")).toBeInTheDocument();
@@ -1169,68 +1177,21 @@ describe("ConnectionsTab (Platforms)", () => {
     expect(screen.queryByRole("tablist", { name: "Source types" })).not.toBeInTheDocument();
   });
 
-  it("lists Bring your own inventory sources on their own sub-tab, with Upload file", async () => {
+  it("clears the search on the Inventory sub-tab, which has no search box", () => {
     hoisted.connections = [
       connection(),
-      connection({
-        id: "c3",
-        name: "Inventory",
-        provider: "custom",
-        lastUploadAt: "2026-11-12T00:00:00Z",
-      }),
-      // No file uploaded yet.
-      connection({ id: "c4", name: "HR inventory", provider: "custom" }),
-      connection({ id: "c2", name: "Repos", provider: "github", settings: { organization: "acme" } }),
+      connection({ id: "c3", name: "Prod repos", provider: "github" }),
     ];
-    hoisted.providers = [inventorySpec()];
     renderTab();
-    expect(subTabs()).toEqual(["AI platforms (1)", "Source code (1)", "Inventory (2)"]);
-    expect(within(screen.getByRole("table")).queryByText("Inventory")).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("tab", { name: "Inventory (2)" }));
-    const custom = screen.getByRole("table");
-    expect(
-      screen.getByText(
-        "Agents from the files you upload, in the Agent Manager format (JSON, CSV or Excel).",
-      ),
-    ).toBeInTheDocument();
-    expect(within(custom).getAllByRole("columnheader").map((h) => h.textContent)).toEqual([
-      "Name",
-      "Source",
-      "Agents updated",
-      "Created",
-      "",
-    ]);
-    const [, row, noFile] = within(custom).getAllByRole("row");
-    expect(within(row).getByText("Your inventory")).toBeInTheDocument();
-    // Agents updated and Created (the mocked relative time).
-    expect(within(row).getAllByText("2 days ago")).toHaveLength(2);
-    expect(within(noFile).getByText("No file uploaded yet")).toBeInTheDocument();
-    expect(within(noFile).getAllByText("2 days ago")).toHaveLength(1);
-    // Nothing to scan or test: the agents come from uploaded files.
-    expect(screen.queryByRole("button", { name: "Scan Inventory" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Test Inventory" })).not.toBeInTheDocument();
-    expect(within(custom).getByRole("button", { name: "Edit Inventory" })).toBeInTheDocument();
-    fireEvent.click(within(custom).getByRole("button", { name: "Upload a file to Inventory" }));
-    const dialog = screen.getByRole("dialog");
-    expect(dialog).toHaveTextContent("Upload file: Inventory");
-    const upload = within(dialog).getByRole("button", { name: "Upload" });
-    expect(upload).toBeDisabled();
-    const file = new File(["{}"], "agents.json", { type: "application/json" });
-    fireEvent.change(within(dialog).getByTestId("inventory-file-input"), {
-      target: { files: [file] },
+    fireEvent.change(screen.getByPlaceholderText("Search connectors"), {
+      target: { value: "repos" },
     });
-    expect(dialog).toHaveTextContent("agents.json");
-    fireEvent.click(upload);
-    expect(hoisted.uploadInventory).toHaveBeenCalledWith(
-      { connectionId: "c3", file },
-      expect.anything(),
-    );
-    act(() => hoisted.uploadInventory.mock.calls[0][1].onSuccess(uploadResult()));
-    expect(within(dialog).getByRole("alert")).toHaveTextContent("12 agents saved");
-    fireEvent.click(within(dialog).getByRole("button", { name: "Done" }));
-    // The title keeps the source's name while the dialog closes.
-    expect(dialog).toHaveTextContent("Upload file: Inventory");
-    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(subTabs()).toEqual(["AI platforms (0)", "Source code (1)", "Inventory"]);
+    fireEvent.click(screen.getByRole("tab", { name: "Inventory" }));
+    expect(screen.queryByPlaceholderText("Search connectors")).not.toBeInTheDocument();
+    expect(subTabs()).toEqual(["AI platforms (1)", "Source code (1)", "Inventory"]);
+    fireEvent.click(screen.getByRole("tab", { name: "AI platforms (1)" }));
+    expect(screen.getByPlaceholderText("Search connectors")).toHaveValue("");
   });
 
   it("puts Run scan with the AI platforms only, never with inventories or repositories", () => {
@@ -1240,7 +1201,7 @@ describe("ConnectionsTab (Platforms)", () => {
     ];
     renderTab();
     expect(screen.queryByRole("button", { name: "Run scan" })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("tab", { name: "Inventory (1)" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Inventory" }));
     expect(screen.queryByRole("button", { name: "Run scan" })).not.toBeInTheDocument();
     // No AI platform: nothing to scan, so the empty sub-tab has no Run scan either.
     fireEvent.click(screen.getByRole("tab", { name: "AI platforms (0)" }));
@@ -1329,7 +1290,7 @@ describe("ConnectionsTab (Platforms)", () => {
     expect(
       notice.compareDocumentPosition(subTabBar) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
-    fireEvent.click(screen.getByRole("tab", { name: "Inventory (0)" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Inventory" }));
     expect(screen.getByRole("alert")).toHaveTextContent(/^Scanning OpenAI prod, started/);
     fireEvent.click(within(notice).getByRole("button", { name: "View scan" }));
     expect(screen.getByTestId("location")).toHaveTextContent(
@@ -2763,60 +2724,304 @@ describe("ConnectionEditor (source code repositories)", () => {
   });
 });
 
-describe("ConnectionEditor (Bring your own inventory)", () => {
-  const openNew = () => {
+describe("Inventory tab (Bring your own inventory)", () => {
+  const INVENTORY = "/organizations/acme/shadow-agent-discovery?tab=platforms&type=inventory";
+  const tab = (canManage = true) => (
+    <ConnectionsTab orgName="acme" canManage={canManage} onAdd={vi.fn()} onEdit={vi.fn()} />
+  );
+  const openTab = (canManage = true) => {
     hoisted.providers = [inventorySpec()];
-    router(
-      <Routes>
-        <Route path="/new" element={<ConnectionEditor orgName="acme" listPath="/list" />} />
-        <Route path="/list" element={<div>Sources list</div>} />
-      </Routes>,
-      "/new",
-    );
-    fireEvent.click(screen.getByRole("button", { name: "Connect Bring your own inventory" }));
+    return router(tab(canManage), INVENTORY);
   };
   const choose = (file: File) =>
     fireEvent.change(screen.getByTestId("inventory-file-input"), { target: { files: [file] } });
   const jsonFile = () => new File(['{"agents":[]}'], "agents.json", { type: "application/json" });
+  const upload = () => fireEvent.click(screen.getByRole("button", { name: "Upload" }));
+  /** Uploads a file to an org with no inventory source: the source is created first. */
+  const firstUpload = (file: File = jsonFile()) => {
+    openTab();
+    choose(file);
+    upload();
+    act(() =>
+      hoisted.createConnection.mock.calls[0][1].onSuccess(
+        connection({ id: "c9", name: "Your inventory", provider: "custom" }),
+      ),
+    );
+  };
 
-  it("shows Bring your own inventory as its own group when adding a platform", () => {
-    hoisted.providers = [
-      { ...inventorySpec(), provider: "openai", displayName: "OpenAI", fileUpload: false },
-      inventorySpec(),
-      sourceHostSpec(),
-    ];
-    router(
-      <Routes>
-        <Route path="/new" element={<ConnectionEditor orgName="acme" listPath="/list" />} />
-      </Routes>,
-      "/new",
+  it("shows the upload area on the Inventory tab, with no source added", () => {
+    openTab();
+    expect(screen.getByRole("tab", { name: "Inventory" })).toHaveAttribute(
+      "aria-selected",
+      "true",
     );
-    const groups = screen
-      .getAllByRole("heading", { name: /^(AI platforms|Bring your own inventory|Source code repositories)$/ })
-      .map((h) => h.textContent);
-    expect(groups).toEqual(["AI platforms", "Source code repositories", "Bring your own inventory"]);
-    const custom = screen.getByRole("region", { name: "Bring your own inventory" });
     expect(
-      within(custom).getByRole("button", { name: "Connect Bring your own inventory" }),
-    ).toHaveAccessibleDescription(
-      "Agents listed in a JSON, CSV or Excel file you upload, in the Agent Manager format",
-    );
-    expect(within(custom).getByText("File upload")).toBeInTheDocument();
+      screen.getByText(
+        "Agents from the files you upload, in the Agent Manager format (JSON, CSV or Excel).",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Inventory file")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Upload" })).toBeDisabled();
+    // An upload area, not a list: no search, no Add source, no source table and nothing
+    // uploaded yet.
+    expect(screen.queryByPlaceholderText("Search connectors")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Add source" })).not.toBeInTheDocument();
+    expect(screen.queryByText("Other inventory sources")).not.toBeInTheDocument();
+    expect(screen.queryByText(/^Last upload/)).not.toBeInTheDocument();
+    expect(screen.queryByText("No inventory files added")).not.toBeInTheDocument();
   });
 
-  it("asks for a name and a file only: no URL, key, contract or connection test", () => {
-    openNew();
-    expect(screen.getByRole("textbox", { name: "Name" })).toHaveValue("My agent inventory");
-    expect(screen.getByText("Download a template and list your agents in it.")).toBeInTheDocument();
-    expect(screen.queryByText(/Agents URL|API key|contract/i)).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /Download contract|See what it lists/ }))
-      .not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Add source" })).toBeInTheDocument();
+  it("creates Your inventory on the first upload, uploads to it and shows what it gave", () => {
+    const file = jsonFile();
+    openTab();
+    choose(file);
+    upload();
+    expect(hoisted.createConnection).toHaveBeenCalledWith(
+      { name: "Your inventory", provider: "custom", endpoints: {}, settings: {} },
+      expect.anything(),
+    );
+    expect(hoisted.uploadInventory).not.toHaveBeenCalled();
+    act(() =>
+      hoisted.createConnection.mock.calls[0][1].onSuccess(
+        connection({ id: "c9", name: "Your inventory", provider: "custom" }),
+      ),
+    );
+    expect(hoisted.uploadInventory).toHaveBeenCalledWith(
+      { connectionId: "c9", file },
+      expect.anything(),
+    );
+    act(() => hoisted.uploadInventory.mock.calls[0][1].onSuccess(uploadResult()));
+    // The file is dropped from the mutation's cache.
+    expect(hoisted.resetInventory).toHaveBeenCalled();
+    const result = screen.getByRole("alert");
+    expect(result).toHaveTextContent("12 agents saved, 1 agent left out.");
+    expect(result).toHaveTextContent("Ignored column (not stored): secret");
+    fireEvent.click(within(result).getByRole("button", { name: "Show details" }));
+    expect(within(result).getByText("Left out")).toBeInTheDocument();
+    expect(within(result).getByText("Agent 4: no name")).toBeInTheDocument();
+    // Upload another file starts afresh.
+    fireEvent.click(screen.getByRole("button", { name: "Upload another file" }));
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Upload" })).toBeDisabled();
+  });
+
+  it("links to the scan the upload recorded", () => {
+    firstUpload();
+    act(() => hoisted.uploadInventory.mock.calls[0][1].onSuccess(uploadResult()));
+    fireEvent.click(within(screen.getByRole("alert")).getByRole("button", { name: "View scan" }));
+    expect(screen.getByTestId("location")).toHaveTextContent(
+      "/organizations/acme/shadow-agent-discovery/scans/s-up",
+    );
+  });
+
+  it("names the new source so it does not clash with another source's name", () => {
+    hoisted.connections = [connection({ name: "your inventory" })];
+    openTab();
+    choose(jsonFile());
+    upload();
+    expect(hoisted.createConnection.mock.calls[0][0].name).toBe("Your inventory 2");
+  });
+
+  it("shows why an upload failed, and uploads again to the source it created", () => {
+    firstUpload();
+    act(() =>
+      hoisted.uploadInventory.mock.calls[0][1].onError(
+        Object.assign(new Error("The file has no name column."), { status: 400 }),
+      ),
+    );
+    expect(screen.getByText("The file has no name column.")).toBeInTheDocument();
+    upload();
+    expect(hoisted.createConnection).toHaveBeenCalledTimes(1);
+    expect(hoisted.uploadInventory).toHaveBeenCalledTimes(2);
+    expect(hoisted.uploadInventory.mock.calls[1][0].connectionId).toBe("c9");
+  });
+
+  it("creates the source with no notice of its own, and says once, plainly, why it failed", () => {
+    openTab();
+    // The tab reports the outcome: the hook shows no success or error notice.
+    expect(hoisted.createOptions).toEqual({ silent: true });
+    choose(jsonFile());
+    upload();
+    act(() =>
+      hoisted.createConnection.mock.calls[0][1].onError(
+        Object.assign(new Error("HTTP error! status: 500"), { status: 500 }),
+      ),
+    );
+    expect(
+      screen.getByText(
+        "The file was not uploaded: its inventory source could not be created. Try again.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/HTTP error/)).not.toBeInTheDocument();
+    expect(hoisted.uploadInventory).not.toHaveBeenCalled();
+    expect(hoisted.refreshConnections).not.toHaveBeenCalled();
+  });
+
+  it("on a name clash, refreshes the sources and uploads to the one the list then shows", () => {
+    const view = openTab();
+    choose(jsonFile());
+    upload();
+    act(() =>
+      hoisted.createConnection.mock.calls[0][1].onError(
+        Object.assign(new Error("HTTP error! status: 409"), { status: 409 }),
+      ),
+    );
+    expect(
+      screen.getByText("A source with the same name was added at the same time. Try again."),
+    ).toBeInTheDocument();
+    expect(hoisted.refreshConnections).toHaveBeenCalledTimes(1);
+    // The refreshed list has the source another tab just added.
+    hoisted.connections = [connection({ id: "c7", name: "Your inventory", provider: "custom" })];
+    view.rerender(
+      <MemoryRouter
+        initialEntries={[INVENTORY]}
+        future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
+      >
+        {tab()}
+        <ShowLocation />
+      </MemoryRouter>,
+    );
+    upload();
+    expect(hoisted.createConnection).toHaveBeenCalledTimes(1);
+    expect(hoisted.uploadInventory.mock.calls[0][0].connectionId).toBe("c7");
+  });
+
+  it("when the created source is gone, refreshes the sources and creates one again", () => {
+    firstUpload();
+    act(() =>
+      hoisted.uploadInventory.mock.calls[0][1].onError(
+        Object.assign(new Error("HTTP error! status: 404"), { status: 404 }),
+      ),
+    );
+    expect(
+      screen.getByText("The source was not found. It may have been deleted."),
+    ).toBeInTheDocument();
+    expect(hoisted.refreshConnections).toHaveBeenCalledTimes(1);
+    // The list still shows no source: the next Upload creates one, not reuse c9.
+    upload();
+    expect(hoisted.createConnection).toHaveBeenCalledTimes(2);
+    expect(hoisted.uploadInventory).toHaveBeenCalledTimes(1);
+  });
+
+  it("sends one create and one upload for a quick double click", () => {
+    openTab();
+    choose(jsonFile());
+    upload();
+    upload();
+    expect(hoisted.createConnection).toHaveBeenCalledTimes(1);
+    act(() =>
+      hoisted.createConnection.mock.calls[0][1].onSuccess(
+        connection({ id: "c9", name: "Your inventory", provider: "custom" }),
+      ),
+    );
+    upload();
+    expect(hoisted.uploadInventory).toHaveBeenCalledTimes(1);
+    // Once the upload fails, Upload works again.
+    act(() =>
+      hoisted.uploadInventory.mock.calls[0][1].onError(
+        Object.assign(new Error("HTTP error! status: 500"), { status: 500 }),
+      ),
+    );
+    upload();
+    upload();
+    expect(hoisted.uploadInventory).toHaveBeenCalledTimes(2);
+    expect(hoisted.createConnection).toHaveBeenCalledTimes(1);
+  });
+
+  it("uploads to the existing source without creating one, and shows the last upload", () => {
+    hoisted.connections = [
+      connection(),
+      connection({
+        id: "c3",
+        name: "Your inventory",
+        provider: "custom",
+        lastUploadAt: "2026-11-12T00:00:00Z",
+      }),
+    ];
+    const file = jsonFile();
+    openTab();
+    expect(screen.getByText("Last upload: 2 days ago")).toBeInTheDocument();
+    // One source: no table of sources.
+    expect(screen.queryByText("Other inventory sources")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Delete / })).not.toBeInTheDocument();
+    choose(file);
+    upload();
+    expect(hoisted.createConnection).not.toHaveBeenCalled();
+    expect(hoisted.uploadInventory).toHaveBeenCalledWith(
+      { connectionId: "c3", file },
+      expect.anything(),
+    );
+  });
+
+  it("uploads to the source with the newest upload, and lists no other sources", () => {
+    hoisted.connections = [
+      connection({
+        id: "c3",
+        name: "Inventory",
+        provider: "custom",
+        lastUploadAt: "2026-11-12T00:00:00Z",
+      }),
+      // Newer, but no file uploaded yet.
+      connection({
+        id: "c4",
+        name: "HR inventory",
+        provider: "custom",
+        createdAt: "2026-11-20T00:00:00Z",
+      }),
+      connection({
+        id: "c5",
+        name: "Sales inventory",
+        provider: "custom",
+        lastUploadAt: "2026-11-15T00:00:00Z",
+      }),
+    ];
+    openTab();
+    expect(screen.queryByText("Other inventory sources")).not.toBeInTheDocument();
+    expect(screen.queryByText("HR inventory")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Delete / })).not.toBeInTheDocument();
+    choose(jsonFile());
+    upload();
+    expect(hoisted.createConnection).not.toHaveBeenCalled();
+    expect(hoisted.uploadInventory.mock.calls[0][0].connectionId).toBe("c5");
+  });
+
+  it("uploads to the newest created source when none has an upload", () => {
+    hoisted.connections = [
+      connection({ id: "c3", name: "Inventory", provider: "custom" }),
+      connection({
+        id: "c4",
+        name: "HR inventory",
+        provider: "custom",
+        createdAt: "2026-11-20T00:00:00Z",
+      }),
+    ];
+    openTab();
+    choose(jsonFile());
+    upload();
+    expect(hoisted.uploadInventory.mock.calls[0][0].connectionId).toBe("c4");
+  });
+
+  it("offers no upload or delete without the manage permission", () => {
+    hoisted.connections = [
+      connection({ id: "c3", name: "Inventory", provider: "custom" }),
+      connection({ id: "c4", name: "HR inventory", provider: "custom" }),
+    ];
+    openTab(false);
+    expect(
+      screen.getByText(
+        "You need permission to manage Shadow Agent Discovery to upload an inventory file.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Upload" })).not.toBeInTheDocument();
+    expect(screen.queryByTestId("inventory-file-input")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Delete / })).not.toBeInTheDocument();
   });
 
   it("shows each format's fields, an example and its template", () => {
-    openNew();
-    const tabs = screen.getAllByRole("tab").map((t) => t.textContent);
+    openTab();
+    const tabs = within(screen.getByRole("tablist", { name: "Inventory file format" }))
+      .getAllByRole("tab")
+      .map((t) => t.textContent);
     expect(tabs).toEqual(["JSON", "CSV", "Excel"]);
     const fields = screen.getByRole("table", { name: "Inventory fields" });
     expect(within(fields).getAllByRole("row")).toHaveLength(5);
@@ -2850,7 +3055,7 @@ describe("ConnectionEditor (Bring your own inventory)", () => {
   });
 
   it("rejects a file of another kind or over 5 MB, and opens the tab of a known kind", () => {
-    openNew();
+    openTab();
     choose(new File(["x"], "agents.txt"));
     expect(screen.getByText("Choose a .json, .csv or .xlsx file.")).toBeInTheDocument();
     const big = new File(["x"], "agents.json");
@@ -2859,90 +3064,38 @@ describe("ConnectionEditor (Bring your own inventory)", () => {
     expect(
       screen.getByText("This file is larger than 5 MB, the most Agent Manager accepts."),
     ).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Add source" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Upload" })).toBeDisabled();
     // A CSV chosen on the JSON tab opens the CSV tab.
     choose(new File(["id,name\n"], "agents.csv", { type: "text/csv" }));
     expect(screen.getByRole("tab", { name: "CSV" })).toHaveAttribute("aria-selected", "true");
     expect(screen.getByText("agents.csv")).toBeInTheDocument();
     expect(screen.queryByText(/Choose a \.json/)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Upload" })).toBeEnabled();
     fireEvent.click(screen.getByRole("button", { name: "Remove agents.csv" }));
     expect(screen.queryByText("agents.csv")).not.toBeInTheDocument();
   });
 
-  it("saves the source, uploads the file to it and shows what it gave", () => {
-    openNew();
-    const file = jsonFile();
-    choose(file);
-    fireEvent.click(screen.getByRole("button", { name: "Add source and upload" }));
-    expect(hoisted.createConnection).toHaveBeenCalledWith(
-      { name: "My agent inventory", provider: "custom", endpoints: {}, settings: {} },
-      expect.anything(),
-    );
-    act(() => hoisted.createConnection.mock.calls[0][1].onSuccess(connection({ id: "c9" })));
-    expect(hoisted.uploadInventory).toHaveBeenCalledWith(
-      { connectionId: "c9", file },
-      expect.anything(),
-    );
-    act(() => hoisted.uploadInventory.mock.calls[0][1].onSuccess(uploadResult()));
-    const result = screen.getByRole("alert");
-    expect(result).toHaveTextContent("12 agents saved, 1 agent left out.");
-    expect(result).toHaveTextContent("Ignored column (not stored): secret");
-    fireEvent.click(within(result).getByRole("button", { name: "Show details" }));
-    expect(within(result).getByText("Left out")).toBeInTheDocument();
-    expect(within(result).getByText("Agent 4: no name")).toBeInTheDocument();
-    fireEvent.click(within(result).getByRole("button", { name: "View scan" }));
-    expect(screen.getByTestId("location")).toHaveTextContent(
-      "/organizations/acme/shadow-agent-discovery/scans/s-up",
-    );
-  });
-
-  it("links to the agents found, and Done returns to the sources", () => {
-    openNew();
-    choose(jsonFile());
-    fireEvent.click(screen.getByRole("button", { name: "Add source and upload" }));
-    act(() => hoisted.createConnection.mock.calls[0][1].onSuccess(connection({ id: "c9" })));
-    act(() => hoisted.uploadInventory.mock.calls[0][1].onSuccess(uploadResult()));
-    expect(screen.getByRole("textbox", { name: "Name" })).toBeDisabled();
-    fireEvent.click(screen.getByRole("button", { name: "Done" }));
-    expect(screen.getByText("Sources list")).toBeInTheDocument();
-  });
-
-  it("shows why an upload failed and lets the user upload again to the saved source", () => {
-    openNew();
-    choose(jsonFile());
-    fireEvent.click(screen.getByRole("button", { name: "Add source and upload" }));
-    act(() => hoisted.createConnection.mock.calls[0][1].onSuccess(connection({ id: "c9" })));
-    act(() =>
-      hoisted.uploadInventory.mock.calls[0][1].onError(
-        Object.assign(new Error("The file has no name column."), { status: 400 }),
-      ),
-    );
-    expect(
-      screen.getByText("The source is saved. The file has no name column."),
-    ).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Upload" }));
-    expect(hoisted.uploadInventory).toHaveBeenCalledTimes(2);
-    expect(hoisted.createConnection).toHaveBeenCalledTimes(1);
-    expect(hoisted.uploadInventory.mock.calls[1][0].connectionId).toBe("c9");
-  });
-
-  it("keeps the chosen file when another tab is shown", () => {
-    openNew();
+  it("keeps the chosen file when another format tab is shown", () => {
+    openTab();
     choose(new File(["id,name\n"], "agents.csv", { type: "text/csv" }));
     fireEvent.click(screen.getByRole("tab", { name: "JSON" }));
     // The file's name and its format chip.
     const chosen = screen.getByText("agents.csv").parentElement as HTMLElement;
     expect(within(chosen).getByText("CSV")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Add source and upload" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Upload" })).toBeEnabled();
   });
 
   it("splits rows left out from warnings, in the uploaded file's wording", () => {
-    openNew();
+    openTab();
     choose(new File(["id,name\n"], "agents.csv", { type: "text/csv" }));
     // The JSON tab is shown, but the file is CSV: rows, not agents.
     fireEvent.click(screen.getByRole("tab", { name: "JSON" }));
-    fireEvent.click(screen.getByRole("button", { name: "Add source and upload" }));
-    act(() => hoisted.createConnection.mock.calls[0][1].onSuccess(connection({ id: "c9" })));
+    upload();
+    act(() =>
+      hoisted.createConnection.mock.calls[0][1].onSuccess(
+        connection({ id: "c9", provider: "custom" }),
+      ),
+    );
     act(() =>
       hoisted.uploadInventory.mock.calls[0][1].onSuccess({
         ...uploadResult(),
@@ -2969,10 +3122,7 @@ describe("ConnectionEditor (Bring your own inventory)", () => {
   });
 
   it("says when the server sent only the first problems", () => {
-    openNew();
-    choose(jsonFile());
-    fireEvent.click(screen.getByRole("button", { name: "Add source and upload" }));
-    act(() => hoisted.createConnection.mock.calls[0][1].onSuccess(connection({ id: "c9" })));
+    firstUpload();
     act(() =>
       hoisted.uploadInventory.mock.calls[0][1].onSuccess({
         ...uploadResult(),
@@ -2997,7 +3147,7 @@ describe("ConnectionEditor (Bring your own inventory)", () => {
     const saved = config.maxRequestBodyBytes;
     config.maxRequestBodyBytes = 57344;
     try {
-      openNew();
+      openTab();
       // 56 KB for the whole request, less 1 KB for the multipart framing.
       expect(screen.getByText("Up to 55 KB and 5,000 agents")).toBeInTheDocument();
       const big = new File(["x"], "agents.json");
@@ -3010,13 +3160,49 @@ describe("ConnectionEditor (Bring your own inventory)", () => {
       config.maxRequestBodyBytes = saved;
     }
   });
+});
 
-  it("adds a source without a file and returns to the sources", () => {
-    openNew();
-    fireEvent.click(screen.getByRole("button", { name: "Add source" }));
-    act(() => hoisted.createConnection.mock.calls[0][1].onSuccess(connection({ id: "c9" })));
-    expect(hoisted.uploadInventory).not.toHaveBeenCalled();
-    expect(screen.getByText("Sources list")).toBeInTheDocument();
+describe("ConnectionEditor (Bring your own inventory links)", () => {
+  it("does not offer Bring your own inventory when adding a source", () => {
+    hoisted.providers = [
+      { ...inventorySpec(), provider: "openai", displayName: "OpenAI", fileUpload: false },
+      inventorySpec(),
+      sourceHostSpec(),
+    ];
+    router(
+      <Routes>
+        <Route path="/new" element={<ConnectionEditor orgName="acme" listPath="/list" />} />
+      </Routes>,
+      "/new",
+    );
+    const groups = screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent);
+    expect(groups).toEqual(["AI platforms", "Source code repositories"]);
+    expect(
+      screen.queryByRole("button", { name: "Connect Bring your own inventory" }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByText("File upload")).not.toBeInTheDocument();
+  });
+
+  it("sends a link to add an inventory source to the Inventory tab", () => {
+    hoisted.providers = [inventorySpec()];
+    page("/organizations/acme/shadow-agent-discovery/platforms/new?source=custom");
+    expect(screen.getByTestId("location")).toHaveTextContent(
+      "/organizations/acme/shadow-agent-discovery?tab=platforms&type=inventory",
+    );
+    expect(screen.getByRole("tab", { name: "Inventory" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    expect(hoisted.createConnection).not.toHaveBeenCalled();
+  });
+
+  it("sends a link to edit an inventory source to the Inventory tab", () => {
+    hoisted.providers = [inventorySpec()];
+    hoisted.connection = connection({ id: "c3", name: "Inventory", provider: "custom" });
+    page("/organizations/acme/shadow-agent-discovery/platforms/c3/edit");
+    expect(screen.getByTestId("location")).toHaveTextContent(
+      "/organizations/acme/shadow-agent-discovery?tab=platforms&type=inventory",
+    );
   });
 });
 

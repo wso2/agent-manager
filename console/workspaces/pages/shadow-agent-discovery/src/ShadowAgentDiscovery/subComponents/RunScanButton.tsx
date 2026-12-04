@@ -101,8 +101,8 @@ export function RunScanButton({ orgName }: { orgName: string | undefined }) {
                 " Source code repositories are not included: they are scanned by the command" +
                   " you run on your machine."}
               {hasInventories &&
-                " Bring your own inventory is not included: its agents come from the files you" +
-                  " upload."}
+                " Inventory is not included: its agents come from the files you upload on the" +
+                  " Inventory tab."}
             </Typography>
             <RadioGroup
               value={scope}
