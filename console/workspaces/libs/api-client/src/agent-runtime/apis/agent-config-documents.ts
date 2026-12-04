@@ -55,6 +55,15 @@ function withTarget(kind: AgentConfigKind, target: string | undefined) {
   return isMcp(kind) ? { proxyName: target } : { providerName: target };
 }
 
+// modelBindingOf is the Model a model-config mapping binds, if it binds one.
+function modelBindingOf(
+  kind: AgentConfigKind,
+  m?: EnvModelConfigRequest,
+): { modelName: string; endpointName?: string } | undefined {
+  if (isMcp(kind) || !m?.modelName) return undefined;
+  return { modelName: m.modelName, endpointName: m.endpointName };
+}
+
 // agentConfigDocumentFromCreateRequest turns a create request into the document a POST takes.
 export function agentConfigDocumentFromCreateRequest(
   kind: AgentConfigKind,
@@ -62,16 +71,24 @@ export function agentConfigDocumentFromCreateRequest(
   body: CreateAgentModelConfigRequest,
 ): AgentConfigDocument {
   const mapping = defaultMapping(body.envMappings);
+  const model = modelBindingOf(kind, mapping);
   return {
     apiVersion: API_VERSION,
     kind,
     metadata: { name: body.name, annotations: projectAnnotations(project) },
-    spec: {
-      description: body.description,
-      ...withTarget(kind, targetOf(mapping)),
-      configuration: mapping?.configuration,
-      environmentVariables: body.environmentVariables,
-    },
+    // A Model binding has no per-agent configuration: the API refuses one.
+    spec: model
+      ? {
+          description: body.description,
+          ...model,
+          environmentVariables: body.environmentVariables,
+        }
+      : {
+          description: body.description,
+          ...withTarget(kind, targetOf(mapping)),
+          configuration: mapping?.configuration,
+          environmentVariables: body.environmentVariables,
+        },
   };
 }
 
@@ -85,7 +102,14 @@ export function agentConfigDocumentFromUpdateRequest(
   const mapping = defaultMapping(body.envMappings);
   const spec = { ...current.spec };
   if (body.description !== undefined) spec.description = body.description;
-  if (mapping) {
+  const model = modelBindingOf(kind, mapping);
+  if (model || (mapping && !isMcp(kind) && spec.modelName && !targetOf(mapping))) {
+    // A Model binding: switch the Model or endpoint; it never takes a configuration.
+    spec.modelName = model?.modelName ?? spec.modelName;
+    spec.endpointName = model ? model.endpointName : spec.endpointName;
+    delete spec.providerName;
+    delete spec.configuration;
+  } else if (mapping) {
     const bound = isMcp(kind) ? spec.proxyName : spec.providerName;
     Object.assign(spec, withTarget(kind, targetOf(mapping) ?? bound));
     spec.configuration = mapping.configuration;
@@ -114,6 +138,9 @@ export function agentConfigFromDocument(
   const status = doc.status;
   const configuration: ProviderConfig = {
     providerName: target,
+    ...(!mcp && doc.spec.modelName
+      ? { modelName: doc.spec.modelName, endpointName: doc.spec.endpointName }
+      : {}),
     providerUuid: status?.providerUuid,
     proxyUuid: status?.proxyUuid,
     proxyName: mcp ? target : status?.proxyName,
@@ -134,8 +161,9 @@ export function agentConfigFromDocument(
     organizationName: "",
     projectName: projectOf(doc.metadata),
     // A binding with nothing in the default environment has no mapping; a status that only
-    // carries updateTimestamp is not a binding.
-    envMappings: target || status?.providerUuid || status?.proxyUuid || status?.proxyName
+    // carries updateTimestamp is not a binding. A Model binding names its Model.
+    envMappings: target || doc.spec.modelName || status?.providerUuid || status?.proxyUuid
+      || status?.proxyName
       ? { [DEFAULT_ENVIRONMENT]: { environmentName: DEFAULT_ENVIRONMENT, configuration } }
       : {},
     environmentVariables: doc.spec.environmentVariables ?? [],

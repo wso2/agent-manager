@@ -54,7 +54,7 @@ const llmLabels: AgentConfigTableLabels = {
   addButtonLabel: "Add LLM configuration",
   emptyTitle: "No LLM configurations added yet",
   emptyDescription:
-    "Click Add LLM Configuration to connect a service provider.",
+    "Click Add LLM Configuration to connect a model or a service provider.",
   errorTitle: "Failed to load LLM configurations",
   errorFallback: "Failed to load LLM configurations. Please try again.",
   searchEmptyTitle: "No LLM configurations match your search",
@@ -223,6 +223,7 @@ export const ConfigureComponent: React.FC = () => {
             getViewPath={getLlmViewPath}
             isRemoving={isRemovingLLM}
             showTitle={false}
+            showType
             onRemove={(configId) =>
               deleteLLMConfig({
                 ...deleteParams,

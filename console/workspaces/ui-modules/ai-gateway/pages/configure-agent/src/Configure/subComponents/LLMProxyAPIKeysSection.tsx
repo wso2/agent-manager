@@ -33,6 +33,11 @@ export type LLMProxyAPIKeysSectionProps = {
   configId: string | undefined;
   /** Selected environment name. */
   envName: string | undefined;
+  /** Overrides the explanation, e.g. for a configuration that binds a Model. */
+  description?: string;
+  emptyDescription?: string;
+  /** Display name of a generated key. */
+  keyDisplayName?: string;
 };
 
 /**
@@ -47,6 +52,9 @@ export function LLMProxyAPIKeysSection({
   agentName,
   configId,
   envName,
+  description = "Generate an API key to authenticate this agent's requests to the LLM provider through the gateway. Only one key can exist per configuration.",
+  emptyDescription = "Generate an API key to authenticate requests to this LLM provider.",
+  keyDisplayName = "LLM provider API key",
 }: LLMProxyAPIKeysSectionProps) {
   const canManageKeys = useFeatureAccess("agent_api_key_manage");
   const { data, isLoading, isError } = useListLLMConfigAPIKeys({
@@ -74,7 +82,7 @@ export function LLMProxyAPIKeysSection({
     if (!hasParams) return undefined;
     const res = await createKey({
       params: { orgName, projName, agentName, configId, envName },
-      body: { name: keyName(), displayName: "LLM provider API key" },
+      body: { name: keyName(), displayName: keyDisplayName },
     });
     return res.apiKey;
   };
@@ -96,14 +104,14 @@ export function LLMProxyAPIKeysSection({
   return (
     <SingleAPIKeyManager
       scopeKey={`${configId ?? ""}:${envName ?? ""}`}
-      description="Generate an API key to authenticate this agent's requests to the LLM provider through the gateway. Only one key can exist per configuration."
+      description={description}
       apiKey={apiKey}
       isLoading={isLoading}
       isError={isError}
       isGenerating={isCreating}
       isRegenerating={isRotating}
       isDeleting={isRevoking}
-      emptyDescription="Generate an API key to authenticate requests to this LLM provider."
+      emptyDescription={emptyDescription}
       onGenerate={handleGenerate}
       onRegenerate={handleRegenerate}
       onDelete={handleDelete}

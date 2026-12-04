@@ -22,6 +22,7 @@ import {
   useConfirmIfUnsaved,
 } from "@agent-management-platform/shared-component";
 import {
+  modelErrorFromError,
   useGetLLMProvider,
   useListLLMProviderTemplates,
   useUpdateLLMProvider,
@@ -33,6 +34,8 @@ import {
 import { CreatedMetadata, PageLayout } from "@agent-management-platform/views";
 import { useResourceAccess } from "@agent-management-platform/feature-management";
 import {
+  Alert,
+  AlertTitle,
   Box,
   Button,
   Card,
@@ -54,9 +57,21 @@ import { LLMProviderGuardrailsTab } from "./LLMProviderGuardrailsTab";
 import { LLMProviderOverviewTab } from "./LLMProviderOverviewTab";
 import { LLMProviderRateLimitingTab } from "./LLMProviderRateLimitingTab";
 import { LLMProviderSecurityTab } from "./LLMProviderSecurityTab";
+import { LLMProviderUsedByModelsTab } from "./ModelUsage/LLMProviderUsedByModelsTab";
+import {
+  ProviderUsedByModelsDialog,
+  type ProviderUsedByModelsRefusal,
+} from "./ModelUsage/ProviderUsedByModelsDialog";
+import { useModelsPageAvailable } from "../hooks/useModelsPageAvailable";
+import {
+  isModelsOnly,
+  PROVIDER_ROUTE_IN_USE,
+  PROVIDER_USED_BY_MODELS,
+  RESERVED_CONTEXT,
+} from "../utils/modelUsage";
 
-// Note: Model is hidden for now as it's not yet ready. 
-// Will be added back once the implementation is complete and tested 
+// Note: the provider's model catalog tab ("Models") is hidden for now as it's
+// not yet ready. "Used by models" lists the Models that target the provider.
 
 const TABS = [
   "Overview",
@@ -68,34 +83,41 @@ const TABS = [
   "Rate Limiting",
   "Guardrails",
   "Consumers",
+  "Used by models",
   // "Models",
 ] as const;
 
+type TabName = (typeof TABS)[number];
+
+// A models-only provider has no route: these tabs configure only a route.
+const ROUTE_ONLY_TABS: readonly TabName[] = [
+  "Access Control",
+  "Security",
+  "API Keys",
+  "Rate Limiting",
+  "Guardrails",
+  "Consumers",
+];
+
 type TabPanelProps = {
-  value: number;
-  index: number;
+  value: TabName;
+  name: TabName;
   children: React.ReactNode;
 };
 
-function TabPanel({ value, index, children }: TabPanelProps) {
+function TabPanel({ value, name, children }: TabPanelProps) {
   return (
-    <Box role="tabpanel" hidden={value !== index} sx={{ pt: 2 }}>
-      {value === index ? children : null}
+    <Box role="tabpanel" hidden={value !== name} sx={{ pt: 2 }}>
+      {value === name ? children : null}
     </Box>
   );
 }
 
 export const ViewLLMProvider: React.FC = () => {
-  const [tabIndex, setTabIndexState] = useState(0);
+  const [selectedTab, setSelectedTabState] = useState<TabName>("Overview");
   const confirmIfUnsaved = useConfirmIfUnsaved();
-  // Inactive panels unmount, so switching tabs would drop unsaved edits.
-  const setTabIndex = useCallback(
-    (index: number) => {
-      if (index === tabIndex) return;
-      confirmIfUnsaved(() => setTabIndexState(index));
-    },
-    [confirmIfUnsaved, tabIndex],
-  );
+  const modelsAvailable = useModelsPageAvailable();
+  const [refusal, setRefusal] = useState<ProviderUsedByModelsRefusal | null>(null);
   const navigate = useNavigate();
   const { canWrite } = useResourceAccess("llm_provider");
 
@@ -113,17 +135,56 @@ export const ViewLLMProvider: React.FC = () => {
     providerId,
   });
 
+  const modelsOnly = isModelsOnly(providerData?.exposure);
+  const visibleTabs = useMemo(
+    () =>
+      TABS.filter((tab) => {
+        if (tab === "Used by models") return modelsAvailable;
+        if (!modelsOnly) return true;
+        if (ROUTE_ONLY_TABS.includes(tab)) return false;
+        // Saved, not deployed on its own: Deployment shows only to undo a placement it still has.
+        if (tab === "Deployment") return (providerData?.gateways ?? []).length > 0;
+        return true;
+      }),
+    [modelsAvailable, modelsOnly, providerData?.gateways],
+  );
+  const tab: TabName = visibleTabs.includes(selectedTab) ? selectedTab : "Overview";
+  // Inactive panels unmount, so switching tabs would drop unsaved edits.
+  const setTab = useCallback(
+    (next: TabName) => {
+      if (next === tab) return;
+      confirmIfUnsaved(() => setSelectedTabState(next));
+    },
+    [confirmIfUnsaved, tab],
+  );
+
+  // The Model-feature refusals are explained in place, not as a snackbar.
   const { mutateAsync: updateProviderMutation, isPending: isUpdating } =
-    useUpdateLLMProvider();
+    useUpdateLLMProvider({
+      quietCodes: [PROVIDER_USED_BY_MODELS, PROVIDER_ROUTE_IN_USE, RESERVED_CONTEXT],
+    });
   const updateProvider = useCallback(
     async (fields: UpdateLLMProviderRequest) => {
-      return updateProviderMutation({
-        params: { orgName: orgId, providerId },
-        body: {
-          ...providerData,
-          ...fields,
-        },
-      });
+      try {
+        return await updateProviderMutation({
+          params: { orgName: orgId, providerId },
+          body: {
+            ...providerData,
+            ...fields,
+          },
+        });
+      } catch (err) {
+        const refused = modelErrorFromError(err);
+        if (refused?.code === PROVIDER_USED_BY_MODELS && providerData) {
+          setRefusal({
+            action: "undeploy",
+            providerHandle: providerData.id,
+            providerName: providerData.name || providerData.id,
+            message: refused.message,
+          });
+        }
+        throw err;
+      }
     },
     [orgId, providerId, providerData, updateProviderMutation],
   );
@@ -216,28 +277,46 @@ export const ViewLLMProvider: React.FC = () => {
             />
           )}
           {version && <Chip label={version} size="small" variant="outlined" />}
+          {providerData && modelsOnly && (
+            <Chip label="Models only" size="small" variant="outlined" color="info" />
+          )}
+          {providerData && !modelsOnly && modelsAvailable && providerData.context && (
+            <Chip
+              label={`Own route · ${providerData.context}`}
+              size="small"
+              variant="outlined"
+            />
+          )}
         </Stack>
       }
       meta={<CreatedMetadata createdAt={providerData?.createdAt} />}
     >
       <Stack spacing={3}>
+        {modelsOnly && (
+          <Alert severity="info">
+            <AlertTitle>Models only</AlertTitle>
+            This provider has no API route, so LLM proxies, agent configurations and API keys
+            can&apos;t use it. Models call the vendor directly with its credential, and it goes
+            to a gateway with each model that uses it.
+          </Alert>
+        )}
         {/* Tabbed content card */}
         <Card variant="outlined">
           <Tabs
-            value={tabIndex}
-            onChange={(_, v: number) => setTabIndex(v)}
+            value={tab}
+            onChange={(_, v: TabName) => setTab(v)}
             variant="scrollable"
             allowScrollButtonsMobile
           >
-            {TABS.map((label) => (
-              <Tab key={label} label={label} />
+            {visibleTabs.map((label) => (
+              <Tab key={label} label={label} value={label} />
             ))}
           </Tabs>
           <Divider />
 
           <Box sx={{ px: 3, pb: 3 }}>
             {/* Overview tab */}
-            <TabPanel value={tabIndex} index={0}>
+            <TabPanel value={tab} name="Overview">
               <LLMProviderOverviewTab
                 providerData={providerData}
                 openapiSpecUrl={openapiSpecUrl}
@@ -248,14 +327,12 @@ export const ViewLLMProvider: React.FC = () => {
                   : providerError ? new Error(getErrorMessage(providerError)) : null}
                 onUpdate={updateProvider}
                 isUpdating={isUpdating}
-                onGoToDeploymentTab={() =>
-                  setTabIndex(TABS.indexOf("Deployment"))
-                }
+                onGoToDeploymentTab={() => setTab("Deployment")}
               />
             </TabPanel>
 
             {/* Connection tab */}
-            <TabPanel value={tabIndex} index={1}>
+            <TabPanel value={tab} name="Connection">
               <LLMProviderConnectionTab
                 providerData={providerData}
                 valuePrefix={authValuePrefix}
@@ -266,7 +343,7 @@ export const ViewLLMProvider: React.FC = () => {
             </TabPanel>
 
             {/* Deployment tab */}
-            <TabPanel value={tabIndex} index={2}>
+            <TabPanel value={tab} name="Deployment">
               <LLMProviderDeploymentTab
                 providerData={providerData}
                 orgName={orgId}
@@ -278,7 +355,7 @@ export const ViewLLMProvider: React.FC = () => {
             </TabPanel>
 
             {/* Access Control tab */}
-            <TabPanel value={tabIndex} index={3}>
+            <TabPanel value={tab} name="Access Control">
               <LLMProviderAccessControlTab
                 providerData={providerData}
                 openapiSpecUrl={openapiSpecUrl}
@@ -289,7 +366,7 @@ export const ViewLLMProvider: React.FC = () => {
             </TabPanel>
 
             {/* Security tab */}
-            <TabPanel value={tabIndex} index={4}>
+            <TabPanel value={tab} name="Security">
               <LLMProviderSecurityTab
                 providerData={providerData}
                 isLoading={isLoading}
@@ -299,7 +376,7 @@ export const ViewLLMProvider: React.FC = () => {
             </TabPanel>
 
             {/* API Keys tab */}
-            <TabPanel value={tabIndex} index={5}>
+            <TabPanel value={tab} name="API Keys">
               <LLMProviderAPIKeysTab
                 providerData={providerData}
                 orgName={orgId}
@@ -307,12 +384,12 @@ export const ViewLLMProvider: React.FC = () => {
                 isLoading={isLoading}
                 error={providerError instanceof Error ? providerError
                   : providerError ? new Error(getErrorMessage(providerError)) : null}
-                onGoToSecurityTab={() => setTabIndex(TABS.indexOf("Security"))}
+                onGoToSecurityTab={() => setTab("Security")}
               />
             </TabPanel>
 
             {/* Rate Limiting tab */}
-            <TabPanel value={tabIndex} index={6}>
+            <TabPanel value={tab} name="Rate Limiting">
               <LLMProviderRateLimitingTab
                 providerData={providerData}
                 openapiSpecUrl={openapiSpecUrl}
@@ -323,7 +400,7 @@ export const ViewLLMProvider: React.FC = () => {
             </TabPanel>
 
             {/* Guardrails tab */}
-            <TabPanel value={tabIndex} index={7}>
+            <TabPanel value={tab} name="Guardrails">
               <LLMProviderGuardrailsTab
                 providerData={providerData}
                 openapiSpecUrl={openapiSpecUrl}
@@ -336,10 +413,21 @@ export const ViewLLMProvider: React.FC = () => {
             </TabPanel>
 
             {/* Consumers tab */}
-            <TabPanel value={tabIndex} index={8}>
+            <TabPanel value={tab} name="Consumers">
               <LLMProviderConsumersTab
                 orgName={orgId}
                 providerId={providerId}
+              />
+            </TabPanel>
+
+            {/* Used by models tab */}
+            <TabPanel value={tab} name="Used by models">
+              <LLMProviderUsedByModelsTab
+                providerData={providerData}
+                orgName={orgId}
+                onGoToAccessControl={
+                  modelsOnly ? undefined : () => setTab("Access Control")
+                }
               />
             </TabPanel>
 
@@ -354,6 +442,11 @@ export const ViewLLMProvider: React.FC = () => {
           </Box>
         </Card>
       </Stack>
+      <ProviderUsedByModelsDialog
+        orgName={orgId}
+        refusal={refusal}
+        onClose={() => setRefusal(null)}
+      />
     </PageLayout>
   );
 };

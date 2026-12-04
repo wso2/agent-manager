@@ -97,6 +97,7 @@ var workloads = []modkit.WorkloadSpec{{
 var ui = modkit.UI{Pages: []modkit.Page{
 	{ID: "ai-gateway/gateways", Permission: "gateways.read"},
 	{ID: "ai-gateway/llm-providers", Permission: "llm-providers.read"},
+	{ID: "ai-gateway/models", Permission: "models.read"},
 	{ID: "ai-gateway/mcp-proxies", Permission: "mcp-servers.read"},
 	{ID: "ai-gateway/agent-security", Permission: gwperm.AgentRead},
 	{ID: "ai-gateway/configure-agent", Permission: gwperm.AgentRead},

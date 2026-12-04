@@ -149,6 +149,36 @@ describe("buildCreateLLMProviderRequest", () => {
     ]);
   });
 
+  it("builds a models-only provider with no route settings and the upstream API version", () => {
+    const req = buildCreateLLMProviderRequest(
+      {
+        ...baseValues,
+        exposure: "none",
+        context: "/ignored",
+        apiVersion: " 2024-10-21 ",
+        apiKey: "k",
+        gatewayIds: ["gw-1"],
+      },
+      [{ name: "pii", version: "v1" }],
+      [bearerTemplate],
+    );
+    expect(req).toMatchObject({
+      exposure: "none",
+      context: "",
+      upstream: { main: { apiVersion: "2024-10-21" } },
+    });
+    expect(req.security).toBeUndefined();
+    expect(req.policies).toBeUndefined();
+    expect(req.gateways).toBeUndefined();
+    expect(req.accessControl).toBeUndefined();
+  });
+
+  it("marks an own-route provider when the form chose it", () => {
+    expect(
+      buildCreateLLMProviderRequest({ ...baseValues, exposure: "route" }, [], [bearerTemplate]),
+    ).toMatchObject({ exposure: "route", accessControl: { mode: "allow_all" } });
+  });
+
   it("falls back to defaults when the template is unknown or the name is unusable", () => {
     const req = buildCreateLLMProviderRequest(
       { ...baseValues, displayName: "!!!", apiKey: "raw", resilienceIdleTimeout: "1m" },
@@ -191,7 +221,9 @@ describe("addLLMProviderSchema", () => {
     [{ description: "x".repeat(513) }, "Description cannot exceed 512 characters"],
     [{ context: "/" }, expect.stringContaining("root path (/) is invalid")],
     [{ context: "no-slash" }, expect.stringContaining("Context must start with /")],
+    [{ context: "/OpenAI/v1" }, "Can't be /openai/v1: the default model endpoint uses it."],
     [{ upstreamUrl: "not a url" }, "Enter a valid URL"],
+
     [{ resilienceTimeout: "5" }, "Enter a duration like 5s, 500ms, or 1m"],
     [{ resilienceIdleTimeout: "soon" }, "Enter a duration like 5s, 500ms, or 1m"],
   ])("rejects %j", (values, message) => {

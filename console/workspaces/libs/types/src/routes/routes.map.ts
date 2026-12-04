@@ -38,7 +38,61 @@ export const rootRouteMap: AppRoute = {
                 models: {
                     path: 'models',
                     index: true,
-                    children: {},
+                    children: {
+                        add: {
+                            path: 'add',
+                            index: true,
+                            children: {},
+                        },
+                        endpoints: {
+                            path: 'endpoints',
+                            index: true,
+                            children: {
+                                add: {
+                                    path: 'add',
+                                    index: true,
+                                    children: {},
+                                },
+                                view: {
+                                    path: 'view/:endpointId',
+                                    index: true,
+                                    children: {
+                                        edit: {
+                                            path: 'edit',
+                                            index: true,
+                                            children: {},
+                                        },
+                                    },
+                                },
+                            },
+                        },
+                        view: {
+                            path: 'view/:modelId',
+                            index: true,
+                            children: {
+                                edit: {
+                                    path: 'edit',
+                                    index: true,
+                                    children: {},
+                                },
+                                keys: {
+                                    path: 'keys',
+                                    index: true,
+                                    children: {},
+                                },
+                                routing: {
+                                    path: 'routing',
+                                    index: true,
+                                    children: {},
+                                },
+                                deployments: {
+                                    path: 'deployments',
+                                    index: true,
+                                    children: {},
+                                },
+                            },
+                        },
+                    },
                 },
                 catalog: {
                     path: 'catalog',

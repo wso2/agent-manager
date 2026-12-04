@@ -282,6 +282,7 @@ export function providerFromDocument(doc: LLMProviderDocument): LLMProviderRespo
     security: spec.security,
     gateways: spec.gateways,
     inCatalog: spec.inCatalog,
+    exposure: spec.exposure,
     createdAt: metadata.creationTimestamp,
     updatedAt: doc.status?.updateTimestamp,
   };
@@ -328,6 +329,7 @@ export function documentFromUpdateRequest(
     rateLimiting: rest.rateLimiting,
     security: rest.security,
     gateways: rest.gateways,
+    exposure: rest.exposure,
   };
   return {
     apiVersion: API_VERSION,

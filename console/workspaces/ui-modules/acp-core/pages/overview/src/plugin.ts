@@ -26,7 +26,6 @@ import {
   CircleDollarSign,
   KeyRound,
   UserRoundCog,
-  Cpu,
   House,
   LayoutDashboard,
   Store,
@@ -60,13 +59,12 @@ const COMING_SOON: ComingSoonEntry[] = [
   { id: "credentials", label: "Credentials", icon: KeyRound, route: orgNav.credentials, section: "agent-identities", order: 40 },
   { id: "analytics", label: "Analytics", icon: ChartColumn, route: orgNav.analytics, section: "observability", order: 10 },
   { id: "token-idp-configs", label: "Token IdP configs", icon: UserRoundCog, route: orgNav.tokenIdpConfigs, section: "infrastructure", order: 30 },
-  { id: "models", label: "Models", icon: Cpu, route: orgNav.models, section: "resources", order: 40 },
   { id: "budgets", label: "Budgets", icon: CircleDollarSign, route: orgNav.budgets, section: "cost", order: 10 },
   { id: "price-catalog", label: "Price catalog", icon: Tag, route: orgNav.priceCatalog, section: "cost", order: 20 },
   { id: "api-portal", label: "API Portal & AI Hub", icon: Store, route: orgNav.apiPortal, section: "infrastructure", order: 20 },
 ];
 
-// Items of optional modules (Agent identities, Groups, Roles, Evaluators, and the org-wide
+// Items of optional modules (Agent identities, Groups, Roles, Models, Evaluators, and the org-wide
 // Traces, Logs, Metrics and Monitors placeholders) are not listed
 // here: the shell keeps the items of a module's plugin in the menu, locked, while the
 // plugin is off (see PluginManifest.requires).

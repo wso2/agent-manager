@@ -294,12 +294,69 @@ describe("buildAgentMapLayout: LLM providers and MCP servers stay apart", () => 
   });
 });
 
-describe("summarizeAgentMap", () => {
-  it("counts each kind, with singulars", () => {
-    expect(summarizeAgentMap(data)).toBe("2 interfaces · 3 skills · 1 model · 2 MCP servers");
+describe("buildAgentMapLayout · Models beside the LLM providers", () => {
+  const withModels: AgentMapData = {
+    ...data,
+    gatewayModels: [
+      { id: "g1", name: "chat" },
+      { id: "g2", name: "support" },
+    ],
+  };
+  const x = (nodes: ReturnType<typeof buildAgentMapLayout>["nodes"], id: string) =>
+    nodes.find((node) => node.id === id)!.position.x;
+
+  it("titles the Models as their own group", () => {
+    const { nodes } = buildAgentMapLayout(withModels);
+    expect(byType(nodes, "groupLabel").map((node) => node.data)).toEqual([
+      { group: "models", count: 1 },
+      { group: "gatewayModels", count: 2 },
+      { group: "tools", count: 2 },
+    ]);
   });
 
-  it("leaves out empty card fields but always counts models and MCP servers", () => {
-    expect(summarizeAgentMap({ agent: { name: "x" } })).toBe("0 models · 0 MCP servers");
+  it("wires both groups from the LLMs connector, Models right of the providers", () => {
+    const { nodes, edges } = buildAgentMapLayout(withModels, {
+      onAddModel: () => {},
+      onAddGatewayModel: () => {},
+    });
+    expect(edges.filter((edge) => edge.sourceHandle === "models").map((edge) => edge.target))
+      .toEqual(["models:m1:0", "models:add", "gatewayModels:g1:0", "gatewayModels:g2:1", "gatewayModels:add"]);
+    expect(x(nodes, "models:add")).toBeLessThan(x(nodes, "gatewayModels:g1:0"));
+    expect(x(nodes, "gatewayModels:add")).toBeLessThan(x(nodes, "tools:t1:0"));
+    expect(x(nodes, "label:gatewayModels")).toBe(x(nodes, "gatewayModels:g1:0"));
+  });
+
+  it("keeps the providers where they were when there are no Models", () => {
+    const before = buildAgentMapLayout(data).nodes;
+    const after = buildAgentMapLayout({ ...data, gatewayModels: [] }).nodes;
+    expect(x(after, "models:m1:0")).toBe(x(before, "models:m1:0"));
+    expect(after.some((node) => node.id === "label:gatewayModels")).toBe(false);
+  });
+
+  it("draws a Models group with only its Add node when it has none", () => {
+    const { nodes } = buildAgentMapLayout(data, { onAddGatewayModel: () => {} });
+    expect(nodes.find((node) => node.id === "label:gatewayModels")?.data).toEqual({
+      group: "gatewayModels",
+      count: 0,
+    });
+    expect(nodes.some((node) => node.id === "gatewayModels:add")).toBe(true);
+  });
+});
+
+describe("summarizeAgentMap", () => {
+  it("counts each kind, with singulars", () => {
+    expect(summarizeAgentMap(data)).toBe(
+      "2 interfaces · 3 skills · 1 LLM provider · 2 MCP servers",
+    );
+    expect(summarizeAgentMap({ ...data, gatewayModels: [{ id: "g1", name: "chat" }] })).toBe(
+      "2 interfaces · 3 skills · 1 LLM provider · 1 model · 2 MCP servers",
+    );
+  });
+
+  it("leaves out empty card fields but always counts LLM providers and MCP servers", () => {
+    expect(summarizeAgentMap({ agent: { name: "x" } })).toBe("0 LLM providers · 0 MCP servers");
+    expect(summarizeAgentMap({ agent: { name: "x" }, gatewayModels: [] })).toBe(
+      "0 LLM providers · 0 models · 0 MCP servers",
+    );
   });
 });

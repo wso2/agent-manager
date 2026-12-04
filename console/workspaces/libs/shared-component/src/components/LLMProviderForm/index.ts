@@ -20,6 +20,7 @@
 // one UI module creates providers: AI Gateway's LLM providers pages, and AI
 // Observability's evaluation monitors (for the LLM judge).
 export * from "./AddLLMProviderForm";
+export * from "./ModelsOnlyCheckbox";
 export * from "./schema";
 export * from "./useValidatedForm";
 export * from "./llmProviderPayload";

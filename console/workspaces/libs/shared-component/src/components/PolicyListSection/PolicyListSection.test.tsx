@@ -58,6 +58,13 @@ beforeEach(() => {
 });
 
 describe("PolicyListSection", () => {
+  it("leaves out an empty description", () => {
+    renderSection({ description: "" });
+    expect(
+      screen.queryByText("Add policies to enforce consistent protections."),
+    ).not.toBeInTheDocument();
+  });
+
   it("shows an empty state named after the section", () => {
     renderSection({ policies: [], title: "Guardrails" });
     expect(screen.getByText("No guardrails added yet")).toBeInTheDocument();
@@ -163,5 +170,13 @@ describe("PolicyListSection", () => {
     fireEvent.dragStart(card("PII Masking"), { dataTransfer });
     fireEvent.drop(card("Regex"), { dataTransfer });
     expect(onReorder).not.toHaveBeenCalled();
+  });
+
+  it("shows a summary line under a row when one is given", () => {
+    renderSection({
+      getPolicySummary: (p) => (p.name === "pii" ? "100,000 total tokens per hour" : undefined),
+    });
+    expect(screen.getByText("100,000 total tokens per hour")).toBeInTheDocument();
+    expect(card("Regex")).not.toHaveTextContent("tokens");
   });
 });

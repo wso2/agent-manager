@@ -38,6 +38,8 @@ export const RESOURCE_W = 128;
 const RESOURCE_GAP = 16;
 /** Space between the LLM providers group (left of the agent's centre) and the MCP servers. */
 const GROUP_GAP = 160;
+/** Space between the LLM providers and the Models, the two groups under the LLMs connector. */
+const SUBGROUP_GAP = 64;
 /** Space between the lowest column or the agent, and the resource groups below. */
 const BOTTOM_OFFSET = 130;
 /** Group title, then the dashed bus line, then the items: title → bus → items, top to bottom. */
@@ -50,7 +52,15 @@ const TITLE_ABOVE_COLUMN = 44;
 /** Items shown per list before the rest fold into a "+N" node. */
 export const DEFAULT_MAX_VISIBLE = 5;
 
-export type AgentMapGroup = "models" | "tools";
+/** `models` is the LLM providers; `gatewayModels` the Models. Both hang off the LLMs connector. */
+export type AgentMapGroup = "models" | "gatewayModels" | "tools";
+
+/** The agent handle each group is wired from. */
+const GROUP_HANDLE: Record<AgentMapGroup, "models" | "tools"> = {
+  models: "models",
+  gatewayModels: "models",
+  tools: "tools",
+};
 
 export type InterfaceNodeData = { item: AgentMapInterface };
 export type SkillNodeData = { item: AgentMapSkill };
@@ -102,10 +112,10 @@ function fold<T>(items: T[], max: number, canShowAll: boolean) {
 
 /**
  * Lays out the map: interfaces in a column on the left feeding the agent, skills in a column
- * on the right, and below it the LLM providers (left of the agent's centre, under Models) and
- * the MCP servers (right of it, under Tools). Each list shows at most `maxVisible` items and
- * folds the rest into a "+N" node. Positions are fixed and derived from the data alone, so the
- * same data always draws the same map.
+ * on the right, and below it the LLM providers and Models (left of the agent's centre, both
+ * under the LLMs connector) and the MCP servers (right of it, under Tools). Each list shows at
+ * most `maxVisible` items and folds the rest into a "+N" node. Positions are fixed and derived
+ * from the data alone, so the same data always draws the same map.
  */
 export function buildAgentMapLayout(
   data: AgentMapData,
@@ -117,6 +127,7 @@ export function buildAgentMapLayout(
   const interfaces = data.interfaces ?? [];
   const skills = data.skills ?? [];
   const models = data.models ?? [];
+  const gatewayModels = data.gatewayModels ?? [];
   const mcpServers = data.mcpServers ?? [];
   const left = fold(interfaces, max, !!showAll);
   const right = fold(skills, max, !!showAll);
@@ -149,17 +160,23 @@ export function buildAgentMapLayout(
   const agentY = middleY - AGENT_H / 2;
 
   const modelsFold = fold(models, max, !!showAll);
+  const gatewayModelsFold = fold(gatewayModels, max, !!showAll);
   const toolsFold = fold(mcpServers, max, !!showAll);
   const groupCount = (shown: unknown[], hidden: number, onAdd?: () => void) =>
     shown.length + (hidden ? 1 : 0) + (onAdd ? 1 : 0);
   const modelItems = groupCount(modelsFold.shown, modelsFold.hidden, actions.onAddModel);
+  const gatewayModelItems = groupCount(
+    gatewayModelsFold.shown,
+    gatewayModelsFold.hidden,
+    actions.onAddGatewayModel,
+  );
   const toolItems = groupCount(toolsFold.shown, toolsFold.hidden, actions.onAddMcpServer);
 
   nodes.push({
     id: AGENT_ID,
     type: "agent",
     position: { x: agentX, y: agentY },
-    data: { agent: data.agent, hasModelsOrTools: modelItems + toolItems > 0 },
+    data: { agent: data.agent, hasModelsOrTools: modelItems + gatewayModelItems + toolItems > 0 },
   });
 
   // Left column: interfaces → agent.
@@ -217,8 +234,9 @@ export function buildAgentMapLayout(
     edges.push({ id: `e:${id}`, source: AGENT_ID, sourceHandle: "out", target: id });
   }
 
-  // Below: LLM providers end left of the agent's centre and MCP servers start right of it, so
-  // the two groups' bus lines never share a stretch however many items either has.
+  // Below: LLM providers then Models end left of the agent's centre and MCP servers start right
+  // of it, so the bus lines from the two connectors never share a stretch however many items
+  // any group has.
   const columnsBottom = Math.max(
     leftTop + columnHeight(leftRows),
     rightTop + columnHeight(rightRows),
@@ -251,7 +269,7 @@ export function buildAgentMapLayout(
       edges.push({
         id: `e:${target}`,
         source: AGENT_ID,
-        sourceHandle: group,
+        sourceHandle: GROUP_HANDLE[group],
         target,
         type: "bus",
         data: { busY } satisfies BusEdgeData,
@@ -282,12 +300,23 @@ export function buildAgentMapLayout(
       wire(id);
     }
   };
+  // The Models sit nearest the centre and the LLM providers to their left.
+  const llmsRight = agentCenterX - GROUP_GAP / 2;
+  const gatewayModelsX = llmsRight - groupWidth(gatewayModelItems);
+  const providersRight = gatewayModelItems > 0 ? gatewayModelsX - SUBGROUP_GAP : llmsRight;
   addGroup(
     "models",
-    agentCenterX - GROUP_GAP / 2 - groupWidth(modelItems),
+    providersRight - groupWidth(modelItems),
     modelsFold,
     models.length,
     actions.onAddModel,
+  );
+  addGroup(
+    "gatewayModels",
+    gatewayModelsX,
+    gatewayModelsFold,
+    gatewayModels.length,
+    actions.onAddGatewayModel,
   );
   addGroup("tools", agentCenterX + GROUP_GAP / 2, toolsFold, mcpServers.length, actions.onAddMcpServer);
 
@@ -311,14 +340,18 @@ export const AGENT_HANDLES = {
 const plural = (count: number, one: string, many: string) =>
   `${count} ${count === 1 ? one : many}`;
 
-/** "5 interfaces · 7 skills · 3 models · 3 MCP servers", leaving out empty card fields. */
+/**
+ * "5 interfaces · 7 skills · 1 LLM provider · 4 models · 3 MCP servers", leaving out empty card
+ * fields, and the Models when the map has no Models list.
+ */
 export function summarizeAgentMap(data: AgentMapData): string {
   const interfaces = data.interfaces?.length ?? 0;
   const skills = data.skills?.length ?? 0;
   return [
     interfaces > 0 && plural(interfaces, "interface", "interfaces"),
     skills > 0 && plural(skills, "skill", "skills"),
-    plural(data.models?.length ?? 0, "model", "models"),
+    plural(data.models?.length ?? 0, "LLM provider", "LLM providers"),
+    data.gatewayModels && plural(data.gatewayModels.length, "model", "models"),
     plural(data.mcpServers?.length ?? 0, "MCP server", "MCP servers"),
   ]
     .filter(Boolean)

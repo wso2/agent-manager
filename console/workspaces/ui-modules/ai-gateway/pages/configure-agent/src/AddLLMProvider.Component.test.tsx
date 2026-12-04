@@ -50,6 +50,7 @@ vi.mock("@agent-management-platform/api-client", () => ({
   useGetAgentModelConfig: () => state.config,
   useCreateAgentModelConfig: () => state.create,
   useUpdateAgentModelConfig: () => state.update,
+  modelErrorFromError: () => undefined,
 }));
 
 vi.mock("@agent-management-platform/shared-component", async (orig) => ({
@@ -88,7 +89,8 @@ function LocationProbe() {
 
 const renderPage = (path = `${BASE}/llm/add`, canWrite = true) =>
   render(
-    <FeatureManagementProvider featureAccess={{ agent_write: canWrite }}>
+    // Provider-flow tests: Models off, so the page opens straight on the provider form.
+    <FeatureManagementProvider featureAccess={{ agent_write: canWrite, model_read: false }}>
       <MemoryRouter
         future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
         initialEntries={[path]}

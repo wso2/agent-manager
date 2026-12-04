@@ -165,6 +165,17 @@ export interface APIKeyInfo {
   status: string;
   createdAt: string;
   expiresAt?: string;
+  /**
+   * Set on a Model key AMP issued to an agent's model configuration: it is
+   * managed from that configuration, and the Model's key routes refuse to
+   * rotate or revoke it (409 AGENT_MANAGED_KEY).
+   */
+  managedBy?: APIKeyManagedBy;
+}
+
+export interface APIKeyManagedBy {
+  agentName: string;
+  configurationName: string;
 }
 
 // Response shape for listing an artifact's API keys.

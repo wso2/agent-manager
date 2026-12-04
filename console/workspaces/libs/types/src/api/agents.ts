@@ -20,8 +20,13 @@ import { type AgentPathParams, type Build, type ListQuery, type OrgPathParams, t
 import type { EnvProviderConfiguration, EnvironmentVariableConfig } from './agent-model-configs';
 import type { ThunderGroup, ThunderRole } from './identities';
 
+/** One LLM binding on agent create: a provider (providerName) or a Model (modelName). */
 export interface ModelConfigRequest {
-  providerName: string;
+  providerName?: string;
+  /** The Model's metadata.name. A Model binding takes no configuration. */
+  modelName?: string;
+  /** With modelName, the model endpoint the agent calls. Defaults to openai. */
+  endpointName?: string;
   configuration?: EnvProviderConfiguration;
   environmentVariables?: EnvironmentVariableConfig[];
 }

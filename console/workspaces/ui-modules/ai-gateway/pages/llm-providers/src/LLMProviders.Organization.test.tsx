@@ -27,6 +27,11 @@ const hoisted = vi.hoisted(() => ({
 vi.mock("@agent-management-platform/api-client", () => ({
   ConsoleAction: {},
   useTrack: () => ({ track: vi.fn() }),
+  modelErrorFromError: (e: unknown) =>
+    e && typeof e === "object" && typeof (e as { code?: unknown }).code === "string"
+      ? e
+      : undefined,
+  useListModels: () => ({ data: { list: [] }, isLoading: false, error: null }),
   useListLLMProviders: () => hoisted.list,
   useDeleteLLMProvider: () => ({ mutate: hoisted.deleteProvider }),
   useListLLMProviderTemplates: () => ({
@@ -117,8 +122,33 @@ describe("LLMProvidersOrganization", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
 
     await waitFor(() =>
-      expect(hoisted.deleteProvider).toHaveBeenCalledWith({ orgName: "acme", providerId: "uuid-1" }),
+      expect(hoisted.deleteProvider).toHaveBeenCalledWith(
+        { orgName: "acme", providerId: "uuid-1" },
+        expect.objectContaining({ onError: expect.any(Function) }),
+      ),
     );
+  });
+
+  it("names the Models when a delete is refused because they target the provider", async () => {
+    hoisted.deleteProvider.mockImplementation(
+      (_params: unknown, opts: { onError: (e: unknown) => void }) =>
+        opts.onError({ code: "PROVIDER_USED_BY_MODELS", message: "the LLM provider is a target of models: m1" }),
+    );
+    renderPage();
+    fireEvent.mouseEnter(row("Provider 1"));
+    fireEvent.click(within(row("Provider 1")).getByRole("button", { name: "Delete" }));
+    const confirm = await screen.findByRole("dialog");
+    fireEvent.click(within(confirm).getByRole("button", { name: "Delete" }));
+
+    expect(await screen.findByText("Can't delete Provider 1")).toBeInTheDocument();
+    expect(screen.getByText("the LLM provider is a target of models: m1")).toBeInTheDocument();
+  });
+
+  it("marks models-only providers", () => {
+    hoisted.list.data = { providers: [{ ...provider(1), exposure: "none" }, provider(2)] };
+    renderPage();
+    expect(within(row("Provider 1")).getByText("Models only")).toBeInTheDocument();
+    expect(within(row("Provider 2")).queryByText("Models only")).not.toBeInTheDocument();
   });
 
   it("pages through more than five providers", () => {

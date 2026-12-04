@@ -67,7 +67,7 @@ describe("AgentMap", () => {
   it("shows the title, the counts and the header actions", () => {
     renderMap({ actions: <button type="button">View API keys</button> });
     expect(screen.getByRole("heading", { name: "Agent map" })).toBeInTheDocument();
-    expect(screen.getByText("1 interface · 1 skill · 1 model · 1 MCP server")).toBeInTheDocument();
+    expect(screen.getByText("1 interface · 1 skill · 1 LLM provider · 1 MCP server")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "View API keys" })).toBeInTheDocument();
   });
 
@@ -82,6 +82,21 @@ describe("AgentMap", () => {
     expect(screen.getByText("Skills · 1")).toBeInTheDocument();
     expect(screen.getByText("LLM providers · 1")).toBeInTheDocument();
     expect(screen.getByText("MCP servers · 1")).toBeInTheDocument();
+  });
+
+  it("draws a resource's icon instead of its initial", () => {
+    renderMap({
+      models: [
+        {
+          id: "m1",
+          name: "support-llm",
+          subtitle: "Model · support-router · openai",
+          avatarIcon: <span data-testid="model-icon" />,
+        },
+      ],
+    });
+    expect(screen.getByTestId("model-icon")).toBeInTheDocument();
+    expect(screen.getByText("Model · support-router · openai")).toBeInTheDocument();
   });
 
   it("opens a resource and adds one from the map", () => {
@@ -173,6 +188,32 @@ describe("AgentMap", () => {
     const drawer = await screen.findByRole("presentation");
     fireEvent.click(within(drawer).getByRole("button", { name: "Open model-5" }));
     expect(onOpen).toHaveBeenCalled();
+  });
+
+  it("draws Models as their own group under the LLMs connector, with their own Add", () => {
+    const onAddGatewayModel = vi.fn();
+    renderMap({
+      gatewayModels: [{ id: "g1", name: "support-llm", subtitle: "support-router · openai" }],
+      onAddGatewayModel,
+    });
+    expect(screen.getByText("LLM providers · 1")).toBeInTheDocument();
+    expect(screen.getByText("Models · 1")).toBeInTheDocument();
+    expect(screen.getByText("LLMs")).toBeInTheDocument();
+    expect(screen.getByText("support-llm")).toBeInTheDocument();
+    expect(
+      screen.getByText("1 interface · 1 skill · 1 LLM provider · 1 model · 1 MCP server"),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+    expect(onAddGatewayModel).toHaveBeenCalled();
+  });
+
+  it("lists every Model in the drawer", async () => {
+    const gatewayModels = Array.from({ length: 6 }, (_, i) => ({ id: `g${i}`, name: `gm-${i}` }));
+    renderMap({ gatewayModels });
+    fireEvent.click(screen.getByRole("button", { name: /Show all models/ }));
+    const drawer = await screen.findByRole("presentation");
+    expect(within(drawer).getByText("Models · 6")).toBeInTheDocument();
+    expect(within(drawer).getByText("gm-5")).toBeInTheDocument();
   });
 
   it("uses a given summary in place of the counts", () => {

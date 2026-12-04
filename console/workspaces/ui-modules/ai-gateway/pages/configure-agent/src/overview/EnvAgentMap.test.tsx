@@ -30,6 +30,7 @@ type Item = {
 
 const state = vi.hoisted(() => ({
   canWrite: true,
+  modelRead: true,
   agent: {} as Record<string, unknown>,
   card: { data: undefined as unknown, isLoading: false, isError: false },
   llmList: { data: undefined as unknown, isError: false },
@@ -61,6 +62,7 @@ vi.mock("@agent-management-platform/api-client", () => ({
 }));
 vi.mock("@agent-management-platform/feature-management", () => ({
   useResourceAccess: () => ({ canWrite: state.canWrite }),
+  useFeatureAccess: (key: string) => (key === "model_read" ? state.modelRead : true),
 }));
 // The map itself is tested in shared-component; here, what the panel hands it.
 vi.mock("@agent-management-platform/shared-component", async (importOriginal) => ({
@@ -122,13 +124,22 @@ const renderPanel = (external = true) =>
     </MemoryRouter>,
   );
 
+type MapNode = {
+  name: string;
+  subtitle?: string;
+  avatarSrc?: string;
+  avatarIcon?: unknown;
+  onClick?: () => void;
+};
 const map = () => state.mapProps as Record<string, never> & {
-  models: { name: string; subtitle?: string; avatarSrc?: string; onClick?: () => void }[];
+  models: MapNode[];
+  gatewayModels?: MapNode[];
   mcpServers: { name: string; subtitle?: string; onClick?: () => void }[];
 };
 
 beforeEach(() => {
   state.canWrite = true;
+  state.modelRead = true;
   state.agent = EXTERNAL;
   state.card = {
     data: {
@@ -169,6 +180,44 @@ describe("EnvAgentMap", () => {
     act(() => map().models[0].onClick?.());
     expect(screen.getByTestId("where")).toHaveTextContent(
       `${BASE}/configure/llm-providers/view/l1`,
+    );
+  });
+
+  it("shows a Model binding in the Models group, opening the Model's page", () => {
+    state.llmList = list([
+      {
+        uuid: "l9",
+        name: "support-llm",
+        type: "llm",
+        envMappings: { default: { configuration: { modelName: "support-router", endpointName: "partners" } } },
+      },
+    ]);
+    renderPanel();
+    expect(map().models).toEqual([]);
+    const node = map().gatewayModels![0];
+    expect(node.name).toBe("support-llm");
+    // The group says Model, so the node doesn't repeat it.
+    expect(node.subtitle).toBe("support-router · partners");
+    expect(node.avatarIcon).toBeTruthy();
+    act(() => node.onClick?.());
+    expect(screen.getByTestId("where")).toHaveTextContent("/org/o/models/view/support-router");
+  });
+
+  it("opens a Model binding's configuration without access to Models", () => {
+    state.modelRead = false;
+    state.llmList = list([
+      {
+        uuid: "l9",
+        name: "support-llm",
+        type: "llm",
+        envMappings: { default: { configuration: { modelName: "support-router" } } },
+      },
+    ]);
+    renderPanel();
+    expect(map().gatewayModels![0].subtitle).toBe("support-router · openai");
+    act(() => map().gatewayModels![0].onClick?.());
+    expect(screen.getByTestId("where")).toHaveTextContent(
+      `${BASE}/configure/llm-providers/view/l9`,
     );
   });
 
@@ -235,10 +284,38 @@ describe("EnvAgentMap", () => {
     expect(screen.getByTestId("where")).toHaveTextContent(`${BASE}/configure/mcp-proxies/view/m1`);
   });
 
-  it("adds LLM providers and MCP servers from the map", () => {
+  it("splits LLM providers and Models into their own groups", () => {
+    state.llmList = list([
+      llm("l1", "chat"),
+      {
+        uuid: "l9",
+        name: "support-llm",
+        type: "llm",
+        envMappings: { default: { configuration: { modelName: "support-router" } } },
+      },
+    ]);
+    renderPanel();
+    expect(map().models.map((m) => m.name)).toEqual(["chat"]);
+    expect(map().gatewayModels!.map((m) => m.name)).toEqual(["support-llm"]);
+  });
+
+  it("has no Models group or Add without access to Models and no Model bindings", () => {
+    state.modelRead = false;
+    renderPanel();
+    expect(map().gatewayModels).toBeUndefined();
+    expect(map().onAddGatewayModel).toBeUndefined();
+  });
+
+  it("adds LLM providers, Models and MCP servers from the map", () => {
     renderPanel();
     act(() => (map().onAddModel as () => void)());
-    expect(screen.getByTestId("where")).toHaveTextContent(`${BASE}/configure?tab=llm`);
+    expect(screen.getByTestId("where")).toHaveTextContent(
+      `${BASE}/configure/llm-providers/add?kind=provider`,
+    );
+    act(() => (map().onAddGatewayModel as () => void)());
+    expect(screen.getByTestId("where")).toHaveTextContent(
+      `${BASE}/configure/llm-providers/add?kind=model`,
+    );
     act(() => (map().onAddMcpServer as () => void)());
     expect(screen.getByTestId("where")).toHaveTextContent(`${BASE}/configure?tab=tools`);
   });
@@ -246,8 +323,11 @@ describe("EnvAgentMap", () => {
   it("says when a config list fails, and offers no Add for it", () => {
     state.llmList = { data: undefined, isError: true };
     renderPanel();
-    expect(screen.getByRole("alert")).toHaveTextContent("Unable to load the agent's LLM providers");
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Unable to load the agent's LLM configurations",
+    );
     expect(map().onAddModel).toBeUndefined();
+    expect(map().onAddGatewayModel).toBeUndefined();
     expect(map().onAddMcpServer).toBeDefined();
   });
 

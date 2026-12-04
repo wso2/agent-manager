@@ -21,6 +21,7 @@ import { useAuthHooks } from "@agent-management-platform/auth";
 import { useApiMutation, useApiQuery } from "../../shared/react-query-notifications";
 import { useUIModulePresent } from "../../shared/useUIModulePresent";
 import { POLL_INTERVAL, transitionRefetchInterval } from "../../shared/utils";
+import { modelErrorOptions, type ModelMutationOptions } from "./models";
 import type {
   CreateLLMAPIKeyRequest,
   CreateLLMAPIKeyResponse,
@@ -210,7 +211,10 @@ export function useGetLLMProvider(params: GetLLMProviderPathParams) {
   });
 }
 
-export function useCreateLLMProvider() {
+// The provider mutations take ModelMutationOptions so a page can render the
+// Model-feature refusals (RESERVED_CONTEXT, PROVIDER_USED_BY_MODELS, ...)
+// itself instead of as a snackbar.
+export function useCreateLLMProvider(options?: ModelMutationOptions) {
   const { getToken } = useAuthHooks();
   const queryClient = useQueryClient();
   return useApiMutation<
@@ -219,6 +223,7 @@ export function useCreateLLMProvider() {
     { params: CreateLLMProviderPathParams; body: CreateLLMProviderRequest }
   >({
     action: { verb: 'create', target: 'llm provider' },
+    ...modelErrorOptions(options),
     mutationFn: async ({ params, body }) =>
       providerFromDocument(
         await createLLMProvider(params, documentFromCreateRequest(body), getToken),
@@ -230,7 +235,7 @@ export function useCreateLLMProvider() {
   });
 }
 
-export function useUpdateLLMProvider() {
+export function useUpdateLLMProvider(options?: ModelMutationOptions) {
   const { getToken } = useAuthHooks();
   const queryClient = useQueryClient();
   return useApiMutation<
@@ -239,6 +244,7 @@ export function useUpdateLLMProvider() {
     { params: UpdateLLMProviderPathParams; body: UpdateLLMProviderRequest }
   >({
     action: { verb: 'update', target: 'llm provider' },
+    ...modelErrorOptions(options),
     mutationFn: async ({ params, body }) => {
       // metadata.name must be the handle; the path's providerId may be a UUID.
       if (!body.id) {
@@ -262,11 +268,12 @@ export function useUpdateLLMProvider() {
   });
 }
 
-export function useDeleteLLMProvider() {
+export function useDeleteLLMProvider(options?: ModelMutationOptions) {
   const { getToken } = useAuthHooks();
   const queryClient = useQueryClient();
   return useApiMutation<void, unknown, DeleteLLMProviderPathParams>({
     action: { verb: 'delete', target: 'llm provider' },
+    ...modelErrorOptions(options),
     mutationFn: (params) => deleteLLMProvider(params, getToken),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["llm-providers"] });

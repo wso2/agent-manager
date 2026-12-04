@@ -69,6 +69,8 @@ import { EnvironmentVariablesGuideDrawer } from "./Configure/subComponents/Envir
 import { LLMProxyAPIKeysSection } from "./Configure/subComponents/LLMProxyAPIKeysSection";
 import { useResourceAccess } from "@agent-management-platform/feature-management";
 import { CONFIGURE_TAB_PARAM } from "./configureTabs";
+import { ModelConfigView } from "./ModelConfig/ModelConfigView";
+import { modelBindingOf } from "./ModelConfig/modelBinding";
 
 const DURATION_PATTERN = /^\d+(ms|s|m|h)$/;
 
@@ -843,6 +845,22 @@ export const ViewLLMProviderComponent: React.FC = () => {
           Configuration not found or failed to load.
         </Alert>
       </PageLayout>
+    );
+  }
+
+  // A configuration that binds a Model has its own page: no provider, guardrails or resilience.
+  if (modelBindingOf(config)) {
+    return (
+      <ModelConfigView
+        orgId={orgId ?? ""}
+        projectId={projectId ?? ""}
+        agentId={agentId ?? ""}
+        config={config}
+        envName={selectedEnvName}
+        isExternal={isExternal}
+        canWrite={canWrite}
+        backHref={backHref}
+      />
     );
   }
 

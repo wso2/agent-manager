@@ -32,13 +32,15 @@ const TITLES: Record<AgentMapListKind, string> = {
   interfaces: "Interfaces",
   skills: "Skills",
   models: "LLM providers",
+  gatewayModels: "Models",
   tools: "MCP servers",
 };
 
 const ICONS: Record<AgentMapListKind, ReactNode> = {
   interfaces: <Network size={18} />,
   skills: <Sparkles size={18} />,
-  models: <Cpu size={18} />,
+  models: <Network size={18} />,
+  gatewayModels: <Cpu size={18} />,
   tools: <Wrench size={18} />,
 };
 
@@ -100,8 +102,13 @@ export function AgentMapListDrawer({ kind, data, onClose }: AgentMapListDrawerPr
         <Typography variant="body2">{item.name}</Typography>
       </Row>
     ));
-  } else if (kind === "models" || kind === "tools") {
-    const items = (kind === "models" ? data.models : data.mcpServers) ?? [];
+  } else if (kind === "models" || kind === "gatewayModels" || kind === "tools") {
+    const lists = {
+      models: data.models,
+      gatewayModels: data.gatewayModels,
+      tools: data.mcpServers,
+    };
+    const items = lists[kind] ?? [];
     rows = items.map((item) => (
       <Row
         key={item.id}

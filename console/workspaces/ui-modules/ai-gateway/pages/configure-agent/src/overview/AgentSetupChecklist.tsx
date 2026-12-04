@@ -129,7 +129,7 @@ export function AgentSetupChecklist({
       <SetupStep
         icon={<Cpu size={18} />}
         title="Add an LLM configuration"
-        description="Connect a model provider such as OpenAI."
+        description="Connect a model or an LLM provider."
         actionLabel="Add LLM"
         href={buildAddLLMProviderHref(orgId, projectId, agentId)}
         primary

@@ -68,6 +68,14 @@ export interface FeatureAccessConfig {
   llm_proxy_write: boolean;
   mcp_server_read: boolean;
   mcp_server_write: boolean;
+  /** View Models and model endpoints, their deployments and consumers. */
+  model_read: boolean;
+  /** Create, update and delete Models and model endpoints. */
+  model_write: boolean;
+  /** Place Models and model endpoints on gateways (spec.gateways). */
+  model_deploy: boolean;
+  /** List, generate, rotate and revoke a Model's API keys. */
+  model_api_key_manage: boolean;
   /** View subscription plans (the AI Hub module). */
   subscription_plan_read: boolean;
   /** Create subscription plans. */

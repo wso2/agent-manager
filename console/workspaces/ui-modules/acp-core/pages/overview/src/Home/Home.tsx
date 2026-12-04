@@ -292,6 +292,7 @@ export const Home: React.FC = () => {
   };
   const mcp = summaryOf("mcp-proxies");
   const llm = summaryOf("llm-providers");
+  const model = summaryOf("models");
 
   const options: ResourceOption[] = [
     {
@@ -324,15 +325,18 @@ export const Home: React.FC = () => {
           count: llm.state?.isLoading ? undefined : llm.state?.count ?? (llm.state ? 0 : undefined),
         }]
       : []),
-    {
-      kind: "model",
-      title: "Model",
-      description: "Add a model from a connected provider with pricing and rate limits.",
-      icon: <Cpu size={24} />,
-      accent: "indigo",
-      // Models are not built yet, so there is nothing to count: no count shows.
-      count: 0,
-    },
+    ...(model
+      ? [{
+          kind: "model" as const,
+          title: "Model",
+          description: "Add a model from a connected provider with pricing and rate limits.",
+          icon: <Cpu size={24} />,
+          accent: "indigo" as const,
+          count: model.state?.isLoading
+            ? undefined
+            : model.state?.count ?? (model.state ? 0 : undefined),
+        }]
+      : []),
   ];
 
   // The selected agent type: the user's pick, else the first one offered.
@@ -394,15 +398,8 @@ export const Home: React.FC = () => {
     if (isLoadingProjects) ctaLabel = "Loading projects…";
     else if (projectsFailed) ctaLabel = "Unable to load projects";
     else if (!projectName) ctaLabel = "Create a project first";
-  } else if (kind === "model") {
-    // Models are coming soon: Continue opens their page, which says so.
-    ctaLabel = "Continue";
-    onCreate = () =>
-      navigate(generatePath(orgRoutes.children.models.path, { orgId }), {
-        state: returnToState(location),
-      });
   } else {
-    const target = kind === "mcp" ? mcp : llm;
+    const target = kind === "mcp" ? mcp : kind === "model" ? model : llm;
     ctaLabel = target?.state?.actionLabel ?? "Continue";
     ctaDisabled = !target?.state;
     onCreate = () => {

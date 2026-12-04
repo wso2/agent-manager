@@ -20,6 +20,7 @@ import { useMemo, useState } from "react";
 import {
   Box,
   Button,
+  Chip,
   IconButton,
   ListingTable,
   TablePagination,
@@ -39,6 +40,7 @@ import { useResourceAccess } from "@agent-management-platform/feature-management
 // intentionally aliases the MCP list response to the model-config one, so the
 // item shape is genuinely shared; alias it to a neutral name for readability.
 import { type AgentModelConfigListItem as AgentConfigListItem } from "@agent-management-platform/types";
+import { modelBindingOf } from "../../ModelConfig/modelBinding";
 import {
   ConfigTableEmptyState,
   ConfigTableSection,
@@ -88,6 +90,13 @@ interface AgentConfigTableSectionProps {
    * under a tab whose label already names it. Defaults to true.
    */
   showTitle?: boolean;
+  /** Adds a Type column naming what each config binds: a Model or an LLM provider. */
+  showType?: boolean;
+}
+
+/** What an LLM configuration binds, as the Type column names it. */
+export function configTypeLabel(config: AgentConfigListItem): string {
+  return modelBindingOf(config) ? "Model" : "LLM provider";
 }
 
 /**
@@ -106,7 +115,9 @@ export function AgentConfigTableSection({
   onRemove,
   isRemoving = false,
   showTitle = true,
+  showType = false,
 }: AgentConfigTableSectionProps) {
+  const columnCount = showType ? COLUMN_COUNT + 1 : COLUMN_COUNT;
   const { orgId, projectId, agentId } = useParams<{
     orgId: string;
     projectId: string;
@@ -208,7 +219,8 @@ export function AgentConfigTableSection({
   const tableHeader = (
     <ListingTable.Head>
       <ListingTable.Row>
-        <ListingTable.Cell width="70%">Name</ListingTable.Cell>
+        <ListingTable.Cell width={showType ? "50%" : "70%"}>Name</ListingTable.Cell>
+        {showType && <ListingTable.Cell width="20%">Type</ListingTable.Cell>}
         <ListingTable.Cell width="20%">Created</ListingTable.Cell>
         <ListingTable.Cell width="10%" align="right">
           Actions
@@ -235,7 +247,7 @@ export function AgentConfigTableSection({
     if (error) {
       return (
         <ConfigTableEmptyState
-          colSpan={COLUMN_COUNT}
+          colSpan={columnCount}
           illustration={
             <Box component="span" sx={{ color: "error.main" }}>
               <AlertTriangle size={64} />
@@ -250,7 +262,7 @@ export function AgentConfigTableSection({
     }
     return (
       <ConfigTableEmptyState
-        colSpan={COLUMN_COUNT}
+        colSpan={columnCount}
         illustration={<ServerCog size={64} />}
         title={labels.searchEmptyTitle}
         description={labels.searchEmptyDescription}
@@ -297,6 +309,11 @@ export function AgentConfigTableSection({
           <ListingTable.Cell>
             <Typography variant="body2">{config.name}</Typography>
           </ListingTable.Cell>
+          {showType && (
+            <ListingTable.Cell>
+              <Chip size="small" variant="outlined" label={configTypeLabel(config)} />
+            </ListingTable.Cell>
+          )}
           <ListingTable.Cell>
             {config.createdAt
               ? formatRelativeTime(config.createdAt)

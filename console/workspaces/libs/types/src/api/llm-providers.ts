@@ -161,6 +161,11 @@ export interface UpstreamEndpoint {
   ref?: string;
   auth?: UpstreamAuth;
   /**
+   * Provider API version sent with requests Models make, e.g. Azure OpenAI's
+   * api-version (required for Azure OpenAI).
+   */
+  apiVersion?: string;
+  /**
    * Environment UUIDs this endpoint serves. UUIDs (not names) are stored so the
    * mapping survives environment renames. Used by MCP proxies that configure a
    * separate upstream per environment; empty for the classic main/sandbox shape.
@@ -315,6 +320,12 @@ export interface LLMProviderConfig {
 // LLM providers (Create/Update/List/Response)
 // -----------------------------------------------------------------------------
 
+/**
+ * How a provider is used. "route" (default) gives it its own API route; "none"
+ * makes it Models only: no route, policies, rate limits, guardrails or API keys.
+ */
+export type LLMProviderExposure = "route" | "none";
+
 export interface CreateLLMProviderRequest {
   id: string;
   name: string;
@@ -331,6 +342,7 @@ export interface CreateLLMProviderRequest {
   rateLimiting?: LLMRateLimitingConfig;
   security?: SecurityConfig;
   gateways?: string[];
+  exposure?: LLMProviderExposure;
 }
 
 export interface UpdateLLMProviderRequest {
@@ -350,6 +362,7 @@ export interface UpdateLLMProviderRequest {
   rateLimiting?: LLMRateLimitingConfig;
   security?: SecurityConfig;
   gateways?: string[];
+  exposure?: LLMProviderExposure;
 }
 
 export interface LLMProviderListItem {
@@ -359,6 +372,7 @@ export interface LLMProviderListItem {
   template: string;
   status?: "pending" | "deployed" | "failed";
   createdBy?: string;
+  exposure?: LLMProviderExposure;
   gateways?: string[];
   createdAt?: string;
   updatedAt?: string;
@@ -384,6 +398,7 @@ export interface LLMProviderResponse {
   security?: SecurityConfig;
   gateways?: string[];
   inCatalog?: boolean;
+  exposure?: LLMProviderExposure;
   createdAt?: string;
   updatedAt?: string;
 }
@@ -407,20 +422,26 @@ export interface LLMProviderSpec extends Omit<CreateLLMProviderRequest, "id" | "
 /** A PUT keeps any spec field it leaves out, so only displayName is required. */
 export type LLMProviderUpdateSpec = Partial<LLMProviderSpec> & { displayName: string };
 
+/** Placement on one gateway (the API's DeploymentSummary). */
 export interface GatewayPlacement {
   gatewayId: string;
   gatewayName: string;
   status: string;
   deployedAt?: string;
   vhost?: string;
+  /** Why the status is what it is: "CODE" or "CODE: detail". */
+  reason?: string;
 }
+
+/** The API's name for a placement entry. */
+export type DeploymentSummary = GatewayPlacement;
 
 export interface LLMProviderDocument<S = LLMProviderSpec> {
   apiVersion: "ai-control-plane.choreolabs.com/v1";
   kind: "LlmProvider";
   metadata: DocumentMetadata;
   spec: S;
-  status?: DocumentAudit & { gateways?: GatewayPlacement[] };
+  status?: DocumentAudit & { gateways?: GatewayPlacement[]; warnings?: string[] };
 }
 
 export interface LLMProviderDocumentList {
@@ -454,6 +475,7 @@ export interface LlmProxyGatewayStatus {
   status: string;
   deployedAt?: string;
   vhost?: string;
+  reason?: string;
 }
 
 export interface LlmProxySpec {

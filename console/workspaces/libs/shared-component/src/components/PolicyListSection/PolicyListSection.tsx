@@ -77,6 +77,8 @@ export interface PolicyListSectionProps {
   emptyCatalogDescription?: string;
   /** Lists policies without add, edit, remove or reorder. */
   readOnly?: boolean;
+  /** A short second line for a row, e.g. "100,000 total tokens per hour". */
+  getPolicySummary?: (policy: PolicySelection) => string | undefined;
 }
 
 export const PolicyListSection: React.FC<PolicyListSectionProps> = ({
@@ -107,6 +109,7 @@ export const PolicyListSection: React.FC<PolicyListSectionProps> = ({
   emptyCatalogTitle,
   emptyCatalogDescription,
   readOnly = false,
+  getPolicySummary,
 }) => {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [editingPolicy, setEditingPolicy] = useState<PolicySelection | null>(
@@ -209,9 +212,11 @@ export const PolicyListSection: React.FC<PolicyListSectionProps> = ({
         >
           <Stack spacing={0.5} sx={{ flex: 1, minWidth: 0 }}>
             <Form.Subheader>{title}</Form.Subheader>
-            <Typography variant="body2" color="text.secondary">
-              {description}
-            </Typography>
+            {description && (
+              <Typography variant="body2" color="text.secondary">
+                {description}
+              </Typography>
+            )}
           </Stack>
           {!readOnly && (
             <Button
@@ -245,6 +250,7 @@ export const PolicyListSection: React.FC<PolicyListSectionProps> = ({
             {policies.map((policy, index) => {
               const key = `${policy.name}@${policy.version}`;
               const label = policy.displayName || policy.name;
+              const summary = getPolicySummary?.(policy);
               const isDragging = draggingIndex === index;
               const isDragOver =
                 dragOverIndex === index && draggingIndex !== index;
@@ -302,19 +308,24 @@ export const PolicyListSection: React.FC<PolicyListSectionProps> = ({
                       </Box>
                     </Tooltip>
                   )}
-                  <Typography
-                    variant="body2"
-                    fontWeight={600}
-                    sx={{
-                      flex: 1,
-                      minWidth: 0,
-                      overflow: "hidden",
-                      textOverflow: "ellipsis",
-                      whiteSpace: "nowrap",
-                    }}
-                  >
-                    {label}
-                  </Typography>
+                  <Box sx={{ flex: 1, minWidth: 0 }}>
+                    <Typography
+                      variant="body2"
+                      fontWeight={600}
+                      sx={{
+                        overflow: "hidden",
+                        textOverflow: "ellipsis",
+                        whiteSpace: "nowrap",
+                      }}
+                    >
+                      {label}
+                    </Typography>
+                    {summary && (
+                      <Typography variant="caption" color="text.secondary">
+                        {summary}
+                      </Typography>
+                    )}
+                  </Box>
                   {!readOnly && (
                   <Tooltip title="Remove" placement="top" arrow>
                     <IconButton

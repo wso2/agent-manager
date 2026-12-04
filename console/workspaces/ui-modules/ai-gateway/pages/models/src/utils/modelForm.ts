@@ -1,0 +1,273 @@
+/**
+ * Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
+ *
+ * Choreo Labs LLC licenses this file to you under the Apache License,
+ * Version 2.0 (the "License"); you may not use this file except
+ * in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing,
+ * software distributed under the License is distributed on an
+ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+ * KIND, either express or implied.  See the License for the
+ * specific language governing permissions and limitations
+ * under the License.
+ */
+
+// The Model create/edit form's values, their validation, and the spec they become.
+
+import type { PolicySelection } from "@agent-management-platform/shared-component";
+import {
+  RESERVED_MODEL_ENDPOINT,
+  type ModelDocument,
+  type ModelRouting,
+  type ModelRoutingPolicyName,
+  type ModelSpec,
+} from "@agent-management-platform/types";
+import { policyFromSelection, selectionFromPolicy } from "./policies";
+import { targetRef, WEIGHTED_ROUTER } from "./routing";
+
+// Limits from the API's ModelSpec / ModelTarget schemas.
+export const DISPLAY_NAME_MAX = 100;
+export const IDENTIFIER_MAX = 50;
+export const MODEL_NAME_MAX = 256;
+export const DESCRIPTION_MAX = 1000;
+export const TARGET_NAME_MAX = 256;
+export const ALIAS_MAX = 100;
+
+export const DISPLAY_NAME_PATTERN = /^[a-zA-Z0-9\-_. ]+$/;
+export const IDENTIFIER_PATTERN = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/;
+export const VERSION_PATTERN = /^v\d+\.\d+$/;
+
+export interface TargetFormValue {
+  /** Local key for React lists and weights; never sent. */
+  key: string;
+  provider: string;
+  name: string;
+  alias: string;
+}
+
+export interface ModelFormValues {
+  displayName: string;
+  /** metadata.name; fixed after create. */
+  identifier: string;
+  /**
+   * What clients send in the model field. Not on the form: a new Model sends its
+   * identifier; an existing one keeps the name it was saved with.
+   */
+  modelName: string;
+  version: string;
+  description: string;
+  targets: TargetFormValue[];
+  router: ModelRoutingPolicyName;
+  /** Weight per target key, as typed. */
+  weights: Record<string, string>;
+  /** Seconds, as typed; empty leaves it out. */
+  suspendDuration: string;
+  endpoints: string[];
+  policies: PolicySelection[];
+  faultPolicies: PolicySelection[];
+}
+
+export type ModelFormErrors = Partial<Record<string, string>>;
+
+let keySeq = 0;
+export const newTargetKey = () => `t${++keySeq}`;
+
+export const emptyTarget = (): TargetFormValue => ({
+  key: newTargetKey(),
+  provider: "",
+  name: "",
+  alias: "",
+});
+
+export function emptyModelForm(): ModelFormValues {
+  return {
+    displayName: "",
+    identifier: "",
+    modelName: "",
+    version: "v1.0",
+    description: "",
+    targets: [emptyTarget()],
+    router: WEIGHTED_ROUTER,
+    weights: {},
+    suspendDuration: "",
+    endpoints: [RESERVED_MODEL_ENDPOINT],
+    policies: [],
+    faultPolicies: [],
+  };
+}
+
+/** "Support Router" → "support-router". */
+export function toIdentifier(displayName: string): string {
+  return displayName
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, IDENTIFIER_MAX)
+    .replace(/-+$/g, "");
+}
+
+export function modelFormFromDocument(doc: ModelDocument): ModelFormValues {
+  const { spec } = doc;
+  const targets = spec.targets.map((t) => ({
+    key: newTargetKey(),
+    provider: t.provider,
+    name: t.name,
+    alias: t.alias ?? "",
+  }));
+  const weights: Record<string, string> = {};
+  const routed = spec.routing?.params?.models ?? [];
+  targets.forEach((t) => {
+    const entry = routed.find((m) => m.model === targetRef(t));
+    if (typeof entry?.weight === "number") weights[t.key] = String(entry.weight);
+  });
+  const suspend = spec.routing?.params?.suspendDuration;
+  return {
+    displayName: spec.displayName,
+    identifier: doc.metadata.name,
+    modelName: spec.modelName,
+    version: spec.version,
+    description: spec.description ?? "",
+    targets: targets.length ? targets : [emptyTarget()],
+    router: spec.routing?.policy.name ?? WEIGHTED_ROUTER,
+    weights,
+    suspendDuration: typeof suspend === "number" ? String(suspend) : "",
+    endpoints: spec.endpoints?.length ? [...spec.endpoints] : [RESERVED_MODEL_ENDPOINT],
+    policies: (spec.policies ?? []).map(selectionFromPolicy),
+    faultPolicies: (spec.faultPolicies ?? []).map(selectionFromPolicy),
+  };
+}
+
+const isWholeNumber = (value: string) => /^\d+$/.test(value.trim());
+
+export function validateModelForm(
+  values: ModelFormValues,
+  { isEdit = false }: { isEdit?: boolean } = {},
+): ModelFormErrors {
+  const errors: ModelFormErrors = {};
+  const displayName = values.displayName.trim();
+  if (!displayName) errors.displayName = "Enter a name.";
+  else if (!DISPLAY_NAME_PATTERN.test(displayName)) {
+    errors.displayName = "Use letters, numbers, spaces, hyphens, underscores and dots.";
+  }
+  if (!isEdit) {
+    const id = values.identifier.trim();
+    if (!id) errors.identifier = "Enter an identifier.";
+    else if (!IDENTIFIER_PATTERN.test(id)) {
+      errors.identifier = "Use lowercase letters, numbers and hyphens; start and end with a letter or number.";
+    }
+  }
+  if (!VERSION_PATTERN.test(values.version.trim())) {
+    errors.version = "Use the form v1.0.";
+  }
+
+  const seen = new Set<string>();
+  values.targets.forEach((t, i) => {
+    if (!t.provider) errors[`targets.${i}.provider`] = "Choose an LLM provider.";
+    if (!t.name.trim()) errors[`targets.${i}.name`] = "Enter the model name the provider knows.";
+    const pair = `${t.provider}\u0000${t.name.trim()}`;
+    if (t.provider && t.name.trim()) {
+      if (seen.has(pair)) errors[`targets.${i}.name`] = "This provider model is already a target.";
+      seen.add(pair);
+    }
+  });
+  if (!values.targets.length) errors.targets = "Add at least one target.";
+
+  if (values.targets.length > 1) {
+    if (values.router === WEIGHTED_ROUTER) {
+      let total = 0;
+      values.targets.forEach((t, i) => {
+        const raw = values.weights[t.key] ?? "";
+        if (!isWholeNumber(raw)) errors[`weights.${i}`] = "Enter a whole number.";
+        else total += Number(raw);
+      });
+      if (total === 0 && !Object.keys(errors).some((k) => k.startsWith("weights."))) {
+        errors.weights = "Give at least one target a weight above 0.";
+      }
+    }
+    const suspend = values.suspendDuration.trim();
+    if (suspend && (!isWholeNumber(suspend) || Number(suspend) <= 0)) {
+      errors.suspendDuration = "Enter a number of seconds above 0, or leave it empty.";
+    }
+  }
+
+  if (!values.endpoints.length) errors.endpoints = "Serve the model on at least one endpoint.";
+  return errors;
+}
+
+/**
+ * Targets with the alias routing names them by. The form shows no alias: a target
+ * keeps the one it was saved with, and one whose model name another target also
+ * uses is named after its provider (or "<provider>-<n>" if that is taken too).
+ */
+export function withRoutingNames(targets: TargetFormValue[]): TargetFormValue[] {
+  const count = new Map<string, number>();
+  targets.forEach((t) => {
+    const ref = targetRef(t);
+    count.set(ref, (count.get(ref) ?? 0) + 1);
+  });
+  const used = new Set(targets.map((t) => t.alias.trim()).filter(Boolean));
+  return targets.map((t, i) => {
+    if (t.alias.trim() || (count.get(targetRef(t)) ?? 0) < 2) return t;
+    let alias = t.provider.replace(/[^a-zA-Z0-9\-_]/g, "-").slice(0, ALIAS_MAX) || `target-${i + 1}`;
+    if (used.has(alias)) alias = `${alias.slice(0, ALIAS_MAX - 4)}-${i + 1}`;
+    used.add(alias);
+    return { ...t, alias };
+  });
+}
+
+export function routingFromForm(values: ModelFormValues): ModelRouting | undefined {
+  if (values.targets.length < 2) return undefined;
+  const targets = withRoutingNames(values.targets);
+  const weighted = values.router === WEIGHTED_ROUTER;
+  const suspend = values.suspendDuration.trim();
+  return {
+    policy: { name: values.router, version: "v1" },
+    params: {
+      models: targets.map((t) =>
+        weighted
+          ? { model: targetRef(t), weight: Number(values.weights[t.key] ?? 0) }
+          : { model: targetRef(t) },
+      ),
+      ...(suspend ? { suspendDuration: Number(suspend) } : {}),
+    },
+  };
+}
+
+/**
+ * The spec the form describes. `gateways` is passed only when the placement
+ * changes: PUT replaces the whole spec, and an absent list keeps the placement.
+ */
+export function modelSpecFromForm(values: ModelFormValues, gateways?: string[]): ModelSpec {
+  const description = values.description.trim();
+  const routing = routingFromForm(values);
+  return {
+    displayName: values.displayName.trim(),
+    ...(description ? { description } : {}),
+    version: values.version.trim(),
+    modelName: values.modelName.trim() || values.identifier.trim(),
+    endpoints: [...values.endpoints],
+    targets: withRoutingNames(values.targets).map((t) => {
+      const alias = t.alias.trim();
+      return { provider: t.provider, name: t.name.trim(), ...(alias ? { alias } : {}) };
+    }),
+    ...(routing ? { routing } : {}),
+    ...(values.policies.length ? { policies: values.policies.map(policyFromSelection) } : {}),
+    ...(values.faultPolicies.length
+      ? { faultPolicies: values.faultPolicies.map(policyFromSelection) }
+      : {}),
+    ...(gateways ? { gateways } : {}),
+  };
+}
+
+/** The form's values without the local target keys, for comparing two states. */
+export function comparableModelForm(values: ModelFormValues): unknown {
+  return {
+    ...values,
+    targets: values.targets.map(({ provider, name, alias }) => ({ provider, name, alias })),
+    weights: values.targets.map((t) => values.weights[t.key] ?? ""),
+  };
+}

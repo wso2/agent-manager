@@ -1,0 +1,163 @@
+/**
+ * Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
+ *
+ * Choreo Labs LLC licenses this file to you under the Apache License,
+ * Version 2.0 (the "License"); you may not use this file except
+ * in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing,
+ * software distributed under the License is distributed on an
+ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+ * KIND, either express or implied.  See the License for the
+ * specific language governing permissions and limitations
+ * under the License.
+ */
+
+import { describe, expect, it } from "vitest";
+import type { ModelDocument } from "@agent-management-platform/types";
+import {
+  emptyModelForm,
+  modelFormFromDocument,
+  modelSpecFromForm,
+  toIdentifier,
+  validateModelForm,
+  withRoutingNames,
+  type ModelFormValues,
+} from "./modelForm";
+import { routingLabel, targetWeight, weightShares } from "./routing";
+import { majorVersion, policyFromSelection, upsertSelection } from "./policies";
+
+const filled = (): ModelFormValues => {
+  const v = emptyModelForm();
+  const [first] = v.targets;
+  return {
+    ...v,
+    displayName: "Support Router",
+    identifier: "support-router",
+    modelName: "support-router",
+    targets: [
+      { ...first, provider: "openai-prod", name: "gpt-4o-mini", alias: "primary" },
+      { key: "k2", provider: "anthropic-prod", name: "claude", alias: "" },
+    ],
+    weights: { [first.key]: "3", k2: "1" },
+  };
+};
+
+describe("toIdentifier", () => {
+  it("lowercases and hyphenates", () => {
+    expect(toIdentifier("  Support Router v2! ")).toBe("support-router-v2");
+  });
+});
+
+describe("validateModelForm", () => {
+  it("accepts a complete form", () => {
+    expect(validateModelForm(filled())).toEqual({});
+  });
+  it("flags missing fields, a bad version and the same provider model twice", () => {
+    const v = filled();
+    v.displayName = "";
+    v.version = "1.0";
+    v.targets[1] = { ...v.targets[1], provider: "openai-prod", name: "gpt-4o-mini" };
+    const errors = validateModelForm(v);
+    expect(errors.displayName).toBeDefined();
+    expect(errors.version).toBeDefined();
+    expect(errors["targets.1.name"]).toBe("This provider model is already a target.");
+  });
+  it("needs a weight above zero", () => {
+    const v = filled();
+    v.weights = { [v.targets[0].key]: "0", k2: "0" };
+    expect(validateModelForm(v).weights).toBeDefined();
+  });
+  it("skips the identifier on edit", () => {
+    const v = filled();
+    v.identifier = "";
+    expect(validateModelForm(v, { isEdit: true }).identifier).toBeUndefined();
+  });
+});
+
+describe("modelSpecFromForm", () => {
+  it("builds weighted routing by alias and leaves gateways out unless given", () => {
+    const spec = modelSpecFromForm({ ...filled(), suspendDuration: "30" });
+    expect(spec.routing).toEqual({
+      policy: { name: "model-weighted-round-robin", version: "v1" },
+      params: {
+        models: [
+          { model: "primary", weight: 3 },
+          { model: "claude", weight: 1 },
+        ],
+        suspendDuration: 30,
+      },
+    });
+    expect(spec).not.toHaveProperty("gateways");
+    expect(modelSpecFromForm(filled(), []).gateways).toEqual([]);
+    expect(routingLabel(spec)).toBe("Weighted round robin");
+    expect(targetWeight(spec, spec.targets[1])).toBe(1);
+  });
+  it("has no routing with one target", () => {
+    const v = filled();
+    v.targets = [v.targets[0]];
+    const spec = modelSpecFromForm(v);
+    expect(spec.routing).toBeUndefined();
+    expect(routingLabel(spec)).toBe("Single target");
+  });
+  it("round-trips a document", () => {
+    const doc = {
+      apiVersion: "ai-control-plane.choreolabs.com/v1",
+      kind: "Model",
+      metadata: { name: "support-router" },
+      spec: modelSpecFromForm(filled()),
+    } as ModelDocument;
+    const back = modelFormFromDocument(doc);
+    expect(modelSpecFromForm(back)).toEqual(doc.spec);
+  });
+});
+
+describe("names the form leaves out", () => {
+  it("sends the identifier as the model name on create and keeps a saved one", () => {
+    const v = { ...filled(), modelName: "" };
+    expect(modelSpecFromForm(v).modelName).toBe("support-router");
+    expect(modelSpecFromForm({ ...v, modelName: "Support-Legacy" }).modelName).toBe("Support-Legacy");
+  });
+
+  it("names two targets with the same model after their providers", () => {
+    const v = filled();
+    v.targets = [
+      { ...v.targets[0], alias: "" },
+      { ...v.targets[1], provider: "azure-prod", name: "gpt-4o-mini" },
+    ];
+    expect(withRoutingNames(v.targets).map((t) => t.alias)).toEqual(["openai-prod", "azure-prod"]);
+    expect(modelSpecFromForm(v).routing?.params?.models).toEqual([
+      { model: "openai-prod", weight: 3 },
+      { model: "azure-prod", weight: 1 },
+    ]);
+  });
+
+  it("leaves targets with distinct model names unnamed", () => {
+    const v = filled();
+    v.targets = v.targets.map((t) => ({ ...t, alias: "" }));
+    expect(modelSpecFromForm(v).targets.every((t) => !("alias" in t))).toBe(true);
+  });
+});
+
+describe("routing and policies helpers", () => {
+  it("computes shares", () => {
+    expect(weightShares([6, 3, 1])).toEqual([60, 30, 10]);
+    expect(weightShares([0, 0])).toEqual([0, 0]);
+  });
+  it("sends a policy's major version", () => {
+    expect(majorVersion("v1.2.3")).toBe("v1");
+    expect(majorVersion("0.3.1")).toBe("v0");
+    expect(policyFromSelection({ name: "rl", version: "v1.0.2", settings: { a: 1 } })).toEqual({
+      name: "rl",
+      version: "v1",
+      params: { a: 1 },
+    });
+  });
+  it("replaces a saved policy edited in the picker", () => {
+    const list = upsertSelection([{ name: "rl", version: "v1" }], { name: "rl", version: "v1.0.2" });
+    expect(list).toEqual([{ name: "rl", version: "v1.0.2" }]);
+  });
+});

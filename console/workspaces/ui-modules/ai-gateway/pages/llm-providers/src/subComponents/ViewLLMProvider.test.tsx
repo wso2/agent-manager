@@ -27,6 +27,11 @@ const hoisted = vi.hoisted(() => ({
 vi.mock("@agent-management-platform/api-client", () => ({
   ConsoleAction: {},
   useTrack: () => ({ track: vi.fn() }),
+  modelErrorFromError: (e: unknown) =>
+    e && typeof e === "object" && typeof (e as { code?: unknown }).code === "string"
+      ? e
+      : undefined,
+  useListModels: () => ({ data: { list: [] }, isLoading: false, error: null }),
   useGetLLMProvider: () => hoisted.provider,
   useUpdateLLMProvider: () => hoisted.update,
   useListLLMProviderTemplates: () => ({
@@ -68,6 +73,9 @@ vi.mock("./LLMProviderOverviewTab", () => ({
 }));
 vi.mock("./LLMProviderConnectionTab", () => ({
   LLMProviderConnectionTab: (p: TabProps) => <div>{`connection tab prefix=[${p.valuePrefix}]`}</div>,
+}));
+vi.mock("./ModelUsage/LLMProviderUsedByModelsTab", () => ({
+  LLMProviderUsedByModelsTab: () => <div>used by models tab</div>,
 }));
 vi.mock("./LLMProviderDeploymentTab", () => ({
   LLMProviderDeploymentTab: () => <div>deployment tab</div>,
@@ -168,6 +176,40 @@ describe("ViewLLMProvider", () => {
         body: { ...provider, openapi: "https://new.example.com/spec.json" },
       }),
     );
+  });
+
+  it("lists the Models that use the provider in their own tab", () => {
+    renderPage();
+    fireEvent.click(screen.getByRole("tab", { name: "Used by models" }));
+    expect(screen.getByText("used by models tab")).toBeInTheDocument();
+  });
+
+  it("hides the Used by models tab without model_read", () => {
+    renderPage({ model_read: false });
+    expect(screen.queryByRole("tab", { name: "Used by models" })).not.toBeInTheDocument();
+  });
+
+  it("shows a models-only provider without its route tabs", () => {
+    hoisted.provider = {
+      data: makeProvider({ exposure: "none", context: "", gateways: [] }),
+      isLoading: false,
+      error: null,
+    };
+    renderPage();
+    expect(screen.getByText("Models only", { selector: ".MuiAlertTitle-root" })).toBeInTheDocument();
+    for (const tab of [
+      "Access Control",
+      "Security",
+      "API Keys",
+      "Rate Limiting",
+      "Guardrails",
+      "Consumers",
+      "Deployment",
+    ]) {
+      expect(screen.queryByRole("tab", { name: tab })).not.toBeInTheDocument();
+    }
+    expect(screen.getByRole("tab", { name: "Connection" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Used by models" })).toBeInTheDocument();
   });
 
   it("passes a load error to the tabs as an Error", () => {

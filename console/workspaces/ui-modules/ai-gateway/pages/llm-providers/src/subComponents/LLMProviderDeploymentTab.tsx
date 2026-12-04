@@ -21,7 +21,10 @@ import type {
   LLMProviderResponse,
   UpdateLLMProviderRequest,
 } from "@agent-management-platform/types";
-import { useListLLMDeployments } from "@agent-management-platform/api-client";
+import {
+  modelErrorFromError,
+  useListLLMDeployments,
+} from "@agent-management-platform/api-client";
 import {
   EnvironmentGatewaySelector,
   useConfirmationDialog,
@@ -144,8 +147,16 @@ export function LLMProviderDeploymentTab({
         message: "Deployment updated successfully.",
         severity: "success",
       });
-    } catch {
-      setStatus({ message: "Failed to update deployment.", severity: "error" });
+    } catch (err) {
+      // A refusal from the Model feature (e.g. models still use the provider
+      // there) carries a message worth showing; the page also explains it.
+      const refused = modelErrorFromError(err);
+      setStatus({
+        message: refused?.message
+          ? `Failed to update deployment: ${refused.message}`
+          : "Failed to update deployment.",
+        severity: "error",
+      });
     }
   }, [onUpdate, selectedGatewayIds]);
 

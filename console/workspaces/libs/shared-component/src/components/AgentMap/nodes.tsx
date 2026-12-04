@@ -27,7 +27,7 @@ import {
   type NodeProps,
 } from "@xyflow/react";
 import { Avatar, Box, Chip, IconButton, Stack, Tooltip, Typography } from "@wso2/oxygen-ui";
-import { Check, Copy, Cpu, Plus, Sparkles, Wrench, X } from "@wso2/oxygen-ui-icons-react";
+import { Check, Copy, Cpu, Network, Plus, Sparkles, Wrench, X } from "@wso2/oxygen-ui-icons-react";
 import { getAvatarInitials, SecondaryText } from "@agent-management-platform/views";
 import type { AgentMapResource } from "./types";
 import {
@@ -37,6 +37,7 @@ import {
   ROW_H,
   ROW_W,
   type AddNodeData,
+  type AgentMapGroup,
   type AgentMapNode,
   type AgentNodeData,
   type BusEdgeData,
@@ -230,7 +231,7 @@ export const AgentNode = memo(function AgentNode({ data }: Props<"agent">) {
                 transform: "translateX(-50%)",
               }}
             >
-              <SecondaryText variant="caption">{id === "models" ? "Models" : "Tools"}</SecondaryText>
+              <SecondaryText variant="caption">{id === "models" ? "LLMs" : "Tools"}</SecondaryText>
             </Box>
           ))}
           <Handle
@@ -266,13 +267,20 @@ export const ColumnTitleNode = memo(function ColumnTitleNode({ data }: Props<"co
   );
 });
 
+/** Group titles and icons; the icons match the sidebar's LLM providers and Models. */
+export const GROUP_TITLES: Record<AgentMapGroup, { label: string; icon: ReactNode }> = {
+  models: { label: "LLM providers", icon: <Network size={16} /> },
+  gatewayModels: { label: "Models", icon: <Cpu size={16} /> },
+  tools: { label: "MCP servers", icon: <Wrench size={16} /> },
+};
+
 export const GroupLabelNode = memo(function GroupLabelNode({ data }: Props<"groupLabel">) {
   const { group, count } = data as GroupLabelNodeData;
   return (
     <Stack direction="row" spacing={1} alignItems="center" sx={{ color: "text.secondary" }}>
-      {group === "models" ? <Cpu size={16} /> : <Wrench size={16} />}
+      {GROUP_TITLES[group].icon}
       <Typography variant="caption" sx={titleSx}>
-        {group === "models" ? "LLM providers" : "MCP servers"} · {count}
+        {GROUP_TITLES[group].label} · {count}
       </Typography>
     </Stack>
   );
@@ -297,7 +305,7 @@ export function ResourceAvatar({ item, size = 64 }: { item: AgentMapResource; si
         "& img": { objectFit: "contain", p: size >= 48 ? 1.25 : 0.75 },
       }}
     >
-      {getAvatarInitials(item.name, { maxChars: 1, fallback: "?" })}
+      {item.avatarIcon ?? getAvatarInitials(item.name, { maxChars: 1, fallback: "?" })}
     </Avatar>
   );
 }
@@ -385,6 +393,7 @@ const MORE_LABELS = {
   interfaces: ["interface", "interfaces"],
   skills: ["skill", "skills"],
   models: ["LLM provider", "LLM providers"],
+  gatewayModels: ["model", "models"],
   tools: ["MCP server", "MCP servers"],
 } as const;
 

@@ -57,7 +57,7 @@ describe("coming-soon pages", () => {
     const byLabel = Object.fromEntries(navItems.map((item) => [item.label, item]));
     expect(Object.keys(byLabel)).toEqual(
       expect.arrayContaining([
-        "Home", "Catalog", "Models", "Credentials", "Analytics", "Budgets", "Price catalog",
+        "Home", "Catalog", "Credentials", "Analytics", "Budgets", "Price catalog",
         "API Portal & AI Hub", "Token IdP configs",
       ]),
     );
@@ -76,7 +76,7 @@ describe("coming-soon pages", () => {
       .filter((c) => c.type === "route")
       .map((c) => c.id);
     for (const id of [
-      "catalog", "models", "credentials", "analytics", "budgets", "price-catalog", "api-portal",
+      "catalog", "credentials", "analytics", "budgets", "price-catalog", "api-portal",
       "token-idp-configs",
     ]) {
       expect(routeIds).toContain(`${id}-page`);

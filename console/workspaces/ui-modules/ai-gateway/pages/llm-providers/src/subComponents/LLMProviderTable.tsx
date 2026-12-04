@@ -27,6 +27,7 @@ import {
 import { ServerCog, Trash } from "@wso2/oxygen-ui-icons-react";
 import { generatePath, useNavigate, useParams } from "react-router-dom";
 import {
+  modelErrorFromError,
   useDeleteLLMProvider,
   useListLLMProviders,
   useListLLMProviderTemplates,
@@ -44,6 +45,11 @@ import {
   ResourceTable,
 } from "@agent-management-platform/views";
 import { useResourceAccess } from "@agent-management-platform/feature-management";
+import {
+  ProviderUsedByModelsDialog,
+  type ProviderUsedByModelsRefusal,
+} from "./ModelUsage/ProviderUsedByModelsDialog";
+import { isModelsOnly, PROVIDER_USED_BY_MODELS } from "../utils/modelUsage";
 
 interface LLMProviderTableProps {
   /** CTA shown in the empty state; the page owns how a provider gets created. */
@@ -65,7 +71,11 @@ export function LLMProviderTable({ createAction }: LLMProviderTableProps) {
     error,
   } = useListLLMProviders({ orgName: orgId });
 
-  const { mutate: deleteProvider } = useDeleteLLMProvider();
+  // A delete refused because Models target the provider opens its own dialog.
+  const { mutate: deleteProvider } = useDeleteLLMProvider({
+    quietCodes: [PROVIDER_USED_BY_MODELS],
+  });
+  const [refusal, setRefusal] = useState<ProviderUsedByModelsRefusal | null>(null);
 
   const { data: templatesData } = useListLLMProviderTemplates({
     orgName: orgId,
@@ -190,7 +200,12 @@ export function LLMProviderTable({ createAction }: LLMProviderTableProps) {
                 >
                   {/* Name */}
                   <ResourceTable.Cell>
-                    <ResourceTable.Name name={displayName} />
+                    <Stack direction="row" spacing={1} alignItems="center">
+                      <ResourceTable.Name name={displayName} />
+                      {isModelsOnly(provider.exposure) && (
+                        <Chip label="Models only" size="small" variant="outlined" color="info" />
+                      )}
+                    </Stack>
                   </ResourceTable.Cell>
 
                   <ResourceTable.Cell align="left">
@@ -252,10 +267,24 @@ export function LLMProviderTable({ createAction }: LLMProviderTableProps) {
                                   confirmButtonColor: "error",
                                   confirmButtonIcon: <Trash size={16} />,
                                   onConfirm: () =>
-                                    deleteProvider({
-                                      orgName: orgId,
-                                      providerId: provider.uuid,
-                                    }),
+                                    deleteProvider(
+                                      {
+                                        orgName: orgId,
+                                        providerId: provider.uuid,
+                                      },
+                                      {
+                                        onError: (err) => {
+                                          const refused = modelErrorFromError(err);
+                                          if (refused?.code !== PROVIDER_USED_BY_MODELS) return;
+                                          setRefusal({
+                                            action: "delete",
+                                            providerHandle: provider.id,
+                                            providerName: displayName,
+                                            message: refused.message,
+                                          });
+                                        },
+                                      },
+                                    ),
                                 })
                               }
                             >
@@ -285,6 +314,11 @@ export function LLMProviderTable({ createAction }: LLMProviderTableProps) {
           rowsPerPageOptions={[5, 10, 25]}
         />
       )}
+      <ProviderUsedByModelsDialog
+        orgName={orgId}
+        refusal={refusal}
+        onClose={() => setRefusal(null)}
+      />
     </ResourceListShell>
   );
 }

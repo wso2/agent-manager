@@ -19,6 +19,9 @@
 import { generatePath } from "react-router-dom";
 import { absoluteRouteMap } from "@agent-management-platform/types";
 
+/** The add page's query parameter that picks Model or LLM service provider up front. */
+export const ADD_KIND_PARAM = "kind";
+
 const configureRoutes =
     absoluteRouteMap.children.org.children.projects.children.agents.children.configure.children;
 
@@ -62,8 +65,11 @@ export function buildAddLLMProviderHref(
     orgId: string,
     projectId: string,
     agentId: string,
+    kind?: "model" | "provider",
 ): string {
-    return generatePath(configureRoutes.llmProviders.children.add.path, {
+    const path = generatePath(configureRoutes.llmProviders.children.add.path, {
         orgId, projectId, agentId,
     });
+    // Opens the form with Model or LLM service provider already chosen.
+    return kind ? `${path}?${ADD_KIND_PARAM}=${kind}` : path;
 }

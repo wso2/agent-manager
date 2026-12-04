@@ -49,7 +49,13 @@ import {
   Search,
   ServerCog,
 } from "@wso2/oxygen-ui-icons-react";
-import { generatePath, Navigate, useNavigate, useParams } from "react-router-dom";
+import {
+  generatePath,
+  Navigate,
+  useNavigate,
+  useParams,
+  useSearchParams,
+} from "react-router-dom";
 import { useResourceAccess } from "@agent-management-platform/feature-management";
 import {
   absoluteRouteMap,
@@ -69,13 +75,34 @@ import {
 } from "@agent-management-platform/api-client";
 import {
   formatRelativeTime,
-  getErrorMessage,
+  ChoiceCardGroup,
   PolicyListSection,
   type PolicySelection as GuardrailSelection,
   useOrgEnvironmentsState,
   useUnsavedChangesGuard,
 } from "@agent-management-platform/shared-component";
 import { ProviderSelectDrawer } from "./ProviderSelectDrawer";
+import { ModelConfigForm } from "./ModelConfig/ModelConfigForm";
+import { describeConfigSaveError, modelBindingOf } from "./ModelConfig/modelBinding";
+import { useModelsAvailable } from "./hooks/useModelsAvailable";
+import { ADD_KIND_PARAM } from "./overview/configureTabLink";
+
+type ConfigKind = "model" | "provider";
+
+const CONFIG_KIND_OPTIONS = [
+  {
+    value: "model" as const,
+    title: "Model",
+    titleTail: <Chip label="New" size="small" color="primary" />,
+    description:
+      "One model name from your organization. The gateway sends each request to the model's providers and routing.",
+  },
+  {
+    value: "provider" as const,
+    title: "LLM service provider",
+    description: "One provider's own route, with its guardrails and limits, as today.",
+  },
+];
 import { ConfigNameSection } from "./Configure/subComponents/ConfigNameSection";
 import {
   ENV_VAR_KEYS,
@@ -408,7 +435,20 @@ export const AddLLMProviderComponent: React.FC = () => {
   useEffect(() => {
     if (isSeeded && baseline === null) setBaseline(formSnapshot);
   }, [isSeeded, baseline, formSnapshot]);
-  const isDirty = baseline !== null && formSnapshot !== baseline;
+  // Model or provider: chosen first when Models are available; fixed once saved.
+  const modelsAvailable = useModelsAvailable();
+  // `?kind=model` or `?kind=provider` (the agent map's Add) chooses it up front.
+  const [searchParams] = useSearchParams();
+  const [chosenKind, setChosenKind] = useState<ConfigKind | null>(() => {
+    const requested = searchParams.get(ADD_KIND_PARAM);
+    return requested === "model" || requested === "provider" ? requested : null;
+  });
+  const [modelDirty, setModelDirty] = useState(false);
+  const chooseKind = useCallback((next: ConfigKind) => {
+    setChosenKind(next);
+    setModelDirty(false);
+  }, []);
+  const isDirty = modelDirty || (baseline !== null && formSnapshot !== baseline);
   const { allowNavigation } = useUnsavedChangesGuard(isDirty);
 
   const backHref =
@@ -824,6 +864,39 @@ export const AddLLMProviderComponent: React.FC = () => {
     );
   }
 
+  const existingNames = (existingConfigsList?.configs ?? []).map((c) => c.name);
+  const modelForm = (config?: typeof existingConfig) => (
+    <ModelConfigForm
+      orgId={orgId ?? ""}
+      projectId={projectId ?? ""}
+      agentId={agentId ?? ""}
+      existingConfig={config}
+      environmentNames={environments.map((env) => env.name)}
+      isExternal={isExternal}
+      existingNames={existingNames}
+      backHref={backHref}
+      onDirtyChange={setModelDirty}
+      allowNavigation={allowNavigation}
+    />
+  );
+
+  // A saved Model binding stays one: edit its Model or endpoint only.
+  if (isEditMode && existingConfig && modelBindingOf(existingConfig)) {
+    return (
+      <PageLayout
+        title="Edit LLM Configuration"
+        backHref={backHref}
+        disableIcon
+        backLabel="Back to configure"
+      >
+        {modelForm(existingConfig)}
+      </PageLayout>
+    );
+  }
+
+  const kind: ConfigKind | null =
+    isEditMode || !modelsAvailable ? "provider" : chosenKind;
+
   return (
     <PageLayout
       title={isEditMode ? "Edit LLM Configuration" : "Add LLM Configuration"}
@@ -832,13 +905,23 @@ export const AddLLMProviderComponent: React.FC = () => {
       backLabel="Back to configure"
     >
       <Stack spacing={3}>
+        {!isEditMode && modelsAvailable && (
+          <ChoiceCardGroup
+            label="What the agent calls"
+            options={CONFIG_KIND_OPTIONS}
+            value={chosenKind ?? ("" as ConfigKind)}
+            onChange={chooseKind}
+          />
+        )}
+        {kind === "model" && modelForm()}
+        {kind === "provider" && (<>
         {mutationError ? (
           <Alert
             severity="error"
             icon={<AlertTriangle size={18} />}
             onClose={resetMutation}
           >
-            {getErrorMessage(mutationError) ||
+            {describeConfigSaveError(mutationError) ||
               (isEditMode
                 ? "Failed to update model config. Please try again."
                 : "Failed to create model config. Please try again.")}
@@ -1145,6 +1228,7 @@ export const AddLLMProviderComponent: React.FC = () => {
             </span>
           </Tooltip>
         </Box>
+        </>)}
       </Stack>
     </PageLayout>
   );

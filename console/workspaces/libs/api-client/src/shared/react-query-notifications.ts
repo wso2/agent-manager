@@ -69,6 +69,11 @@ type ApiMutationOptions<TData, TError, TVariables, TContext> =
     errorMessage?: MessageResolver<TError, TVariables>;
     showSuccess?: boolean;
     showError?: boolean;
+    /**
+     * Per-error opt-out of the error snackbar, for failures the caller renders
+     * itself (e.g. a 409 refusal shown in a dialog). Other errors still show.
+     */
+    shouldShowError?: (error: TError, variables: TVariables) => boolean;
   };
 
 const SUCCESS_VERB_MAP: Record<MutationAction, string> = {
@@ -394,6 +399,7 @@ export function useApiMutation<
     errorMessage,
     showSuccess = Boolean(action || successMessage),
     showError = true,
+    shouldShowError,
     onSuccess,
     onError,
     ...mutationOptions
@@ -418,6 +424,7 @@ export function useApiMutation<
     onError: (error, variables, onMutateResult, context) => {
       if (
         showError &&
+        (shouldShowError?.(error, variables) ?? true) &&
         // A mutation is only aborted by its caller, on purpose: not an error to show.
         !isAbortError(error) &&
         isAuthenticated &&

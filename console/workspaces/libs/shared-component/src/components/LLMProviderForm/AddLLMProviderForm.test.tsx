@@ -199,6 +199,78 @@ describe("AddLLMProviderForm", () => {
     );
   });
 
+  it("offers no exposure choice unless asked", () => {
+    setup();
+    expect(screen.queryByRole("checkbox", { name: "Use for models only" })).not.toBeInTheDocument();
+  });
+
+  it("submits a models-only provider without route settings or a gateway", () => {
+    const { onSubmit } = setup({ showExposure: true });
+    type("displayName", "Shared OpenAI");
+    fireEvent.click(screen.getByText("OpenAI"));
+    type("apiKey", "sk-1");
+    expect(screen.getByRole("checkbox", { name: "Use for models only" })).not.toBeChecked();
+
+    fireEvent.click(screen.getByRole("checkbox", { name: "Use for models only" }));
+    expect(screen.getByText(/only models can use this provider/)).toBeInTheDocument();
+    expect(field("context")).toBeNull();
+    expect(screen.queryByTestId("guardrails")).not.toBeInTheDocument();
+    // Nothing to deploy now, so no gateway is needed.
+    expect(submitButton()).toBeEnabled();
+    fireEvent.click(submitButton());
+
+    expect(onSubmit).toHaveBeenCalledWith(
+      expect.objectContaining({ exposure: "none", context: "", gatewayIds: [] }),
+      [],
+    );
+  });
+
+  it("refuses the reserved model endpoint context", () => {
+    const { onSubmit } = setup({ showExposure: true });
+    type("displayName", "Prod");
+    type("context", "/openai/v1");
+    expect(screen.getByText("Can't be /openai/v1: the default model endpoint uses it.")).toBeInTheDocument();
+    fireEvent.click(screen.getByText("OpenAI"));
+    type("apiKey", "sk-1");
+    fireEvent.click(screen.getByText("pick gateway"));
+    fireEvent.click(submitButton());
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  it("shows a server context error on the field", () => {
+    setup({ showExposure: true, contextError: "The context /openai/v1 is reserved" });
+    expect(screen.getByText("The context /openai/v1 is reserved")).toBeInTheDocument();
+  });
+
+  it("requires an API version for Azure OpenAI", () => {
+    const azure: TemplateCard = {
+      id: "azure-openai",
+      handle: "azure-openai",
+      name: "Azure OpenAI",
+      hasTemplateUrl: false,
+      hasTemplateAuthHeader: true,
+      authHeader: "api-key",
+    };
+    const { onSubmit } = setup({ templates: [azure, openai] });
+    type("displayName", "Azure EU");
+    fireEvent.click(screen.getByText("Azure OpenAI"));
+    type("upstreamUrl", "https://contoso.openai.azure.com");
+    type("apiKey", "k");
+    fireEvent.click(screen.getByText("pick gateway"));
+    expect(field("apiVersion")).toHaveAttribute("placeholder", "e.g. 2024-10-21");
+
+    fireEvent.click(submitButton());
+    expect(screen.getByText("API version is required for this provider")).toBeInTheDocument();
+    expect(onSubmit).not.toHaveBeenCalled();
+
+    type("apiVersion", " 2024-10-21 ");
+    fireEvent.click(submitButton());
+    expect(onSubmit).toHaveBeenCalledWith(
+      expect.objectContaining({ templateId: "azure-openai", apiVersion: "2024-10-21" }),
+      [],
+    );
+  });
+
   it("removes a guardrail", () => {
     setup();
     fireEvent.click(screen.getByText("Custom"));

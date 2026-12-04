@@ -16,6 +16,8 @@
  * under the License.
  */
 
+import type { ReactNode } from "react";
+
 /** An endpoint the agent serves, e.g. `{ binding: "JSON-RPC", url: "http://…/rpc" }`. */
 export interface AgentMapInterface {
   /** Unique within the map; defaults to the URL. */
@@ -32,7 +34,7 @@ export interface AgentMapSkill {
   name: string;
 }
 
-/** An LLM provider or MCP server the agent uses. */
+/** An LLM provider, Model or MCP server the agent uses. */
 export interface AgentMapResource {
   /** Unique within its group. */
   id: string;
@@ -43,6 +45,8 @@ export interface AgentMapResource {
   avatarSrc?: string;
   /** Background for the initial when there is no logo (theme token or CSS color). */
   avatarColor?: string;
+  /** Icon drawn instead of the initial when there is no logo, e.g. for a Model. */
+  avatarIcon?: ReactNode;
   /** Opens the resource; the node is clickable when set. */
   onClick?: () => void;
 }
@@ -58,13 +62,22 @@ export interface AgentMapData {
   agent: AgentMapAgent;
   interfaces?: AgentMapInterface[];
   skills?: AgentMapSkill[];
+  /** LLM providers the agent calls directly. */
   models?: AgentMapResource[];
+  /**
+   * Models (the organization's Models, served by the AI gateway) the agent calls. Drawn as
+   * their own group beside the LLM providers, under the same connector.
+   */
+  gatewayModels?: AgentMapResource[];
   mcpServers?: AgentMapResource[];
 }
 
 /** What the map offers to add; each adds an "Add" node to its group when set. */
 export interface AgentMapAddActions {
+  /** Adds an LLM provider. */
   onAddModel?: () => void;
+  /** Adds a Model. */
+  onAddGatewayModel?: () => void;
   onAddMcpServer?: () => void;
   /**
    * Adds an "add" row to the interfaces: in their place when there are none, else below
@@ -79,4 +92,4 @@ export interface AgentMapAddActions {
 }
 
 /** A list on the map that can fold into a "+N" node and open in full. */
-export type AgentMapListKind = "interfaces" | "skills" | "models" | "tools";
+export type AgentMapListKind = "interfaces" | "skills" | "models" | "gatewayModels" | "tools";

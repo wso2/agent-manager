@@ -72,6 +72,7 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
 const upstream = {
   main: {
     url: "https://api.openai.com/v1",
+    apiVersion: "2024-10-21",
     auth: { type: "api-key", header: "Authorization", value: "***REDACTED***" },
   },
 };
@@ -96,6 +97,7 @@ const doc: LLMProviderDocument = {
     modelProviders: [],
     gateways: ["gw-1"],
     inCatalog: true,
+    exposure: "none",
   },
   status: {
     updateTimestamp: "2026-11-02T10:00:00Z",

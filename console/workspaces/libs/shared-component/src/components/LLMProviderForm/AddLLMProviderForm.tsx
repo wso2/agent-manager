@@ -37,7 +37,10 @@ import {
   type AddLLMProviderFormValues,
   LLM_PROVIDER_NAME_MAX_LENGTH,
   LLM_PROVIDER_DESCRIPTION_MAX_LENGTH,
+  LLM_PROVIDER_API_VERSION_MAX_LENGTH,
+  templateRequiresApiVersion,
 } from "./schema";
+import { ModelsOnlyCheckbox } from "./ModelsOnlyCheckbox";
 import { useValidatedForm } from "./useValidatedForm";
 import { EnvironmentGatewaySelector } from "../EnvironmentGatewaySelector/EnvironmentGatewaySelector";
 import { getErrorMessage } from "../../utils/errorHelpers";
@@ -103,6 +106,14 @@ interface AddLLMProviderFormProps {
    * connection config).
    */
   showGuardrails?: boolean;
+  /**
+   * Set to true to offer "How this provider is used": Models only (exposure
+   * "none") or its own API route (the default). Off for flows that need a
+   * provider with a route, e.g. an LLM judge.
+   */
+  showExposure?: boolean;
+  /** A server error about the context path (e.g. RESERVED_CONTEXT), shown on the field. */
+  contextError?: string | null;
   onCancel: () => void;
   /** Called whenever the form gains or loses unsaved user input. */
   onDirtyChange?: (isDirty: boolean) => void;
@@ -132,6 +143,8 @@ const INITIAL_FORM_VALUES: AddLLMProviderFormValues = {
   resilienceTimeout: "",
   resilienceIdleTimeout: "",
   gatewayIds: [],
+  exposure: "route",
+  apiVersion: "",
 };
 
 // Provider template cards keep a minimum width so names never truncate; the grid
@@ -148,6 +161,8 @@ export const AddLLMProviderForm: React.FC<AddLLMProviderFormProps> = ({
   submitLabel = "Add provider",
   showAdvancedBasicDetails = true,
   showGuardrails = true,
+  showExposure = false,
+  contextError,
   onCancel,
   onDirtyChange,
   onSubmit,
@@ -196,6 +211,10 @@ export const AddLLMProviderForm: React.FC<AddLLMProviderFormProps> = ({
   const hasTemplateUrl = Boolean(selectedTemplate?.hasTemplateUrl);
   const requiresUpstream = !hasTemplateUrl;
   const requiresApiKey = !!selectedTemplate?.hasTemplateAuthHeader;
+  const requiresApiVersion = templateRequiresApiVersion(
+    selectedTemplate?.handle ?? formData.templateId,
+  );
+  const isModelsOnly = showExposure && formData.exposure === "none";
 
   const [guardrails, setGuardrails] = useState<GuardrailSelection[]>([]);
   const [isGatewaySelectionValid, setIsGatewaySelectionValid] = useState(true);
@@ -216,7 +235,8 @@ export const AddLLMProviderForm: React.FC<AddLLMProviderFormProps> = ({
     () =>
       guardrails.length > 0 ||
       (["templateId", "displayName", "version", "description", "context",
-        "apiKey", "resilienceTimeout", "resilienceIdleTimeout"] as const).some(
+        "apiKey", "resilienceTimeout", "resilienceIdleTimeout", "exposure",
+        "apiVersion"] as const).some(
         (k) => (formData[k] ?? "") !== (INITIAL_FORM_VALUES[k] ?? ""),
       ),
     [formData, guardrails],
@@ -339,37 +359,50 @@ export const AddLLMProviderForm: React.FC<AddLLMProviderFormProps> = ({
       hasHardError = true;
     }
 
+    if (requiresApiVersion && !formData.apiVersion?.trim()) {
+      setFieldError("apiVersion", "API version is required for this provider");
+      hasHardError = true;
+    }
+
     if (hasHardError) {
       return;
     }
 
-    if (!guardSubmit(formData)) {
+    // A models-only provider has no route, so its (hidden) context is not checked.
+    if (!guardSubmit(isModelsOnly ? { ...formData, context: "" } : formData)) {
       return;
     }
 
+    // exposure and apiVersion go out only when the form offers them.
+    const { exposure, apiVersion, ...values } = formData;
     onSubmit(
       {
-        ...formData,
+        ...values,
         displayName: formData.displayName.trim(),
         version: formData.version.trim(),
         description: formData.description?.trim() ?? "",
-        context: formData.context?.trim() ?? "",
+        context: isModelsOnly ? "" : (formData.context?.trim() ?? ""),
         upstreamUrl: formData.upstreamUrl?.trim() ?? "",
         apiKey: requiresApiKey ? (formData.apiKey?.trim() ?? "") : "",
         resilienceTimeout: formData.resilienceTimeout?.trim() ?? "",
         resilienceIdleTimeout: formData.resilienceIdleTimeout?.trim() ?? "",
-        gatewayIds: formData.gatewayIds ?? [],
+        gatewayIds: isModelsOnly ? [] : (formData.gatewayIds ?? []),
+        ...(showExposure ? { exposure } : {}),
+        ...(requiresApiVersion ? { apiVersion: apiVersion?.trim() ?? "" } : {}),
       },
-      guardrails,
+      isModelsOnly ? [] : guardrails,
     );
   }, [
     formData,
     guardSubmit,
     guardrails,
+    isModelsOnly,
     onSubmit,
     requiresApiKey,
+    requiresApiVersion,
     requiresUpstream,
     setFieldError,
+    showExposure,
   ]);
 
   const submittedErrorsList = useMemo(() => {
@@ -442,6 +475,7 @@ export const AddLLMProviderForm: React.FC<AddLLMProviderFormProps> = ({
                   helperText={errors.description}
                 />
               </Grid>
+              {!isModelsOnly && (
               <Grid size={{ xs: 12, md: 12, xl: 8 }}>
                 <TextInput
                   label="Context path (optional)"
@@ -452,14 +486,18 @@ export const AddLLMProviderForm: React.FC<AddLLMProviderFormProps> = ({
                   }
                   value={formData.context ?? ""}
                   onChange={(e) => handleContextChange(e.target.value)}
-                  placeholder="/my-provider"
-                  error={Boolean(errors.context)}
+                  placeholder="e.g. /my-provider"
+                  error={Boolean(errors.context || contextError)}
                   helperText={
                     errors.context ??
-                    "API context path (must start with /, no trailing slash)"
+                    contextError ??
+                    (showExposure
+                      ? "API context path (must start with /, no trailing slash). Can't be /openai/v1: the default model endpoint uses it."
+                      : "API context path (must start with /, no trailing slash)")
                   }
                 />
               </Grid>
+              )}
             </>
           )}
         </Grid>
@@ -549,6 +587,12 @@ export const AddLLMProviderForm: React.FC<AddLLMProviderFormProps> = ({
             )}
         </Box>
       </Form.Stack>
+      {showExposure && (
+        <ModelsOnlyCheckbox
+          checked={isModelsOnly}
+          onChange={(checked) => handleFieldChange("exposure", checked ? "none" : "route")}
+        />
+      )}
       <Collapse in={!!formData.templateId}>
         <Form.Stack spacing={2}>
           <Typography variant="subtitle1">Runtime Configuration</Typography>
@@ -593,6 +637,28 @@ export const AddLLMProviderForm: React.FC<AddLLMProviderFormProps> = ({
                 }}
               />
             </Grid>
+            {requiresApiVersion && (
+              <Grid size={{ xs: 12, md: 6, xl: 4 }}>
+                <TextInput
+                  label="API version"
+                  id="apiVersion"
+                  maxLength={LLM_PROVIDER_API_VERSION_MAX_LENGTH}
+                  hideCharacterCount={
+                    (formData.apiVersion?.length ?? 0) <
+                    LLM_PROVIDER_API_VERSION_MAX_LENGTH
+                  }
+                  value={formData.apiVersion ?? ""}
+                  onChange={(e) => handleFieldChange("apiVersion", e.target.value)}
+                  placeholder="e.g. 2024-10-21"
+                  error={Boolean(errors.apiVersion)}
+                  helperText={
+                    errors.apiVersion ??
+                    "Required for Azure OpenAI. Sent with every request models make through this provider."
+                  }
+                />
+              </Grid>
+            )}
+            {requiresApiVersion && <FormGridSpacer />}
             <Grid size={{ xs: 12, md: 12, xl: 8 }}>
               <TextInput
                 label="API key / Credential"
@@ -647,7 +713,7 @@ export const AddLLMProviderForm: React.FC<AddLLMProviderFormProps> = ({
         </Form.Stack>
       </Collapse>
       {/* Guardrails */}
-      {showGuardrails && (
+      {showGuardrails && !isModelsOnly && (
         <Collapse in={!!formData.templateId}>
           <PolicyListSection
             title="Guardrails"
@@ -671,7 +737,7 @@ export const AddLLMProviderForm: React.FC<AddLLMProviderFormProps> = ({
           />
         </Collapse>
       )}
-      <Collapse in={!!formData.templateId}>
+      <Collapse in={!!formData.templateId && !isModelsOnly}>
         {isSingleGatewayChoice ? (
           <EnvironmentGatewaySelector
             orgId={orgId}
@@ -738,9 +804,10 @@ export const AddLLMProviderForm: React.FC<AddLLMProviderFormProps> = ({
           onClick={handleSubmit}
           disabled={
             isSubmitting ||
-            !formData.gatewayIds ||
-            formData.gatewayIds?.length === 0 ||
-            !isGatewaySelectionValid
+            (!isModelsOnly &&
+              (!formData.gatewayIds ||
+                formData.gatewayIds?.length === 0 ||
+                !isGatewaySelectionValid))
           }
         >
           {isSubmitting ? "Creating..." : submitLabel}

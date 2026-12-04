@@ -314,6 +314,15 @@ describe("useApiMutation errors", () => {
     });
   });
 
+  it("skips only the errors shouldShowError declines", async () => {
+    const refusal = httpError(409, { body: { message: "In use", code: "MODEL_IN_USE" } });
+    const quietRefusals = {
+      shouldShowError: (e: unknown) => (e as { body?: { code?: string } }).body?.code !== "MODEL_IN_USE",
+    };
+    expect(await failWith(refusal, quietRefusals)).toEqual([]);
+    expect(await failWith(httpError(500), quietRefusals)).toEqual(["Failed to submit agent"]);
+  });
+
   it("stays quiet for an abort, for showError false, for 401 and when signed out", async () => {
     expect(await failWith(Object.assign(new Error("a"), { name: "AbortError" }))).toEqual([]);
     expect(await failWith(httpError(500), { showError: false })).toEqual([]);

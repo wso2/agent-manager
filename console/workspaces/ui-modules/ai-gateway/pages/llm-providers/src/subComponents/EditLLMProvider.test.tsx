@@ -32,6 +32,11 @@ const hoisted = vi.hoisted(() => ({
 vi.mock("@agent-management-platform/api-client", () => ({
   ConsoleAction: {},
   useTrack: () => ({ track: vi.fn() }),
+  modelErrorFromError: (e: unknown) =>
+    e && typeof e === "object" && typeof (e as { code?: unknown }).code === "string"
+      ? e
+      : undefined,
+  useListModels: () => ({ data: { list: [] }, isLoading: false, error: null }),
   useGetLLMProvider: () => hoisted.provider,
   useUpdateLLMProvider: () => hoisted.update,
 }));
@@ -101,6 +106,62 @@ describe("EditLLMProvider", () => {
     fireEvent.change(nameInput(), { target: { value: "Duplicate" } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     expect(await screen.findByText("name already taken")).toBeInTheDocument();
+  });
+
+  it("makes a provider models only", async () => {
+    renderPage();
+    fireEvent.click(screen.getByRole("checkbox", { name: "Use for models only" }));
+    expect(screen.getByText(/can't switch/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(hoisted.update.mutateAsync).toHaveBeenCalledWith({
+        params: { orgName: "acme", providerId: "p-1" },
+        body: expect.objectContaining({ exposure: "none", context: "/openai" }),
+      }),
+    );
+  });
+
+  it("explains a refusal to drop a route that LLM proxies use", async () => {
+    hoisted.update.mutateAsync.mockRejectedValue({
+      code: "PROVIDER_ROUTE_IN_USE",
+      message: "the LLM provider's route is used by LLM proxies",
+    });
+    renderPage();
+    fireEvent.click(screen.getByRole("checkbox", { name: "Use for models only" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(
+      await screen.findByText(/LLM proxies use this provider's route, so it can't become/),
+    ).toBeInTheDocument();
+  });
+
+  it("asks for a context when a models-only provider gets its own route", async () => {
+    hoisted.provider = {
+      data: makeProvider({ exposure: "none", context: "" }),
+      isLoading: false,
+      error: null,
+      refetch: vi.fn(),
+    };
+    renderPage();
+    expect(screen.queryByLabelText("Context path")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("checkbox", { name: "Use for models only" }));
+    const context = screen.getByLabelText("Context path");
+    expect(context).toHaveValue("/openai-prod");
+
+    fireEvent.change(context, { target: { value: "/openai/v1" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(
+      await screen.findByText("Can't be /openai/v1: the default model endpoint uses it."),
+    ).toBeInTheDocument();
+    expect(hoisted.update.mutateAsync).not.toHaveBeenCalled();
+
+    fireEvent.change(context, { target: { value: "/openai-eu" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(hoisted.update.mutateAsync).toHaveBeenCalledWith({
+        params: { orgName: "acme", providerId: "p-1" },
+        body: expect.objectContaining({ exposure: "route", context: "/openai-eu" }),
+      }),
+    );
   });
 
   it("returns to the provider on cancel", () => {

@@ -43,6 +43,7 @@ const llmProvider = gatewayResource('llm-providers');
 const llmProviderTemplate = gatewayResource('llm-provider-templates');
 const llmProxy = gatewayResource('llm-proxies');
 const mcpServer = gatewayResource('mcp-servers');
+const model = gatewayResource('models');
 const evaluator = resource('evaluator');
 const monitor = resource('monitor');
 const members = ['amp:org:invite-member', 'amp:org:remove-member'];
@@ -71,6 +72,11 @@ export const SCOPE_RULES: Record<keyof FeatureAccessConfig, ScopeRule> = {
   llm_proxy_write: llmProxy.write,
   mcp_server_read: mcpServer.read,
   mcp_server_write: mcpServer.write,
+  // Models and model endpoints share the models.* scopes.
+  model_read: model.read,
+  model_write: model.write,
+  model_deploy: { anyOf: [gatewayScope('models', 'deploy')] },
+  model_api_key_manage: { anyOf: [gatewayScope('models', 'api-key-manage')] },
   // Subscription plans (the installable AI Hub module). Each action has its own scope, so a role
   // that may only deprecate plans doesn't get the edit page or the status switch.
   subscription_plan_read: { anyOf: ['amp:ai-hub:plan-read'] },

@@ -46,12 +46,20 @@ export interface EnvProviderConfiguration {
 
 export interface EnvModelConfigRequest {
   providerName?: string;
+  /**
+   * Binds a Model (metadata.name) instead of a provider. A Model binding takes
+   * no configuration (policies/resilience); the API refuses one with 400.
+   */
+  modelName?: string;
+  /** With modelName, the model endpoint the agent calls. Defaults to openai. */
+  endpointName?: string;
   providerUuid?: string;
   proxyName?: string;
   proxyId?: string;
   mcpProxyName?: string;
   mcpProxyId?: string;
-  configuration: EnvProviderConfiguration;
+  /** Required for a provider binding; omitted for a Model binding. */
+  configuration?: EnvProviderConfiguration;
 }
 
 export type AgentModelConfigType = "llm" | "mcp" | "other";
@@ -77,6 +85,10 @@ export interface UpdateAgentModelConfigRequest {
 
 export interface ProviderConfig {
   providerName?: string;
+  /** Set when the configuration binds a Model rather than a provider. */
+  modelName?: string;
+  /** With modelName, the model endpoint the agent calls. */
+  endpointName?: string;
   proxyUuid?: string;
   providerUuid?: string;
   proxyName?: string;
@@ -156,10 +168,15 @@ export interface AgentModelConfigListResponse {
 
 export type AgentConfigKind = "AgentModelConfig" | "AgentMcpConfig";
 
-/** Spec of a config document; providerName binds a model config, proxyName an MCP one. */
+/**
+ * Spec of a config document. A model config binds a provider (providerName) or
+ * a Model (modelName + endpointName); an MCP one binds proxyName.
+ */
 export interface AgentConfigSpec {
   description?: string;
   providerName?: string;
+  modelName?: string;
+  endpointName?: string;
   proxyName?: string;
   configuration?: EnvProviderConfiguration;
   environmentVariables?: EnvironmentVariableConfig[];

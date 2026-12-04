@@ -161,10 +161,12 @@ export interface ResourceTableNameProps {
   name: string;
   /** Replaces the initials tile, e.g. a logo. */
   avatar?: ReactNode;
+  /** A second, secondary line under the name, e.g. the identifier. */
+  subtitle?: ReactNode;
 }
 
 /** The name cell: a tinted initials tile and the name in bold. */
-function ResourceTableName({ name, avatar }: ResourceTableNameProps) {
+function ResourceTableName({ name, avatar, subtitle }: ResourceTableNameProps) {
   return (
     <Stack direction="row" alignItems="center" spacing={2} sx={{ minWidth: 0 }}>
       {avatar ?? (
@@ -184,9 +186,16 @@ function ResourceTableName({ name, avatar }: ResourceTableNameProps) {
           {resourceInitials(name)}
         </Avatar>
       )}
-      <Typography variant="body1" fontWeight={600} noWrap>
-        {name}
-      </Typography>
+      <Stack sx={{ minWidth: 0 }}>
+        <Typography variant="body1" fontWeight={600} noWrap>
+          {name}
+        </Typography>
+        {subtitle && (
+          <Typography variant="caption" color="text.secondary" noWrap>
+            {subtitle}
+          </Typography>
+        )}
+      </Stack>
     </Stack>
   );
 }

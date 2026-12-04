@@ -35,16 +35,54 @@ import {
   type EditLLMProviderFormValues,
   LLM_PROVIDER_NAME_MAX_LENGTH,
   LLM_PROVIDER_DESCRIPTION_MAX_LENGTH,
+  ModelsOnlyCheckbox,
+  RESERVED_CONTEXT_MESSAGE,
+  isReservedModelContext,
 } from "@agent-management-platform/shared-component";
 import { PageLayout, TextInput, useFormValidation, LoadErrorNotice } from "@agent-management-platform/views";
 import {
+  modelErrorFromError,
   useGetLLMProvider,
   useUpdateLLMProvider,
 } from "@agent-management-platform/api-client";
 import {
   absoluteRouteMap,
+  INPUT_LIMITS,
+  type LLMProviderExposure,
   type LLMProviderResponse,
 } from "@agent-management-platform/types";
+import { useModelsFeatureOn } from "../hooks/useModelsPageAvailable";
+import {
+  isModelsOnly,
+  PROVIDER_ROUTE_IN_USE,
+  RESERVED_CONTEXT,
+} from "../utils/modelUsage";
+
+const CONTEXT_PATTERN = /^\/([a-zA-Z0-9_\-/]*[^/])?$/;
+
+/** A provider's own route needs a real context: not empty, not the root. */
+const hasRouteContext = (context: string | undefined) =>
+  !!context && context !== "/" && CONTEXT_PATTERN.test(context);
+
+function toContextPath(name: string): string {
+  const slug = name
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+  return slug ? `/${slug}` : "";
+}
+
+/** Checks a context path for a provider's own route; null when it is fine. */
+export function validateRouteContext(context: string): string | null {
+  const v = context.trim();
+  if (!v) return "Context path is required for a provider with its own route";
+  if (v === "/" || !CONTEXT_PATTERN.test(v)) {
+    return "Context must start with / and have no trailing slash (e.g. /my-provider)";
+  }
+  if (isReservedModelContext(v)) return RESERVED_CONTEXT_MESSAGE;
+  return null;
+}
 import { generatePath, useNavigate, useParams } from "react-router-dom";
 
 interface EditLLMProviderFormProps {
@@ -61,12 +99,31 @@ function EditLLMProviderForm({
   viewHref,
 }: EditLLMProviderFormProps) {
   const navigate = useNavigate();
+  const modelsFeatureOn = useModelsFeatureOn();
+  const savedExposure: LLMProviderExposure = provider.exposure ?? "route";
+  // Offered while Models are on, and always for a models-only provider so it can get a route back.
+  const showExposure = modelsFeatureOn || isModelsOnly(provider.exposure);
   const [formData, setFormData] = useState<EditLLMProviderFormValues>({
     name: provider.name ?? "",
     description: provider.description ?? "",
   });
+  const [exposure, setExposure] = useState<LLMProviderExposure>(savedExposure);
+  // A provider gaining a route needs a context; a models-only one may have none.
+  const needsContext = exposure === "route" && !hasRouteContext(provider.context);
+  const [initialContext] = useState(() =>
+    hasRouteContext(provider.context) ? provider.context : toContextPath(provider.name ?? ""),
+  );
+  const [context, setContext] = useState(initialContext);
+  const [contextError, setContextError] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
-  const [initialSnapshot] = useState(() => JSON.stringify(formData));
+  const [initialSnapshot] = useState(() =>
+    JSON.stringify({
+      formData,
+      exposure: savedExposure,
+      context:
+        savedExposure === "route" && !hasRouteContext(provider.context) ? initialContext : "",
+    }),
+  );
 
   const { errors, validateForm, setFieldError, validateField } =
     useFormValidation<EditLLMProviderFormValues>(editLLMProviderSchema);
@@ -75,11 +132,13 @@ function EditLLMProviderForm({
     useState<Partial<Record<keyof EditLLMProviderFormValues, string>>>({});
 
   const { mutateAsync: updateProvider, isPending: isUpdating } =
-    useUpdateLLMProvider();
+    useUpdateLLMProvider({ quietCodes: [PROVIDER_ROUTE_IN_USE, RESERVED_CONTEXT] });
 
   const isDirty = useMemo(
-    () => JSON.stringify(formData) !== initialSnapshot,
-    [initialSnapshot, formData],
+    () =>
+      JSON.stringify({ formData, exposure, context: needsContext ? context : "" }) !==
+      initialSnapshot,
+    [initialSnapshot, formData, exposure, context, needsContext],
   );
   const { allowNavigation } = useUnsavedChangesGuard(isDirty);
 
@@ -113,6 +172,11 @@ function EditLLMProviderForm({
         validateForm(formData); // syncs errors to form fields
         return;
       }
+      if (needsContext) {
+        const err = validateRouteContext(context);
+        setContextError(err);
+        if (err) return;
+      }
       setLastSubmittedValidationErrors({});
       setSaveError(null);
 
@@ -123,15 +187,27 @@ function EditLLMProviderForm({
             ...provider,
             name: formData.name.trim(),
             description: formData.description?.trim() || undefined,
+            ...(exposure !== savedExposure ? { exposure } : {}),
+            ...(needsContext ? { context: context.trim() } : {}),
           },
         });
         allowNavigation(() => navigate(viewHref));
       } catch (err) {
-        setSaveError(getErrorMessage(err) || "Failed to update LLM provider");
+        const refused = modelErrorFromError(err);
+        if (refused?.code === PROVIDER_ROUTE_IN_USE) {
+          setSaveError(
+            "LLM proxies use this provider's route, so it can't become Models only. " +
+              "Remove it from those proxies and agent LLM configurations first, then try again.",
+          );
+        } else if (refused?.code === RESERVED_CONTEXT) {
+          setContextError(refused.message || RESERVED_CONTEXT_MESSAGE);
+        } else {
+          setSaveError(getErrorMessage(err) || "Failed to update LLM provider");
+        }
       }
     },
     [formData, validateForm, updateProvider, orgId, providerId, provider,
-      allowNavigation, navigate, viewHref],
+      allowNavigation, navigate, viewHref, needsContext, context, savedExposure, exposure],
   );
 
   const validationErrorsList = Object.values(lastSubmittedValidationErrors).filter(
@@ -195,6 +271,44 @@ function EditLLMProviderForm({
             </Grid>
           </Grid>
         </Form.Stack>
+
+        {showExposure && (
+          <Form.Stack spacing={1.5}>
+            <ModelsOnlyCheckbox
+              checked={exposure === "none"}
+              onChange={(checked) => setExposure(checked ? "none" : "route")}
+              disabled={isUpdating}
+              note={
+                exposure === "none" && savedExposure === "route"
+                  ? "A provider that LLM proxies or agent configurations use can't switch."
+                  : undefined
+              }
+            />
+            {needsContext && (
+              <Grid container spacing={2}>
+                <Grid size={{ xs: 12, md: 12, xl: 8 }}>
+                  <TextInput
+                    label="Context path"
+                    maxLength={INPUT_LIMITS.PATH}
+                    hideCharacterCount={context.length < INPUT_LIMITS.PATH}
+                    value={context}
+                    onChange={(e) => {
+                      setContext(e.target.value);
+                      if (contextError) setContextError(validateRouteContext(e.target.value));
+                    }}
+                    placeholder="e.g. /my-provider"
+                    error={Boolean(contextError)}
+                    helperText={
+                      contextError ??
+                      "The provider's own route. Can't be /openai/v1: the default model endpoint uses it."
+                    }
+                    disabled={isUpdating}
+                  />
+                </Grid>
+              </Grid>
+            )}
+          </Form.Stack>
+        )}
 
         <Box display="flex" gap={1} mt={2}>
           <Button

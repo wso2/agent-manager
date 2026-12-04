@@ -1,0 +1,175 @@
+/**
+ * Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
+ *
+ * Choreo Labs LLC licenses this file to you under the Apache License,
+ * Version 2.0 (the "License"); you may not use this file except
+ * in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing,
+ * software distributed under the License is distributed on an
+ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+ * KIND, either express or implied.  See the License for the
+ * specific language governing permissions and limitations
+ * under the License.
+ */
+
+import { fireEvent, screen, within } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("@agent-management-platform/api-client", async () =>
+  (await import("../__test__/apiClientMock")).apiClientMock(),
+);
+
+import { api, listModelsCalls, query, resetApi } from "../__test__/apiClientMock";
+import { makeEndpoint, makeModel, renderWithProviders } from "../__test__/renderWithProviders";
+import { ModelsPage } from "./ModelsPage";
+
+const renderModels = (access: Record<string, boolean> = {}) =>
+  renderWithProviders(<ModelsPage />, { access });
+
+beforeEach(() => resetApi());
+
+describe("ModelsPage · Models tab", () => {
+  it("shows the empty state with Add model and Add LLM provider, and no header button", () => {
+    renderModels();
+    expect(screen.getByText("No models yet")).toBeInTheDocument();
+    expect(screen.getAllByRole("link", { name: "Add model" })).toHaveLength(1);
+    expect(screen.getByRole("link", { name: "Add LLM provider" })).toBeInTheDocument();
+  });
+
+  it("shows a load error instead of the empty state", () => {
+    api.models = { ...query(), isError: true, error: new Error("x") } as never;
+    renderModels();
+    expect(screen.getByText(/Models could not be loaded/)).toBeInTheDocument();
+    expect(screen.queryByText("No models yet")).not.toBeInTheDocument();
+  });
+
+  it("lists a model by name with its endpoints and one status chip", () => {
+    api.models = query({
+      list: [
+        makeModel(
+          {
+            endpoints: ["openai", "partners"],
+            targets: [
+              { provider: "openai-prod", name: "gpt-4o-mini", alias: "primary" },
+              { provider: "anthropic-prod", name: "claude" },
+            ],
+            routing: {
+              policy: { name: "model-weighted-round-robin", version: "v1" },
+              params: { models: [{ model: "primary", weight: 1 }, { model: "claude", weight: 1 }] },
+            },
+          },
+          {
+            gateways: [
+              {
+                gatewayId: "gw-1",
+                gatewayName: "default",
+                status: "DEPLOYED",
+                reason: "NOT_SERVED_ON_ENDPOINTS: partners: route denies POST /v1/messages",
+              },
+            ],
+          },
+        ),
+      ],
+    }) as never;
+    renderModels();
+    const row = screen.getAllByRole("row")[1];
+    expect(within(row).getByText("Support Router")).toBeInTheDocument();
+    // The identifier sits under the name; the version has its own column next to it.
+    expect(within(row).getByText("support-router")).toBeInTheDocument();
+    expect(within(row).getByText("v1.0")).toBeInTheDocument();
+    const headers = screen.getAllByRole("columnheader").map((h) => h.textContent);
+    expect(headers.slice(0, 3)).toEqual(["Name", "Version", "Endpoints"]);
+    expect(within(row).getByText("openai")).toBeInTheDocument();
+    expect(within(row).getByText("partners")).toBeInTheDocument();
+    expect(within(row).getByText("Deployed · not served everywhere")).toBeInTheDocument();
+    expect(screen.queryByText("Weighted round robin")).not.toBeInTheDocument();
+    // The add button sits in the tab, next to search.
+    expect(screen.getByRole("link", { name: "Add model" })).toBeInTheDocument();
+  });
+
+  it("hides write actions without model_write", () => {
+    api.models = query({ list: [makeModel()] }) as never;
+    renderModels({ model_write: false });
+    expect(screen.queryByRole("link", { name: "Add model" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Delete Support Router/ })).not.toBeInTheDocument();
+  });
+
+  it("lists the agents that block a delete", async () => {
+    api.models = query({ list: [makeModel()] }) as never;
+    api.deleteModel.mutateAsync.mockRejectedValue({
+      code: "MODEL_IN_USE",
+      message: "deleting it would cut off 1 agent model configuration",
+      additionalData: {
+        affectedBindings: [
+          {
+            agentName: "support-agent",
+            projectName: "care",
+            configurationName: "llm",
+            model: "support-router",
+            endpoint: "openai",
+          },
+        ],
+      },
+    });
+    renderModels();
+    fireEvent.click(screen.getByRole("button", { name: "Delete Support Router" }));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
+    expect(await screen.findByText("Can't delete Support Router")).toBeInTheDocument();
+    expect(await screen.findByRole("link", { name: "support-agent" })).toHaveAttribute(
+      "href",
+      "/org/acme/project/care/agents/support-agent/configure",
+    );
+  });
+
+  it("has no provider or gateway filters", () => {
+    api.models = query({ list: [makeModel()] }) as never;
+    renderModels();
+    expect(screen.queryByRole("combobox", { name: "Filter by provider" })).not.toBeInTheDocument();
+    expect(listModelsCalls[listModelsCalls.length - 1][1]).toEqual({ limit: 100 });
+  });
+});
+
+describe("ModelsPage · Endpoints tab", () => {
+  it("puts the reserved endpoint first with delete disabled, and shows security", () => {
+    api.endpoints = query({
+      list: [
+        makeEndpoint("sandbox", { security: { enabled: false } }),
+        makeEndpoint("openai", { context: "/openai/v1" }),
+      ],
+    }) as never;
+    renderWithProviders(<ModelsPage />, {
+      path: "/org/acme/models/endpoints",
+      route: "/org/:orgId/models/endpoints",
+    });
+    const rows = screen.getAllByRole("row");
+    expect(within(rows[1]).getByText("Default")).toBeInTheDocument();
+    expect(within(rows[1]).getByRole("button", { name: "Delete openai" })).toBeDisabled();
+    expect(within(rows[1]).getByText("API key")).toBeInTheDocument();
+    expect(within(rows[1]).getByText("Deployed")).toBeInTheDocument();
+    expect(within(rows[1]).queryByText("Every gateway")).not.toBeInTheDocument();
+    expect(within(rows[2]).getByText("None")).toBeInTheDocument();
+    expect(within(rows[2]).getByRole("button", { name: "Delete sandbox" })).toBeEnabled();
+    expect(screen.getByRole("link", { name: "Add endpoint" })).toBeInTheDocument();
+  });
+
+  it("shows the identifier under the name and the version next to it", () => {
+    api.endpoints = query({
+      list: [makeEndpoint("partners", { displayName: "Partners", version: "v2.0" })],
+    }) as never;
+    renderWithProviders(<ModelsPage />, {
+      path: "/org/acme/models/endpoints",
+      route: "/org/:orgId/models/endpoints",
+    });
+    const headers = screen.getAllByRole("columnheader").map((h) => h.textContent);
+    expect(headers.slice(0, 3)).toEqual(["Name", "Version", "Base path"]);
+    const row = screen.getAllByRole("row")[1];
+    expect(within(row).getByText("Partners")).toBeInTheDocument();
+    expect(within(row).getByText("partners")).toBeInTheDocument();
+    expect(within(row).getByText("v2.0")).toBeInTheDocument();
+  });
+});

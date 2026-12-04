@@ -60,8 +60,8 @@ export interface AgentMapProps extends AgentMapData, AgentMapAddActions {
   /** Height of the canvas in px. Defaults to 640. */
   height?: number;
   /**
-   * Items shown per list (interfaces, skills, LLM providers, MCP servers). The rest fold into
-   * a "+N" node that opens the whole list in a drawer. Defaults to 5.
+   * Items shown per list (interfaces, skills, LLM providers, Models, MCP servers). The rest fold
+   * into a "+N" node that opens the whole list in a drawer. Defaults to 5.
    */
   maxVisible?: number;
   /** Extra styles for the outer card, e.g. a nested card's background. */
@@ -155,7 +155,7 @@ function AgentMapCanvas({ nodes, edges }: { nodes: AgentMapNode[]; edges: Edge[]
 
 /**
  * An agent drawn as a map: its interfaces feeding in on the left, the skills it offers on
- * the right, and the LLM providers and MCP servers it uses below. Pass the data; the map
+ * the right, and the LLM providers, Models and MCP servers it uses below. Pass the data; the map
  * lays itself out (see buildAgentMapLayout), and can be panned and zoomed.
  */
 export function AgentMap({
@@ -169,25 +169,28 @@ export function AgentMap({
   interfaces,
   skills,
   models,
+  gatewayModels,
   mcpServers,
   onAddModel,
+  onAddGatewayModel,
   onAddMcpServer,
   onAddInterface,
   addInterfaceLabel,
 }: AgentMapProps) {
   const data = useMemo(
-    () => ({ agent, interfaces, skills, models, mcpServers }),
-    [agent, interfaces, skills, models, mcpServers],
+    () => ({ agent, interfaces, skills, models, gatewayModels, mcpServers }),
+    [agent, interfaces, skills, models, gatewayModels, mcpServers],
   );
   const [openList, setOpenList] = useState<AgentMapListKind | null>(null);
   const { nodes, edges } = useMemo(
     () =>
       buildAgentMapLayout(
         data,
-        { onAddModel, onAddMcpServer, onAddInterface, addInterfaceLabel },
+        { onAddModel, onAddGatewayModel, onAddMcpServer, onAddInterface, addInterfaceLabel },
         { maxVisible, onShowAll: setOpenList },
       ),
-    [data, onAddModel, onAddMcpServer, onAddInterface, addInterfaceLabel, maxVisible],
+    [data, onAddModel, onAddGatewayModel, onAddMcpServer, onAddInterface, addInterfaceLabel,
+      maxVisible],
   );
 
   return (

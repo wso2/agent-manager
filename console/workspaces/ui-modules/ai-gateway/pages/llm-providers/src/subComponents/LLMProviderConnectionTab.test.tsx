@@ -83,6 +83,40 @@ describe("LLMProviderConnectionTab", () => {
     });
   });
 
+  it("asks Azure OpenAI for its API version and sends it with the upstream", async () => {
+    renderTab(
+      makeProvider({
+        template: "azure-openai",
+        upstream: {
+          main: {
+            url: "https://contoso.openai.azure.com",
+            apiVersion: "2024-06-01",
+            auth: { type: "api-key", header: "api-key", value: "k" },
+          },
+        },
+      }),
+    );
+    const apiVersion = screen.getByLabelText("API version");
+    expect(apiVersion).toHaveValue("2024-06-01");
+
+    fireEvent.change(apiVersion, { target: { value: "" } });
+    fireEvent.click(save());
+    expect(await screen.findAllByText("API version is required for Azure OpenAI")).not.toHaveLength(0);
+    expect(onUpdate).not.toHaveBeenCalled();
+
+    fireEvent.change(apiVersion, { target: { value: "2024-10-21" } });
+    fireEvent.click(save());
+    await waitFor(() => expect(onUpdate).toHaveBeenCalled());
+    expect(onUpdate.mock.calls[0][0]).toMatchObject({
+      upstream: { main: { url: "https://contoso.openai.azure.com", apiVersion: "2024-10-21" } },
+    });
+  });
+
+  it("has no API version field for other templates", () => {
+    renderTab();
+    expect(screen.queryByLabelText(/API version/)).not.toBeInTheDocument();
+  });
+
   it("prefixes a newly typed credential with the template's value prefix", async () => {
     renderTab(makeProvider(), { valuePrefix: "Bearer " });
     const cred = screen.getByLabelText("Credentials");

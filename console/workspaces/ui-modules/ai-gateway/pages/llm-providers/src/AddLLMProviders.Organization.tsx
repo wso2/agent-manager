@@ -30,7 +30,10 @@ import {
   mapLLMProviderTemplatesToCards,
 } from "@agent-management-platform/shared-component";
 import { absoluteRouteMap } from "@agent-management-platform/types";
+import { RESERVED_CONTEXT } from "./utils/modelUsage";
+import { useModelsFeatureOn } from "./hooks/useModelsPageAvailable";
 import {
+  modelErrorFromError,
   useCreateLLMProvider,
   useListGateways,
   useListLLMProviderTemplates,
@@ -65,10 +68,13 @@ export const AddLLMProvidersOrganization: React.FC = () => {
 
   const { error: gatewaysError } = useListGateways({ orgName: orgId ?? "" });
 
+  // A reserved context is shown on the field, not as a snackbar.
   const {
     mutate: createLLMProvider,
     isPending: isCreating,
-  } = useCreateLLMProvider();
+  } = useCreateLLMProvider({ quietCodes: [RESERVED_CONTEXT] });
+  const [contextError, setContextError] = useState<string | null>(null);
+  const modelsFeatureOn = useModelsFeatureOn();
 
   const templates = useMemo(
     () => mapLLMProviderTemplatesToCards(templatesData?.templates),
@@ -99,6 +105,7 @@ export const AddLLMProvidersOrganization: React.FC = () => {
       }
 
       const payload = buildCreateLLMProviderRequest(values, guardrails, templates);
+      setContextError(null);
 
       createLLMProvider(
         {
@@ -113,6 +120,14 @@ export const AddLLMProvidersOrganization: React.FC = () => {
               { orgId, providerId: data.uuid },
             );
             allowNavigation(() => navigate(viewPath));
+          },
+          onError: (err) => {
+            const refused = modelErrorFromError(err);
+            if (refused?.code === RESERVED_CONTEXT) {
+              setContextError(
+                refused.message || "The context /openai/v1 is reserved for the default model endpoint",
+              );
+            }
           },
         },
       );
@@ -138,6 +153,8 @@ export const AddLLMProvidersOrganization: React.FC = () => {
         missingParamsMessage={missingParamsMessage}
         errorMessage={combinedErrorMessage}
         isSubmitting={isCreating}
+        showExposure={modelsFeatureOn}
+        contextError={contextError}
         onCancel={() => allowNavigation(() => navigate(backHref))}
         onDirtyChange={setIsDirty}
         onSubmit={handleSubmit}

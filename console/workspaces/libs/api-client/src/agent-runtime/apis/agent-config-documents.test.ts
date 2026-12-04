@@ -153,3 +153,51 @@ describe("listAllConfigDocuments", () => {
     expect(listPage).toHaveBeenCalledTimes(3);
   });
 });
+
+describe("Model bindings", () => {
+  const modelBound = {
+    ...modelDoc,
+    spec: { description: "d", modelName: "chat-standard", endpointName: "partners", environmentVariables: [] },
+  };
+
+  it("creates a Model binding with no per-agent configuration", () => {
+    const doc = agentConfigDocumentFromCreateRequest("AgentModelConfig", "p1", {
+      name: "chat", type: "llm", description: "d",
+      envMappings: { default: { modelName: "chat-standard", endpointName: "partners", configuration: { policies } } },
+    } as never);
+    expect(doc.spec).toEqual({
+      description: "d", modelName: "chat-standard", endpointName: "partners", environmentVariables: undefined,
+    });
+  });
+
+  it("switches the endpoint of a Model binding on update, keeping it a Model binding", () => {
+    const doc = agentConfigDocumentFromUpdateRequest("AgentModelConfig", "p1", {
+      envMappings: { default: { modelName: "chat-standard", endpointName: "openai" } },
+    } as never, modelBound as never);
+    expect(doc.spec).toMatchObject({ modelName: "chat-standard", endpointName: "openai" });
+    expect(doc.spec.providerName).toBeUndefined();
+    expect(doc.spec.configuration).toBeUndefined();
+  });
+
+  it("keeps the bound Model when an update names no target", () => {
+    const doc = agentConfigDocumentFromUpdateRequest("AgentModelConfig", "p1", {
+      description: "new", envMappings: { default: { configuration: { policies } } },
+    } as never, modelBound as never);
+    expect(doc.spec).toEqual({
+      description: "new", modelName: "chat-standard", endpointName: "partners", environmentVariables: [],
+    });
+  });
+
+  it("reads the Model and endpoint back into the default mapping", () => {
+    const config = agentConfigFromDocument({ ...modelBound, status: undefined } as never, "bot");
+    expect(config.envMappings.default.configuration).toMatchObject({
+      modelName: "chat-standard", endpointName: "partners",
+    });
+    expect(config.type).toBe("llm");
+  });
+
+  it("leaves provider bindings without Model fields", () => {
+    const config = agentConfigFromDocument(modelDoc as never, "bot");
+    expect(config.envMappings.default.configuration?.modelName).toBeUndefined();
+  });
+});

@@ -81,7 +81,12 @@ export function buildCreateLLMProviderRequest(
         }))
       : undefined;
 
-  const contextPath = values.context?.trim() || ``;
+  // A models-only provider (exposure "none") has no route: no context, ingress
+  // security, access control, guardrails or placement. It reaches a gateway with
+  // each Model that uses it.
+  const modelsOnly = values.exposure === "none";
+  const contextPath = modelsOnly ? "" : values.context?.trim() || ``;
+  const apiVersion = values.apiVersion?.trim() || undefined;
 
   const authType: UpstreamAuthType =
     (selectedTemplate?.authType as UpstreamAuthType) ?? "api-key";
@@ -102,6 +107,7 @@ export function buildCreateLLMProviderRequest(
     upstream: {
       main: {
         url: values.upstreamUrl?.trim(),
+        ...(apiVersion ? { apiVersion } : {}),
         auth: values.apiKey
           ? {
               type: authType,
@@ -119,7 +125,7 @@ export function buildCreateLLMProviderRequest(
           }
         : undefined,
     description: values.description?.trim() || undefined,
-    security: values.apiKey
+    security: values.apiKey && !modelsOnly
       ? {
           enabled: true,
           // No key: the backend resolves the ingress header itself (providerProxyAPIKeySecurity),
@@ -131,14 +137,17 @@ export function buildCreateLLMProviderRequest(
           },
         }
       : undefined,
-    policies,
+    policies: modelsOnly ? undefined : policies,
     gateways:
-      values.gatewayIds && values.gatewayIds.length > 0
+      !modelsOnly && values.gatewayIds && values.gatewayIds.length > 0
         ? values.gatewayIds
         : undefined,
-    accessControl: {
-      exceptions: [],
-      mode: "allow_all",
-    },
+    accessControl: modelsOnly
+      ? undefined
+      : {
+          exceptions: [],
+          mode: "allow_all",
+        },
+    ...(values.exposure ? { exposure: values.exposure } : {}),
   };
 }
