@@ -45,6 +45,25 @@ func SanitizeForLog(s string) string {
 	}, s)
 }
 
+// SanitizeErrorForLog returns err's message with control characters stripped,
+// for errors whose text may carry caller-supplied values. A nil error yields "".
+func SanitizeErrorForLog(err error) string {
+	if err == nil {
+		return ""
+	}
+	return SanitizeForLog(err.Error())
+}
+
+// SanitizeAllForLog returns a copy of values with SanitizeForLog applied to
+// each entry. The input slice is not modified.
+func SanitizeAllForLog(values []string) []string {
+	out := make([]string, len(values))
+	for i, v := range values {
+		out[i] = SanitizeForLog(v)
+	}
+	return out
+}
+
 // TruncateForLog bounds an untrusted string to max runes, appending an ellipsis
 // marker when it had to cut. Bounding happens after sanitisation so a caller
 // cannot smuggle control characters past the limit.
