@@ -27,6 +27,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/wso2/agent-manager/cli/pkg/auth"
 	"github.com/wso2/agent-manager/cli/pkg/clierr"
 	"github.com/wso2/agent-manager/cli/pkg/config"
 )
@@ -151,5 +152,23 @@ func TestEnsureFreshToken_MissingRefreshTokenAsksToLogIn(t *testing.T) {
 	var cliErr clierr.CLIError
 	if !errors.As(err, &cliErr) || cliErr.Code != clierr.AuthTokenExpired {
 		t.Fatalf("err = %v, want %s", err, clierr.AuthTokenExpired)
+	}
+}
+
+func TestEnsureFreshToken_ExpiredPasswordLoginAsksToLogIn(t *testing.T) {
+	cfg, inst := expiredSessionConfig(t, "https://amp.example.com/auth/login")
+	inst.Auth.GrantType = auth.GrantPassword
+	inst.Auth.RefreshToken = ""
+	inst.Auth.ClientID = ""
+	f := &Factory{}
+
+	_, err := f.ensureFreshToken(context.Background(), cfg, inst)
+
+	var cliErr clierr.CLIError
+	if !errors.As(err, &cliErr) || cliErr.Code != clierr.AuthTokenExpired {
+		t.Fatalf("err = %v, want %s", err, clierr.AuthTokenExpired)
+	}
+	if !strings.Contains(cliErr.Message, "amctl login") {
+		t.Errorf("message %q should say to run amctl login", cliErr.Message)
 	}
 }

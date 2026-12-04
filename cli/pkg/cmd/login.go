@@ -18,6 +18,7 @@ package cmd
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -65,6 +66,13 @@ type LoginOptions struct {
 	AuthServer   string
 	OpenBrowser  func(string) error
 
+	// Username selects file-based login (the API's own /auth/login) instead of OAuth.
+	// The password is asked for on the terminal, or read from stdin with PasswordStdin.
+	Username      string
+	PasswordStdin bool
+	// ReadPassword prompts for the password without echoing it.
+	ReadPassword func(prompt string) (string, error)
+
 	// Cloud targets Agent Manager on WSO2 Cloud instead of URL; Getenv is consulted for
 	// the gateway override (see the cloud package).
 	Cloud    bool
@@ -82,11 +90,26 @@ func NewLoginCmd(f *cmdutil.Factory) *cobra.Command {
 		AgentManager: f.AgentManager,
 		Getenv:       os.Getenv,
 		HTTPClient:   f.HTTPClient,
+		ReadPassword: f.IOStreams.ReadPassword,
 	}
 
 	cmd := &cobra.Command{
 		Use:   "login",
 		Short: "Login to an instance",
+		Long: `Login to an Agent Manager instance.
+
+By default amctl signs in through the instance's OAuth identity provider in a
+browser, or with --client-id/--client-secret for a machine client.
+
+An instance that signs users in from a file (auth.mode: file) has no OAuth
+identity provider: log in with --username. The password is asked for on the
+terminal, or read from stdin with --password-stdin. That login issues no refresh
+token, so run 'amctl login' again when the session expires; the username is
+remembered.`,
+		Example: `  amctl login --url https://amp.example.com
+  amctl login --url http://localhost:9000 --username admin
+  printf "%s\n" "$PASSWORD" | amctl login --url http://localhost:9000 --username admin --password-stdin
+  amctl login --url https://amp.example.com --client-id bot --client-secret "$SECRET"`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runLogin(cmd.Context(), opts)
 		},
@@ -97,6 +120,8 @@ func NewLoginCmd(f *cmdutil.Factory) *cobra.Command {
 	cmd.Flags().StringVar(&opts.ClientID, "client-id", "", "OAuth client ID (default \"amctl\" for interactive login)")
 	cmd.Flags().StringVar(&opts.ClientSecret, "client-secret", "", "OAuth client secret; when set, uses client_credentials grant instead of browser login")
 	cmd.Flags().StringVar(&opts.AuthServer, "auth-server", "", "Authorization server base URL; skips OAuth metadata discovery")
+	cmd.Flags().StringVar(&opts.Username, "username", "", "Sign in with a username and password (instances with file-based login)")
+	cmd.Flags().BoolVar(&opts.PasswordStdin, "password-stdin", false, "Read the password from stdin instead of prompting (with --username)")
 	cmd.Flags().BoolVar(&opts.Cloud, "cloud", false, fmt.Sprintf("Log in to Agent Manager on WSO2 Cloud (production, or the gateway in $%s)", cloud.GatewayURLEnv))
 
 	return cmd
@@ -105,6 +130,9 @@ func NewLoginCmd(f *cmdutil.Factory) *cobra.Command {
 func runLogin(ctx context.Context, opts *LoginOptions) error {
 	if opts.ClientSecret != "" && opts.ClientID == "" {
 		return render.Error(opts.IO, render.Scope{}, cmdutil.FlagErrorf("--client-id is required when --client-secret is set"))
+	}
+	if err := validatePasswordFlags(opts); err != nil {
+		return render.Error(opts.IO, render.Scope{}, err)
 	}
 	if !opts.Cloud && cloud.IsAPIURL(opts.URL) {
 		return render.Error(opts.IO, render.Scope{}, cmdutil.FlagErrorf("%s", cloud.LoginHint(opts.URL, update.ReleasesPageURL)))
@@ -129,6 +157,10 @@ func runLogin(ctx context.Context, opts *LoginOptions) error {
 		opts.Name = "default"
 	}
 	scope := render.Scope{Instance: opts.Name}
+	password, err := readPassword(opts)
+	if err != nil {
+		return render.Error(opts.IO, scope, err)
+	}
 	outdated := startUpdateCheck(ctx, opts)
 
 	inst, err := opts.Authenticate(ctx, auth.LoginOptions{
@@ -137,11 +169,13 @@ func runLogin(ctx context.Context, opts *LoginOptions) error {
 		ClientSecret: opts.ClientSecret,
 		AuthServer:   opts.AuthServer,
 		Resource:     opts.Resource,
+		Username:     opts.Username,
+		Password:     password,
 		IO:           opts.IO,
 		OpenBrowser:  opts.OpenBrowser,
 	})
 	if err != nil {
-		return render.Error(opts.IO, scope, clierr.Newf(clierr.Transport, "%v", err))
+		return render.Error(opts.IO, scope, authError(err))
 	}
 	inst.AuthServer = opts.AuthServer
 	select {
@@ -220,6 +254,13 @@ func fillFromStoredInstance(opts *LoginOptions, cfg *config.Config) error {
 		return cmdutil.FlagErrorf("--url is required to log in to new instance '%s'", opts.Name)
 	}
 	opts.URL = stored.URL
+	if opts.Username == "" && stored.Auth.GrantType == auth.GrantPassword {
+		opts.Username = stored.Auth.Username
+	}
+	if opts.Username != "" {
+		// File-based login uses no OAuth client, auth server or resource.
+		return nil
+	}
 	if opts.AuthServer == "" {
 		opts.AuthServer = stored.AuthServer
 	}
@@ -269,4 +310,70 @@ func fetchOrgs(ctx context.Context, opts *LoginOptions) ([]amsvc.OrganizationLis
 		return resp.JSON200.Organizations, nil
 	}
 	return nil, cmdutil.ErrorFromServer(resp.HTTPResponse, cmdutil.FirstNonNil(resp.JSON400, resp.JSON500))
+}
+
+// validatePasswordFlags rejects --username alongside the OAuth flags it replaces.
+// --password-stdin without --username is checked after a stored instance has had
+// the chance to supply the username.
+func validatePasswordFlags(opts *LoginOptions) error {
+	if opts.Username == "" {
+		return nil
+	}
+	for _, f := range []struct {
+		set  bool
+		name string
+	}{
+		{opts.ClientID != "", "--client-id"},
+		{opts.ClientSecret != "", "--client-secret"},
+		{opts.AuthServer != "", "--auth-server"},
+		{opts.Cloud, "--cloud"},
+	} {
+		if f.set {
+			return cmdutil.FlagErrorf("--username cannot be used with %s", f.name)
+		}
+	}
+	return nil
+}
+
+// readPassword gets the password for file-based login, or "" for the OAuth flows.
+// It asks only once the instance is known, so a mistyped --name fails first.
+func readPassword(opts *LoginOptions) (string, error) {
+	if opts.Username == "" {
+		if opts.PasswordStdin {
+			return "", cmdutil.FlagErrorf("--password-stdin requires --username")
+		}
+		return "", nil
+	}
+	var (
+		password string
+		err      error
+	)
+	switch {
+	case opts.PasswordStdin:
+		password, err = iostreams.ReadSecretLine(opts.IO.In)
+	case opts.IO.CanPrompt():
+		password, err = opts.ReadPassword(fmt.Sprintf("Password for %s: ", opts.Username))
+	default:
+		return "", cmdutil.FlagErrorf("no terminal to ask for the password on; pipe it to --password-stdin")
+	}
+	if err != nil {
+		return "", clierr.Newf(clierr.Internal, "read password: %v", err)
+	}
+	if password == "" {
+		return "", cmdutil.FlagErrorf("password must not be empty")
+	}
+	return password, nil
+}
+
+// authError maps a sign-in failure to its error code; anything not recognised is
+// a transport failure, as it was before file-based login existed.
+func authError(err error) error {
+	switch {
+	case errors.Is(err, auth.ErrInvalidCredentials):
+		return clierr.New(clierr.Unauthorized, err.Error())
+	case errors.Is(err, auth.ErrFileLoginDisabled):
+		return clierr.New(clierr.FeatureUnavailable, err.Error())
+	default:
+		return clierr.Newf(clierr.Transport, "%v", err)
+	}
 }

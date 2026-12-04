@@ -17,10 +17,16 @@
 package auth
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
+	"net/http"
 	"net/url"
 	"strings"
+	"time"
 
 	"golang.org/x/oauth2"
 	"golang.org/x/oauth2/clientcredentials"
@@ -35,7 +41,26 @@ const (
 	defaultClientID    = "amctl"
 	oauthTokenPath     = "/oauth2/token"
 	oauthAuthorizePath = "/oauth2/authorize"
+
+	// fileLoginPath is the API's own sign-in endpoint for file-based login
+	// (auth.mode: file). It sits at the instance root, beside /.well-known.
+	fileLoginPath = "/auth/login"
+	// fileLoginTimeout bounds the whole /auth/login exchange.
+	fileLoginTimeout = 30 * time.Second
+	// maxLoginResponseBytes caps what is read from /auth/login, success or error.
+	maxLoginResponseBytes = 64 << 10
+
+	// GrantPassword marks an instance signed in with a username and password
+	// against the API's file-based login. It issues no refresh token.
+	GrantPassword = "password"
 )
+
+// ErrInvalidCredentials is returned when the API refuses the username or password.
+var ErrInvalidCredentials = errors.New("invalid username or password")
+
+// ErrFileLoginDisabled is returned when the instance does not sign users in from
+// a file, so it answers /auth/login with 404; it uses an identity provider instead.
+var ErrFileLoginDisabled = errors.New("this instance does not have file-based login enabled; it signs in through an identity provider, so run 'amctl login' without --username")
 
 type LoginOptions struct {
 	URL          string
@@ -43,8 +68,12 @@ type LoginOptions struct {
 	ClientSecret string
 	AuthServer   string
 	Resource     string
-	IO           *iostreams.IOStreams
-	OpenBrowser  func(string) error
+	// Username and Password sign in against the API's file-based login instead of
+	// an OAuth authorization server. Username selects that flow.
+	Username    string
+	Password    string
+	IO          *iostreams.IOStreams
+	OpenBrowser func(string) error
 }
 
 func ClientCredentialsResourceParams(resource string) url.Values {
@@ -55,6 +84,9 @@ func ClientCredentialsResourceParams(resource string) url.Values {
 }
 
 func Login(ctx context.Context, opts LoginOptions) (*config.Instance, error) {
+	if opts.Username != "" {
+		return loginPassword(ctx, opts)
+	}
 	if opts.ClientSecret != "" {
 		return loginClientCredentials(ctx, opts)
 	}
@@ -164,4 +196,85 @@ func loginPKCE(ctx context.Context, opts LoginOptions) (*config.Instance, error)
 			Resource:     opts.Resource,
 		},
 	}, nil
+}
+
+// fileLoginResponse is the body /auth/login answers with on success.
+type fileLoginResponse struct {
+	AccessToken string `json:"access_token"`
+	TokenType   string `json:"token_type"`
+	ExpiresIn   int    `json:"expires_in"`
+}
+
+// loginPassword signs in against the API's file-based login. There is no OAuth
+// authorization server in that mode, so discovery is skipped: discovery would
+// name the identity provider, whose tokens this API does not accept.
+func loginPassword(ctx context.Context, opts LoginOptions) (*config.Instance, error) {
+	loginURL := strings.TrimRight(opts.URL, "/") + fileLoginPath
+	body, err := json.Marshal(map[string]string{"username": opts.Username, "password": opts.Password})
+	if err != nil {
+		return nil, fmt.Errorf("encode login request: %w", err)
+	}
+
+	ctx, cancel := context.WithTimeout(ctx, fileLoginTimeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, loginURL, bytes.NewReader(body))
+	if err != nil {
+		return nil, fmt.Errorf("build login request: %w", err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json")
+
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("login request to %s: %w", loginURL, err)
+	}
+	defer resp.Body.Close()
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxLoginResponseBytes))
+	if err != nil {
+		return nil, fmt.Errorf("read login response: %w", err)
+	}
+
+	switch {
+	case resp.StatusCode == http.StatusUnauthorized:
+		return nil, ErrInvalidCredentials
+	case resp.StatusCode == http.StatusNotFound:
+		return nil, ErrFileLoginDisabled
+	case resp.StatusCode != http.StatusOK:
+		return nil, fmt.Errorf("login failed: HTTP %d%s", resp.StatusCode, serverMessage(raw))
+	}
+
+	var tok fileLoginResponse
+	if err := json.Unmarshal(raw, &tok); err != nil {
+		return nil, fmt.Errorf("decode login response: %w", err)
+	}
+	if tok.AccessToken == "" {
+		return nil, errors.New("login response has no access_token")
+	}
+	var expiresAt time.Time
+	if tok.ExpiresIn > 0 {
+		expiresAt = time.Now().Add(time.Duration(tok.ExpiresIn) * time.Second)
+	}
+
+	return &config.Instance{
+		URL:      opts.URL,
+		TokenURL: loginURL,
+		Auth: config.AuthConfig{
+			GrantType:   GrantPassword,
+			Username:    opts.Username,
+			AccessToken: tok.AccessToken,
+			ExpiresAt:   expiresAt,
+		},
+	}, nil
+}
+
+// serverMessage pulls the message out of an API error body, for appending to an
+// HTTP status. It returns "" when the body is not the API's error shape.
+func serverMessage(raw []byte) string {
+	var e struct {
+		Message string `json:"message"`
+	}
+	if json.Unmarshal(raw, &e) != nil || e.Message == "" {
+		return ""
+	}
+	return ": " + e.Message
 }

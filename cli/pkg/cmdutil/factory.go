@@ -231,6 +231,9 @@ func (f *Factory) ensureFreshToken(ctx context.Context, cfg *config.Config, inst
 	switch inst.Auth.GrantType {
 	case "authorization_code":
 		return f.refreshWithRefreshToken(ctx, cfg, inst)
+	case auth.GrantPassword:
+		// File-based login issues no refresh token, and the password is not stored.
+		return "", sessionExpired(cfg.CurrentInstance, inst, "file-based login issues no refresh token")
 	default:
 		return f.refreshWithClientCredentials(ctx, cfg, inst)
 	}
