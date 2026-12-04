@@ -83,6 +83,36 @@ These apply everywhere; each aspect guide restates the specifics for its stack.
 - **Audit trail** — in `agent-manager-service`, every mutating route and MCP tool is audited automatically and a test fails the build if one is not. Operations touching credentials, privileges, membership, deployment or deletion additionally record *what changed* — see the `add-audit-event` skill. Never put a request or response body, or any secret value, into a record. Design and open questions: [discussion #1500](https://github.com/wso2/agent-manager/discussions/1500).
 - **Generated code is never hand-edited** — regenerate and commit (OpenAPI types + wire + mocks in the Go service; `dist/` in the console). See the aspect guides for the exact commands.
 
+## License headers
+
+Source files carry the Choreo Labs Apache 2.0 header — not the WSO2 one. Adapt only the comment syntax to the language (`/** … */` for TS/JS, `//` for Go, `#` for Python/shell/YAML):
+
+```ts
+/**
+ * Copyright (c) <YEAR>, Choreo Labs LLC. (https://choreolabs.com).
+ *
+ * Choreo Labs licenses this file to you under the Apache License,
+ * Version 2.0 (the "License"); you may not use this file except
+ * in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing,
+ * software distributed under the License is distributed on an
+ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+ * KIND, either express or implied.  See the License for the
+ * specific language governing permissions and limitations
+ * under the License.
+ */
+```
+
+- **New file** — `<YEAR>` is the year the file is created, as a single year: `Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).`
+- **Modified file** — when you change an existing file, update its header to the Choreo Labs text with a year range in brackets: the first year is the year the file was created (keep the year already in its header), the last is the year of this modification: `Copyright (c) (2017-2026), Choreo Labs LLC. (https://choreolabs.com).` If both years are the same, keep the single year. Don't touch headers of files you are not otherwise changing.
+- **Shebang stays first** — in directly executable scripts (shell, Python), keep the `#!` line on line 1 and put the header immediately after it.
+- **Don't copy the header from a neighbouring file** — most existing files still carry the WSO2 header. (The service Go files below are the one exception.)
+- **Exception — `agent-manager-service/` Go files**: none of the rules above apply to `.go` files there. The `goheader` lint enforces `agent-manager-service/.github/copyright_header.tmpl`, so new and modified `.go` files must match that template (WSO2 text, single four-digit year — a range fails too) or CI lint fails. Use the template, or copy the header from an existing `.go` file in that service, as [`agent-manager-service/AGENTS.md`](agent-manager-service/AGENTS.md) says.
+
 ## Releases
 
 - **Platform** — `.github/workflows/release.yml` (and `release-promote.yml` to promote an existing release): images, Helm charts and the install bundle, tagged `amp/v<version>`
