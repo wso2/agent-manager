@@ -215,6 +215,7 @@ If a change needs `if (module X is installed)` inside another module's page, sto
 ## Conventions & gotchas
 
 - **UI/UX rules** (page actions, create/edit pages vs drawers, listing and empty states, form grid, labels) are in [`UX_GUIDELINES.md`](UX_GUIDELINES.md). Read it before building or changing a page.
+- **Loading states use a spinner, not skeletons.** Show a centred `CircularProgress` with an `aria-label`, sized to the area that is loading. See the loading rule in [`UX_GUIDELINES.md`](UX_GUIDELINES.md).
 
 - **UI imports** from `@wso2/oxygen-ui` (+ `@wso2/oxygen-ui-icons-react`), not `@mui/material`. Theme is `AcrylicOrangeTheme` via `OxygenUIThemeProvider`. Use theme tokens in `sx` (`color: "text.primary"`, `p: 2`).
 - **No floating labels on `TextField`** — don't pass `label` to `TextField` (it produces MUI's floating/shrinking label). Use a static label instead: `FormControl` + `FormLabel` above the field (see `libs/views/src/component/FormElements/TextInput.tsx`), or a `Typography` caption for read-only display cards.
