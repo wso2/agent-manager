@@ -355,7 +355,14 @@ func TestWebhookSecretsUnhashedAndBadRequests(t *testing.T) {
 		assert.Empty(t, byRef(strings.ToUpper(ref)), "the reference is matched case-sensitively")
 		code, got = w.call(t, w.full, http.MethodGet, webhookSecretsPath+"?referenceId="+strings.Repeat("r", 51), nil)
 		assert.Equal(t, http.StatusBadRequest, code, string(got))
-		for _, id := range []string{refID2, other} {
+		// The limits count characters: 50 two-byte characters are stored, listed by and returned whole.
+		accented := strings.Repeat("é", 50)
+		code, body = raw(http.MethodPost, webhookSecretsPath,
+			`{"id":"accent-`+suffix+`","type":"`+strings.Repeat("é", 20)+`","referenceId":"`+accented+`"}`)
+		require.Equal(t, http.StatusCreated, code, body)
+		assert.Equal(t, accented, decodeAs[webhookSecretBody](t, []byte(body)).ReferenceID)
+		assert.Equal(t, []string{"accent-" + suffix}, byRef(accented))
+		for _, id := range []string{refID2, other, "accent-" + suffix} {
 			code, got := w.call(t, w.full, http.MethodDelete, webhookSecretsPath+"/"+id, nil)
 			require.Equal(t, http.StatusNoContent, code, string(got))
 		}

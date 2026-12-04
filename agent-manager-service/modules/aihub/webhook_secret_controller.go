@@ -27,6 +27,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 )
@@ -155,7 +156,7 @@ func (c *webhookSecretController) listSecrets(w http.ResponseWriter, r *http.Req
 	}
 	// referenceId narrows the list to the secrets created with it, as given then (trimmed).
 	ref := strings.TrimSpace(r.URL.Query().Get("referenceId"))
-	if len(ref) > maxWebhookSecretReferenceChars {
+	if utf8.RuneCountInString(ref) > maxWebhookSecretReferenceChars {
 		c.writeError(w, http.StatusBadRequest, codeValidationFailed,
 			fmt.Sprintf("referenceId must be at most %d characters", maxWebhookSecretReferenceChars))
 		return

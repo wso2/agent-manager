@@ -251,6 +251,12 @@ func TestWebhookSecretInput(t *testing.T) {
 	assert.Equal(t, "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b", in.ReferenceID)
 	in = webhookSecretInput{Handle: "a", ReferenceID: strings.Repeat("r", maxWebhookSecretReferenceChars)}
 	require.NoError(t, in.normalize())
+	// The limits count characters, not bytes.
+	in = webhookSecretInput{
+		Handle: "a", Type: strings.Repeat("é", maxWebhookSecretTypeChars),
+		ReferenceID: strings.Repeat("é", maxWebhookSecretReferenceChars),
+	}
+	require.NoError(t, in.normalize())
 	// Any type is kept as given, trimmed.
 	for _, typ := range []string{"PLANE", "gateway", strings.Repeat("t", maxWebhookSecretTypeChars)} {
 		in = webhookSecretInput{Handle: "a", Type: " " + typ + " "}
@@ -258,13 +264,15 @@ func TestWebhookSecretInput(t *testing.T) {
 		assert.Equal(t, typ, in.Type)
 	}
 	for name, bad := range map[string]webhookSecretInput{
-		"no id":      {},
-		"bad id":     {Handle: "Acme Portal"},
-		"long id":    {Handle: strings.Repeat("a", maxHandleChars+1)},
-		"long name":  {Handle: "a", DisplayName: strings.Repeat("n", maxWebhookSecretNameChars+1)},
-		"hyphen end": {Handle: "acme-"},
-		"long type":  {Handle: "a", Type: strings.Repeat("t", maxWebhookSecretTypeChars+1)},
-		"long ref":   {Handle: "a", ReferenceID: strings.Repeat("r", maxWebhookSecretReferenceChars+1)},
+		"no id":       {},
+		"bad id":      {Handle: "Acme Portal"},
+		"long id":     {Handle: strings.Repeat("a", maxHandleChars+1)},
+		"long name":   {Handle: "a", DisplayName: strings.Repeat("n", maxWebhookSecretNameChars+1)},
+		"hyphen end":  {Handle: "acme-"},
+		"long type":   {Handle: "a", Type: strings.Repeat("t", maxWebhookSecretTypeChars+1)},
+		"long é type": {Handle: "a", Type: strings.Repeat("é", maxWebhookSecretTypeChars+1)},
+		"long é ref":  {Handle: "a", ReferenceID: strings.Repeat("é", maxWebhookSecretReferenceChars+1)},
+		"long ref":    {Handle: "a", ReferenceID: strings.Repeat("r", maxWebhookSecretReferenceChars+1)},
 	} {
 		var v *validationError
 		assert.ErrorAs(t, bad.normalize(), &v, name)

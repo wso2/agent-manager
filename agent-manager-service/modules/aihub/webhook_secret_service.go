@@ -26,6 +26,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -167,9 +168,9 @@ func (in *webhookSecretInput) normalize() error {
 			"letter or digit", maxHandleChars)
 	case len(in.DisplayName) > maxWebhookSecretNameChars:
 		return invalid("name must be at most %d characters", maxWebhookSecretNameChars)
-	case len(in.Type) > maxWebhookSecretTypeChars:
+	case utf8.RuneCountInString(in.Type) > maxWebhookSecretTypeChars:
 		return invalid("type must be at most %d characters", maxWebhookSecretTypeChars)
-	case len(in.ReferenceID) > maxWebhookSecretReferenceChars:
+	case utf8.RuneCountInString(in.ReferenceID) > maxWebhookSecretReferenceChars:
 		return invalid("referenceId must be at most %d characters", maxWebhookSecretReferenceChars)
 	}
 	if in.DisplayName == "" {
