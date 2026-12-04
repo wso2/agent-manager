@@ -26,9 +26,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/store"
 )
 
-// An LLM call's messages and tools, in OTel GenAI JSON or in Traceloop's
-// indexed attributes (gen_ai.prompt.{i}.role and the like). Indexed entries
-// are read in index order, skipping missing indices.
+// An LLM call's messages and tools, from OTel GenAI JSON or Traceloop's indexed attributes.
 
 const (
 	promptPrefix     = "gen_ai.prompt."
@@ -75,8 +73,7 @@ func isSystem(m PromptMessage) bool {
 	return strings.EqualFold(strings.TrimSpace(m.Role), "system")
 }
 
-// systemPrompt is gen_ai.system_instructions (the text of its parts when it
-// has any), else a first prompt message with role system, else system_prompt.
+// systemPrompt is gen_ai.system_instructions, else a first system prompt message, else system_prompt.
 func systemPrompt(a store.Attrs) string {
 	if v := a["gen_ai.system_instructions"]; v != "" {
 		var parts []map[string]any
@@ -123,8 +120,7 @@ func otelMessages(v string) []PromptMessage {
 	return msgs
 }
 
-// otelMessage is a message's role, content and tool calls, from its own
-// fields or its parts: text parts and tool replies join into the content.
+// otelMessage is a message's role, content and tool calls, from its fields or its parts.
 func otelMessage(m map[string]any) PromptMessage {
 	var msg PromptMessage
 	msg.Role, _ = m["role"].(string)
@@ -190,8 +186,7 @@ func toolCall(m map[string]any) ToolCall {
 	return tc
 }
 
-// indexedMessages reads prefix{i}.role, .content and .tool_calls.{j}.{id,name,arguments};
-// a message without a role and a tool call without a name are left out.
+// indexedMessages reads prefix{i}.* in index order, leaving out roleless messages and nameless tool calls.
 func indexedMessages(a store.Attrs, prefix string) []PromptMessage {
 	byIndex := map[int]*PromptMessage{}
 	calls := map[int]map[int]*ToolCall{}
@@ -261,8 +256,7 @@ func indexedMessages(a store.Attrs, prefix string) []PromptMessage {
 	return msgs
 }
 
-// toolDefinitions are the tools offered to an LLM call: its OTel GenAI tool
-// list, else Traceloop's llm.request.functions.{i}.{name,description,parameters}.
+// toolDefinitions are an LLM call's tools: its OTel GenAI list, else llm.request.functions.{i}.*.
 func toolDefinitions(a store.Attrs) []ToolDefinition {
 	v := a["gen_ai.input.tools"]
 	if v == "" {

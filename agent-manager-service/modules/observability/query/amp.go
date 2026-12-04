@@ -27,8 +27,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/store"
 )
 
-// A span's ampAttributes are read from its attributes as the observer read
-// them, with every value read as a string, as the span table stores it.
+// A span's ampAttributes, read from its attributes as strings, as the observer read them.
 
 // kindCrewAITask is a CrewAI task span's kind; only its attributes tell it.
 const kindCrewAITask = "crewaitask"
@@ -434,7 +433,10 @@ func intValue(v string) (int64, bool) {
 		return 0, false
 	}
 	n, err := strconv.ParseInt(m[1], 10, 64)
-	return n, err == nil
+	if err != nil {
+		return 0, false
+	}
+	return n, true
 }
 
 // floatValue is v as a finite number.

@@ -410,8 +410,19 @@ func TestHugeIndicesCostNothing(t *testing.T) {
 	}
 }
 
-// A temperature that isn't a finite number is left out, so the span still encodes.
-func TestNonFiniteNumbersAreLeftOut(t *testing.T) {
+// A number that isn't finite or doesn't fit is left out, so the span still encodes.
+func TestBadNumbersAreLeftOut(t *testing.T) {
+	huge := "99999999999999999999"
+	got := amp("x", "", map[string]any{"db.system": "chroma", "db.vector.query.top_k": huge})
+	if topK := got.Data.(RetrieverData).TopK; topK != 0 {
+		t.Errorf("topK %s = %d, want none", huge, topK)
+	}
+	got = amp("x", "", map[string]any{
+		"llm.request.type": "chat", "gen_ai.usage.input_tokens": "5", "gen_ai.usage.cache_read_input_tokens": huge,
+	})
+	if u := got.Data.(LLMData).TokenUsage; u == nil || u.CacheReadInputTokens != 0 {
+		t.Errorf("token usage = %+v, want no cache read tokens", u)
+	}
 	for _, v := range []string{"NaN", "+Inf", "-Inf", "warm"} {
 		got := amp("openai.chat", "", map[string]any{"llm.request.type": "chat", "gen_ai.request.temperature": v})
 		if temp := got.Data.(LLMData).Temperature; temp != nil {

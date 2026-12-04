@@ -165,8 +165,7 @@ func EntityInput(v string) string {
 	return string(b)
 }
 
-// EntityOutput is the content of an entity output's last message, else its outputs;
-// nil when that message isn't an object.
+// EntityOutput is the content of an entity output's last message, else its outputs.
 func EntityOutput(v string) *string {
 	var m map[string]any
 	if json.Unmarshal([]byte(v), &m) != nil {
@@ -229,8 +228,7 @@ func (a Attrs) messagePreview(key, role string, last bool) *string {
 	return nil
 }
 
-// DecodeJSON is v decoded, unwrapping JSON held in strings at most
-// maxMessageJSONDepth deep; nil when v isn't JSON or decodes to a string.
+// DecodeJSON is v decoded, unwrapping JSON held in strings; nil when v isn't JSON.
 func DecodeJSON(v string) any {
 	var raw any
 	for range maxMessageJSONDepth {

@@ -705,8 +705,8 @@ components:
         status:
           $ref: "#/components/schemas/SpanStatus"
         data:
-          description: The kind's data; absent for rerank and unknown spans and for spans without attributes.
-          oneOf:
+          description: The kind's data; absent for chain, rerank and unknown spans.
+          anyOf:
             - $ref: "#/components/schemas/LLMData"
             - $ref: "#/components/schemas/ToolData"
             - $ref: "#/components/schemas/EmbeddingData"
