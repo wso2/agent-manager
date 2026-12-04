@@ -16,17 +16,20 @@
  * under the License.
  */
 
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import type { TraceFilters } from "@agent-management-platform/types";
 import {
   Box,
   Button,
   ButtonGroup,
+  Paper,
+  Popper,
   Stack,
   ToggleButton,
   ToggleButtonGroup,
 } from "@wso2/oxygen-ui";
 import { ListFilter, X as RemoveIcon } from "@wso2/oxygen-ui-icons-react";
+import { filterToggleGroupSx } from "@agent-management-platform/views";
 import {
   EMPTY_DRAFT,
   type TraceFilterChip,
@@ -66,7 +69,7 @@ const StatusToggle: React.FC<StatusToggleProps> = ({ value, onChange }) => (
     onChange={(_, next: string | null) => {
       if (next !== null) onChange(next === "error" || next === "ok" ? next : undefined);
     }}
-    sx={{ "& .MuiToggleButton-root": { px: 1.75, textTransform: "none" } }}
+    sx={filterToggleGroupSx}
   >
     <ToggleButton value="all">All</ToggleButton>
     <ToggleButton value="error">Errors</ToggleButton>
@@ -86,7 +89,17 @@ const FilterChip: React.FC<FilterChipProps> = ({ chip, onOpen, onRemove }) => (
     size="small"
     variant="outlined"
     color="inherit"
-    sx={{ maxWidth: 320, "& .MuiButton-root": { borderColor: "divider" } }}
+    sx={{
+      maxWidth: 240,
+      // Compact, so a few filters don't take over the toolbar line.
+      "& .MuiButton-root": {
+        borderColor: "divider",
+        minHeight: 0,
+        py: 0.25,
+        fontSize: "0.75rem",
+        lineHeight: 1.5,
+      },
+    }}
   >
     <Button title={chip.label} onClick={onOpen} sx={{ textTransform: "none", minWidth: 0 }}>
       <Box component="span" sx={{ color: "text.secondary", whiteSpace: "nowrap" }}>
@@ -105,13 +118,140 @@ const FilterChip: React.FC<FilterChipProps> = ({ chip, onOpen, onRemove }) => (
         {chip.value}
       </Box>
     </Button>
-    <Button aria-label={`Remove ${chip.label}`} onClick={onRemove} sx={{ minWidth: 0, px: 0.75 }}>
-      <RemoveIcon size={14} />
+    <Button aria-label={`Remove ${chip.label}`} onClick={onRemove} sx={{ minWidth: 0, px: 0.5 }}>
+      <RemoveIcon size={12} />
     </Button>
   </ButtonGroup>
 );
 
-/** Status toggle and chips on the left, trace ID search and Filters fixed on the right. */
+/** Chips shown inline; the rest sit behind "+N more". */
+const VISIBLE_CHIP_COUNT = 2;
+const MORE_CHIPS_ID = "trace-filter-more-chips";
+/** Grace period for the pointer to cross from the button onto the list. */
+const HOVER_CLOSE_DELAY_MS = 150;
+
+interface MoreChipsProps {
+  chips: TraceFilterChip[];
+  onOpen: () => void;
+  onRemove: (chip: TraceFilterChip) => void;
+}
+
+/**
+ * "+N more", listing the chips that don't fit. Hover opens the list for a quick look;
+ * a click, Enter or Space opens it with focus on the first chip, so keyboard users reach
+ * every chip's open and remove actions. Escape, or a click outside, closes it.
+ */
+const MoreChips: React.FC<MoreChipsProps> = ({ chips, onOpen, onRemove }) => {
+  const [button, setButton] = useState<HTMLButtonElement | null>(null);
+  const [open, setOpen] = useState(false);
+  const paperRef = useRef<HTMLDivElement | null>(null);
+  const closeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const focusFirstOnOpen = useRef(false);
+  useEffect(() => () => clearTimeout(closeTimer.current), []);
+
+  const show = () => {
+    clearTimeout(closeTimer.current);
+    setOpen(true);
+  };
+  const hideSoon = () => {
+    clearTimeout(closeTimer.current);
+    closeTimer.current = setTimeout(() => setOpen(false), HOVER_CLOSE_DELAY_MS);
+  };
+  const close = (returnFocus: boolean) => {
+    clearTimeout(closeTimer.current);
+    setOpen(false);
+    if (returnFocus) button?.focus();
+  };
+
+  // Escape or a click outside closes the list while it is open.
+  useEffect(() => {
+    if (!open) return undefined;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") close(true);
+    };
+    const onPointerDown = (e: MouseEvent) => {
+      const target = e.target as Node;
+      if (!button?.contains(target) && !paperRef.current?.contains(target)) close(false);
+    };
+    document.addEventListener("keydown", onKeyDown);
+    document.addEventListener("mousedown", onPointerDown);
+    return () => {
+      document.removeEventListener("keydown", onKeyDown);
+      document.removeEventListener("mousedown", onPointerDown);
+    };
+    // close reads only the button, which the effect already depends on.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, button]);
+
+  /** Focuses the first chip once the list mounts, when a click or key opened it. */
+  const setPaper = (node: HTMLDivElement | null) => {
+    paperRef.current = node;
+    if (node && focusFirstOnOpen.current) {
+      focusFirstOnOpen.current = false;
+      node.querySelector<HTMLElement>("button")?.focus();
+    }
+  };
+
+  return (
+    <>
+      <Button
+        ref={setButton}
+        size="small"
+        variant="text"
+        color="inherit"
+        aria-haspopup="true"
+        aria-expanded={open}
+        aria-controls={open ? MORE_CHIPS_ID : undefined}
+        onMouseEnter={show}
+        onMouseLeave={hideSoon}
+        onClick={() => {
+          if (open) {
+            paperRef.current?.querySelector<HTMLElement>("button")?.focus();
+            return;
+          }
+          focusFirstOnOpen.current = true;
+          show();
+        }}
+        sx={{ textTransform: "none", minWidth: 0, color: "text.secondary" }}
+      >
+        +{chips.length} more
+      </Button>
+      <Popper
+        open={open && !!button}
+        anchorEl={button}
+        placement="bottom-start"
+        sx={{ zIndex: "tooltip" }}
+      >
+        <Paper
+          ref={setPaper}
+          id={MORE_CHIPS_ID}
+          role="group"
+          aria-label="More filters"
+          variant="outlined"
+          onMouseEnter={show}
+          onMouseLeave={hideSoon}
+          sx={{ mt: 0.5, p: 1, maxWidth: 280, boxShadow: 3 }}
+        >
+          <Stack spacing={0.75} alignItems="flex-start">
+            {chips.map((chip) => (
+              <FilterChip
+                key={chip.key}
+                chip={chip}
+                onOpen={() => {
+                  close(false);
+                  onOpen();
+                }}
+                onRemove={() => onRemove(chip)}
+              />
+            ))}
+          </Stack>
+        </Paper>
+      </Popper>
+    </>
+  );
+};
+
+/** Trace ID search, Filters and chips on the left; the status toggle fixed on the right. */
 export const TraceFilterBar: React.FC<TraceFilterBarProps> = ({
   filters,
   onChange,
@@ -124,6 +264,8 @@ export const TraceFilterBar: React.FC<TraceFilterBarProps> = ({
   const [filtersButton, setFiltersButton] = useState<HTMLButtonElement | null>(null);
   // Status has the toggle, so it gets no chip.
   const chips = traceFilterChips(filters).filter((c) => c.key !== "status");
+  const visibleChips = chips.slice(0, VISIBLE_CHIP_COUNT);
+  const hiddenChips = chips.slice(VISIBLE_CHIP_COUNT);
 
   /** Opens the drawer on the URL's filters; an open drawer keeps its draft. */
   const openDrawer = () => {
@@ -152,22 +294,17 @@ export const TraceFilterBar: React.FC<TraceFilterBarProps> = ({
 
   return (
     <>
-      {/* Search and Filters float right on the first line; chips that don't fit wrap below,
-          across the full width, so the Filters button never moves. */}
-      <Box
-        sx={{
-          display: "flow-root",
-          mb: 1,
-          "& > *": { display: "inline-flex", verticalAlign: "middle", mr: 1, mb: 1 },
-        }}
-      >
+      {/* Search, Filters and the chips on the left, wrapping within their own area; the
+          status toggle stays fixed on the right. Items centre on each line, so the
+          compact chips sit level with the taller search field. */}
+      <Stack direction="row" spacing={2} alignItems="flex-start" mb={2}>
         <Stack
           direction="row"
-          spacing={1}
           useFlexGap
           flexWrap="wrap"
+          gap={1}
           alignItems="center"
-          sx={{ float: "right", maxWidth: "100%", minWidth: 0, "&&": { mr: 0, ml: 1 } }}
+          sx={{ flex: 1, minWidth: 0 }}
         >
           {onTraceSearch && <TraceIdSearch onSearch={onTraceSearch} />}
           <Button
@@ -182,25 +319,30 @@ export const TraceFilterBar: React.FC<TraceFilterBarProps> = ({
           >
             Advanced filters
           </Button>
+          {visibleChips.map((chip) => (
+            <FilterChip
+              key={chip.key}
+              chip={chip}
+              onOpen={openDrawer}
+              onRemove={() => remove(chip)}
+            />
+          ))}
+          {hiddenChips.length > 0 && (
+            <MoreChips chips={hiddenChips} onOpen={openDrawer} onRemove={remove} />
+          )}
+          {chips.length + (filters.status ? 1 : 0) >= 2 && (
+            <Button size="small" variant="text" onClick={clearAll}>
+              Clear all
+            </Button>
+          )}
         </Stack>
-        <StatusToggle
-          value={filters.status}
-          onChange={(status) => onChange({ ...filters, status })}
-        />
-        {chips.map((chip) => (
-          <FilterChip
-            key={chip.key}
-            chip={chip}
-            onOpen={openDrawer}
-            onRemove={() => remove(chip)}
+        <Box sx={{ flexShrink: 0 }}>
+          <StatusToggle
+            value={filters.status}
+            onChange={(status) => onChange({ ...filters, status })}
           />
-        ))}
-        {chips.length + (filters.status ? 1 : 0) >= 2 && (
-          <Button size="small" variant="text" onClick={clearAll}>
-            Clear all
-          </Button>
-        )}
-      </Box>
+        </Box>
+      </Stack>
       {children}
       {open && filtersButton && (
         <TraceFiltersDrawer

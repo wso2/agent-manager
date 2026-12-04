@@ -555,6 +555,32 @@ describe("TracesComponent filters", () => {
     expect(screen.queryByRole("button", { name: /^Remove / })).not.toBeInTheDocument();
   });
 
+  it("shows two chips and lists the rest under +N more on hover", async () => {
+    renderPage("?timeRange=1h&minDurationMs=5000&model=gpt-4o&minSpanCount=20");
+
+    expect(screen.getAllByRole("button", { name: /^Remove / })).toHaveLength(2);
+    const more = screen.getByRole("button", { name: "+1 more" });
+    fireEvent.mouseOver(more);
+    await waitFor(() =>
+      expect(screen.getAllByRole("button", { name: /^Remove / })).toHaveLength(3),
+    );
+  });
+
+  it("opens +N more from the keyboard on its first chip, and Escape returns focus", () => {
+    renderPage("?timeRange=1h&minDurationMs=5000&model=gpt-4o&minSpanCount=20");
+
+    const more = screen.getByRole("button", { name: "+1 more" });
+    more.focus();
+    // Enter and Space reach a button as a click.
+    fireEvent.click(more);
+    expect(more).toHaveAttribute("aria-expanded", "true");
+    expect(document.activeElement).toBe(chip("Model: gpt-4o"));
+
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    expect(more).toHaveAttribute("aria-expanded", "false");
+    expect(document.activeElement).toBe(more);
+  });
+
   it("shows a pasted non-preset latency as its own selected pill", () => {
     renderPage("?minDurationMs=2500");
 

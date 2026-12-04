@@ -211,7 +211,6 @@ export function MonitorRunDrawer({
                 logs={logs}
                 isLoading={isLoading}
                 error={error}
-                showSearch={false}
                 maxHeight="calc(100vh - 300px)"
                 emptyState={logsEmptyState}
               />

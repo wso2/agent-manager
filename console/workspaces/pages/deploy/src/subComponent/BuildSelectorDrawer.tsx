@@ -20,12 +20,7 @@ import { useRef } from "react";
 import { Box, Chip, Stack, Typography } from "@wso2/oxygen-ui";
 import { Clock, GitCommit, Hammer } from "@wso2/oxygen-ui-icons-react";
 import { IconTile, RadioMark, SelectionDrawer } from "@agent-management-platform/views";
-import { format, isValid, parseISO } from "date-fns";
-
-const formatBuildDate = (value: string): string => {
-  const date = parseISO(value);
-  return isValid(date) ? format(date, "dd MMM yyyy HH:mm:ss") : "—";
-};
+import { formatRelativeTime } from "@agent-management-platform/shared-component";
 
 type Build = BuildSelectorDrawerProps["builds"][number];
 
@@ -147,7 +142,7 @@ function BuildOption({
           </Stack>
           <Stack direction="row" alignItems="center" spacing={0.5}>
             <Clock size={12} />
-            <Typography variant="caption">{formatBuildDate(build.startedAt)}</Typography>
+            <Typography variant="caption">{formatRelativeTime(build.startedAt, { fallback: "—" })}</Typography>
           </Stack>
         </Stack>
       </Box>
