@@ -23,8 +23,10 @@ type WebhookSecretCreateRequest struct {
 	Id string `json:"id"`
 	// Display name; the id when left out.
 	Name *string `json:"name,omitempty"`
-	// The `org.ref_id` the portal sends, when it isn't this organization's id: the portal organization's control-plane reference. This organization's id is always accepted too.
-	OrgRef *string `json:"orgRef,omitempty"`
+	// Who signs with the secret, stored as given (trimmed). `PORTAL` (a developer portal) when left out; the receiver verifies deliveries with `PORTAL` secrets only.
+	Type *string `json:"type,omitempty"`
+	// Optional. What the sender says the secret is for, such as the developer portal's id. Stored and returned; never used to route a delivery. Secrets can be listed by it.
+	ReferenceId *string `json:"referenceId,omitempty"`
 }
 
 // NewWebhookSecretCreateRequest instantiates a new WebhookSecretCreateRequest object
@@ -34,6 +36,8 @@ type WebhookSecretCreateRequest struct {
 func NewWebhookSecretCreateRequest(id string) *WebhookSecretCreateRequest {
 	this := WebhookSecretCreateRequest{}
 	this.Id = id
+	var type_ string = "PORTAL"
+	this.Type = &type_
 	return &this
 }
 
@@ -42,6 +46,8 @@ func NewWebhookSecretCreateRequest(id string) *WebhookSecretCreateRequest {
 // but it doesn't guarantee that properties required by API are set
 func NewWebhookSecretCreateRequestWithDefaults() *WebhookSecretCreateRequest {
 	this := WebhookSecretCreateRequest{}
+	var type_ string = "PORTAL"
+	this.Type = &type_
 	return &this
 }
 
@@ -101,36 +107,68 @@ func (o *WebhookSecretCreateRequest) SetName(v string) {
 	o.Name = &v
 }
 
-// GetOrgRef returns the OrgRef field value if set, zero value otherwise.
-func (o *WebhookSecretCreateRequest) GetOrgRef() string {
-	if o == nil || IsNil(o.OrgRef) {
+// GetType returns the Type field value if set, zero value otherwise.
+func (o *WebhookSecretCreateRequest) GetType() string {
+	if o == nil || IsNil(o.Type) {
 		var ret string
 		return ret
 	}
-	return *o.OrgRef
+	return *o.Type
 }
 
-// GetOrgRefOk returns a tuple with the OrgRef field value if set, nil otherwise
+// GetTypeOk returns a tuple with the Type field value if set, nil otherwise
 // and a boolean to check if the value has been set.
-func (o *WebhookSecretCreateRequest) GetOrgRefOk() (*string, bool) {
-	if o == nil || IsNil(o.OrgRef) {
+func (o *WebhookSecretCreateRequest) GetTypeOk() (*string, bool) {
+	if o == nil || IsNil(o.Type) {
 		return nil, false
 	}
-	return o.OrgRef, true
+	return o.Type, true
 }
 
-// HasOrgRef returns a boolean if a field has been set.
-func (o *WebhookSecretCreateRequest) HasOrgRef() bool {
-	if o != nil && !IsNil(o.OrgRef) {
+// HasType returns a boolean if a field has been set.
+func (o *WebhookSecretCreateRequest) HasType() bool {
+	if o != nil && !IsNil(o.Type) {
 		return true
 	}
 
 	return false
 }
 
-// SetOrgRef gets a reference to the given string and assigns it to the OrgRef field.
-func (o *WebhookSecretCreateRequest) SetOrgRef(v string) {
-	o.OrgRef = &v
+// SetType gets a reference to the given string and assigns it to the Type field.
+func (o *WebhookSecretCreateRequest) SetType(v string) {
+	o.Type = &v
+}
+
+// GetReferenceId returns the ReferenceId field value if set, zero value otherwise.
+func (o *WebhookSecretCreateRequest) GetReferenceId() string {
+	if o == nil || IsNil(o.ReferenceId) {
+		var ret string
+		return ret
+	}
+	return *o.ReferenceId
+}
+
+// GetReferenceIdOk returns a tuple with the ReferenceId field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *WebhookSecretCreateRequest) GetReferenceIdOk() (*string, bool) {
+	if o == nil || IsNil(o.ReferenceId) {
+		return nil, false
+	}
+	return o.ReferenceId, true
+}
+
+// HasReferenceId returns a boolean if a field has been set.
+func (o *WebhookSecretCreateRequest) HasReferenceId() bool {
+	if o != nil && !IsNil(o.ReferenceId) {
+		return true
+	}
+
+	return false
+}
+
+// SetReferenceId gets a reference to the given string and assigns it to the ReferenceId field.
+func (o *WebhookSecretCreateRequest) SetReferenceId(v string) {
+	o.ReferenceId = &v
 }
 
 func (o WebhookSecretCreateRequest) MarshalJSON() ([]byte, error) {
@@ -147,8 +185,11 @@ func (o WebhookSecretCreateRequest) ToMap() (map[string]interface{}, error) {
 	if !IsNil(o.Name) {
 		toSerialize["name"] = o.Name
 	}
-	if !IsNil(o.OrgRef) {
-		toSerialize["orgRef"] = o.OrgRef
+	if !IsNil(o.Type) {
+		toSerialize["type"] = o.Type
+	}
+	if !IsNil(o.ReferenceId) {
+		toSerialize["referenceId"] = o.ReferenceId
 	}
 	return toSerialize, nil
 }
