@@ -352,15 +352,23 @@ def _scope_id(node: tree_sitter.Node) -> int:
 
 
 def _unwrap(node: tree_sitter.Node) -> tree_sitter.Node:
-    """``node`` without the ``await`` and parentheses around it."""
-    while node.type in ("await", "parenthesized_expression") and node.named_children:
-        node = node.named_children[0]
+    """``node`` without the ``await`` and parentheses around it, and the comments inside them."""
+    while node.type in ("await", "parenthesized_expression"):
+        inner = next((c for c in node.named_children if c.type != "comment"), None)
+        if inner is None:
+            break
+        node = inner
     return node
 
 
 def _function(node: tree_sitter.Node) -> tree_sitter.Node | None:
     """The innermost function enclosing ``node``, or None at module or class level."""
     return next((s for s in reversed(_scopes(node)) if s.type == "function_definition"), None)
+
+
+MAX_ALIASES = 32
+"""How many aliases (``b = a``) a receiver's origin is followed through, so a long chain of them cannot exhaust
+the stack."""
 
 
 class _Origin(enum.Enum):
@@ -484,9 +492,12 @@ class _Receivers:
                     return _Origin.UNKNOWN
                 continue
             mine = None if here is None else here.id
-            before = [b for b in bindings if b.function == mine and b.node.start_byte < at.start_byte]
+            # An assignment takes effect once its value is evaluated, so not for a call in its own value.
+            before = [b for b in bindings if b.function == mine and b.node.end_byte <= at.start_byte]
             if before:
                 return self.binding_origin(before[-1], seen)
+            if scope.type == "function_definition" and head in self.reader.parameters(scope):
+                return _Origin.UNKNOWN  # The parameter is in effect until an assignment replaces it.
             origins = {self.binding_origin(b, seen) for b in bindings}
             for origin in (_Origin.OTHER, _Origin.OWN):
                 if origin in origins:
@@ -495,14 +506,17 @@ class _Receivers:
         return _Origin.UNKNOWN
 
     def binding_origin(self, binding: _Binding, seen: frozenset[int]) -> _Origin:
-        """Where the value of ``binding`` comes from; UNKNOWN for an alias that leads back to itself."""
+        """Where the value of ``binding`` comes from; UNKNOWN for an alias that leads back to a binding being
+        looked up, or through more than ``MAX_ALIASES`` aliases. Only a lookup that started at this binding
+        is kept, so a result cut short by a cycle never depends on which receiver was looked up first."""
         key = binding.node.id
         if key in self.origins:
             return self.origins[key]
-        if key in seen:
+        if key in seen or len(seen) >= MAX_ALIASES:
             return _Origin.UNKNOWN
         origin = self.origin(binding.value, binding.node, seen | {key})
-        self.origins[key] = origin
+        if not seen:
+            self.origins[key] = origin
         return origin
 
 

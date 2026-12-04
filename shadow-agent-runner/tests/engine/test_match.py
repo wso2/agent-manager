@@ -398,6 +398,25 @@ def test_microsoft_agent_framework_skips_the_azure_ai_agents_client() -> None:
             "    def run(self):\n        return self.agents.as_agent(name='Writer')\n",
             [("microsoft-agent-framework", 6, "Writer")],
         ),
+        # A comment inside the parentheses does not hide the Azure client.
+        (
+            "import agent_framework\nfrom azure.ai.agents import AgentsClient\n"
+            "remote = (\n    # the Azure client\n    AgentsClient(e, c)\n).create_agent(model=m)\n",
+            [],
+        ),
+        # A parameter is the receiver until an assignment replaces it, and an assignment takes effect only
+        # after its value: a call in it still uses the client before it.
+        (
+            "from agent_framework.openai import OpenAIChatClient\nfrom azure.ai.agents import AgentsClient\n"
+            "def build(client):\n    agent = client.as_agent(name='Writer')\n    client = AgentsClient(e, c)\n"
+            "    return agent\n",
+            [("microsoft-agent-framework", 4, "Writer")],
+        ),
+        (
+            "import agent_framework\nfrom azure.ai.agents import AgentsClient\n"
+            "client = AgentsClient(e, c)\nclient = client.create_agent(model=m)\n",
+            [],
+        ),
         # An agents of unknown origin is still taken for the Azure one.
         ("import agent_framework\nagents = make_client()\nx = agents.create_agent(model=m)\n", []),
     ],
@@ -406,6 +425,29 @@ def test_microsoft_agent_framework_judges_a_receiver_by_its_binding(
     source: str, expected: list[tuple[str, int, str]]
 ) -> None:
     assert _found(source) == expected
+
+
+def test_a_receiver_origin_does_not_depend_on_lookup_order() -> None:
+    # self.a and self.b are aliases of each other, and self.a was an AgentsClient: whichever receiver is looked
+    # up first, the call on self.a is the Azure client's.
+    body = (
+        "    def __init__(self):\n        self.a = AgentsClient(e, c)\n"
+        "    def copy_b(self):\n        self.b = self.a\n"
+        "    def copy_a_and_call(self):\n        self.a = self.b\n        return self.a.create_agent(model=m)\n"
+    )
+    head = "import agent_framework\nfrom azure.ai.agents import AgentsClient\nclass A:\n"
+    b_first = "    def early(self):\n        return self.b.create_agent(model=m)\n"
+    assert _found(head + b_first + body) == []
+    assert _found(head + body + b_first) == []
+
+
+def test_a_long_alias_chain_does_not_exhaust_the_stack() -> None:
+    chain = "".join(f"c{i + 1} = c{i}\n" for i in range(600))
+    source = (
+        "from agent_framework.openai import OpenAIChatClient\nc0 = OpenAIChatClient()\n"
+        f"{chain}writer = c600.as_agent(instructions='i')\n"
+    )
+    assert _found(source) == [("microsoft-agent-framework", 603, "writer")]
 
 
 def test_a_resolved_call_wins_over_a_method_name() -> None:
