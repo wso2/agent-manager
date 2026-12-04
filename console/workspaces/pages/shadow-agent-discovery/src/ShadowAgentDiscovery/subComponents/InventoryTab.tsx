@@ -113,15 +113,23 @@ export function InventoryTab({
   useEffect(() => {
     if (target) setCreatedId(null);
   }, [target]);
-  const busy = create.isPending || upload.isPending;
+  // Set while the list refreshes after a stale target, so Upload waits for the new list.
+  const [refreshing, setRefreshing] = useState(false);
+  const uploading = create.isPending || upload.isPending;
+  const busy = uploading || refreshing;
   // Set from the click until the upload ends, so a quick second click sends nothing.
   const inFlight = useRef(false);
 
   // The list was stale (the source is gone, or another tab just added one): refresh it and
   // forget the created source, so the next Upload goes to what the refreshed list shows.
+  // Upload stays disabled until the list is back; the chosen file is kept for the retry.
   const recover = () => {
     setCreatedId(null);
-    void refreshConnections();
+    setRefreshing(true);
+    void refreshConnections().finally(() => {
+      inFlight.current = false;
+      setRefreshing(false);
+    });
   };
 
   const send = (connectionId: string, file: File) =>
@@ -135,8 +143,8 @@ export function InventoryTab({
           upload.reset();
         },
         onError: (e) => {
-          inFlight.current = false;
           if ((e as { status?: number } | null)?.status === 404) recover();
+          else inFlight.current = false;
           setError(inventoryUploadErrorMessage(e));
         },
       },
@@ -165,8 +173,8 @@ export function InventoryTab({
           send(c.id, file);
         },
         onError: (e) => {
-          inFlight.current = false;
           if ((e as { status?: number } | null)?.status === 409) recover();
+          else inFlight.current = false;
           setError(inventorySourceErrorMessage(e));
         },
       },
@@ -208,7 +216,7 @@ export function InventoryTab({
               </Button>
             ) : (
               <Button variant="contained" onClick={submit} disabled={!state.file || busy}>
-                {busy ? "Uploading…" : "Upload"}
+                {uploading ? "Uploading…" : "Upload"}
               </Button>
             )}
           </Stack>

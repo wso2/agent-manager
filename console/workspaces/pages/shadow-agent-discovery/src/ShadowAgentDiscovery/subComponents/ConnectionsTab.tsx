@@ -399,12 +399,17 @@ export function ConnectionsTab({ orgName, canManage, onAdd, onEdit }: Connection
     );
   };
   const isInventory = type === "inventory";
+  // With no source at all there is nothing to search, so the toolbar hides its search box.
+  const noSources = !isLoading && connections.length === 0;
   // An empty sub-tab offers Add source in its empty state, so the toolbar hides
-  // its own: one create button on screen. When the search matches nothing at all, the
-  // sub-tabs and that empty state are not shown, so the toolbar keeps its button. The
-  // Inventory sub-tab has no empty state.
+  // its own: one create button on screen, also when the org has no source. When the
+  // search matches nothing at all, the sub-tabs and that empty state are not shown, so
+  // the toolbar keeps its button. The Inventory sub-tab has no empty state.
   const typeEmpty =
-    !isInventory && !isLoading && filtered.length > 0 && all[type].length === 0;
+    !isInventory &&
+    !isLoading &&
+    (filtered.length > 0 || noSources) &&
+    all[type].length === 0;
 
   const addButton = canManage ? (
     <Button variant="outlined" startIcon={<Plus size={16} />} onClick={onAdd}>
@@ -588,7 +593,7 @@ export function ConnectionsTab({ orgName, canManage, onAdd, onEdit }: Connection
   // The Inventory sub-tab is an upload area, not a list to search.
   const toolbar = (
     <Stack direction={{ xs: "column", sm: "row" }} spacing={1.5} alignItems={{ sm: "center" }}>
-      {!isInventory && (
+      {!isInventory && !noSources && (
         <Box sx={{ width: { xs: "100%", sm: 400 } }}>
           <SearchBar
             placeholder="Search connectors"
@@ -787,6 +792,8 @@ export function ConnectionsTab({ orgName, canManage, onAdd, onEdit }: Connection
           )}
           {isInventory && (
             <InventoryTab
+              // A new org starts afresh: no file, result or source created for the last one.
+              key={orgName}
               orgName={orgName}
               canManage={canManage}
               sources={all.inventory}

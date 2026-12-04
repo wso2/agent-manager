@@ -225,7 +225,7 @@ const hoisted = vi.hoisted(() => ({
   createConnection: vi.fn(),
   /** The options the create hook was last called with. */
   createOptions: undefined as { silent?: boolean } | undefined,
-  refreshConnections: vi.fn(),
+  refreshConnections: vi.fn(() => Promise.resolve()),
   updateConnection: vi.fn(),
   uploadInventory: vi.fn(),
   resetInventory: vi.fn(),
@@ -1149,6 +1149,20 @@ describe("ConnectionsTab (Platforms)", () => {
       "/organizations/acme/shadow-agent-discovery?type=code",
     );
     expect(screen.getByText("No source code repositories added")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Add source" })).not.toBeInTheDocument();
+  });
+
+  it("offers one Add source and no search when the org has no sources", () => {
+    renderTab();
+    expect(subTabs()).toEqual(["AI platforms (0)", "Source code (0)", "Inventory"]);
+    expect(screen.getByText("No AI platforms added")).toBeInTheDocument();
+    // Only the empty state's Add source, and nothing to search.
+    expect(screen.getAllByRole("button", { name: "Add source" })).toHaveLength(1);
+    expect(screen.queryByPlaceholderText("Search connectors")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("tab", { name: "Source code (0)" }));
+    expect(screen.getByText("No source code repositories added")).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "Add source" })).toHaveLength(1);
+    fireEvent.click(screen.getByRole("tab", { name: "Inventory" }));
     expect(screen.queryByRole("button", { name: "Add source" })).not.toBeInTheDocument();
   });
 
@@ -2857,11 +2871,11 @@ describe("Inventory tab (Bring your own inventory)", () => {
     expect(hoisted.refreshConnections).not.toHaveBeenCalled();
   });
 
-  it("on a name clash, refreshes the sources and uploads to the one the list then shows", () => {
+  it("on a name clash, refreshes the sources and uploads to the one the list shows", async () => {
     const view = openTab();
     choose(jsonFile());
     upload();
-    act(() =>
+    await act(async () =>
       hoisted.createConnection.mock.calls[0][1].onError(
         Object.assign(new Error("HTTP error! status: 409"), { status: 409 }),
       ),
@@ -2886,9 +2900,9 @@ describe("Inventory tab (Bring your own inventory)", () => {
     expect(hoisted.uploadInventory.mock.calls[0][0].connectionId).toBe("c7");
   });
 
-  it("when the created source is gone, refreshes the sources and creates one again", () => {
+  it("when the created source is gone, refreshes the sources and creates one again", async () => {
     firstUpload();
-    act(() =>
+    await act(async () =>
       hoisted.uploadInventory.mock.calls[0][1].onError(
         Object.assign(new Error("HTTP error! status: 404"), { status: 404 }),
       ),
@@ -2898,6 +2912,62 @@ describe("Inventory tab (Bring your own inventory)", () => {
     ).toBeInTheDocument();
     expect(hoisted.refreshConnections).toHaveBeenCalledTimes(1);
     // The list still shows no source: the next Upload creates one, not reuse c9.
+    upload();
+    expect(hoisted.createConnection).toHaveBeenCalledTimes(2);
+    expect(hoisted.uploadInventory).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps Upload disabled, with the file kept, until the sources are refreshed", async () => {
+    let refreshed!: () => void;
+    hoisted.refreshConnections.mockImplementationOnce(
+      () => new Promise<void>((resolve) => { refreshed = resolve; }),
+    );
+    firstUpload();
+    act(() =>
+      hoisted.uploadInventory.mock.calls[0][1].onError(
+        Object.assign(new Error("HTTP error! status: 404"), { status: 404 }),
+      ),
+    );
+    // The list is still the stale one: a second click must not upload to the same source.
+    expect(screen.getByRole("button", { name: "Upload" })).toBeDisabled();
+    upload();
+    expect(hoisted.uploadInventory).toHaveBeenCalledTimes(1);
+    expect(hoisted.createConnection).toHaveBeenCalledTimes(1);
+    await act(async () => refreshed());
+    expect(screen.getByRole("button", { name: "Upload" })).toBeEnabled();
+    upload();
+    expect(hoisted.createConnection).toHaveBeenCalledTimes(2);
+  });
+
+  it("forgets the source it created when the org changes", () => {
+    const view = router(
+      <ConnectionsTab orgName="acme" canManage onAdd={vi.fn()} onEdit={vi.fn()} />,
+      INVENTORY,
+    );
+    choose(jsonFile());
+    upload();
+    act(() =>
+      hoisted.createConnection.mock.calls[0][1].onSuccess(
+        connection({ id: "c9", name: "Your inventory", provider: "custom" }),
+      ),
+    );
+    act(() =>
+      hoisted.uploadInventory.mock.calls[0][1].onError(
+        Object.assign(new Error("The file has no name column."), { status: 400 }),
+      ),
+    );
+    view.rerender(
+      <MemoryRouter
+        initialEntries={[INVENTORY]}
+        future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
+      >
+        <ConnectionsTab orgName="other" canManage onAdd={vi.fn()} onEdit={vi.fn()} />
+        <ShowLocation />
+      </MemoryRouter>,
+    );
+    // The other org starts afresh: no file chosen, and its first upload creates its source.
+    expect(screen.getByRole("button", { name: "Upload" })).toBeDisabled();
+    choose(jsonFile());
     upload();
     expect(hoisted.createConnection).toHaveBeenCalledTimes(2);
     expect(hoisted.uploadInventory).toHaveBeenCalledTimes(1);
