@@ -23,6 +23,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -50,13 +51,19 @@ func mcpProxy() *gwmodels.MCPProxyDTO {
 			ID:       "primary",
 			Name:     "Primary",
 			Upstream: gwmodels.UpstreamConfig{Main: &gwmodels.UpstreamEndpoint{URL: "https://mcp.example.com"}},
-			Environments: []gwmodels.MCPEndpointEnvironmentDTO{{
-				EnvironmentUUID:  "11111111-1111-1111-1111-111111111111",
-				DeploymentStatus: "Deployed",
-				GatewayID:        ptr("22222222-2222-2222-2222-222222222222"),
-			}},
+			Gateways: []string{"22222222-2222-2222-2222-222222222222"},
 		}},
 		SubscriptionPlans: &[]string{"gold"},
+		Placement: []gwmodels.MCPGatewayPlacement{{
+			Endpoint: "primary",
+			DeploymentSummary: gwmodels.DeploymentSummary{
+				GatewayID:   uuid.MustParse("22222222-2222-2222-2222-222222222222"),
+				GatewayName: "egress-gw",
+				Status:      gwmodels.DeploymentStatusDeployed,
+				DeployedAt:  &updated,
+				VHost:       "gw.example.com",
+			},
+		}},
 	}
 }
 
@@ -121,7 +128,73 @@ func TestMCPProxyDocumentCarriesEverySpecKey(t *testing.T) {
 	}
 	assert.Equal(t, "https://mcp.example.com",
 		*doc.Spec.Endpoints[0].Upstream.Main.Url, "the nested endpoint survived the bridge")
-	assert.Equal(t, "Deployed", *doc.Spec.Endpoints[0].Environments[0].DeploymentStatus)
+	assert.Equal(t, []string{"22222222-2222-2222-2222-222222222222"}, doc.Spec.Endpoints[0].Gateways,
+		"an endpoint lists the gateways it is placed on")
+}
+
+// Where each endpoint runs is observed state: status.gateways, one entry per gateway, naming the endpoint.
+func TestMCPProxyDocumentReportsPlacementInStatus(t *testing.T) {
+	doc, err := gwconv.MCPProxyDocument(mcpProxy())
+	require.NoError(t, err)
+
+	require.NotNil(t, doc.Status)
+	require.Len(t, doc.Status.Gateways, 1)
+	placed := doc.Status.Gateways[0]
+	assert.Equal(t, "22222222-2222-2222-2222-222222222222", placed.GatewayId)
+	assert.Equal(t, "egress-gw", placed.GatewayName)
+	assert.Equal(t, "DEPLOYED", placed.Status)
+	require.NotNil(t, placed.Endpoint)
+	assert.Equal(t, "primary", *placed.Endpoint)
+	require.NotNil(t, placed.Vhost)
+	assert.Equal(t, "gw.example.com", *placed.Vhost)
+
+	raw, err := json.Marshal(doc.Spec)
+	require.NoError(t, err)
+	assert.NotContains(t, string(raw), "environment", "the spec says nothing about environments")
+	assert.NotContains(t, string(raw), "deploymentStatus", "observed state stays out of the spec")
+}
+
+// A placement that was read but is empty is reported as an empty list, not left out.
+func TestMCPProxyDocumentReportsNoPlacementAsAnEmptyList(t *testing.T) {
+	proxy := mcpProxy()
+	proxy.Placement = []gwmodels.MCPGatewayPlacement{}
+
+	doc, err := gwconv.MCPProxyDocument(proxy)
+	require.NoError(t, err)
+	require.NotNil(t, doc.Status)
+	require.NotNil(t, doc.Status.Gateways)
+	assert.Empty(t, doc.Status.Gateways)
+}
+
+// Endpoints name gateways; an environment in the request is refused rather than silently honoured.
+func TestMCPProxyFromDocumentRefusesEnvironments(t *testing.T) {
+	_, _, err := gwconv.MCPProxyFromDocument(mcpProxyDocJSON(t, gwconv.GroupVersion, "McpProxy", "github-mcp",
+		map[string]any{
+			"displayName": "GitHub MCP", "version": "v1.0",
+			"endpoints": []any{map[string]any{
+				"id":           "primary",
+				"upstream":     map[string]any{"main": map[string]any{"url": "https://mcp.example.com"}},
+				"environments": []any{map[string]any{"environmentUuid": "11111111-1111-1111-1111-111111111111"}},
+			}},
+		}))
+	require.ErrorIs(t, err, gwconv.ErrDocument)
+	assert.ErrorContains(t, err, "spec.endpoints[].gateways")
+}
+
+func TestMCPProxyFromDocumentTakesEndpointGateways(t *testing.T) {
+	_, req, err := gwconv.MCPProxyFromDocument(mcpProxyDocJSON(t, gwconv.GroupVersion, "McpProxy", "github-mcp",
+		map[string]any{
+			"displayName": "GitHub MCP", "version": "v1.0",
+			"endpoints": []any{map[string]any{
+				"id":       "primary",
+				"upstream": map[string]any{"main": map[string]any{"url": "https://mcp.example.com"}},
+				"gateways": []any{"22222222-2222-2222-2222-222222222222"},
+			}},
+		}))
+	require.NoError(t, err)
+	require.Len(t, req.Endpoints, 1)
+	assert.Equal(t, []string{"22222222-2222-2222-2222-222222222222"}, req.Endpoints[0].Gateways)
+	assert.Nil(t, req.Endpoints[0].Environments, "the service derives the environment from the gateway")
 }
 
 // specKeysOf lists a generated spec type's JSON keys.

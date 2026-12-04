@@ -30,14 +30,21 @@ import {
   resolveAuthenticationType,
 } from "./mcpEndpoints";
 
-// One chip per environment the selected endpoint is bound to, with its deployment
-// status — the same shape ViewMCPProxy already derives for the chips shown next to
-// the endpoint selector, reused here instead of re-deriving a separate summary.
+// One chip per gateway the selected endpoint is placed on, with its state there
+// (Deploying, Deployed, Failed, ...) — the same shape ViewMCPProxy already derives for
+// the chips shown next to the endpoint selector, reused here instead of re-deriving a
+// separate summary.
 export type MCPProxyEnvironmentChip = {
   id: string;
   label: string;
-  status?: "Deployed" | "Undeployed";
+  status?: string;
 };
+
+function chipColor(status: string | undefined): "success" | "error" | "default" {
+  if (status === "Deployed") return "success";
+  if (status === "Failed") return "error";
+  return "default";
+}
 
 export type MCPProxyOverviewTabProps = {
   proxy: MCPProxy | null | undefined;
@@ -175,7 +182,7 @@ export function MCPProxyOverviewTab({
               </Typography>
               {envChips.length === 0 ? (
                 <Typography variant="body2" color="text.secondary">
-                  No environments
+                  Not deployed
                 </Typography>
               ) : (
                 <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
@@ -185,7 +192,7 @@ export function MCPProxyOverviewTab({
                       label={chip.status ? `${chip.label} · ${chip.status}` : chip.label}
                       size="small"
                       variant="outlined"
-                      color={chip.status === "Deployed" ? "success" : "default"}
+                      color={chipColor(chip.status)}
                     />
                   ))}
                 </Stack>

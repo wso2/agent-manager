@@ -22,8 +22,10 @@ import type { EndpointDraft } from "./EndpointFormFields";
 import {
   DEFAULT_ENDPOINT_SECURITY,
   deriveEndpointHandle,
+  draftGateways,
   draftToEndpoint,
   endpointToDraft,
+  placementStatusLabel,
   prunePoliciesForCapabilities,
 } from "./mcpEndpoints";
 
@@ -74,7 +76,7 @@ describe("deriveEndpointHandle", () => {
 });
 
 describe("draftToEndpoint", () => {
-  it("builds a new endpoint with default security and per-environment gateways", () => {
+  it("builds a new endpoint with default security and the gateway picked for each environment", () => {
     const endpoint = draftToEndpoint(
       draft({
         name: " Primary ",
@@ -106,7 +108,7 @@ describe("draftToEndpoint", () => {
       mcpSpecVersions: ["2025-06-18"],
       policies: undefined,
       security: DEFAULT_ENDPOINT_SECURITY,
-      environments: [{ environmentUuid: "env-dev", gatewayId: "gw-1" }],
+      gateways: ["gw-1"],
     });
   });
 
@@ -139,20 +141,37 @@ describe("draftToEndpoint", () => {
   });
 });
 
+describe("draftGateways", () => {
+  it("sends the gateway picked for each environment", () => {
+    expect(draftGateways(draft({ gatewayByEnv: { "env-dev": "gw-2" } }))).toEqual(["gw-2"]);
+  });
+
+  it("keeps the gateways the form could not show", () => {
+    const edited = draft({ gatewayByEnv: { "env-dev": "gw-1" }, hiddenGateways: ["gw-hidden"] });
+    expect(draftGateways(edited)).toEqual(["gw-1", "gw-hidden"]);
+  });
+
+  it("drops a gateway the user deselected", () => {
+    const deselected = draft({ environments: [], gatewayByEnv: {}, hiddenGateways: ["gw-hidden"] });
+    expect(draftGateways(deselected)).toEqual(["gw-hidden"]);
+  });
+});
+
 describe("endpointToDraft", () => {
   it("round-trips a saved endpoint into an editable draft", () => {
-    const result = endpointToDraft({
-      id: "primary",
-      name: "Primary",
-      upstream: { main: { url: "https://mcp.example.com", auth: { header: "X-Key" } } },
-      resilience: { timeout: "5s", idleTimeout: "30s" },
-      capabilities: { tools: [{ name: "search" }] },
-      mcpSpecVersions: ["2025-06-18"],
-      environments: [
-        { environmentUuid: "env-dev", gatewayId: "gw-1" },
-        { environmentUuid: "env-prod" },
-      ],
-    } as unknown as MCPProxyEndpoint);
+    const envOf = (id: string) => ({ "gw-1": "env-dev", "gw-2": "env-prod" })[id];
+    const result = endpointToDraft(
+      {
+        id: "primary",
+        name: "Primary",
+        upstream: { main: { url: "https://mcp.example.com", auth: { header: "X-Key" } } },
+        resilience: { timeout: "5s", idleTimeout: "30s" },
+        capabilities: { tools: [{ name: "search" }] },
+        mcpSpecVersions: ["2025-06-18"],
+        gateways: ["gw-1", "gw-2", "gw-unknown"],
+      } as unknown as MCPProxyEndpoint,
+      envOf,
+    );
 
     expect(result).toEqual({
       id: "primary",
@@ -163,7 +182,8 @@ describe("endpointToDraft", () => {
       resilienceTimeout: "5s",
       resilienceIdleTimeout: "30s",
       environments: ["env-dev", "env-prod"],
-      gatewayByEnv: { "env-dev": "gw-1" },
+      gatewayByEnv: { "env-dev": "gw-1", "env-prod": "gw-2" },
+      hiddenGateways: ["gw-unknown"],
       fetchedInfo: {
         tools: [{ name: "search" }],
         resources: [],
@@ -171,6 +191,13 @@ describe("endpointToDraft", () => {
         supportedVersions: ["2025-06-18"],
       },
     });
+  });
+
+  it("keeps every gateway aside when none can be placed", () => {
+    const result = endpointToDraft({ id: "p", gateways: ["gw-1"] } as MCPProxyEndpoint);
+    expect(result.environments).toEqual([]);
+    expect(result.hiddenGateways).toEqual(["gw-1"]);
+    expect(draftGateways(result)).toEqual(["gw-1"]);
   });
 
   it("fills blanks for a sparse endpoint", () => {
@@ -246,5 +273,13 @@ describe("prunePoliciesForCapabilities", () => {
     expect(prunePoliciesForCapabilities(policies, capabilities)).toBeUndefined();
     expect(prunePoliciesForCapabilities([], capabilities)).toEqual([]);
     expect(prunePoliciesForCapabilities(undefined, capabilities)).toBeUndefined();
+  });
+});
+
+describe("placementStatusLabel", () => {
+  it("reads a gateway state the way the chips show it", () => {
+    expect(placementStatusLabel("DEPLOYING")).toBe("Deploying");
+    expect(placementStatusLabel("FAILED")).toBe("Failed");
+    expect(placementStatusLabel(undefined)).toBeUndefined();
   });
 });

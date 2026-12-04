@@ -23,6 +23,7 @@ import type { TraceFilters, TraceOverview } from '@agent-management-platform/typ
 // Direct file imports: the subComponents index pulls in api-client via TraceDetails.
 import { TraceFilterBar } from './subComponents/TraceFilterBar';
 import { TracesView } from './subComponents/TracesView';
+import { DEFAULT_TRACE_TIME, type TraceTime } from './traceTime';
 
 const sampleTraces = [
   {
@@ -53,6 +54,7 @@ const sampleTraces = [
 
 interface FilteredTracesProps {
   initialFilters: TraceFilters;
+  initialTime?: TraceTime;
   // Opens the Filters drawer on the initial filters.
   initialOpen?: boolean;
   traces: TraceOverview[];
@@ -61,9 +63,10 @@ interface FilteredTracesProps {
   loadError?: Error | null;
 }
 
-// The filter bar over the list, with filters held in local state instead of the URL.
+// The filter bar over the list, with filters and time held in local state instead of the URL.
 function FilteredTraces({
   initialFilters,
+  initialTime = DEFAULT_TRACE_TIME,
   initialOpen = false,
   traces,
   hasMore,
@@ -71,11 +74,16 @@ function FilteredTraces({
   loadError,
 }: FilteredTracesProps) {
   const [filters, setFilters] = useState(initialFilters);
+  const [time, setTime] = useState(initialTime);
   const [open, setOpen] = useState(initialOpen);
   return (
     <TraceFilterBar
       filters={filters}
-      onChange={setFilters}
+      time={time}
+      onChange={(nextFilters, nextTime) => {
+        setFilters(nextFilters);
+        setTime(nextTime);
+      }}
       open={open}
       onOpenChange={setOpen}
       onTraceSearch={() => undefined}
@@ -122,6 +130,20 @@ export const SeveralActiveFilters: Story = {
       model: 'gpt-4o',
       conversationId: 'conv-7f3a',
     },
+    initialTime: { preset: '6h' },
+    traces: sampleTraces,
+  },
+};
+
+// A custom window shows its start and end in the time chip and in the panel.
+export const CustomTimeRange: Story = {
+  args: {
+    initialFilters: {},
+    initialTime: {
+      start: new Date(Date.now() - 3 * 60 * 60 * 1000).toISOString(),
+      end: new Date(Date.now() - 60 * 60 * 1000).toISOString(),
+    },
+    initialOpen: true,
     traces: sampleTraces,
   },
 };

@@ -36,7 +36,9 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/identityv1"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/identityv1/identitymocks"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwperm"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwtest"
 )
 
 // agIdentityOU is the organization unit the environment's directory reports.
@@ -487,7 +489,8 @@ func TestAGRoutesAgentIdentityRoleRejections(t *testing.T) {
 	// A proxy bound only to another environment is not deployed to this one.
 	other := uuid.New()
 	dbtest.EnvironmentWithID(t, a.db, a.org, other)
-	expect(t, a.do(http.MethodPost, "/mcp-proxies", agMCPProxyBody("undeployed", other.String())), http.StatusCreated)
+	otherGateway := gwtest.GatewayIn(t, a.db, a.org, gwmodels.GatewayRoleBoth, other)
+	expect(t, a.do(http.MethodPost, "/mcp-proxies", agMCPProxyBody("undeployed", otherGateway.UUID.String())), http.StatusCreated)
 	expect(t, a.do(http.MethodPost, "/mcp-proxies/undeployed/scopes", agScopeDoc("read", nil)), http.StatusCreated)
 	d := agUseDirectory(t)
 	roles := agIdentityBase + "/roles"

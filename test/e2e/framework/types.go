@@ -614,28 +614,34 @@ type MCPProxyCapabilities struct {
 	Resources []map[string]any `json:"resources,omitempty"`
 }
 
-// MCPEndpointEnvironment is one endpoint→environment binding on an MCP proxy. On write only
-// EnvironmentUUID is honoured (the endpoint is deployed to that env); on read DeploymentStatus
-// reports the per-environment status ("Deployed"/"Undeployed"). Within one proxy an environment
-// maps to at most one endpoint.
-type MCPEndpointEnvironment struct {
-	EnvironmentUUID  string `json:"environmentUuid"`
-	DeploymentStatus string `json:"deploymentStatus,omitempty"`
-	// GatewayID picks the gateway when the environment has more than one egress gateway.
-	GatewayID string `json:"gatewayId,omitempty"`
+// MCPGatewayPlacement is one gateway an MCP proxy endpoint is placed on, as the document's
+// status reports it.
+type MCPGatewayPlacement struct {
+	GatewayID   string `json:"gatewayId"`
+	GatewayName string `json:"gatewayName,omitempty"`
+	Status      string `json:"status"`
+	Endpoint    string `json:"endpoint,omitempty"`
+	Vhost       string `json:"vhost,omitempty"`
+}
+
+// MCPProxyStatus is the server-reported state of an MCP proxy: where each endpoint is placed.
+type MCPProxyStatus struct {
+	CreatedBy string                `json:"createdBy,omitempty"`
+	Gateways  []MCPGatewayPlacement `json:"gateways,omitempty"`
 }
 
 // MCPProxyEndpoint is one deployable endpoint of an MCP proxy. It carries the upstream
 // (URL + auth under Upstream.Main), policies, capabilities, security, and tool-scope bindings,
-// and is deployed to one or more environments. ID is unique within the parent proxy.
+// and is deployed to the gateways it lists; the server derives each gateway's environment. ID is
+// unique within the parent proxy, and a gateway carries one endpoint of a proxy.
 type MCPProxyEndpoint struct {
-	ID           string                   `json:"id"`
-	Name         string                   `json:"name,omitempty"`
-	Upstream     UpstreamConfig           `json:"upstream"`
-	Policies     []MCPPolicy              `json:"policies,omitempty"`
-	Capabilities *MCPProxyCapabilities    `json:"capabilities,omitempty"`
-	Security     *SecurityConfig          `json:"security,omitempty"`
-	Environments []MCPEndpointEnvironment `json:"environments,omitempty"`
+	ID           string                `json:"id"`
+	Name         string                `json:"name,omitempty"`
+	Upstream     UpstreamConfig        `json:"upstream"`
+	Policies     []MCPPolicy           `json:"policies,omitempty"`
+	Capabilities *MCPProxyCapabilities `json:"capabilities,omitempty"`
+	Security     *SecurityConfig       `json:"security,omitempty"`
+	Gateways     []string              `json:"gateways,omitempty"`
 }
 
 // MCPProxyAPIVersion, MCPProxyKind and MCPProxyScopeKind identify MCP proxy documents.
@@ -646,7 +652,7 @@ const (
 )
 
 // MCPProxySpec is the desired state of an MCP proxy. The deployable configuration lives on
-// each endpoint; the proxy itself deploys nothing, so there is no status block.
+// each endpoint; where each endpoint is placed is reported in the document's status.
 type MCPProxySpec struct {
 	DisplayName    string  `json:"displayName"`
 	Description    *string `json:"description,omitempty"`
@@ -656,7 +662,7 @@ type MCPProxySpec struct {
 	McpSpecVersion *string `json:"mcpSpecVersion,omitempty"`
 	InCatalog      bool    `json:"inCatalog,omitempty"`
 	// Endpoints are the deployable endpoint definitions. Each endpoint is deployed to the
-	// environments listed in its Environments block on create/update.
+	// gateways listed in its Gateways block on create/update.
 	Endpoints   []MCPProxyEndpoint `json:"endpoints,omitempty"`
 	ProjectName *string            `json:"projectName,omitempty"`
 	// SubscriptionPlans are the handles of the plans the proxy offers (needs the ai-hub module).
@@ -668,6 +674,7 @@ type MCPProxyDocument struct {
 	Kind       string           `json:"kind"`
 	Metadata   DocumentMetadata `json:"metadata"`
 	Spec       MCPProxySpec     `json:"spec"`
+	Status     *MCPProxyStatus  `json:"status,omitempty"`
 }
 
 // MCPProxyListResponse is the collection payload. List rows are sparsely populated: they

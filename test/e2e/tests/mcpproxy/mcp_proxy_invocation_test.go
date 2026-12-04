@@ -109,9 +109,7 @@ var _ = Describe("MCP Proxy with External Agent and Policy Enforcement", Label("
 								In:      "header",
 							},
 						},
-						Environments: []framework.MCPEndpointEnvironment{
-							{EnvironmentUUID: envUUID},
-						},
+						Gateways: []string{gatewayUUID},
 					},
 				},
 			})

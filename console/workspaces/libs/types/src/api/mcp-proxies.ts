@@ -19,6 +19,7 @@
 import type { DocumentMetadata, DocumentStatus, ListQuery, OrgPathParams, OrgProjPathParams } from "./common";
 import type {
   APIKeySecurity,
+  GatewayPlacement,
   Resilience,
   SecurityConfig,
   UpstreamAuth,
@@ -67,15 +68,9 @@ export interface MCPEndpointConfig {
 }
 
 /**
- * MCPEndpointEnvironment is one endpoint→environment binding. deploymentStatus is
- * response-only: it reports whether this environment's gateway artifact is currently
- * deployed ("Deployed") or not ("Undeployed"). Computed on read; never sent.
- *
- * gatewayId is the egress gateway to deploy this binding to. Optional: inferred
- * server-side when the environment has exactly one egress-capable gateway, required
- * (400s) when it has more than one. Placement is fixed once deployed — the server
- * rejects a different gatewayId on update. Create/Update responses do NOT echo it;
- * only GET/list derives it as the gateway the binding is actually deployed to.
+ * MCPEndpointEnvironment is one endpoint→environment binding. Only a project-owned proxy has
+ * them (its project route reports per-environment bindings; see projectMCPProxyEndpoints). An
+ * org proxy's endpoint names gateways instead, and its placement is in `placements`. Never sent.
  */
 export interface MCPEndpointEnvironment {
   environmentUuid: string;
@@ -83,17 +78,37 @@ export interface MCPEndpointEnvironment {
   gatewayId?: string;
 }
 
+/** One gateway an MCP proxy endpoint is placed on, as the document's status reports it. */
+export interface MCPGatewayPlacement extends GatewayPlacement {
+  /** The id of the endpoint placed on this gateway. */
+  endpoint?: string;
+}
+
 /**
  * MCPProxyEndpoint is one deployable endpoint of an MCP proxy. Its id is unique within the
  * parent proxy. The endpoint's flat config (upstream/policies/capabilities/security) applies
- * to every environment it is bound to via environments; within a proxy an environment maps to
- * at most one endpoint.
+ * to every gateway it is placed on.
  */
 export interface MCPProxyEndpoint extends MCPEndpointConfig {
   id: string;
   name?: string;
-  environments: MCPEndpointEnvironment[];
+  /**
+   * UUIDs of the egress gateways the endpoint is deployed to. A PUT replaces the list: a
+   * gateway left out is undeployed. At most one gateway per environment, and a gateway carries
+   * one endpoint of a proxy.
+   */
+  gateways?: string[];
+  /**
+   * Where the endpoint is placed and its state on each gateway (DEPLOYING, DEPLOYED, FAILED,
+   * ...), from the document's status. Read only; never sent.
+   */
+  placements?: MCPGatewayPlacement[];
+  /** A project proxy's per-environment bindings (see MCPEndpointEnvironment). Never sent. */
+  environments?: MCPEndpointEnvironment[];
 }
+
+/** An endpoint as the API document carries it. */
+export type MCPProxyEndpointSpec = Omit<MCPProxyEndpoint, "placements" | "environments">;
 
 /**
  * MCPProxy is an org-level grouping. Name/version/context/vhost/mcpSpecVersion are shared
@@ -186,8 +201,12 @@ export interface MCPProxyListItem {
  * The proxy's desired state. metadata.name carries the handle and spec.displayName the label,
  * so neither `id` nor `name` appears here; the record fields live on metadata.
  */
-export type MCPProxySpec = Omit<MCPProxy, "id" | "name" | "createdBy" | "createdAt" | "updatedAt"> & {
+export type MCPProxySpec = Omit<
+  MCPProxy,
+  "id" | "name" | "createdBy" | "createdAt" | "updatedAt" | "endpoints"
+> & {
   displayName: string;
+  endpoints?: MCPProxyEndpointSpec[];
 };
 
 /** A PUT keeps any spec field it leaves out, so only displayName is required. */
@@ -198,7 +217,8 @@ export interface MCPProxyDocument<S = MCPProxySpec> {
   kind: "McpProxy";
   metadata: DocumentMetadata;
   spec: S;
-  status?: DocumentStatus;
+  /** The audit fields, and the gateways each endpoint is placed on. */
+  status?: DocumentStatus & { gateways?: MCPGatewayPlacement[] };
 }
 
 export interface MCPProxyDocumentList {

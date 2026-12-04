@@ -29,6 +29,9 @@ import type {
   MCPProxy,
   MCPProxyDocument,
   MCPProxyDocumentList,
+  MCPProxyEndpoint,
+  MCPProxyEndpointSpec,
+  MCPGatewayPlacement,
   MCPProxyListResponse,
   MCPProxySpec,
   MCPProxyUpdateSpec,
@@ -167,8 +170,17 @@ export async function fetchMCPProxyServerInfo(
 
 // The UI works on a flat proxy; these convert it to and from the document the API serves.
 
+/** The UI's endpoint: the document's endpoint with where it is placed, from status.gateways. */
+function endpointFromDocument(
+  endpoint: MCPProxyEndpointSpec,
+  placed: MCPGatewayPlacement[],
+): MCPProxyEndpoint {
+  return { ...endpoint, placements: placed.filter((p) => p.endpoint === endpoint.id) };
+}
+
 export function proxyFromDocument(doc: MCPProxyDocument): MCPProxy {
   const { metadata, spec } = doc;
+  const placed = doc.status?.gateways ?? [];
   return {
     id: metadata.name,
     name: spec.displayName,
@@ -178,7 +190,7 @@ export function proxyFromDocument(doc: MCPProxyDocument): MCPProxy {
     vhost: spec.vhost,
     mcpSpecVersion: spec.mcpSpecVersion,
     inCatalog: spec.inCatalog,
-    endpoints: spec.endpoints,
+    endpoints: spec.endpoints?.map((endpoint) => endpointFromDocument(endpoint, placed)),
     subscriptionPlans: spec.subscriptionPlans,
     projectName: spec.projectName,
     createdBy: doc.status?.createdBy,
@@ -215,6 +227,14 @@ export function proxyListFromDocuments(list: MCPProxyDocumentList): MCPProxyList
   };
 }
 
+/** The endpoint as the document carries it: its read-only environments and placements dropped. */
+function endpointSpec(endpoint: MCPProxyEndpoint): MCPProxyEndpointSpec {
+  const spec: MCPProxyEndpoint = { ...endpoint };
+  delete spec.environments;
+  delete spec.placements;
+  return spec;
+}
+
 export function documentFromProxy(body: MCPProxy): MCPProxyDocument {
   // Spelled out rather than spread: the record fields move to metadata, and a key that never
   // reaches the spec must be a decision here, not a leftover. The round-trip test holds it.
@@ -230,7 +250,10 @@ export function documentFromProxy(body: MCPProxy): MCPProxyDocument {
   };
   // An absent endpoints key leaves the stored endpoints alone; an empty one clears them. The
   // offered plans work the same way: absent keeps them, [] offers none.
-  if (body.endpoints !== undefined) spec.endpoints = body.endpoints;
+  // The environments and placements on an endpoint are read only: the document names gateways.
+  if (body.endpoints !== undefined) {
+    spec.endpoints = body.endpoints.map(endpointSpec);
+  }
   if (body.subscriptionPlans !== undefined) spec.subscriptionPlans = body.subscriptionPlans;
   return { apiVersion: API_VERSION, kind: KIND, metadata: { name: body.id }, spec };
 }
