@@ -1,7 +1,7 @@
 /**
- * Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
  * in compliance with the License.
  * You may obtain a copy of the License at
@@ -43,14 +43,18 @@ import {
 import { useListLLMProviders, useListMCPProxies } from "@agent-management-platform/api-client";
 import { useFeatureFlag, useResourceAccess } from "@agent-management-platform/feature-management";
 import { absoluteRouteMap, getProductName, globalConfig } from "@agent-management-platform/types";
-import { returnToState, useDocumentTitle } from "@agent-management-platform/views";
+import {
+  AgentFlowScene,
+  returnToState,
+  useDocumentTitle,
+  type AgentHosting,
+} from "@agent-management-platform/views";
 import { ResourceCard, type ResourceCardData } from "../../OrganizationOverview/subComponents/ResourceCard";
 import { OverviewGreeting } from "../../OrganizationOverview/subComponents/OverviewGreeting";
 import { mcpServerTotal } from "../../OrganizationOverview/resourceCounts";
 import { CARD_GRID_SX } from "../../OrganizationOverview/cardGrid";
 import { REDUCED } from "../../OrganizationOverview/motion";
 import { AgentSphere } from "./AgentSphere";
-import { AgentFlowScene, type AgentHosting } from "./AgentFlowScene";
 
 const orgRoutes = absoluteRouteMap.children.org;
 const projectRoutes = orgRoutes.children.projects;
