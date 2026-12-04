@@ -134,14 +134,18 @@ interface MoreChipsProps {
   chips: TraceFilterChip[];
   onOpen: () => void;
   onRemove: (chip: TraceFilterChip) => void;
+  /** Called after the last listed chip is removed, so focus can move to the toolbar. */
+  onEmptied: () => void;
 }
 
 /**
  * "+N more", listing the chips that don't fit. Hover opens the list for a quick look;
  * a click, Enter or Space opens it with focus on the first chip, so keyboard users reach
- * every chip's open and remove actions. Escape, or a click outside, closes it.
+ * every chip's open and remove actions. Escape, a click outside, or tabbing out closes it.
+ * The list renders in place (no portal), so Tab from the last chip moves on to the status
+ * toggle rather than off the end of the page.
  */
-const MoreChips: React.FC<MoreChipsProps> = ({ chips, onOpen, onRemove }) => {
+const MoreChips: React.FC<MoreChipsProps> = ({ chips, onOpen, onRemove, onEmptied }) => {
   const [button, setButton] = useState<HTMLButtonElement | null>(null);
   const [open, setOpen] = useState(false);
   const paperRef = useRef<HTMLDivElement | null>(null);
@@ -149,13 +153,19 @@ const MoreChips: React.FC<MoreChipsProps> = ({ chips, onOpen, onRemove }) => {
   const focusFirstOnOpen = useRef(false);
   useEffect(() => () => clearTimeout(closeTimer.current), []);
 
+  const hasFocusInside = () => !!paperRef.current?.contains(document.activeElement);
+  const focusFirstChip = () => paperRef.current?.querySelector<HTMLElement>("button")?.focus();
+
   const show = () => {
     clearTimeout(closeTimer.current);
     setOpen(true);
   };
+  /** Closes a hover preview once the pointer leaves; a list holding focus stays open. */
   const hideSoon = () => {
     clearTimeout(closeTimer.current);
-    closeTimer.current = setTimeout(() => setOpen(false), HOVER_CLOSE_DELAY_MS);
+    closeTimer.current = setTimeout(() => {
+      if (!hasFocusInside()) setOpen(false);
+    }, HOVER_CLOSE_DELAY_MS);
   };
   const close = (returnFocus: boolean) => {
     clearTimeout(closeTimer.current);
@@ -163,11 +173,12 @@ const MoreChips: React.FC<MoreChipsProps> = ({ chips, onOpen, onRemove }) => {
     if (returnFocus) button?.focus();
   };
 
-  // Escape or a click outside closes the list while it is open.
+  // Escape or a click outside closes the list while it is open. Escape takes focus back to
+  // the button only from inside the list; a hover preview leaves focus where it was.
   useEffect(() => {
     if (!open) return undefined;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") close(true);
+      if (e.key === "Escape") close(hasFocusInside());
     };
     const onPointerDown = (e: MouseEvent) => {
       const target = e.target as Node;
@@ -183,12 +194,34 @@ const MoreChips: React.FC<MoreChipsProps> = ({ chips, onOpen, onRemove }) => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, button]);
 
+  /**
+   * Focus leaving both the button and the list closes it; moving between them does not.
+   * Focus lost to nothing (a removed chip) is not leaving.
+   */
+  const handleBlur = (e: React.FocusEvent) => {
+    const next = e.relatedTarget as Node | null;
+    if (!next || button?.contains(next) || paperRef.current?.contains(next)) return;
+    close(false);
+  };
+
+  /** Removes a chip and keeps focus in the list, or hands it back once the list empties. */
+  const removeChip = (chip: TraceFilterChip) => {
+    const wasLast = chips.length === 1;
+    onRemove(chip);
+    if (wasLast) {
+      onEmptied();
+    } else {
+      // After the re-render drops the removed chip.
+      setTimeout(focusFirstChip);
+    }
+  };
+
   /** Focuses the first chip once the list mounts, when a click or key opened it. */
   const setPaper = (node: HTMLDivElement | null) => {
     paperRef.current = node;
     if (node && focusFirstOnOpen.current) {
       focusFirstOnOpen.current = false;
-      node.querySelector<HTMLElement>("button")?.focus();
+      focusFirstChip();
     }
   };
 
@@ -199,14 +232,14 @@ const MoreChips: React.FC<MoreChipsProps> = ({ chips, onOpen, onRemove }) => {
         size="small"
         variant="text"
         color="inherit"
-        aria-haspopup="true"
         aria-expanded={open}
         aria-controls={open ? MORE_CHIPS_ID : undefined}
         onMouseEnter={show}
         onMouseLeave={hideSoon}
+        onBlur={handleBlur}
         onClick={() => {
           if (open) {
-            paperRef.current?.querySelector<HTMLElement>("button")?.focus();
+            focusFirstChip();
             return;
           }
           focusFirstOnOpen.current = true;
@@ -220,6 +253,7 @@ const MoreChips: React.FC<MoreChipsProps> = ({ chips, onOpen, onRemove }) => {
         open={open && !!button}
         anchorEl={button}
         placement="bottom-start"
+        disablePortal
         sx={{ zIndex: "tooltip" }}
       >
         <Paper
@@ -230,6 +264,7 @@ const MoreChips: React.FC<MoreChipsProps> = ({ chips, onOpen, onRemove }) => {
           variant="outlined"
           onMouseEnter={show}
           onMouseLeave={hideSoon}
+          onBlur={handleBlur}
           sx={{ mt: 0.5, p: 1, maxWidth: 280, boxShadow: 3 }}
         >
           <Stack spacing={0.75} alignItems="flex-start">
@@ -241,7 +276,7 @@ const MoreChips: React.FC<MoreChipsProps> = ({ chips, onOpen, onRemove }) => {
                   close(false);
                   onOpen();
                 }}
-                onRemove={() => onRemove(chip)}
+                onRemove={() => removeChip(chip)}
               />
             ))}
           </Stack>
@@ -328,7 +363,12 @@ export const TraceFilterBar: React.FC<TraceFilterBarProps> = ({
             />
           ))}
           {hiddenChips.length > 0 && (
-            <MoreChips chips={hiddenChips} onOpen={openDrawer} onRemove={remove} />
+            <MoreChips
+              chips={hiddenChips}
+              onOpen={openDrawer}
+              onRemove={remove}
+              onEmptied={() => filtersButton?.focus()}
+            />
           )}
           {chips.length + (filters.status ? 1 : 0) >= 2 && (
             <Button size="small" variant="text" onClick={clearAll}>

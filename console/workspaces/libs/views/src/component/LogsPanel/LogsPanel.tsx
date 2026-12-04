@@ -106,53 +106,61 @@ interface LogsPanelHeaderProps {
 const LogsPanelHeader = ({
     showTimestamp, showLogLevel, wrap, onWrapToggle, sortOrder, onSortOrderChange,
 }: LogsPanelHeaderProps) => (
-    <ListingTable sx={{ tableLayout: "fixed", flexShrink: 0 }}>
-        <ListingTable.Head>
-            <ListingTable.Row>
-                {showTimestamp && (
-                    <ListingTable.Cell sx={{ width: TS_WIDTH, whiteSpace: "nowrap" }}>
-                        {sortOrder && onSortOrderChange ? (
-                            <ListingTable.SortLabel
-                                active
-                                direction={sortOrder}
-                                IconComponent={SortArrow}
-                                onClick={() => onSortOrderChange(sortOrder === "desc" ? "asc" : "desc")}
-                            >
-                                Timestamp
-                            </ListingTable.SortLabel>
-                        ) : (
-                            "Timestamp"
-                        )}
-                    </ListingTable.Cell>
-                )}
-                {showLogLevel && (
-                    <ListingTable.Cell sx={{ width: LV_WIDTH, whiteSpace: "nowrap" }}>
-                        Level
-                    </ListingTable.Cell>
-                )}
-                <ListingTable.Cell>
-                    <Stack direction="row" alignItems="center" justifyContent="space-between">
-                        Log
-                        {onWrapToggle && (
-                            <Tooltip title={wrap ? "Disable line wrap" : "Enable line wrap"}>
-                                <IconButton
-                                    size="small"
-                                    onClick={onWrapToggle}
-                                    color={wrap ? "primary" : "default"}
-                                    aria-label={wrap ? "Disable line wrap" : "Enable line wrap"}
-                                    aria-pressed={wrap}
-                                    // Keeps the header row as tall as a plain one.
-                                    sx={{ my: -0.75 }}
+    // A stable scrollbar gutter on both the header and the rows (below) keeps the
+    // header as wide as the rows when the rows show a classic scrollbar.
+    <Box sx={{ flexShrink: 0, overflow: "hidden", scrollbarGutter: "stable" }}>
+        <ListingTable sx={{ tableLayout: "fixed" }}>
+            <ListingTable.Head>
+                <ListingTable.Row>
+                    {showTimestamp && (
+                        <ListingTable.Cell sx={{ width: TS_WIDTH, whiteSpace: "nowrap" }}>
+                            {sortOrder && onSortOrderChange ? (
+                                <ListingTable.SortLabel
+                                    active
+                                    // The rows are drawn reversed, so newest-first
+                                    // ("desc") reads oldest-to-newest down the
+                                    // list; the arrow shows that visual order, as
+                                    // on Traces.
+                                    direction={sortOrder === "desc" ? "asc" : "desc"}
+                                    IconComponent={SortArrow}
+                                    onClick={() => onSortOrderChange(sortOrder === "desc" ? "asc" : "desc")}
                                 >
-                                    <TextWrap size={16} />
-                                </IconButton>
-                            </Tooltip>
-                        )}
-                    </Stack>
-                </ListingTable.Cell>
-            </ListingTable.Row>
-        </ListingTable.Head>
-    </ListingTable>
+                                    Timestamp
+                                </ListingTable.SortLabel>
+                            ) : (
+                                "Timestamp"
+                            )}
+                        </ListingTable.Cell>
+                    )}
+                    {showLogLevel && (
+                        <ListingTable.Cell sx={{ width: LV_WIDTH, whiteSpace: "nowrap" }}>
+                            Level
+                        </ListingTable.Cell>
+                    )}
+                    <ListingTable.Cell>
+                        <Stack direction="row" alignItems="center" justifyContent="space-between">
+                            Log
+                            {onWrapToggle && (
+                                <Tooltip title={wrap ? "Disable line wrap" : "Enable line wrap"}>
+                                    <IconButton
+                                        size="small"
+                                        onClick={onWrapToggle}
+                                        color={wrap ? "primary" : "default"}
+                                        aria-label={wrap ? "Disable line wrap" : "Enable line wrap"}
+                                        aria-pressed={wrap}
+                                        // Keeps the header row as tall as a plain one.
+                                        sx={{ my: -0.75 }}
+                                    >
+                                        <TextWrap size={16} />
+                                    </IconButton>
+                                </Tooltip>
+                            )}
+                        </Stack>
+                    </ListingTable.Cell>
+                </ListingTable.Row>
+            </ListingTable.Head>
+        </ListingTable>
+    </Box>
 );
 
 interface LogsPanelRowsProps {
@@ -382,7 +390,12 @@ export function LogsPanel({
                 <Box
                     ref={scrollContainerRef}
                     onScroll={handleScroll}
-                    sx={{ flex: 1, overflow: "auto", bgcolor: "background.default" }}
+                    sx={{
+                        flex: 1,
+                        overflow: "auto",
+                        scrollbarGutter: "stable",
+                        bgcolor: "background.default",
+                    }}
                 >
                     <LogsPanelRows
                         entries={reversedLogs}

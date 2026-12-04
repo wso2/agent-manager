@@ -269,13 +269,16 @@ export const LogsComponent: React.FC = () => {
   );
 
   // Nothing to search or filter: hide the toolbar, per the "no items" rule. A search
-  // or level filter with no matches keeps it, so the filter can be changed back.
+  // or level filter with no matches keeps it, so the filter can be changed back. The
+  // request uses searchPhrase, which trails the field by the debounce, so a search
+  // still pending counts as a filter: clearing the field must not unmount it mid-edit.
   const hideToolbar =
     !error &&
     isListEmpty({
       isLoading,
       count: logs?.length ?? 0,
-      isFiltered: search.trim() !== "" || selectedLogLevels.length > 0,
+      isFiltered:
+        search.trim() !== "" || searchPhrase.trim() !== "" || selectedLogLevels.length > 0,
     });
 
   // Mirror Traces.Component: without a configured observer the request fails
