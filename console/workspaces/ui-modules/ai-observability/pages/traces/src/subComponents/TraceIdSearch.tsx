@@ -18,7 +18,7 @@
 
 import React, { useState } from "react";
 import { IconButton, InputAdornment, TextField } from "@wso2/oxygen-ui";
-import { Search } from "@wso2/oxygen-ui-icons-react";
+import { ArrowRight } from "@wso2/oxygen-ui-icons-react";
 
 export interface TraceIdSearchProps {
   onSearch: (traceId: string) => void;
@@ -47,7 +47,7 @@ export const TraceIdSearch: React.FC<TraceIdSearchProps> = ({ onSearch }) => {
           endAdornment: (
             <InputAdornment position="end">
               <IconButton size="small" onClick={submit} aria-label="Go to trace">
-                <Search size={16} />
+                <ArrowRight size={16} />
               </IconButton>
             </InputAdornment>
           ),
