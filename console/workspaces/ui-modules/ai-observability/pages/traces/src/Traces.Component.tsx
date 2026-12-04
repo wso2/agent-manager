@@ -249,9 +249,12 @@ export const TracesComponent: React.FC = () => {
     [searchParams, setSearchParams, filters, time, selectedTrace, traceData],
   );
 
-  /** Filters the list to one conversation. */
+  /** Filters the list to one conversation; closes the filters panel, whose draft lacks it. */
   const handleConversationSelect = useCallback(
-    (conversationId: string) => handleFiltersChange({ ...filters, conversationId }),
+    (conversationId: string) => {
+      setFiltersOpen(false);
+      handleFiltersChange({ ...filters, conversationId });
+    },
     [handleFiltersChange, filters],
   );
 

@@ -1029,6 +1029,19 @@ describe("TracesComponent tool and MCP server filters", () => {
     expect(lastFilters()).toEqual({});
   });
 
+  it("closes the panel when the list sets a conversation, so Filter can't drop it", () => {
+    renderPage("?timeRange=1h");
+
+    openFilters();
+    pickPill("Status", "Errors");
+    fireEvent.click(screen.getByRole("button", { name: "Filter by conversation conv-1" }));
+    expect(queryDrawer()).not.toBeInTheDocument();
+    expect(currentParams().toString()).toBe("timeRange=1h&conversationId=conv-1");
+    openFilters();
+    expect(drawerField("Conversation ID")).toHaveValue("conv-1");
+    expect(pressedPill("Status")).toEqual(["All"]);
+  });
+
   it("never shows the filters drawer over an open trace", () => {
     renderPage("?selectedTrace=t-err");
 
