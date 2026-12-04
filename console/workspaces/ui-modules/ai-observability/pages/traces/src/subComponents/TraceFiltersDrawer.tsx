@@ -33,6 +33,7 @@ import {
 } from "@wso2/oxygen-ui";
 import { X as CloseIcon } from "@wso2/oxygen-ui-icons-react";
 import { EMPTY_DRAFT, type TraceFilterDraft, isDraftValid } from "../traceFilters";
+import type { TraceTime } from "../traceTime";
 import {
   FilterSection,
   FilterTextField,
@@ -100,9 +101,17 @@ const StatusSection: React.FC<SectionProps> = ({ draft, onDraftChange }) => (
 );
 
 /** A preset window, or a custom start and end. */
-const TimeSection: React.FC<SectionProps> = ({ draft, onDraftChange }) => (
+const TimeSection: React.FC<SectionProps & { appliedTime: TraceTime }> = ({
+  draft,
+  appliedTime,
+  onDraftChange,
+}) => (
   <FilterSection title="Time range">
-    <TimeRangeField time={draft.time} onChange={(time) => onDraftChange({ ...draft, time })} />
+    <TimeRangeField
+      time={draft.time}
+      applied={appliedTime}
+      onChange={(time) => onDraftChange({ ...draft, time })}
+    />
   </FilterSection>
 );
 
@@ -187,6 +196,8 @@ export interface TraceFiltersDrawerProps {
   /** The Filters button the panel hangs from. */
   anchorEl: HTMLElement;
   draft: TraceFilterDraft;
+  /** The list's window, which Filter doesn't recheck. */
+  appliedTime: TraceTime;
   onDraftChange: (draft: TraceFilterDraft) => void;
   onApply: () => void;
   onClose: () => void;
@@ -196,16 +207,17 @@ export interface TraceFiltersDrawerProps {
 export const TraceFiltersDrawer: React.FC<TraceFiltersDrawerProps> = ({
   anchorEl,
   draft,
+  appliedTime,
   onDraftChange,
   onApply,
   onClose,
 }) => {
-  const valid = isDraftValid(draft);
+  const valid = isDraftValid(draft, appliedTime);
   // Rerenders so a window that went stale since the last render shows its error.
   const [, rerender] = useReducer((n: number) => n + 1, 0);
   /** Applies the draft unless a custom value is invalid, checked now as the 14-day limit moves. */
   const submit = () => {
-    if (isDraftValid(draft)) onApply();
+    if (isDraftValid(draft, appliedTime)) onApply();
     else rerender();
   };
   const sectionProps = { draft, onDraftChange, onSubmit: submit };
@@ -294,7 +306,7 @@ export const TraceFiltersDrawer: React.FC<TraceFiltersDrawerProps> = ({
               sx={{ flex: 1, minHeight: 0, overflowY: "auto", px: 2.5, py: 2 }}
             >
               <StatusSection {...sectionProps} />
-              <TimeSection {...sectionProps} />
+              <TimeSection {...sectionProps} appliedTime={appliedTime} />
               <Stack
                 direction={{ xs: "column", sm: "row" }}
                 spacing={3}

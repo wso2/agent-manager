@@ -189,6 +189,7 @@ export const TraceFilterBar: React.FC<TraceFilterBarProps> = ({
         <TraceFiltersDrawer
           anchorEl={filtersButton}
           draft={draft}
+          appliedTime={time}
           onDraftChange={setDraft}
           onApply={apply}
           onClose={() => onOpenChange(false)}

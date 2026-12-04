@@ -342,8 +342,9 @@ describe("custom threshold parsing", () => {
   it("marks a custom value the field can't read as invalid", () => {
     const draft = { filters: {}, custom: { minDurationMs: "5k" }, time: DEFAULT_TRACE_TIME };
     expect(customError(draft, "minDurationMs")).toBe("Enter seconds, like 2.5");
-    expect(isDraftValid(draft)).toBe(false);
-    expect(isDraftValid({ ...draft, custom: { minDurationMs: "2.5" } })).toBe(true);
+    expect(isDraftValid(draft, DEFAULT_TRACE_TIME)).toBe(false);
+    expect(isDraftValid({ ...draft, custom: { minDurationMs: "2.5" } }, DEFAULT_TRACE_TIME))
+      .toBe(true);
   });
 });
 
@@ -789,6 +790,27 @@ describe("TracesComponent status and time in the panel", () => {
     expect(currentParams().toString()).toBe("timeRange=1h");
     expect(queryDrawer()).toBeInTheDocument();
     // The refused click shows why.
+    expect(within(drawer()).getByText("Start within the last 14 days")).toBeInTheDocument();
+    expect(applyButton()).toBeDisabled();
+  });
+
+  it("leaves a shared link's window past the 14 days alone until it is changed", () => {
+    const old = `startTime=${new Date(2026, 10, 10, 10, 0).toISOString()}` +
+      `&endTime=${new Date(2026, 10, 10, 11, 30).toISOString()}`;
+    renderPage(`?${old}`);
+
+    openFilters();
+    expect(pressedPill("Time range")).toEqual(["Custom"]);
+    expect(within(drawer()).queryByText("Start within the last 14 days")).not.toBeInTheDocument();
+    pickPill("Status", "Errors");
+    const updates = searchHistory.length;
+    applyFilters();
+    expect(searchHistory.length).toBe(updates + 1);
+    expect(currentParams().toString()).toBe(`${old.replace(/:/g, "%3A")}&status=error`);
+
+    // Changing either end checks the whole window.
+    openFilters();
+    setTime("End", "11/10/2026 11:45 AM");
     expect(within(drawer()).getByText("Start within the last 14 days")).toBeInTheDocument();
     expect(applyButton()).toBeDisabled();
   });

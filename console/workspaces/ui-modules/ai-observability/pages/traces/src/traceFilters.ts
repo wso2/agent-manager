@@ -282,10 +282,10 @@ export function customError(draft: TraceFilterDraft, key: ThresholdKey): string 
   return THRESHOLDS[key].invalidHint;
 }
 
-/** Whether every custom value in the draft, the time window included, can apply. */
-export const isDraftValid = (draft: TraceFilterDraft) =>
+/** Whether every custom value, and the window unless it is still the applied one, can apply. */
+export const isDraftValid = (draft: TraceFilterDraft, applied: TraceTime) =>
   (Object.keys(draft.custom) as ThresholdKey[]).every((key) => !customError(draft, key)) &&
-  !timeDraftError(draft.time);
+  !timeDraftError(draft.time, applied);
 
 /** The filters Filter applies: the draft's, with custom values parsed and text trimmed. */
 export function appliedFilters(draft: TraceFilterDraft): TraceFilters {

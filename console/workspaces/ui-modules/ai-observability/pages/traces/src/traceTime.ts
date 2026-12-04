@@ -115,9 +115,21 @@ export function customTimeDraft(time: TraceTimeDraft): TraceTimeDraft {
   return { start: new Date(end.getTime() - span), end };
 }
 
-/** Why the draft's custom window can't apply; undefined for a preset or a valid window. */
-export const timeDraftError = (time: TraceTimeDraft) =>
-  "preset" in time ? undefined : customTimeRangeError(time.start, time.end);
+/** Whether the draft still holds the applied window, which Filter leaves as it is. */
+export function isAppliedTime(time: TraceTimeDraft, applied: TraceTime): boolean {
+  if ("preset" in time || "preset" in applied) {
+    return "preset" in time && "preset" in applied && time.preset === applied.preset;
+  }
+  return time.start?.getTime() === Date.parse(applied.start) &&
+    time.end?.getTime() === Date.parse(applied.end);
+}
+
+/** Why the draft's custom window can't apply; undefined for a preset, a valid window, or the
+ *  applied window, which a shared link may have set past the 14 days. */
+export const timeDraftError = (time: TraceTimeDraft, applied: TraceTime) =>
+  "preset" in time || isAppliedTime(time, applied)
+    ? undefined
+    : customTimeRangeError(time.start, time.end);
 
 /** The window Filter applies; call only when timeDraftError is undefined. */
 export const appliedTime = (time: TraceTimeDraft): TraceTime =>

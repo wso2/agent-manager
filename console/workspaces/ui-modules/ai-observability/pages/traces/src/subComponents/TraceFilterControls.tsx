@@ -40,8 +40,10 @@ import {
   customError,
 } from "../traceFilters";
 import {
+  type TraceTime,
   type TraceTimeDraft,
   customTimeDraft,
+  isAppliedTime,
   presetMs,
   timeDraftError,
   timeRangeLabel,
@@ -234,6 +236,8 @@ export const FilterTextField: React.FC<FilterTextFieldProps> = ({
 
 export interface TimeRangeFieldProps {
   time: TraceTimeDraft;
+  /** The list's window; the pickers check only a window that differs from it. */
+  applied: TraceTime;
   onChange: (time: TraceTimeDraft) => void;
 }
 
@@ -242,7 +246,7 @@ const TimePicker: React.FC<{
   label: string;
   value: Date | null;
   min?: Date;
-  max: Date;
+  max?: Date;
   onChange: (value: Date | null) => void;
 }> = ({ label, value, min, max, onChange }) => {
   const id = useId();
@@ -260,7 +264,7 @@ const TimePicker: React.FC<{
 };
 
 /** Pills for the presets and Custom; Custom opens a start and an end picker under them. */
-export const TimeRangeField: React.FC<TimeRangeFieldProps> = ({ time, onChange }) => {
+export const TimeRangeField: React.FC<TimeRangeFieldProps> = ({ time, applied, onChange }) => {
   const preset = "preset" in time ? time.preset : undefined;
   // A pasted preset the panel doesn't offer, such as 3h, gets its own pill in length order.
   const presets = preset && !TIME_RANGE_OPTIONS.some((o) => o.value === preset)
@@ -270,7 +274,9 @@ export const TimeRangeField: React.FC<TimeRangeFieldProps> = ({ time, onChange }
     : TIME_RANGE_OPTIONS;
   const options = [...presets, { value: CUSTOM, label: "Custom" }];
   const now = new Date();
-  const error = timeDraftError(time);
+  const error = timeDraftError(time, applied);
+  // The applied window isn't marked, even when a shared link set it past the 14 days.
+  const checked = !isAppliedTime(time, applied);
 
   return (
     <Stack spacing={1.5}>
@@ -290,15 +296,15 @@ export const TimeRangeField: React.FC<TimeRangeFieldProps> = ({ time, onChange }
               <TimePicker
                 label="Start"
                 value={time.start}
-                min={new Date(now.getTime() - MAX_CUSTOM_RANGE_MS)}
-                max={now}
+                min={checked ? new Date(now.getTime() - MAX_CUSTOM_RANGE_MS) : undefined}
+                max={checked ? now : undefined}
                 onChange={(start) => onChange({ ...time, start })}
               />
               <TimePicker
                 label="End"
                 value={time.end}
-                min={time.start && isValid(time.start) ? time.start : undefined}
-                max={now}
+                min={checked && time.start && isValid(time.start) ? time.start : undefined}
+                max={checked ? now : undefined}
                 onChange={(end) => onChange({ ...time, end })}
               />
             </Stack>
