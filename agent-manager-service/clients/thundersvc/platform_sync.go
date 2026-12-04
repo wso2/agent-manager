@@ -85,6 +85,14 @@ var syncResources = []syncResource{
 			{"Read", "read", "View the agent registry: one org-wide view of every agent and its governance"},
 		},
 	},
+	{
+		Name: "Events", Handle: "events",
+		Description: "Event destinations, organization event subscriptions and the delivery log",
+		Actions: []syncAction{
+			{"Read", "read", "View event destinations, organization subscriptions and the delivery log"},
+			{"Manage", "manage", "Add, change, test and delete event destinations and organization subscriptions"},
+		},
+	},
 }
 
 // syncScopes are the permissions of syncResources, added to the Admin role
@@ -94,6 +102,8 @@ var syncScopes = []string{
 	"amp:shadow-agent:manage",
 	"amp:shadow-agent:publish",
 	"amp:agent-registry:read",
+	"amp:events:read",
+	"amp:events:manage",
 }
 
 // syncApp is a bootstrap application that requests the AMP scopes. It is
