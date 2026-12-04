@@ -20,9 +20,11 @@ var _ MappedNullable = &WebhookSecret{}
 
 // WebhookSecret struct for WebhookSecret
 type WebhookSecret struct {
-	Id          string    `json:"id"`
-	Name        string    `json:"name"`
-	Type        string    `json:"type"`
+	Id   string `json:"id"`
+	Name string `json:"name"`
+	// Who signs with the secret, as given when it was created; `PORTAL` by default.
+	Type string `json:"type"`
+	// The reference given when the secret was created; left out when none was.
 	ReferenceId *string   `json:"referenceId,omitempty"`
 	CreatedBy   *string   `json:"createdBy,omitempty"`
 	CreatedAt   time.Time `json:"createdAt"`
