@@ -486,9 +486,12 @@ func (s *LLMProviderDeploymentService) generateLLMProviderDeploymentYAML(provide
 	return renderLLMProvider(provider)
 }
 
-// validateLLMSecurity rejects identity configurations unless explicitly disabled.
+// validateLLMSecurity rejects identity configurations unless explicitly disabled, and the MCP-only toolScopeMatch.
 // The LLM gateway renderers only translate API key authentication.
 func validateLLMSecurity(security *models.SecurityConfig) error {
+	if security != nil && security.Identity != nil && len(security.Identity.ToolScopeMatch) > 0 {
+		return fmt.Errorf("%w: identity.toolScopeMatch applies to MCP proxies only", utils.ErrInvalidInput)
+	}
 	if security != nil && security.Identity != nil &&
 		!isExplicitlyFalse(security.Enabled) && !isExplicitlyFalse(security.Identity.Enabled) {
 		return fmt.Errorf("%w: %w", utils.ErrInvalidInput, utils.ErrLLMIdentityUnsupported)

@@ -90,6 +90,19 @@ describe("bindingSecurityFrom", () => {
     ).toEqual({ enabled: true, identity: { enabled: true } });
   });
 
+  it("keeps the tools set to need any one scope", () => {
+    expect(
+      bindingSecurityFrom({
+        enabled: true,
+        apiKey: { enabled: false, key: "", in: "header" },
+        identity: { enabled: true, toolScopeMatch: { get_forecast: "any" } },
+      }),
+    ).toEqual({
+      enabled: true,
+      identity: { enabled: true, toolScopeMatch: { get_forecast: "any" } },
+    });
+  });
+
   it("takes an API key, defaulting its header", () => {
     expect(
       bindingSecurityFrom({
