@@ -87,14 +87,18 @@ const DAY_AND_TIME: Intl.DateTimeFormatOptions = {
   minute: "2-digit",
 };
 
-/** A custom window, e.g. "Dec 3, 10:00 – 11:30"; the end drops its day when it is the start's. */
+/** A custom window, e.g. "Dec 3, 10:00 – 11:30"; the end drops its day when it is the start's,
+ *  and a date outside this year shows its year. */
 export function formatCustomRange(start: string, end: string): string {
   const from = new Date(start);
   const to = new Date(end);
+  const thisYear = new Date().getFullYear();
+  const dayAndTime = (d: Date): Intl.DateTimeFormatOptions =>
+    d.getFullYear() === thisYear ? DAY_AND_TIME : { ...DAY_AND_TIME, year: "numeric" };
   const toText = from.toDateString() === to.toDateString()
     ? to.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })
-    : to.toLocaleString(undefined, DAY_AND_TIME);
-  return `${from.toLocaleString(undefined, DAY_AND_TIME)} – ${toText}`;
+    : to.toLocaleString(undefined, dayAndTime(to));
+  return `${from.toLocaleString(undefined, dayAndTime(from))} – ${toText}`;
 }
 
 /** The window as the chip shows it, e.g. "Last 1 hour". */

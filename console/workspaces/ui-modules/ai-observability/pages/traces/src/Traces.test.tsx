@@ -70,7 +70,7 @@ import {
   withTraceFilters,
 } from "./traceFilters";
 import { parseTraceColumns } from "./traceColumns";
-import { DEFAULT_TRACE_TIME } from "./traceTime";
+import { DEFAULT_TRACE_TIME, formatCustomRange } from "./traceTime";
 
 const mockUseTraceList = vi.mocked(useTraceList);
 
@@ -286,6 +286,13 @@ describe("trace filter URL parsing", () => {
     expect(traceFilterChips({ toolError: true }).map((c) => [c.name, c.value])).toEqual([
       ["Tool", "any failed"],
     ]);
+  });
+
+  it("shows the year in a custom chip only outside this year", () => {
+    const year = new Date().getFullYear();
+    const at = (y: number, h: number) => new Date(y, 11, 3, h, 0).toISOString();
+    expect(formatCustomRange(at(year, 10), at(year, 11))).not.toContain(String(year));
+    expect(formatCustomRange(at(year - 1, 10), at(year - 1, 11))).toContain(String(year - 1));
   });
 
   it("puts the time chip after status, fixed only at the default hour", () => {
