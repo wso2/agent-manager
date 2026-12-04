@@ -192,6 +192,10 @@ type Attrs map[string]string
 func StringAttrs(m map[string]any) Attrs {
 	out := make(Attrs, len(m))
 	for k, v := range m {
+		if s, ok := v.(string); ok {
+			out[k] = s
+			continue
+		}
 		out[k] = fmt.Sprint(v)
 	}
 	return out

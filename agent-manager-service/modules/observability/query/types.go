@@ -141,7 +141,8 @@ type AmpAttributes struct {
 	Input  any         `json:"input,omitempty"`
 	Output any         `json:"output,omitempty"`
 	Status *SpanStatus `json:"status,omitempty"`
-	Data   any         `json:"data,omitempty"`
+	// Data is the kind's: LLMData, ToolData, EmbeddingData, RetrieverData, AgentData or CrewAITaskData.
+	Data any `json:"data,omitempty"`
 }
 
 // SpanStatus is a span's error state.
@@ -149,4 +150,80 @@ type SpanStatus struct {
 	Error     bool   `json:"error"`
 	ErrorType string `json:"errorType,omitempty"`
 	Message   string `json:"message,omitempty"`
+}
+
+// LLMData is an LLM span's data.
+type LLMData struct {
+	Tools       []ToolDefinition `json:"tools,omitempty"`
+	Model       string           `json:"model,omitempty"`
+	Vendor      string           `json:"vendor,omitempty"`
+	Temperature *float64         `json:"temperature,omitempty"`
+	TokenUsage  *LLMTokenUsage   `json:"tokenUsage,omitempty"`
+}
+
+// ToolData is a tool span's data.
+type ToolData struct {
+	Name string `json:"name,omitempty"`
+}
+
+// EmbeddingData is an embedding span's data.
+type EmbeddingData struct {
+	Model      string         `json:"model,omitempty"`
+	Vendor     string         `json:"vendor,omitempty"`
+	TokenUsage *LLMTokenUsage `json:"tokenUsage,omitempty"`
+}
+
+// RetrieverData is a vector database retrieval span's data.
+type RetrieverData struct {
+	VectorDB   string `json:"vectorDB,omitempty"`
+	Collection string `json:"collection,omitempty"`
+	TopK       int64  `json:"topK,omitempty"`
+}
+
+// AgentData is an agent span's data.
+type AgentData struct {
+	Name           string           `json:"name,omitempty"`
+	Tools          []ToolDefinition `json:"tools,omitempty"`
+	Model          string           `json:"model,omitempty"`
+	Framework      string           `json:"framework,omitempty"`
+	SystemPrompt   string           `json:"systemPrompt,omitempty"`
+	MaxIter        int64            `json:"maxIter,omitempty"`
+	TokenUsage     *LLMTokenUsage   `json:"tokenUsage,omitempty"`
+	ConversationID string           `json:"conversationId,omitempty"`
+}
+
+// CrewAITaskData is a CrewAI task span's data.
+type CrewAITaskData struct {
+	Name        string           `json:"name,omitempty"`
+	Description string           `json:"description,omitempty"`
+	Tools       []ToolDefinition `json:"tools,omitempty"`
+}
+
+// LLMTokenUsage is one span's token usage.
+type LLMTokenUsage struct {
+	InputTokens          int64 `json:"inputTokens"`
+	OutputTokens         int64 `json:"outputTokens"`
+	CacheReadInputTokens int64 `json:"cacheReadInputTokens,omitempty"`
+	TotalTokens          int64 `json:"totalTokens"`
+}
+
+// PromptMessage is one message of an LLM call's input or output.
+type PromptMessage struct {
+	Role      string     `json:"role"`
+	Content   string     `json:"content,omitempty"`
+	ToolCalls []ToolCall `json:"toolCalls,omitempty"`
+}
+
+// ToolCall is a tool call an assistant message makes.
+type ToolCall struct {
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	Arguments string `json:"arguments"`
+}
+
+// ToolDefinition is a tool offered to an LLM or agent.
+type ToolDefinition struct {
+	Name        string `json:"name"`
+	Description string `json:"description,omitempty"`
+	Parameters  string `json:"parameters,omitempty"`
 }
