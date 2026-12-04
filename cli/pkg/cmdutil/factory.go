@@ -224,6 +224,14 @@ func (f *Factory) ensureFreshToken(ctx context.Context, cfg *config.Config, inst
 	if inst.Auth.AccessToken != "" && inst.Auth.ExpiresAt.IsZero() {
 		return inst.Auth.AccessToken, nil
 	}
+	if inst.Auth.GrantType == auth.GrantPassword {
+		// File-based login issues no refresh token and the password is not stored, so
+		// nothing is gained by giving up early: use the token until it actually expires.
+		if inst.Auth.AccessToken != "" && time.Now().Before(inst.Auth.ExpiresAt) {
+			return inst.Auth.AccessToken, nil
+		}
+		return "", sessionExpired(cfg.CurrentInstance, inst, "file-based login issues no refresh token")
+	}
 	if !inst.Auth.ExpiresAt.IsZero() && time.Now().Before(inst.Auth.ExpiresAt.Add(-refreshBuffer)) {
 		return inst.Auth.AccessToken, nil
 	}
@@ -231,9 +239,6 @@ func (f *Factory) ensureFreshToken(ctx context.Context, cfg *config.Config, inst
 	switch inst.Auth.GrantType {
 	case "authorization_code":
 		return f.refreshWithRefreshToken(ctx, cfg, inst)
-	case auth.GrantPassword:
-		// File-based login issues no refresh token, and the password is not stored.
-		return "", sessionExpired(cfg.CurrentInstance, inst, "file-based login issues no refresh token")
 	default:
 		return f.refreshWithClientCredentials(ctx, cfg, inst)
 	}

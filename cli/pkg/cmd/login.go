@@ -254,7 +254,10 @@ func fillFromStoredInstance(opts *LoginOptions, cfg *config.Config) error {
 		return cmdutil.FlagErrorf("--url is required to log in to new instance '%s'", opts.Name)
 	}
 	opts.URL = stored.URL
-	if opts.Username == "" && stored.Auth.GrantType == auth.GrantPassword {
+	// Sign in with the stored username again only when no OAuth flag picks another flow:
+	// --client-id, --client-secret or --auth-server on a password instance switch it to OAuth.
+	oauthRequested := opts.ClientID != "" || opts.ClientSecret != "" || opts.AuthServer != ""
+	if opts.Username == "" && !oauthRequested && stored.Auth.GrantType == auth.GrantPassword {
 		opts.Username = stored.Auth.Username
 	}
 	if opts.Username != "" {

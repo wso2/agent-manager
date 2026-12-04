@@ -132,6 +132,43 @@ func TestLogin_PasswordReloginReusesStoredUsername(t *testing.T) {
 	}
 }
 
+// OAuth flags on a stored password instance pick OAuth: the stored username must not
+// turn them into a password login that ignores them.
+func TestLogin_OAuthFlagsOverrideStoredPasswordInstance(t *testing.T) {
+	cases := []struct {
+		name   string
+		mutate func(o *LoginOptions)
+	}{
+		{"client credentials", func(o *LoginOptions) { o.ClientID = "bot"; o.ClientSecret = "s" }},
+		{"client id", func(o *LoginOptions) { o.ClientID = "custom-cli" }},
+		{"auth server", func(o *LoginOptions) { o.AuthServer = "https://idp.example.com" }},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newLoginHarness(t, map[string]config.Instance{
+				"local": {URL: "http://localhost:9000", TokenURL: "http://localhost:9000/auth/login", Auth: config.AuthConfig{
+					GrantType: auth.GrantPassword, Username: "admin",
+				}},
+			}, "local")
+			h.opts.ReadPassword = func(string) (string, error) {
+				t.Fatal("must not ask for a password when OAuth flags are given")
+				return "", nil
+			}
+			tc.mutate(h.opts)
+
+			if err := runLogin(context.Background(), h.opts); err != nil {
+				t.Fatalf("runLogin: %v\n%s", err, h.stderr())
+			}
+			if h.got.Username != "" || h.got.Password != "" {
+				t.Errorf("got %+v, want an OAuth login without the stored username", h.got)
+			}
+			if h.got.URL != "http://localhost:9000" {
+				t.Errorf("URL = %q, want the stored one", h.got.URL)
+			}
+		})
+	}
+}
+
 func TestLogin_UsernameSwitchesStoredOAuthInstanceToFileLogin(t *testing.T) {
 	h := newLoginHarness(t, map[string]config.Instance{
 		"work": {URL: "https://amp.example.com", AuthServer: "https://idp.example.com", Auth: config.AuthConfig{

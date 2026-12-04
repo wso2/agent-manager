@@ -23,6 +23,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -205,11 +206,22 @@ type fileLoginResponse struct {
 	ExpiresIn   int    `json:"expires_in"`
 }
 
+// fileLoginClient sends the password exchange. It does not follow redirects:
+// Go replays a request body on a 307 or 308, so following one would send the
+// password to wherever the redirect points, another host or plain HTTP included.
+var fileLoginClient = &http.Client{
+	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+}
+
 // loginPassword signs in against the API's file-based login. There is no OAuth
 // authorization server in that mode, so discovery is skipped: discovery would
 // name the identity provider, whose tokens this API does not accept.
 func loginPassword(ctx context.Context, opts LoginOptions) (*config.Instance, error) {
 	loginURL := strings.TrimRight(opts.URL, "/") + fileLoginPath
+	if opts.IO != nil && plainHTTPToRemoteHost(loginURL) {
+		fmt.Fprintf(opts.IO.ErrOut, "warning: %s uses plain HTTP, so the password is sent unencrypted; "+
+			"use an https:// URL for an instance that is not on this machine\n", opts.URL)
+	}
 	body, err := json.Marshal(map[string]string{"username": opts.Username, "password": opts.Password})
 	if err != nil {
 		return nil, fmt.Errorf("encode login request: %w", err)
@@ -224,7 +236,7 @@ func loginPassword(ctx context.Context, opts LoginOptions) (*config.Instance, er
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json")
 
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := fileLoginClient.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("login request to %s: %w", loginURL, err)
 	}
@@ -239,6 +251,9 @@ func loginPassword(ctx context.Context, opts LoginOptions) (*config.Instance, er
 		return nil, ErrInvalidCredentials
 	case resp.StatusCode == http.StatusNotFound:
 		return nil, ErrFileLoginDisabled
+	case resp.StatusCode >= 300 && resp.StatusCode < 400:
+		return nil, fmt.Errorf("login failed: %s answered with a redirect (HTTP %d) to %q, which amctl does not follow "+
+			"with a password; log in with the instance's final URL", loginURL, resp.StatusCode, resp.Header.Get("Location"))
 	case resp.StatusCode != http.StatusOK:
 		return nil, fmt.Errorf("login failed: HTTP %d%s", resp.StatusCode, serverMessage(raw))
 	}
@@ -265,6 +280,24 @@ func loginPassword(ctx context.Context, opts LoginOptions) (*config.Instance, er
 			ExpiresAt:   expiresAt,
 		},
 	}, nil
+}
+
+// plainHTTPToRemoteHost reports whether rawURL is plain HTTP to a host other than
+// this machine. Loopback is exempt: that is the local install the docs describe,
+// and the password never leaves the machine.
+func plainHTTPToRemoteHost(rawURL string) bool {
+	u, err := url.Parse(rawURL)
+	if err != nil || !strings.EqualFold(u.Scheme, "http") {
+		return false
+	}
+	host := strings.ToLower(u.Hostname())
+	if host == "localhost" || strings.HasSuffix(host, ".localhost") {
+		return false
+	}
+	if ip := net.ParseIP(host); ip != nil && ip.IsLoopback() {
+		return false
+	}
+	return true
 }
 
 // serverMessage pulls the message out of an API error body, for appending to an

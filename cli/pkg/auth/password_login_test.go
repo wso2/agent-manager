@@ -26,6 +26,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/wso2/agent-manager/cli/pkg/iostreams"
 )
 
 // fakeFileLogin serves /auth/login with handler and counts requests to any
@@ -132,6 +134,68 @@ func TestLogin_Password_Failures(t *testing.T) {
 				t.Errorf("err = %q, want it to contain %q", err, tc.wantMsg)
 			}
 		})
+	}
+}
+
+// A redirect is not followed: Go replays the body on a 307 or 308, which would
+// send the password to wherever the redirect points.
+func TestLogin_Password_DoesNotFollowRedirects(t *testing.T) {
+	for _, status := range []int{http.StatusTemporaryRedirect, http.StatusPermanentRedirect, http.StatusFound} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			var elsewhere int32
+			target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				atomic.AddInt32(&elsewhere, 1)
+				_, _ = w.Write([]byte(`{"access_token":"stolen"}`))
+			}))
+			t.Cleanup(target.Close)
+			srv, _ := fakeFileLogin(t, func(w http.ResponseWriter, r *http.Request) {
+				http.Redirect(w, r, target.URL+"/auth/login", status)
+			})
+
+			_, err := Login(context.Background(), LoginOptions{URL: srv.URL, Username: "u", Password: "p"})
+			if err == nil || !strings.Contains(err.Error(), "redirect") || !strings.Contains(err.Error(), target.URL) {
+				t.Errorf("err = %v, want a redirect error naming %s", err, target.URL)
+			}
+			if n := atomic.LoadInt32(&elsewhere); n != 0 {
+				t.Errorf("the redirect target got %d request(s); the password must not be sent there", n)
+			}
+		})
+	}
+}
+
+func TestPlainHTTPToRemoteHost(t *testing.T) {
+	cases := map[string]bool{
+		"http://amp.example.com/auth/login":  true,
+		"http://10.0.0.5:9000/auth/login":    true,
+		"HTTP://amp.example.com/auth/login":  true,
+		"https://amp.example.com/auth/login": false,
+		"http://localhost:9000/auth/login":   false,
+		"http://LocalHost:9000/auth/login":   false,
+		"http://amp.localhost/auth/login":    false,
+		"http://127.0.0.1:9000/auth/login":   false,
+		"http://127.1.2.3/auth/login":        false,
+		"http://[::1]:9000/auth/login":       false,
+		"://not a url":                       false,
+	}
+	for raw, want := range cases {
+		if got := plainHTTPToRemoteHost(raw); got != want {
+			t.Errorf("plainHTTPToRemoteHost(%q) = %v, want %v", raw, got, want)
+		}
+	}
+}
+
+// Logging in over plain HTTP on this machine is the documented local flow, so it
+// prints no warning.
+func TestLogin_Password_LoopbackHTTPDoesNotWarn(t *testing.T) {
+	srv, _ := fakeFileLogin(t, func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"access_token":"t"}`))
+	})
+	io, _, _, errOut := iostreams.Test()
+	if _, err := Login(context.Background(), LoginOptions{URL: srv.URL, Username: "u", Password: "p", IO: io}); err != nil {
+		t.Fatalf("Login: %v", err)
+	}
+	if strings.Contains(errOut.String(), "warning") {
+		t.Errorf("stderr = %q, want no warning for %s", errOut.String(), srv.URL)
 	}
 }
 
