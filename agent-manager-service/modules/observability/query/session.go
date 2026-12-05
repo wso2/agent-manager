@@ -47,6 +47,10 @@ const (
 // token, the module is disabled, or the token was refused.
 var errStandBy = errors.New("standing by: the core refused the call")
 
+// errNoEndpoint is a call to an endpoint the core's heartbeat doesn't name,
+// as from a core that predates it. It is also errStandBy.
+var errNoEndpoint = fmt.Errorf("%w: the core names no such endpoint", errStandBy)
+
 // Session keeps observability-query registered with the core: it heartbeats
 // with its credential and keeps the short-lived token and the endpoint URLs
 // it gets back. While the core refuses heartbeats (the module disabled, the
@@ -75,8 +79,9 @@ func NewSession(heartbeatURL, credential, instance, version string, client *http
 	}
 }
 
-// Run heartbeats until ctx ends.
-func (s *Session) Run(ctx context.Context) {
+// Run heartbeats until ctx ends, running each of afterBeat after every
+// heartbeat the core answers, before the next.
+func (s *Session) Run(ctx context.Context, afterBeat ...func(context.Context)) {
 	failures := 0
 	for {
 		wait := heartbeatInterval
@@ -85,6 +90,9 @@ func (s *Session) Run(ctx context.Context) {
 			wait = backoff(failures)
 		} else {
 			failures = 0
+			for _, fn := range afterBeat {
+				fn(ctx)
+			}
 		}
 		select {
 		case <-ctx.Done():
@@ -149,8 +157,11 @@ func (s *Session) Call(ctx context.Context, endpoint string, in, out any) error 
 	s.mu.Lock()
 	token, target := s.token, s.endpoints[endpoint]
 	s.mu.Unlock()
-	if token == "" || target == "" {
+	switch {
+	case token == "":
 		return errStandBy
+	case target == "":
+		return errNoEndpoint
 	}
 	if u, err := url.Parse(target); err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil {
 		return fmt.Errorf("the core's %s endpoint is not an https URL with no login; the token was not sent", endpoint)

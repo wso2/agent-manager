@@ -17,13 +17,11 @@
 package query
 
 import (
-	"context"
 	"crypto/rsa"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log/slog"
 	"math/big"
 	"os"
 	"slices"
@@ -50,90 +48,58 @@ const notBeforeSkew = time.Minute
 // errToken refuses a token; callers learn nothing more.
 var errToken = errors.New("invalid token")
 
-// Keys are the public keys in the keys file the key refresher writes, read
-// at start and again when the file changes. A token's key is looked up in
-// memory only, so an unknown kid never makes the service read or fetch.
+// Keys are the public keys in the keys file observability-query keeps from
+// the core's: loaded at start, then replaced by each good key set fetched. A
+// token's key is looked up in memory only, so an unknown kid never makes the
+// service read or fetch.
 type Keys struct {
-	path string
-	log  *slog.Logger
+	path  string
+	ready chan struct{}
+	once  sync.Once
 
-	mu    sync.RWMutex
-	keys  map[string]*rsa.PublicKey
-	stamp fileStamp
+	mu   sync.RWMutex
+	keys map[string]*rsa.PublicKey
+	// checked is when the keys were last loaded or fetched good.
+	checked time.Time
 }
 
-// fileStamp tells when the keys file changed.
-type fileStamp struct {
-	mod  time.Time
-	size int64
+// NewKeys holds no key until a good key set is fetched into the file at path.
+func NewKeys(path string) *Keys {
+	return &Keys{path: path, ready: make(chan struct{})}
 }
 
 // LoadKeys reads the keys file at path; it fails when the file is missing or
 // holds no usable key.
-func LoadKeys(path string, log *slog.Logger) (*Keys, error) {
-	k := &Keys{path: path, log: log}
-	if err := k.load(); err != nil {
-		return nil, err
-	}
-	return k, nil
-}
-
-// load reads the keys file and replaces the keys only if it holds a good set.
-func (k *Keys) load() error {
-	info, err := os.Stat(k.path)
+func LoadKeys(path string) (*Keys, error) {
+	k := NewKeys(path)
+	b, err := os.ReadFile(path)
 	if err != nil {
-		return fmt.Errorf("keys file: %w", err)
-	}
-	b, err := os.ReadFile(k.path)
-	if err != nil {
-		return fmt.Errorf("keys file: %w", err)
+		return nil, fmt.Errorf("keys file: %w", err)
 	}
 	keys, err := parseKeySet(b)
 	if err != nil {
-		return fmt.Errorf("keys file %s: %w", k.path, err)
+		return nil, fmt.Errorf("keys file %s: %w", path, err)
 	}
+	k.set(keys, time.Now())
+	return k, nil
+}
+
+// Ready is closed once the keys hold a good set.
+func (k *Keys) Ready() <-chan struct{} { return k.ready }
+
+// set makes keys the keys in use, good as of at.
+func (k *Keys) set(keys map[string]*rsa.PublicKey, at time.Time) {
 	k.mu.Lock()
-	k.keys, k.stamp = keys, fileStamp{mod: info.ModTime(), size: info.Size()}
+	k.keys, k.checked = keys, at
 	k.mu.Unlock()
-	return nil
+	k.once.Do(func() { close(k.ready) })
 }
 
-// Watch re-reads the keys file every interval when it changed, until ctx
-// ends. A file that can't be read or holds no good key set keeps the last
-// good keys, and is logged once per change.
-func (k *Keys) Watch(ctx context.Context, interval time.Duration) {
-	t := time.NewTicker(interval)
-	defer t.Stop()
-	var failed fileStamp
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-t.C:
-		}
-		info, err := os.Stat(k.path)
-		if err != nil {
-			continue
-		}
-		stamp := fileStamp{mod: info.ModTime(), size: info.Size()}
-		k.mu.RLock()
-		same := stamp == k.stamp
-		k.mu.RUnlock()
-		if same || stamp == failed {
-			continue
-		}
-		if err := k.load(); err != nil {
-			failed = stamp
-			k.log.Warn("observability-query: kept the last good keys", "error", err)
-		}
-	}
-}
-
-// modTime is when the keys file in use was written.
-func (k *Keys) modTime() time.Time {
+// checkedAt is when the keys were last loaded or fetched good.
+func (k *Keys) checkedAt() time.Time {
 	k.mu.RLock()
 	defer k.mu.RUnlock()
-	return k.stamp.mod
+	return k.checked
 }
 
 // key is the public key with kid, from memory.

@@ -17,8 +17,12 @@
 package services
 
 import (
+	"cmp"
+	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -26,6 +30,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
+	"github.com/wso2/agent-manager/agent-manager-service/spec"
 )
 
 // Workload tokens are signed with the agent token key, so the JWKS endpoint
@@ -41,13 +46,26 @@ const (
 	workloadAudiencePrefix = "amp-module:"
 )
 
-// WorkloadTokenSigner mints and verifies module workload tokens.
+// WorkloadTokenSigner mints and verifies module workload tokens, and
+// publishes the keys that verify them.
 type WorkloadTokenSigner interface {
 	IssueWorkload(w modkit.Workload, ttl time.Duration) (string, time.Time, error)
 	VerifyWorkload(token string) (modkit.Workload, error)
+	PublicKeys(ctx context.Context) ([]byte, error)
 }
 
 var _ WorkloadTokenSigner = (*agentTokenManagerService)(nil)
+
+// PublicKeys is the JWK Set GET /auth/external/jwks.json serves, keys ordered
+// by kid so the same keys are always the same bytes.
+func (s *agentTokenManagerService) PublicKeys(ctx context.Context) ([]byte, error) {
+	jwks, err := s.GetJWKS(ctx)
+	if err != nil {
+		return nil, err
+	}
+	slices.SortFunc(jwks.Keys, func(a, b spec.JWK) int { return cmp.Compare(a.Kid, b.Kid) })
+	return json.Marshal(jwks)
+}
 
 type workloadClaims struct {
 	jwt.RegisteredClaims

@@ -576,6 +576,10 @@ type Runtime interface {
 	// IssueToken mints a short-lived token for one of the module's workloads,
 	// signed with the core's key and verifiable with its JWKS.
 	IssueToken(ctx context.Context, req TokenRequest) (string, error)
+	// PublicKeys is the core's public key set, a JWK Set as
+	// GET /auth/external/jwks.json serves it, keys ordered by kid: the keys
+	// that verify agent keys and workload tokens.
+	PublicKeys(ctx context.Context) ([]byte, error)
 	// IssueCredential creates a credential for one of the module's service
 	// workloads, which presents it in its heartbeats to
 	// POST /api/internal/v1/workloads/heartbeat. The secret is returned only

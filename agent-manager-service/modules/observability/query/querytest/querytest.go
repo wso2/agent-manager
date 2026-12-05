@@ -58,8 +58,8 @@ func (s Signer) JWK() map[string]string {
 	}
 }
 
-// WriteKeySet writes the signers' public keys to path, as the key refresher does.
-func WriteKeySet(tb testing.TB, path string, signers ...Signer) {
+// KeySet is the signers' public keys as a JWK Set, as the core serves it.
+func KeySet(tb testing.TB, signers ...Signer) []byte {
 	tb.Helper()
 	keys := []map[string]string{}
 	for _, s := range signers {
@@ -69,7 +69,13 @@ func WriteKeySet(tb testing.TB, path string, signers ...Signer) {
 	if err != nil {
 		tb.Fatal(err)
 	}
-	if err := os.WriteFile(path, b, 0o644); err != nil {
+	return b
+}
+
+// WriteKeySet writes the signers' public keys to path, as observability-query does.
+func WriteKeySet(tb testing.TB, path string, signers ...Signer) {
+	tb.Helper()
+	if err := os.WriteFile(path, KeySet(tb, signers...), 0o644); err != nil {
 		tb.Fatal(err)
 	}
 }
@@ -107,7 +113,7 @@ func Read(org, project, agent string, now time.Time) Claims {
 func Heartbeat(org string, now time.Time) Claims {
 	c := Read(org, "shop", "bot", now)
 	c.Name, c.Instance, c.Subject = "observability-query", "q-1", "observability-query"
-	c.Scope = obsproto.ScopeTracesDelete + " " + obsproto.ScopeHealthReport
+	c.Scope = obsproto.ScopeTracesDelete + " " + obsproto.ScopeHealthReport + " " + obsproto.ScopeKeysRead
 	c.Extra = nil
 	return c
 }

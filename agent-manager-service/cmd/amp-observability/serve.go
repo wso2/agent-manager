@@ -42,8 +42,6 @@ const defaultListen = ":8080"
 var listen = net.Listen
 
 const (
-	// keysWatchInterval is how often serve looks for a new keys file.
-	keysWatchInterval = 10 * time.Second
 	// schemaCheckTimeout bounds the check that the schema was applied.
 	schemaCheckTimeout = 10 * time.Second
 	// shutdownTimeout is how long requests in flight get on shutdown.
@@ -53,8 +51,11 @@ const (
 )
 
 // serve runs observability-query until ctx ends. It refuses to start while
-// the store's schema is behind this build, or without a good keys file.
+// the store's schema is behind this build. It serves at once from a good keys
+// file; without one it listens only once the core's keys are fetched into it.
 func serve(ctx context.Context, config func(string) string, log *slog.Logger) error {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
 	b := backends.Pick(config)
 	if b == nil {
 		return fmt.Errorf("observability: no trace store configured: set %s", backends.Keys())
@@ -73,10 +74,6 @@ func serve(ctx context.Context, config func(string) string, log *slog.Logger) er
 	if err := query.CheckOrigins(origins); err != nil {
 		return fmt.Errorf("observability: %s: %w", backends.EnvName("query.allowed-origins"), err)
 	}
-	keys, err := query.LoadKeys(cmp.Or(config("query.keys-file"), obsinit.KeysFile), log)
-	if err != nil {
-		return fmt.Errorf("observability: %w", err)
-	}
 	var cleaner store.Cleaner
 	if b.Cleaner != nil {
 		if cleaner, err = b.Cleaner(config); err != nil {
@@ -92,6 +89,10 @@ func serve(ctx context.Context, config func(string) string, log *slog.Logger) er
 			return err
 		}
 	}
+	keys, ok := session.Start(ctx, cmp.Or(config("query.keys-file"), obsinit.KeysFile))
+	if !ok {
+		return nil
+	}
 	srv := &http.Server{
 		Addr:              cmp.Or(config("query.listen"), defaultListen),
 		Handler:           query.NewServer(traces, keys, origins, log).Handler(),
@@ -105,8 +106,6 @@ func serve(ctx context.Context, config func(string) string, log *slog.Logger) er
 	if err != nil {
 		return fmt.Errorf("observability: %w", err)
 	}
-	go keys.Watch(ctx, keysWatchInterval)
-	go session.Run(ctx)
 	go query.NewReporter(session, b.Name, traces, keys, log).Run(ctx)
 	if cleaner != nil {
 		go query.NewDeleter(session, cleaner, log).Run(ctx)

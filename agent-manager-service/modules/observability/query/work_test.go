@@ -55,6 +55,8 @@ type fakeCore struct {
 	leases     []obsproto.LeaseResponse
 	done       []obsproto.DoneRequest
 	reports    []obsproto.Report
+	// keys is what the keys endpoint answers.
+	keys []byte
 	// endpoints, when set, replace the URLs the heartbeat gives.
 	endpoints map[string]string
 }
@@ -78,6 +80,7 @@ func newFakeCore(t *testing.T) (*fakeCore, *Session, *bytes.Buffer) {
 		endpoints := map[string]string{
 			"rest": f.srv.URL + "/m/observability/internal", obsproto.EndpointLease: f.srv.URL + "/lease",
 			obsproto.EndpointDone: f.srv.URL + "/done", obsproto.EndpointReport: f.srv.URL + "/report",
+			obsproto.EndpointKeys: f.srv.URL + "/keys",
 		}
 		if f.endpoints != nil {
 			endpoints = f.endpoints
@@ -121,6 +124,12 @@ func newFakeCore(t *testing.T) (*fakeCore, *Session, *bytes.Buffer) {
 		f.reports = append(f.reports, rep)
 		f.mu.Unlock()
 		w.WriteHeader(http.StatusNoContent)
+	}))
+	mux.HandleFunc("POST /keys", internal(func(w http.ResponseWriter, _ *http.Request) {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write(f.keys)
 	}))
 	f.srv = httptest.NewTLSServer(mux)
 	t.Cleanup(f.srv.Close)
@@ -473,8 +482,12 @@ func TestReporterReportsAggregatesOnly(t *testing.T) {
 	if rep := r.report(context.Background()); rep.StoreReachable != nil || rep.NewestSpan != nil {
 		t.Errorf("a store with no check: report = %+v, want no reachability claimed", rep)
 	}
-	r.now = func() time.Time { return keys.modTime().Add(-5 * time.Second) }
+	keys.set(keys.keys, now.Add(-90*time.Second))
+	if rep := r.report(context.Background()); rep.KeysFileAgeSeconds != 90 {
+		t.Errorf("keys fetched 90 s ago: age = %d, want 90", rep.KeysFileAgeSeconds)
+	}
+	r.now = func() time.Time { return keys.checkedAt().Add(-5 * time.Second) }
 	if rep := r.report(context.Background()); rep.KeysFileAgeSeconds != 0 {
-		t.Errorf("a keys file stamped ahead: age = %d, want 0", rep.KeysFileAgeSeconds)
+		t.Errorf("keys fetched after now: age = %d, want 0", rep.KeysFileAgeSeconds)
 	}
 }

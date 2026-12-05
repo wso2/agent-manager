@@ -56,6 +56,37 @@ func (fakeTokens) VerifyWorkload(token string) (modkit.Workload, error) {
 	return w, json.Unmarshal(buf, &w)
 }
 
+// fakeKeySet is the key set fakeTokens publishes.
+const fakeKeySet = `{"keys":[{"kty":"RSA","kid":"fake"}]}`
+
+func (fakeTokens) PublicKeys(context.Context) ([]byte, error) { return []byte(fakeKeySet), nil }
+
+// TestPublicKeys: a module reads the core's key set through its runtime,
+// and gets ErrNotImplemented before the core attaches its tokens.
+func TestPublicKeys(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var mu sync.Mutex
+	var rt modkit.Runtime
+	m := &testModule{manifest: manifest("t-keys", nil, nil), activate: func(r modkit.Runtime) error {
+		mu.Lock()
+		defer mu.Unlock()
+		rt = r
+		return nil
+	}}
+	h, _ := booted(t, ctx, databases(t)[0], []modkit.Module{m})
+	installAll(t, h, "t-keys")
+	mu.Lock()
+	defer mu.Unlock()
+	require.NotNil(t, rt)
+	_, err := rt.PublicKeys(ctx)
+	assert.ErrorIs(t, err, modkit.ErrNotImplemented)
+	h.Attach(modhost.Deps{Tokens: fakeTokens{}})
+	keys, err := rt.PublicKeys(ctx)
+	require.NoError(t, err)
+	assert.JSONEq(t, fakeKeySet, string(keys))
+}
+
 const (
 	runnerV1 = "t-run/v1"
 	runnerV2 = "t-run/v2"

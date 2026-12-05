@@ -29,6 +29,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -76,6 +77,34 @@ type obsWorld struct {
 	a, b     obsOrg
 	internal http.Handler
 	signer   services.WorkloadTokenSigner
+	// audited holds what the internal server records.
+	audited *auditLog
+}
+
+// auditLog keeps the audit events recorded through it.
+type auditLog struct {
+	mu     sync.Mutex
+	events []audit.Event
+}
+
+func (l *auditLog) Record(_ context.Context, e audit.Event) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.events = append(l.events, e)
+}
+
+func (l *auditLog) RecordSync(ctx context.Context, e audit.Event) error {
+	l.Record(ctx, e)
+	return nil
+}
+
+func (l *auditLog) Close(context.Context) error { return nil }
+
+// count is how many events were recorded.
+func (l *auditLog) count() int {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return len(l.events)
 }
 
 func newObsWorld(t *testing.T) obsWorld {
@@ -102,8 +131,9 @@ func newObsWorld(t *testing.T) obsWorld {
 		o.limited = api.MakeHTTPHandlerWithModules(params(moduleAuth(o.id, o.handle)), nil, nil, host)
 		return o
 	}
-	w := obsWorld{host: host, db: database, a: newOrg(), b: newOrg()}
+	w := obsWorld{host: host, db: database, a: newOrg(), b: newOrg(), audited: &auditLog{}}
 	full := params(moduleAuth(w.a.id, w.a.handle, tracesReadScope))
+	full.AuditRecorder = w.audited
 	w.internal = api.MakeInternalHTTPHandlerWithModules(full, host)
 	w.signer = full.AgentTokenManagerService.(services.WorkloadTokenSigner)
 	stop, err := app.StartModules(ctx, host, database, full)
@@ -258,7 +288,7 @@ func TestObservabilityReadTokens(t *testing.T) {
 	require.Equal(t, http.StatusOK, code, string(jwks))
 	keysFile := filepath.Join(t.TempDir(), "jwks.json")
 	require.NoError(t, os.WriteFile(keysFile, jwks, 0o600))
-	keys, err := query.LoadKeys(keysFile, slog.New(slog.DiscardHandler))
+	keys, err := query.LoadKeys(keysFile)
 	require.NoError(t, err)
 	traces := memory.New()
 	at := time.Now().UTC().Add(-time.Hour).Truncate(time.Second)
@@ -303,6 +333,14 @@ func TestObservabilityReadTokens(t *testing.T) {
 // heartbeat signs observability-query in and returns its workload token.
 func (w obsWorld) heartbeat(t *testing.T) string {
 	t.Helper()
+	token, _ := w.beat(t)
+	return token
+}
+
+// beat signs observability-query in and returns its workload token and the
+// endpoints the heartbeat names.
+func (w obsWorld) beat(t *testing.T) (string, map[string]string) {
+	t.Helper()
 	cred, err := w.host.IssueCredential(audit.WithRecorder(context.Background(), audit.NewNoopRecorder()),
 		observability.Name, observability.QueryWorkload, observability.QueryWorkload)
 	require.NoError(t, err)
@@ -310,10 +348,11 @@ func (w obsWorld) heartbeat(t *testing.T) string {
 		map[string]string{"credential": cred.Secret, "protocol": obsproto.Protocol, "instance": "q-0", "version": "test"})
 	require.Equal(t, http.StatusOK, code, string(body))
 	var beat struct {
-		Token string `json:"token"`
+		Token     string            `json:"token"`
+		Endpoints map[string]string `json:"endpoints"`
 	}
 	require.NoError(t, json.Unmarshal(body, &beat))
-	return beat.Token
+	return beat.Token, beat.Endpoints
 }
 
 // TestObservabilityQueryWorkload: the module is degraded until an
@@ -342,7 +381,7 @@ func TestObservabilityQueryWorkload(t *testing.T) {
 		Wl    string `json:"wl"`
 	}
 	require.NoError(t, json.Unmarshal(payload, &claims))
-	assert.Equal(t, obsproto.ScopeTracesDelete+" "+obsproto.ScopeHealthReport, claims.Scope)
+	assert.Equal(t, obsproto.ScopeTracesDelete+" "+obsproto.ScopeHealthReport+" "+obsproto.ScopeKeysRead, claims.Scope)
 	assert.Equal(t, observability.QueryWorkload, claims.Wl)
 
 	h, err = w.host.Health(ctx, observability.Name)
@@ -350,7 +389,7 @@ func TestObservabilityQueryWorkload(t *testing.T) {
 	assert.Equal(t, "ok", h.Status, h.Reasons)
 	assert.Equal(t, "observability-query has not reported yet", h.Detail["report"])
 	assert.Equal(t, "unknown: observability-query has not reported yet", h.Detail["otel-collector"])
-	assert.Equal(t, "unknown: observability-query has not reported yet", h.Detail["key-refresher"])
+	assert.Equal(t, "unknown: observability-query has not reported yet", h.Detail["keys"])
 
 	// Its report is the module's health detail; only its token may send one.
 	reachable := true
@@ -369,7 +408,65 @@ func TestObservabilityQueryWorkload(t *testing.T) {
 	assert.Equal(t, true, h.Detail["storeReachable"])
 	assert.Contains(t, h.Detail["notes"], "no spans in the last day: the collector may be down, or no agent is sending")
 	assert.Equal(t, "no spans in the last day", h.Detail["otel-collector"])
-	assert.Equal(t, "keys file 12 s old", h.Detail["key-refresher"])
+	assert.Equal(t, "fetched 12 s ago", h.Detail["keys"])
+}
+
+// keySet is a JWK Set's keys, in any order.
+func keySet(t *testing.T, raw []byte) []map[string]any {
+	t.Helper()
+	var set struct {
+		Keys []map[string]any `json:"keys"`
+	}
+	require.NoError(t, json.Unmarshal(raw, &set))
+	require.NotEmpty(t, set.Keys)
+	return set.Keys
+}
+
+// TestObservabilityPublicKeys: observability-query's heartbeat names the keys
+// endpoint, which answers its token with the key set /auth/external/jwks.json
+// serves, never cached and recording no audit event however often it is
+// called; a read token is refused, and a disabled module answers 401
+// module_inactive.
+func TestObservabilityPublicKeys(t *testing.T) {
+	w := newObsWorld(t)
+	ctx := context.Background()
+	_, err := w.host.Install(ctx, observability.Name, false)
+	require.NoError(t, err)
+	w.withAgents(t)
+	_, readToken, _ := w.mintReadToken(t, w.a.full, map[string]string{"project": obsProject, "agent": obsAgent})
+
+	token, endpoints := w.beat(t)
+	assert.True(t, strings.HasSuffix(endpoints[obsproto.EndpointKeys], "/m/observability/internal"+obsproto.PathKeys), endpoints)
+	code, jwks := w.call(t, w.a.full, http.MethodGet, "/auth/external/jwks.json", nil)
+	require.Equal(t, http.StatusOK, code, string(jwks))
+
+	fetch := func(token string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, "/m/observability/internal"+obsproto.PathKeys, strings.NewReader("{}"))
+		req.Header.Set("Content-Type", "application/json")
+		if token != "" {
+			req.Header.Set("Authorization", "Bearer "+token)
+		}
+		rec := httptest.NewRecorder()
+		w.internal.ServeHTTP(rec, req)
+		return rec
+	}
+	before := w.audited.count()
+	require.Positive(t, before, "the first heartbeat is recorded, so the recorder is in place")
+	for range 5 {
+		rec := fetch(token)
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		assert.Equal(t, "no-store", rec.Header().Get("Cache-Control"))
+		assert.ElementsMatch(t, keySet(t, jwks), keySet(t, rec.Body.Bytes()), "the JWKS route's keys")
+	}
+	assert.Equal(t, before, w.audited.count(), "fetching the keys recorded audit events")
+
+	assert.Equal(t, http.StatusUnauthorized, fetch("").Code, "no token")
+	assert.Equal(t, http.StatusForbidden, fetch(readToken.Token).Code, "a read token")
+
+	require.NoError(t, w.host.Disable(ctx, observability.Name))
+	rec := fetch(token)
+	assert.Equal(t, http.StatusUnauthorized, rec.Code, "the module disabled")
+	assert.Contains(t, rec.Body.String(), modhost.ErrModuleInactive)
 }
 
 // TestObservabilitySpanDeletes: deleting an agent queues its span delete,

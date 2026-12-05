@@ -452,6 +452,14 @@ func (r *runtime) IssueToken(ctx context.Context, req modkit.TokenRequest) (stri
 	return r.h.issueToken(ctx, r.name, req)
 }
 
+func (r *runtime) PublicKeys(ctx context.Context) ([]byte, error) {
+	tokens := r.h.deps().Tokens
+	if tokens == nil {
+		return nil, modkit.ErrNotImplemented
+	}
+	return tokens.PublicKeys(ctx)
+}
+
 func (r *runtime) IssueCredential(ctx context.Context, req modkit.CredentialRequest) (modkit.Credential, error) {
 	return r.h.issueCredential(ctx, r.name, req)
 }
