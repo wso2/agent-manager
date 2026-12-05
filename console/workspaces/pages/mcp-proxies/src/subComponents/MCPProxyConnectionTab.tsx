@@ -37,14 +37,21 @@ import {
 } from "@wso2/oxygen-ui";
 import { ChevronDown, HelpCircle } from "@wso2/oxygen-ui-icons-react";
 import {
+  getErrorMessage,
   ResilienceTimeoutFields,
   useUnsavedChangesGuard,
   validateEndpointUrl,
 } from "@agent-management-platform/shared-component";
 import { useResourceAccess } from "@agent-management-platform/feature-management";
 import { AuthHeaderRow } from "./AuthHeaderRow";
+import {
+  getOriginChangeWarningMessage,
+  getUpstreamAuthValidationError,
+  hasUpstreamOriginChanged,
+  MASKED_CREDENTIAL_VALUE,
+  nextCredentialStateForUrlChange,
+} from "./upstreamAuthOrigin";
 
-const MASKED_CREDENTIAL_VALUE = "••••••••••••";
 const DURATION_PATTERN = /^\d+(\.\d+)?(ms|s|m|h)$/;
 
 export type MCPProxyConnectionTabProps = {
@@ -84,6 +91,7 @@ export function MCPProxyConnectionTab({
   const [isCredentialMasked, setIsCredentialMasked] = useState(false);
   const [isCredentialEdited, setIsCredentialEdited] = useState(false);
   const [showCredential, setShowCredential] = useState(false);
+  const [advancedOpen, setAdvancedOpen] = useState(true);
   const [resilienceTimeout, setResilienceTimeout] = useState("");
   const [resilienceIdleTimeout, setResilienceIdleTimeout] = useState("");
   const [endpointError, setEndpointError] = useState<string | null>(null);
@@ -159,6 +167,7 @@ export function MCPProxyConnectionTab({
 
   // An empty field only differs from what's saved when a credential is stored.
   const typedCredential = credentialValue.trim();
+  const effectiveCredential = isCredentialMasked ? "" : typedCredential;
   const credentialChanged =
     authEnabled &&
     isCredentialEdited &&
@@ -166,9 +175,30 @@ export function MCPProxyConnectionTab({
     (typedCredential !== "" || hasStoredCredential);
   const effectiveAuthHeader = authEnabled ? authHeader.trim() : "";
 
+  const savedUrl = (config?.upstream?.main?.url ?? "").trim();
+  const originChanged = hasUpstreamOriginChanged({
+    savedUrl,
+    currentUrl: endpoint,
+    hasStoredCredential,
+    isEditable: readOnlyURLText === undefined,
+  });
+  const originWarningMessage = getOriginChangeWarningMessage({
+    originChanged,
+    effectiveAuthHeader,
+    hasTypedCredential: Boolean(effectiveCredential),
+  });
+  const authValidationError = getUpstreamAuthValidationError({
+    originChanged,
+    hasStoredCredential,
+    authEnabled,
+    effectiveAuthHeader,
+    typedCredential: effectiveCredential,
+    isCredentialMasked,
+    isCredentialEdited,
+  });
+
   const isDirty = useMemo(() => {
     if (!config) return false;
-    const savedUrl = (config.upstream?.main?.url ?? "").trim();
     const savedHeader = (config.upstream?.main?.auth?.header ?? "").trim();
     const savedResilienceTimeout = (config.resilience?.timeout ?? "").trim();
     const savedResilienceIdleTimeout = (config.resilience?.idleTimeout ?? "").trim();
@@ -180,6 +210,7 @@ export function MCPProxyConnectionTab({
     return false;
   }, [
     config,
+    savedUrl,
     endpoint,
     effectiveAuthHeader,
     resilienceTimeout,
@@ -214,6 +245,10 @@ export function MCPProxyConnectionTab({
       validateResilienceIdleTimeout(resilienceIdleTimeout);
     if (resilienceIdleTimeoutValidationError) {
       setStatus({ message: resilienceIdleTimeoutValidationError, severity: "error" });
+      return;
+    }
+    if (authValidationError) {
+      setStatus({ message: authValidationError, severity: "error" });
       return;
     }
     const existingAuth = config.upstream?.main?.auth;
@@ -254,15 +289,22 @@ export function MCPProxyConnectionTab({
         message: "Connection updated successfully.",
         severity: "success",
       });
-      if (credentialChanged) {
+      if (effectiveAuthHeader) {
         setCredentialValue(MASKED_CREDENTIAL_VALUE);
         setIsCredentialMasked(true);
-        setIsCredentialEdited(false);
+      } else {
+        setAuthHeader("");
+        setAuthEnabled(true);
+        setCredentialValue("");
+        setIsCredentialMasked(false);
       }
-    } catch {
-      setStatus({ message: "Failed to update connection.", severity: "error" });
+      setIsCredentialEdited(false);
+      setShowCredential(false);
+    } catch (err) {
+      setStatus({ message: getErrorMessage(err), severity: "error" });
     }
   }, [
+    authValidationError,
     config,
     endpoint,
     effectiveAuthHeader,
@@ -306,8 +348,25 @@ export function MCPProxyConnectionTab({
             size="small"
             value={readOnlyURLText ?? endpoint}
             onChange={(e) => {
-              setEndpoint(e.target.value);
-              if (endpointError) validateEndpoint(e.target.value);
+              const nextUrl = e.target.value;
+              setEndpoint(nextUrl);
+              if (endpointError) validateEndpoint(nextUrl);
+              const nextCredState = nextCredentialStateForUrlChange({
+                savedUrl,
+                nextUrl,
+                hasStoredCredential,
+                isEditable: readOnlyURLText === undefined,
+                isCredentialMasked,
+                isCredentialEdited,
+                credentialValue,
+              });
+              if (nextCredState) {
+                setCredentialValue(nextCredState.credentialValue);
+                setIsCredentialMasked(nextCredState.isCredentialMasked);
+                if (nextCredState.expandAdvanced) {
+                  setAdvancedOpen(true);
+                }
+              }
             }}
             onBlur={() => validateEndpoint(endpoint)}
             error={!!endpointError}
@@ -323,7 +382,12 @@ export function MCPProxyConnectionTab({
         </Grid>
 
         <Grid size={{ xs: 12 }}>
-          <Accordion defaultExpanded disableGutters variant="outlined">
+          <Accordion
+            expanded={advancedOpen}
+            onChange={(_, expanded) => setAdvancedOpen(expanded)}
+            disableGutters
+            variant="outlined"
+          >
             <AccordionSummary expandIcon={<ChevronDown size={18} />}>
               <Stack direction="row" alignItems="center" spacing={1}>
                 <Typography variant="subtitle2" fontWeight={600}>
@@ -335,32 +399,40 @@ export function MCPProxyConnectionTab({
               </Stack>
             </AccordionSummary>
             <AccordionDetails>
-              <AuthHeaderRow
-                enabled={authEnabled}
-                onEnabledChange={setAuthEnabled}
-                headerValue={authHeader}
-                onHeaderChange={setAuthHeader}
-                valueValue={credentialValue}
-                onValueFocus={() => {
-                  if (isCredentialMasked) {
-                    setCredentialValue("");
-                    setIsCredentialMasked(false);
+              <Stack spacing={2}>
+                {originWarningMessage && (
+                  <Alert severity="warning">{originWarningMessage}</Alert>
+                )}
+                <AuthHeaderRow
+                  enabled={authEnabled}
+                  onEnabledChange={setAuthEnabled}
+                  headerValue={authHeader}
+                  onHeaderChange={setAuthHeader}
+                  valueValue={credentialValue}
+                  onValueFocus={() => {
+                    if (isCredentialMasked) {
+                      setCredentialValue("");
+                      setIsCredentialMasked(false);
+                    }
+                  }}
+                  onValueChange={(value) => {
+                    setCredentialValue(value);
+                    setIsCredentialEdited(true);
+                  }}
+                  showValue={showCredential}
+                  onToggleShowValue={() => setShowCredential((p) => !p)}
+                  error={Boolean(authValidationError)}
+                  caption={
+                    authValidationError ??
+                    (hasStoredCredential && !originChanged
+                      ? "The stored value is hidden. Leave it unchanged to keep the current credential, or enter a new value to replace it."
+                      : null)
                   }
-                }}
-                onValueChange={(value) => {
-                  setCredentialValue(value);
-                  setIsCredentialEdited(true);
-                }}
-                showValue={showCredential}
-                onToggleShowValue={() => setShowCredential((p) => !p)}
-                caption={
-                  hasStoredCredential
-                    ? "The stored value is hidden. Leave it unchanged to keep the current credential, or enter a new value to replace it."
-                    : null
-                }
-                monospaceValue
-                iconButtonSize="small"
-              />
+                  captionColor={authValidationError ? "error" : "text.secondary"}
+                  monospaceValue
+                  iconButtonSize="small"
+                />
+              </Stack>
             </AccordionDetails>
           </Accordion>
         </Grid>
@@ -414,6 +486,7 @@ export function MCPProxyConnectionTab({
                   isUpdating ||
                   !isDirty ||
                   !!endpointError ||
+                  !!authValidationError ||
                   !!resilienceTimeoutError ||
                   !!resilienceIdleTimeoutError
                 }
