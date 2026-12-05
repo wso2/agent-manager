@@ -155,32 +155,32 @@ func sameOrg(stored *string, org string) bool {
 }
 
 // checkCredentialRequest checks a credential request and fills in its
-// organization from ctx; it returns the organization as stored.
-func (h *Host) checkCredentialRequest(ctx context.Context, module string, req *modkit.CredentialRequest) (any, error) {
+// organization from ctx; it returns the organization as stored, NULL for none.
+func (h *Host) checkCredentialRequest(ctx context.Context, module string, req *modkit.CredentialRequest) (uuid.NullUUID, error) {
 	if req.Subject == "" || len(req.Subject) > 255 || strings.ContainsAny(req.Subject, " \t\r\n") {
-		return nil, errors.New("modkit: a workload credential needs a subject of at most 255 characters, without spaces")
+		return uuid.NullUUID{}, errors.New("modkit: a workload credential needs a subject of at most 255 characters, without spaces")
 	}
 	if tx, inHook := hookTx(ctx); inHook && tx == nil {
-		return nil, errReadOnlyHook
+		return uuid.NullUUID{}, errReadOnlyHook
 	}
 	if _, err := h.serviceWorkload(module, req.Workload); err != nil {
-		return nil, err
+		return uuid.NullUUID{}, err
 	}
 	if req.OrgID == "" {
 		req.OrgID = modkit.OrgID(ctx)
 	}
 	if req.OrgID == "" {
-		return nil, nil
+		return uuid.NullUUID{}, nil
 	}
 	id, err := uuid.Parse(req.OrgID)
 	if err != nil {
-		return nil, fmt.Errorf("modkit: organization id %q is not valid", req.OrgID)
+		return uuid.NullUUID{}, fmt.Errorf("modkit: organization id %q is not valid", req.OrgID)
 	}
-	return id, nil
+	return uuid.NullUUID{UUID: id, Valid: true}, nil
 }
 
 // insertCredential stores a credential's hash once its intent is recorded.
-func (h *Host) insertCredential(ctx context.Context, module string, req modkit.CredentialRequest, orgID any, id, secretHash string) error {
+func (h *Host) insertCredential(ctx context.Context, module string, req modkit.CredentialRequest, orgID uuid.NullUUID, id, secretHash string) error {
 	// A credential nobody can account for must not exist: the intent is
 	// recorded before the row is written, or nothing is written.
 	opts := []audit.Option{
