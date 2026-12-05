@@ -3159,7 +3159,7 @@ describe("ConnectionEditor (AI platforms)", () => {
         label: "Admin API key",
         kind: "secret",
         required: true,
-        helpUrl: "https://help.openai.com/admin-keys",
+        docsPath: "/guides/shadow-agent-discovery/#openai",
       },
       { key: "note", label: "Note", kind: "text", required: false },
     ],
@@ -3202,17 +3202,43 @@ describe("ConnectionEditor (AI platforms)", () => {
   const setName = (v: string) =>
     fireEvent.change(screen.getByRole("textbox", { name: "Name" }), { target: { value: v } });
 
-  it("links each field with a guide to the platform's page, in a new tab", () => {
-    openNew();
-    const link = screen.getByRole("link", {
-      name: "Where do I find this? Admin API key (opens in a new tab)",
-    });
-    expect(link).toHaveAttribute("href", "https://help.openai.com/admin-keys");
-    expect(link).toHaveAttribute("target", "_blank");
-    expect(link).toHaveAttribute("rel", "noopener noreferrer");
-    expect(link).toHaveTextContent("Where do I find this?");
-    // A field without a guide has no link.
-    expect(screen.getAllByRole("link", { name: /^Where do I find/ })).toHaveLength(1);
+  it("links each field with a guide to its docs section, in a new tab", async () => {
+    const { globalConfig } = await import("@agent-management-platform/types");
+    const config = globalConfig as unknown as Record<string, unknown>;
+    const saved = config.docsUrl;
+    // The docs site of this version; a trailing slash is not doubled.
+    config.docsUrl = "https://wso2.com/agent-platform/docs/v2026.11.0/";
+    try {
+      openNew();
+      const link = screen.getByRole("link", {
+        name: "Where do I find this? Admin API key (opens in a new tab)",
+      });
+      expect(link).toHaveAttribute(
+        "href",
+        "https://wso2.com/agent-platform/docs/v2026.11.0/guides/shadow-agent-discovery/#openai",
+      );
+      expect(link).toHaveAttribute("target", "_blank");
+      expect(link).toHaveAttribute("rel", "noopener noreferrer");
+      expect(link).toHaveTextContent("Where do I find this?");
+      // A field without a guide has no link.
+      expect(screen.getAllByRole("link", { name: /^Where do I find/ })).toHaveLength(1);
+    } finally {
+      config.docsUrl = saved;
+    }
+  });
+
+  it("has no guide links when no docs site is configured", async () => {
+    const { globalConfig } = await import("@agent-management-platform/types");
+    const config = globalConfig as unknown as Record<string, unknown>;
+    const saved = config.docsUrl;
+    config.docsUrl = "";
+    try {
+      openNew();
+      expect(screen.getByLabelText(/^Admin API key/, { selector: "input" })).toBeInTheDocument();
+      expect(screen.queryByRole("link", { name: /^Where do I find/ })).not.toBeInTheDocument();
+    } finally {
+      config.docsUrl = saved;
+    }
   });
 
   it("adding: tests the form's values without saving them", async () => {

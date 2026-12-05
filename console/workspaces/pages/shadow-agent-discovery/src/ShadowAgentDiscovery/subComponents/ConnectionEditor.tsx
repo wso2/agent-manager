@@ -59,6 +59,7 @@ import {
 import { useUnsavedChangesGuard } from "@agent-management-platform/shared-component";
 import {
   absoluteRouteMap,
+  globalConfig,
   INPUT_LIMITS,
   type ShadowConnectionResponse,
   type ShadowConnectionTest,
@@ -477,14 +478,26 @@ export function regionURL(
 }
 
 /**
- * A link under a field to the platform's own page about where to find its
- * value and the permissions it needs. Nothing for a field without one.
+ * The docs page section that says where to find a field's value: the docs site
+ * of this version and the field's docs path. Undefined without either.
+ */
+export function fieldDocsUrl(field: ShadowFieldSpec): string | undefined {
+  const site = globalConfig.docsUrl?.trim().replace(/\/+$/, "");
+  if (!site || !field.docsPath) return undefined;
+  return `${site}${field.docsPath}`;
+}
+
+/**
+ * A link under a field to the docs page section about where to find its value
+ * and the permissions it needs, which links the platform's own pages. Nothing
+ * for a field without one, or when no docs site is configured.
  */
 export function FieldHelpLink({ field }: { field: ShadowFieldSpec }) {
-  if (!field.helpUrl) return null;
+  const href = fieldDocsUrl(field);
+  if (!href) return null;
   return (
     <Link
-      href={field.helpUrl}
+      href={href}
       target="_blank"
       rel="noopener noreferrer"
       variant="caption"

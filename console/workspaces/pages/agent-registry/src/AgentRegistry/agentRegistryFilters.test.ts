@@ -27,6 +27,7 @@ import {
   filtersFromSearchParams,
   filtersToSearchParams,
   isFiltered,
+  isDeployedByAgentManager,
   isListed,
   lastDeployedAt,
   withManagement,
@@ -238,6 +239,13 @@ describe("lastDeployedAt", () => {
   it("is the latest deployment across environments, or null", () => {
     expect(lastDeployedAt(devOnly)).toBe("2026-03-01T00:00:00Z");
     expect(lastDeployedAt(owned)).toBeNull();
+  });
+
+  it("is null for an external agent, even with a time in an environment", () => {
+    const external = { ...devOnly, hosting: "external" as const };
+    expect(isDeployedByAgentManager(external)).toBe(false);
+    expect(isDeployedByAgentManager(devOnly)).toBe(true);
+    expect(lastDeployedAt(external)).toBeNull();
   });
 });
 

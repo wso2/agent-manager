@@ -86,10 +86,11 @@ export interface ShadowFieldSpec {
   placeholder?: string;
   help?: string;
   /**
-   * A page of the platform's own documentation that says where to find the
-   * value and the permissions it needs.
+   * Docs site path of the guide section that says where to find the value and
+   * the permissions it needs, such as "/guides/shadow-agent-discovery/#openai";
+   * append it to docsUrl.
    */
-  helpUrl?: string;
+  docsPath?: string;
   defaultBool?: boolean;
   option?: string;
   /** Optional but recommended. */

@@ -31,8 +31,8 @@ type ShadowFieldSpec struct {
 	Advanced    *bool   `json:"advanced,omitempty"`
 	Placeholder *string `json:"placeholder,omitempty"`
 	Help        *string `json:"help,omitempty"`
-	// A page of the platform's own documentation that says where to find the value, and the permissions it needs. Set only on the fields that take a credential or an ID from the platform.
-	HelpUrl     *string `json:"helpUrl,omitempty"`
+	// The docs site path of the guide section that says where to find the value and the permissions it needs, such as \"/guides/shadow-agent-discovery/#openai\"; append it to the docs site URL. Set only on the fields that take a credential or an ID from the platform.
+	DocsPath    *string `json:"docsPath,omitempty"`
 	DefaultBool *bool   `json:"defaultBool,omitempty"`
 	// The checkbox that shows this field, if any; \"!key\" shows it while the checkbox is not ticked. A required field is required only while it is shown.
 	Option *string `json:"option,omitempty"`
@@ -315,36 +315,36 @@ func (o *ShadowFieldSpec) SetHelp(v string) {
 	o.Help = &v
 }
 
-// GetHelpUrl returns the HelpUrl field value if set, zero value otherwise.
-func (o *ShadowFieldSpec) GetHelpUrl() string {
-	if o == nil || IsNil(o.HelpUrl) {
+// GetDocsPath returns the DocsPath field value if set, zero value otherwise.
+func (o *ShadowFieldSpec) GetDocsPath() string {
+	if o == nil || IsNil(o.DocsPath) {
 		var ret string
 		return ret
 	}
-	return *o.HelpUrl
+	return *o.DocsPath
 }
 
-// GetHelpUrlOk returns a tuple with the HelpUrl field value if set, nil otherwise
+// GetDocsPathOk returns a tuple with the DocsPath field value if set, nil otherwise
 // and a boolean to check if the value has been set.
-func (o *ShadowFieldSpec) GetHelpUrlOk() (*string, bool) {
-	if o == nil || IsNil(o.HelpUrl) {
+func (o *ShadowFieldSpec) GetDocsPathOk() (*string, bool) {
+	if o == nil || IsNil(o.DocsPath) {
 		return nil, false
 	}
-	return o.HelpUrl, true
+	return o.DocsPath, true
 }
 
-// HasHelpUrl returns a boolean if a field has been set.
-func (o *ShadowFieldSpec) HasHelpUrl() bool {
-	if o != nil && !IsNil(o.HelpUrl) {
+// HasDocsPath returns a boolean if a field has been set.
+func (o *ShadowFieldSpec) HasDocsPath() bool {
+	if o != nil && !IsNil(o.DocsPath) {
 		return true
 	}
 
 	return false
 }
 
-// SetHelpUrl gets a reference to the given string and assigns it to the HelpUrl field.
-func (o *ShadowFieldSpec) SetHelpUrl(v string) {
-	o.HelpUrl = &v
+// SetDocsPath gets a reference to the given string and assigns it to the DocsPath field.
+func (o *ShadowFieldSpec) SetDocsPath(v string) {
+	o.DocsPath = &v
 }
 
 // GetDefaultBool returns the DefaultBool field value if set, zero value otherwise.
@@ -440,8 +440,8 @@ func (o ShadowFieldSpec) ToMap() (map[string]interface{}, error) {
 	if !IsNil(o.Help) {
 		toSerialize["help"] = o.Help
 	}
-	if !IsNil(o.HelpUrl) {
-		toSerialize["helpUrl"] = o.HelpUrl
+	if !IsNil(o.DocsPath) {
+		toSerialize["docsPath"] = o.DocsPath
 	}
 	if !IsNil(o.DefaultBool) {
 		toSerialize["defaultBool"] = o.DefaultBool

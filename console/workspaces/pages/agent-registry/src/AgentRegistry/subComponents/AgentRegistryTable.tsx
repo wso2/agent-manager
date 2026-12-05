@@ -39,7 +39,7 @@ import type {
   AgentRegistryEntry,
   AgentRegistryManagement,
 } from "@agent-management-platform/types";
-import { lastDeployedAt } from "../agentRegistryFilters";
+import { isDeployedByAgentManager, lastDeployedAt, NOT_APPLICABLE } from "../agentRegistryFilters";
 import { agentTypeText, shadowSourceText, useOpenAgent } from "./agentRow";
 import { UnknownOwnerLabel } from "./UnknownOwnerLabel";
 import { deleteAgentConfirmation } from "../../UnmanagedAgent/deleteConfirmation";
@@ -132,7 +132,7 @@ function ManagedRows({ orgId, agents }: { orgId: string; agents: AgentRegistryEn
               {/* External agents are never deployed by Agent Manager. */}
               <TimeText
                 value={lastDeployedAt(agent)}
-                empty={agent.hosting === "external" ? "—" : "Never"}
+                empty={isDeployedByAgentManager(agent) ? "Never" : NOT_APPLICABLE}
               />
             </ListingTable.Cell>
           </ListingTable.Row>

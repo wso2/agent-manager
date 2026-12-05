@@ -7254,15 +7254,15 @@ type ShadowEndpointSpec struct {
 // ShadowFieldSpec defines model for ShadowFieldSpec.
 type ShadowFieldSpec struct {
 	// Advanced An optional setting the console keeps behind an "Advanced configuration" button.
-	Advanced    *bool   `json:"advanced,omitempty"`
-	DefaultBool *bool   `json:"defaultBool,omitempty"`
-	Help        *string `json:"help,omitempty"`
+	Advanced    *bool `json:"advanced,omitempty"`
+	DefaultBool *bool `json:"defaultBool,omitempty"`
 
-	// HelpUrl A page of the platform's own documentation that says where to find the value, and the permissions it needs. Set only on the fields that take a credential or an ID from the platform.
-	HelpUrl *string             `json:"helpUrl,omitempty"`
-	Key     string              `json:"key"`
-	Kind    ShadowFieldSpecKind `json:"kind"`
-	Label   string              `json:"label"`
+	// DocsPath The docs site path of the guide section that says where to find the value and the permissions it needs, such as "/guides/shadow-agent-discovery/#openai"; append it to the docs site URL. Set only on the fields that take a credential or an ID from the platform.
+	DocsPath *string             `json:"docsPath,omitempty"`
+	Help     *string             `json:"help,omitempty"`
+	Key      string              `json:"key"`
+	Kind     ShadowFieldSpecKind `json:"kind"`
+	Label    string              `json:"label"`
 
 	// Option The checkbox that shows this field, if any; "!key" shows it while the checkbox is not ticked. A required field is required only while it is shown.
 	Option      *string `json:"option,omitempty"`
