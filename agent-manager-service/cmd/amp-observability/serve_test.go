@@ -82,7 +82,6 @@ func TestServeRefusals(t *testing.T) {
 		"no reader login":   {env: map[string]string{"MODULE_OBSERVABILITY_CLICKHOUSE_USER": ""}, want: "MODULE_OBSERVABILITY_CLICKHOUSE_USER"},
 		"half a cleaner":    {env: map[string]string{"MODULE_OBSERVABILITY_CLICKHOUSE_CLEANER_USER": "amp_cleaner"}, want: "MODULE_OBSERVABILITY_CLICKHOUSE_CLEANER_PASSWORD"},
 		"a wildcard origin": {env: map[string]string{"MODULE_OBSERVABILITY_QUERY_ALLOWED_ORIGINS": "*"}, want: "MODULE_OBSERVABILITY_QUERY_ALLOWED_ORIGINS"},
-		"no keys file":      {env: map[string]string{"MODULE_OBSERVABILITY_QUERY_KEYS_FILE": filepath.Join(dir, "missing.json")}, want: "keys file"},
 		"no heartbeat URL":  {env: map[string]string{"MODULE_OBSERVABILITY_QUERY_HEARTBEAT_URL": ""}, want: "MODULE_OBSERVABILITY_QUERY_HEARTBEAT_URL"},
 		"an http heartbeat URL": {
 			env: map[string]string{"MODULE_OBSERVABILITY_QUERY_HEARTBEAT_URL": "http://amp-api:9243/api/internal/v1/workloads/heartbeat"}, want: "https",
@@ -156,10 +155,9 @@ func TestServeWarnsOnceOfAnHTTPStore(t *testing.T) {
 		clearSettings(t)
 		t.Setenv("MODULE_OBSERVABILITY_CLICKHOUSE_URL", url)
 		t.Setenv("MODULE_OBSERVABILITY_CLICKHOUSE_USER", "amp_reader")
-		t.Setenv("MODULE_OBSERVABILITY_QUERY_KEYS_FILE", filepath.Join(t.TempDir(), "missing.json"))
 		var out bytes.Buffer
 		if err := run(context.Background(), []string{"serve"}, &out); err == nil {
-			t.Fatalf("%s: serve with no keys file started", url)
+			t.Fatalf("%s: serve with no heartbeat URL started", url)
 		}
 		if got := strings.Count(out.String(), warning); got != want {
 			t.Errorf("%s: the warning was logged %d times, want %d:\n%s", url, got, want, out.String())

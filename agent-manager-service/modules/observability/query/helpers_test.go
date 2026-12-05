@@ -17,7 +17,6 @@
 package query
 
 import (
-	"log/slog"
 	"path/filepath"
 	"testing"
 	"time"
@@ -33,7 +32,7 @@ func loadKeys(t *testing.T, signers ...querytest.Signer) (*Keys, string) {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "jwks.json")
 	querytest.WriteKeySet(t, path, signers...)
-	k, err := LoadKeys(path, slog.New(slog.DiscardHandler))
+	k, err := LoadKeys(path)
 	if err != nil {
 		t.Fatal(err)
 	}

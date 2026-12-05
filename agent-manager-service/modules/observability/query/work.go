@@ -129,7 +129,8 @@ func (d *Deleter) run(ctx context.Context, task obsproto.DeleteTask) bool {
 }
 
 // Reporter reports the store's health to the core: whether it answers, its
-// newest span of the last day, and how old the keys file is.
+// newest span of the last day, and how long ago the keys were last fetched
+// good.
 type Reporter struct {
 	session *Session
 	name    string
@@ -165,11 +166,11 @@ func (r *Reporter) Run(ctx context.Context) {
 }
 
 // report is the store's health now. A store error is reported as a code,
-// never its text. A keys file stamped ahead, by the writer's clock, is 0
-// seconds old.
+// never its text. The keys' age is from their last good fetch, or from start
+// before one.
 func (r *Reporter) report(ctx context.Context) obsproto.Report {
 	now := r.now()
-	rep := obsproto.Report{Store: r.name, KeysFileAgeSeconds: max(int64(now.Sub(r.keys.modTime()).Seconds()), 0)}
+	rep := obsproto.Report{Store: r.name, KeysFileAgeSeconds: max(int64(now.Sub(r.keys.checkedAt()).Seconds()), 0)}
 	reader, ok := r.traces.(store.NewestSpanReader)
 	if !ok {
 		return rep

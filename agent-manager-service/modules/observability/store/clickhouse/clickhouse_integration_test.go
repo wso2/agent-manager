@@ -706,7 +706,7 @@ func (e testEnv) queryService(t *testing.T) (core querytest.Signer, get func(pat
 	core = querytest.NewSigner(t, "k1")
 	path := filepath.Join(t.TempDir(), "jwks.json")
 	querytest.WriteKeySet(t, path, core)
-	keys, err := query.LoadKeys(path, slog.New(slog.DiscardHandler))
+	keys, err := query.LoadKeys(path)
 	if err != nil {
 		t.Fatal(err)
 	}

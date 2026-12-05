@@ -288,7 +288,7 @@ func TestObservabilityReadTokens(t *testing.T) {
 	require.Equal(t, http.StatusOK, code, string(jwks))
 	keysFile := filepath.Join(t.TempDir(), "jwks.json")
 	require.NoError(t, os.WriteFile(keysFile, jwks, 0o600))
-	keys, err := query.LoadKeys(keysFile, slog.New(slog.DiscardHandler))
+	keys, err := query.LoadKeys(keysFile)
 	require.NoError(t, err)
 	traces := memory.New()
 	at := time.Now().UTC().Add(-time.Hour).Truncate(time.Second)

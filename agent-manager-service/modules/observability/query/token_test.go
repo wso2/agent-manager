@@ -18,11 +18,9 @@ package query
 
 import (
 	"bytes"
-	"context"
 	"crypto/rand"
 	"crypto/rsa"
 	"encoding/base64"
-	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -188,12 +186,12 @@ func TestLoadKeysRefusesABadFile(t *testing.T) {
 		if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		_, err := LoadKeys(path, slog.New(slog.DiscardHandler))
+		_, err := LoadKeys(path)
 		if err == nil || strings.Contains(err.Error(), "secret-response-body") {
 			t.Errorf("%s: LoadKeys = %v, want a refusal that doesn't print the file", name, err)
 		}
 	}
-	if _, err := LoadKeys(filepath.Join(dir, "missing"), slog.New(slog.DiscardHandler)); err == nil {
+	if _, err := LoadKeys(filepath.Join(dir, "missing")); err == nil {
 		t.Error("a missing file: loaded")
 	}
 }
@@ -203,28 +201,6 @@ func jwkJSON(t *testing.T, s querytest.Signer, use string) string {
 	t.Helper()
 	j := s.JWK()
 	return `{"kty":"RSA","kid":"` + j["kid"] + `","use":"` + use + `","n":"` + j["n"] + `","e":"` + j["e"] + `"}`
-}
-
-// TestWatchPicksUpANewKeyAndKeepsTheLastGoodOnABadFile: a rotated keys file
-// is read within the interval; a bad one keeps the keys that were good.
-func TestWatchPicksUpANewKeyAndKeepsTheLastGoodOnABadFile(t *testing.T) {
-	old, rotated := querytest.NewSigner(t, "k1"), querytest.NewSigner(t, "k2")
-	keys, path := loadKeys(t, old)
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	go keys.Watch(ctx, 10*time.Millisecond)
-
-	querytest.WriteKeySet(t, path, old, rotated)
-	token := rotated.Sign(t, readToken("acme", "shop", "bot"))
-	waitFor(t, func() bool { _, err := keys.verify(token, testNow); return err == nil }, "the rotated key")
-
-	if err := os.WriteFile(path, []byte(`{"error":"cut off`), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	time.Sleep(100 * time.Millisecond)
-	if _, err := keys.verify(token, testNow); err != nil {
-		t.Errorf("after a bad keys file: %v, want the last good keys kept", err)
-	}
 }
 
 func waitFor(t *testing.T, ok func() bool, what string) {
