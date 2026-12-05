@@ -43,6 +43,9 @@ const (
 	ScopeTracesDelete = "traces.delete"
 	// ScopeHealthReport is observability-query's: it reports the store's health.
 	ScopeHealthReport = "health.report"
+	// ScopeKeysRead is observability-query's: it reads the core's public keys
+	// for the keys file.
+	ScopeKeysRead = "keys.read"
 )
 
 // The core's workload tokens, which read tokens are: observability-query
@@ -80,7 +83,7 @@ const (
 
 // The module's internal routes for observability-query, under the module's
 // internal root. The heartbeat response gives each as an absolute URL by its
-// endpoint name.
+// endpoint name. A core that predates an endpoint leaves it out.
 const (
 	EndpointLease  = "deletes-lease"
 	PathLease      = "/deletes/lease"
@@ -88,6 +91,10 @@ const (
 	PathDone       = "/deletes/done"
 	EndpointReport = "report"
 	PathReport     = "/report"
+	// EndpointKeys answers the core's public keys, a JWK Set, as the keys
+	// file holds them.
+	EndpointKeys = "keys"
+	PathKeys     = "/keys"
 )
 
 // MaxLease is the most delete tasks one lease returns.

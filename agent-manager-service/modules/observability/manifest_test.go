@@ -17,21 +17,34 @@
 package observability
 
 import (
+	"maps"
 	"slices"
 	"testing"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/obsproto"
 )
 
-// TestWorkloads: observability-query is the only workload; it is required
-// and holds only the scopes of its own calls, never traces.read.
+// TestWorkloads: observability-query is the only workload, so the only
+// holder of keys.read; it is required and holds only the scopes of its own
+// calls, never traces.read, and is told each of its endpoints.
 func TestWorkloads(t *testing.T) {
 	ws := (module{}).Manifest().Workloads
 	if len(ws) != 1 || ws[0].Name != QueryWorkload || !ws[0].Required {
 		t.Fatalf("workloads = %+v, want only observability-query, required", ws)
 	}
-	if !slices.Equal(ws[0].Scopes, []string{obsproto.ScopeTracesDelete, obsproto.ScopeHealthReport}) {
+	if !slices.Equal(ws[0].Scopes, []string{obsproto.ScopeTracesDelete, obsproto.ScopeHealthReport, obsproto.ScopeKeysRead}) {
 		t.Errorf("observability-query's scopes = %v", ws[0].Scopes)
+	}
+	endpoints := map[string]string{}
+	for _, e := range ws[0].Endpoints {
+		endpoints[e.Name] = e.Path
+	}
+	want := map[string]string{
+		obsproto.EndpointLease: obsproto.PathLease, obsproto.EndpointDone: obsproto.PathDone,
+		obsproto.EndpointReport: obsproto.PathReport, obsproto.EndpointKeys: obsproto.PathKeys,
+	}
+	if !maps.Equal(endpoints, want) {
+		t.Errorf("observability-query's endpoints = %v, want %v", endpoints, want)
 	}
 	if !slices.Equal(ws[0].Protocols, []string{obsproto.Protocol}) {
 		t.Errorf("observability-query speaks %v", ws[0].Protocols)
