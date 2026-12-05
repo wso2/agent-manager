@@ -137,6 +137,9 @@ jobs:
             test "$(jq -r '[.services["observability-query"].ports[].host_ip] | unique | join(",")' <<<"$cfg")" = 127.0.0.1
             test "$(jq -r '[.services["otel-collector"].ports[].host_ip] | unique | join(",")' <<<"$cfg")" = 127.0.0.1
             test "$(jq -r '.services.clickhouse.ports // [] | length' <<<"$cfg")" = 0
+            # Only the agent intake is published; the gateway intake's network is internal.
+            test "$(jq -r '[.services["otel-collector"].ports[].target] | join(",")' <<<"$cfg")" = 4318
+            test "$(jq -r '.networks["observability-gateway"].internal' <<<"$cfg")" = true
           done
         shell: bash
 
