@@ -154,30 +154,27 @@ func TestKeyFetchKeepsTheLastGoodKeys(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, tc := range map[string]struct {
-		breakIt func(f *fakeCore, served []byte, dir string)
+		breakIt func(t *testing.T, f *fakeCore, keys *Keys, served []byte)
 		want    string
 	}{
-		"module inactive": {func(f *fakeCore, _ []byte, _ string) { f.set(http.StatusOK, http.StatusUnauthorized) }, "amp-api refused the public key fetch"},
-		"an older amp-api": {func(f *fakeCore, served []byte, _ string) {
+		"module inactive": {func(_ *testing.T, f *fakeCore, _ *Keys, _ []byte) { f.set(http.StatusOK, http.StatusUnauthorized) }, "amp-api refused the public key fetch"},
+		"an older amp-api": {func(_ *testing.T, f *fakeCore, _ *Keys, served []byte) {
 			f.serve(served, map[string]string{obsproto.EndpointReport: f.srv.URL + "/report"})
 		}, "upgrade amp-api"},
-		"amp-api unreachable": {func(f *fakeCore, served []byte, _ string) {
+		"amp-api unreachable": {func(_ *testing.T, f *fakeCore, _ *Keys, served []byte) {
 			f.serve(served, map[string]string{obsproto.EndpointKeys: "https://127.0.0.1:1/keys"})
 		}, "fetching amp-api's public keys failed"},
-		"an error answer": {func(f *fakeCore, _ []byte, _ string) { f.set(http.StatusOK, http.StatusServiceUnavailable) }, "fetching amp-api's public keys failed"},
-		"not JSON":        {func(f *fakeCore, _ []byte, _ string) { f.serve([]byte("secret-body"), nil) }, "fetching amp-api's public keys failed"},
-		"no key":          {func(f *fakeCore, _ []byte, _ string) { f.serve([]byte(`{"keys":[]}`), nil) }, "hold no good key set"},
-		"a 1024-bit key": {func(f *fakeCore, _ []byte, _ string) {
+		"an error answer": {func(_ *testing.T, f *fakeCore, _ *Keys, _ []byte) {
+			f.set(http.StatusOK, http.StatusServiceUnavailable)
+		}, "fetching amp-api's public keys failed"},
+		"not JSON": {func(_ *testing.T, f *fakeCore, _ *Keys, _ []byte) { f.serve([]byte("secret-body"), nil) }, "fetching amp-api's public keys failed"},
+		"no key":   {func(_ *testing.T, f *fakeCore, _ *Keys, _ []byte) { f.serve([]byte(`{"keys":[]}`), nil) }, "hold no good key set"},
+		"a 1024-bit key": {func(t *testing.T, f *fakeCore, _ *Keys, _ []byte) {
 			f.serve(querytest.KeySet(t, querytest.Signer{Kid: "k2", Key: small}), nil)
 		}, "hold no good key set"},
-		"an unwritable folder": {func(_ *fakeCore, _ []byte, dir string) {
-			if os.Geteuid() == 0 {
-				t.Skip("root writes any folder")
-			}
-			if err := os.Chmod(dir, 0o500); err != nil {
-				t.Fatal(err)
-			}
-			t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+		// A file where the keys folder should be can't be written, even by root.
+		"an unwritable folder": {func(_ *testing.T, _ *fakeCore, keys *Keys, _ []byte) {
+			keys.path = filepath.Join(keys.path, "jwks.json")
 		}, "writing the keys file failed"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -189,7 +186,7 @@ func TestKeyFetchKeepsTheLastGoodKeys(t *testing.T) {
 			ctx := context.Background()
 			served := querytest.KeySet(t, old, rotated)
 			f.serve(served, nil)
-			tc.breakIt(f, served, filepath.Dir(path))
+			tc.breakIt(t, f, keys, served)
 			for range 3 {
 				_ = s.beat(ctx)
 				kf.Fetch(ctx)
@@ -212,7 +209,7 @@ func TestKeyFetchKeepsTheLastGoodKeys(t *testing.T) {
 
 			f.set(http.StatusOK, http.StatusOK)
 			f.serve(served, nil)
-			_ = os.Chmod(filepath.Dir(path), 0o700)
+			keys.path = path
 			for range 2 {
 				if err := s.beat(ctx); err != nil {
 					t.Fatal(err)
