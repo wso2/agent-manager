@@ -56,6 +56,17 @@ const (
 	TokenAudience = "amp-module:" + Module
 )
 
+// The AI Gateway controller's workload token, which the collector's gateway
+// intake accepts when it also carries ScopeSpansWrite.
+const (
+	// GatewayTokenAudience is the AI Gateway module's audience.
+	GatewayTokenAudience = "amp-module:ai-gateway"
+	// GatewayWorkload is the gateway controller's workload name.
+	GatewayWorkload = "gateway-controller"
+	// ScopeSpansWrite lets the gateway controller's token write gateway spans.
+	ScopeSpansWrite = "spans.write"
+)
+
 // UserSubject is a read token's subject: the signed-in principal it was
 // minted for, as user:<principal>.
 func UserSubject(principal string) string { return "user:" + principal }

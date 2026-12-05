@@ -25,6 +25,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -33,14 +34,15 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/config"
 	"github.com/wso2/agent-manager/agent-manager-service/internal/modhost"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
+	_ "github.com/wso2/agent-manager/agent-manager-service/modules/aigateway"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwperm"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/obsproto"
 	"github.com/wso2/agent-manager/agent-manager-service/services"
 )
 
-// TestObsprotoNamesTheCoresWorkloadTokens: the issuer, type and audience
-// observability-query checks are what the core's signer puts in a workload
-// token for this module.
-func TestObsprotoNamesTheCoresWorkloadTokens(t *testing.T) {
+// coreSigner is the core's workload token signer, with a key of its own.
+func coreSigner(t *testing.T) services.WorkloadTokenSigner {
+	t.Helper()
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {
 		t.Fatal(err)
@@ -71,6 +73,14 @@ func TestObsprotoNamesTheCoresWorkloadTokens(t *testing.T) {
 	if !ok {
 		t.Fatal("the core's token service signs no workload tokens")
 	}
+	return signer
+}
+
+// TestObsprotoNamesTheCoresWorkloadTokens: the issuer, type and audience
+// observability-query checks are what the core's signer puts in a workload
+// token for this module.
+func TestObsprotoNamesTheCoresWorkloadTokens(t *testing.T) {
+	signer := coreSigner(t)
 	raw, _, err := signer.IssueWorkload(modkit.Workload{
 		Module: obsproto.Module, Subject: obsproto.UserSubject("u1"), Scopes: []string{obsproto.ScopeTracesRead},
 	}, time.Minute)
@@ -90,6 +100,52 @@ func TestObsprotoNamesTheCoresWorkloadTokens(t *testing.T) {
 	}
 	if !slices.Contains(claims.Audience, obsproto.TokenAudience) {
 		t.Errorf("the core's aud = %v, want obsproto.TokenAudience %q in it", claims.Audience, obsproto.TokenAudience)
+	}
+}
+
+// TestObsprotoNamesTheGatewayControllersToken: the issuer, audience,
+// workload and claims the collector's gateway intake checks are what the
+// core's signer puts in the token of the AI Gateway's gateway controller.
+func TestObsprotoNamesTheGatewayControllersToken(t *testing.T) {
+	var spec *modkit.WorkloadSpec
+	for _, m := range modkit.Registered() {
+		if mf := m.Manifest(); mf.Name == gwperm.Module {
+			for i := range mf.Workloads {
+				if mf.Workloads[i].Name == obsproto.GatewayWorkload {
+					spec = &mf.Workloads[i]
+				}
+			}
+		}
+	}
+	if spec == nil {
+		t.Fatalf("the %s module declares no %s workload", gwperm.Module, obsproto.GatewayWorkload)
+	}
+	raw, _, err := coreSigner(t).IssueWorkload(modkit.Workload{
+		Module: gwperm.Module, Name: spec.Name, Subject: "gateway-1", OrgID: "org-1",
+		Scopes: append(slices.Clone(spec.Scopes), obsproto.ScopeSpansWrite),
+	}, time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	claims := jwt.MapClaims{}
+	if _, _, err := jwt.NewParser().ParseUnverified(raw, claims); err != nil {
+		t.Fatal(err)
+	}
+	if iss, _ := claims.GetIssuer(); iss != obsproto.TokenIssuer {
+		t.Errorf("the core's iss = %q, obsproto.TokenIssuer = %q", iss, obsproto.TokenIssuer)
+	}
+	if aud, _ := claims.GetAudience(); !slices.Equal(aud, []string{obsproto.GatewayTokenAudience}) {
+		t.Errorf("the core's aud = %v, obsproto.GatewayTokenAudience = %q", aud, obsproto.GatewayTokenAudience)
+	}
+	// The claims the intake reads: auth.claims.wl, .scope and .org_id.
+	if claims["wl"] != obsproto.GatewayWorkload {
+		t.Errorf("the core's wl = %v, obsproto.GatewayWorkload = %q", claims["wl"], obsproto.GatewayWorkload)
+	}
+	if scope, _ := claims["scope"].(string); !slices.Contains(strings.Split(scope, " "), obsproto.ScopeSpansWrite) {
+		t.Errorf("the core's scope = %v, want %q in it, space-separated", claims["scope"], obsproto.ScopeSpansWrite)
+	}
+	if claims["org_id"] != "org-1" {
+		t.Errorf("the core's org_id = %v, want org-1", claims["org_id"])
 	}
 }
 
