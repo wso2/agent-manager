@@ -38,6 +38,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"gopkg.in/yaml.v3"
 
+	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/obsproto"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/initfiles"
 )
 
@@ -357,7 +358,9 @@ func TestCollectorConfig(t *testing.T) {
 	}
 	// Sent at either level, every label the collector sets is deleted first,
 	// so a spoofed one is replaced from the key or, if the key lacks its
-	// claim, removed; no other label is deleted.
+	// claim, removed; so is the gateway mark, which only the gateway intake
+	// sets. No other label is deleted.
+	set = append(set, map[string]any{"key": "amp.span.source", "action": "delete"})
 	assert.Equal(t, set, dig(t, c, "processors", "resource/drop-identity", "attributes"))
 	assert.Equal(t, set, dig(t, c, "processors", "attributes/drop-identity", "actions"))
 	assert.NotContains(t, fmt.Sprint(set), "agent-manager/agent-version")
@@ -380,7 +383,97 @@ func TestCollectorConfig(t *testing.T) {
 		"processors": []any{"resource/drop-identity", "attributes/drop-identity", "resource/agent-key-identity", "filter/no-identity", "batch"},
 		"exporters":  []any{"store"},
 	}, dig(t, c, "service", "pipelines", "traces"))
-	assert.Equal(t, []any{"health_check", "oidc"}, dig(t, c, "service", "extensions"))
+	assert.Equal(t, []any{"health_check", "oidc", "oidc/gateway"}, dig(t, c, "service", "extensions"))
+}
+
+// collectorConfig is the collector config Write renders for testConfig, parsed.
+func collectorConfig(t *testing.T) map[string]any {
+	t.Helper()
+	dir := t.TempDir()
+	require.NoError(t, Write(testConfig(nil), dir))
+	var c map[string]any
+	require.NoError(t, yaml.Unmarshal([]byte(readFile(t, dir, filepath.Join(CollectorDir, CollectorConfigFile))), &c))
+	return c
+}
+
+// The gateway span's annotations, which name its agent.
+var annotations = []string{"agent-manager/project-uid", "agent-manager/agent-uid", "agent-manager/environment-uid"}
+
+// TestCollectorGatewayIntake: the gateway intake is OTLP/gRPC on 4319 with
+// its own authenticator, which accepts only the gateway controller's
+// workload token; its pipeline gates on the token's workload and scope,
+// takes the organization only from the token and the agent from the span's
+// annotations, keeps only allowed attributes and marks the span.
+func TestCollectorGatewayIntake(t *testing.T) {
+	c := collectorConfig(t)
+
+	assert.Equal(t, []any{map[string]any{
+		"issuer_url": obsproto.TokenIssuer, "audience": obsproto.GatewayTokenAudience, "public_keys_file": KeysFile,
+	}}, dig(t, c, "extensions", "oidc/gateway", "providers"))
+	assert.Equal(t, map[string]any{"grpc": map[string]any{
+		"endpoint": "0.0.0.0:4319", "auth": map[string]any{"authenticator": "oidc/gateway"}, "include_metadata": false,
+	}}, dig(t, c, "receivers", "otlp/gateway", "protocols"))
+
+	assert.Equal(t, []any{"otlp"}, dig(t, c, "service", "pipelines", "traces", "receivers"), "the agent intake takes no gateway span")
+	assert.Equal(t, map[string]any{
+		"receivers": []any{"otlp/gateway"},
+		"processors": []any{
+			"resource/drop-identity", "attributes/gateway-drop-identity", "resource/gateway-token", "filter/gateway-token",
+			"resource/gateway-org", "filter/gateway-span-name", "groupbyattrs/gateway", "filter/no-identity",
+			"transform/gateway-allow-list", "batch",
+		},
+		"exporters": []any{"store"},
+	}, dig(t, c, "service", "pipelines", "traces/gateway"))
+
+	// On each span, every label the agent intake deletes but the annotations.
+	var spanDrops []any
+	for _, a := range dig(t, c, "processors", "attributes/drop-identity", "actions").([]any) {
+		if !slices.Contains(annotations, a.(map[string]any)["key"].(string)) {
+			spanDrops = append(spanDrops, a)
+		}
+	}
+	assert.Equal(t, spanDrops, dig(t, c, "processors", "attributes/gateway-drop-identity", "actions"))
+	assert.Contains(t, fmt.Sprint(spanDrops), "amp.span.source")
+
+	// The copies are deleted before they are set, so a sender's value never
+	// stands in for a claim the token lacks, and deleted after the check.
+	assert.Equal(t, []any{
+		map[string]any{"key": "amp.gateway.wl", "action": "delete"},
+		map[string]any{"key": "amp.gateway.scope", "action": "delete"},
+		map[string]any{"key": "amp.gateway.wl", "from_context": "auth.claims.wl", "action": "upsert"},
+		map[string]any{"key": "amp.gateway.scope", "from_context": "auth.claims.scope", "action": "upsert"},
+	}, dig(t, c, "processors", "resource/gateway-token", "attributes"))
+	assert.Equal(t, []any{
+		map[string]any{"key": "amp.gateway.wl", "action": "delete"},
+		map[string]any{"key": "amp.gateway.scope", "action": "delete"},
+		map[string]any{"key": "agent-manager/org-id", "from_context": "auth.claims.org_id", "action": "upsert"},
+	}, dig(t, c, "processors", "resource/gateway-org", "attributes"))
+
+	assert.Equal(t, "propagate", dig(t, c, "processors", "filter/gateway-token", "error_mode"))
+	gate := dig(t, c, "processors", "filter/gateway-token", "traces", "resource").([]any)
+	require.Len(t, gate, 2)
+	assert.Equal(t, `attributes["amp.gateway.wl"] == nil or attributes["amp.gateway.wl"] != "`+obsproto.GatewayWorkload+`"`, gate[0])
+	scope := regexp.MustCompile(`^attributes\["amp\.gateway\.scope"\] == nil or not IsMatch\(attributes\["amp\.gateway\.scope"\], ("(?:[^"\\]|\\.)*")\)$`).FindStringSubmatch(gate[1].(string))
+	require.NotNil(t, scope, "scope condition %q", gate[1])
+	pattern, err := strconv.Unquote(scope[1])
+	require.NoError(t, err)
+	for s, want := range map[string]bool{
+		"spans.write": true, "gateways.connect spans.write": true, "spans.write gateways.connect": true, "a spans.write b": true,
+		"": false, "gateways.connect": false, "spans.writer": false, "xspans.write": false, "spansXwrite": false, "spans.write.all": false,
+	} {
+		assert.Equal(t, want, regexp.MustCompile(pattern).MatchString(s), "scope %q", s)
+	}
+
+	assert.Equal(t, []any{`name != "external_processing.process"`}, dig(t, c, "processors", "filter/gateway-span-name", "traces", "span"))
+	keys := make([]any, 0, len(annotations))
+	for _, a := range annotations {
+		keys = append(keys, a)
+	}
+	assert.Equal(t, keys, dig(t, c, "processors", "groupbyattrs/gateway", "keys"))
+	assert.Equal(t, []any{
+		`keep_keys(span.attributes, ["route_name", "api_name", "api_version", "api_context", "operation_path", "http.response.status_code", "terminal.reason", "terminal.error_id"])`,
+		`set(span.attributes["amp.span.source"], "gateway")`,
+	}, dig(t, c, "processors", "transform/gateway-allow-list", "trace_statements"))
 }
 
 func TestNoCollectorConfigWithoutAnExporter(t *testing.T) {

@@ -10,8 +10,9 @@
 # Signs in as admin, creates a project and an external agent and issues the
 # agent's key, as smoke.sh does. Then it checks that:
 #   - the collector's and observability-query's ports are published on
-#     127.0.0.1 only and the bundled ClickHouse's on no address; the
-#     collector shares no network with amp-api, and the key refresher and
+#     127.0.0.1 only and the bundled ClickHouse's and the collector's gateway
+#     intake (4319) on no address; the gateway intake's network is internal;
+#     the collector shares no network with amp-api, and the key refresher and
 #     observability-query share one only with amp-api;
 #   - amp-api and amp-init mount no data-plane folder and hold no store
 #     setting; observability-query never mounts amp-api's data, runs as 1000
@@ -25,7 +26,7 @@
 #     observability-query's, and amp-api serves no trace route;
 #   - a raw OTLP/HTTP span sent with the key is stored under the key's
 #     organization, project and agent, whatever the span itself claims, and
-#     is read back with a read token; a read token for another organization
+#     without the gateway mark it claims, and is read back with a read token; a read token for another organization
 #     reads none of it, and no token, a sign-in token or an agent key reads
 #     nothing;
 #   - `amp module health observability` shows observability-query connected,
@@ -35,6 +36,18 @@
 #   - the collector refuses (401) no key, a sign-in token, a tampered key,
 #     keys from other issuers or signed by another key, an expired key and a
 #     key with an unknown kid, and drops a span whose key names no agent;
+#   - at the gateway intake, sent over OTLP/gRPC from inside the collector's
+#     network namespace with tokens signed by amp-api's key: the gateway
+#     controller's token with spans.write, alone or with another scope, gets
+#     its external_processing.process span stored under the token's
+#     organization and the agent the span's annotations name, whatever it
+#     claims, marked as the gateway's and with only the allowed attributes;
+#     the batch's other spans are dropped; annotations naming another
+#     organization's agent store the span under the token's organization;
+#     a token for the AI Gateway with no workload, or without spans.write or
+#     with spans.writer, is accepted and its span dropped; and a read token,
+#     observability-query's heartbeat token, an agent key and no token are
+#     refused (gRPC status 16);
 #   - with amp-api stopped, the read token still reads; with
 #     observability-query stopped, the module is degraded;
 #   - no store password, credential or read token is in any container's logs.
@@ -53,8 +66,9 @@
 # --key-checks recreates amp-api with the compose files it was started with.
 # The admin password is AMP_ADMIN_PASSWORD if set, else the one amp-init
 # generated. Tokens, keys and the secrets the log check looks for stay in 0600
-# files in a temporary folder removed on exit, are sent with curl -H @file or
-# grep -f, and are never printed. Exits non-zero if any check fails.
+# files in a temporary folder removed on exit, are sent with curl -H @file,
+# grep -f or on a throwaway container's stdin, and are never printed. Exits
+# non-zero if any check fails.
 set -uo pipefail
 
 KEY_CHECKS=no
@@ -210,7 +224,8 @@ forge() {
 }
 
 # A span as an agent's own OpenTelemetry SDK sends it, claiming another
-# organization on its resource and on itself: TRACE SPAN [CLAIMED_AGENT_UID].
+# organization and the gateway mark on its resource and on itself: TRACE SPAN
+# [CLAIMED_AGENT_UID].
 span_json() {
   local now
   now=$(date +%s)
@@ -221,12 +236,14 @@ span_json() {
       resource: {attributes: ([
         attr("service.name"; "smoke-observability"),
         attr("agent-manager/org-id"; "spoofed-org"),
-        attr("agent-manager/agent-version"; "smoke-1.2.3")
+        attr("agent-manager/agent-version"; "smoke-1.2.3"),
+        attr("amp.span.source"; "gateway")
       ] + (if $agent == "" then [] else [attr("agent-manager/agent-uid"; $agent)] end))},
       scopeSpans: [{scope: {name: "smoke"}, spans: [{
         traceId: $trace, spanId: $span, name: "invoke_agent smoke", kind: 2,
         startTimeUnixNano: $start, endTimeUnixNano: $end,
-        attributes: [attr("agent-manager/org-id"; "spoofed-org"), attr("gen_ai.operation.name"; "invoke_agent")],
+        attributes: [attr("agent-manager/org-id"; "spoofed-org"), attr("amp.span.source"; "gateway"),
+          attr("gen_ai.operation.name"; "invoke_agent")],
         status: {code: 1}
       }]}]
     }]}'
@@ -244,6 +261,71 @@ read_query() {
   local auth=()
   [ "$1" != - ] && auth=(-H "@$1")
   curl -s -o "$BODY" -w '%{http_code}' ${auth[@]+"${auth[@]}"} "$QUERY$2"
+}
+# OTLP/gRPC for the gateway intake, built as protobuf in hex: a varint, a
+# length-delimited field (FIELD HEX), a string field (FIELD STRING), a fixed64
+# field (FIELD N) and string attributes (FIELD KEY VALUE...).
+hex() { printf '%s' "$1" | od -An -tx1 | tr -d ' \n'; }
+pb_varint() {
+  local n=$1 out=
+  while [ "$n" -ge 128 ]; do out+=$(printf '%02x' $(((n & 127) | 128))); n=$((n >> 7)); done
+  printf '%s%02x' "$out" "$n"
+}
+pb_len() { printf '%s%s%s' "$(pb_varint $((($1 << 3) | 2)))" "$(pb_varint $((${#2} / 2)))" "$2"; }
+pb_str() { pb_len "$1" "$(hex "$2")"; }
+pb_fixed64() {
+  local h i
+  h=$(printf '%016x' "$2")
+  printf '%02x' $((($1 << 3) | 1))
+  for i in 14 12 10 8 6 4 2 0; do printf '%s' "${h:$i:2}"; done
+}
+pb_attrs() {
+  local f=$1
+  shift
+  while [ $# -ge 2 ]; do pb_len "$f" "$(pb_str 1 "$1")$(pb_len 2 "$(pb_str 1 "$2")")"; shift 2; done
+}
+# A server span as the gateway's policy engine sends it: TRACE SPAN NAME
+# [KEY VALUE]...
+gw_span() {
+  local now
+  now=$(date +%s)
+  pb_len 2 "$(pb_len 1 "$1")$(pb_len 2 "$2")$(pb_str 5 "$3")3002$(pb_fixed64 7 $(((now - 1) * 1000000000)))$(pb_fixed64 8 $((now * 1000000000)))$(pb_attrs 9 "${@:4}")"
+}
+# A gateway call's spans, with the smoke agent's annotations: its
+# external_processing.process span SPAN, a phase's and a policy's. They and
+# the resource claim CLAIMED_ORG, another agent, the agent mark and a token
+# with spans.write, and carry a header and a body: TRACE SPAN CLAIMED_ORG.
+gw_request() {
+  local spans
+  spans=$(gw_span "$1" "$2" external_processing.process \
+    agent-manager/project-uid "$(claim project_uid)" agent-manager/agent-uid "$(claim component_uid)" \
+    agent-manager/environment-uid "$(claim environment_uid)" agent-manager/org-id "$3" amp.span.source agent \
+    route_name smoke-route api_name smoke-api api_version v1 api_context /smoke operation_path /chat/completions \
+    http.response.status_code 200 http.request.header.authorization smoke-secret-header request.body smoke-secret-body)
+  spans+=$(gw_span "$1" "$(openssl rand -hex 8)" external_processing.process_request_headers \
+    agent-manager/project-uid "$(claim project_uid)" agent-manager/agent-uid "$(claim component_uid)")
+  spans+=$(gw_span "$1" "$(openssl rand -hex 8)" policy.request.smoke \
+    agent-manager/project-uid "$(claim project_uid)" agent-manager/agent-uid "$(claim component_uid)")
+  pb_len 1 "$(pb_len 1 "$(pb_attrs 1 service.name policy-engine agent-manager/org-id "$3" \
+    agent-manager/agent-uid other-agent amp.span.source agent amp.gateway.wl gateway-controller \
+    amp.gateway.scope spans.write)")$(pb_len 2 "$(pb_len 1 "$(pb_str 1 policy-engine)")$spans")"
+}
+# Sends gw_request's spans to the gateway intake from inside the collector's
+# network namespace, the token read from stdin there; prints the gRPC status:
+# HEADER_FILE|- TRACE SPAN CLAIMED_ORG.
+send_gateway() {
+  local msg
+  msg=$(gw_request "$2" "$3" "$4")
+  { if [ "$1" != - ]; then cat "$1"; else echo; fi
+    # shellcheck disable=SC2059 # the format is only \xHH escapes
+    printf "$(printf '00%08x%s' $((${#msg} / 2)) "$msg" | sed 's/../\\x&/g')"
+  } | docker run -i --rm --network "container:$COLLECTOR_C" --entrypoint sh "$CURL_IMAGE" -c '
+    IFS= read -r auth
+    set -- -H "Content-Type: application/grpc" -H "TE: trailers"
+    [ -n "$auth" ] && set -- "$@" -H "$auth"
+    curl -s -m 10 --http2-prior-knowledge "$@" --data-binary @- -o /dev/null -D - \
+      http://127.0.0.1:4319/opentelemetry.proto.collector.trace.v1.TraceService/Export' |
+    tr -d '\r' | sed -n 's/^grpc-status: *//p' | tail -1
 }
 # Whether the agent's trace list, read with HEADER_FILE (the read token by
 # default), holds TRACE, waiting up to WAIT seconds: TRACE [WAIT [HEADER_FILE]].
@@ -317,6 +399,11 @@ else
 fi
 networks() { docker inspect -f '{{range $n, $_ := .NetworkSettings.Networks}}{{$n}} {{end}}' "$1" | tr ' ' '\n' | sed '/^$/d' | sort; }
 check collector-shares-no-network-with-api "" "$(comm -12 <(networks "$COLLECTOR_C") <(networks "$API_C") | tr '\n' ' ')"
+# The gateway intake is on no address, only on its internal network.
+GATEWAY_NET=${PROJECT}_observability-gateway
+check gateway-port-not-published "" "$(docker port "$COLLECTOR_C" 4319/tcp 2>/dev/null)"
+check collector-on-gateway-network yes "$(yes_no grep -qx "$GATEWAY_NET" <(networks "$COLLECTOR_C"))"
+check gateway-network-internal true "$(docker network inspect -f '{{.Internal}}' "$GATEWAY_NET" 2>/dev/null)"
 members() { # NETWORK...: the containers on them
   docker network inspect -f '{{range $id, $_ := .Containers}}{{$id}} {{end}}' "$@" | tr ' ' '\n' | sed '/^$/d' | cut -c1-12 | sort -u
 }
@@ -373,10 +460,11 @@ check schema-step-env-holds-no-password "" "$(docker inspect -f '{{range .Config
 check schema-step-settings-hold-no-password "" "$(grep -v '^#' <<<"$MIGRATE_SETTINGS" | cut -d: -f1 | grep -iE '(PASSWORD|SECRET|TOKEN)' | tr '\n' ' ')"
 check schema-step-settings-name-store yes "$(yes_no grep -q '^clickhouse.url: ' <<<"$MIGRATE_SETTINGS")"
 
-# Spans the collector dropped for lack of an org, project or agent, from its own metrics.
+# Spans filter/FILTER dropped, from the collector's own metrics: [FILTER], by
+# default no-identity, which drops spans with no org, project or agent.
 dropped() {
   in_collector http://127.0.0.1:8888/metrics |
-    awk '/^otelcol_processor_filter_spans_filtered\{filter="filter\/no-identity"\}/ { n = $2 } END { printf "%d", n }'
+    awk -v f="filter/${1:-no-identity}" '$1 == "otelcol_processor_filter_spans_filtered{filter=\"" f "\"}" { n = $2 } END { printf "%d", n }'
 }
 
 # --- The agent ---------------------------------------------------------------------
@@ -415,6 +503,7 @@ check span-agent-from-key "$(claim component_uid)" "$(res agent-manager/agent-ui
 check span-environment-from-key "$(claim environment_uid)" "$(res agent-manager/environment-uid)"
 check span-agent-version-kept smoke-1.2.3 "$(res agent-manager/agent-version)"
 check span-spoofed-org-gone no "$(yes_no grep -q spoofed-org "$BODY")"
+check span-gateway-mark-gone no "$(yes_no grep -q amp.span.source "$BODY")"
 # observability-query reads only with a read token.
 LIST="/traces?project=$P&agent=$AG&$WINDOW"
 check query-no-token 401 "$(read_query - "$LIST")"
@@ -494,6 +583,70 @@ check later-span-accepted 200 "$(send "$DIR/agent.h" "$LATER")"
 check later-span-stored yes "$(stored "$LATER")"
 check no-agent-span-dropped 1 "$(($(dropped) - before))"
 check no-agent-span-not-stored-under-claimed-agent no "$(stored "$NO_AGENT" 1)"
+
+# --- The gateway intake -------------------------------------------------------------
+# Workload tokens as the core signs them, with amp-api's key: the gateway
+# controller's for ORG with SCOPE, edited by JQ: OUT ORG SCOPE [JQ].
+gateway_token() {
+  mint "$1" "$READ_HEADER" "$(jq -cn --arg org "$2" --arg scope "$3" --argjson t "$(date +%s)" '{
+    iss: "agent-manager-service/workload", sub: "smoke-gateway", aud: ["amp-module:ai-gateway"],
+    jti: "smoke-gateway", iat: $t, nbf: $t, exp: ($t + 900),
+    mod: "ai-gateway", wl: "gateway-controller", inst: "smoke", org_id: $org, scope: $scope}' | jq -c "${4:-.}")"
+}
+span_attr() { jq -r --arg k "$1" '.attributes[$k] // empty' "$BODY"; }
+# Our gateway's call span, claiming the other organization: stored under the
+# token's organization and the agent its annotations name, marked, with only
+# the allowed attributes, and without the batch's phase and policy spans.
+gateway_token "$DIR/gateway.h" "$(claim org_id)" spans.write
+GT=$(openssl rand -hex 16)
+GS=$(openssl rand -hex 8)
+check gateway-span-accepted 0 "$(send_gateway "$DIR/gateway.h" "$GT" "$GS" "$ORG_B")"
+check gateway-span-stored-under-annotated-agent yes "$(stored "$GT")"
+check gateway-span-read 200 "$(read_query "$DIR/read.h" "/traces/$GT/spans/$GS")"
+check gateway-span-org-from-token "$(claim org_id)" "$(res agent-manager/org-id)"
+check gateway-span-project-from-annotation "$(claim project_uid)" "$(res agent-manager/project-uid)"
+check gateway-span-agent-from-annotation "$(claim component_uid)" "$(res agent-manager/agent-uid)"
+check gateway-span-environment-from-annotation "$(claim environment_uid)" "$(res agent-manager/environment-uid)"
+check gateway-span-marked gateway "$(span_attr amp.span.source)"
+check gateway-span-keeps-route smoke-route "$(span_attr route_name)"
+check gateway-span-allowed-attributes-only \
+  "amp.span.source api_context api_name api_version http.response.status_code operation_path route_name" \
+  "$(jq -r '.attributes | keys | join(" ")' "$BODY")"
+check gateway-span-holds-no-header-body-or-claim no "$(yes_no grep -Eq "smoke-secret|amp\.gateway\.|other-agent|$ORG_B" "$BODY")"
+check gateway-span-list 200 "$(read_query "$DIR/read.h" "/traces/$GT/spans?$WINDOW")"
+check gateway-only-call-span-stored external_processing.process "$(jq -r '[.spans[].spanName] | join(" ")' "$BODY")"
+gateway_token "$DIR/gateway-2.h" "$(claim org_id)" "gateways.connect spans.write"
+T=$(openssl rand -hex 16)
+check gateway-second-scope-accepted 0 "$(send_gateway "$DIR/gateway-2.h" "$T" "$(openssl rand -hex 8)" "$ORG_B")"
+check gateway-second-scope-stored yes "$(stored "$T")"
+# Another organization's gateway whose route names our agent, claiming our
+# organization: the span is that organization's.
+gateway_token "$DIR/gateway-b.h" "$ORG_B" spans.write
+T=$(openssl rand -hex 16)
+check gateway-other-org-accepted 0 "$(send_gateway "$DIR/gateway-b.h" "$T" "$(openssl rand -hex 8)" "$(claim org_id)")"
+check gateway-other-org-stored-under-token-org yes "$(stored "$T" 30 "$DIR/read-b.h")"
+check gateway-other-org-not-ours no "$(stored "$T" 1)"
+# Tokens for the AI Gateway that aren't the controller's with spans.write:
+# accepted, and their three spans each dropped. The spans claim a workload
+# and scope that would pass.
+before=$(dropped gateway-token)
+for tc in 'no-workload:del(.wl)' 'no-spans-write:.scope = "gateways.connect"' 'spans-writer:.scope = "gateways.connect spans.writer"'; do
+  gateway_token "$DIR/gateway-x.h" "$(claim org_id)" spans.write "${tc#*:}"
+  T=$(openssl rand -hex 16)
+  check "gateway-${tc%%:*}-accepted" 0 "$(send_gateway "$DIR/gateway-x.h" "$T" "$(openssl rand -hex 8)" "$ORG_B")"
+  check "gateway-${tc%%:*}-not-stored" no "$(stored "$T" 1)"
+done
+check gateway-token-gate-dropped 9 "$(($(dropped gateway-token) - before))"
+# Refused: a read token, observability-query's heartbeat token, an agent key and no token.
+mint "$DIR/heartbeat.h" "$READ_HEADER" "$(jq -cn --argjson t "$(date +%s)" '{
+  iss: "agent-manager-service/workload", sub: "observability-query", aud: ["amp-module:observability"],
+  jti: "smoke-heartbeat", iat: $t, nbf: $t, exp: ($t + 900),
+  mod: "observability", wl: "observability-query", inst: "smoke", scope: "traces.delete health.report"}')"
+for tc in read-token:read.h heartbeat-token:heartbeat.h agent-key:agent.h no-token:-; do
+  h=${tc#*:}
+  [ "$h" != - ] && h=$DIR/$h
+  check "gateway-${tc%%:*}-refused" 16 "$(send_gateway "$h" "$(openssl rand -hex 16)" "$(openssl rand -hex 8)" "$(claim org_id)")"
+done
 
 # --- amp-api down: reads go on ------------------------------------------------------------
 echo "== stopping amp-api"

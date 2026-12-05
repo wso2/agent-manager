@@ -1,12 +1,12 @@
 # The observability data plane, against your own ClickHouse: the OTel
-# collector receives agents' spans and writes them to the trace store, and
-# observability-query serves them to read tokens. amp-api keeps only the
-# control part: it tells agents where to send spans, mints read tokens and
-# queues a deleted agent's span deletes, and never opens the trace store. For
-# development, `make up-observability` and `make dev-up-observability` add
-# docker-compose.observability-clickhouse.yml, a bundled ClickHouse, unless
-# .env names your own or they run with STORE=own. Everything here is in the
-# observability profile.
+# collector receives agents' and AI gateways' spans and writes them to the
+# trace store, and observability-query serves them to read tokens. amp-api
+# keeps only the control part: it tells agents where to send spans, mints
+# read tokens and queues a deleted agent's span deletes, and never opens the
+# trace store. For development, `make up-observability` and
+# `make dev-up-observability` add docker-compose.observability-clickhouse.yml,
+# a bundled ClickHouse, unless .env names your own or they run with
+# STORE=own. Everything here is in the observability profile.
 #
 # observability-init runs `amp-observability init`, which writes each
 # reader's files into a folder of its own; each folder is a volume that only
@@ -179,7 +179,9 @@ services:
   # Checks each agent key against the keys file and writes spans as the
   # writer login; its config and password are in its own folder. Agents send
   # spans to its OTLP/HTTP port, on 127.0.0.1 only (AMP_OTLP_PORT, 4318 by
-  # default).
+  # default). AI gateways send theirs, with the gateway controller's workload
+  # token, to its OTLP/gRPC port 4319 on the observability-gateway network,
+  # which is never published.
   otel-collector:
     image: otel/opentelemetry-collector-contrib:0.166.0
     profiles: [observability]
@@ -193,7 +195,7 @@ services:
         condition: service_healthy
       observability-migrate:
         condition: service_completed_successfully
-    networks: [observability-otlp]
+    networks: [observability-otlp, observability-gateway]
     restart: unless-stopped
 
 volumes:
@@ -222,3 +224,7 @@ networks:
   # The collector alone, for its published port and its route out to your own
   # ClickHouse.
   observability-otlp: {}
+  # The collector's gateway intake (4319) and the gateways that send to it.
+  # Internal.
+  observability-gateway:
+    internal: true

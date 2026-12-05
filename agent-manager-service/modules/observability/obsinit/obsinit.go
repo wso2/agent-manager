@@ -29,12 +29,14 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"text/template"
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/obsproto"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/initfiles"
 )
 
@@ -253,6 +255,7 @@ func render(name, text string, data any) ([]byte, error) {
 	tmpl, err := template.New(name).Option("missingkey=error").Funcs(template.FuncMap{
 		"q": initfiles.Quote, "shq": shellQuote, "indent": indent, "labelClaims": labelClaims,
 		"keysFile": func() string { return KeysFile },
+		"gateway":  func() gatewayToken { return gatewayTokenSpec },
 	}).Parse(text)
 	if err != nil {
 		return nil, err
@@ -262,6 +265,17 @@ func render(name, text string, data any) ([]byte, error) {
 		return nil, fmt.Errorf("render %s: %w", name, err)
 	}
 	return buf.Bytes(), nil
+}
+
+// gatewayToken is the token the collector's gateway intake accepts: a
+// workload token of Issuer for Audience, from Workload, with a scope that
+// ScopePattern matches.
+type gatewayToken struct{ Issuer, Audience, Workload, ScopePattern string }
+
+// gatewayTokenSpec is the gateway controller's token with the spans.write scope.
+var gatewayTokenSpec = gatewayToken{
+	Issuer: obsproto.TokenIssuer, Audience: obsproto.GatewayTokenAudience, Workload: obsproto.GatewayWorkload,
+	ScopePattern: "(^| )" + regexp.QuoteMeta(obsproto.ScopeSpansWrite) + "( |$)",
 }
 
 // shellQuote quotes s as one POSIX shell word.
