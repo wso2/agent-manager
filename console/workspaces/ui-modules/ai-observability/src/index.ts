@@ -72,7 +72,7 @@ export const aiObservabilityModule: UIModuleManifest = {
       {
         title: "Start the stack",
         description:
-          "Starts the collector, observability-query and the key refresher (amp-observability).",
+          "Starts the collector and observability-query (amp-observability).",
         command: "docker compose up -d --wait",
       },
     ],

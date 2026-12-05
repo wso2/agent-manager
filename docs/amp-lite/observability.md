@@ -3,10 +3,9 @@
 The observability module stores your agents' traces and shows them in the console. It is split the way the AI Gateway is: Agent Manager keeps only the control part, and everything that touches span content runs outside it, in the observability data plane.
 
 - **The control part**, in `amp-api`: it tells agents where to send spans and the console where to read them (`GET /m/observability/setup`), mints short-lived read tokens for one agent's traces (`POST /m/observability/read-token`), and queues a deleted agent's span delete. It never opens the trace store and holds none of its passwords.
-- **The data plane**, from the `amp-observability` image and two stock images:
+- **The data plane**, from the `amp-observability` image and the OTel collector's:
   - the **OTel collector** receives spans over OTLP/HTTP, checks each agent key itself and writes the spans to the trace store;
-  - **observability-query** serves traces to read tokens, checked against Agent Manager's public keys, deletes a deleted agent's spans and reports the store's health;
-  - the **key refresher** copies Agent Manager's public keys into the keys file the collector and observability-query read;
+  - **observability-query** serves traces to read tokens, checked against Agent Manager's public keys, keeps those keys in the keys file the collector reads, deletes a deleted agent's spans and reports the store's health;
   - `amp-observability init` writes each container's files, and `amp-observability migrate` applies the trace store's schema.
 
 The trace store is ClickHouse. There are two ways to run it:
@@ -30,18 +29,17 @@ Both add [`docker-compose.observability.yml`](../../deployments/standalone/docke
 | `observability-init` | Runs `amp-observability init`: writes each reader's passwords, settings and files into a volume only that reader mounts, then exits |
 | `observability-migrate` | Applies the trace schema as the migrator login, then exits |
 | `observability-credential` | Mints observability-query's workload credential into a volume only observability-query reads, then exits; a credential already there is kept while `amp-api` still holds it, and replaced when it doesn't (after a database reset, for example) |
-| `observability-query` | Serves traces to read tokens on `http://localhost:9098` (`AMP_QUERY_PORT`, on `127.0.0.1` only) |
-| `otel-collector` | Receives spans over OTLP/HTTP on `http://localhost:4318` (`AMP_OTLP_PORT`, on `127.0.0.1` only) |
-| `key-refresher` | Copies Agent Manager's public keys into the keys file every 5 minutes |
+| `observability-query` | Serves traces to read tokens on `http://localhost:9098` (`AMP_QUERY_PORT`, on `127.0.0.1` only), and fetches Agent Manager's public keys after each heartbeat into the keys file |
+| `otel-collector` | Receives spans over OTLP/HTTP on `http://localhost:4318` (`AMP_OTLP_PORT`, on `127.0.0.1` only); starts once observability-query holds the keys |
 | `clickhouse` | The bundled trace store, on internal networks only |
 
 `observability-init` runs on every start and keeps what an earlier run generated, so the passwords stay valid. Running containers keep the files they started with: after changing a setting, run `make down`, then the command you started with, with the same options (for example `make up-observability STORE=own`). The bundled ClickHouse needs Docker Engine 26 or later (it mounts one file of a volume with `subpath`).
 
-`make smoke-observability` checks a running stack; `make smoke-observability KEY_CHECKS=1` also checks the key refresher (about 9 minutes; it stops and recreates `amp-api`). With your own ClickHouse, `STORE_CONTAINER=<its container>` lets it count spans there with `clickhouse-client` as that container's default user; otherwise it skips those checks.
+`make smoke-observability` checks a running stack; `make smoke-observability KEY_CHECKS=1` also checks the keys with `amp-api` down and through a signing key rotation (about 3 minutes; it stops and recreates `amp-api`). With your own ClickHouse, `STORE_CONTAINER=<its container>` lets it count spans there with `clickhouse-client` as that container's default user; otherwise it skips those checks.
 
 ## Real installs
 
-Run the release bundle against your own ClickHouse. The bundle ships `docker-compose.observability.yml` and the `amp-observability` image reference, but not the bundled ClickHouse. Use an `https://` URL: TLS is verified for https URLs; an http store or keys URL sends data unencrypted, so use http only on a private network, such as the bundled ClickHouse's. `init`, `migrate` and observability-query each log a warning when the store's URL is http, and `init` when the keys URL is. From the bundle's `standalone` folder:
+Run the release bundle against your own ClickHouse. The bundle ships `docker-compose.observability.yml` and the `amp-observability` image reference, but not the bundled ClickHouse. Use an `https://` URL: TLS is verified for https URLs; an http store URL sends data unencrypted, so use http only on a private network, such as the bundled ClickHouse's. `init`, `migrate` and observability-query each log a warning when the store's URL is http. From the bundle's `standalone` folder:
 
 1. Declare the stack once in `.env`:
 
@@ -76,18 +74,19 @@ Run the release bundle against your own ClickHouse. The bundle ships `docker-com
    docker compose up -d --wait
    ```
 
+A stack that ran the `key-refresher` container before starts as it is: `observability-init` gives the keys folder and file to observability-query's user, and observability-query uses the keys file already there. Add `--remove-orphans` to step 4 once to remove the old container; `docker volume rm <project>_observability-refresher-files` removes its volume. `MODULE_OBSERVABILITY_REFRESHER_JWKS_URL` is no longer read: `amp-observability` logs a warning when it is set and ignores it.
+
 Each password is generated once and kept in its reader's volume, so the SQL stays valid across restarts. Print and apply the SQL again (step 3) before restarting when a password file was deleted, since a new one is generated, and after changing `MODULE_OBSERVABILITY_CLICKHOUSE_DATABASE`, since the SQL grants on that database. Then redo any `HOST` edits (below): the printed SQL resets them.
 
 Each login logs in only from loopback or a private network (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `fc00::/7`). A ClickHouse on another network may see the stack's public address instead (behind NAT, for example) and refuse every login. Then change the `HOST` list of each `CREATE USER` in your copy of the SQL to the address it sees, such as `HOST IP '203.0.113.7'`, before applying it. The printed SQL uses `OR REPLACE`, so applying it again resets the hosts: keep your edited copy and apply that instead.
 
-The collector, `observability-migrate` and `observability-query` reach your ClickHouse through networks of their own with a route out. The collector shares no network with `amp-api`; the key refresher and observability-query each share one internal network with `amp-api` alone.
+The collector, `observability-migrate` and `observability-query` reach your ClickHouse through networks of their own with a route out. The collector shares no network with `amp-api`; observability-query shares one internal network with `amp-api` alone.
 
 ### The data plane on another host
 
 The data plane can run apart from Agent Manager. Give it:
 
-- `query.heartbeat-url`: `amp-api`'s internal port as the data plane reaches it, `https://<amp-host>:9243/api/internal/v1/workloads/heartbeat`;
-- `refresher.jwks-url`: `https://<amp-host>/auth/external/jwks.json`, Agent Manager's public keys;
+- `query.heartbeat-url`: `amp-api`'s internal port as the data plane reaches it, `https://<amp-host>:9243/api/internal/v1/workloads/heartbeat`; observability-query fetches Agent Manager's public keys there too, over its heartbeat session;
 - `query.credential-file`: a credential minted on Agent Manager's side with `amp module credential observability observability-query --out FILE`, copied as a `0600` file owned by observability-query's user;
 - a real certificate on `amp-api`'s internal port, one the data plane trusts for `<amp-host>`, with `query.core-insecure-skip-verify` left off ([TLS to amp-api's internal port](#tls-to-amp-apis-internal-port)).
 
@@ -181,7 +180,9 @@ observability-query answers browsers only from the origins in `query.allowed-ori
 
 ## How the key is checked
 
-- `amp-api` publishes Agent Manager's public keys at `/auth/external/jwks.json`. The key refresher fetches them when it starts and then every 5 minutes, as the AI Gateway does, and replaces the keys file only with a key set that holds a key; otherwise it keeps the last file and logs one line. The collector and observability-query reload the file when it changes. Neither fetches keys itself, so no request to them makes them call `amp-api`.
+- `amp-api` publishes Agent Manager's public keys at `/auth/external/jwks.json`, where the AI Gateway fetches them. observability-query fetches the same key set over its heartbeat session, after each heartbeat (every 10 seconds), with a token only it holds (scope `keys.read`). It replaces the keys file (`/amp/keys/jwks.json`, a JWK Set), by rename, only when the set changed and holds an RSA signing key of at least 2048 bits; otherwise, such as while `amp-api` is down, the module is disabled or `amp-api` is too old to serve the keys this way, it keeps the last good file and logs once. The collector reloads the file when it changes.
+- observability-query starts from the keys file it wrote before, so it and the collector restart and serve while `amp-api` is down. With no keys file, as on a first start, observability-query waits for `amp-api`'s keys before it listens, and the collector starts only once it does.
+- Neither the collector nor observability-query fetches keys because of a request, so no request to them makes them call `amp-api`.
 - A key is accepted when one of those public keys verifies its signature (the collector tries each; it doesn't pick one by `kid`), its issuer is exactly `collector.agent-key-issuer` (`agent-manager-service`, which must match the core's `JWT_SIGNING_ISSUER`), and it hasn't expired. The audience isn't checked. Anything else, such as a sign-in token or a read token, gets 401.
 - The span's organization, project, agent and environment come only from the key. The collector deletes those labels (`agent-manager/org-id`, `project-uid`, `agent-uid`, `environment-uid`, `organization`, `project`, `agent`) wherever the sender set them, on the resource and on each span, and drops spans whose key names no organization, project or agent. Other `agent-manager/*` attributes, such as `agent-manager/agent-version`, are kept. observability-query scopes reads by `agent-manager/org-id`, `project-uid`, `agent-uid` and `environment-uid` as stored, so whatever writes spans to the trace store, this collector or a gateway in its place, must set them from the verified key and drop what the sender set.
 - The collector never logs request headers and caps a request at 20 MiB.
@@ -198,9 +199,9 @@ Do it in this order, so the collector and observability-query always know the ke
    ```
 
    Add `{"kid": "key-2", "algorithm": "RS256", "publicKeyPath": "public-key-2.pem"}` to `keys` in `public-keys-config.json` there, then `docker compose restart amp-api`.
-2. Wait 5 minutes for the key refresher, or fetch now with `docker compose restart key-refresher`.
+2. Wait for observability-query's next heartbeat (10 seconds) to write the new key into the keys file: `docker compose exec observability-query cat /amp/keys/jwks.json` lists `key-2`.
 3. Sign new keys with it: set `jwt.signing_private_key_path: /var/lib/agent-manager/secrets/jwt/private-key-2.pem` and `jwt.signing_active_key_id: key-2` in `amp.yaml`, and restart `amp-api`.
-4. When keys signed by the old key should stop working (agent keys last 90 days by default), remove the old entry from `public-keys-config.json` and restart `amp-api`. The collector and observability-query refuse them after the key refresher's next fetch, or at once after `docker compose restart key-refresher`.
+4. When keys signed by the old key should stop working (agent keys last 90 days by default), remove the old entry from `public-keys-config.json` and restart `amp-api`. The collector and observability-query refuse them after observability-query's next heartbeat.
 
 ## Deleted agents
 
@@ -208,11 +209,11 @@ Deleting an agent queues a delete of its spans in Agent Manager's database: the 
 
 ## Health
 
-`amp module health observability` is degraded while no observability-query is connected. The collector and the key refresher send no heartbeat, so they aren't listed as workloads; the detail names them from observability-query's last report, the collector by its newest span (`"otel-collector": "newest span 12 s ago"`) and the key refresher by the keys file's age (`"key-refresher": "keys file 3 min old"`), or says there is no report yet. The rest of the detail is that report, sent every 30 seconds: the store, whether it answered, its newest span of the last day and how old the keys file is, with a note when the report or the keys file is stale, or when no span arrived for a day. Reports hold aggregates only, never span content or a store's error text.
+`amp module health observability` is degraded while no observability-query is connected. The collector sends no heartbeat, so it isn't listed as a workload; the detail names it from observability-query's last report by its newest span (`"otel-collector": "newest span 12 s ago"`), says when observability-query last fetched Agent Manager's public keys and found them good (`"keys": "fetched 4 s ago"`), or says there is no report yet. The rest of the detail is that report, sent every 30 seconds: the store, whether it answered, its newest span of the last day and how long ago the keys were last fetched (`keysFileAgeSeconds`), with a note when the report is stale, when the keys weren't fetched in the last minute, or when no span arrived for a day. The keys file itself is rewritten only when the keys change, so its age says nothing about whether the fetches work. Reports hold aggregates only, never span content or a store's error text.
 
 ## TLS to amp-api's internal port
 
-observability-query reaches `amp-api`'s internal port (`9243`) over HTTPS only, for its heartbeats, delete leases and reports, and refuses an `http://` heartbeat URL. It checks `amp-api`'s certificate against the system's trust store and the host the heartbeat URL names, unless `query.core-insecure-skip-verify` is `true`.
+observability-query reaches `amp-api`'s internal port (`9243`) over HTTPS only, for its heartbeats, key fetches, delete leases and reports, and refuses an `http://` heartbeat URL. It checks `amp-api`'s certificate against the system's trust store and the host the heartbeat URL names, unless `query.core-insecure-skip-verify` is `true`.
 
 `amp-api` makes its own internal certificate, self-signed for `localhost`. So the Compose overlay sets `MODULE_OBSERVABILITY_QUERY_CORE_INSECURE_SKIP_VERIFY` on observability-query to `true` unless `.env` sets it, and skips the check, as the AI Gateway does; observability-query logs a warning once at start when it skips it. The traffic stays encrypted, but observability-query can't tell `amp-api` from another server at that address.
 
@@ -231,12 +232,12 @@ The collector and observability-query listen on `127.0.0.1` only. Before agents 
 ## Accepted gaps
 
 - Expiry is checked with no clock leeway: a 90-day key can be refused up to 30 seconds early when the clocks differ.
-- While `amp-api` is down, the collector and observability-query keep the last keys they got: spans are accepted, and reads go on with read tokens minted before, until they expire.
-- A key removed from the core stops working within 5 minutes of `amp-api` serving the new list, as with the AI Gateway; a new signing key must be added at least 5 minutes before keys are signed with it (step 2 above).
+- While `amp-api` is down, the collector and observability-query keep the last keys they got, and restart with them: spans are accepted, and reads go on with read tokens minted before, until they expire.
+- A key removed from the core stops working within a heartbeat (about 10 seconds) of `amp-api` serving the new list; a new signing key must be in the keys file before keys are signed with it (step 2 above).
 - A read token works until it expires (15 minutes), even after the user loses access to the agent.
 - A deleted agent's key works until it expires; spans it sends after the delete are kept until the TTL removes them; nobody can read them, since no read token names a deleted agent.
 - In the Compose stack, observability-query doesn't check `amp-api`'s internal certificate unless `.env` turns the check on ([TLS to amp-api's internal port](#tls-to-amp-apis-internal-port)).
-- Disabling or uninstalling the module stops new read tokens and delete tasks, but the collector keeps storing spans sent with valid agent keys while it runs: it checks keys on its own, and `amp-api` never calls the data plane. To stop ingest, stop the data plane (see [Turn it off](#turn-it-off)).
+- Disabling or uninstalling the module stops new read tokens and delete tasks, but the collector keeps storing spans sent with valid agent keys while it runs: it checks keys on its own against the last keys file observability-query wrote, and `amp-api` never calls the data plane. To stop ingest, stop the data plane (see [Turn it off](#turn-it-off)).
 
 ## The trace store
 
