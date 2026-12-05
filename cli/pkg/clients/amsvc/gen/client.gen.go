@@ -1154,6 +1154,11 @@ type ClientInterface interface {
 
 	CreateShadowConnection(ctx context.Context, orgName string, body CreateShadowConnectionJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// TestShadowConnectionDraftWithBody request with any body
+	TestShadowConnectionDraftWithBody(ctx context.Context, orgName string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	TestShadowConnectionDraft(ctx context.Context, orgName string, body TestShadowConnectionDraftJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// DeleteShadowConnection request
 	DeleteShadowConnection(ctx context.Context, orgName string, connectionId openapi_types.UUID, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -5892,6 +5897,30 @@ func (c *Client) CreateShadowConnectionWithBody(ctx context.Context, orgName str
 
 func (c *Client) CreateShadowConnection(ctx context.Context, orgName string, body CreateShadowConnectionJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewCreateShadowConnectionRequest(c.Server, orgName, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) TestShadowConnectionDraftWithBody(ctx context.Context, orgName string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewTestShadowConnectionDraftRequestWithBody(c.Server, orgName, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) TestShadowConnectionDraft(ctx context.Context, orgName string, body TestShadowConnectionDraftJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewTestShadowConnectionDraftRequest(c.Server, orgName, body)
 	if err != nil {
 		return nil, err
 	}
@@ -23098,6 +23127,53 @@ func NewCreateShadowConnectionRequestWithBody(server string, orgName string, con
 	return req, nil
 }
 
+// NewTestShadowConnectionDraftRequest calls the generic TestShadowConnectionDraft builder with application/json body
+func NewTestShadowConnectionDraftRequest(server string, orgName string, body TestShadowConnectionDraftJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewTestShadowConnectionDraftRequestWithBody(server, orgName, "application/json", bodyReader)
+}
+
+// NewTestShadowConnectionDraftRequestWithBody generates requests for TestShadowConnectionDraft with any type of body
+func NewTestShadowConnectionDraftRequestWithBody(server string, orgName string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "orgName", orgName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/orgs/%s/shadow-agents/connections/test", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("POST", queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
 // NewDeleteShadowConnectionRequest generates requests for DeleteShadowConnection
 func NewDeleteShadowConnectionRequest(server string, orgName string, connectionId openapi_types.UUID) (*http.Request, error) {
 	var err error
@@ -25443,6 +25519,11 @@ type ClientWithResponsesInterface interface {
 	CreateShadowConnectionWithBodyWithResponse(ctx context.Context, orgName string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateShadowConnectionResp, error)
 
 	CreateShadowConnectionWithResponse(ctx context.Context, orgName string, body CreateShadowConnectionJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateShadowConnectionResp, error)
+
+	// TestShadowConnectionDraftWithBodyWithResponse request with any body
+	TestShadowConnectionDraftWithBodyWithResponse(ctx context.Context, orgName string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*TestShadowConnectionDraftResp, error)
+
+	TestShadowConnectionDraftWithResponse(ctx context.Context, orgName string, body TestShadowConnectionDraftJSONRequestBody, reqEditors ...RequestEditorFn) (*TestShadowConnectionDraftResp, error)
 
 	// DeleteShadowConnectionWithResponse request
 	DeleteShadowConnectionWithResponse(ctx context.Context, orgName string, connectionId openapi_types.UUID, reqEditors ...RequestEditorFn) (*DeleteShadowConnectionResp, error)
@@ -32714,6 +32795,31 @@ func (r CreateShadowConnectionResp) StatusCode() int {
 	return 0
 }
 
+type TestShadowConnectionDraftResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *ShadowConnectionTest
+	JSON400      *ErrorResponse
+	JSON404      *ErrorResponse
+	JSON500      *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r TestShadowConnectionDraftResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r TestShadowConnectionDraftResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
 type DeleteShadowConnectionResp struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -36718,6 +36824,23 @@ func (c *ClientWithResponses) CreateShadowConnectionWithResponse(ctx context.Con
 		return nil, err
 	}
 	return ParseCreateShadowConnectionResp(rsp)
+}
+
+// TestShadowConnectionDraftWithBodyWithResponse request with arbitrary body returning *TestShadowConnectionDraftResp
+func (c *ClientWithResponses) TestShadowConnectionDraftWithBodyWithResponse(ctx context.Context, orgName string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*TestShadowConnectionDraftResp, error) {
+	rsp, err := c.TestShadowConnectionDraftWithBody(ctx, orgName, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseTestShadowConnectionDraftResp(rsp)
+}
+
+func (c *ClientWithResponses) TestShadowConnectionDraftWithResponse(ctx context.Context, orgName string, body TestShadowConnectionDraftJSONRequestBody, reqEditors ...RequestEditorFn) (*TestShadowConnectionDraftResp, error) {
+	rsp, err := c.TestShadowConnectionDraft(ctx, orgName, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseTestShadowConnectionDraftResp(rsp)
 }
 
 // DeleteShadowConnectionWithResponse request returning *DeleteShadowConnectionResp
@@ -50270,6 +50393,53 @@ func ParseCreateShadowConnectionResp(rsp *http.Response) (*CreateShadowConnectio
 			return nil, err
 		}
 		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseTestShadowConnectionDraftResp parses an HTTP response from a TestShadowConnectionDraftWithResponse call
+func ParseTestShadowConnectionDraftResp(rsp *http.Response) (*TestShadowConnectionDraftResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &TestShadowConnectionDraftResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest ShadowConnectionTest
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
 		var dest ErrorResponse

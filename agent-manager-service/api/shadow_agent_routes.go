@@ -42,6 +42,8 @@ func registerShadowAgentRoutes(rr *middleware.RouteRegistrar, controller control
 	rr.HandleFuncWithValidationAndAuthz(route("GET", base+"/connections/{connectionId}"), rbac.ShadowAgentRead, controller.GetConnection)
 	rr.HandleFuncWithValidationAndAuthz(route("PUT", base+"/connections/{connectionId}"), rbac.ShadowAgentManage, growthanalytics.Track("amp.discovery.manage-shadow-source", actionDims("updated-shadow-source"), controller.UpdateConnection))
 	rr.HandleFuncWithValidationAndAuthz(route("DELETE", base+"/connections/{connectionId}"), rbac.ShadowAgentManage, growthanalytics.Track("amp.discovery.manage-shadow-source", actionDims("deleted-shadow-source"), controller.DeleteConnection))
+	// Tests a connection form before it is saved; nothing is stored.
+	rr.HandleFuncWithValidationAndAuthz(route("POST", base+"/connections/test"), rbac.ShadowAgentManage, growthanalytics.Track("amp.discovery.manage-shadow-source", actionDims("tested-unsaved-shadow-source"), controller.TestConnectionDraft))
 	rr.HandleFuncWithValidationAndAuthz(route("POST", base+"/connections/{connectionId}/test"), rbac.ShadowAgentManage, growthanalytics.Track("amp.discovery.manage-shadow-source", actionDims("tested-shadow-source"), controller.TestConnection))
 	rr.HandleFuncWithValidationAndAuthz(route("POST", base+"/connections/{connectionId}/runner-scans"), rbac.ShadowAgentManage, growthanalytics.Track("amp.discovery.run-shadow-scan", actionDims("generated-shadow-scan-command"), controller.CreateRunnerScan))
 	// A Bring your own inventory file, uploaded by a signed-in user: the same

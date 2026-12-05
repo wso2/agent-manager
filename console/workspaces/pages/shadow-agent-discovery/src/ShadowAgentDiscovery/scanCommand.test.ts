@@ -19,10 +19,6 @@
 import { describe, expect, it } from "vitest";
 import { buildScanCommand, localHostToMap, MASKED_TOKEN, shellQuote } from "./scanCommand";
 
-const github = {
-  provider: "github" as const,
-  endpoints: [{ key: "api", label: "GitHub API URL", default: "https://api.github.com", placeholders: [] }],
-};
 const off = { aiReview: false, directUpload: false };
 const direct = { ...off, directUpload: true };
 // The connection's options: the lines after --scan-id, one option per line.
@@ -33,7 +29,7 @@ const lastLine = (cmd: string) => {
 
 describe("buildScanCommand", () => {
   it("has no Agent Manager address or token without direct upload", () => {
-    expect(buildScanCommand(github, { settings: {}, endpoints: {} }, off)).toBe(
+    expect(buildScanCommand({ settings: {}, endpoints: {} }, off)).toBe(
       [
         "docker run --rm -it \\",
         `  --user "$(id -u):$(id -g)" \\`,
@@ -45,7 +41,6 @@ describe("buildScanCommand", () => {
       ].join("\n"),
     );
     const issued = buildScanCommand(
-      github,
       { settings: { organization: "acme", allRepositories: true }, endpoints: {} },
       off,
       { ampUrl: "https://amp.example.com", scanId: "s9", image: "ghcr.io/wso2/scanner:1.0" },
@@ -62,8 +57,8 @@ describe("buildScanCommand", () => {
       // Each line's option, or "value" for the image line.
       const flags = (c: string) =>
         c.split("\n").map((l) => (l.trim().startsWith("-") ? l.trim().split(/[ =]/)[0] : "value"));
-      expect(flags(buildScanCommand(github, input, o, parts))).toEqual(
-        flags(buildScanCommand(github, input, o)),
+      expect(flags(buildScanCommand(input, o, parts))).toEqual(
+        flags(buildScanCommand(input, o)),
       );
     }
   });
@@ -78,18 +73,18 @@ describe("buildScanCommand", () => {
     };
 
     it("is mapped to the Docker host, so the upload reaches it", () => {
-      const cmd = buildScanCommand(github, input, direct, local);
+      const cmd = buildScanCommand(input, direct, local);
       expect(cmd).toContain("--add-host=api.amp.localhost:host-gateway \\");
       expect(cmd.indexOf("--add-host")).toBeLessThan(cmd.indexOf("-e AMP_URL"));
       expect(cmd).toContain("-e AMP_URL=http://api.amp.localhost:8080 \\");
     });
 
     it("is not mapped without direct upload, which has no address", () => {
-      expect(buildScanCommand(github, input, off, local)).not.toContain("--add-host");
+      expect(buildScanCommand(input, off, local)).not.toContain("--add-host");
     });
 
     it("is not mapped before the scan is issued", () => {
-      expect(buildScanCommand(github, input, direct)).not.toContain("--add-host");
+      expect(buildScanCommand(input, direct)).not.toContain("--add-host");
     });
 
     it("leaves every other address alone", () => {
@@ -102,7 +97,7 @@ describe("buildScanCommand", () => {
         "not a url",
       ]) {
         expect(localHostToMap(ampUrl)).toBe("");
-        expect(buildScanCommand(github, input, direct, { ...local, ampUrl })).not.toContain(
+        expect(buildScanCommand(input, direct, { ...local, ampUrl })).not.toContain(
           "--add-host",
         );
       }
@@ -114,7 +109,7 @@ describe("buildScanCommand", () => {
   });
 
   it("uses placeholders until a scan is issued", () => {
-    expect(buildScanCommand(github, { settings: {}, endpoints: {} }, direct)).toBe(
+    expect(buildScanCommand({ settings: {}, endpoints: {} }, direct)).toBe(
       [
         "docker run --rm -it \\",
         `  --user "$(id -u):$(id -g)" \\`,
@@ -131,26 +126,26 @@ describe("buildScanCommand", () => {
 
   it("scans every repository or the listed ones, even one named all", () => {
     const all = { organization: "acme", allRepositories: true, repositories: ["x"] };
-    expect(lastLine(buildScanCommand(github, { settings: all, endpoints: {} }, off))).toBe(
+    expect(lastLine(buildScanCommand({ settings: all, endpoints: {} }, off))).toBe(
       "--github-org acme --all-repos",
     );
     const listed = { organization: "acme", allRepositories: false, repositories: ["a", "b"] };
-    expect(lastLine(buildScanCommand(github, { settings: listed, endpoints: {} }, off))).toBe(
+    expect(lastLine(buildScanCommand({ settings: listed, endpoints: {} }, off))).toBe(
       "--github-org acme --repos=a,b",
     );
     const named = { organization: "acme", repositories: ["all"] };
-    expect(lastLine(buildScanCommand(github, { settings: named, endpoints: {} }, off))).toBe(
+    expect(lastLine(buildScanCommand({ settings: named, endpoints: {} }, off))).toBe(
       "--github-org acme --repos=all",
     );
   });
 
   it("joins the list to its flag, so a name starting with - is not read as an option", () => {
     const dash = { organization: "acme", repositories: ["-foo", "bar"] };
-    expect(lastLine(buildScanCommand(github, { settings: dash, endpoints: {} }, off))).toBe(
+    expect(lastLine(buildScanCommand({ settings: dash, endpoints: {} }, off))).toBe(
       "--github-org acme --repos=-foo,bar",
     );
     const spaced = { organization: "acme", repositories: ["my repo"] };
-    expect(lastLine(buildScanCommand(github, { settings: spaced, endpoints: {} }, off))).toBe(
+    expect(lastLine(buildScanCommand({ settings: spaced, endpoints: {} }, off))).toBe(
       "--github-org acme --repos='my repo'",
     );
   });
@@ -164,25 +159,24 @@ describe("buildScanCommand", () => {
     };
     const input = { settings, endpoints: {} };
     const ai = { ...off, aiReview: true };
-    expect(lastLine(buildScanCommand(github, input, ai))).toBe(
+    expect(lastLine(buildScanCommand(input, ai))).toBe(
       "--github-org acme --all-repos --include-private --read-ci --ai-review",
     );
   });
 
-  it("passes the API URL only when it is not the default", () => {
+  it("never passes a GitHub API URL: github.com only", () => {
     const settings = { organization: "acme", allRepositories: true };
     expect(
-      lastLine(buildScanCommand(github, { settings, endpoints: { api: "https://api.github.com/" } }, off)),
+      lastLine(buildScanCommand({ settings, endpoints: { api: "https://api.github.com/" } }, off)),
     ).toBe("--github-org acme --all-repos");
-    expect(
-      lastLine(
-        buildScanCommand(github, { settings, endpoints: { api: "https://ghe.acme.com/api/v3" } }, off),
-      ),
-    ).toBe("--github-org acme --all-repos --github-api-url https://ghe.acme.com/api/v3");
+    // A source saved with a self-hosted server before they were removed.
+    const cmd = buildScanCommand({ settings, endpoints: { api: "https://ghe.acme.com/api/v3" } }, off);
+    expect(lastLine(cmd)).toBe("--github-org acme --all-repos");
+    expect(cmd).not.toContain("--github-api-url");
   });
 
   it("has no Azure DevOps options", () => {
-    const cmd = buildScanCommand(github, { settings: { organization: "acme" }, endpoints: {} }, off);
+    const cmd = buildScanCommand({ settings: { organization: "acme" }, endpoints: {} }, off);
     expect(cmd).not.toMatch(/azure|--projects|--all-projects/i);
   });
 
@@ -192,7 +186,7 @@ describe("buildScanCommand", () => {
     expect(shellQuote("it's")).toBe(`'it'\\''s'`);
     expect(shellQuote("$(rm -rf /)")).toBe("'$(rm -rf /)'");
     const settings = { organization: "Acme Ltd", repositories: ["my repo", "web"] };
-    expect(lastLine(buildScanCommand(github, { settings, endpoints: {} }, off))).toBe(
+    expect(lastLine(buildScanCommand({ settings, endpoints: {} }, off))).toBe(
       "--github-org 'Acme Ltd' --repos='my repo,web'",
     );
   });
@@ -208,11 +202,11 @@ describe("buildScanCommand", () => {
     };
 
     it("is shown as a fixed number of dots", () => {
-      const shown = buildScanCommand(github, input, direct, issued);
+      const shown = buildScanCommand(input, direct, issued);
       expect(MASKED_TOKEN).toBe("••••••••");
       expect(shown).toContain(`-e AMP_SCAN_TOKEN=${MASKED_TOKEN} \\`);
       expect(shown).not.toContain("tok.en-1");
-      const long = buildScanCommand(github, input, direct, { ...issued, token: "x".repeat(900) });
+      const long = buildScanCommand(input, direct, { ...issued, token: "x".repeat(900) });
       expect(long).toContain(`-e AMP_SCAN_TOKEN=${MASKED_TOKEN} \\`);
       expect(shown).toContain("-e AMP_URL=https://amp.example.com \\");
       expect(shown).toContain("ghcr.io/wso2/scanner:1.0 scan \\");
@@ -221,8 +215,8 @@ describe("buildScanCommand", () => {
     });
 
     it("is in the copied command, which differs from the shown one only there", () => {
-      const shown = buildScanCommand(github, input, direct, issued);
-      const copied = buildScanCommand(github, input, direct, issued, true);
+      const shown = buildScanCommand(input, direct, issued);
+      const copied = buildScanCommand(input, direct, issued, true);
       expect(copied).toContain("-e AMP_SCAN_TOKEN=tok.en-1 \\");
       expect(copied).not.toContain(MASKED_TOKEN);
       expect(copied.replace("tok.en-1", MASKED_TOKEN)).toBe(shown);
@@ -230,7 +224,7 @@ describe("buildScanCommand", () => {
 
     it("is shell-quoted in the copied command", () => {
       const odd = { ...issued, token: "a b'$(c)" };
-      expect(buildScanCommand(github, input, direct, odd, true)).toContain(
+      expect(buildScanCommand(input, direct, odd, true)).toContain(
         `-e AMP_SCAN_TOKEN='a b'\\''$(c)' \\`,
       );
     });
@@ -238,7 +232,7 @@ describe("buildScanCommand", () => {
     it("falls back to a bare variable when the issued scan has none", () => {
       const noToken = { ...issued, token: undefined };
       for (const reveal of [false, true]) {
-        const cmd = buildScanCommand(github, input, direct, noToken, reveal);
+        const cmd = buildScanCommand(input, direct, noToken, reveal);
         expect(cmd).toContain("-e AMP_SCAN_TOKEN \\");
         expect(cmd).not.toMatch(/AMP_SCAN_TOKEN=/);
       }
@@ -246,7 +240,7 @@ describe("buildScanCommand", () => {
 
     it("is never in a command without direct upload", () => {
       for (const reveal of [false, true]) {
-        const cmd = buildScanCommand(github, input, off, issued, reveal);
+        const cmd = buildScanCommand(input, off, issued, reveal);
         expect(cmd).not.toMatch(/AMP_URL|AMP_SCAN_TOKEN|tok\.en-1/);
         expect(cmd).not.toContain(MASKED_TOKEN);
       }

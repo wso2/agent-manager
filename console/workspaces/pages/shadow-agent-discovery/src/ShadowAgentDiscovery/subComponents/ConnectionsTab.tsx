@@ -24,10 +24,6 @@ import {
   Button,
   Chip,
   CircularProgress,
-  Dialog,
-  DialogActions,
-  DialogContent,
-  DialogTitle,
   Divider,
   IconButton,
   ListingTable,
@@ -81,10 +77,10 @@ import {
   providerLabel,
   SOURCE_HOSTS,
   sourceScopeLabel,
-  unlockLabels,
 } from "../shadowUi";
 import { scopedKeyCount } from "../capabilities";
 import { ProviderLogo } from "../providerLogos";
+import { ConnectionTestDialog } from "./ConnectionTestDialog";
 import { GenerateCommandDialog } from "./GenerateCommandDialog";
 import { InventoryUploadDialog } from "./InventoryUploadDialog";
 import { RunScanButton } from "./RunScanButton";
@@ -873,49 +869,12 @@ export function ConnectionsTab({ orgName, canManage, onAdd, onEdit }: Connection
         onClose={() => setCommandFor(null)}
       />
 
-      <Dialog open={!!testResult} onClose={() => setTestResult(null)} maxWidth="sm" fullWidth>
-        <DialogTitle>Test of {testResult?.name}</DialogTitle>
-        <DialogContent>
-          <Stack spacing={1.5}>
-            <Typography variant="body2" color="text.secondary">
-              One read per agent listing. A failed check names the agents a scan will miss.
-            </Typography>
-            {testResult?.result.checks.map((ch) => (
-              <Box
-                key={ch.name}
-                sx={{ border: 1, borderColor: "divider", borderRadius: 1, p: 1.5 }}
-              >
-                <Stack
-                  direction="row"
-                  spacing={1}
-                  alignItems="center"
-                  justifyContent="space-between"
-                >
-                  <Typography variant="body2" fontWeight={500}>
-                    {ch.name}
-                  </Typography>
-                  <OutcomeChip outcome={ch.outcome} />
-                </Stack>
-                {ch.message && (
-                  <Typography variant="caption" color="text.secondary" component="p">
-                    {ch.message}
-                  </Typography>
-                )}
-                {ch.unlocks && ch.unlocks.length > 0 && (
-                  <Typography variant="caption" color="text.secondary" component="p">
-                    Lists: {unlockLabels(ch.unlocks, signalNames).join(", ")}
-                  </Typography>
-                )}
-              </Box>
-            ))}
-          </Stack>
-        </DialogContent>
-        <DialogActions sx={{ justifyContent: "flex-start", px: 3, pb: 2 }}>
-          <Button variant="outlined" onClick={() => setTestResult(null)}>
-            Close
-          </Button>
-        </DialogActions>
-      </Dialog>
+      <ConnectionTestDialog
+        name={testResult?.name}
+        result={testResult?.result}
+        signalNames={signalNames}
+        onClose={() => setTestResult(null)}
+      />
     </>
   );
 }

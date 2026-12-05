@@ -218,6 +218,9 @@ const hoisted = vi.hoisted(() => ({
   deleteAgent: vi.fn(),
   deleteAll: vi.fn(),
   test: vi.fn(),
+  testDraft: vi.fn(),
+  resetTestDraft: vi.fn(),
+  testDraftPending: false,
   generate: vi.fn(),
   resetGenerate: vi.fn(),
   addConfirmation: vi.fn(),
@@ -324,6 +327,11 @@ vi.mock("@agent-management-platform/api-client", () => ({
   useStartShadowScan: () => ({ mutate: hoisted.start, isPending: false }),
   useDeleteShadowConnection: () => ({ mutate: vi.fn(), isPending: false }),
   useTestShadowConnection: () => ({ mutate: hoisted.test, isPending: false }),
+  useTestShadowConnectionDraft: () => ({
+    mutate: hoisted.testDraft,
+    reset: hoisted.resetTestDraft,
+    isPending: hoisted.testDraftPending,
+  }),
   useCreateShadowRunnerScan: () => ({
     mutate: hoisted.generate,
     reset: hoisted.resetGenerate,
@@ -415,7 +423,12 @@ import { latestCloudScan, ScanStatusChip } from "./shadowUi";
 import { SourceScanGuide } from "./subComponents/SourceScanGuide";
 import { DocLinks } from "./subComponents/PermissionsPanel";
 import { GenerateCommandDialog } from "./subComponents/GenerateCommandDialog";
-import { ConnectionEditor } from "./subComponents/ConnectionEditor";
+import { ConnectionEditor, isSelfHostedGitHub } from "./subComponents/ConnectionEditor";
+import {
+  checkUnlocksLine,
+  ConnectionTestDialog,
+  testSummary,
+} from "./subComponents/ConnectionTestDialog";
 import {
   csvValue,
   exampleCsv,
@@ -484,6 +497,7 @@ beforeEach(() => {
   hoisted.scanLoading = false;
   hoisted.scanError = null;
   hoisted.providers = [];
+  hoisted.testDraftPending = false;
   hoisted.guardDirty = false;
 });
 
@@ -1846,7 +1860,9 @@ describe("ScanProgressCard", () => {
     });
     render(<ScanProgressCard scan={finished} connections={[]} />);
     expect(screen.getByText("Progress")).toBeInTheDocument();
-    expect(screen.getByText(/3 min 12 s taken$/)).toBeInTheDocument();
+    // Only how long it took: when it started is the page heading.
+    expect(screen.getByText("3 min 12 s taken")).toBeInTheDocument();
+    expect(screen.queryByText(/Started|Queued|Created/)).not.toBeInTheDocument();
     expect(screen.getByText("1 connector scanned · 3 agents found.")).toBeInTheDocument();
     expect(screen.getByText("OpenAI · Done · 3 agents found")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Show 1 step" }));
@@ -2337,16 +2353,7 @@ describe("GenerateCommandDialog", () => {
 describe("ConnectionEditor (source code repositories)", () => {
   const githubSpec = (): ShadowProviderSpec =>
     sourceHostSpec({
-      endpoints: [
-        {
-          key: "api",
-          label: "GitHub API URL",
-          default: "https://api.github.com",
-          placeholders: [],
-          advanced: true,
-          help: "Change only for GitHub Enterprise Server.",
-        },
-      ],
+      // github.com only: no API URL to change.
       fields: [
         { key: "organization", label: "Organization or user account", kind: "text", required: true },
         { key: "allRepositories", label: "Scan every repository", kind: "checkbox", required: false },
@@ -2625,6 +2632,71 @@ describe("ConnectionEditor (source code repositories)", () => {
     expect(commandText()).not.toContain("--ai-review");
   });
 
+  it("scans github.com only: no server URL to set and no connection test", () => {
+    openNew();
+    expect(
+      screen.queryByText(/GitHub API URL|Self-hosted|Enterprise Server/),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Advanced configuration/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Test connection" })).not.toBeInTheDocument();
+    expect(commandText()).not.toContain("--github-api-url");
+  });
+
+  it("never passes a stored self-hosted server URL to the scan command", () => {
+    hoisted.providers = [githubSpec()];
+    hoisted.connection = connection({
+      id: "c7",
+      name: "Acme repos",
+      provider: "github",
+      endpoints: { api: "https://ghes.example.com/api/v3" },
+      settings: { organization: "acme", allRepositories: true },
+    });
+    router(
+      <Routes>
+        <Route
+          path="/:connectionId/edit"
+          element={<ConnectionEditor orgName="acme" listPath="/list" />}
+        />
+      </Routes>,
+      "/c7/edit",
+    );
+    expect(
+      screen.getByText(/saved with a self-hosted GitHub server, which is no longer supported/),
+    ).toBeInTheDocument();
+    expect(commandText()).toContain("--github-org acme --all-repos");
+    expect(commandText()).not.toMatch(/github-api-url|ghes\.example\.com/);
+    fireEvent.click(screen.getByRole("button", { name: "Save and get command" }));
+    // Saved even unchanged, without the stored URL: saving drops it.
+    expect(hoisted.updateConnection).toHaveBeenCalledTimes(1);
+    expect(hoisted.updateConnection.mock.calls[0][0].endpoints).toEqual({});
+  });
+
+  it("treats a source saved with the github.com API URL as an ordinary one", () => {
+    hoisted.providers = [githubSpec()];
+    hoisted.connection = connection({
+      id: "c7",
+      name: "Acme repos",
+      provider: "github",
+      // Earlier versions stored the default.
+      endpoints: { api: "https://api.github.com" },
+      settings: { organization: "acme", allRepositories: true },
+    });
+    router(
+      <Routes>
+        <Route
+          path="/:connectionId/edit"
+          element={<ConnectionEditor orgName="acme" listPath="/list" />}
+        />
+      </Routes>,
+      "/c7/edit",
+    );
+    expect(screen.queryByText(/self-hosted GitHub server/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Save and get command" }));
+    // Unchanged: nothing to save, the command is issued.
+    expect(hoisted.updateConnection).not.toHaveBeenCalled();
+    expect(hoisted.generate).toHaveBeenCalledTimes(1);
+  });
+
   it("shows the scan command next to the form, following the organization field", () => {
     openNew();
     expect(screen.getByText("Scan command")).toBeInTheDocument();
@@ -2811,6 +2883,7 @@ describe("ConnectionEditor (Bring your own inventory)", () => {
     expect(screen.queryByText(/Agents URL|API key|contract/i)).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Download contract|See what it lists/ }))
       .not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Test connection" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Add source" })).toBeInTheDocument();
   });
 
@@ -3063,5 +3136,317 @@ describe("inventory file helpers", () => {
     expect(exampleCsv(fields).split("\n")[0]).toBe("id,name,owner,labels");
     expect(csvValue("plain")).toBe("plain");
     expect(csvValue('a "b"')).toBe('"a ""b"""');
+  });
+});
+
+describe("ConnectionEditor (AI platforms)", () => {
+  const openaiSpec = (): ShadowProviderSpec => ({
+    provider: "openai",
+    displayName: "OpenAI",
+    description: "Assistants in your OpenAI organization.",
+    endpoints: [
+      {
+        key: "api",
+        label: "API URL",
+        default: "https://api.openai.com/v1",
+        placeholders: [],
+        advanced: true,
+      },
+    ],
+    fields: [
+      {
+        key: "adminKey",
+        label: "Admin API key",
+        kind: "secret",
+        required: true,
+        docsPath: "/guides/shadow-agent-discovery/#openai",
+      },
+      { key: "note", label: "Note", kind: "text", required: false },
+    ],
+    permissions: [],
+    docs: [],
+    capabilities: [],
+  });
+  const passed = { ok: true, checks: [{ name: "List assistants", outcome: "ok" }] };
+  const openNew = () => {
+    hoisted.providers = [openaiSpec()];
+    router(
+      <Routes>
+        <Route path="/new" element={<ConnectionEditor orgName="acme" listPath="/list" />} />
+        <Route path="/list" element={<div>Platforms list</div>} />
+      </Routes>,
+      "/new",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Connect OpenAI" }));
+  };
+  const openEdit = () => {
+    hoisted.providers = [openaiSpec()];
+    hoisted.connection = connection({
+      id: "c1",
+      name: "OpenAI prod",
+      provider: "openai",
+      endpoints: { api: "https://api.openai.com/v1" },
+      secretHints: { adminKey: "…abcd" },
+    });
+    router(
+      <Routes>
+        <Route
+          path="/:connectionId/edit"
+          element={<ConnectionEditor orgName="acme" listPath="/list" />}
+        />
+        <Route path="/list" element={<div>Platforms list</div>} />
+      </Routes>,
+      "/c1/edit",
+    );
+  };
+  const setName = (v: string) =>
+    fireEvent.change(screen.getByRole("textbox", { name: "Name" }), { target: { value: v } });
+
+  it("links each field with a guide to its docs section, in a new tab", async () => {
+    const { globalConfig } = await import("@agent-management-platform/types");
+    const config = globalConfig as unknown as Record<string, unknown>;
+    const saved = config.docsUrl;
+    // The docs site of this version; a trailing slash is not doubled.
+    config.docsUrl = "https://wso2.com/agent-platform/docs/v2026.11.0/";
+    try {
+      openNew();
+      const link = screen.getByRole("link", {
+        name: "Where do I find this? Admin API key (opens in a new tab)",
+      });
+      expect(link).toHaveAttribute(
+        "href",
+        "https://wso2.com/agent-platform/docs/v2026.11.0/guides/shadow-agent-discovery/#openai",
+      );
+      expect(link).toHaveAttribute("target", "_blank");
+      expect(link).toHaveAttribute("rel", "noopener noreferrer");
+      expect(link).toHaveTextContent("Where do I find this?");
+      // A field without a guide has no link.
+      expect(screen.getAllByRole("link", { name: /^Where do I find/ })).toHaveLength(1);
+    } finally {
+      config.docsUrl = saved;
+    }
+  });
+
+  it("has no guide links when no docs site is configured", async () => {
+    const { globalConfig } = await import("@agent-management-platform/types");
+    const config = globalConfig as unknown as Record<string, unknown>;
+    const saved = config.docsUrl;
+    config.docsUrl = "";
+    try {
+      openNew();
+      expect(screen.getByLabelText(/^Admin API key/, { selector: "input" })).toBeInTheDocument();
+      expect(screen.queryByRole("link", { name: /^Where do I find/ })).not.toBeInTheDocument();
+    } finally {
+      config.docsUrl = saved;
+    }
+  });
+
+  it("adding: tests the form's values without saving them", async () => {
+    openNew();
+    setName("OpenAI prod");
+    fireEvent.change(screen.getByLabelText(/^Admin API key/, { selector: "input" }), {
+      target: { value: "sk-admin" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Test connection" }));
+    expect(hoisted.testDraft).toHaveBeenCalledTimes(1);
+    const [body, opts] = hoisted.testDraft.mock.calls[0];
+    expect(body).toMatchObject({
+      name: "OpenAI prod",
+      provider: "openai",
+      endpoints: { api: "https://api.openai.com/v1" },
+      settings: { adminKey: "sk-admin" },
+    });
+    expect(body).not.toHaveProperty("connectionId");
+    expect(hoisted.createConnection).not.toHaveBeenCalled();
+    act(() => opts.onSuccess(passed));
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).getByText("Test results for OpenAI prod")).toBeInTheDocument();
+    expect(
+      within(dialog).getByText("The credential can read every agent listing."),
+    ).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(hoisted.createConnection).not.toHaveBeenCalled();
+    // What was tested is what Add source saves.
+    fireEvent.click(screen.getByRole("button", { name: "Add source" }));
+    expect(hoisted.createConnection.mock.calls[0][0]).toEqual(body);
+  });
+
+  it("does not test a form with missing values", () => {
+    openNew();
+    setName("OpenAI prod");
+    fireEvent.click(screen.getByRole("button", { name: "Test connection" }));
+    expect(hoisted.testDraft).not.toHaveBeenCalled();
+    expect(screen.getByText("Admin API key is required")).toBeInTheDocument();
+  });
+
+  it("shows why a test could not run", () => {
+    openNew();
+    setName("OpenAI prod");
+    fireEvent.change(screen.getByLabelText(/^Admin API key/, { selector: "input" }), {
+      target: { value: "sk-admin" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Test connection" }));
+    act(() => hoisted.testDraft.mock.calls[0][1].onError(new Error("unknown endpoint \"x\"")));
+    expect(screen.getByText('unknown endpoint "x"')).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("editing: tests the unsaved values against the saved source", () => {
+    openEdit();
+    setName("OpenAI renamed");
+    fireEvent.click(screen.getByRole("button", { name: "Test connection" }));
+    expect(hoisted.testDraft).toHaveBeenCalledTimes(1);
+    const [body] = hoisted.testDraft.mock.calls[0];
+    // An empty secret keeps the stored one: the service fills it in.
+    expect(body).toEqual({
+      connectionId: "c1",
+      name: "OpenAI renamed",
+      provider: "openai",
+      endpoints: { api: "https://api.openai.com/v1" },
+      settings: { note: "" },
+    });
+    expect(hoisted.updateConnection).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect({ connectionId: "c1", ...hoisted.updateConnection.mock.calls[0][0] }).toEqual(body);
+  });
+
+  it("disables saving, testing and the form while a test runs", () => {
+    hoisted.testDraftPending = true;
+    openNew();
+    expect(screen.getByRole("button", { name: "Testing…" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Add source" })).toBeDisabled();
+    expect(screen.getByRole("textbox", { name: "Name" })).toBeDisabled();
+  });
+
+  it("says what the test does, also to screen readers", () => {
+    openNew();
+    expect(screen.getByRole("button", { name: "Test connection" })).toHaveAccessibleDescription(
+      "Check the credential and endpoints before you add the source. Nothing is saved.",
+    );
+  });
+
+  it("drops a test still running for an earlier form", () => {
+    openNew();
+    expect(hoisted.resetTestDraft).toHaveBeenCalled();
+  });
+});
+
+describe("ConnectionTestDialog", () => {
+  const names = new Map([
+    ["assistant", "Assistants"],
+    ["vector_store", "Vector stores"],
+  ]);
+
+  it("says what each check means for a scan", () => {
+    expect(checkUnlocksLine({ name: "a", outcome: "ok", unlocks: ["assistant"] }, names)).toBe(
+      "A scan finds: Assistants",
+    );
+    expect(
+      checkUnlocksLine(
+        { name: "a", outcome: "permission_denied", unlocks: ["assistant", "vector_store"] },
+        names,
+      ),
+    ).toBe("A scan misses: Assistants, Vector stores");
+    expect(checkUnlocksLine({ name: "a", outcome: "skipped", unlocks: ["other"] }, names)).toBe(
+      "Not scanned: other",
+    );
+    expect(checkUnlocksLine({ name: "a", outcome: "ok" }, names)).toBeUndefined();
+    expect(checkUnlocksLine({ name: "a", outcome: "ok", unlocks: [] }, names)).toBeUndefined();
+  });
+
+  it("explains a failed test in plain words", () => {
+    const onClose = vi.fn();
+    render(
+      <ConnectionTestDialog
+        name="OpenAI prod"
+        result={{
+          ok: false,
+          checks: [
+            { name: "List assistants", outcome: "ok", unlocks: ["assistant"] },
+            {
+              name: "List vector stores",
+              outcome: "permission_denied",
+              message: "403 forbidden",
+              unlocks: ["vector_store"],
+            },
+          ],
+        }}
+        signalNames={names}
+        onClose={onClose}
+      />,
+    );
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).getByText("Test results for OpenAI prod")).toBeInTheDocument();
+    expect(
+      within(dialog).getByText(
+        "Some checks did not pass. See what each check says, fix it, then test again.",
+      ),
+    ).toBeInTheDocument();
+    expect(dialog).toHaveTextContent(
+      "Agent Manager made one read-only call to each agent listing this connector reads.",
+    );
+    expect(within(dialog).getByText("A scan finds: Assistants")).toBeInTheDocument();
+    expect(within(dialog).getByText("A scan misses: Vector stores")).toBeInTheDocument();
+    expect(within(dialog).getByText("403 forbidden")).toBeInTheDocument();
+    expect(dialog).not.toHaveTextContent(/Unlocks|calls the API/);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
+    expect(onClose).toHaveBeenCalled();
+  });
+
+  it("follows the checks, not only whether the test passed", () => {
+    expect(testSummary({ ok: true, checks: [{ name: "a", outcome: "ok" }] })).toEqual({
+      severity: "success",
+      text: "The credential can read every agent listing.",
+    });
+    // A service not selected is not a failure.
+    expect(
+      testSummary({
+        ok: true,
+        checks: [
+          { name: "a", outcome: "ok" },
+          { name: "b", outcome: "skipped" },
+        ],
+      }).severity,
+    ).toBe("success");
+    // A connector can pass with an optional listing it could not read.
+    expect(
+      testSummary({
+        ok: true,
+        checks: [
+          { name: "a", outcome: "ok" },
+          { name: "b", outcome: "permission_denied" },
+        ],
+      }),
+    ).toEqual({
+      severity: "warning",
+      text: "The connection works, but some agent listings could not be read. A scan misses the agents in them.",
+    });
+    expect(testSummary({ ok: false, checks: [{ name: "a", outcome: "rate_limited" }] })).toEqual({
+      severity: "warning",
+      text: "Some checks did not pass. See what each check says, fix it, then test again.",
+    });
+  });
+
+  it("is closed without a result", () => {
+    render(
+      <ConnectionTestDialog name="x" result={null} signalNames={names} onClose={vi.fn()} />,
+    );
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+});
+
+describe("isSelfHostedGitHub", () => {
+  it("is true only for a GitHub source saved with another server", () => {
+    const gh = (api?: string) =>
+      connection({ provider: "github", endpoints: api === undefined ? {} : { api } });
+    expect(isSelfHostedGitHub(gh("https://ghes.example.com/api/v3"))).toBe(true);
+    expect(isSelfHostedGitHub(gh("https://api.github.com"))).toBe(false);
+    expect(isSelfHostedGitHub(gh(" https://API.github.com/ "))).toBe(false);
+    expect(isSelfHostedGitHub(gh())).toBe(false);
+    expect(isSelfHostedGitHub(gh(""))).toBe(false);
+    expect(isSelfHostedGitHub(connection({ endpoints: { api: "https://proxy.example.com" } })))
+      .toBe(false);
+    expect(isSelfHostedGitHub(undefined)).toBe(false);
   });
 });

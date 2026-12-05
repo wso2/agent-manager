@@ -94,6 +94,11 @@ type ShadowAgentService interface {
 	UpdateConnection(ctx context.Context, ouID string, id uuid.UUID, in ShadowConnectionInput) (*ShadowConnectionView, error)
 	DeleteConnection(ctx context.Context, ouID string, id uuid.UUID) error
 	TestConnection(ctx context.Context, ouID string, id uuid.UUID) (*models.ShadowConnectionTestInfo, error)
+	// TestConnectionDraft tests a connection form before it is saved: a new
+	// connection (id nil), or the unsaved changes to a saved one, whose stored
+	// secrets fill the empty secret fields as an update would. Nothing is
+	// stored, not even the test result.
+	TestConnectionDraft(ctx context.Context, ouID string, id *uuid.UUID, in ShadowConnectionInput) (*models.ShadowConnectionTestInfo, error)
 	// CreateRunnerScan creates a pending scan of a GitHub connection and,
 	// with opts.DirectUpload, the scan token its scan command publishes with.
 	CreateRunnerScan(ctx context.Context, ouID string, id uuid.UUID, opts models.ShadowScanOptions) (*ShadowRunnerScan, error)
@@ -388,8 +393,8 @@ func applyConnectionUpdate(
 // checkEndpointSchemes refuses http:// endpoints on a platform that holds a
 // credential, since the credential would travel in cleartext, unless the
 // install allows private endpoints (SHADOW_AGENTS_ALLOW_PRIVATE_ENDPOINTS),
-// such as a plain-http gateway on its own network. A source host holds no
-// credential, so its self-hosted server may use http://.
+// such as a plain-http gateway on its own network. A source host or an
+// uploaded inventory holds no credential, so it is not checked.
 func checkEndpointSchemes(spec sa.ProviderSpec, endpoints map[string]string) error {
 	if !spec.HoldsCredential() || shadowPrivateEndpointsAllowed() {
 		return nil
@@ -452,21 +457,45 @@ func (s *shadowAgentService) TestConnection(ctx context.Context, ouID string, id
 	if err != nil {
 		return nil, err
 	}
-	if spec, ok := sa.Provider(c.Provider); ok && !spec.CloudScanned() {
-		instead := "the scan command checks the token when it runs"
-		if spec.FileUpload {
-			instead = "its agents come from the inventory files you upload"
+	if spec, ok := sa.Provider(c.Provider); ok {
+		if err := noCredentialToTest(spec); err != nil {
+			return nil, err
 		}
-		return nil, fmt.Errorf("%w: %s connections have no credential to test; %s",
-			utils.ErrInvalidInput, spec.DisplayName, instead)
 	}
 	conn, err := s.runtimeConnection(c)
 	if err != nil {
 		return nil, err
 	}
-	connector, ok := s.connectors[c.Provider]
+	result, err := s.runConnectionTest(ctx, conn)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.repo.SaveConnectionTest(ctx, ouID, id, s.now().UTC(), *result); err != nil {
+		return nil, fmt.Errorf("failed to save the test result: %w", err)
+	}
+	return result, nil
+}
+
+// noCredentialToTest refuses a test of a source code repository host or an
+// uploaded inventory: neither holds a credential.
+func noCredentialToTest(spec sa.ProviderSpec) error {
+	if spec.CloudScanned() {
+		return nil
+	}
+	instead := "the scan command checks the token when it runs"
+	if spec.FileUpload {
+		instead = "its agents come from the inventory files you upload"
+	}
+	return fmt.Errorf("%w: %s connections have no credential to test; %s",
+		utils.ErrInvalidInput, spec.DisplayName, instead)
+}
+
+// runConnectionTest runs the platform connector's test of a connection, with
+// the test timeout, and scrubs what the checks say.
+func (s *shadowAgentService) runConnectionTest(ctx context.Context, conn sa.Connection) (*models.ShadowConnectionTestInfo, error) {
+	connector, ok := s.connectors[conn.Provider]
 	if !ok {
-		return nil, fmt.Errorf("no connector for provider %q", c.Provider)
+		return nil, fmt.Errorf("no connector for provider %q", conn.Provider)
 	}
 	tctx, cancel := context.WithTimeout(ctx, shadowConnectionTestTimeout)
 	defer cancel()
@@ -474,10 +503,87 @@ func (s *shadowAgentService) TestConnection(ctx context.Context, ouID string, id
 	for i := range result.Checks {
 		result.Checks[i].Message = sa.ScrubText(result.Checks[i].Message)
 	}
-	if err := s.repo.SaveConnectionTest(ctx, ouID, id, s.now().UTC(), result); err != nil {
-		return nil, fmt.Errorf("failed to save the test result: %w", err)
-	}
 	return &result, nil
+}
+
+func (s *shadowAgentService) TestConnectionDraft(
+	ctx context.Context, ouID string, id *uuid.UUID, in ShadowConnectionInput,
+) (*models.ShadowConnectionTestInfo, error) {
+	var stored *models.ShadowConnection
+	if id != nil {
+		c, err := s.loadConnection(ctx, ouID, *id)
+		if err != nil {
+			return nil, err
+		}
+		if in.Provider == "" {
+			in.Provider = c.Provider
+		}
+		if in.Provider != c.Provider {
+			return nil, fmt.Errorf("%w: the platform of a connection cannot be changed", utils.ErrInvalidInput)
+		}
+		stored = c
+		// The audit record names the saved connection the test used.
+		audit.Annotate(ctx, audit.ResourceShadowConnection, c.ID.String(), c.Name)
+	}
+	spec, ok := sa.Provider(in.Provider)
+	if !ok {
+		return nil, fmt.Errorf("%w: unknown platform %q", utils.ErrInvalidInput, in.Provider)
+	}
+	if err := noCredentialToTest(spec); err != nil {
+		return nil, err
+	}
+	// The name is optional here, but held to the same limit as saving it.
+	name := strings.TrimSpace(in.Name)
+	if len([]rune(name)) > maxShadowNameLength {
+		return nil, fmt.Errorf("%w: name must be at most %d characters", utils.ErrInvalidInput, maxShadowNameLength)
+	}
+	conn := sa.Connection{OUID: ouID, Name: name, Provider: spec.Provider}
+	if stored == nil {
+		// As creating it would: every required credential must be given.
+		if len(in.RemoveSecrets) > 0 {
+			return nil, fmt.Errorf("%w: removeSecrets applies only when testing a saved connection", utils.ErrInvalidInput)
+		}
+		endpoints, err := resolveEndpoints(spec, nil, in.Endpoints)
+		if err != nil {
+			return nil, err
+		}
+		cfg, secret, err := applyConnectionUpdate(spec, in, endpoints, models.ShadowConnectionSecret{}, true)
+		if err != nil {
+			return nil, err
+		}
+		conn.Config, conn.Secret = cfg, secret
+	} else {
+		// As updating it would, so the stored credential is never sent to an
+		// endpoint on another host: after a host change it must be entered again.
+		endpoints, err := resolveEndpoints(spec, stored.Config.Endpoints, in.Endpoints)
+		if err != nil {
+			return nil, err
+		}
+		storedSecret, err := s.decryptSecret(stored.SecretEncrypted)
+		if err != nil {
+			return nil, err
+		}
+		endpointsChanged := sa.EndpointOriginsChanged(spec, stored.Config.Endpoints, endpoints)
+		start := storedSecret
+		if endpointsChanged {
+			start = models.ShadowConnectionSecret{}
+		}
+		cfg, secret, err := applyConnectionUpdate(spec, in, endpoints, start, endpointsChanged)
+		if err != nil {
+			if endpointsChanged {
+				if _, _, kept := applyConnectionUpdate(spec, in, endpoints, storedSecret, false); kept == nil {
+					return nil, fmt.Errorf("%w: the endpoint host changed, so enter the credential again", utils.ErrInvalidInput)
+				}
+			}
+			return nil, err
+		}
+		conn.ID = stored.ID
+		if conn.Name == "" {
+			conn.Name = stored.Name
+		}
+		conn.Config, conn.Secret = cfg, secret
+	}
+	return s.runConnectionTest(ctx, conn)
 }
 
 // runtimeConnection decrypts a connection for a connector.
@@ -552,9 +658,34 @@ func validateConnectionBasics(in ShadowConnectionInput) (sa.ProviderSpec, error)
 	return spec, nil
 }
 
+// withoutGitHubAPI drops a GitHub connection's API URL when it is github.com's,
+// which clients sent back as the default before self-hosted servers were
+// removed, and refuses any other: only github.com is scanned.
+func withoutGitHubAPI(spec sa.ProviderSpec, given map[string]string) (map[string]string, error) {
+	v, ok := given[sa.EPGitHubAPI]
+	if spec.Provider != models.ShadowProviderGitHub || !ok {
+		return given, nil
+	}
+	if !sa.IsGitHubComAPI(v) {
+		return nil, fmt.Errorf("%w: self-hosted GitHub servers (GitHub Enterprise Server and GHE.com) are no longer supported; "+
+			"only organizations on github.com can be scanned", utils.ErrInvalidInput)
+	}
+	out := make(map[string]string, len(given)-1)
+	for k, e := range given {
+		if k != sa.EPGitHubAPI {
+			out[k] = e
+		}
+	}
+	return out, nil
+}
+
 // resolveEndpoints merges the given endpoints over the current ones (or the
 // official defaults) and validates every one.
 func resolveEndpoints(spec sa.ProviderSpec, current, given map[string]string) (map[string]string, error) {
+	given, err := withoutGitHubAPI(spec, given)
+	if err != nil {
+		return nil, err
+	}
 	known := map[string]sa.EndpointSpec{}
 	for _, e := range spec.Endpoints {
 		known[e.Key] = e
@@ -698,6 +829,15 @@ func connectionAuditOpts(ouID string, c *models.ShadowConnection, secretChanged 
 		// Scheme and host only.
 		ep := strings.NewReplacer("{", "", "}", "").Replace(c.Config.Endpoints[spec.Endpoints[0].Key])
 		opts = append(opts, audit.Detail("endpoint", sa.Origin(ep)))
+	} else if c.Provider == models.ShadowProviderGitHub {
+		// A connection saved before self-hosted servers were removed may still
+		// hold its server's API URL; only a delete sees one, as saving drops it.
+		// Otherwise github.com, recorded as when its API URL was stored.
+		ep := sa.GitHubAPIURL
+		if stored := sa.Origin(c.Config.Endpoints[sa.EPGitHubAPI]); stored != "" {
+			ep = stored
+		}
+		opts = append(opts, audit.Detail("endpoint", ep))
 	}
 	if c.ID != uuid.Nil {
 		opts = append(opts, audit.ResourceNamed(audit.ResourceShadowConnection, c.ID.String(), c.Name))
@@ -1111,8 +1251,6 @@ func setShadowText(cfg *models.ShadowConnectionConfig, key, v string) {
 		cfg.ClientID = v
 	case "roleArn":
 		cfg.RoleARN = v
-	case "externalId":
-		cfg.ExternalID = v
 	case "accessKeyId":
 		cfg.AccessKeyID = v
 	case "organization":
@@ -1157,7 +1295,7 @@ func shadowSettingsOf(provider string, cfg models.ShadowConnectionConfig) map[st
 		return out
 	}
 	text := map[string]string{
-		"tenantId": cfg.TenantID, "clientId": cfg.ClientID, "roleArn": cfg.RoleARN, "externalId": cfg.ExternalID,
+		"tenantId": cfg.TenantID, "clientId": cfg.ClientID, "roleArn": cfg.RoleARN,
 		"accessKeyId": cfg.AccessKeyID, "organization": cfg.Organization,
 	}
 	lists := map[string][]string{

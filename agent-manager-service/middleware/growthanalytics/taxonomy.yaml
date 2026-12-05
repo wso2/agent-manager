@@ -1180,7 +1180,7 @@ features:
       dimensions:
         - name: "action"
           type: "enum"
-          values: ["created-shadow-source", "updated-shadow-source", "deleted-shadow-source", "tested-shadow-source"]
+          values: ["created-shadow-source", "updated-shadow-source", "deleted-shadow-source", "tested-shadow-source", "tested-unsaved-shadow-source"]
           required: true
       aggregations:
         - type: "count"

@@ -290,6 +290,39 @@ describe("AgentRegistry deleting unmanaged agents", () => {
     expect(screen.queryByRole("button", { name: /^Delete/ })).not.toBeInTheDocument();
   });
 
+  it("shows N/A for when an external agent was last deployed, on rows and tiles", () => {
+    hoisted.managed = [
+      managed("orders"),
+      {
+        ...managed("partner-bot"),
+        hosting: "external",
+        // Agent Manager never deploys an external agent, whatever an environment reports.
+        environments: [
+          {
+            name: "development",
+            displayName: "Development",
+            deploymentStatus: "active",
+            lastDeployedAt: "2026-11-02T00:00:00Z",
+            isProduction: false,
+            llmProviders: [],
+            mcpServers: [],
+          },
+        ],
+      },
+    ];
+    renderRegistry("");
+    const externalRow = screen.getByText("partner-bot").closest("tr") as HTMLElement;
+    expect(within(externalRow).getByText("N/A")).toBeInTheDocument();
+    expect(within(externalRow).queryByText("2 days ago")).not.toBeInTheDocument();
+    const platformRow = screen.getByText("orders").closest("tr") as HTMLElement;
+    expect(within(platformRow).getByText("Never")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Tile view" }));
+    expect(screen.getByText("N/A")).toBeInTheDocument();
+    expect(screen.getByText("never")).toBeInTheDocument();
+    expect(screen.queryByText("2 days ago")).not.toBeInTheDocument();
+  });
+
   it("has no checkboxes or delete buttons without permission to manage", () => {
     hoisted.canManage = false;
     renderRegistry();
