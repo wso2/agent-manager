@@ -215,6 +215,9 @@ type SpanPage struct {
 	Total int
 }
 
+// AttrSpanSource is the span attribute the gateway intake sets to "gateway"; the agent intake deletes it.
+const AttrSpanSource = "amp.span.source"
+
 // Span is one span in a span list.
 type Span struct {
 	SpanID             string
@@ -227,6 +230,8 @@ type Span struct {
 	Status             *SpanStatus
 	Attributes         map[string]any
 	ResourceAttributes map[string]any
+	// Source is the span's AttrSpanSource attribute, read even without its other attributes.
+	Source string
 }
 
 // SpanStatus is a span's OTel status.
@@ -247,4 +252,6 @@ type SpanDetails struct {
 	Status             *SpanStatus
 	Attributes         map[string]any
 	ResourceAttributes map[string]any
+	// Source is the span's AttrSpanSource attribute.
+	Source string
 }

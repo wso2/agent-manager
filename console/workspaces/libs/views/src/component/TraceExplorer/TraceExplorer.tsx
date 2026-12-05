@@ -344,6 +344,9 @@ const SpanRow = memo(function SpanRow({
                     <XCircle size={16} />
                   </Stack>
                 )}
+                {node.span.source === 'gateway' && (
+                  <Chip label="Gateway" size="small" variant="outlined" />
+                )}
                 <Chip
                   icon={<Clock size={16} />}
                   label={formatDuration(node.span.durationInNanos)}

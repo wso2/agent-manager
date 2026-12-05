@@ -598,7 +598,7 @@ components:
 
     SpanSummary:
       type: object
-      required: [spanId, spanName, startTime, endTime, durationNs]
+      required: [spanId, spanName, startTime, endTime, durationNs, source]
       properties:
         spanId:
           type: string
@@ -624,10 +624,12 @@ components:
           description: True when the span's OTel status code is error
         statusMessage:
           type: string
+        source:
+          $ref: "#/components/schemas/SpanSource"
 
     Span:
       type: object
-      required: [traceId, spanId, name, service, startTime, endTime, durationInNanos]
+      required: [traceId, spanId, name, service, startTime, endTime, durationInNanos, source]
       properties:
         traceId:
           type: string
@@ -662,6 +664,15 @@ components:
         resource:
           type: object
           additionalProperties: true
+        source:
+          $ref: "#/components/schemas/SpanSource"
+
+    SpanSource:
+      type: string
+      description: |
+        `gateway` for a span an AI gateway sent through the gateway intake (its `amp.span.source`
+        attribute is `gateway`), else `agent`.
+      enum: [agent, gateway]
 
     EnrichedSpan:
       allOf:

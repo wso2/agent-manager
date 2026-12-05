@@ -20,6 +20,7 @@ package storetest
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -43,6 +44,7 @@ func Run(t *testing.T, newStore NewStore) {
 	t.Run("ScopeIDsFilterWithoutNames", func(t *testing.T) { testScopeIDsFilter(t, newStore) })
 	t.Run("ListAndSpansAgreeOnATrace", func(t *testing.T) { testListAndSpansAgree(t, newStore) })
 	t.Run("SpansByTrace", func(t *testing.T) { testSpansByTrace(t, newStore) })
+	t.Run("SpanSource", func(t *testing.T) { testSpanSource(t, newStore) })
 	t.Run("NewestSpan", func(t *testing.T) { testNewestSpan(t, newStore) })
 	t.Run("Filters", func(t *testing.T) { testFilters(t, newStore) })
 	t.Run("Overview", func(t *testing.T) { testOverview(t, newStore) })
@@ -177,6 +179,56 @@ func testSpansByTrace(t *testing.T, newStore NewStore) {
 	noOrg.Names.Org = ""
 	if _, err := s.QuerySpansByTrace(ctx, noOrg, []string{"trace-1"}, store.SpanQuery{}); !errors.Is(err, store.ErrMissingOrg) {
 		t.Errorf("QuerySpansByTrace with no org = %v, want ErrMissingOrg", err)
+	}
+}
+
+// testSpanSource reads a gateway's span's store.AttrSpanSource as its Source
+// from every span read, with or without its attributes; an agent's span has none.
+func testSpanSource(t *testing.T, newStore NewStore) {
+	ctx := context.Background()
+	sc := scopeFor("org-a", "acme")
+	at := windowStart.Add(time.Hour)
+	gateway := span("gw", "root", at.Add(time.Second))
+	gateway.Attributes = map[string]any{store.AttrSpanSource: "gateway", "route_name": "llm-proxy"}
+	s := newStore(t, []Seed{{
+		Scope: sc, Trace: store.Trace{TraceID: "trace-1", StartTime: at},
+		Spans: []store.SpanDetails{span("root", "", at), gateway},
+	}})
+	want := map[string]string{"root": "", "gw": "gateway"}
+	check := func(read string, spans []store.Span) {
+		t.Helper()
+		if len(spans) != len(want) {
+			t.Fatalf("%s = %d spans, want %d", read, len(spans), len(want))
+		}
+		for _, sp := range spans {
+			if sp.Source != want[sp.SpanID] {
+				t.Errorf("%s: span %s Source = %q, want %q", read, sp.SpanID, sp.Source, want[sp.SpanID])
+			}
+		}
+	}
+
+	q := store.SpanQuery{StartTime: windowStart, EndTime: windowEnd, SortOrder: "asc"}
+	for _, attrs := range []bool{false, true} {
+		q.IncludeAttributes = attrs
+		page, err := s.QueryTraceSpans(ctx, sc, "trace-1", q)
+		if err != nil {
+			t.Fatalf("QueryTraceSpans: %v", err)
+		}
+		check(fmt.Sprintf("QueryTraceSpans with attributes %t", attrs), page.Spans)
+		pages, err := s.QuerySpansByTrace(ctx, sc, []string{"trace-1"}, q)
+		if err != nil || pages["trace-1"] == nil {
+			t.Fatalf("QuerySpansByTrace = %v, %v; want trace-1", pages, err)
+		}
+		check(fmt.Sprintf("QuerySpansByTrace with attributes %t", attrs), pages["trace-1"].Spans)
+	}
+	for id, src := range want {
+		d, err := s.GetSpanDetails(ctx, sc, "trace-1", id)
+		if err != nil {
+			t.Fatalf("GetSpanDetails(%s): %v", id, err)
+		}
+		if d.Source != src {
+			t.Errorf("GetSpanDetails(%s).Source = %q, want %q", id, d.Source, src)
+		}
 	}
 }
 
