@@ -130,7 +130,7 @@ var _ = Describe("MCP Proxy with External Agent and Policy Enforcement", Label("
 		// MCP proxies attach via the dedicated mcp-configs endpoint; the server
 		// forces type "mcp", so we don't set it on the request.
 		config := configuration.CreateAgentMCPConfig(Default, Client, framework.E2ESharedProjectName, agentName,
-			framework.NewMCPConfigDocument(framework.E2ESharedProjectName, "e2e-mcp-cfg-"+suffix, proxyID))
+			framework.NewMCPConfigDocument(framework.E2ESharedProjectName, agentName, "e2e-mcp-cfg-"+suffix, proxyID))
 		Expect(config.Metadata.UID).NotTo(BeEmpty())
 		configID = config.Metadata.UID
 

@@ -159,7 +159,7 @@ var _ = Describe("Project LLM proxies:", Label("llm-provider", "llm-proxy"), Ord
 		agentops.CreateAgent(Default, Client, &agentops.CreateAgentParams{
 			OrgName: Cfg.DefaultOrg, ProjectName: proj, Request: framework.NewExternalAgentRequest(agentName, "llm proxy consumer"),
 		})
-		cfg := configuration.CreateAgentModelConfig(Default, Client, proj, agentName, framework.NewModelConfigDocument(proj, configName, providerName))
+		cfg := configuration.CreateAgentModelConfig(Default, Client, proj, agentName, framework.NewModelConfigDocument(proj, agentName, configName, providerName))
 		configID = cfg.Metadata.UID
 		Expect(cfg.Status).NotTo(BeNil())
 		agentProxy := cfg.Status.ProxyUuid

@@ -1389,7 +1389,7 @@ type AgentKindVersionResponse struct {
 // AgentKindVersionResponseAgentSubType Agent sub-type (chat-api, custom-api or a2a-agent)
 type AgentKindVersionResponseAgentSubType string
 
-// AgentMcpConfigDocument An agent's binding to an MCP proxy, as a document. metadata.name is the configuration's name; metadata.uid is the configId in the path. It applies to the default environment.
+// AgentMcpConfigDocument An agent's binding to an MCP proxy, as a document. metadata.name is the configuration's name; metadata.uid is the configId in the path. The `ai-control-plane.choreolabs.com/agent` annotation is required and names the agent in the path. It applies to the default environment.
 type AgentMcpConfigDocument struct {
 	ApiVersion AgentMcpConfigDocumentApiVersion `json:"apiVersion"`
 
@@ -1430,7 +1430,7 @@ type AgentMcpConfigSpec struct {
 	ProxyName string `json:"proxyName"`
 }
 
-// AgentModelConfigDocument An agent's binding to an LLM provider, as a document. metadata.name is the configuration's name; metadata.uid is the configId in the path. It applies to the default environment.
+// AgentModelConfigDocument An agent's binding to an LLM provider, as a document. metadata.name is the configuration's name; metadata.uid is the configId in the path. The `ai-control-plane.choreolabs.com/agent` annotation is required and names the agent in the path. It applies to the default environment.
 type AgentModelConfigDocument struct {
 	ApiVersion AgentModelConfigDocumentApiVersion `json:"apiVersion"`
 
@@ -1759,7 +1759,7 @@ type DeploymentSummaryStatus string
 
 // DocumentMetadata defines model for DocumentMetadata.
 type DocumentMetadata struct {
-	// Annotations Free-form key-value pairs. A kind that lives inside a project names it with the `ai-control-plane.choreolabs.com/project-id` annotation, whose value is the project's handle. It is required for those kinds and ignored for the others.
+	// Annotations Free-form key-value pairs. A kind that lives inside a project names it with the `ai-control-plane.choreolabs.com/project-id` annotation, whose value is the project's handle. It is required for those kinds and ignored for the others. A kind that lives under an agent (AgentModelConfig, AgentMcpConfig) also names it with the `ai-control-plane.choreolabs.com/agent` annotation, whose value is the agent's name; other kinds refuse it.
 	Annotations *map[string]string `json:"annotations,omitempty"`
 
 	// CreationTimestamp When the resource was created (the flat body's `createdAt`).

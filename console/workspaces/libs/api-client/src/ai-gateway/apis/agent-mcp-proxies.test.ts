@@ -82,7 +82,7 @@ describe("addAgentMCPProxy", () => {
     expect(createAgentMCPConfig).toHaveBeenCalledWith(agent, {
       apiVersion: "ai-control-plane.choreolabs.com/v1",
       kind: "AgentMcpConfig",
-      metadata: { name: "orders-mcp", annotations: { "ai-control-plane.choreolabs.com/project-id": "p" } },
+      metadata: { name: "orders-mcp", annotations: { "ai-control-plane.choreolabs.com/project-id": "p", "ai-control-plane.choreolabs.com/agent": "bot" } },
       spec: { description: undefined, proxyName: "orders-mcp", configuration: {}, environmentVariables: vars },
     }, getToken);
     expect(res).toMatchObject({ uuid: "new", type: "mcp" });
