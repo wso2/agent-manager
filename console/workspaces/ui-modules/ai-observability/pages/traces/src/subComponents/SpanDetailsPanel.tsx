@@ -149,6 +149,9 @@ export function SpanDetailsPanel({ span }: SpanDetailsPanelProps) {
                 label={span.ampAttributes?.kind.toUpperCase()}
               />
             )}
+            {span.source === "gateway" && (
+              <Chip size="small" variant="outlined" label="Gateway" />
+            )}
           </Stack>
           <BasicInfoSection span={span} />
         </Stack>
