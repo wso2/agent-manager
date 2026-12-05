@@ -378,7 +378,7 @@ func loadSettings(strict bool) {
 
 	// Encryption key for secrets at rest (hex-encoded 32-byte AES-256 key).
 	// Validated at runtime in wiring.ProvideEncryptionKey() so that
-	// non-server commands (e.g. --migrate) can run without the key.
+	// non-server commands (e.g. amp init) can run without the key.
 	config.EncryptionKey = r.readOptionalString("ENCRYPTION_KEY", "")
 	// Keys ENCRYPTION_KEY replaced; the secret vault still reads with them.
 	config.PreviousEncryptionKeys = r.readOptionalString("ENCRYPTION_KEY_PREVIOUS", "")

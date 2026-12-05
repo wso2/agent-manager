@@ -49,7 +49,7 @@ AMP Lite is a version of Agent Manager that runs anywhere, with no OpenChoreo. E
 8. No unique keys on nullable columns (SQL Server allows only one NULL in a unique key).
 9. Comparisons are case-sensitive on all four databases. On SQL Server, key text columns use a case-sensitive collation.
 10. No database-specific SQL in queries: every query is written once and runs unchanged on all four databases, with no per-database repositories. Upserts are an insert in a savepoint, then an update (or nothing) on a duplicate-key error. Job claims are lease updates: select candidate ids, then `UPDATE … SET claimed_by, claimed_until WHERE id IN (…)` and the lease is free or expired, then read back the claimed rows. A row is locked for a transaction by updating it first. Singleton workers take a lease row in `locks`. Only connection setup, DDL (rule 11) and the mapping of Oracle errors differ per database. SQLite needs foreign keys switched on per connection and every transaction started as `BEGIN IMMEDIATE`. GORM's own upsert and row-lock clauses are not used: its SQL Server dialect renders `FOR UPDATE` (rejected) and `MERGE`, SQLite silently drops row locks, and the Oracle dialect has no `FOR SHARE` and doesn't translate duplicate-key errors.
-11. One migration folder per database, same version numbers across all four. SQLite column changes rebuild the table.
+11. One migration folder per database, same version numbers across all four. SQLite column changes rebuild the table. Agent Manager applies migrations itself only on SQLite. On other databases the operator applies them: `make schema` renders PostgreSQL's into `deployments/standalone/db/postgres/schema.sql` (core, then modules in name order, with their history rows), and the server only checks that every migration it carries is recorded. Once released, a migration is never edited; a change is a new one.
 12. Time on SQLite: columns are declared `TIMESTAMP` because the pure-Go driver only parses stored text back into a time for columns declared DATE, DATETIME or TIMESTAMP (a TEXT column fails to scan). Values stay ISO 8601 text, always UTC, in the driver's layout `2006-01-02 15:04:05.999999999-07:00` (pinned with `_time_format=sqlite` in the connection string). UTC values end in `+00:00`, and because `+` sorts before `.`, text order is time order even with mixed fractional seconds; a `Z` suffix would break that. Times computed in SQL (`MAX(created_at)`, `COALESCE(...)`) lose the declared type on SQLite and come back as strings: compute them in the app or scan them as text. Reading a TIMESTAMP column into a Go string does not return the stored text (the driver parses it and database/sql formats it as RFC 3339), so never compare times as strings in Go; use `CAST(col AS TEXT)` when the raw stored text is needed.
 
 ### locks
@@ -396,7 +396,7 @@ One row (`id = 1`, CHECK). Every install, enable, disable or uninstall bumps `va
 | checksum | short text (64) | no | sha256 of the statements. An applied migration that was edited is refused. |
 | applied_at | time | no | |
 
-Module migrations run after the core's, module by module in name order. Startup is refused while any compiled-in module has pending migrations.
+Module migrations run after the core's, module by module in name order. Startup is refused while any compiled-in module has unrecorded migrations.
 
 ### module_events and module_event_deliveries
 
@@ -458,7 +458,7 @@ Organizations are not deleted in Lite.
 
 ### AI Hub module tables
 
-The `ai-hub` module (`modules/aihub`) creates its five tables with its own migration, rendered from `modules/aihub/schema/001_init.yaml` by `make schema`, as the AI Gateway's are. They have no foreign keys into core tables: `org_id` holds the organization's id. `amp-core` doesn't have them. In `amp` they are created by `amp migrate` like every compiled-in module's tables, whether or not the module is installed. `001_init` replaced the module's earlier `001_subscription_plans` and `002_subscriptions` before any release had them, so a development database that applied those must be recreated: `amp migrate` refuses it, as it refuses a migration it doesn't know.
+The `ai-hub` module (`modules/aihub`) creates its five tables with its own migration, rendered from `modules/aihub/schema/001_init.yaml` by `make schema`, as the AI Gateway's are. They have no foreign keys into core tables: `org_id` holds the organization's id. `amp-core` doesn't have them. In `amp` they are created with every compiled-in module's tables (by `amp serve` on SQLite, by `schema.sql` on PostgreSQL), whether or not the module is installed. `001_init` replaced the module's earlier `001_subscription_plans` and `002_subscriptions` before any release had them, so a development database that applied those must be recreated: Agent Manager refuses it, as it refuses a migration it doesn't know.
 
 **mod_ai_hub_subscription_plans**: one row per plan of an organization. A plan is never deleted, only deprecated (`deprecated_at`).
 

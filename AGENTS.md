@@ -60,7 +60,6 @@ make dev-rebuild  # full image rebuild
 make console      # (re)start the console dev server; BACKGROUND=true to detach
 make stop-console # stop the console dev server
 make console-logs # tail the background console's log (.make/console.log)
-make dev-migrate  # run DB migrations
 make e2e-test     # run the e2e suite against the local stack
 ```
 

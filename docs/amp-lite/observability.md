@@ -35,7 +35,7 @@ Both add [`docker-compose.observability.yml`](../../deployments/standalone/docke
 | `key-refresher` | Copies Agent Manager's public keys into the keys file every 5 minutes |
 | `clickhouse` | The bundled trace store, on internal networks only |
 
-`observability-init` runs on every start and keeps what an earlier run generated, so the passwords stay valid. Running containers keep the files they started with: after changing a setting, run `make down`, then the command you started with, with the same options (for example `make dev-up-observability DB=postgres`, or `make up-observability STORE=own`). The bundled ClickHouse needs Docker Engine 26 or later (it mounts one file of a volume with `subpath`).
+`observability-init` runs on every start and keeps what an earlier run generated, so the passwords stay valid. Running containers keep the files they started with: after changing a setting, run `make down`, then the command you started with, with the same options (for example `make up-observability STORE=own`). The bundled ClickHouse needs Docker Engine 26 or later (it mounts one file of a volume with `subpath`).
 
 `make smoke-observability` checks a running stack; `make smoke-observability KEY_CHECKS=1` also checks the key refresher (about 9 minutes; it stops and recreates `amp-api`). With your own ClickHouse, `STORE_CONTAINER=<its container>` lets it count spans there with `clickhouse-client` as that container's default user; otherwise it skips those checks.
 

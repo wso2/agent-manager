@@ -20,57 +20,19 @@ package dbmigrations
 
 import (
 	"context"
-	"fmt"
-	"net/url"
-	"strings"
 	"testing"
 
-	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
-	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
-	"gorm.io/gorm/logger"
 
 	"github.com/wso2/agent-manager/agent-manager-service/config"
-	"github.com/wso2/agent-manager/agent-manager-service/db"
+	"github.com/wso2/agent-manager/agent-manager-service/db/dbtest"
 )
 
 // scratchDatabase creates an empty database next to the test database and drops it when the test ends.
 func scratchDatabase(t *testing.T) *gorm.DB {
 	t.Helper()
-	if config.GetConfig().Database.Driver != config.DBDriverPostgres {
-		t.Skip("needs DB_DRIVER=postgres")
-	}
-	admin := db.DB(context.Background())
-	name := "baseline_" + strings.ReplaceAll(uuid.NewString(), "-", "")
-	require.NoError(t, admin.Exec(`CREATE DATABASE `+name).Error)
-	scratch, err := gorm.Open(postgres.Open(scratchDSN(name)), &gorm.Config{Logger: logger.Discard})
-	require.NoError(t, err)
-	t.Cleanup(func() {
-		if sqlDB, err := scratch.DB(); err == nil {
-			_ = sqlDB.Close()
-		}
-		require.NoError(t, admin.Exec(`DROP DATABASE IF EXISTS `+name+` WITH (FORCE)`).Error)
-	})
-	return scratch
-}
-
-func scratchDSN(dbName string) string {
-	cfg := config.GetConfig().POSTGRESQL
-	params := url.Values{}
-	if cfg.SSLMode != "" {
-		params.Set("sslmode", cfg.SSLMode)
-	}
-	if cfg.SSLRootCert != "" {
-		params.Set("sslrootcert", cfg.SSLRootCert)
-	}
-	return (&url.URL{
-		Scheme:   "postgres",
-		User:     url.UserPassword(cfg.User, cfg.Password),
-		Host:     fmt.Sprintf("%s:%d", cfg.Host, cfg.Port),
-		Path:     "/" + dbName,
-		RawQuery: params.Encode(),
-	}).String()
+	return dbtest.PostgresAdmin(t, dbtest.ScratchPostgres(t, "baseline"))
 }
 
 func TestPostgresBaselineAppliesAndEnforcesKeys(t *testing.T) {
@@ -85,20 +47,41 @@ func TestPostgresBaselineAppliesAndEnforcesKeys(t *testing.T) {
 	assertBaselineKeys(t, scratch)
 }
 
-// The history table is found through search_path, as the history queries find
-// it, not only in the current schema.
-func TestPostgresHasHistoryFollowsSearchPath(t *testing.T) {
+// A provisioned database already records its migrations, so only stored
+// rows tell an install apart from a new one. The environments table is found
+// through search_path, as every query finds it, not only in the current schema.
+func TestPostgresHasDataFollowsSearchPath(t *testing.T) {
 	scratch := scratchDatabase(t)
-	sqlDB, err := scratch.DB()
-	require.NoError(t, err)
-	sqlDB.SetMaxOpenConns(1)
+	dbtest.OneSession(t, scratch)
 	require.NoError(t, scratch.Exec(`CREATE SCHEMA first_schema`).Error)
-	require.NoError(t, scratch.Exec(`CREATE SCHEMA history_schema`).Error)
-	require.NoError(t, scratch.Exec(`CREATE TABLE history_schema.migration_history (id TEXT)`).Error)
-	require.NoError(t, scratch.Exec(`INSERT INTO history_schema.migration_history (id) VALUES ('001')`).Error)
-	require.NoError(t, scratch.Exec(`SET search_path = first_schema, history_schema`).Error)
+	require.NoError(t, scratch.Exec(`CREATE SCHEMA amp`).Error)
+	require.NoError(t, scratch.Exec(`SET search_path = amp`).Error)
+	require.NoError(t, MigrateBaseline(scratch, config.DBDriverPostgres))
+	require.NoError(t, scratch.Exec(`SET search_path = first_schema, amp`).Error)
 
-	has, err := HasHistory(context.Background(), scratch)
+	has, err := HasData(context.Background(), scratch)
+	require.NoError(t, err)
+	require.False(t, has, "migrated, but has served nobody")
+
+	insertEnvironment(t, scratch)
+	has, err = HasData(context.Background(), scratch)
 	require.NoError(t, err)
 	require.True(t, has)
+}
+
+// Tables applied into one schema are invisible to a login whose search_path
+// names another; the error says so rather than calling the database empty.
+func TestPostgresCheckCoreNamesSearchPath(t *testing.T) {
+	scratch := scratchDatabase(t)
+	dbtest.OneSession(t, scratch)
+	require.NoError(t, scratch.Exec(`CREATE SCHEMA amp`).Error)
+	require.NoError(t, scratch.Exec(`SET search_path = amp`).Error)
+	require.NoError(t, MigrateBaseline(scratch, config.DBDriverPostgres))
+	require.NoError(t, CheckCore(context.Background(), scratch, config.DBDriverPostgres))
+
+	require.NoError(t, scratch.Exec(`SET search_path = public`).Error)
+	err := CheckCore(context.Background(), scratch, config.DBDriverPostgres)
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "search_path")
+	require.Contains(t, err.Error(), "schema.sql")
 }

@@ -70,7 +70,7 @@ go mod download
 
 ### 3. Set Up Database
 
-SQLite is the default: set `DB_PATH` to the database file. For PostgreSQL, set `DB_DRIVER=postgres` and `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD` and `DB_NAME`.
+SQLite is the default: set `DB_PATH` to the database file, and `amp serve` creates and migrates it on start. For PostgreSQL, create the tables from [`schema.sql`](../deployments/standalone/db/postgres/schema.sql) first ([how](../deployments/standalone/db/postgres/README.md)), then set `DB_DRIVER=postgres` and `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD` and `DB_NAME` to a login that reads and writes data.
 
 ### 4. Configurations
 <!-- Update this section when adding new configs-->
@@ -142,19 +142,13 @@ JWT_SIGNING_PUBLIC_KEYS_CONFIG=./keys/public-keys-config.json
 - `JWT_SIGNING_PRIVATE_KEY_PATH=./keys/private-key-2.pem`
 - `JWT_SIGNING_ACTIVE_KEY_ID=key-2`
 
-### 6. Run Database Migrations
+### 6. The `amp` binary
 
-```bash
-cd agent-management-platform/agent-manager-service
-ENV_FILE_PATH=.env go run ./cmd/amp migrate
-```
-
-The `amp` binary's subcommands:
+Its subcommands:
 
 | Command | What it does |
 |---|---|
-| `amp serve [--migrate] [--wait-for-migrations]` | Run the API server; on first run it generates the encryption key, JWT signing keys and secrets nothing sets, under `AMP_DATA_DIR` |
-| `amp migrate` | Apply the core's migrations, then every compiled-in module's |
+| `amp serve` | Run the API server, migrating SQLite first; on first run it generates the encryption key, JWT signing keys and secrets nothing sets, under `AMP_DATA_DIR` |
 | `amp init [secrets <dir>] thunder <dir> [ai-gateway <dir>] [fileauth <dir>]` | Generate the secrets nothing sets (kept afterwards), write component configuration and exit |
 | `amp module list` | List compiled-in modules and their state |
 | `amp module install <name> [--with-deps]`, `enable`, `disable`, `uninstall [--purge]` | Change a module's state; running servers pick it up without a restart. `--purge` also empties the module's tables, deletes its secrets and revokes its workload credentials |
@@ -162,7 +156,7 @@ The `amp` binary's subcommands:
 | `amp module health [<name>]` | Module state and, for each workload, whether it is connected |
 | `amp secret list`, `amp secret show <name>` | List the generated secrets, or print one (for example `admin-password` to sign in) |
 
-The flags of earlier releases (`-migrate`, `-server=false`, `-init-thunder=<dir>`, ...) still work.
+The `-init-*` flags of earlier releases (`-init-thunder=<dir>`, ...) still work.
 
 Each module keeps its tables in `modules/<dir>/schema/NNN_description.yaml`, in the same format as `db_migrations/schema/lite.yaml`, with tables named `mod_<module>_<table>`. `make schema` renders them into `modules/<dir>/migrations/<database>/`, which the module embeds and returns from `Migrations()`.
 
