@@ -474,6 +474,36 @@ def test_openai_agent_is_proven_by_its_dependency(
         )
 
 
+MAF = "from agent_framework import Agent\nwriter = Agent(client=c, name='Writer', tools=[get_weather])\n"
+
+
+@pytest.mark.parametrize(
+    "manifest",
+    [
+        {"requirements.txt": "agent-framework>=1.0\n"},
+        {"requirements.txt": "agent-framework-core==1.26.0\n"},
+        {"pyproject.toml": '[project]\ndependencies = ["agent_framework_foundry"]\n'},
+    ],
+)
+def test_microsoft_agent_framework_dependency_is_d1_evidence(tmp_path: Path, manifest: dict[str, str]) -> None:
+    _write(tmp_path, {**manifest, "main.py": MAF})
+    (finding,) = scan_tree(tmp_path, repository="r").findings
+    assert (finding.framework, finding.verdict, finding.external_id) == (
+        "microsoft-agent-framework",
+        Verdict.PROVEN,
+        "r:main.py:Writer",
+    )
+    assert [(e.code, e.source) for e in finding.evidence] == [
+        ("d1_agent_dependency", next(iter(manifest))),
+        ("d2_agent_import", "main.py"),
+    ]
+
+
+def test_microsoft_agent_framework_is_proven_without_a_dependency() -> None:
+    (finding,) = _classify(_file("main.py", MAF))
+    assert (finding.verdict, [e.code for e in finding.evidence]) == (Verdict.PROVEN, ["d2_agent_import"])
+
+
 CREW_BASE = (
     "from crewai import Agent, Crew\nfrom crewai.project import CrewBase, agent, crew\n"
     "@CrewBase\nclass ResearchCrew:\n"
@@ -715,6 +745,23 @@ def test_the_older_rules_agent_keeps_the_id_it_had_before_the_newer_rule(tmp_pat
 def test_repeats_are_numbered_by_rule_age_then_source_order(code: str, ids: list[str]) -> None:
     source = (
         "from crewai import Agent\nfrom smolagents import CodeAgent\n"
+        f"from semantic_kernel.agents import ChatCompletionAgent\ndef build():\n    {code}\n"
+    )
+    assert [f.external_id for f in _classify(_file("m.py", source))] == [f"support-bot:m.py:build.{i}" for i in ids]
+
+
+@pytest.mark.parametrize(
+    ("code", "ids"),
+    [
+        # A Microsoft Agent Framework agent (rule pack 4) above an older rule's agent: the older keeps its ID.
+        ("a = af.Agent(client=c)\n    a = Agent(role='2')", ["a@2", "a"]),
+        ("a = client.as_agent(instructions='i')\n    a = ChatCompletionAgent(service=s)", ["a@2", "a"]),
+        ("a = Agent(role='1')\n    a = client.create_agent()\n    a = Agent(role='3')", ["a", "a@3", "a@2"]),
+    ],
+)
+def test_microsoft_agent_framework_agents_never_take_an_older_rules_id(code: str, ids: list[str]) -> None:
+    source = (
+        "import agent_framework as af\nfrom crewai import Agent\n"
         f"from semantic_kernel.agents import ChatCompletionAgent\ndef build():\n    {code}\n"
     )
     assert [f.external_id for f in _classify(_file("m.py", source))] == [f"support-bot:m.py:build.{i}" for i in ids]

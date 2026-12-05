@@ -897,7 +897,7 @@
                       "type": "string"
                     },
                     "tag": {
-                      "default": "0.1.0",
+                      "default": "0.1.1",
                       "description": "The runner's own version (\"agent-discovery-scanner\" in .github/release-config.json), not the release's. Required.",
                       "minLength": 1,
                       "title": "tag",
