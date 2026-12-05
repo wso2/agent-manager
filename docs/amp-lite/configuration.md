@@ -250,6 +250,7 @@ modules:
 | `default_gateway_org_ou_id` | `MODULE_AI_GATEWAY_DEFAULT_GATEWAY_ORG_OU_ID` | `00000000-0000-0000-0000-000000000001` | The organization the registered gateway belongs to: by default the trial organization file sign-in names. Change it together with the core's default.org_ou_id; with an identity provider, set it to that provider's organization (its tokens' ouId). |
 | `default_gateway_token` | `MODULE_AI_GATEWAY_DEFAULT_GATEWAY_TOKEN` |  | The registered gateway's registration token; generated and kept by amp init when unset. **Secret.** |
 | `default_gateway_token_file` | `MODULE_AI_GATEWAY_DEFAULT_GATEWAY_TOKEN_FILE` |  | A file holding the registration token, read when DEFAULT_GATEWAY_TOKEN is unset. |
+| `default_gateway_credential_hash_file` | `MODULE_AI_GATEWAY_DEFAULT_GATEWAY_CREDENTIAL_HASH_FILE` |  | A file holding the id and secret hash of the gateway controller's workload credential, which amp init writes with WORKLOAD_CREDENTIAL_DIR; registered at startup as the registered gateway's gateway-controller credential. Empty registers none. |
 | `a2a_card_fetch_dial_addr` | `MODULE_AI_GATEWAY_A2A_CARD_FETCH_DIAL_ADDR` |  | host:port every A2A agent card fetch dials instead of the card URL's host. |
 | `manifest_cache_backend` | `MODULE_AI_GATEWAY_MANIFEST_CACHE_BACKEND` | `memory` | Where deployment manifests are cached: memory or redis. |
 | `manifest_cache_redis_host` | `MODULE_AI_GATEWAY_MANIFEST_CACHE_REDIS_HOST` |  | Redis host for the manifest cache. |
@@ -282,6 +283,7 @@ modules:
 | `host` | `MODULE_AI_GATEWAY_HOST` |  | amp init: the gateway's public host name, for MCP auth metadata and its listener certificate. |
 | `listener_port` | `MODULE_AI_GATEWAY_LISTENER_PORT` | `19080` | amp init: the gateway's listener port. |
 | `file_owner` | `MODULE_AI_GATEWAY_FILE_OWNER` |  | amp init: uid:gid the gateway's files are given. |
+| `workload_credential_dir` | `MODULE_AI_GATEWAY_WORKLOAD_CREDENTIAL_DIR` |  | amp init: a directory only the gateway controller mounts, where its workload credential is created once and kept; its id and secret hash go in the gateway directory as workload-credential.sha256. Empty writes none. |
 
 ## Module: ai-hub
 

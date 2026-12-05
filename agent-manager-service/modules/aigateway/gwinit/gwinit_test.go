@@ -17,10 +17,14 @@
 package gwinit
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/google/uuid"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gatewaytoken"
 )
@@ -145,4 +149,49 @@ func readFile(t *testing.T, path string) string {
 		t.Fatal(err)
 	}
 	return string(b)
+}
+
+// The controller's workload credential is created once in its own directory, readable by its owner only,
+// and its id and secret hash, never the secret, go in the gateway directory.
+func TestWriteGatewayWorkloadCredential(t *testing.T) {
+	dir, credDir := t.TempDir(), filepath.Join(t.TempDir(), "credential")
+	cfg := gatewayConfig()
+	cfg.CredentialDir = credDir
+	if err := WriteGateway(cfg, dir); err != nil {
+		t.Fatal(err)
+	}
+	credPath := filepath.Join(credDir, WorkloadCredentialFile)
+	cred := readFile(t, credPath)
+	id, secret, ok := strings.Cut(cred, ".")
+	if _, err := uuid.Parse(id); !ok || err != nil || len(secret) != 43 {
+		t.Fatalf("workload credential %q is not <uuid>.<43 base64url characters>", cred)
+	}
+	if info, err := os.Stat(credPath); err != nil || info.Mode().Perm() != 0o600 {
+		t.Fatalf("workload credential mode: %v, %v", info, err)
+	}
+	sum := sha256.Sum256([]byte(secret))
+	record := readFile(t, filepath.Join(dir, WorkloadCredentialHashFile))
+	if record != id+" "+hex.EncodeToString(sum[:])+"\n" {
+		t.Errorf("credential record %q, want its id and the secret's SHA-256", record)
+	}
+	for _, name := range []string{GatewayConfigFile, RegistrationTokenFile, WorkloadCredentialHashFile} {
+		if strings.Contains(readFile(t, filepath.Join(dir, name)), secret) {
+			t.Errorf("%s holds the credential's secret", name)
+		}
+	}
+
+	if err := WriteGateway(cfg, dir); err != nil {
+		t.Fatal(err)
+	}
+	if readFile(t, credPath) != cred || readFile(t, filepath.Join(dir, WorkloadCredentialHashFile)) != record {
+		t.Error("a rerun replaced the workload credential")
+	}
+
+	plain := t.TempDir()
+	if err := WriteGateway(gatewayConfig(), plain); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(plain, WorkloadCredentialHashFile)); !os.IsNotExist(err) {
+		t.Errorf("without a credential directory no credential is written: %v", err)
+	}
 }

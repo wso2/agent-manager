@@ -21,6 +21,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"os"
 	"strings"
@@ -39,8 +40,9 @@ import (
 )
 
 // DefaultGatewaySeeder registers the gateway named in configuration, with the registration token the
-// gateway is configured with, so a bundled gateway connects without a manual registration step. It is
-// safe to run on every start: an existing gateway is kept, and the token is added only when missing.
+// gateway is configured with and, when configured, its controller's workload credential, so a bundled
+// gateway connects without a manual registration step. It is safe to run on every start: an existing
+// gateway is kept, and the token and credential are added only when missing.
 type DefaultGatewaySeeder struct {
 	cfg      gwconfig.DefaultGateway
 	gateways *PlatformGatewayService
@@ -98,7 +100,11 @@ func (s *DefaultGatewaySeeder) Seed(ctx context.Context) error {
 			"name", s.cfg.Name, "registered", gateway.Vhost, "configured", s.cfg.Vhost)
 	}
 
-	if err := s.ensureToken(ctx, gateway, token, prefix); err != nil {
+	tokenID, err := s.ensureToken(ctx, gateway, token, prefix)
+	if err != nil {
+		return err
+	}
+	if err := s.ensureCredential(ctx, gateway, tokenID); err != nil {
 		return err
 	}
 	return s.ensureThunderKeyManager(gateway)
@@ -116,30 +122,66 @@ func (s *DefaultGatewaySeeder) token() (string, error) {
 	return strings.TrimSpace(string(raw)), nil
 }
 
-// ensureToken stores the token's hash for the gateway unless it is already an active token of it.
-func (s *DefaultGatewaySeeder) ensureToken(ctx context.Context, gateway *gwmodels.Gateway, token, prefix string) error {
+// ensureToken stores the token's hash for the gateway unless it is already an active token of it, and
+// returns the token's id.
+func (s *DefaultGatewaySeeder) ensureToken(ctx context.Context, gateway *gwmodels.Gateway, token, prefix string) (uuid.UUID, error) {
 	existing, err := s.repo.GetActiveTokenByPrefix(ctx, prefix)
 	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
-		return fmt.Errorf("default gateway: look up its token: %w", err)
+		return uuid.Nil, fmt.Errorf("default gateway: look up its token: %w", err)
 	}
 	if err == nil && existing != nil {
 		if existing.GatewayUUID != gateway.UUID || !verifyToken(token, existing.TokenHash, existing.Salt) {
-			return errors.New("default gateway: its token's prefix belongs to another token; configure a new token")
+			return uuid.Nil, errors.New("default gateway: its token's prefix belongs to another token; configure a new token")
 		}
-		return nil
+		return existing.UUID, nil
 	}
 	salt, err := generateSalt()
 	if err != nil {
-		return err
+		return uuid.Nil, err
 	}
+	id := uuid.New()
 	if err := s.repo.CreateToken(&gwmodels.GatewayToken{
-		UUID: uuid.New(), GatewayUUID: gateway.UUID, TokenPrefix: prefix, TokenHash: hashToken(token, salt),
+		UUID: id, GatewayUUID: gateway.UUID, TokenPrefix: prefix, TokenHash: hashToken(token, salt),
 		Salt: hex.EncodeToString(salt), Status: "active",
 	}); err != nil {
-		return fmt.Errorf("default gateway: store its token: %w", err)
+		return uuid.Nil, fmt.Errorf("default gateway: store its token: %w", err)
 	}
 	s.gateways.InvalidateGatewayTokensCache(gateway.UUID)
 	s.logger.Info("Stored the default gateway's registration token", "name", s.cfg.Name, "gatewayID", gateway.UUID)
+	return id, nil
+}
+
+// maxCredentialHashFile bounds the credential hash file: an id and a hash.
+const maxCredentialHashFile = 1 << 10
+
+// ensureCredential registers the workload credential "amp init ai-gateway" gave the gateway's controller,
+// from its id and secret hash, as the gateway's gateway-controller credential with its token. Without a
+// configured file it does nothing.
+func (s *DefaultGatewaySeeder) ensureCredential(ctx context.Context, gateway *gwmodels.Gateway, tokenID uuid.UUID) error {
+	if s.cfg.CredentialHashFile == "" {
+		return nil
+	}
+	if s.gateways.credentials == nil {
+		return errors.New("default gateway: workload credentials are not available")
+	}
+	f, err := os.Open(s.cfg.CredentialHashFile)
+	if err != nil {
+		return fmt.Errorf("default gateway credential: %w", err)
+	}
+	defer func() { _ = f.Close() }()
+	raw, err := io.ReadAll(io.LimitReader(f, maxCredentialHashFile))
+	if err != nil {
+		return fmt.Errorf("default gateway credential: %w", err)
+	}
+	fields := strings.Fields(string(raw))
+	if len(fields) != 2 {
+		return fmt.Errorf("default gateway credential: %s holds a credential id and a secret hash", s.cfg.CredentialHashFile)
+	}
+	if err := s.gateways.credentials.Register(ctx, gateway, tokenID, fields[0], fields[1]); err != nil {
+		return fmt.Errorf("default gateway: %w", err)
+	}
+	s.logger.Info("Registered the default gateway's workload credential", "name", s.cfg.Name, "gatewayID", gateway.UUID,
+		"credentialID", fields[0])
 	return nil
 }
 

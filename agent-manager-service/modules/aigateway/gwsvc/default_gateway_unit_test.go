@@ -19,6 +19,9 @@ package gwsvc
 import (
 	"context"
 	"encoding/hex"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
@@ -234,4 +237,37 @@ func TestDefaultGatewaySeederRecordsThunderKeyManager(t *testing.T) {
 		assert.Empty(t, upserted)
 		assert.Empty(t, repo.ListIdentityProvidersByGatewayCalls())
 	})
+}
+
+// The credential amp init gave the default gateway's controller is registered with its token, from the
+// id and secret hash in the configured file.
+func TestDefaultGatewaySeederRegistersWorkloadCredential(t *testing.T) {
+	cfg, _ := seedConfig(t)
+	cfg.CredentialHashFile = filepath.Join(t.TempDir(), "workload-credential.sha256")
+	id, hash := uuid.NewString(), strings.Repeat("ab", 32)
+	require.NoError(t, os.WriteFile(cfg.CredentialHashFile, []byte(id+" "+hash+"\n"), 0o600))
+	gw := &gwmodels.Gateway{UUID: uuid.New(), OUID: seedOUID, Name: "default", Vhost: cfg.Vhost}
+	var stored *gwmodels.GatewayToken
+	repo := &gwrepomocks.GatewayRepositoryMock{
+		GetByNameAndOrgIDFunc: func(string, string) (*gwmodels.Gateway, error) { return gw, nil },
+		GetActiveTokenByPrefixFunc: func(context.Context, string) (*gwmodels.GatewayToken, error) {
+			return nil, gorm.ErrRecordNotFound
+		},
+		CreateTokenFunc: func(tok *gwmodels.GatewayToken) error { stored = tok; return nil },
+	}
+	creds := &GatewayCredentialsMock{
+		RegisterFunc: func(_ context.Context, g *gwmodels.Gateway, tokenID uuid.UUID, gotID, gotHash string) error {
+			assert.Equal(t, gw.UUID, g.UUID)
+			assert.Equal(t, stored.UUID, tokenID, "registered with the gateway's token")
+			assert.Equal(t, id, gotID)
+			assert.Equal(t, hash, gotHash)
+			return nil
+		},
+	}
+	s := NewDefaultGatewaySeeder(cfg, NewPlatformGatewayService(repo).WithCredentials(creds), repo, seedPlatform(t), discardLogger())
+	require.NoError(t, s.Seed(context.Background()))
+	assert.Len(t, creds.RegisterCalls(), 1)
+
+	require.NoError(t, os.WriteFile(cfg.CredentialHashFile, []byte("garbage"), 0o600))
+	assert.Error(t, s.Seed(context.Background()), "a file that holds no id and hash")
 }
