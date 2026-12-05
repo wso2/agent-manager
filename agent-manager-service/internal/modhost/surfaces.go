@@ -108,6 +108,8 @@ type subEntry struct {
 type Tokens interface {
 	IssueWorkload(w modkit.Workload, ttl time.Duration) (token string, expiresAt time.Time, err error)
 	VerifyWorkload(token string) (modkit.Workload, error)
+	// PublicKeys is the JWK Set that verifies the core's tokens.
+	PublicKeys(ctx context.Context) ([]byte, error)
 }
 
 // Deps is what the host needs from the core to serve modules. The server

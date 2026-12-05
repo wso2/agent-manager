@@ -32,8 +32,13 @@ package services
 
 import (
 	"context"
+	"crypto/rand"
+	"crypto/rsa"
+	"encoding/json"
 	"errors"
+	"maps"
 	"os"
+	"slices"
 	"testing"
 
 	"github.com/golang-jwt/jwt/v5"
@@ -435,6 +440,41 @@ func TestAgentTokenManager_GetJWKS(t *testing.T) {
 		}
 	}
 	assert.True(t, found, "JWKS must include the active key-1")
+}
+
+// TestAgentTokenManager_PublicKeys: modules get the JWK Set the JWKS route
+// serves, public key parts only, keys ordered by kid so the same keys are the
+// same bytes on every call.
+func TestAgentTokenManager_PublicKeys(t *testing.T) {
+	svc := &agentTokenManagerService{keyPairs: map[string]*KeyPair{}}
+	for _, kid := range []string{"key-c", "key-a", "key-b"} {
+		pk, err := rsa.GenerateKey(rand.Reader, 2048)
+		require.NoError(t, err)
+		svc.keyPairs[kid] = &KeyPair{KeyID: kid, Algorithm: "RS256", PrivateKey: pk, PublicKey: &pk.PublicKey}
+	}
+	raw, err := svc.PublicKeys(context.Background())
+	require.NoError(t, err)
+	jwks, err := svc.GetJWKS(context.Background())
+	require.NoError(t, err)
+	want, err := json.Marshal(jwks)
+	require.NoError(t, err)
+	var gotSet, wantSet struct {
+		Keys []map[string]any `json:"keys"`
+	}
+	require.NoError(t, json.Unmarshal(raw, &gotSet))
+	require.NoError(t, json.Unmarshal(want, &wantSet))
+	assert.ElementsMatch(t, wantSet.Keys, gotSet.Keys, "the JWKS route's keys")
+	var kids []string
+	for _, k := range gotSet.Keys {
+		kids = append(kids, k["kid"].(string))
+		assert.ElementsMatch(t, []string{"kty", "alg", "use", "kid", "n", "e"}, slices.Collect(maps.Keys(k)))
+	}
+	assert.Equal(t, []string{"key-a", "key-b", "key-c"}, kids)
+	for range 5 {
+		again, err := svc.PublicKeys(context.Background())
+		require.NoError(t, err)
+		assert.Equal(t, raw, again)
+	}
 }
 
 // TestAgentTokenManager_GenerateToken_RefusesWithoutAuditRecorder pins the
