@@ -54,6 +54,7 @@ function TileLines({ first, second }: { first: React.ReactNode; second: string }
 function ManagedTile({ orgId, agent }: { orgId: string; agent: AgentRegistryEntry }) {
   const openAgent = useOpenAgent(orgId);
   const deployedAt = lastDeployedAt(agent);
+  const external = agent.hosting === "external";
   return (
     <ListingCard
       title={agent.displayName}
@@ -69,16 +70,16 @@ function ManagedTile({ orgId, agent }: { orgId: string; agent: AgentRegistryEntr
         />
       }
       icon={<Bot size={20} />}
-      updatedLabel="Last deployed"
-      // External agents are never deployed by Agent Manager.
+      // External agents are never deployed by Agent Manager, so show when they became managed.
+      updatedLabel={external ? "Managed since" : "Last deployed"}
       updatedTime={
-        deployedAt
-          ? formatRelativeTime(deployedAt)
-          : agent.hosting === "external"
-            ? "—"
+        external
+          ? formatRelativeTime(agent.createdAt)
+          : deployedAt
+            ? formatRelativeTime(deployedAt)
             : "never"
       }
-      updatedDateTime={deployedAt ?? undefined}
+      updatedDateTime={external ? agent.createdAt : (deployedAt ?? undefined)}
       onClick={() => openAgent(agent)}
     />
   );
