@@ -89,13 +89,14 @@ func TestAuthenticate(t *testing.T) {
 
 	noHash := []byte(`{"event_id":"e1","org":{"ref_id":"` + org + `"}}`)
 	_, err = r.authenticate(ctx, Sign(testSecret, noHash, now), noHash)
-	assert.ErrorIs(t, err, errSignatureInvalid, "without secret_hash, only when legacy deliveries are allowed")
-	r.cfg.LegacySharedSecret = true
-	signer, err = r.authenticate(ctx, Sign(testSecret, noHash, now), noHash)
-	require.NoError(t, err)
+	assert.ErrorIs(t, err, errSignatureInvalid, "a delivery naming no secret_hash is refused, whatever org it names")
+
+	noOrg := []byte(`{"event_id":"e1","secret_hash":"` + SecretHash(testSecret) + `"}`)
+	signer, err = r.authenticate(ctx, Sign(testSecret, noOrg, now), noOrg)
+	require.NoError(t, err, "the envelope's org isn't needed: the secret decides the organization")
 	assert.Equal(t, portal, signer)
 
-	_, err = r.orgOf(ctx, org, webhookSigner{Secret: testSecret})
+	_, err = r.orgOf(ctx, webhookSigner{Secret: testSecret})
 	assert.ErrorIs(t, err, errOrganizationNotFound, "a secret of no organization names none")
 	_, err = (&webhookReceiver{cfg: r.cfg, now: r.now}).authenticate(ctx, Sign(testSecret, withHash, now), withHash)
 	assert.ErrorIs(t, err, errSignatureInvalid, "with no secrets held, nothing verifies")
@@ -111,33 +112,31 @@ func (s stubSecrets) signerByHash(_ context.Context, hash string) (webhookSigner
 	if s.err != nil {
 		return webhookSigner{}, false, s.err
 	}
+	var found []webhookSigner
 	for _, sg := range s.signers {
 		if SecretHash(sg.Secret) == hash {
-			return sg, true, nil
+			found = append(found, sg)
 		}
 	}
-	return webhookSigner{}, false, nil
-}
-
-func (s stubSecrets) signersForRef(_ context.Context, ref string, limit int) ([]webhookSigner, error) {
-	var out []webhookSigner
-	for _, sg := range s.signers {
-		if (sg.OrgRef == ref || sg.OrgID == ref) && len(out) < limit {
-			out = append(out, sg)
-		}
+	switch len(found) {
+	case 0:
+		return webhookSigner{}, false, nil
+	case 1:
+		return found[0], true, nil
+	default:
+		return webhookSigner{}, false, errWebhookSecretHashAmbiguous
 	}
-	return out, s.err
 }
 
-// An organization's webhook secret signs only for that organization, named by its id or the reference the
-// secret was given.
+// An organization's webhook secret signs only for that organization: the secret_hash alone finds the secret and its
+// organization, whatever org.ref_id says.
 func TestAuthenticateWithOrganizationSecrets(t *testing.T) {
 	ctx := context.Background()
 	now := time.Now()
 	acme, globex := uuid.NewString(), uuid.NewString()
-	acmePortal := webhookSigner{Secret: "whsec_acme", OrgID: acme, OrgRef: "default"}
+	acmePortal := webhookSigner{Secret: "whsec_acme", OrgID: acme}
 	acmeSecondPortal := webhookSigner{Secret: "whsec_acme2", OrgID: acme}
-	globexPortal := webhookSigner{Secret: "whsec_globex", OrgID: globex, OrgRef: "globex"}
+	globexPortal := webhookSigner{Secret: "whsec_globex", OrgID: globex}
 	r := &webhookReceiver{
 		cfg:     webhookConfig{SignatureTolerance: time.Minute},
 		secrets: stubSecrets{signers: []webhookSigner{acmePortal, acmeSecondPortal, globexPortal}},
@@ -148,28 +147,45 @@ func TestAuthenticateWithOrganizationSecrets(t *testing.T) {
 		return []byte(`{"event_id":"e1","org":{"ref_id":"` + ref + `"},"secret_hash":"` + SecretHash(secret) + `"}`)
 	}
 
-	t.Run("the secret a delivery names verifies it and fixes the organization", func(t *testing.T) {
+	t.Run("the secret a delivery names verifies it and fixes the organization, whatever org.ref_id is", func(t *testing.T) {
 		for _, tc := range []struct {
 			signer webhookSigner
 			ref    string
-		}{{acmePortal, "default"}, {acmePortal, acme}, {acmeSecondPortal, acme}, {globexPortal, "globex"}} {
+		}{
+			{acmePortal, "default"},
+			{acmePortal, acme},
+			{acmePortal, ""},
+			{acmeSecondPortal, acme},
+			{globexPortal, "globex"},
+			{globexPortal, globex},
+			{acmePortal, globex},
+			{globexPortal, acme},
+		} {
 			b := body(tc.ref, tc.signer.Secret)
 			signer, err := r.authenticate(ctx, Sign(tc.signer.Secret, b, now), b)
 			require.NoError(t, err, tc.ref)
 			assert.Equal(t, tc.signer, signer)
-			org, err := r.orgOf(ctx, tc.ref, signer)
+			org, err := r.orgOf(ctx, signer)
 			require.NoError(t, err, tc.ref)
-			assert.Equal(t, tc.signer.OrgID, org)
+			assert.Equal(t, tc.signer.OrgID, org, tc.ref)
 		}
 	})
 
-	t.Run("a secret of one organization doesn't sign for another", func(t *testing.T) {
-		for _, ref := range []string{globex, "globex", "other"} {
-			_, err := r.orgOf(ctx, ref, acmePortal)
-			assert.ErrorIs(t, err, errOrganizationNotFound, ref)
+	t.Run("a secret of an organization that no longer exists signs for none", func(t *testing.T) {
+		_, err := r.orgOf(ctx, webhookSigner{Secret: "whsec_gone", OrgID: uuid.NewString()})
+		assert.ErrorIs(t, err, errOrganizationNotFound)
+	})
+
+	t.Run("a secret_hash more than one secret has is refused", func(t *testing.T) {
+		twice := &webhookReceiver{
+			cfg: r.cfg, core: r.core, now: r.now,
+			secrets: stubSecrets{signers: []webhookSigner{acmePortal, {Secret: acmePortal.Secret, OrgID: globex}}},
 		}
-		_, err := r.orgOf(ctx, "default", acmeSecondPortal)
-		assert.ErrorIs(t, err, errOrganizationNotFound, "a secret with no reference takes the organization id only")
+		b := body(acme, acmePortal.Secret)
+		_, err := twice.authenticate(ctx, Sign(acmePortal.Secret, b, now), b)
+		assert.ErrorIs(t, err, errSignatureInvalid)
+		assert.ErrorIs(t, err, errWebhookSecretHashAmbiguous)
+		assert.True(t, isClientFault(err))
 	})
 
 	t.Run("a delivery signed with another secret than it names is refused", func(t *testing.T) {
@@ -189,15 +205,11 @@ func TestAuthenticateWithOrganizationSecrets(t *testing.T) {
 		assert.ErrorIs(t, err, errSignatureInvalid, "anyone can sign with an empty secret")
 	})
 
-	t.Run("legacy: no secret_hash, tried against the secrets of the organization it names", func(t *testing.T) {
-		r.cfg.LegacySharedSecret = true
-		defer func() { r.cfg.LegacySharedSecret = false }()
-		b := []byte(`{"event_id":"e1","org":{"ref_id":"globex"}}`)
-		signer, err := r.authenticate(ctx, Sign(globexPortal.Secret, b, now), b)
-		require.NoError(t, err)
-		assert.Equal(t, globexPortal, signer)
-		_, err = r.authenticate(ctx, Sign(acmePortal.Secret, b, now), b)
-		assert.ErrorIs(t, err, errSignatureInvalid, "only that organization's secrets are tried")
+	t.Run("refused: no secret_hash (even signed with a held secret), or a stale signature", func(t *testing.T) {
+		b := []byte(`{"event_id":"e1","org":{"ref_id":"` + globex + `"}}`)
+		_, err := r.authenticate(ctx, Sign(globexPortal.Secret, b, now), b)
+		assert.ErrorIs(t, err, errSignatureInvalid)
+		b = body(globex, globexPortal.Secret)
 		_, err = r.authenticate(ctx, Sign(globexPortal.Secret, b, now.Add(-time.Hour)), b)
 		assert.ErrorIs(t, err, errTimestampOutOfTolerance)
 	})
@@ -230,16 +242,37 @@ func TestWebhookSecretValue(t *testing.T) {
 }
 
 func TestWebhookSecretInput(t *testing.T) {
-	in := webhookSecretInput{Handle: " acme-portal ", OrgRef: " default "}
+	in := webhookSecretInput{Handle: " acme-portal "}
 	require.NoError(t, in.normalize())
-	assert.Equal(t, webhookSecretInput{Handle: "acme-portal", DisplayName: "acme-portal", OrgRef: "default"}, in)
+	assert.Equal(t, webhookSecretInput{Handle: "acme-portal", DisplayName: "acme-portal", Type: webhookSecretTypePortal}, in)
+	in = webhookSecretInput{Handle: "acme-portal", Type: " PORTAL ", ReferenceID: " 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b "}
+	require.NoError(t, in.normalize())
+	assert.Equal(t, webhookSecretTypePortal, in.Type)
+	assert.Equal(t, "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b", in.ReferenceID)
+	in = webhookSecretInput{Handle: "a", ReferenceID: strings.Repeat("r", maxWebhookSecretReferenceChars)}
+	require.NoError(t, in.normalize())
+	// The limits count characters, not bytes.
+	in = webhookSecretInput{
+		Handle: "a", Type: strings.Repeat("é", maxWebhookSecretTypeChars),
+		ReferenceID: strings.Repeat("é", maxWebhookSecretReferenceChars),
+	}
+	require.NoError(t, in.normalize())
+	// Any type is kept as given, trimmed.
+	for _, typ := range []string{"PLANE", "gateway", strings.Repeat("t", maxWebhookSecretTypeChars)} {
+		in = webhookSecretInput{Handle: "a", Type: " " + typ + " "}
+		require.NoError(t, in.normalize(), typ)
+		assert.Equal(t, typ, in.Type)
+	}
 	for name, bad := range map[string]webhookSecretInput{
-		"no id":      {},
-		"bad id":     {Handle: "Acme Portal"},
-		"long id":    {Handle: strings.Repeat("a", maxHandleChars+1)},
-		"long name":  {Handle: "a", DisplayName: strings.Repeat("n", maxWebhookSecretNameChars+1)},
-		"long ref":   {Handle: "a", OrgRef: strings.Repeat("r", maxWebhookOrgRefChars+1)},
-		"hyphen end": {Handle: "acme-"},
+		"no id":       {},
+		"bad id":      {Handle: "Acme Portal"},
+		"long id":     {Handle: strings.Repeat("a", maxHandleChars+1)},
+		"long name":   {Handle: "a", DisplayName: strings.Repeat("n", maxWebhookSecretNameChars+1)},
+		"hyphen end":  {Handle: "acme-"},
+		"long type":   {Handle: "a", Type: strings.Repeat("t", maxWebhookSecretTypeChars+1)},
+		"long é type": {Handle: "a", Type: strings.Repeat("é", maxWebhookSecretTypeChars+1)},
+		"long é ref":  {Handle: "a", ReferenceID: strings.Repeat("é", maxWebhookSecretReferenceChars+1)},
+		"long ref":    {Handle: "a", ReferenceID: strings.Repeat("r", maxWebhookSecretReferenceChars+1)},
 	} {
 		var v *validationError
 		assert.ErrorAs(t, bad.normalize(), &v, name)
@@ -250,17 +283,15 @@ func TestEnvelope(t *testing.T) {
 	env, err := decodeEnvelope([]byte(`{"event_id":"e1","event_type":"subscription_plan.created","org":{"ref_id":"acme"},"occurred_at":"2026-11-18T10:00:00Z"}`))
 	require.NoError(t, err)
 	require.NoError(t, env.validate())
-	assert.Equal(t, "acme", env.OrgID, "org.ref_id is the organization handle")
 	assert.Equal(t, time.Date(2026, 11, 18, 10, 0, 0, 0, time.UTC), env.occurredAt())
 
-	legacy, err := decodeEnvelope([]byte(`{"event_id":"e1","event_type":"x","org_id":"acme"}`))
+	noOrg, err := decodeEnvelope([]byte(`{"event_id":"e1","event_type":"x"}`))
 	require.NoError(t, err)
-	assert.Equal(t, "acme", legacy.OrgID, "the flat org_id is still read")
+	assert.NoError(t, noOrg.validate(), "the envelope's org isn't read, so it isn't required")
 
 	for name, body := range map[string]string{
 		"no event id":   `{"event_type":"x","org":{"ref_id":"acme"}}`,
 		"no event type": `{"event_id":"e1","org":{"ref_id":"acme"}}`,
-		"no org":        `{"event_id":"e1","event_type":"x"}`,
 	} {
 		env, err := decodeEnvelope([]byte(body))
 		require.NoError(t, err, name)
@@ -318,7 +349,6 @@ func TestWebhookConfigFrom(t *testing.T) {
 	cfg, err := webhookConfigFrom(get)
 	require.NoError(t, err)
 	assert.True(t, cfg.Enabled, "on by default: a delivery still needs one of an organization's webhook secrets")
-	assert.False(t, cfg.LegacySharedSecret)
 	assert.Equal(t, DefaultWebhookSignatureHeader, cfg.SignatureHeader)
 	assert.Equal(t, 5*time.Minute, cfg.SignatureTolerance)
 	assert.EqualValues(t, 1<<20, cfg.MaxBodyBytes)
@@ -327,11 +357,9 @@ func TestWebhookConfigFrom(t *testing.T) {
 	settings["webhook_signature_tolerance"] = "90s"
 	settings["webhook_max_body_size"] = "2048"
 	settings["webhook_secret_max_versions"] = "5"
-	settings["webhook_legacy_shared_secret"] = "true"
 	cfg, err = webhookConfigFrom(get)
 	require.NoError(t, err)
 	assert.True(t, cfg.Enabled)
-	assert.True(t, cfg.LegacySharedSecret)
 	assert.Equal(t, 90*time.Second, cfg.SignatureTolerance)
 	assert.EqualValues(t, 2048, cfg.MaxBodyBytes)
 	assert.Equal(t, 5, cfg.SecretMaxVersions)
@@ -348,12 +376,11 @@ func TestWebhookConfigFrom(t *testing.T) {
 
 	// A setting that is set but invalid stops the module from activating, rather than leaving a default in place.
 	for key, value := range map[string]string{
-		"webhook_enabled":              "flase",
-		"webhook_legacy_shared_secret": "yes please",
-		"webhook_secret_max_versions":  "1",
-		"webhook_signature_tolerance":  "-1m",
-		"webhook_max_body_size":        "lots",
-		"webhook_signature_header":     "X-Portal-Signature:",
+		"webhook_enabled":             "flase",
+		"webhook_secret_max_versions": "1",
+		"webhook_signature_tolerance": "-1m",
+		"webhook_max_body_size":       "lots",
+		"webhook_signature_header":    "X-Portal-Signature:",
 	} {
 		bad := map[string]string{key: value}
 		_, err := webhookConfigFrom(func(k string) string { return bad[k] })

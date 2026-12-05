@@ -157,7 +157,7 @@ func (r ApiCreateWebhookSecretRequest) Execute() (*WebhookSecret, *http.Response
 /*
 CreateWebhookSecret Create a webhook secret for a developer portal
 
-Creates a secret with its first version and returns its value, once (`secret`). Give it to the portal's webhook subscriber for this organization. A delivery signed with it is for this organization only: its `org.ref_id` must be this organization's id, or `orgRef` when given (the portal organization's control-plane reference, such as the organization handle another control plane needs). 409 WEBHOOK_SECRET_EXISTS when the id is taken.
+Creates a secret with its first version and returns its value, once (`secret`). Give it to the portal's webhook subscriber for this organization. A delivery signed with it is for this organization only: the receiver finds the secret by the delivery's `secret_hash` and takes the organization from it. 409 WEBHOOK_SECRET_EXISTS when the id is taken.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
 	@return ApiCreateWebhookSecretRequest
@@ -941,8 +941,15 @@ func (a *DefaultAPIService) ListSubscriptionPlansExecute(r ApiListSubscriptionPl
 }
 
 type ApiListWebhookSecretsRequest struct {
-	ctx        context.Context
-	ApiService *DefaultAPIService
+	ctx         context.Context
+	ApiService  *DefaultAPIService
+	referenceId *string
+}
+
+// The reference the secrets were created with, matched exactly (case-sensitive).
+func (r ApiListWebhookSecretsRequest) ReferenceId(referenceId string) ApiListWebhookSecretsRequest {
+	r.referenceId = &referenceId
+	return r
 }
 
 func (r ApiListWebhookSecretsRequest) Execute() (*WebhookSecretListResponse, *http.Response, error) {
@@ -951,6 +958,8 @@ func (r ApiListWebhookSecretsRequest) Execute() (*WebhookSecretListResponse, *ht
 
 /*
 ListWebhookSecrets List the organization's webhook secrets, by id, with their versions (values masked)
+
+With `referenceId`, only the secrets created with that reference, such as the ones for one developer portal; an empty list when there are none.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
 	@return ApiListWebhookSecretsRequest
@@ -984,6 +993,9 @@ func (a *DefaultAPIService) ListWebhookSecretsExecute(r ApiListWebhookSecretsReq
 	localVarQueryParams := url.Values{}
 	localVarFormParams := url.Values{}
 
+	if r.referenceId != nil {
+		parameterAddToHeaderOrQuery(localVarQueryParams, "referenceId", r.referenceId, "")
+	}
 	// to determine the Content-Type header
 	localVarHTTPContentTypes := []string{}
 

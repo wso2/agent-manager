@@ -49,9 +49,9 @@ import (
 //     the delivery; it is only trusted once the signature verifies. The secret is one of an organization's
 //     webhook secrets (webhook_secret_service.go), one per portal that sends to it: there is no secret shared
 //     by every organization;
-//   - org.ref_id names the organization: the secret's organization, by its id (the ouId in its tokens) or the
-//     reference the secret was given (orgRef), such as the organization handle the portal organization's
-//     reference holds for another control plane. A secret of one organization never signs for another;
+//   - the organization is the one whose secret signed the delivery, found by the secret_hash alone; a delivery
+//     with no secret_hash is refused. The envelope's org (org.ref_id) is not read: a portal may send any
+//     reference there. A secret of one organization never signs for another;
 //   - events subscription_plan.created / .updated (both upsert) and subscription_plan.deleted;
 //   - events subscription.created / .updated / .plan_changed / .token_regenerated / .deleted, for
 //     subscriptions to MCP servers (subscription_service.go); subscription.billing_updated is accepted
@@ -122,10 +122,6 @@ type webhookConfig struct {
 	SignatureTolerance time.Duration
 	// MaxBodyBytes caps the request body.
 	MaxBodyBytes int64
-	// LegacySharedSecret accepts a delivery with no secret_hash (a sender that predates it), verified
-	// against the webhook secrets of the organization it names. Off by default. The name is the setting's in
-	// the other control planes' receivers, so a portal's operators find it under the same key.
-	LegacySharedSecret bool
 	// SourceName names the developer portal that sends the deliveries: the origin of the plans it creates.
 	SourceName string
 	// SecretMaxVersions is how many versions an organization's webhook secret keeps (webhook_secret_max_versions).
@@ -140,7 +136,6 @@ var headerNamePattern = regexp.MustCompile("^[!#$%&'*+.^_`|~0-9A-Za-z-]+$")
 var settings = []modkit.Setting{
 	{Key: "webhook_enabled", Default: "true", Description: "Accept developer portal deliveries at /m/ai-hub/webhooks/events, each signed with one of an organization's webhook secrets; false refuses every delivery."},
 	{Key: "webhook_secret_max_versions", Default: strconv.Itoa(DefaultWebhookSecretMaxVersions), Description: "Versions an organization's webhook secret keeps through rotation; at least 2."},
-	{Key: "webhook_legacy_shared_secret", Default: "false", Description: "Accept deliveries with no secret_hash, from a portal that predates it, checked against the named organization's webhook secrets (at most 32)."},
 	{Key: "webhook_signature_header", Default: DefaultWebhookSignatureHeader, Description: "The header carrying a delivery's t=...,v1=... signature; must match the portal's."},
 	{Key: "webhook_signature_tolerance", Default: "5m", Description: "How far a delivery's signature time may be from the server's clock (replay protection)."},
 	{Key: "webhook_max_body_size", Default: strconv.Itoa(defaultMaxBodyBytes), Description: "The largest delivery body accepted, in bytes."},
@@ -180,13 +175,6 @@ func webhookConfigFrom(get func(key string) string) (webhookConfig, error) {
 			invalid("webhook_enabled", v, "true or false")
 		}
 		cfg.Enabled = b
-	}
-	if v := strings.TrimSpace(get("webhook_legacy_shared_secret")); v != "" {
-		b, err := strconv.ParseBool(v)
-		if err != nil {
-			invalid("webhook_legacy_shared_secret", v, "true or false")
-		}
-		cfg.LegacySharedSecret = b
 	}
 	if v := strings.TrimSpace(get("webhook_secret_max_versions")); v != "" {
 		n, err := strconv.Atoi(v)
@@ -287,8 +275,6 @@ type envelope struct {
 	Org        struct {
 		RefID string `json:"ref_id"`
 	} `json:"org"`
-	// OrgID is the legacy flat org identifier, superseded by org.ref_id.
-	OrgID         string          `json:"org_id"`
 	AggregateType string          `json:"aggregate_type"`
 	AggregateID   string          `json:"aggregate_id"`
 	SchemaVersion string          `json:"schema_version"`
@@ -301,9 +287,6 @@ func decodeEnvelope(body []byte) (*envelope, error) {
 	if err := json.Unmarshal(body, &env); err != nil {
 		return nil, fmt.Errorf("%w: %w", errInvalidEnvelope, err)
 	}
-	if env.Org.RefID != "" {
-		env.OrgID = env.Org.RefID
-	}
 	return &env, nil
 }
 
@@ -313,8 +296,6 @@ func (e *envelope) validate() error {
 		return fmt.Errorf("%w: event_id is required", errInvalidEnvelope)
 	case e.EventType == "":
 		return fmt.Errorf("%w: event_type is required", errInvalidEnvelope)
-	case e.OrgID == "":
-		return fmt.Errorf("%w: org.ref_id is required", errInvalidEnvelope)
 	}
 	return nil
 }
@@ -484,9 +465,9 @@ func (r *webhookReceiver) receive(w http.ResponseWriter, req *http.Request) erro
 	if err != nil {
 		return err
 	}
-	log := r.log.With("eventId", env.EventID, "eventType", env.EventType, "orgRef", env.OrgID)
-	// 3. The organization: the one the secret is for, which the envelope must name.
-	orgID, err := r.orgOf(req.Context(), env.OrgID, signer)
+	log := r.log.With("eventId", env.EventID, "eventType", env.EventType)
+	// 3. The organization: the one the secret is for.
+	orgID, err := r.orgOf(req.Context(), signer)
 	if err != nil {
 		return err
 	}
@@ -500,55 +481,33 @@ func (r *webhookReceiver) receive(w http.ResponseWriter, req *http.Request) erro
 	return nil
 }
 
-// authenticate verifies the signature and returns the secret that made it. A delivery naming a secret_hash is
-// checked against exactly the organization's webhook secret with that hash, and refused when no such secret is
-// held. One with no secret_hash (legacy, when allowed) is checked against the webhook secrets of the
-// organization it names, at most maxLegacyCandidates. The envelope
-// is read before anything is verified, so its fields only select the secret and are never trusted. An empty
-// secret never verifies: anyone can sign with it.
+// authenticate verifies the signature and returns the secret that made it: the webhook secret whose hash the
+// delivery's secret_hash is, whichever organization holds it. A delivery with no secret_hash, or naming a secret
+// that isn't held (or is held more than once), is refused. The envelope is read before anything is verified, so
+// secret_hash only selects the secret and is never trusted. An empty secret never verifies: anyone can sign with it.
 func (r *webhookReceiver) authenticate(ctx context.Context, header string, body []byte) (webhookSigner, error) {
 	// An unsigned delivery is refused before any secret is looked up: it needs no read of the secret store.
 	if strings.TrimSpace(header) == "" {
 		return webhookSigner{}, errSignatureMissing
 	}
 	env, err := decodeEnvelope(body)
-	if err != nil {
-		env = &envelope{}
-	}
-	if env.SecretHash != "" {
-		signer, err := r.signerByHash(ctx, env.SecretHash)
-		if err != nil {
-			return webhookSigner{}, err
-		}
-		return signer, verifySignature(signer.Secret, header, body, r.cfg.SignatureTolerance, r.now())
-	}
-	if !r.cfg.LegacySharedSecret {
+	if err != nil || env.SecretHash == "" {
 		return webhookSigner{}, fmt.Errorf("%w: the delivery names no secret_hash", errSignatureInvalid)
 	}
-	candidates, err := r.legacyCandidates(ctx, strings.TrimSpace(env.OrgID))
+	signer, err := r.signerByHash(ctx, env.SecretHash)
 	if err != nil {
 		return webhookSigner{}, err
 	}
-	if len(candidates) == 0 {
-		return webhookSigner{}, fmt.Errorf("%w: no secret for a delivery without secret_hash", errSignatureInvalid)
-	}
-	var lastErr error
-	for _, c := range candidates {
-		if lastErr = verifySignature(c.Secret, header, body, r.cfg.SignatureTolerance, r.now()); lastErr == nil {
-			return c, nil
-		}
-		if !errors.Is(lastErr, errSignatureInvalid) {
-			// A missing header or a stale timestamp fails alike for every secret.
-			return webhookSigner{}, lastErr
-		}
-	}
-	return webhookSigner{}, lastErr
+	return signer, verifySignature(signer.Secret, header, body, r.cfg.SignatureTolerance, r.now())
 }
 
-// signerByHash finds the organization's webhook secret a secret_hash names.
+// signerByHash finds the webhook secret a secret_hash names, and with it the organization.
 func (r *webhookReceiver) signerByHash(ctx context.Context, hash string) (webhookSigner, error) {
 	if r.secrets != nil {
 		signer, found, err := r.secrets.signerByHash(ctx, hash)
+		if errors.Is(err, errWebhookSecretHashAmbiguous) {
+			return webhookSigner{}, fmt.Errorf("%w: %w", errSignatureInvalid, err)
+		}
 		if err != nil {
 			return webhookSigner{}, err
 		}
@@ -559,31 +518,9 @@ func (r *webhookReceiver) signerByHash(ctx context.Context, hash string) (webhoo
 	return webhookSigner{}, fmt.Errorf("%w: unknown secret_hash", errSignatureInvalid)
 }
 
-// legacyCandidates are the secrets a delivery with no secret_hash may have been signed with: the webhook secrets
-// of the organization it names.
-func (r *webhookReceiver) legacyCandidates(ctx context.Context, ref string) ([]webhookSigner, error) {
-	if r.secrets == nil || ref == "" {
-		return nil, nil
-	}
-	signers, err := r.secrets.signersForRef(ctx, ref, maxLegacyCandidates)
-	if err != nil {
-		return nil, err
-	}
-	var candidates []webhookSigner
-	for _, s := range signers {
-		if s.Secret != "" {
-			candidates = append(candidates, s)
-		}
-	}
-	return candidates, nil
-}
-
-// orgOf returns the organization a delivery is for: the organization of the secret that signed it, which
-// org.ref_id must name (its id, or the reference the secret was given).
-func (r *webhookReceiver) orgOf(ctx context.Context, ref string, signer webhookSigner) (string, error) {
-	if signer.OrgID == "" || (ref != signer.OrgID && (signer.OrgRef == "" || ref != signer.OrgRef)) {
-		return "", fmt.Errorf("%w: %q is not the organization the secret is for", errOrganizationNotFound, ref)
-	}
+// orgOf returns the organization a delivery is for: the organization of the secret that signed it, which must
+// still exist.
+func (r *webhookReceiver) orgOf(ctx context.Context, signer webhookSigner) (string, error) {
 	id := signer.OrgID
 	if !validID(id) {
 		return "", fmt.Errorf("%w: %q is not an organization id", errOrganizationNotFound, id)
