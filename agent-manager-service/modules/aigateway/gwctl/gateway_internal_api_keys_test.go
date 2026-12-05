@@ -113,7 +113,7 @@ func newPullFixture(t *testing.T) pullFixture {
 
 	gatewayRepo := gwrepo.NewGatewayRepo(gdb)
 	gatewayService := gwsvc.NewPlatformGatewayService(gatewayRepo)
-	token, err := gatewayService.RotateToken(gatewayID.String(), ouID)
+	token, err := gatewayService.RotateToken(context.Background(), gatewayID.String(), ouID)
 	require.NoError(t, err)
 	return pullFixture{
 		controller: &gatewayInternalController{

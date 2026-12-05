@@ -855,6 +855,19 @@ CREATE TABLE mod_ai_gateway_locks (
 );
 INSERT INTO mod_ai_gateway_locks (name) VALUES ('drift_scan');
 
+-- module ai-gateway 002_workload_credentials
+CREATE TABLE mod_ai_gateway_workload_credentials (
+    id UUID NOT NULL,
+    org_id UUID NOT NULL,
+    gateway_id UUID NOT NULL,
+    token_id UUID NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL,
+    CONSTRAINT pk_mod_ai_gateway_workload_credentials PRIMARY KEY (id),
+    CONSTRAINT fk_mod_ai_gateway_workload_credentials_org_id_gateway_id FOREIGN KEY (org_id, gateway_id) REFERENCES mod_ai_gateway_gateways (org_id, id) ON DELETE CASCADE
+);
+CREATE INDEX idx_mod_ai_gateway_workload_credentials_gateway_id ON mod_ai_gateway_workload_credentials (gateway_id);
+CREATE INDEX idx_mod_ai_gateway_workload_credentials_token_id ON mod_ai_gateway_workload_credentials (token_id);
+
 -- module ai-hub 001_init
 CREATE TABLE mod_ai_hub_subscription_plans (
     id UUID NOT NULL,
@@ -960,6 +973,7 @@ CREATE TABLE migration_history (
 );
 INSERT INTO migration_history (id) VALUES ('001');
 INSERT INTO module_migrations (module, version, checksum, applied_at) VALUES ('ai-gateway', '001_init', 'dccdda6700ad9568e2574c86ca85ac13d1d449f47f61e312e3abe304229c97ac', CURRENT_TIMESTAMP);
+INSERT INTO module_migrations (module, version, checksum, applied_at) VALUES ('ai-gateway', '002_workload_credentials', '5e681289193d1e115f1b9a5a8c4f3624622d06d501d10aa7b7fc04a76e0d1fff', CURRENT_TIMESTAMP);
 INSERT INTO module_migrations (module, version, checksum, applied_at) VALUES ('ai-hub', '001_init', '0d42576bcd3c63e565529d064731d62d811ea4e357e93672a78a4f9ef6d0c58f', CURRENT_TIMESTAMP);
 INSERT INTO module_migrations (module, version, checksum, applied_at) VALUES ('observability', '001_init', 'fb8e6b30574a217b56f01a675c2eb57408f8614ddefe4c2517a2492fa1deb649', CURRENT_TIMESTAMP);
 

@@ -172,7 +172,7 @@ func (r ApiRevokeGatewayTokenRequest) Execute() (*http.Response, error) {
 /*
 RevokeGatewayToken Revoke gateway token
 
-Revoke a specific gateway authentication token.
+Revoke a specific gateway authentication token, and the workload credential issued with it.
 
 **Security Note:**
 - The token will be immediately invalidated
@@ -326,14 +326,15 @@ func (r ApiRotateGatewayTokenRequest) Execute() (*GatewayTokenResponse, *http.Re
 /*
 RotateGatewayToken Rotate gateway token
 
-Issues a new authentication token for the gateway. A gateway has at most two active tokens.
+Issues a new authentication token for the gateway, with a gateway-controller workload credential.
+A gateway has at most two active tokens.
 
 **Rotation does not revoke the old token.** Both stay valid, so the gateway can move to the new
 token without downtime. Once it uses the new one, revoke the old token with
 `DELETE /gateways/{gatewayID}/tokens/{tokenID}`. After a suspected compromise, revoke the old
 token straight away.
 
-The token is returned only in this response and cannot be read again.
+The token and the credential are returned only in this response and cannot be read again.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
 	@param gatewayID Gateway UUID or name

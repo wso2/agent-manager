@@ -34,6 +34,13 @@ const (
 	EnvironmentRead = "environment:read"
 )
 
+// The scopes of the gateway-controller workload's tokens. ScopeConnect grants the controller-facing routes;
+// ScopeSpansWrite is checked by the observability module's gateway intake, not here.
+const (
+	ScopeConnect    = "gateways.connect"
+	ScopeSpansWrite = "spans.write"
+)
+
 // The core's predefined roles, which RoleGrants gives the module's permissions to.
 const (
 	RoleAdmin            = "Agent Manager Admin"

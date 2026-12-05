@@ -54,6 +54,11 @@ func NewModuleRouter(rt modkit.Runtime) Router { return moduleRouter{rt} }
 // them (until they can register as workloads, wso2/agent-manager#2493).
 func NewModuleInternalRouter(rt modkit.Runtime) InternalRouter { return moduleInternalRouter{rt} }
 
+// NewModuleWorkloadRouter mounts the same routes with rt.HandleInternal below
+// /m/ai-gateway/internal, for gateway-controller workloads, which call them
+// with a workload token carrying gwperm.ScopeConnect.
+func NewModuleWorkloadRouter(rt modkit.Runtime) InternalRouter { return moduleWorkloadRouter{rt} }
+
 type moduleRouter struct{ rt modkit.Runtime }
 
 func (m moduleRouter) HandleFuncWithValidationAndAuthz(pattern string, perm string, h http.HandlerFunc) {
@@ -114,6 +119,16 @@ func (m moduleInternalRouter) HandleFuncWithValidation(pattern string, h http.Ha
 		h = requirePathParams(h, params)
 	}
 	m.rt.HandleInternalAt(method, internalBase+path, h, internalRouteOptions[pattern]...)
+}
+
+type moduleWorkloadRouter struct{ rt modkit.Runtime }
+
+func (m moduleWorkloadRouter) HandleFuncWithValidation(pattern string, h http.HandlerFunc) {
+	method, path, _ := strings.Cut(pattern, " ")
+	if params := pathParams(path); len(params) > 0 {
+		h = requirePathParams(h, params)
+	}
+	m.rt.HandleInternal(method, path, gwperm.ScopeConnect, h, internalRouteOptions[pattern]...)
 }
 
 // internalBase is where the gateway controllers call the control plane.

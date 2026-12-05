@@ -39,6 +39,7 @@ import (
 	"golang.org/x/sync/singleflight"
 	"gorm.io/gorm"
 
+	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwconfig"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
@@ -59,6 +60,8 @@ type PlatformGatewayService struct {
 	failure gwconfig.Failure
 	// tokenEvents closes a gateway's socket when the token it uses is revoked.
 	tokenEvents GatewayTokenEvents
+	// credentials gives each token a gateway-controller workload credential. Nil issues none.
+	credentials GatewayCredentials
 	// verifyTokenSfg serializes the DB lookup in VerifyToken per tokenPrefix, so a
 	// burst of concurrent requests for the same (often forged) prefix triggers one
 	// repository call instead of one per request. Different prefixes still run
@@ -111,6 +114,13 @@ type GatewayTokenEvents interface {
 // WithTokenEvents makes revoking a token close the gateway's socket that uses it.
 func (s *PlatformGatewayService) WithTokenEvents(e GatewayTokenEvents) *PlatformGatewayService {
 	s.tokenEvents = e
+	return s
+}
+
+// WithCredentials issues a gateway-controller workload credential with each token, and revokes it with the token
+// and when the gateway is deleted.
+func (s *PlatformGatewayService) WithCredentials(c GatewayCredentials) *PlatformGatewayService {
+	s.credentials = c
 	return s
 }
 
@@ -215,11 +225,13 @@ type GatewayListResponse struct {
 
 // TokenRotationResponse represents the response for token rotation
 type TokenRotationResponse struct {
-	ID        string    `json:"id"`
-	GatewayID string    `json:"gatewayId"`
-	Token     string    `json:"token"`
-	CreatedAt time.Time `json:"createdAt"`
-	Message   string    `json:"message"`
+	ID        string `json:"id"`
+	GatewayID string `json:"gatewayId"`
+	Token     string `json:"token"`
+	// WorkloadCredential is the gateway-controller workload credential issued with the token, if any.
+	WorkloadCredential string    `json:"workloadCredential,omitempty"`
+	CreatedAt          time.Time `json:"createdAt"`
+	Message            string    `json:"message"`
 }
 
 // GatewayTokenInfo represents a token's metadata (no secret values exposed)
@@ -574,7 +586,7 @@ func (s *PlatformGatewayService) UpdateGateway(
 }
 
 // DeleteGateway deletes a gateway after verifying no active deployments exist
-func (s *PlatformGatewayService) DeleteGateway(gatewayID, ouID string) error {
+func (s *PlatformGatewayService) DeleteGateway(ctx context.Context, gatewayID, ouID string) error {
 	// Validate UUID format
 	if _, err := uuid.Parse(gatewayID); err != nil {
 		return errors.New("invalid UUID format")
@@ -599,6 +611,14 @@ func (s *PlatformGatewayService) DeleteGateway(gatewayID, ouID string) error {
 	}
 	if hasDeployments {
 		return gwerr.ErrGatewayHasDeployments
+	}
+
+	// Its controller's credentials go first: a gateway that could not be deleted keeps no live credential it can't
+	// account for, and one deleted keeps none at all.
+	if s.credentials != nil {
+		if err := s.credentials.RevokeGateway(ctx, gateway.UUID); err != nil {
+			return err
+		}
 	}
 
 	err = s.gatewayRepo.Delete(gatewayID, ouID)
@@ -747,8 +767,21 @@ func (s *PlatformGatewayService) VerifyToken(ctx context.Context, plainToken str
 	return gateway, nil
 }
 
-// RotateToken generates a new token for a gateway (max 2 active tokens)
-func (s *PlatformGatewayService) RotateToken(gatewayID, ouID string) (*TokenRotationResponse, error) {
+// VerifyWorkload returns the gateway a gateway-controller workload token names: its subject is the gateway's id, in
+// the token's organization.
+func (s *PlatformGatewayService) VerifyWorkload(wl modkit.Workload) (*gwmodels.PlatformGateway, error) {
+	if wl.Name != GatewayControllerWorkload {
+		return nil, errors.New("not a gateway controller's workload token")
+	}
+	if _, err := uuid.Parse(wl.Subject); err != nil {
+		return nil, errors.New("invalid workload token subject")
+	}
+	return s.orgGateway(wl.Subject, wl.OrgID)
+}
+
+// RotateToken generates a new token for a gateway (max 2 active tokens), with a gateway-controller workload
+// credential.
+func (s *PlatformGatewayService) RotateToken(ctx context.Context, gatewayID, ouID string) (*TokenRotationResponse, error) {
 	// 1. Validate gateway exists
 	gateway, err := s.orgGateway(gatewayID, ouID)
 	if err != nil {
@@ -800,13 +833,26 @@ func (s *PlatformGatewayService) RotateToken(gatewayID, ouID string) (*TokenRota
 		return nil, fmt.Errorf("failed to create token: %w", err)
 	}
 
-	// 8. Return TokenRotationResponse
+	// 8. Issue the controller's workload credential with it. Without one the token is revoked again, so a token
+	// is never handed out without its credential.
+	var credential string
+	if s.credentials != nil {
+		if credential, err = s.credentials.Issue(ctx, gateway, tokenID); err != nil {
+			if revokeErr := s.gatewayRepo.RevokeToken(tokenID.String()); revokeErr != nil {
+				slog.Error("failed to revoke a token issued without its workload credential", "tokenID", tokenID, "error", revokeErr)
+			}
+			return nil, err
+		}
+	}
+
+	// 9. Return TokenRotationResponse
 	response := &TokenRotationResponse{
-		ID:        tokenID.String(),
-		GatewayID: gatewayID,
-		Token:     plainToken,
-		CreatedAt: gatewayToken.CreatedAt,
-		Message:   "New token generated successfully. Old token remains active until revoked.",
+		ID:                 tokenID.String(),
+		GatewayID:          gatewayID,
+		Token:              plainToken,
+		WorkloadCredential: credential,
+		CreatedAt:          gatewayToken.CreatedAt,
+		Message:            "New token generated successfully. Old token remains active until revoked.",
 	}
 
 	return response, nil
@@ -845,8 +891,8 @@ func (s *PlatformGatewayService) ListTokens(gatewayID, ouID string) (*GatewayTok
 	}, nil
 }
 
-// RevokeTokenByID revokes a token and invalidates it from cache
-func (s *PlatformGatewayService) RevokeTokenByID(tokenID, gatewayID, ouID string) error {
+// RevokeTokenByID revokes a token, and the workload credential issued with it, and invalidates it from cache
+func (s *PlatformGatewayService) RevokeTokenByID(ctx context.Context, tokenID, gatewayID, ouID string) error {
 	// 1. Validate gateway exists and belongs to organization
 	gateway, err := s.orgGateway(gatewayID, ouID)
 	if err != nil {
@@ -868,7 +914,12 @@ func (s *PlatformGatewayService) RevokeTokenByID(tokenID, gatewayID, ouID string
 		return gwerr.ErrGatewayTokenNotFound
 	}
 
-	// 3. Revoke the token in database
+	// 3. Revoke the workload credential issued with it, then the token in database
+	if s.credentials != nil {
+		if err := s.credentials.RevokeToken(ctx, token.UUID); err != nil {
+			return err
+		}
+	}
 	if err := s.gatewayRepo.RevokeToken(tokenID); err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return gwerr.ErrGatewayTokenNotFound

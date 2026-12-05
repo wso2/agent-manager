@@ -23,6 +23,8 @@ import (
 
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwaudit"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsvc"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/logger"
 )
 
@@ -51,32 +53,61 @@ func (c *gatewayInternalController) authenticateGateway(
 	r *http.Request,
 	operation string,
 ) (gatewayIdentity, bool) {
+	gateway, _, ok := callerGateway(w, r, c.gatewayService, operation)
+	if !ok {
+		return gatewayIdentity{}, false
+	}
+	return gatewayIdentity{ID: gateway.UUID.String(), OUID: gateway.OUID}, true
+}
+
+// callerGateway resolves the gateway calling an internal route: from its
+// verified workload token on a workload route (below /m/ai-gateway/internal),
+// else from its api-key, which it also returns. It writes the 401 itself and
+// reports whether the caller may continue.
+func callerGateway(
+	w http.ResponseWriter,
+	r *http.Request,
+	gateways *gwsvc.PlatformGatewayService,
+	operation string,
+) (*gwmodels.PlatformGateway, string, bool) {
 	log := logger.GetLogger(r.Context())
 	clientIP := httpx.ClientIP(r)
+
+	if wl, ok := modkit.WorkloadFrom(r.Context()); ok {
+		gateway, err := gateways.VerifyWorkload(wl)
+		if err != nil {
+			log.Warn("Workload authentication failed", "ip", clientIP, "operation", operation, "subject", wl.Subject, "error", err)
+			http.Error(w, "The workload token names no gateway", http.StatusUnauthorized)
+			return nil, "", false
+		}
+		modkit.AuditInternalCaller(r.Context(), modkit.InternalCaller{
+			Kind: gwaudit.ResourceGateway, ID: gateway.UUID.String(), AuthMethod: "workload-token",
+		})
+		return gateway, "", true
+	}
 
 	apiKey := r.Header.Get("api-key")
 	if apiKey == "" {
 		log.Warn("Unauthorized access attempt - Missing API key", "ip", clientIP, "operation", operation)
 		recordGatewayAuthFailure(r, "missing-api-key", "")
 		http.Error(w, "API key is required. Provide 'api-key' header.", http.StatusUnauthorized)
-		return gatewayIdentity{}, false
+		return nil, "", false
 	}
 
-	gateway, err := c.gatewayService.VerifyToken(r.Context(), apiKey)
+	gateway, err := gateways.VerifyToken(r.Context(), apiKey)
 	if err != nil {
 		log.Warn("Authentication failed", "ip", clientIP, "operation", operation, "error", err)
 		recordGatewayAuthFailure(r, "invalid-api-key", "")
 		http.Error(w, "Invalid or expired API key", http.StatusUnauthorized)
-		return gatewayIdentity{}, false
+		return nil, "", false
 	}
 
-	gatewayID := gateway.UUID.String()
 	// Name the caller now that it is known. The coverage envelope is emitted
 	// after the handler returns and coalesces per caller; until this point the
 	// request carries only an address, which cannot tell two gateways apart.
-	modkit.AuditInternalCaller(r.Context(), modkit.InternalCaller{Kind: gwaudit.ResourceGateway, ID: gatewayID, AuthMethod: "api-key"})
+	modkit.AuditInternalCaller(r.Context(), modkit.InternalCaller{Kind: gwaudit.ResourceGateway, ID: gateway.UUID.String(), AuthMethod: "api-key"})
 
-	return gatewayIdentity{ID: gatewayID, OUID: gateway.OUID}, true
+	return gateway, apiKey, true
 }
 
 // gatewayIdentity is the subset of an authenticated gateway the internal

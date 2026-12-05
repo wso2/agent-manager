@@ -35,7 +35,7 @@ func (r ApiDeleteGatewayRequest) Execute() (*http.Response, error) {
 /*
 DeleteGateway Deregister a self-hosted gateway
 
-Deletes a self-hosted gateway and its environment mapping. A managed gateway is read-only.
+Deletes a self-hosted gateway and its environment mapping, and revokes its controller's workload credentials. A managed gateway is read-only.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
 	@param gatewayID Gateway UUID or name

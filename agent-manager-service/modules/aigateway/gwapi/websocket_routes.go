@@ -20,8 +20,11 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwctl"
 )
 
-// RegisterWebSocketRoutes registers all WebSocket routes
-// These routes use API key authentication instead of JWT
+// WebSocketConnectPath is where a gateway controller opens its WebSocket, relative to the internal routes' root.
+const WebSocketConnectPath = "/ws/gateways/connect"
+
+// RegisterWebSocketRoutes registers all WebSocket routes. They authenticate the
+// gateway by its api-key or, as workload routes, by its workload token.
 func RegisterWebSocketRoutes(rr InternalRouter, ctrl gwctl.WebSocketController) {
 	rr.HandleFuncWithValidation("GET /ws/gateways/connect", ctrl.Connect)
 }

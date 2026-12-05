@@ -320,7 +320,7 @@ func (c *gatewayController) DeleteGateway(w http.ResponseWriter, r *http.Request
 		return
 	}
 	modkit.AuditResource(ctx, gwaudit.ResourceGateway, existing.UUID.String(), "")
-	if err := c.gatewayService.DeleteGateway(existing.UUID.String(), ouID); err != nil {
+	if err := c.gatewayService.DeleteGateway(ctx, existing.UUID.String(), ouID); err != nil {
 		log.Error("DeleteGateway: failed to delete gateway", "error", err)
 		handleGatewayErrors(w, err, "Failed to delete gateway")
 		return
@@ -432,7 +432,7 @@ func (c *gatewayController) RotateGatewayToken(w http.ResponseWriter, r *http.Re
 	modkit.AuditResource(ctx, gwaudit.ResourceGateway, gatewayID, "")
 
 	// Call service to rotate the token
-	tokenResp, err := c.gatewayService.RotateToken(gatewayID, ouID)
+	tokenResp, err := c.gatewayService.RotateToken(ctx, gatewayID, ouID)
 	if err != nil {
 		log.Error("RotateGatewayToken: failed to rotate token", "error", err)
 		handleGatewayErrors(w, err, "Failed to rotate gateway token")
@@ -447,6 +447,9 @@ func (c *gatewayController) RotateGatewayToken(w http.ResponseWriter, r *http.Re
 		TokenId:   tokenResp.ID,
 		CreatedAt: tokenResp.CreatedAt,
 		ExpiresAt: nil, // Token doesn't have expiry in current implementation
+	}
+	if tokenResp.WorkloadCredential != "" {
+		response.SetWorkloadCredential(tokenResp.WorkloadCredential)
 	}
 
 	httpx.WriteSuccessResponse(w, http.StatusCreated, response)
@@ -464,7 +467,7 @@ func (c *gatewayController) RevokeGatewayToken(w http.ResponseWriter, r *http.Re
 	modkit.AuditResource(ctx, gwaudit.ResourceGateway, gatewayID, "")
 	modkit.AuditDetail(ctx, "tokenId", tokenID)
 
-	if err := c.gatewayService.RevokeTokenByID(tokenID, gatewayID, ouID); err != nil {
+	if err := c.gatewayService.RevokeTokenByID(ctx, tokenID, gatewayID, ouID); err != nil {
 		log.Error("RevokeGatewayToken: failed to revoke token", "error", err)
 		handleGatewayErrors(w, err, "Failed to revoke token")
 		return

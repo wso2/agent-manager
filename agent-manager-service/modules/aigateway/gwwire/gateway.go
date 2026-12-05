@@ -68,6 +68,7 @@ type Gateway struct {
 	SubscriptionPlans            *gwsvc.SubscriptionPlans
 	Permissions                  *gwsvc.Permissions
 	Secrets                      *gwsecret.Store
+	Credentials                  *gwsvc.ControllerCredentials
 }
 
 // closeTimeout bounds closing the gateway's WebSockets, within the time the

@@ -55,6 +55,7 @@ var serviceProviderSet = wire.NewSet(
 	gwsvc.NewA2AProxyService,
 	ProvideA2AProxyHooks,
 	ProvidePlatformGatewayService,
+	gwsvc.NewControllerCredentials,
 	gwsvc.NewLLMProviderTemplateService,
 	gwsvc.NewLLMProviderService,
 	gwsvc.NewLLMProxyService,
@@ -229,10 +230,10 @@ func ProvideReconcileCore(
 // refuses to remove a mapping while the gateway serves the environment's artifacts.
 func ProvidePlatformGatewayService(
 	gatewayRepo gwrepo.GatewayRepository, worker *reconcile.Worker, core *reconcile.Core, s gwconfig.Settings,
-	events *gwsvc.GatewayEventsService,
+	events *gwsvc.GatewayEventsService, credentials *gwsvc.ControllerCredentials,
 ) *gwsvc.PlatformGatewayService {
 	return gwsvc.NewPlatformGatewayService(gatewayRepo).WithTokenEvents(events).WithEnvironmentPlacer(worker).
-		WithEnvironmentGuard(core).WithFailureSettings(s.Failure)
+		WithEnvironmentGuard(core).WithFailureSettings(s.Failure).WithCredentials(credentials)
 }
 
 func ProvideGatewayRepository(db *gorm.DB) gwrepo.GatewayRepository {

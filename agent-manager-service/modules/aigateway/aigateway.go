@@ -80,17 +80,20 @@ func (module) Manifest() modkit.Manifest {
 	}
 }
 
-// workloads declares the gateway controllers. Released controllers still
-// authenticate with a gateway token at the fixed internal paths and send no
-// heartbeat (#2493), so nothing uses the protocol yet; declaring them shows
-// the workload in amp module health, where Health reports their connections.
+// workloads declares the gateway controllers. A controller in workload mode
+// heartbeats with the credential issued with its gateway's registration token
+// and calls the controller-facing routes below /m/ai-gateway/internal with the
+// token it gets back; released controllers still use the registration token at
+// the fixed internal paths.
 var workloads = []modkit.WorkloadSpec{{
-	Name:        "gateway-controller",
-	Kind:        modkit.WorkloadService,
-	Trusted:     true,
-	Scopes:      []string{"gateways.connect"},
-	Protocols:   []string{"amp-gateway/v1"},
-	Description: "An AI Gateway controller, which syncs a gateway's configuration over a WebSocket",
+	Name:      gwsvc.GatewayControllerWorkload,
+	Kind:      modkit.WorkloadService,
+	Trusted:   true,
+	Scopes:    []string{gwperm.ScopeConnect, gwperm.ScopeSpansWrite},
+	Protocols: []string{"amp-gateway/v1"},
+	Endpoints: []modkit.Endpoint{{Name: "websocket", Path: gwapi.WebSocketConnectPath, WebSocket: true}},
+	Description: "An AI Gateway controller, which syncs a gateway's configuration over a WebSocket and sends its " +
+		"gateway's spans",
 }}
 
 // ui turns on the console's AI Gateway pages and its agent identity page.
@@ -164,6 +167,7 @@ func (module) Activate(_ context.Context, rt modkit.Runtime) error {
 	})
 	gw.Permissions.Use(rt.Can)
 	gw.Secrets.Use(rt.Secrets())
+	gw.Credentials.Use(rt)
 	rt.Provide(llmv1.ID, gw.AgentGateway.LLM())
 	rt.Provide(mcpv1.ID, gw.AgentGateway.MCP())
 	gw.SubscriptionPlans.Use(func() (subplanv1.Source, bool) {
@@ -185,6 +189,7 @@ func (module) Activate(_ context.Context, rt modkit.Runtime) error {
 	registerHooks(rt, gw.AgentGateway)
 	gwapi.RegisterRoutes(gwapi.NewModuleRouter(rt), gw)
 	gwapi.RegisterInternalRoutes(gwapi.NewModuleInternalRouter(rt), gw)
+	gwapi.RegisterInternalRoutes(gwapi.NewModuleWorkloadRouter(rt), gw)
 	(&gwmcp.Tools{
 		Deployments:  gwmcp.NewDeploymentHandler(gw.AgentGateway),
 		LLMProviders: gwmcp.NewLLMProviderHandler(gw.LLMProviderService, gw.LLMProviderDeploymentService, gw.PlatformGatewayService),
