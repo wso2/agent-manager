@@ -401,6 +401,7 @@ type spanRow struct {
 	SpanKind      string            `json:"SpanKind"`
 	StatusCode    string            `json:"StatusCode"`
 	StatusMessage string            `json:"StatusMessage"`
+	Source        string            `json:"source"`
 	InputTokens   int64             `json:"input_tokens"`
 	OutputTokens  int64             `json:"output_tokens"`
 	Failed        uint8             `json:"failed"`
@@ -414,7 +415,7 @@ func (r spanRow) details() store.SpanDetails {
 	d := store.SpanDetails{
 		SpanID: r.SpanID, SpanName: r.SpanName, ParentSpanID: r.ParentSpanID,
 		StartTime: start, EndTime: start.Add(time.Duration(r.Duration)), DurationNs: r.Duration,
-		Kind: r.SpanKind,
+		Kind: r.SpanKind, Source: r.Source,
 	}
 	if r.StatusCode != "" {
 		d.Status = &store.SpanStatus{Code: r.StatusCode, Message: r.StatusMessage}
@@ -429,7 +430,7 @@ func (r spanRow) details() store.SpanDetails {
 }
 
 const spanColumns = `SpanId, SpanName, ParentSpanId, toUnixTimestamp64Nano(Timestamp) AS start_ns,
-  Duration, SpanKind, StatusCode, StatusMessage`
+  Duration, SpanKind, StatusCode, StatusMessage, SpanAttributes['` + store.AttrSpanSource + `'] AS source`
 
 // spanListColumns are a span list's columns: spanColumns, the span's own token
 // counts, and whether it failed (store.Attrs.IsError).
@@ -443,6 +444,7 @@ func (r spanRow) span() store.Span {
 		SpanID: d.SpanID, SpanName: d.SpanName, ParentSpanID: d.ParentSpanID,
 		StartTime: d.StartTime, EndTime: d.EndTime, DurationNs: d.DurationNs,
 		Kind: d.Kind, Status: d.Status, Attributes: d.Attributes, ResourceAttributes: d.ResourceAttributes,
+		Source: d.Source,
 	}
 	sp.Tokens = store.SpanTokens(r.InputTokens, r.OutputTokens)
 	sp.Failed = r.Failed == 1
