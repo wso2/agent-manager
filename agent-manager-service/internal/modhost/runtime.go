@@ -456,6 +456,10 @@ func (r *runtime) IssueCredential(ctx context.Context, req modkit.CredentialRequ
 	return r.h.issueCredential(ctx, r.name, req)
 }
 
+func (r *runtime) RegisterCredential(ctx context.Context, req modkit.CredentialRequest, id, secretHash string) error {
+	return r.h.registerCredential(ctx, r.name, req, id, secretHash)
+}
+
 func (r *runtime) RevokeCredential(ctx context.Context, id string) error {
 	return r.h.revokeCredential(ctx, r.name, id)
 }

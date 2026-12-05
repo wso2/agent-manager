@@ -95,26 +95,9 @@ func (h *Host) IssueCredential(ctx context.Context, module, workload, subject st
 }
 
 func (h *Host) issueCredential(ctx context.Context, module string, req modkit.CredentialRequest) (modkit.Credential, error) {
-	if req.Subject == "" || len(req.Subject) > 255 || strings.ContainsAny(req.Subject, " \t\r\n") {
-		return modkit.Credential{}, errors.New("modkit: a workload credential needs a subject of at most 255 characters, without spaces")
-	}
-	if tx, inHook := hookTx(ctx); inHook && tx == nil {
-		return modkit.Credential{}, errReadOnlyHook
-	}
-	if _, err := h.serviceWorkload(module, req.Workload); err != nil {
+	orgID, err := h.checkCredentialRequest(ctx, module, &req)
+	if err != nil {
 		return modkit.Credential{}, err
-	}
-	org := req.OrgID
-	if org == "" {
-		org = modkit.OrgID(ctx)
-	}
-	var orgID any
-	if org != "" {
-		id, err := uuid.Parse(org)
-		if err != nil {
-			return modkit.Credential{}, fmt.Errorf("modkit: organization id %q is not valid", org)
-		}
-		orgID = id
 	}
 	buf := make([]byte, credentialSecretBytes)
 	if _, err := rand.Read(buf); err != nil {
@@ -122,18 +105,94 @@ func (h *Host) issueCredential(ctx context.Context, module string, req modkit.Cr
 	}
 	id := uuid.Must(uuid.NewV7()).String()
 	secret := base64.RawURLEncoding.EncodeToString(buf)
+	if err := h.insertCredential(ctx, module, req, orgID, id, hashSecret(secret)); err != nil {
+		return modkit.Credential{}, err
+	}
+	return modkit.Credential{ID: id, Secret: id + "." + secret}, nil
+}
+
+// registerCredential records a credential minted outside the core from its
+// id and the hex SHA-256 of its secret. The same credential registered again
+// is left as it is.
+func (h *Host) registerCredential(ctx context.Context, module string, req modkit.CredentialRequest, id, secretHash string) error {
+	orgID, err := h.checkCredentialRequest(ctx, module, &req)
+	if err != nil {
+		return err
+	}
+	if _, err := uuid.Parse(id); err != nil {
+		return fmt.Errorf("modkit: workload credential id %q is not a UUID", id)
+	}
+	if b, err := hex.DecodeString(secretHash); err != nil || len(b) != sha256.Size {
+		return errors.New("modkit: a workload credential's secret hash is the hex SHA-256 of its secret")
+	}
+	secretHash = strings.ToLower(secretHash)
+	var rows []struct {
+		Module, Workload, Subject, SecretHash string
+		OrgID                                 *string
+		Revoked                               bool
+	}
+	if err := h.db.WithContext(ctx).Raw(`SELECT module, workload, subject, secret_hash, org_id,
+		revoked_at IS NOT NULL AS revoked FROM workload_credentials WHERE id = ?`, id).Scan(&rows).Error; err != nil {
+		return fmt.Errorf("reading workload credential: %w", err)
+	}
+	if len(rows) > 0 {
+		r := rows[0]
+		if r.Module == module && r.Workload == req.Workload && r.Subject == req.Subject && r.SecretHash == secretHash &&
+			!r.Revoked && sameOrg(r.OrgID, req.OrgID) {
+			return nil
+		}
+		return fmt.Errorf("modkit: workload credential %s is revoked or recorded for another workload; mint a new one", id)
+	}
+	return h.insertCredential(ctx, module, req, orgID, id, secretHash)
+}
+
+// sameOrg reports whether a stored organization id is org.
+func sameOrg(stored *string, org string) bool {
+	if stored == nil {
+		return org == ""
+	}
+	return strings.EqualFold(*stored, org)
+}
+
+// checkCredentialRequest checks a credential request and fills in its
+// organization from ctx; it returns the organization as stored.
+func (h *Host) checkCredentialRequest(ctx context.Context, module string, req *modkit.CredentialRequest) (any, error) {
+	if req.Subject == "" || len(req.Subject) > 255 || strings.ContainsAny(req.Subject, " \t\r\n") {
+		return nil, errors.New("modkit: a workload credential needs a subject of at most 255 characters, without spaces")
+	}
+	if tx, inHook := hookTx(ctx); inHook && tx == nil {
+		return nil, errReadOnlyHook
+	}
+	if _, err := h.serviceWorkload(module, req.Workload); err != nil {
+		return nil, err
+	}
+	if req.OrgID == "" {
+		req.OrgID = modkit.OrgID(ctx)
+	}
+	if req.OrgID == "" {
+		return nil, nil
+	}
+	id, err := uuid.Parse(req.OrgID)
+	if err != nil {
+		return nil, fmt.Errorf("modkit: organization id %q is not valid", req.OrgID)
+	}
+	return id, nil
+}
+
+// insertCredential stores a credential's hash once its intent is recorded.
+func (h *Host) insertCredential(ctx context.Context, module string, req modkit.CredentialRequest, orgID any, id, secretHash string) error {
 	// A credential nobody can account for must not exist: the intent is
 	// recorded before the row is written, or nothing is written.
 	opts := []audit.Option{
 		audit.ResourceNamed("workload-credential", id, req.Subject),
 		audit.Detail("module", module), audit.Detail("workload", req.Workload), audit.Detail("subject", req.Subject),
 	}
-	if org != "" {
-		opts = append(opts, audit.Org(org))
+	if req.OrgID != "" {
+		opts = append(opts, audit.Org(req.OrgID))
 	}
 	attempt, err := audit.Begin(ctx, audit.ActionWorkloadCredentialIssue, opts...)
 	if err != nil {
-		return modkit.Credential{}, err
+		return err
 	}
 	db, _ := hookTx(ctx)
 	if db == nil {
@@ -142,12 +201,12 @@ func (h *Host) issueCredential(ctx context.Context, module string, req modkit.Cr
 	err = db.WithContext(ctx).Exec(`INSERT INTO workload_credentials
 		(id, module, workload, org_id, subject, secret_hash, created_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?)`,
-		id, module, req.Workload, orgID, req.Subject, hashSecret(secret), dbx.Now()).Error
+		id, module, req.Workload, orgID, req.Subject, secretHash, dbx.Now()).Error
 	attempt.Complete(ctx, err)
 	if err != nil {
-		return modkit.Credential{}, fmt.Errorf("storing workload credential: %w", err)
+		return fmt.Errorf("storing workload credential: %w", err)
 	}
-	return modkit.Credential{ID: id, Secret: id + "." + secret}, nil
+	return nil
 }
 
 // revokeCredential revokes one of a module's credentials and forgets its

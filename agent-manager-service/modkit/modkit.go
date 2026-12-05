@@ -581,6 +581,12 @@ type Runtime interface {
 	// POST /api/internal/v1/workloads/heartbeat. The secret is returned only
 	// here.
 	IssueCredential(ctx context.Context, req CredentialRequest) (Credential, error)
+	// RegisterCredential records a credential for one of the module's
+	// service workloads that was minted elsewhere ("<id>.<secret>", such as
+	// by amp init), which only the workload holds: id is its id and
+	// secretHash the hex SHA-256 of its secret. Registering the same
+	// credential again does nothing.
+	RegisterCredential(ctx context.Context, req CredentialRequest, id, secretHash string) error
 	// RevokeCredential revokes one of the module's credentials.
 	RevokeCredential(ctx context.Context, id string) error
 
