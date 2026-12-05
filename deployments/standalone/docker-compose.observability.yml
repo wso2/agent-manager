@@ -198,6 +198,14 @@ services:
     networks: [observability-otlp, observability-gateway]
     restart: unless-stopped
 
+  # The AI Gateway's policy engine reads gateway-runtime.toml, which amp-init
+  # writes with tracing on, and sends one span per call through an agent's
+  # LLM proxy to the collector's gateway intake, with the gateway
+  # controller's workload token. The router's own tracing stays off.
+  gateway-runtime:
+    command: ["--pol.config", "/amp/gw/gateway-runtime.toml"]
+    networks: [observability-gateway]
+
 volumes:
   observability-query-credential:
   observability-query-files:
@@ -224,7 +232,7 @@ networks:
   # The collector alone, for its published port and its route out to your own
   # ClickHouse.
   observability-otlp: {}
-  # The collector's gateway intake (4319) and the gateways that send to it.
-  # Internal.
+  # The collector's gateway intake (4319) and gateway-runtime, which sends
+  # to it. Internal.
   observability-gateway:
     internal: true
