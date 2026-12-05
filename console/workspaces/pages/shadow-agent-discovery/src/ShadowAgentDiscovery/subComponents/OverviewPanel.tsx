@@ -235,7 +235,7 @@ export function OverviewPanel({
       title: "Add a source",
       description:
         "Add a connector for an AI platform or a source code repository host, or upload a file " +
-        "that lists your agents.",
+        "that lists your agents on the Inventory tab of Sources.",
       done: connected,
       // With no connector, the empty state above already has Add source.
       action: canManage && connected ? (
