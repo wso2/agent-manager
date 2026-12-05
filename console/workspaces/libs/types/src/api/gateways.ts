@@ -279,6 +279,8 @@ export interface GatewayTokenResponse {
   gatewayId: string;
   token: string;
   tokenId: string;
+  /** The gateway-controller workload credential issued with the token; shown once. */
+  workloadCredential?: string;
   createdAt: string;
   expiresAt?: string;
 }

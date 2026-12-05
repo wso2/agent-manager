@@ -62,7 +62,9 @@ export function SelfHostedGatewayTokensCard({
   const { mutateAsync: revokeToken } = useRevokeSelfHostedGatewayToken();
   const { addConfirmation } = useConfirmationDialog();
   // Shown once, straight after minting; never stored or refetched.
-  const [newToken, setNewToken] = useState<string | null>(null);
+  const [newToken, setNewToken] = useState<{ token: string; workloadCredential?: string } | null>(
+    null,
+  );
   const [actionError, setActionError] = useState<string | null>(null);
 
   const tokens = data?.list ?? [];
@@ -71,7 +73,8 @@ export function SelfHostedGatewayTokensCard({
   const handleCreate = async () => {
     setActionError(null);
     try {
-      setNewToken((await createToken(params)).token);
+      const { token, workloadCredential } = await createToken(params);
+      setNewToken({ token, workloadCredential });
     } catch (e) {
       setActionError(getErrorMessage(e) || "Failed to create a token.");
     }
@@ -82,7 +85,7 @@ export function SelfHostedGatewayTokensCard({
       analytics: { entity: "gateway-token", action: "revoke" },
       title: "Revoke token",
       description:
-        "A gateway using this token will no longer be able to connect to the control plane.",
+        "A gateway using this token, or the workload credential issued with it, will no longer be able to connect to the control plane.",
       confirmButtonText: "Revoke",
       confirmButtonColor: "error",
       confirmButtonIcon: <Trash size={16} />,
@@ -128,16 +131,29 @@ export function SelfHostedGatewayTokensCard({
             severity="success"
             onClose={() => setNewToken(null)}
             action={
-              <Button
-                size="small"
-                startIcon={<Copy size={14} />}
-                onClick={() => void copyToClipboard(newToken)}
-              >
-                Copy
-              </Button>
+              <Stack direction="row" spacing={1}>
+                <Button
+                  size="small"
+                  startIcon={<Copy size={14} />}
+                  onClick={() => void copyToClipboard(newToken.token)}
+                >
+                  Copy
+                </Button>
+                {newToken.workloadCredential && (
+                  <Button
+                    size="small"
+                    startIcon={<Copy size={14} />}
+                    onClick={() => void copyToClipboard(newToken.workloadCredential ?? "")}
+                  >
+                    Copy workload credential
+                  </Button>
+                )}
+              </Stack>
             }
           >
-            Token created. Copy it now; it is not shown again.
+            {newToken.workloadCredential
+              ? "Token and workload credential created. Copy them now; they are not shown again."
+              : "Token created. Copy it now; it is not shown again."}
           </Alert>
         )}
 
