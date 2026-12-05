@@ -15,6 +15,7 @@
  * under the License.
  */
 
+import { hasSameOrigin } from "@agent-management-platform/shared-component";
 import type {
   APIKeyLocation,
   MCPEndpointConfig,
@@ -368,11 +369,7 @@ export function sameOrigin(
   a: string | undefined,
   b: string | undefined,
 ): boolean {
-  try {
-    return !!a && !!b && new URL(a.trim()).origin === new URL(b.trim()).origin;
-  } catch {
-    return false;
-  }
+  return hasSameOrigin(a, b);
 }
 
 /** One request of a URL server's edit save, in the order they are sent. */
