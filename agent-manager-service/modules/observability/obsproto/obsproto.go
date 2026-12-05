@@ -137,7 +137,8 @@ type Report struct {
 	// NewestSpan is the start of the newest span of the last day, if the
 	// store reports it and has one.
 	NewestSpan *time.Time `json:"newestSpan,omitempty"`
-	// KeysFileAgeSeconds is how old the keys file the key refresher writes is.
+	// KeysFileAgeSeconds is how long ago the keys file's key set was last
+	// fetched from the core and found current.
 	KeysFileAgeSeconds int64 `json:"keysFileAgeSeconds"`
 	// Error is a code when the store didn't answer: ErrorUnreachable or
 	// ErrorTimeout. Never the store's own text.

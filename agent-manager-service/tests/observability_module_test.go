@@ -389,7 +389,7 @@ func TestObservabilityQueryWorkload(t *testing.T) {
 	assert.Equal(t, "ok", h.Status, h.Reasons)
 	assert.Equal(t, "observability-query has not reported yet", h.Detail["report"])
 	assert.Equal(t, "unknown: observability-query has not reported yet", h.Detail["otel-collector"])
-	assert.Equal(t, "unknown: observability-query has not reported yet", h.Detail["key-refresher"])
+	assert.Equal(t, "unknown: observability-query has not reported yet", h.Detail["keys"])
 
 	// Its report is the module's health detail; only its token may send one.
 	reachable := true
@@ -408,7 +408,7 @@ func TestObservabilityQueryWorkload(t *testing.T) {
 	assert.Equal(t, true, h.Detail["storeReachable"])
 	assert.Contains(t, h.Detail["notes"], "no spans in the last day: the collector may be down, or no agent is sending")
 	assert.Equal(t, "no spans in the last day", h.Detail["otel-collector"])
-	assert.Equal(t, "keys file 12 s old", h.Detail["key-refresher"])
+	assert.Equal(t, "fetched 12 s ago", h.Detail["keys"])
 }
 
 // keySet is a JWK Set's keys, in any order.
