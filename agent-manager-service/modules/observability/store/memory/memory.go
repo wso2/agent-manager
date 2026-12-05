@@ -244,7 +244,7 @@ func spansOf(e entry, q store.SpanQuery) *store.SpanPage {
 		sp := store.Span{
 			SpanID: d.SpanID, SpanName: d.SpanName, ParentSpanID: d.ParentSpanID,
 			StartTime: d.StartTime, EndTime: d.EndTime, DurationNs: d.DurationNs,
-			Kind: d.Kind, Status: d.Status,
+			Kind: d.Kind, Status: d.Status, Source: sourceOf(d),
 		}
 		if q.IncludeAttributes {
 			sp.Attributes, sp.ResourceAttributes = d.Attributes, d.ResourceAttributes
@@ -279,10 +279,17 @@ func (m *Store) GetSpanDetails(_ context.Context, s store.Scope, traceID, spanID
 	}
 	for _, d := range e.spans {
 		if d.SpanID == spanID {
+			d.Source = sourceOf(d)
 			return &d, nil
 		}
 	}
 	return nil, store.ErrNotFound
+}
+
+// sourceOf is a span's store.AttrSpanSource attribute, as the span table reads it.
+func sourceOf(d store.SpanDetails) string {
+	s, _ := d.Attributes[store.AttrSpanSource].(string)
+	return s
 }
 
 // find returns the Scope's trace with traceID.

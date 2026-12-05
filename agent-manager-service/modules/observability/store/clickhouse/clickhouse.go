@@ -406,6 +406,7 @@ type spanRow struct {
 	SpanKind      string            `json:"SpanKind"`
 	StatusCode    string            `json:"StatusCode"`
 	StatusMessage string            `json:"StatusMessage"`
+	Source        string            `json:"source"`
 	SpanAttrs     map[string]string `json:"SpanAttributes"`
 	ResourceAttrs map[string]string `json:"ResourceAttributes"`
 	Total         int               `json:"total"`
@@ -416,7 +417,7 @@ func (r spanRow) details() store.SpanDetails {
 	d := store.SpanDetails{
 		SpanID: r.SpanID, SpanName: r.SpanName, ParentSpanID: r.ParentSpanID,
 		StartTime: start, EndTime: start.Add(time.Duration(r.Duration)), DurationNs: r.Duration,
-		Kind: r.SpanKind,
+		Kind: r.SpanKind, Source: r.Source,
 	}
 	if r.StatusCode != "" {
 		d.Status = &store.SpanStatus{Code: r.StatusCode, Message: r.StatusMessage}
@@ -431,7 +432,7 @@ func (r spanRow) details() store.SpanDetails {
 }
 
 const spanColumns = `SpanId, SpanName, ParentSpanId, toUnixTimestamp64Nano(Timestamp) AS start_ns,
-  Duration, SpanKind, StatusCode, StatusMessage`
+  Duration, SpanKind, StatusCode, StatusMessage, SpanAttributes['` + store.AttrSpanSource + `'] AS source`
 
 // QueryTraceSpans lists one of the Scope's traces' spans, within
 // store.TraceBounds of the window as QueryTraces counts them.

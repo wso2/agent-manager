@@ -194,6 +194,7 @@ func (h handlers) listSpans(w http.ResponseWriter, r *http.Request) {
 		sum := SpanSummary{
 			SpanID: sp.SpanID, SpanName: sp.SpanName, SpanKind: spanKind(sp.SpanName), ParentSpanID: sp.ParentSpanID,
 			StartTime: sp.StartTime, EndTime: sp.EndTime, DurationNs: sp.DurationNs, Error: isError(sp.Status),
+			Source: spanSource(sp.Source),
 		}
 		if sp.Status != nil {
 			sum.StatusMessage = sp.Status.Message
@@ -262,11 +263,26 @@ func spanKind(name string) string {
 	return store.SpanKind(strings.TrimSpace(name))
 }
 
+// A span's source in read responses.
+const (
+	sourceAgent   = "agent"
+	sourceGateway = "gateway"
+)
+
+// spanSource is "gateway" for a span the gateway intake marked, else "agent".
+func spanSource(mark string) string {
+	if mark == sourceGateway {
+		return sourceGateway
+	}
+	return sourceAgent
+}
+
 // toSpan is a span with its attributes, in the observer's shape.
 func toSpan(traceID string, d store.SpanDetails) Span {
 	span := Span{
 		TraceID: traceID, SpanID: d.SpanID, ParentSpanID: d.ParentSpanID, Name: d.SpanName,
 		StartTime: d.StartTime, EndTime: d.EndTime, DurationInNanos: d.DurationNs, Kind: d.Kind,
+		Source:     spanSource(d.Source),
 		Attributes: d.Attributes, Resource: d.ResourceAttributes, AmpAttributes: ampAttributes(d),
 	}
 	span.Service, _ = d.ResourceAttributes[resourceAgent].(string)
