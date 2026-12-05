@@ -21,18 +21,13 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"io/fs"
-	"net/http"
-	"net/http/httptest"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"syscall"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -81,7 +76,7 @@ func testStore() Store {
 func testConfig(owners map[string]*initfiles.Owner) Config {
 	return Config{
 		Store: testStore(), Owners: owners,
-		AgentKeyIssuer: DefaultAgentKeyIssuer, KeysURL: "http://amp-api:8080/auth/external/jwks.json",
+		AgentKeyIssuer: DefaultAgentKeyIssuer,
 	}
 }
 
@@ -227,9 +222,10 @@ func TestEachPasswordOnlyInItsReadersFolder(t *testing.T) {
 	}
 }
 
-// TestWriteLeavesTheKeysFolderToTheRefresher: the keys folder is created
-// empty with the collector's owner, and a rerun leaves the refresher's file.
-func TestWriteLeavesTheKeysFolderToTheRefresher(t *testing.T) {
+// TestWriteGivesTheKeysFolderToObservabilityQuery: the keys folder is
+// created empty, mode 0755, with observability-query's owner, and a rerun
+// leaves the file observability-query wrote.
+func TestWriteGivesTheKeysFolderToObservabilityQuery(t *testing.T) {
 	owners, gids := distinctOwners(t)
 	if owners == nil {
 		t.Log("the user is in too few groups: owners are not checked")
@@ -240,15 +236,54 @@ func TestWriteLeavesTheKeysFolderToTheRefresher(t *testing.T) {
 	entries, err := os.ReadDir(keys)
 	require.NoError(t, err)
 	assert.Empty(t, entries, "Write put a file in the keys folder")
+	info, err := os.Stat(keys)
+	require.NoError(t, err)
+	assert.Equal(t, os.FileMode(0o755), info.Mode().Perm(), "the keys folder's mode")
 	if owners != nil {
-		assert.Equal(t, gids[CollectorDir], gidOf(t, keys), "the keys folder's group")
+		assert.Equal(t, gids[QueryDir], gidOf(t, keys), "the keys folder's group")
 	}
 
-	const refreshed = `{"keys":[{"kty":"RSA","kid":"k1","n":"AQAB","e":"AQAB"}]}`
+	const fetched = `{"keys":[{"kty":"RSA","kid":"k1","n":"AQAB","e":"AQAB"}]}`
 	file := filepath.Join(KeysDir, filepath.Base(KeysFile))
-	require.NoError(t, os.WriteFile(filepath.Join(dir, file), []byte(refreshed), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, file), []byte(fetched), 0o644))
 	require.NoError(t, Write(testConfig(owners), dir))
-	assert.Equal(t, refreshed, readFile(t, dir, file), "a rerun changed the refresher's keys file")
+	assert.Equal(t, fetched, readFile(t, dir, file), "a rerun changed observability-query's keys file")
+}
+
+// TestWriteTakesTheKeysFolderFromTheCollector: a keys folder and file another
+// user held, as the collector's user did, are given to observability-query's
+// owner, the folder 0755 and the file 0644 and unchanged; anything but a
+// regular file there is refused.
+func TestWriteTakesTheKeysFolderFromTheCollector(t *testing.T) {
+	owners, gids := distinctOwners(t)
+	if owners == nil {
+		t.Log("the user is in too few groups: owners are not checked")
+	}
+	dir := t.TempDir()
+	keys := filepath.Join(dir, KeysDir)
+	file := filepath.Join(keys, filepath.Base(KeysFile))
+	const fetched = `{"keys":[{"kty":"RSA","kid":"k1","n":"AQAB","e":"AQAB"}]}`
+	require.NoError(t, os.MkdirAll(keys, 0o700))
+	require.NoError(t, os.WriteFile(file, []byte(fetched), 0o600))
+	if owners != nil {
+		require.NoError(t, initfiles.ChownDir(keys, owners[CollectorDir]))
+		require.NoError(t, initfiles.Settle(file, 0o600, owners[CollectorDir]))
+	}
+
+	require.NoError(t, Write(testConfig(owners), dir))
+	for path, mode := range map[string]os.FileMode{keys: 0o755, file: 0o644} {
+		info, err := os.Stat(path)
+		require.NoError(t, err)
+		assert.Equal(t, mode, info.Mode().Perm(), path)
+		if owners != nil {
+			assert.Equal(t, gids[QueryDir], gidOf(t, path), "%s's group", path)
+		}
+	}
+	assert.Equal(t, fetched, readFile(t, dir, filepath.Join(KeysDir, filepath.Base(KeysFile))))
+
+	require.NoError(t, os.Remove(file))
+	require.NoError(t, os.Symlink(filepath.Join(dir, CollectorDir, CollectorConfigFile), file))
+	require.ErrorContains(t, Write(testConfig(owners), dir), "not a regular file")
 }
 
 func TestWriteRefusesAPasswordTheStoreWouldRead(t *testing.T) {
@@ -336,7 +371,7 @@ func TestCollectorConfig(t *testing.T) {
 	var c map[string]any
 	require.NoError(t, yaml.Unmarshal([]byte(readFile(t, dir, filepath.Join(CollectorDir, CollectorConfigFile))), &c))
 
-	// Keys come only from the refresher's file: no jwks_url, no discovery.
+	// Keys come only from the keys file: no jwks_url, no discovery.
 	assert.Equal(t, []any{map[string]any{"issuer_url": cfg.AgentKeyIssuer, "public_keys_file": KeysFile, "ignore_audience": true}},
 		dig(t, c, "extensions", "oidc", "providers"))
 
@@ -383,20 +418,29 @@ func TestCollectorConfig(t *testing.T) {
 	assert.Equal(t, []any{"health_check", "oidc"}, dig(t, c, "service", "extensions"))
 }
 
+// TestNoCollectorConfigWithoutAnExporter: with no exporter there is no
+// collector config, but observability-query still gets its keys folder.
 func TestNoCollectorConfigWithoutAnExporter(t *testing.T) {
 	dir := t.TempDir()
 	cfg := testConfig(nil)
-	cfg.Store.Exporter, cfg.KeysURL = nil, ""
+	cfg.Store.Exporter = nil
 	require.NoError(t, Write(cfg, dir))
 	_, err := os.Stat(filepath.Join(dir, CollectorDir, CollectorConfigFile))
 	assert.ErrorIs(t, err, fs.ErrNotExist)
-	_, err = os.Stat(filepath.Join(dir, KeysDir))
-	assert.ErrorIs(t, err, fs.ErrNotExist, "a keys folder with no collector to read it")
+	assert.DirExists(t, filepath.Join(dir, KeysDir))
+}
 
-	cfg.Store.Exporter = testExporter()
-	require.ErrorContains(t, Write(cfg, dir), "key set URL")
-	_, err = os.Stat(filepath.Join(dir, CollectorDir, CollectorConfigFile))
-	assert.ErrorIs(t, err, fs.ErrNotExist, "a collector config with no key refresher")
+// TestWriteWritesNoKeyRefresher: nothing the key refresher ran from is written.
+func TestWriteWritesNoKeyRefresher(t *testing.T) {
+	dir := t.TempDir()
+	require.NoError(t, Write(testConfig(nil), dir))
+	entries, err := os.ReadDir(dir)
+	require.NoError(t, err)
+	var folders []string
+	for _, e := range entries {
+		folders = append(folders, e.Name())
+	}
+	assert.ElementsMatch(t, []string{QueryDir, MigrateDir, StoreDir, CollectorDir, KeysDir}, folders)
 }
 
 func TestWriteRefusesACollectorConfigHoldingAPassword(t *testing.T) {
@@ -419,101 +463,4 @@ func TestLabelClaimsTakesPairs(t *testing.T) {
 	assert.Equal(t, []labelClaim{{Label: "agent-manager/org-id", Claim: "org_id"}}, got)
 	_, err = labelClaims("agent-manager/org-id")
 	require.Error(t, err)
-}
-
-// TestRefresherScriptQuotesItsSettings: the URL and file reach the shell as
-// given, so a URL cannot run commands.
-func TestRefresherScriptQuotesItsSettings(t *testing.T) {
-	url := `http://amp-api:8080/jwks.json?a='b'&c=$(touch pwned)`
-	script, err := RenderRefresherScript(url, KeysFile, KeysRefreshSeconds)
-	require.NoError(t, err)
-	var assigns []string
-	for _, l := range strings.Split(string(script), "\n") {
-		if strings.HasPrefix(l, "url=") || strings.HasPrefix(l, "keys=") {
-			assigns = append(assigns, l)
-		}
-	}
-	require.Len(t, assigns, 2)
-	cmd := exec.Command("sh", "-c", strings.Join(assigns, "\n")+"\nprintf '%s\\n%s' \"$url\" \"$keys\"")
-	cmd.Dir = t.TempDir()
-	out, err := cmd.Output()
-	require.NoError(t, err)
-	assert.Equal(t, url+"\n"+KeysFile, string(out))
-	assert.NoFileExists(t, filepath.Join(cmd.Dir, "pwned"))
-	assert.Contains(t, string(script), "sleep 300")
-}
-
-// TestRefresherScript: at start the script replaces the keys file, by rename,
-// with a complete key set that holds a key; anything else keeps the last good
-// file and logs one line that holds none of the response.
-func TestRefresherScript(t *testing.T) {
-	if _, err := exec.LookPath("curl"); err != nil {
-		t.Skip("the key refresher needs curl")
-	}
-	const good = `{"keys":[{"kty":"RSA","kid":"k1","n":"AQAB","e":"AQAB"}]}`
-	for _, tc := range []struct {
-		name, body string
-		status     int
-		// A Content-Length longer than body: the transfer is cut off.
-		length    int
-		want, log string
-	}{
-		{"a key set", good, http.StatusOK, 0, good, ""},
-		{"an error", "secret-response-body", http.StatusServiceUnavailable, 0, "last good", "HTTP 503"},
-		{"no keys", `{"error":"secret-response-body"}`, http.StatusOK, 0, "last good", "HTTP 200"},
-		{"a cut-off key set", `{"keys":[{"kty":"RSA","n":"secret-response-body`, http.StatusOK, 1000, "last good", "curl exit 18"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-				if tc.length > 0 {
-					w.Header().Set("Content-Length", strconv.Itoa(tc.length))
-				}
-				w.WriteHeader(tc.status)
-				_, _ = w.Write([]byte(tc.body))
-			}))
-			defer srv.Close()
-			dir := t.TempDir()
-			keys := filepath.Join(dir, "jwks.json")
-			require.NoError(t, os.WriteFile(keys, []byte("last good"), 0o644))
-			script, err := RenderRefresherScript(srv.URL, keys, KeysRefreshSeconds)
-			require.NoError(t, err)
-			require.NoError(t, os.WriteFile(filepath.Join(dir, "refresh-keys.sh"), script, 0o755))
-			logFile := filepath.Join(dir, "log")
-			stderr, err := os.Create(logFile)
-			require.NoError(t, err)
-			defer func() { _ = stderr.Close() }()
-			cmd := exec.Command("sh", filepath.Join(dir, "refresh-keys.sh"))
-			cmd.Stderr = stderr
-			// Its own process group, so the sleep it waits in is killed too.
-			cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-			require.NoError(t, cmd.Start())
-			defer func() {
-				_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
-				_ = cmd.Wait()
-			}()
-			done := func() bool {
-				if tc.log == "" {
-					b, _ := os.ReadFile(keys)
-					return string(b) == tc.want
-				}
-				b, _ := os.ReadFile(logFile)
-				return bytes.Contains(b, []byte("\n"))
-			}
-			require.Eventually(t, done, 10*time.Second, 50*time.Millisecond)
-
-			b, err := os.ReadFile(keys)
-			require.NoError(t, err)
-			assert.Equal(t, tc.want, string(b))
-			assert.NoFileExists(t, keys+".tmp")
-			log, err := os.ReadFile(logFile)
-			require.NoError(t, err)
-			if tc.log == "" {
-				assert.Empty(t, string(log))
-				return
-			}
-			assert.Equal(t, 1, strings.Count(string(log), "\n"), "one line")
-			assert.Contains(t, string(log), tc.log)
-			assert.NotContains(t, string(log), "secret-response-body")
-		})
-	}
 }
