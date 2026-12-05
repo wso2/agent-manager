@@ -169,6 +169,46 @@ func TestActiveAgentDeploymentResolvesTheUpstreamSecret(t *testing.T) {
 	assert.NotContains(t, doc.Spec.Upstream.Auth, "secretRef")
 }
 
+// The agent's proxy YAML the controller fetches keeps the agent's annotations when its upstream secret is resolved.
+func TestActiveLLMProxyDeploymentKeepsTheAgentAnnotations(t *testing.T) {
+	proxy := goldenProxy()
+	secrets := gwtest.NewSecrets()
+	require.NoError(t, secrets.Put(context.Background(), "ou-1", *proxy.Configuration.UpstreamAuth.SecretRef, "s3cret"))
+	agent := proxyAgent{project: uuid.New(), agent: uuid.New(), environment: uuid.New()}
+	stored, err := renderLLMProxy(proxy, goldenProvider(), agent.annotations())
+	require.NoError(t, err)
+	proxies := &gwrepomocks.LLMProxyRepositoryMock{
+		GetByIDFunc: func(string, string) (*gwmodels.LLMProxy, error) { return proxy, nil },
+	}
+	repo := &gwrepomocks.DeploymentRepositoryMock{
+		GetPullableFunc: func(context.Context, string, uuid.UUID, string) (*gwmodels.Deployment, error) {
+			return &gwmodels.Deployment{Content: []byte(stored)}, nil
+		},
+	}
+	svc := NewGatewayInternalAPIService(nil, proxies, repo, nil, nil, nil, secrets, gatewayKinds())
+
+	got, err := svc.GetActiveLLMProxyDeploymentByGateway(context.Background(), proxy.Handle, "ou-1", "gw-1")
+	require.NoError(t, err)
+
+	var doc struct {
+		Metadata struct {
+			Annotations map[string]string `yaml:"annotations"`
+		} `yaml:"metadata"`
+		Spec struct {
+			Provider struct {
+				Auth map[string]interface{} `yaml:"auth"`
+			} `yaml:"provider"`
+		} `yaml:"spec"`
+	}
+	require.NoError(t, yaml.Unmarshal([]byte(got[proxy.Handle]), &doc))
+	assert.Equal(t, map[string]string{
+		"agent-manager/project-uid":     agent.project.String(),
+		"agent-manager/agent-uid":       agent.agent.String(),
+		"agent-manager/environment-uid": agent.environment.String(),
+	}, doc.Metadata.Annotations)
+	assert.Equal(t, "s3cret", doc.Spec.Provider.Auth["value"])
+}
+
 func TestActiveArtifactDeploymentByGatewayUnparseableYaml(t *testing.T) {
 	for _, tt := range activeDeploymentLookups {
 		t.Run(tt.name, func(t *testing.T) {

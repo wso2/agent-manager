@@ -31,6 +31,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gopkg.in/yaml.v3"
 	"gorm.io/gorm"
 
 	"github.com/wso2/agent-manager/agent-manager-service/db"
@@ -109,6 +110,82 @@ func (f *proxyFixture) row(t *testing.T, proxy *gwmodels.LLMProxy, gateway uuid.
 	return row
 }
 
+// deployedAnnotations are the metadata annotations of a deployment's YAML.
+func deployedAnnotations(t *testing.T, deployment *gwmodels.Deployment) map[string]string {
+	t.Helper()
+	require.NotNil(t, deployment)
+	var doc struct {
+		Metadata struct {
+			Annotations map[string]string `yaml:"annotations"`
+		} `yaml:"metadata"`
+	}
+	require.NoError(t, yaml.Unmarshal(deployment.Content, &doc))
+	return doc.Metadata.Annotations
+}
+
+// An agent's proxy deploys with the agent's project, agent and environment IDs, read from the record saved in the
+// deploy's transaction. A proxy no agent maps, or two agents map, deploys with none; one mapped later gets them on
+// its next deployment.
+func TestAgentConfigProxyDeploysWithItsAgentsAnnotations(t *testing.T) {
+	f := newProxyFixture(t)
+	ctx := context.Background()
+
+	t.Run("an agent's proxy", func(t *testing.T) {
+		proxy := f.newProxy(t)
+		env := uuid.New()
+		gateway := f.mapGateway(t, env)
+		agent := dbtest.EnsureAgent(t, db.GetDB(), f.sync.ouID, "p", "a-"+uuid.NewString()[:8])
+
+		deployed, err := f.proxies.DeployForEnvironment(ctx, proxy, f.sync.ouID, env, gateway, func(tx *gorm.DB) error {
+			gwtest.LLMConfig(t, tx, f.sync.ouID, agent, env, proxy.UUID)
+			return nil
+		})
+
+		require.NoError(t, err)
+		assert.Equal(t, map[string]string{
+			"agent-manager/project-uid":     proxy.ProjectUUID.String(),
+			"agent-manager/agent-uid":       agent.String(),
+			"agent-manager/environment-uid": env.String(),
+		}, deployedAnnotations(t, deployed))
+	})
+	t.Run("a proxy no agent maps", func(t *testing.T) {
+		proxy := f.newProxy(t)
+		env := uuid.New()
+		gateway := f.mapGateway(t, env)
+
+		deployed, err := f.proxies.DeployForEnvironment(ctx, proxy, f.sync.ouID, env, gateway, nil)
+
+		require.NoError(t, err)
+		assert.Nil(t, deployedAnnotations(t, deployed))
+	})
+	t.Run("a proxy two agents map", func(t *testing.T) {
+		proxy := f.newProxy(t)
+		env := uuid.New()
+		gateway := f.mapGateway(t, env)
+		f.mapToAgent(t, proxy, env)
+		f.mapToAgent(t, proxy, env)
+
+		deployed, err := f.proxies.DeployForEnvironment(ctx, proxy, f.sync.ouID, env, gateway, nil)
+
+		require.NoError(t, err)
+		assert.Nil(t, deployedAnnotations(t, deployed))
+	})
+	t.Run("a proxy deployed before its agent maps it", func(t *testing.T) {
+		proxy := f.newProxy(t)
+		env := uuid.New()
+		gateway := f.mapGateway(t, env)
+		before, err := f.proxies.DeployForEnvironment(ctx, proxy, f.sync.ouID, env, gateway, nil)
+		require.NoError(t, err)
+		require.Nil(t, deployedAnnotations(t, before))
+		f.mapToAgent(t, proxy, env)
+
+		after, err := f.proxies.Redeploy(ctx, proxy, f.sync.ouID, gateway, "the agent's configuration changed")
+
+		require.NoError(t, err)
+		assert.Len(t, deployedAnnotations(t, after), 3)
+	})
+}
+
 // An agent-config proxy undeployed from one gateway through the public route keeps its other placement.
 func TestAgentConfigProxyUndeployedOnOneGatewayKeepsTheOther(t *testing.T) {
 	f := newProxyFixture(t)
@@ -117,9 +194,9 @@ func TestAgentConfigProxyUndeployedOnOneGatewayKeepsTheOther(t *testing.T) {
 	gatewayA, gatewayB := f.mapGateway(t, envA), f.mapGateway(t, envB)
 	f.mapToAgent(t, proxy, envA)
 	f.mapToAgent(t, proxy, envB)
-	deployedA, err := f.proxies.DeployForEnvironment(context.Background(), proxy, f.sync.ouID, envA, gatewayA)
+	deployedA, err := f.proxies.DeployForEnvironment(context.Background(), proxy, f.sync.ouID, envA, gatewayA, nil)
 	require.NoError(t, err)
-	_, err = f.proxies.DeployForEnvironment(context.Background(), proxy, f.sync.ouID, envB, gatewayB)
+	_, err = f.proxies.DeployForEnvironment(context.Background(), proxy, f.sync.ouID, envB, gatewayB, nil)
 	require.NoError(t, err)
 
 	_, err = f.proxies.UndeployLLMProxyDeployment(context.Background(), proxy.Handle,
@@ -144,7 +221,7 @@ func TestAgentConfigProxyWithAnInvalidSecurityConfigCommitsNothing(t *testing.T)
 	t.Run("with a gateway", func(t *testing.T) {
 		env := uuid.New()
 		gateway := f.mapGateway(t, env)
-		_, err := f.proxies.DeployForEnvironment(context.Background(), proxy, f.sync.ouID, env, gateway)
+		_, err := f.proxies.DeployForEnvironment(context.Background(), proxy, f.sync.ouID, env, gateway, nil)
 		assert.ErrorIs(t, err, httpx.ErrInvalidInput)
 		assert.Nil(t, f.row(t, proxy, gateway))
 	})
@@ -168,11 +245,11 @@ func TestRedeployEverywhereRendersOnlyPlacedRows(t *testing.T) {
 	proxy, other := f.newProxy(t), f.newProxy(t)
 	envA, envB := uuid.New(), uuid.New()
 	gatewayA, gatewayB := f.mapGateway(t, envA), f.mapGateway(t, envB)
-	deployedA, err := f.proxies.DeployForEnvironment(context.Background(), proxy, f.sync.ouID, envA, gatewayA)
+	deployedA, err := f.proxies.DeployForEnvironment(context.Background(), proxy, f.sync.ouID, envA, gatewayA, nil)
 	require.NoError(t, err)
-	deployedB, err := f.proxies.DeployForEnvironment(context.Background(), proxy, f.sync.ouID, envB, gatewayB)
+	deployedB, err := f.proxies.DeployForEnvironment(context.Background(), proxy, f.sync.ouID, envB, gatewayB, nil)
 	require.NoError(t, err)
-	otherDeployed, err := f.proxies.DeployForEnvironment(context.Background(), other, f.sync.ouID, envA, gatewayA)
+	otherDeployed, err := f.proxies.DeployForEnvironment(context.Background(), other, f.sync.ouID, envA, gatewayA, nil)
 	require.NoError(t, err)
 	_, err = f.proxies.UndeployLLMProxyDeployment(context.Background(), proxy.Handle,
 		deployedB.DeploymentID.String(), gatewayB.String(), f.sync.ouID)
@@ -194,9 +271,9 @@ func TestUndeployEverywhereUndeploysEveryPlacedRow(t *testing.T) {
 	proxy := f.newProxy(t)
 	envA, envB := uuid.New(), uuid.New()
 	gatewayA, gatewayB := f.mapGateway(t, envA), f.mapGateway(t, envB)
-	_, err := f.proxies.DeployForEnvironment(context.Background(), proxy, f.sync.ouID, envA, gatewayA)
+	_, err := f.proxies.DeployForEnvironment(context.Background(), proxy, f.sync.ouID, envA, gatewayA, nil)
 	require.NoError(t, err)
-	_, err = f.proxies.DeployForEnvironment(context.Background(), proxy, f.sync.ouID, envB, gatewayB)
+	_, err = f.proxies.DeployForEnvironment(context.Background(), proxy, f.sync.ouID, envB, gatewayB, nil)
 	require.NoError(t, err)
 	require.Equal(t, gwmodels.DeploymentStatusDeploying, f.row(t, proxy, gatewayA).Status)
 
@@ -235,7 +312,7 @@ func TestDeletingAnUndeployedAgentConfigProxyDeploymentKeepsItUndeployed(t *test
 	gateway := f.mapGateway(t, env)
 	f.mapToAgent(t, proxy, env)
 	ctx := context.Background()
-	deployed, err := f.proxies.DeployForEnvironment(ctx, proxy, f.sync.ouID, env, gateway)
+	deployed, err := f.proxies.DeployForEnvironment(ctx, proxy, f.sync.ouID, env, gateway, nil)
 	require.NoError(t, err)
 	_, err = f.proxies.UndeployLLMProxyDeployment(ctx, proxy.Handle, deployed.DeploymentID.String(), gateway.String(),
 		f.sync.ouID)
@@ -267,7 +344,7 @@ func TestAgentConfigProxyUpdateAfterAPublicUndeploySaves(t *testing.T) {
 	env := uuid.New()
 	gateway := f.mapGateway(t, env)
 	f.mapToAgent(t, proxy, env)
-	deployed, err := f.proxies.DeployForEnvironment(context.Background(), proxy, f.sync.ouID, env, gateway)
+	deployed, err := f.proxies.DeployForEnvironment(context.Background(), proxy, f.sync.ouID, env, gateway, nil)
 	require.NoError(t, err)
 	_, err = f.proxies.UndeployLLMProxyDeployment(context.Background(), proxy.Handle,
 		deployed.DeploymentID.String(), gateway.String(), f.sync.ouID)
@@ -360,7 +437,7 @@ func scenarioBRollback(t *testing.T, f *proxyFixture) (
 	env := uuid.New()
 	gateway = f.mapGateway(t, env)
 	f.mapToAgent(t, proxy, env)
-	old, err := f.proxies.DeployForEnvironment(ctx, proxy, f.sync.ouID, env, gateway)
+	old, err := f.proxies.DeployForEnvironment(ctx, proxy, f.sync.ouID, env, gateway, nil)
 	require.NoError(t, err)
 
 	gormDB := db.GetDB()
@@ -439,7 +516,7 @@ func TestScenarioBRollbackOfAnUnchangedDeploymentLeavesItLive(t *testing.T) {
 	env := uuid.New()
 	gateway := f.mapGateway(t, env)
 	f.mapToAgent(t, proxy, env)
-	old, err := f.proxies.DeployForEnvironment(context.Background(), proxy, f.sync.ouID, env, gateway)
+	old, err := f.proxies.DeployForEnvironment(context.Background(), proxy, f.sync.ouID, env, gateway, nil)
 	require.NoError(t, err)
 	proxies := gwrepo.NewLLMProxyRepo(db.GetDB(), gwtest.NewSecrets())
 	prior, err := proxies.GetByID(proxy.Handle, f.sync.ouID)
@@ -510,7 +587,7 @@ func TestScenarioBPolicyWriteFailureRollsBackWithoutUndeploying(t *testing.T) {
 	env := uuid.New()
 	gateway := f.mapGateway(t, env)
 	f.mapToAgent(t, proxy, env)
-	old, err := f.proxies.DeployForEnvironment(context.Background(), proxy, f.sync.ouID, env, gateway)
+	old, err := f.proxies.DeployForEnvironment(context.Background(), proxy, f.sync.ouID, env, gateway, nil)
 	require.NoError(t, err)
 
 	gormDB := db.GetDB()

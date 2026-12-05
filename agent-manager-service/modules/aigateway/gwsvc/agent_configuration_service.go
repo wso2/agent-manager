@@ -1049,7 +1049,14 @@ func (s *agentConfigurationService) createLLMConfig(ctx context.Context, ouID, p
 		// Update the rollback entry with the proxy handle now that it was created.
 		rollbackResources[rbIdx].proxyHandle = proxy.Handle
 
-		deployment, err := s.llmProxyDeploymentService.DeployForEnvironment(ctx, proxy, ouID, envUUID, gateway.UUID)
+		mapping := &gwmodels.EnvAgentModelMapping{
+			ConfigUUID:          config.UUID,
+			EnvironmentUUID:     envUUID,
+			LLMProxyUUID:        proxy.UUID,
+			PolicyConfiguration: gwmodels.LLMPolicies(envMapping.Configuration.Policies),
+		}
+		deployment, err := s.llmProxyDeploymentService.DeployForEnvironment(ctx, proxy, ouID, envUUID, gateway.UUID,
+			s.createEnvMapping(ctx, mapping, envName))
 		if err != nil {
 			s.processRollBack(ctx, rollbackResources, ouID, config.UUID)
 			return nil, fmt.Errorf("failed to deploy proxy for environment %s: %w", envName, err)
@@ -1113,15 +1120,6 @@ func (s *agentConfigurationService) createLLMConfig(ctx context.Context, ouID, p
 
 		// Short per-env TX: DB writes only.
 		if err := s.db.Transaction(func(tx *gorm.DB) error {
-			mapping := &gwmodels.EnvAgentModelMapping{
-				ConfigUUID:          config.UUID,
-				EnvironmentUUID:     envUUID,
-				LLMProxyUUID:        proxy.UUID,
-				PolicyConfiguration: gwmodels.LLMPolicies(envMapping.Configuration.Policies),
-			}
-			if err := s.envMappingRepo.Create(ctx, tx, mapping); err != nil {
-				return fmt.Errorf("failed to create environment mapping for %s: %w", envName, err)
-			}
 			if err := s.envVariableRepo.CreateBatch(ctx, tx, variables); err != nil {
 				return fmt.Errorf("failed to create environment variables for %s: %w", envName, err)
 			}
@@ -1591,7 +1589,29 @@ func (s *agentConfigurationService) processEnvProviderChange(
 	}
 	rbRes.proxyHandle = proxy.Handle
 
-	deployment, err := s.llmProxyDeploymentService.DeployForEnvironment(ctx, proxy, ouID, envUUID, gateway.UUID)
+	// Capture the old proxy's handle before the association gets repointed below.
+	if existingMapping.LLMProxy != nil {
+		oldProxyHandle = existingMapping.LLMProxy.Handle
+	}
+
+	// Repointed in the deploy's transaction so the new proxy renders as the agent's; rollbackProxies points it back.
+	repoint := func(tx *gorm.DB) error {
+		existingMapping.LLMProxyUUID = proxy.UUID
+		// Keep the LLMProxy association in sync with the FK. existingMapping.LLMProxy
+		// still points to the OLD proxy struct; GORM's Save() on a belongs-to
+		// association re-derives the FK column from the association's own primary
+		// key, which would otherwise silently revert LLMProxyUUID back to the old
+		// proxy right after we set it. Combined with the ON DELETE CASCADE on
+		// fk_env_mapping_proxy, that reverted FK means this mapping row gets
+		// cascade-deleted outright once Phase 5 cleans up the old (still-referenced)
+		// proxy — the config ends up with no LLM provider configured at all.
+		existingMapping.LLMProxy = proxy
+		if err := s.envMappingRepo.Update(ctx, tx, existingMapping); err != nil {
+			return fmt.Errorf("failed to update environment mapping for %s: %w", envName, err)
+		}
+		return nil
+	}
+	deployment, err := s.llmProxyDeploymentService.DeployForEnvironment(ctx, proxy, ouID, envUUID, gateway.UUID, repoint)
 	if err != nil {
 		return "", rbRes, pendingAppBinding{}, fmt.Errorf("failed to deploy proxy for environment %s: %w", envName, err)
 	}
@@ -1632,26 +1652,8 @@ func (s *agentConfigurationService) processEnvProviderChange(
 		})
 	}
 
-	// Capture the old proxy's handle before the association gets repointed below.
-	if existingMapping.LLMProxy != nil {
-		oldProxyHandle = existingMapping.LLMProxy.Handle
-	}
-
 	// Short per-env TX: DB writes only.
 	if err := s.db.Transaction(func(tx *gorm.DB) error {
-		existingMapping.LLMProxyUUID = proxy.UUID
-		// Keep the LLMProxy association in sync with the FK. existingMapping.LLMProxy
-		// still points to the OLD proxy struct; GORM's Save() on a belongs-to
-		// association re-derives the FK column from the association's own primary
-		// key, which would otherwise silently revert LLMProxyUUID back to the old
-		// proxy right after we set it. Combined with the ON DELETE CASCADE on
-		// fk_env_mapping_proxy, that reverted FK means this mapping row gets
-		// cascade-deleted outright once Phase 5 cleans up the old (still-referenced)
-		// proxy — the config ends up with no LLM provider configured at all.
-		existingMapping.LLMProxy = proxy
-		if err := s.envMappingRepo.Update(ctx, tx, existingMapping); err != nil {
-			return fmt.Errorf("failed to update environment mapping for %s: %w", envName, err)
-		}
 		if err := s.envVariableRepo.DeleteByConfigAndEnv(ctx, tx, configUUID, envUUID); err != nil {
 			return fmt.Errorf("failed to delete old environment variables for %s: %w", envName, err)
 		}
@@ -1826,7 +1828,9 @@ func (s *agentConfigurationService) processNewEnv(
 	}
 	rbRes.proxyHandle = proxy.Handle
 
-	deployment, err := s.llmProxyDeploymentService.DeployForEnvironment(ctx, proxy, ouID, envUUID, gateway.UUID)
+	mapping := &gwmodels.EnvAgentModelMapping{ConfigUUID: configUUID, EnvironmentUUID: envUUID, LLMProxyUUID: proxy.UUID}
+	deployment, err := s.llmProxyDeploymentService.DeployForEnvironment(ctx, proxy, ouID, envUUID, gateway.UUID,
+		s.createEnvMapping(ctx, mapping, envName))
 	if err != nil {
 		return rbRes, pendingAppBinding{}, fmt.Errorf("failed to deploy proxy for environment %s: %w", envName, err)
 	}
@@ -1869,14 +1873,6 @@ func (s *agentConfigurationService) processNewEnv(
 
 	// Short per-env TX: DB writes only.
 	if err := s.db.Transaction(func(tx *gorm.DB) error {
-		mapping := &gwmodels.EnvAgentModelMapping{
-			ConfigUUID:      configUUID,
-			EnvironmentUUID: envUUID,
-			LLMProxyUUID:    proxy.UUID,
-		}
-		if err := s.envMappingRepo.Create(ctx, tx, mapping); err != nil {
-			return fmt.Errorf("failed to create environment mapping for %s: %w", envName, err)
-		}
 		if err := s.envVariableRepo.CreateBatch(ctx, tx, variables); err != nil {
 			return fmt.Errorf("failed to create environment variables for %s: %w", envName, err)
 		}
@@ -1886,6 +1882,18 @@ func (s *agentConfigurationService) processNewEnv(
 	}
 
 	return rbRes, pendingBind, nil
+}
+
+// createEnvMapping saves an environment's new proxy mapping in the transaction it is given.
+func (s *agentConfigurationService) createEnvMapping(
+	ctx context.Context, mapping *gwmodels.EnvAgentModelMapping, envName string,
+) func(tx *gorm.DB) error {
+	return func(tx *gorm.DB) error {
+		if err := s.envMappingRepo.Create(ctx, tx, mapping); err != nil {
+			return fmt.Errorf("failed to create environment mapping for %s: %w", envName, err)
+		}
+		return nil
+	}
 }
 
 // processEnvRemoval handles Scenario D: environment removed from the request.
