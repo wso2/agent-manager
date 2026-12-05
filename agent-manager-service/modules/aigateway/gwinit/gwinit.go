@@ -51,6 +51,8 @@ var configTemplate string
 // certificate by their path inside the gateway containers, which mount the directory at /amp/gw.
 const (
 	GatewayConfigFile = "config.toml"
+	// RuntimeConfigFile is gateway-runtime's copy of config.toml, with tracing on in workload mode.
+	RuntimeConfigFile = "gateway-runtime.toml"
 	// RegistrationTokenFile holds the token the gateway connects with; Agent Manager reads it to
 	// register the default gateway.
 	RegistrationTokenFile = "registration-token"
@@ -64,9 +66,9 @@ const (
 	gatewayKeyFile             = "listener-certs/default-listener.key"
 )
 
-// WriteGateway writes the AI Gateway's config.toml into dir, creating its encryption key, listener
-// certificate and, unless cfg names one, its registration token on the first run and reusing them
-// afterwards. A configured token replaces a kept one.
+// WriteGateway writes the AI Gateway's config.toml and gateway-runtime.toml into dir, creating its
+// encryption key, listener certificate and, unless cfg names one, its registration token on the first
+// run and reusing them afterwards. A configured token replaces a kept one.
 func WriteGateway(cfg *GatewayConfig, dir string) error {
 	gwOwner, err := initfiles.ParseOwner(cfg.FileOwner)
 	if err != nil {
@@ -115,22 +117,32 @@ func WriteGateway(cfg *GatewayConfig, dir string) error {
 		}
 	}
 
-	content, err := RenderGatewayConfig(cfg)
-	if err != nil {
-		return err
+	// Gateway spans are sent with the controller's workload token, so only workload mode traces.
+	for name, tracing := range map[string]bool{GatewayConfigFile: false, RuntimeConfigFile: cfg.CredentialDir != ""} {
+		content, err := RenderGatewayConfig(cfg, tracing)
+		if err != nil {
+			return err
+		}
+		if err := initfiles.WriteFile(filepath.Join(dir, name), content, 0o600, gwOwner); err != nil {
+			return err
+		}
 	}
-	return initfiles.WriteFile(filepath.Join(dir, GatewayConfigFile), content, 0o600, gwOwner)
+	return nil
 }
 
-// RenderGatewayConfig renders config.toml.
-func RenderGatewayConfig(cfg *GatewayConfig) ([]byte, error) {
+// RenderGatewayConfig renders config.toml, with its [tracing] table on or off.
+func RenderGatewayConfig(cfg *GatewayConfig, tracing bool) ([]byte, error) {
 	tmpl, err := template.New("config.toml").Option("missingkey=error").
 		Funcs(template.FuncMap{"q": initfiles.Quote}).Parse(configTemplate)
 	if err != nil {
 		return nil, err
 	}
 	var buf bytes.Buffer
-	if err := tmpl.Execute(&buf, cfg); err != nil {
+	data := struct {
+		GatewayConfig
+		Tracing bool
+	}{*cfg, tracing}
+	if err := tmpl.Execute(&buf, data); err != nil {
 		return nil, fmt.Errorf("render config.toml: %w", err)
 	}
 	return buf.Bytes(), nil
@@ -225,6 +237,7 @@ type GatewayConfig struct {
 	FileOwner string
 	CoreOwner string
 	// CredentialDir is where the controller's workload credential is written; empty writes none.
+	// With it set, the controller connects in workload mode instead of with the registration token.
 	CredentialDir string
 }
 

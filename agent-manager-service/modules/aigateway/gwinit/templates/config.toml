@@ -32,8 +32,18 @@ build_manifest_path = "./build-manifest.yaml"
 [controller.llm]
 template_definitions_path = "./default-llm-provider-templates"
 [controller.controlplane]
+{{- if .CredentialDir }}
+# Workload mode: the controller heartbeats with its workload credential, and
+# the heartbeat's answer gives it the token and the endpoints.
+auth_mode = "workload"
+host = ""
+token = ""
+heartbeat_url = {{ q (print "https://" .ControlPlaneHost "/api/internal/v1/workloads/heartbeat") }}
+credential_file = "/amp/gw-credential/workload-credential"
+{{- else }}
 host = {{ q .ControlPlaneHost }}
 token = {{ q .RegistrationToken }}
+{{- end }}
 insecure_skip_verify = true
 reconnect_initial = "1s"
 reconnect_max = "5m"
@@ -221,3 +231,15 @@ enabled = false
 artifacts_dir = "/etc/api-platform-gateway/immutable_gateway/artifacts"
 [mcp]
 append_resource_path_to_backend = false
+# Off in the controller's file, so the router makes no spans; on in
+# gateway-runtime's, so the policy engine sends one span per call to the
+# observability collector's gateway intake, under the caller's traceparent.
+[tracing]
+enabled = {{ .Tracing }}
+endpoint = "otel-collector:4319"
+insecure = true
+sampling_rate = 1.0
+# The agent's proxy deployment's annotations, which the gateway intake takes
+# the span's project, agent and environment from.
+span_annotations = ["agent-manager/project-uid", "agent-manager/agent-uid", "agent-manager/environment-uid"]
+send_workload_token = {{ ne .CredentialDir "" }}

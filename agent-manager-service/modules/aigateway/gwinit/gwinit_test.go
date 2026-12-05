@@ -52,10 +52,17 @@ func TestWriteGatewayKeepsGeneratedMaterial(t *testing.T) {
 		t.Fatalf("key length %d, cert %q", len(key), cert)
 	}
 	conf := readFile(t, filepath.Join(dir, GatewayConfigFile))
-	for _, want := range []string{`token = "` + token + `"`, `host = "amp-api:9243"`, "listener_port = 19080", `gatewayhost = "default-default.gateway.localhost"`} {
+	for _, want := range []string{`token = "` + token + `"`, `host = "amp-api:9243"`, "listener_port = 19080", `gatewayhost = "default-default.gateway.localhost"`,
+		"[tracing]\nenabled = false\n", "send_workload_token = false"} {
 		if !strings.Contains(conf, want) {
 			t.Errorf("config.toml lacks %q", want)
 		}
+	}
+	if strings.Contains(conf, "auth_mode") {
+		t.Error("config.toml sets an auth mode without a workload credential")
+	}
+	if readFile(t, filepath.Join(dir, RuntimeConfigFile)) != conf {
+		t.Error("without a workload credential gateway-runtime.toml differs from config.toml")
 	}
 
 	if err := WriteGateway(gatewayConfig(), dir); err != nil {
@@ -193,5 +200,41 @@ func TestWriteGatewayWorkloadCredential(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(plain, WorkloadCredentialHashFile)); !os.IsNotExist(err) {
 		t.Errorf("without a credential directory no credential is written: %v", err)
+	}
+}
+
+// With a workload credential the controller connects in workload mode without the registration token, and
+// gateway-runtime's file differs from the controller's only in turning tracing on.
+func TestWriteGatewayWorkloadModeTracesInRuntimeOnly(t *testing.T) {
+	dir := t.TempDir()
+	cfg := gatewayConfig()
+	cfg.CredentialDir = filepath.Join(t.TempDir(), "credential")
+	if err := WriteGateway(cfg, dir); err != nil {
+		t.Fatal(err)
+	}
+	conf := readFile(t, filepath.Join(dir, GatewayConfigFile))
+	for _, want := range []string{
+		"[controller.controlplane]\n", "auth_mode = \"workload\"\nhost = \"\"\ntoken = \"\"\n",
+		`heartbeat_url = "https://amp-api:9243/api/internal/v1/workloads/heartbeat"`,
+		`credential_file = "/amp/gw-credential/workload-credential"`,
+		"[tracing]\nenabled = false\n", `endpoint = "otel-collector:4319"`, "insecure = true\nsampling_rate = 1.0\n",
+		`span_annotations = ["agent-manager/project-uid", "agent-manager/agent-uid", "agent-manager/environment-uid"]`,
+		"send_workload_token = true",
+	} {
+		if !strings.Contains(conf, want) {
+			t.Errorf("config.toml lacks %q", want)
+		}
+	}
+	if token := readFile(t, filepath.Join(dir, RegistrationTokenFile)); strings.Contains(conf, token) {
+		t.Error("config.toml holds the registration token in workload mode")
+	}
+
+	runtimePath := filepath.Join(dir, RuntimeConfigFile)
+	want := strings.Replace(conf, "[tracing]\nenabled = false\n", "[tracing]\nenabled = true\n", 1)
+	if got := readFile(t, runtimePath); got != want {
+		t.Error("gateway-runtime.toml is not config.toml with tracing on")
+	}
+	if info, err := os.Stat(runtimePath); err != nil || info.Mode().Perm() != 0o600 {
+		t.Fatalf("gateway-runtime.toml mode: %v, %v", info, err)
 	}
 }
