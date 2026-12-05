@@ -66,8 +66,9 @@
 # --key-checks recreates amp-api with the compose files it was started with.
 # The admin password is AMP_ADMIN_PASSWORD if set, else the one amp-init
 # generated. Tokens, keys and the secrets the log check looks for stay in 0600
-# files in a temporary folder removed on exit, are sent with curl -H @file or
-# grep -f, and are never printed. Exits non-zero if any check fails.
+# files in a temporary folder removed on exit, are sent with curl -H @file,
+# grep -f or on a throwaway container's stdin, and are never printed. Exits
+# non-zero if any check fails.
 set -uo pipefail
 
 KEY_CHECKS=no
