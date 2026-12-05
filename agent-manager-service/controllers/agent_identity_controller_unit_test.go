@@ -1041,3 +1041,51 @@ func TestAgentIdentityUpdateRole_AMPSystemClientRenameRejected(t *testing.T) {
 
 	assert.Equal(t, http.StatusBadRequest, w.Code)
 }
+
+// TestAgentIdentityRole_ShadowScanRoleHidden: the shadow scan role is hidden
+// through the agent-identity API like the other hidden roles. Every mutating
+// func is nil, so any write reaching Thunder panics.
+func TestAgentIdentityRole_ShadowScanRoleHidden(t *testing.T) {
+	scanRoleClient := func() *clientmocks.EnvIdentityClientMock {
+		return &clientmocks.EnvIdentityClientMock{
+			GetRoleFunc: func(_ context.Context, roleID string) (*thundersvc.ThunderRole, error) {
+				return &thundersvc.ThunderRole{ID: roleID, OuID: "ou-env", Name: thundersvc.ShadowScanRoleName}, nil
+			},
+		}
+	}
+	const url = "/orgs/o1/environments/dev/agent-identities/roles/r-scan"
+
+	t.Run("get is a 404", func(t *testing.T) {
+		w := httptest.NewRecorder()
+		adminRoleController(scanRoleClient()).GetRole(w, adminRoleRequest(http.MethodGet, url, ""))
+		assert.Equal(t, http.StatusNotFound, w.Code)
+	})
+	t.Run("update is a 404", func(t *testing.T) {
+		w := httptest.NewRecorder()
+		adminRoleController(scanRoleClient()).UpdateRole(w, adminRoleRequest(http.MethodPut, url, `{"name":"renamed","scopes":[]}`))
+		assert.Equal(t, http.StatusNotFound, w.Code)
+	})
+	t.Run("delete is a 404", func(t *testing.T) {
+		w := httptest.NewRecorder()
+		adminRoleController(scanRoleClient()).DeleteRole(w, adminRoleRequest(http.MethodDelete, url, ""))
+		assert.Equal(t, http.StatusNotFound, w.Code)
+	})
+	t.Run("assign is a 404", func(t *testing.T) {
+		w := httptest.NewRecorder()
+		adminRoleController(scanRoleClient()).AddRoleAssignees(w, adminRoleRequest(http.MethodPost, url+"/assignments/add",
+			`{"assignments":[{"id":"thunder-1","type":"agent"}]}`))
+		assert.Equal(t, http.StatusNotFound, w.Code)
+	})
+	t.Run("create under its name is refused", func(t *testing.T) {
+		w := httptest.NewRecorder()
+		adminRoleController(&clientmocks.EnvIdentityClientMock{}).CreateRole(w, adminRoleRequest(http.MethodPost,
+			"/orgs/o1/environments/dev/agent-identities/roles", `{"name":"`+thundersvc.ShadowScanRoleName+`"}`))
+		assert.Equal(t, http.StatusBadRequest, w.Code)
+	})
+	t.Run("rename into its name is refused", func(t *testing.T) {
+		w := httptest.NewRecorder()
+		adminRoleController(&clientmocks.EnvIdentityClientMock{}).UpdateRole(w, adminRoleRequest(http.MethodPut,
+			"/orgs/o1/environments/dev/agent-identities/roles/r-1", `{"name":"`+thundersvc.ShadowScanRoleName+`"}`))
+		assert.Equal(t, http.StatusBadRequest, w.Code)
+	})
+}
