@@ -25,6 +25,7 @@ import {
   keepNewGatewayToken,
   keepRequestedGatewayToken,
   newGatewayToken,
+  newGatewayWorkloadCredential,
   useForgetNewGatewayTokenOnLeave,
 } from "./newGatewayToken";
 
@@ -45,6 +46,14 @@ describe("newGatewayToken", () => {
 
     forgetRevokedGatewayToken("gw-a", "token-1");
     expect(newGatewayToken("gw-a")).toBeNull();
+  });
+
+  it("keeps the workload credential with its token and drops it with the token", () => {
+    keepNewGatewayToken("gw-w", "secret", "token-1", "cred-id.cred-secret");
+    expect(newGatewayWorkloadCredential("gw-w")).toBe("cred-id.cred-secret");
+
+    forgetRevokedGatewayToken("gw-w", "token-1");
+    expect(newGatewayWorkloadCredential("gw-w")).toBeNull();
   });
 
   it("is forgotten once the last page showing it is left", async () => {

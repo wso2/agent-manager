@@ -193,7 +193,10 @@ func (m *Manager) forwardEvents(conn *Connection, ch <-chan eventhub.Event) {
 			if evt.EventType == TokenRevokedEvent {
 				// Not for the controller: the replica holding the gateway's
 				// socket closes it if it authenticated with the revoked token.
-				if prefix, err := gatewaytoken.Prefix(conn.AuthToken); err == nil && prefix == evt.EntityID {
+				// A workload's socket names no token and closes on any of its
+				// gateway's: its controller reconnects while its credential
+				// is still accepted.
+				if prefix, err := gatewaytoken.Prefix(conn.AuthToken); conn.AuthToken == "" || (err == nil && prefix == evt.EntityID) {
 					slog.Info("Closing gateway connection: its token was revoked",
 						"gatewayID", conn.GatewayID, "connectionID", conn.ConnectionID)
 					go m.Unregister(conn.GatewayID, conn.ConnectionID)

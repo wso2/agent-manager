@@ -44,7 +44,8 @@ type Connection struct {
 	// Abstraction allows swapping WebSocket for other protocols without changing business logic.
 	Transport Transport
 
-	// AuthToken stores the API key used to authenticate this connection.
+	// AuthToken stores the API key used to authenticate this connection; empty
+	// for a gateway-controller workload, which authenticates with its token.
 	// Can be used for re-validation or audit logging.
 	AuthToken string
 

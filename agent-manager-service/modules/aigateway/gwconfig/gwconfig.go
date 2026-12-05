@@ -59,6 +59,9 @@ type DefaultGateway struct {
 	// Token is the registration token the gateway connects with, read from TokenFile when empty.
 	Token     string
 	TokenFile string
+	// CredentialHashFile holds the id and secret hash of the workload credential "amp init ai-gateway" gave the
+	// gateway's controller, registered as its gateway-controller credential; empty registers none.
+	CredentialHashFile string
 	// ThunderIssuer and ThunderJWKSURL are the platform identity provider that
 	// "amp init ai-gateway" writes into the gateway's config.toml as its
 	// ThunderKeyManager key manager. When set, the gateway's record of its identity
@@ -135,13 +138,14 @@ func Load(get func(key string) string) (Settings, error) {
 	r := reader{get: get}
 	s := Settings{
 		DefaultGateway: DefaultGateway{
-			Name:              strings.TrimSpace(r.str("DEFAULT_GATEWAY_NAME", "")),
-			DisplayName:       r.str("DEFAULT_GATEWAY_DISPLAY_NAME", "Default AI Gateway"),
-			Vhost:             r.str("DEFAULT_GATEWAY_VHOST", ""),
-			FunctionalityType: r.str("DEFAULT_GATEWAY_TYPE", "BOTH"),
-			OrgOUID:           r.str("DEFAULT_GATEWAY_ORG_OU_ID", "00000000-0000-0000-0000-000000000001"),
-			Token:             strings.TrimSpace(r.str("DEFAULT_GATEWAY_TOKEN", "")),
-			TokenFile:         r.str("DEFAULT_GATEWAY_TOKEN_FILE", ""),
+			Name:               strings.TrimSpace(r.str("DEFAULT_GATEWAY_NAME", "")),
+			DisplayName:        r.str("DEFAULT_GATEWAY_DISPLAY_NAME", "Default AI Gateway"),
+			Vhost:              r.str("DEFAULT_GATEWAY_VHOST", ""),
+			FunctionalityType:  r.str("DEFAULT_GATEWAY_TYPE", "BOTH"),
+			OrgOUID:            r.str("DEFAULT_GATEWAY_ORG_OU_ID", "00000000-0000-0000-0000-000000000001"),
+			Token:              strings.TrimSpace(r.str("DEFAULT_GATEWAY_TOKEN", "")),
+			TokenFile:          r.str("DEFAULT_GATEWAY_TOKEN_FILE", ""),
+			CredentialHashFile: strings.TrimSpace(r.str("DEFAULT_GATEWAY_CREDENTIAL_HASH_FILE", "")),
 			// The same settings "amp init ai-gateway" reads, normalized the same way.
 			ThunderIssuer:  strings.TrimRight(strings.TrimSpace(r.str("THUNDER_ISSUER", "")), "/"),
 			ThunderJWKSURL: strings.TrimSpace(r.str("THUNDER_JWKS_URL", "")),

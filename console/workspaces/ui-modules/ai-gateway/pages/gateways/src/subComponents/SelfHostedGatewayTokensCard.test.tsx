@@ -100,6 +100,17 @@ describe("SelfHostedGatewayTokensCard", () => {
     expect(hoisted.copy).toHaveBeenCalledWith("minted-secret");
   });
 
+  it("shows the workload credential issued with a new token once and lets the user copy it", async () => {
+    hoisted.createToken.mockResolvedValue({ token: "minted-secret", workloadCredential: "cred-id.cred-secret" });
+    renderCard();
+    fireEvent.click(newTokenButton());
+
+    expect(await screen.findByText(/Token and workload credential created/)).toBeInTheDocument();
+    expect(screen.queryByText(/cred-secret/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Copy workload credential" }));
+    expect(hoisted.copy).toHaveBeenCalledWith("cred-id.cred-secret");
+  });
+
   it("shows why a token could not be created", async () => {
     hoisted.createToken.mockRejectedValue(new Error("quota exceeded"));
     renderCard();

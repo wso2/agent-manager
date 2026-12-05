@@ -25,6 +25,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwerr"
 
 	"github.com/google/uuid"
@@ -307,7 +308,7 @@ func TestRotateToken_ThirdTokenIsLimitError(t *testing.T) {
 	}
 	svc := NewPlatformGatewayService(repo)
 
-	_, err := svc.RotateToken(gateway.UUID.String(), gatewayTestOUID)
+	_, err := svc.RotateToken(context.Background(), gateway.UUID.String(), gatewayTestOUID)
 
 	assert.ErrorIs(t, err, gwerr.ErrGatewayTokenLimitReached)
 }
@@ -320,7 +321,7 @@ func TestRevokeToken_UnknownIsNotFound(t *testing.T) {
 	}
 	svc := NewPlatformGatewayService(repo)
 
-	err := svc.RevokeTokenByID(uuid.New().String(), gateway.UUID.String(), gatewayTestOUID)
+	err := svc.RevokeTokenByID(context.Background(), uuid.New().String(), gateway.UUID.String(), gatewayTestOUID)
 
 	assert.ErrorIs(t, err, gwerr.ErrGatewayTokenNotFound)
 }
@@ -335,7 +336,7 @@ func TestRevokeToken_OtherGatewaysTokenIsNotFound(t *testing.T) {
 	}
 	svc := NewPlatformGatewayService(repo)
 
-	err := svc.RevokeTokenByID(uuid.New().String(), gateway.UUID.String(), gatewayTestOUID)
+	err := svc.RevokeTokenByID(context.Background(), uuid.New().String(), gateway.UUID.String(), gatewayTestOUID)
 
 	assert.ErrorIs(t, err, gwerr.ErrGatewayTokenNotFound)
 }
@@ -360,7 +361,7 @@ func TestTokens_ResolveGatewayByName(t *testing.T) {
 	}
 	svc := NewPlatformGatewayService(repo)
 
-	rotated, err := svc.RotateToken("edge", gatewayTestOUID)
+	rotated, err := svc.RotateToken(context.Background(), "edge", gatewayTestOUID)
 	require.NoError(t, err)
 	assert.Equal(t, gateway.UUID.String(), rotated.GatewayID)
 	assert.Equal(t, gateway.UUID.String(), counted)
@@ -369,7 +370,7 @@ func TestTokens_ResolveGatewayByName(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, gateway.UUID.String(), listed)
 
-	_, err = svc.RotateToken("edge", "another-org")
+	_, err = svc.RotateToken(context.Background(), "edge", "another-org")
 	assert.ErrorIs(t, err, gwerr.ErrGatewayNotFound)
 }
 
@@ -384,7 +385,7 @@ func TestRevokeToken_ByGatewayName(t *testing.T) {
 	}
 	svc := NewPlatformGatewayService(repo)
 
-	require.NoError(t, svc.RevokeTokenByID(token.UUID.String(), "edge", gatewayTestOUID))
+	require.NoError(t, svc.RevokeTokenByID(context.Background(), token.UUID.String(), "edge", gatewayTestOUID))
 	assert.Equal(t, token.UUID.String(), revoked)
 }
 
@@ -496,4 +497,139 @@ func TestAssignGatewayToEnvironment_SelfHostedSameEnvironmentIsNoop(t *testing.T
 
 	require.NoError(t, svc.AssignGatewayToEnvironment(gw.UUID.String(), env.String()))
 	assert.Empty(t, repo.CreateEnvironmentMappingTxCalls())
+}
+
+// Each token comes with a gateway-controller workload credential, issued for the token's gateway.
+func TestRotateToken_IssuesAWorkloadCredential(t *testing.T) {
+	gateway := gatewayFixture("edge")
+	var created *gwmodels.GatewayToken
+	repo := &gwrepomocks.GatewayRepositoryMock{
+		GetByUUIDFunc:         func(string) (*gwmodels.Gateway, error) { return gateway, nil },
+		CountActiveTokensFunc: func(string) (int, error) { return 0, nil },
+		CreateTokenFunc:       func(tok *gwmodels.GatewayToken) error { created = tok; return nil },
+	}
+	creds := &GatewayCredentialsMock{
+		IssueFunc: func(_ context.Context, gw *gwmodels.Gateway, tokenID uuid.UUID) (string, error) {
+			assert.Equal(t, gateway.UUID, gw.UUID)
+			assert.Equal(t, created.UUID, tokenID)
+			return "cred-id.secret", nil
+		},
+	}
+	svc := NewPlatformGatewayService(repo).WithCredentials(creds)
+
+	resp, err := svc.RotateToken(context.Background(), gateway.UUID.String(), gatewayTestOUID)
+
+	require.NoError(t, err)
+	assert.Equal(t, "cred-id.secret", resp.WorkloadCredential)
+	assert.Len(t, creds.IssueCalls(), 1)
+}
+
+// A token whose credential could not be issued is revoked again and never handed out.
+func TestRotateToken_CredentialFailureRevokesTheToken(t *testing.T) {
+	gateway := gatewayFixture("edge")
+	var created *gwmodels.GatewayToken
+	var revoked string
+	repo := &gwrepomocks.GatewayRepositoryMock{
+		GetByUUIDFunc:         func(string) (*gwmodels.Gateway, error) { return gateway, nil },
+		CountActiveTokensFunc: func(string) (int, error) { return 0, nil },
+		CreateTokenFunc:       func(tok *gwmodels.GatewayToken) error { created = tok; return nil },
+		RevokeTokenFunc:       func(id string) error { revoked = id; return nil },
+	}
+	issueErr := errors.New("audit unavailable")
+	creds := &GatewayCredentialsMock{
+		IssueFunc: func(context.Context, *gwmodels.Gateway, uuid.UUID) (string, error) { return "", issueErr },
+	}
+	svc := NewPlatformGatewayService(repo).WithCredentials(creds)
+
+	resp, err := svc.RotateToken(context.Background(), gateway.UUID.String(), gatewayTestOUID)
+
+	require.ErrorIs(t, err, issueErr)
+	assert.Nil(t, resp)
+	assert.Equal(t, created.UUID.String(), revoked)
+}
+
+// Revoking a token revokes the credential issued with it first.
+func TestRevokeToken_RevokesItsWorkloadCredential(t *testing.T) {
+	gateway := gatewayFixture("edge")
+	token := &gwmodels.GatewayToken{UUID: uuid.New(), GatewayUUID: gateway.UUID, TokenPrefix: "p"}
+	var order []string
+	repo := &gwrepomocks.GatewayRepositoryMock{
+		GetByUUIDFunc:      func(string) (*gwmodels.Gateway, error) { return gateway, nil },
+		GetTokenByUUIDFunc: func(string) (*gwmodels.GatewayToken, error) { return token, nil },
+		RevokeTokenFunc:    func(string) error { order = append(order, "token"); return nil },
+	}
+	creds := &GatewayCredentialsMock{
+		RevokeTokenFunc: func(_ context.Context, tokenID uuid.UUID) error {
+			assert.Equal(t, token.UUID, tokenID)
+			order = append(order, "credential")
+			return nil
+		},
+	}
+	svc := NewPlatformGatewayService(repo).WithCredentials(creds)
+
+	require.NoError(t, svc.RevokeTokenByID(context.Background(), token.UUID.String(), gateway.UUID.String(), gatewayTestOUID))
+	assert.Equal(t, []string{"credential", "token"}, order)
+}
+
+// Deleting a gateway revokes its controller's credentials; one that cannot be revoked keeps the gateway.
+func TestDeleteGateway_RevokesItsWorkloadCredentials(t *testing.T) {
+	gateway := gatewayFixture("edge")
+	deleted := 0
+	repo := &gwrepomocks.GatewayRepositoryMock{
+		GetByUUIDFunc:             func(string) (*gwmodels.Gateway, error) { return gateway, nil },
+		HasGatewayDeploymentsFunc: func(string, string) (bool, error) { return false, nil },
+		DeleteFunc:                func(string, string) error { deleted++; return nil },
+	}
+	revokeErr := errors.New("revoke failed")
+	creds := &GatewayCredentialsMock{
+		RevokeGatewayFunc: func(_ context.Context, gatewayID uuid.UUID) error {
+			assert.Equal(t, gateway.UUID, gatewayID)
+			return revokeErr
+		},
+	}
+	svc := NewPlatformGatewayService(repo).WithCredentials(creds)
+
+	require.ErrorIs(t, svc.DeleteGateway(context.Background(), gateway.UUID.String(), gatewayTestOUID), revokeErr)
+	assert.Zero(t, deleted, "a gateway whose credentials are still live is not deleted")
+
+	creds.RevokeGatewayFunc = func(context.Context, uuid.UUID) error { return nil }
+	require.NoError(t, svc.DeleteGateway(context.Background(), gateway.UUID.String(), gatewayTestOUID))
+	assert.Equal(t, 1, deleted)
+	assert.Len(t, creds.RevokeGatewayCalls(), 2)
+}
+
+// A gateway-controller token names its gateway by subject, in its own organization only.
+func TestVerifyWorkload(t *testing.T) {
+	gateway := gatewayFixture("edge")
+	repo := &gwrepomocks.GatewayRepositoryMock{
+		GetByUUIDFunc: func(id string) (*gwmodels.Gateway, error) {
+			if id == gateway.UUID.String() {
+				return gateway, nil
+			}
+			return nil, gwerr.ErrGatewayNotFound
+		},
+	}
+	svc := NewPlatformGatewayService(repo)
+	wl := modkit.Workload{Module: "ai-gateway", Name: GatewayControllerWorkload, Subject: gateway.UUID.String(), OrgID: gatewayTestOUID}
+
+	got, err := svc.VerifyWorkload(wl)
+	require.NoError(t, err)
+	assert.Equal(t, gateway.UUID, got.UUID)
+
+	other := wl
+	other.OrgID = "ou-other"
+	_, err = svc.VerifyWorkload(other)
+	assert.ErrorIs(t, err, gwerr.ErrGatewayNotFound, "another organization's token")
+	other = wl
+	other.Subject = uuid.NewString()
+	_, err = svc.VerifyWorkload(other)
+	assert.ErrorIs(t, err, gwerr.ErrGatewayNotFound, "another gateway")
+	other = wl
+	other.Name = "observability-query"
+	_, err = svc.VerifyWorkload(other)
+	assert.Error(t, err, "another workload's token")
+	other = wl
+	other.Subject = "edge"
+	_, err = svc.VerifyWorkload(other)
+	assert.Error(t, err, "a subject that is not a gateway id")
 }

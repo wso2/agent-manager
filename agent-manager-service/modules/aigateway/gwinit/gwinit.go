@@ -22,9 +22,12 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/sha256"
 	"crypto/x509"
 	"crypto/x509/pkix"
 	_ "embed"
+	"encoding/base64"
+	"encoding/hex"
 	"encoding/pem"
 	"errors"
 	"fmt"
@@ -34,6 +37,8 @@ import (
 	"strings"
 	"text/template"
 	"time"
+
+	"github.com/google/uuid"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gatewaytoken"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/initfiles"
@@ -49,9 +54,14 @@ const (
 	// RegistrationTokenFile holds the token the gateway connects with; Agent Manager reads it to
 	// register the default gateway.
 	RegistrationTokenFile = "registration-token"
-	gatewayAESKeyFile     = "aesgcm-keys/default-aesgcm256-v1.bin"
-	gatewayCertFile       = "listener-certs/default-listener.crt"
-	gatewayKeyFile        = "listener-certs/default-listener.key"
+	// WorkloadCredentialFile, in the credential directory, holds the controller's workload credential;
+	// WorkloadCredentialHashFile, in the gateway directory, holds its id and secret hash, which Agent
+	// Manager registers.
+	WorkloadCredentialFile     = "workload-credential"
+	WorkloadCredentialHashFile = "workload-credential.sha256"
+	gatewayAESKeyFile          = "aesgcm-keys/default-aesgcm256-v1.bin"
+	gatewayCertFile            = "listener-certs/default-listener.crt"
+	gatewayKeyFile             = "listener-certs/default-listener.key"
 )
 
 // WriteGateway writes the AI Gateway's config.toml into dir, creating its encryption key, listener
@@ -99,6 +109,11 @@ func WriteGateway(cfg *GatewayConfig, dir string) error {
 	if _, err := gatewaytoken.Prefix(cfg.RegistrationToken); err != nil {
 		return fmt.Errorf("%s: %w", tokenPath, err)
 	}
+	if cfg.CredentialDir != "" {
+		if err := writeWorkloadCredential(dir, cfg.CredentialDir, gwOwner, ampOwner); err != nil {
+			return fmt.Errorf("gateway workload credential: %w", err)
+		}
+	}
 
 	content, err := RenderGatewayConfig(cfg)
 	if err != nil {
@@ -119,6 +134,32 @@ func RenderGatewayConfig(cfg *GatewayConfig) ([]byte, error) {
 		return nil, fmt.Errorf("render config.toml: %w", err)
 	}
 	return buf.Bytes(), nil
+}
+
+// writeWorkloadCredential creates the controller's workload credential once, readable by the controller
+// only, and writes its id and secret hash into the gateway directory for Agent Manager to register.
+func writeWorkloadCredential(dir, credDir string, gwOwner, ampOwner *initfiles.Owner) error {
+	if err := initfiles.ChownDir(credDir, gwOwner); err != nil {
+		return err
+	}
+	path := filepath.Join(credDir, WorkloadCredentialFile)
+	raw, err := initfiles.WriteOnce(path, 0o600, gwOwner, func() ([]byte, error) {
+		secret := make([]byte, 32)
+		if _, err := rand.Read(secret); err != nil {
+			return nil, err
+		}
+		return []byte(uuid.Must(uuid.NewV7()).String() + "." + base64.RawURLEncoding.EncodeToString(secret)), nil
+	})
+	if err != nil {
+		return err
+	}
+	id, secret, ok := strings.Cut(strings.TrimSpace(string(raw)), ".")
+	if _, err := uuid.Parse(id); !ok || err != nil || secret == "" {
+		return fmt.Errorf("%s is not a workload credential (<id>.<secret>)", path)
+	}
+	sum := sha256.Sum256([]byte(secret))
+	return initfiles.WriteFile(filepath.Join(dir, WorkloadCredentialHashFile),
+		[]byte(id+" "+hex.EncodeToString(sum[:])+"\n"), 0o600, ampOwner)
 }
 
 // writeListenerCert creates a self-signed certificate for the gateway's HTTPS listener once.
@@ -183,6 +224,8 @@ type GatewayConfig struct {
 	// the one the registration token is given, which the core reads.
 	FileOwner string
 	CoreOwner string
+	// CredentialDir is where the controller's workload credential is written; empty writes none.
+	CredentialDir string
 }
 
 // keyPrefix is how the module's settings are named in the environment.
@@ -201,6 +244,7 @@ func LoadGatewayConfig(get func(key string) string) (*GatewayConfig, error) {
 		Host:              r.required("HOST"),
 		ListenerPort:      r.port("LISTENER_PORT", 19080),
 		FileOwner:         r.str("FILE_OWNER"),
+		CredentialDir:     r.str("WORKLOAD_CREDENTIAL_DIR"),
 	}
 	if (cfg.ThunderIssuer == "") != (cfg.ThunderJWKSURL == "") {
 		r.errs = append(r.errs, fmt.Errorf("%sTHUNDER_ISSUER and %sTHUNDER_JWKS_URL must be set together", keyPrefix, keyPrefix))

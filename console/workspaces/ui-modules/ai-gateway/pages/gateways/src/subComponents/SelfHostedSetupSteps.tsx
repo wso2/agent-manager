@@ -34,17 +34,20 @@ import {
   cpHostFromUrl,
   dockerCommands,
   reconfigureToken,
+  workloadCredentialCommand,
 } from "./selfHostedSetup";
 import {
   beginGatewayTokenRequest,
   forgetRevokedGatewayToken,
   keepRequestedGatewayToken,
   useNewGatewayToken,
+  useNewGatewayWorkloadCredential,
 } from "./newGatewayToken";
 
 const DEFAULT_GATEWAY_VERSION = "v2026.09.24";
 const DEFAULT_CONTROL_PLANE_URL = "http://localhost:9243";
 const TOKEN_PLACEHOLDER = "<your-gateway-token>";
+const CREDENTIAL_PLACEHOLDER = "<your-workload-credential>";
 const COPY_FEEDBACK_MS = 1500;
 
 interface CommandFieldProps {
@@ -143,6 +146,7 @@ export function SelfHostedSetupSteps({
   // newGatewayToken). The server never returns it again, so without one the steps
   // offer Reconfigure. Read from the store, so it follows a late arrival or a revoke.
   const token = useNewGatewayToken(gatewayId);
+  const workloadCredential = useNewGatewayWorkloadCredential(gatewayId);
   const [justReconfigured, setJustReconfigured] = useState(false);
   const [reconfiguring, setReconfiguring] = useState(false);
   const [reconfigureError, setReconfigureError] = useState<string | null>(null);
@@ -192,12 +196,13 @@ export function SelfHostedSetupSteps({
           forgetRevokedGatewayToken(gatewayId, tokenId);
         },
         async () => {
-          const { token: newToken, tokenId } = await createToken(params);
+          const created = await createToken(params);
+          const { token: newToken, tokenId, workloadCredential: credential } = created;
           // Kept in the store, not in this component: if the user moved on to another
           // of the gateway's pages, that page can still show the token that replaced
           // the revoked ones. Dropped if a newer reconfigure started meanwhile, or if no
           // page for the gateway is open any more.
-          keepRequestedGatewayToken(gatewayId, ticket, newToken, tokenId);
+          keepRequestedGatewayToken(gatewayId, ticket, newToken, tokenId, credential);
           return newToken;
         },
       );
@@ -263,6 +268,19 @@ export function SelfHostedSetupSteps({
                 copyValue={docker.configure}
                 copyLabel="configure command"
               />
+              {workloadCredential && (
+                <>
+                  <StepText>
+                    A gateway that runs in workload mode connects with its workload credential
+                    instead of the token. Save it to the file its credential_file setting names.
+                  </StepText>
+                  <CommandField
+                    display={workloadCredentialCommand(CREDENTIAL_PLACEHOLDER)}
+                    copyValue={workloadCredentialCommand(workloadCredential)}
+                    copyLabel="workload credential command"
+                  />
+                </>
+              )}
             </>
           ) : (
             reconfigurePrompt

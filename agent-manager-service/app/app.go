@@ -371,7 +371,8 @@ func StartModules(ctx context.Context, host *modhost.Host, database *gorm.DB, de
 		attach.Tokens = signer
 	}
 	host.Attach(attach)
-	if err := host.Boot(ctx); err != nil {
+	// Module workers run on Boot's ctx, so what they audit is recorded.
+	if err := host.Boot(audit.WithRecorder(ctx, deps.AuditRecorder)); err != nil {
 		return func() {}, err
 	}
 	coreext.Set(host)

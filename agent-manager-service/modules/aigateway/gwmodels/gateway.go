@@ -122,6 +122,21 @@ func (t *GatewayToken) Revoke() {
 	t.RevokedAt = &now
 }
 
+// GatewayWorkloadCredential is a gateway-controller workload credential issued with a registration token. The core
+// holds the credential itself; this row ties its id to the token and gateway.
+type GatewayWorkloadCredential struct {
+	ID        uuid.UUID `gorm:"column:id;primaryKey"`
+	OrgID     uuid.UUID `gorm:"column:org_id"`
+	GatewayID uuid.UUID `gorm:"column:gateway_id"`
+	TokenID   uuid.UUID `gorm:"column:token_id"`
+	CreatedAt time.Time `gorm:"column:created_at"`
+}
+
+// TableName returns the table name for the GatewayWorkloadCredential model
+func (GatewayWorkloadCredential) TableName() string {
+	return "mod_ai_gateway_workload_credentials"
+}
+
 // Identity provider provenance. System providers are seeded with the platform
 // (e.g. ThunderKeyManager) and cannot be deleted; custom providers are added by
 // operators.

@@ -24,6 +24,8 @@ type GatewayTokenResponse struct {
 	GatewayId string `json:"gatewayId"`
 	// New authentication token (only returned once)
 	Token string `json:"token"`
+	// The gateway-controller workload credential issued with the token (only returned once). A controller in workload mode presents it in its heartbeats instead of using the token. Revoking the token revokes it.
+	WorkloadCredential *string `json:"workloadCredential,omitempty"`
 	// Unique identifier for this token
 	TokenId string `json:"tokenId"`
 	// Timestamp when the token was created
@@ -99,6 +101,38 @@ func (o *GatewayTokenResponse) GetTokenOk() (*string, bool) {
 // SetToken sets field value
 func (o *GatewayTokenResponse) SetToken(v string) {
 	o.Token = v
+}
+
+// GetWorkloadCredential returns the WorkloadCredential field value if set, zero value otherwise.
+func (o *GatewayTokenResponse) GetWorkloadCredential() string {
+	if o == nil || IsNil(o.WorkloadCredential) {
+		var ret string
+		return ret
+	}
+	return *o.WorkloadCredential
+}
+
+// GetWorkloadCredentialOk returns a tuple with the WorkloadCredential field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *GatewayTokenResponse) GetWorkloadCredentialOk() (*string, bool) {
+	if o == nil || IsNil(o.WorkloadCredential) {
+		return nil, false
+	}
+	return o.WorkloadCredential, true
+}
+
+// HasWorkloadCredential returns a boolean if a field has been set.
+func (o *GatewayTokenResponse) HasWorkloadCredential() bool {
+	if o != nil && !IsNil(o.WorkloadCredential) {
+		return true
+	}
+
+	return false
+}
+
+// SetWorkloadCredential gets a reference to the given string and assigns it to the WorkloadCredential field.
+func (o *GatewayTokenResponse) SetWorkloadCredential(v string) {
+	o.WorkloadCredential = &v
 }
 
 // GetTokenId returns the TokenId field value
@@ -193,6 +227,9 @@ func (o GatewayTokenResponse) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
 	toSerialize["gatewayId"] = o.GatewayId
 	toSerialize["token"] = o.Token
+	if !IsNil(o.WorkloadCredential) {
+		toSerialize["workloadCredential"] = o.WorkloadCredential
+	}
 	toSerialize["tokenId"] = o.TokenId
 	toSerialize["createdAt"] = o.CreatedAt
 	if !IsNil(o.ExpiresAt) {

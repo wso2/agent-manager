@@ -22,8 +22,8 @@ import (
 
 // RegisterGatewayInternalRoutes registers all gateway internal API routes.
 //
-// These use api-key authentication (checked inside each handler) rather than
-// JWT, so the registrar applies no authz here. It is still the registrar and
+// These authenticate the gateway inside each handler, by its api-key or, as
+// workload routes, by its workload token, so the registrar applies no authz here. It is still the registrar and
 // not a bare mux, because that is what puts these routes in the audit ledger
 // and under the same coverage test as the public API — the bulk-sync endpoints
 // below hand real key material to a gateway.

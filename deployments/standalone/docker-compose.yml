@@ -55,6 +55,9 @@ services:
       MODULE_AI_GATEWAY_THUNDER_JWKS_URL: http://thunder:${THUNDER_PORT:-8080}/oauth2/jwks
       MODULE_AI_GATEWAY_HOST: ${GATEWAY_HOST:-default-default.gateway.localhost}
       MODULE_AI_GATEWAY_FILE_OWNER: "10001:10001"
+      # The gateway controller's workload credential, in a volume only it
+      # mounts; its id and secret hash go next to the registration token.
+      MODULE_AI_GATEWAY_WORKLOAD_CREDENTIAL_DIR: /out/gateway-credential
       THUNDER_FILE_OWNER: "10001:10001"
       AMP_FILE_OWNER: "1000:1000"
     volumes:
@@ -63,6 +66,7 @@ services:
       - amp-shared-secrets:/out/shared-secrets
       - thunder-config:/out/thunder
       - gateway-config:/out/gateway
+      - gateway-credential:/out/gateway-credential
       - fileauth-config:/out/fileauth
     networks: [amp]
 
@@ -136,6 +140,8 @@ services:
       MODULE_AI_GATEWAY_DEFAULT_GATEWAY_NAME: default
       MODULE_AI_GATEWAY_DEFAULT_GATEWAY_VHOST: http://${GATEWAY_HOST:-default-default.gateway.localhost}:${GATEWAY_PORT:-19080}
       MODULE_AI_GATEWAY_DEFAULT_GATEWAY_TOKEN_FILE: /amp/gw/registration-token
+      # Its controller's workload credential, registered by id and secret hash.
+      MODULE_AI_GATEWAY_DEFAULT_GATEWAY_CREDENTIAL_HASH_FILE: /amp/gw/workload-credential.sha256
       # The platform identity provider amp-init wrote into the gateway's config.toml,
       # recorded for the default gateway so agent OAuth accepts its issuer.
       MODULE_AI_GATEWAY_THUNDER_ISSUER: http://${THUNDER_HOST:-thunder.amp.localhost}:${THUNDER_PORT:-8080}
@@ -176,6 +182,7 @@ services:
       GATEWAY_CONTROLLER_HOST: gateway-controller
     volumes:
       - gateway-config:/amp/gw:ro
+      - gateway-credential:/amp/gw-credential:ro
       - gateway-data:/app/data
     depends_on:
       amp-api:
@@ -219,6 +226,7 @@ volumes:
   amp-secrets:
   amp-shared-secrets:
   gateway-config:
+  gateway-credential:
   gateway-data:
   fileauth-config:
 

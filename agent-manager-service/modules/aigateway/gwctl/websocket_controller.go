@@ -116,19 +116,10 @@ func (c *websocketController) Connect(w http.ResponseWriter, r *http.Request) {
 
 	clientIP := getClientIP(r)
 
-	// Extract and validate API key from header
-	apiKey := r.Header.Get("api-key")
-	if apiKey == "" {
-		log.Warn("WebSocket connection attempt without API key", "ip", clientIP)
-		http.Error(w, "API key is required. Provide 'api-key' header.", http.StatusUnauthorized)
-		return
-	}
-
-	// Authenticate gateway using API key
-	gateway, err := c.gatewayService.VerifyToken(ctx, apiKey)
-	if err != nil {
-		log.Warn("WebSocket authentication failed", "ip", clientIP, "error", err)
-		http.Error(w, "Invalid or expired API key", http.StatusUnauthorized)
+	// The gateway, from its workload token or its api-key. A workload's socket
+	// carries no api-key.
+	gateway, apiKey, ok := callerGateway(w, r, c.gatewayService, "websocket-connect")
+	if !ok {
 		return
 	}
 

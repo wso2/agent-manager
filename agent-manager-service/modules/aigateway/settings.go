@@ -27,6 +27,7 @@ var settings = []modkit.Setting{
 	{Key: "DEFAULT_GATEWAY_ORG_OU_ID", Default: "00000000-0000-0000-0000-000000000001", Description: "The organization the registered gateway belongs to: by default the trial organization file sign-in names. Change it together with the core's default.org_ou_id; with an identity provider, set it to that provider's organization (its tokens' ouId)."},
 	{Key: "DEFAULT_GATEWAY_TOKEN", Description: "The registered gateway's registration token; generated and kept by amp init when unset.", Secret: true},
 	{Key: "DEFAULT_GATEWAY_TOKEN_FILE", Description: "A file holding the registration token, read when DEFAULT_GATEWAY_TOKEN is unset."},
+	{Key: "DEFAULT_GATEWAY_CREDENTIAL_HASH_FILE", Description: "A file holding the id and secret hash of the gateway controller's workload credential, which amp init writes with WORKLOAD_CREDENTIAL_DIR; registered at startup as the registered gateway's gateway-controller credential. Empty registers none."},
 	{Key: "A2A_CARD_FETCH_DIAL_ADDR", Description: "host:port every A2A agent card fetch dials instead of the card URL's host."},
 	{Key: "MANIFEST_CACHE_BACKEND", Default: "memory", Description: "Where deployment manifests are cached: memory or redis."},
 	{Key: "MANIFEST_CACHE_REDIS_HOST", Description: "Redis host for the manifest cache."},
@@ -59,4 +60,5 @@ var settings = []modkit.Setting{
 	{Key: "HOST", Description: "amp init: the gateway's public host name, for MCP auth metadata and its listener certificate."},
 	{Key: "LISTENER_PORT", Default: "19080", Description: "amp init: the gateway's listener port."},
 	{Key: "FILE_OWNER", Description: "amp init: uid:gid the gateway's files are given."},
+	{Key: "WORKLOAD_CREDENTIAL_DIR", Description: "amp init: a directory only the gateway controller mounts, where its workload credential is created once and kept; its id and secret hash go in the gateway directory as workload-credential.sha256. Empty writes none."},
 }

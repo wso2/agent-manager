@@ -88,7 +88,8 @@ func (r routeRegistration) String() string {
 // registrations must not silently inherit the old exemption.
 var unguardedRouteAllowlist = map[routeKey]string{
 	{"RegisterWebSocketRoutes", "HandleFuncWithValidation", "GET /ws/gateways/connect"}: "GET /ws/gateways/connect is a HandleInternalAt route of the " +
-		"AI Gateway and authenticates the gateway with an api-key header verified in the handler (gatewayService.VerifyToken), not a user JWT.",
+		"AI Gateway and authenticates the gateway with an api-key header verified in the handler (gatewayService.VerifyToken), not a user JWT; " +
+		"as a HandleInternal workload route the core requires a gateway-controller workload token and the handler resolves the gateway it names.",
 	{"handle", "Handle", "method"}: "the AI Gateway's adapter onto modkit.Runtime.Handle: the module host registers each route through " +
 		"RouteRegistrar.HandleModuleRoute, which applies the permission the route names.",
 	{"observabilityControlRoutes", "Handle", "http.MethodPost"}: "the observability module's read-token route, mounted with modkit.Runtime.Handle with " +

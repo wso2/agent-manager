@@ -138,8 +138,11 @@ export function AddGateway() {
 
     const state: SetupGatewayState = {};
     try {
-      const { token, tokenId } = await createToken({ orgName: orgId, gatewayId: gateway.uuid });
-      keepNewGatewayToken(gateway.uuid, token, tokenId);
+      const { token, tokenId, workloadCredential } = await createToken({
+        orgName: orgId,
+        gatewayId: gateway.uuid,
+      });
+      keepNewGatewayToken(gateway.uuid, token, tokenId, workloadCredential);
     } catch (err) {
       state.tokenFailed = true;
       state.tokenError = getErrorMessage(err) || undefined;

@@ -191,7 +191,7 @@ func TestDeleteGatewayDropsItsCachedManifest(t *testing.T) {
 	}
 	svc := NewPlatformGatewayService(repo)
 
-	require.NoError(t, svc.DeleteGateway(gateway.UUID.String(), gateway.OUID))
+	require.NoError(t, svc.DeleteGateway(context.Background(), gateway.UUID.String(), gateway.OUID))
 
 	_, ok, err := gatewayManifestCache.Get(ctx, gateway.UUID.String())
 	require.NoError(t, err)
@@ -269,7 +269,7 @@ func TestDeleteGatewaySucceedsWhenManifestCacheFails(t *testing.T) {
 		DeleteFunc:                func(string, string) error { return nil },
 	}
 
-	require.NoError(t, NewPlatformGatewayService(repo).DeleteGateway(gateway.UUID.String(), gateway.OUID))
+	require.NoError(t, NewPlatformGatewayService(repo).DeleteGateway(context.Background(), gateway.UUID.String(), gateway.OUID))
 }
 
 // requireKnownManifest asserts gatewayManifest reports want as the gateway's known manifest.

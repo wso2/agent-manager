@@ -19,7 +19,9 @@ package modhost_test
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -29,6 +31,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/gorilla/websocket"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -384,6 +387,52 @@ func workloadPlane(t *testing.T, d database) {
 			return err == nil && hl.Status == modhost.HealthDegraded
 		})
 	})
+}
+
+// TestRegisteredCredential: a credential minted elsewhere is registered by
+// its id and secret hash, heartbeats like an issued one, and is never
+// registered over another.
+func TestRegisteredCredential(t *testing.T) { eachDatabase(t, registeredCredential) }
+
+func registeredCredential(t *testing.T, d database) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	mod := runnerModule("t-reg")
+	var rt modkit.Runtime
+	activate := mod.activate
+	mod.activate = func(r modkit.Runtime) error {
+		rt = r
+		return activate(r)
+	}
+	h, g := replica(t, ctx, d, []modkit.Module{mod})
+	h.Attach(modhost.Deps{Tokens: fakeTokens{}})
+	installAll(t, h, "t-reg")
+	require.NotNil(t, rt)
+
+	id, secret := uuid.Must(uuid.NewV7()).String(), "minted-elsewhere"
+	sum := sha256.Sum256([]byte(secret))
+	hash := hex.EncodeToString(sum[:])
+	req := modkit.CredentialRequest{Workload: "runner", Subject: "gw-1"}
+	require.ErrorIs(t, rt.RegisterCredential(context.Background(), req, id, hash), audit.ErrRecorderUnavailable,
+		"a credential nobody can account for is never registered")
+	require.NoError(t, rt.RegisterCredential(audited(), req, id, hash))
+	require.NoError(t, rt.RegisterCredential(audited(), req, id, hash), "registering it again does nothing")
+	assert.EqualValues(t, 1, count(t, g, `SELECT count(*) FROM workload_credentials WHERE id = ?`, id))
+
+	r := heartbeat(t, internalServer(h), beat(id+"."+secret, runnerV1, "i1"))
+	require.Equal(t, http.StatusOK, r.code, r.error.Message)
+	wl, err := fakeTokens{}.VerifyWorkload(r.ok.Token)
+	require.NoError(t, err)
+	assert.Equal(t, "gw-1", wl.Subject)
+
+	other := req
+	other.Subject = "gw-2"
+	assert.Error(t, rt.RegisterCredential(audited(), other, id, hash), "another subject")
+	assert.Error(t, rt.RegisterCredential(audited(), req, id, strings.Repeat("0", 64)), "another secret")
+	assert.Error(t, rt.RegisterCredential(audited(), req, id, "not-a-hash"))
+	assert.Error(t, rt.RegisterCredential(audited(), req, "not-a-uuid", hash))
+	require.NoError(t, rt.RevokeCredential(audited(), id))
+	assert.Error(t, rt.RegisterCredential(audited(), req, id, hash), "a revoked credential is not registered again")
 }
 
 func TestModuleHealthReport(t *testing.T) {

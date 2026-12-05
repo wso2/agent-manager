@@ -104,6 +104,25 @@ describe("SelfHostedSetupSteps", () => {
     expect(await screen.findByText("Copied")).toBeInTheDocument();
   });
 
+  it("keeps the workload credential off screen but copies it into its file", async () => {
+    keepNewGatewayToken("gw-1", "tok-secret", "tok-1", "cred-id.cred-secret");
+    renderSteps();
+    expect(screen.getByText(/'<your-workload-credential>' > workload-credential/))
+      .toBeInTheDocument();
+    expect(screen.queryByText(/cred-secret/)).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Copy workload credential command" }));
+    expect(hoisted.copy).toHaveBeenCalledWith(
+      "printf '%s\\n' 'cred-id.cred-secret' > workload-credential && chmod 600 workload-credential",
+    );
+  });
+
+  it("shows no workload credential step without one", () => {
+    renderSteps("tok-secret");
+    expect(screen.queryByRole("button", { name: "Copy workload credential command" }))
+      .not.toBeInTheDocument();
+  });
+
   it("does not claim a copy that failed", async () => {
     hoisted.copy.mockResolvedValue(false);
     renderSteps("tok-secret");

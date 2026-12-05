@@ -30,6 +30,8 @@ interface NewGatewayToken {
   token: string;
   /** The token record's id, so revoking that record drops the token. */
   tokenId?: string;
+  /** The workload credential issued with the token, kept and dropped with it. */
+  workloadCredential?: string;
 }
 
 const tokens = new Map<string, NewGatewayToken>();
@@ -45,8 +47,13 @@ const subscribe = (listener: () => void) => {
   };
 };
 
-export function keepNewGatewayToken(gatewayId: string, token: string, tokenId?: string): void {
-  tokens.set(gatewayId, { token, tokenId });
+export function keepNewGatewayToken(
+  gatewayId: string,
+  token: string,
+  tokenId?: string,
+  workloadCredential?: string,
+): void {
+  tokens.set(gatewayId, { token, tokenId, workloadCredential });
   notify();
 }
 
@@ -77,14 +84,19 @@ export function keepRequestedGatewayToken(
   ticket: number,
   token: string,
   tokenId?: string,
+  workloadCredential?: string,
 ): boolean {
   if (requests.get(gatewayId) !== ticket || !holders.has(gatewayId)) return false;
-  keepNewGatewayToken(gatewayId, token, tokenId);
+  keepNewGatewayToken(gatewayId, token, tokenId, workloadCredential);
   return true;
 }
 
 export function newGatewayToken(gatewayId: string): string | null {
   return tokens.get(gatewayId)?.token ?? null;
+}
+
+export function newGatewayWorkloadCredential(gatewayId: string): string | null {
+  return tokens.get(gatewayId)?.workloadCredential ?? null;
 }
 
 export function forgetNewGatewayToken(gatewayId: string): void {
@@ -102,6 +114,13 @@ export function forgetRevokedGatewayToken(gatewayId: string, tokenId: string): v
  */
 export function useNewGatewayToken(gatewayId: string | undefined): string | null {
   return useSyncExternalStore(subscribe, () => (gatewayId ? newGatewayToken(gatewayId) : null));
+}
+
+/** The workload credential issued with the gateway's token, following the store like the token. */
+export function useNewGatewayWorkloadCredential(gatewayId: string | undefined): string | null {
+  return useSyncExternalStore(subscribe, () =>
+    gatewayId ? newGatewayWorkloadCredential(gatewayId) : null,
+  );
 }
 
 /**

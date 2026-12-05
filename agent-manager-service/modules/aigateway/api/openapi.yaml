@@ -364,7 +364,9 @@ paths:
       tags:
         - Gateways
       summary: Deregister a self-hosted gateway
-      description: Deletes a self-hosted gateway and its environment mapping. A managed gateway is read-only.
+      description: >-
+        Deletes a self-hosted gateway and its environment mapping, and revokes its controller's workload
+        credentials. A managed gateway is read-only.
       operationId: deleteGateway
       responses:
         "204":
@@ -500,14 +502,15 @@ paths:
         - Gateway Tokens
       summary: Rotate gateway token
       description: |
-        Issues a new authentication token for the gateway. A gateway has at most two active tokens.
+        Issues a new authentication token for the gateway, with a gateway-controller workload credential.
+        A gateway has at most two active tokens.
 
         **Rotation does not revoke the old token.** Both stay valid, so the gateway can move to the new
         token without downtime. Once it uses the new one, revoke the old token with
         `DELETE /gateways/{gatewayID}/tokens/{tokenID}`. After a suspected compromise, revoke the old
         token straight away.
 
-        The token is returned only in this response and cannot be read again.
+        The token and the credential are returned only in this response and cannot be read again.
       operationId: rotateGatewayToken
       requestBody:
         required: false
@@ -582,7 +585,7 @@ paths:
         - Gateway Tokens
       summary: Revoke gateway token
       description: |
-        Revoke a specific gateway authentication token.
+        Revoke a specific gateway authentication token, and the workload credential issued with it.
 
         **Security Note:**
         - The token will be immediately invalidated
@@ -6412,6 +6415,13 @@ components:
           type: string
           description: New authentication token (only returned once)
           example: gw_1234567890abcdef1234567890abcdef1234567890abcdef
+        workloadCredential:
+          type: string
+          description: |
+            The gateway-controller workload credential issued with the token (only returned once). A
+            controller in workload mode presents it in its heartbeats instead of using the token. Revoking
+            the token revokes it.
+          example: 0193a5c2-7d4e-7b1a-9f2e-3c4d5e6f7a8b.kQpL8vK9mN2xR5tY7wZ1aB3cD4eF6gH8iJ0kL2mN4oP
         tokenId:
           type: string
           description: Unique identifier for this token

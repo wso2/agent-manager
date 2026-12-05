@@ -347,7 +347,7 @@ func TestCoreSpecHasNoModulePaths(t *testing.T) {
 // never called, and returns its ledgers.
 func mountedGateway(t *testing.T) (*modhost.Host, []audit.RouteMeta, []audit.RouteMeta) {
 	t.Helper()
-	gw := &gwwire.Gateway{IdentityDirectory: gwsvc.NewIdentityDirectory(), SubscriptionPlans: gwsvc.NewSubscriptionPlans(), Permissions: gwsvc.NewPermissions(), Secrets: gwsecret.NewStore()}
+	gw := &gwwire.Gateway{IdentityDirectory: gwsvc.NewIdentityDirectory(), SubscriptionPlans: gwsvc.NewSubscriptionPlans(), Permissions: gwsvc.NewPermissions(), Secrets: gwsecret.NewStore(), Credentials: gwsvc.NewControllerCredentials(nil)}
 	fillControllers(t, reflect.ValueOf(gw).Elem(), gatewayControllerConstructors)
 	prev := aigateway.Current()
 	aigateway.SetCurrent(gw)
@@ -359,4 +359,22 @@ func mountedGateway(t *testing.T) (*modhost.Host, []audit.RouteMeta, []audit.Rou
 	}
 	t.Fatal("the AI Gateway module is not linked")
 	return nil, nil, nil
+}
+
+// TestGatewayControllerWorkloadValidates: the AI Gateway activates only when
+// every endpoint its gateway-controller workload declares is one of its
+// workload routes (a GET route for a WebSocket); the workload's tokens carry
+// gateways.connect and spans.write.
+func TestGatewayControllerWorkloadValidates(t *testing.T) {
+	host, _, _ := mountedGateway(t)
+	assert.Equal(t, []string{gwperm.Module}, host.Active())
+	for _, m := range modkit.Registered() {
+		if mf := m.Manifest(); mf.Name == gwperm.Module {
+			require.Len(t, mf.Workloads, 1)
+			wl := mf.Workloads[0]
+			assert.Equal(t, "gateway-controller", wl.Name)
+			assert.Equal(t, []string{"gateways.connect", "spans.write"}, wl.Scopes)
+			assert.Equal(t, []modkit.Endpoint{{Name: "websocket", Path: "/ws/gateways/connect", WebSocket: true}}, wl.Endpoints)
+		}
+	}
 }
