@@ -18,12 +18,15 @@ package gwsvc
 
 import (
 	"context"
+	"errors"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gopkg.in/yaml.v3"
 	"gorm.io/gorm"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
@@ -86,6 +89,72 @@ func TestLLMProxyKindRejectsAnInvalidSecurityConfig(t *testing.T) {
 
 	assert.ErrorIs(t, err, httpx.ErrInvalidInput)
 	assert.True(t, reconcile.IsPermanent(err))
+}
+
+// Only a proxy serving one agent's configuration carries its project, agent and environment IDs, as metadata
+// annotations; the rest of its YAML is unchanged. A shared proxy and a provider carry none.
+func TestLLMProxyKindAnnotatesOnlyAnAgentsProxy(t *testing.T) {
+	proxy := goldenProxy()
+	ref := gwmodels.ArtifactRef{OUID: "ou-1", ArtifactUUID: proxy.UUID, Kind: gwmodels.KindLLMProxy, Handle: proxy.Handle}
+	agent := proxyAgent{project: uuid.New(), agent: uuid.New(), environment: uuid.New()}
+	kindServing := func(t *testing.T, served proxyAgent) *LLMProxyKind {
+		kind := goldenProxyKind(proxy)
+		kind.agentOf = func(_ context.Context, ouID string, p *gwmodels.LLMProxy) (proxyAgent, error) {
+			assert.Equal(t, "ou-1", ouID)
+			assert.Equal(t, proxy.UUID, p.UUID)
+			return served, nil
+		}
+		return kind
+	}
+
+	t.Run("an agent's proxy", func(t *testing.T) {
+		rendered, err := kindServing(t, agent).Render(context.Background(), ref)
+
+		require.NoError(t, err)
+		annotated := "    name: acme-agent-proxy\n    annotations:\n" +
+			"        agent-manager/agent-uid: " + agent.agent.String() + "\n" +
+			"        agent-manager/environment-uid: " + agent.environment.String() + "\n" +
+			"        agent-manager/project-uid: " + agent.project.String() + "\n"
+		assert.Equal(t, strings.Replace(readGolden(t, "llm_proxy.yaml"), "    name: acme-agent-proxy\n", annotated, 1),
+			string(rendered.Content))
+	})
+	t.Run("a shared proxy", func(t *testing.T) {
+		rendered, err := kindServing(t, proxyAgent{}).Render(context.Background(), ref)
+
+		require.NoError(t, err)
+		assert.Equal(t, readGolden(t, "llm_proxy.yaml"), string(rendered.Content))
+	})
+	t.Run("an agent's proxy with no project", func(t *testing.T) {
+		rendered, err := kindServing(t, proxyAgent{agent: agent.agent, environment: agent.environment}).Render(context.Background(), ref)
+
+		require.NoError(t, err)
+		assert.Equal(t, readGolden(t, "llm_proxy.yaml"), string(rendered.Content))
+	})
+	t.Run("a provider", func(t *testing.T) {
+		provider := goldenProvider()
+		rendered, err := providerKindOf(provider).Render(context.Background(),
+			gwmodels.ArtifactRef{OUID: "ou-1", ArtifactUUID: provider.UUID, Kind: gwmodels.KindLLMProvider, Handle: "acme-openai"})
+
+		require.NoError(t, err)
+		var doc struct {
+			Metadata map[string]any `yaml:"metadata"`
+		}
+		require.NoError(t, yaml.Unmarshal(rendered.Content, &doc))
+		assert.Equal(t, map[string]any{"name": "acme-openai"}, doc.Metadata)
+	})
+}
+
+// A failed agent lookup fails the render, to be retried, rather than deploying the proxy without its annotations.
+func TestLLMProxyKindRenderFailsWhenTheAgentLookupFails(t *testing.T) {
+	proxy := goldenProxy()
+	kind := goldenProxyKind(proxy)
+	lookupErr := errors.New("database is down")
+	kind.agentOf = func(context.Context, string, *gwmodels.LLMProxy) (proxyAgent, error) { return proxyAgent{}, lookupErr }
+
+	_, err := kind.Render(context.Background(), gwmodels.ArtifactRef{OUID: "ou-1", Handle: proxy.Handle})
+
+	require.ErrorIs(t, err, lookupErr)
+	assert.False(t, reconcile.IsPermanent(err))
 }
 
 func TestLLMProxyKindEvents(t *testing.T) {

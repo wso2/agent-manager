@@ -115,11 +115,12 @@ type LLMProxyDeploymentProvider struct {
 	Auth *gwmodels.UpstreamAuth `yaml:"auth,omitempty" json:"auth,omitempty"`
 }
 
-// DeployForEnvironment deploys an agent's or monitor's proxy, whose per-environment record the caller has saved,
-// on gateway, the environment's egress gateway the caller resolved. A render error is returned before anything is
-// written.
+// DeployForEnvironment deploys an agent's or monitor's proxy on gateway, the environment's egress gateway the caller
+// resolved. saveRecord saves the proxy's per-environment record in the deploy's transaction, so the render reads it;
+// nil when the caller has saved it. A render error is returned before anything is written.
 func (s *LLMProxyDeploymentService) DeployForEnvironment(
 	ctx context.Context, proxy *gwmodels.LLMProxy, ouID string, envUUID, gateway uuid.UUID,
+	saveRecord func(tx *gorm.DB) error,
 ) (*gwmodels.Deployment, error) {
 	record := reconcile.Record{
 		ArtifactRef:      proxyPlacement(proxy, proxy.Handle, ouID, gateway).ArtifactRef,
@@ -128,6 +129,11 @@ func (s *LLMProxyDeploymentService) DeployForEnvironment(
 	}
 	var applied *reconcile.Applied
 	err := s.tx(ctx, func(tx *gorm.DB) error {
+		if saveRecord != nil {
+			if err := saveRecord(tx); err != nil {
+				return err
+			}
+		}
 		var err error
 		applied, err = s.core.DeployRecord(ctx, tx, s.kind, record)
 		return err
@@ -606,11 +612,12 @@ func (s *LLMProxyDeploymentService) generateLLMProxyDeploymentYAML(proxy *gwmode
 	if err != nil {
 		return "", fmt.Errorf("failed to get provider: %w", err)
 	}
-	return renderLLMProxy(proxy, provider)
+	return renderLLMProxy(proxy, provider, nil)
 }
 
-// renderLLMProxy is the proxy's gateway configuration; provider is the one it fronts.
-func renderLLMProxy(proxy *gwmodels.LLMProxy, provider *gwmodels.LLMProvider) (string, error) {
+// renderLLMProxy is the proxy's gateway configuration; provider is the one it fronts, and annotations go in its
+// metadata.
+func renderLLMProxy(proxy *gwmodels.LLMProxy, provider *gwmodels.LLMProvider, annotations map[string]string) (string, error) {
 	if provider == nil {
 		return "", gwerr.ErrLLMProviderNotFound
 	}
@@ -689,7 +696,8 @@ func renderLLMProxy(proxy *gwmodels.LLMProxy, provider *gwmodels.LLMProvider) (s
 		ApiVersion: apiVersionLLMProxy,
 		Kind:       kindLLMProxy,
 		Metadata: DeploymentMetadata{
-			Name: proxy.Handle, // Use handle (artifact identifier) for metadata.name
+			Name:        proxy.Handle, // Use handle (artifact identifier) for metadata.name
+			Annotations: annotations,
 		},
 		Spec: LLMProxyDeploymentSpec{
 			DisplayName: proxy.Configuration.Name,

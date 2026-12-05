@@ -25,11 +25,39 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gopkg.in/yaml.v3"
 
+	"github.com/wso2/agent-manager/agent-manager-service/db/dbtest"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwperm"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwtest"
 )
+
+// agProxyAnnotations are the metadata annotations of the latest deployment of the proxy configID maps.
+func agProxyAnnotations(t *testing.T, a *routeAPI, configID string) map[string]string {
+	t.Helper()
+	var content []byte
+	require.NoError(t, a.db.Raw(`SELECT d.content FROM mod_ai_gateway_artifact_deployments d
+		JOIN mod_ai_gateway_agent_model_config_llm m ON m.llm_proxy_id = d.artifact_id
+		WHERE m.config_id = ? ORDER BY d.created_at DESC LIMIT 1`, configID).Row().Scan(&content))
+	var doc struct {
+		Metadata struct {
+			Annotations map[string]string `yaml:"annotations"`
+		} `yaml:"metadata"`
+	}
+	require.NoError(t, yaml.Unmarshal(content, &doc))
+	return doc.Metadata.Annotations
+}
+
+// agAgentAnnotations are the test agent's project, agent and environment IDs as its proxy carries them.
+func agAgentAnnotations(t *testing.T, a *routeAPI) map[string]string {
+	t.Helper()
+	return map[string]string{
+		"agent-manager/project-uid":     dbtest.EnsureProject(t, a.db, a.org, agProject).String(),
+		"agent-manager/agent-uid":       a.agent(agProject, agAgent).String(),
+		"agent-manager/environment-uid": a.defaultEnv().String(),
+	}
+}
 
 // agConfigDoc is a config document of kind in the test agent's project.
 func agConfigDoc(kind, name string, spec map[string]any) map[string]any {
@@ -94,6 +122,7 @@ func TestAGRoutesModelConfigLifecycle(t *testing.T) {
 	status := agPart(t, created, "status")
 	assert.Equal(t, providerUID, status["providerUuid"])
 	assert.Contains(t, status["url"], "https://gw.example.com/", "the external agent is handed the gateway's public URL")
+	assert.Equal(t, agAgentAnnotations(t, a), agProxyAnnotations(t, a, id), "the agent's proxy deploys with its IDs")
 
 	got := expect(t, a.do(http.MethodGet, agAgentPath("/model-configs/"+id), nil), http.StatusOK)
 	assert.Equal(t, "config chat", agPart(t, got, "spec")["description"])
@@ -234,6 +263,7 @@ func TestAGRoutesModelConfigUpdateSwitchesProvider(t *testing.T) {
 	got := expect(t, a.do(http.MethodGet, agAgentPath("/model-configs/"+id), nil), http.StatusOK)
 	assert.Equal(t, second, agPart(t, got, "status")["providerUuid"])
 	assert.Equal(t, "second", agPart(t, got, "spec")["providerName"])
+	assert.Equal(t, agAgentAnnotations(t, a), agProxyAnnotations(t, a, id), "the replacement proxy deploys with the agent's IDs")
 }
 
 // TestAGRoutesMCPConfigLifecycle creates an external agent's MCP configuration,
