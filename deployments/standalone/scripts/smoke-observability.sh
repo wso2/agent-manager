@@ -384,10 +384,10 @@ before=$(credential_sum)
 check credential-rerun-keeps-it yes "$(yes_no grep -q 'kept the credential already in' "$DIR/credential.out")"
 check credential-unchanged "$before" "$(credential_sum)"
 # observability-query skips the check of amp-api's self-signed certificate
-# only because its setting says so, logged that warning once, and connected
-# without a restart.
+# only because its setting says so, logged that warning once since it last
+# started, and connected without a restart.
 check query-skips-core-cert-check-by-setting true "$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$QUERY_C" | sed -n 's/^MODULE_OBSERVABILITY_QUERY_CORE_INSECURE_SKIP_VERIFY=//p')"
-check query-warned-of-skipped-cert-check-once 1 "$(docker logs "$QUERY_C" 2>&1 | grep -c "not checking amp-api's certificate (MODULE_OBSERVABILITY_QUERY_CORE_INSECURE_SKIP_VERIFY)")"
+check query-warned-of-skipped-cert-check-once 1 "$(docker logs --since "$(docker inspect -f '{{.State.StartedAt}}' "$QUERY_C")" "$QUERY_C" 2>&1 | grep -c "not checking amp-api's certificate (MODULE_OBSERVABILITY_QUERY_CORE_INSECURE_SKIP_VERIFY)")"
 check query-restarts 0 "$(docker inspect -f '{{.RestartCount}}' "$QUERY_C")"
 check query-connected-to-core yes "$(yes_no grep -q 'connected to the core' <(docker logs "$QUERY_C" 2>&1))"
 # observability-query alone writes the keys folder; the collector reads it.
