@@ -89,9 +89,9 @@ var _ = Describe("Audit trail", Label("identity", "audit"), func() {
 	})
 
 	It("records an API key's revocation without the key", func() {
-		gwID := gateway.WaitForActiveGatewayForEnv(Client, Cfg.DefaultOrg, Cfg.DefaultEnv, 3*time.Minute)
+		_, gwHandle, _ := gateway.WaitForActiveGatewayRef(Client, Cfg.DefaultOrg, Cfg.DefaultEnv, 3*time.Minute)
 		providerName := framework.E2ELLMProviderPrefix + "audit-" + uuid.NewString()[:8]
-		prov := llmproviderop.CreateLLMProvider(Default, Client, providerName, openAIProviderSpec(providerName, gwID))
+		prov := llmproviderop.CreateLLMProvider(Default, Client, providerName, openAIProviderSpec(providerName, gwHandle))
 		providerID := prov.Metadata.UID
 		DeferCleanup(func() {
 			framework.Send(Default, Client, http.MethodDelete, "/m/ai-gateway/llm-providers/"+providerName, nil)
@@ -125,7 +125,7 @@ var _ = Describe("Audit trail", Label("identity", "audit"), func() {
 
 // openAIProviderSpec is an OpenAI provider on the gateway, with a placeholder
 // upstream key: these journeys only need it to exist.
-func openAIProviderSpec(name, gatewayID string) framework.LLMProviderSpec {
+func openAIProviderSpec(name, gatewayHandle string) framework.LLMProviderSpec {
 	url, header, value := "https://api.openai.com/v1", "Authorization", "Bearer sk-e2e-placeholder"
 	return framework.LLMProviderSpec{
 		DisplayName: name,
@@ -136,6 +136,6 @@ func openAIProviderSpec(name, gatewayID string) framework.LLMProviderSpec {
 			URL:  &url,
 			Auth: &framework.UpstreamAuth{Type: "api-key", Header: &header, Value: &value},
 		}},
-		Gateways: []string{gatewayID},
+		Gateways: []string{gatewayHandle},
 	}
 }

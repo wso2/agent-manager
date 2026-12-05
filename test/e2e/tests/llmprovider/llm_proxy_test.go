@@ -39,7 +39,7 @@ import (
 )
 
 var _ = Describe("Project LLM proxies:", Label("llm-provider", "llm-proxy"), Ordered, func() {
-	var suffix, providerName, providerID, proxyID, agentName, configID, configName, gatewayID string
+	var suffix, providerName, providerID, proxyID, agentName, configID, configName, gatewayID, gatewayHandle string
 	proj := framework.E2ESharedProjectName
 	px := func(f string, a ...any) string { return llmproxy.URL(proj, fmt.Sprintf(f, a...)) }
 	mc := func(f string, a ...any) string {
@@ -51,7 +51,7 @@ var _ = Describe("Project LLM proxies:", Label("llm-provider", "llm-proxy"), Ord
 		providerName = framework.E2ELLMProviderPrefix + "px-" + suffix
 		agentName = framework.E2EAgentPrefix + suffix
 		configName = "e2e-test-px-config-" + suffix
-		gatewayID = gateway.WaitForActiveGatewayForEnv(Client, Cfg.DefaultOrg, Cfg.DefaultEnv, 3*time.Minute)
+		gatewayID, gatewayHandle, _ = gateway.WaitForActiveGatewayRef(Client, Cfg.DefaultOrg, Cfg.DefaultEnv, 3*time.Minute)
 		DeferCleanup(func() {
 			if configID != "" {
 				framework.Send(Default, Client, http.MethodDelete, mc("/%s", configID), nil)
@@ -71,7 +71,7 @@ var _ = Describe("Project LLM proxies:", Label("llm-provider", "llm-proxy"), Ord
 			Upstream: framework.UpstreamConfig{Main: &framework.UpstreamEndpoint{
 				URL: &url, Auth: &framework.UpstreamAuth{Type: "api-key", Header: &header, Value: &value},
 			}},
-			Gateways: []string{gatewayID},
+			Gateways: []string{gatewayHandle},
 		})
 		providerID = prov.Metadata.UID
 	})
@@ -110,8 +110,8 @@ var _ = Describe("Project LLM proxies:", Label("llm-provider", "llm-proxy"), Ord
 
 	It("places the proxy on the gateway through spec.gateways, undeploys and restores it", func() {
 		name := proxyID
-		placed := llmproxy.UpdateLLMProxy(Default, Client, framework.NewLLMProxyDocument(proj, name, providerName, gatewayID))
-		Expect(placed.Spec.Gateways).To(ConsistOf(gatewayID))
+		placed := llmproxy.UpdateLLMProxy(Default, Client, framework.NewLLMProxyDocument(proj, name, providerName, gatewayHandle))
+		Expect(placed.Spec.Gateways).To(ConsistOf(gatewayHandle))
 
 		deps := framework.CallJSON[[]framework.Obj](Default, Client, http.MethodGet, px("/%s/deployments", proxyID), nil, http.StatusOK)
 		Expect(deps).NotTo(BeEmpty())
