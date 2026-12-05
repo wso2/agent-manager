@@ -120,6 +120,9 @@ func TestObsprotoNamesTheGatewayControllersToken(t *testing.T) {
 	if spec == nil {
 		t.Fatalf("the %s module declares no %s workload", gwperm.Module, obsproto.GatewayWorkload)
 	}
+	if obsproto.GatewayModule != gwperm.Module {
+		t.Errorf("obsproto.GatewayModule = %q, the AI Gateway's = %q", obsproto.GatewayModule, gwperm.Module)
+	}
 	raw, _, err := coreSigner(t).IssueWorkload(modkit.Workload{
 		Module: gwperm.Module, Name: spec.Name, Subject: "gateway-1", OrgID: "org-1",
 		Scopes: append(slices.Clone(spec.Scopes), obsproto.ScopeSpansWrite),
