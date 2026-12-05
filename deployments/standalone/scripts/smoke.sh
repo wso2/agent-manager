@@ -149,6 +149,9 @@ fi
 check gateways-old-path 404 "$(code "${A[@]}" "$B/gateways")"
 check mcp-endpoint 401 "$(code -X POST "$API/mcp" -d '{}')"
 check ws-internal "$(pick 401 404)" "$(code -k "$INT/api/internal/v1/ws/gateways/connect")"
+# Workload-mode controllers reach the same routes below the module's internal
+# root with a workload token; a disabled module answers 401 there too.
+check ws-workload "$([ "$DIST" = amp-core ] && echo 404 || echo 401)" "$(code -k "$INT/m/ai-gateway/internal/ws/gateways/connect")"
 # Routes of features Lite does not serve are absent from both distributions.
 check agent-kinds 404 "$(code "${A[@]}" "$B/agent-kinds")"
 # Evaluation is not part of either distribution.
