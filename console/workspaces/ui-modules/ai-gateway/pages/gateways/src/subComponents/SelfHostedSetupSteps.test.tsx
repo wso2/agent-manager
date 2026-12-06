@@ -113,7 +113,7 @@ describe("SelfHostedSetupSteps", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Copy workload credential command" }));
     expect(hoisted.copy).toHaveBeenCalledWith(
-      "(umask 077; printf '%s\\n' 'cred-id.cred-secret' > workload-credential)",
+      "(umask 077; rm -f workload-credential; printf '%s\\n' 'cred-id.cred-secret' > workload-credential)",
     );
   });
 

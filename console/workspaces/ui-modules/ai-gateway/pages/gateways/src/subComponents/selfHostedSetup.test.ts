@@ -60,7 +60,7 @@ describe("dockerCommands", () => {
 describe("workloadCredentialCommand", () => {
   it("creates the credential file readable by its owner only, from the start", () => {
     expect(workloadCredentialCommand("id.secret")).toBe(
-      "(umask 077; printf '%s\\n' 'id.secret' > workload-credential)",
+      "(umask 077; rm -f workload-credential; printf '%s\\n' 'id.secret' > workload-credential)",
     );
   });
 });

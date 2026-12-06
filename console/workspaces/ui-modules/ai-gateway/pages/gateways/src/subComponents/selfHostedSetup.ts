@@ -48,10 +48,11 @@ ENVFILE`,
 
 /**
  * Writes the workload credential to the file a workload-mode controller reads it from, created
- * readable by its owner only (umask 077), never wider for a moment.
+ * afresh readable by its owner only (umask 077): an existing file, whatever its mode, goes first.
  */
 export const workloadCredentialCommand = (credential: string): string =>
-  `(umask 077; printf '%s\\n' '${credential}' > ${WORKLOAD_CREDENTIAL_FILE})`;
+  `(umask 077; rm -f ${WORKLOAD_CREDENTIAL_FILE}; ` +
+  `printf '%s\\n' '${credential}' > ${WORKLOAD_CREDENTIAL_FILE})`;
 
 export function cpHostFromUrl(url: string): string {
   return url.trim().replace(/^https?:\/\//, "");
