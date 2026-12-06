@@ -45,6 +45,8 @@ func TestWorkloadTokenRoundTrip(t *testing.T) {
 
 	got, err := s.VerifyWorkload(token)
 	require.NoError(t, err)
+	assert.Equal(t, exp.Truncate(time.Second), got.ExpiresAt, "the token's expiry")
+	got.ExpiresAt = time.Time{}
 	assert.Equal(t, w, got)
 }
 

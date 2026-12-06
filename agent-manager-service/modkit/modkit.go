@@ -649,6 +649,9 @@ type Workload struct {
 	OrgID    string
 	Scopes   []string
 	Claims   map[string]string
+	// ExpiresAt is when the verified token expires; zero when the workload
+	// was not read from a token.
+	ExpiresAt time.Time
 }
 
 type workloadKey struct{}
