@@ -27,8 +27,9 @@ wire: ## Run wire code gen.
 	@echo "Wire code gen done"
 
 .PHONY: schema
-schema: ## Render db_migrations/schema/lite.yaml into the per-database baseline migrations.
+schema: ## Render the schema files into the per-database migrations, then the PostgreSQL schema file.
 	@go run ./db_migrations/schema/cmd/schemagen
+	@go run ./cmd/gen-postgres-schema ../deployments/standalone/db/postgres/schema.sql
 
 .PHONY: codegen
 config-docs: ## Write the configuration reference (docs/amp-lite/configuration.md).
@@ -188,8 +189,3 @@ codegenfmt-check:
       exit 1; \
     fi
 
-.PHONY: dev-migrate
-dev-migrate: ## Run database migrations (in the compose container, which holds the SQLite volume)
-	@echo "🗄️  Running database migrations..."
-	@docker exec agent-manager-service sh -c 'go build -mod=readonly -o /tmp/amp-migrate ./cmd/amp && su-exec 1000:1000 /tmp/amp-migrate migrate'
-	@echo "✅ Migrations completed"

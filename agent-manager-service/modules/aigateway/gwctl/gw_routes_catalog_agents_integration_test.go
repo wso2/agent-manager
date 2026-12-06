@@ -134,7 +134,7 @@ func TestGWRoutesCatalog(t *testing.T) {
 				"request": map[string]any{"enabled": true, "count": 10, "reset": window},
 			}},
 		},
-	}, gw.UUID.String()), gw.UUID.String())
+	}, gw.Name), gw.UUID.String())
 	idleUID := gwCreateProvider(t, a, idle)
 
 	all := gwCatalogQuery(t, a, "")
@@ -250,7 +250,7 @@ func TestGWRoutesDeleteGatewayWithDeployments(t *testing.T) {
 	a := newRouteAPI(t)
 	gw := gwtest.Gateway(t, a.db, a.org, gwmodels.GatewayRoleEgress)
 	require.NoError(t, a.db.Model(&gwmodels.Gateway{}).Where("id = ?", gw.UUID).Update("hosting", gwmodels.GatewayHostingSelfHosted).Error)
-	gwMarkDeployed(t, a, gwCreateProvider(t, a, unique("dep"), gw.UUID.String()), gw.UUID.String())
+	gwMarkDeployed(t, a, gwCreateProvider(t, a, unique("dep"), gw.Name), gw.UUID.String())
 
 	rec := a.do(http.MethodDelete, "/gateways/"+gw.UUID.String(), nil)
 	require.Equal(t, http.StatusConflict, rec.Code, rec.Body.String())

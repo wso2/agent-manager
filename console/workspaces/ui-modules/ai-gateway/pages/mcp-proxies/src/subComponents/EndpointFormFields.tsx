@@ -73,7 +73,7 @@ export interface EndpointDraft {
   resilienceIdleTimeout: string;
   // Environment UUIDs (not names) this endpoint serves — stable across renames.
   environments: string[];
-  // Egress gateway chosen per environment UUID, for environments with 2+
+  // Egress gateway handle (metadata.name) chosen per environment UUID, for environments with 2+
   // egress-capable gateways (a single candidate is inferred server-side, so it's
   // omitted here). Once a binding is deployed, its entry is the deployed gateway
   // and is locked; entries for undeployed bindings are the user's in-form pick.
@@ -137,7 +137,7 @@ export function EndpointFormFields({
   // Mirrors Postman's per-header checkbox: unchecking excludes the header from the
   // fetch/save without losing the typed key/value.
   const [authEnabled, setAuthEnabled] = useState(true);
-  // Gateway UUIDs currently selected — the single source of truth handed to/from
+  // Gateway handles currently selected — the single source of truth handed to/from
   // EnvironmentGatewaySelectorView. Environment assignment and the per-environment
   // gateway map (below) are both derived from this.
   const [gatewayIds, setGatewayIds] = useState<string[]>([]);
@@ -146,7 +146,7 @@ export function EndpointFormFields({
   const [initialGatewayIds, setInitialGatewayIds] = useState<string[] | null>(
     initialDraft ? null : [],
   );
-  // Gateway ids the endpoint is already deployed to — read once from initialDraft
+  // Gateway handles the endpoint is already deployed to — read once from initialDraft
   // (GET only echoes gatewayId for a binding that's actually deployed), so this
   // never changes for the life of the form and locks those rows.
   const lockedGatewayIds = useMemo(
@@ -182,13 +182,13 @@ export function EndpointFormFields({
     [gatewaysData],
   );
 
-  const gatewayByUuid = useMemo(
-    () => new Map(gateways.map((gw) => [gw.uuid, gw])),
+  const gatewayByHandle = useMemo(
+    () => new Map(gateways.map((gw) => [gw.name, gw])),
     [gateways],
   );
   const envIdOfGateway = useCallback(
-    (uuid: string) => gatewayByUuid.get(uuid)?.environments?.[0]?.id,
-    [gatewayByUuid],
+    (handle: string) => gatewayByHandle.get(handle)?.environments?.[0]?.id,
+    [gatewayByHandle],
   );
 
   // Egress-capable gateways (EGRESS or BOTH), grouped by the environment UUIDs
@@ -216,7 +216,7 @@ export function EndpointFormFields({
     initialDraft.environments.forEach((envId) => {
       if (base[envId]) return;
       const inferred = inferredEgressGateway(egressGatewaysByEnv[envId] ?? []);
-      if (inferred) base[envId] = inferred.uuid;
+      if (inferred) base[envId] = inferred.name;
     });
     return base;
   }, [initialDraft, egressGatewaysByEnv]);
@@ -265,9 +265,9 @@ export function EndpointFormFields({
   // the unambiguous single-candidate case (the server accepts it explicitly too).
   const effectiveGatewayByEnv = useMemo(() => {
     const map: Record<string, string> = {};
-    gatewayIds.forEach((uuid) => {
-      const envId = envIdOfGateway(uuid);
-      if (envId) map[envId] = uuid;
+    gatewayIds.forEach((handle) => {
+      const envId = envIdOfGateway(handle);
+      if (envId) map[envId] = handle;
     });
     return map;
   }, [gatewayIds, envIdOfGateway]);

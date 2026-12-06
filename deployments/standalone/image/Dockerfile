@@ -50,4 +50,4 @@ LABEL org.opencontainers.image.title="WSO2 Agent Manager (amp)" \
       org.opencontainers.image.version="${VERSION}" \
       org.opencontainers.image.licenses="Apache-2.0"
 ENTRYPOINT ["amp"]
-CMD ["serve", "--migrate"]
+CMD ["serve"]

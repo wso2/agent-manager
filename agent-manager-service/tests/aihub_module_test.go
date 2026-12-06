@@ -40,6 +40,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/config"
 	"github.com/wso2/agent-manager/agent-manager-service/coreext"
 	"github.com/wso2/agent-manager/agent-manager-service/db"
+	"github.com/wso2/agent-manager/agent-manager-service/db/dbtest"
 	"github.com/wso2/agent-manager/agent-manager-service/internal/modhost"
 	"github.com/wso2/agent-manager/agent-manager-service/middleware/jwtassertion"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
@@ -200,10 +201,10 @@ func newPlansWorld(t *testing.T) plansWorld {
 	ctx, cancel := context.WithCancel(context.Background())
 	database := db.DB(context.Background())
 	gateways := &planGateways{}
-	host := modhost.NewWith(database, config.GetConfig().Database.Driver, slog.New(slog.DiscardHandler),
-		[]modkit.Module{aihub.Module(), planGatewayModule{gateways: gateways}})
+	mods := []modkit.Module{aihub.Module(), planGatewayModule{gateways: gateways}}
+	host := modhost.NewWith(database, config.GetConfig().Database.Driver, slog.New(slog.DiscardHandler), mods)
 	host.PollInterval = 50 * time.Millisecond
-	_, err := host.Migrate(ctx)
+	_, err := modhost.NewWith(dbtest.AdminDB(t), config.GetConfig().Database.Driver, slog.New(slog.DiscardHandler), mods).Migrate(ctx)
 	require.NoError(t, err)
 
 	params := func(auth jwtassertion.Middleware) *wiring.AppParams {

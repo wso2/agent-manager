@@ -267,13 +267,11 @@ func toSpan(traceID string, d store.SpanDetails) Span {
 	span := Span{
 		TraceID: traceID, SpanID: d.SpanID, ParentSpanID: d.ParentSpanID, Name: d.SpanName,
 		StartTime: d.StartTime, EndTime: d.EndTime, DurationInNanos: d.DurationNs, Kind: d.Kind,
-		Attributes: d.Attributes, Resource: d.ResourceAttributes,
-		AmpAttributes: &AmpAttributes{Kind: spanKind(d.SpanName), Status: &SpanStatus{Error: isError(d.Status)}},
+		Attributes: d.Attributes, Resource: d.ResourceAttributes, AmpAttributes: ampAttributes(d),
 	}
 	span.Service, _ = d.ResourceAttributes[resourceAgent].(string)
 	if d.Status != nil {
 		span.Status, span.StatusMessage = strings.ToLower(d.Status.Code), d.Status.Message
-		span.AmpAttributes.Status.Message = d.Status.Message
 	}
 	return span
 }

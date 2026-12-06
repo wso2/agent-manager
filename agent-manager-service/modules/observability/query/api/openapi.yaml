@@ -673,19 +673,191 @@ components:
 
     AmpAttributes:
       type: object
-      required: [kind]
-      description: Only `kind` and `status` are filled
+      required: [kind, status]
+      description: What the span's attributes say about it, read as the Agent Manager Observer read them
       properties:
         kind:
           type: string
-          enum: [llm, tool, embedding, retriever, rerank, agent, chain, unknown]
+          description: |
+            Semantic span type, from the span's attributes, else from its name as the span list reads it.
+            `crewaitask` is a CrewAI task, told only by its attributes.
+          enum: [llm, tool, embedding, retriever, rerank, agent, crewaitask, chain, unknown]
+        input:
+          description: |
+            The span's input: an LLM span's or an agent span's messages (PromptMessage list), an
+            embedding span's documents (string list), a tool span's arguments (a string, empty when
+            absent), else a string. Absent when the span has none.
+          oneOf:
+            - type: string
+            - type: array
+              items:
+                $ref: "#/components/schemas/PromptMessage"
+            - type: array
+              items:
+                type: string
+        output:
+          description: The span's output, as `input`; absent when the span has none.
+          oneOf:
+            - type: string
+            - type: array
+              items:
+                $ref: "#/components/schemas/PromptMessage"
         status:
           $ref: "#/components/schemas/SpanStatus"
+        data:
+          description: The kind's data; absent for chain, rerank and unknown spans.
+          anyOf:
+            - $ref: "#/components/schemas/LLMData"
+            - $ref: "#/components/schemas/ToolData"
+            - $ref: "#/components/schemas/EmbeddingData"
+            - $ref: "#/components/schemas/RetrieverData"
+            - $ref: "#/components/schemas/AgentData"
+            - $ref: "#/components/schemas/CrewAITaskData"
 
     SpanStatus:
       type: object
+      required: [error]
       properties:
         error:
           type: boolean
+          description: |
+            True when the span has an `error.type` attribute, a failed `gen_ai.tool.status`,
+            an `http.status_code` of 400 or more, or an error status code
+        errorType:
+          type: string
+          description: The `error.type` attribute, `ToolExecutionError`, or the HTTP status code
         message:
           type: string
+          description: The span's status message
+
+    PromptMessage:
+      type: object
+      required: [role]
+      properties:
+        role:
+          type: string
+        content:
+          type: string
+        toolCalls:
+          type: array
+          items:
+            $ref: "#/components/schemas/ToolCall"
+
+    ToolCall:
+      type: object
+      required: [id, name, arguments]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        arguments:
+          type: string
+          description: The arguments as JSON
+
+    ToolDefinition:
+      type: object
+      required: [name]
+      properties:
+        name:
+          type: string
+        description:
+          type: string
+        parameters:
+          type: string
+          description: The parameters' JSON schema
+
+    LLMTokenUsage:
+      type: object
+      required: [inputTokens, outputTokens, totalTokens]
+      properties:
+        inputTokens:
+          type: integer
+          format: int64
+        outputTokens:
+          type: integer
+          format: int64
+        cacheReadInputTokens:
+          type: integer
+          format: int64
+        totalTokens:
+          type: integer
+          format: int64
+
+    LLMData:
+      type: object
+      properties:
+        tools:
+          type: array
+          items:
+            $ref: "#/components/schemas/ToolDefinition"
+        model:
+          type: string
+        vendor:
+          type: string
+        temperature:
+          type: number
+        tokenUsage:
+          $ref: "#/components/schemas/LLMTokenUsage"
+
+    ToolData:
+      type: object
+      properties:
+        name:
+          type: string
+
+    EmbeddingData:
+      type: object
+      properties:
+        model:
+          type: string
+        vendor:
+          type: string
+        tokenUsage:
+          $ref: "#/components/schemas/LLMTokenUsage"
+
+    RetrieverData:
+      type: object
+      properties:
+        vectorDB:
+          type: string
+        collection:
+          type: string
+        topK:
+          type: integer
+          format: int64
+
+    AgentData:
+      type: object
+      properties:
+        name:
+          type: string
+        tools:
+          type: array
+          items:
+            $ref: "#/components/schemas/ToolDefinition"
+        model:
+          type: string
+        framework:
+          type: string
+        systemPrompt:
+          type: string
+        maxIter:
+          type: integer
+          format: int64
+        tokenUsage:
+          $ref: "#/components/schemas/LLMTokenUsage"
+        conversationId:
+          type: string
+
+    CrewAITaskData:
+      type: object
+      properties:
+        name:
+          type: string
+        description:
+          type: string
+        tools:
+          type: array
+          items:
+            $ref: "#/components/schemas/ToolDefinition"

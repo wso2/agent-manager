@@ -34,7 +34,7 @@ type LlmProxySpec struct {
 	Resilience *Resilience     `json:"resilience,omitempty"`
 	Policies   []LLMPolicy     `json:"policies,omitempty"`
 	Security   *SecurityConfig `json:"security,omitempty"`
-	// UUIDs of the gateways the proxy is placed on. Absent on a PUT leaves the placement alone; an empty list undeploys it everywhere. Declaring it needs ai-gateway:llm-proxies.deploy as well as the permission of the write. An unknown gateway, or two gateways of one environment, is refused with 400 before anything is written. A gateway that then fails to deploy or undeploy is reported in status.warnings, the resource is still saved, and the old placement is kept if any deploy failed. If every new gateway fails, the call returns 502: a POST then deletes the proxy again so the request can be repeated, and a PUT keeps its saved changes. A PUT also re-renders the proxy on the gateways that keep it.
+	// Handles (metadata.name) of the gateways the proxy is placed on; a read returns handles too, and a UUID is refused. Absent on a PUT leaves the placement alone; an empty list undeploys it everywhere. Declaring it needs ai-gateway:llm-proxies.deploy as well as the permission of the write. An unknown gateway, one listed twice, or two gateways of one environment, is refused with 400 before anything is written. A gateway that then fails to deploy or undeploy is reported in status.warnings, the resource is still saved, and the old placement is kept if any deploy failed. If every new gateway fails, the call returns 502: a POST then deletes the proxy again so the request can be repeated, and a PUT keeps its saved changes. A PUT also re-renders the proxy on the gateways that keep it.
 	Gateways []string `json:"gateways,omitempty"`
 }
 

@@ -3,7 +3,7 @@ testdata_dir = "testdata"
 tmp_dir = "tmp"
 
 [build]
-  args_bin = ["serve", "--migrate"]
+  args_bin = ["serve"]
   bin = "./tmp/agent-manager-service"
   cmd = "go build -mod=readonly -o ./tmp/agent-manager-service ./cmd/amp"
   delay = 1000

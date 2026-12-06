@@ -160,12 +160,12 @@ tables:
   }
   ```
 
-- `amp migrate` (or `amp serve --migrate`) applies the core's migrations, then every compiled-in module's in name order, whether the module is installed or not. Each applied file is recorded in `module_migrations` with a sha256 checksum. The runner refuses an applied file that was edited, a recorded file the binary doesn't have (a database newer than the binary), a new file that sorts before an applied one, and any statement that touches a table outside the module's prefix. Add a new file; never edit one. A server won't start while migrations are pending.
+- On SQLite, `amp serve` applies the core's migrations on start, then every compiled-in module's in name order, whether the module is installed or not. Each applied file is recorded in `module_migrations` with a sha256 checksum. The runner refuses an applied file that was edited, a recorded file the binary doesn't have (a database newer than the binary), a new file that sorts before an applied one, and any statement that touches a table outside the module's prefix. Add a new file; never edit one. On PostgreSQL the server applies nothing: `make schema` renders the core's and every first-party module's migrations, with their `module_migrations` rows, into `deployments/standalone/db/postgres/schema.sql`, which the operator applies. Either way, a server won't start while a migration it carries is unrecorded.
 - Queries you write in Go follow the [database rules](database-schema.md#rules): one SQL text for SQLite and PostgreSQL, no `ON CONFLICT`, no row-lock clauses, no database-specific functions. `db/portability_test.go` checks the repository for them; `pkg/dbx` has the portable helpers (claims, upserts, row locks).
 
 ### Stores outside the core database
 
-`amp migrate` changes only the core database; the core applies no schema to a store outside it. The observability module keeps its spans in ClickHouse and chose to apply that store's schema from its own data plane (`amp-observability migrate`), which holds the store's logins and reaches amp only as a [workload](#workloads), so amp never opens the store.
+Agent Manager's migrations change only the core database; the core applies no schema to a store outside it. The observability module keeps its spans in ClickHouse and chose to apply that store's schema from its own data plane (`amp-observability migrate`), which holds the store's logins and reaches amp only as a [workload](#workloads), so amp never opens the store.
 
 ## Activate and the Runtime
 
@@ -554,9 +554,15 @@ func (module) OpenAPI() []byte { return openAPI }
 
 ### Document metadata
 
-Every document, the core's and a module's, has the same `metadata`: only standard fields (`name`, `uid`, `creationTimestamp`, `annotations`). A project-scoped document (an `Agent`, an agent's model or MCP config, an `LlmProxy`) names its project in the `ai-control-plane.choreolabs.com/project-id` annotation, whose value is the project's handle. Server-set facts such as `createdBy` and `updateTimestamp` go in `status`, not in `metadata`.
+Every document, the core's and a module's, has the same `metadata`: only standard fields (`name`, `uid`, `creationTimestamp`, `annotations`). A project-scoped document (an `Agent`, an agent's model or MCP config, an `LlmProxy`) names its project in the `ai-control-plane.choreolabs.com/project-id` annotation, whose value is the project's handle. A document that lives under an agent (an agent's model or MCP config, `AgentModelConfig` and `AgentMcpConfig`) also names its agent in the `ai-control-plane.choreolabs.com/agent` annotation, whose value is the agent's handle: its `metadata.name` and the `agentName` in the route, not its display name. Both are required on such a document and must match the project and agent the route names. The key is not `agent-id`, as that would read as the agent's UUID (`metadata.uid`). Server-set facts such as `createdBy` and `updateTimestamp` go in `status`, not in `metadata`.
 
-`modkit` holds the helpers because the core and the modules share this shape: `modkit.AnnotationProjectID`, `modkit.ProjectOf(annotations)`, `modkit.ProjectAnnotations(project)` and `modkit.CheckAnnotations(annotations)`. Nothing stores annotations other than the project one, so a create or update that sends another is refused with a 400 rather than accepted and dropped; use `CheckAnnotations` when you decode a document.
+`modkit` holds the helpers because the core and the modules share this shape:
+
+- `modkit.AnnotationProjectID`, `modkit.ProjectOf(annotations)` and `modkit.ProjectAnnotations(project)` for the project annotation;
+- `modkit.AnnotationAgent`, `modkit.AgentOf(annotations)` and `modkit.AgentAnnotations(project, agent)` for an agent-scoped document, whose annotations name both;
+- `modkit.CheckAnnotations(annotations)` and `modkit.CheckAgentAnnotations(annotations, project, agent)` to check a document when you decode it.
+
+Nothing stores annotations other than these, so a create or update that sends another is refused with a 400 rather than accepted and dropped. Use `CheckAnnotations` for a document that does not live under an agent: it accepts only the project annotation, and refuses the agent one. Use `CheckAgentAnnotations` for one that does: it requires the project annotation to name `project` and the agent annotation to name `agent`, the handles from the route, and accepts nothing else. A module decides which of the two its kinds use, not which keys they accept: the keys are the contract's.
 
 ## Console UI
 
@@ -653,6 +659,7 @@ The contract follows the public proof of concept, [a5anka/amp-modular-poc](https
 | [A module's data plane as its own binary under `cmd/`](#the-observability-module) (`cmd/amp-observability`), linking only `pkg/` and the module's data-plane packages, kept out of `cmd/amp` and `cmd/amp-core` by a test | Span content never passes through amp-api, so a data plane can run in the customer's network. The PoC's precedent: `cmd/amp-eval-worker`, a workload binary outside the core. |
 | [The trial organization exists at `Activate`](#activate-and-the-runtime) | Lite is multi-organization and sets organizations up on first use; a module that seeds rows for the trial organization (the gateway's bundled gateway) needs it to exist before its routes are mounted. |
 | [Distribution default modules](#what-a-module-is) | A full install should run the AI Gateway without an operator step, as before it was a module, while `amp module disable` or `uninstall` still sticks across restarts; a reconciled default list would undo those on every boot. |
+| [Document metadata helpers](#document-metadata): `AnnotationProjectID`, `AnnotationAgent`, `ProjectOf`, `AgentOf`, `ProjectAnnotations`, `AgentAnnotations`, `CheckAnnotations`, `CheckAgentAnnotations` | The core and the modules share one document shape. The contract owns which annotations a document may carry and how an agent-scoped one is checked, so every module refuses the same keys and reports the same errors. |
 | [Core capabilities](#capabilities) (`identity.directory/v1`) | A module reaches a core service through a versioned contract instead of a core import. The proof of concept has only module-to-module capabilities. |
 
 ### Differences in shape or rules

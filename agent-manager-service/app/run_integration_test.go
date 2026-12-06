@@ -54,21 +54,20 @@ func freeTCPPort(t *testing.T) int {
 	return l.Addr().(*net.TCPAddr).Port
 }
 
-// A run that only migrates, or only waits for another process's migrations,
-// returns without starting anything once the schema is current.
+// A run without the server returns once the schema is current: migrated on
+// SQLite, left as it is on PostgreSQL, where the test database is provisioned.
 func TestRunWithoutServerReturnsOnceTheSchemaIsCurrent(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		Run(unsupported.NewProvider(), Options{Migrate: true})
-		Run(unsupported.NewProvider(), Options{WaitForMigrations: true})
+		Run(unsupported.NewProvider(), Options{})
 	}()
 	select {
 	case <-done:
 	case <-time.After(2 * time.Minute):
 		t.Fatal("Run did not return")
 	}
-	require.NoError(t, waitForModuleSchema(context.Background(), modhost.New(db.GetDB(), config.GetConfig().Database.Driver, slog.Default())))
+	require.NoError(t, modhost.New(db.GetDB(), config.GetConfig().Database.Driver, slog.Default()).CheckSchema(context.Background()))
 }
 
 // The server boots from configuration alone: it creates the configured
@@ -117,8 +116,7 @@ func TestRunServesAndShutsDownOnSignal(t *testing.T) {
 	)
 	type decoratedKey struct{}
 	opts := Options{
-		Server:  true,
-		Migrate: true,
+		Server: true,
 		BackgroundContextDecorator: func(ctx context.Context) context.Context {
 			return context.WithValue(ctx, decoratedKey{}, true)
 		},

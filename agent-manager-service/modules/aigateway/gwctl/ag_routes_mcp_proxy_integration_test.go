@@ -50,12 +50,12 @@ func TestAGRoutesMCPProxyLifecycle(t *testing.T) {
 	require.NotNil(t, created.Spec.Endpoints[0].Security, "the default security is applied")
 	assert.True(t, *created.Spec.Endpoints[0].Security.ApiKey.Enabled)
 
-	assert.Equal(t, []string{gw.UUID.String()}, created.Spec.Endpoints[0].Gateways, "the create answers with the placement")
+	assert.Equal(t, []string{gw.Name}, created.Spec.Endpoints[0].Gateways, "the create answers with the placement, by handle")
 	require.NotNil(t, created.Status)
 	require.Len(t, created.Status.Gateways, 1)
 
 	got := expectInto[gwspec.McpProxyDocument](t, a.do(http.MethodGet, "/mcp-proxies/weather", nil), http.StatusOK)
-	assert.Equal(t, []string{gw.UUID.String()}, got.Spec.Endpoints[0].Gateways, "the endpoint is placed on the named gateway")
+	assert.Equal(t, []string{gw.Name}, got.Spec.Endpoints[0].Gateways, "the endpoint is placed on the named gateway")
 	require.NotNil(t, got.Status)
 	require.Len(t, got.Status.Gateways, 1)
 	placed := got.Status.Gateways[0]
@@ -97,7 +97,8 @@ func TestAGRoutesMCPProxyLifecycle(t *testing.T) {
 func TestAGRoutesMCPProxyMovesAnEndpointBetweenGateways(t *testing.T) {
 	a, _ := agSetup(t)
 	first := agGatewayIn(t, a, a.defaultEnv().String())
-	second := gwtest.GatewayIn(t, a.db, a.org, gwmodels.GatewayRoleEgress, a.defaultEnv()).UUID.String()
+	secondGateway := gwtest.GatewayIn(t, a.db, a.org, gwmodels.GatewayRoleEgress, a.defaultEnv())
+	second := secondGateway.Name
 	expect(t, a.do(http.MethodPost, "/mcp-proxies", agMCPProxyBody("mover", first)), http.StatusCreated)
 
 	rec := a.do(http.MethodPut, "/mcp-proxies/mover", agMCPProxyBody("mover", second))
@@ -115,7 +116,7 @@ func TestAGRoutesMCPProxyMovesAnEndpointBetweenGateways(t *testing.T) {
 	assert.Equal(t, []string{second}, moved.Spec.Endpoints[0].Gateways)
 	require.NotNil(t, moved.Status)
 	require.Len(t, moved.Status.Gateways, 1)
-	assert.Equal(t, second, moved.Status.Gateways[0].GatewayId)
+	assert.Equal(t, secondGateway.UUID.String(), moved.Status.Gateways[0].GatewayId)
 
 	rec = a.do(http.MethodPost, "/mcp-proxies", agMCPProxyBody("unplaced"))
 	require.Equal(t, http.StatusBadRequest, rec.Code, "a create places every endpoint: %s", rec.Body.String())
@@ -150,11 +151,11 @@ func TestAGRoutesMCPProxyCreateRejectsBadRequests(t *testing.T) {
 		{"no upstream url", withEndpoint(func(ep map[string]any) { ep["upstream"] = map[string]any{} }), http.StatusBadRequest, "Bad request", "missing an upstream url"},
 		{"no gateways", withEndpoint(func(ep map[string]any) { delete(ep, "gateways") }), http.StatusBadRequest, "Bad request", "at least one gateway"},
 		{
-			"invalid gateway id", withEndpoint(func(ep map[string]any) { ep["gateways"] = []any{"not-a-uuid"} }),
-			http.StatusBadRequest, "Bad request", "invalid gateway id",
+			"gateway named by UUID", withEndpoint(func(ep map[string]any) { ep["gateways"] = []any{"6f1c2f64-3f7e-4a52-9c1d-0b7a8e2d4c99"} }),
+			http.StatusBadRequest, "Bad request", "not its UUID",
 		},
 		{
-			"unknown gateway", withEndpoint(func(ep map[string]any) { ep["gateways"] = []any{"6f1c2f64-3f7e-4a52-9c1d-0b7a8e2d4c99"} }),
+			"unknown gateway", withEndpoint(func(ep map[string]any) { ep["gateways"] = []any{"no-such-gateway"} }),
 			http.StatusBadRequest, "Bad request", "not found",
 		},
 		{"already exists", agMCPProxyBody("taken", gatewayID), http.StatusConflict, `MCP proxy "taken" already exists`, ""},
