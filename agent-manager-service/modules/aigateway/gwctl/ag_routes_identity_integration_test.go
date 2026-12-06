@@ -490,7 +490,7 @@ func TestAGRoutesAgentIdentityRoleRejections(t *testing.T) {
 	other := uuid.New()
 	dbtest.EnvironmentWithID(t, a.db, a.org, other)
 	otherGateway := gwtest.GatewayIn(t, a.db, a.org, gwmodels.GatewayRoleBoth, other)
-	expect(t, a.do(http.MethodPost, "/mcp-proxies", agMCPProxyBody("undeployed", otherGateway.UUID.String())), http.StatusCreated)
+	expect(t, a.do(http.MethodPost, "/mcp-proxies", agMCPProxyBody("undeployed", otherGateway.Name)), http.StatusCreated)
 	expect(t, a.do(http.MethodPost, "/mcp-proxies/undeployed/scopes", agScopeDoc("read", nil)), http.StatusCreated)
 	d := agUseDirectory(t)
 	roles := agIdentityBase + "/roles"

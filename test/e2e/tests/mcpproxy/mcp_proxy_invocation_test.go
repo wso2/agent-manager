@@ -41,11 +41,11 @@ import (
 
 var _ = Describe("MCP Proxy with External Agent and Policy Enforcement", Label("mcp-proxy", "external-agent"), Ordered, func() {
 	var (
-		suffix      string
-		agentName   string
-		proxyID     string
-		gatewayUUID string
-		envUUID     string
+		suffix        string
+		agentName     string
+		proxyID       string
+		gatewayHandle string
+		envUUID       string
 
 		proxyURL    string
 		proxyAPIKey string
@@ -80,8 +80,8 @@ var _ = Describe("MCP Proxy with External Agent and Policy Enforcement", Label("
 	})
 
 	It("should have a running AI gateway", func() {
-		gatewayUUID, envUUID = gateway.WaitForActiveGatewayForEnvWithEnvUUID(Client, Cfg.DefaultOrg, Cfg.DefaultEnv, 3*time.Minute)
-		Expect(gatewayUUID).NotTo(BeEmpty())
+		_, gatewayHandle, envUUID = gateway.WaitForActiveGatewayRef(Client, Cfg.DefaultOrg, Cfg.DefaultEnv, 3*time.Minute)
+		Expect(gatewayHandle).NotTo(BeEmpty())
 		Expect(envUUID).NotTo(BeEmpty(), "expected an environment UUID for %s", Cfg.DefaultEnv)
 	})
 
@@ -109,7 +109,7 @@ var _ = Describe("MCP Proxy with External Agent and Policy Enforcement", Label("
 								In:      "header",
 							},
 						},
-						Gateways: []string{gatewayUUID},
+						Gateways: []string{gatewayHandle},
 					},
 				},
 			})

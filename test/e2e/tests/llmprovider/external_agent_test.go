@@ -44,6 +44,7 @@ var _ = Describe("LLM provider configured for an external agent:", Label("llm-pr
 		suffix    string
 
 		gatewayUUID   string
+		gatewayHandle string
 		providerID    string
 		providerUUID  string
 		proxyUUID     string
@@ -69,7 +70,7 @@ var _ = Describe("LLM provider configured for an external agent:", Label("llm-pr
 	})
 
 	It("finds an active AI gateway for the default environment", func() {
-		gatewayUUID = gateway.WaitForActiveGatewayForEnv(Client, Cfg.DefaultOrg, Cfg.DefaultEnv, 3*time.Minute)
+		gatewayUUID, gatewayHandle, _ = gateway.WaitForActiveGatewayRef(Client, Cfg.DefaultOrg, Cfg.DefaultEnv, 3*time.Minute)
 	})
 
 	It("creates an OpenAI-backed LLM provider from the built-in template", func() {
@@ -122,7 +123,7 @@ var _ = Describe("LLM provider configured for an external agent:", Label("llm-pr
 					Mode:       "allow_all",
 					Exceptions: []string{},
 				},
-				Gateways: []string{gatewayUUID},
+				Gateways: []string{gatewayHandle},
 			})
 		providerUUID = prov.Metadata.UID
 		Expect(providerUUID).NotTo(BeEmpty())

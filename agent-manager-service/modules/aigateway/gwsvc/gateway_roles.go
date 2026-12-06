@@ -296,8 +296,7 @@ func validateEgressPlacement(
 	repo gwrepo.GatewayRepository, gateway *gwmodels.Gateway, existingDeployments []string,
 ) error {
 	if !gateway.IsEgressCapable() {
-		return fmt.Errorf("%w: gateway %s (%s) is designated for ingress only",
-			errInvalidEgressGateway, gateway.Name, gateway.UUID)
+		return fmt.Errorf("%w: gateway %q is designated for ingress only", errInvalidEgressGateway, gateway.Name)
 	}
 	if len(existingDeployments) == 0 {
 		return nil
@@ -320,12 +319,22 @@ func validateEgressPlacement(
 		}
 		for _, m := range existingEnvs {
 			if _, clash := targetEnvSet[m.EnvironmentUUID.String()]; clash {
-				return fmt.Errorf("%w: already deployed to gateway %s in environment %s",
-					errPlacementFixed, existingID, m.EnvironmentUUID)
+				return fmt.Errorf("%w: already deployed to gateway %q, which belongs to the same environment as gateway %q",
+					errPlacementFixed, gatewayLabel(repo, existingID), gateway.Name)
 			}
 		}
 	}
 	return nil
+}
+
+// gatewayLabel is the gateway's handle for an error message, so the message names the entry the caller wrote in
+// spec.gateways. It falls back to the UUID when the gateway can't be read: the message still has to be returned.
+func gatewayLabel(repo gwrepo.GatewayRepository, gatewayID string) string {
+	gateway, err := normalizeGatewayLookup(repo.GetByUUID(gatewayID))
+	if err != nil || gateway == nil {
+		return gatewayID
+	}
+	return gateway.Name
 }
 
 // describeGateways renders "name (uuid), name (uuid)" for error messages.

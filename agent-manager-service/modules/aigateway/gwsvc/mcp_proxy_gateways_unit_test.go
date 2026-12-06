@@ -27,6 +27,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwerr"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo/gwrepomocks"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
@@ -39,6 +40,14 @@ func gatewaysInEnvs(envsOf map[*gwmodels.Gateway][]string) *gwrepomocks.GatewayR
 		byUUID[gw.UUID.String()] = gw
 	}
 	return &gwrepomocks.GatewayRepositoryMock{
+		GetByNameAndOrgIDFunc: func(name, ouID string) (*gwmodels.Gateway, error) {
+			for _, gw := range byUUID {
+				if gw.Name == name && gw.OUID == ouID {
+					return gw, nil
+				}
+			}
+			return nil, gwerr.ErrGatewayNotFound
+		},
 		GetByUUIDFunc: func(id string) (*gwmodels.Gateway, error) {
 			if gw, ok := byUUID[id]; ok {
 				return gw, nil
@@ -79,8 +88,8 @@ func TestResolveMCPEndpointGateways_DerivesTheEnvironmentFromTheGateway(t *testi
 	prod := orgGateway(t, gwmodels.GatewayRoleBoth)
 	svc := &MCPProxyService{gatewayRepo: gatewaysInEnvs(map[*gwmodels.Gateway][]string{dev: {devEnv}, prod: {prodEnv}})}
 
-	first := endpointOnGateways(dev.UUID.String())
-	second := endpointOnGateways(prod.UUID.String())
+	first := endpointOnGateways(dev.Name)
+	second := endpointOnGateways(prod.Name)
 	second.ID = "secondary"
 	endpoints := []gwmodels.MCPProxyEndpointDTO{first, second}
 
@@ -114,7 +123,7 @@ func TestResolveMCPEndpointGateways_Refusals(t *testing.T) {
 		e.ID = "secondary"
 		return e
 	}
-	withEnvironment := named(egress.UUID.String())
+	withEnvironment := named(egress.Name)
 	withEnvironment.Environments = []gwmodels.MCPEndpointEnvironmentDTO{{EnvironmentUUID: env}}
 
 	tests := []struct {
@@ -123,15 +132,16 @@ func TestResolveMCPEndpointGateways_Refusals(t *testing.T) {
 		contains  string
 	}{
 		{"no gateway", []gwmodels.MCPProxyEndpointDTO{named()}, "must list at least one gateway"},
-		{"not a uuid", []gwmodels.MCPProxyEndpointDTO{named("gw-1")}, "invalid gateway id"},
-		{"unknown", []gwmodels.MCPProxyEndpointDTO{named(uuid.NewString())}, "not found"},
-		{"another organization's", []gwmodels.MCPProxyEndpointDTO{named(foreign.UUID.String())}, "not found"},
-		{"ingress only", []gwmodels.MCPProxyEndpointDTO{named(ingress.UUID.String())}, "ingress only"},
-		{"in no environment", []gwmodels.MCPProxyEndpointDTO{named(unassigned.UUID.String())}, "not assigned to an environment"},
-		{"in two environments", []gwmodels.MCPProxyEndpointDTO{named(shared.UUID.String())}, "more than one environment"},
-		{"twice in one endpoint", []gwmodels.MCPProxyEndpointDTO{named(egress.UUID.String(), egress.UUID.String())}, "more than once"},
-		{"under two endpoints", []gwmodels.MCPProxyEndpointDTO{named(egress.UUID.String()), secondary(egress.UUID.String())}, "carries one endpoint"},
-		{"two of one environment", []gwmodels.MCPProxyEndpointDTO{named(egress.UUID.String()), secondary(sibling.UUID.String())}, "same environment"},
+		{"a uuid instead of the handle", []gwmodels.MCPProxyEndpointDTO{named(egress.UUID.String())}, "not its UUID"},
+		{"an empty handle", []gwmodels.MCPProxyEndpointDTO{named(" ")}, "handle is empty"},
+		{"unknown", []gwmodels.MCPProxyEndpointDTO{named("no-such-gw")}, "not found"},
+		{"another organization's", []gwmodels.MCPProxyEndpointDTO{named(foreign.Name)}, "not found"},
+		{"ingress only", []gwmodels.MCPProxyEndpointDTO{named(ingress.Name)}, "ingress only"},
+		{"in no environment", []gwmodels.MCPProxyEndpointDTO{named(unassigned.Name)}, "not assigned to an environment"},
+		{"in two environments", []gwmodels.MCPProxyEndpointDTO{named(shared.Name)}, "more than one environment"},
+		{"twice in one endpoint", []gwmodels.MCPProxyEndpointDTO{named(egress.Name, egress.Name)}, "more than once"},
+		{"under two endpoints", []gwmodels.MCPProxyEndpointDTO{named(egress.Name), secondary(egress.Name)}, "carries one endpoint"},
+		{"two of one environment", []gwmodels.MCPProxyEndpointDTO{named(egress.Name), secondary(sibling.Name)}, "same environment"},
 		{"an environment named", []gwmodels.MCPProxyEndpointDTO{withEnvironment}, "environments are not accepted"},
 	}
 	for _, tc := range tests {
@@ -201,7 +211,7 @@ func TestReportMCPPlacement(t *testing.T) {
 
 	require.NoError(t, svc.reportMCPPlacement(context.Background(), "org1", proxy, dto))
 
-	assert.Equal(t, []string{dev.UUID.String()}, dto.Endpoints[0].Gateways)
+	assert.Equal(t, []string{dev.Name}, dto.Endpoints[0].Gateways, "spec.endpoints[].gateways reads back as handles")
 	assert.Empty(t, dto.Endpoints[1].Gateways, "an endpoint being undeployed is placed nowhere")
 	assert.Equal(t, gwmodels.MCPDeploymentStatusDeployed, dto.Endpoints[0].Environments[0].DeploymentStatus)
 	assert.Equal(t, gwmodels.MCPDeploymentStatusUndeploying, dto.Endpoints[1].Environments[0].DeploymentStatus)
@@ -271,9 +281,9 @@ func TestReportWrittenMCPPlacement_ReadFailureReportsTheRequestedGateways(t *tes
 	}
 	proxy, dto := placedProxy(uuid.NewString())
 
-	svc.reportWrittenMCPPlacement(context.Background(), "org1", proxy, dto, []gwmodels.MCPProxyEndpointDTO{endpointOnGateways(gw.UUID.String())})
+	svc.reportWrittenMCPPlacement(context.Background(), "org1", proxy, dto, []gwmodels.MCPProxyEndpointDTO{endpointOnGateways(gw.Name)})
 
-	assert.Equal(t, []string{gw.UUID.String()}, dto.Endpoints[0].Gateways)
-	assert.Equal(t, []string{gw.UUID.String()}, dto.Gateways)
+	assert.Equal(t, []string{gw.Name}, dto.Endpoints[0].Gateways)
+	assert.Equal(t, []string{gw.Name}, dto.Gateways)
 	assert.Nil(t, dto.Placement, "status.gateways is left out, not reported as empty")
 }

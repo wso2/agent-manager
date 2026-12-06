@@ -138,7 +138,7 @@ func TestMCPProxyUpdate_ReAddingAnAgentBoundEnvironmentOnSelfHostedIsRefused(t *
 	f.agentBoundIn(testMCPEnvUUID)
 	f.agentReferences()
 
-	err := f.update(f.selfHosted.UUID.String())
+	err := f.update(f.selfHosted.Name)
 
 	require.ErrorIs(t, err, httpx.ErrInvalidInput)
 	assert.ErrorContains(t, err, testMCPEnvUUID)
@@ -151,7 +151,7 @@ func TestMCPProxyUpdate_AgentReferenceWithoutMappingsRefusesSelfHosted(t *testin
 	f := newAgentPlacementFixture(t)
 	f.agentReferences()
 
-	err := f.update(f.selfHosted.UUID.String())
+	err := f.update(f.selfHosted.Name)
 
 	require.ErrorIs(t, err, httpx.ErrInvalidInput)
 	assert.ErrorContains(t, err, testMCPEnvUUID)
