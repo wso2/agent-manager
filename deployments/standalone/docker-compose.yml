@@ -55,9 +55,13 @@ services:
       MODULE_AI_GATEWAY_THUNDER_JWKS_URL: http://thunder:${THUNDER_PORT:-8080}/oauth2/jwks
       MODULE_AI_GATEWAY_HOST: ${GATEWAY_HOST:-default-default.gateway.localhost}
       MODULE_AI_GATEWAY_FILE_OWNER: "10001:10001"
-      # The gateway controller's workload credential, in a volume only it
-      # mounts; its id and secret hash go next to the registration token.
+      # The gateway controller's workload credential and policy xDS server
+      # key, in a volume only it mounts; the credential's id and secret hash
+      # go next to the registration token.
       MODULE_AI_GATEWAY_WORKLOAD_CREDENTIAL_DIR: /out/gateway-credential
+      # The policy engine's policy xDS client key, in a volume only
+      # gateway-runtime mounts.
+      MODULE_AI_GATEWAY_RUNTIME_KEY_DIR: /out/gateway-runtime-key
       THUNDER_FILE_OWNER: "10001:10001"
       AMP_FILE_OWNER: "1000:1000"
     volumes:
@@ -67,6 +71,7 @@ services:
       - thunder-config:/out/thunder
       - gateway-config:/out/gateway
       - gateway-credential:/out/gateway-credential
+      - gateway-runtime-key:/out/gateway-runtime-key
       - fileauth-config:/out/fileauth
     networks: [amp]
 
@@ -172,9 +177,11 @@ services:
     restart: unless-stopped
 
   # --- AI Gateway -----------------------------------------------------------------
-  # Uses config.toml from amp-init and connects to amp-api with the registration
-  # token amp-api registered at startup; amp-api pushes its APIs over that
-  # connection.
+  # Uses config.toml from amp-init: the controller heartbeats to amp-api with
+  # its workload credential and connects where the answer says; amp-api pushes
+  # its APIs over that connection. gateway-runtime's policy engine reaches the
+  # controller's policy xDS over mutual TLS with the certificates amp-init
+  # wrote.
   gateway-controller:
     image: ${GATEWAY_CONTROLLER_IMAGE:-ghcr.io/wso2/api-platform/gateway-controller:2026.09.24}
     command: ["-config", "/amp/gw/config.toml"]
@@ -204,6 +211,7 @@ services:
       ROUTER_ADMIN_ENABLED: "false"
     volumes:
       - gateway-config:/amp/gw:ro
+      - gateway-runtime-key:/amp/gw-runtime-key:ro
       - ./gateway/model_prices.json:/etc/policy-engine/llm-pricing/model_prices.json:ro
     depends_on:
       gateway-controller:
@@ -227,6 +235,7 @@ volumes:
   amp-shared-secrets:
   gateway-config:
   gateway-credential:
+  gateway-runtime-key:
   gateway-data:
   fileauth-config:
 

@@ -18,7 +18,10 @@ package gwinit
 
 import (
 	"crypto/sha256"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/hex"
+	"encoding/pem"
 	"os"
 	"path/filepath"
 	"strings"
@@ -55,6 +58,7 @@ func TestWriteGatewayKeepsGeneratedMaterial(t *testing.T) {
 	for _, want := range []string{
 		`token = "` + token + `"`, `host = "amp-api:9243"`, "listener_port = 19080", `gatewayhost = "default-default.gateway.localhost"`,
 		"[tracing]\nenabled = false\n", "send_workload_token = false",
+		"[controller.policy_server.tls]\nenabled = false\n", "[policy_engine.xds.tls]\nenabled = false\n",
 	} {
 		if !strings.Contains(conf, want) {
 			t.Errorf("config.toml lacks %q", want)
@@ -165,7 +169,7 @@ func readFile(t *testing.T, path string) string {
 func TestWriteGatewayWorkloadCredential(t *testing.T) {
 	dir, credDir := t.TempDir(), filepath.Join(t.TempDir(), "credential")
 	cfg := gatewayConfig()
-	cfg.CredentialDir = credDir
+	cfg.CredentialDir, cfg.RuntimeKeyDir = credDir, filepath.Join(t.TempDir(), "runtime-key")
 	if err := WriteGateway(cfg, dir); err != nil {
 		t.Fatal(err)
 	}
@@ -210,7 +214,7 @@ func TestWriteGatewayWorkloadCredential(t *testing.T) {
 func TestWriteGatewayWorkloadModeTracesInRuntimeOnly(t *testing.T) {
 	dir := t.TempDir()
 	cfg := gatewayConfig()
-	cfg.CredentialDir = filepath.Join(t.TempDir(), "credential")
+	cfg.CredentialDir, cfg.RuntimeKeyDir = filepath.Join(t.TempDir(), "credential"), filepath.Join(t.TempDir(), "runtime-key")
 	if err := WriteGateway(cfg, dir); err != nil {
 		t.Fatal(err)
 	}
@@ -222,6 +226,15 @@ func TestWriteGatewayWorkloadModeTracesInRuntimeOnly(t *testing.T) {
 		"[tracing]\nenabled = false\n", `endpoint = "otel-collector:4319"`, "insecure = true\nsampling_rate = 1.0\n",
 		`span_annotations = ["agent-manager/project-uid", "agent-manager/agent-uid", "agent-manager/environment-uid"]`,
 		"send_workload_token = true",
+		"[controller.policy_server.tls]\n# Mutual TLS", "enabled = true\n" +
+			`cert_file = "/amp/gw/policy-xds/server.crt"` + "\n" +
+			`key_file = "/amp/gw-credential/policy-xds-server.key"` + "\n" +
+			`client_ca_file = "/amp/gw/policy-xds/ca.crt"` + "\n" +
+			`allowed_client_identities = ["spiffe://amp/gateway-runtime/policy-engine"]` + "\n",
+		"[policy_engine.xds.tls]\nenabled = true\n" +
+			`cert_path = "/amp/gw/policy-xds/client.crt"` + "\n" +
+			`key_path = "/amp/gw-runtime-key/policy-xds-client.key"` + "\n" +
+			`ca_path = "/amp/gw/policy-xds/ca.crt"` + "\n",
 	} {
 		if !strings.Contains(conf, want) {
 			t.Errorf("config.toml lacks %q", want)
@@ -239,4 +252,110 @@ func TestWriteGatewayWorkloadModeTracesInRuntimeOnly(t *testing.T) {
 	if info, err := os.Stat(runtimePath); err != nil || info.Mode().Perm() != 0o600 {
 		t.Fatalf("gateway-runtime.toml mode: %v, %v", info, err)
 	}
+}
+
+// The policy xDS link's CA signs a server certificate for gateway-controller and a client certificate for
+// the policy engine's identity; the CA key is never written, each key sits only in its owner's directory,
+// and the files are kept on a rerun and all replaced when one is missing.
+func TestWriteGatewayPolicyXDSCertificates(t *testing.T) {
+	dir, credDir, keyDir := t.TempDir(), t.TempDir(), t.TempDir()
+	cfg := gatewayConfig()
+	cfg.CredentialDir, cfg.RuntimeKeyDir = credDir, keyDir
+	if err := WriteGateway(cfg, dir); err != nil {
+		t.Fatal(err)
+	}
+	ca := parseCert(t, readFile(t, filepath.Join(dir, PolicyXDSCAFile)))
+	if !ca.IsCA {
+		t.Fatal("the policy xDS CA certificate is not a CA")
+	}
+	roots := x509.NewCertPool()
+	roots.AddCert(ca)
+	serverPEM, serverKey := readFile(t, filepath.Join(dir, PolicyXDSServerCertFile)), readFile(t, filepath.Join(credDir, PolicyXDSServerKeyFile))
+	clientPEM, clientKey := readFile(t, filepath.Join(dir, PolicyXDSClientCertFile)), readFile(t, filepath.Join(keyDir, PolicyXDSClientKeyFile))
+	server, client := parseCert(t, serverPEM), parseCert(t, clientPEM)
+	serverAuth := x509.VerifyOptions{Roots: roots, DNSName: "gateway-controller", KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}}
+	clientAuth := x509.VerifyOptions{Roots: roots, KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}}
+	if _, err := server.Verify(serverAuth); err != nil {
+		t.Errorf("server certificate: %v", err)
+	}
+	if _, err := client.Verify(clientAuth); err != nil {
+		t.Errorf("client certificate: %v", err)
+	}
+	if len(client.URIs) == 0 || client.URIs[0].String() != PolicyEngineIdentity {
+		t.Errorf("client certificate's first URI SAN = %v, want %s", client.URIs, PolicyEngineIdentity)
+	}
+	if _, err := server.Verify(clientAuth); err == nil {
+		t.Error("the server certificate is accepted as a client certificate")
+	}
+	for name, pair := range map[string][2]string{"server": {serverPEM, serverKey}, "client": {clientPEM, clientKey}} {
+		if _, err := tls.X509KeyPair([]byte(pair[0]), []byte(pair[1])); err != nil {
+			t.Errorf("%s key does not match its certificate: %v", name, err)
+		}
+	}
+	for _, path := range []string{filepath.Join(credDir, PolicyXDSServerKeyFile), filepath.Join(keyDir, PolicyXDSClientKeyFile)} {
+		if info, err := os.Stat(path); err != nil || info.Mode().Perm() != 0o600 {
+			t.Errorf("%s mode: %v, %v", path, info, err)
+		}
+	}
+	// Only the listener key and the two leaf keys exist, each where its owner reads it.
+	var keys []string
+	for _, root := range []string{dir, credDir, keyDir} {
+		_ = filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
+			if err == nil && !d.IsDir() && strings.Contains(readFile(t, path), "PRIVATE KEY") {
+				keys = append(keys, path)
+			}
+			return nil
+		})
+	}
+	want := []string{filepath.Join(dir, gatewayKeyFile), filepath.Join(credDir, PolicyXDSServerKeyFile), filepath.Join(keyDir, PolicyXDSClientKeyFile)}
+	if strings.Join(keys, " ") != strings.Join(want, " ") {
+		t.Errorf("private keys written: %v, want %v", keys, want)
+	}
+
+	if err := WriteGateway(cfg, dir); err != nil {
+		t.Fatal(err)
+	}
+	if readFile(t, filepath.Join(dir, PolicyXDSServerCertFile)) != serverPEM || readFile(t, filepath.Join(keyDir, PolicyXDSClientKeyFile)) != clientKey {
+		t.Error("a rerun replaced the policy xDS certificates")
+	}
+	if err := os.Remove(filepath.Join(keyDir, PolicyXDSClientKeyFile)); err != nil {
+		t.Fatal(err)
+	}
+	if err := WriteGateway(cfg, dir); err != nil {
+		t.Fatal(err)
+	}
+	if readFile(t, filepath.Join(dir, PolicyXDSCAFile)) == string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: ca.Raw})) ||
+		readFile(t, filepath.Join(credDir, PolicyXDSServerKeyFile)) == serverKey {
+		t.Error("a missing key did not replace the CA and both certificates")
+	}
+}
+
+func TestLoadGatewayConfigCredentialAndRuntimeKeyDirsGoTogether(t *testing.T) {
+	base := map[string]string{
+		"CONTROLPLANE_HOST": "amp-api:9243", "ADMIN_PASSWORD": "pw", "AMP_JWKS_URL": "http://a/jwks", "HOST": "gw.localhost",
+	}
+	for _, only := range []string{"WORKLOAD_CREDENTIAL_DIR", "RUNTIME_KEY_DIR"} {
+		_, err := LoadGatewayConfig(func(k string) string {
+			if k == only {
+				return "/out/dir"
+			}
+			return base[k]
+		})
+		if err == nil || !strings.Contains(err.Error(), "must be set together") {
+			t.Errorf("only %s set: err = %v", only, err)
+		}
+	}
+}
+
+func parseCert(t *testing.T, data string) *x509.Certificate {
+	t.Helper()
+	block, _ := pem.Decode([]byte(data))
+	if block == nil {
+		t.Fatal("no PEM block")
+	}
+	cert, err := x509.ParseCertificate(block.Bytes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return cert
 }

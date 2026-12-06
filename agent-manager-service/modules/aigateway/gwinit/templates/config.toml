@@ -19,9 +19,19 @@ mutex_profile_fraction = 0
 [controller.policy_server]
 port = 18001
 [controller.policy_server.tls]
+{{- if .CredentialDir }}
+# Mutual TLS: the policy xDS link carries the workload token, so only the
+# policy engine's certificate may connect.
+enabled = true
+cert_file = "/amp/gw/policy-xds/server.crt"
+key_file = "/amp/gw-credential/policy-xds-server.key"
+client_ca_file = "/amp/gw/policy-xds/ca.crt"
+allowed_client_identities = ["spiffe://amp/gateway-runtime/policy-engine"]
+{{- else }}
 enabled = false
 cert_file = "./certs/server.crt"
 key_file = "./certs/server.key"
+{{- end }}
 [controller.storage]
 type = "sqlite"
 [controller.storage.sqlite]
@@ -167,7 +177,14 @@ request_timeout = "5s"
 initial_reconnect_delay = "1s"
 max_reconnect_delay = "60s"
 [policy_engine.xds.tls]
+{{- if .CredentialDir }}
+enabled = true
+cert_path = "/amp/gw/policy-xds/client.crt"
+key_path = "/amp/gw-runtime-key/policy-xds-client.key"
+ca_path = "/amp/gw/policy-xds/ca.crt"
+{{- else }}
 enabled = false
+{{- end }}
 [policy_engine.file_config]
 path = ""
 [policy_engine.logging]

@@ -283,7 +283,8 @@ modules:
 | `host` | `MODULE_AI_GATEWAY_HOST` |  | amp init: the gateway's public host name, for MCP auth metadata and its listener certificate. |
 | `listener_port` | `MODULE_AI_GATEWAY_LISTENER_PORT` | `19080` | amp init: the gateway's listener port. |
 | `file_owner` | `MODULE_AI_GATEWAY_FILE_OWNER` |  | amp init: uid:gid the gateway's files are given. |
-| `workload_credential_dir` | `MODULE_AI_GATEWAY_WORKLOAD_CREDENTIAL_DIR` |  | amp init: a directory only the gateway controller mounts, where its workload credential is created once and kept; its id and secret hash go in the gateway directory as workload-credential.sha256. Empty writes none. |
+| `workload_credential_dir` | `MODULE_AI_GATEWAY_WORKLOAD_CREDENTIAL_DIR` |  | amp init: a directory only the gateway controller mounts, where its workload credential and policy xDS server key are created once and kept; its id and secret hash go in the gateway directory as workload-credential.sha256. Set, the controller connects in workload mode over policy xDS mutual TLS. Empty writes none. |
+| `runtime_key_dir` | `MODULE_AI_GATEWAY_RUNTIME_KEY_DIR` |  | amp init: a directory only gateway-runtime mounts, where its policy engine's policy xDS client key is created once and kept. Set together with WORKLOAD_CREDENTIAL_DIR. |
 
 ## Module: ai-hub
 

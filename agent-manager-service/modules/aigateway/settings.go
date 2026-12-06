@@ -60,5 +60,6 @@ var settings = []modkit.Setting{
 	{Key: "HOST", Description: "amp init: the gateway's public host name, for MCP auth metadata and its listener certificate."},
 	{Key: "LISTENER_PORT", Default: "19080", Description: "amp init: the gateway's listener port."},
 	{Key: "FILE_OWNER", Description: "amp init: uid:gid the gateway's files are given."},
-	{Key: "WORKLOAD_CREDENTIAL_DIR", Description: "amp init: a directory only the gateway controller mounts, where its workload credential is created once and kept; its id and secret hash go in the gateway directory as workload-credential.sha256. Empty writes none."},
+	{Key: "WORKLOAD_CREDENTIAL_DIR", Description: "amp init: a directory only the gateway controller mounts, where its workload credential and policy xDS server key are created once and kept; its id and secret hash go in the gateway directory as workload-credential.sha256. Set, the controller connects in workload mode over policy xDS mutual TLS. Empty writes none."},
+	{Key: "RUNTIME_KEY_DIR", Description: "amp init: a directory only gateway-runtime mounts, where its policy engine's policy xDS client key is created once and kept. Set together with WORKLOAD_CREDENTIAL_DIR."},
 }
