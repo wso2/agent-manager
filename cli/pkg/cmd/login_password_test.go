@@ -187,6 +187,80 @@ func TestLogin_UsernameSwitchesStoredOAuthInstanceToFileLogin(t *testing.T) {
 	}
 }
 
+// A file-mode instance later switched to an identity provider: a bare `amctl login`
+// reuses the stored username and gets the 404. The hint must not say to drop
+// --username (none was given); it names the --url login that skips the stored one.
+func TestLogin_StoredUsernameOnIdPInstancePointsAtURLLogin(t *testing.T) {
+	h, out := jsonHarness(t, map[string]config.Instance{
+		"local": {URL: "http://localhost:9000", TokenURL: "http://localhost:9000/auth/login", Auth: config.AuthConfig{
+			GrantType: auth.GrantPassword, Username: "admin",
+		}},
+	}, "local")
+	h.opts.PasswordStdin = true
+	stdin(h).WriteString("s3cret\n")
+	h.opts.Authenticate = func(context.Context, auth.LoginOptions) (*config.Instance, error) {
+		return nil, auth.ErrFileLoginDisabled
+	}
+
+	if err := runLogin(context.Background(), h.opts); err == nil {
+		t.Fatal("expected an error")
+	}
+	if got := errorCode(t, out.String()); got != clierr.FeatureUnavailable {
+		t.Errorf("code = %s, want %s", got, clierr.FeatureUnavailable)
+	}
+	msg := out.String()
+	if !strings.Contains(msg, "amctl login --name local --url http://localhost:9000") {
+		t.Errorf("output %q should name the --url login for this instance", msg)
+	}
+	if strings.Contains(msg, "without --username") {
+		t.Errorf("output %q tells the user to drop a --username they did not pass", msg)
+	}
+}
+
+// Following that hint signs in through the identity provider: --url skips the
+// stored instance, so its username is not reused.
+func TestLogin_URLLoginSkipsStoredUsername(t *testing.T) {
+	h := newLoginHarness(t, map[string]config.Instance{
+		"local": {URL: "http://localhost:9000", Auth: config.AuthConfig{GrantType: auth.GrantPassword, Username: "admin"}},
+	}, "local")
+	h.opts.Name = "local"
+	h.opts.URL = "http://localhost:9000"
+
+	if err := runLogin(context.Background(), h.opts); err != nil {
+		t.Fatalf("runLogin: %v\n%s", err, h.stderr())
+	}
+	if h.got.Username != "" || h.got.Password != "" {
+		t.Errorf("got %+v, want an OAuth login", h.got)
+	}
+}
+
+// Closed stdin with --password-stdin is an empty password, reported like an empty
+// line rather than as an internal read error.
+func TestLogin_EmptyPasswordStdinIsAFlagError(t *testing.T) {
+	for name, input := range map[string]string{"no input": "", "empty line": "\n"} {
+		t.Run(name, func(t *testing.T) {
+			h, out := jsonHarness(t, nil, "")
+			h.opts.URL = "http://localhost:9000"
+			h.opts.Username = "admin"
+			h.opts.PasswordStdin = true
+			stdin(h).WriteString(input)
+
+			err := runLogin(context.Background(), h.opts)
+
+			var fe *cmdutil.FlagError
+			if !errors.As(err, &fe) {
+				t.Fatalf("err = %v, want a FlagError", err)
+			}
+			if !strings.Contains(out.String(), "password must not be empty") {
+				t.Errorf("output %q missing the empty-password message", out.String())
+			}
+			if h.got != nil {
+				t.Error("must not start authenticating")
+			}
+		})
+	}
+}
+
 func TestLogin_PasswordErrorsHaveTheirOwnCodes(t *testing.T) {
 	cases := []struct {
 		name     string

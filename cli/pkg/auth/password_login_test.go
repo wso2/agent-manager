@@ -112,6 +112,8 @@ func TestLogin_Password_Failures(t *testing.T) {
 	}{
 		{"wrong password", http.StatusUnauthorized, `{"message":"invalid username or password"}`, ErrInvalidCredentials, ""},
 		{"file login disabled", http.StatusNotFound, `{"message":"file-based login is not enabled on this deployment"}`, ErrFileLoginDisabled, ""},
+		{"plain-text 404 is a wrong URL", http.StatusNotFound, "404 page not found\n", nil, "check that --url"},
+		{"HTML 404 is a wrong URL", http.StatusNotFound, "<html><body>Not Found</body></html>", nil, "answered HTTP 404"},
 		{"server error carries message", http.StatusInternalServerError, `{"message":"failed to issue token"}`, nil, "HTTP 500: failed to issue token"},
 		{"server error without JSON", http.StatusBadGateway, "bad gateway", nil, "HTTP 502"},
 		{"no access token", http.StatusOK, `{"token_type":"Bearer"}`, nil, "no access_token"},
@@ -129,6 +131,9 @@ func TestLogin_Password_Failures(t *testing.T) {
 			}
 			if tc.wantErr != nil && !errors.Is(err, tc.wantErr) {
 				t.Errorf("err = %v, want %v", err, tc.wantErr)
+			}
+			if tc.wantErr == nil && errors.Is(err, ErrFileLoginDisabled) {
+				t.Errorf("err = %v; only the API's own 404 means file-based login is off", err)
 			}
 			if tc.wantMsg != "" && !strings.Contains(err.Error(), tc.wantMsg) {
 				t.Errorf("err = %q, want it to contain %q", err, tc.wantMsg)

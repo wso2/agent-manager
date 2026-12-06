@@ -60,7 +60,8 @@ const (
 var ErrInvalidCredentials = errors.New("invalid username or password")
 
 // ErrFileLoginDisabled is returned when the instance does not sign users in from
-// a file, so it answers /auth/login with 404; it uses an identity provider instead.
+// a file, so the API answers /auth/login with its own 404 error; it uses an
+// identity provider instead. A 404 without the API's error body is a wrong URL.
 var ErrFileLoginDisabled = errors.New("this instance does not have file-based login enabled; it signs in through an identity provider, so run 'amctl login' without --username")
 
 type LoginOptions struct {
@@ -249,8 +250,14 @@ func loginPassword(ctx context.Context, opts LoginOptions) (*config.Instance, er
 	switch {
 	case resp.StatusCode == http.StatusUnauthorized:
 		return nil, ErrInvalidCredentials
-	case resp.StatusCode == http.StatusNotFound:
+	case resp.StatusCode == http.StatusNotFound && serverMessage(raw) != "":
+		// The API itself answered: its /auth/login route exists, but file mode is off.
 		return nil, ErrFileLoginDisabled
+	case resp.StatusCode == http.StatusNotFound:
+		// No API error body, so nothing serves /auth/login there: a wrong --url (a path
+		// prefix, the console's port, a proxy that does not route it), not an IdP.
+		return nil, fmt.Errorf("login failed: %s answered HTTP 404; check that --url is the Agent Manager API's "+
+			"base URL (not the console's, and without a path)", loginURL)
 	case resp.StatusCode >= 300 && resp.StatusCode < 400:
 		return nil, fmt.Errorf("login failed: %s answered with a redirect (HTTP %d) to %q, which amctl does not follow "+
 			"with a password; log in with the instance's final URL", loginURL, resp.StatusCode, resp.Header.Get("Location"))

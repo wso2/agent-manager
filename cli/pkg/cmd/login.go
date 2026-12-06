@@ -20,6 +20,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"time"
@@ -72,6 +73,9 @@ type LoginOptions struct {
 	PasswordStdin bool
 	// ReadPassword prompts for the password without echoing it.
 	ReadPassword func(prompt string) (string, error)
+	// usernameFromStore records that Username came from the stored instance rather
+	// than --username, so a refusal can say how to sign in without it.
+	usernameFromStore bool
 
 	// Cloud targets Agent Manager on WSO2 Cloud instead of URL; Getenv is consulted for
 	// the gateway override (see the cloud package).
@@ -175,7 +179,7 @@ func runLogin(ctx context.Context, opts *LoginOptions) error {
 		OpenBrowser:  opts.OpenBrowser,
 	})
 	if err != nil {
-		return render.Error(opts.IO, scope, authError(err))
+		return render.Error(opts.IO, scope, authError(err, opts))
 	}
 	inst.AuthServer = opts.AuthServer
 	select {
@@ -259,6 +263,7 @@ func fillFromStoredInstance(opts *LoginOptions, cfg *config.Config) error {
 	oauthRequested := opts.ClientID != "" || opts.ClientSecret != "" || opts.AuthServer != ""
 	if opts.Username == "" && !oauthRequested && stored.Auth.GrantType == auth.GrantPassword {
 		opts.Username = stored.Auth.Username
+		opts.usernameFromStore = true
 	}
 	if opts.Username != "" {
 		// File-based login uses no OAuth client, auth server or resource.
@@ -359,9 +364,10 @@ func readPassword(opts *LoginOptions) (string, error) {
 	default:
 		return "", cmdutil.FlagErrorf("no terminal to ask for the password on; pipe it to --password-stdin")
 	}
-	if err != nil {
+	if err != nil && !errors.Is(err, io.ErrUnexpectedEOF) {
 		return "", clierr.Newf(clierr.Internal, "read password: %v", err)
 	}
+	// Empty input (stdin closed before any byte) is an empty password, the same as an empty line.
 	if password == "" {
 		return "", cmdutil.FlagErrorf("password must not be empty")
 	}
@@ -370,10 +376,17 @@ func readPassword(opts *LoginOptions) (string, error) {
 
 // authError maps a sign-in failure to its error code; anything not recognised is
 // a transport failure, as it was before file-based login existed.
-func authError(err error) error {
+func authError(err error, opts *LoginOptions) error {
 	switch {
 	case errors.Is(err, auth.ErrInvalidCredentials):
 		return clierr.New(clierr.Unauthorized, err.Error())
+	case errors.Is(err, auth.ErrFileLoginDisabled) && opts.usernameFromStore:
+		// The instance was switched to an identity provider since the last login. A bare
+		// `amctl login` would reuse the stored username again; --url skips the stored
+		// instance, so it signs in through the identity provider.
+		return clierr.Newf(clierr.FeatureUnavailable,
+			"instance '%s' no longer has file-based login enabled; it now signs in through an identity provider. "+
+				"Run 'amctl login --name %s --url %s' to sign in with it", opts.Name, opts.Name, opts.URL)
 	case errors.Is(err, auth.ErrFileLoginDisabled):
 		return clierr.New(clierr.FeatureUnavailable, err.Error())
 	default:
