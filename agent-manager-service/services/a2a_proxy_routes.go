@@ -22,6 +22,7 @@ import (
 	"fmt"
 	"net/url"
 	"path"
+	"strconv"
 	"strings"
 	"unicode"
 
@@ -174,21 +175,28 @@ func a2aPathPrefixUnder(upstream *url.URL, link string) (string, bool) {
 	return rest, true
 }
 
-// isSameOrigin compares scheme, host and port, defaulting the port by scheme.
+// isSameOrigin compares scheme, host and canonical numeric port, defaulting the port by scheme.
 func isSameOrigin(a, b *url.URL) bool {
-	return strings.EqualFold(a.Scheme, b.Scheme) &&
+	portA, okA := effectivePort(a)
+	portB, okB := effectivePort(b)
+	return okA && okB &&
+		strings.EqualFold(a.Scheme, b.Scheme) &&
 		strings.EqualFold(a.Hostname(), b.Hostname()) &&
-		effectivePort(a) == effectivePort(b)
+		portA == portB
 }
 
-func effectivePort(u *url.URL) string {
+func effectivePort(u *url.URL) (uint16, bool) {
 	if port := u.Port(); port != "" {
-		return port
+		n, err := strconv.ParseUint(port, 10, 16)
+		if err != nil || n == 0 {
+			return 0, false
+		}
+		return uint16(n), true
 	}
 	if strings.EqualFold(u.Scheme, "https") {
-		return "443"
+		return 443, true
 	}
-	return "80"
+	return 80, true
 }
 
 // jsonString reads a JSON string; ok is false for anything else, absence included.

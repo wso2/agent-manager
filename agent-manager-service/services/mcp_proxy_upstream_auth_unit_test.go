@@ -53,6 +53,42 @@ func TestSameURLOrigin_NormalizationAndEdgeCases(t *testing.T) {
 			want: true,
 		},
 		{
+			name: "same origin with leading-zero default https port",
+			a:    "https://api.example.com/v1/mcp",
+			b:    "https://api.example.com:0443/v2/mcp",
+			want: true,
+		},
+		{
+			name: "same origin with explicit and leading-zero port",
+			a:    "https://api.example.com:443/mcp",
+			b:    "https://api.example.com:0443/mcp",
+			want: true,
+		},
+		{
+			name: "same origin with leading-zero default http port",
+			a:    "http://api.example.com/mcp",
+			b:    "http://api.example.com:0080/mcp",
+			want: true,
+		},
+		{
+			name: "same origin with leading-zero non-default port",
+			a:    "https://api.example.com:8443/mcp",
+			b:    "https://api.example.com:08443/mcp",
+			want: true,
+		},
+		{
+			name: "different port with leading zero",
+			a:    "https://api.example.com:0443/mcp",
+			b:    "https://api.example.com:8443/mcp",
+			want: false,
+		},
+		{
+			name: "out-of-range port never matches",
+			a:    "https://api.example.com:99999/mcp",
+			b:    "https://api.example.com:99999/mcp",
+			want: false,
+		},
+		{
 			name: "different scheme",
 			a:    "http://api.example.com/mcp",
 			b:    "https://api.example.com/mcp",
@@ -402,6 +438,35 @@ func TestBuildMCPEndpointsForStorage_OriginScopedAuth(t *testing.T) {
 		require.NotNil(t, endpoints[0].config.Upstream.Auth)
 		require.NotNil(t, endpoints[0].config.Upstream.Auth.SecretRef)
 		assert.Equal(t, existingSecret, *endpoints[0].config.Upstream.Auth.SecretRef)
+	})
+
+	t.Run("same-origin leading-zero port header-only update preserves SecretRef", func(t *testing.T) {
+		idx := makeExisting("https://mcp.example.com:443/v1/mcp")
+		endpoints, err := svc.buildMCPEndpointsForStorage(
+			makeIncoming("https://mcp.example.com:0443/v2/mcp", &models.UpstreamAuth{
+				Type:   strPtr("api-key"),
+				Header: strPtr("Authorization"),
+			}),
+			&idx,
+		)
+		require.NoError(t, err)
+		require.Len(t, endpoints, 1)
+		require.NotNil(t, endpoints[0].config.Upstream.Auth)
+		require.NotNil(t, endpoints[0].config.Upstream.Auth.SecretRef)
+		assert.Equal(t, existingSecret, *endpoints[0].config.Upstream.Auth.SecretRef)
+	})
+
+	t.Run("cross-origin different port header-only update returns ErrInvalidInput", func(t *testing.T) {
+		idx := makeExisting("https://mcp.example.com:443/v1/mcp")
+		_, err := svc.buildMCPEndpointsForStorage(
+			makeIncoming("https://mcp.example.com:8443/v1/mcp", &models.UpstreamAuth{
+				Type:   strPtr("api-key"),
+				Header: strPtr("Authorization"),
+			}),
+			&idx,
+		)
+		require.Error(t, err)
+		assert.ErrorIs(t, err, utils.ErrInvalidInput)
 	})
 
 	t.Run("cross-origin change without value returns ErrInvalidInput", func(t *testing.T) {
