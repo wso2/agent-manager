@@ -391,7 +391,7 @@ func TestNewLoginCmd_FlagsAndWiring(t *testing.T) {
 	cfg := &config.Config{Path: cfgPath}
 	f := cmdutil.NewFactory(cfg, newLoginHarness(t, nil, "").opts.IO)
 	c := NewLoginCmd(f)
-	for _, name := range []string{"url", "name", "client-id", "client-secret", "auth-server", "cloud"} {
+	for _, name := range []string{"url", "name", "client-id", "client-secret", "auth-server", "cloud", "username", "password-stdin"} {
 		if c.Flags().Lookup(name) == nil {
 			t.Errorf("missing --%s", name)
 		}
