@@ -39,6 +39,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwtest"
+	"github.com/wso2/agent-manager/agent-manager-service/services"
 	"github.com/wso2/agent-manager/agent-manager-service/tests/apitestutils"
 	"github.com/wso2/agent-manager/agent-manager-service/wiring"
 )
@@ -50,6 +51,8 @@ type intAPI struct {
 	internal http.Handler
 	gateway  *gwmodels.Gateway
 	token    string
+	// signer signs workload tokens, as heartbeats do.
+	signer services.WorkloadTokenSigner
 }
 
 // newINTAPI serves the public and internal servers for a fresh organization
@@ -71,6 +74,7 @@ func newINTAPI(t *testing.T) *intAPI {
 		internal: api.MakeInternalHTTPHandlerWithModules(params, host),
 		gateway:  gwtest.Gateway(t, gdb, org, gwmodels.GatewayRoleBoth),
 	}
+	a.signer, _ = params.AgentTokenManagerService.(services.WorkloadTokenSigner)
 	a.token, _ = a.intNewToken(a.gateway.UUID)
 	return a
 }

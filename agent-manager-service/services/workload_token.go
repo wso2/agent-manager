@@ -119,6 +119,6 @@ func (s *agentTokenManagerService) VerifyWorkload(token string) (modkit.Workload
 	}
 	return modkit.Workload{
 		Module: claims.Module, Name: claims.Name, Instance: claims.Instance, Subject: claims.Subject, OrgID: claims.OrgID,
-		Scopes: strings.Fields(claims.Scope), Claims: claims.Extra,
+		Scopes: strings.Fields(claims.Scope), Claims: claims.Extra, ExpiresAt: claims.ExpiresAt.Time,
 	}, nil
 }

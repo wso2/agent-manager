@@ -58,9 +58,9 @@ describe("dockerCommands", () => {
 });
 
 describe("workloadCredentialCommand", () => {
-  it("writes the credential to a file only its owner can read", () => {
+  it("creates the credential file readable by its owner only, from the start", () => {
     expect(workloadCredentialCommand("id.secret")).toBe(
-      "printf '%s\\n' 'id.secret' > workload-credential && chmod 600 workload-credential",
+      "(umask 077; printf '%s\\n' 'id.secret' > workload-credential)",
     );
   });
 });
