@@ -171,7 +171,7 @@ type AgentDocument struct {
 const AnnotationProjectID = "ai-control-plane.choreolabs.com/project-id"
 
 // AnnotationAgent is the annotation that names the agent an agent-scoped document (AgentModelConfig,
-// AgentMcpConfig) belongs to. It must match the agent in the request path.
+// AgentMcpConfig) belongs to. Its value is the agent's handle, and it must match the agent in the request path.
 const AnnotationAgent = "ai-control-plane.choreolabs.com/agent"
 
 // projectAnnotations returns the annotations that place a document in project.

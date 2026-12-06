@@ -31,7 +31,8 @@ func ProjectAnnotations(project string) *map[string]string {
 }
 
 // AnnotationAgent is the document annotation that names the agent an agent-scoped kind (AgentModelConfig,
-// AgentMcpConfig) belongs to. The value is the agent's name and must match the agent in the request path.
+// AgentMcpConfig) belongs to. The value is the agent's handle (agentName in the request path, not its display
+// name) and must match it.
 const AnnotationAgent = "ai-control-plane.choreolabs.com/agent"
 
 // AgentAnnotations returns the annotations that place a document in project under agent. An empty value is left

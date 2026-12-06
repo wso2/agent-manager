@@ -17,6 +17,7 @@
 package modkit
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"sort"
@@ -30,7 +31,9 @@ import (
 const AnnotationProjectID = "ai-control-plane.choreolabs.com/project-id"
 
 // AnnotationAgent is the document annotation that names the agent a document belongs to. Its value is the agent's
-// name. Only kinds that live under an agent carry it; the others refuse it.
+// handle (the agent document's metadata.name, and agentName in the routes), not its display name, the same kind of
+// value AnnotationProjectID holds. The key is not "agent-id", as that would read as the agent's UUID (metadata.uid).
+// Only kinds that live under an agent carry it; the others refuse it.
 const AnnotationAgent = "ai-control-plane.choreolabs.com/agent"
 
 // ProjectOf returns the project handle a document's annotations name, or "" when they name none.
@@ -38,7 +41,7 @@ func ProjectOf(annotations *map[string]string) string {
 	return annotationOf(annotations, AnnotationProjectID)
 }
 
-// AgentOf returns the agent name a document's annotations name, or "" when they name none.
+// AgentOf returns the agent handle a document's annotations name, or "" when they name none.
 func AgentOf(annotations *map[string]string) string {
 	return annotationOf(annotations, AnnotationAgent)
 }
@@ -75,13 +78,35 @@ func AgentAnnotations(project, agent string) *map[string]string {
 	return &annotations
 }
 
-// CheckAnnotations refuses annotations other than the project one and the extra keys a kind allows. Nothing stores
-// the others, so accepting them would drop them silently and a document read back would differ from the one applied.
-func CheckAnnotations(annotations *map[string]string, extra ...string) error {
+// CheckAnnotations refuses annotations other than the project one. Nothing stores the others, so accepting them would
+// drop them silently and a document read back would differ from the one applied. A kind that lives under an agent
+// uses CheckAgentAnnotations instead.
+func CheckAnnotations(annotations *map[string]string) error {
+	return checkAllowed(annotations, AnnotationProjectID)
+}
+
+// CheckAgentAnnotations checks the annotations of a kind that lives under an agent (an agent's model or MCP config):
+// the project annotation must name project and the agent annotation must name agent, the handles the request's route
+// names, and no other annotation is accepted. It is the one place that decides what such a document carries, so a
+// module with an agent-scoped kind calls it rather than repeating the checks.
+func CheckAgentAnnotations(annotations *map[string]string, project, agent string) error {
+	if ProjectOf(annotations) != project {
+		return errors.New("metadata annotation project must match the project in the request")
+	}
+	switch got := AgentOf(annotations); {
+	case got == "":
+		return fmt.Errorf("metadata.annotations[%q] is required - it names the document's agent", AnnotationAgent)
+	case got != agent:
+		return fmt.Errorf("metadata annotation agent must match the agent in the path, got %q", got)
+	}
+	return checkAllowed(annotations, AnnotationProjectID, AnnotationAgent)
+}
+
+// checkAllowed refuses any annotation whose key is not in allowed.
+func checkAllowed(annotations *map[string]string, allowed ...string) error {
 	if annotations == nil {
 		return nil
 	}
-	allowed := append([]string{AnnotationProjectID}, extra...)
 	var unknown []string
 	for k := range *annotations {
 		if !slices.Contains(allowed, k) {
@@ -94,7 +119,7 @@ func CheckAnnotations(annotations *map[string]string, extra ...string) error {
 	sort.Strings(unknown)
 	if len(allowed) == 1 {
 		return fmt.Errorf("metadata.annotations: %s not supported - the only annotation is %q",
-			strings.Join(unknown, ", "), AnnotationProjectID)
+			strings.Join(unknown, ", "), allowed[0])
 	}
 	quoted := make([]string, 0, len(allowed))
 	for _, k := range allowed {

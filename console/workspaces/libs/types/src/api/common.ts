@@ -230,7 +230,7 @@ export const projectAnnotations = (project: string): Record<string, string> => (
 
 /**
  * Names the agent an agent-scoped document (AgentModelConfig, AgentMcpConfig) belongs to; the value
- * is the agent's name and must match the agent in the request path.
+ * is the agent's handle (agentName in the request path, not its display name) and must match it.
  */
 export const AMP_AGENT_ANNOTATION = "ai-control-plane.choreolabs.com/agent";
 

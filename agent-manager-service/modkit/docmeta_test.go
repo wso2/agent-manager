@@ -45,18 +45,45 @@ func TestCheckAnnotations(t *testing.T) {
 	require.Contains(t, err.Error(), AnnotationProjectID)
 }
 
-func TestCheckAnnotationsAllowsExtraKeys(t *testing.T) {
+func TestCheckAnnotationsRefusesTheAgentAnnotation(t *testing.T) {
 	both := &map[string]string{AnnotationProjectID: "checkout", AnnotationAgent: "support-bot"}
-	require.NoError(t, CheckAnnotations(both, AnnotationAgent))
-
 	err := CheckAnnotations(both)
-	require.Error(t, err, "a kind that does not allow the agent annotation refuses it")
+	require.Error(t, err, "a kind that does not live under an agent refuses the agent annotation")
 	require.Contains(t, err.Error(), AnnotationAgent)
+}
 
-	err = CheckAnnotations(&map[string]string{AnnotationAgent: "a", "x/team": "y"}, AnnotationAgent)
-	require.Error(t, err)
-	require.Contains(t, err.Error(), "x/team not supported")
-	require.Contains(t, err.Error(), AnnotationAgent)
+func TestCheckAgentAnnotations(t *testing.T) {
+	annotations := func(kv ...string) *map[string]string {
+		m := map[string]string{}
+		for i := 0; i+1 < len(kv); i += 2 {
+			m[kv[i]] = kv[i+1]
+		}
+		return &m
+	}
+	cases := []struct {
+		name        string
+		annotations *map[string]string
+		wantErr     string
+	}{
+		{"project and agent match", annotations(AnnotationProjectID, "checkout", AnnotationAgent, "support-bot"), ""},
+		{"surrounding spaces are trimmed", annotations(AnnotationProjectID, "checkout", AnnotationAgent, " support-bot "), ""},
+		{"no annotations", nil, "project must match"},
+		{"other project", annotations(AnnotationProjectID, "other", AnnotationAgent, "support-bot"), "project must match"},
+		{"no agent", annotations(AnnotationProjectID, "checkout"), `metadata.annotations["ai-control-plane.choreolabs.com/agent"] is required`},
+		{"other agent", annotations(AnnotationProjectID, "checkout", AnnotationAgent, "other"), `agent must match the agent in the path, got "other"`},
+		{"unknown annotation", annotations(AnnotationProjectID, "checkout", AnnotationAgent, "support-bot", "x/team", "y"), "x/team not supported"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := CheckAgentAnnotations(tc.annotations, "checkout", "support-bot")
+			if tc.wantErr == "" {
+				require.NoError(t, err)
+				return
+			}
+			require.Error(t, err)
+			require.Contains(t, err.Error(), tc.wantErr)
+		})
+	}
 }
 
 func TestAgentAnnotations(t *testing.T) {

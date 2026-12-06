@@ -91,18 +91,7 @@ func decodeAgentConfigDocument(body []byte, k agentConfigKind, project, agent st
 	if strings.TrimSpace(doc.Metadata.Name) == "" {
 		return doc, "", fmt.Errorf("%w: metadata.name is required - it is the configuration's name", gwconv.ErrDocument)
 	}
-	if modkit.ProjectOf(doc.Metadata.Annotations) != project {
-		return doc, "", fmt.Errorf("%w: metadata annotation project must match the project query parameter", gwconv.ErrDocument)
-	}
-	switch got := modkit.AgentOf(doc.Metadata.Annotations); {
-	case got == "":
-		return doc, "", fmt.Errorf("%w: metadata.annotations[%q] is required - it names the configuration's agent",
-			gwconv.ErrDocument, modkit.AnnotationAgent)
-	case got != agent:
-		return doc, "", fmt.Errorf("%w: metadata annotation agent must match the agent in the path, got %q",
-			gwconv.ErrDocument, got)
-	}
-	if err := modkit.CheckAnnotations(doc.Metadata.Annotations, modkit.AnnotationAgent); err != nil {
+	if err := modkit.CheckAgentAnnotations(doc.Metadata.Annotations, project, agent); err != nil {
 		return doc, "", fmt.Errorf("%w: %w", gwconv.ErrDocument, err)
 	}
 	if doc.Spec == nil {

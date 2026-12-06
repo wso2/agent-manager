@@ -1759,7 +1759,7 @@ type DeploymentSummaryStatus string
 
 // DocumentMetadata defines model for DocumentMetadata.
 type DocumentMetadata struct {
-	// Annotations Free-form key-value pairs. A kind that lives inside a project names it with the `ai-control-plane.choreolabs.com/project-id` annotation, whose value is the project's handle. It is required for those kinds and ignored for the others. A kind that lives under an agent (AgentModelConfig, AgentMcpConfig) also names it with the `ai-control-plane.choreolabs.com/agent` annotation, whose value is the agent's name; other kinds refuse it.
+	// Annotations Free-form key-value pairs. A kind that lives inside a project names it with the `ai-control-plane.choreolabs.com/project-id` annotation, whose value is the project's handle. It is required for those kinds and ignored for the others. A kind that lives under an agent (AgentModelConfig, AgentMcpConfig) also names it with the `ai-control-plane.choreolabs.com/agent` annotation, whose value is the agent's handle (its metadata.name, the agentName in the path), not its display name; other kinds refuse it.
 	Annotations *map[string]string `json:"annotations,omitempty"`
 
 	// CreationTimestamp When the resource was created (the flat body's `createdAt`).
