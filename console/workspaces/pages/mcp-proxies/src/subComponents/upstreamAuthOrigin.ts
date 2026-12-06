@@ -57,7 +57,10 @@ export function nextCredentialStateForUrlChange(params: {
     return null;
   }
   if (!hasSameOrigin(params.savedUrl, params.nextUrl)) {
-    if (params.isCredentialMasked && !params.isCredentialEdited) {
+    if (
+      !params.isCredentialEdited &&
+      (params.isCredentialMasked || params.credentialValue === "")
+    ) {
       return {
         credentialValue: "",
         isCredentialMasked: false,

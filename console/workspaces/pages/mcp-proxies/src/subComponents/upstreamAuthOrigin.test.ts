@@ -125,7 +125,25 @@ describe("nextCredentialStateForUrlChange", () => {
     });
   });
 
-  it("does not clobber a credential the user already started typing", () => {
+  it("expands Advanced Configurations on cross-origin change when credential was focused without typing", () => {
+    expect(
+      nextCredentialStateForUrlChange({
+        savedUrl,
+        nextUrl: "https://new-host.example.com/mcp",
+        hasStoredCredential: true,
+        isEditable: true,
+        isCredentialMasked: false,
+        isCredentialEdited: false,
+        credentialValue: "",
+      }),
+    ).toEqual({
+      credentialValue: "",
+      isCredentialMasked: false,
+      expandAdvanced: true,
+    });
+  });
+
+  it("does not clobber a credential the user already started typing or an unedited non-empty value", () => {
     expect(
       nextCredentialStateForUrlChange({
         savedUrl,
@@ -134,6 +152,17 @@ describe("nextCredentialStateForUrlChange", () => {
         isEditable: true,
         isCredentialMasked: false,
         isCredentialEdited: true,
+        credentialValue: "my-new-token",
+      }),
+    ).toBeNull();
+    expect(
+      nextCredentialStateForUrlChange({
+        savedUrl,
+        nextUrl: "https://new-host.example.com/mcp",
+        hasStoredCredential: true,
+        isEditable: true,
+        isCredentialMasked: false,
+        isCredentialEdited: false,
         credentialValue: "my-new-token",
       }),
     ).toBeNull();
