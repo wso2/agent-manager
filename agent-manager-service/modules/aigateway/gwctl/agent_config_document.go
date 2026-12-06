@@ -75,8 +75,9 @@ type agentConfigDocumentBody struct {
 	} `json:"spec"`
 }
 
-// decodeAgentConfigDocument decodes a posted config document and checks its envelope against the route.
-func decodeAgentConfigDocument(body []byte, k agentConfigKind, project string) (agentConfigDocumentBody, string, error) {
+// decodeAgentConfigDocument decodes a posted config document and checks its envelope against the route: the project
+// and agent annotations must name the project query parameter and the agent in the path.
+func decodeAgentConfigDocument(body []byte, k agentConfigKind, project, agent string) (agentConfigDocumentBody, string, error) {
 	var doc agentConfigDocumentBody
 	if err := json.Unmarshal(body, &doc); err != nil {
 		return doc, "", fmt.Errorf("%w: %w", gwconv.ErrMalformedBody, err)
@@ -90,10 +91,7 @@ func decodeAgentConfigDocument(body []byte, k agentConfigKind, project string) (
 	if strings.TrimSpace(doc.Metadata.Name) == "" {
 		return doc, "", fmt.Errorf("%w: metadata.name is required - it is the configuration's name", gwconv.ErrDocument)
 	}
-	if modkit.ProjectOf(doc.Metadata.Annotations) != project {
-		return doc, "", fmt.Errorf("%w: metadata annotation project must match the project query parameter", gwconv.ErrDocument)
-	}
-	if err := modkit.CheckAnnotations(doc.Metadata.Annotations); err != nil {
+	if err := modkit.CheckAgentAnnotations(doc.Metadata.Annotations, project, agent); err != nil {
 		return doc, "", fmt.Errorf("%w: %w", gwconv.ErrDocument, err)
 	}
 	if doc.Spec == nil {
@@ -129,8 +127,8 @@ func envVarsOf(vars []gwspec.EnvironmentVariableConfig) []gwmodels.EnvironmentVa
 }
 
 // agentConfigCreateFromDocument turns a POST body into the create request for the default environment.
-func agentConfigCreateFromDocument(body []byte, k agentConfigKind, project string) (gwmodels.CreateAgentModelConfigRequest, error) {
-	doc, target, err := decodeAgentConfigDocument(body, k, project)
+func agentConfigCreateFromDocument(body []byte, k agentConfigKind, project, agent string) (gwmodels.CreateAgentModelConfigRequest, error) {
+	doc, target, err := decodeAgentConfigDocument(body, k, project, agent)
 	if err != nil {
 		return gwmodels.CreateAgentModelConfigRequest{}, err
 	}
@@ -149,8 +147,8 @@ func agentConfigCreateFromDocument(body []byte, k agentConfigKind, project strin
 }
 
 // agentConfigUpdateFromDocument turns a PUT body into the update request, keeping what it omits.
-func agentConfigUpdateFromDocument(body []byte, k agentConfigKind, project string, stored *gwmodels.AgentModelConfigResponse) (gwmodels.UpdateAgentModelConfigRequest, error) {
-	doc, target, err := decodeAgentConfigDocument(body, k, project)
+func agentConfigUpdateFromDocument(body []byte, k agentConfigKind, project, agent string, stored *gwmodels.AgentModelConfigResponse) (gwmodels.UpdateAgentModelConfigRequest, error) {
+	doc, target, err := decodeAgentConfigDocument(body, k, project, agent)
 	if err != nil {
 		return gwmodels.UpdateAgentModelConfigRequest{}, err
 	}
@@ -187,7 +185,7 @@ func defaultEnvProxy(m *gwmodels.AgentModelConfigResponse) *gwmodels.LLMProxyInf
 
 // agentConfigParts renders a stored config's metadata, spec and status; the two kinds wrap them.
 func agentConfigParts(m *gwmodels.AgentModelConfigResponse) (gwspec.DocumentMetadata, string, *gwspec.EnvProviderConfiguration, *gwspec.AgentConfigStatus) {
-	meta := gwspec.DocumentMetadata{Name: m.Name, Annotations: modkit.ProjectAnnotations(m.ProjectName)}
+	meta := gwspec.DocumentMetadata{Name: m.Name, Annotations: modkit.AgentAnnotations(m.ProjectName, m.AgentID)}
 	if m.UUID != "" {
 		uid := m.UUID
 		meta.Uid = &uid
@@ -385,8 +383,8 @@ func (c *agentConfigurationController) createConfig(w http.ResponseWriter, r *ht
 		writeAgentConfigDocumentError(w, log, op, err)
 		return
 	}
-	project := gwutil.Project(r)
-	req, err := agentConfigCreateFromDocument(body, k, project)
+	project, agent := gwutil.Project(r), r.PathValue(gwutil.PathParamAgentName)
+	req, err := agentConfigCreateFromDocument(body, k, project, agent)
 	if err != nil {
 		writeAgentConfigDocumentError(w, log, op, err)
 		return
@@ -395,7 +393,7 @@ func (c *agentConfigurationController) createConfig(w http.ResponseWriter, r *ht
 		httpx.WriteValidationErrorResponse(w, err)
 		return
 	}
-	created, err := c.agentConfigService.Create(ctx, modkit.OrgID(ctx), project, r.PathValue(gwutil.PathParamAgentName), req, callerSubject(ctx))
+	created, err := c.agentConfigService.Create(ctx, modkit.OrgID(ctx), project, agent, req, callerSubject(ctx))
 	if err != nil {
 		writeAgentConfigError(w, log, k, op, err)
 		return
@@ -464,8 +462,8 @@ func (c *agentConfigurationController) updateConfig(w http.ResponseWriter, r *ht
 		writeAgentConfigDocumentError(w, log, op, err)
 		return
 	}
-	project := gwutil.Project(r)
-	doc, _, err := decodeAgentConfigDocument(body, k, project)
+	project, agent := gwutil.Project(r), r.PathValue(gwutil.PathParamAgentName)
+	doc, _, err := decodeAgentConfigDocument(body, k, project, agent)
 	if err != nil {
 		writeAgentConfigDocumentError(w, log, op, err)
 		return
@@ -478,12 +476,12 @@ func (c *agentConfigurationController) updateConfig(w http.ResponseWriter, r *ht
 	if !ok {
 		return
 	}
-	req, err := agentConfigUpdateFromDocument(body, k, project, stored)
+	req, err := agentConfigUpdateFromDocument(body, k, project, agent, stored)
 	if err != nil {
 		writeAgentConfigDocumentError(w, log, op, err)
 		return
 	}
-	updated, err := c.agentConfigService.Update(ctx, configUUID, modkit.OrgID(ctx), project, r.PathValue(gwutil.PathParamAgentName), req)
+	updated, err := c.agentConfigService.Update(ctx, configUUID, modkit.OrgID(ctx), project, agent, req)
 	if err != nil {
 		writeAgentConfigError(w, log, k, op, err)
 		return

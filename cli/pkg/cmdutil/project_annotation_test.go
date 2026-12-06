@@ -31,6 +31,20 @@ func TestProjectAnnotations(t *testing.T) {
 	}
 }
 
+func TestAgentAnnotations(t *testing.T) {
+	if got := AgentAnnotations(" ", ""); got != nil {
+		t.Errorf("blank project and agent: got %v, want nil", got)
+	}
+	got := AgentAnnotations("proj", "bot")
+	if got == nil || (*got)[AnnotationProjectID] != "proj" || (*got)[AnnotationAgent] != "bot" {
+		t.Errorf("got %v, want the project-id and agent annotations set", got)
+	}
+	got = AgentAnnotations("", "bot")
+	if got == nil || len(*got) != 1 || (*got)[AnnotationAgent] != "bot" {
+		t.Errorf("got %v, want only the agent annotation", got)
+	}
+}
+
 func TestProjectOf(t *testing.T) {
 	if got := ProjectOf(nil); got != "" {
 		t.Errorf("nil annotations: got %q, want empty", got)

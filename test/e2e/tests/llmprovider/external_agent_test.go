@@ -145,7 +145,7 @@ var _ = Describe("LLM provider configured for an external agent:", Label("llm-pr
 	It("creates a model config and returns the LLM proxy credentials", func() {
 		By("Creating model config — this auto-creates the LLM proxy and returns credentials")
 		config := configuration.CreateAgentModelConfig(Default, Client, framework.E2ESharedProjectName, agentName,
-			framework.NewModelConfigDocument(framework.E2ESharedProjectName, "e2e-test-llmprov-config-"+suffix, providerID))
+			framework.NewModelConfigDocument(framework.E2ESharedProjectName, agentName, "e2e-test-llmprov-config-"+suffix, providerID))
 		Expect(config.Metadata.UID).NotTo(BeEmpty())
 		modelConfigID = config.Metadata.UID
 
