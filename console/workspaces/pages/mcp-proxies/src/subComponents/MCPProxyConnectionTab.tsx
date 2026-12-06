@@ -404,6 +404,7 @@ export function MCPProxyConnectionTab({
                   <Alert severity="warning">{originWarningMessage}</Alert>
                 )}
                 <AuthHeaderRow
+                  disabled={!canWrite || isUpdating}
                   enabled={authEnabled}
                   onEnabledChange={setAuthEnabled}
                   headerValue={authHeader}
