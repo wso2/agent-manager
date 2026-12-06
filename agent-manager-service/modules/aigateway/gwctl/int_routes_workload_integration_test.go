@@ -36,6 +36,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwtest"
 )
@@ -183,4 +184,39 @@ func TestINTWorkloadController(t *testing.T) {
 	assert.Equal(t, http.StatusUnauthorized, code, "a deleted gateway's credential")
 	rec = a.workloadCall(http.MethodGet, rest+"/deployments", deletedBeat.Token, nil)
 	assert.Equal(t, http.StatusUnauthorized, rec.Code, "a token issued before the delete names no gateway")
+}
+
+// TestINTWorkloadSocketClosesAtTokenExpiry: a workload's socket closes when the token that opened it expires, with
+// 1000, on which a controller reconnects with its current token, not the 4001 that makes it stand by. A controller
+// whose credential was revoked gets no new token, so it stays out.
+func TestINTWorkloadSocketClosesAtTokenExpiry(t *testing.T) {
+	a := newINTAPI(t)
+	require.NotNil(t, a.signer)
+	token, exp, err := a.signer.IssueWorkload(modkit.Workload{
+		Module: "ai-gateway", Name: "gateway-controller", Instance: "gw-0", Subject: a.gateway.UUID.String(),
+		OrgID: a.org, Scopes: []string{"gateways.connect"},
+	}, 2*time.Second)
+	require.NoError(t, err)
+
+	srv := httptest.NewServer(a.internal)
+	t.Cleanup(srv.Close)
+	conn, resp, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(srv.URL, "http")+"/m/ai-gateway/internal/ws/gateways/connect",
+		http.Header{"Authorization": []string{"Bearer " + token}})
+	require.NoError(t, err)
+	_ = resp.Body.Close()
+	t.Cleanup(func() { _ = conn.Close() })
+	var ack map[string]any
+	require.NoError(t, conn.ReadJSON(&ack))
+	require.Equal(t, "connection.ack", ack["type"])
+
+	require.NoError(t, conn.SetReadDeadline(time.Now().Add(15*time.Second)))
+	for {
+		if _, _, err = conn.ReadMessage(); err != nil {
+			break
+		}
+	}
+	var closed *websocket.CloseError
+	require.ErrorAs(t, err, &closed, "the socket closes before the read deadline")
+	assert.Equal(t, websocket.CloseNormalClosure, closed.Code)
+	assert.False(t, time.Now().Before(exp.Truncate(time.Second)), "closed at the token's expiry, not before")
 }
