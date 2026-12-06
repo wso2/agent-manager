@@ -11,7 +11,8 @@
 # agent's key, as smoke.sh does. Then it checks that:
 #   - the collector's and observability-query's ports are published on
 #     127.0.0.1 only and the bundled ClickHouse's and the collector's gateway
-#     intake (4319) on no address; the gateway intake's network is internal;
+#     intake (4319) on no address; the gateway intake's network is internal,
+#     and only gateway-runtime joins the collector there;
 #     the collector shares no network with amp-api, and the key refresher and
 #     observability-query share one only with amp-api;
 #   - amp-api and amp-init mount no data-plane folder and hold no store
@@ -407,6 +408,9 @@ check gateway-network-internal true "$(docker network inspect -f '{{.Internal}}'
 members() { # NETWORK...: the containers on them
   docker network inspect -f '{{range $id, $_ := .Containers}}{{$id}} {{end}}' "$@" | tr ' ' '\n' | sed '/^$/d' | cut -c1-12 | sort -u
 }
+check gateway-network-members-collector-and-runtime \
+  "$(printf '%s\n' "$COLLECTOR_C" "$(container gateway-runtime)" | sort | tr '\n' ' ' | sed 's/ $//')" \
+  "$(members "$GATEWAY_NET" | tr '\n' ' ' | sed 's/ $//')"
 REFRESHER_NETS=$(networks "$REFRESHER_C")
 check refresher-shares-networks-only-with-api "$API_C" "$(members $REFRESHER_NETS | grep -vx "$REFRESHER_C" | tr '\n' ' ' | sed 's/ $//')"
 SHARED_WITH_API=$(comm -12 <(networks "$QUERY_C") <(networks "$API_C"))
