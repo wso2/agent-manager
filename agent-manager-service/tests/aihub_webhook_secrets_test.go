@@ -355,10 +355,16 @@ func TestWebhookSecretsUnhashedAndBadRequests(t *testing.T) {
 		assert.Empty(t, byRef(strings.ToUpper(ref)), "the reference is matched case-sensitively")
 		code, got = w.call(t, w.full, http.MethodGet, webhookSecretsPath+"?referenceId="+strings.Repeat("r", 51), nil)
 		assert.Equal(t, http.StatusBadRequest, code, string(got))
+		// A blank reference is refused rather than read as no filter, which would list every secret.
+		for _, q := range []string{"", "%20%20"} {
+			code, got = w.call(t, w.full, http.MethodGet, webhookSecretsPath+"?referenceId="+q, nil)
+			assert.Equal(t, http.StatusBadRequest, code, "referenceId=%q: %s", q, got)
+			assert.Contains(t, string(got), "referenceId must not be blank")
+		}
 		// The limits count characters: 50 two-byte characters are stored, listed by and returned whole.
 		accented := strings.Repeat("é", 50)
 		code, body = raw(http.MethodPost, webhookSecretsPath,
-			`{"id":"accent-`+suffix+`","type":"`+strings.Repeat("é", 20)+`","referenceId":"`+accented+`"}`)
+			`{"id":"accent-`+suffix+`","referenceId":"`+accented+`"}`)
 		require.Equal(t, http.StatusCreated, code, body)
 		assert.Equal(t, accented, decodeAs[webhookSecretBody](t, []byte(body)).ReferenceID)
 		assert.Equal(t, []string{"accent-" + suffix}, byRef(accented))
@@ -366,23 +372,23 @@ func TestWebhookSecretsUnhashedAndBadRequests(t *testing.T) {
 			code, got := w.call(t, w.full, http.MethodDelete, webhookSecretsPath+"/"+id, nil)
 			require.Equal(t, http.StatusNoContent, code, string(got))
 		}
-		// Any type is stored as given; one longer than the column is refused.
+		// The type is taken in any case and stored in upper case, so a secret created with "portal" verifies
+		// deliveries; a type other than PORTAL is refused.
 		typed := "typed-" + suffix
-		code, body = raw(http.MethodPost, webhookSecretsPath, `{"id":"`+typed+`","type":" PLANE "}`)
+		code, body = raw(http.MethodPost, webhookSecretsPath, `{"id":"`+typed+`","type":" portal "}`)
 		require.Equal(t, http.StatusCreated, code, body)
-		plane := decodeAs[webhookSecretBody](t, []byte(body))
-		assert.Equal(t, "PLANE", plane.Type)
-		dc, db := send(t, w.internal, signedDelivery(t, plane.Secret, w.org, "subscription_plan.created",
-			portalPlan("plane-"+suffix)))
-		assert.Equal(t, http.StatusUnauthorized, dc, "only PORTAL secrets verify deliveries: "+db)
-		code, got = w.call(t, w.full, http.MethodGet, webhookSecretsPath+"/"+typed, nil)
-		require.Equal(t, http.StatusOK, code, string(got))
-		assert.Equal(t, "PLANE", decodeAs[webhookSecretBody](t, got).Type)
+		lower := decodeAs[webhookSecretBody](t, []byte(body))
+		assert.Equal(t, "PORTAL", lower.Type)
+		dc, db := send(t, w.internal, signedDelivery(t, lower.Secret, w.org, "subscription_plan.created",
+			portalPlan("lower-"+suffix)))
+		assert.Equal(t, http.StatusOK, dc, "a secret created with type portal verifies deliveries: "+db)
 		code, got = w.call(t, w.full, http.MethodDelete, webhookSecretsPath+"/"+typed, nil)
 		require.Equal(t, http.StatusNoContent, code, string(got))
-		code, body = raw(http.MethodPost, webhookSecretsPath, `{"id":"long-type-`+suffix+`","type":"`+strings.Repeat("t", 21)+`"}`)
-		assert.Equal(t, http.StatusBadRequest, code, body)
-		assert.Contains(t, body, "type must be at most 20 characters")
+		for _, typ := range []string{"PLANE", strings.Repeat("t", 21)} {
+			code, body = raw(http.MethodPost, webhookSecretsPath, `{"id":"other-type-`+suffix+`","type":"`+typ+`"}`)
+			assert.Equal(t, http.StatusBadRequest, code, body)
+			assert.Contains(t, body, "type must be one of PORTAL")
+		}
 
 		for _, v := range []string{"abc", "0"} {
 			code, body := w.call(t, w.full, http.MethodDelete, webhookSecretsPath+"/"+plain.ID+"/versions/"+v, nil)

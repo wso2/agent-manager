@@ -505,9 +505,6 @@ func (r *webhookReceiver) authenticate(ctx context.Context, header string, body 
 func (r *webhookReceiver) signerByHash(ctx context.Context, hash string) (webhookSigner, error) {
 	if r.secrets != nil {
 		signer, found, err := r.secrets.signerByHash(ctx, hash)
-		if errors.Is(err, errWebhookSecretHashAmbiguous) {
-			return webhookSigner{}, fmt.Errorf("%w: %w", errSignatureInvalid, err)
-		}
 		if err != nil {
 			return webhookSigner{}, err
 		}

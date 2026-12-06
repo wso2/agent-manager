@@ -23,7 +23,7 @@ type WebhookSecretCreateRequest struct {
 	Id string `json:"id"`
 	// Display name; the id when left out.
 	Name *string `json:"name,omitempty"`
-	// Who signs with the secret, stored as given (trimmed). `PORTAL` (a developer portal) when left out; the receiver verifies deliveries with `PORTAL` secrets only.
+	// Who signs with the secret: `PORTAL` (a developer portal), the only type, and the one given when left out. Taken in any case and stored in upper case; any other value gets 400.
 	Type *string `json:"type,omitempty"`
 	// Optional. What the sender says the secret is for, such as the developer portal's id. Stored and returned; never used to route a delivery. Secrets can be listed by it.
 	ReferenceId *string `json:"referenceId,omitempty"`

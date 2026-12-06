@@ -154,8 +154,14 @@ func (c *webhookSecretController) listSecrets(w http.ResponseWriter, r *http.Req
 	if !ok {
 		return
 	}
-	// referenceId narrows the list to the secrets created with it, as given then (trimmed).
-	ref := strings.TrimSpace(r.URL.Query().Get("referenceId"))
+	// referenceId narrows the list to the secrets created with it, as given then (trimmed). A blank one is refused
+	// rather than read as no filter, which would list every secret.
+	query := r.URL.Query()
+	ref := strings.TrimSpace(query.Get("referenceId"))
+	if query.Has("referenceId") && ref == "" {
+		c.writeError(w, http.StatusBadRequest, codeValidationFailed, "referenceId must not be blank")
+		return
+	}
 	if utf8.RuneCountInString(ref) > maxWebhookSecretReferenceChars {
 		c.writeError(w, http.StatusBadRequest, codeValidationFailed,
 			fmt.Sprintf("referenceId must be at most %d characters", maxWebhookSecretReferenceChars))

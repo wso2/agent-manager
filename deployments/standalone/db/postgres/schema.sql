@@ -907,7 +907,8 @@ CREATE TABLE mod_ai_hub_webhook_secrets (
     org_id UUID NOT NULL,
     handle VARCHAR(40) NOT NULL,
     display_name VARCHAR(255) NOT NULL,
-    org_ref VARCHAR(255),
+    type VARCHAR(20) NOT NULL,
+    reference_id VARCHAR(50),
     last_version INTEGER NOT NULL,
     created_by VARCHAR(200),
     created_at TIMESTAMPTZ NOT NULL,
@@ -916,6 +917,7 @@ CREATE TABLE mod_ai_hub_webhook_secrets (
     CONSTRAINT uq_mod_ai_hub_webhook_secrets_org_id_handle UNIQUE (org_id, handle),
     CONSTRAINT uq_mod_ai_hub_webhook_secrets_org_id_id UNIQUE (org_id, id)
 );
+CREATE INDEX idx_mod_ai_hub_webhook_secrets_org_id_reference_id ON mod_ai_hub_webhook_secrets (org_id, reference_id);
 CREATE TABLE mod_ai_hub_webhook_secret_versions (
     org_id UUID NOT NULL,
     secret_id UUID NOT NULL,
@@ -960,7 +962,7 @@ CREATE TABLE migration_history (
 );
 INSERT INTO migration_history (id) VALUES ('001');
 INSERT INTO module_migrations (module, version, checksum, applied_at) VALUES ('ai-gateway', '001_init', 'dccdda6700ad9568e2574c86ca85ac13d1d449f47f61e312e3abe304229c97ac', CURRENT_TIMESTAMP);
-INSERT INTO module_migrations (module, version, checksum, applied_at) VALUES ('ai-hub', '001_init', '0d42576bcd3c63e565529d064731d62d811ea4e357e93672a78a4f9ef6d0c58f', CURRENT_TIMESTAMP);
+INSERT INTO module_migrations (module, version, checksum, applied_at) VALUES ('ai-hub', '001_init', 'c8efe4448c8fbacbf0d3104fb39114d768b4a3fb38f5779d956ece8535eef9b1', CURRENT_TIMESTAMP);
 INSERT INTO module_migrations (module, version, checksum, applied_at) VALUES ('observability', '001_init', 'fb8e6b30574a217b56f01a675c2eb57408f8614ddefe4c2517a2492fa1deb649', CURRENT_TIMESTAMP);
 
 COMMIT;

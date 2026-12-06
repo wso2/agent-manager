@@ -164,7 +164,7 @@ paths:
       summary: List the organization's webhook secrets, by id, with their versions (values masked)
       description: >-
         With `referenceId`, only the secrets created with that reference, such as the ones for one developer
-        portal; an empty list when there are none.
+        portal; an empty list when there are none. A blank `referenceId` gets 400.
       parameters:
         - name: referenceId
           in: query
@@ -478,8 +478,8 @@ components:
         type:
           type: string
           description: >-
-            Who signs with the secret, stored as given (trimmed). `PORTAL` (a developer portal) when left out;
-            the receiver verifies deliveries with `PORTAL` secrets only.
+            Who signs with the secret: `PORTAL` (a developer portal), the only type, and the one given when left
+            out. Taken in any case and stored in upper case; any other value gets 400.
           maxLength: 20
           default: PORTAL
         referenceId:

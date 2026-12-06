@@ -23,6 +23,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -52,8 +53,6 @@ const (
 	// DefaultWebhookSecretMaxVersions is how many versions a secret keeps unless webhook_secret_max_versions says.
 	DefaultWebhookSecretMaxVersions = 3
 	maxWebhookSecretNameChars       = 255
-	// maxWebhookSecretTypeChars is the type column's size.
-	maxWebhookSecretTypeChars = 20
 	// maxWebhookSecretReferenceChars leaves room past a UUID's 36 characters, for senders outside the control plane.
 	maxWebhookSecretReferenceChars = 50
 )
@@ -64,7 +63,6 @@ var (
 	errWebhookSecretVersionsFull  = errors.New("the webhook secret has as many versions as it may keep")
 	errWebhookSecretLastVersion   = errors.New("the last version of a webhook secret can't be deleted on its own")
 	errWebhookSecretVersionAbsent = errors.New("webhook secret version not found")
-	errWebhookSecretHashAmbiguous = errors.New("more than one webhook secret has this hash")
 )
 
 // webhookSecret is a secret's row with its versions, newest first.
@@ -97,8 +95,12 @@ const (
 )
 
 // webhookSecretTypePortal is a secret a developer portal signs its deliveries with: the type a secret gets when
-// none is given, and the only type the receiver verifies deliveries with. Other types are stored as given.
+// none is given, and the only type the receiver verifies deliveries with.
 const webhookSecretTypePortal = "PORTAL"
+
+// webhookSecretTypes are the types a secret can have. The type is taken in any case and stored in upper case, so a
+// secret created with "portal" verifies deliveries like one created with "PORTAL".
+var webhookSecretTypes = []string{webhookSecretTypePortal}
 
 // webhookSigner is a secret a delivery may be signed with, as the receiver uses it.
 type webhookSigner struct {
@@ -158,7 +160,7 @@ type webhookSecretInput struct {
 func (in *webhookSecretInput) normalize() error {
 	in.Handle = strings.TrimSpace(in.Handle)
 	in.DisplayName = strings.TrimSpace(in.DisplayName)
-	in.Type = strings.TrimSpace(in.Type)
+	in.Type = strings.ToUpper(strings.TrimSpace(in.Type))
 	in.ReferenceID = strings.TrimSpace(in.ReferenceID)
 	switch {
 	case in.Handle == "":
@@ -168,8 +170,8 @@ func (in *webhookSecretInput) normalize() error {
 			"letter or digit", maxHandleChars)
 	case len(in.DisplayName) > maxWebhookSecretNameChars:
 		return invalid("name must be at most %d characters", maxWebhookSecretNameChars)
-	case utf8.RuneCountInString(in.Type) > maxWebhookSecretTypeChars:
-		return invalid("type must be at most %d characters", maxWebhookSecretTypeChars)
+	case in.Type != "" && !slices.Contains(webhookSecretTypes, in.Type):
+		return invalid("type must be one of %s", strings.Join(webhookSecretTypes, ", "))
 	case utf8.RuneCountInString(in.ReferenceID) > maxWebhookSecretReferenceChars:
 		return invalid("referenceId must be at most %d characters", maxWebhookSecretReferenceChars)
 	}
@@ -400,7 +402,6 @@ func (s *webhookSecretService) load(tx *gorm.DB, orgID, handle string) (*webhook
 	return row, nil
 }
 
-// list returns the organization's secrets with their versions (no values), by handle.
 // list returns the organization's secrets by handle; with a referenceID, only the secrets created with it.
 func (s *webhookSecretService) list(ctx context.Context, orgID, referenceID string) ([]webhookSecret, error) {
 	tx := s.db().WithContext(ctx)
@@ -458,8 +459,8 @@ func (s *webhookSecretService) signerFrom(ctx context.Context, r signerRow) (web
 }
 
 // signerByHash finds the stored secret version a secret_hash names, and so the organization the delivery is for.
-// Only the hash (of a PORTAL secret) is matched: the organization is the one in the version's row. A hash more than one version has is
-// refused (errWebhookSecretHashAmbiguous) rather than guessed.
+// Only the hash (of a PORTAL secret) is matched: the organization is the one in the version's row. secret_hash is
+// unique, so at most one version has it.
 func (s *webhookSecretService) signerByHash(ctx context.Context, hash string) (webhookSigner, bool, error) {
 	var rows []signerRow
 	if err := s.db().WithContext(ctx).Raw(`SELECT v.org_id, v.secret_id, v.version `+
@@ -468,12 +469,8 @@ func (s *webhookSecretService) signerByHash(ctx context.Context, hash string) (w
 		`WHERE s.type = ? AND v.secret_hash = ?`, webhookSecretTypePortal, hash).Scan(&rows).Error; err != nil {
 		return webhookSigner{}, false, fmt.Errorf("find the webhook secret by hash: %w", err)
 	}
-	switch len(rows) {
-	case 0:
+	if len(rows) == 0 {
 		return webhookSigner{}, false, nil
-	case 1:
-	default:
-		return webhookSigner{}, false, fmt.Errorf("%w (%d versions)", errWebhookSecretHashAmbiguous, len(rows))
 	}
 	signer, err := s.signerFrom(ctx, rows[0])
 	if err != nil {

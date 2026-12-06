@@ -959,7 +959,7 @@ func (r ApiListWebhookSecretsRequest) Execute() (*WebhookSecretListResponse, *ht
 /*
 ListWebhookSecrets List the organization's webhook secrets, by id, with their versions (values masked)
 
-With `referenceId`, only the secrets created with that reference, such as the ones for one developer portal; an empty list when there are none.
+With `referenceId`, only the secrets created with that reference, such as the ones for one developer portal; an empty list when there are none. A blank `referenceId` gets 400.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
 	@return ApiListWebhookSecretsRequest

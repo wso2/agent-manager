@@ -112,20 +112,13 @@ func (s stubSecrets) signerByHash(_ context.Context, hash string) (webhookSigner
 	if s.err != nil {
 		return webhookSigner{}, false, s.err
 	}
-	var found []webhookSigner
+	// secret_hash is unique in the database, so the stub returns the first match.
 	for _, sg := range s.signers {
 		if SecretHash(sg.Secret) == hash {
-			found = append(found, sg)
+			return sg, true, nil
 		}
 	}
-	switch len(found) {
-	case 0:
-		return webhookSigner{}, false, nil
-	case 1:
-		return found[0], true, nil
-	default:
-		return webhookSigner{}, false, errWebhookSecretHashAmbiguous
-	}
+	return webhookSigner{}, false, nil
 }
 
 // An organization's webhook secret signs only for that organization: the secret_hash alone finds the secret and its
@@ -174,18 +167,6 @@ func TestAuthenticateWithOrganizationSecrets(t *testing.T) {
 	t.Run("a secret of an organization that no longer exists signs for none", func(t *testing.T) {
 		_, err := r.orgOf(ctx, webhookSigner{Secret: "whsec_gone", OrgID: uuid.NewString()})
 		assert.ErrorIs(t, err, errOrganizationNotFound)
-	})
-
-	t.Run("a secret_hash more than one secret has is refused", func(t *testing.T) {
-		twice := &webhookReceiver{
-			cfg: r.cfg, core: r.core, now: r.now,
-			secrets: stubSecrets{signers: []webhookSigner{acmePortal, {Secret: acmePortal.Secret, OrgID: globex}}},
-		}
-		b := body(acme, acmePortal.Secret)
-		_, err := twice.authenticate(ctx, Sign(acmePortal.Secret, b, now), b)
-		assert.ErrorIs(t, err, errSignatureInvalid)
-		assert.ErrorIs(t, err, errWebhookSecretHashAmbiguous)
-		assert.True(t, isClientFault(err))
 	})
 
 	t.Run("a delivery signed with another secret than it names is refused", func(t *testing.T) {
@@ -245,34 +226,25 @@ func TestWebhookSecretInput(t *testing.T) {
 	in := webhookSecretInput{Handle: " acme-portal "}
 	require.NoError(t, in.normalize())
 	assert.Equal(t, webhookSecretInput{Handle: "acme-portal", DisplayName: "acme-portal", Type: webhookSecretTypePortal}, in)
-	in = webhookSecretInput{Handle: "acme-portal", Type: " PORTAL ", ReferenceID: " 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b "}
+	in = webhookSecretInput{Handle: "acme-portal", Type: " portal ", ReferenceID: " 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b "}
 	require.NoError(t, in.normalize())
-	assert.Equal(t, webhookSecretTypePortal, in.Type)
+	assert.Equal(t, webhookSecretTypePortal, in.Type, "the type is taken in any case and stored in upper case")
 	assert.Equal(t, "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b", in.ReferenceID)
 	in = webhookSecretInput{Handle: "a", ReferenceID: strings.Repeat("r", maxWebhookSecretReferenceChars)}
 	require.NoError(t, in.normalize())
 	// The limits count characters, not bytes.
-	in = webhookSecretInput{
-		Handle: "a", Type: strings.Repeat("é", maxWebhookSecretTypeChars),
-		ReferenceID: strings.Repeat("é", maxWebhookSecretReferenceChars),
-	}
+	in = webhookSecretInput{Handle: "a", ReferenceID: strings.Repeat("é", maxWebhookSecretReferenceChars)}
 	require.NoError(t, in.normalize())
-	// Any type is kept as given, trimmed.
-	for _, typ := range []string{"PLANE", "gateway", strings.Repeat("t", maxWebhookSecretTypeChars)} {
-		in = webhookSecretInput{Handle: "a", Type: " " + typ + " "}
-		require.NoError(t, in.normalize(), typ)
-		assert.Equal(t, typ, in.Type)
-	}
 	for name, bad := range map[string]webhookSecretInput{
-		"no id":       {},
-		"bad id":      {Handle: "Acme Portal"},
-		"long id":     {Handle: strings.Repeat("a", maxHandleChars+1)},
-		"long name":   {Handle: "a", DisplayName: strings.Repeat("n", maxWebhookSecretNameChars+1)},
-		"hyphen end":  {Handle: "acme-"},
-		"long type":   {Handle: "a", Type: strings.Repeat("t", maxWebhookSecretTypeChars+1)},
-		"long é type": {Handle: "a", Type: strings.Repeat("é", maxWebhookSecretTypeChars+1)},
-		"long é ref":  {Handle: "a", ReferenceID: strings.Repeat("é", maxWebhookSecretReferenceChars+1)},
-		"long ref":    {Handle: "a", ReferenceID: strings.Repeat("r", maxWebhookSecretReferenceChars+1)},
+		"no id":      {},
+		"bad id":     {Handle: "Acme Portal"},
+		"long id":    {Handle: strings.Repeat("a", maxHandleChars+1)},
+		"long name":  {Handle: "a", DisplayName: strings.Repeat("n", maxWebhookSecretNameChars+1)},
+		"hyphen end": {Handle: "acme-"},
+		"other type": {Handle: "a", Type: "PLANE"},
+		"gateway":    {Handle: "a", Type: "gateway"},
+		"long é ref": {Handle: "a", ReferenceID: strings.Repeat("é", maxWebhookSecretReferenceChars+1)},
+		"long ref":   {Handle: "a", ReferenceID: strings.Repeat("r", maxWebhookSecretReferenceChars+1)},
 	} {
 		var v *validationError
 		assert.ErrorAs(t, bad.normalize(), &v, name)
