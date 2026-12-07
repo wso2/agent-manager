@@ -19,22 +19,19 @@ package repositories
 import (
 	"context"
 	"fmt"
-	"math/big"
 	"slices"
 	"sort"
 	"time"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
-	"gorm.io/gorm/clause"
 
 	"github.com/wso2/agent-manager/agent-manager-service/models"
 	"github.com/wso2/agent-manager/agent-manager-service/utils"
 )
 
-// BudgetUsageChange is a limit's spend a write changed, in one period: the row written, with the
-// limit's spend after the write in Spent and UnpricedRequests (summed over its sources), and the
-// spend it held until then ("0" when there was none). A limit with one source is that row.
+// BudgetUsageChange is a usage row a write changed: the row as stored after the write, and the
+// total it held until then ("0" for a row that did not exist).
 type BudgetUsageChange struct {
 	Before string
 	After  models.BudgetUsage
@@ -50,16 +47,13 @@ type BudgetUsageChangeHook func(ctx context.Context, tx *gorm.DB, change BudgetU
 //go:generate moq -rm -fmt goimports -skip-ensure -pkg repomocks -out repomocks/budget_usage_repository_mock.go . BudgetUsageRepository:BudgetUsageRepositoryMock
 type BudgetUsageRepository interface {
 	// Record merges gateways' reported totals into their rows, all in one transaction. Each
-	// period and source has its own row. A report of a period earlier than the limit's latest is
-	// ignored, a report of a new period or source inserts its row, and the same period and source
-	// keeps the higher spent and the higher unpriced count: every gateway sharing a counter reports
-	// its total, and one may lag. The budgets written are locked until the transaction ends, so
-	// writes of one limit follow each other. onChange, when not nil, runs in the transaction for
-	// each limit that changed, with the sum over its sources. A limit's spend rises from one value
-	// to a higher one in one write, so a threshold is crossed by exactly one write.
+	// period has its own row. A report of a period earlier than the limit's latest is ignored, a
+	// report of a new period inserts its row, and the same period keeps the higher spent and the
+	// higher unpriced count: every gateway reports the shared total, and one may lag. onChange, when not nil, runs in the transaction for each row
+	// that changed. A total is raised from one value to a higher one only once, so a threshold is
+	// crossed by exactly one write.
 	Record(ctx context.Context, rows []models.BudgetUsage, onChange BudgetUsageChangeHook) error
-	// ForBudgets returns each limit's latest period of the organization's budgets with those IDs,
-	// one row per limit with its spend and unpriced count summed over its sources.
+	// ForBudgets returns each limit's latest-period row of the organization's budgets with those IDs.
 	ForBudgets(ctx context.Context, ouID string, budgetIDs []uuid.UUID) ([]models.BudgetUsage, error)
 	// DeletePeriodsBefore deletes the budget's rows of periods that started before before, and
 	// returns how many went.
@@ -104,15 +98,9 @@ func (r *budgetUsageRepository) Record(ctx context.Context, rows []models.Budget
 		if a.BudgetUsageID != b.BudgetUsageID {
 			return a.BudgetUsageID.String() < b.BudgetUsageID.String()
 		}
-		if !a.PeriodStart.Equal(b.PeriodStart) {
-			return a.PeriodStart.Before(b.PeriodStart)
-		}
-		return a.Source < b.Source
+		return a.PeriodStart.Before(b.PeriodStart)
 	})
 	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := lockBudgets(tx, batch); err != nil {
-			return err
-		}
 		changed, err := writeUsageBatch(tx, batch)
 		if err != nil {
 			return err
@@ -138,102 +126,10 @@ const mergeAttempts = 5
 type usageRowKey struct {
 	budget, usage uuid.UUID
 	period        int64
-	source        string
 }
 
 func usageRowKeyOf(u models.BudgetUsage) usageRowKey {
-	return usageRowKey{u.BudgetID, u.BudgetUsageID, u.PeriodStart.UTC().UnixMicro(), u.Source}
-}
-
-// groupKey is one limit in one period, whatever the source: what a spend is the sum of.
-type groupKey struct {
-	budget, usage uuid.UUID
-	period        int64
-}
-
-func groupKeyOf(u models.BudgetUsage) groupKey {
-	return groupKey{u.BudgetID, u.BudgetUsageID, u.PeriodStart.UTC().UnixMicro()}
-}
-
-// spendSums tracks each limit's spend in each period as the sum of what its sources reported,
-// as the rows stand in the transaction.
-type spendSums map[groupKey]map[string]models.BudgetUsage
-
-func newSpendSums(stored map[usageRowKey]models.BudgetUsage) spendSums {
-	s := spendSums{}
-	for _, row := range stored {
-		s.record(row)
-	}
-	return s
-}
-
-func (s spendSums) record(row models.BudgetUsage) {
-	g := groupKeyOf(row)
-	if s[g] == nil {
-		s[g] = map[string]models.BudgetUsage{}
-	}
-	s[g][row.Source] = row
-}
-
-// set puts a row's totals in and returns the limit's spend before, and the row with the limit's
-// spend after, in Spent and UnpricedRequests.
-func (s spendSums) set(row models.BudgetUsage) (string, models.BudgetUsage) {
-	g := groupKeyOf(row)
-	before := sumOf(s[g])
-	s.record(row)
-	after := row
-	after.Spent, after.UnpricedRequests = sumOf(s[g]), unpricedOf(s[g])
-	return before, after
-}
-
-// sumOf is the spend of rows that are sources of one limit and period: the total of one source
-// as it was reported, the exact sum of several.
-func sumOf(rows map[string]models.BudgetUsage) string {
-	switch len(rows) {
-	case 0:
-		return newRowSpent
-	case 1:
-		for _, r := range rows {
-			return r.Spent
-		}
-	}
-	total := new(big.Rat)
-	for _, r := range rows {
-		if v, ok := new(big.Rat).SetString(r.Spent); ok {
-			total.Add(total, v)
-		}
-	}
-	return utils.CanonicalDecimal(total)
-}
-
-func unpricedOf(rows map[string]models.BudgetUsage) int64 {
-	var n int64
-	for _, r := range rows {
-		n += r.UnpricedRequests
-	}
-	return n
-}
-
-// lockBudgets holds the budgets a batch writes until the transaction ends, in key order, so that
-// writes of one limit follow each other and each sees what the last one wrote: a threshold is
-// crossed by exactly one of them. It blocks no read, and not the inserts of other rows.
-func lockBudgets(tx *gorm.DB, batch []models.BudgetUsage) error {
-	seen := map[uuid.UUID]bool{}
-	var ids []uuid.UUID
-	for _, u := range batch {
-		if !seen[u.BudgetID] {
-			seen[u.BudgetID] = true
-			ids = append(ids, u.BudgetID)
-		}
-	}
-	slices.SortFunc(ids, func(a, b uuid.UUID) int { return slices.Compare(a[:], b[:]) })
-	var locked []uuid.UUID
-	err := tx.Table("budgets").Clauses(clause.Locking{Strength: "NO KEY UPDATE"}).
-		Where("id IN ?", ids).Order("id").Pluck("id", &locked).Error
-	if err != nil {
-		return fmt.Errorf("failed to lock budgets for usage: %w", err)
-	}
-	return nil
+	return usageRowKey{u.BudgetID, u.BudgetUsageID, u.PeriodStart.UTC().UnixMicro()}
 }
 
 // writeUsageBatch writes a batch of reported totals with one read and, per row that is new or
@@ -246,7 +142,6 @@ func writeUsageBatch(tx *gorm.DB, batch []models.BudgetUsage) ([]BudgetUsageChan
 	if err != nil {
 		return nil, err
 	}
-	sums := newSpendSums(stored)
 	var inserts []models.BudgetUsage
 	type update struct{ current, merged models.BudgetUsage }
 	var updates []update
@@ -273,19 +168,16 @@ func writeUsageBatch(tx *gorm.DB, batch []models.BudgetUsage) ([]BudgetUsageChan
 			return nil, fmt.Errorf("failed to insert budget usage: %w", err)
 		}
 		if inserted {
-			before, after := sums.set(u)
-			changed = append(changed, BudgetUsageChange{Before: before, After: after})
+			changed = append(changed, BudgetUsageChange{Before: newRowSpent, After: u})
 			continue
 		}
 		// Another writer inserted it first: merge into that row.
-		current, merged, ok, err := mergeUsageRetrying(tx, u)
+		before, merged, ok, err := mergeUsageRetrying(tx, u)
 		if err != nil {
 			return nil, err
 		}
 		if ok {
-			sums.set(current)
-			before, after := sums.set(merged)
-			changed = append(changed, BudgetUsageChange{Before: before, After: after})
+			changed = append(changed, BudgetUsageChange{Before: before, After: merged})
 		}
 	}
 	for _, up := range updates {
@@ -294,18 +186,15 @@ func writeUsageBatch(tx *gorm.DB, batch []models.BudgetUsage) ([]BudgetUsageChan
 			return nil, err
 		}
 		if ok {
-			before, after := sums.set(up.merged)
-			changed = append(changed, BudgetUsageChange{Before: before, After: after})
+			changed = append(changed, BudgetUsageChange{Before: up.current.Spent, After: up.merged})
 			continue
 		}
-		current, merged, ok, err := mergeUsageRetrying(tx, up.merged)
+		before, merged, ok, err := mergeUsageRetrying(tx, up.merged)
 		if err != nil {
 			return nil, err
 		}
 		if ok {
-			sums.set(current)
-			before, after := sums.set(merged)
-			changed = append(changed, BudgetUsageChange{Before: before, After: after})
+			changed = append(changed, BudgetUsageChange{Before: before, After: merged})
 		}
 	}
 	return changed, nil
@@ -357,8 +246,8 @@ func storedUsage(tx *gorm.DB, batch []models.BudgetUsage) (map[usageRowKey]model
 // changed it in between.
 func updateUsageIf(tx *gorm.DB, current, merged models.BudgetUsage) (bool, error) {
 	res := tx.Model(&models.BudgetUsage{}).
-		Where("budget_id = ? AND budget_usage_id = ? AND period_start = ? AND source = ? AND spent = ? AND unpriced_requests = ?",
-			current.BudgetID, current.BudgetUsageID, current.PeriodStart, current.Source, current.Spent, current.UnpricedRequests).
+		Where("budget_id = ? AND budget_usage_id = ? AND period_start = ? AND spent = ? AND unpriced_requests = ?",
+			current.BudgetID, current.BudgetUsageID, current.PeriodStart, current.Spent, current.UnpricedRequests).
 		Select("budget_usage", "spent", "unpriced_requests", "updated_at").Updates(&merged)
 	if res.Error != nil {
 		return false, fmt.Errorf("failed to update budget usage: %w", res.Error)
@@ -367,26 +256,26 @@ func updateUsageIf(tx *gorm.DB, current, merged models.BudgetUsage) (bool, error
 }
 
 // mergeUsageRetrying reads a row another writer just changed and merges the report into it, a few
-// times; false when the stored row is already as high. It returns the row as it was read and the
-// row as stored after the write.
-func mergeUsageRetrying(tx *gorm.DB, report models.BudgetUsage) (models.BudgetUsage, models.BudgetUsage, bool, error) {
+// times; false when the stored row is already as high. It returns the total the write replaced and
+// the row as stored.
+func mergeUsageRetrying(tx *gorm.DB, report models.BudgetUsage) (string, models.BudgetUsage, bool, error) {
 	for range mergeAttempts {
 		var current models.BudgetUsage
-		err := tx.Where("budget_id = ? AND budget_usage_id = ? AND period_start = ? AND source = ?",
-			report.BudgetID, report.BudgetUsageID, report.PeriodStart, report.Source).Take(&current).Error
+		err := tx.Where("budget_id = ? AND budget_usage_id = ? AND period_start = ?",
+			report.BudgetID, report.BudgetUsageID, report.PeriodStart).Take(&current).Error
 		if err != nil {
-			return report, report, false, fmt.Errorf("failed to read budget usage: %w", err)
+			return "", report, false, fmt.Errorf("failed to read budget usage: %w", err)
 		}
 		merged, changed := mergeUsage(current, report)
 		if !changed {
-			return current, current, false, nil
+			return current.Spent, current, false, nil
 		}
 		ok, err := updateUsageIf(tx, current, merged)
 		if err != nil || ok {
-			return current, merged, ok, err
+			return current.Spent, merged, ok, err
 		}
 	}
-	return report, report, false, fmt.Errorf("budget usage %s/%s kept changing while it was written", report.BudgetID, report.BudgetUsageID)
+	return "", report, false, fmt.Errorf("budget usage %s/%s kept changing while it was written", report.BudgetID, report.BudgetUsageID)
 }
 
 // mergeUsage returns the row a report of the same limit and period turns the stored one into, and
@@ -420,44 +309,20 @@ func (r *budgetUsageRepository) ForBudgets(ctx context.Context, ouID string, bud
 	return latestPeriods(rows), nil
 }
 
-// latestPeriods keeps each limit's latest period, in the order the limits came, as one row with
-// the spend and the unpriced count of its sources added up.
+// latestPeriods keeps each limit's latest period, in the order the rows came.
 func latestPeriods(rows []models.BudgetUsage) []models.BudgetUsage {
-	latest := map[limitKey]time.Time{}
-	order := []limitKey{}
+	latest := map[limitKey]int{}
+	out := make([]models.BudgetUsage, 0, len(rows))
 	for _, row := range rows {
 		k := limitKeyOf(row)
-		at, seen := latest[k]
-		if !seen {
-			order = append(order, k)
-		}
-		if !seen || row.PeriodStart.After(at) {
-			latest[k] = row.PeriodStart
-		}
-	}
-	sources := map[limitKey]map[string]models.BudgetUsage{}
-	for _, row := range rows {
-		k := limitKeyOf(row)
-		if !row.PeriodStart.Equal(latest[k]) {
+		if i, seen := latest[k]; seen {
+			if row.PeriodStart.After(out[i].PeriodStart) {
+				out[i] = row
+			}
 			continue
 		}
-		if sources[k] == nil {
-			sources[k] = map[string]models.BudgetUsage{}
-		}
-		sources[k][row.Source] = row
-	}
-	out := make([]models.BudgetUsage, 0, len(order))
-	for _, k := range order {
-		rows := sources[k]
-		sum := models.BudgetUsage{}
-		for _, row := range rows {
-			if row.UpdatedAt.After(sum.UpdatedAt) || sum.BudgetID == uuid.Nil {
-				sum = row
-			}
-		}
-		sum.Source = ""
-		sum.Spent, sum.UnpricedRequests = sumOf(rows), unpricedOf(rows)
-		out = append(out, sum)
+		latest[k] = len(out)
+		out = append(out, row)
 	}
 	return out
 }

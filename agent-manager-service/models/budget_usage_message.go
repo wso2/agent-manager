@@ -27,25 +27,20 @@ type BudgetUsageMessage struct {
 	Usages []ReportedBudgetUsage `json:"usages"`
 }
 
-// ReportedBudgetUsage is one budget limit's total in one period, as a gateway reports it. Source
-// tells the counter it is of apart from others counting the same limit (as for cost); a gateway
-// that reports none is stored as BudgetUsageNoSource. Spent is a decimal string in USD; PeriodStart a date,
-// YYYY-MM-DD.
+// ReportedBudgetUsage is one budget limit's total in one period, as a gateway reports it. Spent is
+// a decimal string in USD; PeriodStart a date, YYYY-MM-DD.
 type ReportedBudgetUsage struct {
 	Budget           string            `json:"budget"`
 	PeriodStart      string            `json:"periodStart"`
 	UsageUUID        string            `json:"usageUuid"`
-	Source           string            `json:"source"`
 	Usage            map[string]string `json:"usage"`
 	Spent            string            `json:"spent"`
 	UnpricedRequests int64             `json:"unpricedRequests"`
 }
 
-// ReportedCostUsage is the running total one source counted for one combination of values in one
-// month, as a gateway reports it. Source tells it apart from the totals others count for the same
-// values. Month is a date, YYYY-MM-DD; Cost a canonical decimal string in USD.
+// ReportedCostUsage is the running total for one combination of values in one month, as a gateway
+// reports it. Month is a date, YYYY-MM-DD; Cost a canonical decimal string in USD.
 type ReportedCostUsage struct {
-	Source                   string `json:"source"`
 	Month                    string `json:"month"`
 	CostKey                  string `json:"costKey"`
 	Project                  string `json:"project"`
