@@ -372,23 +372,26 @@ func TestWebhookSecretsUnhashedAndBadRequests(t *testing.T) {
 			code, got := w.call(t, w.full, http.MethodDelete, webhookSecretsPath+"/"+id, nil)
 			require.Equal(t, http.StatusNoContent, code, string(got))
 		}
-		// The type is taken in any case and stored in upper case, so a secret created with "portal" verifies
-		// deliveries; a type other than PORTAL is refused.
-		typed := "typed-" + suffix
-		code, body = raw(http.MethodPost, webhookSecretsPath, `{"id":"`+typed+`","type":" portal "}`)
-		require.Equal(t, http.StatusCreated, code, body)
-		lower := decodeAs[webhookSecretBody](t, []byte(body))
-		assert.Equal(t, "PORTAL", lower.Type)
-		dc, db := send(t, w.internal, signedDelivery(t, lower.Secret, w.org, "subscription_plan.created",
-			portalPlan("lower-"+suffix)))
-		assert.Equal(t, http.StatusOK, dc, "a secret created with type portal verifies deliveries: "+db)
-		code, got = w.call(t, w.full, http.MethodDelete, webhookSecretsPath+"/"+typed, nil)
-		require.Equal(t, http.StatusNoContent, code, string(got))
-		for _, typ := range []string{"PLANE", strings.Repeat("t", 21)} {
-			code, body = raw(http.MethodPost, webhookSecretsPath, `{"id":"other-type-`+suffix+`","type":"`+typ+`"}`)
-			assert.Equal(t, http.StatusBadRequest, code, body)
-			assert.Contains(t, body, "type must be one of PORTAL")
+		// Any type is stored as given (trimmed), and a blank one is PORTAL. Only PORTAL secrets verify deliveries.
+		for _, c := range []struct{ typ, want string }{{" PLANE ", "PLANE"}, {"portal", "portal"}, {"  ", "PORTAL"}} {
+			typed := "typed-" + suffix
+			code, body = raw(http.MethodPost, webhookSecretsPath, `{"id":"`+typed+`","type":"`+c.typ+`"}`)
+			require.Equal(t, http.StatusCreated, code, body)
+			created := decodeAs[webhookSecretBody](t, []byte(body))
+			assert.Equal(t, c.want, created.Type)
+			dc, db := send(t, w.internal, signedDelivery(t, created.Secret, w.org, "subscription_plan.created",
+				portalPlan("typed-plan-"+suffix)))
+			if c.want == "PORTAL" {
+				assert.Equal(t, http.StatusOK, dc, "a PORTAL secret verifies deliveries: "+db)
+			} else {
+				assert.Equal(t, http.StatusUnauthorized, dc, c.want+" secrets don't verify deliveries: "+db)
+			}
+			code, got = w.call(t, w.full, http.MethodDelete, webhookSecretsPath+"/"+typed, nil)
+			require.Equal(t, http.StatusNoContent, code, string(got))
 		}
+		code, body = raw(http.MethodPost, webhookSecretsPath, `{"id":"long-type-`+suffix+`","type":"`+strings.Repeat("t", 21)+`"}`)
+		assert.Equal(t, http.StatusBadRequest, code, body)
+		assert.Contains(t, body, "type must be at most 20 characters")
 
 		for _, v := range []string{"abc", "0"} {
 			code, body := w.call(t, w.full, http.MethodDelete, webhookSecretsPath+"/"+plain.ID+"/versions/"+v, nil)

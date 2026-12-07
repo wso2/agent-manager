@@ -226,25 +226,37 @@ func TestWebhookSecretInput(t *testing.T) {
 	in := webhookSecretInput{Handle: " acme-portal "}
 	require.NoError(t, in.normalize())
 	assert.Equal(t, webhookSecretInput{Handle: "acme-portal", DisplayName: "acme-portal", Type: webhookSecretTypePortal}, in)
-	in = webhookSecretInput{Handle: "acme-portal", Type: " portal ", ReferenceID: " 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b "}
+	in = webhookSecretInput{Handle: "acme-portal", Type: " PORTAL ", ReferenceID: " 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b "}
 	require.NoError(t, in.normalize())
-	assert.Equal(t, webhookSecretTypePortal, in.Type, "the type is taken in any case and stored in upper case")
+	assert.Equal(t, webhookSecretTypePortal, in.Type)
 	assert.Equal(t, "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b", in.ReferenceID)
+	// Any type is kept as given, trimmed; a blank one is PORTAL.
+	for _, typ := range []string{"portal", "PLANE", "gateway", strings.Repeat("t", maxWebhookSecretTypeChars)} {
+		in = webhookSecretInput{Handle: "a", Type: " " + typ + " "}
+		require.NoError(t, in.normalize(), typ)
+		assert.Equal(t, typ, in.Type)
+	}
+	in = webhookSecretInput{Handle: "a", Type: "   "}
+	require.NoError(t, in.normalize())
+	assert.Equal(t, webhookSecretTypePortal, in.Type)
 	in = webhookSecretInput{Handle: "a", ReferenceID: strings.Repeat("r", maxWebhookSecretReferenceChars)}
 	require.NoError(t, in.normalize())
 	// The limits count characters, not bytes.
-	in = webhookSecretInput{Handle: "a", ReferenceID: strings.Repeat("é", maxWebhookSecretReferenceChars)}
+	in = webhookSecretInput{
+		Handle: "a", ReferenceID: strings.Repeat("é", maxWebhookSecretReferenceChars),
+		Type: strings.Repeat("é", maxWebhookSecretTypeChars),
+	}
 	require.NoError(t, in.normalize())
 	for name, bad := range map[string]webhookSecretInput{
-		"no id":      {},
-		"bad id":     {Handle: "Acme Portal"},
-		"long id":    {Handle: strings.Repeat("a", maxHandleChars+1)},
-		"long name":  {Handle: "a", DisplayName: strings.Repeat("n", maxWebhookSecretNameChars+1)},
-		"hyphen end": {Handle: "acme-"},
-		"other type": {Handle: "a", Type: "PLANE"},
-		"gateway":    {Handle: "a", Type: "gateway"},
-		"long é ref": {Handle: "a", ReferenceID: strings.Repeat("é", maxWebhookSecretReferenceChars+1)},
-		"long ref":   {Handle: "a", ReferenceID: strings.Repeat("r", maxWebhookSecretReferenceChars+1)},
+		"no id":       {},
+		"bad id":      {Handle: "Acme Portal"},
+		"long id":     {Handle: strings.Repeat("a", maxHandleChars+1)},
+		"long name":   {Handle: "a", DisplayName: strings.Repeat("n", maxWebhookSecretNameChars+1)},
+		"hyphen end":  {Handle: "acme-"},
+		"long type":   {Handle: "a", Type: strings.Repeat("t", maxWebhookSecretTypeChars+1)},
+		"long é type": {Handle: "a", Type: strings.Repeat("é", maxWebhookSecretTypeChars+1)},
+		"long é ref":  {Handle: "a", ReferenceID: strings.Repeat("é", maxWebhookSecretReferenceChars+1)},
+		"long ref":    {Handle: "a", ReferenceID: strings.Repeat("r", maxWebhookSecretReferenceChars+1)},
 	} {
 		var v *validationError
 		assert.ErrorAs(t, bad.normalize(), &v, name)

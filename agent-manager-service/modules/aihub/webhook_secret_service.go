@@ -23,7 +23,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -53,6 +52,8 @@ const (
 	// DefaultWebhookSecretMaxVersions is how many versions a secret keeps unless webhook_secret_max_versions says.
 	DefaultWebhookSecretMaxVersions = 3
 	maxWebhookSecretNameChars       = 255
+	// maxWebhookSecretTypeChars is the type column's size.
+	maxWebhookSecretTypeChars = 20
 	// maxWebhookSecretReferenceChars leaves room past a UUID's 36 characters, for senders outside the control plane.
 	maxWebhookSecretReferenceChars = 50
 )
@@ -95,12 +96,8 @@ const (
 )
 
 // webhookSecretTypePortal is a secret a developer portal signs its deliveries with: the type a secret gets when
-// none is given, and the only type the receiver verifies deliveries with.
+// none is given, and the only type the receiver verifies deliveries with. Other types are stored as given.
 const webhookSecretTypePortal = "PORTAL"
-
-// webhookSecretTypes are the types a secret can have. The type is taken in any case and stored in upper case, so a
-// secret created with "portal" verifies deliveries like one created with "PORTAL".
-var webhookSecretTypes = []string{webhookSecretTypePortal}
 
 // webhookSigner is a secret a delivery may be signed with, as the receiver uses it.
 type webhookSigner struct {
@@ -160,7 +157,7 @@ type webhookSecretInput struct {
 func (in *webhookSecretInput) normalize() error {
 	in.Handle = strings.TrimSpace(in.Handle)
 	in.DisplayName = strings.TrimSpace(in.DisplayName)
-	in.Type = strings.ToUpper(strings.TrimSpace(in.Type))
+	in.Type = strings.TrimSpace(in.Type)
 	in.ReferenceID = strings.TrimSpace(in.ReferenceID)
 	switch {
 	case in.Handle == "":
@@ -170,8 +167,8 @@ func (in *webhookSecretInput) normalize() error {
 			"letter or digit", maxHandleChars)
 	case len(in.DisplayName) > maxWebhookSecretNameChars:
 		return invalid("name must be at most %d characters", maxWebhookSecretNameChars)
-	case in.Type != "" && !slices.Contains(webhookSecretTypes, in.Type):
-		return invalid("type must be one of %s", strings.Join(webhookSecretTypes, ", "))
+	case utf8.RuneCountInString(in.Type) > maxWebhookSecretTypeChars:
+		return invalid("type must be at most %d characters", maxWebhookSecretTypeChars)
 	case utf8.RuneCountInString(in.ReferenceID) > maxWebhookSecretReferenceChars:
 		return invalid("referenceId must be at most %d characters", maxWebhookSecretReferenceChars)
 	}
