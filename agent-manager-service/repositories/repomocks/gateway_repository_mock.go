@@ -432,7 +432,8 @@ type GatewayRepositoryMock struct {
 			TokenID uuid.UUID
 		}
 		// List holds details about calls to the List method.
-		List []struct{}
+		List []struct {
+		}
 		// ListFailedGatewaysAllOrgs holds details about calls to the ListFailedGatewaysAllOrgs method.
 		ListFailedGatewaysAllOrgs []struct {
 			// Ctx is the ctx argument value.
@@ -1456,7 +1457,8 @@ func (mock *GatewayRepositoryMock) List() ([]*models.Gateway, error) {
 	if mock.ListFunc == nil {
 		panic("GatewayRepositoryMock.ListFunc: method is nil but GatewayRepository.List was just called")
 	}
-	callInfo := struct{}{}
+	callInfo := struct {
+	}{}
 	mock.lockList.Lock()
 	mock.calls.List = append(mock.calls.List, callInfo)
 	mock.lockList.Unlock()
@@ -1467,8 +1469,10 @@ func (mock *GatewayRepositoryMock) List() ([]*models.Gateway, error) {
 // Check the length with:
 //
 //	len(mockedGatewayRepository.ListCalls())
-func (mock *GatewayRepositoryMock) ListCalls() []struct{} {
-	var calls []struct{}
+func (mock *GatewayRepositoryMock) ListCalls() []struct {
+} {
+	var calls []struct {
+	}
 	mock.lockList.RLock()
 	calls = mock.calls.List
 	mock.lockList.RUnlock()
