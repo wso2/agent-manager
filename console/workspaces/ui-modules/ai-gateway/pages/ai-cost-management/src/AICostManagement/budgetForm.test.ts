@@ -908,3 +908,21 @@ describe("addExpressions for a row that sends its expressions apart", () => {
     expect(addExpressions([], "x".repeat(1100), false).error).toBeDefined();
   });
 });
+
+describe("the filter limit", () => {
+  it("counts the values of every row together", () => {
+    const values = (n: number, name: (i: number) => string) =>
+      Array.from({ length: n }, (_, i) => name(i));
+    const errorWith = (agents: number) =>
+      validateBudgetForm(
+        form({
+          filters: [
+            { ...newFilter("project"), values: values(10, (i) => `p${i}`) },
+            { ...newFilter("agent"), values: values(agents, (i) => `p/a${i}`) },
+          ],
+        }),
+      ).filters;
+    expect(errorWith(10)).toBeUndefined();
+    expect(errorWith(11)).toMatch(/at most 20/);
+  });
+});
