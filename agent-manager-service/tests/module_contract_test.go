@@ -128,7 +128,7 @@ func newModuleWorld(t *testing.T) moduleWorld {
 		require.NoError(t, err)
 		return p
 	}
-	full := params(moduleAuth(org, handle, "amp:testmod:widget-read", "amp:testmod:widget-write"))
+	full := params(moduleAuth(org, handle, "amp:testmod:widget:read", "amp:testmod:widget:write"))
 	limited := params(moduleAuth(org, handle))
 
 	stop, err := app.StartModules(ctx, host, database, full)

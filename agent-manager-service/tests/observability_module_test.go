@@ -58,7 +58,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/wiring"
 )
 
-const tracesReadScope = "amp:observability:traces-read"
+const tracesReadScope = "amp:observability:trace:read"
 
 // obsOrg is an organization signed in with the module's permission (full)
 // and without it (limited), with the project and agent withAgents gives it.
@@ -213,7 +213,7 @@ func TestObservabilitySetup(t *testing.T) {
 	assert.Equal(t, http.StatusNotFound, code, "after disable")
 }
 
-// TestObservabilityReadTokens: a read token needs traces-read, names a
+// TestObservabilityReadTokens: a read token needs trace:read, names a
 // project, agent and environment of the caller's organization only, and is
 // what observability-query accepts: each organization's token reads only its
 // own agent's traces, though both share the names.
@@ -226,7 +226,7 @@ func TestObservabilityReadTokens(t *testing.T) {
 	agent := map[string]string{"project": obsProject, "agent": obsAgent}
 
 	code, _, _ := w.mintReadToken(t, w.a.limited, agent)
-	assert.Equal(t, http.StatusForbidden, code, "without traces-read")
+	assert.Equal(t, http.StatusForbidden, code, "without trace:read")
 	for name, tc := range map[string]struct {
 		body any
 		want int

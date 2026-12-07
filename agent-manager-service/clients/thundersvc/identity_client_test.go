@@ -754,6 +754,9 @@ func TestListAMPPermissions_DescendsIntoAnchorResourceChildren(t *testing.T) {
 				"resources":    []any{map[string]string{"id": "child-1", "handle": "org", "name": "Organization"}},
 				"totalResults": 1,
 			})
+		case r.Method == http.MethodGet && r.URL.Path == "/resource-servers/amp-rs/resources":
+			// A leaf resource: no children.
+			_ = json.NewEncoder(w).Encode(map[string]any{"resources": []any{}, "totalResults": 0})
 		case r.Method == http.MethodGet && r.URL.Path == "/resource-servers/amp-rs/resources/anchor-1/actions":
 			_ = json.NewEncoder(w).Encode(map[string]any{"actions": []any{}, "totalResults": 0})
 		case r.Method == http.MethodGet && r.URL.Path == "/resource-servers/amp-rs/resources/child-1/actions":
@@ -778,6 +781,45 @@ func TestListAMPPermissions_DescendsIntoAnchorResourceChildren(t *testing.T) {
 	assert.Equal(t, "View", perms[0].ActionName)
 }
 
+// TestListAMPPermissions_DescendsIntoModuleResources: a module's permissions
+// sit two levels below the anchor (amp > ai_gateway > llm_provider), and an
+// action Thunder returns without its computed permission is named from the
+// whole path below the anchor.
+func TestListAMPPermissions_DescendsIntoModuleResources(t *testing.T) {
+	children := map[string][]any{
+		"":         {map[string]string{"id": "anchor-1", "handle": "amp", "name": "Agent Manager"}},
+		"anchor-1": {map[string]string{"id": "ns-1", "handle": "ai_gateway", "name": "AI Gateway"}},
+		"ns-1":     {map[string]string{"id": "res-1", "handle": "llm_provider", "name": "llm provider"}},
+	}
+	srv := newTestThunderServer(t, func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/resource-servers":
+			_ = json.NewEncoder(w).Encode(map[string]any{"resourceServers": []any{map[string]string{"id": "amp-rs", "identifier": "urn:wso2:amp"}}, "totalResults": 1})
+		case r.Method == http.MethodGet && r.URL.Path == "/resource-servers/amp-rs/resources":
+			page := children[r.URL.Query().Get("parentId")]
+			if page == nil {
+				page = []any{}
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"resources": page, "totalResults": len(page)})
+		case r.Method == http.MethodGet && r.URL.Path == "/resource-servers/amp-rs/resources/res-1/actions":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"actions":      []any{map[string]string{"id": "act-1", "handle": "read", "name": "Read LLM Providers"}},
+				"totalResults": 1,
+			})
+		case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/actions"):
+			_ = json.NewEncoder(w).Encode(map[string]any{"actions": []any{}, "totalResults": 0})
+		default:
+			t.Fatalf("unexpected call %s %s", r.Method, r.URL.Path)
+		}
+	})
+	defer srv.Close()
+	client := NewIdentityClient(srv.URL, "sys-client", "sys-secret")
+	perms, _, err := client.ListAMPPermissions(context.Background())
+	require.NoError(t, err)
+	require.Len(t, perms, 1)
+	assert.Equal(t, "ai_gateway:llm_provider:read", perms[0].Name)
+}
+
 // TestListAMPPermissions_PaginatesMoreThan20ChildrenUnderAnchor mirrors the
 // real amp resource server, which has more than one page (20) of children
 // (org, profile, project, agent, ...) — proving the fix walks every page via
@@ -798,6 +840,9 @@ func TestListAMPPermissions_PaginatesMoreThan20ChildrenUnderAnchor(t *testing.T)
 				page = append(page, map[string]string{"id": fmt.Sprintf("child-%d", i), "handle": fmt.Sprintf("res-%d", i), "name": fmt.Sprintf("Resource %d", i)})
 			}
 			_ = json.NewEncoder(w).Encode(map[string]any{"resources": page, "totalResults": childCount})
+		case r.Method == http.MethodGet && r.URL.Path == "/resource-servers/amp-rs/resources":
+			// A leaf resource: no children.
+			_ = json.NewEncoder(w).Encode(map[string]any{"resources": []any{}, "totalResults": 0})
 		case r.Method == http.MethodGet && r.URL.Path == "/resource-servers/amp-rs/resources/anchor-1/actions":
 			_ = json.NewEncoder(w).Encode(map[string]any{"actions": []any{}, "totalResults": 0})
 		case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/resource-servers/amp-rs/resources/child-"):

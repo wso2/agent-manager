@@ -122,7 +122,7 @@ const internalBase = "/api/internal/v1"
 // short is a permission's name as the module runtime takes it: the module's
 // own without its prefix, a core one as it is.
 func short(p string) string {
-	return strings.TrimPrefix(string(p), gwperm.Module+":")
+	return strings.TrimPrefix(string(p), gwperm.Namespace+":")
 }
 
 // requirePathParams answers 400 when a path parameter of the route is blank.

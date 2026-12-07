@@ -273,7 +273,7 @@ func TestGatewaySpecMatchesRoutes(t *testing.T) {
 }
 
 // TestObservabilityRoutesAreAuthorized: GET /setup is for any signed-in user,
-// and minting a read token needs traces-read.
+// and minting a read token needs trace:read.
 func TestObservabilityRoutesAreAuthorized(t *testing.T) {
 	_, public, _ := mountedModule(t, observability.New())
 	perms := map[string][]rbac.Permission{}

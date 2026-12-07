@@ -272,7 +272,7 @@ var actionOverrides = map[string]Action{
 	"POST /identities/groups/{groupID}/members/add":      "group:add-member",
 	"POST /identities/groups/{groupID}/members/remove":   "group:remove-member",
 
-	// Org membership. Gated by org:invite-member / org:remove-member, which
+	// Org membership. Gated by org:invite_member / org:remove_member, which
 	// describe the grant rather than the operation.
 	"POST /identities/users/invite":     "user:invite",
 	"POST /identities/users":            "user:create",

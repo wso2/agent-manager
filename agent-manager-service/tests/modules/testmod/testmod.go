@@ -108,10 +108,10 @@ func (module) Manifest() modkit.Manifest {
 		CoreAPI:     modkit.CoreAPIVersion,
 		Provides:    []string{Echo},
 		Permissions: []modkit.Permission{
-			{Name: "widget-read", DisplayName: "Read Widgets", Description: "Read widgets"},
-			{Name: "widget-write", DisplayName: "Write Widgets", Description: "Write widgets"},
+			{Name: "widget:read", DisplayName: "Read Widgets", Description: "Read widgets"},
+			{Name: "widget:write", DisplayName: "Write Widgets", Description: "Write widgets"},
 		},
-		RoleGrants: map[string][]string{"Agent Manager Admin": {"widget-read", "widget-write"}},
+		RoleGrants: map[string][]string{"Agent Manager Admin": {"widget:read", "widget:write"}},
 		Events: []modkit.EventType{
 			{Name: WidgetCreated, Description: "A widget was created."},
 			{Name: WidgetArchived, Scope: "org", Description: "A widget was archived."},
@@ -358,7 +358,7 @@ func (module) Activate(_ context.Context, rt modkit.Runtime) error {
 	rt.MCPTool(modkit.MCPTool{
 		Name: Tool, Title: "Count tags", Description: "Counts the agents testmod has tagged in the organization.",
 		InputSchema: json.RawMessage(`{"type":"object","properties":{"tag":{"type":"string"}}}`), ReadOnly: true,
-	}, "widget-read", func(ctx context.Context, args json.RawMessage) (any, error) {
+	}, "widget:read", func(ctx context.Context, args json.RawMessage) (any, error) {
 		var in struct {
 			Tag string `json:"tag"`
 		}
@@ -416,7 +416,7 @@ func (module) Activate(_ context.Context, rt modkit.Runtime) error {
 		rt.Subscribe(t, record)
 	}
 
-	rt.Handle(http.MethodGet, "/tags", "widget-read", func(w http.ResponseWriter, r *http.Request) {
+	rt.Handle(http.MethodGet, "/tags", "widget:read", func(w http.ResponseWriter, r *http.Request) {
 		org := modkit.OrgID(r.Context())
 		agents, err := rt.Core().ListAgents(r.Context(), org, "")
 		if err != nil {
@@ -465,10 +465,10 @@ func (module) Activate(_ context.Context, rt modkit.Runtime) error {
 		writeJSON(w, http.StatusOK, map[string]any{
 			"orgId": modkit.OrgID(r.Context()), "orgHandle": org.Handle, "environments": len(envs),
 			"projects": names, "foreignNotFound": errors.Is(foreign, modkit.ErrNotFound),
-			"canWrite": rt.Can(r.Context(), "widget-write"), "canReadAgents": rt.Can(r.Context(), "agent:read"),
+			"canWrite": rt.Can(r.Context(), "widget:write"), "canReadAgents": rt.Can(r.Context(), "agent:read"),
 		})
 	})
-	rt.Handle(http.MethodPost, "/widgets", "widget-write", func(w http.ResponseWriter, r *http.Request) {
+	rt.Handle(http.MethodPost, "/widgets", "widget:write", func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
 			Name string `json:"name"`
 		}
@@ -482,7 +482,7 @@ func (module) Activate(_ context.Context, rt modkit.Runtime) error {
 		}
 		writeJSON(w, http.StatusCreated, map[string]string{"name": body.Name})
 	})
-	rt.Handle(http.MethodGet, "/received", "widget-read", func(w http.ResponseWriter, r *http.Request) {
+	rt.Handle(http.MethodGet, "/received", "widget:read", func(w http.ResponseWriter, r *http.Request) {
 		type received struct {
 			EventType string  `json:"eventType"`
 			Subject   *string `json:"subject"`
@@ -495,7 +495,7 @@ func (module) Activate(_ context.Context, rt modkit.Runtime) error {
 		}
 		writeJSON(w, http.StatusOK, out)
 	})
-	rt.Handle(http.MethodPost, "/workloads", "widget-write", func(w http.ResponseWriter, r *http.Request) {
+	rt.Handle(http.MethodPost, "/workloads", "widget:write", func(w http.ResponseWriter, r *http.Request) {
 		tok, err := rt.IssueToken(r.Context(), modkit.TokenRequest{Subject: "run:direct", Scopes: []string{PingScope}})
 		if err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"message": err.Error()})
@@ -509,7 +509,7 @@ func (module) Activate(_ context.Context, rt modkit.Runtime) error {
 		writeJSON(w, http.StatusCreated, map[string]string{"token": tok, "credentialId": cred.ID, "secret": cred.Secret})
 	})
 
-	rt.Handle(http.MethodPost, "/workloads/revoke", "widget-write", func(w http.ResponseWriter, r *http.Request) {
+	rt.Handle(http.MethodPost, "/workloads/revoke", "widget:write", func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
 			CredentialID string `json:"credentialId"`
 		}
@@ -521,17 +521,17 @@ func (module) Activate(_ context.Context, rt modkit.Runtime) error {
 		w.WriteHeader(http.StatusNoContent)
 	})
 
-	rt.Handle(http.MethodPost, "/widgets/{name}/archive", "widget-write", func(w http.ResponseWriter, r *http.Request) {
+	rt.Handle(http.MethodPost, "/widgets/{name}/archive", "widget:write", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"name": r.PathValue("name"), "state": "archived"})
 	}, modkit.Audit("widget-archive"), modkit.Emits(WidgetArchived))
 	// Routes that need more than one permission, any of several, or the
 	// platform-admin organization.
 	ok := func(w http.ResponseWriter, _ *http.Request) { writeJSON(w, http.StatusOK, map[string]string{}) }
-	rt.Handle(http.MethodPost, "/widgets/{name}/stamp", "widget-read", ok, modkit.AlsoRequires("widget-write"))
-	rt.Handle(http.MethodGet, "/either", "", ok, modkit.AnyPermission("widget-read", "widget-write"))
-	rt.Handle(http.MethodGet, "/platform/widgets", "widget-read", ok, modkit.PlatformAdmin())
+	rt.Handle(http.MethodPost, "/widgets/{name}/stamp", "widget:read", ok, modkit.AlsoRequires("widget:write"))
+	rt.Handle(http.MethodGet, "/either", "", ok, modkit.AnyPermission("widget:read", "widget:write"))
+	rt.Handle(http.MethodGet, "/platform/widgets", "widget:read", ok, modkit.PlatformAdmin())
 
-	rt.Handle(http.MethodPut, "/secrets/{name}", "widget-write", func(w http.ResponseWriter, r *http.Request) {
+	rt.Handle(http.MethodPut, "/secrets/{name}", "widget:write", func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
 			Value string `json:"value"`
 			Org   string `json:"org"`
@@ -551,7 +551,7 @@ func (module) Activate(_ context.Context, rt modkit.Runtime) error {
 		}
 		w.WriteHeader(http.StatusNoContent)
 	}, modkit.Audit("secret-write"))
-	rt.Handle(http.MethodGet, "/secrets/{name}", "widget-read", func(w http.ResponseWriter, r *http.Request) {
+	rt.Handle(http.MethodGet, "/secrets/{name}", "widget:read", func(w http.ResponseWriter, r *http.Request) {
 		v, err := rt.Secrets().Get(r.Context(), modkit.OrgID(r.Context()), "notes/"+r.PathValue("name"))
 		if errors.Is(err, modkit.ErrNotFound) {
 			writeJSON(w, http.StatusNotFound, map[string]string{"message": "no such secret"})
@@ -563,7 +563,7 @@ func (module) Activate(_ context.Context, rt modkit.Runtime) error {
 		}
 		writeJSON(w, http.StatusOK, map[string]string{"value": v})
 	}, modkit.Audit("secret-read"))
-	rt.Handle(http.MethodDelete, "/secrets/{name}", "widget-write", func(w http.ResponseWriter, r *http.Request) {
+	rt.Handle(http.MethodDelete, "/secrets/{name}", "widget:write", func(w http.ResponseWriter, r *http.Request) {
 		if err := rt.Secrets().Delete(r.Context(), modkit.OrgID(r.Context()), "notes/"+r.PathValue("name")); err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"message": err.Error()})
 			return
@@ -571,7 +571,7 @@ func (module) Activate(_ context.Context, rt modkit.Runtime) error {
 		w.WriteHeader(http.StatusNoContent)
 	}, modkit.Audit("secret-write"))
 
-	rt.Handle(http.MethodGet, "/lookup", "widget-read", func(w http.ResponseWriter, r *http.Request) {
+	rt.Handle(http.MethodGet, "/lookup", "widget:read", func(w http.ResponseWriter, r *http.Request) {
 		ctx, org, q := r.Context(), modkit.OrgID(r.Context()), r.URL.Query()
 		out := map[string]string{}
 		if p, err := rt.Core().GetProjectByName(ctx, org, q.Get("project")); err == nil {
@@ -585,7 +585,7 @@ func (module) Activate(_ context.Context, rt modkit.Runtime) error {
 		}
 		writeJSON(w, http.StatusOK, out)
 	})
-	rt.Handle(http.MethodPost, "/org", "widget-write", func(w http.ResponseWriter, r *http.Request) {
+	rt.Handle(http.MethodPost, "/org", "widget:write", func(w http.ResponseWriter, r *http.Request) {
 		o, err := rt.Core().EnsureOrg(r.Context(), modkit.OrgID(r.Context()))
 		if err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"message": err.Error()})
@@ -593,7 +593,7 @@ func (module) Activate(_ context.Context, rt modkit.Runtime) error {
 		}
 		writeJSON(w, http.StatusOK, map[string]string{"id": o.ID, "handle": o.Handle})
 	})
-	rt.Handle(http.MethodPost, "/projects/{name}/pin", "widget-write", func(w http.ResponseWriter, r *http.Request) {
+	rt.Handle(http.MethodPost, "/projects/{name}/pin", "widget:write", func(w http.ResponseWriter, r *http.Request) {
 		ctx, org := r.Context(), modkit.OrgID(r.Context())
 		p, err := rt.Core().GetProjectByName(ctx, org, r.PathValue("name"))
 		if err != nil {
@@ -606,7 +606,7 @@ func (module) Activate(_ context.Context, rt modkit.Runtime) error {
 		}
 		w.WriteHeader(http.StatusNoContent)
 	})
-	rt.Handle(http.MethodDelete, "/projects/{name}/pin", "widget-write", func(w http.ResponseWriter, r *http.Request) {
+	rt.Handle(http.MethodDelete, "/projects/{name}/pin", "widget:write", func(w http.ResponseWriter, r *http.Request) {
 		ctx, org := r.Context(), modkit.OrgID(r.Context())
 		p, err := rt.Core().GetProjectByName(ctx, org, r.PathValue("name"))
 		if err != nil {

@@ -1048,26 +1048,41 @@ func (c *thunderClient) ListAMPPermissions(ctx context.Context) ([]ThunderPermis
 		return []ThunderPermission{}, "", nil
 	}
 
-	// Fetch every resource under the amp resource server. GET .../resources
-	// without parentId only returns TOP-LEVEL resources — despite Thunder's own
-	// handler comment claiming it returns "all resources" when parentId is
-	// omitted, it does not: every actual AMP permission resource (org, profile,
-	// project, ...) lives one level below the "amp" anchor resource (see
-	// amp-thunder-bootstrap.yaml's "Top-level parent for every resource below"
-	// comment), so each top-level resource's children must be fetched
-	// explicitly via parentId or they're silently missing from this list —
-	// which is exactly why the permission-assignment UI showed an empty list.
-	topLevel, err := c.listResources(ctx, token, ampRSID, "")
-	if err != nil {
-		return nil, "", fmt.Errorf("thunder list amp resources: %w", err)
+	// Fetch every resource under the amp resource server, level by level.
+	// GET .../resources without parentId returns only TOP-LEVEL resources
+	// (despite Thunder's handler comment), and with parentId only that
+	// resource's direct children. The core's permission resources (org,
+	// project, ...) sit one level below the "amp" anchor, and a module's sit
+	// two levels below it (amp > ai_gateway > llm_provider), so the walk
+	// descends until a level has no children.
+	type found struct {
+		res  ThunderResource
+		path string // handles from the top-level resource down to res, colon-joined
 	}
-	resources := append([]ThunderResource{}, topLevel...)
-	for _, top := range topLevel {
-		children, err := c.listResources(ctx, token, ampRSID, top.ID)
-		if err != nil {
-			return nil, "", fmt.Errorf("thunder list amp resource children for %q: %w", top.Handle, err)
+	var resources []found
+	level := []found{{}}
+	for len(level) > 0 {
+		var next []found
+		for _, parent := range level {
+			children, err := c.listResources(ctx, token, ampRSID, parent.res.ID)
+			if err != nil {
+				if parent.res.ID == "" {
+					return nil, "", fmt.Errorf("thunder list amp resources: %w", err)
+				}
+				return nil, "", fmt.Errorf("thunder list amp resource children for %q: %w", parent.path, err)
+			}
+			for _, child := range children {
+				// Permission names leave out the amp anchor: "org:view",
+				// "ai_gateway:llm_provider:read".
+				path := child.Handle
+				if parent.path != "" && parent.path != rbac.ResourceServer {
+					path = parent.path + ":" + child.Handle
+				}
+				next = append(next, found{res: child, path: path})
+			}
 		}
-		resources = append(resources, children...)
+		resources = append(resources, next...)
+		level = next
 	}
 
 	// For each resource fetch its actions via the dedicated endpoint.
@@ -1076,7 +1091,8 @@ func (c *thunderClient) ListAMPPermissions(ctx context.Context) ([]ThunderPermis
 	// has no children yet) must serialize as "permissions": [] to API callers,
 	// not null, matching the RS-not-found early return above.
 	perms := []ThunderPermission{}
-	for _, res := range resources {
+	for _, f := range resources {
+		res := f.res
 		actURL := fmt.Sprintf("%s/resource-servers/%s/resources/%s/actions", c.baseURL, ampRSID, res.ID)
 		actBody, err := c.doRequest(ctx, http.MethodGet, actURL, token, nil)
 		if err != nil {
@@ -1089,7 +1105,7 @@ func (c *thunderClient) ListAMPPermissions(ctx context.Context) ([]ThunderPermis
 		for _, action := range actPage.Actions {
 			name := action.Permission
 			if name == "" {
-				name = res.Handle + ":" + action.Handle
+				name = f.path + ":" + action.Handle
 			}
 			perms = append(perms, ThunderPermission{
 				Name:             name,

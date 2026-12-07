@@ -67,7 +67,7 @@ When a semantic event describes a successful request, the coverage tier stands d
     "outcome": "success",
     "statusCode": 201,
     "durationMs": 412,
-    "requiredPermission": "amp:ai-gateway:agent-api-keys.manage",
+    "requiredPermission": "amp:ai_gateway:agent_api_key:manage",
     "details": {
       "attemptEventId": "3f2c9a1e-5b7d-4e8f-a0c6-1d9b2e4f7a35",
       "envelope": true,
@@ -121,7 +121,7 @@ Every action may also carry the shared detail keys from `audit/schema.go`: `enve
 Actions read as `<resource>:<verb>`. Most are the route's `rbac.Permission` verbatim; where a permission does not describe the effect, `audit/policy.go` maps the route explicitly. The three recurring cases:
 
 - One permission gating several operations — every API-key route is gated by `*:api-key-manage`, so create, rotate and revoke would otherwise be indistinguishable.
-- A permission naming a different resource than the operation acts on — the user routes are gated by `org:invite-member` / `org:remove-member` but act on a user, so they record `user:invite`, `user:create`, `user:update` and `user:delete`.
+- A permission naming a different resource than the operation acts on — the user routes are gated by `org:invite_member` / `org:remove_member` but act on a user, so they record `user:invite`, `user:create`, `user:update` and `user:delete`.
 - A permission broader than the effect — event destinations and subscriptions are gated by the permission of the scope they belong to (`events:manage` for the organization's), which says nothing about whether one was created, rotated or deleted.
 
 A module's actions carry its name: `<module>:<name>`, where the name is the module's permission or a declared action, often `<resource>.<verb>`. The AI Gateway's read `ai-gateway:<resource>.<verb>` (`ai-gateway:api-keys.rotate`, `ai-gateway:gateways.set-identity-provider`); its routes declare them, and the manifest declares their detail keys (`modules/aigateway/gwaudit`). A module writes no records of its own: its handlers name what they acted on and add declared details to the route's record (`modkit.AuditResource`, `modkit.AuditDetail`), which also takes the project and environment from the route's path.
@@ -338,7 +338,7 @@ The operations below emit a record describing what actually changed, not just th
 | Users | `user:invite` / `:create` / `:delete` | Fail-closed |
 | Agent lifecycle | `agent:delete`, `project:delete` | Fail-closed |
 | Event destinations | `event-destination:create` / `:update` / `:delete` / `:rotate-secret` | Fail-closed |
-| Developer portal webhook secrets | `ai-hub:webhook-secret-create` / `-rotate` / `-delete`, `ai-hub:webhook-secret-versions.delete` | Fail-closed |
+| Developer portal webhook secrets | `ai_hub:webhook_secret:create` / `:rotate` / `:delete`, `ai-hub:webhook-secret-versions.delete` | Fail-closed |
 | Event subscriptions | `event-subscription:create` / `:update` / `:delete` (organization, project and agent scope) | Fail-closed |
 | Gateways | `ai-gateway:gateways.delete`, `ai-gateway:gateways.set-identity-provider`, `ai-gateway:gateways.remove-identity-provider` | Fail-closed |
 | Gateways | `ai-gateway:gateways.create` / `:update` | Fail-open |
@@ -476,9 +476,9 @@ AI Hub actions (`modules/aihub/aihub.go`), all the module's manifest declares. A
 | Action | Class | Severity | Detail keys |
 |---|---|---|---|
 | `ai-hub:portal-sync` | config | 1 info | — |
-| `ai-hub:webhook-secret-create` | credential | 4 critical | `version` |
-| `ai-hub:webhook-secret-delete` | credential | 4 critical | — |
-| `ai-hub:webhook-secret-rotate` | credential | 4 critical | `version` |
+| `ai_hub:webhook_secret:create` | credential | 4 critical | `version` |
+| `ai_hub:webhook_secret:delete` | credential | 4 critical | — |
+| `ai_hub:webhook_secret:rotate` | credential | 4 critical | `version` |
 | `ai-hub:webhook-secret-versions.delete` | credential | 4 critical | `version` |
 
 ### Sample records
@@ -916,7 +916,7 @@ Agent key. Model-config and MCP-config keys (`modules/aigateway/gwctl/agent_conf
     "projectName": "payments",
     "environment": "production",
     "outcome": "success",
-    "requiredPermission": "amp:ai-gateway:agent-api-keys.manage",
+    "requiredPermission": "amp:ai_gateway:agent_api_key:manage",
     "details": {
       "attemptEventId": "3f2c9a1e-5b7d-4e8f-a0c6-1d9b2e4f7a35",
       "gatewayConnected": true,
@@ -963,7 +963,7 @@ Agent key. Model-config and MCP-config keys (`modules/aigateway/gwctl/agent_conf
     "projectName": "payments",
     "environment": "development",
     "outcome": "success",
-    "requiredPermission": "amp:ai-gateway:agent-api-keys.manage",
+    "requiredPermission": "amp:ai_gateway:agent_api_key:manage",
     "details": {
       "expiresAt": "2026-09-25T09:13:37Z",
       "keyName": "test-key-8c1f04b2",
@@ -1011,7 +1011,7 @@ Agent key; the other owners differ as for `ai-gateway:api-keys.create`.
     "projectName": "payments",
     "environment": "production",
     "outcome": "success",
-    "requiredPermission": "amp:ai-gateway:agent-api-keys.manage",
+    "requiredPermission": "amp:ai_gateway:agent_api_key:manage",
     "details": {
       "attemptEventId": "3f2c9a1e-5b7d-4e8f-a0c6-1d9b2e4f7a35",
       "gatewayCount": 2,
@@ -1059,7 +1059,7 @@ Agent key; the other owners differ as for `ai-gateway:api-keys.create`.
     "projectName": "payments",
     "environment": "production",
     "outcome": "success",
-    "requiredPermission": "amp:ai-gateway:agent-api-keys.manage",
+    "requiredPermission": "amp:ai_gateway:agent_api_key:manage",
     "details": {
       "attemptEventId": "3f2c9a1e-5b7d-4e8f-a0c6-1d9b2e4f7a35",
       "gatewayConnected": true,

@@ -49,17 +49,22 @@ var (
 		"info": audit.SeverityInfo, "notice": audit.SeverityNotice,
 		"warning": audit.SeverityWarning, "critical": audit.SeverityCritical,
 	}
-	eventScopes       = []string{"", string(events.ScopeOrg), string(events.ScopeProject), string(events.ScopeAgent)}
-	eventNamePattern  = regexp.MustCompile(`^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$`)
-	actionNamePattern = permissionNamePattern
+	eventScopes      = []string{"", string(events.ScopeOrg), string(events.ScopeProject), string(events.ScopeAgent)}
+	eventNamePattern = regexp.MustCompile(`^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$`)
+	// Audit actions keep their own form, <resource>.<action> in kebab-case,
+	// so the names already in the audit trail stay as they are.
+	actionNamePattern = regexp.MustCompile(`^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)?$`)
 )
 
 // checkManifest refuses audit actions and event types a module cannot
 // declare. It runs when the module activates.
 func checkManifest(mf modkit.Manifest) error {
 	for _, a := range mf.AuditActions {
-		if !actionNamePattern.MatchString(a.Name) {
-			return fmt.Errorf("audit action %q must be <action> or <resource>.<action>, each lowercase letters, digits and dashes, starting with a letter", a.Name)
+		// An audit action is either one of the module's permissions, which
+		// classifies the routes that permission gates, or its own name.
+		isPermission := slices.ContainsFunc(mf.Permissions, func(p modkit.Permission) bool { return p.Name == a.Name })
+		if !isPermission && !actionNamePattern.MatchString(a.Name) {
+			return fmt.Errorf("audit action %q must be one of the module's permissions, or <action> or <resource>.<action>, each lowercase letters, digits and dashes, starting with a letter", a.Name)
 		}
 		if _, ok := auditClasses[a.Class]; !ok {
 			return fmt.Errorf("audit action %s: unknown class %q", a.Name, a.Class)

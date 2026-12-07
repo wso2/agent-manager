@@ -174,19 +174,38 @@ func permissionName(mf modkit.Manifest, name string) rbac.Permission {
 	return rbac.Permission(mf.PermissionName(name))
 }
 
-// A permission is <action> or <resource>.<action>.
-var permissionNamePattern = regexp.MustCompile(`^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)?$`)
+// A permission is <action> or <resource>:<action>, in snake_case. The identity
+// provider builds the scope from its resource tree, amp → <namespace> →
+// <resource> → <action>, joined with colons.
+var permissionNamePattern = regexp.MustCompile(`^[a-z][a-z0-9_]*(:[a-z][a-z0-9_]*)?$`)
+
+// checkPermissionName refuses a module permission name the identity provider
+// or the permission lookup could not tell apart from a core one.
+func checkPermissionName(name string) error {
+	if !permissionNamePattern.MatchString(name) {
+		return fmt.Errorf("permission name %q must be <action> or <resource>:<action>, each lowercase letters, digits and underscores, starting with a letter", name)
+	}
+	// permission() resolves a module's own names before core ones, so a
+	// module name equal to a core permission would hide it.
+	if slices.Contains(rbac.CorePermissions, rbac.Permission(name)) {
+		return fmt.Errorf("permission name %q is a core permission; name the module's own differently", name)
+	}
+	// Resource handles are unique across the resource server: a module
+	// resource named after a core one would be refused by the identity
+	// provider.
+	if resource, _, ok := strings.Cut(name, ":"); ok && slices.Contains(rbac.ReservedResources(), resource) {
+		return fmt.Errorf("permission name %q uses the core resource %q", name, resource)
+	}
+	return nil
+}
 
 // declare adds a module's permissions and role grants to the registry being
 // built for a snapshot.
 func declare(reg *rbac.Registry, mf modkit.Manifest) error {
 	perms := make([]rbac.Permission, 0, len(mf.Permissions))
 	for _, p := range mf.Permissions {
-		// No colon, so an identity provider that builds scopes as
-		// <resource>:<action> gives "<module>:<name>" with the module as the
-		// resource.
-		if !permissionNamePattern.MatchString(p.Name) {
-			return fmt.Errorf("permission name %q must be <action> or <resource>.<action>, each lowercase letters, digits and dashes, starting with a letter", p.Name)
+		if err := checkPermissionName(p.Name); err != nil {
+			return err
 		}
 		perms = append(perms, permissionName(mf, p.Name))
 	}

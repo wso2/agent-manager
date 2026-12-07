@@ -213,8 +213,8 @@ func mcpToolsFollowTheModule(t *testing.T, d database) {
 	tools := h.MCPTools()
 	require.Len(t, tools, 1)
 	assert.Equal(t, "t_tool_run", tools[0].Tool.Name)
-	assert.EqualValues(t, "t-tool:use", tools[0].Permission)
-	assert.Equal(t, "t-tool:use", tools[0].Action, "the permission names the audit action")
+	assert.EqualValues(t, "t_tool:use", tools[0].Permission)
+	assert.Equal(t, "t_tool:use", tools[0].Action, "the permission names the audit action")
 
 	_, err := h.Install(ctx, "t-tool2", false)
 	require.Error(t, err, "a second module cannot add a tool of the same name")
@@ -379,13 +379,13 @@ func TestRouteOptions(t *testing.T) {
 	defer audit.SetModuleActions(nil)
 	mf := manifest("t-opt", nil, nil)
 	mf.DisplayName = "Options"
-	mf.Permissions = []modkit.Permission{{Name: "key-manage"}}
+	mf.Permissions = []modkit.Permission{{Name: "key:manage"}}
 	mf.AuditActions = []modkit.AuditAction{{Name: "key-rotate", Class: "credential"}, {Name: "key-manage", Class: "credential", Severity: "warning"}}
 	mf.Events = []modkit.EventType{{Name: "t-opt.key_rotated", Scope: "agent", Description: "A key was rotated."}, {Name: "t-opt.internal"}}
 	ok := func(http.ResponseWriter, *http.Request) {}
 	m := &testModule{manifest: mf, activate: func(rt modkit.Runtime) error {
-		rt.Handle(http.MethodPost, "/keys/{id}/rotate", "key-manage", ok, modkit.Audit("key-rotate"), modkit.EmitsWithoutData("t-opt.key_rotated"))
-		rt.Handle(http.MethodGet, "/keys", "key-manage", ok, modkit.Audit("key-manage"))
+		rt.Handle(http.MethodPost, "/keys/{id}/rotate", "key:manage", ok, modkit.Audit("key-rotate"), modkit.EmitsWithoutData("t-opt.key_rotated"))
+		rt.Handle(http.MethodGet, "/keys", "key:manage", ok, modkit.Audit("key-manage"))
 		rt.Handle(http.MethodGet, "/plain", "", ok)
 		return nil
 	}}
