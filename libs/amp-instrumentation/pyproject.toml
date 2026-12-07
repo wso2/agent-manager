@@ -23,10 +23,10 @@ dependencies = [
     # bundled with traceloop-sdk 0.63.1 still call.
     "wrapt<2.0.0",
     "httpx>=0.25.0",
-    # Imported directly by amp_instrumentation.otel.init_otel. Left unconstrained
-    # on purpose: their version is determined by traceloop-sdk==0.63.1, which
-    # already requires both (kept here only to declare the direct import).
-    "opentelemetry-sdk",
+    # Imported directly by amp_instrumentation.otel.init_otel. Capped below
+    # 1.46.0, which removed opentelemetry.sdk._logs.export.LogExporter:
+    # traceloop-sdk 0.63.1 imports it and does not cap the SDK itself.
+    "opentelemetry-sdk<1.46.0",
     "opentelemetry-exporter-otlp-proto-http",
 ]
 

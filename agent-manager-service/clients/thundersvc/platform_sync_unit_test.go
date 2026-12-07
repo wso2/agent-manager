@@ -112,6 +112,7 @@ func toAny(ss []string) []any {
 func (f *fakeSyncThunder) complete() {
 	f.addResource("res-shadow", "shadow-agent", "res-amp", "read", "manage", "publish")
 	f.addResource("res-registry", "agent-registry", "res-amp", "read")
+	f.addResource("res-events", "events", "res-amp", "read", "manage")
 	f.addRole("amp-role-shadow-scan-client", syncScanRoleName, []string{syncScanClientScope})
 	role := f.roles["amp-role-admin"]
 	perms := role["permissions"].([]any)[0].(map[string]any)
@@ -299,9 +300,10 @@ func TestPlatformSync_NothingPresent_AddsEverything(t *testing.T) {
 	require.NoError(t, err)
 	assert.NotEmpty(t, added)
 
-	assert.ElementsMatch(t, []string{"project", "shadow-agent", "agent-registry"}, f.handles("res-amp"))
+	assert.ElementsMatch(t, []string{"project", "shadow-agent", "agent-registry", "events"}, f.handles("res-amp"))
 	assert.Equal(t, []string{"read", "manage", "publish"}, f.actionHandles("shadow-agent"))
 	assert.Equal(t, []string{"read"}, f.actionHandles("agent-registry"))
+	assert.Equal(t, []string{"read", "manage"}, f.actionHandles("events"))
 
 	admin := f.roles["amp-role-admin"]
 	assert.Equal(t, append([]string{"amp:project:read"}, syncScopes...), rolePerms(admin))
@@ -378,7 +380,10 @@ func TestPlatformSync_PartlyPresent_AddsOnlyMissing(t *testing.T) {
 	want := []string{
 		"POST /resource-servers/rs-amp/resources/res-shadow/actions",
 		"POST /resource-servers/rs-amp/resources/res-shadow/actions",
-		"POST /resource-servers/rs-amp/resources",
+		"POST /resource-servers/rs-amp/resources", // agent-registry
+		"POST /resource-servers/rs-amp/resources/new-",
+		"POST /resource-servers/rs-amp/resources", // events
+		"POST /resource-servers/rs-amp/resources/new-",
 		"POST /resource-servers/rs-amp/resources/new-",
 		"PUT /roles/amp-role-admin",
 	}
@@ -398,6 +403,45 @@ func TestPlatformSync_PartlyPresent_AddsOnlyMissing(t *testing.T) {
 	scanRole := f.roles[f.roleOrder[len(f.roleOrder)-1]]
 	assert.Equal(t, []any{map[string]any{"id": "amp-shadow-scan-client", "type": "app"}}, scanRole["assignments"])
 	assert.NotContains(t, f.appPuts, "amp-shadow-scan-client")
+}
+
+// An install upgraded from a build whose sync already added the Shadow Agent
+// Discovery and Agent Registry permissions, but not Events: the sync adds the
+// events resource, its actions and their scopes, and nothing else.
+func TestPlatformSync_EventsMissing_AddsOnlyEvents(t *testing.T) {
+	f := newFakeSyncThunder()
+	var withoutEvents []string
+	for _, s := range syncScopes {
+		if !strings.HasPrefix(s, "amp:events:") {
+			withoutEvents = append(withoutEvents, s)
+		}
+	}
+	f.addResource("res-shadow", "shadow-agent", "res-amp", "read", "manage", "publish")
+	f.addResource("res-registry", "agent-registry", "res-amp", "read")
+	f.addRole("amp-role-shadow-scan-client", syncScanRoleName, []string{syncScanClientScope})
+	perms := f.roles["amp-role-admin"]["permissions"].([]any)[0].(map[string]any)
+	perms["permissions"] = append(perms["permissions"].([]any), toAny(withoutEvents)...)
+	for _, id := range f.appOrder {
+		cfg := oauthConfigOf(f.apps[id])
+		cfg["scopes"] = append(cfg["scopes"].([]any), toAny(withoutEvents)...)
+	}
+	f.addApp("amp-shadow-scan-client", DefaultShadowScanClientID, []string{syncScanClientScope})
+
+	added, err := runSync(t, f, PlatformSyncOptions{ScanClientSecret: "scan-secret"})
+	require.NoError(t, err)
+
+	events := []string{"amp:events:read", "amp:events:manage"}
+	assert.Equal(t, []string{"read", "manage"}, f.actionHandles("events"))
+	assert.Equal(t, append(append([]string{"amp:project:read"}, withoutEvents...), events...),
+		rolePerms(f.roles["amp-role-admin"]))
+	for _, a := range syncApps {
+		assert.Equal(t, append(append([]string{"openid", "amp:project:read"}, withoutEvents...), events...),
+			appScopes(f.apps[a.ID]), a.ID)
+	}
+	assert.NotContains(t, f.appPuts, "amp-shadow-scan-client")
+	// The events resource, its two actions, the Admin role and each application.
+	assert.Len(t, f.writes, 3+1+len(syncApps), "writes: %v", f.writes)
+	assert.Len(t, added, 3+1+len(syncApps), "added: %v", added)
 }
 
 func TestPlatformSync_ScanSecretMissing_SkipsScanClient(t *testing.T) {

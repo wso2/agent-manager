@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -17,10 +17,29 @@
 package utils
 
 import (
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 )
+
+func TestSanitizeErrorForLog(t *testing.T) {
+	if got := SanitizeErrorForLog(nil); got != "" {
+		t.Fatalf("nil error: got %q, want empty", got)
+	}
+	err := errors.New("bad handle\r\nlevel=ERROR msg=forged\x1b[31m")
+	if got, want := SanitizeErrorForLog(err), "bad handlelevel=ERROR msg=forged[31m"; got != want {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+}
+
+func TestSanitizeAllForLogLeavesInputUnchanged(t *testing.T) {
+	in := []string{"a\nb", "c"}
+	got := SanitizeAllForLog(in)
+	if got[0] != "ab" || got[1] != "c" || in[0] != "a\nb" {
+		t.Fatalf("got %q, input now %q", got, in)
+	}
+}
 
 func TestTrustedClientIP(t *testing.T) {
 	for name, tc := range map[string]struct {

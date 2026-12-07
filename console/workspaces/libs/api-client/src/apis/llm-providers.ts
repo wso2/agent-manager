@@ -1,7 +1,7 @@
 /**
- * Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
  * in compliance with the License.
  * You may obtain a copy of the License at
@@ -82,6 +82,7 @@ import {
   httpGET,
   httpPOST,
   httpPUT,
+  nullIfNotFound,
   readAllPages,
   SERVICE_BASE,
 } from "../utils";
@@ -463,15 +464,27 @@ export async function listLLMDeployments(
     searchParams.status = query.status;
   }
 
-  const res = await httpGET(
-    `${SERVICE_BASE}/orgs/${org}/llm-providers/${id}/deployments`,
-    {
-      token,
-      searchParams: Object.keys(searchParams).length ? searchParams : undefined,
-    },
-  );
-  if (!res.ok) throw await res.json();
-  return res.json();
+  const providerPath = `${SERVICE_BASE}/orgs/${org}/llm-providers/${id}`;
+  const deployments: LLMDeploymentListResponse = [];
+  let nextCursor: string | null = null;
+  do {
+    const pageParams: Record<string, string> = nextCursor === null
+      ? searchParams
+      : { ...searchParams, cursor: nextCursor };
+    const res = await nullIfNotFound(
+      httpGET(`${providerPath}/deployment-history`, { token, searchParams: pageParams }),
+    );
+    if (res === null) {
+      // A separately updated console may still be talking to an older server.
+      const legacy = await httpGET(`${providerPath}/deployments`, { token, searchParams });
+      return legacy.json();
+    }
+    if (!res.ok) throw await res.json();
+    const page: LLMDeploymentListResponse = await res.json();
+    for (const deployment of page) deployments.push(deployment);
+    nextCursor = res.headers.get("X-Next-Cursor");
+  } while (nextCursor !== null);
+  return deployments;
 }
 
 export async function createLLMDeployment(
