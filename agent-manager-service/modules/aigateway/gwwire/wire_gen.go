@@ -101,7 +101,7 @@ func Initialize(db *gorm.DB, logger *slog.Logger, coreAPI modkit.CoreAPI, settin
 	webSocketController := ProvideWebSocketController(manager, eventHub, platformGatewayService, deploymentAckHandler, settings)
 	gatewayInternalAPIService := gwsvc.NewGatewayInternalAPIService(llmProviderRepository, llmProxyRepository, deploymentRepository, artifactRepository, gatewayRepository, coreAPI, store, core)
 	subscriptionArtifacts := gwsvc.NewSubscriptionArtifacts(db)
-	artifactImportService := gwsvc.NewArtifactImportService(db, artifactRepository, deploymentRepository, gatewayRepository, core, llmProviderTemplateService, llmProviderRepository, llmProviderService, llmProxyService, llmProxyDeploymentService)
+	artifactImportService := gwsvc.NewArtifactImportService(db, artifactRepository, deploymentRepository, gatewayRepository, core, llmProviderTemplateService, llmProviderRepository, llmProxyRepository, mcpProxyService, coreAPI, llmProviderService, llmProxyService, llmProxyDeploymentService)
 	gatewayInternalController := gwctl.NewGatewayInternalController(platformGatewayService, gatewayInternalAPIService, apiKeyRepository, aiApplicationRepository, subscriptionPlans, subscriptionArtifacts, artifactImportService)
 	catalogRepository := ProvideCatalogRepository(db)
 	catalogService := gwsvc.NewCatalogService(logger, catalogRepository, coreAPI)

@@ -287,3 +287,135 @@ func TestReportWrittenMCPPlacement_ReadFailureReportsTheRequestedGateways(t *tes
 	assert.Equal(t, []string{gw.Name}, dto.Gateways)
 	assert.Nil(t, dto.Placement, "status.gateways is left out, not reported as empty")
 }
+
+// listedProxy is a proxy whose endpoints are each bound to one environment, keyed by endpoint handle.
+func listedProxy(bindings map[string]uuid.UUID) *gwmodels.MCPProxy {
+	proxy := &gwmodels.MCPProxy{UUID: uuid.New()}
+	for handle, artifact := range bindings {
+		proxy.Endpoints = append(proxy.Endpoints, gwmodels.MCPProxyEndpoint{
+			Handle:       handle,
+			Environments: []gwmodels.MCPProxyEndpointEnvironment{{EnvironmentUUID: uuid.New(), ArtifactUUID: artifact}},
+		})
+	}
+	return proxy
+}
+
+// A page of proxies reads its placement in one query: only bindings heading for DEPLOYED count, and a
+// proxy placed nowhere reports an empty list.
+func TestListMCPPlacement(t *testing.T) {
+	dev := orgGateway(t, gwmodels.GatewayRoleEgress)
+	prod := orgGateway(t, gwmodels.GatewayRoleEgress)
+	devArtifact, prodArtifact := uuid.New(), uuid.New()
+	updated := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+	a := listedProxy(map[string]uuid.UUID{"primary": devArtifact, "secondary": prodArtifact})
+	b := listedProxy(nil)
+
+	reads := 0
+	svc := &MCPProxyService{
+		logger:      discardLogger(),
+		gatewayRepo: gatewaysInEnvs(map[*gwmodels.Gateway][]string{dev: nil, prod: nil}),
+		deploymentRepo: &gwrepomocks.DeploymentRepositoryMock{
+			StatusRecordsForFunc: func(_ context.Context, _ string, artifacts []uuid.UUID) ([]gwmodels.DeploymentStatusRecord, error) {
+				reads++
+				assert.ElementsMatch(t, []uuid.UUID{devArtifact, prodArtifact}, artifacts)
+				return []gwmodels.DeploymentStatusRecord{
+					{
+						ArtifactUUID: devArtifact, GatewayUUID: dev.UUID, Status: gwmodels.DeploymentStatusDeployed,
+						StatusDesired: gwmodels.DeploymentStatusDeployed, UpdatedAt: updated,
+					},
+					{
+						ArtifactUUID: prodArtifact, GatewayUUID: prod.UUID, Status: gwmodels.DeploymentStatusUndeploying,
+						StatusDesired: gwmodels.DeploymentStatusUndeployed, UpdatedAt: updated,
+					},
+				}, nil
+			},
+		},
+	}
+
+	out, err := svc.listMCPPlacement(context.Background(), "org1", []*gwmodels.MCPProxy{a, b})
+
+	require.NoError(t, err)
+	assert.Equal(t, 1, reads, "one query for the whole page")
+	require.Len(t, out[a.UUID], 1)
+	placed := out[a.UUID][0]
+	assert.Equal(t, "primary", placed.Endpoint)
+	assert.Equal(t, dev.UUID, placed.GatewayID)
+	assert.Equal(t, dev.Name, placed.GatewayName)
+	assert.Equal(t, gwmodels.DeploymentStatusDeployed, placed.Status)
+	assert.Equal(t, dev.Vhost, placed.VHost)
+	require.NotNil(t, placed.DeployedAt)
+	assert.Equal(t, updated, *placed.DeployedAt)
+	require.NotNil(t, out[b.UUID], "a proxy placed nowhere reports an empty list")
+	assert.Empty(t, out[b.UUID])
+}
+
+// A row on a gateway that no longer exists places the proxy nowhere.
+func TestListMCPPlacement_SkipsAGatewayThatIsGone(t *testing.T) {
+	artifact := uuid.New()
+	a := listedProxy(map[string]uuid.UUID{"primary": artifact})
+	svc := &MCPProxyService{
+		logger:      discardLogger(),
+		gatewayRepo: gatewaysInEnvs(map[*gwmodels.Gateway][]string{}),
+		deploymentRepo: &gwrepomocks.DeploymentRepositoryMock{
+			StatusRecordsForFunc: func(context.Context, string, []uuid.UUID) ([]gwmodels.DeploymentStatusRecord, error) {
+				return []gwmodels.DeploymentStatusRecord{{
+					ArtifactUUID: artifact, GatewayUUID: uuid.New(),
+					Status: gwmodels.DeploymentStatusDeployed, StatusDesired: gwmodels.DeploymentStatusDeployed,
+				}}, nil
+			},
+		},
+	}
+
+	out, err := svc.listMCPPlacement(context.Background(), "org1", []*gwmodels.MCPProxy{a})
+
+	require.NoError(t, err)
+	require.NotNil(t, out[a.UUID])
+	assert.Empty(t, out[a.UUID])
+}
+
+// A placement that could not be read fails the list rather than reporting every proxy as placed nowhere.
+func TestListMCPPlacement_ReadFailure(t *testing.T) {
+	readFailed := errors.New("boom")
+	svc := &MCPProxyService{
+		logger:      discardLogger(),
+		gatewayRepo: gatewaysInEnvs(map[*gwmodels.Gateway][]string{}),
+		deploymentRepo: &gwrepomocks.DeploymentRepositoryMock{
+			StatusRecordsForFunc: func(context.Context, string, []uuid.UUID) ([]gwmodels.DeploymentStatusRecord, error) {
+				return nil, readFailed
+			},
+		},
+	}
+
+	out, err := svc.listMCPPlacement(context.Background(), "org1", []*gwmodels.MCPProxy{listedProxy(map[string]uuid.UUID{"primary": uuid.New()})})
+
+	require.ErrorIs(t, err, readFailed)
+	assert.Nil(t, out)
+}
+
+// Proxies with no bindings need no reads at all.
+func TestListMCPPlacement_NoBindingsReadsNothing(t *testing.T) {
+	svc := &MCPProxyService{
+		logger: discardLogger(),
+		gatewayRepo: &gwrepomocks.GatewayRepositoryMock{
+			GetByOrganizationIDFunc: func(context.Context, string) ([]*gwmodels.Gateway, error) {
+				t.Fatal("no gateways are read when nothing is bound")
+				return nil, nil
+			},
+		},
+		deploymentRepo: &gwrepomocks.DeploymentRepositoryMock{
+			StatusRecordsForFunc: func(context.Context, string, []uuid.UUID) ([]gwmodels.DeploymentStatusRecord, error) {
+				t.Fatal("no status rows are read when nothing is bound")
+				return nil, nil
+			},
+		},
+	}
+	a, b := listedProxy(nil), listedProxy(nil)
+
+	out, err := svc.listMCPPlacement(context.Background(), "org1", []*gwmodels.MCPProxy{a, b})
+
+	require.NoError(t, err)
+	for _, p := range []*gwmodels.MCPProxy{a, b} {
+		require.NotNil(t, out[p.UUID])
+		assert.Empty(t, out[p.UUID])
+	}
+}

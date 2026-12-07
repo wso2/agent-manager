@@ -126,6 +126,80 @@ func TestPushedProviderMapsAPIKeyAuthIntoSecurity(t *testing.T) {
 	}
 }
 
+// A pushed api-key-auth policy is the proxy's API-key security, as AMP would have rendered it.
+func TestPushedProxyMapsAPIKeyAuthIntoSecurity(t *testing.T) {
+	for _, c := range llmSecurityCases() {
+		t.Run(c.name, func(t *testing.T) {
+			proxy := pushedProxy(LLMProxyDeploymentSpec{Policies: c.policies, Security: c.pushed}, uuid.New(), uuid.New())
+
+			assert.Equal(t, c.security, proxy.Configuration.Security)
+			assert.Equal(t, c.wantPolicies(), proxy.Configuration.Policies)
+		})
+	}
+}
+
+// A pushed api-key-auth policy is the MCP endpoint's API-key security, as AMP would have rendered it.
+func TestImportedMCPProxyMapsAPIKeyAuthIntoSecurity(t *testing.T) {
+	exact := gwmodels.MCPPolicy{Name: apiKeyAuthPolicyName, Version: "v1", Params: keyParams(pushedKeyHeader, "header")}
+	other := gwmodels.MCPPolicy{Name: "mcp-authz", Version: "v1", Params: map[string]any{"rules": []any{}}}
+	condition := "request.path == '/mcp'"
+	off := false
+	variant := func(change func(p *gwmodels.MCPPolicy)) []gwmodels.MCPPolicy {
+		p := exact
+		p.Params = keyParams(pushedKeyHeader, "header")
+		change(&p)
+		return []gwmodels.MCPPolicy{other, p}
+	}
+	for _, c := range []struct {
+		name     string
+		policies []gwmodels.MCPPolicy
+		security *gwmodels.SecurityConfig
+		kept     []gwmodels.MCPPolicy
+	}{
+		{
+			name: "the exact shape AMP renders is security, and dropped", policies: []gwmodels.MCPPolicy{other, exact},
+			security: keySecurity(pushedKeyHeader, "header"), kept: []gwmodels.MCPPolicy{other},
+		},
+		{
+			name: "another version is kept", policies: variant(func(p *gwmodels.MCPPolicy) { p.Version = "v2" }),
+			security: keySecurity(pushedKeyHeader, "header"),
+		},
+		{
+			name: "a display name is kept", policies: variant(func(p *gwmodels.MCPPolicy) { p.DisplayName = "Key" }),
+			security: keySecurity(pushedKeyHeader, "header"),
+		},
+		{
+			name: "a condition is kept", policies: variant(func(p *gwmodels.MCPPolicy) { p.ExecutionCondition = &condition }),
+			security: keySecurity(pushedKeyHeader, "header"),
+		},
+		{
+			name: "another param is kept", policies: variant(func(p *gwmodels.MCPPolicy) { p.Params["realm"] = "x" }),
+			security: keySecurity(pushedKeyHeader, "header"),
+		},
+		{
+			name:     "a policy naming no usable key is no security",
+			policies: variant(func(p *gwmodels.MCPPolicy) { p.Params["key"] = " " }),
+			security: &gwmodels.SecurityConfig{Enabled: &off},
+		},
+		{
+			name: "no policy is no security", policies: []gwmodels.MCPPolicy{other},
+			security: &gwmodels.SecurityConfig{Enabled: &off},
+		},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			endpoint, _ := importedMCPProxy(MCPProxyDeploymentSpec{Policies: c.policies}, uuid.New())
+
+			assert.Equal(t, c.security, endpoint.Security)
+			want := c.kept
+			if want == nil {
+				want = c.policies
+			}
+			require.NotNil(t, endpoint.Policies)
+			assert.Equal(t, want, *endpoint.Policies)
+		})
+	}
+}
+
 // apiKeyAuthSpec is spec with an api-key-auth policy of the exact shape AMP renders.
 func apiKeyAuthSpec(spec map[string]any) map[string]any {
 	spec["policies"] = []any{map[string]any{"name": apiKeyAuthPolicyName, "version": "v1", "paths": []any{
@@ -145,6 +219,30 @@ func TestImportersMapAPIKeyAuthIntoTheModelOnly(t *testing.T) {
 		created := r.providers.CreateCalls()[0].P
 		assert.Equal(t, keySecurity(pushedKeyHeader, "header"), created.Configuration.Security)
 		assert.Empty(t, created.Configuration.Policies)
+		assert.Contains(t, string(out.Content), apiKeyAuthPolicyName)
+	})
+	t.Run("LLM proxy", func(t *testing.T) {
+		r := newProxyImporterRepos()
+		out, err := r.importer().apply(context.Background(), nil,
+			proxyInput(t, "shop", apiKeyAuthSpec(importerProxySpec()), nil, writeFullMetadata))
+
+		require.NoError(t, err)
+		created := r.proxies.CreateCalls()[0].P
+		assert.Equal(t, keySecurity(pushedKeyHeader, "header"), created.Configuration.Security)
+		assert.Empty(t, created.Configuration.Policies)
+		assert.Contains(t, string(out.Content), apiKeyAuthPolicyName)
+	})
+	t.Run("MCP proxy", func(t *testing.T) {
+		r := newMCPImporterRepos(t)
+		spec := importerMCPSpec(rawMCPAuth())
+		spec["policies"] = []any{map[string]any{
+			"name": apiKeyAuthPolicyName, "version": "v1", "params": keyParams(pushedKeyHeader, "header"),
+		}}
+		out, err := r.importer().apply(context.Background(), r.tx, r.input(t, spec, false, writeFullMetadata))
+
+		require.NoError(t, err)
+		assert.True(t, mcpProxyAPIKeySecurityEnabled(r.written(), r.env.String()),
+			"an agent binding to the import mints its key")
 		assert.Contains(t, string(out.Content), apiKeyAuthPolicyName)
 	})
 }

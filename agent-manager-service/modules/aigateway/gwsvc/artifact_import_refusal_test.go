@@ -20,6 +20,7 @@ package gwsvc
 
 import (
 	"context"
+	"encoding/json"
 	"slices"
 	"testing"
 	"time"
@@ -64,6 +65,17 @@ func placedGateways(placement []gwmodels.DeploymentSummary) []string {
 		gateways = append(gateways, p.GatewayID.String())
 	}
 	return gateways
+}
+
+// renamedConfig is cfg with metadata.name set to handle.
+func renamedConfig(t *testing.T, cfg json.RawMessage, handle string) json.RawMessage {
+	t.Helper()
+	var doc map[string]any
+	require.NoError(t, json.Unmarshal(cfg, &doc))
+	doc["metadata"].(map[string]any)["name"] = handle
+	out, err := json.Marshal(doc)
+	require.NoError(t, err)
+	return out
 }
 
 // apiKeyAuth is an api-key credential sent in header, with ampSecret as its value.
@@ -148,6 +160,126 @@ func TestImportRefusesAProviderNamedLikeAMPs(t *testing.T) {
 	placement, err := f.providerSvc.ProviderPlacement(ctx, f.ouID, []uuid.UUID{amp.UUID})
 	require.NoError(t, err)
 	assert.Equal(t, []string{f.g1.UUID.String()}, placedGateways(placement[amp.UUID]))
+}
+
+// ampProxy is AMP's proxy shop-proxy over the imported provider, holding ampSecret, placed on g1 by AMP. The hub has
+// recorded that.
+func (f *proxyGuardFixture) ampProxy(t *testing.T) *gwmodels.LLMProxy {
+	t.Helper()
+	ctx := context.Background()
+	provider := f.provider(t, f.providerHandle)
+	created, err := f.proxySvc.Create(ctx, f.ouID, "me", &gwmodels.LLMProxy{
+		ProjectUUID: f.shop,
+		Configuration: gwmodels.LLMProxyConfig{
+			Name: "shop-proxy", Version: "v1.0", Provider: provider.UUID.String(), UpstreamAuth: apiKeyAuth("x-key"),
+		},
+	})
+	require.NoError(t, err)
+	require.False(t, created.Imported())
+	_, _, err = f.deploySvc.SyncPlacement(ctx, "shop-proxy", f.ouID, []string{f.g1.UUID.String()})
+	require.NoError(t, err)
+	require.Equal(t, []string{f.g1.UUID.String()}, gatewaysTold(f.hub), "the recorder sees AMP's placement")
+	return f.proxy(t)
+}
+
+// The same holds for an LLM proxy AMP created.
+func TestImportRefusesAnLLMProxyNamedLikeAMPs(t *testing.T) {
+	f := newProxyGuardFixture(t)
+	ctx := context.Background()
+	amp := f.ampProxy(t)
+	before := f.storedProxyConfiguration(t, amp.UUID)
+	secretBefore := f.secret(t, gwsecret.LLMProxy(amp.UUID))
+	refused := f.proxyItem(t, "shop", false, proxyKey, ImportStatusDeployed, importT0, "r1")
+	other := f.proxyItem(t, "shop", false, proxyKey, ImportStatusDeployed, importT0, "r1")
+	other.Configuration = renamedConfig(t, other.Configuration, "shop-proxy-2")
+
+	results, logs := f.push(t, f.g2, refused, other)
+
+	assert.Equal(t, ampRefused("shop-proxy"), results[refused.DPID])
+	require.Empty(t, results[other.DPID].Error, logs)
+	imported, err := f.proxies.GetByID("shop-proxy-2", f.ouID)
+	require.NoError(t, err)
+	assert.True(t, imported.Imported())
+	assert.NotNil(t, f.proxyStatusRow(t, f.g2, imported), "a new name is recorded on the pushing gateway")
+
+	assert.False(t, f.proxy(t).Imported())
+	assert.Equal(t, before, f.storedProxyConfiguration(t, amp.UUID))
+	assert.Equal(t, secretBefore, f.secret(t, gwsecret.LLMProxy(amp.UUID)))
+
+	assert.Nil(t, f.proxyStatusRow(t, f.g2, amp))
+	assert.Zero(t, f.count(t, &gwmodels.Deployment{}, "artifact_id = ? AND gateway_id = ?", amp.UUID, f.g2.UUID))
+	svc := f.internalService(f.proxies)
+	_, err = svc.GetActiveLLMProxyDeploymentByGateway(ctx, "shop-proxy", f.ouID, f.g2.UUID.String())
+	require.ErrorIs(t, err, gwerr.ErrDeploymentNotActive)
+	_, err = svc.GetActiveLLMProxyDeploymentByGateway(ctx, "shop-proxy", f.ouID, f.g1.UUID.String())
+	require.NoError(t, err, "AMP's own placement is served")
+	assert.Equal(t, []string{f.g1.UUID.String()}, gatewaysTold(f.hub), "no event goes to the pushing gateway")
+
+	providers := NewLLMProviderService(f.gdb, f.providers, f.templates, NewLLMTemplateStore(), nil, nil,
+		gwrepo.NewGatewayRepo(f.gdb), f.deployments, nil, nil)
+	placement, err := providers.ProviderPlacement(ctx, f.ouID, []uuid.UUID{amp.UUID})
+	require.NoError(t, err)
+	assert.Equal(t, []string{f.g1.UUID.String()}, placedGateways(placement[amp.UUID]))
+}
+
+// ampMCP is AMP's MCP proxy github-tools, whose endpoint holds ampSecret, placed on g1 by AMP. The hub has recorded
+// that.
+func (f *mcpGuardFixture) ampMCP(t *testing.T) *gwmodels.MCPProxy {
+	t.Helper()
+	req := f.mcpCreateRequest()
+	req.Endpoints[0].Upstream.Main.Auth = apiKeyAuth("Authorization")
+	_, err := f.mcp.Create(context.Background(), f.ouID, "me", req)
+	require.NoError(t, err)
+	p := f.proxy(t)
+	require.False(t, p.Imported())
+	require.Equal(t, []string{f.g1.UUID.String()}, gatewaysTold(f.hub), "the recorder sees AMP's placement")
+	return p
+}
+
+// The same holds for an MCP proxy AMP created and bound to the pushing gateway's environment.
+func TestImportRefusesAnMCPProxyNamedLikeAMPs(t *testing.T) {
+	f := newMCPGuardFixture(t)
+	ctx := context.Background()
+	amp := f.ampMCP(t)
+	binding := f.binding(t, amp)
+	configBefore, endpointBefore := f.storedMCPConfiguration(t, amp.UUID), f.storedEndpoint(t, amp)
+	secretBefore := f.secret(t, gwsecret.MCPEndpoint(amp.UUID, "primary"))
+	refused := mcpItem(t, ImportStatusDeployed, importT0, "r1", attackerURL, mcpKey)
+	other := kindItem(t, kindMCPProxy, "github-tools-2", mcpSpec("https://1.1.1.1/mcp", mcpKey), ImportStatusDeployed,
+		importT0, "r1")
+
+	results, logs := f.push(t, f.g2, refused, other)
+
+	assert.Equal(t, ampRefused(mcpHandle), results[refused.DPID])
+	require.Empty(t, results[other.DPID].Error, logs)
+	imported, err := f.mcp.repo.GetByHandle(ctx, "github-tools-2", f.ouID)
+	require.NoError(t, err)
+	assert.True(t, imported.Imported())
+	assert.NotNil(t, f.bindingRow(t, f.g2.UUID, f.binding(t, imported).ArtifactUUID),
+		"a new name is recorded on the pushing gateway")
+
+	kept := f.proxy(t)
+	assert.False(t, kept.Imported())
+	assert.Equal(t, configBefore, f.storedMCPConfiguration(t, amp.UUID))
+	assert.Equal(t, endpointBefore, f.storedEndpoint(t, kept))
+	assert.Equal(t, secretBefore, f.secret(t, gwsecret.MCPEndpoint(amp.UUID, "primary")))
+
+	assert.Nil(t, f.bindingRow(t, f.g2.UUID, binding.ArtifactUUID))
+	assert.Zero(t, f.count(t, &gwmodels.Deployment{}, "artifact_id = ? AND gateway_id = ?", binding.ArtifactUUID, f.g2.UUID))
+	svc := f.internalService(nil)
+	_, err = svc.GetActiveMCPProxyDeploymentByGateway(ctx, binding.ArtifactUUID.String(), f.ouID, f.g2.UUID.String())
+	require.Error(t, err)
+	_, err = svc.GetActiveMCPProxyDeploymentByGateway(ctx, binding.ArtifactUUID.String(), f.ouID, f.g1.UUID.String())
+	require.NoError(t, err, "AMP's own placement is served")
+	assert.Equal(t, []string{f.g1.UUID.String()}, gatewaysTold(f.hub), "no event goes to the pushing gateway")
+
+	doc, err := f.mcp.Get(ctx, f.ouID, mcpHandle)
+	require.NoError(t, err)
+	assert.Equal(t, []string{f.g1.Name}, doc.Gateways)
+	require.Len(t, doc.Endpoints, 1)
+	require.Len(t, doc.Endpoints[0].Environments, 1)
+	require.NotNil(t, doc.Endpoints[0].Environments[0].GatewayID)
+	assert.Equal(t, f.g1.UUID.String(), *doc.Endpoints[0].Environments[0].GatewayID)
 }
 
 // The gateway removing its own provider named like AMP's is accepted with no id and changes nothing: AMP's provider

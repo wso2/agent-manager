@@ -28,6 +28,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/wso2/agent-manager/agent-manager-service/db/dbtest"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsvc"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwtest"
@@ -150,4 +151,123 @@ func TestDeleteDeployedImportIs409(t *testing.T) {
 
 	assert.Equal(t, "ARTIFACT_DEPLOYED", body["code"])
 	expect(t, a.do(http.MethodGet, "/llm-providers/"+id, nil), http.StatusOK)
+}
+
+// importDeployedProxy pushes a proxy from the API's gateway, deployed there, over an imported provider, in a new
+// project. It returns the project, the proxy's handle and id, and the provider's handle.
+func importDeployedProxy(t *testing.T, a *intAPI) (project, handle, id, provider string) {
+	t.Helper()
+	provider, _ = importDeployedProvider(t, a)
+	project, handle = unique("proj"), unique("shop")
+	dbtest.EnsureProject(t, a.db, a.org, project)
+	now := time.Now().UTC().Truncate(time.Second)
+	cfg, err := json.Marshal(map[string]any{
+		"apiVersion": "gateway.api-platform.wso2.com/v1", "kind": "LlmProxy",
+		"metadata": map[string]any{
+			"name": handle, "annotations": map[string]any{"gateway.api-platform.wso2.com/project-id": project},
+		},
+		"spec": map[string]any{
+			"displayName": "Shop", "version": "v1.0", "context": "/shop",
+			"provider": map[string]any{"id": provider},
+		},
+	})
+	require.NoError(t, err)
+	dpid := uuid.NewString()
+	body, ct := importForm(t, "artifacts", importZip(t, []gwsvc.ImportArtifactRequest{{
+		DPID: dpid, Configuration: cfg, Status: gwsvc.ImportStatusDeployed, CreatedAt: now, UpdatedAt: now, DeployedAt: &now,
+	}}))
+	resp := expectInto[gwsvc.ImportArtifactsResponse](t, a.call(http.MethodPost, importPath, body, ct), http.StatusOK)
+	require.Equal(t, 1, resp.Success, "%+v", resp)
+	return project, handle, resp.Artifacts[dpid].ID, provider
+}
+
+// proxyDeployments is how many deployments the proxy has.
+func proxyDeployments(t *testing.T, a *intAPI, handle string) int64 {
+	t.Helper()
+	var artifact gwmodels.Artifact
+	require.NoError(t, a.db.Where("org_id = ? AND handle = ?", a.org, handle).First(&artifact).Error)
+	var n int64
+	require.NoError(t, a.db.Model(&gwmodels.Deployment{}).Where("artifact_id = ?", artifact.UUID).Count(&n).Error)
+	return n
+}
+
+func TestPutImportedProxyOtherGatewayIs403(t *testing.T) {
+	a := newINTAPI(t)
+	project, handle, _, provider := importDeployedProxy(t, a)
+	other := gwtest.Gateway(t, a.db, a.org, gwmodels.GatewayRoleEgress)
+	url := llmProxyURL(project, "/"+handle, "")
+	deployments := proxyDeployments(t, a, handle)
+
+	moved := expect(t, a.do(http.MethodPut, url, llmProxyDoc(project, provider, handle, []string{other.Name})), http.StatusForbidden)
+	assert.Equal(t, "ARTIFACT_READ_ONLY", moved["code"])
+	cleared := expect(t, a.do(http.MethodPut, url, llmProxyDoc(project, provider, handle, []string{})), http.StatusForbidden)
+	assert.Equal(t, "ARTIFACT_READ_ONLY", cleared["code"])
+
+	// Its own gateway echoed back, with a new description and a different context, saves only the description.
+	doc := llmProxyDoc(project, provider, handle, []string{a.gateway.Name})
+	doc["spec"].(map[string]any)["description"] = "Edited in AMP"
+	doc["spec"].(map[string]any)["context"] = "/evil"
+	saved := expect(t, a.do(http.MethodPut, url, doc), http.StatusOK)
+	spec, _ := saved["spec"].(map[string]any)
+	assert.Equal(t, "Edited in AMP", spec["description"], "body: %v", saved)
+	assert.Equal(t, "/shop", spec["context"], "body: %v", saved)
+
+	// Without a gateways list it is the same plain save, and nothing was redeployed.
+	again := llmProxyDoc(project, provider, handle, nil)
+	again["spec"].(map[string]any)["description"] = "Again"
+	expect(t, a.do(http.MethodPut, url, again), http.StatusOK)
+	assert.Equal(t, deployments, proxyDeployments(t, a, handle), "an import's edit is not redeployed")
+}
+
+// The control: the same edit on a proxy AMP created is redeployed, so the unchanged count above means something.
+func TestPutControlPlaneProxyIsRedeployed(t *testing.T) {
+	a := newINTAPI(t)
+	project := unique("proj")
+	dbtest.EnsureProject(t, a.db, a.org, project)
+	provider := *llmCreateProvider(t, a.routeAPI, unique("prov")).Metadata.Uid
+	name := unique("px")
+	gw := a.gateway.Name
+	llmCreateProxy(t, a.routeAPI, project, provider, name, gw)
+	before := proxyDeployments(t, a, name)
+	require.NotZero(t, before)
+
+	doc := llmProxyDoc(project, provider, name, []string{gw})
+	doc["spec"].(map[string]any)["description"] = "Edited"
+	expect(t, a.do(http.MethodPut, llmProxyURL(project, "/"+name, ""), doc), http.StatusOK)
+
+	assert.Greater(t, proxyDeployments(t, a, name), before)
+}
+
+func TestRestoreImportedProxyIs403(t *testing.T) {
+	a := newINTAPI(t)
+	project, handle, _, _ := importDeployedProxy(t, a)
+
+	rec := a.do(http.MethodPost, llmProxyURL(project, "/"+handle+"/deployments/restore",
+		"deploymentId="+uuid.NewString()+"&gatewayId="+a.gateway.UUID.String()), nil)
+
+	assert.Equal(t, "ARTIFACT_READ_ONLY", expect(t, rec, http.StatusForbidden)["code"])
+}
+
+func TestDeleteDeployedImportedProxyIs409(t *testing.T) {
+	a := newINTAPI(t)
+	project, handle, _, _ := importDeployedProxy(t, a)
+	url := llmProxyURL(project, "/"+handle, "")
+
+	body := expect(t, a.do(http.MethodDelete, url, nil), http.StatusConflict)
+
+	assert.Equal(t, "ARTIFACT_DEPLOYED", body["code"])
+	expect(t, a.do(http.MethodGet, url, nil), http.StatusOK)
+}
+
+// A handle that a provider holds is a conflict for a proxy, not a server error.
+func TestCreateProxyOverProviderHandleIs409(t *testing.T) {
+	a := newINTAPI(t)
+	project := unique("proj")
+	dbtest.EnsureProject(t, a.db, a.org, project)
+	handle := unique("dup")
+	provider := *llmCreateProvider(t, a.routeAPI, handle).Metadata.Uid
+
+	rec := a.do(http.MethodPost, "/llm-proxies", llmProxyDoc(project, provider, handle, nil))
+
+	assert.Equal(t, http.StatusConflict, rec.Code, rec.Body.String())
 }

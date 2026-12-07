@@ -275,6 +275,9 @@ func (c *mcpProxyController) UpdateMCPProxy(w http.ResponseWriter, r *http.Reque
 
 	resp, err := c.mcpProxyService.Update(ctx, ouID, proxyID, req)
 	if err != nil {
+		if writeArtifactGuardError(w, err) {
+			return
+		}
 		switch {
 		case errors.Is(err, gwerr.ErrContextInUse):
 			log.Warn("UpdateMCPProxy: context in use on the gateway", "ouID", ouID, "error", err)
@@ -349,6 +352,9 @@ func (c *mcpProxyController) DeleteMCPProxy(w http.ResponseWriter, r *http.Reque
 	log.Info("DeleteMCPProxy: starting", "ouID", ouID, "proxyID", proxyID)
 
 	if err := c.mcpProxyService.Delete(ctx, ouID, proxyID); err != nil {
+		if writeArtifactGuardError(w, err) {
+			return
+		}
 		switch {
 		case errors.Is(err, gwerr.ErrMCPProxyNotFound):
 			log.Warn("DeleteMCPProxy: MCP proxy not found", "ouID", ouID, "proxyID", proxyID)

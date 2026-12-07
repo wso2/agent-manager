@@ -165,8 +165,8 @@ type ArtifactImportService struct {
 	importers   map[string]kindImporter // by gateway kind
 }
 
-// NewArtifactImportService creates the import service. templates and providers are what the kind importers write
-// through; providerService, proxyService and proxyDeployments sync the proxies over a provider.
+// NewArtifactImportService creates the import service. templates, providers, proxies, mcp and core are what the
+// kind importers write through; providerService, proxyService and proxyDeployments sync the proxies over a provider.
 func NewArtifactImportService(
 	db *gorm.DB,
 	artifacts gwrepo.ArtifactRepository,
@@ -175,6 +175,9 @@ func NewArtifactImportService(
 	gatewayIDs GatewayArtifacts,
 	templates *LLMProviderTemplateService,
 	providers gwrepo.LLMProviderRepository,
+	proxies gwrepo.LLMProxyRepository,
+	mcp *MCPProxyService,
+	core modkit.CoreAPI,
 	providerService *LLMProviderService,
 	proxyService *LLMProxyService,
 	proxyDeployments *LLMProxyDeploymentService,
@@ -187,6 +190,8 @@ func NewArtifactImportService(
 				providers: providers, templates: templates, artifacts: artifacts,
 				dependents: providerDependents{providers: providerService, proxies: proxyService, deployments: proxyDeployments},
 			},
+			kindLLMProxy: &proxyImporter{proxies: proxies, providers: providers, artifacts: artifacts, core: core},
+			kindMCPProxy: &mcpImporter{mcp: mcp, core: core},
 		},
 	}
 }

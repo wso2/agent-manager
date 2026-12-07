@@ -66,7 +66,7 @@ func newImportFixture(t *testing.T) *importFixture {
 		artifacts: gwrepo.NewArtifactRepo(gdb, nil), importers: map[string]*recordingImporter{},
 	}
 	f.svc = NewArtifactImportService(gdb, f.artifacts, gwrepo.NewDeploymentRepo(gdb), gwrepo.NewGatewayRepo(gdb),
-		uuidGatewayArtifacts, nil, nil, nil, nil, nil)
+		uuidGatewayArtifacts, nil, nil, nil, nil, nil, nil, nil, nil)
 	for gatewayKind, artifactKind := range map[string]string{
 		kindLLMProviderTemplate: "", kindLLMProvider: gwmodels.KindLLMProvider,
 		kindLLMProxy: gwmodels.KindLLMProxy, kindMCPProxy: gwmodels.KindMCPProxy,

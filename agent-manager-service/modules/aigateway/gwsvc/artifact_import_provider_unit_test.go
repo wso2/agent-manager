@@ -402,12 +402,10 @@ func TestTemplateImporterIsNeverDeployed(t *testing.T) {
 
 // The service is built with the kind importers before their dependencies are used, so nil ones are fine.
 func TestNewArtifactImportServiceRegistersTemplatesAndProviders(t *testing.T) {
-	svc := NewArtifactImportService(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	svc := NewArtifactImportService(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
 
 	require.Contains(t, svc.importers, kindLLMProviderTemplate)
 	require.Contains(t, svc.importers, kindLLMProvider)
-	assert.NotContains(t, svc.importers, kindLLMProxy)
-	assert.NotContains(t, svc.importers, kindMCPProxy)
 	assert.Empty(t, svc.importers[kindLLMProviderTemplate].artifactKind())
 	assert.Equal(t, gwmodels.KindLLMProvider, svc.importers[kindLLMProvider].artifactKind())
 }

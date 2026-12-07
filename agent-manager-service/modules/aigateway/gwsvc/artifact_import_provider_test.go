@@ -67,7 +67,7 @@ func newKindImportFixture(t *testing.T) *kindImportFixture {
 	f.providers = gwrepo.NewLLMProviderRepo(gdb, f.secrets)
 	f.svc = NewArtifactImportService(gdb, gwrepo.NewArtifactRepo(gdb, f.secrets), gwrepo.NewDeploymentRepo(gdb),
 		gwrepo.NewGatewayRepo(gdb), uuidGatewayArtifacts, NewLLMProviderTemplateService(f.templates, store), f.providers,
-		nil, nil, nil)
+		nil, nil, nil, nil, nil, nil)
 	return f
 }
 
