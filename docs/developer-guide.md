@@ -39,7 +39,7 @@ make dev-up    # every day after that
 - The console runs as a Vite dev server on http://localhost:3000.
 - Everything else (ThunderID, gateway) runs from images.
 
-Sign in at http://localhost:3000 as `admin` with the password `admin` (set `amp.admin_password` in `deployments/standalone/amp.yaml` before the first start to change it). Settings are in `deployments/standalone/amp.yaml`; `.env` there is optional.
+Sign in at http://localhost:3000 as `admin` with the password `admin` (set `amp.admin_password` in `deployments/standalone/amp.yaml` before the first start to change it). A stack started before this default keeps its generated password; `make reset` then `make dev-up` starts over with `admin`. Settings are in `deployments/standalone/amp.yaml`; `.env` there is optional.
 
 Other ways to run it:
 

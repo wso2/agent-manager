@@ -48,7 +48,7 @@ docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build -
 
 The make targets need Docker Compose v2.26.0 or later, with Docker Engine 26.0 or later: `make down` and `make reset` read the bundled ClickHouse's overlay even when observability never ran, and it mounts a volume's `subpath`, which older Compose refuses (v2.24 and before) or ignores (v2.25).
 
-Sign in to the console (http://localhost:9000, served by `amp-api`) as `admin` with the password `admin`. To choose your own, set `amp.admin_username` and `amp.admin_password` in `amp.yaml` before the first start (a changed username applies to file sign-in only).
+Sign in to the console (http://localhost:9000, served by `amp-api`) as `admin` with the password `admin`. To choose your own, set `amp.admin_username` and `amp.admin_password` in `amp.yaml` before the first start (a changed username applies to file sign-in only). A stack started before this default keeps its generated password: `docker compose exec amp-api amp secret show admin-password` prints it, and `make reset` then `make up` starts over with `admin`.
 
 `amp secret list` names the generated secrets; they live in the `amp-secrets` volume and are kept across restarts. To choose a secret instead, set it in `amp.yaml` (for example `amp: {admin_password: ...}`, or a `${file:...}` reference); a set value always wins.
 
