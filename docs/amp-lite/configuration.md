@@ -196,7 +196,7 @@ A value in `amp.yaml` can be a reference: `${env:NAME}` or `${file:/path}`, opti
 | Setting | amp.yaml | Default | Description |
 |---|---|---|---|
 | `AMP_ADMIN_USERNAME` | `amp.admin_username` | `admin` | The console admin account. |
-| `AMP_ADMIN_PASSWORD` | `amp.admin_password` | `generated` | Its password, for file sign-in and ThunderID alike. **Secret.** |
+| `AMP_ADMIN_PASSWORD` | `amp.admin_password` | `admin` | Its password, for file sign-in and ThunderID alike. **Secret.** |
 | `AMP_DEFAULT_USERS` | `amp.default_users` |  | More console users: name:password[:admin], comma-separated. **Secret.** |
 | `CONSOLE_URL` | `console.url` | `SERVER_PUBLIC_URL` | Where the console runs, for its sign-in client. |
 | `CONSOLE_REDIRECT_URIS` | `console.redirect_uris` | `CONSOLE_URL/login` | More sign-in redirects for the console client, comma-separated; CONSOLE_URL/login is always one. |

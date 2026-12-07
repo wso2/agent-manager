@@ -150,7 +150,7 @@ var Settings = []Setting{
 	{Key: "DEFAULT_CHAT_API_HTTP_PORT", Group: "Operations", Default: "8000", Description: "Port a chat agent listens on unless it says otherwise."},
 	{Key: "DEFAULT_CHAT_API_BASE_PATH", Group: "Operations", Default: "/", Description: "Base path of a chat agent unless it says otherwise."},
 	{Key: "AMP_ADMIN_USERNAME", Group: "amp init", Default: "admin", Description: "The console admin account."},
-	{Key: "AMP_ADMIN_PASSWORD", Group: "amp init", Default: "generated", Description: "Its password, for file sign-in and ThunderID alike.", Secret: true},
+	{Key: "AMP_ADMIN_PASSWORD", Group: "amp init", Default: "admin", Description: "Its password, for file sign-in and ThunderID alike.", Secret: true},
 	{Key: "AMP_DEFAULT_USERS", Group: "amp init", Default: "", Description: "More console users: name:password[:admin], comma-separated.", Secret: true},
 	{Key: "CONSOLE_URL", Group: "amp init", Default: "SERVER_PUBLIC_URL", Description: "Where the console runs, for its sign-in client."},
 	{Key: "CONSOLE_REDIRECT_URIS", Group: "amp init", Default: "CONSOLE_URL/login", Description: "More sign-in redirects for the console client, comma-separated; CONSOLE_URL/login is always one."},

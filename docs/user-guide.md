@@ -59,7 +59,7 @@ Every image in the bundle can be replaced from `.env`, for example with images b
 
 AMP's settings are in `amp.yaml`, in the `standalone` folder. The [configuration reference](amp-lite/configuration.md) lists every key. Environment variables override the file. Restart AMP after a change: `docker compose restart amp-api` (a mounted file's change doesn't make `docker compose up -d` recreate the container), and for settings `amp-init` writes into ThunderID's or the gateway's configuration, such as users and public URLs, `docker compose up -d --force-recreate amp-init amp-api`.
 
-Passwords, client secrets and the encryption key are generated on the first start and kept: you don't set them. To choose one yourself, set it in `amp.yaml` (for example `amp: {admin_password: ...}`) before the first start; a value you set always wins.
+The admin password defaults to `admin`; other passwords, client secrets and the encryption key are generated on the first start and kept: you don't set them. To choose one yourself, set it in `amp.yaml` (for example `amp: {admin_password: ...}`) before the first start; a value you set always wins.
 
 ## Run amp commands
 
@@ -75,11 +75,7 @@ Switching databases later does not copy data across.
 
 ## Sign in
 
-Open the console (http://localhost:9000 by default) and sign in as `admin`. The password is generated on the first start; show it from the `standalone` folder with:
-
-```bash
-docker compose exec amp-api amp secret show admin-password
-```
+Open the console (http://localhost:9000 by default) and sign in as `admin` with the password `admin`, unless you set `amp.admin_password` in `amp.yaml` before the first start.
 
 A new install has no projects. Create one with **Add project** before you register an agent.
 

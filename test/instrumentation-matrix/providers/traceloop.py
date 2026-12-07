@@ -17,7 +17,9 @@ class TraceloopProvider:
             "wrapt<2.0.0",
             # Mirrors requirements.in: traceloop-sdk imports requests undeclared.
             "requests",
-            "opentelemetry-sdk",
+            # Mirrors libs/amp-instrumentation/pyproject.toml: 1.46.0 removed
+            # LogExporter, which traceloop-sdk (0.61.0 through 0.63.0) imports.
+            "opentelemetry-sdk<1.46.0",
             "opentelemetry-api",
         ]
 
