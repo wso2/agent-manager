@@ -126,6 +126,27 @@ func (c *llmController) requireDeployForPlacement(w http.ResponseWriter, ctx con
 	return false
 }
 
+// resolveGatewayHandles turns the handles in spec.gateways into gateway UUIDs before anything else reads them, so the
+// permission check, the placement validation and the services all compare UUIDs. A refusal writes the 400.
+func (c *llmController) resolveGatewayHandles(
+	w http.ResponseWriter, ctx context.Context, op, ouID string, handles []string,
+) ([]string, bool) {
+	if handles == nil {
+		return nil, true // absent: the placement is left alone
+	}
+	resolved, err := c.providerService.ResolveGatewayHandles(ouID, handles)
+	if err == nil {
+		return resolved, true
+	}
+	if errors.Is(err, httpx.ErrInvalidInput) {
+		httpx.WriteErrorResponse(w, http.StatusBadRequest, err.Error())
+		return nil, false
+	}
+	logger.GetLogger(ctx).Error(op+": failed to resolve spec.gateways", "ouID", ouID, "error", err)
+	httpx.WriteErrorResponse(w, http.StatusInternalServerError, "Failed to resolve the gateways")
+	return nil, false
+}
+
 // sameGateways reports whether the requested gateway ids are exactly the gateways already placed on.
 func sameGateways(requested []string, placed []string) bool {
 	want := make(map[string]bool, len(requested))
@@ -499,6 +520,11 @@ func (c *llmController) CreateLLMProvider(w http.ResponseWriter, r *http.Request
 		return
 	}
 
+	var ok bool
+	if req.Gateways, ok = c.resolveGatewayHandles(w, ctx, "CreateLLMProvider", ouID, req.Gateways); !ok {
+		return
+	}
+
 	gwtrack.Set(ctx, "from_template", req.Template != "")
 	if req.Template != "" {
 		gwtrack.Set(ctx, "provider_type", req.Template)
@@ -572,6 +598,10 @@ func (c *llmController) UpdateLLMProvider(w http.ResponseWriter, r *http.Request
 		return
 	}
 	req := &update
+	var ok bool
+	if req.Gateways, ok = c.resolveGatewayHandles(w, ctx, "UpdateLLMProvider", ouID, req.Gateways); !ok {
+		return
+	}
 
 	log.Info("UpdateLLMProvider: starting", "ouID", ouID, "providerID", providerID,
 		"templateHandle", gwconv.GetOrDefault(req.Template, ""),

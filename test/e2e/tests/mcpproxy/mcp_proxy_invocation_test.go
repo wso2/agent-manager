@@ -41,11 +41,11 @@ import (
 
 var _ = Describe("MCP Proxy with External Agent and Policy Enforcement", Label("mcp-proxy", "external-agent"), Ordered, func() {
 	var (
-		suffix      string
-		agentName   string
-		proxyID     string
-		gatewayUUID string
-		envUUID     string
+		suffix        string
+		agentName     string
+		proxyID       string
+		gatewayHandle string
+		envUUID       string
 
 		proxyURL    string
 		proxyAPIKey string
@@ -80,8 +80,8 @@ var _ = Describe("MCP Proxy with External Agent and Policy Enforcement", Label("
 	})
 
 	It("should have a running AI gateway", func() {
-		gatewayUUID, envUUID = gateway.WaitForActiveGatewayForEnvWithEnvUUID(Client, Cfg.DefaultOrg, Cfg.DefaultEnv, 3*time.Minute)
-		Expect(gatewayUUID).NotTo(BeEmpty())
+		_, gatewayHandle, envUUID = gateway.WaitForActiveGatewayRef(Client, Cfg.DefaultOrg, Cfg.DefaultEnv, 3*time.Minute)
+		Expect(gatewayHandle).NotTo(BeEmpty())
 		Expect(envUUID).NotTo(BeEmpty(), "expected an environment UUID for %s", Cfg.DefaultEnv)
 	})
 
@@ -109,7 +109,7 @@ var _ = Describe("MCP Proxy with External Agent and Policy Enforcement", Label("
 								In:      "header",
 							},
 						},
-						Gateways: []string{gatewayUUID},
+						Gateways: []string{gatewayHandle},
 					},
 				},
 			})
@@ -130,7 +130,7 @@ var _ = Describe("MCP Proxy with External Agent and Policy Enforcement", Label("
 		// MCP proxies attach via the dedicated mcp-configs endpoint; the server
 		// forces type "mcp", so we don't set it on the request.
 		config := configuration.CreateAgentMCPConfig(Default, Client, framework.E2ESharedProjectName, agentName,
-			framework.NewMCPConfigDocument(framework.E2ESharedProjectName, "e2e-mcp-cfg-"+suffix, proxyID))
+			framework.NewMCPConfigDocument(framework.E2ESharedProjectName, agentName, "e2e-mcp-cfg-"+suffix, proxyID))
 		Expect(config.Metadata.UID).NotTo(BeEmpty())
 		configID = config.Metadata.UID
 

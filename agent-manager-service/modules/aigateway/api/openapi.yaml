@@ -880,7 +880,7 @@ paths:
   /agents/{agentName}/model-configs:
     post:
       summary: Create agent model configuration
-      description: Creates a model configuration for an agent in the default environment. The project is named by the `ai-control-plane.choreolabs.com/project-id` annotation in metadata.
+      description: Creates a model configuration for an agent in the default environment. The project is named by the `ai-control-plane.choreolabs.com/project-id` annotation in metadata, and the agent by the `ai-control-plane.choreolabs.com/agent` annotation, which must match agentName in the path.
       operationId: createAgentModelConfig
       parameters:
         - name: agentName
@@ -1039,8 +1039,8 @@ paths:
     put:
       summary: Update agent model configuration
       description: >-
-        Updates an existing model configuration. the project annotation in metadata must name the project
-        in the query; a changed metadata.name renames it. An absent spec.description,
+        Updates an existing model configuration. The project annotation in metadata must name the project
+        in the query and the agent annotation the agent in the path; a changed metadata.name renames it. An absent spec.description,
         spec.configuration or spec.environmentVariables keeps its stored value.
       operationId: updateAgentModelConfig
       parameters:
@@ -1143,7 +1143,7 @@ paths:
   /agents/{agentName}/mcp-configs:
     post:
       summary: Create agent MCP configuration
-      description: Creates an MCP configuration for an agent in the default environment. The project is named by the `ai-control-plane.choreolabs.com/project-id` annotation in metadata.
+      description: Creates an MCP configuration for an agent in the default environment. The project is named by the `ai-control-plane.choreolabs.com/project-id` annotation in metadata, and the agent by the `ai-control-plane.choreolabs.com/agent` annotation, which must match agentName in the path.
       operationId: createAgentMCPConfig
       parameters:
         - name: agentName
@@ -1302,8 +1302,8 @@ paths:
     put:
       summary: Update agent MCP configuration
       description: >-
-        Updates an existing MCP configuration. the project annotation in metadata must name the project
-        in the query; a changed metadata.name renames it. An absent spec.description,
+        Updates an existing MCP configuration. The project annotation in metadata must name the project
+        in the query and the agent annotation the agent in the path; a changed metadata.name renames it. An absent spec.description,
         spec.configuration or spec.environmentVariables keeps its stored value.
       operationId: updateAgentMCPConfig
       parameters:
@@ -5108,8 +5108,9 @@ components:
       type: object
       description: >-
         An agent's binding to an LLM provider, as a document. metadata.name is the
-        configuration's name; metadata.uid is the configId in the path. It applies to
-        the default environment.
+        configuration's name; metadata.uid is the configId in the path. The
+        `ai-control-plane.choreolabs.com/agent` annotation is required and names the agent in the path.
+        It applies to the default environment.
       required:
         - apiVersion
         - kind
@@ -5151,8 +5152,9 @@ components:
       type: object
       description: >-
         An agent's binding to an MCP proxy, as a document. metadata.name is the
-        configuration's name; metadata.uid is the configId in the path. It applies to
-        the default environment.
+        configuration's name; metadata.uid is the configId in the path. The
+        `ai-control-plane.choreolabs.com/agent` annotation is required and names the agent in the path.
+        It applies to the default environment.
       required:
         - apiVersion
         - kind
@@ -7068,14 +7070,18 @@ components:
         gateways:
           type: array
           description: >-
-            UUIDs of the gateways the proxy is placed on. Absent on a PUT leaves the placement alone; an
+            Handles (metadata.name) of the gateways the proxy is placed on; a read returns handles too, and
+            a UUID is refused. Absent on a PUT leaves the placement alone; an
             empty list undeploys it everywhere. Declaring it needs ai-gateway:llm-proxies.deploy as well as
-            the permission of the write. An unknown gateway, or two gateways of one environment, is refused
+            the permission of the write. An unknown gateway, one listed twice, or two gateways of one environment, is refused
             with 400 before anything is written. A gateway that then fails to deploy or undeploy is reported in
             status.warnings, the resource is still saved, and the old placement is kept if any deploy failed. If every new gateway fails, the call returns 502: a POST then deletes the proxy again so the request can be repeated, and a PUT keeps its saved changes. A PUT also re-renders the proxy on the gateways that keep it.
           items:
             type: string
-            format: uuid
+            pattern: '^[a-z0-9-]+$'
+            minLength: 3
+            maxLength: 64
+            example: prod-egress
 
     LLMProxyConfig:
       type: object
@@ -7265,7 +7271,8 @@ components:
         gateways:
           type: array
           description: >-
-            UUIDs of the egress gateways this endpoint is deployed to. A create needs at least
+            Handles (metadata.name) of the egress gateways this endpoint is deployed to; a read
+            returns handles too, and a UUID is refused. A create needs at least
             one. A PUT replaces the list: a gateway left out is undeployed, and an empty list
             keeps the endpoint undeployed. An unknown or ingress-only gateway, a gateway listed
             twice, one listed under two endpoints, or two gateways of one environment is refused
@@ -7275,7 +7282,10 @@ components:
             status.gateways.
           items:
             type: string
-            format: uuid
+            pattern: '^[a-z0-9-]+$'
+            minLength: 3
+            maxLength: 64
+            example: prod-egress
 
     MCPPolicy:
       type: object
@@ -8476,9 +8486,12 @@ components:
           example: OpenAI Provider
           type: string
         gateways:
-          description: UUIDs of the gateways the provider is placed on. Absent on a PUT leaves the placement alone; an empty list undeploys it everywhere. Declaring it needs ai-gateway:llm-providers.deploy as well as the permission of the write. A gateway that fails to deploy or undeploy is reported in status.warnings, and the resource is still saved.
+          description: Handles (metadata.name) of the gateways the provider is placed on; a read returns handles too. A UUID is refused. Absent on a PUT leaves the placement alone; an empty list undeploys it everywhere. Declaring it needs ai-gateway:llm-providers.deploy as well as the permission of the write. An unknown gateway, or one listed twice, is refused with 400 before anything is written. A gateway that fails to deploy or undeploy is reported in status.warnings, and the resource is still saved. A handle names whichever gateway holds it when the document is written, so a gateway deleted and registered again under the same name takes over the placement on the next write.
           items:
-            format: uuid
+            example: prod-egress
+            maxLength: 64
+            minLength: 3
+            pattern: ^[a-z0-9-]+$
             type: string
           type: array
         inCatalog:
@@ -8545,7 +8558,10 @@ components:
           description: >-
             Free-form key-value pairs. A kind that lives inside a project names it with the
             `ai-control-plane.choreolabs.com/project-id` annotation, whose value is the project's handle. It is
-            required for those kinds and ignored for the others.
+            required for those kinds and ignored for the others. A kind that lives under an agent
+            (AgentModelConfig, AgentMcpConfig) also names it with the `ai-control-plane.choreolabs.com/agent`
+            annotation, whose value is the agent's handle (its metadata.name, the agentName in the path),
+            not its display name; other kinds refuse it.
         creationTimestamp:
           description: When the resource was created (the flat body's `createdAt`).
           format: date-time

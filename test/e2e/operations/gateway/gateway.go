@@ -42,18 +42,25 @@ func WaitForActiveGatewayForEnv(client *framework.AMPClient, orgName, envName st
 // (e.g. MCP proxy per-environment blueprints) need both values. Every gateway
 // serves the organization's one environment, so any ACTIVE gateway will do.
 func WaitForActiveGatewayForEnvWithEnvUUID(client *framework.AMPClient, orgName, envName string, timeout time.Duration) (string, string) {
+	gatewayUUID, _, envUUID := WaitForActiveGatewayRef(client, orgName, envName, timeout)
+	return gatewayUUID, envUUID
+}
+
+// WaitForActiveGatewayRef behaves like WaitForActiveGatewayForEnvWithEnvUUID and also returns the gateway's handle
+// (metadata.name). A resource's spec.gateways names gateways by handle, while status.gateways[].gatewayId and the
+// deployment routes' gatewayId carry the UUID, so a spec that places a resource and then checks it needs both.
+func WaitForActiveGatewayRef(client *framework.AMPClient, orgName, envName string, timeout time.Duration) (gatewayUUID, gatewayHandle, envUUID string) {
 	if timeout == 0 {
 		timeout = 3 * time.Minute
 	}
 
-	envUUID := environment.GetEnvironment(Default, client, orgName, envName).ID
+	envUUID = environment.GetEnvironment(Default, client, orgName, envName).ID
 	path := framework.AIGW("/gateways")
 	scope := fmt.Sprintf("org=%s env=%s", orgName, envName)
 
 	var lastDiag string
 	framework.AttachOnFailure("env-gateway: last poll result", func() string { return lastDiag })
 
-	var gatewayUUID string
 	Eventually(func(g Gomega) {
 		resp, err := client.Get(path)
 		g.Expect(err).NotTo(HaveOccurred(), "list gateways request failed (%s)", scope)
@@ -70,17 +77,17 @@ func WaitForActiveGatewayForEnvWithEnvUUID(client *framework.AMPClient, orgName,
 
 		// A self-hosted gateway a spec registered may not be connected; any active one will do.
 		var seen []string
-		gatewayUUID = ""
+		gatewayUUID, gatewayHandle = "", ""
 		for _, gw := range gateways.List {
 			seen = append(seen, gw.Metadata.Name+"="+gw.Status.State)
 			if gw.Status.State == "ACTIVE" && gatewayUUID == "" {
 				ginkgo.GinkgoWriter.Printf("Gateway for env %q: %s (UUID: %s)\n", envName, gw.Metadata.Name, gw.Metadata.UID)
-				gatewayUUID = gw.Metadata.UID
+				gatewayUUID, gatewayHandle = gw.Metadata.UID, gw.Metadata.Name
 			}
 		}
 		lastDiag = fmt.Sprintf("%s | gateways: %v", scope, seen)
 		g.Expect(gatewayUUID).NotTo(BeEmpty(), "no ACTIVE gateway for environment %q (gateways: %v)", envName, seen)
 	}).WithTimeout(timeout).WithPolling(10 * time.Second).Should(Succeed())
 
-	return gatewayUUID, envUUID
+	return gatewayUUID, gatewayHandle, envUUID
 }

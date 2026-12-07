@@ -18,12 +18,10 @@ package gwsvc
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"strings"
 
 	"github.com/google/uuid"
-	"gorm.io/gorm"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
@@ -52,30 +50,24 @@ func (s *MCPProxyService) resolveMCPEndpointGateways(orgUUID string, endpoints [
 		}
 		bindings := make([]gwmodels.MCPEndpointEnvironmentDTO, 0, len(endpoint.Gateways))
 		for _, raw := range endpoint.Gateways {
-			parsed, err := uuid.Parse(strings.TrimSpace(raw))
+			// spec.endpoints[].gateways names gateways by handle; the lookup is scoped to the organization.
+			gateway, err := lookupGatewayHandle(s.gatewayRepo, orgUUID, raw, fmt.Sprintf("endpoint %q: ", handle))
 			if err != nil {
-				return fmt.Errorf("%w: endpoint %q has an invalid gateway id %q", httpx.ErrInvalidInput, handle, raw)
+				return err
 			}
-			gatewayID := parsed.String()
+			gatewayID := gateway.UUID.String()
 			if owner, seen := ownerOfGateway[gatewayID]; seen {
 				if owner == handle {
-					return fmt.Errorf("%w: endpoint %q lists gateway %s more than once", httpx.ErrInvalidInput, handle, gatewayID)
+					return fmt.Errorf("%w: endpoint %q lists gateway %q more than once", httpx.ErrInvalidInput, handle, gateway.Name)
 				}
-				return fmt.Errorf("%w: gateway %s is listed by endpoints %q and %q; a gateway carries one endpoint of a proxy",
-					httpx.ErrInvalidInput, gatewayID, owner, handle)
+				return fmt.Errorf("%w: gateway %q is listed by endpoints %q and %q; a gateway carries one endpoint of a proxy",
+					httpx.ErrInvalidInput, gateway.Name, owner, handle)
 			}
 			ownerOfGateway[gatewayID] = handle
 
-			gateway, err := s.gatewayRepo.GetByUUID(gatewayID)
-			if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
-				return fmt.Errorf("failed to read gateway %s: %w", gatewayID, err)
-			}
-			if gateway == nil || gateway.OUID != orgUUID {
-				return fmt.Errorf("%w: endpoint %q: gateway %s not found", httpx.ErrInvalidInput, handle, gatewayID)
-			}
 			if !gateway.IsEgressCapable() {
-				return fmt.Errorf("%w: endpoint %q: gateway %s (%s) is designated for ingress only",
-					httpx.ErrInvalidInput, handle, gateway.Name, gatewayID)
+				return fmt.Errorf("%w: endpoint %q: gateway %q is designated for ingress only",
+					httpx.ErrInvalidInput, handle, gateway.Name)
 			}
 
 			mappings, err := s.gatewayRepo.GetEnvironmentMappingsByGatewayID(gatewayID)
@@ -84,19 +76,19 @@ func (s *MCPProxyService) resolveMCPEndpointGateways(orgUUID string, endpoints [
 			}
 			switch len(mappings) {
 			case 0:
-				return fmt.Errorf("%w: endpoint %q: gateway %s (%s) is not assigned to an environment",
-					httpx.ErrInvalidInput, handle, gateway.Name, gatewayID)
+				return fmt.Errorf("%w: endpoint %q: gateway %q is not assigned to an environment",
+					httpx.ErrInvalidInput, handle, gateway.Name)
 			case 1:
 			default:
-				return fmt.Errorf("%w: endpoint %q: gateway %s (%s) serves more than one environment; an MCP proxy needs a gateway of one environment",
-					httpx.ErrInvalidInput, handle, gateway.Name, gatewayID)
+				return fmt.Errorf("%w: endpoint %q: gateway %q serves more than one environment; an MCP proxy needs a gateway of one environment",
+					httpx.ErrInvalidInput, handle, gateway.Name)
 			}
 			envID := mappings[0].EnvironmentUUID.String()
 			if other, clash := gatewayOfEnv[envID]; clash {
-				return fmt.Errorf("%w: gateways %s and %s belong to the same environment; an MCP proxy is placed on one gateway per environment",
-					httpx.ErrInvalidInput, other, gatewayID)
+				return fmt.Errorf("%w: gateways %q and %q belong to the same environment; an MCP proxy is placed on one gateway per environment",
+					httpx.ErrInvalidInput, other, gateway.Name)
 			}
-			gatewayOfEnv[envID] = gatewayID
+			gatewayOfEnv[envID] = gateway.Name
 
 			pinned := gatewayID
 			bindings = append(bindings, gwmodels.MCPEndpointEnvironmentDTO{EnvironmentUUID: envID, GatewayID: &pinned})
@@ -188,8 +180,9 @@ func (s *MCPProxyService) reportMCPPlacement(ctx context.Context, orgUUID string
 		if !ok {
 			continue
 		}
-		endpointDTO.Gateways = append(endpointDTO.Gateways, gatewayID)
-		gateways = append(gateways, gatewayID)
+		// spec.endpoints[].gateways reads back as handles, the form a document writes.
+		endpointDTO.Gateways = append(endpointDTO.Gateways, gateway.Name)
+		gateways = append(gateways, gateway.Name)
 		updatedAt := row.UpdatedAt
 		placement = append(placement, gwmodels.MCPGatewayPlacement{
 			Endpoint: endpointDTO.ID,

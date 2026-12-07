@@ -194,7 +194,7 @@ var _ = Describe("Self-hosted gateway", Label("gateway"), Ordered, func() {
 			Upstream: framework.UpstreamConfig{Main: &framework.UpstreamEndpoint{
 				URL: &url, Auth: &framework.UpstreamAuth{Type: "api-key", Header: &header, Value: &value},
 			}},
-			Gateways: []string{uid},
+			Gateways: []string{name},
 		})
 		deps := func() []framework.Obj {
 			return framework.CallJSON[[]framework.Obj](Default, Client, http.MethodGet,

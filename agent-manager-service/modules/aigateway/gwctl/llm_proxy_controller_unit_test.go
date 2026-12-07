@@ -29,6 +29,7 @@ import (
 
 	"github.com/wso2/agent-manager/agent-manager-service/middleware"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwerr"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo/gwrepomocks"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsvc"
@@ -42,6 +43,11 @@ var (
 	proxyTestProject  = uuid.MustParse("00000000-0000-0000-0000-000000000003")
 	proxyTestProvider = uuid.MustParse("00000000-0000-0000-0000-000000000004")
 	proxyTestProxy    = uuid.MustParse("00000000-0000-0000-0000-000000000005")
+	// proxyTestGateways are the gateways the harness knows, by handle.
+	proxyTestGateways = map[string]uuid.UUID{
+		"gw-a": uuid.MustParse("00000000-0000-0000-0000-00000000000a"),
+		"gw-b": uuid.MustParse("00000000-0000-0000-0000-00000000000b"),
+	}
 )
 
 // proxyHarness holds the fakes behind an LLM proxy controller; a test overrides only what it needs.
@@ -85,6 +91,13 @@ func newProxyHarness() *proxyHarness {
 		},
 		gateways: &gwrepomocks.GatewayRepositoryMock{
 			GetByOrganizationIDFunc: func(_ context.Context, _ string) ([]*gwmodels.Gateway, error) { return nil, nil },
+			GetByNameAndOrgIDFunc: func(name, ouID string) (*gwmodels.Gateway, error) {
+				id, ok := proxyTestGateways[name]
+				if !ok {
+					return nil, gwerr.ErrGatewayNotFound
+				}
+				return &gwmodels.Gateway{UUID: id, OUID: ouID, Name: name}, nil
+			},
 		},
 		status: &gwrepomocks.DeploymentRepositoryMock{
 			StatusRecordsForFunc: func(_ context.Context, _ string, _ []uuid.UUID) ([]gwmodels.DeploymentStatusRecord, error) {
@@ -222,14 +235,16 @@ func TestCreateLLMProxyRefusals(t *testing.T) {
 	}{
 		{"not JSON", "{", nil, http.StatusBadRequest},
 		{"wrong kind", strings.Replace(proxyDocument(""), "LlmProxy", "LlmProvider", 1), nil, http.StatusBadRequest},
-		{"gateways without the deploy permission", proxyDocument(`,"gateways":["` + uuid.NewString() + `"]`), func(h *proxyHarness) {
+		{"gateways without the deploy permission", proxyDocument(`,"gateways":["gw-a"]`), func(h *proxyHarness) {
 			h.perms = gwsvc.NewPermissions()
 			h.perms.Use(func(context.Context, string) bool { return false })
 		}, http.StatusForbidden},
 		{"project not found", proxyDocument(""), func(h *proxyHarness) {
 			h.core.GetProjectFunc = func(context.Context, string, string) (*modkit.Project, error) { return nil, modkit.ErrNotFound }
 		}, http.StatusNotFound},
-		{"a gateway that is not a UUID", proxyDocument(`,"gateways":["not-a-uuid"]`), nil, http.StatusBadRequest},
+		{"an unknown gateway handle", proxyDocument(`,"gateways":["no-such-gw"]`), nil, http.StatusBadRequest},
+		{"a gateway UUID instead of its handle", proxyDocument(`,"gateways":["` + uuid.NewString() + `"]`), nil, http.StatusBadRequest},
+		{"a gateway listed twice", proxyDocument(`,"gateways":["gw-a","gw-a"]`), nil, http.StatusBadRequest},
 		{"provider not found", proxyDocument(""), func(h *proxyHarness) {
 			h.providers.GetByHandleFunc = func(_, _ string) (*gwmodels.LLMProvider, error) { return nil, nil } //nolint:nilnil // the case under test is a lookup that finds nothing without an error
 		}, http.StatusBadRequest},
@@ -295,7 +310,9 @@ func TestUpdateLLMProxyChecksBeforeWriting(t *testing.T) {
 		setup func(*proxyHarness)
 		want  int
 	}{
-		{"a gateway that is not a UUID", proxyDocument(`,"gateways":["not-a-uuid"]`), nil, http.StatusBadRequest},
+		{"an unknown gateway handle", proxyDocument(`,"gateways":["no-such-gw"]`), nil, http.StatusBadRequest},
+		{"a gateway UUID instead of its handle", proxyDocument(`,"gateways":["` + uuid.NewString() + `"]`), nil, http.StatusBadRequest},
+		{"a gateway listed twice", proxyDocument(`,"gateways":["gw-a","gw-a"]`), nil, http.StatusBadRequest},
 		{"provider not found", proxyDocument(""), func(h *proxyHarness) {
 			h.providers.GetByHandleFunc = func(_, _ string) (*gwmodels.LLMProvider, error) { return nil, nil } //nolint:nilnil // the case under test is a lookup that finds nothing without an error
 		}, http.StatusBadRequest},
@@ -304,7 +321,7 @@ func TestUpdateLLMProxyChecksBeforeWriting(t *testing.T) {
 		}, http.StatusInternalServerError},
 		{
 			"the proxy disappears while the gateways are checked",
-			proxyDocument(`,"gateways":["` + uuid.NewString() + `"]`), func(h *proxyHarness) {
+			proxyDocument(`,"gateways":["gw-a"]`), func(h *proxyHarness) {
 				calls := 0
 				h.proxies.GetByIDFunc = func(_, _ string) (*gwmodels.LLMProxy, error) {
 					calls++
@@ -315,7 +332,7 @@ func TestUpdateLLMProxyChecksBeforeWriting(t *testing.T) {
 				}
 			}, http.StatusNotFound,
 		},
-		{"the placement cannot be read", proxyDocument(`,"gateways":["` + uuid.NewString() + `"]`), func(h *proxyHarness) {
+		{"the placement cannot be read", proxyDocument(`,"gateways":["gw-a"]`), func(h *proxyHarness) {
 			calls := 0
 			h.proxies.GetByIDFunc = func(_, _ string) (*gwmodels.LLMProxy, error) {
 				calls++
@@ -349,7 +366,7 @@ func TestUpdateLLMProxyDeployScopeNeedsAChange(t *testing.T) {
 		return []string{"00000000-0000-0000-0000-00000000000a"}, nil
 	}
 
-	other := proxyDocument(`,"gateways":["00000000-0000-0000-0000-00000000000b"]`)
+	other := proxyDocument(`,"gateways":["gw-b"]`)
 	require.Equal(t, http.StatusForbidden, h.call(t, update, http.MethodPut, "?project=checkout", other).Code)
 
 	h.status.PlacedGatewaysFunc = func(context.Context, string, uuid.UUID) ([]string, error) { return nil, errors.New("boom") }

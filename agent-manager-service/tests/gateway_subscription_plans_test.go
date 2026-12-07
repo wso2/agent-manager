@@ -82,7 +82,7 @@ func TestGatewayTakesPlansFromTheAIHub(t *testing.T) {
 				"displayName": "Plans " + id, "version": "v1.0", "context": "/" + id,
 				"endpoints": []map[string]any{{
 					"id": "primary", "upstream": map[string]any{"main": map[string]any{"url": "https://1.1.1.1/mcp"}},
-					"gateways": []string{gw.UUID.String()},
+					"gateways": []string{gw.Name},
 				}},
 				"subscriptionPlans": plans,
 			},

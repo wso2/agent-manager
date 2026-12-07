@@ -119,7 +119,7 @@ func runSet(ctx context.Context, o *SetOptions) error {
 		body := aigateway.AgentModelConfigDocument{
 			ApiVersion: aigateway.AgentModelConfigDocumentApiVersionAiControlPlaneChoreolabsComv1,
 			Kind:       aigateway.AgentModelConfig,
-			Metadata:   aigateway.DocumentMetadata{Name: o.Name, Annotations: cmdutil.ProjectAnnotations(o.Proj)},
+			Metadata:   aigateway.DocumentMetadata{Name: o.Name, Annotations: cmdutil.AgentAnnotations(o.Proj, o.AgentName)},
 			Spec: aigateway.AgentModelConfigSpec{
 				ProviderName:         o.Provider,
 				EnvironmentVariables: envVars,
@@ -147,6 +147,7 @@ func runSet(ctx context.Context, o *SetOptions) error {
 		}
 		body := *current.JSON200
 		body.Status = nil
+		body.Metadata.Annotations = cmdutil.AgentAnnotations(o.Proj, o.AgentName)
 		body.Spec.ProviderName = o.Provider
 		if envVars != nil {
 			body.Spec.EnvironmentVariables = envVars

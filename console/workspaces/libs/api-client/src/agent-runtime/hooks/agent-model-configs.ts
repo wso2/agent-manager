@@ -120,7 +120,7 @@ export function useCreateAgentModelConfig() {
     action: { verb: 'create', target: 'agent model config' },
     mutationFn: async ({ params, body }) => {
       const doc = agentConfigDocumentFromCreateRequest(
-        "AgentModelConfig", params.projName ?? "", body as CreateAgentModelConfigRequest);
+        "AgentModelConfig", params.projName ?? "", params.agentName ?? "", body as CreateAgentModelConfigRequest);
       return agentConfigFromDocument(await createAgentModelConfig(params, doc, getToken), params.agentName ?? "");
     },
     onSuccess: () => {
@@ -144,7 +144,7 @@ export function useUpdateAgentModelConfig() {
     mutationFn: async ({ params, body }) => {
       const current = await getAgentModelConfig(params, getToken);
       const doc = agentConfigDocumentFromUpdateRequest(
-        "AgentModelConfig", params.projName ?? "", body as UpdateAgentModelConfigRequest, current);
+        "AgentModelConfig", params.projName ?? "", params.agentName ?? "", body as UpdateAgentModelConfigRequest, current);
       return agentConfigFromDocument(await updateAgentModelConfig(params, doc, getToken), params.agentName ?? "");
     },
     onSuccess: () => {

@@ -349,10 +349,11 @@ export function ViewMCPProxy() {
 
   const { data: gatewaysData } = useListGateways({ orgName: orgId ?? "" });
   const isOnSelfHostedGateway = useMemo(() => {
-    const selfHostedIds = new Set(
-      (gatewaysData?.gateways ?? []).filter(isSelfHostedGateway).map((gw) => gw.uuid),
+    // The endpoint names gateways by handle (metadata.name).
+    const selfHostedHandles = new Set(
+      (gatewaysData?.gateways ?? []).filter(isSelfHostedGateway).map((gw) => gw.name),
     );
-    return (selectedEndpoint?.gateways ?? []).some((id) => selfHostedIds.has(id));
+    return (selectedEndpoint?.gateways ?? []).some((handle) => selfHostedHandles.has(handle));
   }, [gatewaysData, selectedEndpoint]);
 
   // Merge-and-save callback used by every config tab. It merges a partial into the

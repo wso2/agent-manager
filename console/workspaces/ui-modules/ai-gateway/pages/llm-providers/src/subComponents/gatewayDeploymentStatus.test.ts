@@ -24,6 +24,15 @@ import {
   requestedGatewayStatuses,
 } from "./gatewayDeploymentStatus";
 
+// Handles deliberately differ from UUIDs: deployment rows carry the UUID, the
+// provider's placement and the status map use the handle.
+const EDGE_UUID = "11111111-1111-1111-1111-111111111111";
+const CORE_UUID = "22222222-2222-2222-2222-222222222222";
+const GATEWAYS = [
+  { uuid: EDGE_UUID, name: "edge-gw" },
+  { uuid: CORE_UUID, name: "core-gw" },
+];
+
 const makeDeployment = (
   overrides: Partial<LLMDeploymentResponse>,
 ): LLMDeploymentResponse => ({
@@ -32,7 +41,7 @@ const makeDeployment = (
   projectName: "",
   imageId: "",
   environment: "",
-  gatewayId: "gw-1",
+  gatewayId: EDGE_UUID,
   createdAt: "2026-01-01T00:00:00Z",
   status: "DEPLOYED",
   ...overrides,
@@ -43,8 +52,8 @@ describe("currentGatewayStatuses", () => {
     const statuses = currentGatewayStatuses([
       makeDeployment({ deploymentId: "dep-1", status: "ARCHIVED" }),
       makeDeployment({ deploymentId: "dep-2", status: "ARCHIVED" }),
-    ]);
-    expect(statuses.has("gw-1")).toBe(false);
+    ], GATEWAYS);
+    expect(statuses.has("edge-gw")).toBe(false);
   });
 
   it("returns the gateway's current FAILED deployment even when a newer one is ARCHIVED", () => {
@@ -60,26 +69,48 @@ describe("currentGatewayStatuses", () => {
         statusReason: "gateway unreachable",
         createdAt: "2026-01-01T00:00:00Z",
       }),
-    ]);
-    expect(statuses.get("gw-1")).toEqual({
+    ], GATEWAYS);
+    expect(statuses.get("edge-gw")).toEqual({
       status: "FAILED",
       statusReason: "gateway unreachable",
     });
   });
 
   it("returns an empty map for undefined input", () => {
-    expect(currentGatewayStatuses(undefined).size).toBe(0);
+    expect(currentGatewayStatuses(undefined, GATEWAYS).size).toBe(0);
+  });
+
+  it("keys statuses by gateway handle, not by the row's UUID", () => {
+    const statuses = currentGatewayStatuses(
+      [
+        makeDeployment({ gatewayId: EDGE_UUID, status: "DEPLOYED" }),
+        makeDeployment({ gatewayId: CORE_UUID, status: "FAILED" }),
+      ],
+      GATEWAYS,
+    );
+    expect(statuses.get("edge-gw")?.status).toBe("DEPLOYED");
+    expect(statuses.get("core-gw")?.status).toBe("FAILED");
+    expect(statuses.has(EDGE_UUID)).toBe(false);
+  });
+
+  it("leaves out a row whose gateway is not in the gateway list", () => {
+    const statuses = currentGatewayStatuses(
+      [makeDeployment({ gatewayId: "33333333-3333-3333-3333-333333333333" })],
+      GATEWAYS,
+    );
+    expect(statuses.size).toBe(0);
   });
 });
 
 describe("requestedGatewayStatuses", () => {
   it("counts a requested gateway with no current deployment as DEPLOYING", () => {
     const statuses = requestedGatewayStatuses(
-      [makeDeployment({ gatewayId: "gw-1", status: "FAILED" })],
-      ["gw-1", "gw-2"],
+      [makeDeployment({ gatewayId: EDGE_UUID, status: "FAILED" })],
+      ["edge-gw", "core-gw"],
+      GATEWAYS,
     );
-    expect(statuses.get("gw-1")?.status).toBe("FAILED");
-    expect(statuses.get("gw-2")).toEqual({ status: "DEPLOYING" });
+    expect(statuses.get("edge-gw")?.status).toBe("FAILED");
+    expect(statuses.get("core-gw")).toEqual({ status: "DEPLOYING" });
   });
 });
 
@@ -96,7 +127,7 @@ describe("pendingStatusChip", () => {
   it("carries statusDesired through currentGatewayStatuses", () => {
     const statuses = currentGatewayStatuses([
       makeDeployment({ status: "FAILED", statusDesired: "UNDEPLOYED" }),
-    ]);
-    expect(statuses.get("gw-1")?.statusDesired).toBe("UNDEPLOYED");
+    ], GATEWAYS);
+    expect(statuses.get("edge-gw")?.statusDesired).toBe("UNDEPLOYED");
   });
 });

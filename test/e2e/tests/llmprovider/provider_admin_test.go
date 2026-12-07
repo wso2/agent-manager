@@ -37,7 +37,7 @@ import (
 )
 
 var _ = Describe("LLM provider administration:", Label("llm-provider", "admin"), Ordered, func() {
-	var suffix, templateID, providerName, providerID, gatewayID string
+	var suffix, templateID, providerName, providerID, gatewayID, gatewayHandle string
 	tpl := func(f string, a ...any) string { return fmt.Sprintf("/m/ai-gateway/llm-provider-templates"+f, a...) }
 	dep := func(f string, a ...any) string {
 		return fmt.Sprintf("/m/ai-gateway/llm-providers/%s/deployments"+f, append([]any{providerID}, a...)...)
@@ -56,7 +56,7 @@ var _ = Describe("LLM provider administration:", Label("llm-provider", "admin"),
 		suffix = uuid.NewString()[:8]
 		templateID = "e2e-test-tpl-" + suffix
 		providerName = framework.E2ELLMProviderPrefix + "adm-" + suffix
-		gatewayID = gateway.WaitForActiveGatewayForEnv(Client, Cfg.DefaultOrg, Cfg.DefaultEnv, 3*time.Minute)
+		gatewayID, gatewayHandle, _ = gateway.WaitForActiveGatewayRef(Client, Cfg.DefaultOrg, Cfg.DefaultEnv, 3*time.Minute)
 		DeferCleanup(func() {
 			framework.Send(Default, Client, http.MethodDelete, "/m/ai-gateway/llm-providers/"+providerName, nil)
 			framework.Send(Default, Client, http.MethodDelete, tpl("/%s", templateID), nil)
@@ -126,7 +126,7 @@ var _ = Describe("LLM provider administration:", Label("llm-provider", "admin"),
 	})
 
 	It("deploys the provider through spec.gateways, undeploys and restores it", func() {
-		place([]string{gatewayID})
+		place([]string{gatewayHandle})
 		var depID string
 		for _, d := range framework.CallJSON[[]framework.Obj](Default, Client, http.MethodGet, dep(""), nil, http.StatusOK) {
 			if framework.Str(d, "gatewayId") == gatewayID {
