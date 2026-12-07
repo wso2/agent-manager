@@ -48,7 +48,6 @@ Other ways to run it:
 | `make up` | Builds every image from this checkout and runs the stack as a release would, with the console served by the API on :9000 |
 | `make up-core` | The same with the `amp-core` binary: no modules, no AI Gateway (`down-core`, `reset-core` to stop it) |
 | `make smoke` / `make smoke-core` | Smoke-tests the running stack (`deployments/standalone/scripts/smoke.sh`) |
-| `make up DB=postgres` (also `dev-up`, `reset`) | Uses PostgreSQL instead of SQLite |
 | `make dev-down` / `make down` | Stops the stack and keeps its data |
 | `make reset` / `make teardown` | Stops the stack and deletes all its data |
 | `make dev-rebuild` | Rebuilds the images and restarts |
@@ -62,7 +61,7 @@ Other ways to run it:
 | API logs | `make service-logs` |
 | All stack logs | `make dev-logs` |
 | Shell in the API container | `make service-shell` |
-| Open the database | `make db-connect` (add `DB=postgres` for PostgreSQL) |
+| Open the database | `make db-connect` (SQLite) |
 | Restart the console | `make console` (`BACKGROUND=true` to detach) |
 | Get an API token | `curl -X POST http://thunder.amp.localhost:8080/oauth2/token -u amp-api-client:<AMP_API_CLIENT_SECRET> -d grant_type=client_credentials -d "scope=<the amp:* scopes you need>"`. ThunderID only puts requested scopes in the token |
 

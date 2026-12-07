@@ -72,9 +72,10 @@ interface EditMCPProxyFormProps {
   proxy: MCPProxy;
   orgId: string;
   environments: Environment[];
-  // The environment each of the organization's gateways belongs to. The proxy names
-  // gateways and the editor works per environment, so the drafts are seeded through it.
-  envOfGateway: (gatewayId: string) => string | undefined;
+  // The environment each of the organization's gateways belongs to, by gateway handle. The
+  // proxy names gateways and the editor works per environment, so the drafts are seeded
+  // through it.
+  envOfGateway: (gatewayHandle: string) => string | undefined;
   viewHref: string;
 }
 
@@ -339,9 +340,10 @@ export function EditMCPProxy() {
   });
   const envOfGateway = useMemo(() => {
     const envById = new Map(
-      (gatewaysData?.gateways ?? []).map((gw) => [gw.uuid, gw.environments?.[0]?.id]),
+      // Endpoints name gateways by handle (metadata.name).
+      (gatewaysData?.gateways ?? []).map((gw) => [gw.name, gw.environments?.[0]?.id]),
     );
-    return (gatewayId: string) => envById.get(gatewayId) || undefined;
+    return (gatewayHandle: string) => envById.get(gatewayHandle) || undefined;
   }, [gatewaysData]);
   const viewHref = generatePath(
     absoluteRouteMap.children.org.children.mcpProxies.children.view.path,

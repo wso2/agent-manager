@@ -256,6 +256,10 @@ func (c *llmController) CreateLLMProxy(w http.ResponseWriter, r *http.Request) {
 		writeDocumentError(w, ctx, "CreateLLMProxy", ouID, err)
 		return
 	}
+	var ok bool
+	if doc.Spec.Gateways, ok = c.resolveGatewayHandles(w, ctx, "CreateLLMProxy", ouID, doc.Spec.Gateways); !ok {
+		return
+	}
 
 	if !c.requireDeployForPlacement(w, ctx, gwperm.LLMProxyDeploy, len(doc.Spec.Gateways) > 0) {
 		return
@@ -414,6 +418,10 @@ func (c *llmController) UpdateLLMProxy(w http.ResponseWriter, r *http.Request) {
 	doc, req, err := gwconv.LLMProxyUpdateFromDocument(body)
 	if err != nil {
 		writeDocumentError(w, ctx, "UpdateLLMProxy", ouID, err)
+		return
+	}
+	var ok bool
+	if doc.Spec.Gateways, ok = c.resolveGatewayHandles(w, ctx, "UpdateLLMProxy", ouID, doc.Spec.Gateways); !ok {
 		return
 	}
 	if modkit.ProjectOf(doc.Metadata.Annotations) != project {

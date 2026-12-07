@@ -107,7 +107,7 @@ const proxy = {
       capabilities: { tools: [{ name: "search" }], resources: [], prompts: [] },
       policies: [aclPolicy],
       security: { enabled: true, identity: { enabled: true } },
-      gateways: ["gw-dev"],
+      gateways: ["dev-gw"],
       environments: [{ environmentUuid: "env-dev", gatewayId: "gw-dev" }],
     },
   ],
@@ -236,7 +236,7 @@ describe("EditMCPProxy", () => {
       },
       policies: [aclPolicy],
       security: { enabled: true, identity: { enabled: true } },
-      gateways: ["gw-dev"],
+      gateways: ["dev-gw"],
     });
     expect(await screen.findByTestId("location")).toHaveTextContent(
       "/org/acme/mcp-proxies/view/github",
@@ -306,7 +306,7 @@ describe("EditMCPProxy", () => {
   });
 
   it("edits an endpoint whose gateway the form cannot show, keeping that gateway", async () => {
-    // gw-dev is not in the organization's gateway list, so the form has no environment for it.
+    // dev-gw is not in the organization's gateway list, so the form has no environment for it.
     hoisted.gateways = {
       ...hoisted.gateways,
       data: { gateways: [] },
@@ -328,7 +328,7 @@ describe("EditMCPProxy", () => {
     expect(hoisted.update.mutateAsync.mock.calls[0][0].body.endpoints[0]).toMatchObject({
       id: "primary",
       name: "Main",
-      gateways: ["gw-dev"],
+      gateways: ["dev-gw"],
     });
   });
 

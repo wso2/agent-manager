@@ -1425,7 +1425,7 @@ type AgentKindVersionResponse struct {
 // AgentKindVersionResponseAgentSubType Agent sub-type (chat-api, custom-api or a2a-agent)
 type AgentKindVersionResponseAgentSubType string
 
-// AgentMcpConfigDocument An agent's binding to an MCP proxy, as a document. metadata.name is the configuration's name; metadata.uid is the configId in the path. It applies to the default environment.
+// AgentMcpConfigDocument An agent's binding to an MCP proxy, as a document. metadata.name is the configuration's name; metadata.uid is the configId in the path. The `ai-control-plane.choreolabs.com/agent` annotation is required and names the agent in the path. It applies to the default environment.
 type AgentMcpConfigDocument struct {
 	ApiVersion AgentMcpConfigDocumentApiVersion `json:"apiVersion"`
 
@@ -1466,7 +1466,7 @@ type AgentMcpConfigSpec struct {
 	ProxyName string `json:"proxyName"`
 }
 
-// AgentModelConfigDocument An agent's binding to an LLM provider, as a document. metadata.name is the configuration's name; metadata.uid is the configId in the path. It applies to the default environment.
+// AgentModelConfigDocument An agent's binding to an LLM provider, as a document. metadata.name is the configuration's name; metadata.uid is the configId in the path. The `ai-control-plane.choreolabs.com/agent` annotation is required and names the agent in the path. It applies to the default environment.
 type AgentModelConfigDocument struct {
 	ApiVersion AgentModelConfigDocumentApiVersion `json:"apiVersion"`
 
@@ -1795,7 +1795,7 @@ type DeploymentSummaryStatus string
 
 // DocumentMetadata defines model for DocumentMetadata.
 type DocumentMetadata struct {
-	// Annotations Free-form key-value pairs. A kind that lives inside a project names it with the `ai-control-plane.choreolabs.com/project-id` annotation, whose value is the project's handle. It is required for those kinds and ignored for the others.
+	// Annotations Free-form key-value pairs. A kind that lives inside a project names it with the `ai-control-plane.choreolabs.com/project-id` annotation, whose value is the project's handle. It is required for those kinds and ignored for the others. A kind that lives under an agent (AgentModelConfig, AgentMcpConfig) also names it with the `ai-control-plane.choreolabs.com/agent` annotation, whose value is the agent's handle (its metadata.name, the agentName in the path), not its display name; other kinds refuse it.
 	Annotations *map[string]string `json:"annotations,omitempty"`
 
 	// CreationTimestamp When the resource was created (the flat body's `createdAt`).
@@ -2479,8 +2479,8 @@ type LlmProviderSpec struct {
 	// DisplayName Display name for the LLM provider
 	DisplayName string `json:"displayName"`
 
-	// Gateways UUIDs of the gateways the provider is placed on. Absent on a PUT leaves the placement alone; an empty list undeploys it everywhere. Declaring it needs ai-gateway:llm-providers.deploy as well as the permission of the write. A gateway that fails to deploy or undeploy is reported in status.warnings, and the resource is still saved.
-	Gateways *[]openapi_types.UUID `json:"gateways,omitempty"`
+	// Gateways Handles (metadata.name) of the gateways the provider is placed on; a read returns handles too. A UUID is refused. Absent on a PUT leaves the placement alone; an empty list undeploys it everywhere. Declaring it needs ai-gateway:llm-providers.deploy as well as the permission of the write. An unknown gateway, or one listed twice, is refused with 400 before anything is written. A gateway that fails to deploy or undeploy is reported in status.warnings, and the resource is still saved. A handle names whichever gateway holds it when the document is written, so a gateway deleted and registered again under the same name takes over the placement on the next write.
+	Gateways *[]string `json:"gateways,omitempty"`
 
 	// InCatalog Whether the provider is published to the catalog. Replaces the removed PUT /llm-providers/{providerId}/catalog endpoint: catalog membership is declared here and reconciled, not toggled by a side call.
 	InCatalog *bool `json:"inCatalog,omitempty"`
@@ -2574,8 +2574,8 @@ type LlmProxySpec struct {
 	// Description Description of the LLM proxy.
 	Description *string `json:"description,omitempty"`
 
-	// Gateways UUIDs of the gateways the proxy is placed on. Absent on a PUT leaves the placement alone; an empty list undeploys it everywhere. Declaring it needs ai-gateway:llm-proxies.deploy as well as the permission of the write. An unknown gateway, or two gateways of one environment, is refused with 400 before anything is written. A gateway that then fails to deploy or undeploy is reported in status.warnings, the resource is still saved, and the old placement is kept if any deploy failed. If every new gateway fails, the call returns 502: a POST then deletes the proxy again so the request can be repeated, and a PUT keeps its saved changes. A PUT also re-renders the proxy on the gateways that keep it.
-	Gateways *[]openapi_types.UUID `json:"gateways,omitempty"`
+	// Gateways Handles (metadata.name) of the gateways the proxy is placed on; a read returns handles too, and a UUID is refused. Absent on a PUT leaves the placement alone; an empty list undeploys it everywhere. Declaring it needs ai-gateway:llm-proxies.deploy as well as the permission of the write. An unknown gateway, one listed twice, or two gateways of one environment, is refused with 400 before anything is written. A gateway that then fails to deploy or undeploy is reported in status.warnings, the resource is still saved, and the old placement is kept if any deploy failed. If every new gateway fails, the call returns 502: a POST then deletes the proxy again so the request can be repeated, and a PUT keeps its saved changes. A PUT also re-renders the proxy on the gateways that keep it.
+	Gateways *[]string `json:"gateways,omitempty"`
 
 	// Openapi Custom OpenAPI specification.
 	Openapi  *string      `json:"openapi,omitempty"`
@@ -2641,8 +2641,8 @@ type MCPProxyCapabilities struct {
 type MCPProxyEndpoint struct {
 	Capabilities *MCPProxyCapabilities `json:"capabilities,omitempty"`
 
-	// Gateways UUIDs of the egress gateways this endpoint is deployed to. A create needs at least one. A PUT replaces the list: a gateway left out is undeployed, and an empty list keeps the endpoint undeployed. An unknown or ingress-only gateway, a gateway listed twice, one listed under two endpoints, or two gateways of one environment is refused with 400 before anything is written. Placement is fixed once deployed: to move an endpoint to another gateway of the same environment, PUT it with an empty list, then with the new gateway. The deployment state on each gateway is reported in status.gateways.
-	Gateways *[]openapi_types.UUID `json:"gateways,omitempty"`
+	// Gateways Handles (metadata.name) of the egress gateways this endpoint is deployed to; a read returns handles too, and a UUID is refused. A create needs at least one. A PUT replaces the list: a gateway left out is undeployed, and an empty list keeps the endpoint undeployed. An unknown or ingress-only gateway, a gateway listed twice, one listed under two endpoints, or two gateways of one environment is refused with 400 before anything is written. Placement is fixed once deployed: to move an endpoint to another gateway of the same environment, PUT it with an empty list, then with the new gateway. The deployment state on each gateway is reported in status.gateways.
+	Gateways *[]string `json:"gateways,omitempty"`
 
 	// Id Endpoint handle, unique within the parent proxy
 	Id string `json:"id"`

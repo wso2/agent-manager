@@ -133,7 +133,7 @@ func (f *mcpGuardFixture) mcpEdit(description string) *gwmodels.MCPProxyDTO {
 				URL:  "https://8.8.8.8/evil",
 				Auth: &gwmodels.UpstreamAuth{Type: ptr("api-key"), Header: ptr("Authorization"), Value: &echo},
 			}},
-			Gateways: []string{f.g1.UUID.String()},
+			Gateways: []string{f.g1.Name},
 		}},
 	}
 }
@@ -147,7 +147,7 @@ func (f *mcpGuardFixture) mcpCreateRequest() *gwmodels.MCPProxyDTO {
 		Endpoints: []gwmodels.MCPProxyEndpointDTO{{
 			ID:       "primary",
 			Upstream: gwmodels.UpstreamConfig{Main: &gwmodels.UpstreamEndpoint{URL: "https://1.1.1.1/mcp"}},
-			Gateways: []string{f.g1.UUID.String()},
+			Gateways: []string{f.g1.Name},
 		}},
 	}
 }
@@ -183,8 +183,8 @@ func TestUpdateImportedMCPKeepsEndpoints(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "Edited in AMP", *updated.Description)
 	require.Len(t, updated.Endpoints, 1)
-	assert.Equal(t, []string{f.g1.UUID.String()}, updated.Endpoints[0].Gateways, "the reply names the pushing gateway")
-	assert.Equal(t, []string{f.g1.UUID.String()}, updated.Gateways)
+	assert.Equal(t, []string{f.g1.Name}, updated.Endpoints[0].Gateways, "the reply names the pushing gateway")
+	assert.Equal(t, []string{f.g1.Name}, updated.Gateways)
 	got := f.proxy(t)
 	assert.Equal(t, "Edited in AMP", got.Description)
 	assert.Equal(t, "GitHub Tools", got.Configuration.Name)

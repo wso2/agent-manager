@@ -111,13 +111,13 @@ describeMutationHooks("agent model config mutations", SEEDED, [
   {
     name: "useCreateAgentModelConfig", use: useCreateAgentModelConfig, api: m.createAgentModelConfig,
     variables: { params: agent, body },
-    args: [agent, agentConfigDocumentFromCreateRequest("AgentModelConfig", "p", body as never)],
+    args: [agent, agentConfigDocumentFromCreateRequest("AgentModelConfig", "p", "a", body as never)],
     response: doc, expected: agentConfigFromDocument(doc, "a"), invalidates: ["configs", "config"],
   },
   {
     name: "useUpdateAgentModelConfig", use: useUpdating, api: m.updateAgentModelConfig,
     variables: { params: config, body },
-    args: [config, agentConfigDocumentFromUpdateRequest("AgentModelConfig", "p", body, doc)],
+    args: [config, agentConfigDocumentFromUpdateRequest("AgentModelConfig", "p", "a", body, doc)],
     response: doc, expected: agentConfigFromDocument(doc, "a"), invalidates: ["configs", "config"],
   },
   {

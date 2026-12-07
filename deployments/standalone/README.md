@@ -8,13 +8,12 @@ Runs AMP Lite with no Kubernetes, Helm or ingress controller. Every service publ
 | `amp-api` | Agent Manager API and console | http://localhost:9000 |
 | `amp-api` (internal) | Gateway control plane (WebSocket, self-signed TLS) | https://localhost:9243 |
 | `gateway-runtime` | AI Gateway (agent traffic) | http://default-default.gateway.localhost:19080 |
-| `postgres` (optional profile) | PostgreSQL instead of SQLite | internal only |
 
 Startup, in order:
 
 1. `amp-init` (the `amp-api` image, `amp init thunder … ai-gateway … fileauth …`) generates the secrets nothing sets (client secrets, the admin and gateway passwords) into the `amp-secrets` volume, then writes ThunderID's configuration and bootstrap resources and the AI Gateway's `config.toml` from `amp.yaml`: public URLs, client IDs and secrets, default users. Scope lists and role grants come from Agent Manager's own permission catalog. On the first run it also creates the gateway's encryption key, listener certificate and registration token, and keeps all of these afterwards.
 2. `thunder-setup` runs ThunderID's setup when the generated bootstrap differs from the one last applied. A rerun is additive: it updates AMP's clients, roles and settings and keeps everything else in ThunderID's database. It also sets the admin password to the one in `amp-secrets` again.
-3. `amp-api` (`amp serve --migrate`) migrates the core's and every module's tables, starts the module host, and, with file sign-in, gives the trial organization (`DEFAULT_ORG_*`) its `default` environment if needed. The `ai-gateway` module, which `amp` installs at first boot, then registers the default gateway (`MODULE_AI_GATEWAY_DEFAULT_GATEWAY_*`) with the token from step 1 ([how the default gateway registers itself](../../docs/amp-lite/ai-gateway.md#how-the-default-gateway-registers-itself)).
+3. `amp-api` (`amp serve`) migrates the core's and every module's tables on SQLite (on PostgreSQL it checks the schema instead), starts the module host, and, with file sign-in, gives the trial organization (`DEFAULT_ORG_*`) its `default` environment if needed. The `ai-gateway` module, which `amp` installs at first boot, then registers the default gateway (`MODULE_AI_GATEWAY_DEFAULT_GATEWAY_*`) with the token from step 1 ([how the default gateway registers itself](../../docs/amp-lite/ai-gateway.md#how-the-default-gateway-registers-itself)).
 4. `gateway-controller` connects to `amp-api` with that token and receives its APIs.
 
 The stack runs no trace store, and the gateway serves no `/otel` trace-ingest API. `make up-observability` adds the observability data plane with a bundled ClickHouse for development, and real installs add it for their own ClickHouse: see [Traces](#traces).
@@ -35,7 +34,7 @@ Copy-Item .env.example .env
 docker compose up -d --wait
 ```
 
-To run the stack on images you build yourself, for example on a Red Hat UBI base, set `AMP_API_IMAGE` (and any of `GATEWAY_CONTROLLER_IMAGE`, `GATEWAY_RUNTIME_IMAGE`, `THUNDER_IMAGE`, `POSTGRES_IMAGE`) in `.env`. [image/](image) has the Dockerfile that builds the `amp` image from a release's `amp` binary, and what any `amp` image must provide.
+To run the stack on images you build yourself, for example on a Red Hat UBI base, set `AMP_API_IMAGE` (and any of `GATEWAY_CONTROLLER_IMAGE`, `GATEWAY_RUNTIME_IMAGE`, `THUNDER_IMAGE`) in `.env`. [image/](image) has the Dockerfile that builds the `amp` image from a release's `amp` binary, and what any `amp` image must provide.
 
 Agent Manager's settings are in [`amp.yaml`](amp.yaml), mounted into `amp-init` and `amp-api`. `.env` is optional: it changes only what Compose itself needs (images, host ports, ThunderID's network name), and every value has a default. The API port and ThunderID's host and port appear in both files, so change them together. Every key `amp.yaml` takes is in the [configuration reference](../../docs/amp-lite/configuration.md); a value can be a `${env:...}` or `${file:...}` reference.
 
@@ -63,7 +62,7 @@ Environment variables still win over `amp.yaml`, so a setting given on a service
 
 `auth.mode` decides how sign-in works and ships as `file`: the API checks the password against `/amp/fileauth/users.yaml` (`FILE_AUTH_USERS_PATH`) and issues its own tokens, with no identity provider involved. `amp-init` regenerates that file on every start from the admin password and `amp.default_users`, so edit `amp.yaml` and restart rather than the file itself. Sessions last `FILE_AUTH_TOKEN_TTL` (8 hours) and are not renewed.
 
-File mode suits local and single-operator installs. It has no identity provider, so users, groups, roles, profiles and agent identities are off: the console hides them and the API answers their routes with 409 `IDENTITY_PROVIDER_REQUIRED`. For anything shared, set `auth.mode: idp` to hand sign-in to ThunderID, or to [another identity provider](#connecting-another-identity-provider); the key set the API validates tokens with follows the mode, and those features come on. `amctl` and the MCP endpoints need `idp` too. ThunderID still runs in the stack in either mode, but only `idp` uses it.
+File mode suits local and single-operator installs. It has no identity provider, so users, groups, roles, profiles and agent identities are off: the console hides them and the API answers their routes with 409 `IDENTITY_PROVIDER_REQUIRED`. For anything shared, set `auth.mode: idp` to hand sign-in to ThunderID, or to [another identity provider](#connecting-another-identity-provider); the key set the API validates tokens with follows the mode, and those features come on. The MCP endpoints need `idp` too; `amctl` signs in either way, with `amctl login --username admin` in file mode. ThunderID still runs in the stack in either mode, but only `idp` uses it.
 
 Agent Manager keeps no table of organizations: a request's organization is the one its token names (`ouId`, `ouHandle`). File sign-in names a trial organization, `default.org_ou_id` (`00000000-0000-0000-0000-000000000001`) with handle `default.org_handle`, and the bundled gateway is registered to it. Switching to an identity provider starts in the provider's own organization, which gets its default environment on its first request and has no gateway until one is registered for it; the trial organization's projects, agents, secrets and gateway stay in the database under the trial id and come back if `auth.mode` returns to `file`. Treat the first run as a trial. An organization's handle should not change once it is in use: traces are found by it. A database created before this layout (it had an `organizations` table) needs `docker compose down -v`.
 
@@ -114,7 +113,7 @@ Today this covers the API, `amctl` and MCP clients. The console still signs in w
 
 ### amp-core (no AI Gateway)
 
-`make up-core` builds the core binary (`DISTRIBUTION=amp-core`: organizations, projects, agents, sign-in, tokens, no modules) and starts it without `gateway-controller` and `gateway-runtime`; `amp-init` writes no gateway configuration. It adds `docker-compose.core.yml` and runs as its own Compose project, `amp-lite-core`, so its data stays apart from the full stack's. Both use the same ports, so run one at a time. `make down-core` and `make reset-core` stop it; `DB=postgres` works as for `make up`. The console shows only the pages the core serves. Without make, from this folder:
+`make up-core` builds the core binary (`DISTRIBUTION=amp-core`: organizations, projects, agents, sign-in, tokens, no modules) and starts it without `gateway-controller` and `gateway-runtime`; `amp-init` writes no gateway configuration. It adds `docker-compose.core.yml` and runs as its own Compose project, `amp-lite-core`, so its data stays apart from the full stack's. Both use the same ports, so run one at a time. `make down-core` and `make reset-core` stop it. The console shows only the pages the core serves. Without make, from this folder:
 
 ```bash
 docker compose -p amp-lite-core -f docker-compose.yml -f docker-compose.build.yml -f docker-compose.core.yml up -d --build --wait
@@ -139,7 +138,7 @@ Real installs use their own ClickHouse, declared once in `.env` (`MODULE_OBSERVA
 
 ### PostgreSQL
 
-SQLite is the default database. To use PostgreSQL, run `make up DB=postgres`, or set `COMPOSE_PROFILES=postgres` in `.env` and add `-f docker-compose.postgres.yml` (or set the `db:` block in `amp.yaml`); its password is generated with the other secrets, and `amp-api` migrates it on start. Switching does not copy data between the two.
+SQLite is the default database, and `amp-api` migrates it on start. The stack bundles no PostgreSQL: to use your own, create its tables from [`db/postgres/schema.sql`](db/postgres/schema.sql) and set the `db:` block in `amp.yaml` to a login that only reads and writes data. [db/postgres/README.md](db/postgres/README.md) has the steps. Agent Manager never changes a PostgreSQL schema, and refuses to start against one that doesn't match its build. Switching does not copy data between the two.
 
 On macOS with Colima, keep this folder inside your home folder: Colima shares only that with its VM, and the bind mounts come up empty anywhere else.
 
@@ -151,14 +150,14 @@ Browsers resolve `*.localhost` to 127.0.0.1, so the public URLs above work from 
 
 ```bash
 docker compose down        # keep data
-docker compose --profile postgres down -v   # delete all data, including ThunderID users and the database
-make down / make reset                      # the same, with the observability data plane too
+docker compose down -v     # delete all data, including ThunderID users and the SQLite database
+make down / make reset     # the same, with the observability data plane too
 ```
 
 ## Files
 
 - `amp.yaml` — Agent Manager's settings, read by `amp-init` and `amp-api`.
-- `docker-compose.postgres.yml` — points Agent Manager at the bundled PostgreSQL.
+- `db/postgres/schema.sql` — the PostgreSQL tables, generated by `make schema`; [db/postgres/README.md](db/postgres/README.md) explains how to apply it.
 - `docker-compose.observability.yml` — the observability data plane: the OTel collector, observability-query, the key refresher and the trace schema step, for your own ClickHouse (`MODULE_OBSERVABILITY_CLICKHOUSE_URL` in `.env`).
 - `docker-compose.observability-build.yml` — builds the data plane's image from the checkout; add it after `docker-compose.observability.yml` whenever `docker-compose.build.yml` is used. Not in the release bundle.
 - `docker-compose.observability-clickhouse.yml` — the bundled ClickHouse, for development only (`make up-observability`); not in the release bundle.

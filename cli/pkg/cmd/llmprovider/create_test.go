@@ -77,7 +77,7 @@ func TestCreate_SuccessWithAPIKey(t *testing.T) {
 	defer closeFn()
 
 	err := runCreate(context.Background(), &CreateOptions{
-		IO: io, Client: unreachableClient, ProviderClient: clientFn, Org: "acme", Scope: baseScope(),
+		IO: io, ProviderClient: clientFn, Scope: baseScope(),
 		ID: "openai", DisplayName: "OpenAI", Version: "v1", Context: "/",
 		Template: "openai", AuthType: "api-key", APIKey: "sk-test",
 	})
@@ -108,7 +108,7 @@ func TestCreate_MinimalDefersToTemplate(t *testing.T) {
 	// No key, no upstream overrides, no explicit auth flags: the request must
 	// not carry an upstream auth block — the template supplies it.
 	err := runCreate(context.Background(), &CreateOptions{
-		IO: io, Client: unreachableClient, ProviderClient: clientFn, Org: "acme", Scope: baseScope(),
+		IO: io, ProviderClient: clientFn, Scope: baseScope(),
 		ID: "openai", DisplayName: "OpenAI", Version: "v1", Context: "/",
 		Template: "openai", AuthType: "api-key",
 	})
@@ -126,7 +126,7 @@ func TestCreate_APIKeyStdin(t *testing.T) {
 	defer closeFn()
 
 	err := runCreate(context.Background(), &CreateOptions{
-		IO: io, Client: unreachableClient, ProviderClient: clientFn, Org: "acme", Scope: baseScope(),
+		IO: io, ProviderClient: clientFn, Scope: baseScope(),
 		ID: "openai", DisplayName: "OpenAI", Version: "v1", Context: "/",
 		Template: "openai", AuthType: "api-key", APIKeyStdin: true,
 	})
@@ -141,7 +141,7 @@ func TestCreate_APIKeyStdin(t *testing.T) {
 func TestCreate_EmptyStdinKey(t *testing.T) {
 	io, out, _ := newTestIOWithStdin(true, "   \n")
 	err := runCreate(context.Background(), &CreateOptions{
-		IO: io, Client: unreachableClient, ProviderClient: unreachableClient, Org: "acme", Scope: baseScope(),
+		IO: io, ProviderClient: unreachableClient, Scope: baseScope(),
 		ID: "openai", DisplayName: "OpenAI", Version: "v1", Context: "/",
 		Template: "openai", AuthType: "api-key", APIKeyStdin: true,
 	})
@@ -164,7 +164,7 @@ func TestCreate_Conflict(t *testing.T) {
 	defer closeFn()
 
 	err := runCreate(context.Background(), &CreateOptions{
-		IO: io, Client: unreachableClient, ProviderClient: clientFn, Org: "acme", Scope: baseScope(),
+		IO: io, ProviderClient: clientFn, Scope: baseScope(),
 		ID: "openai", DisplayName: "OpenAI", Version: "v1", Context: "/",
 		Template: "openai", AuthType: "api-key", APIKey: "sk-test",
 	})
@@ -273,17 +273,16 @@ func TestCreate_BlankGateway(t *testing.T) {
 		"--gateways must not contain a blank value")
 }
 
-// A value that can be neither a UUID nor a gateway name is rejected here rather
-// than after resolveGatewayNames has paged through every gateway in the org. The
-// command tree is built with a nil client factory, so reaching the server at all
-// would fail differently than a flag violation.
-func TestCreate_MalformedGatewayFailsBeforeTheLookup(t *testing.T) {
+// A value that cannot be a gateway handle is rejected before the create is sent. The command tree is built with a
+// nil client factory, so reaching the server at all would fail differently than a flag violation.
+func TestCreate_MalformedGatewayFailsBeforeTheCreate(t *testing.T) {
 	base := []string{"llm-provider", "create", "p", "--display-name", "X", "--template", "openai"}
 	for _, tc := range []struct {
 		name  string
 		value string
 		want  string
 	}{
+		{"uuid", "22222222-2222-2222-2222-222222222222", "is a UUID; pass the gateway's name"},
 		{"slash", "acme/edge", "must not contain '/'"},
 		{"whitespace", "ai gateway", "must not contain whitespace"},
 		{"too long", strings.Repeat("g", gatewayNameMaxLen+1), "longer than a gateway name can be"},
@@ -294,14 +293,13 @@ func TestCreate_MalformedGatewayFailsBeforeTheLookup(t *testing.T) {
 	}
 }
 
-// The shape gate must not take over resolution: a value that looks like a gateway
-// name is still the server's to accept or reject, because only the server knows
-// which names exist.
+// The shape gate must not take over from the server: a value that looks like a gateway name is still the server's
+// to accept or reject, because only the server knows which names exist.
 func TestValidateCreate_PlausibleGatewayNameIsNotRejectedLocally(t *testing.T) {
 	err := validateCreate(&CreateOptions{
 		ID: "openai", DisplayName: "OpenAI", Template: "openai",
 		Context: "/", AuthType: "api-key", Version: defaultVersion,
-		Gateways: []string{"not-a-uuid-or-a-name", "22222222-2222-2222-2222-222222222222"},
+		Gateways: []string{"edge", "not-a-registered-gateway"},
 	})
 	if err != nil {
 		t.Fatalf("expected valid options, got %v", err)

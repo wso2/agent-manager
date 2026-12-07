@@ -79,14 +79,14 @@ var _ = Describe("Module lifecycle", Label("modules"), Serial, Ordered, func() {
 		Expect(out).To(MatchRegexp(module + `\s+\S+\s+active`))
 		Expect(manifestModules(Default)).To(ContainElement(module))
 
-		gwID := gateway.WaitForActiveGatewayForEnv(Client, Cfg.DefaultOrg, Cfg.DefaultEnv, 3*time.Minute)
+		_, gwHandle, _ := gateway.WaitForActiveGatewayRef(Client, Cfg.DefaultOrg, Cfg.DefaultEnv, 3*time.Minute)
 		url, header, value := "https://api.openai.com/v1", "Authorization", "Bearer sk-e2e-placeholder"
 		llmproviderop.CreateLLMProvider(Default, Client, providerName, framework.LLMProviderSpec{
 			DisplayName: providerName, Version: "v1.0", Context: "/" + providerName, Template: "openai",
 			Upstream: framework.UpstreamConfig{Main: &framework.UpstreamEndpoint{
 				URL: &url, Auth: &framework.UpstreamAuth{Type: "api-key", Header: &header, Value: &value},
 			}},
-			Gateways: []string{gwID},
+			Gateways: []string{gwHandle},
 		})
 	})
 

@@ -236,6 +236,9 @@ func (h *Host) Boot(ctx context.Context) error {
 		return err
 	}
 	if !h.Passive {
+		if err := h.recordVersions(ctx); err != nil {
+			return err
+		}
 		h.workMu.Lock()
 		h.runCtx = ctx
 		h.workMu.Unlock()

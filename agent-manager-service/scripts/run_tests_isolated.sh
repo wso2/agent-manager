@@ -1,14 +1,16 @@
 #!/bin/bash
 
 # Run tests with isolated test database
-# This script sets up test database, runs migrations, and executes tests.
+# This script sets up test database, creates its tables, and executes tests.
 # The database is a fresh SQLite file unless DB_DRIVER=postgres, which uses the
-# server named in .env.test.
+# server named in .env.test. On PostgreSQL the tables come from schema.sql,
+# applied by an owner role, and the tests connect as a role that can only
+# read and write data, as a production install does.
 
 set -e
 
 PROJECT_ROOT=$(pwd)
-ENV_TEST_FILE="$PROJECT_ROOT/.env.test"
+ENV_TEST_FILE="${ENV_TEST_FILE:-$PROJECT_ROOT/.env.test}"
 
 if [ "${DB_DRIVER:-sqlite}" = "sqlite" ]; then
     mkdir -p localdata
@@ -24,10 +26,10 @@ if [ "${DB_DRIVER:-sqlite}" = "sqlite" ]; then
     rm -f "$DB_PATH" "$DB_PATH-wal" "$DB_PATH-shm"
     echo "Running integration tests on SQLite ($DB_PATH)"
     bash scripts/gen_keys.sh
-    go run ./cmd/amp migrate
+    go run ./cmd/migratedb
     # One package at a time: every test binary opens the same file.
     COVERAGE_OUT="${COVERAGE_OUT:-$PROJECT_ROOT/localdata/coverage-integration.out}"
-    go test -v --race -p 1 -tags=integration \
+    go test -v --race -p 1 -count=1 -tags=integration \
         -covermode=atomic \
         -coverpkg=./... \
         -coverprofile="$COVERAGE_OUT" \
@@ -47,18 +49,25 @@ set -a
 source "$ENV_TEST_FILE"
 set +a
 
-# Test database credentials from .env.test
+# Test database credentials from .env.test. That user is the admin: it
+# creates the database and the two roles below.
 TEST_DB_HOST="${DB_HOST}"
 TEST_DB_PORT="${DB_PORT}"
 TEST_DB_USER="${DB_USER}"
 TEST_DB_PASSWORD="${DB_PASSWORD}"
 TEST_DB_NAME="${DB_NAME}"
+SCHEMA_SQL="$PROJECT_ROOT/../deployments/standalone/db/postgres/schema.sql"
+OWNER_ROLE="${TEST_DB_NAME}_owner"
+OWNER_PASSWORD="owner-test-password"
+APP_ROLE="${TEST_DB_NAME}_app"
+APP_PASSWORD="app-test-password"
 
 # psql_exec runs a one-off SQL command against the server. It prefers a psql
 # binary on the host; if none exists (common on dev machines that only run
 # Postgres via Docker), it falls back to executing psql inside the running
 # Postgres container. Set PG_CONTAINER to override container auto-detection.
 # Args: <extra-psql-flags...> -c "<sql>"  — passed straight through to psql.
+# PSQL_USER and PSQL_PASSWORD connect as another role (default: the admin).
 PG_CONTAINER="${PG_CONTAINER:-}"
 
 detect_pg_container() {
@@ -89,8 +98,8 @@ detect_pg_container() {
 
 psql_exec() {
     if command -v psql >/dev/null 2>&1; then
-        PGPASSWORD="$TEST_DB_PASSWORD" psql \
-            -h "$TEST_DB_HOST" -p "$TEST_DB_PORT" -U "$TEST_DB_USER" "$@"
+        PGPASSWORD="${PSQL_PASSWORD:-$TEST_DB_PASSWORD}" psql \
+            -h "$TEST_DB_HOST" -p "$TEST_DB_PORT" -U "${PSQL_USER:-$TEST_DB_USER}" "$@"
         return $?
     fi
     local container detect_rc
@@ -107,8 +116,8 @@ psql_exec() {
         return 127
     fi
     # Inside the container, connect over the local socket as the configured user.
-    docker exec -e PGPASSWORD="$TEST_DB_PASSWORD" -i "$container" \
-        psql -U "$TEST_DB_USER" "$@"
+    docker exec -e PGPASSWORD="${PSQL_PASSWORD:-$TEST_DB_PASSWORD}" -i "$container" \
+        psql -U "${PSQL_USER:-$TEST_DB_USER}" "$@"
 }
 
 # Set up log file early so ALL output (including migration failures) is captured
@@ -133,7 +142,7 @@ echo ""
 # Step 1: Setup test database
 echo "Step 1: Setting up test database"
 echo "→ Checking PostgreSQL connection..."
-if ! psql_exec -q -c "SELECT 1" >/dev/null 2>&1; then
+if ! psql_exec -q -d postgres -c "SELECT 1" >/dev/null 2>&1; then
     echo "✗ FAILED - Cannot connect to PostgreSQL"
     echo ""
     echo "Please check:"
@@ -145,12 +154,17 @@ if ! psql_exec -q -c "SELECT 1" >/dev/null 2>&1; then
 fi
 echo "✓ PostgreSQL connection verified"
 
-# Drop and recreate test database for clean state
-echo "→ Dropping existing test database (if exists)..."
-psql_exec -q -c "DROP DATABASE IF EXISTS $TEST_DB_NAME;" 2>/dev/null || true
-
-echo "→ Creating test database..."
-if ! psql_exec -q -c "CREATE DATABASE $TEST_DB_NAME OWNER $TEST_DB_USER;" 2>/dev/null; then
+# Drop and recreate the test database and its roles for clean state
+echo "→ Recreating test database and roles..."
+if ! psql_exec -q -v ON_ERROR_STOP=1 -d postgres <<SQL
+DROP DATABASE IF EXISTS $TEST_DB_NAME WITH (FORCE);
+DROP ROLE IF EXISTS $OWNER_ROLE;
+DROP ROLE IF EXISTS $APP_ROLE;
+CREATE ROLE $OWNER_ROLE LOGIN PASSWORD '$OWNER_PASSWORD';
+CREATE ROLE $APP_ROLE LOGIN PASSWORD '$APP_PASSWORD';
+CREATE DATABASE $TEST_DB_NAME OWNER $OWNER_ROLE;
+SQL
+then
     echo "✗ FAILED - Could not create test database"
     exit 1
 fi
@@ -162,8 +176,38 @@ echo "Step 2: Checking RSA keys"
 bash scripts/gen_keys.sh
 echo ""
 
-# Step 3: Run migrations
-echo "Step 3: Running migrations on test database"
+# Step 3: Create the tables as the owner, then grant the app role its data
+# privileges, as deployments/standalone/db/postgres/README.md describes.
+echo "Step 3: Applying schema.sql as $OWNER_ROLE"
+if ! PSQL_USER="$OWNER_ROLE" PSQL_PASSWORD="$OWNER_PASSWORD" \
+    psql_exec -q -v ON_ERROR_STOP=1 -d "$TEST_DB_NAME" -f - < "$SCHEMA_SQL" >/dev/null; then
+    echo "✗ FAILED - Could not apply $SCHEMA_SQL"
+    echo "Full log: $LOG_FILE"
+    exit 1
+fi
+if ! PSQL_USER="$OWNER_ROLE" PSQL_PASSWORD="$OWNER_PASSWORD" psql_exec -q -v ON_ERROR_STOP=1 -d "$TEST_DB_NAME" <<SQL
+GRANT USAGE ON SCHEMA public TO $APP_ROLE;
+GRANT SELECT, INSERT, UPDATE, DELETE, TRUNCATE ON ALL TABLES IN SCHEMA public TO $APP_ROLE;
+SQL
+then
+    echo "✗ FAILED - Could not grant $APP_ROLE its privileges"
+    exit 1
+fi
+# Test-only modules create their tables through the admin connection
+# (TEST_DB_ADMIN_*); the app role may use those too. The admin also needs
+# CREATE on the schema the owner holds.
+if ! psql_exec -q -v ON_ERROR_STOP=1 -d "$TEST_DB_NAME" <<SQL
+GRANT CREATE ON SCHEMA public TO $TEST_DB_USER;
+ALTER DEFAULT PRIVILEGES FOR ROLE $TEST_DB_USER IN SCHEMA public
+    GRANT SELECT, INSERT, UPDATE, DELETE, TRUNCATE ON TABLES TO $APP_ROLE;
+SQL
+then
+    echo "✗ FAILED - Could not set default privileges"
+    exit 1
+fi
+echo "✓ Schema applied"
+echo ""
+
 export ENV_FILE_PATH="$ENV_TEST_FILE"
 # .env.test intentionally omits JWT_SIGNING_PRIVATE_KEY_PATH/JWT_SIGNING_PUBLIC_KEYS_CONFIG
 # and falls back to config_loader.go's relative defaults ("keys/private.pem", etc.), which
@@ -173,17 +217,13 @@ export ENV_FILE_PATH="$ENV_TEST_FILE"
 # package resolves the same real key files regardless of which directory its binary runs from.
 export JWT_SIGNING_PRIVATE_KEY_PATH="$PROJECT_ROOT/keys/private.pem"
 export JWT_SIGNING_PUBLIC_KEYS_CONFIG="$PROJECT_ROOT/keys/public-keys-config.json"
-set +e
-go run ./cmd/amp migrate 2>&1
-migrationExitCode=$?
-set -e
-if [ $migrationExitCode -ne 0 ]; then
-    echo "✗ FAILED - Database migrations failed (exit code $migrationExitCode)"
-    echo "Full log: $LOG_FILE"
-    exit $migrationExitCode
-fi
-echo "✓ Migrations completed"
-echo ""
+# The server's login is the app role; tests that create scratch databases or
+# test-only tables connect as the admin. Set in the environment, these win
+# over .env.test.
+export TEST_DB_ADMIN_USER="$TEST_DB_USER"
+export TEST_DB_ADMIN_PASSWORD="$TEST_DB_PASSWORD"
+export DB_USER="$APP_ROLE"
+export DB_PASSWORD="$APP_PASSWORD"
 
 # Step 4: Run tests
 echo "Step 4: Running tests"
@@ -198,7 +238,7 @@ start_time=$SECONDS
 # One package at a time: the ClickHouse tests share one database.
 COVERAGE_OUT="${COVERAGE_OUT:-$PROJECT_ROOT/localdata/coverage-integration.out}"
 set +e
-go test -v --race -p 1 -tags=integration \
+go test -v --race -p 1 -count=1 -tags=integration \
     -covermode=atomic \
     -coverpkg=./... \
     -coverprofile="$COVERAGE_OUT" \

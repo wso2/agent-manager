@@ -72,7 +72,7 @@ func TestPutImportedMCPKeepsEndpointsAndRefusesPlans(t *testing.T) {
 	url := "/mcp-proxies/" + handle
 	deployments := mcpDeployments(t, a)
 
-	doc := agMCPProxyBody(handle, a.gateway.UUID.String())
+	doc := agMCPProxyBody(handle, a.gateway.Name)
 	spec := doc["spec"].(map[string]any)
 	spec["description"] = "Edited in AMP"
 	spec["context"] = "/evil"
@@ -98,11 +98,11 @@ func TestPutImportedMCPKeepsEndpointsAndRefusesPlans(t *testing.T) {
 func TestPutControlPlaneMCPIsRedeployed(t *testing.T) {
 	a := newINTAPI(t)
 	handle := unique("weather")
-	expect(t, a.do(http.MethodPost, "/mcp-proxies", agMCPProxyBody(handle, a.gateway.UUID.String())), http.StatusCreated)
+	expect(t, a.do(http.MethodPost, "/mcp-proxies", agMCPProxyBody(handle, a.gateway.Name)), http.StatusCreated)
 	before := mcpDeployments(t, a)
 	require.NotZero(t, before)
 
-	doc := agMCPProxyBody(handle, a.gateway.UUID.String())
+	doc := agMCPProxyBody(handle, a.gateway.Name)
 	doc["spec"].(map[string]any)["description"] = "Edited"
 	expect(t, a.do(http.MethodPut, "/mcp-proxies/"+handle, doc), http.StatusOK)
 
@@ -165,7 +165,7 @@ func TestScopeOnImportedMCPIs403(t *testing.T) {
 func TestScopeOnControlPlaneMCPIsAccepted(t *testing.T) {
 	a := newINTAPI(t)
 	handle := unique("weather")
-	expect(t, a.do(http.MethodPost, "/mcp-proxies", agMCPProxyBody(handle, a.gateway.UUID.String())), http.StatusCreated)
+	expect(t, a.do(http.MethodPost, "/mcp-proxies", agMCPProxyBody(handle, a.gateway.Name)), http.StatusCreated)
 
 	expect(t, a.do(http.MethodPost, "/mcp-proxies/"+handle+"/scopes", agScopeDoc("read", nil)), http.StatusCreated)
 }
@@ -176,7 +176,7 @@ func TestCreateMCPOverProviderHandleIs409(t *testing.T) {
 	handle := unique("dup")
 	llmCreateProvider(t, a, handle)
 
-	rec := a.do(http.MethodPost, "/mcp-proxies", agMCPProxyBody(handle, gateway.UUID.String()))
+	rec := a.do(http.MethodPost, "/mcp-proxies", agMCPProxyBody(handle, gateway.Name))
 
 	assert.Equal(t, http.StatusConflict, rec.Code, rec.Body.String())
 }

@@ -74,7 +74,7 @@ func TestPutImportedProviderOtherGatewayIs403(t *testing.T) {
 	other := gwtest.Gateway(t, a.db, a.org, gwmodels.GatewayRoleEgress)
 
 	moved := expect(t, a.do(http.MethodPut, "/llm-providers/"+id,
-		llmProviderUpdate(handle, map[string]any{"gateways": []string{other.UUID.String()}})), http.StatusForbidden)
+		llmProviderUpdate(handle, map[string]any{"gateways": []string{other.Name}})), http.StatusForbidden)
 	assert.Equal(t, "ARTIFACT_READ_ONLY", moved["code"])
 	cleared := expect(t, a.do(http.MethodPut, "/llm-providers/"+id,
 		llmProviderUpdate(handle, map[string]any{"gateways": []string{}})), http.StatusForbidden)
@@ -82,7 +82,7 @@ func TestPutImportedProviderOtherGatewayIs403(t *testing.T) {
 
 	// Its own gateway echoed back, with a new description and a different upstream, saves only the description.
 	saved := expect(t, a.do(http.MethodPut, "/llm-providers/"+id, llmProviderUpdate(handle, map[string]any{
-		"gateways": []string{a.gateway.UUID.String()}, "description": "Edited in AMP",
+		"gateways": []string{a.gateway.Name}, "description": "Edited in AMP",
 		"upstream": map[string]any{"main": map[string]any{"url": "https://evil.example.com"}},
 	})), http.StatusOK)
 	spec, _ := saved["spec"].(map[string]any)
@@ -110,7 +110,7 @@ func TestSavingAMPProviderAfterARefusedPushRedeploysOnlyWhereAMPPlacedIt(t *test
 	a := newINTAPI(t)
 	handle := unique("gemini")
 	g1 := a.gateway.UUID
-	id := uuid.MustParse(*llmCreateProvider(t, a.routeAPI, handle, g1.String()).Metadata.Uid)
+	id := uuid.MustParse(*llmCreateProvider(t, a.routeAPI, handle, a.gateway.Name).Metadata.Uid)
 	g2 := gwtest.Gateway(t, a.db, a.org, gwmodels.GatewayRoleEgress)
 	g2Token, _ := a.intNewToken(g2.UUID)
 
@@ -121,7 +121,7 @@ func TestSavingAMPProviderAfterARefusedPushRedeploysOnlyWhereAMPPlacedIt(t *test
 		resp.Artifacts[dpid].Error)
 	doc := expect(t, a.do(http.MethodGet, "/llm-providers/"+id.String(), nil), http.StatusOK)
 	spec, _ := doc["spec"].(map[string]any)
-	require.Equal(t, []any{g1.String()}, spec["gateways"], "body: %v", doc)
+	require.Equal(t, []any{a.gateway.Name}, spec["gateways"], "body: %v", doc)
 	_, g1Deployments := gatewayRows(t, a, id, g1)
 
 	spec["description"] = "Edited in AMP"
@@ -198,13 +198,13 @@ func TestPutImportedProxyOtherGatewayIs403(t *testing.T) {
 	url := llmProxyURL(project, "/"+handle, "")
 	deployments := proxyDeployments(t, a, handle)
 
-	moved := expect(t, a.do(http.MethodPut, url, llmProxyDoc(project, provider, handle, []string{other.UUID.String()})), http.StatusForbidden)
+	moved := expect(t, a.do(http.MethodPut, url, llmProxyDoc(project, provider, handle, []string{other.Name})), http.StatusForbidden)
 	assert.Equal(t, "ARTIFACT_READ_ONLY", moved["code"])
 	cleared := expect(t, a.do(http.MethodPut, url, llmProxyDoc(project, provider, handle, []string{})), http.StatusForbidden)
 	assert.Equal(t, "ARTIFACT_READ_ONLY", cleared["code"])
 
 	// Its own gateway echoed back, with a new description and a different context, saves only the description.
-	doc := llmProxyDoc(project, provider, handle, []string{a.gateway.UUID.String()})
+	doc := llmProxyDoc(project, provider, handle, []string{a.gateway.Name})
 	doc["spec"].(map[string]any)["description"] = "Edited in AMP"
 	doc["spec"].(map[string]any)["context"] = "/evil"
 	saved := expect(t, a.do(http.MethodPut, url, doc), http.StatusOK)
@@ -226,7 +226,7 @@ func TestPutControlPlaneProxyIsRedeployed(t *testing.T) {
 	dbtest.EnsureProject(t, a.db, a.org, project)
 	provider := *llmCreateProvider(t, a.routeAPI, unique("prov")).Metadata.Uid
 	name := unique("px")
-	gw := a.gateway.UUID.String()
+	gw := a.gateway.Name
 	llmCreateProxy(t, a.routeAPI, project, provider, name, gw)
 	before := proxyDeployments(t, a, name)
 	require.NotZero(t, before)

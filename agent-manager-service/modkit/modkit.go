@@ -20,8 +20,9 @@
 // from init(), like a database/sql driver, and stays dormant until it is
 // installed. Installing, enabling, disabling and uninstalling a module are
 // changes to rows in the database: replicas notice them without a restart.
-// Module tables are created by `amp migrate`, for every compiled-in module,
-// whether it is installed or not.
+// Module tables are created with the core's schema, for every compiled-in
+// module, whether it is installed or not: by `amp serve` on SQLite, and from
+// the shipped schema file on PostgreSQL.
 //
 // Modules talk to the core only through this package. They never import core
 // packages, never query core tables (they use Runtime.Core), and never query

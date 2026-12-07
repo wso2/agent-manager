@@ -58,6 +58,7 @@ Start from the row that matches the change. A change that spans rows needs each 
 - API-level tests in `tests/` build the router with `apitestutils.MakeAppClientWithDeps` and the dependencies they replace in `wiring.TestClients`; `tests/modules/testmod` is a complete example module.
 - Route authorization invariants are named `TestSecurityInvariant*`; `make security-test-static` selects them by that prefix.
 - Use `make test-integration`, not `make test`: `make test` runs against the database in `.env`.
+- On PostgreSQL, `scripts/run_tests_isolated.sh` treats the user in `.env.test` as an admin: it recreates the database, applies `deployments/standalone/db/postgres/schema.sql` as an owner role, and runs the tests as a role that can only read and write data, as a real install does. A test that needs to create a database or a table (a scratch database, a test-only module) connects as the admin through `db/dbtest` (`PostgresAdmin`, `AdminDB`, `ScratchPostgres`).
 
 ### End-to-end and live security (`test/e2e`)
 

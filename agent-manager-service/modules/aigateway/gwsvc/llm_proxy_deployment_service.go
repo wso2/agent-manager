@@ -378,8 +378,9 @@ func (s *LLMProxyDeploymentService) refuseSharedEnvironment(final []uuid.UUID, p
 		}
 		for _, m := range mappings {
 			if other, clash := byEnvironment[m.EnvironmentUUID]; clash && other != gatewayUUID {
-				return fmt.Errorf("%w: %w: gateways %s and %s are both in environment %s",
-					httpx.ErrInvalidInput, errPlacementFixed, other, gatewayUUID, m.EnvironmentUUID)
+				return fmt.Errorf("%w: %w: gateways %q and %q belong to the same environment; a proxy is placed on one gateway per environment",
+					httpx.ErrInvalidInput, errPlacementFixed,
+					gatewayLabel(s.gatewayRepo, other.String()), gatewayLabel(s.gatewayRepo, gatewayUUID.String()))
 			}
 			byEnvironment[m.EnvironmentUUID] = gatewayUUID
 		}

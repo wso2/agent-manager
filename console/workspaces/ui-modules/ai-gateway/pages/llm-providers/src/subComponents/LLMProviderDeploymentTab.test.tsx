@@ -62,11 +62,18 @@ const makeEnvironment = (id: string, name: string): Environment => ({
   createdAt: "2026-01-01T00:00:00Z",
 });
 
-const makeGateway = (uuid: string, envIds: string[]): GatewayResponse => ({
-  uuid,
+// Placement names gateways by handle; deployment rows by UUID. The two differ
+// here so a join on the wrong key fails.
+const GW_UUID: Record<string, string> = {
+  "gw-a": "11111111-1111-1111-1111-111111111111",
+  "gw-b": "22222222-2222-2222-2222-222222222222",
+};
+
+const makeGateway = (name: string, envIds: string[]): GatewayResponse => ({
+  uuid: GW_UUID[name],
   organizationName: "org",
-  name: uuid,
-  displayName: `Gateway ${uuid}`,
+  name,
+  displayName: `Gateway ${name}`,
   gatewayType: "EGRESS",
   hosting: "MANAGED",
   vhost: "example.com",
@@ -112,17 +119,18 @@ const seedSelectorData = () => {
   } as ReturnType<typeof useListGateways>);
 };
 
+// Takes the gateway's handle; the row carries its UUID, as the API returns it.
 const makeDeployment = (
-  gatewayId: string,
+  gatewayHandle: string,
   status: LLMDeploymentResponse["status"],
   statusReason?: string,
 ): LLMDeploymentResponse => ({
-  deploymentId: `dep-${gatewayId}`,
+  deploymentId: `dep-${gatewayHandle}`,
   agentName: "",
   projectName: "",
   imageId: "",
   environment: "",
-  gatewayId,
+  gatewayId: GW_UUID[gatewayHandle],
   createdAt: "2026-01-01T00:00:00Z",
   status,
   statusReason,

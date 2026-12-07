@@ -63,7 +63,8 @@ func LLMProxyDocument(
 	if placement != nil {
 		gateways := make([]string, 0, len(placement))
 		for _, p := range placement {
-			gateways = append(gateways, p.GatewayID.String())
+			// Handles, the form a document writes, so a GET, edit and PUT (or a diff against Git) is stable.
+			gateways = append(gateways, p.GatewayName)
 		}
 		spec.Gateways = gateways
 	}

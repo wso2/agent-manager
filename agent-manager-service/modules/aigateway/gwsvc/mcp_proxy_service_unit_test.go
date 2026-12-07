@@ -1575,7 +1575,7 @@ func TestMCPCreate_PrivateUpstreamOnManagedGatewayStillRejected(t *testing.T) {
 	managed := newGateway(t, gwmodels.GatewayRoleBoth, true)
 	managed.OUID = "org1"
 	svc := placementService(gatewayFixtureRepo(t, testMCPEnvUUID, []*gwmodels.Gateway{managed}), nil)
-	endpoint := endpointOnGateways(managed.UUID.String())
+	endpoint := endpointOnGateways(managed.Name)
 	endpoint.Upstream.Main.URL = privateMCPUpstream
 
 	_, err := svc.Create(context.Background(), "org1", "user", &gwmodels.MCPProxyDTO{

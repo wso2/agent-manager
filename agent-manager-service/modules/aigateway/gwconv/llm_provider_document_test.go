@@ -415,12 +415,12 @@ func TestRoundTripPreservesPlacement(t *testing.T) {
 		{GatewayID: gwB, GatewayName: "edge-gw", Status: gwmodels.DeploymentStatusDeployed},
 	})
 	require.NoError(t, err)
-	assert.ElementsMatch(t, []string{gwA.String(), gwB.String()}, doc.Spec.Gateways,
-		"the read reports where it is placed, so posting it back declares the same")
+	assert.ElementsMatch(t, []string{"prod-gw", "edge-gw"}, doc.Spec.Gateways,
+		"the read reports where it is placed, by handle, so posting it back declares the same")
 
 	back, err := gwconv.LLMProviderFromDocument(doc)
 	require.NoError(t, err)
-	assert.ElementsMatch(t, []string{gwA.String(), gwB.String()}, back.Gateways,
+	assert.ElementsMatch(t, []string{"prod-gw", "edge-gw"}, back.Gateways,
 		"and the create request carries it through")
 }
 

@@ -155,7 +155,7 @@ describe("MCP proxy document conversions", () => {
       {
         id: "primary",
         upstream: { main: { url: "https://mcp.example" } },
-        gateways: ["gw-1"],
+        gateways: ["egress"],
       },
     ],
     subscriptionPlans: ["gold", "silver"],
@@ -193,20 +193,20 @@ describe("MCP proxy document conversions", () => {
         ...full,
         endpoints: [
           ...full.endpoints,
-          { id: "secondary", upstream: { main: { url: "https://b" } }, gateways: ["gw-2"] },
+          { id: "secondary", upstream: { main: { url: "https://b" } }, gateways: ["other"] },
         ],
       } as never),
       status: {
         gateways: [
-          { gatewayId: "gw-1", gatewayName: "egress", status: "DEPLOYING", endpoint: "primary" },
-          { gatewayId: "gw-2", gatewayName: "other", status: "FAILED", endpoint: "secondary" },
+          { gatewayId: "11111111-1111-1111-1111-111111111111", gatewayName: "egress", status: "DEPLOYING", endpoint: "primary" },
+          { gatewayId: "22222222-2222-2222-2222-222222222222", gatewayName: "other", status: "FAILED", endpoint: "secondary" },
         ],
       },
     };
 
     const [primary, secondary] = proxyFromDocument(placed as never).endpoints ?? [];
 
-    expect(primary.gateways).toEqual(["gw-1"]);
+    expect(primary.gateways).toEqual(["egress"]);
     expect(primary.placements).toEqual([placed.status.gateways[0]]);
     expect(secondary.placements).toEqual([placed.status.gateways[1]]);
     expect(primary).not.toHaveProperty("environments");

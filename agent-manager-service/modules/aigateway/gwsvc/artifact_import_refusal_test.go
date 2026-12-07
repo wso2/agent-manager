@@ -275,7 +275,7 @@ func TestImportRefusesAnMCPProxyNamedLikeAMPs(t *testing.T) {
 
 	doc, err := f.mcp.Get(ctx, f.ouID, mcpHandle)
 	require.NoError(t, err)
-	assert.Equal(t, []string{f.g1.UUID.String()}, doc.Gateways)
+	assert.Equal(t, []string{f.g1.Name}, doc.Gateways)
 	require.Len(t, doc.Endpoints, 1)
 	require.Len(t, doc.Endpoints[0].Environments, 1)
 	require.NotNil(t, doc.Endpoints[0].Environments[0].GatewayID)

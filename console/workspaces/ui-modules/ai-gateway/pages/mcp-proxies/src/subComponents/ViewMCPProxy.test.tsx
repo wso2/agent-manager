@@ -170,7 +170,7 @@ const proxy = {
       name: "Primary",
       mcpSpecVersions: ["2025-06-18"],
       capabilities: { tools: [{ name: "search" }] },
-      gateways: ["gw-self", "gw-new"],
+      gateways: ["self", "new"],
       placements: [
         { gatewayId: "gw-self", gatewayName: "self", status: "DEPLOYED", endpoint: "primary" },
         { gatewayId: "gw-new", gatewayName: "new", status: "FAILED", endpoint: "primary" },

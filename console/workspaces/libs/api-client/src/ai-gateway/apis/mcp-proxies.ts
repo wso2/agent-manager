@@ -253,7 +253,8 @@ export function documentFromProxy(body: MCPProxy): MCPProxyDocument {
   };
   // An absent endpoints key leaves the stored endpoints alone; an empty one clears them. The
   // offered plans work the same way: absent keeps them, [] offers none.
-  // The environments and placements on an endpoint are read only: the document names gateways.
+  // The environments and placements on an endpoint are read only: the document names gateways
+  // (by handle).
   if (body.endpoints !== undefined) {
     spec.endpoints = body.endpoints.map(endpointSpec);
   }

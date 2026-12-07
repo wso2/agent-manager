@@ -94,13 +94,16 @@ const doc: LLMProviderDocument = {
     security: { enabled: true },
     policies: [],
     modelProviders: [],
-    gateways: ["gw-1"],
+    // spec.gateways names gateways by handle; status.gateways carries the UUID too.
+    gateways: ["edge-gw"],
     inCatalog: true,
   },
   status: {
     updateTimestamp: "2026-11-02T10:00:00Z",
     createdBy: "admin",
-    gateways: [{ gatewayId: "gw-1", gatewayName: "Edge", status: "DEPLOYED" }],
+    gateways: [
+      { gatewayId: "11111111-1111-1111-1111-111111111111", gatewayName: "edge-gw", status: "DEPLOYED" },
+    ],
   },
 } as unknown as LLMProviderDocument;
 
@@ -163,7 +166,7 @@ describe("provider document conversion", () => {
       createdAt: "2026-11-01T10:00:00Z",
       updatedAt: "2026-11-02T10:00:00Z",
       inCatalog: true,
-      gateways: ["gw-1"],
+      gateways: ["edge-gw"],
       upstream,
       security: { enabled: true },
     });
@@ -205,13 +208,13 @@ describe("provider document conversion", () => {
       context: "/openai",
       template: "openai",
       upstream,
-      gateways: ["gw-1"],
+      gateways: ["edge-gw"],
     } as never);
     expect(d.apiVersion).toBe("ai-control-plane.choreolabs.com/v1");
     expect(d.kind).toBe("LlmProvider");
     expect(d.metadata).toEqual({ name: "openai-prod" });
     expect(d.spec.displayName).toBe("OpenAI Prod");
-    expect(d.spec.gateways).toEqual(["gw-1"]);
+    expect(d.spec.gateways).toEqual(["edge-gw"]);
     expect(d.spec).not.toHaveProperty("id");
     expect(d.spec).not.toHaveProperty("name");
   });

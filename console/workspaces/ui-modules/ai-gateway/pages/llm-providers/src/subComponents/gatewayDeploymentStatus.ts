@@ -41,35 +41,46 @@ export function pendingStatusChip(
   return PENDING_STATUS_CHIPS[status.status];
 }
 
+/** The fields of a gateway the status join needs: its UUID and its handle. */
+export type GatewayRef = { uuid: string; name: string };
+
 /**
  * The status of the deployment each gateway currently serves, keyed by gateway
- * UUID. A gateway keeps its earlier deployments as ARCHIVED entries, so the
- * current one is the single non-ARCHIVED entry, whatever its age; a gateway
- * with only ARCHIVED entries has no current deployment and is left out.
+ * handle. A deployment row names its gateway by UUID, so `gateways` (the
+ * organization's gateway list) translates it to the handle the provider's
+ * `gateways` placement uses; a row whose gateway isn't in the list is left out.
+ * A gateway keeps its earlier deployments as ARCHIVED entries, so the current
+ * one is the single non-ARCHIVED entry, whatever its age; a gateway with only
+ * ARCHIVED entries has no current deployment and is left out.
  */
 export function currentGatewayStatuses(
   deployments: LLMDeploymentResponse[] | undefined,
+  gateways: ReadonlyArray<GatewayRef>,
 ): Map<string, GatewayDeploymentStatus> {
+  const handleByUuid = new Map(gateways.map((gw) => [gw.uuid, gw.name]));
   const statuses = new Map<string, GatewayDeploymentStatus>();
   deployments?.forEach(({ gatewayId, status, statusReason, statusDesired }) => {
     if (!gatewayId || status === "ARCHIVED") return;
-    statuses.set(gatewayId, { status, statusReason, statusDesired });
+    const handle = handleByUuid.get(gatewayId);
+    if (!handle) return;
+    statuses.set(handle, { status, statusReason, statusDesired });
   });
   return statuses;
 }
 
 /**
- * currentGatewayStatuses, plus DEPLOYING for each gateway in the provider's
- * requested set that has no current deployment yet: it was just saved.
+ * currentGatewayStatuses, plus DEPLOYING for each gateway handle in the
+ * provider's requested set that has no current deployment yet: it was just saved.
  */
 export function requestedGatewayStatuses(
   deployments: LLMDeploymentResponse[] | undefined,
-  requestedGatewayIds: string[],
+  requestedGateways: string[],
+  gateways: ReadonlyArray<GatewayRef>,
 ): Map<string, GatewayDeploymentStatus> {
-  const statuses = currentGatewayStatuses(deployments);
-  requestedGatewayIds.forEach((gatewayId) => {
-    if (!statuses.has(gatewayId)) {
-      statuses.set(gatewayId, { status: "DEPLOYING" });
+  const statuses = currentGatewayStatuses(deployments, gateways);
+  requestedGateways.forEach((handle) => {
+    if (!statuses.has(handle)) {
+      statuses.set(handle, { status: "DEPLOYING" });
     }
   });
   return statuses;

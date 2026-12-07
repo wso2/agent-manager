@@ -53,8 +53,11 @@ type Instance struct {
 }
 
 type AuthConfig struct {
-	GrantType    string    `yaml:"grant_type,omitempty"`
-	ClientID     string    `yaml:"client_id,omitempty"`
+	GrantType string `yaml:"grant_type,omitempty"`
+	ClientID  string `yaml:"client_id,omitempty"`
+	// Username is who signed in with the password grant (file-based login), kept so
+	// that `amctl login` can sign in again without asking for it. The password never is.
+	Username     string    `yaml:"username,omitempty"`
 	ClientSecret string    `yaml:"client_secret,omitempty"`
 	AccessToken  string    `yaml:"access_token,omitempty"`
 	RefreshToken string    `yaml:"refresh_token,omitempty"`

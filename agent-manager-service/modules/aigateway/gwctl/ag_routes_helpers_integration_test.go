@@ -72,7 +72,7 @@ func agCreateProvider(t *testing.T, a *routeAPI, handle string, gateway *gwmodel
 		"metadata":   map[string]any{"name": handle},
 		"spec": map[string]any{
 			"displayName": "Provider " + handle, "version": "v1.0", "context": "/" + handle,
-			"template": "openai", "inCatalog": true, "gateways": []string{gateway.UUID.String()},
+			"template": "openai", "inCatalog": true, "gateways": []string{gateway.Name},
 			"upstream": map[string]any{"main": map[string]any{
 				"url":  "https://api.openai.com/v1",
 				"auth": map[string]any{"type": "api-key", "header": "Authorization", "value": "Bearer sk-test"},
@@ -112,11 +112,13 @@ func agCreateMCPProxy(t *testing.T, a *routeAPI, handle string) {
 // agGatewayIn is the one gateway mapped to env.
 func agGatewayIn(t *testing.T, a *routeAPI, env string) string {
 	t.Helper()
-	var ids []string
-	require.NoError(t, a.db.Raw(`SELECT gateway_id FROM mod_ai_gateway_gateway_environments WHERE org_id = ? AND environment_id = ?`,
-		a.org, env).Scan(&ids).Error)
-	require.Len(t, ids, 1, "environment %s should have exactly one gateway", env)
-	return ids[0]
+	var handles []string
+	require.NoError(t, a.db.Raw(`SELECT g.name FROM mod_ai_gateway_gateway_environments ge
+		JOIN mod_ai_gateway_gateways g ON g.id = ge.gateway_id
+		WHERE ge.org_id = ? AND ge.environment_id = ?`,
+		a.org, env).Scan(&handles).Error)
+	require.Len(t, handles, 1, "environment %s should have exactly one gateway", env)
+	return handles[0]
 }
 
 // agReason is the technical reason of an error response.
