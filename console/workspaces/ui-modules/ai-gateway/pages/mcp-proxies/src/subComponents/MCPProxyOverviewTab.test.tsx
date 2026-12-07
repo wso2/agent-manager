@@ -92,9 +92,13 @@ describe("MCPProxyOverviewTab", () => {
     expect(screen.getByText("No prompts found.")).toBeInTheDocument();
   });
 
-  it("says a server created on a gateway is read-only, and nothing for one created here", () => {
+  it("says only the description of a server created on a gateway is editable, and nothing for one created here", () => {
     const { rerender } = render(<MCPProxyOverviewTab proxy={proxy} config={config} readOnly />);
-    expect(screen.getByText(GATEWAY_MANAGED_MESSAGES.overview)).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "This MCP server is managed by the gateway that created it. You can edit its description here.",
+      ),
+    ).toBeInTheDocument();
 
     rerender(<MCPProxyOverviewTab proxy={proxy} config={config} />);
     expect(screen.queryByText(GATEWAY_MANAGED_MESSAGES.overview)).not.toBeInTheDocument();
