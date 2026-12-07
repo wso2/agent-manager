@@ -20,11 +20,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 )
@@ -48,12 +51,13 @@ type webhookSecretController struct {
 	log     *slog.Logger
 }
 
-// webhookSecretCreateRequest is a new secret: id is its handle, name its display name, and orgRef the
-// org.ref_id its portal sends when that isn't this organization's id.
+// webhookSecretCreateRequest is a new secret: id is its handle, name its display name and type what signs with
+// it (PORTAL when left out).
 type webhookSecretCreateRequest struct {
-	ID     string `json:"id"`
-	Name   string `json:"name"`
-	OrgRef string `json:"orgRef,omitempty"`
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Type        string `json:"type"`
+	ReferenceID string `json:"referenceId"`
 }
 
 type webhookSecretVersionResponse struct {
@@ -65,13 +69,14 @@ type webhookSecretVersionResponse struct {
 }
 
 type webhookSecretResponse struct {
-	ID        string                         `json:"id"`
-	Name      string                         `json:"name"`
-	OrgRef    string                         `json:"orgRef,omitempty"`
-	CreatedBy string                         `json:"createdBy,omitempty"`
-	CreatedAt time.Time                      `json:"createdAt"`
-	UpdatedAt time.Time                      `json:"updatedAt"`
-	Versions  []webhookSecretVersionResponse `json:"versions"`
+	ID          string                         `json:"id"`
+	Name        string                         `json:"name"`
+	Type        string                         `json:"type"`
+	ReferenceID string                         `json:"referenceId,omitempty"`
+	CreatedBy   string                         `json:"createdBy,omitempty"`
+	CreatedAt   time.Time                      `json:"createdAt"`
+	UpdatedAt   time.Time                      `json:"updatedAt"`
+	Versions    []webhookSecretVersionResponse `json:"versions"`
 	// Secret is the value, only in the answer to a create or a rotation.
 	Secret string `json:"secret,omitempty"`
 }
@@ -84,14 +89,14 @@ type webhookSecretListResponse struct {
 
 func webhookSecretResponseFor(s *webhookSecret, value string) webhookSecretResponse {
 	resp := webhookSecretResponse{
-		ID: s.Handle, Name: s.DisplayName, CreatedAt: s.CreatedAt.UTC(), UpdatedAt: s.UpdatedAt.UTC(),
+		ID: s.Handle, Name: s.DisplayName, Type: s.Type, CreatedAt: s.CreatedAt.UTC(), UpdatedAt: s.UpdatedAt.UTC(),
 		Versions: make([]webhookSecretVersionResponse, 0, len(s.Versions)), Secret: value,
-	}
-	if s.OrgRef != nil {
-		resp.OrgRef = *s.OrgRef
 	}
 	if s.CreatedBy != nil {
 		resp.CreatedBy = *s.CreatedBy
+	}
+	if s.ReferenceID != nil {
+		resp.ReferenceID = *s.ReferenceID
 	}
 	for _, v := range s.Versions {
 		vr := webhookSecretVersionResponse{
@@ -126,7 +131,7 @@ func (c *webhookSecretController) createSecret(w http.ResponseWriter, r *http.Re
 		return
 	}
 	// The input is checked before the organization is set up, so a refused request changes nothing.
-	in := webhookSecretInput{Handle: req.ID, DisplayName: req.Name, OrgRef: req.OrgRef}
+	in := webhookSecretInput{Handle: req.ID, DisplayName: req.Name, Type: req.Type, ReferenceID: req.ReferenceID}
 	if err := in.normalize(); err != nil {
 		c.fail(w, r, err)
 		return
@@ -149,7 +154,20 @@ func (c *webhookSecretController) listSecrets(w http.ResponseWriter, r *http.Req
 	if !ok {
 		return
 	}
-	rows, err := c.secrets.list(r.Context(), org)
+	// referenceId narrows the list to the secrets created with it, as given then (trimmed). A blank one is refused
+	// rather than read as no filter, which would list every secret.
+	query := r.URL.Query()
+	ref := strings.TrimSpace(query.Get("referenceId"))
+	if query.Has("referenceId") && ref == "" {
+		c.writeError(w, http.StatusBadRequest, codeValidationFailed, "referenceId must not be blank")
+		return
+	}
+	if utf8.RuneCountInString(ref) > maxWebhookSecretReferenceChars {
+		c.writeError(w, http.StatusBadRequest, codeValidationFailed,
+			fmt.Sprintf("referenceId must be at most %d characters", maxWebhookSecretReferenceChars))
+		return
+	}
+	rows, err := c.secrets.list(r.Context(), org, ref)
 	if err != nil {
 		c.fail(w, r, err)
 		return
