@@ -73,15 +73,32 @@ export const DeployComponent = () => {
         <BuildCard initialEnvironment={pipelineEnvironments[0]} />
         {pipelineEnvironments.map((env) => (
           <Fragment key={env.name}>
+            {/* An arrow from the card before (the build, or the environment promoted from) into
+                this environment, so the flow reads left to right. */}
             <Box
+              aria-hidden
               sx={(theme) => ({
+                display: "flex",
+                alignItems: "center",
                 width: theme.spacing(4),
-                height: theme.spacing(0.5),
                 minWidth: theme.spacing(4),
-                mt: theme.spacing(14),
-                bgcolor: "divider",
+                height: theme.spacing(1),
+                // Centred where the plain connector bar used to sit.
+                mt: theme.spacing(13.5),
               })}
-            />
+            >
+              <Box sx={{ flex: 1, height: 2, bgcolor: "text.disabled" }} />
+              <Box
+                sx={{
+                  width: 0,
+                  height: 0,
+                  borderTop: "4px solid transparent",
+                  borderBottom: "4px solid transparent",
+                  borderLeft: "6px solid",
+                  borderLeftColor: "text.disabled",
+                }}
+              />
+            </Box>
             <DeployCard currentEnvironment={env} />
           </Fragment>
         ))}

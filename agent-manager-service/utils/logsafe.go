@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -43,6 +43,25 @@ func SanitizeForLog(s string) string {
 		}
 		return r
 	}, s)
+}
+
+// SanitizeErrorForLog returns err's message with control characters stripped,
+// for errors whose text may carry caller-supplied values. A nil error yields "".
+func SanitizeErrorForLog(err error) string {
+	if err == nil {
+		return ""
+	}
+	return SanitizeForLog(err.Error())
+}
+
+// SanitizeAllForLog returns a copy of values with SanitizeForLog applied to
+// each entry. The input slice is not modified.
+func SanitizeAllForLog(values []string) []string {
+	out := make([]string, len(values))
+	for i, v := range values {
+		out[i] = SanitizeForLog(v)
+	}
+	return out
 }
 
 // TruncateForLog bounds an untrusted string to max runes, appending an ellipsis

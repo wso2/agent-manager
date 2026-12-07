@@ -93,7 +93,8 @@ function TimeText({ value, empty }: { value: string | null | undefined; empty: s
   );
 }
 
-/** Managed agents: name, project, owner (the creator) and when it was last deployed. */
+/** Managed agents: name, project, owner (the creator), and when it was last deployed (or, for
+ * external agents, when it became managed). */
 function ManagedRows({ orgId, agents }: { orgId: string; agents: AgentRegistryEntry[] }) {
   const openAgent = useOpenAgent(orgId);
   return (
@@ -129,11 +130,15 @@ function ManagedRows({ orgId, agents }: { orgId: string; agents: AgentRegistryEn
               </Typography>
             </ListingTable.Cell>
             <ListingTable.Cell align="right">
-              {/* External agents are never deployed by Agent Manager. */}
-              <TimeText
-                value={lastDeployedAt(agent)}
-                empty={agent.hosting === "external" ? "—" : "Never"}
-              />
+              {/* External agents are never deployed by Agent Manager, so the cell says
+                  when they became managed instead, with its own caption. */}
+              {agent.hosting === "external" ? (
+                <Typography variant="body2" color="text.secondary" noWrap>
+                  Managed since {formatRelativeTime(agent.createdAt)}
+                </Typography>
+              ) : (
+                <TimeText value={lastDeployedAt(agent)} empty="Never" />
+              )}
             </ListingTable.Cell>
           </ListingTable.Row>
         ))}

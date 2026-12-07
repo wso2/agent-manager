@@ -322,7 +322,7 @@ agentManagerService:
       # repository and tag.
       image:
         repository: ghcr.io/wso2/amp-agent-discovery-scanner
-        tag: "0.1.0"
+        tag: "0.1.1"
       # RFC 8707 resource indicator the scan token is requested for
       # (AMP_SHADOW_RUNNER_RESOURCE). Empty requests none. When set,
       # keyManager.audience must admit it.

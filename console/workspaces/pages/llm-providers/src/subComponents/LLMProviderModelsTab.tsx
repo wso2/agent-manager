@@ -621,7 +621,7 @@ export function LLMProviderModelsTab({
           </Stack>
         </DrawerPanel.Body>
 
-        <DrawerPanel.Footer>
+        <DrawerPanel.Footer sx={{ justifyContent: "flex-start" }}>
           <Button
             onClick={() => {
               setDrawerOpen(false);

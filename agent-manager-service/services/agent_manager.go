@@ -123,7 +123,10 @@ type agentManagerService struct {
 	gatewayEventsService      *GatewayEventsService
 	exposure                  *AgentExposurePublisher
 	restAgentKind             *RestAgentKind
-	logger                    *slog.Logger
+	// shadowAgentRepo unlinks Shadow Agent Discovery findings onboarded as an
+	// agent once the agent is deleted. Nil when the service has no database.
+	shadowAgentRepo repositories.ShadowAgentRepository
+	logger          *slog.Logger
 }
 
 func NewAgentManagerService(
@@ -152,7 +155,7 @@ func NewAgentManagerService(
 	restAgentKind *RestAgentKind,
 	logger *slog.Logger,
 ) AgentManagerService {
-	return &agentManagerService{
+	s := &agentManagerService{
 		db:                        db,
 		ocClient:                  OpenChoreoClient,
 		secretMgmtClient:          secretMgmtClient,
@@ -178,6 +181,12 @@ func NewAgentManagerService(
 		gatewayRepo:               gatewayRepo,
 		logger:                    logger,
 	}
+	// Built here rather than injected, so the exported constructor and the
+	// wiring stay as they are.
+	if db != nil {
+		s.shadowAgentRepo = repositories.NewShadowAgentRepository(db)
+	}
+	return s
 }
 
 // -----------------------------------------------------------------------------
@@ -4109,6 +4118,8 @@ func (s *agentManagerService) deleteAgent(ctx context.Context, ouID string, proj
 			if configErr := s.agentConfigRepo.DeleteAllByAgent(ctx, ouID, projectName, agentName); configErr != nil {
 				s.logger.Warn("Failed to delete agent configs from database", "agentName", agentName, "error", configErr)
 			}
+			// A previous delete may have stopped before unlinking.
+			s.unlinkShadowFindings(ctx, ouID, projectName, agentName)
 			artifactErr := s.deleteAgentAPIArtifact(ctx, ouID, projectName, agentName, isA2AAgent)
 			if s.agentThunderProvisioning != nil && !identityCleanupHandled {
 				go s.agentThunderProvisioning.DeleteAllBindings(context.WithoutCancel(ctx), ouID, projectName, agentName)
@@ -4145,6 +4156,9 @@ func (s *agentManagerService) deleteAgent(ctx context.Context, ouID string, proj
 		// Don't fail the deletion - configs will be orphaned but harmless
 	}
 
+	// Discovery findings onboarded as this agent are unmanaged again.
+	s.unlinkShadowFindings(ctx, ouID, projectName, agentName)
+
 	// Cleanup env-scoped API artifact record.
 	artifactErr := s.deleteAgentAPIArtifact(ctx, ouID, projectName, agentName, isA2AAgent)
 
@@ -4153,6 +4167,25 @@ func (s *agentManagerService) deleteAgent(ctx context.Context, ouID string, proj
 
 	s.logger.Debug("Agent deleted from OpenChoreo successfully", "ouID", ouID, "agentName", agentName)
 	return artifactErr
+}
+
+// unlinkShadowFindings removes the Shadow Agent Discovery onboarding link to
+// a deleted agent, so its findings count as unmanaged again. Best effort: a
+// failure is logged and deleting the agent again retries it.
+func (s *agentManagerService) unlinkShadowFindings(ctx context.Context, ouID, projectName, agentName string) {
+	if s.shadowAgentRepo == nil {
+		return
+	}
+	n, err := s.shadowAgentRepo.UnlinkAgent(ctx, ouID, projectName, agentName)
+	if err != nil {
+		s.logger.Warn("Failed to unlink discovered agents from the deleted agent; delete the agent again to retry",
+			"ouID", ouID, "projectName", projectName, "agentName", agentName, "error", err)
+		return
+	}
+	if n > 0 {
+		s.logger.Info("Unlinked discovered agents from the deleted agent",
+			"ouID", ouID, "projectName", projectName, "agentName", agentName, "findings", n)
+	}
 }
 
 // agentSecretCleanupTimeout bounds deleteAgentSecretsDetached.

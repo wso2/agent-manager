@@ -101,6 +101,26 @@ export function SelectionDrawer<T>({
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const searchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  // Callers keep the drawer mounted and only toggle `open`, so start each
+  // opening with a clear search rather than the last session's filter. Reset
+  // while rendering, so the reopened list never flashes the old filter.
+  const [wasOpen, setWasOpen] = useState(open);
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    if (open) {
+      setSearchQuery("");
+      setDebouncedSearch("");
+    }
+  }
+
+  // Drop a debounce still pending from before the drawer closed.
+  useEffect(() => {
+    if (!open && searchTimerRef.current) {
+      clearTimeout(searchTimerRef.current);
+      searchTimerRef.current = null;
+    }
+  }, [open]);
+
   useEffect(() => {
     return () => {
       if (searchTimerRef.current) {
@@ -174,7 +194,11 @@ export function SelectionDrawer<T>({
                     selected={selected}
                     aria-label={getItemAriaLabel?.(item, selected)}
                   >
-                    <Form.CardContent>
+                    {/* Full width, so an item can push a trailing mark to the card's right
+                        edge; padding evened out, as CardContent adds extra to the bottom. */}
+                    <Form.CardContent
+                      sx={{ width: "100%", py: 1.5, px: 2, "&:last-child": { pb: 1.5 } }}
+                    >
                       {renderItem(item, selected)}
                     </Form.CardContent>
                   </Form.CardButton>

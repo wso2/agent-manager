@@ -34,6 +34,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/clients/clientmocks"
 	"github.com/wso2/agent-manager/agent-manager-service/clients/openchoreosvc/client"
 	"github.com/wso2/agent-manager/agent-manager-service/models"
+	"github.com/wso2/agent-manager/agent-manager-service/orgctx"
 	"github.com/wso2/agent-manager/agent-manager-service/repositories"
 	"github.com/wso2/agent-manager/agent-manager-service/repositories/repomocks"
 	"github.com/wso2/agent-manager/agent-manager-service/utils"
@@ -119,6 +120,41 @@ func TestPlatformCardFetchedThroughGateway(t *testing.T) {
 	assert.Equal(t, wantHash, marked[0].CardHash)
 	assert.Equal(t, h.fetcher.calls[0].URL, marked[0].FetchedURL)
 	assert.Equal(t, "trip-planner-r1", marked[0].ReleaseName, "the drift check compares against it")
+}
+
+// Background work has no token, so OpenChoreo only learns the org from the context
+// (sent as X-Impersonate-Org); without it a deployment with a multi-org token refuses the call.
+func TestCardReconcilerNamesTheCardsOrgOnTheRolloutLookup(t *testing.T) {
+	h := newCardReconcilerHarness("http://dev-org.gw.example/")
+
+	h.svc.fetchOne(context.Background(), pendingCard(models.A2AAgentCardSourcePlatform))
+
+	calls := h.ocClient.GetReleaseBindingRolloutCalls()
+	require.Len(t, calls, 1)
+	org, named := orgctx.GetResolvedOrg(calls[0].Ctx)
+	require.True(t, named, "the rollout lookup names an org")
+	assert.Equal(t, "org-1", org.OUID)
+	require.Len(t, h.repo.MarkFetchedCalls(), 1)
+}
+
+func TestCardReconcilerNamesTheCardsOrgOnTheReplacementCheck(t *testing.T) {
+	h := newCardReconcilerHarness("")
+	h.ocClient.GetReleaseBindingRolloutFunc = nil // external rows never ask OpenChoreo
+	agentUUID := uuid.New()
+	h.ocClient.GetComponentFunc = func(context.Context, string, string, string) (*models.AgentResponse, error) {
+		return &models.AgentResponse{UUID: agentUUID.String()}, nil
+	}
+	row := pendingCard(models.A2AAgentCardSourceExternal)
+	row.SourceURL = "https://agent.example/.well-known/agent-card.json"
+	row.AgentUUID = &agentUUID
+
+	h.svc.fetchOne(context.Background(), row)
+
+	calls := h.ocClient.GetComponentCalls()
+	require.Len(t, calls, 1)
+	org, named := orgctx.GetResolvedOrg(calls[0].Ctx)
+	require.True(t, named, "the replacement check names an org")
+	assert.Equal(t, "org-1", org.OUID)
 }
 
 // Mid-rollout the old pods still answer, so a fetch then would store the old release's card.

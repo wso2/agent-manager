@@ -360,7 +360,8 @@ class Dependencies:
         declaring manifest by path, since a repository may declare its dependencies away from its code.
         With ``strict`` (proof that a symbol is the framework's), that fallback takes only a manifest in a
         root ``requirements/`` folder (one at the root is always above the file), never another service's.
-        A package ending in ``.*`` (``Microsoft.SemanticKernel.*``) stands for every package under it.
+        A package ending in ``.*`` or ``-*`` (``Microsoft.SemanticKernel.*``, ``agent-framework-*``) stands for
+        every package under it.
         """
         wanted = {normalise(p) for p in packages}
         exact = {w for w in wanted if not w.endswith("*")}

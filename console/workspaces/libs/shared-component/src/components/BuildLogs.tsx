@@ -162,7 +162,6 @@ export function BuildLogs({
               logs={reversedBuildLogs}
               isLoading={isLoading}
               error={error}
-              showSearch={false}
               showTimestamp={false}
               showLogLevel={false}
               maxHeight="100%"
