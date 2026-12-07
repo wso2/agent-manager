@@ -156,6 +156,13 @@ describe("LLMProviderSecurityTab", () => {
     expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
   });
 
+  it("does not guard navigation for a gateway-managed provider with a query API key", () => {
+    renderTab(withApiKey("X-API-Key", { in: "query" }), { readOnly: true });
+    const leave = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(leave);
+    expect(leave.defaultPrevented).toBe(false);
+  });
+
   it("leaves the security settings editable when the provider is not from a gateway", () => {
     renderTab(withApiKey(), { readOnly: false });
     expect(screen.queryByText(managed)).not.toBeInTheDocument();

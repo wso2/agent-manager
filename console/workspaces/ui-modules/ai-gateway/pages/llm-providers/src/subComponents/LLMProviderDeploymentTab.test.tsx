@@ -299,4 +299,21 @@ describe("LLMProviderDeploymentTab", () => {
     expect(getCheckbox("Beta")).toBeEnabled();
     expect(getSaveButton()).toBeInTheDocument();
   });
+
+  it("does not guard navigation for a locked provider the selector auto-fills", () => {
+    // One environment with one managed gateway: the selector picks it by itself.
+    mockUseListEnvironments.mockReturnValue({
+      data: [makeEnvironment("env-a", "Alpha")],
+      isLoading: false,
+    } as ReturnType<typeof useListEnvironments>);
+    mockUseListGateways.mockReturnValue({
+      data: { gateways: [makeGateway("gw-a", ["env-a"])] },
+      isLoading: false,
+    } as ReturnType<typeof useListGateways>);
+    renderTab({ providerData: makeProvider([]), readOnly: true });
+
+    const leave = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(leave);
+    expect(leave.defaultPrevented).toBe(false);
+  });
 });

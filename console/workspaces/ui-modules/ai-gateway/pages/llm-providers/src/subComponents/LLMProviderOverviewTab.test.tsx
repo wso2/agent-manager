@@ -235,6 +235,32 @@ describe("LLMProviderOverviewTab", () => {
       expect(screen.getByText("Not deployed")).toBeInTheDocument();
       expect(screen.queryByRole("button", { name: "Deploy to a gateway" })).not.toBeInTheDocument();
     });
+
+    it("keeps a gateway-managed OpenAPI in step with the server", () => {
+      const withSpec = (openapi: string) => (
+        <LLMProviderOverviewTab
+          providerData={makeProvider({ gateways: ["gw-1"], openapi, readOnly: true })}
+          openapiSpecUrl={undefined}
+          orgName="acme"
+          providerId="p-1"
+          onUpdate={onUpdate}
+          isUpdating={false}
+          readOnly
+        />
+      );
+      const { rerenderWith } = renderTab(
+        makeProvider({ gateways: ["gw-1"], openapi: "https://a.example/spec.json", readOnly: true }),
+        { readOnly: true },
+      );
+      rerenderWith(withSpec("https://b.example/spec.json"));
+      rerenderWith(withSpec("https://c.example/spec.json"));
+
+      expect(screen.getByPlaceholderText("https://example.com/openapi.json"))
+        .toHaveValue("https://c.example/spec.json");
+      const leave = new Event("beforeunload", { cancelable: true });
+      window.dispatchEvent(leave);
+      expect(leave.defaultPrevented).toBe(false);
+    });
   });
 
   describe("OpenAPI resources", () => {
@@ -273,6 +299,16 @@ describe("LLMProviderOverviewTab", () => {
       });
       fireEvent.click(screen.getByRole("button", { name: "Save" }));
       expect(await screen.findByText("save failed")).toBeInTheDocument();
+    });
+
+    it("does not guard navigation for a user without write access", () => {
+      renderTab(makeProvider(), {}, { llm_provider_write: false });
+      fireEvent.change(screen.getByPlaceholderText("https://example.com/openapi.json"), {
+        target: { value: "https://x.example.com/spec.json" },
+      });
+      const leave = new Event("beforeunload", { cancelable: true });
+      window.dispatchEvent(leave);
+      expect(leave.defaultPrevented).toBe(false);
     });
 
     it("downloads the spec from its URL", async () => {

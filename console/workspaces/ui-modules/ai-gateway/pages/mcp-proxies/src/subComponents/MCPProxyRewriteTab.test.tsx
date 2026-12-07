@@ -41,6 +41,7 @@ vi.mock("@agent-management-platform/shared-component", async (orig) => ({
   useUnsavedChangesGuard: () => ({ allowNavigation: (fn: () => void) => fn() }),
 }));
 
+import { GATEWAY_MANAGED_MESSAGES } from "../utils/gatewayManaged";
 import { MCPProxyRewriteTab } from "./MCPProxyRewriteTab";
 
 const onUpdate = vi.fn();
@@ -259,6 +260,14 @@ describe("MCPProxyRewriteTab", () => {
     renderTab({ id: "primary", capabilities: {} } as unknown as MCPEndpointConfig);
 
     expect(screen.getByText("No Capabilities Available")).toBeInTheDocument();
+  });
+
+  it("explains a gateway-managed server with nothing to rewrite", () => {
+    renderTab({ id: "primary", capabilities: {} } as unknown as MCPEndpointConfig, true);
+
+    const notice = screen.getByText(GATEWAY_MANAGED_MESSAGES.rewrite);
+    expect(notice.compareDocumentPosition(screen.getByText("No Capabilities Available")))
+      .toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   });
 
   it("is read-only without write access", () => {

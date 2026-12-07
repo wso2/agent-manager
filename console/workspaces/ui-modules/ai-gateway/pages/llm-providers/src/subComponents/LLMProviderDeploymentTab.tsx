@@ -171,7 +171,8 @@ export function LLMProviderDeploymentTab({
     }
   }, [onUpdate, selectedGatewayIds]);
 
-  useUnsavedChangesGuard(isDirty);
+  // Read-only users have no Save/Discard, so their edits must never trap navigation.
+  useUnsavedChangesGuard(!locked && isDirty);
 
   const handleSave = useCallback(() => {
     if (!providerData) return;

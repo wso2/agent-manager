@@ -132,7 +132,8 @@ export function LLMProviderSecurityTab({
     setStatus(null);
   }, [resetToSaved]);
 
-  useUnsavedChangesGuard(isDirty);
+  // Read-only users have no Save/Discard, so their edits must never trap navigation.
+  useUnsavedChangesGuard(!locked && isDirty);
 
   const handleSave = useCallback(async () => {
     if (!providerData) return;

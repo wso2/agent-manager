@@ -83,6 +83,7 @@ vi.mock("@agent-management-platform/shared-component", async (orig) => ({
   },
 }));
 
+import { GATEWAY_MANAGED_MESSAGES } from "../utils/gatewayManaged";
 import { MCPProxyManageToolsTab } from "./MCPProxyManageToolsTab";
 
 const onUpdate = vi.fn();
@@ -247,6 +248,14 @@ describe("MCPProxyManageToolsTab", () => {
     renderTab({ id: "primary", capabilities: { tools: [] } } as unknown as MCPEndpointConfig);
 
     expect(screen.getByText("No Capabilities Available")).toBeInTheDocument();
+  });
+
+  it("explains a gateway-managed server with no capabilities", () => {
+    renderTab({ id: "primary", capabilities: { tools: [] } } as unknown as MCPEndpointConfig, true);
+
+    const notice = screen.getByText(GATEWAY_MANAGED_MESSAGES.tools);
+    expect(notice.compareDocumentPosition(screen.getByText("No Capabilities Available")))
+      .toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   });
 
   it("passes read-only to the panel without write access", () => {

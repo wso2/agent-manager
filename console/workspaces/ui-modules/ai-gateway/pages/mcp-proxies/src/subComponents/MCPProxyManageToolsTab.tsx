@@ -299,19 +299,22 @@ export function MCPProxyManageToolsTab({
 
   if (!isLoading && config && !hasAnyCapability) {
     return (
-      <Stack
-        alignItems="center"
-        justifyContent="center"
-        spacing={1}
-        sx={{ minHeight: 200, textAlign: "center" }}
-      >
-        <Typography variant="subtitle1" fontWeight={600}>
-          No Capabilities Available
-        </Typography>
-        <Typography variant="body2" color="text.secondary">
-          This MCP Server has no tools, resources, or prompts. Access control
-          rules require at least one capability.
-        </Typography>
+      <Stack spacing={2}>
+        {readOnly && <GatewayManagedNotice message={GATEWAY_MANAGED_MESSAGES.tools} />}
+        <Stack
+          alignItems="center"
+          justifyContent="center"
+          spacing={1}
+          sx={{ minHeight: 200, textAlign: "center" }}
+        >
+          <Typography variant="subtitle1" fontWeight={600}>
+            No Capabilities Available
+          </Typography>
+          <Typography variant="body2" color="text.secondary">
+            This MCP Server has no tools, resources, or prompts. Access control
+            rules require at least one capability.
+          </Typography>
+        </Stack>
       </Stack>
     );
   }

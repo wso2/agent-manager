@@ -123,14 +123,15 @@ export function LLMProviderOverviewTab({
     ).trim();
     const current = openapiValue.trim();
     const isUnchanged = current === saved;
-    if (isUnchanged) {
+    // A locked field has no local edits to keep, so it always follows the server.
+    if (readOnly || isUnchanged) {
       setOpenapiValue(providerData?.openapi?.trim() ?? openapiSpecUrl ?? "");
     } else if (!hasInitializedRef.current && saved) {
       setOpenapiValue(providerData?.openapi?.trim() ?? openapiSpecUrl ?? "");
       hasInitializedRef.current = true;
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- openapiValue excluded
-  }, [providerData?.openapi, openapiSpecUrl]);
+  }, [providerData?.openapi, openapiSpecUrl, readOnly]);
 
   const handleSaveOpenapi = useCallback(async () => {
     setSaveError(null);
@@ -147,7 +148,8 @@ export function LLMProviderOverviewTab({
     openapiValue.trim() !==
     (providerData?.openapi?.trim() ?? openapiSpecUrl ?? "").trim();
 
-  useUnsavedChangesGuard(hasOpenapiChanged);
+  // Read-only users have no Save, so their edits must never trap navigation.
+  useUnsavedChangesGuard(canWrite && !readOnly && hasOpenapiChanged);
 
   const swaggerSource = useMemo(() => {
     const v = openapiValue.trim();
