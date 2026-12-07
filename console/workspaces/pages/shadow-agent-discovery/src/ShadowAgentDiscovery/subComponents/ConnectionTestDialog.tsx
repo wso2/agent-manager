@@ -45,15 +45,31 @@ export function checkUnlocksLine(
 
 /**
  * The summary line of a test. It follows the checks, not only `ok`: a connector
- * can pass with an optional listing it could not read.
+ * can pass with an optional listing it could not read, or with every listing
+ * skipped. It speaks only for the listings tested: a connector may test a sample
+ * (Amazon Bedrock, its first region), so a pass does not prove every listing is
+ * readable.
  */
 export function testSummary(result: ShadowConnectionTest): {
-  severity: "success" | "warning";
+  severity: "success" | "info" | "warning";
   text: string;
 } {
   const failed = result.checks.filter((c) => c.outcome !== "ok" && c.outcome !== "skipped");
+  const tested = result.checks.filter((c) => c.outcome === "ok");
+  const skipped = result.checks.some((c) => c.outcome === "skipped");
+  if (result.ok && failed.length === 0 && tested.length === 0) {
+    return {
+      severity: "info",
+      text: "The connection works, but no agent listing was tested, so this does not show what a scan can read.",
+    };
+  }
   if (result.ok && failed.length === 0) {
-    return { severity: "success", text: "The credential can read every agent listing." };
+    return {
+      severity: "success",
+      text: skipped
+        ? "The tested agent listings were readable. Skipped listings were not tested."
+        : "The tested agent listings were readable.",
+    };
   }
   if (result.ok) {
     return {

@@ -658,15 +658,16 @@ func validateConnectionBasics(in ShadowConnectionInput) (sa.ProviderSpec, error)
 	return spec, nil
 }
 
-// withoutGitHubAPI drops a GitHub connection's API URL when it is github.com's,
-// which clients sent back as the default before self-hosted servers were
-// removed, and refuses any other: only github.com is scanned.
+// withoutGitHubAPI drops a GitHub connection's API URL when it is blank (as if
+// not given) or github.com's, which clients sent back as the default before
+// self-hosted servers were removed, and refuses any other: only github.com is
+// scanned.
 func withoutGitHubAPI(spec sa.ProviderSpec, given map[string]string) (map[string]string, error) {
 	v, ok := given[sa.EPGitHubAPI]
 	if spec.Provider != models.ShadowProviderGitHub || !ok {
 		return given, nil
 	}
-	if !sa.IsGitHubComAPI(v) {
+	if strings.TrimSpace(v) != "" && !sa.IsGitHubComAPI(v) {
 		return nil, fmt.Errorf("%w: self-hosted GitHub servers (GitHub Enterprise Server and GHE.com) are no longer supported; "+
 			"only organizations on github.com can be scanned", utils.ErrInvalidInput)
 	}

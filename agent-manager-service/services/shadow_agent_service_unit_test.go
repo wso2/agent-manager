@@ -445,6 +445,25 @@ func TestShadowUpdateConnection_EndpointHostChangeNeedsTheCredentialAgain(t *tes
 		assert.NotContains(t, stored.Config.Endpoints, sa.EPGitHubAPI)
 	})
 
+	t.Run("a blank API URL is taken as not given", func(t *testing.T) {
+		repo, stored := storedShadowConnection(t, models.ShadowConnection{
+			ID: uuid.New(), Name: "GitHub", Provider: models.ShadowProviderGitHub,
+			Config: models.ShadowConnectionConfig{
+				Endpoints: sa.DefaultEndpoints(models.ShadowProviderGitHub), Organization: "acme", AllRepositories: true,
+			},
+		}, models.ShadowConnectionSecret{})
+		stored.SecretEncrypted = nil
+		for _, blank := range []string{"", "   "} {
+			_, err := newShadowSvc(repo).UpdateConnection(auditableCtx(t), shadowTestOU, stored.ID, ShadowConnectionInput{
+				Name: "GitHub", Provider: models.ShadowProviderGitHub,
+				Endpoints: map[string]string{sa.EPGitHubAPI: blank},
+				Settings:  map[string]any{"organization": "acme", sa.OptAllRepositories: true},
+			})
+			require.NoError(t, err, "api %q", blank)
+			assert.NotContains(t, stored.Config.Endpoints, sa.EPGitHubAPI)
+		}
+	})
+
 	t.Run("saving a source stored with a self-hosted server drops its URL", func(t *testing.T) {
 		repo, stored := storedShadowConnection(t, models.ShadowConnection{
 			ID: uuid.New(), Name: "GitHub", Provider: models.ShadowProviderGitHub,

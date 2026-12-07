@@ -854,6 +854,11 @@ export function ConnectionEditor({
     result: ShadowConnectionTest;
   } | null>(null);
   const [testError, setTestError] = useState<string | null>(null);
+  // An edit makes an earlier test's error stale: it was about other values.
+  const editDraft = (d: ConnectionDraft) => {
+    setDraft(d);
+    setTestError(null);
+  };
   // Creating: the chosen source is in the URL (?source=), so browser Back, the back link and
   // Cancel return to the picker. No or an unknown source shows the picker. Bring your own
   // inventory has no form here: its files are uploaded on the Sources page's Inventory tab.
@@ -1011,10 +1016,11 @@ export function ConnectionEditor({
   // stored one, unless an endpoint host changed.
   const testConnection = () => {
     if (!draft || !spec) return;
+    // Cleared before validating, so an invalid retry does not keep the last attempt's error.
+    setTestError(null);
     const found = validateDraft(spec, draft, existing.data);
     setErrors(found);
     if (Object.keys(found).length > 0) return;
-    setTestError(null);
     const gen = formGen;
     const testedName = draft.name.trim();
     draftTest.mutate(
@@ -1146,7 +1152,7 @@ export function ConnectionEditor({
                     value={draft.name}
                     maxLength={INPUT_LIMITS.NAME}
                     hideCharacterCount
-                    onChange={(e) => setDraft({ ...draft, name: e.target.value })}
+                    onChange={(e) => editDraft({ ...draft, name: e.target.value })}
                     error={!!errors.name}
                     helperText={errors.name}
                   />
@@ -1165,7 +1171,7 @@ export function ConnectionEditor({
                           <FieldInput
                             field={f}
                             draft={draft}
-                            setDraft={setDraft}
+                            setDraft={editDraft}
                             error={errors[f.key]}
                             storedHint={existing.data?.secretHints?.[f.key]}
                             hostChanged={hostChanged}
@@ -1180,7 +1186,7 @@ export function ConnectionEditor({
                                   key={e.key}
                                   endpoint={e}
                                   draft={draft}
-                                  setDraft={setDraft}
+                                  setDraft={editDraft}
                                   error={errors[`endpoint:${e.key}`]}
                                   regions={endpointRegions(spec, e, draft)}
                                   errors={errors}
@@ -1223,7 +1229,7 @@ export function ConnectionEditor({
                                 key={e.key}
                                 endpoint={e}
                                 draft={draft}
-                                setDraft={setDraft}
+                                setDraft={editDraft}
                                 error={errors[`endpoint:${e.key}`]}
                                 regions={endpointRegions(spec, e, draft)}
                                 errors={errors}
@@ -1287,7 +1293,7 @@ export function ConnectionEditor({
                               key={e.key}
                               endpoint={e}
                               draft={draft}
-                              setDraft={setDraft}
+                              setDraft={editDraft}
                               error={errors[`endpoint:${e.key}`]}
                               regions={endpointRegions(spec, e, draft)}
                               errors={errors}

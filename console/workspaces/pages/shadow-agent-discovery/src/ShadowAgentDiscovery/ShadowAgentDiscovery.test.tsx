@@ -3517,7 +3517,7 @@ describe("ConnectionEditor (AI platforms)", () => {
     const dialog = screen.getByRole("dialog");
     expect(within(dialog).getByText("Test results for OpenAI prod")).toBeInTheDocument();
     expect(
-      within(dialog).getByText("The credential can read every agent listing."),
+      within(dialog).getByText("The tested agent listings were readable."),
     ).toBeInTheDocument();
     fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
@@ -3545,6 +3545,32 @@ describe("ConnectionEditor (AI platforms)", () => {
     act(() => hoisted.testDraft.mock.calls[0][1].onError(new Error("unknown endpoint \"x\"")));
     expect(screen.getByText('unknown endpoint "x"')).toBeInTheDocument();
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("drops a test's error once the values change or the test is tried again", () => {
+    openNew();
+    setName("OpenAI prod");
+    const key = () => screen.getByLabelText(/^Admin API key/, { selector: "input" });
+    const error = 'unknown endpoint "x"';
+    const fail = (n: number) =>
+      act(() => hoisted.testDraft.mock.calls[n][1].onError(new Error(error)));
+    fireEvent.change(key(), { target: { value: "sk-admin" } });
+    // An edit: the error was about other values.
+    fireEvent.click(screen.getByRole("button", { name: "Test connection" }));
+    fail(0);
+    expect(screen.getByText(error)).toBeInTheDocument();
+    fireEvent.change(key(), { target: { value: "sk-admin-2" } });
+    expect(screen.queryByText(error)).not.toBeInTheDocument();
+    // A retry the form stops before it reaches the service: the error arrives after the
+    // key was cleared, then Test connection is clicked again.
+    fireEvent.click(screen.getByRole("button", { name: "Test connection" }));
+    fireEvent.change(key(), { target: { value: "" } });
+    fail(1);
+    expect(screen.getByText(error)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Test connection" }));
+    expect(hoisted.testDraft).toHaveBeenCalledTimes(2);
+    expect(screen.getByText("Admin API key is required")).toBeInTheDocument();
+    expect(screen.queryByText(error)).not.toBeInTheDocument();
   });
 
   it("editing: tests the unsaved values against the saved source", () => {
@@ -3650,11 +3676,12 @@ describe("ConnectionTestDialog", () => {
   });
 
   it("follows the checks, not only whether the test passed", () => {
+    // It speaks only for the listings tested.
     expect(testSummary({ ok: true, checks: [{ name: "a", outcome: "ok" }] })).toEqual({
       severity: "success",
-      text: "The credential can read every agent listing.",
+      text: "The tested agent listings were readable.",
     });
-    // A service not selected is not a failure.
+    // A service not selected is not a failure, and is not claimed as readable.
     expect(
       testSummary({
         ok: true,
@@ -3662,8 +3689,18 @@ describe("ConnectionTestDialog", () => {
           { name: "a", outcome: "ok" },
           { name: "b", outcome: "skipped" },
         ],
-      }).severity,
-    ).toBe("success");
+      }),
+    ).toEqual({
+      severity: "success",
+      text: "The tested agent listings were readable. Skipped listings were not tested.",
+    });
+    // A pass with every listing skipped (Foundry without an AI Services account) says so.
+    for (const checks of [[], [{ name: "a", outcome: "skipped" as const }]]) {
+      expect(testSummary({ ok: true, checks })).toEqual({
+        severity: "info",
+        text: "The connection works, but no agent listing was tested, so this does not show what a scan can read.",
+      });
+    }
     // A connector can pass with an optional listing it could not read.
     expect(
       testSummary({
