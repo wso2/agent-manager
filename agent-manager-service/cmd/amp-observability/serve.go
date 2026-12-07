@@ -1,0 +1,229 @@
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
+//
+// Choreo Labs LLC licenses this file to you under the Apache License,
+// Version 2.0 (the "License"); you may not use this file except
+// in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing,
+// software distributed under the License is distributed on an
+// "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+// KIND, either express or implied.  See the License for the
+// specific language governing permissions and limitations
+// under the License.
+
+package main
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net"
+	"net/http"
+	"os"
+	"strings"
+	"time"
+	"unicode"
+
+	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/obsinit"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/query"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/store"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/store/backends"
+)
+
+// defaultListen is observability-query's address unless configured.
+const defaultListen = ":8080"
+
+// listen opens observability-query's listener; tests hand in one already open.
+var listen = net.Listen
+
+const (
+	// keysWatchInterval is how often serve looks for a new keys file.
+	keysWatchInterval = 10 * time.Second
+	// schemaCheckTimeout bounds the check that the schema was applied.
+	schemaCheckTimeout = 10 * time.Second
+	// shutdownTimeout is how long requests in flight get on shutdown.
+	shutdownTimeout = 10 * time.Second
+	// maxHeaderBytes caps a request's headers; a token is at most 8 KiB.
+	maxHeaderBytes = 16 << 10
+)
+
+// serve runs observability-query until ctx ends. It refuses to start while
+// the store's schema is behind this build, or without a good keys file.
+func serve(ctx context.Context, config func(string) string, log *slog.Logger) error {
+	b := backends.Pick(config)
+	if b == nil {
+		return fmt.Errorf("observability: no trace store configured: set %s", backends.Keys())
+	}
+	if w := unencrypted(b, config); w != "" {
+		log.Warn("observability-query: " + w)
+	}
+	if b.Open == nil {
+		return fmt.Errorf("observability: the %s store can't be read", b.Name)
+	}
+	traces, err := b.Open(config)
+	if err != nil {
+		return err
+	}
+	origins := splitList(config("query.allowed-origins"))
+	if err := query.CheckOrigins(origins); err != nil {
+		return fmt.Errorf("observability: %s: %w", backends.EnvName("query.allowed-origins"), err)
+	}
+	keys, err := query.LoadKeys(cmp.Or(config("query.keys-file"), obsinit.KeysFile), log)
+	if err != nil {
+		return fmt.Errorf("observability: %w", err)
+	}
+	var cleaner store.Cleaner
+	if b.Cleaner != nil {
+		if cleaner, err = b.Cleaner(config); err != nil {
+			return err
+		}
+	}
+	session, err := newSession(config, log)
+	if err != nil {
+		return err
+	}
+	if b.SchemaReader != nil {
+		if err := checkSchema(ctx, b, config); err != nil {
+			return err
+		}
+	}
+	srv := &http.Server{
+		Addr:              cmp.Or(config("query.listen"), defaultListen),
+		Handler:           query.NewServer(traces, keys, origins, log).Handler(),
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		WriteTimeout:      90 * time.Second,
+		IdleTimeout:       60 * time.Second,
+		MaxHeaderBytes:    maxHeaderBytes,
+	}
+	ln, err := listen("tcp", srv.Addr)
+	if err != nil {
+		return fmt.Errorf("observability: %w", err)
+	}
+	go keys.Watch(ctx, keysWatchInterval)
+	go session.Run(ctx)
+	go query.NewReporter(session, b.Name, traces, keys, log).Run(ctx)
+	if cleaner != nil {
+		go query.NewDeleter(session, cleaner, log).Run(ctx)
+	} else {
+		log.Warn("observability-query: no cleaner login; a deleted agent's spans stay until they expire")
+	}
+	log.Info("observability-query: serving", "addr", ln.Addr().String(), "store", b.Name)
+	return listenAndServe(ctx, srv, ln)
+}
+
+// version is reported in heartbeats; the image sets it at build time.
+var version = "dev"
+
+// newSession is observability-query's session with the core, from the
+// heartbeat URL, the credential file and whether to check the core's
+// certificate.
+func newSession(config func(string) string, log *slog.Logger) (*query.Session, error) {
+	heartbeat := config("query.heartbeat-url")
+	if heartbeat == "" {
+		return nil, fmt.Errorf("observability: %s is not set", backends.EnvName("query.heartbeat-url"))
+	}
+	skipVerify, err := coreSkipVerify(config)
+	if err != nil {
+		return nil, err
+	}
+	client, err := query.CoreClient(heartbeat, skipVerify)
+	if err != nil {
+		return nil, fmt.Errorf("observability: %s: %w", backends.EnvName("query.heartbeat-url"), err)
+	}
+	if skipVerify {
+		log.Warn("observability-query: not checking amp-api's certificate (" + backends.EnvName("query.core-insecure-skip-verify") + "); give amp-api a real certificate in production")
+	}
+	credential, err := readCredential(config("query.credential-file"))
+	if err != nil {
+		return nil, err
+	}
+	instance, err := os.Hostname()
+	if err != nil || instance == "" || strings.ContainsFunc(instance, unicode.IsSpace) {
+		instance = "default"
+	}
+	return query.NewSession(heartbeat, credential, instance, version, client, log), nil
+}
+
+// coreSkipVerify is query.core-insecure-skip-verify: true or false,
+// unset meaning false.
+func coreSkipVerify(config func(string) string) (bool, error) {
+	switch config("query.core-insecure-skip-verify") {
+	case "", "false":
+		return false, nil
+	case "true":
+		return true, nil
+	}
+	return false, fmt.Errorf("observability: %s must be true or false", backends.EnvName("query.core-insecure-skip-verify"))
+}
+
+// readCredential reads the workload credential from its file; the error
+// never holds it.
+func readCredential(path string) (string, error) {
+	if path == "" {
+		return "", fmt.Errorf("observability: %s is not set", backends.EnvName("query.credential-file"))
+	}
+	b, err := os.ReadFile(path) //nolint:gosec // the operator names the file
+	if err != nil {
+		return "", fmt.Errorf("observability: %s: %w", backends.EnvName("query.credential-file"), err)
+	}
+	c := strings.TrimSpace(string(b))
+	if c == "" {
+		return "", fmt.Errorf("observability: the credential file %s is empty", path)
+	}
+	return c, nil
+}
+
+// listenAndServe serves on ln until ctx ends, then shuts down.
+func listenAndServe(ctx context.Context, srv *http.Server, ln net.Listener) error {
+	errc := make(chan error, 1)
+	go func() { errc <- srv.Serve(ln) }()
+	select {
+	case err := <-errc:
+		return err
+	case <-ctx.Done():
+	}
+	sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), shutdownTimeout)
+	defer cancel()
+	if err := srv.Shutdown(sctx); err != nil {
+		return err
+	}
+	if err := <-errc; !errors.Is(err, http.ErrServerClosed) {
+		return err
+	}
+	return nil
+}
+
+// checkSchema refuses a store whose schema is behind this build.
+func checkSchema(ctx context.Context, b *backends.Backend, config func(string) string) error {
+	s, err := b.SchemaReader(config)
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(ctx, schemaCheckTimeout)
+	defer cancel()
+	pending, err := store.Pending(ctx, s)
+	if err != nil {
+		return fmt.Errorf("observability: %w", err)
+	}
+	if len(pending) > 0 {
+		return fmt.Errorf("observability: the %s schema is behind this build (%s not applied); run amp-observability migrate", b.Name, strings.Join(pending, ", "))
+	}
+	return nil
+}
+
+// splitList is a comma-separated setting's values.
+func splitList(v string) []string {
+	var out []string
+	for p := range strings.SplitSeq(v, ",") {
+		if p = strings.TrimSpace(p); p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
+}

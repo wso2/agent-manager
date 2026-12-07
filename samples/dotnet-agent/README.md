@@ -35,8 +35,9 @@ agent split:
 - [`AmpTelemetry.cs`](./AmpTelemetry.cs) is the equivalent of `init_otel()`. It
   reads `AMP_OTEL_ENDPOINT` and `AMP_AGENT_API_KEY`, then sets up the
   OpenTelemetry tracer provider to export spans over OTLP/HTTP to
-  `<AMP_OTEL_ENDPOINT>/v1/traces` with the `x-amp-api-key` header. It doesn't do
-  any instrumentation on its own.
+  `<AMP_OTEL_ENDPOINT>/v1/traces` with the agent key as `Authorization: Bearer`
+  (which AMP Lite's collector checks) and as the `x-amp-api-key` header (which
+  the cloud gateway reads). It doesn't do any instrumentation on its own.
 - [`Agent.cs`](./Agent.cs) is the agent. One `UseOpenTelemetry(sourceName)` call
   on the agent is all you need. Agent Framework wires up the chat and tool spans
   underneath it automatically.

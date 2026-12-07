@@ -155,7 +155,7 @@ describe("MCP proxy document conversions", () => {
       {
         id: "primary",
         upstream: { main: { url: "https://mcp.example" } },
-        environments: [{ environmentUuid: "env-1", deploymentStatus: "Deployed" as const }],
+        gateways: ["egress"],
       },
     ],
     subscriptionPlans: ["gold", "silver"],
@@ -179,7 +179,47 @@ describe("MCP proxy document conversions", () => {
   });
 
   it("carries every spec key back through a round trip", () => {
-    expect(proxyFromDocument(documentFromProxy(full as never))).toEqual(full);
+    // A document without status places the endpoint nowhere.
+    expect(proxyFromDocument(documentFromProxy(full as never))).toEqual({
+      ...full,
+      endpoints: [{ ...full.endpoints[0], placements: [] }],
+    });
+  });
+
+  it("reports each endpoint's placement with the state the server gives", () => {
+    const placed = {
+      ...documentFromProxy({
+        ...full,
+        endpoints: [
+          ...full.endpoints,
+          { id: "secondary", upstream: { main: { url: "https://b" } }, gateways: ["other"] },
+        ],
+      } as never),
+      status: {
+        gateways: [
+          { gatewayId: "11111111-1111-1111-1111-111111111111", gatewayName: "egress", status: "DEPLOYING", endpoint: "primary" },
+          { gatewayId: "22222222-2222-2222-2222-222222222222", gatewayName: "other", status: "FAILED", endpoint: "secondary" },
+        ],
+      },
+    };
+
+    const [primary, secondary] = proxyFromDocument(placed as never).endpoints ?? [];
+
+    expect(primary.gateways).toEqual(["egress"]);
+    expect(primary.placements).toEqual([placed.status.gateways[0]]);
+    expect(secondary.placements).toEqual([placed.status.gateways[1]]);
+    expect(primary).not.toHaveProperty("environments");
+  });
+
+  it("sends an endpoint's gateways, never its derived environments or placements", () => {
+    const endpoint = {
+      ...full.endpoints[0],
+      placements: [{ gatewayId: "gw-1", gatewayName: "egress", status: "DEPLOYED" }],
+      environments: [{ environmentUuid: "env-1", gatewayId: "gw-1" }],
+    };
+    const document = documentFromProxy({ ...full, endpoints: [endpoint] } as never);
+    expect(document.spec.endpoints).toEqual([full.endpoints[0]]);
+    expect(JSON.stringify(document)).not.toContain("environments");
   });
 
   it("names the update document after the path's proxy, not the body", () => {

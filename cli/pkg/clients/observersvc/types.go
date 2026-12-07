@@ -87,11 +87,9 @@ type TraceOverview struct {
 }
 
 type TraceOverviewResponse struct {
-	Traces       []TraceOverview `json:"traces"`
-	TotalCount   int             `json:"totalCount"`
-	LookedBackTo string          `json:"lookedBackTo"`
-	Truncated    bool            `json:"truncated"`
-	NextCursor   string          `json:"nextCursor,omitempty"`
+	Traces     []TraceOverview `json:"traces"`
+	TotalCount int             `json:"totalCount"`
+	NextCursor string          `json:"nextCursor,omitempty"`
 }
 
 type Span struct {
@@ -120,8 +118,6 @@ type FullTrace struct {
 type TraceExportResponse struct {
 	Traces         []FullTrace `json:"traces"`
 	TotalCount     int         `json:"totalCount"`
-	LookedBackTo   string      `json:"lookedBackTo,omitempty"`
-	Truncated      bool        `json:"truncated"`
 	SpansTruncated bool        `json:"spansTruncated"`
 	FailedTraceIDs []string    `json:"failedTraceIds,omitempty"`
 }
@@ -165,11 +161,6 @@ type ListTracesParams struct {
 	Tool      string
 	ToolError bool
 	MCPServer string
-
-	// Include* fill the matching TraceOverview fields; only ListTraces sends them.
-	IncludeModels     bool
-	IncludeTools      bool
-	IncludeMCPServers bool
 
 	// Cursor is an earlier page's nextCursor; only ListTraces sends it.
 	Cursor string

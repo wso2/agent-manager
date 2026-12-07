@@ -22,9 +22,9 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -46,12 +46,13 @@ type webhookSecretVersionBody struct {
 }
 
 type webhookSecretBody struct {
-	ID        string                     `json:"id"`
-	Name      string                     `json:"name"`
-	OrgRef    string                     `json:"orgRef"`
-	CreatedBy string                     `json:"createdBy"`
-	Versions  []webhookSecretVersionBody `json:"versions"`
-	Secret    string                     `json:"secret"`
+	ID          string                     `json:"id"`
+	Name        string                     `json:"name"`
+	Type        string                     `json:"type"`
+	ReferenceID string                     `json:"referenceId"`
+	CreatedBy   string                     `json:"createdBy"`
+	Versions    []webhookSecretVersionBody `json:"versions"`
+	Secret      string                     `json:"secret"`
 }
 
 // signedDelivery is a plan delivery signed with secret, naming the organization by ref, as a portal sends it.
@@ -69,8 +70,8 @@ func signedDelivery(t *testing.T, secret, ref, eventType string, data map[string
 	return req
 }
 
-// legacyDelivery is a plan delivery signed with secret, from a portal that predates secret_hash: it names no secret.
-func legacyDelivery(t *testing.T, secret, ref, handle string) *http.Request {
+// unhashedDelivery is a plan delivery signed with secret that names no secret (no secret_hash).
+func unhashedDelivery(t *testing.T, secret, ref, handle string) *http.Request {
 	t.Helper()
 	body, err := json.Marshal(map[string]any{
 		"event_id": uuid.NewString(), "event_type": "subscription_plan.created",
@@ -99,11 +100,13 @@ func TestWebhookSecrets(t *testing.T) {
 	suffix := uuid.NewString()[:6]
 	acmePortal, acmeSecond, globexPortal := "acme-portal-"+suffix, "acme-second-"+suffix, "globex-portal-"+suffix
 
-	create := func(h http.Handler, id, orgRef string) webhookSecretBody {
+	create := func(h http.Handler, id string) webhookSecretBody {
 		t.Helper()
-		code, body := w.call(t, h, http.MethodPost, webhookSecretsPath, map[string]any{"id": id, "name": "Portal " + id, "orgRef": orgRef})
+		code, body := w.call(t, h, http.MethodPost, webhookSecretsPath, map[string]any{"id": id, "name": "Portal " + id})
 		require.Equal(t, http.StatusCreated, code, string(body))
-		return decodeAs[webhookSecretBody](t, body)
+		created := decodeAs[webhookSecretBody](t, body)
+		assert.Equal(t, "PORTAL", created.Type)
+		return created
 	}
 	deliver := func(secret, ref, handle string) (int, string) {
 		t.Helper()
@@ -143,10 +146,9 @@ func TestWebhookSecrets(t *testing.T) {
 		code, body := w.call(t, w.limited, http.MethodPost, webhookSecretsPath, map[string]any{"id": acmePortal})
 		assert.Equal(t, http.StatusForbidden, code, "creating one needs its permission: "+string(body))
 
-		acme = create(w.full, acmePortal, "default")
+		acme = create(w.full, acmePortal)
 		require.True(t, strings.HasPrefix(acme.Secret, "whsec_"), acme.Secret)
 		assert.Len(t, acme.Secret, len("whsec_")+64)
-		assert.Equal(t, "default", acme.OrgRef)
 		require.Len(t, acme.Versions, 1)
 		assert.Equal(t, 1, acme.Versions[0].Version)
 		assert.Equal(t, aihub.SecretHash(acme.Secret), acme.Versions[0].Hash)
@@ -165,19 +167,26 @@ func TestWebhookSecrets(t *testing.T) {
 		code, body = w.call(t, w.full, http.MethodPost, webhookSecretsPath, map[string]any{"id": "Not A Handle"})
 		assert.Equal(t, http.StatusBadRequest, code, string(body))
 
-		second = create(w.full, acmeSecond, "")
-		// Another organization's portal sends the same reference: it is that organization's secret.
-		globex = create(w.other, globexPortal, "default")
+		second = create(w.full, acmeSecond)
+		globex = create(w.other, globexPortal)
 	})
 
-	t.Run("several portals send to one organization; a portal reference maps to it", func(t *testing.T) {
+	t.Run("several portals send to one organization; the secret, not org.ref_id, decides which", func(t *testing.T) {
 		code, body := deliver(acme.Secret, "default", "by-ref-"+suffix)
 		require.Equal(t, http.StatusOK, code, body)
 		assert.Equal(t, http.StatusOK, planCode(w.full, "by-ref-"+suffix), "the secret's organization got it")
-		assert.Equal(t, http.StatusNotFound, planCode(w.other, "by-ref-"+suffix), "not the other organization with the same reference")
+		assert.Equal(t, http.StatusNotFound, planCode(w.other, "by-ref-"+suffix), "not the other organization")
 
 		code, body = deliver(acme.Secret, w.org, "by-id-"+suffix)
 		require.Equal(t, http.StatusOK, code, "the organization id is accepted too: "+body)
+
+		// org.ref_id naming the other organization, or its handle, changes nothing: the secret's organization gets it.
+		for name, ref := range map[string]string{"other-id": w.otherOrg, "handle": w.handle} {
+			code, body = deliver(acme.Secret, ref, "ref-"+name+"-"+suffix)
+			require.Equal(t, http.StatusOK, code, name+": "+body)
+			assert.Equal(t, http.StatusOK, planCode(w.full, "ref-"+name+"-"+suffix), name)
+			assert.Equal(t, http.StatusNotFound, planCode(w.other, "ref-"+name+"-"+suffix), name)
+		}
 
 		code, body = deliver(second.Secret, w.org, "second-"+suffix)
 		require.Equal(t, http.StatusOK, code, body)
@@ -189,13 +198,10 @@ func TestWebhookSecrets(t *testing.T) {
 		assert.Equal(t, http.StatusNotFound, planCode(w.full, "globex-"+suffix))
 	})
 
-	t.Run("a secret signs only for its organization", func(t *testing.T) {
+	t.Run("a delivery not signed with a held secret is refused", func(t *testing.T) {
 		for name, req := range map[string]*http.Request{
-			"another organization's id":           signedDelivery(t, acme.Secret, w.otherOrg, "subscription_plan.created", portalPlan("x-"+suffix)),
-			"a reference the secret wasn't given": signedDelivery(t, second.Secret, "default", "subscription_plan.created", portalPlan("x-"+suffix)),
-			"a handle":                            signedDelivery(t, acme.Secret, w.handle, "subscription_plan.created", portalPlan("x-"+suffix)),
-			"an unknown secret":                   signedDelivery(t, "whsec_unknown", w.org, "subscription_plan.created", portalPlan("x-"+suffix)),
-			"an empty secret":                     signedDelivery(t, "", w.org, "subscription_plan.created", portalPlan("x-"+suffix)),
+			"an unknown secret": signedDelivery(t, "whsec_unknown", w.org, "subscription_plan.created", portalPlan("x-"+suffix)),
+			"an empty secret":   signedDelivery(t, "", w.org, "subscription_plan.created", portalPlan("x-"+suffix)),
 		} {
 			code, body := send(t, w.internal, req)
 			assert.Equal(t, http.StatusUnauthorized, code, name+": "+body)
@@ -270,55 +276,29 @@ func TestWebhookSecrets(t *testing.T) {
 	})
 }
 
-// TestWebhookSecretsLegacyAndBadRequests covers deliveries from portals that predate secret_hash, accepted with
-// webhook_legacy_shared_secret on, and the requests the webhook secrets API refuses.
-func TestWebhookSecretsLegacyAndBadRequests(t *testing.T) {
-	t.Setenv("MODULE_AI_HUB_WEBHOOK_LEGACY_SHARED_SECRET", "true")
+// TestWebhookSecretsUnhashedAndBadRequests covers deliveries that name no secret_hash, which are refused, and the
+// requests the webhook secrets API refuses.
+func TestWebhookSecretsUnhashedAndBadRequests(t *testing.T) {
 	w := newPlansWorld(t)
 	ctx := context.Background()
 	deactivatePlans(ctx, t, w)
 	installPlans(ctx, t, w)
 	suffix := uuid.NewString()[:6]
-	ref := "legacy-ref-" + suffix
 
-	create := func(id, orgRef string) webhookSecretBody {
-		t.Helper()
-		code, body := w.call(t, w.full, http.MethodPost, webhookSecretsPath, map[string]any{"id": id, "name": id, "orgRef": orgRef})
-		require.Equal(t, http.StatusCreated, code, string(body))
-		return decodeAs[webhookSecretBody](t, body)
-	}
-	mapped := create("legacy-mapped-"+suffix, ref)
-	plain := create("legacy-plain-"+suffix, "")
+	code, body := w.call(t, w.full, http.MethodPost, webhookSecretsPath, map[string]any{"id": "plain-" + suffix})
+	require.Equal(t, http.StatusCreated, code, string(body))
+	plain := decodeAs[webhookSecretBody](t, body)
 
-	t.Run("legacy deliveries are tried against the secrets of the organization they name", func(t *testing.T) {
-		code, body := send(t, w.internal, legacyDelivery(t, mapped.Secret, ref, "legacy-by-ref-"+suffix))
-		require.Equal(t, http.StatusOK, code, "by the secret's orgRef: "+body)
-		code, body = send(t, w.internal, legacyDelivery(t, plain.Secret, w.org, "legacy-by-id-"+suffix))
-		require.Equal(t, http.StatusOK, code, "by the organization's id: "+body)
-
-		code, plan := w.call(t, w.full, http.MethodGet, plansPath+"/legacy-by-ref-"+suffix, nil)
-		assert.Equal(t, http.StatusOK, code, string(plan))
-		code, _ = w.call(t, w.other, http.MethodGet, plansPath+"/legacy-by-ref-"+suffix, nil)
-		assert.Equal(t, http.StatusNotFound, code, "not the other organization")
-
-		// Another organization maps more secrets to this organization's id than a legacy delivery is tried
-		// against, all newer than this organization's own: its own secret is still tried first.
-		for i := 0; i < 33; i++ {
-			code, body := w.call(t, w.other, http.MethodPost, webhookSecretsPath,
-				map[string]any{"id": fmt.Sprintf("crowd-%d-%s", i, suffix), "orgRef": w.org})
-			require.Equal(t, http.StatusCreated, code, string(body))
-		}
-		code, body = send(t, w.internal, legacyDelivery(t, plain.Secret, w.org, "legacy-own-"+suffix))
-		require.Equal(t, http.StatusOK, code, "the organization's own secret isn't crowded out: "+body)
-
+	t.Run("a delivery with no secret_hash is refused, even signed with a held secret", func(t *testing.T) {
 		for name, req := range map[string]*http.Request{
-			"another organization's id": legacyDelivery(t, plain.Secret, w.otherOrg, "legacy-x-"+suffix),
-			"an unmapped reference":     legacyDelivery(t, plain.Secret, "unmapped-"+suffix, "legacy-x-"+suffix),
-			"an unknown secret":         legacyDelivery(t, "whsec_unknown", w.org, "legacy-x-"+suffix),
+			"the organization's id": unhashedDelivery(t, plain.Secret, w.org, "unhashed-"+suffix),
+			"a handle":              unhashedDelivery(t, plain.Secret, w.handle, "unhashed-"+suffix),
 		} {
 			code, body := send(t, w.internal, req)
 			assert.Equal(t, http.StatusUnauthorized, code, name+": "+body)
 		}
+		code, _ := w.call(t, w.full, http.MethodGet, plansPath+"/unhashed-"+suffix, nil)
+		assert.Equal(t, http.StatusNotFound, code)
 	})
 
 	t.Run("the API refuses bad requests", func(t *testing.T) {
@@ -332,6 +312,86 @@ func TestWebhookSecretsLegacyAndBadRequests(t *testing.T) {
 		assert.Equal(t, http.StatusBadRequest, code, body)
 		code, body = raw(http.MethodPost, webhookSecretsPath, `{"id":"big","name":"`+strings.Repeat("a", 20<<10)+`"}`)
 		assert.Equal(t, http.StatusRequestEntityTooLarge, code, body)
+		code, body = raw(http.MethodPost, webhookSecretsPath, `{"id":"long-ref-`+suffix+`","referenceId":"`+strings.Repeat("r", 51)+`"}`)
+		assert.Equal(t, http.StatusBadRequest, code, body)
+		assert.Contains(t, body, "referenceId must be at most 50 characters")
+		refID := "ref-" + suffix
+		ref := "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b"
+		code, body = raw(http.MethodPost, webhookSecretsPath, `{"id":"`+refID+`","referenceId":" `+ref+` "}`)
+		require.Equal(t, http.StatusCreated, code, body)
+		assert.Equal(t, ref, decodeAs[webhookSecretBody](t, []byte(body)).ReferenceID)
+		gotCode, got := w.call(t, w.full, http.MethodGet, webhookSecretsPath+"/"+refID, nil)
+		require.Equal(t, http.StatusOK, gotCode, string(got))
+		assert.Equal(t, ref, decodeAs[webhookSecretBody](t, got).ReferenceID)
+		assert.Empty(t, plain.ReferenceID, "a secret made without a referenceId has none")
+
+		// Listing by reference returns only the secrets created with it.
+		refID2 := "ref2-" + suffix
+		code, body = raw(http.MethodPost, webhookSecretsPath, `{"id":"`+refID2+`","referenceId":"`+ref+`"}`)
+		require.Equal(t, http.StatusCreated, code, body)
+		other := "other-ref-" + suffix
+		code, body = raw(http.MethodPost, webhookSecretsPath, `{"id":"`+other+`","referenceId":"`+ref+`-x"}`)
+		require.Equal(t, http.StatusCreated, code, body)
+		byRef := func(q string) []string {
+			t.Helper()
+			code, got := w.call(t, w.full, http.MethodGet, webhookSecretsPath+"?referenceId="+url.QueryEscape(q), nil)
+			require.Equal(t, http.StatusOK, code, string(got))
+			list := decodeAs[struct {
+				List  []webhookSecretBody `json:"list"`
+				Count int                 `json:"count"`
+			}](t, got)
+			ids := make([]string, 0, len(list.List))
+			for _, s := range list.List {
+				assert.Empty(t, s.Secret, "a list never carries a value")
+				ids = append(ids, s.ID)
+			}
+			assert.Equal(t, len(ids), list.Count)
+			return ids
+		}
+		// Ordered by handle in the database's collation, which differs between databases.
+		assert.ElementsMatch(t, []string{refID, refID2}, byRef(ref))
+		assert.Equal(t, []string{other}, byRef(ref+"-x"))
+		assert.Empty(t, byRef("no-such-ref-"+suffix))
+		assert.Empty(t, byRef(strings.ToUpper(ref)), "the reference is matched case-sensitively")
+		code, got = w.call(t, w.full, http.MethodGet, webhookSecretsPath+"?referenceId="+strings.Repeat("r", 51), nil)
+		assert.Equal(t, http.StatusBadRequest, code, string(got))
+		// A blank reference is refused rather than read as no filter, which would list every secret.
+		for _, q := range []string{"", "%20%20"} {
+			code, got = w.call(t, w.full, http.MethodGet, webhookSecretsPath+"?referenceId="+q, nil)
+			assert.Equal(t, http.StatusBadRequest, code, "referenceId=%q: %s", q, got)
+			assert.Contains(t, string(got), "referenceId must not be blank")
+		}
+		// The limits count characters: 50 two-byte characters are stored, listed by and returned whole.
+		accented := strings.Repeat("é", 50)
+		code, body = raw(http.MethodPost, webhookSecretsPath,
+			`{"id":"accent-`+suffix+`","referenceId":"`+accented+`"}`)
+		require.Equal(t, http.StatusCreated, code, body)
+		assert.Equal(t, accented, decodeAs[webhookSecretBody](t, []byte(body)).ReferenceID)
+		assert.Equal(t, []string{"accent-" + suffix}, byRef(accented))
+		for _, id := range []string{refID2, other, "accent-" + suffix} {
+			code, got := w.call(t, w.full, http.MethodDelete, webhookSecretsPath+"/"+id, nil)
+			require.Equal(t, http.StatusNoContent, code, string(got))
+		}
+		// Any type is stored as given (trimmed), and a blank one is PORTAL. Only PORTAL secrets verify deliveries.
+		for _, c := range []struct{ typ, want string }{{" PLANE ", "PLANE"}, {"portal", "portal"}, {"  ", "PORTAL"}} {
+			typed := "typed-" + suffix
+			code, body = raw(http.MethodPost, webhookSecretsPath, `{"id":"`+typed+`","type":"`+c.typ+`"}`)
+			require.Equal(t, http.StatusCreated, code, body)
+			created := decodeAs[webhookSecretBody](t, []byte(body))
+			assert.Equal(t, c.want, created.Type)
+			dc, db := send(t, w.internal, signedDelivery(t, created.Secret, w.org, "subscription_plan.created",
+				portalPlan("typed-plan-"+suffix)))
+			if c.want == "PORTAL" {
+				assert.Equal(t, http.StatusOK, dc, "a PORTAL secret verifies deliveries: "+db)
+			} else {
+				assert.Equal(t, http.StatusUnauthorized, dc, c.want+" secrets don't verify deliveries: "+db)
+			}
+			code, got = w.call(t, w.full, http.MethodDelete, webhookSecretsPath+"/"+typed, nil)
+			require.Equal(t, http.StatusNoContent, code, string(got))
+		}
+		code, body = raw(http.MethodPost, webhookSecretsPath, `{"id":"long-type-`+suffix+`","type":"`+strings.Repeat("t", 21)+`"}`)
+		assert.Equal(t, http.StatusBadRequest, code, body)
+		assert.Contains(t, body, "type must be at most 20 characters")
 
 		for _, v := range []string{"abc", "0"} {
 			code, body := w.call(t, w.full, http.MethodDelete, webhookSecretsPath+"/"+plain.ID+"/versions/"+v, nil)

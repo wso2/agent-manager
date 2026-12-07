@@ -43,6 +43,43 @@ func Run(t *testing.T, newStore NewStore) {
 	t.Run("ScopeIDsFilterWithoutNames", func(t *testing.T) { testScopeIDsFilter(t, newStore) })
 	t.Run("ListAndSpansAgreeOnATrace", func(t *testing.T) { testListAndSpansAgree(t, newStore) })
 	t.Run("SpansByTrace", func(t *testing.T) { testSpansByTrace(t, newStore) })
+	t.Run("NewestSpan", func(t *testing.T) { testNewestSpan(t, newStore) })
+	t.Run("Filters", func(t *testing.T) { testFilters(t, newStore) })
+	t.Run("Overview", func(t *testing.T) { testOverview(t, newStore) })
+	t.Run("PagingListsEveryTraceOnce", func(t *testing.T) { testPaging(t, newStore) })
+	t.Run("RareFilterFillsTheFirstPage", func(t *testing.T) { testRareFilter(t, newStore) })
+	t.Run("InvalidCursor", func(t *testing.T) { testInvalidCursor(t, newStore) })
+	t.Run("CursorIsBoundToItsFilters", func(t *testing.T) { testCursorFilters(t, newStore) })
+}
+
+// testNewestSpan: a store with a newest-span method finds the newest span of
+// any organization within the given times, bounds included, and zero outside them.
+func testNewestSpan(t *testing.T, newStore NewStore) {
+	ctx := context.Background()
+	at := windowStart.Add(time.Hour)
+	newest := at.Add(2 * time.Hour)
+	s := newStore(t, []Seed{
+		{Scope: scopeFor("org-a", "acme"), Trace: store.Trace{TraceID: "older", StartTime: at}, Spans: []store.SpanDetails{span("old", "", at)}},
+		{Scope: scopeFor("org-b", "globex"), Trace: store.Trace{TraceID: "newer", StartTime: at.Add(time.Hour)}, Spans: []store.SpanDetails{
+			span("root", "", at.Add(time.Hour)), span("child", "root", newest),
+		}},
+	})
+	r, ok := s.(store.NewestSpanReader)
+	if !ok {
+		t.Skip("the store has no newest-span method")
+	}
+	for _, tc := range []struct{ from, to, want time.Time }{
+		{windowStart, windowEnd, newest},
+		{newest, newest, newest},
+		{windowStart, newest.Add(-time.Nanosecond), at.Add(time.Hour)},
+		{newest.Add(time.Nanosecond), windowEnd, time.Time{}},
+		{windowStart, at.Add(-time.Nanosecond), time.Time{}},
+	} {
+		got, err := r.NewestSpan(ctx, tc.from, tc.to)
+		if err != nil || !got.Equal(tc.want) {
+			t.Errorf("NewestSpan(%s, %s) = %s, %v; want %s", tc.from, tc.to, got, err, tc.want)
+		}
+	}
 }
 
 // span is a span of the given name starting at at.
@@ -209,7 +246,7 @@ func testOrgIsolation(t *testing.T, newStore NewStore) {
 		if err != nil {
 			t.Fatalf("%s: QueryTraces: %v", org, err)
 		}
-		if len(page.Traces) != 1 || page.Total != 1 || page.Traces[0].RootSpanName != want {
+		if len(page.Traces) != 1 || page.Total == nil || *page.Total != 1 || page.Traces[0].RootSpanName != want {
 			t.Errorf("%s: QueryTraces = %+v, want only its own trace with total 1", org, page)
 		}
 

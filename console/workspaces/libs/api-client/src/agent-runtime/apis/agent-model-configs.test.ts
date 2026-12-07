@@ -52,7 +52,7 @@ const keyParams = { ...config, envName: "dev", keyName: "k/1" };
 const BASE = "/m/ai-gateway/agents/bot/model-configs";
 const KEYS = `${BASE}/cfg%201/api-keys`;
 const IN_PROJECT = { project: "p/1" };
-const doc = { apiVersion: "ai-control-plane.choreolabs.com/v1", kind: "X", metadata: { name: "c", project: "p/1" }, spec: {} };
+const doc = { apiVersion: "ai-control-plane.choreolabs.com/v1", kind: "X", metadata: { name: "c", annotations: { "ai-control-plane.choreolabs.com/project-id": "p/1" } }, spec: {} };
 
 describeHttpCases("agent model config API", mocks, [
   {

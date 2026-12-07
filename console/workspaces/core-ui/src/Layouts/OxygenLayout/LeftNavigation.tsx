@@ -34,7 +34,8 @@ import {
   type ReactElement,
   type ReactNode,
 } from "react";
-import { Link, useNavigate, type LinkProps } from "react-router-dom";
+import { Link, useNavigate, useParams, type LinkProps } from "react-router-dom";
+import { moduleSetupHref } from "../../pages/ModuleManager/routes";
 import type { PluginNavRequirement } from "@agent-management-platform/types";
 import { ModuleRequiredDialog } from "@agent-management-platform/views";
 
@@ -51,8 +52,8 @@ export interface NavigationItem {
   /** Show a lock beside the item, e.g. for a feature not available yet. */
   locked?: boolean;
   /**
-   * A module the feature needs. With a "config-module" requirement the item opens a
-   * dialog about enabling it (ModuleRequiredDialog) instead of its page.
+   * A module the feature needs: the item opens a dialog about enabling or installing
+   * it (ModuleRequiredDialog) instead of its page.
    */
   requires?: PluginNavRequirement;
   type: 'item';
@@ -135,8 +136,14 @@ function NavigationTooltip({
   );
 }
 
-/** An item whose feature needs a server module that isn't on: it opens ModuleRequiredDialog. */
-const needsConfigModule = (item: NavigationItem) => item.requires?.type === "config-module";
+/** Why the item's page is not available, for the dialog's wording. */
+const requirementReason = (requires?: PluginNavRequirement) => {
+  if (requires?.type === "ui-module") return "not-installed";
+  return requires?.pageOnly ? "page-unavailable" : "not-enabled";
+};
+
+/** An item whose feature needs a module that isn't on or installed: it opens the dialog. */
+const needsModule = (item: NavigationItem) => !!item.requires;
 
 /**
  * Renders linked leaf items with tooltips when collapsed, and parent items as
@@ -151,7 +158,7 @@ function renderItem(item: NavigationItem, collapsed = false) {
       // A locked item is dimmed, icon, label and lock alike.
       sx={item.locked ? LOCKED_ITEM_SX : undefined}
       // An item whose module isn't on opens the dialog (handleSelect), not a page.
-      link={isLeaf && item.href && !needsConfigModule(item) ? (
+      link={isLeaf && item.href && !needsModule(item) ? (
         <NavigationLink to={item.href} tooltip={collapsed ? item.label : ""} />
       ) : undefined}
     >
@@ -221,6 +228,7 @@ export function LeftNavigation({
   const bottomItems = mainItems.filter((item) => item.pinBottom);
   const [expandedMenus, setExpandedMenus] = useState<Record<string, boolean>>({});
   const navigate = useNavigate();
+  const { orgId } = useParams();
 
   const allItems = useMemo(
     () => combineNavItems(mainItems, groupedItems),
@@ -274,7 +282,7 @@ export function LeftNavigation({
       return;
     }
     const item = flatItems.find((i) => i.label === id);
-    if (item && needsConfigModule(item)) {
+    if (item && needsModule(item)) {
       setModuleItem(item);
       return;
     }
@@ -283,24 +291,31 @@ export function LeftNavigation({
     }
   };
 
-  const moduleRequirement =
-    moduleItem?.requires?.type === "config-module" ? moduleItem.requires : undefined;
-  const moduleAdds = moduleRequirement
+  const moduleRequirement = moduleItem?.requires;
+  // The module is on and only this page is left out: nothing more comes with enabling it.
+  const pageOnly = moduleRequirement?.type === "config-module" && !!moduleRequirement.pageOnly;
+  const moduleAdds = moduleRequirement && !pageOnly
     ? flatItems
         .filter(
           (i) =>
-            i.requires?.type === "config-module" && i.requires.module === moduleRequirement.module,
+            i.requires?.type === moduleRequirement.type &&
+            i.requires.module === moduleRequirement.module &&
+            !(i.requires.type === "config-module" && i.requires.pageOnly),
         )
         .map((i) => i.label)
     : [];
+  // A module that is not installed is set up from its page in the AI module manager.
+  const notInstalled = moduleRequirement?.type === "ui-module" ? moduleRequirement : undefined;
 
   return (
     <>
     <ModuleRequiredDialog
       itemLabel={moduleItem?.label ?? null}
-      module={moduleRequirement?.module ?? ""}
+      module={notInstalled?.name ?? moduleRequirement?.module ?? ""}
       adds={moduleAdds}
-      docsPath={moduleRequirement?.docsPath}
+      docsPath={moduleRequirement?.type === "config-module" ? moduleRequirement.docsPath : undefined}
+      reason={requirementReason(moduleRequirement)}
+      setupHref={notInstalled ? moduleSetupHref(orgId, notInstalled.module) : undefined}
       onClose={() => setModuleItem(null)}
     />
     <Sidebar

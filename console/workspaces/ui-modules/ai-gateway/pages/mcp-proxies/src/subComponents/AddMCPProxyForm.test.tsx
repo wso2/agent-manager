@@ -225,9 +225,7 @@ describe("AddMCPProxyForm", () => {
               enabled: true,
               apiKey: { enabled: true, key: "X-API-Key", in: "header" },
             },
-            environments: [
-              { environmentUuid: "env-dev", gatewayId: "gw-dev" },
-            ],
+            gateways: ["dev-gw"],
           }),
         ],
       },

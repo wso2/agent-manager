@@ -31,7 +31,7 @@ import (
 	"github.com/wso2/agent-manager/cli/pkg/render"
 )
 
-func newTraceTestClient(t *testing.T, status int, body any) (func(context.Context) (*observersvc.Client, error), func()) {
+func newTraceTestClient(t *testing.T, status int, body any) (func(context.Context, string, string) (*observersvc.Client, error), func()) {
 	t.Helper()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -42,12 +42,12 @@ func newTraceTestClient(t *testing.T, status int, body any) (func(context.Contex
 			}
 		}
 	}))
-	client, err := observersvc.NewClient(server.URL)
+	client, err := observersvc.NewClient(server.URL, observersvc.WithAPIPrefix(""))
 	if err != nil {
 		server.Close()
 		t.Fatalf("new client: %v", err)
 	}
-	return func(context.Context) (*observersvc.Client, error) { return client, nil }, server.Close
+	return func(context.Context, string, string) (*observersvc.Client, error) { return client, nil }, server.Close
 }
 
 func traceBaseScope() render.Scope {

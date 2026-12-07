@@ -18,6 +18,7 @@ package gwsvc
 
 import (
 	"errors"
+	"fmt"
 	"slices"
 	"testing"
 	"time"
@@ -27,6 +28,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwerr"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo/gwrepomocks"
@@ -89,6 +91,14 @@ func gatewayFixtureRepo(t *testing.T, envUUID string, gateways []*gwmodels.Gatew
 			}
 			return out, nil
 		},
+		GetByNameAndOrgIDFunc: func(name, ouID string) (*gwmodels.Gateway, error) {
+			for _, gw := range gateways {
+				if gw.Name == name && gw.OUID == ouID {
+					return gw, nil
+				}
+			}
+			return nil, gwerr.ErrGatewayNotFound
+		},
 		GetByUUIDFunc: func(id string) (*gwmodels.Gateway, error) {
 			gw, ok := byUUID[id]
 			if !ok {
@@ -99,6 +109,13 @@ func gatewayFixtureRepo(t *testing.T, envUUID string, gateways []*gwmodels.Gatew
 		EnvironmentMappingExistsFunc: func(gatewayID, environmentID string) (bool, error) {
 			_, ok := byUUID[gatewayID]
 			return ok && environmentID == envUUID, nil
+		},
+		GetEnvironmentMappingsByGatewayIDFunc: func(gatewayID string) ([]gwmodels.GatewayEnvironmentMapping, error) {
+			gw, ok := byUUID[gatewayID]
+			if !ok {
+				return nil, nil
+			}
+			return []gwmodels.GatewayEnvironmentMapping{{GatewayUUID: gw.UUID, EnvironmentUUID: uuid.MustParse(envUUID)}}, nil
 		},
 	}
 	repo.WithTxFunc = func(*gorm.DB) gwrepo.GatewayRepository { return repo }
@@ -300,6 +317,7 @@ func TestValidateEgressPlacement(t *testing.T) {
 		repo := gatewayRepoWithEnvMappings(t, []*gwmodels.Gateway{ingress}, nil)
 		err := validateEgressPlacement(repo, ingress, nil)
 		require.ErrorIs(t, err, errInvalidEgressGateway)
+		require.ErrorContains(t, err, fmt.Sprintf("gateway %q is designated for ingress only", ingress.Name))
 	})
 
 	t.Run("no existing deployments short-circuits without consulting env mappings", func(t *testing.T) {
@@ -327,6 +345,8 @@ func TestValidateEgressPlacement(t *testing.T) {
 		})
 		err := validateEgressPlacement(repo, target, []string{existing.UUID.String()})
 		require.ErrorIs(t, err, errPlacementFixed)
+		require.ErrorContains(t, err, fmt.Sprintf("already deployed to gateway %q, which belongs to the same environment as gateway %q",
+			existing.Name, target.Name), "the refusal names both gateways by handle")
 	})
 
 	t.Run("disjoint-environment second deployment passes", func(t *testing.T) {

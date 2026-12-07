@@ -186,7 +186,10 @@ class AmpClient:
             json={
                 "apiVersion": "ai-control-plane.choreolabs.com/v1",
                 "kind": "Agent",
-                "metadata": {"name": name, "project": name},
+                "metadata": {
+                    "name": name,
+                    "annotations": {"ai-control-plane.choreolabs.com/project-id": name},
+                },
                 "spec": {
                     "displayName": name,
                     "provisioning": {"type": "external"},

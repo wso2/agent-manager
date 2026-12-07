@@ -21,6 +21,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwspec"
@@ -45,16 +46,48 @@ func MCPProxyDocument(dto *gwmodels.MCPProxyDTO) (gwspec.McpProxyDocument, error
 	spec.DisplayName = dto.Name
 
 	meta := gwspec.DocumentMetadata{Name: dto.ID}
-	meta.CreatedBy = dto.CreatedBy
 	meta.CreationTimestamp = dto.CreatedAt
-	meta.UpdateTimestamp = dto.UpdatedAt
 
 	return gwspec.McpProxyDocument{
 		ApiVersion: GroupVersion,
 		Kind:       KindMcpProxy,
 		Metadata:   meta,
 		Spec:       spec,
+		Status:     mcpProxyStatus(dto.CreatedBy, dto.UpdatedAt, dto.Placement),
 	}, nil
+}
+
+// mcpProxyStatus reports who created a proxy, when it last changed and, when placement was read, one
+// entry per gateway with the endpoint it carries. Nothing is reported when none of it is known.
+func mcpProxyStatus(createdBy *string, updated *time.Time, placement []gwmodels.MCPGatewayPlacement) *gwspec.ResourceStatus {
+	if createdBy == nil && updated == nil && placement == nil {
+		return nil
+	}
+	var by string
+	if createdBy != nil {
+		by = *createdBy
+	}
+	var at time.Time
+	if updated != nil {
+		at = *updated
+	}
+	var summaries []gwmodels.DeploymentSummary
+	if placement != nil {
+		summaries = make([]gwmodels.DeploymentSummary, 0, len(placement))
+		for _, p := range placement {
+			summaries = append(summaries, p.DeploymentSummary)
+		}
+	}
+	status := resourceStatus(summaries, by, at)
+	if status == nil {
+		return nil
+	}
+	for i := range status.Gateways {
+		if endpoint := placement[i].Endpoint; endpoint != "" {
+			status.Gateways[i].Endpoint = &endpoint
+		}
+	}
+	return status
 }
 
 // mcpProxySpecOf bridges the flat body into the document spec through JSON: both are generated
@@ -114,15 +147,14 @@ func mcpProxyListItemDocument(item gwmodels.MCPProxyListItem) (gwspec.McpProxyDo
 	}
 
 	meta := gwspec.DocumentMetadata{Name: *item.ID}
-	meta.CreatedBy = item.CreatedBy
 	meta.CreationTimestamp = item.CreatedAt
-	meta.UpdateTimestamp = item.UpdatedAt
 
 	return gwspec.McpProxyDocument{
 		ApiVersion: GroupVersion,
 		Kind:       KindMcpProxy,
 		Metadata:   meta,
 		Spec:       spec,
+		Status:     mcpProxyStatus(item.CreatedBy, item.UpdatedAt, nil),
 	}, nil
 }
 
@@ -149,6 +181,13 @@ func MCPProxyFromDocument(body []byte) (gwspec.McpProxyDocument, *gwmodels.MCPPr
 	var req gwmodels.MCPProxyDTO
 	if err := json.Unmarshal(rawSpec, &req); err != nil {
 		return doc, nil, fmt.Errorf("%w: %w", ErrDocument, err)
+	}
+
+	// Endpoints name their gateways; the environment is the gateway's, never the caller's.
+	for _, endpoint := range req.Endpoints {
+		if endpoint.Environments != nil {
+			return doc, nil, fmt.Errorf("%w: spec.endpoints[].environments is not accepted; list the endpoint's gateways in spec.endpoints[].gateways", ErrDocument)
+		}
 	}
 
 	// The §5.2 rename in reverse: handle from metadata.name, label from spec.displayName.

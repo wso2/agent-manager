@@ -91,8 +91,15 @@ var unguardedRouteAllowlist = map[routeKey]string{
 		"AI Gateway and authenticates the gateway with an api-key header verified in the handler (gatewayService.VerifyToken), not a user JWT.",
 	{"handle", "Handle", "method"}: "the AI Gateway's adapter onto modkit.Runtime.Handle: the module host registers each route through " +
 		"RouteRegistrar.HandleModuleRoute, which applies the permission the route names.",
-	{"Activate", "Handle", "http.MethodGet"}: "the observability module's routes, mounted with modkit.Runtime.Handle: the module host registers each " +
-		"route through RouteRegistrar.HandleModuleRoute, which applies the permission the route names.",
+	{"observabilityControlRoutes", "Handle", "http.MethodPost"}: "the observability module's read-token route, mounted with modkit.Runtime.Handle with " +
+		"PermTracesRead: the module host registers it through RouteRegistrar.HandleModuleRoute, which applies that permission.",
+	{"observabilityControlRoutes", "Handle", "http.MethodGet"}: "the observability module's control routes, mounted with modkit.Runtime.Handle: the module host " +
+		"registers each route through RouteRegistrar.HandleModuleRoute, which applies the permission the route names.",
+	{"observabilityQueryRoutes", "HandleFunc", "GET pattern"}: "observability-query's trace routes, in the amp-observability binary, never linked into amp: " +
+		"each is wrapped in Server.authorized, which verifies a read token against the keys file and reads only the token's scope.",
+	{"observabilityQueryRoutes", "HandleFunc", "OPTIONS pattern"}: "observability-query's CORS preflights, outside amp: they answer only the configured console origins " +
+		"and read nothing.",
+	{"observabilityQueryRoutes", "HandleFunc", "GET /healthz"}:          "observability-query's liveness check, outside amp: it says only that the server answers.",
 	{"registerJWKSRoute", "HandleFunc", "GET /auth/external/jwks.json"}: "publishes public signing keys and must be unauthenticated.",
 	{"registerFileAuthRoutes", "Handle", "POST /auth/login"}: "file-mode sign-in: this is where a caller goes to obtain a token, so it cannot " +
 		"require one. It verifies a bcrypt password against the configured user file and answers 404 when file mode is off; both outcomes are " +
@@ -220,8 +227,8 @@ var declaredButUnenforcedPermissions = map[string]string{
 	// --- ENFORCED BY THE MODULE HOST ---------------------------------------
 	// Routes mounted with modkit.Runtime.Handle name their permission there;
 	// the walk above cannot see it.
-	"observability.TracesRead": "ENFORCED BY THE MODULE HOST: each trace route passes PermTracesRead to " +
-		"modkit.Runtime.Handle, and TestObservabilityRoutesAreAuthorized checks the mounted routes require it.",
+	"observability.TracesRead": "ENFORCED BY THE MODULE HOST: POST /m/observability/read-token passes PermTracesRead to " +
+		"modkit.Runtime.Handle, and TestObservabilityRoutesAreAuthorized checks the mounted route requires it.",
 
 	// --- NOT SERVED --------------------------------------------------------
 	// Lite does not serve these features; their placeholder routes are gone.

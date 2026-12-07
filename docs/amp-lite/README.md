@@ -9,6 +9,7 @@ It ships as one image with two distributions: `amp` (the core plus every first-p
 | [database-schema.md](database-schema.md) | Target database schema, rules and decisions |
 | [modules.md](modules.md) | Core and modules: what goes where, writing a module, operating modules |
 | [ai-gateway.md](ai-gateway.md) | The AI Gateway module: how it runs on the module contract, its settings, and how the default gateway registers itself |
+| [observability.md](observability.md) | Traces: the observability module's control part and data plane, the bundled ClickHouse for development and your own for real installs, sending and reading traces, read tokens, how agent keys are checked, turning it off |
 | [architecture.png](architecture.png) | Architecture diagram |
 | [architecture.drawio](architecture.drawio) | Same diagram, editable in draw.io / diagrams.net |
 | [architecture.html](architecture.html) | HTML render of the architecture diagram |

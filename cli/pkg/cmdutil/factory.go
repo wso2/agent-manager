@@ -50,8 +50,11 @@ type Factory struct {
 	AgentManager func(ctx context.Context) (*amsvc.ClientWithResponses, error)
 	// AIGateway is the AI Gateway module's API client, at /m/ai-gateway.
 	AIGateway func(ctx context.Context) (*aigateway.ClientWithResponses, error)
-	Observer  func(ctx context.Context) (*observersvc.Client, error)
-	Token     func(ctx context.Context) (string, error)
+	// Traces is observability-query's client for one agent's traces, with a
+	// read token minted for this command.
+	Traces   func(ctx context.Context, project, agent string) (*observersvc.Client, error)
+	Observer func(ctx context.Context) (*observersvc.Client, error)
+	Token    func(ctx context.Context) (string, error)
 
 	observerOnce sync.Once
 	observerURL  string
@@ -77,6 +80,9 @@ func NewFactory(cfg *config.Config, io *iostreams.IOStreams) *Factory {
 	}
 	f.Observer = func(ctx context.Context) (*observersvc.Client, error) {
 		return f.observer(ctx)
+	}
+	f.Traces = func(ctx context.Context, project, agent string) (*observersvc.Client, error) {
+		return f.traces(ctx, project, agent)
 	}
 	return f
 }
@@ -217,6 +223,14 @@ func (f *Factory) apiBase(ctx context.Context, base string) (string, func(contex
 func (f *Factory) ensureFreshToken(ctx context.Context, cfg *config.Config, inst *config.Instance) (string, error) {
 	if inst.Auth.AccessToken != "" && inst.Auth.ExpiresAt.IsZero() {
 		return inst.Auth.AccessToken, nil
+	}
+	if inst.Auth.GrantType == auth.GrantPassword {
+		// File-based login issues no refresh token and the password is not stored, so
+		// nothing is gained by giving up early: use the token until it actually expires.
+		if inst.Auth.AccessToken != "" && time.Now().Before(inst.Auth.ExpiresAt) {
+			return inst.Auth.AccessToken, nil
+		}
+		return "", sessionExpired(cfg.CurrentInstance, inst, "file-based login issues no refresh token")
 	}
 	if !inst.Auth.ExpiresAt.IsZero() && time.Now().Before(inst.Auth.ExpiresAt.Add(-refreshBuffer)) {
 		return inst.Auth.AccessToken, nil

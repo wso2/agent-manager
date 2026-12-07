@@ -25,11 +25,6 @@ type DocumentMetadata struct {
 	// Server-assigned ID; gateways know the plan by it.
 	Uid               *string    `json:"uid,omitempty"`
 	CreationTimestamp *time.Time `json:"creationTimestamp,omitempty"`
-	UpdateTimestamp   *time.Time `json:"updateTimestamp,omitempty"`
-	// Subject that created the plan; empty for a plan copied in from the developer portal.
-	CreatedBy *string `json:"createdBy,omitempty"`
-	// Where the plan was made: `ai-control-plane` for a plan made here, or the name of the developer portal that copied it in.
-	Origin *string `json:"origin,omitempty"`
 }
 
 // NewDocumentMetadata instantiates a new DocumentMetadata object
@@ -138,102 +133,6 @@ func (o *DocumentMetadata) SetCreationTimestamp(v time.Time) {
 	o.CreationTimestamp = &v
 }
 
-// GetUpdateTimestamp returns the UpdateTimestamp field value if set, zero value otherwise.
-func (o *DocumentMetadata) GetUpdateTimestamp() time.Time {
-	if o == nil || IsNil(o.UpdateTimestamp) {
-		var ret time.Time
-		return ret
-	}
-	return *o.UpdateTimestamp
-}
-
-// GetUpdateTimestampOk returns a tuple with the UpdateTimestamp field value if set, nil otherwise
-// and a boolean to check if the value has been set.
-func (o *DocumentMetadata) GetUpdateTimestampOk() (*time.Time, bool) {
-	if o == nil || IsNil(o.UpdateTimestamp) {
-		return nil, false
-	}
-	return o.UpdateTimestamp, true
-}
-
-// HasUpdateTimestamp returns a boolean if a field has been set.
-func (o *DocumentMetadata) HasUpdateTimestamp() bool {
-	if o != nil && !IsNil(o.UpdateTimestamp) {
-		return true
-	}
-
-	return false
-}
-
-// SetUpdateTimestamp gets a reference to the given time.Time and assigns it to the UpdateTimestamp field.
-func (o *DocumentMetadata) SetUpdateTimestamp(v time.Time) {
-	o.UpdateTimestamp = &v
-}
-
-// GetCreatedBy returns the CreatedBy field value if set, zero value otherwise.
-func (o *DocumentMetadata) GetCreatedBy() string {
-	if o == nil || IsNil(o.CreatedBy) {
-		var ret string
-		return ret
-	}
-	return *o.CreatedBy
-}
-
-// GetCreatedByOk returns a tuple with the CreatedBy field value if set, nil otherwise
-// and a boolean to check if the value has been set.
-func (o *DocumentMetadata) GetCreatedByOk() (*string, bool) {
-	if o == nil || IsNil(o.CreatedBy) {
-		return nil, false
-	}
-	return o.CreatedBy, true
-}
-
-// HasCreatedBy returns a boolean if a field has been set.
-func (o *DocumentMetadata) HasCreatedBy() bool {
-	if o != nil && !IsNil(o.CreatedBy) {
-		return true
-	}
-
-	return false
-}
-
-// SetCreatedBy gets a reference to the given string and assigns it to the CreatedBy field.
-func (o *DocumentMetadata) SetCreatedBy(v string) {
-	o.CreatedBy = &v
-}
-
-// GetOrigin returns the Origin field value if set, zero value otherwise.
-func (o *DocumentMetadata) GetOrigin() string {
-	if o == nil || IsNil(o.Origin) {
-		var ret string
-		return ret
-	}
-	return *o.Origin
-}
-
-// GetOriginOk returns a tuple with the Origin field value if set, nil otherwise
-// and a boolean to check if the value has been set.
-func (o *DocumentMetadata) GetOriginOk() (*string, bool) {
-	if o == nil || IsNil(o.Origin) {
-		return nil, false
-	}
-	return o.Origin, true
-}
-
-// HasOrigin returns a boolean if a field has been set.
-func (o *DocumentMetadata) HasOrigin() bool {
-	if o != nil && !IsNil(o.Origin) {
-		return true
-	}
-
-	return false
-}
-
-// SetOrigin gets a reference to the given string and assigns it to the Origin field.
-func (o *DocumentMetadata) SetOrigin(v string) {
-	o.Origin = &v
-}
-
 func (o DocumentMetadata) MarshalJSON() ([]byte, error) {
 	toSerialize, err := o.ToMap()
 	if err != nil {
@@ -250,15 +149,6 @@ func (o DocumentMetadata) ToMap() (map[string]interface{}, error) {
 	}
 	if !IsNil(o.CreationTimestamp) {
 		toSerialize["creationTimestamp"] = o.CreationTimestamp
-	}
-	if !IsNil(o.UpdateTimestamp) {
-		toSerialize["updateTimestamp"] = o.UpdateTimestamp
-	}
-	if !IsNil(o.CreatedBy) {
-		toSerialize["createdBy"] = o.CreatedBy
-	}
-	if !IsNil(o.Origin) {
-		toSerialize["origin"] = o.Origin
 	}
 	return toSerialize, nil
 }

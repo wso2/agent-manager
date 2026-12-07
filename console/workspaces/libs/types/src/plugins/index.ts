@@ -85,6 +85,11 @@ interface PluginContributionBase {
    * plugin ships several pages that are gated differently.
    */
   useActivation?: PluginActivationHook;
+  /**
+   * A stand-in for something that isn't built yet (e.g. a "Coming soon" page and its
+   * menu item). The AI module manager leaves it out of a plugin's page and item counts.
+   */
+  placeholder?: boolean;
 }
 
 /** A page mounted under a level's route. */
@@ -119,8 +124,9 @@ export interface PluginNavRoute {
  *
  * - "config-module": a server module turned on in the server's configuration (amp.yaml or
  *   the environment), e.g. Agent Identity. The item opens a dialog saying so.
- * - "ui-module": a console UI module installed from the AI module manager. Reserved: not
- *   acted on yet.
+ * - "ui-module": a console UI module that isn't installed. The item opens a dialog saying
+ *   so, with a link to the module's setup page when the AI module manager is on. The
+ *   shell sets this on the items of a plugin whose module is not installed.
  *
  * TODO(per-org modules): modules an org admin switches on per organization will need a
  * third kind that sends the user to that org's Settings page instead of the docs. Ideally
@@ -137,11 +143,20 @@ export type PluginNavRequirement =
        * the docs home if unset.
        */
       docsPath?: string;
+      /**
+       * The module is on and only this page is left out of what the server serves, which
+       * lists only the pages the signed-in user may open. The dialog then says the page
+       * is not available (turned off, or not this user's to see), instead of sending an
+       * administrator to enable a module that already is. Set by the shell.
+       */
+      pageOnly?: boolean;
     }
   | {
       type: "ui-module";
       /** The UI module's id, e.g. "ai-observability". */
       module: string;
+      /** Its display name, e.g. "AI Observability"; the id if unset. */
+      name?: string;
     };
 
 /**
@@ -184,6 +199,8 @@ export interface PluginNavItemContribution extends PluginContributionBase {
    * A module the item's feature needs. With a "config-module" requirement, choosing the
    * item opens a dialog explaining that the module is turned on in the server's
    * configuration (with a link to its docs) instead of opening the item's page.
+   * The shell sets it on the items of a plugin that is off (see PluginManifest.requires);
+   * set it yourself only on an item that is always locked.
    */
   requires?: PluginNavRequirement;
   /** Sort key within the slot; lower comes first. Defaults to 0. */
@@ -321,6 +338,12 @@ export const PLUGIN_MOUNT_POINTS = {
   agentOverviewEnvironment: "agent-overview-environment",
   /** The side column of a project's overview. Props: ProjectOverviewPanelProps. */
   projectOverviewSide: "project-overview-side",
+  /**
+   * The Set up agent drawer, after its API key step: what a module needs the
+   * agent to do with the key, one panel after another in `order`. Props:
+   * SetupAgentStepsPanelProps.
+   */
+  setupAgentSteps: "setup-agent-steps",
 } as const;
 
 export type PluginContribution =
@@ -343,6 +366,24 @@ export interface PluginManifest {
    * active. Omit it to be always on (subject to the config's disabled list).
    */
   useActivation?: PluginActivationHook;
+  /**
+   * What the plugin's pages need to run. In a module that isn't core, a plugin the
+   * server's UI manifest leaves out keeps its nav items in the menu, locked; choosing one
+   * opens a dialog that says this. Defaults to the plugin's module, by its display name
+   * (or, when the module is on and only this plugin's pages are left out, to a message
+   * that the page itself is not enabled). Set it when another server module serves the
+   * plugin's pages.
+   * (A plugin whose module is not installed says that instead: a "ui-module" requirement.)
+   *
+   * While the plugin is off its `useActivation` and its items' still run, as the
+   * permission checks they are: an item shows locked only to a user who would see it
+   * with the plugin on.
+   *
+   * While the plugin runs, setting this also locks the items, instead of hiding them,
+   * when the plugin's own `useActivation` says no. Leave it unset when that hook is a
+   * permission check.
+   */
+  requires?: PluginNavRequirement;
   contributions: PluginContribution[];
 }
 

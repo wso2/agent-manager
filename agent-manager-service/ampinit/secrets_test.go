@@ -59,7 +59,6 @@ func TestEnsureSecretsGeneratesOnce(t *testing.T) {
 	}
 	assert.Len(t, first["admin-password"], 24)
 	assert.NoFileExists(t, filepath.Join(dir, "encryption-key"), "amp serve generates the encryption key")
-	assert.NoFileExists(t, filepath.Join(dir, "db-password"), "no PostgreSQL configured")
 
 	require.NoError(t, EnsureSecrets(dir, nil))
 	for name, v := range first {
@@ -127,16 +126,13 @@ func TestEnsureSecretsKeepsStaleFile(t *testing.T) {
 	assert.Equal(t, before, read(t, filepath.Join(dir, "amp-api-client-secret")))
 }
 
-func TestDBPasswordOnlyForPostgres(t *testing.T) {
+// The database password is the operator's, so it is never generated.
+func TestDBPasswordNeverGenerated(t *testing.T) {
 	clearSecrets(t)
 	dir := t.TempDir()
-	t.Setenv("DB_DRIVER", "sqlite")
-	require.NoError(t, EnsureSecrets(dir, nil))
-	assert.NoFileExists(t, filepath.Join(dir, "db-password"))
-
 	t.Setenv("DB_DRIVER", "postgres")
 	require.NoError(t, EnsureSecrets(dir, nil))
-	assert.Len(t, read(t, filepath.Join(dir, "db-password")), 24)
+	assert.NoFileExists(t, filepath.Join(dir, "db-password"))
 }
 
 // TestSharedSecretsCopied: only the secrets other containers read are copied
@@ -145,7 +141,6 @@ func TestSharedSecretsCopied(t *testing.T) {
 	clearSecrets(t)
 	dir, shared := t.TempDir(), t.TempDir()
 	t.Setenv("AMP_SHARED_SECRETS_DIR", shared)
-	t.Setenv("DB_DRIVER", "postgres")
 	require.NoError(t, EnsureSecrets(dir, nil))
 
 	entries, err := os.ReadDir(shared)
@@ -154,9 +149,9 @@ func TestSharedSecretsCopied(t *testing.T) {
 	for _, e := range entries {
 		names = append(names, e.Name())
 	}
-	assert.Equal(t, []string{"admin-password", "db-password"}, names)
+	assert.Equal(t, []string{"admin-password"}, names)
 	assert.Equal(t, read(t, filepath.Join(dir, "admin-password")), read(t, filepath.Join(shared, "admin-password")))
-	info, err := os.Stat(filepath.Join(shared, "db-password"))
+	info, err := os.Stat(filepath.Join(shared, "admin-password"))
 	require.NoError(t, err)
 	assert.Equal(t, os.FileMode(0o644), info.Mode().Perm())
 

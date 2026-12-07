@@ -1,0 +1,34 @@
+module: observability
+# The observability module's control part keeps no trace content: only the
+# span deletes it queues for observability-query and its health reports.
+tables:
+
+  # One row per deleted agent whose spans observability-query is to delete.
+  # The agent.deleted handler inserts it; the query service leases it
+  # (claimed_by, claimed_until), deletes the spans and removes the row under
+  # its lease. A lease that runs out lets the row be leased again.
+  - name: mod_observability_span_deletes
+    columns:
+      - {name: id, type: id}
+      - {name: org_id, type: id}
+      - {name: agent_id, type: id}
+      - {name: attempts, type: int}
+      - {name: claimed_by, type: text, size: 64, nullable: true}
+      - {name: claimed_until, type: time, nullable: true}
+      - {name: created_at, type: time}
+    primary_key: [id]
+    unique: [[org_id, agent_id]]
+    indexes: [[created_at]]
+
+  # observability-query's last report of the trace store's health, one row
+  # per instance; Health shows the newest. Aggregates only, never span content.
+  - name: mod_observability_reports
+    columns:
+      - {name: instance, type: text, size: 255}
+      - {name: store, type: text, size: 64}
+      - {name: store_reachable, type: bool, nullable: true}
+      - {name: newest_span, type: time, nullable: true}
+      - {name: keys_file_age_seconds, type: int}
+      - {name: error, type: text, size: 32}
+      - {name: reported_at, type: time}
+    primary_key: [instance]

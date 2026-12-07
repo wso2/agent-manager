@@ -121,7 +121,7 @@ export function useCreateAgentMCPConfig() {
     action: { verb: "create", target: "agent MCP config" },
     mutationFn: async ({ params, body }) => {
       const doc = agentConfigDocumentFromCreateRequest(
-        "AgentMcpConfig", params.projName ?? "", body as CreateAgentModelConfigRequest);
+        "AgentMcpConfig", params.projName ?? "", params.agentName ?? "", body as CreateAgentModelConfigRequest);
       return agentConfigFromDocument(await createAgentMCPConfig(params, doc, getToken), params.agentName ?? "");
     },
     onSuccess: (_data, variables) => {
@@ -155,7 +155,7 @@ export function useUpdateAgentMCPConfig() {
     mutationFn: async ({ params, body }) => {
       const current = await getAgentMCPConfig(params, getToken);
       const doc = agentConfigDocumentFromUpdateRequest(
-        "AgentMcpConfig", params.projName ?? "", body as UpdateAgentModelConfigRequest, current);
+        "AgentMcpConfig", params.projName ?? "", params.agentName ?? "", body as UpdateAgentModelConfigRequest, current);
       return agentConfigFromDocument(await updateAgentMCPConfig(params, doc, getToken), params.agentName ?? "");
     },
     onSuccess: (_data, variables) => {

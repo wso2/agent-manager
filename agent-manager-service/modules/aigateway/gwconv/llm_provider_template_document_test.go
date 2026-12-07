@@ -70,9 +70,9 @@ func TestLLMProviderTemplateDocumentRoundTrips(t *testing.T) {
 	assert.Equal(t, KindLlmProviderTemplate, doc.Kind)
 	assert.Equal(t, "openai", doc.Metadata.Name)
 	assert.Equal(t, model.UUID.String(), *doc.Metadata.Uid)
-	assert.Equal(t, "alice", *doc.Metadata.CreatedBy)
+	assert.Equal(t, "alice", *doc.Status.CreatedBy)
 	assert.Equal(t, time.Unix(100, 0), *doc.Metadata.CreationTimestamp)
-	assert.Equal(t, time.Unix(200, 0), *doc.Metadata.UpdateTimestamp)
+	assert.Equal(t, time.Unix(200, 0), *doc.Status.UpdateTimestamp)
 	assert.Equal(t, spec, doc.Spec)
 }
 
@@ -89,9 +89,8 @@ func TestLLMProviderTemplateDocumentWithoutOptionalFields(t *testing.T) {
 	doc := LLMProviderTemplateDocument(&gwmodels.LLMProviderTemplate{Handle: "t", Name: "T", Metadata: model.Metadata})
 
 	assert.Nil(t, doc.Metadata.Uid)
-	assert.Nil(t, doc.Metadata.CreatedBy)
+	assert.Nil(t, doc.Status)
 	assert.Nil(t, doc.Metadata.CreationTimestamp)
-	assert.Nil(t, doc.Metadata.UpdateTimestamp)
 	assert.Nil(t, doc.Spec.Description)
 	assert.Equal(t, &gwspec.LLMProviderTemplateMetadata{}, doc.Spec.Metadata)
 	assert.Nil(t, doc.Spec.PromptTokens)

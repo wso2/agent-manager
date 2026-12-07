@@ -32,18 +32,17 @@ import (
 
 	"gorm.io/gorm"
 
+	dbmigrations "github.com/wso2/agent-manager/agent-manager-service/db_migrations"
 	"github.com/wso2/agent-manager/agent-manager-service/db_migrations/schema"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/dbx"
 )
 
-// migration is one module migration file for the current database.
-type migration struct {
+// Migration is one module migration file for a database.
+type Migration struct {
 	Version    string
 	Statements []string
 	Checksum   string
-	// body is an external schema file, applied by its store as it is.
-	body []byte
 }
 
 // migrationFile is the name every module migration has: a three-digit version,
@@ -73,10 +72,16 @@ var tableRefs = func() []*regexp.Regexp {
 	return out
 }()
 
+// ModuleMigrations is m's migrations for driver, with the checksums Migrate
+// records in module_migrations.
+func ModuleMigrations(m modkit.Module, driver string) ([]Migration, error) {
+	return loadMigrations(m.Manifest().Name, driver, m.Migrations())
+}
+
 // loadMigrations reads a module's migrations for driver from fsys (one
 // directory per database) in lexical order, and refuses statements that touch
 // a table outside the module's prefix.
-func loadMigrations(module, driver string, fsys fs.FS) ([]migration, error) {
+func loadMigrations(module, driver string, fsys fs.FS) ([]Migration, error) {
 	if fsys == nil {
 		return nil, nil
 	}
@@ -88,7 +93,7 @@ func loadMigrations(module, driver string, fsys fs.FS) ([]migration, error) {
 		return nil, fmt.Errorf("module %s migrations: %w", module, err)
 	}
 	prefix := schema.ModuleTablePrefix(module)
-	var out []migration
+	var out []Migration
 	for _, e := range entries {
 		if e.IsDir() || !strings.HasSuffix(e.Name(), ".sql") {
 			continue
@@ -112,7 +117,7 @@ func loadMigrations(module, driver string, fsys fs.FS) ([]migration, error) {
 			}
 		}
 		sum := sha256.Sum256([]byte(strings.Join(stmts, schema.StatementSeparator)))
-		out = append(out, migration{
+		out = append(out, Migration{
 			Version:    strings.TrimSuffix(e.Name(), ".sql"),
 			Statements: stmts,
 			Checksum:   hex.EncodeToString(sum[:]),
@@ -126,7 +131,7 @@ func loadMigrations(module, driver string, fsys fs.FS) ([]migration, error) {
 // applied migration whose file has changed, a recorded migration this binary
 // does not know (the database is newer than the binary), and a new migration
 // that sorts before an applied one.
-func pending(db *gorm.DB, module string, ms []migration) ([]migration, error) {
+func pending(db *gorm.DB, module string, ms []Migration) ([]Migration, error) {
 	var rows []struct {
 		Version  string
 		Checksum string
@@ -143,13 +148,13 @@ func pending(db *gorm.DB, module string, ms []migration) ([]migration, error) {
 
 // pendingFrom returns the migrations in ms not in applied (version to
 // checksum), with pending's refusals; what names a migration in errors.
-func pendingFrom(what string, applied map[string]string, ms []migration) ([]migration, error) {
+func pendingFrom(what string, applied map[string]string, ms []Migration) ([]Migration, error) {
 	last := ""
 	for v := range applied {
 		last = max(last, v)
 	}
 	known := map[string]bool{}
-	var out []migration
+	var out []Migration
 	for _, m := range ms {
 		known[m.Version] = true
 		sum, ok := applied[m.Version]
@@ -176,21 +181,6 @@ type MigrationResult struct {
 	Module  string `json:"module"`
 	Applied int    `json:"applied"`
 	Total   int    `json:"total"`
-	// External is what Migrate did for the module's external store, if it
-	// has one.
-	External *ExternalResult `json:"external,omitempty"`
-}
-
-// ExternalResult is what Migrate did for one module's external store.
-type ExternalResult struct {
-	Store   string `json:"store,omitempty"`
-	Applied int    `json:"applied"`
-	Total   int    `json:"total"`
-	// Skipped says why nothing was done, when the store is not configured.
-	Skipped string `json:"skipped,omitempty"`
-	// Error says why the schema was not applied; a replica that has not loaded
-	// the module leaves it out until it is.
-	Error string `json:"error,omitempty"`
 }
 
 // Migrate applies the pending migrations of every compiled-in module,
@@ -199,36 +189,20 @@ type ExternalResult struct {
 // enabling, disabling and uninstalling afterwards are data changes only.
 //
 // Each module migrates in its own transaction, so a failing module leaves
-// nothing of itself half-applied. It also moves installed modules' recorded
-// version to the compiled one. Then it applies the module's external schema
-// (modkit.ExternalMigrator), if any. One that fails stops no other module:
-// Migrate goes on, reports it in the module's result, and returns the
-// external schema errors together at the end.
+// nothing of itself half-applied.
 func (h *Host) Migrate(ctx context.Context) ([]MigrationResult, error) {
 	if err := h.checkCoreTables(); err != nil {
 		return nil, err
 	}
 	out := make([]MigrationResult, 0, len(h.mods))
-	var external []error
 	for _, name := range h.names() {
 		r, err := h.migrateModule(ctx, name)
 		if err != nil {
 			return out, err
 		}
-		if _, ok := h.mods[name].(modkit.ExternalMigrator); ok {
-			res, err := h.migrateExternal(ctx, name)
-			if err != nil {
-				if res == nil {
-					res = &ExternalResult{}
-				}
-				res.Error = err.Error()
-				external = append(external, err)
-			}
-			r.External = res
-		}
 		out = append(out, r)
 	}
-	return out, errors.Join(external...)
+	return out, nil
 }
 
 func (h *Host) migrateModule(ctx context.Context, name string) (MigrationResult, error) {
@@ -260,9 +234,25 @@ func (h *Host) migrateModule(ctx context.Context, name string) (MigrationResult,
 			}
 		}
 		res.Applied = len(todo)
-		return h.recordVersion(tx, name)
+		return nil
 	})
 	return res, err
+}
+
+// recordVersions moves every installed module's recorded version to the
+// compiled one. Boot runs it, since on PostgreSQL nothing else migrates.
+func (h *Host) recordVersions(ctx context.Context) error {
+	return h.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := dbx.LockRow(tx, "module_generation", "value", "id = ?", 1); err != nil {
+			return err
+		}
+		for _, name := range h.names() {
+			if err := h.recordVersion(tx, name); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }
 
 // recordVersion moves an installed module's version to the compiled one, and
@@ -282,7 +272,10 @@ func (h *Host) recordVersion(tx *gorm.DB, name string) error {
 }
 
 // SchemaBehindError means the database has not been migrated for this binary.
-type SchemaBehindError struct{ Pending map[string]int }
+type SchemaBehindError struct {
+	Pending map[string]int
+	Driver  string
+}
 
 func (e *SchemaBehindError) Error() string {
 	parts := make([]string, 0, len(e.Pending))
@@ -290,12 +283,15 @@ func (e *SchemaBehindError) Error() string {
 		parts = append(parts, fmt.Sprintf("%s: %d", n, e.Pending[n]))
 	}
 	return "the database schema is behind this binary (pending module migrations: " + strings.Join(parts, ", ") +
-		"); run `amp migrate` or start the server with --migrate"
+		"); " + dbmigrations.SchemaHint(e.Driver)
 }
 
-// CheckSchema verifies that the module tables exist and that every migration
-// of every compiled-in module has been applied unchanged.
+// CheckSchema verifies the core's migrations, that the module tables exist, and
+// that every migration of every compiled-in module has been applied unchanged.
 func (h *Host) CheckSchema(ctx context.Context) error {
+	if err := dbmigrations.CheckCore(ctx, h.db, h.driver); err != nil {
+		return err
+	}
 	if err := h.checkCoreTables(); err != nil {
 		return err
 	}
@@ -314,7 +310,7 @@ func (h *Host) CheckSchema(ctx context.Context) error {
 		}
 	}
 	if len(behind) > 0 {
-		return &SchemaBehindError{Pending: behind}
+		return &SchemaBehindError{Pending: behind, Driver: h.driver}
 	}
 	return nil
 }
@@ -322,16 +318,14 @@ func (h *Host) CheckSchema(ctx context.Context) error {
 func (h *Host) checkCoreTables() error {
 	for _, t := range []string{"modules", "module_generation", "module_migrations"} {
 		if !h.db.Migrator().HasTable(t) {
-			return fmt.Errorf("table %s is missing: the database was created before modules existed or was never migrated; "+
-				"run `amp migrate` (a local database from an earlier development build has to be recreated)", t)
+			return fmt.Errorf("table %s is missing: %s", t, dbmigrations.MissingSchemaHint(h.driver))
 		}
 	}
 	return nil
 }
 
 // schemaReady is the install/enable precondition: the module's migrations
-// must already have been applied by Migrate. The external schema is checked
-// by externalReady, before the lifecycle transaction.
+// must already have been applied by Migrate.
 func (h *Host) schemaReady(tx *gorm.DB, name string) error {
 	ms, err := loadMigrations(name, h.driver, h.mods[name].Migrations())
 	if err != nil {
@@ -344,7 +338,7 @@ func (h *Host) schemaReady(tx *gorm.DB, name string) error {
 	if len(p) > 0 {
 		return &ResolveError{
 			Msg:  fmt.Sprintf("%s has %d migration(s) not applied to this database", name, len(p)),
-			Hint: "run `amp migrate` with this binary first; module tables are created at migrate time, not at install",
+			Hint: dbmigrations.SchemaHint(h.driver) + "; module tables are created by the schema, not at install",
 		}
 	}
 	return nil

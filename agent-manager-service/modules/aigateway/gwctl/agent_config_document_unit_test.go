@@ -26,12 +26,14 @@ import (
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwerr"
 
+	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwconv"
 )
 
 func modelConfigBody(spec string) []byte {
 	return []byte(`{"apiVersion":"` + gwconv.GroupVersion + `","kind":"AgentModelConfig",` +
-		`"metadata":{"name":"support-llm","project":"customer-care"},"spec":` + spec + `}`)
+		`"metadata":{"name":"support-llm","annotations":{"` + modkit.AnnotationProjectID + `":"customer-care","` +
+		modkit.AnnotationAgent + `":"support-agent"}},"spec":` + spec + `}`)
 }
 
 // A Model binding has no per-agent route for spec.configuration, so the document is refused before anything is
@@ -42,7 +44,7 @@ func TestModelBindingRefusesPerAgentConfiguration(t *testing.T) {
 		"resilience": `{"modelName":"opus","configuration":{"resilience":{}}}`,
 	}
 	for name, spec := range refused {
-		_, _, err := decodeAgentConfigDocument(modelConfigBody(spec), modelConfigKind, "customer-care")
+		_, _, err := decodeAgentConfigDocument(modelConfigBody(spec), modelConfigKind, "customer-care", "support-agent")
 		if !errors.Is(err, gwconv.ErrDocument) || !strings.Contains(err.Error(), "spec.configuration") {
 			t.Fatalf("%s on a Model binding: got %v, want a refused document naming spec.configuration", name, err)
 		}
@@ -53,7 +55,7 @@ func TestModelBindingRefusesPerAgentConfiguration(t *testing.T) {
 		"provider with policies":     `{"providerName":"openai-prod","configuration":{"policies":[{"name":"token-based-ratelimit","version":"v1"}]}}`,
 	}
 	for name, spec := range accepted {
-		if _, _, err := decodeAgentConfigDocument(modelConfigBody(spec), modelConfigKind, "customer-care"); err != nil {
+		if _, _, err := decodeAgentConfigDocument(modelConfigBody(spec), modelConfigKind, "customer-care", "support-agent"); err != nil {
 			t.Fatalf("%s: got %v", name, err)
 		}
 	}

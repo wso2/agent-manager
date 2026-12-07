@@ -16,7 +16,7 @@
  * under the License.
  */
 
-import type { DocumentMetadata, OrgPathParams } from './common';
+import type { DocumentMetadata, DocumentStatus, OrgPathParams } from './common';
 
 // Per-MCP-proxy scope catalog. Each scope is an action on the proxy's resource
 // server and directly owns the list of tools it authorizes; the token scope
@@ -63,6 +63,7 @@ export interface MCPProxyScopeDocument {
   kind: "McpProxyScope";
   metadata: DocumentMetadata;
   spec: MCPProxyScopeSpec;
+  status?: DocumentStatus;
 }
 
 export interface MCPProxyScopeDocumentList {

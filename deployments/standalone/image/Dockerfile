@@ -24,7 +24,7 @@ RUN set -eu; \
     if [ -f /in/checksums.txt ]; then \
         (cd /in && grep "  $(basename "$1")\$" checksums.txt | sha256sum -c -) || { echo "$(basename "$1") does not match checksums.txt" >&2; exit 1; }; \
     fi; \
-    mkdir -p /out/data && tar -xzf "$1" -C /out amp LICENSE
+    mkdir -p /out/data /out/mounts/credential && tar -xzf "$1" -C /out amp LICENSE
 
 FROM ${BASE_IMAGE}
 ARG VERSION=unknown
@@ -32,6 +32,9 @@ COPY --from=unpack /out/amp /usr/local/bin/amp
 COPY --from=unpack /out/LICENSE /usr/share/licenses/amp/LICENSE
 # The data directory: the SQLite database, generated secrets and certificates.
 COPY --from=unpack --chown=1000:1000 /out/data/ /var/lib/agent-manager/
+# The mount point of the workload credential's volume, which amp writes, so a
+# new volume there is 1000's too.
+COPY --from=unpack --chown=1000:1000 /out/mounts/ /amp/
 ENV AMP_DATA_DIR=/var/lib/agent-manager \
     GODEBUG=x509negativeserial=1
 # The same user as the published image, which the Compose bundle's files are
@@ -47,4 +50,4 @@ LABEL org.opencontainers.image.title="WSO2 Agent Manager (amp)" \
       org.opencontainers.image.version="${VERSION}" \
       org.opencontainers.image.licenses="Apache-2.0"
 ENTRYPOINT ["amp"]
-CMD ["serve", "--migrate"]
+CMD ["serve"]

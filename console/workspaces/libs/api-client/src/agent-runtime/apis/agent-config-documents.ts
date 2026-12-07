@@ -16,16 +16,18 @@
  * under the License.
  */
 
-import type {
-  AgentConfigDocument,
-  AgentConfigDocumentList,
-  AgentConfigKind,
-  AgentModelConfigListResponse,
-  AgentModelConfigResponse,
-  CreateAgentModelConfigRequest,
-  EnvModelConfigRequest,
-  ProviderConfig,
-  UpdateAgentModelConfigRequest,
+import {
+  type AgentConfigDocument,
+  type AgentConfigDocumentList,
+  type AgentConfigKind,
+  type AgentModelConfigListResponse,
+  type AgentModelConfigResponse,
+  type CreateAgentModelConfigRequest,
+  type EnvModelConfigRequest,
+  type ProviderConfig,
+  type UpdateAgentModelConfigRequest,
+  agentAnnotations,
+  projectOf,
 } from "@agent-management-platform/types";
 
 // The only environment a binding lives in.
@@ -54,16 +56,18 @@ function withTarget(kind: AgentConfigKind, target: string | undefined) {
 }
 
 // agentConfigDocumentFromCreateRequest turns a create request into the document a POST takes.
+// It names the project and the agent, which must match the ones in the route.
 export function agentConfigDocumentFromCreateRequest(
   kind: AgentConfigKind,
   project: string,
+  agent: string,
   body: CreateAgentModelConfigRequest,
 ): AgentConfigDocument {
   const mapping = defaultMapping(body.envMappings);
   return {
     apiVersion: API_VERSION,
     kind,
-    metadata: { name: body.name, project },
+    metadata: { name: body.name, annotations: agentAnnotations(project, agent) },
     spec: {
       description: body.description,
       ...withTarget(kind, targetOf(mapping)),
@@ -74,9 +78,11 @@ export function agentConfigDocumentFromCreateRequest(
 }
 
 // agentConfigDocumentFromUpdateRequest applies an update request to the current document.
+// It names the project and the agent, which must match the ones in the route.
 export function agentConfigDocumentFromUpdateRequest(
   kind: AgentConfigKind,
   project: string,
+  agent: string,
   body: UpdateAgentModelConfigRequest,
   current: AgentConfigDocument,
 ): AgentConfigDocument {
@@ -94,7 +100,10 @@ export function agentConfigDocumentFromUpdateRequest(
   return {
     apiVersion: API_VERSION,
     kind,
-    metadata: { name: body.name ?? current.metadata.name, project },
+    metadata: {
+      name: body.name ?? current.metadata.name,
+      annotations: agentAnnotations(project, agent),
+    },
     spec,
   };
 }
@@ -127,14 +136,15 @@ export function agentConfigFromDocument(
     agentId: agentName,
     type: mcp ? "mcp" : "llm",
     organizationName: "",
-    projectName: doc.metadata.project,
-    // A binding with nothing in the default environment has no mapping.
-    envMappings: target || status
+    projectName: projectOf(doc.metadata),
+    // A binding with nothing in the default environment has no mapping; a status that only
+    // carries updateTimestamp is not a binding.
+    envMappings: target || status?.providerUuid || status?.proxyUuid || status?.proxyName
       ? { [DEFAULT_ENVIRONMENT]: { environmentName: DEFAULT_ENVIRONMENT, configuration } }
       : {},
     environmentVariables: doc.spec.environmentVariables ?? [],
     createdAt: doc.metadata.creationTimestamp ?? "",
-    updatedAt: doc.metadata.updateTimestamp ?? "",
+    updatedAt: doc.status?.updateTimestamp ?? "",
   };
 }
 

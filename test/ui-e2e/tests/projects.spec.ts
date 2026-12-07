@@ -17,7 +17,8 @@ test.describe('projects', () => {
       await form.goto();
       await expect(form.heading).toBeVisible();
       await form.createProject(displayName, id, 'Created by the UI e2e suite');
-      await expect(page).toHaveURL(new RegExp(`/project/${id}(/|$)`));
+      // Creating a project goes back to Home, ready to add its first agent.
+      await expect(page).toHaveURL(new RegExp(`/org/${orgName}/home(/|$)`));
       const got = await api.getProject(id);
       expect(got.status).toBe(200);
       expect(got.body.spec.displayName).toBe(displayName);

@@ -18,18 +18,16 @@ import (
 // checks if the DocumentMetadata type satisfies the MappedNullable interface at compile time
 var _ MappedNullable = &DocumentMetadata{}
 
-// DocumentMetadata Metadata of a kind that lives directly in the organization.
+// DocumentMetadata Metadata of a document. A kind inside a project names its project in annotations.
 type DocumentMetadata struct {
+	// Free-form key-value pairs. A kind that lives inside a project names it with the `ai-control-plane.choreolabs.com/project-id` annotation, whose value is the project's handle. It is required for those kinds and ignored for the others.
+	Annotations *map[string]string `json:"annotations,omitempty"`
 	// The resource's handle.
 	Name string `json:"name"`
 	// Server-assigned UUID.
 	Uid *string `json:"uid,omitempty"`
 	// When the resource was created.
 	CreationTimestamp *time.Time `json:"creationTimestamp,omitempty"`
-	// When the resource last changed.
-	UpdateTimestamp *time.Time `json:"updateTimestamp,omitempty"`
-	// User ID of the creator, when known.
-	CreatedBy *string `json:"createdBy,omitempty"`
 }
 
 // NewDocumentMetadata instantiates a new DocumentMetadata object
@@ -48,6 +46,38 @@ func NewDocumentMetadata(name string) *DocumentMetadata {
 func NewDocumentMetadataWithDefaults() *DocumentMetadata {
 	this := DocumentMetadata{}
 	return &this
+}
+
+// GetAnnotations returns the Annotations field value if set, zero value otherwise.
+func (o *DocumentMetadata) GetAnnotations() map[string]string {
+	if o == nil || IsNil(o.Annotations) {
+		var ret map[string]string
+		return ret
+	}
+	return *o.Annotations
+}
+
+// GetAnnotationsOk returns a tuple with the Annotations field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *DocumentMetadata) GetAnnotationsOk() (*map[string]string, bool) {
+	if o == nil || IsNil(o.Annotations) {
+		return nil, false
+	}
+	return o.Annotations, true
+}
+
+// HasAnnotations returns a boolean if a field has been set.
+func (o *DocumentMetadata) HasAnnotations() bool {
+	if o != nil && !IsNil(o.Annotations) {
+		return true
+	}
+
+	return false
+}
+
+// SetAnnotations gets a reference to the given map[string]string and assigns it to the Annotations field.
+func (o *DocumentMetadata) SetAnnotations(v map[string]string) {
+	o.Annotations = &v
 }
 
 // GetName returns the Name field value
@@ -138,70 +168,6 @@ func (o *DocumentMetadata) SetCreationTimestamp(v time.Time) {
 	o.CreationTimestamp = &v
 }
 
-// GetUpdateTimestamp returns the UpdateTimestamp field value if set, zero value otherwise.
-func (o *DocumentMetadata) GetUpdateTimestamp() time.Time {
-	if o == nil || IsNil(o.UpdateTimestamp) {
-		var ret time.Time
-		return ret
-	}
-	return *o.UpdateTimestamp
-}
-
-// GetUpdateTimestampOk returns a tuple with the UpdateTimestamp field value if set, nil otherwise
-// and a boolean to check if the value has been set.
-func (o *DocumentMetadata) GetUpdateTimestampOk() (*time.Time, bool) {
-	if o == nil || IsNil(o.UpdateTimestamp) {
-		return nil, false
-	}
-	return o.UpdateTimestamp, true
-}
-
-// HasUpdateTimestamp returns a boolean if a field has been set.
-func (o *DocumentMetadata) HasUpdateTimestamp() bool {
-	if o != nil && !IsNil(o.UpdateTimestamp) {
-		return true
-	}
-
-	return false
-}
-
-// SetUpdateTimestamp gets a reference to the given time.Time and assigns it to the UpdateTimestamp field.
-func (o *DocumentMetadata) SetUpdateTimestamp(v time.Time) {
-	o.UpdateTimestamp = &v
-}
-
-// GetCreatedBy returns the CreatedBy field value if set, zero value otherwise.
-func (o *DocumentMetadata) GetCreatedBy() string {
-	if o == nil || IsNil(o.CreatedBy) {
-		var ret string
-		return ret
-	}
-	return *o.CreatedBy
-}
-
-// GetCreatedByOk returns a tuple with the CreatedBy field value if set, nil otherwise
-// and a boolean to check if the value has been set.
-func (o *DocumentMetadata) GetCreatedByOk() (*string, bool) {
-	if o == nil || IsNil(o.CreatedBy) {
-		return nil, false
-	}
-	return o.CreatedBy, true
-}
-
-// HasCreatedBy returns a boolean if a field has been set.
-func (o *DocumentMetadata) HasCreatedBy() bool {
-	if o != nil && !IsNil(o.CreatedBy) {
-		return true
-	}
-
-	return false
-}
-
-// SetCreatedBy gets a reference to the given string and assigns it to the CreatedBy field.
-func (o *DocumentMetadata) SetCreatedBy(v string) {
-	o.CreatedBy = &v
-}
-
 func (o DocumentMetadata) MarshalJSON() ([]byte, error) {
 	toSerialize, err := o.ToMap()
 	if err != nil {
@@ -212,18 +178,15 @@ func (o DocumentMetadata) MarshalJSON() ([]byte, error) {
 
 func (o DocumentMetadata) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
+	if !IsNil(o.Annotations) {
+		toSerialize["annotations"] = o.Annotations
+	}
 	toSerialize["name"] = o.Name
 	if !IsNil(o.Uid) {
 		toSerialize["uid"] = o.Uid
 	}
 	if !IsNil(o.CreationTimestamp) {
 		toSerialize["creationTimestamp"] = o.CreationTimestamp
-	}
-	if !IsNil(o.UpdateTimestamp) {
-		toSerialize["updateTimestamp"] = o.UpdateTimestamp
-	}
-	if !IsNil(o.CreatedBy) {
-		toSerialize["createdBy"] = o.CreatedBy
 	}
 	return toSerialize, nil
 }

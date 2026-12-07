@@ -222,7 +222,8 @@ func ensureFakeRecordsTable(t *testing.T) {
 		idType = "UUID"
 	}
 	fakeRecordsTable.Do(func() {
-		require.NoError(t, db.GetDB().Exec(`CREATE TABLE IF NOT EXISTS reconcile_fake_records (
+		// A table the server's login could not create: made as the admin.
+		require.NoError(t, dbtest.AdminDB(t).Exec(`CREATE TABLE IF NOT EXISTS reconcile_fake_records (
 			record_key TEXT PRIMARY KEY,
 			ou_id VARCHAR(255) NOT NULL,
 			artifact_uuid `+idType+` NOT NULL,

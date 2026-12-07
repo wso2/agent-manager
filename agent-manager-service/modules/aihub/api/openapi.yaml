@@ -162,6 +162,17 @@ paths:
     get:
       operationId: listWebhookSecrets
       summary: List the organization's webhook secrets, by id, with their versions (values masked)
+      description: >-
+        With `referenceId`, only the secrets created with that reference, such as the ones for one developer
+        portal; an empty list when there are none. A blank `referenceId` gets 400.
+      parameters:
+        - name: referenceId
+          in: query
+          required: false
+          description: The reference the secrets were created with, matched exactly (case-sensitive).
+          schema:
+            type: string
+            maxLength: 50
       responses:
         "200":
           description: OK
@@ -176,10 +187,8 @@ paths:
       summary: Create a webhook secret for a developer portal
       description: >-
         Creates a secret with its first version and returns its value, once (`secret`). Give it to the portal's
-        webhook subscriber for this organization. A delivery signed with it is for this organization only: its
-        `org.ref_id` must be this organization's id, or `orgRef` when given (the portal organization's control-plane
-        reference, such as the organization handle another control plane needs). 409 WEBHOOK_SECRET_EXISTS when the
-        id is taken.
+        webhook subscriber for this organization. A delivery signed with it is for this organization only: the
+        receiver finds the secret by the delivery's `secret_hash` and takes the organization from it. 409 WEBHOOK_SECRET_EXISTS when the id is taken.
       requestBody:
         required: true
         content:
@@ -341,20 +350,6 @@ components:
           type: string
           format: date-time
           readOnly: true
-        updateTimestamp:
-          type: string
-          format: date-time
-          readOnly: true
-        createdBy:
-          type: string
-          readOnly: true
-          description: Subject that created the plan; empty for a plan copied in from the developer portal.
-        origin:
-          type: string
-          readOnly: true
-          description: >-
-            Where the plan was made: `ai-control-plane` for a plan made here, or the name of the developer portal
-            that copied it in.
     SubscriptionPlanSpec:
       type: object
       required: [displayName]
@@ -403,6 +398,21 @@ components:
       description: Observed state, set by the server and ignored on input. `usage` is only in GET of one plan.
       required: [deprecated]
       properties:
+        createdBy:
+          type: string
+          readOnly: true
+          description: Subject that created the resource, when known.
+        updateTimestamp:
+          type: string
+          format: date-time
+          readOnly: true
+          description: When the resource last changed.
+        origin:
+          type: string
+          readOnly: true
+          description: >-
+            Where the plan was made: `ai-control-plane` for a plan made here, or the name of the developer portal
+            that copied it in.
         deprecated:
           type: boolean
           description: Whether the plan is deprecated (read only, kept for the subscriptions on it).
@@ -465,12 +475,19 @@ components:
           type: string
           description: Display name; the id when left out.
           maxLength: 255
-        orgRef:
+        type:
           type: string
           description: >-
-            The `org.ref_id` the portal sends, when it isn't this organization's id: the portal organization's
-            control-plane reference. This organization's id is always accepted too.
-          maxLength: 255
+            Who signs with the secret, stored as given (trimmed). `PORTAL` (a developer portal) when left out;
+            the receiver verifies deliveries with `PORTAL` secrets only.
+          maxLength: 20
+          default: PORTAL
+        referenceId:
+          type: string
+          description: >-
+            Optional. What the sender says the secret is for, such as the developer portal's id. Stored and returned;
+            never used to route a delivery. Secrets can be listed by it.
+          maxLength: 50
     WebhookSecretVersion:
       type: object
       required: [version, maskedSecret, hash, createdAt]
@@ -492,14 +509,18 @@ components:
           format: date-time
     WebhookSecret:
       type: object
-      required: [id, name, createdAt, updatedAt, versions]
+      required: [id, name, type, createdAt, updatedAt, versions]
       properties:
         id:
           type: string
         name:
           type: string
-        orgRef:
+        type:
           type: string
+          description: Who signs with the secret, as given when it was created; `PORTAL` by default.
+        referenceId:
+          type: string
+          description: The reference given when the secret was created; left out when none was.
         createdBy:
           type: string
         createdAt:

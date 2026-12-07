@@ -1,4 +1,4 @@
-.PHONY: help amp-release-dry-run tools setup setup-colima up-core down-core reset-core smoke smoke-core setup-console-local setup-console-local-force up down logs reset dev-up dev-down dev-restart dev-rebuild dev-logs dev-migrate thunder-restart thunder-reset teardown db-connect service-logs service-shell console-logs console stop-console gen-instrumentation-contract check-contract-drift e2e-test security-test security-test-static security-test-live
+.PHONY: help amp-release-dry-run tools setup setup-colima up-core down-core reset-core up-observability dev-up-observability smoke smoke-core smoke-observability observability-store-setup setup-console-local setup-console-local-force up down logs reset dev-up dev-down dev-restart dev-rebuild dev-logs thunder-restart thunder-reset teardown db-connect service-logs service-shell console-logs console stop-console gen-instrumentation-contract check-contract-drift e2e-test security-test security-test-static security-test-live
 
 # Default target
 help:
@@ -20,25 +20,28 @@ help:
 	@echo "  make reset                   - Stop the stack and delete all its data"
 	@echo "  make up-core                 - The same with the amp-core binary (no AI Gateway)"
 	@echo "  make down-core / reset-core  - Stop / delete the amp-core stack"
+	@echo "  make up-observability        - make up plus the observability data plane (bundled ClickHouse unless .env names yours)"
 	@echo "  make smoke / smoke-core      - Smoke-test the running amp / amp-core stack"
-	@echo "  DB=postgres                  - With up/dev-up/reset (and -core): use PostgreSQL instead of SQLite"
+	@echo "  make smoke-observability     - Smoke-test the observability stack (KEY_CHECKS=1: also the key refresher, ~9 min)"
+	@echo "  make observability-store-setup - Print the SQL that creates the observability logins on your own ClickHouse"
+	@echo "  STORE=own                    - With -observability: refuse to start without your own ClickHouse's URL in .env"
 	@echo ""
 	@echo "💻 Daily Development (API hot-reloads under air, console via vite):"
 	@echo "  make dev-up                  - Start the stack and the console dev server"
+	@echo "  make dev-up-observability    - make dev-up plus the observability data plane"
 	@echo "  make dev-down                - Stop the stack and the console"
 	@echo "  make dev-restart             - Restart the stack and the console"
 	@echo "  make dev-rebuild             - Rebuild images and restart"
 	@echo "  make dev-logs                - Tail stack logs"
 	@echo "  make console                 - Start (or restart) the console dev server on :3000 (BACKGROUND=true to detach)"
 	@echo "  make stop-console            - Stop the console dev server"
-	@echo "  make dev-migrate             - Run database migrations (air also migrates on every start)"
 	@echo ""
 	@echo "⚡ ThunderID:"
 	@echo "  make thunder-restart    - Restart ThunderID"
 	@echo "  make thunder-reset      - Wipe ThunderID data and bootstrap it again"
 	@echo ""
 	@echo "🗄️  Database:"
-	@echo "  make db-connect         - Open the database (SQLite, or PostgreSQL with DB=postgres)"
+	@echo "  make db-connect         - Open the SQLite database"
 	@echo ""
 	@echo "🔧 Service Debugging:"
 	@echo "  make service-logs       - View API logs"
@@ -74,20 +77,66 @@ include tools.mk
 # swaps the API image for a hot-reloading source build and leaves the console
 # to `make console`.
 STACK_DIR   := deployments/standalone
-# DB=postgres runs the postgres profile and points the API at it (SQLite otherwise).
 COMPOSE     := docker compose --project-directory $(STACK_DIR) -f $(STACK_DIR)/docker-compose.yml -f $(STACK_DIR)/docker-compose.build.yml
-ifeq ($(DB),postgres)
-export COMPOSE_PROFILES := postgres
-COMPOSE     += -f $(STACK_DIR)/docker-compose.postgres.yml
-endif
 DEV_COMPOSE := $(COMPOSE) -f $(STACK_DIR)/docker-compose.dev.yml
 # amp-core: the core binary without modules (no AI Gateway), as its own
 # Compose project so its data never mixes with the full stack's. It uses the
 # same ports, so run one of the two at a time.
 CORE_COMPOSE := $(COMPOSE) -f $(STACK_DIR)/docker-compose.core.yml -p amp-lite-core
-# The stop targets name every profile, so they also stop PostgreSQL from a
-# DB=postgres run.
-ALL_PROFILES := --profile postgres
+# The observability data plane (docker-compose.observability.yml, in the
+# observability profile, with docker-compose.observability-build.yml, which
+# builds its image from the checkout), with the bundled ClickHouse
+# (docker-compose.observability-clickhouse.yml, development only) unless .env
+# or the environment names your own ClickHouse. Only the -observability
+# targets start it. The dev overlay comes last so its images win.
+# The URL as Compose reads it: the environment wins over .env even when
+# empty, and .env may say `export NAME = value` or `NAME: value`.
+OBS_STORE_URL   := $(strip $(if $(filter undefined,$(origin MODULE_OBSERVABILITY_CLICKHOUSE_URL)),$(shell sed -n "s/^[[:space:]]*\(export[[:space:]][[:space:]]*\)\{0,1\}MODULE_OBSERVABILITY_CLICKHOUSE_URL[[:space:]]*[=:][[:space:]]*[\"']*\([^\"'[:space:]]*\).*/\2/p" $(STACK_DIR)/.env 2>/dev/null | tail -1),$(MODULE_OBSERVABILITY_CLICKHOUSE_URL)))
+OBS_PLANE_FILES := -f $(STACK_DIR)/docker-compose.observability.yml -f $(STACK_DIR)/docker-compose.observability-build.yml
+OBS_ALL_FILES   := $(OBS_PLANE_FILES) -f $(STACK_DIR)/docker-compose.observability-clickhouse.yml
+OBS_FILE        := $(if $(OBS_STORE_URL),$(OBS_PLANE_FILES),$(OBS_ALL_FILES))
+OBS_PROFILES    := --profile observability
+OBS_COMPOSE     := $(COMPOSE) $(OBS_FILE) $(OBS_PROFILES)
+DEV_OBS_COMPOSE := $(COMPOSE) $(OBS_FILE) -f $(STACK_DIR)/docker-compose.dev.yml $(OBS_PROFILES)
+# Refuses a STORE other than own or bundled (the default), and STORE=own
+# with no URL, in the targets that read it only.
+define check-store
+	@case "$(STORE)" in ""|bundled|own) ;; *) echo "❌ STORE must be own or bundled, not $(STORE)" >&2; exit 1 ;; esac
+	@if [ "$(STORE)" = own ] && [ -z "$(OBS_STORE_URL)" ]; then \
+		echo "❌ STORE=own needs your ClickHouse's URL: set MODULE_OBSERVABILITY_CLICKHOUSE_URL in $(STACK_DIR)/.env" >&2; exit 1; fi
+	@if [ "$(STORE)" = bundled ] && [ -n "$(OBS_STORE_URL)" ]; then \
+		echo "❌ STORE=bundled, but $(STACK_DIR)/.env or the environment names your own ClickHouse; unset MODULE_OBSERVABILITY_CLICKHOUSE_URL" >&2; exit 1; fi
+endef
+# amp-api's amp CLI: the release image's, and in dev the binary air builds,
+# run as the service's user.
+AMP_CLI     := amp
+DEV_AMP_CLI := su-exec 1000:1000 ./tmp/agent-manager-service
+# The stop targets name the observability profile, and the full stack's also
+# name its overlays, so they stop the observability data plane too.
+ALL_PROFILES := --profile observability
+
+# Starts amp-api, installs the observability module if it was never
+# installed (one that was disabled or uninstalled stays so), then starts the
+# rest, so the credential step finds the module active. A failed module list
+# stops make. $(1) is the compose command, $(2) amp-api's amp CLI.
+define up-observability
+	@$(1) up -d --build --wait --remove-orphans amp-api
+	@modules=$$($(1) exec -T amp-api $(2) module list) || { \
+		echo "❌ Listing amp-api's modules failed, so the observability module was not installed" >&2; exit 1; }; \
+	if printf '%s\n' "$$modules" | grep -Eq '^observability +[^ ]+ +available( |$$)'; then \
+		$(1) exec -T amp-api $(2) module install observability; \
+	fi
+	@$(1) up -d --build --wait --remove-orphans
+endef
+
+# Prints one line when the observability module is active but no
+# observability-query is connected. $(1) is the compose command, $(2)
+# amp-api's amp CLI, $(3) the target that runs one.
+define note-no-query
+	@if $(1) exec -T amp-api $(2) module health observability 2>/dev/null | grep -Eq '^observability +[a-z]+ +observability-query \(required\) +- '; then \
+		echo "ℹ️  The observability module is installed but no observability-query is connected, so no traces are read; make $(3) runs one"; \
+	fi
+endef
 
 # Complete setup
 setup: tools
@@ -99,18 +148,27 @@ setup: tools
 up:
 	@echo "🚀 Building images and starting AMP..."
 	@$(COMPOSE) up -d --build --wait --remove-orphans
+	$(call note-no-query,$(COMPOSE),$(AMP_CLI),up-observability)
 	@echo "✅ AMP is running"
 	@echo "   Console: http://localhost:9000 (sign in as admin; password: $(COMPOSE) exec amp-api amp secret show admin-password)"
 	@echo "   API:     http://localhost:9000/api/v1"
 
+up-observability:
+	$(check-store)
+	@echo "🚀 Building images and starting AMP with the observability data plane..."
+	$(call up-observability,$(OBS_COMPOSE),$(AMP_CLI))
+	@echo "✅ AMP is running with the observability data plane"
+	@echo "   Console: http://localhost:9000 (sign in as admin; password: $(COMPOSE) exec amp-api amp secret show admin-password)"
+	@echo "   API:     http://localhost:9000/api/v1"
+
 down:
-	@$(COMPOSE) $(ALL_PROFILES) down
+	@$(COMPOSE) $(OBS_ALL_FILES) $(ALL_PROFILES) down
 
 logs:
 	@$(COMPOSE) logs -f
 
 reset:
-	@$(COMPOSE) $(ALL_PROFILES) down -v
+	@$(COMPOSE) $(OBS_ALL_FILES) $(ALL_PROFILES) down -v
 
 up-core:
 	@echo "🚀 Building the amp-core image and starting AMP core (no AI Gateway)..."
@@ -130,6 +188,19 @@ smoke:
 
 smoke-core:
 	@$(STACK_DIR)/scripts/smoke.sh amp-core
+
+# Against `make up-observability`; KEY_CHECKS=1 also checks the key refresher
+# (about 9 minutes; it stops and recreates amp-api).
+smoke-observability:
+	@$(STACK_DIR)/scripts/smoke-observability.sh $(if $(KEY_CHECKS),--key-checks)
+
+# Prints the SQL observability-init writes for your own ClickHouse: the
+# observability logins with password hashes only. Apply it once as that
+# ClickHouse's admin.
+observability-store-setup:
+	$(check-store)
+	@$(OBS_COMPOSE) run --rm observability-init >/dev/null
+	@$(OBS_COMPOSE) run --rm --entrypoint cat observability-init /out/store/setup.sql
 
 # Setup individual components
 setup-colima:
@@ -163,14 +234,24 @@ setup-console-local-force:
 dev-up:
 	@echo "🚀 Starting Agent Manager (dev)..."
 	@$(DEV_COMPOSE) up -d --build --wait --remove-orphans
+	$(call note-no-query,$(DEV_COMPOSE),$(DEV_AMP_CLI),dev-up-observability)
 	@$(MAKE) console BACKGROUND=true
 	@echo "✅ Platform is running!"
 	@echo "   Console: http://localhost:3000 (sign in as admin; password: $(DEV_COMPOSE) exec amp-api cat /var/lib/agent-manager/secrets/admin-password)"
 	@echo "   API:     http://localhost:9000"
 
+dev-up-observability:
+	$(check-store)
+	@echo "🚀 Starting Agent Manager (dev) with the observability data plane..."
+	$(call up-observability,$(DEV_OBS_COMPOSE),$(DEV_AMP_CLI))
+	@$(MAKE) console BACKGROUND=true
+	@echo "✅ Platform is running with the observability data plane!"
+	@echo "   Console: http://localhost:3000 (sign in as admin; password: $(DEV_COMPOSE) exec amp-api cat /var/lib/agent-manager/secrets/admin-password)"
+	@echo "   API:     http://localhost:9000"
+
 dev-down:
 	@echo "🛑 Stopping Agent Manager..."
-	@$(DEV_COMPOSE) $(ALL_PROFILES) down
+	@$(DEV_COMPOSE) $(OBS_ALL_FILES) $(ALL_PROFILES) down
 	@$(MAKE) stop-console
 	@echo "✅ Platform stopped"
 
@@ -182,16 +263,13 @@ dev-restart:
 
 dev-rebuild:
 	@echo "🧹 Stopping services..."
-	@$(DEV_COMPOSE) $(ALL_PROFILES) down
+	@$(DEV_COMPOSE) $(OBS_ALL_FILES) $(ALL_PROFILES) down
 	@echo "🔨 Rebuilding Docker images..."
 	@$(DEV_COMPOSE) build --no-cache
 	@$(MAKE) dev-up
 
 dev-logs:
 	@$(DEV_COMPOSE) logs -f
-
-dev-migrate:
-	@cd agent-manager-service && make dev-migrate
 
 # ThunderID
 thunder-restart:
@@ -216,11 +294,7 @@ stop-console:
 
 # Database commands
 db-connect:
-ifeq ($(DB),postgres)
-	@$(COMPOSE) exec postgres sh -c 'psql -U "$$POSTGRES_USER" "$$POSTGRES_DB"'
-else
 	@$(COMPOSE) exec amp-api sqlite3 /var/lib/agent-manager/agent-manager.db
-endif
 
 # Service debugging
 service-logs:
@@ -360,4 +434,4 @@ security-test-live:
 # Cleanup
 teardown:
 	@$(MAKE) stop-console
-	@$(DEV_COMPOSE) $(ALL_PROFILES) down -v
+	@$(DEV_COMPOSE) $(OBS_ALL_FILES) $(ALL_PROFILES) down -v

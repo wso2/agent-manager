@@ -36,10 +36,11 @@ import (
 
 var _ = Describe("MCP Proxy Lifecycle", Label("mcp-proxy"), Ordered, func() {
 	var (
-		suffix      string
-		proxyID     string
-		gatewayUUID string
-		envUUID     string
+		suffix        string
+		proxyID       string
+		gatewayUUID   string
+		gatewayHandle string
+		envUUID       string
 	)
 
 	BeforeAll(func() {
@@ -48,7 +49,7 @@ var _ = Describe("MCP Proxy Lifecycle", Label("mcp-proxy"), Ordered, func() {
 	})
 
 	It("should have a running AI gateway", func() {
-		gatewayUUID, envUUID = gateway.WaitForActiveGatewayForEnvWithEnvUUID(Client, Cfg.DefaultOrg, Cfg.DefaultEnv, 3*time.Minute)
+		gatewayUUID, gatewayHandle, envUUID = gateway.WaitForActiveGatewayRef(Client, Cfg.DefaultOrg, Cfg.DefaultEnv, 3*time.Minute)
 		Expect(gatewayUUID).NotTo(BeEmpty())
 		Expect(envUUID).NotTo(BeEmpty(), "expected an environment UUID for %s", Cfg.DefaultEnv)
 	})
@@ -73,7 +74,7 @@ var _ = Describe("MCP Proxy Lifecycle", Label("mcp-proxy"), Ordered, func() {
 				Version:     "v1.0",
 				Context:     &ctx,
 				// The proxy carries a single endpoint whose upstream + security define the
-				// deployable definition; it is deployed to DefaultEnv's gateway.
+				// deployable definition; it is deployed to DefaultEnv's gateway, named by UUID.
 				Endpoints: []framework.MCPProxyEndpoint{
 					{
 						ID:       "primary",
@@ -86,9 +87,7 @@ var _ = Describe("MCP Proxy Lifecycle", Label("mcp-proxy"), Ordered, func() {
 								In:      "header",
 							},
 						},
-						Environments: []framework.MCPEndpointEnvironment{
-							{EnvironmentUUID: envUUID},
-						},
+						Gateways: []string{gatewayHandle},
 					},
 				},
 			})
@@ -107,11 +106,13 @@ var _ = Describe("MCP Proxy Lifecycle", Label("mcp-proxy"), Ordered, func() {
 		Expect(endpoint.Upstream.Main.URL).NotTo(BeNil())
 		Expect(*endpoint.Upstream.Main.URL).To(Equal(framework.TestMCPServerURL))
 
-		envUUIDs := make([]string, 0, len(endpoint.Environments))
-		for _, e := range endpoint.Environments {
-			envUUIDs = append(envUUIDs, e.EnvironmentUUID)
+		Expect(endpoint.Gateways).To(ContainElement(gatewayHandle), "expected the endpoint deployed to %s, by handle", gatewayHandle)
+		Expect(proxy.Status).NotTo(BeNil(), "expected the placement in status")
+		placed := map[string]string{}
+		for _, g := range proxy.Status.Gateways {
+			placed[g.GatewayID] = g.Endpoint
 		}
-		Expect(envUUIDs).To(ContainElement(envUUID), "expected the endpoint deployed to %s", envUUID)
+		Expect(placed).To(HaveKeyWithValue(gatewayUUID, "primary"), "expected status to place the endpoint on %s", gatewayUUID)
 	})
 
 	It("should list the MCP proxy", func() {

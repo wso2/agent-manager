@@ -20,17 +20,32 @@
 // the page components: they are reached only through the dynamic import() in
 // `load`, which keeps them in their own chunk.
 import type { ComponentType } from "react";
-import { Workflow } from "@wso2/oxygen-ui-icons-react";
+import { Activity, Workflow } from "@wso2/oxygen-ui-icons-react";
 import {
   absoluteRouteMap,
   PLUGIN_API_VERSION,
   PLUGIN_MOUNT_POINTS,
+  type PluginActivationState,
   type PluginManifest,
 } from "@agent-management-platform/types";
+import { useUIManifest } from "@agent-management-platform/api-client";
+import { comingSoon } from "@agent-management-platform/views";
 
+const orgNav = absoluteRouteMap.children.org.children;
 const observability =
   absoluteRouteMap.children.org.children.projects.children.agents.children
     .environment.children.observability;
+
+/**
+ * Whether the server's observability module is active: it serves the trace
+ * endpoint and the read tokens every contribution here needs. The UI module
+ * can be on without it.
+ */
+export function useObservabilityModule(): PluginActivationState {
+  const { data, isLoading } = useUIManifest();
+  if (isLoading) return undefined;
+  return data?.modules.some((m) => m.name === "observability") ?? false;
+}
 
 export const tracesPlugin: PluginManifest = {
   id: "traces",
@@ -38,18 +53,53 @@ export const tracesPlugin: PluginManifest = {
   apiVersion: PLUGIN_API_VERSION,
   contributions: [
     {
+      // No org-wide Traces page yet: a "Coming soon" page behind a locked menu item.
+      // While this plugin is off, the item instead says what to turn on.
+      type: "route",
+      id: "org-coming-soon-page",
+      placeholder: true,
+      level: "org",
+      path: orgNav.traces.path,
+      // Imported statically: the shell already loads the views library, and a dynamic
+      // import() of that whole library splits it into chunks that load in a cycle.
+      load: () => Promise.resolve({ default: comingSoon("Traces") }),
+    },
+    {
+      type: "nav-item",
+      id: "org-coming-soon-nav",
+      placeholder: true,
+      level: "org",
+      section: "observability",
+      order: 20,
+      label: "Traces",
+      icon: Activity,
+      route: orgNav.traces,
+      locked: true,
+    },
+    {
       // Agent overview, per environment: recent traces and latency.
       type: "panel",
       id: "overview-observability",
       mountPoint: PLUGIN_MOUNT_POINTS.agentOverviewEnvironment,
       order: 70,
+      useActivation: useObservabilityModule,
       load: () => import("./index").then((m) => ({ default: m.EnvObservabilitySection as ComponentType })),
+    },
+    {
+      // Set up agent drawer, after the key: how to send traces with it.
+      type: "panel",
+      id: "setup-agent-steps",
+      mountPoint: PLUGIN_MOUNT_POINTS.setupAgentSteps,
+      order: 10,
+      useActivation: useObservabilityModule,
+      load: () => import("./index").then((m) => ({ default: m.SetupAgentStepsPanel as ComponentType })),
     },
     {
       type: "route",
       id: "page",
       level: "agent",
       path: observability.children.traces.path,
+      useActivation: useObservabilityModule,
       load: () =>
         import("./Traces.Component").then((m) => ({ default: m.TracesComponent })),
     },
@@ -61,6 +111,7 @@ export const tracesPlugin: PluginManifest = {
       label: "Traces",
       icon: Workflow,
       route: observability.children.traces,
+      useActivation: useObservabilityModule,
     },
   ],
 };

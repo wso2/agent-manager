@@ -1,0 +1,91 @@
+# The OTel collector's configuration, written by `amp-observability init`
+# from the data plane's settings. The collector mounts its folder
+# at /etc/otelcol-contrib, where its image reads config.yaml.
+#
+# Agents send spans over OTLP/HTTP with their agent key as a bearer token.
+# The collector checks the key itself and takes each span's identity only
+# from the key's claims.
+extensions:
+  health_check:
+    endpoint: 0.0.0.0:13133
+  oidc:
+    # One entry per issuer.
+    providers:
+      # Agent keys: the issuer must match exactly, expired keys are refused,
+      # and the audience is not checked (agent keys name none). The keys are
+      # Agent Manager's public keys from the file the key refresher replaces
+      # every 5 minutes; the collector reloads it when it changes, keeps the
+      # last good keys if it is bad, and never fetches keys itself, so a token
+      # signed by any other key is refused at once. An agent key is accepted
+      # until it expires.
+      - issuer_url: {{ q .AgentKeyIssuer }}
+        public_keys_file: {{ q keysFile }}
+        ignore_audience: true
+
+receivers:
+  otlp:
+    protocols:
+      http:
+        endpoint: 0.0.0.0:4318
+        auth:
+          authenticator: oidc
+        # Request headers, the key among them, never reach the pipeline.
+        include_metadata: false
+        max_request_body_size: 20971520
+
+processors:
+{{- /* The labels the collector sets, each from the verified agent key's claim
+       beside it. Drop-identity deletes exactly these. */}}
+{{- $identity := labelClaims
+      "agent-manager/org-id" "org_id"
+      "agent-manager/project-uid" "project_uid"
+      "agent-manager/agent-uid" "component_uid"
+      "agent-manager/environment-uid" "environment_uid"
+      "agent-manager/organization" "organization"
+      "agent-manager/project" "project"
+      "agent-manager/agent" "agent" }}
+  # Delete the labels set below wherever the sender set them, on the resource
+  # and on each span, log record or data point. Other agent-manager/*
+  # attributes, such as agent-manager/agent-version, pass through.
+  resource/drop-identity:
+    attributes:
+{{- range $identity }}
+      - key: {{ q .Label }}
+        action: delete
+{{- end }}
+  attributes/drop-identity:
+    actions:
+{{- range $identity }}
+      - key: {{ q .Label }}
+        action: delete
+{{- end }}
+  # Sets the identity from the verified agent key's claims; a claim the key
+  # lacks is left unset.
+  resource/agent-key-identity:
+    attributes:
+{{- range $identity }}
+      - key: {{ q .Label }}
+        from_context: {{ q (print "auth.claims." .Claim) }}
+        action: upsert
+{{- end }}
+  # Drops spans with no org, project or agent; the environment is optional.
+  filter/no-identity:
+    error_mode: propagate
+    traces:
+      resource:
+        - attributes["agent-manager/org-id"] == nil or attributes["agent-manager/org-id"] == ""
+        - attributes["agent-manager/project-uid"] == nil or attributes["agent-manager/project-uid"] == ""
+        - attributes["agent-manager/agent-uid"] == nil or attributes["agent-manager/agent-uid"] == ""
+  # Last: a batch no longer carries the request's key.
+  batch: {}
+
+exporters:
+  {{ .Store.Exporter.ID }}:
+{{ indent 4 .Store.Exporter.Config }}
+service:
+  extensions: [health_check, oidc]
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [resource/drop-identity, attributes/drop-identity, resource/agent-key-identity, filter/no-identity, batch]
+      exporters: [{{ .Store.Exporter.ID }}]

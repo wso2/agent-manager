@@ -33,6 +33,7 @@ import {
 import { Clock } from "@wso2/oxygen-ui-icons-react";
 import { isValid } from "date-fns";
 import { TraceListTimeRange } from "@agent-management-platform/types";
+import { MAX_CUSTOM_RANGE_MS, customTimeRangeError } from "./customTimeRange";
 
 /** Relative ranges offered on the logs, metrics and traces pages. */
 export const TIME_RANGE_OPTIONS = [
@@ -55,7 +56,6 @@ export const MONITOR_TIME_RANGE_OPTIONS = [
 
 const CUSTOM_VALUE = "__custom__";
 const isValidDate = (d: Date | null): d is Date => isValid(d);
-const MAX_RANGE_MS = 14 * 24 * 60 * 60 * 1000;
 
 const fmtLabel = (iso: string) =>
     new Date(iso).toLocaleString(undefined, {
@@ -99,15 +99,9 @@ export const TimeRangeSelector: React.FC<TimeRangeSelectorProps> = ({
     };
 
     const now = new Date();
-    const minStart = new Date(now.getTime() - MAX_RANGE_MS);
+    const minStart = new Date(now.getTime() - MAX_CUSTOM_RANGE_MS);
 
-    const isApplyDisabled =
-        !isValidDate(draftStart) ||
-        !isValidDate(draftEnd) ||
-        draftStart < minStart ||
-        draftEnd > now ||
-        draftStart >= draftEnd ||
-        draftEnd.getTime() - draftStart.getTime() > MAX_RANGE_MS;
+    const isApplyDisabled = !!customTimeRangeError(draftStart, draftEnd, now);
 
     const handleApply = () => {
         if (isApplyDisabled) return;

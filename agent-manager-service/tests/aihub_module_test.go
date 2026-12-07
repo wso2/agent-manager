@@ -40,6 +40,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/config"
 	"github.com/wso2/agent-manager/agent-manager-service/coreext"
 	"github.com/wso2/agent-manager/agent-manager-service/db"
+	"github.com/wso2/agent-manager/agent-manager-service/db/dbtest"
 	"github.com/wso2/agent-manager/agent-manager-service/internal/modhost"
 	"github.com/wso2/agent-manager/agent-manager-service/middleware/jwtassertion"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
@@ -200,10 +201,10 @@ func newPlansWorld(t *testing.T) plansWorld {
 	ctx, cancel := context.WithCancel(context.Background())
 	database := db.DB(context.Background())
 	gateways := &planGateways{}
-	host := modhost.NewWith(database, config.GetConfig().Database.Driver, slog.New(slog.DiscardHandler),
-		[]modkit.Module{aihub.Module(), planGatewayModule{gateways: gateways}})
+	mods := []modkit.Module{aihub.Module(), planGatewayModule{gateways: gateways}}
+	host := modhost.NewWith(database, config.GetConfig().Database.Driver, slog.New(slog.DiscardHandler), mods)
 	host.PollInterval = 50 * time.Millisecond
-	_, err := host.Migrate(ctx)
+	_, err := modhost.NewWith(dbtest.AdminDB(t), config.GetConfig().Database.Driver, slog.New(slog.DiscardHandler), mods).Migrate(ctx)
 	require.NoError(t, err)
 
 	params := func(auth jwtassertion.Middleware) *wiring.AppParams {
@@ -293,10 +294,7 @@ func (p *planBody) UnmarshalJSON(b []byte) error {
 		Metadata   struct {
 			Name              string     `json:"name"`
 			UID               string     `json:"uid"`
-			CreatedBy         string     `json:"createdBy"`
 			CreationTimestamp *time.Time `json:"creationTimestamp"`
-			UpdateTimestamp   *time.Time `json:"updateTimestamp"`
-			Origin            string     `json:"origin"`
 		} `json:"metadata"`
 		Spec struct {
 			DisplayName string            `json:"displayName"`
@@ -306,6 +304,9 @@ func (p *planBody) UnmarshalJSON(b []byte) error {
 			ExpiryTime  *time.Time        `json:"expiryTime"`
 		} `json:"spec"`
 		Status *struct {
+			CreatedBy            string     `json:"createdBy"`
+			UpdateTimestamp      *time.Time `json:"updateTimestamp"`
+			Origin               string     `json:"origin"`
 			Usage                *planUsage `json:"usage"`
 			Deprecated           bool       `json:"deprecated"`
 			DeprecationTimestamp *time.Time `json:"deprecationTimestamp"`
@@ -314,14 +315,19 @@ func (p *planBody) UnmarshalJSON(b []byte) error {
 	if err := json.Unmarshal(b, &doc); err != nil {
 		return err
 	}
+	var createdBy string
+	var updatedAt *time.Time
+	if doc.Status != nil {
+		createdBy, updatedAt = doc.Status.CreatedBy, doc.Status.UpdateTimestamp
+	}
 	*p = planBody{
 		APIVersion: doc.APIVersion, Kind: doc.Kind, ID: doc.Metadata.Name, UID: doc.Metadata.UID,
 		DisplayName: doc.Spec.DisplayName, Description: doc.Spec.Description, Conditions: doc.Spec.Conditions,
-		ExpiryTime: doc.Spec.ExpiryTime, Status: doc.Spec.Status, CreatedBy: doc.Metadata.CreatedBy,
-		CreatedAt: doc.Metadata.CreationTimestamp, UpdatedAt: doc.Metadata.UpdateTimestamp,
-		Origin: doc.Metadata.Origin,
+		ExpiryTime: doc.Spec.ExpiryTime, Status: doc.Spec.Status, CreatedBy: createdBy,
+		CreatedAt: doc.Metadata.CreationTimestamp, UpdatedAt: updatedAt,
 	}
 	if doc.Status != nil {
+		p.Origin = doc.Status.Origin
 		p.Usage, p.Deprecated, p.DeprecatedAt = doc.Status.Usage, doc.Status.Deprecated, doc.Status.DeprecationTimestamp
 	}
 	return nil
@@ -763,20 +769,28 @@ func TestSubscriptionPlanWebhook(t *testing.T) {
 		assert.Equal(t, "MCP Gold+", decodeAs[planBody](t, got).DisplayName)
 	})
 
-	t.Run("refused alike: bad signature, stale signature, unknown org, org by handle, unknown event", func(t *testing.T) {
+	t.Run("refused alike: bad signature, stale signature, unknown event", func(t *testing.T) {
 		bad := delivery(t, w.org, "subscription_plan.created", mcpPlan, now, now)
 		bad.Header.Set(aihub.DefaultWebhookSignatureHeader, aihub.Sign("wrong-secret", []byte("x"), now))
 		stale := delivery(t, w.org, "subscription_plan.created", mcpPlan, now, now.Add(-10*time.Minute))
-		unknownOrg := delivery(t, uuid.NewString(), "subscription_plan.created", mcpPlan, now, now)
-		byHandle := delivery(t, w.handle, "subscription_plan.created", mcpPlan, now, now)
 		unknownEvent := delivery(t, w.org, "meter.created", map[string]any{"handle": "m"}, now, now)
 		for name, req := range map[string]*http.Request{
-			"bad signature": bad, "stale signature": stale, "unknown org": unknownOrg, "org by its handle": byHandle,
-			"unknown event": unknownEvent,
+			"bad signature": bad, "stale signature": stale, "unknown event": unknownEvent,
 		} {
 			code, body := send(t, w.internal, req)
 			assert.Equal(t, http.StatusUnauthorized, code, name)
 			assert.JSONEq(t, `{"status":"error","code":"UNAUTHORIZED","message":"Invalid or expired credentials."}`, body, name)
+		}
+	})
+
+	t.Run("the secret decides the organization: org.ref_id naming another id or a handle is ignored", func(t *testing.T) {
+		for name, ref := range map[string]string{"unknown-id": uuid.NewString(), "handle": w.handle} {
+			handle := "ref-ignored-" + name
+			code, body := send(t, w.internal, delivery(t, ref, "subscription_plan.created",
+				map[string]any{"handle": handle, "display_name": "Ref ignored"}, now, now))
+			require.Equal(t, http.StatusOK, code, name+": "+body)
+			code, got := w.call(t, w.full, http.MethodGet, plansPath+"/"+handle, nil)
+			assert.Equal(t, http.StatusOK, code, name+": the secret's organization got it: "+string(got))
 		}
 	})
 

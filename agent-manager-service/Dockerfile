@@ -68,8 +68,11 @@ RUN apk add --no-cache 'ca-certificates>=20261020' 'ca-certificates-bundle>=2026
 # Create a non-root user/group (UID:GID = 1000:1000)
 RUN addgroup -g 1000 app && adduser -D -u 1000 -G app app
 
-# Create directories for keys, certificates and the SQLite database
-RUN mkdir -p /app/keys /app/data/certs /var/lib/agent-manager && chown -R 1000:1000 /app /var/lib/agent-manager
+# Create directories for keys, certificates and the SQLite database, and the
+# mount point of the workload credential's volume, so a new volume there is
+# 1000's too
+RUN mkdir -p /app/keys /app/data/certs /var/lib/agent-manager /amp/credential && \
+    chown -R 1000:1000 /app /var/lib/agent-manager /amp
 
 # Copy binary with ownership set
 COPY --from=builder --chown=1000:1000 /go/bin/agent-manager-service /go/bin/agent-manager-service

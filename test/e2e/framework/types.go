@@ -167,11 +167,31 @@ type AgentDocument struct {
 	Status     *AgentStatus  `json:"status,omitempty"`
 }
 
+// AnnotationProjectID is the annotation that names the project a project-scoped document lives in.
+const AnnotationProjectID = "ai-control-plane.choreolabs.com/project-id"
+
+// AnnotationAgent is the annotation that names the agent an agent-scoped document (AgentModelConfig,
+// AgentMcpConfig) belongs to. Its value is the agent's handle, and it must match the agent in the request path.
+const AnnotationAgent = "ai-control-plane.choreolabs.com/agent"
+
+// projectAnnotations returns the annotations that place a document in project.
+func projectAnnotations(project string) map[string]string {
+	return map[string]string{AnnotationProjectID: project}
+}
+
+// agentAnnotations returns the annotations that place a document in project under agent.
+func agentAnnotations(project, agent string) map[string]string {
+	return map[string]string{AnnotationProjectID: project, AnnotationAgent: agent}
+}
+
+// Project is the project the agent document lives in.
+func (m AgentMetadata) Project() string { return m.Annotations[AnnotationProjectID] }
+
 type AgentMetadata struct {
-	Name              string     `json:"name"`
-	Project           string     `json:"project"`
-	UID               string     `json:"uid,omitempty"`
-	CreationTimestamp *time.Time `json:"creationTimestamp,omitempty"`
+	Name              string            `json:"name"`
+	Annotations       map[string]string `json:"annotations,omitempty"`
+	UID               string            `json:"uid,omitempty"`
+	CreationTimestamp *time.Time        `json:"creationTimestamp,omitempty"`
 }
 
 type AgentSpec struct {
@@ -202,7 +222,7 @@ func (r CreateAgentRequest) Document(project string) AgentDocument {
 	return AgentDocument{
 		APIVersion: AgentDocumentAPIVersion,
 		Kind:       "Agent",
-		Metadata:   AgentMetadata{Name: r.Name, Project: project},
+		Metadata:   AgentMetadata{Name: r.Name, Annotations: projectAnnotations(project)},
 		Spec: AgentSpec{
 			DisplayName:  r.DisplayName,
 			Description:  r.Description,
@@ -539,10 +559,13 @@ type LLMProviderListResponse struct {
 const LLMProxyKind = "LlmProxy"
 
 type LLMProxyMetadata struct {
-	Name    string `json:"name"`
-	Project string `json:"project"`
-	UID     string `json:"uid,omitempty"`
+	Name        string            `json:"name"`
+	Annotations map[string]string `json:"annotations,omitempty"`
+	UID         string            `json:"uid,omitempty"`
 }
+
+// Project is the project the proxy document lives in.
+func (m LLMProxyMetadata) Project() string { return m.Annotations[AnnotationProjectID] }
 
 type LLMProxySpec struct {
 	Provider    string      `json:"provider"`
@@ -569,7 +592,7 @@ type LLMProxyDocument struct {
 func NewLLMProxyDocument(project, name, provider string, gateways ...string) LLMProxyDocument {
 	return LLMProxyDocument{
 		APIVersion: LLMProviderAPIVersion, Kind: LLMProxyKind,
-		Metadata: LLMProxyMetadata{Name: name, Project: project},
+		Metadata: LLMProxyMetadata{Name: name, Annotations: projectAnnotations(project)},
 		Spec:     LLMProxySpec{Provider: provider, Version: "v1.0", Context: "/" + name, Gateways: gateways},
 	}
 }
@@ -600,28 +623,34 @@ type MCPProxyCapabilities struct {
 	Resources []map[string]any `json:"resources,omitempty"`
 }
 
-// MCPEndpointEnvironment is one endpoint→environment binding on an MCP proxy. On write only
-// EnvironmentUUID is honoured (the endpoint is deployed to that env); on read DeploymentStatus
-// reports the per-environment status ("Deployed"/"Undeployed"). Within one proxy an environment
-// maps to at most one endpoint.
-type MCPEndpointEnvironment struct {
-	EnvironmentUUID  string `json:"environmentUuid"`
-	DeploymentStatus string `json:"deploymentStatus,omitempty"`
-	// GatewayID picks the gateway when the environment has more than one egress gateway.
-	GatewayID string `json:"gatewayId,omitempty"`
+// MCPGatewayPlacement is one gateway an MCP proxy endpoint is placed on, as the document's
+// status reports it.
+type MCPGatewayPlacement struct {
+	GatewayID   string `json:"gatewayId"`
+	GatewayName string `json:"gatewayName,omitempty"`
+	Status      string `json:"status"`
+	Endpoint    string `json:"endpoint,omitempty"`
+	Vhost       string `json:"vhost,omitempty"`
+}
+
+// MCPProxyStatus is the server-reported state of an MCP proxy: where each endpoint is placed.
+type MCPProxyStatus struct {
+	CreatedBy string                `json:"createdBy,omitempty"`
+	Gateways  []MCPGatewayPlacement `json:"gateways,omitempty"`
 }
 
 // MCPProxyEndpoint is one deployable endpoint of an MCP proxy. It carries the upstream
 // (URL + auth under Upstream.Main), policies, capabilities, security, and tool-scope bindings,
-// and is deployed to one or more environments. ID is unique within the parent proxy.
+// and is deployed to the gateways it lists; the server derives each gateway's environment. ID is
+// unique within the parent proxy, and a gateway carries one endpoint of a proxy.
 type MCPProxyEndpoint struct {
-	ID           string                   `json:"id"`
-	Name         string                   `json:"name,omitempty"`
-	Upstream     UpstreamConfig           `json:"upstream"`
-	Policies     []MCPPolicy              `json:"policies,omitempty"`
-	Capabilities *MCPProxyCapabilities    `json:"capabilities,omitempty"`
-	Security     *SecurityConfig          `json:"security,omitempty"`
-	Environments []MCPEndpointEnvironment `json:"environments,omitempty"`
+	ID           string                `json:"id"`
+	Name         string                `json:"name,omitempty"`
+	Upstream     UpstreamConfig        `json:"upstream"`
+	Policies     []MCPPolicy           `json:"policies,omitempty"`
+	Capabilities *MCPProxyCapabilities `json:"capabilities,omitempty"`
+	Security     *SecurityConfig       `json:"security,omitempty"`
+	Gateways     []string              `json:"gateways,omitempty"`
 }
 
 // MCPProxyAPIVersion, MCPProxyKind and MCPProxyScopeKind identify MCP proxy documents.
@@ -632,7 +661,7 @@ const (
 )
 
 // MCPProxySpec is the desired state of an MCP proxy. The deployable configuration lives on
-// each endpoint; the proxy itself deploys nothing, so there is no status block.
+// each endpoint; where each endpoint is placed is reported in the document's status.
 type MCPProxySpec struct {
 	DisplayName    string  `json:"displayName"`
 	Description    *string `json:"description,omitempty"`
@@ -642,7 +671,7 @@ type MCPProxySpec struct {
 	McpSpecVersion *string `json:"mcpSpecVersion,omitempty"`
 	InCatalog      bool    `json:"inCatalog,omitempty"`
 	// Endpoints are the deployable endpoint definitions. Each endpoint is deployed to the
-	// environments listed in its Environments block on create/update.
+	// gateways listed in its Gateways block on create/update.
 	Endpoints   []MCPProxyEndpoint `json:"endpoints,omitempty"`
 	ProjectName *string            `json:"projectName,omitempty"`
 	// SubscriptionPlans are the handles of the plans the proxy offers (needs the ai-hub module).
@@ -654,6 +683,7 @@ type MCPProxyDocument struct {
 	Kind       string           `json:"kind"`
 	Metadata   DocumentMetadata `json:"metadata"`
 	Spec       MCPProxySpec     `json:"spec"`
+	Status     *MCPProxyStatus  `json:"status,omitempty"`
 }
 
 // MCPProxyListResponse is the collection payload. List rows are sparsely populated: they
@@ -901,20 +931,20 @@ type AgentConfigListResponse struct {
 	List  []AgentConfigDocument `json:"list"`
 }
 
-// NewModelConfigDocument returns a model configuration binding the agent to an LLM provider.
-func NewModelConfigDocument(project, name, provider string) AgentConfigDocument {
+// NewModelConfigDocument returns a model configuration binding agent to an LLM provider.
+func NewModelConfigDocument(project, agent, name, provider string) AgentConfigDocument {
 	return AgentConfigDocument{
 		APIVersion: AgentDocumentAPIVersion, Kind: "AgentModelConfig",
-		Metadata: AgentMetadata{Name: name, Project: project},
+		Metadata: AgentMetadata{Name: name, Annotations: agentAnnotations(project, agent)},
 		Spec:     AgentConfigSpec{ProviderName: provider},
 	}
 }
 
-// NewMCPConfigDocument returns an MCP configuration binding the agent to an MCP proxy.
-func NewMCPConfigDocument(project, name, proxy string) AgentConfigDocument {
+// NewMCPConfigDocument returns an MCP configuration binding agent to an MCP proxy.
+func NewMCPConfigDocument(project, agent, name, proxy string) AgentConfigDocument {
 	return AgentConfigDocument{
 		APIVersion: AgentDocumentAPIVersion, Kind: "AgentMcpConfig",
-		Metadata: AgentMetadata{Name: name, Project: project},
+		Metadata: AgentMetadata{Name: name, Annotations: agentAnnotations(project, agent)},
 		Spec:     AgentConfigSpec{ProxyName: proxy},
 	}
 }
@@ -1198,7 +1228,6 @@ func (p *SubscriptionPlanResponse) UnmarshalJSON(b []byte) error {
 			Name              string `json:"name"`
 			UID               string `json:"uid"`
 			CreationTimestamp string `json:"creationTimestamp"`
-			UpdateTimestamp   string `json:"updateTimestamp"`
 			Origin            string `json:"origin"`
 		} `json:"metadata"`
 		Spec struct {
@@ -1208,8 +1237,9 @@ func (p *SubscriptionPlanResponse) UnmarshalJSON(b []byte) error {
 			Conditions  []PlanCondition `json:"conditions"`
 		} `json:"spec"`
 		Status *struct {
-			Usage      *SubscriptionPlanUsage `json:"usage"`
-			Deprecated bool                   `json:"deprecated"`
+			UpdateTimestamp string                 `json:"updateTimestamp"`
+			Usage           *SubscriptionPlanUsage `json:"usage"`
+			Deprecated      bool                   `json:"deprecated"`
 		} `json:"status"`
 	}
 	if err := json.Unmarshal(b, &doc); err != nil {
@@ -1218,10 +1248,11 @@ func (p *SubscriptionPlanResponse) UnmarshalJSON(b []byte) error {
 	*p = SubscriptionPlanResponse{
 		APIVersion: doc.APIVersion, Kind: doc.Kind, ID: doc.Metadata.Name, UID: doc.Metadata.UID,
 		DisplayName: doc.Spec.DisplayName, Description: doc.Spec.Description, Status: doc.Spec.Status,
-		Conditions: doc.Spec.Conditions, CreatedAt: doc.Metadata.CreationTimestamp, UpdatedAt: doc.Metadata.UpdateTimestamp,
+		Conditions: doc.Spec.Conditions, CreatedAt: doc.Metadata.CreationTimestamp,
 		Origin: doc.Metadata.Origin,
 	}
 	if doc.Status != nil {
+		p.UpdatedAt = doc.Status.UpdateTimestamp
 		p.Usage, p.Deprecated = doc.Status.Usage, doc.Status.Deprecated
 	}
 	return nil

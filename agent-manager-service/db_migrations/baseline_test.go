@@ -41,6 +41,19 @@ func TestSplitStatements(t *testing.T) {
 	assert.Equal(t, []string{"CREATE TABLE a (\n    id TEXT\n)", "CREATE INDEX i ON a (id)"}, splitStatements(body))
 }
 
+func TestFilesListsTheBaselineFirst(t *testing.T) {
+	for _, dialect := range schema.Dialects {
+		files, err := Files(dialect)
+		require.NoError(t, err)
+		require.NotEmpty(t, files)
+		assert.Equal(t, "001", files[0].ID)
+		assert.Equal(t, "001_baseline.sql", files[0].Name)
+		assert.NotEmpty(t, files[0].Statements)
+	}
+	_, err := Files("mysql")
+	assert.Error(t, err)
+}
+
 func TestEveryDialectHasTheSameMigrations(t *testing.T) {
 	var ids [][]string
 	for _, dialect := range schema.Dialects {
@@ -79,7 +92,7 @@ func TestSQLiteBaselineAppliesOnce(t *testing.T) {
 
 	var locks []string
 	require.NoError(t, gormDB.Raw("SELECT name FROM locks ORDER BY name").Scan(&locks).Error)
-	assert.Equal(t, []string{"agent_identity.reconciler", "modhost.external_schema"}, locks)
+	assert.Equal(t, []string{"agent_identity.reconciler"}, locks)
 }
 
 // The organization is the token's: the schema keeps no table of them, and everything is in the one baseline.
@@ -148,40 +161,38 @@ func assertBaselineKeys(t *testing.T, gormDB *gorm.DB) {
 	assert.Error(t, insertUsage("not json"), "JSON is validated")
 }
 
-func TestWaitForBaseline(t *testing.T) {
-	dsn := "file:" + filepath.Join(t.TempDir(), "amp.db") + "?_pragma=foreign_keys(1)&_txlock=immediate"
-	gormDB, err := gorm.Open(sqlitedialect.Open(dsn), &gorm.Config{Logger: logger.Discard})
-	require.NoError(t, err)
-
-	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
-	defer cancel()
-	err = waitFor(ctx, gormDB, "001", 20*time.Millisecond)
-	require.ErrorIs(t, err, context.DeadlineExceeded)
-	assert.Contains(t, err.Error(), "latest applied: none")
-
-	require.NoError(t, MigrateBaseline(gormDB, config.DBDriverSQLite))
-	assert.NoError(t, waitFor(context.Background(), gormDB, "001", 20*time.Millisecond))
+// insertEnvironment stores the row every organization gets before anything
+// else, the data an encryption key could have encrypted.
+func insertEnvironment(t *testing.T, g *gorm.DB) {
+	t.Helper()
+	require.NoError(t, g.Exec(`INSERT INTO environments (id, org_id, name, display_name, is_production, created_at, updated_at)
+		VALUES (?, ?, 'default', 'Default', ?, ?, ?)`, uuid.New(), uuid.New(), false, time.Now(), time.Now()).Error)
 }
 
-func TestHasHistory(t *testing.T) {
+func TestHasData(t *testing.T) {
 	dsn := "file:" + filepath.Join(t.TempDir(), "amp.db") + "?_pragma=foreign_keys(1)&_txlock=immediate"
 	gormDB, err := gorm.Open(sqlitedialect.Open(dsn), &gorm.Config{Logger: logger.Discard})
 	require.NoError(t, err)
 	ctx := context.Background()
 
-	has, err := HasHistory(ctx, gormDB)
+	has, err := HasData(ctx, gormDB)
 	require.NoError(t, err)
-	assert.False(t, has, "an empty database is a new install")
+	assert.False(t, has, "a file with no tables, such as one a crashed first start left, holds no data")
 
 	require.NoError(t, MigrateBaseline(gormDB, config.DBDriverSQLite))
-	has, err = HasHistory(ctx, gormDB)
+	has, err = HasData(ctx, gormDB)
+	require.NoError(t, err)
+	assert.False(t, has, "a migrated database that has served nobody holds no data")
+
+	insertEnvironment(t, gormDB)
+	has, err = HasData(ctx, gormDB)
 	require.NoError(t, err)
 	assert.True(t, has)
 }
 
-// A failed catalog query is an error, never "not migrated": the server would
-// otherwise treat an existing install as new.
-func TestHasHistoryReportsCatalogErrors(t *testing.T) {
+// A failed catalog query is an error, never "no data": the server would
+// otherwise generate a new key for an existing install.
+func TestHasDataReportsCatalogErrors(t *testing.T) {
 	dsn := "file:" + filepath.Join(t.TempDir(), "amp.db") + "?_pragma=foreign_keys(1)&_txlock=immediate"
 	gormDB, err := gorm.Open(sqlitedialect.Open(dsn), &gorm.Config{Logger: logger.Discard})
 	require.NoError(t, err)
@@ -195,7 +206,38 @@ func TestHasHistoryReportsCatalogErrors(t *testing.T) {
 	require.NoError(t, gormDB.Callback().Raw().Before("gorm:raw").Register("test:fail_catalog_raw", failCatalog))
 	require.NoError(t, gormDB.Callback().Query().Before("gorm:query").Register("test:fail_catalog_query", failCatalog))
 
-	_, err = HasHistory(context.Background(), gormDB)
+	_, err = HasData(context.Background(), gormDB)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "catalog unavailable")
+}
+
+func TestCheckCore(t *testing.T) {
+	ctx := context.Background()
+	dsn := "file:" + filepath.Join(t.TempDir(), "amp.db") + "?_pragma=foreign_keys(1)&_txlock=immediate"
+	empty, err := gorm.Open(sqlitedialect.Open(dsn), &gorm.Config{Logger: logger.Discard})
+	require.NoError(t, err)
+	err = CheckCore(ctx, empty, config.DBDriverSQLite)
+	require.Error(t, err, "an unmigrated database")
+	assert.Contains(t, err.Error(), SchemaHint(config.DBDriverSQLite))
+
+	g := openMigratedSQLite(t)
+	require.NoError(t, CheckCore(ctx, g, config.DBDriverSQLite))
+
+	require.NoError(t, g.Exec(`INSERT INTO migration_history (id) VALUES ('999')`).Error)
+	err = CheckCore(ctx, g, config.DBDriverSQLite)
+	require.Error(t, err, "a database newer than the binary")
+	assert.Contains(t, err.Error(), "999")
+	assert.Contains(t, err.Error(), "newer than this build")
+
+	require.NoError(t, g.Exec(`DELETE FROM migration_history`).Error)
+	err = CheckCore(ctx, g, config.DBDriverSQLite)
+	require.Error(t, err, "a database missing this build's migrations")
+	assert.Contains(t, err.Error(), "001")
+	assert.Contains(t, err.Error(), SchemaHint(config.DBDriverSQLite))
+}
+
+func TestSchemaHintsByDriver(t *testing.T) {
+	assert.Contains(t, SchemaHint(config.DBDriverSQLite), "amp serve")
+	assert.Contains(t, SchemaHint(config.DBDriverPostgres), "deployments/standalone/db/postgres/README.md")
+	assert.NotContains(t, SchemaHint(config.DBDriverPostgres), "amp migrate")
 }

@@ -27,6 +27,14 @@ cat <<YAML
       THUNDER_CLIENT_SECRET: amp-system-client-secret
       AMP_ADMIN_PASSWORD: admin
 YAML
+# docker-compose.observability.yml's credential step runs amp with amp-api's
+# config, so it needs the same settings; while its profile is off, the
+# service stays out of the stack.
+cat <<YAML
+  observability-credential:
+    profiles: [observability]
+    environment: *ci
+YAML
 echo "  amp-api:"
 echo "    environment:"
 echo "      <<: *ci"

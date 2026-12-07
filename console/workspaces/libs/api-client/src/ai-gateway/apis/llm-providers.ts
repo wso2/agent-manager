@@ -273,7 +273,7 @@ export function providerFromDocument(doc: LLMProviderDocument): LLMProviderRespo
     upstream: spec.upstream,
     resilience: spec.resilience,
     description: spec.description,
-    createdBy: metadata.createdBy,
+    createdBy: doc.status?.createdBy,
     accessControl: spec.accessControl,
     policies: spec.policies,
     openapi: spec.openapi,
@@ -283,7 +283,7 @@ export function providerFromDocument(doc: LLMProviderDocument): LLMProviderRespo
     gateways: spec.gateways,
     inCatalog: spec.inCatalog,
     createdAt: metadata.creationTimestamp,
-    updatedAt: metadata.updateTimestamp,
+    updatedAt: doc.status?.updateTimestamp,
   };
 }
 
@@ -349,9 +349,9 @@ export function templateFromDocument(
     uuid: metadata.uid ?? "",
     id: metadata.name,
     name: displayName,
-    createdBy: metadata.createdBy,
+    createdBy: doc.status?.createdBy,
     createdAt: metadata.creationTimestamp ?? "",
-    updatedAt: metadata.updateTimestamp ?? "",
+    updatedAt: doc.status?.updateTimestamp ?? "",
   };
 }
 
@@ -408,7 +408,7 @@ export async function listLLMProxies(
   return res.json();
 }
 
-/** The project is named by the document's metadata.project. */
+/** The project is named by the document's project annotation. */
 export async function createLLMProxy(
   body: LlmProxyDocument,
   getToken?: () => Promise<string>,
@@ -433,7 +433,7 @@ export async function getLLMProxy(
   return res.json();
 }
 
-/** The document replaces the spec; metadata.name and metadata.project must match the route. */
+/** Replaces the spec; metadata.name and the project annotation must match the route. */
 export async function updateLLMProxy(
   params: UpdateLLMProxyPathParams,
   body: LlmProxyDocument,

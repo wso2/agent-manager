@@ -73,11 +73,14 @@ export interface EndpointDraft {
   resilienceIdleTimeout: string;
   // Environment UUIDs (not names) this endpoint serves — stable across renames.
   environments: string[];
-  // Egress gateway chosen per environment UUID, for environments with 2+
+  // Egress gateway handle (metadata.name) chosen per environment UUID, for environments with 2+
   // egress-capable gateways (a single candidate is inferred server-side, so it's
   // omitted here). Once a binding is deployed, its entry is the deployed gateway
   // and is locked; entries for undeployed bindings are the user's in-form pick.
   gatewayByEnv?: Record<string, string>;
+  // Gateways the endpoint is on that the form cannot show (no environment of theirs is
+  // known); saved unchanged, since the user cannot have removed them.
+  hiddenGateways?: string[];
   fetchedInfo: MCPServerInfoFetchResponse;
   serverName?: string;
   serverVersion?: string;
@@ -134,7 +137,7 @@ export function EndpointFormFields({
   // Mirrors Postman's per-header checkbox: unchecking excludes the header from the
   // fetch/save without losing the typed key/value.
   const [authEnabled, setAuthEnabled] = useState(true);
-  // Gateway UUIDs currently selected — the single source of truth handed to/from
+  // Gateway handles currently selected — the single source of truth handed to/from
   // EnvironmentGatewaySelectorView. Environment assignment and the per-environment
   // gateway map (below) are both derived from this.
   const [gatewayIds, setGatewayIds] = useState<string[]>([]);
@@ -143,7 +146,7 @@ export function EndpointFormFields({
   const [initialGatewayIds, setInitialGatewayIds] = useState<string[] | null>(
     initialDraft ? null : [],
   );
-  // Gateway ids the endpoint is already deployed to — read once from initialDraft
+  // Gateway handles the endpoint is already deployed to — read once from initialDraft
   // (GET only echoes gatewayId for a binding that's actually deployed), so this
   // never changes for the life of the form and locks those rows.
   const lockedGatewayIds = useMemo(
@@ -179,13 +182,13 @@ export function EndpointFormFields({
     [gatewaysData],
   );
 
-  const gatewayByUuid = useMemo(
-    () => new Map(gateways.map((gw) => [gw.uuid, gw])),
+  const gatewayByHandle = useMemo(
+    () => new Map(gateways.map((gw) => [gw.name, gw])),
     [gateways],
   );
   const envIdOfGateway = useCallback(
-    (uuid: string) => gatewayByUuid.get(uuid)?.environments?.[0]?.id,
-    [gatewayByUuid],
+    (handle: string) => gatewayByHandle.get(handle)?.environments?.[0]?.id,
+    [gatewayByHandle],
   );
 
   // Egress-capable gateways (EGRESS or BOTH), grouped by the environment UUIDs
@@ -213,7 +216,7 @@ export function EndpointFormFields({
     initialDraft.environments.forEach((envId) => {
       if (base[envId]) return;
       const inferred = inferredEgressGateway(egressGatewaysByEnv[envId] ?? []);
-      if (inferred) base[envId] = inferred.uuid;
+      if (inferred) base[envId] = inferred.name;
     });
     return base;
   }, [initialDraft, egressGatewaysByEnv]);
@@ -262,9 +265,9 @@ export function EndpointFormFields({
   // the unambiguous single-candidate case (the server accepts it explicitly too).
   const effectiveGatewayByEnv = useMemo(() => {
     const map: Record<string, string> = {};
-    gatewayIds.forEach((uuid) => {
-      const envId = envIdOfGateway(uuid);
-      if (envId) map[envId] = uuid;
+    gatewayIds.forEach((handle) => {
+      const envId = envIdOfGateway(handle);
+      if (envId) map[envId] = handle;
     });
     return map;
   }, [gatewayIds, envIdOfGateway]);
@@ -272,7 +275,11 @@ export function EndpointFormFields({
   const trimmedUrl = url.trim();
   const isFetched = Boolean(fetchedInfo);
   const isFetching = fetchServerInfo.isPending;
-  const canAdd = isFetched && selectedEnvIds.length > 0;
+  // An edited endpoint may be on gateways the form cannot show (hiddenGateways); they are saved
+  // unchanged, so they count as its placement and its other fields stay editable.
+  const hasPlacement =
+    selectedEnvIds.length > 0 || (initialDraft?.hiddenGateways?.length ?? 0) > 0;
+  const canAdd = isFetched && hasPlacement;
   // Unchecking the header excludes it from the fetch/save entirely, same as leaving
   // it blank. An untouched masked credential means "keep the stored value", so it
   // resolves to empty (omitted) rather than replaying the sentinel to the backend.
@@ -454,7 +461,7 @@ export function EndpointFormFields({
   }, [url, trimmedUrl, authHeader, authValue, authEnabled, debouncedFetch]);
 
   const handleAdd = useCallback(() => {
-    if (!fetchedInfo || selectedEnvIds.length === 0) return;
+    if (!fetchedInfo || !hasPlacement) return;
     onAdd({
       name: name.trim(),
       url: trimmedUrl,
@@ -464,6 +471,7 @@ export function EndpointFormFields({
       resilienceIdleTimeout: resilienceIdleTimeout.trim(),
       environments: selectedEnvIds,
       gatewayByEnv: effectiveGatewayByEnv,
+      hiddenGateways: initialDraft?.hiddenGateways,
       fetchedInfo,
       serverName:
         getServerInfoValue(fetchedInfo.serverInfo, "name") ??
@@ -479,6 +487,7 @@ export function EndpointFormFields({
     resilienceTimeout,
     resilienceIdleTimeout,
     fetchedInfo,
+    hasPlacement,
     initialDraft,
     name,
     onAdd,

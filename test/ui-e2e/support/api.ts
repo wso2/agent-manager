@@ -89,7 +89,10 @@ export class AmpApi {
       data: {
         apiVersion: 'ai-control-plane.choreolabs.com/v1',
         kind: 'Agent',
-        metadata: { name, project },
+        metadata: {
+          name,
+          annotations: { 'ai-control-plane.choreolabs.com/project-id': project },
+        },
         spec: {
           displayName,
           provisioning: { type: 'external' },
@@ -144,20 +147,20 @@ export class AmpApi {
    * or no active gateway. Every gateway serves the organization's one environment; a proxy names the
    * gateway. Any other API failure fails the caller.
    */
-  async activeGateway(envName = 'default'): Promise<{ envUuid: string; gatewayId: string } | undefined> {
+  async activeGateway(envName = 'default'): Promise<{ envUuid: string; gatewayId: string; gatewayHandle: string } | undefined> {
     const env = await this.get(`/api/v1/environments/${encodeURIComponent(envName)}`);
     if (env.status === 404) return undefined;
     expect(env.status, JSON.stringify(env.body)).toBe(200);
     const gateways = await this.get('/m/ai-gateway/gateways');
     expect(gateways.status, JSON.stringify(gateways.body)).toBe(200);
     const gw = (gateways.body?.list ?? []).find((g: any) => g.status?.state === 'ACTIVE');
-    return gw ? { envUuid: env.body.id, gatewayId: gw.metadata.uid } : undefined;
+    return gw ? { envUuid: env.body.id, gatewayId: gw.metadata.uid, gatewayHandle: gw.metadata.name } : undefined;
   }
 
   /** Creates an org MCP proxy with one endpoint on the gateway, offering the plans. */
   async createMcpProxy(
     handle: string,
-    target: { envUuid: string; gatewayId: string },
+    target: { envUuid: string; gatewayHandle: string },
     plans: string[],
   ): Promise<void> {
     const res = await this.post('/m/ai-gateway/mcp-proxies', {
@@ -172,7 +175,8 @@ export class AmpApi {
           id: 'primary',
           // An address, not a name: the server checks that the upstream host resolves. Nothing calls it.
           upstream: { main: { url: 'https://1.1.1.1/mcp' } },
-          environments: [{ environmentUuid: target.envUuid, gatewayId: target.gatewayId }],
+          // spec.endpoints[].gateways names gateways by handle (metadata.name).
+          gateways: [target.gatewayHandle],
         }],
         subscriptionPlans: plans,
       },

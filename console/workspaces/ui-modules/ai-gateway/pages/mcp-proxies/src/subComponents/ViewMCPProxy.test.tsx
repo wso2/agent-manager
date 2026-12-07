@@ -153,16 +153,18 @@ const proxy = {
       name: "Primary",
       mcpSpecVersions: ["2025-06-18"],
       capabilities: { tools: [{ name: "search" }] },
-      environments: [
-        { environmentUuid: "env-dev", gatewayId: "gw-self", deploymentStatus: "Deployed" },
-        { environmentUuid: "env-gone", deploymentStatus: "Undeployed" },
+      gateways: ["self", "new"],
+      placements: [
+        { gatewayId: "gw-self", gatewayName: "self", status: "DEPLOYED", endpoint: "primary" },
+        { gatewayId: "gw-new", gatewayName: "new", status: "FAILED", endpoint: "primary" },
       ],
     },
     {
       id: "secondary",
       name: "Secondary",
       capabilities: { tools: [{ name: "create_issue" }] },
-      environments: [],
+      gateways: [],
+      placements: [],
     },
   ],
 };
@@ -229,7 +231,7 @@ describe("ViewMCPProxy", () => {
     expect(await screen.findByText("2025-06-18")).toBeInTheDocument();
     expect(screen.getByText("Primary")).toBeInTheDocument();
     expect(
-      screen.getByText(/overview of primary: Development Deployed, env-gone Undeployed/),
+      screen.getByText(/overview of primary: self Deployed, new Failed/),
     ).toBeInTheDocument();
     expect(screen.getByTestId("location")).toHaveTextContent("endpoint=primary");
   });

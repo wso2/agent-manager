@@ -17,7 +17,7 @@ import (
 // checks if the MCPProxyEndpoint type satisfies the MappedNullable interface at compile time
 var _ MappedNullable = &MCPProxyEndpoint{}
 
-// MCPProxyEndpoint One deployable endpoint of an MCP proxy. An endpoint carries the upstream (URL + auth), policies, capabilities, and security, and is deployed to one or more environments. Within a proxy an endpoint's id is unique and an environment maps to at most one endpoint.
+// MCPProxyEndpoint One deployable endpoint of an MCP proxy. An endpoint carries the upstream (URL + auth), policies, capabilities, and security, and is deployed to the gateways it lists. Within a proxy an endpoint's id is unique and a gateway carries at most one endpoint.
 type MCPProxyEndpoint struct {
 	// Endpoint handle, unique within the parent proxy
 	Id string `json:"id"`
@@ -30,8 +30,8 @@ type MCPProxyEndpoint struct {
 	// MCP specification versions this endpoint's upstream server supports, for example from the supportedVersions of /mcp-proxies/fetch-server-info. Each value is a date (YYYY-MM-DD). Deployed to this endpoint's gateway artifacts; when absent, the proxy's mcpSpecVersion is used.
 	McpSpecVersions []string        `json:"mcpSpecVersions,omitempty"`
 	Security        *SecurityConfig `json:"security,omitempty"`
-	// Environments this endpoint is deployed to.
-	Environments []MCPEndpointEnvironment `json:"environments,omitempty"`
+	// Handles (metadata.name) of the egress gateways this endpoint is deployed to; a read returns handles too, and a UUID is refused. A create needs at least one. A PUT replaces the list: a gateway left out is undeployed, and an empty list keeps the endpoint undeployed. An unknown or ingress-only gateway, a gateway listed twice, one listed under two endpoints, or two gateways of one environment is refused with 400 before anything is written. Placement is fixed once deployed: to move an endpoint to another gateway of the same environment, PUT it with an empty list, then with the new gateway. The deployment state on each gateway is reported in status.gateways.
+	Gateways []string `json:"gateways,omitempty"`
 }
 
 // NewMCPProxyEndpoint instantiates a new MCPProxyEndpoint object
@@ -293,36 +293,36 @@ func (o *MCPProxyEndpoint) SetSecurity(v SecurityConfig) {
 	o.Security = &v
 }
 
-// GetEnvironments returns the Environments field value if set, zero value otherwise.
-func (o *MCPProxyEndpoint) GetEnvironments() []MCPEndpointEnvironment {
-	if o == nil || IsNil(o.Environments) {
-		var ret []MCPEndpointEnvironment
+// GetGateways returns the Gateways field value if set, zero value otherwise.
+func (o *MCPProxyEndpoint) GetGateways() []string {
+	if o == nil || IsNil(o.Gateways) {
+		var ret []string
 		return ret
 	}
-	return o.Environments
+	return o.Gateways
 }
 
-// GetEnvironmentsOk returns a tuple with the Environments field value if set, nil otherwise
+// GetGatewaysOk returns a tuple with the Gateways field value if set, nil otherwise
 // and a boolean to check if the value has been set.
-func (o *MCPProxyEndpoint) GetEnvironmentsOk() ([]MCPEndpointEnvironment, bool) {
-	if o == nil || IsNil(o.Environments) {
+func (o *MCPProxyEndpoint) GetGatewaysOk() ([]string, bool) {
+	if o == nil || IsNil(o.Gateways) {
 		return nil, false
 	}
-	return o.Environments, true
+	return o.Gateways, true
 }
 
-// HasEnvironments returns a boolean if a field has been set.
-func (o *MCPProxyEndpoint) HasEnvironments() bool {
-	if o != nil && !IsNil(o.Environments) {
+// HasGateways returns a boolean if a field has been set.
+func (o *MCPProxyEndpoint) HasGateways() bool {
+	if o != nil && !IsNil(o.Gateways) {
 		return true
 	}
 
 	return false
 }
 
-// SetEnvironments gets a reference to the given []MCPEndpointEnvironment and assigns it to the Environments field.
-func (o *MCPProxyEndpoint) SetEnvironments(v []MCPEndpointEnvironment) {
-	o.Environments = v
+// SetGateways gets a reference to the given []string and assigns it to the Gateways field.
+func (o *MCPProxyEndpoint) SetGateways(v []string) {
+	o.Gateways = v
 }
 
 func (o MCPProxyEndpoint) MarshalJSON() ([]byte, error) {
@@ -355,8 +355,8 @@ func (o MCPProxyEndpoint) ToMap() (map[string]interface{}, error) {
 	if !IsNil(o.Security) {
 		toSerialize["security"] = o.Security
 	}
-	if !IsNil(o.Environments) {
-		toSerialize["environments"] = o.Environments
+	if !IsNil(o.Gateways) {
+		toSerialize["gateways"] = o.Gateways
 	}
 	return toSerialize, nil
 }

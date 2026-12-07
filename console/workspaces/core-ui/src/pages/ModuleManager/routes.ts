@@ -16,6 +16,7 @@
  * under the License.
  */
 
+import { generatePath } from "react-router-dom";
 import { globalConfig } from "@agent-management-platform/types";
 
 // Shell-owned routes (not plugins), relative to the org route and absolute.
@@ -34,3 +35,9 @@ export const MODULE_MANAGER_ROUTE = `/org/:orgId/${MODULE_MANAGER_PATH}`;
 /** A module's setup page. */
 export const MODULE_SETUP_PATH = `${MODULE_MANAGER_PATH}/:moduleId`;
 export const MODULE_SETUP_ROUTE = `/org/:orgId/${MODULE_SETUP_PATH}`;
+
+/** Link to a module's setup page; undefined where the AI module manager is off. */
+export const moduleSetupHref = (orgId: string | undefined, moduleId: string) =>
+  orgId && isMarketplaceEnabled()
+    ? generatePath(MODULE_SETUP_ROUTE, { orgId, moduleId })
+    : undefined;

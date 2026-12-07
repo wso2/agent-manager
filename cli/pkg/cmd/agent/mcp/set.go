@@ -119,7 +119,7 @@ func runSet(ctx context.Context, o *SetOptions) error {
 		body := aigateway.AgentMcpConfigDocument{
 			ApiVersion: aigateway.AgentMcpConfigDocumentApiVersionAiControlPlaneChoreolabsComv1,
 			Kind:       aigateway.AgentMcpConfig,
-			Metadata:   aigateway.ProjectScopedDocumentMetadata{Name: o.Name, Project: o.Proj},
+			Metadata:   aigateway.DocumentMetadata{Name: o.Name, Annotations: cmdutil.AgentAnnotations(o.Proj, o.AgentName)},
 			Spec: aigateway.AgentMcpConfigSpec{
 				ProxyName:            o.Proxy,
 				EnvironmentVariables: envVars,
@@ -147,6 +147,7 @@ func runSet(ctx context.Context, o *SetOptions) error {
 		}
 		body := *current.JSON200
 		body.Status = nil
+		body.Metadata.Annotations = cmdutil.AgentAnnotations(o.Proj, o.AgentName)
 		body.Spec.ProxyName = o.Proxy
 		if envVars != nil {
 			body.Spec.EnvironmentVariables = envVars

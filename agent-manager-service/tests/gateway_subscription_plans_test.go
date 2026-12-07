@@ -72,7 +72,7 @@ func TestGatewayTakesPlansFromTheAIHub(t *testing.T) {
 	require.NoError(t, err)
 	env := uuid.MustParse(apitestutils.DefaultEnvironmentUUID)
 	dbtest.EnvironmentNamed(t, db.GetDB(), jwtassertion.MockOUID, env, "default-"+env.String()[:8])
-	// Named in each proxy: the environment collects a gateway per run, and a proxy must pick one of several.
+	// Named in each proxy: the environment collects a gateway per run.
 	gw := gwtest.GatewayIn(t, db.GetDB(), jwtassertion.MockOUID, gwmodels.GatewayRoleEgress, env)
 	proxy := func(id string, plans []string) map[string]any {
 		return map[string]any{
@@ -82,7 +82,7 @@ func TestGatewayTakesPlansFromTheAIHub(t *testing.T) {
 				"displayName": "Plans " + id, "version": "v1.0", "context": "/" + id,
 				"endpoints": []map[string]any{{
 					"id": "primary", "upstream": map[string]any{"main": map[string]any{"url": "https://1.1.1.1/mcp"}},
-					"environments": []map[string]any{{"environmentUuid": env.String(), "gatewayId": gw.UUID.String()}},
+					"gateways": []string{gw.Name},
 				}},
 				"subscriptionPlans": plans,
 			},

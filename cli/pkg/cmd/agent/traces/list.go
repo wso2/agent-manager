@@ -46,7 +46,7 @@ const (
 
 type ListTracesOptions struct {
 	IO           *iostreams.IOStreams
-	TraceClient  func(context.Context) (*observersvc.Client, error)
+	TraceClient  func(ctx context.Context, project, agent string) (*observersvc.Client, error)
 	ResolveScope func(*cobra.Command, bool, bool) (string, string, error)
 	ResolveAgent func([]string) (string, []string, error)
 	MakeScope    func(string, string, string) render.Scope
@@ -152,22 +152,19 @@ func runListTraces(ctx context.Context, o *ListTracesOptions) error {
 	if err := cmdutil.ValidatePathParam("agent name", o.AgentName); err != nil {
 		return render.Error(o.IO, o.Scope, err)
 	}
-	client, err := o.TraceClient(ctx)
+	client, err := o.TraceClient(ctx, o.Proj, o.AgentName)
 	if err != nil {
 		return render.Error(o.IO, o.Scope, err)
 	}
 
 	params := listParams(o)
-	params.IncludeModels = o.ShowModels
-	params.IncludeTools = o.ShowTools
-	params.IncludeMCPServers = o.ShowMCPServers
 	params.Cursor = o.Cursor
 	resp, err := client.ListTraces(ctx, params)
 	if err != nil {
 		if o.Cursor != "" && isInvalidCursor(err) {
 			return render.Error(o.IO, o.Scope, cmdutil.FlagErrorf("--cursor: not a nextCursor the server accepts"))
 		}
-		return render.Error(o.IO, o.Scope, cmdutil.ObserverErrorFromResponse(err))
+		return render.Error(o.IO, o.Scope, cmdutil.TracesErrorFromResponse(err))
 	}
 
 	link := consoleLinkFor(o)
@@ -194,8 +191,8 @@ func runListTraces(ctx context.Context, o *ListTracesOptions) error {
 		return err
 	}
 	printConsoleLink(o.IO, link)
-	if resp.Truncated {
-		fmt.Fprintln(o.IO.ErrOut, truncatedNotice(o, resp.NextCursor))
+	if resp.NextCursor != "" {
+		fmt.Fprintln(o.IO.ErrOut, "More traces match; for the next page, run:\n  "+nextPageCommand(o, resp.NextCursor))
 	}
 	return nil
 }
@@ -203,19 +200,10 @@ func runListTraces(ctx context.Context, o *ListTracesOptions) error {
 // isInvalidCursor reports whether the server rejected the request's cursor.
 func isInvalidCursor(err error) bool {
 	var herr *observersvc.HTTPError
-	// Must match the message in agent-manager-observer/handlers/handlers.go.
+	// Must match the message in agent-manager-observer/handlers/handlers.go and
+	// agent-manager-service/modules/observability/query/handlers.go (fail).
 	return errors.As(err, &herr) && herr.StatusCode == http.StatusBadRequest &&
 		herr.Body != nil && herr.Body.Message == "invalid cursor"
-}
-
-// truncatedNotice explains a truncated list. With a cursor the examine cap or
-// the time budget stopped the search, and the notice gives the next page's
-// command; without one the list hit the depth cap.
-func truncatedNotice(o *ListTracesOptions, cursor string) string {
-	if cursor != "" {
-		return "Showing matches from the traces searched so far; for the next page, run:\n  " + nextPageCommand(o, cursor)
-	}
-	return "The list stops here: the remaining traces are more than 1,000 traces into this time range; narrow the time range to see more."
 }
 
 // overviewColumns picks the optional columns of the overview table.
@@ -270,14 +258,14 @@ func runToolCallFails(ctx context.Context, o *ListTracesOptions) error {
 	if err := cmdutil.ValidatePathParam("agent name", o.AgentName); err != nil {
 		return render.Error(o.IO, o.Scope, err)
 	}
-	client, err := o.TraceClient(ctx)
+	client, err := o.TraceClient(ctx, o.Proj, o.AgentName)
 	if err != nil {
 		return render.Error(o.IO, o.Scope, err)
 	}
 
 	resp, err := client.ExportTraces(ctx, listParams(o))
 	if err != nil {
-		return render.Error(o.IO, o.Scope, cmdutil.ObserverErrorFromResponse(err))
+		return render.Error(o.IO, o.Scope, cmdutil.TracesErrorFromResponse(err))
 	}
 	var filtered []observersvc.FullTrace
 	for _, tr := range resp.Traces {
@@ -298,10 +286,8 @@ func renderFilteredOverview(o *ListTracesOptions, resp *observersvc.TraceExportR
 	link := consoleLinkFor(o)
 	if o.IO.JSON {
 		data, err := withConsoleURL(observersvc.TraceOverviewResponse{
-			Traces:       overviews,
-			TotalCount:   len(overviews),
-			LookedBackTo: resp.LookedBackTo,
-			Truncated:    resp.Truncated,
+			Traces:     overviews,
+			TotalCount: len(overviews),
 		}, link)
 		if err != nil {
 			return render.Error(o.IO, o.Scope, err)
@@ -322,9 +308,6 @@ func renderFilteredOverview(o *ListTracesOptions, resp *observersvc.TraceExportR
 		}
 	}
 	printConsoleLink(o.IO, link)
-	if resp.Truncated {
-		fmt.Fprintln(o.IO.ErrOut, truncatedNotice(o, ""))
-	}
 	if n := len(resp.FailedTraceIDs); n == 1 {
 		fmt.Fprintln(o.IO.ErrOut, "1 trace couldn't be read, so the list may be missing it.")
 	} else if n > 1 {
@@ -474,18 +457,21 @@ func matchesFullCondition(tr observersvc.FullTrace) bool {
 	return false
 }
 
-// traceStatus is error when the trace has errors, else ok.
+// traceStatus is error when the trace has errors, ok when it has none, or "-" when unset.
 func traceStatus(status *observersvc.TraceStatus) string {
-	if status != nil && status.ErrorCount > 0 {
+	switch {
+	case status == nil:
+		return "-"
+	case status.ErrorCount > 0:
 		return "error"
 	}
 	return "ok"
 }
 
-// tokenCount is the trace's total tokens, or 0 when unset.
+// tokenCount is the trace's total tokens, or "-" when unset.
 func tokenCount(usage *observersvc.TokenUsage) string {
 	if usage == nil {
-		return "0"
+		return "-"
 	}
 	return fmt.Sprintf("%d", usage.TotalTokens)
 }

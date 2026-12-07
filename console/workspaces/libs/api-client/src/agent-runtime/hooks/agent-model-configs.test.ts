@@ -60,7 +60,7 @@ import {
 const m = vi.mocked(api);
 const doc = {
   apiVersion: "ai-control-plane.choreolabs.com/v1", kind: "AgentModelConfig" as const,
-  metadata: { name: "cfg", project: "p", uid: "c1" }, spec: { description: "d" },
+  metadata: { name: "cfg", annotations: { "ai-control-plane.choreolabs.com/project-id": "p" }, uid: "c1" }, spec: { description: "d" },
 };
 const docPage = { count: 1, list: [doc], pagination: { count: 1, offset: 0, limit: 20 } };
 
@@ -111,13 +111,13 @@ describeMutationHooks("agent model config mutations", SEEDED, [
   {
     name: "useCreateAgentModelConfig", use: useCreateAgentModelConfig, api: m.createAgentModelConfig,
     variables: { params: agent, body },
-    args: [agent, agentConfigDocumentFromCreateRequest("AgentModelConfig", "p", body as never)],
+    args: [agent, agentConfigDocumentFromCreateRequest("AgentModelConfig", "p", "a", body as never)],
     response: doc, expected: agentConfigFromDocument(doc, "a"), invalidates: ["configs", "config"],
   },
   {
     name: "useUpdateAgentModelConfig", use: useUpdating, api: m.updateAgentModelConfig,
     variables: { params: config, body },
-    args: [config, agentConfigDocumentFromUpdateRequest("AgentModelConfig", "p", body, doc)],
+    args: [config, agentConfigDocumentFromUpdateRequest("AgentModelConfig", "p", "a", body, doc)],
     response: doc, expected: agentConfigFromDocument(doc, "a"), invalidates: ["configs", "config"],
   },
   {

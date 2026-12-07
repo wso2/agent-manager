@@ -110,3 +110,25 @@ func TestUnreadableSecretFileDoesNotFallBack(t *testing.T) {
 	assert.Equal(t, "", v)
 	assert.False(t, ok)
 }
+
+// An external database's password is its operator's: a db-password file in
+// the secrets directory is never read, so an unset password stays unset (and
+// the server, which requires it on PostgreSQL, refuses to start).
+func TestDBPasswordIsNotGenerated(t *testing.T) {
+	reloadAfter(t)
+	dir := t.TempDir()
+	t.Setenv("AMP_SECRETS_DIR", dir)
+	unset(t, "DB_PASSWORD", "DB_PASSWORD_FILE")
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "db-password"), []byte("stale\n"), 0o600))
+	_, ok := GeneratedFile("DB_PASSWORD")
+	assert.False(t, ok)
+
+	t.Setenv("ENV_FILE_PATH", "")
+	t.Setenv(FileEnv, "")
+	p := filepath.Join(t.TempDir(), "amp.yaml")
+	require.NoError(t, os.WriteFile(p, []byte("db: {driver: postgres, host: db.example.com, user: amp_app, name: agent_manager}\n"), 0o600))
+	require.NoError(t, LoadUnchecked(p))
+	_, ok = Lookup("DB_PASSWORD")
+	assert.False(t, ok)
+	assert.Empty(t, Unchecked().POSTGRESQL.Password)
+}

@@ -1,0 +1,863 @@
+openapi: 3.0.3
+info:
+  title: observability-query API
+  description: |
+    The trace routes of observability-query, the observability module's query service,
+    which runs outside Agent Manager. A trace or span has the Agent Manager Observer's
+    shape; a list holds its items and a `pagination` object with the page's paging state.
+    The trace list and export take the observer's trace filters, with its rules and 400
+    messages; the list pages with `cursor`.
+
+    Every trace route needs a read token from Agent Manager's
+    `POST /m/observability/read-token`, sent as `Authorization: Bearer`. The token names
+    one organization, project and agent, and optionally an environment; a route reads
+    only those, and the environment's traces only when the token names one. The
+    `organization`, `project`, `agent` and `environment` query parameters may be left
+    out; one that is sent must be the token's name, or the route answers 403.
+  version: 1.0.0
+  license:
+    name: Apache 2.0
+    url: http://www.apache.org/licenses/LICENSE-2.0.html
+
+servers:
+  - url: http://localhost:9098
+    description: The query URL, as Agent Manager's `GET /m/observability/setup` gives it
+
+security:
+  - bearerAuth: []
+
+paths:
+  /traces:
+    get:
+      tags: [traces]
+      summary: List traces
+      description: |
+        Lists the agent's traces whose root span starts in the window, by start time, then
+        trace ID. Set filters combine with AND. To read the next page, send the previous
+        page's `pagination.nextCursor` as `cursor` with the same read token's scope, window,
+        sort and filters. Every trace has its models, tools, failed tools and MCP servers.
+      operationId: listTraces
+      parameters:
+        - $ref: "#/components/parameters/organization"
+        - $ref: "#/components/parameters/project"
+        - $ref: "#/components/parameters/agent"
+        - $ref: "#/components/parameters/environment"
+        - $ref: "#/components/parameters/startTime"
+        - $ref: "#/components/parameters/endTime"
+        - $ref: "#/components/parameters/limit"
+        - name: sortOrder
+          in: query
+          schema:
+            type: string
+            enum: [asc, desc]
+            default: desc
+        - $ref: "#/components/parameters/status"
+        - $ref: "#/components/parameters/minDurationMs"
+        - $ref: "#/components/parameters/minTokens"
+        - $ref: "#/components/parameters/minSpanCount"
+        - $ref: "#/components/parameters/model"
+        - $ref: "#/components/parameters/conversationId"
+        - $ref: "#/components/parameters/tool"
+        - $ref: "#/components/parameters/toolError"
+        - $ref: "#/components/parameters/mcpServer"
+        - $ref: "#/components/parameters/missing"
+        - name: cursor
+          in: query
+          description: |
+            The previous page's `pagination.nextCursor`. One the server didn't issue for this
+            read token's organization, project, agent and environment and this sort order is a
+            400 "invalid cursor"; one issued for other filters is a 400 "this cursor was issued
+            for other filters". The `model`, `tool` and `mcpServer` filters may change case.
+          schema:
+            type: string
+            maxLength: 512
+      responses:
+        "200":
+          description: Trace overview list
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TraceListResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /traces/export:
+    get:
+      tags: [traces]
+      summary: Export traces
+      description: |
+        Exports the agent's traces whose root span starts in the window, each with its
+        spans and their attributes (at most 1000 spans a trace). It takes the list's filters,
+        but no `cursor` (400). A trace whose spans can't be read is left out and named in
+        `failedTraceIds`.
+      operationId: exportTraces
+      parameters:
+        - $ref: "#/components/parameters/organization"
+        - $ref: "#/components/parameters/project"
+        - $ref: "#/components/parameters/agent"
+        - $ref: "#/components/parameters/environment"
+        - $ref: "#/components/parameters/startTime"
+        - $ref: "#/components/parameters/endTime"
+        - name: limit
+          in: query
+          description: Traces to export (default 100, at most 1000)
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 1000
+            default: 100
+        - name: sortOrder
+          in: query
+          schema:
+            type: string
+            enum: [asc, desc]
+            default: desc
+        - $ref: "#/components/parameters/status"
+        - $ref: "#/components/parameters/minDurationMs"
+        - $ref: "#/components/parameters/minTokens"
+        - $ref: "#/components/parameters/minSpanCount"
+        - $ref: "#/components/parameters/model"
+        - $ref: "#/components/parameters/conversationId"
+        - $ref: "#/components/parameters/tool"
+        - $ref: "#/components/parameters/toolError"
+        - $ref: "#/components/parameters/mcpServer"
+        - $ref: "#/components/parameters/missing"
+      responses:
+        "200":
+          description: The exported traces
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TraceExportResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /traces/{traceId}/spans:
+    get:
+      tags: [traces]
+      summary: List spans for a trace
+      description: |
+        Lists a trace's span summaries, without attributes. A trace outside the read
+        token's organization, project or agent has no spans. `startTime` and `endTime` are the
+        trace list's window: spans are read from a minute before it to a day after it,
+        as the list counts them.
+      operationId: listTraceSpans
+      parameters:
+        - $ref: "#/components/parameters/traceId"
+        - $ref: "#/components/parameters/organization"
+        - $ref: "#/components/parameters/project"
+        - $ref: "#/components/parameters/agent"
+        - $ref: "#/components/parameters/environment"
+        - $ref: "#/components/parameters/startTime"
+        - $ref: "#/components/parameters/endTime"
+        - $ref: "#/components/parameters/limit"
+        - name: sortOrder
+          in: query
+          schema:
+            type: string
+            enum: [asc, desc]
+            default: asc
+      responses:
+        "200":
+          description: Span summary list
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SpanSummaryListResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /traces/{traceId}/spans/{spanId}:
+    get:
+      tags: [traces]
+      summary: Get a span
+      description: Returns one span of the read token's agent with its attributes.
+      operationId: getSpanDetail
+      parameters:
+        - $ref: "#/components/parameters/traceId"
+        - $ref: "#/components/parameters/organization"
+        - $ref: "#/components/parameters/project"
+        - $ref: "#/components/parameters/agent"
+        - $ref: "#/components/parameters/environment"
+        - name: spanId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: The span
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EnrichedSpan"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        A read token from Agent Manager's `POST /m/observability/read-token`: its workload
+        token for the observability module, with the scope `traces.read`. It is checked
+        against Agent Manager's public keys; a sign-in token or an agent key is refused.
+
+  parameters:
+    traceId:
+      name: traceId
+      in: path
+      required: true
+      schema:
+        type: string
+    organization:
+      name: organization
+      in: query
+      description: The read token's organization handle; another answers 403
+      schema:
+        type: string
+    project:
+      name: project
+      in: query
+      description: The read token's project name; another answers 403
+      schema:
+        type: string
+    agent:
+      name: agent
+      in: query
+      description: The read token's agent name; another answers 403
+      schema:
+        type: string
+    environment:
+      name: environment
+      in: query
+      description: The read token's environment name; sent when the token names none, or another, it answers 403
+      schema:
+        type: string
+    startTime:
+      name: startTime
+      in: query
+      required: true
+      schema:
+        type: string
+        format: date-time
+    endTime:
+      name: endTime
+      in: query
+      required: true
+      schema:
+        type: string
+        format: date-time
+    limit:
+      name: limit
+      in: query
+      description: Page size (default 10, at most 1000)
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 1000
+        default: 10
+    status:
+      name: status
+      in: query
+      description: Keep traces whose root span failed (`error`) or didn't (`ok`).
+      schema:
+        type: string
+        enum: [error, ok]
+    minDurationMs:
+      name: minDurationMs
+      in: query
+      description: Keep traces at least this long, in milliseconds.
+      schema:
+        type: integer
+        format: int64
+        minimum: 0
+    minTokens:
+      name: minTokens
+      in: query
+      description: |
+        Keep traces that used at least this many tokens. A trace's tokens are its LLM calls'
+        input and output tokens, or its root span's when no LLM call reports any. A trace
+        with no token usage never matches, even with 0.
+      schema:
+        type: integer
+        format: int64
+        minimum: 0
+    minSpanCount:
+      name: minSpanCount
+      in: query
+      description: Keep traces with at least this many spans.
+      schema:
+        type: integer
+        format: int64
+        minimum: 0
+    model:
+      name: model
+      in: query
+      description: Keep traces with an LLM call whose model contains this, ignoring case.
+      schema:
+        type: string
+        maxLength: 256
+    conversationId:
+      name: conversationId
+      in: query
+      description: |
+        Keep traces in this conversation, matched exactly. Can't be combined with
+        `missing=conversationId`.
+      schema:
+        type: string
+        maxLength: 256
+    tool:
+      name: tool
+      in: query
+      description: |
+        Keep traces that call a tool whose name contains this, ignoring case. A tool span's
+        tool is its `gen_ai.tool.name`, else the name in its span name (`execute_tool <name>`
+        or `<name>.tool`).
+      schema:
+        type: string
+        maxLength: 256
+    toolError:
+      name: toolError
+      in: query
+      description: |
+        Keep traces with a failed tool call; with `tool`, a failed call of that tool. A call
+        failed when its span's OTel status is an error, or it has `error.type`, an error
+        `gen_ai.tool.status` or an HTTP status of 400 or more.
+      schema:
+        type: boolean
+    mcpServer:
+      name: mcpServer
+      in: query
+      description: Keep traces that connect to an MCP server whose name contains this, ignoring case.
+      schema:
+        type: string
+        maxLength: 256
+    missing:
+      name: missing
+      in: query
+      description: Keep traces without these fields. The only field is `conversationId`.
+      style: form
+      explode: false
+      schema:
+        type: array
+        items:
+          type: string
+          enum: [conversationId]
+
+  responses:
+    BadRequest:
+      description: A missing, invalid or unsupported query parameter
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    Unauthorized:
+      description: No read token, or one that is invalid, expired or not a read token
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    Forbidden:
+      description: A scope parameter that is not the read token's
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    NotFound:
+      description: The span is not in the read token's scope
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    InternalError:
+      description: The trace store failed
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+
+  schemas:
+    ErrorResponse:
+      type: object
+      required: [error, message]
+      properties:
+        error:
+          type: string
+        message:
+          type: string
+
+    Pagination:
+      type: object
+      required: [limit, total]
+      properties:
+        limit:
+          type: integer
+          description: Maximum items requested for this page
+        total:
+          type: integer
+          description: Spans across all pages
+
+    TracePagination:
+      type: object
+      required: [limit]
+      description: Where a trace search stopped. Pages follow `nextCursor`, not an offset.
+      properties:
+        limit:
+          type: integer
+          description: Maximum traces requested for this page
+        total:
+          type: integer
+          description: Matching traces in the window; absent when the server doesn't know it exactly
+        nextCursor:
+          type: string
+          description: |
+            Opaque cursor for the next page, sent back as `cursor`. Absent on the last page.
+            Never set on an export, which takes no cursor.
+
+    TraceListResponse:
+      type: object
+      required: [traces, pagination]
+      properties:
+        traces:
+          type: array
+          items:
+            $ref: "#/components/schemas/TraceOverview"
+        pagination:
+          $ref: "#/components/schemas/TracePagination"
+
+    TraceOverview:
+      type: object
+      required: [traceId, rootSpanId, rootSpanName, rootSpanKind, startTime, endTime, durationInNanos, spanCount,
+        models, tools, failedTools, mcpServers]
+      properties:
+        traceId:
+          type: string
+        rootSpanId:
+          type: string
+        rootSpanName:
+          type: string
+        rootSpanKind:
+          type: string
+          description: Semantic span type, from the root span's name
+          enum: [llm, tool, embedding, retriever, rerank, agent, chain, unknown]
+        startTime:
+          type: string
+          format: date-time
+        endTime:
+          type: string
+          format: date-time
+        durationInNanos:
+          type: integer
+          format: int64
+        spanCount:
+          type: integer
+        status:
+          $ref: "#/components/schemas/TraceStatus"
+        tokenUsage:
+          $ref: "#/components/schemas/TokenUsage"
+        conversationId:
+          type: string
+          description: |
+            The root span's conversation ID, else its first non-LLM child's, else the first
+            LLM span's; the ID the conversationId filter matches. Absent when the trace has none.
+        input:
+          type: string
+          description: |
+            The root span's input, else its first non-LLM child's, else the user message of the
+            first LLM span with input messages. Absent when the trace has none.
+        output:
+          type: string
+          description: |
+            The root span's output, else its first non-LLM child's, else the last LLM span's
+            answer. Absent when the trace has none.
+        models:
+          type: array
+          maxItems: 10
+          description: |
+            The models of the trace's LLM spans, as the model filter reads them: sorted, the
+            first 10. Empty when there are none.
+          items:
+            type: string
+        tools:
+          type: array
+          maxItems: 10
+          description: |
+            The tools the trace calls, as the tool filter reads them: sorted, at most 10, with
+            every tool in `failedTools`. Empty when there are none.
+          items:
+            type: string
+        failedTools:
+          type: array
+          maxItems: 10
+          description: |
+            The tools with a failed call, as `toolError` reads them: sorted, the first 10.
+            Empty when there are none.
+          items:
+            type: string
+        mcpServers:
+          type: array
+          maxItems: 10
+          description: |
+            The MCP servers the trace connects to, as the mcpServer filter reads them: sorted,
+            the first 10. Empty when there are none.
+          items:
+            type: string
+
+    TraceStatus:
+      type: object
+      description: |
+        The trace's error state, from its root span, as the status filter reads it. Absent
+        when the trace has no span to tell it from.
+      required: [errorCount]
+      properties:
+        errorCount:
+          type: integer
+          description: 1 when the root span failed, else 0
+
+    TokenUsage:
+      type: object
+      description: |
+        The tokens of the trace's LLM spans, a span repeating its parent's usage counted once,
+        else the root span's; the total the minTokens filter compares. Absent when no span reports usage.
+      required: [inputTokens, outputTokens, totalTokens]
+      properties:
+        inputTokens:
+          type: integer
+        outputTokens:
+          type: integer
+        totalTokens:
+          type: integer
+
+    TraceExportResponse:
+      type: object
+      required: [traces, pagination, spansTruncated]
+      properties:
+        traces:
+          type: array
+          items:
+            $ref: "#/components/schemas/FullTrace"
+        pagination:
+          $ref: "#/components/schemas/TracePagination"
+        spansTruncated:
+          type: boolean
+          description: True when an exported trace has more than 1000 spans and its spans were cut
+        failedTraceIds:
+          type: array
+          description: Traces left out because their spans couldn't be read
+          items:
+            type: string
+
+    FullTrace:
+      allOf:
+        - $ref: "#/components/schemas/TraceOverview"
+        - type: object
+          required: [spans]
+          properties:
+            spans:
+              type: array
+              items:
+                $ref: "#/components/schemas/EnrichedSpan"
+
+    SpanSummaryListResponse:
+      type: object
+      required: [spans, pagination]
+      properties:
+        spans:
+          type: array
+          items:
+            $ref: "#/components/schemas/SpanSummary"
+        pagination:
+          $ref: "#/components/schemas/Pagination"
+
+    SpanSummary:
+      type: object
+      required: [spanId, spanName, startTime, endTime, durationNs]
+      properties:
+        spanId:
+          type: string
+        spanName:
+          type: string
+        spanKind:
+          type: string
+          description: Semantic span type, from the span name
+          enum: [llm, tool, embedding, retriever, rerank, agent, chain, unknown]
+        parentSpanId:
+          type: string
+        startTime:
+          type: string
+          format: date-time
+        endTime:
+          type: string
+          format: date-time
+        durationNs:
+          type: integer
+          format: int64
+        error:
+          type: boolean
+          description: True when the span's OTel status code is error
+        statusMessage:
+          type: string
+
+    Span:
+      type: object
+      required: [traceId, spanId, name, service, startTime, endTime, durationInNanos]
+      properties:
+        traceId:
+          type: string
+        spanId:
+          type: string
+        parentSpanId:
+          type: string
+        name:
+          type: string
+        service:
+          type: string
+          description: The `agent-manager/agent` resource attribute
+        startTime:
+          type: string
+          format: date-time
+        endTime:
+          type: string
+          format: date-time
+        durationInNanos:
+          type: integer
+          format: int64
+        kind:
+          type: string
+        status:
+          type: string
+          description: OTel status code ("ok", "error" or "unset")
+        statusMessage:
+          type: string
+        attributes:
+          type: object
+          additionalProperties: true
+        resource:
+          type: object
+          additionalProperties: true
+
+    EnrichedSpan:
+      allOf:
+        - $ref: "#/components/schemas/Span"
+        - type: object
+          properties:
+            ampAttributes:
+              $ref: "#/components/schemas/AmpAttributes"
+
+    AmpAttributes:
+      type: object
+      required: [kind, status]
+      description: What the span's attributes say about it, read as the Agent Manager Observer read them
+      properties:
+        kind:
+          type: string
+          description: |
+            Semantic span type, from the span's attributes, else from its name as the span list reads it.
+            `crewaitask` is a CrewAI task, told only by its attributes.
+          enum: [llm, tool, embedding, retriever, rerank, agent, crewaitask, chain, unknown]
+        input:
+          description: |
+            The span's input: an LLM span's or an agent span's messages (PromptMessage list), an
+            embedding span's documents (string list), a tool span's arguments (a string, empty when
+            absent), else a string. Absent when the span has none.
+          oneOf:
+            - type: string
+            - type: array
+              items:
+                $ref: "#/components/schemas/PromptMessage"
+            - type: array
+              items:
+                type: string
+        output:
+          description: The span's output, as `input`; absent when the span has none.
+          oneOf:
+            - type: string
+            - type: array
+              items:
+                $ref: "#/components/schemas/PromptMessage"
+        status:
+          $ref: "#/components/schemas/SpanStatus"
+        data:
+          description: The kind's data; absent for chain, rerank and unknown spans.
+          anyOf:
+            - $ref: "#/components/schemas/LLMData"
+            - $ref: "#/components/schemas/ToolData"
+            - $ref: "#/components/schemas/EmbeddingData"
+            - $ref: "#/components/schemas/RetrieverData"
+            - $ref: "#/components/schemas/AgentData"
+            - $ref: "#/components/schemas/CrewAITaskData"
+
+    SpanStatus:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: boolean
+          description: |
+            True when the span has an `error.type` attribute, a failed `gen_ai.tool.status`,
+            an `http.status_code` of 400 or more, or an error status code
+        errorType:
+          type: string
+          description: The `error.type` attribute, `ToolExecutionError`, or the HTTP status code
+        message:
+          type: string
+          description: The span's status message
+
+    PromptMessage:
+      type: object
+      required: [role]
+      properties:
+        role:
+          type: string
+        content:
+          type: string
+        toolCalls:
+          type: array
+          items:
+            $ref: "#/components/schemas/ToolCall"
+
+    ToolCall:
+      type: object
+      required: [id, name, arguments]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        arguments:
+          type: string
+          description: The arguments as JSON
+
+    ToolDefinition:
+      type: object
+      required: [name]
+      properties:
+        name:
+          type: string
+        description:
+          type: string
+        parameters:
+          type: string
+          description: The parameters' JSON schema
+
+    LLMTokenUsage:
+      type: object
+      required: [inputTokens, outputTokens, totalTokens]
+      properties:
+        inputTokens:
+          type: integer
+          format: int64
+        outputTokens:
+          type: integer
+          format: int64
+        cacheReadInputTokens:
+          type: integer
+          format: int64
+        totalTokens:
+          type: integer
+          format: int64
+
+    LLMData:
+      type: object
+      properties:
+        tools:
+          type: array
+          items:
+            $ref: "#/components/schemas/ToolDefinition"
+        model:
+          type: string
+        vendor:
+          type: string
+        temperature:
+          type: number
+        tokenUsage:
+          $ref: "#/components/schemas/LLMTokenUsage"
+
+    ToolData:
+      type: object
+      properties:
+        name:
+          type: string
+
+    EmbeddingData:
+      type: object
+      properties:
+        model:
+          type: string
+        vendor:
+          type: string
+        tokenUsage:
+          $ref: "#/components/schemas/LLMTokenUsage"
+
+    RetrieverData:
+      type: object
+      properties:
+        vectorDB:
+          type: string
+        collection:
+          type: string
+        topK:
+          type: integer
+          format: int64
+
+    AgentData:
+      type: object
+      properties:
+        name:
+          type: string
+        tools:
+          type: array
+          items:
+            $ref: "#/components/schemas/ToolDefinition"
+        model:
+          type: string
+        framework:
+          type: string
+        systemPrompt:
+          type: string
+        maxIter:
+          type: integer
+          format: int64
+        tokenUsage:
+          $ref: "#/components/schemas/LLMTokenUsage"
+        conversationId:
+          type: string
+
+    CrewAITaskData:
+      type: object
+      properties:
+        name:
+          type: string
+        description:
+          type: string
+        tools:
+          type: array
+          items:
+            $ref: "#/components/schemas/ToolDefinition"

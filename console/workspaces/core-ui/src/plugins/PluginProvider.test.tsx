@@ -176,7 +176,9 @@ const stateOf = (state: PluginActivationState) => (state === undefined ? "pendin
 
 /** Renders what the consumer hooks see as JSON, without lazy components. */
 function Snapshot({ withPanels = false }: { withPanels?: boolean }) {
-  const org = usePluginRoutes("org");
+  const orgRoutes = usePluginRoutes("org");
+  // Routes of plugins that are off show a "requires the module" page: listed apart.
+  const org = orgRoutes.filter((r) => !r.requires);
   const project = usePluginRoutes("project");
   const nav = usePluginNavItemsForLevel("org");
   const manager = useUIModuleManager();
@@ -190,6 +192,17 @@ function Snapshot({ withPanels = false }: { withPanels?: boolean }) {
     org: org.map((r) => ({ key: r.key, path: r.path, index: r.index, state: stateOf(r.state) })),
     project: project.map((r) => ({ key: r.key, path: r.path, state: stateOf(r.state) })),
     nav: nav.map((n) => n.label),
+    offRoutes: orgRoutes
+      .filter((r) => r.requires)
+      .map((r) => ({
+        key: r.key,
+        path: r.path,
+        module: r.requires!.module,
+        // Left out when settled, which is the usual case.
+        ...(r.state === true ? {} : { state: stateOf(r.state) }),
+      })),
+    openNav: nav.filter((n) => !n.locked).map((n) => n.label),
+    lockedNav: nav.filter((n) => n.locked).map((n) => ({ label: n.label, requires: n.requires })),
     modules: manager.modules.map((m) => ({
       id: m.id,
       enabled: m.enabled,
@@ -372,7 +385,8 @@ describe("server UI manifest", () => {
     render(<Host modules={[coreModule(), gatewayModule()]} />);
     const snap = snapshot();
     expect(snap.org.map((r: { key: string }) => r.key)).toEqual(["core-pages:home"]);
-    expect(snap.nav).toEqual(["A", "B"]);
+    // Its menu item stays, locked.
+    expect(snap.openNav).toEqual(["A", "B"]);
     expect(snap.panels).toEqual([]);
     expect(snap.gatewayInstalled).toBe(false);
     const gateway = snap.modules.find((m: { id: string }) => m.id === "gateway");
@@ -384,7 +398,7 @@ describe("server UI manifest", () => {
   it("shows only core pages when the manifest cannot be read", () => {
     manifest.current = { data: undefined, isError: true, isPending: false };
     render(<Host modules={[coreModule(), gatewayModule()]} />);
-    expect(snapshot().nav).toEqual(["A", "B"]);
+    expect(snapshot().openNav).toEqual(["A", "B"]);
     expect(snapshot().gatewayInstalled).toBe(false);
     expect(warn).toHaveBeenCalledWith(expect.stringContaining("Could not read the UI manifest"));
   });
@@ -449,6 +463,279 @@ describe("activation hooks", () => {
   });
 });
 
+describe("locked items of a plugin that is off", () => {
+  /** What an off plugin's items ask for by default: its module, by name. */
+  const byModule = { type: "config-module", module: "Gateway" };
+  const listed = () => {
+    manifest.current = {
+      data: { pages: [pluginKey("gateway", "gw-pages")] },
+      isError: false,
+      isPending: false,
+    };
+  };
+
+  it("keeps the items, locked, when the manifest leaves the page out", () => {
+    render(<Host modules={[coreModule(), gatewayModule()]} />);
+    const snap = snapshot();
+    expect(snap.nav).toEqual(["Gateways", "A", "B"]);
+    expect(snap.lockedNav).toEqual([{ label: "Gateways", requires: byModule }]);
+    // The page itself is off: its URL says what to turn on.
+    expect(snap.org.map((r: { key: string }) => r.key)).toEqual(["core-pages:home"]);
+    expect(snap.offRoutes).toEqual([
+      { key: "gw-pages:list", path: "gateways", module: "Gateway" },
+      { key: "gw-extra:extra", path: "extras", module: "Gateway" },
+    ]);
+  });
+
+  function OffPage() {
+    const route = usePluginRoutes("org").find((r) => r.key === "gw-pages:list");
+    return route ? (
+      <Suspense>
+        <route.Component />
+      </Suspense>
+    ) : null;
+  }
+  const offPageAt = (url: string, modules: UIModuleManifest[]) => (
+    <MemoryRouter initialEntries={[url]}>
+      <PluginProvider modules={modules}>
+        <PluginActivators />
+        <OffPage />
+      </PluginProvider>
+    </MemoryRouter>
+  );
+  /** A gateway module whose list page is a wildcard route, as pages with sub-pages are. */
+  const wildcardGateway = (extra: Partial<UIModuleManifest> = {}) => {
+    const gateway = gatewayModule(extra);
+    const list = gateway.plugins[0].contributions.find((c) => c.id === "list")!;
+    if (list.type === "route") list.path = "/org/:orgId/gateways/*";
+    return gateway;
+  };
+
+  it("explains at an off page's URL what to turn on, titled by its menu item", async () => {
+    // A page under the menu item's: the route is a wildcard, the item's path is not.
+    render(offPageAt("/org/acme/gateways/g1", [coreModule(), wildcardGateway()]));
+    expect(
+      await screen.findByText("Gateways requires the Gateway module"),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("page body")).not.toBeInTheDocument();
+  });
+
+  it("titles an off page by the most specific menu item for the URL", async () => {
+    const gateway = wildcardGateway();
+    gateway.plugins[0].contributions.push({
+      type: "nav-item",
+      id: "keys-nav",
+      level: "org",
+      label: "Gateway keys",
+      icon: Icon,
+      route: { path: "/org/:orgId/gateways/keys", wildPath: "/org/:orgId/gateways/keys/*" },
+    });
+    render(offPageAt("/org/acme/gateways/keys", [coreModule(), gateway]));
+    expect(
+      await screen.findByText("Gateway keys requires the Gateway module"),
+    ).toBeInTheDocument();
+  });
+
+  it("changes an off page's message when what it requires changes", async () => {
+    const detect = createFlag(false);
+    const gateway = wildcardGateway({
+      installation: {
+        steps: [],
+        useDetect: () => (detect.useValue() ? "installed" : "not-installed"),
+      },
+    });
+    const { rerender } = render(offPageAt("/org/acme/gateways", [coreModule(), gateway]));
+    expect(await screen.findByText(/is not enabled for this deployment/)).toBeInTheDocument();
+    // The server now serves the page: what is missing is the module's install.
+    listed();
+    rerender(offPageAt("/org/acme/gateways", [coreModule(), gateway]));
+    expect(await screen.findByText(/is not installed for this deployment/)).toBeInTheDocument();
+    expect(screen.queryByText(/is not enabled for this deployment/)).not.toBeInTheDocument();
+  });
+
+  it("says the page, not the module, is off when the module's other pages are served", () => {
+    manifest.current = {
+      data: { pages: [pluginKey("gateway", "gw-extra")] },
+      isError: false,
+      isPending: false,
+    };
+    render(<Host modules={[coreModule(), gatewayModule()]} />);
+    expect(snapshot().lockedNav).toEqual([
+      { label: "Gateways", requires: { ...byModule, pageOnly: true } },
+    ]);
+  });
+
+  it("does not ask for the module a plugin requires when that module is already on", () => {
+    // Gateway is on (its extras page is served); the gw-pages plugin is left out and
+    // names Gateway as what it requires, as a plugin served by another module does.
+    manifest.current = {
+      data: { pages: [pluginKey("gateway", "gw-extra")] },
+      isError: false,
+      isPending: false,
+    };
+    const gateway = gatewayModule();
+    gateway.plugins[0].requires = { type: "config-module", module: "Gateway", docsPath: "/gw/" };
+    render(<Host modules={[coreModule(), gateway]} />);
+    expect(snapshot().lockedNav).toEqual([
+      {
+        label: "Gateways",
+        requires: { type: "config-module", module: "Gateway", docsPath: "/gw/", pageOnly: true },
+      },
+    ]);
+  });
+
+  it("serves no off page to a user the route's own hook turns away", () => {
+    listed();
+    const pluginFlag = createFlag(false);
+    const routeFlag = createFlag(undefined);
+    const gateway = gatewayModule();
+    gateway.plugins[0].requires = { type: "config-module", module: "Edge" };
+    gateway.plugins[0].useActivation = pluginFlag.useValue;
+    gateway.plugins[0].contributions.find((c) => c.id === "list")!.useActivation =
+      routeFlag.useValue;
+    render(<Host modules={[coreModule(), gateway]} />);
+    const off = { key: "gw-pages:list", path: "gateways", module: "Edge" };
+    const offList = () =>
+      snapshot().offRoutes.filter((r: { key: string }) => r.key === off.key);
+    // Still deciding: the route waits, as the page itself would.
+    expect(offList()).toEqual([{ ...off, state: "pending" }]);
+    routeFlag.set(false);
+    expect(offList()).toEqual([]);
+    routeFlag.set(true);
+    expect(offList()).toEqual([off]);
+  });
+
+  it("serves no off-page routes while the manifest loads or once the page is on", () => {
+    manifest.current = { data: undefined, isError: false, isPending: true };
+    const { rerender } = render(<Host modules={[coreModule(), gatewayModule()]} />);
+    expect(snapshot().offRoutes).toEqual([]);
+    listed();
+    rerender(<Host modules={[coreModule(), gatewayModule()]} />);
+    expect(snapshot().offRoutes).toEqual([{ key: "gw-extra:extra", path: "extras", module: "Gateway" }]);
+  });
+
+  it("asks for what the plugin says it requires, when it says", () => {
+    const requires = { type: "config-module" as const, module: "Edge", docsPath: "/edge/" };
+    const gateway = gatewayModule();
+    gateway.plugins[0].requires = requires;
+    render(<Host modules={[coreModule(), gateway]} />);
+    expect(snapshot().lockedNav).toEqual([{ label: "Gateways", requires }]);
+  });
+
+  it("shows the real item once the page is on, and nothing while the manifest loads", () => {
+    manifest.current = { data: undefined, isError: false, isPending: true };
+    const { rerender } = render(<Host modules={[coreModule(), gatewayModule()]} />);
+    expect(snapshot().nav).toEqual(["A", "B"]);
+
+    listed();
+    rerender(<Host modules={[coreModule(), gatewayModule()]} />);
+    expect(snapshot().nav).toEqual(["Gateways", "A", "B"]);
+    expect(snapshot().lockedNav).toEqual([]);
+  });
+
+  it("locks the items when the module is not installed", () => {
+    listed();
+    const detect = createFlag(undefined);
+    const gateway = gatewayModule({
+      installation: {
+        steps: [],
+        useDetect: () => {
+          const value = detect.useValue();
+          return value === undefined ? undefined : value ? "installed" : "not-installed";
+        },
+      },
+    });
+    render(<Host modules={[coreModule(), gateway]} />);
+    // Still checking: neither the item nor its locked form.
+    expect(snapshot().lockedNav).toEqual([]);
+    detect.set(false);
+    // The server serves the page: what is missing is the module's install, not its config.
+    expect(snapshot().lockedNav).toEqual([
+      { label: "Gateways", requires: { type: "ui-module", module: "gateway", name: "Gateway" } },
+    ]);
+    detect.set(true);
+    expect(snapshot().lockedNav).toEqual([]);
+    expect(snapshot().nav).toEqual(["Gateways", "A", "B"]);
+  });
+
+  it("locks the items when a plugin with `requires` says no, not while pending", () => {
+    listed();
+    const requires = { type: "config-module" as const, module: "Edge" };
+    const flag = createFlag(undefined);
+    const gateway = gatewayModule();
+    gateway.plugins[0].requires = requires;
+    gateway.plugins[0].useActivation = flag.useValue;
+    render(<Host modules={[coreModule(), gateway]} />);
+    expect(snapshot().nav).toEqual(["A", "B"]);
+    flag.set(false);
+    expect(snapshot().lockedNav).toEqual([{ label: "Gateways", requires }]);
+    flag.set(true);
+    expect(snapshot().lockedNav).toEqual([]);
+    expect(snapshot().nav).toEqual(["Gateways", "A", "B"]);
+  });
+
+  it("shows nothing of the optional modules, locked or not, when the manifest cannot be read", () => {
+    manifest.current = { data: undefined, isError: true, isPending: false };
+    render(<Host modules={[coreModule(), gatewayModule()]} />);
+    expect(snapshot().nav).toEqual(["A", "B"]);
+    expect(snapshot().offRoutes).toEqual([]);
+  });
+
+  it("keeps an off plugin's items and pages from users its hooks would not show them to", () => {
+    const itemFlag = createFlag(false);
+    const pluginFlag = createFlag(true);
+    const gateway = gatewayModule();
+    gateway.plugins[0].useActivation = pluginFlag.useValue;
+    gateway.plugins[0].contributions.find((c) => c.id === "nav")!.useActivation = itemFlag.useValue;
+    render(<Host modules={[coreModule(), gateway]} />);
+    // The item's own permission check says no.
+    expect(snapshot().nav).toEqual(["A", "B"]);
+    itemFlag.set(true);
+    expect(snapshot().lockedNav).toEqual([{ label: "Gateways", requires: byModule }]);
+    // The plugin's says no: neither its items nor its pages.
+    pluginFlag.set(false);
+    expect(snapshot().nav).toEqual(["A", "B"]);
+    expect(snapshot().offRoutes).toEqual([{ key: "gw-extra:extra", path: "extras", module: "Gateway" }]);
+  });
+
+  it("leaves placeholder contributions out of the module manager's counts", () => {
+    const gateway = gatewayModule();
+    gateway.plugins[0].contributions.push(
+      { type: "route", id: "soon", level: "org", path: "soon", load: pageLoader, placeholder: true },
+      {
+        type: "nav-item",
+        id: "soon-nav",
+        level: "org",
+        label: "Soon",
+        icon: Icon,
+        route: { path: "/org/:orgId/soon", wildPath: "/org/:orgId/soon/*" },
+        placeholder: true,
+      },
+    );
+    render(<Host modules={[coreModule(), gateway]} />);
+    const plugin = snapshot()
+      .modules.find((m: { id: string }) => m.id === "gateway")
+      .plugins.find((p: { id: string }) => p.id === "gw-pages");
+    expect(plugin).toMatchObject({ pages: 1, navItems: 1 });
+  });
+
+  it("hides the items when a plugin without `requires` says no (e.g. a permission)", () => {
+    listed();
+    const gateway = gatewayModule();
+    gateway.plugins[0].useActivation = () => false;
+    render(<Host modules={[coreModule(), gateway]} />);
+    expect(snapshot().nav).toEqual(["A", "B"]);
+  });
+
+  it("hides, not locks, an item whose own hook says no while its plugin runs", () => {
+    listed();
+    const gateway = gatewayModule();
+    gateway.plugins[0].contributions.find((c) => c.id === "nav")!.useActivation = () => false;
+    render(<Host modules={[coreModule(), gateway]} />);
+    expect(snapshot().nav).toEqual(["A", "B"]);
+  });
+});
+
 describe("install detection and the module manager", () => {
   it("runs a module's pages only once detection says it is installed", () => {
     const detect = createFlag(undefined);
@@ -475,7 +762,7 @@ describe("install detection and the module manager", () => {
     detect.set(false);
     snap = snapshot();
     expect(phaseOf(snap)).toBe("not-installed");
-    expect(snap.nav).not.toContain("Gateways");
+    expect(snap.openNav).not.toContain("Gateways");
     expect(snap.gatewayInstalled).toBe(false);
 
     detect.set(true);
@@ -513,7 +800,7 @@ describe("install detection and the module manager", () => {
     act(() => screen.getByText("uninstall").click());
     expect(phase()).toBe("not-installed");
     expect(snapshot().hasChanges).toBe(true);
-    expect(snapshot().nav).not.toContain("Gateways");
+    expect(snapshot().openNav).not.toContain("Gateways");
 
     act(() => screen.getByText("install").click());
     expect(phase()).toBe("installing");

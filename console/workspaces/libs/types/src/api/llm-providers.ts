@@ -16,7 +16,7 @@
  * under the License.
  */
 
-import type { DocumentMetadata, OrgPathParams, ProjectScopedDocumentMetadata } from "./common";
+import type { DocumentAudit, DocumentMetadata, DocumentStatus, OrgPathParams } from "./common";
 
 // -----------------------------------------------------------------------------
 // ExtractionIdentifier — used for token/model extraction in templates
@@ -102,6 +102,7 @@ export interface LLMProviderTemplateDocument {
   kind: "LlmProviderTemplate";
   metadata: DocumentMetadata;
   spec: LLMProviderTemplateSpec;
+  status?: DocumentStatus;
 }
 
 export interface LLMProviderTemplateDocumentList {
@@ -329,6 +330,7 @@ export interface CreateLLMProviderRequest {
   modelProviders?: LLMModelProvider[];
   rateLimiting?: LLMRateLimitingConfig;
   security?: SecurityConfig;
+  /** Handles (metadata.name) of the gateways to place the provider on; the API refuses a UUID. */
   gateways?: string[];
 }
 
@@ -348,6 +350,7 @@ export interface UpdateLLMProviderRequest {
   modelProviders?: LLMModelProvider[];
   rateLimiting?: LLMRateLimitingConfig;
   security?: SecurityConfig;
+  /** Handles (metadata.name) of the gateways to place the provider on; the API refuses a UUID. */
   gateways?: string[];
 }
 
@@ -381,6 +384,7 @@ export interface LLMProviderResponse {
   modelProviders?: LLMModelProvider[];
   rateLimiting?: LLMRateLimitingConfig;
   security?: SecurityConfig;
+  /** Handles (metadata.name) of the gateways the provider is placed on (spec.gateways). */
   gateways?: string[];
   inCatalog?: boolean;
   createdAt?: string;
@@ -419,7 +423,7 @@ export interface LLMProviderDocument<S = LLMProviderSpec> {
   kind: "LlmProvider";
   metadata: DocumentMetadata;
   spec: S;
-  status?: { gateways?: GatewayPlacement[] };
+  status?: DocumentAudit & { gateways?: GatewayPlacement[] };
 }
 
 export interface LLMProviderDocumentList {
@@ -466,16 +470,19 @@ export interface LlmProxySpec {
   resilience?: Resilience;
   policies?: LLMPolicy[];
   security?: SecurityConfig;
-  /** UUIDs of the gateways the proxy is placed on; absent on a PUT leaves the placement alone. */
+  /**
+   * Handles (metadata.name) of the gateways the proxy is placed on; the API refuses a UUID.
+   * Absent on a PUT leaves the placement alone.
+   */
   gateways?: string[];
 }
 
 export interface LlmProxyDocument {
   apiVersion: string;
   kind: "LlmProxy";
-  metadata: ProjectScopedDocumentMetadata;
+  metadata: DocumentMetadata;
   spec: LlmProxySpec;
-  status?: { gateways?: LlmProxyGatewayStatus[]; warnings?: string[] };
+  status?: DocumentAudit & { gateways?: LlmProxyGatewayStatus[]; warnings?: string[] };
 }
 
 export interface LLMProxyListResponse {

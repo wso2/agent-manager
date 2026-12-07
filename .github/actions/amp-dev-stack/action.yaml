@@ -5,11 +5,14 @@ description: >
   a released image), so jobs validate the current PR's API changes end to
   end. No Kubernetes, Helm or port-forwards: the API is on :9000, ThunderID
   on thunder.amp.localhost:8080 and the AI Gateway on :19080
-  (default-default.gateway.localhost). The stack runs no trace store.
+  (default-default.gateway.localhost). The stack runs no trace store unless
+  `observability` is true.
 
   amp-api is built without the embedded console unless `console` is true.
   With `distribution: amp-core` it is the core binary instead, with no AI
-  Gateway (docker-compose.core.yml).
+  Gateway (docker-compose.core.yml). The images the stack pulls are pulled
+  first, with retries, so a registry's rate limit or dropped connection only
+  delays the job.
 inputs:
   distribution:
     description: Which binary amp-api runs, "amp" (everything) or "amp-core" (no modules).
@@ -40,6 +43,15 @@ inputs:
       webhook journey.
     required: false
     default: "false"
+  observability:
+    description: >
+      Add the observability data plane with the bundled ClickHouse
+      (docker-compose.observability.yml, docker-compose.observability-build.yml
+      and docker-compose.observability-clickhouse.yml), as `make
+      up-observability` runs it: amp-api starts first, the observability
+      module is installed, then the rest starts.
+    required: false
+    default: "false"
 runs:
   using: composite
   steps:
@@ -57,6 +69,7 @@ runs:
         AUTH_MODE: ${{ inputs.auth_mode }}
         LOG_ROUTE_HITS: ${{ inputs.log_route_hits }}
         PRIVATE_EVENTS: ${{ inputs.private_events }}
+        OBSERVABILITY: ${{ inputs.observability }}
       run: |
         set -euo pipefail
         cd deployments/standalone
@@ -79,10 +92,53 @@ runs:
           printf 'services:\n  amp-api:\n    build:\n      args: { CONSOLE: none }\n' > ci-no-console.yml
           COMPOSE_FILE="$COMPOSE_FILE:ci-no-console.yml"
         fi
-        docker compose build amp-api
-        if ! docker compose up -d --wait --wait-timeout 600; then
-          docker compose ps -a
-          docker compose logs --tail 200
-          exit 1
+        up() {
+          if ! docker compose up -d --wait --wait-timeout 600 "$@"; then
+            docker compose ps -a
+            docker compose logs --tail 200
+            exit 1
+          fi
+        }
+        if [ "$OBSERVABILITY" = "true" ]; then
+          COMPOSE_FILE="$COMPOSE_FILE:docker-compose.observability.yml:docker-compose.observability-build.yml:docker-compose.observability-clickhouse.yml"
+          export COMPOSE_PROFILES=observability
+        fi
+        # The images Compose would pull (none it builds), with retries: a
+        # registry can rate limit a shared runner address or drop a pull.
+        docker compose config --format json | jq -r '
+          [.services[] | select(.build) | .image] as $built
+          | .services[] | select(.build == null and .pull_policy != "never") | .image
+          | select(. as $i | $built | index($i) | not)' | sort -u |
+        while read -r image; do
+          for delay in 15 30 60 120 0; do
+            if docker pull -q "$image"; then break; fi
+            if [ "$delay" -eq 0 ]; then echo "::error::Could not pull $image"; exit 1; fi
+            echo "Pull of $image failed; retrying in ${delay}s"
+            sleep "$delay"
+          done
+        done
+        if [ "$OBSERVABILITY" = "true" ]; then
+          docker compose build amp-api observability-init
+          # The credential step needs the module installed.
+          up amp-api
+          docker compose exec -T amp-api amp module install observability
+          up
+          # observability-query connects within seconds of starting.
+          healthy=false
+          for _ in $(seq 30); do
+            if docker compose exec -T amp-api amp module health observability | grep -Eq '^observability +ok +observability-query'; then
+              healthy=true
+              break
+            fi
+            sleep 2
+          done
+          if [ "$healthy" != true ]; then
+            echo "::error::The observability module is not ok after a minute"
+            docker compose exec -T amp-api amp module health observability || true
+            exit 1
+          fi
+        else
+          docker compose build amp-api
+          up
         fi
         docker compose ps -a

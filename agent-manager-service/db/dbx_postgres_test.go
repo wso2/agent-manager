@@ -19,39 +19,20 @@
 package db_test
 
 import (
-	"context"
-	"strings"
 	"testing"
 
-	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 
 	"github.com/wso2/agent-manager/agent-manager-service/config"
-	"github.com/wso2/agent-manager/agent-manager-service/db"
+	"github.com/wso2/agent-manager/agent-manager-service/db/dbtest"
 	dbmigrations "github.com/wso2/agent-manager/agent-manager-service/db_migrations"
 )
 
 // postgresBaseline is a fresh database next to the test database, holding the PostgreSQL baseline.
 func postgresBaseline(t *testing.T) *gorm.DB {
 	t.Helper()
-	if config.GetConfig().Database.Driver != config.DBDriverPostgres {
-		t.Skip("needs DB_DRIVER=postgres")
-	}
-	admin := db.DB(context.Background())
-	name := "dbx_" + strings.ReplaceAll(uuid.NewString(), "-", "")
-	require.NoError(t, admin.Exec(`CREATE DATABASE `+name).Error)
-	cfg := config.GetConfig()
-	pg := cfg.POSTGRESQL
-	pg.DBName = name
-	scratch, err := db.Open(config.DatabaseConfig{Driver: config.DBDriverPostgres}, pg)
-	require.NoError(t, err)
-	t.Cleanup(func() {
-		if sqlDB, err := scratch.DB(); err == nil {
-			_ = sqlDB.Close()
-		}
-		require.NoError(t, admin.Exec(`DROP DATABASE IF EXISTS `+name+` WITH (FORCE)`).Error)
-	})
+	scratch := dbtest.PostgresAdmin(t, dbtest.ScratchPostgres(t, "dbx"))
 	require.NoError(t, dbmigrations.MigrateBaseline(scratch, config.DBDriverPostgres))
 	return scratch
 }

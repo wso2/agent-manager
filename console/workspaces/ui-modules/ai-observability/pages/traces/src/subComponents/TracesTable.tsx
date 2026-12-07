@@ -29,7 +29,7 @@ import {
   Skeleton,
   Stack,
 } from "@wso2/oxygen-ui";
-import { FadeIn, scoreColor } from "@agent-management-platform/views";
+import { FadeIn } from "@agent-management-platform/views";
 import { copyToClipboard } from "@agent-management-platform/shared-component";
 import {
   TraceOverview,
@@ -54,7 +54,6 @@ interface TracesTableProps {
   hasActiveFilters?: boolean;
   // Optional columns to show; the rest are always shown.
   visibleColumns?: TraceColumn[];
-  lookedBackTo?: string;
   // The last loadMore failed; auto-loading stops until Retry.
   loadError?: Error | null;
   // Resolves to whether the page added rows, or undefined if the list moved on.
@@ -97,11 +96,13 @@ const COLUMNS: {
   { field: "conversation", headerName: "Conversation", width: 11, align: "left", optional: "conversation" },
   { field: "input", headerName: "Input", width: 21, align: "left", optional: "input" },
   { field: "output", headerName: "Output", width: 21, align: "left", optional: "output" },
+  { field: "models", headerName: "Models", width: 10, align: "left", optional: "models" },
+  { field: "tools", headerName: "Tools", width: 10, align: "left", optional: "tools" },
+  { field: "mcpServers", headerName: "MCP servers", width: 10, align: "left", optional: "mcpServers" },
   { field: "startTime", headerName: "Start Time", width: 10, align: "center" },
   { field: "duration", headerName: "Duration", width: 6, align: "right" },
   { field: "tokens", headerName: "Tokens", width: 6, align: "right" },
   { field: "spans", headerName: "Spans", width: 5, align: "right" },
-  { field: "score", headerName: "Score", width: 5, align: "right" },
 ];
 
 // Line-style sort arrow matching the console's other icons; MUI rotates it for asc.
@@ -177,6 +178,30 @@ function ConversationCell({
     </Tooltip>
   );
 }
+// Names on one truncated line, with all of them in a tooltip; failed names are marked.
+function NamesCell({ names, failed }: { names?: string[]; failed?: string[] }) {
+  if (!names?.length) return null;
+  const isFailed = (name: string) => !!failed?.includes(name);
+  return (
+    <Tooltip title={names.map((n) => (isFailed(n) ? `${n} (failed)` : n)).join(", ")}>
+      <Typography variant="caption" component="span" sx={ellipsisSx}>
+        {names.map((n, i) => (
+          <React.Fragment key={n}>
+            {i > 0 && ", "}
+            {isFailed(n) ? (
+              <Box component="span" sx={{ color: "error.main" }}>
+                {n}
+              </Box>
+            ) : (
+              n
+            )}
+          </React.Fragment>
+        ))}
+      </Typography>
+    </Tooltip>
+  );
+}
+
 /** Trace list table with optional columns; loads the next page as its end scrolls into view. */
 export function TracesTable({
   traces,
@@ -187,7 +212,6 @@ export function TracesTable({
   hasMore = false,
   hasActiveFilters = false,
   visibleColumns = DEFAULT_TRACE_COLUMNS,
-  lookedBackTo,
   loadError,
   onLoadMore,
   onConversationSelect,
@@ -199,6 +223,9 @@ export function TracesTable({
   const showConversation = visibleColumns.includes("conversation");
   const showInput = visibleColumns.includes("input");
   const showOutput = visibleColumns.includes("output");
+  const showModels = visibleColumns.includes("models");
+  const showTools = visibleColumns.includes("tools");
+  const showMCPServers = visibleColumns.includes("mcpServers");
 
   const [sentinel, setSentinel] = useState<HTMLElement | null>(null);
   // Set when a load added no rows; auto-loading waits for a click.
@@ -239,7 +266,7 @@ export function TracesTable({
     return () => observer.disconnect();
   }, [sentinel, autoLoad, loadMore]);
 
-  const showMoreRow = hasMore || isLoadingMore || (hasActiveFilters && !!lookedBackTo);
+  const showMoreRow = hasMore || isLoadingMore;
 
   // Spinner, Retry after an error, or a Load More button when auto-loading is off.
   const moreStatus = (manual: boolean) => (
@@ -260,11 +287,6 @@ export function TracesTable({
           Load more traces
         </Button>
       ) : null}
-      {hasActiveFilters && lookedBackTo && (
-        <Typography variant="caption" color="text.secondary">
-          Searched as far as {formatStartTime(lookedBackTo)}
-        </Typography>
-      )}
     </Stack>
   );
 
@@ -333,26 +355,25 @@ export function TracesTable({
                     align="center"
                     sx={{
                       color: (theme) =>
-                        trace.status?.errorCount && trace.status.errorCount > 0
+                        (trace.status?.errorCount ?? 0) > 0
                           ? theme.palette.error.main
                           : theme.palette.success.main,
                       maxWidth: 20,
                     }}
                   >
-                    <Tooltip
-                      title={`${trace.status?.errorCount} errors found`}
-                      disableHoverListener={
-                        !trace.status?.errorCount ||
-                        trace.status?.errorCount === 0
-                      }
-                    >
-                      {trace.status?.errorCount &&
-                      trace.status.errorCount > 0 ? (
-                        <XCircle size={16} />
-                      ) : (
-                        <CheckCircle size={16} />
-                      )}
-                    </Tooltip>
+                    {/* Empty when the trace store reports no status. */}
+                    {trace.status && (
+                      <Tooltip
+                        title={`${trace.status.errorCount} errors found`}
+                        disableHoverListener={!trace.status.errorCount}
+                      >
+                        {trace.status.errorCount > 0 ? (
+                          <XCircle size={16} aria-label="Errors" />
+                        ) : (
+                          <CheckCircle size={16} aria-label="No errors" />
+                        )}
+                      </Tooltip>
+                    )}
                   </ListingTable.Cell>
                   {showTraceId && (
                     <ListingTable.Cell align="left" sx={{ maxWidth: 160 }}>
@@ -411,6 +432,21 @@ export function TracesTable({
                       </Tooltip>
                     </ListingTable.Cell>
                   )}
+                  {showModels && (
+                    <ListingTable.Cell align="left" sx={{ maxWidth: 160 }}>
+                      <NamesCell names={trace.models} />
+                    </ListingTable.Cell>
+                  )}
+                  {showTools && (
+                    <ListingTable.Cell align="left" sx={{ maxWidth: 160 }}>
+                      <NamesCell names={trace.tools} failed={trace.failedTools} />
+                    </ListingTable.Cell>
+                  )}
+                  {showMCPServers && (
+                    <ListingTable.Cell align="left" sx={{ maxWidth: 160 }}>
+                      <NamesCell names={trace.mcpServers} />
+                    </ListingTable.Cell>
+                  )}
                   <ListingTable.Cell align="center">
                     <Typography variant="caption" component="span" sx={ellipsisSx}>
                       {formatStartTime(trace.startTime)}
@@ -458,34 +494,6 @@ export function TracesTable({
                     <Typography variant="caption" component="span">
                       {trace.spanCount}
                     </Typography>
-                  </ListingTable.Cell>
-                  <ListingTable.Cell align="right">
-                    {(() => {
-                      const scoreSummary = trace.score;
-                      if (!scoreSummary || scoreSummary.score == null) {
-                        return (
-                          <Typography variant="caption" component="span">
-                            -
-                          </Typography>
-                        );
-                      }
-                      return (
-                        <Tooltip
-                          title={`${scoreSummary.totalCount} evaluations, ${scoreSummary.skippedCount} skipped`}
-                        >
-                          <Typography
-                            variant="caption"
-                            component="span"
-                            sx={{
-                              color: scoreColor(scoreSummary.score),
-                              fontWeight: 600,
-                            }}
-                          >
-                            {(scoreSummary.score * 100).toFixed(1)}%
-                          </Typography>
-                        </Tooltip>
-                      );
-                    })()}
                   </ListingTable.Cell>
                 </ListingTable.Row>
               ))}

@@ -72,7 +72,7 @@ func agCreateProvider(t *testing.T, a *routeAPI, handle string, gateway *gwmodel
 		"metadata":   map[string]any{"name": handle},
 		"spec": map[string]any{
 			"displayName": "Provider " + handle, "version": "v1.0", "context": "/" + handle,
-			"template": "openai", "inCatalog": true, "gateways": []string{gateway.UUID.String()},
+			"template": "openai", "inCatalog": true, "gateways": []string{gateway.Name},
 			"upstream": map[string]any{"main": map[string]any{
 				"url":  "https://api.openai.com/v1",
 				"auth": map[string]any{"type": "api-key", "header": "Authorization", "value": "Bearer sk-test"},
@@ -85,8 +85,8 @@ func agCreateProvider(t *testing.T, a *routeAPI, handle string, gateway *gwmodel
 	return uid
 }
 
-// agMCPProxyBody is an MCP proxy document with one endpoint bound to env.
-func agMCPProxyBody(handle, env string) map[string]any {
+// agMCPProxyBody is an MCP proxy document with one endpoint placed on gateways.
+func agMCPProxyBody(handle string, gateways ...string) map[string]any {
 	return map[string]any{
 		"apiVersion": "ai-control-plane.choreolabs.com/v1",
 		"kind":       "McpProxy",
@@ -95,18 +95,30 @@ func agMCPProxyBody(handle, env string) map[string]any {
 			"displayName": "MCP " + handle, "version": "v1.0", "context": "/" + handle,
 			"description": "proxy " + handle,
 			"endpoints": []any{map[string]any{
-				"id":           "primary",
-				"upstream":     map[string]any{"main": map[string]any{"url": agPublicURL}},
-				"environments": []any{map[string]any{"environmentUuid": env}},
+				"id":       "primary",
+				"upstream": map[string]any{"main": map[string]any{"url": agPublicURL}},
+				"gateways": gateways,
 			}},
 		},
 	}
 }
 
-// agCreateMCPProxy creates an org-level MCP proxy bound to the default environment.
+// agCreateMCPProxy creates an org-level MCP proxy placed on the default environment's gateway.
 func agCreateMCPProxy(t *testing.T, a *routeAPI, handle string) {
 	t.Helper()
-	expect(t, a.do(http.MethodPost, "/mcp-proxies", agMCPProxyBody(handle, a.defaultEnv().String())), http.StatusCreated)
+	expect(t, a.do(http.MethodPost, "/mcp-proxies", agMCPProxyBody(handle, agGatewayIn(t, a, a.defaultEnv().String()))), http.StatusCreated)
+}
+
+// agGatewayIn is the one gateway mapped to env.
+func agGatewayIn(t *testing.T, a *routeAPI, env string) string {
+	t.Helper()
+	var handles []string
+	require.NoError(t, a.db.Raw(`SELECT g.name FROM mod_ai_gateway_gateway_environments ge
+		JOIN mod_ai_gateway_gateways g ON g.id = ge.gateway_id
+		WHERE ge.org_id = ? AND ge.environment_id = ?`,
+		a.org, env).Scan(&handles).Error)
+	require.Len(t, handles, 1, "environment %s should have exactly one gateway", env)
+	return handles[0]
 }
 
 // agReason is the technical reason of an error response.

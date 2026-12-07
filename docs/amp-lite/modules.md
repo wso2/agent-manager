@@ -14,7 +14,7 @@ func init() {
 
 Being compiled in doesn't install it. Installing, enabling, disabling and uninstalling are changes to rows in the core's `modules` table. Every change bumps `module_generation`; each replica polls it every 2 seconds and reloads its set of active modules, so no restart is needed.
 
-- **Every compiled-in module** starts as *available* and is installed by an operator (see [Operating modules](#operating-modules)), or by the server as a distribution default. `ai-gateway` (the AI Gateway) is one, `observability` (traces, from ClickHouse, or from an in-memory store per replica when none is [configured](configuration.md#module-observability)) another, and `ai-hub` (the AI Hub) a third; only `ai-gateway` is a default. `tests/modules/testmod` is linked into no binary: tests hand it to the host.
+- **Every compiled-in module** starts as *available* and is installed by an operator (see [Operating modules](#operating-modules)), or by the server as a distribution default. `ai-gateway` (the AI Gateway) is one, `observability` (the control part of traces, whose data plane runs outside the binary: see [Traces](observability.md)) another, and `ai-hub` (the AI Hub) a third; only `ai-gateway` is a default. `tests/modules/testmod` is linked into no binary: tests hand it to the host.
 - **Distribution defaults.** A distribution's `main` passes its default modules to `cli.Main` (`cmd/amp`: `cli.Main("amp", "ai-gateway")`; `cmd/amp-core` none). With no modules list declared, the server installs each default at boot, with its providers, only if it was never installed (or was purged), and changes nothing else, so a default an operator disabled or uninstalled stays that way across restarts. A declared list replaces the defaults.
 
 A distribution is a `main` package that chooses its modules with blank imports:
@@ -33,7 +33,7 @@ Both call `cli.Main`, so they share every command. The Dockerfile builds one or 
 | Core | Modules |
 |---|---|
 | Organizations (the token's; the core keeps only their rows, and sets up the trial org at startup with file sign-in), projects, environments, the agent registry | The AI Gateway (`ai-gateway`): gateways, LLM and MCP proxies, A2A, agent API keys, agent identity pages |
-| Users, roles and RBAC, the permission registry | `observability`: traces, and the `traces.query/v1` capability (no trace data yet, see above) |
+| Users, roles and RBAC, the permission registry | `observability`: the control part of traces (where agents send spans, read tokens, deleted agents' span deletes); its data plane runs outside the binary |
 | Audit log, settings, secrets, agent tokens and JWKS | The AI Hub (`ai-hub`, optional): subscription plans and subscriptions, copied in from a developer portal and synced to the gateways |
 | HTTP edge and authentication, the module host, migrations, hooks and events, workload credentials, the embedded console shell | Later: evaluation, agent identity, A2A and other product areas as they are split out |
 
@@ -160,26 +160,12 @@ tables:
   }
   ```
 
-- `amp migrate` (or `amp serve --migrate`) applies the core's migrations, then every compiled-in module's in name order, whether the module is installed or not. Each applied file is recorded in `module_migrations` with a sha256 checksum. The runner refuses an applied file that was edited, a recorded file the binary doesn't have (a database newer than the binary), a new file that sorts before an applied one, and any statement that touches a table outside the module's prefix. Add a new file; never edit one. A server won't start while migrations are pending.
+- On SQLite, `amp serve` applies the core's migrations on start, then every compiled-in module's in name order, whether the module is installed or not. Each applied file is recorded in `module_migrations` with a sha256 checksum. The runner refuses an applied file that was edited, a recorded file the binary doesn't have (a database newer than the binary), a new file that sorts before an applied one, and any statement that touches a table outside the module's prefix. Add a new file; never edit one. On PostgreSQL the server applies nothing: `make schema` renders the core's and every first-party module's migrations, with their `module_migrations` rows, into `deployments/standalone/db/postgres/schema.sql`, which the operator applies. Either way, a server won't start while a migration it carries is unrecorded.
 - Queries you write in Go follow the [database rules](database-schema.md#rules): one SQL text for SQLite and PostgreSQL, no `ON CONFLICT`, no row-lock clauses, no database-specific functions. `db/portability_test.go` checks the repository for them; `pkg/dbx` has the portable helpers (claims, upserts, row locks).
 
 ### Stores outside the core database
 
-A module that keeps data in its own store, such as ClickHouse, implements `modkit.ExternalMigrator`. `amp migrate` applies that store's schema files after the module's SQL migrations, and prints how many of each module's files it applied, why it skipped the store, or why it could not apply it; install and enable only check that they were applied. A store it can't apply (unreachable, a wrong login, a refused file) stops no other module: `amp migrate` goes on with the rest, then exits with that error. A replica that has not loaded the module leaves it out until a later run applies the schema; one that has it loaded keeps it. Give the migrator login only to a step of its own, as the Compose stack's `observability-migrate` does, so the server's own `--migrate` never touches the store and a store that is down fails only that step.
-
-```go
-func (module) ExternalSchema(config func(string) string, apply bool) (modkit.ExternalSchema, error)
-```
-
-- `ExternalSchema` returns the store's `Files()` (`NNN_description.<ext>`) and how to read what was applied (`Applied`), apply one file and record it (`Apply`), and settle config-driven settings such as a TTL after the files (`Settle`, on every run). `apply` is true for `amp migrate` and false for the install and enable check, so the module can log in with its migrator only in the migrate step.
-- The core applies the same rules as for SQL migrations: files in order, each recorded with a sha256 checksum, and a refusal for an edited applied file, an applied version the binary doesn't have, and a new file that sorts before an applied one. Running `amp migrate` again applies nothing.
-- The store keeps the record of what it applied, next to its data (the observability module's is `otel.amp_schema_migrations`), so a store that is recreated is migrated again from scratch.
-- An error wrapping `modkit.ErrNotConfigured` means there is no store, or no login, to migrate: `amp migrate` logs the reason and carries on. This is how `amp serve --migrate` behaves on a server that has only the store's reading login. Install and enable log a warning that the store was not checked.
-- One `amp migrate` applies external schemas at a time, under the `modhost.external_schema` lease in `locks`; no core transaction is held while it talks to the store, so a running server's writes go on. Another run waits for the lease until its five-minute limit; a lease left by a run that was killed expires six minutes after it was taken.
-- Installing or enabling a module whose store is configured but missing files is refused with a hint to run `amp migrate`; a store it can't reach is refused too. The check runs before the lifecycle transaction, so a slow store holds no lock. The server's own installs at boot, from a modules list or its default modules, skip the check: the module is installed and left out, as below, until its store is ready, so a store that is down never stops the server from starting. A replica also checks each module it is about to load, at boot or after a change elsewhere, and leaves out one that fails and retries it; it writes no event deliveries for a module it leaves out. A module already loaded is not checked again, so it stays loaded while the store is down, and its event handlers fail and retry as on any other error. A deleted agent's spans that no handler could delete expire with the span TTL. `amp serve --wait-for-migrations` does not wait for external stores.
-- Apply never runs at install or enable, and `amp-core` has no modules, so neither changes for it.
-- The observability module scopes spans by the resource attributes `agent-manager/org-id`, `agent-manager/project-uid`, `agent-manager/agent-uid` and `agent-manager/environment-uid`, which the span table reads as written. The collector or gateway in front of ClickHouse must overwrite these four from the sender's authenticated identity and drop any values the sender supplied.
-- The observability module's ClickHouse users are defined in `modules/observability/store/clickhouse/users.xml` and log in only from loopback or a private network. Their grants name the `otel` database, so for another `clickhouse.database` edit them to name it. An unset or empty `AMP_CLICKHOUSE_*_PASSWORD` leaves that user with no password, so the install must refuse to start when any of them is empty. The module's logins for them are in its [settings](configuration.md#module-observability).
+Agent Manager's migrations change only the core database; the core applies no schema to a store outside it. The observability module keeps its spans in ClickHouse and chose to apply that store's schema from its own data plane (`amp-observability migrate`), which holds the store's logins and reaches amp only as a [workload](#workloads), so amp never opens the store.
 
 ## Activate and the Runtime
 
@@ -195,6 +181,7 @@ With file sign-in, the trial organization (`DEFAULT_ORG_OU_ID`) has its default 
   - `EnsureOrg(ctx, orgID)` creates the organization's default environment, which is all the core stores of an organization, if no core route has created it yet; call it before a route writes the first rows of an organization.
 - `rt.Secrets()` keeps secret values in the core's `secrets` table, sealed by the core's configured vault (see [Modules and vaults](#modules-and-vaults)): `Put(ctx, orgID, path, value)`, `Get` (`modkit.ErrNotFound` when there is none) and `Delete`. Paths are the module's own (`providers/<id>/api-key`: segments of letters, digits, `.`, `_` and `-`), so a module never reaches another module's secrets or the core's. With a hook's `ctx` they go through the hook's transaction; `rt.Secrets().In(tx)` writes through your own.
 - `rt.Config(key)` returns the module's own setting: `MODULE_<NAME>_<KEY>` from the environment, else the `config:` block of its `modules:` entry in `amp.yaml`, where a value may be an `${env:...}` or `${file:...}` reference.
+  The observability data plane's settings (`MODULE_OBSERVABILITY_CLICKHOUSE_URL` and the rest in [Traces](observability.md#data-plane-settings)) share the prefix but are not module settings: `amp-observability` reads them from its own environment and settings files, and amp-api doesn't read them.
 - `rt.Logger()` is a logger tagged with the module.
 
 ### Routes
@@ -213,9 +200,11 @@ Inside a handler or MCP tool:
 `HandleInternal(method, path, scope, h, opts...)` mounts `/m/<name>/internal<path>` on the internal server (:9243) for the module's own workloads. Callers present a workload token carrying `scope` as `Authorization: Bearer`; `modkit.WorkloadFrom(ctx)` returns who they are (module, workload, instance, subject, organization, scopes). While the module is inactive these routes answer `401 {"error":"module_inactive"}`. A workload gets its tokens from:
 
 - a [heartbeat](#workloads), with a credential: the usual way for a service workload;
-- `rt.IssueToken(ctx, modkit.TokenRequest{Subject, OrgID, Scopes, TTL, Claims})`: a short-lived token (15 minutes by default, at most an hour) the module mints itself, for a job it starts.
+- `rt.IssueToken(ctx, modkit.TokenRequest{Subject, OrgID, Scopes, TTL, Claims})`: a short-lived token (15 minutes by default, at most an hour) the module mints itself, for jobs, or for a user acting through the module.
 
 Tokens are RS256, signed with the core's agent-token key, with issuer `agent-manager-service/workload`, audience `amp-module:<name>` and type `amp-workload+jwt`. The public API refuses them.
+
+A module may also mint one for a user with `rt.IssueToken`: subject `user:<principal>`, no workload name or instance (`wl` and `inst` empty), and a scope of its own that no internal route accepts. The observability module's read tokens are such tokens: a signed-in user gets one for one agent's traces and presents it to observability-query, which checks it against the core's public keys and refuses any token that names a workload.
 
 #### Route options
 
@@ -357,7 +346,6 @@ type Proxy interface {
 - `modkit.Installer`: `OnInstall(ctx, rt)` runs once when the module is installed, to catch up with core state that existed before it (agents created earlier, for example). If it fails, the module stays installed and the error is reported.
 - `modkit.InitComponent`: `Init(ctx, req)` writes the module's own files at `amp init <module> DIR`, the way the core writes ThunderID's at `amp init thunder DIR`, for a service the module ships beside the server. It runs before any server, with no Runtime: `req.Config` reads the module's settings as `rt.Config` does, `req.Dir` is where its files go, and `req.CoreOwner` is the `uid:gid` for files the core reads back. It runs on every `amp init`, so it keeps what an earlier run generated. `pkg/initfiles` has the helpers.
 - `modkit.HealthReporter`: `Health(ctx, rt) map[string]any` adds the module's own detail to `amp module health`. It runs within 5 seconds and must read only shared state (its tables), never one replica's memory, so every replica gives the same answer.
-- `modkit.ExternalMigrator`: the schema of a store outside the core database (see [Stores outside the core database](#stores-outside-the-core-database)).
 
 ## Workloads
 
@@ -465,6 +453,19 @@ A module must not:
 
 The `ai-gateway` module runs on this contract alone. What it does as a module, its settings, and how the gateway that ships with Agent Manager registers itself are in [The AI Gateway module](ai-gateway.md).
 
+### The observability module
+
+The `observability` module is split as the AI Gateway is: the binary holds only its control part, and its data plane, `amp-observability`, runs outside it and links only `pkg/` and the module's own data-plane packages, never the core or the control part ([Traces](observability.md)). The control part:
+
+- serves `GET /setup` (where agents send spans and where observability-query is) and `POST /read-token`, which mints a 15-minute read token for one agent's traces with `rt.IssueToken` (audited as a credential issue);
+- declares observability-query as a required service workload with the scopes `traces.delete` and `health.report`; the collector and the key refresher send no heartbeat, so they aren't declared, and its Health names them from observability-query's report;
+- queues a delete of a deleted agent's spans on `agent.deleted`, in its own table, which observability-query leases (`/internal/deletes/lease` and `/internal/deletes/done`) and runs as the store's cleaner login;
+- keeps observability-query's last report (`/internal/report`) and shows the newest in its Health.
+
+It opens no store and holds no store setting or password: its settings are `otlp-endpoint` and `query-url`. A test fails the build if `cmd/amp` or `cmd/amp-core` links the trace store, the query service or the data plane's init, or if `cmd/amp-observability` links the control part or the core.
+
+Other modules will read traces through observability-query's HTTP API as the `traces.read/v1` capability. That needs workload tokens that can name another module's audience, which the core doesn't mint yet; until then observability-query accepts only read tokens minted for a user. The evaluation module adds it.
+
 ### Modules and vaults
 
 Modules and vaults are separate extension points. A module is a feature: it is installed, activated and uninstalled at run time through `modkit.Register`, and it reaches secrets only through `rt.Secrets()`. A vault is infrastructure: it decides where secret values are stored for the core and every module, is compiled in with `vault.Register`, and is chosen once at boot by `SECRET_VAULT_PROVIDER` (readers by `SECRET_VAULT_READERS`), reading its own settings from the environment. A module never picks or implements a vault, and switching vaults needs no module change.
@@ -527,7 +528,6 @@ Capabilities today:
 | `llm.proxy/v1` (`modkit/contracts/llmv1`) | 1 | `ai-gateway` | `ValidateProviders` | none in this repository |
 | `mcp.proxy/v1` (`modkit/contracts/mcpv1`) | 1 | `ai-gateway` | `ValidateProxies` | none in this repository |
 | `subscription.plans/v1` (`modkit/contracts/subplanv1`) | 1 | `ai-hub` | `ListPlans(org)` and `GetPlan(org, id)`: plans, deprecated ones included (`Deprecated`), with their conditions and the single throttle limit older gateways read. `ListSubscriptions(org, kind, handle)` and `GetSubscription(org, id)`: subscriptions to an artifact (an MCP proxy, kind `Mcp`), with their keys. `SubscribedPlanIDs(org, kind, handles)`: the plans a subscription to those artifacts is on, without reading any key. `SubscriptionChangeEvent()`: the event published with a `SubscriptionChange` (`ai-hub.subscription_changed`). `CountOffersWith(counter)`: the consumer hands over its count of the MCP proxies offering a plan, which the plan reports as its usage | `ai-gateway`: the subscriptions, and the plans they are on, that its controllers pull on connect, and, on the subscription change event it subscribes to, what it pushes to the organization's gateways: the subscription's plan, then the subscription. A plan change alone is not pushed. It refuses to add a deprecated plan to an MCP proxy. It hands over its count of offers on every activation. The dependency runs one way (the gateway lists it as `Optional`); AI Hub depends on no gateway, since two modules that list each other's capabilities form a cycle the host refuses. |
-| `traces.query/v1` (`modkit/contracts/tracesv1`) | 1 | `observability` | `QueryTraces`, `QueryTraceSpans` and `GetSpanDetails`, for a `Scope` of IDs (organization required; project, agent and environment optional). Each refuses a `Scope` of another organization than the ctx's with `ErrForeignOrg`, and answers an unknown project, agent or environment with `ErrNotFound`. | none in this repository |
 
 ## Testing
 
@@ -551,6 +551,18 @@ func (module) OpenAPI() []byte { return openAPI }
 - It is self-contained: copy the common schemas it needs, such as `ErrorResponse`, rather than referring to the core's document. The core's document, `docs/api_v1_openapi.yaml`, holds only `/api/v1` paths.
 - Its internal (workload) routes are not documented.
 - `make spec MODULE=<name>` generates its Go types into `modules/<name without dashes>/<package>`, where the package is the document's `info.x-go-package` or `<name without dashes>spec` (`MODULE_DIR=<dir>` names a directory instead). `make spec-all` generates the core's and every module's, and `make codegenfmt-check` runs it.
+
+### Document metadata
+
+Every document, the core's and a module's, has the same `metadata`: only standard fields (`name`, `uid`, `creationTimestamp`, `annotations`). A project-scoped document (an `Agent`, an agent's model or MCP config, an `LlmProxy`) names its project in the `ai-control-plane.choreolabs.com/project-id` annotation, whose value is the project's handle. A document that lives under an agent (an agent's model or MCP config, `AgentModelConfig` and `AgentMcpConfig`) also names its agent in the `ai-control-plane.choreolabs.com/agent` annotation, whose value is the agent's handle: its `metadata.name` and the `agentName` in the route, not its display name. Both are required on such a document and must match the project and agent the route names. The key is not `agent-id`, as that would read as the agent's UUID (`metadata.uid`). Server-set facts such as `createdBy` and `updateTimestamp` go in `status`, not in `metadata`.
+
+`modkit` holds the helpers because the core and the modules share this shape:
+
+- `modkit.AnnotationProjectID`, `modkit.ProjectOf(annotations)` and `modkit.ProjectAnnotations(project)` for the project annotation;
+- `modkit.AnnotationAgent`, `modkit.AgentOf(annotations)` and `modkit.AgentAnnotations(project, agent)` for an agent-scoped document, whose annotations name both;
+- `modkit.CheckAnnotations(annotations)` and `modkit.CheckAgentAnnotations(annotations, project, agent)` to check a document when you decode it.
+
+Nothing stores annotations other than these, so a create or update that sends another is refused with a 400 rather than accepted and dropped. Use `CheckAnnotations` for a document that does not live under an agent: it accepts only the project annotation, and refuses the agent one. Use `CheckAgentAnnotations` for one that does: it requires the project annotation to name `project` and the agent annotation to name `agent`, the handles from the route, and accepts nothing else. A module decides which of the two its kinds use, not which keys they accept: the keys are the contract's.
 
 ## Console UI
 
@@ -602,7 +614,7 @@ When a module is disabled:
 - its pages leave the UI manifest, and its permissions leave file sign-in roles and the console's sign-in scopes;
 - its tables and data stay, and events queued for it wait up to 7 days. Uninstall keeps the data too, but drops queued events. Installing or enabling again picks up where it left off.
 
-`amp module uninstall <name> --purge` (also on a module already uninstalled) empties its `mod_<name>_*` tables, deletes its secrets, revokes its workload credentials and forgets it, in one transaction. The tables themselves stay, as in the proof of concept, so installing it again runs no migration; reference data a migration seeded is restored by the module's `OnInstall` (the gateway re-creates its drift scan lease row). Purge does not touch a store outside the core database: the observability module's spans stay in ClickHouse until its [TTL](configuration.md#module-observability) removes them.
+`amp module uninstall <name> --purge` (also on a module already uninstalled) empties its `mod_<name>_*` tables, deletes its secrets, revokes its workload credentials and forgets it, in one transaction. The tables themselves stay, as in the proof of concept, so installing it again runs no migration; reference data a migration seeded is restored by the module's `OnInstall` (the gateway re-creates its drift scan lease row). Purge does not touch a store outside the core database: the observability module's spans stay in ClickHouse until its data plane's TTL (`clickhouse.ttl-days`, see [Traces](observability.md#data-plane-settings)) removes them.
 
 ## Beyond the proof of concept
 
@@ -642,9 +654,12 @@ The contract follows the public proof of concept, [a5anka/amp-modular-poc](https
 | [`WorkloadSpec.Endpoints`](#workloads) and endpoints in the heartbeat response | A workload learns every URL from its heartbeat, so it holds no module paths and follows a module's internal API when it moves. |
 | [`modkit.APIDescriber`](#api-document) | Each module describes its routes in its own OpenAPI document, kept out of the core's. |
 | [`modkit.InitComponent`](#optional-interfaces) | A module writes its own `amp init` files (the gateway's controller configuration). |
-| [`modkit.ExternalMigrator`](#stores-outside-the-core-database) | A module that keeps its data outside the core database (the observability module's ClickHouse) has its schema applied and checked by `amp migrate`, under the same rules as SQL migrations. |
+| [`rt.IssueToken` for a signed-in user](#routes): subject `user:<principal>`, empty `wl` and `inst`, a scope of the module's own | A service outside amp serves a user's reads without calling amp, as observability's read tokens do: amp checks the user's permission and mints a short-lived token, scoped by the module, that the service checks against the core's public keys. |
+| [A workload checks core-signed tokens itself, offline](observability.md#how-the-key-is-checked), against the core's public keys (`/auth/external/jwks.json`) from a file a refresher keeps; it refuses an unknown key without fetching | observability-query checks a read token on every request without calling amp, so reads go on while amp-api is down, and no request makes it fetch keys. |
+| [A module's data plane as its own binary under `cmd/`](#the-observability-module) (`cmd/amp-observability`), linking only `pkg/` and the module's data-plane packages, kept out of `cmd/amp` and `cmd/amp-core` by a test | Span content never passes through amp-api, so a data plane can run in the customer's network. The PoC's precedent: `cmd/amp-eval-worker`, a workload binary outside the core. |
 | [The trial organization exists at `Activate`](#activate-and-the-runtime) | Lite is multi-organization and sets organizations up on first use; a module that seeds rows for the trial organization (the gateway's bundled gateway) needs it to exist before its routes are mounted. |
 | [Distribution default modules](#what-a-module-is) | A full install should run the AI Gateway without an operator step, as before it was a module, while `amp module disable` or `uninstall` still sticks across restarts; a reconciled default list would undo those on every boot. |
+| [Document metadata helpers](#document-metadata): `AnnotationProjectID`, `AnnotationAgent`, `ProjectOf`, `AgentOf`, `ProjectAnnotations`, `AgentAnnotations`, `CheckAnnotations`, `CheckAgentAnnotations` | The core and the modules share one document shape. The contract owns which annotations a document may carry and how an agent-scoped one is checked, so every module refuses the same keys and reports the same errors. |
 | [Core capabilities](#capabilities) (`identity.directory/v1`) | A module reaches a core service through a versioned contract instead of a core import. The proof of concept has only module-to-module capabilities. |
 
 ### Differences in shape or rules
@@ -668,3 +683,4 @@ The contract follows the public proof of concept, [a5anka/amp-modular-poc](https
 | Module secrets use owner kind `mod:<module>` in the core's `secrets` table | No schema change is needed. |
 | Internal routes answer 404 for a wrong method, not 405 | Module internal routes are mounted per path and method, and only while the module is active. |
 | No REST endpoint mints workload credentials | Credentials come from `amp module credential` (operators) or `rt.IssueCredential` (the module itself); nothing else needs one yet. |
+| [observability-query](#the-observability-module) runs only as its own container, also in Lite | Running it inside amp would link the trace store into amp, which this design keeps out (the boundary test). Later, Lite could colocate it with a binary that links both and starts the query service, as `amp-observability serve` does, with `rt.Go`; the test covers only `cmd/amp` and `cmd/amp-core`. |

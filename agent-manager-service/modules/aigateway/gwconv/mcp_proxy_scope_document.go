@@ -48,15 +48,16 @@ func MCPProxyScopeDocument(proxyHandle string, scope gwmodels.MCPProxyScope) gws
 		created := scope.CreatedAt
 		meta.CreationTimestamp = &created
 	}
-	if !scope.UpdatedAt.IsZero() {
-		updated := scope.UpdatedAt
-		meta.UpdateTimestamp = &updated
+	var status *gwspec.DocumentStatus
+	if _, at := auditFields("", scope.UpdatedAt); at != nil {
+		status = &gwspec.DocumentStatus{UpdateTimestamp: at}
 	}
 
 	return gwspec.McpProxyScopeDocument{
 		ApiVersion: GroupVersion,
 		Kind:       KindMcpProxyScope,
 		Metadata:   meta,
+		Status:     status,
 		Spec: gwspec.McpProxyScopeSpec{
 			Scope:       &token,
 			Description: &description,

@@ -104,11 +104,11 @@ func TestLLMProviderDocumentMetadata(t *testing.T) {
 
 	require.NotNil(t, doc.Metadata.Uid)
 	assert.Equal(t, "9c1b7a44-3e2f-4d8a-b1c5-6a9f0e2d7c81", *doc.Metadata.Uid)
-	require.NotNil(t, doc.Metadata.CreatedBy)
-	assert.Equal(t, "chamila", *doc.Metadata.CreatedBy)
+	require.NotNil(t, doc.Status.CreatedBy)
+	assert.Equal(t, "chamila", *doc.Status.CreatedBy)
 	require.NotNil(t, doc.Metadata.CreationTimestamp)
-	require.NotNil(t, doc.Metadata.UpdateTimestamp)
-	assert.True(t, doc.Metadata.UpdateTimestamp.After(*doc.Metadata.CreationTimestamp),
+	require.NotNil(t, doc.Status.UpdateTimestamp)
+	assert.True(t, doc.Status.UpdateTimestamp.After(*doc.Metadata.CreationTimestamp),
 		"updateTimestamp tracks spec edits and is distinct from creationTimestamp")
 }
 
@@ -138,7 +138,8 @@ func TestLLMProviderDocumentStatus(t *testing.T) {
 	t.Run("not reported", func(t *testing.T) {
 		doc, err := gwconv.LLMProviderDocument(provider(), nil)
 		require.NoError(t, err)
-		assert.Nil(t, doc.Status, "nil placement leaves status absent")
+		require.NotNil(t, doc.Status, "the audit fields are still reported")
+		assert.Nil(t, doc.Status.Gateways, "nil placement reports no gateways")
 	})
 
 	t.Run("placed nowhere", func(t *testing.T) {
@@ -368,7 +369,7 @@ func TestFromDocumentIgnoresServerOwnedMetadata(t *testing.T) {
 	by := "someone-else"
 	doc.Metadata.Uid = &uid
 	doc.Metadata.CreationTimestamp = &when
-	doc.Metadata.CreatedBy = &by
+	doc.Status = &gwspec.ResourceStatus{CreatedBy: &by, UpdateTimestamp: &when}
 
 	req, err := gwconv.LLMProviderFromDocument(doc)
 	require.NoError(t, err)
@@ -377,7 +378,8 @@ func TestFromDocumentIgnoresServerOwnedMetadata(t *testing.T) {
 	raw, err := json.Marshal(req)
 	require.NoError(t, err)
 	assert.NotContains(t, string(raw), uid, "a client-sent uid must not reach the create request")
-	assert.NotContains(t, string(raw), by, "a client-sent createdBy must not reach the create request")
+	assert.NotContains(t, string(raw), by, "a client-sent status.createdBy must not reach the create request")
+	assert.NotContains(t, string(raw), "1999", "a client-sent status.updateTimestamp must not reach the create request")
 }
 
 // TestRoundTripThroughTheDocument: what the create route accepts, the read
@@ -413,12 +415,12 @@ func TestRoundTripPreservesPlacement(t *testing.T) {
 		{GatewayID: gwB, GatewayName: "edge-gw", Status: gwmodels.DeploymentStatusDeployed},
 	})
 	require.NoError(t, err)
-	assert.ElementsMatch(t, []string{gwA.String(), gwB.String()}, doc.Spec.Gateways,
-		"the read reports where it is placed, so posting it back declares the same")
+	assert.ElementsMatch(t, []string{"prod-gw", "edge-gw"}, doc.Spec.Gateways,
+		"the read reports where it is placed, by handle, so posting it back declares the same")
 
 	back, err := gwconv.LLMProviderFromDocument(doc)
 	require.NoError(t, err)
-	assert.ElementsMatch(t, []string{gwA.String(), gwB.String()}, back.Gateways,
+	assert.ElementsMatch(t, []string{"prod-gw", "edge-gw"}, back.Gateways,
 		"and the create request carries it through")
 }
 
@@ -427,7 +429,8 @@ func TestRoundTripPreservesPlacement(t *testing.T) {
 func TestNotReportedPlacementLeavesGatewaysAlone(t *testing.T) {
 	doc, err := gwconv.LLMProviderDocument(provider(), nil)
 	require.NoError(t, err)
-	assert.Nil(t, doc.Status)
+	require.NotNil(t, doc.Status)
+	assert.Nil(t, doc.Status.Gateways)
 	assert.Empty(t, doc.Spec.Gateways)
 }
 

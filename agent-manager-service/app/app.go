@@ -24,7 +24,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"net/http"
 	"os"
@@ -53,13 +52,6 @@ import (
 	"gorm.io/gorm"
 )
 
-// The migration job usually finishes within a minute of the pod starting; the
-// timeout only stops a wait that can never succeed from hanging forever.
-const (
-	migrationWaitTimeout  = 10 * time.Minute
-	migrationWaitInterval = 2 * time.Second
-)
-
 // Options holds the configuration options for running the application.
 // These are typically parsed from command-line flags in main.
 type Options struct {
@@ -74,11 +66,6 @@ type Options struct {
 
 	// Server indicates whether to start the HTTP server
 	Server bool
-	// Migrate indicates whether to run database migrations before starting
-	Migrate bool
-	// WaitForMigrations blocks until another process has applied this build's
-	// migrations, for an init container that runs ahead of the server
-	WaitForMigrations bool
 	// ExtraAPIRoutes registers additional routes onto the authenticated /api/v1 sub-mux.
 	// Use this to inject deployment-specific routes without modifying the core handler.
 	ExtraAPIRoutes func(mux *http.ServeMux, params *wiring.AppParams)
@@ -141,29 +128,22 @@ func Run(secretProvider secretmanagersvc.Provider, opts Options) {
 		return modules
 	}
 
-	if opts.Migrate {
+	// SQLite is Agent Manager's own file, so it migrates on every start.
+	// PostgreSQL belongs to its operator: nothing here changes its schema, and
+	// the module host's boot refuses one that doesn't match this build.
+	if cfg.Database.Driver == config.DBDriverSQLite {
 		if err := dbmigrations.Migrate(); err != nil {
 			slog.Error("error occurred while migrating", "error", err)
 			os.Exit(1)
 		}
 		results, err := moduleHost().Migrate(context.Background())
-		printMigrations(os.Stdout, results)
+		for _, r := range results {
+			if r.Applied > 0 {
+				slog.Info("module migrations applied", "module", r.Module, "applied", r.Applied, "total", r.Total)
+			}
+		}
 		if err != nil {
 			slog.Error("error occurred while migrating modules", "error", err)
-			os.Exit(1)
-		}
-	}
-
-	if opts.WaitForMigrations {
-		ctx, cancel := context.WithTimeout(context.Background(), migrationWaitTimeout)
-		err := dbmigrations.WaitForLatest(ctx, migrationWaitInterval)
-		if err == nil {
-			err = waitForModuleSchema(ctx, moduleHost())
-		}
-		cancel()
-		if err != nil {
-			slog.Error("database migrations did not complete; check that the migration job runs the same image version as this server",
-				"error", err)
 			os.Exit(1)
 		}
 	}
@@ -432,42 +412,6 @@ func ReconcileModules(ctx context.Context, host *modhost.Host, defaults []string
 		slog.Info("modules already match the configured list")
 	}
 	return err
-}
-
-// waitForModuleSchema waits until another process has applied the migrations
-// of every module compiled into this binary. It does not wait for external
-// stores: a module whose store lacks its schema is left out until it has it.
-func waitForModuleSchema(ctx context.Context, modules *modhost.Host) error {
-	for {
-		err := modules.CheckSchema(ctx)
-		if err == nil {
-			return nil
-		}
-		slog.Info("waiting for module migrations", "reason", err.Error())
-		select {
-		case <-ctx.Done():
-			return fmt.Errorf("waiting for module migrations: %w (last: %w)", ctx.Err(), err)
-		case <-time.After(migrationWaitInterval):
-		}
-	}
-}
-
-// printMigrations writes what Migrate did, one line per module schema it has.
-func printMigrations(w io.Writer, results []modhost.MigrationResult) {
-	for _, r := range results {
-		if r.Total > 0 {
-			_, _ = fmt.Fprintf(w, "%s: applied %d of %d migration(s)\n", r.Module, r.Applied, r.Total)
-		}
-		switch e := r.External; {
-		case e == nil:
-		case e.Error != "":
-			_, _ = fmt.Fprintf(w, "%s: external schema not applied, replicas that have not loaded the module leave it out until it is: %s\n", r.Module, e.Error)
-		case e.Skipped != "":
-			_, _ = fmt.Fprintf(w, "%s: skipped its external schema: %s\n", r.Module, e.Skipped)
-		default:
-			_, _ = fmt.Fprintf(w, "%s: applied %d of %d %s schema file(s)\n", r.Module, e.Applied, e.Total, e.Store)
-		}
-	}
 }
 
 // recordStartupPosture writes the audit trail's own opening bookend. The record

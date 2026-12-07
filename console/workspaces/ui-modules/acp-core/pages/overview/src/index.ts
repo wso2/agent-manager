@@ -22,7 +22,7 @@ import { OrganizationOverview } from './OrganizationOverview/OrganizationOvervie
 import { Home as HomePage } from './Home/Home';
 import { EditProject } from './EditProject/EditProject';
 import { EditAgent } from './AgentOverview/EditAgent';
-import { ComingSoonPage, comingSoon } from './ComingSoon/ComingSoon';
+import { ComingSoonPage, comingSoon } from '@agent-management-platform/views';
 import type { PageMetadata } from '@agent-management-platform/types';
 import { Home } from '@wso2/oxygen-ui-icons-react';
 

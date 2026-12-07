@@ -22,6 +22,8 @@ import (
 	"net/http"
 	"testing"
 
+	"github.com/wso2/agent-manager/agent-manager-service/modkit"
+
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
@@ -44,7 +46,7 @@ func TestLLMRoutesProxyLifecycle(t *testing.T) {
 	created := llmCreateProxy(t, a, project, providerUID, name)
 	require.Equal(t, "LlmProxy", created.Kind)
 	require.Equal(t, name, created.Metadata.Name)
-	require.Equal(t, project, created.Metadata.Project)
+	require.Equal(t, project, modkit.ProjectOf(created.Metadata.Annotations))
 	require.Equal(t, provider.Metadata.Name, created.Spec.Provider, "the provider is named by its handle")
 	require.Equal(t, "proxy "+name, *created.Spec.Description)
 
@@ -98,7 +100,7 @@ func TestLLMRoutesProxyPlacement(t *testing.T) {
 	a := newRouteAPI(t)
 	project := unique("proj")
 	dbtest.EnsureProject(t, a.db, a.org, project)
-	gw := gwtest.Gateway(t, a.db, a.org, gwmodels.GatewayRoleEgress).UUID.String()
+	gw := gwtest.Gateway(t, a.db, a.org, gwmodels.GatewayRoleEgress).Name
 	providerUID := *llmCreateProvider(t, a, unique("prov")).Metadata.Uid
 	name := unique("px")
 
@@ -117,11 +119,15 @@ func TestLLMRoutesProxyPlacement(t *testing.T) {
 		a.do(http.MethodPut, llmProxyURL(project, "/"+name, ""), llmProxyDoc(project, providerUID, name, []string{})), http.StatusOK)
 	require.Empty(t, cleared.Spec.Gateways, "an empty list undeploys everywhere")
 
-	ingress := gwtest.Gateway(t, a.db, a.org, gwmodels.GatewayRoleIngress).UUID.String()
+	ingress := gwtest.Gateway(t, a.db, a.org, gwmodels.GatewayRoleIngress).Name
 	rec := a.do(http.MethodPut, llmProxyURL(project, "/"+name, ""), llmProxyDoc(project, providerUID, name, []string{ingress}))
 	require.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
-	rec = a.do(http.MethodPut, llmProxyURL(project, "/"+name, ""), llmProxyDoc(project, providerUID, name, []string{"not-a-uuid"}))
+	rec = a.do(http.MethodPut, llmProxyURL(project, "/"+name, ""), llmProxyDoc(project, providerUID, name, []string{"no-such-gateway"}))
 	require.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
+	// A gateway is named by its handle; its UUID is refused.
+	rec = a.do(http.MethodPut, llmProxyURL(project, "/"+name, ""), llmProxyDoc(project, providerUID, name, []string{uuid.NewString()}))
+	require.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
+	require.Contains(t, errorMessage(t, rec), "not its UUID")
 }
 
 // Proxy routes map an unknown project, bad documents, unknown references and duplicates to their statuses.
@@ -153,7 +159,7 @@ func TestLLMRoutesProxyErrors(t *testing.T) {
 		{"create malformed body", http.MethodPost, "/llm-proxies", "{", http.StatusBadRequest, ""},
 		{"create with the wrong kind", http.MethodPost, "/llm-proxies", wrongKind, http.StatusBadRequest, `invalid document: kind must be "LlmProxy" on this route, got "LlmProvider"`},
 		{"create without a name", http.MethodPost, "/llm-proxies", noName, http.StatusBadRequest, "invalid document: metadata.name is required - it is the proxy's handle"},
-		{"create without a project", http.MethodPost, "/llm-proxies", noProjectDoc, http.StatusBadRequest, "invalid document: metadata.project is required"},
+		{"create without a project", http.MethodPost, "/llm-proxies", noProjectDoc, http.StatusBadRequest, "invalid document: metadata.annotations[\"ai-control-plane.choreolabs.com/project-id\"] is required - it names the proxy's project"},
 		{"create on an unknown provider", http.MethodPost, "/llm-proxies", llmProxyDoc(project, uuid.NewString(), unique("px"), nil), http.StatusBadRequest, "Referenced provider not found"},
 		{"create a duplicate", http.MethodPost, "/llm-proxies", llmProxyDoc(project, providerUID, existing, nil), http.StatusConflict, "LLM proxy already exists"},
 		{"list an unknown project", http.MethodGet, llmProxyURL(noProject, "", ""), nil, http.StatusNotFound, "Project not found"},
@@ -161,7 +167,7 @@ func TestLLMRoutesProxyErrors(t *testing.T) {
 		{"get in an unknown project", http.MethodGet, llmProxyURL(noProject, "/"+existing, ""), nil, http.StatusNotFound, "Project not found"},
 		{"get an unknown proxy", http.MethodGet, llmProxyURL(project, "/"+missing, ""), nil, http.StatusNotFound, "LLM proxy not found"},
 		{"update in an unknown project", http.MethodPut, llmProxyURL(noProject, "/"+existing, ""), llmProxyDoc(noProject, providerUID, existing, nil), http.StatusNotFound, "Project not found"},
-		{"update with another project in the body", http.MethodPut, llmProxyURL(project, "/"+existing, ""), otherProject, http.StatusBadRequest, "metadata.project does not match the project query parameter"},
+		{"update with another project in the body", http.MethodPut, llmProxyURL(project, "/"+existing, ""), otherProject, http.StatusBadRequest, "metadata annotation project does not match the project query parameter"},
 		{"update naming another proxy", http.MethodPut, llmProxyURL(project, "/"+existing, ""), llmProxyDoc(project, providerUID, missing, nil), http.StatusBadRequest, "metadata.name does not match the LLM proxy in the path"},
 		{"update on an unknown provider", http.MethodPut, llmProxyURL(project, "/"+existing, ""), llmProxyDoc(project, uuid.NewString(), existing, nil), http.StatusBadRequest, "Referenced provider not found"},
 		{"update an unknown proxy", http.MethodPut, llmProxyURL(project, "/"+missing, ""), llmProxyDoc(project, providerUID, missing, nil), http.StatusNotFound, "LLM proxy not found"},
@@ -206,7 +212,7 @@ func TestLLMRoutesProxyPlacementNeedsDeployScope(t *testing.T) {
 	a := newRouteAPI(t)
 	project := unique("proj")
 	dbtest.EnsureProject(t, a.db, a.org, project)
-	gw := gwtest.Gateway(t, a.db, a.org, gwmodels.GatewayRoleEgress).UUID.String()
+	gw := gwtest.Gateway(t, a.db, a.org, gwmodels.GatewayRoleEgress).Name
 	providerUID := *llmCreateProvider(t, a, unique("prov")).Metadata.Uid
 	name := unique("px")
 	llmCreateProxy(t, a, project, providerUID, name, gw)
@@ -241,9 +247,9 @@ func TestLLMRoutesProxyUnknownGatewayChangesNothing(t *testing.T) {
 	a := newRouteAPI(t)
 	project := unique("proj")
 	dbtest.EnsureProject(t, a.db, a.org, project)
-	gw := gwtest.Gateway(t, a.db, a.org, gwmodels.GatewayRoleEgress).UUID.String()
+	gw := gwtest.Gateway(t, a.db, a.org, gwmodels.GatewayRoleEgress).Name
 	providerUID := *llmCreateProvider(t, a, unique("prov")).Metadata.Uid
-	unknown := uuid.NewString()
+	unknown := "no-such-gateway"
 
 	name := unique("px")
 	rec := a.do(http.MethodPost, "/llm-proxies", llmProxyDoc(project, providerUID, name, []string{gw, unknown}))
@@ -269,8 +275,8 @@ func TestLLMRoutesProxyReplacesAGatewayInItsEnvironment(t *testing.T) {
 	a := newRouteAPI(t)
 	project := unique("proj")
 	dbtest.EnsureProject(t, a.db, a.org, project)
-	first := gwtest.Gateway(t, a.db, a.org, gwmodels.GatewayRoleEgress).UUID.String()
-	second := gwtest.Gateway(t, a.db, a.org, gwmodels.GatewayRoleEgress).UUID.String()
+	first := gwtest.Gateway(t, a.db, a.org, gwmodels.GatewayRoleEgress).Name
+	second := gwtest.Gateway(t, a.db, a.org, gwmodels.GatewayRoleEgress).Name
 	providerUID := *llmCreateProvider(t, a, unique("prov")).Metadata.Uid
 	name := unique("px")
 	llmCreateProxy(t, a, project, providerUID, name, first)
@@ -289,7 +295,7 @@ func TestLLMRoutesProxyUpdateRerendersPlacedGateways(t *testing.T) {
 	a := newRouteAPI(t)
 	project := unique("proj")
 	dbtest.EnsureProject(t, a.db, a.org, project)
-	gw := gwtest.Gateway(t, a.db, a.org, gwmodels.GatewayRoleEgress).UUID.String()
+	gw := gwtest.Gateway(t, a.db, a.org, gwmodels.GatewayRoleEgress).Name
 	providerUID := *llmCreateProvider(t, a, unique("prov")).Metadata.Uid
 	name := unique("px")
 	llmCreateProxy(t, a, project, providerUID, name, gw)

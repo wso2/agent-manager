@@ -53,6 +53,7 @@ func newAgentPlacementFixture(t *testing.T) *agentPlacementFixture {
 		selfHosted:      selfHostedGateway(t),
 		agentIsExternal: map[string]bool{},
 	}
+	f.managed.OUID, f.selfHosted.OUID = "org1", "org1"
 	f.svc = &MCPProxyService{
 		gatewayRepo: gatewayFixtureRepo(t, testMCPEnvUUID, []*gwmodels.Gateway{f.managed, f.selfHosted}),
 		repo: &gwrepomocks.MCPProxyRepositoryMock{
@@ -123,7 +124,7 @@ func (f *agentPlacementFixture) place(gatewayID string, existing map[string]uuid
 
 func (f *agentPlacementFixture) update(gatewayID string) error {
 	_, err := f.svc.Update(context.Background(), "org1", f.proxy.Handle, &gwmodels.MCPProxyDTO{
-		Name: "Weather", Version: "v1.0", Endpoints: []gwmodels.MCPProxyEndpointDTO{endpointBoundToGateway(gatewayID)},
+		Name: "Weather", Version: "v1.0", Endpoints: []gwmodels.MCPProxyEndpointDTO{endpointOnGateways(gatewayID)},
 	})
 	return err
 }
@@ -137,7 +138,7 @@ func TestMCPProxyUpdate_ReAddingAnAgentBoundEnvironmentOnSelfHostedIsRefused(t *
 	f.agentBoundIn(testMCPEnvUUID)
 	f.agentReferences()
 
-	err := f.update(f.selfHosted.UUID.String())
+	err := f.update(f.selfHosted.Name)
 
 	require.ErrorIs(t, err, httpx.ErrInvalidInput)
 	assert.ErrorContains(t, err, testMCPEnvUUID)
@@ -150,7 +151,7 @@ func TestMCPProxyUpdate_AgentReferenceWithoutMappingsRefusesSelfHosted(t *testin
 	f := newAgentPlacementFixture(t)
 	f.agentReferences()
 
-	err := f.update(f.selfHosted.UUID.String())
+	err := f.update(f.selfHosted.Name)
 
 	require.ErrorIs(t, err, httpx.ErrInvalidInput)
 	assert.ErrorContains(t, err, testMCPEnvUUID)

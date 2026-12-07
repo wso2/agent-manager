@@ -52,7 +52,7 @@ func registerLLMProviderRoutes(rr Router, ctrl gwctl.LLMController) {
 		rr.Track("amp.connections.create-llm-provider", actionDims("deleted-llm-provider"), ctrl.DeleteLLMProvider))
 }
 
-// registerLLMProxyRoutes mounts the proxy documents; a create takes its project from metadata.project, the rest from ?project=.
+// registerLLMProxyRoutes mounts the proxy documents; a create takes its project from the metadata project-id annotation, the rest from ?project=.
 func registerLLMProxyRoutes(rr Router, ctrl gwctl.LLMController) {
 	rr.HandleFuncWithValidationAndAuthz("POST /llm-proxies", gwperm.LLMProxyCreate, ctrl.CreateLLMProxy)
 	rr.HandleFuncWithValidationAndAuthz("GET /llm-proxies", gwperm.LLMProxyRead, inProject(ctrl.ListLLMProxies))

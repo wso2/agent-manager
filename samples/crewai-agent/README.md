@@ -47,7 +47,7 @@ export OPENAI_API_KEY="<your-openai-api-key>"
 amp-instrument python main.py    # serves on http://localhost:8000
 ```
 
-Set these as shell variables, not in a `.env` file, so `amp-instrument` can read them. AMP Lite does not store traces, so `AMP_OTEL_ENDPOINT` is the OTLP/HTTP base URL (without `/v1/traces`) of an OpenTelemetry collector you run; see the [user guide](../../docs/user-guide.md). To run it without tracing, leave out `amp-instrument` and the two `AMP_*` variables.
+Set these as shell variables, not in a `.env` file, so `amp-instrument` can read them. `AMP_OTEL_ENDPOINT` is the OTLP/HTTP base URL (without `/v1/traces`): with `make up-observability`, the OTel collector at `http://localhost:4318`, which the agent's **Setup Agent** panel shows; otherwise an OpenTelemetry collector you run. See [Traces](../../docs/amp-lite/observability.md). To run it without tracing, leave out `amp-instrument` and the two `AMP_*` variables.
 
 ## Try it
 

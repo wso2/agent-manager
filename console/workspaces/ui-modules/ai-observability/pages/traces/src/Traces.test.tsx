@@ -20,6 +20,7 @@ import { useEffect } from "react";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
+import { format } from "date-fns";
 import { ThemeProvider, createTheme } from "@wso2/oxygen-ui";
 import type {
   TraceExportResponse,
@@ -29,12 +30,7 @@ import type {
 
 // api-client crashes at import time outside a configured app shell, and
 // EnvironmentSelector pulls it in; stub both at the module boundary.
-// Whether the mocked trace routes serve filters; one test turns it off.
-const api = vi.hoisted(() => ({ filtersSupported: true }));
 vi.mock("@agent-management-platform/api-client", () => ({
-  get TRACE_FILTERS_SUPPORTED() {
-    return api.filtersSupported;
-  },
   useTraceList: vi.fn(),
   useExportTraces: vi.fn(() => ({ mutateAsync: vi.fn(), isPending: false })),
   useGetOrganization: vi.fn(() => ({
@@ -52,7 +48,6 @@ vi.mock("@agent-management-platform/api-client", () => ({
   useTrack: vi.fn(() => ({ track: vi.fn() })),
   ConsoleAction: { TraceOpened: "trace_opened", DownloadArtifact: "download_artifact" },
   useTrace: vi.fn(() => ({ data: undefined, isLoading: true, isTruncated: false })),
-  useTraceScores: vi.fn(() => ({ data: undefined, isLoading: true })),
   useSpanDetail: vi.fn(() => ({ data: undefined, isLoading: false })),
 }));
 vi.mock("@agent-management-platform/shared-component", () => ({
@@ -75,7 +70,7 @@ import {
   withTraceFilters,
 } from "./traceFilters";
 import { parseTraceColumns } from "./traceColumns";
-import { formatStartTime } from "./traceTime";
+import { DEFAULT_TRACE_TIME, formatCustomRange } from "./traceTime";
 
 const mockUseTraceList = vi.mocked(useTraceList);
 
@@ -98,15 +93,27 @@ const makeTrace = (
 
 // The filtered list keeps only t-err; the unfiltered list holds both.
 const ALL = [
-  makeTrace("t-err", 1, { conversationId: "conv-1", models: ["gpt-4o"] }),
-  makeTrace("t-ok", 0),
+  makeTrace("t-err", 1, {
+    conversationId: "conv-1",
+    models: ["gpt-4o"],
+    tools: ["get_weather", "search"],
+    failedTools: ["search"],
+    mcpServers: ["github-mcp-server"],
+  }),
+  makeTrace("t-ok", 0, { models: [], tools: [], failedTools: [], mcpServers: [] }),
 ];
+// Older than the default hour, so only a custom window holds it.
+const OLD = makeTrace("t-old");
 const listCache = new Map<string, unknown>();
-/** Cached list data for the filters; status=error keeps only errored traces. */
-const listFor = (filters: TraceFilters = {}) => {
-  const key = JSON.stringify(filters);
+/** Cached list data; status=error and conversationId narrow it, and a custom window adds t-old. */
+const listFor = (filters: TraceFilters = {}, customStart?: string) => {
+  const key = JSON.stringify([filters, !!customStart]);
   if (!listCache.has(key)) {
-    const traces = filters.status === "error" ? ALL.filter((t) => t.status?.errorCount) : ALL;
+    let traces = customStart ? [...ALL, OLD] : ALL;
+    if (filters.status === "error") traces = traces.filter((t) => t.status?.errorCount);
+    if (filters.conversationId) {
+      traces = traces.filter((t) => t.conversationId === filters.conversationId);
+    }
     listCache.set(key, {
       traces,
       totalCount: traces.length,
@@ -117,12 +124,11 @@ const listFor = (filters: TraceFilters = {}) => {
 };
 
 const lastFilters = () => mockUseTraceList.mock.lastCall?.[9]?.filters;
-const lastIncludeModels = () => mockUseTraceList.mock.lastCall?.[9]?.includeModels;
 
 // Each URL search the page showed, in order, so tests can count updates.
 const searchHistory: string[] = [];
 
-// Hook fields a test can override, such as truncated or hasMore.
+// Hook fields a test can override, such as hasMore.
 let hookOverrides: Record<string, unknown> = {};
 const loadMore = vi.fn();
 
@@ -164,15 +170,13 @@ beforeEach(() => {
   searchHistory.length = 0;
   hookOverrides = {};
   mockUseTraceList.mockImplementation((...args) => ({
-    data: listFor(args[9]?.filters),
+    data: listFor(args[9]?.filters, args[7]),
     isLoading: false,
     refetch: vi.fn(),
     isRefetching: false,
     loadMore,
     isLoadingMore: false,
     hasMore: false,
-    truncated: false,
-    lookedBackTo: undefined,
     ...hookOverrides,
   }) as unknown as ReturnType<typeof useTraceList>);
 });
@@ -213,15 +217,10 @@ const renderPage = (search = "") => {
 };
 
 // hidden: an open trace drawer marks the page behind it aria-hidden.
-const statusButton = (name: string) =>
-  within(screen.getByRole("group", { name: "Status", hidden: true })).getByRole("button", {
-    name,
-    hidden: true,
-  });
-const filtersButton = () => screen.getByRole("button", { name: "Advanced filters", hidden: true });
+const filtersButton = () => screen.getByRole("button", { name: "Filters", hidden: true });
 const openFilters = () => fireEvent.click(filtersButton());
-const queryDrawer = () => screen.queryByRole("complementary", { name: "Advanced Filters" });
-const drawer = () => screen.getByRole("complementary", { name: "Advanced Filters" });
+const queryDrawer = () => screen.queryByRole("complementary", { name: "Filters" });
+const drawer = () => screen.getByRole("complementary", { name: "Filters" });
 const pillGroup = (label: string) => within(drawer()).getByRole("group", { name: label });
 const pill = (group: string, name: string) =>
   within(pillGroup(group)).getByRole("button", { name });
@@ -242,6 +241,7 @@ const toolFailedBox = () =>
   within(drawer()).getByRole("checkbox", { name: "Only traces where a tool call failed" });
 // Chips carry their full label as the title.
 const chip = (label: string) => screen.queryByTitle(label);
+const clearAllButton = () => screen.queryByRole("button", { name: "Clear all" });
 
 describe("trace filter URL parsing", () => {
   it("keeps valid params and drops ones the API would reject", () => {
@@ -287,6 +287,24 @@ describe("trace filter URL parsing", () => {
       ["Tool", "any failed"],
     ]);
   });
+
+  it("shows the year in a custom chip only outside this year", () => {
+    const year = new Date().getFullYear();
+    const at = (y: number, h: number) => new Date(y, 11, 3, h, 0).toISOString();
+    expect(formatCustomRange(at(year, 10), at(year, 11))).not.toContain(String(year));
+    expect(formatCustomRange(at(year - 1, 10), at(year - 1, 11))).toContain(String(year - 1));
+  });
+
+  it("puts the time chip after status, fixed only at the default hour", () => {
+    expect(
+      traceFilterChips({ status: "ok", model: "gpt-4o" }, { preset: "6h" }).map((c) => c.label),
+    ).toEqual(["Status: Success", "Time: Last 6 hours", "Model: gpt-4o"]);
+    expect(traceFilterChips({}, { preset: "6h" })[0].fixed).toBe(false);
+    expect(traceFilterChips({}, DEFAULT_TRACE_TIME)[0]).toMatchObject({
+      label: "Time: Last 1 hour",
+      fixed: true,
+    });
+  });
 });
 
 describe("custom threshold parsing", () => {
@@ -314,34 +332,40 @@ describe("custom threshold parsing", () => {
 
   it("applies a draft with custom values parsed, text trimmed and status kept", () => {
     expect(
-      appliedFilters(
-        {
-          filters: { minDurationMs: 1000, model: " gpt-4o ", conversationId: "  ", toolError: false },
-          custom: { minDurationMs: "2.5" },
+      appliedFilters({
+        filters: {
+          status: "error",
+          minDurationMs: 1000,
+          model: " gpt-4o ",
+          conversationId: "  ",
+          toolError: false,
         },
-        "error",
-      ),
+        custom: { minDurationMs: "2.5" },
+        time: DEFAULT_TRACE_TIME,
+      }),
     ).toEqual({ status: "error", minDurationMs: 2500, model: "gpt-4o" });
   });
 
   it("marks a custom value the field can't read as invalid", () => {
-    const draft = { filters: {}, custom: { minDurationMs: "5k" } };
+    const draft = { filters: {}, custom: { minDurationMs: "5k" }, time: DEFAULT_TRACE_TIME };
     expect(customError(draft, "minDurationMs")).toBe("Enter seconds, like 2.5");
-    expect(isDraftValid(draft)).toBe(false);
-    expect(isDraftValid({ ...draft, custom: { minDurationMs: "2.5" } })).toBe(true);
+    expect(isDraftValid(draft, DEFAULT_TRACE_TIME)).toBe(false);
+    expect(isDraftValid({ ...draft, custom: { minDurationMs: "2.5" } }, DEFAULT_TRACE_TIME))
+      .toBe(true);
   });
 });
 
 describe("TracesComponent filters", () => {
-  it("reproduces a pasted URL's filters in the request, the toggle and the chips", () => {
+  it("reproduces a pasted URL's filters in the request, the chips and the panel", () => {
     renderPage("?timeRange=1h&status=error&minDurationMs=5000&model=gpt-4o&minTokens=abc");
 
     expect(lastFilters()).toEqual({ status: "error", minDurationMs: 5000, model: "gpt-4o" });
-    expect(statusButton("Errors")).toHaveAttribute("aria-pressed", "true");
-    expect(chip("Status: Error")).not.toBeInTheDocument();
+    expect(chip("Status: Error")).toBeInTheDocument();
     expect(chip("Latency ≥ 5s")).toBeInTheDocument();
     expect(chip("Model: gpt-4o")).toBeInTheDocument();
     expect(screen.queryByTitle(/^Tokens ≥/)).not.toBeInTheDocument();
+    openFilters();
+    expect(pressedPill("Status")).toEqual(["Errors"]);
   });
 
   it("writes a picked filter to the URL under the API param name", () => {
@@ -405,37 +429,48 @@ describe("TracesComponent filters", () => {
 
   it("hides Clear all with a single active filter, status included", () => {
     const { unmount } = renderPage("?status=ok");
-    expect(statusButton("Success")).toHaveAttribute("aria-pressed", "true");
-    expect(screen.queryByRole("button", { name: "Clear all" })).not.toBeInTheDocument();
+    expect(chip("Status: Success")).toBeInTheDocument();
+    expect(clearAllButton()).not.toBeInTheDocument();
     unmount();
 
     renderPage("?model=gpt-4o");
-    expect(screen.queryByRole("button", { name: "Clear all" })).not.toBeInTheDocument();
+    expect(clearAllButton()).not.toBeInTheDocument();
   });
 
-  it("keeps the drawer open when its trace is still in the filtered list", () => {
+  it("keeps the trace drawer open when its trace is still in the filtered list", () => {
     renderPage("?selectedTrace=t-err");
-    fireEvent.click(statusButton("Errors"));
+    fireEvent.click(
+      screen.getByRole("button", { name: "Filter by conversation conv-1", hidden: true }),
+    );
+    expect(currentParams().get("conversationId")).toBe("conv-1");
     expect(currentParams().get("selectedTrace")).toBe("t-err");
   });
 
-  it("closes the drawer when a filter drops its trace", () => {
+  it("closes the trace drawer when a filter drops its trace", () => {
     renderPage("?selectedTrace=t-ok");
-    fireEvent.click(statusButton("Errors"));
-    expect(currentParams().get("status")).toBe("error");
+    fireEvent.click(
+      screen.getByRole("button", { name: "Filter by conversation conv-1", hidden: true }),
+    );
+    expect(currentParams().get("conversationId")).toBe("conv-1");
     expect(currentParams().get("selectedTrace")).toBeNull();
   });
 
   it("writes status=error from Errors, and All removes it", () => {
     renderPage("?timeRange=1h");
 
-    expect(statusButton("All")).toHaveAttribute("aria-pressed", "true");
-    fireEvent.click(statusButton("Errors"));
+    openFilters();
+    expect(pressedPill("Status")).toEqual(["All"]);
+    pickPill("Status", "Errors");
+    applyFilters();
     expect(currentParams().get("status")).toBe("error");
     expect(lastFilters()).toEqual({ status: "error" });
-    fireEvent.click(statusButton("Success"));
+    openFilters();
+    pickPill("Status", "Success");
+    applyFilters();
     expect(currentParams().get("status")).toBe("ok");
-    fireEvent.click(statusButton("All"));
+    openFilters();
+    pickPill("Status", "All");
+    applyFilters();
     expect(currentParams().toString()).toBe("timeRange=1h");
     expect(lastFilters()).toEqual({});
   });
@@ -477,34 +512,44 @@ describe("TracesComponent filters", () => {
 
     openFilters();
     pickPill("Latency at least", "5s");
-    fireEvent.click(within(drawer()).getByRole("button", { name: "Close advanced filters" }));
+    pickPill("Status", "Errors");
+    pickPill("Time range", "6 hours");
+    fireEvent.click(within(drawer()).getByRole("button", { name: "Close filters" }));
     expect(queryDrawer()).not.toBeInTheDocument();
+    expect(filtersButton()).toHaveFocus();
     expect(currentParams().toString()).toBe("timeRange=1h");
     openFilters();
     expect(pressedPill("Latency at least")).toEqual(["Any"]);
+    expect(pressedPill("Status")).toEqual(["All"]);
+    expect(pressedPill("Time range")).toEqual(["1 hour"]);
 
     typeInto("Model", "gpt-4o");
+    pickPill("Status", "Success");
     fireEvent.keyDown(drawerField("Model"), { key: "Escape" });
     expect(queryDrawer()).not.toBeInTheDocument();
+    expect(filtersButton()).toHaveFocus();
     expect(currentParams().toString()).toBe("timeRange=1h");
     openFilters();
     expect(drawerField("Model")).toHaveValue("");
+    expect(pressedPill("Status")).toEqual(["All"]);
   });
 
-  it("resets the drawer's filters but not status, applying nothing until Filter", () => {
-    renderPage("?timeRange=1h&status=error&minDurationMs=5000&model=gpt-4o&toolError=true");
+  it("resets the draft to All and 1 hour with no filters, applying nothing until Filter", () => {
+    const search = "timeRange=6h&status=error&minDurationMs=5000&model=gpt-4o&toolError=true";
+    renderPage(`?${search}`);
 
     openFilters();
     fireEvent.click(within(drawer()).getByRole("button", { name: "Reset" }));
+    expect(pressedPill("Status")).toEqual(["All"]);
+    expect(pressedPill("Time range")).toEqual(["1 hour"]);
     expect(pressedPill("Latency at least")).toEqual(["Any"]);
     expect(drawerField("Model")).toHaveValue("");
     expect(toolFailedBox()).not.toBeChecked();
-    expect(currentParams().get("minDurationMs")).toBe("5000");
-    expect(currentParams().get("model")).toBe("gpt-4o");
+    expect(currentParams().toString()).toBe(search);
 
     applyFilters();
-    expect(currentParams().toString()).toBe("timeRange=1h&status=error");
-    expect(lastFilters()).toEqual({ status: "error" });
+    expect(currentParams().toString()).toBe("timeRange=1h");
+    expect(lastFilters()).toEqual({});
   });
 
   it("opens the drawer on the URL's values from a chip, and its × removes without opening", () => {
@@ -513,7 +558,7 @@ describe("TracesComponent filters", () => {
     fireEvent.click(chip("Latency ≥ 5s")!);
     expect(pressedPill("Latency at least")).toEqual(["5s"]);
     expect(drawerField("Model")).toHaveValue("gpt-4o");
-    fireEvent.click(within(drawer()).getByRole("button", { name: "Close advanced filters" }));
+    fireEvent.click(within(drawer()).getByRole("button", { name: "Close filters" }));
 
     fireEvent.click(screen.getByRole("button", { name: "Remove Model: gpt-4o" }));
     expect(currentParams().get("model")).toBeNull();
@@ -521,22 +566,25 @@ describe("TracesComponent filters", () => {
     expect(queryDrawer()).not.toBeInTheDocument();
   });
 
-  it("applies the toggle, a chip's × and Clear all straight away while the drawer is open", () => {
-    renderPage("?timeRange=1h&minDurationMs=5000&model=gpt-4o");
+  it("applies a chip's × and Clear all straight away while the drawer is open", () => {
+    renderPage("?timeRange=6h&status=error&minDurationMs=5000&model=gpt-4o");
 
     openFilters();
     pickPill("Tokens at least", "5k");
-    fireEvent.click(statusButton("Errors"));
-    expect(currentParams().get("status")).toBe("error");
+    fireEvent.click(screen.getByRole("button", { name: "Remove Status: Error" }));
+    expect(currentParams().get("status")).toBeNull();
+    expect(pressedPill("Status")).toEqual(["All"]);
     fireEvent.click(screen.getByRole("button", { name: "Remove Latency ≥ 5s" }));
     expect(currentParams().get("minDurationMs")).toBeNull();
     expect(pressedPill("Latency at least")).toEqual(["Any"]);
     expect(pressedPill("Tokens at least")).toEqual(["5k"]);
     expect(drawerField("Model")).toHaveValue("gpt-4o");
 
+    // The 6-hour window and the model are left, so Clear all still shows.
     fireEvent.click(screen.getByRole("button", { name: "Clear all" }));
     expect(currentParams().toString()).toBe("timeRange=1h");
     expect(pressedPill("Tokens at least")).toEqual(["Any"]);
+    expect(pressedPill("Time range")).toEqual(["1 hour"]);
     expect(drawerField("Model")).toHaveValue("");
     expect(queryDrawer()).toBeInTheDocument();
   });
@@ -550,7 +598,7 @@ describe("TracesComponent filters", () => {
     fireEvent.click(screen.getByRole("button", { name: "Clear all" }));
     expect(currentParams().toString()).toBe("timeRange=1h");
     expect(lastFilters()).toEqual({});
-    expect(statusButton("All")).toHaveAttribute("aria-pressed", "true");
+    expect(chip("Status: Error")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /^Remove / })).not.toBeInTheDocument();
   });
 
@@ -603,6 +651,260 @@ describe("TracesComponent filters", () => {
 
 });
 
+describe("TracesComponent status and time in the panel", () => {
+  // Local times, so the pickers' text and the chip don't depend on the time zone.
+  const NOW = new Date(2026, 11, 3, 12, 0);
+  const START = new Date(2026, 11, 3, 10, 0);
+  const END = new Date(2026, 11, 3, 11, 30);
+  const CUSTOM = `startTime=${START.toISOString()}&endTime=${END.toISOString()}`;
+  // The pickers' hidden inputs take typed text, as autofill does.
+  const timeField = (label: string) => within(drawer()).getByLabelText(label);
+  const setTime = (label: string, text: string) =>
+    fireEvent.change(timeField(label), { target: { value: text } });
+  const timeChip = () => screen.getByTitle(/^Time: /);
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(NOW);
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("applies status and time only on Filter, in one URL update with the other filters", () => {
+    renderPage("?timeRange=1h");
+
+    openFilters();
+    pickPill("Status", "Errors");
+    pickPill("Time range", "6 hours");
+    pickPill("Latency at least", "5s");
+    expect(currentParams().toString()).toBe("timeRange=1h");
+    expect(mockUseTraceList.mock.lastCall?.[4]).toBe("1h");
+    expect(lastFilters()).toEqual({});
+
+    const updates = searchHistory.length;
+    applyFilters();
+    expect(searchHistory.length).toBe(updates + 1);
+    expect(currentParams().toString()).toBe("timeRange=6h&status=error&minDurationMs=5000");
+    expect(mockUseTraceList.mock.lastCall?.[4]).toBe("6h");
+    expect(lastFilters()).toEqual({ status: "error", minDurationMs: 5000 });
+    expect(chip("Status: Error")).toBeInTheDocument();
+    expect(chip("Time: Last 6 hours")).toBeInTheDocument();
+  });
+
+  it("fills the panel from a pasted URL's status and preset", () => {
+    const { unmount } = renderPage("?timeRange=6h&status=ok");
+
+    expect(chip("Status: Success")).toBeInTheDocument();
+    expect(chip("Time: Last 6 hours")).toBeInTheDocument();
+    openFilters();
+    expect(pressedPill("Status")).toEqual(["Success"]);
+    expect(pressedPill("Time range")).toEqual(["6 hours"]);
+    unmount();
+
+    // A preset the panel doesn't offer gets its own pill, named and in length order.
+    renderPage("?timeRange=3h");
+    expect(chip("Time: Last 3 hours")).toBeInTheDocument();
+    openFilters();
+    expect(pressedPill("Time range")).toEqual(["3 hours"]);
+    expect(pillLabels("Time range")).toEqual([
+      "10 minutes", "30 minutes", "1 hour", "3 hours", "6 hours", "12 hours", "1 day", "7 days",
+      "Custom",
+    ]);
+  });
+
+  it("starts Custom at the last hour from a preset longer than 14 days", () => {
+    renderPage("?timeRange=30d");
+
+    expect(chip("Time: Last 30 days")).toBeInTheDocument();
+    openFilters();
+    expect(pressedPill("Time range")).toEqual(["30 days"]);
+    pickPill("Time range", "Custom");
+    expect(timeField("Start")).toHaveValue("12/03/2026 11:00 AM");
+    expect(timeField("End")).toHaveValue("12/03/2026 12:00 PM");
+    expect(applyButton()).toBeEnabled();
+  });
+
+  it("fills the panel from a pasted URL's start and end, and writes nothing if unchanged", () => {
+    renderPage(`?${CUSTOM}`);
+
+    expect(mockUseTraceList.mock.lastCall?.slice(7, 9)).toEqual([
+      START.toISOString(),
+      END.toISOString(),
+    ]);
+    expect(timeChip().title).toMatch(/^Time: .*10:00.* – .*11:30/);
+    // Same day, so the end shows only its time.
+    expect(timeChip().title.split("–")[1]).not.toMatch(/Dec/);
+    openFilters();
+    expect(pressedPill("Time range")).toEqual(["Custom"]);
+    expect(timeField("Start")).toHaveValue("12/03/2026 10:00 AM");
+    expect(timeField("End")).toHaveValue("12/03/2026 11:30 AM");
+
+    const updates = searchHistory.length;
+    applyFilters();
+    expect(searchHistory.length).toBe(updates);
+    expect(queryDrawer()).not.toBeInTheDocument();
+  });
+
+  it("checks a custom window by the time picker's rules before Filter applies it", () => {
+    renderPage("?timeRange=1h");
+
+    openFilters();
+    pickPill("Time range", "Custom");
+    // Prefilled with the selected preset's window.
+    expect(timeField("Start")).toHaveValue("12/03/2026 11:00 AM");
+    expect(timeField("End")).toHaveValue("12/03/2026 12:00 PM");
+    expect(applyButton()).toBeEnabled();
+
+    for (const [start, end, error] of [
+      ["12/03/2026 11:30 AM", "12/03/2026 11:00 AM", "Start must be before end"],
+      ["11/15/2026 10:00 AM", "12/03/2026 11:00 AM", "Start within the last 14 days"],
+      ["12/03/2026 10:00 AM", "12/03/2026 01:00 PM", "End can't be in the future"],
+    ]) {
+      setTime("Start", start);
+      setTime("End", end);
+      expect(within(drawer()).getByText(error)).toBeInTheDocument();
+      expect(applyButton()).toBeDisabled();
+    }
+    fireEvent.keyDown(drawerField("Model"), { key: "Enter" });
+    expect(currentParams().toString()).toBe("timeRange=1h");
+
+    setTime("Start", "12/03/2026 10:00 AM");
+    setTime("End", "12/03/2026 11:30 AM");
+    expect(applyButton()).toBeEnabled();
+    applyFilters();
+    expect(currentParams().toString()).toBe(CUSTOM.replace(/:/g, "%3A"));
+    expect(mockUseTraceList.mock.lastCall?.slice(4, 9)).toEqual([
+      undefined,
+      10,
+      "desc",
+      START.toISOString(),
+      END.toISOString(),
+    ]);
+    expect(timeChip().title).toMatch(/10:00.* – .*11:30/);
+  });
+
+  it("rechecks the 14-day limit when Filter is clicked, not only when the panel renders", () => {
+    renderPage("?timeRange=1h");
+
+    openFilters();
+    pickPill("Time range", "Custom");
+    const justInside = new Date(NOW.getTime() - 14 * 24 * 60 * 60 * 1000 + 60_000);
+    setTime("Start", format(justInside, "MM/dd/yyyy hh:mm aa"));
+    expect(applyButton()).toBeEnabled();
+
+    // Two minutes on, the start is past the limit, though nothing has rendered since.
+    vi.setSystemTime(new Date(NOW.getTime() + 2 * 60_000));
+    applyFilters();
+    expect(currentParams().toString()).toBe("timeRange=1h");
+    expect(queryDrawer()).toBeInTheDocument();
+    // The refused click shows why.
+    expect(within(drawer()).getByText("Start within the last 14 days")).toBeInTheDocument();
+    expect(applyButton()).toBeDisabled();
+  });
+
+  it("enables Filter once the clock passes an end that was in the future", () => {
+    // The panel waits for the end with a timer, so fake timers as well as the clock.
+    vi.useRealTimers();
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    vi.setSystemTime(NOW);
+    renderPage("?timeRange=1h");
+
+    openFilters();
+    pickPill("Time range", "Custom");
+    setTime("End", "12/03/2026 12:01 PM");
+    expect(within(drawer()).getByText("End can't be in the future")).toBeInTheDocument();
+    expect(applyButton()).toBeDisabled();
+
+    act(() => {
+      vi.advanceTimersByTime(61_000);
+    });
+    expect(within(drawer()).queryByText("End can't be in the future")).not.toBeInTheDocument();
+    expect(applyButton()).toBeEnabled();
+  });
+
+  it("leaves a shared link's window past the 14 days alone until it is changed", () => {
+    const old = `startTime=${new Date(2026, 10, 10, 10, 0).toISOString()}` +
+      `&endTime=${new Date(2026, 10, 10, 11, 30).toISOString()}`;
+    renderPage(`?${old}`);
+
+    openFilters();
+    expect(pressedPill("Time range")).toEqual(["Custom"]);
+    expect(within(drawer()).queryByText("Start within the last 14 days")).not.toBeInTheDocument();
+    pickPill("Status", "Errors");
+    const updates = searchHistory.length;
+    applyFilters();
+    expect(searchHistory.length).toBe(updates + 1);
+    expect(currentParams().toString()).toBe(`${old.replace(/:/g, "%3A")}&status=error`);
+
+    // Changing either end checks the whole window.
+    openFilters();
+    setTime("End", "11/10/2026 11:45 AM");
+    expect(within(drawer()).getByText("Start within the last 14 days")).toBeInTheDocument();
+    expect(applyButton()).toBeDisabled();
+  });
+
+  it("shows a time chip always, with an × off the default hour that resets it", () => {
+    const { unmount } = renderPage("");
+    expect(chip("Time: Last 1 hour")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Remove Time/ })).not.toBeInTheDocument();
+    unmount();
+
+    renderPage("?timeRange=6h&model=gpt-4o");
+    // A window off the default counts toward Clear all.
+    expect(clearAllButton()).toBeInTheDocument();
+    const updates = searchHistory.length;
+    fireEvent.click(screen.getByRole("button", { name: "Remove Time: Last 6 hours" }));
+    expect(searchHistory.length).toBe(updates + 1);
+    expect(currentParams().toString()).toBe("timeRange=1h&model=gpt-4o");
+    expect(chip("Time: Last 1 hour")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Remove Time/ })).not.toBeInTheDocument();
+    expect(clearAllButton()).not.toBeInTheDocument();
+    expect(queryDrawer()).not.toBeInTheDocument();
+  });
+
+  it("opens the panel from the time chip, and its × clears a custom window", () => {
+    renderPage(`?${CUSTOM}`);
+
+    fireEvent.click(timeChip());
+    expect(pressedPill("Time range")).toEqual(["Custom"]);
+    fireEvent.click(within(drawer()).getByRole("button", { name: "Close filters" }));
+
+    fireEvent.click(screen.getByRole("button", { name: /^Remove Time: / }));
+    expect(currentParams().toString()).toBe("timeRange=1h");
+    expect(mockUseTraceList.mock.lastCall?.[4]).toBe("1h");
+    expect(mockUseTraceList.mock.lastCall?.[7]).toBeUndefined();
+  });
+
+  it("restores All and 1 hour, and clears every filter, with Clear all", () => {
+    renderPage(`?status=error&model=gpt-4o&${CUSTOM}`);
+
+    fireEvent.click(screen.getByRole("button", { name: "Clear all" }));
+    expect(currentParams().toString()).toBe("timeRange=1h");
+    expect(lastFilters()).toEqual({});
+    expect(mockUseTraceList.mock.lastCall?.[4]).toBe("1h");
+    expect(chip("Status: Error")).not.toBeInTheDocument();
+    expect(chip("Time: Last 1 hour")).toBeInTheDocument();
+    openFilters();
+    expect(pressedPill("Status")).toEqual(["All"]);
+    expect(pressedPill("Time range")).toEqual(["1 hour"]);
+  });
+
+  it("rechecks the open trace when the window changes", () => {
+    const { unmount } = renderPage(`?selectedTrace=t-err&${CUSTOM}`);
+    fireEvent.click(screen.getByRole("button", { name: /^Remove Time: /, hidden: true }));
+    expect(currentParams().get("timeRange")).toBe("1h");
+    expect(currentParams().get("selectedTrace")).toBe("t-err");
+    unmount();
+
+    // t-old is only in the custom window, so the default hour drops it.
+    renderPage(`?selectedTrace=t-old&${CUSTOM}`);
+    fireEvent.click(screen.getByRole("button", { name: /^Remove Time: /, hidden: true }));
+    expect(currentParams().get("startTime")).toBeNull();
+    expect(currentParams().get("selectedTrace")).toBeNull();
+  });
+});
+
 describe("tool and MCP server filter URL parsing", () => {
   it("round-trips each new filter through the URL", () => {
     const filters: TraceFilters = { tool: "search_web", toolError: true, mcpServer: "github" };
@@ -638,19 +940,30 @@ describe("tool and MCP server filter URL parsing", () => {
   });
 });
 
-describe("TracesComponent without trace filters", () => {
-  afterEach(() => {
-    api.filtersSupported = true;
-  });
+describe("TracesComponent with only the observability module's trace fields", () => {
+  it("leaves status, conversation, input, output and tokens empty", () => {
+    const bare = makeTrace("t-bare");
+    delete bare.status;
+    hookOverrides = {
+      data: {
+        traces: [bare, makeTrace("t-ok", 0)],
+        totalCount: 2,
+        fetchedRange: { startTime: "2026-10-01T09:00:00Z", endTime: "2026-10-01T11:00:00Z" },
+      },
+    };
+    renderPage("?timeRange=1h");
 
-  it("sends no filters and shows no filter controls", () => {
-    api.filtersSupported = false;
-    renderPage("?timeRange=1h&status=error&model=gpt-4o");
+    const headers = screen.getAllByRole("columnheader").map((el) => el.textContent);
+    const cell = (traceId: string, header: string) =>
+      within(screen.getByText(traceId).closest("tr")!).getAllByRole("cell")[headers.indexOf(header)];
 
-    expect(lastFilters()).toEqual({});
-    expect(screen.queryByRole("group", { name: "Status" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Advanced filters" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /^Remove / })).not.toBeInTheDocument();
+    expect(cell("t-bare", "Status")).toBeEmptyDOMElement();
+    for (const header of ["Conversation", "Input", "Output"]) {
+      expect(cell("t-bare", header)).toHaveTextContent(/^$/);
+    }
+    expect(cell("t-bare", "Tokens")).toHaveTextContent(/^-$/);
+    expect(cell("t-bare", "Spans")).toHaveTextContent("12");
+    expect(cell("t-ok", "Status")).not.toBeEmptyDOMElement();
   });
 });
 
@@ -664,10 +977,11 @@ describe("TracesComponent tool and MCP server filters", () => {
     expect(currentParams().toString()).toBe("timeRange=1h");
   });
 
-  it("shows the default page's row with no chips and the drawer closed", () => {
+  it("shows the default page's row with only the fixed time chip and the drawer closed", () => {
     renderPage("?timeRange=1h");
 
-    expect(statusButton("All")).toHaveAttribute("aria-pressed", "true");
+    expect(chip("Time: Last 1 hour")).toBeInTheDocument();
+    expect(screen.queryByTitle(/^Status:/)).not.toBeInTheDocument();
     expect(filtersButton()).toHaveAttribute("aria-expanded", "false");
     expect(queryDrawer()).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /^Remove / })).not.toBeInTheDocument();
@@ -740,6 +1054,19 @@ describe("TracesComponent tool and MCP server filters", () => {
     fireEvent.click(screen.getByRole("button", { name: "Clear all" }));
     expect(currentParams().toString()).toBe("timeRange=1h");
     expect(lastFilters()).toEqual({});
+  });
+
+  it("closes the panel when the list sets a conversation, so Filter can't drop it", () => {
+    renderPage("?timeRange=1h");
+
+    openFilters();
+    pickPill("Status", "Errors");
+    fireEvent.click(screen.getByRole("button", { name: "Filter by conversation conv-1" }));
+    expect(queryDrawer()).not.toBeInTheDocument();
+    expect(currentParams().toString()).toBe("timeRange=1h&conversationId=conv-1");
+    openFilters();
+    expect(drawerField("Conversation ID")).toHaveValue("conv-1");
+    expect(pressedPill("Status")).toEqual(["All"]);
   });
 
   it("never shows the filters drawer over an open trace", () => {
@@ -869,7 +1196,7 @@ describe("TracesComponent trace ID search", () => {
 });
 
 describe("trace column URL parsing", () => {
-  it("defaults to every column, drops unknown columns, and reads empty as none", () => {
+  it("defaults to all but Models, Tools and MCP servers, drops unknown columns, and reads empty as none", () => {
     expect(parseTraceColumns(new URLSearchParams(""))).toEqual([
       "traceId",
       "conversation",
@@ -878,6 +1205,11 @@ describe("trace column URL parsing", () => {
     ]);
     expect(parseTraceColumns(new URLSearchParams("columns=model,bogus,conversation"))).toEqual([
       "conversation",
+    ]);
+    expect(parseTraceColumns(new URLSearchParams("columns=mcpServers,tools,models"))).toEqual([
+      "models",
+      "tools",
+      "mcpServers",
     ]);
     expect(parseTraceColumns(new URLSearchParams("columns=conversation,traceId"))).toEqual([
       "traceId",
@@ -892,21 +1224,47 @@ describe("TracesComponent columns and cap notice", () => {
     screen.queryByRole("columnheader", { name, hidden: true });
   const openColumnsMenu = () => fireEvent.click(screen.getByRole("button", { name: "Columns" }));
 
-  it("has no Model column and leaves models to the server's model filter", () => {
+  it("hides Models, Tools and MCP servers by default, and a model filter doesn't show them", () => {
     const { unmount } = renderPage("?timeRange=1h");
     expect(columnHeader("Conversation")).toBeInTheDocument();
-    expect(columnHeader("Model")).not.toBeInTheDocument();
-    expect(lastIncludeModels()).toBeUndefined();
+    for (const name of ["Models", "Tools", "MCP servers"]) {
+      expect(columnHeader(name)).not.toBeInTheDocument();
+    }
     unmount();
 
     renderPage("?timeRange=1h&model=gpt-4o");
-    expect(columnHeader("Model")).not.toBeInTheDocument();
+    expect(columnHeader("Models")).not.toBeInTheDocument();
     expect(lastFilters()).toEqual({ model: "gpt-4o" });
-    expect(lastIncludeModels()).toBeUndefined();
     expect(within(screen.getByRole("table")).queryByText("gpt-4o")).not.toBeInTheDocument();
   });
 
-  it("hides Conversation from the menu, which lists no Model item", () => {
+  it("shows each trace's models, tools and MCP servers from the menu, failed tools marked", () => {
+    renderPage("?timeRange=1h");
+
+    openColumnsMenu();
+    fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "Models" }));
+    fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "Tools" }));
+    fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "MCP servers" }));
+
+    expect(currentParams().get("columns")).toBe(
+      "traceId,conversation,input,output,models,tools,mcpServers",
+    );
+    const headers = screen.getAllByRole("columnheader", { hidden: true }).map((el) => el.textContent);
+    expect(headers.slice(5, 8)).toEqual(["Models", "Tools", "MCP servers"]);
+    const [, errRow, okRow] = screen.getAllByRole("row", { hidden: true });
+    const err = within(errRow);
+    const errorColor = createTheme().palette.error.main;
+    expect(err.getByLabelText("gpt-4o")).toHaveTextContent("gpt-4o");
+    expect(err.getByLabelText("get_weather, search (failed)")).toHaveTextContent("get_weather, search");
+    expect(err.getByText("search")).toHaveStyle({ color: errorColor });
+    expect(err.getByText("get_weather", { exact: false })).not.toHaveStyle({ color: errorColor });
+    expect(err.getByLabelText("github-mcp-server")).toBeInTheDocument();
+    // A trace with none leaves the cells empty.
+    const okCells = within(okRow).getAllByRole("cell", { hidden: true });
+    expect(okCells.slice(5, 8).map((c) => c.textContent)).toEqual(["", "", ""]);
+  });
+
+  it("hides Conversation from the menu, which lists Models, Tools and MCP servers", () => {
     renderPage("?timeRange=1h");
 
     openColumnsMenu();
@@ -915,6 +1273,9 @@ describe("TracesComponent columns and cap notice", () => {
       "Conversation",
       "Input",
       "Output",
+      "Models",
+      "Tools",
+      "MCP servers",
     ]);
     fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "Conversation" }));
 
@@ -957,8 +1318,7 @@ describe("TracesComponent columns and cap notice", () => {
     renderPage("?columns=conversation,model");
 
     expect(columnHeader("Conversation")).toBeInTheDocument();
-    expect(columnHeader("Model")).not.toBeInTheDocument();
-    expect(lastIncludeModels()).toBeUndefined();
+    expect(columnHeader("Models")).not.toBeInTheDocument();
   });
 
   it("sets the conversation filter from the column without opening the trace", () => {
@@ -971,52 +1331,11 @@ describe("TracesComponent columns and cap notice", () => {
     expect(currentParams().get("selectedTrace")).toBeNull();
     expect(lastFilters()).toEqual({ conversationId: "conv-1" });
   });
-
-  it("shows the examine-cap banner only when the page was truncated", () => {
-    const { unmount } = renderPage();
-    expect(screen.queryByText(/traces searched so far/)).not.toBeInTheDocument();
-    unmount();
-
-    hookOverrides = { truncated: true, hasMore: true };
-    renderPage("?status=error");
-    expect(
-      screen.getByText(
-        "Showing matches from the traces searched so far. Narrow the time range to see more.",
-      ),
-    ).toBeInTheDocument();
-  });
-
-  it("says the list stops here when truncated without a next page", () => {
-    hookOverrides = { truncated: true, hasMore: false };
-    renderPage("?status=error");
-
-    expect(screen.queryByText(/traces searched so far/)).not.toBeInTheDocument();
-    expect(
-      screen.getByText(
-        "The list stops here: the remaining traces are more than 1,000 traces into this time range. Narrow the time range to see more.",
-      ),
-    ).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Load more traces" })).not.toBeInTheDocument();
-  });
-
-  it("shows how far a filtered list searched in the row after the traces", () => {
-    hookOverrides = { hasMore: true, lookedBackTo: "2026-10-01T08:14:00Z" };
-    const { unmount } = renderPage();
-    expect(screen.queryByText(/Searched as far as/)).not.toBeInTheDocument();
-    unmount();
-
-    renderPage("?status=error");
-    const sentinelRow = screen.getByTestId("traces-sentinel").closest("tr")!;
-    expect(
-      within(sentinelRow).getByText(/^Searched as far as \d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/),
-    ).toBeInTheDocument();
-  });
 });
 
 describe("TracesComponent export warning", () => {
-  const LOOKED_BACK_TO = "2026-10-01T08:14:00Z";
   const SPANS_TEXT =
-    "Some traces have more than 10,000 spans. The file has the first 10,000 spans of each.";
+    "Some traces have more than 1,000 spans. The file has the first 1,000 spans of each.";
   const FAILED_3_TEXT =
     "3 traces couldn't be read, so the file may be missing them. Export again to retry.";
   const exportTraces = vi.fn<(params: unknown) => Promise<TraceExportResponse>>();
@@ -1026,7 +1345,6 @@ describe("TracesComponent export warning", () => {
   const exportResponse = (extra: Partial<TraceExportResponse> = {}): TraceExportResponse => ({
     traces: [],
     totalCount: 0,
-    truncated: false,
     spansTruncated: false,
     ...extra,
   });
@@ -1048,72 +1366,18 @@ describe("TracesComponent export warning", () => {
     vi.useRealTimers();
   });
 
-  it("says a filtered export stopped early and how far it searched", async () => {
-    exportTraces.mockResolvedValue(
-      exportResponse({ truncated: true, lookedBackTo: LOOKED_BACK_TO }),
-    );
-    renderPage("?status=error");
-
-    clickExport();
-
-    expect(
-      await screen.findByText(
-        "The export stopped before the end of the time range. " +
-          `It searched as far as ${formatStartTime(LOOKED_BACK_TO)}. ` +
-          "Narrow the time range to export the rest.",
-      ),
-    ).toBeInTheDocument();
-    expect(formatStartTime(LOOKED_BACK_TO)).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/);
-    expect(exportTraces).toHaveBeenCalledWith(expect.objectContaining({ filters: { status: "error" } }));
-    expect(createObjectURL).toHaveBeenCalledTimes(1);
-    expect(screen.queryByText(SPANS_TEXT)).not.toBeInTheDocument();
-  });
-
-  it("leaves out how far it searched when lookedBackTo is missing", async () => {
-    exportTraces.mockResolvedValue(exportResponse({ truncated: true }));
-    renderPage("?status=error");
-
-    clickExport();
-
-    expect(
-      await screen.findByText(
-        "The export stopped before the end of the time range. Narrow the time range to export the rest.",
-      ),
-    ).toBeInTheDocument();
-    expect(createObjectURL).toHaveBeenCalledTimes(1);
-  });
-
-  it("says spans were cut, without a search line when no filter is set", async () => {
-    exportTraces.mockResolvedValue(exportResponse({ truncated: true, spansTruncated: true }));
+  it("says spans were cut", async () => {
+    exportTraces.mockResolvedValue(exportResponse({ spansTruncated: true }));
     renderPage();
 
     clickExport();
 
     expect(await screen.findByText(SPANS_TEXT)).toBeInTheDocument();
-    expect(screen.queryByText(/stopped/)).not.toBeInTheDocument();
-    expect(createObjectURL).toHaveBeenCalledTimes(1);
-  });
-
-  it("says spans were cut and the search may also have stopped early with a filter set", async () => {
-    exportTraces.mockResolvedValue(
-      exportResponse({ truncated: true, spansTruncated: true, lookedBackTo: LOOKED_BACK_TO }),
-    );
-    renderPage("?status=error");
-
-    clickExport();
-
-    expect(await screen.findByText(SPANS_TEXT)).toBeInTheDocument();
-    expect(
-      screen.getByText(
-        `The search may also have stopped early: it searched as far as ${formatStartTime(LOOKED_BACK_TO)}.`,
-      ),
-    ).toBeInTheDocument();
-    expect(screen.queryByText(/export stopped before/)).not.toBeInTheDocument();
     expect(createObjectURL).toHaveBeenCalledTimes(1);
   });
 
   it("shows no warning when the export is complete", async () => {
-    exportTraces.mockResolvedValue(exportResponse({ lookedBackTo: LOOKED_BACK_TO }));
+    exportTraces.mockResolvedValue(exportResponse());
     renderPage("?status=error");
 
     clickExport();
@@ -1124,7 +1388,7 @@ describe("TracesComponent export warning", () => {
 
   it("keeps the warning until it is closed", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
-    exportTraces.mockResolvedValue(exportResponse({ truncated: true, spansTruncated: true }));
+    exportTraces.mockResolvedValue(exportResponse({ spansTruncated: true }));
     renderPage();
 
     clickExport();
@@ -1142,7 +1406,7 @@ describe("TracesComponent export warning", () => {
   it("clears the warning when a new export starts", async () => {
     let finishSecond!: (resp: TraceExportResponse) => void;
     exportTraces
-      .mockResolvedValueOnce(exportResponse({ truncated: true, spansTruncated: true }))
+      .mockResolvedValueOnce(exportResponse({ spansTruncated: true }))
       .mockReturnValueOnce(new Promise((resolve) => (finishSecond = resolve)));
     renderPage();
 
@@ -1185,7 +1449,6 @@ describe("TracesComponent export warning", () => {
   it("stacks the unread line under the cut-spans line", async () => {
     exportTraces.mockResolvedValue(
       exportResponse({
-        truncated: true,
         spansTruncated: true,
         failedTraceIds: ["trace-1", "trace-2", "trace-3"],
       }),
@@ -1195,22 +1458,6 @@ describe("TracesComponent export warning", () => {
     clickExport();
 
     expect(await screen.findByText(SPANS_TEXT)).toBeInTheDocument();
-    expect(screen.getByText(FAILED_3_TEXT)).toBeInTheDocument();
-  });
-
-  it("stacks the unread line under the stopped-search line", async () => {
-    exportTraces.mockResolvedValue(
-      exportResponse({
-        truncated: true,
-        lookedBackTo: LOOKED_BACK_TO,
-        failedTraceIds: ["trace-1", "trace-2", "trace-3"],
-      }),
-    );
-    renderPage("?status=error");
-
-    clickExport();
-
-    expect(await screen.findByText(/^The export stopped before the end/)).toBeInTheDocument();
     expect(screen.getByText(FAILED_3_TEXT)).toBeInTheDocument();
   });
 

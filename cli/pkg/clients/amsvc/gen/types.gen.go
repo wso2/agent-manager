@@ -483,10 +483,10 @@ type AgentDocument struct {
 	// Kind Must match the route; never ignored.
 	Kind AgentDocumentKind `json:"kind"`
 
-	// Metadata Metadata of a kind that lives inside a project.
-	Metadata ProjectScopedDocumentMetadata `json:"metadata"`
-	Spec     AgentSpec                     `json:"spec"`
-	Status   *AgentStatus                  `json:"status,omitempty"`
+	// Metadata Metadata of a document. A kind inside a project names its project in annotations.
+	Metadata DocumentMetadata `json:"metadata"`
+	Spec     AgentSpec        `json:"spec"`
+	Status   *AgentStatus     `json:"status,omitempty"`
 }
 
 // AgentDocumentApiVersion defines model for AgentDocument.ApiVersion.
@@ -644,8 +644,14 @@ type AgentSpec struct {
 
 // AgentStatus defines model for AgentStatus.
 type AgentStatus struct {
+	// CreatedBy Subject that created the resource, when known.
+	CreatedBy *string `json:"createdBy,omitempty"`
+
 	// State Current status of the agent
 	State *string `json:"state,omitempty"`
+
+	// UpdateTimestamp When the resource last changed.
+	UpdateTimestamp *time.Time `json:"updateTimestamp,omitempty"`
 }
 
 // AgentThunderStatus Provisioning status of one AgentID binding. Goes from `pending` to
@@ -842,10 +848,10 @@ type DockerConfig struct {
 	DockerfilePath string `json:"dockerfilePath"`
 }
 
-// DocumentMetadata Metadata of a kind that lives directly in the organization.
+// DocumentMetadata Metadata of a document. A kind inside a project names its project in annotations.
 type DocumentMetadata struct {
-	// CreatedBy User ID of the creator, when known.
-	CreatedBy *string `json:"createdBy,omitempty"`
+	// Annotations Free-form key-value pairs. A kind that lives inside a project names it with the `ai-control-plane.choreolabs.com/project-id` annotation, whose value is the project's handle. It is required for those kinds and ignored for the others.
+	Annotations *map[string]string `json:"annotations,omitempty"`
 
 	// CreationTimestamp When the resource was created.
 	CreationTimestamp *time.Time `json:"creationTimestamp,omitempty"`
@@ -855,9 +861,6 @@ type DocumentMetadata struct {
 
 	// Uid Server-assigned UUID.
 	Uid *openapi_types.UUID `json:"uid,omitempty"`
-
-	// UpdateTimestamp When the resource last changed.
-	UpdateTimestamp *time.Time `json:"updateTimestamp,omitempty"`
 }
 
 // Environment defines model for Environment.
@@ -1420,7 +1423,7 @@ type ProjectDocument struct {
 	// Kind Must match the route; never ignored.
 	Kind ProjectDocumentKind `json:"kind"`
 
-	// Metadata Metadata of a kind that lives directly in the organization.
+	// Metadata Metadata of a document. A kind inside a project names its project in annotations.
 	Metadata DocumentMetadata `json:"metadata"`
 	Spec     ProjectSpec      `json:"spec"`
 }
@@ -1439,27 +1442,6 @@ type ProjectListResponse struct {
 
 	// Pagination Where this page sits in the collection.
 	Pagination Pagination `json:"pagination"`
-}
-
-// ProjectScopedDocumentMetadata Metadata of a kind that lives inside a project.
-type ProjectScopedDocumentMetadata struct {
-	// CreatedBy User ID of the creator, when known.
-	CreatedBy *string `json:"createdBy,omitempty"`
-
-	// CreationTimestamp When the resource was created.
-	CreationTimestamp *time.Time `json:"creationTimestamp,omitempty"`
-
-	// Name The resource's handle.
-	Name string `json:"name"`
-
-	// Project Handle of the project the resource belongs to.
-	Project string `json:"project"`
-
-	// Uid Server-assigned UUID.
-	Uid *openapi_types.UUID `json:"uid,omitempty"`
-
-	// UpdateTimestamp When the resource last changed.
-	UpdateTimestamp *time.Time `json:"updateTimestamp,omitempty"`
 }
 
 // ProjectSpec defines model for ProjectSpec.

@@ -29,7 +29,7 @@ import (
 
 type ExportTracesOptions struct {
 	IO           *iostreams.IOStreams
-	TraceClient  func(context.Context) (*observersvc.Client, error)
+	TraceClient  func(ctx context.Context, project, agent string) (*observersvc.Client, error)
 	ResolveScope func(*cobra.Command, bool, bool) (string, string, error)
 	ResolveAgent func([]string) (string, []string, error)
 	MakeScope    func(string, string, string) render.Scope
@@ -51,7 +51,7 @@ type ExportTracesOptions struct {
 func NewExportCmd(f *cmdutil.Factory) *cobra.Command {
 	opts := &ExportTracesOptions{
 		IO:           f.IOStreams,
-		TraceClient:  f.Observer,
+		TraceClient:  f.Traces,
 		ResolveScope: f.ResolveOrgProject,
 		ResolveAgent: f.ResolveAgent,
 		MakeScope:    f.AgentScope,
@@ -118,7 +118,7 @@ func runExportTraces(ctx context.Context, o *ExportTracesOptions) error {
 	if err := cmdutil.ValidatePathParam("agent name", o.AgentName); err != nil {
 		return render.Error(o.IO, o.Scope, err)
 	}
-	client, err := o.TraceClient(ctx)
+	client, err := o.TraceClient(ctx, o.Proj, o.AgentName)
 	if err != nil {
 		return render.Error(o.IO, o.Scope, err)
 	}
@@ -137,7 +137,7 @@ func runExportTraces(ctx context.Context, o *ExportTracesOptions) error {
 	setFilterParams(params, &o.Filters)
 	resp, err := client.ExportTraces(ctx, params)
 	if err != nil {
-		return render.Error(o.IO, o.Scope, cmdutil.ObserverErrorFromResponse(err))
+		return render.Error(o.IO, o.Scope, cmdutil.TracesErrorFromResponse(err))
 	}
 
 	return render.JSONSuccess(o.IO, o.Scope, resp)

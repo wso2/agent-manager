@@ -20,7 +20,17 @@ import { useLocation, type Location } from "react-router-dom";
 
 export interface ReturnToState {
     from?: string;
+    /**
+     * Set by an opener that exists to switch to a resource (the top bar's project
+     * switcher): once created, the create page opens the new resource instead of
+     * returning to `from`. Cancel and Back still return to `from`.
+     */
+    openCreated?: boolean;
 }
+
+/** Whether the page that opened this create page asked for the new resource to be opened. */
+export const useOpenCreated = (): boolean =>
+    (useLocation().state as ReturnToState | null)?.openCreated === true;
 
 /** Router state for links into a create/edit page so it can return to the current page. */
 export const returnToState = (location: Location): ReturnToState => ({

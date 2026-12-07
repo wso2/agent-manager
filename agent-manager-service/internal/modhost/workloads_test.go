@@ -222,6 +222,19 @@ func workloadPlane(t *testing.T, d database) {
 	assert.EqualValues(t, 0, count(t, g, `SELECT count(*) FROM workload_credentials WHERE secret_hash LIKE ?`, "%"+cred.Secret+"%"),
 		"only a hash of the secret is stored")
 
+	t.Run("a credential is held while it is live, for its own module and workload", func(t *testing.T) {
+		for presented, want := range map[string]bool{cred.Secret: true, cred.ID + ".wrong": false, "garbage": false} {
+			held, err := h2.HoldsCredential(ctx, "t-run", "runner", presented)
+			require.NoError(t, err)
+			assert.Equal(t, want, held, presented)
+		}
+		for _, other := range [][2]string{{"t-run", "side"}, {"t-plain", "runner"}} {
+			held, err := h2.HoldsCredential(ctx, other[0], other[1], cred.Secret)
+			require.NoError(t, err)
+			assert.False(t, held, "%s/%s holds another workload's credential", other[0], other[1])
+		}
+	})
+
 	t.Run("a required service with no instance degrades the module", func(t *testing.T) {
 		hl, err := h2.Health(ctx, "t-run")
 		require.NoError(t, err)
@@ -361,6 +374,9 @@ func workloadPlane(t *testing.T, d database) {
 		assert.Equal(t, 2, n, "runner r1 and side s1")
 		r := heartbeat(t, srv, beat(cred.Secret, runnerV1, "i1"))
 		assert.Equal(t, modhost.ErrInvalidCredential, r.error.Error)
+		held, err := h1.HoldsCredential(ctx, "t-run", "runner", cred.Secret)
+		require.NoError(t, err)
+		assert.False(t, held, "a revoked credential is not held")
 		assert.EqualValues(t, 0, count(t, g, `SELECT count(*) FROM workload_instances`))
 		// The second replica follows the earlier re-enable within a poll.
 		waitFor(t, "the second replica to report t-run degraded", func() bool {

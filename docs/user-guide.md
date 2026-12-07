@@ -10,7 +10,7 @@ How to install and run AMP Lite and register your agents. AMP Lite is a developm
 | AI Gateway | Agent traffic, LLM and MCP calls | port 19080 |
 | ThunderID | Sign-in through an identity provider, and agent identities | http://thunder.amp.localhost:8080 |
 
-Your agents run wherever you host them. You register them in AMP, which gives each one an identity and a token. Agents send LLM, MCP and A2A calls through the AI Gateway. This preview stores no traces; tracing will return as an optional module.
+Your agents run wherever you host them. You register them in AMP, which gives each one an identity and a token. Agents send LLM, MCP and A2A calls through the AI Gateway. Agents send traces to the observability module's data plane when it runs (`make up-observability`), and you read them on the agent's **Traces** page; see [Traces](amp-lite/observability.md).
 
 ![AMP Lite architecture](amp-lite/architecture.png)
 
@@ -53,7 +53,7 @@ The first start takes a few minutes while images download and ThunderID is set u
 
 ### Use your own images
 
-Every image in the bundle can be replaced from `.env`, for example with images built on your own base image: `AMP_API_IMAGE`, `GATEWAY_CONTROLLER_IMAGE`, `GATEWAY_RUNTIME_IMAGE`, `THUNDER_IMAGE` and `POSTGRES_IMAGE`. The bundle carries the Dockerfile for the `amp` image in `standalone/image`; [its README](../deployments/standalone/image/README.md) shows how to build it from the release's `amp` binary on a base such as Red Hat UBI.
+Every image in the bundle can be replaced from `.env`, for example with images built on your own base image: `AMP_API_IMAGE`, `GATEWAY_CONTROLLER_IMAGE`, `GATEWAY_RUNTIME_IMAGE` and `THUNDER_IMAGE`. The bundle carries the Dockerfile for the `amp` image in `standalone/image`; [its README](../deployments/standalone/image/README.md) shows how to build it from the release's `amp` binary on a base such as Red Hat UBI.
 
 ## Settings
 
@@ -67,9 +67,11 @@ Passwords, client secrets and the encryption key are generated on the first star
 
 ## Choose a database
 
-AMP stores its data in SQLite by default. To use PostgreSQL, start the stack with the bundled database before the first start: `COMPOSE_PROFILES=postgres` in `.env` and `-f docker-compose.yml -f docker-compose.postgres.yml` on every `docker compose` command (or `make up DB=postgres` from a source checkout). For your own PostgreSQL, set the `db:` block in `amp.yaml`.
+AMP stores its data in SQLite by default, and the API creates and migrates its tables on every start.
 
-The API creates and migrates its tables on every start. Switching databases later does not copy data across.
+To use PostgreSQL, bring your own server: the bundle doesn't include one. Before the first start, create the tables from `standalone/db/postgres/schema.sql` as the database's owner, give AMP a login that only reads and writes data, and set the `db:` block in `amp.yaml` to that login. [The PostgreSQL README](../deployments/standalone/db/postgres/README.md) has the steps and the privileges. AMP never changes a PostgreSQL schema, and refuses to start against one that doesn't match its release.
+
+Switching databases later does not copy data across.
 
 ## Sign in
 
@@ -111,7 +113,13 @@ Neither username nor password may contain a comma or a colon. The other two role
 
 **`idp`.** Sign-in goes to an identity provider, which is what a shared or production deployment should use: accounts, sessions and password policy are then the identity provider's rather than a file on the host. File mode is aimed at local and single-operator installs.
 
-Set `auth.mode: idp` to sign in through the bundled ThunderID; the key set the API checks tokens against follows the mode. `amctl` and the MCP endpoints sign in through the identity provider, so they need `idp`.
+Set `auth.mode: idp` to sign in through the bundled ThunderID; the key set the API checks tokens against follows the mode. The MCP endpoints sign in through the identity provider, so they need `idp`. `amctl` works in both modes: in file mode it signs in with a username and password instead of a browser.
+
+```bash
+amctl login --url http://localhost:9000 --name local --username admin
+```
+
+It asks for the password; in scripts, pipe it in with `--password-stdin`. File-based login issues no refresh token, so when the session ends (8 hours by default) run `amctl login` again; it remembers the instance and the username.
 
 To sign the API, `amctl` and MCP clients in through another OpenID Connect provider, set `idp.issuer` and `idp.audience`; its tokens must carry `ouId` and `ouHandle`. See [Connecting another identity provider](../deployments/standalone/README.md#connecting-another-identity-provider).
 
@@ -158,11 +166,11 @@ Run these from the `standalone` folder:
 | Start again | `docker compose up -d --wait` |
 | Follow logs | `docker compose logs -f` (or name a service, such as `amp-api`) |
 | See what's running | `docker compose ps` |
-| Delete everything, including users and data | `docker compose --profile postgres down -v` |
+| Delete everything, including users and data | `docker compose down -v` (your own PostgreSQL is not touched) |
 
 ### Upgrade
 
-Download and unpack the new bundle in a new folder, and copy your `amp.yaml` changes into it. Make its `.env` from the new bundle's `.env.example`, which pins the new release's images, and carry over only the settings you changed yourself, such as ports or `COMPOSE_PROJECT_NAME`; copying the old `.env` whole would keep the old images. Then stop the old stack and start the new one with `docker compose up -d --wait`. Keep the same `COMPOSE_PROJECT_NAME`, so the new stack uses the same data volumes, including the generated secrets. The API migrates the database on start.
+Download and unpack the new bundle in a new folder, and copy your `amp.yaml` changes into it. Make its `.env` from the new bundle's `.env.example`, which pins the new release's images, and carry over only the settings you changed yourself, such as ports or `COMPOSE_PROJECT_NAME`; copying the old `.env` whole would keep the old images. Then stop the old stack and start the new one with `docker compose up -d --wait`. Keep the same `COMPOSE_PROJECT_NAME`, so the new stack uses the same data volumes, including the generated secrets. The API migrates SQLite on start. On PostgreSQL, apply the schema changes the release notes list before starting the new stack.
 
 Releases that stored traces also ran OpenSearch. Its data volume, `<COMPOSE_PROJECT_NAME>_opensearch-data` (by default `amp-lite_opensearch-data`), is no longer part of the stack, so `docker compose down -v` leaves it behind. Back it up if you want the old traces, then remove it with `docker volume rm amp-lite_opensearch-data`.
 

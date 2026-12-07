@@ -104,13 +104,23 @@ export function capabilitiesToFetchedInfo(
  * Converts a native backend endpoint into the form's editable draft (1:1). The draft's
  * client `id` carries the endpoint handle so the save path can preserve the endpoint's
  * identity. Auth values are never returned by the API, so the draft carries an empty
- * `authValue` (treated as "keep existing"). Its environment list is the flat set of bound
- * environment UUIDs.
+ * `authValue` (treated as "keep existing").
+ *
+ * The endpoint names gateways by handle; the form works per environment, so `envOfGateway`
+ * (from the organization's gateway list) places each gateway in its environment. A gateway it
+ * cannot place is never shown in the form, so it is kept aside in `hiddenGateways` and saved
+ * as is.
  */
-export function endpointToDraft(endpoint: MCPProxyEndpoint): EndpointDraft {
+export function endpointToDraft(
+  endpoint: MCPProxyEndpoint,
+  envOfGateway: (gatewayHandle: string) => string | undefined = () => undefined,
+): EndpointDraft {
   const gatewayByEnv: Record<string, string> = {};
-  (endpoint.environments ?? []).forEach((env) => {
-    if (env.gatewayId) gatewayByEnv[env.environmentUuid] = env.gatewayId;
+  const hiddenGateways: string[] = [];
+  (endpoint.gateways ?? []).forEach((gatewayHandle) => {
+    const envId = envOfGateway(gatewayHandle);
+    if (envId) gatewayByEnv[envId] = gatewayHandle;
+    else hiddenGateways.push(gatewayHandle);
   });
   return {
     id: endpoint.id,
@@ -120,10 +130,9 @@ export function endpointToDraft(endpoint: MCPProxyEndpoint): EndpointDraft {
     authValue: "",
     resilienceTimeout: endpoint.resilience?.timeout ?? "",
     resilienceIdleTimeout: endpoint.resilience?.idleTimeout ?? "",
-    environments: (endpoint.environments ?? []).map(
-      (env) => env.environmentUuid,
-    ),
+    environments: Object.keys(gatewayByEnv),
     gatewayByEnv,
+    hiddenGateways,
     // The saved versions ride along with the saved capabilities until the endpoint is
     // fetched again, so saving it unchanged keeps them.
     fetchedInfo: {
@@ -295,12 +304,23 @@ export function deriveEndpointHandle(
 }
 
 /**
+ * The gateway handles an endpoint is saved with: the one picked for each of its environments, plus
+ * the gateways the form could not show (see endpointToDraft), which the user cannot have
+ * removed. Both come from the draft, so a refetch while the form is open changes nothing.
+ */
+export function draftGateways(draft: EndpointDraft): string[] {
+  const picked = draft.environments
+    .map((environmentUuid) => draft.gatewayByEnv?.[environmentUuid])
+    .filter((gatewayHandle): gatewayHandle is string => Boolean(gatewayHandle));
+  return Array.from(new Set([...picked, ...(draft.hiddenGateways ?? [])]));
+}
+
+/**
  * Converts an edited draft into a native backend endpoint (1:1). When an `existing`
  * endpoint is supplied (edit path), its policies, security and tool-scope bindings are
  * preserved — policies pruned to the endpoint's surviving capabilities — and its handle is
- * reused. Capabilities follow the draft's fetched info. The endpoint's environment
- * bindings are the draft's flat env-UUID list; `deploymentStatus` is response-only and
- * never sent.
+ * reused. Capabilities follow the draft's fetched info. The endpoint's gateways are the
+ * ones picked in the form, plus any the form could not show (see draftGateways).
  */
 export function draftToEndpoint(
   draft: EndpointDraft,
@@ -354,10 +374,7 @@ export function draftToEndpoint(
       : undefined,
     policies: prunePoliciesForCapabilities(existing?.policies, capabilities),
     security: existing?.security ?? DEFAULT_ENDPOINT_SECURITY,
-    environments: draft.environments.map((environmentUuid) => ({
-      environmentUuid,
-      gatewayId: draft.gatewayByEnv?.[environmentUuid],
-    })),
+    gateways: draftGateways(draft),
   };
 }
 
@@ -387,4 +404,11 @@ function hostFromUrl(url: string): string {
   } catch {
     return "";
   }
+}
+
+/** A gateway placement's state as the chips show it: DEPLOYING reads "Deploying". */
+export function placementStatusLabel(status: string | undefined): string | undefined {
+  if (!status) return undefined;
+  const lower = status.toLowerCase();
+  return lower.charAt(0).toUpperCase() + lower.slice(1);
 }

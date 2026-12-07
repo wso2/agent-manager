@@ -40,6 +40,7 @@ export * from './EntityAvatar';
 export * from './PageMeta';
 export * from './SecondaryText';
 export * from './ResourceTable';
+export * from './ComingSoon';
 export * from './ModuleRequiredDialog';
 export * from './Logo';
 export * from './LogsPanel';

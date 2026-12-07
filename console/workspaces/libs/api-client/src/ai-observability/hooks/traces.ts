@@ -32,8 +32,8 @@ import {
   normalizeTraceFilters,
   type ObserverTraceListParams,
 } from "../apis/traces";
-import { getAgentTraceScores } from "../apis/monitors";
-import { useAuthHooks } from "@agent-management-platform/auth";
+import type { TraceScope } from "../apis/readToken";
+import { useReadToken, useReadTokens } from "./readToken";
 import { useApiMutation, useApiQuery } from "../../shared/react-query-notifications";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
@@ -41,98 +41,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
  *  Increase this if traces routinely exceed 1000 spans, or implement
  *  cursor-based pagination to avoid silent truncation. */
 const TRACE_SPANS_FETCH_LIMIT = 1000;
-
-/** Merge scores from the scores endpoint into each trace item. */
-function applyScores(
-  traces: TraceListResponse["traces"],
-  scoreMap: Map<string, { score?: number | null; totalCount: number; skippedCount: number }>,
-): TraceListResponse["traces"] {
-  return traces.map((t) => {
-    const s = scoreMap.get(t.traceId);
-    return s !== undefined ? { ...t, score: s } : t;
-  });
-}
-
-/** Fetch scores for a time window and return as a map keyed by traceId. */
-async function fetchScoreMap(
-  orgName: string,
-  projName: string,
-  agentName: string,
-  startTime: string,
-  endTime: string,
-  limit: number,
-  sortOrder: string,
-  getToken: (() => Promise<string>) | undefined,
-  offset = 0,
-): Promise<Map<string, { score?: number | null; totalCount: number; skippedCount: number }>> {
-  try {
-    const res = await getAgentTraceScores(
-      {
-        orgName, projName, agentName, startTime, endTime, limit, offset,
-        sortOrder: sortOrder as "asc" | "desc"
-      },
-      getToken,
-    );
-    const map = new Map<string,
-      {
-        score?: number | null;
-        totalCount: number;
-        skippedCount: number
-      }>();
-    for (const t of res.traces ?? []) {
-      map.set(t.traceId, {
-        score: t.score, totalCount: t.totalCount, skippedCount: t.skippedCount,
-      });
-    }
-    return map;
-  } catch (err) {
-    // eslint-disable-next-line no-console
-    console.warn("fetchScoreMap failed", { orgName, projName, agentName }, err);
-    return new Map();
-  }
-}
-
-/** Highest limit the scores endpoint accepts. */
-const MAX_SCORES_PER_REQUEST = 100;
-
-/** Most score requests made for one page of traces. */
-const MAX_SCORE_PAGES = 10;
-
-/** Widens a page's score window to absorb timestamp precision differences. */
-const SCORE_WINDOW_PAD_MS = 1000;
-
-/** Fetch scores for one page of traces, bounded by the span of their start times. */
-async function fetchPageScoreMap(
-  scope: { organization: string; project: string; component: string; sortOrder?: string },
-  traces: TraceListResponse["traces"] | undefined,
-  getToken: (() => Promise<string>) | undefined,
-): ReturnType<typeof fetchScoreMap> {
-  if (!traces?.length) return new Map();
-  const times = traces.map((t) => new Date(t.startTime).getTime());
-  const startTime = new Date(Math.min(...times) - SCORE_WINDOW_PAD_MS).toISOString();
-  const endTime = new Date(Math.max(...times) + SCORE_WINDOW_PAD_MS).toISOString();
-  const missing = new Set(traces.map((t) => t.traceId));
-  const map: Awaited<ReturnType<typeof fetchScoreMap>> = new Map();
-  // Other scored traces can sit between a filtered page's matches, so page until all are found.
-  for (let i = 0; i < MAX_SCORE_PAGES && missing.size > 0; i += 1) {
-    const batch = await fetchScoreMap(
-      scope.organization,
-      scope.project,
-      scope.component,
-      startTime,
-      endTime,
-      MAX_SCORES_PER_REQUEST,
-      scope.sortOrder ?? "desc",
-      getToken,
-      i * MAX_SCORES_PER_REQUEST,
-    );
-    for (const [id, s] of batch) {
-      if (missing.delete(id)) map.set(id, s);
-    }
-    if (batch.size < MAX_SCORES_PER_REQUEST) break;
-  }
-  return map;
-}
 
 export type TraceListWithRange = TraceListResponse & {
   fetchedRange: { startTime: string; endTime: string };
@@ -142,13 +50,11 @@ export interface TraceListOptions {
   enableAutoRefresh?: boolean;
   enabled?: boolean;
   filters?: TraceFilters;
-  /** Fill models on every trace; costs the server one extra upstream call per trace. */
-  includeModels?: boolean;
   /** Turns off focus and reconnect refetches, which would drop pages loaded with loadMore. */
   paged?: boolean;
 }
 
-/** Trace list for the window and filters, with cursor paging, newer-trace polling and scores. */
+/** Trace list for the window and filters, with cursor paging and newer-trace polling. */
 export function useTraceList(
   organization?: string,
   project?: string,
@@ -161,7 +67,7 @@ export function useTraceList(
   customEndTime?: string,
   options?: TraceListOptions,
 ) {
-  const { getToken } = useAuthHooks();
+  const readToken = useReadToken({ organization, project, agent: component, environment });
   const hasCustomRange = !!customStartTime && !!customEndTime;
   const pageSize = limit ?? 10;
   const [traceList, setTraceList] = useState<TraceListWithRange | null>(null);
@@ -172,8 +78,6 @@ export function useTraceList(
   // Keyed by value so a caller passing a fresh object each render doesn't reset the list.
   const filtersKey = JSON.stringify(normalizeTraceFilters(options?.filters));
   const filters = useMemo<TraceFilters>(() => JSON.parse(filtersKey), [filtersKey]);
-  const hasFilters = filtersKey !== "{}";
-  const includeModels = options?.includeModels === true;
 
   // Non-time params — stable across refetches while org/project/etc don't change.
   const scopeParams = useMemo(() => {
@@ -187,11 +91,8 @@ export function useTraceList(
       limit: pageSize,
       sortOrder,
       filters,
-      includeModels,
     };
-  }, [
-    organization, project, component, environment, pageSize, sortOrder, filters, includeModels,
-  ]);
+  }, [organization, project, component, environment, pageSize, sortOrder, filters]);
 
   // Tracks the time range used in the most recent successful fetch so that
   // loadMore / loadNewer paginate against the same window.
@@ -223,7 +124,6 @@ export function useTraceList(
       customStartTime,
       customEndTime,
       filters,
-      includeModels,
     ],
     queryFn: async () => {
       if (!scopeParams) {
@@ -237,34 +137,12 @@ export function useTraceList(
 
       lastFetchedRangeRef.current = range;
 
-      let res: TraceListResponse;
-      let scoreMap: Awaited<ReturnType<typeof fetchScoreMap>>;
-      if (hasFilters) {
-        // Matches can sit anywhere in the window, so score the returned page itself.
-        res = await getTraceList({ ...scopeParams, ...range }, getToken);
-        scoreMap = await fetchPageScoreMap(scopeParams, res.traces, getToken);
-      } else {
-        [res, scoreMap] = await Promise.all([
-          getTraceList({ ...scopeParams, ...range }, getToken),
-          fetchScoreMap(
-            scopeParams.organization,
-            scopeParams.project,
-            scopeParams.component,
-            range.startTime,
-            range.endTime,
-            // Use the same page size as the trace list; scores now support sortOrder
-            // so their result set aligns with the current page.
-            scopeParams.limit,
-            scopeParams.sortOrder ?? "desc",
-            getToken,
-          ),
-        ]);
-      }
-      // A filtered page can be empty yet still carry nextCursor and truncated.
+      const res = await getTraceList({ ...scopeParams, ...range }, readToken);
+      // A filtered page can be empty yet still carry nextCursor.
       if (res.totalCount === 0) {
         return { ...res, traces: [], fetchedRange: range } as TraceListWithRange;
       }
-      return { ...res, traces: applyScores(res.traces, scoreMap), fetchedRange: range };
+      return { ...res, fetchedRange: range };
     },
     enabled: (options?.enabled ?? true) && !!scopeParams && (hasCustomRange || !!timeRange),
     // A focus or reconnect refetch replaces the list and drops pages loaded with loadMore.
@@ -304,14 +182,8 @@ export function useTraceList(
       if (!current) return null;
       const map = new Map<string, TraceListResponse["traces"][number]>();
       for (const trace of current?.traces ?? []) map.set(trace.traceId, trace);
-      // Incoming traces win on all fields; preserve existing score if incoming has none.
-      for (const trace of incoming.traces ?? []) {
-        const existing = map.get(trace.traceId);
-        map.set(trace.traceId, {
-          ...trace,
-          score: trace.score ?? existing?.score,
-        });
-      }
+      // Incoming traces win.
+      for (const trace of incoming.traces ?? []) map.set(trace.traceId, trace);
 
       const traces = Array.from(map.values()).sort((a, b) => {
         const timeA = new Date(a.startTime).getTime();
@@ -333,13 +205,12 @@ export function useTraceList(
     const range = lastFetchedRangeRef.current;
     if (!scopeParams || !range) return undefined;
 
-    const response = await getTraceList({ ...scopeParams, ...range, cursor }, getToken);
-    const scoreMap = await fetchPageScoreMap(scopeParams, response.traces, getToken);
+    const response = await getTraceList({ ...scopeParams, ...range, cursor }, readToken);
     // A refetch, scope change or concurrent call moved the cursor while this page was in flight.
     if (nextCursorRef.current !== cursor) return undefined;
 
     nextCursorRef.current = response.nextCursor;
-    const traces = applyScores(response.traces ?? [], scoreMap);
+    const traces = response.traces ?? [];
     const shown = new Set(traceListRef.current?.traces.map((t) => t.traceId));
     const added = traces.some((t) => !shown.has(t.traceId));
     setTraceList((prev) => {
@@ -347,12 +218,10 @@ export function useTraceList(
       return merged && {
         ...merged,
         nextCursor: response.nextCursor,
-        truncated: response.truncated,
-        lookedBackTo: response.lookedBackTo,
       };
     });
     return { nextCursor: response.nextCursor, added };
-  }, [scopeParams, getToken, mergeTraces]);
+  }, [scopeParams, readToken, mergeTraces]);
 
   /** Loads the next page; resolves to whether it added rows, or undefined if the list moved on. */
   const loadMore = useCallback(async () => {
@@ -389,37 +258,22 @@ export function useTraceList(
         startTime: newest.startTime,
         endTime: hasCustomRange ? range.endTime : new Date().toISOString(),
       };
-      const [response, scoreMap] = await Promise.all([
-        getTraceList(
-          // Use scopeParams.limit (= pageSize) as the per-call cap.
-          // Use newest.startTime as the boundary; mergeTraces deduplicates any overlap.
-          // Respect the custom range upper bound; for live ranges use the current clock.
-          { ...scopeParams, ...subRange },
-          getToken,
-        ),
-        fetchScoreMap(
-          scopeParams.organization,
-          scopeParams.project,
-          scopeParams.component,
-          subRange.startTime,
-          subRange.endTime,
-          // Use the same page size as the trace list; scores now support sortOrder
-          // so their result set aligns with the current page.
-          scopeParams.limit,
-          scopeParams.sortOrder ?? "desc",
-          getToken,
-        ),
-      ]);
+      const response = await getTraceList(
+        // Use scopeParams.limit (= pageSize) as the per-call cap.
+        // Use newest.startTime as the boundary; mergeTraces deduplicates any overlap.
+        // Respect the custom range upper bound; for live ranges use the current clock.
+        { ...scopeParams, ...subRange },
+        readToken,
+      );
       if ((response.traces?.length ?? 0) > 0) {
-        const enriched = { ...response, traces: applyScores(response.traces, scoreMap) };
-        setTraceList((prev) => mergeTraces(prev, enriched));
+        setTraceList((prev) => mergeTraces(prev, response));
       }
     } catch (err) {
       setLoadError(err instanceof Error ? err : new Error(String(err)));
     } finally {
       setIsLoadingNewer(false);
     }
-  }, [scopeParams, traceList, isLoadingNewer, hasCustomRange, getToken, mergeTraces]);
+  }, [scopeParams, traceList, isLoadingNewer, hasCustomRange, readToken, mergeTraces]);
 
   // Walks cursor pages until the window runs out, capped at 50 pages.
   const fullLoad = useCallback(async () => {
@@ -467,8 +321,6 @@ export function useTraceList(
     loadMore,
     fullLoad,
     hasMore: !!current?.nextCursor,
-    truncated: current?.truncated ?? false,
-    lookedBackTo: current?.lookedBackTo,
     isLoadingMore,
     loadError,
   };
@@ -483,7 +335,7 @@ export function useTrace(
   startTime: string | undefined,
   endTime: string | undefined,
 ) {
-  const { getToken } = useAuthHooks();
+  const readToken = useReadToken({ organization, project, agent: component, environment });
   const query = useApiQuery({
     queryKey: [
       "trace",
@@ -508,7 +360,7 @@ export function useTrace(
           limit: TRACE_SPANS_FETCH_LIMIT,
           sortOrder: "asc",
         },
-        getToken,
+        readToken,
       ),
     enabled:
       !!organization &&
@@ -525,16 +377,20 @@ export function useTrace(
   return { ...query, isTruncated };
 }
 
+/** One span's detail, read with a read token for scope's agent. */
 export function useSpanDetail(
+  scope: Partial<TraceScope> | undefined,
   traceId: string | undefined,
   spanId: string | null,
   enabled: boolean,
 ) {
-  const { getToken } = useAuthHooks();
+  const readToken = useReadToken(scope);
   return useApiQuery({
-    queryKey: ["span-detail", traceId, spanId],
+    queryKey: [
+      "span-detail", scope?.organization, scope?.project, scope?.agent, scope?.environment, traceId, spanId,
+    ],
     queryFn: async () => {
-      return getSpanDetail({ traceId: traceId!, spanId: spanId! }, getToken);
+      return getSpanDetail({ traceId: traceId!, spanId: spanId! }, readToken);
     },
     enabled: enabled && !!traceId && !!spanId,
   });
@@ -552,7 +408,7 @@ export type ExportTracesParams = Pick<
 
 /** Mutation that exports traces for the current window and filters. */
 export function useExportTraces() {
-  const { getToken } = useAuthHooks();
+  const readTokenFor = useReadTokens();
 
   return useApiMutation({
     action: { verb: "create", target: "trace export" },
@@ -583,7 +439,7 @@ export function useExportTraces() {
           sortOrder,
           filters,
         },
-        getToken,
+        readTokenFor({ organization, project, agent: component, environment }),
       );
     },
   });

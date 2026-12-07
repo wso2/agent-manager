@@ -36,6 +36,7 @@ import {
 import {
   useGetMCPProxy,
   useListEnvironments,
+  useListGateways,
   useUpdateMCPProxy,
 } from "@agent-management-platform/api-client";
 import { useUnsavedChangesGuard } from "@agent-management-platform/shared-component";
@@ -69,6 +70,10 @@ interface EditMCPProxyFormProps {
   proxy: MCPProxy;
   orgId: string;
   environments: Environment[];
+  // The environment each of the organization's gateways belongs to, by gateway handle. The
+  // proxy names gateways and the editor works per environment, so the drafts are seeded
+  // through it.
+  envOfGateway: (gatewayHandle: string) => string | undefined;
   viewHref: string;
 }
 
@@ -76,6 +81,7 @@ function EditMCPProxyForm({
   proxy,
   orgId,
   environments,
+  envOfGateway,
   viewHref,
 }: EditMCPProxyFormProps) {
   const navigate = useNavigate();
@@ -99,7 +105,7 @@ function EditMCPProxyForm({
   // Seeded once from the proxy's native endpoints; a draft seeded from a backend
   // endpoint keeps its handle as its id.
   const [endpoints, setEndpoints] = useState<EndpointDraft[]>(() =>
-    (proxy.endpoints ?? []).map(endpointToDraft),
+    (proxy.endpoints ?? []).map((endpoint) => endpointToDraft(endpoint, envOfGateway)),
   );
   const [addOpen, setAddOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -321,6 +327,18 @@ export function EditMCPProxy() {
   const { data: proxy, isLoading, error, refetch } = useGetMCPProxy({ orgName: orgId, proxyId });
   const { data: environments = [], isLoading: isEnvironmentsLoading } =
     useListEnvironments({ orgName: orgId });
+  // A caller who cannot list gateways still edits: its endpoints' gateways are kept as they
+  // are (see endpointToDraft).
+  const { data: gatewaysData, isLoading: isGatewaysLoading } = useListGateways({
+    orgName: orgId,
+  });
+  const envOfGateway = useMemo(() => {
+    const envById = new Map(
+      // Endpoints name gateways by handle (metadata.name).
+      (gatewaysData?.gateways ?? []).map((gw) => [gw.name, gw.environments?.[0]?.id]),
+    );
+    return (gatewayHandle: string) => envById.get(gatewayHandle) || undefined;
+  }, [gatewaysData]);
   const viewHref = generatePath(
     absoluteRouteMap.children.org.children.mcpProxies.children.view.path,
     { orgId, proxyId },
@@ -333,7 +351,7 @@ export function EditMCPProxy() {
       backHref={viewHref}
       backLabel="Back to MCP server"
     >
-      {isLoading || isEnvironmentsLoading ? (
+      {isLoading || isEnvironmentsLoading || isGatewaysLoading ? (
         <Skeleton variant="rounded" width="100%" height={400} />
       ) : !proxy ? (
         <LoadErrorNotice
@@ -348,6 +366,7 @@ export function EditMCPProxy() {
           proxy={proxy}
           orgId={orgId}
           environments={environments}
+          envOfGateway={envOfGateway}
           viewHref={viewHref}
         />
       )}

@@ -59,11 +59,11 @@ func llmNewProxyDeploymentsFixture(t *testing.T) llmProxyDeploymentsFixture {
 	a := newRouteAPI(t)
 	project := unique("proj")
 	dbtest.EnsureProject(t, a.db, a.org, project)
-	gw := gwtest.Gateway(t, a.db, a.org, gwmodels.GatewayRoleEgress).UUID.String()
+	gw := gwtest.Gateway(t, a.db, a.org, gwmodels.GatewayRoleEgress)
 	providerUID := *llmCreateProvider(t, a, unique("prov")).Metadata.Uid
 	name := unique("px")
-	proxy := llmCreateProxy(t, a, project, providerUID, name, gw)
-	return llmProxyDeploymentsFixture{a: a, project: project, name: name, gateway: gw, proxy: proxy, provider: providerUID}
+	proxy := llmCreateProxy(t, a, project, providerUID, name, gw.Name)
+	return llmProxyDeploymentsFixture{a: a, project: project, name: name, gateway: gw.UUID.String(), proxy: proxy, provider: providerUID}
 }
 
 // A placed proxy lists its deployment; an undeployed one is restored.

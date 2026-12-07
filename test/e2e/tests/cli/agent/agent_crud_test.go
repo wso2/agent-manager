@@ -73,7 +73,7 @@ var _ = Describe("amctl agent CRUD (build-free)", Label("cli", "agent"), Ordered
 		Expect(a.Metadata.Name).To(Equal(agentName))
 		Expect(a.Spec.DisplayName).To(Equal(displayName))
 		Expect(a.Spec.Description).To(Equal(description))
-		Expect(a.Metadata.Project).To(Equal(projName))
+		Expect(a.Metadata.Project()).To(Equal(projName))
 	})
 
 	It("lists the external agent", func() {

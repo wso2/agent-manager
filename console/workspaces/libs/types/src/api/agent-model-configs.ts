@@ -16,7 +16,7 @@
  * under the License.
  */
 
-import type { AgentPathParams, ListQuery, ProjectScopedDocumentMetadata } from "./common";
+import type { AgentPathParams, DocumentAudit, DocumentMetadata, ListQuery } from "./common";
 import type {
   CreateLLMAPIKeyRequest,
   CreateLLMAPIKeyResponse,
@@ -166,7 +166,7 @@ export interface AgentConfigSpec {
 }
 
 /** How the agent reaches the binding through the gateway. */
-export interface AgentConfigStatus {
+export interface AgentConfigStatus extends DocumentAudit {
   url?: string;
   authInfo?: AuthInfo;
   proxyUuid?: string;
@@ -178,7 +178,7 @@ export interface AgentConfigStatus {
 export interface AgentConfigDocument {
   apiVersion: string;
   kind: AgentConfigKind;
-  metadata: ProjectScopedDocumentMetadata;
+  metadata: DocumentMetadata;
   spec: AgentConfigSpec;
   status?: AgentConfigStatus;
 }

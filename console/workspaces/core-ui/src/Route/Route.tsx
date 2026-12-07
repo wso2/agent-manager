@@ -90,7 +90,8 @@ function PageViewTracker() {
 // Plugin pages are lazy: the chunk is requested only when the route matches
 // and the plugin's activation hooks have said yes. While they are still
 // deciding (state undefined) the page shows a loader instead of a 404, so deep
-// links survive a cold load. Inactive plugins have no route at all.
+// links survive a cold load. A plugin whose own hooks say no has no route at all; one
+// whose module is off keeps its URLs, each showing what to turn on (usePluginRoutes).
 //
 // Called as a function, not rendered as a component, because <Routes> only
 // accepts <Route> elements (or fragments of them) as children.

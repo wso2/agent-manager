@@ -880,7 +880,7 @@ paths:
   /agents/{agentName}/model-configs:
     post:
       summary: Create agent model configuration
-      description: Creates a model configuration for an agent in the default environment. The project is metadata.project.
+      description: Creates a model configuration for an agent in the default environment. The project is named by the `ai-control-plane.choreolabs.com/project-id` annotation in metadata, and the agent by the `ai-control-plane.choreolabs.com/agent` annotation, which must match agentName in the path.
       operationId: createAgentModelConfig
       parameters:
         - name: agentName
@@ -1046,8 +1046,8 @@ paths:
     put:
       summary: Update agent model configuration
       description: >-
-        Updates an existing model configuration. metadata.project must name the project
-        in the query; a changed metadata.name renames it. An absent spec.description,
+        Updates an existing model configuration. The project annotation in metadata must name the project
+        in the query and the agent annotation the agent in the path; a changed metadata.name renames it. An absent spec.description,
         spec.configuration or spec.environmentVariables keeps its stored value.
       operationId: updateAgentModelConfig
       parameters:
@@ -1164,7 +1164,7 @@ paths:
   /agents/{agentName}/mcp-configs:
     post:
       summary: Create agent MCP configuration
-      description: Creates an MCP configuration for an agent in the default environment. The project is metadata.project.
+      description: Creates an MCP configuration for an agent in the default environment. The project is named by the `ai-control-plane.choreolabs.com/project-id` annotation in metadata, and the agent by the `ai-control-plane.choreolabs.com/agent` annotation, which must match agentName in the path.
       operationId: createAgentMCPConfig
       parameters:
         - name: agentName
@@ -1323,8 +1323,8 @@ paths:
     put:
       summary: Update agent MCP configuration
       description: >-
-        Updates an existing MCP configuration. metadata.project must name the project
-        in the query; a changed metadata.name renames it. An absent spec.description,
+        Updates an existing MCP configuration. The project annotation in metadata must name the project
+        in the query and the agent annotation the agent in the path; a changed metadata.name renames it. An absent spec.description,
         spec.configuration or spec.environmentVariables keeps its stored value.
       operationId: updateAgentMCPConfig
       parameters:
@@ -2253,7 +2253,7 @@ paths:
       tags:
         - LLM Proxies
       summary: Create a new LLM proxy
-      description: Create a new LLM proxy in the project named by metadata.project.
+      description: Create a new LLM proxy in the project named by the `ai-control-plane.choreolabs.com/project-id` annotation in metadata.
       operationId: createLLMProxy
       requestBody:
         required: true
@@ -6278,45 +6278,13 @@ components:
             "$ref": "#/components/schemas/ModelEndpointDocument"
         pagination:
           "$ref": "#/components/schemas/Pagination"
-    ProjectScopedDocumentMetadata:
-      type: object
-      description: Metadata of a kind that lives inside a project.
-      required:
-        - name
-        - project
-      properties:
-        name:
-          type: string
-          description: The resource's name.
-        project:
-          type: string
-          description: Handle of the project the resource belongs to.
-          example: my-project
-        uid:
-          type: string
-          format: uuid
-          readOnly: true
-          description: Server-assigned UUID.
-        creationTimestamp:
-          type: string
-          format: date-time
-          readOnly: true
-          description: When the resource was created.
-        updateTimestamp:
-          type: string
-          format: date-time
-          readOnly: true
-          description: When the resource last changed.
-        createdBy:
-          type: string
-          readOnly: true
-          description: Subject that created the resource.
     AgentModelConfigDocument:
       type: object
       description: >-
         An agent's binding to an LLM provider, as a document. metadata.name is the
-        configuration's name; metadata.uid is the configId in the path. It applies to
-        the default environment.
+        configuration's name; metadata.uid is the configId in the path. The
+        `ai-control-plane.choreolabs.com/agent` annotation is required and names the agent in the path.
+        It applies to the default environment.
       required:
         - apiVersion
         - kind
@@ -6333,7 +6301,7 @@ components:
           enum:
             - AgentModelConfig
         metadata:
-          $ref: "#/components/schemas/ProjectScopedDocumentMetadata"
+          $ref: "#/components/schemas/DocumentMetadata"
         spec:
           $ref: "#/components/schemas/AgentModelConfigSpec"
         status:
@@ -6376,8 +6344,9 @@ components:
       type: object
       description: >-
         An agent's binding to an MCP proxy, as a document. metadata.name is the
-        configuration's name; metadata.uid is the configId in the path. It applies to
-        the default environment.
+        configuration's name; metadata.uid is the configId in the path. The
+        `ai-control-plane.choreolabs.com/agent` annotation is required and names the agent in the path.
+        It applies to the default environment.
       required:
         - apiVersion
         - kind
@@ -6394,7 +6363,7 @@ components:
           enum:
             - AgentMcpConfig
         metadata:
-          $ref: "#/components/schemas/ProjectScopedDocumentMetadata"
+          $ref: "#/components/schemas/DocumentMetadata"
         spec:
           $ref: "#/components/schemas/AgentMcpConfigSpec"
         status:
@@ -6428,6 +6397,15 @@ components:
       readOnly: true
       description: How the agent reaches the binding through the gateway.
       properties:
+        createdBy:
+          type: string
+          readOnly: true
+          description: Subject that created the resource, when known.
+        updateTimestamp:
+          type: string
+          format: date-time
+          readOnly: true
+          description: When the resource last changed.
         url:
           type: string
           description: Gateway URL the agent calls.
@@ -6668,6 +6646,8 @@ components:
           $ref: "#/components/schemas/DocumentMetadata"
         spec:
           $ref: "#/components/schemas/McpProxyScopeSpec"
+        status:
+          $ref: "#/components/schemas/DocumentStatus"
 
     MCPProxyScopeListResponse:
       type: object
@@ -7585,6 +7565,15 @@ components:
       readOnly: true
       description: Observed state. Server-populated and ignored on input.
       properties:
+        createdBy:
+          type: string
+          readOnly: true
+          description: Subject that created the resource, when known.
+        updateTimestamp:
+          type: string
+          format: date-time
+          readOnly: true
+          description: When the resource last changed.
         state:
           $ref: "#/components/schemas/GatewayStatus"
         identityProviderMode:
@@ -7973,6 +7962,8 @@ components:
           $ref: "#/components/schemas/DocumentMetadata"
         spec:
           $ref: "#/components/schemas/LlmProviderTemplateSpec"
+        status:
+          $ref: "#/components/schemas/DocumentStatus"
 
     LlmProviderTemplateSpec:
       type: object
@@ -8373,7 +8364,7 @@ components:
           enum:
             - LlmProxy
         metadata:
-          $ref: "#/components/schemas/ProjectScopedDocumentMetadata"
+          $ref: "#/components/schemas/DocumentMetadata"
         spec:
           $ref: "#/components/schemas/LlmProxySpec"
         status:
@@ -8416,14 +8407,18 @@ components:
         gateways:
           type: array
           description: >-
-            UUIDs of the gateways the proxy is placed on. Absent on a PUT leaves the placement alone; an
+            Handles (metadata.name) of the gateways the proxy is placed on; a read returns handles too, and
+            a UUID is refused. Absent on a PUT leaves the placement alone; an
             empty list undeploys it everywhere. Declaring it needs ai-gateway:llm-proxies.deploy as well as
-            the permission of the write. An unknown gateway, or two gateways of one environment, is refused
+            the permission of the write. An unknown gateway, one listed twice, or two gateways of one environment, is refused
             with 400 before anything is written. A gateway that then fails to deploy or undeploy is reported in
             status.warnings, the resource is still saved, and the old placement is kept if any deploy failed. If every new gateway fails, the call returns 502: a POST then deletes the proxy again so the request can be repeated, and a PUT keeps its saved changes. A PUT also re-renders the proxy on the gateways that keep it.
           items:
             type: string
-            format: uuid
+            pattern: '^[a-z0-9-]+$'
+            minLength: 3
+            maxLength: 64
+            example: prod-egress
 
     LLMProxyConfig:
       type: object
@@ -8511,10 +8506,10 @@ components:
           type: array
           minItems: 1
           description: >-
-            Deployable endpoint definitions of the MCP proxy. Each endpoint is deployed
-            to one or more environments; within a proxy an environment maps to at most
-            one endpoint. On read each entry reports its per-environment deployment
-            status. Omitted from list rows, and absent for a project-owned proxy.
+            Deployable endpoint definitions of the MCP proxy. Each endpoint lists the
+            gateways it is deployed to; a gateway carries at most one endpoint of a proxy.
+            Where each endpoint is deployed, and its state there, is reported in
+            status.gateways. Omitted from list rows, and absent for a project-owned proxy.
           items:
             $ref: "#/components/schemas/MCPProxyEndpoint"
         projectName:
@@ -8528,8 +8523,8 @@ components:
       type: object
       description: >-
         An MCP proxy as a document; metadata.name is its handle, spec.displayName its
-        label. There is no status block: a proxy is placed per (endpoint, environment),
-        and each binding reports its own state under spec.endpoints.
+        label. Each endpoint is placed on the gateways in its spec.endpoints[].gateways, and
+        status.gateways reports each placement with the endpoint it carries.
       required:
         - apiVersion
         - kind
@@ -8549,6 +8544,8 @@ components:
           $ref: "#/components/schemas/DocumentMetadata"
         spec:
           $ref: "#/components/schemas/McpProxySpec"
+        status:
+          $ref: "#/components/schemas/ResourceStatus"
 
     MCPProxyListResponse:
       type: object
@@ -8570,9 +8567,9 @@ components:
       type: object
       description: >-
         One deployable endpoint of an MCP proxy. An endpoint carries the upstream
-        (URL + auth), policies, capabilities, and security, and is deployed to one
-        or more environments. Within a proxy an endpoint's id is unique and an
-        environment maps to at most one endpoint.
+        (URL + auth), policies, capabilities, and security, and is deployed to the
+        gateways it lists. Within a proxy an endpoint's id is unique and a gateway
+        carries at most one endpoint.
       required:
         - id
         - upstream
@@ -8608,43 +8605,24 @@ components:
           example: ["2026-07-28", "2025-11-25"]
         security:
           $ref: "#/components/schemas/SecurityConfig"
-        environments:
+        gateways:
           type: array
-          description: Environments this endpoint is deployed to.
-          items:
-            $ref: "#/components/schemas/MCPEndpointEnvironment"
-
-    MCPEndpointEnvironment:
-      type: object
-      description: One endpoint→environment binding.
-      required:
-        - environmentUuid
-      properties:
-        environmentUuid:
-          type: string
-          format: uuid
-          description: Target environment UUID.
-        deploymentStatus:
-          type: string
           description: >-
-            Per-environment deployment status. Deploying until the environment's gateway acknowledges the
-            deployment, and while a redeploy is owed; Failed when the gateway rejected it or it couldn't be rendered.
-          readOnly: true
-          enum:
-            - Deploying
-            - Deployed
-            - Undeploying
-            - Undeployed
-            - Failed
-        gatewayId:
-          type: string
-          format: uuid
-          description: |
-            Egress gateway to deploy this endpoint→environment binding to. Optional:
-            inferred when the environment has exactly one egress gateway, and required
-            when it has more than one. Placement is fixed once deployed — supplying a
-            different gateway on update is rejected. Emitted on read as the gateway the
-            binding is actually deployed to.
+            Handles (metadata.name) of the egress gateways this endpoint is deployed to; a read
+            returns handles too, and a UUID is refused. A create needs at least
+            one. A PUT replaces the list: a gateway left out is undeployed, and an empty list
+            keeps the endpoint undeployed. An unknown or ingress-only gateway, a gateway listed
+            twice, one listed under two endpoints, or two gateways of one environment is refused
+            with 400 before anything is written. Placement is fixed once deployed: to move an
+            endpoint to another gateway of the same environment, PUT it with an empty list, then
+            with the new gateway. The deployment state on each gateway is reported in
+            status.gateways.
+          items:
+            type: string
+            pattern: '^[a-z0-9-]+$'
+            minLength: 3
+            maxLength: 64
+            example: prod-egress
 
     MCPPolicy:
       type: object
@@ -9857,9 +9835,12 @@ components:
           example: OpenAI Provider
           type: string
         gateways:
-          description: UUIDs of the gateways the provider is placed on. Absent on a PUT leaves the placement alone; an empty list undeploys it everywhere. Declaring it needs ai-gateway:llm-providers.deploy as well as the permission of the write. A gateway that fails to deploy or undeploy is reported in status.warnings, and the resource is still saved.
+          description: Handles (metadata.name) of the gateways the provider is placed on; a read returns handles too. A UUID is refused. Absent on a PUT leaves the placement alone; an empty list undeploys it everywhere. Declaring it needs ai-gateway:llm-providers.deploy as well as the permission of the write. An unknown gateway, or one listed twice, is refused with 400 before anything is written. A gateway that fails to deploy or undeploy is reported in status.warnings, and the resource is still saved. A handle names whichever gateway holds it when the document is written, so a gateway deleted and registered again under the same name takes over the placement on the next write.
           items:
-            format: uuid
+            example: prod-egress
+            maxLength: 64
+            minLength: 3
+            pattern: ^[a-z0-9-]+$
             type: string
           type: array
         inCatalog:
@@ -9919,10 +9900,17 @@ components:
       type: object
     DocumentMetadata:
       properties:
-        createdBy:
-          description: Subject that created the resource.
-          readOnly: true
-          type: string
+        annotations:
+          type: object
+          additionalProperties:
+            type: string
+          description: >-
+            Free-form key-value pairs. A kind that lives inside a project names it with the
+            `ai-control-plane.choreolabs.com/project-id` annotation, whose value is the project's handle. It is
+            required for those kinds and ignored for the others. A kind that lives under an agent
+            (AgentModelConfig, AgentMcpConfig) also names it with the `ai-control-plane.choreolabs.com/agent`
+            annotation, whose value is the agent's handle (its metadata.name, the agentName in the path),
+            not its display name; other kinds refuse it.
         creationTimestamp:
           description: When the resource was created (the flat body's `createdAt`).
           format: date-time
@@ -9936,14 +9924,24 @@ components:
           format: uuid
           readOnly: true
           type: string
-        updateTimestamp:
-          description: When the resource last changed (the flat body's `updatedAt`).
-          format: date-time
-          readOnly: true
-          type: string
       required:
         - name
       type: object
+    DocumentStatus:
+      type: object
+      readOnly: true
+      description: Observed state of a kind that reports nothing else. Server-populated and ignored on input.
+      properties:
+        createdBy:
+          type: string
+          readOnly: true
+          description: Subject that created the resource, when known.
+        updateTimestamp:
+          type: string
+          format: date-time
+          readOnly: true
+          description: When the resource last changed.
+
     ResourceStatus:
       additionalProperties: true
       description: |-
@@ -9951,8 +9949,17 @@ components:
 
         `gateways` is the authoritative placement report: one entry per gateway the resource is placed on, so a client renders a row without joining against the deployments endpoint. There is deliberately NO aggregate status field - the rule for collapsing several gateway states into one badge is a product decision, not a transport one, so a caller that wants a single badge derives it from this array.
       properties:
+        createdBy:
+          type: string
+          readOnly: true
+          description: Subject that created the resource, when known.
+        updateTimestamp:
+          type: string
+          format: date-time
+          readOnly: true
+          description: When the resource last changed.
         deployedAt:
-          description: When the resource was last successfully placed on any gateway. Distinct from metadata.updateTimestamp, which tracks spec edits.
+          description: When the resource was last successfully placed on any gateway. Distinct from status.updateTimestamp, which tracks spec edits.
           format: date-time
           type: string
         gateways:
@@ -9982,6 +9989,10 @@ components:
         gatewayName:
           description: Gateway name/identifier
           example: production-gateway
+          type: string
+        endpoint:
+          description: Id of the MCP proxy endpoint placed on this gateway. Set for MCP proxies only.
+          example: primary
           type: string
         status:
           description: The status a user is shown for the provider on the gateway. In the catalog, which lists live deployments only, DEPLOYING means the provider is live and a redeploy is queued.

@@ -16,24 +16,43 @@
  * under the License.
  */
 
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { TraceFilters } from "@agent-management-platform/types";
-import { httpGET } from "../../shared/utils";
+import type { ReadTokenSource } from "./readToken";
 import {
   exportTraces,
+  getSpanDetail,
   getTraceList,
+  listTraceSpans,
   toSpanList,
   toTraceExport,
   toTraceList,
   type ObserverTraceListParams,
 } from "./traces";
 
-vi.mock("../../shared/utils", () => ({
-  httpGET: vi.fn(),
-  moduleBase: (module: string) => `/m/${module}`,
-}));
+const QUERY_URL = "http://localhost:9098";
 
-const mockGET = vi.mocked(httpGET);
+const mockFetch = vi.fn<typeof fetch>();
+
+// What each call of readToken asked for: undefined, or true to renew.
+let asked: (boolean | undefined)[];
+
+/** A read token source; a renewed token differs from the first. */
+const readToken: ReadTokenSource = async (renew) => {
+  asked.push(renew);
+  return {
+    token: renew ? "renewed-read-token" : "read-token",
+    expiresAt: "2099-01-01T00:00:00Z",
+    // A trailing slash, as an operator may set it.
+    queryUrl: `${QUERY_URL}/`,
+  };
+};
+
+/** The URL and init of fetch's call i. */
+function sent(i = 0): { url: URL; init: RequestInit } {
+  const [url, init] = mockFetch.mock.calls[i];
+  return { url: new URL(String(url)), init: init ?? {} };
+}
 
 const BASE: ObserverTraceListParams = {
   organization: "org",
@@ -59,22 +78,103 @@ const BASE_QUERY = {
 
 /** Calls getTraceList and returns the query params it sent. */
 async function sentQuery(params: ObserverTraceListParams): Promise<Record<string, string>> {
-  await getTraceList(params);
-  const [path, opts] = mockGET.mock.calls[0];
-  expect(path).toBe("/m/observability/traces");
-  return (opts.searchParams ?? {}) as Record<string, string>;
+  await getTraceList(params, readToken);
+  const { url } = sent();
+  expect(`${url.origin}${url.pathname}`).toBe(`${QUERY_URL}/traces`);
+  return Object.fromEntries(url.searchParams);
 }
 
 beforeEach(() => {
-  mockGET.mockReset();
-  mockGET.mockImplementation(
+  asked = [];
+  mockFetch.mockReset();
+  mockFetch.mockImplementation(
     async () =>
       new Response(JSON.stringify({ traces: [], pagination: { limit: 10, total: 0 } })),
   );
+  vi.stubGlobal("fetch", mockFetch);
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+describe("observability-query calls", () => {
+  it("send the read token as a bearer, with no cookies", async () => {
+    await getTraceList(BASE, readToken);
+    const { init } = sent();
+    expect(init.credentials).toBe("omit");
+    expect(new Headers(init.headers).get("Authorization")).toBe("Bearer read-token");
+    expect(asked).toEqual([undefined]);
+  });
+
+  it("renew the read token once on a 401 and try again", async () => {
+    mockFetch.mockResolvedValueOnce(new Response(null, { status: 401 }));
+    await expect(getTraceList(BASE, readToken)).resolves.toMatchObject({ traces: [] });
+    expect(asked).toEqual([undefined, true]);
+    expect(new Headers(sent(1).init.headers).get("Authorization")).toBe("Bearer renewed-read-token");
+  });
+
+  it("fail on a second 401, renewing only once", async () => {
+    mockFetch.mockImplementation(async () => new Response(null, { status: 401 }));
+    await expect(getTraceList(BASE, readToken)).rejects.toMatchObject({ status: 401 });
+    expect(mockFetch).toHaveBeenCalledTimes(2);
+    expect(asked).toEqual([undefined, true]);
+  });
+
+  it("fail on a 403 without renewing", async () => {
+    mockFetch.mockResolvedValueOnce(new Response(null, { status: 403 }));
+    await expect(getTraceList(BASE, readToken)).rejects.toMatchObject({
+      status: 403,
+      message: "HTTP error! status: 403",
+    });
+    expect(asked).toEqual([undefined]);
+  });
+
+  it("say observability-query is not reachable when no response comes back", async () => {
+    const cause = new TypeError("Failed to fetch");
+    mockFetch.mockRejectedValueOnce(cause);
+    await expect(getTraceList(BASE, readToken)).rejects.toMatchObject({
+      message: "observability-query is not reachable, or doesn't allow this console's address",
+      cause,
+    });
+    expect(asked).toEqual([undefined]);
+  });
+
+  it("reject a cancelled request with its AbortError", async () => {
+    const abort = new DOMException("The operation was aborted.", "AbortError");
+    mockFetch.mockRejectedValueOnce(abort);
+    await expect(getTraceList(BASE, readToken)).rejects.toBe(abort);
+    expect(asked).toEqual([undefined]);
+  });
+
+  it("fail with observability-query's message when it gives one", async () => {
+    mockFetch.mockResolvedValueOnce(
+      new Response(JSON.stringify({ error: "Forbidden", message: "the read token's agent is bot" }), { status: 403 }),
+    );
+    await expect(getTraceList(BASE, readToken)).rejects.toMatchObject({
+      status: 403,
+      message: "the read token's agent is bot",
+    });
+  });
+
+  it("read a trace's spans and one span at the query URL", async () => {
+    mockFetch.mockImplementation(async () => new Response(JSON.stringify({ spans: [] })));
+    await listTraceSpans(
+      { traceId: "t/1", organization: "org", project: "proj", component: "agent", environment: "dev", startTime: "s", endTime: "e" },
+      readToken,
+    );
+    expect(sent(0).url.pathname).toBe("/traces/t%2F1/spans");
+    expect(Object.fromEntries(sent(0).url.searchParams)).toEqual({
+      organization: "org", project: "proj", agent: "agent", environment: "dev", startTime: "s", endTime: "e",
+    });
+    await getSpanDetail({ traceId: "t/1", spanId: "s 1" }, readToken);
+    expect(sent(1).url.pathname).toBe("/traces/t%2F1/spans/s%201");
+    expect(sent(1).url.origin).toBe(QUERY_URL);
+  });
 });
 
 describe("getTraceList query string", () => {
-  it("sends today's params when no filters, includeModels or cursor are set", async () => {
+  it("sends today's params when no filters or cursor are set", async () => {
     expect(await sentQuery(BASE)).toEqual(BASE_QUERY);
   });
 
@@ -109,17 +209,9 @@ describe("getTraceList query string", () => {
     expect(query).toEqual({ ...BASE_QUERY, minTokens: "0" });
   });
 
-  it.each([
-    [true, { include: "models" }],
-    [false, {}],
-    [undefined, {}],
-  ])("includeModels=%s", async (includeModels, extra) => {
-    expect(await sentQuery({ ...BASE, includeModels })).toEqual({ ...BASE_QUERY, ...extra });
-  });
-
   it("sends the cursor only when set", async () => {
     expect(await sentQuery({ ...BASE, cursor: "abc" })).toEqual({ ...BASE_QUERY, cursor: "abc" });
-    mockGET.mockClear();
+    mockFetch.mockClear();
     expect(await sentQuery({ ...BASE, cursor: "" })).toEqual(BASE_QUERY);
   });
 });
@@ -127,10 +219,10 @@ describe("getTraceList query string", () => {
 describe("exportTraces query string", () => {
   /** Calls exportTraces and returns the query params it sent. */
   async function sentExportQuery(params: ObserverTraceListParams): Promise<Record<string, string>> {
-    await exportTraces(params);
-    const [path, opts] = mockGET.mock.calls[0];
-    expect(path).toBe("/m/observability/traces/export");
-    return (opts.searchParams ?? {}) as Record<string, string>;
+    await exportTraces(params, readToken);
+    const { url } = sent();
+    expect(`${url.origin}${url.pathname}`).toBe(`${QUERY_URL}/traces/export`);
+    return Object.fromEntries(url.searchParams);
   }
 
   it("sends today's params when no filters are set", async () => {
@@ -193,13 +285,16 @@ describe("getTraceList tool and MCP server filters", () => {
   });
 
   it("exports with the same filters", async () => {
-    await exportTraces({
-      ...BASE,
-      filters: { tool: "search_web", toolError: true, mcpServer: "github" },
-    });
-    const [path, opts] = mockGET.mock.calls[0];
-    expect(path).toBe("/m/observability/traces/export");
-    expect(opts.searchParams).toEqual({
+    await exportTraces(
+      {
+        ...BASE,
+        filters: { tool: "search_web", toolError: true, mcpServer: "github" },
+      },
+      readToken,
+    );
+    const { url } = sent();
+    expect(url.pathname).toBe("/traces/export");
+    expect(Object.fromEntries(url.searchParams)).toEqual({
       ...BASE_QUERY, tool: "search_web", toolError: "true", mcpServer: "github",
     });
   });
@@ -232,44 +327,23 @@ describe("module list responses", () => {
         limit: 1,
         total: 5,
         nextCursor: "c",
-        lookedBackTo: "2026-10-02T09:40:00Z",
-        truncated: true,
       },
     });
-    expect(got).toEqual({
-      traces: [trace],
-      totalCount: 5,
-      nextCursor: "c",
-      lookedBackTo: "2026-10-02T09:40:00Z",
-      truncated: true,
-    });
+    expect(got).toEqual({ traces: [trace], totalCount: 5, nextCursor: "c" });
   });
 
   it("counts the page when the total is unknown", () => {
     expect(toTraceList({ traces: [trace], pagination: { limit: 10 } }).totalCount).toBe(1);
   });
 
-  it.each([
-    [false, false, false],
-    [true, false, true],
-    [false, true, true],
-  ])("marks an export truncated=%s, spansTruncated=%s as %s", (truncated, spansTruncated, want) => {
-    // An untruncated search sends neither truncated nor lookedBackTo.
-    const lookedBackTo = truncated ? "2026-10-02T09:00:00Z" : undefined;
+  it.each([false, true])("reads an export with spansTruncated=%s", (spansTruncated) => {
     const got = toTraceExport({
       traces: [],
-      pagination: { limit: 100, total: 3, ...(truncated ? { lookedBackTo, truncated } : {}) },
+      pagination: { limit: 100, total: 3 },
       spansTruncated,
       failedTraceIds: ["x"],
     });
-    expect(got).toEqual({
-      traces: [],
-      totalCount: 3,
-      lookedBackTo,
-      truncated: want,
-      spansTruncated,
-      failedTraceIds: ["x"],
-    });
+    expect(got).toEqual({ traces: [], totalCount: 3, spansTruncated, failedTraceIds: ["x"] });
   });
 
   it("reads the span list", () => {

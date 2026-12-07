@@ -21,6 +21,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -132,26 +133,27 @@ func placedGateways(placement []gwmodels.DeploymentSummary) []string {
 	return out
 }
 
-func documentMetadata(handle string, id uuid.UUID, a *gwmodels.Artifact, createdBy string) gwspec.DocumentMetadata {
+// documentMetadata is a document's name, UUID and creation time. Who created it and when it last changed
+// are server-written facts, so they go in status (gwconv.ResourceStatus).
+func documentMetadata(handle string, id uuid.UUID, a *gwmodels.Artifact) gwspec.DocumentMetadata {
 	meta := gwspec.DocumentMetadata{Name: handle}
 	if id != uuid.Nil {
 		uid := id.String()
 		meta.Uid = &uid
 	}
-	if a != nil {
-		if !a.CreatedAt.IsZero() {
-			created := a.CreatedAt
-			meta.CreationTimestamp = &created
-		}
-		if !a.UpdatedAt.IsZero() {
-			updated := a.UpdatedAt
-			meta.UpdateTimestamp = &updated
-		}
-	}
-	if createdBy != "" {
-		meta.CreatedBy = &createdBy
+	if a != nil && !a.CreatedAt.IsZero() {
+		created := a.CreatedAt
+		meta.CreationTimestamp = &created
 	}
 	return meta
+}
+
+// artifactUpdated is when the artifact last changed; zero when there is none.
+func artifactUpdated(a *gwmodels.Artifact) time.Time {
+	if a == nil {
+		return time.Time{}
+	}
+	return a.UpdatedAt
 }
 
 // modelDocument renders a Model as its document. Targets name their provider by its name.
@@ -179,9 +181,9 @@ func modelDocument(v *gwsvc.ModelView) gwspec.ModelDocument {
 	}
 	return gwspec.ModelDocument{
 		ApiVersion: gwconv.GroupVersion, Kind: kindModel,
-		Metadata: documentMetadata(m.Configuration.Handle, m.UUID, m.Artifact, m.CreatedBy),
+		Metadata: documentMetadata(m.Configuration.Handle, m.UUID, m.Artifact),
 		Spec:     spec,
-		Status:   gwconv.ResourceStatus(placement),
+		Status:   gwconv.ResourceStatus(placement, m.CreatedBy, artifactUpdated(m.Artifact)),
 	}
 }
 
@@ -232,14 +234,14 @@ func modelEndpointDocument(v *gwsvc.ModelEndpointView) gwspec.ModelEndpointDocum
 			Provider: provider, Template: t.Template, Type: t.Type, Version: t.Version, Params: t.Params,
 		})
 	}
-	if rs := gwconv.ResourceStatus(v.Placement); rs != nil {
+	if rs := gwconv.ResourceStatus(v.Placement, "", time.Time{}); rs != nil {
 		status.Gateways = rs.Gateways
 	} else {
 		status.Gateways = []gwspec.DeploymentSummary{}
 	}
 	return gwspec.ModelEndpointDocument{
 		ApiVersion: gwconv.GroupVersion, Kind: kindModelEndpoint,
-		Metadata: documentMetadata(c.Handle, e.UUID, e.Artifact, e.CreatedBy),
+		Metadata: documentMetadata(c.Handle, e.UUID, e.Artifact),
 		Spec:     spec,
 		Status:   status,
 	}

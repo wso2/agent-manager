@@ -328,6 +328,10 @@ export type MCPProxySubscriptionPlansTabProps = {
 
 type AttachPrompt = { plan: string; policies: MCPProxyPolicy[] } | null;
 
+// Will enable attaching once the API supports attaching policies to endpoints. Until then, the
+// attach popup and the missing-policies warning are hidden, and the user attaches them manually.
+const ATTACH_POLICIES_ENABLED = false;
+
 /** The plans an MCP proxy offers, for every endpoint. Shown only with the AI Hub module. */
 export function MCPProxySubscriptionPlansTab({
   proxy,
@@ -373,7 +377,9 @@ export function MCPProxySubscriptionPlansTab({
     if (next.length < selected.length) return;
     // A newly picked plan offers the policies it needs that some endpoint still lacks.
     const needed = missingPolicies(requiredPolicies(plansOf([option.id])), endpoints);
-    if (needed.length > 0) setPrompt({ plan: option.displayName, policies: needed });
+    if (ATTACH_POLICIES_ENABLED && needed.length > 0) {
+      setPrompt({ plan: option.displayName, policies: needed });
+    }
   };
 
   const discard = () => {
@@ -404,7 +410,7 @@ export function MCPProxySubscriptionPlansTab({
       </Typography>
 
       {/* Hidden while the attach dialog is open; shown once it is skipped. */}
-      {missing.length > 0 && prompt === null && (
+      {ATTACH_POLICIES_ENABLED && missing.length > 0 && prompt === null && (
         <Alert
           severity="warning"
           action={
