@@ -331,6 +331,10 @@ func TestModuleResourceClashFailsAtStartup(t *testing.T) {
 			mods: []modkit.Module{withPerms("t-widgets", "read"), withPerms("t-gadgets", "t_widgets:read")},
 			want: `module t-gadgets declares the resource "t_widgets", which module t-widgets also declares`,
 		},
+		"its own namespace": {
+			mods: []modkit.Module{withPerms("t-gadgets", "t_gadgets:read")},
+			want: `module t-gadgets declares the resource "t_gadgets", which is its own namespace`,
+		},
 		"a core resource": {
 			mods: []modkit.Module{withPerms("t-gadgets", "agent:export")},
 			want: `module t-gadgets declares the resource "agent", which the core declares`,

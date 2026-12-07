@@ -216,14 +216,22 @@ func resourceHandles(mf modkit.Manifest) []string {
 	return out
 }
 
-// checkResourceClash refuses a module whose resource handles repeat the
-// core's or those of a module compiled in before it. The identity provider
-// refuses a handle used twice in one resource server, and its bootstrap
-// carries every compiled-in module, installed or not. The set of compiled-in
+// checkResourceClash refuses a module whose resource handles repeat its own
+// namespace, the core's, or those of a module compiled in before it. The
+// identity provider refuses a handle used twice in one resource server, and
+// its bootstrap carries every compiled-in module, installed or not. The set of compiled-in
 // modules is fixed, so the host checks this once when it is built, and a
 // binary with a clash fails at startup rather than when amp init thunder
 // renders the bootstrap.
 func checkResourceClash(mf modkit.Manifest, earlier map[string]modkit.Manifest) error {
+	// The namespace is itself a resource, the parent of the module's others,
+	// so a resource named after it is a repeat within the module.
+	ns := mf.PermissionNamespace()
+	for _, p := range mf.Permissions {
+		if resource, _, ok := strings.Cut(p.Name, ":"); ok && resource == ns {
+			return fmt.Errorf("module %s declares the resource %q, which is its own namespace; resource handles must be unique in the identity provider", mf.Name, resource)
+		}
+	}
 	mine := resourceHandles(mf)
 	for _, handle := range mine {
 		if slices.Contains(rbac.ReservedResources(), handle) {
