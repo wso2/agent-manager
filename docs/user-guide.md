@@ -138,6 +138,8 @@ Add LLM providers and MCP servers in the console, then attach them to an agent. 
 
 Providers and servers you pick while registering an agent are attached in the background, so the agent appears before they are ready. The agent's **Configure** page says while they are being set up, and shows the error if setting one up fails; the gateway keeps retrying. Over the API, send them in the Agent document you `POST` to `/api/v1/agents` as `spec.extensions.ai-gateway.modelConfig` and `spec.extensions.ai-gateway.mcpConfig`, and read each one's state (`pending`, `ready` or `failed`) from `GET /m/ai-gateway/agents/{agent}/configurations?project={project}`. Deleting an agent also removes its gateway keys and routes in the background; until that is done, a new agent with the same name in the project is refused.
 
+To see what those calls cost and cap it, see [AI cost management: budgets](ai-cost-management.md).
+
 The gateway is the `ai-gateway` module. Its API is at `/m/ai-gateway/...` (for example `GET /m/ai-gateway/llm-providers`, which takes the org from the token), beside the core's `/api/v1`, and its permissions are the `amp:ai-gateway:<resource>.<action>` scopes, such as `amp:ai-gateway:llm-providers.read`.
 
 ### Turn the gateway off

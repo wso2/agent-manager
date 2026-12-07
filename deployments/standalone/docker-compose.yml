@@ -177,6 +177,8 @@ services:
     volumes:
       - gateway-config:/amp/gw:ro
       - gateway-data:/app/data
+      # The model prices the controller posts to Agent Manager's price catalog after it connects.
+      - ./gateway/model_prices.json:/etc/policy-engine/llm-pricing/model_prices.json:ro
     depends_on:
       amp-api:
         condition: service_healthy

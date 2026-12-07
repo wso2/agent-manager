@@ -37,9 +37,12 @@ export function dockerCommands(version: string, cpHost: string, token: string): 
   return {
     download: `curl -sLO ${RELEASE_BASE_URL}/v${bare}/${distribution}.zip && unzip ${distribution}.zip`,
     setup: `cd ${distribution} && ./scripts/setup.sh`,
+    // Budgets and AI cost tracking are off by default on a gateway; Agent Manager uses both.
     configure: `cat >> ${ENV_FILE} << 'ENVFILE'
 APIP_GW_CONTROLLER_CONTROLPLANE_HOST=${cpHost}
 APIP_GW_CONTROLLER_CONTROLPLANE_TOKEN=${token}
+APIP_GW_AI_COST_MANAGEMENT_TRACKING_ENABLED=true
+APIP_GW_AI_COST_MANAGEMENT_BUDGETS_ENABLED=true
 ENVFILE`,
     start: "docker compose up",
   };
