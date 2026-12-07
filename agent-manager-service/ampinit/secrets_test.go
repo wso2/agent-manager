@@ -57,7 +57,8 @@ func TestEnsureSecretsGeneratesOnce(t *testing.T) {
 		first[name] = read(t, p)
 		assert.Equal(t, os.FileMode(0o600), info.Mode().Perm(), name)
 	}
-	assert.Len(t, first["admin-password"], 24)
+	assert.Equal(t, DefaultAdminPassword, first["admin-password"])
+	assert.Len(t, first["gateway-admin-password"], 24)
 	assert.NoFileExists(t, filepath.Join(dir, "encryption-key"), "amp serve generates the encryption key")
 
 	require.NoError(t, EnsureSecrets(dir, nil))
