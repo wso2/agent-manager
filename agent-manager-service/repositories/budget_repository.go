@@ -167,7 +167,6 @@ func createBudget(tx *gorm.DB, budget *models.Budget) error {
 		}
 		budget.Key = key
 	}
-	budget.Origin = models.BudgetOriginControlPlane
 	now := time.Now().UTC().Truncate(time.Microsecond)
 	budget.CreatedAt, budget.UpdatedAt = now, now
 	row := newBudgetRow(budget)

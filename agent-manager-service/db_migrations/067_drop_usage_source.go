@@ -21,8 +21,8 @@ import "gorm.io/gorm"
 // A limit's spend is one total per period, and a combination's cost one total per month: gateways of
 // an organization share their counters, so there is nothing to tell apart or add up. Rows that
 // differed only by source become the one with the highest total.
-var migration068 = migration{
-	ID: 68,
+var migration067 = migration{
+	ID: 67,
 	Migrate: func(db *gorm.DB) error {
 		return db.Exec(`DELETE FROM budget_usages a USING budget_usages b
  WHERE a.budget_id = b.budget_id AND a.budget_usage_id = b.budget_usage_id AND a.period_start = b.period_start

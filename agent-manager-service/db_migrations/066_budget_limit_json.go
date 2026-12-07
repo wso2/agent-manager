@@ -20,8 +20,8 @@ import "gorm.io/gorm"
 
 // A budget's limit is one JSON column, limit_config ("limit" is a reserved word): the spec.limit of
 // the Budget kind, with blockAt and splitBy only when set. A budget that exists keeps its limit.
-var migration067 = migration{
-	ID: 67,
+var migration066 = migration{
+	ID: 66,
 	Migrate: func(db *gorm.DB) error {
 		return db.Exec(`ALTER TABLE budgets ADD COLUMN IF NOT EXISTS limit_config JSONB;
  UPDATE budgets SET limit_config = jsonb_strip_nulls(jsonb_build_object(
