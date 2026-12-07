@@ -22,7 +22,6 @@ import {
   CardContent,
   Grid,
   ListingTable,
-  Skeleton,
   Stack,
   Typography,
 } from "@wso2/oxygen-ui";
@@ -31,6 +30,7 @@ import { useCosts } from "@agent-management-platform/api-client";
 import { PageLayout, StateNotice } from "@agent-management-platform/views";
 import { keptMonths, monthLabel } from "../costFormat";
 import { CostFilterBar, scopeFilter, useCostSelection } from "./CostFilters";
+import { LoadingBox } from "./LoadingBox";
 
 interface UnpricedRequestsProps {
   orgName?: string;
@@ -120,11 +120,9 @@ export function UnpricedRequests({
           <>
             <Grid container spacing={2}>
               {isLoading ? (
-                [0, 1, 2].map((i) => (
-                  <Grid key={i} size={{ xs: 12, sm: 4 }}>
-                    <Skeleton variant="rounded" height={104} />
-                  </Grid>
-                ))
+                <Grid size={{ xs: 12 }}>
+                  <LoadingBox label="Loading requests charged $0" height={104} />
+                </Grid>
               ) : (
                 <>
                   <Grid size={{ xs: 12, sm: 4 }}>
@@ -152,7 +150,7 @@ export function UnpricedRequests({
               )}
             </Grid>
             {isLoading ? (
-              <Skeleton variant="rounded" height={160} />
+              <LoadingBox label="Loading requests charged $0" height={160} />
             ) : rows.length === 0 ? (
               <StateNotice
                 compact

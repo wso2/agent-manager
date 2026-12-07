@@ -17,6 +17,7 @@
  */
 
 import {
+  act,
   fireEvent,
   render,
   screen,
@@ -38,11 +39,13 @@ const hoisted = vi.hoisted(() => ({
   create: vi.fn(),
   update: vi.fn(),
   apiKeys: { keys: [], isLoading: false } as unknown,
+  dirty: false,
   destinations: [{ name: "finance-alerts" }, { name: "cost-owners-email" }],
 }));
 
 vi.mock("@agent-management-platform/api-client", () => ({
   ConsoleAction: {},
+  isNetworkError: () => false,
   useTrack: () => ({ track: vi.fn() }),
   useGetBudget: () => hoisted.existing,
   useListAllBudgets: () => ({ data: { budgets: [] } }),
@@ -70,9 +73,10 @@ vi.mock(
   async (importOriginal) => ({
     ...(await importOriginal<Record<string, unknown>>()),
     // The unsaved-changes guard needs a data router; the form is what is under test.
-    useUnsavedChangesGuard: () => ({
-      allowNavigation: (go: () => void) => go(),
-    }),
+    useUnsavedChangesGuard: (isDirty: boolean) => {
+      hoisted.dirty = isDirty;
+      return { allowNavigation: (go: () => void) => go() };
+    },
   }),
 );
 
@@ -407,6 +411,71 @@ describe("BudgetWizard (edit)", () => {
     expect(onSaved).toHaveBeenCalledWith("org-monthly");
   });
 
+  it("points a server error at the row of the stored filter", async () => {
+    hoisted.existing.data = {
+      ...stored,
+      spec: {
+        ...stored.spec,
+        filters: [
+          { type: "apiKey", id: "key-1" },
+          { type: "attribute", expression: "request.Path == '/a'" },
+          { type: "apiKey", id: "key-2" },
+        ],
+      },
+    };
+    renderWizard({ budgetName: "org-monthly" });
+    fireEvent.click(
+      await screen.findByRole("button", { name: /Save changes/ }),
+    );
+    await waitFor(() => expect(hoisted.update).toHaveBeenCalledTimes(1));
+    act(() =>
+      hoisted.update.mock.calls[0][1].onError({
+        body: {
+          message: "Invalid expression",
+          additionalData: { field: "spec.filters[1].expression" },
+        },
+      }),
+    );
+    expect(
+      screen.getByRole("combobox", { name: "Filter 2 expressions" }),
+    ).toHaveAttribute("aria-invalid", "true");
+  });
+
+  it("counts text typed and not yet entered as an unsaved change", async () => {
+    hoisted.existing.data = {
+      ...stored,
+      spec: {
+        ...stored.spec,
+        exemptions: [
+          { type: "attribute", expression: "request.Path == '/health'" },
+        ],
+      },
+    };
+    renderWizard({ budgetName: "org-monthly" });
+    await screen.findByLabelText("Name");
+    expect(hoisted.dirty).toBe(false);
+    const box = screen.getByRole("combobox", {
+      name: "Exemption 1 expressions",
+    });
+    fireEvent.change(box, { target: { value: "request.Path == '/x'" } });
+    expect(hoisted.dirty).toBe(true);
+    fireEvent.change(box, { target: { value: "" } });
+    expect(hoisted.dirty).toBe(false);
+  });
+
+  it("shows a named spinner while the budget loads", () => {
+    hoisted.existing = {
+      data: undefined,
+      isLoading: true,
+      error: undefined,
+      refetch: vi.fn(),
+    };
+    renderWizard({ budgetName: "org-monthly" });
+    expect(
+      screen.getByRole("progressbar", { name: "Loading budget" }),
+    ).toBeInTheDocument();
+  });
+
   it("says when there is no budget of that name", () => {
     hoisted.existing = {
       data: undefined,
@@ -575,6 +644,22 @@ describe("BudgetWizard (edit) when the budget is loaded again", () => {
     hoisted.existing = { ...hoisted.existing, data: stored("2.00", "As loaded") };
     view.rerender(wizard());
     expect(description()).toHaveValue("My unsaved words");
+  });
+
+  it("keeps text typed into an expression box and not yet entered", () => {
+    const withExemption = stored("1.00", "As loaded");
+    withExemption.spec.exemptions = [
+      { type: "attribute", expression: "request.Path == '/health'" },
+    ];
+    hoisted.existing.data = withExemption;
+    const view = render(wizard());
+    const box = () =>
+      screen.getByRole("combobox", { name: "Exemption 1 expressions" });
+    fireEvent.change(box(), { target: { value: "request.Path == '/x'" } });
+    // Someone else removed the exemption in the meantime.
+    hoisted.existing = { ...hoisted.existing, data: stored("2.00", "As loaded") };
+    view.rerender(wizard());
+    expect(box()).toHaveValue("request.Path == '/x'");
   });
 
   it("shows another person's change while nothing has been typed", () => {

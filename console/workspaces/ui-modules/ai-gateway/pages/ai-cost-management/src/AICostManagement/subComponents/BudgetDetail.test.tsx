@@ -157,6 +157,19 @@ beforeEach(() => {
 });
 
 describe("BudgetDetail", () => {
+  it("shows a named spinner while the budget loads", () => {
+    hoisted.get = {
+      data: undefined,
+      isLoading: true,
+      error: undefined,
+      refetch: vi.fn(),
+    };
+    renderDetail();
+    expect(
+      screen.getByRole("progressbar", { name: "Loading budget" }),
+    ).toBeInTheDocument();
+  });
+
   it("names the budget, its status and its labels", () => {
     renderDetail();
     expect(screen.getByText("UI test budget")).toBeInTheDocument();

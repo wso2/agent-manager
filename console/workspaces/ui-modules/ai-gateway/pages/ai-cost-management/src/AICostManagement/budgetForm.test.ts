@@ -36,6 +36,7 @@ import {
   sentExemptionRows,
   newFilter,
   sentFilterRows,
+  storedFilterRows,
   validateBudgetForm,
   type BudgetFormState,
 } from "./budgetForm";
@@ -391,6 +392,32 @@ describe("budgetForm", () => {
     expect(formFieldOf("spec.filters[5].id", sentFilterRows(rows))).toBe(
       "filters",
     );
+  });
+
+  it("on an edit, finds the row each stored filter shows in", () => {
+    const budget: Budget = {
+      apiVersion: "gateway.api-platform.choreolabs.com/v1",
+      kind: "Budget",
+      metadata: { name: "mixed" },
+      spec: {
+        limit: {
+          amount: "10.00",
+          period: "month",
+          action: "block",
+          splitBy: { type: "llmProvider" },
+        },
+        filters: [
+          { type: "apiKey", id: "key-1" },
+          { type: "attribute", expression: "request.Path == '/a'" },
+          { type: "apiKey", id: "key-2" },
+        ],
+      },
+    };
+    // The split adds an "All LLM providers" row first; the two API keys share a row.
+    expect(storedFilterRows(budget)).toEqual([1, 2, 1]);
+    expect(
+      formFieldOf("spec.filters[1].expression", storedFilterRows(budget)),
+    ).toBe("filters.2");
   });
 
   it("sends several values of a type as repeated entries, and reads them back as one row", () => {

@@ -21,12 +21,14 @@ import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
+const logout = vi.hoisted(() => vi.fn());
+
 vi.mock("@agent-management-platform/views", () => ({
   useSnackBar: () => ({ pushSnackBar: vi.fn() }),
   useIsUIModuleInstalled: () => true,
 }));
 vi.mock("@agent-management-platform/auth", () => ({
-  useAuthHooks: () => ({ getToken: async () => "t", isAuthenticated: true, logout: vi.fn() }),
+  useAuthHooks: () => ({ getToken: async () => "t", isAuthenticated: true, logout }),
 }));
 vi.mock("../../acp-core/hooks/telemetry", () => ({
   ConsoleAction: {}, markSessionExpired: vi.fn(), useTrack: () => ({ track: vi.fn() }),
@@ -146,5 +148,25 @@ describe("useListLLMProvidersAPIKeys session", () => {
     unmount = () => act(() => root.unmount());
     await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
     expect(markSessionExpired).toHaveBeenCalled();
+  });
+
+  it("signs out when the sign-in is no longer valid", async () => {
+    logout.mockClear();
+    vi.mocked(listLLMProviderAPIKeys).mockImplementation(async () => {
+      throw Object.assign(new Error("invalid token"), { code: "SPA-AUTH_CLIENT-VM-IV02" });
+    });
+    const Probe = () => {
+      useListLLMProvidersAPIKeys("o", ["u1"]);
+      return null;
+    };
+    const root = createRoot(document.createElement("div"));
+    await act(async () =>
+      root.render(
+        createElement(QueryClientProvider, { client: new QueryClient() }, createElement(Probe)),
+      ),
+    );
+    unmount = () => act(() => root.unmount());
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    expect(logout).toHaveBeenCalled();
   });
 });

@@ -27,7 +27,6 @@ import {
   Divider,
   formatRelativeTime,
   Link,
-  Skeleton,
   Stack,
   TablePagination,
   Tooltip,
@@ -86,6 +85,7 @@ import { PERIOD_LABELS, allOfKind, inSentence } from "./budgetLabels";
 import { separateKind } from "./BudgetsTab";
 import { useEntityNames } from "../useEntityNames";
 import { FitPageHeader } from "../pageHeaderFit";
+import { LoadingBox } from "./LoadingBox";
 
 interface BudgetDetailProps {
   orgName?: string;
@@ -884,7 +884,7 @@ function Usages({ budget, orgName }: { budget: Budget; orgName?: string }) {
           purpose="Each has its own limit."
         />
         {usage.isLoading ? (
-          <Skeleton variant="rounded" height={120} />
+          <LoadingBox label="Loading budget usage" height={120} />
         ) : rows.length === 0 ? (
           <Typography variant="body2" color="text.secondary">
             Nothing has been spent this period.
@@ -1184,13 +1184,7 @@ export function BudgetDetail({
             }
           />
         ) : isLoading || !budget || !lim ? (
-          <Stack spacing={2.5}>
-            <Skeleton variant="rounded" height={260} />
-            <Stack direction={{ xs: "column", lg: "row" }} spacing={2.5}>
-              <Skeleton variant="rounded" height={340} sx={{ flex: 1 }} />
-              <Skeleton variant="rounded" height={340} sx={{ flex: 1 }} />
-            </Stack>
-          </Stack>
+          <LoadingBox label="Loading budget" height={600} />
         ) : (
           <Stack spacing={2.5}>
             {inactive && (

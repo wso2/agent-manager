@@ -87,10 +87,15 @@ describe("UnpricedRequests", () => {
     expect(screen.queryByRole("table")).toBeNull();
   });
 
-  it("shows skeletons while loading", () => {
+  it("shows spinners while loading", () => {
     hoisted.state.isLoading = true;
     hoisted.state.data = undefined;
     renderPage();
+    expect(
+      screen.getAllByRole("progressbar", {
+        name: "Loading requests charged $0",
+      }),
+    ).toHaveLength(2);
     expect(screen.queryByText("Missing price")).toBeNull();
     expect(screen.queryByText("No requests charged $0")).toBeNull();
   });

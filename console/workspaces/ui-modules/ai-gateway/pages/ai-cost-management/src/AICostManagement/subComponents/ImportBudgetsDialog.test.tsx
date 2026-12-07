@@ -172,6 +172,23 @@ describe("ImportBudgetsDialog", () => {
     expect(screen.queryByText("Validation passed.")).not.toBeInTheDocument();
   });
 
+  it("recovers and says so when the chosen file cannot be read", async () => {
+    renderDialog();
+    const file = new File([CSV], "budgets.csv", { type: "text/csv" });
+    Object.defineProperty(file, "text", {
+      value: () => Promise.reject(new Error("unreadable")),
+    });
+    fireEvent.change(fileInput(), { target: { files: [file] } });
+    expect(
+      await screen.findByText("Couldn't read the file. Choose it again."),
+    ).toBeInTheDocument();
+    expect(
+      document.getElementById("duplicate-budget-handling"),
+    ).not.toHaveAttribute("aria-disabled", "true");
+    expect(hoisted.checkMutate).not.toHaveBeenCalled();
+    expect(importButton()).toBeDisabled();
+  });
+
   it("opens the file chooser from the select button", () => {
     renderDialog();
     const click = vi.spyOn(fileInput(), "click");

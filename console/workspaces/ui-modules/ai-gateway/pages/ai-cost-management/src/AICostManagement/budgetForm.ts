@@ -376,6 +376,20 @@ export function sentFilterRows(rows: FilterRow[]): number[] {
   return rows.flatMap((r, i) => entriesOf(r).map(() => i));
 }
 
+/** An edit sends the stored filters: the form row each one shows in, by its index. */
+export function storedFilterRows(budget: Budget): number[] {
+  const rows = formFromBudget(budget).filters;
+  return (budget.spec.filters ?? []).map((f) =>
+    rows.findIndex((r) =>
+      f.type === "attribute"
+        ? isCelKind(r.type) &&
+          joinExpressions(r.values) ===
+            joinExpressions(splitExpressions(f.expression ?? ""))
+        : r.type === f.type,
+    ),
+  );
+}
+
 /** The `filters` the rows are sent as. */
 export function filtersFor(rows: FilterRow[]): BudgetFilter[] {
   return rows.flatMap(entriesOf);

@@ -21,7 +21,6 @@ import {
   Card,
   CardContent,
   Grid,
-  Skeleton,
   Link,
   Stack,
   Typography,
@@ -42,6 +41,7 @@ import {
 } from "../costFormat";
 import { CostFilterBar, useCostSelection } from "./CostFilters";
 import { CostChart } from "./CostChart";
+import { LoadingBox } from "./LoadingBox";
 
 /** Groups shown on their own in the chart; the rest are summed as "Other". */
 const TOP_GROUPS = 5;
@@ -160,11 +160,9 @@ export function CostOverview({
 
       <Grid container spacing={2}>
         {isLoading ? (
-          [0, 1, 2, 3].map((i) => (
-            <Grid key={i} size={{ xs: 12, sm: 6, lg: 3 }}>
-              <Skeleton variant="rounded" height={104} />
-            </Grid>
-          ))
+          <Grid size={{ xs: 12 }}>
+            <LoadingBox label="Loading cost" height={104} />
+          </Grid>
         ) : (
           <>
             <Grid size={{ xs: 12, sm: 6, lg: 3 }}>
@@ -226,7 +224,7 @@ export function CostOverview({
             Monthly cost (USD)
           </Typography>
           {isLoading ? (
-            <Skeleton variant="rounded" height={396} />
+            <LoadingBox label="Loading cost" height={396} />
           ) : groups.length === 0 ? (
             <StateNotice
               compact
