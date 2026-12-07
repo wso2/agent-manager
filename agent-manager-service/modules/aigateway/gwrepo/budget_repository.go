@@ -21,6 +21,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"time"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -107,7 +108,10 @@ func (r *budgetRepository) CreateManyForControlPlane(ctx context.Context, budget
 				return err
 			}
 		}
-		for _, b := range updates {
+		// In key order, the order recording usage locks budgets in, so the two cannot deadlock.
+		ordered := slices.Clone(updates)
+		slices.SortFunc(ordered, func(a, b *gwmodels.Budget) int { return slices.Compare(a.ID[:], b.ID[:]) })
+		for _, b := range ordered {
 			if err := updateBudget(tx, b); err != nil {
 				return err
 			}
@@ -229,18 +233,33 @@ func (r *budgetRepository) Update(ctx context.Context, budget *gwmodels.Budget) 
 	})
 }
 
-// updateBudget replaces a budget's configuration and touches its updated_at in tx.
+// updateBudget replaces a budget's configuration and touches its updated_at in tx. A gateway
+// ignores a revision that is not newer, so the row is locked before the clock is read, revisions
+// following commit order, and the new one is later than the stored one whatever the instances'
+// clocks say.
 func updateBudget(tx *gorm.DB, budget *gwmodels.Budget) error {
+	locked, err := dbx.LockRows(tx, budgetRow{}.TableName(), "updated_at", "id = ? AND org_id = ?", budget.ID, budget.OrgID)
+	if err != nil {
+		return fmt.Errorf("failed to lock budget %q: %w", budget.Name, err)
+	}
+	if locked == 0 {
+		return gwerr.ErrBudgetNotFound
+	}
+	var stored budgetRow
+	if err := tx.Select("updated_at").Where("id = ?", budget.ID).Take(&stored).Error; err != nil {
+		return fmt.Errorf("failed to read budget %q: %w", budget.Name, err)
+	}
 	now := dbx.Now()
+	if !now.After(stored.UpdatedAt) {
+		now = stored.UpdatedAt.UTC().Add(time.Microsecond)
+	}
 	row := newBudgetRow(budget)
 	row.UpdatedAt = now
+	// UpdateColumns writes the revision as given; Updates would replace it with the time of the write.
 	res := tx.Model(&budgetRow{}).Where("id = ? AND org_id = ?", budget.ID, budget.OrgID).
-		Select(budgetConfigColumns).Updates(&row)
+		Select(budgetConfigColumns).UpdateColumns(&row)
 	if res.Error != nil {
 		return fmt.Errorf("failed to update budget %q: %w", budget.Name, res.Error)
-	}
-	if res.RowsAffected == 0 {
-		return gwerr.ErrBudgetNotFound
 	}
 	budget.UpdatedAt = now
 	return nil

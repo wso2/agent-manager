@@ -19,10 +19,10 @@ import (
 //
 //		// make and configure a mocked gwrepo.BudgetUsageRepository
 //		mockedBudgetUsageRepository := &BudgetUsageRepositoryMock{
-//			DeletePeriodsBeforeFunc: func(ctx context.Context, budgetID uuid.UUID, before time.Time) (int64, error) {
+//			DeletePeriodsBeforeFunc: func(ctx context.Context, orgID string, budgetID uuid.UUID, before time.Time) (int64, error) {
 //				panic("mock out the DeletePeriodsBefore method")
 //			},
-//			ForBudgetFunc: func(ctx context.Context, budgetID uuid.UUID) ([]gwmodels.BudgetUsage, error) {
+//			ForBudgetFunc: func(ctx context.Context, orgID string, budgetID uuid.UUID) ([]gwmodels.BudgetUsage, error) {
 //				panic("mock out the ForBudget method")
 //			},
 //			ForBudgetsFunc: func(ctx context.Context, ouID string, budgetIDs []uuid.UUID) ([]gwmodels.BudgetUsage, error) {
@@ -39,10 +39,10 @@ import (
 //	}
 type BudgetUsageRepositoryMock struct {
 	// DeletePeriodsBeforeFunc mocks the DeletePeriodsBefore method.
-	DeletePeriodsBeforeFunc func(ctx context.Context, budgetID uuid.UUID, before time.Time) (int64, error)
+	DeletePeriodsBeforeFunc func(ctx context.Context, orgID string, budgetID uuid.UUID, before time.Time) (int64, error)
 
 	// ForBudgetFunc mocks the ForBudget method.
-	ForBudgetFunc func(ctx context.Context, budgetID uuid.UUID) ([]gwmodels.BudgetUsage, error)
+	ForBudgetFunc func(ctx context.Context, orgID string, budgetID uuid.UUID) ([]gwmodels.BudgetUsage, error)
 
 	// ForBudgetsFunc mocks the ForBudgets method.
 	ForBudgetsFunc func(ctx context.Context, ouID string, budgetIDs []uuid.UUID) ([]gwmodels.BudgetUsage, error)
@@ -56,6 +56,8 @@ type BudgetUsageRepositoryMock struct {
 		DeletePeriodsBefore []struct {
 			// Ctx is the ctx argument value.
 			Ctx context.Context
+			// OrgID is the orgID argument value.
+			OrgID string
 			// BudgetID is the budgetID argument value.
 			BudgetID uuid.UUID
 			// Before is the before argument value.
@@ -65,6 +67,8 @@ type BudgetUsageRepositoryMock struct {
 		ForBudget []struct {
 			// Ctx is the ctx argument value.
 			Ctx context.Context
+			// OrgID is the orgID argument value.
+			OrgID string
 			// BudgetID is the budgetID argument value.
 			BudgetID uuid.UUID
 		}
@@ -96,23 +100,25 @@ type BudgetUsageRepositoryMock struct {
 }
 
 // DeletePeriodsBefore calls DeletePeriodsBeforeFunc.
-func (mock *BudgetUsageRepositoryMock) DeletePeriodsBefore(ctx context.Context, budgetID uuid.UUID, before time.Time) (int64, error) {
+func (mock *BudgetUsageRepositoryMock) DeletePeriodsBefore(ctx context.Context, orgID string, budgetID uuid.UUID, before time.Time) (int64, error) {
 	if mock.DeletePeriodsBeforeFunc == nil {
 		panic("BudgetUsageRepositoryMock.DeletePeriodsBeforeFunc: method is nil but BudgetUsageRepository.DeletePeriodsBefore was just called")
 	}
 	callInfo := struct {
 		Ctx      context.Context
+		OrgID    string
 		BudgetID uuid.UUID
 		Before   time.Time
 	}{
 		Ctx:      ctx,
+		OrgID:    orgID,
 		BudgetID: budgetID,
 		Before:   before,
 	}
 	mock.lockDeletePeriodsBefore.Lock()
 	mock.calls.DeletePeriodsBefore = append(mock.calls.DeletePeriodsBefore, callInfo)
 	mock.lockDeletePeriodsBefore.Unlock()
-	return mock.DeletePeriodsBeforeFunc(ctx, budgetID, before)
+	return mock.DeletePeriodsBeforeFunc(ctx, orgID, budgetID, before)
 }
 
 // DeletePeriodsBeforeCalls gets all the calls that were made to DeletePeriodsBefore.
@@ -121,11 +127,13 @@ func (mock *BudgetUsageRepositoryMock) DeletePeriodsBefore(ctx context.Context, 
 //	len(mockedBudgetUsageRepository.DeletePeriodsBeforeCalls())
 func (mock *BudgetUsageRepositoryMock) DeletePeriodsBeforeCalls() []struct {
 	Ctx      context.Context
+	OrgID    string
 	BudgetID uuid.UUID
 	Before   time.Time
 } {
 	var calls []struct {
 		Ctx      context.Context
+		OrgID    string
 		BudgetID uuid.UUID
 		Before   time.Time
 	}
@@ -136,21 +144,23 @@ func (mock *BudgetUsageRepositoryMock) DeletePeriodsBeforeCalls() []struct {
 }
 
 // ForBudget calls ForBudgetFunc.
-func (mock *BudgetUsageRepositoryMock) ForBudget(ctx context.Context, budgetID uuid.UUID) ([]gwmodels.BudgetUsage, error) {
+func (mock *BudgetUsageRepositoryMock) ForBudget(ctx context.Context, orgID string, budgetID uuid.UUID) ([]gwmodels.BudgetUsage, error) {
 	if mock.ForBudgetFunc == nil {
 		panic("BudgetUsageRepositoryMock.ForBudgetFunc: method is nil but BudgetUsageRepository.ForBudget was just called")
 	}
 	callInfo := struct {
 		Ctx      context.Context
+		OrgID    string
 		BudgetID uuid.UUID
 	}{
 		Ctx:      ctx,
+		OrgID:    orgID,
 		BudgetID: budgetID,
 	}
 	mock.lockForBudget.Lock()
 	mock.calls.ForBudget = append(mock.calls.ForBudget, callInfo)
 	mock.lockForBudget.Unlock()
-	return mock.ForBudgetFunc(ctx, budgetID)
+	return mock.ForBudgetFunc(ctx, orgID, budgetID)
 }
 
 // ForBudgetCalls gets all the calls that were made to ForBudget.
@@ -159,10 +169,12 @@ func (mock *BudgetUsageRepositoryMock) ForBudget(ctx context.Context, budgetID u
 //	len(mockedBudgetUsageRepository.ForBudgetCalls())
 func (mock *BudgetUsageRepositoryMock) ForBudgetCalls() []struct {
 	Ctx      context.Context
+	OrgID    string
 	BudgetID uuid.UUID
 } {
 	var calls []struct {
 		Ctx      context.Context
+		OrgID    string
 		BudgetID uuid.UUID
 	}
 	mock.lockForBudget.RLock()

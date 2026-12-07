@@ -50,14 +50,14 @@ type BudgetUsageRepository interface {
 	// spend rises from one value to a higher one in one write, so a threshold is crossed
 	// by exactly one write.
 	Record(ctx context.Context, rows []gwmodels.BudgetUsage, warn WarnFunc, publish WarningPublisher) error
-	// ForBudget returns the budget's usages: each in its latest period, with its spend and
-	// unpriced count summed over its sources.
-	ForBudget(ctx context.Context, budgetID uuid.UUID) ([]gwmodels.BudgetUsage, error)
+	// ForBudget returns the usages of the organization's budget: each in its latest period,
+	// with its spend and unpriced count summed over its sources.
+	ForBudget(ctx context.Context, orgID string, budgetID uuid.UUID) ([]gwmodels.BudgetUsage, error)
 	// ForBudgets returns the usages of the organization's budgets with those IDs, as ForBudget.
 	ForBudgets(ctx context.Context, ouID string, budgetIDs []uuid.UUID) ([]gwmodels.BudgetUsage, error)
-	// DeletePeriodsBefore deletes the budget's usages of periods that started before
-	// before, and returns how many went.
-	DeletePeriodsBefore(ctx context.Context, budgetID uuid.UUID, before time.Time) (int64, error)
+	// DeletePeriodsBefore deletes the usages the organization's budget has of periods that
+	// started before before, and returns how many went.
+	DeletePeriodsBefore(ctx context.Context, orgID string, budgetID uuid.UUID, before time.Time) (int64, error)
 }
 
 // WarnFunc returns the warnings a changed usage calls for: before is the spend it held
@@ -77,14 +77,22 @@ func NewBudgetUsageRepository(db *gorm.DB) BudgetUsageRepository {
 	return &budgetUsageRepository{db: db}
 }
 
-func (r *budgetUsageRepository) DeletePeriodsBefore(ctx context.Context, budgetID uuid.UUID,
+func (r *budgetUsageRepository) DeletePeriodsBefore(ctx context.Context, orgID string, budgetID uuid.UUID,
 	before time.Time,
 ) (int64, error) {
 	var deleted int64
-	res := r.db.WithContext(ctx).Where("budget_id = ? AND period_start < ?", budgetID, before.UTC()).
-		Delete(&gwmodels.BudgetUsage{})
-	deleted = res.RowsAffected
-	return deleted, res.Error
+	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		// Under the budget's lock, as a write of its usage is, so that no row a write has read
+		// and is adding up goes in between.
+		if _, err := dbx.LockRows(tx, budgetRow{}.TableName(), "updated_at", "id = ? AND org_id = ?", budgetID, orgID); err != nil {
+			return fmt.Errorf("failed to lock a budget for cleanup: %w", err)
+		}
+		res := tx.Where("budget_id = ? AND org_id = ? AND period_start < ?", budgetID, orgID, before.UTC()).
+			Delete(&gwmodels.BudgetUsage{})
+		deleted = res.RowsAffected
+		return res.Error
+	})
+	return deleted, err
 }
 
 func (r *budgetUsageRepository) Record(ctx context.Context, rows []gwmodels.BudgetUsage,
@@ -115,10 +123,11 @@ func (r *budgetUsageRepository) Record(ctx context.Context, rows []gwmodels.Budg
 		return a.Source < b.Source
 	})
 	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := lockBudgets(tx, batch); err != nil {
+		held, err := lockBudgets(tx, batch)
+		if err != nil {
 			return err
 		}
-		changed, err := writeUsageBatch(tx, batch)
+		changed, err := writeUsageBatch(tx, held)
 		if err != nil {
 			return err
 		}
@@ -230,23 +239,31 @@ func unpricedOf(rows map[string]gwmodels.BudgetUsage) int64 {
 
 // lockBudgets holds the budgets a batch writes until the transaction ends, one at a time in key
 // order, so that writes of one budget follow each other and each sees what the last one wrote: a
-// threshold is crossed by exactly one of them.
-func lockBudgets(tx *gorm.DB, batch []gwmodels.BudgetUsage) error {
-	seen := map[uuid.UUID]bool{}
-	var ids []uuid.UUID
+// threshold is crossed by exactly one of them. It returns the rows whose budget it holds: one of a
+// budget that is gone, or is not in the row's organization, is left out.
+func lockBudgets(tx *gorm.DB, batch []gwmodels.BudgetUsage) ([]gwmodels.BudgetUsage, error) {
+	type owned struct {
+		budget uuid.UUID
+		org    string
+	}
+	ownerOf := func(u gwmodels.BudgetUsage) owned { return owned{u.BudgetID, u.OUID} }
+	held := map[owned]bool{}
+	var wanted []owned
 	for _, u := range batch {
-		if !seen[u.BudgetID] {
-			seen[u.BudgetID] = true
-			ids = append(ids, u.BudgetID)
+		if _, seen := held[ownerOf(u)]; !seen {
+			held[ownerOf(u)] = false
+			wanted = append(wanted, ownerOf(u))
 		}
 	}
-	slices.SortFunc(ids, func(a, b uuid.UUID) int { return slices.Compare(a[:], b[:]) })
-	for _, id := range ids {
-		if _, err := dbx.LockRows(tx, budgetRow{}.TableName(), "updated_at", "id = ?", id); err != nil {
-			return fmt.Errorf("failed to lock a budget for usage: %w", err)
+	slices.SortFunc(wanted, func(a, b owned) int { return slices.Compare(a.budget[:], b.budget[:]) })
+	for _, o := range wanted {
+		n, err := dbx.LockRows(tx, budgetRow{}.TableName(), "updated_at", "id = ? AND org_id = ?", o.budget, o.org)
+		if err != nil {
+			return nil, fmt.Errorf("failed to lock a budget for usage: %w", err)
 		}
+		held[o] = n > 0
 	}
-	return nil
+	return slices.DeleteFunc(slices.Clone(batch), func(u gwmodels.BudgetUsage) bool { return !held[ownerOf(u)] }), nil
 }
 
 // writeUsageBatch writes a batch of reported totals with one read and, per row that is
@@ -437,9 +454,9 @@ func mergeUsage(current, report gwmodels.BudgetUsage) (gwmodels.BudgetUsage, boo
 }
 
 // ForBudget returns each of a budget's usages in its latest period.
-func (r *budgetUsageRepository) ForBudget(ctx context.Context, budgetID uuid.UUID) ([]gwmodels.BudgetUsage, error) {
+func (r *budgetUsageRepository) ForBudget(ctx context.Context, orgID string, budgetID uuid.UUID) ([]gwmodels.BudgetUsage, error) {
 	var rows []gwmodels.BudgetUsage
-	err := r.db.WithContext(ctx).Where("budget_id = ?", budgetID).Order("budget_usage_id").Find(&rows).Error
+	err := r.db.WithContext(ctx).Where("budget_id = ? AND org_id = ?", budgetID, orgID).Order("budget_usage_id").Find(&rows).Error
 	return latestPeriods(rows), err
 }
 

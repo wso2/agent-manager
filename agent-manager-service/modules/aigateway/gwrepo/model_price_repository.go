@@ -20,6 +20,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -89,6 +90,21 @@ func (r *modelPriceRepository) Upsert(ctx context.Context, orgID string, rows []
 				stored[f.Model] = f
 			}
 		}
+		if !pricesDiffer(rows, stored) {
+			return nil
+		}
+		// Something changes: hold the organization's catalog and compare with what it holds now,
+		// so that two pushes at once apply one after the other instead of mixing.
+		if _, err := dbx.LockRows(tx, gwmodels.ModelPrice{}.TableName(), "updated_at", "org_id = ?", orgID); err != nil {
+			return fmt.Errorf("failed to lock stored model prices: %w", err)
+		}
+		var held []gwmodels.ModelPrice
+		if err := tx.Where("org_id = ?", orgID).Find(&held).Error; err != nil {
+			return fmt.Errorf("failed to read stored model prices: %w", err)
+		}
+		for _, h := range held {
+			stored[h.Model] = h
+		}
 		for _, row := range rows {
 			row.OrgID, row.UpdatedAt = orgID, now
 			current, exists := stored[row.Model]
@@ -119,6 +135,14 @@ func (r *modelPriceRepository) Upsert(ctx context.Context, orgID string, rows []
 		return PriceChanges{}, err
 	}
 	return changes, nil
+}
+
+// pricesDiffer reports whether a row adds a model to the stored prices or changes one.
+func pricesDiffer(rows []gwmodels.ModelPrice, stored map[string]gwmodels.ModelPrice) bool {
+	return slices.ContainsFunc(rows, func(row gwmodels.ModelPrice) bool {
+		current, exists := stored[row.Model]
+		return !exists || !samePrice(current, row)
+	})
 }
 
 // samePrice reports whether two rows of one model carry the same provider and prices.
