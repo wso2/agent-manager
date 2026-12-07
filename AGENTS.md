@@ -1,6 +1,6 @@
 # agent-manager — agent guide
 
-Choreo Labs Agent Manager: an enterprise control plane to register, govern and observe AI agents. This branch is AMP Lite: no OpenChoreo, external agents only, run with Docker Compose. The API is one binary with a module host, built as `amp` (core and modules, including the AI Gateway) or `amp-core` (core only).
+Choreo Agent Manager: an enterprise control plane to register, govern and observe AI agents. This branch is AMP Lite: no OpenChoreo, external agents only, run with Docker Compose. The API is one binary with a module host, built as `amp` (core and modules, including the AI Gateway) or `amp-core` (core only).
 
 This repo is a **multi-aspect monorepo**. Each aspect has its own `AGENTS.md` with the concrete patterns, commands, and gotchas for that stack — **read the aspect guide before working in it**. This root guide is the map and the cross-cutting rules.
 

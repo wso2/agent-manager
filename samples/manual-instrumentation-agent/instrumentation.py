@@ -2,7 +2,7 @@
 
 This module is the point of the sample. Each helper opens one OpenTelemetry span
 and sets exactly the attributes AMP's observer reads for that span kind, so the
-span renders with the full trace view in the Choreo Labs Agent Manager Console and runs
+span renders with the full trace view in the Choreo Agent Manager Console and runs
 through evaluators.
 
 The contract is layered:
@@ -13,7 +13,7 @@ The contract is layered:
     few decisions OTel has not standardized yet: the ``chain`` span kind,
     ``rerank``, and tool-call arguments / result.
 
-Full reference: the "Manual instrumentation" section of the Choreo Labs Agent Manager
+Full reference: the "Manual instrumentation" section of the Choreo Agent Manager
 Instrumentation docs page.
 
 Every helper is a context manager. Helpers whose response data is only known

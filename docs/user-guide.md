@@ -1,6 +1,6 @@
 # AMP Lite user guide
 
-How to install and run AMP Lite and register your agents. AMP Lite is a development preview of Choreo Labs Agent Manager without OpenChoreo, and it is not production-ready. To work on AMP itself, see the [developer guide](developer-guide.md).
+How to install and run AMP Lite and register your agents. AMP Lite is a development preview of Choreo Agent Manager without OpenChoreo, and it is not production-ready. To work on AMP itself, see the [developer guide](developer-guide.md).
 
 ## What you get
 
@@ -29,8 +29,8 @@ Each release attaches a Compose bundle pinned to that release's images, as a `.t
 Linux and macOS:
 
 ```bash
-curl -fsSLO https://github.com/wso2/agent-manager/releases/download/amp/v<version>/choreolabs-agent-manager-standalone-<version>.tar.gz
-tar xzf choreolabs-agent-manager-standalone-<version>.tar.gz && cd standalone
+curl -fsSLO https://github.com/wso2/agent-manager/releases/download/amp/v<version>/choreo-agent-manager-standalone-<version>.tar.gz
+tar xzf choreo-agent-manager-standalone-<version>.tar.gz && cd standalone
 cp .env.example .env
 docker compose up -d --wait
 ```
@@ -38,8 +38,8 @@ docker compose up -d --wait
 Windows, in PowerShell:
 
 ```powershell
-Invoke-WebRequest -Uri https://github.com/wso2/agent-manager/releases/download/amp/v<version>/choreolabs-agent-manager-standalone-<version>.zip -OutFile choreolabs-agent-manager-standalone-<version>.zip
-Expand-Archive choreolabs-agent-manager-standalone-<version>.zip -DestinationPath .
+Invoke-WebRequest -Uri https://github.com/wso2/agent-manager/releases/download/amp/v<version>/choreo-agent-manager-standalone-<version>.zip -OutFile choreo-agent-manager-standalone-<version>.zip
+Expand-Archive choreo-agent-manager-standalone-<version>.zip -DestinationPath .
 Set-Location standalone
 Copy-Item .env.example .env
 docker compose up -d --wait

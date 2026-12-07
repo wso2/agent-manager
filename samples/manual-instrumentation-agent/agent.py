@@ -42,7 +42,7 @@ RERANK_MODEL = "rerank-english-v3.0"
 TOP_K = 3
 
 SYSTEM_PROMPT = (
-    "You are a concise assistant that answers questions about the Choreo Labs Agent "
+    "You are a concise assistant that answers questions about the Choreo Agent "
     "Manager using only the provided context. If the context does not cover the "
     "question, say so."
 )
@@ -50,7 +50,7 @@ SYSTEM_PROMPT = (
 # A tiny in-memory knowledge base. In a real agent this is your vector DB.
 KNOWLEDGE_BASE = [
     {"id": "kb-1", "title": "What AMP is",
-     "text": "Choreo Labs Agent Manager is a platform to run, govern, observe, and "
+     "text": "Choreo Agent Manager is a platform to run, govern, observe, and "
              "evaluate AI agents at scale."},
     {"id": "kb-2", "title": "Observability",
      "text": "AMP captures every agent interaction (LLM calls, tool calls, "
@@ -124,7 +124,7 @@ def run_agent(
     with ix.evaluation_baggage(task_id, trial_id):
         with ix.agent_span(
             name="amp-knowledge-agent",
-            description="Answers questions about Choreo Labs Agent Manager from a knowledge base.",
+            description="Answers questions about Choreo Agent Manager from a knowledge base.",
             framework="custom-rag-framework",
             model=CHAT_MODEL,
             system_instructions=SYSTEM_PROMPT,

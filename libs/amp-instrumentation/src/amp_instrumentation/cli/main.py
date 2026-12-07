@@ -15,7 +15,7 @@
 # under the License.
 
 """
-Choreo Labs Agent Management Platform - CLI wrapper for automatic instrumentation.
+Choreo Agent Management Platform - CLI wrapper for automatic instrumentation.
 
 This CLI tool wraps Python commands to automatically inject tracing instrumentation
 using sitecustomize.py and PYTHONPATH manipulation.
@@ -33,7 +33,7 @@ def check_sitecustomize_conflicts() -> None:
     Check if there's an existing sitecustomize.py that might conflict.
 
     Warns the user if a sitecustomize.py file exists in the current directory,
-    as it may interfere with Choreo Labs AMP instrumentation.
+    as it may interfere with Choreo AMP instrumentation.
     """
     cwd = os.getcwd()
     sitecustomize_path = Path(cwd) / "sitecustomize.py"
@@ -109,7 +109,7 @@ def cli() -> None:
     Main CLI entry point for amp-instrument command.
 
     This function is registered as a console script entry point in pyproject.toml.
-    It wraps any Python command with automatic Choreo Labs AMP instrumentation.
+    It wraps any Python command with automatic Choreo AMP instrumentation.
 
     Usage:
         amp-instrument python my_script.py

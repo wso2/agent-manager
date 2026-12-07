@@ -5,8 +5,8 @@
 # with this fixed id, or the id mismatch causes a conflict.
 resource_type: layout
 id: "0e0dc039-bae9-4563-82b9-ee4e76f9a58c"
-handle: "choreolabs-agent-manager-console"
-displayName: "Choreo Labs Agent Manager Console Layout"
+handle: "choreo-agent-manager-console"
+displayName: "Choreo Agent Manager Console Layout"
 layout:
   head:
     stylesheets:
@@ -49,7 +49,7 @@ layout:
         [data-color-scheme="dark"] .MuiPaper-root .ThunderIDFlow--richText:last-child { border-top-color: rgba(255,255,255,0.08) !important; color: rgba(255,255,255,0.45) !important; }
         [data-color-scheme="dark"] .MuiPaper-root .ThunderIDFlow--richText:last-child a { color: rgba(255,255,255,0.65) !important; }
         [data-color-scheme="dark"] .MuiPaper-root .ThunderIDFlow--richText:last-child a:hover { color: #fa7b3f !important; }
-      id: choreolabs-agent-manager-console-overrides
+      id: choreo-agent-manager-console-overrides
       type: inline
   screens:
     common:

@@ -1,6 +1,6 @@
 # .NET External Agent Sample
 
-A small .NET agent that sends OpenTelemetry GenAI traces to Choreo Labs Agent Manager
+A small .NET agent that sends OpenTelemetry GenAI traces to Choreo Agent Manager
 (AMP) as an external agent. It's the .NET version of the Python
 [`manual-instrumentation-agent`](../manual-instrumentation-agent) and uses the
 same trace contract, so its traces have the same shape.

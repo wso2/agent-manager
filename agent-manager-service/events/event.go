@@ -51,7 +51,7 @@ const (
 	SpecVersion = "1.0"
 	// TypePrefix namespaces event types, as CloudEvents recommends
 	// reverse-DNS names. Catalog and subscriptions use the short name after it.
-	TypePrefix = "com.choreolabs.agentmanager."
+	TypePrefix = "com.choreo.agentmanager."
 	// ContentTypeJSON is the datacontenttype of every event.
 	ContentTypeJSON = "application/json"
 	// MediaType is the Content-Type of an event sent in structured mode.

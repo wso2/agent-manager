@@ -465,7 +465,7 @@ dependencies = [
 ]
 
 [[package]]
-org = "choreolabs"
+org = "choreo"
 name = "leave_assistant"
 version = "0.1.0"
 dependencies = [
@@ -478,6 +478,6 @@ dependencies = [
 	{org = "ballerinax", name = "amp"}
 ]
 modules = [
-	{org = "choreolabs", packageName = "leave_assistant", moduleName = "leave_assistant"}
+	{org = "choreo", packageName = "leave_assistant", moduleName = "leave_assistant"}
 ]
 

@@ -41,13 +41,13 @@ jobs:
           <html lang="en">
             <head>
               <meta charset="utf-8" />
-              <title>Choreo Labs Agent Manager documentation has moved</title>
+              <title>Choreo Agent Manager documentation has moved</title>
               <link rel="canonical" href="${DOCS_URL}" />
               <meta http-equiv="refresh" content="0; url=${DOCS_URL}" />
             </head>
             <body>
               <p>
-                The Choreo Labs Agent Manager documentation has moved to
+                The Choreo Agent Manager documentation has moved to
                 <a href="${DOCS_URL}">${DOCS_URL}</a>.
               </p>
             </body>
@@ -67,7 +67,7 @@ jobs:
           <html lang="en">
             <head>
               <meta charset="utf-8" />
-              <title>Choreo Labs Agent Manager documentation has moved</title>
+              <title>Choreo Agent Manager documentation has moved</title>
               <script>
                 (function () {
                   var base = '__DOCS_URL__';
@@ -82,7 +82,7 @@ jobs:
             </head>
             <body>
               <p>
-                The Choreo Labs Agent Manager documentation has moved to
+                The Choreo Agent Manager documentation has moved to
                 <a href="__DOCS_URL__">__DOCS_URL__</a>.
               </p>
             </body>

@@ -15,7 +15,7 @@
 # under the License.
 
 """
-Choreo Labs Agent Management Platform - Automatic Instrumentation Package
+Choreo Agent Management Platform - Automatic Instrumentation Package
 
 This package provides automatic tracing instrumentation for Python applications
 using the Traceloop SDK and OpenTelemetry. For agents that instrument themselves

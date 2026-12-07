@@ -15,7 +15,7 @@
 # under the License.
 
 """
-Environment variable constants for Choreo Labs Agent Management Platform instrumentation.
+Environment variable constants for Choreo Agent Management Platform instrumentation.
 This module centralizes all environment variable names used for configuration.
 """
 

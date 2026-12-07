@@ -46,7 +46,7 @@ import (
 
 const (
 	sendTimeout = 10 * time.Second
-	userAgent   = "ChoreoLabs-Agent-Manager-Events/1"
+	userAgent   = "Choreo-Agent-Manager-Events/1"
 	secretBytes = 32
 
 	// Standard Webhooks headers.

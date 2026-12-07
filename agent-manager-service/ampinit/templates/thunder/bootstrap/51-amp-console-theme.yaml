@@ -1,7 +1,7 @@
 resource_type: theme
 id: amp-console-theme
-handle: "choreolabs-agent-manager-console"
-displayName: "Choreo Labs Agent Manager Console Theme"
+handle: "choreo-agent-manager-console"
+displayName: "Choreo Agent Manager Console Theme"
 theme:
   colorSchemes:
     dark:

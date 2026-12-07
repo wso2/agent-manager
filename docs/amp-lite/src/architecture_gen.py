@@ -226,7 +226,7 @@ text("lg_lb_t", 424, 972, 1100, 18,
      size=11, color="#0f172a", valign="middle")
 
 text("footer", 40, 1020, 2250, 20,
-     "AMP Lite (Choreo Labs Agent Manager without OpenChoreo) as it runs in development today; not production-ready. "
+     "AMP Lite (Choreo Agent Manager without OpenChoreo) as it runs in development today; not production-ready. "
      "Agents run outside the stack and are registered as external agents; each organization has one internal default environment. "
      "amp-core (make up-core) runs without the data plane. "
      "Logos are trademarks of their respective owners.",

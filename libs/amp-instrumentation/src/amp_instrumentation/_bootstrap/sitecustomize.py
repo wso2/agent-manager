@@ -16,7 +16,7 @@
 
 """
 This module is automatically loaded by Python at startup when PYTHONPATH includes
-the _bootstrap directory. It initializes Choreo Labs AMP instrumentation before any user code runs.
+the _bootstrap directory. It initializes Choreo AMP instrumentation before any user code runs.
 """
 
 import logging
@@ -35,13 +35,13 @@ try:
     logger = logging.getLogger("amp_instrumentation._bootstrap.sitecustomize")
 
     initialize_instrumentation()
-    logger.info("Choreo Labs AMP instrumentation initialized successfully")
+    logger.info("Choreo AMP instrumentation initialized successfully")
 except Exception as e:
     # Print error directly to stderr to ensure visibility
     print(
-        f"ERROR: Failed to initialize Choreo Labs AMP instrumentation: {e}",
+        f"ERROR: Failed to initialize Choreo AMP instrumentation: {e}",
         file=sys.stderr,
     )
     # Use explicit logger name since __name__ is "sitecustomize", not the full module path
     logger = logging.getLogger("amp_instrumentation._bootstrap.sitecustomize")
-    logger.exception(f"Failed to initialize Choreo Labs AMP instrumentation: {e}")
+    logger.exception(f"Failed to initialize Choreo AMP instrumentation: {e}")

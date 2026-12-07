@@ -573,7 +573,7 @@ def main() -> None:
     if gateway_enabled:
         assert llm_api_base and llm_api_key
 
-        # Route every judge completion through the Choreo Labs gateway: the SDK sends
+        # Route every judge completion through the Choreo gateway: the SDK sends
         # each request to this base URL and the gateway api-key is injected as a
         # request header on the underlying provider client by the evaluation lib.
         from amp_evaluation.config import get_config
