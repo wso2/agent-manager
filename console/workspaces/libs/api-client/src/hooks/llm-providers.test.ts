@@ -95,3 +95,28 @@ describe("useListLLMProvidersAPIKeys", () => {
     expect(seen?.isLoading).toBe(false);
   });
 });
+
+describe("useListLLMProvidersAPIKeys failures", () => {
+  it.each([
+    [500, true],
+    [403, false],
+  ] as const)("a provider answering %i counts as failed: %s", async (status, failed) => {
+    vi.mocked(listLLMProviderAPIKeys).mockImplementation(async ({ providerId }) => {
+      if (providerId === "u2") throw Object.assign(new Error("HTTP error"), { status });
+      return { keys: [{ name: "team-alpha-key" }] } as never;
+    });
+    let seen: ReturnType<typeof useListLLMProvidersAPIKeys> | undefined;
+    const Probe = () => {
+      seen = useListLLMProvidersAPIKeys("o", ["u1", "u2"]);
+      return null;
+    };
+    const root = createRoot(document.createElement("div"));
+    await act(async () =>
+      root.render(createElement(QueryClientProvider, { client: new QueryClient() }, createElement(Probe))),
+    );
+    unmount = () => act(() => root.unmount());
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    expect(seen?.keys.map((k) => k.providerId)).toEqual(["u1"]);
+    expect(seen?.failed).toBe(failed);
+  });
+});

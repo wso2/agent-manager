@@ -490,8 +490,8 @@ export function useListLLMProviderAPIKeys(params: ListLLMProviderAPIKeysPathPara
 
 /**
  * The API keys of several LLM providers at once, by provider UUID, for pickers that span
- * providers (a budget's API key consumer). A provider whose keys can't be listed (no API
- * key auth, or an error) contributes none.
+ * providers (a budget's API key consumer). A provider whose keys can't be listed contributes
+ * none; `failed` says so, except for one the user may not list (403), which is just empty.
  */
 export function useListLLMProvidersAPIKeys(orgName: string | undefined, providerUuids: string[]) {
   const { getToken } = useAuthHooks();
@@ -503,7 +503,12 @@ export function useListLLMProvidersAPIKeys(orgName: string | undefined, provider
       retry: false,
     })),
   });
+  const failures = results.filter(
+    (r) => r.isError && (r.error as { status?: number }).status !== 403,
+  );
   return {
+    failed: failures.length > 0,
+    retry: () => failures.forEach((r) => void r.refetch()),
     keys: results.flatMap((r, i) =>
       (r.data?.keys ?? []).map((key) => ({ providerId: providerUuids[i], key })),
     ),

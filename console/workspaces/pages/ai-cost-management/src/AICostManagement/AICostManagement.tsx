@@ -262,7 +262,8 @@ function PricingPage() {
 
 function BudgetDetailPage() {
   const { budgetName = "" } = useParams<{ budgetName: string }>();
-  const { orgId, projectId, budgets, budgetEdit, unpriced } = useScope();
+  const { orgId, projectId, agentId, budgets, budgetEdit, unpriced } =
+    useScope();
   return (
     <BudgetDetail
       orgName={orgId}
@@ -270,6 +271,7 @@ function BudgetDetailPage() {
       backHref={budgets}
       editHref={budgetEdit(budgetName)}
       readOnly={!!projectId}
+      agentView={!!agentId}
       unpricedHref={unpriced}
     />
   );

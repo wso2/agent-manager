@@ -98,6 +98,8 @@ interface BudgetDetailProps {
   readOnly?: boolean;
   /** The Requests charged $0 page. */
   unpricedHref?: string;
+  /** The page is an agent's own. */
+  agentView?: boolean;
 }
 
 /** The one filter a budget has of a type, when it names exactly one value (several values
@@ -113,11 +115,14 @@ function unpricedLink(
   href: string,
   budget: Budget | undefined,
   projectView: boolean,
+  agentView: boolean,
 ): string {
   const filters = budget?.spec.filters ?? [];
   const agentFilter = onlyFilter(filters, "agent");
-  const agent =
-    agentFilter?.project && agentFilter.id ? agentFilter : undefined;
+  const agent = // an agent's page is that agent already
+    !agentView && agentFilter?.project && agentFilter.id
+      ? agentFilter
+      : undefined;
   const project = onlyFilter(filters, "project");
   const provider = onlyFilter(filters, "llmProvider")?.id;
   const [groupBy, pick] = agent
@@ -1042,6 +1047,7 @@ export function BudgetDetail({
   editHref,
   readOnly,
   unpricedHref,
+  agentView,
 }: BudgetDetailProps) {
   const navigate = useNavigate();
   const location = useLocation();
@@ -1249,7 +1255,12 @@ export function BudgetDetail({
                   {unpriced > 0 && unpricedHref && canReadCost && (
                     <Link
                       component={RouterLink}
-                      to={unpricedLink(unpricedHref, budget, !!readOnly)}
+                      to={unpricedLink(
+                        unpricedHref,
+                        budget,
+                        !!readOnly,
+                        !!agentView,
+                      )}
                       underline="hover"
                       variant="body2"
                       sx={{ display: "inline-block", mt: 1 }}

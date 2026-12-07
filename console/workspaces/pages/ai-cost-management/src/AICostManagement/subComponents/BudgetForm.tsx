@@ -91,6 +91,7 @@ import {
   expressionPlaceholder,
   MAX_EXPRESSION_LENGTH,
   formFor,
+  filtersFor,
   formFromBudget,
   handleFor,
   ANY,
@@ -712,9 +713,10 @@ export function Thresholds({
   const accept = (entries: string[]) => {
     const next: number[] = [];
     for (const e of entries) {
-      const n = Number.parseInt(String(e).replace(/[^\d]/g, ""), 10);
-      if (!Number.isFinite(n) || n < 1 || n > 1000) {
-        setDraftError("Enter a percentage from 1 to 1000.");
+      const text = String(e).replace(/[%\s]/g, "");
+      const n = Number(text);
+      if (!/^\d+$/.test(text) || n < 1 || n > 1000) {
+        setDraftError("Enter a whole percentage from 1 to 1000.");
         return;
       }
       next.push(n);
@@ -734,7 +736,7 @@ export function Thresholds({
         // value is offered as "Add 122%".
         options={[] as string[]}
         filterOptions={() =>
-          draft && !value.includes(Number(draft)) ? [draft] : []
+          /^\d+$/.test(draft) && !value.includes(Number(draft)) ? [draft] : []
         }
         getOptionLabel={(o) => `${o}%`}
         renderOption={(props, o) => {
@@ -749,7 +751,7 @@ export function Thresholds({
         inputValue={draft}
         onInputChange={(_, v, reason) => {
           if (reason === "input") {
-            setDraft(v.replace(/[^\d]/g, ""));
+            setDraft(v.replace(/[%\s]/g, ""));
             setDraftError("");
           }
         }}
@@ -1035,15 +1037,20 @@ export function BudgetWizard({
     key: K,
     value: BudgetFormState[K],
   ) => patch({ [key]: value } as Partial<BudgetFormState>);
-  // Changing the filters clears the exemptions: they must stay narrower than the filters.
+  // Changing what the filters count clears the exemptions; a row that counts the same traffic
+  // (all LLM providers, or nothing entered yet) keeps them.
   // The limit is split by one of the filters; it goes back to one shared limit when
   // that filter is removed or picks one value.
   const setFilters = (filters: FilterRow[]) => {
     const keepsSplit =
       !!form.splitBy && splitChoices(filters).includes(form.splitBy);
+    const sameScope =
+      (keepsSplit || !form.splitBy) &&
+      JSON.stringify(filtersFor(filters)) ===
+        JSON.stringify(filtersFor(form.filters));
     patch({
       filters,
-      exemptions: [],
+      ...(sameScope ? {} : { exemptions: [] }),
       ...(keepsSplit ? {} : { splitBy: "", splitExpression: "" }),
     });
   };
@@ -1071,6 +1078,8 @@ export function BudgetWizard({
   const apiKeyList: ListState = {
     noun: "API keys",
     loading: providerKeys.isLoading,
+    failed: providerKeys.failed,
+    retry: providerKeys.retry,
   };
   const projectOptions: Option[] = (projects.data?.projects ?? []).map((p) => ({
     value: p.name,
@@ -1163,7 +1172,8 @@ export function BudgetWizard({
     if (text) drafts.current.set(key, text);
     else drafts.current.delete(key);
   }, []);
-  const commitDrafts = (): BudgetFormState => {
+  const commitDrafts = (): BudgetFormState | null => {
+    let refused = false;
     const fold = <R extends { type: ScopeKind; values: string[] }>(
       rows: R[],
       prefix: string,
@@ -1172,6 +1182,7 @@ export function BudgetWizard({
         const text = drafts.current.get(`${prefix}${i}`);
         if (!text || !isCelKind(r.type)) return r;
         const added = addExpressions(r.values, text);
+        if (added.error) refused = true;
         return added.error ? r : { ...r, values: added.values };
       });
     const filters = fold(form.filters, "f");
@@ -1180,6 +1191,11 @@ export function BudgetWizard({
       JSON.stringify([filters, exemptions]) !==
       JSON.stringify([form.filters, form.exemptions]);
     if (drafts.current.size === 0) return form;
+    // A refused expression stays in its box with the reason; nothing goes on without it.
+    if (refused) {
+      setFailedChecks((n) => n + 1);
+      return null;
+    }
     drafts.current.clear();
     setFlushes((n) => n + 1);
     if (!changed) return form;
@@ -1204,7 +1220,8 @@ export function BudgetWizard({
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
   const next = () => {
-    if (check([step], commitDrafts())) goTo(step + 1);
+    const current = commitDrafts();
+    if (current && check([step], current)) goTo(step + 1);
   };
 
   const onSaveError = (err: unknown) => {
@@ -1221,6 +1238,7 @@ export function BudgetWizard({
   const save = () => {
     const current = commitDrafts();
     if (
+      !current ||
       !check(
         STEPS.map((_, i) => i),
         current,

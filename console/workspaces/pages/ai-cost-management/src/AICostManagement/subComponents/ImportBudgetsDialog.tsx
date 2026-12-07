@@ -91,6 +91,7 @@ export function ImportBudgetsDialog({
   const latest = useRef(0);
   const [file, setFile] = useState<{ name: string; csv: string } | null>(null);
   const [fileError, setFileError] = useState("");
+  const [reading, setReading] = useState(false);
   const [onExisting, setOnExisting] = useState<BudgetImportOnExisting>("fail");
   const [result, setResult] = useState<BudgetImportResult | null>(null);
 
@@ -98,6 +99,7 @@ export function ImportBudgetsDialog({
     latest.current += 1;
     setFile(null);
     setFileError("");
+    setReading(false);
     setResult(null);
     setOnExisting("fail");
     check.reset();
@@ -129,11 +131,14 @@ export function ImportBudgetsDialog({
     check.reset();
     if (chosen.size > IMPORT_MAX_BYTES) {
       setFile(null);
+      setReading(false);
       setFileError("The file must be at most 1 MB.");
       return;
     }
+    setReading(true);
     const csv = await chosen.text();
     if (id !== latest.current) return;
+    setReading(false);
     setFileError("");
     setFile({ name: chosen.name, csv });
     runCheck(csv, onExisting, id);
@@ -248,6 +253,8 @@ export function ImportBudgetsDialog({
               fullWidth
               sx={FORM_SELECT_SX}
               value={onExisting}
+              // Not under a file being read, nor an import being applied.
+              disabled={reading || save.isPending}
               onChange={(e) => {
                 const mode = e.target.value as BudgetImportOnExisting;
                 setOnExisting(mode);
