@@ -154,6 +154,7 @@ export function splitExpressions(expression: string): string[] {
 export function addExpressions(
   values: string[],
   typed: string | string[],
+  joined = true,
 ): { values: string[]; error?: string } {
   const next = [...values];
   for (const text of Array.isArray(typed) ? typed : [typed]) {
@@ -168,7 +169,7 @@ export function addExpressions(
       return { values, error: "Each expression can be added once." };
     next.push(expression);
   }
-  if (joinExpressions(next).length > MAX_EXPRESSION_LENGTH)
+  if (joined && joinExpressions(next).length > MAX_EXPRESSION_LENGTH)
     return {
       values,
       error: `The expressions of a row can have at most ${MAX_EXPRESSION_LENGTH} characters together.`,

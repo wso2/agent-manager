@@ -23,9 +23,9 @@ import {
   SearchBar,
   Stack,
   TablePagination,
-  TextField,
   Typography,
 } from "@wso2/oxygen-ui";
+import { TextInput } from "@agent-management-platform/views";
 import { Coins } from "@wso2/oxygen-ui-icons-react";
 import { usePricing } from "@agent-management-platform/api-client";
 import {
@@ -71,7 +71,7 @@ export function PricingList({ orgName }: { orgName?: string }) {
   const updated = formatUpdated(data?.updatedAt);
 
   const providerSelect = (
-    <TextField
+    <TextInput
       select
       size="small"
       value={provider}
@@ -91,7 +91,7 @@ export function PricingList({ orgName }: { orgName?: string }) {
           {p}
         </MenuItem>
       ))}
-    </TextField>
+    </TextInput>
   );
 
   return (

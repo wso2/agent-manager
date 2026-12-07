@@ -115,6 +115,9 @@ export function UnpricedRequests({
     >
       <Stack spacing={3}>
         <CostFilterBar selection={selection} />
+        {selection.error && !error ? (
+          <Alert severity="error">Couldn&apos;t load the filter options.</Alert>
+        ) : null}
         {error ? (
           <Alert severity="error">
             Couldn&apos;t load the requests charged $0.

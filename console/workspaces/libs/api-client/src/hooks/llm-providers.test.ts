@@ -166,4 +166,26 @@ describe("useListLLMProvidersAPIKeys session", () => {
     await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
     expect(logout).toHaveBeenCalled();
   });
+
+  it("signs out when one provider answers 401 and another says the sign-in is no longer valid", async () => {
+    logout.mockClear();
+    vi.mocked(listLLMProviderAPIKeys).mockImplementation(async ({ providerId }) => {
+      throw providerId === "u1"
+        ? Object.assign(new Error("unauthorized"), { status: 401 })
+        : Object.assign(new Error("invalid token"), { code: "SPA-AUTH_CLIENT-VM-IV02" });
+    });
+    const Probe = () => {
+      useListLLMProvidersAPIKeys("o", ["u1", "u2"]);
+      return null;
+    };
+    const root = createRoot(document.createElement("div"));
+    await act(async () =>
+      root.render(
+        createElement(QueryClientProvider, { client: new QueryClient() }, createElement(Probe)),
+      ),
+    );
+    unmount = () => act(() => root.unmount());
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    expect(logout).toHaveBeenCalled();
+  });
 });

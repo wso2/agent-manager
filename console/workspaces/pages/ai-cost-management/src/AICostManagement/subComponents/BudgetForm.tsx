@@ -457,7 +457,9 @@ function MultiValuePicker({
   error,
   list,
   connector,
+  label,
 }: {
+  label: string;
   kind: ScopeKind;
   values: string[];
   onChange: (v: string[]) => void;
@@ -530,6 +532,9 @@ function MultiValuePicker({
             placeholder={values.length ? "Add another" : "Choose one or more"}
             error={!!error}
             helperText={error}
+            slotProps={{
+              htmlInput: { ...params.inputProps, "aria-label": label },
+            }}
           />
         )}
       />
@@ -554,6 +559,7 @@ export function ExpressionChips({
   disabled,
   connector,
   draftKey,
+  separate,
   onDraft,
   label,
 }: {
@@ -566,6 +572,8 @@ export function ExpressionChips({
   /** AND between the chips: every expression must match. */
   connector?: "AND" | "OR";
   draftKey: string;
+  /** Each expression is sent on its own (an exemption), not joined with the others. */
+  separate?: boolean;
   onDraft: (key: string, text: string) => void;
   /** The input's accessible name. */
   label?: string;
@@ -579,7 +587,7 @@ export function ExpressionChips({
   // Nothing typed stays pending once the input is gone.
   useEffect(() => () => onDraft(draftKey, ""), [draftKey, onDraft]);
   const commit = (text: string) => {
-    const added = addExpressions(values, text);
+    const added = addExpressions(values, text, !separate);
     if (added.error) {
       setDraftError(added.error);
       return;
@@ -783,7 +791,15 @@ export function Thresholds({
               draftError || error || "Type a percentage and press Enter."
             }
             slotProps={{
-              htmlInput: { ...params.inputProps, "aria-label": "Warn at" },
+              htmlInput: {
+                ...params.inputProps,
+                "aria-label": "Warn at",
+                // Left without Enter, what was typed is added as Enter would.
+                onBlur: (e: React.FocusEvent<HTMLInputElement>) => {
+                  params.inputProps.onBlur?.(e);
+                  if (draft.trim()) accept([...value.map(String), draft]);
+                },
+              },
             }}
           />
         )}
@@ -863,7 +879,14 @@ export function Labels({
             error={!!(draftError || error)}
             helperText={draftError || error || "Type a label and press Enter."}
             slotProps={{
-              htmlInput: { ...params.inputProps, "aria-label": "Labels" },
+              htmlInput: {
+                ...params.inputProps,
+                "aria-label": "Labels",
+                onBlur: (e: React.FocusEvent<HTMLInputElement>) => {
+                  params.inputProps.onBlur?.(e);
+                  if (draft.trim()) accept([...value, draft]);
+                },
+              },
             }}
           />
         )}
@@ -1088,14 +1111,24 @@ export function BudgetWizard({
     (p) => ({ value: p.id, label: p.name }),
   );
   // API keys by the name gateways see, shown as "Mock OpenAI / team-alpha-key"
-  // (owner first, as agents are shown "Project / Agent").
-  const apiKeyOptions: Option[] = providerKeys.keys.map(
-    ({ providerId, key }) => ({
-      value: key.name,
-      label: `${
-        scopedProviders.find((p) => p.uuid === providerId)?.name ??
-        "LLM provider"
-      } / ${key.displayName || key.name}`,
+  // (owner first, as agents are shown "Project / Agent"). A budget counts a key by its
+  // name, so providers whose keys share a name share one option.
+  const keysByName = new Map<string, { owners: string[]; shown: string }>();
+  for (const { providerId, key } of providerKeys.keys) {
+    const known = keysByName.get(key.name) ?? {
+      owners: [],
+      shown: key.displayName || key.name,
+    };
+    known.owners.push(
+      scopedProviders.find((p) => p.uuid === providerId)?.name ??
+        "LLM provider",
+    );
+    keysByName.set(key.name, known);
+  }
+  const apiKeyOptions: Option[] = [...keysByName].map(
+    ([value, { owners, shown }]) => ({
+      value,
+      label: `${owners.join(", ")} / ${shown}`,
     }),
   );
   const apiKeyList: ListState = {
@@ -1205,7 +1238,7 @@ export function BudgetWizard({
       rows.map((r, i) => {
         const text = drafts.current.get(`${prefix}${i}`);
         if (!text || !isCelKind(r.type)) return r;
-        const added = addExpressions(r.values, text);
+        const added = addExpressions(r.values, text, prefix === "f");
         if (added.error) refused = true;
         return added.error ? r : { ...r, values: added.values };
       });
@@ -1249,13 +1282,13 @@ export function BudgetWizard({
     if (current && check([step], current)) goTo(step + 1);
   };
 
-  const onSaveError = (err: unknown) => {
+  const onSaveError = (err: unknown, sent: BudgetFormState) => {
     const { field, message } = serverFieldError(
       err,
       existing.data
         ? storedFilterRows(existing.data)
-        : sentFilterRows(form.filters),
-      sentExemptionRows(form.exemptions),
+        : sentFilterRows(sent.filters),
+      sentExemptionRows(sent.exemptions),
     );
     setServerErrors({ [field]: message });
     setStep(stepOfField(field));
@@ -1282,7 +1315,7 @@ export function BudgetWizard({
         { params: { orgName, budgetName }, body },
         {
           onSuccess: () => done(body.metadata.name),
-          onError: onSaveError,
+          onError: (err) => onSaveError(err, current),
         },
       );
     } else {
@@ -1290,7 +1323,7 @@ export function BudgetWizard({
         { params: { orgName }, body },
         {
           onSuccess: (b) => done(b.metadata.name),
-          onError: onSaveError,
+          onError: (err) => onSaveError(err, current),
         },
       );
     }
@@ -1323,7 +1356,12 @@ export function BudgetWizard({
       </PageLayout>
     </FitPageHeader>
   );
-  if (editing && existing.error) {
+  // A failed refresh keeps the form that is open; a budget that is gone does not.
+  if (
+    editing &&
+    existing.error &&
+    (!existing.data || isBudgetNotFound(existing.error))
+  ) {
     const notFound = isBudgetNotFound(existing.error);
     return shell(
       notFound ? (
@@ -1404,6 +1442,7 @@ export function BudgetWizard({
         ) : (
           <MultiValuePicker
             connector
+            label={`Filter ${i + 1} values`}
             kind={f.type}
             values={f.values}
             onChange={(values) => updateFilter(i, { values })}
@@ -1438,7 +1477,11 @@ export function BudgetWizard({
       {!editing && (
         <IconButton
           aria-label={`Remove filter ${i + 1}`}
-          onClick={() => setFilters(form.filters.filter((_, j) => j !== i))}
+          onClick={() => {
+            // Remounts the rows, so this row's pending text does not pass to the next.
+            setFlushes((n) => n + 1);
+            setFilters(form.filters.filter((_, j) => j !== i));
+          }}
           sx={{ alignSelf: { xs: "flex-end", md: "flex-start" } }}
         >
           <X size={16} />
@@ -1589,11 +1632,13 @@ export function BudgetWizard({
                   helper="Type a CEL expression and press Enter to add it. Add more; a request is skipped if it matches any."
                   error={errors[`exemptions.${i}`]}
                   draftKey={`e${i}`}
+                  separate
                   label={`Exemption ${i + 1} expressions`}
                   onDraft={setDraftText}
                 />
               ) : (
                 <MultiValuePicker
+                  label={`Exemption ${i + 1} values`}
                   kind={e.type}
                   values={e.values}
                   onChange={(values) => updateExemption(i, { values })}
@@ -1625,12 +1670,13 @@ export function BudgetWizard({
             </Box>
             <IconButton
               aria-label={`Remove exemption ${i + 1}`}
-              onClick={() =>
+              onClick={() => {
+                setFlushes((n) => n + 1);
                 set(
                   "exemptions",
                   form.exemptions.filter((_, j) => j !== i),
-                )
-              }
+                );
+              }}
               sx={{ alignSelf: { xs: "flex-end", md: "flex-start" } }}
             >
               <X size={16} />

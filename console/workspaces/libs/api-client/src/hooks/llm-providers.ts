@@ -508,9 +508,12 @@ export function useListLLMProvidersAPIKeys(orgName: string | undefined, provider
       );
       // An ended session is not one provider's failure: the shared handling must see it.
       // The sign-in library's errors carry a code and no status.
-      const expired = errors.find(
-        (e) => e.status === 401 || String(e.code).startsWith("SPA-AUTH"),
-      );
+      // IV02 first: it is the one that signs out.
+      const expired =
+        errors.find((e) => e.code === "SPA-AUTH_CLIENT-VM-IV02") ??
+        errors.find(
+          (e) => e.status === 401 || String(e.code).startsWith("SPA-AUTH"),
+        );
       if (expired) throw expired;
       return {
         keys: answers.flatMap((a, i) =>

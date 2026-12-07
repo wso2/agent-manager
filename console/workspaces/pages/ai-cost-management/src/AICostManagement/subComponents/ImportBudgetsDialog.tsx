@@ -291,7 +291,7 @@ export function ImportBudgetsDialog({
 
           {check.isPending && (
             <Stack direction="row" spacing={1} alignItems="center">
-              <CircularProgress size={16} />
+              <CircularProgress size={16} aria-label="Validating budgets" />
               <Typography variant="body2">Validating…</Typography>
             </Stack>
           )}
@@ -407,7 +407,11 @@ export function ImportBudgetsDialog({
           disabled={!canImport || save.isPending}
           startIcon={
             save.isPending ? (
-              <CircularProgress size={14} color="inherit" />
+              <CircularProgress
+                size={14}
+                color="inherit"
+                aria-label="Importing budgets"
+              />
             ) : undefined
           }
         >
