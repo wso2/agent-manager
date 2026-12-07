@@ -86,4 +86,4 @@ These apply everywhere; each aspect guide restates the specifics for its stack.
 
 ## Contributing
 
-Design proposals and issue/PR workflow (feature lifecycle, proposal labels) are in [`CONTRIBUTING.md`](CONTRIBUTING.md). Security vulnerabilities → report via https://choreolabs.com/security (do not file a public issue).
+Design proposals and issue/PR workflow (feature lifecycle, proposal labels) are in [`CONTRIBUTING.md`](CONTRIBUTING.md). Security vulnerabilities → security@choreolabs.com (do not file a public issue).

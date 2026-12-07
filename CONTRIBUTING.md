@@ -5,7 +5,7 @@ This document establishes guidelines for using GitHub Discussions and Issues for
 ## Getting Started
 
 - Discussions, issues, feature ideas, bug reports, and design proposals from the community are welcome
-- For security vulnerabilities, please report them as described on the [Choreo Labs security page](https://choreolabs.com/security)
+- For security vulnerabilities, please report to security@choreolabs.com as per the [Choreo Labs security page](https://choreolabs.com/security)
 
 ## Discussion Categories
 

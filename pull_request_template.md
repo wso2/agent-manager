@@ -5,7 +5,7 @@
 > Describe the solutions that this feature/fix will introduce to resolve the problems described above
 
 ## Approach
-> Describe how you are implementing the solutions. Include an animated GIF or screenshot if the change affects the UI (have the documentation team review all UI text). Include a link to a Markdown file or Google doc if the feature write-up is too long to paste here.
+> Describe how you are implementing the solutions. Include an animated GIF or screenshot if the change affects the UI (email documentation@choreolabs.com to review all UI text). Include a link to a Markdown file or Google doc if the feature write-up is too long to paste here.
 
 ## User stories
 > Summary of user stories addressed by this change>
@@ -20,7 +20,7 @@
 > Link to the PR for changes to the training content in https://github.com/wso2/WSO2-Training, if applicable
 
 ## Certification
-> Type âSentâ when you have provided new/updated certification questions, plus four answers for each question (correct answer highlighted in bold), based on this change. Certification questions/answers should be sent to certification@wso2.com and NOT pasted in this PR. If there is no impact on certification exams, type âN/Aâ and explain why.
+> Type âSentâ when you have provided new/updated certification questions, plus four answers for each question (correct answer highlighted in bold), based on this change. Certification questions/answers should be sent to certification@choreolabs.com and NOT pasted in this PR. If there is no impact on certification exams, type âN/Aâ and explain why.
 
 ## Marketing
 > Link to drafts of marketing content that will describe and promote this feature, including product page changes, technical articles, blog posts, videos, etc., if applicable
