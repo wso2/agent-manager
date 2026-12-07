@@ -107,6 +107,9 @@ func (r *budgetUsageRepository) Record(ctx context.Context, rows []gwmodels.Budg
 	now := dbx.Now()
 	batch := make([]gwmodels.BudgetUsage, len(rows))
 	for i, u := range rows {
+		if u.OUID == "" {
+			return errNoOrganization
+		}
 		u.PeriodStart = u.PeriodStart.UTC()
 		u.UpdatedAt = now
 		batch[i] = u
