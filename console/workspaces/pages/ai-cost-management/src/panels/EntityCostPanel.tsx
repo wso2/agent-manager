@@ -21,7 +21,6 @@ import {
   Card,
   CardContent,
   Grid,
-  Skeleton,
   Stack,
   Typography,
 } from "@wso2/oxygen-ui";
@@ -38,6 +37,7 @@ import {
 } from "../AICostManagement/costFormat";
 import { CostChart } from "../AICostManagement/subComponents/CostChart";
 import type { CostGroupBy } from "@agent-management-platform/types";
+import { LoadingBox } from "../AICostManagement/subComponents/LoadingBox";
 
 export interface EntityCostPanelProps {
   orgName: string;
@@ -92,7 +92,7 @@ function MetricTile({
             {label}
           </Typography>
           {loading ? (
-            <Skeleton variant="text" width={96} height={36} />
+            <LoadingBox label="Loading cost" height={36} size={24} />
           ) : (
             <Typography
               variant="h5"
@@ -230,7 +230,7 @@ export function EntityCostChart({
     { groupBy, filter: [filter] },
   );
   if (error) return null; // the tiles above already say cost couldn't be loaded
-  if (isLoading) return <Skeleton variant="rounded" height={height} />;
+  if (isLoading) return <LoadingBox label="Loading cost" height={height} />;
   const entries = data?.costByGroup ?? [];
   const months = keptMonths(entries);
   const { series, rows, zeroCost } = buildCostChart(

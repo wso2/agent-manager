@@ -504,10 +504,13 @@ export function useListLLMProvidersAPIKeys(orgName: string | undefined, provider
         ),
       );
       const errors = answers.flatMap((a) =>
-        a.status === "rejected" ? [a.reason as { status?: number }] : [],
+        a.status === "rejected" ? [a.reason as { status?: number; code?: string }] : [],
       );
       // An ended session is not one provider's failure: the shared handling must see it.
-      const expired = errors.find((e) => e.status === 401);
+      // The sign-in library's errors carry a code and no status.
+      const expired = errors.find(
+        (e) => e.status === 401 || String(e.code).startsWith("SPA-AUTH"),
+      );
       if (expired) throw expired;
       return {
         keys: answers.flatMap((a, i) =>

@@ -43,7 +43,6 @@ import {
   MenuItem,
   Radio,
   RadioGroup,
-  Skeleton,
   Stack,
   TextField,
   ToggleButton,
@@ -106,6 +105,7 @@ import {
   isBudgetNotFound,
   sentExemptionRows,
   sentFilterRows,
+  storedFilterRows,
   serverFieldError,
   validateBudgetForm,
   type BudgetFormErrors,
@@ -121,6 +121,7 @@ import {
   FORM_TOGGLE_BUTTON_SX,
   TOOLBAR_FIELD_SX,
 } from "../controlSizes";
+import { LoadingBox } from "./LoadingBox";
 
 interface BudgetWizardProps {
   orgName?: string;
@@ -999,7 +1000,10 @@ export function BudgetWizard({
   // Pages whose errors are shown: those Next or Save has checked.
   const [checked, setChecked] = useState<Set<number>>(new Set());
 
-  const isDirty = JSON.stringify(form) !== JSON.stringify(initial);
+  // Text typed into an expression box and not yet entered is a change too.
+  const [hasDrafts, setHasDrafts] = useState(false);
+  const isDirty =
+    hasDrafts || JSON.stringify(form) !== JSON.stringify(initial);
   const { allowNavigation } = useUnsavedChangesGuard(isDirty);
   // A check that failed brings the first field in error into view and focuses it.
   const [failedChecks, setFailedChecks] = useState(0);
@@ -1182,6 +1186,7 @@ export function BudgetWizard({
   const setDraftText = useCallback((key: string, text: string) => {
     if (text) drafts.current.set(key, text);
     else drafts.current.delete(key);
+    setHasDrafts(drafts.current.size > 0);
   }, []);
   const commitDrafts = (): BudgetFormState | null => {
     let refused = false;
@@ -1208,6 +1213,7 @@ export function BudgetWizard({
       return null;
     }
     drafts.current.clear();
+    setHasDrafts(false);
     setFlushes((n) => n + 1);
     if (!changed) return form;
     setForm((f) => ({ ...f, filters, exemptions }));
@@ -1238,7 +1244,9 @@ export function BudgetWizard({
   const onSaveError = (err: unknown) => {
     const { field, message } = serverFieldError(
       err,
-      sentFilterRows(form.filters),
+      existing.data
+        ? storedFilterRows(existing.data)
+        : sentFilterRows(form.filters),
       sentExemptionRows(form.exemptions),
     );
     setServerErrors({ [field]: message });
@@ -1332,7 +1340,7 @@ export function BudgetWizard({
     );
   }
   if (editing && existing.isLoading) {
-    return shell(<Skeleton variant="rounded" height={320} />);
+    return shell(<LoadingBox label="Loading budget" height={320} />);
   }
 
   // One row per filter: its type, then the one it matches (or a CEL expression).

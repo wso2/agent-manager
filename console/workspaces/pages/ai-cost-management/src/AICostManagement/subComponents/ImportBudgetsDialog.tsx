@@ -136,7 +136,16 @@ export function ImportBudgetsDialog({
       return;
     }
     setReading(true);
-    const csv = await chosen.text();
+    let csv: string;
+    try {
+      csv = await chosen.text();
+    } catch {
+      if (id !== latest.current) return;
+      setReading(false);
+      setFile(null);
+      setFileError("Couldn't read the file. Choose it again.");
+      return;
+    }
     if (id !== latest.current) return;
     setReading(false);
     setFileError("");
