@@ -175,7 +175,7 @@ func InitializeAppParamsWithEnvThunderEndpoints(cfg *config.Config, db *gorm.DB,
 	llmDeploymentController := controllers.NewLLMDeploymentController(llmProviderDeploymentService)
 	llmProviderAPIKeyController := controllers.NewLLMProviderAPIKeyController(llmProviderAPIKeyService)
 	llmProxyAPIKeyController := controllers.NewLLMProxyAPIKeyController(llmProxyAPIKeyService)
-	manager := ProvideWebSocketManager(configConfig, eventHub)
+	manager := ProvideWebSocketManager(configConfig, eventHub, gatewayRepository)
 	gatewayConnectionChecker := ProvideGatewayConnectionChecker(manager)
 	agentAPIKeyService := services.NewAgentAPIKeyService(artifactRepository, openChoreoClient, gatewayRepository, gatewayEventsService, apiKeyRepository, gatewayConnectionChecker)
 	agentAPIKeyController := controllers.NewAgentAPIKeyController(agentAPIKeyService)
@@ -438,7 +438,7 @@ func InitializeTestAppParamsWithClientMocks(cfg *config.Config, db *gorm.DB, aut
 	llmDeploymentController := controllers.NewLLMDeploymentController(llmProviderDeploymentService)
 	llmProviderAPIKeyController := controllers.NewLLMProviderAPIKeyController(llmProviderAPIKeyService)
 	llmProxyAPIKeyController := controllers.NewLLMProxyAPIKeyController(llmProxyAPIKeyService)
-	manager := ProvideWebSocketManager(configConfig, eventHub)
+	manager := ProvideWebSocketManager(configConfig, eventHub, gatewayRepository)
 	gatewayConnectionChecker := ProvideGatewayConnectionChecker(manager)
 	agentAPIKeyService := services.NewAgentAPIKeyService(artifactRepository, openChoreoClient, gatewayRepository, gatewayEventsService, apiKeyRepository, gatewayConnectionChecker)
 	agentAPIKeyController := controllers.NewAgentAPIKeyController(agentAPIKeyService)
@@ -903,13 +903,15 @@ func ProvideEventHub(db *gorm.DB, logger *slog.Logger) (eventhub.EventHub, error
 }
 
 // ProvideWebSocketManager creates a new WebSocket manager with config
-func ProvideWebSocketManager(cfg config.Config, hub eventhub.EventHub) *websocket.Manager {
+func ProvideWebSocketManager(
+	cfg config.Config, hub eventhub.EventHub, gatewayRepo repositories.GatewayRepository,
+) *websocket.Manager {
 	wsConfig := websocket.ManagerConfig{
 		MaxConnections:    cfg.WebSocket.MaxConnections,
 		HeartbeatInterval: 20 * time.Second,
 		HeartbeatTimeout:  time.Duration(cfg.WebSocket.ConnectionTimeout) * time.Second,
 	}
-	return websocket.NewManager(wsConfig, hub)
+	return websocket.NewManager(wsConfig, hub, gatewayRepo.IsGatewayTokenActive)
 }
 
 // ProvideWebSocketController creates a new WebSocket controller with rate limiting
