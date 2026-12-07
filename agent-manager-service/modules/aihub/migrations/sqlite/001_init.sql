@@ -54,7 +54,8 @@ CREATE TABLE mod_ai_hub_webhook_secrets (
     org_id TEXT NOT NULL,
     handle TEXT NOT NULL,
     display_name TEXT NOT NULL,
-    org_ref TEXT,
+    type TEXT NOT NULL,
+    reference_id TEXT,
     last_version INTEGER NOT NULL,
     created_by TEXT,
     created_at TIMESTAMP NOT NULL,
@@ -63,6 +64,7 @@ CREATE TABLE mod_ai_hub_webhook_secrets (
     CONSTRAINT uq_mod_ai_hub_webhook_secrets_org_id_handle UNIQUE (org_id, handle),
     CONSTRAINT uq_mod_ai_hub_webhook_secrets_org_id_id UNIQUE (org_id, id)
 );
+CREATE INDEX idx_mod_ai_hub_webhook_secrets_org_id_reference_id ON mod_ai_hub_webhook_secrets (org_id, reference_id);
 
 CREATE TABLE mod_ai_hub_webhook_secret_versions (
     org_id TEXT NOT NULL,
