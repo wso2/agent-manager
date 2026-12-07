@@ -52,13 +52,12 @@ import { amount, formatExactUsd } from "../costFormat";
 import { PERIOD_LABELS } from "./budgetLabels";
 import { TOOLBAR_FIELD_SX } from "../controlSizes";
 
-/** Delete shows on hover or focus, as in the console's other lists; touch shows it always. */
+/** Delete shows on hover or focus, as in the console's other lists; touch shows it always. It is
+ * hidden by opacity, so that the keyboard can still reach it. */
 const ROW_HOVER_SX = {
-  "& .budget-actions": { visibility: "hidden" },
-  "&:hover .budget-actions, &:focus-within .budget-actions": {
-    visibility: "visible",
-  },
-  "@media (hover: none)": { "& .budget-actions": { visibility: "visible" } },
+  "& .budget-actions": { opacity: 0 },
+  "&:hover .budget-actions, &:focus-within .budget-actions": { opacity: 1 },
+  "@media (hover: none)": { "& .budget-actions": { opacity: 1 } },
 } as const;
 
 interface BudgetsTabProps {

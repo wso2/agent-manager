@@ -51,7 +51,13 @@ function AddBudget(props: AddBudgetProps): ReactNode {
         Add budget
       </Button>
       {open && (
-        <QuickBudgetDialog {...props} onClose={() => setOpen(false)} />
+        // Keyed by what it is for: its form is filled once, and the page can move to
+        // another entity while it is open.
+        <QuickBudgetDialog
+          key={JSON.stringify(props.start)}
+          {...props}
+          onClose={() => setOpen(false)}
+        />
       )}
     </>
   );

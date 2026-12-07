@@ -975,12 +975,22 @@ export function BudgetWizard({
   );
   const [form, setForm] = useState<BudgetFormState>(draft ?? start);
   const [initial, setInitial] = useState<BudgetFormState>(start);
+  // Text typed into an expression box and not yet entered is a change too.
+  const [hasDrafts, setHasDrafts] = useState(false);
+  // A refetch (the window gaining focus, spend moving, another person's change) replaces the
+  // form only while nothing in it has been changed here.
   useEffect(() => {
-    if (existing.data) {
+    if (
+      existing.data &&
+      !hasDrafts &&
+      JSON.stringify(form) === JSON.stringify(initial)
+    ) {
       const loaded = formFromBudget(existing.data);
       setForm(loaded);
       setInitial(loaded);
     }
+    // Fresh data only: typing must not run this again.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [existing.data]);
 
   // API keys of the providers the budget covers: the one filtered on, or all of them.
@@ -1000,8 +1010,6 @@ export function BudgetWizard({
   // Pages whose errors are shown: those Next or Save has checked.
   const [checked, setChecked] = useState<Set<number>>(new Set());
 
-  // Text typed into an expression box and not yet entered is a change too.
-  const [hasDrafts, setHasDrafts] = useState(false);
   const isDirty =
     hasDrafts || JSON.stringify(form) !== JSON.stringify(initial);
   const { allowNavigation } = useUnsavedChangesGuard(isDirty);
