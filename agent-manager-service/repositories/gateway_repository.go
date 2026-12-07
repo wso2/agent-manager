@@ -22,6 +22,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/google/uuid"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
@@ -138,6 +139,7 @@ type GatewayRepository interface {
 	GetActiveTokensByGatewayUUID(gatewayId string) ([]*models.GatewayToken, error)
 	GetTokenByUUID(tokenId string) (*models.GatewayToken, error)
 	GetActiveTokenByPrefix(ctx context.Context, tokenPrefix string) (*models.GatewayToken, error)
+	IsGatewayTokenActive(ctx context.Context, tokenID uuid.UUID) (bool, error)
 	RevokeToken(tokenId string) error
 
 	// Gateway-Environment mapping operations
@@ -489,6 +491,18 @@ func (r *GatewayRepo) GetActiveTokenByPrefix(ctx context.Context, tokenPrefix st
 		return nil, err
 	}
 	return &token, nil
+}
+
+// IsGatewayTokenActive reads the current status for a previously verified token.
+func (r *GatewayRepo) IsGatewayTokenActive(ctx context.Context, tokenID uuid.UUID) (bool, error) {
+	var active bool
+	err := r.db.WithContext(ctx).Raw(
+		"SELECT EXISTS (SELECT 1 FROM gateway_tokens WHERE uuid = ? AND status = 'active')", tokenID,
+	).Scan(&active).Error
+	if err != nil {
+		return false, fmt.Errorf("failed to read gateway token status: %w", err)
+	}
+	return active, nil
 }
 
 // RevokeToken updates token status to revoked

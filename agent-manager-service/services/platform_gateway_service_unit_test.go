@@ -432,9 +432,10 @@ func TestVerifyToken_RejectsRevokedTokenAcrossServiceInstances(t *testing.T) {
 	second := NewPlatformGatewayService(repo, nil)
 
 	for _, service := range []*PlatformGatewayService{first, second, second} {
-		verified, verifyErr := service.VerifyToken(ctx, plainToken)
+		verified, tokenID, verifyErr := service.VerifyTokenWithID(ctx, plainToken)
 		require.NoError(t, verifyErr)
 		require.Same(t, gateway, verified)
+		require.Equal(t, token.UUID, tokenID)
 	}
 	require.Len(t, repo.GetByUUIDCalls(), 2, "each service caches the gateway metadata")
 	require.Len(t, repo.GetActiveTokenByPrefixCalls(), 3, "a cached gateway still needs a fresh token lookup")

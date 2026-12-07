@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/wso2/agent-manager/agent-manager-service/models"
 	"github.com/wso2/agent-manager/agent-manager-service/repositories"
 	"gorm.io/gorm"
@@ -93,6 +94,9 @@ import (
 //			},
 //			HasGatewayDeploymentsFunc: func(gatewayID string, ouID string) (bool, error) {
 //				panic("mock out the HasGatewayDeployments method")
+//			},
+//			IsGatewayTokenActiveFunc: func(ctx context.Context, tokenID uuid.UUID) (bool, error) {
+//				panic("mock out the IsGatewayTokenActive method")
 //			},
 //			ListFunc: func() ([]*models.Gateway, error) {
 //				panic("mock out the List method")
@@ -217,6 +221,9 @@ type GatewayRepositoryMock struct {
 
 	// HasGatewayDeploymentsFunc mocks the HasGatewayDeployments method.
 	HasGatewayDeploymentsFunc func(gatewayID string, ouID string) (bool, error)
+
+	// IsGatewayTokenActiveFunc mocks the IsGatewayTokenActive method.
+	IsGatewayTokenActiveFunc func(ctx context.Context, tokenID uuid.UUID) (bool, error)
 
 	// ListFunc mocks the List method.
 	ListFunc func() ([]*models.Gateway, error)
@@ -417,9 +424,15 @@ type GatewayRepositoryMock struct {
 			// OuID is the ouID argument value.
 			OuID string
 		}
-		// List holds details about calls to the List method.
-		List []struct {
+		// IsGatewayTokenActive holds details about calls to the IsGatewayTokenActive method.
+		IsGatewayTokenActive []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// TokenID is the tokenID argument value.
+			TokenID uuid.UUID
 		}
+		// List holds details about calls to the List method.
+		List []struct{}
 		// ListFailedGatewaysAllOrgs holds details about calls to the ListFailedGatewaysAllOrgs method.
 		ListFailedGatewaysAllOrgs []struct {
 			// Ctx is the ctx argument value.
@@ -525,6 +538,7 @@ type GatewayRepositoryMock struct {
 	lockGetEnvironmentMappingsByGatewayIDs       sync.RWMutex
 	lockGetTokenByUUID                           sync.RWMutex
 	lockHasGatewayDeployments                    sync.RWMutex
+	lockIsGatewayTokenActive                     sync.RWMutex
 	lockList                                     sync.RWMutex
 	lockListFailedGatewaysAllOrgs                sync.RWMutex
 	lockListIdentityProvidersByEnvironment       sync.RWMutex
@@ -1401,13 +1415,48 @@ func (mock *GatewayRepositoryMock) HasGatewayDeploymentsCalls() []struct {
 	return calls
 }
 
+// IsGatewayTokenActive calls IsGatewayTokenActiveFunc.
+func (mock *GatewayRepositoryMock) IsGatewayTokenActive(ctx context.Context, tokenID uuid.UUID) (bool, error) {
+	if mock.IsGatewayTokenActiveFunc == nil {
+		panic("GatewayRepositoryMock.IsGatewayTokenActiveFunc: method is nil but GatewayRepository.IsGatewayTokenActive was just called")
+	}
+	callInfo := struct {
+		Ctx     context.Context
+		TokenID uuid.UUID
+	}{
+		Ctx:     ctx,
+		TokenID: tokenID,
+	}
+	mock.lockIsGatewayTokenActive.Lock()
+	mock.calls.IsGatewayTokenActive = append(mock.calls.IsGatewayTokenActive, callInfo)
+	mock.lockIsGatewayTokenActive.Unlock()
+	return mock.IsGatewayTokenActiveFunc(ctx, tokenID)
+}
+
+// IsGatewayTokenActiveCalls gets all the calls that were made to IsGatewayTokenActive.
+// Check the length with:
+//
+//	len(mockedGatewayRepository.IsGatewayTokenActiveCalls())
+func (mock *GatewayRepositoryMock) IsGatewayTokenActiveCalls() []struct {
+	Ctx     context.Context
+	TokenID uuid.UUID
+} {
+	var calls []struct {
+		Ctx     context.Context
+		TokenID uuid.UUID
+	}
+	mock.lockIsGatewayTokenActive.RLock()
+	calls = mock.calls.IsGatewayTokenActive
+	mock.lockIsGatewayTokenActive.RUnlock()
+	return calls
+}
+
 // List calls ListFunc.
 func (mock *GatewayRepositoryMock) List() ([]*models.Gateway, error) {
 	if mock.ListFunc == nil {
 		panic("GatewayRepositoryMock.ListFunc: method is nil but GatewayRepository.List was just called")
 	}
-	callInfo := struct {
-	}{}
+	callInfo := struct{}{}
 	mock.lockList.Lock()
 	mock.calls.List = append(mock.calls.List, callInfo)
 	mock.lockList.Unlock()
@@ -1418,10 +1467,8 @@ func (mock *GatewayRepositoryMock) List() ([]*models.Gateway, error) {
 // Check the length with:
 //
 //	len(mockedGatewayRepository.ListCalls())
-func (mock *GatewayRepositoryMock) ListCalls() []struct {
-} {
-	var calls []struct {
-	}
+func (mock *GatewayRepositoryMock) ListCalls() []struct{} {
+	var calls []struct{}
 	mock.lockList.RLock()
 	calls = mock.calls.List
 	mock.lockList.RUnlock()

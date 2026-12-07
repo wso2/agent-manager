@@ -586,6 +586,12 @@ func (s *PlatformGatewayService) DeleteGateway(gatewayID, ouID string) error {
 // VerifyToken checks the token against an active database row before using any
 // cached gateway metadata. The caller's context cancels the active token lookup.
 func (s *PlatformGatewayService) VerifyToken(ctx context.Context, plainToken string) (*models.PlatformGateway, error) {
+	gateway, _, err := s.VerifyTokenWithID(ctx, plainToken)
+	return gateway, err
+}
+
+// VerifyTokenWithID also returns the ID of the token that authenticated the connection.
+func (s *PlatformGatewayService) VerifyTokenWithID(ctx context.Context, plainToken string) (*models.PlatformGateway, uuid.UUID, error) {
 	start := time.Now()
 	defer func() {
 		slog.Debug("token verification completed", "duration_ms", time.Since(start).Milliseconds())
@@ -593,7 +599,7 @@ func (s *PlatformGatewayService) VerifyToken(ctx context.Context, plainToken str
 
 	if plainToken == "" {
 		slog.Warn("token verification failed: empty token")
-		return nil, errors.New("token is required")
+		return nil, uuid.Nil, errors.New("token is required")
 	}
 
 	// Step 1: Extract UUID prefix from token (format: UUID-random)
@@ -601,7 +607,7 @@ func (s *PlatformGatewayService) VerifyToken(ctx context.Context, plainToken str
 	parts := strings.SplitN(plainToken, "-", 6) // UUID has 5 dashes, so split into 6 parts
 	if len(parts) < 6 {
 		slog.Warn("token verification failed: invalid token format")
-		return nil, errors.New("invalid token")
+		return nil, uuid.Nil, errors.New("invalid token")
 	}
 
 	// Reconstruct UUID prefix (first 5 parts joined with dashes)
@@ -610,35 +616,35 @@ func (s *PlatformGatewayService) VerifyToken(ctx context.Context, plainToken str
 	// Validate UUID format
 	if _, err := uuid.Parse(tokenPrefix); err != nil {
 		slog.Warn("token verification failed: invalid UUID prefix")
-		return nil, errors.New("invalid token")
+		return nil, uuid.Nil, errors.New("invalid token")
 	}
 
 	token, err := s.lookupTokenForVerification(ctx, tokenPrefix)
 	if err != nil {
-		return nil, err
+		return nil, uuid.Nil, err
 	}
 
 	if !verifyToken(plainToken, token.TokenHash, token.Salt) {
 		slog.Warn("token verification failed: hash mismatch", "tokenPrefix", tokenPrefix)
-		return nil, errors.New("invalid token")
+		return nil, uuid.Nil, errors.New("invalid token")
 	}
 
 	if gateway, found := s.tokenCache.GetGateway(token.GatewayUUID); found {
-		return gateway, nil
+		return gateway, token.UUID, nil
 	}
 
 	gateway, err := s.gatewayRepo.GetByUUID(token.GatewayUUID.String())
 	if err != nil {
 		slog.Error("failed to get gateway for valid token", "gatewayUUID", token.GatewayUUID, "error", err)
-		return nil, fmt.Errorf("failed to get gateway: %w", err)
+		return nil, uuid.Nil, fmt.Errorf("failed to get gateway: %w", err)
 	}
 	if gateway == nil {
-		return nil, utils.ErrGatewayNotFound
+		return nil, uuid.Nil, utils.ErrGatewayNotFound
 	}
 
 	s.tokenCache.SetGateway(gateway)
 	slog.Debug("token verified", "tokenPrefix", tokenPrefix, "gatewayUUID", gateway.UUID)
-	return gateway, nil
+	return gateway, token.UUID, nil
 }
 
 // lookupTokenForVerification lets callers share lookup failures while preserving
