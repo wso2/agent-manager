@@ -194,7 +194,8 @@ describe("ViewLLMProvider", () => {
     hoisted.provider = { data: { ...provider, readOnly: true }, isLoading: false, error: null };
     renderPage();
     expect(screen.queryByText("From gateway")).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Edit LLM provider" })).not.toBeInTheDocument();
+    // Its description stays editable, on the edit page.
+    expect(screen.getByRole("button", { name: "Edit LLM provider" })).toBeInTheDocument();
     expect(screen.getByText(/^overview tab/).parentElement).toHaveAttribute("data-readonly", "true");
     const locked = [
       ["Connection", "connection tab prefix=[Bearer ]"],

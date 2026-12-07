@@ -107,7 +107,12 @@ function EditLLMProviderForm({
   const handleSubmit = useCallback(
     async (e: React.FormEvent) => {
       e.preventDefault();
-      const result = editLLMProviderSchema.safeParse(formData);
+      // A gateway's provider keeps the name the gateway gave it, which this form's rules may
+      // not accept.
+      const schema = provider.readOnly
+        ? editLLMProviderSchema.omit({ name: true })
+        : editLLMProviderSchema;
+      const result = schema.safeParse(formData);
       if (!result.success) {
         const fieldErrors: Partial<Record<keyof EditLLMProviderFormValues, string>> = {};
         result.error.issues.forEach((issue) => {
@@ -128,7 +133,7 @@ function EditLLMProviderForm({
           params: { orgName: orgId, providerId },
           body: {
             ...provider,
-            name: formData.name.trim(),
+            name: provider.readOnly ? provider.name : formData.name.trim(),
             description: formData.description?.trim() || undefined,
           },
         });
@@ -200,7 +205,7 @@ function EditLLMProviderForm({
                 placeholder="Optional description"
                 error={Boolean(errors.description)}
                 helperText={errors.description}
-                disabled={isUpdating || provider.readOnly}
+                disabled={isUpdating}
               />
             </Grid>
           </Grid>
@@ -215,16 +220,14 @@ function EditLLMProviderForm({
           >
             Cancel
           </Button>
-          {!provider.readOnly && (
-            <Button
-              type="submit"
-              variant="contained"
-              color="primary"
-              disabled={isUpdating}
-            >
-              {isUpdating ? "Saving..." : "Save"}
-            </Button>
-          )}
+          <Button
+            type="submit"
+            variant="contained"
+            color="primary"
+            disabled={isUpdating}
+          >
+            {isUpdating ? "Saving..." : "Save"}
+          </Button>
         </Box>
       </Stack>
     </form>

@@ -30,6 +30,6 @@ export const GATEWAY_MANAGED_MESSAGES = {
   guardrails:
     "Guardrails are managed by the gateway that created this provider and are read-only here.",
   provider:
-    "This provider is managed by the gateway that created it and is read-only here. You can still create API keys for it.",
+    "This provider is managed by the gateway that created it. You can edit its description and create API keys for it here.",
   deleteHint: "Remove it from the gateway that created it first.",
 } as const;

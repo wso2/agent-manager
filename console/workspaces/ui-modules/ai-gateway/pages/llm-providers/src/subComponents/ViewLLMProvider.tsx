@@ -170,7 +170,7 @@ export const ViewLLMProvider: React.FC = () => {
           : undefined
       }
       actions={
-        providerData && canWrite && !providerData.readOnly ? (
+        providerData && canWrite ? (
           <Button
             variant="outlined"
             size="small"
