@@ -27,7 +27,7 @@ import type {
 } from "@agent-management-platform/types";
 import {
   MCPProxySubscriptionPlansTab,
-  deprecatedBlockingSave,
+  isAvailable,
   planOptions,
   samePlans,
   shortDate,
@@ -102,7 +102,7 @@ const renderTab = (p: MCPProxy, onSave = vi.fn()) =>
   );
 
 describe("plan helpers", () => {
-  it("offers active plans, and keeps offered ones whatever their status", () => {
+  it("offers active plans, and keeps selected ones whatever their status", () => {
     const plans = [
       plan("gold", "Gold"),
       plan("old", "Old", { status: "INACTIVE" }),
@@ -111,7 +111,7 @@ describe("plan helpers", () => {
     expect(planOptions(plans, ["kept", "gone"]).map((o) => o.id)).toEqual(["gold", "kept", "gone"]);
   });
 
-  it("leaves out a deprecated plan unless the proxy already offers it", () => {
+  it("leaves out a deprecated plan unless it is selected", () => {
     const plans = [
       plan("gold", "Gold"),
       plan("retired", "Retired", { deprecated: true }),
@@ -122,16 +122,20 @@ describe("plan helpers", () => {
     expect(options.find((o) => o.id === "offered")?.deprecated).toBe(true);
   });
 
-  it("a deprecated plan blocks only a changed selection", () => {
-    const options = planOptions(
-      [plan("gold", "Gold"), plan("retired", "Retired", { deprecated: true })],
-      ["retired"],
-    );
-    expect(deprecatedBlockingSave(["retired"], ["retired"], options)).toEqual([]);
-    expect(deprecatedBlockingSave(["retired", "gold"], ["retired"], options).map((o) => o.id)).toEqual([
+  it("drops a deprecated or inactive plan once it is unticked, and only active plans are available", () => {
+    const plans = [
+      plan("gold", "Gold"),
+      plan("retired", "Retired", { deprecated: true }),
+      plan("old", "Old", { status: "INACTIVE" }),
+    ];
+    expect(planOptions(plans, ["retired", "old"]).map((o) => o.id)).toEqual([
+      "gold",
       "retired",
+      "old",
     ]);
-    expect(deprecatedBlockingSave(["gold"], ["retired"], options)).toEqual([]);
+    expect(planOptions(plans, []).map((o) => o.id)).toEqual(["gold"]);
+    const [gold, retired, old] = planOptions(plans, ["retired", "old"]);
+    expect([gold, retired, old].map(isAvailable)).toEqual([true, false, false]);
   });
 
   it("compares and toggles plans", () => {
@@ -171,31 +175,36 @@ describe("MCPProxySubscriptionPlansTab", () => {
     expect(within(silver).queryByText(/Expires/)).not.toBeInTheDocument();
   });
 
-  it("marks an offered deprecated plan, which can still be unticked", () => {
+  it("marks an offered deprecated plan with a status chip; unticked, it leaves the list", () => {
     state.plans = [...state.plans, plan("retired", "Retired", { deprecated: true })];
     renderTab(proxy(["retired"], allPolicies));
     const retired = screen.getByRole("checkbox", { name: "Retired" });
     expect(retired).toHaveAttribute("aria-checked", "true");
-    expect(within(retired).getByText("Deprecated")).toBeInTheDocument();
+    const chip = within(retired).getByText("Deprecated").closest(".MuiChip-root") as HTMLElement;
+    expect(chip).toHaveClass("MuiChip-colorWarning");
+    expect(chip.querySelector("svg")).not.toBeNull();
     fireEvent.click(retired);
-    expect(retired).toHaveAttribute("aria-checked", "false");
+    expect(screen.queryByRole("checkbox", { name: "Retired" })).not.toBeInTheDocument();
   });
 
-  it("won't save another plan beside an offered deprecated one until it is removed", () => {
+  it("saves another plan beside an offered deprecated one, which leaves the list once unticked", () => {
     state.plans = [...state.plans, plan("retired", "Retired", { deprecated: true })];
     const onSave = vi.fn().mockResolvedValue(undefined);
     renderTab(proxy(["retired"], allPolicies), onSave);
     const save = screen.getByRole("button", { name: "Save" });
+    const retired = screen.getByRole("checkbox", { name: /Retired/ });
+    expect(retired).toHaveAttribute("aria-checked", "true");
+    expect(retired).toHaveTextContent("Deprecated");
 
     fireEvent.click(screen.getByRole("checkbox", { name: "Gold" }));
     const dialog = screen.queryByRole("dialog");
     if (dialog) fireEvent.click(within(dialog).getByRole("button", { name: /skip/i }));
-    expect(save).toBeDisabled();
-    expect(screen.getByText(/"Retired" is deprecated\. Remove it to save/)).toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole("checkbox", { name: "Retired" }));
     expect(save).toBeEnabled();
-    expect(screen.queryByText(/is deprecated\. Remove it/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/is deprecated/)).not.toBeInTheDocument();
+
+    // Unticked, it leaves the list: a deprecated plan can't be offered anew.
+    fireEvent.click(retired);
+    expect(screen.queryByRole("checkbox", { name: /Retired/ })).not.toBeInTheDocument();
   });
 
   it("doesn't warn while attaching is off, even when an offered plan's policies are missing", () => {
@@ -278,19 +287,13 @@ describe("MCPProxySubscriptionPlansTab", () => {
     expect(within(paused).getByText("Inactive")).toBeInTheDocument();
   });
 
-  it("names every deprecated plan that blocks a save", () => {
-    state.plans = [
-      ...state.plans,
-      plan("old-a", "Old A", { deprecated: true }),
-      plan("old-b", "Old B", { deprecated: true }),
-    ];
-    renderTab(proxy(["old-a", "old-b"], allPolicies));
-    fireEvent.click(screen.getByRole("checkbox", { name: "Gold" }));
-    const dialog = screen.queryByRole("dialog");
-    if (dialog) fireEvent.click(within(dialog).getByRole("button", { name: /skip/i }));
-    expect(
-      screen.getByText(/"Old A", "Old B" are deprecated\. Remove them to save/),
-    ).toBeInTheDocument();
+  it("marks an offered inactive plan Inactive; unticked, it leaves the list", () => {
+    state.plans = [...state.plans, plan("paused", "Paused", { status: "INACTIVE" })];
+    renderTab(proxy(["paused"], allPolicies));
+    const paused = screen.getByRole("checkbox", { name: "Paused" });
+    expect(within(paused).getByText("Inactive")).toBeInTheDocument();
+    fireEvent.click(paused);
+    expect(screen.queryByRole("checkbox", { name: "Paused" })).not.toBeInTheDocument();
   });
 
   it("checks on hover whether a name or description is cut short", () => {

@@ -37,6 +37,8 @@ const state = vi.hoisted(() => ({
   mutateAsync: vi.fn(),
   deprecate: vi.fn(),
   addConfirmation: vi.fn(),
+  // What GET of one plan reports as its usage, for the deprecate dialog.
+  usage: undefined as { mcpProxies: number } | undefined,
 }));
 
 vi.mock("@agent-management-platform/api-client", () => ({
@@ -51,6 +53,11 @@ vi.mock("@agent-management-platform/api-client", () => ({
   },
   useUpdateSubscriptionPlan: () => ({ mutateAsync: state.mutateAsync }),
   useDeprecateSubscriptionPlan: () => ({ mutate: state.deprecate }),
+  useGetSubscriptionPlan: (params: { planId?: string }) => ({
+    data: params.planId ? { usage: state.usage } : undefined,
+    isError: false,
+    isSuccess: Boolean(params.planId),
+  }),
 }));
 
 vi.mock("@agent-management-platform/feature-management", () => ({
@@ -162,6 +169,7 @@ beforeEach(() => {
   state.mutateAsync.mockReset();
   state.deprecate.mockReset();
   state.addConfirmation.mockReset();
+  state.usage = undefined;
 });
 
 describe("SubscriptionPlanTable: the list", () => {
@@ -347,7 +355,8 @@ describe("SubscriptionPlanTable: row actions", () => {
     ).toBeInTheDocument();
   });
 
-  it("deprecates a plan once its name is typed to confirm", () => {
+  it("deprecates a plan once its name is typed to confirm, saying how many MCP servers offer it", () => {
+    state.usage = { mcpProxies: 2 };
     renderTable();
     fireEvent.click(screen.getByRole("button", { name: "Deprecate Gold" }));
     expect(state.addConfirmation).toHaveBeenCalledTimes(1);
@@ -359,6 +368,9 @@ describe("SubscriptionPlanTable: row actions", () => {
       title: "Deprecate plan",
     });
     expect(confirmation.description).toContain('"Gold" stays for the subscriptions on it');
+    expect(confirmation.description).toContain(
+      "It is offered on 2 MCP servers, which keep it but can't offer it again once they remove it.",
+    );
     expect(state.deprecate).not.toHaveBeenCalled();
     confirmation.onConfirm();
     expect(state.deprecate).toHaveBeenCalledWith({

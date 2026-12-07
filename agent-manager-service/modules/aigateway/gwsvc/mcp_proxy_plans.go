@@ -35,9 +35,8 @@ const planStatusActive = "ACTIVE"
 // trimmed, without repeats, in the order given. A nil request is returned as nil, which on update keeps the
 // stored list; an empty list offers none.
 //   - Each added plan must exist in the organization, be active and not be deprecated.
-//   - A list sent back unchanged is kept as it is, even with a plan since deactivated or deprecated, so saving
-//     another part of the proxy works (also while the plans module is off).
-//   - A changed list can't keep a deprecated plan: it must be removed before the offer changes otherwise.
+//   - A plan the proxy already offers is kept, even one since deactivated or deprecated, whatever else the list
+//     changes: it can be removed, but not added back.
 //
 // Plans come from the module that owns them (subscription.plans/v1), so without it no plan can be added.
 func (s *MCPProxyService) offeredPlans(ctx context.Context, orgUUID string, requested *[]string, current []string) ([]string, error) {
@@ -78,16 +77,10 @@ func (s *MCPProxyService) offeredPlans(ctx context.Context, orgUUID string, requ
 	for _, p := range plans {
 		byHandle[p.Handle] = p
 	}
-	for _, h := range handles {
-		if p, found := byHandle[h]; found && p.Deprecated {
-			if slices.Contains(added, h) {
-				return nil, fmt.Errorf("%w: subscription plan %q is deprecated and can't be offered", httpx.ErrInvalidInput, h)
-			}
-			return nil, fmt.Errorf("%w: subscription plan %q is deprecated; remove it before changing the offered plans",
-				httpx.ErrInvalidInput, h)
-		}
-	}
 	for _, h := range added {
+		if p, found := byHandle[h]; found && p.Deprecated {
+			return nil, fmt.Errorf("%w: subscription plan %q is deprecated and can't be offered", httpx.ErrInvalidInput, h)
+		}
 		if p, found := byHandle[h]; !found || p.Status != planStatusActive {
 			return nil, fmt.Errorf("%w: subscription plan %q was not found or is not active", httpx.ErrInvalidInput, h)
 		}

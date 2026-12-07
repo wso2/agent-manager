@@ -136,7 +136,7 @@ func TestGatewayTakesPlansFromTheAIHub(t *testing.T) {
 		assert.Equal(t, http.StatusOK, code, string(body))
 	})
 
-	t.Run("a deprecated plan stays offered where it was, and can't be offered again", func(t *testing.T) {
+	t.Run("a deprecated plan stays offered where it was, beside other changes, and can't be offered again", func(t *testing.T) {
 		code, body := call(http.MethodDelete, plansPath+"/"+plan, nil)
 		require.Equal(t, http.StatusOK, code, string(body))
 		code, body = call(http.MethodGet, proxies+"/offers-"+suffix, nil)
@@ -152,10 +152,12 @@ func TestGatewayTakesPlansFromTheAIHub(t *testing.T) {
 		code, body = call(http.MethodPut, proxies+"/offers-"+suffix, proxy("offers-"+suffix, []string{plan}))
 		assert.Equal(t, http.StatusOK, code, "the same plans sent back save: "+string(body))
 		code, body = call(http.MethodPut, proxies+"/offers-"+suffix, proxy("offers-"+suffix, []string{plan, other}))
-		assert.Equal(t, http.StatusBadRequest, code, "another plan beside the deprecated one: "+string(body))
-		assert.Contains(t, string(body), "remove it before changing the offered plans")
+		assert.Equal(t, http.StatusOK, code, "another plan beside the deprecated one saves: "+string(body))
 		code, body = call(http.MethodPut, proxies+"/offers-"+suffix, proxy("offers-"+suffix, []string{other}))
-		assert.Equal(t, http.StatusOK, code, "once it is removed, the change saves: "+string(body))
+		assert.Equal(t, http.StatusOK, code, "removing the deprecated plan saves: "+string(body))
+		code, body = call(http.MethodPut, proxies+"/offers-"+suffix, proxy("offers-"+suffix, []string{other, plan}))
+		assert.Equal(t, http.StatusBadRequest, code, "once removed, it can't be offered again: "+string(body))
+		assert.Contains(t, string(body), "deprecated")
 		code, body = call(http.MethodDelete, proxies+"/offers-"+suffix, nil)
 		require.Equal(t, http.StatusNoContent, code, string(body))
 		assert.EqualValues(t, 0, usage(t)["mcpProxies"])

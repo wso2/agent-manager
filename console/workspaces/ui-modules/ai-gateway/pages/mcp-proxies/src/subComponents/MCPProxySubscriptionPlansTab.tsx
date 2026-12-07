@@ -37,7 +37,7 @@ import {
   Tooltip,
   Typography,
 } from "@wso2/oxygen-ui";
-import { Check, Layers, ShieldCheck } from "@wso2/oxygen-ui-icons-react";
+import { Check, Circle, Layers, ShieldCheck } from "@wso2/oxygen-ui-icons-react";
 import {
   extractServerErrorMessage,
   useListSubscriptionPlans,
@@ -66,19 +66,20 @@ export type PlanOption = {
   description?: string;
   expiryTime?: string;
   status?: SubscriptionPlan["status"];
-  /** A deprecated plan can't be offered again; one the proxy offers stays until unticked. */
+  /** A deprecated plan can't be offered anew; one the proxy offers stays, and can be unticked. */
   deprecated?: boolean;
   conditions?: SubscriptionPlan["conditions"];
 };
 
 /**
- * The cards: active plans that aren't deprecated, plus the plans the proxy already offers,
- * whatever their status.
+ * The cards: active plans that aren't deprecated, plus the selected plans whatever their status. A
+ * plan since deactivated or deprecated stays while it is selected; once unticked it leaves the
+ * list, as it can't be offered anew.
  */
-export function planOptions(plans: SubscriptionPlan[], offered: string[]): PlanOption[] {
+export function planOptions(plans: SubscriptionPlan[], selected: string[]): PlanOption[] {
   const byId = new Map(plans.map((p) => [p.id, p]));
   const options: PlanOption[] = plans
-    .filter((p) => (p.status === "ACTIVE" && !p.deprecated) || offered.includes(p.id))
+    .filter((p) => (p.status === "ACTIVE" && !p.deprecated) || selected.includes(p.id))
     .map((p) => ({
       id: p.id,
       displayName: p.displayName,
@@ -88,24 +89,15 @@ export function planOptions(plans: SubscriptionPlan[], offered: string[]): PlanO
       deprecated: p.deprecated,
       conditions: p.conditions,
     }));
-  for (const id of offered) {
+  for (const id of selected) {
     if (!byId.has(id)) options.push({ id, displayName: id });
   }
   return options;
 }
 
-/**
- * The deprecated plans that stop a save: a changed selection can't keep a deprecated plan (the
- * server refuses it), while the offered plans sent back unchanged may.
- */
-export function deprecatedBlockingSave(
-  selected: string[],
-  offered: string[],
-  options: PlanOption[],
-): PlanOption[] {
-  if (samePlans(selected, offered)) return [];
-  return options.filter((o) => o.deprecated && selected.includes(o.id));
-}
+/** Whether a plan can be offered anew: active and not deprecated. */
+export const isAvailable = (option: PlanOption): boolean =>
+  !option.deprecated && option.status === "ACTIVE";
 
 export function samePlans(a: string[], b: string[]): boolean {
   return a.length === b.length && a.every((id) => b.includes(id));
@@ -128,7 +120,7 @@ const CHECK_SIZE = 20;
 const NAME_LINE_HEIGHT = 28;
 
 /** The plan's name on one line; the whole name on hover, only when it is cut short. */
-function PlanName({ name }: { name: string }) {
+function PlanName({ name, unavailable }: { name: string; unavailable?: boolean }) {
   const [cut, setCut] = useState(false);
   return (
     <Tooltip describeChild disableHoverListener={!cut} title={name}>
@@ -138,7 +130,7 @@ function PlanName({ name }: { name: string }) {
         onMouseEnter={(e: MouseEvent<HTMLElement>) =>
           setCut(e.currentTarget.scrollWidth > e.currentTarget.clientWidth)
         }
-        sx={{ fontWeight: 600, minWidth: 0 }}
+        sx={{ color: unavailable ? "text.secondary" : undefined, fontWeight: 600, minWidth: 0 }}
       >
         {name}
       </Typography>
@@ -236,13 +228,20 @@ function PlanCard({
           <Box
             sx={{ alignItems: "center", display: "flex", gap: 1, minHeight: NAME_LINE_HEIGHT }}
           >
-            <PlanName name={option.displayName} />
-            {option.deprecated ? (
-              <Chip size="small" variant="outlined" label="Deprecated" sx={{ flexShrink: 0 }} />
-            ) : (
-              option.status === "INACTIVE" && (
-                <Chip size="small" variant="outlined" label="Inactive" sx={{ flexShrink: 0 }} />
-              )
+            <PlanName
+              name={option.displayName}
+              unavailable={option.deprecated || option.status === "INACTIVE"}
+            />
+            {/* A state: the status chip, with a dot in the Pending colour. */}
+            {(option.deprecated || option.status === "INACTIVE") && (
+              <Chip
+                color="warning"
+                icon={<Circle fill="currentColor" size={8} />}
+                label={option.deprecated ? "Deprecated" : "Inactive"}
+                size="small"
+                sx={{ flexShrink: 0 }}
+                variant="outlined"
+              />
             )}
           </Box>
           {option.expiryTime && (
@@ -354,7 +353,7 @@ export function MCPProxySubscriptionPlansTab({
     { orgName: canReadPlans ? orgName : undefined },
     { limit: 100 },
   );
-  const options = useMemo(() => planOptions(data?.list ?? [], offered), [data, offered]);
+  const options = useMemo(() => planOptions(data?.list ?? [], selected), [data, selected]);
   const byId = useMemo(() => new Map(options.map((o) => [o.id, o])), [options]);
   const plansOf = (ids: string[]) =>
     ids.flatMap((id) => byId.get(id) ?? []).map((o) => ({ conditions: o.conditions ?? [] }));
@@ -363,7 +362,6 @@ export function MCPProxySubscriptionPlansTab({
   const shown = editable ? options : options.filter((o) => offered.includes(o.id));
   const policiesChanged = endpoints !== savedEndpoints;
   const dirty = !samePlans(selected, offered) || policiesChanged;
-  const blocking = deprecatedBlockingSave(selected, offered, options);
   const missing = data ? missingPolicies(requiredPolicies(plansOf(selected)), endpoints) : [];
 
   const attachMissing = (policies: MCPProxyPolicy[]) =>
@@ -372,6 +370,8 @@ export function MCPProxySubscriptionPlansTab({
     );
 
   const toggle = (option: PlanOption) => {
+    // A plan since deactivated or deprecated can be unticked, never ticked anew.
+    if (!selected.includes(option.id) && !isAvailable(option)) return;
     const next = togglePlan(selected, option.id);
     setSelected(next);
     if (next.length < selected.length) return;
@@ -475,14 +475,6 @@ export function MCPProxySubscriptionPlansTab({
         </Grid>
       )}
 
-      {blocking.length > 0 && (
-        <Alert severity="error">
-          {blocking.length === 1
-            ? `"${blocking[0].displayName}" is deprecated. Remove it to save a change to the offered plans.`
-            : `${blocking.map((o) => `"${o.displayName}"`).join(", ")} are deprecated. ` +
-              "Remove them to save a change to the offered plans."}
-        </Alert>
-      )}
       {saveError && <Alert severity="error">{saveError}</Alert>}
       {editable && (
         <Stack direction="row" spacing={1.5} justifyContent="flex-end">
@@ -492,7 +484,7 @@ export function MCPProxySubscriptionPlansTab({
           <Button
             variant="contained"
             onClick={() => void save()}
-            disabled={!dirty || isSaving || blocking.length > 0}
+            disabled={!dirty || isSaving}
           >
             {isSaving ? "Saving..." : "Save"}
           </Button>

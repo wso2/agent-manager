@@ -47,7 +47,7 @@ status:                      # observed by the server, ignored on input
 - **In use.** A plan with subscriptions is in use: it keeps its name, conditions and expiry (`409 SUBSCRIPTION_PLAN_IN_USE`); its description and status (`ACTIVE`/`INACTIVE`) can still change, and are only saved here. Offering a plan on an MCP server doesn't put it in use. To change what subscribers get, make a new plan.
 - **No delete, only deprecate.** `DELETE /subscription-plans/{name}` (the console's **Deprecate**) is a soft delete, allowed in use or not, and answers with the deprecated plan. A deprecated plan stays, read only, for the subscriptions on it:
   - it can't be changed, its status included (`409 SUBSCRIPTION_PLAN_DEPRECATED`), and its handle can't be used again;
-  - it can't be offered on an MCP server. An MCP server that already offers it keeps it, but its plans can't change otherwise until it is removed (unticked); saving the server's other settings still works;
+  - it can't be offered on an MCP server anew. An MCP server that already offers it keeps it whatever else its plans change, until it is removed (unticked); once removed it can't be added back. The console's **Deprecate** dialog says how many MCP servers offer the plan;
   - it takes no new subscriptions, and no subscription can move onto it; the developer portal's delivery is refused with `409 SUBSCRIPTION_PLAN_DEPRECATED`, which it doesn't retry. Subscriptions already on it keep working and can still change;
   - gateways still get it, with its subscriptions, and pull it when they connect.
 - **Origin.** A plan made here has the origin `ai-control-plane`; one the developer portal copies in has the portal's name, `developer-portal` unless the module's `webhook_source_name` setting (`MODULE_AI_HUB_WEBHOOK_SOURCE_NAME`) names it. The portal can't create a plan with the handle of a plan made elsewhere (`409 SUBSCRIPTION_PLAN_ORIGIN_CONFLICT`).
@@ -68,7 +68,7 @@ status:                      # observed by the server, ignored on input
 ```
 
 1. **The plan.** Make it in the ACP, or in the developer portal, which copies it in by webhook (the portal plan's `refId` is the ACP plan's handle). A plan doesn't reach the gateways when it is made or changed: it reaches them with its first subscription.
-2. **The offer.** On the MCP server, tick the plans it offers. Only an active plan that isn't deprecated can be added; the tab marks an offered plan that has since been deactivated or deprecated.
+2. **The offer.** On the MCP server, tick the plans it offers. Only an active plan that isn't deprecated can be added. An offered plan since deactivated or deprecated stays ticked, marked with an **Inactive** or **Deprecated** status chip, and the offer can still change around it; once it is unticked it leaves the list.
 3. **The policies.** Attach `subscription-validation` v2 and `subscription-tool-ratelimit` v1 to every endpoint (the tab offers to when a plan is ticked), and save to deploy them.
 4. **The portal's MCP server.** Its `referenceId` is the ACP MCP proxy's handle, and it offers the same plans (by the portal plan's id). The portal lets only one MCP server use a `referenceId`.
 5. **Subscribe** in the portal. The portal sends `subscription.created` to the ACP with the key sealed; the ACP stores it (the key in the core's secret store) and sends its plan, then the subscription, to the gateways. A subscribed plan is in use. A subscription to a deprecated plan is refused.
@@ -103,7 +103,7 @@ MCP servers in Agent Manager are organization-level (**MCP Servers** in the cons
 
 ## The policy catalog
 
-The console lists an MCP server's policies from the policy hub, keeping those every gateway of the organization reports. The policy hub doesn't list `subscription-validation` or `subscription-tool-ratelimit` under MCP yet, so the console adds them, with their gateway version, while every gateway reports them. Once the policy hub lists them, its entries are used.
+The console lists every MCP policy the policy hub named by `CONSOLE_GUARDRAILS_CATALOG_URL` has, each saved at its major version. A policy every gateway of the organization runs at that major version can be added, and its settings are those of the minor version the gateways run. The others are listed with the reason they can't be added. The policy hub doesn't list `subscription-validation` or `subscription-tool-ratelimit` under MCP yet, so the console adds them, with their gateway version, while every gateway reports them. Once the policy hub lists them, its entries are used.
 
 ## What the gateways get
 

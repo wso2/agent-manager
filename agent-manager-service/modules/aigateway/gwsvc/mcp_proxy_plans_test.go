@@ -66,25 +66,29 @@ func TestOfferedPlans(t *testing.T) {
 		assert.Equal(t, []string{"old", "gold"}, got)
 	})
 
-	t.Run("a deprecated plan can't be added, and blocks other changes until it is removed", func(t *testing.T) {
+	t.Run("a deprecated plan can't be added; one already offered stays beside other changes", func(t *testing.T) {
 		_, err := svc.offeredPlans(ctx, "org", list("retired"), nil)
 		require.True(t, errors.Is(err, httpx.ErrInvalidInput), "deprecated plan: %v", err)
 		assert.Contains(t, err.Error(), "can't be offered")
 
 		got, err := svc.offeredPlans(ctx, "org", list("retired"), []string{"retired"})
-		require.NoError(t, err, "the same list sent back is kept, so other edits of the proxy save")
+		require.NoError(t, err, "the same list sent back is kept")
 		assert.Equal(t, []string{"retired"}, got)
 
-		_, err = svc.offeredPlans(ctx, "org", list("retired", "gold"), []string{"retired"})
-		require.True(t, errors.Is(err, httpx.ErrInvalidInput), "adding beside it: %v", err)
-		assert.Contains(t, err.Error(), "remove it before changing the offered plans")
+		got, err = svc.offeredPlans(ctx, "org", list("retired", "gold"), []string{"retired"})
+		require.NoError(t, err, "adding a plan beside it")
+		assert.Equal(t, []string{"retired", "gold"}, got)
 
-		_, err = svc.offeredPlans(ctx, "org", list("retired"), []string{"retired", "gold"})
-		require.True(t, errors.Is(err, httpx.ErrInvalidInput), "removing another plan while keeping it: %v", err)
+		got, err = svc.offeredPlans(ctx, "org", list("retired"), []string{"retired", "gold"})
+		require.NoError(t, err, "removing another plan while keeping it")
+		assert.Equal(t, []string{"retired"}, got)
 
 		got, err = svc.offeredPlans(ctx, "org", list("gold"), []string{"retired"})
 		require.NoError(t, err, "removing it is allowed")
 		assert.Equal(t, []string{"gold"}, got)
+
+		_, err = svc.offeredPlans(ctx, "org", list("gold", "retired"), []string{"gold"})
+		require.True(t, errors.Is(err, httpx.ErrInvalidInput), "adding it back once removed: %v", err)
 	})
 
 	t.Run("an inactive plan already offered stays beside other changes", func(t *testing.T) {

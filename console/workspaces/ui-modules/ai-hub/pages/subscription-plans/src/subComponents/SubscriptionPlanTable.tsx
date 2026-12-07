@@ -33,6 +33,7 @@ import { Archive, Pencil, ReceiptText, SearchX } from "@wso2/oxygen-ui-icons-rea
 import { generatePath, useLocation, useNavigate, useParams } from "react-router-dom";
 import {
   useDeprecateSubscriptionPlan,
+  useGetSubscriptionPlan,
   useListSubscriptionPlans,
   useUpdateSubscriptionPlan,
 } from "@agent-management-platform/api-client";
@@ -141,8 +142,16 @@ export function SubscriptionPlanTable({ createAction }: SubscriptionPlanTablePro
   };
 
   // Deprecating keeps the plan for the subscriptions on it, so it is allowed in use too; it can't
-  // be undone, so the name must be typed to confirm.
-  const confirmDeprecate = (plan: SubscriptionPlan) =>
+  // be undone, so the name must be typed to confirm. The plan's usage is read first, to say how
+  // many MCP servers offer it; without it the dialog still opens.
+  const [deprecating, setDeprecating] = useState<SubscriptionPlan | null>(null);
+  const deprecatingUsage = useGetSubscriptionPlan({ orgName: orgId, planId: deprecating?.id });
+  const confirmDeprecate = (plan: SubscriptionPlan) => setDeprecating(plan);
+  useEffect(() => {
+    if (!deprecating || (!deprecatingUsage.isSuccess && !deprecatingUsage.isError)) return;
+    const plan = deprecating;
+    const offers = deprecatingUsage.data?.usage?.mcpProxies ?? 0;
+    setDeprecating(null);
     addConfirmation({
       analytics: { action: "deprecate", entity: "subscription-plan" },
       confirmButtonColor: "error",
@@ -151,11 +160,24 @@ export function SubscriptionPlanTable({ createAction }: SubscriptionPlanTablePro
       confirmationText: plan.displayName,
       description:
         `"${plan.displayName}" stays for the subscriptions on it, which keep working, but it ` +
-        "can’t be edited, offered on an MCP server or subscribed to again. This can’t be undone.",
+        "can’t be edited, offered on an MCP server or subscribed to again. This can’t be undone." +
+        (offers > 0
+          ? ` It is offered on ${offers} MCP server${offers === 1 ? "" : "s"}, which keep it ` +
+            "but can't offer it again once they remove it."
+          : ""),
       onConfirm: () =>
         deprecatePlan.mutate({ displayName: plan.displayName, orgName: orgId, planId: plan.id }),
       title: "Deprecate plan",
     });
+  }, [
+    addConfirmation,
+    deprecatePlan,
+    deprecating,
+    deprecatingUsage.data,
+    deprecatingUsage.isError,
+    deprecatingUsage.isSuccess,
+    orgId,
+  ]);
 
   const editPath = (plan: SubscriptionPlan) =>
     generatePath(absoluteRouteMap.children.org.children.subscriptionPlans.children.edit.path, {
