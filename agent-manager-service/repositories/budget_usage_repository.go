@@ -18,6 +18,7 @@ package repositories
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"sort"
@@ -55,9 +56,9 @@ type BudgetUsageRepository interface {
 	Record(ctx context.Context, rows []models.BudgetUsage, onChange BudgetUsageChangeHook) error
 	// ForBudgets returns each limit's latest-period row of the organization's budgets with those IDs.
 	ForBudgets(ctx context.Context, ouID string, budgetIDs []uuid.UUID) ([]models.BudgetUsage, error)
-	// DeletePeriodsBefore deletes the budget's rows of periods that started before before, and
-	// returns how many went.
-	DeletePeriodsBefore(ctx context.Context, budgetID uuid.UUID, before time.Time) (int64, error)
+	// DeletePeriodsBefore deletes the rows the organization's budget has of periods that started
+	// before before, and returns how many went.
+	DeletePeriodsBefore(ctx context.Context, ouID string, budgetID uuid.UUID, before time.Time) (int64, error)
 }
 
 type budgetUsageRepository struct {
@@ -69,8 +70,14 @@ func NewBudgetUsageRepository(db *gorm.DB) BudgetUsageRepository {
 	return &budgetUsageRepository{db: db}
 }
 
-func (r *budgetUsageRepository) DeletePeriodsBefore(ctx context.Context, budgetID uuid.UUID, before time.Time) (int64, error) {
-	res := r.db.WithContext(ctx).Where("budget_id = ? AND period_start < ?", budgetID, before.UTC()).
+// errNoOrganization refuses a caller that has no tenant: missing identity is an error.
+var errNoOrganization = errors.New("organization is required")
+
+func (r *budgetUsageRepository) DeletePeriodsBefore(ctx context.Context, ouID string, budgetID uuid.UUID, before time.Time) (int64, error) {
+	if ouID == "" {
+		return 0, errNoOrganization
+	}
+	res := r.db.WithContext(ctx).Where("ou_id = ? AND budget_id = ? AND period_start < ?", ouID, budgetID, before.UTC()).
 		Delete(&models.BudgetUsage{})
 	if res.Error != nil {
 		return 0, fmt.Errorf("failed to delete old budget usage: %w", res.Error)

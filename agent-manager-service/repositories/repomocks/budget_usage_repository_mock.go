@@ -19,7 +19,7 @@ import (
 //
 //		// make and configure a mocked repositories.BudgetUsageRepository
 //		mockedBudgetUsageRepository := &BudgetUsageRepositoryMock{
-//			DeletePeriodsBeforeFunc: func(ctx context.Context, budgetID uuid.UUID, before time.Time) (int64, error) {
+//			DeletePeriodsBeforeFunc: func(ctx context.Context, ouID string, budgetID uuid.UUID, before time.Time) (int64, error) {
 //				panic("mock out the DeletePeriodsBefore method")
 //			},
 //			ForBudgetsFunc: func(ctx context.Context, ouID string, budgetIDs []uuid.UUID) ([]models.BudgetUsage, error) {
@@ -36,7 +36,7 @@ import (
 //	}
 type BudgetUsageRepositoryMock struct {
 	// DeletePeriodsBeforeFunc mocks the DeletePeriodsBefore method.
-	DeletePeriodsBeforeFunc func(ctx context.Context, budgetID uuid.UUID, before time.Time) (int64, error)
+	DeletePeriodsBeforeFunc func(ctx context.Context, ouID string, budgetID uuid.UUID, before time.Time) (int64, error)
 
 	// ForBudgetsFunc mocks the ForBudgets method.
 	ForBudgetsFunc func(ctx context.Context, ouID string, budgetIDs []uuid.UUID) ([]models.BudgetUsage, error)
@@ -50,6 +50,8 @@ type BudgetUsageRepositoryMock struct {
 		DeletePeriodsBefore []struct {
 			// Ctx is the ctx argument value.
 			Ctx context.Context
+			// OuID is the ouID argument value.
+			OuID string
 			// BudgetID is the budgetID argument value.
 			BudgetID uuid.UUID
 			// Before is the before argument value.
@@ -80,23 +82,25 @@ type BudgetUsageRepositoryMock struct {
 }
 
 // DeletePeriodsBefore calls DeletePeriodsBeforeFunc.
-func (mock *BudgetUsageRepositoryMock) DeletePeriodsBefore(ctx context.Context, budgetID uuid.UUID, before time.Time) (int64, error) {
+func (mock *BudgetUsageRepositoryMock) DeletePeriodsBefore(ctx context.Context, ouID string, budgetID uuid.UUID, before time.Time) (int64, error) {
 	if mock.DeletePeriodsBeforeFunc == nil {
 		panic("BudgetUsageRepositoryMock.DeletePeriodsBeforeFunc: method is nil but BudgetUsageRepository.DeletePeriodsBefore was just called")
 	}
 	callInfo := struct {
 		Ctx      context.Context
+		OuID     string
 		BudgetID uuid.UUID
 		Before   time.Time
 	}{
 		Ctx:      ctx,
+		OuID:     ouID,
 		BudgetID: budgetID,
 		Before:   before,
 	}
 	mock.lockDeletePeriodsBefore.Lock()
 	mock.calls.DeletePeriodsBefore = append(mock.calls.DeletePeriodsBefore, callInfo)
 	mock.lockDeletePeriodsBefore.Unlock()
-	return mock.DeletePeriodsBeforeFunc(ctx, budgetID, before)
+	return mock.DeletePeriodsBeforeFunc(ctx, ouID, budgetID, before)
 }
 
 // DeletePeriodsBeforeCalls gets all the calls that were made to DeletePeriodsBefore.
@@ -105,11 +109,13 @@ func (mock *BudgetUsageRepositoryMock) DeletePeriodsBefore(ctx context.Context, 
 //	len(mockedBudgetUsageRepository.DeletePeriodsBeforeCalls())
 func (mock *BudgetUsageRepositoryMock) DeletePeriodsBeforeCalls() []struct {
 	Ctx      context.Context
+	OuID     string
 	BudgetID uuid.UUID
 	Before   time.Time
 } {
 	var calls []struct {
 		Ctx      context.Context
+		OuID     string
 		BudgetID uuid.UUID
 		Before   time.Time
 	}
