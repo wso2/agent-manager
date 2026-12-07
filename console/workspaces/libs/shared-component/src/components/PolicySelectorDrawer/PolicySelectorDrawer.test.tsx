@@ -171,6 +171,21 @@ describe("PolicySelectorDrawer", () => {
     expect(screen.queryByText("* Pattern")).not.toBeInTheDocument();
   });
 
+  it("shows a policy that can't be added disabled, with the reason", () => {
+    renderDrawer({
+      getPolicyUnavailableReason: (p) =>
+        p.name === "pii-masking" ? "Not every gateway of the organization runs this policy." : undefined,
+    });
+    expect(screen.getByText("Not every gateway of the organization runs this policy.")).toBeInTheDocument();
+    fireEvent.click(screen.getByText("PII Masking"));
+    expect(screen.queryByText("* Pattern")).not.toBeInTheDocument();
+  });
+
+  it("shows no reason for a policy that is already added", () => {
+    renderDrawer({ disabledPolicyNames: ["pii-masking"], getPolicyUnavailableReason: () => "gone" });
+    expect(screen.getAllByText("gone")).toHaveLength(1);
+  });
+
   it("filters by name and description and shows the empty search state", () => {
     renderDrawer({ searchPlaceholder: "Find" });
     const search = screen.getByPlaceholderText("Find");
