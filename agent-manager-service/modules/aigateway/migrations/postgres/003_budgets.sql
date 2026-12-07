@@ -31,11 +31,10 @@ CREATE TABLE mod_ai_gateway_budget_usage (
     org_id UUID NOT NULL,
     budget_usage JSONB NOT NULL,
     period_start TIMESTAMPTZ NOT NULL,
-    source VARCHAR(64) NOT NULL,
     spent VARCHAR(32) NOT NULL,
     unpriced_requests BIGINT NOT NULL,
     updated_at TIMESTAMPTZ NOT NULL,
-    CONSTRAINT pk_mod_ai_gateway_budget_usage PRIMARY KEY (budget_id, budget_usage_id, period_start, source),
+    CONSTRAINT pk_mod_ai_gateway_budget_usage PRIMARY KEY (budget_id, budget_usage_id, period_start),
     CONSTRAINT fk_mod_ai_gateway_budget_usage_org_id_budget_id FOREIGN KEY (org_id, budget_id) REFERENCES mod_ai_gateway_budgets (org_id, id) ON DELETE CASCADE
 );
 CREATE INDEX idx_mod_ai_gateway_budget_usage_org_id_budget_id_period_start ON mod_ai_gateway_budget_usage (org_id, budget_id, period_start);
@@ -44,12 +43,11 @@ CREATE TABLE mod_ai_gateway_cost_usage (
     org_id UUID NOT NULL,
     month TIMESTAMPTZ NOT NULL,
     cost_key UUID NOT NULL,
-    source VARCHAR(64) NOT NULL,
     dimensions JSONB NOT NULL,
     cost VARCHAR(32) NOT NULL,
     missing_price_requests BIGINT NOT NULL,
     usage_unavailable_requests BIGINT NOT NULL,
     updated_at TIMESTAMPTZ NOT NULL,
-    CONSTRAINT pk_mod_ai_gateway_cost_usage PRIMARY KEY (org_id, month, cost_key, source)
+    CONSTRAINT pk_mod_ai_gateway_cost_usage PRIMARY KEY (org_id, month, cost_key)
 );
 CREATE INDEX idx_mod_ai_gateway_cost_usage_month ON mod_ai_gateway_cost_usage (month);

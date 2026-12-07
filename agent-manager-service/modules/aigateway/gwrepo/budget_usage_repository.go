@@ -18,8 +18,8 @@ package gwrepo
 
 import (
 	"context"
+	"errors"
 	"fmt"
-	"math/big"
 	"slices"
 	"sort"
 	"time"
@@ -39,19 +39,17 @@ import (
 //go:generate moq -rm -fmt goimports -skip-ensure -pkg gwrepomocks -out gwrepomocks/budget_usage_repository_mock.go . BudgetUsageRepository:BudgetUsageRepositoryMock
 type BudgetUsageRepository interface {
 	// Record merges a gateway's reports into their usages' rows, all in one
-	// transaction: each period and source has its own row, and the same period and
-	// source keeps the higher totals (each gateway reports its counter's total; one may
-	// lag). The budgets written are locked until the transaction ends, so writes of one
-	// budget follow each other. warn gets each usage that changed, with the spend it held
-	// before (0 for none) and the row with the spend after, both summed over the usage's
-	// sources, and returns the warnings that change crosses; Record calls publish for each
-	// in the same transaction, so a warning's event commits with the spend that crossed
-	// it, and a failed publish leaves the spend unwritten, to be reported again. A usage's
-	// spend rises from one value to a higher one in one write, so a threshold is crossed
-	// by exactly one write.
+	// transaction: each period has its own row, and the same period keeps the higher
+	// totals (each gateway reports the counter's total; one may lag). The budgets written
+	// are locked until the transaction ends, so writes of one budget follow each other.
+	// warn gets each row that changed, with the spend it held before (0 for none), and
+	// returns the warnings that change crosses; Record calls publish for each in the same
+	// transaction, so a warning's event commits with the spend that crossed it, and a
+	// failed publish leaves the spend unwritten, to be reported again. A total is raised
+	// from one value to a higher one only once, so a threshold is crossed by exactly one
+	// write.
 	Record(ctx context.Context, rows []gwmodels.BudgetUsage, warn WarnFunc, publish WarningPublisher) error
-	// ForBudget returns the usages of the organization's budget: each in its latest period,
-	// with its spend and unpriced count summed over its sources.
+	// ForBudget returns the usages of the organization's budget, each in its latest period.
 	ForBudget(ctx context.Context, orgID string, budgetID uuid.UUID) ([]gwmodels.BudgetUsage, error)
 	// ForBudgets returns the usages of the organization's budgets with those IDs, as ForBudget.
 	ForBudgets(ctx context.Context, ouID string, budgetIDs []uuid.UUID) ([]gwmodels.BudgetUsage, error)
@@ -60,13 +58,15 @@ type BudgetUsageRepository interface {
 	DeletePeriodsBefore(ctx context.Context, orgID string, budgetID uuid.UUID, before time.Time) (int64, error)
 }
 
-// WarnFunc returns the warnings a changed usage calls for: before is the spend it held
-// until this write (a decimal string, "0" for none), after is the row written with the
-// usage's spend after the write in Spent and UnpricedRequests, summed over its sources.
+// WarnFunc returns the warnings a changed usage calls for: before is the spend it
+// held until this write (a decimal string, "0" for none), after is the stored row.
 type WarnFunc func(before string, after gwmodels.BudgetUsage) []notifyv1.Notification
 
 // WarningPublisher sends a warning inside tx.
 type WarningPublisher func(ctx context.Context, tx *gorm.DB, n notifyv1.Notification) error
+
+// errNoOrganization refuses a caller that has no tenant: missing identity is an error.
+var errNoOrganization = errors.New("organization is required")
 
 type budgetUsageRepository struct {
 	db *gorm.DB
@@ -80,10 +80,13 @@ func NewBudgetUsageRepository(db *gorm.DB) BudgetUsageRepository {
 func (r *budgetUsageRepository) DeletePeriodsBefore(ctx context.Context, orgID string, budgetID uuid.UUID,
 	before time.Time,
 ) (int64, error) {
+	if orgID == "" {
+		return 0, errNoOrganization
+	}
 	var deleted int64
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		// Under the budget's lock, as a write of its usage is, so that no row a write has read
-		// and is adding up goes in between.
+		// Under the budget's lock, as a write of its usage is, so that no row a write has
+		// read goes in between.
 		if _, err := dbx.LockRows(tx, budgetRow{}.TableName(), "updated_at", "id = ? AND org_id = ?", budgetID, orgID); err != nil {
 			return fmt.Errorf("failed to lock a budget for cleanup: %w", err)
 		}
@@ -117,10 +120,7 @@ func (r *budgetUsageRepository) Record(ctx context.Context, rows []gwmodels.Budg
 		if a.BudgetUsageID != b.BudgetUsageID {
 			return a.BudgetUsageID.String() < b.BudgetUsageID.String()
 		}
-		if !a.PeriodStart.Equal(b.PeriodStart) {
-			return a.PeriodStart.Before(b.PeriodStart)
-		}
-		return a.Source < b.Source
+		return a.PeriodStart.Before(b.PeriodStart)
 	})
 	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		held, err := lockBudgets(tx, batch)
@@ -145,8 +145,8 @@ func (r *budgetUsageRepository) Record(ctx context.Context, rows []gwmodels.Budg
 	})
 }
 
-// usageChange is a usage a write changed: the row written with the usage's spend after it, and
-// the spend it held before.
+// usageChange is a usage row a write changed: the stored row, and the spend it held
+// before.
 type usageChange struct {
 	before string
 	after  gwmodels.BudgetUsage
@@ -161,85 +161,15 @@ const usageBatchSize = 200
 type usageRowKey struct {
 	budget, usage uuid.UUID
 	period        int64
-	source        string
 }
 
 func usageRowKeyOf(u gwmodels.BudgetUsage) usageRowKey {
-	return usageRowKey{u.BudgetID, u.BudgetUsageID, u.PeriodStart.UTC().UnixMicro(), u.Source}
-}
-
-// groupKey is one usage in one period, whatever the source: what a spend is the sum of.
-type groupKey struct {
-	budget, usage uuid.UUID
-	period        int64
-}
-
-func groupKeyOf(u gwmodels.BudgetUsage) groupKey {
-	return groupKey{u.BudgetID, u.BudgetUsageID, u.PeriodStart.UTC().UnixMicro()}
-}
-
-// spendSums tracks each usage's spend in each period as the sum of what its sources reported,
-// as the rows stand in the transaction.
-type spendSums map[groupKey]map[string]gwmodels.BudgetUsage
-
-func newSpendSums(stored map[usageRowKey]gwmodels.BudgetUsage) spendSums {
-	s := spendSums{}
-	for _, row := range stored {
-		s.record(row)
-	}
-	return s
-}
-
-func (s spendSums) record(row gwmodels.BudgetUsage) {
-	g := groupKeyOf(row)
-	if s[g] == nil {
-		s[g] = map[string]gwmodels.BudgetUsage{}
-	}
-	s[g][row.Source] = row
-}
-
-// set puts a row's totals in and returns the usage's spend before, and the row with the usage's
-// spend after, in Spent and UnpricedRequests.
-func (s spendSums) set(row gwmodels.BudgetUsage) (string, gwmodels.BudgetUsage) {
-	g := groupKeyOf(row)
-	before := sumOf(s[g])
-	s.record(row)
-	after := row
-	after.Spent, after.UnpricedRequests = sumOf(s[g]), unpricedOf(s[g])
-	return before, after
-}
-
-// sumOf is the spend of rows that are sources of one usage and period: the total of one source
-// as it was reported, the exact sum of several.
-func sumOf(rows map[string]gwmodels.BudgetUsage) string {
-	switch len(rows) {
-	case 0:
-		return newRowSpent
-	case 1:
-		for _, r := range rows {
-			return r.Spent
-		}
-	}
-	total := new(big.Rat)
-	for _, r := range rows {
-		if v, ok := new(big.Rat).SetString(r.Spent); ok {
-			total.Add(total, v)
-		}
-	}
-	return gwutil.CanonicalDecimal(total)
-}
-
-func unpricedOf(rows map[string]gwmodels.BudgetUsage) int64 {
-	var n int64
-	for _, r := range rows {
-		n += r.UnpricedRequests
-	}
-	return n
+	return usageRowKey{u.BudgetID, u.BudgetUsageID, u.PeriodStart.UTC().UnixMicro()}
 }
 
 // lockBudgets holds the budgets a batch writes until the transaction ends, one at a time in key
-// order, so that writes of one budget follow each other and each sees what the last one wrote: a
-// threshold is crossed by exactly one of them. It returns the rows whose budget it holds: one of a
+// order, so that writes of one budget follow each other and each sees what the last one wrote.
+// It returns the rows whose budget it holds: one of a
 // budget that is gone, or is not in the row's organization, is left out.
 func lockBudgets(tx *gorm.DB, batch []gwmodels.BudgetUsage) ([]gwmodels.BudgetUsage, error) {
 	type owned struct {
@@ -277,7 +207,6 @@ func writeUsageBatch(tx *gorm.DB, batch []gwmodels.BudgetUsage) ([]usageChange, 
 	if err != nil {
 		return nil, err
 	}
-	sums := newSpendSums(stored)
 	var inserts []gwmodels.BudgetUsage
 	type update struct{ current, merged gwmodels.BudgetUsage }
 	var updates []update
@@ -300,8 +229,7 @@ func writeUsageBatch(tx *gorm.DB, batch []gwmodels.BudgetUsage) ([]usageChange, 
 		}
 		if inserted {
 			for _, u := range chunk {
-				before, after := sums.set(u)
-				changed = append(changed, usageChange{before: before, after: after})
+				changed = append(changed, usageChange{before: newRowSpent, after: u})
 			}
 			continue
 		}
@@ -313,18 +241,15 @@ func writeUsageBatch(tx *gorm.DB, batch []gwmodels.BudgetUsage) ([]usageChange, 
 				return nil, err
 			}
 			if inserted {
-				before, after := sums.set(row)
-				changed = append(changed, usageChange{before: before, after: after})
+				changed = append(changed, usageChange{before: newRowSpent, after: row})
 				continue
 			}
-			current, merged, ok, err := mergeUsageRetrying(tx, u)
+			before, merged, ok, err := mergeUsageRetrying(tx, u)
 			if err != nil {
 				return nil, err
 			}
 			if ok {
-				sums.set(current)
-				before, after := sums.set(merged)
-				changed = append(changed, usageChange{before: before, after: after})
+				changed = append(changed, usageChange{before: before, after: merged})
 			}
 		}
 	}
@@ -334,18 +259,15 @@ func writeUsageBatch(tx *gorm.DB, batch []gwmodels.BudgetUsage) ([]usageChange, 
 			return nil, err
 		}
 		if ok {
-			before, after := sums.set(up.merged)
-			changed = append(changed, usageChange{before: before, after: after})
+			changed = append(changed, usageChange{before: up.current.Spent, after: up.merged})
 			continue
 		}
-		current, merged, ok, err := mergeUsageRetrying(tx, up.merged)
+		before, merged, ok, err := mergeUsageRetrying(tx, up.merged)
 		if err != nil {
 			return nil, err
 		}
 		if ok {
-			sums.set(current)
-			before, after := sums.set(merged)
-			changed = append(changed, usageChange{before: before, after: after})
+			changed = append(changed, usageChange{before: before, after: merged})
 		}
 	}
 	return changed, nil
@@ -396,8 +318,8 @@ func storedUsage(tx *gorm.DB, batch []gwmodels.BudgetUsage) (map[usageRowKey]gwm
 // writer changed it in between.
 func updateUsageIf(tx *gorm.DB, current, merged gwmodels.BudgetUsage) (bool, error) {
 	res := tx.Model(&gwmodels.BudgetUsage{}).
-		Where("budget_id = ? AND budget_usage_id = ? AND period_start = ? AND source = ? AND spent = ? AND unpriced_requests = ?",
-			current.BudgetID, current.BudgetUsageID, current.PeriodStart, current.Source, current.Spent, current.UnpricedRequests).
+		Where("budget_id = ? AND budget_usage_id = ? AND period_start = ? AND spent = ? AND unpriced_requests = ?",
+			current.BudgetID, current.BudgetUsageID, current.PeriodStart, current.Spent, current.UnpricedRequests).
 		Updates(map[string]any{
 			"budget_usage":      dbx.JSON(merged.Usage),
 			"spent":             merged.Spent,
@@ -408,26 +330,26 @@ func updateUsageIf(tx *gorm.DB, current, merged gwmodels.BudgetUsage) (bool, err
 }
 
 // mergeUsageRetrying reads a row another writer just changed and merges the report into
-// it, a few times; false when the stored row is already as high. It returns the row as it
-// was read and the row as stored after the write.
-func mergeUsageRetrying(tx *gorm.DB, report gwmodels.BudgetUsage) (gwmodels.BudgetUsage, gwmodels.BudgetUsage, bool, error) {
+// it, a few times; false when the stored row is already as high. It returns the total
+// the write replaced and the row as stored.
+func mergeUsageRetrying(tx *gorm.DB, report gwmodels.BudgetUsage) (string, gwmodels.BudgetUsage, bool, error) {
 	for range 5 {
 		var current gwmodels.BudgetUsage
-		err := tx.Where("budget_id = ? AND budget_usage_id = ? AND period_start = ? AND source = ?",
-			report.BudgetID, report.BudgetUsageID, report.PeriodStart, report.Source).Take(&current).Error
+		err := tx.Where("budget_id = ? AND budget_usage_id = ? AND period_start = ?",
+			report.BudgetID, report.BudgetUsageID, report.PeriodStart).Take(&current).Error
 		if err != nil {
-			return report, report, false, err
+			return "", report, false, err
 		}
 		merged, changed := mergeUsage(current, report)
 		if !changed {
-			return current, current, false, nil
+			return current.Spent, current, false, nil
 		}
 		ok, err := updateUsageIf(tx, current, merged)
 		if err != nil || ok {
-			return current, merged, ok, err
+			return current.Spent, merged, ok, err
 		}
 	}
-	return report, report, false, fmt.Errorf("budget usage %s/%s kept changing while it was written", report.BudgetID, report.BudgetUsageID)
+	return "", report, false, fmt.Errorf("budget usage %s/%s kept changing while it was written", report.BudgetID, report.BudgetUsageID)
 }
 
 func mergeUsage(current, report gwmodels.BudgetUsage) (gwmodels.BudgetUsage, bool) {
@@ -455,50 +377,29 @@ func mergeUsage(current, report gwmodels.BudgetUsage) (gwmodels.BudgetUsage, boo
 
 // ForBudget returns each of a budget's usages in its latest period.
 func (r *budgetUsageRepository) ForBudget(ctx context.Context, orgID string, budgetID uuid.UUID) ([]gwmodels.BudgetUsage, error) {
+	if orgID == "" {
+		return nil, errNoOrganization
+	}
 	var rows []gwmodels.BudgetUsage
 	err := r.db.WithContext(ctx).Where("budget_id = ? AND org_id = ?", budgetID, orgID).Order("budget_usage_id").Find(&rows).Error
 	return latestPeriods(rows), err
 }
 
-// latestPeriods keeps each usage's latest period, in the order the usages came, as one row with
-// the spend and the unpriced count of its sources added up.
+// latestPeriods keeps each usage's latest period, in the order the usages came.
 func latestPeriods(rows []gwmodels.BudgetUsage) []gwmodels.BudgetUsage {
 	type key struct{ budget, usage uuid.UUID }
-	latest := map[key]time.Time{}
-	order := []key{}
+	latest := map[key]int{}
+	out := make([]gwmodels.BudgetUsage, 0, len(rows))
 	for _, row := range rows {
 		k := key{row.BudgetID, row.BudgetUsageID}
-		at, seen := latest[k]
-		if !seen {
-			order = append(order, k)
-		}
-		if !seen || row.PeriodStart.After(at) {
-			latest[k] = row.PeriodStart
-		}
-	}
-	sources := map[key]map[string]gwmodels.BudgetUsage{}
-	for _, row := range rows {
-		k := key{row.BudgetID, row.BudgetUsageID}
-		if !row.PeriodStart.Equal(latest[k]) {
+		if i, seen := latest[k]; seen {
+			if row.PeriodStart.After(out[i].PeriodStart) {
+				out[i] = row
+			}
 			continue
 		}
-		if sources[k] == nil {
-			sources[k] = map[string]gwmodels.BudgetUsage{}
-		}
-		sources[k][row.Source] = row
-	}
-	out := make([]gwmodels.BudgetUsage, 0, len(order))
-	for _, k := range order {
-		rows := sources[k]
-		sum := gwmodels.BudgetUsage{}
-		for _, row := range rows {
-			if row.UpdatedAt.After(sum.UpdatedAt) || sum.BudgetID == uuid.Nil {
-				sum = row
-			}
-		}
-		sum.Source = ""
-		sum.Spent, sum.UnpricedRequests = sumOf(rows), unpricedOf(rows)
-		out = append(out, sum)
+		latest[k] = len(out)
+		out = append(out, row)
 	}
 	return out
 }
