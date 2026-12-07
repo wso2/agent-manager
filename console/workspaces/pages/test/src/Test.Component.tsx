@@ -145,7 +145,10 @@ export const TestComponent: React.FC = () => {
       ) : (
         <>
           {isChatAgent ? (
-            <AgentChat key={`${agentId}-${envId}`} />
+            // Keyed on its whole scope: chats are stored per organization, project,
+            // agent and environment, so a change to any of them starts from that
+            // scope's own chats instead of carrying the previous ones over.
+            <AgentChat key={[orgId, projectId, agentId, envId].join("/")} />
           ) : isA2AAgent ? (
             <StateNotice
               icon={Network}

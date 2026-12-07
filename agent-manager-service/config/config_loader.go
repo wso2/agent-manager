@@ -703,7 +703,7 @@ const shadowRunnerRepository = "ghcr.io/wso2/amp-agent-discovery-scanner"
 // .github/release-config.json (a test keeps the two equal), which the Helm
 // chart pins too. It is not this service's version: the runner is released on
 // its own, so every Agent Manager release can use the same image.
-const shadowRunnerVersion = "0.1.0"
+const shadowRunnerVersion = "0.1.1"
 
 // publishedVersionPattern matches the versions the workflows push images
 // under: a release (v1.1.0, v1.1.0-rc1), a nightly (0.0.0-dev-20261201), a

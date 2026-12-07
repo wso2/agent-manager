@@ -97,7 +97,7 @@ func (c *agentIdentityController) managedRoleViaProvider(
 		writeIdentityRoleError(w, r, "get role", err)
 		return nil, false
 	}
-	if role == nil || role.Name == thundersvc.NativeAdministratorRoleName || role.Name == thundersvc.AMPSystemClientRoleName {
+	if role == nil || thundersvc.IsHiddenRole(role.Name) {
 		utils.WriteErrorResponse(w, http.StatusNotFound, "Role not found")
 		return nil, false
 	}

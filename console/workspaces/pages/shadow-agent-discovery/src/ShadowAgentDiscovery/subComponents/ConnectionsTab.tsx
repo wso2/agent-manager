@@ -36,8 +36,6 @@ import {
   Typography,
 } from "@wso2/oxygen-ui";
 import {
-  FileText,
-  FileUp,
   FolderGit2,
   Pencil,
   PlugZap,
@@ -60,7 +58,6 @@ import {
 } from "@agent-management-platform/api-client";
 import {
   formatRelativeTime,
-  isListEmpty,
   ResourceListShell,
   useConfirmationDialog,
 } from "@agent-management-platform/shared-component";
@@ -71,6 +68,7 @@ import type {
   ShadowScanResponse,
 } from "@agent-management-platform/types";
 import {
+  CUSTOM_PLATFORM,
   FILE_UPLOAD_SOURCES,
   latestCloudScan,
   OutcomeChip,
@@ -82,7 +80,7 @@ import { scopedKeyCount } from "../capabilities";
 import { ProviderLogo } from "../providerLogos";
 import { ConnectionTestDialog } from "./ConnectionTestDialog";
 import { GenerateCommandDialog } from "./GenerateCommandDialog";
-import { InventoryUploadDialog } from "./InventoryUploadDialog";
+import { InventoryTab } from "./InventoryTab";
 import { RunScanButton } from "./RunScanButton";
 import { scanFindingsPath } from "./ScansTab";
 import { isCancelledScan, progressLine } from "./ScanProgress";
@@ -142,9 +140,12 @@ export function ScopedKeysChip({
 type SourceType = "ai" | "code" | "inventory";
 const SOURCE_TYPES: SourceType[] = ["ai", "code", "inventory"];
 
-/** Each sub-tab's label, and what it holds in the empty and no-match messages. */
+/**
+ * Each sub-tab's label, and what it holds in the empty and no-match messages. The
+ * Inventory sub-tab always shows its upload area, so it has neither.
+ */
 const SOURCE_TYPE_TEXT: Record<
-  SourceType,
+  Exclude<SourceType, "inventory">,
   { label: string; noun: string; emptyDescription: string; illustration: React.ReactNode }
 > = {
   ai: {
@@ -161,14 +162,12 @@ const SOURCE_TYPE_TEXT: Record<
       "Add a GitHub organization, and a command you run on your machine scans its repositories. No token is stored in Agent Manager.",
     illustration: <FolderGit2 size={48} />,
   },
-  inventory: {
-    label: "Inventory",
-    noun: "inventory files",
-    emptyDescription:
-      "Add a Bring your own inventory source, then upload a file that lists your agents in the Agent Manager format (JSON, CSV or Excel).",
-    illustration: <FileText size={48} />,
-  },
 };
+
+/** A sub-tab's label: the AI platforms and repositories count the sources the search matches. */
+function subTabLabel(t: SourceType, count: number): string {
+  return t === "inventory" ? "Inventory" : `${SOURCE_TYPE_TEXT[t].label} (${count})`;
+}
 
 /** The connectors of each sub-tab: AI platforms, source code repositories and inventories. */
 function groupByType(
@@ -308,13 +307,13 @@ interface ConnectionsTabProps {
  * The sources, one kind per sub-tab (kept in the URL as `type`): the AI platforms
  * Agent Manager scans (how their last test went, and a Scan action to scan one on
  * its own), the source code repositories a scan command scans on the customer's
- * machine, and the Bring your own inventory sources whose agents come from uploaded
- * files. Each sub-tab's label counts the sources the search matches.
+ * machine, and the Inventory, where files that list your agents are uploaded. The AI
+ * platforms and repositories sub-tabs count the sources the search matches. The sub-tabs
+ * are shown even with no source, so the Inventory upload is always one click away.
  */
 export function ConnectionsTab({ orgName, canManage, onAdd, onEdit }: ConnectionsTabProps) {
   const [search, setSearch] = useState("");
   const [commandFor, setCommandFor] = useState<ShadowConnectionResponse | null>(null);
-  const [uploadFor, setUploadFor] = useState<ShadowConnectionResponse | null>(null);
   const [testResult, setTestResult] = useState<{
     name: string;
     result: ShadowConnectionTest;
@@ -382,7 +381,10 @@ export function ConnectionsTab({ orgName, canManage, onAdd, onEdit }: Connection
     requestedType && SOURCE_TYPES.includes(requestedType)
       ? requestedType
       : (defaultType ?? firstWithSources);
-  const setType = (t: SourceType) =>
+  // The Inventory sub-tab has no search box, so a search typed on another sub-tab is
+  // cleared there: it would still filter the other sub-tabs' counts.
+  const setType = (t: SourceType) => {
+    if (t === "inventory") setSearch("");
     setSearchParams(
       (prev) => {
         const next = new URLSearchParams(prev);
@@ -391,10 +393,19 @@ export function ConnectionsTab({ orgName, canManage, onAdd, onEdit }: Connection
       },
       { replace: true },
     );
+  };
+  const isInventory = type === "inventory";
+  // With no source at all there is nothing to search, so the toolbar hides its search box.
+  const noSources = !isLoading && connections.length === 0;
   // An empty sub-tab offers Add source in its empty state, so the toolbar hides
-  // its own: one create button on screen. When the search matches nothing at all, the
-  // sub-tabs and that empty state are not shown, so the toolbar keeps its button.
-  const typeEmpty = !isLoading && filtered.length > 0 && all[type].length === 0;
+  // its own: one create button on screen, also when the org has no source. When the
+  // search matches nothing at all, the sub-tabs and that empty state are not shown, so
+  // the toolbar keeps its button. The Inventory sub-tab has no empty state.
+  const typeEmpty =
+    !isInventory &&
+    !isLoading &&
+    (filtered.length > 0 || noSources) &&
+    all[type].length === 0;
 
   const addButton = canManage ? (
     <Button variant="outlined" startIcon={<Plus size={16} />} onClick={onAdd}>
@@ -402,16 +413,14 @@ export function ConnectionsTab({ orgName, canManage, onAdd, onEdit }: Connection
     </Button>
   ) : undefined;
 
-  const { ai: aiPlatforms, code: sourceHosts, inventory: inventories } = shown;
+  const { ai: aiPlatforms, code: sourceHosts } = shown;
   const aiPage = useClientPaging(aiPlatforms);
   const hostPage = useClientPaging(sourceHosts);
-  const inventoryPage = useClientPaging(inventories);
   // A new search starts each table on its first page.
   const changeSearch = (v: string) => {
     setSearch(v);
     aiPage.reset();
     hostPage.reset();
-    inventoryPage.reset();
   };
   // Run scan sits with the connectors a scan calls: the AI platforms only.
   const runScan = canManage ? <RunScanButton orgName={orgName} /> : undefined;
@@ -577,23 +586,27 @@ export function ConnectionsTab({ orgName, canManage, onAdd, onEdit }: Connection
       </ListingTable>
   );
 
+  // The Inventory sub-tab is an upload area, not a list to search.
   const toolbar = (
     <Stack direction={{ xs: "column", sm: "row" }} spacing={1.5} alignItems={{ sm: "center" }}>
-      <Box sx={{ width: { xs: "100%", sm: 400 } }}>
-        <SearchBar
-          placeholder="Search connectors"
-          size="small"
-          fullWidth
-          value={search}
-          onChange={(e: React.ChangeEvent<HTMLInputElement>) => changeSearch(e.target.value)}
-        />
-      </Box>
+      {!isInventory && !noSources && (
+        <Box sx={{ width: { xs: "100%", sm: 400 } }}>
+          <SearchBar
+            placeholder="Search connectors"
+            size="small"
+            fullWidth
+            value={search}
+            onChange={(e: React.ChangeEvent<HTMLInputElement>) => changeSearch(e.target.value)}
+          />
+        </Box>
+      )}
       <Box sx={{ flex: 1 }} />
-      {!typeEmpty && addButton}
+      {/* Inventory is uploaded on its own sub-tab, not added as a source. */}
+      {!typeEmpty && !isInventory && addButton}
     </Stack>
   );
 
-  const typeText = SOURCE_TYPE_TEXT[type];
+  const typeText = type === "inventory" ? undefined : SOURCE_TYPE_TEXT[type];
 
   return (
     <>
@@ -609,13 +622,15 @@ export function ConnectionsTab({ orgName, canManage, onAdd, onEdit }: Connection
             : undefined
         }
         isLoading={isLoading}
-        isEmpty={isListEmpty({ isLoading, count: connections.length, isFiltered: !!search })}
-        isSearchEmpty={!isLoading && connections.length > 0 && filtered.length === 0}
+        // Never empty: each sub-tab has its own empty state, and Inventory its upload area.
+        isEmpty={false}
+        isSearchEmpty={
+          !isInventory && !isLoading && connections.length > 0 && filtered.length === 0
+        }
         emptyState={{
           illustration: <PlugZap size={64} />,
           title: "No sources added",
-          description:
-            "Connect an AI platform (OpenAI, Anthropic, Amazon Bedrock, Google Agent Platform, Microsoft Foundry) with a read-only credential, a GitHub organization to scan its source code, or upload a file that lists your agents with Bring your own inventory.",
+          description: "Add a source to find agents.",
           action: addButton,
         }}
         searchEmptyState={{
@@ -657,13 +672,13 @@ export function ConnectionsTab({ orgName, canManage, onAdd, onEdit }: Connection
                 <Tab
                   key={t}
                   value={t}
-                  label={`${SOURCE_TYPE_TEXT[t].label} (${shown[t].length})`}
+                  label={subTabLabel(t, shown[t].length)}
                 />
               ))}
             </Tabs>
             <Divider />
           </Box>
-          {all[type].length === 0 ? (
+          {!typeText ? null : all[type].length === 0 ? (
             <ListingTable.EmptyState
               minHeight={200}
               illustration={typeText.illustration}
@@ -771,96 +786,22 @@ export function ConnectionsTab({ orgName, canManage, onAdd, onEdit }: Connection
               {hostPage.pagination}
             </Stack>
           )}
-          {type === "inventory" && inventories.length > 0 && (
-            <Stack spacing={1.5}>
-              <SectionHeading
-                description="Agents from the files you upload, in the Agent Manager format (JSON, CSV or Excel)."
-              />
-              <ListingTable>
-                <ListingTable.Head>
-                  <ListingTable.Row>
-                    <ListingTable.Cell>Name</ListingTable.Cell>
-                    <ListingTable.Cell>Source</ListingTable.Cell>
-                    <ListingTable.Cell>Agents updated</ListingTable.Cell>
-                    <ListingTable.Cell>Created</ListingTable.Cell>
-                    <ListingTable.Cell align="right" />
-                  </ListingTable.Row>
-                </ListingTable.Head>
-                <ListingTable.Body>
-                  {inventoryPage.rows.map((c) => (
-                    <ListingTable.Row key={c.id}>
-                      <ListingTable.Cell>
-                        <Typography variant="body2" fontWeight={500}>
-                          {c.name}
-                        </Typography>
-                      </ListingTable.Cell>
-                      <ListingTable.Cell>
-                        <Stack direction="row" spacing={1} alignItems="center">
-                          <ProviderLogo provider={c.provider} size={18} />
-                          <Typography variant="body2">{providerLabel(c.provider)}</Typography>
-                        </Stack>
-                      </ListingTable.Cell>
-                      <ListingTable.Cell>
-                        <Typography variant="body2" color="text.secondary">
-                          {c.lastUploadAt
-                            ? formatRelativeTime(c.lastUploadAt)
-                            : "No file uploaded yet"}
-                        </Typography>
-                      </ListingTable.Cell>
-                      <ListingTable.Cell>
-                        <Typography variant="body2" color="text.secondary">
-                          {formatRelativeTime(c.createdAt)}
-                        </Typography>
-                      </ListingTable.Cell>
-                      <ListingTable.Cell align="right">
-                        {canManage && (
-                          <Stack direction="row" spacing={0.5} justifyContent="flex-end">
-                            <Tooltip title="Upload file">
-                              <IconButton
-                                size="small"
-                                aria-label={`Upload a file to ${c.name}`}
-                                onClick={() => setUploadFor(c)}
-                              >
-                                <FileUp size={18} />
-                              </IconButton>
-                            </Tooltip>
-                            <Tooltip title="Edit">
-                              <IconButton
-                                size="small"
-                                aria-label={`Edit ${c.name}`}
-                                onClick={() => onEdit(c)}
-                              >
-                                <Pencil size={18} />
-                              </IconButton>
-                            </Tooltip>
-                            <Tooltip title="Delete">
-                              <IconButton
-                                size="small"
-                                aria-label={`Delete ${c.name}`}
-                                onClick={() => handleDelete(c)}
-                              >
-                                <Trash2 size={18} />
-                              </IconButton>
-                            </Tooltip>
-                          </Stack>
-                        )}
-                      </ListingTable.Cell>
-                    </ListingTable.Row>
-                  ))}
-                </ListingTable.Body>
-              </ListingTable>
-              {inventoryPage.pagination}
-            </Stack>
+          {isInventory && (
+            <InventoryTab
+              // A new org starts afresh: no file, result or source created for the last one.
+              key={orgName}
+              orgName={orgName}
+              canManage={canManage}
+              sources={all.inventory}
+              connections={connections}
+              fields={
+                providers.data?.providers.find((p) => p.provider === CUSTOM_PLATFORM)
+                  ?.inventoryFields ?? []
+              }
+            />
           )}
         </Stack>
       </ResourceListShell>
-
-      <InventoryUploadDialog
-        orgName={orgName}
-        target={uploadFor}
-        spec={providers.data?.providers.find((p) => p.provider === uploadFor?.provider)}
-        onClose={() => setUploadFor(null)}
-      />
 
       <GenerateCommandDialog
         orgName={orgName}

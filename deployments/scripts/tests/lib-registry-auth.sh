@@ -65,6 +65,22 @@ assert_eq "a final line without a newline is still read" "p-no-newline" \
         . "$LIB"; amp_registry_load_credentials >/dev/null 2>&1
         printf '%s' "$AMP_REGISTRY_PASSWORD" ) )"
 
+# The install docs write the username in single quotes. One matching pair of
+# quotes is stripped; a lone or unmatched quote is part of the value.
+creds_from() {
+  printf '%s' "$1" > "$TMP/q"; chmod 600 "$TMP/q"
+  ( export AMP_REGISTRY_ALLOW_INSECURE=true AMP_REGISTRY_CREDENTIALS_FILE="$TMP/q"
+    unset AMP_REGISTRY_USERNAME AMP_REGISTRY_PASSWORD
+    . "$LIB"; amp_registry_load_credentials >/dev/null 2>&1
+    printf '%s|%s' "$AMP_REGISTRY_USERNAME" "$AMP_REGISTRY_PASSWORD" )
+}
+assert_eq "single quotes around the username are stripped" 'robot$proj+ci|tok' \
+  "$(creds_from $'AMP_REGISTRY_USERNAME=\'robot$proj+ci\'\nAMP_REGISTRY_PASSWORD=tok\n')"
+assert_eq "double quotes and CRLF are stripped" 'u|p=q' \
+  "$(creds_from $'AMP_REGISTRY_USERNAME="u"\r\nAMP_REGISTRY_PASSWORD="p=q"\r\n')"
+assert_eq "unmatched quotes are kept" "'u|p\"" \
+  "$(creds_from $'AMP_REGISTRY_USERNAME=\'u\nAMP_REGISTRY_PASSWORD=p"\n')"
+
 # The containerd fragment puts these into double-quoted YAML scalars, so a
 # password containing a quote or a backslash would either break the document or
 # silently reach the node altered. Asserted one character at a time: a combined

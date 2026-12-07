@@ -192,13 +192,31 @@ export function useRefreshShadowFindings(orgName: string | undefined) {
   }, [queryClient, orgName]);
 }
 
-export function useCreateShadowConnection(orgName: string | undefined) {
+/** Refreshes the sources list, for a caller whose view of it turned out to be stale. */
+export function useRefreshShadowConnections(orgName: string | undefined) {
+  const queryClient = useQueryClient();
+  return useCallback(
+    () => queryClient.invalidateQueries({ queryKey: ["shadow-agents", "connections", orgName] }),
+    [queryClient, orgName],
+  );
+}
+
+/**
+ * Creates a source. With `silent`, no success or error notice is shown: the caller
+ * reports the outcome itself.
+ */
+export function useCreateShadowConnection(
+  orgName: string | undefined,
+  options?: { silent?: boolean },
+) {
   const { getToken } = useAuthHooks();
   const invalidate = useInvalidateShadow();
   return useApiMutation<ShadowConnectionResponse, unknown, ShadowConnectionRequest>({
     // "platform" keeps the telemetry operation name (create:platform); the notice says Source.
     action: { verb: "create", target: "platform" },
     successMessage: () => "Source created successfully",
+    showSuccess: !options?.silent,
+    showError: !options?.silent,
     mutationFn: (body) => createShadowConnection(orgName, body, getToken),
     onSuccess: () => invalidate(),
   });

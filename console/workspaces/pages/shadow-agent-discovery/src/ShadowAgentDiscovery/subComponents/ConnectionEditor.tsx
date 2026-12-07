@@ -41,6 +41,7 @@ import {
 } from "@wso2/oxygen-ui-icons-react";
 import {
   generatePath,
+  Navigate,
   useLocation,
   useNavigate,
   useParams,
@@ -54,7 +55,6 @@ import {
   useShadowProviders,
   useTestShadowConnectionDraft,
   useUpdateShadowConnection,
-  useUploadShadowInventory,
 } from "@agent-management-platform/api-client";
 import { useUnsavedChangesGuard } from "@agent-management-platform/shared-component";
 import {
@@ -65,14 +65,13 @@ import {
   type ShadowConnectionTest,
   type ShadowEndpointSpec,
   type ShadowFieldSpec,
-  type ShadowInventoryUploadResponse,
   type ShadowProvider,
   type ShadowProviderSpec,
   type ShadowRunnerScanResponse,
   type ShadowSettingValue,
 } from "@agent-management-platform/types";
 import { ProviderLogoTile } from "../providerLogos";
-import { CUSTOM_PLATFORM } from "../shadowUi";
+import { FILE_UPLOAD_SOURCES } from "../shadowUi";
 import { PlatformPicker } from "./PlatformPicker";
 import {
   credentialChoiceError,
@@ -86,11 +85,6 @@ import { ConnectionTestDialog } from "./ConnectionTestDialog";
 import { SourceScanGuide } from "./SourceScanGuide";
 import { ScanCommandPanel } from "./ScanCommandPanel";
 import type { ScanCommandInput } from "../scanCommand";
-import {
-  InventoryFilePanel,
-  inventoryUploadErrorMessage,
-  useInventoryFile,
-} from "./InventoryFilePanel";
 
 type KeyMapRow = { id: string; key: string };
 
@@ -835,7 +829,6 @@ export function ConnectionEditor({
   const create = useCreateShadowConnection(orgName);
   const update = useUpdateShadowConnection(orgName, connectionId);
   const runner = useCreateShadowRunnerScan(orgName);
-  const inventoryUpload = useUploadShadowInventory(orgName);
   const draftTest = useTestShadowConnectionDraft(orgName);
   const isEdit = !!connectionId;
   const [draft, setDraft] = useState<ConnectionDraft | null>(null);
@@ -854,10 +847,6 @@ export function ConnectionEditor({
   // What was saved: the issued command is built from it, not from the form.
   const [savedInput, setSavedInput] = useState<ScanCommandInput | null>(null);
   const [scanError, setScanError] = useState<string | null>(null);
-  // Bring your own inventory: the file to upload once the source is saved, and what it gave.
-  const inventoryFile = useInventoryFile();
-  const [uploaded, setUploaded] = useState<ShadowInventoryUploadResponse | null>(null);
-  const [uploadError, setUploadError] = useState<string | null>(null);
   // An AI platform: the result of testing the form's values before saving them.
   // The result of testing the form, with the name it was tested under.
   const [testResult, setTestResult] = useState<{
@@ -866,10 +855,13 @@ export function ConnectionEditor({
   } | null>(null);
   const [testError, setTestError] = useState<string | null>(null);
   // Creating: the chosen source is in the URL (?source=), so browser Back, the back link and
-  // Cancel return to the picker. No or an unknown source shows the picker.
+  // Cancel return to the picker. No or an unknown source shows the picker. Bring your own
+  // inventory has no form here: its files are uploaded on the Sources page's Inventory tab.
   const chosen = isEdit
     ? undefined
-    : providers.data?.providers.find((p) => p.provider === searchParams.get("source"));
+    : providers.data?.providers.find(
+        (p) => p.provider === searchParams.get("source") && !p.fileUpload,
+      );
   const chosenKey = chosen?.provider ?? "";
   // The source the form's state below was set up for ("" for the picker), and a count that
   // goes up with each fresh form, so a late reply can tell it belongs to an earlier one.
@@ -881,12 +873,7 @@ export function ConnectionEditor({
   // initial is the fresh draft. The issued scan token is dropped with the rest.
   if (!isEdit && providers.data && form?.key !== chosenKey) {
     const d = initialDraft(chosen, undefined);
-    if (chosen) {
-      d.name =
-        chosen.provider === CUSTOM_PLATFORM
-          ? "My agent inventory"
-          : `${chosen.displayName} connector`;
-    }
+    if (chosen) d.name = `${chosen.displayName} connector`;
     setForm({ key: chosenKey, gen: formGen + 1 });
     setDraft(d);
     setInitial(JSON.stringify(d));
@@ -899,14 +886,11 @@ export function ConnectionEditor({
     setIssued(null);
     setSavedInput(null);
     setScanError(null);
-    inventoryFile.reset();
-    setUploaded(null);
-    setUploadError(null);
     setTestResult(null);
     setTestError(null);
   }
 
-  // The form shown now. A save, scan command or upload that finishes after the user went back
+  // The form shown now. A save or scan command that finishes after the user went back
   // to the picker belongs to an earlier form: it must not lock, or show a command on, this one.
   const shownGen = useRef(formGen);
   useEffect(() => {
@@ -968,10 +952,7 @@ export function ConnectionEditor({
   // A GitHub source saved with a self-hosted server, from before they were removed: saving
   // it, even unchanged, stores it without the server, so it can be scanned on github.com.
   const selfHosted = !!spec?.sourceHost && isSelfHostedGitHub(existing.data);
-  // A chosen inventory file not uploaded yet is an unsaved change too.
-  const { allowNavigation } = useUnsavedChangesGuard(
-    isDirty || (!!inventoryFile.file && !uploaded),
-  );
+  const { allowNavigation } = useUnsavedChangesGuard(isDirty);
   const saving = create.isPending || update.isPending;
   const testing = draftTest.isPending;
   // Only an AI platform holds a credential to test.
@@ -980,7 +961,6 @@ export function ConnectionEditor({
     () => new Map((providers.data?.signals ?? []).map((d) => [d.code, d.name])),
     [providers.data],
   );
-  const uploading = inventoryUpload.isPending;
   const testHintId = useId();
   const testHint = isEdit
     ? "Check the values on this form, including unsaved changes, before you save them."
@@ -1023,26 +1003,6 @@ export function ConnectionEditor({
             (e as { message?: string })?.message ??
               "The connector is saved, but the scan command could not be generated.",
           ),
-      },
-    );
-  };
-
-  // Uploads the chosen inventory file to the saved source; Upload repeats only this.
-  const uploadInventory = (id: string) => {
-    const file = inventoryFile.file;
-    if (!file) return;
-    const gen = formGen;
-    setUploadError(null);
-    inventoryUpload.mutate(
-      { connectionId: id, file },
-      {
-        onSuccess: (r) => {
-          if (stillShown(gen)) setUploaded(r);
-          inventoryUpload.reset();
-        },
-        onError: (e) =>
-          stillShown(gen) &&
-          setUploadError(`The source is saved. ${inventoryUploadErrorMessage(e)}`),
       },
     );
   };
@@ -1099,19 +1059,6 @@ export function ConnectionEditor({
         (e as { message?: string })?.message ??
           "The connector could not be saved. Check the values and try again.",
       );
-    if (spec.fileUpload && inventoryFile.file) {
-      // Saved: lock the form, then upload the file to it.
-      const onSaved = (id: string) => {
-        if (!stillShown(gen)) return;
-        setInitial(JSON.stringify(draft));
-        setSavedId(id);
-        uploadInventory(id);
-      };
-      if (!connectionId) create.mutate(body, { onSuccess: (c) => onSaved(c.id), onError });
-      else if (!isDirty) onSaved(connectionId);
-      else update.mutate(body, { onSuccess: () => onSaved(connectionId), onError });
-      return;
-    }
     if (spec.sourceHost) {
       // Saved: lock the form, then issue the scan command for it.
       const onSaved = (id: string) => {
@@ -1136,6 +1083,17 @@ export function ConnectionEditor({
     ? { backHref: location.pathname, backState: location.state, backLabel: "Back to Add a source" }
     : { backHref: returnTo, backLabel: "Back to Shadow Agent Discovery" };
 
+  // An old link to add or edit a Bring your own inventory source opens the Inventory tab.
+  const inventoryLink = isEdit
+    ? FILE_UPLOAD_SOURCES.includes(existing.data?.provider ?? "")
+    : FILE_UPLOAD_SOURCES.includes(searchParams.get("source") ?? "");
+  if (inventoryLink) {
+    const list = generatePath(absoluteRouteMap.children.org.children.shadowAgentDiscovery.path, {
+      orgId: orgName ?? "",
+    });
+    return <Navigate to={`${list}?tab=platforms&type=inventory`} replace />;
+  }
+
   if (providers.isLoading || (isEdit && existing.isLoading) || !draft) {
     return (
       <PageLayout title={title} disableIcon {...back}>
@@ -1148,87 +1106,6 @@ export function ConnectionEditor({
     <PageLayout title={title} disableIcon {...back}>
       {!spec ? (
         <PlatformPicker providers={providers.data?.providers ?? []} onChoose={choose} />
-      ) : spec.fileUpload ? (
-        <Stack spacing={2.5}>
-          <Stack direction="row" spacing={1.5} alignItems="center">
-            <ProviderLogoTile provider={spec.provider} size={36} />
-            <Typography variant="subtitle1">{spec.displayName}</Typography>
-          </Stack>
-          {spec.setupSteps && spec.setupSteps.length > 0 && (
-            <Stack component="ol" spacing={0.5} sx={{ m: 0, pl: 2.5 }}>
-              {spec.setupSteps.map((step) => (
-                <Typography key={step} component="li" variant="body2" color="text.secondary">
-                  {step}
-                </Typography>
-              ))}
-            </Stack>
-          )}
-          <Grid container>
-            <Grid size={{ xs: 12, md: 6, xl: 4 }}>
-              <TextInput
-                label="Name"
-                placeholder="e.g. HR agent inventory"
-                value={draft.name}
-                maxLength={INPUT_LIMITS.NAME}
-                hideCharacterCount
-                disabled={locked}
-                onChange={(e) => setDraft({ ...draft, name: e.target.value })}
-                error={!!errors.name}
-                helperText={errors.name}
-              />
-            </Grid>
-          </Grid>
-          <InventoryFilePanel
-            orgName={orgName}
-            fields={spec.inventoryFields ?? []}
-            state={inventoryFile}
-            result={uploaded}
-            error={uploadError}
-            disabled={saving || uploading || !!uploaded}
-          />
-          {serverError && <Alert severity="error">{serverError}</Alert>}
-          <Stack direction="row" spacing={1.5} justifyContent="flex-start">
-            {savedId && uploaded ? (
-              <Button variant="contained" onClick={() => allowNavigation(() => navigate(returnTo))}>
-                Done
-              </Button>
-            ) : savedId ? (
-              <>
-                <Button
-                  variant="contained"
-                  onClick={() => uploadInventory(savedId)}
-                  disabled={!inventoryFile.file || uploading}
-                >
-                  {uploading ? "Uploading…" : "Upload"}
-                </Button>
-                <Button
-                  variant="outlined"
-                  onClick={() => allowNavigation(() => navigate(returnTo))}
-                  disabled={uploading}
-                >
-                  Done
-                </Button>
-              </>
-            ) : (
-              <>
-                <Button variant="contained" onClick={save} disabled={saving}>
-                  {inventoryFile.file
-                    ? isEdit
-                      ? "Save and upload"
-                      : "Add source and upload"
-                    : isEdit
-                      ? "Save"
-                      : "Add source"}
-                </Button>
-                {/* Not while saving: leaving then would save the source but never
-                    upload the chosen file. */}
-                <Button variant="outlined" disabled={saving} onClick={cancel}>
-                  Cancel
-                </Button>
-              </>
-            )}
-          </Stack>
-        </Stack>
       ) : (
         <Grid container spacing={3}>
           {/* One field per row. An agent platform's form spans the page; a source host keeps
@@ -1473,7 +1350,7 @@ export function ConnectionEditor({
                         </span>
                       </Tooltip>
                     )}
-                    {/* Not while saving, like the inventory form. */}
+                    {/* Not while saving: the save would still finish after leaving. */}
                     <Button variant="outlined" disabled={saving} onClick={cancel}>
                       Cancel
                     </Button>

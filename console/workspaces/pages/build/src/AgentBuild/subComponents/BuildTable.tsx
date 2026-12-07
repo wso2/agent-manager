@@ -282,9 +282,7 @@ export function BuildTable() {
                         size="small"
                         startIcon={<Rocket size={16} />}
                       >
-                        {row.status === "Running" || row.status === "Pending"
-                          ? "Building"
-                          : "Deploy"}
+                        Deploy
                       </Button>
                     </Box>
                   </ListingTable.Cell>

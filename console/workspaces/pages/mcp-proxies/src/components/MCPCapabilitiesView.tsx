@@ -42,7 +42,7 @@ export function MCPCapabilitiesView({
   tools = [],
   resources = [],
   prompts = [],
-  sectionTitleVariant = "subtitle1",
+  sectionTitleVariant = "h6",
   getToolStatus,
 }: MCPCapabilitiesViewProps) {
   return (

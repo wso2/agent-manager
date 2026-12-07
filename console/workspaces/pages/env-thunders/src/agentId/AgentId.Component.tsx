@@ -32,7 +32,6 @@ import {
   ListingTable,
   MenuItem,
   Select,
-  Skeleton,
   Stack,
   Tab,
   Tabs,
@@ -110,10 +109,9 @@ function IdentityAssignmentTable({
 }) {
   if (isLoading) {
     return (
-      <Stack spacing={1}>
-        <Skeleton variant="rounded" height={48} />
-        <Skeleton variant="rounded" height={48} />
-      </Stack>
+      <Box display="flex" justifyContent="center" alignItems="center" minHeight={104}>
+        <CircularProgress size={24} aria-label="Loading" />
+      </Box>
     );
   }
 
@@ -205,7 +203,11 @@ const QueryStateFallback: React.FC<{
   isEmptyValue, emptyIcon, emptyTitle, emptyDescription,
 }) => {
     if (isLoading) {
-      return <Skeleton variant="rounded" height={120} />;
+      return (
+        <Box display="flex" justifyContent="center" alignItems="center" minHeight={160}>
+          <CircularProgress aria-label="Loading" />
+        </Box>
+      );
     }
     if (isError) {
       return (
