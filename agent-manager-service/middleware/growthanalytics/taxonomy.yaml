@@ -1167,7 +1167,7 @@ features:
 
   - code: "amp.discovery.manage-shadow-source"
     name: "Shadow Agent Source Management"
-    description: "Add, edit, delete, or test a Shadow Agent Discovery source: an AI platform or a source code host."
+    description: "Add, edit, delete, or test a Shadow Agent Discovery source (saved, or unsaved values on the form): an AI platform or a source code host."
     category: "discovery"
     tier: "core"
     status: "beta"
@@ -1180,7 +1180,7 @@ features:
       dimensions:
         - name: "action"
           type: "enum"
-          values: ["created-shadow-source", "updated-shadow-source", "deleted-shadow-source", "tested-shadow-source"]
+          values: ["created-shadow-source", "updated-shadow-source", "deleted-shadow-source", "tested-shadow-source", "tested-unsaved-shadow-source"]
           required: true
       aggregations:
         - type: "count"
