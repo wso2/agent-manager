@@ -1,15 +1,15 @@
 [project]
 name = "amp-instrumentation"
 version = "0.0.0-dev"
-description = "Automatic instrumentation for Python agent applications, monitored via WSO2 Agent Management Platform"
+description = "Automatic instrumentation for Python agent applications, monitored via Choreo Agent Management Platform"
 readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "Apache-2.0" }
 authors = [
-    { name = "WSO2", email = "hansi@wso2.org" }
+    { name = "Choreo Labs", email = "hansi@wso2.org" }
 ]
 maintainers = [
-    { name = "WSO2", email = "hansi@wso2.org" }
+    { name = "Choreo Labs", email = "hansi@wso2.org" }
 ]
 # traceloop-sdk is pinned to a specific version (not a range): an installed
 # amp-instrumentation version maps to exactly one OpenLLMetry version. Bumping it

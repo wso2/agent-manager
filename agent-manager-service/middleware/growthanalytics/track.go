@@ -31,7 +31,7 @@
 //     an install reports to its own Moesif account.
 //   - Without it, through a collector proxy that accepts the caller's own
 //     bearer JWT from the request being tracked and injects the Application
-//     ID server-side, as WSO2 Cloud's moesif-collector-api does. No shared
+//     ID server-side, as Choreo Cloud's moesif-collector-api does. No shared
 //     secret exists in that mode, and every event is attributable to the
 //     real caller.
 //

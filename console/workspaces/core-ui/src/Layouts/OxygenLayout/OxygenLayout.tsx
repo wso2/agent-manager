@@ -146,7 +146,7 @@ export function OxygenLayout() {
     >
       <Box display="flex" alignItems="center" gap={2} flexWrap="wrap">
       <Footer.Copyright>
-        © {new Date().getFullYear()} WSO2 LLC.
+        © {new Date().getFullYear()} Choreo Labs LLC.
       </Footer.Copyright>
       {
         globalConfig.ampVersion && [

@@ -2,7 +2,7 @@
 
 A runnable agent that instruments itself by hand. Instead of relying on the
 Traceloop SDK's auto-instrumentation, it emits OpenTelemetry GenAI spans directly,
-against WSO2 Agent Manager's **manual instrumentation contract**.
+against Choreo Agent Manager's **manual instrumentation contract**.
 
 > [!NOTE]
 > AMP Lite stores traces when its observability data plane runs
@@ -25,8 +25,8 @@ same shape as auto-instrumented ones.
 
 It emits a span for every kind in the contract, with every attribute, so it
 doubles as an executable reference. For the full supported schema, see
-[the contract](https://wso2.com/agent-platform/docs/latest/guides/amp-instrumentation/#the-contract)
-in the WSO2 Agent Manager documentation.
+[the contract](https://choreolabs.com/agent-platform/docs/latest/guides/amp-instrumentation/#the-contract)
+in the Choreo Agent Manager documentation.
 
 ## How it works
 
@@ -74,7 +74,7 @@ standardized yet.
 | any span | `evaluation_baggage` | W3C baggage `task_id` / `trial_id`, which correlates the trace to an evaluation trial |
 
 This table is a quick map. The authoritative reference, with every attribute and
-whether it's required, is [the contract](https://wso2.com/agent-platform/docs/latest/guides/amp-instrumentation/#the-contract).
+whether it's required, is [the contract](https://choreolabs.com/agent-platform/docs/latest/guides/amp-instrumentation/#the-contract).
 
 ## Prerequisites
 
@@ -139,10 +139,10 @@ curl -X POST http://localhost:8000/chat \
 The response is the agent's answer, and behind it one full trace was
 emitted.
 
-The bundled knowledge base is a handful of facts about WSO2 Agent Manager, so ask
+The bundled knowledge base is a handful of facts about Choreo Agent Manager, so ask
 it questions it can actually answer:
 
-- `What is WSO2 Agent Manager?`
+- `What is Choreo Agent Manager?`
 - `How does AMP handle observability?`
 - `How are Python agents auto-instrumented?`
 - `When should I use manual instrumentation instead of auto-instrumentation?`

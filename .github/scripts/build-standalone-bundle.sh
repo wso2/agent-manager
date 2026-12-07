@@ -26,7 +26,7 @@ command -v zip >/dev/null 2>&1 || { echo "zip is needed to build the .zip bundle
 sha() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$@"; else shasum -a 256 "$@"; fi; }
 
 EXCLUDED=(standalone/docker-compose.dev.yml standalone/docker-compose.build.yml standalone/docker-compose.observability-build.yml standalone/docker-compose.core.yml standalone/docker-compose.observability-clickhouse.yml standalone/.env)
-NAME="wso2-agent-manager-standalone-${VERSION}"
+NAME="choreo-agent-manager-standalone-${VERSION}"
 OUT_ABS="$(cd "$OUT_DIR" && pwd)"
 
 tar_excludes=()

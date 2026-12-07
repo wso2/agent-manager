@@ -1,6 +1,6 @@
 # .NET External Agent Sample
 
-A small .NET agent that sends OpenTelemetry GenAI traces to WSO2 Agent Manager
+A small .NET agent that sends OpenTelemetry GenAI traces to Choreo Agent Manager
 (AMP) as an external agent. It's the .NET version of the Python
 [`manual-instrumentation-agent`](../manual-instrumentation-agent) and uses the
 same trace contract, so its traces have the same shape.
@@ -58,7 +58,7 @@ The spans carry the OpenTelemetry GenAI attributes AMP's observer reads:
 `gen_ai.agent.name`, `gen_ai.request.model`, `gen_ai.tool.name`,
 `gen_ai.usage.input_tokens` / `output_tokens`, and the input and output messages
 when content capture is on. The full list is in
-[the contract](https://wso2.com/agent-platform/docs/latest/guides/amp-instrumentation/#the-contract).
+[the contract](https://choreolabs.com/agent-platform/docs/latest/guides/amp-instrumentation/#the-contract).
 
 ## Prerequisites
 
