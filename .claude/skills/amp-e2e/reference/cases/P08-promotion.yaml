@@ -1,0 +1,172 @@
+# Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
+#
+# Choreo Labs licenses this file to you under the Apache License,
+# Version 2.0 (the "License"); you may not use this file except
+# in compliance with the License.
+# You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License.
+
+phase: P08
+title: Configuration management and promotion dev → staging → prod
+cases:
+  - id: "6.4"
+    title: Promote an internal agent default → stg → prd
+    mode: UI
+    depends: ["8.2", "G.11"]
+    routes: [org.projects.agents.deployment]
+    steps:
+      - IT Helpdesk agent - Deploy - Promote default → stg (Promote drawer - "use source env config" on); then stg → prd.
+      - Check the running build per environment; Try it in each env (switch env tab).
+    expect:
+      - Same build runs in all three; each responds (AGENT_VERSION echoed by the sample matches).
+  - id: "6.5"
+    title: Promotion with an LLM provider binding
+    mode: UI
+    depends: ["6.4"]
+    routes: [org.projects.agents.deployment]
+    steps:
+      - Open the Promote drawer stg → prd; check the target-environment LLM config shown; promote; invoke in prd.
+    expect:
+      - Target-env config shown; provider resolves to the prd gateway.
+  - id: "8.7"
+    title: LLM provider used after promotion
+    mode: UI
+    depends: ["6.5"]
+    routes: [org.projects.agents.environment.observability.traces]
+    steps:
+      - Invoke in prd; open the trace's LLM span.
+    expect:
+      - The call went through prd's gateway.
+  - id: "6.6"
+    title: Promotion with an MCP binding
+    mode: UI
+    depends: ["6.4", "9.3"]
+    routes: [org.projects.agents.deployment]
+    steps:
+      - Promote to stg; check the MCP proxy is not promoted by default; ask a question that needs the tool in stg.
+    expect:
+      - Proxy not promoted by default; the agent works in stg without re-attaching.
+  - id: "9.7"
+    title: MCP proxy after promotion
+    mode: UI
+    depends: ["6.6"]
+    routes: [org.projects.agents.environment.observability.traces]
+    steps:
+      - Call a tool in prd (promote first); check the tool span.
+    expect:
+      - Tools work in the target env.
+  - id: "6.7"
+    title: Per-environment config isolation
+    mode: UI
+    depends: ["6.4"]
+    routes: [org.projects.agents.deployment]
+    steps:
+      - In stg, change an env var and the endpoint authentication; save.
+      - Check default and prd.
+    expect:
+      - Other environments untouched.
+  - id: "6.8"
+    title: Secret runtime variables per environment
+    mode: UI+CLI
+    depends: ["6.4"]
+    routes: [org.projects.agents.deployment]
+    steps:
+      - Add secret var E2E_SECRET with different values in default and stg; rename it in stg; delete it in default; deploy both.
+      - CLI (optional) - kube.sh check the pod env per namespace (mask).
+    expect:
+      - Deploys succeed; values separate per env; masked in the UI.
+  - id: "6.9"
+    title: Change config in dev, then re-promote
+    mode: UI
+    depends: ["6.4"]
+    routes: [org.projects.agents.deployment]
+    steps:
+      - Change a var in default; check stg; promote default → stg; check prd.
+    expect:
+      - stg unchanged until promoted; prd untouched.
+  - id: "6.10"
+    title: Remove config set at creation
+    mode: UI
+    depends: ["5.1"]
+    routes: [org.projects.agents.deployment]
+    steps:
+      - "<pfx>-cs (created with OPENAI_API_KEY in the form) - add E2E_TMP, edit it, then remove it; deploy; reload."
+    expect:
+      - Edit saves; removal persists.
+  - id: "6.11"
+    title: Config during a build
+    mode: UI
+    depends: ["8.2"]
+    routes: [org.projects.agents.build, org.projects.agents.configure]
+    steps:
+      - Start a build; while it runs try to change config; set the LLM config.
+      - Deploy after the build.
+    expect:
+      - Config locked (or clearly queued) during the build; LLM config injected on deploy.
+  - id: "6.12"
+    title: Suspend and redeploy across environments
+    mode: UI+CLI
+    depends: ["6.4"]
+    routes: [org.projects.agents.deployment, org.projects.agents.environment.observability.metrics]
+    steps:
+      - Suspend in each env; Metrics page shows the suspended notice; CLI - endpoints fail.
+      - Re-deploy each; CLI - call each endpoint.
+    expect:
+      - Reachable again in every environment.
+  - id: "6.13"
+    title: Promote an older build (rollback)
+    mode: UI
+    depends: ["6.4"]
+    routes: [org.projects.agents.deployment]
+    steps:
+      - Trigger a newer build of the agent; deploy it to default; then promote/deploy the OLDER build to stg via Select Build.
+      - Check the running build and config.
+    expect:
+      - stg runs the older build; config consistent.
+  - id: "6.16"
+    title: Promotion carries health checks
+    mode: UI
+    depends: ["5.13", "6.1"]
+    routes: [org.projects.agents.deployment]
+    steps:
+      - "<pfx>-cs (Liveness on) - promote to stg; open stg Deploy page."
+    expect:
+      - Same health checks in stg.
+  - id: "G.1-promote"
+    title: File mounts and .env upload in the Promote drawer
+    mode: UI+CLI
+    depends: ["G.1", "6.16"]
+    routes: [org.projects.agents.deployment]
+    steps:
+      - Promote <pfx>-cs stg → prd with "use source env config" off; in the drawer add a file mount and upload <run-dir>/fixtures/e2e.env; set the instrumentation version.
+      - CLI - check the file in the prd pod.
+    expect:
+      - prd pod has the mount and the variables.
+  - id: "6.3"
+    title: Environment added after the agent
+    mode: UI+CLI
+    depends: ["6.4"]
+    routes: [org.environments]
+    steps:
+      - Add a 4th environment "late<hhmm>" (Create Environment drawer + command) and add it to <pfx>-pipe after prd.
+      - IT Helpdesk agent - check Agent ID, LLM and MCP bindings exist for the new env; promote prd → late; invoke.
+      - Remove "late" from the pipeline and delete the environment at the end (Delete Environment drawer + command).
+    expect:
+      - Bindings extend to the new env; promotion works; removal clean.
+  - id: "6.15"
+    title: Promotion error messages
+    mode: UI
+    depends: ["6.4"]
+    routes: [org.projects.agents.deployment]
+    steps:
+      - Cause a promotion failure (e.g. a Mandatory runtime value left empty on a catalog agent in the target env, or an invalid resource config); read the message.
+    expect:
+      - Short, readable reason; no raw stack traces.

@@ -1,0 +1,151 @@
+# Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
+#
+# Choreo Labs licenses this file to you under the Apache License,
+# Version 2.0 (the "License"); you may not use this file except
+# in compliance with the License.
+# You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License.
+
+phase: P14
+title: Agent registry and Shadow Agent Discovery
+cases:
+  - id: "13.1"
+    title: Agent registry - managed agents, filters, info page
+    mode: UI
+    depends: ["5.1", "5.2"]
+    routes: [org.agentRegistry, org.agentRegistry.agent]
+    steps:
+      - Agent Registry - Managed - check internal (<pfx>-cs, IT Helpdesk) and external (<pfx>-ext-py, <pfx>-ext-dotnet) agents.
+      - Filters (Agent, Ownership, Deployment, Access, Discovery) alone and combined.
+      - Click a tile - About, Skills, Governance (endpoint security, identity, LLMs, guardrails, MCP, tools, monitors); "Open in project".
+    expect:
+      - Data matches what was configured; filters correct; links correct.
+  - id: "N.36"
+    title: Registry views
+    mode: UI
+    depends: ["13.1"]
+    routes: [org.agentRegistry]
+    steps:
+      - Tiles vs Table view; deployment status chips; unknown-owner label.
+    expect:
+      - Both views consistent.
+  - id: "14.1-inventory"
+    title: Shadow discovery - Inventory source (bring your own file)
+    mode: UI
+    routes: [org.shadowAgentDiscovery]
+    steps:
+      - Shadow Agent Discovery - Overview panel; Sources - Inventory - "Download template" / Example Excel sheet; fill 3 agents (one named like <pfx>-cs) into a CSV in <run-dir>/fixtures; upload it (file input data-testid inventory-file-input; use file_upload).
+      - Remove file and upload again.
+    expect:
+      - Upload accepted; agents appear as Unmanaged; the <pfx>-cs row is matched as "Might be the same agent".
+  - id: "14.1-openai"
+    title: Shadow source - OpenAI platform
+    mode: UI
+    needs: [shadow.openai.key]
+    routes: [org.shadowAgentDiscovery.newConnection, org.shadowAgentDiscovery.editConnection]
+    steps:
+      - Add source - OpenAI - read-only project key (api.agents.read). Test connector. Edit, test, then a wrong key - Test connector - fix it back.
+    expect:
+      - Test passes with the right key; fails with a clear error with the wrong one.
+  - id: "14.1-anthropic"
+    title: Shadow source - Anthropic
+    mode: UI
+    needs: [shadow.anthropic.key]
+    routes: [org.shadowAgentDiscovery.newConnection]
+    steps:
+      - Add source - Anthropic - workspace id + key; Test connector; negative test.
+    expect:
+      - As 14.1-openai.
+  - id: "14.1-aws"
+    title: Shadow source - AWS Bedrock
+    mode: UI
+    needs: [shadow.aws.access_key_id]
+    routes: [org.shadowAgentDiscovery.newConnection]
+    steps:
+      - Add source - AWS - access key id/secret, regions (Permissions panel - Copy policy); Test connector; negative test.
+    expect:
+      - As 14.1-openai.
+  - id: "14.1-gcp"
+    title: Shadow source - Google Cloud
+    mode: UI
+    needs: [shadow.gcp.service_account_json]
+    routes: [org.shadowAgentDiscovery.newConnection]
+    steps:
+      - Add source - Google - service account JSON + project ids; Test connector; negative test.
+    expect:
+      - As 14.1-openai.
+  - id: "14.1-azure"
+    title: Shadow source - Azure AI Foundry
+    mode: UI
+    needs: [shadow.azure.client_secret]
+    routes: [org.shadowAgentDiscovery.newConnection]
+    steps:
+      - Add source - Azure - tenant id, client id, client secret, subscription ids; Test connector; negative test.
+    expect:
+      - As 14.1-openai.
+  - id: "14.1-github"
+    title: Shadow source - source code (GitHub)
+    mode: UI
+    needs: [shadow.github.org]
+    routes: [org.shadowAgentDiscovery.newConnection]
+    steps:
+      - Add source - Source code - GitHub org shadow.github.org (token only if given); Generate command; copy it.
+    expect:
+      - Command generated with the right org and endpoint.
+  - id: "14.2"
+    title: Scan, review, onboard
+    mode: UI+CLI
+    depends: ["14.1-inventory"]
+    routes: [org.shadowAgentDiscovery, org.shadowAgentDiscovery.scan, org.agentRegistry.unmanagedAgent]
+    steps:
+      - Scan - all connectors (and "Choose connectors"); Scans tab - progress (Steps done), View scan.
+      - "If 14.1-github ran - CLI - run the generated docker run amp-shadow-runner command (docker on the colima VM) and use Upload results with the produced file."
+      - Agents found correct; click an agent - Agent Registry unmanaged detail; evidence; "Might be the same agent".
+    expect:
+      - Scan completes; results accurate and readable.
+  - id: "N.35"
+    title: Onboard unmanaged agents (external and platform-hosted)
+    mode: UI
+    depends: ["14.2"]
+    routes: [org.agentRegistry.unmanagedAgent, org.agentRegistry.unmanagedAgent.onboard]
+    steps:
+      - Unmanaged agent - Manage as external agent - form - Next steps; check it is now Managed.
+      - Another one - "Deploy as platform-hosted agent" - pick project <pfx>-main - Continue (lands on the create form prefilled).
+    expect:
+      - Agent created and marked managed; Overview shows it.
+  - id: "N.34"
+    title: Findings, permissions, scan controls
+    mode: UI
+    depends: ["14.2"]
+    routes: [org.shadowAgentDiscovery.scan]
+    steps:
+      - Findings filters; Permissions panel; Generate command dialog; start a scan and Cancel scan; Upload results dialog with an invalid file.
+    expect:
+      - Each works; invalid upload rejected with a clear message.
+  - id: "G.21"
+    title: Registry bulk delete and finding delete
+    mode: UI
+    depends: ["N.35"]
+    routes: [org.agentRegistry, org.agentRegistry.unmanagedAgent]
+    steps:
+      - Unmanaged - select two rows - Delete (n); a finding detail - Delete.
+    expect:
+      - Removed; counts update.
+  - id: "G.22"
+    title: Delete scan, clear scans, delete all findings
+    mode: UI
+    depends: ["N.34"]
+    routes: [org.shadowAgentDiscovery]
+    steps:
+      - Delete scan; Clear scans; Findings - Delete all.
+      - Delete the managed onboarded agent from N.35 and check its finding goes back to Unmanaged.
+    expect:
+      - Lists empty after clearing; deleted managed agent returns to Unmanaged.

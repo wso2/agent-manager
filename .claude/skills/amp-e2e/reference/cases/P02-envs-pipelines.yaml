@@ -1,0 +1,84 @@
+# Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
+#
+# Choreo Labs licenses this file to you under the Apache License,
+# Version 2.0 (the "License"); you may not use this file except
+# in compliance with the License.
+# You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License.
+
+phase: P02
+title: Environments and deployment pipelines (promotion needs 3 environments)
+cases:
+  - id: "G.12"
+    title: Create Environment drawer, run the copied command, environment appears
+    mode: UI+CLI
+    routes: [org.environments]
+    steps:
+      - Environments, Create Environment. Fill Display Name "Staging <pfx>", name "stg<hhmm>" (org name + env name must be at most 22 chars), check the Thunder handle availability indicator, leave Production off, pick an isolation tier if offered.
+      - Show/hide the token in the generated command; Copy the command (clipboard, check with pbpaste masked; add the token to .secrets).
+      - "CLI - run the copied command through run.sh. Release mode: inside the toolbox (scripts/kube.sh <run-dir> bash -lc '<command>'), because it needs kubectl + helm. Source mode: on the host."
+      - Reload Environments.
+    expect:
+      - Drawer validates the name length and handle; command copies with the real token.
+      - Script finishes with exit 0; the new environment shows in the list with its gateway and ThunderID. R:env_stg=<name>.
+  - id: "6.1"
+    title: add-environment.sh / remove-environment.sh scripts directly, then re-create
+    mode: UI+CLI
+    depends: ["G.12"]
+    routes: [org.environments]
+    steps:
+      - "CLI - mint AGENT_MANAGER_TOKEN the same way the console command does (reuse the token from G.12). Run deployments/scripts/add-environment.sh from <run-dir>/ref with ENV_NAME=prd<hhmm> DISPLAY_NAME='Prod <pfx>' IS_PRODUCTION=true CHART_VERSION=<installed version> (release: in the toolbox). R:env_prd."
+      - "CLI - add a throwaway env tmp<hhmm> the same way, then remove it with remove-environment.sh (DEPROVISION_THUNDER=true), then add it again immediately and remove it again."
+      - Check Environments in the console after each step.
+    expect:
+      - prd env added and reachable (shown with gateway + ThunderID); tmp env removed cleanly and re-created without errors; console list matches every step.
+  - id: "N.14"
+    title: Environment view, edit and Identity Provider pages
+    mode: UI
+    depends: ["G.12"]
+    routes: [org.environments.view, org.environments.view.edit, org.environments.view.identityProvider]
+    steps:
+      - Open the staging environment - check gateways, ThunderID card, "Go to the Console" link (new tab; close it).
+      - Edit Environment - change display name and description; save; reload.
+      - Identity Provider page - copy Issuer URL, Token Endpoint, JWKS Endpoint (pbpaste).
+    expect:
+      - Data correct, edit persists (environment.updated reaches the webhook), copy buttons copy the shown values.
+  - id: "6.2"
+    title: Deployment pipeline with 3 environments; edit and reorder
+    mode: UI
+    depends: ["6.1"]
+    routes: [org.deploymentPipelines, org.deploymentPipelines.view]
+    steps:
+      - Deployment Pipelines, Create Deployment Pipeline "<pfx>-pipe" with chain default, then stg, then prd ("Add environment").
+      - Open it; edit name/description; change the chain order (e.g. move prd before stg), save, reload; put it back to default, stg, prd.
+    expect:
+      - Pipeline saved; edits and reorder persist after reload. R:pipeline.
+  - id: "G.11"
+    title: Attach the pipeline to the project; promotion chain view
+    mode: UI
+    depends: ["6.2", "N.4"]
+    routes: [org.projects, org.projects.edit]
+    steps:
+      - Project overview of <pfx>-main - Deployment Pipeline card, "Change Deployment Pipeline" (Select Deployment Pipeline drawer), choose <pfx>-pipe.
+      - Manage Project (EditProject) - check the pipeline picker shows <pfx>-pipe.
+      - View the promotion chain from the card.
+    expect:
+      - Project uses <pfx>-pipe; overview shows the three environments in order.
+  - id: "N.15"
+    title: Pipeline delete - unused vs in use
+    mode: UI
+    depends: ["G.11"]
+    routes: [org.deploymentPipelines]
+    steps:
+      - Create pipeline "<pfx>-unused" (default only) and delete it.
+      - Try to delete <pfx>-pipe (in use by the project).
+    expect:
+      - Unused pipeline deleted; deleting the in-use one is blocked with a clear message.

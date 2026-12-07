@@ -1,0 +1,116 @@
+# Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
+#
+# Choreo Labs licenses this file to you under the Apache License,
+# Version 2.0 (the "License"); you may not use this file except
+# in compliance with the License.
+# You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License.
+
+phase: P00
+title: Platform, login, navigation, projects
+cases:
+  - id: "N.1"
+    title: Login negative path and deep link
+    mode: UI
+    routes: [login]
+    steps:
+      - Open <console> in a fresh tab; the console redirects to the Thunder sign-in page.
+      - Sign in with the right username and a WRONG password.
+      - Copy a deep console URL (e.g. <console>/organizations/default/projects) while signed out, open it, then sign in correctly.
+    expect:
+      - Wrong password shows a clear error on the sign-in page and does not sign in.
+      - After signing in you land on the deep-linked page, not only the org home.
+  - id: "11.1"
+    title: "Console login, logout, theme kept across sessions"
+    mode: UI
+    routes: [login, org]
+    steps:
+      - Sign in with the run's console credentials (scripts/creds.sh resolved them).
+      - Toggle the colour scheme in the header (light/dark).
+      - User menu, Sign out; then sign in again.
+    expect:
+      - Org overview loads after sign in (greeting, project rows).
+      - Sign out returns to the sign-in page.
+      - The chosen theme is still applied after signing in again.
+  - id: "11.10"
+    title: Avatar fallback shows initials
+    mode: UI
+    routes: [org]
+    steps:
+      - With the admin user (no avatar image), look at the user button in the top bar.
+    expect:
+      - Initials (or a generic avatar) are shown; no broken image.
+  - id: "N.3"
+    title: Profile drawer (user menu, Profile settings)
+    mode: UI
+    routes: [org.profile]
+    steps:
+      - User menu, Profile settings. The Profile drawer opens (it is a drawer, not a page).
+      - Profile Information tab - change first and last name to "E2E" / "Runner", save, reopen.
+      - Open <console>/organizations/default/profile directly.
+    expect:
+      - Name change persists after reopening the drawer and after a reload.
+      - The /profile URL shows the Not Found page (no route behind it) - record as expected behaviour.
+  - id: "G.25"
+    title: Profile drawer, change password and sign in with it
+    mode: UI
+    routes: [org.profile]
+    depends: ["N.3"]
+    steps:
+      - Profile settings, Change Password tab. Change the password to a new strong value; save it to .secrets first (append to <run-dir>/.secrets) so it is masked.
+      - Sign out; sign in with the new password.
+      - Change the password back to the original; sign out and in again.
+    expect:
+      - New password works, old one does not, and restoring works.
+    cleanup: Password restored to the original value (verify before moving on; every later case depends on it).
+  - id: "N.4"
+    title: Project CRUD
+    mode: UI
+    routes: [org.newProject, org.projectListing, org.projects, org.projects.edit]
+    steps:
+      - Projects, New project (or "New project" on the org overview). Name "<pfx>-main", description "amp-e2e main project". Note the editable Project ID. Create. Save R:project=<project id>.
+      - Create a second project "<pfx>-temp".
+      - Projects list - search for "<pfx>"; both listed.
+      - Open <pfx>-temp, Manage Project (Settings), change name and description, save; reload.
+      - From the projects listing delete <pfx>-temp (in-app confirmation dialog).
+    expect:
+      - Both projects created; edits persist after reload; the empty project is deleted and gone from the list and switcher.
+  - id: "N.2"
+    title: Org / project / agent switchers, breadcrumbs, back button, level gate
+    mode: UI
+    routes: [org.projects.agents.levelGate, org, org.levelGate, org.projects.levelGate]
+    depends: ["N.4"]
+    steps:
+      - Use the top-bar org switcher and project switcher (type in their search box; try the "New project" action and cancel).
+      - Navigate org, project, back via the breadcrumbs and the browser Back button.
+      - From the org level click a left-nav item that lives at agent level (e.g. Traces) - the level gate shows a project/agent picker.
+      - Collapse and expand the left nav.
+    expect:
+      - Every navigation lands on the right page; no blank screens; level gate picker works.
+  - id: "G.26"
+    title: Shell details, not-found pages, legacy redirects
+    mode: UI
+    routes: [org]
+    depends: ["N.4"]
+    steps:
+      - Footer - check the version text and open Docs, Support, Terms of Use, Privacy Policy (new tabs; close them).
+      - Open <console>/organizations/does-not-exist, <console>/organizations/default/projects/nope, and a non-existent agent URL in the main project.
+      - Open legacy URLs <console>/org/default and <console>/organizations/default/identities/users.
+      - Open <console>/organizations/default/projects/<R:project>/no-such-page.
+      - Open the unrouted / parent agent URLs for <pfx>-cs (after P05; if run before, revisit at the end) - environment/<env>, environment/<env>/deploy, environment/<env>/tryOut/chat, environment/<env>/tryOut/api, environment/<env>/observability, environment/<env>/evaluation, and llm-providers/view/<id>/deploy.
+      - Direct URLs for an external agent - build, publish, deployment, tryOut, observability/logs, observability/metrics.
+    expect:
+      - Parent/unrouted URLs show Not Found or redirect to a real page - never a crash or blank screen. tryOut/chat and tryOut/api render the Try it page that suits the agent type.
+      - External agent shows the "not available for this agent" notice (AgentUnsupportedNotice) on Build/Deploy/Try it/logs/metrics.
+      - Footer links open the right sites; version matches the installed version.
+      - Organization Not Found / Project Not Found / Agent Not Found pages render (not a crash).
+      - Legacy URLs redirect to /organizations/... and settings/identities/users.
+      - Unknown page shows the generic Not Found page.

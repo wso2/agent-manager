@@ -1,0 +1,132 @@
+# Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
+#
+# Choreo Labs licenses this file to you under the Apache License,
+# Version 2.0 (the "License"); you may not use this file except
+# in compliance with the License.
+# You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License.
+
+phase: P15
+title: amctl, MCP servers of the platform, security suite (terminal steps, shown in the right-hand pane)
+cases:
+  - id: "11.5"
+    title: amctl login and session
+    mode: CLI
+    needs: [tool.amctl]
+    steps:
+      - "amctl login --url <urls.api> (browser flow - complete it in Chrome with the admin login)."
+      - amctl project list; amctl agent list.
+      - Client-credentials login with a service account (if the console offers creating one) ; switch context; expire the session (edit ~/.amctl/config.yaml token expiry or wait) and run a command.
+    expect:
+      - Lists match the console; expired session prompts re-login; context switch uses the new target.
+  - id: "5.10"
+    title: amctl agent lifecycle
+    mode: CLI
+    needs: [tool.amctl, llm.openai_key]
+    depends: ["11.5"]
+    steps:
+      - amctl agent create <pfx>-cli --project <R:project> --subtype chat-api ... (it-helpdesk sample, see `amctl agent create --help`); build; deploy; status; logs; delete.
+      - Check the console at each step.
+    expect:
+      - Each command works; agent removed at the end.
+  - id: "7.1-cli"
+    title: amctl A2A agent (internal and external)
+    mode: CLI
+    needs: [tool.amctl]
+    depends: ["11.5"]
+    steps:
+      - "amctl agent create <pfx>-a2a-cli --subtype a2a-agent (copy the full example from <run-dir>/ref/samples/a2a-agent/README.md); then --provisioning external --subtype a2a-agent; delete both."
+    expect:
+      - Both created and visible in the console.
+  - id: "8.10"
+    title: amctl gateway and llm-provider commands
+    mode: CLI
+    needs: [tool.amctl]
+    depends: ["11.5"]
+    steps:
+      - amctl gateway list/get; amctl llm-provider list/get/create/delete (a throwaway OpenAI provider).
+    expect:
+      - Each works and matches the console.
+  - id: "9.1-cli"
+    title: amctl agent mcp
+    mode: CLI
+    needs: [tool.amctl]
+    depends: ["11.5"]
+    steps:
+      - amctl agent mcp list/get/set/unset on the IT Helpdesk agent.
+    expect:
+      - Matches the console's Configure - MCP.
+  - id: "10.4"
+    title: amctl agent traces filters and export
+    mode: CLI
+    needs: [tool.amctl]
+    depends: ["11.5"]
+    steps:
+      - amctl agent traces with model/tool/duration filters; export to a file.
+    expect:
+      - Results match the console's filtered list.
+  - id: "11.7"
+    title: Secrets never echoed by amctl
+    mode: CLI
+    needs: [tool.amctl]
+    depends: ["11.5"]
+    steps:
+      - Set a sensitive env var via amctl; get/describe the agent; grep the output and ~/.amctl for the value.
+    expect:
+      - The value never appears.
+  - id: "11.9"
+    title: amctl skills
+    mode: CLI
+    needs: [tool.amctl]
+    depends: ["11.5"]
+    steps:
+      - amctl skills install, list, remove (install into the scratch dir, not the user's real skills folder, if the command allows a target).
+    expect:
+      - Each works.
+  - id: "5.9"
+    title: Agent Manager MCP server tools
+    mode: CLI
+    steps:
+      - "Get a token (console session or amctl). JSON-RPC over curl to <urls.api>/mcp - initialize, tools/list, then create/build/deploy an agent with the tools, then list_deployments."
+    expect:
+      - Agent created and listed; visible in the console.
+  - id: "10.5"
+    title: Observer MCP tools
+    mode: CLI
+    steps:
+      - JSON-RPC over curl to the observer MCP endpoint (find it in the installed values / docs) - list and get traces with filters, trace/span details, logs, metrics.
+    expect:
+      - Results match the console.
+  - id: "10.20"
+    title: AI Copilot prompt link
+    mode: UI
+    routes: [org.evaluators.create]
+    steps:
+      - Copy the Copilot prompt (Integration guide "Copilot prompt" and "Use AI to write"); open any link it contains with curl.
+    expect:
+      - Links reachable (200).
+  - id: "11.6"
+    title: Security conformance suite (make security-test-live)
+    mode: CLI
+    needs: [tool.go]
+    steps:
+      - "In <run-dir>/ref (release mode - first widen the sparse checkout - git sparse-checkout add Makefile tools.mk test deployments) run make security-test-live with the platform-oauth env (the target sources deployments/scripts/platform-oauth.sh); release mode needs kubectl on the host or run inside the toolbox."
+      - Triage failures into the report.
+    expect:
+      - Suite passes; failures listed with their spec names.
+  - id: "API.1"
+    title: API-level e2e cross-check (make e2e-test)
+    mode: CLI
+    needs: [tool.go, llm.openai_key]
+    steps:
+      - "In <run-dir>/ref - test/e2e/.env from .env.example (AMP_API_BASE_URL, IDP_TOKEN_URL, CHART_VERSION, OPENAI_API_KEY); make e2e-test (ginkgo, ~70 min)."
+    expect:
+      - JUnit report (e2e-report.xml) copied into the run dir; failures summarised.

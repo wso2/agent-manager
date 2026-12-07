@@ -1,0 +1,150 @@
+# Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
+#
+# Choreo Labs licenses this file to you under the Apache License,
+# Version 2.0 (the "License"); you may not use this file except
+# in compliance with the License.
+# You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License.
+
+phase: P16
+title: Long waits, negative and destructive cases, final sweeps (last because they delete things)
+cases:
+  - id: "10.12-verify"
+    title: Scheduled monitor ran on schedule
+    mode: UI
+    depends: ["10.12"]
+    routes: [org.projects.agents.environment.evaluation.monitor.view.runs]
+    steps:
+      - Open R:monitor_sched - Run History.
+    expect:
+      - A run roughly every 5 minutes since creation; scores present.
+  - id: "11.1-expiry"
+    title: Session survives token expiry
+    mode: UI
+    long_wait: true
+    routes: [org]
+    steps:
+      - The console tab has been open for the whole run; navigate to a few pages.
+    expect:
+      - Session refreshed silently; no forced re-login or 401 toasts.
+  - id: "N.30"
+    title: Unsaved-changes guards on other forms
+    mode: UI
+    routes: [org.llmProviders.view.edit, org.projects.agents.deployment, org.projects.agents.environment.evaluation.monitor.edit]
+    steps:
+      - Edit LLM Provider, agent deploy config drawer, Edit Monitor - change a field, navigate away in-app.
+    expect:
+      - In-app Leave/Stay dialog each time.
+  - id: "N.38"
+    title: Concurrent edit in two tabs
+    mode: UI
+    depends: ["5.1"]
+    routes: [org.projects.agents.edit]
+    steps:
+      - Open Edit Agent for <pfx>-cs in two tabs; save different descriptions in each.
+    expect:
+      - Conflict handled (clear error) or clear last-write-wins; never a silent partial overwrite.
+  - id: "N.37"
+    title: Empty states and pagination across listings
+    mode: UI
+    routes: [org.projectListing, org.llmProviders, org.mcpProxies, org.evaluators]
+    steps:
+      - Visit projects, agents, LLM providers, MCP servers, monitors, evaluators, destinations - lists with more than one page and (in a fresh empty project) the empty states.
+    expect:
+      - Proper empty states; pagination correct.
+  - id: "5.11"
+    title: Project delete with agents
+    mode: UI
+    depends: ["N.4"]
+    routes: [org.projectListing]
+    steps:
+      - Try to delete <pfx>-main (it has agents).
+    expect:
+      - Conflict error; nothing deleted.
+  - id: "8.11"
+    title: Delete an LLM provider that is in use
+    mode: UI
+    depends: ["8.2"]
+    routes: [org.llmProviders]
+    steps:
+      - Delete <pfx>-openai (bound to agents).
+    expect:
+      - Blocked with a clear message, or detaches cleanly (record which).
+  - id: "10.18"
+    title: Monitor delete cleans up eval secrets
+    mode: UI+CLI
+    depends: ["10.11"]
+    routes: [org.projects.agents.environment.evaluation.monitor]
+    steps:
+      - "CLI - list the monitor's eval secrets (kube.sh kubectl get secrets -A | grep -i <monitor id>; and OpenBao/ExternalSecret if used)."
+      - Delete R:monitor_past; list again.
+    expect:
+      - External secrets removed.
+  - id: "10.19"
+    title: Score publishing for another org is rejected
+    mode: CLI
+    needs: [feature.second_org]
+    steps:
+      - With a second org's monitor id, publish scores using this org's publisher credentials.
+    expect:
+      - Rejected.
+  - id: "7.9"
+    title: A2A cleanup on delete
+    mode: UI+CLI
+    depends: ["7.4"]
+    routes: [org.projects.agentListing]
+    steps:
+      - Delete <pfx>-a2a; CLI - fetch its card URLs in every env.
+    expect:
+      - Cards return 404; publications removed.
+  - id: "6.14"
+    title: Delete an agent deployed in several environments
+    mode: UI+CLI
+    depends: ["6.4"]
+    routes: [org.projects.agentListing]
+    steps:
+      - Delete the IT Helpdesk agent (AgentDeletionWarning); CLI - pods/workloads in every env namespace.
+    expect:
+      - Removed from all environments.
+  - id: "5.8"
+    title: Re-create while the old agent is terminating
+    mode: UI+CLI
+    depends: ["6.14"]
+    routes: [org.projects.newAgent.create.source]
+    steps:
+      - Immediately re-create an agent with the deleted agent's name; observe name/error; check lists hide terminating resources.
+      - Create a source agent with Agent ID on; first deploy after build; CLI - pod count.
+    expect:
+      - New handle generated or a clear error; terminating resources hidden; one pod on first deploy.
+  - id: "6.1-remove"
+    title: Remove an environment that is in use
+    mode: UI+CLI
+    depends: ["6.1"]
+    routes: [org.environments]
+    steps:
+      - Delete Environment drawer for prd - copy and run the remove command; check pipeline/agents referencing it.
+    expect:
+      - Removed cleanly or blocked with a clear reason; console consistent.
+  - id: "N.40"
+    title: Logout cleanup
+    mode: UI
+    routes: [login]
+    steps:
+      - Sign out; press Back; open a protected URL directly.
+    expect:
+      - Redirected to sign-in; no cached data visible.
+  - id: "N.39"
+    title: Console error sweep (all pages visited during the run)
+    mode: UI
+    steps:
+      - Summarise <run-dir>/logs/console-errors.jsonl and network-errors.jsonl gathered after every case (uncaught exceptions; 5xx; 4xx that are not by design).
+    expect:
+      - None, or each listed in the report with the page and case.

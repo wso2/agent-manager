@@ -1,0 +1,315 @@
+# Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
+#
+# Choreo Labs licenses this file to you under the Apache License,
+# Version 2.0 (the "License"); you may not use this file except
+# in compliance with the License.
+# You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License.
+
+phase: P05
+title: Agents - create, build, deploy, try (internal, external, Docker, Custom API)
+# Repo for all source agents: https://github.com/wso2/agent-manager, branch = the installed ref
+# (release: tag amp/v<version> if the form accepts a tag, else main; source: install.ref).
+cases:
+  - id: "N.5"
+    title: Create-agent form validation
+    mode: UI
+    depends: ["N.4"]
+    routes: [org.projects.newAgent, org.projects.newAgent.create.source]
+    steps:
+      - In <pfx>-main, Add Agent - Platform-Hosted Agent - Source Code.
+      - Try to continue with empty required fields; a name with invalid characters; a repo URL that is not a GitHub URL; port 0 and 70000; then a duplicate name after the first agent exists (come back after 5.1).
+      - Edit agent handle - check the live "Validating name..." state.
+    expect:
+      - Inline field errors, submit blocked, duplicate name rejected; nothing created.
+  - id: "5.1"
+    title: Python agent from source with health checks (customer-support-agent)
+    mode: UI
+    needs: [llm.openai_key]
+    depends: ["G.11"]
+    routes: [org.projects.newAgent.create, org.projects.newAgent.create.source, org.projects.agents, org.projects.agents.build, org.projects.agents.deployment]
+    steps:
+      - Add Agent - Platform-Hosted Agent - Source Code. GitHub Repository https://github.com/wso2/agent-manager, Branch <ref>, Project Path /samples/customer-support-agent, Language Python, Language Version 3.11, Start Command "python main.py", Agent type Chat (port 8000, /chat). Name "<pfx>-cs".
+      - Environment Variables - OPENAI_API_KEY as a sensitive variable = llm.openai_key.
+      - Enable auto instrumentation (default on). Create.
+      - Build page - Configure Build - set Readiness (HTTP / or TCP 8000) and Startup checks; save; trigger the build; open build Details to watch logs stream live.
+      - When the build succeeds - Deploy page - Configure & Deploy to default.
+      - Try it - send "hello, what can you do?".
+    expect:
+      - Build logs stream live; build succeeds; probe settings shown on Deploy page; deployment reaches Running; chat replies. R:agent_cs.
+  - id: "5.12"
+    title: Ballerina agent - build, deploy, traces, instrumentation off
+    mode: UI
+    needs: [llm.openai_key]
+    depends: ["G.11"]
+    routes: [org.projects.newAgent.create.source, org.projects.agents.environment.observability.traces]
+    steps:
+      - Source Code agent - Project Path /samples/leave-assistant-agent, Language Ballerina (pick each Ballerina version the form offers - build at least the default; note the versions offered), Agent type Chat port 8000. Name "<pfx>-bal".
+      - Env var BAL_CONFIG_VAR_OPENAIAPIKEY (sensitive) = llm.openai_key. Create, build, deploy to default.
+      - Try it - "How many leave days do I have?"; open Traces.
+      - Deploy - Configure & Deploy - turn tracing/instrumentation off for this environment; redeploy; invoke again; check Traces after 2 minutes.
+    expect:
+      - Builds/deploys; first call produces a trace; after turning it off no new trace appears. R:agent_bal.
+  - id: "5.3"
+    title: Quick-deploy sample cards (Support, IT Helpdesk, Insurance)
+    mode: UI
+    needs: [llm.openai_key]
+    depends: ["G.11"]
+    routes: [org.projects.newAgent]
+    steps:
+      - Add Agent - "Start Quickly with a Sample" - deploy the Support sample, the IT Helpdesk sample, and the Insurance sample (one at a time; fill OPENAI_API_KEY where asked).
+      - Watch build + deploy of each; Try it with one question each.
+    expect:
+      - Each builds, deploys and replies. R:agent_helpdesk (IT Helpdesk), R:agent_insurance.
+  - id: "G.3-customapi"
+    title: Custom API agent from source (Hotel API) with OpenAPI spec
+    mode: UI
+    needs: [llm.openai_key]
+    depends: ["G.11"]
+    routes: [org.projects.newAgent.create.source, org.projects.agents.environment.tryOut]
+    steps:
+      - Source Code agent - Project Path /samples/hotel-booking-agent/services/hotel_api, Python 3.11, Start Command "python -m uvicorn service:app --host 0.0.0.0 --port 9091", Agent type Custom API - Port 9091, OpenAPI Spec Path openapi.yaml, Base Path /. Name "<pfx>-hotelapi".
+      - Env vars OPENAI_API_KEY (sensitive) and HOTEL_API_TOKEN (sensitive, a random token; save it to .secrets and R:hotel_token).
+      - Build, deploy to default; Deploy - Gateway security - Endpoint Authentication "No authentication" (the agent checks its own bearer token).
+      - Try it (Swagger) - Execute GET /health.
+    expect:
+      - Builds and deploys; Swagger page loads the spec; /health returns 200. R:agent_hotelapi, R:hotelapi_url=<invoke URL>.
+  - id: "5.3-hotel"
+    title: Hotel Booking sample against the Hotel API
+    mode: UI
+    needs: [llm.openai_key]
+    depends: ["G.3-customapi"]
+    routes: [org.projects.newAgent]
+    steps:
+      - Add Agent - sample Hotel Booking. Set HOTEL_API_BASE_URL to the Hotel API agent's in-cluster/gateway URL (R:hotelapi_url; if the agent cannot reach it, use the tunnelled host fixture <fixtures.hotel.base_url> instead) and HOTEL_API_TOKEN = R:hotel_token.
+      - Build, deploy; Try it - "Find a hotel in Tokyo for 2 nights next month and book the cheapest".
+    expect:
+      - Agent replies with real hotels and a booking id. R:agent_hotel.
+  - id: "N.11"
+    title: Multi-service traces (hotel booking)
+    mode: UI
+    depends: ["5.3-hotel"]
+    routes: [org.projects.agents.environment.observability.traces]
+    steps:
+      - Hotel agent - Try it - book, then cancel the booking.
+      - Traces - open the trace.
+    expect:
+      - Tool spans for each HTTP call to the Hotel API; booking and cancel visible.
+  - id: "G.3-docker"
+    title: Docker build type (dotnet-agent Dockerfile)
+    mode: UI
+    needs: [llm.openai_key]
+    depends: ["G.11"]
+    routes: [org.projects.newAgent.create.source]
+    steps:
+      - Source Code agent - Project Path /samples/dotnet-agent, Language Docker, Dockerfile Path Dockerfile, Agent type Chat port 8000. Name "<pfx>-dotnet". Env OPENAI_API_KEY (sensitive).
+      - Build (watch logs), deploy, Try it.
+    expect:
+      - Docker build succeeds; agent replies; OTel GenAI spans appear in Traces.
+  - id: "5.2"
+    title: External agents - Python (manual instrumentation) and .NET
+    mode: UI+CLI
+    needs: [llm.openai_key]
+    depends: ["G.11"]
+    routes: [org.projects.newAgent.connect, org.projects.agents]
+    steps:
+      - Add Agent - Externally-Hosted Agent - name "<pfx>-ext-py", Agentic Frameworks pick Custom; Register.
+      - Setup Agent drawer (InstrumentationDrawer) - Python; Generate API Key (Token Duration); copy AMP_OTEL_ENDPOINT and the key (add the key to .secrets).
+      - "CLI - in <run-dir>/fixtures/ext-py create a venv, pip install -r <run-dir>/ref/samples/manual-instrumentation-agent/requirements.txt, run main.py with OPENAI_API_KEY, AMP_OTEL_ENDPOINT, AMP_AGENT_API_KEY in the background; POST /chat twice (see its README for the port and body)."
+      - Register "<pfx>-ext-dotnet" the same way (choose Other).
+      - "CLI - docker build -t amp-e2e-dotnet <run-dir>/ref/samples/dotnet-agent; docker run -d --network=host -e OPENAI_API_KEY -e AMP_OTEL_ENDPOINT -e AMP_AGENT_API_KEY amp-e2e-dotnet (host network inside the colima VM makes *.localhost reach the cluster); POST localhost:8000/chat from inside the VM (colima ssh -p <profile> -- curl ...)."
+      - Traces of both agents.
+    expect:
+      - Both registered; traces appear for each external agent within 2 minutes. R:agent_ext_py, R:agent_ext_dotnet.
+  - id: "N.22"
+    title: Manual-instrumentation span kinds render
+    mode: UI
+    depends: ["5.2"]
+    routes: [org.projects.agents.environment.observability.traces]
+    steps:
+      - Open a trace of <pfx>-ext-py.
+    expect:
+      - Agent, chain, embedding, retriever, rerank, llm and tool spans render with icons and attributes.
+  - id: "5.13"
+    title: New health checks apply from the next build
+    mode: UI
+    depends: ["5.1"]
+    routes: [org.projects.agents.build, org.projects.agents.deployment]
+    steps:
+      - "<pfx>-cs - Configure Build - Liveness on (TCP 8000), Readiness interval 10; save."
+      - Deploy page - check health checks shown.
+      - Trigger a build; when done open the Deploy page again.
+    expect:
+      - Before the build - old checks (Liveness off). After the build - Liveness on, Readiness 10s.
+  - id: "5.14"
+    title: Deploying an older build restores its health checks
+    mode: UI
+    depends: ["5.13"]
+    routes: [org.projects.agents.deployment]
+    steps:
+      - Deploy - Select Build (All builds) - pick the first build (defaults); deploy.
+      - Deploy page health checks.
+      - Re-deploy the latest build afterwards.
+    expect:
+      - With the first build, Liveness is off again; latest build brings it back.
+  - id: "5.7"
+    title: Single pod generation on deploy
+    mode: UI+CLI
+    depends: ["5.1"]
+    routes: [org.projects.agents.deployment, org.projects.agents.environment.observability.logs]
+    steps:
+      - Re-deploy <pfx>-cs; open Runtime logs.
+      - "CLI - kube.sh kubectl get pods -A | grep <agent handle> during and after the rollout."
+    expect:
+      - One pod generation starts; startup logs appear once.
+  - id: "5.6"
+    title: Builds list pagination
+    mode: UI
+    depends: ["5.1"]
+    routes: [org.projects.agents.build]
+    steps:
+      - Trigger builds of <pfx>-bal (fast) until the build table has more than one page (read the page size from the table footer).
+      - Page through all builds.
+    expect:
+      - Every build listed exactly once; stats cards (Total builds, Build success rate, Latest build status) agree.
+  - id: "N.6"
+    title: Build failure path
+    mode: UI
+    depends: ["G.11"]
+    routes: [org.projects.agents.build, org.projects.agents.deployment]
+    steps:
+      - Create "<pfx>-broken" from /samples/customer-support-agent with Project Path /samples/does-not-exist (or Start Command "python nope.py").
+      - Build; open the logs.
+      - Try to deploy.
+    expect:
+      - Build fails; logs show the cause; Deploy offers no failed build ("Build your agent first"). Delete the agent afterwards.
+  - id: "N.7"
+    title: Private repository with a Git secret
+    mode: UI
+    needs: [git.private_repo_url, git.pat]
+    depends: ["G.11"]
+    routes: [org.projects.newAgent.create.source]
+    steps:
+      - Source Code agent - GitHub Repository = git.private_repo_url; Git Secret (Optional) - create one (Secret Name, Username, Personal Access Token = git.pat).
+      - Build.
+    expect:
+      - Build clones and succeeds; git_secret.created event at the webhook. Pick the secret from the list for a second agent to check reuse.
+  - id: "N.8"
+    title: Agent overview and edit
+    mode: UI
+    depends: ["5.1"]
+    routes: [org.projects.agents, org.projects.agents.edit, org.projects.agentListing]
+    steps:
+      - "<pfx>-cs overview - per-env tabs, API Endpoint card, Connect (Consumer Configuration drawer with a sample cURL - run it via CLI), Agent Interface card, Recent Traces, metrics."
+      - Edit Agent - display name and description; save; reload.
+      - Agents list - search for it.
+    expect:
+      - Overview data correct, cURL works, edit persists (agent.updated event).
+  - id: "N.9"
+    title: Try it - chat and Swagger
+    mode: UI
+    depends: ["5.1", "G.3-customapi"]
+    routes: [org.projects.agents.environment.tryOut]
+    steps:
+      - "<pfx>-cs - Try it - three-turn conversation that refers back to the first message."
+      - "<pfx>-hotelapi - Try it - Swagger - Execute two operations."
+    expect:
+      - Replies arrive; the agent remembers earlier turns; Swagger executes.
+  - id: "G.24"
+    title: Try it - conversations, persistence, stop, test key, OAuth notice
+    mode: UI
+    depends: ["N.9"]
+    routes: [org.projects.agents.environment.tryOut]
+    steps:
+      - Conversations - New chat (twice), switch between chats, Delete chat, then Clear all.
+      - Reload the page - chats still listed (sessionStorage).
+      - Send a long prompt and press Stop.
+      - Refresh test key.
+    expect:
+      - Chats kept across reload; Stop ends the stream; test key refreshes.
+  - id: "N.10"
+    title: Credentials (API keys) per environment
+    mode: UI+CLI
+    depends: ["5.1"]
+    routes: [org.projects.agents.environment.security]
+    steps:
+      - "<pfx>-cs - Credentials (API Keys) for default - create a key (display name, expiry); copy it."
+      - CLI - call the invoke URL with and without the key.
+      - Regenerate, then revoke; call again.
+    expect:
+      - Without key rejected; with key 200; regenerated key works; revoked rejected; agent.api_key_* events.
+  - id: "G.6"
+    title: Gateway security - OAuth endpoint auth, CORS, request timeout, agent-card CORS
+    mode: UI+CLI
+    depends: ["N.10", "G.13"]
+    routes: [org.projects.agents.deployment]
+    steps:
+      - Deploy - Gateway security - Endpoint Authentication OAuth with the default env identity provider (forwarded token header if offered); save; CLI - call without a token (401) and with a client-credentials token from the env ThunderID (Agent ID creds).
+      - Enable CORS - Allowed origins https://e2e.example, methods POST, credentials on; CLI - preflight OPTIONS with that Origin and with another origin.
+      - Request Timeout - 1s; CLI - a slow prompt times out with 504; set it back.
+      - While OAuth is on, open Try it.
+      - Set Endpoint Authentication back to API key.
+    expect:
+      - Try it shows "Testing is unavailable with OAuth" while OAuth is on.
+      - OAuth enforced; CORS allows only the configured origin; timeout enforced; settings restore cleanly.
+  - id: "G.1"
+    title: File mounts at create and deploy
+    mode: UI+CLI
+    depends: ["5.1"]
+    routes: [org.projects.agents.deployment]
+    steps:
+      - Deploy - Configure & Deploy - File Mounts - add /app/config/e2e.txt with content "amp-e2e <pfx>"; deploy.
+      - "CLI - kube.sh kubectl exec into the agent pod - cat /app/config/e2e.txt."
+      - Also add a file mount in the create form of a new throwaway agent and check it appears in Deploy config.
+    expect:
+      - File present with the exact content; create-form mount carried to Deploy.
+  - id: "G.2"
+    title: .env file upload (create form, deploy drawer)
+    mode: UI
+    depends: ["5.1"]
+    routes: [org.projects.agents.deployment]
+    steps:
+      - Write <run-dir>/fixtures/e2e.env with A=1, B_SECRET=two, a comment line and an empty line.
+      - Deploy - Configure & Deploy - Environment Variables - upload the file; save; deploy.
+      - Create form of a throwaway agent - upload the same file.
+    expect:
+      - Variables parsed (comments/blank lines ignored), values match, sensitive marking available.
+  - id: "G.4"
+    title: Labels, agent handle edit, Agentic Frameworks
+    mode: UI
+    depends: ["5.2"]
+    routes: [org.projects.agents.edit, org.projects.newAgent.connect]
+    steps:
+      - Edit "<pfx>-cs" - add labels team=e2e, tier=gold; save; check they show on the overview.
+      - Create form - edit the agent handle manually; check validation.
+      - Edit <pfx>-ext-py - Agentic Frameworks multi-select LangGraph + Custom; save.
+    expect:
+      - Labels and frameworks persist; handle edit validates.
+  - id: "G.5"
+    title: Resource configurations - replicas, autoscaling, CPU/memory
+    mode: UI+CLI
+    depends: ["5.1"]
+    routes: [org.projects.agents.deployment]
+    steps:
+      - Deploy - Edit Resource Configurations - Replicas 2; save; CLI - 2 pods.
+      - Enable autoscaling min 1 max 3; CPU request/limit 100m/500m; Memory 256Mi/512Mi; save.
+      - "CLI - kube.sh kubectl get deploy/hpa and pod resources."
+    expect:
+      - Pod count, HPA and resource requests/limits match the console.
+  - id: "G.8-tracing"
+    title: Regenerate tracing token
+    mode: UI
+    depends: ["5.1"]
+    routes: [org.projects.agents.deployment]
+    steps:
+      - Deploy - Configure & Deploy - Tracing - Regenerate tracing token; deploy; invoke; check Traces.
+    expect:
+      - New token in use; traces keep arriving after the redeploy.
