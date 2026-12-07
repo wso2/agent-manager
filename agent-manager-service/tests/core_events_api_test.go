@@ -309,7 +309,7 @@ func TestCoreEventsAPI(t *testing.T) {
 		got := rcv.received()
 		require.Len(t, got, before+1, "the receiver got exactly one request")
 		req := got[len(got)-1]
-		assert.Equal(t, "com.wso2.agentmanager.destination.test", req.header.Get(webhook.HeaderEventType))
+		assert.Equal(t, "com.choreolabs.agentmanager.destination.test", req.header.Get(webhook.HeaderEventType))
 		ts, err := strconv.ParseInt(req.header.Get(webhook.HeaderTimestamp), 10, 64)
 		require.NoError(t, err)
 		want, err := webhook.Sign(*everywhere.Secret, req.header.Get(webhook.HeaderID), time.Unix(ts, 0), req.body)

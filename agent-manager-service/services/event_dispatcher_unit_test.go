@@ -647,7 +647,7 @@ func TestEventDispatcher_EndToEndOverNATS(t *testing.T) {
 	require.Len(t, received, 1, "one delivery: two matching subscriptions share the destination")
 	req, body := received[0], bodies[0]
 	assert.Equal(t, evt.ID, req.Header.Get(webhook.HeaderID))
-	assert.Equal(t, "com.wso2.agentmanager."+moduleAgentEvent, req.Header.Get(webhook.HeaderEventType))
+	assert.Equal(t, "com.choreolabs.agentmanager."+moduleAgentEvent, req.Header.Get(webhook.HeaderEventType))
 	assert.Equal(t, events.MediaType, req.Header.Get("Content-Type"))
 	ts, _ := strconv.ParseInt(req.Header.Get(webhook.HeaderTimestamp), 10, 64)
 	want, err := webhook.Sign(secret, evt.ID, time.Unix(ts, 0), body)
