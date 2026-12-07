@@ -1,0 +1,20 @@
+module: ai-gateway
+# Model prices, as the gateways' price files list them: one catalog per organization,
+# read-only through the API. A gateway posts its file after it connects
+# (POST /api/internal/v1/gateways/{gatewayId}/pricing) and its organization's catalog takes
+# it: models not stored yet are added and a changed price replaces the stored one, so the last
+# push wins. Models a file no longer lists are kept. It belongs to no gateway.
+# Prices are USD per 1M tokens, as exact decimal strings.
+tables:
+
+  - name: mod_ai_gateway_model_prices
+    columns:
+      - {name: org_id, type: id}
+      - {name: model, type: text, size: 255}
+      - {name: provider, type: text, size: 64, nullable: true}
+      - {name: input_per_million, type: text, size: 32, nullable: true}
+      - {name: output_per_million, type: text, size: 32, nullable: true}
+      - {name: cached_input_per_million, type: text, size: 32, nullable: true}
+      - {name: updated_at, type: time}
+    primary_key: [org_id, model]
+    indexes: [[org_id, provider]]
