@@ -28,6 +28,7 @@ import (
 
 	"github.com/wso2/agent-manager/agent-manager-service/db"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsecret"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwtest"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/dberr"
 )
@@ -201,4 +202,99 @@ func TestLLMProviderRepo_WithTx(t *testing.T) {
 	require.ErrorIs(t, err, rollback)
 	_, err = repo.GetByUUID(provider.UUID.String(), orgUUID)
 	require.ErrorIs(t, err, gorm.ErrRecordNotFound)
+}
+
+// seedProviderWithKey stores a provider on handle whose upstream key, sealed into secrets, is key.
+func seedProviderWithKey(
+	t *testing.T, repo LLMProviderRepository, orgUUID, handle, key string,
+) *gwmodels.LLMProvider {
+	t.Helper()
+	provider := &gwmodels.LLMProvider{
+		Description: "original", TemplateHandle: "gemini", OpenAPISpec: "openapi: 3.0.0", ModelList: `[{"id":"m1"}]`,
+		Configuration: gwmodels.LLMProviderConfig{
+			Name: "Stored", Handle: handle, Version: "v1.0", Template: "gemini",
+			Upstream: &gwmodels.UpstreamConfig{Main: &gwmodels.UpstreamEndpoint{
+				URL: "https://stored.example.com", Auth: &gwmodels.UpstreamAuth{Value: &key},
+			}},
+		},
+		Status: "CREATED",
+	}
+	require.NoError(t, repo.Create(db.GetDB(), provider, handle, "Stored", "v1.0", orgUUID))
+	return provider
+}
+
+// UpdateDetails writes only the description, OpenAPI spec and model list: the runtime, its credential and the
+// artifact stay as stored.
+func TestLLMProviderRepo_UpdateDetailsLeavesTheRuntime(t *testing.T) {
+	secrets := gwtest.NewSecrets()
+	repo := NewLLMProviderRepo(db.GetDB(), secrets)
+	orgUUID := newOrg(t)
+	provider := seedProviderWithKey(t, repo, orgUUID, "details", "sk-stored")
+	before, err := repo.GetByUUID(provider.UUID.String(), orgUUID)
+	require.NoError(t, err)
+	// A runtime without the credential: a full write would delete the sealed key.
+	edit := &gwmodels.LLMProvider{
+		Description: "edited", OpenAPISpec: "openapi: 3.1.0", ModelList: `[{"id":"m2"}]`, TemplateHandle: "openai",
+		Configuration: gwmodels.LLMProviderConfig{
+			Name: "Renamed", Handle: "details", Version: "v9.9", Template: "openai",
+			Upstream: &gwmodels.UpstreamConfig{Main: &gwmodels.UpstreamEndpoint{URL: "https://other.example.com"}},
+		},
+	}
+
+	require.NoError(t, repo.UpdateDetails(context.Background(), edit, provider.UUID.String(), orgUUID))
+
+	got, err := repo.GetByUUID(provider.UUID.String(), orgUUID)
+	require.NoError(t, err)
+	require.Equal(t, "edited", got.Description)
+	require.Equal(t, "openapi: 3.1.0", got.OpenAPISpec)
+	require.Equal(t, `[{"id":"m2"}]`, got.ModelList)
+	require.Equal(t, before.TemplateHandle, got.TemplateHandle)
+	require.Equal(t, before.Configuration, got.Configuration)
+	require.Equal(t, before.Artifact.Name, got.Artifact.Name)
+	require.Equal(t, before.Artifact.Version, got.Artifact.Version)
+	require.True(t, got.Artifact.UpdatedAt.After(before.Artifact.UpdatedAt), "the edit moves the provider's last update")
+	stored, err := secrets.Get(context.Background(), orgUUID, gwsecret.LLMProvider(provider.UUID))
+	require.NoError(t, err)
+	require.Equal(t, "sk-stored", stored)
+
+	err = repo.UpdateDetails(context.Background(), edit, provider.UUID.String(), newOrg(t))
+	require.ErrorIs(t, err, gorm.ErrRecordNotFound, "another organization's provider is not found")
+}
+
+// UpdateRuntime writes the template, configuration, credential and artifact name and version, and leaves what
+// UpdateDetails wrote meanwhile.
+func TestLLMProviderRepo_UpdateRuntimeLeavesTheDetails(t *testing.T) {
+	secrets := gwtest.NewSecrets()
+	repo := NewLLMProviderRepo(db.GetDB(), secrets)
+	orgUUID := newOrg(t)
+	provider := seedProviderWithKey(t, repo, orgUUID, "runtime", "sk-stored")
+	require.NoError(t, repo.UpdateDetails(context.Background(), &gwmodels.LLMProvider{
+		Description: "edited", OpenAPISpec: "openapi: 3.1.0", ModelList: `[{"id":"m2"}]`,
+	}, provider.UUID.String(), orgUUID))
+	rotated := "sk-rotated"
+	pushed := &gwmodels.LLMProvider{
+		Description: "original", OpenAPISpec: "openapi: 3.0.0", ModelList: `[{"id":"m1"}]`, TemplateHandle: "openai",
+		Configuration: gwmodels.LLMProviderConfig{
+			Name: "Renamed", Handle: "runtime", Version: "v2.0", Template: "openai",
+			Upstream: &gwmodels.UpstreamConfig{Main: &gwmodels.UpstreamEndpoint{
+				URL: "https://pushed.example.com", Auth: &gwmodels.UpstreamAuth{Value: &rotated},
+			}},
+		},
+	}
+
+	require.NoError(t, repo.UpdateRuntime(context.Background(), pushed, provider.UUID.String(), orgUUID))
+
+	got, err := repo.GetByUUID(provider.UUID.String(), orgUUID)
+	require.NoError(t, err)
+	require.Equal(t, "edited", got.Description)
+	require.Equal(t, "openapi: 3.1.0", got.OpenAPISpec)
+	require.Equal(t, `[{"id":"m2"}]`, got.ModelList)
+	require.Equal(t, "openai", got.TemplateHandle)
+	require.Equal(t, "https://pushed.example.com", got.Configuration.Upstream.Main.URL)
+	require.Nil(t, got.Configuration.Upstream.Main.Auth.Value)
+	require.Equal(t, "Renamed", got.Artifact.Name)
+	require.Equal(t, "v2.0", got.Artifact.Version)
+	stored, err := secrets.Get(context.Background(), orgUUID, gwsecret.LLMProvider(provider.UUID))
+	require.NoError(t, err)
+	require.Equal(t, rotated, stored)
 }

@@ -57,10 +57,11 @@ type DeploymentRepository interface {
 	// RecordImported records the config a gateway pushed as a deployment plus the placement's status row (status,
 	// desired DEPLOYED), with nothing queued. deployment.CreatedAt is the push's time. It writes nothing and returns
 	// false when the row was written by AMP (it only touches an absent row or one on a gateway-import deployment),
-	// when the push is older than the row's deployment, or when the row already holds the same non-empty revision in status.
+	// when the push is older than the row's deployment or its removal, or when the row already holds the same non-empty
+	// revision in status.
 	RecordImported(ctx context.Context, tx *gorm.DB, placement gwmodels.Placement, deployment *gwmodels.Deployment, status gwmodels.DeploymentStatus, revision string) (recorded bool, err error)
-	// RecordImportRemoved marks the placement's row UNDEPLOYED, keeping its deployment. It leaves alone an absent row,
-	// an UNDEPLOYED one, one AMP wrote, and one whose deployment is newer than the removal.
+	// RecordImportRemoved marks the placement's row UNDEPLOYED at performedAt, keeping its deployment. It leaves alone
+	// an absent row, one AMP wrote, one whose deployment is newer, and one already removed no earlier than performedAt.
 	RecordImportRemoved(ctx context.Context, tx *gorm.DB, placement gwmodels.Placement, performedAt time.Time) error
 	// LatestDeploymentTime is the newest deployment's created_at across all gateways, or nil when there is none.
 	LatestDeploymentTime(ctx context.Context, tx *gorm.DB, ouID string, artifactUUID uuid.UUID) (*time.Time, error)

@@ -109,6 +109,25 @@ func TestUpdateImportedProviderKeepsRuntime(t *testing.T) {
 	assert.Empty(t, f.hub.published)
 }
 
+// A gateway accepts versions AMP's own form refuses; the stored one, sent back with an edit, is not checked again.
+func TestUpdateImportedProviderWithAGatewayVersion(t *testing.T) {
+	f := newGuardFixture(t)
+	spec := providerSpec("https://llm.example.com", providerKey)
+	spec["version"] = "v1"
+	f.pushOK(t, f.g1, kindItem(t, kindLLMProvider, "gemini-on-gw", spec, ImportStatusDeployed, importT0, "r1"))
+	p := f.provider(t, "gemini-on-gw")
+	// The controller fills in the stored version and runtime when the request leaves them out.
+	up := &gwmodels.LLMProvider{Description: "Edited in AMP", Configuration: p.Configuration}
+
+	updated, err := f.providerSvc.Update(context.Background(), p.UUID.String(), f.ouID, up)
+
+	require.NoError(t, err)
+	assert.Equal(t, "Edited in AMP", updated.Description)
+	got := f.provider(t, "gemini-on-gw")
+	assert.Equal(t, "Edited in AMP", got.Description)
+	assert.Equal(t, "v1", got.Configuration.Version)
+}
+
 // A client that echoes the redaction marker back must not replace the credential the gateway pushed.
 func TestUpdateImportedProviderRedactedEchoKeepsCredential(t *testing.T) {
 	f := newGuardFixture(t)
@@ -315,6 +334,48 @@ func TestDeleteControlPlaneProviderTakesNoStatusRowLock(t *testing.T) {
 	require.NoError(t, f.watchedProviders(w).Delete(context.Background(), p.UUID.String(), f.ouID, f.deploySvc))
 
 	assert.Zero(t, w.locks)
+}
+
+// racyProviders runs hook once, right after the first GetByUUID returns, as a write landing between a read and the
+// write that follows it would.
+type racyProviders struct {
+	gwrepo.LLMProviderRepository
+	hook func()
+}
+
+func (r *racyProviders) GetByUUID(id, ouID string) (*gwmodels.LLMProvider, error) {
+	p, err := r.LLMProviderRepository.GetByUUID(id, ouID)
+	if hook := r.hook; hook != nil {
+		r.hook = nil
+		hook()
+	}
+	return p, err
+}
+
+// A push that commits between an AMP edit's read and its write keeps the runtime it wrote; the edit saves only what
+// AMP owns.
+func TestUpdateImportedProviderKeepsANewerPush(t *testing.T) {
+	f := newGuardFixture(t)
+	p, _ := f.importProvider(t)
+	var pushed string
+	providers := &racyProviders{LLMProviderRepository: f.providers, hook: func() {
+		f.pushOK(t, f.g1, providerItem(t, ImportStatusDeployed, importT0.Add(time.Hour), "r2", "https://newer.example.com"))
+		pushed = f.storedConfiguration(t, p.UUID)
+	}}
+	store := NewLLMTemplateStore()
+	store.Load(resources.BuiltInLLMProviderTemplates)
+	svc := NewLLMProviderService(f.gdb, providers, f.templates, store, nil, nil, gwrepo.NewGatewayRepo(f.gdb), f.deployments,
+		nil, nil)
+
+	updated, err := svc.Update(context.Background(), p.UUID.String(), f.ouID, edit("Edited in AMP"))
+
+	require.NoError(t, err)
+	require.NotEmpty(t, pushed, "the push ran between the read and the write")
+	assert.Equal(t, "Edited in AMP", updated.Description)
+	got := f.provider(t, "gemini-on-gw")
+	assert.Equal(t, "Edited in AMP", got.Description)
+	assert.Equal(t, "https://newer.example.com", got.Configuration.Upstream.Main.URL)
+	assert.JSONEq(t, pushed, f.storedConfiguration(t, p.UUID), "the runtime is the newer push's")
 }
 
 func TestUpdateImportedTemplateOnlyDescription(t *testing.T) {

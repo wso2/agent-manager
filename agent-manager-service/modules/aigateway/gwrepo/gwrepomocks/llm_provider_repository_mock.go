@@ -61,6 +61,12 @@ import (
 //			UpdateFunc: func(ctx context.Context, p *gwmodels.LLMProvider, providerID string, orgUUID string) error {
 //				panic("mock out the Update method")
 //			},
+//			UpdateDetailsFunc: func(ctx context.Context, p *gwmodels.LLMProvider, providerID string, orgUUID string) error {
+//				panic("mock out the UpdateDetails method")
+//			},
+//			UpdateRuntimeFunc: func(ctx context.Context, p *gwmodels.LLMProvider, providerID string, orgUUID string) error {
+//				panic("mock out the UpdateRuntime method")
+//			},
 //			WithTxFunc: func(tx *gorm.DB) gwrepo.LLMProviderRepository {
 //				panic("mock out the WithTx method")
 //			},
@@ -112,6 +118,12 @@ type LLMProviderRepositoryMock struct {
 
 	// UpdateFunc mocks the Update method.
 	UpdateFunc func(ctx context.Context, p *gwmodels.LLMProvider, providerID string, orgUUID string) error
+
+	// UpdateDetailsFunc mocks the UpdateDetails method.
+	UpdateDetailsFunc func(ctx context.Context, p *gwmodels.LLMProvider, providerID string, orgUUID string) error
+
+	// UpdateRuntimeFunc mocks the UpdateRuntime method.
+	UpdateRuntimeFunc func(ctx context.Context, p *gwmodels.LLMProvider, providerID string, orgUUID string) error
 
 	// WithTxFunc mocks the WithTx method.
 	WithTxFunc func(tx *gorm.DB) gwrepo.LLMProviderRepository
@@ -232,6 +244,28 @@ type LLMProviderRepositoryMock struct {
 			// OrgUUID is the orgUUID argument value.
 			OrgUUID string
 		}
+		// UpdateDetails holds details about calls to the UpdateDetails method.
+		UpdateDetails []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// P is the p argument value.
+			P *gwmodels.LLMProvider
+			// ProviderID is the providerID argument value.
+			ProviderID string
+			// OrgUUID is the orgUUID argument value.
+			OrgUUID string
+		}
+		// UpdateRuntime holds details about calls to the UpdateRuntime method.
+		UpdateRuntime []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// P is the p argument value.
+			P *gwmodels.LLMProvider
+			// ProviderID is the providerID argument value.
+			ProviderID string
+			// OrgUUID is the orgUUID argument value.
+			OrgUUID string
+		}
 		// WithTx holds details about calls to the WithTx method.
 		WithTx []struct {
 			// Tx is the tx argument value.
@@ -252,6 +286,8 @@ type LLMProviderRepositoryMock struct {
 	lockList                 sync.RWMutex
 	lockMarkDeleting         sync.RWMutex
 	lockUpdate               sync.RWMutex
+	lockUpdateDetails        sync.RWMutex
+	lockUpdateRuntime        sync.RWMutex
 	lockWithTx               sync.RWMutex
 }
 
@@ -788,6 +824,94 @@ func (mock *LLMProviderRepositoryMock) UpdateCalls() []struct {
 	mock.lockUpdate.RLock()
 	calls = mock.calls.Update
 	mock.lockUpdate.RUnlock()
+	return calls
+}
+
+// UpdateDetails calls UpdateDetailsFunc.
+func (mock *LLMProviderRepositoryMock) UpdateDetails(ctx context.Context, p *gwmodels.LLMProvider, providerID string, orgUUID string) error {
+	if mock.UpdateDetailsFunc == nil {
+		panic("LLMProviderRepositoryMock.UpdateDetailsFunc: method is nil but LLMProviderRepository.UpdateDetails was just called")
+	}
+	callInfo := struct {
+		Ctx        context.Context
+		P          *gwmodels.LLMProvider
+		ProviderID string
+		OrgUUID    string
+	}{
+		Ctx:        ctx,
+		P:          p,
+		ProviderID: providerID,
+		OrgUUID:    orgUUID,
+	}
+	mock.lockUpdateDetails.Lock()
+	mock.calls.UpdateDetails = append(mock.calls.UpdateDetails, callInfo)
+	mock.lockUpdateDetails.Unlock()
+	return mock.UpdateDetailsFunc(ctx, p, providerID, orgUUID)
+}
+
+// UpdateDetailsCalls gets all the calls that were made to UpdateDetails.
+// Check the length with:
+//
+//	len(mockedLLMProviderRepository.UpdateDetailsCalls())
+func (mock *LLMProviderRepositoryMock) UpdateDetailsCalls() []struct {
+	Ctx        context.Context
+	P          *gwmodels.LLMProvider
+	ProviderID string
+	OrgUUID    string
+} {
+	var calls []struct {
+		Ctx        context.Context
+		P          *gwmodels.LLMProvider
+		ProviderID string
+		OrgUUID    string
+	}
+	mock.lockUpdateDetails.RLock()
+	calls = mock.calls.UpdateDetails
+	mock.lockUpdateDetails.RUnlock()
+	return calls
+}
+
+// UpdateRuntime calls UpdateRuntimeFunc.
+func (mock *LLMProviderRepositoryMock) UpdateRuntime(ctx context.Context, p *gwmodels.LLMProvider, providerID string, orgUUID string) error {
+	if mock.UpdateRuntimeFunc == nil {
+		panic("LLMProviderRepositoryMock.UpdateRuntimeFunc: method is nil but LLMProviderRepository.UpdateRuntime was just called")
+	}
+	callInfo := struct {
+		Ctx        context.Context
+		P          *gwmodels.LLMProvider
+		ProviderID string
+		OrgUUID    string
+	}{
+		Ctx:        ctx,
+		P:          p,
+		ProviderID: providerID,
+		OrgUUID:    orgUUID,
+	}
+	mock.lockUpdateRuntime.Lock()
+	mock.calls.UpdateRuntime = append(mock.calls.UpdateRuntime, callInfo)
+	mock.lockUpdateRuntime.Unlock()
+	return mock.UpdateRuntimeFunc(ctx, p, providerID, orgUUID)
+}
+
+// UpdateRuntimeCalls gets all the calls that were made to UpdateRuntime.
+// Check the length with:
+//
+//	len(mockedLLMProviderRepository.UpdateRuntimeCalls())
+func (mock *LLMProviderRepositoryMock) UpdateRuntimeCalls() []struct {
+	Ctx        context.Context
+	P          *gwmodels.LLMProvider
+	ProviderID string
+	OrgUUID    string
+} {
+	var calls []struct {
+		Ctx        context.Context
+		P          *gwmodels.LLMProvider
+		ProviderID string
+		OrgUUID    string
+	}
+	mock.lockUpdateRuntime.RLock()
+	calls = mock.calls.UpdateRuntime
+	mock.lockUpdateRuntime.RUnlock()
 	return calls
 }
 

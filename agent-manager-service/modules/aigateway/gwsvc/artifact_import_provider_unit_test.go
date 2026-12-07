@@ -64,8 +64,8 @@ func newImporterRepos() *importerRepos {
 			p.UUID = uuid.New()
 			return nil
 		},
-		GetByUUIDFunc: func(string, string) (*gwmodels.LLMProvider, error) { return r.stored, nil },
-		UpdateFunc:    func(context.Context, *gwmodels.LLMProvider, string, string) error { return nil },
+		GetByUUIDFunc:     func(string, string) (*gwmodels.LLMProvider, error) { return r.stored, nil },
+		UpdateRuntimeFunc: func(context.Context, *gwmodels.LLMProvider, string, string) error { return nil },
 	}
 	r.providers.WithTxFunc = func(*gorm.DB) gwrepo.LLMProviderRepository { return r.providers }
 	r.templates = &gwrepomocks.LLMProviderTemplateRepositoryMock{
@@ -170,7 +170,7 @@ func TestProviderImporterFailures(t *testing.T) {
 			r.providers.GetByUUIDFunc = func(string, string) (*gwmodels.LLMProvider, error) { return nil, errStoreDown }
 		}},
 		"update": {existing: true, mode: writeFullMetadata, fail: func(r *importerRepos) {
-			r.providers.UpdateFunc = func(context.Context, *gwmodels.LLMProvider, string, string) error { return errStoreDown }
+			r.providers.UpdateRuntimeFunc = func(context.Context, *gwmodels.LLMProvider, string, string) error { return errStoreDown }
 		}},
 		"stored provider read with nothing to write": {existing: true, mode: skipWorkingCopy, fail: func(r *importerRepos) {
 			r.providers.GetByUUIDFunc = func(string, string) (*gwmodels.LLMProvider, error) { return nil, errStoreDown }
@@ -228,8 +228,8 @@ func TestProviderImporterCreates(t *testing.T) {
 	assert.Contains(t, string(out.Content), "llm-providers/"+created.P.UUID.String()+"/upstream-auth")
 }
 
-// A newer push over an import writes its runtime and keeps what AMP owns; the import's own name and version are not
-// a clash.
+// A newer push over an import writes only its runtime, so what AMP owns is never written from a stale read; the
+// import's own name and version are not a clash.
 func TestProviderImporterUpdatesAnImport(t *testing.T) {
 	r := newImporterRepos()
 	in := providerInput(t, importerProviderSpec(), importedArtifact(r.stored.UUID), writeFullMetadata)
@@ -239,13 +239,17 @@ func TestProviderImporterUpdatesAnImport(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, r.providers.CreateCalls())
 	assert.Empty(t, r.artifacts.MarkImportedCalls(), "only what the import creates is marked")
-	require.Len(t, r.providers.UpdateCalls(), 1)
-	updated := r.providers.UpdateCalls()[0].P
+	assert.Empty(t, r.providers.UpdateCalls(), "the full update is never used on an import")
+	require.Len(t, r.providers.UpdateRuntimeCalls(), 1)
+	call := r.providers.UpdateRuntimeCalls()[0]
+	updated := call.P
 	assert.Equal(t, r.stored.UUID, updated.UUID)
+	assert.Equal(t, r.stored.UUID.String(), call.ProviderID)
+	assert.Equal(t, in.OUID, call.OrgUUID)
 	assert.Equal(t, "https://llm.example.com", updated.Configuration.Upstream.Main.URL)
-	assert.Equal(t, "kept", updated.Description)
-	assert.Equal(t, "openapi: 3.0.0", updated.OpenAPISpec)
-	assert.Equal(t, `[{"id":"m"}]`, updated.ModelList)
+	assert.Empty(t, updated.Description, "AMP's fields are not copied from the read")
+	assert.Empty(t, updated.OpenAPISpec)
+	assert.Empty(t, updated.ModelList)
 	assert.Equal(t, &r.stored.UUID, r.artifacts.NameVersionTakenCalls()[0].Except)
 	assert.Equal(t, r.stored.UUID, out.Deployed.ArtifactUUID)
 }
@@ -278,7 +282,7 @@ func TestProviderImporterWritesNothingForAnOlderPush(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Empty(t, r.providers.CreateCalls())
-	assert.Empty(t, r.providers.UpdateCalls())
+	assert.Empty(t, r.providers.UpdateRuntimeCalls())
 	assert.Empty(t, r.artifacts.MarkImportedCalls())
 	assert.Empty(t, r.artifacts.NameVersionTakenCalls())
 	assert.Empty(t, r.templates.GetByHandleCalls())
@@ -446,4 +450,23 @@ func TestWithSealedAuth(t *testing.T) {
 
 	_, err := withSealedAuth(json.RawMessage(`{"spec":[1]}`), sealed, path...)
 	require.Error(t, err)
+
+	// The typed decode matches keys in any case, so a key that differs only in case would keep the pushed value.
+	for name, cfg := range map[string]string{
+		"auth":     `{"spec":{"upstream":{"url":"u","Auth":{"type":"api-key","value":"sk-raw"}}}}`,
+		"both":     `{"spec":{"upstream":{"auth":{"value":"sk-raw"},"AUTH":{"value":"sk-raw"}}}}`,
+		"upstream": `{"spec":{"Upstream":{"url":"u","auth":{"value":"sk-raw"}}}}`,
+		"spec":     `{"Spec":{"upstream":{"url":"u","auth":{"value":"sk-raw"}}}}`,
+	} {
+		t.Run("refuses a case variant of "+name, func(t *testing.T) {
+			for _, auth := range []*gwmodels.UpstreamAuth{sealed, nil} {
+				got, err := withSealedAuth(json.RawMessage(cfg), auth, path...)
+
+				var ie *itemError
+				require.ErrorAs(t, err, &ie)
+				assert.Contains(t, ie.msg, "is expected")
+				assert.Nil(t, got)
+			}
+		})
+	}
 }

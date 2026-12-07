@@ -82,10 +82,3 @@ func sameGateways(requested, placed []string) bool {
 	}
 	return true
 }
-
-// keepImportedProviderRuntime makes the update leave the runtime a gateway owns as stored; the description,
-// OpenAPI and models in updates are what remains to save.
-func keepImportedProviderRuntime(stored, updates *gwmodels.LLMProvider) {
-	updates.Configuration = stored.Configuration
-	updates.TemplateHandle = stored.TemplateHandle
-}

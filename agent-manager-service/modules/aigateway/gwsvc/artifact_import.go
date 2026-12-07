@@ -144,6 +144,10 @@ type importOutput struct {
 	AfterCommit func(ctx context.Context)
 }
 
+// errStalePush rolls back the working copy a push wrote when its deployment was not recorded. The item still
+// succeeds: the gateway already reported something newer.
+var errStalePush = errors.New("push is older than the deployment's recorded state")
+
 // itemError is an item's failure whose text is sent to the gateway as it is. Any other error is reported as
 // importFailedMessage and logged.
 type itemError struct{ msg string }
@@ -337,6 +341,9 @@ func (s *ArtifactImportService) attempt(
 		}
 		return err
 	})
+	if errors.Is(err, errStalePush) {
+		return id, nil // rolled back, with nothing to run after it
+	}
 	if err == nil && afterCommit != nil {
 		// Detached and best-effort: the item is already imported. It may outlive the push, whose audit record it
 		// must not write to.
@@ -450,11 +457,19 @@ func (s *ArtifactImportService) deploy(
 		deployment.CreatedAt = in.DeployedAt.UTC()
 	}
 	placement := gwmodels.Placement{ArtifactRef: out.Deployed, GatewayUUID: in.Gateway.UUID}
-	if _, err := s.deployments.RecordImported(ctx, tx, placement, deployment, status, importRevision(req)); err != nil {
+	recorded, err := s.deployments.RecordImported(ctx, tx, placement, deployment, status, importRevision(req))
+	if err != nil {
 		return "", nil, err
 	}
 	id, err := s.gatewayArtifactID(out.Deployed)
-	return id, out.AfterCommit, err
+	if err != nil {
+		return "", nil, err
+	}
+	// A full write whose deployment is not recorded is stale, as a push made before a removal is, so it is undone.
+	if !recorded && in.Mode == writeFullMetadata {
+		return id, nil, errStalePush
+	}
+	return id, out.AfterCommit, nil
 }
 
 // gatewayArtifactID is the id the gateway stores the artifact under, which AMP's own events for it use.

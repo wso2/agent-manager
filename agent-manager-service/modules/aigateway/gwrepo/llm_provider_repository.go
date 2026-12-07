@@ -21,6 +21,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwerr"
@@ -44,6 +45,11 @@ type LLMProviderRepository interface {
 	List(orgUUID string, limit, offset int) ([]*gwmodels.LLMProvider, error)
 	Count(orgUUID string) (int, error)
 	Update(ctx context.Context, p *gwmodels.LLMProvider, providerID string, orgUUID string) error
+	// UpdateDetails writes only p's description, OpenAPI spec and model list, leaving the runtime, its credential and
+	// the artifact's name and version as stored. It is gorm.ErrRecordNotFound when the provider is gone.
+	UpdateDetails(ctx context.Context, p *gwmodels.LLMProvider, providerID, orgUUID string) error
+	// UpdateRuntime is Update without the description, OpenAPI spec and model list, so a concurrent UpdateDetails stays.
+	UpdateRuntime(ctx context.Context, p *gwmodels.LLMProvider, providerID, orgUUID string) error
 	Delete(providerID, orgUUID string) error
 	DeleteCtx(ctx context.Context, providerID, orgUUID string) error
 	DeleteTx(ctx context.Context, tx *gorm.DB, providerID, orgUUID string) error
@@ -228,6 +234,48 @@ func (r *LLMProviderRepo) Count(orgUUID string) (int, error) {
 
 // Update modifies an existing LLM provider
 func (r *LLMProviderRepo) Update(ctx context.Context, p *gwmodels.LLMProvider, providerID string, orgUUID string) error {
+	return r.update(ctx, p, providerID, orgUUID, providerDetails(p))
+}
+
+// UpdateRuntime implements LLMProviderRepository.
+func (r *LLMProviderRepo) UpdateRuntime(ctx context.Context, p *gwmodels.LLMProvider, providerID, orgUUID string) error {
+	return r.update(ctx, p, providerID, orgUUID, nil)
+}
+
+// UpdateDetails implements LLMProviderRepository.
+func (r *LLMProviderRepo) UpdateDetails(ctx context.Context, p *gwmodels.LLMProvider, providerID, orgUUID string) error {
+	parsedUUID, err := uuid.Parse(providerID)
+	if err != nil {
+		return fmt.Errorf("error parsing provider id: %s, error: %w", providerID, err)
+	}
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		result := tx.Model(&gwmodels.LLMProvider{}).
+			Where("id = ? AND org_id = ?", providerID, orgUUID).
+			Updates(providerDetails(p))
+		if result.Error != nil {
+			return fmt.Errorf("failed to update provider details: %w", result.Error)
+		}
+		if result.RowsAffected == 0 {
+			return gorm.ErrRecordNotFound
+		}
+		// The artifact carries the provider's last update; with no name or version given, it keeps both.
+		if err := r.artifactRepo.Update(tx, &gwmodels.Artifact{UUID: parsedUUID, OUID: orgUUID}); err != nil {
+			return fmt.Errorf("failed to update provider artifact: %w", err)
+		}
+		return nil
+	})
+}
+
+// providerDetails are the columns UpdateDetails writes, which AMP owns even on an imported provider.
+func providerDetails(p *gwmodels.LLMProvider) map[string]any {
+	return map[string]any{"description": p.Description, "openapi_spec": p.OpenAPISpec, "model_list": p.ModelList}
+}
+
+// update seals p's credential and writes its template and configuration, and the columns in details, then the
+// artifact's name and version.
+func (r *LLMProviderRepo) update(
+	ctx context.Context, p *gwmodels.LLMProvider, providerID, orgUUID string, details map[string]any,
+) error {
 	slog.Info("LLMProviderRepo.Update: starting", "providerID", providerID, "orgUUID", orgUUID)
 
 	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
@@ -244,15 +292,11 @@ func (r *LLMProviderRepo) Update(ctx context.Context, p *gwmodels.LLMProvider, p
 
 		// Update llm_providers table
 		slog.Info("LLMProviderRepo.Update: updating provider fields", "handle", providerID)
+		columns := map[string]any{"template_handle": p.TemplateHandle, "configuration": dbx.JSON(p.Configuration)}
+		maps.Copy(columns, details)
 		result := tx.Model(&gwmodels.LLMProvider{}).
 			Where("id = ?", providerID).
-			Updates(map[string]any{
-				"description":     p.Description,
-				"template_handle": p.TemplateHandle,
-				"openapi_spec":    p.OpenAPISpec,
-				"model_list":      p.ModelList,
-				"configuration":   dbx.JSON(p.Configuration),
-			})
+			Updates(columns)
 
 		if result.Error != nil {
 			slog.Error("LLMProviderRepo.Update: failed to update provider", "handle", providerID, "error", result.Error)

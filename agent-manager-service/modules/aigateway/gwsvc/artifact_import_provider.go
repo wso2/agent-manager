@@ -21,6 +21,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -130,8 +131,8 @@ func (i *providerImporter) create(
 	return provider, nil
 }
 
-// update writes the push over an import, keeping the fields AMP owns. When the push changes the API key the
-// provider checks, it returns the sync of AMP's proxies over the provider, to run once the write is committed.
+// update writes the push's runtime over an import; the fields AMP owns are not written. When the push changes the API
+// key the provider checks, it returns the sync of AMP's proxies over the provider, to run once the write is committed.
 func (i *providerImporter) update(
 	ctx context.Context, tx *gorm.DB, repo gwrepo.LLMProviderRepository, in importInput, spec LLMProviderDeploymentSpec,
 ) (*gwmodels.LLMProvider, func(context.Context), error) {
@@ -143,9 +144,8 @@ func (i *providerImporter) update(
 		return nil, nil, fmt.Errorf("failed to get provider: %w", err)
 	}
 	provider := pushedProvider(in.Handle, spec)
-	provider.UUID, provider.Description = stored.UUID, stored.Description
-	provider.OpenAPISpec, provider.ModelList = stored.OpenAPISpec, stored.ModelList
-	if err := repo.Update(ctx, provider, provider.UUID.String(), in.OUID); err != nil {
+	provider.UUID = stored.UUID
+	if err := repo.UpdateRuntime(ctx, provider, provider.UUID.String(), in.OUID); err != nil {
 		return nil, nil, fmt.Errorf("failed to update provider: %w", err)
 	}
 	if !ProviderAuthHeadersChanged(stored, provider) {
@@ -221,6 +221,12 @@ func withSealedAuth(cfg json.RawMessage, auth *gwmodels.UpstreamAuth, path ...st
 		obj = map[string]json.RawMessage{}
 	}
 	key := path[0]
+	// The typed decode matches keys in any case, so a variant here would keep the pushed credential beside the reference.
+	for k := range obj {
+		if k != key && strings.EqualFold(k, key) {
+			return nil, newItemError("configuration has %q where %q is expected", k, key)
+		}
+	}
 	switch {
 	case len(path) > 1:
 		child, ok := obj[key]

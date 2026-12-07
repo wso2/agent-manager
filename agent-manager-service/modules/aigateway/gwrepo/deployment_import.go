@@ -176,12 +176,16 @@ func (r *DeploymentRepo) RecordImportRemoved(ctx context.Context, tx *gorm.DB, p
 		return nil
 	}
 	// A removal made before the deployment the row points at is stale: the gateway runs that deployment.
-	if cur.createdAt.After(performedAt.UTC().Truncate(time.Microsecond)) {
+	removed := performedAt.UTC().Truncate(time.Microsecond)
+	if cur.createdAt.After(removed) {
+		return nil
+	}
+	// The removal time dates later pushes as stale, so only a newer removal moves it.
+	if cur.status == gwmodels.DeploymentStatusUndeployed && !removed.After(cur.removedAt) {
 		return nil
 	}
 	err = db.Model(&gwmodels.DeploymentStatusRecord{}).
 		Where(statusKey, p.ArtifactUUID, p.OUID, p.GatewayUUID).
-		Where("NOT (status = ? AND status_desired = ?)", gwmodels.DeploymentStatusUndeployed, gwmodels.DeploymentStatusUndeployed).
 		Updates(map[string]any{
 			"status": gwmodels.DeploymentStatusUndeployed, "status_desired": gwmodels.DeploymentStatusUndeployed,
 			"status_reason": "", "performed_at": gwmodels.NewPerformedAt(performedAt), "next_attempt_at": nil,
