@@ -312,3 +312,23 @@ describe("BudgetsTab", () => {
     expect(screen.getByText(/Couldn't load budgets/)).toBeInTheDocument();
   });
 });
+
+describe("BudgetsTab with a keyboard", () => {
+  it("opens a budget from a focusable name", () => {
+    const onOpen = vi.fn();
+    renderTab({ onOpen });
+    const name = screen.getByRole("button", { name: /^Budget azure-eu-monthly/ });
+    name.focus();
+    expect(name).toHaveFocus();
+    fireEvent.click(name);
+    expect(onOpen).toHaveBeenCalledTimes(1);
+    expect(onOpen).toHaveBeenCalledWith("azure-eu-monthly");
+  });
+
+  it("keeps Delete reachable while it is not shown", () => {
+    renderTab();
+    const actions = screen.getByLabelText("Delete Budget azure-eu-monthly");
+    // visibility: hidden would take it out of the tab order.
+    expect(getComputedStyle(actions.closest(".budget-actions") as Element).visibility).not.toBe("hidden");
+  });
+});

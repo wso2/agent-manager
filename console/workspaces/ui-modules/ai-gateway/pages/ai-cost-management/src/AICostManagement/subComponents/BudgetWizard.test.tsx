@@ -37,6 +37,7 @@ const hoisted = vi.hoisted(() => ({
   },
   create: vi.fn(),
   update: vi.fn(),
+  apiKeys: { keys: [], isLoading: false } as unknown,
   destinations: [{ name: "finance-alerts" }, { name: "cost-owners-email" }],
 }));
 
@@ -60,7 +61,7 @@ vi.mock("@agent-management-platform/api-client", () => ({
     error: undefined,
     refetch: vi.fn(),
   }),
-  useListLLMProvidersAPIKeys: () => ({ keys: [], isLoading: false }),
+  useListLLMProvidersAPIKeys: () => hoisted.apiKeys,
   useCreateBudget: () => ({ mutate: hoisted.create, isPending: false }),
   useUpdateBudget: () => ({ mutate: hoisted.update, isPending: false }),
 }));
@@ -124,6 +125,7 @@ beforeEach(() => {
   Element.prototype.scrollIntoView = vi.fn();
   hoisted.create.mockClear();
   hoisted.update.mockClear();
+  hoisted.apiKeys = { keys: [], isLoading: false };
   hoisted.existing = {
     data: undefined,
     isLoading: false,
@@ -428,5 +430,158 @@ describe("BudgetWizard (edit)", () => {
     renderWizard({ budgetName: "org-monthly" });
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     expect(hoisted.existing.refetch).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("BudgetWizard input that must not be lost", () => {
+  const toLimit = () => {
+    renderWizard();
+    type("Name", "Careful input");
+    next();
+    type("Amount", "50");
+  };
+  const enter = (el: HTMLElement, value: string) => {
+    fireEvent.change(el, { target: { value } });
+    fireEvent.keyDown(el, { key: "Enter" });
+  };
+
+  it("refuses a percentage that is not whole instead of reading 12.5 as 125", () => {
+    toLimit();
+    fireEvent.click(screen.getByText("Alerts and exemptions"));
+    enter(screen.getByLabelText("Warn at"), "12.5");
+    expect(screen.queryByText("125%")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Warn at")).toHaveValue("12.5");
+    expect(screen.getByLabelText("Warn at")).toHaveAttribute("aria-invalid", "true");
+  });
+
+  it("still accepts a percentage typed with its sign", () => {
+    toLimit();
+    fireEvent.click(screen.getByText("Alerts and exemptions"));
+    enter(screen.getByLabelText("Warn at"), "85%");
+    expect(screen.getByText("85%")).toBeInTheDocument();
+  });
+
+  it("keeps the exemptions when an added filter counts the same traffic", () => {
+    toLimit();
+    fireEvent.click(screen.getByText("Alerts and exemptions"));
+    fireEvent.click(screen.getByText("Add exemption"));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Custom attribute" }));
+    enter(screen.getByRole("combobox", { name: "Exemption 1 expressions" }), "request.Path == '/sandbox'");
+    expect(screen.getByText("request.Path == '/sandbox'")).toBeInTheDocument();
+    fireEvent.click(screen.getByText("Add filter"));
+    expect(screen.getByText("request.Path == '/sandbox'")).toBeInTheDocument();
+  });
+
+  it("does not create the budget while a typed expression is refused, and keeps the text", () => {
+    toLimit();
+    fireEvent.click(screen.getByText("Add filter"));
+    openSelect("Filter 1 type");
+    fireEvent.click(screen.getByRole("option", { name: "Custom attribute" }));
+    const box = () => screen.getByRole("combobox", { name: "Filter 1 expressions" });
+    enter(box(), "request.Path.startsWith('/a/')");
+    const tooLong = "x".repeat(1100);
+    fireEvent.change(box(), { target: { value: tooLong } });
+    fireEvent.blur(box());
+    fireEvent.click(screen.getByRole("button", { name: "Create budget" }));
+    expect(hoisted.create).not.toHaveBeenCalled();
+    expect(box()).toHaveValue(tooLong);
+  });
+});
+
+describe("BudgetWizard review follow-ups", () => {
+  const toLimit = () => {
+    renderWizard();
+    type("Name", "Follow ups");
+    next();
+    type("Amount", "50");
+  };
+  const warnAt = (value: string) => {
+    toLimit();
+    fireEvent.click(screen.getByText("Alerts and exemptions"));
+    const box = screen.getByLabelText("Warn at");
+    fireEvent.change(box, { target: { value } });
+    fireEvent.keyDown(box, { key: "Enter" });
+    return box;
+  };
+
+  it("refuses a percentage with a sign inside it instead of reading 1%2 as 12", () => {
+    const box = warnAt("1%2");
+    expect(screen.queryByText("12%")).not.toBeInTheDocument();
+    expect(box).toHaveValue("1%2");
+    expect(box).toHaveAttribute("aria-invalid", "true");
+  });
+
+  it("accepts a percentage with spaces around it", () => {
+    warnAt(" 85% ");
+    expect(screen.getByText("85%")).toBeInTheDocument();
+  });
+
+  it("says that some API keys could not be loaded even when others are listed", () => {
+    const retry = vi.fn();
+    hoisted.apiKeys = {
+      keys: [{ providerId: "u1", key: { name: "team-alpha-key" } }],
+      isLoading: false,
+      failed: true,
+      retry,
+    };
+    toLimit();
+    fireEvent.click(screen.getByText("Add filter"));
+    openSelect("Filter 1 type");
+    fireEvent.click(screen.getByRole("option", { name: "API key" }));
+    expect(screen.getByText("Couldn't load API keys.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(retry).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("BudgetWizard (edit) when the budget is loaded again", () => {
+  const stored = (spent: string, description: string): Budget => ({
+    apiVersion: "gateway.api-platform.choreolabs.com/v1",
+    kind: "Budget",
+    metadata: { name: "org-monthly" },
+    spec: {
+      displayName: "Organization monthly",
+      description,
+      status: "active",
+      limit: { amount: "1500.00", period: "month", action: "block", blockAt: 95 },
+      filters: [],
+      exemptions: [],
+    },
+    status: {
+      currentPeriod: { periodStart: "2026-11-01", spent, unpricedRequests: 0 },
+      createdAt: "2026-11-01T00:00:00Z",
+      updatedAt: "2026-11-01T00:00:00Z",
+    },
+  });
+  const wizard = () => (
+    <ThemeProvider theme={createTheme()}>
+      <MemoryRouter>
+        <BudgetWizard
+          orgName="acme"
+          budgetName="org-monthly"
+          backHref="/budgets"
+          backLabel="Back to budgets"
+          onSaved={vi.fn()}
+        />
+      </MemoryRouter>
+    </ThemeProvider>
+  );
+  const description = () => screen.getByLabelText("Description (optional)");
+
+  it("keeps what is being typed when spend moves", () => {
+    hoisted.existing.data = stored("1.00", "As loaded");
+    const view = render(wizard());
+    type("Description (optional)", "My unsaved words");
+    hoisted.existing = { ...hoisted.existing, data: stored("2.00", "As loaded") };
+    view.rerender(wizard());
+    expect(description()).toHaveValue("My unsaved words");
+  });
+
+  it("shows another person's change while nothing has been typed", () => {
+    hoisted.existing.data = stored("1.00", "As loaded");
+    const view = render(wizard());
+    hoisted.existing = { ...hoisted.existing, data: stored("1.00", "Changed elsewhere") };
+    view.rerender(wizard());
+    expect(description()).toHaveValue("Changed elsewhere");
   });
 });

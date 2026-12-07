@@ -325,3 +325,15 @@ describe("QuickBudgetDialog", () => {
     expect(hoisted.refetch).toHaveBeenCalled();
   });
 });
+
+describe("QuickBudgetDialog while the budget is being created", () => {
+  it("cannot be closed or carried over to the full form", () => {
+    hoisted.pending = true;
+    const { onClose } = renderDialog();
+    expect(screen.getByRole("button", { name: "Close" })).toBeDisabled();
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("link", { name: /Advanced create/ }));
+    expect(screen.getByTestId("where")).toHaveTextContent("/org/acme/providers/azure-openai");
+  });
+});

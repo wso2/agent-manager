@@ -24,6 +24,10 @@ import {
 } from "@agent-management-platform/api-client";
 import type { CostNames } from "./costFormat";
 
+/** Names by handle, without Object's own properties: "constructor" is a valid handle. */
+const byHandle = (entries: [string, string][]): Record<string, string> =>
+  Object.assign(Object.create(null), Object.fromEntries(entries));
+
 /**
  * Display names of the organization's LLM providers, projects and agents, keyed by the
  * handles budgets and cost data use (agents as project/agent). A handle with no entry is
@@ -35,16 +39,16 @@ export function useEntityNames(orgName: string): CostNames {
   const agents = useListOrgAgents({ orgName });
   return useMemo<CostNames>(
     () => ({
-      llmProvider: Object.fromEntries(
+      llmProvider: byHandle(
         (providers.data?.providers ?? []).map((p) => [p.id, p.name || p.id]),
       ),
-      project: Object.fromEntries(
+      project: byHandle(
         (projects.data?.list ?? []).map((p) => [
           p.metadata.name,
           p.spec.displayName || p.metadata.name,
         ]),
       ),
-      agent: Object.fromEntries(
+      agent: byHandle(
         (agents.data?.agents ?? []).map((a) => [
           `${a.projectName}/${a.name}`,
           a.displayName || a.name,

@@ -286,27 +286,23 @@ export function formFromBudget(budget: Budget): BudgetFormState {
       ? kindOfExpression(split.expression)
       : split.type
     : "";
-  // Several entries of one type are one row with all their values; expressions are
-  // grouped by the kind they read as (Team, User or custom attribute).
+  // Several entries of one type are one row with all their values. Expressions are not: all
+  // of them must match, so each stays a row of its own. It reads as Team or User by the claim
+  // it names; those have one row each, so a further one shows as a custom attribute.
   const filters: FilterRow[] = [];
   for (const f of spec.filters ?? []) {
-    const type =
-      f.type === "attribute" ? kindOfExpression(f.expression) : f.type;
-    if (isCelKind(type)) {
-      // One filter is one row of expressions (any of them matches); Team and User have one
-      // row each, and every custom attribute filter is a row of its own.
-      const values = splitExpressions(f.expression ?? "");
-      const row =
-        type === "attribute" ? undefined : filters.find((r) => r.type === type);
-      if (!row) filters.push({ type, values });
-      else
-        for (const v of values) if (!row.values.includes(v)) row.values.push(v);
+    if (f.type === "attribute") {
+      const kind = kindOfExpression(f.expression);
+      filters.push({
+        type: filters.some((r) => r.type === kind) ? "attribute" : kind,
+        values: splitExpressions(f.expression ?? ""),
+      });
       continue;
     }
     const value =
-      type === "agent" && f.id ? `${f.project ?? ""}/${f.id}` : (f.id ?? ANY);
-    const row = filters.find((r) => r.type === type);
-    if (!row) filters.push({ type, values: [value] });
+      f.type === "agent" && f.id ? `${f.project ?? ""}/${f.id}` : (f.id ?? ANY);
+    const row = filters.find((r) => r.type === f.type);
+    if (!row) filters.push({ type: f.type, values: [value] });
     else if (!row.values.includes(value)) row.values.push(value);
   }
   // The limit is split by one of the filters: a split with no filter of its type (all
@@ -380,7 +376,8 @@ export function sentFilterRows(rows: FilterRow[]): number[] {
   return rows.flatMap((r, i) => entriesOf(r).map(() => i));
 }
 
-function filtersFor(rows: FilterRow[]): BudgetFilter[] {
+/** The `filters` the rows are sent as. */
+export function filtersFor(rows: FilterRow[]): BudgetFilter[] {
   return rows.flatMap(entriesOf);
 }
 
@@ -457,7 +454,10 @@ export function budgetFromForm(
         ...(form.action === "block" ? { blockAt: Number(form.blockAt) } : {}),
         ...(splitBy ? { splitBy } : {}),
       },
-      filters: filtersFor(form.filters),
+      // Filters are fixed once created: an edit sends them as stored, not as the rows show them.
+      filters: opts.existing
+        ? (opts.existing.spec.filters ?? [])
+        : filtersFor(form.filters),
       exemptions: exemptionsFor(form.exemptions),
       ...(thresholds.length
         ? { warnings: { thresholds, channels: form.channels } }

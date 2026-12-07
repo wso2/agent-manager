@@ -16,7 +16,7 @@
  * under the License.
  */
 
-import { useQueries, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { useAuthHooks } from "@agent-management-platform/auth";
 import { useApiMutation, useApiQuery } from "../../shared/react-query-notifications";
 import { useUIModulePresent } from "../../shared/useUIModulePresent";
@@ -426,25 +426,44 @@ export function useListLLMProviderAPIKeys(params: ListLLMProviderAPIKeysPathPara
 
 /**
  * The API keys of several LLM providers at once, by provider UUID, for pickers that span
- * providers (a budget's API key consumer). A provider whose keys can't be listed (no API
- * key auth, or an error) contributes none.
+ * providers (a budget's API key consumer). A provider whose keys can't be listed contributes
+ * none; `failed` says so, except for one the user may not list (403), which is just empty.
  */
 export function useListLLMProvidersAPIKeys(orgName: string | undefined, providerUuids: string[]) {
   const gatewayPresent = useUIModulePresent("ai-gateway");
   const { getToken } = useAuthHooks();
-  const results = useQueries({
-    queries: providerUuids.map((providerId) => ({
-      queryKey: ["llm-provider-api-keys", orgName, providerId],
-      queryFn: () => listLLMProviderAPIKeys({ orgName, providerId }, getToken),
-      enabled: gatewayPresent && !!orgName && !!providerId,
-      retry: false,
-    })),
+  const query = useApiQuery({
+    queryKey: ["llm-provider-api-keys", orgName, "of", providerUuids],
+    queryFn: async () => {
+      const answers = await Promise.allSettled(
+        providerUuids.map((providerId) =>
+          listLLMProviderAPIKeys({ orgName, providerId }, getToken),
+        ),
+      );
+      const errors = answers.flatMap((a) =>
+        a.status === "rejected" ? [a.reason as { status?: number }] : [],
+      );
+      // An ended session is not one provider's failure: the shared handling must see it.
+      const expired = errors.find((e) => e.status === 401);
+      if (expired) throw expired;
+      return {
+        keys: answers.flatMap((a, i) =>
+          a.status === "fulfilled"
+            ? (a.value.keys ?? []).map((key) => ({ providerId: providerUuids[i], key }))
+            : [],
+        ),
+        failed: errors.some((e) => e.status !== 403),
+      };
+    },
+    enabled: gatewayPresent && !!orgName && providerUuids.length > 0,
+    retry: false,
+    silent: true,
   });
   return {
-    keys: results.flatMap((r, i) =>
-      (r.data?.keys ?? []).map((key) => ({ providerId: providerUuids[i], key })),
-    ),
-    isLoading: results.some((r) => r.isLoading),
+    keys: query.data?.keys ?? [],
+    failed: query.isError || !!query.data?.failed,
+    isLoading: query.isLoading,
+    retry: () => void query.refetch(),
   };
 }
 

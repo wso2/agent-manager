@@ -16,6 +16,7 @@
  * under the License.
  */
 
+import { useState } from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { ThemeProvider, createTheme } from "@wso2/oxygen-ui";
@@ -62,16 +63,20 @@ vi.mock("./QuickBudgetDialog", () => ({
     label: string;
     createHref: string;
     viewHref: (n: string) => string;
-  }) => (
+  }) => {
+    const [seeded] = useState(p.label); // a form is filled from its start once
+    return (
     <div data-testid="quick">
+      <span data-testid="seeded">{seeded}</span>
       {p.orgName} {JSON.stringify(p.start)} {p.kind} {p.label} {p.createHref}{" "}
       {p.viewHref("azure-eu-monthly")}
       <button onClick={p.onClose}>close quick</button>
     </div>
-  ),
+    );
+  },
 }));
 
-import { LLMProviderCostSection } from "./OverviewCostPanels";
+import { AddBudget, LLMProviderCostSection } from "./OverviewCostPanels";
 
 const renderSection = (providerName?: string) =>
   render(
@@ -136,5 +141,30 @@ describe("LLMProviderCostSection", () => {
     renderSection();
     expect(screen.queryByRole("button", { name: "Add budget" })).toBeNull();
     expect(screen.getByTestId("tiles")).toBeInTheDocument();
+  });
+});
+
+describe("AddBudget when the page moves to another entity", () => {
+  const button = (agent: string) => (
+    <ThemeProvider theme={createTheme()}>
+      <MemoryRouter>
+        <AddBudget
+          orgName="acme"
+          start={{ agent }}
+          kind="Agent"
+          label={agent}
+          createHref="/budgets/create"
+          viewHref={(n) => `/budgets/${n}`}
+        />
+      </MemoryRouter>
+    </ThemeProvider>
+  );
+
+  it("fills the open dialog for the entity now shown", () => {
+    hoisted.access = new Set(["cost_write"]);
+    const view = render(button("shop/b"));
+    fireEvent.click(screen.getByRole("button", { name: "Add budget" }));
+    view.rerender(button("shop/a"));
+    expect(screen.getByTestId("seeded")).toHaveTextContent("shop/a");
   });
 });

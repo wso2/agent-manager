@@ -19,6 +19,7 @@
 import { useEffect, useState } from "react";
 import {
   Button,
+  ButtonBase,
   IconButton,
   Chip,
   ListingTable,
@@ -52,13 +53,12 @@ import { amount, formatUsd } from "../costFormat";
 import { PERIOD_LABELS } from "./budgetLabels";
 import { TOOLBAR_FIELD_SX } from "../controlSizes";
 
-/** Delete shows on hover or focus, as in the console's other lists; touch shows it always. */
+/** Delete shows on hover or focus, as in the console's other lists; touch shows it always. It is
+ * hidden by opacity, so that the keyboard can still reach it. */
 const ROW_HOVER_SX = {
-  "& .budget-actions": { visibility: "hidden" },
-  "&:hover .budget-actions, &:focus-within .budget-actions": {
-    visibility: "visible",
-  },
-  "@media (hover: none)": { "& .budget-actions": { visibility: "visible" } },
+  "& .budget-actions": { opacity: 0 },
+  "&:hover .budget-actions, &:focus-within .budget-actions": { opacity: 1 },
+  "@media (hover: none)": { "& .budget-actions": { opacity: 1 } },
 } as const;
 
 interface BudgetsTabProps {
@@ -311,26 +311,45 @@ export function BudgetsTab({
                   >
                     <ListingTable.Cell>
                       {/* One line each, cut short: a row is as tall for any name. */}
-                      <Stack spacing={0} sx={{ maxWidth: NAME_MAX_WIDTH }}>
-                        <Typography
-                          variant="body2"
-                          fontWeight={600}
-                          noWrap
-                          title={displayName ?? b.metadata.name}
-                        >
-                          {displayName ?? b.metadata.name}
-                        </Typography>
-                        {displayName && displayName !== b.metadata.name && (
+                      {/* A button, so that the keyboard can open the budget. */}
+                      <ButtonBase
+                        onClick={(e) => {
+                          e.stopPropagation(); // the row opens it too
+                          onOpen(b.metadata.name);
+                        }}
+                        sx={{
+                          display: "block",
+                          textAlign: "left",
+                          maxWidth: NAME_MAX_WIDTH,
+                          "&.Mui-focusVisible": {
+                            outline: "2px solid",
+                            outlineColor: "primary.main",
+                          },
+                        }}
+                      >
+                        <Stack component="span" spacing={0}>
                           <Typography
-                            variant="caption"
-                            color="text.secondary"
+                            component="span"
+                            variant="body2"
+                            fontWeight={600}
                             noWrap
-                            title={b.metadata.name}
+                            title={displayName ?? b.metadata.name}
                           >
-                            {b.metadata.name}
+                            {displayName ?? b.metadata.name}
                           </Typography>
-                        )}
-                      </Stack>
+                          {displayName && displayName !== b.metadata.name && (
+                            <Typography
+                              component="span"
+                              variant="caption"
+                              color="text.secondary"
+                              noWrap
+                              title={b.metadata.name}
+                            >
+                              {b.metadata.name}
+                            </Typography>
+                          )}
+                        </Stack>
+                      </ButtonBase>
                     </ListingTable.Cell>
                     <ListingTable.Cell>
                       {formatUsd(amount(limit.amount))}

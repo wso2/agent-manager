@@ -89,6 +89,7 @@ import {
   expressionPlaceholder,
   MAX_EXPRESSION_LENGTH,
   formFor,
+  filtersFor,
   formFromBudget,
   handleFor,
   ANY,
@@ -201,6 +202,8 @@ function LoadFailed({ list }: { list: ListState }) {
             e.preventDefault();
             list.retry?.();
           }}
+          // A keyboard press is a click with no mouse button count.
+          onClick={(e) => e.detail === 0 && list.retry?.()}
         >
           Retry
         </Button>
@@ -486,49 +489,53 @@ function MultiValuePicker({
     (v) => known.find((o) => o.value === v) ?? { value: v, label: v },
   );
   return (
-    <Autocomplete
-      multiple
-      size="small"
-      fullWidth
-      disableCloseOnSelect
-      filterSelectedOptions
-      options={known}
-      value={selected}
-      onChange={(_, picked) => {
-        const next = picked.map((o) => o.value);
-        const added = next.find((v) => !values.includes(v));
-        onChange(added === ANY ? [ANY] : next.filter((v) => v !== ANY));
-      }}
-      getOptionLabel={(o) => o.label}
-      isOptionEqualToValue={(a, b) => a.value === b.value}
-      renderTags={(tags, getTagProps) =>
-        tags.map((t, i) => {
-          const { key, ...props } = getTagProps({ index: i });
-          return (
-            <Box
-              key={key}
-              component="span"
-              sx={{ display: "inline-flex", alignItems: "center", gap: 0.75 }}
-            >
-              {connector && i > 0 && <Connector word="OR" />}
-              <Chip size="small" label={t.label} {...props} />
-            </Box>
-          );
-        })
-      }
-      disabled={disabled}
-      loading={list?.loading}
-      loadingText={`Loading ${list?.noun ?? "options"}…`}
-      noOptionsText={list?.failed ? <LoadFailed list={list} /> : empty}
-      renderInput={(params) => (
-        <TextField
-          {...params}
-          placeholder={values.length ? "Add another" : "Choose one or more"}
-          error={!!error}
-          helperText={error}
-        />
-      )}
-    />
+    <Box sx={{ width: "100%" }}>
+      <Autocomplete
+        multiple
+        size="small"
+        fullWidth
+        disableCloseOnSelect
+        filterSelectedOptions
+        options={known}
+        value={selected}
+        onChange={(_, picked) => {
+          const next = picked.map((o) => o.value);
+          const added = next.find((v) => !values.includes(v));
+          onChange(added === ANY ? [ANY] : next.filter((v) => v !== ANY));
+        }}
+        getOptionLabel={(o) => o.label}
+        isOptionEqualToValue={(a, b) => a.value === b.value}
+        renderTags={(tags, getTagProps) =>
+          tags.map((t, i) => {
+            const { key, ...props } = getTagProps({ index: i });
+            return (
+              <Box
+                key={key}
+                component="span"
+                sx={{ display: "inline-flex", alignItems: "center", gap: 0.75 }}
+              >
+                {connector && i > 0 && <Connector word="OR" />}
+                <Chip size="small" label={t.label} {...props} />
+              </Box>
+            );
+          })
+        }
+        disabled={disabled}
+        loading={list?.loading}
+        loadingText={`Loading ${list?.noun ?? "options"}…`}
+        noOptionsText={list?.failed ? <LoadFailed list={list} /> : empty}
+        renderInput={(params) => (
+          <TextField
+            {...params}
+            placeholder={values.length ? "Add another" : "Choose one or more"}
+            error={!!error}
+            helperText={error}
+          />
+        )}
+      />
+      {/* With nothing to offer, the menu says so; with some options it would go unnoticed. */}
+      {list?.failed && known.length > 0 && <LoadFailed list={list} />}
+    </Box>
   );
 }
 
@@ -709,13 +716,16 @@ export function Thresholds({
 }) {
   const [draft, setDraft] = useState("");
   const [draftError, setDraftError] = useState("");
+  // A whole number, with spaces around it and one % after it at most.
+  const percent = (typed: string) => typed.trim().replace(/\s*%$/, "");
   // Each entry is checked as it is added; the reason shows under the box.
   const accept = (entries: string[]) => {
     const next: number[] = [];
     for (const e of entries) {
-      const n = Number.parseInt(String(e).replace(/[^\d]/g, ""), 10);
-      if (!Number.isFinite(n) || n < 1 || n > 1000) {
-        setDraftError("Enter a percentage from 1 to 1000.");
+      const text = percent(String(e));
+      const n = Number(text);
+      if (!/^\d+$/.test(text) || n < 1 || n > 1000) {
+        setDraftError("Enter a whole percentage from 1 to 1000.");
         return;
       }
       next.push(n);
@@ -734,9 +744,12 @@ export function Thresholds({
         // No preset list (any whole percentage is allowed): while typing, the typed
         // value is offered as "Add 122%".
         options={[] as string[]}
-        filterOptions={() =>
-          draft && !value.includes(Number(draft)) ? [draft] : []
-        }
+        filterOptions={() => {
+          const typed = percent(draft);
+          return /^\d+$/.test(typed) && !value.includes(Number(typed))
+            ? [typed]
+            : [];
+        }}
         getOptionLabel={(o) => `${o}%`}
         renderOption={(props, o) => {
           const { key, ...rest } = props as typeof props & { key: string };
@@ -750,7 +763,7 @@ export function Thresholds({
         inputValue={draft}
         onInputChange={(_, v, reason) => {
           if (reason === "input") {
-            setDraft(v.replace(/[^\d]/g, ""));
+            setDraft(v);
             setDraftError("");
           }
         }}
@@ -961,12 +974,16 @@ export function BudgetWizard({
   );
   const [form, setForm] = useState<BudgetFormState>(draft ?? start);
   const [initial, setInitial] = useState<BudgetFormState>(start);
+  // A refetch (the window gaining focus, spend moving, another person's change) replaces the
+  // form only while nothing in it has been changed here.
   useEffect(() => {
-    if (existing.data) {
+    if (existing.data && JSON.stringify(form) === JSON.stringify(initial)) {
       const loaded = formFromBudget(existing.data);
       setForm(loaded);
       setInitial(loaded);
     }
+    // Fresh data only: typing must not run this again.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [existing.data]);
 
   // API keys of the providers the budget covers: the one filtered on, or all of them.
@@ -1035,15 +1052,20 @@ export function BudgetWizard({
     key: K,
     value: BudgetFormState[K],
   ) => patch({ [key]: value } as Partial<BudgetFormState>);
-  // Changing the filters clears the exemptions: they must stay narrower than the filters.
+  // Changing what the filters count clears the exemptions; a row that counts the same traffic
+  // (all LLM providers, or nothing entered yet) keeps them.
   // The limit is split by one of the filters; it goes back to one shared limit when
   // that filter is removed or picks one value.
   const setFilters = (filters: FilterRow[]) => {
     const keepsSplit =
       !!form.splitBy && splitChoices(filters).includes(form.splitBy);
+    const sameScope =
+      (keepsSplit || !form.splitBy) &&
+      JSON.stringify(filtersFor(filters)) ===
+        JSON.stringify(filtersFor(form.filters));
     patch({
       filters,
-      exemptions: [],
+      ...(sameScope ? {} : { exemptions: [] }),
       ...(keepsSplit ? {} : { splitBy: "", splitExpression: "" }),
     });
   };
@@ -1071,6 +1093,8 @@ export function BudgetWizard({
   const apiKeyList: ListState = {
     noun: "API keys",
     loading: providerKeys.isLoading,
+    failed: providerKeys.failed,
+    retry: providerKeys.retry,
   };
   const projectOptions: Option[] = (projects.data?.list ?? []).map((p) => ({
     value: p.metadata.name,
@@ -1153,7 +1177,8 @@ export function BudgetWizard({
     if (text) drafts.current.set(key, text);
     else drafts.current.delete(key);
   }, []);
-  const commitDrafts = (): BudgetFormState => {
+  const commitDrafts = (): BudgetFormState | null => {
+    let refused = false;
     const fold = <R extends { type: ScopeKind; values: string[] }>(
       rows: R[],
       prefix: string,
@@ -1162,6 +1187,7 @@ export function BudgetWizard({
         const text = drafts.current.get(`${prefix}${i}`);
         if (!text || !isCelKind(r.type)) return r;
         const added = addExpressions(r.values, text);
+        if (added.error) refused = true;
         return added.error ? r : { ...r, values: added.values };
       });
     const filters = fold(form.filters, "f");
@@ -1170,6 +1196,11 @@ export function BudgetWizard({
       JSON.stringify([filters, exemptions]) !==
       JSON.stringify([form.filters, form.exemptions]);
     if (drafts.current.size === 0) return form;
+    // A refused expression stays in its box with the reason; nothing goes on without it.
+    if (refused) {
+      setFailedChecks((n) => n + 1);
+      return null;
+    }
     drafts.current.clear();
     setFlushes((n) => n + 1);
     if (!changed) return form;
@@ -1194,7 +1225,8 @@ export function BudgetWizard({
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
   const next = () => {
-    if (check([step], commitDrafts())) goTo(step + 1);
+    const current = commitDrafts();
+    if (current && check([step], current)) goTo(step + 1);
   };
 
   const onSaveError = (err: unknown) => {
@@ -1211,6 +1243,7 @@ export function BudgetWizard({
   const save = () => {
     const current = commitDrafts();
     if (
+      !current ||
       !check(
         STEPS.map((_, i) => i),
         current,

@@ -39,6 +39,7 @@ import {
   validateBudgetForm,
   type BudgetFormState,
 } from "./budgetForm";
+import type { Budget } from "@agent-management-platform/types";
 
 const form = (over: Partial<BudgetFormState>): BudgetFormState => ({
   ...EMPTY_FORM,
@@ -836,5 +837,38 @@ describe("budgetForm", () => {
     expect(
       formFieldOf("spec.exemptions[9].id", undefined, sentExemptionRows(rows)),
     ).toBe("exemptions");
+  });
+});
+
+describe("editing a budget's filters", () => {
+  const stored = (filters: Budget["spec"]["filters"]): Budget => ({
+    ...budgetFromForm(form({}), { name: "payments" }),
+    spec: { ...budgetFromForm(form({}), { name: "payments" }).spec, filters },
+  });
+  const inA = "'a' in request.Auth.Claims[\"groups\"]";
+  const inB = "'b' in request.Auth.Claims[\"groups\"]";
+
+  it("keeps two expressions on groups as two rows, as both must match", () => {
+    const rows = formFromBudget(
+      stored([
+        { type: "attribute", expression: inA },
+        { type: "attribute", expression: inB },
+      ]),
+    ).filters;
+    expect(rows.map((r) => [r.type, r.values])).toEqual([
+      ["team", [inA]],
+      ["attribute", [inB]],
+    ]);
+  });
+
+  it("sends the filters as stored, whatever order the rows show them in", () => {
+    const filters: Budget["spec"]["filters"] = [
+      { type: "apiKey", id: "k1" },
+      { type: "attribute", expression: inA },
+      { type: "apiKey", id: "k2" },
+    ];
+    const existing = stored(filters);
+    const sent = budgetFromForm(formFromBudget(existing), { name: "payments", existing });
+    expect(sent.spec.filters).toEqual(filters);
   });
 });

@@ -122,6 +122,8 @@ export function QuickBudgetDialog({
     _: unknown,
     reason?: "backdropClick" | "escapeKeyDown",
   ) => {
+    // While the budget is being created the dialog stays, to show how it went.
+    if (create.isPending) return;
     if (dirty && (reason === "backdropClick" || reason === "escapeKeyDown"))
       return;
     onClose();
@@ -166,6 +168,7 @@ export function QuickBudgetDialog({
         <IconButton
           aria-label="Close"
           onClick={onClose}
+          disabled={create.isPending}
           sx={{ position: "absolute", right: 12, top: 12 }}
         >
           <X size={18} />
@@ -309,7 +312,15 @@ export function QuickBudgetDialog({
             to={`${createHref}${startQuery(start)}`}
             state={{ ...returnToState(location), draft: form }}
             underline="hover"
-            sx={{ display: "inline-flex", alignItems: "center", gap: 0.5 }}
+            // Not while the draft is being created: the full form would offer it again.
+            aria-disabled={create.isPending || undefined}
+            onClick={(e) => create.isPending && e.preventDefault()}
+            sx={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 0.5,
+              ...(create.isPending && { color: "text.disabled" }),
+            }}
           >
             Advanced create
             <ExternalLink size={14} />

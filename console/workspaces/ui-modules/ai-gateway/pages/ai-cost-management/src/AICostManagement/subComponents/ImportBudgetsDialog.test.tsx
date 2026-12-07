@@ -474,3 +474,27 @@ describe("ImportBudgetsDialog", () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 });
+
+describe("ImportBudgetsDialog duplicate handling while busy", () => {
+  const mode = () => document.getElementById("duplicate-budget-handling") as HTMLElement;
+
+  it("cannot change while a file is being read", () => {
+    renderDialog();
+    const slow = new File([CSV], "budgets.csv", { type: "text/csv" });
+    Object.defineProperty(slow, "text", { value: () => new Promise<string>(() => {}) });
+    fireEvent.change(fileInput(), { target: { files: [slow] } });
+    expect(mode()).toHaveAttribute("aria-disabled", "true");
+  });
+
+  it("cannot change while the import is pending", () => {
+    hoisted.save = { isPending: true, error: null };
+    renderDialog();
+    expect(mode()).toHaveAttribute("aria-disabled", "true");
+  });
+
+  it("can change once the file is read", async () => {
+    renderDialog();
+    await pick();
+    expect(mode()).not.toHaveAttribute("aria-disabled", "true");
+  });
+});
