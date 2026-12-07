@@ -35,15 +35,16 @@ import type {
   ShadowRunnerScanResponse,
 } from "@agent-management-platform/types";
 import { buildScanCommand } from "../scanCommand";
-import { IssuedNotice, ScanOptions } from "./ScanCommandPanel";
+import { IssuedNotice, ScanOptions, ScanTokenField } from "./ScanCommandPanel";
 
 /**
  * Generate command for a source code repository connection: choose
  * AI-enhanced detection and direct upload, then copy the
  * docker command that scans the repositories on the customer's machine. The
  * command is composed from the connection's saved settings and the issued
- * scan. With direct upload it carries the scan token, shown as dots: only the
- * copy button holds the real token, which lives only in this dialog's state.
+ * scan. With direct upload the scan token is shown under the command, as dots:
+ * only its copy button holds the real token, which lives only in this dialog's
+ * state. The command itself never holds the token; the scan asks for it.
  */
 export function GenerateCommandDialog({
   orgName,
@@ -96,15 +97,14 @@ export function GenerateCommandDialog({
     );
   };
 
-  // The issued command: shown with its scan token as dots, or copied with the real one.
-  const command = (revealToken: boolean) =>
+  // The issued command, without the scan token: the scan asks for it.
+  const command =
     result && target
       ? buildScanCommand(
           spec ?? { provider: target.provider, endpoints: [] },
           target,
           { aiReview, directUpload },
           result,
-          revealToken,
         )
       : "";
 
@@ -128,13 +128,12 @@ export function GenerateCommandDialog({
               saves the agents it confirms in a results file.
             </Typography>
             <CodeBlock
-              code={command(false)}
-              // The page shows the token as dots; the copied command holds it.
-              copyCode={command(true)}
+              code={command}
               language="bash"
               fieldId="shadow-scan-command"
               analyticsId="shadow-scan-command"
             />
+            {directUpload && result.token && <ScanTokenField token={result.token} />}
             <IssuedNotice
               issued={result}
               directUpload={directUpload}
