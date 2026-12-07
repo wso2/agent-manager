@@ -588,9 +588,8 @@ func (s *LLMProviderService) update(
 
 	slog.Info("LLMProviderService.Update: updating provider in database", "ouID", ouID, "providerID", providerID)
 	if existing.Imported() {
-		// The gateway owns the runtime, so only the AMP-owned fields are written, the runtime sent along is not
-		// checked, and nothing is redeployed.
-		err = s.providerRepo.UpdateDetails(ctx, updates, providerID, ouID)
+		// The gateway owns everything but the description, so nothing else is checked, written or redeployed.
+		err = s.providerRepo.UpdateDescription(ctx, providerID, ouID, updates.Description)
 	} else {
 		if err := s.prepareRuntimeUpdate(ouID, providerID, existing, updates); err != nil {
 			return nil, err

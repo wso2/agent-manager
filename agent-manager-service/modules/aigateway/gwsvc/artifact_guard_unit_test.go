@@ -106,7 +106,7 @@ func providerServiceOver(
 			}
 			return stored, nil
 		},
-		UpdateDetailsFunc: func(context.Context, *gwmodels.LLMProvider, string, string) error { return nil },
+		UpdateDescriptionFunc: func(context.Context, string, string, string) error { return nil },
 	}
 	return NewLLMProviderService(nil, repo, templates, NewLLMTemplateStore(), nil, nil, nil, nil, nil, nil), repo
 }
@@ -164,8 +164,8 @@ func TestProviderUpdateChecksTheRuntimeOfAMPsOwnOnly(t *testing.T) {
 			svc, repo = providerServiceOver(imported, tc.templates)
 			_, err = svc.Update(context.Background(), id.String(), "ou", update())
 			require.NoError(t, err, "an import")
-			require.Len(t, repo.UpdateDetailsCalls(), 1)
-			assert.Equal(t, "d", repo.UpdateDetailsCalls()[0].P.Description)
+			require.Len(t, repo.UpdateDescriptionCalls(), 1)
+			assert.Equal(t, "d", repo.UpdateDescriptionCalls()[0].Description)
 			assert.Empty(t, repo.UpdateCalls())
 		})
 	}

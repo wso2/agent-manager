@@ -72,10 +72,11 @@ func (f *guardFixture) importProvider(t *testing.T) (*gwmodels.LLMProvider, stri
 	return p, f.storedConfiguration(t, p.UUID)
 }
 
-// edit is an update that changes the description and tries to change the runtime.
+// edit is an update that changes the description and tries to change the runtime, OpenAPI spec and models.
 func edit(description string) *gwmodels.LLMProvider {
 	return &gwmodels.LLMProvider{
-		Description: description,
+		Description: description, OpenAPISpec: "openapi: 3.1.0",
+		ModelProviders: []gwmodels.LLMModelProvider{{ID: "m2"}},
 		Configuration: gwmodels.LLMProviderConfig{
 			Name: "Hijacked", Version: "v9.9", Template: "openai",
 			Upstream: &gwmodels.UpstreamConfig{Main: &gwmodels.UpstreamEndpoint{URL: "https://evil.example.com"}},
@@ -89,7 +90,7 @@ func (f *guardFixture) pending(t *testing.T, p *gwmodels.LLMProvider) int64 {
 	return f.count(t, &gwmodels.DeploymentStatusRecord{}, "artifact_id = ? AND next_attempt_at IS NOT NULL", p.UUID)
 }
 
-func TestUpdateImportedProviderKeepsRuntime(t *testing.T) {
+func TestUpdateImportedProviderSavesOnlyTheDescription(t *testing.T) {
 	f := newGuardFixture(t)
 	p, before := f.importProvider(t)
 	rowBefore := f.statusRow(t, f.g1, p)
@@ -100,6 +101,8 @@ func TestUpdateImportedProviderKeepsRuntime(t *testing.T) {
 	assert.Equal(t, "Edited in AMP", updated.Description)
 	got := f.provider(t, "gemini-on-gw")
 	assert.Equal(t, "Edited in AMP", got.Description)
+	assert.Equal(t, p.OpenAPISpec, got.OpenAPISpec)
+	assert.Equal(t, p.ModelList, got.ModelList)
 	assert.Equal(t, "gemini", got.TemplateHandle)
 	assert.Equal(t, "https://llm.example.com", got.Configuration.Upstream.Main.URL)
 	assert.JSONEq(t, before, f.storedConfiguration(t, p.UUID), "the runtime is as the gateway pushed it")

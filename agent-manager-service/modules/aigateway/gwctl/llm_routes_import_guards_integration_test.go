@@ -94,6 +94,32 @@ func TestPutImportedProviderOtherGatewayIs403(t *testing.T) {
 	expect(t, a.do(http.MethodPut, "/llm-providers/"+id, llmProviderUpdate(handle, map[string]any{"description": "Again"})), http.StatusOK)
 }
 
+// The console saves an import by sending its document back with the fields it changed. Only the description is
+// written: the OpenAPI spec, models and catalog flag stay as stored.
+func TestPutImportedProviderSavesOnlyTheDescription(t *testing.T) {
+	a := newINTAPI(t)
+	_, id := importDeployedProvider(t, a)
+	doc := expect(t, a.do(http.MethodGet, "/llm-providers/"+id, nil), http.StatusOK)
+	delete(doc, "status")
+	spec, _ := doc["spec"].(map[string]any)
+	require.True(t, spec["inCatalog"].(bool), "an import starts in the catalog")
+	spec["description"] = "Edited in AMP"
+	spec["openapi"] = "openapi: 3.1.0"
+	spec["modelProviders"] = []map[string]any{{"id": "m2"}}
+	spec["inCatalog"] = false
+
+	saved := expect(t, a.do(http.MethodPut, "/llm-providers/"+id, doc), http.StatusOK)
+
+	got := expect(t, a.do(http.MethodGet, "/llm-providers/"+id, nil), http.StatusOK)
+	for name, body := range map[string]map[string]any{"saved": saved, "read back": got} {
+		spec, _ := body["spec"].(map[string]any)
+		assert.Equal(t, "Edited in AMP", spec["description"], "%s: %v", name, body)
+		assert.Empty(t, spec["openapi"], "%s: %v", name, body)
+		assert.Empty(t, spec["modelProviders"], "%s: %v", name, body)
+		assert.Equal(t, true, spec["inCatalog"], "%s: %v", name, body)
+	}
+}
+
 // gatewayRows counts the artifact's status rows and deployments on gateway. A render is queued on a status row.
 func gatewayRows(t *testing.T, a *intAPI, artifact, gateway uuid.UUID) (rows, deployments int64) {
 	t.Helper()

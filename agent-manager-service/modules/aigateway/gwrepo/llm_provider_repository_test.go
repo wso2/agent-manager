@@ -223,31 +223,23 @@ func seedProviderWithKey(
 	return provider
 }
 
-// UpdateDetails writes only the description, OpenAPI spec and model list: the runtime, its credential and the
-// artifact stay as stored.
-func TestLLMProviderRepo_UpdateDetailsLeavesTheRuntime(t *testing.T) {
+// UpdateDescription writes only the description: the OpenAPI spec, model list, runtime, its credential and the
+// artifact's name and version stay as stored.
+func TestLLMProviderRepo_UpdateDescriptionLeavesTheRest(t *testing.T) {
 	secrets := gwtest.NewSecrets()
 	repo := NewLLMProviderRepo(db.GetDB(), secrets)
 	orgUUID := newOrg(t)
 	provider := seedProviderWithKey(t, repo, orgUUID, "details", "sk-stored")
 	before, err := repo.GetByUUID(provider.UUID.String(), orgUUID)
 	require.NoError(t, err)
-	// A runtime without the credential: a full write would delete the sealed key.
-	edit := &gwmodels.LLMProvider{
-		Description: "edited", OpenAPISpec: "openapi: 3.1.0", ModelList: `[{"id":"m2"}]`, TemplateHandle: "openai",
-		Configuration: gwmodels.LLMProviderConfig{
-			Name: "Renamed", Handle: "details", Version: "v9.9", Template: "openai",
-			Upstream: &gwmodels.UpstreamConfig{Main: &gwmodels.UpstreamEndpoint{URL: "https://other.example.com"}},
-		},
-	}
 
-	require.NoError(t, repo.UpdateDetails(context.Background(), edit, provider.UUID.String(), orgUUID))
+	require.NoError(t, repo.UpdateDescription(context.Background(), provider.UUID.String(), orgUUID, "edited"))
 
 	got, err := repo.GetByUUID(provider.UUID.String(), orgUUID)
 	require.NoError(t, err)
 	require.Equal(t, "edited", got.Description)
-	require.Equal(t, "openapi: 3.1.0", got.OpenAPISpec)
-	require.Equal(t, `[{"id":"m2"}]`, got.ModelList)
+	require.Equal(t, before.OpenAPISpec, got.OpenAPISpec)
+	require.Equal(t, before.ModelList, got.ModelList)
 	require.Equal(t, before.TemplateHandle, got.TemplateHandle)
 	require.Equal(t, before.Configuration, got.Configuration)
 	require.Equal(t, before.Artifact.Name, got.Artifact.Name)
@@ -257,23 +249,21 @@ func TestLLMProviderRepo_UpdateDetailsLeavesTheRuntime(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "sk-stored", stored)
 
-	err = repo.UpdateDetails(context.Background(), edit, provider.UUID.String(), newOrg(t))
+	err = repo.UpdateDescription(context.Background(), provider.UUID.String(), newOrg(t), "edited")
 	require.ErrorIs(t, err, gorm.ErrRecordNotFound, "another organization's provider is not found")
 }
 
-// UpdateRuntime writes the template, configuration, credential and artifact name and version, and leaves what
-// UpdateDetails wrote meanwhile.
+// UpdateRuntime writes the template, configuration, credential and artifact name and version, and leaves the
+// description UpdateDescription wrote meanwhile, and the OpenAPI spec and model list.
 func TestLLMProviderRepo_UpdateRuntimeLeavesTheDetails(t *testing.T) {
 	secrets := gwtest.NewSecrets()
 	repo := NewLLMProviderRepo(db.GetDB(), secrets)
 	orgUUID := newOrg(t)
 	provider := seedProviderWithKey(t, repo, orgUUID, "runtime", "sk-stored")
-	require.NoError(t, repo.UpdateDetails(context.Background(), &gwmodels.LLMProvider{
-		Description: "edited", OpenAPISpec: "openapi: 3.1.0", ModelList: `[{"id":"m2"}]`,
-	}, provider.UUID.String(), orgUUID))
+	require.NoError(t, repo.UpdateDescription(context.Background(), provider.UUID.String(), orgUUID, "edited"))
 	rotated := "sk-rotated"
 	pushed := &gwmodels.LLMProvider{
-		Description: "original", OpenAPISpec: "openapi: 3.0.0", ModelList: `[{"id":"m1"}]`, TemplateHandle: "openai",
+		Description: "pushed", OpenAPISpec: "openapi: 3.1.0", ModelList: `[{"id":"m2"}]`, TemplateHandle: "openai",
 		Configuration: gwmodels.LLMProviderConfig{
 			Name: "Renamed", Handle: "runtime", Version: "v2.0", Template: "openai",
 			Upstream: &gwmodels.UpstreamConfig{Main: &gwmodels.UpstreamEndpoint{
@@ -287,8 +277,8 @@ func TestLLMProviderRepo_UpdateRuntimeLeavesTheDetails(t *testing.T) {
 	got, err := repo.GetByUUID(provider.UUID.String(), orgUUID)
 	require.NoError(t, err)
 	require.Equal(t, "edited", got.Description)
-	require.Equal(t, "openapi: 3.1.0", got.OpenAPISpec)
-	require.Equal(t, `[{"id":"m2"}]`, got.ModelList)
+	require.Equal(t, "openapi: 3.0.0", got.OpenAPISpec, "the seeded spec stays")
+	require.Equal(t, `[{"id":"m1"}]`, got.ModelList, "the seeded model list stays")
 	require.Equal(t, "openai", got.TemplateHandle)
 	require.Equal(t, "https://pushed.example.com", got.Configuration.Upstream.Main.URL)
 	require.Nil(t, got.Configuration.Upstream.Main.Auth.Value)

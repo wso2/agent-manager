@@ -61,8 +61,8 @@ import (
 //			UpdateFunc: func(ctx context.Context, p *gwmodels.LLMProvider, providerID string, orgUUID string) error {
 //				panic("mock out the Update method")
 //			},
-//			UpdateDetailsFunc: func(ctx context.Context, p *gwmodels.LLMProvider, providerID string, orgUUID string) error {
-//				panic("mock out the UpdateDetails method")
+//			UpdateDescriptionFunc: func(ctx context.Context, providerID string, orgUUID string, description string) error {
+//				panic("mock out the UpdateDescription method")
 //			},
 //			UpdateRuntimeFunc: func(ctx context.Context, p *gwmodels.LLMProvider, providerID string, orgUUID string) error {
 //				panic("mock out the UpdateRuntime method")
@@ -119,8 +119,8 @@ type LLMProviderRepositoryMock struct {
 	// UpdateFunc mocks the Update method.
 	UpdateFunc func(ctx context.Context, p *gwmodels.LLMProvider, providerID string, orgUUID string) error
 
-	// UpdateDetailsFunc mocks the UpdateDetails method.
-	UpdateDetailsFunc func(ctx context.Context, p *gwmodels.LLMProvider, providerID string, orgUUID string) error
+	// UpdateDescriptionFunc mocks the UpdateDescription method.
+	UpdateDescriptionFunc func(ctx context.Context, providerID string, orgUUID string, description string) error
 
 	// UpdateRuntimeFunc mocks the UpdateRuntime method.
 	UpdateRuntimeFunc func(ctx context.Context, p *gwmodels.LLMProvider, providerID string, orgUUID string) error
@@ -244,16 +244,16 @@ type LLMProviderRepositoryMock struct {
 			// OrgUUID is the orgUUID argument value.
 			OrgUUID string
 		}
-		// UpdateDetails holds details about calls to the UpdateDetails method.
-		UpdateDetails []struct {
+		// UpdateDescription holds details about calls to the UpdateDescription method.
+		UpdateDescription []struct {
 			// Ctx is the ctx argument value.
 			Ctx context.Context
-			// P is the p argument value.
-			P *gwmodels.LLMProvider
 			// ProviderID is the providerID argument value.
 			ProviderID string
 			// OrgUUID is the orgUUID argument value.
 			OrgUUID string
+			// Description is the description argument value.
+			Description string
 		}
 		// UpdateRuntime holds details about calls to the UpdateRuntime method.
 		UpdateRuntime []struct {
@@ -286,7 +286,7 @@ type LLMProviderRepositoryMock struct {
 	lockList                 sync.RWMutex
 	lockMarkDeleting         sync.RWMutex
 	lockUpdate               sync.RWMutex
-	lockUpdateDetails        sync.RWMutex
+	lockUpdateDescription    sync.RWMutex
 	lockUpdateRuntime        sync.RWMutex
 	lockWithTx               sync.RWMutex
 }
@@ -827,47 +827,47 @@ func (mock *LLMProviderRepositoryMock) UpdateCalls() []struct {
 	return calls
 }
 
-// UpdateDetails calls UpdateDetailsFunc.
-func (mock *LLMProviderRepositoryMock) UpdateDetails(ctx context.Context, p *gwmodels.LLMProvider, providerID string, orgUUID string) error {
-	if mock.UpdateDetailsFunc == nil {
-		panic("LLMProviderRepositoryMock.UpdateDetailsFunc: method is nil but LLMProviderRepository.UpdateDetails was just called")
+// UpdateDescription calls UpdateDescriptionFunc.
+func (mock *LLMProviderRepositoryMock) UpdateDescription(ctx context.Context, providerID string, orgUUID string, description string) error {
+	if mock.UpdateDescriptionFunc == nil {
+		panic("LLMProviderRepositoryMock.UpdateDescriptionFunc: method is nil but LLMProviderRepository.UpdateDescription was just called")
 	}
 	callInfo := struct {
-		Ctx        context.Context
-		P          *gwmodels.LLMProvider
-		ProviderID string
-		OrgUUID    string
+		Ctx         context.Context
+		ProviderID  string
+		OrgUUID     string
+		Description string
 	}{
-		Ctx:        ctx,
-		P:          p,
-		ProviderID: providerID,
-		OrgUUID:    orgUUID,
+		Ctx:         ctx,
+		ProviderID:  providerID,
+		OrgUUID:     orgUUID,
+		Description: description,
 	}
-	mock.lockUpdateDetails.Lock()
-	mock.calls.UpdateDetails = append(mock.calls.UpdateDetails, callInfo)
-	mock.lockUpdateDetails.Unlock()
-	return mock.UpdateDetailsFunc(ctx, p, providerID, orgUUID)
+	mock.lockUpdateDescription.Lock()
+	mock.calls.UpdateDescription = append(mock.calls.UpdateDescription, callInfo)
+	mock.lockUpdateDescription.Unlock()
+	return mock.UpdateDescriptionFunc(ctx, providerID, orgUUID, description)
 }
 
-// UpdateDetailsCalls gets all the calls that were made to UpdateDetails.
+// UpdateDescriptionCalls gets all the calls that were made to UpdateDescription.
 // Check the length with:
 //
-//	len(mockedLLMProviderRepository.UpdateDetailsCalls())
-func (mock *LLMProviderRepositoryMock) UpdateDetailsCalls() []struct {
-	Ctx        context.Context
-	P          *gwmodels.LLMProvider
-	ProviderID string
-	OrgUUID    string
+//	len(mockedLLMProviderRepository.UpdateDescriptionCalls())
+func (mock *LLMProviderRepositoryMock) UpdateDescriptionCalls() []struct {
+	Ctx         context.Context
+	ProviderID  string
+	OrgUUID     string
+	Description string
 } {
 	var calls []struct {
-		Ctx        context.Context
-		P          *gwmodels.LLMProvider
-		ProviderID string
-		OrgUUID    string
+		Ctx         context.Context
+		ProviderID  string
+		OrgUUID     string
+		Description string
 	}
-	mock.lockUpdateDetails.RLock()
-	calls = mock.calls.UpdateDetails
-	mock.lockUpdateDetails.RUnlock()
+	mock.lockUpdateDescription.RLock()
+	calls = mock.calls.UpdateDescription
+	mock.lockUpdateDescription.RUnlock()
 	return calls
 }
 

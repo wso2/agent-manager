@@ -45,10 +45,11 @@ type LLMProviderRepository interface {
 	List(orgUUID string, limit, offset int) ([]*gwmodels.LLMProvider, error)
 	Count(orgUUID string) (int, error)
 	Update(ctx context.Context, p *gwmodels.LLMProvider, providerID string, orgUUID string) error
-	// UpdateDetails writes only p's description, OpenAPI spec and model list, leaving the runtime, its credential and
-	// the artifact's name and version as stored. It is gorm.ErrRecordNotFound when the provider is gone.
-	UpdateDetails(ctx context.Context, p *gwmodels.LLMProvider, providerID, orgUUID string) error
-	// UpdateRuntime is Update without the description, OpenAPI spec and model list, so a concurrent UpdateDetails stays.
+	// UpdateDescription writes only the provider's description, leaving everything else, the artifact's name and
+	// version included, as stored. It is gorm.ErrRecordNotFound when the provider is gone.
+	UpdateDescription(ctx context.Context, providerID, orgUUID, description string) error
+	// UpdateRuntime is Update without the description, OpenAPI spec and model list, so a concurrent UpdateDescription
+	// stays.
 	UpdateRuntime(ctx context.Context, p *gwmodels.LLMProvider, providerID, orgUUID string) error
 	Delete(providerID, orgUUID string) error
 	DeleteCtx(ctx context.Context, providerID, orgUUID string) error
@@ -242,8 +243,8 @@ func (r *LLMProviderRepo) UpdateRuntime(ctx context.Context, p *gwmodels.LLMProv
 	return r.update(ctx, p, providerID, orgUUID, nil)
 }
 
-// UpdateDetails implements LLMProviderRepository.
-func (r *LLMProviderRepo) UpdateDetails(ctx context.Context, p *gwmodels.LLMProvider, providerID, orgUUID string) error {
+// UpdateDescription implements LLMProviderRepository.
+func (r *LLMProviderRepo) UpdateDescription(ctx context.Context, providerID, orgUUID, description string) error {
 	parsedUUID, err := uuid.Parse(providerID)
 	if err != nil {
 		return fmt.Errorf("error parsing provider id: %s, error: %w", providerID, err)
@@ -251,9 +252,9 @@ func (r *LLMProviderRepo) UpdateDetails(ctx context.Context, p *gwmodels.LLMProv
 	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		result := tx.Model(&gwmodels.LLMProvider{}).
 			Where("id = ? AND org_id = ?", providerID, orgUUID).
-			Updates(providerDetails(p))
+			Update("description", description)
 		if result.Error != nil {
-			return fmt.Errorf("failed to update provider details: %w", result.Error)
+			return fmt.Errorf("failed to update provider description: %w", result.Error)
 		}
 		if result.RowsAffected == 0 {
 			return gorm.ErrRecordNotFound
@@ -266,7 +267,7 @@ func (r *LLMProviderRepo) UpdateDetails(ctx context.Context, p *gwmodels.LLMProv
 	})
 }
 
-// providerDetails are the columns UpdateDetails writes, which AMP owns even on an imported provider.
+// providerDetails are the columns Update writes besides the runtime.
 func providerDetails(p *gwmodels.LLMProvider) map[string]any {
 	return map[string]any{"description": p.Description, "openapi_spec": p.OpenAPISpec, "model_list": p.ModelList}
 }
