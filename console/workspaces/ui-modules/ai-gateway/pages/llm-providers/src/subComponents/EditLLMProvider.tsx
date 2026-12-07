@@ -134,7 +134,8 @@ function EditLLMProviderForm({
           body: {
             ...provider,
             name: provider.readOnly ? provider.name : formData.name.trim(),
-            description: formData.description?.trim() || undefined,
+            // Sent even when empty: an omitted description keeps the stored one.
+            description: formData.description?.trim() ?? "",
           },
         });
         allowNavigation(() => navigate(viewHref));
