@@ -138,7 +138,10 @@ func (r *budgetRepository) CreateManyForControlPlane(ctx context.Context, create
 				return err
 			}
 		}
-		for _, b := range updates {
+		// In key order, the order recording usage locks budgets in, so the two cannot deadlock.
+		ordered := slices.Clone(updates)
+		slices.SortFunc(ordered, func(a, b *models.Budget) int { return slices.Compare(a.ID[:], b.ID[:]) })
+		for _, b := range ordered {
 			if err := updateBudget(tx, b); err != nil {
 				return err
 			}
@@ -217,19 +220,32 @@ func (r *budgetRepository) Update(ctx context.Context, budget *models.Budget) er
 	})
 }
 
-// updateBudget replaces a budget's configuration columns and touches its updated_at in tx.
+// updateBudget replaces a budget's configuration columns and touches its updated_at in tx. A gateway
+// ignores a revision that is not newer, so the row is locked before the clock is read, revisions
+// following commit order, and the new one is later than the stored one whatever the instances' clocks
+// say.
 func updateBudget(tx *gorm.DB, budget *models.Budget) error {
+	var stored budgetRow
+	err := tx.Clauses(clause.Locking{Strength: "NO KEY UPDATE"}).Select("updated_at").
+		Where("id = ? AND ou_id = ?", budget.ID, budget.OUID).Take(&stored).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return utils.ErrBudgetNotFound
+	}
+	if err != nil {
+		return fmt.Errorf("failed to lock budget %q: %w", budget.Name, err)
+	}
 	now := time.Now().UTC().Truncate(time.Microsecond)
+	if !now.After(stored.UpdatedAt) {
+		now = stored.UpdatedAt.UTC().Add(time.Microsecond)
+	}
 	changed := *budget
 	changed.UpdatedAt = now
 	row := newBudgetRow(&changed)
+	// UpdateColumns writes the revision as given; Updates would replace it with the time of the write.
 	res := tx.Model(&budgetRow{}).Where("id = ? AND ou_id = ?", budget.ID, budget.OUID).
-		Select(budgetConfigColumns).Updates(&row)
+		Select(budgetConfigColumns).UpdateColumns(&row)
 	if res.Error != nil {
 		return fmt.Errorf("failed to update budget %q: %w", budget.Name, res.Error)
-	}
-	if res.RowsAffected == 0 {
-		return utils.ErrBudgetNotFound
 	}
 	budget.UpdatedAt = now
 	return nil

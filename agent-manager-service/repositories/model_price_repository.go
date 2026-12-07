@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/wso2/agent-manager/agent-manager-service/models"
 )
@@ -89,6 +90,18 @@ func (r *modelPriceRepository) Upsert(ctx context.Context, ouID string, rows []m
 				stored[f.Model] = f
 			}
 		}
+		if !pricesDiffer(rows, stored) {
+			return nil
+		}
+		// Something changes: hold the organization's catalog, in one order, and compare with what it
+		// holds now, so that two pushes at once apply one after the other instead of mixing.
+		var held []models.ModelPrice
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("ou_id = ?", ouID).Order("model").Find(&held).Error; err != nil {
+			return fmt.Errorf("failed to lock stored model prices: %w", err)
+		}
+		for _, h := range held {
+			stored[h.Model] = h
+		}
 		for _, row := range rows {
 			row.OUID, row.UpdatedAt = ouID, now
 			current, exists := stored[row.Model]
@@ -119,6 +132,14 @@ func (r *modelPriceRepository) Upsert(ctx context.Context, ouID string, rows []m
 		return PriceChanges{}, err
 	}
 	return changes, nil
+}
+
+// pricesDiffer reports whether a row adds a model to the stored prices or changes one.
+func pricesDiffer(rows []models.ModelPrice, stored map[string]models.ModelPrice) bool {
+	return slices.ContainsFunc(rows, func(row models.ModelPrice) bool {
+		current, exists := stored[row.Model]
+		return !exists || !samePrice(current, row)
+	})
 }
 
 // samePrice reports whether two rows of one model carry the same provider and prices.
