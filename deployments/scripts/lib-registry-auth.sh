@@ -207,11 +207,15 @@ _amp_read_secret() {
 }
 
 # _amp_secret_names_host <secret-text> <host>
-# 0 when a Secret printed by _amp_read_secret has a docker config entry for
-# <host>, that is, <host> as a key whose value is an object, which in a docker
-# config only the entries under "auths" are. A Secret for another host would be
-# ignored by the pull, so it does not count, nor does <host> as a string value.
+# 0 when a Secret printed by _amp_read_secret is of type
+# kubernetes.io/dockerconfigjson and has a docker config entry for <host>, that
+# is, <host> as a key whose value is an object, which in a docker config only
+# the entries under "auths" are. A Secret for another host would be ignored by
+# the pull, so it does not count, nor does <host> as a string value. Nor does a
+# Secret of another type, such as Opaque, even with the same data:
+# imagePullSecrets only reads the docker config types.
 _amp_secret_names_host() {
+    [ "${1%%$'\n'*}" = "kubernetes.io/dockerconfigjson" ] || return 1
     printf '%s\n' "$1" | awk '$1 == "\".dockerconfigjson\":" { print $2 }' \
         | base64 -d 2>/dev/null | tr -d ' \t\r\n' | grep -qF "\"$2\":{"
 }

@@ -329,10 +329,11 @@ mksecret() {
     mkraw "$1" "$2" "$(printf '{"auths":{"%s":{"auth":"%s"}}}' "$3" "${AUTH:-eA==}")"
 }
 # mkraw <namespace> <name> <docker-config-json>: a pull Secret holding that config.
+# TYPE sets the Secret's type.
 mkraw() {
     local d="$TMP/cluster/$1/$2"
     mkdir -p "$d"
-    printf 'kubernetes.io/dockerconfigjson' > "$d/type"
+    printf '%s' "${TYPE:-kubernetes.io/dockerconfigjson}" > "$d/type"
     printf '  ".dockerconfigjson": %s\n' "$(printf '%s' "$3" | base64 | tr -d '\n')" > "$d/data"
 }
 # reuse_run [VAR=value...] -- <command> <args>: runs a helper with no credentials
@@ -398,6 +399,14 @@ rm -rf "$TMP/cluster"; mkraw wso2-amp wso2-registry-credentials \
   '{"auths":{"other.example.com":{"username":"registry.example.com","auth":"eA=="}}}'
 assert_eq "the host as a value, not an auths key, is not reused" "1|" \
   "$(reuse_run -- amp_create_pull_secret workflows-dev)|$(ls "$TMP"/applied.* 2>/dev/null)"
+
+rm -rf "$TMP/cluster"; TYPE=Opaque mksecret wso2-amp wso2-registry-credentials registry.example.com
+assert_eq "an Opaque source with a matching docker config is not reused" "1|" \
+  "$(reuse_run -- amp_create_pull_secret workflows-dev)|$(ls "$TMP"/applied.* 2>/dev/null)"
+
+rm -rf "$TMP/cluster"; TYPE=Opaque mksecret workflows-dev wso2-registry-credentials registry.example.com
+assert_eq "an Opaque Secret already in the namespace is not kept" "1" \
+  "$(reuse_run -- amp_create_pull_secret workflows-dev)"
 
 rm -rf "$TMP/cluster"; mksecret wso2-amp wso2-registry-credentials registry.example.com
 assert_eq "a kubectl error stops the run instead of asking for credentials" "1|yes|" \
