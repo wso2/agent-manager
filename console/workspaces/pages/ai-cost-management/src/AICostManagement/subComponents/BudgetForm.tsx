@@ -616,7 +616,13 @@ export function ExpressionChips({
         if (reason === "createOption") commit(draft);
         else {
           onChange(next as string[]);
-          setDraftError("");
+          // A refused typed condition keeps its reason: removing another condition may make
+          // it fit, or not.
+          setDraftError(
+            draft.trim()
+              ? (addExpressions(next as string[], draft, !separate).error ?? "")
+              : "",
+          );
         }
       }}
       renderTags={(tags, getTagProps) =>
@@ -1223,6 +1229,16 @@ export function BudgetWizard({
   // Text typed into an expression box and not yet entered, by box. Next and Save add it
   // before they check the form, so it is never lost.
   const drafts = useRef(new Map<string, string>());
+  // An identity for each filter and exemption row, as React key and in the key of its typed
+  // text, so removing a row neither clears nor hands on the text of the others.
+  const rowIds = useRef({ f: [] as string[], e: [] as string[] });
+  const lastRowId = useRef(0);
+  const idsFor = (kind: "f" | "e", count: number) => {
+    const ids = rowIds.current[kind];
+    while (ids.length < count) ids.push(`r${++lastRowId.current}`);
+    ids.length = count;
+    return ids;
+  };
   const [flushes, setFlushes] = useState(0);
   const setDraftText = useCallback((key: string, text: string) => {
     if (text) drafts.current.set(key, text);
@@ -1233,15 +1249,17 @@ export function BudgetWizard({
     let refused = false;
     const fold = <R extends { type: ScopeKind; values: string[] }>(
       rows: R[],
-      prefix: string,
-    ) =>
-      rows.map((r, i) => {
-        const text = drafts.current.get(`${prefix}${i}`);
+      prefix: "f" | "e",
+    ) => {
+      const ids = idsFor(prefix, rows.length);
+      return rows.map((r, i) => {
+        const text = drafts.current.get(`${prefix}${ids[i]}`);
         if (!text || !isCelKind(r.type)) return r;
         const added = addExpressions(r.values, text, prefix === "f");
         if (added.error) refused = true;
         return added.error ? r : { ...r, values: added.values };
       });
+    };
     const filters = fold(form.filters, "f");
     const exemptions = fold(form.exemptions, "e");
     const changed =
@@ -1390,9 +1408,11 @@ export function BudgetWizard({
   }
 
   // One row per filter: its type, then the one it matches (or a CEL expression).
+  const filterIds = idsFor("f", form.filters.length);
+  const exemptionIds = idsFor("e", form.exemptions.length);
   const filterRows = form.filters.map((f, i) => (
     <Stack
-      key={`${i}-${flushes}`}
+      key={`${filterIds[i]}-${flushes}`}
       direction={{ xs: "column", md: "row" }}
       spacing={1.5}
       alignItems={{ md: "flex-start" }}
@@ -1435,7 +1455,7 @@ export function BudgetWizard({
             helper="Type a CEL expression and press Enter to add it. Add more; a request counts if it matches any."
             error={errors[`filters.${i}`]}
             disabled={editing}
-            draftKey={`f${i}`}
+            draftKey={`f${filterIds[i]}`}
             label={`Filter ${i + 1} expressions`}
             onDraft={setDraftText}
           />
@@ -1478,8 +1498,8 @@ export function BudgetWizard({
         <IconButton
           aria-label={`Remove filter ${i + 1}`}
           onClick={() => {
-            // Remounts the rows, so this row's pending text does not pass to the next.
-            setFlushes((n) => n + 1);
+            // The row's id goes with it, so its typed text does not pass to the next row.
+            rowIds.current.f.splice(i, 1);
             setFilters(form.filters.filter((_, j) => j !== i));
           }}
           sx={{ alignSelf: { xs: "flex-end", md: "flex-start" } }}
@@ -1543,7 +1563,7 @@ export function BudgetWizard({
       <Stack spacing={1.5}>
         {filterRows.length ? (
           filterRows.map((row, i) => (
-            <Box key={i}>
+            <Box key={filterIds[i]}>
               {i > 0 && (
                 <Box sx={{ mb: 1.5 }}>
                   <Connector word="AND" />
@@ -1589,7 +1609,7 @@ export function BudgetWizard({
         {/* One line per exemption, as the Applies to filters: type, value, remove. */}
         {form.exemptions.map((e, i) => (
           <Stack
-            key={`${i}-${flushes}`}
+            key={`${exemptionIds[i]}-${flushes}`}
             direction={{ xs: "column", md: "row" }}
             spacing={1.5}
             alignItems={{ md: "flex-start" }}
@@ -1631,7 +1651,7 @@ export function BudgetWizard({
                   placeholder={expressionPlaceholder(e.type)}
                   helper="Type a CEL expression and press Enter to add it. Add more; a request is skipped if it matches any."
                   error={errors[`exemptions.${i}`]}
-                  draftKey={`e${i}`}
+                  draftKey={`e${exemptionIds[i]}`}
                   separate
                   label={`Exemption ${i + 1} expressions`}
                   onDraft={setDraftText}
@@ -1671,7 +1691,7 @@ export function BudgetWizard({
             <IconButton
               aria-label={`Remove exemption ${i + 1}`}
               onClick={() => {
-                setFlushes((n) => n + 1);
+                rowIds.current.e.splice(i, 1);
                 set(
                   "exemptions",
                   form.exemptions.filter((_, j) => j !== i),
