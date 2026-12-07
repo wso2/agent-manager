@@ -29,7 +29,8 @@ export const GATEWAY_MANAGED_MESSAGES = {
     "Rate limiting is managed by the gateway that created this provider and is read-only here.",
   guardrails:
     "Guardrails are managed by the gateway that created this provider and are read-only here.",
-  provider:
+  provider: "This provider is managed by the gateway that created it.",
+  providerEditable:
     "This provider is managed by the gateway that created it. You can edit its description and create API keys for it here.",
   deleteHint: "Remove it from the gateway that created it first.",
 } as const;

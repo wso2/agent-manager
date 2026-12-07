@@ -23,6 +23,7 @@ import type {
 } from "@agent-management-platform/types";
 import { Card, Chip, Grid, Skeleton, Stack, Typography } from "@wso2/oxygen-ui";
 import { GatewayManagedNotice } from "@agent-management-platform/views";
+import { useResourceAccess } from "@agent-management-platform/feature-management";
 import { MCPCapabilitiesView } from "../components/MCPCapabilitiesView";
 import { GATEWAY_MANAGED_MESSAGES } from "../utils/gatewayManaged";
 import {
@@ -64,6 +65,10 @@ export function MCPProxyOverviewTab({
   isLoading = false,
   readOnly = false,
 }: MCPProxyOverviewTabProps) {
+  const { canWrite } = useResourceAccess("mcp_server");
+  const gatewayNotice = canWrite
+    ? GATEWAY_MANAGED_MESSAGES.overviewEditable
+    : GATEWAY_MANAGED_MESSAGES.overview;
   const toolCapabilities = config?.capabilities?.tools ?? [];
 
   // Tool identifiers found on this endpoint, extracted once per capabilities
@@ -138,7 +143,7 @@ export function MCPProxyOverviewTab({
 
   return (
     <Stack spacing={3}>
-      {readOnly && <GatewayManagedNotice message={GATEWAY_MANAGED_MESSAGES.overview} />}
+      {readOnly && <GatewayManagedNotice message={gatewayNotice} />}
       <Grid container spacing={2}>
         <Grid size={{ xs: 12, sm: 6, md: 4 }}>
           <Card variant="outlined" sx={{ p: 2, height: "100%" }}>

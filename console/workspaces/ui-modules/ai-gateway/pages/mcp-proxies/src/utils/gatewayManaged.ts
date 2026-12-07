@@ -17,7 +17,8 @@
  */
 
 export const GATEWAY_MANAGED_MESSAGES = {
-  overview:
+  overview: "This MCP server is managed by the gateway that created it.",
+  overviewEditable:
     "This MCP server is managed by the gateway that created it. You can edit its description here.",
   connection:
     "Connection settings are managed by the gateway that created this MCP server and are read-only here.",

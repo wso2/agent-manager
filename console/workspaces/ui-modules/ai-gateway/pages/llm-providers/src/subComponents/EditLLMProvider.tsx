@@ -156,7 +156,7 @@ function EditLLMProviderForm({
     <form onSubmit={handleSubmit}>
       <Stack spacing={3}>
         {provider.readOnly && (
-          <GatewayManagedNotice message={GATEWAY_MANAGED_MESSAGES.provider} />
+          <GatewayManagedNotice message={GATEWAY_MANAGED_MESSAGES.providerEditable} />
         )}
         {saveError && (
           <Alert severity="error">

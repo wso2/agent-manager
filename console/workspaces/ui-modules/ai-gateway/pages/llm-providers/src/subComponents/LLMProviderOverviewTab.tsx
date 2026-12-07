@@ -400,10 +400,14 @@ export function LLMProviderOverviewTab({
     return null;
   }
 
+  const gatewayNotice = canWrite
+    ? GATEWAY_MANAGED_MESSAGES.providerEditable
+    : GATEWAY_MANAGED_MESSAGES.provider;
+
   return (
     <Stack spacing={3}>
       {readOnly && (
-        <GatewayManagedNotice message={GATEWAY_MANAGED_MESSAGES.provider} />
+        <GatewayManagedNotice message={gatewayNotice} />
       )}
       <Grid container spacing={2}>
         {providerData.context && (

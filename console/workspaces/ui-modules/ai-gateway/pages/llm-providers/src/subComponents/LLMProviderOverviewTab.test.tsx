@@ -45,7 +45,6 @@ vi.mock("@agent-management-platform/shared-component", async (importOriginal) =>
 
 import type { LLMProviderResponse } from "@agent-management-platform/types";
 import { makeProvider, renderWithProviders } from "../__test__/renderWithProviders";
-import { GATEWAY_MANAGED_MESSAGES } from "../utils/gatewayManaged";
 import { LLMProviderOverviewTab, type LLMProviderOverviewTabProps } from "./LLMProviderOverviewTab";
 
 const onUpdate = vi.fn();
@@ -215,13 +214,21 @@ describe("LLMProviderOverviewTab", () => {
         readOnly: true,
         openapiSpecUrl: "https://specs.example.com/openai.yaml",
       });
-      const notice = screen.getByText(GATEWAY_MANAGED_MESSAGES.provider);
+      const notice = screen.getByText(
+        "This provider is managed by the gateway that created it. You can edit its description and create API keys for it here.",
+      );
       expect(notice.compareDocumentPosition(screen.getByText("Context")))
         .toBe(Node.DOCUMENT_POSITION_FOLLOWING);
       expect(screen.getByPlaceholderText("https://example.com/openapi.json")).toBeDisabled();
       expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
       expect(screen.queryByText(/Click Save to/)).not.toBeInTheDocument();
       expect(screen.getByRole("button", { name: "Download" })).toBeEnabled();
+    });
+
+    it("offers no edit or API key to a user who can't edit it", () => {
+      renderTab(makeProvider({ gateways: ["gw-1"], readOnly: true }), { readOnly: true }, { llm_provider_write: false });
+      expect(screen.getByText("This provider is managed by the gateway that created it.")).toBeInTheDocument();
+      expect(screen.queryByText(/You can edit/)).not.toBeInTheDocument();
     });
 
     it("shows its invoke URLs read-only and still generates API keys", () => {
