@@ -73,7 +73,7 @@ func bodyOrgTestRequest(method, target, body string) (*http.Request, context.Con
 func assertBodyOrgDenied(t *testing.T, w *httptest.ResponseRecorder, ctx context.Context, requestedOrg string) {
 	t.Helper()
 	assert.Equal(t, http.StatusForbidden, w.Code, "response body: %s", w.Body.String())
-	denial := audit.BuildEvent(ctx, "ai-gateway:gateways.create")
+	denial := audit.BuildEvent(ctx, "ai_gateway:gateway:create")
 	assert.Equal(t, "body-org-mismatch", denial.Details["reason"])
 	assert.Equal(t, requestedOrg, denial.Details["requestedOrgId"])
 }

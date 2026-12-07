@@ -298,7 +298,7 @@ type FileAuthConfig struct {
 //     how a deployment reports to its own Moesif account or proxy.
 //   - MoesifApplicationID empty: events go to a collector proxy that accepts
 //     the caller's own bearer JWT (the one already on the tracked request) and
-//     injects the Application ID server-side, as WSO2 Cloud's proxy does.
+//     injects the Application ID server-side, as Choreo Cloud's proxy does.
 type GrowthAnalyticsConfig struct {
 	// Enabled is the operational on/off switch for telemetry export, held
 	// separately from MoesifCollectorBaseURL so reporting can be turned off
@@ -470,7 +470,7 @@ type ThunderConfig struct {
 	ResolveToHost string
 	// UseDefaultResourceServer omits the RFC 8707 resource parameter from system-token
 	// requests, allowing Thunder to resolve the deployment's configured default resource
-	// server. This is intended for deployments such as WSO2 Cloud where the platform
+	// server. This is intended for deployments such as Choreo Cloud where the platform
 	// Thunder does not register its own <issuer>/mcp System resource server.
 	UseDefaultResourceServer bool
 	// SystemResourceIdentifier overrides the System resource server identifier used for

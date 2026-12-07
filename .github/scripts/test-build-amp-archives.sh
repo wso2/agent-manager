@@ -46,7 +46,7 @@ echo "<!doctype html><title>$marker</title>" > "$DIST_DIR/index.html"
 out="$work/out"
 mkdir -p "$out"
 echo "junk" > "$out/checksums.txt"
-echo "bundle" > "$out/wso2-agent-manager-standalone-x.tar.gz"
+echo "bundle" > "$out/choreo-agent-manager-standalone-x.tar.gz"
 
 (cd /tmp && bash "$SCRIPT" --version "$VERSION" --single-target --skip-console --output-dir "$out")
 

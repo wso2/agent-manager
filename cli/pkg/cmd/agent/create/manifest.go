@@ -26,7 +26,7 @@ import (
 )
 
 const (
-	manifestAPIVersion = "agent-manager.wso2.com/v1alpha1"
+	manifestAPIVersion = "agent-manager.choreolabs.com/v1alpha1"
 	manifestKind       = "Agent"
 )
 

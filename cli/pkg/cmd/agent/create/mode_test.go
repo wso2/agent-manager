@@ -133,7 +133,7 @@ func TestCreate_FileMode_External_TokenFlow(t *testing.T) {
 	defer cleanup()
 
 	path := writeManifest(t, `
-apiVersion: agent-manager.wso2.com/v1alpha1
+apiVersion: agent-manager.choreolabs.com/v1alpha1
 kind: Agent
 spec:
   name: testing
@@ -183,7 +183,7 @@ func TestCreate_FileMode_RejectsContentFlags(t *testing.T) {
 func TestCreate_FileMode_InvalidSpecAggregated(t *testing.T) {
 	ios, _, _ := newTestIO(true)
 	path := writeManifest(t, `
-apiVersion: agent-manager.wso2.com/v1alpha1
+apiVersion: agent-manager.choreolabs.com/v1alpha1
 kind: Agent
 spec:
   name: my-agent
@@ -210,7 +210,7 @@ spec:
 func TestCreate_FileMode_EnvelopeMismatch(t *testing.T) {
 	ios, _, _ := newTestIO(true)
 	path := writeManifest(t, `
-apiVersion: agent-manager.wso2.com/v1alpha1
+apiVersion: agent-manager.choreolabs.com/v1alpha1
 kind: Project
 spec:
   name: x

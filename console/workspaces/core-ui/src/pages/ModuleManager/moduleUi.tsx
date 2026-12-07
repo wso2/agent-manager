@@ -45,9 +45,9 @@ export interface MarketplaceListing {
 }
 
 const MOCK_LISTINGS: Record<string, MarketplaceListing> = {
-  "acp-core": { icon: BoxIcon, category: "Platform", publisher: "WSO2", version: "1.0.0" },
-  "ai-gateway": { icon: Network, category: "Gateway", publisher: "WSO2", version: "1.0.0" },
-  "agent-identity": { icon: IdCard, category: "Security", publisher: "WSO2", version: "1.0.0" },
+  "acp-core": { icon: BoxIcon, category: "Platform", publisher: "Choreo Labs", version: "1.0.0" },
+  "ai-gateway": { icon: Network, category: "Gateway", publisher: "Choreo Labs", version: "1.0.0" },
+  "agent-identity": { icon: IdCard, category: "Security", publisher: "Choreo Labs", version: "1.0.0" },
 };
 
 const FALLBACK_LISTING: MarketplaceListing = {

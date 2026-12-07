@@ -522,12 +522,13 @@ Unique (org_id, source_id), (org_id, artifact_kind, artifact_handle, subscriber_
 | org_id | ID | no | The organization's id (no foreign key) |
 | handle | short text (40) | no | The secret's id in the API. Unique per organization |
 | display_name | short text (255) | no | |
-| org_ref | short text (255) | yes | The `org.ref_id` the portal sends when it isn't the organization's id (which is always accepted) |
+| reference_id | short text (50) | yes | What the sender says the secret is for, such as the developer portal's id (a UUID, with room for more). Stored and returned, and secrets can be listed by it; never used to route a delivery |
+| type | short text (20) | no | Who signs with the secret, as given; `PORTAL` (a developer portal) when none is. Deliveries are verified with `PORTAL` secrets only |
 | last_version | integer | no | The highest version issued; a version number is never reused |
 | created_by | short text (200) | yes | The subject that created the secret |
 | created_at, updated_at | time | no | |
 
-Unique (org_id, handle) and (org_id, id).
+Unique (org_id, handle) and (org_id, id). Index (org_id, reference_id).
 
 **mod_ai_hub_webhook_secret_versions**: the versions of a secret a portal may still sign with. A rotation adds one; the older ones verify deliveries until they are deleted. At most `webhook_secret_max_versions` per secret (3 by default).
 

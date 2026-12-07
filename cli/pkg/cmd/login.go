@@ -77,7 +77,7 @@ type LoginOptions struct {
 	// than --username, so a refusal can say how to sign in without it.
 	usernameFromStore bool
 
-	// Cloud targets Agent Manager on WSO2 Cloud instead of URL; Getenv is consulted for
+	// Cloud targets Agent Manager on Choreo Cloud instead of URL; Getenv is consulted for
 	// the gateway override (see the cloud package).
 	Cloud    bool
 	Getenv   func(string) string
@@ -126,7 +126,7 @@ remembered.`,
 	cmd.Flags().StringVar(&opts.AuthServer, "auth-server", "", "Authorization server base URL; skips OAuth metadata discovery")
 	cmd.Flags().StringVar(&opts.Username, "username", "", "Sign in with a username and password (instances with file-based login)")
 	cmd.Flags().BoolVar(&opts.PasswordStdin, "password-stdin", false, "Read the password from stdin instead of prompting (with --username)")
-	cmd.Flags().BoolVar(&opts.Cloud, "cloud", false, fmt.Sprintf("Log in to Agent Manager on WSO2 Cloud (production, or the gateway in $%s)", cloud.GatewayURLEnv))
+	cmd.Flags().BoolVar(&opts.Cloud, "cloud", false, fmt.Sprintf("Log in to Agent Manager on Choreo Cloud (production, or the gateway in $%s)", cloud.GatewayURLEnv))
 
 	return cmd
 }

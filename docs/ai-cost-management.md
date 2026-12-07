@@ -21,7 +21,7 @@ How to see what your agents spend on LLM calls, and how to cap it with budgets. 
   ```
 
   With several gateways, also turn on `[counters.redis]` so they share one spend total. Without it each gateway counts and enforces on its own, and the console adds what they count.
-- You have the cost permissions: `amp:ai-gateway:costs.read` to see budgets and costs, `costs.write` to create, change and import budgets, and `costs.delete` to delete them.
+- You have the cost permissions: `amp:ai_gateway:costs:read` to see budgets and costs, `amp:ai_gateway:costs:write` to create, change and import budgets, and `amp:ai_gateway:costs:delete` to delete them.
 - For warnings, an organization notification channel exists (for example an email channel named `cost-owners-email`) and is available to the whole organization.
 
 ## How a budget works

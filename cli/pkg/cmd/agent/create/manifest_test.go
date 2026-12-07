@@ -33,7 +33,7 @@ func writeManifest(t *testing.T, content string) string {
 }
 
 const internalManifest = `
-apiVersion: agent-manager.wso2.com/v1alpha1
+apiVersion: agent-manager.choreolabs.com/v1alpha1
 kind: Agent
 spec:
   name: my-agent
@@ -80,7 +80,7 @@ func TestLoadManifest_Internal(t *testing.T) {
 
 func TestLoadManifest_AgentKind(t *testing.T) {
 	path := writeManifest(t, `
-apiVersion: agent-manager.wso2.com/v1alpha1
+apiVersion: agent-manager.choreolabs.com/v1alpha1
 kind: Agent
 spec:
   name: prebuilt
@@ -115,7 +115,7 @@ spec:
 
 func TestLoadManifest_WrongKind(t *testing.T) {
 	path := writeManifest(t, `
-apiVersion: agent-manager.wso2.com/v1alpha1
+apiVersion: agent-manager.choreolabs.com/v1alpha1
 kind: Project
 spec:
   name: x
@@ -128,7 +128,7 @@ spec:
 
 func TestLoadManifest_UnknownSpecField(t *testing.T) {
 	path := writeManifest(t, `
-apiVersion: agent-manager.wso2.com/v1alpha1
+apiVersion: agent-manager.choreolabs.com/v1alpha1
 kind: Agent
 spec:
   name: x
@@ -144,7 +144,7 @@ spec:
 // see inside it — loadManifest must strict-decode the concrete variant.
 func TestLoadManifest_UnknownFieldInsideBuildUnion(t *testing.T) {
 	path := writeManifest(t, `
-apiVersion: agent-manager.wso2.com/v1alpha1
+apiVersion: agent-manager.choreolabs.com/v1alpha1
 kind: Agent
 spec:
   name: x
@@ -171,7 +171,7 @@ spec:
 // validateRequest so it lands in the aggregated report.
 func TestLoadManifest_UnknownBuildTypePassesDecode(t *testing.T) {
 	path := writeManifest(t, `
-apiVersion: agent-manager.wso2.com/v1alpha1
+apiVersion: agent-manager.choreolabs.com/v1alpha1
 kind: Agent
 spec:
   name: x

@@ -185,7 +185,7 @@ if [ "$CONSOLE" = yes ]; then
   check config-authmode yes "$(has "authMode: 'file'")"
   check config-apibase yes "$(has "apiBaseUrl: '$API'")"
   check config-console-env yes "$(has "gatewayVersion: 'v")"
-  check config-scopes-gateway "$(pick yes no)" "$(has 'amp:ai-gateway:gateways.read')"
+  check config-scopes-gateway "$(pick yes no)" "$(has 'amp:ai_gateway:gateway:read')"
   check config-scopes-core yes "$(has 'amp:agent:create')"
 else
   skip "console files (--no-console)"
