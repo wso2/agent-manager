@@ -128,6 +128,7 @@ func newAgentArtifactDeletionFixture(t *testing.T, artifacts map[string]uuid.UUI
 		SentGatewaysFunc: func(_ context.Context, _ string, id uuid.UUID) ([]string, error) {
 			return sentTo(id), nil
 		},
+		IsImportedFunc: notImported,
 		DeleteEventGatewaysFunc: func(_ context.Context, _ string, id uuid.UUID) ([]string, error) {
 			f.steps = append(f.steps, "collect")
 			return sentTo(id), nil

@@ -68,6 +68,7 @@ func newGatewayExposureHarness(t *testing.T) *gatewayExposureHarness {
 		return m.artifacts
 	}
 	m.deployments.LockEnvironmentMappingFunc = mappedEverywhere
+	m.deployments.IsImportedFunc = notImported
 	m.deployments.InsertPendingFunc = func(_ context.Context, tx *gorm.DB, p gwmodels.Placement, _ string) (bool, error) {
 		assert.Same(t, txSentinel, tx, "the PENDING row is written in the exposure transaction")
 		h.pending = append(h.pending, p)

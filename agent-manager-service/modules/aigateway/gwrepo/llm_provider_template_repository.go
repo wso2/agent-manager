@@ -49,8 +49,16 @@ type LLMProviderTemplateRepository interface {
 	List(orgUUID string, limit, offset int) ([]*gwmodels.LLMProviderTemplate, error)
 	Count(orgUUID string) (int, error)
 	Update(t *gwmodels.LLMProviderTemplate) error
+	// UpdateIfNewer is Update dated at, made only while the stored updated_at is before at. It reports whether it
+	// wrote; false (and no error) when the template is gone or holds a change as new or newer.
+	UpdateIfNewer(t *gwmodels.LLMProviderTemplate, at time.Time) (bool, error)
+	// UpdateDescription writes only the description and leaves updated_at as it is, so the importer's watermark
+	// against gateway pushes does not move. It is gorm.ErrRecordNotFound when the template is gone.
+	UpdateDescription(templateHandle, orgUUID, description string) error
 	Delete(templateID, orgUUID string) error
 	Exists(templateID, orgUUID string) (bool, error)
+	// WithTx returns the repository bound to tx.
+	WithTx(tx *gorm.DB) LLMProviderTemplateRepository
 }
 
 // LLMProviderTemplateRepo implements LLMProviderTemplateRepository using GORM
@@ -61,6 +69,11 @@ type LLMProviderTemplateRepo struct {
 // NewLLMProviderTemplateRepo creates a new LLM provider template repository
 func NewLLMProviderTemplateRepo(db *gorm.DB) LLMProviderTemplateRepository {
 	return &LLMProviderTemplateRepo{db: db}
+}
+
+// WithTx returns the repository bound to tx.
+func (r *LLMProviderTemplateRepo) WithTx(tx *gorm.DB) LLMProviderTemplateRepository {
+	return &LLMProviderTemplateRepo{db: tx}
 }
 
 // unmarshalConfig unmarshals the Configuration JSON into the template's parsed fields
@@ -85,15 +98,23 @@ func unmarshalConfig(template *gwmodels.LLMProviderTemplate) error {
 	return nil
 }
 
-// Create inserts a new LLM provider template
+// Create inserts a new LLM provider template. A non-zero CreatedAt is kept (normalised to UTC microseconds) and
+// dates the template; a zero one becomes now.
 func (r *LLMProviderTemplateRepo) Create(t *gwmodels.LLMProviderTemplate) error {
 	if t.UUID == uuid.Nil {
 		t.UUID = uuid.Must(uuid.NewV7())
 	}
-	t.CreatedAt = dbx.Now()
+	if t.CreatedAt.IsZero() {
+		t.CreatedAt = dbx.Now()
+	} else {
+		t.CreatedAt = t.CreatedAt.UTC().Truncate(time.Microsecond)
+	}
 	t.UpdatedAt = t.CreatedAt
 	// Stored templates are the org's own; built-in templates ship in code.
 	t.IsSystem = false
+	if t.Origin == "" {
+		t.Origin = gwmodels.OriginControlPlane
+	}
 
 	configJSON, err := json.Marshal(&llmProviderTemplateConfig{
 		Metadata:         t.Metadata,
@@ -184,8 +205,42 @@ func (r *LLMProviderTemplateRepo) Count(orgUUID string) (int, error) {
 
 // Update modifies an existing LLM provider template
 func (r *LLMProviderTemplateRepo) Update(t *gwmodels.LLMProviderTemplate) error {
-	t.UpdatedAt = time.Now()
+	wrote, err := r.update(t, time.Now().UTC().Truncate(time.Microsecond), nil)
+	if err != nil {
+		return err
+	}
+	if !wrote {
+		return gorm.ErrRecordNotFound
+	}
+	return nil
+}
 
+// UpdateDescription implements LLMProviderTemplateRepository.
+func (r *LLMProviderTemplateRepo) UpdateDescription(templateHandle, orgUUID, description string) error {
+	result := r.db.Model(&gwmodels.LLMProviderTemplate{}).
+		Where("handle = ? AND org_id = ?", templateHandle, orgUUID).
+		UpdateColumn("description", description)
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected == 0 {
+		return gorm.ErrRecordNotFound
+	}
+	return nil
+}
+
+// UpdateIfNewer implements LLMProviderTemplateRepository. The condition is part of the UPDATE, so a newer write that
+// commits first leaves this one nothing to update, rather than being overwritten.
+func (r *LLMProviderTemplateRepo) UpdateIfNewer(t *gwmodels.LLMProviderTemplate, at time.Time) (bool, error) {
+	at = at.UTC().Truncate(time.Microsecond)
+	return r.update(t, at, func(q *gorm.DB) *gorm.DB { return q.Where("updated_at < ?", at) })
+}
+
+// update writes the template's name, description and configuration, dated at, to the row its handle names where
+// cond (when set) also holds, and reports whether it wrote.
+func (r *LLMProviderTemplateRepo) update(
+	t *gwmodels.LLMProviderTemplate, at time.Time, cond func(*gorm.DB) *gorm.DB,
+) (bool, error) {
 	// Marshal configuration from parsed fields
 	configJSON, err := json.Marshal(&llmProviderTemplateConfig{
 		Metadata:         t.Metadata,
@@ -197,27 +252,29 @@ func (r *LLMProviderTemplateRepo) Update(t *gwmodels.LLMProviderTemplate) error 
 		ResponseModel:    t.ResponseModel,
 	})
 	if err != nil {
-		return err
+		return false, err
 	}
 	t.Configuration = string(configJSON)
 
-	result := r.db.Model(&gwmodels.LLMProviderTemplate{}).
-		Where("handle = ? AND org_id = ?", t.Handle, t.OUID).
-		Updates(map[string]interface{}{
-			"name":        t.Name,
-			"description": t.Description,
-			// Already encoded above: wrapping it again would store a JSON string.
-			"configuration": t.Configuration,
-			"updated_at":    t.UpdatedAt,
-		})
-
+	q := r.db.Model(&gwmodels.LLMProviderTemplate{}).Where("handle = ? AND org_id = ?", t.Handle, t.OUID)
+	if cond != nil {
+		q = cond(q)
+	}
+	result := q.Updates(map[string]interface{}{
+		"name":        t.Name,
+		"description": t.Description,
+		// Already encoded above: wrapping it again would store a JSON string.
+		"configuration": t.Configuration,
+		"updated_at":    at,
+	})
 	if result.Error != nil {
-		return result.Error
+		return false, result.Error
 	}
 	if result.RowsAffected == 0 {
-		return gorm.ErrRecordNotFound
+		return false, nil
 	}
-	return nil
+	t.UpdatedAt = at
+	return true, nil
 }
 
 // Delete removes an LLM provider template that no LLM provider of the org uses. A template still in use is

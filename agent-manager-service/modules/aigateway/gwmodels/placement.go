@@ -55,6 +55,8 @@ type GatewaySyncRow struct {
 	DeploymentID string
 	State        string
 	DeployedAt   time.Time
+	// Imported marks a deployment a gateway pushed: the gateway holds it, so it is never sent back.
+	Imported bool
 }
 
 // The states GET /deployments lists: the row's desired state, which is what the gateway reconciles towards.
@@ -68,4 +70,6 @@ type GatewayDeploymentContent struct {
 	ArtifactRef
 	DeploymentID uuid.UUID
 	Content      []byte
+	// Imported marks a deployment a gateway pushed: the gateway holds it, so it is never sent back.
+	Imported bool
 }

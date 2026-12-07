@@ -145,11 +145,18 @@ func summarizeDeploymentFailures(results []DeploymentResult) string {
 
 // resolveTemplate returns the built-in or org-owned template behind handle.
 func (s *LLMProviderService) resolveTemplate(handle, ouID string) (*gwmodels.LLMProviderTemplate, error) {
-	if builtin := s.templateStore.Get(handle); builtin != nil {
+	return resolveLLMTemplate(s.templateStore, s.templateRepo, handle, ouID)
+}
+
+// resolveLLMTemplate returns the built-in template behind handle, else the organization's own, read through repo.
+func resolveLLMTemplate(
+	store *LLMTemplateStore, repo gwrepo.LLMProviderTemplateRepository, handle, ouID string,
+) (*gwmodels.LLMProviderTemplate, error) {
+	if builtin := store.Get(handle); builtin != nil {
 		return builtin, nil
 	}
 
-	userTemplate, err := s.templateRepo.GetByHandle(handle, ouID)
+	userTemplate, err := repo.GetByHandle(handle, ouID)
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, gwerr.ErrLLMProviderTemplateNotFound
@@ -528,6 +535,13 @@ func (s *LLMProviderService) Get(providerID, ouID string) (*gwmodels.LLMProvider
 
 // Update updates an existing LLM provider
 func (s *LLMProviderService) Update(ctx context.Context, providerID, ouID string, updates *gwmodels.LLMProvider) (*gwmodels.LLMProvider, error) {
+	return s.update(ctx, providerID, ouID, updates, nil)
+}
+
+// update is Update, calling vet (when set) with the stored provider before anything is saved; its error ends the update.
+func (s *LLMProviderService) update(
+	ctx context.Context, providerID, ouID string, updates *gwmodels.LLMProvider, vet func(*gwmodels.LLMProvider) error,
+) (*gwmodels.LLMProvider, error) {
 	slog.Info("LLMProviderService.Update: starting", "ouID", ouID, "providerID", providerID)
 
 	if providerID == "" || updates == nil {
@@ -603,19 +617,29 @@ func (s *LLMProviderService) Update(ctx context.Context, providerID, ouID string
 		slog.Warn("LLMProviderService.Update: provider not found", "ouID", ouID, "providerID", providerID)
 		return nil, gwerr.ErrLLMProviderNotFound
 	}
+	if vet != nil {
+		if err := vet(existing); err != nil {
+			return nil, err
+		}
+	}
 	apiKeyAuthWasEnabled := isAPIKeyAuthEnabled(existing.Configuration.Security)
 	// The caller may name the provider by handle; the row is keyed by UUID.
 	providerID = existing.UUID.String()
 
-	// Only vet the location when the update touches security — a legacy row stored with
-	// an unsupported one would otherwise be uneditable.
-	if ProviderAuthHeadersChanged(existing, updates) {
-		if err := validateProxyAPIKeyLocation(updates); err != nil {
-			slog.Warn("LLMProviderService.Update: unsupported api key location", "ouID", ouID, "providerID", providerID, "error", err)
-			return nil, err
+	if existing.Imported() {
+		// The gateway owns the runtime, so only the AMP-owned fields are saved and nothing is redeployed.
+		keepImportedProviderRuntime(existing, updates)
+	} else {
+		// Only vet the location when the update touches security — a legacy row stored with
+		// an unsupported one would otherwise be uneditable.
+		if ProviderAuthHeadersChanged(existing, updates) {
+			if err := validateProxyAPIKeyLocation(updates); err != nil {
+				slog.Warn("LLMProviderService.Update: unsupported api key location", "ouID", ouID, "providerID", providerID, "error", err)
+				return nil, err
+			}
 		}
+		applyDefaultProxyAPIKeyHeader(updates)
 	}
-	applyDefaultProxyAPIKeyHeader(updates)
 
 	// Update provider
 	slog.Info("LLMProviderService.Update: updating provider in database", "ouID", ouID, "providerID", providerID)
@@ -691,6 +715,12 @@ func (s *LLMProviderService) Delete(ctx context.Context, providerID, ouID string
 		slog.Warn("LLMProviderService.Delete: provider not found", "ouID", ouID, "providerID", providerID)
 		return gwerr.ErrLLMProviderNotFound
 	}
+	imported := provider.Imported()
+	if imported {
+		if err := requireImportUndeployed(ctx, s.deploymentRepo, ouID, provider.UUID); err != nil {
+			return err
+		}
+	}
 
 	// Get all deployed gateways for this provider. providerID may be a handle, so
 	// use the UUID resolved above rather than re-parsing the raw identifier.
@@ -738,10 +768,14 @@ func (s *LLMProviderService) Delete(ctx context.Context, providerID, ouID string
 		return gwerr.ErrLLMProviderHasProxies
 	}
 
-	deployedGatewayIDs, err := deploymentService.deploymentRepo.PlacedGateways(ctx, ouID, providerUUID)
-	if err != nil {
-		slog.Error("LLMProviderService.Delete: failed to get deployed gateways", "ouID", ouID, "providerID", providerID, "error", err)
-		return fmt.Errorf("failed to get deployed gateways: %w", err)
+	// An import is already off its gateways, which keep what they hold, so there is nothing to undeploy.
+	var deployedGatewayIDs []string
+	if !imported {
+		deployedGatewayIDs, err = deploymentService.deploymentRepo.PlacedGateways(ctx, ouID, providerUUID)
+		if err != nil {
+			slog.Error("LLMProviderService.Delete: failed to get deployed gateways", "ouID", ouID, "providerID", providerID, "error", err)
+			return fmt.Errorf("failed to get deployed gateways: %w", err)
+		}
 	}
 
 	slog.Info("LLMProviderService.Delete: found deployed gateways", "ouID", ouID, "providerID", providerID, "gatewayCount", len(deployedGatewayIDs))
@@ -794,6 +828,15 @@ func (s *LLMProviderService) Delete(ctx context.Context, providerID, ouID string
 	slog.Info("LLMProviderService.Delete: deleting provider from database", "ouID", ouID, "providerID", providerID)
 	ref := providerPlacement(provider, ouID, uuid.Nil).ArtifactRef
 	err = deploymentService.tx(deleteCtx, func(tx *gorm.DB) error {
+		if imported {
+			// A push can record the import as deployed after the check above; the importer writes its rows under this lock.
+			if err := s.deploymentRepo.LockStatusRows(deleteCtx, tx, ouID, []uuid.UUID{provider.UUID}); err != nil {
+				return err
+			}
+			if err := requireImportUndeployed(deleteCtx, s.deploymentRepo.WithTx(tx), ouID, provider.UUID); err != nil {
+				return err
+			}
+		}
 		events, err := deploymentService.core.PrepareDelete(deleteCtx, tx, ref)
 		if err != nil {
 			return err
@@ -804,6 +847,9 @@ func (s *LLMProviderService) Delete(ctx context.Context, providerID, ouID string
 		return events.Publish(deleteCtx, tx)
 	})
 	if err != nil {
+		if errors.Is(err, gwerr.ErrArtifactDeployed) {
+			return err
+		}
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			slog.Warn("LLMProviderService.Delete: provider not found", "ouID", ouID, "providerID", providerID)
 			return gwerr.ErrLLMProviderNotFound
@@ -826,11 +872,31 @@ func (s *LLMProviderService) UpdateAndSync(ctx context.Context, providerID, ouID
 	slog.Info("LLMProviderService.UpdateAndSync: starting", "providerID", providerID, "ouID", ouID, "gatewayCount", len(gatewayIDs))
 	gatewayIDs = uniqueGatewayIDs(gatewayIDs)
 
+	// An import's placement is the gateway's: a list that moves it is refused, and one that echoes it is a plain save.
+	imported := false
+	vet := func(existing *gwmodels.LLMProvider) error {
+		if !existing.Imported() {
+			return nil
+		}
+		imported = true
+		placed, err := importPlacedGateways(ctx, s.deploymentRepo, ouID, existing.UUID)
+		if err != nil {
+			return err
+		}
+		if !sameGateways(gatewayIDs, placed) {
+			return gwerr.ErrArtifactReadOnly
+		}
+		return nil
+	}
+
 	// First, update the provider using the existing Update method
-	updated, err := s.Update(ctx, providerID, ouID, updates)
+	updated, err := s.update(ctx, providerID, ouID, updates, vet)
 	if err != nil {
 		slog.Error("LLMProviderService.UpdateAndSync: failed to update provider", "providerID", providerID, "ouID", ouID, "error", err)
 		return nil, err
+	}
+	if imported {
+		return &UpdateAndSyncResponse{Provider: updated}, nil
 	}
 
 	slog.Info("LLMProviderService.UpdateAndSync: provider updated successfully", "providerID", providerID, "providerUUID", updated.UUID)
@@ -1139,6 +1205,10 @@ func (s *LLMProviderService) SyncDependentProxyAuthHeaders(
 		}
 
 		for _, proxy := range proxies {
+			// An import's headers are its gateway's; a key minted for it would have no owner.
+			if proxy.Imported() {
+				continue
+			}
 			changed, syncErr := s.syncProxyAuthHeader(
 				ctx, proxy, ouID, provider, upstreamHeader, proxyService, proxyDeploymentService,
 			)
