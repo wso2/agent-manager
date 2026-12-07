@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -382,7 +382,7 @@ func (s *LLMProviderService) prepareProvider(ouID, createdBy string, provider *m
 	applyTemplateUpstreamDefaults(provider, resolvedTemplate)
 
 	if err := validateProviderUpstreamShape(provider); err != nil {
-		slog.Warn("LLMProviderService.Create: invalid upstream url", "ouID", ouID, "handle", handle, "error", err)
+		slog.Warn("LLMProviderService.Create: invalid upstream url", "ouID", utils.SanitizeForLog(ouID), "handle", utils.SanitizeForLog(handle), "error", utils.SanitizeErrorForLog(err))
 		return err
 	}
 
@@ -662,7 +662,7 @@ func (s *LLMProviderService) Update(ctx context.Context, providerID, ouID string
 	// before the rule stays editable.
 	if newURL := providerUpstreamURL(updates); newURL != "" && newURL != providerUpstreamURL(existing) {
 		if err := validateProviderUpstreamShape(updates); err != nil {
-			slog.Warn("LLMProviderService.Update: invalid upstream url", "ouID", ouID, "providerID", providerID, "error", err)
+			slog.Warn("LLMProviderService.Update: invalid upstream url", "ouID", utils.SanitizeForLog(ouID), "providerID", utils.SanitizeForLog(providerID), "error", utils.SanitizeErrorForLog(err))
 			return nil, err
 		}
 		placed, err := s.deploymentRepo.PlacedGateways(ctx, ouID, existing.UUID)
@@ -1231,7 +1231,7 @@ func (s *LLMProviderService) SyncDependentProxyAuthHeaders(
 	}
 
 	slog.Info("LLMProviderService.SyncDependentProxyAuthHeaders: finished",
-		"providerUUID", providerUUID, "ingressName", ingressName, "ingressIn", ingressIn,
+		"providerUUID", providerUUID, "ingressName", utils.SanitizeForLog(ingressName), "ingressIn", utils.SanitizeForLog(ingressIn),
 		"ingressRequiresAPIKey", ingressRequired,
 		"syncedCount", synced, "failedCount", failed)
 	return nil
