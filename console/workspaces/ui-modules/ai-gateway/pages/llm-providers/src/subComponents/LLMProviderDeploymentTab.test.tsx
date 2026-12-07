@@ -282,4 +282,21 @@ describe("LLMProviderDeploymentTab", () => {
     expect(getCheckbox("Beta")).toBeEnabled();
     expect(screen.getByText("Deploying")).toBeInTheDocument();
   });
+
+  const managed =
+    "Deployments are managed by the gateway that created this provider and are read-only here.";
+
+  it("locks the deployment selection for a provider created on a gateway", () => {
+    renderTab({ providerData: makeProvider(["gw-a"]), readOnly: true });
+    expect(screen.getByText(managed)).toBeInTheDocument();
+    expect(getCheckbox("Beta")).toBeDisabled();
+    expect(screen.queryByRole("button", { name: /save/i })).not.toBeInTheDocument();
+  });
+
+  it("leaves the deployment selection editable when the provider is not from a gateway", () => {
+    renderTab({ providerData: makeProvider(["gw-a"]), readOnly: false });
+    expect(screen.queryByText(managed)).not.toBeInTheDocument();
+    expect(getCheckbox("Beta")).toBeEnabled();
+    expect(getSaveButton()).toBeInTheDocument();
+  });
 });

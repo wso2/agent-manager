@@ -138,6 +138,7 @@ export interface MCPProxy {
   subscriptionPlans?: string[];
   /** Set for a project-owned proxy (read only on the org routes). Absent for an org proxy. */
   projectName?: string;
+  readOnly?: boolean;
   createdAt?: string;
   updatedAt?: string;
 }
@@ -194,6 +195,9 @@ export interface MCPProxyListItem {
   mcpSpecVersion?: string;
   /** Set for a project-scoped proxy: the project that owns it. Absent for an org proxy. */
   projectName?: string;
+  readOnly?: boolean;
+  /** Gateways the proxy is placed on, from status.gateways. */
+  gateways?: string[];
   createdAt?: string;
   updatedAt?: string;
 }
@@ -204,7 +208,7 @@ export interface MCPProxyListItem {
  */
 export type MCPProxySpec = Omit<
   MCPProxy,
-  "id" | "name" | "createdBy" | "createdAt" | "updatedAt" | "endpoints"
+  "id" | "name" | "createdBy" | "readOnly" | "createdAt" | "updatedAt" | "endpoints"
 > & {
   displayName: string;
   endpoints?: MCPProxyEndpointSpec[];

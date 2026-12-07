@@ -19,6 +19,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type { MCPEndpointConfig, MCPProxy } from "@agent-management-platform/types";
+import { GATEWAY_MANAGED_MESSAGES } from "../utils/gatewayManaged";
 import { MCPProxyOverviewTab } from "./MCPProxyOverviewTab";
 
 vi.setConfig({ testTimeout: 30000 });
@@ -89,6 +90,14 @@ describe("MCPProxyOverviewTab", () => {
 
     fireEvent.click(screen.getByText("Prompts"));
     expect(screen.getByText("No prompts found.")).toBeInTheDocument();
+  });
+
+  it("says a server created on a gateway is read-only, and nothing for one created here", () => {
+    const { rerender } = render(<MCPProxyOverviewTab proxy={proxy} config={config} readOnly />);
+    expect(screen.getByText(GATEWAY_MANAGED_MESSAGES.overview)).toBeInTheDocument();
+
+    rerender(<MCPProxyOverviewTab proxy={proxy} config={config} />);
+    expect(screen.queryByText(GATEWAY_MANAGED_MESSAGES.overview)).not.toBeInTheDocument();
   });
 
   it("reports no tools and no deployment", () => {

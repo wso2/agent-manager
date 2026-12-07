@@ -17,7 +17,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { TextInput } from "@agent-management-platform/views";
+import { GatewayManagedNotice, TextInput } from "@agent-management-platform/views";
 import {
   type MCPEndpointConfig,
   type MCPProxy,
@@ -45,6 +45,7 @@ import {
 } from "@agent-management-platform/shared-component";
 import { useResourceAccess } from "@agent-management-platform/feature-management";
 import { AuthHeaderRow } from "./AuthHeaderRow";
+import { GATEWAY_MANAGED_MESSAGES } from "../utils/gatewayManaged";
 
 const MASKED_CREDENTIAL_VALUE = "••••••••••••";
 const DURATION_PATTERN = /^\d+(\.\d+)?(ms|s|m|h)$/;
@@ -55,6 +56,8 @@ export type MCPProxyConnectionTabProps = {
   isLoading?: boolean;
   onUpdate: (fields: Partial<MCPEndpointConfig>) => Promise<MCPProxy>;
   isUpdating: boolean;
+  /** Server was created on a gateway; its runtime settings are managed there. */
+  readOnly?: boolean;
 };
 
 export function MCPProxyConnectionTab({
@@ -63,8 +66,10 @@ export function MCPProxyConnectionTab({
   isLoading = false,
   onUpdate,
   isUpdating,
+  readOnly = false,
 }: MCPProxyConnectionTabProps) {
   const { canWrite } = useResourceAccess("mcp_server");
+  const locked = !canWrite || readOnly;
   const theme = useTheme();
   const initializedEnvIdRef = useRef<string | null>(null);
 
@@ -181,7 +186,7 @@ export function MCPProxyConnectionTab({
   ]);
 
   // Read-only users have no Save/Discard, so their edits must never trap navigation.
-  useUnsavedChangesGuard(canWrite && isDirty);
+  useUnsavedChangesGuard(!locked && isDirty);
   const handleDiscard = useCallback(() => {
     resetFromConfig();
     setStatus(null);
@@ -287,11 +292,14 @@ export function MCPProxyConnectionTab({
 
   return (
     <Stack spacing={2}>
+      {readOnly && (
+        <GatewayManagedNotice message={GATEWAY_MANAGED_MESSAGES.connection} />
+      )}
       <Grid container spacing={2}>
         <Grid size={{ xs: 12, md: 12, xl: 8 }}>
           <TextInput
             label="MCP Server Endpoint URL"
-            disabled={!canWrite}
+            disabled={locked}
             maxLength={INPUT_LIMITS.URL}
             hideCharacterCount={(endpoint?.length ?? 0) < INPUT_LIMITS.URL}
             size="small"
@@ -351,6 +359,7 @@ export function MCPProxyConnectionTab({
                 }
                 monospaceValue
                 iconButtonSize="small"
+                disabled={locked}
               />
             </AccordionDetails>
           </Accordion>
@@ -358,7 +367,7 @@ export function MCPProxyConnectionTab({
 
         <Grid size={{ xs: 12 }}>
           <ResilienceTimeoutFields
-            disabled={!canWrite}
+            disabled={locked}
             requestTimeout={resilienceTimeout}
             onRequestTimeoutChange={(value) => {
               setResilienceTimeout(value);
@@ -389,7 +398,7 @@ export function MCPProxyConnectionTab({
                 </Alert>
               )}
             </Collapse>
-            {canWrite && (
+            {!locked && (
             <Stack direction="row" spacing={1.5} justifyContent="flex-end">
               <Button
                 variant="outlined"

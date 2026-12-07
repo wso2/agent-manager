@@ -1,5 +1,5 @@
 /**
- * Copyright (c) 2025, Choreo Labs LLC. (https://choreolabs.com).
+ * Copyright (c) (2025-2026), Choreo Labs LLC. (https://choreolabs.com).
  *
  * Choreo Labs LLC licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
@@ -252,5 +252,13 @@ export interface DocumentAudit {
   updateTimestamp?: string;
 }
 
+/** Where an AI gateway artifact was created, as its document's status reports it. Read only. */
+export interface DocumentOrigin {
+  /** Where the resource was created: on the control plane, or on a gateway and then imported. */
+  origin?: "control_plane" | "gateway_api";
+  /** True when the gateway owns the resource's runtime settings, so they cannot be edited here. */
+  readOnly?: boolean;
+}
+
 /** The status of a kind that has nothing else to report. */
-export type DocumentStatus = DocumentAudit;
+export type DocumentStatus = DocumentAudit & DocumentOrigin;

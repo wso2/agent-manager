@@ -27,7 +27,12 @@ import {
   type ScopeToolUpdate,
   useConfirmationDialog,
 } from "@agent-management-platform/shared-component";
-import { TextInput, useIsUIModuleInstalled } from "@agent-management-platform/views";
+import {
+  GatewayManagedNotice,
+  TextInput,
+  useIsUIModuleInstalled,
+} from "@agent-management-platform/views";
+import { GATEWAY_MANAGED_MESSAGES } from "../utils/gatewayManaged";
 import {
   type APIKeyLocation,
   type Environment,
@@ -144,6 +149,8 @@ export type MCPProxySecurityTabProps = {
   isUpdating: boolean;
   /** Reports unsaved edits so the parent can guard tab, endpoint and page switches. */
   onDirtyChange?: (dirty: boolean) => void;
+  /** Server was created on a gateway; its security settings are managed there. */
+  readOnly?: boolean;
 };
 
 export function MCPProxySecurityTab({
@@ -158,8 +165,10 @@ export function MCPProxySecurityTab({
   onUpdate,
   isUpdating,
   onDirtyChange,
+  readOnly = false,
 }: MCPProxySecurityTabProps) {
   const { canWrite } = useResourceAccess("mcp_server");
+  const locked = !canWrite || readOnly;
   // OAuth (AgentID) security issues tokens through Agent Identity. Only a
   // module known to be off blocks it; while it is still being detected the
   // option stays as it was.
@@ -511,7 +520,7 @@ export function MCPProxySecurityTab({
     [orgName, proxyId, addConfirmation, deleteMCPProxyScope, resetToolScopeRows],
   );
 
-  const isDisabled = isLoading || !config || !canWrite;
+  const isDisabled = isLoading || !config || locked;
   const hasNoDiscoveredTools = !isLoading && !!config && toolEntries.length === 0;
 
   if (isLoading) {
@@ -536,6 +545,9 @@ export function MCPProxySecurityTab({
 
   return (
     <Stack spacing={2}>
+      {readOnly && (
+        <GatewayManagedNotice message={GATEWAY_MANAGED_MESSAGES.security} />
+      )}
       <Typography variant="h6">Authentication</Typography>
 
       <Grid container spacing={2}>
@@ -581,7 +593,7 @@ export function MCPProxySecurityTab({
             </Typography>
           </Stack>
 
-          {canWrite && (
+          {!locked && (
           <Stack direction="row" alignItems="center" justifyContent="flex-end">
             <Button
               variant="outlined"
@@ -686,7 +698,7 @@ export function MCPProxySecurityTab({
                 <ListingTable.EmptyState
                   illustration={<ShieldX size={64} />}
                   title="No scopes yet"
-                  description={canWrite ? 'Click "Create Scope" to add one.' : undefined}
+                  description={!locked ? 'Click "Create Scope" to add one.' : undefined}
                 />
               </ListingTable.Container>
             ) : (
@@ -709,7 +721,7 @@ export function MCPProxySecurityTab({
                         </ListingTable.Cell>
                         <ListingTable.Cell>{scope.description || "-"}</ListingTable.Cell>
                         <ListingTable.Cell align="center">
-                          {canWrite && (
+                          {!locked && (
                           <Tooltip title="Delete scope">
                             <IconButton
                               size="small"
@@ -789,7 +801,7 @@ export function MCPProxySecurityTab({
       {/* Sticky so Save stays reachable — confirming an auth-method switch
           only updates the form, and a Save scrolled out of view left users
           navigating away thinking the change had applied. */}
-      {canWrite && (
+      {!locked && (
       <Stack
         direction="row"
         spacing={1.5}
@@ -832,7 +844,7 @@ export function MCPProxySecurityTab({
       </Stack>
       )}
 
-      {canWrite && orgName && proxyId && (
+      {!locked && orgName && proxyId && (
         <CreateScopeDrawer
           open={createScopeDrawerOpen}
           onClose={() => setCreateScopeDrawerOpen(false)}

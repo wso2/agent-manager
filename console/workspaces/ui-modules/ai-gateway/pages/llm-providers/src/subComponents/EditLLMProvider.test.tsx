@@ -131,4 +131,28 @@ describe("EditLLMProvider", () => {
     expect(screen.queryByLabelText("Name")).not.toBeInTheDocument();
     expect(screen.queryByText("Couldn't load this LLM provider")).not.toBeInTheDocument();
   });
+
+  it("locks the whole form of a provider created on a gateway", () => {
+    hoisted.provider = {
+      ...hoisted.provider,
+      data: makeProvider({ description: "Main provider", readOnly: true }),
+    };
+    renderPage();
+    expect(
+      screen.getByText(
+        "This provider is managed by the gateway that created it and is read-only here. You can still create API keys for it.",
+      ),
+    ).toBeInTheDocument();
+    expect(nameInput()).toBeDisabled();
+    expect(descriptionInput()).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
+  });
+
+  it("keeps the name editable and shows no notice for a provider that is not from a gateway", () => {
+    renderPage();
+    expect(screen.queryByText(/created on a gateway/)).not.toBeInTheDocument();
+    expect(nameInput()).toBeEnabled();
+    expect(descriptionInput()).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Save" })).toBeInTheDocument();
+  });
 });
