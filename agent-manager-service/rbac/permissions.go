@@ -32,7 +32,7 @@ const ResourceServer = "amp"
 // finds no match and every permission list comes back empty.
 const ResourceServerIdentifier = "urn:wso2:amp"
 
-// Scope returns the OAuth2 scope string for this permission as Thunder issues it (e.g. "amp:org:view").
+// Scope returns the OAuth2 scope string for this permission as Thunder issues it (e.g. "amp:org:read").
 // Thunder builds permissions as <resource-server-handle>:<resource>:<action>.
 func (p Permission) Scope() string {
 	return ResourceServer + ":" + string(p)
@@ -62,7 +62,7 @@ func MainMCPScopes() []string {
 
 // Org permissions
 const (
-	OrgView                 Permission = "org:view"
+	OrgRead                 Permission = "org:read"
 	OrgModifySettings       Permission = "org:modify_settings"
 	OrgInviteMember         Permission = "org:invite_member"
 	OrgRemoveMember         Permission = "org:remove_member"

@@ -42,7 +42,7 @@ resources:
     parent: amp
     description: Organizational unit management
     actions:
-      - { name: View, handle: view, description: "View organizational details" }
+      - { name: Read, handle: read, description: "View organizational details" }
       - { name: Modify Settings, handle: modify_settings, description: "Modify organizational settings" }
       - { name: Invite Member, handle: invite_member, description: "Invite members to the organization" }
       - { name: Remove Member, handle: remove_member, description: "Remove members from the organization" }

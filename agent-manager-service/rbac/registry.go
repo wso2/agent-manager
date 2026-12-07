@@ -30,7 +30,7 @@ const CoreOwner = "core"
 // permission is declared by a module in its manifest; the built-in legacy
 // module declares the rest of this package's constants.
 var CorePermissions = []Permission{
-	OrgView, OrgModifySettings, OrgInviteMember, OrgRemoveMember,
+	OrgRead, OrgModifySettings, OrgInviteMember, OrgRemoveMember,
 	OrgAssignRole, OrgManageIDP, OrgManageServiceAccount,
 	ProjectCreate, ProjectRead, ProjectUpdate, ProjectDelete,
 	EnvironmentCreate, EnvironmentRead, EnvironmentUpdate, EnvironmentDelete,

@@ -12,7 +12,7 @@ const ampScopes = [
   'amp:group:create amp:group:delete amp:group:read amp:group:update',
   'amp:events:read amp:events:manage',
   'amp:org:assign_role amp:org:invite_member amp:org:manage_idp amp:org:manage_service_account',
-  'amp:org:modify_settings amp:org:remove_member amp:org:view',
+  'amp:org:modify_settings amp:org:remove_member amp:org:read',
   'amp:project:create amp:project:delete amp:project:read amp:project:update',
   'amp:role:create amp:role:delete amp:role:read amp:role:update',
   'amp:profile:read amp:profile:update_attributes',

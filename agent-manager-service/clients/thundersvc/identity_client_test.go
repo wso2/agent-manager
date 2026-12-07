@@ -762,7 +762,7 @@ func TestListAMPPermissions_DescendsIntoAnchorResourceChildren(t *testing.T) {
 		case r.Method == http.MethodGet && r.URL.Path == "/resource-servers/amp-rs/resources/child-1/actions":
 			_ = json.NewEncoder(w).Encode(map[string]any{
 				"actions": []any{map[string]string{
-					"id": "act-1", "handle": "view", "name": "View", "permission": "amp:org:view",
+					"id": "act-1", "handle": "view", "name": "View", "permission": "amp:org:read",
 				}},
 				"totalResults": 1,
 			})
@@ -776,7 +776,7 @@ func TestListAMPPermissions_DescendsIntoAnchorResourceChildren(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "amp-rs", rsID)
 	require.Len(t, perms, 1, "the anchor resource's own child permission must be included, not just the (action-less) anchor itself")
-	assert.Equal(t, "amp:org:view", perms[0].Name)
+	assert.Equal(t, "amp:org:read", perms[0].Name)
 	assert.Equal(t, "Organization", perms[0].ResourceName)
 	assert.Equal(t, "View", perms[0].ActionName)
 }
