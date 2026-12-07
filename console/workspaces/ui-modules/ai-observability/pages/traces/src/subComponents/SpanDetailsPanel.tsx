@@ -16,183 +16,143 @@
  * under the License.
  */
 
-import { Chip, Stack, Tab, Tabs, Typography } from "@wso2/oxygen-ui";
-import {
-  Span,
-  LLMData,
-  AgentData,
-  ToolDefinition,
-  ToolData,
-  CrewAITaskData,
-} from "@agent-management-platform/types";
-import { BasicInfoSection } from "./spanDetails/BasicInfoSection";
-import { AttributesSection } from "./spanDetails/AttributesSection";
-import { useEffect, useState } from "react";
-import { ToolsSection } from "./spanDetails/ToolsSection";
+import { Box, Chip, Stack, Tab, Tabs, Tooltip, Typography } from "@wso2/oxygen-ui";
+import type { Span } from "@agent-management-platform/types";
+import { Brain, Check, Database, Filter, Package, Thermometer, X } from "@wso2/oxygen-ui-icons-react";
+import { useMemo, useState } from "react";
 import { FadeIn } from "@agent-management-platform/views";
+import { AttributesSection } from "./spanDetails/AttributesSection";
+import { AttributesTable } from "./spanDetails/AttributesTable";
 import { Overview } from "./spanDetails/Overview";
 import { StatusSection } from "./spanDetails/StatusSection";
+import { ToolsSection } from "./spanDetails/ToolsSection";
+import { getSpanMeta } from "./spanDetails/spanMeta";
+import { extractActionReason } from "./spanDetails/statusMessage";
+import { SpanKindBadge } from "./spanTree/SpanKindBadge";
+import { formatSpanDuration } from "./spanTree/spanTree";
 
 interface SpanDetailsPanelProps {
   span: Span | null;
 }
 
-// Helper function to extract tools from data based on span kind
-function getTools(span: Span): ToolDefinition[] | string[] | undefined {
-  const { kind, data } = span.ampAttributes || {};
-  if (kind === "llm" && data) {
-    return (data as LLMData).tools;
-  } else if (kind === "agent" && data) {
-    return (data as AgentData).tools;
+type TabId = "overview" | "tools" | "attributes" | "raw" | "status";
+
+function StatusChip({ span }: { span: Span }) {
+  const status = span.ampAttributes?.status;
+  if (!status?.error) {
+    return <Chip icon={<Check size={16} />} size="small" variant="outlined" color="success" label="Success" />;
   }
-  return undefined;
+  const reason = status.message ? extractActionReason(status.message) : undefined;
+  return (
+    <Tooltip title={status.message || status.errorType || "Failed to execute the span"}>
+      <Chip
+        icon={<X size={16} />}
+        size="small"
+        variant="outlined"
+        color="error"
+        label={reason || status.errorType || "Failed"}
+        sx={{ maxWidth: 320 }}
+      />
+    </Tooltip>
+  );
 }
 
-// Helper function to check if span has overview content
-function hasOverviewContent(span: Span): boolean {
-  const { kind, data, input, output } = span.ampAttributes || {};
-
-  // Check for input/output
-  if (input || output) {
-    return true;
-  }
-
-  // Check for agent name or system prompt
-  if (kind === "agent" && data) {
-    const agentData = data as AgentData;
-    if (agentData.name || agentData.systemPrompt) {
-      return true;
-    }
-  }
-
-  // Check for tool name
-  if (kind === "tool" && data) {
-    const toolData = data as ToolData;
-    if (toolData.name) {
-      return true;
-    }
-  }
-
-  // Check for CrewAI task name or description
-  if (kind === "crewaitask" && data) {
-    const taskData = data as CrewAITaskData;
-    if (taskData.name || taskData.description) {
-      return true;
-    }
-  }
-
-  return false;
-}
-
+/** The selected span: a header with its kind, name, status and cost, then tabs. */
 export function SpanDetailsPanel({ span }: SpanDetailsPanelProps) {
-  const [selectedTab, setSelectedTab] = useState<string>("overview");
-  const hasOverview = span ? hasOverviewContent(span) : false;
-  const tools = span ? getTools(span) : undefined;
-  const hasTools = !!tools;
-  const hasAttributes = !!span?.attributes;
-  const spanStatus = span?.ampAttributes?.status;
-  // Only failed spans get a Status tab (mirrors the "Failed" chip in BasicInfoSection).
-  const hasStatus = !!spanStatus?.error;
+  const [tab, setTab] = useState<TabId>("overview");
+  const meta = useMemo(() => (span ? getSpanMeta(span) : {}), [span]);
+  const hasTools = !!meta.tools?.length;
+  const hasAttributes = !!span?.attributes && Object.keys(span.attributes).length > 0;
+  const hasStatus = !!span?.ampAttributes?.status?.error;
 
-  useEffect(() => {
-    if (!span) return;
+  // The chosen tab carries over to the next span when that span has it, and falls
+  // back to Overview, in this render, when it doesn't.
+  const available =
+    (tab === "tools" && hasTools) ||
+    (tab === "attributes" && hasAttributes) ||
+    (tab === "status" && hasStatus) ||
+    tab === "overview" ||
+    tab === "raw";
+  const activeTab: TabId = available ? tab : "overview";
 
-    if (selectedTab === "overview" && hasOverview) {
-      return;
-    } else if (selectedTab === "tools" && hasTools) {
-      return;
-    } else if (selectedTab === "attributes" && hasAttributes) {
-      return;
-    } else if (selectedTab === "status" && hasStatus) {
-      return;
-    }
-    // Check if there's overview content (input/output/name/systemPrompt)
-    if (hasOverview) {
-      setSelectedTab("overview");
-    }
-    // for tools
-    else if (hasTools) {
-      setSelectedTab("tools");
-    }
-    // for attributes
-    else if (hasAttributes) {
-      setSelectedTab("attributes");
-    }
-    // for status message
-    else if (hasStatus) {
-      setSelectedTab("status");
-    }
-  }, [span, span?.spanId, hasOverview, hasTools, hasAttributes, hasStatus, selectedTab]);
+  if (!span) return null;
 
-  if (!span) {
-    return null;
-  }
+  const tokens = meta.tokenUsage?.totalTokens;
+  const model = meta.model && (meta.vendor ? `${meta.vendor}/${meta.model}` : meta.model);
+  const chips = [
+    model && { icon: <Brain size={16} />, label: model, title: "Model" },
+    meta.framework && { icon: <Package size={16} />, label: meta.framework, title: "Framework" },
+    meta.vectorDB && { icon: <Database size={16} />, label: meta.vectorDB, title: "Vector database" },
+    meta.topK !== undefined && { icon: <Filter size={16} />, label: `Top ${meta.topK}`, title: "Top K results" },
+    meta.temperature !== undefined && {
+      icon: <Thermometer size={16} />,
+      label: String(meta.temperature),
+      title: "Temperature",
+    },
+  ].filter(Boolean) as { icon: React.ReactElement; label: string; title: string }[];
 
   return (
-    <Stack sx={{ height: "100%" }}>
-      <Stack spacing={2}>
-        <Stack spacing={2} px={1}>
-          <Stack direction="row" spacing={1}>
-            <Typography
-              variant="h4"
-              noWrap
-              textOverflow="ellipsis"
-              maxWidth="70%"
-              overflow="hidden"
-            >
+    <Stack sx={{ height: "100%", minHeight: 0 }}>
+      <Stack spacing={1.5} sx={{ px: 2.5, pt: 2 }}>
+        <Stack direction="row" spacing={1.5} alignItems="center" flexWrap="wrap" useFlexGap>
+          <SpanKindBadge kind={span.ampAttributes?.kind} />
+          <Tooltip title={span.name} disableHoverListener={span.name.length < 40}>
+            <Typography variant="h5" component="h2" noWrap sx={{ minWidth: 0, maxWidth: "100%" }}>
               {span.name}
-            </Typography>{" "}
-            {span.ampAttributes?.kind && (
-              <Chip
-                size="small"
-                variant="outlined"
-                label={span.ampAttributes?.kind.toUpperCase()}
-              />
+            </Typography>
+          </Tooltip>
+          <StatusChip span={span} />
+          <Box sx={{ flexGrow: 1 }} />
+          <Typography
+            variant="body2"
+            color="text.secondary"
+            sx={{ fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}
+          >
+            {formatSpanDuration(span.durationInNanos)}
+            {tokens !== undefined && (
+              <Tooltip
+                title={`${meta.tokenUsage?.inputTokens} input tokens, ${meta.tokenUsage?.outputTokens} output tokens`}
+              >
+                <span>{` · ${tokens} tokens`}</span>
+              </Tooltip>
             )}
-          </Stack>
-          <BasicInfoSection span={span} />
+          </Typography>
         </Stack>
+        {chips.length > 0 && (
+          <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
+            {chips.map((c) => (
+              <Tooltip key={c.title} title={c.title}>
+                <Chip icon={c.icon} size="small" variant="outlined" label={c.label} />
+              </Tooltip>
+            ))}
+          </Stack>
+        )}
         <Tabs
-          variant="fullWidth"
-          value={selectedTab}
-          onChange={(_event, newValue) => setSelectedTab(newValue)}
+          value={activeTab}
+          onChange={(_e, v: TabId) => setTab(v)}
+          variant="scrollable"
+          scrollButtons="auto"
+          aria-label="Span details"
+          sx={{ borderBottom: 1, borderColor: "divider" }}
         >
-          <Tab label="Overview" value="overview" disabled={!hasOverview} />
+          <Tab label="Overview" value="overview" />
           {hasTools && <Tab label="Tools" value="tools" />}
-          {span?.attributes && <Tab label="Attributes" value="attributes" />}
+          {hasAttributes && <Tab label="Attributes" value="attributes" />}
+          <Tab label="Raw JSON" value="raw" />
           {hasStatus && <Tab label="Status" value="status" />}
         </Tabs>
       </Stack>
-      <Stack
-        spacing={2}
-        px={1}
-        sx={{
-          overflowY: "auto",
-          flexGrow: 1,
-          boxShadow: "inset 0 4px 8px -4px rgba(0, 0, 0, 0.1)",
-        }}
-      >
-        {selectedTab === "attributes" && (
-          <FadeIn>
-            <AttributesSection attributes={span?.attributes} />
-          </FadeIn>
-        )}
-        {selectedTab === "tools" && (
-          <FadeIn>
-            <ToolsSection tools={tools || []} />
-          </FadeIn>
-        )}
-        {selectedTab === "overview" && (
-          <FadeIn>
-            <Overview ampAttributes={span.ampAttributes} />
-          </FadeIn>
-        )}
-        {selectedTab === "status" && spanStatus && (
-          <FadeIn>
-            <StatusSection status={spanStatus} />
-          </FadeIn>
-        )}
-      </Stack>
+      <Box sx={{ flexGrow: 1, minHeight: 0, overflowY: "auto", px: 2.5 }}>
+        <FadeIn key={`${span.spanId}-${activeTab}`}>
+          {activeTab === "overview" && <Overview span={span} />}
+          {activeTab === "tools" && <ToolsSection tools={meta.tools ?? []} />}
+          {activeTab === "attributes" && span.attributes && <AttributesTable attributes={span.attributes} />}
+          {activeTab === "raw" && <AttributesSection attributes={span as unknown as Record<string, unknown>} />}
+          {activeTab === "status" && span.ampAttributes?.status && (
+            <StatusSection status={span.ampAttributes.status} />
+          )}
+        </FadeIn>
+      </Box>
     </Stack>
   );
 }

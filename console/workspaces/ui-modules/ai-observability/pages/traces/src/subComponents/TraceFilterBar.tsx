@@ -50,22 +50,22 @@ export interface TraceFilterBarProps {
   children?: React.ReactNode;
 }
 
-interface FilterChipProps {
-  chip: TraceFilterChip;
+export interface FilterChipProps {
+  chip: Pick<TraceFilterChip, "label" | "name" | "value">;
   onOpen: () => void;
   /** Leaves out the × when unset. */
   onRemove?: () => void;
 }
 
 /** The filter's name and value, which open the drawer, and an × that removes it. */
-const FilterChip: React.FC<FilterChipProps> = ({ chip, onOpen, onRemove }) => (
+export const FilterChip: React.FC<FilterChipProps> = ({ chip, onOpen, onRemove }) => (
   <ButtonGroup
     size="small"
     variant="outlined"
     color="inherit"
-    sx={{ maxWidth: 320, "& .MuiButton-root": { borderColor: "divider" } }}
+    sx={{ maxWidth: 320 }}
   >
-    <Button title={chip.label} onClick={onOpen} sx={{ textTransform: "none", minWidth: 0 }}>
+    <Button title={chip.label} onClick={onOpen} sx={{ minWidth: 0 }}>
       <Box component="span" sx={{ color: "text.secondary", whiteSpace: "nowrap" }}>
         {chip.name}
       </Box>{" "}
@@ -83,7 +83,7 @@ const FilterChip: React.FC<FilterChipProps> = ({ chip, onOpen, onRemove }) => (
       </Box>
     </Button>
     {onRemove && (
-      <Button aria-label={`Remove ${chip.label}`} onClick={onRemove} sx={{ minWidth: 0, px: 0.75 }}>
+      <Button aria-label={`Remove ${chip.label}`} onClick={onRemove} sx={{ minWidth: 0 }}>
         <RemoveIcon size={14} />
       </Button>
     )}
@@ -165,13 +165,13 @@ export const TraceFilterBar: React.FC<TraceFilterBarProps> = ({
         </Stack>
         <Button
           ref={setFiltersButton}
+          size="small"
           variant="outlined"
           color="inherit"
           startIcon={<ListFilter size={16} />}
           aria-expanded={open}
           aria-controls={TRACE_FILTERS_DRAWER_ID}
           onClick={() => (open ? onOpenChange(false) : openDrawer())}
-          sx={{ textTransform: "none", borderColor: "divider" }}
         >
           Filters
         </Button>

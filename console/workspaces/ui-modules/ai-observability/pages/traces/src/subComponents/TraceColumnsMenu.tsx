@@ -29,19 +29,20 @@ import {
 import { Columns3 } from "@wso2/oxygen-ui-icons-react";
 import { OPTIONAL_TRACE_COLUMNS, type TraceColumn } from "../traceColumns";
 
-export interface TraceColumnsMenuProps {
-  visibleColumns: TraceColumn[];
-  onChange: (columns: TraceColumn[]) => void;
+export interface ColumnsMenuProps<T extends string> {
+  options: readonly { key: T; label: string }[];
+  visibleColumns: T[];
+  onChange: (columns: T[]) => void;
 }
 
-// Column visibility control for the optional trace list columns.
-export const TraceColumnsMenu: React.FC<TraceColumnsMenuProps> = ({
+/** A Columns button whose menu shows or hides optional table columns. */
+export function ColumnsMenu<T extends string>({
+  options,
   visibleColumns,
   onChange,
-}) => {
+}: ColumnsMenuProps<T>) {
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
-  /** Shows or hides one column. */
-  const toggle = (key: TraceColumn) =>
+  const toggle = (key: T) =>
     onChange(
       visibleColumns.includes(key)
         ? visibleColumns.filter((c) => c !== key)
@@ -61,7 +62,7 @@ export const TraceColumnsMenu: React.FC<TraceColumnsMenuProps> = ({
         </IconButton>
       </Tooltip>
       <Menu anchorEl={anchor} open={!!anchor} onClose={() => setAnchor(null)}>
-        {OPTIONAL_TRACE_COLUMNS.map(({ key, label }) => {
+        {options.map(({ key, label }) => {
           const checked = visibleColumns.includes(key);
           return (
             <MenuItem
@@ -80,4 +81,14 @@ export const TraceColumnsMenu: React.FC<TraceColumnsMenuProps> = ({
       </Menu>
     </>
   );
-};
+}
+
+export interface TraceColumnsMenuProps {
+  visibleColumns: TraceColumn[];
+  onChange: (columns: TraceColumn[]) => void;
+}
+
+// Column visibility control for the optional trace list columns.
+export const TraceColumnsMenu: React.FC<TraceColumnsMenuProps> = (props) => (
+  <ColumnsMenu options={OPTIONAL_TRACE_COLUMNS} {...props} />
+);

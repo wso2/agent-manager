@@ -16,377 +16,249 @@
  * under the License.
  */
 
-import {
-  NoDataFound,
-  JSONView,
-  MarkdownView,
-} from "@agent-management-platform/views";
+import { JSONView, MarkdownView } from "@agent-management-platform/views";
 import {
   Accordion,
-  AccordionSummary,
   AccordionDetails,
+  AccordionSummary,
   Box,
   Card,
-  CardContent,
-  Chip,
   Divider,
   Stack,
   Typography,
 } from "@wso2/oxygen-ui";
-import { Info, ChevronDown } from "@wso2/oxygen-ui-icons-react";
-import {
-  AmpAttributes,
-  PromptMessage,
-  ToolData,
-  AgentData,
-  CrewAITaskData,
-} from "@agent-management-platform/types";
-import { memo, useCallback, useMemo, useState } from "react";
+import { ChevronDown } from "@wso2/oxygen-ui-icons-react";
+import type { PromptMessage, Span } from "@agent-management-platform/types";
+import { useMemo } from "react";
+import { getSpanMeta } from "./spanMeta";
 
 interface OverviewProps {
-  ampAttributes?: AmpAttributes;
+  span: Span;
 }
 
-interface MessageListProps {
-  title: string;
-  messages: Partial<PromptMessage>[];
-  getRoleColor: (role: string) => "default" | "primary" | "success" | "info";
-  "data-testid"?: string;
-  showEmptyMessage?: boolean;
-  defaultExpanded?: boolean;
-}
+type Message = Partial<PromptMessage>;
 
-function formattedMessage(message: string) {
-  /**
-   * Recursively parse JSON strings, including nested JSON strings
-   * within the parsed object/array
-   */
-  function recursiveParse(value: any): any {
-    // If it's a string, try to parse it as JSON
+/** Parses JSON strings, including JSON nested inside them, and pretty-prints the result. */
+export function formattedMessage(message: string): string {
+  const parse = (value: unknown): unknown => {
     if (typeof value === "string") {
       try {
-        const parsed = JSON.parse(value);
-        // Recursively process the parsed result
-        return recursiveParse(parsed);
+        return parse(JSON.parse(value));
       } catch {
-        // If parsing fails, return the original string
         return value;
       }
     }
-
-    // If it's an array, recursively process each element
-    if (Array.isArray(value)) {
-      return value.map((item) => recursiveParse(item));
-    }
-
-    // If it's an object, recursively process each property
+    if (Array.isArray(value)) return value.map(parse);
     if (value !== null && typeof value === "object") {
-      const result: Record<string, any> = {};
-      for (const key in value) {
-        if (Object.prototype.hasOwnProperty.call(value, key)) {
-          result[key] = recursiveParse(value[key]);
-        }
-      }
-      return result;
+      return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, parse(v)]));
     }
-
-    // For primitives (number, boolean, null), return as-is
     return value;
-  }
-
-  try {
-    const parsed = recursiveParse(message);
-    return JSON.stringify(parsed, null, 2);
-  } catch {
-    return message;
-  }
+  };
+  const parsed = parse(message);
+  return typeof parsed === "string" ? parsed : JSON.stringify(parsed, null, 2);
 }
 
-
-const MessageList = memo(function MessageList({
-  title,
-  messages,
-  getRoleColor,
-  "data-testid": testId,
-  showEmptyMessage = false,
-  defaultExpanded = false,
-}: MessageListProps) {
-  const [isExpanded, setIsExpanded] = useState(defaultExpanded);
-
-  if (messages.length === 0) {
-    if (!showEmptyMessage) {
-      return null;
-    }
-
-    return (
-      <Box data-testid={testId}>
-        <Typography variant="h6" sx={{ mb: 2 }}>
-          {title}
-        </Typography>
-        <Card variant="outlined" sx={{ bgcolor: "action.hover" }}>
-          <CardContent>
-            <Typography variant="body2" color="text.secondary">
-              No data available
-            </Typography>
-          </CardContent>
-        </Card>
-      </Box>
-    );
+function toMessages(value: PromptMessage[] | string[] | string | undefined): Message[] {
+  if (!value) return [];
+  if (typeof value === "string") return [{ content: value }];
+  if (value.length > 0 && typeof value[0] === "string") {
+    return (value as string[]).map((content) => ({ content }));
   }
+  return value as PromptMessage[];
+}
+
+const ROLE_COLOR: Record<string, string> = {
+  user: "primary.main",
+  assistant: "success.main",
+  tool: "info.main",
+  system: "text.secondary",
+};
+
+function roleLabel(role: string | undefined, fallback: string): string {
+  if (!role || role === "unknown") return fallback;
+  return role.charAt(0).toUpperCase() + role.slice(1);
+}
+
+function MessageCard({ message, fallbackLabel }: { message: Message; fallbackLabel: string }) {
+  const role = message.role && message.role !== "unknown" ? message.role : undefined;
+  return (
+    <Card variant="outlined" data-testid="message-card">
+      <Typography
+        variant="subtitle2"
+        sx={{ px: 2, py: 1.25, color: ROLE_COLOR[role ?? ""] ?? "text.secondary" }}
+      >
+        {roleLabel(role, fallbackLabel)}
+      </Typography>
+      <Divider />
+      <Stack spacing={1.5} sx={{ px: 2, py: 1.5 }}>
+        {message.content &&
+          (role ? (
+            <MarkdownView content={message.content} />
+          ) : (
+            <JSONView json={formattedMessage(message.content)} />
+          ))}
+        {message.toolCalls?.map((call, i) => (
+          <Box
+            key={call.id ?? i}
+            sx={{ border: 1, borderColor: "divider", borderRadius: 1, px: 1.5, py: 1 }}
+          >
+            <Typography variant="caption" sx={{ fontWeight: 600 }}>
+              Tool call: {call.name}
+            </Typography>
+            {call.arguments && (
+              <Typography
+                variant="caption"
+                component="pre"
+                sx={{
+                  m: 0,
+                  mt: 0.5,
+                  fontFamily: "monospace",
+                  whiteSpace: "pre-wrap",
+                  wordBreak: "break-word",
+                }}
+              >
+                {formattedMessage(call.arguments)}
+              </Typography>
+            )}
+          </Box>
+        ))}
+      </Stack>
+    </Card>
+  );
+}
+
+function SectionLabel({ children }: { children: React.ReactNode }) {
+  return (
+    <Typography variant="overline" color="text.secondary" component="h3" sx={{ lineHeight: 2 }}>
+      {children}
+    </Typography>
+  );
+}
+
+/** Label and value rows, for the run metadata. */
+function MetaRows({ rows }: { rows: [string, React.ReactNode][] }) {
+  return (
+    <Box
+      component="dl"
+      sx={{
+        m: 0,
+        display: "grid",
+        gridTemplateColumns: "minmax(120px, max-content) 1fr",
+        columnGap: 2,
+        rowGap: 1,
+      }}
+    >
+      {rows.map(([label, value]) => (
+        <Box key={label} sx={{ display: "contents" }}>
+          <Typography component="dt" variant="body2" color="text.secondary">
+            {label}
+          </Typography>
+          <Typography component="dd" variant="body2" sx={{ m: 0, wordBreak: "break-word" }}>
+            {value}
+          </Typography>
+        </Box>
+      ))}
+    </Box>
+  );
+}
+
+/** A span's messages, then its system prompt and run metadata, folded away. */
+export function Overview({ span }: OverviewProps) {
+  const meta = useMemo(() => getSpanMeta(span), [span]);
+  const { input, output } = span.ampAttributes ?? {};
+
+  const inputMessages = useMemo(() => toMessages(input), [input]);
+  const outputMessages = useMemo(() => toMessages(output), [output]);
+  // System messages are context, not conversation: they go with the system prompt.
+  const systemMessages = inputMessages.filter((m) => m.role === "system");
+  const conversation = inputMessages.filter((m) => m.role !== "system");
+
+  const metaRows = useMemo(() => {
+    const rows: [string, React.ReactNode][] = [];
+    if (meta.name) rows.push(["Name", meta.name]);
+    if (meta.description) rows.push(["Description", meta.description]);
+    if (meta.model) rows.push(["Model", meta.vendor ? `${meta.vendor}/${meta.model}` : meta.model]);
+    if (meta.framework) rows.push(["Framework", meta.framework]);
+    if (meta.temperature !== undefined) rows.push(["Temperature", meta.temperature]);
+    if (meta.vectorDB) rows.push(["Vector database", meta.vectorDB]);
+    if (meta.collection) rows.push(["Collection", meta.collection]);
+    if (meta.topK !== undefined) rows.push(["Top K", meta.topK]);
+    if (meta.tokenUsage) {
+      rows.push([
+        "Tokens",
+        `${meta.tokenUsage.totalTokens} (${meta.tokenUsage.inputTokens} in, ${meta.tokenUsage.outputTokens} out)`,
+      ]);
+    }
+    rows.push(["Started", new Date(span.startTime).toLocaleString()]);
+    rows.push([
+      "Span ID",
+      <Box key="span-id" component="span" sx={{ fontFamily: "monospace" }}>
+        {span.spanId}
+      </Box>,
+    ]);
+    return rows;
+  }, [meta, span.startTime, span.spanId]);
+
+  const systemPrompt = meta.systemPrompt;
+  const hasMessages = conversation.length > 0 || outputMessages.length > 0;
 
   return (
-    <Stack pt={2} data-testid={testId}>
-      <Divider sx={{ mb: 2 }} />
+    <Stack spacing={2.5} sx={{ py: 2 }}>
+      <Stack spacing={1.5}>
+        <SectionLabel>Messages</SectionLabel>
+        {hasMessages ? (
+          <>
+            {conversation.map((m, i) => (
+              <MessageCard key={`in-${i}`} message={m} fallbackLabel="Input" />
+            ))}
+            {outputMessages.map((m, i) => (
+              <MessageCard key={`out-${i}`} message={m} fallbackLabel="Output" />
+            ))}
+          </>
+        ) : (
+          <Typography variant="body2" color="text.secondary">
+            {systemMessages.length > 0
+              ? "This span's only input is system messages, under System prompt & run metadata below."
+              : "This span recorded no input or output."}
+          </Typography>
+        )}
+      </Stack>
+
       <Accordion
-        expanded={isExpanded}
-        onChange={(_, expanded) => setIsExpanded(expanded)}
         disableGutters
         elevation={0}
-        sx={{
-          bgcolor: "transparent",
-          border: "none",
-          "&:before": { display: "none" },
-        }}
+        variant="outlined"
+        sx={{ "&:before": { display: "none" } }}
       >
-        <AccordionSummary expandIcon={<ChevronDown />}>
-          <Typography variant="h6">{title}</Typography>
+        <AccordionSummary expandIcon={<ChevronDown size={18} />}>
+          <Typography variant="subtitle2">
+            {systemPrompt || systemMessages.length > 0
+              ? "System prompt & run metadata"
+              : "Run metadata"}
+          </Typography>
         </AccordionSummary>
         <AccordionDetails>
           <Stack spacing={2}>
-            {messages.map((message, index) => {
-              const messageKey =
-                (message as PromptMessage & { id?: string }).id ?? index;
-              return (
-                <Card key={messageKey} variant="outlined">
-                  <CardContent>
-                    <Stack spacing={1.5}>
-                      <Box
-                        sx={{ display: "flex", alignItems: "center", gap: 1 }}
-                      >
-                        {message?.role && message.role !== "unknown" && (
-                          <Chip
-                            label={
-                              message.role.charAt(0).toUpperCase() +
-                              message.role.slice(1)
-                            }
-                            size="small"
-                            color={getRoleColor(message.role)}
-                            variant="outlined"
-                          />
-                        )}
-                      </Box>
-                      {message.content && !message.role && (
-                        <JSONView json={formattedMessage(message.content)} />
-                      )}
-                      {message.content && message.role && (
-                        <MarkdownView content={message.content} />
-                      )}
-                      {message.toolCalls && message.toolCalls.length > 0 && (
-                        <Box>
-                          <Stack spacing={1}>
-                            {message.toolCalls.map((toolCall, toolIndex) => {
-                              const toolCallKey = toolCall.id ?? toolIndex;
-
-                              return (
-                                <Card key={toolCallKey} variant="outlined">
-                                  <CardContent>
-                                    <Typography
-                                      variant="caption"
-                                      sx={{ fontWeight: "bold" }}
-                                    >
-                                      {toolCall.name}
-                                    </Typography>
-                                    {toolCall.arguments && (
-                                      <Typography
-                                        variant="caption"
-                                        sx={{
-                                          display: "block",
-                                          mt: 0.5,
-                                          fontFamily: "monospace",
-                                          whiteSpace: "pre-wrap",
-                                          wordBreak: "break-word",
-                                        }}
-                                      >
-                                        {formattedMessage(toolCall.arguments)}
-                                      </Typography>
-                                    )}
-                                  </CardContent>
-                                </Card>
-                              );
-                            })}
-                          </Stack>
-                        </Box>
-                      )}
-                    </Stack>
-                  </CardContent>
-                </Card>
-              );
-            })}
+            {systemPrompt && (
+              <Box>
+                <Typography variant="body2" color="text.secondary" sx={{ mb: 0.5 }}>
+                  System prompt
+                </Typography>
+                <Typography
+                  variant="body2"
+                  sx={{ whiteSpace: "pre-wrap", wordBreak: "break-word" }}
+                >
+                  {formattedMessage(systemPrompt)}
+                </Typography>
+              </Box>
+            )}
+            {systemMessages.map((m, i) => (
+              <MessageCard key={`sys-${i}`} message={m} fallbackLabel="System" />
+            ))}
+            <MetaRows rows={metaRows} />
           </Stack>
         </AccordionDetails>
       </Accordion>
-    </Stack>
-  );
-});
-
-export function Overview({ ampAttributes }: OverviewProps) {
-  const normalizeMessages = useCallback(
-    (
-      input: PromptMessage[] | string[] | string | undefined,
-    ): (Partial<PromptMessage> | { content: string })[] => {
-      if (!input) return [];
-      if (typeof input === "string") {
-        return [{ content: input }];
-      }
-      // Handle string arrays (e.g., for embedding documents)
-      if (
-        Array.isArray(input) &&
-        input.length > 0 &&
-        typeof input[0] === "string"
-      ) {
-        return (input as string[]).map((doc) => ({ content: doc }));
-      }
-      // Handle PromptMessage arrays
-      return input as PromptMessage[];
-    },
-    [],
-  );
-
-  const inputMessages = useMemo(
-    () => normalizeMessages(ampAttributes?.input),
-    [ampAttributes?.input, normalizeMessages],
-  );
-
-  const outputMessages = useMemo(
-    () => normalizeMessages(ampAttributes?.output),
-    [ampAttributes?.output, normalizeMessages],
-  );
-
-  // Extract name from data based on kind
-  const name = useMemo(() => {
-    const { kind, data } = ampAttributes || {};
-    if (kind === "tool" && data) {
-      return (data as ToolData).name;
-    } else if (kind === "agent" && data) {
-      return (data as AgentData).name;
-    } else if (kind === "crewaitask" && data) {
-      return (data as CrewAITaskData).name;
-    }
-    return undefined;
-  }, [ampAttributes]);
-
-  // Extract description for CrewAI tasks
-  const taskDescription = useMemo(() => {
-    const { kind, data } = ampAttributes || {};
-    if (kind === "crewaitask" && data) {
-      return (data as CrewAITaskData).description;
-    }
-    return undefined;
-  }, [ampAttributes]);
-
-  // Extract system prompt for agent spans
-  const systemPrompt = useMemo(() => {
-    const { kind, data } = ampAttributes || {};
-    if (kind === "agent" && data) {
-      return (data as AgentData).systemPrompt;
-    }
-    return undefined;
-  }, [ampAttributes]);
-
-  const hasContent = inputMessages.length > 0 || outputMessages.length > 0;
-
-  const getRoleColor = useCallback((role: string) => {
-    switch (role) {
-      case "system":
-        return "default";
-      case "user":
-        return "primary";
-      case "assistant":
-        return "success";
-      case "tool":
-        return "info";
-      default:
-        return "default";
-    }
-  }, []);
-
-  if (!hasContent && !name) {
-    return (
-      <NoDataFound
-        message="Failed to extract span details"
-        iconElement={Info}
-        subtitle="Try selecting a different span"
-        disableBackground
-      />
-    );
-  }
-
-  return (
-    <Stack spacing={3}>
-      {name && (
-        <Stack>
-          <Typography variant="h6">Name</Typography>
-          <Card variant="outlined">
-            <CardContent>
-              <Typography variant="body2">{name}</Typography>
-            </CardContent>
-          </Card>
-        </Stack>
-      )}
-
-      {taskDescription && (
-        <Stack>
-          <Typography variant="h6">Description</Typography>
-          <Card variant="outlined">
-            <CardContent>
-              <Typography
-                variant="body2"
-                sx={{
-                  whiteSpace: "pre-wrap",
-                  wordBreak: "break-word",
-                }}
-              >
-                {taskDescription}
-              </Typography>
-            </CardContent>
-          </Card>
-        </Stack>
-      )}
-
-      {systemPrompt && (
-        <Stack>
-          <Typography variant="h6">System Prompt</Typography>
-          <Card variant="outlined">
-            <CardContent>
-              <Typography
-                variant="body2"
-                sx={{
-                  whiteSpace: "pre-wrap",
-                  wordBreak: "break-word",
-                }}
-              >
-                {formattedMessage(systemPrompt)}
-              </Typography>
-            </CardContent>
-          </Card>
-        </Stack>
-      )}
-
-      <MessageList
-        title="Input Messages"
-        messages={inputMessages}
-        getRoleColor={getRoleColor}
-        data-testid="input-messages"
-        showEmptyMessage={false}
-        defaultExpanded
-      />
-      <MessageList
-        title="Output Messages"
-        messages={outputMessages}
-        getRoleColor={getRoleColor}
-        data-testid="output-messages"
-        showEmptyMessage={false}
-      />
     </Stack>
   );
 }

@@ -1,0 +1,666 @@
+/**
+ * Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
+ *
+ * Choreo Labs LLC licenses this file to you under the Apache License,
+ * Version 2.0 (the "License"); you may not use this file except
+ * in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing,
+ * software distributed under the License is distributed on an
+ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+ * KIND, either express or implied.  See the License for the
+ * specific language governing permissions and limitations
+ * under the License.
+ */
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { Span } from "@agent-management-platform/types";
+import {
+  Alert,
+  Box,
+  Button,
+  Collapse,
+  IconButton,
+  ListingTable,
+  SearchBar,
+  Stack,
+  Tooltip,
+  Typography,
+} from "@wso2/oxygen-ui";
+import { Check, ChevronRight, Info, X } from "@wso2/oxygen-ui-icons-react";
+import { ColumnsMenu } from "../TraceColumnsMenu";
+import {
+  enterSx,
+  fadeInSx,
+  leaveSx,
+  MOTION_MS,
+  prefersReducedMotion,
+} from "./motion";
+import { SpanFilterChips, SpanFiltersButton } from "./SpanFilters";
+import {
+  SpanKindBadge,
+  spanKindColorToken,
+  spanKindIcon,
+  spanKindLabel,
+} from "./SpanKindBadge";
+import {
+  buildSpanTree,
+  type DescendantSummary,
+  formatSpanDuration,
+  isErrorSpan,
+  isFiltering,
+  kindCounts,
+  NO_SPAN_FILTER,
+  type SpanFilter,
+  summarizeDescendants,
+  timelineBar,
+  type TimelineTick,
+  timelineTicks,
+  traceWindow,
+  type TraceWindow,
+  visibleRows,
+} from "./spanTree";
+
+// Above this many spans only the roots start expanded, so a large trace
+// doesn't mount hundreds of rows at once.
+const EXPAND_ALL_THRESHOLD = 50;
+const INDENT_PX = 16;
+
+export type SpanColumn = "status" | "time" | "timeline";
+export const SPAN_COLUMNS: { key: SpanColumn; label: string }[] = [
+  { key: "status", label: "Status" },
+  { key: "time", label: "Time" },
+  { key: "timeline", label: "Timeline" },
+];
+// The timeline is opt-in from the Columns menu.
+const DEFAULT_SPAN_COLUMNS: SpanColumn[] = ["status", "time"];
+const COLUMNS_STORAGE_KEY = "amp.traces.spanColumns";
+
+// The column choice is a per-viewer convenience, so storage failing is fine.
+function loadColumns(): SpanColumn[] {
+  try {
+    const saved: unknown = JSON.parse(
+      localStorage.getItem(COLUMNS_STORAGE_KEY) ?? "null",
+    );
+    if (Array.isArray(saved)) {
+      return SPAN_COLUMNS.map((c) => c.key).filter((k) => saved.includes(k));
+    }
+  } catch {
+    // Use the default below.
+  }
+  return DEFAULT_SPAN_COLUMNS;
+}
+
+function saveColumns(columns: SpanColumn[]) {
+  try {
+    localStorage.setItem(COLUMNS_STORAGE_KEY, JSON.stringify(columns));
+  } catch {
+    // Not remembered; it still applies while the drawer is open.
+  }
+}
+
+// Kinds shown on a collapsed row before the rest fold into "+N".
+const MAX_HIDDEN_KINDS = 4;
+
+/** On a collapsed row: the kinds of the spans it hides, with counts, and any failures. */
+function HiddenSpans({ summary }: { summary: DescendantSummary }) {
+  const shown = summary.kinds.slice(0, MAX_HIDDEN_KINDS);
+  const rest = summary.kinds
+    .slice(MAX_HIDDEN_KINDS)
+    .reduce((n, [, c]) => n + c, 0);
+  const list = summary.kinds
+    .map(([k, n]) => `${n} ${spanKindLabel(k)}`)
+    .join(", ");
+  const failures = summary.errors > 0 ? `, ${summary.errors} failed` : "";
+  const label = `Hides ${summary.total} span${summary.total === 1 ? "" : "s"}: ${list}${failures}`;
+  return (
+    <Tooltip title={label}>
+      <Stack
+        direction="row"
+        spacing={0.75}
+        alignItems="center"
+        role="img"
+        aria-label={label}
+        sx={{ flexShrink: 0, ml: 0.5, color: "text.secondary", ...fadeInSx }}
+      >
+        {shown.map(([kind, count]) => {
+          const Icon = spanKindIcon(kind);
+          return (
+            <Stack
+              key={kind}
+              direction="row"
+              spacing={0.25}
+              alignItems="center"
+            >
+              <Box
+                component="span"
+                sx={{ display: "inline-flex", color: spanKindColorToken(kind) }}
+              >
+                <Icon size={12} aria-hidden />
+              </Box>
+              <Typography
+                variant="caption"
+                sx={{ fontVariantNumeric: "tabular-nums" }}
+              >
+                {count}
+              </Typography>
+            </Stack>
+          );
+        })}
+        {rest > 0 && <Typography variant="caption">+{rest}</Typography>}
+        {summary.errors > 0 && (
+          <Box
+            component="span"
+            sx={{ display: "inline-flex", color: "error.main" }}
+          >
+            <X size={12} aria-hidden />
+          </Box>
+        )}
+      </Stack>
+    </Tooltip>
+  );
+}
+
+/** The span's start and length against the whole trace, as a bar on a track. */
+const visuallyHidden = {
+  position: "absolute",
+  width: 1,
+  height: 1,
+  overflow: "hidden",
+  clip: "rect(0 0 0 0)",
+  whiteSpace: "nowrap",
+} as const;
+
+// Room each time mark needs, so labels such as "1.25s" never touch.
+const TICK_SPACING_PX = 56;
+
+/** The timeline's header: round time marks across the trace, read as "Timeline". */
+function TimelineAxis({
+  ticks,
+  onWidth,
+}: {
+  ticks: TimelineTick[];
+  onWidth: (width: number) => void;
+}) {
+  const ref = useRef<HTMLSpanElement>(null);
+  // Fewer marks in a narrow column: the parent picks the count from this width.
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(([entry]) =>
+      onWidth(entry.contentRect.width),
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [onWidth]);
+  return (
+    <Box
+      ref={ref}
+      component="span"
+      sx={{ display: "block", position: "relative", height: 20, minWidth: 140 }}
+    >
+      <Box component="span" sx={visuallyHidden}>
+        Timeline
+      </Box>
+      {ticks.map((t, i) => (
+        <Typography
+          key={t.label}
+          aria-hidden
+          variant="caption"
+          color="text.secondary"
+          sx={{
+            position: "absolute",
+            top: 0,
+            left: `${t.pct}%`,
+            // The first mark starts at the edge; marks near the end end at it.
+            transform:
+              i === 0
+                ? "none"
+                : t.pct > 90
+                  ? "translateX(-100%)"
+                  : "translateX(-50%)",
+            fontVariantNumeric: "tabular-nums",
+            whiteSpace: "nowrap",
+          }}
+        >
+          {t.label}
+        </Typography>
+      ))}
+    </Box>
+  );
+}
+
+function TimelineBar({
+  span,
+  failed,
+  win,
+  ticks,
+}: {
+  span: Span;
+  failed: boolean;
+  win: TraceWindow;
+  ticks: TimelineTick[];
+}) {
+  const { offset, width } = timelineBar(span, win);
+  const startNs = (new Date(span.startTime).getTime() - win.startMs) * 1e6;
+  return (
+    <Tooltip
+      title={`Starts at +${formatSpanDuration(Math.max(startNs, 0))}, runs ${formatSpanDuration(span.durationInNanos)}`}
+    >
+      <Box
+        role="img"
+        aria-label={`Runs ${formatSpanDuration(span.durationInNanos)}`}
+        sx={{
+          position: "relative",
+          height: 8,
+          borderRadius: 4,
+          bgcolor: "action.hover",
+        }}
+      >
+        {/* Faint lines under the header's time marks, so a bar reads against them. */}
+        {ticks.slice(1).map((t) => (
+          <Box
+            key={t.label}
+            sx={{
+              position: "absolute",
+              top: -6,
+              bottom: -6,
+              left: `${t.pct}%`,
+              width: "1px",
+              bgcolor: "divider",
+            }}
+          />
+        ))}
+        <Box
+          sx={{
+            position: "absolute",
+            top: 0,
+            bottom: 0,
+            left: `${offset}%`,
+            width: `${width}%`,
+            borderRadius: 4,
+            bgcolor: spanKindColorToken(span.ampAttributes?.kind, failed),
+          }}
+        />
+      </Box>
+    </Tooltip>
+  );
+}
+
+interface SpanTreeTableProps {
+  spans: Span[];
+  selectedSpanId: string | null;
+  onSelect: (span: Span) => void;
+}
+
+/** The trace's spans as an indented table: kind, name, status and duration. */
+export function SpanTreeTable({
+  spans,
+  selectedSpanId,
+  onSelect,
+}: SpanTreeTableProps) {
+  const tree = useMemo(() => buildSpanTree(spans), [spans]);
+  const hidden = useMemo(() => summarizeDescendants(tree), [tree]);
+  const [expanded, setExpanded] = useState<Set<string>>(() =>
+    spans.length <= EXPAND_ALL_THRESHOLD
+      ? new Set(spans.map((s) => s.spanId))
+      : new Set(tree.roots),
+  );
+  const [search, setSearch] = useState("");
+  const [filter, setFilter] = useState<SpanFilter>(NO_SPAN_FILTER);
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [columns, setColumns] = useState<SpanColumn[]>(loadColumns);
+  const show = (c: SpanColumn) => columns.includes(c);
+  const win = useMemo(() => traceWindow(spans), [spans]);
+  const [axisWidth, setAxisWidth] = useState(0);
+  const ticks = useMemo(
+    () =>
+      timelineTicks(
+        win.totalMs,
+        axisWidth > 0
+          ? Math.max(2, Math.floor(axisWidth / TICK_SPACING_PX))
+          : undefined,
+      ),
+    [win.totalMs, axisWidth],
+  );
+
+  const errorSpans = useMemo(() => spans.filter(isErrorSpan), [spans]);
+  const kinds = useMemo(() => kindCounts(spans), [spans]);
+  const rows = useMemo(
+    () => visibleRows(tree, expanded, search, filter),
+    [tree, expanded, search, filter],
+  );
+  const filtering = search.trim() !== "" || isFiltering(filter);
+
+  // Rows on their way out when a parent collapses: they fade, then go.
+  const [leaving, setLeaving] = useState<{
+    parent: string;
+    ids: Set<string>;
+  } | null>(null);
+  const leaveTimer = useRef<ReturnType<typeof setTimeout> | undefined>(
+    undefined,
+  );
+  useEffect(() => () => clearTimeout(leaveTimer.current), []);
+
+  const setOpen = useCallback((id: string, open: boolean) => {
+    setExpanded((prev) => {
+      const next = new Set(prev);
+      if (open) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  }, []);
+
+  const toggle = useCallback(
+    (id: string) => {
+      // A collapse still fading out is finished now, not dropped.
+      const pending = leaving;
+      if (pending) {
+        clearTimeout(leaveTimer.current);
+        setOpen(pending.parent, false);
+        setLeaving(null);
+      }
+      // A parent fading out already shows as collapsed, so a click expands it.
+      const isOpen = expanded.has(id) && pending?.parent !== id;
+      if (!isOpen) {
+        setOpen(id, true);
+        return;
+      }
+      const at = rows.findIndex((r) => r.span.spanId === id);
+      const ids = new Set<string>();
+      for (
+        let i = at + 1;
+        i < rows.length && rows[i].depth > rows[at].depth;
+        i++
+      ) {
+        ids.add(rows[i].span.spanId);
+      }
+      if (ids.size === 0 || prefersReducedMotion()) {
+        setOpen(id, false);
+        return;
+      }
+      setLeaving({ parent: id, ids });
+      leaveTimer.current = setTimeout(() => {
+        setOpen(id, false);
+        setLeaving(null);
+      }, MOTION_MS);
+    },
+    [expanded, leaving, rows, setOpen],
+  );
+
+  return (
+    <Stack spacing={2} sx={{ height: "100%", minHeight: 0 }}>
+      <Stack
+        direction="row"
+        spacing={1.5}
+        alignItems="center"
+        flexWrap="wrap"
+        useFlexGap
+      >
+        <Box sx={{ flex: "1 1 200px", minWidth: 160 }}>
+          <SearchBar
+            placeholder="Search spans"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            size="small"
+            fullWidth
+            inputProps={{ "aria-label": "Search spans" }}
+          />
+        </Box>
+        <SpanFiltersButton
+          value={filter}
+          onChange={setFilter}
+          kinds={kinds}
+          errorCount={errorSpans.length}
+          open={filtersOpen}
+          onOpenChange={setFiltersOpen}
+        />
+        <ColumnsMenu
+          options={SPAN_COLUMNS}
+          visibleColumns={columns}
+          onChange={(next) => {
+            setColumns(next);
+            saveColumns(next);
+          }}
+        />
+      </Stack>
+      <SpanFilterChips
+        value={filter}
+        onChange={setFilter}
+        onOpenChange={setFiltersOpen}
+      />
+
+      {tree.orphanRoots.size > 0 && (
+        <Alert severity="warning">
+          Some trace details are missing or incomplete.
+        </Alert>
+      )}
+
+      {/* The card scrolls under the search row, which stays in view. */}
+      <Box sx={{ flex: 1, minHeight: 0, overflowY: "auto" }}>
+        <ListingTable.Container>
+          <ListingTable density="standard" aria-label="Spans">
+            <ListingTable.Head>
+              <ListingTable.Row>
+                <ListingTable.Cell width="60%">Span</ListingTable.Cell>
+                {show("status") && (
+                  <ListingTable.Cell width={96}>
+                    <Box component="span" sx={fadeInSx}>
+                      Status
+                    </Box>
+                  </ListingTable.Cell>
+                )}
+                {show("time") && (
+                  <ListingTable.Cell align="right" width={88}>
+                    <Box component="span" sx={fadeInSx}>
+                      Time
+                    </Box>
+                  </ListingTable.Cell>
+                )}
+                {show("timeline") && (
+                  <ListingTable.Cell width="40%">
+                    <Box
+                      component="span"
+                      sx={{ display: "block", ...fadeInSx }}
+                    >
+                      <TimelineAxis ticks={ticks} onWidth={setAxisWidth} />
+                    </Box>
+                  </ListingTable.Cell>
+                )}
+              </ListingTable.Row>
+            </ListingTable.Head>
+            <ListingTable.Body>
+              {rows.map(({ span, depth, hasChildren, context }) => {
+                const failed = isErrorSpan(span);
+                const open =
+                  filtering ||
+                  (expanded.has(span.spanId) &&
+                    leaving?.parent !== span.spanId);
+                const isLeaving = !!leaving?.ids.has(span.spanId);
+                // Motion and the context dimming go on each cell's content, not the row.
+                const motion = {
+                  opacity: context ? 0.6 : 1,
+                  ...(isLeaving ? leaveSx : enterSx),
+                };
+                return (
+                  <ListingTable.Row
+                    key={span.spanId}
+                    hover
+                    clickable
+                    selected={span.spanId === selectedSpanId}
+                    aria-selected={span.spanId === selectedSpanId}
+                    onClick={() => onSelect(span)}
+                  >
+                    <ListingTable.Cell>
+                      <Stack
+                        direction="row"
+                        spacing={1}
+                        alignItems="center"
+                        sx={{
+                          pl: `${depth * INDENT_PX}px`,
+                          minWidth: 0,
+                          ...motion,
+                        }}
+                      >
+                        {hasChildren && !filtering ? (
+                          <IconButton
+                            size="small"
+                            aria-label={`${open ? "Collapse" : "Expand"} ${span.name}`}
+                            aria-expanded={open}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              toggle(span.spanId);
+                            }}
+                          >
+                            <Box
+                              component="span"
+                              sx={{
+                                display: "inline-flex",
+                                transform: open ? "rotate(90deg)" : "none",
+                                transition: "transform 0.15s",
+                                "@media (prefers-reduced-motion: reduce)": {
+                                  transition: "none",
+                                },
+                              }}
+                            >
+                              <ChevronRight size={16} />
+                            </Box>
+                          </IconButton>
+                        ) : (
+                          <Box sx={{ width: 28, flexShrink: 0 }} />
+                        )}
+                        <SpanKindBadge kind={span.ampAttributes?.kind} iconOnly />
+                        <Tooltip title={span.name}>
+                          <Typography
+                            variant="body2"
+                            noWrap
+                            // Zero width with grow: a long name takes the room left and
+                            // ends in "…" instead of widening the table past its card.
+                            sx={{ flex: "1 1 auto", width: 0, minWidth: 0 }}
+                          >
+                            {span.name}
+                          </Typography>
+                        </Tooltip>
+                        {hasChildren && !open && hidden.get(span.spanId) && (
+                          <HiddenSpans summary={hidden.get(span.spanId)!} />
+                        )}
+                        {tree.orphanRoots.has(span.spanId) && (
+                          <Tooltip title="Unable to determine the parent span">
+                            <Box
+                              component="span"
+                              sx={{
+                                color: "warning.main",
+                                display: "inline-flex",
+                              }}
+                            >
+                              <Info
+                                size={16}
+                                aria-label="Parent span missing"
+                              />
+                            </Box>
+                          </Tooltip>
+                        )}
+                      </Stack>
+                    </ListingTable.Cell>
+                    {show("status") && (
+                      <ListingTable.Cell>
+                        <Stack
+                          direction="row"
+                          spacing={0.5}
+                          alignItems="center"
+                          sx={{
+                            color: failed ? "error.main" : "success.main",
+                            ...motion,
+                          }}
+                        >
+                          {failed ? <X size={16} /> : <Check size={16} />}
+                          <Typography
+                            variant="body2"
+                            component="span"
+                            color="inherit"
+                          >
+                            {failed ? "Error" : "OK"}
+                          </Typography>
+                        </Stack>
+                      </ListingTable.Cell>
+                    )}
+                    {show("time") && (
+                      <ListingTable.Cell align="right">
+                        <Typography
+                          variant="body2"
+                          component="span"
+                          color="text.secondary"
+                          sx={{
+                            display: "inline-block",
+                            fontVariantNumeric: "tabular-nums",
+                            whiteSpace: "nowrap",
+                            ...motion,
+                          }}
+                        >
+                          {formatSpanDuration(span.durationInNanos)}
+                        </Typography>
+                      </ListingTable.Cell>
+                    )}
+                    {show("timeline") && (
+                      <ListingTable.Cell>
+                        <Box sx={motion}>
+                          <TimelineBar
+                            span={span}
+                            failed={failed}
+                            win={win}
+                            ticks={ticks}
+                          />
+                        </Box>
+                      </ListingTable.Cell>
+                    )}
+                  </ListingTable.Row>
+                );
+              })}
+            </ListingTable.Body>
+          </ListingTable>
+          {rows.length === 0 && (
+            <Typography
+              variant="body2"
+              color="text.secondary"
+              sx={{ py: 4, textAlign: "center", ...fadeInSx }}
+            >
+              No spans match the search or filter.
+            </Typography>
+          )}
+        </ListingTable.Container>
+      </Box>
+
+      <Collapse
+        in={errorSpans.length > 0 && filter.status !== "error"}
+        timeout={prefersReducedMotion() ? 0 : "auto"}
+        unmountOnExit
+      >
+        {/* Collapse builds its children even while closed. */}
+        {errorSpans.length > 0 && (
+          <Alert
+            severity="error"
+            action={
+              <Button
+                color="inherit"
+                size="small"
+                onClick={() => setFilter({ ...filter, status: "error" })}
+              >
+                Show errors
+              </Button>
+            }
+          >
+            {errorSpans.length === 1
+              ? `1 span failed: ${errorSpans[0].name}`
+              : `${errorSpans.length} spans failed, first: ${errorSpans[0].name}`}
+            {errorSpans[0].ampAttributes?.status?.message
+              ? ` (${errorSpans[0].ampAttributes.status.message})`
+              : ""}
+          </Alert>
+        )}
+      </Collapse>
+    </Stack>
+  );
+}
