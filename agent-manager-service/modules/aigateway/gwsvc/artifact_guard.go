@@ -89,10 +89,3 @@ func keepImportedProviderRuntime(stored, updates *gwmodels.LLMProvider) {
 	updates.Configuration = stored.Configuration
 	updates.TemplateHandle = stored.TemplateHandle
 }
-
-// keepImportedProxyRuntime makes the update leave the runtime a gateway owns as stored; the description and OpenAPI
-// in updates are what remains to save.
-func keepImportedProxyRuntime(stored, updates *gwmodels.LLMProxy) {
-	updates.Configuration = stored.Configuration
-	updates.ProviderUUID = stored.ProviderUUID
-}

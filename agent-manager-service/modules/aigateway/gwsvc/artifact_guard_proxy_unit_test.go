@@ -70,16 +70,15 @@ func TestLLMProxyServiceDeleteImportedNeedsDeploymentService(t *testing.T) {
 	assert.False(t, deleted)
 }
 
-// An update of an imported proxy saves the description and OpenAPI over the stored runtime, whatever else it carries.
-func TestLLMProxyServiceUpdateImportedKeepsStoredRuntime(t *testing.T) {
+// An update of an imported proxy saves only its description, whatever else it carries.
+func TestLLMProxyServiceUpdateImportedSavesOnlyTheDescription(t *testing.T) {
 	stored := &gwmodels.LLMProxy{
 		UUID: uuid.New(), ProviderUUID: uuid.New(), Origin: gwmodels.OriginGatewayAPI,
 		Configuration: gwmodels.LLMProxyConfig{Name: "Shop", Version: "v1", Provider: "stored"},
 	}
-	var saved *gwmodels.LLMProxy
 	proxies := &gwrepomocks.LLMProxyRepositoryMock{
-		GetByIDFunc: func(string, string) (*gwmodels.LLMProxy, error) { return stored, nil },
-		UpdateFunc:  func(p *gwmodels.LLMProxy, _, _ string) error { saved = p; return nil },
+		GetByIDFunc:           func(string, string) (*gwmodels.LLMProxy, error) { return stored, nil },
+		UpdateDescriptionFunc: func(string, string, string) error { return nil },
 	}
 
 	_, err := NewLLMProxyService(proxies, nil).Update("shop", "ou", &gwmodels.LLMProxy{
@@ -88,8 +87,8 @@ func TestLLMProxyServiceUpdateImportedKeepsStoredRuntime(t *testing.T) {
 	})
 
 	require.NoError(t, err)
-	assert.Equal(t, "mine", saved.Description)
-	assert.Equal(t, "spec", saved.OpenAPISpec)
-	assert.Equal(t, stored.ProviderUUID, saved.ProviderUUID)
-	assert.Equal(t, stored.Configuration, saved.Configuration)
+	require.Len(t, proxies.UpdateDescriptionCalls(), 1)
+	assert.Equal(t, "shop", proxies.UpdateDescriptionCalls()[0].Handle)
+	assert.Equal(t, "mine", proxies.UpdateDescriptionCalls()[0].Description)
+	assert.Empty(t, proxies.UpdateCalls())
 }

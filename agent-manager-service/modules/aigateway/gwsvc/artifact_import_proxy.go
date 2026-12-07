@@ -139,8 +139,7 @@ func (i *proxyImporter) existing(
 	}
 	proxy := pushedProxy(spec, projectID, providerID)
 	proxy.UUID, proxy.CreatedBy = stored.UUID, stored.CreatedBy
-	proxy.Description, proxy.OpenAPISpec = stored.Description, stored.OpenAPISpec
-	if err := repo.Update(proxy, in.Handle, in.OUID); err != nil {
+	if err := repo.UpdateRuntime(proxy, in.Handle, in.OUID); err != nil {
 		return nil, fmt.Errorf("failed to update proxy: %w", err)
 	}
 	return proxy, nil

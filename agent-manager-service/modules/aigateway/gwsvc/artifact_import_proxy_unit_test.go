@@ -86,8 +86,9 @@ func newProxyImporterRepos() *proxyImporterRepos {
 			p.UUID = uuid.New()
 			return nil
 		},
-		GetByIDCtxFunc: func(context.Context, string, string) (*gwmodels.LLMProxy, error) { return r.stored, nil },
-		UpdateFunc:     func(*gwmodels.LLMProxy, string, string) error { return nil },
+		GetByIDCtxFunc:    func(context.Context, string, string) (*gwmodels.LLMProxy, error) { return r.stored, nil },
+		UpdateFunc:        func(*gwmodels.LLMProxy, string, string) error { return nil },
+		UpdateRuntimeFunc: func(*gwmodels.LLMProxy, string, string) error { return nil },
 	}
 	r.proxies.WithTxFunc = func(*gorm.DB) gwrepo.LLMProxyRepository { return r.proxies }
 	r.providers = &gwrepomocks.LLMProviderRepositoryMock{
@@ -204,7 +205,7 @@ func TestProxyImporterFailures(t *testing.T) {
 			want: `an artifact named "Shop" version "v1.0" already exists in Agent Manager`,
 		},
 		"update": {project: "shop", existing: true, mode: writeFullMetadata, fail: func(r *proxyImporterRepos) {
-			r.proxies.UpdateFunc = func(*gwmodels.LLMProxy, string, string) error { return errStoreDown }
+			r.proxies.UpdateRuntimeFunc = func(*gwmodels.LLMProxy, string, string) error { return errStoreDown }
 		}},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -286,8 +287,7 @@ func TestProxyImporterCreates(t *testing.T) {
 	assert.Contains(t, string(out.Content), "llm-proxies/"+created.P.UUID.String()+"/upstream-auth")
 }
 
-// A newer push over an import writes its runtime and keeps what AMP owns; the import's own name and version are not
-// a clash.
+// A newer push over an import writes only its runtime; the import's own name and version are not a clash.
 func TestProxyImporterUpdatesAnImport(t *testing.T) {
 	r := newProxyImporterRepos()
 	in := proxyInput(t, "shop", importerProxySpec(), existingProxyArtifact(r.stored.UUID, gwmodels.OriginGatewayAPI), writeFullMetadata)
@@ -297,12 +297,11 @@ func TestProxyImporterUpdatesAnImport(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, r.proxies.CreateCalls())
 	assert.Empty(t, r.artifacts.MarkImportedCalls(), "only what the import creates is marked")
-	require.Len(t, r.proxies.UpdateCalls(), 1)
-	updated := r.proxies.UpdateCalls()[0].P
+	assert.Empty(t, r.proxies.UpdateCalls(), "a push never writes the description or OpenAPI spec")
+	require.Len(t, r.proxies.UpdateRuntimeCalls(), 1)
+	updated := r.proxies.UpdateRuntimeCalls()[0].P
 	assert.Equal(t, r.stored.UUID, updated.UUID)
 	assert.Equal(t, r.provider, updated.ProviderUUID)
-	assert.Equal(t, "kept", updated.Description)
-	assert.Equal(t, "openapi: 3.0.0", updated.OpenAPISpec)
 	assert.Equal(t, "alice", updated.CreatedBy)
 	assert.Equal(t, &r.stored.UUID, r.artifacts.NameVersionTakenCalls()[0].Except)
 	assert.Equal(t, r.stored.UUID, out.Deployed.ArtifactUUID)

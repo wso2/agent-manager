@@ -53,6 +53,10 @@ type LLMProxyRepository interface {
 	CountByProject(ouID, projectUUID string) (int, error)
 	CountByProvider(ouID, providerUUID string) (int, error)
 	Update(p *gwmodels.LLMProxy, handle string, ouID string) error
+	// UpdateDescription writes only the proxy's description. It is gorm.ErrRecordNotFound when the proxy is gone.
+	UpdateDescription(handle, ouID, description string) error
+	// UpdateRuntime is Update without the description and OpenAPI spec, so a concurrent UpdateDescription stays.
+	UpdateRuntime(p *gwmodels.LLMProxy, handle, ouID string) error
 	Delete(proxyID, ouID string) error
 	DeleteInProject(ctx context.Context, proxyID, ouID, projectUUID string) error
 	DeleteInProjectTx(ctx context.Context, tx *gorm.DB, proxyID, ouID, projectUUID string) error
@@ -332,6 +336,16 @@ func (r *LLMProxyRepo) CountByProvider(ouID, providerUUID string) (int, error) {
 
 // Update modifies an existing LLM proxy
 func (r *LLMProxyRepo) Update(p *gwmodels.LLMProxy, handle string, ouID string) error {
+	return r.update(p, handle, ouID, map[string]any{"description": p.Description, "openapi_spec": p.OpenAPISpec})
+}
+
+// UpdateRuntime implements LLMProxyRepository.
+func (r *LLMProxyRepo) UpdateRuntime(p *gwmodels.LLMProxy, handle, ouID string) error {
+	return r.update(p, handle, ouID, nil)
+}
+
+// update seals p's credential and writes its provider and configuration, and the columns in details.
+func (r *LLMProxyRepo) update(p *gwmodels.LLMProxy, handle, ouID string, details map[string]any) error {
 	return r.db.Transaction(func(tx *gorm.DB) error {
 		// Get the proxy UUID from handle
 		proxyUUID, err := r.getProxyUUIDByHandle(tx, handle, ouID)
@@ -343,20 +357,34 @@ func (r *LLMProxyRepo) Update(p *gwmodels.LLMProxy, handle string, ouID string) 
 			return err
 		}
 
-		// Update llm_proxies table
-		updateResult := tx.Model(&gwmodels.LLMProxy{}).
-			Where("id = ?", proxyUUID).
-			Updates(map[string]any{
-				"description":   p.Description,
-				"provider_id":   p.ProviderUUID,
-				"openapi_spec":  p.OpenAPISpec,
-				"configuration": dbx.JSON(p.Configuration),
-			})
+		columns := map[string]any{"provider_id": p.ProviderUUID, "configuration": dbx.JSON(p.Configuration)}
+		for column, value := range details {
+			columns[column] = value
+		}
+		updateResult := tx.Model(&gwmodels.LLMProxy{}).Where("id = ?", proxyUUID).Updates(columns)
 
 		if updateResult.Error != nil {
 			return fmt.Errorf("failed to update proxy: %w", updateResult.Error)
 		}
 		if updateResult.RowsAffected == 0 {
+			return gorm.ErrRecordNotFound
+		}
+		return nil
+	})
+}
+
+// UpdateDescription implements LLMProxyRepository.
+func (r *LLMProxyRepo) UpdateDescription(handle, ouID, description string) error {
+	return r.db.Transaction(func(tx *gorm.DB) error {
+		proxyUUID, err := r.getProxyUUIDByHandle(tx, handle, ouID)
+		if err != nil {
+			return err
+		}
+		result := tx.Model(&gwmodels.LLMProxy{}).Where("id = ?", proxyUUID).Update("description", description)
+		if result.Error != nil {
+			return fmt.Errorf("failed to update proxy description: %w", result.Error)
+		}
+		if result.RowsAffected == 0 {
 			return gorm.ErrRecordNotFound
 		}
 		return nil

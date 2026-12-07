@@ -19,6 +19,7 @@ package gwsvc
 
 import (
 	"context"
+	"encoding/json"
 	"log/slog"
 	"strings"
 	"testing"
@@ -85,12 +86,12 @@ func (f *proxyGuardFixture) pending(t *testing.T, p *gwmodels.LLMProxy) int64 {
 	return f.count(t, &gwmodels.DeploymentStatusRecord{}, "artifact_id = ? AND next_attempt_at IS NOT NULL", p.UUID)
 }
 
-// proxyEdit is an update that changes the description and OpenAPI and tries to change the runtime.
+// proxyEdit is an update that changes the description and tries to change the OpenAPI spec and the runtime.
 func proxyEdit(description string) *gwmodels.LLMProxy {
 	context := "/evil"
 	return &gwmodels.LLMProxy{
 		Description:  description,
-		OpenAPISpec:  "openapi: 3.0.0",
+		OpenAPISpec:  "openapi: 3.1.0",
 		ProviderUUID: uuid.New(),
 		Configuration: gwmodels.LLMProxyConfig{
 			Name: "Hijacked", Version: "v9.9", Context: &context, Provider: uuid.NewString(),
@@ -117,7 +118,7 @@ func (f *proxyGuardFixture) controlProxy(t *testing.T) *gwmodels.LLMProxy {
 	return created
 }
 
-func TestUpdateImportedProxyKeepsRuntime(t *testing.T) {
+func TestUpdateImportedProxySavesOnlyTheDescription(t *testing.T) {
 	f := newProxyGuardFixture(t)
 	p, before := f.importProxy(t)
 	rowBefore := f.proxyStatusRow(t, f.g1, p)
@@ -128,13 +129,58 @@ func TestUpdateImportedProxyKeepsRuntime(t *testing.T) {
 	assert.Equal(t, "Edited in AMP", updated.Description)
 	got := f.proxy(t)
 	assert.Equal(t, "Edited in AMP", got.Description)
-	assert.Equal(t, "openapi: 3.0.0", got.OpenAPISpec)
+	assert.Equal(t, p.OpenAPISpec, got.OpenAPISpec)
 	assert.Equal(t, p.ProviderUUID, got.ProviderUUID)
 	assert.Equal(t, "Shop", got.Configuration.Name)
 	assert.JSONEq(t, before, f.storedProxyConfiguration(t, p.UUID), "the runtime is as the gateway pushed it")
 	assert.Equal(t, rowBefore.DeploymentID, f.proxyStatusRow(t, f.g1, p).DeploymentID)
 	assert.Equal(t, int64(1), f.count(t, &gwmodels.Deployment{}, "artifact_id = ?", p.UUID))
 	assert.Empty(t, f.hub.published)
+}
+
+// racyProxies runs hook once, right after the first GetByID returns, as a write landing between a read and the write
+// that follows it would.
+type racyProxies struct {
+	gwrepo.LLMProxyRepository
+	hook func()
+}
+
+func (r *racyProxies) GetByID(id, ouID string) (*gwmodels.LLMProxy, error) {
+	p, err := r.LLMProxyRepository.GetByID(id, ouID)
+	if hook := r.hook; hook != nil {
+		r.hook = nil
+		hook()
+	}
+	return p, err
+}
+
+// A push that commits between an AMP edit's read and its write keeps the runtime it wrote; the edit saves only the
+// description.
+func TestUpdateImportedProxyKeepsANewerPush(t *testing.T) {
+	f := newProxyGuardFixture(t)
+	p, _ := f.importProxy(t)
+	var pushed string
+	proxies := &racyProxies{LLMProxyRepository: f.proxies, hook: func() {
+		newer := f.proxyItem(t, "shop", false, proxyKey, ImportStatusDeployed, importT0.Add(time.Hour), "r2")
+		var cfg map[string]any
+		require.NoError(t, json.Unmarshal(newer.Configuration, &cfg))
+		cfg["spec"].(map[string]any)["vhost"] = "newer.example.com"
+		raw, err := json.Marshal(cfg)
+		require.NoError(t, err)
+		newer.Configuration = raw
+		f.pushOK(t, f.g1, newer)
+		pushed = f.storedProxyConfiguration(t, p.UUID)
+	}}
+
+	updated, err := NewLLMProxyService(proxies, f.providers).Update(p.Handle, f.ouID, proxyEdit("Edited in AMP"))
+
+	require.NoError(t, err)
+	require.NotEmpty(t, pushed, "the push ran between the read and the write")
+	assert.Equal(t, "Edited in AMP", updated.Description)
+	got := f.proxy(t)
+	assert.Equal(t, "Edited in AMP", got.Description)
+	assert.Equal(t, "newer.example.com", *got.Configuration.Vhost)
+	assert.JSONEq(t, pushed, f.storedProxyConfiguration(t, p.UUID), "the runtime is the newer push's")
 }
 
 // A client that echoes the redaction marker back must not replace the credential the gateway pushed.

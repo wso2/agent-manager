@@ -22,9 +22,14 @@ import (
 	"context"
 	"testing"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
 
 	"github.com/wso2/agent-manager/agent-manager-service/db"
+	"github.com/wso2/agent-manager/agent-manager-service/db/dbtest"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsecret"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwtest"
 )
 
@@ -55,4 +60,75 @@ func TestIsAgentOrMonitorProxy(t *testing.T) {
 			require.Equal(t, tt.want, got)
 		})
 	}
+}
+
+// seedProxyWithKey creates a proxy over a new provider with the description d, an OpenAPI spec and the upstream
+// credential key, and returns it with its handle.
+func seedProxyWithKey(t *testing.T, repo LLMProxyRepository, providers LLMProviderRepository, ou, key string) (
+	*gwmodels.LLMProxy, string,
+) {
+	t.Helper()
+	provider, _ := covProvider(t, providers, ou, "sk-provider")
+	project := dbtest.Project(t, db.GetDB(), ou, "p-"+uuid.NewString()[:8])
+	handle := "px-" + uuid.NewString()[:8]
+	proxy := &gwmodels.LLMProxy{
+		ProjectUUID: project, ProviderUUID: provider.UUID, Description: "d", OpenAPISpec: "openapi: 3.0.0",
+		Configuration: gwmodels.LLMProxyConfig{UpstreamAuth: &gwmodels.UpstreamAuth{Type: covStr("api-key"), Value: &key}},
+	}
+	require.NoError(t, repo.Create(context.Background(), proxy, handle, handle, "v1", ou))
+	return proxy, handle
+}
+
+// UpdateDescription writes only the description: the OpenAPI spec, provider, configuration and credential stay.
+func TestLLMProxyRepo_UpdateDescriptionLeavesTheRest(t *testing.T) {
+	secrets := gwtest.NewSecrets()
+	repo := NewLLMProxyRepo(db.GetDB(), secrets)
+	ou := newOrg(t)
+	proxy, handle := seedProxyWithKey(t, repo, NewLLMProviderRepo(db.GetDB(), secrets), ou, "sk-proxy")
+	before, err := repo.GetByID(handle, ou)
+	require.NoError(t, err)
+
+	require.NoError(t, repo.UpdateDescription(handle, ou, "edited"))
+
+	got, err := repo.GetByID(handle, ou)
+	require.NoError(t, err)
+	require.Equal(t, "edited", got.Description)
+	require.Equal(t, before.OpenAPISpec, got.OpenAPISpec)
+	require.Equal(t, before.ProviderUUID, got.ProviderUUID)
+	require.Equal(t, before.Configuration, got.Configuration)
+	stored, err := secrets.Get(context.Background(), ou, gwsecret.LLMProxy(proxy.UUID))
+	require.NoError(t, err)
+	require.Equal(t, "sk-proxy", stored)
+
+	require.ErrorIs(t, repo.UpdateDescription(handle, newOrg(t), "edited"), gorm.ErrRecordNotFound,
+		"another organization's proxy is not found")
+}
+
+// UpdateRuntime writes the provider, configuration and credential, and leaves the description and OpenAPI spec.
+func TestLLMProxyRepo_UpdateRuntimeLeavesTheDescription(t *testing.T) {
+	secrets := gwtest.NewSecrets()
+	providers := NewLLMProviderRepo(db.GetDB(), secrets)
+	repo := NewLLMProxyRepo(db.GetDB(), secrets)
+	ou := newOrg(t)
+	proxy, handle := seedProxyWithKey(t, repo, providers, ou, "sk-proxy")
+	other, _ := covProvider(t, providers, ou, "sk-other")
+	context2 := "/pushed"
+	rotated := "sk-rotated"
+
+	require.NoError(t, repo.UpdateRuntime(&gwmodels.LLMProxy{
+		Description: "pushed", OpenAPISpec: "openapi: 3.1.0", ProviderUUID: other.UUID,
+		Configuration: gwmodels.LLMProxyConfig{
+			Context: &context2, UpstreamAuth: &gwmodels.UpstreamAuth{Type: covStr("api-key"), Value: &rotated},
+		},
+	}, handle, ou))
+
+	got, err := repo.GetByID(handle, ou)
+	require.NoError(t, err)
+	require.Equal(t, "d", got.Description)
+	require.Equal(t, "openapi: 3.0.0", got.OpenAPISpec)
+	require.Equal(t, other.UUID, got.ProviderUUID)
+	require.Equal(t, "/pushed", *got.Configuration.Context)
+	stored, err := secrets.Get(context.Background(), ou, gwsecret.LLMProxy(proxy.UUID))
+	require.NoError(t, err)
+	require.Equal(t, rotated, stored)
 }

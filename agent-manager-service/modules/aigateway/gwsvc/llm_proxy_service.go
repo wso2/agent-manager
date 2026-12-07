@@ -207,8 +207,8 @@ func (s *LLMProxyService) Update(proxyID, ouID string, updates *gwmodels.LLMProx
 	}
 
 	if existing.Imported() {
-		// The gateway owns the runtime, so only the AMP-owned fields are saved.
-		keepImportedProxyRuntime(existing, updates)
+		// The gateway owns everything but the description, so nothing else is checked or written.
+		err = s.proxyRepo.UpdateDescription(proxyID, ouID, updates.Description)
 	} else {
 		// Validate provider if specified
 		provider := updates.Configuration.Provider
@@ -243,10 +243,11 @@ func (s *LLMProxyService) Update(proxyID, ouID string, updates *gwmodels.LLMProx
 		if updates.Configuration.AuthRolloutPendingGateways == nil {
 			updates.Configuration.AuthRolloutPendingGateways = existing.Configuration.AuthRolloutPendingGateways
 		}
-	}
 
-	// Update proxy; the repository stores a new upstream auth value in the secret store.
-	if err := s.proxyRepo.Update(updates, proxyID, ouID); err != nil {
+		// Update proxy; the repository stores a new upstream auth value in the secret store.
+		err = s.proxyRepo.Update(updates, proxyID, ouID)
+	}
+	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, gwerr.ErrLLMProxyNotFound
 		}
