@@ -1,6 +1,6 @@
 interactions:
 - request:
-    body: '{"input": ["WSO2 Agent Manager is a platform to run, govern, observe, and
+    body: '{"input": ["Choreo Labs Agent Manager is a platform to run, govern, observe, and
       evaluate AI agents at scale.", "AMP captures every agent interaction (LLM calls,
       tool calls, retrievals) as OpenTelemetry traces stored for analysis.", "Platform-hosted
       Python agents are auto-instrumented by an injected init container; externally-hosted
@@ -106,9 +106,9 @@ interactions:
       message: OK
 - request:
     body: '{"messages": [{"role": "system", "content": "You are a concise assistant
-      that answers questions about the WSO2 Agent Manager using only the provided
+      that answers questions about the Choreo Labs Agent Manager using only the provided
       context. If the context does not cover the question, say so."}, {"role": "user",
-      "content": "Context:\n- What AMP is: WSO2 Agent Manager is a platform to run,
+      "content": "Context:\n- What AMP is: Choreo Labs Agent Manager is a platform to run,
       govern, observe, and evaluate AI agents at scale.\n- Manual instrumentation:
       Agents on a framework the Traceloop SDK does not cover emit their own OpenTelemetry
       GenAI spans against AMP''s published contract.\n- Observability: AMP captures
@@ -116,7 +116,7 @@ interactions:
       traces stored for analysis.\n\nQuestion: What is AMP''s approach to observability?"},
       {"role": "assistant", "content": null, "tool_calls": [{"id": "call_8e0e5731",
       "type": "function", "function": {"name": "word_count", "arguments": "{\"text\":
-      \"- What AMP is: WSO2 Agent Manager is a platform to run, govern, observe, and
+      \"- What AMP is: Choreo Labs Agent Manager is a platform to run, govern, observe, and
       evaluate AI agents at scale.\\n- Manual instrumentation: Agents on a framework
       the Traceloop SDK does not cover emit their own OpenTelemetry GenAI spans against
       AMP''s published contract.\\n- Observability: AMP captures every agent interaction

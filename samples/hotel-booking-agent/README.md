@@ -68,7 +68,7 @@ You run the agent yourself; Agent Manager registers it and issues its API key.
 
 ## Step 3: Run the agent
 
-Install the agent with the [AMP instrumentation package](https://wso2.com/agent-platform/docs/latest/guides/amp-instrumentation/) and run it through `amp-instrument`:
+Install the agent with the [AMP instrumentation package](https://choreolabs.com/agent-platform/docs/latest/guides/amp-instrumentation/) and run it through `amp-instrument`:
 
 ```bash
 cd samples/hotel-booking-agent/agent

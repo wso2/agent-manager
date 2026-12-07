@@ -1,4 +1,4 @@
-name: WSO2 AI Agent Management Platform Release Promotion
+name: Choreo Labs AI Agent Management Platform Release Promotion
 
 # Promotes an existing release to a new version without rebuilding it: images are
 # retagged by digest, and the version-stamped standalone bundle is

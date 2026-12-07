@@ -223,7 +223,7 @@ def run(sample, reports):
                     "customer-support-agent": "Look up the refund policy.",
                     "dotnet-agent": "What is the weather in Paris?",
                     "leave-assistant-agent": "Check leave balance for E-3001.",
-                    "manual-instrumentation-agent": "What is WSO2 Agent Manager?",
+                    "manual-instrumentation-agent": "What is Choreo Labs Agent Manager?",
                 }[sample]
                 data = json.dumps(
                     {"session_id": "smoke-session", "message": prompt}

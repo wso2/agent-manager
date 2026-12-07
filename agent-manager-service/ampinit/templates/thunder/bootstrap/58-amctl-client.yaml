@@ -4,7 +4,7 @@ type: browser # public redirect client (authorization_code + PKCE, loopback redi
 name: "AMCTL"
 description: "AMP CLI application for interactive user login"
 ouId: "01900000-0000-7000-8000-000000000001"
-logoUrl: "https://wso2.cachefly.net/wso2/sites/all/image_resources/logos/WSO2-Pulse-Orange.webp"
+logoUrl: "https://choreolabs.com/themes/wso2theme/images/choreo/cl/assets/brand/choreo-mark-navy.svg"
 authFlowHandle: default-flow
 themeId: amp-console-theme
 layoutId: "0e0dc039-bae9-4563-82b9-ee4e76f9a58c"

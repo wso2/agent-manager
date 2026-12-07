@@ -57,7 +57,7 @@ def model():
 
 
 def invoke(endpoint, marker):
-    result = request(endpoint + "/chat", {"session_id": marker, "message": f"What is WSO2 Agent Manager? ({marker})"},
+    result = request(endpoint + "/chat", {"session_id": marker, "message": f"What is Choreo Labs Agent Manager? ({marker})"},
                      timeout=120)
     assert ANSWER in result["response"], result
     return result

@@ -1,6 +1,6 @@
 # AMP Lite user guide
 
-How to install and run AMP Lite and register your agents. AMP Lite is a development preview of WSO2 Agent Manager without OpenChoreo, and it is not production-ready. To work on AMP itself, see the [developer guide](developer-guide.md).
+How to install and run AMP Lite and register your agents. AMP Lite is a development preview of Choreo Labs Agent Manager without OpenChoreo, and it is not production-ready. To work on AMP itself, see the [developer guide](developer-guide.md).
 
 ## What you get
 

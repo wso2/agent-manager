@@ -1,12 +1,12 @@
 [project]
 authors = [
-  {name = "WSO2", email = "nadheesh@wso2.org"},
+  {name = "Choreo Labs", email = "nadheesh@wso2.org"},
 ]
-description = "Comprehensive evaluation framework for AI agents, monitored via WSO2 Agent Management Platform"
+description = "Comprehensive evaluation framework for AI agents, monitored via Choreo Labs Agent Management Platform"
 keywords = ["ai", "agents", "evaluation", "testing", "llm", "benchmark"]
 license = {text = "Apache-2.0"}
 maintainers = [
-  {name = "WSO2", email = "nadheesh@wso2.org"},
+  {name = "Choreo Labs", email = "nadheesh@wso2.org"},
 ]
 name = "amp-evaluation"
 readme = "README.md"

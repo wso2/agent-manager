@@ -1,7 +1,7 @@
 {
   "name": "@agent-management-platform/eslint-config",
   "version": "1.0.0",
-  "description": "Shared ESLint configuration for WSO2 Enterprise projects",
+  "description": "Shared ESLint configuration for Choreo Labs Enterprise projects",
   "main": "eslint.config.js",
   "type": "module",
   "files": [
@@ -16,7 +16,7 @@
     "react",
     "prettier"
   ],
-  "author": "WSO2",
+  "author": "Choreo Labs",
   "license": "MIT",
   "scripts": {
     "test": "eslint --print-config eslint.config.js"

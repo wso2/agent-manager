@@ -67,7 +67,7 @@ GREEN, RED, INDIGO, ORANGE, BLUE, REDIS, SLATE, GREY = "#059669", "#e11d48", "#4
 # ---------------------------------------------------------------- header
 image("hdr_logo", 40, 24, 260, 36, IMG["hdr_logo"])
 text("hdr_title", 320, 24, 900, 36, "AMP Lite · Architecture (development preview)", size=22, color="#0f172a", bold=True, valign="middle")
-image("hdr_wso2", 2150, 26, 140, 35, IMG["hdr_wso2"])
+image("hdr_brand", 2096, 25, 194, 36, IMG["hdr_brand"])
 
 # ---------------------------------------------------------------- actors
 def actor(id, x, w, title, subtitle, logos=()):
@@ -226,7 +226,7 @@ text("lg_lb_t", 424, 972, 1100, 18,
      size=11, color="#0f172a", valign="middle")
 
 text("footer", 40, 1020, 2250, 20,
-     "AMP Lite (WSO2 Agent Manager without OpenChoreo) as it runs in development today; not production-ready. "
+     "AMP Lite (Choreo Labs Agent Manager without OpenChoreo) as it runs in development today; not production-ready. "
      "Agents run outside the stack and are registered as external agents; each organization has one internal default environment. "
      "amp-core (make up-core) runs without the data plane. "
      "Logos are trademarks of their respective owners.",

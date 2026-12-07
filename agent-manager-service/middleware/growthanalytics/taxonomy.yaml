@@ -1,8 +1,8 @@
 # =============================================================================
-# WSO2 Agent Manager — Feature Taxonomy
+# Choreo Labs Agent Manager — Feature Taxonomy
 # =============================================================================
-# Schema   : https://wso2.com/schemas/feature-taxonomy/v1
-# Product  : WSO2 Agent Manager (AMP)
+# Schema   : https://choreolabs.com/schemas/feature-taxonomy/v1
+# Product  : Choreo Labs Agent Manager (AMP)
 # Maintainer: Agent Manager Engineering Team
 #
 # This file describes what the product actually emits. Server-side events come
@@ -30,7 +30,7 @@
 
 schema:
   version: "1.0.0"
-  id: "https://wso2.com/schemas/feature-taxonomy/v1"
+  id: "https://choreolabs.com/schemas/feature-taxonomy/v1"
 
 # -----------------------------------------------------------------------------
 # PRODUCT
@@ -38,7 +38,7 @@ schema:
 
 product:
   id: "amp"
-  name: "WSO2 Agent Manager"
+  name: "Choreo Labs Agent Manager"
   version: "1.0.0"
   description: "Enterprise control plane to deploy, manage, govern, and observe AI agents at scale, built on OpenChoreo."
   team_owner: "agent-manager-engineering"

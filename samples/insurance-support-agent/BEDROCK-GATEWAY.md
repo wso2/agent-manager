@@ -2,7 +2,7 @@
 
 This sample keeps the insurance tools and FastAPI contract. Set
 `MODEL_PROVIDER=bedrock-gateway` to use the Strands Bedrock client with the
-WSO2 AI gateway's native Converse route. The default remains OpenAI.
+Choreo Labs AI gateway's native Converse route. The default remains OpenAI.
 
 ## Configure the provider
 

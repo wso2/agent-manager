@@ -1,4 +1,4 @@
-name: WSO2 AI Agent Management Platform Release
+name: Choreo Labs AI Agent Management Platform Release
 
 on:
   workflow_dispatch:

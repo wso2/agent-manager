@@ -1,6 +1,6 @@
 # Insurance Support Agent
 
-An end-to-end sample: a Strands agent registered with WSO2 Agent Manager as an
+An end-to-end sample: a Strands agent registered with Choreo Labs Agent Manager as an
 external agent, plus a browser UI that chats with it and can log a
 customer in with OAuth2.
 

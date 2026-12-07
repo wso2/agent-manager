@@ -1,4 +1,4 @@
-# WSO2 Agent Manager
+# Choreo Labs Agent Manager
 
 [![Go Report Card](https://goreportcard.com/badge/github.com/wso2/agent-manager/agent-manager-service)](https://goreportcard.com/report/github.com/wso2/agent-manager/agent-manager-service)
 [![Platform Release](https://img.shields.io/github/v/release/wso2/agent-manager?filter=amp/*&label=platform&color=orange)](https://github.com/wso2/agent-manager/releases?q=amp)
@@ -8,7 +8,7 @@ An open control plane for enterprises to register, govern and observe AI agents.
 
 ## Overview
 
-WSO2 Agent Manager provides a platform for enterprise AI agent management. Organizations register the AI agents they run, govern how those agents reach models, tools and other agents, and trace what they do.
+Choreo Labs Agent Manager provides a platform for enterprise AI agent management. Organizations register the AI agents they run, govern how those agents reach models, tools and other agents, and trace what they do.
 
 This branch is **AMP Lite**, a development preview of Agent Manager without OpenChoreo. Lite connects external agents only: agents run wherever you host them and are registered in AMP, which issues their identities and fronts their traffic through the AI Gateway. Each organization has one internal `default` environment that the console never shows. Hosted agents (builds and deployments) are deferred; their API routes are not served (404). Lite stores traces only with the observability module's data plane (`make up-observability`, see [Traces](docs/amp-lite/observability.md)) and runs no evaluations; evaluation is planned to return as a module. Lite is not production-ready.
 
@@ -57,7 +57,7 @@ This builds the images and starts the stack; the console and the API are at http
 - [User guide](docs/user-guide.md): install a release and register agents
 - [Developer guide](docs/developer-guide.md): run from source, change the code and run the tests
 
-For the released Agent Manager, which runs on OpenChoreo, see the [Quick Start Guide](https://wso2.com/agent-platform/docs/latest/get-started/quick-start/).
+For the released Agent Manager, which runs on OpenChoreo, see the [Quick Start Guide](https://choreolabs.com/agent-platform/docs/latest/get-started/quick-start/).
 
 ## Contributing
 
@@ -76,7 +76,7 @@ This project is licensed under the Apache License 2.0 - see the [LICENSE](LICENS
 ## Support
 
 - **Issues**: [GitHub Issues](https://github.com/wso2/agent-manager/issues)
-- **Community**: [WSO2 Community](https://wso2.com/community/)
+- **Community**: [Choreo Labs Community](https://choreolabs.com/community/)
 
 ---
-(c) Copyright 2012 - 2026 [WSO2 LLC](https://wso2.com/).
+(c) Copyright 2012 - 2026 [Choreo Labs LLC](https://choreolabs.com/).

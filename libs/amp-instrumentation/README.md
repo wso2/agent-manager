@@ -1,6 +1,6 @@
-# WSO2 Agent Manager Instrumentation
+# Choreo Labs Agent Manager Instrumentation
 
-Zero-code OpenTelemetry instrumentation for Python agents using the Traceloop SDK, with trace visibility in the WSO2 Agent Manager.
+Zero-code OpenTelemetry instrumentation for Python agents using the Traceloop SDK, with trace visibility in the Choreo Labs Agent Manager.
 
 ## Overview
 
@@ -30,7 +30,7 @@ Each release of `amp-instrumentation` pins a specific Traceloop SDK version, so 
 
 ### 1. Register Your Agent
 
-First, register your agent at the [WSO2 Agent Manager](https://github.com/wso2/agent-manager) to obtain your agent API key and configuration details.
+First, register your agent at the [Choreo Labs Agent Manager](https://github.com/wso2/agent-manager) to obtain your agent API key and configuration details.
 
 ### 2. Set Required Environment Variables
 
@@ -61,7 +61,7 @@ amp-instrument poetry run python script.py
 amp-instrument uv run python script.py
 ```
 
-That's it! Your application is now instrumented and sending traces to the WSO2 Agent Manager.
+That's it! Your application is now instrumented and sending traces to the Choreo Labs Agent Manager.
 
 ## Conversation ID
 
@@ -104,6 +104,6 @@ with tracer.start_as_current_span("chat") as span:
     span.set_attribute("gen_ai.usage.output_tokens", response.usage.output_tokens)
 ```
 
-Spans that follow AMP's instrumentation contract — the OpenTelemetry GenAI semantic conventions — render with the full trace view in the Agent Manager and run through evaluators; spans that don't still appear, just without the rich view. The contract and the full supported-attribute reference are published in the WSO2 Agent Manager documentation: see [Manual instrumentation](https://wso2.com/agent-platform/docs/latest/guides/amp-instrumentation/#manual-instrumentation) on the WSO2 Agent Manager Instrumentation page.
+Spans that follow AMP's instrumentation contract — the OpenTelemetry GenAI semantic conventions — render with the full trace view in the Agent Manager and run through evaluators; spans that don't still appear, just without the rich view. The contract and the full supported-attribute reference are published in the Choreo Labs Agent Manager documentation: see [Manual instrumentation](https://choreolabs.com/agent-platform/docs/latest/guides/amp-instrumentation/#manual-instrumentation) on the Choreo Labs Agent Manager Instrumentation page.
 
 `init_otel()` is idempotent and is roughly ten lines of vanilla OpenTelemetry SDK setup (`TracerProvider` + `BatchSpanProcessor` + an OTLP/HTTP exporter to `<AMP_OTEL_ENDPOINT>/v1/traces` with the agent key in the `authorization: Bearer` and `x-amp-api-key` headers) — use it so you don't have to write that yourself.

@@ -45,7 +45,7 @@ events:
   mode: embedded
 
 console:
-  docs_url: https://wso2.com/agent-platform/docs/next
+  docs_url: https://choreolabs.com/agent-platform/docs/next
   # Console UI modules to turn on besides those the API's modules offer,
   # e.g. "agent-runtime agent-portal".
   ui_modules_enable: ""

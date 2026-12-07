@@ -1,6 +1,6 @@
 interactions:
 - request:
-    body: '{"input": ["WSO2 Agent Manager is an open platform to run AI agents.",
+    body: '{"input": ["Choreo Labs Agent Manager is an open platform to run AI agents.",
       "The capital of France is Paris."], "model": "text-embedding-3-small", "encoding_format":
       "base64"}'
     headers:
@@ -105,7 +105,7 @@ interactions:
       directly reference the given context in your answer.\n2. Avoid statements like
       ''Based on the context, ...'' or ''The context information ...'' or anything
       along those lines."}, {"role": "user", "content": "Context information is below.\n---------------------\nThe
-      capital of France is Paris.\n\nWSO2 Agent Manager is an open platform to run
+      capital of France is Paris.\n\nChoreo Labs Agent Manager is an open platform to run
       AI agents.\n---------------------\nGiven the context information and not prior
       knowledge, answer the query.\nQuery: What is the capital of France?\nAnswer:
       "}], "model": "gpt-4o-mini", "stream": false, "temperature": 0.0}'
