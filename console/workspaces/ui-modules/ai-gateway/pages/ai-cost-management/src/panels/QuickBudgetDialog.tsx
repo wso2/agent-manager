@@ -36,6 +36,7 @@ import {
 } from "@wso2/oxygen-ui";
 import { ExternalLink, X } from "@wso2/oxygen-ui-icons-react";
 import { Link as RouterLink, useLocation, useNavigate } from "react-router-dom";
+import { useUnsavedChangesGuard } from "@agent-management-platform/shared-component";
 import {
   useCreateBudget,
   useListAllBudgets,
@@ -118,6 +119,8 @@ export function QuickBudgetDialog({
   // Typed input is not thrown away by a stray click outside or Escape; Cancel and the
   // close button still close.
   const dirty = JSON.stringify(form) !== JSON.stringify(initialForm);
+  // Nor by leaving the page.
+  const { allowNavigation } = useUnsavedChangesGuard(dirty);
   const closeUnlessDirty = (
     _: unknown,
     reason?: "backdropClick" | "escapeKeyDown",
@@ -147,7 +150,7 @@ export function QuickBudgetDialog({
       {
         onSuccess: (b) => {
           onClose();
-          navigate(viewHref(b.metadata.name));
+          allowNavigation(() => navigate(viewHref(b.metadata.name)));
         },
         onError: (err) => {
           const { field, message } = serverFieldError(err);
@@ -160,6 +163,9 @@ export function QuickBudgetDialog({
       },
     );
   };
+
+  const advancedHref = `${createHref}${startQuery(start)}`;
+  const advancedState = { ...returnToState(location), draft: form };
 
   return (
     <Dialog open onClose={closeUnlessDirty} fullWidth maxWidth="sm">
@@ -281,7 +287,15 @@ export function QuickBudgetDialog({
             </Typography>
             <Thresholds
               value={form.thresholds}
-              onChange={(v) => set("thresholds", v)}
+              onChange={(v) => {
+                setServerErrors({});
+                // With no warning the channel picker is hidden, so its picks go too.
+                setForm((f) => ({
+                  ...f,
+                  thresholds: v,
+                  channels: v.length ? f.channels : [],
+                }));
+              }}
               error={errors.thresholds}
             />
           </Box>
@@ -309,12 +323,25 @@ export function QuickBudgetDialog({
           )}
           <Link
             component={RouterLink}
-            to={`${createHref}${startQuery(start)}`}
-            state={{ ...returnToState(location), draft: form }}
+            to={advancedHref}
+            state={advancedState}
             underline="hover"
             // Not while the draft is being created: the full form would offer it again.
             aria-disabled={create.isPending || undefined}
-            onClick={(e) => create.isPending && e.preventDefault()}
+            onClick={(e) => {
+              if (create.isPending) {
+                e.preventDefault();
+                return;
+              }
+              // A click that opens a new tab leaves this page and its input as they are.
+              if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey)
+                return;
+              // The draft goes along, so this leaves nothing behind to ask about.
+              e.preventDefault();
+              allowNavigation(() =>
+                navigate(advancedHref, { state: advancedState }),
+              );
+            }}
             sx={{
               display: "inline-flex",
               alignItems: "center",

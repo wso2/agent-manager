@@ -204,6 +204,11 @@ export function BudgetsTab({
   const budgets = data?.budgets ?? [];
   const total = data?.total ?? 0;
   const isFiltered = !!query || statusFilter !== "all";
+  // A delete can empty the last page: go back to the last one that has budgets.
+  useEffect(() => {
+    if (data && page > 0 && page * rowsPerPage >= total)
+      setPage(Math.max(0, Math.ceil(total / rowsPerPage) - 1));
+  }, [data, page, rowsPerPage, total]);
   const isEmpty = isListEmpty({ isLoading, count: total, isFiltered });
   useEffect(() => onEmptyChange?.(isEmpty), [isEmpty, onEmptyChange]);
   const statusSelect = (

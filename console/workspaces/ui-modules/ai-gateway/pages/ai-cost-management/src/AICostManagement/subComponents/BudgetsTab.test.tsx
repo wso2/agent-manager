@@ -16,13 +16,7 @@
  * under the License.
  */
 
-import {
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-  within,
-} from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { ThemeProvider, createTheme } from "@wso2/oxygen-ui";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -330,5 +324,27 @@ describe("BudgetsTab with a keyboard", () => {
     const actions = screen.getByLabelText("Delete Budget azure-eu-monthly");
     // visibility: hidden would take it out of the tab order.
     expect(getComputedStyle(actions.closest(".budget-actions") as Element).visibility).not.toBe("hidden");
+  });
+});
+
+describe("BudgetsTab when the last page empties", () => {
+  it("goes back to the last page that has budgets", async () => {
+    const ten = Array.from({ length: 10 }, (_, i) => budget(`b${i}`));
+    hoisted.state.data = list(ten, 11);
+    const view = renderTab();
+    // Past the search box's pause, which starts the list from its first page once.
+    await act(() => new Promise((r) => setTimeout(r, 400)));
+    fireEvent.click(screen.getByRole("button", { name: /next page/i }));
+    await waitFor(() => expect(lastCall()?.[1]).toMatchObject({ offset: 10 }));
+    // The only budget of the second page is deleted: the list answers with ten in all.
+    hoisted.state.data = list([], 10);
+    view.rerender(
+      <ThemeProvider theme={createTheme()}>
+        <MemoryRouter>
+          <BudgetsTab orgName="acme" onOpen={vi.fn()} />
+        </MemoryRouter>
+      </ThemeProvider>,
+    );
+    await waitFor(() => expect(lastCall()?.[1]).toMatchObject({ offset: 0 }));
   });
 });

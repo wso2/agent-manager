@@ -31,12 +31,14 @@ const hoisted = vi.hoisted(() => ({
     error: undefined as unknown,
   },
   useCosts: vi.fn(),
+  answer: undefined as ((groupBy: string) => unknown) | undefined,
 }));
 
 vi.mock("@agent-management-platform/api-client", () => ({
   useCosts: (...args: unknown[]) => {
     hoisted.useCosts(...args);
-    return hoisted.state;
+    const query = args[1] as { groupBy: string };
+    return hoisted.answer ? hoisted.answer(query.groupBy) : hoisted.state;
   },
 }));
 vi.mock("../useEntityNames", () => ({
@@ -174,5 +176,30 @@ describe("UnpricedRequests", () => {
         .getByRole("link", { name: /back to dashboard/i })
         .getAttribute("href"),
     ).toBe("/cost");
+  });
+});
+
+describe("UnpricedRequests when the filter options do not load", () => {
+  it("says so and keeps the results", () => {
+    hoisted.useCosts.mockClear();
+    const results = {
+      data: { costByGroup: [entry("gpt-4.1", 2, 0)] },
+      isLoading: false,
+      error: undefined,
+    };
+    const failed = {
+      data: undefined,
+      isLoading: false,
+      error: new Error("500"),
+    };
+    // The filter options are grouped by project, the results by model.
+    hoisted.answer = (groupBy: string) =>
+      groupBy === "model" ? results : failed;
+    renderPage();
+    expect(
+      screen.getByText("Couldn't load the filter options."),
+    ).toBeInTheDocument();
+    expect(screen.getByText("gpt-4.1")).toBeInTheDocument();
+    hoisted.answer = undefined;
   });
 });

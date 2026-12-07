@@ -243,16 +243,18 @@ describe("EntityCostChart", () => {
     expect(hoisted.chart.mock.calls[0][0].series).toEqual([]);
   });
 
-  it("renders nothing on error and a spinner while loading", () => {
+  it("says the chart could not be loaded, and shows a spinner while loading", () => {
     hoisted.state = {
       data: undefined,
       isLoading: false,
       error: new Error("500"),
     };
-    const { container, unmount } = wrap(
+    const { unmount } = wrap(
       <EntityCostChart orgName="acme" filter="x:y" groupBy="model" />,
     );
-    expect(container.querySelector(".MuiCard-root")).toBeNull();
+    expect(
+      screen.getByText("Couldn't load the cost chart."),
+    ).toBeInTheDocument();
     expect(screen.queryByTestId("chart")).toBeNull();
     unmount();
     hoisted.state = { data: undefined, isLoading: true, error: undefined };

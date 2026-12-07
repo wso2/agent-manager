@@ -16,7 +16,13 @@
  * under the License.
  */
 
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { ThemeProvider, createTheme } from "@wso2/oxygen-ui";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -26,6 +32,8 @@ const hoisted = vi.hoisted(() => ({
   navigate: vi.fn(),
   refetch: vi.fn(),
   pending: false,
+  dirty: false,
+  allowed: 0,
   budgets: [] as unknown[],
   destinations: {
     data: { destinations: [{ name: "finance-alerts" }] } as unknown,
@@ -47,6 +55,21 @@ vi.mock("@agent-management-platform/api-client", () => ({
     isPending: hoisted.pending,
   }),
 }));
+vi.mock(
+  "@agent-management-platform/shared-component",
+  async (importOriginal) => ({
+    ...(await importOriginal<Record<string, unknown>>()),
+    useUnsavedChangesGuard: (isDirty: boolean) => {
+      hoisted.dirty = isDirty;
+      return {
+        allowNavigation: (go: () => void) => {
+          hoisted.allowed += 1;
+          go();
+        },
+      };
+    },
+  }),
+);
 vi.mock("react-router-dom", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   useNavigate: () => hoisted.navigate,
@@ -95,6 +118,8 @@ beforeEach(() => {
   hoisted.navigate.mockClear();
   hoisted.refetch.mockClear();
   hoisted.pending = false;
+  hoisted.dirty = false;
+  hoisted.allowed = 0;
   hoisted.budgets = [];
   hoisted.destinations = {
     data: { destinations: [{ name: "finance-alerts" }] },
@@ -244,9 +269,11 @@ describe("QuickBudgetDialog", () => {
         additionalData: { field: "spec.limit.amount" },
       },
     });
-    expect(
-      await screen.findByText("Amount exceeds the organization limit."),
-    ).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.getByLabelText(/^Amount/)).toHaveAccessibleDescription(
+        "Amount exceeds the organization limit.",
+      ),
+    );
   });
 
   it("shows an error for a field the dialog lacks above the buttons", async () => {
@@ -335,5 +362,52 @@ describe("QuickBudgetDialog while the budget is being created", () => {
     expect(onClose).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("link", { name: /Advanced create/ }));
     expect(screen.getByTestId("where")).toHaveTextContent("/org/acme/providers/azure-openai");
+  });
+});
+
+describe("QuickBudgetDialog typed input", () => {
+  it("guards what was typed, and only that, against leaving the page", () => {
+    renderDialog();
+    expect(hoisted.dirty).toBe(false);
+    type(/^Amount/, "10");
+    expect(hoisted.dirty).toBe(true);
+  });
+
+  it("opens the new budget past the guard", () => {
+    renderDialog();
+    type(/^Name/, "Finance monthly");
+    type(/^Amount/, "1500");
+    create();
+    hoisted.create.mock.calls[0][1].onSuccess({ metadata: { name: "finance-monthly" } });
+    expect(hoisted.allowed).toBe(1);
+    expect(hoisted.navigate).toHaveBeenCalledWith("/org/acme/budgets/finance-monthly");
+  });
+
+  it("takes the draft to the full form past the guard", () => {
+    renderDialog();
+    type(/^Name/, "Finance monthly");
+    fireEvent.click(screen.getByRole("link", { name: /Advanced create/ }));
+    expect(hoisted.allowed).toBe(1);
+    const [to, options] = hoisted.navigate.mock.calls[0];
+    expect(to).toContain("/org/acme/budgets/create");
+    expect(options.state.draft.displayName).toBe("Finance monthly");
+  });
+
+  it("drops the channels with the last warning, which hides their picker", async () => {
+    renderDialog();
+    type(/^Name/, "Finance monthly");
+    type(/^Amount/, "1500");
+    const warn = screen.getByLabelText("Warn at");
+    fireEvent.change(warn, { target: { value: "80" } });
+    fireEvent.keyDown(warn, { key: "Enter" });
+    fireEvent.mouseDown(screen.getByLabelText("Notification channels"));
+    fireEvent.click(await screen.findByRole("option", { name: "finance-alerts" }));
+    fireEvent.keyDown(screen.getByLabelText("Notification channels"), { key: "Escape" });
+    fireEvent.click(
+      within(screen.getByRole("button", { name: "80%" })).getByTestId("CancelIcon"),
+    );
+    create();
+    expect(hoisted.create).toHaveBeenCalledTimes(1);
+    expect(hoisted.create.mock.calls[0][0].body.spec.warnings).toBeUndefined();
   });
 });

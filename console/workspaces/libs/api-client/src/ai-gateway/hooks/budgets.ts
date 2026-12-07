@@ -17,6 +17,7 @@
  */
 
 import { useAuthHooks } from "@agent-management-platform/auth";
+import { useSnackBar } from "@agent-management-platform/views";
 import { useQueryClient } from "@tanstack/react-query";
 import type {
   Budget,
@@ -194,20 +195,25 @@ export function useCheckBudgetImport(params: ListBudgetsPathParams) {
 export function useImportBudgets(params: ListBudgetsPathParams) {
   const { getToken } = useAuthHooks();
   const queryClient = useQueryClient();
+  const { pushSnackBar } = useSnackBar();
   return useApiMutation<BudgetImportResult, unknown, BudgetImportRequest>({
     showError: false,
-    successMessage: (result: BudgetImportResult) => {
-      const { created, updated, skipped } = result.summary;
-      const parts = [
-        created ? `${created} created` : "",
-        updated ? `${updated} updated` : "",
-        skipped ? `${skipped} skipped` : "",
-      ].filter(Boolean);
-      return `Budgets imported: ${parts.join(", ") || "nothing to change"}.`;
-    },
     mutationFn: ({ csv, onExisting }) =>
       importBudgets(params, csv, { onExisting }, getToken),
-    onSuccess: async (_data, { onExisting }) => {
+    onSuccess: async (result, { onExisting }) => {
+      // A refused import (applied: false) changed nothing: the dialog shows its rows.
+      if (result.applied) {
+        const { created, updated, skipped } = result.summary;
+        const parts = [
+          created ? `${created} created` : "",
+          updated ? `${updated} updated` : "",
+          skipped ? `${skipped} skipped` : "",
+        ].filter(Boolean);
+        pushSnackBar({
+          message: `Budgets imported: ${parts.join(", ") || "nothing to change"}.`,
+          type: "success",
+        });
+      }
       // A list request still loading started before the import and would answer without
       // the new budgets; invalidating reuses it, so it is cancelled first.
       await queryClient.cancelQueries({ queryKey: ["budgets"] });

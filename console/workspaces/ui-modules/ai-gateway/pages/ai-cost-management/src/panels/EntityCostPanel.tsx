@@ -17,6 +17,7 @@
  */
 
 import {
+  Alert,
   Box,
   Card,
   CardContent,
@@ -229,7 +230,9 @@ export function EntityCostChart({
     { orgName },
     { groupBy, filter: [filter] },
   );
-  if (error) return null; // the tiles above already say cost couldn't be loaded
+  // The tiles ask separately, so this request can fail on its own.
+  if (error)
+    return <Alert severity="error">Couldn&apos;t load the cost chart.</Alert>;
   if (isLoading) return <LoadingBox label="Loading cost" height={height} />;
   const entries = data?.costByGroup ?? [];
   const months = keptMonths(entries);

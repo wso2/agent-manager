@@ -40,6 +40,7 @@ const hoisted = vi.hoisted(() => ({
   update: vi.fn(),
   apiKeys: { keys: [], isLoading: false } as unknown,
   dirty: false,
+  providers: [] as unknown[],
   destinations: [{ name: "finance-alerts" }, { name: "cost-owners-email" }],
 }));
 
@@ -49,13 +50,7 @@ vi.mock("@agent-management-platform/api-client", () => ({
   useTrack: () => ({ track: vi.fn() }),
   useGetBudget: () => hoisted.existing,
   useListAllBudgets: () => ({ data: { budgets: [] } }),
-  useListAllLLMProviders: () => ({
-    data: {
-      providers: [
-        { id: "openai-production", uuid: "u1", name: "OpenAI Production" },
-      ],
-    },
-  }),
+  useListAllLLMProviders: () => ({ data: { providers: hoisted.providers } }),
   useListAllProjects: () => ({ data: { list: [] } }),
   useListOrgAgents: () => ({ data: { agents: [] } }),
   useListEventDestinations: () => ({
@@ -130,6 +125,9 @@ beforeEach(() => {
   hoisted.create.mockClear();
   hoisted.update.mockClear();
   hoisted.apiKeys = { keys: [], isLoading: false };
+  hoisted.providers = [
+    { id: "openai-production", uuid: "u1", name: "OpenAI Production" },
+  ];
   hoisted.existing = {
     data: undefined,
     isLoading: false,
@@ -662,11 +660,133 @@ describe("BudgetWizard (edit) when the budget is loaded again", () => {
     expect(box()).toHaveValue("request.Path == '/x'");
   });
 
+  it("keeps the form and what was typed when loading the budget again fails", () => {
+    hoisted.existing.data = stored("1.00", "As loaded");
+    const view = render(wizard());
+    type("Description (optional)", "My unsaved words");
+    hoisted.existing = { ...hoisted.existing, error: new Error("offline") };
+    view.rerender(wizard());
+    expect(description()).toHaveValue("My unsaved words");
+  });
+
   it("shows another person's change while nothing has been typed", () => {
     hoisted.existing.data = stored("1.00", "As loaded");
     const view = render(wizard());
     hoisted.existing = { ...hoisted.existing, data: stored("1.00", "Changed elsewhere") };
     view.rerender(wizard());
     expect(description()).toHaveValue("Changed elsewhere");
+  });
+});
+
+describe("BudgetWizard second review round", () => {
+  const toLimit = () => {
+    renderWizard();
+    type("Name", "Second round");
+    next();
+    type("Amount", "50");
+  };
+  const extras = () =>
+    fireEvent.click(screen.getByText("Alerts and exemptions"));
+  const addExemption = (kind: string) => {
+    fireEvent.click(screen.getByText("Add exemption"));
+    fireEvent.click(screen.getByRole("menuitem", { name: kind }));
+  };
+  const expressions = (n: number) =>
+    screen.getByRole("combobox", { name: `Exemption ${n} expressions` });
+  const change = (el: HTMLElement, value: string) =>
+    fireEvent.change(el, { target: { value } });
+  const enter = (el: HTMLElement, value: string) => {
+    change(el, value);
+    fireEvent.keyDown(el, { key: "Enter" });
+  };
+
+  it("does not hand a removed row's pending text to the row that takes its place", () => {
+    toLimit();
+    extras();
+    addExemption("Team");
+    addExemption("User");
+    change(expressions(1), "x".repeat(1100));
+    fireEvent.blur(expressions(1));
+    fireEvent.click(screen.getByRole("button", { name: "Remove exemption 1" }));
+    expect(expressions(1)).toHaveValue("");
+  });
+
+  it("marks the row the server names when Save added a typed expression", () => {
+    toLimit();
+    extras();
+    addExemption("Team");
+    enter(expressions(1), "request.Path == '/a'");
+    addExemption("User");
+    enter(expressions(2), "request.Path == '/b'");
+    change(expressions(1), "request.Path == '/typed'");
+    fireEvent.click(screen.getByRole("button", { name: "Create budget" }));
+    act(() =>
+      hoisted.create.mock.calls[0][1].onError({
+        body: {
+          message: "Invalid expression",
+          additionalData: { field: "spec.exemptions[2].expression" },
+        },
+      }),
+    );
+    expect(expressions(2)).toHaveAttribute("aria-invalid", "true");
+  });
+
+  it("adds a warning percentage typed and not entered when the box is left", () => {
+    toLimit();
+    extras();
+    const box = screen.getByLabelText("Warn at");
+    change(box, "80");
+    fireEvent.blur(box);
+    expect(screen.getByText("80%")).toBeInTheDocument();
+  });
+
+  it("adds a label typed and not entered when the box is left", () => {
+    renderWizard();
+    const box = screen.getByLabelText("Labels");
+    change(box, "finance");
+    fireEvent.blur(box);
+    expect(screen.getByRole("button", { name: "finance" })).toBeInTheDocument();
+  });
+
+  it("lets two long expressions share an exemption row, which sends them apart", () => {
+    toLimit();
+    extras();
+    addExemption("Custom attribute");
+    enter(expressions(1), "a".repeat(600));
+    enter(expressions(1), "b".repeat(600));
+    expect(screen.getByText("b".repeat(600))).toBeInTheDocument();
+  });
+
+  it("names each value picker by its row", () => {
+    toLimit();
+    fireEvent.click(screen.getByText("Add filter"));
+    expect(
+      screen.getByRole("combobox", { name: "Filter 1 values" }),
+    ).toBeInTheDocument();
+  });
+
+  it("offers an API key name two providers share once, naming both", async () => {
+    hoisted.providers = [
+      { id: "openai-production", uuid: "u1", name: "OpenAI Production" },
+      { id: "anthropic", uuid: "u2", name: "Anthropic" },
+    ];
+    hoisted.apiKeys = {
+      keys: [
+        { providerId: "u1", key: { name: "finance" } },
+        { providerId: "u2", key: { name: "finance" } },
+      ],
+      isLoading: false,
+    };
+    toLimit();
+    fireEvent.click(screen.getByText("Add filter"));
+    openSelect("Filter 1 type");
+    fireEvent.click(screen.getByRole("option", { name: "API key" }));
+    fireEvent.mouseDown(screen.getByRole("combobox", { name: "Filter 1 values" }));
+    expect(
+      await screen.findByRole("option", {
+        name: "OpenAI Production, Anthropic / finance",
+      }),
+    ).toBeInTheDocument();
+    expect(screen.getAllByRole("option", { name: /finance/ })).toHaveLength(1);
   });
 });

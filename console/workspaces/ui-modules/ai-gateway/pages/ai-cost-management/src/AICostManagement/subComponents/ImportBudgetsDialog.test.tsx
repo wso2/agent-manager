@@ -350,6 +350,7 @@ describe("ImportBudgetsDialog", () => {
     hoisted.checkResult = undefined;
     renderDialog();
     expect(screen.getByText("Validating…")).toBeInTheDocument();
+    expect(screen.getByRole("progressbar", { name: "Validating budgets" })).toBeInTheDocument();
     expect(importButton()).toBeDisabled();
   });
 

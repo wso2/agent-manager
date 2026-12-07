@@ -46,8 +46,8 @@ When several budgets apply to a request, all of them count it, and it is refused
 1. Under **Cost**, open **Budgets**, click **Create budget** and choose **Create manually**.
 2. Under **General details**, enter a name, and optionally a description and labels.
 3. Under **Limit**, set the **Amount**, **Reset period** and **Enforcement**. For **Block**, set **Block at** if you want refusals before the full amount. Pick **Separate limit per** to give each value its own limit.
-4. Under **Applies to**, click **Add filter** for each thing the budget counts, and **Add exemption** for traffic to leave out.
-5. Under **Alerts**, set **Warn at** percentages and the **Notification channels** to tell.
+4. Under **Applies to**, click **Add filter** for each thing the budget counts.
+5. Open **Alerts and exemptions**. Under **Exemptions**, click **Add exemption** for traffic to leave out. Under **Alerts**, set **Warn at** percentages and the **Notification channels** to tell.
 6. Save. The budget is sent to the organization's gateways.
 
 The budget's page shows this period's spend against the limit, what is left, when it resets, the unpriced requests, and the spend of each usage when the limit is split.

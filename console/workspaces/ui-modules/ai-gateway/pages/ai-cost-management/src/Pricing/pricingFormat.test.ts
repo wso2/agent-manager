@@ -37,7 +37,7 @@ describe("pricingFormat", () => {
   });
 
   it("writes the update time, or nothing without one", () => {
-    expect(formatUpdated("2026-11-25T08:00:00Z")).toMatch(/Nov 25, 2026/);
+    expect(formatUpdated(new Date(2026, 10, 25, 8).toISOString())).toMatch(/Nov 25, 2026/);
     expect(formatUpdated(null)).toBe("");
     expect(formatUpdated("not a date")).toBe("");
   });

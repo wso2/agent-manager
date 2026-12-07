@@ -1233,7 +1233,7 @@ export function BudgetDetail({
                       variant="body2"
                       sx={{ display: "inline-block", mt: 1 }}
                     >
-                      View requests
+                      View requests (last 3 months)
                     </Link>
                   )}
                 </SideCard>

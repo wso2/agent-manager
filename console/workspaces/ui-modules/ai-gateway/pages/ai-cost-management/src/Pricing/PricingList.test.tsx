@@ -50,7 +50,7 @@ vi.mock("@agent-management-platform/api-client", () => ({
 import { PricingList } from "./PricingList";
 
 const catalog = (over: Partial<PricingResponse> = {}): PricingResponse => ({
-  updatedAt: "2026-11-25T08:00:00Z",
+  updatedAt: new Date(2026, 10, 25, 8).toISOString(),
   providers: ["azure", "openai"],
   total: 2,
   limit: 25,

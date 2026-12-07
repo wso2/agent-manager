@@ -899,3 +899,12 @@ describe("editing a budget's filters", () => {
     expect(sent.spec.filters).toEqual(filters);
   });
 });
+
+describe("addExpressions for a row that sends its expressions apart", () => {
+  it("limits each expression, not what they would join to", () => {
+    const long = (c: string) => c.repeat(600);
+    expect(addExpressions([long("a")], long("b"), false).error).toBeUndefined();
+    expect(addExpressions([long("a")], long("b")).error).toBeDefined();
+    expect(addExpressions([], "x".repeat(1100), false).error).toBeDefined();
+  });
+});

@@ -505,14 +505,14 @@ describe("BudgetDetail", () => {
     const { unmount } = renderDetail({ unpricedHref: "/unpriced" });
     expect(screen.getByText("7")).toBeInTheDocument();
     expect(
-      screen.getByRole("link", { name: "View requests" }),
+      screen.getByRole("link", { name: "View requests (last 3 months)" }),
     ).toBeInTheDocument();
     unmount();
 
     hoisted.access = new Set(["cost_write"]);
     renderDetail({ unpricedHref: "/unpriced" });
     expect(
-      screen.queryByRole("link", { name: "View requests" }),
+      screen.queryByRole("link", { name: "View requests (last 3 months)" }),
     ).not.toBeInTheDocument();
   });
 });

@@ -202,12 +202,16 @@ describe("CostOverview", () => {
     expect(screen.getByText("UTC months · last 3 months")).toBeInTheDocument();
   });
 
-  it("omits the change captions without a previous month's cost", () => {
+  it("shows the change from a month that cost nothing as 0%", () => {
     hoisted.state.data = {
       costByGroup: [group("payments", ["0", "0", "50"])],
     };
     renderOverview();
-    expect(screen.queryByText(/% vs/)).not.toBeInTheDocument();
+    // One caption, on this month: the two earlier months are equal.
+    expect(
+      screen.getByText(/^↑ \$50\.00 \(0%\) vs [A-Z][a-z]{2}$/),
+    ).toBeInTheDocument();
+    expect(screen.getAllByText(/\) vs /)).toHaveLength(1);
   });
 
   it("links Details to the unpriced page with the selection", () => {

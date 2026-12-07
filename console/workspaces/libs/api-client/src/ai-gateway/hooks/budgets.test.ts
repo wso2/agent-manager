@@ -30,7 +30,10 @@ const api = vi.hoisted(() => ({
   createBudget: vi.fn(async () => ({})),
   updateBudget: vi.fn(async () => ({})),
   deleteBudget: vi.fn(async () => undefined),
-  importBudgets: vi.fn(async () => ({ summary: { created: 2, updated: 1, skipped: 0 } })),
+  importBudgets: vi.fn(async () => ({
+    applied: true,
+    summary: { created: 2, updated: 1, skipped: 0 },
+  })),
 }));
 
 vi.mock("@agent-management-platform/views", () => ({
@@ -191,5 +194,17 @@ describe("isNetworkError", () => {
     expect(isNetworkError({ message: "Load failed" })).toBe(true);
     expect(isNetworkError({ message: "budget not found" })).toBe(false);
     expect(isNetworkError(null)).toBe(false);
+  });
+});
+
+describe("an import the server did not apply", () => {
+  it("shows no success message", async () => {
+    api.importBudgets.mockResolvedValueOnce({
+      applied: false,
+      summary: { created: 1, updated: 0, skipped: 0, failed: 1 },
+    } as never);
+    const { result } = await render(() => useImportBudgets(org));
+    await act(async () => { await result.current.mutateAsync({ csv: "x", onExisting: "fail" } as never); });
+    expect(snack.pushSnackBar).not.toHaveBeenCalled();
   });
 });
