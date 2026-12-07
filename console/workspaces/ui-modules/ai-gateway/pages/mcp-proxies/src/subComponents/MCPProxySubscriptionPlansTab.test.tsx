@@ -182,7 +182,7 @@ describe("MCPProxySubscriptionPlansTab", () => {
     expect(retired).toHaveAttribute("aria-checked", "true");
     const chip = within(retired).getByText("Deprecated").closest(".MuiChip-root") as HTMLElement;
     expect(chip).toHaveClass("MuiChip-colorWarning");
-    expect(chip.querySelector("svg")).not.toBeNull();
+    expect(chip.querySelector("svg")).toBeNull();
     fireEvent.click(retired);
     expect(screen.queryByRole("checkbox", { name: "Retired" })).not.toBeInTheDocument();
   });

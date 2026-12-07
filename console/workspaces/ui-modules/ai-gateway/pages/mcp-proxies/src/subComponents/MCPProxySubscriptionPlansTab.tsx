@@ -37,7 +37,7 @@ import {
   Tooltip,
   Typography,
 } from "@wso2/oxygen-ui";
-import { Check, Circle, Layers, ShieldCheck } from "@wso2/oxygen-ui-icons-react";
+import { Check, Layers, ShieldCheck } from "@wso2/oxygen-ui-icons-react";
 import {
   extractServerErrorMessage,
   useListSubscriptionPlans,
@@ -232,11 +232,10 @@ function PlanCard({
               name={option.displayName}
               unavailable={option.deprecated || option.status === "INACTIVE"}
             />
-            {/* A state: the status chip, with a dot in the Pending colour. */}
+            {/* A state: the status chip, in the Pending colour. */}
             {(option.deprecated || option.status === "INACTIVE") && (
               <Chip
                 color="warning"
-                icon={<Circle fill="currentColor" size={8} />}
                 label={option.deprecated ? "Deprecated" : "Inactive"}
                 size="small"
                 sx={{ flexShrink: 0 }}
