@@ -145,7 +145,7 @@ func Options(opts []RouteOption) RouteOptions {
 }
 
 // AuditAction is an audit action a module declares for its routes and tools.
-// It is recorded as "<module>:<name>".
+// It is recorded as "<namespace>:<name>".
 type AuditAction struct {
 	// Name is an action ("archive") or a resource and an action
 	// ("widget:archive"), each of lowercase letters, digits and underscores,

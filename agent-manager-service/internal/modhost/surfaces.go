@@ -217,23 +217,21 @@ func resourceHandles(mf modkit.Manifest) []string {
 }
 
 // checkResourceClash refuses a module whose resource handles repeat the
-// core's or another compiled-in module's. The identity provider refuses a
-// handle used twice in one resource server, and its bootstrap carries every
-// compiled-in module, active or not, so a clash is refused here, when the
-// module activates, rather than when amp init thunder renders the bootstrap.
-func (h *Host) checkResourceClash(mf modkit.Manifest) error {
+// core's or those of a module compiled in before it. The identity provider
+// refuses a handle used twice in one resource server, and its bootstrap
+// carries every compiled-in module, installed or not. The set of compiled-in
+// modules is fixed, so the host checks this once when it is built, and a
+// binary with a clash fails at startup rather than when amp init thunder
+// renders the bootstrap.
+func checkResourceClash(mf modkit.Manifest, earlier map[string]modkit.Manifest) error {
 	mine := resourceHandles(mf)
 	for _, handle := range mine {
 		if slices.Contains(rbac.ReservedResources(), handle) {
 			return fmt.Errorf("module %s declares the resource %q, which the core declares; resource handles must be unique in the identity provider", mf.Name, handle)
 		}
 	}
-	others := slices.Sorted(maps.Keys(h.manifests))
-	for _, other := range others {
-		if other == mf.Name {
-			continue
-		}
-		theirs := resourceHandles(h.manifests[other])
+	for _, other := range slices.Sorted(maps.Keys(earlier)) {
+		theirs := resourceHandles(earlier[other])
 		for _, handle := range mine {
 			if slices.Contains(theirs, handle) {
 				return fmt.Errorf("module %s declares the resource %q, which module %s also declares; resource handles must be unique in the identity provider", mf.Name, handle, other)

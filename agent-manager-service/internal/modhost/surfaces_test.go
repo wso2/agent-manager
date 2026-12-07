@@ -19,6 +19,7 @@ package modhost_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"sync"
@@ -308,19 +309,15 @@ func modulePermissionsAndRoutes(t *testing.T, d database) {
 
 // The identity provider refuses a resource handle used twice in the amp
 // resource server, and its bootstrap carries every compiled-in module, so a
-// module whose resource repeats the core's or another compiled-in module's is
-// refused when it activates, even while the other module is not installed.
-func TestModuleResourceClashIsRefused(t *testing.T) {
-	ok := func(http.ResponseWriter, *http.Request) {}
+// binary whose modules repeat a resource of the core's or of each other fails
+// when the host is built, before any module is installed or activated.
+func TestModuleResourceClashFailsAtStartup(t *testing.T) {
 	withPerms := func(name string, perms ...string) *testModule {
 		mf := manifest(name, nil, nil)
 		for _, p := range perms {
 			mf.Permissions = append(mf.Permissions, modkit.Permission{Name: p})
 		}
-		return &testModule{manifest: mf, activate: func(rt modkit.Runtime) error {
-			rt.Handle(http.MethodGet, "/x", perms[0], ok)
-			return nil
-		}}
+		return &testModule{manifest: mf}
 	}
 	cases := map[string]struct {
 		mods []modkit.Module
@@ -328,28 +325,25 @@ func TestModuleResourceClashIsRefused(t *testing.T) {
 	}{
 		"another module's resource": {
 			mods: []modkit.Module{withPerms("t-widgets", "part:read"), withPerms("t-gadgets", "part:read")},
-			want: `"part", which module t-widgets also declares`,
+			want: `module t-gadgets declares the resource "part", which module t-widgets also declares`,
 		},
 		"another module's namespace": {
 			mods: []modkit.Module{withPerms("t-widgets", "read"), withPerms("t-gadgets", "t_widgets:read")},
-			want: `"t_widgets", which module t-widgets also declares`,
+			want: `module t-gadgets declares the resource "t_widgets", which module t-widgets also declares`,
 		},
 		"a core resource": {
 			mods: []modkit.Module{withPerms("t-gadgets", "agent:export")},
-			want: `"agent"`,
+			want: `module t-gadgets declares the resource "agent", which the core declares`,
 		},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
-			ctx, cancel := context.WithCancel(context.Background())
-			defer cancel()
-			defer rbac.SetCurrent(rbac.NewRegistry())
-			h, _ := replica(t, ctx, databases(t)[0], c.mods)
-			last := c.mods[len(c.mods)-1].Manifest().Name
-			_, err := h.Install(ctx, last, false)
-			require.Error(t, err)
-			assert.Contains(t, err.Error(), c.want)
-			assert.Empty(t, h.Active())
+			defer func() {
+				r := recover()
+				require.NotNil(t, r, "NewWith accepted clashing modules")
+				assert.Contains(t, fmt.Sprint(r), c.want)
+			}()
+			modhost.NewWith(nil, "sqlite", quiet, c.mods)
 		})
 	}
 }

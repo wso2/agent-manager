@@ -166,7 +166,8 @@ func New(db *gorm.DB, driver string, log *slog.Logger) *Host {
 
 // NewWith creates a host for an explicit set of modules; tests use it to stand
 // in for a different binary. Like modkit.Register, it panics on module names
-// that are invalid or would share tables.
+// that are invalid or would share tables, and on modules whose resource
+// handles clash in the identity provider.
 func NewWith(db *gorm.DB, driver string, log *slog.Logger, mods []modkit.Module) *Host {
 	h := &Host{
 		db: db, driver: driver, log: log,
@@ -181,6 +182,9 @@ func NewWith(db *gorm.DB, driver string, log *slog.Logger, mods []modkit.Module)
 		}
 		if err := checkReserved(mf); err != nil {
 			panic(err.Error())
+		}
+		if err := checkResourceClash(mf, h.manifests); err != nil {
+			panic("modhost: " + err.Error())
 		}
 		h.mods[mf.Name] = m
 		h.manifests[mf.Name] = mf
@@ -513,9 +517,6 @@ func (h *Host) commit(rt *runtime, v *view) error {
 				return fmt.Errorf("MCP tool %s is already added by %s", t.tool.Name, other.module)
 			}
 		}
-	}
-	if err := h.checkResourceClash(rt.mf); err != nil {
-		return err
 	}
 	if err := declare(v.perms, rt.mf); err != nil {
 		return err
