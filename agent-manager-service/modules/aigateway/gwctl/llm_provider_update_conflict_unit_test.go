@@ -84,7 +84,7 @@ func TestUpdateLLMProvider_UpdateErrors(t *testing.T) {
 		}{
 			{name: "without gateway sync", json: ""},
 			{name: "empty gateway sync", json: `,"gateways":[]`},
-			{name: "with gateway sync", json: `,"gateways":["00000000-0000-0000-0000-000000000001"]`},
+			{name: "with gateway sync", json: `,"gateways":["gw-1"]`},
 		} {
 			t.Run(tt.name+"/"+gateways.name, func(t *testing.T) {
 				providerUUID := uuid.New()
@@ -113,7 +113,14 @@ func TestUpdateLLMProvider_UpdateErrors(t *testing.T) {
 						return tt.err
 					},
 				}
-				svc := gwsvc.NewLLMProviderService(nil, repo, nil, nil, nil, nil, nil, nil, nil, nil)
+				gatewayRepo := &gwrepomocks.GatewayRepositoryMock{
+					GetByNameAndOrgIDFunc: func(name, org string) (*gwmodels.Gateway, error) {
+						require.Equal(t, "gw-1", name)
+						require.Equal(t, ouID, org)
+						return &gwmodels.Gateway{UUID: uuid.MustParse("00000000-0000-0000-0000-000000000001"), OUID: org, Name: name}, nil
+					},
+				}
+				svc := gwsvc.NewLLMProviderService(nil, repo, nil, nil, nil, nil, gatewayRepo, nil, nil, nil)
 				// A nil deployment service deliberately makes any attempted gateway I/O fail.
 				ctrl := NewLLMController(nil, svc, nil, nil, nil, nil, nil, allowAll())
 				body := `{"apiVersion":"ai-control-plane.choreolabs.com/v1","kind":"LlmProvider","metadata":{"name":"provider-b"},` +

@@ -137,7 +137,7 @@ func TestLLMProxyDocumentAndList(t *testing.T) {
 		CreatedAt: now, UpdatedAt: now, ProviderUUID: uuid.New(),
 		Configuration: gwmodels.LLMProxyConfig{Name: "px", Version: "v1", Context: &ctx, Provider: "x"},
 	}
-	placement := []gwmodels.DeploymentSummary{{GatewayID: gw, Status: "DEPLOYED"}}
+	placement := []gwmodels.DeploymentSummary{{GatewayID: gw, GatewayName: "prod-gw", Status: "DEPLOYED"}}
 
 	doc, err := LLMProxyDocument(model, "p", "openai", placement)
 	require.NoError(t, err)
@@ -147,7 +147,8 @@ func TestLLMProxyDocumentAndList(t *testing.T) {
 	require.Equal(t, "openai", doc.Spec.Provider, "the provider is its handle, not the stored UUID")
 	require.Equal(t, "v1", doc.Spec.Version)
 	require.Equal(t, "openapi: 3", *doc.Spec.Openapi)
-	require.Equal(t, []string{gw.String()}, doc.Spec.Gateways)
+	require.Equal(t, []string{"prod-gw"}, doc.Spec.Gateways, "spec.gateways reads back as handles")
+	require.Equal(t, gw.String(), doc.Status.Gateways[0].GatewayId, "status keeps the UUID")
 	require.Len(t, doc.Status.Gateways, 1)
 
 	bare, err := LLMProxyDocument(model, "p", "openai", nil)

@@ -18,8 +18,11 @@ package iostreams
 
 import (
 	"bytes"
+	"errors"
+	"fmt"
 	"io"
 	"os"
+	"strings"
 
 	"golang.org/x/term"
 )
@@ -69,4 +72,50 @@ func (s *IOStreams) SetTerminal(stdin, stdout, stderr bool) {
 	s.stdinIsTerminal = stdin
 	s.stdoutIsTerminal = stdout
 	s.stderrIsTerminal = stderr
+}
+
+// ReadPassword prompts on stderr and reads one line from stdin without echoing it
+// when stdin is a terminal. Otherwise (piped input, tests) it reads the line as is.
+// The trailing newline is dropped; nothing else is trimmed, since a password may
+// start or end with spaces.
+func (s *IOStreams) ReadPassword(prompt string) (string, error) {
+	if _, err := fmt.Fprint(s.ErrOut, prompt); err != nil {
+		return "", err
+	}
+	if f, ok := s.In.(*os.File); ok && s.stdinIsTerminal {
+		b, err := term.ReadPassword(int(f.Fd()))
+		fmt.Fprintln(s.ErrOut)
+		if err != nil {
+			return "", err
+		}
+		return string(b), nil
+	}
+	return ReadSecretLine(s.In)
+}
+
+// ReadSecretLine reads a single secret from r, such as a password piped to
+// --password-stdin: everything up to the first newline, with a trailing CR
+// dropped. Reading stops at the newline, so the rest of r is left alone.
+func ReadSecretLine(r io.Reader) (string, error) {
+	var buf bytes.Buffer
+	one := make([]byte, 1)
+	for {
+		n, err := r.Read(one)
+		if n == 1 {
+			if one[0] == '\n' {
+				break
+			}
+			buf.WriteByte(one[0])
+		}
+		if errors.Is(err, io.EOF) {
+			if buf.Len() == 0 {
+				return "", io.ErrUnexpectedEOF
+			}
+			break
+		}
+		if err != nil {
+			return "", err
+		}
+	}
+	return strings.TrimSuffix(buf.String(), "\r"), nil
 }
