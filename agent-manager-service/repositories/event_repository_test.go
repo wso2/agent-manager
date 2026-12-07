@@ -229,3 +229,51 @@ func TestCreateDestinationHoldsTheOrgLimitUnderConcurrency(t *testing.T) {
 	require.NoError(t, err)
 	assert.Len(t, stored, MaxEventDestinationsPerOrg)
 }
+
+func TestCreateSubscriptionEnforcesLimitPerOwner(t *testing.T) {
+	ctx := context.Background()
+	gdb := db.GetDB()
+	repo := NewEventRepository(gdb)
+	d := &models.EventDestination{
+		ID: uuid.New(), OUID: "ou-" + uuid.NewString(), Name: "webhook",
+		Kind: models.DestinationKindWebhook, Config: json.RawMessage(`{"url":"https://example.com"}`),
+		Availability: models.DestinationAvailableAll, Projects: []string{},
+	}
+	require.NoError(t, repo.CreateDestination(ctx, d))
+	t.Cleanup(func() {
+		assert.NoError(t, gdb.Where("ou_id = ?", d.OUID).Delete(&models.EventSubscription{}).Error)
+		_, err := repo.DeleteDestination(ctx, d.OUID, d.ID)
+		assert.NoError(t, err)
+	})
+
+	targets := map[string]EventTarget{
+		"org":     {OUID: d.OUID, Scope: models.EventScopeOrg},
+		"project": {OUID: d.OUID, Scope: models.EventScopeProject, ProjectName: "payments"},
+		"agent":   {OUID: d.OUID, Scope: models.EventScopeAgent, ProjectName: "payments", AgentName: "refunds"},
+	}
+	for name, target := range targets {
+		t.Run(name, func(t *testing.T) {
+			newSubscription := func(index int) *models.EventSubscription {
+				return &models.EventSubscription{
+					ID: uuid.New(), OUID: target.OUID, Scope: target.Scope,
+					ProjectName: target.ProjectName, AgentName: target.AgentName,
+					Name: fmt.Sprintf("subscription-%d", index), DestinationID: d.ID,
+					EventTypes: []string{"*"}, Environments: []string{}, Enabled: index%2 == 0,
+				}
+			}
+			for i := range maxEventSubscriptionsPerOwner {
+				require.NoError(t, repo.CreateSubscription(ctx, newSubscription(i), nil))
+			}
+			extra := newSubscription(maxEventSubscriptionsPerOwner)
+			require.ErrorIs(t, repo.CreateSubscription(ctx, extra, nil), utils.ErrInvalidInput)
+
+			subscriptions, err := repo.ListSubscriptions(ctx, target)
+			require.NoError(t, err)
+			require.Len(t, subscriptions, maxEventSubscriptionsPerOwner)
+			deleted, err := repo.DeleteSubscription(ctx, target, subscriptions[0].ID)
+			require.NoError(t, err)
+			require.True(t, deleted)
+			require.NoError(t, repo.CreateSubscription(ctx, extra, nil))
+		})
+	}
+}
