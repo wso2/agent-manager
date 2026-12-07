@@ -8689,6 +8689,7 @@ paths:
           schema:
             type: string
             enum:
+              - PENDING
               - DEPLOYING
               - DEPLOYED
               - UNDEPLOYING
@@ -8772,6 +8773,7 @@ paths:
           schema:
             type: string
             enum:
+              - PENDING
               - DEPLOYING
               - DEPLOYED
               - UNDEPLOYING
@@ -9375,6 +9377,7 @@ paths:
           schema:
             type: string
             enum:
+              - PENDING
               - DEPLOYING
               - DEPLOYED
               - UNDEPLOYING

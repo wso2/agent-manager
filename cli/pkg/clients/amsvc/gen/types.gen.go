@@ -2101,6 +2101,7 @@ const (
 	ListLLMProviderDeploymentHistoryParamsStatusDEPLOYED    ListLLMProviderDeploymentHistoryParamsStatus = "DEPLOYED"
 	ListLLMProviderDeploymentHistoryParamsStatusDEPLOYING   ListLLMProviderDeploymentHistoryParamsStatus = "DEPLOYING"
 	ListLLMProviderDeploymentHistoryParamsStatusFAILED      ListLLMProviderDeploymentHistoryParamsStatus = "FAILED"
+	ListLLMProviderDeploymentHistoryParamsStatusPENDING     ListLLMProviderDeploymentHistoryParamsStatus = "PENDING"
 	ListLLMProviderDeploymentHistoryParamsStatusUNDEPLOYED  ListLLMProviderDeploymentHistoryParamsStatus = "UNDEPLOYED"
 	ListLLMProviderDeploymentHistoryParamsStatusUNDEPLOYING ListLLMProviderDeploymentHistoryParamsStatus = "UNDEPLOYING"
 )
@@ -2115,6 +2116,8 @@ func (e ListLLMProviderDeploymentHistoryParamsStatus) Valid() bool {
 	case ListLLMProviderDeploymentHistoryParamsStatusDEPLOYING:
 		return true
 	case ListLLMProviderDeploymentHistoryParamsStatusFAILED:
+		return true
+	case ListLLMProviderDeploymentHistoryParamsStatusPENDING:
 		return true
 	case ListLLMProviderDeploymentHistoryParamsStatusUNDEPLOYED:
 		return true
@@ -2131,6 +2134,7 @@ const (
 	GetLLMProviderDeploymentsParamsStatusDEPLOYED    GetLLMProviderDeploymentsParamsStatus = "DEPLOYED"
 	GetLLMProviderDeploymentsParamsStatusDEPLOYING   GetLLMProviderDeploymentsParamsStatus = "DEPLOYING"
 	GetLLMProviderDeploymentsParamsStatusFAILED      GetLLMProviderDeploymentsParamsStatus = "FAILED"
+	GetLLMProviderDeploymentsParamsStatusPENDING     GetLLMProviderDeploymentsParamsStatus = "PENDING"
 	GetLLMProviderDeploymentsParamsStatusUNDEPLOYED  GetLLMProviderDeploymentsParamsStatus = "UNDEPLOYED"
 	GetLLMProviderDeploymentsParamsStatusUNDEPLOYING GetLLMProviderDeploymentsParamsStatus = "UNDEPLOYING"
 )
@@ -2145,6 +2149,8 @@ func (e GetLLMProviderDeploymentsParamsStatus) Valid() bool {
 	case GetLLMProviderDeploymentsParamsStatusDEPLOYING:
 		return true
 	case GetLLMProviderDeploymentsParamsStatusFAILED:
+		return true
+	case GetLLMProviderDeploymentsParamsStatusPENDING:
 		return true
 	case GetLLMProviderDeploymentsParamsStatusUNDEPLOYED:
 		return true
@@ -2281,6 +2287,7 @@ const (
 	GetLLMProxyDeploymentsParamsStatusDEPLOYED    GetLLMProxyDeploymentsParamsStatus = "DEPLOYED"
 	GetLLMProxyDeploymentsParamsStatusDEPLOYING   GetLLMProxyDeploymentsParamsStatus = "DEPLOYING"
 	GetLLMProxyDeploymentsParamsStatusFAILED      GetLLMProxyDeploymentsParamsStatus = "FAILED"
+	GetLLMProxyDeploymentsParamsStatusPENDING     GetLLMProxyDeploymentsParamsStatus = "PENDING"
 	GetLLMProxyDeploymentsParamsStatusUNDEPLOYED  GetLLMProxyDeploymentsParamsStatus = "UNDEPLOYED"
 	GetLLMProxyDeploymentsParamsStatusUNDEPLOYING GetLLMProxyDeploymentsParamsStatus = "UNDEPLOYING"
 )
@@ -2295,6 +2302,8 @@ func (e GetLLMProxyDeploymentsParamsStatus) Valid() bool {
 	case GetLLMProxyDeploymentsParamsStatusDEPLOYING:
 		return true
 	case GetLLMProxyDeploymentsParamsStatusFAILED:
+		return true
+	case GetLLMProxyDeploymentsParamsStatusPENDING:
 		return true
 	case GetLLMProxyDeploymentsParamsStatusUNDEPLOYED:
 		return true
