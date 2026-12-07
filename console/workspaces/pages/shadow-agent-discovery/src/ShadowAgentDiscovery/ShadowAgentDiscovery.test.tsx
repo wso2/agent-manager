@@ -377,18 +377,21 @@ vi.mock("@agent-management-platform/shared-component", async () => {
       !isLoading && count === 0,
     formatRelativeTime: () => "2 days ago",
     // Like the real one: it shows code, and its copy button copies copyCode ?? code.
+    // The test ID is the block's fieldId, to tell the command from the scan token.
     CodeBlock: ({
       code,
       copyCode,
       showCopyButton = true,
+      fieldId = "code",
     }: {
       code: string;
       copyCode?: string;
       showCopyButton?: boolean;
+      fieldId?: string;
     }) =>
       React.createElement(
         "div",
-        null,
+        { "data-testid": fieldId },
         showCopyButton &&
           React.createElement(
             "button",
@@ -2173,7 +2176,10 @@ type RunnerMutateOptions = {
   onSuccess: (r: ShadowRunnerScanResponse) => void;
   onError: (e: unknown) => void;
 };
-const DOTS = "••••••••";
+const DOTS = "•".repeat(48);
+// The copy button of the command, or of the scan token shown under it.
+const copyButton = (fieldId: "shadow-scan-command" | "shadow-scan-token") =>
+  within(screen.getByTestId(fieldId)).getByRole("button", { name: "Copy code" });
 // The clipboard the copy buttons write to (jsdom has none).
 const mockClipboard = () => {
   const writeText = vi.fn().mockResolvedValue(undefined);
@@ -2234,7 +2240,7 @@ describe("GenerateCommandDialog", () => {
     expect(screen.queryByRole("button", { name: "Generate" })).not.toBeInTheDocument();
   });
 
-  it("starts with direct upload off, and with it on issues a command with a token", () => {
+  it("starts with direct upload off, and with it on issues a command that asks for the token", () => {
     const writeText = mockClipboard();
     render(
       <GenerateCommandDialog orgName="acme" target={target} spec={spec} onClose={vi.fn()} />,
@@ -2255,18 +2261,23 @@ describe("GenerateCommandDialog", () => {
     act(() => opts.onSuccess(issuedScan()));
     const code = (screen.getByText(/--scan-id s9/).textContent ?? "").replace(/ \\\n\s*/g, " ");
     expect(code).toContain("-e AMP_URL=https://amp.example.com");
-    // The token is in the command, shown as dots: the page never holds its text.
-    expect(code).toContain(`-e AMP_SCAN_TOKEN=${DOTS} ghcr.io/wso2/scanner:1.0 scan --scan-id s9`);
+    // The command passes the bare variable: the scan asks for the token.
+    expect(code).toContain("-e AMP_SCAN_TOKEN ghcr.io/wso2/scanner:1.0 scan --scan-id s9");
+    expect(code).not.toContain("AMP_SCAN_TOKEN=");
+    // The token has a field of its own, shown as dots: the page never holds its text.
+    expect(within(screen.getByTestId("shadow-scan-token")).getByText(DOTS)).toBeInTheDocument();
     expect(document.body.innerHTML).not.toContain("tok-1");
-    expect(screen.queryByText(/unset AMP_SCAN_TOKEN/)).not.toBeInTheDocument();
-    expect(screen.getByText(/Shown once: copy the command now/)).toHaveTextContent(
-      "It holds this scan's token, shown here as dots,",
+    expect(screen.getByText(/Shown once. Run the command in a terminal/)).toHaveTextContent(
+      "When it asks for the scan token, copy the token with its copy button and paste it there.",
     );
-    // The copy button copies the command with the real token.
-    fireEvent.click(screen.getByRole("button", { name: "Copy code" }));
+    // The command copies as shown, with no token.
+    fireEvent.click(copyButton("shadow-scan-command"));
     const copied = String(writeText.mock.lastCall?.[0]).replace(/ \\\n\s*/g, " ");
-    expect(copied).toBe(code.replace(DOTS, "tok-1"));
-    expect(copied).toContain("-e AMP_SCAN_TOKEN=tok-1 ghcr.io/wso2/scanner:1.0 scan --scan-id s9");
+    expect(copied).toBe(code);
+    expect(copied).not.toContain("tok-1");
+    // The token's copy button copies only the token.
+    fireEvent.click(copyButton("shadow-scan-token"));
+    expect(writeText).toHaveBeenLastCalledWith("tok-1");
   });
 
   it("never shows a command again after closing, and closes only with Close", () => {
@@ -2511,11 +2522,11 @@ describe("ConnectionEditor (source code repositories)", () => {
     act(() => created.onSuccess({ id: "c9", name: "GitHub connection" }));
     const opts = hoisted.generate.mock.lastCall?.[1] as RunnerMutateOptions;
     act(() => opts.onSuccess(issuedScan()));
-    expect(commandText()).toContain(`-e AMP_SCAN_TOKEN=${DOTS}`);
+    expect(screen.getByTestId("shadow-scan-token")).toHaveTextContent(DOTS);
     fireEvent.click(screen.getByRole("link", { name: /Back to Add a source/ }));
     fireEvent.click(screen.getByRole("button", { name: "Connect GitHub" }));
     expect(commandText()).not.toMatch(/tok-1|s9/);
-    expect(commandText()).not.toContain(DOTS);
+    expect(screen.queryByTestId("shadow-scan-token")).not.toBeInTheDocument();
     expect(screen.getByRole("switch", { name: /^Upload results directly/ })).not.toBeChecked();
     expect(screen.getByRole("button", { name: "Add source and get command" })).toBeEnabled();
   });
@@ -2608,7 +2619,8 @@ describe("ConnectionEditor (source code repositories)", () => {
     expect(screen.getByRole("switch", { name: /^Upload results directly/ })).not.toBeChecked();
     expect(commandText()).not.toMatch(/AMP_URL|AMP_SCAN_TOKEN/);
     fireEvent.click(screen.getByRole("switch", { name: /^Upload results directly/ }));
-    expect(commandText()).toContain("-e AMP_SCAN_TOKEN=<scan-token> <scanner-image> scan");
+    expect(commandText()).toContain("-e AMP_SCAN_TOKEN <scanner-image> scan");
+    expect(screen.queryByTestId("shadow-scan-token")).not.toBeInTheDocument();
     // Placeholders do not run: nothing to copy yet.
     expect(screen.queryByRole("button", { name: "Copy code" })).not.toBeInTheDocument();
     fireEvent.change(screen.getByRole("textbox", { name: /Organization or user account/ }), {
@@ -2649,11 +2661,9 @@ describe("ConnectionEditor (source code repositories)", () => {
     act(() => opts.onSuccess(issuedScan()));
     // Kept only in the page's state, not in the mutation cache.
     expect(hoisted.resetGenerate).toHaveBeenCalled();
-    expect(commandText()).toContain(
-      `-e AMP_SCAN_TOKEN=${DOTS} ghcr.io/wso2/scanner:1.0 scan --scan-id s9`,
-    );
+    expect(commandText()).toContain("-e AMP_SCAN_TOKEN ghcr.io/wso2/scanner:1.0 scan --scan-id s9");
     expect(commandText()).toContain("--ai-review");
-    expect(screen.getByText(/Shown once: copy the command now/)).toBeInTheDocument();
+    expect(screen.getByText(/Shown once. Run the command in a terminal/)).toBeInTheDocument();
     expect(screen.getByRole("textbox", { name: /Organization or user account/ })).toBeDisabled();
     expect(
       screen.queryByRole("button", { name: "Add source and get command" }),
@@ -2662,7 +2672,7 @@ describe("ConnectionEditor (source code repositories)", () => {
     expect(screen.getByTestId("location")).toHaveTextContent("/list?tab=platforms");
   });
 
-  it("shows the issued token as dots only, and copies the command with the real token", () => {
+  it("keeps the issued token out of the command, and copies it from its own field", () => {
     const writeText = mockClipboard();
     openNew();
     fireEvent.change(screen.getByRole("textbox", { name: /Organization or user account/ }), {
@@ -2677,17 +2687,21 @@ describe("ConnectionEditor (source code repositories)", () => {
     act(() => created.onSuccess({ id: "c9", name: "GitHub connection" }));
     const opts = hoisted.generate.mock.lastCall?.[1] as RunnerMutateOptions;
     act(() => opts.onSuccess(issuedScan({ token: "eyJ.real-token.sig" })));
-    expect(commandText()).toContain(`-e AMP_SCAN_TOKEN=${DOTS} ghcr.io/wso2/scanner:1.0 scan`);
+    expect(commandText()).toContain("-e AMP_SCAN_TOKEN ghcr.io/wso2/scanner:1.0 scan");
     // The real token is nowhere on the page, not even in an attribute.
     expect(document.body.innerHTML).not.toContain("real-token");
-    expect(screen.queryByText("Scan token")).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Copy code" }));
-    expect(writeText).toHaveBeenCalledTimes(1);
+    expect(screen.getByText("Scan token")).toBeInTheDocument();
+    expect(screen.getByTestId("shadow-scan-token")).toHaveTextContent(DOTS);
+    // The command copies without the token.
+    fireEvent.click(copyButton("shadow-scan-command"));
     const copied = String(writeText.mock.lastCall?.[0]);
-    expect(copied).toContain("-e AMP_SCAN_TOKEN=eyJ.real-token.sig \\\n");
-    expect(copied).not.toContain(DOTS);
-    const oneLine = copied.replace(/ \\\n\s*/g, " ");
-    expect(oneLine).toBe(commandText().replace(DOTS, "eyJ.real-token.sig"));
+    expect(copied).toContain("-e AMP_SCAN_TOKEN \\\n");
+    expect(copied).not.toContain("real-token");
+    expect(copied.replace(/ \\\n\s*/g, " ")).toBe(commandText());
+    // The token's own copy button copies only the token, to paste at the scan's prompt.
+    fireEvent.click(copyButton("shadow-scan-token"));
+    expect(writeText).toHaveBeenLastCalledWith("eyJ.real-token.sig");
+    expect(writeText).toHaveBeenCalledTimes(2);
   });
 
   it("retries only the scan command when it fails after the platform is saved", () => {

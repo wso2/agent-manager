@@ -30,9 +30,10 @@ export interface ScanCommandInput {
 export interface ScanCommandOptions {
   aiReview: boolean;
   /**
-   * The command uploads its results with a scan token, passed in the command
-   * as `-e AMP_SCAN_TOKEN=<token>`. Off, it has no Agent Manager address or
-   * token and only saves the results file.
+   * The command uploads its results with a scan token. The command passes a
+   * bare `-e AMP_SCAN_TOKEN`, and the scan asks for the token with hidden
+   * input. Off, it has no Agent Manager address or token and only saves the
+   * results file.
    */
   directUpload: boolean;
 }
@@ -47,10 +48,11 @@ export interface IssuedScan {
 }
 
 /**
- * What the page shows in place of the scan token: a fixed number of dots, so
- * it does not tell the token's length.
+ * What the page shows in place of the scan token, in the field its copy button
+ * copies it from: a long line of dots, so it reads as a token, always the same
+ * length, so it does not tell the token's length.
  */
-export const MASKED_TOKEN = "••••••••";
+export const MASKED_TOKEN = "•".repeat(48);
 
 /** A value as a shell word: simple values as they are, others in single quotes. */
 export function shellQuote(v: string): string {
@@ -93,22 +95,19 @@ export function localHostToMap(ampUrl: string): string {
 /**
  * The docker command that scans a GitHub connection on the
  * customer's machine. Until a scan is issued, the scan ID, Agent Manager
- * address, scan token and image are placeholders. With direct upload the
- * issued command carries the scan token as `-e AMP_SCAN_TOKEN=<token>`:
- * hidden behind dots for the page, and real only when `revealToken` is set,
- * for the copy button (so the shown and the copied command differ only in
- * the token). An issued scan without a token passes a bare `-e AMP_SCAN_TOKEN`,
- * and the command asks for it. Without direct upload the command has no Agent
- * Manager address or token lines at all. When the issued address is a
- * `.localhost` name, the command also maps it to the Docker host
- * (`--add-host`), so the upload reaches a local install.
+ * address and image are placeholders. With direct upload the
+ * issued command never holds the scan token: it passes a bare
+ * `-e AMP_SCAN_TOKEN`, and the scan asks for the token with hidden input. The
+ * page offers the token in a field of its own, to paste at that prompt. Without direct
+ * upload the command has no Agent Manager address or token lines at all. When
+ * the issued address is a `.localhost` name, the command also maps it to the
+ * Docker host (`--add-host`), so the upload reaches a local install.
  */
 export function buildScanCommand(
   spec: Pick<ShadowProviderSpec, "provider" | "endpoints">,
   input: ScanCommandInput,
   options: ScanCommandOptions,
   issued?: IssuedScan,
-  revealToken = false,
 ): string {
   const s = input.settings ?? {};
   const org = text(s.organization);
@@ -128,11 +127,9 @@ export function buildScanCommand(
   if (s.readCiFiles === true) lines.push("--read-ci");
   if (url) lines.push(`--github-api-url ${shellQuote(url)}`);
   if (options.aiReview) lines.push("--ai-review");
-  let token = "-e AMP_SCAN_TOKEN=<scan-token>";
-  if (issued) {
-    if (!issued.token) token = "-e AMP_SCAN_TOKEN";
-    else token = `-e AMP_SCAN_TOKEN=${revealToken ? shellQuote(issued.token) : MASKED_TOKEN}`;
-  }
+  // The bare variable, before and after the scan is issued: the scan asks for
+  // the token, so it is never part of the command.
+  const token = "-e AMP_SCAN_TOKEN";
   const localHost = issued ? localHostToMap(issued.ampUrl) : "";
   const upload = options.directUpload
     ? [
