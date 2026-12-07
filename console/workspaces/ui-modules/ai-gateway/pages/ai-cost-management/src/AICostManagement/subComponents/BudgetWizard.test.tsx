@@ -790,3 +790,124 @@ describe("BudgetWizard second review round", () => {
     expect(screen.getAllByRole("option", { name: /finance/ })).toHaveLength(1);
   });
 });
+
+describe("BudgetWizard typed conditions when others are removed", () => {
+  const toLimit = () => {
+    renderWizard();
+    type("Name", "Removals");
+    next();
+    type("Amount", "50");
+  };
+  const extras = () =>
+    fireEvent.click(screen.getByText("Alerts and exemptions"));
+  const addExemption = (kind: string) => {
+    fireEvent.click(screen.getByText("Add exemption"));
+    fireEvent.click(screen.getByRole("menuitem", { name: kind }));
+  };
+  const exemption = (n: number) =>
+    screen.getByRole("combobox", { name: `Exemption ${n} expressions` });
+  const filter = (n: number) =>
+    screen.getByRole("combobox", { name: `Filter ${n} expressions` });
+  const change = (el: HTMLElement, value: string) =>
+    fireEvent.change(el, { target: { value } });
+  const enter = (el: HTMLElement, value: string) => {
+    change(el, value);
+    fireEvent.keyDown(el, { key: "Enter" });
+  };
+  const removeChip = (label: string) =>
+    fireEvent.click(
+      within(screen.getByRole("button", { name: label })).getByTestId(
+        "CancelIcon",
+      ),
+    );
+  const create = () =>
+    fireEvent.click(screen.getByRole("button", { name: "Create budget" }));
+  const tooLong = /at most 1024 characters\./;
+
+  it("keeps the reason a typed condition is refused for when another condition of the row is removed", () => {
+    toLimit();
+    extras();
+    addExemption("Custom attribute");
+    enter(exemption(1), "request.Path == '/a'");
+    change(exemption(1), "x".repeat(1100));
+    fireEvent.blur(exemption(1));
+    expect(screen.getByText(tooLong)).toBeInTheDocument();
+
+    removeChip("request.Path == '/a'");
+
+    expect(screen.getByText(tooLong)).toBeInTheDocument();
+    expect(exemption(1)).toHaveAttribute("aria-invalid", "true");
+    create();
+    expect(hoisted.create).not.toHaveBeenCalled();
+    expect(exemption(1)).toHaveFocus();
+    expect(exemption(1)).toHaveValue("x".repeat(1100));
+  });
+
+  it("drops the reason, and adds the text, when removing a condition makes it fit", () => {
+    toLimit();
+    fireEvent.click(screen.getByText("Add filter"));
+    openSelect("Filter 1 type");
+    fireEvent.click(screen.getByRole("option", { name: "Custom attribute" }));
+    enter(filter(1), "a".repeat(600));
+    change(filter(1), "b".repeat(600));
+    fireEvent.blur(filter(1));
+    expect(screen.getByText(/together/)).toBeInTheDocument();
+
+    removeChip("a".repeat(600));
+
+    expect(screen.queryByText(/together/)).not.toBeInTheDocument();
+    create();
+    expect(hoisted.create).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(hoisted.create.mock.calls[0][0].body.spec.filters)).toContain(
+      "b".repeat(600),
+    );
+  });
+
+  it("keeps what is typed in the other exemption rows when one is removed", () => {
+    toLimit();
+    extras();
+    addExemption("Team");
+    addExemption("User");
+    addExemption("Custom attribute");
+    change(exemption(1), "request.Path == '/a'");
+    change(exemption(3), "request.Path == '/c'");
+
+    fireEvent.click(screen.getByRole("button", { name: "Remove exemption 2" }));
+
+    expect(exemption(1)).toHaveValue("request.Path == '/a'");
+    expect(exemption(2)).toHaveValue("request.Path == '/c'");
+  });
+
+  it("keeps what is typed in the other filter rows when one is removed", () => {
+    toLimit();
+    for (const [n, kind] of [[1, "Team"], [2, "User"], [3, "Custom attribute"]] as const) {
+      fireEvent.click(screen.getByText("Add filter"));
+      openSelect(`Filter ${n} type`);
+      fireEvent.click(screen.getByRole("option", { name: kind }));
+    }
+    change(filter(1), "request.Path == '/a'");
+    change(filter(3), "request.Path == '/c'");
+
+    fireEvent.click(screen.getByRole("button", { name: "Remove filter 2" }));
+
+    expect(filter(1)).toHaveValue("request.Path == '/a'");
+    expect(filter(2)).toHaveValue("request.Path == '/c'");
+  });
+
+  it("saves the text of the row that stays and not the text of the row that went", () => {
+    toLimit();
+    extras();
+    addExemption("Team");
+    addExemption("User");
+    change(exemption(1), "request.Path == '/a'");
+    change(exemption(2), "request.Path == '/b'");
+
+    fireEvent.click(screen.getByRole("button", { name: "Remove exemption 2" }));
+    create();
+
+    expect(hoisted.create).toHaveBeenCalledTimes(1);
+    const sent = JSON.stringify(hoisted.create.mock.calls[0][0].body.spec.exemptions);
+    expect(sent).toContain("/a'");
+    expect(sent).not.toContain("/b'");
+  });
+});
