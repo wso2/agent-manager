@@ -89,6 +89,12 @@ type OpenChoreoClient interface {
 	// across WSO2 Cloud products, so a project can also hold components another product
 	// created; those are deliberately left out (see isAgentComponentType).
 	ListComponents(ctx context.Context, ouID, projectName string) ([]*models.AgentResponse, error)
+	// ListAgentDeploymentStates returns the release bindings of the named agents, each as one
+	// agent's status and last deploy time in one environment. Bindings of other components in
+	// the namespace (another product's, in a shared project) are not read. It reads the bindings only:
+	// unlike GetDeployments it does not fetch each binding's runtime state, so an agent
+	// whose binding is Ready but whose pods never became ready is reported active.
+	ListAgentDeploymentStates(ctx context.Context, ouID string, agentNames []string) ([]models.AgentDeploymentState, error)
 	// CountProjectComponents counts every component in the project, including those other
 	// products created. Emptiness checks must use this rather than ListComponents, which
 	// would report a project still holding another product's components as empty.
@@ -109,7 +115,7 @@ type OpenChoreoClient interface {
 	SetReleaseBindingSecretSyncRevision(ctx context.Context, ouID, componentName, envName, revision string) error
 	ComponentTypeDeclaresEnvironmentConfig(ctx context.Context, ouID, componentName, field string) (bool, error)
 	IsSecretSyncRevisionApplied(ctx context.Context, ouID, componentName, envName, revision string) (bool, error)
-	SyncEditedWorkloadSecrets(ctx context.Context, ouID, componentName, envName, secretRefName string, editedKeys []string) error
+	SyncEditedWorkloadSecrets(ctx context.Context, ouID, componentName, envName string, editedKeys []string) error
 	ReplaceReleaseBindingEnvVars(ctx context.Context, ouID, projectName, componentName, envName string, keysToRemove []string, envVarsToAdd []EnvVar) error
 	RemoveWorkloadEnvVars(ctx context.Context, ouID, componentName string, envVarKeys []string) error
 	GetComponentEndpoints(ctx context.Context, ouID, projectName, componentName, environment string) (map[string]models.EndpointsResponse, error)

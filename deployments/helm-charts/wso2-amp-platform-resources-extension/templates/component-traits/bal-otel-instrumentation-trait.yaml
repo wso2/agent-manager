@@ -58,6 +58,15 @@ spec:
                 tracingEnabled=true
                 tracingProvider="amp"
                 EOF
+            # PodSecurity "restricted" checks every container, init containers
+            # included, so these must be set here and not only on the main one.
+            securityContext:
+              allowPrivilegeEscalation: false
+              capabilities:
+                drop:
+                  - ALL
+              seccompProfile:
+                type: RuntimeDefault
             volumeMounts:
               - name: bal-instrumentation-config
                 mountPath: /amp-instrumentation

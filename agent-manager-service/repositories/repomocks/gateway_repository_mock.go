@@ -6,6 +6,7 @@ package repomocks
 import (
 	"context"
 	"sync"
+	"time"
 
 	"github.com/wso2/agent-manager/agent-manager-service/models"
 	"github.com/wso2/agent-manager/agent-manager-service/repositories"
@@ -23,9 +24,6 @@ import (
 //			},
 //			AcquireGatewayLockFunc: func(tx *gorm.DB, gatewayID string) error {
 //				panic("mock out the AcquireGatewayLock method")
-//			},
-//			CountActiveTokensFunc: func(gatewayId string) (int, error) {
-//				panic("mock out the CountActiveTokens method")
 //			},
 //			CountFailureSummaryAllOrgsFunc: func(ctx context.Context, window repositories.GatewayFailureWindow) (repositories.GatewayFailureCounts, error) {
 //				panic("mock out the CountFailureSummaryAllOrgs method")
@@ -45,8 +43,8 @@ import (
 //			CreateEnvironmentMappingTxFunc: func(tx *gorm.DB, mapping *models.GatewayEnvironmentMapping) error {
 //				panic("mock out the CreateEnvironmentMappingTx method")
 //			},
-//			CreateTokenFunc: func(token *models.GatewayToken) error {
-//				panic("mock out the CreateToken method")
+//			CreateTokenWithinLimitFunc: func(token *models.GatewayToken, maxActive int) error {
+//				panic("mock out the CreateTokenWithinLimit method")
 //			},
 //			CreateTxFunc: func(tx *gorm.DB, gateway *models.Gateway) error {
 //				panic("mock out the CreateTx method")
@@ -117,14 +115,17 @@ import (
 //			ListWithFiltersCtxFunc: func(ctx context.Context, filters repositories.GatewayFilterOptions) ([]*models.Gateway, error) {
 //				panic("mock out the ListWithFiltersCtx method")
 //			},
+//			MarkConnectedFunc: func(ctx context.Context, gatewayID string, activatedAt time.Time) error {
+//				panic("mock out the MarkConnected method")
+//			},
+//			MarkDisconnectedFunc: func(ctx context.Context, gatewayID string, activatedAt time.Time) (bool, error) {
+//				panic("mock out the MarkDisconnected method")
+//			},
 //			RevokeTokenFunc: func(tokenId string) error {
 //				panic("mock out the RevokeToken method")
 //			},
 //			TransactionFunc: func(fn func(tx *gorm.DB) error) error {
 //				panic("mock out the Transaction method")
-//			},
-//			UpdateActiveStatusFunc: func(gatewayId string, isActive bool) error {
-//				panic("mock out the UpdateActiveStatus method")
 //			},
 //			UpdateGatewayFunc: func(gateway *models.Gateway) error {
 //				panic("mock out the UpdateGateway method")
@@ -148,9 +149,6 @@ type GatewayRepositoryMock struct {
 	// AcquireGatewayLockFunc mocks the AcquireGatewayLock method.
 	AcquireGatewayLockFunc func(tx *gorm.DB, gatewayID string) error
 
-	// CountActiveTokensFunc mocks the CountActiveTokens method.
-	CountActiveTokensFunc func(gatewayId string) (int, error)
-
 	// CountFailureSummaryAllOrgsFunc mocks the CountFailureSummaryAllOrgs method.
 	CountFailureSummaryAllOrgsFunc func(ctx context.Context, window repositories.GatewayFailureWindow) (repositories.GatewayFailureCounts, error)
 
@@ -169,8 +167,8 @@ type GatewayRepositoryMock struct {
 	// CreateEnvironmentMappingTxFunc mocks the CreateEnvironmentMappingTx method.
 	CreateEnvironmentMappingTxFunc func(tx *gorm.DB, mapping *models.GatewayEnvironmentMapping) error
 
-	// CreateTokenFunc mocks the CreateToken method.
-	CreateTokenFunc func(token *models.GatewayToken) error
+	// CreateTokenWithinLimitFunc mocks the CreateTokenWithinLimit method.
+	CreateTokenWithinLimitFunc func(token *models.GatewayToken, maxActive int) error
 
 	// CreateTxFunc mocks the CreateTx method.
 	CreateTxFunc func(tx *gorm.DB, gateway *models.Gateway) error
@@ -241,14 +239,17 @@ type GatewayRepositoryMock struct {
 	// ListWithFiltersCtxFunc mocks the ListWithFiltersCtx method.
 	ListWithFiltersCtxFunc func(ctx context.Context, filters repositories.GatewayFilterOptions) ([]*models.Gateway, error)
 
+	// MarkConnectedFunc mocks the MarkConnected method.
+	MarkConnectedFunc func(ctx context.Context, gatewayID string, activatedAt time.Time) error
+
+	// MarkDisconnectedFunc mocks the MarkDisconnected method.
+	MarkDisconnectedFunc func(ctx context.Context, gatewayID string, activatedAt time.Time) (bool, error)
+
 	// RevokeTokenFunc mocks the RevokeToken method.
 	RevokeTokenFunc func(tokenId string) error
 
 	// TransactionFunc mocks the Transaction method.
 	TransactionFunc func(fn func(tx *gorm.DB) error) error
-
-	// UpdateActiveStatusFunc mocks the UpdateActiveStatus method.
-	UpdateActiveStatusFunc func(gatewayId string, isActive bool) error
 
 	// UpdateGatewayFunc mocks the UpdateGateway method.
 	UpdateGatewayFunc func(gateway *models.Gateway) error
@@ -274,11 +275,6 @@ type GatewayRepositoryMock struct {
 			Tx *gorm.DB
 			// GatewayID is the gatewayID argument value.
 			GatewayID string
-		}
-		// CountActiveTokens holds details about calls to the CountActiveTokens method.
-		CountActiveTokens []struct {
-			// GatewayId is the gatewayId argument value.
-			GatewayId string
 		}
 		// CountFailureSummaryAllOrgs holds details about calls to the CountFailureSummaryAllOrgs method.
 		CountFailureSummaryAllOrgs []struct {
@@ -316,10 +312,12 @@ type GatewayRepositoryMock struct {
 			// Mapping is the mapping argument value.
 			Mapping *models.GatewayEnvironmentMapping
 		}
-		// CreateToken holds details about calls to the CreateToken method.
-		CreateToken []struct {
+		// CreateTokenWithinLimit holds details about calls to the CreateTokenWithinLimit method.
+		CreateTokenWithinLimit []struct {
 			// Token is the token argument value.
 			Token *models.GatewayToken
+			// MaxActive is the maxActive argument value.
+			MaxActive int
 		}
 		// CreateTx holds details about calls to the CreateTx method.
 		CreateTx []struct {
@@ -458,6 +456,24 @@ type GatewayRepositoryMock struct {
 			// Filters is the filters argument value.
 			Filters repositories.GatewayFilterOptions
 		}
+		// MarkConnected holds details about calls to the MarkConnected method.
+		MarkConnected []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// GatewayID is the gatewayID argument value.
+			GatewayID string
+			// ActivatedAt is the activatedAt argument value.
+			ActivatedAt time.Time
+		}
+		// MarkDisconnected holds details about calls to the MarkDisconnected method.
+		MarkDisconnected []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// GatewayID is the gatewayID argument value.
+			GatewayID string
+			// ActivatedAt is the activatedAt argument value.
+			ActivatedAt time.Time
+		}
 		// RevokeToken holds details about calls to the RevokeToken method.
 		RevokeToken []struct {
 			// TokenId is the tokenId argument value.
@@ -467,13 +483,6 @@ type GatewayRepositoryMock struct {
 		Transaction []struct {
 			// Fn is the fn argument value.
 			Fn func(tx *gorm.DB) error
-		}
-		// UpdateActiveStatus holds details about calls to the UpdateActiveStatus method.
-		UpdateActiveStatus []struct {
-			// GatewayId is the gatewayId argument value.
-			GatewayId string
-			// IsActive is the isActive argument value.
-			IsActive bool
 		}
 		// UpdateGateway holds details about calls to the UpdateGateway method.
 		UpdateGateway []struct {
@@ -493,14 +502,13 @@ type GatewayRepositoryMock struct {
 	}
 	lockAcquireEnvironmentLock                   sync.RWMutex
 	lockAcquireGatewayLock                       sync.RWMutex
-	lockCountActiveTokens                        sync.RWMutex
 	lockCountFailureSummaryAllOrgs               sync.RWMutex
 	lockCountIngressCapableInEnvironment         sync.RWMutex
 	lockCountWithFilters                         sync.RWMutex
 	lockCreate                                   sync.RWMutex
 	lockCreateEnvironmentMapping                 sync.RWMutex
 	lockCreateEnvironmentMappingTx               sync.RWMutex
-	lockCreateToken                              sync.RWMutex
+	lockCreateTokenWithinLimit                   sync.RWMutex
 	lockCreateTx                                 sync.RWMutex
 	lockDelete                                   sync.RWMutex
 	lockDeleteEnvironmentMapping                 sync.RWMutex
@@ -524,9 +532,10 @@ type GatewayRepositoryMock struct {
 	lockListIdentityProvidersByOrg               sync.RWMutex
 	lockListWithFilters                          sync.RWMutex
 	lockListWithFiltersCtx                       sync.RWMutex
+	lockMarkConnected                            sync.RWMutex
+	lockMarkDisconnected                         sync.RWMutex
 	lockRevokeToken                              sync.RWMutex
 	lockTransaction                              sync.RWMutex
-	lockUpdateActiveStatus                       sync.RWMutex
 	lockUpdateGateway                            sync.RWMutex
 	lockUpsertIdentityProvider                   sync.RWMutex
 	lockWithTx                                   sync.RWMutex
@@ -601,38 +610,6 @@ func (mock *GatewayRepositoryMock) AcquireGatewayLockCalls() []struct {
 	mock.lockAcquireGatewayLock.RLock()
 	calls = mock.calls.AcquireGatewayLock
 	mock.lockAcquireGatewayLock.RUnlock()
-	return calls
-}
-
-// CountActiveTokens calls CountActiveTokensFunc.
-func (mock *GatewayRepositoryMock) CountActiveTokens(gatewayId string) (int, error) {
-	if mock.CountActiveTokensFunc == nil {
-		panic("GatewayRepositoryMock.CountActiveTokensFunc: method is nil but GatewayRepository.CountActiveTokens was just called")
-	}
-	callInfo := struct {
-		GatewayId string
-	}{
-		GatewayId: gatewayId,
-	}
-	mock.lockCountActiveTokens.Lock()
-	mock.calls.CountActiveTokens = append(mock.calls.CountActiveTokens, callInfo)
-	mock.lockCountActiveTokens.Unlock()
-	return mock.CountActiveTokensFunc(gatewayId)
-}
-
-// CountActiveTokensCalls gets all the calls that were made to CountActiveTokens.
-// Check the length with:
-//
-//	len(mockedGatewayRepository.CountActiveTokensCalls())
-func (mock *GatewayRepositoryMock) CountActiveTokensCalls() []struct {
-	GatewayId string
-} {
-	var calls []struct {
-		GatewayId string
-	}
-	mock.lockCountActiveTokens.RLock()
-	calls = mock.calls.CountActiveTokens
-	mock.lockCountActiveTokens.RUnlock()
 	return calls
 }
 
@@ -840,35 +817,39 @@ func (mock *GatewayRepositoryMock) CreateEnvironmentMappingTxCalls() []struct {
 	return calls
 }
 
-// CreateToken calls CreateTokenFunc.
-func (mock *GatewayRepositoryMock) CreateToken(token *models.GatewayToken) error {
-	if mock.CreateTokenFunc == nil {
-		panic("GatewayRepositoryMock.CreateTokenFunc: method is nil but GatewayRepository.CreateToken was just called")
+// CreateTokenWithinLimit calls CreateTokenWithinLimitFunc.
+func (mock *GatewayRepositoryMock) CreateTokenWithinLimit(token *models.GatewayToken, maxActive int) error {
+	if mock.CreateTokenWithinLimitFunc == nil {
+		panic("GatewayRepositoryMock.CreateTokenWithinLimitFunc: method is nil but GatewayRepository.CreateTokenWithinLimit was just called")
 	}
 	callInfo := struct {
-		Token *models.GatewayToken
+		Token     *models.GatewayToken
+		MaxActive int
 	}{
-		Token: token,
+		Token:     token,
+		MaxActive: maxActive,
 	}
-	mock.lockCreateToken.Lock()
-	mock.calls.CreateToken = append(mock.calls.CreateToken, callInfo)
-	mock.lockCreateToken.Unlock()
-	return mock.CreateTokenFunc(token)
+	mock.lockCreateTokenWithinLimit.Lock()
+	mock.calls.CreateTokenWithinLimit = append(mock.calls.CreateTokenWithinLimit, callInfo)
+	mock.lockCreateTokenWithinLimit.Unlock()
+	return mock.CreateTokenWithinLimitFunc(token, maxActive)
 }
 
-// CreateTokenCalls gets all the calls that were made to CreateToken.
+// CreateTokenWithinLimitCalls gets all the calls that were made to CreateTokenWithinLimit.
 // Check the length with:
 //
-//	len(mockedGatewayRepository.CreateTokenCalls())
-func (mock *GatewayRepositoryMock) CreateTokenCalls() []struct {
-	Token *models.GatewayToken
+//	len(mockedGatewayRepository.CreateTokenWithinLimitCalls())
+func (mock *GatewayRepositoryMock) CreateTokenWithinLimitCalls() []struct {
+	Token     *models.GatewayToken
+	MaxActive int
 } {
 	var calls []struct {
-		Token *models.GatewayToken
+		Token     *models.GatewayToken
+		MaxActive int
 	}
-	mock.lockCreateToken.RLock()
-	calls = mock.calls.CreateToken
-	mock.lockCreateToken.RUnlock()
+	mock.lockCreateTokenWithinLimit.RLock()
+	calls = mock.calls.CreateTokenWithinLimit
+	mock.lockCreateTokenWithinLimit.RUnlock()
 	return calls
 }
 
@@ -1651,6 +1632,86 @@ func (mock *GatewayRepositoryMock) ListWithFiltersCtxCalls() []struct {
 	return calls
 }
 
+// MarkConnected calls MarkConnectedFunc.
+func (mock *GatewayRepositoryMock) MarkConnected(ctx context.Context, gatewayID string, activatedAt time.Time) error {
+	if mock.MarkConnectedFunc == nil {
+		panic("GatewayRepositoryMock.MarkConnectedFunc: method is nil but GatewayRepository.MarkConnected was just called")
+	}
+	callInfo := struct {
+		Ctx         context.Context
+		GatewayID   string
+		ActivatedAt time.Time
+	}{
+		Ctx:         ctx,
+		GatewayID:   gatewayID,
+		ActivatedAt: activatedAt,
+	}
+	mock.lockMarkConnected.Lock()
+	mock.calls.MarkConnected = append(mock.calls.MarkConnected, callInfo)
+	mock.lockMarkConnected.Unlock()
+	return mock.MarkConnectedFunc(ctx, gatewayID, activatedAt)
+}
+
+// MarkConnectedCalls gets all the calls that were made to MarkConnected.
+// Check the length with:
+//
+//	len(mockedGatewayRepository.MarkConnectedCalls())
+func (mock *GatewayRepositoryMock) MarkConnectedCalls() []struct {
+	Ctx         context.Context
+	GatewayID   string
+	ActivatedAt time.Time
+} {
+	var calls []struct {
+		Ctx         context.Context
+		GatewayID   string
+		ActivatedAt time.Time
+	}
+	mock.lockMarkConnected.RLock()
+	calls = mock.calls.MarkConnected
+	mock.lockMarkConnected.RUnlock()
+	return calls
+}
+
+// MarkDisconnected calls MarkDisconnectedFunc.
+func (mock *GatewayRepositoryMock) MarkDisconnected(ctx context.Context, gatewayID string, activatedAt time.Time) (bool, error) {
+	if mock.MarkDisconnectedFunc == nil {
+		panic("GatewayRepositoryMock.MarkDisconnectedFunc: method is nil but GatewayRepository.MarkDisconnected was just called")
+	}
+	callInfo := struct {
+		Ctx         context.Context
+		GatewayID   string
+		ActivatedAt time.Time
+	}{
+		Ctx:         ctx,
+		GatewayID:   gatewayID,
+		ActivatedAt: activatedAt,
+	}
+	mock.lockMarkDisconnected.Lock()
+	mock.calls.MarkDisconnected = append(mock.calls.MarkDisconnected, callInfo)
+	mock.lockMarkDisconnected.Unlock()
+	return mock.MarkDisconnectedFunc(ctx, gatewayID, activatedAt)
+}
+
+// MarkDisconnectedCalls gets all the calls that were made to MarkDisconnected.
+// Check the length with:
+//
+//	len(mockedGatewayRepository.MarkDisconnectedCalls())
+func (mock *GatewayRepositoryMock) MarkDisconnectedCalls() []struct {
+	Ctx         context.Context
+	GatewayID   string
+	ActivatedAt time.Time
+} {
+	var calls []struct {
+		Ctx         context.Context
+		GatewayID   string
+		ActivatedAt time.Time
+	}
+	mock.lockMarkDisconnected.RLock()
+	calls = mock.calls.MarkDisconnected
+	mock.lockMarkDisconnected.RUnlock()
+	return calls
+}
+
 // RevokeToken calls RevokeTokenFunc.
 func (mock *GatewayRepositoryMock) RevokeToken(tokenId string) error {
 	if mock.RevokeTokenFunc == nil {
@@ -1712,42 +1773,6 @@ func (mock *GatewayRepositoryMock) TransactionCalls() []struct {
 	mock.lockTransaction.RLock()
 	calls = mock.calls.Transaction
 	mock.lockTransaction.RUnlock()
-	return calls
-}
-
-// UpdateActiveStatus calls UpdateActiveStatusFunc.
-func (mock *GatewayRepositoryMock) UpdateActiveStatus(gatewayId string, isActive bool) error {
-	if mock.UpdateActiveStatusFunc == nil {
-		panic("GatewayRepositoryMock.UpdateActiveStatusFunc: method is nil but GatewayRepository.UpdateActiveStatus was just called")
-	}
-	callInfo := struct {
-		GatewayId string
-		IsActive  bool
-	}{
-		GatewayId: gatewayId,
-		IsActive:  isActive,
-	}
-	mock.lockUpdateActiveStatus.Lock()
-	mock.calls.UpdateActiveStatus = append(mock.calls.UpdateActiveStatus, callInfo)
-	mock.lockUpdateActiveStatus.Unlock()
-	return mock.UpdateActiveStatusFunc(gatewayId, isActive)
-}
-
-// UpdateActiveStatusCalls gets all the calls that were made to UpdateActiveStatus.
-// Check the length with:
-//
-//	len(mockedGatewayRepository.UpdateActiveStatusCalls())
-func (mock *GatewayRepositoryMock) UpdateActiveStatusCalls() []struct {
-	GatewayId string
-	IsActive  bool
-} {
-	var calls []struct {
-		GatewayId string
-		IsActive  bool
-	}
-	mock.lockUpdateActiveStatus.RLock()
-	calls = mock.calls.UpdateActiveStatus
-	mock.lockUpdateActiveStatus.RUnlock()
 	return calls
 }
 

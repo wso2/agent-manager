@@ -252,6 +252,7 @@ class EvaluatorScore:
     # Contexts — None when not applicable
     span_context: Optional[SpanContext] = None  # None = trace-level evaluation
     task_context: Optional[TaskContext] = None  # None = monitoring run (not experiment)
+    trace_ineligible: bool = False  # The framework skipped the entire trace before invoking the evaluator
 
     @classmethod
     def from_eval_result(

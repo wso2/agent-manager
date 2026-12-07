@@ -100,11 +100,14 @@ func (c *gatewayInternalController) FetchDeploymentBatch(w http.ResponseWriter, 
 		http.Error(w, "Failed to fetch deployments", http.StatusInternalServerError)
 		return
 	}
-	archive, err := utils.CreateBatchDeploymentTarGz(batch)
+	archive, skipped, err := utils.CreateBatchDeploymentTarGz(batch)
 	if err != nil {
 		log.Error("Failed to package gateway deployments", "gatewayID", identity.ID, "error", err)
 		http.Error(w, "Failed to package deployments", http.StatusInternalServerError)
 		return
+	}
+	if len(skipped) > 0 {
+		log.Warn("Left out deployments whose ids are not safe archive paths", "gatewayID", identity.ID, "deploymentIDs", skipped)
 	}
 
 	w.Header().Set("Content-Type", tarGzipMediaType)

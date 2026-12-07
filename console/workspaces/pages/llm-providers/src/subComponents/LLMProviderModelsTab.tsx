@@ -420,7 +420,7 @@ export function LLMProviderModelsTab({
                     onClick={() => setDrawerOpen(true)}
                     disabled={isSaving}
                   >
-                    Add Model Provider
+                    Add model provider
                   </Button>
                 }
               />
@@ -482,7 +482,7 @@ export function LLMProviderModelsTab({
                     disabled={atMaxProviders || isSaving}
                     fullWidth
                   >
-                    Add Model Provider
+                    Add model provider
                   </Button>
                 </span>
               </Tooltip>
@@ -621,7 +621,7 @@ export function LLMProviderModelsTab({
           </Stack>
         </DrawerPanel.Body>
 
-        <DrawerPanel.Footer>
+        <DrawerPanel.Footer sx={{ justifyContent: "flex-start" }}>
           <Button
             onClick={() => {
               setDrawerOpen(false);

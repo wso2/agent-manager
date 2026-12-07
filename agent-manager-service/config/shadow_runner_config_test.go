@@ -1,0 +1,319 @@
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
+//
+// Choreo Labs licenses this file to you under the Apache License,
+// Version 2.0 (the "License"); you may not use this file except
+// in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing,
+// software distributed under the License is distributed on an
+// "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+// KIND, either express or implied.  See the License for the
+// specific language governing permissions and limitations
+// under the License.
+
+package config
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestValidateShadowRunnerConfig(t *testing.T) {
+	tests := []struct {
+		name        string
+		runner      ShadowRunnerConfig
+		audience    []string
+		errContains string
+	}{
+		{name: "an image and no resource is valid", runner: ShadowRunnerConfig{Image: "img"}},
+		{
+			name:     "a resource the audience admits is valid",
+			runner:   ShadowRunnerConfig{Image: "img", Resource: "urn:wso2:cloud"},
+			audience: []string{"urn:wso2:cloud"},
+		},
+		{
+			name:        "a relative resource is refused",
+			runner:      ShadowRunnerConfig{Image: "img", Resource: "cloud"},
+			audience:    []string{"cloud"},
+			errContains: "absolute URI",
+		},
+		{
+			name:        "a resource the audience does not admit is refused",
+			runner:      ShadowRunnerConfig{Image: "img", Resource: "urn:wso2:cloud"},
+			audience:    []string{"amp-api-client"},
+			errContains: "KEY_MANAGER_AUDIENCE",
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := Config{ShadowRunner: tc.runner, KeyManagerConfigurations: KeyManagerConfigurations{Audience: tc.audience}}
+			r := &configReader{}
+			validateShadowRunnerConfig(&cfg, r)
+			if tc.errContains == "" {
+				if len(r.errors) != 0 {
+					t.Fatalf("expected no errors, got %v", r.errors)
+				}
+				return
+			}
+			if len(r.errors) != 1 || !strings.Contains(r.errors[0].Error(), tc.errContains) {
+				t.Fatalf("expected one error containing %q, got %v", tc.errContains, r.errors)
+			}
+		})
+	}
+}
+
+// A scan client that is unset, the service's own client, or not admitted by
+// KEY_MANAGER_AUDIENCE never stops the service: scan commands stay off with
+// the reason (see services.NewShadowScanRunner).
+func TestValidateShadowRunnerConfig_ScanClientNeverFailsStartup(t *testing.T) {
+	for name, runner := range map[string]ShadowRunnerConfig{
+		"no scan client":            {Enabled: true, Image: "img"},
+		"scan client is IDP client": {Enabled: true, Image: "img", ClientID: "amp-api-client", ClientSecret: "s"},
+		"audience does not admit":   {Enabled: true, Image: "img", ClientID: "amp-shadow-scan-client", ClientSecret: "s"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			cfg := Config{
+				IDP:                      IDPConfig{ClientID: "amp-api-client"},
+				ShadowRunner:             runner,
+				KeyManagerConfigurations: KeyManagerConfigurations{Audience: []string{"amp-api-client"}},
+			}
+			r := &configReader{}
+			validateShadowRunnerConfig(&cfg, r)
+			if len(r.errors) != 0 {
+				t.Fatalf("expected no errors, got %v", r.errors)
+			}
+		})
+	}
+}
+
+func TestShadowRunnerClientConflicts(t *testing.T) {
+	const scanClient = "amp-shadow-scan-client"
+	tests := []struct {
+		name     string
+		runner   ShadowRunnerConfig
+		idp      string
+		audience []string
+		want     []string
+	}{
+		{
+			name:     "a scan client of its own the audience admits",
+			runner:   ShadowRunnerConfig{ClientID: scanClient},
+			idp:      "amp-api-client",
+			audience: []string{"amp-api-client", scanClient},
+		},
+		{
+			name:     "an audience prefix admits it",
+			runner:   ShadowRunnerConfig{ClientID: scanClient},
+			idp:      "amp-api-client",
+			audience: []string{"amp-shadow-*"},
+		},
+		{
+			name:     "no scan client is not a conflict",
+			idp:      "amp-api-client",
+			audience: []string{"amp-api-client"},
+		},
+		{
+			name:     "the service's own client",
+			runner:   ShadowRunnerConfig{ClientID: " amp-api-client "},
+			idp:      "amp-api-client",
+			audience: []string{"amp-api-client"},
+			want:     []string{"not IDP_CLIENT_ID"},
+		},
+		{
+			name:     "an audience that does not admit it",
+			runner:   ShadowRunnerConfig{ClientID: scanClient},
+			idp:      "amp-api-client",
+			audience: []string{"amp-api-client"},
+			want:     []string{"KEY_MANAGER_AUDIENCE must admit AMP_SHADOW_RUNNER_CLIENT_ID"},
+		},
+		{
+			name:     "a resource is the audience instead",
+			runner:   ShadowRunnerConfig{ClientID: scanClient, Resource: "urn:wso2:cloud"},
+			idp:      "amp-api-client",
+			audience: []string{"urn:wso2:cloud"},
+		},
+		{
+			name:     "a bare wildcard admits nothing",
+			runner:   ShadowRunnerConfig{ClientID: scanClient},
+			idp:      "amp-api-client",
+			audience: []string{"*", scanClient},
+			want:     []string{"KEY_MANAGER_AUDIENCE"},
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := Config{
+				IDP:                      IDPConfig{ClientID: tc.idp},
+				ShadowRunner:             tc.runner,
+				KeyManagerConfigurations: KeyManagerConfigurations{Audience: tc.audience},
+			}
+			got := cfg.ShadowRunnerClientConflicts()
+			if len(got) != len(tc.want) {
+				t.Fatalf("ShadowRunnerClientConflicts() = %q, want %d entries containing %q", got, len(tc.want), tc.want)
+			}
+			for i, w := range tc.want {
+				if !strings.Contains(got[i], w) {
+					t.Errorf("conflict %d = %q, want it to contain %q", i, got[i], w)
+				}
+			}
+		})
+	}
+}
+
+func TestShadowRunnerImage(t *testing.T) {
+	// Published builds get the runner's own version, never their own tag.
+	pinned := "ghcr.io/wso2/amp-agent-discovery-scanner:" + shadowRunnerVersion
+	tests := []struct {
+		name    string
+		env     string
+		version string
+		want    string
+	}{
+		{name: "the env wins, trimmed", env: " registry.example/r:1 ", version: "v1.1.0", want: "registry.example/r:1"},
+		{name: "the env wins on a source build", env: "amp-agent-discovery-scanner:dev", version: "dev", want: "amp-agent-discovery-scanner:dev"},
+		{name: "release", version: "v1.1.0", want: pinned},
+		{name: "release candidate", version: "v1.1.0-rc1", want: pinned},
+		{name: "calendar release", env: "   ", version: "v2026.11.0", want: pinned},
+		{name: "nightly", version: "0.0.0-dev-20261201", want: pinned},
+		{name: "nightly dry run", version: "0.0.0-dryrun-20261201-12345678", want: pinned},
+		{name: "dev build", version: "0.0.0-snapshot-20261201-f9f5fc0", want: pinned},
+		{name: "source build", version: "dev", want: ""},
+		{name: "no version", version: "", want: ""},
+		{name: "branch build", version: "main-abc1234", want: ""},
+		{name: "no v prefix", version: "1.2.3", want: ""},
+		{name: "two-part version", version: "v1.2", want: ""},
+		{name: "unknown 0.0.0 kind", version: "0.0.0-local-20261201", want: ""},
+		{name: "trailing text", version: "v1.2.3 latest", want: ""},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := shadowRunnerImage(tc.env, tc.version); got != tc.want {
+				t.Errorf("shadowRunnerImage(%q, %q) = %q, want %q", tc.env, tc.version, got, tc.want)
+			}
+		})
+	}
+}
+
+// The pinned version must be the one agent_discovery_scanner_image_release.yaml publishes,
+// or a published build names an image that does not exist.
+func TestShadowRunnerVersionMatchesReleaseConfig(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("..", "..", ".github", "release-config.json"))
+	if err != nil {
+		t.Fatalf("read release-config.json: %v", err)
+	}
+	var cfg struct {
+		ShadowRunner struct {
+			Version string `json:"version"`
+		} `json:"agent-discovery-scanner"`
+	}
+	if err := json.Unmarshal(data, &cfg); err != nil {
+		t.Fatalf("parse release-config.json: %v", err)
+	}
+	if cfg.ShadowRunner.Version != shadowRunnerVersion {
+		t.Errorf("shadowRunnerVersion = %q, but release-config.json \"agent-discovery-scanner\".version = %q; bump them together",
+			shadowRunnerVersion, cfg.ShadowRunner.Version)
+	}
+}
+
+func TestLoadEnvs_ShadowRunnerEnabled(t *testing.T) {
+	// loadEnvs replaces the package-level config; put it back afterwards.
+	prevConfig, prevWorkload := config, agentWorkloadConfig
+	t.Cleanup(func() { config, agentWorkloadConfig = prevConfig, prevWorkload })
+
+	for k, v := range map[string]string{
+		"OPEN_CHOREO_BASE_URL": "http://localhost/api/v1",
+		"DB_HOST":              "localhost",
+		"DB_USER":              "unit",
+		"DB_PASSWORD":          "unit",
+		"DB_NAME":              "unit",
+	} {
+		t.Setenv(k, v)
+	}
+	t.Setenv("AMP_SHADOW_RUNNER_ENABLED", "")
+	t.Setenv("AMP_SHADOW_RUNNER_CLIENT_ID", "")
+	t.Setenv("AMP_SHADOW_RUNNER_CLIENT_SECRET", "")
+	loadEnvs()
+	if config.ShadowRunner.Enabled {
+		t.Errorf("ShadowRunner.Enabled = true, want false by default")
+	}
+
+	t.Setenv("AMP_SHADOW_RUNNER_ENABLED", "true")
+	loadEnvs()
+	if !config.ShadowRunner.Enabled {
+		t.Errorf("ShadowRunner.Enabled = false, want true with AMP_SHADOW_RUNNER_ENABLED=true")
+	}
+	if config.ShadowRunner.ClientID != "" || config.ShadowRunner.ClientSecret != "" {
+		t.Errorf("the scan client has a default; want none, and no fallback to IDP_CLIENT_ID")
+	}
+
+	t.Setenv("AMP_SHADOW_RUNNER_CLIENT_ID", " amp-shadow-scan-client ")
+	t.Setenv("AMP_SHADOW_RUNNER_CLIENT_SECRET", "scan-secret")
+	loadEnvs()
+	if got := config.ShadowRunner.ClientID; got != "amp-shadow-scan-client" {
+		t.Errorf("ShadowRunner.ClientID = %q, want %q", got, "amp-shadow-scan-client")
+	}
+	if config.ShadowRunner.ClientSecret != "scan-secret" {
+		t.Errorf("ShadowRunner.ClientSecret was not read from AMP_SHADOW_RUNNER_CLIENT_SECRET")
+	}
+}
+
+func TestLoadEnvs_ShadowAgentsAllowPrivateEndpoints(t *testing.T) {
+	// loadEnvs replaces the package-level config; put it back afterwards.
+	prevConfig, prevWorkload := config, agentWorkloadConfig
+	t.Cleanup(func() { config, agentWorkloadConfig = prevConfig, prevWorkload })
+
+	for k, v := range map[string]string{
+		"OPEN_CHOREO_BASE_URL": "http://localhost/api/v1",
+		"DB_HOST":              "localhost",
+		"DB_USER":              "unit",
+		"DB_PASSWORD":          "unit",
+		"DB_NAME":              "unit",
+	} {
+		t.Setenv(k, v)
+	}
+	t.Setenv("SHADOW_AGENTS_ALLOW_PRIVATE_ENDPOINTS", "")
+	loadEnvs()
+	if config.ShadowAgentsAllowPrivateEndpoints {
+		t.Errorf("ShadowAgentsAllowPrivateEndpoints = true, want false by default")
+	}
+
+	t.Setenv("SHADOW_AGENTS_ALLOW_PRIVATE_ENDPOINTS", "true")
+	loadEnvs()
+	if !config.ShadowAgentsAllowPrivateEndpoints {
+		t.Errorf("ShadowAgentsAllowPrivateEndpoints = false, want true with SHADOW_AGENTS_ALLOW_PRIVATE_ENDPOINTS=true")
+	}
+}
+
+func TestLoadEnvs_ShadowRunnerOrgTokenEndpointEnabled(t *testing.T) {
+	// loadEnvs replaces the package-level config; put it back afterwards.
+	prevConfig, prevWorkload := config, agentWorkloadConfig
+	t.Cleanup(func() { config, agentWorkloadConfig = prevConfig, prevWorkload })
+
+	for k, v := range map[string]string{
+		"OPEN_CHOREO_BASE_URL": "http://localhost/api/v1",
+		"DB_HOST":              "localhost",
+		"DB_USER":              "unit",
+		"DB_PASSWORD":          "unit",
+		"DB_NAME":              "unit",
+	} {
+		t.Setenv(k, v)
+	}
+	t.Setenv("AMP_SHADOW_RUNNER_ORG_TOKEN_ENDPOINT_ENABLED", "")
+	loadEnvs()
+	if !config.ShadowRunner.OrgTokenEndpointEnabled {
+		t.Errorf("ShadowRunner.OrgTokenEndpointEnabled = false, want true by default")
+	}
+
+	t.Setenv("AMP_SHADOW_RUNNER_ORG_TOKEN_ENDPOINT_ENABLED", "false")
+	loadEnvs()
+	if config.ShadowRunner.OrgTokenEndpointEnabled {
+		t.Errorf("ShadowRunner.OrgTokenEndpointEnabled = true, " +
+			"want false with AMP_SHADOW_RUNNER_ORG_TOKEN_ENDPOINT_ENABLED=false")
+	}
+}

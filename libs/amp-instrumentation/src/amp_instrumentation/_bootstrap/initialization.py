@@ -85,6 +85,18 @@ def _get_required_env_var(var_name: str) -> str:
     return value.strip()
 
 
+def _trace_content_enabled() -> bool:
+    """
+    Whether to capture prompt/completion content (default: true). Either
+    AMP_TRACE_CONTENT or TRACELOOP_TRACE_CONTENT can opt out. As in Traceloop,
+    any value but "true" is off.
+    """
+    return all(
+        (os.getenv(var) or "true").lower() == "true"
+        for var in (env_vars.AMP_TRACE_CONTENT, env_vars.TRACELOOP_TRACE_CONTENT)
+    )
+
+
 def initialize_instrumentation() -> None:
     """
     Initialize instrumentation from environment variables.
@@ -104,16 +116,14 @@ def initialize_instrumentation() -> None:
             otel_endpoint = _get_required_env_var(env_vars.AMP_OTEL_ENDPOINT)
             api_key = _get_required_env_var(env_vars.AMP_AGENT_API_KEY)
 
-            # Get trace content setting (default: true)
-            trace_content = os.getenv(env_vars.AMP_TRACE_CONTENT, "true")
-
             # Get optional agent version
             agent_version = os.getenv(env_vars.AMP_AGENT_VERSION)
 
-            # Set Traceloop environment variables
-            os.environ[env_vars.TRACELOOP_TRACE_CONTENT] = trace_content
-            os.environ[env_vars.TRACELOOP_METRICS_ENABLED] = "false"
-            os.environ[env_vars.OTEL_EXPORTER_OTLP_INSECURE] = "true"
+            # These are process-global, so keep what the application already set.
+            os.environ[env_vars.TRACELOOP_TRACE_CONTENT] = (
+                "true" if _trace_content_enabled() else "false"
+            )
+            os.environ.setdefault(env_vars.TRACELOOP_METRICS_ENABLED, "false")
 
             # Import and initialize Traceloop
             from traceloop.sdk import Traceloop

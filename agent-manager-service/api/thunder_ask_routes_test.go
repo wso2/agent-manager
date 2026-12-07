@@ -104,21 +104,35 @@ func TestThunderAskRoute_FailsClosedOnServiceError(t *testing.T) {
 	}
 }
 
-func TestThunderAskRoute_NonThunderHostAlwaysAllowed(t *testing.T) {
-	// The gateway and deployed-agent wildcards are matched and allowed in
-	// Caddy itself before ever reaching here (see caddyfile()) — this route
-	// must never touch the handle registry for hostnames outside the
-	// env-Thunder base domain.
-	svc := &stubThunderAskEnvironmentService{}
+func TestThunderAskRoute_NonHandleHostsForbidden(t *testing.T) {
+	// Caddy answers the gateway, agent and fixed hosts itself (see
+	// caddyfile()), so anything else reaching here must not be approved.
+	for _, domain := range []string{"", "some-org.gateway.example.com", "amp.example.com", "other.example.org"} {
+		svc := &stubThunderAskEnvironmentService{registered: true}
+		mux := setupThunderAskMux(t, svc)
+
+		rec := askThunderRoute(mux, domain)
+
+		if rec.Code != http.StatusForbidden {
+			t.Errorf("domain %q: expected 403, got %d", domain, rec.Code)
+		}
+		if svc.calledWith != nil {
+			t.Errorf("domain %q: expected the handle registry not to be consulted, got %v", domain, *svc.calledWith)
+		}
+	}
+}
+
+func TestThunderAskRoute_NormalizesDomain(t *testing.T) {
+	svc := &stubThunderAskEnvironmentService{registered: true}
 	mux := setupThunderAskMux(t, svc)
 
-	rec := askThunderRoute(mux, "some-org.gateway.example.com")
+	rec := askThunderRoute(mux, "ABCD1234.AMP.Example.com.")
 
 	if rec.Code != http.StatusOK {
-		t.Errorf("expected 200 for a non-Thunder host, got %d", rec.Code)
+		t.Errorf("expected 200 for a registered handle in another case, got %d", rec.Code)
 	}
-	if svc.calledWith != nil {
-		t.Errorf("expected the handle registry not to be consulted, got %v", svc.calledWith)
+	if svc.calledWith == nil || *svc.calledWith != "abcd1234" {
+		t.Errorf("expected the lowercased label to be checked, got %v", svc.calledWith)
 	}
 }
 

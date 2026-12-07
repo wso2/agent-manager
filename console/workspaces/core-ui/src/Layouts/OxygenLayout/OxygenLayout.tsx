@@ -21,6 +21,7 @@ import {
   AppShell,
   Header,
   Footer,
+  PageContent,
   ColorSchemeToggle,
   UserMenu,
 } from "@wso2/oxygen-ui";
@@ -32,8 +33,10 @@ import { Logo, useExternalComponentModules } from "@agent-management-platform/vi
 import { globalConfig, absoluteRouteMap } from "@agent-management-platform/types";
 import { LeftNavigation, combineNavItems, flattenWithChildren } from "./LeftNavigation";
 import { useNavigationItems } from "./navigationItems";
+import { NavEntriesProvider } from "./navigation/useNavEntries";
 import { TopNavigation } from "./TopNavigation";
-import { orgRouteId, useGetUserProfile, useListOrganizations } from "@agent-management-platform/api-client";
+import { useFooterLinkModules } from "./useFooterLinkModules";
+import { ConsoleAction, orgRouteId, useGetUserProfile, useListOrganizations, useTrack } from "@agent-management-platform/api-client";
 import { MountPoints } from "../../types";
 import { useFeatureFlag } from "@agent-management-platform/feature-management";
 
@@ -46,11 +49,21 @@ function getUserAvatarInitials(fullName: string): string {
   return (initials || "U").toUpperCase();
 }
 
+// The menu, top bar and routed pages share one set of menu entries.
 export function OxygenLayout() {
+  return (
+    <NavEntriesProvider>
+      <OxygenLayoutContent />
+    </NavEntriesProvider>
+  );
+}
+
+function OxygenLayoutContent() {
   const [collapsed, setCollapsed] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const { userInfo, logout } = useAuthHooks();
   const navigate = useNavigate();
+  const { track } = useTrack();
   const { orgId } = useParams();
   const profileManagementEnabled = useFeatureFlag("enableProfileManagement");
   const { data: userProfile } = useGetUserProfile({
@@ -65,10 +78,7 @@ export function OxygenLayout() {
     useExternalComponentModules(MountPoints.TopStartPanel);
   const externalTopLeftComponentModules =
     useExternalComponentModules(MountPoints.TopLeftPanel);
-  const externalBottomLeftComponentModules =
-    useExternalComponentModules(MountPoints.BottomLeftPanel);
-  const externalBottomRightComponentModules =
-    useExternalComponentModules(MountPoints.BottomRightPanel);
+  const { links: externalFooterLinks, sources: footerLinkSources } = useFooterLinkModules();
   const { data: organizations } = useListOrganizations();
   const homePath = useMemo(() => {
     return generatePath(absoluteRouteMap.children.org.path, {
@@ -125,7 +135,7 @@ export function OxygenLayout() {
                     ))}
                   </div>
                 ) : (
-                  <Logo width={192} />
+                  <Logo />
                 )}
               </Header.BrandLogo>
             </Header.Brand>
@@ -160,7 +170,7 @@ export function OxygenLayout() {
                 {orgId && profileManagementEnabled && (
                   <UserMenu.Item
                     icon={<Settings />}
-                    label="Profile Settings"
+                    label="Profile settings"
                     onClick={() => setProfileOpen(true)}
                   />
                 )}
@@ -173,7 +183,7 @@ export function OxygenLayout() {
         <AppShell.Sidebar>
           <LeftNavigation
             collapsed={collapsed}
-            onToggleCollapse={() => setCollapsed(!collapsed)}
+            onToggleCollapse={() => setCollapsed((prev) => !prev)}
             activeItem={activeItem}
             mainItems={mainItems}
             groupedItems={groupedItems}
@@ -181,56 +191,57 @@ export function OxygenLayout() {
         </AppShell.Sidebar>
 
         <AppShell.Main>
-          <Outlet />
+          {/* The footer follows the page: at the bottom of a short page, after a long one.
+              No padding here: each page lays out its own PageContent. */}
+          <PageContent
+            fullWidth
+            noPadding
+            footer={
+              <Footer variant="plain">
+                <Footer.Copyright>
+                  © {new Date().getFullYear()} Choreo Labs LLC.
+                </Footer.Copyright>
+                {
+                  // Plain array, not a Fragment: Footer's React.Children.toArray()
+                  // wouldn't unwrap it.
+                  globalConfig.ampVersion && [
+                    <Footer.Divider key="footer-divider" />,
+                    <Footer.Version key="footer-version">
+                      {`${globalConfig.ampVersion}`}
+                    </Footer.Version>,
+                  ]
+                }
+                {globalConfig.docsUrl && (
+                  <Footer.Link
+                    href={globalConfig.docsUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={() => track(ConsoleAction.DocsLinkClick, { doc_target: "getting-started" })}
+                  >
+                    Documentation
+                  </Footer.Link>
+                )}
+                {globalConfig.footerLinks?.supportUrl && (
+                  <Footer.Link href={globalConfig.footerLinks.supportUrl} target="_blank" rel="noopener noreferrer">Support</Footer.Link>
+                )}
+                {globalConfig.footerLinks?.termsOfUseUrl && (
+                  <Footer.Link href={globalConfig.footerLinks.termsOfUseUrl} target="_blank" rel="noopener noreferrer">Terms of Use</Footer.Link>
+                )}
+                {globalConfig.footerLinks?.privacyPolicyUrl && (
+                  <Footer.Link href={globalConfig.footerLinks.privacyPolicyUrl} target="_blank" rel="noopener noreferrer">Privacy Policy</Footer.Link>
+                )}
+                {externalFooterLinks}
+              </Footer>
+            }
+          >
+            <Outlet />
+          </PageContent>
         </AppShell.Main>
-
-        <AppShell.Footer>
-          <Footer>
-
-            <Footer.Copyright>
-              © {new Date().getFullYear()} WSO2 LLC.
-            </Footer.Copyright>
-            {
-              // Plain array, not a Fragment: Footer's React.Children.toArray() wouldn't unwrap it.
-              globalConfig.ampVersion && [
-                <Footer.Divider key="footer-divider" />,
-                <Footer.Version key="footer-version">
-                  {`${globalConfig.ampVersion}`}
-                </Footer.Version>,
-              ]
-            }
-            {
-              externalBottomLeftComponentModules?.map((module) => (
-                <div key={module.moduleName}>
-                  <module.component />
-                </div>
-              ))
-            }
-            {
-              externalBottomRightComponentModules?.map((module) => (
-                <div key={module.moduleName}>
-                  <module.component />
-                </div>
-              ))
-            }
-
-            {globalConfig.docsUrl && (
-              <Footer.Link href={globalConfig.docsUrl + "/get-started/what-is-amp/"} target="_blank" rel="noopener noreferrer">Documentation</Footer.Link>
-            )}
-            {globalConfig.footerLinks?.supportUrl && (
-              <Footer.Link href={globalConfig.footerLinks.supportUrl} target="_blank" rel="noopener noreferrer">Support</Footer.Link>
-            )}
-            {globalConfig.footerLinks?.termsOfUseUrl && (
-              <Footer.Link href={globalConfig.footerLinks.termsOfUseUrl} target="_blank" rel="noopener noreferrer">Terms of Use</Footer.Link>
-            )}
-            {globalConfig.footerLinks?.privacyPolicyUrl && (
-              <Footer.Link href={globalConfig.footerLinks.privacyPolicyUrl} target="_blank" rel="noopener noreferrer">Privacy Policy</Footer.Link>
-            )}
-          </Footer>
-        </AppShell.Footer>
       </AppShell>
 
       <ProfileDrawer open={profileOpen} onClose={() => setProfileOpen(false)} />
+      {/* Report the footer's extra links; mounted out here, as the footer would drop them. */}
+      {footerLinkSources}
     </>
   );
 }

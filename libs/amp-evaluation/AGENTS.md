@@ -41,6 +41,7 @@ def evaluate(trace: Trace) -> EvalResult:      # first-arg type → level
 - **First parameter type** sets the level: `Trace` → TRACE, `AgentTrace` → AGENT, `LLMSpan` → LLM.
 - A required `task: Task` param makes it **EXPERIMENT-only**; `task: Optional[Task] = None` makes it work in **both** modes.
 - LLM-as-judge evaluators implement `build_prompt()` instead of `evaluate()`, with the same level/mode detection. Tag them `["llm-judge", <aspect>]`.
+- Wrap every trace-derived value in a judge prompt with `fence_untrusted()`: it caps the length and marks the text as data, which the appended output instructions tell the judge never to obey.
 - Configurable knobs use the `Param` descriptor: `max_latency_ms: float = Param(default=5000, description="…")`.
 - Names **must be unique** (enforced in `runner.run()`).
 

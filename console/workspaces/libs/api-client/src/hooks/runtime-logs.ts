@@ -133,6 +133,11 @@ export function useAgentRuntimeLogs(
       !!bodyWithoutTime.environmentName &&
       (hasCustomRange || !!body.timeRange),
     refetchInterval,
+    // Each full fetch replaces the list (below), so a background refetch would throw
+    // away the pages loaded by scrolling. Only an explicit refetch (Refresh) or a
+    // changed query reloads it.
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
   });
 
   useEffect(() => {
@@ -144,10 +149,12 @@ export function useAgentRuntimeLogs(
 
   useEffect(() => {
     if (!queryResult.data?.logs) return;
-    // Only seed allLogs on first arrival to avoid overwriting incremental pages.
-    if (!allLogs.length) {
-      setAllLogs(queryResult.data.logs);
-    }
+    // Every full fetch (first load, Refresh, a refetch when the page opens from cache)
+    // replaces the list, so it shows what the request returned. Pages loaded by
+    // scrolling merge in through loadOlder/loadNewer and never change dataUpdatedAt.
+    setAllLogs(queryResult.data.logs);
+    setHasMoreOlder(true);
+    setHasMoreNewer(true);
     // Restore the range ref when React Query serves from cache without re-running
     // queryFn (which is where the ref is normally set after a live fetch).
     if (!lastFetchedRangeRef.current) {
@@ -157,7 +164,7 @@ export function useAgentRuntimeLogs(
     }
   }, [
     queryResult.data,
-    allLogs.length,
+    queryResult.dataUpdatedAt,
     hasCustomRange,
     body.startTime,
     body.endTime,
@@ -267,13 +274,18 @@ export function useAgentRuntimeLogs(
     return () => clearInterval(timer);
   }, [hasCustomRange, scopeParams, refetchInterval]);
 
+  // allLogs is seeded from the query in an effect, which runs after the render that
+  // first has the data; fall back to that page meanwhile, or that render (and every
+  // visit served from cache) shows the empty state for a frame before the logs.
+  const logs = allLogs.length > 0 ? allLogs : (queryResult.data?.logs ?? []);
+
   return {
     isLoading: queryResult.isLoading,
     isRefetching: queryResult.isRefetching,
     error: queryResult.error,
     refetch: queryResult.refetch,
     data: queryResult.data,
-    logs: allLogs,
+    logs,
     loadOlder,
     loadNewer,
     isLoadingOlder,

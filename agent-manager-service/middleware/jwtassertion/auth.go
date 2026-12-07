@@ -148,11 +148,14 @@ func PublisherClientAuthMiddleware() func(http.Handler) http.Handler {
 // obtained for one organization from the identity provider's organization token
 // endpoint with its own client (IDP_CLIENT_ID) and handed to that organization's
 // build. The token must have been issued to that client (client_id) and carry the
-// organization it was issued for (ouId); the organization is taken from the
-// token alone, so a build can act only for the organization its token names. A
-// token issued to any other client, without an organization, or naming the
-// platform admin organization (PLATFORM_ADMIN_OU_ID, which this service's own
-// token minted on the plain token endpoint carries) is refused.
+// organization it was issued for (ouId), and carry the build scope
+// (BuildTokenScope) and no other scope; the organization is taken from the token
+// alone, so a build can act only for the organization its token names. A token
+// issued to any other client, without an organization, or with any other scope
+// is refused. This service's own token, which carries the same client, never
+// carries the build scope alone (it is requested with "system" or with many
+// scopes), so it is never taken for a build token, not even for the platform
+// admin organization its client belongs to.
 // Must be applied after JWTAuthMiddleware so that claims are already in context.
 func BuildClientAuthMiddleware() func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
@@ -181,11 +184,91 @@ func BuildClientOrg(ctx context.Context) string {
 	if issuingClient == "" || strings.TrimSpace(claims.ClientID) != issuingClient {
 		return ""
 	}
-	ouID := strings.TrimSpace(claims.OuId)
-	if adminOU := strings.TrimSpace(cfg.PlatformAdminOUID); adminOU != "" && strings.EqualFold(ouID, adminOU) {
+	if !HasOnlyScope(claims.Scope, BuildTokenScope()) {
 		return ""
 	}
-	return ouID
+	return strings.TrimSpace(claims.OuId)
+}
+
+// ShadowPublisherAuthMiddleware admits only a scan token: a token this
+// service obtained for one organization from the identity provider with the
+// scan client (AMP_SHADOW_RUNNER_CLIENT_ID), a client of its own that no other
+// service trusts, and handed to a source code scan command. It must have been
+// issued to that client and carry the organization it was issued for (ouId),
+// and carry the scan publish scope (amp:shadow-agent:publish) and no other
+// scope. A token of this service's own client (IDP_CLIENT_ID) is refused even
+// with that scope alone, and so is every token while the scan client is unset
+// or is IDP_CLIENT_ID. A user token is refused even when its role grants that
+// permission, and so is any token with another scope.
+// Must be applied after JWTAuthMiddleware so that claims are already in context.
+func ShadowPublisherAuthMiddleware() func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if ShadowPublisherOrg(r.Context()) == "" {
+				utils.WriteErrorResponse(w, http.StatusForbidden, "insufficient permissions")
+				return
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
+}
+
+// ShadowPublisherOrg returns the organization a scan token acts for, or ""
+// when the request's token is not a scan token (see
+// ShadowPublisherAuthMiddleware).
+func ShadowPublisherOrg(ctx context.Context) string {
+	cfg := config.GetConfig()
+	if cfg == nil {
+		return ""
+	}
+	scanClient := strings.TrimSpace(cfg.ShadowRunner.ClientID)
+	if scanClient == strings.TrimSpace(cfg.IDP.ClientID) {
+		// No fallback: the service's own client never issues scan tokens.
+		return ""
+	}
+	return scanClientOrg(ctx, scanClient)
+}
+
+// scanClientOrg returns the organization of a token scanClient obtained for
+// one organization with the scan publish scope and no other scope, or "" for
+// any other token, and for every token when scanClient is empty.
+func scanClientOrg(ctx context.Context, scanClient string) string {
+	claims := GetTokenClaims(ctx)
+	if claims == nil {
+		return ""
+	}
+	if scanClient == "" || strings.TrimSpace(claims.ClientID) != scanClient {
+		return ""
+	}
+	if !HasOnlyScope(claims.Scope, rbac.ShadowAgentPublish.Scope()) {
+		return ""
+	}
+	return strings.TrimSpace(claims.OuId)
+}
+
+// BuildTokenScope is the one scope a build token is requested with and must
+// carry: the agent build permission (amp:agent:build). Apart from the build
+// publisher endpoint, it opens only the routes that start a build.
+func BuildTokenScope() string {
+	return rbac.AgentBuild.Scope()
+}
+
+// HasOnlyScope reports whether scopeClaim, a space-separated scope claim, holds
+// scope and no other scope (repeating it is allowed). A build token is
+// recognised by this: carrying scope alongside anything else would make it a
+// broader token than a build needs, and one this service never issues as a build
+// token.
+func HasOnlyScope(scopeClaim, scope string) bool {
+	granted := strings.Fields(scopeClaim)
+	if scope == "" || len(granted) == 0 {
+		return false
+	}
+	for _, s := range granted {
+		if s != scope {
+			return false
+		}
+	}
+	return true
 }
 
 func hasValidPublisherAudience(audiences jwt.ClaimStrings) bool {
@@ -318,10 +401,10 @@ func JWTAuthMiddlewareWithResourceMetadataResolver(
 				// logged only the error, which left credential stuffing against
 				// the API undetectable.
 				slog.Error("JWT validation failed",
-					"error", err,
+					"error", utils.SanitizeForLog(err.Error()),
 					"reason", classifyAuthFailure(err),
 					"path", utils.SanitizeForLog(r.URL.Path),
-					"clientIp", utils.ClientIP(r))
+					"clientIp", utils.SanitizeForLog(utils.ClientIP(r)))
 				notifyAuthFailure(r, classifyAuthFailure(err))
 				w.Header().Set("WWW-Authenticate", buildBearerChallenge(metadataURL, "invalid_token"))
 				utils.WriteErrorResponse(w, http.StatusUnauthorized, "invalid jwt")
@@ -546,7 +629,7 @@ func validateJWTWithJWKS(tokenString string) (*TokenClaims, error) {
 			}
 
 			return nil, fmt.Errorf("%w: kid absent after JWKS refresh", ErrUnknownKid)
-		})
+		}, jwt.WithExpirationRequired())
 		if err != nil {
 			return nil, fmt.Errorf("failed to parse token: %w", err)
 		}

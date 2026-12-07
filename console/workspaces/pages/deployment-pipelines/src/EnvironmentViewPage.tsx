@@ -28,7 +28,7 @@ import {
   Tooltip,
   Typography,
 } from "@wso2/oxygen-ui";
-import { AlertTriangle, Copy, DoorClosedLocked, Edit, KeyRound } from "@wso2/oxygen-ui-icons-react";
+import { AlertTriangle, Copy, Edit, KeyRound, Network } from "@wso2/oxygen-ui-icons-react";
 import {
   useEnvironmentFeatures,
   useFeatureFlag,
@@ -75,8 +75,6 @@ const GATEWAY_AVATAR_SX = {
   width: 28,
   height: 28,
   fontSize: 12,
-  bgcolor: "primary.main",
-  color: "primary.contrastText",
 } as const;
 
 export function EnvironmentViewPage() {
@@ -103,7 +101,7 @@ export function EnvironmentViewPage() {
 
   const gateways = gatewaysData?.gateways ?? [];
 
-  // Thunder Id is part of the Agent ID feature set; skip the fetch entirely when
+  // ThunderID is part of the Agent ID feature set; skip the fetch entirely when
   // the flag is off so the hidden section costs nothing.
   const agentIdEnabled = useFeatureFlag("enableAgentIdentity");
 
@@ -154,7 +152,7 @@ export function EnvironmentViewPage() {
             )
           }
         >
-          Edit Environment
+          Edit environment
         </Button>
         )
       }
@@ -243,7 +241,7 @@ export function EnvironmentViewPage() {
             ) : gateways.length === 0 ? (
               <ListingTable.Container>
                 <ListingTable.EmptyState
-                  illustration={<DoorClosedLocked size={56} />}
+                  illustration={<Network size={56} />}
                   title="No gateways in this environment"
                   description="Assign a gateway to this environment to see it here."
                 />
@@ -282,7 +280,7 @@ export function EnvironmentViewPage() {
                         <ListingTable.Cell>
                           <ListingTable.CellIcon
                             icon={
-                              <Avatar sx={GATEWAY_AVATAR_SX}>
+                              <Avatar variant="light" sx={GATEWAY_AVATAR_SX}>
                                 {getAvatarInitials(gw.displayName ?? gw.name, {
                                   fallback: "G",
                                   maxChars: 1,
@@ -329,8 +327,8 @@ export function EnvironmentViewPage() {
               <ListingTable.Container>
                 <ListingTable.EmptyState
                   illustration={<KeyRound size={56} />}
-                  title="No Thunder Id in this environment"
-                  description="Each environment automatically gets a Thunder Id."
+                  title="No ThunderID in this environment"
+                  description="Each environment automatically gets a ThunderID."
                 />
               </ListingTable.Container>
             ) : (
@@ -362,17 +360,13 @@ export function EnvironmentViewPage() {
                         <ListingTable.CellIcon
                           icon={
                             <Avatar
-                              sx={{
-                                width: 28,
-                                height: 28,
-                                bgcolor: "primary.main",
-                                color: "primary.contrastText",
-                              }}
+                              variant="light"
+                              sx={{ width: 28, height: 28 }}
                             >
                               <KeyRound size={16} />
                             </Avatar>
                           }
-                          primary="Thunder Id"
+                          primary="ThunderID"
                           secondary="System identity provider"
                         />
                       </ListingTable.Cell>

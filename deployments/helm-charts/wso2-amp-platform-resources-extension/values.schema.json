@@ -139,13 +139,13 @@
                     },
                     {
                       "id": "ballerina-builder",
-                      "remoteImage": "ghcr.io/openchoreo/buildpack/ballerina:18",
-                      "cachedImage": "buildpacks-cache/ballerina-builder:18"
+                      "remoteImage": "docker.io/ballerina/buildpack-build:0.2.114",
+                      "cachedImage": "buildpacks-cache/ballerina-builder:0.2.114"
                     },
                     {
                       "id": "ballerina-run",
-                      "remoteImage": "ghcr.io/openchoreo/buildpack/ballerina:18-run",
-                      "cachedImage": "buildpacks-cache/ballerina-run:18"
+                      "remoteImage": "docker.io/ballerina/buildpack-run:0.2.114",
+                      "cachedImage": "buildpacks-cache/ballerina-run:0.2.114"
                     }
                   ],
                   "description": "@schema type: array description: List of buildpack images to cache. Each entry has an id for lookup, remoteImage for external registry, and cachedImage for local cache. items: type: object additionalProperties: false required: - id - remoteImage - cachedImage properties: id: type: string description: Unique identifier for lookup in workflow templates remoteImage: type: string description: Image reference from remote registry (used when caching is disabled) cachedImage: type: string description: Image path in the local build plane registry (used when caching is enabled) @schema",

@@ -20,6 +20,7 @@ import { Box, Divider, Skeleton, Stack, Typography } from "@wso2/oxygen-ui";
 import {
   useTrace,
   useTraceScores,
+  useEvalResultView,
   useSpanDetail,
 } from "@agent-management-platform/api-client";
 import {
@@ -40,7 +41,7 @@ import { SpanDetailsPanelSkeleton } from "./spanDetails/SpanDetailsPanelSkeleton
 
 function TraceDetailsSkeleton() {
   return (
-    <Stack direction="row" height="calc(100vh - 64px)" gap={1}>
+    <Stack direction="row" height="100%" gap={1}>
       <Skeleton variant="rounded" width="55%" height="100%" />
       <Divider orientation="vertical" flexItem />
       <Skeleton variant="rounded" width="45%" height="100%" />
@@ -215,6 +216,10 @@ export function TraceDetails({
     }
     return { traceEvalScores: traceEvals, spanScoresMap: spanMap };
   }, [traceScoresData]);
+  const panelHasScores = !!panelSpan && !showSpanDetailSkeleton && !isSpanDetailError &&
+    ((!panelSpan.parentSpanId && traceEvalScores.length > 0) ||
+      (spanScoresMap.get(panelSpan.spanId)?.length ?? 0) > 0);
+  useEvalResultView("trace-scores", panelHasScores ? traceId : undefined);
 
   if (isTracePending) {
     return <TraceDetailsSkeleton />;
@@ -247,8 +252,12 @@ export function TraceDetails({
 
   return (
     <FadeIn>
-      <Stack direction="row" height="calc(100vh - 72px)">
-        <Box sx={{ width: "45%" }} pr={1} overflow="auto">
+      {/* Fills the drawer body (opened with `fill`), so only the two columns scroll,
+          never the drawer. */}
+      <Stack direction="row" height="100%">
+        {/* Half and half until the drawer is wide: nested span names need the room more
+            than the details do, which wrap. */}
+        <Box sx={{ width: { xs: "50%", xl: "45%" } }} pr={2} overflow="auto">
           {traceId && (
             <TraceExplorer
               onOpenAttributesClick={handleOpenAttributesClick}
@@ -258,7 +267,7 @@ export function TraceDetails({
           )}
         </Box>
         <Divider orientation="vertical" flexItem />
-        <Box sx={{ width: "55%" }}>
+        <Box sx={{ width: { xs: "50%", xl: "55%" }, minWidth: 0 }} pl={3}>
           {showSpanDetailSkeleton ? (
             <SpanDetailsPanelSkeleton />
           ) : isSpanDetailError ? (

@@ -109,6 +109,9 @@ type AgentIdentityEnvironmentView struct {
 	// field doc on AgentThunderClient.RequestedBy for why this is tracked here
 	// rather than via Thunder's own owner field.
 	RequestedBy string `json:"requestedBy,omitempty"`
+	// CreatedAt is when this binding was written. Not part of the API: it lets callers find the
+	// agent's first binding, whose RequestedBy is the agent's creator.
+	CreatedAt time.Time `json:"-"`
 }
 
 // AgentIdentityActionRequest is the request body for POST .../identities

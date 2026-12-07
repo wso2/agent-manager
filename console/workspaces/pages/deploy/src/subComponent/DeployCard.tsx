@@ -35,10 +35,8 @@ import {
   FlaskConical,
   Globe,
   Key,
-  LineChart,
   MoreHorizontal,
   Rocket,
-  ScrollText,
   Workflow,
   PlayCircle,
   PauseCircle,
@@ -47,6 +45,8 @@ import {
   MemoryStick,
   SlidersVertical,
   HeartPulse,
+  Gauge,
+  Logs,
 } from "@wso2/oxygen-ui-icons-react";
 import { generatePath, Link, useParams, useSearchParams } from "react-router-dom";
 import {
@@ -90,7 +90,7 @@ import {
   describeHealthChecksInEffect,
   healthChecksInEffect,
 } from "@agent-management-platform/types";
-import { extractBuildIdFromImageId } from "../utils/extractBuildIdFromImageId";
+import { resolveDeployedBuildName } from "../utils/resolveDeployedBuildName";
 import {
   buildpackLanguage,
   isInstrumentableLanguage,
@@ -479,7 +479,10 @@ export function DeployCard(props: DeployCardProps) {
   // kind version. Absent when the image matches no published version.
   const deployedKindVersion = currentDeployment?.kindVersion;
 
-  const selectedBuildId = extractBuildIdFromImageId(currentDeployment?.imageId);
+  const selectedBuildName = resolveDeployedBuildName(
+    currentDeployment?.imageId,
+    allBuilds?.builds,
+  );
   const lastDeployedText = currentDeployment?.lastDeployed
     ? formatRelativeTime(currentDeployment.lastDeployed)
     : "Unknown";
@@ -621,8 +624,10 @@ export function DeployCard(props: DeployCardProps) {
                           .agents.children.build.path,
                         { orgId, projectId, agentId },
                       ) +
-                      "?panel=logs&selectedBuild=" +
-                      selectedBuildId
+                      (selectedBuildName
+                        ? "?panel=logs&selectedBuild=" +
+                          encodeURIComponent(selectedBuildName)
+                        : "")
                     }
                   >
                     <ExternalLink size={16} />
@@ -899,7 +904,7 @@ export function DeployCard(props: DeployCardProps) {
                     onClick={() => setActionsMenuAnchor(null)}
                   >
                     <FlaskConical size={16} style={{ marginRight: 8 }} />
-                    Test Agent
+                    Test agent
                   </MenuItem>
                   <MenuItem
                     component={Link}
@@ -911,7 +916,7 @@ export function DeployCard(props: DeployCardProps) {
                     onClick={() => setActionsMenuAnchor(null)}
                   >
                     <Workflow size={16} style={{ marginRight: 8 }} />
-                    View Traces
+                    View traces
                   </MenuItem>
                   <MenuItem
                     component={Link}
@@ -922,8 +927,8 @@ export function DeployCard(props: DeployCardProps) {
                     )}
                     onClick={() => setActionsMenuAnchor(null)}
                   >
-                    <ScrollText size={16} style={{ marginRight: 8 }} />
-                    View Logs
+                    <Logs size={16} style={{ marginRight: 8 }} />
+                    View logs
                   </MenuItem>
                   <MenuItem
                     component={Link}
@@ -934,8 +939,8 @@ export function DeployCard(props: DeployCardProps) {
                     )}
                     onClick={() => setActionsMenuAnchor(null)}
                   >
-                    <LineChart size={16} style={{ marginRight: 8 }} />
-                    View Metrics
+                    <Gauge size={16} style={{ marginRight: 8 }} />
+                    View metrics
                   </MenuItem>
                   <MenuItem
                     component={Link}
@@ -947,7 +952,7 @@ export function DeployCard(props: DeployCardProps) {
                     onClick={() => setActionsMenuAnchor(null)}
                   >
                     <Key size={16} style={{ marginRight: 8 }} />
-                    Manage Credentials
+                    Manage credentials
                   </MenuItem>
                 </Menu>
               </Stack>

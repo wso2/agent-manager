@@ -19,6 +19,7 @@
 import React, { useCallback, useMemo, useState } from "react";
 import {
   formatTraceWindow,
+  MONITOR_TIME_RANGE_OPTIONS,
   PageLayout,
   TimeRangeSelector,
   useTimeRangeParams,
@@ -47,6 +48,7 @@ import {
   generatePath,
   Route,
   Routes,
+  useLocation,
   useNavigate,
   useParams,
   useSearchParams,
@@ -67,6 +69,7 @@ import RunSummaryCard from "./subComponents/RunSummaryCard";
 import PerformanceByEvaluatorCard from "./subComponents/PerformanceByEvaluatorCard";
 import ScoreBreakdownCard from "./subComponents/ScoreBreakdownCard";
 import {
+  useEvalResultView,
   useGetMonitor,
   useGroupedScores,
   useListMonitors,
@@ -81,12 +84,12 @@ import {
   getMean,
 } from "./utils/monitorScoreUtils";
 
-const MONITOR_TIME_RANGE_OPTIONS = [
-  { value: TraceListTimeRange.ONE_DAY, label: "Last 1 Day" },
-  { value: TraceListTimeRange.THREE_DAYS, label: "Last 3 Days" },
-  { value: TraceListTimeRange.SEVEN_DAYS, label: "Last 7 Days" },
-  { value: TraceListTimeRange.THIRTY_DAYS, label: "Last 30 Days" },
-];
+function MonitorScoreTelemetry({ hasBreakdown }: { hasBreakdown: boolean }) {
+  const { pathname } = useLocation();
+  useEvalResultView("scores", pathname);
+  useEvalResultView("breakdown", hasBreakdown ? pathname : undefined);
+  return null;
+}
 
 export const ViewMonitorComponent: React.FC = () => {
   const { orgId, projectId, agentId, envId, monitorId } = useParams();
@@ -579,6 +582,14 @@ export const ViewMonitorComponent: React.FC = () => {
                 </Stack>
               ) : (
                 <>
+                  {evaluators.length > 0 && (
+                    <MonitorScoreTelemetry
+                      hasBreakdown={
+                        (hasAgentLevel && (agentGrouped?.groups?.length ?? 0) > 0) ||
+                        (hasLlmLevel && (llmGrouped?.groups?.length ?? 0) > 0)
+                      }
+                    />
+                  )}
                   <Grid container spacing={3} sx={{ alignItems: "stretch" }}>
                     <Grid size={{ xs: 12, md: 6 }} sx={{ display: "flex" }}>
                       <AgentPerformanceCard

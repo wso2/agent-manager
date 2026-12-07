@@ -36,36 +36,22 @@ import {
   DrawerWrapper,
 } from "@agent-management-platform/views";
 import {
-  formatRelativeTime,
+  LLMProviderCard,
   useConfirmIfUnsaved,
   useUnsavedChangesGuard,
 } from "@agent-management-platform/shared-component";
 import {
   Alert,
-  Avatar,
   Box,
   Button,
-  Chip,
   CircularProgress,
   Divider,
-  Form,
   ListingTable,
   SearchBar,
   Stack,
-  Tooltip,
   Typography,
 } from "@wso2/oxygen-ui";
-import {
-  ArrowLeft,
-  Check,
-  Circle,
-  Coins,
-  DoorClosedLocked,
-  Hash,
-  Info,
-  Plus,
-  Zap,
-} from "@wso2/oxygen-ui-icons-react";
+import { ArrowLeft, DoorClosedLocked, Plus } from "@wso2/oxygen-ui-icons-react";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { useParams } from "react-router-dom";
 import { useResourceAccess } from "@agent-management-platform/feature-management";
@@ -79,200 +65,6 @@ interface MonitorLLMProviderDrawerProps {
   // The monitor's environment. Only providers deployed to a managed gateway in it are
   // listed, as a monitor can't use any other; without one nothing is listed.
   environmentName?: string;
-}
-
-function getLatestDeployment(
-  deployments: CatalogLLMProviderEntry["deployments"],
-) {
-  if (!deployments?.length) return null;
-  return (
-    [...deployments].sort(
-      (a, b) =>
-        new Date(b.deployedAt ?? 0).getTime() -
-        new Date(a.deployedAt ?? 0).getTime(),
-    )[0] ?? null
-  );
-}
-
-function formatCost(amount: number): string {
-  if (amount < 0.01) return `$${amount.toFixed(6)}`;
-  return `$${amount.toFixed(2)}`;
-}
-
-function formatResetWindow(duration?: number, unit?: string): string {
-  if (!unit) return "";
-  const abbrev: Record<string, string> = { minute: "min", hour: "hr", day: "day" };
-  const u = abbrev[unit.toLowerCase()] ?? unit;
-  return duration && duration !== 1 ? `${duration} ${u}` : u;
-}
-
-const RateLimitDisplay: React.FC<{ rateLimiting?: CatalogLLMProviderEntry["rateLimiting"] }> = ({ rateLimiting }) => {
-  if (!rateLimiting) {
-    return (
-      <Typography variant="caption" color="text.secondary">
-        Rate Limiting: <Typography component="span" variant="body2" color="text.disabled">Not configured</Typography>
-      </Typography>
-    );
-  }
-
-  const cl = rateLimiting.consumerLevel;
-  const pl = rateLimiting.providerLevel;
-
-  const consumerEnabled = cl?.globalEnabled ?? false;
-  const consumerHasLimits =
-    consumerEnabled && (cl?.request != null || cl?.token != null || cl?.cost != null);
-
-  if (!consumerEnabled && !pl?.globalEnabled) {
-    return (
-      <Typography variant="caption" color="text.secondary">
-        Rate Limiting: <Typography component="span" variant="body2" color="text.disabled">Configured (disabled)</Typography>
-      </Typography>
-    );
-  }
-
-  const limitScope = consumerHasLimits ? cl : pl;
-  const isOrgWide = !consumerHasLimits;
-
-  const limits: { icon: React.ReactNode; label: string; value: string }[] = [];
-  if (limitScope?.request) {
-    const w = formatResetWindow(limitScope.request.resetDuration, limitScope.request.resetUnit);
-    limits.push({ icon: <Zap size={12} />, label: "Requests", value: `${limitScope.request.limit.toLocaleString()}${w ? `/${w}` : ""}` });
-  }
-  if (limitScope?.token) {
-    const w = formatResetWindow(limitScope.token.resetDuration, limitScope.token.resetUnit);
-    limits.push({ icon: <Hash size={12} />, label: "Tokens", value: `${limitScope.token.limit.toLocaleString()}${w ? `/${w}` : ""}` });
-  }
-  if (limitScope?.cost) {
-    const w = formatResetWindow(limitScope.cost.resetDuration, limitScope.cost.resetUnit);
-    limits.push({ icon: <Coins size={12} />, label: "Budget", value: `${formatCost(limitScope.cost.limit)}${w ? `/${w}` : ""}` });
-  }
-
-  return (
-    <Stack spacing={0.5}>
-      <Stack direction="row" spacing={0.5} alignItems="center">
-        <Typography variant="caption" color="text.secondary">
-          {isOrgWide ? "Your Quota (org-wide limit):" : "Your Quota:"}
-        </Typography>
-        {isOrgWide && (
-          <Tooltip
-            title="No per-consumer limit is configured. The org-wide provider limit applies to all consumers."
-            placement="top"
-            arrow
-          >
-            <Box component="span" sx={{ display: "inline-flex", alignItems: "center", color: "text.secondary", cursor: "default" }}>
-              <Info size={12} />
-            </Box>
-          </Tooltip>
-        )}
-      </Stack>
-      {limits.length > 0 ? (
-        <Stack direction="row" spacing={0.75} flexWrap="wrap">
-          {limits.map(({ icon, label, value }) => (
-            <Chip
-              key={label}
-              icon={<Box component="span" sx={{ display: "inline-flex", alignItems: "center", pl: 0.5 }}>{icon}</Box>}
-              label={`${label}: ${value}`}
-              size="small"
-              variant="outlined"
-              color={isOrgWide ? "default" : "primary"}
-              sx={{ fontVariantNumeric: "tabular-nums" }}
-            />
-          ))}
-        </Stack>
-      ) : (
-        <Typography variant="body2" color="text.secondary">Enabled (no numeric limits set)</Typography>
-      )}
-    </Stack>
-  );
-};
-
-interface ProviderCardContentProps {
-  entry: CatalogLLMProviderEntry;
-  isSelected: boolean;
-  templateInfo?: { displayName: string; logoUrl?: string } | null;
-}
-
-function ProviderCardContent({
-  entry,
-  isSelected,
-  templateInfo,
-}: ProviderCardContentProps) {
-  const latest = getLatestDeployment(entry.deployments);
-
-  return (
-    <Stack direction="row" spacing={2} flexGrow={1} alignItems="center">
-      <Avatar
-        sx={{
-          height: 32,
-          width: 32,
-          backgroundColor: isSelected ? "primary.main" : "secondary.main",
-          color: isSelected ? "common.white" : "text.secondary",
-          flexShrink: 0,
-        }}
-      >
-        {isSelected ? <Check size={16} /> : <Circle size={16} />}
-      </Avatar>
-      <Stack spacing={0.25} flexGrow={1}>
-        <Stack direction="row" spacing={0.25} alignItems="center">
-          <Typography variant="h6">{entry.name}&nbsp;</Typography>
-          {templateInfo && (
-            <Tooltip title="Provider template" placement="top" arrow>
-              <Chip
-                label={templateInfo.displayName}
-                size="small"
-                variant="outlined"
-                icon={
-                  templateInfo.logoUrl ? (
-                    <Box
-                      component="img"
-                      src={templateInfo.logoUrl}
-                      alt={templateInfo.displayName}
-                      sx={{ width: 14, height: 14, borderRadius: "100%" }}
-                    />
-                  ) : undefined
-                }
-              />
-            </Tooltip>
-          )}
-        </Stack>
-        {latest?.deployedAt && (
-          <Typography variant="caption" color="text.secondary">
-            Deployed{" "}
-            {formatRelativeTime(latest.deployedAt)}
-          </Typography>
-        )}
-        <Divider orientation="vertical" />
-        <Stack direction="column" spacing={0.5}>
-          <RateLimitDisplay rateLimiting={entry.rateLimiting} />
-          <Typography variant="caption" color="text.secondary">
-            Guardrails:{" "}
-            <Typography
-              component="span"
-              variant="body2"
-              color={entry.policies?.length ? "text.primary" : "text.disabled"}
-            >
-              {entry.policies?.length ? (
-                <Stack direction="row" spacing={0.25} flexWrap="wrap" alignItems="center">
-                  {entry.policies.slice(0, 3).map((p) => (
-                    <Chip key={p} label={p} size="small" variant="outlined" />
-                  ))}
-                  {entry.policies.length > 3 && (
-                    <Tooltip title={entry.policies.join(", ")} placement="top" arrow>
-                      <Typography variant="caption" color="text.secondary">
-                        {` +${entry.policies.length - 3} more..`}
-                      </Typography>
-                    </Tooltip>
-                  )}
-                </Stack>
-              ) : (
-                "None"
-              )}
-            </Typography>
-          </Typography>
-        </Stack>
-      </Stack>
-    </Stack>
-  );
 }
 
 export function MonitorLLMProviderDrawer({
@@ -471,7 +263,7 @@ export function MonitorLLMProviderDrawer({
   );
 
   return (
-    <DrawerWrapper open={open} onClose={handleDrawerClose} maxWidth={520}>
+    <DrawerWrapper open={open} onClose={handleDrawerClose} minWidth={740}>
       <DrawerHeader
         icon={<DoorClosedLocked size={24} />}
         title={mode === "create" ? "Create LLM Provider" : "Select LLM Provider"}
@@ -547,25 +339,16 @@ export function MonitorLLMProviderDrawer({
             )}
             {filteredProviders.length > 0 && (
               <Stack spacing={1}>
-                {filteredProviders.map((entry) => {
-                  const isSelected = entry.handle === selectedProviderName;
-                  const templateInfo = templateMap.get(entry.template ?? "");
-                  return (
-                    <Form.CardButton
-                      key={entry.uuid}
-                      onClick={() => handleSelect(entry.handle)}
-                      selected={isSelected}
-                    >
-                      <Form.CardContent>
-                        <ProviderCardContent
-                          entry={entry}
-                          isSelected={isSelected}
-                          templateInfo={templateInfo}
-                        />
-                      </Form.CardContent>
-                    </Form.CardButton>
-                  );
-                })}
+                {filteredProviders.map((entry) => (
+                  // The same card as the agent's LLM service picker, so both lists read alike.
+                  <LLMProviderCard
+                    key={entry.uuid}
+                    provider={entry}
+                    templateInfo={templateMap.get(entry.template ?? "")}
+                    selected={entry.handle === selectedProviderName}
+                    onSelect={() => handleSelect(entry.handle)}
+                  />
+                ))}
               </Stack>
             )}
             {canCreateProvider && (
@@ -578,7 +361,7 @@ export function MonitorLLMProviderDrawer({
                   onClick={() => setMode("create")}
                   sx={{ alignSelf: "flex-start" }}
                 >
-                  Add LLM Provider
+                  Add LLM provider
                 </Button>
               </>
             )}
@@ -609,6 +392,7 @@ export function MonitorLLMProviderDrawer({
               submitLabel="Create & use provider"
               showAdvancedBasicDetails={false}
               showGuardrails={false}
+              layout="drawer"
               onCancel={cancelCreate}
               onDirtyChange={setIsCreateFormDirty}
               onSubmit={handleCreateProvider}

@@ -17,6 +17,7 @@
 package utils
 
 import (
+	"net"
 	"net/http"
 	"strings"
 	"unicode"
@@ -37,7 +38,7 @@ var logForgingReplacer = strings.NewReplacer("\n", "", "\r", "", "\x00", "", "\x
 func SanitizeForLog(s string) string {
 	s = logForgingReplacer.Replace(s)
 	return strings.Map(func(r rune) rune {
-		if r != '\t' && unicode.IsControl(r) {
+		if (r != '\t' && unicode.IsControl(r)) || r == '\u2028' || r == '\u2029' {
 			return -1
 		}
 		return r
@@ -78,4 +79,33 @@ func ClientIP(r *http.Request) string {
 		return r.RemoteAddr[:idx]
 	}
 	return r.RemoteAddr
+}
+
+// TrustedClientIP is the address of the client behind trustedHops proxies that
+// each append the address they received the request from to X-Forwarded-For:
+// the entry trustedHops from the right. The caller sets the entries further
+// left, so they are never used. Without that entry, a valid IP there, or with
+// trustedHops below 1, it is the host of the connection's peer address.
+func TrustedClientIP(r *http.Request, trustedHops int) string {
+	peer := r.RemoteAddr
+	if host, _, err := net.SplitHostPort(peer); err == nil {
+		peer = host
+	}
+	if trustedHops < 1 {
+		return peer
+	}
+	var entries []string
+	for _, header := range r.Header.Values("X-Forwarded-For") {
+		for _, entry := range strings.Split(header, ",") {
+			entries = append(entries, strings.TrimSpace(entry))
+		}
+	}
+	if len(entries) < trustedHops {
+		return peer
+	}
+	ip := net.ParseIP(entries[len(entries)-trustedHops])
+	if ip == nil {
+		return peer
+	}
+	return ip.String()
 }

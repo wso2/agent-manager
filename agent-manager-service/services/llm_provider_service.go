@@ -71,22 +71,43 @@ type LLMProviderService struct {
 	agentMappingRepo   repositories.EnvAgentModelMappingRepository
 	monitorMappingRepo repositories.MonitorLLMMappingRepository
 	apiKeyService      *LLMProviderAPIKeyService
+	// policyHub supplies the public policy catalog merged into the guardrail listing; nil disables it.
+	policyHub PolicyHubClient
 
 	// proxySyncLocks serialises dependent-proxy syncs per provider. Zero value is
 	// usable, so it needs no wiring in the constructor.
 	proxySyncLocks sync.Map
+	// proxySyncDBLocker extends proxySyncLocks across replicas (see
+	// lockProviderSync). Nil when providerRepo cannot lock, as with the
+	// generated mock in unit tests.
+	proxySyncDBLocker repositories.LLMProviderSyncLocker
 }
 
-// lockProviderSync serialises syncs for one provider and returns the release func.
-// Without it two overlapping edits race: the slower goroutine can read valid state,
-// then write it after the faster one, leaving a proxy unsecured while its provider
-// requires a key. Process-local — multiple replicas would need the same guarantee
-// in the database.
-func (s *LLMProviderService) lockProviderSync(providerUUID string) func() {
+// lockProviderSync serialises syncs for one provider across every replica and
+// returns the release func. Without it two overlapping edits race: the slower
+// goroutine can read valid state, then write it after the faster one, leaving a
+// proxy unsecured while its provider requires a key. Edits of one provider can
+// land on different replicas, so the in-process lock alone is not enough.
+//
+// It takes the in-process lock first and the database lock second, so syncs on
+// one replica queue in memory and each replica holds at most one database
+// connection per provider. The release func drops them in reverse.
+func (s *LLMProviderService) lockProviderSync(ctx context.Context, providerUUID string) (func(), error) {
 	v, _ := s.proxySyncLocks.LoadOrStore(providerUUID, &sync.Mutex{})
 	mu := v.(*sync.Mutex)
 	mu.Lock()
-	return mu.Unlock
+	if s.proxySyncDBLocker == nil {
+		return mu.Unlock, nil
+	}
+	dbRelease, err := s.proxySyncDBLocker.LockProviderSync(ctx, providerUUID)
+	if err != nil {
+		mu.Unlock()
+		return nil, err
+	}
+	return func() {
+		dbRelease()
+		mu.Unlock()
+	}, nil
 }
 
 // NewLLMProviderService creates a new LLM provider service
@@ -103,8 +124,9 @@ func NewLLMProviderService(
 	agentMappingRepo repositories.EnvAgentModelMappingRepository,
 	monitorMappingRepo repositories.MonitorLLMMappingRepository,
 	apiKeyService *LLMProviderAPIKeyService,
+	policyHub PolicyHubClient,
 ) *LLMProviderService {
-	return &LLMProviderService{
+	svc := &LLMProviderService{
 		db:                 db,
 		providerRepo:       providerRepo,
 		templateRepo:       templateRepo,
@@ -117,7 +139,12 @@ func NewLLMProviderService(
 		agentMappingRepo:   agentMappingRepo,
 		monitorMappingRepo: monitorMappingRepo,
 		apiKeyService:      apiKeyService,
+		policyHub:          policyHub,
 	}
+	if locker, ok := providerRepo.(repositories.LLMProviderSyncLocker); ok {
+		svc.proxySyncDBLocker = locker
+	}
+	return svc
 }
 
 // providerVersionPattern mirrors the spec's `version` pattern. The endpoint used to
@@ -281,6 +308,9 @@ func (s *LLMProviderService) prepareProvider(ouID, createdBy string, provider *m
 		slog.Error("LLMProviderService.Create: provider is nil", "ouID", ouID)
 		return utils.ErrInvalidInput
 	}
+	if err := validateLLMSecurity(provider.Configuration.Security); err != nil {
+		return err
+	}
 
 	// Extract handle, name, and version from configuration
 	// Note: handle is not in Configuration, so we use name as handle
@@ -350,6 +380,11 @@ func (s *LLMProviderService) prepareProvider(ouID, createdBy string, provider *m
 	provider.TemplateHandle = template
 
 	applyTemplateUpstreamDefaults(provider, resolvedTemplate)
+
+	if err := validateProviderUpstreamShape(provider); err != nil {
+		slog.Warn("LLMProviderService.Create: invalid upstream url", "ouID", ouID, "handle", handle, "error", err)
+		return err
+	}
 
 	if err := validateProviderVersion(version); err != nil {
 		slog.Warn("LLMProviderService.Create: invalid version", "ouID", ouID, "handle", handle, "version", version)
@@ -473,50 +508,25 @@ func (s *LLMProviderService) List(ouID string, limit, offset int) ([]*models.LLM
 	return providers, totalCount, nil
 }
 
-// ListAvailableLLMPolicies returns full guardrail policy definitions reported by active
-// gateways in the organization, so the console can list and configure them directly
-// without depending on the external policy hub. When providerID is non-empty, the result
-// is scoped to the gateways that provider is currently deployed to, instead of every
-// active gateway in the org.
-func (s *LLMProviderService) ListAvailableLLMPolicies(ctx context.Context, ouID, providerID string) (*models.LLMPolicyAvailabilityResponse, error) {
-	var available map[string]llmPolicyManifestItem
-	var err error
+// ListAvailableLLMPolicies returns the guardrail policy catalog: policies installed on the gateways the provider is
+// checked against, merged with the public policy hub. When providerID is set and the provider is placed on gateways,
+// those gateways are used (deployed scope); otherwise the org's active managed gateways (org_managed scope).
+func (s *LLMProviderService) ListAvailableLLMPolicies(ctx context.Context, ouID, providerID string) (*models.PolicyCatalogResponse, error) {
+	var artifactUUIDs []uuid.UUID
 	if providerID != "" {
-		provider, resolveErr := s.resolveProvider(providerID, ouID)
-		if resolveErr != nil {
-			if errors.Is(resolveErr, gorm.ErrRecordNotFound) {
+		provider, err := s.resolveProvider(providerID, ouID)
+		if err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
 				return nil, utils.ErrLLMProviderNotFound
 			}
-			return nil, fmt.Errorf("failed to resolve provider: %w", resolveErr)
+			return nil, fmt.Errorf("failed to resolve provider: %w", err)
 		}
 		if provider == nil {
 			return nil, utils.ErrLLMProviderNotFound
 		}
-		available, err = intersectDeployedGatewayLLMPolicies(ctx, s.gatewayRepo, s.deploymentRepo, provider.UUID, ouID)
-	} else {
-		available, err = intersectActiveGatewayLLMPolicies(s.gatewayRepo, ouID)
+		artifactUUIDs = []uuid.UUID{provider.UUID}
 	}
-	if err != nil {
-		return nil, err
-	}
-
-	sorted := sortedLLMPolicyManifestItems(available)
-	items := make([]models.LLMPolicyDefinition, 0, len(sorted))
-	for _, item := range sorted {
-		items = append(items, models.LLMPolicyDefinition{
-			Name:             item.Name,
-			Version:          item.Version,
-			DisplayName:      item.DisplayName,
-			Description:      item.Description,
-			Parameters:       item.Parameters,
-			SystemParameters: item.SystemParameters,
-		})
-	}
-
-	return &models.LLMPolicyAvailabilityResponse{
-		Count: int32(len(items)),
-		List:  items,
-	}, nil
+	return buildCatalogResponse(ctx, models.PolicyCatalogKindLLM, s.gatewayRepo, s.deploymentRepo, s.policyHub, ouID, artifactUUIDs)
 }
 
 // Get retrieves an LLM provider by ID
@@ -562,6 +572,9 @@ func (s *LLMProviderService) Update(ctx context.Context, providerID, ouID string
 	if providerID == "" || updates == nil {
 		slog.Error("LLMProviderService.Update: invalid input", "ouID", ouID, "providerID", providerID, "updatesIsNil", updates == nil)
 		return nil, utils.ErrInvalidInput
+	}
+	if err := validateLLMSecurity(updates.Configuration.Security); err != nil {
+		return nil, err
 	}
 
 	// Validate template exists (check both built-in and user templates)
@@ -643,6 +656,23 @@ func (s *LLMProviderService) Update(ctx context.Context, providerID, ouID string
 		return nil, utils.ErrLLMProviderNotFound
 	}
 	apiKeyAuthWasEnabled := isAPIKeyAuthEnabled(existing.Configuration.Security)
+
+	// A changed upstream is held to the rule its deploys are: an update alone pushes nothing, but a render the
+	// provider's placed gateways are owed would carry it there. An unchanged one is left alone, so a row stored
+	// before the rule stays editable.
+	if newURL := providerUpstreamURL(updates); newURL != "" && newURL != providerUpstreamURL(existing) {
+		if err := validateProviderUpstreamShape(updates); err != nil {
+			slog.Warn("LLMProviderService.Update: invalid upstream url", "ouID", ouID, "providerID", providerID, "error", err)
+			return nil, err
+		}
+		placed, err := s.deploymentRepo.PlacedGateways(ctx, ouID, existing.UUID)
+		if err != nil {
+			return nil, fmt.Errorf("failed to list the gateways the provider is placed on: %w", err)
+		}
+		if err := requirePublicUpstreamOnPlaced(ctx, s.gatewayRepo, ouID, placed, newURL); err != nil {
+			return nil, err
+		}
+	}
 
 	// Only vet the location when the update touches security — a legacy row stored with
 	// an unsupported one would otherwise be uneditable.
@@ -862,6 +892,12 @@ var ErrAllGatewayDeploymentsFailed = errors.New("all gateway deployments failed"
 // UpdateAndSync updates an LLM provider and syncs its gateway deployments
 func (s *LLMProviderService) UpdateAndSync(ctx context.Context, providerID, ouID string, updates *models.LLMProvider, gatewayIDs []string, deploymentService *LLMProviderDeploymentService) (*UpdateAndSyncResponse, error) {
 	slog.Info("LLMProviderService.UpdateAndSync: starting", "providerID", providerID, "ouID", ouID, "gatewayCount", len(gatewayIDs))
+
+	// Held before the update is saved: a refusal from the deploy step below would come after the update committed,
+	// and would be reported as a deployment failure rather than as the caller's invalid input.
+	if err := requirePublicUpstreamOnRequested(ctx, s.gatewayRepo, ouID, gatewayIDs, providerUpstreamURL(updates)); err != nil {
+		return nil, err
+	}
 
 	// First, update the provider using the existing Update method
 	updated, err := s.Update(ctx, providerID, ouID, updates)
@@ -1129,7 +1165,7 @@ func ProviderAuthHeadersChanged(existing, updated *models.LLMProvider) bool {
 // A proxy already carrying both names is skipped, so a provider edit that leaves security
 // alone redeploys nothing. It is best-effort: a proxy that fails is logged and the rest
 // continue, since stopping partway strands more of the fleet than finishing does. The
-// returned error covers only a failure to enumerate dependents.
+// returned error covers only a failure to take the sync lock or enumerate dependents.
 func (s *LLMProviderService) SyncDependentProxyAuthHeaders(
 	ctx context.Context,
 	provider *models.LLMProvider,
@@ -1145,7 +1181,11 @@ func (s *LLMProviderService) SyncDependentProxyAuthHeaders(
 	// provider can interleave its writes with ours. Holding the lock across the whole
 	// walk means the sync that runs last both reads and writes last, so the proxies end
 	// up matching whichever edit committed last.
-	defer s.lockProviderSync(provider.UUID.String())()
+	release, err := s.lockProviderSync(ctx, provider.UUID.String())
+	if err != nil {
+		return fmt.Errorf("failed to lock provider %s before syncing dependent proxies: %w", provider.UUID.String(), err)
+	}
+	defer release()
 
 	// Re-read rather than trust the caller's snapshot: this runs detached in its own
 	// goroutine, so a second edit can commit and start its own sync before this one runs.
@@ -1170,7 +1210,8 @@ func (s *LLMProviderService) SyncDependentProxyAuthHeaders(
 
 		for _, proxy := range proxies {
 			changed, syncErr := s.syncProxyAuthHeader(
-				ctx, proxy, ouID, provider, upstreamHeader, proxyService, proxyDeploymentService)
+				ctx, proxy, ouID, provider, upstreamHeader, proxyService, proxyDeploymentService,
+			)
 			switch {
 			case syncErr != nil:
 				failed++
@@ -1282,7 +1323,8 @@ func (s *LLMProviderService) nextProxyUpstreamAuth(
 		if s.apiKeyService == nil {
 			return nil, fmt.Errorf(
 				"proxy %s needs an upstream credential for provider %s but no api key service is configured",
-				proxy.Handle, provider.Configuration.Handle)
+				proxy.Handle, provider.Configuration.Handle,
+			)
 		}
 		keyName := proxy.Configuration.Name
 		apiKey, err := s.apiKeyService.CreateAPIKey(ctx, ouID, provider.UUID.String(), &models.CreateAPIKeyRequest{
@@ -1308,7 +1350,8 @@ func (s *LLMProviderService) nextProxyUpstreamAuth(
 		}, nil
 	}
 	return nil, fmt.Errorf(
-		"proxy %s: upstream auth action %d does not build a credential", proxy.Handle, action)
+		"proxy %s: upstream auth action %d does not build a credential", proxy.Handle, action,
+	)
 }
 
 // syncProxyAuthHeader brings one proxy's ingress and upstream auth in line with its
@@ -1433,6 +1476,7 @@ func (s *LLMProviderService) CreateAndDeploy(ctx context.Context, ouID, createdB
 	// Validate gateway UUIDs
 	deploymentResults := make([]DeploymentResult, 0, len(gatewayIDs))
 	validGatewayIDs := make([]string, 0, len(gatewayIDs))
+	validGateways := make([]*models.Gateway, 0, len(gatewayIDs))
 
 	for _, gatewayID := range gatewayIDs {
 		_, err := uuid.Parse(gatewayID)
@@ -1480,6 +1524,7 @@ func (s *LLMProviderService) CreateAndDeploy(ctx context.Context, ouID, createdB
 		}
 
 		validGatewayIDs = append(validGatewayIDs, gatewayID)
+		validGateways = append(validGateways, gateway)
 	}
 
 	// Return error if ALL gateway IDs are invalid
@@ -1491,6 +1536,14 @@ func (s *LLMProviderService) CreateAndDeploy(ctx context.Context, ouID, createdB
 	if err := s.prepareProvider(ouID, createdBy, provider); err != nil {
 		slog.Error("LLMProviderService.CreateAndDeploy: failed to create provider", "ouID", ouID, "error", err)
 		return nil, err
+	}
+
+	// Held before anything is written, like the placement check: the upstream (with any template default
+	// applied) must be public for every managed gateway named.
+	for _, gateway := range validGateways {
+		if err := requirePublicUpstreamOn(ctx, gateway, providerUpstreamURL(provider)); err != nil {
+			return nil, err
+		}
 	}
 
 	// The provider and its deployments commit together: if no gateway takes it, nothing is left behind. Gateways

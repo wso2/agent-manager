@@ -24,13 +24,16 @@ agentManager:
   orgName: "default"
   # Thunder IDP for obtaining a JWT to call Agent Manager API
   idp:
+    # checkov:skip=CKV_SECRET_6:OAuth endpoint URL
     tokenUrl: "http://amp-thunder-extension-service.amp-thunder.svc.cluster.local:8090/oauth2/token"
     clientId: "amp-api-client"
-    clientSecret: "amp-api-client-secret" # Prefer existingSecret; only set this for local/dev use
+    clientSecret: ""
+    # Defaults to gateway-idp-credentials when no inline secret is supplied.
     # Reference an existing secret for IDP credentials (recommended for production).
     # When set, clientId and clientSecret above are ignored.
     existingSecret: ""
     existingSecretClientIdKey: "client-id"
+    # checkov:skip=CKV_SECRET_6:Kubernetes Secret data key
     existingSecretClientSecretKey: "client-secret"
 
 # Gateway registration configuration
@@ -257,6 +260,16 @@ apiGateway:
     #           name: azure-content-safety
     #           key: subscription-key
     systemExtraEnv: []
+
+    # Directory the gateway-controller reads policy definitions from, and so the policy
+    # list it reports to Agent Manager. Empty keeps the gateway chart default
+    # (./default-policies, the list baked into the stock image).
+    # Set to "./policies" when the controller image is a custom build
+    # (`ap gateway image build`): that build writes its compiled policy definitions,
+    # including custom ones, to /app/policies. Without it the gateway runs custom
+    # policies but never reports them, so they never appear in the policy pickers.
+    # Do NOT set it for the stock image: it has no /app/policies directory.
+    policyDefinitionsPath: ""
 
 # Bootstrap Job configuration
 #

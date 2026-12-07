@@ -112,13 +112,6 @@ export interface AppConfig {
    * provisions the matching scheme.
    */
   tlsEnabled?: boolean;
-  guardrailsCatalogUrl: string;
-  guardrailsDefinitionBaseUrl: string;
-  /**
-   * Capability flags that unlock guardrail policies requiring external system configuration.
-   * OOTB policies are always shown regardless of these flags.
-   */
-  guardrailCapabilities?: GuardrailCapabilities;
   /**
    * Largest request body, in bytes, the console will send on a write. Unset or
    * "0" means no limit (the default). Set it on deployments behind a WAF that
@@ -132,8 +125,27 @@ export interface AppConfig {
    * FILE_MOUNT_MAX_FILE_BYTES. Read it via getFileMountMaxFileBytes().
    */
   fileMountMaxFileBytes?: string | number;
+  /**
+   * Host of an external app that owns project management (e.g.
+   * "https://console.example.com"). When set, projects are managed there: the
+   * console hides project deletion, and the project overview's Settings sends the user to
+   * `<externalProjectManagementUrl>/projects/<projectHandle>/settings`. Empty
+   * (the default) manages projects in this console.
+   */
+  externalProjectManagementUrl?: string;
+  /**
+   * Product name shown in the UI. `brand` is the leading word set in bold in the logo
+   * ("Choreo"), `name` the rest ("AI & Agent Management"). Read it via getProductBrand(),
+   * getProductName() and getProductFullName(), which fall back to the defaults.
+   */
+  product?: {
+    brand?: string;
+    name?: string;
+  };
   /** URL for the product documentation. Shown as a "Docs" link in the footer. */
   docsUrl?: string;
+  /** Base URL of the Identity Platform console for configuring agent delegation. */
+  identityPlatformConsoleUrl?: string;
   /** URLs rendered in the footer. */
   footerLinks?: {
     privacyPolicyUrl?: string;
@@ -151,19 +163,6 @@ export interface AppConfig {
   featureFlags?: Partial<FeatureFlags>;
 }
 
-export type GuardrailCapabilities = {
-  /** Unlocks: aws-bedrock-guardrail */
-  awsBedrock?: boolean;
-  /** Unlocks: azure-content-safety-content-moderation */
-  azureContentSafety?: boolean;
-  /** Unlocks: granite-guardian-prompt-injection */
-  graniteGuardian?: boolean;
-  /** Unlocks: nvidia-nemoguard-content-safety */
-  nemoGuard?: boolean;
-  /** Unlocks: semantic-prompt-guard, semantic-cache */
-  semanticGuardrails?: boolean;
-};
-
 // Extend the Window interface to include our config
 declare global {
   interface Window {
@@ -172,6 +171,20 @@ declare global {
 }
 
 export const globalConfig: AppConfig = window.__RUNTIME_CONFIG__;
+
+const DEFAULT_PRODUCT_BRAND = "Choreo";
+const DEFAULT_PRODUCT_NAME = "AI & Agent Management";
+
+/** The brand word of the product name, e.g. "Choreo". */
+export const getProductBrand = (): string =>
+  globalConfig?.product?.brand?.trim() || DEFAULT_PRODUCT_BRAND;
+
+/** The product name without the brand, e.g. "AI & Agent Management", as used in running text. */
+export const getProductName = (): string =>
+  globalConfig?.product?.name?.trim() || DEFAULT_PRODUCT_NAME;
+
+/** The full product name, e.g. "Choreo AI & Agent Management". */
+export const getProductFullName = (): string => `${getProductBrand()} ${getProductName()}`;
 
 /**
  * Normalised base path: no trailing slash, leading slash when non-empty.
@@ -183,7 +196,7 @@ export const getBasePath = (): string => {
 };
 
 /**
- * Prefix a router-relative path ("/org/x") with the base path for use in
+ * Prefix a router-relative path ("/organizations/x") with the base path for use in
  * `window.location.assign`, `window.open`, `href` and anything else that
  * bypasses react-router (which already applies the basename).
  *
@@ -207,6 +220,34 @@ export const stripBasePath = (pathname: string): string => {
   if (pathname === base) return "/";
   return pathname.startsWith(`${base}/`) ? pathname.slice(base.length) : pathname;
 };
+
+/**
+ * The configured external project-management host without a trailing slash, or
+ * undefined when unset or not an absolute http(s) URL (a bare host such as
+ * "console.example.com" would otherwise be followed as a relative path).
+ */
+const getExternalProjectManagementHost = (): string | undefined => {
+  const host = (globalConfig?.externalProjectManagementUrl ?? "")
+    .trim()
+    .replace(/\/+$/, "");
+  return /^https?:\/\/[^/]/i.test(host) ? host : undefined;
+};
+
+/**
+ * Where to manage a project when an external app owns project management, or
+ * undefined when projects are managed in this console.
+ */
+export const getExternalProjectManageUrl = (
+  projectHandle: string,
+): string | undefined => {
+  const host = getExternalProjectManagementHost();
+  if (!host) return undefined;
+  return `${host}/projects/${encodeURIComponent(projectHandle)}/settings`;
+};
+
+/** Whether an external app owns project management (see externalProjectManagementUrl). */
+export const isProjectManagedExternally = (): boolean =>
+  getExternalProjectManagementHost() !== undefined;
 
 const buildRange = (duration: Duration) => {
   const endTime = new Date();
