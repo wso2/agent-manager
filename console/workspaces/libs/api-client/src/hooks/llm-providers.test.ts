@@ -36,6 +36,7 @@ vi.mock("../apis/llm-providers", async (importOriginal) => ({
 
 import { listLLMDeployments, listLLMProviderAPIKeys } from "../apis/llm-providers";
 import { useListLLMDeployments, useListLLMProvidersAPIKeys } from "./llm-providers";
+import { markSessionExpired } from "./telemetry";
 import { POLL_INTERVAL } from "../utils";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -120,5 +121,27 @@ describe("useListLLMProvidersAPIKeys failures", () => {
     await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
     expect(seen?.keys.map((k) => k.providerId)).toEqual(["u1"]);
     expect(seen?.failed).toBe(failed);
+  });
+});
+
+describe("useListLLMProvidersAPIKeys session", () => {
+  it("hands an expired session to the shared handler", async () => {
+    vi.mocked(markSessionExpired).mockClear();
+    vi.mocked(listLLMProviderAPIKeys).mockImplementation(async () => {
+      throw Object.assign(new Error("HTTP error"), { status: 401 });
+    });
+    const Probe = () => {
+      useListLLMProvidersAPIKeys("o", ["u1"]);
+      return null;
+    };
+    const root = createRoot(document.createElement("div"));
+    await act(async () =>
+      root.render(
+        createElement(QueryClientProvider, { client: new QueryClient() }, createElement(Probe)),
+      ),
+    );
+    unmount = () => act(() => root.unmount());
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    expect(markSessionExpired).toHaveBeenCalled();
   });
 });

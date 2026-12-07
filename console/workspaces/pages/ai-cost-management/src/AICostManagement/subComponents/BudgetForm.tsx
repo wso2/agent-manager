@@ -199,6 +199,8 @@ function LoadFailed({ list }: { list: ListState }) {
             e.preventDefault();
             list.retry?.();
           }}
+          // A keyboard press is a click with no mouse button count.
+          onClick={(e) => e.detail === 0 && list.retry?.()}
         >
           Retry
         </Button>
@@ -486,49 +488,53 @@ function MultiValuePicker({
     (v) => known.find((o) => o.value === v) ?? { value: v, label: v },
   );
   return (
-    <Autocomplete
-      multiple
-      size="small"
-      fullWidth
-      disableCloseOnSelect
-      filterSelectedOptions
-      options={known}
-      value={selected}
-      onChange={(_, picked) => {
-        const next = picked.map((o) => o.value);
-        const added = next.find((v) => !values.includes(v));
-        onChange(added === ANY ? [ANY] : next.filter((v) => v !== ANY));
-      }}
-      getOptionLabel={(o) => o.label}
-      isOptionEqualToValue={(a, b) => a.value === b.value}
-      renderTags={(tags, getTagProps) =>
-        tags.map((t, i) => {
-          const { key, ...props } = getTagProps({ index: i });
-          return (
-            <Box
-              key={key}
-              component="span"
-              sx={{ display: "inline-flex", alignItems: "center", gap: 0.75 }}
-            >
-              {connector && i > 0 && <Connector word="OR" />}
-              <Chip size="small" label={t.label} {...props} />
-            </Box>
-          );
-        })
-      }
-      disabled={disabled}
-      loading={list?.loading}
-      loadingText={`Loading ${list?.noun ?? "options"}…`}
-      noOptionsText={list?.failed ? <LoadFailed list={list} /> : empty}
-      renderInput={(params) => (
-        <TextField
-          {...params}
-          placeholder={values.length ? "Add another" : "Choose one or more"}
-          error={!!error}
-          helperText={error}
-        />
-      )}
-    />
+    <Box sx={{ width: "100%" }}>
+      <Autocomplete
+        multiple
+        size="small"
+        fullWidth
+        disableCloseOnSelect
+        filterSelectedOptions
+        options={known}
+        value={selected}
+        onChange={(_, picked) => {
+          const next = picked.map((o) => o.value);
+          const added = next.find((v) => !values.includes(v));
+          onChange(added === ANY ? [ANY] : next.filter((v) => v !== ANY));
+        }}
+        getOptionLabel={(o) => o.label}
+        isOptionEqualToValue={(a, b) => a.value === b.value}
+        renderTags={(tags, getTagProps) =>
+          tags.map((t, i) => {
+            const { key, ...props } = getTagProps({ index: i });
+            return (
+              <Box
+                key={key}
+                component="span"
+                sx={{ display: "inline-flex", alignItems: "center", gap: 0.75 }}
+              >
+                {connector && i > 0 && <Connector word="OR" />}
+                <Chip size="small" label={t.label} {...props} />
+              </Box>
+            );
+          })
+        }
+        disabled={disabled}
+        loading={list?.loading}
+        loadingText={`Loading ${list?.noun ?? "options"}…`}
+        noOptionsText={list?.failed ? <LoadFailed list={list} /> : empty}
+        renderInput={(params) => (
+          <TextField
+            {...params}
+            placeholder={values.length ? "Add another" : "Choose one or more"}
+            error={!!error}
+            helperText={error}
+          />
+        )}
+      />
+      {/* With nothing to offer, the menu says so; with some options it would go unnoticed. */}
+      {list?.failed && known.length > 0 && <LoadFailed list={list} />}
+    </Box>
   );
 }
 
@@ -709,11 +715,13 @@ export function Thresholds({
 }) {
   const [draft, setDraft] = useState("");
   const [draftError, setDraftError] = useState("");
+  // A whole number, with spaces around it and one % after it at most.
+  const percent = (typed: string) => typed.trim().replace(/\s*%$/, "");
   // Each entry is checked as it is added; the reason shows under the box.
   const accept = (entries: string[]) => {
     const next: number[] = [];
     for (const e of entries) {
-      const text = String(e).replace(/[%\s]/g, "");
+      const text = percent(String(e));
       const n = Number(text);
       if (!/^\d+$/.test(text) || n < 1 || n > 1000) {
         setDraftError("Enter a whole percentage from 1 to 1000.");
@@ -735,9 +743,12 @@ export function Thresholds({
         // No preset list (any whole percentage is allowed): while typing, the typed
         // value is offered as "Add 122%".
         options={[] as string[]}
-        filterOptions={() =>
-          /^\d+$/.test(draft) && !value.includes(Number(draft)) ? [draft] : []
-        }
+        filterOptions={() => {
+          const typed = percent(draft);
+          return /^\d+$/.test(typed) && !value.includes(Number(typed))
+            ? [typed]
+            : [];
+        }}
         getOptionLabel={(o) => `${o}%`}
         renderOption={(props, o) => {
           const { key, ...rest } = props as typeof props & { key: string };
@@ -751,7 +762,7 @@ export function Thresholds({
         inputValue={draft}
         onInputChange={(_, v, reason) => {
           if (reason === "input") {
-            setDraft(v.replace(/[%\s]/g, ""));
+            setDraft(v);
             setDraftError("");
           }
         }}

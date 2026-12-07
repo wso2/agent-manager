@@ -16,7 +16,7 @@
  * under the License.
  */
 
-import { useQueries, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { useAuthHooks } from "@agent-management-platform/auth";
 import { useApiMutation, useApiQuery } from "./react-query-notifications";
 import { POLL_INTERVAL, transitionRefetchInterval } from "../utils";
@@ -495,24 +495,38 @@ export function useListLLMProviderAPIKeys(params: ListLLMProviderAPIKeysPathPara
  */
 export function useListLLMProvidersAPIKeys(orgName: string | undefined, providerUuids: string[]) {
   const { getToken } = useAuthHooks();
-  const results = useQueries({
-    queries: providerUuids.map((providerId) => ({
-      queryKey: ["llm-provider-api-keys", orgName, providerId],
-      queryFn: () => listLLMProviderAPIKeys({ orgName, providerId }, getToken),
-      enabled: !!orgName && !!providerId,
-      retry: false,
-    })),
+  const query = useApiQuery({
+    queryKey: ["llm-provider-api-keys", orgName, "of", providerUuids],
+    queryFn: async () => {
+      const answers = await Promise.allSettled(
+        providerUuids.map((providerId) =>
+          listLLMProviderAPIKeys({ orgName, providerId }, getToken),
+        ),
+      );
+      const errors = answers.flatMap((a) =>
+        a.status === "rejected" ? [a.reason as { status?: number }] : [],
+      );
+      // An ended session is not one provider's failure: the shared handling must see it.
+      const expired = errors.find((e) => e.status === 401);
+      if (expired) throw expired;
+      return {
+        keys: answers.flatMap((a, i) =>
+          a.status === "fulfilled"
+            ? (a.value.keys ?? []).map((key) => ({ providerId: providerUuids[i], key }))
+            : [],
+        ),
+        failed: errors.some((e) => e.status !== 403),
+      };
+    },
+    enabled: !!orgName && providerUuids.length > 0,
+    retry: false,
+    silent: true,
   });
-  const failures = results.filter(
-    (r) => r.isError && (r.error as { status?: number }).status !== 403,
-  );
   return {
-    failed: failures.length > 0,
-    retry: () => failures.forEach((r) => void r.refetch()),
-    keys: results.flatMap((r, i) =>
-      (r.data?.keys ?? []).map((key) => ({ providerId: providerUuids[i], key })),
-    ),
-    isLoading: results.some((r) => r.isLoading),
+    keys: query.data?.keys ?? [],
+    failed: query.isError || !!query.data?.failed,
+    isLoading: query.isLoading,
+    retry: () => void query.refetch(),
   };
 }
 
