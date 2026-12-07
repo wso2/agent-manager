@@ -27,7 +27,7 @@ import {
   Stack,
   Typography,
 } from "@wso2/oxygen-ui";
-import { FileUp, KeyRound, Laptop } from "@wso2/oxygen-ui-icons-react";
+import { KeyRound, Laptop } from "@wso2/oxygen-ui-icons-react";
 import type { ShadowProviderSpec } from "@agent-management-platform/types";
 import { ProviderLogoTile } from "../providerLogos";
 import { AGENT_PLATFORMS, CUSTOM_PLATFORM, DISCOVERS, selectCardSx } from "../shadowUi";
@@ -52,9 +52,7 @@ function PlatformCard({
   const source = !!spec.sourceHost;
   const tag = source
     ? { icon: <Laptop size={14} />, label: "Runs on your machine" }
-    : spec.fileUpload
-      ? { icon: <FileUp size={14} />, label: "File upload" }
-      : { icon: <KeyRound size={14} />, label: "Read-only key" };
+    : { icon: <KeyRound size={14} />, label: "Read-only key" };
   return (
     <Card
       variant="outlined"
@@ -106,8 +104,9 @@ function PlatformCard({
 }
 
 /**
- * The first step of Add a platform: AI platforms, source code hosts and the
- * Bring your own inventory as selectable cards, each kind in its own group.
+ * The first step of Add a platform: AI platforms and source code hosts as
+ * selectable cards, each kind in its own group. Bring your own inventory is not
+ * offered: its files are uploaded on the Sources page's Inventory tab.
  */
 export function PlatformPicker({
   providers,
@@ -130,12 +129,6 @@ export function PlatformPicker({
       description:
         "Finds agents in your code with a command you run. No token is stored in Agent Manager.",
       list: offered.filter((p) => p.sourceHost),
-    },
-    {
-      title: "Bring your own inventory",
-      description:
-        "Upload a file that lists your agents, in the Agent Manager format (JSON, CSV or Excel).",
-      list: offered.filter((p) => p.fileUpload || p.provider === CUSTOM_PLATFORM),
     },
   ].filter((g) => g.list.length > 0);
 
