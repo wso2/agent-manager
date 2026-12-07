@@ -172,6 +172,25 @@ Run these from the `standalone` folder:
 
 Download and unpack the new bundle in a new folder, and copy your `amp.yaml` changes into it. Make its `.env` from the new bundle's `.env.example`, which pins the new release's images, and carry over only the settings you changed yourself, such as ports or `COMPOSE_PROJECT_NAME`; copying the old `.env` whole would keep the old images. Then stop the old stack and start the new one with `docker compose up -d --wait`. Keep the same `COMPOSE_PROJECT_NAME`, so the new stack uses the same data volumes, including the generated secrets. The API migrates SQLite on start. On PostgreSQL, apply the schema changes the release notes list before starting the new stack.
 
+Releases from before permissions used snake_case colon names issued different scope names. Today a core scope is `amp:<resource>:<action>` and a module's is `amp:<module>:<resource>:<action>`, with every part in snake_case. The renamed core scopes are:
+
+- `amp:org:view` → `amp:org:read`
+- `amp:org:modify-settings` → `amp:org:modify_settings`
+- `amp:org:invite-member` → `amp:org:invite_member`
+- `amp:org:remove-member` → `amp:org:remove_member`
+- `amp:org:assign-role` → `amp:org:assign_role`
+- `amp:org:manage-idp` → `amp:org:manage_idp`
+- `amp:org:manage-service-account` → `amp:org:manage_service_account`
+- `amp:agent:token-manage` → `amp:agent:token_manage`
+- `amp:profile:update-attributes` → `amp:profile:update_attributes`
+
+The module scopes changed in the same way, for example `amp:ai-gateway:llm-providers.read` → `amp:ai_gateway:llm_provider:read`, `amp:ai-hub:plan-read` → `amp:ai_hub:plan:read` and `amp:observability:traces-read` → `amp:observability:trace:read`. The release notes list every rename. When upgrading past that release:
+
+- **Predefined roles and clients need nothing.** The new stack's `thunder-setup` gives them the new scopes.
+- **Roles you created yourself** in ThunderID still hold the old scopes, which no longer grant anything. Give them the new ones.
+- **Sign in again.** Tokens issued before the upgrade carry the old scopes and are refused.
+- **The old permissions stay listed** next to the new ones when you edit a role, because `thunder-setup` adds to ThunderID's database and never removes from it. They grant nothing. To remove them, start ThunderID with a fresh database: users and roles you created in ThunderID are lost, and the default users are created again.
+
 Releases that stored traces also ran OpenSearch. Its data volume, `<COMPOSE_PROJECT_NAME>_opensearch-data` (by default `amp-lite_opensearch-data`), is no longer part of the stack, so `docker compose down -v` leaves it behind. Back it up if you want the old traces, then remove it with `docker volume rm amp-lite_opensearch-data`.
 
 A Compose stack created before the stack moved its settings to `amp.yaml` (it kept fixed secrets in `.env`) can't read its stored secrets with the generated key. Before its first start on this release, set the encryption key from its old `.env` (`AMP_ENCRYPTION_KEY`) as `encryption.key` in `amp.yaml`. If AMP then refuses the database because an earlier build created it with an `organizations` table, the data can't be carried over: `docker compose down -v` deletes it and starts fresh.
