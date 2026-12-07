@@ -20,6 +20,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/wso2/agent-manager/agent-manager-service/eventhub"
 )
 
@@ -44,9 +46,8 @@ type Connection struct {
 	// Abstraction allows swapping WebSocket for other protocols without changing business logic.
 	Transport Transport
 
-	// AuthToken stores the API key used to authenticate this connection.
-	// Can be used for re-validation or audit logging.
-	AuthToken string
+	// tokenID identifies the credential whose status the heartbeat checks.
+	tokenID uuid.UUID
 
 	// DeliveryStats tracks event delivery statistics for this connection
 	DeliveryStats *Stats
@@ -65,7 +66,7 @@ type Connection struct {
 }
 
 // NewConnection creates a new Connection wrapper with the provided parameters
-func NewConnection(gatewayID, connectionID string, transport Transport, authToken string) *Connection {
+func NewConnection(gatewayID, connectionID string, transport Transport, tokenID uuid.UUID) *Connection {
 	now := time.Now()
 	return &Connection{
 		GatewayID:     gatewayID,
@@ -73,7 +74,7 @@ func NewConnection(gatewayID, connectionID string, transport Transport, authToke
 		ConnectedAt:   now,
 		LastHeartbeat: now,
 		Transport:     transport,
-		AuthToken:     authToken,
+		tokenID:       tokenID,
 		DeliveryStats: NewStats(),
 		closed:        false,
 	}

@@ -193,3 +193,22 @@ func TestCreateTokenWithinLimit_RevokedTokensDoNotCount(t *testing.T) {
 	require.NoError(t, repo.CreateTokenWithinLimit(newActiveGatewayToken(gatewayID), testGatewayTokenLimit))
 	assert.Equal(t, int64(testGatewayTokenLimit), countActiveGatewayTokens(t, gdb, gatewayID))
 }
+
+func TestIsGatewayTokenActiveReadsCurrentStatus(t *testing.T) {
+	gdb := db.GetDB()
+	repo := NewGatewayRepo(gdb)
+	gatewayID := seedGatewayWithActiveToken(t, gdb)
+	token := newActiveGatewayToken(gatewayID)
+	require.NoError(t, repo.CreateTokenWithinLimit(token, testGatewayTokenLimit))
+
+	active, err := repo.IsGatewayTokenActive(t.Context(), token.UUID)
+	require.NoError(t, err)
+	require.True(t, active)
+
+	require.NoError(t, repo.RevokeToken(token.UUID.String()))
+	for _, tokenID := range []uuid.UUID{token.UUID, uuid.New()} {
+		active, err = repo.IsGatewayTokenActive(t.Context(), tokenID)
+		require.NoError(t, err)
+		require.False(t, active)
+	}
+}

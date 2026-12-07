@@ -39,6 +39,12 @@ vi.mock("./telemetry", () => ({
   useTrack: () => ({ track }),
 }));
 vi.mock("../apis/shadowAgents", () => ({
+  createShadowConnection: vi.fn(async (_org: string, body: { name: string }) => {
+    if (body.name === "taken") {
+      throw Object.assign(new Error("HTTP error! status: 409"), { status: 409 });
+    }
+    return { id: "c9", name: body.name };
+  }),
   deleteShadowConnection: vi.fn(async () => undefined),
   deleteShadowFinding: vi.fn(async () => undefined),
   deleteShadowScan: vi.fn(async () => undefined),
@@ -56,6 +62,7 @@ import {
 } from "../apis/shadowAgents";
 import {
   selectionDeleteMessage,
+  useCreateShadowConnection,
   useDeleteShadowConnection,
   useDeleteShadowFindingSelection,
   useDeleteShadowScan,
@@ -91,6 +98,47 @@ describe("useDeleteShadowConnection", () => {
     expect(qc.getQueryData(key)).toEqual({ connections: [{ id: "b" }] });
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ["shadow-agents"] });
     act(() => root.unmount());
+  });
+});
+
+describe("useCreateShadowConnection", () => {
+  const run = async (name: string, options?: { silent?: boolean }) => {
+    const qc = new QueryClient();
+    vi.spyOn(qc, "invalidateQueries").mockImplementation(async () => undefined);
+    const result = {} as { current: ReturnType<typeof useCreateShadowConnection> };
+    const Probe = () => {
+      result.current = useCreateShadowConnection("o", options);
+      return null;
+    };
+    const root = createRoot(document.createElement("div"));
+    await act(async () =>
+      root.render(createElement(QueryClientProvider, { client: qc }, createElement(Probe))),
+    );
+    await act(async () => {
+      await result.current
+        .mutateAsync({ name, provider: "custom", endpoints: {}, settings: {} })
+        .catch(() => undefined);
+    });
+    act(() => root.unmount());
+  };
+
+  it("shows a notice on success and on failure by default", async () => {
+    pushSnackBar.mockClear();
+    await run("Your inventory");
+    expect(pushSnackBar).toHaveBeenCalledWith({
+      message: "Source created successfully",
+      type: "success",
+    });
+    pushSnackBar.mockClear();
+    await run("taken");
+    expect(pushSnackBar).toHaveBeenCalledWith(expect.objectContaining({ type: "error" }));
+  });
+
+  it("shows no notice with silent: the caller reports the outcome", async () => {
+    pushSnackBar.mockClear();
+    await run("Your inventory", { silent: true });
+    await run("taken", { silent: true });
+    expect(pushSnackBar).not.toHaveBeenCalled();
   });
 });
 

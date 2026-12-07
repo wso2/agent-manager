@@ -19,6 +19,7 @@ package controllers
 import (
 	"encoding/json"
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -127,4 +128,22 @@ func TestHandleCommonErrors_WorkloadSecretSyncUnconfirmed(t *testing.T) {
 	assert.Contains(t, rr.Body.String(), "Secret values were saved")
 	assert.Contains(t, rr.Body.String(), "rollout stopped")
 	assert.NotContains(t, rr.Body.String(), "backend diagnostic")
+}
+
+// A reason built from a service error keeps the service's wording but never the
+// low-level error it wrapped: the ErrorResponse contract says reason is sanitized,
+// and resolver addresses or database detail must stay in the logs.
+func TestHandleCommonErrors_ReasonDropsWrappedPlatformDetail(t *testing.T) {
+	rr := httptest.NewRecorder()
+	dnsErr := &net.DNSError{Err: "no such host", Name: "probe.invalid", Server: "10.43.0.10:53", IsNotFound: true}
+
+	handleCommonErrors(rr, fmt.Errorf("%w: upstream url: url host could not be resolved: %w", utils.ErrInvalidInput, dnsErr),
+		"Failed to save")
+
+	require.Equal(t, http.StatusBadRequest, rr.Code)
+	assert.NotContains(t, rr.Body.String(), "10.43.0.10")
+	var body spec.ErrorResponse
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &body))
+	require.NotNil(t, body.Reason)
+	assert.Equal(t, "invalid input: upstream url: url host could not be resolved", *body.Reason)
 }

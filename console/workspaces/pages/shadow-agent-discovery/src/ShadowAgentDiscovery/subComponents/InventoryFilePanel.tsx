@@ -488,9 +488,9 @@ export function InventoryFilePanel({
       <Box sx={{ px: 2, pt: 2 }}>
         <Typography variant="subtitle2">Inventory file</Typography>
         <Typography variant="body2" color="text.secondary">
-          Each upload replaces this source&apos;s agents: agents not in the newest file are
-          marked as gone (no longer listed), the same as after a scan. Columns not in the format
-          are ignored and never stored.
+          Each upload replaces the agents of the previous upload to the same source: agents not
+          in the newest file are marked as gone (no longer listed), the same as after a scan.
+          Columns not in the format are ignored and never stored.
         </Typography>
       </Box>
       <Tabs

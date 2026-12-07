@@ -112,6 +112,9 @@ import (
 //			SummaryFunc: func(ctx context.Context, ouID string) (repositories.ShadowSummary, error) {
 //				panic("mock out the Summary method")
 //			},
+//			UnlinkAgentFunc: func(ctx context.Context, ouID string, project string, agent string) (int64, error) {
+//				panic("mock out the UnlinkAgent method")
+//			},
 //			UpdateConnectionFunc: func(ctx context.Context, c *models.ShadowConnection) error {
 //				panic("mock out the UpdateConnection method")
 //			},
@@ -217,6 +220,9 @@ type ShadowAgentRepositoryMock struct {
 
 	// SummaryFunc mocks the Summary method.
 	SummaryFunc func(ctx context.Context, ouID string) (repositories.ShadowSummary, error)
+
+	// UnlinkAgentFunc mocks the UnlinkAgent method.
+	UnlinkAgentFunc func(ctx context.Context, ouID string, project string, agent string) (int64, error)
 
 	// UpdateConnectionFunc mocks the UpdateConnection method.
 	UpdateConnectionFunc func(ctx context.Context, c *models.ShadowConnection) error
@@ -511,6 +517,17 @@ type ShadowAgentRepositoryMock struct {
 			// OuID is the ouID argument value.
 			OuID string
 		}
+		// UnlinkAgent holds details about calls to the UnlinkAgent method.
+		UnlinkAgent []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// OuID is the ouID argument value.
+			OuID string
+			// Project is the project argument value.
+			Project string
+			// Agent is the agent argument value.
+			Agent string
+		}
 		// UpdateConnection holds details about calls to the UpdateConnection method.
 		UpdateConnection []struct {
 			// Ctx is the ctx argument value.
@@ -561,6 +578,7 @@ type ShadowAgentRepositoryMock struct {
 	lockScanRunning           sync.RWMutex
 	lockSetFindingHidden      sync.RWMutex
 	lockSummary               sync.RWMutex
+	lockUnlinkAgent           sync.RWMutex
 	lockUpdateConnection      sync.RWMutex
 	lockUpdateScanProgress    sync.RWMutex
 }
@@ -1814,6 +1832,50 @@ func (mock *ShadowAgentRepositoryMock) SummaryCalls() []struct {
 	mock.lockSummary.RLock()
 	calls = mock.calls.Summary
 	mock.lockSummary.RUnlock()
+	return calls
+}
+
+// UnlinkAgent calls UnlinkAgentFunc.
+func (mock *ShadowAgentRepositoryMock) UnlinkAgent(ctx context.Context, ouID string, project string, agent string) (int64, error) {
+	if mock.UnlinkAgentFunc == nil {
+		panic("ShadowAgentRepositoryMock.UnlinkAgentFunc: method is nil but ShadowAgentRepository.UnlinkAgent was just called")
+	}
+	callInfo := struct {
+		Ctx     context.Context
+		OuID    string
+		Project string
+		Agent   string
+	}{
+		Ctx:     ctx,
+		OuID:    ouID,
+		Project: project,
+		Agent:   agent,
+	}
+	mock.lockUnlinkAgent.Lock()
+	mock.calls.UnlinkAgent = append(mock.calls.UnlinkAgent, callInfo)
+	mock.lockUnlinkAgent.Unlock()
+	return mock.UnlinkAgentFunc(ctx, ouID, project, agent)
+}
+
+// UnlinkAgentCalls gets all the calls that were made to UnlinkAgent.
+// Check the length with:
+//
+//	len(mockedShadowAgentRepository.UnlinkAgentCalls())
+func (mock *ShadowAgentRepositoryMock) UnlinkAgentCalls() []struct {
+	Ctx     context.Context
+	OuID    string
+	Project string
+	Agent   string
+} {
+	var calls []struct {
+		Ctx     context.Context
+		OuID    string
+		Project string
+		Agent   string
+	}
+	mock.lockUnlinkAgent.RLock()
+	calls = mock.calls.UnlinkAgent
+	mock.lockUnlinkAgent.RUnlock()
 	return calls
 }
 

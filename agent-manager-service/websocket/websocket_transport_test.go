@@ -28,6 +28,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/gorilla/websocket"
 )
 
@@ -56,7 +57,7 @@ func newTestConnection(t *testing.T) (*Connection, *websocket.Conn) {
 
 	select {
 	case server := <-serverConns:
-		conn := NewConnection("gateway-1", "connection-1", NewWebSocketTransport(server), "")
+		conn := NewConnection("gateway-1", "connection-1", NewWebSocketTransport(server), uuid.Nil)
 		t.Cleanup(func() { _ = conn.Close(websocket.CloseNormalClosure, "test done") })
 		// Cleanups run last-registered first: close the raw socket before conn.Close, so a
 		// write still blocked on a stalled gateway returns instead of hanging the cleanup.

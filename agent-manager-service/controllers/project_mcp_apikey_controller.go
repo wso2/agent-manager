@@ -45,14 +45,14 @@ func writeProjectMCPAPIKeyError(w http.ResponseWriter, err error) bool {
 	case errors.Is(err, utils.ErrMCPAPIKeyNotFound):
 		utils.WriteErrorResponseWithReason(w, http.StatusNotFound, utils.ErrMCPAPIKeyNotFound.Error(), "", utils.ErrCodeNotFound)
 	case errors.Is(err, utils.ErrMCPAPIKeyExists):
-		utils.WriteErrorResponseWithReason(w, http.StatusConflict, utils.ErrMCPAPIKeyExists.Error(), err.Error(), utils.ErrCodeConflict)
+		utils.WriteErrorResponseWithReason(w, http.StatusConflict, utils.ErrMCPAPIKeyExists.Error(), utils.PublicReason(err), utils.ErrCodeConflict)
 	case errors.Is(err, utils.ErrAPIKeyChanged):
-		utils.WriteErrorResponseWithReason(w, http.StatusConflict, utils.ErrAPIKeyChanged.Error(), err.Error(), utils.ErrCodeConflict)
+		utils.WriteErrorResponseWithReason(w, http.StatusConflict, utils.ErrAPIKeyChanged.Error(), utils.PublicReason(err), utils.ErrCodeConflict)
 	case errors.Is(err, utils.ErrMCPAPIKeySecurityDisabled):
 		utils.WriteErrorResponseWithReason(w, http.StatusConflict,
 			utils.ErrMCPAPIKeySecurityDisabled.Error(), "", utils.ErrCodeAPIKeySecurityDisabled)
 	case errors.Is(err, utils.ErrBadRequest):
-		utils.WriteErrorResponseWithReason(w, http.StatusBadRequest, err.Error(), "", utils.ErrCodeValidation)
+		utils.WriteErrorResponseWithReason(w, http.StatusBadRequest, utils.PublicMessage(err, "Invalid request"), "", utils.ErrCodeValidation)
 	default:
 		return writeProjectMCPBindingError(w, err)
 	}

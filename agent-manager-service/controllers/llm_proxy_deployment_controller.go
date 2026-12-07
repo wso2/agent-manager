@@ -97,7 +97,7 @@ func (c *llmProxyDeploymentController) DeployLLMProxy(w http.ResponseWriter, r *
 		switch {
 		case errors.Is(err, utils.ErrContextInUse):
 			log.Warn("DeployLLMProxy: context in use on the gateway", "ouID", ouID, "error", err)
-			utils.WriteErrorResponseWithReason(w, http.StatusConflict, utils.ErrContextInUse.Error(), err.Error(),
+			utils.WriteErrorResponseWithReason(w, http.StatusConflict, utils.ErrContextInUse.Error(), utils.PublicReason(err),
 				utils.ErrCodeContextInUse)
 			return
 		case errors.Is(err, utils.ErrLLMProxyNotFound):
@@ -259,7 +259,7 @@ func (c *llmProxyDeploymentController) RestoreLLMProxyDeployment(w http.Response
 		switch {
 		case errors.Is(err, utils.ErrContextInUse):
 			log.Warn("RestoreLLMProxyDeployment: context in use on the gateway", "ouID", ouID, "error", err)
-			utils.WriteErrorResponseWithReason(w, http.StatusConflict, utils.ErrContextInUse.Error(), err.Error(),
+			utils.WriteErrorResponseWithReason(w, http.StatusConflict, utils.ErrContextInUse.Error(), utils.PublicReason(err),
 				utils.ErrCodeContextInUse)
 			return
 		case errors.Is(err, utils.ErrLLMProxyNotFound):

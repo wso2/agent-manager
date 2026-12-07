@@ -37,7 +37,6 @@ import (
 )
 
 const (
-	maxEventSubscriptionsPerOwner = 25
 	// subscriptionCountsWindow is how far back a subscription's delivery
 	// counts look.
 	subscriptionCountsWindow  = 24 * time.Hour
@@ -320,14 +319,6 @@ func (s *eventSubscriptionService) Create(
 	}
 	if err := s.checkTarget(ctx, t, in.Environments); err != nil {
 		return nil, err
-	}
-	existing, err := s.repo.ListSubscriptions(ctx, t)
-	if err != nil {
-		return nil, fmt.Errorf("failed to list event subscriptions: %w", err)
-	}
-	if len(existing) >= maxEventSubscriptionsPerOwner {
-		return nil, fmt.Errorf("%w: at most %d event subscriptions are allowed here",
-			utils.ErrInvalidInput, maxEventSubscriptionsPerOwner)
 	}
 	sub := &models.EventSubscription{
 		ID:            uuid.New(),
