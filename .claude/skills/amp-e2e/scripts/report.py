@@ -217,7 +217,7 @@ def md_report(run_dir, inputs, rows, phases, total, gate, video_status):
     st = amp.load_json(run_dir / "state.json", {})
     started = dt.datetime.fromtimestamp(st.get("started", 0)).strftime("%Y-%m-%d %H:%M") if st.get("started") else "?"
     L = [f"# Agent Manager E2E run {inputs.get('run_id', '')}", ""]
-    L += [f"- **Install:** {inst.get('mode')} " + (f"v{inst.get('version')}" if inst.get("mode") == "release"
+    L += [f"- **Install:** {inst.get('mode')} " + (f"v{inst.get('version')} ({inst.get('method', 'quick-start')})" if inst.get("mode") == "release"
                                                     else f"{inst.get('repo', '')} {inst.get('ref_kind', '')} {inst.get('ref', '')}"),
           f"- **Console:** {inputs.get('urls', {}).get('console')}",
           f"- **Colima profile:** {inputs.get('colima', {}).get('profile')}",

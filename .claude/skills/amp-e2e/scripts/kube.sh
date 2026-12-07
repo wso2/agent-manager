@@ -41,7 +41,9 @@ if ! docker ps --format '{{.Names}}' | grep -qx "$TB"; then
         --entrypoint stat "$IMAGE" -c '%g' /var/run/docker.sock)
   docker run -d --name "$TB" --group-add "$gid" -v /var/run/docker.sock:/var/run/docker.sock \
     --network=host --entrypoint sleep "$IMAGE" infinity >/dev/null
-  docker exec "$TB" bash -lc "k3d kubeconfig merge $CLUSTER --kubeconfig-switch-context >/dev/null"
 fi
+# Merge the cluster's kubeconfig once it exists (a guided install runs here before the cluster is created).
+docker exec "$TB" bash -lc "kubectl config get-contexts k3d-$CLUSTER >/dev/null 2>&1 || \
+  k3d kubeconfig merge $CLUSTER --kubeconfig-switch-context >/dev/null 2>&1 || true"
 quoted=$(printf '%q ' "$@")
 exec docker exec -i "$TB" bash -lc "$quoted"

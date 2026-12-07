@@ -130,3 +130,36 @@ cases:
       - "In <run-dir>/ref - test/e2e/.env from .env.example (AMP_API_BASE_URL, IDP_TOKEN_URL, CHART_VERSION, OPENAI_API_KEY); make e2e-test (ginkgo, ~70 min)."
     expect:
       - JUnit report (e2e-report.xml) copied into the run dir; failures summarised.
+  - id: 5.9-assistant
+    title: AI assistant connected to the Agent Manager MCP server creates, builds and deploys an agent
+    mode: CLI
+    needs:
+    - features.assistant_mcp_client
+    - tool.claude
+    depends:
+    - '5.9'
+    steps:
+    - CLI - write <run-dir>/fixtures/mcp-amp.json (chmod 600) - {"mcpServers":{"amp":{"type":"http","url":"<urls.api>/mcp","headers":{"Authorization":"Bearer <console token>"}}}} (token
+      already in .secrets).
+    - 'CLI - run.sh $RD "assistant" claude -p --mcp-config <run-dir>/fixtures/mcp-amp.json --strict-mcp-config --allowedTools "mcp__amp" "Using only the amp tools: in project <pfx>-main
+      create a platform-hosted chat agent <pfx>-mcpai from https://github.com/wso2/agent-manager branch <ref>, path samples/customer-support-agent, Python 3.11, start command ''python
+      main.py'', port 8000, with env OPENAI_API_KEY=$OPENAI_API_KEY; build it, wait for the build to finish, deploy it to the default environment, then call list_deployments and report
+      the result." (OPENAI_API_KEY is exported from .secrets; run.sh masks it).'
+    - Check <pfx>-mcpai in the console.
+    expect:
+    - The assistant completes every step with the MCP tools; list_deployments shows <pfx>-mcpai; the console shows it deployed.
+  - id: 10.5-assistant
+    title: AI assistant connected to the Observer MCP server
+    mode: CLI
+    needs:
+    - features.assistant_mcp_client
+    - tool.claude
+    depends:
+    - '10.5'
+    steps:
+    - CLI - write <run-dir>/fixtures/mcp-observer.json (chmod 600) for the observer MCP endpoint found in 10.5, same token.
+    - CLI - claude -p with that config asking - list traces of <pfx>-cs in the last 24 h filtered by model and by tool; fetch one trace with its spans; fetch the agent's logs and metrics;
+      print counts and ids.
+    - Compare the ids and counts with the console Traces page for the same filters.
+    expect:
+    - Every tool call succeeds; results match the console.

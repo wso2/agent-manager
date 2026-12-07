@@ -140,3 +140,178 @@ cases:
       - CLI - delete the apps.
     expect:
       - Monitor creation succeeds.
+  - id: 10.11-samples
+    title: Past-window monitor on every sample agent
+    mode: UI+CLI
+    depends:
+    - '10.11'
+    routes:
+    - org.projects.agents.environment.evaluation.monitor.create
+    - org.projects.agents.environment.evaluation.monitor.view.runs
+    steps:
+    - 'For each sample agent that exists in state.resources (R:agent_cs, R:agent_insurance, R:agent_hotel, R:agent_bal, R:agent_bal14, R:agent_a2a, R:agent_dotnet, R:agent_ext_py, R:agent_ext_dotnet,
+      R:agent_ext_bal13, R:agent_ext_bal14): invoke it twice (Try it, A2A send for <pfx>-a2a, or POST /chat for the external ones; restart an external process or container first if it
+      has stopped).'
+    - Wait 2 minutes, then for each - Eval Monitors - Create Monitor "<pfx>-mon-<agent>" - Past traces over the last 3 hours; evaluators Latency Performance, Token Efficiency, Helpfulness;
+      Monitor LLM provider <pfx>-openai. Save R:monitor_<agent>.
+    - Do not wait here; the per-agent cases below read the results.
+    expect:
+    - A monitor was created for every existing sample agent (list any agent the console would not allow, with the message shown).
+  - id: 10.11-s-cs
+    title: Monitor run on the cs sample agent
+    mode: UI
+    depends:
+    - 10.11-samples
+    - '5.1'
+    routes:
+    - org.projects.agents.environment.evaluation.monitor.view
+    - org.projects.agents.environment.evaluation.monitor.view.runs
+    steps:
+    - Open R:monitor_cs (create it as in 10.11-samples if missing) on R:agent_cs; wait for the run (up to 15 min); open Run Summary, Scores and the run drawer Logs.
+    expect:
+    - Run status Completed; every evaluator has scores for the agent's traces; no evaluator errors.
+  - id: 10.11-s-insurance
+    title: Monitor run on the insurance sample agent
+    mode: UI
+    depends:
+    - 10.11-samples
+    - '5.3'
+    routes:
+    - org.projects.agents.environment.evaluation.monitor.view
+    - org.projects.agents.environment.evaluation.monitor.view.runs
+    steps:
+    - Open R:monitor_insurance (create it as in 10.11-samples if missing) on R:agent_insurance; wait for the run (up to 15 min); open Run Summary, Scores and the run drawer Logs.
+    expect:
+    - Run status Completed; every evaluator has scores for the agent's traces; no evaluator errors.
+  - id: 10.11-s-hotel
+    title: Monitor run on the hotel sample agent
+    mode: UI
+    depends:
+    - 10.11-samples
+    - 5.3-hotel
+    routes:
+    - org.projects.agents.environment.evaluation.monitor.view
+    - org.projects.agents.environment.evaluation.monitor.view.runs
+    steps:
+    - Open R:monitor_hotel (create it as in 10.11-samples if missing) on R:agent_hotel; wait for the run (up to 15 min); open Run Summary, Scores and the run drawer Logs.
+    expect:
+    - Run status Completed; every evaluator has scores for the agent's traces; no evaluator errors.
+  - id: 10.11-s-bal
+    title: Monitor run on the bal sample agent
+    mode: UI
+    depends:
+    - 10.11-samples
+    - '5.12'
+    routes:
+    - org.projects.agents.environment.evaluation.monitor.view
+    - org.projects.agents.environment.evaluation.monitor.view.runs
+    steps:
+    - Open R:monitor_bal (create it as in 10.11-samples if missing) on R:agent_bal; wait for the run (up to 15 min); open Run Summary, Scores and the run drawer Logs.
+    expect:
+    - Run status Completed; every evaluator has scores for the agent's traces; no evaluator errors.
+  - id: 10.11-s-bal14
+    title: Monitor run on the bal14 sample agent
+    mode: UI
+    needs:
+    - samples.ballerina_v14_repo
+    depends:
+    - 10.11-samples
+    - 5.12-v14
+    routes:
+    - org.projects.agents.environment.evaluation.monitor.view
+    - org.projects.agents.environment.evaluation.monitor.view.runs
+    steps:
+    - Open R:monitor_bal14 (create it as in 10.11-samples if missing) on R:agent_bal14; wait for the run (up to 15 min); open Run Summary, Scores and the run drawer Logs.
+    expect:
+    - Run status Completed; every evaluator has scores for the agent's traces; no evaluator errors.
+  - id: 10.11-s-a2a
+    title: Monitor run on the a2a sample agent
+    mode: UI
+    depends:
+    - 10.11-samples
+    - '7.1'
+    routes:
+    - org.projects.agents.environment.evaluation.monitor.view
+    - org.projects.agents.environment.evaluation.monitor.view.runs
+    steps:
+    - Open R:monitor_a2a (create it as in 10.11-samples if missing) on R:agent_a2a; wait for the run (up to 15 min); open Run Summary, Scores and the run drawer Logs.
+    expect:
+    - Run status Completed; every evaluator has scores for the agent's traces; no evaluator errors.
+  - id: 10.11-s-dotnet
+    title: Monitor run on the dotnet sample agent
+    mode: UI
+    depends:
+    - 10.11-samples
+    - G.3-docker
+    routes:
+    - org.projects.agents.environment.evaluation.monitor.view
+    - org.projects.agents.environment.evaluation.monitor.view.runs
+    steps:
+    - Open R:monitor_dotnet (create it as in 10.11-samples if missing) on R:agent_dotnet; wait for the run (up to 15 min); open Run Summary, Scores and the run drawer Logs.
+    expect:
+    - Run status Completed; every evaluator has scores for the agent's traces; no evaluator errors.
+  - id: 10.11-s-ext-py
+    title: Monitor run on the ext-py sample agent
+    mode: UI
+    depends:
+    - 10.11-samples
+    - '5.2'
+    routes:
+    - org.projects.agents.environment.evaluation.monitor.view
+    - org.projects.agents.environment.evaluation.monitor.view.runs
+    steps:
+    - Open R:monitor_ext-py (create it as in 10.11-samples if missing) on R:agent_ext_py; wait for the run (up to 15 min); open Run Summary, Scores and the run drawer Logs.
+    expect:
+    - Run status Completed; every evaluator has scores for the agent's traces; no evaluator errors.
+  - id: 10.11-s-ext-dotnet
+    title: Monitor run on the ext-dotnet sample agent
+    mode: UI
+    depends:
+    - 10.11-samples
+    - '5.2'
+    routes:
+    - org.projects.agents.environment.evaluation.monitor.view
+    - org.projects.agents.environment.evaluation.monitor.view.runs
+    steps:
+    - Open R:monitor_ext-dotnet (create it as in 10.11-samples if missing) on R:agent_ext_dotnet; wait for the run (up to 15 min); open Run Summary, Scores and the run drawer Logs.
+    expect:
+    - Run status Completed; every evaluator has scores for the agent's traces; no evaluator errors.
+  - id: 10.11-s-ext-bal13
+    title: Monitor run on the ext-bal13 sample agent
+    mode: UI
+    depends:
+    - 10.11-samples
+    - 5.2-bal13
+    routes:
+    - org.projects.agents.environment.evaluation.monitor.view
+    - org.projects.agents.environment.evaluation.monitor.view.runs
+    steps:
+    - Open R:monitor_ext-bal13 (create it as in 10.11-samples if missing) on R:agent_ext_bal13; wait for the run (up to 15 min); open Run Summary, Scores and the run drawer Logs.
+    expect:
+    - Run status Completed; every evaluator has scores for the agent's traces; no evaluator errors.
+  - id: 10.11-s-ext-bal14
+    title: Monitor run on the ext-bal14 sample agent
+    mode: UI
+    depends:
+    - 10.11-samples
+    - 5.2-bal14
+    routes:
+    - org.projects.agents.environment.evaluation.monitor.view
+    - org.projects.agents.environment.evaluation.monitor.view.runs
+    steps:
+    - Open R:monitor_ext-bal14 (create it as in 10.11-samples if missing) on R:agent_ext_bal14; wait for the run (up to 15 min); open Run Summary, Scores and the run drawer Logs.
+    expect:
+    - Run status Completed; every evaluator has scores for the agent's traces; no evaluator errors.
+  - id: 10.11-utf8
+    title: Monitor evaluates traces with non-ASCII text
+    mode: UI
+    depends:
+    - '10.11'
+    - '10.21'
+    routes:
+    - org.projects.agents.environment.evaluation.monitor.view.runs
+    steps:
+    - In R:monitor_past's run - Scores - find R:trace_si and R:trace_ja. If the run's window missed them, create a past monitor over a window that covers just those traces and run it.
+    - Open each trace's scores and evaluator explanations.
+    expect:
+    - Both traces are evaluated with scores for every evaluator; no encoding errors; explanation text renders correctly.

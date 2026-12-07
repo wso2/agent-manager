@@ -123,3 +123,61 @@ cases:
       - Call a tool; read <run-dir>/fixtures/mcp.log for the received headers.
     expect:
       - Header shown in OAuth settings and present at the upstream.
+  - id: 8.2-insurance
+    title: Insurance agent (Strands) calls the LLM through the gateway (OPENAI_BASE_URL)
+    mode: UI+CLI
+    depends:
+    - '5.3'
+    - '8.1'
+    routes:
+    - org.projects.agents.configure.llmProviders.add
+    - org.projects.agents.configure.llmProviders.view
+    steps:
+    - Insurance agent (R:agent_insurance) - Configure - LLM - Connect to LLM Provider - <pfx>-openai for default. Environment Variable Names - URL = OPENAI_BASE_URL, API key = OPENAI_API_KEY
+      (the sample reads these; see its README). Save.
+    - Deploy - remove the agent's own OPENAI_API_KEY variable so the injected one is used; redeploy.
+    - 'CLI - kube.sh $RD kubectl get pod -o yaml for the agent: OPENAI_BASE_URL is present and points at the gateway (print only the host).'
+    - Try it - "What policies do I have?". Open <pfx>-openai - Consumers; open the agent's latest trace.
+    - If the call fails with 401 or 404, compare the injected URL and header with the provider's cURL snippet (8.3) and record exactly what differed.
+    expect:
+    - Reply lists the fixture policies; the LLM span goes through the gateway; the provider records the agent's token usage.
+  - id: 8.2-dotnet
+    title: Docker-built .NET agent calls the LLM through the gateway (OPENAI_BASE_URL)
+    mode: UI+CLI
+    depends:
+    - G.3-docker
+    - '8.1'
+    routes:
+    - org.projects.agents.configure.llmProviders.add
+    steps:
+    - <pfx>-dotnet (R:agent_dotnet) - Configure - LLM - Connect to LLM Provider - <pfx>-openai for default; Environment Variable Names URL = OPENAI_BASE_URL, API key = OPENAI_API_KEY;
+      save; remove the agent's own OPENAI_API_KEY; redeploy.
+    - Try it - ask a question; open the trace and <pfx>-openai - Consumers.
+    expect:
+    - Reply works; OTel GenAI spans show the gateway endpoint; token usage recorded on the provider.
+  - id: 9.3-insurance
+    title: Insurance agent uses its MCP tools through a proxy with Agent ID scopes (MCP-TOOLS.md)
+    mode: UI+CLI
+    needs:
+    - fixture.mcp_local_public
+    depends:
+    - 8.2-insurance
+    - '9.2'
+    routes:
+    - org.mcpProxies.add
+    - org.mcpProxies.view
+    - org.projects.agents.configure.mcpProxies.add
+    - org.projects.agents.agentId
+    steps:
+    - MCP Proxies (org) - add <fixtures.mcp.url> as "<pfx>-ins" (handle <pfx>-ins). Advanced Configurations - Header X-Insurance-Upstream-Key = the key in <run-dir>/fixtures/mcp.upstream_key.
+      Fetch tools; save.
+    - Manage Tools - Deny all, then allow only list_policies and lookup_policy. Deploy the proxy to default.
+    - Security - OAuth - action read (scope <pfx>-ins:read) mapped to both tools. Agent ID - Roles - create "<pfx>-policy-reader" in default with that scope; assign the insurance agent's
+      identity (turn Agent ID on for the agent if it is off). Apply.
+    - Insurance agent - Configure - MCP - Connect to MCP Server - <pfx>-ins; URL variable name INSURANCE_MCP_URL; Agent ID variable names AMP_AGENTID_CLIENT_ID / AMP_AGENTID_CLIENT_SECRET
+      / AMP_AGENTID_TOKEN_ENDPOINT. Add env USE_MCP=true and AMP_AGENTID_SCOPES=<pfx>-ins:read. Redeploy.
+    - Try it (new session) - "List my insurance policies using your tools", then "Look up OZ-HOME-2280". Open the trace.
+    - Remove the agent from <pfx>-policy-reader; redeploy (drops the cached token); ask again. Then restore the role and redeploy.
+    expect:
+    - With the role - fixture policies returned (OZ-AUTO-4417, OZ-HOME-2280, OZ-TRAV-9153) and the trace shows remote list_policies / lookup_policy calls via the proxy.
+    - Without the role - token or tool discovery is denied and the agent does not fall back to local tools; restoring the role restores the calls.

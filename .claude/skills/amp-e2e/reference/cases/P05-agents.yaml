@@ -52,7 +52,7 @@ cases:
     depends: ["G.11"]
     routes: [org.projects.newAgent.create.source, org.projects.agents.environment.observability.traces]
     steps:
-      - Source Code agent - Project Path /samples/leave-assistant-agent, Language Ballerina (pick each Ballerina version the form offers - build at least the default; note the versions offered), Agent type Chat port 8000. Name "<pfx>-bal".
+      - Source Code agent - Project Path /samples/leave-assistant-agent, Language Ballerina, Agent type Chat port 8000. The form has no version picker - the build uses Ballerina.toml `distribution` (2201.13.4 in this sample); record what the "Ballerina configuration" panel says about compatible versions. Name "<pfx>-bal".
       - Env var BAL_CONFIG_VAR_OPENAIAPIKEY (sensitive) = llm.openai_key. Create, build, deploy to default.
       - Try it - "How many leave days do I have?"; open Traces.
       - Deploy - Configure & Deploy - turn tracing/instrumentation off for this environment; redeploy; invoke again; check Traces after 2 minutes.
@@ -113,7 +113,7 @@ cases:
       - Source Code agent - Project Path /samples/dotnet-agent, Language Docker, Dockerfile Path Dockerfile, Agent type Chat port 8000. Name "<pfx>-dotnet". Env OPENAI_API_KEY (sensitive).
       - Build (watch logs), deploy, Try it.
     expect:
-      - Docker build succeeds; agent replies; OTel GenAI spans appear in Traces.
+      - Docker build succeeds; agent replies; OTel GenAI spans appear in Traces. R:agent_dotnet.
   - id: "5.2"
     title: External agents - Python (manual instrumentation) and .NET
     mode: UI+CLI
@@ -313,3 +313,75 @@ cases:
       - Deploy - Configure & Deploy - Tracing - Regenerate tracing token; deploy; invoke; check Traces.
     expect:
       - New token in use; traces keep arriving after the redeploy.
+  - id: 5.12-v14
+    title: Ballerina 2201.14 agent from source - build, deploy, traces
+    mode: UI
+    needs:
+    - llm.openai_key
+    - samples.ballerina_v14_repo
+    depends:
+    - G.11
+    routes:
+    - org.projects.newAgent.create.source
+    - org.projects.agents.environment.observability.traces
+    steps:
+    - Source Code agent - GitHub Repository samples.ballerina_v14_repo, Branch samples.ballerina_v14_branch (default main), Project Path samples.ballerina_v14_path (default /), Language
+      Ballerina, Agent type Chat port 8000. Name "<pfx>-bal14".
+    - Env var BAL_CONFIG_VAR_OPENAIAPIKEY (sensitive) = llm.openai_key. Create; watch the build log for the Ballerina version actually used; deploy to default.
+    - Try it - "How many leave days do I have?"; open Traces after 2 minutes.
+    expect:
+    - Build uses 2201.14.x and succeeds; deployment Running; chat replies; a trace with the LLM span arrives. R:agent_bal14.
+    - 'If the buildpack refuses 2201.14, that is FAIL-product: quote the build-log line.'
+  - id: 5.2-bal13
+    title: External Ballerina 2201.13 agent with ballerinax/amp instrumentation
+    mode: UI+CLI
+    needs:
+    - llm.openai_key
+    depends:
+    - '5.2'
+    routes:
+    - org.projects.newAgent.connect
+    - org.projects.agents
+    steps:
+    - Add Agent - Externally-Hosted Agent - name "<pfx>-ext-bal13", Agentic Frameworks Custom (or Ballerina if listed); Register.
+    - Setup Agent drawer - language Ballerina, version 2201.13. Generate API Key (add it to .secrets). Record every step shown. Expected - Ballerina.toml [build-options] observabilityIncluded
+      = true; Config.toml [ballerina.observe] tracingProvider = "amp"; env BAL_CONFIG_VAR_BALLERINAX_AMP_OTELENDPOINT and BAL_CONFIG_VAR_BALLERINAX_AMP_APIKEY; import ballerinax/amp as
+      _;. If the drawer differs, follow the drawer and note the difference.
+    - CLI - copy <run-dir>/ref/samples/leave-assistant-agent to <run-dir>/fixtures/ext-bal13 (it already has the import and observabilityIncluded; distribution 2201.13.4). Add the drawer's
+      Config.toml lines.
+    - 'CLI - write <run-dir>/fixtures/ext-bal13/Dockerfile: FROM ballerina/ballerina:<tag> (newest 2201.13.x tag from https://hub.docker.com/v2/repositories/ballerina/ballerina/tags?name=2201.13&page_size=50;
+      record it); COPY --chown=ballerina . /home/ballerina/app; WORKDIR /home/ballerina/app; RUN bal build; CMD ["bal", "run", "target/bin/leave_assistant.jar"]. docker build -t amp-e2e-ext-bal13
+      <run-dir>/fixtures/ext-bal13.'
+    - 'CLI - docker run -d --name amp-e2e-ext-bal13 -p 18013:8000 --add-host <host of the OTLP endpoint>:host-gateway -e BAL_CONFIG_VAR_OPENAIAPIKEY -e BAL_CONFIG_VAR_BALLERINAX_AMP_OTELENDPOINT
+      -e BAL_CONFIG_VAR_BALLERINAX_AMP_APIKEY amp-e2e-ext-bal13 (bridge network: leave-assistant always listens on 8000, so a published port avoids clashing with the other external agents;
+      --add-host lets the container reach the k3d-published OTLP port on the colima VM). POST localhost:18013/chat twice with {"session_id":"s1","message":"How many leave days do I have?"}.'
+    - Traces of <pfx>-ext-bal13.
+    expect:
+    - Image builds with 2201.13.x; agent replies; traces with the LLM span appear within 2 minutes. R:agent_ext_bal13.
+  - id: 5.2-bal14
+    title: External Ballerina 2201.14 agent with the built-in OTLP exporter
+    mode: UI+CLI
+    needs:
+    - llm.openai_key
+    depends:
+    - 5.2-bal13
+    routes:
+    - org.projects.newAgent.connect
+    - org.projects.agents
+    steps:
+    - Add Agent - Externally-Hosted Agent - name "<pfx>-ext-bal14"; Register.
+    - Setup Agent drawer - language Ballerina, version 2201.14. Generate API Key (add it to .secrets). Record every step shown. Expected - observabilityIncluded = true; Config.toml [ballerina.observe]
+      tracesProtocol = "http/protobuf"; env BAL_CONFIG_VAR_BALLERINA_OTEL_TRACESENDPOINT=<endpoint>/v1/traces and BAL_CONFIG_VAR_BALLERINA_OTEL_TRACESEXPORTERHEADERS="x-amp-api-key=<key>";
+      no module import.
+    - CLI - copy the sample to <run-dir>/fixtures/ext-bal14; set Ballerina.toml distribution to the 2201.14.x tag you will use; delete Dependencies.toml (bal build regenerates it); remove
+      `import ballerinax/amp as _;` from main.bal; add the drawer's Config.toml lines.
+    - 'CLI - write <run-dir>/fixtures/ext-bal14/Dockerfile: FROM ballerina/ballerina:<tag> (newest 2201.14.x tag from https://hub.docker.com/v2/repositories/ballerina/ballerina/tags?name=2201.14&page_size=50;
+      record it); COPY --chown=ballerina . /home/ballerina/app; WORKDIR /home/ballerina/app; RUN bal build; CMD ["bal", "run", "target/bin/leave_assistant.jar"]. docker build -t amp-e2e-ext-bal14
+      <run-dir>/fixtures/ext-bal14.'
+    - 'CLI - docker run -d --name amp-e2e-ext-bal14 -p 18014:8000 --add-host <host of the OTLP endpoint>:host-gateway -e BAL_CONFIG_VAR_OPENAIAPIKEY -e BAL_CONFIG_VAR_BALLERINA_OTEL_TRACESENDPOINT
+      -e BAL_CONFIG_VAR_BALLERINA_OTEL_TRACESEXPORTERHEADERS amp-e2e-ext-bal14 (bridge network: leave-assistant always listens on 8000, so a published port avoids clashing with the other
+      external agents; --add-host lets the container reach the k3d-published OTLP port on the colima VM). POST localhost:18014/chat twice with {"session_id":"s1","message":"How many leave
+      days do I have?"}.'
+    - Traces of <pfx>-ext-bal14.
+    expect:
+    - Image builds with 2201.14.x; agent replies; traces with the LLM span appear within 2 minutes. R:agent_ext_bal14.

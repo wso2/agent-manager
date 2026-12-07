@@ -176,7 +176,10 @@ def detect_link(link):
     m = re.search(r"/agent-platform/docs/(latest|v?\d+\.\d+\.\d+)/", link)
     if m:
         v = m.group(1)
-        return {"mode": "release", "version": resolve_latest_release() if v == "latest" else v.lstrip("v")}
+        det = {"mode": "release", "version": resolve_latest_release() if v == "latest" else v.lstrip("v")}
+        if "k3d-installer=guided" in link:
+            det["method"] = "guided"
+        return det
     if re.fullmatch(r"v?\d+\.\d+\.\d+", link):
         return {"mode": "release", "version": link.lstrip("v")}
     m = re.search(r"github\.com/([\w.-]+)/([\w.-]+?)(?:\.git)?(?:/(tree|pull|commit)/(.+?))?/?$", link)
@@ -293,7 +296,10 @@ def cmd_init(a):
     det = detect_link(inputs["build_link"])
     inst = {"mode": det["mode"]}
     if det["mode"] == "release":
-        inst.update(version=det["version"], cluster="amp-local",
+        method = inputs.get("install_method") or det.get("method") or "quick-start"
+        if method not in ("quick-start", "guided"):
+            die(f"install_method must be quick-start or guided, not {method!r}")
+        inst.update(version=det["version"], cluster="amp-local", method=method,
                     quickstart_image=f"ghcr.io/wso2/amp-quick-start:v{det['version']}")
     elif det["mode"] == "source":
         inst.update(repo=det["repo"], ref_kind=det["ref_kind"], ref=det["ref"], cluster="openchoreo-local-setup")

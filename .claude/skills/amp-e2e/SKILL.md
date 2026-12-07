@@ -63,7 +63,8 @@ so it shows (masked) in the recorded terminal and in `logs/commands.log`.
      `localhost:3000`) and the Thunder host. Load the tools now (rule in §Browser) and open one tab to
      confirm the extension is connected.
    - **Unattended permissions:** allow `Bash($SK/scripts/*)`, `Bash(colima:*)`, `Bash(docker:*)`,
-     `Bash(curl:*)`, `Bash(kubectl:*)`, `Bash(amctl:*)` and the `mcp__claude-in-chrome__*` tools for this
+     `Bash(curl:*)`, `Bash(kubectl:*)`, `Bash(amctl:*)` (plus `Bash(claude:*)` when
+     `features.assistant_mcp_client` is on) and the `mcp__claude-in-chrome__*` tools for this
      session (offer the settings.json snippet), or the run will stall on a prompt.
    - Screen Recording permission for the terminal app: run `record.sh probe $RD` (after ffmpeg is
      installed). If it exits 1, the person must grant the permission and restart the terminal.
@@ -82,7 +83,14 @@ so it shows (masked) in the recorded terminal and in `logs/commands.log`.
 
 ## Phase 2: install (`reference/install.md` has the details and gotchas)
 
-- **release:** `run.sh $RD "install" $SK/scripts/install-release.sh $RD` (~15–20 min).
+- **release, `install.method: quick-start`** (default): `run.sh $RD "install" $SK/scripts/install-release.sh $RD` (~15–20 min).
+- **release, `install.method: guided`** (the docs' step-by-step Helm install): `install-guided.sh $RD` fetches the
+  versioned "On k3d" guide to `$RD/logs/install-guide.mdx` and starts the toolbox. Run every command of its
+  **Guided Install** tab (Community distribution, `VERSION` = `install.version`) in order through
+  `run.sh $RD "<step>" $SK/scripts/kube.sh $RD bash -lc 'cd ~/amp && . ./env.sh 2>/dev/null; <command>'`.
+  Append each `export` to `~/amp/env.sh` (every kube.sh call is a new shell). Prefix the k3d cluster create
+  with `K3D_FIX_DNS=0`. Skip steps marked optional unless a case needs them. The admin password is
+  generated; `creds.sh` reads it from `amp-admin-credentials`.
 - **source:** `install-source.sh $RD clone`, then read the cloned `Makefile` `setup:` recipe. If it
   differs from the steps in `install-source.sh setup`, follow the cloned recipe (still skipping
   `setup-colima`). Then `install-source.sh $RD setup`.
@@ -163,7 +171,7 @@ Then `tabs_context_mcp` and work in your own new tab. Everything else is in `ref
 
 ## Files
 
-- `reference/cases/P*.yaml`: the catalog (198 cases, P00–P16). `$AMP plan $RD` lists them with status.
+- `reference/cases/P*.yaml`: the catalog (228 cases, P00–P16). `$AMP plan $RD` lists them with status.
 - `reference/route-coverage.yaml`: every console route mapped to its cases. Regenerate with
   `$AMP routes-doc <console-dir> --source "<repo sha>"` after adding cases.
 - `reference/install.md`, `reference/ui-playbook.md`, `reference/triage.md`.

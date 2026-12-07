@@ -207,6 +207,7 @@ routes:
   - '9.1'
   - '9.10'
   - '9.13'
+  - 9.3-insurance
 - key: org.mcpProxies.view
   path: /organizations/:orgId/mcp-proxies/view/:proxyId
   status: mounted
@@ -217,6 +218,7 @@ routes:
   - '9.11'
   - '9.12'
   - '9.8'
+  - 9.3-insurance
 - key: org.mcpProxies.view.edit
   path: /organizations/:orgId/mcp-proxies/view/:proxyId/edit
   status: mounted
@@ -266,12 +268,26 @@ routes:
   - 14.1-inventory
   - '14.2'
   - G.22
+  - 14.3-inventory
+  - 14.3-openai
+  - 14.3-anthropic
+  - 14.3-aws
+  - 14.3-gcp
+  - 14.3-azure
+  - 14.3-github
 - key: org.shadowAgentDiscovery.scan
   path: /organizations/:orgId/shadow-agent-discovery/scans/:scanId
   status: mounted
   cases:
   - '14.2'
   - N.34
+  - 14.3-inventory
+  - 14.3-openai
+  - 14.3-anthropic
+  - 14.3-aws
+  - 14.3-gcp
+  - 14.3-azure
+  - 14.3-github
 - key: org.shadowAgentDiscovery.newConnection
   path: /organizations/:orgId/shadow-agent-discovery/platforms/new
   status: mounted
@@ -358,6 +374,13 @@ routes:
   status: mounted
   cases:
   - N.35
+  - 14.3-inventory
+  - 14.3-openai
+  - 14.3-anthropic
+  - 14.3-aws
+  - 14.3-gcp
+  - 14.3-azure
+  - 14.3-github
 - key: org.newProject
   path: /organizations/:orgId/newProject
   status: mounted
@@ -455,7 +478,9 @@ routes:
   - G.3-customapi
   - G.3-docker
   - N.7
+  - 5.12-v14
   - '7.1'
+  - 10.7-oldmcp
   - '5.8'
 - key: org.projects.newAgent.connect
   path: /organizations/:orgId/projects/:projectId/newAgent/connect
@@ -463,7 +488,10 @@ routes:
   cases:
   - '5.2'
   - G.4
+  - 5.2-bal13
+  - 5.2-bal14
   - '7.5'
+  - 10.7-oldmcp-ext
 - key: org.projects.agents
   path: /organizations/:orgId/projects/:projectId/agents/:agentId
   status: mounted
@@ -471,6 +499,8 @@ routes:
   - '5.1'
   - '5.2'
   - N.8
+  - 5.2-bal13
+  - 5.2-bal14
   - N.13
   - '7.2'
 - key: org.projects.agents.levelGate
@@ -489,6 +519,7 @@ routes:
   path: /organizations/:orgId/projects/:projectId/agents/:agentId/agent-id
   status: mounted
   cases:
+  - 9.3-insurance
   - N.28
   - G.8-agentid
   - '11.4'
@@ -510,6 +541,8 @@ routes:
   status: mounted
   cases:
   - '8.2'
+  - 8.2-insurance
+  - 8.2-dotnet
 - key: org.projects.agents.configure.llmProviders.view
   path: /organizations/:orgId/projects/:projectId/agents/:agentId/configure/llm-providers/view/:configId
   status: mounted
@@ -517,6 +550,7 @@ routes:
   - '8.2'
   - '8.3'
   - G.9
+  - 8.2-insurance
 - key: org.projects.agents.configure.llmProviders.edit
   path: /organizations/:orgId/projects/:projectId/agents/:agentId/configure/llm-providers/edit/:configId
   status: mounted
@@ -535,6 +569,7 @@ routes:
   cases:
   - '9.3'
   - '9.4'
+  - 9.3-insurance
 - key: org.projects.agents.configure.mcpProxies.view
   path: /organizations/:orgId/projects/:projectId/agents/:agentId/configure/mcp-proxies/view/:proxyId
   status: mounted
@@ -638,17 +673,42 @@ routes:
   - '10.13'
   - '10.12'
   - '10.17'
+  - 10.11-samples
 - key: org.projects.agents.environment.evaluation.monitor.view
   path: /organizations/:orgId/projects/:projectId/agents/:agentId/environment/:envId/evaluation/monitor/view/:monitorId
   status: mounted
   cases:
   - '10.11'
+  - 10.11-s-cs
+  - 10.11-s-insurance
+  - 10.11-s-hotel
+  - 10.11-s-bal
+  - 10.11-s-bal14
+  - 10.11-s-a2a
+  - 10.11-s-dotnet
+  - 10.11-s-ext-py
+  - 10.11-s-ext-dotnet
+  - 10.11-s-ext-bal13
+  - 10.11-s-ext-bal14
 - key: org.projects.agents.environment.evaluation.monitor.view.runs
   path: /organizations/:orgId/projects/:projectId/agents/:agentId/environment/:envId/evaluation/monitor/view/:monitorId/runs
   status: mounted
   cases:
   - '10.11'
   - '10.16'
+  - 10.11-samples
+  - 10.11-s-cs
+  - 10.11-s-insurance
+  - 10.11-s-hotel
+  - 10.11-s-bal
+  - 10.11-s-bal14
+  - 10.11-s-a2a
+  - 10.11-s-dotnet
+  - 10.11-s-ext-py
+  - 10.11-s-ext-dotnet
+  - 10.11-s-ext-bal13
+  - 10.11-s-ext-bal14
+  - 10.11-utf8
   - 10.12-verify
 - key: org.projects.agents.environment.evaluation.monitor.edit
   path: /organizations/:orgId/projects/:projectId/agents/:agentId/environment/:envId/evaluation/monitor/edit/:monitorId
@@ -704,6 +764,7 @@ routes:
   - '5.12'
   - N.11
   - N.22
+  - 5.12-v14
   - '8.7'
   - '9.7'
   - '7.8'
@@ -716,6 +777,8 @@ routes:
   - '10.7'
   - '10.9'
   - '10.10'
+  - 10.7-oldmcp-ext
+  - 10.7-oldmcp
 - key: org.projects.agents.environment.observability.logs
   path: /organizations/:orgId/projects/:projectId/agents/:agentId/environment/:envId/observability/logs
   status: mounted

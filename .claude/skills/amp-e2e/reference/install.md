@@ -48,6 +48,15 @@ docker run --rm --name amp-quick-start --group-add <docker.sock gid> \
 
 Uninstall (if asked): the same image with `-c './uninstall.sh --delete-cluster'`, or simply delete the profile.
 
+## Guided (step-by-step Helm) recipe (`install-guided.sh`)
+
+`install_method: guided`, or a docs link with `?k3d-installer=guided`. Same cluster (`amp-local`), URLs and
+ports as quick-start, but each plane is installed with Helm by hand from the release bundle, as in the
+docs' "On k3d" → **Guided Install** tab (`wso2/docs-agent-platform`,
+`versioned_docs/version-v<version>/guides/on-k3d.mdx`). The admin password is random
+(`amp-thunder/amp-admin-credentials`). The commands run in the toolbox container (`kube.sh`), so the host still
+needs only docker. Case 6.1 asks for the environment scripts on both install methods: one run per method.
+
 ## Source recipe (`install-source.sh`)
 
 `make setup` = `tools setup-colima setup-k3d setup-openchoreo setup-platform setup-sandbox`, then

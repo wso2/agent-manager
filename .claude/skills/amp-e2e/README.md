@@ -49,7 +49,7 @@ Source builds also need k3d, kubectl, helm, go and pnpm.
 
 ## What it covers
 
-There are 198 cases in `reference/cases/P00…P16`, run in dependency order: platform and projects,
+There are 228 cases in `reference/cases/P00…P16`, run in dependency order: platform and projects,
 alert destinations, environments and pipelines, gateways and LLM providers (guardrails, rate limits,
 API keys), MCP proxies, agents (Python, Ballerina, Docker, Custom API, A2A, external, samples), the
 catalog and Agent Kinds, LLM/MCP bindings, promotion, A2A, observability, evaluators and monitors,
@@ -60,8 +60,17 @@ MCP servers, and finally destructive and negative cases.
 the routes of the **installed** version. Any page the catalog does not know becomes an exploratory
 case and is reported as a catalog gap.
 
+Every sample in `samples/` is built (or connected, for the external ones), deployed, invoked, traced
+and evaluated by a monitor. The samples that can use the AI gateway or an MCP proxy (it-helpdesk,
+insurance, dotnet) are also run through them.
+
 Cases whose inputs are missing (for example no Anthropic key) are reported as SKIPPED with the reason,
-never silently dropped.
+never silently dropped. Some inputs only exist to widen coverage:
+- `samples.ballerina_v14_repo`: a Ballerina 2201.14 build;
+- `samples.old_mcp_repo`: a platform-hosted agent on an older `mcp` library;
+- `features.assistant_mcp_client`: a real assistant driving the platform MCP servers;
+- `install_method: guided`: the step-by-step Helm install instead of the one-command install. Case 6.1
+  wants both, so run once with each.
 
 ## Maintaining it
 

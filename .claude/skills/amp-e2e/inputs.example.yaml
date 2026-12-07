@@ -33,6 +33,10 @@
 #   other     any page with install instructions: Claude reads it and follows it
 build_link: https://github.com/wso2/agent-manager/releases/download/amp/v2026.11.0/k3d-install.sh
 
+# Release links only: quick-start = the one-command k3d install (default); guided = the docs'
+# step-by-step Helm install (Guided Install tab). Case 6.1 wants both: run once with each.
+install_method: quick-start
+
 colima:
   profile: amp-e2e              # profile to install on
   existing_running: ask         # other running colima profiles: stop | ask | keep
@@ -103,10 +107,23 @@ shadow:
 samples:
   crewai_repo: ""               # 10.7: a buildable CrewAI agent repo (none in samples/)
   llamaindex_repo: ""           # 10.7: a buildable LlamaIndex agent repo
+  # 5.12-v14: a copy of samples/leave-assistant-agent with Ballerina.toml distribution set to a
+  # 2201.14.x release (run `bal build` once so Dependencies.toml matches), pushed to a GitHub repo.
+  ballerina_v14_repo: ""
+  ballerina_v14_branch: main
+  ballerina_v14_path: /
+  # 10.7-oldmcp: a Python agent repo that pins an older `mcp` release (e.g. a copy of
+  # samples/insurance-support-agent/agent with mcp pinned back a few minor versions).
+  old_mcp_repo: ""
+  old_mcp_branch: main
+  old_mcp_path: /
 
 features:
   self_hosted_gateways: false   # N.16-sh: the skill turns the flag on with helm upgrade
   second_org: false             # 10.19 needs a second organisation
+  # 5.9-assistant / 10.5-assistant: connect a real assistant (`claude -p --mcp-config`) to the
+  # Agent Manager and Observer MCP servers. It uses the same Claude login as this session.
+  assistant_mcp_client: false
 
 network:
   # Expose local fixtures (webhook receiver, insurance MCP server, Hotel API, external A2A agent)

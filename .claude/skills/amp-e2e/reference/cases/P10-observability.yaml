@@ -83,7 +83,7 @@ cases:
     depends: ["10.0-traffic"]
     routes: [org.projects.agents.environment.observability.traces]
     steps:
-      - Open the Sinhala and Japanese traces.
+      - Open the Sinhala and Japanese traces. R:trace_si, R:trace_ja = their trace ids (used by 10.11-utf8).
     expect:
       - Text renders correctly (no mojibake).
   - id: "N.21"
@@ -152,3 +152,39 @@ cases:
       - Continue other cases; come back at the end of P10 - list, scroll and filter.
     expect:
       - List and filters stay responsive (< 3 s per load).
+  - id: 10.7-oldmcp-ext
+    title: Agent with an older mcp library starts and is traced (amp-instrument, run locally)
+    mode: UI+CLI
+    needs:
+    - llm.openai_key
+    depends:
+    - '5.2'
+    routes:
+    - org.projects.newAgent.connect
+    - org.projects.agents.environment.observability.traces
+    steps:
+    - Register external agent "<pfx>-ext-oldmcp" (Python); Setup Agent drawer - Generate API Key (add to .secrets).
+    - CLI - venv in <run-dir>/fixtures/ext-oldmcp; pip install -r <run-dir>/ref/samples/insurance-support-agent/agent/requirements.txt amp-instrumentation; then pin an older mcp - `pip
+      index versions mcp`, try the release about 6 minor versions back, and step forward until pip resolves it with the sample's other pins. Record the mcp version (python -c 'import importlib.metadata
+      as m; print(m.version("mcp"))').
+    - CLI - in the sample's agent/ dir run `amp-instrument python main.py` in the background with OPENAI_API_KEY, AMP_OTEL_ENDPOINT, AMP_AGENT_API_KEY, PORT=18020; POST localhost:18020/chat
+      {"session_id":"s1","message":"What policies do I have?"}.
+    expect:
+    - The agent starts (no import or instrumentation error in its log), replies, and its traces arrive. --actual names the mcp version.
+  - id: 10.7-oldmcp
+    title: Platform-hosted agent with an older mcp library starts
+    mode: UI
+    needs:
+    - llm.openai_key
+    - samples.old_mcp_repo
+    depends:
+    - G.11
+    routes:
+    - org.projects.newAgent.create.source
+    - org.projects.agents.environment.observability.traces
+    steps:
+    - Source Code agent from samples.old_mcp_repo (Branch samples.old_mcp_branch, default main; Path samples.old_mcp_path, default /), Python, the start command and port from its README.
+      Name "<pfx>-oldmcp". Auto instrumentation on.
+    - Build, deploy; Try it once; open Traces; CLI - pod restarts count via kube.sh.
+    expect:
+    - Deployment Running with 0 restarts; reply works; traces arrive.

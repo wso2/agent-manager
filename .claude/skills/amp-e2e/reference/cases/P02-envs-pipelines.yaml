@@ -40,6 +40,7 @@ cases:
       - Check Environments in the console after each step.
     expect:
       - prd env added and reachable (shown with gateway + ThunderID); tmp env removed cleanly and re-created without errors; console list matches every step.
+      - "--actual names the install method (install.method: quick-start = one-command k3d install, guided = step-by-step Helm install). The sheet asks for both: cover the other one with a second run (input install_method)."
   - id: "N.14"
     title: Environment view, edit and Identity Provider pages
     mode: UI
