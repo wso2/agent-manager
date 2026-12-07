@@ -148,9 +148,10 @@ func Options(opts []RouteOption) RouteOptions {
 // It is recorded as "<module>:<name>".
 type AuditAction struct {
 	// Name is an action ("archive") or a resource and an action
-	// ("widgets.archive"), each of lowercase letters, digits and dashes, or
-	// the name of one of the module's permissions, to classify the action
-	// that permission names.
+	// ("widget:archive"), each of lowercase letters, digits and underscores,
+	// the same form as a permission. It is recorded as
+	// "<namespace>:<name>"; naming one of the module's permissions
+	// classifies the action that permission names.
 	Name string `json:"name"`
 	// Class is "credential", "identity", "deployment", "config" or "read";
 	// empty means "config".

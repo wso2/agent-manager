@@ -117,10 +117,10 @@ func (module) Manifest() modkit.Manifest {
 			{Name: WidgetArchived, Scope: "org", Description: "A widget was archived."},
 		},
 		AuditActions: []modkit.AuditAction{
-			{Name: "widget-archive", Description: "Archive a widget"},
-			{Name: "secret-write", Class: "credential", Description: "Store a secret"},
-			{Name: "secret-read", Class: "credential", Description: "Read a secret"},
-			{Name: "legacy-ping", Description: "Ping the fixed internal path"},
+			{Name: "widget:archive", Description: "Archive a widget"},
+			{Name: "secret:write", Class: "credential", Description: "Store a secret"},
+			{Name: "secret:read", Class: "credential", Description: "Read a secret"},
+			{Name: "legacy:ping", Description: "Ping the fixed internal path"},
 		},
 		Workloads: []modkit.WorkloadSpec{{
 			Name: Pinger, Kind: modkit.WorkloadService, Trusted: true, Required: true,
@@ -523,7 +523,7 @@ func (module) Activate(_ context.Context, rt modkit.Runtime) error {
 
 	rt.Handle(http.MethodPost, "/widgets/{name}/archive", "widget:write", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"name": r.PathValue("name"), "state": "archived"})
-	}, modkit.Audit("widget-archive"), modkit.Emits(WidgetArchived))
+	}, modkit.Audit("widget:archive"), modkit.Emits(WidgetArchived))
 	// Routes that need more than one permission, any of several, or the
 	// platform-admin organization.
 	ok := func(w http.ResponseWriter, _ *http.Request) { writeJSON(w, http.StatusOK, map[string]string{}) }
@@ -550,7 +550,7 @@ func (module) Activate(_ context.Context, rt modkit.Runtime) error {
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)
-	}, modkit.Audit("secret-write"))
+	}, modkit.Audit("secret:write"))
 	rt.Handle(http.MethodGet, "/secrets/{name}", "widget:read", func(w http.ResponseWriter, r *http.Request) {
 		v, err := rt.Secrets().Get(r.Context(), modkit.OrgID(r.Context()), "notes/"+r.PathValue("name"))
 		if errors.Is(err, modkit.ErrNotFound) {
@@ -562,14 +562,14 @@ func (module) Activate(_ context.Context, rt modkit.Runtime) error {
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]string{"value": v})
-	}, modkit.Audit("secret-read"))
+	}, modkit.Audit("secret:read"))
 	rt.Handle(http.MethodDelete, "/secrets/{name}", "widget:write", func(w http.ResponseWriter, r *http.Request) {
 		if err := rt.Secrets().Delete(r.Context(), modkit.OrgID(r.Context()), "notes/"+r.PathValue("name")); err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"message": err.Error()})
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)
-	}, modkit.Audit("secret-write"))
+	}, modkit.Audit("secret:write"))
 
 	rt.Handle(http.MethodGet, "/lookup", "widget:read", func(w http.ResponseWriter, r *http.Request) {
 		ctx, org, q := r.Context(), modkit.OrgID(r.Context()), r.URL.Query()
@@ -630,7 +630,7 @@ func (module) Activate(_ context.Context, rt modkit.Runtime) error {
 		writeJSON(w, http.StatusOK, map[string]string{"method": r.Method})
 	}
 	rt.HandleInternalAt(http.MethodGet, LegacyPath, legacy)
-	rt.HandleInternalAt(http.MethodPost, LegacyPath, legacy, modkit.Audit("legacy-ping"))
+	rt.HandleInternalAt(http.MethodPost, LegacyPath, legacy, modkit.Audit("legacy:ping"))
 
 	rt.HandleInternal(http.MethodGet, "/ping", PingScope, func(w http.ResponseWriter, r *http.Request) {
 		wl, _ := modkit.WorkloadFrom(r.Context())

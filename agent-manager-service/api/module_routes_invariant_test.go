@@ -125,7 +125,7 @@ func TestModuleRoutesAreAudited(t *testing.T) {
 		byPattern[meta.Pattern] = meta
 	}
 	archive := byPattern["POST /m/testmod/widgets/{name}/archive"]
-	assert.Equal(t, audit.Action("testmod:widget-archive"), archive.Action, "Audit names the action instead of the permission")
+	assert.Equal(t, audit.Action("testmod:widget:archive"), archive.Action, "Audit names the action instead of the permission")
 	read := byPattern["GET /m/testmod/secrets/{name}"]
 	assert.True(t, read.Audited, "Audit on a read records it")
 	assert.Equal(t, audit.ClassCredential, read.Action.Class(), "the manifest classifies its actions")
@@ -154,7 +154,7 @@ func TestGatewayRoutesAreAudited(t *testing.T) {
 }
 
 // TestAIHubRoutesAreAudited holds the AI Hub's routes to the same invariant: its plans API under /m/ai-hub,
-// and the developer portal's plan webhook on the internal server, recorded as ai-hub:portal-sync.
+// and the developer portal's plan webhook on the internal server, recorded as ai_hub:portal:sync.
 func TestAIHubRoutesAreAudited(t *testing.T) {
 	m := aihub.Module()
 	_, public, internal := mountedModule(t, m)
@@ -166,7 +166,7 @@ func TestAIHubRoutesAreAudited(t *testing.T) {
 	// The webhook is the module's own (HandleWebhook), not one at a fixed core path.
 	assert.Equal(t, "POST "+aihub.WebhookRoutePath, internal[0].Pattern)
 	assert.Equal(t, "POST /m/ai-hub/webhooks/events", internal[0].Pattern)
-	assert.Equal(t, audit.Action("ai-hub:portal-sync"), internal[0].Action)
+	assert.Equal(t, audit.Action("ai_hub:portal:sync"), internal[0].Action)
 }
 
 // TestAIHubPermissionsGateRoutes checks that every plans route names one of the module's permissions and that
@@ -196,7 +196,7 @@ func checkModuleAudited(t *testing.T, mf modkit.Manifest, public, internal []aud
 		declared[audit.Action(mf.PermissionName(p.Name))] = true
 	}
 	for _, a := range mf.AuditActions {
-		declared[audit.Action(mf.Name+":"+a.Name)] = true
+		declared[audit.Action(mf.PermissionName(a.Name))] = true
 	}
 	require.NotEmpty(t, public)
 	require.NotEmpty(t, internal)
@@ -294,7 +294,7 @@ func TestObservabilityRoutesAreAudited(t *testing.T) {
 		if meta.Pattern == "POST /m/observability/read-token" {
 			minted = true
 			assert.True(t, meta.Audited)
-			assert.Equal(t, audit.Action("observability:read-tokens.issue"), meta.Action)
+			assert.Equal(t, audit.Action("observability:read_token:issue"), meta.Action)
 			assert.Equal(t, audit.ClassCredential, meta.Action.Class())
 		}
 	}

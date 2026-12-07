@@ -228,7 +228,7 @@ var sensitiveReadPaths = map[string]bool{
 // and says exactly what happened. Overrides exist for three recurring cases:
 //
 //  1. One permission gates several distinct operations. Every API-key route is
-//     gated by "*:api-key-manage", so create, rotate and revoke would otherwise
+//     gated by "*:api_key_manage", so create, rotate and revoke would otherwise
 //     be indistinguishable — precisely the distinction an auditor needs.
 //  2. The permission names a different resource than the operation acts on.
 //  3. The permission is narrower or broader than the effect.

@@ -96,7 +96,7 @@ Every route registered through `RouteRegistrar` is audited automatically: non-GE
 
 **2. The permission does not describe the effect.** Same fix, and this is the common case. Add an override when:
 
-- one permission gates several operations — every API-key route is `*:api-key-manage`, so create/rotate/revoke would otherwise be indistinguishable;
+- one permission gates several operations — every API-key route is `*:api_key_manage`, so create/rotate/revoke would otherwise be indistinguishable;
 - the permission names a different resource than the operation acts on;
 - the permission is narrower than the effect.
 

@@ -305,3 +305,70 @@ func modulePermissionsAndRoutes(t *testing.T, d database) {
 	assert.Equal(t, http.StatusNotFound, rec.Code)
 	assert.NotContains(t, rbac.RoleGrants(rbac.RoleDeveloper), rbac.Permission("t_perm:thing:read"))
 }
+
+// The identity provider refuses a resource handle used twice in the amp
+// resource server, and its bootstrap carries every compiled-in module, so a
+// module whose resource repeats the core's or another compiled-in module's is
+// refused when it activates, even while the other module is not installed.
+func TestModuleResourceClashIsRefused(t *testing.T) {
+	ok := func(http.ResponseWriter, *http.Request) {}
+	withPerms := func(name string, perms ...string) *testModule {
+		mf := manifest(name, nil, nil)
+		for _, p := range perms {
+			mf.Permissions = append(mf.Permissions, modkit.Permission{Name: p})
+		}
+		return &testModule{manifest: mf, activate: func(rt modkit.Runtime) error {
+			rt.Handle(http.MethodGet, "/x", perms[0], ok)
+			return nil
+		}}
+	}
+	cases := map[string]struct {
+		mods []modkit.Module
+		want string
+	}{
+		"another module's resource": {
+			mods: []modkit.Module{withPerms("t-widgets", "part:read"), withPerms("t-gadgets", "part:read")},
+			want: `"part", which module t-widgets also declares`,
+		},
+		"another module's namespace": {
+			mods: []modkit.Module{withPerms("t-widgets", "read"), withPerms("t-gadgets", "t_widgets:read")},
+			want: `"t_widgets", which module t-widgets also declares`,
+		},
+		"a core resource": {
+			mods: []modkit.Module{withPerms("t-gadgets", "agent:export")},
+			want: `"agent"`,
+		},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			defer rbac.SetCurrent(rbac.NewRegistry())
+			h, _ := replica(t, ctx, databases(t)[0], c.mods)
+			last := c.mods[len(c.mods)-1].Manifest().Name
+			_, err := h.Install(ctx, last, false)
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), c.want)
+			assert.Empty(t, h.Active())
+		})
+	}
+}
+
+// Modules whose resources differ activate side by side.
+func TestModulesWithDistinctResourcesActivate(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	defer rbac.SetCurrent(rbac.NewRegistry())
+	ok := func(http.ResponseWriter, *http.Request) {}
+	mod := func(name, perm string) *testModule {
+		mf := manifest(name, nil, nil)
+		mf.Permissions = []modkit.Permission{{Name: perm}}
+		return &testModule{manifest: mf, activate: func(rt modkit.Runtime) error {
+			rt.Handle(http.MethodGet, "/x", perm, ok)
+			return nil
+		}}
+	}
+	h, _ := replica(t, ctx, databases(t)[0], []modkit.Module{mod("t-widgets", "widget:read"), mod("t-gadgets", "gadget:read")})
+	installAll(t, h, "t-widgets", "t-gadgets")
+	assert.ElementsMatch(t, []string{"t-widgets", "t-gadgets"}, h.Active())
+}

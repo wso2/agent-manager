@@ -146,10 +146,7 @@ func addTool[T any](reg Registrar, def toolDef, action gwaudit.Action, h func(ct
 // short is a gateway permission or audit action without the module prefix,
 // as the Runtime takes it; a core permission is kept as is.
 func short[S ~string](s S) string {
-	if name, ok := strings.CutPrefix(string(s), gwperm.Namespace+":"); ok {
-		return name
-	}
-	return strings.TrimPrefix(string(s), gwperm.Module+":")
+	return strings.TrimPrefix(string(s), gwperm.Namespace+":")
 }
 
 func isRead[S ~string](action S) bool {

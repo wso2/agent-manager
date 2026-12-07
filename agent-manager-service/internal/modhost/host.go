@@ -190,8 +190,8 @@ func NewWith(db *gorm.DB, driver string, log *slog.Logger, mods []modkit.Module)
 
 // checkReserved refuses a module named after a core permission resource.
 func checkReserved(mf modkit.Manifest) error {
-	if slices.Contains(rbac.ReservedResources(), mf.Name) {
-		return fmt.Errorf("modhost: module name %q is reserved for the core's %s:* permissions", mf.Name, mf.Name)
+	if ns := mf.PermissionNamespace(); slices.Contains(rbac.ReservedResources(), ns) {
+		return fmt.Errorf("modhost: module name %q is reserved for the core's %s:* permissions", mf.Name, ns)
 	}
 	for _, c := range mf.Provides {
 		if isCoreCapability(c) {
@@ -513,6 +513,9 @@ func (h *Host) commit(rt *runtime, v *view) error {
 				return fmt.Errorf("MCP tool %s is already added by %s", t.tool.Name, other.module)
 			}
 		}
+	}
+	if err := h.checkResourceClash(rt.mf); err != nil {
+		return err
 	}
 	if err := declare(v.perms, rt.mf); err != nil {
 		return err

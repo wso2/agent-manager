@@ -103,8 +103,8 @@ return modkit.Manifest{
 		{Name: WidgetArchived, Scope: "org", Description: "A widget was archived."},
 	},
 	AuditActions: []modkit.AuditAction{
-		{Name: "widget-archive", Description: "Archive a widget"},
-		{Name: "secret-read", Class: "credential", Description: "Read a secret"},
+		{Name: "widget:archive", Description: "Archive a widget"},
+		{Name: "secret:read", Class: "credential", Description: "Read a secret"},
 		...
 	},
 }
@@ -117,7 +117,7 @@ return modkit.Manifest{
 - **Permissions:** an action (`export`) or a resource and an action (`widget:read`), each segment snake_case: lowercase letters, digits and underscores. The host prefixes the module's namespace, its name with hyphens turned into underscores: `widget:read` in module `testmod` becomes the permission `testmod:widget:read` and the token scope `amp:testmod:widget:read`; the AI Gateway's `llm_provider:read` becomes `ai_gateway:llm_provider:read` and `amp:ai_gateway:llm_provider:read`. ThunderID gets a namespace resource under `amp` and one child resource per resource, so a resource handle must be unique across the core and every module: `amp init thunder` refuses a repeat, and a permission cannot name a core resource (`agent`, `org`, ...). A permission's `DisplayName` names its action in ThunderID (the action segment when empty).
 - **RoleGrants:** predefined role name (`rbac.RoleAdmin` is `"Agent Manager Admin"`, also `Developer`, `AI Lead`, `Platform Engineer`) to the module's permission names. File sign-in grants them while the module is active. ThunderID roles are rendered by `amp init thunder` from every compiled-in module, so a new module's permissions reach ThunderID on the next `amp init`.
 - **Events:** the event types the module publishes, named `<module>.<event>`, each with a description. An event with a `Scope` (`org`, `project` or `agent`, the narrowest resource it is about) is also a webhook event: while the module is active it is listed in the event catalog (`GET /api/v1/events/event-types`) and organizations can subscribe to it. Routes raise it with `modkit.Emits` (see [Route options](#route-options)). An event without a scope only reaches module subscribers.
-- **AuditActions:** the audit actions the module's routes and tools name with `modkit.Audit`, each recorded as `<module>:<name>`, with a class (`credential`, `identity`, `deployment`, `config` or `read`; `config` when empty) and a severity (`info`, `notice`, `warning` or `critical`; `critical` for credential and identity actions and `info` otherwise when empty). An entry named after one of the module's permissions classifies the action that permission names; that action is the permission's full name (`ai_hub:webhook_secret:create`), and a route or tool that names no action records its permission's full name too. Either kind follows the permission when it is renamed, while a declared action keeps its own name. `Details` lists the detail keys the action's records may carry, each with its kind (see [Audit records](#audit-records)).
+- **AuditActions:** the audit actions the module's routes and tools name with `modkit.Audit`, each named `<action>` or `<resource>:<action>` in snake_case like a permission and recorded as `<namespace>:<name>`, with a class (`credential`, `identity`, `deployment`, `config` or `read`; `config` when empty) and a severity (`info`, `notice`, `warning` or `critical`; `critical` for credential and identity actions and `info` otherwise when empty). An entry named after one of the module's permissions classifies the action that permission names; that action is the permission's full name (`ai_hub:webhook_secret:create`), and a route or tool that names no action records its permission's full name too. An action named after a permission follows it when it is renamed. `Details` lists the detail keys the action's records may carry, each with its kind (see [Audit records](#audit-records)).
 - **Workloads:** the parts of the module that run outside the binary. See [Workloads](#workloads).
 - **Settings:** the settings the module reads with `rt.Config` (and `InitRequest.Config`): key, default, description, and whether it is a secret. They go into the [configuration reference](configuration.md) (`make config-docs`); a test in the module should check them against what it reads, as `modules/aigateway/settings_test.go` does.
 - **UI:** console pages the module turns on, listed by `GET /api/v1/ui-manifest`. From the gateway:
@@ -212,8 +212,8 @@ Options declare what a route does besides needing its permission, in place of th
 
 ```go
 rt.Handle(http.MethodPost, "/widgets/{name}/archive", "widget:write", archive,
-	modkit.Audit("widget-archive"), modkit.Emits(WidgetArchived))
-rt.Handle(http.MethodGet, "/secrets/{name}", "widget:read", read, modkit.Audit("secret-read"))
+	modkit.Audit("widget:archive"), modkit.Emits(WidgetArchived))
+rt.Handle(http.MethodGet, "/secrets/{name}", "widget:read", read, modkit.Audit("secret:read"))
 ```
 
 - `modkit.Audit(action)` records the route under one of the manifest's `AuditActions` (or another of its permissions) instead of its permission, for a permission that gates several operations (create, rotate and revoke). On a read it also records the read, for reads that disclose credentials or security settings; other reads are not recorded. Every route that changes state is recorded either way.
@@ -676,7 +676,7 @@ The contract follows the public proof of concept, [a5anka/amp-modular-poc](https
 | [Modules may import `pkg/`](#leaf-libraries-pkg) as well as `modkit` | `pkg/` holds domain-free libraries with no core imports and no state, so they cannot bypass the contract; copying them into every module would let them drift. |
 | [The import rule](#what-a-module-may-import) applies to non-test files only | Module tests may use the core's test harnesses (`db/dbtest`, `internal/modhost`). |
 | [The AI Gateway offers no environment attach](ai-gateway.md#where-the-gateway-stands) on `environment.created` | Lite has one environment per organization, created with it, and a gateway serves one environment, so there is nothing to offer; revisit with more environments. |
-| Module permissions are `<resource>:<action>` in snake_case (`ai_gateway:llm_provider:read`); audit actions keep `<resource>.<action>` in kebab-case (`ai-gateway:api-keys.rotate`) | Scopes follow one colon path, `amp:<namespace>:<resource>:<action>`, rendered as nested ThunderID resources; audit action names stay stable for the records already written. |
+| Module permissions and audit actions are both `<resource>:<action>` in snake_case under the module's namespace (`ai_gateway:llm_provider:read`, `ai_gateway:api_key:rotate`) | Scopes follow one colon path, `amp:<namespace>:<resource>:<action>`, rendered as nested ThunderID resources; a route's audit action reads the same as its scope, and one form means one set of prefixes per module in audit queries. |
 | [A refusal only the module can check](#audit-records) (the gateway's environment tier) is recorded on the route's own record, as a denial with `reason` and `missingScope`, not as a separate `authz:deny` record | The route's record already carries the caller and the outcome; a second record would need the core's audit package in the module. |
 | [Module records take the project from the path or the `project` query parameter, and the environment from the path or the `environment` query parameter](#audit-records) | Handlers name only what they acted on; the request already says where. Migrated routes name the project in the query parameter instead of `{projName}`, so the core reads both. |
 | Module routes never treat a permission as an "axis": the route's own permission names its action, and `AlsoRequires` permissions never do | The core's axis-permission registry existed only for the gateway's environment tier, which `AlsoRequires` now expresses. |

@@ -67,11 +67,11 @@ const (
 
 // ActionPortalSync is the audit action of a developer portal's webhook delivery, which creates, changes or
 // deletes a plan or a subscription.
-const ActionPortalSync = "portal-sync"
+const ActionPortalSync = "portal:sync"
 
 // ActionWebhookSecretVersionDelete is the audit action of deleting one version of a webhook secret, which the
 // webhook-secret-delete permission gates with deleting the whole secret.
-const ActionWebhookSecretVersionDelete = "webhook-secret-versions.delete"
+const ActionWebhookSecretVersionDelete = "webhook_secret:version_delete"
 
 // auditResourceWebhookSecret and auditDetailVersion name, in the audit records of webhook secret changes, the secret
 // and the version made or removed.

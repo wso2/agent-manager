@@ -380,12 +380,12 @@ func TestRouteOptions(t *testing.T) {
 	mf := manifest("t-opt", nil, nil)
 	mf.DisplayName = "Options"
 	mf.Permissions = []modkit.Permission{{Name: "key:manage"}}
-	mf.AuditActions = []modkit.AuditAction{{Name: "key-rotate", Class: "credential"}, {Name: "key-manage", Class: "credential", Severity: "warning"}}
+	mf.AuditActions = []modkit.AuditAction{{Name: "key:rotate", Class: "credential"}, {Name: "key:list", Class: "credential", Severity: "warning"}}
 	mf.Events = []modkit.EventType{{Name: "t-opt.key_rotated", Scope: "agent", Description: "A key was rotated."}, {Name: "t-opt.internal"}}
 	ok := func(http.ResponseWriter, *http.Request) {}
 	m := &testModule{manifest: mf, activate: func(rt modkit.Runtime) error {
-		rt.Handle(http.MethodPost, "/keys/{id}/rotate", "key:manage", ok, modkit.Audit("key-rotate"), modkit.EmitsWithoutData("t-opt.key_rotated"))
-		rt.Handle(http.MethodGet, "/keys", "key:manage", ok, modkit.Audit("key-manage"))
+		rt.Handle(http.MethodPost, "/keys/{id}/rotate", "key:manage", ok, modkit.Audit("key:rotate"), modkit.EmitsWithoutData("t-opt.key_rotated"))
+		rt.Handle(http.MethodGet, "/keys", "key:manage", ok, modkit.Audit("key:list"))
 		rt.Handle(http.MethodGet, "/plain", "", ok)
 		return nil
 	}}
@@ -401,12 +401,12 @@ func TestRouteOptions(t *testing.T) {
 		byPath[r.Path] = r
 	}
 	rotate := byPath["/keys/{id}/rotate"]
-	assert.Equal(t, "t-opt:key-rotate", rotate.AuditAction)
+	assert.Equal(t, "t_opt:key:rotate", rotate.AuditAction)
 	assert.Equal(t, "t-opt.key_rotated", rotate.Event)
 	assert.Equal(t, "agent", rotate.EventScope)
 	assert.True(t, rotate.EventWithoutData)
 	assert.True(t, byPath["/keys"].AuditRead, "Audit on a read records the read")
-	assert.Equal(t, "t-opt:key-manage", byPath["/keys"].AuditAction)
+	assert.Equal(t, "t_opt:key:list", byPath["/keys"].AuditAction)
 	assert.Empty(t, byPath["/plain"].AuditAction)
 	var listed []string
 	for _, r := range h.Routes("t-opt") {
@@ -420,9 +420,9 @@ func TestRouteOptions(t *testing.T) {
 	assert.Equal(t, "Options", typ.Category)
 	_, found = events.Lookup("t-opt.internal")
 	assert.False(t, found, "an event without a scope is not a webhook type")
-	assert.Equal(t, audit.ClassCredential, audit.Action("t-opt:key-rotate").Class())
-	assert.Equal(t, audit.SeverityCritical, audit.Action("t-opt:key-rotate").Severity())
-	assert.Equal(t, audit.SeverityWarning, audit.Action("t-opt:key-manage").Severity())
+	assert.Equal(t, audit.ClassCredential, audit.Action("t_opt:key:rotate").Class())
+	assert.Equal(t, audit.SeverityCritical, audit.Action("t_opt:key:rotate").Severity())
+	assert.Equal(t, audit.SeverityWarning, audit.Action("t_opt:key:list").Severity())
 
 	require.NoError(t, h.Disable(ctx, "t-opt"))
 	_, found = events.Lookup("t-opt.key_rotated")
