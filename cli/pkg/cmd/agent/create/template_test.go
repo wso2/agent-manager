@@ -66,7 +66,7 @@ func TestAgentTemplate_StructurallyValid(t *testing.T) {
 // section so manifest authors discover them without reading the API spec.
 func TestAgentTemplate_DocumentsVariants(t *testing.T) {
 	for _, want := range []string{
-		"apiVersion: agent-manager.wso2.com/v1alpha1",
+		"apiVersion: agent-manager.choreolabs.com/v1alpha1",
 		"kind: Agent",
 		"agentKind:",
 		"dockerfilePath:",

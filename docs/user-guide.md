@@ -29,8 +29,8 @@ Each release attaches a Compose bundle pinned to that release's images, as a `.t
 Linux and macOS:
 
 ```bash
-curl -fsSLO https://github.com/wso2/agent-manager/releases/download/amp/v<version>/wso2-agent-manager-standalone-<version>.tar.gz
-tar xzf wso2-agent-manager-standalone-<version>.tar.gz && cd standalone
+curl -fsSLO https://github.com/wso2/agent-manager/releases/download/amp/v<version>/choreolabs-agent-manager-standalone-<version>.tar.gz
+tar xzf choreolabs-agent-manager-standalone-<version>.tar.gz && cd standalone
 cp .env.example .env
 docker compose up -d --wait
 ```
@@ -38,8 +38,8 @@ docker compose up -d --wait
 Windows, in PowerShell:
 
 ```powershell
-Invoke-WebRequest -Uri https://github.com/wso2/agent-manager/releases/download/amp/v<version>/wso2-agent-manager-standalone-<version>.zip -OutFile wso2-agent-manager-standalone-<version>.zip
-Expand-Archive wso2-agent-manager-standalone-<version>.zip -DestinationPath .
+Invoke-WebRequest -Uri https://github.com/wso2/agent-manager/releases/download/amp/v<version>/choreolabs-agent-manager-standalone-<version>.zip -OutFile choreolabs-agent-manager-standalone-<version>.zip
+Expand-Archive choreolabs-agent-manager-standalone-<version>.zip -DestinationPath .
 Set-Location standalone
 Copy-Item .env.example .env
 docker compose up -d --wait

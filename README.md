@@ -42,7 +42,7 @@ The API is one binary with a module host. It comes in two distributions built fr
 
 ## Deployment
 
-AMP Lite runs on Docker Compose, on Linux, macOS and Windows; there is no Kubernetes or Helm yet. [deployments/standalone](deployments/standalone) holds the stack: ThunderID, the Agent Manager API (which also serves the console) and the AI Gateway (controller and runtime). The observability module's data plane, an OTel collector and a trace query service in front of ClickHouse, is an overlay: `make up-observability` adds it with a bundled ClickHouse for development. Each release attaches the same files as `wso2-agent-manager-standalone-<version>.tar.gz` and `.zip`, pinned to that release's images, and `amp` archives for Linux, macOS and Windows; [deployments/standalone/image](deployments/standalone/image) builds the `amp` image from those on a base image of your choice.
+AMP Lite runs on Docker Compose, on Linux, macOS and Windows; there is no Kubernetes or Helm yet. [deployments/standalone](deployments/standalone) holds the stack: ThunderID, the Agent Manager API (which also serves the console) and the AI Gateway (controller and runtime). The observability module's data plane, an OTel collector and a trace query service in front of ClickHouse, is an overlay: `make up-observability` adds it with a bundled ClickHouse for development. Each release attaches the same files as `choreolabs-agent-manager-standalone-<version>.tar.gz` and `.zip`, pinned to that release's images, and `amp` archives for Linux, macOS and Windows; [deployments/standalone/image](deployments/standalone/image) builds the `amp` image from those on a base image of your choice.
 
 ## Getting Started
 

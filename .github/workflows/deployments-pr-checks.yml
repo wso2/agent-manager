@@ -182,7 +182,7 @@ jobs:
           cd "$work"
           bash .github/scripts/pin-standalone-images.sh v0.0.0-check ghcr.io/wso2
           bash .github/scripts/build-standalone-bundle.sh 0.0.0-check dist
-          mkdir unpacked && tar xzf dist/wso2-agent-manager-standalone-0.0.0-check.tar.gz -C unpacked
+          mkdir unpacked && tar xzf dist/choreolabs-agent-manager-standalone-0.0.0-check.tar.gz -C unpacked
           cd unpacked/standalone
           test ! -e docker-compose.build.yml && test ! -e docker-compose.dev.yml && test ! -e docker-compose.core.yml
           test ! -e docker-compose.observability-build.yml
@@ -206,8 +206,8 @@ jobs:
           test -z "$(docker compose config --services | grep -x clickhouse || true)"
           # The .zip (for Windows) holds the same files as the .tar.gz.
           cd "$work"
-          diff <(tar -tzf dist/wso2-agent-manager-standalone-0.0.0-check.tar.gz | sort) \
-            <(unzip -Z1 dist/wso2-agent-manager-standalone-0.0.0-check.zip | sort)
+          diff <(tar -tzf dist/choreolabs-agent-manager-standalone-0.0.0-check.tar.gz | sort) \
+            <(unzip -Z1 dist/choreolabs-agent-manager-standalone-0.0.0-check.zip | sort)
         shell: bash
 
   observability-data-plane-config:

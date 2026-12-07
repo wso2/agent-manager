@@ -566,17 +566,17 @@ jobs:
 
             echo ""
             echo "### Run it"
-            echo "\`wso2-agent-manager-standalone-${VERSION}.tar.gz\` is the Docker Compose bundle, pinned to the images above:"
+            echo "\`choreolabs-agent-manager-standalone-${VERSION}.tar.gz\` is the Docker Compose bundle, pinned to the images above:"
             echo '```'
-            echo "curl -fsSLO https://github.com/${REPO_OWNER}/agent-manager/releases/download/amp/v${VERSION}/wso2-agent-manager-standalone-${VERSION}.tar.gz"
-            echo "tar xzf wso2-agent-manager-standalone-${VERSION}.tar.gz && cd standalone"
+            echo "curl -fsSLO https://github.com/${REPO_OWNER}/agent-manager/releases/download/amp/v${VERSION}/choreolabs-agent-manager-standalone-${VERSION}.tar.gz"
+            echo "tar xzf choreolabs-agent-manager-standalone-${VERSION}.tar.gz && cd standalone"
             echo "cp .env.example .env && docker compose up -d --wait"
             echo '```'
-            if [ -f "dist/wso2-agent-manager-standalone-${VERSION}.zip" ]; then
+            if [ -f "dist/choreolabs-agent-manager-standalone-${VERSION}.zip" ]; then
               echo "On Windows, in PowerShell, use the \`.zip\` copy:"
               echo '```powershell'
-              echo "Invoke-WebRequest -Uri https://github.com/${REPO_OWNER}/agent-manager/releases/download/amp/v${VERSION}/wso2-agent-manager-standalone-${VERSION}.zip -OutFile wso2-agent-manager-standalone-${VERSION}.zip"
-              echo "Expand-Archive wso2-agent-manager-standalone-${VERSION}.zip -DestinationPath . ; Set-Location standalone"
+              echo "Invoke-WebRequest -Uri https://github.com/${REPO_OWNER}/agent-manager/releases/download/amp/v${VERSION}/choreolabs-agent-manager-standalone-${VERSION}.zip -OutFile choreolabs-agent-manager-standalone-${VERSION}.zip"
+              echo "Expand-Archive choreolabs-agent-manager-standalone-${VERSION}.zip -DestinationPath . ; Set-Location standalone"
               echo "Copy-Item .env.example .env ; docker compose up -d --wait"
               echo '```'
             fi
