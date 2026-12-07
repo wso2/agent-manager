@@ -56,7 +56,7 @@ const (
 
 	// 75-amp-role-shadow-scan-client.yaml
 	syncScanRoleID          = "amp-role-shadow-scan-client"
-	syncScanRoleName        = "Agent Manager Shadow Scan Publisher"
+	syncScanRoleName        = ShadowScanRoleName
 	syncScanRoleDescription = "Publishes source code scan results of Shadow Agent Discovery"
 )
 

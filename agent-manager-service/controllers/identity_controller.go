@@ -932,10 +932,9 @@ func (c *identityController) ListRoles(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// The OU-scoped ListRoles already restricts to the caller's OU and hides
-	// Thunder's native Administrator role and the AMP system-client role
-	// (thundersvc.NativeAdministratorRoleName, AMPSystemClientRoleName), so its
-	// total is the true post-filter count; only the display-only IsReadOnly
-	// flag is computed here.
+	// Thunder's native Administrator role, the AMP system-client role and the
+	// shadow scan role (thundersvc.IsHiddenRole), so its total is the true
+	// post-filter count; only the display-only IsReadOnly flag is computed here.
 	for i := range roles {
 		roles[i].IsReadOnly = constants.IsPredefinedRole(roles[i].Name)
 	}
@@ -1304,6 +1303,10 @@ func (c *identityController) AddRoleAssignees(w http.ResponseWriter, r *http.Req
 		return
 	}
 
+	if !validateHiddenRoleAssignees(w, role.Name) {
+		return
+	}
+
 	req, err := decodeRoleAssigneeRequest(r)
 	if err != nil {
 		utils.WriteErrorResponse(w, http.StatusBadRequest, "Invalid request body")
@@ -1360,6 +1363,10 @@ func (c *identityController) RemoveRoleAssignees(w http.ResponseWriter, r *http.
 	}
 
 	if !validateRoleOwnership(w, ctx, role, resolvedOrg.OUID) {
+		return
+	}
+
+	if !validateHiddenRoleAssignees(w, role.Name) {
 		return
 	}
 
@@ -1673,6 +1680,20 @@ func validatePredefinedRole(w http.ResponseWriter, roleName string) bool {
 	return true
 }
 
+// validateHiddenRoleAssignees refuses assignee changes on the roles Agent Manager
+// hides (thundersvc.IsHiddenRole), so nobody can take the shadow scan role from
+// its app or hand it, or the native admin roles, to users and groups. Other
+// predefined roles stay assignable, so this is not validatePredefinedRole. It
+// answers 400 like validatePredefinedRole, which already refuses every other write
+// to these roles here, rather than 404, since GetRole shows them read-only.
+func validateHiddenRoleAssignees(w http.ResponseWriter, roleName string) bool {
+	if thundersvc.IsHiddenRole(roleName) {
+		utils.WriteErrorResponse(w, http.StatusBadRequest, "System roles cannot be assigned or unassigned")
+		return false
+	}
+	return true
+}
+
 // validateSystemGroup checks if a group is a system group and blocks access if so
 func validateSystemGroup(w http.ResponseWriter, groupName string) bool {
 	if groupName == thundersvc.NativeAdministratorsGroupName {
@@ -1706,10 +1727,11 @@ func validateReservedGroupName(w http.ResponseWriter, groupName string) bool {
 
 // validateReservedRoleName complements validatePredefinedRole, which only
 // inspects a role's current name — without this an ordinary role could be
-// renamed to Administrator or AMP System Client Thunder Admin.
+// renamed to Administrator, AMP System Client Thunder Admin or Agent Manager
+// Shadow Scan Publisher.
 func validateReservedRoleName(w http.ResponseWriter, roleName string) bool {
 	return validateReservedName(w, roleName,
-		[]string{thundersvc.NativeAdministratorRoleName, thundersvc.AMPSystemClientRoleName}, "role")
+		[]string{thundersvc.NativeAdministratorRoleName, thundersvc.AMPSystemClientRoleName, thundersvc.ShadowScanRoleName}, "role")
 }
 
 // assignmentSummary flattens role assignments into parallel id and type lists
