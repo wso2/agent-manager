@@ -304,7 +304,8 @@ func (r *GatewayRepo) buildFilterQuery(filters GatewayFilterOptions) *gorm.DB {
 // revoked and its deployments and status rows are removed explicitly here, except UNDEPLOYED status
 // rows of a finished undeploy (nothing owed): they are kept with no deployment so the user's undeploy
 // outlives the gateway. Other child tables (environment mappings, identity providers) are left in place and
-// must be filtered by gateways.deleted_at at the read site.
+// must be filtered by gateways.deleted_at at the read site. The budgets it pushed stay: which gateway made
+// a budget is not kept.
 func (r *GatewayRepo) Delete(gatewayID, ouID string) error {
 	return r.db.Transaction(func(tx *gorm.DB) error {
 		result := tx.Where("uuid = ? AND ou_id = ?", gatewayID, ouID).

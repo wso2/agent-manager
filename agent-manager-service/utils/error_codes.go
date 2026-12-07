@@ -54,6 +54,16 @@ const (
 	// ErrCodeDeployEnvironmentMismatch: a deploy expected another environment than the deployment pipeline's first.
 	ErrCodeDeployEnvironmentMismatch = "DEPLOY_ENVIRONMENT_MISMATCH"
 
+	// Budgets and AI cost management.
+	ErrCodeBudgetNotFound      = "BUDGET_NOT_FOUND"
+	ErrCodeBudgetAlreadyExists = "BUDGET_ALREADY_EXISTS"
+	ErrCodeReferenceNotFound   = "REFERENCE_NOT_FOUND"
+	ErrCodeUnsupportedConsumer = "UNSUPPORTED_CONSUMER"
+	ErrCodeInvalidExpression   = "INVALID_EXPRESSION"
+	ErrCodeChannelNotAvailable = "CHANNEL_NOT_AVAILABLE"
+	ErrCodeInvalidCSV          = "INVALID_CSV"
+	ErrCodeInvalidPricing      = "INVALID_PRICING"
+
 	// Server error codes (5xx)
 	ErrCodeInternalError      = "INTERNAL_ERROR"
 	ErrCodeServiceUnavailable = "SERVICE_UNAVAILABLE"

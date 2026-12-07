@@ -57,3 +57,25 @@ func TestNewGatewayEventCarriesItsBuildError(t *testing.T) {
 		assert.ErrorContains(t, NewGatewayEvent("x.deployed", "CREATE", "id", big).Err(), "exceeds maximum size")
 	})
 }
+
+// A gateway that reconnects is replayed the latest event of each budget, not every one, and not
+// the API key events it syncs in bulk. Budget events are not in that skipped list: the gateway
+// keeps the copy with the newer updatedAt, so replaying the latest is harmless, and it covers a
+// budget changed while the gateway was away if its list on connect failed.
+func TestCatchUpReplaysTheLatestBudgetEventPerBudgetOnly(t *testing.T) {
+	events := []Event{
+		{EventType: "budget.created", EntityID: "budget-1", Seq: 1},
+		{EventType: "apikey.created", EntityID: "key-1", Seq: 2},
+		{EventType: "budget.created", EntityID: "budget-2", Seq: 3},
+		{EventType: "budget.updated", EntityID: "budget-1", Seq: 4},
+		{EventType: "budget.deleted", EntityID: "budget-2", Seq: 5},
+	}
+
+	got := deduplicateLatestPerEntity(events)
+
+	require.Len(t, got, 2)
+	assert.Equal(t, EventType("budget.updated"), got[0].EventType)
+	assert.Equal(t, "budget-1", got[0].EntityID)
+	assert.Equal(t, EventType("budget.deleted"), got[1].EventType)
+	assert.Equal(t, "budget-2", got[1].EntityID)
+}

@@ -4,6 +4,7 @@ Direct (non-indirect) dependencies from `go.mod`, cross-checked against vendored
 
 | Library | License | License Link |
 |---|---|---|
+| cel.dev/cel-go | Apache-2.0 | https://github.com/google/cel-go/blob/master/LICENSE |
 | github.com/go-gormigrate/gormigrate/v2 | MIT | https://github.com/go-gormigrate/gormigrate/blob/main/LICENSE |
 | github.com/golang-jwt/jwt/v5 | MIT | https://github.com/golang-jwt/jwt/blob/main/LICENSE |
 | github.com/google/uuid | BSD-3-Clause | https://github.com/google/uuid/blob/master/LICENSE |

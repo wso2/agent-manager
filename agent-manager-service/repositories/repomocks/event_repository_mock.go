@@ -94,6 +94,9 @@ import (
 //			SubscriptionsUsingFunc: func(ctx context.Context, ouID string, destinationID uuid.UUID) ([]models.EventSubscription, error) {
 //				panic("mock out the SubscriptionsUsing method")
 //			},
+//			UnsentDeliveriesFunc: func(ctx context.Context, eventType string, since time.Time, before time.Time, limit int) ([]models.EventDelivery, error) {
+//				panic("mock out the UnsentDeliveries method")
+//			},
 //			UpdateDestinationFunc: func(ctx context.Context, d *models.EventDestination, check func(using []models.EventSubscription) error) error {
 //				panic("mock out the UpdateDestination method")
 //			},
@@ -181,6 +184,9 @@ type EventRepositoryMock struct {
 
 	// SubscriptionsUsingFunc mocks the SubscriptionsUsing method.
 	SubscriptionsUsingFunc func(ctx context.Context, ouID string, destinationID uuid.UUID) ([]models.EventSubscription, error)
+
+	// UnsentDeliveriesFunc mocks the UnsentDeliveries method.
+	UnsentDeliveriesFunc func(ctx context.Context, eventType string, since time.Time, before time.Time, limit int) ([]models.EventDelivery, error)
 
 	// UpdateDestinationFunc mocks the UpdateDestination method.
 	UpdateDestinationFunc func(ctx context.Context, d *models.EventDestination, check func(using []models.EventSubscription) error) error
@@ -413,6 +419,19 @@ type EventRepositoryMock struct {
 			// DestinationID is the destinationID argument value.
 			DestinationID uuid.UUID
 		}
+		// UnsentDeliveries holds details about calls to the UnsentDeliveries method.
+		UnsentDeliveries []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// EventType is the eventType argument value.
+			EventType string
+			// Since is the since argument value.
+			Since time.Time
+			// Before is the before argument value.
+			Before time.Time
+			// Limit is the limit argument value.
+			Limit int
+		}
 		// UpdateDestination holds details about calls to the UpdateDestination method.
 		UpdateDestination []struct {
 			// Ctx is the ctx argument value.
@@ -457,6 +476,7 @@ type EventRepositoryMock struct {
 	lockSubscriptionCounts            sync.RWMutex
 	lockSubscriptionsByID             sync.RWMutex
 	lockSubscriptionsUsing            sync.RWMutex
+	lockUnsentDeliveries              sync.RWMutex
 	lockUpdateDestination             sync.RWMutex
 	lockUpdateSubscription            sync.RWMutex
 }
@@ -1454,6 +1474,54 @@ func (mock *EventRepositoryMock) SubscriptionsUsingCalls() []struct {
 	mock.lockSubscriptionsUsing.RLock()
 	calls = mock.calls.SubscriptionsUsing
 	mock.lockSubscriptionsUsing.RUnlock()
+	return calls
+}
+
+// UnsentDeliveries calls UnsentDeliveriesFunc.
+func (mock *EventRepositoryMock) UnsentDeliveries(ctx context.Context, eventType string, since time.Time, before time.Time, limit int) ([]models.EventDelivery, error) {
+	if mock.UnsentDeliveriesFunc == nil {
+		panic("EventRepositoryMock.UnsentDeliveriesFunc: method is nil but EventRepository.UnsentDeliveries was just called")
+	}
+	callInfo := struct {
+		Ctx       context.Context
+		EventType string
+		Since     time.Time
+		Before    time.Time
+		Limit     int
+	}{
+		Ctx:       ctx,
+		EventType: eventType,
+		Since:     since,
+		Before:    before,
+		Limit:     limit,
+	}
+	mock.lockUnsentDeliveries.Lock()
+	mock.calls.UnsentDeliveries = append(mock.calls.UnsentDeliveries, callInfo)
+	mock.lockUnsentDeliveries.Unlock()
+	return mock.UnsentDeliveriesFunc(ctx, eventType, since, before, limit)
+}
+
+// UnsentDeliveriesCalls gets all the calls that were made to UnsentDeliveries.
+// Check the length with:
+//
+//	len(mockedEventRepository.UnsentDeliveriesCalls())
+func (mock *EventRepositoryMock) UnsentDeliveriesCalls() []struct {
+	Ctx       context.Context
+	EventType string
+	Since     time.Time
+	Before    time.Time
+	Limit     int
+} {
+	var calls []struct {
+		Ctx       context.Context
+		EventType string
+		Since     time.Time
+		Before    time.Time
+		Limit     int
+	}
+	mock.lockUnsentDeliveries.RLock()
+	calls = mock.calls.UnsentDeliveries
+	mock.lockUnsentDeliveries.RUnlock()
 	return calls
 }
 

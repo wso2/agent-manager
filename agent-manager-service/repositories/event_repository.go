@@ -150,6 +150,10 @@ type EventRepository interface {
 	// redelivered job cannot send it while another worker is. It reports
 	// false when the delivery is no longer pending or is claimed already.
 	ClaimDelivery(ctx context.Context, id uuid.UUID, lease time.Duration) (bool, error)
+	// UnsentDeliveries returns up to limit pending deliveries of events of eventType, queued in
+	// [since, before), that no worker has claimed or tried yet, oldest first. They are the
+	// deliveries whose job a worker still has to put on the delivery queue.
+	UnsentDeliveries(ctx context.Context, eventType string, since, before time.Time, limit int) ([]models.EventDelivery, error)
 	// RecordDelivery records the outcome of a delivery attempt and releases
 	// its claim. A delivery already delivered or skipped is left as it is.
 	RecordDelivery(ctx context.Context, d *models.EventDelivery) error
@@ -609,6 +613,18 @@ func (r *eventRepository) RecordQueuedDelivery(ctx context.Context, d *models.Ev
 		Columns:   []clause.Column{{Name: "destination_id"}, {Name: "event_id"}},
 		DoNothing: true,
 	}).Create(d).Error
+}
+
+func (r *eventRepository) UnsentDeliveries(ctx context.Context, eventType string, since, before time.Time, limit int) ([]models.EventDelivery, error) {
+	var out []models.EventDelivery
+	err := r.db.WithContext(ctx).
+		Where("status = ? AND event_type = ? AND attempts = 0 AND claimed_until IS NULL AND created_at >= ? AND created_at < ?",
+			models.EventDeliveryPending, eventType, since, before).
+		Order("created_at ASC").Limit(limit).Find(&out).Error
+	if err != nil {
+		return nil, fmt.Errorf("failed to list unsent event deliveries: %w", err)
+	}
+	return out, nil
 }
 
 func (r *eventRepository) ClaimDelivery(ctx context.Context, id uuid.UUID, lease time.Duration) (bool, error) {

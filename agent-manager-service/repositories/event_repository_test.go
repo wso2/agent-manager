@@ -229,3 +229,50 @@ func TestCreateDestinationHoldsTheOrgLimitUnderConcurrency(t *testing.T) {
 	require.NoError(t, err)
 	assert.Len(t, stored, MaxEventDestinationsPerOrg)
 }
+
+// The unsent deliveries of an event type are the pending ones nobody has claimed or tried yet,
+// inside the window, oldest first.
+func TestUnsentDeliveriesAreThePendingUntriedOnesOfTheTypeInTheWindow(t *testing.T) {
+	ctx := context.Background()
+	repo := NewEventRepository(db.GetDB())
+	d := &models.EventDestination{
+		ID: uuid.New(), OUID: "ou-" + uuid.NewString(), Name: "finance-slack",
+		Kind: models.DestinationKindWebhook, Config: json.RawMessage(`{"url":"https://example.com"}`),
+		Availability: models.DestinationAvailableOrg, Projects: []string{},
+	}
+	require.NoError(t, repo.CreateDestination(ctx, d))
+	t.Cleanup(func() { _, err := repo.DeleteDestination(ctx, d.OUID, d.ID); assert.NoError(t, err) })
+	queue := func(eventType, status string, attempts int, createdAt time.Time) string {
+		row := &models.EventDelivery{
+			OUID: d.OUID, DestinationID: d.ID, SubscriptionIDs: []string{}, EventID: "evt-" + uuid.NewString(),
+			EventType: eventType, Status: status, Attempts: attempts, CreatedAt: createdAt,
+		}
+		require.NoError(t, repo.RecordQueuedDelivery(ctx, row))
+		return row.EventID
+	}
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	older := queue("budget.threshold_crossed", models.EventDeliveryPending, 0, now.Add(-2*time.Hour))
+	newer := queue("budget.threshold_crossed", models.EventDeliveryPending, 0, now.Add(-time.Hour))
+	queue("agent.deployed", models.EventDeliveryPending, 0, now.Add(-time.Hour))              // another type
+	queue("budget.threshold_crossed", models.EventDeliveryDelivered, 1, now.Add(-time.Hour))  // finished
+	queue("budget.threshold_crossed", models.EventDeliveryPending, 2, now.Add(-time.Hour))    // already tried
+	queue("budget.threshold_crossed", models.EventDeliveryPending, 0, now.Add(-10*time.Hour)) // lost: before the window
+	queue("budget.threshold_crossed", models.EventDeliveryPending, 0, now.Add(time.Hour))     // not yet in the window
+	claimed := queue("budget.threshold_crossed", models.EventDeliveryPending, 0, now.Add(-time.Hour))
+	got, err := repo.GetDelivery(ctx, d.ID, claimed)
+	require.NoError(t, err)
+	ok, err := repo.ClaimDelivery(ctx, got.ID, time.Minute)
+	require.NoError(t, err)
+	require.True(t, ok)
+
+	rows, err := repo.UnsentDeliveries(ctx, "budget.threshold_crossed", now.Add(-6*time.Hour), now, 10)
+
+	require.NoError(t, err)
+	var ids []string
+	for _, r := range rows {
+		if r.OUID == d.OUID {
+			ids = append(ids, r.EventID)
+		}
+	}
+	assert.Equal(t, []string{older, newer}, ids)
+}
