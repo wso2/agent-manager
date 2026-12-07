@@ -118,13 +118,13 @@ Every action may also carry the shared detail keys from `audit/schema.go`: `enve
 
 ### Action taxonomy
 
-Actions read as `<resource>:<verb>`. Most are the route's `rbac.Permission` verbatim; where a permission does not describe the effect, `audit/policy.go` maps the route explicitly. The three recurring cases:
+Actions read as `<resource>:<verb>`. Most are the route's `rbac.Permission` verbatim, so they follow the permission's name: when a permission is renamed (as `agent:token-manage` became `agent:token_manage`), the action recorded for its routes changes with it; where a permission does not describe the effect, `audit/policy.go` maps the route explicitly. The three recurring cases:
 
-- One permission gating several operations — every API-key route is gated by `*:api-key-manage`, so create, rotate and revoke would otherwise be indistinguishable.
+- One permission gating several operations — every API-key route is gated by an `*:api_key_manage` permission, so create, rotate and revoke would otherwise be indistinguishable.
 - A permission naming a different resource than the operation acts on — the user routes are gated by `org:invite_member` / `org:remove_member` but act on a user, so they record `user:invite`, `user:create`, `user:update` and `user:delete`.
 - A permission broader than the effect — event destinations and subscriptions are gated by the permission of the scope they belong to (`events:manage` for the organization's), which says nothing about whether one was created, rotated or deleted.
 
-A module's actions carry its name: `<module>:<name>`, where the name is the module's permission or a declared action, often `<resource>.<verb>`. The AI Gateway's read `ai-gateway:<resource>.<verb>` (`ai-gateway:api-keys.rotate`, `ai-gateway:gateways.set-identity-provider`); its routes declare them, and the manifest declares their detail keys (`modules/aigateway/gwaudit`). A module writes no records of its own: its handlers name what they acted on and add declared details to the route's record (`modkit.AuditResource`, `modkit.AuditDetail`), which also takes the project and environment from the route's path.
+A module's actions carry its name. An action named after one of the module's permissions is the permission's full name, `<namespace>:<resource>:<action>` (`ai_hub:webhook_secret:create`), and follows it when it is renamed. A declared action keeps its own name, `<module>:<resource>.<verb>` in kebab-case, so names already in the trail stay stable. The AI Gateway's read `ai-gateway:<resource>.<verb>` (`ai-gateway:api-keys.rotate`, `ai-gateway:gateways.set-identity-provider`); its routes declare them, and the manifest declares their detail keys (`modules/aigateway/gwaudit`). A module writes no records of its own: its handlers name what they acted on and add declared details to the route's record (`modkit.AuditResource`, `modkit.AuditDetail`), which also takes the project and environment from the route's path.
 
 `requestPath` holds the **route pattern** on every record a route produced (see the one `authn:failure` exception above). Queries on it are exact, which is what makes deriving the human-readable action safe.
 
@@ -792,7 +792,7 @@ Model configs only; MCP-config deletes produce the coverage envelope alone.
     "projectName": "payments",
     "environment": "development",
     "outcome": "success",
-    "requiredPermission": "amp:agent:token-manage",
+    "requiredPermission": "amp:agent:token_manage",
     "details": {
       "agentName": "checkout-agent",
       "expiresIn": 3600
@@ -1216,7 +1216,7 @@ REST scope denial. MCP denials (`mcp/tools/authz.go`) carry `tool` and no `grant
     "resourceType": "gateway",
     "resourceId": "gw-3c9e",
     "outcome": "success",
-    "requiredPermission": "amp:ai-gateway:gateways.token-manage",
+    "requiredPermission": "amp:ai_gateway:gateway:token_manage",
     "details": {
       "attemptEventId": "3f2c9a1e-5b7d-4e8f-a0c6-1d9b2e4f7a35",
       "tokenId": "tok-1f8b"
@@ -1256,7 +1256,7 @@ REST scope denial. MCP denials (`mcp/tools/authz.go`) carry `tool` and no `grant
     "resourceType": "gateway",
     "resourceId": "gw-3c9e",
     "outcome": "success",
-    "requiredPermission": "amp:ai-gateway:gateways.token-manage",
+    "requiredPermission": "amp:ai_gateway:gateway:token_manage",
     "details": {
       "attemptEventId": "3f2c9a1e-5b7d-4e8f-a0c6-1d9b2e4f7a35",
       "tokenId": "tok-4a2d"
@@ -1297,7 +1297,7 @@ REST scope denial. MCP denials (`mcp/tools/authz.go`) carry `tool` and no `grant
     "resourceId": "gw-3c9e",
     "resourceName": "edge-eu",
     "outcome": "success",
-    "requiredPermission": "amp:ai-gateway:gateways.create",
+    "requiredPermission": "amp:ai_gateway:gateway:create",
     "details": {
       "gatewayName": "edge-eu",
       "gatewayType": "egress",
@@ -1338,7 +1338,7 @@ REST scope denial. MCP denials (`mcp/tools/authz.go`) carry `tool` and no `grant
     "resourceType": "gateway",
     "resourceId": "gw-3c9e",
     "outcome": "success",
-    "requiredPermission": "amp:ai-gateway:gateways.delete",
+    "requiredPermission": "amp:ai_gateway:gateway:delete",
     "details": {
       "attemptEventId": "3f2c9a1e-5b7d-4e8f-a0c6-1d9b2e4f7a35"
     }
@@ -1413,7 +1413,7 @@ REST scope denial. MCP denials (`mcp/tools/authz.go`) carry `tool` and no `grant
     "resourceId": "gw-3c9e",
     "resourceName": "gw-3c9e",
     "outcome": "success",
-    "requiredPermission": "amp:ai-gateway:gateways.update",
+    "requiredPermission": "amp:ai_gateway:gateway:update",
     "details": {
       "attemptEventId": "3f2c9a1e-5b7d-4e8f-a0c6-1d9b2e4f7a35",
       "identityProviderName": "corp-idp"
@@ -1456,7 +1456,7 @@ REST scope denial. MCP denials (`mcp/tools/authz.go`) carry `tool` and no `grant
     "resourceId": "gw-3c9e",
     "resourceName": "gw-3c9e",
     "outcome": "success",
-    "requiredPermission": "amp:ai-gateway:gateways.update",
+    "requiredPermission": "amp:ai_gateway:gateway:update",
     "details": {
       "attemptEventId": "3f2c9a1e-5b7d-4e8f-a0c6-1d9b2e4f7a35",
       "identityProviderName": "corp-idp",
@@ -1499,7 +1499,7 @@ REST scope denial. MCP denials (`mcp/tools/authz.go`) carry `tool` and no `grant
     "resourceType": "gateway",
     "resourceId": "gw-3c9e",
     "outcome": "success",
-    "requiredPermission": "amp:ai-gateway:gateways.update"
+    "requiredPermission": "amp:ai_gateway:gateway:update"
   }
 }
 ```
@@ -1758,7 +1758,7 @@ MCP only (`create_project`). REST project creation is covered by the coverage en
       "attemptEventId": "3f2c9a1e-5b7d-4e8f-a0c6-1d9b2e4f7a35",
       "permissionCount": 1,
       "permissions": [
-        "amp:ai-gateway:deploy.production"
+        "amp:ai_gateway:deploy:production"
       ],
       "resourceServerId": "rs-amp",
       "roleName": "sre"
@@ -1804,7 +1804,7 @@ MCP only (`create_project`). REST project creation is covered by the coverage en
       "attemptEventId": "3f2c9a1e-5b7d-4e8f-a0c6-1d9b2e4f7a35",
       "permissionCount": 1,
       "permissions": [
-        "amp:ai-gateway:deploy.production"
+        "amp:ai_gateway:deploy:production"
       ],
       "resourceServerId": "rs-amp",
       "roleName": "sre"
@@ -1996,7 +1996,7 @@ The request's attribute map held `username`, `email`, `password` and `department
     "resourceId": "carol",
     "resourceName": "carol",
     "outcome": "success",
-    "requiredPermission": "amp:org:invite-member",
+    "requiredPermission": "amp:org:invite_member",
     "details": {
       "attemptEventId": "3f2c9a1e-5b7d-4e8f-a0c6-1d9b2e4f7a35",
       "attributeCount": 4,
@@ -2046,7 +2046,7 @@ The request's attribute map held `username`, `email`, `password` and `department
     "resourceId": "2b7d9e41-0c3a-4f6e-8d1b-7a9c5e3f2d10",
     "resourceName": "carol",
     "outcome": "success",
-    "requiredPermission": "amp:org:remove-member",
+    "requiredPermission": "amp:org:remove_member",
     "details": {
       "attemptEventId": "3f2c9a1e-5b7d-4e8f-a0c6-1d9b2e4f7a35",
       "username": "carol"
@@ -2087,7 +2087,7 @@ The request's attribute map held `username`, `email`, `password` and `department
     "resourceId": "dave@example.com",
     "resourceName": "dave@example.com",
     "outcome": "success",
-    "requiredPermission": "amp:org:invite-member",
+    "requiredPermission": "amp:org:invite_member",
     "details": {
       "attemptEventId": "3f2c9a1e-5b7d-4e8f-a0c6-1d9b2e4f7a35",
       "email": "dave@example.com"
@@ -2129,7 +2129,7 @@ No semantic emit: the coverage envelope for the route.
     "orgHandle": "acme",
     "outcome": "success",
     "statusCode": 200,
-    "requiredPermission": "amp:org:invite-member",
+    "requiredPermission": "amp:org:invite_member",
     "details": {
       "envelope": true
     }
