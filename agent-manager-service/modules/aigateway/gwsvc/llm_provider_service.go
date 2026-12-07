@@ -632,9 +632,10 @@ func (s *LLMProviderService) update(
 		}
 	}
 
-	// If API key authentication was just turned off, revoke all user-managed API keys for
-	// this provider. Best-effort: log and continue so a revoke failure doesn't fail the update.
-	if apiKeyAuthWasEnabled && !isAPIKeyAuthEnabled(updated.Configuration.Security) && s.apiKeyService != nil {
+	// If this update turned API key authentication off, revoke the user-managed keys; an import's update writes
+	// only its description, so it never does. Best-effort: a revoke failure doesn't fail the update.
+	if !existing.Imported() && apiKeyAuthWasEnabled && !isAPIKeyAuthEnabled(updated.Configuration.Security) &&
+		s.apiKeyService != nil {
 		if err := s.apiKeyService.RevokeAllUserManagedKeys(ctx, ouID, providerID); err != nil {
 			slog.Warn("LLMProviderService.Update: failed to revoke user-managed API keys after disabling API key security",
 				"ouID", ouID, "providerID", providerID, "error", err)

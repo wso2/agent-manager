@@ -32,6 +32,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwerr"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo/gwrepomocks"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsecret"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/reconcile"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/resources"
@@ -379,6 +380,62 @@ func TestUpdateImportedProviderKeepsANewerPush(t *testing.T) {
 	assert.Equal(t, "Edited in AMP", got.Description)
 	assert.Equal(t, "https://newer.example.com", got.Configuration.Upstream.Main.URL)
 	assert.JSONEq(t, pushed, f.storedConfiguration(t, p.UUID), "the runtime is the newer push's")
+}
+
+// A description save is not the change that turned API-key security off, even when a push that did so lands
+// during it, so it revokes no key.
+func TestUpdateImportedProviderRevokesNoKeyWhenAPushDropsKeySecurity(t *testing.T) {
+	f := newGuardFixture(t)
+	spec := providerSpec("https://llm.example.com", providerKey)
+	spec["security"] = map[string]any{"enabled": true,
+		"apiKey": map[string]any{"enabled": true, "key": "X-API-Key", "in": "header"}}
+	f.pushOK(t, f.g1, kindItem(t, kindLLMProvider, "gemini-on-gw", spec, ImportStatusDeployed, importT0, "r1"))
+	p := f.provider(t, "gemini-on-gw")
+	require.True(t, p.Configuration.Security.RequiresAPIKey())
+	providers := &racyProviders{LLMProviderRepository: f.providers, hook: func() {
+		f.pushOK(t, f.g1, providerItem(t, ImportStatusDeployed, importT0.Add(time.Hour), "r2", "https://llm.example.com"))
+	}}
+	svc, keys := f.keyWatchingProviders(providers)
+
+	_, err := svc.Update(context.Background(), p.UUID.String(), f.ouID, edit("Edited in AMP"))
+
+	require.NoError(t, err)
+	require.False(t, f.provider(t, "gemini-on-gw").Configuration.Security.RequiresAPIKey(), "the push dropped key security")
+	assert.Empty(t, keys.ListByArtifactCalls(), "no key was revoked")
+}
+
+// An update of AMP's own provider that turns API-key security off still revokes its keys.
+func TestUpdateControlPlaneProviderRevokesKeysWhenItDropsKeySecurity(t *testing.T) {
+	f := newGuardFixture(t)
+	created := f.controlProvider(t)
+	require.True(t, created.Configuration.Security.RequiresAPIKey())
+	svc, keys := f.keyWatchingProviders(f.providers)
+	up := *created
+	off := false
+	up.Configuration.Security = &gwmodels.SecurityConfig{Enabled: &off}
+
+	_, err := svc.Update(context.Background(), created.UUID.String(), f.ouID, &up)
+
+	require.NoError(t, err)
+	assert.Len(t, keys.ListByArtifactCalls(), 1, "the provider's keys were revoked")
+}
+
+// keyWatchingProviders is a provider service over providers whose API-key service records the keys it revokes.
+func (f *guardFixture) keyWatchingProviders(
+	providers gwrepo.LLMProviderRepository,
+) (*LLMProviderService, *gwrepomocks.APIKeyRepositoryMock) {
+	keys := &gwrepomocks.APIKeyRepositoryMock{
+		ListByArtifactFunc: func(context.Context, string) ([]gwmodels.StoredAPIKey, error) {
+			return []gwmodels.StoredAPIKey{{Name: "k1", Purpose: gwmodels.APIKeyPurposeUserManaged}}, nil
+		},
+		DeleteFunc: func(string, string) error { return nil },
+	}
+	gateways := gwrepo.NewGatewayRepo(f.gdb)
+	apiKeys := NewLLMProviderAPIKeyService(f.providers, gateways, NewGatewayEventsService(&stubEventHub{}), keys)
+	store := NewLLMTemplateStore()
+	store.Load(resources.BuiltInLLMProviderTemplates)
+	return NewLLMProviderService(f.gdb, providers, f.templates, store, nil, nil, gateways, f.deployments, nil, apiKeys),
+		keys
 }
 
 func TestUpdateImportedTemplateOnlyDescription(t *testing.T) {
