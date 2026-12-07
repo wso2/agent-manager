@@ -39,7 +39,7 @@ make dev-up    # every day after that
 - The console runs as a Vite dev server on http://localhost:3000.
 - Everything else (ThunderID, gateway) runs from images.
 
-Sign in at http://localhost:3000 as `admin` with the password `admin` (set `amp.admin_password` in `deployments/standalone/amp.yaml` before the first start to change it). A stack started before this default keeps its generated password; `make reset` then `make dev-up` starts over with `admin`. Settings are in `deployments/standalone/amp.yaml`; `.env` there is optional.
+Sign in at http://localhost:3000 as `admin` with the password `admin` (set `amp.admin_password` in `deployments/standalone/amp.yaml` before the first start to change it). A stack started before this default keeps its generated password: `docker compose -f deployments/standalone/docker-compose.yml exec amp-api cat /var/lib/agent-manager/secrets/admin-password` prints it, or `make reset` (which deletes the stack's data) then `make dev-up` starts over. Settings are in `deployments/standalone/amp.yaml`; `.env` there is optional.
 
 Other ways to run it:
 
