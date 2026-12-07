@@ -112,7 +112,9 @@ describe("useListLLMProvidersAPIKeys failures", () => {
     };
     const root = createRoot(document.createElement("div"));
     await act(async () =>
-      root.render(createElement(QueryClientProvider, { client: new QueryClient() }, createElement(Probe))),
+      root.render(
+        createElement(QueryClientProvider, { client: new QueryClient() }, createElement(Probe)),
+      ),
     );
     unmount = () => act(() => root.unmount());
     await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
