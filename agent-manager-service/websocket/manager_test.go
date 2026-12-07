@@ -118,3 +118,35 @@ func TestRegisterKeepsCurrentConnectionWhenReplacementTokenIsInactive(t *testing
 		require.Equal(t, []*Connection{current}, manager.GetConnections("gateway"))
 	})
 }
+
+func TestHeartbeatLeavesNormalClosureToShutdown(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		cfg := DefaultManagerConfig()
+		var lookups atomic.Int32
+		manager := NewManager(cfg, nil, func(ctx context.Context, _ uuid.UUID) (bool, error) {
+			if lookups.Add(1) == 1 {
+				return true, nil // Registration.
+			}
+			<-ctx.Done()
+			return false, ctx.Err()
+		})
+		defer manager.shutdownFn()
+
+		transport := &heartbeatTransport{}
+		conn, err := manager.Register(t.Context(), "gateway", transport, uuid.New())
+		require.NoError(t, err)
+		time.Sleep(cfg.HeartbeatInterval)
+		synctest.Wait()
+		require.EqualValues(t, 2, lookups.Load(), "the heartbeat lookup is in flight")
+
+		// Cancel the lookup before Shutdown ranges over its connections.
+		manager.shutdownFn()
+		synctest.Wait()
+		require.False(t, conn.IsClosed())
+		require.Equal(t, []*Connection{conn}, manager.GetConnections("gateway"))
+
+		manager.Shutdown()
+		require.True(t, conn.IsClosed())
+		require.Equal(t, websocket.CloseNormalClosure, transport.closeCode)
+	})
+}

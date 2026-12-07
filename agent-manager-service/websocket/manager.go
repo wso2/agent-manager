@@ -370,7 +370,11 @@ func (m *Manager) monitorHeartbeat(conn *Connection) {
 				return
 			}
 
-			if !m.tokenAuthorized(m.shutdownCtx, conn.GatewayID, conn.tokenID) {
+			authorized := m.tokenAuthorized(m.shutdownCtx, conn.GatewayID, conn.tokenID)
+			if m.shutdownCtx.Err() != nil {
+				return // Shutdown closes the connection with its normal close code.
+			}
+			if !authorized {
 				m.unregister(conn.GatewayID, conn.ConnectionID, websocket.ClosePolicyViolation, "gateway token is no longer authorized")
 				return
 			}

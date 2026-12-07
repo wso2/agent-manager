@@ -102,6 +102,10 @@ func (c *connPool) QueryContext(ctx context.Context, query string, args ...inter
 		rows, err = c.DB.QueryContext(ctx, query, args...)
 		return err
 	})
+	if rows == nil && err == nil {
+		// Cancellation can cause retry to return before it calls the query.
+		err = ctx.Err()
+	}
 	return rows, err
 }
 
