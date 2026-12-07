@@ -220,12 +220,12 @@ func newPlansWorld(t *testing.T) plansWorld {
 	org, handle := newOrg()
 	otherOrg, otherHandle := newOrg()
 	fullScopes := []string{
-		"amp:ai-hub:plan-read", "amp:ai-hub:plan-create", "amp:ai-hub:plan-update", "amp:ai-hub:plan-delete",
-		"amp:ai-hub:webhook-secret-read", "amp:ai-hub:webhook-secret-create", "amp:ai-hub:webhook-secret-rotate",
-		"amp:ai-hub:webhook-secret-delete",
+		"amp:ai_hub:plan:read", "amp:ai_hub:plan:create", "amp:ai_hub:plan:update", "amp:ai_hub:plan:delete",
+		"amp:ai_hub:webhook_secret:read", "amp:ai_hub:webhook_secret:create", "amp:ai_hub:webhook_secret:rotate",
+		"amp:ai_hub:webhook_secret:delete",
 	}
 	full := params(moduleAuth(org, handle, fullScopes...))
-	reader := params(moduleAuth(org, handle, "amp:ai-hub:plan-read"))
+	reader := params(moduleAuth(org, handle, "amp:ai_hub:plan:read"))
 	limited := params(moduleAuth(org, handle))
 	other := params(moduleAuth(otherOrg, otherHandle, fullScopes...))
 

@@ -134,7 +134,7 @@ Add LLM providers and MCP servers in the console, then attach them to an agent. 
 
 Providers and servers you pick while registering an agent are attached in the background, so the agent appears before they are ready. The agent's **Configure** page says while they are being set up, and shows the error if setting one up fails; the gateway keeps retrying. Over the API, send them in the Agent document you `POST` to `/api/v1/agents` as `spec.extensions.ai-gateway.modelConfig` and `spec.extensions.ai-gateway.mcpConfig`, and read each one's state (`pending`, `ready` or `failed`) from `GET /m/ai-gateway/agents/{agent}/configurations?project={project}`. Deleting an agent also removes its gateway keys and routes in the background; until that is done, a new agent with the same name in the project is refused.
 
-The gateway is the `ai-gateway` module. Its API is at `/m/ai-gateway/...` (for example `GET /m/ai-gateway/llm-providers`, which takes the org from the token), beside the core's `/api/v1`, and its permissions are the `amp:ai-gateway:<resource>.<action>` scopes, such as `amp:ai-gateway:llm-providers.read`.
+The gateway is the `ai-gateway` module. Its API is at `/m/ai-gateway/...` (for example `GET /m/ai-gateway/llm-providers`, which takes the org from the token), beside the core's `/api/v1`, and its permissions are the `amp:ai_gateway:<resource>:<action>` scopes, such as `amp:ai_gateway:llm_provider:read`.
 
 ### Turn the gateway off
 
@@ -167,6 +167,26 @@ Run these from the `standalone` folder:
 ### Upgrade
 
 Download and unpack the new bundle in a new folder, and copy your `amp.yaml` changes into it. Make its `.env` from the new bundle's `.env.example`, which pins the new release's images, and carry over only the settings you changed yourself, such as ports or `COMPOSE_PROJECT_NAME`; copying the old `.env` whole would keep the old images. Then stop the old stack and start the new one with `docker compose up -d --wait`. Keep the same `COMPOSE_PROJECT_NAME`, so the new stack uses the same data volumes, including the generated secrets. The API migrates SQLite on start. On PostgreSQL, apply the schema changes the release notes list before starting the new stack.
+
+Releases from before permissions used snake_case colon names issued different scope names. Today a core scope is `amp:<resource>:<action>`. A module's is `amp:<module>:<resource>:<action>`, or `amp:<module>:<action>` for a module permission with no resource part. Every part is snake_case. The renamed core scopes are:
+
+- `amp:org:view` → `amp:org:read`
+- `amp:org:modify-settings` → `amp:org:modify_settings`
+- `amp:org:invite-member` → `amp:org:invite_member`
+- `amp:org:remove-member` → `amp:org:remove_member`
+- `amp:org:assign-role` → `amp:org:assign_role`
+- `amp:org:manage-idp` → `amp:org:manage_idp`
+- `amp:org:manage-service-account` → `amp:org:manage_service_account`
+- `amp:agent:token-manage` → `amp:agent:token_manage`
+- `amp:profile:update-attributes` → `amp:profile:update_attributes`
+
+The module scopes changed in the same way, for example `amp:ai-gateway:llm-providers.read` → `amp:ai_gateway:llm_provider:read`, `amp:ai-hub:plan-read` → `amp:ai_hub:plan:read` and `amp:observability:traces-read` → `amp:observability:trace:read`. The release notes list every rename. When upgrading past that release:
+
+- **Predefined roles and AMP's own clients need nothing.** The new stack's `thunder-setup` gives them the new scopes.
+- **Anything that asks for scopes by name** must ask for the new names: your own OAuth clients, scripts, `amctl` configuration, and a console scope list you set yourself: `console.auth_scopes` in `amp.yaml` or `CONSOLE_AUTH_SCOPES` (left unset, the console asks for the active modules' scopes, which are already the new ones), or `AUTH_SCOPES` in a development console's `.env`. Signing in again doesn't change a scope list written into a client.
+- **Roles you created yourself** in ThunderID still hold the old scopes, which no longer grant anything. Give them the new ones.
+- **Sign in again.** Tokens issued before the upgrade aren't revoked: they still pass checks on scopes that kept their names (`amp:agent:read`), but carry the old names of renamed ones, so those checks refuse them.
+- **The old permissions stay listed** next to the new ones when you edit a role, because `thunder-setup` adds to ThunderID's database and never removes from it. They grant nothing. To remove them, delete the old actions and resources with ThunderID's resource server API (`DELETE /resource-servers/{id}/resources/{resourceId}/actions/{actionId}`, then the emptied resource). Starting ThunderID with a fresh database also removes them, but loses the users and roles you created in ThunderID; the default users are created again.
 
 Releases that stored traces also ran OpenSearch. Its data volume, `<COMPOSE_PROJECT_NAME>_opensearch-data` (by default `amp-lite_opensearch-data`), is no longer part of the stack, so `docker compose down -v` leaves it behind. Back it up if you want the old traces, then remove it with `docker volume rm amp-lite_opensearch-data`.
 
