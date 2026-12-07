@@ -95,7 +95,7 @@ func (c *llmDeploymentController) DeployLLMProvider(w http.ResponseWriter, r *ht
 		switch {
 		case errors.Is(err, utils.ErrContextInUse):
 			log.Warn("DeployLLMProvider: context in use on the gateway", "ouID", ouID, "error", err)
-			utils.WriteErrorResponseWithReason(w, http.StatusConflict, utils.ErrContextInUse.Error(), err.Error(),
+			utils.WriteErrorResponseWithReason(w, http.StatusConflict, utils.ErrContextInUse.Error(), utils.PublicReason(err),
 				utils.ErrCodeContextInUse)
 			return
 		case errors.Is(err, utils.ErrLLMProviderNotFound):
@@ -251,7 +251,7 @@ func (c *llmDeploymentController) RestoreLLMProviderDeployment(w http.ResponseWr
 		switch {
 		case errors.Is(err, utils.ErrContextInUse):
 			log.Warn("RestoreLLMProviderDeployment: context in use on the gateway", "ouID", ouID, "error", err)
-			utils.WriteErrorResponseWithReason(w, http.StatusConflict, utils.ErrContextInUse.Error(), err.Error(),
+			utils.WriteErrorResponseWithReason(w, http.StatusConflict, utils.ErrContextInUse.Error(), utils.PublicReason(err),
 				utils.ErrCodeContextInUse)
 			return
 		case errors.Is(err, utils.ErrLLMProviderNotFound):

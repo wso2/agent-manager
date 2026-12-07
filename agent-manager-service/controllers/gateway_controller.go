@@ -187,9 +187,9 @@ func handleGatewayErrors(w http.ResponseWriter, err error, fallbackMsg string) {
 	case errors.Is(err, utils.ErrGatewayIngressCapExceeded):
 		utils.WriteErrorResponse(w, http.StatusConflict, err.Error())
 	case errors.Is(err, utils.ErrGatewayEnvironmentFixed):
-		utils.WriteErrorResponseWithReason(w, http.StatusConflict, err.Error(), "", utils.ErrCodeGatewayEnvironmentFixed)
+		utils.WriteErrorResponseWithReason(w, http.StatusConflict, utils.PublicMessage(err, "The request conflicts with the current state"), "", utils.ErrCodeGatewayEnvironmentFixed)
 	case errors.Is(err, utils.ErrGatewayTokenLimitReached):
-		utils.WriteErrorResponse(w, http.StatusConflict, err.Error())
+		utils.WriteErrorResponse(w, http.StatusConflict, utils.PublicReason(err))
 	case errors.Is(err, utils.ErrGatewayTokenNotFound):
 		utils.WriteErrorResponse(w, http.StatusNotFound, "Token not found")
 	case errors.Is(err, utils.ErrBadRequest):
