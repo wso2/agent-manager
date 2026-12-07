@@ -107,12 +107,16 @@ export function useListAllAgents(params: ListAgentsPathParams) {
 
 // Org-wide, lightweight (name + displayName only) agent listing across all
 // projects — for pickers/selectors, not the per-project ListAgents table.
-export function useListOrgAgents(params: ListOrgAgentsPathParams) {
+export function useListOrgAgents(
+  params: ListOrgAgentsPathParams,
+  options?: { enabled?: boolean; silent?: boolean },
+) {
   const { getToken } = useAuthHooks();
   return useApiQuery<AgentSummaryListResponse>({
     queryKey: ['org-agents', params],
     queryFn: () => listOrgAgents(params, getToken),
-    enabled: !!params.orgName,
+    enabled: !!params.orgName && (options?.enabled ?? true),
+    silent: options?.silent,
   });
 }
 

@@ -271,6 +271,44 @@ export const generatedRouteMap =  {
             }
           }
         },
+        "costManagement": {
+          "path": "/organizations/:orgId/cost-management",
+          "wildPath": "/organizations/:orgId/cost-management/*",
+          "children": {
+            "unpricedRequests": {
+              "path": "/organizations/:orgId/cost-management/unpriced-requests",
+              "wildPath": "/organizations/:orgId/cost-management/unpriced-requests/*",
+              "children": {}
+            },
+            "pricing": {
+              "path": "/organizations/:orgId/cost-management/pricing",
+              "wildPath": "/organizations/:orgId/cost-management/pricing/*",
+              "children": {}
+            },
+            "budgets": {
+              "path": "/organizations/:orgId/cost-management/budgets",
+              "wildPath": "/organizations/:orgId/cost-management/budgets/*",
+              "children": {
+                "create": {
+                  "path": "/organizations/:orgId/cost-management/budgets/create",
+                  "wildPath": "/organizations/:orgId/cost-management/budgets/create/*",
+                  "children": {}
+                },
+                "view": {
+                  "path": "/organizations/:orgId/cost-management/budgets/view/:budgetName",
+                  "wildPath": "/organizations/:orgId/cost-management/budgets/view/:budgetName/*",
+                  "children": {
+                    "edit": {
+                      "path": "/organizations/:orgId/cost-management/budgets/view/:budgetName/edit",
+                      "wildPath": "/organizations/:orgId/cost-management/budgets/view/:budgetName/edit/*",
+                      "children": {}
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
         "agentRegistry": {
           "path": "/organizations/:orgId/agent-registry",
           "wildPath": "/organizations/:orgId/agent-registry/*",
@@ -316,6 +354,39 @@ export const generatedRouteMap =  {
               "path": "/organizations/:orgId/projects/:projectId/events",
               "wildPath": "/organizations/:orgId/projects/:projectId/events/*",
               "children": {}
+            },
+            "costManagement": {
+              "path": "/organizations/:orgId/projects/:projectId/cost-management",
+              "wildPath": "/organizations/:orgId/projects/:projectId/cost-management/*",
+              "children": {
+                "unpricedRequests": {
+                  "path": "/organizations/:orgId/projects/:projectId/cost-management/unpriced-requests",
+                  "wildPath": "/organizations/:orgId/projects/:projectId/cost-management/unpriced-requests/*",
+                  "children": {}
+                },
+                "budgets": {
+                  "path": "/organizations/:orgId/projects/:projectId/cost-management/budgets",
+                  "wildPath": "/organizations/:orgId/projects/:projectId/cost-management/budgets/*",
+                  "children": {
+                    "create": {
+                      "path": "/organizations/:orgId/projects/:projectId/cost-management/budgets/create",
+                      "wildPath": "/organizations/:orgId/projects/:projectId/cost-management/budgets/create/*",
+                      "children": {}
+                    },
+                    "view": {
+                      "path": "/organizations/:orgId/projects/:projectId/cost-management/budgets/view/:budgetName",
+                      "wildPath": "/organizations/:orgId/projects/:projectId/cost-management/budgets/view/:budgetName/*",
+                      "children": {
+                        "edit": {
+                          "path": "/organizations/:orgId/projects/:projectId/cost-management/budgets/view/:budgetName/edit",
+                          "wildPath": "/organizations/:orgId/projects/:projectId/cost-management/budgets/view/:budgetName/edit/*",
+                          "children": {}
+                        }
+                      }
+                    }
+                  }
+                }
+              }
             },
             "mcpProxies": {
               "path": "/organizations/:orgId/projects/:projectId/mcp-proxies",
@@ -395,6 +466,28 @@ export const generatedRouteMap =  {
                   "path": "/organizations/:orgId/projects/:projectId/agents/:agentId/edit",
                   "wildPath": "/organizations/:orgId/projects/:projectId/agents/:agentId/edit/*",
                   "children": {}
+                },
+                "costManagement": {
+                  "path": "/organizations/:orgId/projects/:projectId/agents/:agentId/cost-management",
+                  "wildPath": "/organizations/:orgId/projects/:projectId/agents/:agentId/cost-management/*",
+                  "children": {
+                    "unpricedRequests": {
+                      "path": "/organizations/:orgId/projects/:projectId/agents/:agentId/cost-management/unpriced-requests",
+                      "wildPath": "/organizations/:orgId/projects/:projectId/agents/:agentId/cost-management/unpriced-requests/*",
+                      "children": {}
+                    },
+                    "budgets": {
+                      "path": "/organizations/:orgId/projects/:projectId/agents/:agentId/cost-management/budgets",
+                      "wildPath": "/organizations/:orgId/projects/:projectId/agents/:agentId/cost-management/budgets/*",
+                      "children": {
+                        "view": {
+                          "path": "/organizations/:orgId/projects/:projectId/agents/:agentId/cost-management/budgets/view/:budgetName",
+                          "wildPath": "/organizations/:orgId/projects/:projectId/agents/:agentId/cost-management/budgets/view/:budgetName/*",
+                          "children": {}
+                        }
+                      }
+                    }
+                  }
                 },
                 "agentId": {
                   "path": "/organizations/:orgId/projects/:projectId/agents/:agentId/agent-id",

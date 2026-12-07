@@ -82,6 +82,7 @@ import {
   httpGET,
   httpPOST,
   httpPUT,
+  readAllPages,
   SERVICE_BASE,
 } from "../utils";
 
@@ -205,6 +206,18 @@ export async function listLLMProviders(
   });
   if (!res.ok) throw await res.json();
   return res.json();
+}
+
+/** Lists every LLM provider in an org, reading the list page by page. */
+export async function listAllLLMProviders(
+  params: ListLLMProvidersPathParams,
+  getToken?: () => Promise<string>,
+): Promise<LLMProviderListResponse> {
+  const providers = await readAllPages(async (limit, offset) => {
+    const page = await listLLMProviders(params, { limit, offset }, getToken);
+    return { items: page.providers, total: page.total };
+  });
+  return { providers, total: providers.length, limit: providers.length, offset: 0 };
 }
 
 export async function listAvailableLLMPolicies(

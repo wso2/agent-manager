@@ -54,6 +54,7 @@ import {
   LazyOrgEvents,
   LazyProjectEvents,
   LazyAgentEvents,
+  LazyCostManagement,
   LazyDeploymentPipelinesOrg,
   LazyEnvironmentsOrg,
   LazyCatalogOrg,
@@ -94,6 +95,7 @@ import {
 import {
   useEnvironmentFeatures,
   useFeatureFlag,
+  useFeatureManagement,
   useGatewayFeatures,
   usePipelineFeatures,
 } from "@agent-management-platform/feature-management";
@@ -262,6 +264,7 @@ export function RootRouter() {
   const agentIdEnabled = useFeatureFlag("enableAgentIdentity");
   const { canView: canViewEnvironments } = useEnvironmentFeatures();
   const { canView: canViewGateways } = useGatewayFeatures();
+  const canViewCosts = useFeatureManagement().hasAccess("cost_read");
   const { canView: canViewPipelines } = usePipelineFeatures();
 
   const { projectPageModules, orgPageModules, componentPageModules } =
@@ -365,6 +368,16 @@ export function RootRouter() {
               }
               element={<LazySettingsOrg />}
             />
+            {canViewCosts && (
+              <Route
+                path={relativeRouteMap.children.org.children.costManagement.path + "/*"}
+                element={
+                  <Suspense fallback={<LoadingFallback />}>
+                    <LazyCostManagement />
+                  </Suspense>
+                }
+              />
+            )}
             <Route
               path={relativeRouteMap.children.org.children.events.path + "/*"}
               element={
@@ -537,6 +550,19 @@ export function RootRouter() {
                   </Suspense>
                 }
               />
+              {canViewCosts && (
+                <Route
+                  path={
+                    relativeRouteMap.children.org.children.projects.children
+                      .costManagement.path + "/*"
+                  }
+                  element={
+                    <Suspense fallback={<LoadingFallback />}>
+                      <LazyCostManagement />
+                    </Suspense>
+                  }
+                />
+              )}
               <Route
                 path={
                   relativeRouteMap.children.org.children.projects.children
@@ -733,6 +759,19 @@ export function RootRouter() {
                   }
                   element={<LazyPublishOrg />}
                 />
+                {canViewCosts && (
+                  <Route
+                    path={
+                      relativeRouteMap.children.org.children.projects.children
+                        .agents.children.costManagement.path + "/*"
+                    }
+                    element={
+                      <Suspense fallback={<LoadingFallback />}>
+                        <LazyCostManagement />
+                      </Suspense>
+                    }
+                  />
+                )}
                 <Route
                   path={
                     relativeRouteMap.children.org.children.projects.children

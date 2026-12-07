@@ -16,7 +16,7 @@
  * under the License.
  */
 
-import { useQueryClient } from "@tanstack/react-query";
+import { useQueries, useQueryClient } from "@tanstack/react-query";
 import { useAuthHooks } from "@agent-management-platform/auth";
 import { useApiMutation, useApiQuery } from "./react-query-notifications";
 import { POLL_INTERVAL, transitionRefetchInterval } from "../utils";
@@ -97,6 +97,7 @@ import {
   listLLMProviderAPIKeys,
   listLLMProviderConsumers,
   listLLMProviderProxies,
+  listAllLLMProviders,
   listLLMProviders,
   listLLMProviderTemplates,
   listLLMProxies,
@@ -199,6 +200,20 @@ export function useListLLMProviders(
     queryKey: ["llm-providers", params, query],
     queryFn: () => listLLMProviders(params, query, getToken),
     enabled: !!params.orgName,
+  });
+}
+
+/** Lists every LLM provider in an org, for pickers that must offer all of them. */
+export function useListAllLLMProviders(
+  params: ListLLMProvidersPathParams,
+  options?: { enabled?: boolean; silent?: boolean },
+) {
+  const { getToken } = useAuthHooks();
+  return useApiQuery<LLMProviderListResponse>({
+    queryKey: ["llm-providers", "all", params],
+    queryFn: () => listAllLLMProviders(params, getToken),
+    enabled: !!params.orgName && (options?.enabled ?? true),
+    silent: options?.silent,
   });
 }
 
@@ -471,6 +486,29 @@ export function useListLLMProviderAPIKeys(params: ListLLMProviderAPIKeysPathPara
     queryFn: () => listLLMProviderAPIKeys(params, getToken),
     enabled: !!(params.orgName && params.providerId),
   });
+}
+
+/**
+ * The API keys of several LLM providers at once, by provider UUID, for pickers that span
+ * providers (a budget's API key consumer). A provider whose keys can't be listed (no API
+ * key auth, or an error) contributes none.
+ */
+export function useListLLMProvidersAPIKeys(orgName: string | undefined, providerUuids: string[]) {
+  const { getToken } = useAuthHooks();
+  const results = useQueries({
+    queries: providerUuids.map((providerId) => ({
+      queryKey: ["llm-provider-api-keys", orgName, providerId],
+      queryFn: () => listLLMProviderAPIKeys({ orgName, providerId }, getToken),
+      enabled: !!orgName && !!providerId,
+      retry: false,
+    })),
+  });
+  return {
+    keys: results.flatMap((r, i) =>
+      (r.data?.keys ?? []).map((key) => ({ providerId: providerUuids[i], key })),
+    ),
+    isLoading: results.some((r) => r.isLoading),
+  };
 }
 
 export function useCreateLLMProviderAPIKey() {
