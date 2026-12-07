@@ -69,9 +69,9 @@ tables:
 
   # The secrets developer portals sign their webhook deliveries with, one row per portal (or per portal
   # organization) that sends to an organization here. A delivery names its secret by secret_hash; the row says
-  # which organization the delivery is for, so a portal organization's reference (org.ref_id) needn't be this
-  # organization's id: several portals, several portal organizations, and a portal organization that also sends
-  # to other control planes (with its reference set to their handle) can each send to one organization here.
+  # which organization the delivery is for, whatever the delivery's org.ref_id is: several portals, several
+  # portal organizations, and a portal organization that also sends to other control planes (with its reference
+  # set to their handle) can each send to one organization here.
   - name: mod_ai_hub_webhook_secrets
     columns:
       - {name: id, type: id}
@@ -79,10 +79,13 @@ tables:
       # The secret's name in the API, unique in its organization.
       - {name: handle, type: text, size: 40}
       - {name: display_name, type: text, size: 255}
-      # The org.ref_id the portal sends, when it isn't this organization's id (which is always accepted): the
-      # portal organization's control-plane reference, such as the organization handle another control plane
-      # needs. Null when the portal sends this organization's id.
-      - {name: org_ref, type: text, size: 255, nullable: true}
+      # Who signs with the secret, as given; PORTAL (a developer portal) when none is. Deliveries are verified
+      # with PORTAL secrets only.
+      - {name: type, type: text, size: 20}
+      # What the sender says the secret is for, such as the developer portal's id (a UUID): kept and shown,
+      # never used to route a delivery; secrets are listed by it. 50 characters: room for a UUID and more, for
+      # senders outside the control plane. Null when not given.
+      - {name: reference_id, type: text, size: 50, nullable: true}
       # The highest version issued, so a version number is never reused.
       - {name: last_version, type: int}
       - {name: created_by, type: text, size: 200, nullable: true}
@@ -90,6 +93,7 @@ tables:
       - {name: updated_at, type: time}
     primary_key: [id]
     unique: [[org_id, handle], [org_id, id]]
+    indexes: [[org_id, reference_id]]
 
   # The versions of a secret a sender may still sign with: a rotation adds one, and the old one stays until it is
   # deleted, so the portal can switch without a failed delivery. The value is kept in the core's secret store

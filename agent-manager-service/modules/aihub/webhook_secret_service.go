@@ -26,6 +26,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -51,10 +52,10 @@ const (
 	// DefaultWebhookSecretMaxVersions is how many versions a secret keeps unless webhook_secret_max_versions says.
 	DefaultWebhookSecretMaxVersions = 3
 	maxWebhookSecretNameChars       = 255
-	maxWebhookOrgRefChars           = 255
-	// maxLegacyCandidates bounds the secrets a delivery with no secret_hash is checked against, so an
-	// unauthenticated caller can't make the receiver compute many signatures.
-	maxLegacyCandidates = 32
+	// maxWebhookSecretTypeChars is the type column's size.
+	maxWebhookSecretTypeChars = 20
+	// maxWebhookSecretReferenceChars leaves room past a UUID's 36 characters, for senders outside the control plane.
+	maxWebhookSecretReferenceChars = 50
 )
 
 var (
@@ -71,7 +72,8 @@ type webhookSecret struct {
 	OrgID       string
 	Handle      string
 	DisplayName string
-	OrgRef      *string
+	Type        string
+	ReferenceID *string
 	LastVersion int
 	CreatedBy   *string
 	CreatedAt   time.Time
@@ -89,25 +91,25 @@ type webhookSecretVersion struct {
 }
 
 const (
-	webhookSecretColumns        = `id, org_id, handle, display_name, org_ref, last_version, created_by, created_at, updated_at`
+	webhookSecretColumns        = `id, org_id, handle, display_name, type, reference_id, last_version, created_by, created_at, updated_at`
 	webhookSecretVersionColumns = `secret_id, version, secret_hash, masked_secret, created_by, created_at`
 )
+
+// webhookSecretTypePortal is a secret a developer portal signs its deliveries with: the type a secret gets when
+// none is given, and the only type the receiver verifies deliveries with. Other types are stored as given.
+const webhookSecretTypePortal = "PORTAL"
 
 // webhookSigner is a secret a delivery may be signed with, as the receiver uses it.
 type webhookSigner struct {
 	Secret string
-	// OrgID and OrgRef are the organization the secret is for and the reference its portal sends.
-	OrgID  string
-	OrgRef string
+	// OrgID is the organization the secret is for: the organization of every delivery it signs.
+	OrgID string
 }
 
 // webhookSecrets is what the receiver reads of the secrets.
 type webhookSecrets interface {
 	// signerByHash returns the secret whose hash a delivery names, or found false.
 	signerByHash(ctx context.Context, hash string) (signer webhookSigner, found bool, err error)
-	// signersForRef returns the secrets a delivery with no secret_hash may be signed with: those whose portal
-	// reference, or organization id, is ref. At most limit, newest first.
-	signersForRef(ctx context.Context, ref string, limit int) ([]webhookSigner, error)
 }
 
 // webhookSecretService keeps the webhook secrets: their rows and versions in the module's tables, their values
@@ -148,13 +150,15 @@ func maskWebhookSecret(secret string) string {
 type webhookSecretInput struct {
 	Handle      string
 	DisplayName string
-	OrgRef      string
+	Type        string
+	ReferenceID string
 }
 
 func (in *webhookSecretInput) normalize() error {
 	in.Handle = strings.TrimSpace(in.Handle)
 	in.DisplayName = strings.TrimSpace(in.DisplayName)
-	in.OrgRef = strings.TrimSpace(in.OrgRef)
+	in.Type = strings.TrimSpace(in.Type)
+	in.ReferenceID = strings.TrimSpace(in.ReferenceID)
 	switch {
 	case in.Handle == "":
 		return invalid("id is required")
@@ -163,11 +167,16 @@ func (in *webhookSecretInput) normalize() error {
 			"letter or digit", maxHandleChars)
 	case len(in.DisplayName) > maxWebhookSecretNameChars:
 		return invalid("name must be at most %d characters", maxWebhookSecretNameChars)
-	case len(in.OrgRef) > maxWebhookOrgRefChars:
-		return invalid("orgRef must be at most %d characters", maxWebhookOrgRefChars)
+	case utf8.RuneCountInString(in.Type) > maxWebhookSecretTypeChars:
+		return invalid("type must be at most %d characters", maxWebhookSecretTypeChars)
+	case utf8.RuneCountInString(in.ReferenceID) > maxWebhookSecretReferenceChars:
+		return invalid("referenceId must be at most %d characters", maxWebhookSecretReferenceChars)
 	}
 	if in.DisplayName == "" {
 		in.DisplayName = in.Handle
+	}
+	if in.Type == "" {
+		in.Type = webhookSecretTypePortal
 	}
 	return nil
 }
@@ -186,14 +195,10 @@ func (s *webhookSecretService) create(ctx context.Context, orgID, actor string, 
 		return nil, "", err
 	}
 	now := s.now().UTC()
-	var orgRef *string
-	if in.OrgRef != "" {
-		orgRef = &in.OrgRef
-	}
 	var created *webhookSecret
 	err = s.db().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := tx.Exec(`INSERT INTO mod_ai_hub_webhook_secrets (`+webhookSecretColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			id.String(), orgID, in.Handle, in.DisplayName, orgRef, 1, nullable(actor), now, now).Error; err != nil {
+		if err := tx.Exec(`INSERT INTO mod_ai_hub_webhook_secrets (`+webhookSecretColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			id.String(), orgID, in.Handle, in.DisplayName, in.Type, nullable(in.ReferenceID), 1, nullable(actor), now, now).Error; err != nil {
 			if dberr.IsDuplicateKey(err) {
 				return fmt.Errorf("%w: %s", errWebhookSecretExists, in.Handle)
 			}
@@ -394,12 +399,15 @@ func (s *webhookSecretService) load(tx *gorm.DB, orgID, handle string) (*webhook
 	return row, nil
 }
 
-// list returns the organization's secrets with their versions (no values), by handle.
-func (s *webhookSecretService) list(ctx context.Context, orgID string) ([]webhookSecret, error) {
+// list returns the organization's secrets by handle; with a referenceID, only the secrets created with it.
+func (s *webhookSecretService) list(ctx context.Context, orgID, referenceID string) ([]webhookSecret, error) {
 	tx := s.db().WithContext(ctx)
+	query, args := `SELECT `+webhookSecretColumns+` FROM mod_ai_hub_webhook_secrets WHERE org_id = ?`, []any{orgID}
+	if referenceID != "" {
+		query, args = query+` AND reference_id = ?`, append(args, referenceID)
+	}
 	var rows []webhookSecret
-	if err := tx.Raw(`SELECT `+webhookSecretColumns+` FROM mod_ai_hub_webhook_secrets WHERE org_id = ? ORDER BY handle`,
-		orgID).Scan(&rows).Error; err != nil {
+	if err := tx.Raw(query+` ORDER BY handle`, args...).Scan(&rows).Error; err != nil {
 		return nil, fmt.Errorf("list webhook secrets: %w", err)
 	}
 	for i := range rows {
@@ -435,7 +443,6 @@ func (s *webhookSecretService) versions(tx *gorm.DB, orgID, secretID string) ([]
 // signerRow is a version joined with its secret, as the receiver needs it.
 type signerRow struct {
 	OrgID    string
-	OrgRef   *string
 	SecretID string
 	Version  int
 }
@@ -445,18 +452,18 @@ func (s *webhookSecretService) signerFrom(ctx context.Context, r signerRow) (web
 	if err != nil {
 		return webhookSigner{}, fmt.Errorf("read the stored webhook secret: %w", err)
 	}
-	signer := webhookSigner{Secret: value, OrgID: r.OrgID}
-	if r.OrgRef != nil {
-		signer.OrgRef = *r.OrgRef
-	}
-	return signer, nil
+	return webhookSigner{Secret: value, OrgID: r.OrgID}, nil
 }
 
+// signerByHash finds the stored secret version a secret_hash names, and so the organization the delivery is for.
+// Only the hash (of a PORTAL secret) is matched: the organization is the one in the version's row. secret_hash is
+// unique, so at most one version has it.
 func (s *webhookSecretService) signerByHash(ctx context.Context, hash string) (webhookSigner, bool, error) {
 	var rows []signerRow
-	if err := s.db().WithContext(ctx).Raw(`SELECT v.org_id, w.org_ref, v.secret_id, v.version `+
-		`FROM mod_ai_hub_webhook_secret_versions v JOIN mod_ai_hub_webhook_secrets w ON w.org_id = v.org_id AND w.id = v.secret_id `+
-		`WHERE v.secret_hash = ?`, hash).Scan(&rows).Error; err != nil {
+	if err := s.db().WithContext(ctx).Raw(`SELECT v.org_id, v.secret_id, v.version `+
+		`FROM mod_ai_hub_webhook_secret_versions v `+
+		`JOIN mod_ai_hub_webhook_secrets s ON s.org_id = v.org_id AND s.id = v.secret_id `+
+		`WHERE s.type = ? AND v.secret_hash = ?`, webhookSecretTypePortal, hash).Scan(&rows).Error; err != nil {
 		return webhookSigner{}, false, fmt.Errorf("find the webhook secret by hash: %w", err)
 	}
 	if len(rows) == 0 {
@@ -467,42 +474,4 @@ func (s *webhookSecretService) signerByHash(ctx context.Context, hash string) (w
 		return webhookSigner{}, false, err
 	}
 	return signer, true, nil
-}
-
-// signersForRef returns, newest first and at most limit, the secrets a delivery with no secret_hash naming ref may be
-// signed with. When ref is an organization's id, that organization's own secrets come first, with the whole budget:
-// secrets other organizations map to the same reference (orgRef) only take what is left, so they can't crowd them out.
-func (s *webhookSecretService) signersForRef(ctx context.Context, ref string, limit int) ([]webhookSigner, error) {
-	const signerQuery = `SELECT v.org_id, w.org_ref, v.secret_id, v.version ` +
-		`FROM mod_ai_hub_webhook_secret_versions v JOIN mod_ai_hub_webhook_secrets w ON w.org_id = v.org_id AND w.id = v.secret_id `
-	db := s.db().WithContext(ctx)
-	var rows []signerRow
-	if validID(ref) {
-		if err := db.Raw(signerQuery+`WHERE v.org_id = ? ORDER BY v.created_at DESC LIMIT ?`, ref, limit).
-			Scan(&rows).Error; err != nil {
-			return nil, fmt.Errorf("find the webhook secrets of %s: %w", ref, err)
-		}
-	}
-	if left := limit - len(rows); left > 0 {
-		// The organization's own secrets are already in rows; org_id is compared only with an id, which a
-		// uuid column on PostgreSQL requires.
-		q := db.Raw(signerQuery+`WHERE w.org_ref = ? ORDER BY v.created_at DESC LIMIT ?`, ref, left)
-		if validID(ref) {
-			q = db.Raw(signerQuery+`WHERE w.org_ref = ? AND v.org_id <> ? ORDER BY v.created_at DESC LIMIT ?`, ref, ref, left)
-		}
-		var mapped []signerRow
-		if err := q.Scan(&mapped).Error; err != nil {
-			return nil, fmt.Errorf("find the webhook secrets mapped to %s: %w", ref, err)
-		}
-		rows = append(rows, mapped...)
-	}
-	signers := make([]webhookSigner, 0, len(rows))
-	for _, r := range rows {
-		signer, err := s.signerFrom(ctx, r)
-		if err != nil {
-			return nil, err
-		}
-		signers = append(signers, signer)
-	}
-	return signers, nil
 }
