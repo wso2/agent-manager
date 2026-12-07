@@ -5,7 +5,7 @@ This document establishes guidelines for using GitHub Discussions and Issues for
 ## Getting Started
 
 - Discussions, issues, feature ideas, bug reports, and design proposals from the community are welcome
-- For security vulnerabilities, please report to security@wso2.com as per the [Choreo Labs Security Reporting Guidelines](https://security.docs.wso2.com/en/latest/security-reporting/report-security-issues/)
+- For security vulnerabilities, please report them as described on the [Choreo Labs security page](https://choreolabs.com/security)
 
 ## Discussion Categories
 
