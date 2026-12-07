@@ -865,12 +865,7 @@ CREATE TABLE mod_ai_gateway_budgets (
     display_name VARCHAR(255) NOT NULL,
     description VARCHAR(1023),
     status VARCHAR(16) NOT NULL,
-    limit_amount VARCHAR(16) NOT NULL,
-    limit_period VARCHAR(8) NOT NULL,
-    limit_action VARCHAR(8) NOT NULL,
-    limit_block_at INTEGER,
-    split_by_type VARCHAR(32),
-    split_by_expression VARCHAR(1024),
+    limit_config JSONB NOT NULL,
     filters JSONB NOT NULL,
     exemptions JSONB NOT NULL,
     thresholds JSONB,
@@ -1033,7 +1028,7 @@ CREATE TABLE migration_history (
 );
 INSERT INTO migration_history (id) VALUES ('001');
 INSERT INTO module_migrations (module, version, checksum, applied_at) VALUES ('ai-gateway', '001_init', 'dccdda6700ad9568e2574c86ca85ac13d1d449f47f61e312e3abe304229c97ac', CURRENT_TIMESTAMP);
-INSERT INTO module_migrations (module, version, checksum, applied_at) VALUES ('ai-gateway', '003_budgets', '1dda60c498dfee955a7f9066ebce3efddedd765505331a768806c4f537249809', CURRENT_TIMESTAMP);
+INSERT INTO module_migrations (module, version, checksum, applied_at) VALUES ('ai-gateway', '003_budgets', '5d12aecaaffb49de679659556fe82fa4d00174bfc30e4dcef5a70518e53b7d68', CURRENT_TIMESTAMP);
 INSERT INTO module_migrations (module, version, checksum, applied_at) VALUES ('ai-gateway', '004_pricing', '275677d875a292fee1cb2d17f162eb74f2f2ea44ff2e17695f5cb035c4989363', CURRENT_TIMESTAMP);
 INSERT INTO module_migrations (module, version, checksum, applied_at) VALUES ('ai-hub', '001_init', 'c8efe4448c8fbacbf0d3104fb39114d768b4a3fb38f5779d956ece8535eef9b1', CURRENT_TIMESTAMP);
 INSERT INTO module_migrations (module, version, checksum, applied_at) VALUES ('observability', '001_init', 'fb8e6b30574a217b56f01a675c2eb57408f8614ddefe4c2517a2492fa1deb649', CURRENT_TIMESTAMP);

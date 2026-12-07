@@ -2,7 +2,8 @@ module: ai-gateway
 # Budgets and AI costs. A budget is a spend limit on LLM traffic, created in the
 # control plane. Names are unique in the organization, which is its only owner. A
 # budget made on a gateway stays on that gateway and is not known here.
-# Each field of the Budget kind has its own column; its lists are JSON columns, matched
+# Each field of the Budget kind has its own column; its limit (limit_config: "limit" is a
+# reserved word) and its lists are JSON columns, matched
 # in code. What is not set is NULL; a budget without warnings has no thresholds or
 # channels. origin says who created the budget; every budget here is control_plane.
 # budget_key is what gateways count the budget's spend under: made once when the budget
@@ -20,12 +21,7 @@ tables:
       - {name: display_name, type: text, size: 255}
       - {name: description, type: text, size: 1023, nullable: true}
       - {name: status, type: text, size: 16}
-      - {name: limit_amount, type: text, size: 16}
-      - {name: limit_period, type: text, size: 8}
-      - {name: limit_action, type: text, size: 8}
-      - {name: limit_block_at, type: int, nullable: true}
-      - {name: split_by_type, type: text, size: 32, nullable: true}
-      - {name: split_by_expression, type: text, size: 1024, nullable: true}
+      - {name: limit_config, type: json}
       - {name: filters, type: json}
       - {name: exemptions, type: json}
       - {name: thresholds, type: json, nullable: true}
