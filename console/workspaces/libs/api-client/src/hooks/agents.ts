@@ -221,9 +221,16 @@ export function useDeleteAgent() {
     return useApiMutation<AgentDeleteResponse | undefined, unknown, DeleteAgentPathParams>({
       action: { verb: 'delete', target: 'agent' },
         mutationFn: (params) => deleteAgent(params, getToken),
-        onSuccess: () => {
+        // On failure too: the delete can fail after it removed the agent and its link (for
+        // example in the artifact cleanup), and the lists must not keep showing it.
+        onSettled: () => {
             queryClient.invalidateQueries({ queryKey: ['agents'] });
             queryClient.invalidateQueries({ queryKey: ['org-agents'] });
+            // The delete also clears the agent's Shadow Agent Discovery link, so refresh the
+            // scans, the Discovery counts and Agent Registry's unmanaged list. Refresh the
+            // managed list too, so the agent is not shown as managed and unmanaged at once.
+            queryClient.invalidateQueries({ queryKey: ['shadow-agents'] });
+            queryClient.invalidateQueries({ queryKey: ['agent-registry'] });
         },
     });
 }

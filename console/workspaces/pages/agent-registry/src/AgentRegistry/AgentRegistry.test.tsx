@@ -119,7 +119,7 @@ vi.mock("@agent-management-platform/shared-component", async () => {
       error?: unknown;
       isSearchEmpty?: boolean;
     }) => React.createElement("div", null, toolbar, error || isSearchEmpty ? null : children),
-    formatRelativeTime: () => "2 days ago",
+    formatRelativeTime: (value: string) => `rel(${value})`,
     useConfirmationDialog: () => ({ addConfirmation: hoisted.addConfirmation }),
   };
 });
@@ -296,5 +296,33 @@ describe("AgentRegistry deleting unmanaged agents", () => {
     expect(screen.getByText("Support Bot")).toBeInTheDocument();
     expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /^Delete/ })).not.toBeInTheDocument();
+  });
+});
+
+describe("AgentRegistry managed agents' time", () => {
+  beforeEach(() => {
+    hoisted.managed = [
+      managed("orders"),
+      { ...managed("billing"), hosting: "external", interface: null },
+    ];
+  });
+
+  const rowOf = (name: string) => screen.getByText(name).closest("tr") as HTMLElement;
+
+  it("shows when an external agent became managed, and keeps Last deployed for others", () => {
+    renderRegistry("");
+    expect(screen.getByRole("columnheader", { name: "Last deployed" })).toBeInTheDocument();
+    expect(within(rowOf("orders")).getByText("Never")).toBeInTheDocument();
+    expect(within(rowOf("billing")).getByText("Managed since rel(2026-11-01T00:00:00Z)")).toBeInTheDocument();
+  });
+
+  it("labels the tiles the same way", () => {
+    renderRegistry("");
+    fireEvent.click(screen.getByRole("button", { name: "Tile view" }));
+    const tileOf = (name: string) =>
+      screen.getByText(name).closest(".MuiCard-root") as HTMLElement;
+    expect(tileOf("orders")).toHaveTextContent(/Last deployed\s*never/);
+    expect(tileOf("billing")).toHaveTextContent(/Managed since\s*rel\(2026-11-01T00:00:00Z\)/);
+    expect(tileOf("billing")).not.toHaveTextContent("Last deployed");
   });
 });
