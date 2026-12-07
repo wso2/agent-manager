@@ -150,7 +150,7 @@ up:
 	@$(COMPOSE) up -d --build --wait --remove-orphans
 	$(call note-no-query,$(COMPOSE),$(AMP_CLI),up-observability)
 	@echo "✅ AMP is running"
-	@echo "   Console: http://localhost:9000 (sign in as admin; password: $(COMPOSE) exec amp-api amp secret show admin-password)"
+	@echo "   Console: http://localhost:9000 (sign in as admin / admin, unless amp.admin_password is set in amp.yaml)"
 	@echo "   API:     http://localhost:9000/api/v1"
 
 up-observability:
@@ -158,7 +158,7 @@ up-observability:
 	@echo "🚀 Building images and starting AMP with the observability data plane..."
 	$(call up-observability,$(OBS_COMPOSE),$(AMP_CLI))
 	@echo "✅ AMP is running with the observability data plane"
-	@echo "   Console: http://localhost:9000 (sign in as admin; password: $(COMPOSE) exec amp-api amp secret show admin-password)"
+	@echo "   Console: http://localhost:9000 (sign in as admin / admin, unless amp.admin_password is set in amp.yaml)"
 	@echo "   API:     http://localhost:9000/api/v1"
 
 down:
@@ -174,7 +174,7 @@ up-core:
 	@echo "🚀 Building the amp-core image and starting AMP core (no AI Gateway)..."
 	@$(CORE_COMPOSE) up -d --build --wait --remove-orphans
 	@echo "✅ AMP core is running"
-	@echo "   Console: http://localhost:9000 (sign in as admin; password: $(CORE_COMPOSE) exec amp-api amp secret show admin-password)"
+	@echo "   Console: http://localhost:9000 (sign in as admin / admin, unless amp.admin_password is set in amp.yaml)"
 
 down-core:
 	@$(CORE_COMPOSE) $(ALL_PROFILES) down
@@ -237,7 +237,7 @@ dev-up:
 	$(call note-no-query,$(DEV_COMPOSE),$(DEV_AMP_CLI),dev-up-observability)
 	@$(MAKE) console BACKGROUND=true
 	@echo "✅ Platform is running!"
-	@echo "   Console: http://localhost:3000 (sign in as admin; password: $(DEV_COMPOSE) exec amp-api cat /var/lib/agent-manager/secrets/admin-password)"
+	@echo "   Console: http://localhost:3000 (sign in as admin / admin, unless amp.admin_password is set in amp.yaml)"
 	@echo "   API:     http://localhost:9000"
 
 dev-up-observability:
@@ -246,7 +246,7 @@ dev-up-observability:
 	$(call up-observability,$(DEV_OBS_COMPOSE),$(DEV_AMP_CLI))
 	@$(MAKE) console BACKGROUND=true
 	@echo "✅ Platform is running with the observability data plane!"
-	@echo "   Console: http://localhost:3000 (sign in as admin; password: $(DEV_COMPOSE) exec amp-api cat /var/lib/agent-manager/secrets/admin-password)"
+	@echo "   Console: http://localhost:3000 (sign in as admin / admin, unless amp.admin_password is set in amp.yaml)"
 	@echo "   API:     http://localhost:9000"
 
 dev-down:

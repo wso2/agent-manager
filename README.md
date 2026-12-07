@@ -52,7 +52,7 @@ Run AMP Lite from this checkout with Docker:
 make up
 ```
 
-This builds the images and starts the stack; the console and the API are at http://localhost:9000, or the port set as `AMP_API_PORT` in `deployments/standalone/.env`. Sign in as `admin` with the password generated on the first start: from `deployments/standalone`, `docker compose exec amp-api amp secret show admin-password`. `make up-core` starts the `amp-core` distribution instead, without the AI Gateway. For development, `make dev-up` runs the API from source with hot reload and the console with Vite. Run `make help` for the rest.
+This builds the images and starts the stack; the console and the API are at http://localhost:9000, or the port set as `AMP_API_PORT` in `deployments/standalone/.env`. Sign in as `admin` with the password `admin`, or set your own as `amp.admin_password` in `deployments/standalone/amp.yaml` before the first start. `make up-core` starts the `amp-core` distribution instead, without the AI Gateway. For development, `make dev-up` runs the API from source with hot reload and the console with Vite. Run `make help` for the rest.
 
 - [User guide](docs/user-guide.md): install a release and register agents
 - [Developer guide](docs/developer-guide.md): run from source, change the code and run the tests
