@@ -66,7 +66,7 @@ ThunderID renders each scope as resource → child resource → action, under th
   - A module's namespace and resource names must not match any core resource. `rbac.ReservedResources()` holds the core resources plus `amp`.
   - The namespace itself is a resource handle too, so it can't match a core resource or another module's namespace or resources.
   - Two modules must not declare the same resource. If `ai_gateway` already has `agent_identity`, another module can't declare `agent_identity:*`. Prefix the name or pick a different one.
-  - `modhost` enforces this when a module activates (`checkResourceClash`) and when it registers (`checkReserved`). The error names both owners. Rename the new resource. Don't relax the check.
+  - `modhost` enforces this when the host is built (`checkResourceClash` and `checkReserved` in `NewWith`), so a binary with a clash panics at startup, naming both owners, whether or not either module is installed. Rename the new resource. Don't relax the check.
 
 ## Where each name lives
 
