@@ -35,10 +35,26 @@ func TestCheckManifestAuditDetails(t *testing.T) {
 		"malformed key": {details: map[string]string{"Bad-Key": "name"}},
 	} {
 		t.Run(name, func(t *testing.T) {
-			mf := modkit.Manifest{Name: "widgets", AuditActions: []modkit.AuditAction{{Name: "widgets.update", Details: tc.details}}}
+			mf := modkit.Manifest{Name: "widgets", AuditActions: []modkit.AuditAction{{Name: "widget:update", Details: tc.details}}}
 			if err := checkManifest(mf); (err == nil) != tc.ok {
 				t.Errorf("checkManifest = %v, want ok %v", err, tc.ok)
 			}
 		})
+	}
+}
+
+// TestCheckManifestAuditActionNames: a declared audit action is named like a
+// permission, <action> or <resource>:<action> in snake_case, so it can be
+// recorded under the module's namespace.
+func TestCheckManifestAuditActionNames(t *testing.T) {
+	for name, ok := range map[string]bool{
+		"archive": true, "widget:archive": true, "widget:set_owner": true,
+		"widgets.archive": false, "widget-archive": false, "widget:set-owner": false,
+		"Widget:archive": false, "a:b:c": false,
+	} {
+		mf := modkit.Manifest{Name: "widgets", AuditActions: []modkit.AuditAction{{Name: name}}}
+		if err := checkManifest(mf); (err == nil) != ok {
+			t.Errorf("checkManifest(%q) = %v, want ok %v", name, err, ok)
+		}
 	}
 }

@@ -222,7 +222,7 @@ func TestLLMRoutesProxyPlacementNeedsDeployScope(t *testing.T) {
 
 	rec := a.do(http.MethodPut, url, llmProxyDoc(project, providerUID, name, []string{}), writeOnly)
 	require.Equal(t, http.StatusForbidden, rec.Code, rec.Body.String())
-	require.Contains(t, errorMessage(t, rec), "llm-proxies.deploy")
+	require.Contains(t, errorMessage(t, rec), "llm_proxy:deploy")
 	rec = a.do(http.MethodPost, "/llm-proxies", llmProxyDoc(project, providerUID, unique("px"), []string{gw}), writeOnly)
 	require.Equal(t, http.StatusForbidden, rec.Code, rec.Body.String())
 

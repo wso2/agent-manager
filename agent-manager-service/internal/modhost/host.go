@@ -166,7 +166,8 @@ func New(db *gorm.DB, driver string, log *slog.Logger) *Host {
 
 // NewWith creates a host for an explicit set of modules; tests use it to stand
 // in for a different binary. Like modkit.Register, it panics on module names
-// that are invalid or would share tables.
+// that are invalid or would share tables, and on modules whose resource
+// handles clash in the identity provider.
 func NewWith(db *gorm.DB, driver string, log *slog.Logger, mods []modkit.Module) *Host {
 	h := &Host{
 		db: db, driver: driver, log: log,
@@ -182,6 +183,9 @@ func NewWith(db *gorm.DB, driver string, log *slog.Logger, mods []modkit.Module)
 		if err := checkReserved(mf); err != nil {
 			panic(err.Error())
 		}
+		if err := checkResourceClash(mf, h.manifests); err != nil {
+			panic("modhost: " + err.Error())
+		}
 		h.mods[mf.Name] = m
 		h.manifests[mf.Name] = mf
 	}
@@ -190,8 +194,8 @@ func NewWith(db *gorm.DB, driver string, log *slog.Logger, mods []modkit.Module)
 
 // checkReserved refuses a module named after a core permission resource.
 func checkReserved(mf modkit.Manifest) error {
-	if slices.Contains(rbac.ReservedResources(), mf.Name) {
-		return fmt.Errorf("modhost: module name %q is reserved for the core's %s:* permissions", mf.Name, mf.Name)
+	if ns := mf.PermissionNamespace(); slices.Contains(rbac.ReservedResources(), ns) {
+		return fmt.Errorf("modhost: module name %q is reserved for the core's %s:* permissions", mf.Name, ns)
 	}
 	for _, c := range mf.Provides {
 		if isCoreCapability(c) {

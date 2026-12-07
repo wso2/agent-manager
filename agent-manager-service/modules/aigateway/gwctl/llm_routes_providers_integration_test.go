@@ -419,7 +419,7 @@ func TestLLMRoutesProviderPlacementNeedsDeployScope(t *testing.T) {
 
 	rec := a.do(http.MethodPut, url, llmProviderDoc(handle, []string{}...), writeOnly)
 	require.Equal(t, http.StatusForbidden, rec.Code, rec.Body.String())
-	require.Contains(t, errorMessage(t, rec), "llm-providers.deploy")
+	require.Contains(t, errorMessage(t, rec), "llm_provider:deploy")
 	rec = a.do(http.MethodPost, "/llm-providers", llmProviderDoc(unique("prov"), gw), writeOnly)
 	require.Equal(t, http.StatusForbidden, rec.Code, rec.Body.String())
 

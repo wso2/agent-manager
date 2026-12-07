@@ -72,10 +72,13 @@ type Manifest struct {
 	Optional []string `json:"optional,omitempty"`
 	Provides []string `json:"provides,omitempty"`
 
-	// Permissions are namespaced by the core as "<module>:<name>" and carried
-	// in tokens as the scope "amp:<module>:<name>". A name is an action
-	// ("widget-read") or a resource and an action ("widgets.read"), each of
-	// lowercase letters, digits and dashes.
+	// Permissions are namespaced by the core as "<namespace>:<name>" and
+	// carried in tokens as the scope "amp:<namespace>:<name>", where the
+	// namespace is the module name in snake_case (PermissionNamespace). A name
+	// is an action ("read") or a resource and an action ("widget:read"), each
+	// of lowercase letters, digits and underscores. A resource's handle must
+	// be unique across the core and every module: the identity provider
+	// rejects one handle under two parents.
 	Permissions []Permission `json:"permissions,omitempty"`
 	// RoleGrants gives the module's permissions (by the names in Permissions)
 	// to the predefined roles while the module is active.
@@ -160,10 +163,22 @@ type Endpoint struct {
 	WebSocket bool `json:"websocket,omitempty"`
 }
 
+// PermissionNamespace is the first segment of the module's permissions: its
+// name in snake_case ("ai-gateway" gives "ai_gateway"), so scopes keep one
+// word style while module names, routes and events keep theirs.
+func (m Manifest) PermissionNamespace() string {
+	return PermissionNamespace(m.Name)
+}
+
+// PermissionNamespace is the permission namespace of the module named name.
+func PermissionNamespace(name string) string {
+	return strings.ReplaceAll(name, "-", "_")
+}
+
 // PermissionName is the full name of one of the module's permissions:
-// "<module>:<name>".
+// "<namespace>:<name>".
 func (m Manifest) PermissionName(name string) string {
-	return m.Name + ":" + name
+	return m.PermissionNamespace() + ":" + name
 }
 
 // Event returns the manifest's event type named name.

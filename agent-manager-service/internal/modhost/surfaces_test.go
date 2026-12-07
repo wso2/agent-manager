@@ -19,6 +19,7 @@ package modhost_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"sync"
@@ -255,15 +256,15 @@ func modulePermissionsAndRoutes(t *testing.T, d database) {
 	defer cancel()
 	defer rbac.SetCurrent(rbac.NewRegistry())
 	mf := manifest("t-perm", nil, nil)
-	mf.Permissions = []modkit.Permission{{Name: "thing-read"}}
-	mf.RoleGrants = map[string][]string{rbac.RoleDeveloper: {"thing-read"}}
+	mf.Permissions = []modkit.Permission{{Name: "thing:read"}}
+	mf.RoleGrants = map[string][]string{rbac.RoleDeveloper: {"thing:read"}}
 	mf.Events = []modkit.EventType{{Name: "t-perm.happened"}}
 	// The host's follow loop can activate and mount alongside installAll, so
 	// what the callbacks record is locked.
 	var mu sync.Mutex
 	var published error
 	m := &testModule{manifest: mf, activate: func(rt modkit.Runtime) error {
-		rt.Handle(http.MethodGet, "/things", "thing-read", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusTeapot) })
+		rt.Handle(http.MethodGet, "/things", "thing:read", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusTeapot) })
 		rt.Handle(http.MethodGet, "/agents", string(rbac.AgentRead), func(http.ResponseWriter, *http.Request) {})
 		err := rt.Publish(ctx, "t-perm.undeclared", nil)
 		mu.Lock()
@@ -285,15 +286,15 @@ func modulePermissionsAndRoutes(t *testing.T, d database) {
 	mu.Unlock()
 	require.Error(t, publishErr, "an event the manifest does not list cannot be published")
 
-	owner, ok := h.Permissions().Owner("t-perm:thing-read")
+	owner, ok := h.Permissions().Owner("t_perm:thing:read")
 	assert.True(t, ok)
 	assert.Equal(t, "t-perm", owner)
-	assert.Contains(t, rbac.RoleGrants(rbac.RoleDeveloper), rbac.Permission("t-perm:thing-read"))
+	assert.Contains(t, rbac.RoleGrants(rbac.RoleDeveloper), rbac.Permission("t_perm:thing:read"))
 	perms := map[string]rbac.Permission{}
 	for _, r := range routes {
 		perms[r.Path] = r.Permission
 	}
-	assert.Equal(t, map[string]rbac.Permission{"/things": "t-perm:thing-read", "/agents": rbac.AgentRead}, perms)
+	assert.Equal(t, map[string]rbac.Permission{"/things": "t_perm:thing:read", "/agents": rbac.AgentRead}, perms)
 
 	rec := httptest.NewRecorder()
 	h.ServeAPI().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/m/t-perm/things", nil))
@@ -303,5 +304,69 @@ func modulePermissionsAndRoutes(t *testing.T, d database) {
 	rec = httptest.NewRecorder()
 	h.ServeAPI().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/m/t-perm/things", nil))
 	assert.Equal(t, http.StatusNotFound, rec.Code)
-	assert.NotContains(t, rbac.RoleGrants(rbac.RoleDeveloper), rbac.Permission("t-perm:thing-read"))
+	assert.NotContains(t, rbac.RoleGrants(rbac.RoleDeveloper), rbac.Permission("t_perm:thing:read"))
+}
+
+// The identity provider refuses a resource handle used twice in the amp
+// resource server, and its bootstrap carries every compiled-in module, so a
+// binary whose modules repeat a resource of the core's or of each other fails
+// when the host is built, before any module is installed or activated.
+func TestModuleResourceClashFailsAtStartup(t *testing.T) {
+	withPerms := func(name string, perms ...string) *testModule {
+		mf := manifest(name, nil, nil)
+		for _, p := range perms {
+			mf.Permissions = append(mf.Permissions, modkit.Permission{Name: p})
+		}
+		return &testModule{manifest: mf}
+	}
+	cases := map[string]struct {
+		mods []modkit.Module
+		want string
+	}{
+		"another module's resource": {
+			mods: []modkit.Module{withPerms("t-widgets", "part:read"), withPerms("t-gadgets", "part:read")},
+			want: `module t-gadgets declares the resource "part", which module t-widgets also declares`,
+		},
+		"another module's namespace": {
+			mods: []modkit.Module{withPerms("t-widgets", "read"), withPerms("t-gadgets", "t_widgets:read")},
+			want: `module t-gadgets declares the resource "t_widgets", which module t-widgets also declares`,
+		},
+		"its own namespace": {
+			mods: []modkit.Module{withPerms("t-gadgets", "t_gadgets:read")},
+			want: `module t-gadgets declares the resource "t_gadgets", which is its own namespace`,
+		},
+		"a core resource": {
+			mods: []modkit.Module{withPerms("t-gadgets", "agent:export")},
+			want: `module t-gadgets declares the resource "agent", which the core declares`,
+		},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			defer func() {
+				r := recover()
+				require.NotNil(t, r, "NewWith accepted clashing modules")
+				assert.Contains(t, fmt.Sprint(r), c.want)
+			}()
+			modhost.NewWith(nil, "sqlite", quiet, c.mods)
+		})
+	}
+}
+
+// Modules whose resources differ activate side by side.
+func TestModulesWithDistinctResourcesActivate(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	defer rbac.SetCurrent(rbac.NewRegistry())
+	ok := func(http.ResponseWriter, *http.Request) {}
+	mod := func(name, perm string) *testModule {
+		mf := manifest(name, nil, nil)
+		mf.Permissions = []modkit.Permission{{Name: perm}}
+		return &testModule{manifest: mf, activate: func(rt modkit.Runtime) error {
+			rt.Handle(http.MethodGet, "/x", perm, ok)
+			return nil
+		}}
+	}
+	h, _ := replica(t, ctx, databases(t)[0], []modkit.Module{mod("t-widgets", "widget:read"), mod("t-gadgets", "gadget:read")})
+	installAll(t, h, "t-widgets", "t-gadgets")
+	assert.ElementsMatch(t, []string{"t-widgets", "t-gadgets"}, h.Active())
 }

@@ -39,7 +39,7 @@ make dev-up    # every day after that
 - The console runs as a Vite dev server on http://localhost:3000.
 - Everything else (ThunderID, gateway) runs from images.
 
-Sign in at http://localhost:3000 as `admin`. The password is generated on the first start; `docker compose -f deployments/standalone/docker-compose.yml exec amp-api cat /var/lib/agent-manager/secrets/admin-password` prints it (`make dev-up` shows the command too). Settings are in `deployments/standalone/amp.yaml`; `.env` there is optional.
+Sign in at http://localhost:3000 as `admin` with the password `admin` (set `amp.admin_password` in `deployments/standalone/amp.yaml` before the first start to change it). A stack started before this default keeps its generated password: `docker compose -f deployments/standalone/docker-compose.yml exec amp-api cat /var/lib/agent-manager/secrets/admin-password` prints it, or `make reset` (which deletes the stack's data) then `make dev-up` starts over. Settings are in `deployments/standalone/amp.yaml`; `.env` there is optional.
 
 Other ways to run it:
 
@@ -86,7 +86,7 @@ CI fails if generated code is out of date (`make codegenfmt-check`). Commit the 
 
 Every route needs an RBAC permission, and operations on credentials, permissions or deletions need an audit event. The [database schema](amp-lite/database-schema.md) explains the tables and the rules they follow.
 
-Settings come from the environment, with an optional `amp.yaml` for the rest; the [configuration reference](amp-lite/configuration.md) lists every key. The Compose stack reads [`deployments/standalone/amp.yaml`](../deployments/standalone/amp.yaml) and generates its secrets into the `amp-secrets` volume; `docker compose -f deployments/standalone/docker-compose.yml exec amp-api amp secret show admin-password` prints the console password. A stack created before secrets were generated needs `make reset` once.
+Settings come from the environment, with an optional `amp.yaml` for the rest; the [configuration reference](amp-lite/configuration.md) lists every key. The Compose stack reads [`deployments/standalone/amp.yaml`](../deployments/standalone/amp.yaml) and generates its secrets into the `amp-secrets` volume; the console admin's password is `admin` unless `amp.admin_password` is set. A stack created before secrets were generated needs `make reset` once.
 
 ### Modules
 
