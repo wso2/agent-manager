@@ -95,12 +95,12 @@ var workloads = []modkit.WorkloadSpec{{
 
 // ui turns on the console's AI Gateway pages and its agent identity page.
 var ui = modkit.UI{Pages: []modkit.Page{
-	{ID: "ai-gateway/gateways", Permission: "gateways.read"},
-	{ID: "ai-gateway/llm-providers", Permission: "llm-providers.read"},
-	{ID: "ai-gateway/mcp-proxies", Permission: "mcp-servers.read"},
+	{ID: "ai-gateway/gateways", Permission: "gateway:read"},
+	{ID: "ai-gateway/llm-providers", Permission: "llm_provider:read"},
+	{ID: "ai-gateway/mcp-proxies", Permission: "mcp_server:read"},
 	{ID: "ai-gateway/agent-security", Permission: gwperm.AgentRead},
 	{ID: "ai-gateway/configure-agent", Permission: gwperm.AgentRead},
-	{ID: "agent-identity/agent-identity", Permission: "agent-identities.read"},
+	{ID: "agent-identity/agent-identity", Permission: "agent_identity:read"},
 }}
 
 //go:embed api/openapi.yaml

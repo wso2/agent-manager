@@ -121,12 +121,12 @@ func TestSemanticRecordsCarryTheGatingPermission(t *testing.T) {
 		Surface:            SurfaceAPI,
 		Pattern:            "/orgs/{orgName}/agent-tokens",
 		Method:             "POST",
-		RequiredPermission: "amp:agent:token-manage",
+		RequiredPermission: "amp:agent:token_manage",
 	})
 	ctx, _ = NewRequestScope(ctx)
 
 	e := BuildEvent(ctx, ActionAgentTokenMint)
-	if e.RequiredPermission != "amp:agent:token-manage" {
+	if e.RequiredPermission != "amp:agent:token_manage" {
 		t.Errorf("RequiredPermission = %q; a semantic record must say which check "+
 			"gated the route", e.RequiredPermission)
 	}
@@ -149,7 +149,7 @@ func TestScopesOfRendersPermissionsAsRecorded(t *testing.T) {
 	// malformed value from both. A multi-permission route records one
 	// space-separated string, which is what a SIEM query has to match.
 	many := []rbac.Permission{rbac.AgentTokenManage, rbac.AgentDelete}
-	const wantMany = "amp:agent:token-manage amp:agent:delete"
+	const wantMany = "amp:agent:token_manage amp:agent:delete"
 
 	viaHelper := ScopesOf(many)
 	if viaHelper != wantMany {

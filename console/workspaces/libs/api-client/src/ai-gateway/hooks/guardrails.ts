@@ -212,7 +212,7 @@ export function useGuardrailPolicyDefinition(
 /**
  * Best-effort lookup of {policyName → displayName} from the public policy hub.
  *
- * Used purely to give WSO2's built-in policies a friendly name when the gateway's
+ * Used purely to give Choreo Labs' built-in policies a friendly name when the gateway's
  * own manifest omits `displayName` (which, today, it does for all but one). The hub
  * is NEVER consulted for availability or version — only for a nicer label. Any
  * failure (hub unconfigured, unreachable, or a bad response) resolves to an empty
@@ -304,7 +304,7 @@ export function useLLMPoliciesCatalog(
         version: p.version,
         // Priority: the gateway's own displayName (authoritative; the only source
         // for a user-authored custom policy) → the policy hub's friendly name (for
-        // WSO2 built-ins the gateway left blank) → the raw kebab-case name.
+        // Choreo Labs built-ins the gateway left blank) → the raw kebab-case name.
         displayName: p.displayName || hubDisplayNames.get(p.name) || p.name,
         description: p.description ?? "",
         provider: "gateway",

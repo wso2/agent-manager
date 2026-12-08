@@ -88,10 +88,10 @@ var _ = Describe("SEC-AUTH-001: token rejection", Label("security"), func() {
 		},
 
 		// The headline case: escalate your own token by editing its scopes.
-		Entry("payload rewritten to add amp:org:assign-role", func(genuine string) (string, error) {
+		Entry("payload rewritten to add amp:org:assign_role", func(genuine string) (string, error) {
 			return framework.TamperClaims(genuine, func(claims map[string]any) {
 				existing, _ := claims["scope"].(string)
-				claims["scope"] = existing + " amp:org:assign-role"
+				claims["scope"] = existing + " amp:org:assign_role"
 			})
 		}),
 

@@ -182,6 +182,8 @@ type thunderRenderer struct {
 	cfg *ThunderConfig
 	// trees maps a resource server id to the scopes its resource tree defines, in document order.
 	trees map[string][]string
+	// handles maps a resource server id to its resource handles; recorded only when not nil.
+	handles map[string][]string
 }
 
 func (r *thunderRenderer) render(name string) ([]byte, error) {
@@ -209,20 +211,17 @@ func (r *thunderRenderer) renderData(name string, data any) ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
-// addTrees records the scopes of every resource server document in content.
+// addTrees records the scopes and resource handles of every resource server
+// document in content. A resource's scopes are the handles from the root
+// resource down to it, then the action, joined with the delimiter, the way
+// ThunderID computes them, so nested resources of any depth are covered.
 func (r *thunderRenderer) addTrees(content []byte) error {
 	dec := yaml.NewDecoder(bytes.NewReader(content))
 	for {
 		var doc struct {
-			ID        string `yaml:"id"`
-			Delimiter string `yaml:"delimiter"`
-			Resources []struct {
-				Handle  string `yaml:"handle"`
-				Parent  string `yaml:"parent"`
-				Actions []struct {
-					Handle string `yaml:"handle"`
-				} `yaml:"actions"`
-			} `yaml:"resources"`
+			ID        string           `yaml:"id"`
+			Delimiter string           `yaml:"delimiter"`
+			Resources []resourceRecord `yaml:"resources"`
 		}
 		if err := dec.Decode(&doc); err != nil {
 			if errors.Is(err, io.EOF) {
@@ -230,15 +229,59 @@ func (r *thunderRenderer) addTrees(content []byte) error {
 			}
 			return err
 		}
+		byHandle := make(map[string]resourceRecord, len(doc.Resources))
 		for _, res := range doc.Resources {
-			if res.Parent != rbac.ResourceServer {
+			if _, dup := byHandle[res.Handle]; dup {
+				// ThunderID's importer refuses a handle used twice in one resource server.
+				return fmt.Errorf("resource server %q declares resource %q twice", doc.ID, res.Handle)
+			}
+			byHandle[res.Handle] = res
+			if r.handles != nil {
+				r.handles[doc.ID] = append(r.handles[doc.ID], res.Handle)
+			}
+		}
+		for _, res := range doc.Resources {
+			if len(res.Actions) == 0 {
 				continue
 			}
+			path, err := resourcePath(byHandle, res.Handle)
+			if err != nil {
+				return fmt.Errorf("resource server %q: %w", doc.ID, err)
+			}
+			// Only resources under the amp root yield amp:* scopes.
+			if path[0] != rbac.ResourceServer {
+				continue
+			}
+			prefix := strings.Join(path, doc.Delimiter) + doc.Delimiter
 			for _, a := range res.Actions {
-				r.trees[doc.ID] = append(r.trees[doc.ID], rbac.Permission(res.Handle+doc.Delimiter+a.Handle).Scope())
+				r.trees[doc.ID] = append(r.trees[doc.ID], prefix+a.Handle)
 			}
 		}
 	}
+}
+
+// resourceRecord is a resource as a resource server document declares it.
+type resourceRecord struct {
+	Handle  string `yaml:"handle"`
+	Parent  string `yaml:"parent"`
+	Actions []struct {
+		Handle string `yaml:"handle"`
+	} `yaml:"actions"`
+}
+
+// resourcePath is the handles from the root resource down to handle.
+func resourcePath(byHandle map[string]resourceRecord, handle string) ([]string, error) {
+	var path []string
+	for cur := handle; cur != ""; cur = byHandle[cur].Parent {
+		if _, ok := byHandle[cur]; !ok {
+			return nil, fmt.Errorf("resource %q has unknown parent %q", path[0], cur)
+		}
+		if len(path) > len(byHandle) {
+			return nil, fmt.Errorf("resource %q is in a parent cycle", handle)
+		}
+		path = append([]string{cur}, path...)
+	}
+	return path, nil
 }
 
 var oidcScopes = []string{"openid", "profile", "email"}
@@ -246,10 +289,6 @@ var oidcScopes = []string{"openid", "profile", "email"}
 // clientScopes is every amp scope a client may request, after the OIDC ones, then extra.
 func (r *thunderRenderer) clientScopes(extra ...string) []string {
 	return slices.Concat(oidcScopes, r.trees[ampResourceServerID], extra)
-}
-
-func isResourceScope(scope, resource string) bool {
-	return strings.HasPrefix(scope, rbac.ResourceServer+":"+resource+":")
 }
 
 // rolePermissions is a predefined role's scopes, or with a resource server id, those of them that
@@ -275,15 +314,17 @@ func (r *thunderRenderer) rolePermissions(role string, resourceServer ...string)
 	return out, nil
 }
 
-// moduleResource is a module's entry in the amp resource server: one resource
-// named after the module, with an action per permission, so ThunderID
-// computes the same "amp:<module>:<permission>" scopes the core checks.
+// moduleResource is an entry in the amp resource server for a module: the
+// module's namespace resource, under the amp root, and one resource under it
+// per resource its permissions name, holding their actions. ThunderID then
+// computes the same "amp:<namespace>:<resource>:<action>" scopes the core
+// checks.
 type moduleResource struct {
 	Name        string         `yaml:"name"`
 	Handle      string         `yaml:"handle"`
 	Parent      string         `yaml:"parent"`
 	Description string         `yaml:"description"`
-	Actions     []moduleAction `yaml:"actions"`
+	Actions     []moduleAction `yaml:"actions,omitempty"`
 }
 
 type moduleAction struct {
@@ -303,17 +344,23 @@ func (r *thunderRenderer) appendModuleResources(content []byte) ([]byte, error) 
 	if len(mods) == 0 {
 		return content, nil
 	}
-	declared := &thunderRenderer{trees: map[string][]string{}}
+	declared := &thunderRenderer{trees: map[string][]string{}, handles: map[string][]string{}}
 	if err := declared.addTrees(content); err != nil {
 		return nil, err
 	}
+	// ThunderID's importer needs every handle in a resource server to be
+	// unique, so a module's resource cannot share a handle with a core one
+	// or another module's.
+	taken := map[string]string{}
+	for _, h := range slices.Concat(rbac.ReservedResources(), declared.handles[ampResourceServerID]) {
+		taken[h] = "the core"
+	}
 	for _, m := range mods {
-		// The template already declares the core's resources; a second
-		// resource of the same handle would clash with it.
-		if slices.Contains(rbac.ReservedResources(), m.Handle) || declared.declaresResource(m.Handle) {
-			return nil, fmt.Errorf("module %q is named after a core permission resource; its permissions would clash with %s:*",
-				m.Handle, m.Handle)
+		if owner, ok := taken[m.Handle]; ok {
+			return nil, fmt.Errorf("resource %q of module resource %q is already declared by %s; resource handles must be unique in the amp resource server",
+				m.Handle, m.Parent, owner)
 		}
+		taken[m.Handle] = "module resource " + m.Parent
 	}
 	var b bytes.Buffer
 	b.Write(bytes.TrimRight(content, "\n"))
@@ -330,14 +377,10 @@ func (r *thunderRenderer) appendModuleResources(content []byte) ([]byte, error) 
 	return b.Bytes(), nil
 }
 
-// declaresResource is true when the amp resource server already has a
-// resource with the handle.
-func (r *thunderRenderer) declaresResource(handle string) bool {
-	return slices.ContainsFunc(r.trees[ampResourceServerID], func(s string) bool { return isResourceScope(s, handle) })
-}
-
 // moduleResources lists the resources of the modules compiled into this
-// binary.
+// binary: each module's namespace resource, followed by its permissions'
+// resources in the order the manifest first names them. A permission with no
+// resource part is an action on the namespace resource itself.
 func (r *thunderRenderer) moduleResources() []moduleResource {
 	var out []moduleResource
 	for _, mf := range r.cfg.Modules {
@@ -349,19 +392,42 @@ func (r *thunderRenderer) moduleResources() []moduleResource {
 		if name == "" {
 			name = mf.Name
 		}
-		res := moduleResource{Name: name, Handle: mf.Name, Parent: rbac.ResourceServer, Description: "Permissions of the " + name + " module"}
+		ns := mf.PermissionNamespace()
+		root := moduleResource{Name: name, Handle: ns, Parent: rbac.ResourceServer, Description: "Permissions of the " + name + " module"}
+		var children []moduleResource
+		index := map[string]int{}
 		for _, p := range perms {
 			desc := p.Description
 			if desc == "" {
 				desc = p.Name
 			}
+			resource, verb, nested := strings.Cut(p.Name, ":")
+			if !nested {
+				resource, verb = "", p.Name
+			}
 			action := p.DisplayName
 			if action == "" {
-				action = p.Name
+				action = verb
 			}
-			res.Actions = append(res.Actions, moduleAction{Name: action, Handle: p.Name, Description: desc})
+			a := moduleAction{Name: action, Handle: verb, Description: desc}
+			if resource == "" {
+				root.Actions = append(root.Actions, a)
+				continue
+			}
+			i, ok := index[resource]
+			if !ok {
+				i = len(children)
+				index[resource] = i
+				label := strings.ReplaceAll(resource, "_", " ")
+				children = append(children, moduleResource{
+					Name: label, Handle: resource, Parent: ns,
+					Description: "Permissions on " + label + " resources of the " + name + " module",
+				})
+			}
+			children[i].Actions = append(children[i].Actions, a)
 		}
-		out = append(out, res)
+		out = append(out, root)
+		out = append(out, children...)
 	}
 	return out
 }

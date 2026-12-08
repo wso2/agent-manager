@@ -31,7 +31,7 @@ describe("dropStaleRefreshTimer", () => {
       key,
       JSON.stringify({ op_config_initiated: true, refresh_token_timer: "7" }),
     );
-    const other = "temporary_data-instance_0-WSO2_CLOUD_CONSOLE";
+    const other = "temporary_data-instance_0-CHOREO_CLOUD_CONSOLE";
     window.localStorage.setItem(other, JSON.stringify({ refresh_token_timer: "3" }));
 
     dropStaleRefreshTimer("AGENT_MANAGER_CONSOLE");

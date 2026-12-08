@@ -299,7 +299,7 @@ func TestImportAfterCommitLeavesThePushsAuditRecordAlone(t *testing.T) {
 	}
 	var logs bytes.Buffer
 	ctx, record := scopedCtx(logger.WithLogger(context.Background(), slog.New(slog.NewTextHandler(&logs, nil))))
-	const action = audit.Action("artifacts.import")
+	const action = audit.Action("artifact:import")
 
 	resp := u.svc.Import(ctx, u.gw.OUID, u.gw.UUID.String(), []ImportArtifactRequest{
 		importItem(t, kindLLMProvider, "p1", ImportStatusDeployed),

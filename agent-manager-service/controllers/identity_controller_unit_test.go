@@ -988,7 +988,7 @@ func TestIdentityController_UpdateRole(t *testing.T) {
 	params := map[string]string{utils.PathParamRoleID: "role-1"}
 	owned := func() *clientmocks.IdentityClientMock {
 		role := roleIn(callerOU, "auditors")
-		role.Permissions = []thundersvc.RolePermissionRequest{{ResourceServerID: "rs", Permissions: []string{"amp:org:view"}}}
+		role.Permissions = []thundersvc.RolePermissionRequest{{ResourceServerID: "rs", Permissions: []string{"amp:org:read"}}}
 		return &clientmocks.IdentityClientMock{
 			GetRoleFunc: func(context.Context, string) (*thundersvc.ThunderRole, error) { return role, nil },
 		}
@@ -1085,7 +1085,7 @@ func TestIdentityController_RolePermissionChanges(t *testing.T) {
 			},
 		},
 	}
-	body := `{"resourceServerId":"rs-1","permissions":["amp:org:view","amp:agent:read"]}`
+	body := `{"resourceServerId":"rs-1","permissions":["amp:org:read","amp:agent:read"]}`
 	for name, op := range ops {
 		t.Run(name, func(t *testing.T) {
 			newClient := func(err error) *clientmocks.IdentityClientMock {

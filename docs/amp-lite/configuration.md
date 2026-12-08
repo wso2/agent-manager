@@ -164,7 +164,7 @@ A value in `amp.yaml` can be a reference: `${env:NAME}` or `${file:/path}`, opti
 | `CONSOLE_SIGN_IN_REDIRECT_URL` | `console.sign_in_redirect_url` | `SERVER_PUBLIC_URL/login` | Where sign-in returns. |
 | `CONSOLE_SIGN_OUT_REDIRECT_URL` | `console.sign_out_redirect_url` | `SERVER_PUBLIC_URL/login` | Where sign-out returns. |
 | `CONSOLE_BASE_PATH` | `console.base_path` | `/` | Path the console is served under. |
-| `CONSOLE_DOCS_URL` | `console.docs_url` | `https://wso2.com/agent-platform/docs/next` | Documentation the console links to. |
+| `CONSOLE_DOCS_URL` | `console.docs_url` | `https://choreolabs.com/agent-platform/docs/next` | Documentation the console links to. |
 | `CONSOLE_UI_MODULES_ENABLE` | `console.ui_modules_enable` |  | Console UI modules to turn on besides those the API's modules offer, space-separated. |
 | `CONSOLE_GATEWAY_CONTROL_PLANE_URL` | `console.gateway_control_plane_url` |  | The internal server URL a gateway is told to connect to. |
 | `CONSOLE_GATEWAY_VERSION` | `console.gateway_version` |  | Gateway version shown in setup instructions. |
@@ -196,7 +196,7 @@ A value in `amp.yaml` can be a reference: `${env:NAME}` or `${file:/path}`, opti
 | Setting | amp.yaml | Default | Description |
 |---|---|---|---|
 | `AMP_ADMIN_USERNAME` | `amp.admin_username` | `admin` | The console admin account. |
-| `AMP_ADMIN_PASSWORD` | `amp.admin_password` | `generated` | Its password, for file sign-in and ThunderID alike. **Secret.** |
+| `AMP_ADMIN_PASSWORD` | `amp.admin_password` | `admin` | Its password, for file sign-in and ThunderID alike. **Secret.** |
 | `AMP_DEFAULT_USERS` | `amp.default_users` |  | More console users: name:password[:admin], comma-separated. **Secret.** |
 | `CONSOLE_URL` | `console.url` | `SERVER_PUBLIC_URL` | Where the console runs, for its sign-in client. |
 | `CONSOLE_REDIRECT_URIS` | `console.redirect_uris` | `CONSOLE_URL/login` | More sign-in redirects for the console client, comma-separated; CONSOLE_URL/login is always one. |

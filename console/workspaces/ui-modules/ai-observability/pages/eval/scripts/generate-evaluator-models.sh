@@ -326,7 +326,7 @@ for line in lines:
     if name:
         names.append(name)
 
-# Include WSO2 library first
+# Include Choreo Labs library first
 all_pkgs = ["amp-evaluation"] + names
 
 ts_array = "[\n" + "".join(f'  "{p}",\n' for p in all_pkgs) + "]"

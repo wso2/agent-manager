@@ -44,7 +44,7 @@ core's workload token for the module, with the scope `traces.read`, the caller a
 subject (`user:<principal>`), and the organization, project, agent and, if named,
 environment as claims, by ID and name. The names are resolved in the caller's
 organization; an unknown one is a 404. The token lasts the core's default workload token
-lifetime (15 minutes); renew it before `expiresAt`. Needs `traces-read`.
+lifetime (15 minutes); renew it before `expiresAt`. Needs `trace:read`.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
 	@return ApiMintReadTokenRequest

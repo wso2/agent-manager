@@ -139,7 +139,7 @@ paths:
           type: string
     post:
       operationId: stampWidget
-      summary: Stamp a widget (needs widget-read and widget-write)
+      summary: Stamp a widget (needs widget:read and widget:write)
       responses:
         "200":
           description: OK
@@ -156,7 +156,7 @@ paths:
   /either:
     get:
       operationId: either
-      summary: Answer a caller holding widget-read or widget-write
+      summary: Answer a caller holding widget:read or widget:write
       responses:
         "200":
           description: OK
