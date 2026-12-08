@@ -17,7 +17,7 @@
  */
 
 import { useState } from "react";
-import { Card, CardContent, Grid, Stack, Typography } from "@wso2/oxygen-ui";
+import { Card, CardContent, Chip, Grid, Stack, Tooltip, Typography } from "@wso2/oxygen-ui";
 import { Trash } from "@wso2/oxygen-ui-icons-react";
 import { useNavigate } from "react-router-dom";
 import {
@@ -36,6 +36,9 @@ import { RefusalAlert } from "../../subComponents/RefusalAlert";
 import { DangerZone, FactCard, FactGrid } from "../../subComponents/SectionCard";
 import { PoliciesSummary } from "../../subComponents/PoliciesSummary";
 import { UsedByCard } from "./UsedByCard";
+
+/** Target providers shown as chips; the rest fold into a "+N" chip. */
+const MAX_PROVIDER_CHIPS = 5;
 
 export interface OverviewTabProps {
   orgId: string;
@@ -61,8 +64,9 @@ export function OverviewTab({ orgId, model }: OverviewTabProps) {
   const agentCount = new Set(consumerList.map((c) => `${c.projectName}/${c.consumerName}`)).size;
   const keyList = keys.data?.keys ?? [];
   const agentKeys = keyList.filter((k) => k.managedBy).length;
-  const providerCount = new Set(spec.targets.map((t) => t.provider)).size;
-
+  const providers = [...new Set(spec.targets.map((t) => t.provider))];
+  const shownProviders = providers.slice(0, MAX_PROVIDER_CHIPS);
+  const moreProviders = providers.slice(MAX_PROVIDER_CHIPS);
 
   const confirmDelete = () =>
     addConfirmation({
@@ -90,8 +94,19 @@ export function OverviewTab({ orgId, model }: OverviewTabProps) {
       <FactGrid>
         <FactCard label="Routing" value={routingLabel(spec)} />
         <FactCard
-          label="Targets"
-          value={`${spec.targets.length} on ${plural(providerCount, "provider")}`}
+          label="Target providers"
+          value={
+            <Stack direction="row" spacing={0.5} flexWrap="wrap" useFlexGap>
+              {shownProviders.map((p) => (
+                <Chip key={p} size="small" variant="outlined" label={p} />
+              ))}
+              {moreProviders.length > 0 && (
+                <Tooltip title={moreProviders.join(", ")} placement="top" arrow>
+                  <Chip size="small" variant="outlined" label={`+${moreProviders.length}`} />
+                </Tooltip>
+              )}
+            </Stack>
+          }
         />
         <FactCard label="Endpoints" value={endpointNames.join(", ")} />
         {canManageKeys ? (
@@ -134,8 +149,7 @@ export function OverviewTab({ orgId, model }: OverviewTabProps) {
         <DangerZone
           description={
             `Deleting undeploys ${spec.modelName} from its gateway and revokes the API keys ` +
-            "issued on it. Clients that send this model name get \"model not found\". Delete is " +
-            "refused while agents' model configurations use this model" +
+            "issued on it. Delete is refused while agents' model configurations use this model" +
             (agentCount ? ` (${agentCount} today, see Used by)` : "") +
             ". Delete them, or switch them to another model, first."
           }

@@ -57,14 +57,19 @@ describe("ModelForm · create", () => {
   it("creates a model on the only gateway and opens its page", async () => {
     api.createModel.mutateAsync.mockResolvedValue(makeModel());
     renderWithProviders(<ModelForm orgId="acme" />, { path: "/org/acme/models/add", route: "/org/:orgId/models/add" });
+    const create = screen.getByRole("button", { name: "Create model" });
+    expect(create).toBeDisabled();
     type("Name", "Support Router");
     expect(screen.getByLabelText("Identifier")).toHaveValue("support-router");
     expect(screen.queryByLabelText("Model name clients send")).not.toBeInTheDocument();
     // One target: nothing to route.
     expect(screen.queryByLabelText("Routing policy")).not.toBeInTheDocument();
     await chooseProvider(0, /^openai-prod/);
+    // Disabled until the target names its model too.
+    expect(create).toBeDisabled();
     type("Model", "gpt-4o-mini");
-    fireEvent.click(screen.getByRole("button", { name: "Create model" }));
+    expect(create).toBeEnabled();
+    fireEvent.click(create);
 
     await waitFor(() => expect(api.createModel.mutateAsync).toHaveBeenCalled());
     const { body } = api.createModel.mutateAsync.mock.calls[0][0];

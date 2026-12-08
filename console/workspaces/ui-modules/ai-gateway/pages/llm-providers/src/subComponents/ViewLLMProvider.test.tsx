@@ -180,13 +180,13 @@ describe("ViewLLMProvider", () => {
 
   it("lists the Models that use the provider in their own tab", () => {
     renderPage();
-    fireEvent.click(screen.getByRole("tab", { name: "Used by models" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Models" }));
     expect(screen.getByText("used by models tab")).toBeInTheDocument();
   });
 
-  it("hides the Used by models tab without model_read", () => {
+  it("hides the Models tab without model_read", () => {
     renderPage({ model_read: false });
-    expect(screen.queryByRole("tab", { name: "Used by models" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("tab", { name: "Models" })).not.toBeInTheDocument();
   });
 
   it("shows a models-only provider without its route tabs", () => {
@@ -209,7 +209,7 @@ describe("ViewLLMProvider", () => {
       expect(screen.queryByRole("tab", { name: tab })).not.toBeInTheDocument();
     }
     expect(screen.getByRole("tab", { name: "Connection" })).toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: "Used by models" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Models" })).toBeInTheDocument();
   });
 
   it("passes a load error to the tabs as an Error", () => {

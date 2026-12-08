@@ -70,8 +70,8 @@ import {
   RESERVED_CONTEXT,
 } from "../utils/modelUsage";
 
-// Note: the provider's model catalog tab ("Models") is hidden for now as it's
-// not yet ready. "Used by models" lists the Models that target the provider.
+// Note: "Models offered" (the provider's model catalog, LLMProviderModelsTab) is hidden for
+// now as it's not yet ready. "Models" lists the Models that target the provider.
 
 const TABS = [
   "Overview",
@@ -83,8 +83,8 @@ const TABS = [
   "Rate Limiting",
   "Guardrails",
   "Consumers",
-  "Used by models",
-  // "Models",
+  "Models",
+  // "Models offered",
 ] as const;
 
 type TabName = (typeof TABS)[number];
@@ -139,7 +139,7 @@ export const ViewLLMProvider: React.FC = () => {
   const visibleTabs = useMemo(
     () =>
       TABS.filter((tab) => {
-        if (tab === "Used by models") return modelsAvailable;
+        if (tab === "Models") return modelsAvailable;
         if (!modelsOnly) return true;
         if (ROUTE_ONLY_TABS.includes(tab)) return false;
         // Saved, not deployed on its own: Deployment shows only to undo a placement it still has.
@@ -420,8 +420,8 @@ export const ViewLLMProvider: React.FC = () => {
               />
             </TabPanel>
 
-            {/* Used by models tab */}
-            <TabPanel value={tab} name="Used by models">
+            {/* Models tab: the Models that target this provider */}
+            <TabPanel value={tab} name="Models">
               <LLMProviderUsedByModelsTab
                 providerData={providerData}
                 orgName={orgId}

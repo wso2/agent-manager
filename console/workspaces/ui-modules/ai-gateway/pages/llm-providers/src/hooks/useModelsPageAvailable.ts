@@ -33,7 +33,7 @@ export function useModelsFeatureOn(): boolean {
 
 /**
  * Whether the caller can see Models: the Models page is on and they hold
- * model_read. Model UI on provider pages (the "Used by models" tab, links to
+ * model_read. Model UI on provider pages (the "Models" tab, links to
  * a Model) shows only then.
  */
 export function useModelsPageAvailable(): boolean {

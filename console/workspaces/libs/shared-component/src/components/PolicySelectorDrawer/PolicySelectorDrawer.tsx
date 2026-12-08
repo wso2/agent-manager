@@ -204,6 +204,11 @@ export type PolicySelectorDrawerProps = {
   existingSettings?: Record<string, unknown>;
   /** When set, skip the catalog list and go directly to editing this policy (name@version) */
   editPolicyKey?: string;
+  /**
+   * Picking a policy submits it at once, with no settings: for policies chosen by name and
+   * version only, such as a model endpoint's transformers.
+   */
+  selectOnly?: boolean;
   title?: string;
   subtitle?: string;
   policyNoun?: string;
@@ -232,6 +237,7 @@ export function PolicySelectorDrawer({
   disabledPolicyKeys = [],
   existingSettings,
   editPolicyKey,
+  selectOnly = false,
   title = "Policies",
   subtitle = "Choose a policy to configure advanced options.",
   policyNoun = "policy",
@@ -405,7 +411,11 @@ export function PolicySelectorDrawer({
                     key={`${policy.name}@${policy.version}`}
                     selected={added}
                     disabled={added}
-                    onClick={() => !added && setSelectedPolicy(policy)}
+                    onClick={() => {
+                      if (added) return;
+                      if (selectOnly) onSubmit(policy, {});
+                      else setSelectedPolicy(policy);
+                    }}
                     sx={{ width: "100%", justifyContent: "flex-start" }}
                   >
                     <CardContent>

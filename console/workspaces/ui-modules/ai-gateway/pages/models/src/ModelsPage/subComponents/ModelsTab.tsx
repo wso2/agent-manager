@@ -199,10 +199,7 @@ export function ModelsTab({ orgId, query, createAction }: ModelsTabProps) {
                     sx={canWrite ? RESOURCE_ROW_ACTIONS_SX : undefined}
                   >
                     <ResourceTable.Cell>
-                      <ResourceTable.Name
-                        name={spec.displayName}
-                        subtitle={<Box component="code">{metadata.name}</Box>}
-                      />
+                      <ResourceTable.Name name={spec.displayName} />
                     </ResourceTable.Cell>
                     <ResourceTable.Cell>{spec.version}</ResourceTable.Cell>
                     <ResourceTable.Cell>

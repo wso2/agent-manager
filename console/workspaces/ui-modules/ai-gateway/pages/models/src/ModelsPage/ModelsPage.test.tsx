@@ -38,6 +38,17 @@ describe("ModelsPage · Models tab", () => {
     expect(screen.getByText("No models yet")).toBeInTheDocument();
     expect(screen.getAllByRole("link", { name: "Add model" })).toHaveLength(1);
     expect(screen.getByRole("link", { name: "Add LLM provider" })).toBeInTheDocument();
+    // No Model Endpoints tab before the first Model.
+    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Models"]);
+  });
+
+  it("shows the Model Endpoints tab once a model exists", () => {
+    api.models = query({ list: [makeModel()] }) as never;
+    renderModels();
+    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual([
+      "Models",
+      "Model Endpoints",
+    ]);
   });
 
   it("shows a load error instead of the empty state", () => {
@@ -78,8 +89,8 @@ describe("ModelsPage · Models tab", () => {
     renderModels();
     const row = screen.getAllByRole("row")[1];
     expect(within(row).getByText("Support Router")).toBeInTheDocument();
-    // The identifier sits under the name; the version has its own column next to it.
-    expect(within(row).getByText("support-router")).toBeInTheDocument();
+    // No identifier under the name; the version has its own column next to it.
+    expect(within(row).queryByText("support-router")).not.toBeInTheDocument();
     expect(within(row).getByText("v1.0")).toBeInTheDocument();
     const headers = screen.getAllByRole("columnheader").map((h) => h.textContent);
     expect(headers.slice(0, 3)).toEqual(["Name", "Version", "Endpoints"]);
@@ -157,7 +168,7 @@ describe("ModelsPage · Endpoints tab", () => {
     expect(screen.getByRole("link", { name: "Add endpoint" })).toBeInTheDocument();
   });
 
-  it("shows the identifier under the name and the version next to it", () => {
+  it("shows the version next to the name, without the identifier", () => {
     api.endpoints = query({
       list: [makeEndpoint("partners", { displayName: "Partners", version: "v2.0" })],
     }) as never;
@@ -169,7 +180,7 @@ describe("ModelsPage · Endpoints tab", () => {
     expect(headers.slice(0, 3)).toEqual(["Name", "Version", "Base path"]);
     const row = screen.getAllByRole("row")[1];
     expect(within(row).getByText("Partners")).toBeInTheDocument();
-    expect(within(row).getByText("partners")).toBeInTheDocument();
+    expect(within(row).queryByText("partners")).not.toBeInTheDocument();
     expect(within(row).getByText("v2.0")).toBeInTheDocument();
   });
 });

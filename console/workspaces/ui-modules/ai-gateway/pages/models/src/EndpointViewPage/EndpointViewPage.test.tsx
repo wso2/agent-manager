@@ -56,6 +56,7 @@ describe("EndpointViewPage", () => {
       }),
     ) as never;
     renderView("openai");
+    expect(screen.getByText("Default")).toBeInTheDocument();
     expect(screen.getByText("Read-only")).toBeInTheDocument();
     expect(screen.getByText("http://edge/openai/v1")).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Edit endpoint" })).not.toBeInTheDocument();
@@ -84,14 +85,14 @@ describe("EndpointViewPage", () => {
       additionalData: { models: [{ model: "support-router" }] },
     });
     renderView("partners");
-    expect(screen.getByText("default · Deployed · not served here")).toBeInTheDocument();
+    expect(screen.getByText("Deployed · not served here")).toBeInTheDocument();
     expect(screen.getByText("route denies it")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Undeploy" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Deploy" })).toBeInTheDocument();
-    // No line under the title; the model's identifier sits under its name.
+    // No line under the title, and no identifier under the model's name.
     expect(screen.queryByText(/OpenAI format/)).not.toBeInTheDocument();
-    expect(screen.getByText("Models that name this endpoint.")).toBeInTheDocument();
-    expect(screen.getByText("support-router")).toBeInTheDocument();
+    expect(screen.queryByText("Models that name this endpoint.")).not.toBeInTheDocument();
+    expect(screen.queryByText("support-router")).not.toBeInTheDocument();
     expect(
       screen.getByText(/You can't delete it while any model is exposed through it\./),
     ).toBeInTheDocument();

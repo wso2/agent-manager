@@ -42,10 +42,7 @@ export function EndpointModelsCard({
   isError,
 }: EndpointModelsCardProps) {
   return (
-    <SectionCard
-      title="Models on this endpoint"
-      description="Models that name this endpoint."
-    >
+    <SectionCard title="Models on this endpoint">
       {isLoading ? (
         <Skeleton variant="rounded" height={80} />
       ) : isError ? (
@@ -67,17 +64,15 @@ export function EndpointModelsCard({
             <ListingTable.Body>
               {models.map((m) => {
                 const views = placementViews(m.status);
+                // Name the gateway only when the model is on more than one.
+                const at = (v: (typeof views)[number]) =>
+                  views.length > 1 ? `${v.gatewayName} · ` : "";
                 return (
                   <ListingTable.Row key={m.metadata.name}>
                     <ListingTable.Cell>
-                      <Stack alignItems="flex-start">
-                        <Link component={RouterLink} to={modelPath(orgId, m.metadata.name)}>
-                          {m.spec.displayName}
-                        </Link>
-                        <Typography variant="caption" color="text.secondary" component="code">
-                          {m.metadata.name}
-                        </Typography>
-                      </Stack>
+                      <Link component={RouterLink} to={modelPath(orgId, m.metadata.name)}>
+                        {m.spec.displayName}
+                      </Link>
                     </ListingTable.Cell>
                     <ListingTable.Cell>{routingLabel(m.spec)}</ListingTable.Cell>
                     <ListingTable.Cell sx={{ maxWidth: 420 }}>
@@ -92,10 +87,10 @@ export function EndpointModelsCard({
                                 <StatusChip
                                   label={
                                     here
-                                      ? `${v.gatewayName} · Deployed · not served here`
+                                      ? `${at(v)}Deployed · not served here`
                                       : v.serving
-                                        ? `${v.gatewayName} · Deployed`
-                                        : `${v.gatewayName} · ${v.label}`
+                                        ? `${at(v)}Deployed`
+                                        : `${at(v)}${v.label}`
                                   }
                                   color={here ? "warning" : v.serving ? "success" : v.color}
                                 />

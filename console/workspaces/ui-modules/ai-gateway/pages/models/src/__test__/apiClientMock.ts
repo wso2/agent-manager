@@ -34,6 +34,9 @@ export const api = {
   providers: query({ providers: [] }),
   consumers: query({ consumers: [], total: 0 }),
   keys: query({ keys: [] }),
+  transformers: query({ count: 0, data: [] }),
+  /** The policy hub's catalog URL; "" means no hub is configured. */
+  hubUrl: "https://hub.example/policies?categories=LLM+Transformation",
   createModel: mutation(),
   updateModel: mutation(),
   deleteModel: mutation(),
@@ -58,6 +61,8 @@ export function resetApi() {
     providers: query({ providers: [] }),
     consumers: query({ consumers: [], total: 0 }),
     keys: query({ keys: [] }),
+    transformers: query({ count: 0, data: [] }),
+    hubUrl: "https://hub.example/policies?categories=LLM+Transformation",
     createModel: mutation(),
     updateModel: mutation(),
     deleteModel: mutation(),
@@ -117,5 +122,9 @@ export function apiClientMock() {
     useRotateModelAPIKey: () => api.rotateKey,
     useRevokeModelAPIKey: () => api.revokeKey,
     useLLMPoliciesCatalog: () => query({ count: 0, data: [] }),
+    useGuardrailPolicyDefinition: () => query(),
+    filterGuardrailPolicies: (policies: unknown[]) => policies,
+    useTransformerPoliciesCatalog: () => api.transformers,
+    getTransformerPoliciesCatalogUrl: () => api.hubUrl,
   };
 }

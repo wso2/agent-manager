@@ -143,6 +143,27 @@ export function modelFormFromDocument(doc: ModelDocument): ModelFormValues {
 
 const isWholeNumber = (value: string) => /^\d+$/.test(value.trim());
 
+/**
+ * True once every required field has a value: name, identifier (on create), version, a provider
+ * and model name on each target, a weight per target under weighted routing, and an endpoint.
+ * Format checks stay with validateModelForm.
+ */
+export function hasRequiredModelFields(
+  values: ModelFormValues,
+  { isEdit = false }: { isEdit?: boolean } = {},
+): boolean {
+  const weighted = values.targets.length > 1 && values.router === WEIGHTED_ROUTER;
+  return (
+    Boolean(values.displayName.trim()) &&
+    (isEdit || Boolean(values.identifier.trim())) &&
+    Boolean(values.version.trim()) &&
+    values.targets.length > 0 &&
+    values.targets.every((t) => Boolean(t.provider) && Boolean(t.name.trim())) &&
+    (!weighted || values.targets.every((t) => Boolean((values.weights[t.key] ?? "").trim()))) &&
+    values.endpoints.length > 0
+  );
+}
+
 export function validateModelForm(
   values: ModelFormValues,
   { isEdit = false }: { isEdit?: boolean } = {},

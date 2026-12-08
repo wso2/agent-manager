@@ -50,6 +50,7 @@ import {
   modelFormFromDocument,
   modelSpecFromForm,
   toIdentifier,
+  hasRequiredModelFields,
   validateModelForm,
   type ModelFormErrors,
   type ModelFormValues,
@@ -403,6 +404,7 @@ export function ModelForm({ orgId, model }: ModelFormProps) {
           <PolicyListSection
             title="Fault policies (optional)"
             description=""
+            collapsible
             addButtonLabel="Add fault policy"
             drawerAddTitle="Add fault policy"
             drawerEditTitle="Edit fault policy"
@@ -454,7 +456,11 @@ export function ModelForm({ orgId, model }: ModelFormProps) {
             >
               Cancel
             </Button>
-            <Button type="submit" variant="contained" disabled={isPending}>
+            <Button
+              type="submit"
+              variant="contained"
+              disabled={isPending || !hasRequiredModelFields(values, { isEdit })}
+            >
               {isPending
                 ? isEdit
                   ? "Saving..."

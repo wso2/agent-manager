@@ -185,10 +185,7 @@ export function EndpointsTab({ orgId, createAction }: EndpointsTabProps) {
                   >
                     <ResourceTable.Cell>
                       <Stack direction="row" spacing={1} alignItems="center" sx={{ minWidth: 0 }}>
-                        <ResourceTable.Name
-                          name={spec.displayName}
-                          subtitle={<Box component="code">{metadata.name}</Box>}
-                        />
+                        <ResourceTable.Name name={spec.displayName} />
                         {reserved && (
                           <Chip label="Default" size="small" variant="outlined" color="info" />
                         )}

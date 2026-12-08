@@ -167,7 +167,7 @@ export function EndpointViewPage() {
       titleTail={
         reserved ? (
           <Box sx={{ ml: 1 }}>
-            <Chip size="small" color="info" label="Default · on every gateway" />
+            <Chip size="small" color="info" label="Default" />
           </Box>
         ) : undefined
       }

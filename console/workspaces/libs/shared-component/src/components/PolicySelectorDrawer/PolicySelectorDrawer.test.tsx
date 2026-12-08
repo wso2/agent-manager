@@ -206,6 +206,16 @@ describe("PolicySelectorDrawer", () => {
     expect(screen.getByPlaceholderText("Search policies")).toBeInTheDocument();
   });
 
+  it("submits a picked policy at once, with no settings, in select-only mode", () => {
+    const { onSubmit } = renderDrawer({ selectOnly: true });
+    fireEvent.click(screen.getByText("PII Masking"));
+
+    expect(onSubmit).toHaveBeenCalledWith(inlinePolicy, {});
+    // No settings form: the list stays.
+    expect(screen.queryByRole("button", { name: "Add" })).not.toBeInTheDocument();
+    expect(screen.getByPlaceholderText("Search policies")).toBeInTheDocument();
+  });
+
   it("fetches a hub policy's YAML definition at the resolved version", () => {
     useGuardrailPolicyDefinition.mockReturnValue({
       data: "name: word-count\nversion: 2.1.0\nparameters:\n  type: object\n  properties:\n    max:\n      type: integer\n",

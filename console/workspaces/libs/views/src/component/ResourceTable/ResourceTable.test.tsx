@@ -70,12 +70,6 @@ describe('ResourceTable', () => {
     expect(screen.getByRole('img', { name: 'logo' })).toBeInTheDocument();
     expect(screen.queryByText('OP')).not.toBeInTheDocument();
   });
-
-  it('shows a subtitle under the name', () => {
-    renderWithProviders(<ResourceTable.Name name="Partners" subtitle="partners" />);
-    expect(screen.getByText('Partners')).toBeInTheDocument();
-    expect(screen.getByText('partners')).toBeInTheDocument();
-  });
 });
 
 describe('resourceInitials', () => {

@@ -72,6 +72,7 @@ import {
   gatewayOrigin,
   IDENTIFIER_MAX,
   RESERVED_CONTEXT,
+  hasRequiredEndpointFields,
   validateEndpointForm,
   type EndpointFormErrors,
   type EndpointFormValues,
@@ -142,7 +143,8 @@ export function EndpointForm({ orgId, endpoint }: EndpointFormProps) {
     deploy !== !isEdit;
   const { allowNavigation } = useUnsavedChangesGuard(isDirty && !isPending);
 
-  // The gateway's host, read from the reserved endpoint's URL on the chosen (or first) gateway.
+  // The gateway's host, read from the reserved endpoint's URL on the chosen (or first) gateway,
+  // for the URL change a context edit makes.
   const reservedUrls = byName.get(RESERVED_MODEL_ENDPOINT)?.status?.baseUrls ?? [];
   const hostGateway = placedOn[0] ?? gatewayIds[0];
   const hostUrl = (reservedUrls.find((u) => u.gatewayId === hostGateway) ?? reservedUrls[0])?.url;
@@ -319,10 +321,7 @@ export function EndpointForm({ orgId, endpoint }: EndpointFormProps) {
                   hideCharacterCount={values.context.length < CONTEXT_MAX - 20}
                   onChange={(e) => setField("context", e.target.value)}
                   error={Boolean(errors.context)}
-                  helperText={
-                    errors.context ??
-                    (origin ? `Clients call ${origin}${values.context.trim() || "/<context>"}` : undefined)
-                  }
+                  helperText={errors.context}
                   disabled={isPending}
                 />
               </Grid>
@@ -466,7 +465,7 @@ export function EndpointForm({ orgId, endpoint }: EndpointFormProps) {
                 isEdit && placedOn.length
                   ? `Deployed on ${placedOn
                       .map((id) => gatewayLabel(placement.byId.get(id), id))
-                      .join(", ")}. Deploy or undeploy it per gateway from the endpoint's page.`
+                      .join(", ")}. Saving redeploys it there. To undeploy it, use the endpoint's page.`
                   : undefined
               }
             />
@@ -487,7 +486,11 @@ export function EndpointForm({ orgId, endpoint }: EndpointFormProps) {
             >
               Cancel
             </Button>
-            <Button type="submit" variant="contained" disabled={isPending}>
+            <Button
+              type="submit"
+              variant="contained"
+              disabled={isPending || !hasRequiredEndpointFields(values, { isEdit })}
+            >
               {isPending
                 ? isEdit
                   ? "Saving..."

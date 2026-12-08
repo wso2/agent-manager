@@ -294,7 +294,7 @@ describe("buildAgentMapLayout: LLM providers and MCP servers stay apart", () => 
   });
 });
 
-describe("buildAgentMapLayout · Models beside the LLM providers", () => {
+describe("buildAgentMapLayout · Models on a row under the LLM providers", () => {
   const withModels: AgentMapData = {
     ...data,
     gatewayModels: [
@@ -302,8 +302,9 @@ describe("buildAgentMapLayout · Models beside the LLM providers", () => {
       { id: "g2", name: "support" },
     ],
   };
-  const x = (nodes: ReturnType<typeof buildAgentMapLayout>["nodes"], id: string) =>
-    nodes.find((node) => node.id === id)!.position.x;
+  const at = (nodes: ReturnType<typeof buildAgentMapLayout>["nodes"], id: string) =>
+    nodes.find((node) => node.id === id)!.position;
+  const x = (nodes: ReturnType<typeof buildAgentMapLayout>["nodes"], id: string) => at(nodes, id).x;
 
   it("titles the Models as their own group", () => {
     const { nodes } = buildAgentMapLayout(withModels);
@@ -314,16 +315,29 @@ describe("buildAgentMapLayout · Models beside the LLM providers", () => {
     ]);
   });
 
-  it("wires both groups from the LLMs connector, Models right of the providers", () => {
+  it("wires both rows from the LLMs connector, each along its own parallel bus line", () => {
     const { nodes, edges } = buildAgentMapLayout(withModels, {
       onAddModel: () => {},
       onAddGatewayModel: () => {},
     });
-    expect(edges.filter((edge) => edge.sourceHandle === "models").map((edge) => edge.target))
+    const llmEdges = edges.filter((edge) => edge.sourceHandle === "models");
+    expect(llmEdges.map((edge) => edge.target))
       .toEqual(["models:m1:0", "models:add", "gatewayModels:g1:0", "gatewayModels:g2:1", "gatewayModels:add"]);
-    expect(x(nodes, "models:add")).toBeLessThan(x(nodes, "gatewayModels:g1:0"));
-    expect(x(nodes, "gatewayModels:add")).toBeLessThan(x(nodes, "tools:t1:0"));
+    const busY = (target: string) =>
+      (llmEdges.find((edge) => edge.target === target)!.data as { busY: number }).busY;
+    // The Models row, its title and its bus all sit below the providers'.
+    expect(at(nodes, "label:gatewayModels").y).toBeGreaterThan(at(nodes, "models:add").y);
+    expect(busY("gatewayModels:g1:0")).toBeGreaterThan(at(nodes, "models:add").y);
+    expect(busY("gatewayModels:g1:0")).toBeLessThan(at(nodes, "gatewayModels:g1:0").y);
+    expect(busY("gatewayModels:g1:0")).toBe(busY("gatewayModels:add"));
+    // Both rows end at the same x, left of the LLMs connector.
+    const agent = nodes.find((node) => node.type === "agent")!;
+    const llmsX = agent.position.x + 340 * 0.25;
+    expect(x(nodes, "gatewayModels:add") + 128).toBe(x(nodes, "models:add") + 128);
+    expect(x(nodes, "models:add") + 128).toBeLessThan(llmsX);
     expect(x(nodes, "label:gatewayModels")).toBe(x(nodes, "gatewayModels:g1:0"));
+    // The MCP servers stay on the first row.
+    expect(at(nodes, "tools:t1:0").y).toBe(at(nodes, "models:m1:0").y);
   });
 
   it("keeps the providers where they were when there are no Models", () => {

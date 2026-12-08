@@ -31,6 +31,7 @@ export * from "./hooks/mcp-proxy-scopes";
 export * from "./hooks/agent-mcp-proxies";
 export * from "./hooks/mcp-policies";
 export * from "./hooks/guardrails";
+export * from "./hooks/transformer-policies";
 export * from "./hooks/agent-api-keys";
 export * from "./hooks/models";
 export * from "./hooks/model-endpoints";

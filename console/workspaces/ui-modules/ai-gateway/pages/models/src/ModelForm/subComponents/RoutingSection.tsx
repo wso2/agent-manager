@@ -60,11 +60,11 @@ export function RoutingSection({
   return (
     <Form.Section>
       <Form.Header>Routing</Form.Header>
-      <Typography variant="body2" color="text.secondary">
-        {multi
-          ? "Required with more than one target. The policy picks a target for each request."
-          : "With one target, every request goes to it. Add a target to split traffic."}
-      </Typography>
+      {!multi && (
+        <Typography variant="body2" color="text.secondary">
+          With one target, every request goes to it. Add a target to split traffic.
+        </Typography>
+      )}
       {multi && (
         <Stack spacing={2} sx={{ mt: 1 }}>
           <Grid container spacing={2}>

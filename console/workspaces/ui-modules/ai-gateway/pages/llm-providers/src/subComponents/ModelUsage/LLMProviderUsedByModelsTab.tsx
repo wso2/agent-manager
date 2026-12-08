@@ -67,8 +67,8 @@ const monoSx = { fontFamily: "monospace", fontSize: "0.8125rem" } as const;
 /**
  * The Models that target this provider (GET /models?provider=<name>): which
  * target, the path each needs on an own-route provider, and where each Model
- * is deployed. Named "Used by models" so it doesn't clash with the provider's
- * model catalog.
+ * is deployed. Shown as the provider's "Models" tab; the hidden "Models offered" tab is
+ * the provider's own model catalog.
  */
 export function LLMProviderUsedByModelsTab({
   providerData,

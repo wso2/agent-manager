@@ -78,6 +78,18 @@ export const DEFAULT_OPENAI_TRANSFORMERS: ReadonlyArray<ModelEndpointTransformer
   },
 ];
 
+/**
+ * The endpoint entry for a transformer picked by policy name: the template it converts for and
+ * its preset settings, at the picked major version. Undefined for a transformer AMP can't place.
+ */
+export function transformerEntryFor(
+  policyName: string,
+  majorVersion: string,
+): ModelEndpointTransformer | undefined {
+  const known = DEFAULT_OPENAI_TRANSFORMERS.find((t) => t.type === policyName);
+  return known ? { ...known, version: majorVersion } : undefined;
+}
+
 export const defaultTransformers = (format: ModelEndpointInboundFormat) =>
   format === "openai" ? DEFAULT_OPENAI_TRANSFORMERS.map((t) => ({ ...t })) : [];
 
@@ -169,6 +181,24 @@ export function endpointFormFromDocument(doc: ModelEndpointDocument): EndpointFo
       ? spec.transformers.map((t) => ({ ...t }))
       : defaultTransformers(format),
   };
+}
+
+/**
+ * True once every required field has a value: name, identifier (on create), context path,
+ * version, and a provider or template on each transformer. Format checks stay with
+ * validateEndpointForm.
+ */
+export function hasRequiredEndpointFields(
+  values: EndpointFormValues,
+  { isEdit = false }: { isEdit?: boolean } = {},
+): boolean {
+  return (
+    Boolean(values.displayName.trim()) &&
+    (isEdit || Boolean(values.identifier.trim())) &&
+    Boolean(values.context.trim()) &&
+    Boolean(values.version.trim()) &&
+    values.transformers.every((t) => Boolean(t.provider || t.template))
+  );
 }
 
 export function validateEndpointForm(

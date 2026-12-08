@@ -20,28 +20,28 @@ import { useState } from "react";
 import {
   Box,
   Button,
-  Dialog,
-  DialogActions,
-  DialogContent,
-  DialogTitle,
   Form,
   IconButton,
   ListingTable,
-  MenuItem,
   Stack,
   Tooltip,
   Typography,
 } from "@wso2/oxygen-ui";
-import { Edit, Plus, Trash } from "@wso2/oxygen-ui-icons-react";
-import { TextInput } from "@agent-management-platform/views";
+import { Plus, Trash } from "@wso2/oxygen-ui-icons-react";
+import {
+  getTransformerPoliciesCatalogUrl,
+  useTransformerPoliciesCatalog,
+  type GuardrailDefinition,
+} from "@agent-management-platform/api-client";
+import { PolicySelectorDrawer } from "@agent-management-platform/shared-component";
 import type {
   ModelEndpointInboundFormat,
   ModelEndpointTransformer,
 } from "@agent-management-platform/types";
 import {
-  DEFAULT_TRANSFORMER_VERSION,
   isDefaultTransformerSet,
   templateLabel,
+  transformerEntryFor,
 } from "../../utils/endpointForm";
 
 export interface TransformersSectionProps {
@@ -53,21 +53,19 @@ export interface TransformersSectionProps {
   onReset: () => void;
 }
 
-interface Draft {
-  kind: "template" | "provider";
-  value: string;
-  type: string;
-  version: string;
-}
+/** "v0" for hub version "0.10": an endpoint names a transformer by its major version. */
+export const transformerMajorVersion = (version: string) =>
+  `v${version.replace(/^v/i, "").split(".")[0]}`;
 
-const toDraft = (t?: ModelEndpointTransformer): Draft => ({
-  kind: t?.provider ? "provider" : "template",
-  value: t?.provider ?? t?.template ?? "",
-  type: t?.type ?? "",
-  version: t?.version ?? DEFAULT_TRANSFORMER_VERSION,
-});
+/** Which providers an entry converts for: a template ("Anthropic"), or one named provider. */
+const appliesTo = (t: ModelEndpointTransformer) =>
+  t.provider ? `${t.provider} (provider)` : templateLabel(t.template ?? "");
 
-/** Converters from the endpoint's format to a provider's: the defaults, plus any added. */
+/**
+ * Converters from the endpoint's format to a provider's: the defaults, plus any added from the
+ * policy hub's LLM Transformation policies. Each transformer is for one provider template, so
+ * picking it is enough; an endpoint has one per template.
+ */
 export function TransformersSection({
   format,
   transformers,
@@ -76,38 +74,44 @@ export function TransformersSection({
   onChange,
   onReset,
 }: TransformersSectionProps) {
-  const [editing, setEditing] = useState<{ index: number; draft: Draft }>();
+  const [picking, setPicking] = useState(false);
+  const hubConfigured = Boolean(getTransformerPoliciesCatalogUrl());
+  // Loaded with the section: the table names each transformer as the picker does.
+  const catalog = useTransformerPoliciesCatalog();
+  const hubByName = new Map((catalog.data?.data ?? []).map((p) => [p.name, p]));
+  /** The hub's display name and version for a saved entry, when its major version matches. */
+  const shown = (t: ModelEndpointTransformer) => {
+    const hub = hubByName.get(t.type);
+    return hub && t.version === transformerMajorVersion(hub.version)
+      ? { name: hub.displayName || hub.name, version: hub.version }
+      : { name: t.type, version: t.version ?? "—" };
+  };
   const isDefault = isDefaultTransformerSet(format, transformers);
 
-  const save = () => {
-    if (!editing) return;
-    const { draft, index } = editing;
-    const prev = transformers[index];
-    const next: ModelEndpointTransformer = {
-      ...(draft.kind === "provider" ? { provider: draft.value.trim() } : { template: draft.value.trim() }),
-      type: draft.type.trim(),
-      ...(draft.type.trim() !== "none" && draft.version.trim() ? { version: draft.version.trim() } : {}),
-      // Params can't be edited here; keep the ones the entry had.
-      ...(prev?.params ? { params: prev.params } : {}),
-    };
-    onChange(
-      index < transformers.length
-        ? transformers.map((t, i) => (i === index ? next : t))
-        : [...transformers, next],
-    );
-    setEditing(undefined);
-  };
+  // Only the transformers AMP knows the template of can be placed on the endpoint.
+  const placeable = (policies: GuardrailDefinition[]) =>
+    policies.filter((p) => transformerEntryFor(p.name, transformerMajorVersion(p.version)));
+  // A template already converted for can't take a second transformer.
+  const usedTemplates = new Set(transformers.map((t) => t.template).filter(Boolean));
+  const taken = (catalog.data?.data ?? [])
+    .filter((p) => {
+      const entry = transformerEntryFor(p.name, transformerMajorVersion(p.version));
+      return entry?.template && usedTemplates.has(entry.template);
+    })
+    .map((p) => p.name);
 
-  const draftValid =
-    editing && editing.draft.value.trim() && editing.draft.type.trim() &&
-    (editing.draft.type.trim() === "none" || editing.draft.version.trim());
+  const pick = (policy: GuardrailDefinition) => {
+    const entry = transformerEntryFor(policy.name, transformerMajorVersion(policy.version));
+    if (entry) onChange([...transformers, entry]);
+    setPicking(false);
+  };
 
   return (
     <Form.Section>
       <Form.Header>Provider transformers</Form.Header>
       <Typography variant="body2" color="text.secondary">
         Convert requests from this endpoint&apos;s format to a provider&apos;s, and responses
-        back. A provider is matched by name first, then by template.
+        back. Each transformer is for one type of provider.
         {format === "openai" ? " OpenAI providers need none on an OpenAI endpoint." : ""}
       </Typography>
       <Stack spacing={1.5} sx={{ mt: 1 }}>
@@ -120,7 +124,7 @@ export function TransformersSection({
             <ListingTable>
               <ListingTable.Head>
                 <ListingTable.Row>
-                  <ListingTable.Cell>Applies to</ListingTable.Cell>
+                  <ListingTable.Cell>Provider type</ListingTable.Cell>
                   <ListingTable.Cell>Transformer</ListingTable.Cell>
                   <ListingTable.Cell>Version</ListingTable.Cell>
                   <ListingTable.Cell align="right">Actions</ListingTable.Cell>
@@ -128,13 +132,11 @@ export function TransformersSection({
               </ListingTable.Head>
               <ListingTable.Body>
                 {transformers.map((t, i) => {
-                  const target = t.provider
-                    ? `${t.provider} · provider`
-                    : `${templateLabel(t.template ?? "")} · template`;
+                  const { name, version } = shown(t);
                   return (
                     <ListingTable.Row key={`${t.provider ?? ""}|${t.template ?? ""}|${i}`}>
                       <ListingTable.Cell>
-                        {target}
+                        {appliesTo(t)}
                         {errors[`transformers.${i}`] && (
                           <Typography variant="caption" color="error" component="div">
                             {errors[`transformers.${i}`]}
@@ -142,34 +144,22 @@ export function TransformersSection({
                         )}
                       </ListingTable.Cell>
                       <ListingTable.Cell>
-                        <Typography variant="body2" component="code">
-                          {t.type}
-                        </Typography>
+                        <Tooltip title={t.type} placement="top">
+                          <Typography variant="body2">{name}</Typography>
+                        </Tooltip>
                       </ListingTable.Cell>
-                      <ListingTable.Cell>{t.version ?? "—"}</ListingTable.Cell>
+                      <ListingTable.Cell>{version}</ListingTable.Cell>
                       <ListingTable.Cell align="right">
-                        <Stack direction="row" spacing={0.5} justifyContent="flex-end">
-                          <Tooltip title="Edit">
-                            <IconButton
-                              size="small"
-                              aria-label={`Edit ${t.provider ?? t.template} transformer`}
-                              onClick={() => setEditing({ index: i, draft: toDraft(t) })}
-                              disabled={disabled}
-                            >
-                              <Edit size={16} />
-                            </IconButton>
-                          </Tooltip>
-                          <Tooltip title="Remove">
-                            <IconButton
-                              size="small"
-                              aria-label={`Remove ${t.provider ?? t.template} transformer`}
-                              onClick={() => onChange(transformers.filter((_, j) => j !== i))}
-                              disabled={disabled}
-                            >
-                              <Trash size={16} />
-                            </IconButton>
-                          </Tooltip>
-                        </Stack>
+                        <Tooltip title="Remove">
+                          <IconButton
+                            size="small"
+                            aria-label={`Remove ${t.provider ?? t.template} transformer`}
+                            onClick={() => onChange(transformers.filter((_, j) => j !== i))}
+                            disabled={disabled}
+                          >
+                            <Trash size={16} />
+                          </IconButton>
+                        </Tooltip>
                       </ListingTable.Cell>
                     </ListingTable.Row>
                   );
@@ -182,7 +172,7 @@ export function TransformersSection({
           <Button
             variant="outlined"
             startIcon={<Plus size={16} />}
-            onClick={() => setEditing({ index: transformers.length, draft: toDraft() })}
+            onClick={() => setPicking(true)}
             disabled={disabled}
           >
             Add transformer
@@ -195,80 +185,29 @@ export function TransformersSection({
         </Box>
       </Stack>
 
-      <Dialog
-        open={Boolean(editing)}
-        onClose={() => setEditing(undefined)}
-        aria-labelledby="transformer-title"
-        maxWidth="sm"
-        fullWidth
-      >
-        <DialogTitle id="transformer-title">
-          {editing && editing.index < transformers.length ? "Edit transformer" : "Add transformer"}
-        </DialogTitle>
-        <DialogContent>
-          {editing && (
-            <Stack spacing={2} sx={{ pt: 1 }}>
-              <TextInput
-                select
-                id="transformer-kind"
-                label="Applies to"
-                size="small"
-                slotProps={{ select: { SelectDisplayProps: { "aria-label": "Applies to" } } }}
-                value={editing.draft.kind}
-                onChange={(e) =>
-                  setEditing({
-                    ...editing,
-                    draft: { ...editing.draft, kind: e.target.value as Draft["kind"] },
-                  })
-                }
-              >
-                <MenuItem value="template">Providers of a template</MenuItem>
-                <MenuItem value="provider">One LLM provider</MenuItem>
-              </TextInput>
-              <TextInput
-                id="transformer-value"
-                label={editing.draft.kind === "provider" ? "LLM provider" : "Template"}
-                size="small"
-                placeholder={editing.draft.kind === "provider" ? "e.g. anthropic-prod" : "e.g. anthropic"}
-                value={editing.draft.value}
-                onChange={(e) =>
-                  setEditing({ ...editing, draft: { ...editing.draft, value: e.target.value } })
-                }
-              />
-              <TextInput
-                id="transformer-type"
-                label="Transformer"
-                size="small"
-                placeholder="e.g. openai-to-anthropic-transformer"
-                helperText="The transformer policy, or none for a provider that needs no conversion."
-                value={editing.draft.type}
-                onChange={(e) =>
-                  setEditing({ ...editing, draft: { ...editing.draft, type: e.target.value } })
-                }
-              />
-              <TextInput
-                id="transformer-version"
-                label="Version"
-                size="small"
-                placeholder="e.g. v0"
-                disabled={editing.draft.type.trim() === "none"}
-                value={editing.draft.version}
-                onChange={(e) =>
-                  setEditing({ ...editing, draft: { ...editing.draft, version: e.target.value } })
-                }
-              />
-            </Stack>
-          )}
-        </DialogContent>
-        <DialogActions sx={{ justifyContent: "flex-start", px: 3, pb: 2 }}>
-          <Button variant="outlined" onClick={() => setEditing(undefined)}>
-            Cancel
-          </Button>
-          <Button variant="contained" onClick={save} disabled={!draftValid}>
-            Save
-          </Button>
-        </DialogActions>
-      </Dialog>
+      <PolicySelectorDrawer
+        open={picking}
+        onClose={() => setPicking(false)}
+        onSubmit={pick}
+        selectOnly
+        catalogData={catalog.data ?? { count: 0, data: [] }}
+        isLoadingCatalog={hubConfigured && catalog.isLoading}
+        catalogError={catalog.error ?? undefined}
+        filterPolicies={placeable}
+        disabledPolicyNames={taken}
+        title="Transformers"
+        subtitle="From the policy hub's LLM Transformation policies. Already added ones are ticked."
+        policyNoun="transformer"
+        loadingLabel="Loading transformers..."
+        searchPlaceholder="Search transformers"
+        catalogErrorLabel="Failed to load transformers from the policy hub."
+        emptyCatalogTitle="No transformers available"
+        emptyCatalogDescription={
+          hubConfigured
+            ? "The policy hub lists no LLM Transformation policies."
+            : "The policy hub isn't configured, so no transformers can be listed."
+        }
+      />
     </Form.Section>
   );
 }

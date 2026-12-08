@@ -57,11 +57,14 @@ describe("EndpointForm · create", () => {
   it("creates an OpenAI endpoint with the default transformers on the only gateway", async () => {
     api.createEndpoint.mutateAsync.mockResolvedValue(makeEndpoint("partners"));
     renderCreate();
+    const create = screen.getByRole("button", { name: "Create endpoint" });
+    expect(create).toBeDisabled();
     type("Display name", "Partners");
+    expect(create).toBeDisabled();
     type("Context path", "/partners/v1");
-    expect(
-      screen.getByText("Clients call http://gw:19080/partners/v1"),
-    ).toBeInTheDocument();
+    expect(create).toBeEnabled();
+    // No URL preview under the context path.
+    expect(screen.queryByText(/Clients call/)).not.toBeInTheDocument();
     expect(screen.getAllByRole("row")).toHaveLength(6);
     fireEvent.click(screen.getByRole("button", { name: "Create endpoint" }));
     await waitFor(() => expect(api.createEndpoint.mutateAsync).toHaveBeenCalled());
@@ -79,6 +82,7 @@ describe("EndpointForm · create", () => {
   it("refuses the reserved identifier and warns when security is off", async () => {
     renderCreate();
     type("Display name", "OpenAI");
+    type("Context path", "/openai-copy");
     fireEvent.mouseDown(screen.getByRole("combobox", { name: "Security" }));
     fireEvent.click(await screen.findByRole("option", { name: "None" }));
     expect(
@@ -95,6 +99,78 @@ describe("EndpointForm · create", () => {
     expect(screen.getAllByRole("row")).toHaveLength(5);
     fireEvent.click(screen.getByRole("button", { name: "Reset to default transformers" }));
     expect(screen.getAllByRole("row")).toHaveLength(6);
+  });
+});
+
+describe("EndpointForm · transformers", () => {
+  const hub = (name: string, displayName: string) => ({
+    name,
+    version: "0.10",
+    displayName,
+    description: "",
+    provider: "WSO2",
+    categories: ["AI", "LLM Transformation"],
+    isLatest: true,
+    parameters: {},
+  });
+
+  it("adds a hub transformer for its own template, offering only what isn't added", async () => {
+    api.transformers = query({
+      count: 3,
+      data: [
+        hub("openai-to-anthropic-transformer", "OpenAI to Anthropic Transformer"),
+        hub("openai-to-gemini-transformer", "OpenAI to Gemini Transformer"),
+        // In the hub, but AMP doesn't know which providers it's for: not offered.
+        hub("openai-to-unknown-transformer", "OpenAI to Unknown Transformer"),
+      ],
+    }) as never;
+    api.createEndpoint.mutateAsync.mockResolvedValue(makeEndpoint("partners"));
+    renderCreate();
+    type("Display name", "Partners");
+    type("Context path", "/partners/v1");
+    fireEvent.click(screen.getByRole("button", { name: "Remove anthropic transformer" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add transformer" }));
+
+    // No choice of provider or template: the transformer decides it.
+    expect(screen.queryByLabelText("Applies to")).not.toBeInTheDocument();
+    const drawer = await screen.findByPlaceholderText("Search transformers");
+    const pickFromDrawer = (name: string) =>
+      fireEvent.click(within(drawer.closest(".MuiDrawer-root") as HTMLElement).getByText(name));
+    // Gemini already has one: picking it again adds nothing.
+    pickFromDrawer("OpenAI to Gemini Transformer");
+    expect(screen.queryByText("OpenAI to Unknown Transformer")).not.toBeInTheDocument();
+    pickFromDrawer("OpenAI to Anthropic Transformer");
+
+    // The table names it as the picker does: the hub's display name and version.
+    const row = screen.getAllByText("OpenAI to Anthropic Transformer")
+      .map((el) => el.closest("tr"))
+      .find(Boolean)!;
+    expect(within(row).getByText("Anthropic")).toBeInTheDocument();
+    expect(within(row).getByText("0.10")).toBeInTheDocument();
+    // A transformer the hub doesn't list keeps its saved name and version.
+    const bedrock = screen.getByText("openai-to-bedrock-transformer").closest("tr")!;
+    expect(within(bedrock).getByText("v0")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Create endpoint" }));
+    await waitFor(() => expect(api.createEndpoint.mutateAsync).toHaveBeenCalled());
+    const { transformers } = api.createEndpoint.mutateAsync.mock.calls[0][0].body.spec;
+    expect(transformers).toHaveLength(5);
+    expect(transformers.filter((t: { template?: string }) => t.template === "gemini")).toHaveLength(1);
+    // Re-added with its preset settings, named by major version as the gateway expects.
+    expect(transformers.at(-1)).toEqual({
+      template: "anthropic",
+      type: "openai-to-anthropic-transformer",
+      version: "v0",
+      params: { anthropicVersion: "{apiVersion:2023-06-01}" },
+    });
+  });
+
+  it("says so when no policy hub is configured", async () => {
+    api.hubUrl = "";
+    renderCreate();
+    fireEvent.click(screen.getByRole("button", { name: "Add transformer" }));
+    expect(
+      await screen.findByText("The policy hub isn't configured, so no transformers can be listed."),
+    ).toBeInTheDocument();
   });
 });
 

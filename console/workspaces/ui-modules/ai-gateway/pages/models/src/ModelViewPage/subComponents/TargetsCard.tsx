@@ -61,11 +61,10 @@ export function TargetsCard({ orgId, spec, providersByHandle }: TargetsCardProps
         <ListingTable>
           <ListingTable.Head>
             <ListingTable.Row>
-              <ListingTable.Cell>Alias</ListingTable.Cell>
-              <ListingTable.Cell>Provider model</ListingTable.Cell>
+              <ListingTable.Cell>Target model</ListingTable.Cell>
               <ListingTable.Cell>LLM provider</ListingTable.Cell>
               {weighted && <ListingTable.Cell>Weight</ListingTable.Cell>}
-              <ListingTable.Cell>How it&apos;s reached</ListingTable.Cell>
+              <ListingTable.Cell>Connection</ListingTable.Cell>
             </ListingTable.Row>
           </ListingTable.Head>
           <ListingTable.Body>
@@ -76,16 +75,17 @@ export function TargetsCard({ orgId, spec, providersByHandle }: TargetsCardProps
                 <ListingTable.Row key={`${t.provider}/${targetRef(t)}`}>
                   <ListingTable.Cell>
                     <Stack direction="row" spacing={1} alignItems="center">
-                      <Typography variant="body2" component="code">
-                        {targetRef(t)}
+                      <Typography variant="body2" component="code" sx={{ overflowWrap: "anywhere" }}>
+                        {t.name}
                       </Typography>
                       {i === 0 && <Chip size="small" color="info" label="Default" />}
                     </Stack>
-                  </ListingTable.Cell>
-                  <ListingTable.Cell>
-                    <Typography variant="body2" component="code" sx={{ overflowWrap: "anywhere" }}>
-                      {t.name}
-                    </Typography>
+                    {/* Set only when two targets share a model name; routing tells them apart. */}
+                    {t.alias?.trim() && (
+                      <Typography variant="caption" color="text.secondary" component="div">
+                        Routing name: {t.alias.trim()}
+                      </Typography>
+                    )}
                   </ListingTable.Cell>
                   <ListingTable.Cell>
                     {provider ? (
@@ -106,7 +106,7 @@ export function TargetsCard({ orgId, spec, providersByHandle }: TargetsCardProps
                         size="small"
                         variant="outlined"
                         color={modelsOnly ? "success" : "warning"}
-                        label={modelsOnly ? "Direct · Models only" : "Through its route"}
+                        label={modelsOnly ? "Direct" : "Via provider's route"}
                       />
                     )}
                   </ListingTable.Cell>

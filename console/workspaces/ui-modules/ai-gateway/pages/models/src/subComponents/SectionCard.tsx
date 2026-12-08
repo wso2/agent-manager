@@ -66,9 +66,14 @@ export function FactCard({ label, value }: FactCardProps) {
         <Typography variant="caption" color="text.secondary" component="div">
           {label}
         </Typography>
-        <Typography variant="subtitle1" sx={{ overflowWrap: "anywhere" }}>
-          {value}
-        </Typography>
+        {typeof value === "string" || typeof value === "number" ? (
+          <Typography variant="subtitle1" sx={{ overflowWrap: "anywhere" }}>
+            {value}
+          </Typography>
+        ) : (
+          // Chips and other elements can't sit inside a paragraph.
+          <Box sx={{ mt: 0.5 }}>{value}</Box>
+        )}
       </CardContent>
     </Card>
   );

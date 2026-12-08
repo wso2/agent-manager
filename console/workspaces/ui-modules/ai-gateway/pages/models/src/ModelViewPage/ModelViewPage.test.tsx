@@ -86,6 +86,24 @@ beforeEach(() => {
 });
 
 describe("ModelViewPage · overview", () => {
+  it("lists the target providers as chips, folding past five into +N", () => {
+    const targets = ["p1", "p2", "p3", "p4", "p5", "p6", "p7"].map((provider) => ({
+      provider,
+      name: "gpt-4o",
+    }));
+    // p1 twice: a provider is listed once however many targets it has.
+    api.model = query(
+      makeModel({ gateways: ["gw-1"], targets: [{ provider: "p1", name: "gpt-4o-mini" }, ...targets] }),
+    ) as never;
+    renderOverview();
+    expect(screen.getByText("Target providers")).toBeInTheDocument();
+    for (const p of ["p1", "p2", "p3", "p4", "p5"]) {
+      expect(screen.getAllByText(p)).toHaveLength(1);
+    }
+    expect(screen.queryByText("p6")).not.toBeInTheDocument();
+    expect(screen.getByText("+2")).toBeInTheDocument();
+  });
+
   it("has Overview, Routing and Deployments tabs and no line under the title", () => {
     api.model = query(deployed()) as never;
     renderOverview();
@@ -105,6 +123,37 @@ describe("ModelViewPage · overview", () => {
     expect(screen.getByRole("tab", { name: "Routing" })).toHaveAttribute("aria-selected", "true");
     expect(screen.getByText("Targets and routing")).toBeInTheDocument();
     expect(screen.queryByText("Used by")).not.toBeInTheDocument();
+  });
+
+  it("lists each target model with its connection, and a routing name only when set", () => {
+    api.providers = query({
+      providers: [makeProvider("openai-prod"), makeProvider("azure-prod", "route")],
+    }) as never;
+    api.model = query(
+      makeModel(
+        {
+          gateways: ["gw-1"],
+          targets: [
+            { provider: "openai-prod", name: "gpt-4o" },
+            { provider: "azure-prod", name: "gpt-4o", alias: "azure-prod" },
+          ],
+          routing: { policy: { name: "model-weighted-round-robin", version: "v1" } },
+        },
+        { gateways: [{ gatewayId: "gw-1", gatewayName: "default", status: "DEPLOYED" }] },
+      ),
+    ) as never;
+    renderTab("routing");
+    const headers = screen.getAllByRole("columnheader").map((h) => h.textContent);
+    expect(headers).toContain("Target model");
+    expect(headers).toContain("Connection");
+    expect(headers).not.toContain("Alias");
+    const rows = screen.getAllByRole("row").slice(1);
+    expect(within(rows[0]).getByText("gpt-4o")).toBeInTheDocument();
+    expect(within(rows[0]).getByText("Default")).toBeInTheDocument();
+    expect(within(rows[0]).getByText("Direct")).toBeInTheDocument();
+    expect(within(rows[0]).queryByText(/Routing name/)).not.toBeInTheDocument();
+    expect(within(rows[1]).getByText("Routing name: azure-prod")).toBeInTheDocument();
+    expect(within(rows[1]).getByText("Via provider's route")).toBeInTheDocument();
   });
 });
 

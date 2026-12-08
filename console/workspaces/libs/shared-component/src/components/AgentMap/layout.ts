@@ -38,8 +38,12 @@ export const RESOURCE_W = 128;
 const RESOURCE_GAP = 16;
 /** Space between the LLM providers group (left of the agent's centre) and the MCP servers. */
 const GROUP_GAP = 160;
-/** Space between the LLM providers and the Models, the two groups under the LLMs connector. */
-const SUBGROUP_GAP = 64;
+/** The LLM rows end this far left of the wire coming down from the LLMs connector. */
+const TRUNK_MARGIN = 32;
+/** A resource node's height: avatar, name and an optional subtitle. */
+const RESOURCE_H = 112;
+/** Space between the LLM providers' items and the Models row's title below them. */
+const ROW_SPACING = 48;
 /** Space between the lowest column or the agent, and the resource groups below. */
 const BOTTOM_OFFSET = 130;
 /** Group title, then the dashed bus line, then the items: title → bus → items, top to bottom. */
@@ -242,9 +246,14 @@ export function buildAgentMapLayout(
     rightTop + columnHeight(rightRows),
     agentY + AGENT_H,
   );
-  const labelY = columnsBottom + BOTTOM_OFFSET;
-  const itemsY = labelY + LABEL_TO_ITEMS;
-  const busY = itemsY - BUS_ABOVE_ITEMS;
+  type Row = { labelY: number; itemsY: number; busY: number };
+  const row = (labelY: number): Row => {
+    const itemsY = labelY + LABEL_TO_ITEMS;
+    return { labelY, itemsY, busY: itemsY - BUS_ABOVE_ITEMS };
+  };
+  const firstRow = row(columnsBottom + BOTTOM_OFFSET);
+  // The Models get a row of their own under the LLM providers, with a bus line parallel to theirs.
+  const modelsRow = row(firstRow.itemsY + RESOURCE_H + ROW_SPACING);
   const agentCenterX = agentX + AGENT_W / 2;
 
   const addGroup = (
@@ -253,6 +262,7 @@ export function buildAgentMapLayout(
     { shown, hidden }: { shown: AgentMapResource[]; hidden: number },
     total: number,
     onAdd: (() => void) | undefined,
+    { labelY, itemsY, busY }: Row = firstRow,
   ) => {
     if (groupCount(shown, hidden, onAdd) === 0) return;
     // The wire from Tools comes straight down at its handle; the MCP servers title starts to
@@ -300,23 +310,17 @@ export function buildAgentMapLayout(
       wire(id);
     }
   };
-  // The Models sit nearest the centre and the LLM providers to their left.
-  const llmsRight = agentCenterX - GROUP_GAP / 2;
-  const gatewayModelsX = llmsRight - groupWidth(gatewayModelItems);
-  const providersRight = gatewayModelItems > 0 ? gatewayModelsX - SUBGROUP_GAP : llmsRight;
-  addGroup(
-    "models",
-    providersRight - groupWidth(modelItems),
-    modelsFold,
-    models.length,
-    actions.onAddModel,
-  );
+  // Both LLM rows end left of the LLMs connector, so the wire down to the Models row passes
+  // to the right of the providers rather than through them.
+  const llmsRight = Math.min(agentCenterX - GROUP_GAP / 2, agentX + AGENT_W * 0.25 - TRUNK_MARGIN);
+  addGroup("models", llmsRight - groupWidth(modelItems), modelsFold, models.length, actions.onAddModel);
   addGroup(
     "gatewayModels",
-    gatewayModelsX,
+    llmsRight - groupWidth(gatewayModelItems),
     gatewayModelsFold,
     gatewayModels.length,
     actions.onAddGatewayModel,
+    modelsRow,
   );
   addGroup("tools", agentCenterX + GROUP_GAP / 2, toolsFold, mcpServers.length, actions.onAddMcpServer);
 

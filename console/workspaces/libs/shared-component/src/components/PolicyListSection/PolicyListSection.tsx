@@ -21,13 +21,14 @@ import {
   Box,
   Button,
   Card,
+  Collapse,
   Form,
   IconButton,
   Stack,
   Tooltip,
   Typography,
 } from "@wso2/oxygen-ui";
-import { Plus, ShieldCheck, Trash } from "@wso2/oxygen-ui-icons-react";
+import { ChevronDown, ChevronRight, Plus, ShieldCheck, Trash } from "@wso2/oxygen-ui-icons-react";
 import { NoDataFound } from "@agent-management-platform/views";
 import type {
   GuardrailDefinition,
@@ -79,6 +80,11 @@ export interface PolicyListSectionProps {
   readOnly?: boolean;
   /** A short second line for a row, e.g. "100,000 total tokens per hour". */
   getPolicySummary?: (policy: PolicySelection) => string | undefined;
+  /**
+   * Folds the section to its title until the user opens it. It starts open when it already
+   * holds policies, so a saved one is never hidden.
+   */
+  collapsible?: boolean;
 }
 
 export const PolicyListSection: React.FC<PolicyListSectionProps> = ({
@@ -110,7 +116,11 @@ export const PolicyListSection: React.FC<PolicyListSectionProps> = ({
   emptyCatalogDescription,
   readOnly = false,
   getPolicySummary,
+  collapsible = false,
 }) => {
+  const [openChoice, setOpenChoice] = useState<boolean | undefined>(undefined);
+  const expanded = !collapsible || (openChoice ?? policies.length > 0);
+  const toggle = () => setOpenChoice(!expanded);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [editingPolicy, setEditingPolicy] = useState<PolicySelection | null>(
     null,
@@ -211,14 +221,38 @@ export const PolicyListSection: React.FC<PolicyListSectionProps> = ({
           spacing={2}
         >
           <Stack spacing={0.5} sx={{ flex: 1, minWidth: 0 }}>
-            <Form.Subheader>{title}</Form.Subheader>
+            {collapsible ? (
+              <Stack
+                direction="row"
+                alignItems="center"
+                spacing={0.5}
+                onClick={toggle}
+                sx={{ cursor: "pointer", width: "fit-content" }}
+              >
+                <IconButton
+                  size="small"
+                  aria-expanded={expanded}
+                  aria-label={`${expanded ? "Collapse" : "Expand"} ${title}`}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    toggle();
+                  }}
+                  sx={{ ml: -0.75 }}
+                >
+                  {expanded ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
+                </IconButton>
+                <Form.Subheader>{title}</Form.Subheader>
+              </Stack>
+            ) : (
+              <Form.Subheader>{title}</Form.Subheader>
+            )}
             {description && (
               <Typography variant="body2" color="text.secondary">
                 {description}
               </Typography>
             )}
           </Stack>
-          {!readOnly && (
+          {!readOnly && expanded && (
             <Button
               variant="outlined"
               size="small"
@@ -230,6 +264,7 @@ export const PolicyListSection: React.FC<PolicyListSectionProps> = ({
           )}
         </Stack>
 
+        <Collapse in={expanded} timeout={200} unmountOnExit>
         {policies.length === 0 ? (
           <Box
             sx={{
@@ -346,6 +381,7 @@ export const PolicyListSection: React.FC<PolicyListSectionProps> = ({
             })}
           </Stack>
         )}
+        </Collapse>
       </Form.Section>
 
       <PolicySelectorDrawer
