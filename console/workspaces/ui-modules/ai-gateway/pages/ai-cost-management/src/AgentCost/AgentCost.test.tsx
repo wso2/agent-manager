@@ -141,6 +141,13 @@ describe("AgentCost", () => {
     );
   });
 
+  // Inside an agent, the layout moves a page's actions up into the agent's header.
+  it("puts Add budget in the tab, not among the page header's actions", () => {
+    renderPage();
+    const add = screen.getByRole("button", { name: "Add budget" });
+    expect(screen.getByTestId("actions")).not.toContainElement(add);
+  });
+
   it("adds a budget for the agent with the quick form", () => {
     renderPage();
     fireEvent.click(screen.getByRole("button", { name: "Add budget" }));

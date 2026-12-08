@@ -17,6 +17,7 @@
  */
 
 import { generatePath, useParams } from "react-router-dom";
+import { Box } from "@wso2/oxygen-ui";
 import { PageLayout } from "@agent-management-platform/views";
 import { absoluteRouteMap } from "@agent-management-platform/types";
 import { useEntityNames } from "../AICostManagement/useEntityNames";
@@ -55,7 +56,14 @@ export function AgentCost() {
         </span>
       }
       disableIcon
-      actions={
+    >
+      {/* In the tab: as a page action it would sit up in the agent's header. */}
+      <Box
+        display="flex"
+        justifyContent="flex-end"
+        mb={1.5}
+        sx={{ "&:empty": { display: "none" } }}
+      >
         <AddBudget
           orgName={orgId}
           start={{ agent }}
@@ -63,8 +71,7 @@ export function AgentCost() {
           label={name}
           {...budgetRoutes(orgId)}
         />
-      }
-    >
+      </Box>
       <CostSummary
         orgName={orgId}
         filter={`agent:${agent}`}
