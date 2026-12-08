@@ -506,8 +506,9 @@ func (s *MCPProxyService) Update(ctx context.Context, orgUUID, proxyID string, r
 	}
 
 	// Validate the endpoints outside the transaction so the placement check's DB reads and
-	// network lookups don't hold the row lock. Auth is encrypted inside the transaction because
-	// it may need to preserve the previously stored secret when the client omits it.
+	// network lookups don't hold the row lock. Auth is prepared inside the transaction because
+	// same-origin updates that keep auth.header while omitting auth.value preserve the stored
+	// secret (whereas omitting auth altogether resets it).
 	if err := validateMCPEndpoints(req.Endpoints); err != nil {
 		return nil, err
 	}
@@ -572,7 +573,9 @@ func (s *MCPProxyService) Update(ctx context.Context, orgUUID, proxyID string, r
 
 		// Index the existing graph so buildMCPEndpointsForStorage can preserve per-env
 		// artifact UUIDs (agent bindings resolve (proxy, env) -> artifact_uuid) and per-
-		// endpoint upstream secrets when the client omits credentials.
+		// endpoint upstream secrets on same-origin updates when auth.header is kept and
+		// auth.value is omitted. Omitting upstream.main.auth (or setting type="none")
+		// resets the stored credential.
 		existing := indexExistingMCPEndpoints(proxy.Endpoints)
 		for env, artifactUUID := range existing.artifactByEnv {
 			previousEnvArtifacts[env] = artifactUUID
@@ -1959,7 +1962,8 @@ type storableMCPEndpoint struct {
 
 // existingMCPEndpointIndex indexes a proxy's currently-stored endpoints so an update can
 // preserve stable per-environment artifact UUIDs (agent bindings resolve (proxy, env) ->
-// artifact_uuid) and per-endpoint upstream secrets when the client omits credentials.
+// artifact_uuid) and per-endpoint upstream secrets on same-origin updates when auth.header
+// is kept and auth.value is omitted (omitting auth altogether resets the stored secret).
 type existingMCPEndpointIndex struct {
 	// authByEndpointHandle carries the stored upstream auth for credential preservation.
 	authByEndpointHandle map[string]*models.UpstreamAuth
@@ -1993,10 +1997,11 @@ func indexExistingMCPEndpoints(endpoints []models.MCPProxyEndpoint) existingMCPE
 }
 
 // buildMCPEndpointsForStorage normalizes incoming endpoint DTOs for persistence: it encrypts
-// each endpoint's upstream auth (preserving a previously stored secret when the client omits
-// the credential on the same upstream origin, matched by endpoint handle), applies default security,
-// and allocates a stable artifact UUID per (endpoint, environment) binding — preserving the previous
-// one when the environment stays bound. Call validateMCPEndpoints first. existing may be nil on
+// each endpoint's upstream auth (preserving a previously stored secret only on same-origin
+// updates matched by endpoint handle when auth.header is kept and auth.value is omitted;
+// omitting auth or setting type="none" resets it), applies default security, and allocates
+// a stable artifact UUID per (endpoint, environment) binding — preserving the previous one
+// when the environment stays bound. Call validateMCPEndpoints first. existing may be nil on
 // create. This performs no network I/O, so it is safe to call inside a transaction.
 func (s *MCPProxyService) buildMCPEndpointsForStorage(incoming []models.MCPProxyEndpointDTO, existing *existingMCPEndpointIndex) ([]storableMCPEndpoint, error) {
 	authByHandle := map[string]*models.UpstreamAuth{}
