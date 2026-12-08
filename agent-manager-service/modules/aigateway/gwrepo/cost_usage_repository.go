@@ -73,6 +73,9 @@ func costRowKeyOf(u gwmodels.CostUsage) costRowKey {
 }
 
 func (r *costUsageRepository) Record(ctx context.Context, ouID string, rows []gwmodels.CostUsage) error {
+	if ouID == "" {
+		return errNoOrganization
+	}
 	if len(rows) == 0 {
 		return nil
 	}
@@ -272,6 +275,9 @@ func raiseCost(tx *gorm.DB, report gwmodels.CostUsage) error {
 }
 
 func (r *costUsageRepository) Since(ctx context.Context, ouID string, from time.Time) ([]gwmodels.CostUsage, error) {
+	if ouID == "" {
+		return nil, errNoOrganization
+	}
 	rows := []gwmodels.CostUsage{}
 	if err := r.db.WithContext(ctx).Where("org_id = ? AND month >= ?", ouID, from.UTC()).Find(&rows).Error; err != nil {
 		return nil, fmt.Errorf("failed to read cost usage: %w", err)
@@ -280,6 +286,9 @@ func (r *costUsageRepository) Since(ctx context.Context, ouID string, from time.
 }
 
 func (r *costUsageRepository) DeleteBefore(ctx context.Context, ouID string, before time.Time) (int64, error) {
+	if ouID == "" {
+		return 0, errNoOrganization
+	}
 	res := r.db.WithContext(ctx).Where("org_id = ? AND month < ?", ouID, before.UTC()).Delete(&gwmodels.CostUsage{})
 	if res.Error != nil {
 		return 0, fmt.Errorf("failed to delete old cost usage: %w", res.Error)
