@@ -67,7 +67,7 @@ export function AddBudget(props: AddBudgetProps): ReactNode {
 }
 
 /** The LLM provider cost section's header. */
-function CostSectionHeader({ add }: { add?: ReactNode }) {
+export function CostSectionHeader({ add }: { add?: ReactNode }) {
   return (
     <Box
       display="flex"

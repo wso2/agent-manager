@@ -17,13 +17,14 @@
  */
 
 import { generatePath, useParams } from "react-router-dom";
-import { Box } from "@wso2/oxygen-ui";
+import { Card, CardContent } from "@wso2/oxygen-ui";
 import { PageLayout } from "@agent-management-platform/views";
 import { absoluteRouteMap } from "@agent-management-platform/types";
 import { useEntityNames } from "../AICostManagement/useEntityNames";
 import {
   AddBudget,
   budgetRoutes,
+  CostSectionHeader,
   CostSummary,
   dashboardHref,
 } from "../panels/OverviewCostPanels";
@@ -57,26 +58,28 @@ export function AgentCost() {
       }
       disableIcon
     >
-      {/* In the tab: as a page action it would sit up in the agent's header. */}
-      <Box
-        display="flex"
-        justifyContent="flex-end"
-        mb={1.5}
-        sx={{ "&:empty": { display: "none" } }}
-      >
-        <AddBudget
-          orgName={orgId}
-          start={{ agent }}
-          kind="Agent"
-          label={name}
-          {...budgetRoutes(orgId)}
-        />
-      </Box>
-      <CostSummary
-        orgName={orgId}
-        filter={`agent:${agent}`}
-        detailsHref={dashboardHref(dashboard, "agent", agent)}
-      />
+      {/* A card with its own heading: inside an agent no page title is shown, and a page
+          action would sit up in the agent's header. */}
+      <Card variant="outlined">
+        <CardContent>
+          <CostSectionHeader
+            add={
+              <AddBudget
+                orgName={orgId}
+                start={{ agent }}
+                kind="Agent"
+                label={name}
+                {...budgetRoutes(orgId)}
+              />
+            }
+          />
+          <CostSummary
+            orgName={orgId}
+            filter={`agent:${agent}`}
+            detailsHref={dashboardHref(dashboard, "agent", agent)}
+          />
+        </CardContent>
+      </Card>
     </PageLayout>
   );
 }

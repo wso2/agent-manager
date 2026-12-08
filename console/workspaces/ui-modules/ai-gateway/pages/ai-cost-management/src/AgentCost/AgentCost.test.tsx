@@ -16,7 +16,7 @@
  * under the License.
  */
 
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { ThemeProvider, createTheme } from "@wso2/oxygen-ui";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -119,7 +119,9 @@ beforeEach(() => {
 describe("AgentCost", () => {
   it("shows the agent's totals and its cost by model", () => {
     renderPage();
-    expect(screen.getByRole("heading", { name: "Cost" })).toBeInTheDocument();
+    expect(
+      screen.getAllByRole("heading", { name: "Cost" }).length,
+    ).toBeGreaterThan(0);
     expect(screen.getByTestId("description")).toHaveTextContent(
       "Monthly LLM cost of agent Checkout Agent.",
     );
@@ -146,6 +148,20 @@ describe("AgentCost", () => {
     renderPage();
     const add = screen.getByRole("button", { name: "Add budget" });
     expect(screen.getByTestId("actions")).not.toContainElement(add);
+  });
+
+  it("holds Add budget and View cost details in one card headed Cost", () => {
+    renderPage();
+    const card = screen
+      .getByRole("button", { name: "Add budget" })
+      .closest<HTMLElement>(".MuiCard-root");
+    expect(card).not.toBeNull();
+    expect(card).toContainElement(
+      screen.getByRole("link", { name: /View cost details/ }),
+    );
+    expect(
+      within(card!).getByRole("heading", { name: "Cost" }),
+    ).toBeInTheDocument();
   });
 
   it("adds a budget for the agent with the quick form", () => {
