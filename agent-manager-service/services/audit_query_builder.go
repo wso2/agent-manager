@@ -381,6 +381,7 @@ func auditCategoryQuery(category string) osQuery {
 func auditGatewayDenied() osQuery {
 	return osOr(
 		osTerm("decision.terminalReason", "policy_denied"),
+		osExists("decision.deniedBy.policy"),
 		osQuery{"terms": osQuery{"status": []int{401, 403}}},
 	)
 }

@@ -166,7 +166,12 @@ func auditCategoryOf(doc map[string]any) string {
 // auditGatewayOutcome is the Go form of the gateway half of auditOutcomeQuery.
 func auditGatewayOutcome(doc map[string]any) string {
 	status, _ := docInt(doc, "status")
-	if docString(doc, "decision", "terminalReason") == "policy_denied" || status == 401 || status == 403 {
+	// A decision naming the denying policy is a denial even without a
+	// terminalReason: the gateway derives deniedBy from its fault error object
+	// for a policy that rejected by overriding the status (a response
+	// guardrail), which the engine's short-circuit attribution never sees.
+	if docString(doc, "decision", "terminalReason") == "policy_denied" ||
+		docString(doc, "decision", "deniedBy", "policy") != "" || status == 401 || status == 403 {
 		return AuditOutcomeDenied
 	}
 	if isErr, _ := docBool(doc, "mcp", "isError"); status >= 400 || isErr {

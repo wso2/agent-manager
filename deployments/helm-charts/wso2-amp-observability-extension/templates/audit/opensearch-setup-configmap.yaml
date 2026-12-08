@@ -107,8 +107,20 @@ data:
               "provider": {"type": "keyword"}, "providerVersion": {"type": "keyword"},
               "model": {"type": "keyword"}, "requestModel": {"type": "keyword"},
               "promptTokens": {"type": "long"}, "completionTokens": {"type": "long"},
-              "totalTokens": {"type": "long"}, "cost": {"type": "double"}
+              "totalTokens": {"type": "long"}, "cost": {"type": "double"},
+              "modelHandle": {"type": "keyword"}, "modelName": {"type": "keyword"}, "modelTarget": {"type": "keyword"},
+              "providerHandle": {"type": "keyword"}, "providerTemplate": {"type": "keyword"}
             }},
+            "graphql": {"properties": {
+              "operationName": {"type": "keyword"}, "operationType": {"type": "keyword"},
+              "requestType": {"type": "keyword"}, "isBatched": {"type": "boolean"}, "isError": {"type": "boolean"}
+            }},
+            "subscription": {"properties": {
+              "billingSubscriptionId": {"type": "keyword"}, "billingCustomerId": {"type": "keyword"},
+              "planName": {"type": "keyword"}, "status": {"type": "keyword"}
+            }},
+            "client": {"properties": {"peerIp": {"type": "keyword"}}},
+            "relayedBy": {"type": "keyword"},
             "mcp": {"properties": {
               "method": {"type": "keyword"}, "id": {"type": "keyword"}, "capability": {"type": "keyword"},
               "name": {"type": "keyword"}, "resourceUri": {"type": "keyword"}, "sessionId": {"type": "keyword"},

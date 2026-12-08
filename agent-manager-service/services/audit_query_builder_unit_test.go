@@ -628,3 +628,25 @@ func TestAuditQueryNormalize_LengthsCountCharacters(t *testing.T) {
 	q = AuditQuery{OUID: auditTestOUID, OrgHandle: auditTestOrgHandle, Search: strings.Repeat("é", auditMaxFilterText+1)}
 	require.ErrorIs(t, q.Normalize(auditFixtureTime), ErrAuditInvalidQuery)
 }
+
+// A response guardrail that rejects by overriding the status never passes the
+// engine's short-circuit attribution, so the gateway derives decision.deniedBy
+// from its fault error object and states no terminalReason. Such a record is
+// DENIED in the normalised event and in the outcome filter alike.
+func TestAuditOutcome_FaultDerivedDenialIsDenied(t *testing.T) {
+	doc := map[string]any{
+		"audit_source": auditSourceGateway, "status": json.Number("422"),
+		"@timestamp": auditFixtureTime.Format(time.RFC3339Nano),
+		"gateway":    map[string]any{"organization": auditTestOrgHandle},
+		"api":        map[string]any{"kind": "LlmProvider", "name": "openai-audit"},
+		"decision":   map[string]any{"deniedBy": map[string]any{"policy": "pii-masking-guardrail", "phase": "response_body"}},
+	}
+	assert.Equal(t, AuditOutcomeDenied, auditGatewayOutcome(doc))
+	for outcome, want := range map[string]bool{
+		AuditOutcomeDenied: true, AuditOutcomeFailed: false, AuditOutcomeSuccess: false,
+	} {
+		q := baseAuditQuery()
+		q.Outcomes = []string{outcome}
+		assert.Equal(t, want, matchBody(t, mustBuild(t, q, false), doc), outcome)
+	}
+}
