@@ -89,6 +89,16 @@ describe("UnpricedRequests", () => {
     expect(screen.queryByRole("table")).toBeNull();
   });
 
+  // The cost API cannot ask for usage that has no value: showing everything instead would
+  // pass others' requests off as these.
+  it("lists nothing for an Unattributed pick, and says why", () => {
+    hoisted.state.data = { costByGroup: [entry("gpt-4o", 2, 1)] };
+    renderPage({}, "/?groupBy=user&pick=");
+    expect(screen.getByText("Can't list unattributed requests")).toBeTruthy();
+    expect(screen.queryByText("Missing price")).toBeNull();
+    expect(screen.queryByRole("table")).toBeNull();
+  });
+
   it("shows spinners while loading", () => {
     hoisted.state.isLoading = true;
     hoisted.state.data = undefined;

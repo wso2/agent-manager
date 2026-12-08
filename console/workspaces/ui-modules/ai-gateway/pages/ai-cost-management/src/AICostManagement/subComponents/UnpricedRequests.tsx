@@ -99,6 +99,10 @@ export function UnpricedRequests({
         b.missing + b.unavailable - (a.missing + a.unavailable) ||
         a.model.localeCompare(b.model),
     );
+  // The cost API cannot ask for usage that has no value, so an Unattributed pick cannot be
+  // listed; what the page would get instead is everyone's requests.
+  const unattributed =
+    selection.groupBy !== "organization" && selection.picked.includes("");
   const missing = rows.reduce((n, r) => n + r.missing, 0);
   const unavailable = rows.reduce((n, r) => n + r.unavailable, 0);
 
@@ -119,6 +123,13 @@ export function UnpricedRequests({
           <Alert severity="error">
             Couldn&apos;t load the requests charged $0.
           </Alert>
+        ) : unattributed ? (
+          <StateNotice
+            compact
+            icon={CircleDollarSign}
+            title="Can't list unattributed requests"
+            description="Remove Unattributed from the selection to see requests charged $0."
+          />
         ) : (
           <>
             <Grid container spacing={2}>
