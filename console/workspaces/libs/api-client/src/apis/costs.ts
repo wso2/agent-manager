@@ -30,7 +30,7 @@ export async function getCosts(
   // filter repeats (AND), so the search params are a list of pairs.
   const searchParams: string[][] = [];
   if (query?.groupBy) searchParams.push(["groupBy", query.groupBy]);
-  for (const f of query?.filter ?? []) searchParams.push(["filter", f]);
+  for (const f of [query?.filter ?? []].flat()) searchParams.push(["filter", f]);
   const res = await httpGET(`${SERVICE_BASE}/orgs/${org}/costs`, { searchParams, token });
   return res.json();
 }

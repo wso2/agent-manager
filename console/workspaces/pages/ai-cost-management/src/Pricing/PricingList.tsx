@@ -34,6 +34,7 @@ import {
 } from "@agent-management-platform/shared-component";
 import { formatPrice, formatUpdated, NO_VALUE } from "./pricingFormat";
 import { TOOLBAR_FIELD_SX } from "../AICostManagement/controlSizes";
+import { LoadingBox } from "../AICostManagement/subComponents/LoadingBox";
 
 /** Page sizes, as the console's other lists. */
 const ROWS_PER_PAGE_OPTIONS = [10, 25, 50];
@@ -126,6 +127,7 @@ export function PricingList({ orgName }: { orgName?: string }) {
           : undefined
       }
       isLoading={isLoading}
+      loadingPlaceholder={<LoadingBox label="Loading pricing" height={240} />}
       isEmpty={isEmpty}
       isSearchEmpty={!isLoading && isFiltered && total === 0}
       emptyState={{

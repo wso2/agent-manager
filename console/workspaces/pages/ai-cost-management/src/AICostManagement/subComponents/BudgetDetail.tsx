@@ -16,7 +16,7 @@
  * under the License.
  */
 
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import {
   Alert,
   Box,
@@ -866,6 +866,13 @@ function Usages({ budget, orgName }: { budget: Budget; orgName?: string }) {
     { orgName, budgetName: budget.metadata.name },
     { limit: rowsPerPage, offset: page * rowsPerPage },
   );
+  // A new period, or a deleted usage, can leave the page past the last row.
+  const total = usage.data?.total;
+  useEffect(() => {
+    if (total !== undefined && page > 0 && page * rowsPerPage >= total) {
+      setPage(Math.max(0, Math.ceil(total / rowsPerPage) - 1));
+    }
+  }, [total, page, rowsPerPage]);
   const kind = separateKind(budget);
   if (!kind) return null;
   if (usage.error) {

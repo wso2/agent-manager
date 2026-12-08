@@ -22,6 +22,7 @@ import React, { useState, type ReactNode } from "react";
 import { Box, Button, Stack, Typography } from "@wso2/oxygen-ui";
 import { ChevronRight, Plus } from "@wso2/oxygen-ui-icons-react";
 import { useFeatureManagement } from "@agent-management-platform/feature-management";
+import { useConfirmIfUnsaved } from "@agent-management-platform/shared-component";
 import { generatePath, Link } from "react-router-dom";
 import { absoluteRouteMap } from "@agent-management-platform/types";
 import { EntityCostChart, EntityCostTiles } from "./EntityCostPanel";
@@ -38,6 +39,8 @@ type AddBudgetProps = Omit<QuickBudgetDialogProps, "onClose">;
 function AddBudget(props: AddBudgetProps): ReactNode {
   const canWrite = useFeatureManagement().hasAccess("cost_write");
   const [open, setOpen] = useState(false);
+  // The form can leave the page; changes not saved there are asked about first.
+  const confirmIfUnsaved = useConfirmIfUnsaved();
   if (!canWrite) return null;
   return (
     <>
@@ -45,7 +48,7 @@ function AddBudget(props: AddBudgetProps): ReactNode {
         size="small"
         variant="outlined"
         startIcon={<Plus size={14} />}
-        onClick={() => setOpen(true)}
+        onClick={() => confirmIfUnsaved(() => setOpen(true))}
         sx={{ borderRadius: 999, textTransform: "none", whiteSpace: "nowrap" }}
       >
         Add budget

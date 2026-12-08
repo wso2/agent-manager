@@ -121,6 +121,12 @@ const route = (path: string, activePaths?: string[]): NavRoute => ({ path, activ
 const when = (enabled: boolean, level: NavLevel, value: NavRoute) =>
   enabled ? { [level]: value } : {};
 
+/** The cost dashboard and its list of requests charged $0. */
+const dashboardPaths = (costRoute: {
+  path: string;
+  children: { unpricedRequests: { path: string } };
+}) => [costRoute.path, costRoute.children.unpricedRequests.path];
+
 /** The budgets list and every page under it. */
 const budgetPaths = (costRoute: { children: { budgets: { path: string } } }) => [
   costRoute.children.budgets.path,
@@ -398,9 +404,9 @@ function useBuildNavEntries(): NavEntry[] {
         section: "cost-management",
         // Only the dashboard itself; Budgets and Pricing have their own entries.
         routes: {
-          ...when(canSeeCosts, "org", route(cost.path, [cost.path])),
-          ...when(canSeeCosts, "project", route(projectCost.path, [projectCost.path])),
-          ...when(canSeeCosts, "agent", route(agentCost.path, [agentCost.path])),
+          ...when(canSeeCosts, "org", route(cost.path, dashboardPaths(cost))),
+          ...when(canSeeCosts, "project", route(projectCost.path, dashboardPaths(projectCost))),
+          ...when(canSeeCosts, "agent", route(agentCost.path, dashboardPaths(agentCost))),
         },
       },
       {
