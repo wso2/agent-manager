@@ -165,6 +165,36 @@ func TestLLMProviderTemplateRepo_UpdateDescription(t *testing.T) {
 	assert.ErrorIs(t, repo.UpdateDescription("acme", newOrg(t), "x"), gorm.ErrRecordNotFound, "another organization's template")
 }
 
+// The importer's write leaves the description, which AMP owns, so an edit saved after the importer's read stays.
+func TestLLMProviderTemplateRepo_UpdateIfNewerKeepsTheDescription(t *testing.T) {
+	ou := newOrg(t)
+	repo := NewLLMProviderTemplateRepo(db.GetDB())
+	stored := time.Date(2026, 11, 20, 10, 0, 0, 0, time.UTC)
+	require.NoError(t, repo.Create(&gwmodels.LLMProviderTemplate{
+		OUID: ou, Handle: "acme", Name: "Stored", Description: "old", CreatedAt: stored, Origin: gwmodels.OriginGatewayAPI,
+	}))
+	read, err := repo.GetByHandle("acme", ou)
+	require.NoError(t, err)
+	require.NoError(t, repo.UpdateDescription("acme", ou, "new"))
+	read.Name = "Pushed"
+
+	wrote, err := repo.UpdateIfNewer(read, stored.Add(time.Hour))
+
+	require.NoError(t, err)
+	assert.True(t, wrote)
+	got, err := repo.GetByHandle("acme", ou)
+	require.NoError(t, err)
+	assert.Equal(t, "Pushed", got.Name)
+	assert.Equal(t, "new", got.Description)
+
+	// AMP's own edit still writes it.
+	got.Description = "edited"
+	require.NoError(t, repo.Update(got))
+	edited, err := repo.GetByHandle("acme", ou)
+	require.NoError(t, err)
+	assert.Equal(t, "edited", edited.Description)
+}
+
 // AMP's own edit dates the template to the microsecond, the precision the importer compares at.
 func TestLLMProviderTemplateRepo_UpdateStampsMicroseconds(t *testing.T) {
 	ou := newOrg(t)

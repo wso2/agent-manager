@@ -95,7 +95,7 @@ connect_timeout_ms = 5000
 script_path = "./lua/request_transformation.lua"
 [router.http_listener]
 server_header_transformation = "OVERWRITE"
-server_header_value = "WSO2 API Platform"
+server_header_value = "Choreo API Platform"
 per_connection_buffer_limit_bytes = 1048576
 disable_path_normalization = false
 path_with_escaped_slashes_action = "KEEP_UNCHANGED"

@@ -548,57 +548,6 @@ func (s *LLMProviderService) update(
 		slog.Error("LLMProviderService.Update: invalid input", "ouID", ouID, "providerID", providerID, "updatesIsNil", updates == nil)
 		return nil, httpx.ErrInvalidInput
 	}
-	// An empty version keeps the stored one; a new one must have the form create requires.
-	if v := updates.Configuration.Version; v != "" {
-		if err := validateProviderVersion(v); err != nil {
-			slog.Warn("LLMProviderService.Update: invalid version", "ouID", ouID, "providerID", providerID, "version", v)
-			return nil, err
-		}
-	}
-
-	// Validate template exists (check both built-in and user templates)
-	template := updates.Configuration.Template
-	if template != "" {
-		slog.Info("LLMProviderService.Update: validating template", "ouID", ouID, "providerID", providerID, "template", template)
-		templateExists := s.templateStore.Exists(template)
-		if !templateExists {
-			// Check user templates in database
-			userTemplateExists, err := s.templateRepo.Exists(template, ouID)
-			if err != nil {
-				slog.Error("LLMProviderService.Update: failed to validate user template", "ouID", ouID, "providerID", providerID, "template", template, "error", err)
-				return nil, fmt.Errorf("failed to validate template: %w", err)
-			}
-			if !userTemplateExists {
-				slog.Warn("LLMProviderService.Update: template not found", "ouID", ouID, "providerID", providerID, "template", template)
-				return nil, gwerr.ErrLLMProviderTemplateNotFound
-			}
-		}
-		// Set template handle in updates
-		updates.TemplateHandle = template
-	}
-
-	// Serialize model providers to ModelList
-	if len(updates.ModelProviders) > 0 {
-		slog.Info("LLMProviderService.Update: serializing model providers", "ouID", ouID, "providerID", providerID, "count", len(updates.ModelProviders))
-		modelListBytes, err := json.Marshal(updates.ModelProviders)
-		if err != nil {
-			slog.Error("LLMProviderService.Update: failed to serialize model providers", "ouID", ouID, "providerID", providerID, "error", err)
-			return nil, fmt.Errorf("failed to serialize model providers: %w", err)
-		}
-		updates.ModelList = string(modelListBytes)
-	}
-
-	// Validate mutual exclusivity of Auth.Value and Auth.SecretRef
-	if updates.Configuration.Upstream != nil &&
-		updates.Configuration.Upstream.Main != nil &&
-		updates.Configuration.Upstream.Main.Auth != nil {
-		if err := updates.Configuration.Upstream.Main.Auth.Validate(); err != nil {
-			return nil, err
-		}
-	}
-	if err := updates.Configuration.Resilience.Validate(); err != nil {
-		return nil, fmt.Errorf("%w: %w", httpx.ErrInvalidInput, err)
-	}
 
 	// Snapshot whether API key auth was enabled before this update, so we can revoke
 	// user-managed keys below if the user is turning it off. The read must succeed: a
@@ -626,24 +575,28 @@ func (s *LLMProviderService) update(
 	// The caller may name the provider by handle; the row is keyed by UUID.
 	providerID = existing.UUID.String()
 
-	if existing.Imported() {
-		// The gateway owns the runtime, so only the AMP-owned fields are saved and nothing is redeployed.
-		keepImportedProviderRuntime(existing, updates)
-	} else {
-		// Only vet the location when the update touches security — a legacy row stored with
-		// an unsupported one would otherwise be uneditable.
-		if ProviderAuthHeadersChanged(existing, updates) {
-			if err := validateProxyAPIKeyLocation(updates); err != nil {
-				slog.Warn("LLMProviderService.Update: unsupported api key location", "ouID", ouID, "providerID", providerID, "error", err)
-				return nil, err
-			}
+	// Serialize model providers to ModelList
+	if len(updates.ModelProviders) > 0 {
+		slog.Info("LLMProviderService.Update: serializing model providers", "ouID", ouID, "providerID", providerID, "count", len(updates.ModelProviders))
+		modelListBytes, err := json.Marshal(updates.ModelProviders)
+		if err != nil {
+			slog.Error("LLMProviderService.Update: failed to serialize model providers", "ouID", ouID, "providerID", providerID, "error", err)
+			return nil, fmt.Errorf("failed to serialize model providers: %w", err)
 		}
-		applyDefaultProxyAPIKeyHeader(updates)
+		updates.ModelList = string(modelListBytes)
 	}
 
-	// Update provider
 	slog.Info("LLMProviderService.Update: updating provider in database", "ouID", ouID, "providerID", providerID)
-	if err := s.providerRepo.Update(ctx, updates, providerID, ouID); err != nil {
+	if existing.Imported() {
+		// The gateway owns everything but the description, so nothing else is checked, written or redeployed.
+		err = s.providerRepo.UpdateDescription(ctx, providerID, ouID, updates.Description)
+	} else {
+		if err := s.prepareRuntimeUpdate(ouID, providerID, existing, updates); err != nil {
+			return nil, err
+		}
+		err = s.providerRepo.Update(ctx, updates, providerID, ouID)
+	}
+	if err != nil {
 		// Renaming updates the artifact in the same transaction. Only its
 		// name/version constraint is a caller conflict; other DB failures remain errors.
 		if dberr.IsDuplicateKey(err) {
@@ -679,9 +632,10 @@ func (s *LLMProviderService) update(
 		}
 	}
 
-	// If API key authentication was just turned off, revoke all user-managed API keys for
-	// this provider. Best-effort: log and continue so a revoke failure doesn't fail the update.
-	if apiKeyAuthWasEnabled && !isAPIKeyAuthEnabled(updated.Configuration.Security) && s.apiKeyService != nil {
+	// If this update turned API key authentication off, revoke the user-managed keys; an import's update writes
+	// only its description, so it never does. Best-effort: a revoke failure doesn't fail the update.
+	if !existing.Imported() && apiKeyAuthWasEnabled && !isAPIKeyAuthEnabled(updated.Configuration.Security) &&
+		s.apiKeyService != nil {
 		if err := s.apiKeyService.RevokeAllUserManagedKeys(ctx, ouID, providerID); err != nil {
 			slog.Warn("LLMProviderService.Update: failed to revoke user-managed API keys after disabling API key security",
 				"ouID", ouID, "providerID", providerID, "error", err)
@@ -690,6 +644,61 @@ func (s *LLMProviderService) update(
 
 	slog.Info("LLMProviderService.Update: completed successfully", "ouID", ouID, "providerID", providerID, "providerUUID", updated.UUID)
 	return updated, nil
+}
+
+// prepareRuntimeUpdate validates the runtime an update of AMP's own provider sets and fills in its defaults.
+func (s *LLMProviderService) prepareRuntimeUpdate(ouID, providerID string, existing, updates *gwmodels.LLMProvider) error {
+	// An empty version keeps the stored one; a new one must have the form create requires.
+	if v := updates.Configuration.Version; v != "" {
+		if err := validateProviderVersion(v); err != nil {
+			slog.Warn("LLMProviderService.Update: invalid version", "ouID", ouID, "providerID", providerID, "version", v)
+			return err
+		}
+	}
+
+	// Validate template exists (check both built-in and user templates)
+	template := updates.Configuration.Template
+	if template != "" {
+		slog.Info("LLMProviderService.Update: validating template", "ouID", ouID, "providerID", providerID, "template", template)
+		templateExists := s.templateStore.Exists(template)
+		if !templateExists {
+			// Check user templates in database
+			userTemplateExists, err := s.templateRepo.Exists(template, ouID)
+			if err != nil {
+				slog.Error("LLMProviderService.Update: failed to validate user template", "ouID", ouID, "providerID", providerID, "template", template, "error", err)
+				return fmt.Errorf("failed to validate template: %w", err)
+			}
+			if !userTemplateExists {
+				slog.Warn("LLMProviderService.Update: template not found", "ouID", ouID, "providerID", providerID, "template", template)
+				return gwerr.ErrLLMProviderTemplateNotFound
+			}
+		}
+		// Set template handle in updates
+		updates.TemplateHandle = template
+	}
+
+	// Validate mutual exclusivity of Auth.Value and Auth.SecretRef
+	if updates.Configuration.Upstream != nil &&
+		updates.Configuration.Upstream.Main != nil &&
+		updates.Configuration.Upstream.Main.Auth != nil {
+		if err := updates.Configuration.Upstream.Main.Auth.Validate(); err != nil {
+			return err
+		}
+	}
+	if err := updates.Configuration.Resilience.Validate(); err != nil {
+		return fmt.Errorf("%w: %w", httpx.ErrInvalidInput, err)
+	}
+
+	// Only vet the location when the update touches security — a legacy row stored with
+	// an unsupported one would otherwise be uneditable.
+	if ProviderAuthHeadersChanged(existing, updates) {
+		if err := validateProxyAPIKeyLocation(updates); err != nil {
+			slog.Warn("LLMProviderService.Update: unsupported api key location", "ouID", ouID, "providerID", providerID, "error", err)
+			return err
+		}
+	}
+	applyDefaultProxyAPIKeyHeader(updates)
+	return nil
 }
 
 // Delete deletes an LLM provider after undeploying from all gateways

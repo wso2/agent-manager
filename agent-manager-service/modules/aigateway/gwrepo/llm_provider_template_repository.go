@@ -19,6 +19,7 @@ package gwrepo
 import (
 	"encoding/json"
 	"errors"
+	"maps"
 	"time"
 
 	"github.com/google/uuid"
@@ -49,8 +50,9 @@ type LLMProviderTemplateRepository interface {
 	List(orgUUID string, limit, offset int) ([]*gwmodels.LLMProviderTemplate, error)
 	Count(orgUUID string) (int, error)
 	Update(t *gwmodels.LLMProviderTemplate) error
-	// UpdateIfNewer is Update dated at, made only while the stored updated_at is before at. It reports whether it
-	// wrote; false (and no error) when the template is gone or holds a change as new or newer.
+	// UpdateIfNewer is Update dated at, made only while the stored updated_at is before at, and leaving the description
+	// as stored. It reports whether it wrote; false (and no error) when the template is gone or holds a change as new
+	// or newer.
 	UpdateIfNewer(t *gwmodels.LLMProviderTemplate, at time.Time) (bool, error)
 	// UpdateDescription writes only the description and leaves updated_at as it is, so the importer's watermark
 	// against gateway pushes does not move. It is gorm.ErrRecordNotFound when the template is gone.
@@ -205,7 +207,7 @@ func (r *LLMProviderTemplateRepo) Count(orgUUID string) (int, error) {
 
 // Update modifies an existing LLM provider template
 func (r *LLMProviderTemplateRepo) Update(t *gwmodels.LLMProviderTemplate) error {
-	wrote, err := r.update(t, time.Now().UTC().Truncate(time.Microsecond), nil)
+	wrote, err := r.update(t, time.Now().UTC().Truncate(time.Microsecond), nil, map[string]any{"description": t.Description})
 	if err != nil {
 		return err
 	}
@@ -233,13 +235,13 @@ func (r *LLMProviderTemplateRepo) UpdateDescription(templateHandle, orgUUID, des
 // commits first leaves this one nothing to update, rather than being overwritten.
 func (r *LLMProviderTemplateRepo) UpdateIfNewer(t *gwmodels.LLMProviderTemplate, at time.Time) (bool, error) {
 	at = at.UTC().Truncate(time.Microsecond)
-	return r.update(t, at, func(q *gorm.DB) *gorm.DB { return q.Where("updated_at < ?", at) })
+	return r.update(t, at, func(q *gorm.DB) *gorm.DB { return q.Where("updated_at < ?", at) }, nil)
 }
 
-// update writes the template's name, description and configuration, dated at, to the row its handle names where
-// cond (when set) also holds, and reports whether it wrote.
+// update writes the template's name and configuration, and the columns in also, dated at, to the row its handle
+// names where cond (when set) also holds, and reports whether it wrote.
 func (r *LLMProviderTemplateRepo) update(
-	t *gwmodels.LLMProviderTemplate, at time.Time, cond func(*gorm.DB) *gorm.DB,
+	t *gwmodels.LLMProviderTemplate, at time.Time, cond func(*gorm.DB) *gorm.DB, also map[string]any,
 ) (bool, error) {
 	// Marshal configuration from parsed fields
 	configJSON, err := json.Marshal(&llmProviderTemplateConfig{
@@ -260,13 +262,14 @@ func (r *LLMProviderTemplateRepo) update(
 	if cond != nil {
 		q = cond(q)
 	}
-	result := q.Updates(map[string]interface{}{
-		"name":        t.Name,
-		"description": t.Description,
+	columns := map[string]any{
+		"name": t.Name,
 		// Already encoded above: wrapping it again would store a JSON string.
 		"configuration": t.Configuration,
 		"updated_at":    at,
-	})
+	}
+	maps.Copy(columns, also)
+	result := q.Updates(columns)
 	if result.Error != nil {
 		return false, result.Error
 	}

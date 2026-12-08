@@ -37,6 +37,6 @@ func TestMockTokenCarriesModuleScopes(t *testing.T) {
 	}))
 	h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/orgs/acme/gateways", nil))
 	scopes := strings.Fields(scope)
-	require.Contains(t, scopes, "amp:ai-gateway:gateways.read")
+	require.Contains(t, scopes, "amp:ai_gateway:gateway:read")
 	require.Contains(t, scopes, "amp:agent:read")
 }

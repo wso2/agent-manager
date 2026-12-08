@@ -69,7 +69,7 @@ func TestWithEvents_PublishesAgentEvent(t *testing.T) {
 
 	require.Len(t, pub.got, 1)
 	e := pub.got[0]
-	assert.Equal(t, "com.wso2.agentmanager.agent.updated", e.Type)
+	assert.Equal(t, "com.choreo.agentmanager.agent.updated", e.Type)
 	assert.Equal(t, "agent.updated", e.Name())
 	assert.Equal(t, "1.0", e.SpecVersion)
 	assert.Equal(t, "application/json", e.DataContentType)

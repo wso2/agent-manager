@@ -30,6 +30,8 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwerr"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo/gwrepomocks"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwutil"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 )
 
 func TestSameGateways(t *testing.T) {
@@ -93,17 +95,80 @@ func TestImportPlacedGateways(t *testing.T) {
 	assert.ErrorIs(t, err, boom)
 }
 
-func TestKeepImportedProviderRuntime(t *testing.T) {
-	stored := &gwmodels.LLMProvider{TemplateHandle: "gemini", Description: "stored"}
-	stored.Configuration.Name = "stored"
-	updates := &gwmodels.LLMProvider{TemplateHandle: "openai", Description: "new"}
-	updates.Configuration.Name = "new"
+// providerServiceOver is the provider service over a repository holding stored, or nothing when it is nil.
+func providerServiceOver(
+	stored *gwmodels.LLMProvider, templates *gwrepomocks.LLMProviderTemplateRepositoryMock,
+) (*LLMProviderService, *gwrepomocks.LLMProviderRepositoryMock) {
+	repo := &gwrepomocks.LLMProviderRepositoryMock{
+		GetByUUIDFunc: func(string, string) (*gwmodels.LLMProvider, error) {
+			if stored == nil {
+				return nil, gorm.ErrRecordNotFound
+			}
+			return stored, nil
+		},
+		UpdateDescriptionFunc: func(context.Context, string, string, string) error { return nil },
+	}
+	return NewLLMProviderService(nil, repo, templates, NewLLMTemplateStore(), nil, nil, nil, nil, nil, nil), repo
+}
 
-	keepImportedProviderRuntime(stored, updates)
+// An update reads the provider first, so a missing one is not found whatever the body. Only AMP's own provider has
+// the runtime it sends checked; an import's is the gateway's, and is neither checked nor written.
+func TestProviderUpdateChecksTheRuntimeOfAMPsOwnOnly(t *testing.T) {
+	boom := errors.New("boom")
+	templates := func(exists bool, err error) *gwrepomocks.LLMProviderTemplateRepositoryMock {
+		return &gwrepomocks.LLMProviderTemplateRepositoryMock{
+			ExistsFunc: func(string, string) (bool, error) { return exists, err },
+		}
+	}
+	key, ref := "sk", "ref"
+	for name, tc := range map[string]struct {
+		runtime   gwmodels.LLMProviderConfig
+		templates *gwrepomocks.LLMProviderTemplateRepositoryMock
+		want      error
+	}{
+		"version":          {runtime: gwmodels.LLMProviderConfig{Version: "v1"}, want: httpx.ErrInvalidInput},
+		"unknown template": {runtime: gwmodels.LLMProviderConfig{Template: "ghost"}, templates: templates(false, nil), want: gwerr.ErrLLMProviderTemplateNotFound},
+		"template lookup":  {runtime: gwmodels.LLMProviderConfig{Template: "ghost"}, templates: templates(false, boom), want: boom},
+		"auth": {runtime: gwmodels.LLMProviderConfig{Upstream: &gwmodels.UpstreamConfig{Main: &gwmodels.UpstreamEndpoint{
+			Auth: &gwmodels.UpstreamAuth{Value: &key, SecretRef: &ref},
+		}}}},
+		"resilience": {
+			runtime: gwmodels.LLMProviderConfig{Resilience: &gwmodels.Resilience{Timeout: gwutil.StrAsStrPointer("15")}},
+			want:    httpx.ErrInvalidInput,
+		},
+		"api key location": {
+			runtime: gwmodels.LLMProviderConfig{Security: keySecurity("key", "query")}, want: httpx.ErrInvalidInput,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			id := uuid.New()
+			update := func() *gwmodels.LLMProvider {
+				return &gwmodels.LLMProvider{Description: "d", Configuration: tc.runtime}
+			}
 
-	assert.Equal(t, "gemini", updates.TemplateHandle)
-	assert.Equal(t, "stored", updates.Configuration.Name)
-	assert.Equal(t, "new", updates.Description)
+			svc, repo := providerServiceOver(nil, tc.templates)
+			_, err := svc.Update(context.Background(), id.String(), "ou", update())
+			assert.ErrorIs(t, err, gwerr.ErrLLMProviderNotFound, "a missing provider")
+			assert.Empty(t, repo.UpdateCalls())
+
+			own := &gwmodels.LLMProvider{UUID: id, Artifact: &gwmodels.Artifact{UUID: id, Origin: gwmodels.OriginControlPlane}}
+			svc, repo = providerServiceOver(own, tc.templates)
+			_, err = svc.Update(context.Background(), id.String(), "ou", update())
+			require.Error(t, err, "AMP's own provider")
+			if tc.want != nil {
+				assert.ErrorIs(t, err, tc.want)
+			}
+			assert.Empty(t, repo.UpdateCalls())
+
+			imported := &gwmodels.LLMProvider{UUID: id, Artifact: &gwmodels.Artifact{UUID: id, Origin: gwmodels.OriginGatewayAPI}}
+			svc, repo = providerServiceOver(imported, tc.templates)
+			_, err = svc.Update(context.Background(), id.String(), "ou", update())
+			require.NoError(t, err, "an import")
+			require.Len(t, repo.UpdateDescriptionCalls(), 1)
+			assert.Equal(t, "d", repo.UpdateDescriptionCalls()[0].Description)
+			assert.Empty(t, repo.UpdateCalls())
+		})
+	}
 }
 
 func templateServiceOver(repo *gwrepomocks.LLMProviderTemplateRepositoryMock) *LLMProviderTemplateService {

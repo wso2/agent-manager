@@ -27,7 +27,7 @@ const (
 // Used at bootstrap time to register role→scope bindings on the Thunder resource server.
 var PredefinedRolePermissions = map[string][]Permission{
 	RoleAdmin: {
-		OrgView, OrgModifySettings, OrgInviteMember, OrgRemoveMember,
+		OrgRead, OrgModifySettings, OrgInviteMember, OrgRemoveMember,
 		OrgAssignRole, OrgManageIDP, OrgManageServiceAccount,
 		ProjectCreate, ProjectRead, ProjectUpdate, ProjectDelete,
 		EnvironmentCreate, EnvironmentRead, EnvironmentUpdate, EnvironmentDelete,
@@ -40,7 +40,7 @@ var PredefinedRolePermissions = map[string][]Permission{
 	},
 
 	RoleDeveloper: {
-		OrgView,
+		OrgRead,
 		ProjectCreate, ProjectRead, ProjectUpdate, ProjectDelete,
 		EnvironmentRead,
 		AgentCreate, AgentRead, AgentUpdate, AgentDelete, AgentBuild,
@@ -49,7 +49,7 @@ var PredefinedRolePermissions = map[string][]Permission{
 	},
 
 	RoleAILead: {
-		OrgView,
+		OrgRead,
 		ProjectRead,
 		EnvironmentRead,
 		AgentRead, AgentBuild, AgentSuspend,
@@ -57,7 +57,7 @@ var PredefinedRolePermissions = map[string][]Permission{
 	},
 
 	RolePlatformEngineer: {
-		OrgView,
+		OrgRead,
 		ProjectCreate, ProjectRead, ProjectUpdate, ProjectDelete,
 		EnvironmentCreate, EnvironmentRead, EnvironmentUpdate, EnvironmentDelete,
 		AgentRead, AgentBuild, AgentSuspend,

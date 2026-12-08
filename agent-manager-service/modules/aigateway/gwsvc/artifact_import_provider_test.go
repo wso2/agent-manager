@@ -457,3 +457,21 @@ func TestImportUndeployedProviderMarksRowUndeployed(t *testing.T) {
 	assert.True(t, kept.Imported())
 	assert.Equal(t, "https://llm.example.com", kept.Configuration.Upstream.Main.URL)
 }
+
+// A push made before a removal the gateway already reported is stale: it writes nothing, and the item still succeeds.
+func TestImportProviderPushBeforeARemovalKeepsWorkingCopy(t *testing.T) {
+	f := newKindImportFixture(t)
+	f.pushOK(t, f.g1, providerItem(t, ImportStatusDeployed, importT0, "r1", "https://a.example.com"))
+	p := f.provider(t, "gemini-on-gw")
+	f.pushOK(t, f.g1, providerItem(t, ImportStatusUndeployed, importT0.Add(2*time.Hour), "", ""))
+	config := f.storedConfiguration(t, p.UUID)
+
+	res := f.pushOK(t, f.g1, providerItem(t, ImportStatusDeployed, importT0.Add(time.Hour), "r2", "https://b.example.com"))
+
+	assert.Equal(t, ImportArtifactResult{ID: p.UUID.String(), Status: ImportStatusDeployed, Origin: gwmodels.OriginGatewayAPI}, res)
+	kept := f.provider(t, "gemini-on-gw")
+	assert.Equal(t, "https://a.example.com", kept.Configuration.Upstream.Main.URL)
+	assert.Equal(t, config, f.storedConfiguration(t, p.UUID))
+	assert.Equal(t, gwmodels.DeploymentStatusUndeployed, f.statusRow(t, f.g1, kept).Status)
+	assert.Equal(t, int64(1), f.count(t, &gwmodels.Deployment{}, "artifact_id = ?", p.UUID))
+}

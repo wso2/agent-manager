@@ -296,6 +296,8 @@ func TestAgentBindingToAnImportedProviderWithAPIKeyAuthMintsAKey(t *testing.T) {
 		llmAPIKeyAuth("v1", "/*", []string{"*"}, keyParams(pushedKeyHeader, "header")),
 	}})
 	imported.UUID = uuid.New()
+	imported.Artifact = &gwmodels.Artifact{UUID: imported.UUID, Origin: gwmodels.OriginGatewayAPI}
+	require.True(t, imported.Imported())
 	amp := goldenProvider()
 	amp.Configuration.Security = keySecurity(pushedKeyHeader, "header")
 

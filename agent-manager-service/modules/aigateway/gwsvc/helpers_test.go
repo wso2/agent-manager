@@ -101,7 +101,7 @@ func capturingAuditCtx(t *testing.T) (context.Context, *capturingSink, func()) {
 func tierPermissions() *Permissions {
 	p := NewPermissions()
 	p.Use(func(ctx context.Context, perm string) bool {
-		return jwtassertion.HoldsAnyScope(ctx, rbac.Permission(gwperm.Module+":"+perm))
+		return jwtassertion.HoldsAnyScope(ctx, rbac.Permission(gwperm.Namespace+":"+perm))
 	})
 	return p
 }

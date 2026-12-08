@@ -380,7 +380,7 @@ describe("clearBrowserSignInSession", () => {
     "hybrid_data-instance_1-AGENT_MANAGER_CONSOLE",
   ];
   const others = [
-    "session_data-instance_0-WSO2_CLOUD_CONSOLE",
+    "session_data-instance_0-CHOREO_CLOUD_CONSOLE",
     "session_data-instance_0",
     "session_data-instance_x-AGENT_MANAGER_CONSOLE",
     "theme-AGENT_MANAGER_CONSOLE",

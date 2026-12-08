@@ -171,10 +171,12 @@ func (a Action) Resource() string {
 	return string(a)
 }
 
-// Verb returns the trailing "<verb>" segment of the action. A module's
-// action reads "<module>:<resource>.<verb>"; its verb is the last segment.
+// Verb returns the trailing "<verb>" segment of the action: the text after
+// the last colon, and after the last dot when one follows it. A permission
+// reads "<resource>:<verb>" or "<namespace>:<resource>:<verb>"; a module's
+// declared audit action reads "<module>:<resource>.<verb>".
 func (a Action) Verb() string {
-	if idx := strings.Index(string(a), ":"); idx != -1 {
+	if idx := strings.LastIndex(string(a), ":"); idx != -1 {
 		verb := string(a)[idx+1:]
 		if dot := strings.LastIndex(verb, "."); dot != -1 {
 			return verb[dot+1:]
@@ -215,13 +217,12 @@ var deploymentVerbs = map[string]bool{
 }
 
 // credentialVerbs mark credential handling wherever it appears — an
-// "agent:token-manage" is a credential event even though "agent" is not a
+// "agent:token_manage" is a credential event even though "agent" is not a
 // credential resource.
 var credentialVerbs = map[string]bool{
-	"api-key-manage": true, "token-manage": true, "rotate": true,
-	"revoke": true, "regenerate": true, "regenerate-secret": true,
-	"revoke-secret": true, "provision": true, "manage-service-account": true,
-	"mint": true, "issue-test": true,
+	"api_key_manage": true, "token_manage": true, "manage_service_account": true,
+	"rotate": true, "revoke": true, "regenerate": true, "regenerate-secret": true,
+	"revoke-secret": true, "provision": true, "mint": true, "issue-test": true,
 }
 
 // readVerbs name actions that disclose rather than change. They are checked

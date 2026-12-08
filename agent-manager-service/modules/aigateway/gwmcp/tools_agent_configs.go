@@ -97,7 +97,7 @@ func externalAttachNote(target, keyHint string, unrevoked []string) string {
 
 // productionEnvironmentsNote is the environments argument's rule for production,
 // the tier the deploy tools apply (requireProductionTier).
-const productionEnvironmentsNote = "Production environments need amp:ai-gateway:deploy.production as well: without it a default leaves them out " +
+const productionEnvironmentsNote = "Production environments need amp:ai_gateway:deploy:production as well: without it a default leaves them out " +
 	"(skipped_production_environments lists them), and naming one is refused."
 
 const (
@@ -277,7 +277,7 @@ func attachConfig(
 }
 
 // requireProductionTier applies the deploy tools' environment tier to an attach:
-// configuring a production environment needs ai-gateway:deploy.production on
+// configuring a production environment needs ai_gateway:deploy:production on
 // top of agent:update. Environments the caller named are refused when the token
 // lacks it. A default selection leaves the production ones out and returns them
 // as skipped, unless nothing would be left.

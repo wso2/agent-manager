@@ -32,6 +32,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwerr"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo/gwrepomocks"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsecret"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/reconcile"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/resources"
@@ -72,10 +73,11 @@ func (f *guardFixture) importProvider(t *testing.T) (*gwmodels.LLMProvider, stri
 	return p, f.storedConfiguration(t, p.UUID)
 }
 
-// edit is an update that changes the description and tries to change the runtime.
+// edit is an update that changes the description and tries to change the runtime, OpenAPI spec and models.
 func edit(description string) *gwmodels.LLMProvider {
 	return &gwmodels.LLMProvider{
-		Description: description,
+		Description: description, OpenAPISpec: "openapi: 3.1.0",
+		ModelProviders: []gwmodels.LLMModelProvider{{ID: "m2"}},
 		Configuration: gwmodels.LLMProviderConfig{
 			Name: "Hijacked", Version: "v9.9", Template: "openai",
 			Upstream: &gwmodels.UpstreamConfig{Main: &gwmodels.UpstreamEndpoint{URL: "https://evil.example.com"}},
@@ -89,7 +91,7 @@ func (f *guardFixture) pending(t *testing.T, p *gwmodels.LLMProvider) int64 {
 	return f.count(t, &gwmodels.DeploymentStatusRecord{}, "artifact_id = ? AND next_attempt_at IS NOT NULL", p.UUID)
 }
 
-func TestUpdateImportedProviderKeepsRuntime(t *testing.T) {
+func TestUpdateImportedProviderSavesOnlyTheDescription(t *testing.T) {
 	f := newGuardFixture(t)
 	p, before := f.importProvider(t)
 	rowBefore := f.statusRow(t, f.g1, p)
@@ -100,6 +102,8 @@ func TestUpdateImportedProviderKeepsRuntime(t *testing.T) {
 	assert.Equal(t, "Edited in AMP", updated.Description)
 	got := f.provider(t, "gemini-on-gw")
 	assert.Equal(t, "Edited in AMP", got.Description)
+	assert.Equal(t, p.OpenAPISpec, got.OpenAPISpec)
+	assert.Equal(t, p.ModelList, got.ModelList)
 	assert.Equal(t, "gemini", got.TemplateHandle)
 	assert.Equal(t, "https://llm.example.com", got.Configuration.Upstream.Main.URL)
 	assert.JSONEq(t, before, f.storedConfiguration(t, p.UUID), "the runtime is as the gateway pushed it")
@@ -107,6 +111,25 @@ func TestUpdateImportedProviderKeepsRuntime(t *testing.T) {
 	assert.Equal(t, rowBefore.DeploymentID, f.statusRow(t, f.g1, p).DeploymentID)
 	assert.Equal(t, int64(1), f.count(t, &gwmodels.Deployment{}, "artifact_id = ?", p.UUID))
 	assert.Empty(t, f.hub.published)
+}
+
+// A gateway accepts versions AMP's own form refuses; the stored one, sent back with an edit, is not checked again.
+func TestUpdateImportedProviderWithAGatewayVersion(t *testing.T) {
+	f := newGuardFixture(t)
+	spec := providerSpec("https://llm.example.com", providerKey)
+	spec["version"] = "v1"
+	f.pushOK(t, f.g1, kindItem(t, kindLLMProvider, "gemini-on-gw", spec, ImportStatusDeployed, importT0, "r1"))
+	p := f.provider(t, "gemini-on-gw")
+	// The controller fills in the stored version and runtime when the request leaves them out.
+	up := &gwmodels.LLMProvider{Description: "Edited in AMP", Configuration: p.Configuration}
+
+	updated, err := f.providerSvc.Update(context.Background(), p.UUID.String(), f.ouID, up)
+
+	require.NoError(t, err)
+	assert.Equal(t, "Edited in AMP", updated.Description)
+	got := f.provider(t, "gemini-on-gw")
+	assert.Equal(t, "Edited in AMP", got.Description)
+	assert.Equal(t, "v1", got.Configuration.Version)
 }
 
 // A client that echoes the redaction marker back must not replace the credential the gateway pushed.
@@ -315,6 +338,106 @@ func TestDeleteControlPlaneProviderTakesNoStatusRowLock(t *testing.T) {
 	require.NoError(t, f.watchedProviders(w).Delete(context.Background(), p.UUID.String(), f.ouID, f.deploySvc))
 
 	assert.Zero(t, w.locks)
+}
+
+// racyProviders runs hook once, right after the first GetByUUID returns, as a write landing between a read and the
+// write that follows it would.
+type racyProviders struct {
+	gwrepo.LLMProviderRepository
+	hook func()
+}
+
+func (r *racyProviders) GetByUUID(id, ouID string) (*gwmodels.LLMProvider, error) {
+	p, err := r.LLMProviderRepository.GetByUUID(id, ouID)
+	if hook := r.hook; hook != nil {
+		r.hook = nil
+		hook()
+	}
+	return p, err
+}
+
+// A push that commits between an AMP edit's read and its write keeps the runtime it wrote; the edit saves only what
+// AMP owns.
+func TestUpdateImportedProviderKeepsANewerPush(t *testing.T) {
+	f := newGuardFixture(t)
+	p, _ := f.importProvider(t)
+	var pushed string
+	providers := &racyProviders{LLMProviderRepository: f.providers, hook: func() {
+		f.pushOK(t, f.g1, providerItem(t, ImportStatusDeployed, importT0.Add(time.Hour), "r2", "https://newer.example.com"))
+		pushed = f.storedConfiguration(t, p.UUID)
+	}}
+	store := NewLLMTemplateStore()
+	store.Load(resources.BuiltInLLMProviderTemplates)
+	svc := NewLLMProviderService(f.gdb, providers, f.templates, store, nil, nil, gwrepo.NewGatewayRepo(f.gdb), f.deployments,
+		nil, nil)
+
+	updated, err := svc.Update(context.Background(), p.UUID.String(), f.ouID, edit("Edited in AMP"))
+
+	require.NoError(t, err)
+	require.NotEmpty(t, pushed, "the push ran between the read and the write")
+	assert.Equal(t, "Edited in AMP", updated.Description)
+	got := f.provider(t, "gemini-on-gw")
+	assert.Equal(t, "Edited in AMP", got.Description)
+	assert.Equal(t, "https://newer.example.com", got.Configuration.Upstream.Main.URL)
+	assert.JSONEq(t, pushed, f.storedConfiguration(t, p.UUID), "the runtime is the newer push's")
+}
+
+// A description save is not the change that turned API-key security off, even when a push that did so lands
+// during it, so it revokes no key.
+func TestUpdateImportedProviderRevokesNoKeyWhenAPushDropsKeySecurity(t *testing.T) {
+	f := newGuardFixture(t)
+	spec := providerSpec("https://llm.example.com", providerKey)
+	spec["security"] = map[string]any{
+		"enabled": true,
+		"apiKey":  map[string]any{"enabled": true, "key": "X-API-Key", "in": "header"},
+	}
+	f.pushOK(t, f.g1, kindItem(t, kindLLMProvider, "gemini-on-gw", spec, ImportStatusDeployed, importT0, "r1"))
+	p := f.provider(t, "gemini-on-gw")
+	require.True(t, p.Configuration.Security.RequiresAPIKey())
+	providers := &racyProviders{LLMProviderRepository: f.providers, hook: func() {
+		f.pushOK(t, f.g1, providerItem(t, ImportStatusDeployed, importT0.Add(time.Hour), "r2", "https://llm.example.com"))
+	}}
+	svc, keys := f.keyWatchingProviders(providers)
+
+	_, err := svc.Update(context.Background(), p.UUID.String(), f.ouID, edit("Edited in AMP"))
+
+	require.NoError(t, err)
+	require.False(t, f.provider(t, "gemini-on-gw").Configuration.Security.RequiresAPIKey(), "the push dropped key security")
+	assert.Empty(t, keys.ListByArtifactCalls(), "no key was revoked")
+}
+
+// An update of AMP's own provider that turns API-key security off still revokes its keys.
+func TestUpdateControlPlaneProviderRevokesKeysWhenItDropsKeySecurity(t *testing.T) {
+	f := newGuardFixture(t)
+	created := f.controlProvider(t)
+	require.True(t, created.Configuration.Security.RequiresAPIKey())
+	svc, keys := f.keyWatchingProviders(f.providers)
+	up := *created
+	off := false
+	up.Configuration.Security = &gwmodels.SecurityConfig{Enabled: &off}
+
+	_, err := svc.Update(context.Background(), created.UUID.String(), f.ouID, &up)
+
+	require.NoError(t, err)
+	assert.Len(t, keys.ListByArtifactCalls(), 1, "the provider's keys were revoked")
+}
+
+// keyWatchingProviders is a provider service over providers whose API-key service records the keys it revokes.
+func (f *guardFixture) keyWatchingProviders(
+	providers gwrepo.LLMProviderRepository,
+) (*LLMProviderService, *gwrepomocks.APIKeyRepositoryMock) {
+	keys := &gwrepomocks.APIKeyRepositoryMock{
+		ListByArtifactFunc: func(context.Context, string) ([]gwmodels.StoredAPIKey, error) {
+			return []gwmodels.StoredAPIKey{{Name: "k1", Purpose: gwmodels.APIKeyPurposeUserManaged}}, nil
+		},
+		DeleteFunc: func(string, string) error { return nil },
+	}
+	gateways := gwrepo.NewGatewayRepo(f.gdb)
+	apiKeys := NewLLMProviderAPIKeyService(f.providers, gateways, NewGatewayEventsService(&stubEventHub{}), keys)
+	store := NewLLMTemplateStore()
+	store.Load(resources.BuiltInLLMProviderTemplates)
+	return NewLLMProviderService(f.gdb, providers, f.templates, store, nil, nil, gateways, f.deployments, nil, apiKeys),
+		keys
 }
 
 func TestUpdateImportedTemplateOnlyDescription(t *testing.T) {

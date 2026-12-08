@@ -24,8 +24,8 @@ import (
 )
 
 func registerInfraRoutes(rr *middleware.RouteRegistrar, ctrl controllers.InfraResourceController) {
-	rr.HandleFuncWithValidationAndAuthz("GET /organizations", rbac.OrgView, ctrl.ListOrganizations)
-	rr.HandleFuncWithValidationAndAuthz("GET /organizations/current", rbac.OrgView, ctrl.GetOrganization)
+	rr.HandleFuncWithValidationAndAuthz("GET /organizations", rbac.OrgRead, ctrl.ListOrganizations)
+	rr.HandleFuncWithValidationAndAuthz("GET /organizations/current", rbac.OrgRead, ctrl.GetOrganization)
 
 	rr.HandleFuncWithValidationAndAuthz("GET /projects", rbac.ProjectRead, ctrl.ListProjects)
 	rr.HandleFuncWithValidationAndAuthz("POST /projects", rbac.ProjectCreate,

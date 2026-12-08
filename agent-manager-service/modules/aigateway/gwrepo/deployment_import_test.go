@@ -164,8 +164,11 @@ func TestRecordImportRemoved(t *testing.T) {
 	assert.Equal(t, deployment.DeploymentID, *row.DeploymentID)
 	assert.Nil(t, row.NextAttemptAt)
 
-	recordImportRemoved(t, p, removedAt.Add(time.Hour))
-	assert.True(t, removedAt.Equal(statusRow(t, p).PerformedAt), "an UNDEPLOYED row is left alone")
+	later := removedAt.Add(time.Hour)
+	recordImportRemoved(t, p, later)
+	assert.True(t, later.Equal(statusRow(t, p).PerformedAt), "a later removal advances the removal time")
+	recordImportRemoved(t, p, removedAt.Add(time.Minute))
+	assert.True(t, later.Equal(statusRow(t, p).PerformedAt), "an older removal changes nothing")
 
 	none := seedPlacement(t, gwmodels.KindLLMProvider)
 	recordImportRemoved(t, none, removedAt)
@@ -192,6 +195,21 @@ func TestRecordImportedAfterARemoval(t *testing.T) {
 	assert.True(t, recorded, "a push made after the removal is recorded")
 	assert.Equal(t, gwmodels.DeploymentStatusDeployed, statusRow(t, p).Status)
 	assert.EqualValues(t, 2, deploymentCount(t, p))
+}
+
+// A deployment made between two removals is stale once the later removal is recorded.
+func TestRecordImportedBetweenTwoRemovals(t *testing.T) {
+	p := seedPlacement(t, gwmodels.KindLLMProvider)
+	deployedAt := time.Date(2026, 11, 21, 10, 0, 0, 0, time.UTC)
+	recordImported(t, p, deployedAt, gwmodels.DeploymentStatusDeployed, "r1")
+	recordImportRemoved(t, p, deployedAt.Add(2*time.Hour))
+	recordImportRemoved(t, p, deployedAt.Add(4*time.Hour))
+
+	_, recorded := recordImported(t, p, deployedAt.Add(3*time.Hour), gwmodels.DeploymentStatusDeployed, "r2")
+
+	assert.False(t, recorded, "the gateway removed it after that deployment")
+	assert.Equal(t, gwmodels.DeploymentStatusUndeployed, statusRow(t, p).Status)
+	assert.EqualValues(t, 1, deploymentCount(t, p))
 }
 
 func TestRecordImportRemovedMadeBeforeTheDeployment(t *testing.T) {

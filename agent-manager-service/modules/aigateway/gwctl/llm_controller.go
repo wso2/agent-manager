@@ -111,7 +111,7 @@ func NewLLMController(
 
 // canDeploy reports whether the caller holds the deploy permission.
 func (c *llmController) canDeploy(ctx context.Context, perm string) bool {
-	return c.permissions.Can(ctx, strings.TrimPrefix(perm, gwperm.Module+":"))
+	return c.permissions.Can(ctx, strings.TrimPrefix(perm, gwperm.Namespace+":"))
 }
 
 // requireDeployForPlacement refuses a request that changes placement without the deploy permission; the
@@ -936,7 +936,9 @@ const catalogFailedMessage = "The LLM provider was saved, but setting its catalo
 func (c *llmController) applyCatalog(
 	ctx context.Context, op, ouID string, provider *gwmodels.LLMProvider, declared *bool,
 ) (*gwmodels.LLMProvider, error) {
-	if declared == nil || provider == nil || provider.Artifact == nil || provider.Artifact.InCatalog == *declared {
+	// An import stays in the catalog: its catalog status is not edited in Agent Manager.
+	if declared == nil || provider == nil || provider.Artifact == nil || provider.Artifact.InCatalog == *declared ||
+		provider.Imported() {
 		return provider, nil
 	}
 	if _, err := c.providerService.UpdateCatalogStatus(provider.UUID.String(), ouID, *declared); err != nil {

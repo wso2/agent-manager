@@ -51,7 +51,7 @@ func withWellKnownConfig(t *testing.T, publicURL string, authServers []string, s
 }
 
 func TestWellKnownOAuthProtectedResource_HappyPath(t *testing.T) {
-	withWellKnownConfig(t, "https://am.example.com", []string{"https://idp.example.com"}, []string{"org:view", "project:read"})
+	withWellKnownConfig(t, "https://am.example.com", []string{"https://idp.example.com"}, []string{"org:read", "project:read"})
 
 	mux := setupWellKnownMux()
 	req := httptest.NewRequest(http.MethodGet, "/.well-known/oauth-protected-resource", nil)
@@ -81,7 +81,7 @@ func TestWellKnownOAuthProtectedResource_HappyPath(t *testing.T) {
 	if len(body.BearerMethodsSupported) != 1 || body.BearerMethodsSupported[0] != "header" {
 		t.Errorf("expected bearer_methods_supported [header], got %v", body.BearerMethodsSupported)
 	}
-	if expected := []string{"org:view", "project:read"}; !reflect.DeepEqual(body.ScopesSupported, expected) {
+	if expected := []string{"org:read", "project:read"}; !reflect.DeepEqual(body.ScopesSupported, expected) {
 		t.Errorf("expected API/CLI scopes %v, got %v", expected, body.ScopesSupported)
 	}
 }
@@ -111,7 +111,7 @@ func TestWellKnownOAuthProtectedResource_MCPMetadata(t *testing.T) {
 }
 
 func TestWellKnownOAuthProtectedResource_MultipleAuthorizationServers(t *testing.T) {
-	withWellKnownConfig(t, "https://am.example.com", []string{"https://idp1.example.com", "https://idp2.example.com"}, []string{"org:view", "project:read"})
+	withWellKnownConfig(t, "https://am.example.com", []string{"https://idp1.example.com", "https://idp2.example.com"}, []string{"org:read", "project:read"})
 
 	mux := setupWellKnownMux()
 	req := httptest.NewRequest(http.MethodGet, "/.well-known/oauth-protected-resource", nil)
