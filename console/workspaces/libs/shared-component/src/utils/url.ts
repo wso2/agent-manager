@@ -49,30 +49,3 @@ export function validateEndpointUrl(
   }
   return null;
 }
-
-/**
- * Returns true when both inputs parse as http/https URLs sharing the same
- * origin (scheme + hostname + default-port-normalized port).
- * Returns false if either URL is empty, invalid, or uses a non-http(s) scheme.
- */
-export function hasSameOrigin(
-  a: string | undefined,
-  b: string | undefined,
-): boolean {
-  const trimmedA = a?.trim();
-  const trimmedB = b?.trim();
-  if (!trimmedA || !trimmedB) return false;
-  try {
-    const urlA = new URL(trimmedA);
-    const urlB = new URL(trimmedB);
-    if (
-      !["http:", "https:"].includes(urlA.protocol) ||
-      !["http:", "https:"].includes(urlB.protocol)
-    ) {
-      return false;
-    }
-    return urlA.origin === urlB.origin;
-  } catch {
-    return false;
-  }
-}

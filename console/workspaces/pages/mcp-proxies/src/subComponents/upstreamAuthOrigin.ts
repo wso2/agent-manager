@@ -15,10 +15,7 @@
  * under the License.
  */
 
-import {
-  hasSameOrigin,
-  validateEndpointUrl,
-} from "@agent-management-platform/shared-component";
+import { hasSameOrigin, isValidHttpUrl } from "./urlOrigin";
 
 export const MASKED_CREDENTIAL_VALUE = "••••••••••••";
 
@@ -31,7 +28,7 @@ export function hasUpstreamOriginChanged(params: {
   return (
     params.isEditable &&
     params.hasStoredCredential &&
-    validateEndpointUrl(params.currentUrl) === null &&
+    isValidHttpUrl(params.currentUrl) &&
     !hasSameOrigin(params.savedUrl, params.currentUrl)
   );
 }
@@ -52,7 +49,7 @@ export function nextCredentialStateForUrlChange(params: {
   if (
     !params.isEditable ||
     !params.hasStoredCredential ||
-    validateEndpointUrl(params.nextUrl) !== null
+    !isValidHttpUrl(params.nextUrl)
   ) {
     return null;
   }

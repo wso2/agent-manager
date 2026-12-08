@@ -21,19 +21,6 @@ export default defineConfig({
   test: {
     globals: true,
     environment: "node",
-    setupFiles: "./setupTests.ts",
     include: ["src/**/*.test.ts"],
-    server: {
-      deps: {
-        // @agent-management-platform/shared-component re-exports Oxygen UI / MUI
-        // components that import raw .css and extensionless prismjs subpaths;
-        // route them through Vite's resolver instead of Node's native ESM loader.
-        inline: [
-          "@wso2/oxygen-ui",
-          "@wso2/oxygen-ui-icons-react",
-          "@mui/x-data-grid",
-        ],
-      },
-    },
   },
 });

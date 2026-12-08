@@ -15,7 +15,7 @@
  * under the License.
  */
 
-import { hasSameOrigin } from "@agent-management-platform/shared-component";
+import { hasSameOrigin } from "./urlOrigin";
 import type {
   APIKeyLocation,
   MCPEndpointConfig,

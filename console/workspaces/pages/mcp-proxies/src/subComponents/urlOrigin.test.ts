@@ -3,7 +3,8 @@
  *
  * WSO2 LLC. licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
- * in compliance with the License. You may obtain a copy of the License at
+ * in compliance with the License.
+ * You may obtain a copy of the License at
  *
  * http://www.apache.org/licenses/LICENSE-2.0
  *
@@ -16,32 +17,30 @@
  */
 
 import { describe, expect, it } from "vitest";
-import { hasSameOrigin, validateEndpointUrl } from "./url";
+import { hasSameOrigin, isValidHttpUrl } from "./urlOrigin";
 
-describe("validateEndpointUrl", () => {
-  it("returns required message when empty or whitespace", () => {
-    expect(validateEndpointUrl("")).toBe("URL is required");
-    expect(
-      validateEndpointUrl("   ", { requiredMessage: "Endpoint is required" }),
-    ).toBe("Endpoint is required");
+describe("isValidHttpUrl", () => {
+  it("returns false for empty, undefined, or whitespace inputs", () => {
+    expect(isValidHttpUrl(undefined)).toBe(false);
+    expect(isValidHttpUrl("")).toBe(false);
+    expect(isValidHttpUrl("   ")).toBe(false);
   });
 
-  it("returns invalid message for unparsable URLs", () => {
-    expect(validateEndpointUrl("not a url")).toBe("Please enter a valid URL");
+  it("returns false for unparsable or scheme-relative URLs", () => {
+    expect(isValidHttpUrl("not a url")).toBe(false);
+    expect(isValidHttpUrl("//api.example.com/mcp")).toBe(false);
   });
 
-  it("returns protocol message for non-http(s) URLs", () => {
-    expect(validateEndpointUrl("ftp://example.com/mcp")).toBe(
-      "URL must use http or https",
-    );
-    expect(validateEndpointUrl("javascript:alert(1)")).toBe(
-      "URL must use http or https",
-    );
+  it("returns false for non-http(s) schemes", () => {
+    expect(isValidHttpUrl("ftp://example.com/mcp")).toBe(false);
+    expect(isValidHttpUrl("javascript:alert(1)")).toBe(false);
+    expect(isValidHttpUrl("file:///etc/passwd")).toBe(false);
   });
 
-  it("returns null for valid http and https URLs", () => {
-    expect(validateEndpointUrl("https://api.example.com/mcp")).toBeNull();
-    expect(validateEndpointUrl("  http://localhost:8080/mcp  ")).toBeNull();
+  it("returns true for valid http and https URLs", () => {
+    expect(isValidHttpUrl("https://api.example.com/mcp")).toBe(true);
+    expect(isValidHttpUrl("  http://localhost:8080/mcp  ")).toBe(true);
+    expect(isValidHttpUrl("https://[::1]:8443/mcp")).toBe(true);
   });
 });
 
