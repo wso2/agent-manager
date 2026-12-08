@@ -259,15 +259,17 @@ function BudgetFormRoute({ editing }: { editing?: boolean }) {
   const { budgetName } = useParams<{ budgetName: string }>();
   const { orgId, budgets, budgetView } = useScope();
   // Back to the page that opened it; the budget, or the list, on a direct visit.
-  const backHref = useReturnTo(
-    editing && budgetName ? budgetView(budgetName) : budgets,
-  );
+  const ownBack = editing && budgetName ? budgetView(budgetName) : budgets;
+  const backHref = useReturnTo(ownBack);
+  const ownLabel = editing ? "Back to the budget" : "Back to budgets";
   return (
     <BudgetWizard
+      // A form belongs to one budget: another one starts a fresh form.
+      key={`${orgId}/${editing ? budgetName : ""}`}
       orgName={orgId}
       budgetName={editing ? budgetName : undefined}
       backHref={backHref}
-      backLabel={editing ? "Back to the budget" : "Back to budgets"}
+      backLabel={backHref.split("?")[0] === ownBack ? ownLabel : "Back"}
       onSaved={(name) => navigate(budgetView(name))}
     />
   );

@@ -96,6 +96,14 @@ beforeEach(() => {
 });
 
 describe("PricingList", () => {
+  it("shows a named spinner while loading", () => {
+    hoisted.state = { data: undefined, isLoading: true, error: undefined };
+    renderList();
+    expect(
+      screen.getByRole("progressbar", { name: "Loading pricing" }),
+    ).toBeInTheDocument();
+  });
+
   it("shows each model with exact prices, and dashes for missing ones", () => {
     renderList();
     const row = screen.getByText("gpt-4o").closest("tr") as HTMLElement;

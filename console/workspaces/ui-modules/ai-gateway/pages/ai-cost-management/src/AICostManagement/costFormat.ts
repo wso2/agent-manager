@@ -101,6 +101,11 @@ export function groupKey(entry: CostByGroup, groupBy: CostGroupBy): string {
   return entry.id ?? "";
 }
 
+/** Whether a group's key is usage with no value of the dimension; an agent's is `project/`. */
+export function isUnattributed(key: string, groupBy: CostGroupBy): boolean {
+  return groupBy === "agent" ? !key.split("/")[1] : !key;
+}
+
 /**
  * Display names for grouped values, by kind: providers and projects by handle, agents by
  * project/agent. A value not listed keeps its handle.

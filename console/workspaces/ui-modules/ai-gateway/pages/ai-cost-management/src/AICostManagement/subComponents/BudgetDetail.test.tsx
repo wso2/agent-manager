@@ -119,11 +119,11 @@ function Where() {
   return <div data-testid="where">{l.pathname}</div>;
 }
 
-const renderDetail = (
+const theme = createTheme();
+const detail = (
   props: Partial<React.ComponentProps<typeof BudgetDetail>> = {},
-) =>
-  render(
-    <ThemeProvider theme={createTheme()}>
+) => (
+    <ThemeProvider theme={theme}>
       <MemoryRouter>
         <BudgetDetail
           orgName="acme"
@@ -134,8 +134,12 @@ const renderDetail = (
         />
         <Where />
       </MemoryRouter>
-    </ThemeProvider>,
-  );
+    </ThemeProvider>
+);
+
+const renderDetail = (
+  props: Partial<React.ComponentProps<typeof BudgetDetail>> = {},
+) => render(detail(props));
 
 beforeEach(() => {
   hoisted.useBudgetUsage.mockClear();
@@ -157,6 +161,42 @@ beforeEach(() => {
 });
 
 describe("BudgetDetail", () => {
+  it("goes back to a page that exists when the usages shrink", () => {
+    const entry = (i: number) => ({
+      usage: { agent: `shop/agent-${i}` },
+      spent: "1.00",
+      unpricedRequests: 0,
+    });
+    const split = budget();
+    split.spec.limit.splitBy = { type: "agent" };
+    hoisted.get.data = split;
+    hoisted.usage.data = {
+      periodStart: "2026-11-01",
+      total: 15,
+      usages: Array.from({ length: 10 }, (_, i) => entry(i)),
+    };
+    const view = renderDetail();
+    fireEvent.click(screen.getByRole("button", { name: /next page/i }));
+    const offset = () =>
+      (hoisted.useBudgetUsage.mock.lastCall?.[1] as { offset: number }).offset;
+    expect(offset()).toBe(10);
+
+    // A new period: three usages, none on the second page.
+    hoisted.usage.data = { periodStart: "2026-11-02", total: 3, usages: [] };
+    view.rerender(detail());
+    expect(offset()).toBe(0);
+  });
+
+  it("keeps the meter within its range when spend passes the limit", () => {
+    const over = budget({}, { currentPeriod: { periodStart: "2026-11-01", spent: "96.00", unpricedRequests: 0 } });
+    hoisted.get.data = over;
+    renderDetail();
+    const meter = screen.getByRole("meter");
+    expect(meter).toHaveAttribute("aria-valuenow", "100");
+    expect(meter.getAttribute("aria-valuetext")).toMatch(/^\d+% of the limit spent$/);
+    expect(meter.getAttribute("aria-valuetext")).not.toBe("100% of the limit spent");
+  });
+
   it("shows a named spinner while the budget loads", () => {
     hoisted.get = {
       data: undefined,

@@ -124,6 +124,12 @@ beforeEach(() => {
 });
 
 describe("BudgetsTab", () => {
+  it("shows a named spinner while the list loads", () => {
+    hoisted.state = { data: undefined, isLoading: true, error: undefined };
+    renderTab();
+    expect(screen.getByRole("progressbar", { name: "Loading budgets" })).toBeInTheDocument();
+  });
+
   it("shows a budget's name, limit, period, action, spend, warnings and status", () => {
     renderTab();
     const row = screen

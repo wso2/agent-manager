@@ -99,6 +99,15 @@ describe("UnpricedRequests", () => {
     expect(screen.queryByRole("table")).toBeNull();
   });
 
+  it("treats an agent without a name as Unattributed too", () => {
+    renderPage({}, "/?groupBy=agent&pick=online-shop%2F");
+    expect(screen.getByText("Can't list unattributed requests")).toBeTruthy();
+    for (const call of hoisted.useCosts.mock.calls) {
+      const filter = (call[1] as { filter?: string[] }).filter ?? [];
+      expect(filter.join()).not.toContain("agent:online-shop/");
+    }
+  });
+
   it("shows spinners while loading", () => {
     hoisted.state.isLoading = true;
     hoisted.state.data = undefined;

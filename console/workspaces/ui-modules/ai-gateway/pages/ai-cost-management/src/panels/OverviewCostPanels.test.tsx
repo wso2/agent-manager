@@ -26,12 +26,17 @@ vi.setConfig({ testTimeout: 60_000 });
 
 const hoisted = vi.hoisted(() => ({
   access: new Set<string>(),
+  confirm: vi.fn(),
 }));
 
 vi.mock("@agent-management-platform/feature-management", () => ({
   useFeatureManagement: () => ({
     hasAccess: (feature: string) => hoisted.access.has(feature),
   }),
+}));
+vi.mock("@agent-management-platform/shared-component", async (original) => ({
+  ...(await original<object>()),
+  useConfirmIfUnsaved: () => hoisted.confirm,
 }));
 vi.mock("./EntityCostPanel", () => ({
   EntityCostTiles: (p: {
@@ -93,6 +98,8 @@ const renderSection = (providerName?: string) =>
 
 beforeEach(() => {
   hoisted.access = new Set(["cost_write"]);
+  // Nothing unsaved on the page: the action runs at once.
+  hoisted.confirm = vi.fn((action: () => void) => action());
 });
 
 describe("LLMProviderCostSection", () => {
@@ -125,6 +132,14 @@ describe("LLMProviderCostSection", () => {
       'acme {"provider":"azure-openai"} LLM provider Azure OpenAI /org/acme/cost-management/budgets/create /org/acme/cost-management/budgets/view/azure-eu-monthly',
     );
     fireEvent.click(screen.getByText("close quick"));
+    expect(screen.queryByTestId("quick")).toBeNull();
+  });
+
+  it("asks before opening the form over unsaved changes", () => {
+    hoisted.confirm = vi.fn(); // the user has not chosen Leave
+    renderSection("Azure OpenAI");
+    fireEvent.click(screen.getByRole("button", { name: "Add budget" }));
+    expect(hoisted.confirm).toHaveBeenCalledTimes(1);
     expect(screen.queryByTestId("quick")).toBeNull();
   });
 

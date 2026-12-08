@@ -16,8 +16,9 @@
  * under the License.
  */
 
+import React from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
-import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
+import { MemoryRouter, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { ThemeProvider, createTheme } from "@wso2/oxygen-ui";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -30,6 +31,8 @@ const hoisted = vi.hoisted(() => ({
     agent: { "payments/checkout": "Checkout Agent" } as Record<string, string>,
   },
   returnTo: vi.fn(),
+  /** Where useReturnTo says the visitor came from; unset: the fallback. */
+  back: undefined as string | undefined,
 }));
 
 vi.mock("@agent-management-platform/feature-management", () => ({
@@ -59,7 +62,7 @@ vi.mock("@agent-management-platform/views", () => ({
   returnToState: () => ({ returnTo: "/came-from" }),
   useReturnTo: (fallback: string) => {
     hoisted.returnTo(fallback);
-    return fallback;
+    return hoisted.back ?? fallback;
   },
 }));
 vi.mock("./useEntityNames", () => ({
@@ -130,12 +133,16 @@ vi.mock("./subComponents/BudgetForm", () => ({
     backHref: string;
     backLabel: string;
     onSaved: (name: string) => void;
-  }) => (
-    <div data-testid="wizard">
+  }) => {
+    // As the real form: filled once, from the budget it was opened for.
+    const [openedFor] = React.useState(p.budgetName ?? "new");
+    return (
+    <div data-testid="wizard" data-opened-for={openedFor}>
       {p.budgetName ?? "new"} {p.backHref} {p.backLabel}
       <button onClick={() => p.onSaved("anthropic-quarterly")}>saved</button>
     </div>
-  ),
+    );
+  },
 }));
 vi.mock("./subComponents/UnpricedRequests", () => ({
   UnpricedRequests: (p: Record<string, string | undefined>) => (
@@ -179,8 +186,28 @@ const Where = () => {
   );
 };
 
+// The switch to another organization's page, as the organization picker does it.
+const GoToOtherOrg = () => {
+  const navigate = useNavigate();
+  return (
+    <button onClick={() => navigate("/org/other/cost-management/budgets")}>
+      switch organization
+    </button>
+  );
+};
+
 const ORG = "/org/acme/cost-management";
 const PROJECT = "/org/acme/project/payments/cost-management";
+
+// A jump straight from one budget's edit page to another's, as browser history does it.
+const GoToOtherEdit = () => {
+  const navigate = useNavigate();
+  return (
+    <button onClick={() => navigate(`${ORG}/budgets/view/budget-a/edit`)}>
+      edit another budget
+    </button>
+  );
+};
 
 const renderAt = (url: string) =>
   render(
@@ -197,6 +224,8 @@ const renderAt = (url: string) =>
           />
         </Routes>
         <Where />
+        <GoToOtherOrg />
+        <GoToOtherEdit />
       </MemoryRouter>
     </ThemeProvider>,
   );
@@ -206,6 +235,7 @@ const where = () => screen.getByTestId("where").textContent;
 beforeEach(() => {
   hoisted.access = new Set(["cost_write"]);
   hoisted.returnTo.mockClear();
+  hoisted.back = undefined;
   hoisted.names = {
     project: { payments: "Payments" },
     agent: { "payments/checkout": "Checkout Agent" },
@@ -258,6 +288,28 @@ describe("AICostManagement", () => {
     expect(
       screen.getAllByRole("button", { name: "Create budget" }),
     ).toHaveLength(1);
+  });
+
+  it("closes the import dialog when the organization changes", () => {
+    renderAt(`${ORG}/budgets`);
+    fireEvent.click(screen.getAllByText("import budgets")[0]);
+    expect(screen.getByText("import dialog")).toBeInTheDocument();
+    fireEvent.click(screen.getByText("switch organization"));
+    expect(screen.queryByText("import dialog")).toBeNull();
+  });
+
+  it("starts a fresh edit form for another budget", () => {
+    renderAt(`${ORG}/budgets/view/budget-b/edit`);
+    expect(screen.getByTestId("wizard")).toHaveAttribute("data-opened-for", "budget-b");
+    fireEvent.click(screen.getByText("edit another budget"));
+    expect(screen.getByTestId("wizard")).toHaveAttribute("data-opened-for", "budget-a");
+  });
+
+  it("does not name the list when Back goes elsewhere", () => {
+    hoisted.back = "/came-from-a-provider";
+    renderAt(`${ORG}/budgets/create`);
+    expect(screen.getByTestId("wizard")).toHaveTextContent("/came-from-a-provider Back");
+    expect(screen.getByTestId("wizard")).not.toHaveTextContent("Back to");
   });
 
   it("keeps the import dialog open when the create action moves", () => {
