@@ -377,7 +377,7 @@ func init() {
 	Register(ActionSystemEventDelivery, ClassConfig, SeverityNotice)
 	RegisterDetailSchema(ActionSystemEventDelivery, map[string]FieldKind{
 		"destinationKind": KindEnum,
-		"eventId":         KindIdentifier,
+		"eventId":         KindEventID,
 		"eventType":       KindName,
 		"eventScope":      KindEnum,
 		"status":          KindEnum,
@@ -397,11 +397,13 @@ func init() {
 	})
 	Register(ActionSystemMonitorAlertFired, ClassConfig, SeverityNotice)
 	RegisterDetailSchema(ActionSystemMonitorAlertFired, map[string]FieldKind{
-		"alertId":            KindIdentifier,
-		"monitorId":          KindIdentifier,
-		"monitorName":        KindName,
-		"eventId":            KindIdentifier,
-		"notifications":      KindCount,
+		"alertId":       KindIdentifier,
+		"monitorId":     KindIdentifier,
+		"monitorName":   KindName,
+		"eventId":       KindEventID,
+		"notifications": KindCount,
+		// Deliveries queued: one per notification and destination.
+		"deliveries":         KindCount,
 		"breachedThresholds": KindNameList,
 		"runFailed":          KindFlag,
 		"agentName":          KindName,

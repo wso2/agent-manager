@@ -34,7 +34,13 @@ metadata:
   annotations:
     "helm.sh/hook": post-install,post-upgrade
     "helm.sh/hook-weight": "0"
-    "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded
+    {{- /*
+    Not hook-succeeded: Helm would delete a successful Job, and its pod and
+    container log with it, at once, before the log pipeline (which looks for
+    new log files every few seconds) reads the Job's audit record. The Job is
+    kept for ttlSecondsAfterFinished instead, and a new one replaces it.
+    */}}
+    "helm.sh/hook-delete-policy": before-hook-creation
 {{- /*
 The deadline covers every try: (backoffLimit + 1) tries of attemptSeconds
 each, the waits Kubernetes puts before each retry (10s, 20s, 40s, ..., at
@@ -49,6 +55,7 @@ most 6 minutes), and 15 seconds for pods to start.
 {{- end }}
 spec:
   backoffLimit: {{ $retries }}
+  ttlSecondsAfterFinished: 600
   activeDeadlineSeconds: {{ add (mul (add $retries 1) (int .Values.thunderSync.attemptSeconds)) $backoff 15 }}
   # Exit code 3 is a refusal from Thunder (400, 401, 403), such as a wrong
   # client secret: a retry cannot fix it, so the Job fails at once.

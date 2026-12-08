@@ -181,7 +181,7 @@ func TestAuditAgentResolver_MCPKeys(t *testing.T) {
 			},
 			{
 				Name: "team-key", APIKeyHash: projectKeyHash, ArtifactUUID: "0b8e1d2c-1111-4a4a-8f8f-000000000001",
-				ArtifactHandle: "everything", ArtifactKind: "McpProxy",
+				ArtifactHandle: "everything-dev", ArtifactKind: "McpProxyMapping", // a project MCP binding's key
 			},
 		}, nil
 	}

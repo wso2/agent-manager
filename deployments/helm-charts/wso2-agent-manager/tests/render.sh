@@ -756,7 +756,9 @@ assert_rendered "the Thunder sync Job renders by default" yes "  name: amp-thund
 assert_rendered "the Thunder sync Job runs after install and upgrade" yes \
   '    "helm.sh/hook": post-install,post-upgrade'
 assert_rendered "a new Thunder sync Job replaces the last one" yes \
-  '    "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded'
+  '    "helm.sh/hook-delete-policy": before-hook-creation'
+# Kept long enough for the log pipeline to read the Job's audit record.
+assert_rendered "a finished Thunder sync Job is kept for a while" yes "  ttlSecondsAfterFinished: 600"
 assert_rendered "the Thunder sync Job runs the sync mode" yes "            - -thunder-sync"
 assert_rendered "the Thunder sync Job retries a few times" yes "  backoffLimit: 3"
 assert_rendered "the Thunder sync Job's deadline covers every retry" yes "  activeDeadlineSeconds: 285"

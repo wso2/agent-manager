@@ -304,3 +304,31 @@ func TestShadowAudit_AbandonedScanIsRecordedAsAFailure(t *testing.T) {
 	assert.Equal(t, 1, e.Details["failedConnections"])
 	assertShadowRecordSafe(t, e, "OpenAI prod")
 }
+
+// Every connection failing, without the scanner giving up, is a failed scan.
+func TestShadowAudit_ScanWhoseConnectionsAllFailIsAFailure(t *testing.T) {
+	c := shadowTestConnection(t, "OpenAI prod")
+	scan := models.ShadowScan{
+		ID: uuid.New(), OUID: shadowTestOU, Status: models.ShadowScanRunning, Attempts: 1,
+		ConnectionIDs: []string{c.ID.String()}, RequestedBy: "user-42",
+	}
+	h := newShadowScannerHarness(scan, c)
+	connectors := ShadowConnectors{models.ShadowProviderOpenAI: &fakeShadowConnector{
+		provider: models.ShadowProviderOpenAI,
+		scan: func(sa.Connection) *sa.Result {
+			return &sa.Result{Calls: []models.ShadowScanCallResult{
+				{Call: "GET /v1/agents", Outcome: models.ShadowCallAuthFailed, Message: "invalid key sk-live-XYZ"},
+			}}
+		},
+	}}
+	rec := &shadowAuditRecorder{}
+	NewShadowAgentScanner(h.repo, connectors, shadowTestKey, discardLogger()).
+		RunOnce(audit.WithRecorder(context.Background(), rec))
+
+	e := rec.only(t, audit.ActionSystemShadowScanFinished)
+	assert.Equal(t, audit.OutcomeFailure, e.Outcome)
+	assert.Equal(t, models.ShadowScanFailed, e.Details["status"])
+	assert.Equal(t, 1, e.Details["failedConnections"])
+	assert.Equal(t, false, e.Details["gaveUp"])
+	assertShadowRecordSafe(t, e, "sk-live-XYZ", "invalid key")
+}

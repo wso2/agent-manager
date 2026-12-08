@@ -19,6 +19,7 @@ package services
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"testing"
 	"time"
@@ -86,6 +87,44 @@ func TestEventDispatcher_RecordsTheEndOfEachDelivery(t *testing.T) {
 	assertShadowRecordSafe(t, ok)
 }
 
+// A destination whose settings cannot be read fails its delivery for good and
+// is recorded; a delivery nobody wants any more is skipped, sends nothing out,
+// and is not recorded.
+func TestEventDispatcher_UnreadableDestinationAndSkippedDeliveries(t *testing.T) {
+	f := newDispatcherFixture(t)
+	dest := f.destination(models.DestinationAvailableAll)
+	sub := f.subscription("agent", "payments", "refund-agent", dest.ID, "agent.deployed")
+	rec := &shadowAuditRecorder{}
+	ctx := audit.WithRecorder(context.Background(), rec)
+	evt := matcherEvent("agent.deployed", events.ScopeAgent, "payments", "refund-agent", "")
+	f.dispatcher.handleEvent(ctx, publish(t, evt))
+	body := f.bus.enqueued[evt.ID+":"+dest.ID.String()]
+	require.NotNil(t, body)
+
+	// Skipped: the subscription was disabled since.
+	disabled := f.subscriptions[sub.ID]
+	disabled.Enabled = false
+	f.subscriptions[sub.ID] = disabled
+	f.dispatcher.handleDelivery(ctx, &answeredMessage{data: body, attempt: 1})
+	assert.Equal(t, models.EventDeliverySkipped, f.recorded[len(f.recorded)-1].Status)
+	assert.Empty(t, rec.events, "a skipped delivery sent nothing out")
+
+	// Unreadable: the destination's kind has no driver.
+	f.subscriptions[sub.ID] = sub
+	key := deliveryKey(dest.ID, evt.ID)
+	row := f.deliveries[key]
+	row.Status = models.EventDeliveryPending
+	f.deliveries[key] = row
+	broken := f.destinations[dest.ID]
+	broken.Kind = "no-such-kind"
+	f.destinations[dest.ID] = broken
+	f.dispatcher.handleDelivery(ctx, &answeredMessage{data: body, attempt: 1})
+	e := rec.only(t, audit.ActionSystemEventDelivery)
+	assert.Equal(t, audit.OutcomeFailure, e.Outcome)
+	assert.Equal(t, models.EventDeliveryFailed, e.Details["status"])
+	assertShadowRecordSafe(t, e)
+}
+
 func TestEventDestinationTest_IsRecordedWithoutTheReply(t *testing.T) {
 	f := newDispatcherFixture(t)
 	dest := f.destination(models.DestinationAvailableAll)
@@ -105,46 +144,109 @@ func TestEventDestinationTest_IsRecordedWithoutTheReply(t *testing.T) {
 	assertShadowRecordSafe(t, e, "s3cr3t", "bad signature")
 }
 
+// alertQueueRepo is a monitor alert repository that keeps the deliveries
+// QueueAlerts queues, once per alert, event and notification kind, as the real
+// one does (one per destination; this alert has destinations destinations).
+func alertQueueRepo(alert models.MonitorAlert, destinations int) *repomocks.MonitorAlertRepositoryMock {
+	var deliveries []models.EventDelivery
+	seen := map[string]bool{}
+	return &repomocks.MonitorAlertRepositoryMock{
+		ListAlertsFunc: func(context.Context, uuid.UUID) ([]models.MonitorAlert, error) {
+			return []models.MonitorAlert{alert}, nil
+		},
+		QueueAlertsFunc: func(_ context.Context, a *models.MonitorAlert, ns []models.Notification, e events.Event) error {
+			for _, n := range ns {
+				for d := 0; d < destinations; d++ {
+					key := fmt.Sprintf("%s|%s|%d", e.ID, n.Kind, d)
+					if seen[key] {
+						continue
+					}
+					seen[key] = true
+					id := a.ID
+					deliveries = append(deliveries, models.EventDelivery{MonitorAlertID: &id, SourceEventID: e.ID})
+				}
+			}
+			return nil
+		},
+		AlertDeliveriesFunc: func(_ context.Context, source string) ([]models.EventDelivery, error) {
+			var out []models.EventDelivery
+			for _, d := range deliveries {
+				if d.SourceEventID == source {
+					out = append(out, d)
+				}
+			}
+			return out, nil
+		},
+		UpdateAlertBreachedFunc: func(context.Context, uuid.UUID, []string, time.Time) error { return nil },
+	}
+}
+
+// alertsWithQueue is newTestMonitorAlerts with an in-memory bus, for tests whose
+// alerts queue deliveries.
+func alertsWithQueue(repo *repomocks.MonitorAlertRepositoryMock) *monitorAlertProcessor {
+	p := newTestMonitorAlerts(repo)
+	p.bus = &queueBus{enqueued: map[string][]byte{}}
+	return p
+}
+
 func TestMonitorAlerts_RecordsAnAlertThatFired(t *testing.T) {
 	monitorID := uuid.New()
 	threshold := models.ScoreThreshold{
 		Evaluator: "Helpfulness", Aggregation: "mean", Operator: models.ThresholdBelow, Value: 0.7,
 	}
 	alert := models.MonitorAlert{ID: uuid.New(), OUID: "ou-1", MonitorID: monitorID, Thresholds: []models.ScoreThreshold{threshold}}
-	repo := &repomocks.MonitorAlertRepositoryMock{
-		ListAlertsFunc: func(context.Context, uuid.UUID) ([]models.MonitorAlert, error) {
-			return []models.MonitorAlert{alert}, nil
-		},
-		QueueAlertsFunc: func(context.Context, *models.MonitorAlert, []models.Notification, events.Event) error {
-			return nil
-		},
-		UpdateAlertBreachedFunc: func(context.Context, uuid.UUID, []string, time.Time) error { return nil },
-	}
+	repo := alertQueueRepo(alert, 2)
 	rec := &shadowAuditRecorder{}
 	ctx := audit.WithRecorder(context.Background(), rec)
 
 	// Above the threshold: nothing fires, nothing is recorded.
-	newTestMonitorAlerts(repo).handleEvent(ctx, &answeredMessage{
+	alertsWithQueue(repo).handleEvent(ctx, &answeredMessage{
 		data: monitorRunEventBytes(t, events.TypeMonitorRunSucceeded, monitorID, scoresData("Helpfulness", 0.9)),
 	})
 	assert.Empty(t, rec.events)
 
 	// Below it: the alert fires.
-	newTestMonitorAlerts(repo).handleEvent(ctx, &answeredMessage{
-		data: monitorRunEventBytes(t, events.TypeMonitorRunSucceeded, monitorID, scoresData("Helpfulness", 0.62)),
-	})
+	breach := monitorRunEventBytes(t, events.TypeMonitorRunSucceeded, monitorID, scoresData("Helpfulness", 0.62))
+	alertsWithQueue(repo).handleEvent(ctx, &answeredMessage{data: breach})
 	e := rec.only(t, audit.ActionSystemMonitorAlertFired)
 	assert.Equal(t, "ou-1", e.OUID)
 	assert.Equal(t, "proj", e.ProjectName)
-	assert.Equal(t, "agent", e.Details["agentName"])
 	assert.Equal(t, "dev", e.Environment)
+	assert.Equal(t, "agent", e.Details["agentName"])
 	assert.Equal(t, audit.ResourceMonitorAlert, e.ResourceType)
 	assert.Equal(t, alert.ID.String(), e.ResourceID)
 	assert.Equal(t, monitorID.String(), e.Details["monitorId"])
 	assert.Equal(t, "evt_monrun_1", e.Details["eventId"])
 	assert.Equal(t, 1, e.Details["notifications"])
+	assert.Equal(t, 2, e.Details["deliveries"], "one per destination")
 	assert.Equal(t, []string{threshold.Key()}, e.Details["breachedThresholds"])
 	assertShadowRecordSafe(t, e)
+}
+
+// A redelivered run event re-evaluates the alert, but queues nothing new: the
+// alert is recorded once.
+func TestMonitorAlerts_RedeliveredRunEventRecordsTheAlertOnce(t *testing.T) {
+	monitorID := uuid.New()
+	alert := models.MonitorAlert{ID: uuid.New(), OUID: "ou-1", MonitorID: monitorID, NotifyOnSuccess: true}
+	repo := alertQueueRepo(alert, 1)
+	rec := &shadowAuditRecorder{}
+	ctx := audit.WithRecorder(context.Background(), rec)
+	data := monitorRunEventBytes(t, events.TypeMonitorRunSucceeded, monitorID, scoresData("Helpfulness", 0.9))
+	for i := 0; i < 3; i++ {
+		alertsWithQueue(repo).handleEvent(ctx, &answeredMessage{data: data, attempt: i + 1})
+	}
+	rec.only(t, audit.ActionSystemMonitorAlertFired)
+}
+
+// An alert whose destinations were all deleted queues nothing, so it is not
+// recorded as fired.
+func TestMonitorAlerts_NoDeliveryNoRecord(t *testing.T) {
+	monitorID := uuid.New()
+	alert := models.MonitorAlert{ID: uuid.New(), OUID: "ou-1", MonitorID: monitorID, NotifyOnSuccess: true}
+	rec := &shadowAuditRecorder{}
+	alertsWithQueue(alertQueueRepo(alert, 0)).handleEvent(audit.WithRecorder(context.Background(), rec),
+		&answeredMessage{data: monitorRunEventBytes(t, events.TypeMonitorRunSucceeded, monitorID, scoresData("Helpfulness", 0.9))})
+	assert.Empty(t, rec.events)
 }
 
 func TestMonitorAlerts_NothingIsRecordedWhenTheAlertCannotBeQueued(t *testing.T) {

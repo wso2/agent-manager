@@ -404,9 +404,12 @@ func (r *auditAgentResolver) build(ctx context.Context, ouID string) (*AuditAgen
 			// A proxy's own key is bound to the proxy; the provider key the
 			// platform issues for a proxy is named after the proxy's handle.
 			// An external agent's MCP key is stored under its MCP
-			// configuration's artifact. A project MCP server's key (bound to
-			// the McpProxy artifact) is the project's, used by any caller, so
-			// it names the key but no agent.
+			// configuration's McpProxyMapping artifact, which
+			// env_agent_mcp_mapping links to the agent. A project MCP
+			// server's key is stored under its environment binding's
+			// McpProxyMapping artifact, which no agent configuration names:
+			// it is the project's, any caller may hold it, so it resolves to
+			// the key name and no agent.
 			var ref AuditAgentRef
 			var ok bool
 			switch k.ArtifactKind {

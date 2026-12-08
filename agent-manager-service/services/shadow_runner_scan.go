@@ -226,9 +226,14 @@ func (s *shadowAgentService) CreateRunnerScan(
 		if err != nil {
 			return nil, err
 		}
+		// The same shape as a cloud scan's record: the scan, its connection
+		// count and provider.
 		audit.Record(ctx, audit.ActionShadowScanCreate,
 			audit.Org(ouID),
-			audit.ResourceNamed(audit.ResourceShadowConnection, c.ID.String(), c.Name))
+			audit.Resource(audit.ResourceShadowScan, scanID.String()),
+			audit.Detail("scanId", scanID.String()),
+			audit.Detail("connections", 1),
+			audit.Detail("providers", []string{c.Provider}))
 		return out, nil
 	}
 	// Handing out a live token for the organization: record the intent first
