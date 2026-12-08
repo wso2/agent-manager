@@ -155,10 +155,11 @@ export function useUpdateMCPProxy() {
   >({
     action: { verb: "update", target: "mcp server" },
     mutationFn: ({ params, body }) => updateMCPProxy(params, body, getToken),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["mcp-proxies"] });
-      queryClient.invalidateQueries({ queryKey: ["mcp-proxy"] });
-    },
+    onSuccess: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["mcp-proxies"] }),
+        queryClient.invalidateQueries({ queryKey: ["mcp-proxy"] }),
+      ]),
   });
 }
 
