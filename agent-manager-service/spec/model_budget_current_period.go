@@ -22,14 +22,14 @@ type BudgetCurrentPeriod struct {
 	PeriodStart string `json:"periodStart"`
 	// Total across the budget's usages
 	Spent            string `json:"spent"`
-	UnpricedRequests int32  `json:"unpricedRequests"`
+	UnpricedRequests int64  `json:"unpricedRequests"`
 }
 
 // NewBudgetCurrentPeriod instantiates a new BudgetCurrentPeriod object
 // This constructor will assign default values to properties that have it defined,
 // and makes sure properties required by API are set, but the set of arguments
 // will change when the set of required properties is changed
-func NewBudgetCurrentPeriod(periodStart string, spent string, unpricedRequests int32) *BudgetCurrentPeriod {
+func NewBudgetCurrentPeriod(periodStart string, spent string, unpricedRequests int64) *BudgetCurrentPeriod {
 	this := BudgetCurrentPeriod{}
 	this.PeriodStart = periodStart
 	this.Spent = spent
@@ -94,9 +94,9 @@ func (o *BudgetCurrentPeriod) SetSpent(v string) {
 }
 
 // GetUnpricedRequests returns the UnpricedRequests field value
-func (o *BudgetCurrentPeriod) GetUnpricedRequests() int32 {
+func (o *BudgetCurrentPeriod) GetUnpricedRequests() int64 {
 	if o == nil {
-		var ret int32
+		var ret int64
 		return ret
 	}
 
@@ -105,7 +105,7 @@ func (o *BudgetCurrentPeriod) GetUnpricedRequests() int32 {
 
 // GetUnpricedRequestsOk returns a tuple with the UnpricedRequests field value
 // and a boolean to check if the value has been set.
-func (o *BudgetCurrentPeriod) GetUnpricedRequestsOk() (*int32, bool) {
+func (o *BudgetCurrentPeriod) GetUnpricedRequestsOk() (*int64, bool) {
 	if o == nil {
 		return nil, false
 	}
@@ -113,7 +113,7 @@ func (o *BudgetCurrentPeriod) GetUnpricedRequestsOk() (*int32, bool) {
 }
 
 // SetUnpricedRequests sets field value
-func (o *BudgetCurrentPeriod) SetUnpricedRequests(v int32) {
+func (o *BudgetCurrentPeriod) SetUnpricedRequests(v int64) {
 	o.UnpricedRequests = v
 }
 

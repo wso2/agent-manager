@@ -57,7 +57,8 @@ type BudgetUsageRepository interface {
 	// its total, and one may lag. The budgets written are locked until the transaction ends, so
 	// writes of one limit follow each other. onChange, when not nil, runs in the transaction for
 	// each limit that changed, with the sum over its sources. A limit's spend rises from one value
-	// to a higher one in one write, so a threshold is crossed by exactly one write.
+	// to a higher one in one write, so a threshold is crossed by exactly one write. A row without
+	// an organization is refused; one of a budget that is not its organization's is left out.
 	Record(ctx context.Context, rows []models.BudgetUsage, onChange BudgetUsageChangeHook) error
 	// ForBudgets returns each limit's latest period of the organization's budgets with those IDs,
 	// one row per limit with its spend and unpriced count summed over its sources.
@@ -98,6 +99,9 @@ func (r *budgetUsageRepository) Record(ctx context.Context, rows []models.Budget
 	now := time.Now().UTC().Truncate(time.Microsecond)
 	batch := make([]models.BudgetUsage, len(rows))
 	for i, u := range rows {
+		if u.OUID == "" {
+			return errNoOrganization
+		}
 		u.PeriodStart = u.PeriodStart.UTC()
 		u.UpdatedAt = now
 		batch[i] = u
@@ -117,10 +121,11 @@ func (r *budgetUsageRepository) Record(ctx context.Context, rows []models.Budget
 		return a.Source < b.Source
 	})
 	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := lockBudgets(tx, batch); err != nil {
+		held, err := lockBudgets(tx, batch)
+		if err != nil {
 			return err
 		}
-		changed, err := writeUsageBatch(tx, batch)
+		changed, err := writeUsageBatch(tx, held)
 		if err != nil {
 			return err
 		}
@@ -223,8 +228,9 @@ func unpricedOf(rows map[string]models.BudgetUsage) int64 {
 
 // lockBudgets holds the budgets a batch writes until the transaction ends, in key order, so that
 // writes of one limit follow each other and each sees what the last one wrote: a threshold is
-// crossed by exactly one of them. It blocks no read, and not the inserts of other rows.
-func lockBudgets(tx *gorm.DB, batch []models.BudgetUsage) error {
+// crossed by exactly one of them. It blocks no read, and not the inserts of other rows. It returns
+// the rows to write: one of a budget that is gone, or is not in the row's organization, is left out.
+func lockBudgets(tx *gorm.DB, batch []models.BudgetUsage) ([]models.BudgetUsage, error) {
 	seen := map[uuid.UUID]bool{}
 	var ids []uuid.UUID
 	for _, u := range batch {
@@ -234,13 +240,20 @@ func lockBudgets(tx *gorm.DB, batch []models.BudgetUsage) error {
 		}
 	}
 	slices.SortFunc(ids, func(a, b uuid.UUID) int { return slices.Compare(a[:], b[:]) })
-	var locked []uuid.UUID
-	err := tx.Table("budgets").Clauses(clause.Locking{Strength: "NO KEY UPDATE"}).
-		Where("id IN ?", ids).Order("id").Pluck("id", &locked).Error
-	if err != nil {
-		return fmt.Errorf("failed to lock budgets for usage: %w", err)
+	var locked []struct {
+		ID   uuid.UUID
+		OUID string `gorm:"column:ou_id"`
 	}
-	return nil
+	err := tx.Table("budgets").Clauses(clause.Locking{Strength: "NO KEY UPDATE"}).
+		Select("id", "ou_id").Where("id IN ?", ids).Order("id").Scan(&locked).Error
+	if err != nil {
+		return nil, fmt.Errorf("failed to lock budgets for usage: %w", err)
+	}
+	owner := make(map[uuid.UUID]string, len(locked))
+	for _, b := range locked {
+		owner[b.ID] = b.OUID
+	}
+	return slices.DeleteFunc(slices.Clone(batch), func(u models.BudgetUsage) bool { return owner[u.BudgetID] != u.OUID }), nil
 }
 
 // writeUsageBatch writes a batch of reported totals with one read and, per row that is new or

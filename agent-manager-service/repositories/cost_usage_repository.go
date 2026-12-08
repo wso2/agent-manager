@@ -110,6 +110,9 @@ func highestCostRows(rows []models.CostUsage, now time.Time) ([]models.CostUsage
 }
 
 func (r *costUsageRepository) Record(ctx context.Context, ouID string, rows []models.CostUsage) error {
+	if ouID == "" {
+		return errNoOrganization
+	}
 	batch, err := highestCostRows(rows, time.Now().UTC().Truncate(time.Microsecond))
 	if err != nil {
 		return err
@@ -156,6 +159,9 @@ func recordCostRows(tx *gorm.DB, ouID string, rows []models.CostUsage) error {
 }
 
 func (r *costUsageRepository) Since(ctx context.Context, ouID string, from time.Time) ([]models.CostUsage, error) {
+	if ouID == "" {
+		return nil, errNoOrganization
+	}
 	rows := []models.CostUsage{}
 	if err := r.db.WithContext(ctx).Where("ou_id = ? AND month >= ?", ouID, from.UTC()).Find(&rows).Error; err != nil {
 		return nil, fmt.Errorf("failed to read cost usage: %w", err)
@@ -164,6 +170,9 @@ func (r *costUsageRepository) Since(ctx context.Context, ouID string, from time.
 }
 
 func (r *costUsageRepository) DeleteBefore(ctx context.Context, ouID string, before time.Time) (int64, error) {
+	if ouID == "" {
+		return 0, errNoOrganization
+	}
 	res := r.db.WithContext(ctx).Where("ou_id = ? AND month < ?", ouID, before.UTC()).Delete(&models.CostUsage{})
 	if res.Error != nil {
 		return 0, fmt.Errorf("failed to delete old cost usage: %w", res.Error)
