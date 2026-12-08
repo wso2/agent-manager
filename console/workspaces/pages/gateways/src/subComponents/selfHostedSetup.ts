@@ -20,6 +20,7 @@ import type { GatewayTokenInfo } from "@agent-management-platform/types";
 const RELEASE_BASE_URL = "https://github.com/wso2/api-platform/releases/download/ai-gateway";
 const HELM_CHART_REF = "oci://ghcr.io/wso2/api-platform/helm-charts/gateway";
 const ENV_FILE = "api-platform.env";
+const CONFIG_FILE = "configs/config.toml";
 const ENCRYPTION_KEY_FILE = "default-aesgcm256-v1.bin";
 const ENCRYPTION_KEYS_SECRET = "gateway-encryption-keys";
 
@@ -39,10 +40,21 @@ export function dockerCommands(version: string, cpHost: string, token: string): 
   return {
     download: `curl -sLO ${RELEASE_BASE_URL}/v${bare}/${distribution}.zip && unzip ${distribution}.zip`,
     setup: `cd ${distribution} && ./scripts/setup.sh`,
+    // Budgets and AI cost tracking are off by default on a gateway; Agent Manager uses both.
+    // The gateway reads them only from its config file, and Reconfigure shows this again, so
+    // the tables are added only when the file has none.
     configure: `cat >> ${ENV_FILE} << 'ENVFILE'
 APIP_GW_CONTROLLER_CONTROLPLANE_HOST=${cpHost}
 APIP_GW_CONTROLLER_CONTROLPLANE_TOKEN=${token}
-ENVFILE`,
+ENVFILE
+grep -q '^\\[ai_cost\\.' ${CONFIG_FILE} || cat >> ${CONFIG_FILE} << 'TOML'
+
+[ai_cost.tracking]
+enabled = true
+
+[ai_cost.budgets]
+enabled = true
+TOML`,
     start: "docker compose up",
   };
 }
@@ -60,7 +72,9 @@ kubectl create secret generic ${ENCRYPTION_KEYS_SECRET} --from-file=${ENCRYPTION
   --set gateway.controller.controlPlane.host=${cpHost} \\
   --set gateway.controller.controlPlane.token.value=${token} \\
   --set gateway.controller.encryptionKeys.enabled=true \\
-  --set gateway.controller.encryptionKeys.secretName=${ENCRYPTION_KEYS_SECRET}`,
+  --set gateway.controller.encryptionKeys.secretName=${ENCRYPTION_KEYS_SECRET} \\
+  --set gateway.config.ai_cost.tracking.enabled=true \\
+  --set gateway.config.ai_cost.budgets.enabled=true`,
   };
 }
 
