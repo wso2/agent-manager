@@ -886,10 +886,11 @@ CREATE TABLE mod_ai_gateway_budget_usage (
     org_id UUID NOT NULL,
     budget_usage JSONB NOT NULL,
     period_start TIMESTAMPTZ NOT NULL,
+    source VARCHAR(64) NOT NULL,
     spent VARCHAR(32) NOT NULL,
     unpriced_requests BIGINT NOT NULL,
     updated_at TIMESTAMPTZ NOT NULL,
-    CONSTRAINT pk_mod_ai_gateway_budget_usage PRIMARY KEY (budget_id, budget_usage_id, period_start),
+    CONSTRAINT pk_mod_ai_gateway_budget_usage PRIMARY KEY (budget_id, budget_usage_id, period_start, source),
     CONSTRAINT fk_mod_ai_gateway_budget_usage_org_id_budget_id FOREIGN KEY (org_id, budget_id) REFERENCES mod_ai_gateway_budgets (org_id, id) ON DELETE CASCADE
 );
 CREATE INDEX idx_mod_ai_gateway_budget_usage_org_id_budget_id_period_start ON mod_ai_gateway_budget_usage (org_id, budget_id, period_start);
@@ -897,12 +898,13 @@ CREATE TABLE mod_ai_gateway_cost_usage (
     org_id UUID NOT NULL,
     month TIMESTAMPTZ NOT NULL,
     cost_key UUID NOT NULL,
+    source VARCHAR(64) NOT NULL,
     dimensions JSONB NOT NULL,
     cost VARCHAR(32) NOT NULL,
     missing_price_requests BIGINT NOT NULL,
     usage_unavailable_requests BIGINT NOT NULL,
     updated_at TIMESTAMPTZ NOT NULL,
-    CONSTRAINT pk_mod_ai_gateway_cost_usage PRIMARY KEY (org_id, month, cost_key)
+    CONSTRAINT pk_mod_ai_gateway_cost_usage PRIMARY KEY (org_id, month, cost_key, source)
 );
 CREATE INDEX idx_mod_ai_gateway_cost_usage_month ON mod_ai_gateway_cost_usage (month);
 
@@ -1026,7 +1028,7 @@ CREATE TABLE migration_history (
 );
 INSERT INTO migration_history (id) VALUES ('001');
 INSERT INTO module_migrations (module, version, checksum, applied_at) VALUES ('ai-gateway', '001_init', 'dccdda6700ad9568e2574c86ca85ac13d1d449f47f61e312e3abe304229c97ac', CURRENT_TIMESTAMP);
-INSERT INTO module_migrations (module, version, checksum, applied_at) VALUES ('ai-gateway', '003_budgets', '81f21ac94f7ba45f22af0db33bc1062dd3282fd16a7c0203f817ddd737f60ae1', CURRENT_TIMESTAMP);
+INSERT INTO module_migrations (module, version, checksum, applied_at) VALUES ('ai-gateway', '003_budgets', '5d12aecaaffb49de679659556fe82fa4d00174bfc30e4dcef5a70518e53b7d68', CURRENT_TIMESTAMP);
 INSERT INTO module_migrations (module, version, checksum, applied_at) VALUES ('ai-gateway', '004_pricing', '275677d875a292fee1cb2d17f162eb74f2f2ea44ff2e17695f5cb035c4989363', CURRENT_TIMESTAMP);
 INSERT INTO module_migrations (module, version, checksum, applied_at) VALUES ('ai-hub', '001_init', 'c8efe4448c8fbacbf0d3104fb39114d768b4a3fb38f5779d956ece8535eef9b1', CURRENT_TIMESTAMP);
 INSERT INTO module_migrations (module, version, checksum, applied_at) VALUES ('observability', '001_init', 'fb8e6b30574a217b56f01a675c2eb57408f8614ddefe4c2517a2492fa1deb649', CURRENT_TIMESTAMP);

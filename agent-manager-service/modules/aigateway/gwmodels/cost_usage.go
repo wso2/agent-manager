@@ -40,15 +40,17 @@ var CostDimensionKeys = []string{CostDimProject, CostDimAgent, CostDimAPIKey, Co
 // MaxCostDimensions is the most keys a Dimensions object may have.
 const MaxCostDimensions = 16
 
-// CostUsage is the running total for one combination of dimensions (project, agent, API key,
-// user, LLM provider and model) in one month, as gateways report it (AI cost stats). Dimensions
-// holds the names gateways report under the Cost* keys; a key is absent when the value is
-// unknown, and llmProvider is always present. Cost is a decimal string in USD. A reported total
-// only raises the row.
+// CostUsage is the running total one source counted for one combination of dimensions
+// (project, agent, API key, user, LLM provider and model) in one month, as gateways report
+// it (AI cost stats). Dimensions holds the names gateways report under the Cost* keys; a
+// key is absent when the value is unknown, and llmProvider is always present. Cost is a
+// decimal string in USD. A reported total only raises the row; what a combination cost is
+// the sum over its sources.
 type CostUsage struct {
 	OUID                     string            `gorm:"column:org_id;primaryKey"`
 	Month                    time.Time         `gorm:"column:month;primaryKey"`
 	CostKey                  uuid.UUID         `gorm:"column:cost_key;primaryKey"`
+	Source                   string            `gorm:"column:source;primaryKey"`
 	Dimensions               map[string]string `gorm:"column:dimensions;serializer:json"`
 	Cost                     string            `gorm:"column:cost"`
 	MissingPriceRequests     int64             `gorm:"column:missing_price_requests"`

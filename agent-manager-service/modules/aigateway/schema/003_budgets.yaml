@@ -35,8 +35,11 @@ tables:
     checks:
       - "origin IN ('control_plane', 'gateway_api')"
 
-  # One row per budget usage and period: its spend, as gateways report it. A reported
-  # total only raises the row.
+  # One row per budget usage, period and source: its spend, as gateways report it. A
+  # source is a counter of a gateway's store (a store that lost its data is a new one);
+  # a reported total only raises its source's row, and the usage's spend is the sum over
+  # its sources. A gateway that reports no source is the source "-": an empty string
+  # cannot be part of a key on every database.
   # Spend is a decimal string in USD, compared in code. A warning threshold is
   # crossed by the one write that takes the spend past it.
   - name: mod_ai_gateway_budget_usage
@@ -46,10 +49,11 @@ tables:
       - {name: org_id, type: id}
       - {name: budget_usage, type: json}
       - {name: period_start, type: time}
+      - {name: source, type: text, size: 64}
       - {name: spent, type: text, size: 32}
       - {name: unpriced_requests, type: bigint}
       - {name: updated_at, type: time}
-    primary_key: [budget_id, budget_usage_id, period_start]
+    primary_key: [budget_id, budget_usage_id, period_start, source]
     foreign_keys:
       - {columns: [org_id, budget_id], references: mod_ai_gateway_budgets, ref_columns: [org_id, id], on_delete: cascade}
     indexes: [[org_id, budget_id, period_start]]
@@ -57,17 +61,20 @@ tables:
   # What LLM traffic cost per month and combination of dimensions, as gateways
   # report it. dimensions is a JSON object of the names gateways report, keyed
   # project, agent, apiKey, user, llmProvider and model; a key is absent when
-  # the value is unknown. A row is the running total of a combination; a reported
-  # total only raises it. A row is kept 3 months. Cost is a decimal string in USD.
+  # the value is unknown. A row is the running total one source counted (the
+  # data set a gateway counts in); a reported total only raises it, and the cost
+  # of a combination is the sum over its sources. A row is kept 3 months. Cost
+  # is a decimal string in USD.
   - name: mod_ai_gateway_cost_usage
     columns:
       - {name: org_id, type: id}
       - {name: month, type: time}
       - {name: cost_key, type: id}
+      - {name: source, type: text, size: 64}
       - {name: dimensions, type: json}
       - {name: cost, type: text, size: 32}
       - {name: missing_price_requests, type: bigint}
       - {name: usage_unavailable_requests, type: bigint}
       - {name: updated_at, type: time}
-    primary_key: [org_id, month, cost_key]
+    primary_key: [org_id, month, cost_key, source]
     indexes: [[month]]

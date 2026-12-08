@@ -33,13 +33,13 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/dbx"
 )
 
-// CostUsageRepository keeps what LLM traffic cost per month and combination of values (AI
-// cost stats).
+// CostUsageRepository keeps what LLM traffic cost per month, combination of values and
+// source (AI cost stats).
 //
 //go:generate moq -rm -fmt goimports -skip-ensure -pkg gwrepomocks -out gwrepomocks/cost_usage_repository_mock.go . CostUsageRepository:CostUsageRepositoryMock
 type CostUsageRepository interface {
-	// Record keeps, for the row of each (organization, month, cost key), the higher of what
-	// is stored and what is reported, of the cost and of each count, in one
+	// Record keeps, for the row of each (organization, month, cost key, source), the higher
+	// of what is stored and what is reported, of the cost and of each count, in one
 	// transaction: on any error no row changes. A repeated or lower total changes nothing.
 	Record(ctx context.Context, ouID string, rows []gwmodels.CostUsage) error
 	// Since returns the organization's rows from the month starting at from.
@@ -58,17 +58,18 @@ func NewCostUsageRepository(db *gorm.DB) CostUsageRepository {
 	return &costUsageRepository{db: db}
 }
 
-// costBatchSize bounds one read slice and one multi-row insert (8 columns; SQL Server
+// costBatchSize bounds one read slice and one multi-row insert (9 columns; SQL Server
 // allows 2,100 parameters).
 const costBatchSize = 200
 
 type costRowKey struct {
-	month int64
-	key   uuid.UUID
+	month  int64
+	key    uuid.UUID
+	source string
 }
 
 func costRowKeyOf(u gwmodels.CostUsage) costRowKey {
-	return costRowKey{u.Month.UTC().UnixMicro(), u.CostKey}
+	return costRowKey{u.Month.UTC().UnixMicro(), u.CostKey, u.Source}
 }
 
 func (r *costUsageRepository) Record(ctx context.Context, ouID string, rows []gwmodels.CostUsage) error {
@@ -84,7 +85,7 @@ func (r *costUsageRepository) Record(ctx context.Context, ouID string, rows []gw
 	})
 }
 
-// highestCostTotals keeps the highest total of each (month, cost key) and returns
+// highestCostTotals keeps the highest total of each (month, cost key, source) and returns
 // them in key order, so two batches write the rows they share in the same order and never
 // wait on each other in a cycle.
 func highestCostTotals(ouID string, rows []gwmodels.CostUsage, now time.Time) ([]gwmodels.CostUsage, error) {
@@ -107,7 +108,10 @@ func highestCostTotals(ouID string, rows []gwmodels.CostUsage, now time.Time) ([
 		if !a.Month.Equal(b.Month) {
 			return a.Month.Before(b.Month)
 		}
-		return a.CostKey.String() < b.CostKey.String()
+		if a.CostKey != b.CostKey {
+			return a.CostKey.String() < b.CostKey.String()
+		}
+		return a.Source < b.Source
 	})
 	return out, nil
 }
@@ -209,13 +213,13 @@ func writeCostTotals(tx *gorm.DB, ouID string, batch []gwmodels.CostUsage) error
 func storedCosts(tx *gorm.DB, ouID string, batch []gwmodels.CostUsage) (map[costRowKey]gwmodels.CostUsage, error) {
 	out := make(map[costRowKey]gwmodels.CostUsage, len(batch))
 	for part := range slices.Chunk(batch, costBatchSize) {
-		months, keys := map[int64]time.Time{}, map[uuid.UUID]bool{}
+		months, keys, sources := map[int64]time.Time{}, map[uuid.UUID]bool{}, map[string]bool{}
 		for _, u := range part {
-			months[u.Month.UnixMicro()], keys[u.CostKey] = u.Month, true
+			months[u.Month.UnixMicro()], keys[u.CostKey], sources[u.Source] = u.Month, true, true
 		}
 		var rows []gwmodels.CostUsage
-		if err := tx.Where("org_id = ? AND month IN ? AND cost_key IN ?", ouID,
-			slices.Collect(maps.Values(months)), slices.Collect(maps.Keys(keys))).
+		if err := tx.Where("org_id = ? AND month IN ? AND cost_key IN ? AND source IN ?", ouID,
+			slices.Collect(maps.Values(months)), slices.Collect(maps.Keys(keys)), slices.Collect(maps.Keys(sources))).
 			Find(&rows).Error; err != nil {
 			return nil, fmt.Errorf("failed to read cost usage: %w", err)
 		}
@@ -226,14 +230,14 @@ func storedCosts(tx *gorm.DB, ouID string, batch []gwmodels.CostUsage) (map[cost
 	return out, nil
 }
 
-const costRowWhere = "org_id = ? AND month = ? AND cost_key = ?"
+const costRowWhere = "org_id = ? AND month = ? AND cost_key = ? AND source = ?"
 
 // updateCostIf raises a row to merged only if it still holds current; false when another
 // writer changed it in between.
 func updateCostIf(tx *gorm.DB, current, merged gwmodels.CostUsage) (bool, error) {
 	res := tx.Model(&gwmodels.CostUsage{}).
 		Where(costRowWhere+" AND cost = ? AND missing_price_requests = ? AND usage_unavailable_requests = ?",
-			current.OUID, current.Month, current.CostKey,
+			current.OUID, current.Month, current.CostKey, current.Source,
 			current.Cost, current.MissingPriceRequests, current.UsageUnavailableRequests).
 		Updates(map[string]any{
 			"cost":                       merged.Cost,
@@ -248,7 +252,7 @@ func updateCostIf(tx *gorm.DB, current, merged gwmodels.CostUsage) (bool, error)
 func raiseCost(tx *gorm.DB, report gwmodels.CostUsage) error {
 	for range 5 {
 		var current gwmodels.CostUsage
-		if err := tx.Where(costRowWhere, report.OUID, report.Month, report.CostKey).
+		if err := tx.Where(costRowWhere, report.OUID, report.Month, report.CostKey, report.Source).
 			Take(&current).Error; err != nil {
 			return fmt.Errorf("failed to read cost usage: %w", err)
 		}
@@ -264,7 +268,7 @@ func raiseCost(tx *gorm.DB, report gwmodels.CostUsage) error {
 			return nil
 		}
 	}
-	return fmt.Errorf("cost usage %s kept changing while it was written", report.CostKey)
+	return fmt.Errorf("cost usage %s of source %q kept changing while it was written", report.CostKey, report.Source)
 }
 
 func (r *costUsageRepository) Since(ctx context.Context, ouID string, from time.Time) ([]gwmodels.CostUsage, error) {
