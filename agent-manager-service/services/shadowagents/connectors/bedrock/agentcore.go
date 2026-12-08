@@ -34,7 +34,9 @@ import (
 func (s *scan) scanRuntimes(ctx context.Context, rc *regionClients) error {
 	p := ac.NewListAgentRuntimesPaginator(rc.agentCore, &ac.ListAgentRuntimesInput{MaxResults: aws.Int32(pageSize), NextToken: nil})
 	var ids []string
-	n, err := paginate(ctx, maxPages, p.HasMorePages, func(ctx context.Context) (int, error) {
+	// The listing stops once the scan keeps no more agents.
+	hasMore := func() bool { return p.HasMorePages() && !s.fs.LimitReached() }
+	n, err := paginate(ctx, maxPages, hasMore, func(ctx context.Context) (int, error) {
 		out, err := p.NextPage(ctx)
 		if err != nil {
 			return 0, err
@@ -48,6 +50,10 @@ func (s *scan) scanRuntimes(ctx context.Context, rc *regionClients) error {
 			}
 			f := s.runtimeFromSummary(rc.region, rt)
 			if f == nil {
+				continue
+			}
+			// A runtime the scan did not keep is not read further.
+			if _, kept := s.fs.Lookup(models.ShadowKindRuntime, str(rt.AgentRuntimeArn)); !kept {
 				continue
 			}
 			ids = append(ids, id)
