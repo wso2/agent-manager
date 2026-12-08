@@ -16,7 +16,7 @@
  * under the License.
  */
 
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useState } from "react";
 import {
   Box,
   Button,
@@ -52,6 +52,7 @@ import { type Budget } from "@agent-management-platform/types";
 import { amount, formatExactUsd } from "../costFormat";
 import { PERIOD_LABELS } from "./budgetLabels";
 import { TOOLBAR_FIELD_SX } from "../controlSizes";
+import { LoadingBox } from "./LoadingBox";
 
 /** Delete shows on hover or focus, as in the console's other lists; touch shows it always. It is
  * hidden by opacity, so that the keyboard can still reach it. */
@@ -217,7 +218,8 @@ export function BudgetsTab({
       setPage(Math.max(0, Math.ceil(total / rowsPerPage) - 1));
   }, [data, page, rowsPerPage, total]);
   const isEmpty = isListEmpty({ isLoading, count: total, isFiltered });
-  useEffect(() => onEmptyChange?.(isEmpty), [isEmpty, onEmptyChange]);
+  // Before paint, so the header and the empty state never both offer to create.
+  useLayoutEffect(() => onEmptyChange?.(isEmpty), [isEmpty, onEmptyChange]);
   // TextInput fills its container, so the container sets the filter's width.
   const statusSelect = (
     <Box sx={{ width: { md: 200 }, flexShrink: 0 }}>
@@ -274,6 +276,7 @@ export function BudgetsTab({
             : undefined
         }
         isLoading={isLoading}
+        loadingPlaceholder={<LoadingBox label="Loading budgets" height={240} />}
         isEmpty={isEmpty}
         isSearchEmpty={!isLoading && isFiltered && total === 0}
         emptyState={{

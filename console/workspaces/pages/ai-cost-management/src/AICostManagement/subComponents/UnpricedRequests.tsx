@@ -28,7 +28,7 @@ import {
 import { CircleDollarSign } from "@wso2/oxygen-ui-icons-react";
 import { useCosts } from "@agent-management-platform/api-client";
 import { PageLayout, StateNotice } from "@agent-management-platform/views";
-import { keptMonths, monthLabel } from "../costFormat";
+import { isUnattributed, keptMonths, monthLabel } from "../costFormat";
 import { CostFilterBar, scopeFilter, useCostSelection } from "./CostFilters";
 import { LoadingBox } from "./LoadingBox";
 
@@ -105,7 +105,8 @@ export function UnpricedRequests({
   // The cost API cannot ask for usage that has no value, so an Unattributed pick cannot be
   // listed; what the page would get instead is everyone's requests.
   const unattributed =
-    selection.groupBy !== "organization" && selection.picked.includes("");
+    selection.groupBy !== "organization" &&
+    selection.picked.some((p) => isUnattributed(p, selection.groupBy));
   const missing = rows.reduce((n, r) => n + r.missing, 0);
   const unavailable = rows.reduce((n, r) => n + r.unavailable, 0);
 

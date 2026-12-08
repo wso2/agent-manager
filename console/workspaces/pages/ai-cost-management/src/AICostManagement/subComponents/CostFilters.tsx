@@ -29,7 +29,12 @@ import { useSearchParams } from "react-router-dom";
 import { useCosts } from "@agent-management-platform/api-client";
 import { TextInput } from "@agent-management-platform/views";
 import type { CostGroupBy } from "@agent-management-platform/types";
-import { dimensionsFor, groupKey, groupLabel } from "../costFormat";
+import {
+  dimensionsFor,
+  groupKey,
+  groupLabel,
+  isUnattributed,
+} from "../costFormat";
 import { inSentence } from "./budgetLabels";
 import { useEntityNames } from "../useEntityNames";
 import { TOOLBAR_FIELD_SX } from "../controlSizes";
@@ -97,9 +102,11 @@ export function useCostSelection(
       ? "The organization"
       : `All ${inSentence(dimension.plural)}`;
   // The cost API's filter for the picks; agents are `<project>/<agent>` as picked.
+  // Picks with no value cannot be asked for (see UnpricedRequests).
+  const named = picked.filter((p) => !isUnattributed(p, groupBy));
   const pickFilter =
-    groupBy !== "organization" && picked.filter(Boolean).length
-      ? `${groupBy}:${picked.filter(Boolean).join(",")}`
+    groupBy !== "organization" && named.length
+      ? `${groupBy}:${named.join(",")}`
       : undefined;
   return {
     projectName,

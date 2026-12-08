@@ -344,7 +344,8 @@ function ThisPeriod({ budget }: { budget: Budget }) {
           <Box
             role="meter"
             aria-label="Share of the limit spent"
-            aria-valuenow={Math.round(share)}
+            aria-valuenow={Math.min(100, Math.round(share))}
+            aria-valuetext={`${Math.round(share)}% of the limit spent`}
             aria-valuemin={0}
             aria-valuemax={100}
             sx={{
